@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.33',
+    changes: [
+      'A big video shows at once: its row says how much has been read ("Reading the sound · 397 MB of 877 MB") with a clock, so it never looks stuck. You can listen and transcribe as soon as the sound is ready, while the smaller copy is still being made.',
+      'A big video added as a smaller copy is now read only once, so it is ready sooner and needs less free space while it is made.',
+    ],
+  },
+  {
     version: '1.5.32',
     changes: [
       'Adding a video over 500 MB now asks first: keep a smaller copy (720p, 480p or 360p) or the original. Only the picture gets smaller, the sound stays exactly the same, and only the small copy is saved in Dhvani. You can transcribe while it is made.',
