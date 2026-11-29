@@ -16,7 +16,7 @@ import {
   ArrowDownToLine,
   ArrowRight,
   PackageCheck,
-  Sparkles,
+  CircleArrowUp,
   Clock,
 } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
@@ -502,7 +502,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
           ? ArrowDownToLine
           : status === 'downloaded'
             ? PackageCheck
-            : Sparkles;
+            : CircleArrowUp;
   const headerTone = checking ? 'blue' : upToDate || status === 'downloaded' ? 'emerald' : failed ? 'rose' : status === 'downloading' ? 'blue' : 'indigo';
 
   // The status chip on the version strip.

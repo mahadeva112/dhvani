@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.27',
+    changes: [
+      'The update window has a plain update arrow instead of the sparkle icon, and the New dub button in the top bar now just says New.',
+    ],
+  },
+  {
     version: '1.5.26',
     changes: [
       'Review: a click on a line starts typing in place, with no box opening and the row staying the same height. A line\'s characters and syllables show when you point at it or pick it.',

@@ -803,7 +803,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               title="Start a new dub"
             >
               <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
-              <span className="hidden sm:inline">New dub</span>
+              <span className="hidden sm:inline">New</span>
             </button>
           )}
         </div>
