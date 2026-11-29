@@ -560,6 +560,45 @@ test('a paragraph left in one cue is spread over the empty cues it says, from it
   assert.deepEqual(result.integrity, { preserved: true });
 });
 
+test('a paragraph pasted as one line that says twenty cues is spread over all twenty, not only the first twelve after it', async () => {
+  const own = (k) => `पंक्ति${k} यहाँ अपनी है।`;
+  const sentences = Array.from({ length: 20 }, (_, k) => `${Array.from({ length: 8 }, (_, j) => `पद${k}x${j}`).join(' ')}।`);
+  // Ten cues with their own lines, the paragraph (cues 11-30), then eleven more.
+  const lines = [...Array.from({ length: 10 }, (_, k) => own(k)), sentences.join(' '), ...Array.from({ length: 11 }, (_, k) => own(10 + k))];
+  const script = lines.join('\n');
+  const cues = Array.from({ length: 41 }, (_, i) => ({ id: `c${i}`, text: `English sentence number ${i} said here.` }));
+  const lineOf = (i) => (i < 10 ? i : i < 30 ? (i === 10 ? 10 : null) : i - 19);
+  const spread = [];
+  const callModel = async (prompt) => {
+    if (isLinePrompt(prompt)) {
+      // The paragraph goes whole to cue 11 and the nineteen after it get nothing.
+      return { cues: promptCues(prompt).map((_, i) => (lineOf(i) === null ? { n: i + 1, last: null, fit: 'none' } : { n: i + 1, last: lineOf(i), inside: false, fit: 'full' })) };
+    }
+    assert.ok(isSpreadPrompt(prompt));
+    spread.push({ ...wordRange(prompt), cues: promptCues(prompt).length });
+    return { cues: sentences.map((_, k) => ({ n: k + 1, last: k * 8 + 7, fit: 'full' })) };
+  };
+  // The whole transcript, and no second looks: this is about the spread alone.
+  const result = await alignScript(cues, script, { callModel, targetLanguage: 'Hindi', coverage: { firstCue: 1, lastCue: 41 }, guardBudget: 0 });
+  assert.deepEqual(spread, [{ start: 0, stop: 160, cues: 20 }]);
+  assert.deepEqual(result.cues.map((c) => c.text), [...lines.slice(0, 10), ...sentences, ...lines.slice(11)]);
+  assert.ok(result.cues.every((c) => !c.flag && !c.estimated));
+  assert.equal(result.collapsed, 1);
+  assert.deepEqual(result.integrity, { preserved: true });
+});
+
+test('a passage is not spread past the empty cues its size accounts for', () => {
+  const weights = Array(40).fill(40);
+  // Four cues' worth in cue 0, then 30 empty cues: the old twelve, no further.
+  const texts = ['क'.repeat(160), ...Array(30).fill(''), ...Array(9).fill('ख'.repeat(40))];
+  assert.deepEqual(findCollapsed(texts, weights, 0, 40), [{ from: 0, to: 13, cue: 0 }]);
+  // Twenty cues' worth: on until the run's English covers it, with a little slack.
+  texts[0] = 'क'.repeat(800);
+  const [run] = findCollapsed(texts, weights, 0, 40);
+  assert.equal(run.from, 0);
+  assert.ok(run.to >= 20 && run.to <= 31, `ran to ${run.to}`);
+});
+
 test('a cue the paragraph does not say stays empty and is marked missing, not filled', async () => {
   const sentences = [0, 1, 2].map((k) => `${Array.from({ length: 10 }, (_, j) => `शब्द${k}${j}`).join(' ')}।`);
   const script = `${sentences.join(' ')}\nअंत।`;

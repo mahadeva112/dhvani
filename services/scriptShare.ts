@@ -314,12 +314,28 @@ export const findCollapsedCues = (texts: string[], weights: number[], skip: Set<
   const RATIO = 2.5;
   const CHARS = 60;
   const REACH = 12;
+  // Further on while the run's English is short of what the passage says (collapseMaxReach, collapseSlack).
+  const MAX_REACH = 60;
+  const SLACK = 1.3;
   const chars = texts.map((t) => t.replace(/\s+/g, '').length);
   const totalChars = chars.reduce((a, b) => a + b, 0);
   const totalWeight = weights.reduce((a, b) => a + b, 0);
   if (!totalChars || !totalWeight) return [];
   const rate = totalChars / totalWeight;
   const gap = (j: number) => weights[j] > 0 && !texts[j].trim() && !skip.has(j);
+  // Script per English letter where cues hold their own lines (as the server's findCollapsed).
+  let heldChars = 0;
+  let heldWeight = 0;
+  chars.forEach((c, j) => {
+    if (c && weights[j]) {
+      heldChars += c;
+      heldWeight += weights[j];
+    }
+  });
+  const rateWithout = (i: number) => {
+    const w = heldWeight - (chars[i] ? weights[i] : 0);
+    return w > 0 ? (heldChars - chars[i]) / w : rate;
+  };
   const runs: { from: number; to: number; cue: number }[] = [];
   let floor = 0;
   for (let i = 0; i < texts.length; i += 1) {
@@ -327,8 +343,13 @@ export const findCollapsedCues = (texts: string[], weights: number[], skip: Set<
     if (skip.has(i) || !chars[i] || chars[i] < share * RATIO || chars[i] - share < CHARS) continue;
     let first = i;
     while (first - 1 >= floor && i - (first - 1) <= REACH && gap(first - 1)) first -= 1;
+    const needs = (chars[i] / rateWithout(i)) * SLACK;
+    let has = weights.slice(first, i + 1).reduce((a, b) => a + b, 0);
     let last = i;
-    while (last + 1 < texts.length && last + 1 - i <= REACH && gap(last + 1)) last += 1;
+    while (last + 1 < texts.length && gap(last + 1) && (last + 1 - i <= REACH || (has < needs && last + 1 - i <= MAX_REACH))) {
+      last += 1;
+      has += weights[last];
+    }
     if (first === i && last === i) continue;
     runs.push({ from: first, to: last + 1, cue: i });
     floor = last + 1;

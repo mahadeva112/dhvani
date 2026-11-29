@@ -433,10 +433,16 @@ export const ALIGN_DEFAULTS = {
   // Second looks a whole run may take, so a hard script costs a few calls more, not many.
   guardBudget: 8,
   // A cue holding this many times its share, beside cues with English but no
-  // script, holds a passage that was not spread; at most this many are.
+  // script, holds a passage that was not spread; at most this many are. It is
+  // spread over the empty cues up to `collapseReach` either side, and further
+  // on (up to `collapseMaxReach`) while those cues' English is still under
+  // `collapseSlack` times what the passage would say: a paragraph pasted as
+  // one line can say twenty cues' worth.
   collapseRatio: 2.5,
   collapseChars: 60,
   collapseReach: 12,
+  collapseMaxReach: 60,
+  collapseSlack: 1.3,
   collapseRuns: 24,
 };
 
@@ -954,19 +960,37 @@ const placeByLines = async ({ cues, lines, weights, from, to, results, ctx }) =>
 /**
  * Passages left in one cue beside cues that have English but no script: the
  * cue holds `collapseRatio` times its share of the script's characters, and
- * the empty cues next to it (up to `collapseReach` each side) may be what the
+ * the empty cues next to it (up to `collapseReach` each side, and on after it
+ * while the run's English is short of what the passage says) may be what the
  * rest of it says. Returns each run of cues, `cue` being the one that holds it.
  *
  * @param {string[]} texts One per cue.
  * @param {number[]} weights Each cue's English length; 0 for no speech.
  */
-export const findCollapsed = (texts, weights, from, to, { collapseRatio, collapseChars, collapseReach } = ALIGN_DEFAULTS) => {
+export const findCollapsed = (texts, weights, from, to, settings = ALIGN_DEFAULTS) => {
+  const { collapseRatio, collapseChars, collapseReach } = settings;
+  const maxReach = Math.max(collapseReach, settings.collapseMaxReach ?? collapseReach);
+  const slack = settings.collapseSlack ?? 1;
   const chars = texts.map((text) => String(text ?? '').replace(/\s+/g, '').length);
   const totalChars = sum(chars.slice(from, to));
   const totalWeight = sum(weights.slice(from, to));
   if (!totalChars || !totalWeight) return [];
   const rate = totalChars / totalWeight;
   const gap = (j) => weights[j] > 0 && !String(texts[j] ?? '').trim();
+  // Script per English letter where cues hold their own lines, to tell how
+  // much English a passage says; the overall rate when no other cue does.
+  let heldChars = 0;
+  let heldWeight = 0;
+  for (let j = from; j < to; j += 1) {
+    if (chars[j] && weights[j]) {
+      heldChars += chars[j];
+      heldWeight += weights[j];
+    }
+  }
+  const rateWithout = (i) => {
+    const w = heldWeight - (chars[i] ? weights[i] : 0);
+    return w > 0 ? (heldChars - chars[i]) / w : rate;
+  };
   const runs = [];
   let floor = from;
   for (let i = from; i < to; i += 1) {
@@ -974,8 +998,14 @@ export const findCollapsed = (texts, weights, from, to, { collapseRatio, collaps
     if (!chars[i] || chars[i] < share * collapseRatio || chars[i] - share < collapseChars) continue;
     let first = i;
     while (first - 1 >= floor && i - (first - 1) <= collapseReach && gap(first - 1)) first -= 1;
+    // The English the passage would say, and the run's so far.
+    const needs = (chars[i] / rateWithout(i)) * slack;
+    let has = sum(weights.slice(first, i + 1));
     let last = i;
-    while (last + 1 < to && last + 1 - i <= collapseReach && gap(last + 1)) last += 1;
+    while (last + 1 < to && gap(last + 1) && (last + 1 - i <= collapseReach || (has < needs && last + 1 - i <= maxReach))) {
+      last += 1;
+      has += weights[last];
+    }
     if (first === i && last === i) continue;
     runs.push({ from: first, to: last + 1, cue: i });
     floor = last + 1;

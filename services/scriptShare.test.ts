@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildScriptFile, readDhvaniScript, mapScriptToCues, splitOverCues } from './scriptShare.ts';
+import { buildScriptFile, readDhvaniScript, mapScriptToCues, splitOverCues, findCollapsedCues } from './scriptShare.ts';
 import type { ScriptFile } from './scriptShare.ts';
 import type { AudioSegment } from '../types';
 
@@ -191,6 +191,17 @@ test('a passage the file holds in one cue, beside empty cues with English, is re
   // Nothing is moved yet: the passage stays where the file has it until it is placed by meaning.
   assert.deepEqual(map.texts, targets);
   assert.deepEqual(map.windows, [{ cues: [1, 2, 3], text: paragraph, kind: 'collapsed' }]);
+});
+
+test('a passage that says twenty cues reaches all twenty empty cues after it, as on the server', () => {
+  const weights = Array(40).fill(40);
+  const texts = ['क'.repeat(800), ...Array(30).fill(''), ...Array(9).fill('ख'.repeat(40))];
+  const [run] = findCollapsedCues(texts, weights);
+  assert.equal(run.from, 0);
+  assert.ok(run.to >= 20 && run.to <= 31, `ran to ${run.to}`);
+  // A smaller passage keeps to the twelve cues after it.
+  texts[0] = 'क'.repeat(160);
+  assert.deepEqual(findCollapsedCues(texts, weights), [{ from: 0, to: 13, cue: 0 }]);
 });
 
 test('a cue the file has no line for stays empty when its neighbours are ordinary', () => {
