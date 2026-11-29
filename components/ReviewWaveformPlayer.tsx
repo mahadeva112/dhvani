@@ -57,8 +57,6 @@ export interface ReviewWaveformPlayerProps {
    * lane): given the window on screen and the time, in seconds.
    */
   belowWave?: (view: { start: number; span: number; time: number; layers: LaneLayers }) => React.ReactNode;
-  /** Extra controls in the View menu, after the layers (how a stretch is shown). */
-  toolbarExtra?: React.ReactNode;
   /** Under the transport, inside the player: the picked line's wordings, once asked for. */
   footer?: React.ReactNode;
   /**
@@ -75,8 +73,6 @@ export interface ReviewWaveformPlayerProps {
   extraHints?: [string[], string][];
   /** First in the View menu: how the lanes draw the lines (Wave, Blocks, Bars). */
   laneSwitch?: React.ReactNode;
-  /** A row under `belowWave` on the same clock (wording suggestions for stretched lines). */
-  belowLane?: (view: { start: number; span: number }) => React.ReactNode;
   /** The lane's name in the legend. */
   belowWaveLabel?: string;
   /**
@@ -253,8 +249,6 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   selectedCutId = null,
   belowWave,
   belowWaveLabel,
-  belowLane,
-  toolbarExtra,
   footer,
   caption,
   headerStart,
@@ -903,7 +897,6 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   const pausesRef = useRef<HTMLDivElement>(null);
   const sourceRowRef = useRef<HTMLDivElement>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
-  const suggestRef = useRef<HTMLDivElement>(null);
   const scrollbarRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = waveBoxRef.current;
@@ -913,13 +906,13 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
       if (e.ctrlKey || e.metaKey || zoom > 1) e.preventDefault();
     };
     el.addEventListener('wheel', stop, { passive: false });
-    const rows = [rulerRef.current, sourceRowRef.current, laneRef.current, pausesRef.current, suggestRef.current, scrollbarRef.current].filter((row): row is HTMLDivElement => Boolean(row));
+    const rows = [rulerRef.current, sourceRowRef.current, laneRef.current, pausesRef.current, scrollbarRef.current].filter((row): row is HTMLDivElement => Boolean(row));
     rows.forEach((row) => row.addEventListener('wheel', stop, { passive: false }));
     return () => {
       el.removeEventListener('wheel', stop);
       rows.forEach((row) => row.removeEventListener('wheel', stop));
     };
-  }, [zoom, Boolean(sourceRow), Boolean(belowWave), Boolean(pausesRow), Boolean(belowLane), layers.pauses]);
+  }, [zoom, Boolean(sourceRow), Boolean(belowWave), Boolean(pausesRow), layers.pauses]);
 
   // The hints and the View menu close on a click outside them, or Esc.
   const helpRef = useRef<HTMLDivElement>(null);
@@ -1129,12 +1122,6 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
                       </span>
                     </button>
                   ))}
-                  {toolbarExtra && (
-                    <div className="mt-1 pt-2 pb-1 px-2 border-t border-edge flex items-center justify-between gap-2">
-                      <span className="text-[11.5px] text-slate-400">A stretched line's speed</span>
-                      {toolbarExtra}
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -1349,13 +1336,6 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
               >
                 <div data-track="" className="absolute inset-y-0 will-change-transform" style={trackStyle}>
                   {belowWave({ start: drawn.from, span: drawn.span, time: currentTime, layers })}
-                </div>
-              </div>
-            )}
-            {belowWave && belowLane && (
-              <div ref={suggestRef} className="relative h-7 overflow-hidden cursor-default" onWheel={onWheel}>
-                <div data-track="" className="absolute inset-y-0 will-change-transform" style={trackStyle}>
-                  {belowLane({ start: drawn.from, span: drawn.span })}
                 </div>
               </div>
             )}

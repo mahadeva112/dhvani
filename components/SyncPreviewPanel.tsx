@@ -2756,69 +2756,6 @@ export const LineFitWordings: React.FC<{
   );
 };
 
-/**
- * The row under Review's dub lane: under each line stretched past what sounds
- * natural, a button for another wording, Shorter when it is rushed (faster
- * than RUSHED_RATE) and Longer when it drags (slower than SLOW_RATE). Nothing
- * is asked for until the button is pressed. × hides it for the line at that
- * speed; a new stretch or new words bring it back.
- */
-export const WordingSuggestRow: React.FC<{
-  units: SyncPreviewUnit[];
-  windowStart: number;
-  windowSeconds: number;
-  busy: (unit: SyncPreviewUnit) => boolean;
-  onSuggest: (unit: SyncPreviewUnit, direction: 'shorter' | 'longer') => void;
-}> = ({ units, windowStart, windowSeconds, busy, onSuggest }) => {
-  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
-  const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
-  return (
-    <>
-      {units.map((u) => {
-        const zone = rateZone(u.rate ?? 1);
-        if (zone !== 'rushed' && zone !== 'slow') return null;
-        const id = `${u.key}|${u.text}|${(u.rate ?? 1).toFixed(2)}`;
-        if (hidden.has(id)) return null;
-        const at = lanePartsOf(u)[0].start;
-        if (at < windowStart - windowSeconds * 0.1 || at > windowStart + windowSeconds) return null;
-        const shorter = zone === 'rushed';
-        const working = busy(u);
-        return (
-          <span
-            key={u.key}
-            className={`absolute top-1 h-5 flex items-center rounded-full border text-[11px] leading-none whitespace-nowrap ${
-              shorter ? 'border-rose-500/60 bg-rose-950/80 text-rose-200' : 'border-amber-500/60 bg-amber-950/80 text-amber-200'
-            }`}
-            style={{ left: `max(0px, ${pct(at)}%)` }}
-          >
-            <button
-              type="button"
-              disabled={working}
-              onClick={() => onSuggest(u, shorter ? 'shorter' : 'longer')}
-              title={`Line ${u.index + 1} is read at ${(u.rate ?? 1).toFixed(2)}×: ${
-                shorter ? 'faster than sounds natural. Ask for a shorter wording' : 'slower than sounds natural. Ask for a longer wording'
-              } (it opens in the list below)`}
-              className="h-full pl-2 pr-1.5 flex items-center gap-1 cursor-default disabled:opacity-70"
-            >
-              {working ? <Loader2 className="w-3 h-3 animate-spin" /> : <span aria-hidden="true">{shorter ? '↓' : '↑'}</span>}
-              {working ? 'Asking…' : shorter ? 'Shorter wording' : 'Longer wording'}
-            </button>
-            <button
-              type="button"
-              aria-label="Keep this speed"
-              title="Keep this speed: hide the suggestion"
-              onClick={() => setHidden((was) => new Set(was).add(id))}
-              className="h-full pr-1.5 pl-0.5 flex items-center opacity-70 hover:opacity-100 cursor-default"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </span>
-        );
-      })}
-    </>
-  );
-};
-
 /** Seconds with their sign, for how far a part was moved. */
 const signedSeconds = (d: number) => `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} s`;
 

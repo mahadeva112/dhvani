@@ -157,7 +157,7 @@ import { DEFAULT_DUB_AUDIO_QUALITY, DUB_AUDIO_QUALITIES, type DubAudioQuality } 
 import type { EstimateMethod, LineContext, SpeakerFitRates, SyncOptions, SyncPreviewUnit, SyncProgress, SyncReport, SyncUnitReport } from '../services/syncService';
 import { syllableFit, syllableRate, timeLine } from '../services/speechTiming';
 import { learnedPace, learnPaceFromSync, voicePaceKey, type LearnedPace } from '../services/voicePace';
-import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort, EstimateSwitch, estimateBasis, directionFor, RATE_BASIS_NOTE, LINE_OPTIONS, DubEstimateLane, SourceLineLane, LaneViewSwitch, useLaneView, PauseTicksLane, WordingSuggestRow, LineFitRow, LineFitWordings, type PlaceDrag, type StretchDraft } from './SyncPreviewPanel';
+import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort, EstimateSwitch, estimateBasis, directionFor, RATE_BASIS_NOTE, LINE_OPTIONS, DubEstimateLane, SourceLineLane, LaneViewSwitch, useLaneView, PauseTicksLane, LineFitRow, LineFitWordings, type PlaceDrag, type StretchDraft } from './SyncPreviewPanel';
 import { SyncFitPills, SyncFitStrip, hasSyncFitPills } from './SyncFitStrip';
 import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, ExpressionTagChips, type ExpressionPrepView } from './ExpressionPrep';
 import { tagsInLine, type ExpressionLine } from '../services/expressionPrep';
@@ -1893,27 +1893,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [placeDrag, setPlaceDrag] = useState<PlaceDrag | null>(null);
   /** A line being stretched by an edge on Review's dub lane: the fit follows its speed before it is let go. */
   const [stretchDraft, setStretchDraft] = useState<StretchDraft | null>(null);
-  /**
-   * Where a stretch shows: 'line', its speed on the line and a wording button
-   * under it (Mock A); 'card', a clear lane and the picked line's speed and
-   * wordings in a card under the player (Mock B). Remembered across sessions.
-   */
-  const [stretchView, setStretchView] = useState<'line' | 'card'>(() => {
-    try {
-      // v2 since 2026-11-26: everyone starts once on On line.
-      return localStorage.getItem('dhvani.stretchView.v2') === 'card' ? 'card' : 'line';
-    } catch {
-      return 'line';
-    }
-  });
-  const changeStretchView = (view: 'line' | 'card') => {
-    setStretchView(view);
-    try {
-      localStorage.setItem('dhvani.stretchView.v2', view);
-    } catch {
-      /* Storage off: the choice lasts until the app closes. */
-    }
-  };
   const linePreview = useMemo(() => {
     // The script as typed now, not as the server last saw it: the fit follows each key.
     const base = withLiveText(syncPreview.preview, segments);
@@ -2045,11 +2024,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       const rated = withLineRate(place, unit, rate);
       return start === undefined ? rated : withPartStart(rated, unit, 0, start);
     });
-  };
-  /** Another wording for a line stretched too far: the line is picked, and its wordings asked for in the list below. */
-  const suggestStretched = (unit: SyncPreviewUnit, direction: 'shorter' | 'longer') => {
-    pickReviewLine(unit);
-    lineFixes.controlsFor(unit).onSuggest(direction);
   };
   /** Turns a line's cut at the original's pause off, or back on. */
   const skipPauseCut = (unit: SyncPreviewUnit, letters: number, skip: boolean) => setLinePlace(unit, (place) => withPauseSkip(place, unit, letters, skip));
@@ -3470,7 +3444,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       stretchDraft={stretchDraft}
                       setStretchDraft={setStretchDraft}
                       layers={layers}
-                      rateMarks={stretchView === 'card' ? 'drag' : 'always'}
+                      rateMarks="drag"
                       segments={segments}
                       onMarkPauses={(u) => markPausesOf([u])}
                       marking={pauseMarking}
@@ -3478,43 +3452,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     />
                   )
                 : undefined
-            }
-            // Under the dub lane: another wording for a line stretched past what sounds natural.
-            belowLane={
-              linePreview && !hearingDub && !awaitingScript && stretchView === 'line'
-                ? ({ start, span }) => (
-                    <WordingSuggestRow
-                      units={linePreview.units}
-                      windowStart={start}
-                      windowSeconds={span}
-                      busy={(u) => lineFixes.stateOf(u).kind === 'working'}
-                      onSuggest={suggestStretched}
-                    />
-                  )
-                : undefined
-            }
-            toolbarExtra={
-              linePreview && !hearingDub && !awaitingScript ? (
-                <div role="group" aria-label="Line speed" className="ml-1 flex p-0.5 gap-0.5 rounded-full border border-edge">
-                  {(
-                    [
-                      ['line', 'On line', 'A stretched line shows its speed on it, and another wording under it when it sounds rushed or drags'],
-                      ['card', 'Card', 'The lane stays clear: the picked line\'s speed shows in the play row, with its fit'],
-                    ] as const
-                  ).map(([id, label, hint]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      title={hint}
-                      aria-pressed={stretchView === id}
-                      onClick={() => changeStretchView(id)}
-                      className={`h-5 px-2 rounded-full text-[11px] whitespace-nowrap cursor-default ${stretchView === id ? 'bg-slate-700 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              ) : undefined
             }
             // The lines' pauses in a row of their own, so they never cover a line.
             cuePace={linePreview && !hearingDub ? (seg) => cuePace(seg) : undefined}
@@ -3543,7 +3480,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             }
             // In the timeline's View menu: Wave, Blocks or Bars, right where the lanes change.
             laneSwitch={linePreview && !hearingDub && !awaitingScript ? <LaneViewSwitch view={laneView} onChange={setLaneView} /> : undefined}
-            // In the play row, where the caption was: the picked line, its fit against its room and what fixes it (in Card view its speed too).
+            // In the play row, where the caption was: the picked line, its fit against its room and what fixes it, and its speed.
             caption={
               linePreview && !hearingDub && !awaitingScript && selectedLine ? (
                 <LineFitRow
@@ -3553,7 +3490,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   fix={lineFixes.controlsFor(selectedLine)}
                   onStretch={(unit, rate) => stretchLine(unit, rate)}
                   onOpen={pickReviewLine}
-                  showSpeed={stretchView === 'card'}
+                  showSpeed
                 />
               ) : undefined
             }
