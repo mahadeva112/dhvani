@@ -5035,9 +5035,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 <LiveClock currentTime={currentTime} isPlaying={isPlaying} getLiveTime={getLiveTime} />{' '}
                 <span className="text-slate-500">/ {formatClock((trackMode === 'both' && laneSpan) || heardDuration || totalLength)}</span>
               </span>
-              <span aria-live="polite" className="flex-1 min-w-[12rem] flex">
+              {/* Always the same height, so the row (and the page under it) never jumps between lines. */}
+              <span aria-live="polite" className="flex-1 min-w-[12rem] h-[70px] flex items-center">
                 {activeCue ? (
-                  <LinePair source={getSourceText(activeCue)} dub={getTargetText(activeCue)} />
+                  <LinePair fixed source={getSourceText(activeCue)} dub={getTargetText(activeCue)} />
                 ) : (
                   <span className="text-xs text-slate-500">Press play.</span>
                 )}
