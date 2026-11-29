@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.32',
+    changes: [
+      'Adding a video over 500 MB now asks first: keep a smaller copy (720p, 480p or 360p) or the original. Only the picture gets smaller, the sound stays exactly the same, and only the small copy is saved in Dhvani. You can transcribe while it is made.',
+      'Projects: a big video has a Make video smaller button, to free space in projects you already have.',
+      'API settings: choose how sound goes to ElevenLabs for transcription. FLAC is the new default: the same sound as WAV at about half the size, so it uploads faster.',
+    ],
+  },
+  {
     version: '1.5.31',
     changes: [
       'Dub: when you uploaded a video, Show video plays that video straight away. There is no need to add it again, and Replace still lets you pick another.',
