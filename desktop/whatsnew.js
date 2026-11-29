@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.31',
+    changes: [
+      'Dub: when you uploaded a video, Show video plays that video straight away. There is no need to add it again, and Replace still lets you pick another.',
+      "Review: the picked line's fit above the timeline is calmer. It shows one bar, one short status and a speed tag only when the line is stretched, with Fit, Shorter and a ⋯ menu for Back to 1× and Open line.",
+      'Sync results no longer show the "cut from the continuous read" note, or an empty box just for it.',
+    ],
+  },
+  {
     version: '1.5.30',
     changes: [
       'Dub: the plain player (before the synced timeline) now keeps its line at one height too, so the page under it no longer jumps as lines go by.',
