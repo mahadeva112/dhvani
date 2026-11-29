@@ -68,10 +68,8 @@ const runWithProgress = (binary, args, { signal, onTime } = {}) =>
   new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(cancelledError('ffmpeg'));
     const child = spawn(binary, args);
-    const onAbort = () => {
-      child.kill('SIGKILL');
-      reject(cancelledError('ffmpeg'));
-    };
+    // Stopped, it settles only once ffmpeg has exited: on Windows its files cannot be deleted while it holds them.
+    const onAbort = () => child.kill('SIGKILL');
     signal?.addEventListener('abort', onAbort, { once: true });
     let stderr = '';
     let pending = '';
@@ -91,7 +89,7 @@ const runWithProgress = (binary, args, { signal, onTime } = {}) =>
     child.on('error', reject);
     child.on('close', (code) => {
       signal?.removeEventListener('abort', onAbort);
-      if (signal?.aborted) return;
+      if (signal?.aborted) return reject(cancelledError('ffmpeg'));
       if (code === 0) resolve();
       else reject(new Error(`ffmpeg exited with code ${code}: ${stderr.slice(-600)}`));
     });
@@ -199,6 +197,103 @@ export const makeSmallerVideo = async (inputPath, outputPath, { height, signal, 
     }
   }
   throw new ApiError(`The smaller copy could not be made: ${lastError?.message?.slice(0, 300) || 'unknown error'}`, { status: 500, code: 'smaller_failed' });
+};
+
+/*
+ * Copies started from an upload that is already on disk: a video being added
+ * goes up once (PUT /api/media/originals?smaller=480), and its sound is read
+ * from it while its smaller copy is made from it at the same time. The page
+ * follows a copy by id, and it is stopped when nothing has followed it for
+ * a while.
+ */
+const jobs = new Map();
+
+/** How long a copy goes on with nobody following it (the page closed or reloaded). */
+export const UNWATCHED_MS = 60_000;
+
+/**
+ * Starts making the smaller copy of `inputPath` at `height`; returns its id.
+ * The input is deleted when the copy ends, however it ends, and once
+ * `inputFree` settles (whatever else reads it is done).
+ */
+export const startSmallerJob = (
+  inputPath,
+  { height, dir = DIR, make = makeSmallerVideo, unwatchedMs = UNWATCHED_MS, inputFree = Promise.resolve() } = {}
+) => {
+  const id = randomUUID();
+  const output = smallerPath(id, dir);
+  const job = { snapshot: { progress: 0, encoder: null }, result: null, listeners: new Set(), controller: new AbortController(), idle: null };
+  jobs.set(id, job);
+  const emit = (line) => {
+    Object.assign(job.snapshot, line);
+    for (const listener of job.listeners) listener(line);
+  };
+  let lastPct = -1;
+  (async () => {
+    try {
+      await fs.promises.mkdir(dir, { recursive: true });
+      const made = await make(inputPath, output, {
+        height,
+        signal: job.controller.signal,
+        onEncoder: (encoder) => emit({ encoder }),
+        onProgress: (share) => {
+          const pct = Math.floor(share * 100);
+          if (pct === lastPct) return;
+          lastPct = pct;
+          emit({ progress: share });
+        },
+      });
+      const { size } = await fs.promises.stat(output);
+      const timer = setTimeout(() => void fs.promises.rm(output, { force: true }).catch(() => {}), FETCH_GRACE_MS);
+      timer.unref?.();
+      job.result = { done: true, id, bytes: size, ...made };
+    } catch (err) {
+      await fs.promises.rm(output, { force: true }).catch(() => {});
+      job.result = job.controller.signal.aborted ? { stopped: true } : { error: { message: err.message, code: err.code || 'smaller_failed' } };
+    } finally {
+      clearTimeout(job.idle);
+      for (const listener of job.listeners) listener(job.result);
+      // The sound may still be read from the same upload: it goes once that is done too.
+      await inputFree.catch(() => {});
+      await fs.promises.rm(inputPath, { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+      const forget = setTimeout(() => jobs.delete(id), FETCH_GRACE_MS);
+      forget.unref?.();
+    }
+  })();
+  job.unwatchedMs = unwatchedMs;
+  return id;
+};
+
+/**
+ * Follows copy `id`: `onLine` hears where it is now, then each change, and
+ * last `{ done, id, bytes, … }`, `{ error }` or `{ stopped }`. Returns the
+ * function that stops following, or null when there is no such copy.
+ */
+export const watchSmallerJob = (id, onLine) => {
+  const job = jobs.get(id);
+  if (!job) return null;
+  clearTimeout(job.idle);
+  onLine({ ...job.snapshot });
+  if (job.result) {
+    onLine(job.result);
+    return () => {};
+  }
+  job.listeners.add(onLine);
+  return () => {
+    job.listeners.delete(onLine);
+    if (job.listeners.size === 0 && !job.result) {
+      job.idle = setTimeout(() => job.controller.abort(), job.unwatchedMs);
+      job.idle.unref?.();
+    }
+  };
+};
+
+/** Stops copy `id`; false when there is no such copy. */
+export const stopSmallerJob = (id) => {
+  const job = jobs.get(id);
+  if (!job) return false;
+  job.controller.abort();
+  return true;
 };
 
 /** Deletes what a server that stopped part way left behind (uploads and unfetched copies). */

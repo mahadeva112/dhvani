@@ -58,16 +58,22 @@ const readHead = async (file, bytes = 64 * 1024) => {
  * track in 16-bit WAV (extractOriginalWav). A 503 with code `ffmpeg_missing`
  * when that needs ffmpeg and there is none.
  */
-export const storeOriginal = async (stream, { signal, dir = DIR, extract = extractOriginalWav } = {}) => {
+export const storeOriginal = async (stream, { signal, dir = DIR, extract = extractOriginalWav, takeUpload } = {}) => {
   await fs.promises.mkdir(dir, { recursive: true });
   const id = randomUUID();
   const input = path.join(dir, `${id}.in`);
   const output = originalPath(id, dir);
+  // Something else that reads the upload (a smaller video copy) and deletes it when done,
+  // told when this is done reading it (`read`), so it is not deleted from under the extraction.
+  let handedOver = false;
+  let doneReading = () => {};
+  const read = new Promise((resolve) => (doneReading = resolve));
   try {
     await pipeline(stream, fs.createWriteStream(input), { signal });
     if (isPlainWav(await readHead(input))) {
       await fs.promises.rename(input, output);
     } else {
+      handedOver = Boolean(takeUpload?.(input, read));
       const made = await extract(input, output, { signal });
       if (!made) throw new ApiError('Reading a long video a little at a time needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
     }
@@ -78,7 +84,8 @@ export const storeOriginal = async (stream, { signal, dir = DIR, extract = extra
     await fs.promises.rm(output, { force: true }).catch(() => {});
     throw err;
   } finally {
-    await fs.promises.rm(input, { force: true }).catch(() => {});
+    doneReading();
+    if (!handedOver) await fs.promises.rm(input, { force: true }).catch(() => {});
   }
 };
 

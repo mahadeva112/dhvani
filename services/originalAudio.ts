@@ -1,5 +1,5 @@
 import type { AudioMetadata, AudioSegment } from '../types';
-import { apiPutBlob, DhvaniApiError } from './apiClient.ts';
+import { apiPutBlobWithProgress, DhvaniApiError } from './apiClient.ts';
 import { analyzeAudio, blobBytes, detectSpeechSegments, httpBytes, readPcmPeaks, type AudioAnalysisOptions } from './audioService.ts';
 import { isStreamedAudio, type WaveAudio } from './waveform.ts';
 
@@ -66,9 +66,20 @@ const holdOpen = (url: string) => {
   };
 };
 
+/** How reading a file that goes to the server is going, and what to make from the same upload. */
+export interface OriginalRead {
+  /** Bytes of the file sent to the local server so far. */
+  onProgress?: (sent: number, total: number) => void;
+  /** Also make a smaller copy of the video at this height, from this same upload. */
+  smallerHeight?: number;
+  /** The id of the smaller copy the server started, once it says (services/smallerVideo.ts followSmallerCopy). */
+  onSmallerJob?: (jobId: string) => void;
+}
+
 export const loadOriginal = async (
   file: File,
-  options?: AudioAnalysisOptions
+  options?: AudioAnalysisOptions,
+  read: OriginalRead = {}
 ): Promise<{ segments: AudioSegment[]; buffer: WaveAudio; metadata: AudioMetadata }> => {
   if (!file.type.startsWith('audio/') && !file.type.startsWith('video/')) {
     throw new Error('Invalid file type. Please upload an audio (MP3, WAV, etc.) or video file.');
@@ -76,7 +87,11 @@ export const loadOriginal = async (
   let audio: WaveAudio | null = await readPcmPeaks(blobBytes(file), { levels: true });
   if (!audio) {
     try {
-      const { id, bytes } = await apiPutBlob<{ id: string; bytes: number }>('/media/originals', file);
+      const query = read.smallerHeight ? `?smaller=${read.smallerHeight}` : '';
+      const { id, bytes, smallerJob } = await apiPutBlobWithProgress<{ id: string; bytes: number; smallerJob?: string }>(`/media/originals${query}`, file, {
+        onProgress: read.onProgress,
+      });
+      if (smallerJob) read.onSmallerJob?.(smallerJob);
       const url = `/api/media/originals/${encodeURIComponent(id)}`;
       const letGo = holdOpen(url);
       // keepalive: the page may be leaving (pagehide), and the delete must still reach the server.

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../errors.js';
 import { holds, originalPath, storeOriginal } from '../lib/originals.js';
+import { SMALLER_HEIGHTS, startSmallerJob } from '../lib/smallerVideo.js';
 
 export const originalsRouter = Router();
 
@@ -20,9 +21,21 @@ originalsRouter.put(
     const controller = new AbortController();
     // Only an upload cut short stops the work: 'close' also fires once a body is read in full.
     req.on('aborted', () => controller.abort());
-    const stored = await storeOriginal(req, { signal: controller.signal });
+    // ?smaller=480: a video being added as a smaller copy. Its copy is made from this same upload,
+    // alongside the sound, so a big video goes up once; the reply names the copy to follow.
+    const height = Number(req.query.smaller);
+    let smallerJob = null;
+    const stored = await storeOriginal(req, {
+      signal: controller.signal,
+      takeUpload: SMALLER_HEIGHTS.includes(height)
+        ? (input, read) => {
+            smallerJob = startSmallerJob(input, { height, inputFree: read });
+            return true;
+          }
+        : undefined,
+    });
     holds.dropLater(stored.id);
-    res.json(stored);
+    res.json(smallerJob ? { ...stored, smallerJob } : stored);
   })
 );
 

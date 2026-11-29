@@ -11,8 +11,11 @@ import type { SmallerRun } from './components/SmallerVideoStatus';
 import {
   fastestEncoder,
   isVideoFile,
+  followSmallerCopy,
   makeSmallerCopy,
   readSmallerAlways,
+  stopSmallerCopy,
+  type SmallerProgress,
   readVideoInfo,
   saveSmallerAlways,
   SMALLER_ASK_BYTES,
@@ -503,6 +506,10 @@ export default function App() {
   /** Smaller video copies being made, by project, as far as each has got. */
   const [smallerRuns, setSmallerRuns] = useState<Record<string, SmallerRun>>({});
   const smallerControllers = useRef(new Map<string, AbortController>());
+  /** Projects whose sound is being read in the background, and how much of the file has gone to the server. */
+  const [readings, setReadings] = useState<Record<string, { sent: number; total: number; startedAt: number }>>({});
+  /** Projects whose original addProject is reading, so opening them does not read it a second time. */
+  const originalLoads = useRef(new Set<string>());
   /** A Dhvani JSON being opened, waiting for the user to pick its media. */
   const [pendingProjectJson, setPendingProjectJson] = useState<ProjectJsonFile | null>(null);
   /** A Dhvani JSON waiting to go on a project being dubbed (Update script). */
@@ -1817,7 +1824,7 @@ export default function App() {
 
   // Re-decode audio buffers if needed
   useEffect(() => {
-    if (activeJob && !activeJob.audioBuffer && activeJob.file) {
+    if (activeJob && !activeJob.audioBuffer && activeJob.file && !originalLoads.current.has(activeJob.id)) {
       loadOriginal(activeJob.file, { sensitivity: activeJob.analysisSensitivity ?? 50, gate: activeJob.analysisGate, detect: activeJob.segments.length === 0 })
         .then(({ buffer, segments }) => {
           updateJob(activeJob.id, {
@@ -2460,16 +2467,25 @@ export default function App() {
     const attachTo = current && !current.file && current.smallerVideo?.state === 'interrupted' ? current.id : undefined;
     if (!isVideoFile(file) || file.size <= SMALLER_ASK_BYTES) return addProject(file, { attachTo });
 
-    const info = await readVideoInfo(file);
     const always = readSmallerAlways();
     if (always === 'keep') return addProject(file, { attachTo, kept: { auto: true } });
-    if (always && (!info || info.height > always)) return addProject(file, { attachTo, height: always, auto: true });
-    if (always) return addProject(file, { attachTo });
-    setAddVideo({ file, info, encoder: null, mode: 'adding', attachTo });
+    if (always) {
+      const info = await readVideoInfo(file);
+      return info && info.height <= always ? addProject(file, { attachTo }) : addProject(file, { attachTo, height: always, auto: true });
+    }
+    // The window opens at once; the video's length and size fill in as they are read.
+    setAddVideo({ file, info: null, encoder: null, mode: 'adding', attachTo });
+    void readVideoInfo(file).then((info) => setAddVideo((open) => (open?.file === file ? { ...open, info } : open)));
     void fastestEncoder().then((encoder) => setAddVideo((open) => (open?.file === file ? { ...open, encoder } : open)));
   };
 
-  /** Adds `file` as a new project (or to `attachTo`), as a smaller copy at `height` when one is asked for. */
+  /**
+   * Adds `file` as a new project (or to `attachTo`), as a smaller copy at
+   * `height` when one is asked for. The project shows at once with its name
+   * and size; its sound is read in the background, with how much of the file
+   * has gone to the server so far, so a big video never looks like nothing
+   * happened. A smaller copy is made from that same upload, beside the sound.
+   */
   const addProject = async (
     file: File,
     { attachTo, height, auto = false, kept }: { attachTo?: string; height?: SmallerHeight; auto?: boolean; kept?: { auto: boolean } } = {}
@@ -2479,65 +2495,95 @@ export default function App() {
       : kept
         ? { mode: 'adding', state: 'kept', height: 480, fromBytes: file.size, auto: kept.auto, seen: !kept.auto }
         : undefined;
+    const jobId = attachTo ?? Math.random().toString(36).substring(2, 9);
+
+    const controller = height ? new AbortController() : null;
+    if (controller) {
+      smallerControllers.current.get(jobId)?.abort();
+      smallerControllers.current.set(jobId, controller);
+      setSmallerRuns((runs) => ({ ...runs, [jobId]: { phase: 'upload', share: 0, encoder: null } }));
+    }
+    originalLoads.current.add(jobId);
+    setReadings((all) => ({ ...all, [jobId]: { sent: 0, total: file.size, startedAt: Date.now() } }));
 
     if (attachTo) {
       // The project keeps its work; only its video comes back.
       updateJob(attachTo, { file, smallerVideo, audioBuffer: null });
-      loadOriginal(file, { detect: false })
-        .then(({ buffer, metadata }) => updateJob(attachTo, { audioBuffer: buffer, audioMetadata: metadata }))
-        .catch((e) => console.warn('Audio decode notice:', e));
-      if (height) void startSmaller(attachTo, file, height);
-      return;
+    } else {
+      const newJob: BatchJob = {
+        id: jobId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        file,
+        status: ProcessingStatus.IDLE,
+        script: '',
+        language: selectedLanguage,
+        sourceLanguage,
+        manualDuration: '',
+        expression: 'Warm, conversational studio tone',
+        pronunciations: [],
+        customPrompt,
+        promptPresetId,
+        history: { past: [], future: [] },
+        audioMetadata: null,
+        audioBuffer: null,
+        segments: [],
+        xmlOutput: '',
+        validationResult: null,
+        synthesizedAudioUrl: null,
+        synthesizedBlob: null,
+        srtUrl: null,
+        srtBlob: null,
+        synthAudioBuffer: null,
+        errorMsg: null,
+        // Nothing is translated on upload; the user chooses once the transcript is in.
+        targetSource: 'pending',
+        ...(smallerVideo ? { smallerVideo } : {}),
+      };
+      // While a smaller copy is made, this saves the project without its video (storageService isAddingSmaller).
+      await saveJobToStorage(newJob);
+      // A new project goes in beside the others; nothing is deleted until the user deletes it.
+      setQueue((prev) => [newJob, ...prev]);
+      setActiveJobId(jobId);
     }
 
-    const newJob: BatchJob = {
-      id: Math.random().toString(36).substring(2, 9),
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      file,
-      status: ProcessingStatus.ANALYZING_AUDIO,
-      script: '',
-      language: selectedLanguage,
-      sourceLanguage,
-      manualDuration: '',
-      expression: 'Warm, conversational studio tone',
-      pronunciations: [],
-      customPrompt,
-      promptPresetId,
-      history: { past: [], future: [] },
-      audioMetadata: null,
-      audioBuffer: null,
-      segments: [],
-      xmlOutput: '',
-      validationResult: null,
-      synthesizedAudioUrl: null,
-      synthesizedBlob: null,
-      srtUrl: null,
-      srtBlob: null,
-      synthAudioBuffer: null,
-      errorMsg: null,
-      // Nothing is translated on upload; the user chooses once the transcript is in.
-      targetSource: 'pending',
-      ...(smallerVideo ? { smallerVideo } : {}),
-    };
-
+    let smallerJob: string | null = null;
+    let lastShown = -1;
     try {
-      const { metadata, buffer, segments } = await loadOriginal(file);
-      newJob.audioMetadata = metadata;
-      newJob.audioBuffer = buffer;
-      newJob.segments = segments;
-      newJob.status = ProcessingStatus.IDLE;
+      const { metadata, buffer, segments } = await loadOriginal(file, attachTo ? { detect: false } : undefined, {
+        smallerHeight: height,
+        onProgress: (sent, total) => {
+          // A redraw a percent is plenty.
+          const pct = Math.floor((sent / Math.max(1, total)) * 100);
+          if (pct === lastShown) return;
+          lastShown = pct;
+          setReadings((all) => (all[jobId] ? { ...all, [jobId]: { ...all[jobId], sent, total } } : all));
+        },
+        onSmallerJob: (id) => {
+          smallerJob = id;
+          if (!controller || controller.signal.aborted) stopSmallerCopy(id);
+          else void runSmaller(jobId, controller, (signal, onProgress) => followSmallerCopy(id, file, { signal, onProgress }));
+        },
+      });
+      updateJobWith(jobId, (job) => ({
+        audioBuffer: buffer,
+        audioMetadata: metadata,
+        ...(job.segments.length > 0 ? {} : { segments }),
+      }));
     } catch (e: any) {
       console.warn('Audio analysis notice:', e);
-      newJob.status = ProcessingStatus.IDLE;
+    } finally {
+      originalLoads.current.delete(jobId);
+      setReadings((all) => {
+        const { [jobId]: _done, ...rest } = all;
+        return rest;
+      });
     }
 
-    // While a smaller copy is made, this saves the project without its video (storageService isAddingSmaller).
-    await saveJobToStorage(newJob);
-    // A new project goes in beside the others; nothing is deleted until the user deletes it.
-    setQueue((prev) => [newJob, ...prev]);
-    setActiveJobId(newJob.id);
-    if (height) void startSmaller(newJob.id, file, height);
+    // The server could not make the copy from the upload (an older server, a plain WAV): make it on its own.
+    if (height && controller && !smallerJob && !controller.signal.aborted) {
+      void runSmaller(jobId, controller, (signal, onProgress) => makeSmallerCopy(file, height, { signal, onProgress }));
+    }
 
     // Adding a file only adds it: nothing goes to ElevenLabs until the user
     // presses Transcribe, so the language and speakers can be set first.
@@ -2546,25 +2592,24 @@ export default function App() {
   /* --------------------------- Smaller video copies --------------------------- */
 
   /**
-   * Makes the smaller copy of project `jobId`'s video and puts it in place of
-   * `file`. Stopped or failed, the original stays (and, when it was being
-   * added, is saved then). Progress is kept apart from the project, so it is
-   * not saved a hundred times.
+   * Runs the work that makes project `jobId`'s smaller copy and puts the copy
+   * in place of its video. Stopped or failed, the original stays (and, when it
+   * was being added, is saved then). Progress is kept apart from the project,
+   * so it is not saved a hundred times.
    */
-  const startSmaller = async (jobId: string, file: File, height: SmallerHeight) => {
-    smallerControllers.current.get(jobId)?.abort();
-    const controller = new AbortController();
+  const runSmaller = async (
+    jobId: string,
+    controller: AbortController,
+    work: (signal: AbortSignal, onProgress: (progress: SmallerProgress) => void) => Promise<{ file: File; encoder: string | null }>
+  ) => {
     smallerControllers.current.set(jobId, controller);
-    setSmallerRuns((runs) => ({ ...runs, [jobId]: { phase: 'upload', share: 0, encoder: null } }));
     try {
-      const made = await makeSmallerCopy(file, height, {
-        signal: controller.signal,
-        onProgress: (progress) =>
-          setSmallerRuns((runs) => ({
-            ...runs,
-            [jobId]: { ...progress, encodeStartedAt: runs[jobId]?.encodeStartedAt ?? (progress.phase === 'encode' ? Date.now() : undefined) },
-          })),
-      });
+      const made = await work(controller.signal, (progress) =>
+        setSmallerRuns((runs) => ({
+          ...runs,
+          [jobId]: { ...progress, encodeStartedAt: runs[jobId]?.encodeStartedAt ?? (progress.phase === 'encode' ? Date.now() : undefined) },
+        }))
+      );
       if (controller.signal.aborted) throw new DOMException('Stopped', 'AbortError');
       updateJobWith(jobId, (job) =>
         job.smallerVideo?.state === 'running'
@@ -2588,6 +2633,20 @@ export default function App() {
     }
   };
 
+  /**
+   * Stops project `jobId`'s smaller copy. Said at once on the project, even
+   * while the video is still going up and the copy has not started yet.
+   */
+  const stopSmaller = (jobId: string) => {
+    smallerControllers.current.get(jobId)?.abort();
+    smallerControllers.current.delete(jobId);
+    setSmallerRuns((runs) => {
+      const { [jobId]: _gone, ...rest } = runs;
+      return rest;
+    });
+    updateJobWith(jobId, (job) => (job.smallerVideo?.state === 'running' ? { smallerVideo: { ...job.smallerVideo, state: 'stopped', seen: false } } : {}));
+  };
+
   /** Make video smaller, from Projects: the same window, for a project's video that is already in. */
   const openMakeSmaller = async (jobId: string) => {
     const job = queueRef.current.find((j) => j.id === jobId);
@@ -2606,7 +2665,10 @@ export default function App() {
       const job = queueRef.current.find((j) => j.id === open.jobId);
       if (!job?.file || choice === 'keep') return;
       updateJob(job.id, { smallerVideo: { mode: 'existing', state: 'running', height: choice, fromBytes: job.file.size } });
-      void startSmaller(job.id, job.file, choice);
+      const controller = new AbortController();
+      const file = job.file;
+      setSmallerRuns((runs) => ({ ...runs, [job.id]: { phase: 'upload', share: 0, encoder: null } }));
+      void runSmaller(job.id, controller, (signal, onProgress) => makeSmallerCopy(file, choice, { signal, onProgress }));
       return;
     }
     if (always) saveSmallerAlways(choice);
@@ -5691,7 +5753,8 @@ export default function App() {
           isTranscribing={isTranscribing}
           onCancelTranscription={handleCancelTranscription}
           smallerRun={activeJob ? smallerRuns[activeJob.id] ?? null : null}
-          onStopSmaller={activeJob ? () => smallerControllers.current.get(activeJob.id)?.abort() : undefined}
+          onStopSmaller={activeJob ? () => stopSmaller(activeJob.id) : undefined}
+          reading={activeJob ? readings[activeJob.id] ?? null : null}
           onSmallerSeen={
             activeJob?.smallerVideo ? () => updateJob(activeJob.id, { smallerVideo: { ...activeJob.smallerVideo!, seen: true } }) : undefined
           }

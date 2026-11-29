@@ -15,7 +15,42 @@ interface MediaStripProps {
   meta?: React.ReactNode;
   /** Before Replace, such as a smaller copy's progress bar and Stop. */
   extra?: React.ReactNode;
+  /** While the sound is read: how much of the file has gone to the server, for the wave's place. */
+  reading?: { sent: number; total: number; startedAt: number } | null;
 }
+
+const gigabytes = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`);
+
+/**
+ * In the wave's place while the sound is read: how much of a big file has
+ * gone to the server, then that the sound is being taken out, with a clock,
+ * so a long read never looks stuck.
+ */
+const ReadingNote: React.FC<{ reading: { sent: number; total: number; startedAt: number } }> = ({ reading }) => {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((Date.now() - reading.startedAt) / 1000));
+  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const uploading = reading.total > 0 && reading.sent < reading.total;
+  const share = reading.total > 0 ? reading.sent / reading.total : 0;
+  return (
+    <div className="h-full flex flex-col justify-center gap-1.5" role="status">
+      <div className="flex items-center gap-2 text-xs text-slate-400 min-w-0">
+        <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+        <span className="truncate">
+          {uploading ? `Reading the sound · ${gigabytes(reading.sent)} of ${gigabytes(reading.total)}` : 'Taking the sound out of the video…'}
+        </span>
+        <span className="ml-auto font-mono tabular-nums text-slate-500 shrink-0">{clock}</span>
+      </div>
+      <div className="h-1 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
+        <div className={`h-full rounded-full bg-cyan-500/70 ${uploading ? 'transition-[width] duration-300' : 'w-full animate-pulse'}`} style={uploading ? { width: `${share * 100}%` } : undefined} />
+      </div>
+    </div>
+  );
+};
 
 const formatDuration = (seconds: number) => {
   const s = Math.max(0, Math.round(seconds));
@@ -88,7 +123,7 @@ export const MiniWaveform: React.FC<{ buffer: import('../services/waveform').Wav
  * Slim media bar at the top of step 1: a drop target before a file is loaded,
  * then the loaded file's name, length and waveform with a Replace button.
  */
-export const MediaStrip: React.FC<MediaStripProps> = ({ file, audioBuffer, onFileSelect, onLoadSample, action, spans, meta: metaOverride, extra }) => {
+export const MediaStrip: React.FC<MediaStripProps> = ({ file, audioBuffer, onFileSelect, onLoadSample, action, spans, meta: metaOverride, extra, reading }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -150,6 +185,8 @@ export const MediaStrip: React.FC<MediaStripProps> = ({ file, audioBuffer, onFil
         <div className="order-3 sm:order-none basis-full sm:basis-auto flex-1 min-w-0 h-11">
           {audioBuffer ? (
             <MiniWaveform buffer={audioBuffer} spans={spans} />
+          ) : reading ? (
+            <ReadingNote reading={reading} />
           ) : (
             <div className="h-full flex items-center gap-2 text-xs text-slate-500">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Reading audio…

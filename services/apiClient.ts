@@ -332,6 +332,57 @@ export const apiGetAudio = async (path: string, { keys, signal, retry }: Request
   }, { signal, retry, download: true, label: `GET ${API_BASE}${path}` });
 
 /**
+ * PUT of one file as the raw body, returning parsed JSON, with `onProgress`
+ * hearing the bytes sent as they go (fetch cannot tell an upload's progress,
+ * so this one is an XMLHttpRequest). For a big video going to the server.
+ */
+export const apiPutBlobWithProgress = async <T = any>(
+  path: string,
+  blob: Blob,
+  { signal, onProgress }: { signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {}
+): Promise<T> =>
+  withNetworkGuard(
+    () =>
+      new Promise<T>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', `${API_BASE}${path}`);
+        xhr.setRequestHeader('Content-Type', blob.type || 'application/octet-stream');
+        xhr.upload.onprogress = (event) => onProgress?.(event.loaded, event.lengthComputable ? event.total : blob.size);
+        xhr.onload = () => {
+          const response = new Response(xhr.responseText, { status: xhr.status, headers: { 'Content-Type': 'application/json' } });
+          if (xhr.status >= 200 && xhr.status < 300) response.json().then(resolve, reject);
+          else toApiError(response).then(reject, reject);
+        };
+        // Like fetch: a network failure is a TypeError, an abort an AbortError, so the guard treats them the same.
+        xhr.onerror = () => reject(new TypeError('Failed to fetch'));
+        xhr.onabort = () => reject(new DOMException('The upload was stopped.', 'AbortError'));
+        if (signal?.aborted) return xhr.abort();
+        signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+        xhr.send(blob);
+      }),
+    { signal, label: `PUT ${API_BASE}${path}` }
+  );
+
+/** GET whose reply is a stream of JSON lines, each handed to `onLine` as it comes. Resolves when the reply ends. */
+export const apiGetLines = async (path: string, onLine: (line: any) => void, { signal }: { signal?: AbortSignal } = {}): Promise<void> =>
+  withNetworkGuard(async () => {
+    const response = await fetch(`${API_BASE}${path}`, { signal });
+    if (!response.ok) throw await toApiError(response);
+    if (!response.body) throw new DhvaniApiError('The reply had no body.', { code: 'no_body' });
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      pending += value;
+      const lines = pending.split('\n');
+      pending = lines.pop() ?? '';
+      for (const line of lines) if (line.trim()) onLine(JSON.parse(line));
+    }
+    if (pending.trim()) onLine(JSON.parse(pending));
+  }, { signal, retry: false, label: `GET ${API_BASE}${path}` });
+
+/**
  * PUT of one file as the raw body, for a reply that is a stream of JSON
  * lines: each line is handed to `onLine` as it comes. Resolves once the
  * reply ends. No retry: the work it starts is not repeated by itself.

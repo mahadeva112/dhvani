@@ -2,7 +2,14 @@ import { Router } from 'express';
 import fs from 'node:fs';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../errors.js';
-import { fastestEncoderLabel, smallerPath, storeSmallerCopy, SMALLER_HEIGHTS } from '../lib/smallerVideo.js';
+import {
+  fastestEncoderLabel,
+  smallerPath,
+  stopSmallerJob,
+  storeSmallerCopy,
+  SMALLER_HEIGHTS,
+  watchSmallerJob,
+} from '../lib/smallerVideo.js';
 
 export const smallerVideoRouter = Router();
 
@@ -72,6 +79,35 @@ smallerVideoRouter.put(
     }
   })
 );
+
+/**
+ * GET /api/media/smaller/jobs/:id/events — follows a copy started with
+ * PUT /api/media/originals?smaller=…, as JSON lines: where it is now, each
+ * change, and last `{ done, id, bytes, … }`, `{ error }` or `{ stopped }`.
+ * A copy nobody follows for a minute is stopped.
+ */
+smallerVideoRouter.get('/media/smaller/jobs/:id/events', (req, res) => {
+  let unwatch = null;
+  const send = (line) => {
+    res.write(`${JSON.stringify(line)}\n`);
+    if (line.done || line.error || line.stopped) {
+      res.end();
+      unwatch?.();
+    }
+  };
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store, no-transform' });
+  unwatch = watchSmallerJob(req.params.id, send);
+  if (!unwatch) {
+    send({ error: { message: 'That smaller copy is not here any more.', code: 'smaller_missing' } });
+    return;
+  }
+  req.on('close', () => unwatch?.());
+});
+
+/** DELETE /api/media/smaller/jobs/:id — stops a copy; its upload and any part made are deleted. */
+smallerVideoRouter.delete('/media/smaller/jobs/:id', (req, res) => {
+  res.json({ stopped: stopSmallerJob(req.params.id) });
+});
 
 /** GET /api/media/smaller/:id — the finished copy; deleted once it has been sent. */
 smallerVideoRouter.get('/media/smaller/:id', (req, res, next) => {

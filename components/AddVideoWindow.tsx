@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Cpu, Film, Lock, Minimize2 } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 import {
@@ -39,6 +39,11 @@ export const AddVideoWindow: React.FC<{
   const usable = SMALLER_HEIGHTS.filter((h) => sourceHeight === null || h < sourceHeight);
   const [choice, setChoice] = useState<AddVideoChoice>(usable.includes(480) ? 480 : (usable[0] ?? 'keep'));
   const [always, setAlways] = useState(false);
+  // The window opens before the video's size is read: once it is, a height no smaller than the video's own is not kept.
+  useEffect(() => {
+    if (choice !== 'keep' && !usable.includes(choice)) setChoice(usable.includes(480) ? 480 : (usable[0] ?? 'keep'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourceHeight]);
   const seconds = info?.duration ?? 0;
   const sizeOf = (h: SmallerHeight) => (seconds > 0 ? smallerBytesGuess(seconds, h, file.size) : null);
 
@@ -68,7 +73,7 @@ export const AddVideoWindow: React.FC<{
           <span className={`block h-full rounded-full ${id === 'keep' ? 'bg-slate-500' : 'bg-indigo-400'}`} style={{ width: `${share * 100}%` }} />
         </span>
         <span className="w-16 shrink-0 text-right font-mono text-[12px] tabular-nums text-slate-200">
-          {bytes === null ? '' : id === 'keep' ? formatBytes(bytes) : `~${formatBytes(bytes)}`}
+          {bytes === null ? <span className="text-slate-600">…</span> : id === 'keep' ? formatBytes(bytes) : `~${formatBytes(bytes)}`}
         </span>
       </button>
     );

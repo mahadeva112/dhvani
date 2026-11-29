@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { readStreams, makeSmallerVideo, storeSmallerCopy, smallerPath } from './smallerVideo.js';
+import { readStreams, makeSmallerVideo, storeSmallerCopy, smallerPath, startSmallerJob, watchSmallerJob, stopSmallerJob } from './smallerVideo.js';
+import { storeOriginal } from './originals.js';
 import { ffmpegAvailable, extractOriginalWav, mediaReport } from './media.js';
 
 const REPORT = `Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'talk.mp4':
@@ -34,6 +35,11 @@ const makeVideo = (file, { audio = 'aac' } = {}) =>
     ...(audio === 'aac' ? ['-c:a', 'aac', '-b:a', '128k'] : ['-c:a', 'pcm_s16le']),
     '-shortest', '-y', file,
   ]);
+
+/** Waits (up to 3 s) for `file` to be deleted: that happens just after a copy's end is told. */
+const gone = async (file) => {
+  for (let i = 0; i < 30 && fs.existsSync(file); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+};
 
 const packets = (file) =>
   execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', file, '-map', '0:a:0', '-c', 'copy', '-f', 'data', '-'], { maxBuffer: 1 << 26 });
@@ -74,6 +80,91 @@ test('a copy is refused when it would not be smaller, or the sound cannot be cop
     const pcm = path.join(dir, 'pcm.mov');
     makeVideo(pcm, { audio: 'pcm' });
     await assert.rejects(makeSmallerVideo(pcm, path.join(dir, 'z.mp4'), { height: 480 }), { code: 'audio_not_copyable' });
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('one upload gives both the original WAV and the smaller copy, and is deleted after', { skip: !ffmpeg }, async () => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dhvani-smaller-test-'));
+  try {
+    const source = path.join(dir, 'talk.mp4');
+    makeVideo(source);
+    const originals = path.join(dir, 'originals');
+    const copies = path.join(dir, 'copies');
+    let jobId = null;
+    let upload = null;
+    const stored = await storeOriginal(fs.createReadStream(source), {
+      dir: originals,
+      takeUpload: (input, read) => {
+        upload = input;
+        jobId = startSmallerJob(input, { height: 360, dir: copies, inputFree: read });
+        return true;
+      },
+    });
+    assert.ok(stored.bytes > 1000 && jobId);
+    const lines = [];
+    await new Promise((resolve) => {
+      watchSmallerJob(jobId, (line) => {
+        lines.push(line);
+        if (line.done || line.error || line.stopped) resolve();
+      });
+    });
+    const last = lines.at(-1);
+    assert.equal(last.done, true, JSON.stringify(last));
+    assert.ok(lines.some((line) => line.encoder));
+    assert.ok(fs.existsSync(path.join(copies, `${jobId}.mp4`)));
+    await gone(upload);
+    assert.equal(fs.existsSync(upload), false, 'the upload is deleted once both are made');
+    assert.ok(packets(source).equals(packets(path.join(copies, `${jobId}.mp4`))));
+    // Following a finished copy again still gives its end.
+    const again = [];
+    watchSmallerJob(jobId, (line) => again.push(line));
+    assert.equal(again.at(-1).done, true);
+    assert.equal(watchSmallerJob('no-such-copy', () => {}), null);
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a copy stopped part way leaves no files, even while ffmpeg is still exiting', { skip: !ffmpeg }, async () => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dhvani-smaller-test-'));
+  try {
+    const input = path.join(dir, 'upload.in');
+    await fs.promises.copyFile((makeVideo(path.join(dir, 'talk.mp4')), path.join(dir, 'talk.mp4')), input);
+    const copies = path.join(dir, 'copies');
+    const id = startSmallerJob(input, { height: 360, dir: copies });
+    await new Promise((resolve) => {
+      watchSmallerJob(id, (line) => {
+        if (line.encoder) stopSmallerJob(id);
+        if (line.stopped || line.done || line.error) resolve();
+      });
+    });
+    await gone(input);
+    assert.equal(fs.existsSync(input), false);
+    assert.deepEqual(fs.existsSync(copies) ? fs.readdirSync(copies) : [], []);
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a copy nobody follows any more is stopped, and its upload deleted', { skip: !ffmpeg }, async () => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dhvani-smaller-test-'));
+  try {
+    const input = path.join(dir, 'upload.in');
+    await fs.promises.writeFile(input, 'an upload');
+    // A make that waits for its stop, so the test does not race a fast encoder.
+    const make = (_in, _out, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('stopped'))));
+    const id = startSmallerJob(input, { height: 360, dir: path.join(dir, 'copies'), make, unwatchedMs: 50 });
+    const lines = [];
+    const unwatch = watchSmallerJob(id, (line) => lines.push(line));
+    unwatch();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    watchSmallerJob(id, (line) => lines.push(line));
+    assert.deepEqual(lines.at(-1), { stopped: true });
+    await gone(input);
+    assert.equal(fs.existsSync(input), false);
+    assert.equal(stopSmallerJob(id), true);
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true });
   }

@@ -1,4 +1,4 @@
-import { apiGet, apiGetAudio, apiPutBlobLines, DhvaniApiError } from './apiClient';
+import { apiGet, apiGetAudio, apiGetLines, apiPutBlobLines, DhvaniApiError } from './apiClient';
 
 /**
  * A smaller copy of a big video, for Dhvani to keep in place of the
@@ -112,6 +112,50 @@ export const makeSmallerCopy = async (
   const name = `${file.name.replace(/\.[^.]+$/, '')}.mp4`;
   return { file: new File([blob], name, { type: 'video/mp4', lastModified: file.lastModified }), encoder, bytes };
 };
+
+/**
+ * Follows a copy the server started from the upload that read the video's
+ * sound (loadOriginal with smallerHeight), so a big video goes up only once,
+ * and returns it as a File like makeSmallerCopy. Aborting `signal` stops it
+ * on the server too.
+ */
+export const followSmallerCopy = async (
+  jobId: string,
+  file: File,
+  { signal, onProgress }: { signal?: AbortSignal; onProgress?: (progress: SmallerProgress) => void } = {}
+): Promise<{ file: File; encoder: string | null; bytes: number }> => {
+  const path = `/media/smaller/jobs/${encodeURIComponent(jobId)}`;
+  const stop = () => void fetch(`/api${path}`, { method: 'DELETE', keepalive: true }).catch(() => undefined);
+  signal?.addEventListener('abort', stop, { once: true });
+  let encoder: string | null = null;
+  let finished: { id: string; bytes: number } | null = null;
+  let failure: DhvaniApiError | null = null;
+  try {
+    await apiGetLines(
+      `${path}/events`,
+      (line) => {
+        if (line.encoder) encoder = line.encoder;
+        if (typeof line.progress === 'number') onProgress?.({ phase: 'encode', share: line.progress, encoder });
+        if (line.done) finished = line;
+        if (line.error) failure = new DhvaniApiError(line.error.message, { code: line.error.code });
+        if (line.stopped) failure = new DhvaniApiError('The smaller copy was stopped.', { code: 'smaller_stopped' });
+      },
+      { signal }
+    );
+  } finally {
+    signal?.removeEventListener('abort', stop);
+  }
+  if (failure) throw failure;
+  if (!finished) throw new DhvaniApiError('The smaller copy stopped before it was finished.', { code: 'smaller_failed' });
+  const { id, bytes } = finished as { id: string; bytes: number };
+  const blob = await apiGetAudio(`/media/smaller/${encodeURIComponent(id)}`, { signal, retry: false });
+  const name = `${file.name.replace(/\.[^.]+$/, '')}.mp4`;
+  return { file: new File([blob], name, { type: 'video/mp4', lastModified: file.lastModified }), encoder, bytes };
+};
+
+/** Stops a copy the server started from an upload, without following it. */
+export const stopSmallerCopy = (jobId: string) =>
+  void fetch(`/api/media/smaller/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE', keepalive: true }).catch(() => undefined);
 
 /* --------------------------- "Do the same from now on" --------------------------- */
 

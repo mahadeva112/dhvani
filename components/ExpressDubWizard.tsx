@@ -505,6 +505,8 @@ interface ExpressDubWizardProps {
   onSmallerSeen?: () => void;
   /** Asks again for big videos, after "the same from now on". */
   onSmallerAskAgain?: () => void;
+  /** While the open project's sound is read: how much of the file has gone to the server. */
+  reading?: { sent: number; total: number; startedAt: number } | null;
   /** The last step that may be opened, and why each later one is locked (services/steps.ts openSteps). */
   openUpTo?: number;
   lockedWhy?: Record<number, string>;
@@ -721,6 +723,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onStopSmaller,
   onSmallerSeen,
   onSmallerAskAgain,
+  reading = null,
   openUpTo = 4,
   lockedWhy = {},
   transcriptionCancelled = false,
@@ -2834,6 +2837,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             spans={setupWaveSpans}
             meta={smallerParts.meta}
             extra={smallerParts.extra}
+            reading={reading}
             // The step's main button sits on the file's row, so it never scrolls away however long the setup gets.
             action={
               activeJob ? (
