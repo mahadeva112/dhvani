@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.29',
+    changes: [
+      'Dub: the line shown beside the player keeps one height, so the buttons under it no longer jump between short and long lines. A very long line ends in … and shows whole when you point at it.',
+    ],
+  },
+  {
     version: '1.5.28',
     changes: [
       "Review: the On line / Card switch in the View menu is gone. A stretched line's speed shows while you drag its edge and in the picked line's card above the timeline.",
