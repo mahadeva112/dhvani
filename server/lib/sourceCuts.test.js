@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sourcePauseCuts, soundFirstCut, levelDb, nearestResume } from './sourceCuts.js';
+import { sourcePauseCuts, soundFirstCut, levelDb, nearestResume, pausesOfMarks } from './sourceCuts.js';
 import { wordKinds } from './chunkSync.js';
 import { stripPauses } from './linePauses.js';
 import { runSync, clearClipCache } from './syncDub.js';
@@ -39,6 +39,30 @@ test("a line's cuts at pauses: between its cues, and inside a cue where its tran
 const tone = (samples, from, to, level = 0.3) => {
   for (let i = Math.round(from * RATE); i < Math.round(to * RATE); i++) samples[i] = level * Math.sin((2 * Math.PI * 220 * i) / RATE);
 };
+
+test("marks for some of a cue's pauses are matched to theirs by length, where only one way fits", () => {
+  const pauses = [{ seconds: 0.5, resume: 1 }, { seconds: 0.8, resume: 2 }, { seconds: 0.42, resume: 3 }];
+  assert.deepEqual(pausesOfMarks([0.5, 0.8, 0.4], pauses), [0, 1, 2]);
+  assert.deepEqual(pausesOfMarks([0.8, 0.4], pauses), [1, 2]);
+  assert.deepEqual(pausesOfMarks([0.5], pauses), [0]);
+  // Two pauses as long: which one a single mark is for isn't certain.
+  const even = [{ seconds: 0.5, resume: 1 }, { seconds: 0.5, resume: 2 }, { seconds: 0.9, resume: 3 }];
+  assert.deepEqual(pausesOfMarks([0.5, 0.9], even), [null, 2]);
+  assert.deepEqual(pausesOfMarks([0.5, 0.5], even), [0, 1]);
+  // A length no pause has, or more marks than pauses: none.
+  assert.deepEqual(pausesOfMarks([0.7], pauses), [null]);
+  assert.deepEqual(pausesOfMarks([0.5, 0.5, 0.5, 0.5], pauses), [null, null, null, null]);
+});
+
+test('a line marked at some of its pauses is cut at those, each part starting where the speaker does', () => {
+  const words = [
+    { text: 'I', start: 0, end: 0.1 }, { text: 'am', start: 0.15, end: 0.3 }, { text: 'speaking,', start: 0.35, end: 0.8 },
+    { text: 'here', start: 1.3, end: 1.5 }, { text: 'and', start: 2.3, end: 2.4 }, { text: 'now', start: 2.45, end: 2.7 },
+  ];
+  const text = 'मैं यहाँ और अभी बोल रहा हूँ';
+  const one = cue(1, 0, 2.7, text, words, { pausedTarget: 'मैं यहाँ [pause 0.8s] और अभी बोल रहा हूँ' });
+  assert.deepEqual(sourcePauseCuts([one], text), [{ letters: letters('मैं यहाँ'), seconds: 0.8, resume: 2.3 }]);
+});
 
 test('sound first: at the voice own pause, else only after a comma where the sound dips, never where it runs on', () => {
   const samples = new Float32Array(RATE * 2);

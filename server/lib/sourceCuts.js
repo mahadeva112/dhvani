@@ -18,7 +18,7 @@
  * is never changed: only the silence between the parts.
  */
 
-import { PAUSE_MARK, stripPauses } from './linePauses.js';
+import { MAX_PAUSE_SECONDS, MIN_PAUSE_SECONDS, PAUSE_MARK, stripPauses } from './linePauses.js';
 import { TRANSLATION_PAUSE_SECONDS } from './translationPauses.js';
 
 /** The pause a cut at a pause stands for is at least this long in the original (the default; see syncSettings.js). */
@@ -48,12 +48,43 @@ const pausedText = (cue) => {
 const timedWords = (cue) =>
   (Array.isArray(cue?.words) ? cue.words : []).filter((word) => hasWord(word?.text) && finite(word.start) && finite(word.end) && word.end >= word.start);
 
-/** Where the cue's original speech starts again after each pause translation kept a mark for, in order (as cuePauses finds them). */
-const resumesOf = (cue) => {
+/** Each pause inside the cue's original, in order (as cuePauses finds them): how long it is and where the speech starts again. */
+const pausesIn = (cue) => {
   const words = timedWords(cue);
   const out = [];
-  for (let w = 1; w < words.length; w++) if (words[w].start - words[w - 1].end >= TRANSLATION_PAUSE_SECONDS) out.push(words[w].start);
+  for (let w = 1; w < words.length; w++) {
+    const gap = words[w].start - words[w - 1].end;
+    if (gap >= TRANSLATION_PAUSE_SECONDS) out.push({ seconds: gap, resume: words[w].start });
+  }
   return out;
+};
+
+/** A pause's length as its mark is written (`[pause 0.5s]`, normalizePauses). */
+const markedSeconds = (seconds) => Math.min(MAX_PAUSE_SECONDS, Math.max(MIN_PAUSE_SECONDS, Math.round(seconds * 10) / 10));
+
+/**
+ * Which of the original's `pauses` each mark (its seconds, in order) is for:
+ * its index, or null where that isn't certain. As many marks as pauses go one
+ * for one. Fewer (Mark pauses left out a pause it found no place for) go by
+ * their lengths, in order: a mark is matched only when the earliest and the
+ * latest way of fitting all of them put it on the same pause.
+ */
+export const pausesOfMarks = (marks, pauses) => {
+  if (marks.length === pauses.length) return marks.map((_, k) => k);
+  if (marks.length > pauses.length) return marks.map(() => null);
+  const fits = (mark, pause) => Math.abs(mark - markedSeconds(pause.seconds)) < 0.051;
+  const first = [];
+  for (let k = 0, p = 0; k < marks.length; k++, p++) {
+    while (p < pauses.length && !fits(marks[k], pauses[p])) p++;
+    if (p >= pauses.length) return marks.map(() => null);
+    first.push(p);
+  }
+  const last = [];
+  for (let k = marks.length - 1, p = pauses.length - 1; k >= 0; k--, p--) {
+    while (p >= 0 && !fits(marks[k], pauses[p])) p--;
+    last[k] = p;
+  }
+  return first.map((p, k) => (p === last[k] ? p : null));
 };
 
 /**
@@ -63,7 +94,7 @@ const resumesOf = (cue) => {
  * speaker paused and `resume` where the speaker starts again, or null where
  * that isn't known for certain. Between two cues of the line that is the next
  * cue's first word; inside a cue, its translation's pause marks, while the cue
- * says that translation and the marks are as many as its pauses. Pauses
+ * says that translation, each matched to its pause (pausesOfMarks). Pauses
  * shorter than `minPause` and the letters in `skip` (cuts the user turned
  * off on Review's dub lane) are left out.
  */
@@ -85,13 +116,14 @@ export const sourcePauseCuts = (cues, text, { minPause = SOURCE_CUT_MIN_PAUSE, s
     }
     const paused = pausedText(cue);
     if (paused) {
-      const resumes = resumesOf(cue);
+      const pauses = pausesIn(cue);
       const marks = [...paused.matchAll(PAUSE_MARK)];
+      const which = pausesOfMarks(marks.map((mark) => Number(mark[1])), pauses);
       marks.forEach((mark, k) => {
         cuts.push({
           letters: before + clean(stripPauses(paused.slice(0, mark.index))).length,
           seconds: Number(mark[1]),
-          resume: marks.length === resumes.length ? resumes[k] : null,
+          resume: which[k] === null ? null : pauses[which[k]].resume,
         });
       });
     }

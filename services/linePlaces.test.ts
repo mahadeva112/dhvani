@@ -147,6 +147,22 @@ test("the original's pauses in a dub line are found as Sync finds them, by the l
   assert.deepEqual(pauseCutsOf([pausedCue()], PAUSED_TEXT, 1), [], 'shorter than asked for');
 });
 
+test('a mark for one of two pauses (Mark pauses left the other out) still knows where its speaker starts again', () => {
+  const two = cue(1, {
+    startTime: 0,
+    endTime: 4,
+    textTarget: PAUSED_TEXT,
+    pausedTarget: 'one two, three [pause 0.6s] four',
+    words: [
+      { text: 'One', start: 0, end: 0.4 },
+      { text: 'two', start: 0.45, end: 0.9 },
+      { text: 'three', start: 1.7, end: 2.2 },
+      { text: 'four', start: 2.8, end: 3.2 },
+    ],
+  });
+  assert.deepEqual(pauseCutsOf([two], PAUSED_TEXT), [{ letters: letterCount('one two three'), seconds: 0.6, resume: 2.8 }]);
+});
+
 test("a line is cut at the original's pause after a comma, its part starting where the speaker starts again, held to the most it may add", () => {
   const u = unit(0, 0, 4, 2.2, PAUSED_TEXT);
   const words = estimatedWords(u);

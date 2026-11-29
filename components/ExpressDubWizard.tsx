@@ -2253,6 +2253,16 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   };
   /** Lines Mark pauses can still try: no marks, and not already found to have no place for them. */
   const markableLines = unmarkedLines.filter((u) => !noPlaceForMarks.has(u.key));
+  /**
+   * Lines whose unmarked pauses Mark pauses can't help with: found to have no
+   * place for them, or marked already where the word order had a place (the
+   * rest have none), so they show why instead of a button that does nothing.
+   */
+  const noMarkButton = useMemo(() => {
+    if (!linePreview) return noPlaceForMarks;
+    const canTry = new Set(unmarkedLines.map((u) => u.key));
+    return new Set([...noPlaceForMarks, ...linePreview.units.filter((u) => !canTry.has(u.key)).map((u) => u.key)]);
+  }, [linePreview, unmarkedLines, noPlaceForMarks]);
 
   const grammarOpenIds = useMemo(
     () => new Set(grammar && !grammar.running ? grammar.fixes.filter((f) => (grammar.states[f.id] ?? 'open') === 'open').map((f) => f.id) : []),
@@ -3477,7 +3487,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       segments={segments}
                       onMarkPauses={(u) => markPausesOf([u])}
                       marking={pauseMarking}
-                      unmarkable={noPlaceForMarks}
+                      unmarkable={noMarkButton}
                     />
                   )
                 : undefined

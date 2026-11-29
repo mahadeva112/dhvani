@@ -1,6 +1,7 @@
 import type { AudioSegment, DubCut, DubPlace } from '../types';
 import { ALLOWED_OVERFLOW, LENGTHEN_FILL, SUGGESTION_MARGIN, TIGHT_SHARE, isShortSpeech } from './fitThresholds.ts';
 import type { SyncPreview, SyncPreviewUnit } from './syncService.ts';
+import { pausesOfMarks } from '../server/lib/sourceCuts.js';
 
 /**
  * Placing dub lines by hand, before anything is voiced: on Review's dub lane a
@@ -147,14 +148,19 @@ export const pauseCutsOf = (cues: AudioSegment[], text: string, minPause = TRANS
     const paused = String(cue.pausedTarget || '').trim();
     if (paused && withoutPauseTags(paused) === dubTextOf(cue)) {
       const words = timedWords(cue);
-      const resumes: number[] = [];
-      for (let w = 1; w < words.length; w++) if (words[w].start - words[w - 1].end >= TRANSLATION_PAUSE_SECONDS) resumes.push(words[w].start);
+      const pauses: { seconds: number; resume: number }[] = [];
+      for (let w = 1; w < words.length; w++) {
+        const gap = words[w].start - words[w - 1].end;
+        if (gap >= TRANSLATION_PAUSE_SECONDS) pauses.push({ seconds: gap, resume: words[w].start });
+      }
       const marks = [...paused.matchAll(PAUSE_TAG)];
+      const which: (number | null)[] = pausesOfMarks(marks.map((mark) => Number(mark[1])), pauses);
       marks.forEach((mark, k) => {
+        const p = which[k];
         cuts.push({
           letters: before + letterCount(withoutPauseTags(paused.slice(0, mark.index))),
           seconds: Number(mark[1]),
-          resume: marks.length === resumes.length ? resumes[k] : null,
+          resume: p === null || p === undefined ? null : pauses[p].resume,
         });
       });
     }

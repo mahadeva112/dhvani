@@ -17,7 +17,7 @@ test('only cues with a pause inside them and a dub line are sent, the English ma
   const smooth = { ...shivaji, id: 'x', words: shivaji.words.map((w, i) => (i >= 7 ? { ...w, start: w.start - 0.25, end: w.end - 0.25 } : w)) };
   const list = markableCues([shivaji, smooth, { ...shivaji, id: 'y', line: '' }]);
   assert.deepEqual(list.map((c) => c.id), ['cue-12']);
-  assert.equal(list[0].english, 'But these are great beings and, uh, ‖ being here and');
+  assert.equal(list[0].english, 'But these are great beings and, uh, ‖1 being here and');
 });
 
 test('a marked line is kept only with the same words and one mark per pause', () => {
@@ -28,6 +28,39 @@ test('a marked line is kept only with the same words and one mark per pause', ()
   assert.equal(readMarkedLine(cue, 'लेकिन ये महान विभूतियाँ हैं और, यहाँ आकर,'), null);
   assert.equal(readMarkedLine(cue, 'लेकिन ये ‖ महान विभूतियाँ हैं और, ‖ यहाँ आकर,'), null);
   assert.equal(readMarkedLine(cue, null), null);
+});
+
+// Three pauses: after "speaking," (0.5 s), after "here" (0.8 s) and after "slowly" (0.4 s).
+const three = {
+  id: 'cue-20',
+  text: 'I am speaking, here and now, slowly and clearly',
+  line: 'मैं यहाँ और अभी, धीरे और साफ़, बोल रहा हूँ',
+  words: [
+    { text: 'I', start: 0, end: 0.1 }, { text: 'am', start: 0.15, end: 0.3 }, { text: 'speaking,', start: 0.35, end: 0.8 },
+    { text: 'here', start: 1.3, end: 1.5 }, { text: 'and', start: 2.3, end: 2.4 }, { text: 'now,', start: 2.45, end: 2.7 },
+    { text: 'slowly', start: 2.75, end: 3.1 }, { text: 'and', start: 3.5, end: 3.6 }, { text: 'clearly', start: 3.65, end: 4 },
+  ],
+};
+
+test('numbered marks may leave out a pause the word order has no place for; the rest keep their own lengths', () => {
+  const [cue] = markableCues([three]);
+  assert.equal(cue.english, 'I am speaking, ‖1 here ‖2 and now, slowly ‖3 and clearly');
+  assert.equal(readMarkedLine(cue, 'मैं यहाँ ‖2 और अभी, धीरे ‖3 और साफ़, बोल रहा हूँ'), 'मैं यहाँ [pause 0.8s] और अभी, धीरे [pause 0.4s] और साफ़, बोल रहा हूँ');
+  assert.equal(readMarkedLine(cue, 'मैं ‖1 यहाँ ‖2 और अभी, धीरे ‖3 और साफ़, बोल रहा हूँ'), 'मैं [pause 0.5s] यहाँ [pause 0.8s] और अभी, धीरे [pause 0.4s] और साफ़, बोल रहा हूँ');
+  // Out of order, twice, a number with no pause, a mark at an edge, or a changed word: nothing.
+  assert.equal(readMarkedLine(cue, 'मैं यहाँ ‖3 और अभी, धीरे ‖2 और साफ़, बोल रहा हूँ'), null);
+  assert.equal(readMarkedLine(cue, 'मैं यहाँ ‖2 और अभी, धीरे ‖2 और साफ़, बोल रहा हूँ'), null);
+  assert.equal(readMarkedLine(cue, 'मैं यहाँ ‖4 और अभी, धीरे और साफ़, बोल रहा हूँ'), null);
+  assert.equal(readMarkedLine(cue, '‖1 मैं यहाँ और अभी, धीरे और साफ़, बोल रहा हूँ'), null);
+  assert.equal(readMarkedLine(cue, 'मैं यहाँ ‖2 और अब, धीरे और साफ़, बोल रहा हूँ'), null);
+  // Numbered and bare marks mixed: nothing.
+  assert.equal(readMarkedLine(cue, 'मैं यहाँ ‖2 और अभी, धीरे ‖ और साफ़, बोल रहा हूँ'), null);
+});
+
+test('a number starting the word after a mark is not read as part of the mark', () => {
+  const cue = { id: 'n', line: 'साल 2020 में हम आए', pauses: [0.5, 0.6] };
+  assert.equal(readMarkedLine(cue, 'साल ‖2 2020 में हम आए'), 'साल [pause 0.6s] 2020 में हम आए');
+  assert.equal(readMarkedLine(cue, 'साल ‖22020 में हम आए'), null);
 });
 
 test('markPauses asks the model, keeps good lines and lists the rest as missed', async () => {

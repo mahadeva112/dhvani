@@ -13,6 +13,10 @@ const seg = (extra: Partial<AudioSegment> = {}): AudioSegment =>
 test('a cue needs marks when its original pauses inside it and its line has none for that', () => {
   assert.equal(needsPauseMarks(seg()), true);
   assert.equal(needsPauseMarks(seg({ pausedTarget: 'लेकिन ये विभूतियाँ, [pause 0.5s] यहाँ आकर' })), false);
+  // Marks for some of its pauses: Mark pauses found no place for the rest, so asking again won't either.
+  const three = seg({ words: [...words, { text: 'now', start: 2.9, end: 3 }], textSource: 'But these beings, being here now' });
+  assert.equal(needsPauseMarks(three), true);
+  assert.equal(needsPauseMarks({ ...three, pausedTarget: 'लेकिन ये विभूतियाँ, [pause 0.5s] यहाँ आकर' }), false);
   // Marks from an older wording no longer count.
   assert.equal(needsPauseMarks(seg({ pausedTarget: 'लेकिन ये लोग, [pause 0.5s] यहाँ आकर' })), true);
   // No pause, no dub line, or words that don't match the original: nothing to mark.

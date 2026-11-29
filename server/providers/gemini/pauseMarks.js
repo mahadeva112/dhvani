@@ -2,17 +2,19 @@ import { logger } from '../../logger.js';
 import { parseJsonResponse } from './client.js';
 import { generateText } from '../textModel.js';
 import { PAUSE_SPLIT, cuePauses, readPausedLine } from '../../lib/translationPauses.js';
-import { stripPauses } from '../../lib/linePauses.js';
+import { normalizePauses, stripPauses } from '../../lib/linePauses.js';
 
 /**
  * Mark pauses: the original's pauses put into a dub line that has none (it
  * was edited by hand, or translated before short pauses were marked), so Sync
  * can cut the dub there and each piece sits under its piece of the original.
  *
- * The model only says where each "‖" goes in the line as it is. Code keeps
- * its answer only when the line without the marks is the line it sent, letter
- * for letter, with one mark for each pause: no word of the script ever
- * changes here. A cue whose language order can't keep a pause gets no marks.
+ * The model only says where each pause's numbered "‖" goes in the line as
+ * it is. Code keeps its answer only when the line without the marks is the
+ * line it sent, letter for letter: no word of the script ever changes here.
+ * A pause the line's word order has no place for is left out and the others
+ * are kept, so a long cue whose language reorders one idea is still cut at
+ * every other pause; a cue with no place for any gets no marks.
  */
 
 /** Cues sent in one call. */
@@ -25,21 +27,22 @@ const squash = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 /**
  * The cues that can take marks: a timed original with a pause inside it
  * (cuePauses) and a dub line. Each `{ id, english, line, pauses }`, `english`
- * with a "‖" at each pause.
+ * with a numbered "‖1", "‖2"... at each pause.
  */
 export const markableCues = (cues) =>
   cues.flatMap((cue) => {
     const line = squash(cue.line);
     const split = cuePauses({ ...cue, text: String(cue.text ?? '').trim() });
     if (!line || !split) return [];
-    return [{ id: String(cue.id), english: split.parts.map((part) => part.text).join(` ${PAUSE_SPLIT} `), line, pauses: split.pauses }];
+    const english = split.parts.map((part, i) => (i === 0 ? part.text : `${PAUSE_SPLIT}${i} ${part.text}`)).join(' ');
+    return [{ id: String(cue.id), english, line, pauses: split.pauses }];
   });
 
 export const buildMarkPrompt = (batch, targetLanguage) => `Each item is an English subtitle cue and its ${targetLanguage || 'dub'} line, which a voice will say over the video. A "${PAUSE_SPLIT}" in the English is where the speaker stops for a moment.
 
-Put a "${PAUSE_SPLIT}" into each ${targetLanguage || 'dub'} line at the matching place: as many as the English has, in the same order, each where what comes before it says what came before it in the English, at a natural phrase break, never inside a word, a name or a fixed phrase, and never between a word and its postposition, case ending or helping verb.
+Each stop is numbered ("${PAUSE_SPLIT}1", "${PAUSE_SPLIT}2", ...). Put each stop, with its number and no space between them, into the ${targetLanguage || 'dub'} line at the matching place: in the same order, where what comes before it says what came before it in the English, at a natural phrase break, never inside a word, a name or a fixed phrase, and never between a word and its postposition, case ending or helping verb.
 
-Copy every other character of the line exactly as it is: the same words, spelling, punctuation and order. Never add, drop, move or change a word, and never fix anything. If the line's word order puts an idea on the other side of a stop, so no place matches, give "split": null for that item.
+Copy every other character of the line exactly as it is: the same words, spelling, punctuation and order. Never add, drop, move or change a word, and never fix anything. When the line's word order puts an idea on the other side of a stop, so no place matches it, leave that one stop out and still place the others. Give "split": null only when no stop has a matching place.
 
 INPUT (JSON):
 ${JSON.stringify(batch.map(({ id, english, line }) => ({ id, english, line })), null, 2)}
@@ -47,16 +50,31 @@ ${JSON.stringify(batch.map(({ id, english, line }) => ({ id, english, line })), 
 Respond with ONLY this JSON:
 {"lines":[{"id":"<the same id>","split":"<the line with the marks, or null>"}]}`;
 
+const NUMBERED_SPLIT = new RegExp(`${PAUSE_SPLIT}(\\d*)`, 'g');
+const hasWord = (text) => /[\p{L}\p{N}]/u.test(String(text ?? ''));
+
 /**
  * The model's line read back: the cue's line with a pause mark at each "‖"
- * (`[pause 0.5s]`, as long as the original's), or null when it isn't the
- * same line with exactly one mark per pause.
+ * (`[pause 0.5s]`, as long as that pause of the original), or null when it
+ * isn't the same line. Numbered marks may leave pauses out, in order, each
+ * number used once; unnumbered ones count only one for one with the pauses.
  */
 export const readMarkedLine = (cue, split) => {
   if (typeof split !== 'string' || !split.includes(PAUSE_SPLIT)) return null;
-  if (squash(split.split(PAUSE_SPLIT).join(' ')) !== cue.line) return null;
-  const { paused } = readPausedLine(split, cue.pauses);
-  if (!paused || squash(stripPauses(paused)) !== cue.line) return null;
+  const marks = [...split.matchAll(NUMBERED_SPLIT)];
+  if (marks.every((m) => m[1] === '')) {
+    if (squash(split.split(PAUSE_SPLIT).join(' ')) !== cue.line) return null;
+    const { paused } = readPausedLine(split, cue.pauses);
+    if (!paused || squash(stripPauses(paused)) !== cue.line) return null;
+    return paused;
+  }
+  // Numbered: each a pause of the original, in order, none twice.
+  const numbers = marks.map((m) => Number(m[1]));
+  if (numbers.some((n, k) => !Number.isInteger(n) || n < 1 || n > cue.pauses.length || (k > 0 && n <= numbers[k - 1]))) return null;
+  const pieces = split.split(NUMBERED_SPLIT).filter((_, k) => k % 2 === 0).map((piece) => piece.trim());
+  if (!pieces.every(hasWord) || squash(pieces.join(' ')) !== cue.line) return null;
+  const paused = normalizePauses(pieces.map((piece, k) => (k < numbers.length ? `${piece} [pause ${cue.pauses[numbers[k] - 1].toFixed(1)}s]` : piece)).join(' '));
+  if (squash(stripPauses(paused)) !== cue.line) return null;
   return paused;
 };
 

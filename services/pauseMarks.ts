@@ -24,7 +24,12 @@ const timedWords = (seg: AudioSegment) => {
   return words.length >= 2 && words.length === tokens.length ? words : null;
 };
 
-/** A cue whose original pauses inside it, with a dub line that has no marks for those pauses. */
+/**
+ * A cue whose original pauses inside it, with a dub line that has no marks for
+ * those pauses. A line with some marks was marked already: translation marks
+ * every pause, and Mark pauses leaves out only those the word order has no
+ * place for, so asking again would find none.
+ */
 export const needsPauseMarks = (seg: AudioSegment): boolean => {
   const line = dubText(seg);
   const words = line ? timedWords(seg) : null;
@@ -33,7 +38,7 @@ export const needsPauseMarks = (seg: AudioSegment): boolean => {
   for (let w = 1; w < words.length; w++) if (words[w].start - words[w - 1].end >= PAUSE_SECONDS) pauses += 1;
   if (!pauses) return false;
   const paused = String(seg.pausedTarget || '').trim();
-  return !(paused && withoutPauseTags(paused) === line && [...paused.matchAll(PAUSE_TAG)].length === pauses);
+  return !(paused && withoutPauseTags(paused) === line && [...paused.matchAll(PAUSE_TAG)].length > 0);
 };
 
 /**
