@@ -331,6 +331,39 @@ export const apiGetAudio = async (path: string, { keys, signal, retry }: Request
     return response.blob();
   }, { signal, retry, download: true, label: `GET ${API_BASE}${path}` });
 
+/**
+ * PUT of one file as the raw body, for a reply that is a stream of JSON
+ * lines: each line is handed to `onLine` as it comes. Resolves once the
+ * reply ends. No retry: the work it starts is not repeated by itself.
+ */
+export const apiPutBlobLines = async (
+  path: string,
+  blob: Blob,
+  onLine: (line: any) => void,
+  { signal }: { signal?: AbortSignal } = {}
+): Promise<void> =>
+  withNetworkGuard(async () => {
+    const response = await fetch(`${API_BASE}${path}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': blob.type || 'application/octet-stream' },
+      body: blob,
+      signal,
+    });
+    if (!response.ok) throw await toApiError(response);
+    if (!response.body) throw new DhvaniApiError('The reply had no body.', { code: 'no_body' });
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      pending += value;
+      const lines = pending.split('\n');
+      pending = lines.pop() ?? '';
+      for (const line of lines) if (line.trim()) onLine(JSON.parse(line));
+    }
+    if (pending.trim()) onLine(JSON.parse(pending));
+  }, { signal, retry: false, label: `PUT ${API_BASE}${path}` });
+
 /** PUT of one file as the raw body, returning parsed JSON. */
 export const apiPutBlob = async <T = any>(path: string, blob: Blob, { keys, signal, retry }: RequestOptions = {}): Promise<T> =>
   withNetworkGuard(async () => {
@@ -502,6 +535,8 @@ export interface ServerSettings {
     elevenLabsBaseUrl: string;
     elevenLabsSttModel: string;
     elevenLabsTtsModel: string;
+    /** 'flac' (default), 'wav' or 'mp3': how a video's sound is sent to be transcribed. */
+    elevenLabsUploadFormat?: string;
     geminiBaseUrl: string;
     geminiTranslationModels: string[];
     geminiTtsModel: string;
@@ -615,6 +650,7 @@ export interface SaveKeysPayload {
   elevenLabsBaseUrl?: string;
   elevenLabsSttModel?: string;
   elevenLabsTtsModel?: string;
+  elevenLabsUploadFormat?: string;
   geminiApiKey?: string;
   geminiBaseUrl?: string;
   geminiTranslationModels?: string;

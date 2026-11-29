@@ -60,6 +60,9 @@ const resolveFfmpeg = async () => {
 
 export const ffmpegAvailable = async () => Boolean(await resolveFfmpeg());
 
+/** The ffmpeg binary's path, or null when there is none. */
+export const ffmpegBinary = () => resolveFfmpeg();
+
 /** Runs ffmpeg; aborting `signal` stops it at once and rejects with a cancelled error. */
 const run = (binary, args, { signal } = {}) =>
   new Promise((resolve, reject) => {
@@ -265,13 +268,31 @@ export const timeStretch = async (samples, sampleRate, rate) => {
 };
 
 /**
- * Extracts a mono 16 kHz WAV track from a video.
+ * How each upload format is written. FLAC and WAV hold the very same 16 kHz
+ * samples (FLAC is lossless, about half the size) and start at the same
+ * instant; MP3 is smaller but lossy, and its encoder delay can move word
+ * times by a few hundredths of a second.
+ */
+const UPLOAD_CODECS = {
+  // 16-bit like the WAV: left alone, ffmpeg's FLAC picks 24-bit and the samples no longer match.
+  flac: { ext: '.flac', mime: 'audio/flac', args: ['-sample_fmt', 's16', '-c:a', 'flac', '-compression_level', '5'] },
+  wav: { ext: '.wav', mime: 'audio/wav', args: ['-c:a', 'pcm_s16le'] },
+  mp3: { ext: '.mp3', mime: 'audio/mpeg', args: ['-c:a', 'libmp3lame', '-b:a', '64k'] },
+};
+
+/** The file type of an extracted track, from its path. */
+export const uploadMimeOf = (filePath) =>
+  Object.values(UPLOAD_CODECS).find((codec) => filePath.toLowerCase().endsWith(codec.ext))?.mime || 'audio/wav';
+
+/**
+ * Extracts a mono 16 kHz track from a video, for transcription only: FLAC
+ * (default), WAV or MP3, as config.elevenlabs.uploadFormat says.
  *
  * The source file is opened read-only and never rewritten, so the user's
  * original video is untouched. Returns `null` when ffmpeg is unavailable or
  * extraction fails, letting the caller upload the original container instead.
  */
-export const extractAudioTrack = async (inputPath, { onStatus, signal } = {}) => {
+export const extractAudioTrack = async (inputPath, { onStatus, signal, format = config.elevenlabs.uploadFormat } = {}) => {
   if (!config.extractAudioFromVideo) return null;
 
   const binary = await resolveFfmpeg();
@@ -280,7 +301,8 @@ export const extractAudioTrack = async (inputPath, { onStatus, signal } = {}) =>
     return null;
   }
 
-  const outputPath = path.join(os.tmpdir(), `dhvani-${randomUUID()}.wav`);
+  const codec = UPLOAD_CODECS[format] || UPLOAD_CODECS.flac;
+  const outputPath = path.join(os.tmpdir(), `dhvani-${randomUUID()}${codec.ext}`);
 
   try {
     onStatus?.('Extracting audio track from video...');
@@ -291,7 +313,7 @@ export const extractAudioTrack = async (inputPath, { onStatus, signal } = {}) =>
       '-vn',
       '-ac', '1',
       '-ar', '16000',
-      '-c:a', 'pcm_s16le',
+      ...codec.args,
       '-y', outputPath,
     ], { signal });
 

@@ -240,6 +240,36 @@ export interface DubLines {
   cues: { id: string; text: string }[];
 }
 
+/**
+ * A smaller copy of the project's video (the Add video window, or Make video
+ * smaller in Projects). Only the picture is made smaller; the sound is copied
+ * as it is.
+ */
+export interface SmallerVideo {
+  /**
+   * 'adding': the video is being added and only the copy is kept, so the
+   * original is never saved while it runs; 'existing': an old project's
+   * video, kept until the copy is ready.
+   */
+  mode: 'adding' | 'existing';
+  /**
+   * 'interrupted': Dhvani closed before the copy was ready; 'kept': the
+   * original was added as it is (asked or by "the same from now on").
+   */
+  state: 'running' | 'done' | 'stopped' | 'failed' | 'interrupted' | 'kept';
+  height: 720 | 480 | 360;
+  /** Size of the original, and of the copy once made. */
+  fromBytes: number;
+  toBytes?: number;
+  encoder?: string | null;
+  /** Why it failed, in words for the user. */
+  message?: string;
+  /** Chosen by "Do the same for big videos from now on", not asked. */
+  auto?: boolean;
+  /** The line under the file row about it was closed. */
+  seen?: boolean;
+}
+
 // New Interface for Batch Processing
 export interface BatchJob {
   id: string;
@@ -251,6 +281,8 @@ export interface BatchJob {
   /** The step the user last picked on this project, so opening it again lands there. */
   lastStep?: number;
   file: File;
+  /** A smaller copy of the video, being made or made. */
+  smallerVideo?: SmallerVideo;
   status: ProcessingStatus;
   
   // Inputs

@@ -53,6 +53,10 @@ const openDB = (): Promise<IDBDatabase> => {
  */
 export const saveJobToStorage = (job: BatchJob): Promise<void> => trackSave(writeJob(job));
 
+/** True while a big video is being added as a smaller copy: its original is only in memory. */
+export const isAddingSmaller = (job: Pick<BatchJob, "smallerVideo">) =>
+  job.smallerVideo?.mode === "adding" && job.smallerVideo.state === "running";
+
 const writeJob = async (job: BatchJob): Promise<void> => {
   const db = await openDB();
   return new Promise((resolve, reject) => {
@@ -63,6 +67,13 @@ const writeJob = async (job: BatchJob): Promise<void> => {
     // We EXCLUDE: audioBuffer, synthAudioBuffer, syncedAudioBuffer, synthesizedAudioUrl, syncedAudioUrl, srtUrl
     const serializableJob = {
       ...job,
+      /*
+       * A big video being added as a smaller copy is not saved while the copy
+       * is made: saving it would put the whole original in Dhvani's storage,
+       * which is what the copy is for. Should Dhvani close before it is ready,
+       * the project opens without its video (smallerVideo says so).
+       */
+      file: isAddingSmaller(job) ? null : job.file,
       audioBuffer: null, // Cannot store
       synthAudioBuffer: null, // Cannot store
       syncedAudioBuffer: null, // Cannot store
@@ -89,7 +100,9 @@ const writeJob = async (job: BatchJob): Promise<void> => {
  * its undo steps rather than not at all.
  */
 const fromDisk = (stored: BatchJob): BatchJob => {
-  const { [STORED_HISTORY]: kept, ...job } = stored as BatchJob & { [STORED_HISTORY]?: unknown };
+  const { [STORED_HISTORY]: kept, ...read } = stored as BatchJob & { [STORED_HISTORY]?: unknown };
+  // A smaller copy still being made when Dhvani closed was never finished: the page that made it is gone.
+  const job = read.smallerVideo?.state === "running" ? { ...read, smallerVideo: { ...read.smallerVideo, state: "interrupted" as const, seen: false } } : read;
   if (!isStoredHistory(kept)) return job as BatchJob;
   try {
     return { ...job, projectHistory: fromStoredHistory(kept) } as BatchJob;

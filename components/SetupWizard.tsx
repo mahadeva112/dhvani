@@ -102,6 +102,7 @@ const seedServerValues = (server?: ServerSettings | null): ServerValues => ({
   elevenLabsBaseUrl: server?.values.elevenLabsBaseUrl || '',
   elevenLabsSttModel: server?.values.elevenLabsSttModel || '',
   elevenLabsTtsModel: server?.values.elevenLabsTtsModel || '',
+  elevenLabsUploadFormat: server?.values.elevenLabsUploadFormat || '',
   geminiBaseUrl: server?.values.geminiBaseUrl || '',
   geminiTranslationModels: (server?.values.geminiTranslationModels || []).join(', '),
   geminiTtsModel: server?.values.geminiTtsModel || '',
@@ -645,6 +646,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   ];
 
   const elevenLabsFieldsChanged = serverFieldsChanged(elevenLabsServerFields);
+  // Its own flag, not one of the ElevenLabs fields: changing how sound is sent is no reason to re-check the voice step.
+  const uploadFormatChanged = serverFieldsChanged([{ key: 'elevenLabsUploadFormat', label: 'Send audio as', placeholder: 'flac' }]);
   const geminiFieldsChanged = serverFieldsChanged(geminiServerFields);
   const cartesiaFieldsChanged = serverFieldsChanged(cartesiaServerFields);
   const speedFieldsChanged = serverFieldsChanged(speedServerFields);
@@ -660,7 +663,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     gateway.protocol !== (translation?.gatewayProtocol || 'openai') ||
     gateway.model.trim() !== (translation?.models?.[0] || '');
   const dirty: Record<StepId, boolean> = {
-    transcribe: elevenLabsKey.trim().length > 0 || elevenLabsFieldsChanged,
+    transcribe: elevenLabsKey.trim().length > 0 || elevenLabsFieldsChanged || uploadFormatChanged,
     translate:
       mode !== savedMode || speedFieldsChanged || (mode === 'google' ? geminiKey.trim().length > 0 || geminiFieldsChanged : gatewayChanged),
     voice: engineChanged || (engine === 'cartesia' ? cartesiaKey.trim().length > 0 || cartesiaFieldsChanged : elevenLabsKey.trim().length > 0 || elevenLabsFieldsChanged),
@@ -911,7 +914,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     onPick: (id: T) => void,
     options: { id: T; title: string; blurb: string; Icon: React.ComponentType<{ className?: string }>; tile: string; badge?: string; warn?: string }[]
   ) => (
-    <div role="radiogroup" aria-label={label} className="grid @lg/stage:grid-cols-2 gap-2">
+    <div role="radiogroup" aria-label={label} className={`grid @lg/stage:grid-cols-2 gap-2 ${options.length === 3 ? '@3xl/stage:grid-cols-3' : ''}`}>
       {options.map((opt) => {
         const on = value === opt.id;
         return (
@@ -1006,6 +1009,43 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
           tile: 'from-slate-300 to-slate-600 text-white',
         },
       ])}
+      {/*
+        * How a video's sound goes up. FLAC is the same 16-bit samples as WAV
+        * (checked sample for sample in media.test.js) at about half the size;
+        * MP3 is smaller still but lossy, and its encoder delay can move word
+        * times, which is why it carries a warning.
+        */}
+      <div className="flex flex-col gap-1.5">
+        <p className="text-xs text-slate-400">
+          Send audio to ElevenLabs as
+          <span className="block text-[11px] text-slate-500 mt-0.5">Only this upload changes. The sound Dhvani dubs and exports from is never touched.</span>
+        </p>
+        {choice<string>('Send audio to ElevenLabs as', serverValues.elevenLabsUploadFormat || 'flac', (id) => setServerValue('elevenLabsUploadFormat', id), [
+          {
+            id: 'flac',
+            title: 'FLAC',
+            blurb: 'Same sound as WAV, about half the size, so it uploads about twice as fast.',
+            Icon: AudioLines,
+            tile: 'from-emerald-300 to-emerald-600 text-slate-900',
+            badge: 'Default',
+          },
+          {
+            id: 'wav',
+            title: 'WAV',
+            blurb: 'Same sound, largest file. What Dhvani sent before.',
+            Icon: FileAudio,
+            tile: 'from-slate-100 to-slate-400 text-slate-900',
+          },
+          {
+            id: 'mp3',
+            title: 'MP3',
+            blurb: 'Smallest. Slightly lower sound, and word times may shift by about 0.05 s.',
+            Icon: AudioWaveform,
+            tile: 'from-amber-300 to-amber-600 text-slate-900',
+            warn: 'Timing may shift',
+          },
+        ])}
+      </div>
       <ServerSettingsFields
         title="Endpoint and models"
         fields={elevenLabsServerFields.filter((field) => field.key !== 'elevenLabsSttModel')}

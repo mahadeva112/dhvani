@@ -12,6 +12,7 @@ import {
   translationSetup,
   TRANSLATION_EFFORTS,
   MAX_TRANSLATION_PARALLEL,
+  UPLOAD_FORMATS,
 } from '../env.js';
 import { getUser } from '../providers/elevenlabs/speech.js';
 import { checkKey as checkCartesiaKey } from '../providers/cartesia/speech.js';
@@ -101,6 +102,7 @@ settingsRouter.post(
       elevenLabsBaseUrl,
       elevenLabsSttModel,
       elevenLabsTtsModel,
+      elevenLabsUploadFormat,
       geminiApiKey,
       geminiBaseUrl,
       geminiTranslationModels,
@@ -157,8 +159,10 @@ settingsRouter.post(
 
     // How translation runs, whichever backend does it: nothing to check against a provider.
     const speedTouched = translationEffort !== undefined || translationParallel !== undefined;
+    // How a video's sound is sent: nothing to check with ElevenLabs, so it saves without a key check.
+    const uploadFormatTouched = elevenLabsUploadFormat !== undefined;
 
-    if (!elevenLabsTouched && !geminiTouched && !gatewayTouched && !cartesiaTouched && !cartesiaAdminTouched && !speedTouched) {
+    if (!elevenLabsTouched && !geminiTouched && !gatewayTouched && !cartesiaTouched && !cartesiaAdminTouched && !speedTouched && !uploadFormatTouched) {
       throw new ApiError('No settings were supplied.', { status: 400, code: 'no_keys' });
     }
 
@@ -341,6 +345,13 @@ settingsRouter.post(
         throw new ApiError(`Thinking must be one of ${TRANSLATION_EFFORTS.join(', ')}.`, { status: 400, code: 'bad_setting' });
       }
       toSave.translationEffort = effort;
+    }
+    if (uploadFormatTouched) {
+      const format = String(elevenLabsUploadFormat || '').trim().toLowerCase();
+      if (format && !UPLOAD_FORMATS.includes(format)) {
+        throw new ApiError(`Upload format must be one of ${UPLOAD_FORMATS.join(', ')}.`, { status: 400, code: 'bad_setting' });
+      }
+      toSave.elevenLabsUploadFormat = format;
     }
     if (translationParallel !== undefined) {
       const raw = String(translationParallel ?? '').trim();

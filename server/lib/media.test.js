@@ -1,6 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseOutputFormat, decodeAudio, encodeAudio, ffmpegAvailable, wavToMp3 } from './media.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import {
+  parseOutputFormat,
+  decodeAudio,
+  encodeAudio,
+  ffmpegAvailable,
+  wavToMp3,
+  extractAudioTrack,
+  uploadMimeOf,
+  cleanupFiles,
+} from './media.js';
 import { floatToWav } from './wav.js';
 
 const tone = (rate, secondsLong) => {
@@ -51,6 +64,28 @@ test('a dub saved as MP3 keeps its sample rate and length', { skip: !(await ffmp
   assert.equal(mp3[at + 2] >> 4, 14, '320 kbps');
   const decoded = await decodeAudio(mp3, 'mp3_48000_320');
   assert.ok(Math.abs(decoded.length - samples.length) < 1200, `decoded ${decoded.length} of ${samples.length}`);
+});
+
+test('the FLAC sent to ElevenLabs holds the same samples as the WAV', { skip: !(await ffmpegAvailable()) }, async () => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dhvani-upload-'));
+  const source = path.join(dir, 'source.wav');
+  await fs.promises.writeFile(source, floatToWav(tone(48000, 1.5), { sampleRate: 48000 }));
+  const wav = await extractAudioTrack(source, { format: 'wav' });
+  const flac = await extractAudioTrack(source, { format: 'flac' });
+  try {
+    assert.ok(wav.endsWith('.wav') && flac.endsWith('.flac'));
+    assert.equal(uploadMimeOf(flac), 'audio/flac');
+    const { default: ffmpeg } = await import('ffmpeg-static');
+    const pcm = (file) => execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', file, '-f', 's16le', 'pipe:1'], { maxBuffer: 1 << 26 });
+    const a = pcm(wav);
+    const b = pcm(flac);
+    assert.ok(a.length > 40000);
+    assert.ok(a.equals(b), 'FLAC decodes to the very same 16-bit samples');
+    assert.ok((await fs.promises.stat(flac)).size < (await fs.promises.stat(wav)).size);
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+    await cleanupFiles(wav, flac);
+  }
 });
 
 test('saving as MP3 refuses what is not a WAV', async () => {

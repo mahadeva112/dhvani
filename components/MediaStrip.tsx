@@ -11,6 +11,10 @@ interface MediaStripProps {
   action?: React.ReactNode;
   /** Stretches of the wave drawn in their own colour (seconds), such as each speaker's lines. */
   spans?: { from: number; to: number; color: string }[];
+  /** In place of the length · rate · size line under the name, such as a smaller copy's progress. */
+  meta?: React.ReactNode;
+  /** Before Replace, such as a smaller copy's progress bar and Stop. */
+  extra?: React.ReactNode;
 }
 
 const formatDuration = (seconds: number) => {
@@ -84,7 +88,7 @@ export const MiniWaveform: React.FC<{ buffer: import('../services/waveform').Wav
  * Slim media bar at the top of step 1: a drop target before a file is loaded,
  * then the loaded file's name, length and waveform with a Replace button.
  */
-export const MediaStrip: React.FC<MediaStripProps> = ({ file, audioBuffer, onFileSelect, onLoadSample, action, spans }) => {
+export const MediaStrip: React.FC<MediaStripProps> = ({ file, audioBuffer, onFileSelect, onLoadSample, action, spans, meta: metaOverride, extra }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -139,7 +143,7 @@ export const MediaStrip: React.FC<MediaStripProps> = ({ file, audioBuffer, onFil
             <p className="text-sm font-semibold text-slate-100 truncate" title={file.name}>
               {file.name}
             </p>
-            <p className="text-xs font-mono text-slate-400 truncate tabular-nums">{meta.join(' · ')}</p>
+            <p className="text-xs font-mono text-slate-400 truncate tabular-nums">{metaOverride ?? meta.join(' · ')}</p>
           </div>
         </div>
 
@@ -153,6 +157,7 @@ export const MediaStrip: React.FC<MediaStripProps> = ({ file, audioBuffer, onFil
           )}
         </div>
 
+        {extra}
         <button
           type="button"
           onClick={() => inputRef.current?.click()}

@@ -15,6 +15,7 @@ import {
   Pencil,
   FileDown,
   FileUp,
+  Minimize2,
 } from 'lucide-react';
 import { BatchJob } from '../types';
 import { jobStage, projectName, projectWhen, StageKind } from '../services/projects';
@@ -25,6 +26,10 @@ import { audioBufferToWav, audioFileExtension } from '../services/audioService';
 import { decodedBuffer } from '../services/waveform';
 import { generateSrtContent, DEFAULT_SRT_OPTIONS } from '../services/srtService';
 import { PageScrollLock } from './usePageScrollLock';
+import { formatBytes, isVideoFile } from '../services/smallerVideo';
+
+/** A project's video at least this big gets a Make video smaller button. */
+const SHRINK_BUTTON_BYTES = 200 * 1024 * 1024;
 
 /** 125 -> "2:05", 3725 -> "1:02:05" */
 const formatLength = (seconds: number) => {
@@ -47,6 +52,8 @@ interface BatchQueueModalProps {
   onRenameJob: (id: string, name: string) => void;
   /** Saves a project as a .dhvani file: its media, edits and takes; `light` leaves out the original and the takes not playing. */
   onExportJob?: (id: string, options?: { light?: boolean }) => Promise<void>;
+  /** Opens the window that makes a project's video smaller (only the picture; the sound is kept as it is). */
+  onMakeSmaller?: (id: string) => void;
   /** Opens a .dhvani file or a Dhvani JSON as a new project. */
   onImportProject?: (file: File) => Promise<void>;
   onClearQueue: () => void;
@@ -66,6 +73,7 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({
   onRemoveJob,
   onRenameJob,
   onExportJob,
+  onMakeSmaller,
   onImportProject,
   onClearQueue,
   onNewDub,
@@ -442,6 +450,10 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({
                         </span>
                         {when && <span className="text-slate-600">·</span>}
                         {when && <span>{when}</span>}
+                        {isVideo && job.file && <span className="text-slate-600">·</span>}
+                        {isVideo && job.file && (
+                          <span className={`font-mono tabular-nums ${job.file.size >= SHRINK_BUTTON_BYTES ? 'text-amber-300/90' : ''}`}>{formatBytes(job.file.size)}</span>
+                        )}
                       </span>
                     </span>
 
@@ -512,6 +524,18 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({
                           ) : (
                             <FileDown className="w-3.5 h-3.5" />
                           )}
+                        </button>
+                      )}
+                      {onMakeSmaller && job.file && isVideoFile(job.file) && (job.file.size >= SHRINK_BUTTON_BYTES || job.smallerVideo?.state === 'running') && (
+                        <button
+                          type="button"
+                          disabled={job.smallerVideo?.state === 'running'}
+                          onClick={() => onMakeSmaller(job.id)}
+                          className="w-8 h-8 flex items-center justify-center rounded-[9px] text-slate-500 hover:text-slate-100 hover:bg-slate-800 disabled:hover:bg-transparent cursor-default"
+                          aria-label={`Make the video of ${name} smaller`}
+                          title={job.smallerVideo?.state === 'running' ? 'Making a smaller copy…' : `Make video smaller (${formatBytes(job.file.size)} now): only the picture, the sound stays as it is`}
+                        >
+                          {job.smallerVideo?.state === 'running' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Minimize2 className="w-3.5 h-3.5" />}
                         </button>
                       )}
                       <button

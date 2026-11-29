@@ -143,6 +143,9 @@ const normalizeBaseUrl = (value, defaultPath = '') => {
 /** The thinking levels a translation can ask for; 'model' asks for none. */
 export const TRANSLATION_EFFORTS = ['low', 'medium', 'high', 'model'];
 
+/** How a video's sound goes up to ElevenLabs for transcription. FLAC is the same sound as WAV at about half the size. */
+export const UPLOAD_FORMATS = ['flac', 'wav', 'mp3'];
+
 /** The most batches a translation sends at once, so a typo cannot flood the gateway. */
 export const MAX_TRANSLATION_PARALLEL = 8;
 
@@ -210,6 +213,11 @@ export const config = {
     },
     get ttsModel() {
       return setting('elevenLabsTtsModel', 'ELEVENLABS_TTS_MODEL', 'eleven_v4');
+    },
+    /** 'flac' (default), 'wav' or 'mp3': the sound a video sends to be transcribed. */
+    get uploadFormat() {
+      const value = setting('elevenLabsUploadFormat', 'ELEVENLABS_UPLOAD_FORMAT', 'flac').toLowerCase();
+      return UPLOAD_FORMATS.includes(value) ? value : 'flac';
     },
   },
 
@@ -365,6 +373,7 @@ export const serverSettings = () => ({
     elevenLabsBaseUrl: config.elevenlabs.baseUrl,
     elevenLabsSttModel: config.elevenlabs.sttModel,
     elevenLabsTtsModel: config.elevenlabs.ttsModel,
+    elevenLabsUploadFormat: config.elevenlabs.uploadFormat,
     geminiBaseUrl: config.gemini.baseUrl,
     geminiTranslationModels: config.gemini.translationModels,
     geminiTtsModel: config.gemini.ttsModel,
@@ -378,6 +387,7 @@ export const serverSettings = () => ({
     elevenLabsBaseUrl: originOf('elevenLabsBaseUrl', 'ELEVENLABS_BASE_URL'),
     elevenLabsSttModel: originOf('elevenLabsSttModel', 'ELEVENLABS_STT_MODEL'),
     elevenLabsTtsModel: originOf('elevenLabsTtsModel', 'ELEVENLABS_TTS_MODEL'),
+    elevenLabsUploadFormat: originOf('elevenLabsUploadFormat', 'ELEVENLABS_UPLOAD_FORMAT'),
     geminiBaseUrl: originOf('geminiBaseUrl', 'GEMINI_BASE_URL'),
     geminiTranslationModels:
       savedList('geminiTranslationModels').length > 0
@@ -423,6 +433,7 @@ const TEXT_FIELDS = [
   'elevenLabsBaseUrl',
   'elevenLabsSttModel',
   'elevenLabsTtsModel',
+  'elevenLabsUploadFormat',
   'geminiApiKey',
   'geminiBaseUrl',
   'geminiTtsModel',

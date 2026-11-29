@@ -189,6 +189,7 @@ import { isClip, partLine, spokenSpan, type AudioTrack, type SyncEdits } from '.
 import { alignTakeWords, firstWordAt, takesOf, type TakeAsk } from '../services/syncTakesService';
 import { TakesPanel } from './TakesPanel';
 import { PageScrollLock } from './usePageScrollLock';
+import { smallerVideoParts, type SmallerRun } from './SmallerVideoStatus';
 
 type ReviewMode = 'table' | 'script' | 'qa';
 
@@ -496,6 +497,14 @@ interface ExpressDubWizardProps {
   isTranscribing: boolean;
   /** Stops the transcription in flight, on the server too. */
   onCancelTranscription?: () => void;
+  /** The open project's smaller video copy being made (Add video window), as far as it has got. */
+  smallerRun?: SmallerRun | null;
+  /** Stops the smaller copy: the original is kept (added, when it was being added). */
+  onStopSmaller?: () => void;
+  /** Closes the line under the file row about a smaller copy. */
+  onSmallerSeen?: () => void;
+  /** Asks again for big videos, after "the same from now on". */
+  onSmallerAskAgain?: () => void;
   /** The last step that may be opened, and why each later one is locked (services/steps.ts openSteps). */
   openUpTo?: number;
   lockedWhy?: Record<number, string>;
@@ -708,6 +717,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onAutoTranscribe,
   isTranscribing,
   onCancelTranscription,
+  smallerRun = null,
+  onStopSmaller,
+  onSmallerSeen,
+  onSmallerAskAgain,
   openUpTo = 4,
   lockedWhy = {},
   transcriptionCancelled = false,
@@ -2797,6 +2810,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         ) : null;
 
 
+  // A smaller video copy being made, or what came of it, on the file row (Add video window, Mock 2).
+  const smallerParts = smallerVideoParts({
+    job: activeJob ?? null,
+    run: smallerRun,
+    onStop: onStopSmaller,
+    onSeen: onSmallerSeen,
+    onAskAgain: onSmallerAskAgain,
+  });
+
   return (
     <div className="w-full flex-1 flex flex-col space-y-4 sm:space-y-5">
       {/* ========================================================================= */}
@@ -2810,6 +2832,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             onFileSelect={onFileSelect}
             onLoadSample={onLoadSampleSession}
             spans={setupWaveSpans}
+            meta={smallerParts.meta}
+            extra={smallerParts.extra}
             // The step's main button sits on the file's row, so it never scrolls away however long the setup gets.
             action={
               activeJob ? (
@@ -2860,6 +2884,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               ) : undefined
             }
           />
+          {smallerParts.below}
           {transcriptionCancelled && !isTranscribing && (
             <p className="-mt-2 px-1 text-xs text-amber-300" role="status">
               Transcription cancelled. {transcribed ? 'The transcript you had is kept.' : 'Press Transcribe audio to start again.'}

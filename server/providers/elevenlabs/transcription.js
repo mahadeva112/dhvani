@@ -9,6 +9,7 @@ import { toIsoCode, toDisplayName } from '../../lib/languages.js';
 import { buildCuesFromWords } from '../../lib/srt.js';
 import {
   extractAudioTrack,
+  uploadMimeOf,
   isVideoFile,
   cleanupFiles,
   probeDuration,
@@ -68,7 +69,7 @@ export const transcribeFile = async (
     }
 
     const uploadName = extractedPath
-      ? `${path.parse(file.originalname).name}.wav`
+      ? `${path.parse(file.originalname).name}${path.extname(extractedPath)}`
       : file.originalname;
 
     const stats = await fs.promises.stat(uploadPath);
@@ -84,7 +85,7 @@ export const transcribeFile = async (
     form.append(
       'file',
       new Blob([await fs.promises.readFile(uploadPath)], {
-        type: extractedPath ? 'audio/wav' : guessMime(file.originalname, file.mimetype),
+        type: extractedPath ? uploadMimeOf(extractedPath) : guessMime(file.originalname, file.mimetype),
       }),
       uploadName
     );
