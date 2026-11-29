@@ -319,9 +319,10 @@ export const SyncAlignmentView: React.FC<{
         status={
           // The picked-out line, spelled out: the one hovered, else the one being heard.
           // Its timing is on the lanes and in Edit timing; here only the words: the original above, the dub below.
-          <span className="flex-1 min-w-0 flex items-center gap-3 text-[12px]" aria-live="polite">
+          // Always the same height, so the row (and the buttons under it) never jumps between lines.
+          <span className="flex-1 min-w-0 h-20 flex items-center gap-3 text-[12px]" aria-live="polite">
             {focus ? (
-              <LinePair large source={focus.sourceText} dub={focus.text} />
+              <LinePair large fixed source={focus.sourceText} dub={focus.text} />
             ) : (
               <span className="text-slate-500">Hover a line to see how it landed, or press play.</span>
             )}
