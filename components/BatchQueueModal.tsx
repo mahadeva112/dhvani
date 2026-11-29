@@ -673,8 +673,9 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({
                 onNewDub();
               }}
               className="h-[38px] px-3.5 flex items-center gap-1.5 rounded-[10px] border border-edge bg-slate-950/60 hover:bg-slate-800 text-[13px] font-medium text-slate-200 cursor-default"
+              title="Start a new dub"
             >
-              <Plus className="w-3.5 h-3.5" /> New dub
+              <Plus className="w-3.5 h-3.5" /> New
             </button>
           )}
           <button
