@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.30',
+    changes: [
+      'Dub: the plain player (before the synced timeline) now keeps its line at one height too, so the page under it no longer jumps as lines go by.',
+    ],
+  },
+  {
     version: '1.5.29',
     changes: [
       'Dub: the line shown beside the player keeps one height, so the buttons under it no longer jump between short and long lines. A very long line ends in … and shows whole when you point at it.',
