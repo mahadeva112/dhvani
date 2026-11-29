@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildScriptFile, readDhvaniScript, mapScriptToCues, splitOverCues, findCollapsedCues } from './scriptShare.ts';
+import { buildScriptFile, readDhvaniScript, mapScriptToCues, splitOverCues, findCollapsedCues, stuckPassages } from './scriptShare.ts';
 import type { ScriptFile } from './scriptShare.ts';
 import type { AudioSegment } from '../types';
 
@@ -247,4 +247,15 @@ test('splitting over cues keeps every word and follows their lengths', () => {
   assert.deepEqual(splitOverCues('a b c d', [1, 1]), ['a b', 'c d']);
   assert.deepEqual(splitOverCues('a b c d', [3, 1]), ['a b c', 'd']);
   assert.deepEqual(splitOverCues('', [1, 1]), ['', '']);
+});
+
+test('a cue holding the words of the empty cues after it is found in a project, with the run it says', () => {
+  const english = ['This is the first thing.', 'Look at how the mind works.', 'It keeps running all day long.', 'Even in sleep it does not stop.', 'That is the last thing.'];
+  const paragraph = 'देखिए मन कैसे काम करता है। यह दिन भर दौड़ता रहता है, रुकता नहीं। नींद में भी यह बिल्कुल नहीं रुकता, लगातार चलता ही रहता है।';
+  const targets = ['यह पहली बात है।', paragraph, '', '', 'यह आख़िरी बात है।'];
+  const segments = english.map((textSource, i) => ({ id: i + 1, startTime: i * 2, endTime: i * 2 + 2, duration: 2, textSource, textTarget: targets[i] }) as AudioSegment);
+  assert.deepEqual(stuckPassages(segments), [{ from: 1, to: 4, cue: 1 }]);
+  // Once spread, nothing is stuck.
+  const spread = segments.map((seg, i) => ({ ...seg, textTarget: ['यह पहली बात है।', 'देखिए मन कैसे काम करता है।', 'यह दिन भर दौड़ता रहता है, रुकता नहीं।', 'नींद में भी यह बिल्कुल नहीं रुकता, लगातार चलता ही रहता है।', 'यह आख़िरी बात है।'][i] }));
+  assert.deepEqual(stuckPassages(spread), []);
 });

@@ -46,9 +46,12 @@ import {
   Ear,
   FileOutput,
   Users,
+  Rows3,
 } from 'lucide-react';
 import { AudioSegment, BatchJob, MixPeakMode, ProcessingStatus, SpeakerProfile, SpeakerVoice, TargetSource, TrackSwitchOptions } from '../types';
 import { hasTranscript } from '../services/steps';
+import { stuckPassages } from '../services/scriptShare';
+import { alignCustomScriptWithGemini } from '../services/geminiService';
 import { projectFileStem } from '../services/projects';
 import { useVoiceMatches } from '../services/useVoiceMatches';
 import { listSpeakers, likelySlips, overlapsBefore, speakerOf, isMultiSpeaker, newSpeakerName, ownSettingsOf, speakerGenderMatters, SPEAKER_COLORS } from '../services/speakers';
@@ -2312,6 +2315,75 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       setPauseMarking((now) => new Set([...now].filter((key) => !keys.includes(key))));
     }
   };
+  /*
+    Spread a stuck passage: a cue holding the words of the empty cues next to
+    it (a paragraph pasted as one line) has its words placed over those cues by
+    meaning, as Paste script's By meaning does, and only those cues change. The
+    words are checked letter for letter on the server; a run it can mostly only
+    guess is left as it is. One Undo step, and Undo in the toast.
+  */
+  const stuckRuns = useMemo(() => new Map(stuckPassages(segments).map((run) => [String(segments[run.cue].id), run])), [segments]);
+  const [spreadingId, setSpreadingId] = useState<string | null>(null);
+  const spreadStuck = async (run: { from: number; to: number; cue: number }) => {
+    const cues = segments.slice(run.from, run.to);
+    const holder = segments[run.cue];
+    const text = getTargetText(holder).trim();
+    if (!text || spreadingId) return;
+    setSpreadingId(String(holder.id));
+    try {
+      const { cues: placed } = await alignCustomScriptWithGemini(cues, text, targetLanguage, { coverage: { firstCue: 1, lastCue: cues.length } });
+      const speech = cues.map((c, k) => (String(c.textSource || c.originalText || '').trim() ? k : -1)).filter((k) => k >= 0);
+      const guessed = speech.filter((k) => placed[k]?.estimated).length;
+      const first = run.from + 1;
+      const last = run.to;
+      const say = (message: string) => {
+        if (toastTimer.current) clearTimeout(toastTimer.current);
+        setToastUndo(null);
+        setExportSuccessMessage(message);
+        toastTimer.current = setTimeout(() => setExportSuccessMessage(null), 6000);
+      };
+      if (!placed.length || guessed > speech.length / 2) {
+        say(`Cues ${first}–${last} couldn't be placed by meaning, so nothing changed`);
+        return;
+      }
+      // Typed in while waiting: the words placed are no longer the cues' words.
+      const now = latestSegments.current;
+      const ids = new Set(cues.map((c) => String(c.id)));
+      const stillSame = now.every((seg) => !ids.has(String(seg.id)) || (String(seg.id) === String(holder.id) ? getTargetText(seg).trim() === text : !getTargetText(seg).trim()));
+      if (!stillSame) {
+        say(`Cues ${first}–${last} were changed while they were being placed, so nothing changed`);
+        return;
+      }
+      const textOf = new Map(placed.map((p) => [String(p.id), p.targetText.trim()]));
+      const before = new Map(now.filter((seg) => ids.has(String(seg.id))).map((seg) => [String(seg.id), seg]));
+      onReplaceSegments(
+        now.map((seg) => {
+          const next = textOf.get(String(seg.id));
+          if (next === undefined) return seg;
+          // Marks and cuts were for the old words: Cut at pauses works them out again.
+          const { pausedTarget: _paused, pauseGuess: _guess, cutEveryPause: _cut, ...rest } = seg;
+          return { ...rest, textTarget: next, targetText: next };
+        })
+      );
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      setExportSuccessMessage(`Spread over cues ${first}–${last} by meaning`);
+      setToastUndo(() => () => {
+        onReplaceSegments(latestSegments.current.map((seg) => before.get(String(seg.id)) ?? seg));
+        setToastUndo(null);
+        setExportSuccessMessage(`Cues ${first}–${last} have their previous lines back`);
+        if (toastTimer.current) clearTimeout(toastTimer.current);
+        toastTimer.current = setTimeout(() => setExportSuccessMessage(null), 3000);
+      });
+      toastTimer.current = setTimeout(() => {
+        setExportSuccessMessage(null);
+        setToastUndo(null);
+      }, 10000);
+    } catch (err) {
+      reportError(err, { title: 'Spread failed', safe: 'No line was changed.' });
+    } finally {
+      setSpreadingId(null);
+    }
+  };
   /**
    * Lines whose unmarked pauses Mark pauses can't help with: found to have no
    * place for them, or marked already where the word order had a place (the
@@ -3781,6 +3853,22 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   ))}
                 </div>
 
+                {/* Cues holding other cues' words: a click goes to the first, where Spread is. */}
+                {reviewMode !== 'qa' && stuckRuns.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const first = segments[Math.min(...[...stuckRuns.values()].map((run) => run.cue))];
+                      if (first) handleJumpToCue(first);
+                    }}
+                    title="A paragraph pasted as one line sits in one cue, and the cues next to it are empty. Go to it to spread it over them."
+                    className="h-8 px-2.5 flex items-center gap-1.5 rounded-xl border border-amber-700/70 bg-amber-950/60 text-xs font-medium text-amber-300 hover:bg-amber-600 hover:text-white transition-colors cursor-default whitespace-nowrap"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    {stuckRuns.size} {stuckRuns.size === 1 ? "cue holds" : "cues hold"} other cues' words
+                  </button>
+                )}
+
                 {/* Cut at pauses for every line not cut at its original's pauses: shown only while there is one. */}
                 {reviewMode !== 'qa' && linePreview && (pauseMarking.size > 0 || uncutLines.length > 0) && (
                   pauseMarking.size > 0 ? (
@@ -4301,6 +4389,34 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           </span>
                         )}
                       </div>
+                      {/* A passage stuck in this cue: the words of the empty cues next to it, spread over them on a click. */}
+                      {(() => {
+                        const run = stuckRuns.get(String(seg.id));
+                        if (!run) return null;
+                        const range = `${run.from + 1}–${run.to}`;
+                        const busy = spreadingId === String(seg.id);
+                        return (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                            <span
+                              className="inline-flex items-center gap-1 rounded-md border border-amber-700/60 bg-amber-950/60 px-1.5 py-0.5 text-[11px] text-amber-300"
+                              title="This cue holds far more words than its English says, and the cues next to it have English but no line: it is likely a paragraph pasted as one line."
+                            >
+                              <AlertTriangle className="w-3 h-3" />
+                              Holds the words of {run.to - run.from} cues ({range})
+                            </span>
+                            <button
+                              type="button"
+                              disabled={busy || spreadingId !== null}
+                              onClick={() => spreadStuck(run)}
+                              title={`Place these words over cues ${range} by meaning, each cue the words of its English. No word changes; one Undo step.`}
+                              className="h-6 px-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-600/70 text-[11px] font-medium text-amber-200 hover:bg-amber-600 hover:text-white disabled:opacity-60 transition-colors cursor-default"
+                            >
+                              {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Rows3 className="w-3 h-3" />}
+                              {busy ? 'Spreading…' : `Spread over ${range}`}
+                            </button>
+                          </div>
+                        );
+                      })()}
                       {isOpen && expressionPrep && expressionOfLine && onExpressionLineChange && (
                         <ExpressionTagChips
                           text={tgtText}

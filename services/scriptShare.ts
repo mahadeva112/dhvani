@@ -498,3 +498,14 @@ export const mapScriptToCues = (
   windows.push(...collapsedWindows(texts, new Set(windows.flatMap((w) => w.cues))));
   return { match: 'timed', texts, estimated, windows, audioMismatch, sourceDiffers, zeroLength };
 };
+
+/**
+ * Cues holding the words of the empty cues after them (or before them): a
+ * passage pasted as one line and left in one cue. Each run is `{ from, to,
+ * cue }` by index, `cue` the one that holds it; as findCollapsedCues.
+ */
+export const stuckPassages = (segments: AudioSegment[]) =>
+  findCollapsedCues(
+    segments.map((seg) => String(seg.textTarget || seg.targetText || '')),
+    segments.map(speechWeight)
+  );
