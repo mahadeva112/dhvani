@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Line Fit Row</title>
+<style>
+  *,::before,::after { box-sizing:border-box; }
+  html, body { overflow-x: clip; margin:0; }
+  body { background:#06080d; color:#cbd5e1; font-family: Inter, system-ui, "Nirmala UI", "Noto Sans Bengali", sans-serif; padding:32px 16px; }
+  h1, h2, p { margin:0; }
+  .wrap { max-width:76rem; margin:0 auto; display:flex; flex-direction:column; gap:40px; }
+  h1 { font-size:20px; font-weight:600; color:#f1f5f9; }
+  h2 { font-size:17px; font-weight:600; color:#f1f5f9; }
+  .lead { font-size:14px; line-height:1.6; color:#94a3b8; margin-top:6px; max-width:56rem; }
+  .lead b, .note b { color:#e2e8f0; font-weight:600; }
+  .tag { font-size:10.5px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:#818cf8; }
+  .sec { display:flex; flex-direction:column; gap:10px; }
+  .note { font-size:13px; line-height:1.6; color:#94a3b8; max-width:58rem; }
+  .rec { color:#4ade80; font-weight:600; }
+  .scroll { overflow-x:auto; }
+  svg.i { width:14px; height:14px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+
+  /* the play row */
+  .row { min-width:62rem; display:flex; align-items:center; gap:14px; height:66px; padding:0 14px; border:1px solid #1e2430; border-radius:12px; background:#0d1016; }
+  .tp { display:flex; align-items:center; gap:6px; flex:none; }
+  .rb { width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#94a3b8; }
+  .pl { width:34px; height:34px; border-radius:50%; background:#f1f5f9; display:flex; align-items:center; justify-content:center; }
+  .pl svg { fill:#0a0d13; stroke:none; width:12px; height:12px; }
+  .loop { height:28px; padding:0 10px; border:1px solid #2b313d; border-radius:999px; font-size:12px; color:#cbd5e1; display:flex; align-items:center; gap:6px; }
+  .clk { font-family: ui-monospace, Consolas, monospace; font-size:13px; color:#e2e8f0; }
+  .clk i { font-style:normal; color:#64748b; }
+  .div { width:1px; height:36px; background:#1e2430; flex:none; }
+  .ln { font-family: ui-monospace, Consolas, monospace; font-size:12px; font-weight:700; color:#7dd3fc; display:flex; align-items:center; gap:6px; flex:none; }
+  .ln::before { content:""; width:9px; height:9px; border-radius:50%; background:#7dd3fc; }
+  .words { min-width:0; flex:1; }
+  .words .t { font-family:"Nirmala UI","Noto Sans Bengali",system-ui,sans-serif; font-size:14px; line-height:20px; color:#f1f5f9; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .words .s { font-size:11.5px; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .btn { height:28px; padding:0 10px; border:1px solid #2b313d; border-radius:8px; background:#11151d; font-size:12px; color:#e2e8f0; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; cursor:default; }
+  .btn:hover { background:#1e2430; }
+  .ib { width:28px; padding:0; justify-content:center; }
+  .btns { display:flex; gap:6px; flex:none; align-items:center; }
+  .hl { outline:2px dashed rgba(244,63,94,.55); outline-offset:6px; border-radius:10px; }
+
+  /* meters */
+  .meter { position:relative; height:10px; border-radius:999px; background:#1e293b; border:1px solid #334155; }
+  .meter .f { position:absolute; inset:0 auto 0 0; border-radius:999px; background:#7dd3fc; opacity:.85; }
+  .meter .o { position:absolute; top:0; bottom:0; background:#fb7185; border-radius:0 999px 999px 0; }
+  .meter .room { position:absolute; top:-4px; bottom:-4px; width:2px; background:#cbd5e1; border-radius:2px; }
+  .meter .spk { position:absolute; top:-3px; bottom:-3px; width:1px; background:rgba(255,255,255,.8); }
+  .lab { display:flex; justify-content:space-between; font-family: ui-monospace, Consolas, monospace; font-size:10.5px; color:#94a3b8; margin-top:4px; }
+  .speed { display:flex; height:6px; border-radius:999px; overflow:hidden; margin-top:4px; position:relative; }
+  .speed span:nth-child(1){ background:rgba(120,53,15,.7); width:23%; } .speed span:nth-child(2){ background:#334155; width:20%; } .speed span:nth-child(3){ background:rgba(180,83,9,.8); width:10%; } .speed span:nth-child(4){ background:rgba(159,18,57,.8); width:47%; }
+  .red { color:#fda4af; font-weight:600; }
+  .amb { color:#fbbf24; }
+  .mut { color:#94a3b8; }
+  .pill { font-size:11px; padding:1px 7px; border-radius:999px; border:1px solid rgba(251,191,36,.35); color:#fbbf24; white-space:nowrap; }
+  .chip { height:28px; padding:0 10px; border-radius:999px; border:1px solid rgba(251,113,133,.4); background:rgba(251,113,133,.08); color:#fda4af; font-size:12px; font-weight:600; display:inline-flex; align-items:center; gap:8px; white-space:nowrap; }
+  .chip .mini { width:44px; height:6px; border-radius:999px; background:#1e293b; position:relative; overflow:hidden; }
+  .chip .mini::before { content:""; position:absolute; inset:0 15% 0 0; background:#7dd3fc; opacity:.8; }
+  .chip .mini::after { content:""; position:absolute; top:0; bottom:0; right:0; width:15%; background:#fb7185; }
+  .pop { position:relative; width:19rem; margin-left:auto; margin-right:96px; border:1px solid #2b313d; border-radius:12px; background:#11151d; padding:12px; box-shadow:0 14px 34px rgba(0,0,0,.55); display:flex; flex-direction:column; gap:10px; font-size:12.5px; }
+  .pop::before { content:""; position:absolute; top:-6px; right:52px; width:10px; height:10px; background:#11151d; border-left:1px solid #2b313d; border-top:1px solid #2b313d; transform:rotate(45deg); }
+  .menu { width:12rem; margin-left:auto; border:1px solid #2b313d; border-radius:10px; background:#11151d; padding:4px; font-size:12.5px; box-shadow:0 10px 30px rgba(0,0,0,.5); }
+  .menu div { padding:6px 9px; border-radius:6px; color:#cbd5e1; display:flex; justify-content:space-between; }
+  .menu div small { color:#64748b; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Line fit-এর ভিড় কমানো (player-এর play row)</h1>
+    <p class="lead">
+      লাল দাগের জায়গায় এখন ৯টা জিনিস: দুটো মাপকাঠি, তিনটে লেখা (<b>dub ≈ / room</b>, <b>0.8 s too long · 2 words</b>, <b>Read at 0.76× Slow</b>) আর চারটে বোতাম।
+      তার ওপর <b>“too long”</b> আর <b>“Slow, it drags”</b> একসঙ্গে দেখালে উল্টো কথা মনে হয়।
+      নিচের তিনটে mock-এ সব কাজ থাকছে, শুধু চোখে পড়ে কম জিনিস। সব সংখ্যা hover করলে দেখা যাবে।
+    </p>
+  </header>
+
+  <!-- NOW -->
+  <section class="sec">
+    <span class="tag">এখন</span>
+    <div class="scroll"><div class="row">
+      <div class="tp"><span class="rb">↺</span><span class="rb">⏮</span><span class="pl"><svg viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z"/></svg></span><span class="rb">⏭</span><span class="rb">↻</span></div>
+      <span class="loop">⟲ Loop cue</span><span class="clk">00:00.0 <i>/ 00:13.9</i></span><span class="div"></span>
+      <span class="ln">Line 1</span>
+      <div class="words" style="max-width:14rem"><div class="t">पॉडकास्ट में फिर स्वागत है। आज बात एआई के नए दौर की।</div><div class="s">Welcome back to the podcast. Today we …</div></div>
+      <div class="hl" style="display:flex; align-items:center; gap:14px; flex:none">
+        <div style="width:10rem"><div class="meter"><span class="f" style="width:85%"></span><span class="o" style="left:85%;width:13%"></span><span class="room" style="left:85%"></span><span class="spk" style="left:72%"></span></div><div class="lab"><span>dub ≈ 5.3 s</span><span>room 4.5 s</span></div></div>
+        <div style="width:12rem; font-size:12.5px"><div><span class="red">0.8 s too long</span><span class="mut"> · about 2 words over</span></div><div style="font-size:11.5px;margin-top:2px"><span class="amb" style="font-family:ui-monospace,Consolas,monospace">Read at 0.76×</span> <span class="amb">Slow, it drags</span></div><div class="speed" style="width:11rem"><span></span><span></span><span></span><span></span></div></div>
+        <div class="btns"><span class="btn">↓ Shorter</span><span class="btn">Read 0.89×</span><span class="btn">1×</span><span class="btn">Open line</span></div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- MOCK A -->
+  <section class="sec">
+    <span class="tag">Mock A · এক মাপকাঠি, এক লাইন লেখা</span>
+    <h2>Bar-এর নিচের সংখ্যা আর speed meter বাদ, বোতাম শুধু icon</h2>
+    <div class="scroll"><div class="row">
+      <div class="tp"><span class="rb">↺</span><span class="rb">⏮</span><span class="pl"><svg viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z"/></svg></span><span class="rb">⏭</span><span class="rb">↻</span></div>
+      <span class="loop">⟲ Loop cue</span><span class="clk">00:00.0 <i>/ 00:13.9</i></span><span class="div"></span>
+      <span class="ln">Line 1</span>
+      <div class="words"><div class="t">पॉडकास्ट में फिर स्वागत है। आज बात एआई के नए दौर की।</div><div class="s">Welcome back to the podcast. Today we are exploring…</div></div>
+      <div style="display:flex; align-items:center; gap:12px; flex:none">
+        <div style="width:8rem" title="dub ≈ 5.3 s · room 4.5 s · speaker talks 3.8 s"><div class="meter"><span class="f" style="width:85%"></span><span class="o" style="left:85%;width:13%"></span><span class="room" style="left:85%"></span><span class="spk" style="left:72%"></span></div></div>
+        <div style="font-size:12.5px; display:flex; align-items:center; gap:8px; white-space:nowrap"><span class="red">0.8 s too long</span><span class="pill" title="Read at 0.76×: slow, it drags">0.76×</span></div>
+        <div class="btns"><span class="btn ib" title="Shorter wording">↓</span><span class="btn" title="Read it at 0.89× so it fits its room">Fit 0.89×</span><span class="btn ib" title="More: Back to 1× · Open line">⋯</span></div>
+      </div>
+    </div></div>
+    <p class="note">
+      • ৯টা জিনিস থেকে ৬টা। Bar থাকবে, নিচের <b>dub ≈ / room</b> লেখা থাকবে hover-এ। “about 2 words over” আর speed meter বাদ।<br>
+      • Speed শুধু একটা ছোট pill <b>0.76×</b>, তাও শুধু যখন line-টা stretch করা আছে। অ্যাম্বার রং মানে ধীর। Hover করলে “Slow, it drags” দেখাবে।<br>
+      • বোতাম: <b>↓</b> (Shorter, শুধু icon, যেমন Review list-এ আছে), <b>Fit 0.89×</b> (মূল ঠিক করার উপায়), <b>⋯</b>-এর ভেতরে Back to 1× আর Open line।<br>
+      • যে জায়গা বাঁচল তাতে line-এর লেখা আরও চওড়া হয়, original-টাও কাটা পড়ে কম।
+    </p>
+  </section>
+
+  <!-- MOCK B -->
+  <section class="sec">
+    <span class="tag">Mock B · একটা chip, details ক্লিকে</span>
+    <h2>সবকিছু একটা chip-এ, ক্লিক করলে ছোট card খোলে</h2>
+    <div class="scroll"><div class="row">
+      <div class="tp"><span class="rb">↺</span><span class="rb">⏮</span><span class="pl"><svg viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z"/></svg></span><span class="rb">⏭</span><span class="rb">↻</span></div>
+      <span class="loop">⟲ Loop cue</span><span class="clk">00:00.0 <i>/ 00:13.9</i></span><span class="div"></span>
+      <span class="ln">Line 1</span>
+      <div class="words"><div class="t">पॉडकास्ट में फिर स्वागत है। आज बात एआई के नए दौर की।</div><div class="s">Welcome back to the podcast. Today we are exploring the frontiers of artificial intelligence.</div></div>
+      <div class="btns"><span class="chip"><span class="mini"></span>0.8 s long ▾</span><span class="btn" title="Read it at 0.89× so it fits">Fit 0.89×</span></div>
+    </div></div>
+    <div class="pop">
+      <div style="display:flex;justify-content:space-between"><span class="red">0.8 s too long</span><span class="mut">about 2 words over</span></div>
+      <div><div class="meter"><span class="f" style="width:85%"></span><span class="o" style="left:85%;width:13%"></span><span class="room" style="left:85%"></span><span class="spk" style="left:72%"></span></div><div class="lab"><span>dub ≈ 5.3 s</span><span>room 4.5 s</span></div></div>
+      <div><span class="amb" style="font-family:ui-monospace,Consolas,monospace">Read at 0.76×</span> <span class="amb">· slow, it drags</span><div class="speed"><span></span><span></span><span></span><span></span></div></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="btn">↓ Shorter</span><span class="btn">Back to 1×</span><span class="btn">Open line</span></div>
+    </div>
+    <p class="note">
+      • Play row-এ থাকে শুধু একটা chip (ছোট bar + <b>0.8 s long</b>) আর একটা বোতাম <b>Fit 0.89×</b>। Line ঠিকঠাক বসলে chip সবুজ “Fits” দেখায়, কোনো বোতাম থাকে না।<br>
+      • Chip-এ ক্লিক করলে card খোলে: দুটো meter, সব সংখ্যা আর বাকি বোতাম।<br>
+      • সবচেয়ে শান্ত দেখায়। তবে Shorter পেতে একটা ক্লিক বেশি লাগে।
+    </p>
+  </section>
+
+  <!-- MOCK C -->
+  <section class="sec">
+    <span class="tag">Mock C · লেখাটা bar-এর ভেতরেই</span>
+    <h2>Bar-এর লাল অংশেই “+0.8 s”, speed bar-এর উপরে ছোট tag হয়ে</h2>
+    <div class="scroll"><div class="row">
+      <div class="tp"><span class="rb">↺</span><span class="rb">⏮</span><span class="pl"><svg viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z"/></svg></span><span class="rb">⏭</span><span class="rb">↻</span></div>
+      <span class="loop">⟲ Loop cue</span><span class="clk">00:00.0 <i>/ 00:13.9</i></span><span class="div"></span>
+      <span class="ln">Line 1</span>
+      <div class="words"><div class="t">पॉडकास्ट में फिर स्वागत है। आज बात एआई के नए दौर की।</div><div class="s">Welcome back to the podcast. Today we are exploring…</div></div>
+      <div style="display:flex; align-items:center; gap:12px; flex:none">
+        <div style="position:relative; width:13rem; height:22px; border-radius:6px; background:#1e293b; border:1px solid #334155; overflow:hidden" title="dub ≈ 5.3 s · room 4.5 s">
+          <span style="position:absolute; inset:0 auto 0 0; width:82%; background:rgba(125,211,252,.35)"></span>
+          <span style="position:absolute; top:0; bottom:0; left:82%; right:0; background:rgba(251,113,133,.55)"></span>
+          <span style="position:absolute; top:0; bottom:0; left:82%; width:2px; background:#e2e8f0"></span>
+          <span style="position:absolute; left:8px; top:3px; font-size:11px; color:#e2e8f0; font-family:ui-monospace,Consolas,monospace">0.76× slow</span>
+          <span style="position:absolute; right:6px; top:3px; font-size:11px; color:#fff; font-weight:700; font-family:ui-monospace,Consolas,monospace">+0.8 s</span>
+        </div>
+        <div class="btns"><span class="btn">↓ Shorter</span><span class="btn">Fit 0.89×</span><span class="btn ib" title="Back to 1× · Open line">⋯</span></div>
+      </div>
+    </div></div>
+    <p class="note">
+      • একটাই মোটা bar। নীল অংশ room-এর ভেতরে, লাল অংশ যতটা বেশি। লেখা bar-এর ভেতরে: বাঁদিকে speed (<b>0.76× slow</b>), ডানদিকে <b>+0.8 s</b>।<br>
+      • আলাদা লেখার কলাম থাকে না। বোতাম লেখাসহ, Shorter আর Fit পাশাপাশি, বাকিগুলো ⋯-এ।<br>
+      • Timeline-এর Bars view-এর সঙ্গে মেলে, কারণ সেখানেও লেখা bar-এর ভেতরে থাকে।
+    </p>
+  </section>
+
+  <section class="sec">
+    <span class="tag">সব mock-এ একই থাকবে</span>
+    <p class="note">
+      • Row-এর উচ্চতা বদলাবে না, line বদলালে page নড়বে না।<br>
+      • “Read 0.89×” বোতামের নাম হবে <b>Fit 0.89×</b>, যাতে বোঝা যায় এটা line-টাকে ঠিক জায়গায় বসায়।<br>
+      • Line ঠিকঠাক বসলে শুধু সবুজ “Fits” দেখাবে, বোতাম থাকবে না।<br>
+      <span class="rec">আমার পছন্দ: Mock A।</span> সব কাজ এক ক্লিকে থেকে যায়, শুধু ভিড় কমে।
+    </p>
+  </section>
+
+</div>
+</body>
+</html>

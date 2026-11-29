@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronsLeftRight, ChevronsRightLeft, Equal, Loader2, Pencil, RotateCcw, X, type LucideIcon } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronsLeftRight, ChevronsRightLeft, Equal, Loader2, MoreHorizontal, Pencil, RotateCcw, X, type LucideIcon } from 'lucide-react';
 import { Playhead, TimelineRuler, TimelineScrollbar, TimelineTransport, TimelineZoomControls, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
 import { useLiveTime } from './useLiveTime';
 import { hueOf, shadeOf, tintOf, withAlpha } from './lineColors';
@@ -23,7 +24,7 @@ import type { RateBasis } from '../services/voiceRate';
 import { timeLine } from '../services/speechTiming';
 import { reportError } from '../services/errorPopup';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
-import { LINE_GAP_SECONDS, MAX_LINE_RATE, MIN_LINE_RATE, QUICK_RATE, RUSHED_RATE, SLOW_RATE, PART_GAP_SECONDS, PAUSE_MARK, estimatedWords, lanePartsOf, letterCount, lineTimeAt, partEnd, partPiecesOf, partRoomEnd, rateZone, roomEnd, sourceChunksOf, type LinePart, type PauseMeet, type SourceChunk } from '../services/linePlaces';
+import { LINE_GAP_SECONDS, MAX_LINE_RATE, MIN_LINE_RATE, PART_GAP_SECONDS, PAUSE_MARK, estimatedWords, lanePartsOf, letterCount, lineTimeAt, partEnd, partPiecesOf, partRoomEnd, rateZone, roomEnd, sourceChunksOf, type LinePart, type PauseMeet, type SourceChunk } from '../services/linePlaces';
 
 /**
  * Sync preview: before anything is voiced, which lines are likely to fit the
@@ -2563,24 +2564,93 @@ export const DubEstimateLane: React.FC<{
 
 /** How a stretch sounds, in words. */
 const RATE_WORDS = { natural: 'Natural', quick: 'A little quick', rushed: 'Rushed', slow: 'Slow, it drags' } as const;
-/** The speed meter's bands, 0.5× to 2×: dragged, natural, quick, rushed. */
-const METER_BANDS: [number, number, string][] = [
-  [MIN_LINE_RATE, SLOW_RATE, 'bg-amber-900/70'],
-  [SLOW_RATE, QUICK_RATE, 'bg-slate-700'],
-  [QUICK_RATE, RUSHED_RATE, 'bg-amber-700/80'],
-  [RUSHED_RATE, MAX_LINE_RATE, 'bg-rose-800/80'],
-];
-const meterAt = (rate: number) => ((Math.min(MAX_LINE_RATE, Math.max(MIN_LINE_RATE, rate)) - MIN_LINE_RATE) / (MAX_LINE_RATE - MIN_LINE_RATE)) * 100;
+/**
+ * The fit row's ⋯ button and its few actions, drawn on the page under the
+ * button: the row clips what overflows it, so the menu can't live inside it.
+ */
+const LineFitMore: React.FC<{ items: { label: string; title: string; run: () => void }[] }> = ({ items }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ right: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return setPlace(null);
+    const r = ref.current?.getBoundingClientRect();
+    if (r) setPlace({ right: Math.max(8, window.innerWidth - r.right), top: r.bottom + 6 });
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!ref.current?.contains(t) && !menuRef.current?.contains(t)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const close = () => setOpen(false);
+    window.addEventListener('mousedown', away);
+    window.addEventListener('keydown', key);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      window.removeEventListener('mousedown', away);
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [open]);
+  if (items.length === 0) return null;
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="More"
+        title={items.map((i) => i.label).join(' · ')}
+        className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white cursor-default"
+      >
+        <MoreHorizontal className="w-4 h-4" />
+      </button>
+      {open &&
+        place &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            style={{ position: 'fixed', right: place.right, top: place.top }}
+            className="z-50 min-w-[10rem] rounded-lg border border-slate-700 bg-slate-900 p-1 text-[12px] shadow-xl shadow-black/50"
+          >
+            {items.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                role="menuitem"
+                title={item.title}
+                onClick={() => {
+                  setOpen(false);
+                  item.run();
+                }}
+                className="w-full text-left px-2 py-1.5 rounded-md text-slate-200 hover:bg-slate-800 cursor-default whitespace-nowrap"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>,
+          document.body
+        )}
+    </>
+  );
+};
 
 /**
- * The picked line in the player's play row, where the live caption was: its
- * words (the original under them), a meter of how long the dub likely runs
- * against its room (the white tick is where the original speaker stops), how
- * it fits in words, and what fixes it: another wording, a speed that fits,
- * Back to 1× once stretched, and Open line. The words are said once, here,
- * not in a caption and again in a card. In Card view the speed meter shows
- * too, and the lane keeps no speed marks. Wordings, once asked for, open
- * under the play row (LineFitWordings).
+ * The picked line in the player's play row, where the live caption was
+ * (Mock A, 2026-11-29): its words (the original under them), one meter of how
+ * long the dub likely runs against its room (the white tick is where the
+ * original speaker stops; the numbers are on hover), one short status, a
+ * speed pill only once the line is stretched, and what fixes it: Shorter or
+ * Longer as an icon, Fit at the speed that fits, and ⋯ for Back to 1× and
+ * Open line. Wordings, once asked for, open under the play row (LineFitWordings).
  */
 export const LineFitRow: React.FC<{
   unit: SyncPreviewUnit;
@@ -2591,9 +2661,7 @@ export const LineFitRow: React.FC<{
   fix: Omit<LineFixControlsProps, 'unit' | 'cps'> | null;
   onStretch: (unit: SyncPreviewUnit, rate: number) => void;
   onOpen?: (unit: SyncPreviewUnit) => void;
-  /** Card view: the speed meter, always. */
-  showSpeed?: boolean;
-}> = ({ unit, source, cues, fix, onStretch, onOpen, showSpeed = false }) => {
+}> = ({ unit, source, cues, fix, onStretch, onOpen }) => {
   const hue = hueOf(unit.index);
   const rate = unit.rate ?? 1;
   const zone = rateZone(rate);
@@ -2618,39 +2686,31 @@ export const LineFitRow: React.FC<{
   const scale = Math.max(unit.slot, unit.estimate, unit.spoken) * 1.04 || 1;
   const at = (s: number) => `${(Math.max(0, s) / scale) * 100}%`;
   const fill = Math.min(unit.estimate, unit.slot);
-  const message =
-    unit.status === 'long' ? (
-      <>
-        <b className="text-rose-300 font-semibold">{over.toFixed(1)} s too long</b>
-        <span className="text-slate-400"> · about {overWords} word{overWords === 1 ? '' : 's'} over</span>
-      </>
-    ) : unit.status === 'tight' ? (
-      <>
-        <b className="text-amber-300 font-semibold">Tight</b>
-        <span className="text-slate-400">
-          {' '}
-          · fills {Math.round((unit.estimate / Math.max(0.01, unit.slot)) * 100)}% of its room
-          {over > 0 ? `, ${over.toFixed(1)} s over` : `, ${(-over).toFixed(1)} s to spare`}
-        </span>
-      </>
-    ) : unit.status === 'short' ? (
-      <>
-        <b className="text-sky-300 font-semibold">Ends early</b>
-        <span className="text-slate-400"> · {unit.underflow.toFixed(1)} s before the speaker stops</span>
-      </>
-    ) : (
-      <>
-        <b className="text-emerald-300 font-semibold">Fits</b>
-        <span className="text-slate-400"> · {Math.max(0, -over).toFixed(1)} s to spare</span>
-      </>
-    );
+  // One short status; the rest of what it means is on hover.
+  const [status, statusTone, detail] =
+    unit.status === 'long'
+      ? [`${over.toFixed(1)} s too long`, 'text-rose-300', `About ${overWords} word${overWords === 1 ? '' : 's'} over`]
+      : unit.status === 'tight'
+        ? [
+            over > 0 ? `Tight · ${over.toFixed(1)} s over` : 'Tight',
+            'text-amber-300',
+            `Fills ${Math.round((unit.estimate / Math.max(0.01, unit.slot)) * 100)}% of its room${over > 0 ? `, ${over.toFixed(1)} s over` : `, ${(-over).toFixed(1)} s to spare`}`,
+          ]
+        : unit.status === 'short'
+          ? [`Ends ${unit.underflow.toFixed(1)} s early`, 'text-sky-300', `Ends ${unit.underflow.toFixed(1)} s before the original speaker stops`]
+          : ['Fits', 'text-emerald-300', `${Math.max(0, -over).toFixed(1)} s to spare`];
   const btn = 'h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 text-[12px] text-slate-200 hover:bg-slate-800 whitespace-nowrap cursor-default';
-  // One fixed height and fixed columns (Mock A): moving from a short line to a
-  // long one, or from one that fits to one with fixes, never moves the page.
-  // The words get two lines' room, the original one; the fix buttons sit in a
-  // column of their own, so the words keep the same width whatever shows.
+  const WordingIcon = wording === 'shorter' ? ChevronsRightLeft : ChevronsLeftRight;
+  const more = [
+    ...(stretched ? [{ label: 'Back to 1×', title: 'Read it at its own speed again', run: () => onStretch(unit, 1) }] : []),
+    ...(onOpen ? [{ label: 'Open line', title: 'Open its last cue in the list, ready to type', run: () => onOpen(unit) }] : []),
+  ];
+  // One fixed height and fixed columns: moving from a short line to a long
+  // one, or from one that fits to one with fixes, never moves the page. The
+  // words get two lines' room, the original one; the status and the fixes
+  // have columns of their own, so the words keep the same width whatever shows.
   return (
-    <div className="min-w-0 flex-1 grid grid-cols-[auto_minmax(0,1fr)_10rem_14rem_19rem] items-center gap-x-4 h-[58px] overflow-hidden">
+    <div className="min-w-0 flex-1 grid grid-cols-[auto_minmax(0,1fr)_8rem_11.5rem_9.5rem] items-center gap-x-3 h-[58px] overflow-hidden">
       <div className="flex items-center gap-2 text-[11.5px] text-slate-500 whitespace-nowrap" title={cues ? `Line ${unit.index + 1}: cues ${cues}` : undefined}>
         <span className="w-2.5 h-2.5 rounded-full" style={{ background: hue }} />
         <span className="font-mono font-semibold" style={{ color: hue }}>
@@ -2668,8 +2728,8 @@ export const LineFitRow: React.FC<{
         )}
       </span>
       <div
-        className="min-w-0"
-        title={`About ${unit.estimate.toFixed(1)} s, a guess from the text · room ${unit.slot.toFixed(1)} s · the original speaker talks ${unit.spoken.toFixed(1)} s (white tick)`}
+        className="min-w-0 py-2"
+        title={`Dub about ${unit.estimate.toFixed(1)} s (a guess from the text) · room ${unit.slot.toFixed(1)} s · the original speaker talks ${unit.spoken.toFixed(1)} s (white tick)`}
       >
         <div className="relative h-2.5 rounded-full bg-slate-800 border border-slate-700">
           <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: at(fill), background: hue, opacity: 0.85 }} />
@@ -2679,30 +2739,19 @@ export const LineFitRow: React.FC<{
           <span className="absolute -top-1 -bottom-1 w-px bg-white/80" style={{ left: at(unit.spoken) }} />
           <span className="absolute -top-1.5 -bottom-1.5 w-0.5 -ml-px rounded-full bg-slate-300" style={{ left: at(unit.slot) }} />
         </div>
-        <div className="mt-1 flex justify-between font-mono text-[10.5px] text-slate-400 tabular-nums">
-          <span>dub ≈ {unit.estimate.toFixed(1)} s</span>
-          <span>room {unit.slot.toFixed(1)} s</span>
-        </div>
       </div>
-      <div className="min-w-0 text-[12.5px]">
-        <div className="truncate">{message}</div>
-        {(stretched || showSpeed) && (
-          <div className="mt-0.5 flex items-center gap-2 text-[11.5px]">
-            <span className="font-mono tabular-nums" style={{ color: tone ?? '#e2e8f0' }}>
-              Read at {rate.toFixed(2)}×
-            </span>
-            <span style={{ color: tone ?? '#4ade80' }}>{RATE_WORDS[zone]}</span>
-          </div>
-        )}
-        {showSpeed && (
-          <div className="relative mt-1 w-full max-w-44" title="0.5× to 2×: natural up to 1.15×, a little quick to 1.3×, rushed past it; slower than 0.85× drags">
-            <div className="flex h-1.5 rounded-full overflow-hidden">
-              {METER_BANDS.map(([a, b, cls]) => (
-                <span key={a} className={cls} style={{ width: `${((b - a) / (MAX_LINE_RATE - MIN_LINE_RATE)) * 100}%` }} />
-              ))}
-            </div>
-            <span className="absolute -top-1 w-[3px] h-3.5 -ml-[1.5px] rounded-full bg-slate-100" style={{ left: `${meterAt(rate)}%` }} />
-          </div>
+      <div className="min-w-0 flex items-center gap-2 text-[12.5px] whitespace-nowrap">
+        <b className={`min-w-0 truncate font-semibold ${statusTone}`} title={detail}>
+          {status}
+        </b>
+        {stretched && (
+          <span
+            className="shrink-0 rounded-full border px-1.5 text-[11px] font-mono tabular-nums"
+            style={{ color: tone ?? '#e2e8f0', borderColor: withAlpha(tone ?? '#94a3b8', 0.4) }}
+            title={`Read at ${rate.toFixed(2)}×: ${RATE_WORDS[zone].toLowerCase()}`}
+          >
+            {rate.toFixed(2)}×
+          </span>
         )}
       </div>
       <div className="flex flex-nowrap items-center justify-end gap-1.5">
@@ -2710,10 +2759,11 @@ export const LineFitRow: React.FC<{
           <button
             type="button"
             onClick={() => fix.onSuggest(wording)}
-            className={btn}
+            className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-white cursor-default"
+            aria-label={wording === 'shorter' ? 'Shorter' : 'Longer'}
             title={wording === 'shorter' ? 'Shorter wording: fewer words, same meaning' : 'Longer wording: fuller, same meaning'}
           >
-            {wording === 'shorter' ? '↓ Shorter' : '↑ Longer'}
+            <WordingIcon className="w-4 h-4 shrink-0" />
           </button>
         )}
         {speedFix && (
@@ -2723,19 +2773,10 @@ export const LineFitRow: React.FC<{
             className={btn}
             title={`Read it at ${speedFix.toFixed(2)}× (pitch kept) so it ${unit.status === 'short' ? 'fills the original speech' : 'fits its room'}: ${RATE_WORDS[rateZone(speedFix)].toLowerCase()}`}
           >
-            <span style={{ color: RATE_TONE[rateZone(speedFix)] ?? undefined }}>Read {speedFix.toFixed(2)}×</span>
+            <span style={{ color: RATE_TONE[rateZone(speedFix)] ?? undefined }}>Fit {speedFix.toFixed(2)}×</span>
           </button>
         )}
-        {stretched && (
-          <button type="button" onClick={() => onStretch(unit, 1)} className={btn} title="Back to 1×: read it at its own speed again">
-            {speedFix ? '1×' : 'Back to 1×'}
-          </button>
-        )}
-        {onOpen && (
-          <button type="button" onClick={() => onOpen(unit)} className={btn} title="Open its last cue in the list, ready to type">
-            Open line
-          </button>
-        )}
+        <LineFitMore items={more} />
       </div>
     </div>
   );

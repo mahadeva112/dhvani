@@ -3490,7 +3490,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   fix={lineFixes.controlsFor(selectedLine)}
                   onStretch={(unit, rate) => stretchLine(unit, rate)}
                   onOpen={pickReviewLine}
-                  showSpeed
                 />
               ) : undefined
             }
