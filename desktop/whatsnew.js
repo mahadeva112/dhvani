@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.36',
+    changes: [
+      'Review: when a pasted paragraph sits in one cue and the cues after it are empty, that cue now says so, with a "Spread over" button. One click places its words over those cues by meaning, without pasting the script again, so your other edits stay. No word changes, and one Undo takes it back. Then use "‖ Cut at pauses".',
+    ],
+  },
+  {
     version: '1.5.35',
     changes: [
       'Review: a new "‖ Cut at pauses" button cuts every line that is not yet split where the original speaker pauses, in one click. Where the line\'s word order has no exact place for a pause, the cut is placed by estimate and shown in pink, so you can listen to it. No word changes, and one Undo takes it all back. Then use "Sync the changed lines only".',
