@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.28',
+    changes: [
+      "Review: the On line / Card switch in the View menu is gone. A stretched line's speed shows while you drag its edge and in the picked line's card above the timeline.",
+      'The New dub button in the batch queue now just says New.',
+    ],
+  },
+  {
     version: '1.5.27',
     changes: [
       'The update window has a plain update arrow instead of the sparkle icon, and the New dub button in the top bar now just says New.',
