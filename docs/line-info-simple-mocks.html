@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Line Info Simple</title>
+<style>
+  *,::before,::after { box-sizing:border-box; }
+  html, body { overflow-x: clip; margin:0; }
+  body { background:#06080d; color:#cbd5e1; font-family: Inter, system-ui, "Nirmala UI", "Noto Sans Bengali", sans-serif; padding:32px 16px; }
+  h1, h2, p { margin:0; }
+  .wrap { max-width:60rem; margin:0 auto; display:flex; flex-direction:column; gap:40px; }
+  h1 { font-size:20px; font-weight:600; color:#f1f5f9; }
+  h2 { font-size:17px; font-weight:600; color:#f1f5f9; }
+  .lead { font-size:14px; line-height:1.55; color:#94a3b8; margin-top:6px; max-width:46rem; }
+  .lead b { color:#e2e8f0; font-weight:600; }
+  .sec { display:flex; flex-direction:column; gap:10px; }
+  .panel { background:#0b0d12; border:1px solid #232937; border-radius:12px; padding:12px 14px; max-width:720px; font-size:13px; line-height:1.5; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .head { color:#fda4af; font-size:13.5px; }
+  .head b { color:#fecdd3; font-weight:600; }
+  .muted { color:#64748b; font-size:12px; }
+  .bn { font-family:"Nirmala UI","Noto Sans Bengali",system-ui,sans-serif; }
+  .sentence { font-size:16px; line-height:2; color:#e2e8f0; }
+  .sentence sup { font-family: ui-monospace, Consolas, monospace; font-size:10px; color:#64748b; margin-left:1px; }
+  .sentence .heavy { color:#fcd34d; }
+  .sentence .heavy sup { color:#fbbf24; }
+  .tiles { display:flex; gap:8px; flex-wrap:wrap; }
+  .tile { border:1px solid #232937; border-radius:9px; padding:6px 10px; min-width:96px; }
+  .tile .k { font-size:11px; color:#64748b; }
+  .tile .v { font-size:16px; color:#f1f5f9; }
+  .tile.bad .v { color:#fda4af; }
+  .tile.cut .v { color:#fcd34d; }
+  .btn { height:24px; padding:0 8px; border-radius:7px; border:1px solid #2b313d; font-size:11.5px; color:#cbd5e1; display:inline-flex; align-items:center; gap:5px; background:transparent; cursor:default; }
+  .btn:hover { background:#1e2430; }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  /* Bar */
+  .bar { position:relative; height:46px; border-radius:8px; background:rgba(30,27,75,.3); border:1px solid #232937; overflow:hidden; }
+  .slot { position:absolute; top:4px; bottom:4px; left:0; border:1px dashed #475569; border-radius:5px; }
+  .over { position:absolute; top:8px; bottom:8px; background:rgba(251,113,133,.15); border-top:2px solid #fb7185; }
+  .w { position:absolute; top:50%; transform:translateY(-50%); font-size:12.5px; color:#e2e8f0; white-space:nowrap; overflow:hidden; }
+  .w.late { color:#fda4af; }
+  .w sup { font-family: ui-monospace, Consolas, monospace; font-size:9px; color:#64748b; }
+  .scale { display:flex; justify-content:space-between; }
+  .tag { font-size:10.5px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:#818cf8; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>i প্যানেল, সহজ করে</h1>
+    <p class="lead">একই লাইন (৯০ অক্ষর, ৩৯ সিলেবল, slot ৭.০ s)। এখন যা আছে: লাল পরামর্শ, সময়ের লাইন, Read faster ব্যাখ্যা, শব্দের চিপ, সংখ্যার সারি, ঠোঁটের লাইন আর টাইমলাইন, মোট সাতটা অংশ। নিচের তিনটে সংস্করণে <b>ঠোঁটের অংশ নেই</b>। ওটা দেখানো যায় শুধু On-camera বাছলে। Read faster-এর লম্বা ব্যাখ্যা থাকবে বোতামে মাউস রাখলে।</p>
+  </div>
+
+  <!-- A -->
+  <section class="sec">
+    <span class="tag">Mock A</span>
+    <h2>এক লাইন + বাক্যটা নিজেই</h2>
+    <p class="lead">উপরে এক লাইনে সমস্যা আর কতটা কমাতে হবে। তার নিচে বাক্যটা যেমন আছে তেমন, প্রতিটি শব্দের পাশে ছোট সিলেবল সংখ্যা। ভারী শব্দগুলো (৪+ সিলেবল) হলুদ, তাই চোখে পড়ে কোনটা ছাঁটতে হবে। নিচে ফিকে করে সময়। চিপ, টাইমলাইন কিছু নেই।</p>
+    <div class="panel">
+      <p class="head"><b>0.4 s too long</b> · cut about 6 syllables (90 → ~78 characters)</p>
+      <p class="sentence bn" style="margin-top:6px">
+        কিন্তু<sup>2</sup> এই<sup>2</sup> সব<sup>1</sup> <span class="heavy">অ্যাকশনের<sup>5</sup></span> মাঝেও<sup>3</sup> রামের<sup>2</sup> গুণটা<sup>3</sup> যেন<sup>1</sup> বাদ<sup>1</sup> না<sup>1</sup> পড়ে।<sup>2</sup>
+        সময়<sup>2</sup> এসেছে<sup>3</sup> এটা<sup>2</sup> <span class="heavy">সঠিকভাবে<sup>5</sup></span> তুলে<sup>2</sup> ধরার।<sup>2</sup>
+      </p>
+      <p class="muted mono" style="margin-top:4px">7.4 s of speech · slot 7.0 s · original 6.8 s</p>
+    </div>
+  </section>
+
+  <!-- B -->
+  <section class="sec">
+    <span class="tag">Mock B</span>
+    <h2>এক লাইন + শুধু বার</h2>
+    <p class="lead">উপরে এক লাইন। নিচে শুধু টাইমলাইনের বার: ড্যাশ বাক্সটা slot, শব্দগুলো যেখানে পড়বে সেখানে, আর slot ছাড়িয়ে যাওয়া অংশ লাল। কোন শব্দ বাইরে পড়ছে এক নজরে দেখা যায়। ঠোঁটের ▲▼ চিহ্ন নেই।</p>
+    <div class="panel">
+      <p class="head"><b>0.4 s too long</b> · cut about 6 syllables</p>
+      <div class="bar bn" style="margin-top:8px">
+        <span class="slot" style="width:90.9%"></span>
+        <span class="over" style="left:90.9%;width:5.2%"></span>
+        <span class="w" style="left:1%;width:50%;font-size:12px">কিন্তু এই সব অ্যাকশনের মাঝেও রামের গুণটা যেন বাদ না পড়ে।</span>
+        <span class="w" style="left:53%;width:29%">সময় এসেছে এটা সঠিকভাবে</span>
+        <span class="w late" style="left:82.5%;width:14%">তুলে ধরার।</span>
+      </div>
+      <div class="scale muted mono" style="margin-top:3px"><span>0 s</span><span>slot 7.0 s · speech 7.4 s</span></div>
+    </div>
+  </section>
+
+  <!-- C -->
+  <section class="sec">
+    <span class="tag">Mock C</span>
+    <h2>তিনটে সংখ্যা + বাক্য</h2>
+    <p class="lead">উপরে তিনটে ছোট ঘর: কত লাগবে, কত জায়গা, কত কমাতে হবে। নিচে Mock A-র মতো বাক্য আর হলুদ ভারী শব্দ। Read faster থাকলে একটা ছোট বোতাম, ব্যাখ্যা মাউস রাখলে।</p>
+    <div class="panel">
+      <div class="tiles">
+        <div class="tile bad"><div class="k">Speech</div><div class="v mono">7.4 s</div></div>
+        <div class="tile"><div class="k">Slot</div><div class="v mono">7.0 s</div></div>
+        <div class="tile cut"><div class="k">Cut</div><div class="v mono">~6 syl</div></div>
+      </div>
+      <p class="sentence bn" style="margin-top:8px">
+        কিন্তু<sup>2</sup> এই<sup>2</sup> সব<sup>1</sup> <span class="heavy">অ্যাকশনের<sup>5</sup></span> মাঝেও<sup>3</sup> রামের<sup>2</sup> গুণটা<sup>3</sup> যেন<sup>1</sup> বাদ<sup>1</sup> না<sup>1</sup> পড়ে।<sup>2</sup>
+        সময়<sup>2</sup> এসেছে<sup>3</sup> এটা<sup>2</sup> <span class="heavy">সঠিকভাবে<sup>5</sup></span> তুলে<sup>2</sup> ধরার।<sup>2</sup>
+      </p>
+      <div class="row" style="margin-top:4px">
+        <span class="btn" title="Read faster with a pace direction: about 6.5 s, fits. Eleven v4 ignores the speed setting, so Sync asks the voice to read faster instead.">⏩ Read faster: 6.5 s, fits</span>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

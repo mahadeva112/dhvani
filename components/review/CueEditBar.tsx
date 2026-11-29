@@ -128,7 +128,7 @@ export function useCueEditing({ enabled, segments, onReplaceSegments, getPlayhea
     const seg = segments[indexOf(id)];
     const t = getPlayhead();
     if (seg && t > seg.startTime && t < seg.endTime) return splitAtPlayhead();
-    setNotice('Click the word the second cue should start with, or play to the point and press S.');
+    setNotice('Click the word the second cue should start with, or play to the point and press Ctrl+Enter.');
   };
 
   const join = (id: string | number) => {
@@ -267,15 +267,45 @@ export function useCueEditing({ enabled, segments, onReplaceSegments, getPlayhea
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const ed = keys.current;
       const key = e.key.toLowerCase();
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        if (!ed.caret) return;
-        ed.splitAtCaret();
+      const mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+      // The cue whose row is being typed in; else the one under the playhead.
+      const rowCue = () => {
+        const card = (e.target as HTMLElement | null)?.closest?.('[id^="cue-card-"]');
+        return card ? card.id.slice('cue-card-'.length) : null;
+      };
+      const playheadCue = () => {
+        const t = getPlayheadRef.current();
+        return latest.current.find((s) => t >= s.startTime && t <= s.endTime)?.id ?? null;
+      };
+      /*
+       * Ctrl + Enter / M / B and, with a cut picked, Alt + ← → and Esc work while
+       * typing too (2026-11-29): a click on a line now starts typing in it, so the
+       * plain S, M and H would only ever type letters.
+       */
+      if (mod && e.key === 'Enter') {
+        const id = rowCue();
+        if (ed.caret) ed.splitAtCaret();
+        else if (id !== null) ed.splitCueHere(id);
+        else ed.splitAtPlayhead();
+      } else if (mod && key === 'm') {
+        const id = ed.boundaryId ?? rowCue() ?? playheadCue();
+        if (id === null) return;
+        ed.join(id);
+      } else if (mod && key === 'b') {
+        const id = rowCue() ?? playheadCue();
+        if (id === null) return;
+        ed.selectBoundary(id);
       } else if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         if (ed.boundaryId === null) return;
         ed.nudge(e.key === 'ArrowLeft' ? -1 : 1);
+      } else if (e.key === 'Escape' && isTyping(e.target)) {
+        if (ed.boundaryId === null && !ed.caret) return;
+        ed.clear();
+      } else if (isTyping(e.target)) {
+        return;
       } else if (e.ctrlKey || e.metaKey || e.altKey) {
         return;
       } else if (key === 's') {

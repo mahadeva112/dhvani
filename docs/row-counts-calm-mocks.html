@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Row Counts Calm</title>
+<style>
+  *,::before,::after { box-sizing:border-box; }
+  html, body { overflow-x: clip; margin:0; }
+  body { background:#06080d; color:#cbd5e1; font-family: Inter, system-ui, "Nirmala UI", "Noto Sans Bengali", sans-serif; padding:32px 16px; }
+  h1, h2, p { margin:0; }
+  .wrap { max-width:64rem; margin:0 auto; display:flex; flex-direction:column; gap:40px; }
+  h1 { font-size:20px; font-weight:600; color:#f1f5f9; }
+  h2 { font-size:17px; font-weight:600; color:#f1f5f9; }
+  .lead { font-size:14px; line-height:1.55; color:#94a3b8; margin-top:6px; max-width:50rem; }
+  .lead b { color:#e2e8f0; font-weight:600; }
+  .tag { font-size:10.5px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:#818cf8; }
+  .sec { display:flex; flex-direction:column; gap:10px; }
+  .list { border:1px solid #1e2430; border-radius:12px; overflow:hidden; background:#0d1016; }
+  .row { position:relative; display:grid; grid-template-columns: 4.2rem minmax(0,1fr) minmax(0,1.35fr); gap:14px; padding:7px 16px; border-bottom:1px solid #1a1f2a; align-items:start; }
+  .row:last-child { border-bottom:0; }
+  .row:hover { background:rgba(30,41,59,.3); }
+  .row.open { background:rgba(30,41,59,.45); }
+  .row.edge::before { content:""; position:absolute; left:0; top:8px; bottom:8px; width:3px; border-radius:0 3px 3px 0; background:#fb7185; }
+  .num { font-family: ui-monospace, Consolas, monospace; font-size:12px; color:#64748b; padding-top:4px; }
+  .src { font-size:13px; color:#94a3b8; line-height:1.55; padding-top:3px; }
+  .tgt { display:flex; gap:10px; align-items:flex-start; }
+  .tgt .t { flex:1; min-width:0; font-family:"Nirmala UI","Noto Sans Bengali",system-ui,sans-serif; font-size:16px; line-height:1.65; color:#f8fafc; }
+  .cnt { font-family: ui-monospace, Consolas, monospace; font-size:11px; color:#64748b; white-space:nowrap; padding-top:5px; font-variant-numeric: tabular-nums; }
+  .cues { font-size:11.5px; color:rgba(165,180,252,.8); white-space:nowrap; padding-top:4px; }
+  .sc { font-family: ui-monospace, Consolas, monospace; font-size:11px; color:#475569; margin-left:6px; }
+  /* Mock A: counts only on hover or the picked row, in a fixed slot so nothing moves */
+  .hoverc .cnt { visibility:hidden; }
+  .hoverc .row:hover .cnt, .hoverc .row.open .cnt { visibility:visible; }
+  .hoverc .sc { visibility:hidden; }
+  .hoverc .row:hover .sc, .hoverc .row.open .sc { visibility:visible; }
+  .note { font-size:12px; color:#64748b; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>সারির গোনা, কম ভিড়ে</h1>
+    <p class="lead">এখন প্রতিটি cue-তে দুই দিকেই গোনা থাকে। তার উপর লম্বা লাইনের সব cue হলুদ, কারণ হিসাবটা পুরো লাইন ধরে হয়। তাই ১৩টা সারির প্রায় সবগুলোতেই হলুদ সংখ্যা। নিচের দুটো সংস্করণে <b>হলুদ রং নেই</b>: কোন লাইন লম্বা, সেটা আগের মতোই লাল দাগ আর +0.5 s চিপ দিয়ে বোঝা যায়।</p>
+  </div>
+
+  <section class="sec">
+    <span class="tag">Mock A</span>
+    <h2>শুধু মাউস রাখলে বা বাছা সারিতে</h2>
+    <p class="lead">তালিকা একদম পরিষ্কার, কোনো সংখ্যা নেই। যে সারিতে মাউস আছে বা যেটা বেছেছেন (এখানে ১৫), শুধু সেখানে দুই দিকের গোনা আসে। জায়গাটা আগে থেকেই রাখা থাকে, তাই সংখ্যা এলে লেখা একটুও সরে না। <b>নিচে যেকোনো সারিতে মাউস রেখে দেখুন।</b></p>
+    <div class="list hoverc">
+      <div class="row"><span class="num">09</span><span class="src">It must always consistently come out because that is the value of the future.<span class="sc">77 ch · 21 syl</span></span><span class="tgt"><span class="t">এটা সবসময়ই ফুটে ওঠা চাই কারণ এটাই ভবিষ্যতের মূল্যবোধ।</span><span class="cnt">53 ch · 26 syl</span></span></div>
+      <div class="row edge"><span class="num">10</span><span class="src">Freedom,<span class="sc">8 ch · 2 syl</span></span><span class="tgt"><span class="t">স্বাধীনতা,</span><span class="cnt">10 ch · 4 syl</span></span></div>
+      <div class="row edge"><span class="num">11</span><span class="src">balance, inclusiveness is the essence of the future.<span class="sc">52 ch · 15 syl</span></span><span class="tgt"><span class="t">ভারসাম্য, সবাইকে মেলানোই হলো ভবিষ্যতের মূল কথা।</span><span class="cnt">47 ch · 21 syl</span></span></div>
+      <div class="row edge"><span class="num">12</span><span class="src">Everybody will love it.<span class="sc">23 ch · 10 syl</span></span><span class="tgt"><span class="t">সবাই এটার জন্যই ভালোবাসবে।</span><span class="cnt">26 ch · 13 syl</span><span class="cues">Cues 10–12</span></span></div>
+      <div class="row"><span class="num">13</span><span class="src">Though publicly it may not come out bang, bang, bang, maybe<span class="sc">58 ch · 16 syl</span></span><span class="tgt"><span class="t">যদিও এটা প্রকাশ্যে ধুমধাম করে বাইরে</span><span class="cnt">35 ch · 16 syl</span></span></div>
+      <div class="row open"><span class="num">15</span><span class="src">Except those who are fanatical about<span class="sc">36 ch · 11 syl</span></span><span class="tgt"><span class="t">না-ও আসতে পারে, তবে আমি বলছি, যেকোনো ব্যাপারে যারা</span><span class="cnt">50 ch · 22 syl</span></span></div>
+      <div class="row"><span class="num">16</span><span class="src">Hindu or otherwise, Indian or otherwise,<span class="sc">40 ch · 12 syl</span></span><span class="tgt"><span class="t">বিশ্বের ষাট থেকে সত্তর ভাগ মানুষেরই, হিন্দু হোক বা না হোক, ভারতীয় হোক বা না হোক, তাদের মনে</span><span class="cnt">91 ch · 30 syl</span></span></div>
+      <div class="row"><span class="num">17</span><span class="src">it is there.<span class="sc">12 ch · 4 syl</span></span><span class="tgt"><span class="t">এটাই আছে।</span><span class="cnt">9 ch · 5 syl</span><span class="cues">Cues 13–17</span></span></div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <span class="tag">Mock B</span>
+    <h2>প্রতি লাইনে একবার, ধূসর</h2>
+    <p class="lead">কয়েকটা cue মিলে যে একটা লাইন, তার গোনা শুধু শেষ cue-তে, "Cues 10–12"-এর পাশে, পুরো লাইনের মোট হিসাব। এক-cue-র লাইনে নিজের গোনা। মূল লেখার পাশে কোনো গোনা নেই। সব সময় ধূসর। এখানে ৮টা সারির মধ্যে ৪টায় সংখ্যা।</p>
+    <div class="list">
+      <div class="row"><span class="num">09</span><span class="src">It must always consistently come out because that is the value of the future.</span><span class="tgt"><span class="t">এটা সবসময়ই ফুটে ওঠা চাই কারণ এটাই ভবিষ্যতের মূল্যবোধ।</span><span class="cnt">53 ch · 26 syl</span></span></div>
+      <div class="row edge"><span class="num">10</span><span class="src">Freedom,</span><span class="tgt"><span class="t">স্বাধীনতা,</span></span></div>
+      <div class="row edge"><span class="num">11</span><span class="src">balance, inclusiveness is the essence of the future.</span><span class="tgt"><span class="t">ভারসাম্য, সবাইকে মেলানোই হলো ভবিষ্যতের মূল কথা।</span></span></div>
+      <div class="row edge"><span class="num">12</span><span class="src">Everybody will love it.</span><span class="tgt"><span class="t">সবাই এটার জন্যই ভালোবাসবে।</span><span class="cnt">83 ch · 38 syl</span><span class="cues">Cues 10–12</span></span></div>
+      <div class="row"><span class="num">13</span><span class="src">Though publicly it may not come out bang, bang, bang, maybe</span><span class="tgt"><span class="t">যদিও এটা প্রকাশ্যে ধুমধাম করে বাইরে</span></span></div>
+      <div class="row open"><span class="num">15</span><span class="src">Except those who are fanatical about</span><span class="tgt"><span class="t">না-ও আসতে পারে, তবে আমি বলছি, যেকোনো ব্যাপারে যারা</span></span></div>
+      <div class="row"><span class="num">16</span><span class="src">Hindu or otherwise, Indian or otherwise,</span><span class="tgt"><span class="t">বিশ্বের ষাট থেকে সত্তর ভাগ মানুষেরই, হিন্দু হোক বা না হোক, ভারতীয় হোক বা না হোক, তাদের মনে</span></span></div>
+      <div class="row"><span class="num">17</span><span class="src">it is there.</span><span class="tgt"><span class="t">এটাই আছে।</span><span class="cnt">206 ch · 80 syl</span><span class="cues">Cues 13–17</span></span></div>
+    </div>
+    <p class="note">একটা cue-র নিজের গোনা দরকার হলে সেই সারিতে মাউস রাখলে দেখাবে।</p>
+  </section>
+</div>
+</body>
+</html>

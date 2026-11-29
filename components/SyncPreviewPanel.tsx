@@ -619,78 +619,6 @@ export const estimateBasis = (preview: SyncPreview, basis: RateBasis, expertBasi
     : `${preview.charsPerSecond.toFixed(1)} chars/s ${RATE_BASIS_NOTE[basis === 'learned' ? 'sync' : basis]}`;
 
 /**
- * An Expert line up close: its words with their syllables, what to cut or
- * the room left, the lip closures, and its Rythmo band against its slot.
- */
-export const ExpertLineDetail: React.FC<{ unit: SyncPreviewUnit }> = ({ unit }) => {
-  const x = unit.expert;
-  if (!x) return null;
-  const span = Math.max(unit.slot, x.high) * 1.04;
-  const pct = (t: number) => (t / span) * 100;
-  const lipsMissed = x.sourceLips.length - x.lipsMatched;
-  return (
-    <div className="mt-2.5 flex flex-col gap-2">
-      <div className="flex flex-wrap gap-1">
-        {x.words.map((w, n) => (
-          <span key={n} className="text-[13px] text-slate-200 bg-slate-900 border border-edge rounded-md px-1.5 py-0.5">
-            {w.text}
-            <sup className="ml-0.5 font-mono text-[9.5px] text-indigo-300">{w.syllables}</sup>
-          </span>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11.5px] tabular-nums text-slate-400">
-        <span>
-          {x.syllables} syllables at {x.rate.toFixed(1)}/s
-        </span>
-        <span>
-          {x.low.toFixed(1)} to {x.high.toFixed(1)} s, fast to slow
-        </span>
-        {x.cut > 0 ? (
-          <span className="text-amber-300">cut about {x.cut} syllable{x.cut === 1 ? '' : 's'}</span>
-        ) : (
-          <span className="text-emerald-300/90">room for about {x.room} more</span>
-        )}
-        {x.sourceLips.length > 0 ? (
-          <span className={lipsMissed > 0 ? 'text-amber-300' : ''}>
-            lips close {x.lipsMatched} of {x.sourceLips.length}
-            {lipsMissed > 0 ? ': a word with p, b or m there would match the mouth' : ''}
-          </span>
-        ) : (
-          <span>no word timings for the lips</span>
-        )}
-      </div>
-      {/* The line's Rythmo band, against its slot */}
-      <div className="relative h-12 rounded-lg bg-indigo-950/30 border border-edge overflow-hidden" aria-hidden="true">
-        <span className="absolute top-1 bottom-1 left-0 rounded border border-dashed border-slate-600" style={{ width: `${pct(unit.slot)}%` }} />
-        {unit.estimate > unit.slot && (
-          <span
-            className="absolute top-2 bottom-2 bg-rose-400/15 border-t-2 border-rose-400"
-            style={{ left: `${pct(unit.slot)}%`, width: `${pct(unit.estimate - unit.slot)}%` }}
-          />
-        )}
-        {x.sourceLips.map((t, n) => (
-          <LipMark key={`s${n}`} left={`${pct(t - unit.srcStart)}%`} />
-        ))}
-        {x.words.map((w, n) => (
-          <RythmoWord
-            key={n}
-            text={w.text}
-            late={w.end > unit.slot + 0.02}
-            className="text-[14px]"
-            left={`${pct(w.start)}%`}
-            width={`${Math.max(0.5, pct(w.end - w.start))}%`}
-          />
-        ))}
-        {x.dubLips.map((t, n) => (
-          <LipMark key={`d${n}`} up left={`${pct(t)}%`} />
-        ))}
-        <span className="absolute right-1.5 bottom-0.5 font-mono text-[9.5px] text-slate-500">slot {unit.slot.toFixed(1)} s</span>
-      </div>
-    </div>
-  );
-};
-
-/**
  * The estimate for a wording: against the line's slot, and against the
  * original speech, which a fuller wording has to fill without running past.
  */
@@ -831,25 +759,26 @@ const WORDING_CHOICES: { direction: RewriteDirection; label: string; title: stri
  * is pressed, and only for this line. The way the line's fit points (directionFor)
  * is marked, never chosen for the user; a line too long to shorten without losing
  * meaning (deepCut) marks none. With `icons` (Review, Mock A 2026-11-27) each
- * is an icon named on hover, and only the marked one keeps its word beside it.
+ * is an icon named on hover; since 2026-11-29 the marked one too (user asked):
+ * it is told apart only by its blue frame.
  */
 export const WordingButtons: React.FC<{
   unit: SyncPreviewUnit;
   onSuggest: (direction: RewriteDirection) => void;
   /** Smaller buttons, for the row under a settled line. */
   compact?: boolean;
-  /** Icons, named on hover; the marked one keeps its word. */
+  /** Icons only, named on hover; the marked one has a blue frame. */
   icons?: boolean;
   className?: string;
 }> = ({ unit, onSuggest, compact = false, icons = false, className = '' }) => {
   const natural = directionFor(unit);
-  // As icons, a line that fits marks none: Same length is no fix, so it doesn't get the word.
+  // As icons, a line that fits marks none: Same length is no fix, so it doesn't get the blue frame.
   const marked = deepCut(unit) || (icons && natural === 'same') ? null : natural;
   return (
     <div role="group" aria-label="Ask for wordings of this line" className={`flex flex-wrap items-center ${icons ? 'gap-1' : 'gap-1.5'} ${className}`}>
       {WORDING_CHOICES.map(({ direction, label, title, Icon }) => {
         const isMarked = direction === marked;
-        const iconOnly = icons && !isMarked;
+        const iconOnly = icons;
         return (
           <button
             key={direction}
@@ -888,6 +817,8 @@ export interface LineFixControlsProps {
   onUse: (text: string) => void;
   onKeep: () => void;
   onUndo: () => void;
+  /** Review (2026-11-29): after a wording is used or kept, Shorter/Longer/Same length and Undo are icons named on hover. */
+  icons?: boolean;
 }
 
 /**
@@ -911,6 +842,7 @@ export const LineFixControls: React.FC<LineFixControlsProps> = ({
   onUse,
   onKeep,
   onUndo,
+  icons = false,
 }) => {
   const longer = direction === 'longer';
   const kind = wordingKind(direction);
@@ -1117,13 +1049,16 @@ export const LineFixControls: React.FC<LineFixControlsProps> = ({
                 : `About ${fitOf(state.text, unit, cps).seconds.toFixed(1)} s for a ${unit.slot.toFixed(1)} s slot`
               : 'Kept'}
           </span>
-          <WordingButtons unit={unit} onSuggest={onSuggestAgain} compact />
+          <WordingButtons unit={unit} onSuggest={onSuggestAgain} compact icons={icons} />
           <button
             type="button"
             onClick={onUndo}
-            className="h-6 px-2 flex items-center gap-1 rounded-md border border-edge hover:bg-slate-800 text-[11.5px] text-slate-300 cursor-default"
+            title={icons ? 'Undo: back to the line as it was' : undefined}
+            aria-label={icons ? 'Undo' : undefined}
+            className={`${icons ? 'h-6 w-7 justify-center' : 'h-6 px-2'} flex items-center gap-1 rounded-md border border-edge hover:bg-slate-800 text-[11.5px] text-slate-300 cursor-default`}
           >
-            <RotateCcw className="w-3 h-3" /> Undo
+            <RotateCcw className={icons ? 'w-3.5 h-3.5' : 'w-3 h-3'} />
+            {!icons && 'Undo'}
           </button>
         </div>
       )}

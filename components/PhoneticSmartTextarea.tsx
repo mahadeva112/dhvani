@@ -52,8 +52,9 @@ export interface PhoneticSmartTextareaProps {
   autoGrow?: boolean;
   /**
    * No box around the words (Review rows, Mock A 2026-11-27): 'line' shows a
-   * faint shade on hover, 'open' (the picked row) a quiet frame; typing in it
-   * shows the usual blue one. The words stay where they are in all three.
+   * faint shade on hover, and typing in it only a slightly deeper shade and a
+   * thin blue underline, no frame (2026-11-29: a click just starts editing in
+   * place). 'open' keeps the old quiet frame. The words never move.
    */
   quiet?: 'line' | 'open';
 }
@@ -563,8 +564,10 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
           }
           className={
             quiet
-              ? `block w-[calc(100%+1.25rem)] -mx-2.5 px-2.5 py-0.5 overflow-hidden rounded-lg border focus:border-indigo-500 focus:bg-slate-950 focus:ring-2 focus:ring-indigo-500/20 text-xs font-serif text-slate-900 dark:text-white focus:outline-none resize-none leading-relaxed transition-[border-color,background-color,box-shadow] ${
-                  quiet === 'open' ? 'border-slate-700 bg-slate-950' : 'border-transparent bg-transparent hover:bg-slate-800/40'
+              ? `block w-[calc(100%+1.25rem)] -mx-2.5 px-2.5 py-0.5 overflow-hidden rounded-lg border text-xs font-serif text-slate-900 dark:text-white focus:outline-none resize-none leading-relaxed transition-[border-color,background-color,box-shadow] ${
+                  quiet === 'open'
+                    ? 'border-slate-700 bg-slate-950 focus:border-indigo-500 focus:bg-slate-950 focus:ring-2 focus:ring-indigo-500/20'
+                    : 'border-transparent bg-transparent hover:bg-slate-800/40 focus:bg-slate-800/50 focus:shadow-[inset_0_-1px_0_0_rgb(129_140_248/0.7)]'
                 } ${className}`
               : `w-full ${autoGrow ? 'px-2.5 py-1.5 overflow-hidden' : 'p-2.5'} rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 text-xs font-serif text-slate-900 dark:text-white focus:outline-none resize-none leading-relaxed transition-[border-color,box-shadow] shadow-inner ${className}`
           }

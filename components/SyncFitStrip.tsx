@@ -2,20 +2,19 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, FastForward, Info, MoveHorizontal, RotateCcw, Scissors } from 'lucide-react';
 import type { SyncPreviewUnit } from '../services/syncService';
 import { fitAdvice, fitLabel, needsFix } from './FinalScriptFit';
-import { ExpertLineDetail, LineFixControls, WordingButtons, deepCut, lineNote, type LineFixControlsProps } from './SyncPreviewPanel';
+import { LineFixControls, WordingButtons, deepCut, lineNote, type LineFixControlsProps } from './SyncPreviewPanel';
 
 /**
  * Review's sync fit for one line, in one row (Mock A, 2026-11-19; simpler
  * 2026-11-27): for a line that runs long or ends early, its state, a small
- * meter and the seconds (a line that fits shows none of them: its passage
+ * meter and the seconds (a line that fits shows none of them: no coloured edge
  * and the top bar say so, the seconds sit behind i), one number to change
  * (syllables when known, else characters), pills for what was done to it,
  * then Read faster, the wording icons (the suggested one named) and Keep. No pencil: the line is
  * already open for typing. Less crowded (Mock A, 2026-11-27): the seconds sit
  * on the chip's hover, a line too long to shorten gets a warning icon in
  * place of a sentence, a cut line's pill is scissors and its parts, and Read
- * faster only its seconds. The whole advice, the counts, and syllables,
- * pauses and lips open under the row from the i button.
+ * faster only its seconds. The i button opens LineInfo under the row.
  */
 
 const CHIP_TONE: Record<SyncPreviewUnit['status'], string> = {
@@ -91,7 +90,7 @@ export interface SyncFitStripProps {
   placed?: { label: string; detail: string; onReset: () => void; short?: { kind: 'cut' | 'moved' | 'pauses'; text: string } } | null;
   /** Trimmed on the timeline: the way back to the length worked out from the slot. */
   onResetTrim?: () => void;
-  /** "107 characters · 36 syllables, …", shown behind the i. */
+  /** "107 characters · 36 syllables, …", in the change-by tooltip. Not behind the i: the row's own counts say it (2026-11-29). */
   counts?: string;
   /**
    * The cut, placed and trim pills and "Cues 2–3" sit beside the words
@@ -100,6 +99,8 @@ export interface SyncFitStripProps {
    * the end of the line on hover.
    */
   pillsBeside?: boolean;
+  /** Faces on screen (On-camera): the i panel also says how many lip closures the dub matches. */
+  lips?: boolean;
 }
 
 type SyncFitPillsProps = Pick<SyncFitStripProps, 'unit' | 'cuesLabel' | 'placed' | 'onResetTrim'>;
@@ -176,7 +177,66 @@ export const lastRowRoom = (field: HTMLTextAreaElement, room: number): { top: nu
   return { top: Math.max(0, height - lineHeight), height: lineHeight, fits };
 };
 
-export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open = false, cuesLabel, pauses, faster, placed, onResetTrim, counts, pillsBeside = false }) => {
+/** A word of this many syllables or more is marked in the i panel: the first to reword when a line runs long. */
+const HEAVY_WORD = 4;
+
+/**
+ * What the i opens under a line (Mock A, 2026-11-29): one line saying what is
+ * wrong and how much to change, the line itself with each word's syllables
+ * (heavy words marked), and the seconds, faint. The whole advice and the
+ * pauses are on the first line's hover; Read faster's and a placed line's
+ * sentences are on their own buttons; lips only when faces are on screen.
+ */
+const LineInfo: React.FC<{ unit: SyncPreviewUnit; advice: string; shortCut: boolean; lips: boolean }> = ({ unit, advice, shortCut, lips }) => {
+  const x = unit.expert;
+  const now = unit.text.length;
+  const chars = `${now} → ~${unit.targetChars} characters`;
+  const plural = (n: number) => `${n} syllable${n === 1 ? '' : 's'}`;
+  const [lead, rest, tone] =
+    unit.wantSeconds !== undefined
+      ? [`Trimmed to ${unit.wantSeconds.toFixed(1)} s`, `aim for about ${unit.targetChars} characters (now ${now})`, 'text-slate-300']
+      : unit.status === 'long'
+        ? [`${unit.overflow.toFixed(1)} s too long`, x && x.cut > 0 ? `cut about ${plural(x.cut)} (${chars})` : `aim for about ${unit.targetChars} characters (now ${now})`, 'text-rose-300']
+        : unit.status === 'short'
+          ? [`Ends ${unit.underflow.toFixed(1)} s early`, x && x.room > 0 ? `room for about ${plural(x.room)} more (${chars})` : `aim for about ${unit.targetChars} characters (now ${now})`, 'text-sky-300']
+          : [unit.status === 'tight' ? 'Fits, just' : 'Fits its slot', x && x.room > 0 ? `room for about ${plural(x.room)} more` : '', 'text-slate-300'];
+  const lipsMissed = x ? x.sourceLips.length - x.lipsMatched : 0;
+  return (
+    <div className="mt-1.5 rounded-lg border border-edge bg-slate-950/60 px-3 py-2 text-[12.5px] leading-snug text-slate-300">
+      <p className={tone} title={advice || undefined}>
+        <span className="font-semibold">{lead}</span>
+        {rest && <span className="opacity-90"> · {rest}</span>}
+      </p>
+      {shortCut && <p className="mt-1 text-amber-300">{DEEP_CUT_HINT}</p>}
+      {x ? (
+        <p className="mt-1.5 text-[15px] leading-[1.9] text-slate-200">
+          {x.words.map((w, n) => (
+            <React.Fragment key={n}>
+              {n > 0 && ' '}
+              <span className={w.syllables >= HEAVY_WORD ? 'text-amber-300' : undefined}>
+                {w.text}
+                <sup className={`ml-px font-mono text-[9.5px] ${w.syllables >= HEAVY_WORD ? 'text-amber-400' : 'text-slate-500'}`}>{w.syllables}</sup>
+              </span>
+            </React.Fragment>
+          ))}
+        </p>
+      ) : (
+        <p className="mt-1 text-[11.5px] text-slate-500">Each word's syllables show with the Expert estimate.</p>
+      )}
+      <p className="mt-1 font-mono text-[11px] tabular-nums text-slate-500">
+        {unit.estimate.toFixed(1)} s of speech{unit.read - unit.estimate >= 0.1 ? ` (read in ${unit.read.toFixed(1)} s)` : ''} · slot {unit.slot.toFixed(1)} s · original {unit.spoken.toFixed(1)} s
+      </p>
+      {lips && x && x.sourceLips.length > 0 && (
+        <p className={`mt-0.5 font-mono text-[11px] tabular-nums ${lipsMissed > 0 ? 'text-amber-300/90' : 'text-slate-500'}`}>
+          lips close {x.lipsMatched} of {x.sourceLips.length}
+          {lipsMissed > 0 ? ': a word with p, b or m there would match the mouth' : ''}
+        </p>
+      )}
+    </div>
+  );
+};
+
+export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open = false, cuesLabel, pauses, faster, placed, onResetTrim, counts, pillsBeside = false, lips = false }) => {
   const [infoOpen, setInfoOpen] = useState(false);
   const { state, direction, onPrefetch, ...controls } = fix;
   // Picked, or hovered for a moment: the wording the line points to is asked for before the click.
@@ -200,12 +260,11 @@ export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open
   const delta = deltaOf(unit);
   const advice = [fitAdvice(unit), pauses].filter(Boolean).join(' ');
   const note = idle ? null : lineNote(unit, state, direction);
-  const short = unit.status === 'short';
   const fasterSentence =
     faster &&
     `Read faster with a pace direction: about ${faster.seconds.toFixed(1)} s, ${faster.fits ? 'fits' : 'still long'}. ${faster.model} ignores the speed setting, so Sync asks the voice to read faster instead.`;
   const shortCut = idle && direction === 'shorter' && deepCut(unit);
-  // A line that fits says nothing on its own: the passage's "All fit" and the top bar already say so.
+  // A line that fits says nothing on its own: no coloured edge on its row, and the top bar says so.
   const quiet = unit.status === 'fits' || unit.status === 'tight';
   const seconds = `About ${unit.estimate.toFixed(1)} s of speech${unit.read - unit.estimate >= 0.1 ? ` once placed (read in ${unit.read.toFixed(1)} s)` : ''} · slot ${unit.slot.toFixed(1)} s · original speech ${unit.spoken.toFixed(1)} s`;
   const hoverOnly = idle && !flagged && !infoOpen;
@@ -321,27 +380,10 @@ export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open
         </span>
       </div>
 
-      {infoOpen && (
-        <div className="mt-1.5 rounded-lg border border-edge bg-slate-950/60 px-2.5 py-2 text-[12.5px] leading-snug text-slate-300">
-          {advice ? <p className={unit.status === 'long' ? 'text-rose-300' : short ? 'text-sky-300' : 'text-slate-300'}>{advice}</p> : <p>Fits its slot.</p>}
-          {shortCut && <p className="mt-1 text-amber-300">{DEEP_CUT_HINT}</p>}
-          <p className="mt-1 text-slate-400">{seconds}.</p>
-          {counts && <p className="mt-1 text-slate-400">{counts}</p>}
-          {placed && <p className="mt-1 text-slate-400">{placed.detail}</p>}
-          {fasterSentence && <p className="mt-1 text-slate-400">{fasterSentence}</p>}
-          {unit.expert ? (
-            <>
-              <p className="mt-2 text-[10.5px] uppercase tracking-wide font-semibold text-slate-500">Syllables, pauses and lips</p>
-              <ExpertLineDetail unit={unit} />
-            </>
-          ) : (
-            <p className="mt-1 text-[11.5px] text-slate-500">Syllables, pauses and lips show with the Expert estimate.</p>
-          )}
-        </div>
-      )}
+      {infoOpen && <LineInfo unit={unit} advice={advice} shortCut={shortCut} lips={lips} />}
 
       {note?.text && <p className={`mt-1 text-[12.5px] leading-snug ${note.tone}`}>{note.text}</p>}
-      {!idle && <LineFixControls unit={unit} cps={cps} state={state} direction={direction} {...controls} />}
+      {!idle && <LineFixControls unit={unit} cps={cps} state={state} direction={direction} {...controls} icons />}
     </div>
   );
 };

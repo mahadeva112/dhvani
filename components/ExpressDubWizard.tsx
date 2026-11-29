@@ -33,7 +33,7 @@ import {
   ChevronsDown,
   ChevronsUp,
   Share2,
-  ChevronDown,
+  
   ClipboardPaste,
   AudioWaveform,
   ShieldCheck,
@@ -99,7 +99,7 @@ import { DavinciExportWindow } from './DavinciExportWindow';
 import { timelineMapper } from '../services/playbackTimeline';
 import { ReviewWaveformPlayer } from './ReviewWaveformPlayer';
 import { GrammarCheckButton, GrammarPanel, type GrammarScope } from './review/GrammarPanel';
-import { CueRowMenu, ReviewViewMenu, ShowLinesMenu, ToolCount, ToolDot, ToolTip, toolIcon } from './review/ReviewMenus';
+import { ReviewKeysHints, ReviewViewMenu, ShowLinesMenu, ToolCount, ToolDot, ToolTip, toolIcon } from './review/ReviewMenus';
 import { CenteredPanel } from './CenteredPanel';
 import { checkGrammar as checkGrammarLines, type GrammarFix, type GrammarState } from '../services/grammarCheck';
 import { needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/pauseMarks';
@@ -181,7 +181,6 @@ import { choicesFor, rememberChoice } from '../services/wordingChoices';
 import { useSignoff } from '../services/signoffService';
 import { ScriptTableView, saveScriptWord, type LinePacing } from './review/ScriptTableView';
 import { findIndicLanguageConfig } from '../services/indicTransliteration';
-import { PASSAGE_PAUSES, buildPassages, loadPassagePause, savePassagePause } from './review/passages';
 import { CueEditButtons, CueEditNotice, PickableWords, useCueEditing, useReviewUndoKeys, type ReviewUndo } from './review/CueEditBar';
 import { reviewHistoryLabels } from '../services/reviewHistory';
 import type { ProjectHistoryView } from './HistoryMenu';
@@ -223,36 +222,34 @@ const REVIEW_FONT_DEFAULT = 17;
 /** Review's line details, Simple or Detailed, kept on this computer. */
 const REVIEW_DETAILS_KEY = 'dhvani_review_details';
 
-/** A line's length, counted the way the pacing figures count it. */
-const CharCount: React.FC<{ text: string; className?: string }> = ({ text, className = '' }) => (
-  <span className={`font-mono text-[12px] text-slate-400 tabular-nums whitespace-nowrap ${className}`}>
-    {text.length} chars
-  </span>
-);
-
-/** A line's syllables, counted as the Expert estimate counts them. */
-const SyllableCount: React.FC<{ text: string; className?: string }> = ({ text, className = '' }) => (
-  <span className={`font-mono text-[12px] text-slate-400 tabular-nums whitespace-nowrap ${className}`}>
-    {timeLine(text, 1).syllables} syl
-  </span>
-);
-
 /** `own`: the cue's syllables; the rest are for its whole sync line, which spans `cues` when it is more than this one. */
 type SyllableFitInfo = ReturnType<typeof syllableFit> & { own: number; cues: string | null };
 
-/** A dub line's syllables and what it takes to fit its slot: fewer, or room for more. */
-
-const SyllableFitNote: React.FC<{ fit: SyllableFitInfo; className?: string }> = ({ fit, className = '' }) =>
-  fit.own === 0 && fit.syllables === 0 ? null : (
-  <span
-    className={`font-mono text-[12px] tabular-nums whitespace-nowrap ${fit.cut > 0 ? 'text-amber-300' : 'text-slate-400'} ${className}`}
-    title={`The slot holds about ${fit.holds} syllables at the voice's rate${fit.cues ? `, for cues ${fit.cues} as one line` : ''}`}
-  >
-    {fit.own} syl ·{' '}
-    {fit.cues && <span className="text-slate-400">line {fit.cues}: {fit.syllables} syl, </span>}
-    {fit.cut > 0 ? `${fit.cut} fewer to fit` : fit.room > 0 ? `room for ${fit.room} more` : 'fits'}
-  </span>
+/**
+ * A cue's characters and syllables in one faint run, beside the words so the
+ * row never grows for them (2026-11-29). Shown only on the picked row or the
+ * one under the pointer (Mock A of docs/row-counts-calm-mocks.html); hidden,
+ * it keeps its place so the words never move. Always grey: a long line is
+ * flagged by its red edge and chip. The whole count and the slot are in its tooltip.
+ */
+const CueCounts: React.FC<{ text: string; fit?: SyllableFitInfo; show?: boolean; style?: React.CSSProperties; className?: string }> = ({ text, fit, show = false, style, className = '' }) => {
+  const syl = fit ? fit.own : timeLine(text, 1).syllables;
+  if (!text.trim()) return null;
+  const tip = fit
+    ? `${text.length} characters · ${syl} syllables${fit.cues ? `. Cues ${fit.cues} as one line: ${fit.syllables} syllables` : ''}${
+        fit.holds > 0 ? `, the slot holds about ${fit.holds}` : ''
+      }${fit.cut > 0 ? `, ${fit.cut} fewer to fit` : fit.room > 0 ? `, room for ${fit.room} more` : ''}.`
+    : `${text.length} characters · ${syl} syllables`;
+  return (
+    <span
+      className={`font-mono text-[11px] tabular-nums whitespace-nowrap cursor-default text-slate-500 ${show ? '' : 'invisible group-hover:visible'} ${className}`}
+      style={style}
+      title={tip}
+    >
+      {text.length} ch · {syl} syl
+    </span>
   );
+};
 
 /**
  * How comfortably a translated line fits its time slot, in characters per
@@ -351,8 +348,6 @@ const linePacingOf = (seg: AudioSegment, text: string): LinePacing => {
   return { level: pace.level, cps: pace.cps, endsEarlyBy: line.status === 'short' ? line.underflow : null };
 };
 
-/** Whether the table groups its rows into passages, kept on this computer. */
-const TABLE_PASSAGES_KEY = 'dhvani_table_passages';
 
 /** 125.4 -> "2:05", 3725 -> "1:02:05" */
 const formatClock = (seconds: number) => {
@@ -966,28 +961,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [toastUndo, setToastUndo] = useState<(() => void) | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scriptScrollRef = useRef<HTMLDivElement>(null);
-
-  /** Where the original pauses long enough to start a passage; the Cues table and the Script view share it. */
-  const [passagePause, setPassagePauseState] = useState<number>(loadPassagePause);
-  const setPassagePause = (pause: number) => {
-    setPassagePauseState(pause);
-    savePassagePause(pause);
-  };
-  const [groupByPassage, setGroupByPassageState] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(TABLE_PASSAGES_KEY) !== 'off';
-    } catch {
-      return true;
-    }
-  });
-  const setGroupByPassage = (on: boolean) => {
-    setGroupByPassageState(on);
-    try {
-      localStorage.setItem(TABLE_PASSAGES_KEY, on ? 'on' : 'off');
-    } catch {}
-  };
-  /** Passages folded shut in the table, by their first cue. */
-  const [foldedPassages, setFoldedPassages] = useState<Set<string>>(() => new Set());
 
   // Pagination State for Long Scripts (30m to 1h) compatibility
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -2098,7 +2071,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   );
   /**
    * How a cue sits, everywhere Review marks it (its row, the filters, the
-   * passages, the Script view, the player): the Sync fit of the line it is in,
+   * the Script view, the player): the Sync fit of the line it is in,
    * so every mark agrees with the fit. A cue in no line yet, or before the fit
    * is worked out, is judged on its own by characters a second, as before.
    */
@@ -2302,8 +2275,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   }, [segments, sourceClockTime]);
 
   /*
-    Follow the playhead: when it moves into another cue, open that cue's page
-    and passage. Only a change of cue moves the view, so Prev / Next and
+    Follow the playhead: when it moves into another cue, open that cue's page.
+    Only a change of cue moves the view, so Prev / Next and
     edits made while the playhead rests inside a cue stay where the reviewer put them.
   */
   const followedCueId = useRef<string | number | null>(null);
@@ -2314,7 +2287,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     const idx = filteredSegments.findIndex((s) => s.id === activeSegmentId);
     if (idx === -1) return;
     setCurrentPage(Math.floor(idx / itemsPerPage) + 1);
-    if (groupByPassage) unfoldPassageOf(activeSegmentId);
   }, [activeSegmentId, filteredSegments]);
 
   const riskCuesCount = useMemo(() => {
@@ -2379,33 +2351,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     return counts;
   }, [segments, linePreview]);
 
-  /** The script's passages, cut where the original pauses, with what needs fixing in each. */
-  const passages = useMemo(
-    () =>
-      buildPassages(segments, passagePause).map((p) => {
-        const counts = { fast: 0, tight: 0, short: 0 };
-        // A line is counted once, in the passage its last cue is in.
-        const counted = new Set<string>();
-        p.cues.forEach((seg) => {
-          const pace = cuePace(seg);
-          if (pace.lineKey) {
-            if (counted.has(pace.lineKey)) return;
-            counted.add(pace.lineKey);
-          }
-          if (pace.level === 'fast') counts.fast++;
-          else if (pace.level === 'tight') counts.tight++;
-          if (pace.endsEarly) counts.short++;
-        });
-        return { ...p, counts };
-      }),
-    [segments, passagePause, cuePace]
-  );
-  const passageOfCue = useMemo(() => {
-    const map = new Map<string, (typeof passages)[number]>();
-    passages.forEach((p) => p.cues.forEach((seg) => map.set(String(seg.id), p)));
-    return map;
-  }, [passages]);
-  /** Opens a folded passage so one of its cues can be shown. */
   /**
    * Read faster: Eleven v3 and v4 ignore the speed setting, so a line too long
    * can be read with a pace direction instead (server/lib/syncDub.js), chosen
@@ -2431,7 +2376,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     setSelectedLineKey(unit.key);
     onSeek(unit.srcStart);
     const last = unit.cueIds[unit.cueIds.length - 1];
-    unfoldPassageOf(last);
     setOpenCueId(String(last));
     requestAnimationFrame(() => {
       const card = document.getElementById(`cue-card-${last}`);
@@ -2475,15 +2419,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     window.addEventListener('keydown', listener);
     return () => window.removeEventListener('keydown', listener);
   }, [activeStep]);
-  const unfoldPassageOf = (id: string | number) => {
-    const key = passageOfCue.get(String(id))?.key;
-    if (!key || !foldedPassages.has(key)) return;
-    setFoldedPassages((folded) => {
-      const next = new Set(folded);
-      next.delete(key);
-      return next;
-    });
-  };
 
   /*
    * "See tags" under Expression on the Dub page: Review opens on the first line
@@ -2500,7 +2435,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     setPacingFilter('all');
     setStepOverride(2);
     if (!first) return;
-    unfoldPassageOf(first.id);
     setOpenCueId(String(first.id));
     onSeek(first.startTime);
     tagsCueToShow.current = String(first.id);
@@ -2554,8 +2488,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     }
     const position = listed.findIndex((s) => s.id === seg.id);
     if (position !== -1) setCurrentPage(Math.floor(position / itemsPerPage) + 1);
-    unfoldPassageOf(seg.id);
-
     // The card only exists once the grid has rendered on the right page.
     window.setTimeout(() => {
       document.getElementById(`cue-card-${seg.id}`)?.scrollIntoView({
@@ -3501,7 +3433,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             onTogglePlay={onTogglePlay}
             onSeek={onSeek}
             onSelectSegment={(seg) => {
-              unfoldPassageOf(seg.id);
               // The cue list scrolls to the card; the page, and with it the player, stays put.
               scrollWithin(document.getElementById(`cue-card-${seg.id}`), 'center', true);
             }}
@@ -3978,7 +3909,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     </>
                   )}
 
-                  {/* How the list looks: line details, text size, passages, estimate, lanes, phonetic, Word */}
+                  {/* How the list looks: line details, text size, estimate, lanes, phonetic, Word */}
                   <ReviewViewMenu
                     detailed={reviewDetailed}
                     onDetailed={setReviewDetailed}
@@ -3987,20 +3918,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     fontMax={REVIEW_FONT_MAX}
                     fontDefault={REVIEW_FONT_DEFAULT}
                     onFontPx={setReviewFontPx}
-                    groupByPassage={groupByPassage}
-                    onGroupByPassage={setGroupByPassage}
-                    passagePause={passagePause}
-                    passagePauses={PASSAGE_PAUSES}
-                    onPassagePause={setPassagePause}
-                    passageCount={passages.length}
-                    foldedCount={foldedPassages.size}
-                    onUnfoldAll={() => setFoldedPassages(new Set())}
                     estimate={<EstimateSwitch method={estimateMethod} onChange={changeEstimateMethod} />}
                     onOpenKeyboard={onOpenPhoneticKeyboard ? () => onOpenPhoneticKeyboard() : undefined}
                     phoneticName={phoneticName}
                     onSaveWord={reviewMode !== 'qa' ? () => void saveWordFile() : undefined}
                     savingWord={savingWord}
                   />
+                  {/* The list's keyboard shortcuts, behind a ? */}
+                  <ReviewKeysHints />
                 </div>
               </div>
 
@@ -4087,13 +4012,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           {/* ========================================================================= */}
           {reviewMode === 'table' && filteredSegments.length > 0 && (
             <div>
-              {/* Group rows and the pause that starts a passage live in the ⋯ menu */}
-              <div className="hidden md:grid grid-cols-[4.6rem_6.6rem_minmax(0,1fr)_minmax(0,1.3fr)_1.5rem] gap-x-3.5 px-4 py-1.5 sticky top-0 z-10 bg-slate-900 border-b border-edge text-[12px] font-medium text-slate-400">
+              <div className="hidden md:grid grid-cols-[4.6rem_6.6rem_minmax(0,1fr)_minmax(0,1.3fr)] gap-x-3.5 px-4 py-1.5 sticky top-0 z-10 bg-slate-900 border-b border-edge text-[12px] font-medium text-slate-400">
                 <span>#</span>
                 <span>Time</span>
                 <span>Original</span>
                 <span>{languageLabel}</span>
-                <span />
               </div>
 
               {paginatedSegments.map((seg, index) => {
@@ -4104,71 +4027,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 const pace = cuePace(seg, tgtText);
                 // The cue's own number, so a filtered list still names cues as everywhere else.
                 const cueNumber = (cueIndexById.get(String(seg.id)) ?? (currentPage - 1) * itemsPerPage + index) + 1;
-
-                // A passage gets its header above the first of its cues on this page.
-                const passage = groupByPassage ? passageOfCue.get(String(seg.id)) : undefined;
-                const prevShown = paginatedSegments[index - 1];
-                const opensPassage =
-                  passage !== undefined && (!prevShown || passageOfCue.get(String(prevShown.id)) !== passage);
-                const folded = passage !== undefined && foldedPassages.has(passage.key);
-                const passageHeader = opensPassage && passage && (() => {
-                  const first = passage.cues[0];
-                  const last = passage.cues[passage.cues.length - 1];
-                  const firstNumber = (cueIndexById.get(String(first.id)) ?? 0) + 1;
-                  const lastNumber = (cueIndexById.get(String(last.id)) ?? 0) + 1;
-                  const continued = String(first.id) !== String(seg.id);
-                  const { fast, tight, short } = passage.counts;
-                  return (
-                    <>
-                      {passage.index > 0 && !continued && (
-                        <div className="flex items-center gap-2 px-4 pt-3 pb-1 font-mono text-[12px] text-slate-500">
-                          <span className="flex-1 border-t border-dashed border-edge" />
-                          {passage.pauseBefore.toFixed(1)}s pause in original
-                          <span className="flex-1 border-t border-dashed border-edge" />
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFoldedPassages((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(passage.key)) next.delete(passage.key);
-                            else next.add(passage.key);
-                            return next;
-                          })
-                        }
-                        aria-expanded={!folded}
-                        className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 bg-slate-900/80 border-y border-edge text-left text-[12.5px] hover:bg-slate-800/60 cursor-default"
-                        title={folded ? 'Show this passage' : 'Fold this passage'}
-                      >
-                        {folded ? (
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
-                        )}
-                        <span className="font-semibold text-slate-200">
-                          Passage {passage.index + 1}
-                          {continued && <span className="font-normal text-slate-500">, continued</span>}
-                        </span>
-                        <span className="font-mono text-[12px] text-slate-400 tabular-nums">
-                          {formatSeconds(first.startTime)}
-                          {first.speaker ? ` · ${first.speaker}` : ''} · {firstNumber === lastNumber ? `cue ${firstNumber}` : `cues ${firstNumber}–${lastNumber}`}
-                        </span>
-                        {/* What needs work, in one plain count: too long and ending early (tight lines still fit) */}
-                        <span
-                          className="ml-auto text-[12.5px] tabular-nums"
-                          title={[fast > 0 && `${fast} ${linePreview ? 'too long' : 'too fast'}`, tight > 0 && `${tight} tight`, short > 0 && `${short} ending early`].filter(Boolean).join(', ') || undefined}
-                        >
-                          {fast + short > 0 ? (
-                            <span className="text-slate-200">{fast + short} to fix</span>
-                          ) : (
-                            <span className="text-slate-400">{linePreview ? 'All fit' : 'All natural'}</span>
-                          )}
-                        </span>
-                      </button>
-                    </>
-                  );
-                })();
 
                 // The row being worked on shows its counts, fit and wording buttons; the rest stay quiet.
                 const isOpen = openCueId === String(seg.id);
@@ -4186,7 +4044,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     : pace.endsEarly
                       ? 'bg-sky-400'
                       : '';
-                const isLastCue = cueIndexById.get(String(seg.id))! >= segments.length - 1;
                 // A sync line can span several cues: its fit and rewording sit once, under its last cue; its pills beside the words.
                 const lineFit = (() => {
                   if (!linePreview) return null;
@@ -4240,18 +4097,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     placed,
                     onResetTrim: () => trimLine(unit, null),
                     counts,
+                    lips: syncOptions.screen === 'camera',
                   };
                 })();
 
                 return (
                   <React.Fragment key={seg.id}>
-                  {passageHeader}
-                  {!folded && (
                   <div
                     id={`cue-card-${seg.id}`}
                     onMouseDown={() => setOpenCueId(String(seg.id))}
                     onFocusCapture={() => setOpenCueId(String(seg.id))}
-                    className={`group relative grid grid-cols-[auto_minmax(0,1fr)_auto] md:grid-cols-[4.6rem_6.6rem_minmax(0,1fr)_minmax(0,1.3fr)_1.5rem] gap-x-3.5 gap-y-1 px-4 py-1 border-b transition-colors ${
+                    className={`group relative grid grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[4.6rem_6.6rem_minmax(0,1fr)_minmax(0,1.3fr)] gap-x-3.5 gap-y-1 px-4 py-1 border-b transition-colors ${
                       String(cueEditing.boundaryId) === String(seg.id) ? 'border-b-indigo-400' : 'border-edge'
                     } ${
                       isCueActive ? 'bg-indigo-950/40' : isOpen ? 'bg-slate-800/40' : 'hover:bg-slate-800/30'
@@ -4328,26 +4184,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       <span className="text-slate-500 ml-1.5">{seg.duration.toFixed(1)}s</span>
                     </button>
 
-                    {/* Split, the cut and join, in the row's ⋯ (right column on desktop, top-right on phones) */}
-                    <div className="md:order-last flex items-center justify-end" style={{ height: lineBox }}>
-                      <CueRowMenu
-                        label={`More for cue ${cueNumber}: split, the cut, join`}
-                        className={isOpen || String(cueEditing.boundaryId) === String(seg.id) ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity'}
-                        items={[
-                          { label: 'Split before the picked word', keys: 'S', onClick: () => cueEditing.splitCueHere(seg.id) },
-                          ...(isLastCue
-                            ? []
-                            : [
-                                { label: 'Adjust the cut with the next cue', onClick: () => cueEditing.selectBoundary(seg.id) },
-                                { label: 'Join with the next cue', keys: 'M', onClick: () => cueEditing.join(seg.id) },
-                              ]),
-                        ]}
-                      />
-                    </div>
-
                     {/* Original */}
                     {/* The speaker is a small chip at the start of the line, not a row of its own (Mock A, 2026-11-27) */}
-                    <div className="col-span-3 md:col-span-1 text-slate-400 leading-relaxed" style={{ ...reviewSourceStyle, paddingTop: 5 }}>
+                    <div className="col-span-2 md:col-span-1 text-slate-400 leading-relaxed" style={{ ...reviewSourceStyle, paddingTop: 5 }}>
                       {multiSpeaker ? (
                         <span className="inline-flex align-middle -mt-0.5 mr-1.5">
                           <SpeakerPicker
@@ -4378,12 +4217,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       ) : (
                         <span className="text-slate-600 italic">No original text</span>
                       )}
-                      {showDetail && (
-                        <span className="flex flex-wrap gap-x-2 mt-1">
-                          <CharCount text={srcText} />
-                          <SyllableCount text={srcText} />
-                        </span>
-                      )}
+                      {/* After the words, never on a line of its own, so picking the row doesn't make it taller. */}
+                      {srcText && <CueCounts text={srcText} show={isOpen} className="ml-2" />}
                       {multiSpeaker && (
                         <SpeakerCueNotes
                           current={speakerOf(seg)}
@@ -4403,7 +4238,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
                     {/* Translation */}
                     {/* No box around the words until the row is open or typed in; a cut or placed pill sits at the line's end (Mock A, 2026-11-27) */}
-                    <div className="relative col-span-3 md:col-span-1 min-w-0" data-review-text>
+                    <div className="relative col-span-2 md:col-span-1 min-w-0" data-review-text>
                       <div className="flex items-start gap-3">
                         <div className="flex-1 min-w-0">
                           <PhoneticSmartTextarea
@@ -4420,23 +4255,18 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                             autoGrow
                             placeholder={`${targetLanguage} line`}
                             bare
-                            quiet={isOpen ? 'open' : 'line'}
+                            quiet="line"
                             fontSize={reviewFontPx}
                           />
                         </div>
+                        {/* The dub line's counts at its end, on the picked or hovered row, the same height as one line of words. */}
+                        <CueCounts text={tgtText} fit={syllableFitOf(seg)} show={isOpen} className="shrink-0 flex items-center ml-2.5" style={{ height: lineBox }} />
                         {lineFit && hasSyncFitPills(lineFit) && (
                           <span className="shrink-0 flex items-center" style={{ height: lineBox }}>
                             <SyncFitPills unit={lineFit.unit} cuesLabel={lineFit.cuesLabel} placed={lineFit.placed} onResetTrim={lineFit.onResetTrim} />
                           </span>
                         )}
                       </div>
-                      {/* Once the line fit is worked out, its row says it once; the counts sit behind its i. */}
-                      {showDetail && !linePreview && (
-                        <span className="flex flex-wrap gap-x-2 mt-1">
-                          <CharCount text={tgtText} />
-                          <SyllableFitNote fit={syllableFitOf(seg)} />
-                        </span>
-                      )}
                       {isOpen && expressionPrep && expressionOfLine && onExpressionLineChange && (
                         <ExpressionTagChips
                           text={tgtText}
@@ -4476,13 +4306,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                                 </span>
                               </p>
                             )}
-                            {(showDetail || fix.state.kind !== 'idle') && <LineFixControls unit={line} cps={lineCps} {...fix} />}
+                            {(showDetail || fix.state.kind !== 'idle') && <LineFixControls unit={line} cps={lineCps} {...fix} icons />}
                           </>
                         );
                       })()}
                     </div>
                   </div>
-                  )}
                   </React.Fragment>
                 );
               })}

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cue Seam Handle</title>
+<style>
+  *,::before,::after { box-sizing:border-box; }
+  html, body { overflow-x: clip; margin:0; }
+  body { background:#06080d; color:#cbd5e1; font-family: Inter, system-ui, "Nirmala UI", "Noto Sans Bengali", sans-serif; padding:32px 16px; }
+  h1, h2, p { margin:0; }
+  .wrap { max-width:64rem; margin:0 auto; display:flex; flex-direction:column; gap:40px; }
+  h1 { font-size:20px; font-weight:600; color:#f1f5f9; }
+  h2 { font-size:17px; font-weight:600; color:#f1f5f9; }
+  .lead { font-size:14px; line-height:1.55; color:#94a3b8; margin-top:6px; max-width:50rem; }
+  .lead b { color:#e2e8f0; font-weight:600; }
+  .tag { font-size:10.5px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:#818cf8; }
+  .sec { display:flex; flex-direction:column; gap:10px; }
+  .list { border:1px solid #1e2430; border-radius:12px; background:#0d1016; }
+  .row { position:relative; display:grid; grid-template-columns: 4.2rem 5rem minmax(0,1fr) minmax(0,1.35fr); gap:14px; padding:8px 16px; align-items:start; }
+  .row:hover { background:rgba(30,41,59,.25); }
+  .num { font-family: ui-monospace, Consolas, monospace; font-size:12px; color:#64748b; padding-top:4px; }
+  .time { font-family: ui-monospace, Consolas, monospace; font-size:12px; color:#cbd5e1; padding-top:4px; }
+  .time i { font-style:normal; color:#64748b; margin-left:4px; }
+  .src { font-size:13px; color:#94a3b8; line-height:1.55; padding-top:3px; }
+  .t { font-family:"Nirmala UI","Noto Sans Bengali",system-ui,sans-serif; font-size:16px; line-height:1.65; color:#f8fafc; }
+  svg.i { width:14px; height:14px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .ib { height:24px; min-width:26px; padding:0 6px; border-radius:7px; border:1px solid #2b313d; background:#11151d; color:#cbd5e1; display:inline-flex; align-items:center; justify-content:center; gap:4px; font-size:11.5px; cursor:default; }
+  .ib:hover { background:#1e2430; color:#fff; border-color:#475569; }
+  .kbd { font-family: ui-monospace, Consolas, monospace; font-size:10px; color:#94a3b8; border:1px solid #334155; border-radius:4px; padding:0 4px; }
+
+  /* Mock A: a seam across the whole row; hover shows a line and a small pill in its middle */
+  .seamA { position:relative; height:1px; background:#1a1f2a; }
+  .seamA .hit { position:absolute; left:0; right:0; top:-7px; height:15px; cursor:row-resize; z-index:2; }
+  .seamA .line { position:absolute; left:16px; right:16px; top:0; height:2px; margin-top:-0.5px; background:#818cf8; border-radius:2px; opacity:0; transition:opacity .12s; }
+  .seamA .pill { position:absolute; left:50%; top:0; transform:translate(-50%,-50%); display:flex; align-items:center; gap:4px; padding:3px; border-radius:10px; background:#0b0d12; border:1px solid #334155; box-shadow:0 6px 18px rgba(0,0,0,.5); opacity:0; pointer-events:none; transition:opacity .12s; z-index:3; }
+  .seamA .gap { font-family: ui-monospace, Consolas, monospace; font-size:10.5px; color:#64748b; padding:0 4px; }
+  .seamA:hover .line, .seamA:hover .pill, .seamA.on .line, .seamA.on .pill { opacity:1; pointer-events:auto; }
+  .seamA.on .line { background:#6366f1; height:2px; }
+
+  /* Mock B: a knob only in the number column, between the two numbers */
+  .seamB { position:relative; height:1px; background:#1a1f2a; }
+  .seamB .knob { position:absolute; left:20px; top:0; transform:translateY(-50%); display:flex; align-items:center; gap:3px; opacity:0; transition:opacity .12s; z-index:3; }
+  .seamB .dot { width:18px; height:18px; border-radius:99px; background:#11151d; border:1px solid #475569; color:#a5b4fc; display:flex; align-items:center; justify-content:center; }
+  .seamB .more { display:none; gap:3px; }
+  .seamB .hit { position:absolute; left:0; width:8rem; top:-7px; height:15px; z-index:2; }
+  .seamB:hover .knob, .listB .row:hover + .seamB .knob, .seamB.on .knob { opacity:1; }
+  .seamB .knob:hover .more, .seamB.on .more { display:flex; }
+  .seamB .knob:hover .dot, .seamB.on .dot { background:#312e81; border-color:#6366f1; }
+
+  .note { font-size:12px; color:#64748b; }
+  .state { font-size:12px; color:#a5b4fc; margin:2px 0 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>দুই cue-র মাঝের সিম</h1>
+    <p class="lead">এখন Split, Adjust the cut আর Join আছে প্রতিটি সারির ⋯ মেনুতে। নিচের দুটো সংস্করণে এগুলো সরাসরি দুই সারির মাঝের দাগে বসে। <b>দুই সারির মাঝের দাগে মাউস রেখে দেখুন।</b> দুটোতেই একই নিয়ম: দাগে <b>ক্লিক</b> করলে কাট বাছা হয় (Adjust the cut), <b>ডাবল-ক্লিক</b> করলে দুটো cue জুড়ে যায়। কী-বোর্ডে Ctrl B আর Ctrl M। Split আগের মতো ⋯ মেনুতে আর Ctrl ↵-এ থাকবে, কারণ সেটা একটা cue-র ভেতরে হয়, মাঝের দাগে নয়।</p>
+  </div>
+
+  <section class="sec">
+    <span class="tag">Mock A</span>
+    <h2>পুরো সারি জুড়ে দাগ, মাঝে ছোট পিল</h2>
+    <p class="lead">মাউস রাখলে দুই সারির মাঝে সরু নীল দাগ আর তার মাঝখানে ছোট পিল দেখা দেয়: মূলে কতটা থামা, কাট আইকন, জোড়া আইকন। সহজে চোখে পড়ে আর ধরা সহজ। নিচের তৃতীয় সিমটা "বাছা" অবস্থায় দেখানো আছে।</p>
+    <div class="list">
+      <div class="row"><span class="num">10</span><span class="time">0:28.6<i>0.4s</i></span><span class="src">Freedom,</span><span class="t">স্বাধীনতা,</span></div>
+      <div class="seamA"><span class="hit" title="Click: adjust the cut · Double-click: join"></span><span class="line"></span>
+        <span class="pill"><span class="gap">0.1 s</span>
+          <span class="ib" title="Adjust the cut (Ctrl B)"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg></span>
+          <span class="ib" title="Join with the next cue (Ctrl M)"><svg class="i" viewBox="0 0 24 24"><path d="M2 12h7M6 9l3 3-3 3M22 12h-7M18 9l-3 3 3 3M12 5v14"/></svg></span>
+        </span></div>
+      <div class="row"><span class="num">11</span><span class="time">0:29.7<i>4.3s</i></span><span class="src">balance, inclusiveness are the values of the future.</span><span class="t">ভারসাম্য, সবাইকে মেলানোই হলো ভবিষ্যতের মূল কথা।</span></div>
+      <div class="seamA"><span class="hit"></span><span class="line"></span>
+        <span class="pill"><span class="gap">0.2 s</span>
+          <span class="ib" title="Adjust the cut (Ctrl B)"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg></span>
+          <span class="ib" title="Join with the next cue (Ctrl M)"><svg class="i" viewBox="0 0 24 24"><path d="M2 12h7M6 9l3 3-3 3M22 12h-7M18 9l-3 3 3 3M12 5v14"/></svg></span>
+        </span></div>
+      <div class="row"><span class="num">12</span><span class="time">0:34.3<i>2.0s</i></span><span class="src">Everybody will love it for that.</span><span class="t">সবাই এটার জন্যই ভালোবাসবে।</span></div>
+      <div class="seamA on"><span class="hit"></span><span class="line"></span>
+        <span class="pill"><span class="gap">0.6 s</span>
+          <span class="ib" title="Move the cut one word left (Alt ←)">←</span>
+          <span class="ib" title="Hear the cut (H)"><svg class="i" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7"/></svg></span>
+          <span class="ib" title="Move the cut one word right (Alt →)">→</span>
+          <span class="ib" title="Join (Ctrl M)"><svg class="i" viewBox="0 0 24 24"><path d="M2 12h7M6 9l3 3-3 3M22 12h-7M18 9l-3 3 3 3M12 5v14"/></svg></span>
+          <span class="ib" title="Done (Esc)">✕</span>
+        </span></div>
+      <div class="row"><span class="num">13</span><span class="time">0:37.2<i>3.6s</i></span><span class="src">Though it may not come out in the public, bang, bang, bang, maybe</span><span class="t">যদিও এটা প্রকাশ্যে ধুমধাম করে বাইরে</span></div>
+    </div>
+    <p class="note">বাছা অবস্থায় (১২ আর ১৩-র মাঝে) পিলেই কাট সরানো, শোনা, জোড়া আর বন্ধ করা যায়। ডাবের ভাঙন সরানো আর দুই অর্ধেক আলাদা করে অনুবাদ, এই দুটোর জন্য এখনকার কাট-বারটা আগের মতোই থাকবে।</p>
+  </section>
+
+  <section class="sec">
+    <span class="tag">Mock B</span>
+    <h2>শুধু নম্বরের পাশে ছোট গোল নব</h2>
+    <p class="lead">দাগ পুরো সারি জুড়ে আসে না। সারিতে মাউস রাখলে শুধু বাঁদিকে নম্বরের কলামে, দুই নম্বরের মাঝে একটা ছোট গোল নব দেখা দেয়। নবে মাউস রাখলে পাশে কাট আর জোড়া আইকন খোলে। লেখার উপর কিছুই আসে না, তাই সবচেয়ে চুপচাপ। তবে ধরতে একটু নিশানা লাগে।</p>
+    <div class="list listB">
+      <div class="row"><span class="num">10</span><span class="time">0:28.6<i>0.4s</i></span><span class="src">Freedom,</span><span class="t">স্বাধীনতা,</span></div>
+      <div class="seamB"><span class="hit"></span><span class="knob"><span class="dot" title="Click: adjust the cut · Double-click: join"><svg class="i" style="width:11px;height:11px" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></span>
+        <span class="more">
+          <span class="ib" title="Adjust the cut (Ctrl B)"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg></span>
+          <span class="ib" title="Join with the next cue (Ctrl M)"><svg class="i" viewBox="0 0 24 24"><path d="M2 12h7M6 9l3 3-3 3M22 12h-7M18 9l-3 3 3 3M12 5v14"/></svg></span>
+        </span></span></div>
+      <div class="row"><span class="num">11</span><span class="time">0:29.7<i>4.3s</i></span><span class="src">balance, inclusiveness are the values of the future.</span><span class="t">ভারসাম্য, সবাইকে মেলানোই হলো ভবিষ্যতের মূল কথা।</span></div>
+      <div class="seamB on"><span class="hit"></span><span class="knob"><span class="dot"><svg class="i" style="width:11px;height:11px" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></span>
+        <span class="more">
+          <span class="ib" title="Move the cut one word left (Alt ←)">←</span>
+          <span class="ib" title="Hear the cut (H)"><svg class="i" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7"/></svg></span>
+          <span class="ib" title="Move the cut one word right (Alt →)">→</span>
+          <span class="ib" title="Join (Ctrl M)"><svg class="i" viewBox="0 0 24 24"><path d="M2 12h7M6 9l3 3-3 3M22 12h-7M18 9l-3 3 3 3M12 5v14"/></svg></span>
+          <span class="ib" title="Done (Esc)">✕</span>
+        </span></span></div>
+      <div class="row"><span class="num">12</span><span class="time">0:34.3<i>2.0s</i></span><span class="src">Everybody will love it for that.</span><span class="t">সবাই এটার জন্যই ভালোবাসবে।</span></div>
+      <div class="seamB"><span class="hit"></span><span class="knob"><span class="dot"><svg class="i" style="width:11px;height:11px" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></span>
+        <span class="more">
+          <span class="ib" title="Adjust the cut (Ctrl B)"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg></span>
+          <span class="ib" title="Join with the next cue (Ctrl M)"><svg class="i" viewBox="0 0 24 24"><path d="M2 12h7M6 9l3 3-3 3M22 12h-7M18 9l-3 3 3 3M12 5v14"/></svg></span>
+        </span></span></div>
+      <div class="row"><span class="num">13</span><span class="time">0:37.2<i>3.6s</i></span><span class="src">Though it may not come out in the public, bang, bang, bang, maybe</span><span class="t">যদিও এটা প্রকাশ্যে ধুমধাম করে বাইরে</span></div>
+    </div>
+    <p class="note">১১ আর ১২-র মাঝের নবটা "বাছা" অবস্থায় দেখানো, সেখানে সরানো, শোনা, জোড়া আর বন্ধের আইকন খোলা।</p>
+  </section>
+</div>
+</body>
+</html>

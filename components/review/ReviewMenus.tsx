@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Keyboard, ListFilter, Loader2, Minus, MoreHorizontal, MoreVertical, Plus } from 'lucide-react';
+import { CircleHelp, Download, Keyboard, ListFilter, Loader2, Minus, MoreHorizontal, Plus } from 'lucide-react';
 import { togglePhonetic, usePhoneticSwitch } from './usePhoneticTyping';
 
 /** Closes a small menu on a click outside it or on Escape. */
@@ -193,8 +193,82 @@ const Row: React.FC<{ label: string; hint?: string; children: React.ReactNode }>
   </div>
 );
 
+/** The Cues list's keys, as the hints button lists them: keys, what they do. */
+const REVIEW_KEYS: { group: string; keys: [string[], string][] }[] = [
+  {
+    group: 'Cues',
+    keys: [
+      [['Ctrl', '↵'], 'Split before the picked word (or at the playhead)'],
+      [['Ctrl', 'B'], 'Adjust the cut with the next cue'],
+      [['Alt', '← →'], 'Move the picked cut one word'],
+      [['H'], 'Hear the picked cut'],
+      [['Ctrl', 'M'], 'Join with the next cue'],
+      [['Esc'], 'Let go of the picked cut'],
+    ],
+  },
+  {
+    group: 'Lines',
+    keys: [
+      [['Alt', '↓ ↑'], 'Next or previous line to fix'],
+      [['Alt', '1 2'], 'Use that wording of the line'],
+      [['Ctrl', 'G'], 'Phonetic typing on or off'],
+    ],
+  },
+  {
+    group: 'List',
+    keys: [
+      [['Ctrl', 'F'], 'Find'],
+      [['Ctrl', 'Z'], 'Undo'],
+      [['Ctrl', 'Y'], 'Redo'],
+    ],
+  },
+];
+
 /**
- * Review's ⋯: how the list looks. Line details, text size, passages, the
+ * Review's ? (2026-11-29): the list's keyboard shortcuts, kept out of the rows
+ * until asked for (the user didn't want them drawn between the cues).
+ */
+export function ReviewKeysHints() {
+  const [open, setOpen] = useState(false);
+  const ref = useAwayClose(open, () => setOpen(false));
+  return (
+    <div ref={ref} className="group relative">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="dialog" aria-expanded={open} aria-label="Keyboard shortcuts" className={toolIcon(open)}>
+        <CircleHelp className="w-4 h-4" />
+      </button>
+      {!open && <ToolTip align="right" title="Keyboard shortcuts" />}
+      {open && (
+        <div role="dialog" aria-label="Keyboard shortcuts" className={`${menuPanel} right-0 w-[22rem] max-w-[calc(100vw-2rem)] p-3`}>
+          {REVIEW_KEYS.map(({ group, keys }, i) => (
+            <div key={group} className={i > 0 ? 'mt-2.5 pt-2.5 border-t border-edge' : ''}>
+              <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">{group}</p>
+              <div className="grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-1.5 text-[12px]">
+                {keys.map(([caps, does]) => (
+                  <React.Fragment key={does}>
+                    <span className="flex items-center gap-1">
+                      {caps.map((k) => (
+                        <kbd key={k} className="font-mono text-[10.5px] leading-none px-1.5 py-[3px] rounded border border-slate-600 text-slate-300 bg-slate-800/60">
+                          {k}
+                        </kbd>
+                      ))}
+                    </span>
+                    <span className="text-slate-300">{does}</span>
+                  </React.Fragment>
+                ))}
+              </div>
+            </div>
+          ))}
+          <p className="mt-2.5 pt-2.5 border-t border-edge text-[11px] leading-snug text-slate-500">
+            H works while you are not typing in a line; so do S (split) and M (join). The player has its own keys under its ? button.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Review's ⋯: how the list looks. Line details, text size, the
  * estimate and the lanes, phonetic typing (no badge over the script since
  * 2026-11-27) and the keyboard, and the Word file (Cues and Script views).
  */
@@ -206,14 +280,6 @@ export function ReviewViewMenu(props: {
   fontMax: number;
   fontDefault: number;
   onFontPx: (px: number) => void;
-  groupByPassage: boolean;
-  onGroupByPassage: (on: boolean) => void;
-  passagePause: number;
-  passagePauses: readonly number[];
-  onPassagePause: (pause: number) => void;
-  passageCount: number;
-  foldedCount: number;
-  onUnfoldAll: () => void;
   /** The Quick | Expert switch, as the Dub step shows it. */
   estimate?: React.ReactNode;
   /** The Wave | Blocks | Bars switch. */
@@ -241,7 +307,7 @@ export function ReviewViewMenu(props: {
       >
         <MoreHorizontal className="w-4 h-4" />
       </button>
-      {!open && <ToolTip align="right" title="More" detail={`${p.onSaveWord ? 'Word file, ' : ''}text size, passages${p.phoneticName ? ', phonetic typing' : ''}`} />}
+      {!open && <ToolTip align="right" title="More" detail={`${p.onSaveWord ? 'Word file, ' : ''}text size${p.phoneticName ? ', phonetic typing' : ''}`} />}
       {open && (
         <div className={`${menuPanel} right-0 w-[21rem] max-w-[calc(100vw-2rem)] p-2`}>
           {p.onSaveWord && (
@@ -305,36 +371,6 @@ export function ReviewViewMenu(props: {
               </button>
             </span>
           </Row>
-          <div className="my-1.5 border-t border-edge" />
-          <Row label="Group rows">
-            <Choice
-              label="Group rows"
-              value={p.groupByPassage ? 'on' : 'off'}
-              onChange={(v) => p.onGroupByPassage(v === 'on')}
-              options={[
-                { id: 'off', label: 'Off' },
-                { id: 'on', label: 'By passage' },
-              ]}
-            />
-          </Row>
-          {p.groupByPassage && (
-            <>
-              <Row label="New passage at pauses over" hint="A new passage starts where the original speaker pauses this long, or the speaker changes">
-                <Choice label="Pause that starts a passage" value={p.passagePause} onChange={p.onPassagePause} options={p.passagePauses.map((s) => ({ id: s, label: `${s}s` }))} />
-              </Row>
-              <div className="flex items-center justify-between px-1.5 pb-1 text-[12px] text-slate-400">
-                <span className="tabular-nums">
-                  {p.passageCount} {p.passageCount === 1 ? 'passage' : 'passages'}
-                  {p.foldedCount > 0 && `, ${p.foldedCount} folded`}
-                </span>
-                {p.foldedCount > 0 && (
-                  <button type="button" onClick={p.onUnfoldAll} className="text-slate-200 underline underline-offset-2 cursor-default">
-                    Show all passages
-                  </button>
-                )}
-              </div>
-            </>
-          )}
           {(p.estimate || p.lanes) && <div className="my-1.5 border-t border-edge" />}
           {p.estimate && <Row label="Estimate">{p.estimate}</Row>}
           {p.lanes && <Row label="Lanes">{p.lanes}</Row>}
@@ -372,60 +408,6 @@ export function ReviewViewMenu(props: {
               </button>
             </>
           )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export interface CueMenuItem {
-  label: string;
-  /** The key that does the same, shown beside it. */
-  keys?: string;
-  onClick: () => void;
-}
-
-/** A cue's ⋯: its less used actions (split, the cut, join), each with its key. */
-export function CueRowMenu({ items, label, className = '' }: { items: CueMenuItem[]; label: string; className?: string }) {
-  const [open, setOpen] = useState(false);
-  const [up, setUp] = useState(false);
-  const ref = useAwayClose(open, () => setOpen(false));
-  return (
-    <div ref={ref} className={`relative ${open ? '' : className}`}>
-      <button
-        type="button"
-        onClick={(e) => {
-          // Near the bottom of the list it opens upward, so the list never clips it.
-          const box = (e.currentTarget.closest('.overflow-y-auto') as HTMLElement | null)?.getBoundingClientRect();
-          const at = e.currentTarget.getBoundingClientRect();
-          setUp(at.bottom + 40 * items.length + 24 > (box?.bottom ?? window.innerHeight));
-          setOpen((v) => !v);
-        }}
-        aria-haspopup="true"
-        aria-expanded={open}
-        aria-label={label}
-        title="More: split, the cut, join"
-        className={`w-7 h-7 flex items-center justify-center rounded-md cursor-default ${open ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
-      >
-        <MoreVertical className="w-4 h-4" />
-      </button>
-      {open && (
-        <div className={`absolute right-0 z-50 w-72 rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl shadow-black/50 ${up ? 'bottom-full mb-1.5' : 'top-full mt-1.5'}`} role="menu">
-          {items.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                item.onClick();
-              }}
-              className="w-full flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-lg text-[13px] text-left text-slate-200 hover:bg-slate-800 cursor-default"
-            >
-              {item.label}
-              {item.keys && <span className="font-mono text-[11.5px] px-1.5 rounded border border-slate-700 text-slate-400">{item.keys}</span>}
-            </button>
-          ))}
         </div>
       )}
     </div>

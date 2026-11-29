@@ -1,6 +1,6 @@
 import type { AudioSegment } from '../../types';
 
-/** The pauses in the original a reviewer can split passages at, in seconds. */
+/** The pauses a transcript's paragraphs may start at, in seconds; the Word export reads the one saved (Review's passage grouping was removed 2026-11-29). */
 export const PASSAGE_PAUSES = [0.8, 1.2, 2] as const;
 export const DEFAULT_PASSAGE_PAUSE = 1.2;
 
@@ -14,12 +14,6 @@ export const loadPassagePause = (): number => {
   return DEFAULT_PASSAGE_PAUSE;
 };
 
-export const savePassagePause = (pause: number) => {
-  try {
-    localStorage.setItem(PAUSE_KEY, String(pause));
-  } catch {}
-};
-
 export interface Passage {
   /** The passage's first cue, which names it across edits that don't touch its start. */
   key: string;
@@ -29,25 +23,6 @@ export interface Passage {
   /** Silence in the original before this passage starts; 0 for the first one. */
   pauseBefore: number;
 }
-
-/**
- * The script cut into passages where the original speaker pauses longer than
- * `pause` seconds, or where the speaker changes. It reads only the cues'
- * times on the original, so the cues themselves are never cut or moved.
- */
-export const buildPassages = (segments: AudioSegment[], pause: number): Passage[] => {
-  const passages: Passage[] = [];
-  segments.forEach((seg, i) => {
-    const prev = segments[i - 1];
-    const gap = prev ? Math.max(0, seg.startTime - prev.endTime) : 0;
-    if (!prev || gap > pause || (seg.speaker || '') !== (prev.speaker || '')) {
-      passages.push({ key: String(seg.id), index: passages.length, cues: [seg], pauseBefore: gap });
-    } else {
-      passages[passages.length - 1].cues.push(seg);
-    }
-  });
-  return passages;
-};
 
 // A full stop, question or exclamation mark, danda or ellipsis, maybe inside a closing quote or bracket.
 export const endsSentence = (text: string) => /[.!?।॥…][\s"'”’)\]]*$/.test(text.trim());

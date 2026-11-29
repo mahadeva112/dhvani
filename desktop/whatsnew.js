@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.26',
+    changes: [
+      'Review: a click on a line starts typing in place, with no box opening and the row staying the same height. A line\'s characters and syllables show when you point at it or pick it.',
+      'Review: the line list is calmer. Passages are gone, Shorter, Longer and Same length are icons only, and the i under a line now says in one line how much to change, with each word\'s syllables.',
+      'Review: split, adjust the cut and join work while you type (Ctrl+Enter, Ctrl+B, Ctrl+M). The ? in the list toolbar lists every shortcut.',
+    ],
+  },
+  {
     version: '1.5.25',
     changes: [
       'Export subtitles: Hindi and Bengali subtitles are cut where the phrase ends, even when the dub text has no danda or comma. "रख दें", "के बाद", "किसी होटल" stay together, a new clause starts a new subtitle, and a subtitle never runs from one dub line into the next.',
