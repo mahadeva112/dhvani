@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.35',
+    changes: [
+      'Review: a new "‖ Cut at pauses" button cuts every line that is not yet split where the original speaker pauses, in one click. Where the line\'s word order has no exact place for a pause, the cut is placed by estimate and shown in pink, so you can listen to it. No word changes, and one Undo takes it all back. Then use "Sync the changed lines only".',
+      'Paste script: a paragraph pasted as one line no longer stays stuck in one cue with the cues after it empty. It is now spread over all the cues it says.',
+    ],
+  },
+  {
     version: '1.5.34',
     changes: [
       'Mark pauses now keeps every pause it finds a place for. Before, if one pause had no place in a line, the whole line got none, so a long pasted line was read straight through. Now it is still cut at its other pauses. No word changes.',
