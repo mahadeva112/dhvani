@@ -1706,7 +1706,6 @@ export const SyncResultsPanel: React.FC<SyncResultsPanelProps> = ({
     offers.length === 0 &&
     pendingLines.length === 0 &&
     report!.summary.wordTimingMeasured === undefined &&
-    !(report!.summary.fromDub ?? 0) &&
     !(report!.summary.meaningRejected ?? 0) &&
     !report!.summary.suggestionError;
   if (nothingToShow) return null;
@@ -1841,15 +1840,6 @@ export const SyncResultsPanel: React.FC<SyncResultsPanelProps> = ({
             <p className="text-xs text-slate-400">Actual word timing: {report.summary.wordTimingMeasured} measured · {report.summary.wordTimingUnavailable ?? 0} unavailable · {report.summary.boundaryMismatches ?? 0} internal cue mismatches · {report.summary.endMismatches ?? 0} line endings to review. Single-cue lines have no internal boundary comparison. This does not verify visual lip-sync.</p>
           )}
 
-          {(report.summary.fromDub ?? 0) > 0 && (
-            <p className="text-xs text-slate-400">
-              {report.summary.fromDub === report.summary.lines
-                ? `All ${report.summary.lines} lines were cut from the continuous read, so they keep its flow.`
-                : `${report.summary.fromDub} of ${report.summary.lines} lines were cut from the continuous read, so they keep its flow. The other ${
-                    report.summary.lines - (report.summary.fromDub ?? 0)
-                  } were voiced on their own: their words changed after the read, or you asked for a retake.`}
-            </p>
-          )}
           {(report.summary.meaningRejected ?? 0) > 0 && (
             <p className="text-xs text-slate-400">
               {report.summary.meaningRejected === 1 ? '1 suggestion was' : `${report.summary.meaningRejected} suggestions were`} held back: every
