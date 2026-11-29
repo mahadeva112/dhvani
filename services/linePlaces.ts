@@ -76,6 +76,8 @@ export interface LinePart {
   atPause: boolean;
   /** Cut at the original's pause (Cut at the original's pauses), not by the user: it starts where the speaker starts again. */
   byPause?: boolean;
+  /** That pause's mark was placed by estimate (Cut at pauses): worth a listen. */
+  guessed?: boolean;
   /**
    * Where the part's room ends, set by withLinePlaces: the line's room for a
    * part inside it; for a part moved out past it, the gap it was moved into,
@@ -122,6 +124,10 @@ export interface PauseCut {
   letters: number;
   seconds: number;
   resume: number | null;
+  /** Cut at pauses is on for its cue (cutEveryPause): cut even where the voice reads on. */
+  sure?: boolean;
+  /** Its mark was placed by estimate (AudioSegment.pauseGuess): the line's word order had no place for it. */
+  guess?: boolean;
 }
 
 /**
@@ -143,7 +149,7 @@ export const pauseCutsOf = (cues: AudioSegment[], text: string, minPause = TRANS
       const last = timedWords(previous).at(-1);
       const resume = first ? first.start : cue.startTime;
       const gap = resume - (last ? last.end : previous.endTime);
-      if (gap > 0) cuts.push({ letters: before, seconds: gap, resume });
+      if (gap > 0) cuts.push({ letters: before, seconds: gap, resume, ...(cue.cutEveryPause && { sure: true }) });
     }
     const paused = String(cue.pausedTarget || '').trim();
     if (paused && withoutPauseTags(paused) === dubTextOf(cue)) {
@@ -155,12 +161,15 @@ export const pauseCutsOf = (cues: AudioSegment[], text: string, minPause = TRANS
       }
       const marks = [...paused.matchAll(PAUSE_TAG)];
       const which: (number | null)[] = pausesOfMarks(marks.map((mark) => Number(mark[1])), pauses);
+      const guessed = new Set(cue.pauseGuess?.paused === paused ? cue.pauseGuess.marks : []);
       marks.forEach((mark, k) => {
         const p = which[k];
         cuts.push({
           letters: before + letterCount(withoutPauseTags(paused.slice(0, mark.index))),
           seconds: Number(mark[1]),
           resume: p === null || p === undefined ? null : pauses[p].resume,
+          ...(cue.cutEveryPause && { sure: true }),
+          ...(guessed.has(k) && { guess: true }),
         });
       });
     }
@@ -339,6 +348,7 @@ export const linePartsOf = (
       placed: own !== null,
       atPause: index === 0 || PAUSE_MARK.test(words[first - 1]?.text ?? ''),
       ...(pause && { byPause: true }),
+      ...(pause?.guess && { guessed: true }),
     });
   }
   return parts;
@@ -421,7 +431,7 @@ export const withLinePlaces = (
     for (const pause of pauses) {
       const word = through.indexOf(pause.letters);
       if (word < 0 || word >= words.length - 1 || userWords.has(word)) continue;
-      lineMarks.push({ pause, word, state: skipped.has(pause.letters) ? 'skipped' : PAUSE_MARK.test(words[word].text) ? 'cut' : 'maybe' });
+      lineMarks.push({ pause, word, state: skipped.has(pause.letters) ? 'skipped' : pause.sure || PAUSE_MARK.test(words[word].text) ? 'cut' : 'maybe' });
     }
     const cutting = lineMarks.filter((m) => m.state === 'cut').map((m) => m.pause);
     let parts = linePartsOf(unit, place, own, cutting, pauseCuts?.maxInsert ?? 0);

@@ -147,6 +147,19 @@ test("the original's pauses in a dub line are found as Sync finds them, by the l
   assert.deepEqual(pauseCutsOf([pausedCue()], PAUSED_TEXT, 1), [], 'shorter than asked for');
 });
 
+test('a cue set to Cut at pauses carries it on each of its cuts', () => {
+  const [cut] = pauseCutsOf([{ ...pausedCue(), cutEveryPause: true }], PAUSED_TEXT);
+  assert.equal(cut.sure, true);
+  assert.equal(pauseCutsOf([pausedCue()], PAUSED_TEXT)[0].sure, undefined);
+});
+
+test('a mark placed by estimate shows as one, while the line still says it', () => {
+  const paused = 'one two, [pause 0.8s] three four';
+  const guessed = { ...pausedCue(), pauseGuess: { paused, marks: [0] } };
+  assert.equal(pauseCutsOf([guessed], PAUSED_TEXT)[0].guess, true);
+  assert.equal(pauseCutsOf([{ ...guessed, pauseGuess: { paused: 'other', marks: [0] } }], PAUSED_TEXT)[0].guess, undefined);
+});
+
 test('a mark for one of two pauses (Mark pauses left the other out) still knows where its speaker starts again', () => {
   const two = cue(1, {
     startTime: 0,
@@ -186,6 +199,10 @@ test('no comma there, the cut is left to whether the voice pauses; one the user 
   const maybe = withLinePlaces(preview([u]), [pausedCue(runOn, 'one two [pause 0.8s] three four')], null, PAUSES)!.units[0];
   assert.equal(maybe.parts, undefined);
   assert.equal(maybe.pauseMarks![0].state, 'maybe');
+  // Cut at pauses: cut there all the same.
+  const sure = withLinePlaces(preview([u]), [{ ...pausedCue(runOn, 'one two [pause 0.8s] three four'), cutEveryPause: true }], null, PAUSES)!.units[0];
+  assert.equal(sure.pauseMarks![0].state, 'cut');
+  assert.equal(sure.parts?.length, 2);
 
   const v = unit(0, 0, 4, 2.2, PAUSED_TEXT);
   const letters = letterCount('one two');

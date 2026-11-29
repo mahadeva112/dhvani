@@ -531,6 +531,8 @@ const slimSegment = (segment: AudioSegment, voiceTexts?: Record<string, string>,
   ...(voiceTexts?.[segment.id] && { voiceText: voiceTexts[segment.id] }),
   // The speaker's pauses, kept by the translation: Sync voices them while the line is unedited.
   ...(segment.pausedTarget && { pausedTarget: segment.pausedTarget }),
+  // Cut at pauses: every marked pause cut, the voice paused there or not.
+  ...(segment.cutEveryPause && { cutEveryPause: true }),
   // Where the user placed the line and cut it on Review's dub lane: Sync places it there.
   ...(segment.dubPlace && { dubPlace: segment.dubPlace }),
 });

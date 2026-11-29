@@ -96,7 +96,8 @@ export const pausesOfMarks = (marks, pauses) => {
  * cue's first word; inside a cue, its translation's pause marks, while the cue
  * says that translation, each matched to its pause (pausesOfMarks). Pauses
  * shorter than `minPause` and the letters in `skip` (cuts the user turned
- * off on Review's dub lane) are left out.
+ * off on Review's dub lane) are left out. A cut is `sure` when its cue is set
+ * to Cut at pauses (cutEveryPause): made even where the voice reads on.
  */
 export const sourcePauseCuts = (cues, text, { minPause = SOURCE_CUT_MIN_PAUSE, skip = [] } = {}) => {
   const sorted = (cues || []).filter((cue) => cue && cueText(cue) && finite(cue.startTime) && finite(cue.endTime)).sort((a, b) => a.startTime - b.startTime);
@@ -112,7 +113,7 @@ export const sourcePauseCuts = (cues, text, { minPause = SOURCE_CUT_MIN_PAUSE, s
       const last = timedWords(previous).at(-1);
       const resume = first ? first.start : cue.startTime;
       const gap = resume - (last ? last.end : previous.endTime);
-      if (gap > 0) cuts.push({ letters: before, seconds: gap, resume });
+      if (gap > 0) cuts.push({ letters: before, seconds: gap, resume, ...(cue.cutEveryPause && { sure: true }) });
     }
     const paused = pausedText(cue);
     if (paused) {
@@ -124,6 +125,7 @@ export const sourcePauseCuts = (cues, text, { minPause = SOURCE_CUT_MIN_PAUSE, s
           letters: before + clean(stripPauses(paused.slice(0, mark.index))).length,
           seconds: Number(mark[1]),
           resume: which[k] === null ? null : pauses[which[k]].resume,
+          ...(cue.cutEveryPause && { sure: true }),
         });
       });
     }

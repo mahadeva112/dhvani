@@ -94,6 +94,7 @@ const CUT_TONES = {
   pause: { line: 'bg-cyan-300', top: 'border-t-cyan-300', bottom: 'border-b-cyan-300' },
   stop: { line: 'bg-slate-200', top: 'border-t-slate-200', bottom: 'border-b-slate-200' },
   runOn: { line: 'bg-amber-300', top: 'border-t-amber-300', bottom: 'border-b-amber-300' },
+  guess: { line: 'bg-fuchsia-300', top: 'border-t-fuchsia-300', bottom: 'border-b-fuchsia-300' },
 };
 /** How a cut at the original's pause that isn't made shows on the dub lane, and what double-clicking it does. */
 const PAUSE_MARK_LOOK: Record<'maybe' | 'later' | 'skipped', { tick: string; title: (seconds: number) => string }> = {
@@ -2303,12 +2304,14 @@ export const DubEstimateLane: React.FC<{
                   {p.index > 0 &&
                     !quiet &&
                     (() => {
-                      const tone = p.byPause ? CUT_TONES.pause : p.atPause ? CUT_TONES.stop : CUT_TONES.runOn;
+                      const tone = p.guessed ? CUT_TONES.guess : p.byPause ? CUT_TONES.pause : p.atPause ? CUT_TONES.stop : CUT_TONES.runOn;
                       const mark = p.byPause ? u.pauseMarks?.find((m) => m.letters === p.letters) : undefined;
                       return (
                         <span
                           title={
-                            p.byPause
+                            p.guessed
+                              ? `Cut at the original's pause${mark ? ` (${mark.seconds.toFixed(1)} s)` : ''}, placed by estimate: the line's word order has no exact place for it, so it is cut as far through the line as the speaker is through theirs. Listen to it\nDouble-click to leave the line uncut here · drag the part to place it yourself`
+                              : p.byPause
                               ? `Cut at the original's pause${mark ? ` (${mark.seconds.toFixed(1)} s)` : ''}: this part starts where the speaker starts again\nDouble-click to leave the line uncut here · drag the part to place it yourself`
                               : `${p.atPause ? 'Cut at a pause' : "Cut where the voice doesn't pause: it may stop mid-sentence"}\nDouble-click to join the parts again`
                           }

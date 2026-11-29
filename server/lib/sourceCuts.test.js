@@ -179,6 +179,31 @@ test('where the voice runs on with no comma, the line is left as it is, and says
   assert.deepEqual(report.units[0].sourceCuts, { made: [], skipped: [{ letters: 7, why: 'runs-on' }] });
 });
 
+test('with Cut at pauses on, a line the voice reads straight on is cut at the mark all the same', async () => {
+  const runOnLine = PAUSED('aaaaaaa bbbbbbb ccccccc', 'aaaaaaa [pause 0.8s] bbbbbbb ccccccc');
+  const { bank, report } = await sync([{ ...runOnLine, cutEveryPause: true }], { sourceCutMaxInsert: 1 });
+  assert.equal(bank.lines[0].chunks.length, 2);
+  assert.deepEqual(report.units[0].sourceCuts, { made: [{ letters: 7, how: 'sure' }], skipped: [] });
+  // The part after it starts where the speaker starts again.
+  const second = bank.lines[0].chunks[1];
+  assert.ok(Math.abs(second.startSample / RATE + 0.025 - 2.4) < 0.02, `the second word at ${(second.startSample / RATE + 0.025).toFixed(3)} s`);
+  // Still not where it would run the line later into the next one, nor where the user turned it off.
+  const off = await sync([{ ...runOnLine, cutEveryPause: true, dubPlace: { text: 'aaaaaaa bbbbbbb ccccccc', skip: [7] } }]);
+  assert.equal(off.bank.lines[0].chunks.length, 1);
+});
+
+test('a cue set to Cut at pauses makes its cuts sure, the one before it too', () => {
+  const words = [{ text: 'A', start: 1, end: 1.6 }, { text: 'B', start: 2.4, end: 3.2 }];
+  const one = cue(1, 1, 3.2, 'aaa bbb', words, { pausedTarget: 'aaa [pause 0.8s] bbb', cutEveryPause: true });
+  const two = cue(2, 3.6, 4, 'ccc', [{ text: 'C', start: 3.6, end: 4 }], { cutEveryPause: true });
+  const cuts = sourcePauseCuts([one, two], 'aaa bbb ccc').map((c) => ({ ...c, seconds: Math.round(c.seconds * 10) / 10 }));
+  assert.deepEqual(cuts, [
+    { letters: 3, seconds: 0.8, resume: 2.4, sure: true },
+    { letters: 6, seconds: 0.4, resume: 3.6, sure: true },
+  ]);
+  assert.deepEqual(sourcePauseCuts([{ ...one, cutEveryPause: false }], 'aaa bbb'), [{ letters: 3, seconds: 0.8, resume: 2.4 }]);
+});
+
 test('a cut that would run a line later into the next one is not made', async () => {
   // After the pause the speaker says the rest quickly, and the next line starts 3.4 s in:
   // started where the speaker starts again, the line's last word would run into it.

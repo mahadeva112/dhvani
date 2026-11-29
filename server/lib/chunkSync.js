@@ -367,11 +367,16 @@ export const chunkLine = ({ samples, sampleRate, lead, speech, text, cues, words
     const speechDb = levelDb(samples, lead * sampleRate, (lead + speech) * sampleRate);
     for (const cut of autoCuts) {
       if (own.has(cut.letters)) continue;
-      const found = off
+      let found = off
         ? { why: 'later' }
         : !words || whole
           ? { why: 'words' }
           : soundFirstCut({ samples, sampleRate, words, kinds, chunks: split, letters: cut.letters, speechDb });
+      // Cut at pauses: where the voice reads on, between the two words all the same.
+      if (cut.sure && found.why === 'runs-on') {
+        const [point] = cutPoints(words, [{ letters: cut.letters }], sampleRate);
+        if (point) found = { at: point.at, how: 'sure' };
+      }
       if (found.why) {
         skipped.push({ letters: cut.letters, why: found.why });
         continue;

@@ -1,5 +1,6 @@
 import { apiJson } from './apiClient.ts';
 import type { AudioSegment } from '../types';
+import { pausesOfMarks } from '../server/lib/sourceCuts.js';
 
 /**
  * Mark pauses (server/providers/gemini/pauseMarks.js): the original's pauses
@@ -77,4 +78,104 @@ export const withPauseMarks = (segments: AudioSegment[], marked: { id: string; l
     return { ...seg, pausedTarget: m.pausedTarget };
   });
   return changed ? next : null;
+};
+
+const PUNCT_END = /[,.;:!?।॥–—…]$/u;
+/** How long a word reads, roughly: its letters with their vowel signs (matras count as sound). */
+const letterCount = (text: string) => text.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]/gu, '').length;
+
+/**
+ * Cut at pauses, for the pauses a line's word order has no place for: a mark
+ * put where the line is as far through as the speaker is through their
+ * speech at the pause, between the marks it already has, at the nearest
+ * comma or full stop within a quarter of that stretch, else between the
+ * nearest two words. Returns the line with every mark (`pausedTarget`) and
+ * which marks are estimates (`guessed`, their indexes in order); null when
+ * nothing is missing, the marks it has can't be told apart, or no place is
+ * left. The words never change.
+ */
+export const guessMissingMarks = (seg: AudioSegment): { pausedTarget: string; guessed: number[] } | null => {
+  const line = dubText(seg);
+  const words = line ? timedWords(seg) : null;
+  if (!words) return null;
+  // The original's pauses: after which word, how long, and the speech said before it.
+  const pauses: { after: number; seconds: number; resume: number; said: number }[] = [];
+  let silent = 0;
+  for (let w = 1; w < words.length; w++) {
+    const gap = words[w].start - words[w - 1].end;
+    if (gap >= PAUSE_SECONDS) {
+      pauses.push({ after: w - 1, seconds: gap, resume: words[w].start, said: words[w - 1].end - words[0].start - silent });
+      silent += gap;
+    }
+  }
+  if (!pauses.length) return null;
+  const total = words[words.length - 1].end - words[0].start - silent;
+
+  const paused = String(seg.pausedTarget || '').trim();
+  const valid = paused && withoutPauseTags(paused) === line ? paused : '';
+  // The dub's words, and after which of them each mark it has stands.
+  const tokens = (valid || line).split(/\s+/).filter(Boolean);
+  const dub: string[] = [];
+  const kept: { after: number; tag: string; seconds: number }[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const tag = tokens.slice(i, i + 2).join(' ').match(/^\[pause\s+(\d+(?:\.\d+)?)\s*s\]$/i);
+    if (tag) {
+      if (dub.length) kept.push({ after: dub.length - 1, tag: tag[0], seconds: Number(tag[1]) });
+      i += 1;
+      continue;
+    }
+    dub.push(tokens[i]);
+  }
+  if (dub.length < 2 || kept.length >= pauses.length) return null;
+  const which = pausesOfMarks(kept.map((k) => k.seconds), pauses);
+  if (which.some((p) => p === null)) return null;
+
+  let sum = 0;
+  const through = dub.map((w) => (sum += letterCount(w)));
+  const letters = through[through.length - 1];
+  // Where the line and the speech are known to meet: its ends and each mark it has.
+  const anchors = [
+    { said: 0, letters: 0, after: -1 },
+    ...kept.map((k, n) => ({ said: pauses[which[n] as number].said, letters: through[k.after], after: k.after })),
+    { said: total, letters, after: dub.length - 1 },
+  ];
+  const taken = new Set(kept.map((k) => k.after));
+  const placed = new Map<number, number>(kept.map((k, n) => [which[n] as number, k.after]));
+  pauses.forEach((pause, p) => {
+    if (placed.has(p)) return;
+    anchors.sort((a, b) => a.said - b.said);
+    const before = [...anchors].reverse().find((a) => a.said <= pause.said);
+    const after = anchors.find((a) => a.said > pause.said);
+    if (!before || !after || after.letters - before.letters < 2) return;
+    const span = after.letters - before.letters;
+    const want = before.letters + ((pause.said - before.said) / Math.max(1e-6, after.said - before.said)) * span;
+    const options: number[] = [];
+    for (let j = before.after + 1; j < after.after; j++) if (!taken.has(j)) options.push(j);
+    if (!options.length) return;
+    const near = (list: number[]) => list.reduce((best, j) => (Math.abs(through[j] - want) < Math.abs(through[best] - want) ? j : best), list[0]);
+    const marked = options.filter((j) => PUNCT_END.test(dub[j]) && Math.abs(through[j] - want) <= span / 4);
+    const j = marked.length ? near(marked) : near(options);
+    taken.add(j);
+    placed.set(p, j);
+    anchors.push({ said: pause.said, letters: through[j], after: j });
+  });
+  if (placed.size === kept.length) return null;
+
+  // The line again, a mark after each placed word, in order.
+  const order = [...placed.entries()].sort((a, b) => a[1] - b[1]);
+  const tagAt = new Map(order.map(([p, j]) => [j, { p, tag: kept.find((k) => k.after === j)?.tag }]));
+  const guessed: number[] = [];
+  let n = 0;
+  const out: string[] = [];
+  dub.forEach((word, j) => {
+    out.push(word);
+    const at = tagAt.get(j);
+    if (!at || j === dub.length - 1) return;
+    if (!at.tag) guessed.push(n);
+    out.push(at.tag ?? `[pause ${Math.min(2, Math.max(0.1, Math.round(pauses[at.p].seconds * 10) / 10)).toFixed(1)}s]`);
+    n += 1;
+  });
+  const pausedTarget = out.join(' ');
+  if (withoutPauseTags(pausedTarget) !== line || !guessed.length) return null;
+  return { pausedTarget, guessed };
 };

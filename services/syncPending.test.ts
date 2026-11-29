@@ -88,4 +88,7 @@ test('new pause marks on the same words send the line to Sync again, not to a re
   assert.deepEqual([...changedSyncLineKinds(before, after, report)], [['1', 'structure']]);
   const job = { segments: before, syncReport: report };
   assert.deepEqual(syncPendingAfter(job, after), { syncPendingLines: ['1'] });
+  // Cut at pauses, the words and marks as they were: the same.
+  const sure = before.map((s) => (s.id === 3 ? { ...s, cutEveryPause: true } : s));
+  assert.deepEqual([...changedSyncLineKinds(before, sure, report)], [['3', 'structure']]);
 });

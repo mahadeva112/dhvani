@@ -102,7 +102,7 @@ import { GrammarCheckButton, GrammarPanel, type GrammarScope } from './review/Gr
 import { ReviewKeysHints, ReviewViewMenu, ShowLinesMenu, ToolCount, ToolDot, ToolTip, toolIcon } from './review/ReviewMenus';
 import { CenteredPanel } from './CenteredPanel';
 import { checkGrammar as checkGrammarLines, type GrammarFix, type GrammarState } from '../services/grammarCheck';
-import { needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/pauseMarks';
+import { guessMissingMarks, needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/pauseMarks';
 import { VoiceSelectorCard, SelectedVoiceSummary, POPULAR_ELEVENLABS_VOICES, VoiceEngine } from './VoiceSelectorCard';
 import { MediaStrip } from './MediaStrip';
 import { FloatingWindow } from './FloatingWindow';
@@ -2254,6 +2254,65 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** Lines Mark pauses can still try: no marks, and not already found to have no place for them. */
   const markableLines = unmarkedLines.filter((u) => !noPlaceForMarks.has(u.key));
   /**
+   * Lines Cut at pauses would cut further: Mark pauses can still put marks in
+   * them, or the voice may read on through a mark they have ('maybe').
+   */
+  const markableKeys = new Set(markableLines.map((u) => u.key));
+  /** Cues with pauses the word order had no place for, that an estimate can still place. */
+  const guessableIds = useMemo(() => new Set(segments.filter((seg) => guessMissingMarks(seg) !== null).map((seg) => String(seg.id))), [segments]);
+  const uncutLines = linePreview
+    ? linePreview.units.filter(
+        (u) => markableKeys.has(u.key) || u.cueIds.some((id) => guessableIds.has(String(id))) || (u.pauseMarks ?? []).some((m) => m.state === 'maybe')
+      )
+    : [];
+  /*
+    Cut at pauses, for the lines not cut at the original's pauses: marks put
+    in those with none (Mark pauses); where the word order has no place for
+    one, a mark placed by estimate (guessMissingMarks, shown in its own
+    colour); then each of their cues set to be cut at every mark
+    (cutEveryPause), so Sync cuts there even where the voice reads on. No word
+    changes; one Undo step.
+  */
+  const cutAtPauses = async (units: SyncPreviewUnit[]) => {
+    const keys = units.map((u) => u.key).filter((key) => !pauseMarking.has(key));
+    if (!keys.length) return;
+    const picked = units.filter((u) => keys.includes(u.key));
+    const ids = new Set(picked.flatMap((u) => u.cueIds.map(String)));
+    const toMark = segments.filter((seg) => ids.has(String(seg.id)) && needsPauseMarks(seg));
+    const abort = pauseMarkAbort.current && !pauseMarkAbort.current.signal.aborted ? pauseMarkAbort.current : new AbortController();
+    pauseMarkAbort.current = abort;
+    setPauseMarking((now) => new Set([...now, ...keys]));
+    try {
+      const { marked, missed } = toMark.length ? await requestPauseMarks(toMark, targetLanguage, { signal: abort.signal }) : { marked: [], missed: [] };
+      if (abort.signal.aborted) return;
+      const now = latestSegments.current;
+      const base = withPauseMarks(now, marked) ?? now;
+      let changed = base !== now;
+      const next = base.map((seg) => {
+        if (!ids.has(String(seg.id))) return seg;
+        const guess = guessMissingMarks(seg);
+        if (!guess && seg.cutEveryPause) return seg;
+        changed = true;
+        return {
+          ...seg,
+          ...(guess && { pausedTarget: guess.pausedTarget, pauseGuess: { paused: guess.pausedTarget, marks: guess.guessed } }),
+          cutEveryPause: true,
+        };
+      });
+      if (changed) onReplaceSegments(next);
+      // Lines still without a mark anywhere (too few words to cut between): Mark pauses had no place either.
+      const byId = new Map(next.map((seg) => [String(seg.id), seg]));
+      const missedIds = new Set(missed);
+      const none = picked.filter((u) => u.cueIds.some((id) => missedIds.has(String(id)) && needsPauseMarks(byId.get(String(id)) as AudioSegment)));
+      if (none.length) setNoPlaceForMarks((set) => new Set([...set, ...none.map((u) => u.key)]));
+    } catch (err) {
+      if (abort.signal.aborted) return;
+      reportError(err, { title: 'Cut at pauses failed', safe: 'No line was changed.' });
+    } finally {
+      setPauseMarking((now) => new Set([...now].filter((key) => !keys.includes(key))));
+    }
+  };
+  /**
    * Lines whose unmarked pauses Mark pauses can't help with: found to have no
    * place for them, or marked already where the word order had a place (the
    * rest have none), so they show why instead of a button that does nothing.
@@ -3722,8 +3781,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   ))}
                 </div>
 
-                {/* Mark pauses for every line with no marks for its original's pauses: shown only while there is one. */}
-                {reviewMode !== 'qa' && linePreview && (pauseMarking.size > 0 || markableLines.length > 0) && (
+                {/* Cut at pauses for every line not cut at its original's pauses: shown only while there is one. */}
+                {reviewMode !== 'qa' && linePreview && (pauseMarking.size > 0 || uncutLines.length > 0) && (
                   pauseMarking.size > 0 ? (
                     <button
                       type="button"
@@ -3737,12 +3796,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => markPausesOf(markableLines)}
-                      title={`${markableLines.length} line${markableLines.length === 1 ? ' has' : 's have'} no marks for pauses the original makes, so the dub can't be cut there. Put the marks in: no word changes, one Undo step.`}
+                      onClick={() => cutAtPauses(uncutLines)}
+                      title={`${uncutLines.length} line${uncutLines.length === 1 ? ' is' : 's are'} not cut at every pause the original makes. Cut them there: marks go in where a line has none, by estimate (in pink) where its word order has no exact place, and Sync cuts at each mark even where the voice reads on. No word changes, one Undo step.`}
                       className="h-8 px-2.5 flex items-center gap-1.5 rounded-xl border border-indigo-600 bg-indigo-950 text-xs font-medium text-indigo-300 hover:bg-indigo-600 hover:text-white transition-colors cursor-default whitespace-nowrap"
                     >
                       <span className="font-semibold">‖</span>
-                      Mark pauses <span className="font-mono tabular-nums">{markableLines.length}</span>
+                      Cut at pauses <span className="font-mono tabular-nums">{uncutLines.length}</span>
                     </button>
                   )
                 )}

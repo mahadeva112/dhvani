@@ -63,6 +63,19 @@ export interface AudioSegment {
    * while `textTarget` is still that translation; an edit leaves it unused.
    */
   pausedTarget?: string;
+  /**
+   * Cut at pauses (Review): Sync cuts this cue at every pause of the original
+   * it has a mark for, and at the pause before it, even where the voice reads
+   * straight on, between the two words. Off, a cut is made only where the
+   * voice pauses or a comma or full stop dips (sound first).
+   */
+  cutEveryPause?: boolean;
+  /**
+   * The marks of `pausedTarget` Cut at pauses placed by estimate, where the
+   * line's word order had no place for a pause: `marks` are their indexes in
+   * order, while `pausedTarget` is still `paused`. Shown in their own colour.
+   */
+  pauseGuess?: { paused: string; marks: number[] };
   emotion?: string; // Specific tone or vocal style
   speedRate?: number; // Target speed pacing
   /**
