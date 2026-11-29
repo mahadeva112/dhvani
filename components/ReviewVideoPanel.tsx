@@ -3,9 +3,41 @@ import { AlertTriangle } from 'lucide-react';
 import { useLiveFrame } from './useLiveTime';
 import { deleteReviewVideo, getReviewVideo, saveReviewVideo } from '../services/storageService';
 import { reportError } from '../services/errorPopup';
+import { isVideoFile } from '../services/davinciExport';
 
-/** A local video picked for review, kept with its project until removed. */
-export type ReviewVideo = { url: string; name: string };
+/**
+ * The video shown for review: one picked for it, kept with its project until
+ * removed, or else the project's own upload when that is a video.
+ */
+export type ReviewVideo = { url: string; name: string; fromUpload?: boolean };
+
+/**
+ * The review video: the one picked for it, or else the project's upload when
+ * that is a video, so a video uploaded for transcription needs no Add video.
+ * The upload plays from the file the project already keeps: no second copy.
+ */
+export const useProjectReviewVideo = (projectId: string | undefined, upload: File | null | undefined) => {
+  const picked = useReviewVideo(projectId);
+  const uploadVideo = isVideoFile(upload) ? upload! : null;
+  const [fromUpload, setFromUpload] = useState<ReviewVideo | null>(null);
+  useEffect(() => {
+    if (!uploadVideo) {
+      setFromUpload(null);
+      return;
+    }
+    const url = URL.createObjectURL(uploadVideo);
+    setFromUpload({ url, name: uploadVideo.name, fromUpload: true });
+    return () => URL.revokeObjectURL(url);
+  }, [uploadVideo]);
+  return {
+    video: picked.video ?? fromUpload,
+    pick: picked.pick,
+    /** Drops the picked video; the upload plays again when it is a video. */
+    clear: picked.clear,
+    /** A video was picked over an upload that is itself a video. */
+    overUpload: Boolean(picked.video && fromUpload),
+  };
+};
 
 /**
  * Picks a review video and keeps it with the project until replaced or

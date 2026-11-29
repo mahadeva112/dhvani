@@ -106,7 +106,7 @@ import { needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/
 import { VoiceSelectorCard, SelectedVoiceSummary, POPULAR_ELEVENLABS_VOICES, VoiceEngine } from './VoiceSelectorCard';
 import { MediaStrip } from './MediaStrip';
 import { FloatingWindow } from './FloatingWindow';
-import { useReviewVideo } from './ReviewVideoPanel';
+import { useProjectReviewVideo } from './ReviewVideoPanel';
 import { Select, languageOptions } from './Select';
 import { getReviewVideo } from '../services/storageService';
 import { ReviewVideoFloat, reserveReviewWindow } from './ReviewVideoFloat';
@@ -916,7 +916,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** Dub step: the player's lanes are the Edit timing timeline. */
   const [editingTiming, setEditingTiming] = useState(false);
   /** A local video to watch the dub against; it is only looked at, never part of the project. */
-  const reviewVideo = useReviewVideo(activeJob?.id);
+  const reviewVideo = useProjectReviewVideo(activeJob?.id, activeJob?.file);
   // After the transcript's Edit is saved, a short notice with Undo: the transcript screens have no Undo of their own.
   const [transcriptSaved, setTranscriptSaved] = useState(0);
   useEffect(() => {
@@ -4805,6 +4805,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   if (hasDub) reserveReviewWindow();
                   setReviewVideoShown(true);
                 }}
+                title={reviewVideo.video.fromUpload ? 'Watch the video you uploaded while the dub plays. It stays silent.' : undefined}
                 className="h-8 px-2.5 rounded-lg border border-edge text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 flex items-center gap-1.5 cursor-default"
               >
                 <Video className="w-3.5 h-3.5" /> Show video
@@ -5093,6 +5094,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onTrackMode={(mode) => switchTrack(mode)}
               onReplace={reviewVideo.pick}
               onRemove={reviewVideo.clear}
+              overUpload={reviewVideo.overUpload}
               onHide={() => setReviewVideoShown(false)}
             />
           )}

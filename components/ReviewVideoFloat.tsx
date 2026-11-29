@@ -191,11 +191,14 @@ export const ReviewVideoFloat: React.FC<
     onTrackMode: (mode: 'source' | 'synth' | 'both') => void;
     /** Opens the file picker in the given window's document. */
     onReplace: (doc: Document) => void;
+    /** Drops the picked video; with `overUpload` the uploaded one plays again. */
     onRemove: () => void;
+    /** A picked video plays over an upload that is itself a video. */
+    overUpload?: boolean;
     /** Hides the window; the video stays picked. */
     onHide: () => void;
   }
-> = ({ video, onTogglePlay, onPrevLine, onNextLine, trackMode, onTrackMode, onReplace, onRemove, onHide, ...clock }) => {
+> = ({ video, onTogglePlay, onPrevLine, onNextLine, trackMode, onTrackMode, onReplace, onRemove, overUpload = false, onHide, ...clock }) => {
   const [saved, setSaved] = useState<Saved>(readSaved);
   const [snapTo, setSnapTo] = useState<Box | null>(null);
   const [sizing, setSizing] = useState(false);
@@ -440,15 +443,20 @@ export const ReviewVideoFloat: React.FC<
               Open in its own window
             </button>
           )}
-          <div className="my-1 border-t border-edge" />
-          <button
-            type="button"
-            role="menuitem"
-            className="w-full text-left px-2 py-1.5 rounded-md hover:bg-slate-800 text-rose-300 cursor-default"
-            onClick={() => { setMenuOpen(false); onRemove(); }}
-          >
-            Remove video
-          </button>
+          {/* The uploaded video is the project's own file: nothing to remove, ✕ only hides it. */}
+          {!video.fromUpload && (
+            <>
+              <div className="my-1 border-t border-edge" />
+              <button
+                type="button"
+                role="menuitem"
+                className={overUpload ? menuItem : 'w-full text-left px-2 py-1.5 rounded-md hover:bg-slate-800 text-rose-300 cursor-default'}
+                onClick={() => { setMenuOpen(false); onRemove(); }}
+              >
+                {overUpload ? 'Back to the uploaded video' : 'Remove video'}
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -512,6 +520,11 @@ export const ReviewVideoFloat: React.FC<
       <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-slate-100" title={video.name}>
         {video.name}
       </span>
+      {video.fromUpload && (
+        <span title="The video you uploaded for this project" className="shrink-0 rounded-full bg-slate-800 px-1.5 py-px text-[10px] font-semibold text-sky-300">
+          Uploaded
+        </span>
+      )}
       <span title="The video is always silent; you hear what Listen to picks">
         <VolumeX className="w-3.5 h-3.5 shrink-0 text-slate-500" aria-label="Muted" />
       </span>
