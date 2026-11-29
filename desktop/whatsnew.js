@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.34',
+    changes: [
+      'Mark pauses now keeps every pause it finds a place for. Before, if one pause had no place in a line, the whole line got none, so a long pasted line was read straight through. Now it is still cut at its other pauses. No word changes.',
+      'A line that already has marks no longer shows a Mark pauses button that does nothing. It says "No place for marks" for the pauses that are left.',
+    ],
+  },
+  {
     version: '1.5.33',
     changes: [
       'A big video shows at once: its row says how much has been read ("Reading the sound · 397 MB of 877 MB") with a clock, so it never looks stuck. You can listen and transcribe as soon as the sound is ready, while the smaller copy is still being made.',
