@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.37',
+    changes: [
+      'Retake: a new Voice choice in the retake window. Line by line, the default, reads the line on its own as before. Continuous reads it in one go with the line before and after it (same speaker) for a more natural flow, then keeps only this line. The lines around it never change.',
+      'Review: "Spread all" spreads every pasted passage stuck in one cue over the empty cues it says, in one go, with one Undo. Paste script now offers "Spread them" right after a match. No word changes.',
+    ],
+  },
+  {
     version: '1.5.36',
     changes: [
       'Review: when a pasted paragraph sits in one cue and the cues after it are empty, that cue now says so, with a "Spread over" button. One click places its words over those cues by meaning, without pasting the script again, so your other edits stay. No word changes, and one Undo takes it back. Then use "‖ Cut at pauses".',
