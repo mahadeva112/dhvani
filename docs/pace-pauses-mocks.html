@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pace and Pauses Mocks</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  html, body { overflow-x: clip; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", sans-serif; padding:32px 16px; }
+  main { max-width:1080px; margin:0 auto; display:grid; gap:28px; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:20px; display:grid; gap:16px; }
+  .note { font-size:13.5px; color:#94a3b8; line-height:1.75; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  ul.note { padding-left:20px; margin:0; }
+  h1 { font-size:24px; font-weight:600; } h2 { font-size:18px; font-weight:600; margin-top:4px; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-bottom:8px; }
+  .tag.a { background:#1e293b; color:#cbd5e1; } .tag.pick { background:#13322a; color:#6ee7b7; }
+  .new { outline:1px dashed rgba(110,231,183,.7); outline-offset:2px; border-radius:6px; }
+  .scroll { overflow-x:auto; }
+
+  /* ---- Review list, as 1.5.37 draws it ---- */
+  .list { background:#0f1013; border:1px solid #26282e; border-radius:12px; overflow:visible; min-width:820px; }
+  .bar { display:flex; align-items:center; gap:6px; padding:8px 12px; border-bottom:1px solid #26282e; }
+  .ib { height:26px; min-width:26px; padding:0 7px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; color:#94a3b8; font-size:12px; border:1px solid transparent; }
+  .ib.on { background:rgba(99,102,241,.15); color:#c7d2fe; }
+  .ib.out { border-color:#334155; }
+  .row { position:relative; display:grid; grid-template-columns:2.6rem 6.4rem minmax(0,1fr) minmax(0,1.35fr); column-gap:14px; padding:4px 16px; border-bottom:1px solid #26282e; }
+  .row:last-child { border-bottom:0; }
+  .row.open { background:rgba(30,41,59,.4); }
+  .row.open::before { content:""; position:absolute; left:0; top:0; bottom:0; width:2px; background:#64748b; }
+  .cell { display:flex; align-items:center; gap:8px; min-height:34px; }
+  .num { font-size:12px; color:#94a3b8; }
+  .time { font-size:12px; color:#cbd5e1; } .time span { color:#64748b; margin-left:6px; }
+  .src { color:#94a3b8; font-size:13.5px; line-height:1.55; padding-top:8px; }
+  .tgt { font-size:16px; line-height:1.7; color:#f1f5f9; padding:5px 0; display:flex; align-items:flex-start; gap:8px; flex-wrap:wrap; }
+  .tgt .words { flex:1; min-width:0; }
+
+  /* chips */
+  .pc { display:inline-flex; align-items:center; gap:3px; font-size:11px; font-weight:600; padding:1px 7px; border-radius:999px; border:1px solid; white-space:nowrap; line-height:18px; margin-top:4px; cursor:pointer; }
+  .pc.slow { color:#7dd3fc; border-color:rgba(56,189,248,.4); background:rgba(14,165,233,.12); }
+  .pc.brisk { color:#fcd34d; border-color:rgba(251,191,36,.4); background:rgba(245,158,11,.12); }
+  .pc.natural { color:#cbd5e1; border-color:#334155; background:#1a1d24; }
+  .pc.pause { color:#c7d2fe; border-color:rgba(129,140,248,.4); background:rgba(99,102,241,.14); }
+  .pc .mine { width:5px; height:5px; border-radius:99px; background:#e2e8f0; margin-left:2px; }
+  .tchip { display:inline-flex; align-items:center; gap:4px; font-size:11px; padding:1px 7px; border-radius:6px; background:rgba(99,102,241,.18); color:#c7d2fe; font-family: ui-monospace, Consolas, monospace; }
+  .tchip i { font-style:normal; color:#818cf8; }
+  .plus { font-size:11px; padding:1px 7px; border-radius:6px; border:1px dashed #475569; color:#94a3b8; }
+
+  /* Select (components/Select.tsx look) */
+  .sel { display:inline-flex; align-items:center; justify-content:space-between; gap:8px; height:30px; padding:0 10px; border:1px solid #2f343e; border-radius:8px; background:#171a21; font-size:12.5px; color:#e2e8f0; min-width:0; white-space:nowrap; }
+  .sel::after { content:""; width:6px; height:6px; border-right:1.5px solid #94a3b8; border-bottom:1.5px solid #94a3b8; transform:rotate(45deg) translateY(-2px); flex:none; }
+  .sel.dim { color:#64748b; }
+  .sel.mine { border-color:rgba(226,232,240,.45); }
+  .menu { position:absolute; z-index:5; background:#0b0d12; border:1px solid #334155; border-radius:10px; padding:4px; font-size:12.5px; min-width:220px; box-shadow:0 12px 32px rgba(0,0,0,.55); }
+  .menu div { padding:6px 10px; border-radius:6px; color:#cbd5e1; display:flex; justify-content:space-between; gap:12px; }
+  .menu div.hi { background:rgba(99,102,241,.18); color:#e0e7ff; }
+  .menu small { color:#64748b; font-size:11px; }
+  .menu hr { border:0; border-top:1px solid #26282e; margin:4px 2px; }
+
+  /* switch */
+  .sw { width:34px; height:20px; border-radius:99px; background:#6366f1; position:relative; flex:none; }
+  .sw::after { content:""; position:absolute; right:3px; top:3px; width:14px; height:14px; border-radius:99px; background:#fff; }
+
+  /* ToolWindow */
+  .win { background:#111317; border:1px solid #2a2d35; border-radius:12px; overflow:hidden; box-shadow:0 18px 50px rgba(0,0,0,.5); display:flex; flex-direction:column; }
+  .win .tb { display:flex; align-items:center; gap:8px; padding:9px 14px; border-bottom:1px solid #26282e; font-size:13px; font-weight:600; }
+  .win .tb .x { margin-left:auto; color:#64748b; font-weight:400; }
+  .win .bd { padding:12px 14px; display:grid; gap:10px; }
+  .win .ft { display:flex; align-items:center; gap:8px; padding:10px 14px; border-top:1px solid #26282e; font-size:12px; color:#94a3b8; }
+  .btn { height:30px; padding:0 12px; border-radius:8px; border:1px solid #334155; color:#e2e8f0; font-size:12.5px; display:inline-flex; align-items:center; gap:6px; background:#171a21; }
+  .btn.pri { background:#6366f1; border-color:#6366f1; color:#fff; }
+  .wl { display:grid; gap:6px; padding:9px 0; border-bottom:1px solid #1f2229; }
+  .wl:last-child { border-bottom:0; }
+  .wl .h { display:flex; align-items:center; gap:8px; font-size:11.5px; color:#64748b; }
+  .wl .sels { display:grid; grid-template-columns: 1fr 1.25fr 1fr; gap:6px; }
+  .wl .t { font-size:14.5px; line-height:1.65; color:#e2e8f0; }
+  .wl.cur { background:rgba(30,41,59,.35); margin:0 -14px; padding:9px 14px; box-shadow: inset 2px 0 0 #64748b; }
+  .ta { background:#0b0d12; border:1px solid #2f343e; border-radius:8px; padding:10px 12px; font-family: ui-monospace, Consolas, "Noto Sans Bengali", monospace; font-size:13px; line-height:1.85; color:#e2e8f0; white-space:pre-wrap; height:430px; overflow:auto; }
+  .ta .k { color:#a5b4fc; }
+  .ta .p { color:#7dd3fc; }
+  .wins { display:grid; gap:18px; }
+  @media (min-width:900px) { .wins { grid-template-columns: 1fr 1fr; } }
+
+  /* open-line panel (Mock C) */
+  .lp { grid-column: 3 / 5; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:4px 0 10px; }
+  .lp .k { font-size:11px; color:#64748b; }
+  .lp .why { font-size:11px; color:#64748b; }
+  .sep { width:1px; height:20px; background:#26282e; }
+
+  .how { display:grid; gap:12px; }
+  @media (min-width:800px) { .how { grid-template-columns: repeat(3, 1fr); } }
+  .how > div { background:#0f1013; border:1px solid #26282e; border-radius:12px; padding:14px; }
+  .how h3 { font-size:14px; font-weight:600; margin-bottom:6px; }
+</style>
+</head>
+<body>
+<main>
+
+<header style="display:grid;gap:8px">
+  <h1>Pace and pauses: Dhvani-তে তিনটে mock</h1>
+  <p class="note">সবকিছু এখনকার Review (1.5.37)-এর চেহারায় আঁকা। <b>সবুজ দাগে ঘেরা</b> অংশটুকুই নতুন। বাংলা লাইনগুলো তোমার ছবি থেকে নেওয়া; ইংরেজি আর সময়গুলো উদাহরণ হিসেবে বসানো।</p>
+</header>
+
+<!-- ============ How it is worked out ============ -->
+<section class="card">
+  <h2>তিনটে mock-এই নিচের নিয়ম একই থাকবে</h2>
+  <div class="how">
+    <div>
+      <h3>Pace: AI নয়, মূলের সময় মেপে</h3>
+      <p class="note">মূল বক্তা এই লাইনে প্রতি সেকেন্ডে কতগুলো শব্দাংশ বললেন, সেটা তাঁর নিজের গোটা ভিডিওর গড়ের সঙ্গে মেলানো হবে। গড়ের <b>৮৫%-এর কম হলে Slow</b>, <b>১১৫%-এর বেশি হলে Brisk</b>, বাকি সব Natural। voice-এর কাছে এটা যায় <span class="mono">[slow]</span>, <span class="mono">[normal pace]</span> বা <span class="mono">[fast]</span> হয়ে। এই tag-গুলো Natural-এর তালিকায় আগে থেকেই আছে।</p>
+    </div>
+    <div>
+      <h3>Pause: লাইনের পরে মূলে কতক্ষণ চুপ</h3>
+      <p class="note">মূল বক্তা লাইন শেষ করে <b>০.৩ s বা তার বেশি</b> থামলে Pause, <b>০.৮ s বা তার বেশি</b> থামলে Long pause। voice-এর কাছে যায় এখনকার <span class="mono">[pause 0.6s]</span> চিহ্ন হিসেবে, তাই Sync আর Retake এগুলো আগে থেকেই বোঝে।</p>
+    </div>
+    <div>
+      <h3>Delivery tag: Natural যা শোনে</h3>
+      <p class="note">calm, explaining, meditative-এর মতো tag, Natural এখন যেমন শুনে বসায় তেমনই। হাতে বদলালে সেটা "mine" হয়ে থাকে, পরে আবার শোনা হলেও মুছে যায় না। <b>কোনো শব্দ বদলায় না</b>, আর script বা subtitle-এ কোনো tag যায় না।</p>
+    </div>
+  </div>
+  <p class="note">হাতে বদলানো যেকোনো জিনিসের গায়ে একটা ছোট সাদা বিন্দু থাকবে। বদলানোর মেনুতে সবসময় একটা "Match the original" থাকবে, যেটা বেছে নিলে আবার মাপা মানে ফিরে আসে।</p>
+</section>
+
+<!-- ============ Mock A ============ -->
+<section class="card">
+  <div><span class="tag a">Mock A</span><h2>প্রতিটা row-এ ছোট chip, শুধু যেখানে কিছু বলার আছে</h2></div>
+  <p class="note">Natural pace আর "No pause" কোনো chip দেখায় না, যাতে লম্বা list ভিড় না হয়ে যায়। chip-এ click করলে ছোট মেনু খোলে। Show মেনুর <b>Pace and pauses</b> সুইচ দিয়ে সব chip একসঙ্গে লুকোনো যায়।</p>
+  <div class="scroll">
+  <div class="list">
+    <div class="bar">
+      <span class="ib">▶</span><span class="ib">⌕</span><span class="ib on new" title="Show">Show ▾</span>
+      <span style="flex:1"></span>
+      <span class="ib out" style="font-size:11.5px">Natural · Expression</span>
+    </div>
+    <div class="row">
+      <div class="cell num">1</div>
+      <div class="cell time mono">0:12.4<span>4.8s</span></div>
+      <div class="src">When we lie on a bed for six, seven hours, a certain residue of our energy body stays there.</div>
+      <div class="tgt"><span class="words">আমরা যখন বিছানায় ছয়-সাত ঘণ্টা শুয়ে থাকি, তখন আমাদের শক্তি-শরীরের একটা রেশ ওখানে থেকে যায়।</span><span class="pc pause new">‖ 0.6s</span></div>
+    </div>
+    <div class="row">
+      <div class="cell num">2</div>
+      <div class="cell time mono">0:17.9<span>0.9s</span></div>
+      <div class="src">So,</div>
+      <div class="tgt"><span class="words">আর তাই,</span></div>
+    </div>
+    <div class="row">
+      <div class="cell num">3</div>
+      <div class="cell time mono">0:18.8<span>3.1s</span></div>
+      <div class="src">Instead of leaving it open like that, if you roll it up nicely,</div>
+      <div class="tgt"><span class="words">ওটা ওভাবে খোলা না ফেলে, বিছানাটা যদি সুন্দর করে গুটিয়ে রাখি,</span></div>
+    </div>
+    <div class="row open" style="z-index:3">
+      <div class="cell num">4</div>
+      <div class="cell time mono">0:22.0<span>4.6s</span></div>
+      <div class="src">and open it again the next day or that night, your body will settle in there very comfortably.</div>
+      <div class="tgt" style="position:relative">
+        <span class="pc brisk new">Brisk</span>
+        <span class="words">পরের দিন বা সেদিন রাতে শোয়ার সময় ওটা আবার খুললে, খুলে শুয়ে পড়লে শরীর খুব আরামের সাথে ওখানে সেটেল হয়ে যাবে।</span><span class="pc pause new">‖ 0.4s</span>
+        <div class="menu" style="left:0; top:30px">
+          <div>Slow</div><div>Natural</div><div class="hi">Brisk <small>✓</small></div>
+          <hr><div>Match the original <small>Brisk · 3.6 / 2.9 syl/s</small></div>
+        </div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="cell num">5</div>
+      <div class="cell time mono">0:27.1<span>5.9s</span></div>
+      <div class="src">Instead, if ten people walk over it and then we go and lie down, the body will struggle to settle.</div>
+      <div class="tgt"><span class="pc slow new">Slow<span class="mine"></span></span><span class="words">তা না করে যদি দশজন সেটার ওপর দিয়ে যায়, আর তারপর আমরা গিয়ে শুই, শরীর সেখানে মানিয়ে নিতে বেশ কষ্ট পাবে।</span><span class="pc pause new">‖ 1.1s</span></div>
+    </div>
+    <div class="row">
+      <div class="cell num">6</div>
+      <div class="cell time mono">0:34.2<span>2.2s</span></div>
+      <div class="src">You must come with it covered — that is the rule.</div>
+      <div class="tgt"><span class="pc brisk new">Brisk</span><span class="words">কভার দিয়ে ঢেকেই আসতে হয়—এমনটাই নিয়ম।</span></div>
+    </div>
+  </div>
+  </div>
+  <ul class="note">
+    <li><b>ভালো দিক:</b> গোটা ভিডিওর ছন্দ এক নজরে দেখা যায়, কোথায় তাড়াতাড়ি বলা আর কোথায় থামা।</li>
+    <li><b>খারাপ দিক:</b> সব row-এ নতুন জিনিস চলে আসে, অথচ Review হালকা রাখার নিয়ম আছে ("details only on open line")।</li>
+  </ul>
+</section>
+
+<!-- ============ Mock B ============ -->
+<section class="card">
+  <div><span class="tag a">Mock B</span><h2>আলাদা "Pace and pauses" window, তোমার ছবির মতো</h2></div>
+  <p class="note">Ctrl K থেকে বা Review toolbar-এর একটা icon থেকে খোলে। বাকি ৯টা tool window যে ToolWindow ব্যবহার করে, এটাও সেটাই করবে। প্রতি লাইনে তিনটে Select থাকবে। কোনো লাইনে click করলে Review-এ সেই লাইন খুলে যায় আর playhead সেখানে চলে যায়। <b>Edit as text</b> চাপলে পুরো script একটা বাক্সে tag-সহ আসে (ডানদিকের window)। তোমার ছবির থেকে একটা তফাত: এখানে <b>শব্দ বদলানো যায় না</b>, শুধু tag বদলানো যায়। শব্দ বদলাতে হলে Review-এ গিয়ে বদলাতে হবে। এতে tag সারাতে গিয়ে ভুল করে script বদলে যাওয়ার ভয় থাকে না।</p>
+  <div class="wins">
+    <div class="win new">
+      <div class="tb">Pace and pauses <span class="x">✕</span></div>
+      <div class="bd">
+        <div style="display:flex; gap:12px; align-items:flex-start">
+          <div style="flex:1">
+            <div style="font-size:13px; font-weight:600">Match the original's pace and pauses</div>
+            <div class="note" style="font-size:12px; line-height:1.5">Worked out from the original's timing. Change any line below.</div>
+          </div>
+          <span class="sw"></span>
+        </div>
+        <div style="display:flex; gap:6px">
+          <span class="btn" style="background:rgba(99,102,241,.15); border-color:rgba(129,140,248,.5)">List</span><span class="btn">Edit as text</span>
+          <span style="flex:1"></span><span class="note" style="font-size:12px; align-self:center">6 lines · 1 by hand</span>
+        </div>
+        <div>
+          <div class="wl">
+            <div class="h"><span class="mono">#1</span><span class="mono">0:12.4</span></div>
+            <div class="sels"><span class="sel">Natural</span><span class="sel">explaining, calm</span><span class="sel">Pause 0.6s</span></div>
+            <div class="t">আমরা যখন বিছানায় ছয়-সাত ঘণ্টা শুয়ে থাকি, তখন আমাদের শক্তি-শরীরের একটা রেশ ওখানে থেকে যায়।</div>
+          </div>
+          <div class="wl">
+            <div class="h"><span class="mono">#2</span><span class="mono">0:17.9</span></div>
+            <div class="sels"><span class="sel">Natural</span><span class="sel dim">No delivery tag</span><span class="sel dim">No pause</span></div>
+            <div class="t">আর তাই,</div>
+          </div>
+          <div class="wl cur">
+            <div class="h"><span class="mono">#4</span><span class="mono">0:22.0</span><span style="margin-left:auto">open in Review</span></div>
+            <div class="sels"><span class="sel">Brisk</span><span class="sel">narrating</span><span class="sel">Pause 0.4s</span></div>
+            <div class="t">পরের দিন বা সেদিন রাতে শোয়ার সময় ওটা আবার খুললে, খুলে শুয়ে পড়লে শরীর খুব আরামের সাথে ওখানে সেটেল হয়ে যাবে।</div>
+          </div>
+          <div class="wl">
+            <div class="h"><span class="mono">#5</span><span class="mono">0:27.1</span></div>
+            <div class="sels"><span class="sel mine">Slow ·</span><span class="sel">reasoning, serious</span><span class="sel">Long pause 1.1s</span></div>
+            <div class="t">তা না করে যদি দশজন সেটার ওপর দিয়ে যায়, আর তারপর আমরা গিয়ে শুই, শরীর সেখানে মানিয়ে নিতে বেশ কষ্ট পাবে।</div>
+          </div>
+        </div>
+      </div>
+      <div class="ft"><span>Reset all to the original</span><span style="flex:1"></span><span>Used by Dub &amp; sync and Retake</span></div>
+    </div>
+
+    <div class="win new">
+      <div class="tb">Pace and pauses <span class="x">✕</span></div>
+      <div class="bd">
+        <div style="display:flex; gap:6px">
+          <span class="btn">List</span><span class="btn" style="background:rgba(99,102,241,.15); border-color:rgba(129,140,248,.5)">Edit as text</span>
+        </div>
+        <div class="note" style="font-size:12px; line-height:1.55">One line per script line. A pace tag at the start, a delivery tag after it, a pause at the end. Only tags can change here: if the words differ, Save shows which line and keeps the old one.</div>
+<div class="ta"><span class="k">[normal pace, explaining, calm]</span> আমরা যখন বিছানায় ছয়-সাত ঘণ্টা শুয়ে থাকি, তখন আমাদের শক্তি-শরীরের একটা রেশ ওখানে থেকে যায়। <span class="p">[pause 0.6s]</span>
+আর তাই,
+ওটা ওভাবে খোলা না ফেলে, বিছানাটা যদি সুন্দর করে গুটিয়ে রাখি,
+<span class="k">[fast, narrating]</span> পরের দিন বা সেদিন রাতে শোয়ার সময় ওটা আবার খুললে, খুলে শুয়ে পড়লে শরীর খুব আরামের সাথে ওখানে সেটেল হয়ে যাবে। <span class="p">[pause 0.4s]</span>
+<span class="k">[slow, reasoning, serious]</span> তা না করে যদি দশজন সেটার ওপর দিয়ে যায়, আর তারপর আমরা গিয়ে শুই, শরীর সেখানে মানিয়ে নিতে বেশ কষ্ট পাবে। <span class="p">[pause 1.1s]</span>
+<span class="k">[fast, firm]</span> কভার দিয়ে ঢেকেই আসতে হয়—এমনটাই নিয়ম।</div>
+      </div>
+      <div class="ft"><span style="flex:1"></span><span class="btn">Cancel</span><span class="btn pri">Save</span></div>
+    </div>
+  </div>
+  <ul class="note">
+    <li><b>ভালো দিক:</b> পুরো script-এর সব tag এক জায়গায় দেখা যায়। Edit as text দিয়ে অনেক লাইন একসঙ্গে বদলানো যায়, অন্য জায়গা থেকে copy-paste করেও আনা যায়।</li>
+    <li><b>খারাপ দিক:</b> Review-এর পাশে আরও একটা window খোলা রাখতে হয়।</li>
+  </ul>
+</section>
+
+<!-- ============ Mock C ============ -->
+<section class="card">
+  <div><span class="tag pick">Mock C · আমার পছন্দ</span><h2>শুধু খোলা লাইনে, এখনকার tag chip-এর পাশে</h2></div>
+  <p class="note">বন্ধ row-গুলো ঠিক আজকের মতোই থাকবে। খোলা লাইনে এখন Natural-এর tag chip দেখায় (× দিয়ে মোছা যায়, + tag দিয়ে যোগ করা যায়)। তার সামনে দুটো Select বসবে: <b>Pace</b> আর <b>Pause after</b>। পাশে ছোট করে লেখা থাকবে মাপটা কোথা থেকে এল। পুরো script একসঙ্গে দেখতে চাইলে Mock B-র window Ctrl K থেকে খোলা যাবে। মানে C আর B একসঙ্গে চলতে পারে।</p>
+  <div class="scroll" style="padding-bottom:96px">
+  <div class="list">
+    <div class="row">
+      <div class="cell num">3</div>
+      <div class="cell time mono">0:18.8<span>3.1s</span></div>
+      <div class="src">Instead of leaving it open like that, if you roll it up nicely,</div>
+      <div class="tgt"><span class="words">ওটা ওভাবে খোলা না ফেলে, বিছানাটা যদি সুন্দর করে গুটিয়ে রাখি,</span></div>
+    </div>
+    <div class="row open" style="z-index:3">
+      <div class="cell num">4</div>
+      <div class="cell time mono">0:22.0<span>4.6s</span></div>
+      <div class="src">and open it again the next day or that night, your body will settle in there very comfortably.</div>
+      <div class="tgt"><span class="words">পরের দিন বা সেদিন রাতে শোয়ার সময় ওটা আবার খুললে, খুলে শুয়ে পড়লে শরীর খুব আরামের সাথে ওখানে সেটেল হয়ে যাবে।</span></div>
+      <div class="lp">
+        <span class="new" style="display:inline-flex; align-items:center; gap:8px; position:relative">
+          <span class="k">Pace</span><span class="sel" style="height:26px">Brisk</span>
+          <span class="why mono">3.6 syl/s · speaker 2.9</span>
+          <span class="sep"></span>
+          <span class="k">Pause after</span><span class="sel" style="height:26px">0.4 s</span>
+          <div class="menu" style="left:250px; top:32px; min-width:200px">
+            <div>No pause</div><div class="hi">0.4 s <small>✓</small></div><div>0.8 s · Long</div><div>Type seconds…</div>
+            <hr><div>Match the original <small>0.4 s</small></div>
+          </div>
+        </span>
+        <span class="sep"></span>
+        <span class="tchip">[narrating] <i>×</i></span><span class="plus">+ tag</span>
+      </div>
+    </div>
+    <div class="row">
+      <div class="cell num">5</div>
+      <div class="cell time mono">0:27.1<span>5.9s</span></div>
+      <div class="src">Instead, if ten people walk over it and then we go and lie down, the body will struggle to settle.</div>
+      <div class="tgt"><span class="words">তা না করে যদি দশজন সেটার ওপর দিয়ে যায়, আর তারপর আমরা গিয়ে শুই, শরীর সেখানে মানিয়ে নিতে বেশ কষ্ট পাবে।</span></div>
+    </div>
+  </div>
+  </div>
+  <div class="win new" style="max-width:520px">
+    <div class="tb">Dub settings <span class="x">✕</span></div>
+    <div class="bd">
+      <div style="font-size:12px; color:#64748b">Expression</div>
+      <div style="display:flex; gap:4px">
+        <span class="btn">Off</span><span class="btn">Neutral</span><span class="btn" style="background:rgba(99,102,241,.15); border-color:rgba(129,140,248,.5)">Natural</span><span class="btn">Expressive</span>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center; padding-top:4px">
+        <span class="sw"></span>
+        <div><div style="font-size:13px">Match the original's pace and pauses</div><div class="note" style="font-size:11.5px; line-height:1.4">Measured from the original's timing, no AI. Off: Natural tags only.</div></div>
+      </div>
+    </div>
+  </div>
+  <ul class="note">
+    <li><b>ভালো দিক:</b> Review যেমন হালকা আছে তেমনই থাকে। লাইন খুললে তবেই এগুলো দেখা যায়, ঠিক যেমন এখন tag chip দেখা যায়।</li>
+    <li><b>খারাপ দিক:</b> কোন লাইন Brisk আর কোনটা Slow, সেটা জানতে হলে প্রতিটা লাইন খুলতে হয়। সেই কাজটা Mock B-র window করে দেয়।</li>
+    <li>Dub settings ⚙-এ Natural বেছে নিলে তার নিচে একটা সুইচ আসে। চালু থাকলে pace আর pause মাপা হয়, বন্ধ থাকলে আজকের মতো শুধু Natural tag চলে।</li>
+  </ul>
+</section>
+
+<section class="card">
+  <h2>তিনটের বাইরে যা ঠিক করতে হবে</h2>
+  <ul class="note">
+    <li><b>Natural ছাড়া কাজ করবে কি না:</b> Pause চিহ্ন যেকোনো voice-এ চলে। কিন্তু pace tag শুধু v3/v4 পড়তে পারে। তাই Off বা Neutral-এ আমি শুধু pause চালাতে চাই।</li>
+    <li><b>Sync-এর সঙ্গে ঝামেলা:</b> Slow লাইন লম্বা হয়ে যেতে পারে। তাই Sync কোনো লাইন জায়গায় আঁটাতে না পারলে আগে সেই লাইনের pause ছোট করবে, তারপর pace-এর tag সরিয়ে আবার বলাবে। শব্দ কখনো বদলাবে না।</li>
+  </ul>
+</section>
+
+</main>
+</body>
+</html>

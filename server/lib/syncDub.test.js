@@ -565,6 +565,18 @@ test('lines are voiced from their tagged text, while the report keeps the words 
   assert.equal(report.units[0].text, 'aaaaaaaaaa bbbbbbbbbb.');
 });
 
+test('a pause written after a cue is kept between joined cues and dropped after the last', async () => {
+  clearClipCache();
+  const segments = [
+    cue(1, 1, 2, 'aaaaaaaaaa', { voiceText: '[slow] aaaaaaaaaa [pause 0.4s]' }),
+    cue(2, 2.4, 3, 'bbbbbbbbbb.', { voiceText: 'bbbbbbbbbb. [pause 1.2s]' }),
+    cue(3, 5, 6, 'cccccccccc'),
+  ];
+  const { deps, voiced } = fakeDeps();
+  await runSync({ segments, sourceDuration: 8, sampleRate: RATE, voice }, deps);
+  assert.deepEqual(voiced, ['[slow] aaaaaaaaaa [pause 0.4s] bbbbbbbbbb.', 'cccccccccc.']);
+});
+
 test('Expressive cues every line of one speaker together, before any is voiced', async () => {
   clearClipCache();
   const segments = [cue(1, 1, 2, 'aaaaaaaaaa.'), cue(2, 4, 5, 'bbbbbbbbbb.'), cue(3, 7, 8, 'cccccccccc.', { speaker: 'B' })];

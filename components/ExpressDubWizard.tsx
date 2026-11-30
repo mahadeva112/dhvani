@@ -47,6 +47,7 @@ import {
   FileOutput,
   Users,
   Rows3,
+  Tag,
 } from 'lucide-react';
 import { AudioSegment, BatchJob, MixPeakMode, ProcessingStatus, SpeakerProfile, SpeakerVoice, TargetSource, TrackSwitchOptions } from '../types';
 import { hasTranscript } from '../services/steps';
@@ -102,6 +103,7 @@ import { DavinciExportWindow } from './DavinciExportWindow';
 import { timelineMapper } from '../services/playbackTimeline';
 import { ReviewWaveformPlayer } from './ReviewWaveformPlayer';
 import { GrammarCheckButton, GrammarPanel, type GrammarScope } from './review/GrammarPanel';
+import { PaceChips, TagsButton, TagsWindowBody, type PaceView } from './review/PaceTags';
 import { ReviewKeysHints, ReviewViewMenu, ShowLinesMenu, ToolCount, ToolDot, ToolTip, toolIcon } from './review/ReviewMenus';
 import { CenteredPanel } from './CenteredPanel';
 import { checkGrammar as checkGrammarLines, type GrammarFix, type GrammarState } from '../services/grammarCheck';
@@ -530,6 +532,8 @@ interface ExpressDubWizardProps {
   expressionOfLine?: (segment: AudioSegment) => ExpressionLine | null;
   /** A line's tags changed by hand on Review. */
   onExpressionLineChange?: (segment: AudioSegment, tagged: string) => void;
+  /** Match the original's pace and pauses: the Tags window, and the chips on Review's open line while it is on. */
+  pace?: PaceView | null;
   /** What Expression did for the Dub & sync running now, for its progress page. */
   syncExpressionNote?: string | null;
   /** The Cartesia model a Cartesia dub is voiced with: Natural and Expressive need a sonic-3 one. */
@@ -737,6 +741,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   expressionPrep = null,
   expressionOfLine,
   onExpressionLineChange,
+  pace: paceView = null,
   syncExpressionNote = null,
   cartesiaModelId,
   cartesiaVoice,
@@ -899,6 +904,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const lineBox = Math.round(reviewFontPx * 1.625) + 6;
   /** The cue being worked on: only its row shows counts, the fit meter and the wording buttons. */
   const [openCueId, setOpenCueId] = useState<string | null>(null);
+  /** The Tags window (Match the original's pace and pauses), open over Review. */
+  const [tagsOpen, setTagsOpen] = useState(false);
   /** Detailed: every row shows its counts and fit, as the list did before. */
   const [reviewDetailed, setReviewDetailedState] = useState<boolean>(() => {
     try {
@@ -3021,6 +3028,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 notTagged,
               }
             }
+            paceMatch={paceView ? { on: paceView.on, onChange: paceView.onSwitch, voiced: paceView.voiced } : undefined}
             voiceSettings={
               showVoiceSliders && onElVoiceSettingsChange
                 ? {
@@ -4158,6 +4166,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         onStart={startGrammarCheck}
                       />
 
+                      {paceView && <TagsButton on={paceView.on} open={tagsOpen} onOpen={() => setTagsOpen((open) => !open)} />}
+
                       <span className="w-px h-4 bg-edge mx-0.5" aria-hidden="true" />
                     </>
                   )}
@@ -4514,6 +4524,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         </div>
                         {/* The dub line's counts at its end, on the picked or hovered row, the same height as one line of words. */}
                         <CueCounts text={tgtText} fit={syllableFitOf(seg)} show={isOpen} className="shrink-0 flex items-center ml-2.5" style={{ height: lineBox }} />
+                        {/* Its pace and the pause after it, on the open line only, after the words: the row never grows. */}
+                        {isOpen && paceView?.on && tgtText.trim() && paceView.lines.get(String(seg.id)) && (
+                          <span className="shrink-0 flex items-center" style={{ height: lineBox }}>
+                            <PaceChips segment={seg} info={paceView.lines.get(String(seg.id))!} onEdit={paceView.onEdit} />
+                          </span>
+                        )}
                         {lineFit && hasSyncFitPills(lineFit) && (
                           <span className="shrink-0 flex items-center" style={{ height: lineBox }}>
                             <SyncFitPills unit={lineFit.unit} cuesLabel={lineFit.cuesLabel} placed={lineFit.placed} onResetTrim={lineFit.onResetTrim} />
@@ -4682,6 +4698,34 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 </span>
               </div>
             </section>
+
+            {/* Tags: each line's pace, delivery and pause, to look over; they change on the open line. */}
+            {paceView && tagsOpen && (
+              <FloatingWindow
+                title={
+                  <>
+                    <Tag className="w-3.5 h-3.5 text-indigo-300" aria-hidden="true" />
+                    Tags
+                    <span className="text-slate-500 font-normal">· {paceView.on ? 'matched to the original' : 'off'}</span>
+                  </>
+                }
+                width={448}
+                storageKey="dhvani.tagsWindow.position"
+                onClose={() => setTagsOpen(false)}
+              >
+                <TagsWindowBody
+                  pace={paceView}
+                  segments={segments}
+                  deliveryOf={expressionOfLine ? (seg) => expressionOfLine(seg)?.text ?? null : undefined}
+                  openId={openCueId}
+                  onPick={(seg) => {
+                    setOpenCueId(String(seg.id));
+                    onSeek(seg.startTime);
+                    requestAnimationFrame(() => scrollWithin(document.getElementById(`cue-card-${seg.id}`), 'center', true));
+                  }}
+                />
+              </FloatingWindow>
+            )}
 
             {/* The Grammar panel, beside the list only while a check is open */}
             {grammar && (

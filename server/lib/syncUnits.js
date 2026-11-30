@@ -65,6 +65,8 @@ const pauseBetween = (previous, cue) => {
   if (String(previous.voiceText || cue.voiceText || '').trim() || !pausedText(previous) || !pausedText(cue)) return '';
   return `[pause ${Math.min(MAX_PAUSE_SECONDS, gap).toFixed(1)}s] `;
 };
+/** Pause marks at the end of a unit's voice text. */
+const TRAILING_PAUSES = /(\s*\[pause\s+\d+(?:\.\d+)?\s*s\])+\s*$/i;
 const cueSourceText = (segment) => String(segment?.textSource || segment?.originalText || '').trim();
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -130,6 +132,8 @@ export const buildSyncUnits = (segments = [], { unitGap = UNIT_GAP_SECONDS, maxU
     return {
       index,
       ...unit,
+      // A pause written after a cue's words (Match the original's pace and pauses) is kept between cues of a unit; after its last it is only silence.
+      voiceText: unit.voiceText.replace(TRAILING_PAUSES, '').trim(),
       gapBefore,
       gapAfter: next ? next.srcStart - unit.srcEnd : null,
       nextStart: next ? next.srcStart : null,

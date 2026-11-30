@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Review Tags Window</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  html, body { overflow-x: clip; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", sans-serif; padding:24px 16px 48px; }
+  .page { max-width:1905px; margin:0 auto; display:grid; gap:14px; }
+  .note { font-size:13.5px; color:#94a3b8; line-height:1.75; max-width:1100px; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .top { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+  .top h1 { font-size:22px; font-weight:600; }
+  .top label { font-size:13px; color:#94a3b8; display:inline-flex; gap:6px; align-items:center; }
+
+  /* ---------- the 1905 × 974 screen, scaled to fit ---------- */
+  #wrap { position:relative; width:100%; }
+  #stage { position:absolute; left:0; top:0; width:1905px; height:974px; transform-origin: top left; background:#0a0c11; border-radius:10px; overflow:hidden; border:1px solid #1c212b; }
+  .edge { border-color:#232a36; }
+  .btn { height:30px; padding:0 10px; border:1px solid #232a36; border-radius:9px; background:#151922; color:#cbd5e1; font-size:12.5px; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+  .kbd { font-family: ui-monospace, Consolas, monospace; font-size:10.5px; padding:0 5px; border-radius:4px; border:1px solid #334155; color:#94a3b8; }
+
+  /* app bar */
+  .appbar { height:57px; display:flex; align-items:center; gap:12px; padding:0 20px; border-bottom:1px solid #232a36; }
+  .logo { width:32px; height:32px; border-radius:8px; background:#4f46e5; }
+  .pills { margin:0 auto; display:flex; align-items:center; gap:4px; border:1px solid #232a36; border-radius:999px; padding:4px 8px; font-size:13px; }
+  .pills span { padding:2px 12px; color:#94a3b8; }
+  .pills .on { background:#1e293b; color:#f1f5f9; font-weight:600; border-radius:999px; }
+
+  /* player */
+  .player { margin:12px 14px 0; background:#11141b; border:1px solid #232a36; border-radius:16px; overflow:hidden; }
+  .phead { height:44px; display:flex; align-items:center; gap:8px; padding:0 14px; border-bottom:1px solid #232a36; font-size:12px; }
+  .cue { color:#a5b4fc; background:rgba(99,102,241,.12); padding:2px 8px; border-radius:6px; }
+  .ruler { display:flex; justify-content:space-between; font-size:10.5px; color:#64748b; padding:0 20px; height:18px; align-items:center; }
+  .lane { position:relative; height:56px; border-top:1px solid #1a1f29; }
+  .lane canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .lbl { position:absolute; left:10px; top:4px; font-size:10px; color:#64748b; z-index:1; }
+  .playhead { position:absolute; top:62px; bottom:66px; width:2px; background:#f43f5e; z-index:2; }
+  .transport { height:58px; display:flex; align-items:center; gap:10px; padding:0 16px; border-top:1px solid #1a1f29; }
+  .play { width:36px; height:36px; border-radius:99px; background:#f1f5f9; color:#0f172a; display:flex; align-items:center; justify-content:center; flex:none; }
+  .caption { margin-left:8px; line-height:1.3; min-width:0; }
+  .caption .d { font-size:15px; }
+  .caption .s { font-size:11.5px; color:#94a3b8; }
+
+  /* list */
+  .listcard { margin:12px 14px 0; background:#11141b; border:1px solid #232a36; border-radius:16px; overflow:hidden; height:546px; }
+  .ltool { height:46px; display:flex; align-items:center; gap:16px; padding:0 14px; border-bottom:1px solid #232a36; font-size:13px; }
+  .tab { padding:12px 2px; color:#94a3b8; border-bottom:2px solid transparent; }
+  .tab.on { color:#f1f5f9; border-color:#94a3b8; }
+  .igroup { display:inline-flex; border:1px solid #232a36; border-radius:9px; overflow:visible; margin-left:auto; position:relative; }
+  .ic { width:34px; height:30px; display:inline-flex; align-items:center; justify-content:center; color:#94a3b8; border-right:1px solid #232a36; position:relative; }
+  .ic:last-child { border-right:0; }
+  .ic.on { background:rgba(99,102,241,.16); color:#c7d2fe; }
+  .ic svg { width:16px; height:16px; }
+  .tip { position:absolute; top:36px; right:-6px; background:#0b0d12; border:1px solid #334155; border-radius:8px; padding:6px 10px; font-size:11.5px; color:#cbd5e1; white-space:nowrap; z-index:6; line-height:1.45; }
+  .tip b { color:#f1f5f9; font-weight:600; }
+
+  .row { position:relative; display:grid; grid-template-columns: 34px 46px 118px 400px 1fr; column-gap:16px; padding:0 18px; border-bottom:1px solid #1a1f29; align-items:start; }
+  .row .c { height:34px; display:flex; align-items:center; font-size:12px; color:#94a3b8; }
+  .spk { font-size:11px; padding:0 7px; border-radius:999px; border:1px solid rgba(79,70,229,.6); color:#a5b4fc; background:rgba(79,70,229,.1); line-height:18px; }
+  .t { color:#cbd5e1; } .t span { color:#64748b; margin-left:6px; }
+  .src { font-size:13.5px; color:#94a3b8; line-height:34px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .dub { font-size:16.5px; color:#f1f5f9; line-height:34px; white-space:nowrap; }
+  .row.open { background:#151a26; }
+  .row.open::before { content:""; position:absolute; left:0; top:0; bottom:0; width:2px; background:#64748b; }
+  .row.heard .dub { color:#fff; }
+
+  /* open-line tags: same line as the words, after them */
+  .inl { display:inline-flex; align-items:center; gap:6px; margin-left:12px; vertical-align:middle; position:relative; line-height:18px; }
+  .pc.dd::after { content:""; width:5px; height:5px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(45deg) translateY(-2px); margin-left:3px; opacity:.8; }
+  .htip { position:absolute; bottom:28px; left:-4px; background:#0b0d12; border:1px solid #334155; border-radius:8px; padding:6px 10px; font-size:11.5px; color:#cbd5e1; white-space:nowrap; z-index:6; line-height:1.5; font-weight:400; }
+  .htip b { color:#fcd34d; font-weight:600; }
+  .htip span { color:#64748b; }
+  /* old open-line row (kept for reference, unused) */
+  .lp { grid-column: 5; display:flex; align-items:center; gap:8px; padding:0 0 9px; position:relative; }
+  .lp .k { font-size:11px; color:#64748b; }
+  .lp .why { font-size:11px; color:#64748b; }
+  .sep { width:1px; height:18px; background:#26282e; }
+  .sel { display:inline-flex; align-items:center; gap:8px; height:26px; padding:0 9px; border:1px solid #2f343e; border-radius:8px; background:#171a21; font-size:12px; color:#e2e8f0; white-space:nowrap; }
+  .sel::after { content:""; width:6px; height:6px; border-right:1.5px solid #94a3b8; border-bottom:1.5px solid #94a3b8; transform:rotate(45deg) translateY(-2px); }
+
+  /* chips */
+  .pc { display:inline-flex; align-items:center; gap:3px; font-size:11px; font-weight:600; padding:0 7px; border-radius:999px; border:1px solid; white-space:nowrap; line-height:18px; }
+  .pc.slow { color:#7dd3fc; border-color:rgba(56,189,248,.4); background:rgba(14,165,233,.12); }
+  .pc.brisk { color:#fcd34d; border-color:rgba(251,191,36,.4); background:rgba(245,158,11,.12); }
+  .pc.natural { color:#94a3b8; border-color:#2a303b; background:#151820; font-weight:500; }
+  .pc.pause { color:#c7d2fe; border-color:rgba(129,140,248,.4); background:rgba(99,102,241,.14); }
+  .mine { width:5px; height:5px; border-radius:99px; background:#e2e8f0; display:inline-block; margin-left:2px; }
+  .tchip { display:inline-flex; align-items:center; gap:4px; font-size:11px; padding:0 7px; border-radius:6px; background:rgba(99,102,241,.16); color:#c7d2fe; font-family: ui-monospace, Consolas, monospace; line-height:18px; white-space:nowrap; }
+  .tchip i { font-style:normal; color:#818cf8; }
+  .plus { font-size:11px; padding:0 7px; border-radius:6px; border:1px dashed #475569; color:#94a3b8; line-height:18px; }
+
+  /* Tags window (ToolWindow) */
+  .win { position:absolute; right:24px; top:428px; width:420px; height:530px; background:#111317; border:1px solid #2f3440; border-radius:12px; box-shadow:0 22px 60px rgba(0,0,0,.6); display:flex; flex-direction:column; z-index:5; }
+  .win .tb { display:flex; align-items:center; gap:8px; height:42px; padding:0 14px; border-bottom:1px solid #232a36; font-size:13px; font-weight:600; cursor:move; }
+  .win .tb .x { margin-left:auto; color:#64748b; font-weight:400; }
+  .win .sum { padding:10px 14px 0; display:grid; gap:9px; }
+  .counts { display:flex; flex-wrap:wrap; gap:6px; }
+  .rhythm { position:relative; height:22px; border-radius:6px; background:#0b0d12; border:1px solid #232a36; overflow:hidden; }
+  .rhythm i { position:absolute; top:3px; bottom:3px; border-radius:2px; }
+  .rhythm b { position:absolute; top:0; bottom:0; width:2px; background:#818cf8; }
+  .rhythm .view { position:absolute; top:0; bottom:0; border:1px solid rgba(226,232,240,.5); border-radius:4px; background:rgba(226,232,240,.06); }
+  .rhythm .ph { position:absolute; top:0; bottom:0; width:2px; background:#f43f5e; }
+  .seg { display:flex; border:1px solid #232a36; border-radius:8px; overflow:hidden; font-size:12px; width:max-content; }
+  .seg span { padding:4px 10px; color:#94a3b8; border-right:1px solid #232a36; }
+  .seg span:last-child { border-right:0; }
+  .seg .on { background:rgba(99,102,241,.16); color:#e0e7ff; }
+  .wlist { flex:1; overflow:hidden; margin-top:8px; border-top:1px solid #1a1f29; }
+  .wl { padding:8px 14px; border-bottom:1px solid #1a1f29; display:grid; gap:5px; }
+  .wl .h { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .wl .n { font-size:11px; color:#64748b; width:58px; flex:none; }
+  .wl .tx { font-size:13.5px; color:#cbd5e1; line-height:1.5; padding-left:64px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .wl.cur { background:rgba(30,41,59,.45); box-shadow: inset 2px 0 0 #f43f5e; }
+  .wl.cur .tx { color:#f1f5f9; }
+  .wl .here { margin-left:auto; font-size:10.5px; color:#fda4af; }
+  .win .ft { height:40px; display:flex; align-items:center; gap:8px; padding:0 14px; border-top:1px solid #232a36; font-size:11.5px; color:#64748b; }
+
+  /* Off (default) / On */
+  body.st-off .onlyon, body.st-on .onlyoff { display:none !important; }
+  body.st-off .win { height:auto; }
+  .sw { width:34px; height:20px; border-radius:99px; background:#6366f1; position:relative; flex:none; }
+  .sw::after { content:""; position:absolute; right:3px; top:3px; width:14px; height:14px; border-radius:99px; background:#fff; }
+  .sw.off { background:#334155; } .sw.off::after { right:auto; left:3px; background:#94a3b8; }
+  .offp { padding:18px 16px; display:grid; gap:14px; }
+  .offp .row2 { display:flex; gap:12px; align-items:flex-start; }
+  .offp h4 { margin:0; font-size:13.5px; font-weight:600; }
+  .offp p { font-size:12.5px; color:#94a3b8; line-height:1.6; }
+  .offp .btn.pri { background:#6366f1; border-color:#6366f1; color:#fff; width:max-content; }
+  .statepick { display:inline-flex; border:1px solid #334155; border-radius:9px; overflow:hidden; font-size:13px; }
+  .statepick button { all:unset; cursor:pointer; padding:5px 12px; color:#94a3b8; }
+  .statepick button.on { background:rgba(99,102,241,.2); color:#e0e7ff; }
+
+  /* new-part marks + numbered callouts */
+  .new { outline:2px dashed rgba(110,231,183,.75); outline-offset:3px; border-radius:8px; }
+  body.nomarks .new { outline:0; }
+  .co { position:absolute; width:24px; height:24px; border-radius:99px; background:#10b981; color:#04130d; font-size:13px; font-weight:700; display:flex; align-items:center; justify-content:center; z-index:9; box-shadow:0 0 0 3px #0a0c11; }
+  body.nomarks .co { display:none; }
+
+  .explain { display:grid; gap:12px; margin-top:6px; }
+  @media (min-width:900px) { .explain { grid-template-columns: 1fr 1fr; } }
+  .ex { background:#11141b; border:1px solid #232a36; border-radius:14px; padding:14px 16px; display:flex; gap:12px; }
+  .ex .co { position:static; flex:none; box-shadow:none; }
+  .ex h3 { font-size:14.5px; font-weight:600; margin-bottom:4px; }
+  .ex p { font-size:13.5px; color:#94a3b8; line-height:1.7; }
+  .ex p b { color:#e2e8f0; font-weight:600; }
+  .left { background:#11141b; border:1px solid #232a36; border-radius:14px; padding:14px 16px; }
+  .left h3 { font-size:14.5px; font-weight:600; margin-bottom:6px; }
+  .left ul { margin:0; padding-left:20px; font-size:13.5px; color:#94a3b8; line-height:1.75; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="top">
+    <h1>Review + Tags window: final mock</h1>
+    <div class="statepick"><button id="stOff" class="on">Off (default)</button><button id="stOn">On</button></div>
+    <label><input id="marks" type="checkbox" checked /> নতুন অংশ সবুজ দাগে আর নম্বরে দেখাও</label>
+  </div>
+  <p class="note">তোমার স্ক্রিনের মাপে (1905 × 974) আঁকা, এখানে ছোট করে দেখানো। বাকি সবকিছু এখনকার Review (1.5.37)-এর মতো। <b>সবুজ দাগে ঘেরা আর নম্বর দেওয়া অংশগুলোই নতুন।</b> বাংলা লাইনগুলো তোমার ছবি থেকে নেওয়া; ইংরেজি, সময় আর tag উদাহরণ হিসেবে বসানো।</p>
+
+  <div id="wrap"><div id="stage">
+
+    <!-- app bar -->
+    <div class="appbar">
+      <div class="logo"></div>
+      <div style="line-height:1.2"><div style="font-weight:600;font-size:15px">Dhvani</div><div style="font-size:11px;color:#64748b">Dubbing studio</div></div>
+      <div style="margin-left:24px;line-height:1.25"><div style="font-size:13px;font-weight:600">Making your bed</div><div style="font-size:11.5px;color:#94a3b8">English → Bangla · 2:41 <span style="color:#34d399">✓ Dub ready</span></div></div>
+      <div class="pills"><span>✓ Source &amp; voice</span><span class="on">② Review <small style="color:#a5b4fc">42 cues</small></span><span>✓ Dub</span></div>
+      <span class="btn">文A Bangla</span><span class="btn">● Online</span><span class="btn">Projects 14</span><span class="btn">⚙</span><span class="btn" style="background:#f1f5f9;color:#0f172a">+ New dub</span>
+    </div>
+
+    <!-- player -->
+    <div class="player" style="position:relative">
+      <div class="phead">
+        <span class="btn">✂ Split <span class="kbd">S</span></span><span class="btn">↶ Undo</span><span class="btn">↷</span><span class="btn">⟲ History 212 ▾</span>
+        <span style="width:10px"></span>
+        <span class="cue mono">Cue 06 of 42</span><span class="mono" style="color:#cbd5e1">00:24.4 – 00:28.6</span><span style="color:#94a3b8">SPEAKER 1</span>
+        <span style="margin-left:auto"></span>
+        <span class="btn">◉ Wave ▾</span><span class="btn mono">1×</span><span class="btn">− ━━●━━ +</span><span class="btn mono">32 s</span><span class="btn">Fit</span><span class="btn">?</span>
+      </div>
+      <div class="ruler mono"><span>00:12</span><span>00:16</span><span>00:20</span><span>00:24</span><span>00:28</span><span>00:32</span><span>00:36</span><span>00:40</span></div>
+      <div class="lane"><span class="lbl">Original</span><canvas data-wave="src"></canvas></div>
+      <div class="lane"><span class="lbl">Dub</span><canvas data-wave="dub"></canvas></div>
+      <div class="playhead" style="left:47%"></div>
+      <div class="transport">
+        <span class="btn">↺</span><span class="btn">⏮</span><span class="play">▶</span><span class="btn">⏭</span><span class="btn">↻</span><span class="btn">⟳ Loop cue</span>
+        <span class="mono" style="font-size:13px">00:25.1 <span style="color:#64748b">/ 02:41.0</span></span>
+        <div class="caption"><div class="d">খুলে শুয়ে পড়লে শরীর খুব আরামের সাথে ওখানে সেটেল হয়ে যাবে।</div><div class="s">your body will settle in there very comfortably.</div></div>
+      </div>
+    </div>
+
+    <!-- list -->
+    <div class="listcard">
+      <div class="ltool">
+        <span class="tab on">Cues</span><span class="tab">Script</span>
+        <div class="igroup">
+          <span class="ic" title="Find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+          <span class="ic" title="Show"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 8h9M15 8h5" stroke="#94a3b8"/><path d="M4 16h5M11 16h9" stroke="#64748b"/></svg></span>
+          <span class="ic" title="Speakers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2 .7 3 3 3 6"/></svg></span>
+          <span class="ic" title="Grammar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 18 9 6l5 12M5.8 14h6.4"/><path d="m15 15 2.5 2.5L22 12"/></svg></span>
+          <span class="ic on new" id="tagsIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4h8l9.5 9.5-8 8z"/><circle cx="7.5" cy="8.5" r="1.4" fill="currentColor"/></svg>
+                      </span>
+          <span class="ic" title="More">⋯</span>
+        </div>
+      </div>
+      <div id="rows"></div>
+    </div>
+
+    <!-- Tags window -->
+    <div class="win new" id="win">
+      <div class="tb">Tags <span class="onlyon" style="font-weight:400;color:#64748b;font-size:12px">· matched to the original</span><span class="onlyoff" style="font-weight:400;color:#64748b;font-size:12px">· off</span><span class="x">✕</span></div>
+      <div class="offp onlyoff">
+        <div class="row2">
+          <div style="flex:1"><h4>Match the original's pace and pauses</h4><p>Off: each line is read the voice's own way, as now. No tags go to the voice.</p></div>
+          <span class="sw off"></span>
+        </div>
+        <p>Turn on when a dub needs it. Dhvani measures each line's pace and the pause after it from the original's timing (no AI, a few seconds), shows them here, and the voice follows them on the next Dub or Retake. Words never change; the script and subtitles get no tags.</p>
+        <span class="btn pri">Turn on for this project</span>
+        <p style="color:#64748b">The same switch is in Dub settings ⚙. Turning it off again keeps any you changed by hand, for next time.</p>
+      </div>
+      <div class="onlyon" style="display:flex; align-items:center; gap:10px; padding:10px 14px 0; font-size:12.5px; color:#cbd5e1"><span class="sw"></span>Match the original's pace and pauses</div>
+      <div class="sum onlyon">
+        <div class="counts" id="counts">
+          <span class="pc slow">Slow 9</span><span class="pc brisk">Brisk 11</span><span class="pc natural">Natural 22</span><span class="pc pause">‖ Pauses 17</span><span class="pc natural">By hand 2 <span class="mine"></span></span>
+        </div>
+        <div class="rhythm" id="rhythm" title="The whole video: each line by its pace, pauses as violet ticks. Click to go there."></div>
+        <div class="seg"><span class="on">All 42</span><span>Slow</span><span>Brisk</span><span>Pauses</span><span>By hand</span></div>
+      </div>
+      <div class="wlist onlyon" id="wlist"></div>
+      <div class="ft onlyon">Click a line to open it in Review. Its tags change there.</div>
+    </div>
+
+    <!-- callouts -->
+    <span class="co" id="co1">1</span>
+    <span class="co" id="co2">2</span>
+    <span class="co onlyon" id="co3">3</span>
+    <span class="co onlyon" id="co4">4</span>
+    <span class="co onlyon" id="co5">5</span>
+  </div></div>
+
+  <div class="explain">
+    <div class="ex"><span class="co">1</span><div><h3>Tags icon, Review toolbar-এ</h3><p>Find, Show, Speakers, Grammar-এর পাশে একটা নতুন icon, লেখা ছাড়া। মাউস রাখলে নাম দেখায়। <b>Ctrl K</b> থেকেও খোলা যায়। window খোলা থাকলে icon-টা হালকা রঙে জ্বলে থাকে।</p></div></div>
+    <div class="ex"><span class="co">2</span><div><h3>Tags window: শুধু দেখার জন্য</h3><p><b>শুরুতে বন্ধ থাকে।</b> বন্ধ থাকলে window-এ শুধু সুইচ আর "Turn on for this project" বোতাম দেখায়, আর খোলা লাইনে কোনো chip থাকে না। চালু করলে বাকিটা দেখা যায়: অন্য tool window-গুলোর মতোই ভাসে। ধরে যেকোনো জায়গায় সরানো যায়, আর পরের বার সেখানেই খোলে। প্রতি লাইনে pace, delivery tag আর pause chip হয়ে দেখায়। <b>এখানে কিছু বদলানো যায় না।</b> playhead যে লাইনে আছে সেটা লাল দাগে চিহ্নিত থাকে, আর চলার সঙ্গে list-ও এগোয়।</p></div></div>
+    <div class="ex"><span class="co">3</span><div><h3>পুরো ভিডিওর ছন্দ এক লাইনে</h3><p>গোটা ভিডিওর প্রতিটা লাইন রঙে দেখায়: নীল Slow, হলুদ Brisk, ধূসর Natural। বেগুনি দাগগুলো থামা। সাদা বাক্সটা দেখায় player এখন কোন অংশ দেখাচ্ছে। এখানে click করলে সেই জায়গায় চলে যায়।</p></div></div>
+    <div class="ex"><span class="co">4</span><div><h3>হিসেব আর filter</h3><p>উপরে মোট হিসেব থাকে: কটা Slow, কটা Brisk, কটা Pause, আর কটা হাতে বদলানো। নিচের filter দিয়ে শুধু সেই লাইনগুলো দেখা যায়। হাতে বদলানো লাইনের গায়ে সাদা বিন্দু থাকে।</p></div></div>
+    <div class="ex"><span class="co">5</span><div><h3>বদলানো হয় খোলা লাইনে, শব্দের পরে একই লাইনে</h3><p>window-এর কোনো লাইনে click করলে Review-এ সেই লাইন খোলে। শব্দের পরে একই লাইনে থাকে <b>Brisk ▾</b>, <b>‖ 0.4s ▾</b>, Natural-এর tag (× দিয়ে মোছা) আর <b>+</b>। আলাদা সারি নেই, তাই লাইনের উচ্চতা বাড়ে না। Natural pace বা থামা না থাকলে শুধু + দেখায়। মাপ কোথা থেকে এল, সেটা chip-এ মাউস রাখলে দেখা যায় (ছবিতে খোলা tooltip)। এই লেখা script-এ যায় না।</p></div></div>
+    <div class="left"><h3>চালু আর বন্ধ</h3><ul>
+      <li><b>Default বন্ধ।</b> প্রতিটা নতুন project-এ <b>Match the original's pace and pauses</b> বন্ধ থাকে, তাই voice আজকের মতোই পড়ে। যে project-এ দরকার, সেখানে Tags window বা Dub settings ⚙ থেকে চালু করা যায়। দুটো একই সুইচ, আর চালু থাকাটা সেই project-এ save থাকে।</li>
+      <li>বন্ধ করলে voice-এর কাছে আর কোনো pace বা pause tag যায় না। তবে হাতে বদলানোগুলো মুছে যায় না, আবার চালু করলে ফিরে আসে।</li>
+      <li>Delivery tag (narrating, calm ইত্যাদি) আসে Expression Natural থেকে, তাই সেটাও আজকের মতোই Off থাকে, যতক্ষণ না বেছে নেওয়া হয়।</li>
+      <li>Pace মাপা হবে মূল বক্তার নিজের গড়ের সঙ্গে মিলিয়ে: ৮৫%-এর কম হলে Slow, ১১৫%-এর বেশি হলে Brisk। Pause ধরা হবে লাইনের পরে ০.৩ s বা তার বেশি চুপ থাকলে।</li>
+      <li>কোনো শব্দ বদলায় না, আর script বা subtitle-এ কোনো tag যায় না।</li>
+    </ul></div>
+  </div>
+</div>
+
+<script>
+// [time, length, English, Bangla, pace, delivery tags, pause after (s) or 0, by hand]
+const L = [
+  [12.4, 2.6, "When we lie on a bed for six, seven hours,", "আমরা যখন বিছানায় ছয়-সাত ঘণ্টা শুয়ে থাকি,", "natural", ["explaining","calm"], 0],
+  [15.1, 2.4, "a certain residue of our energy body stays there.", "তখন আমাদের শক্তি-শরীরের একটা রেশ ওখানে থেকে যায়।", "natural", ["explaining"], 0.6],
+  [18.1, 0.9, "So,", "আর তাই,", "natural", [], 0],
+  [19.1, 3.1, "Instead of leaving it open like that, if you roll it up nicely,", "ওটা ওভাবে খোলা না ফেলে, বিছানাটা যদি সুন্দর করে গুটিয়ে রাখি,", "natural", ["illustrating"], 0],
+  [22.3, 2.0, "and open it again the next day or that night,", "পরের দিন বা সেদিন রাতে শোয়ার সময় ওটা আবার খুললে,", "brisk", ["narrating"], 0],
+  [24.4, 4.2, "your body will settle in there very comfortably.", "খুলে শুয়ে পড়লে শরীর খুব আরামের সাথে ওখানে সেটেল হয়ে যাবে।", "brisk", ["narrating"], 0.4],
+  [29.0, 2.6, "Instead, if ten people walk over it,", "তা না করে যদি দশজন সেটার ওপর দিয়ে যায়,", "slow", ["contrasting","serious"], 0],
+  [31.7, 3.6, "and then we go and lie down, the body will struggle to settle.", "আর তারপর আমরা গিয়ে শুই, শরীর সেখানে মানিয়ে নিতে বেশ কষ্ট পাবে।", "slow", ["reasoning","serious"], 1.1, true],
+  [36.5, 3.2, "Even on a mattress, there is another cover on top when we get up.", "আমরা খাটের ওপর জাজিমে শুলেও, ওঠার পর ওটার ওপর আরেকটা কভার থাকে।", "natural", ["illustrating"], 0],
+  [39.9, 1.9, "You must cover it, that is the rule.", "কভার দিয়ে ঢেকেই আসতে হয়—এমনটাই নিয়ম।", "brisk", ["firm"], 0.5],
+  [42.4, 2.0, "You see this in any hotel you go to.", "কোনো হোটেলে গেলেও আপনারা এটা দেখতে পান।", "natural", ["matter of fact"], 0],
+  [44.6, 3.1, "Abroad this is always done; it has not come to our country yet.", "বিদেশে এই চলটা সবসময় আছে, আমাদের দেশে এখনও অতটা আসেনি।", "slow", ["contrasting"], 0.9],
+  [48.6, 1.5, "It is good that we start this.", "এটা আমাদের চালু করা ভালো।", "natural", ["concluding","calm"], 0, true],
+  [50.3, 1.8, "Either the bed is rolled up,", "হয় বিছানাটা গুটিয়ে রাখতে হবে,", "natural", ["firm"], 0],
+  [52.2, 2.0, "or it is covered.", "না হলে কভার দিয়ে ঢেকে দিতে হবে।", "brisk", ["firm"], 0.7],
+];
+const OPEN = 5;
+const fmt = (t) => `00:${t.toFixed(1).padStart(4, '0')}`;
+const paceChip = (p, mine) => `<span class="pc ${p}">${p[0].toUpperCase() + p.slice(1)}${mine ? '<span class="mine"></span>' : ''}</span>`;
+const pauseChip = (s) => s ? `<span class="pc pause">‖ ${s.toFixed(1)}s</span>` : '';
+
+document.getElementById('rows').innerHTML = L.map((l, i) => {
+  const open = i === OPEN;
+  // The open line: pace, pause and tags after the words, on the same line. Natural pace and no pause show nothing.
+  const inline = open ? `<span class="inl new onlyon" id="lp">
+      <span class="pc brisk dd">Brisk</span><span class="pc pause dd">‖ 0.4s</span><span class="tchip">[narrating] <i>×</i></span><span class="plus">+</span>
+      <span class="htip"><b>Brisk</b> · 3.6 syl/s, the speaker's average is 2.9<br><span>Pause 0.4 s, as in the original · click to change</span></span>
+    </span>` : '';
+  return `<div class="row${open ? ' open' : ''}">
+    <div class="c mono">${i + 1}</div>
+    <div class="c"><span class="spk">S1</span></div>
+    <div class="c t mono">${fmt(l[0])}<span>${l[1].toFixed(1)}s</span></div>
+    <div class="src">${l[2]}</div>
+    <div class="dub">${l[3]}${inline}</div>
+  </div>`;
+}).join('');
+
+// The list follows the playhead: the playing line sits near the middle
+document.getElementById('wlist').innerHTML = L.map((l, i) => i < 2 ? '' : `
+  <div class="wl${i === OPEN ? ' cur' : ''}">
+    <div class="h"><span class="n mono">#${i + 1} ${fmt(l[0]).slice(3)}</span>${paceChip(l[4], l[7] && l[4] !== 'natural')}${l[5].map((t) => `<span class="tchip">${t}</span>`).join('')}${l[7] && l[4] === 'natural' ? '<span class="mine" title="Changed by hand"></span>' : ''}${pauseChip(l[6])}${i === OPEN ? '<span class="here">▶ playing</span>' : ''}</div>
+    <div class="tx">${l[3]}</div>
+  </div>`).join('');
+
+// Rhythm strip: 42 lines over 2:41, the 15 above in place, the rest made up
+(function () {
+  const total = 161;
+  let r = 7; const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
+  const parts = [];
+  let t = 0;
+  for (let i = 0; i < 42; i++) {
+    const known = L.find((l) => Math.abs(l[0] - t) < 1.6);
+    const len = known ? known[1] : 1.6 + rnd() * 2.6;
+    const pace = known ? known[4] : rnd() < 0.2 ? 'slow' : rnd() < 0.3 ? 'brisk' : 'natural';
+    const pause = known ? known[6] : rnd() < 0.4 ? 0.3 + rnd() * 0.8 : 0;
+    parts.push({ t, len, pace, pause });
+    t += len + (pause || 0.15);
+    if (i === 0) t = 12.4;
+  }
+  const col = { slow: '#38bdf8', brisk: '#f59e0b', natural: '#334155' };
+  const pct = (s) => (s / total) * 100;
+  document.getElementById('rhythm').innerHTML =
+    parts.map((p) => `<i style="left:${pct(p.t)}%;width:${Math.max(0.4, pct(p.len) - 0.25)}%;background:${col[p.pace]}"></i>` +
+      (p.pause ? `<b style="left:${pct(p.t + p.len)}%"></b>` : '')).join('') +
+    `<span class="view" style="left:${pct(12)}%;width:${pct(32)}%"></span><span class="ph" style="left:${pct(25.1)}%"></span>`;
+})();
+
+// Waveforms
+function drawWaves() {
+  document.querySelectorAll('canvas[data-wave]').forEach((c) => {
+    const w = c.clientWidth, h = c.clientHeight; if (!w) return;
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    let r = c.dataset.wave === 'src' ? 3 : 11; const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
+    const dub = c.dataset.wave === 'dub';
+    // dub clips: one block per line
+    const clips = dub ? [[0.0, .1], [.12, .22], [.245, .27], [.29, .38], [.40, .45], [.465, .58], [.62, .69], [.705, .80], [.84, .96]] : [[0, .2], [.215, .29], [.31, .40], [.405, .58], [.6, .81], [.83, 1]];
+    if (dub) clips.forEach(([a, b], i) => { g.fillStyle = i === 5 ? 'rgba(129,140,248,.16)' : 'rgba(148,163,184,.06)'; g.fillRect(a * w, 4, (b - a) * w, h - 8); });
+    g.fillStyle = dub ? '#818cf8' : '#64748b';
+    for (let x = 0; x < w; x++) {
+      const f = x / w; if (!clips.some(([a, b]) => f >= a && f <= b)) continue;
+      const amp = (0.25 + 0.75 * Math.abs(Math.sin(x / 37) * Math.cos(x / 11))) * (0.4 + rnd() * 0.6) * (h / 2 - 6);
+      g.fillRect(x, h / 2 - amp, 1, amp * 2);
+    }
+  });
+}
+
+// Callouts next to what they name
+function place() {
+  const st = document.getElementById('stage').getBoundingClientRect();
+  const s = st.width / 1905;
+  const at = (id, el, dx, dy) => { const r = document.getElementById(el).getBoundingClientRect(); const c = document.getElementById(id); c.style.left = ((r.left - st.left) / s + dx) + 'px'; c.style.top = ((r.top - st.top) / s + dy) + 'px'; };
+  at('co1', 'tagsIcon', -30, 3);
+  at('co2', 'win', -14, -12);
+  at('co3', 'rhythm', -34, -1);
+  at('co4', 'counts', -34, -3);
+  at('co5', 'lp', -2, -30);
+}
+
+function fit() {
+  const wrap = document.getElementById('wrap');
+  const s = Math.min(1, wrap.clientWidth / 1905);
+  document.getElementById('stage').style.transform = `scale(${s})`;
+  wrap.style.height = (974 * s) + 'px';
+  place();
+}
+const setState = (on) => {
+  document.body.classList.toggle('st-on', on); document.body.classList.toggle('st-off', !on);
+  document.getElementById('stOn').classList.toggle('on', on); document.getElementById('stOff').classList.toggle('on', !on);
+  place();
+};
+document.getElementById('stOff').addEventListener('click', () => setState(false));
+document.getElementById('stOn').addEventListener('click', () => setState(true));
+document.body.classList.add('st-off');
+document.getElementById('marks').addEventListener('change', (e) => document.body.classList.toggle('nomarks', !e.target.checked));
+window.addEventListener('resize', fit);
+drawWaves(); fit();
+</script>
+</body>
+</html>

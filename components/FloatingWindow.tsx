@@ -113,6 +113,22 @@ export const FloatingWindow: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width]);
 
+  // What is in it grew (a window turned on, a list filled in): lifted so its foot stays on screen, never above the top.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let last = el.offsetHeight;
+    const observer = new ResizeObserver(() => {
+      const h = el.offsetHeight;
+      const grew = h > last;
+      last = h;
+      if (!grew || drag.current) return;
+      setPos((p) => (p && p.y + h > window.innerHeight - MARGIN ? { ...p, y: Math.max(MARGIN, window.innerHeight - h - MARGIN) } : p));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   // A saved size bigger than the app's window now is made to fit it.
   useLayoutEffect(() => {
     setSize((s) => (s ? fitSize(s) : s));

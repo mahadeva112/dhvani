@@ -418,6 +418,13 @@ export interface DubSettingsCardProps {
     /** With Natural: how far it is heard ahead of Dub (see ExpressionPrep.tsx). */
     prep?: React.ReactNode;
   };
+  /** Match the original's pace and pauses, for this project (off unless turned on; see services/linePace.ts). */
+  paceMatch?: {
+    on: boolean;
+    onChange: (on: boolean) => void;
+    /** The voice reads a pace (Eleven v3 or v4); else turning it on waits for one. */
+    voiced: boolean;
+  };
   voiceSettings?: {
     shown: ElevenLabsVoiceSettings;
     /** True once the user has moved a slider: the voice's own settings are no longer used. */
@@ -459,6 +466,7 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
   onModelChange,
   modelName,
   expression,
+  paceMatch,
   voiceSettings,
   loudness,
   quality,
@@ -748,6 +756,21 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
                 onPick={expression.onChange}
                 disabled={disabled}
               />
+            </Row>
+          )}
+          {paceMatch && (
+            <Row
+              name="Original's pace"
+              changed={paceMatch.on}
+              note={
+                !paceMatch.voiced
+                  ? 'Only Eleven v3 and v4 read a pace: with this model it is not heard.'
+                  : paceMatch.on
+                    ? "Each line at the pace the speaker said it, with their pause after it. See and change them in Review's Tags."
+                    : "Off: each line read the voice's own way. For this project only."
+              }
+            >
+              <Switch label="Match the original's pace and pauses" on={paceMatch.on} onChange={paceMatch.onChange} disabled={disabled} />
             </Row>
           )}
           {voiceSettings && (

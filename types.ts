@@ -315,6 +315,14 @@ export interface BatchJob {
    * script or subtitles, and not an undo step. See services/expressionPrep.ts.
    */
   expressionTags?: Record<string, { text: string; mine?: boolean }>;
+  /**
+   * Match the original's pace and pauses, for this project (off unless turned
+   * on): each line voiced at the pace the speaker said it, with the pause
+   * they left after it, measured from the original's timing. See services/linePace.ts.
+   */
+  paceMatch?: boolean;
+  /** Lines whose pace or pause was changed by hand, by paceLineKey (their times). Kept while the match is off. */
+  paceEdits?: Record<string, { pace?: 'slow' | 'natural' | 'brisk'; pause?: number }>;
   pronunciations: PronunciationPair[];
   customPrompt?: string;
   promptPresetId?: string;

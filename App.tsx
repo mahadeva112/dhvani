@@ -82,6 +82,8 @@ import { buildSpeechScript } from './services/speechScript';
 import { joinReads, speakerReadPlan } from './services/speakerReads';
 import { voicingWith } from './services/castService';
 import { expressionLineKey, expressionOf, hearExpression, keepCurrent, planExpression, taggedSegments, type ExpressionTags } from './services/expressionPrep';
+import { keepCurrentEdits, measureLines, pacedVoiceTexts, voiceTextsKey, withPaceEdit, type PaceEdit } from './services/linePace';
+import type { PaceView } from './components/review/PaceTags';
 import type { ExpressionPrepView } from './components/ExpressionPrep';
 import { castForVoicing, isMultiSpeaker, renameCast, renameSpeaker, speakerGendersOf } from './services/speakers';
 import {
@@ -255,7 +257,7 @@ import {
 import { audioParts, hasEdits, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine } from './services/syncEditService';
 import { alignTakeWords, carryCopyAudio, carryTakes, fitTakeToParts, knownWords, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
 import { readRetakePlacement } from './services/retakePlacement';
-import { dotsToPauses, stripPauses } from './server/lib/linePauses.js';
+import { dotsToPauses, normalizePauses, stripPauses } from './server/lib/linePauses.js';
 import { stripTags, tagsOf } from './server/lib/lineTags.js';
 import {
   laneClips,
@@ -3177,6 +3179,20 @@ export default function App() {
     [voice.voiceId, ...Object.values(cast || {}).map((each) => each?.voiceId)]
       .filter((id): id is string => Boolean(id))
       .every((id) => (isCartesiaVoice(id) ? cartesiaTakesControls(voice.cartesia.modelId) : performsAudioTags(voice.modelId)));
+  /**
+   * Match the original's pace and pauses voices a pace tag ([slow], [fast]):
+   * only Eleven v3 and v4 perform it, so every voice must be one of them.
+   */
+  const paceTakesTags = (
+    voice: Pick<DubVoice, 'voiceId' | 'modelId'> = { voiceId: elVoiceId, modelId: elModelId },
+    cast?: Record<string, SpeakerVoice>
+  ) =>
+    [voice.voiceId, ...Object.values(cast || {}).map((each) => each?.voiceId)]
+      .filter((id): id is string => Boolean(id))
+      .every((id) => !isCartesiaVoice(id) && performsAudioTags(voice.modelId));
+  /** Whether a job's lines are voiced at the original's pace and pauses: turned on for it, and a voice that performs it. */
+  const pacedFor = (job: BatchJob, voice?: Pick<DubVoice, 'voiceId' | 'modelId'>, cast?: Record<string, SpeakerVoice>) =>
+    Boolean(job.paceMatch) && paceTakesTags(voice, cast);
   /** The cast Sync voices a job with: only when its cues name more than one speaker. */
   const voicingCast = (job: BatchJob) => (isMultiSpeaker(job.segments) ? job.cast : undefined);
 
@@ -3266,6 +3282,27 @@ export default function App() {
       : null;
 
   /** A line's Natural tags changed by hand: kept as the user left them, even when its section is heard again. */
+  /*
+   * Match the original's pace and pauses (off unless turned on for a project):
+   * every line's pace and pause, measured from the original's timing, with the
+   * user's changes; Review's Tags window shows them, its open line changes them.
+   */
+  const paceLines = useMemo(() => (activeJob ? measureLines(activeJob.segments, activeJob.paceEdits) : null), [activeJob?.segments, activeJob?.paceEdits]);
+  const handlePaceSwitch = (on: boolean) => {
+    if (activeJob) updateJob(activeJob.id, { paceMatch: on });
+  };
+  const handlePaceEdit = (segment: AudioSegment, edit: PaceEdit | null) => {
+    if (!activeJob) return;
+    updateJobWith(activeJob.id, (job) => {
+      const info = measureLines(job.segments, job.paceEdits).get(String(segment.id));
+      return info ? { paceEdits: keepCurrentEdits(withPaceEdit(job.paceEdits, segment, info, edit), job.segments) } : {};
+    });
+  };
+  const paceView: PaceView | null =
+    activeJob && paceLines
+      ? { on: Boolean(activeJob.paceMatch), voiced: paceTakesTags(undefined, voicingCast(activeJob)), lines: paceLines, onSwitch: handlePaceSwitch, onEdit: handlePaceEdit }
+      : null;
+
   const handleExpressionLineChange = (segment: AudioSegment, text: string) => {
     if (!activeJob) return;
     saveExpressionTags(activeJob.id, { [expressionLineKey(expressionLanguage, segment)]: { text, mine: true } }, expressionLanguage);
@@ -3320,12 +3357,19 @@ export default function App() {
       const tags = expressionTakesTags(voice, cast);
       const expression: VoiceExpression = tags || voice.expression === 'off' ? voice.expression : 'neutral';
       const matchSource = expression === 'natural';
+      // Match the original's pace: each line's pace tag; the read's own breaks between lines keep the pauses.
+      const paced = pacedFor(job, voice, cast);
       let spoken = new Map(job.segments.map((segment) => [String(segment.id), segment]));
       if (matchSource) {
         const tagged = await sourceTaggedSegments(job, language, signal, (done, toHear) =>
           setReadProgress({ phase: 'listening', passageCount: toHear, passagesDone: done, totalChars: 0, charsDone: 0, secondsGenerated: 0, streaming: true })
         );
         spoken = new Map(tagged.map((segment) => [String(segment.id), segment]));
+      }
+      if (paced) {
+        const base = Object.fromEntries([...spoken].map(([id, segment]) => [id, (segment.textTarget || segment.targetText || '').trim()]));
+        const texts = pacedVoiceTexts(job.segments, job.paceEdits, matchSource ? base : undefined, { pauses: false });
+        spoken = new Map([...spoken].map(([id, segment]) => [id, texts[id] ? { ...segment, textTarget: texts[id], targetText: undefined } : segment]));
       }
       const scripts = plan.map((part) => buildSpeechScript(part.segments.map((segment) => spoken.get(String(segment.id)) || segment)));
       lengths = scripts.map((script) => script.length);
@@ -3341,7 +3385,7 @@ export default function App() {
           await synthesizeSpeech(voice.apiKey, voiceId, scripts[take], voicing.modelId, outputFormat, voicing.voiceSettings, {
             expressive: expression === 'expressive',
             audioTags: matchSource,
-            performanceTags: matchSource,
+            performanceTags: matchSource || paced,
             steady: expression === 'neutral',
             matchLoudness,
             tuneStability: voice.tuneStability,
@@ -3549,6 +3593,9 @@ export default function App() {
         setSyncExpressionNote(listened ? 'Expression heard the parts that were left' : 'Expression was ready before Dub: no listening');
         voiceTexts = Object.fromEntries(tagged.map((segment) => [String(segment.id), segment.textTarget || segment.targetText || '']));
       }
+      // Match the original's pace and pauses: each line's pace tag and the pause after it, over its Natural tags.
+      const paced = pacedFor(activeJob, voice, several ? activeJob.cast : undefined);
+      if (paced) voiceTexts = pacedVoiceTexts(activeJob.segments, activeJob.paceEdits, voiceTexts);
       /*
        * Picked takes are kept from the last bank, and nothing is resampled,
        * so while there are any the dub stays in the format they were made in.
@@ -3576,6 +3623,8 @@ export default function App() {
             cartesiaDub,
             outputFormat,
             ...(several ? [{ speakers: readCast ?? null }] : []),
+            // Read at the original's pace: another pace on a line is another read.
+            ...(paced ? [{ pace: voiceTextsKey(pacedVoiceTexts(activeJob.segments, activeJob.paceEdits, undefined, { pauses: false })) }] : []),
           ]);
           const last = activeJob.dubLines;
           const lastFits =
@@ -3920,10 +3969,16 @@ export default function App() {
       const tags = expressionTakesTags(undefined, several ? job.cast : undefined);
       const expression: VoiceExpression = tags || voiceExpression === 'off' ? voiceExpression : 'neutral';
       let voiceText: string | undefined;
+      let naturalTexts: Record<string, string> | undefined;
       if (expression === 'natural' && !phrase && !spoken) {
         const tagged = await sourceTaggedSegments(job, language, controller.signal);
-        const byId = new Map(tagged.map((segment) => [String(segment.id), segment.textTarget || segment.targetText || '']));
-        voiceText = unit.cueIds.map((id) => (byId.get(String(id)) || '').trim()).filter(Boolean).join(' ');
+        naturalTexts = Object.fromEntries(tagged.map((segment) => [String(segment.id), segment.textTarget || segment.targetText || '']));
+        voiceText = unit.cueIds.map((id) => (naturalTexts?.[String(id)] || '').trim()).filter(Boolean).join(' ');
+      }
+      // Match the original's pace and pauses, as Sync voiced it: the pace tag, and the pauses between the line's cues (none after its end).
+      if (!phrase && !spoken && pacedFor(job, undefined, several ? job.cast : undefined)) {
+        const texts = pacedVoiceTexts(job.segments, job.paceEdits, naturalTexts);
+        voiceText = normalizePauses(unit.cueIds.map((id) => (texts[String(id)] || '').trim()).filter(Boolean).join(' ')) || voiceText;
       }
       // A line Sync read with the speaker's pauses is retaken with them too.
       const paused = !spoken && !phrase && !voiceText ? base.units[n].pausedText || null : null;
@@ -5851,6 +5906,7 @@ export default function App() {
           expressionPrep={expressionPrep}
           expressionOfLine={expressionPrep && activeJob ? (segment: AudioSegment) => expressionOf(expressionTagsOf(activeJob), expressionLanguage, segment) : undefined}
           onExpressionLineChange={handleExpressionLineChange}
+          pace={paceView}
           syncExpressionNote={dubbingHere ? syncExpressionNote : null}
           cartesiaModelId={cartesiaVoice.modelId}
           cartesiaVoice={cartesiaVoice}
