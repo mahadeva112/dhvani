@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.38',
+    changes: [
+      "Review: a new Tags button opens a window with every line's pace (Slow, Natural, Brisk), delivery tags and the pause after it, worked out from the original's timing. It is off until you turn it on for a project (in the window or in Dub settings); then the voice reads each line at the speaker's pace with their pause. Change a line's pace or pause with the two small chips after its words. The words never change, and the script and subtitles get no tags. Needs Eleven v3 or v4.",
+    ],
+  },
+  {
     version: '1.5.37',
     changes: [
       'Retake: a new Voice choice in the retake window. Line by line, the default, reads the line on its own as before. Continuous reads it in one go with the line before and after it (same speaker) for a more natural flow, then keeps only this line. The lines around it never change.',
