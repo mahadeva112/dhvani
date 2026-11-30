@@ -253,7 +253,7 @@ import {
   type ProjectHistory,
 } from './services/projectHistory';
 import { audioParts, hasEdits, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine } from './services/syncEditService';
-import { alignTakeWords, carryCopyAudio, carryTakes, fitTakeToParts, knownWords, phraseLine, phraseOf, pickedTakes, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
+import { alignTakeWords, carryCopyAudio, carryTakes, fitTakeToParts, knownWords, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
 import { readRetakePlacement } from './services/retakePlacement';
 import { dotsToPauses, stripPauses } from './server/lib/linePauses.js';
 import { stripTags, tagsOf } from './server/lib/lineTags.js';
@@ -3888,7 +3888,7 @@ export default function App() {
    */
   const handleVoiceSyncTakes = async (
     unit: SyncUnitReport,
-    { direction, phrase, text, count, stability }: TakeAsk,
+    { direction, phrase, text, count, stability, continuous }: TakeAsk,
     { use = false } = {}
   ) => {
     const job = activeJob;
@@ -3928,12 +3928,16 @@ export default function App() {
       // A line Sync read with the speaker's pauses is retaken with them too.
       const paused = !spoken && !phrase && !voiceText ? base.units[n].pausedText || null : null;
       // The lines either side, by the same speaker when there are several, as Sync tells the voice about them.
+      const near = readNeighbours(base.units, n, several);
       const neighbour = (step: number) => {
-        for (let j = n + step; j >= 0 && j < base.units.length; j += step) {
-          if (!several || base.units[j].speaker === unit.speaker) return base.units[j];
-        }
-        return null;
+        const j = step < 0 ? near.before : near.after;
+        return j === null ? null : base.units[j];
       };
+      // A continuous retake reads them with the line, as Sync read them (pauses and all), and keeps only the line.
+      const around =
+        continuous && !phrase && (neighbour(-1) || neighbour(1))
+          ? { before: neighbour(-1)?.pausedText || neighbour(-1)?.text || '', after: neighbour(1)?.pausedText || neighbour(1)?.text || '' }
+          : undefined;
       const result = await voiceTakes(
         {
           bank,
@@ -3944,6 +3948,7 @@ export default function App() {
           previousText: neighbour(-1)?.text.slice(-300),
           nextText: neighbour(1)?.text.slice(0, 300),
           readCount: base.units.length,
+          around,
           phrase,
           lineWords: (() => {
             const current = takesOf(job.syncTakes, line, base.units[n], bank.sampleRate);

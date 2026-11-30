@@ -189,7 +189,7 @@ import { reviewHistoryLabels } from '../services/reviewHistory';
 import type { ProjectHistoryView } from './HistoryMenu';
 import { SyncEditTimeline, type AudioTrackLanes, type SyncEditStatus } from './SyncEditTimeline';
 import { isClip, partLine, spokenSpan, type AudioTrack, type SyncEdits } from '../services/syncEditService';
-import { alignTakeWords, firstWordAt, takesOf, type TakeAsk } from '../services/syncTakesService';
+import { alignTakeWords, firstWordAt, readNeighbours, takesOf, type TakeAsk } from '../services/syncTakesService';
 import { TakesPanel } from './TakesPanel';
 import { PageScrollLock } from './usePageScrollLock';
 import { smallerVideoParts, type SmallerRun } from './SmallerVideoStatus';
@@ -4678,6 +4678,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 const listed = takesOf(activeJob.syncTakes, line, takesBase.units[n]);
                 const lineTakes = copyPart?.audio ? { ...listed, active: listed.takes.find((t) => t.bankStart === copyPart.audio!.bankStart)?.id ?? '' } : listed;
                 const playedLine = copyPart ? partLine(line, copyPart) : line;
+                // The lines a continuous retake reads with this one, as the retake window shows them.
+                const near = readNeighbours(takesBase.units, n, multiSpeaker);
+                const aroundLine = (j: number | null) =>
+                  j === null ? null : { number: segments.findIndex((seg) => String(seg.id) === takesBase.units[j].key) + 1, text: takesBase.units[j].text };
                 return (
                   <TakesPanel
                     key={`${activeJob.id}:${unit.key}:${copyPart?.id ?? ''}`}
@@ -4686,6 +4690,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     locked={Boolean(activeJob.syncEdits?.[unit.key]?.locked ?? line.locked)}
                     lineNumber={segments.findIndex((seg) => String(seg.id) === unit.key) + 1}
                     lineTakes={lineTakes}
+                    around={{ before: aroundLine(near.before), after: aroundLine(near.after) }}
                     firstWord={
                       copyPart
                         ? spokenSpan(line, [copyPart])?.start ?? copyPart.start

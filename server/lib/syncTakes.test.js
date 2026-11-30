@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { directedSettings, fitTake, phraseCut, phraseWords, splicePhrase, takeGain } from './syncTakes.js';
+import { continuousCut, directedSettings, fitTake, phraseCut, phraseWords, readSpans, splicePhrase, takeGain } from './syncTakes.js';
 import { resolveJoinSettings } from './syncSettings.js';
 import { speechLoudness } from './loudness.js';
 import { prepareClip } from './syncRender.js';
@@ -75,6 +75,43 @@ test('a phrase at the start or end of a line keeps the rest', () => {
   const atEnd = phraseCut(line, new Map([['before', spans[0]], ['phrase', spans[1]]]), RATE);
   assert.equal(atEnd.to, line.length);
   assert.equal(phraseCut(line, new Map([['before', spans[0]]]), RATE), null, 'no phrase, nothing to cut');
+});
+
+test('a continuous read is split into the line before, the line and the line after by their word counts', () => {
+  const words = [0, 1, 2, 3, 4, 5].map((i) => ({ start: i, end: i + 0.6 }));
+  const { spans, lineWords } = readSpans(words, 2, 3);
+  assert.deepEqual(spans.get('before'), { start: 0, end: 1.6 });
+  assert.deepEqual(spans.get('line'), { start: 2, end: 4.6 });
+  assert.deepEqual(spans.get('after'), { start: 5, end: 5.6 });
+  assert.deepEqual(lineWords, words.slice(2, 5));
+  assert.equal(readSpans(words, 0, 6).spans.has('before'), false, 'no line before, no before');
+  assert.equal(readSpans(words, 3, 3).spans.has('after'), false, 'no line after, no after');
+  assert.equal(readSpans(words, 4, 3), null, 'more words asked for than were read');
+  assert.equal(readSpans(words, 1, 0), null, 'a line says something');
+});
+
+test('a continuous take is cut from the read in the pauses either side of the line, its samples untouched', () => {
+  const { samples: read, spans } = burst({ tones: [0.4, 0.6, 0.4] });
+  const cut = continuousCut(read, new Map([['before', spans[0]], ['line', spans[1]], ['after', spans[2]]]), RATE);
+  assert.ok(cut.from > spans[0].end * RATE && cut.from < spans[1].start * RATE, 'cut in the pause before the line');
+  assert.ok(cut.to > spans[1].end * RATE && cut.to < spans[2].start * RATE, 'cut in the pause after it');
+  const join = resolveJoinSettings({ removeBreaths: false });
+  const take = fitTake(read.slice(cut.from, cut.to), RATE, join);
+  assert.ok(Math.abs(take.speech - 0.6) < 0.02, 'the line alone is kept');
+  for (let k = 0; k < take.samples.length; k++) assert.equal(take.samples[k], read[cut.from + take.start + k]);
+});
+
+test("a continuous cut finds the pause even when the voice's timing of the edges is a little off", () => {
+  const { samples: read, spans } = burst({ tones: [0.4, 0.6], gap: 0.12 });
+  // The timing says the words touch, 40 ms into the real pause.
+  const off = new Map([
+    ['before', { start: spans[0].start, end: spans[0].end + 0.04 }],
+    ['line', { start: spans[0].end + 0.04, end: spans[1].end }],
+  ]);
+  const cut = continuousCut(read, off, RATE);
+  assert.ok(cut.from >= spans[0].end * RATE && cut.from <= spans[1].start * RATE, 'still cut in silence');
+  assert.equal(cut.to, read.length, 'no line after: the read is kept to its end');
+  assert.equal(continuousCut(read, new Map([['before', spans[0]]]), RATE), null, 'no line, nothing to cut');
 });
 
 test('a new take of a loudness-matched line is brought to the level the line had', () => {

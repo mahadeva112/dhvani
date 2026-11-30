@@ -16,7 +16,7 @@ import { synthesizeLines as synthesizeCartesiaLines, toCartesiaOutputFormat } fr
 import { decodeAudio, encodeAudio, ffmpegAvailable, parseOutputFormat, timeStretch, wavToMp3 } from '../lib/media.js';
 import { pcmToWav, floatToWav, parseWav } from '../lib/wav.js';
 import { runSync, cachedClip, rememberClip, clipHash, lineKey } from '../lib/syncDub.js';
-import { TAKE_DIRECTIONS, MAX_TAKES_PER_REQUEST, directedSettings, fitTake, phraseCut, phraseWords, splicePhrase, takeGain } from '../lib/syncTakes.js';
+import { TAKE_DIRECTIONS, MAX_TAKES_PER_REQUEST, continuousCut, directedSettings, fitTake, phraseCut, phraseWords, readSpans, splicePhrase, takeGain } from '../lib/syncTakes.js';
 import { resolveJoinSettings } from '../lib/syncSettings.js';
 import { prepareClip } from '../lib/syncRender.js';
 import { TTS_CONTEXT_CHARS, withSentenceEnd } from '../lib/ttsText.js';
@@ -864,7 +864,10 @@ syncRouter.post('/sync/takes/place', asyncHandler(async (req, res) => {
  * line's current take is in the bank and what it says. `phrase`, `{ before,
  * words, after, say? }`, voices only `words` (or `say`, other words typed in
  * their place, with `ownTags` for its tags) and puts them in place of those
- * words in the current take. Each seed is one take. Replies `{ bankId, baseLength,
+ * words in the current take. `continuous`, `{ before, after }`, the words of
+ * the lines either side (same speaker), reads them and the whole line in one
+ * take and keeps only the line, cut between its words and theirs; not with a
+ * phrase. Each seed is one take. Replies `{ bankId, baseLength,
  * audioId, takes }`: the new bank's id, how many samples the old bank had,
  * the takes' samples as they were added (a WAV in the bank's own format,
  * fetched from /api/sync/audio/:audioId) and each take's `{ seed, bankStart,
@@ -881,6 +884,7 @@ syncRouter.post(
       bankId,
       line,
       phrase,
+      continuous,
       seeds,
       direction = 'same',
       voiceId,
@@ -985,9 +989,19 @@ syncRouter.post(
       const [cued] = await cueLinesWith({ language, apiKey: textModelKey })([text]);
       if (typeof cued === 'string' && cued.trim()) text = cued;
     }
-    const spoken = phrase ? (after ? picked.read : withSentenceEnd(picked.read)) : withSentenceEnd(text);
-    const previousText = [textOf(line?.previousText), before].filter(Boolean).join(' ').slice(-TTS_CONTEXT_CHARS) || undefined;
-    const nextText = [after, textOf(line?.nextText)].filter(Boolean).join(' ').slice(0, TTS_CONTEXT_CHARS) || undefined;
+    // A continuous take reads the lines either side with the line, in one take; the line alone is kept.
+    const around = !phrase && continuous && typeof continuous === 'object' ? { before: textOf(continuous.before, 2000), after: textOf(continuous.after, 2000) } : null;
+    const read = around && (around.before || around.after) ? around : null;
+    const spoken = phrase
+      ? after
+        ? picked.read
+        : withSentenceEnd(picked.read)
+      : read
+        ? withSentenceEnd([read.before, text, read.after].filter(Boolean).join(' '))
+        : withSentenceEnd(text);
+    // The read is its own context: nothing more is told the voice about the lines around it.
+    const previousText = read ? undefined : [textOf(line?.previousText), before].filter(Boolean).join(' ').slice(-TTS_CONTEXT_CHARS) || undefined;
+    const nextText = read ? undefined : [after, textOf(line?.nextText)].filter(Boolean).join(' ').slice(0, TTS_CONTEXT_CHARS) || undefined;
     const joinSettings = resolveJoinSettings(join);
     const lineSamples = entry.samples.subarray(bankStart, bankStart + length);
 
@@ -1029,6 +1043,39 @@ syncRouter.post(
     const oldWords = Array.isArray(line?.words) && line.words.length <= 4000 && line.words.every((w) => Array.isArray(w) && w.length === 2 && w.every(Number.isFinite))
       ? line.words
       : null;
+    /**
+     * The line in a continuous read: where to cut it from the read (samples)
+     * and its words (seconds into the read), from the timing the voice gave
+     * with the audio, or by forced alignment when it gave none (Cartesia).
+     */
+    const lineInRead = async (decoded, alignment) => {
+      const all = alignment ? wordsFromAlignment(alignment, spoken) : null;
+      let found = all ? readSpans(all, sayWords(read.before).length, sayWords(text).length) : null;
+      if (!found) {
+        const cues = [
+          { id: 'before', text: read.before },
+          { id: 'line', text },
+          { id: 'after', text: read.after },
+        ].filter((cue) => cue.text);
+        try {
+          const wav = await encodeWav(sampleRate)(decoded);
+          const aligned = await forceAlign({ buffer: wav.buffer, text: alignmentText(cues) }, { apiKey, signal });
+          const spans = cueSpans(aligned.words, cues);
+          found = spans ? { spans, lineWords: null } : null;
+        } catch (err) {
+          if (signal.aborted) throw err;
+        }
+      }
+      const cut = found ? continuousCut(decoded, found.spans, sampleRate) : null;
+      if (!cut) {
+        throw new ApiError('The line could not be found in the read of the lines around it. Retake it line by line instead.', {
+          status: 422,
+          code: 'continuous_not_found',
+        });
+      }
+      return { ...cut, words: found.lineWords };
+    };
+
     const takes = [];
     for (const seed of takeSeeds) {
       if (signal.aborted) throw cancelledError('Takes');
@@ -1047,12 +1094,16 @@ syncRouter.post(
         rememberClip(seeded, cacheText, buffer);
         if (alignment) rememberTiming(buffer, alignment);
       }
-      const fitted = fitTake(await decodeAudio(buffer, format), sampleRate, joinSettings);
+      const decoded = await decodeAudio(buffer, format);
+      // A continuous read keeps only the line: the samples between the cuts, as they are.
+      const inRead = read ? await lineInRead(decoded, alignment) : null;
+      const fitted = fitTake(inRead ? decoded.slice(inRead.from, inRead.to) : decoded, sampleRate, joinSettings);
       const take = fitted && cut ? splicePhrase(lineSamples, cut, fitted, sampleRate, joinSettings) : fitted;
       if (!take) continue;
       // Its words, seconds into the take as it goes in the bank; none when the voice gave no timing.
-      const read = fitted ? wordsFromAlignment(alignment, spoken) : null;
-      const shifted = read ? read.map((w) => ({ start: Math.max(0, w.start - fitted.start / sampleRate), end: Math.max(0, w.end - fitted.start / sampleRate) })) : null;
+      const voicedWords = !fitted ? null : inRead ? inRead.words : wordsFromAlignment(alignment, spoken);
+      const offset = ((inRead?.from ?? 0) + fitted.start) / sampleRate;
+      const shifted = voicedWords ? voicedWords.map((w) => ({ start: Math.max(0, w.start - offset), end: Math.max(0, w.end - offset) })) : null;
       const words = !shifted
         ? null
         : !cut

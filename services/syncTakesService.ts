@@ -105,6 +105,8 @@ export interface TakesRequest {
   nextText?: string;
   /** How many lines the dub has, so a take is voiced with the settings the whole read was. */
   readCount: number;
+  /** The words of the lines either side (same speaker), read with the whole line in one take; only the line is kept. Not with `phrase`. */
+  around?: { before: string; after: string };
   /** Words of the line to voice again (indexes into wordsOf, inclusive), or `say` in their place; the whole line when left out. */
   phrase?: { from: number; to: number; say?: string };
   /** The current take's words (SyncTake.words), so a phrase take's words are known without aligning it. */
@@ -144,6 +146,7 @@ export const voiceTakes = async (
   const { bank, bankBlob, line, unit, phrase, cartesia } = request;
   const words = phrase ? phraseOf(unit.text, phrase.from, phrase.to) : null;
   const say = phrase?.say?.trim() && phrase.say.trim() !== words?.words ? phrase.say.trim() : null;
+  const around = !words && request.around && (request.around.before.trim() || request.around.after.trim()) ? request.around : null;
   const voice =
     cartesia && isCartesiaVoice(request.voiceId)
       ? { modelId: cartesia.modelId || undefined, voiceSettings: cartesiaDelivery(cartesia) }
@@ -172,6 +175,7 @@ export const voiceTakes = async (
           ...(words && request.lineWords?.length && { words: request.lineWords }),
         },
         ...(words && { phrase: { ...words, ...(say && { say }) } }),
+        ...(around && { continuous: { before: around.before.trim(), after: around.after.trim() } }),
         seeds,
         direction: request.direction,
         join: request.join,
@@ -224,6 +228,7 @@ export const voiceTakes = async (
       seed: take.seed,
       direction: request.direction,
       ...(words && { phrase: say ?? words.words }),
+      ...(around && { continuous: true }),
       ...(take.words?.length && { words: take.words, ...(take.gaps && { gaps: take.gaps }) }),
       text: unit.text,
     })),

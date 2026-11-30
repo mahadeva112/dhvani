@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Retake Voicing Mocks</title>
+<script src="https://cdn.tailwindcss.com/3.4.10"></script>
+<style>
+  html, body { overflow-x: clip; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", "Noto Sans Devanagari", sans-serif; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; }
+  .note { font-size:13.5px; color:#94a3b8; line-height:1.7; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .win { background:#101217; border:1px solid #2c303a; border-radius:12px; box-shadow:0 24px 60px rgba(0,0,0,.6); overflow:hidden; }
+  .bar { height:36px; display:flex; align-items:center; gap:8px; padding:0 10px; border-bottom:1px solid #22262f; font-size:13px; font-weight:600; color:#f1f5f9; }
+  .lbl { font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; font-weight:600; color:#64748b; }
+  .box { border:1px solid #22262f; border-radius:9px; background:rgba(15,23,42,.6); }
+  .chip { height:28px; padding:0 10px; border-radius:999px; border:1px solid #334155; font-size:11.5px; color:#cbd5e1; display:inline-flex; align-items:center; gap:6px; cursor:default; white-space:nowrap; }
+  .chip.on { border-color:rgba(129,140,248,.7); background:rgba(99,102,241,.15); color:#e0e7ff; }
+  .chip:disabled { opacity:.4; }
+  .btn { height:28px; padding:0 10px; border:1px solid #334155; border-radius:8px; font-size:12px; color:#e2e8f0; display:inline-flex; align-items:center; gap:6px; cursor:default; white-space:nowrap; }
+  .primary { min-height:32px; padding:4px 12px; border-radius:9px; background:#4f46e5; color:#fff; font-size:12px; font-weight:600; display:inline-flex; align-items:center; gap:6px; cursor:default; }
+  .primary:hover { background:#6366f1; }
+  .seg { display:grid; grid-template-columns:1fr 1fr; padding:3px; gap:3px; border-radius:11px; background:rgba(2,6,23,.6); border:1px solid #22262f; }
+  .seg button { padding:7px 12px; border-radius:8px; text-align:left; color:#94a3b8; cursor:default; }
+  .seg button:hover { color:#e2e8f0; }
+  .seg button.on { background:#1e293b; color:#f1f5f9; box-shadow:0 1px 2px rgba(0,0,0,.4); }
+  .seg b { display:block; font-size:13px; font-weight:600; }
+  .seg span { display:block; font-size:11px; opacity:.8; }
+  .take { display:flex; flex-wrap:wrap; align-items:center; gap:10px; border:1px solid #22262f; border-radius:9px; padding:8px 10px; background:rgba(15,23,42,.6); }
+  .take.on { border-color:rgba(129,140,248,.7); background:rgba(99,102,241,.1); }
+  .play { width:28px; height:28px; border-radius:999px; border:1px solid #334155; display:inline-flex; align-items:center; justify-content:center; color:#e2e8f0; flex:none; font-size:10px; }
+  .badge { font-size:10.5px; font-weight:600; padding:1px 7px; border-radius:999px; }
+  .ctx { color:#64748b; }
+  .ctx.dim { opacity:.35; }
+  .strip { display:flex; height:30px; border-radius:7px; overflow:hidden; border:1px solid #22262f; }
+  .strip div { display:flex; align-items:center; padding:0 8px; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hidden-c { display:none !important; }
+  /* Utilities, so the page looks right without the Tailwind CDN too */
+  .flex{display:flex}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.items-baseline{align-items:baseline}
+  .gap-1\.5{gap:6px}.gap-2{gap:8px}.gap-3{gap:12px}.gap-3\.5{gap:14px}.gap-4{gap:16px}.gap-8{gap:32px}
+  .p-4{padding:16px}.p-5{padding:20px}.px-2\.5{padding-left:10px;padding-right:10px}.py-2{padding-top:8px;padding-bottom:8px}.px-4{padding-left:16px;padding-right:16px}.py-8{padding-top:32px;padding-bottom:32px}
+  @media (min-width:640px){.sm\:px-8{padding-left:32px;padding-right:32px}}
+  .ml-auto{margin-left:auto}.ml-1{margin-left:4px}.mr-1{margin-right:4px}.mt-1{margin-top:4px}.mx-auto{margin-left:auto;margin-right:auto}
+  .max-w-\[1180px\]{max-width:1180px}.max-w-\[860px\]{max-width:860px}.max-w-\[460px\]{max-width:460px}.max-w-\[80ch\]{max-width:80ch}.w-\[44px\]{width:44px}
+  .text-\[11px\]{font-size:11px}.text-\[11\.5px\]{font-size:11.5px}.text-\[12px\]{font-size:12px}.text-\[12\.5px\]{font-size:12.5px}.text-\[13\.5px\]{font-size:13.5px}.text-\[17px\]{font-size:17px}.text-\[22px\]{font-size:22px}
+  .font-semibold{font-weight:600}.font-normal{font-weight:400}.leading-relaxed{line-height:1.625}.opacity-60{opacity:.6}
+  .text-slate-50{color:#f8fafc}.text-slate-100{color:#f1f5f9}.text-slate-200{color:#e2e8f0}.text-slate-300{color:#cbd5e1}.text-slate-400{color:#94a3b8}.text-slate-500{color:#64748b}
+  .text-emerald-300{color:#6ee7b7}.text-indigo-100{color:#e0e7ff}.text-sky-300{color:#7dd3fc}
+  .bg-emerald-500\/15{background:rgba(16,185,129,.15)}.bg-indigo-500\/30{background:rgba(99,102,241,.3)}.bg-sky-500\/15{background:rgba(14,165,233,.15)}
+  .bg-slate-700\/60{background:rgba(51,65,85,.6)}.bg-slate-800\/40{background:rgba(30,41,59,.4)}.bg-slate-800\/60{background:rgba(30,41,59,.6)}
+  h1,h2{margin:0} button{font:inherit;background:none;border-style:solid} p{margin:0}
+</style>
+</head>
+<body class="px-4 sm:px-8 py-8">
+<div class="max-w-[1180px] mx-auto flex flex-col gap-8">
+
+  <header class="flex flex-col gap-2">
+    <h1 class="text-[22px] font-semibold text-slate-50">Retake window · Line by line / Continuous</h1>
+    <p class="note max-w-[80ch]">
+      Dub settings-এর <b>How to voice</b>-এর মতো এবার retake window-তেও আলাদা করে দুটো উপায়।
+      <b>Line by line</b> (default) — শুধু এই লাইনটা পড়া হয়, আজকের মতোই।
+      <b>Continuous</b> — একই speaker-এর আগের ও পরের লাইনসহ এক টানে পড়া হয়, তারপর শুধু এই লাইনের অংশটা কেটে take হয়। আশেপাশের লাইন dub-এ যেমন আছে তেমনই থাকে।
+      নিচে দুটো mock — প্রতিটায় toggle টিপে দেখুন।
+    </p>
+  </header>
+
+  <!-- ============ MOCK A ============ -->
+  <section class="card p-5 flex flex-col gap-4" data-mock="a">
+    <div class="flex flex-wrap items-baseline gap-3">
+      <h2 class="text-[17px] font-semibold text-slate-50">Mock A · উপরে "How to voice" কার্ড</h2>
+      <span class="badge bg-emerald-500/15 text-emerald-300">আমার পছন্দ</span>
+    </div>
+    <p class="note max-w-[80ch]">Voice changer-এর "Replace the dub" যেমন — দুই ঘরের segmented control, নিচে এক লাইনে মানে। Continuous বাছলে নিচে দেখায় কোন লাইনগুলো একসাথে পড়া হবে, আর কতটা আগে-পরে নেবে (১ বা ২ লাইন)।</p>
+
+    <div class="win max-w-[860px]">
+      <div class="bar"><span class="text-slate-500">⋮⋮</span> Retake · line 07 <span class="ml-auto text-slate-500 text-[12px] font-normal">✕</span></div>
+      <div class="p-4 flex flex-col gap-3.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="mono text-[11px] text-slate-500">slot 3.4 s · original speech 3.1 s</span>
+        </div>
+
+        <!-- How to voice -->
+        <div class="flex flex-col gap-2">
+          <span class="lbl">How to voice</span>
+          <div class="seg max-w-[460px]" role="radiogroup">
+            <button class="on" data-mode="lines"><b>Line by line</b><span>This line on its own</span></button>
+            <button data-mode="cont"><b>Continuous</b><span>Read with the lines around it</span></button>
+          </div>
+          <p class="text-[12px] text-slate-400" data-when="lines">Only this line is read, for its own slot: the best timing.</p>
+          <div class="flex flex-col gap-2 hidden-c" data-when="cont">
+            <p class="text-[12px] text-slate-400">The lines around it are read in the same take for a natural flow, then only line 07 is cut from it. Lines 06 and 08 stay as they are in the dub.</p>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[11.5px] text-slate-400 mr-1">Read with</span>
+              <button class="chip on" data-ctx="1">1 line each side</button>
+              <button class="chip" data-ctx="2">2 lines each side</button>
+            </div>
+            <div class="strip">
+              <div class="bg-slate-800/40 text-slate-500 ctx2 hidden-c" style="flex:1.1">05 · यह सवाल बहुत पुराना है</div>
+              <div class="bg-slate-800/60 text-slate-400" style="flex:1.2">06 · लोग अक्सर पूछते हैं</div>
+              <div class="bg-indigo-500/30 text-indigo-100 font-semibold" style="flex:1.6">07 · कि जीवन का अर्थ क्या है</div>
+              <div class="bg-slate-800/60 text-slate-400" style="flex:1.2">08 · पर जवाब भीतर है</div>
+              <div class="bg-slate-800/40 text-slate-500 ctx2 hidden-c" style="flex:1">09 · बाहर नहीं</div>
+            </div>
+            <p class="text-[11px] text-slate-500">Same speaker only · a line spoken by someone else ends the read there.</p>
+          </div>
+        </div>
+
+        <!-- The take in the dub -->
+        <div>
+          <span class="lbl">The take in the dub</span>
+          <div class="box mt-1 px-2.5 py-2 text-[13.5px] text-slate-200">कि जीवन का अर्थ क्या है</div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[11.5px] text-slate-400 mr-1">Read</span>
+          <button class="chip on">Same</button><button class="chip">Calmer</button><button class="chip">Livelier</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button class="primary">🎙 <span data-btn>Retake line 07 · 3 takes · 78 chars</span></button>
+          <span class="text-[11.5px] text-slate-500" data-btnnote>Character counts are estimates.</span>
+        </div>
+
+        <!-- Takes -->
+        <div class="flex flex-col gap-1.5">
+          <span class="lbl">Takes</span>
+          <div class="take on"><span class="play">▶</span><span class="text-[12.5px]">Sync</span><span class="ml-auto text-[11px] text-emerald-300 font-semibold">in the dub</span></div>
+          <div class="take"><span class="play">▶</span><span class="text-[12.5px]">Take 1</span><span class="badge bg-slate-700/60 text-slate-300">line</span><span class="ml-auto text-[11px] text-slate-400">2.9 s · fits</span></div>
+          <div class="take"><span class="play">▶</span><span class="text-[12.5px]">Take 2</span><span class="badge bg-sky-500/15 text-sky-300" title="Cut from a read of lines 06–08">continuous · 06–08</span><span class="ml-auto text-[11px] text-slate-400">3.0 s · fits</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ MOCK B ============ -->
+  <section class="card p-5 flex flex-col gap-4" data-mock="b">
+    <h2 class="text-[17px] font-semibold text-slate-50">Mock B · "Read" সারির পাশে ছোট pill</h2>
+    <p class="note max-w-[80ch]">জায়গা কম লাগে: Read সারির নিচে <b>Voice</b> সারিতে দুটো pill। Continuous বাছলে লাইনের লেখার আগে-পরে আশেপাশের লাইন ফিকে করে দেখায় — কোনটা পড়া হবে বোঝা যায়, আলাদা strip লাগে না।</p>
+
+    <div class="win max-w-[860px]">
+      <div class="bar"><span class="text-slate-500">⋮⋮</span> Retake · line 07 <span class="ml-auto text-slate-500 text-[12px] font-normal">✕</span></div>
+      <div class="p-4 flex flex-col gap-3.5">
+        <span class="mono text-[11px] text-slate-500">slot 3.4 s · original speech 3.1 s</span>
+        <div>
+          <span class="lbl">The take in the dub</span>
+          <div class="box mt-1 px-2.5 py-2 text-[13.5px] leading-relaxed">
+            <span class="ctx hidden-c" data-when="cont">लोग अक्सर पूछते हैं · </span><span class="text-slate-100">कि जीवन का अर्थ क्या है</span><span class="ctx hidden-c" data-when="cont"> · पर जवाब भीतर है</span>
+          </div>
+          <p class="mt-1 text-[11px] text-slate-500 hidden-c" data-when="cont">Grey words are read for the flow only; just line 07 is used.</p>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11.5px] text-slate-400 mr-1 w-[44px]">Read</span>
+            <button class="chip on">Same</button><button class="chip">Calmer</button><button class="chip">Livelier</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11.5px] text-slate-400 mr-1 w-[44px]">Voice</span>
+            <button class="chip on" data-mode="lines" title="This line on its own, for its slot">Line by line</button>
+            <button class="chip" data-mode="cont" title="Read with the line before and after, then cut this line out">Continuous</button>
+            <span class="text-[11px] text-slate-500 ml-1 hidden-c" data-when="cont">with 06 and 08 · same speaker</span>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button class="primary">🎙 <span data-btn>Retake line 07 · 3 takes · 78 chars</span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Picked words ============ -->
+  <section class="card p-5 flex flex-col gap-3">
+    <h2 class="text-[17px] font-semibold text-slate-50">কিছু শব্দ বাছলে (দুই mock-এই)</h2>
+    <p class="note max-w-[80ch]">শব্দ বেছে retake আগে থেকেই আশেপাশের শব্দসহ পড়ে, আর বাকি take নমুনা-নমুনা অক্ষত রাখে — তাই তখন Continuous বন্ধ থাকে, পাশে ছোট লেখা: <span class="text-slate-300">"Picked words are always read with the words around them."</span> "Retake whole line instead" বাটন বাছা উপায়টাই মানে।</p>
+    <div class="seg max-w-[460px] opacity-60">
+      <button class="on"><b>Line by line</b><span>This line on its own</span></button>
+      <button disabled><b>Continuous</b><span>Not for picked words</span></button>
+    </div>
+  </section>
+
+</div>
+
+<script>
+  // Each mock: switch Line by line / Continuous and its context width.
+  document.querySelectorAll('[data-mock]').forEach((mock) => {
+    let mode = 'lines';
+    let ctx = 1;
+    const render = () => {
+      mock.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+      mock.querySelectorAll('[data-when]').forEach((el) => el.classList.toggle('hidden-c', el.dataset.when !== mode));
+      mock.querySelectorAll('[data-ctx]').forEach((b) => b.classList.toggle('on', Number(b.dataset.ctx) === ctx));
+      mock.querySelectorAll('.ctx2').forEach((el) => el.classList.toggle('hidden-c', ctx !== 2));
+      const btn = mock.querySelector('[data-btn]');
+      const note = mock.querySelector('[data-btnnote]');
+      if (mode === 'lines') {
+        btn.textContent = 'Retake line 07 · 3 takes · 78 chars';
+        if (note) note.textContent = 'Character counts are estimates.';
+      } else {
+        const range = ctx === 1 ? '06–08' : '05–09';
+        const chars = ctx === 1 ? 201 : 312;
+        btn.textContent = `Retake line 07 · read ${range} · 3 takes · ${chars} chars`;
+        if (note) note.textContent = 'The lines around it are billed too.';
+      }
+    };
+    mock.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.mode; render(); }));
+    mock.querySelectorAll('[data-ctx]').forEach((b) => b.addEventListener('click', () => { ctx = Number(b.dataset.ctx); render(); }));
+    render();
+  });
+</script>
+</body>
+</html>

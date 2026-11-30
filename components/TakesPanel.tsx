@@ -157,6 +157,8 @@ export const TakesPanel: React.FC<{
   unit: SyncUnitReport;
   lineNumber: number;
   lineTakes: LineTakes;
+  /** The lines a continuous retake reads with this one: the nearest either side, by the same speaker when there are several. */
+  around?: { before: { number: number; text: string } | null; after: { number: number; text: string } | null };
   /** Where the line's first word is now, where a picked take's first word goes. */
   firstWord: number;
   nextStart: number | null;
@@ -212,6 +214,7 @@ export const TakesPanel: React.FC<{
   unit,
   lineNumber,
   lineTakes,
+  around,
   firstWord,
   nextStart,
   tolerance,
@@ -243,6 +246,15 @@ export const TakesPanel: React.FC<{
 }) => {
   const words = useMemo(() => wordsOf(unit.text), [unit.text]);
   const [direction, setDirection] = useState<TakeDirection>('same');
+  // Line by line (the line on its own) unless Continuous is picked for this line: read with the lines around it.
+  const [voicing, setVoicing] = useState<'lines' | 'continuous'>('lines');
+  const canReadAround = Boolean(around?.before || around?.after);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const aroundNames = [around?.before, around?.after]
+    .filter((l): l is { number: number; text: string } => Boolean(l))
+    .map((l) => pad(l.number))
+    .join(' and ');
+  const aroundRange = `${pad(around?.before?.number ?? lineNumber)}–${pad(around?.after?.number ?? lineNumber)}`;
   // Words picked to retake on their own: the first clicked, and the one shift-clicked to.
   const [pick, setPick] = useState<{ from: number; to: number } | null>(null);
   useEffect(() => setPick(initialPhrase ?? null), [unit.key, unit.text, initialPhrase]);
@@ -410,7 +422,11 @@ export const TakesPanel: React.FC<{
   const [count, setCount] = useState<number>(TAKES_PER_ASK);
   const [stability, setStability] = useState<number | null>(null);
   const takeCount = pro ? count : TAKES_PER_ASK;
-  const ask = (options: TakeAsk) => onVoice({ ...options, ...(pro && { count, ...(stability !== null && voiceTags.on && { stability }) }) });
+  // Picked words are always read with the words around them: Continuous is for a whole-line retake.
+  const continuous = voicing === 'continuous' && canReadAround;
+  const aroundChars = continuous ? (around?.before?.text.length ?? 0) + (around?.after?.text.length ?? 0) : 0;
+  const ask = (options: TakeAsk) =>
+    onVoice({ ...options, ...(continuous && !options.phrase && { continuous: true }), ...(pro && { count, ...(stability !== null && voiceTags.on && { stability }) }) });
   // The line's own voice rate, from its take in the dub, to say how long other words would take.
   const perChar = unit.text.trim().length > 0 ? unit.speech / unit.text.trim().length : 0;
   const slot = nextStart !== null ? Math.max(0, nextStart - firstWord) : Math.max(0, unit.srcEnd - unit.srcStart);
@@ -605,6 +621,11 @@ export const TakesPanel: React.FC<{
               </div>
             )}
             <p className="mt-1 flex flex-wrap gap-x-1 gap-y-0.5 text-[13.5px] leading-relaxed" aria-label="Words of the line">
+              {continuous && !some && around?.before && (
+                <span className="text-slate-500" title={`Line ${pad(around.before.number)}: read for the flow only`}>
+                  {around.before.text} ·
+                </span>
+              )}
               {words.map((word, index) => (
                 <button
                   key={index}
@@ -621,7 +642,13 @@ export const TakesPanel: React.FC<{
                   {word}
                 </button>
               ))}
+              {continuous && !some && around?.after && (
+                <span className="text-slate-500" title={`Line ${pad(around.after.number)}: read for the flow only`}>
+                  · {around.after.text}
+                </span>
+              )}
             </p>
+            {continuous && !some && <p className="mt-0.5 text-[11px] text-slate-500">Grey words are read for the flow only; just line {pad(lineNumber)} is used.</p>}
           </div>
           {pick && wholeLine && <p className="mt-1 text-[11.5px] text-slate-500">Every word is picked: the whole line is voiced again.</p>}
         </div>
@@ -889,6 +916,42 @@ export const TakesPanel: React.FC<{
         ))}
       </div>
 
+      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="How to voice">
+        <span className="text-[11.5px] text-slate-400 mr-1">Voice</span>
+        {(
+          [
+            ['lines', 'Line by line', 'This line on its own, for its slot'],
+            ['continuous', 'Continuous', 'Read with the line before and after it (same speaker) in one go, then only this line is cut out'],
+          ] as const
+        ).map(([id, label, hint]) => {
+          const on = (id === 'continuous') === continuous;
+          const off = id === 'continuous' && (!canReadAround || Boolean(some));
+          return (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => setVoicing(id)}
+              disabled={off}
+              title={
+                id === 'continuous' && !canReadAround
+                  ? 'No line by the same speaker either side to read it with'
+                  : id === 'continuous' && some
+                    ? 'Picked words are always read with the words around them'
+                    : hint
+              }
+              className={`h-7 px-2.5 rounded-full border text-[11.5px] cursor-default disabled:opacity-40 ${
+                on ? 'border-indigo-400/70 bg-indigo-500/15 text-indigo-100' : 'border-slate-700 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
+        {continuous && <span className="ml-1 text-[11px] text-slate-500">with {aroundNames} · same speaker</span>}
+      </div>
+
       <div className="flex flex-wrap items-center gap-2">
         {some && pick ? (
           <>
@@ -921,7 +984,7 @@ export const TakesPanel: React.FC<{
               title="Voices the whole line again; the picked words are ignored"
               className="min-h-8 px-3 py-1 rounded-lg border border-slate-700 text-slate-100 text-xs flex items-center gap-1.5 hover:bg-slate-800 disabled:opacity-40 cursor-default"
             >
-              Retake whole line instead · {(unit.text.length * takeCount).toLocaleString()} chars
+              Retake whole line instead{continuous ? ' · read with the lines around it' : ''} · {((unit.text.length + aroundChars) * takeCount).toLocaleString()} chars
             </button>
           </>
         ) : (
@@ -937,7 +1000,7 @@ export const TakesPanel: React.FC<{
                   ? 'Close the tag with ] first'
                   : reworded
                     ? `Voices ${takeCount} take${takeCount === 1 ? '' : 's'} in your words. The script takes them only when you use one, without the tags.`
-                    : `Voices ${takeCount} take${takeCount === 1 ? '' : 's'} of the whole line now. Nothing changes in the dub until you use one. Pick words above to voice only those.`
+                    : `Voices ${takeCount} take${takeCount === 1 ? '' : 's'} of the whole line now${continuous ? `, each read with lines ${aroundRange} in one go and only this line kept; the lines around it stay as they are` : ''}. Nothing changes in the dub until you use one. Pick words above to voice only those.`
             }
           >
             {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mic className="w-3.5 h-3.5" />}
@@ -945,7 +1008,7 @@ export const TakesPanel: React.FC<{
               ? changedVoice
                 ? `Voicing, then into ${short(changedVoice.name, 18)}…`
                 : 'Voicing takes…'
-              : `Retake line ${String(lineNumber).padStart(2, '0')}${reworded ? (said === unit.text.trim() ? ' with your tags' : ' in your words') : ''} · ${takeCount} take${takeCount === 1 ? '' : 's'} · ${((reworded ? billed : unit.text.length) * takeCount).toLocaleString()} chars`}
+              : `Retake line ${String(lineNumber).padStart(2, '0')}${reworded ? (said === unit.text.trim() ? ' with your tags' : ' in your words') : ''} · ${continuous ? ` · read ${aroundRange}` : ''} · ${takeCount} take${takeCount === 1 ? '' : 's'} · ${(((reworded ? billed : unit.text.length) + aroundChars) * takeCount).toLocaleString()} chars`}
           </button>
         )}
         <span className="text-[11.5px] text-slate-500">Character counts are estimates. Retaking picked words also uses forced alignment.</span>
@@ -1037,6 +1100,11 @@ export const TakesPanel: React.FC<{
                   {take.kind !== 'sync' && <span className="text-[11px] text-slate-400">{take.voice ? `Voice changed · ${take.voice}` : directionLabel(take.direction)}</span>}
                   {take.text === lineNow && take.spoken && tagsOf(take.spoken).map((t, i) => <TagChip key={i} tag={t} />)}
                   {take.phrase && <span className="text-[11px] text-indigo-300 truncate max-w-[16rem]">only “{take.phrase}”</span>}
+                  {take.continuous && (
+                    <span className="text-[10.5px] font-semibold px-1.5 rounded-full bg-sky-500/15 text-sky-300" title="Cut from one read of this line with the lines around it">
+                      continuous
+                    </span>
+                  )}
                   <span className="font-mono text-[11px] text-slate-500 tabular-nums">{take.speech.toFixed(2)} s</span>
                   {best?.id === take.id && <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-indigo-400/15 text-indigo-200">Best fit</span>}
                 </div>

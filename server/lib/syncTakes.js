@@ -13,6 +13,9 @@
  *   no gain and no resample.
  *   The user may type other words in place of the picked ones (`say`, with
  *   pause marks and typed tags): those are read instead, and put in the same place.
+ * - A continuous take reads the whole line with the lines either side of it
+ *   (same speaker) in one take, for their flow, and keeps only the line: cut
+ *   at the quietest point between its words and theirs, samples untouched.
  * - A direction (faster, slower, calmer, more energy) changes how the voice is
  *   asked to read the line, never its words, and never the audio afterwards.
  */
@@ -123,6 +126,60 @@ export const splicePhrase = (lineSamples, cut, phraseClip, sampleRate, join) => 
   out.set(tail, head.length + phraseClip.samples.length);
   const clip = prepareClip(out, sampleRate, { tailQuiet: dbToAmplitude(join.tailFloorDb), tailHold: join.tailHold });
   return clip ? { samples: clip.samples, lead: clip.lead, speech: clip.speech, cutOff: clip.cutOff, start: clip.start } : null;
+};
+
+/** How far the voice's own timing of a word's edge may be off (tens of milliseconds), looked past for the pause. */
+const READ_EDGE_SLOP_SECONDS = 0.08;
+
+/**
+ * The parts of a continuous read (the line read with the lines either side
+ * of it, by the same speaker, in one take), from its `words` (`[{ start, end }]`
+ * seconds, in order) and how many words the line before (`beforeCount`) and
+ * the line itself (`lineCount`) say. A Map of 'before', 'line' and 'after' to
+ * `{ start, end }` seconds, as cueSpans gives them, and the line's own words;
+ * null when the counts don't add up to the words.
+ */
+export const readSpans = (words, beforeCount, lineCount) => {
+  if (!Array.isArray(words) || lineCount <= 0 || beforeCount < 0 || beforeCount + lineCount > words.length) return null;
+  const span = (from, to) => ({ start: words[from].start, end: words[to - 1].end });
+  const spans = new Map([['line', span(beforeCount, beforeCount + lineCount)]]);
+  if (beforeCount > 0) spans.set('before', span(0, beforeCount));
+  if (beforeCount + lineCount < words.length) spans.set('after', span(beforeCount + lineCount, words.length));
+  return { spans, lineWords: words.slice(beforeCount, beforeCount + lineCount) };
+};
+
+/**
+ * Where the line is in a continuous read: its samples are `[from, to)`, each
+ * cut at the quietest point between its words and its neighbours' (a little
+ * past the voice's timing either way, which is coarse), so no word is cut
+ * and every sample kept is copied as it is. `spans` as readSpans or cueSpans
+ * give them; a side with no neighbour keeps the read's edge. Null when the
+ * line is not found.
+ */
+export const continuousCut = (samples, spans, sampleRate) => {
+  const window = Math.max(1, Math.round(QUIET_WINDOW_SECONDS * sampleRate));
+  const line = spans.get('line');
+  if (!line) return null;
+  const before = spans.get('before');
+  const after = spans.get('after');
+  const slop = READ_EDGE_SLOP_SECONDS;
+  const from = before
+    ? quietestPoint(
+        samples,
+        Math.max(before.start, Math.min(before.end, line.start) - slop) * sampleRate,
+        Math.min(line.end, Math.max(before.end, line.start) + slop) * sampleRate,
+        window
+      )
+    : 0;
+  const to = after
+    ? quietestPoint(
+        samples,
+        Math.max(line.start, Math.min(line.end, after.start) - slop) * sampleRate,
+        Math.min(after.end, Math.max(line.end, after.start) + slop) * sampleRate,
+        window
+      )
+    : samples.length;
+  return to > from ? { from, to } : null;
 };
 
 /**

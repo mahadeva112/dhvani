@@ -52,7 +52,24 @@ export interface TakeAsk {
   text?: string;
   count?: number;
   stability?: number;
+  /** Read the whole line with the lines either side of it (same speaker) in one take, and keep only the line. */
+  continuous?: boolean;
 }
+
+/**
+ * The lines either side of line `n` that a continuous retake reads with it:
+ * the nearest by the same speaker when there are several (as Sync tells the
+ * voice about its neighbours), else the very next ones. Their index in `units`.
+ */
+export const readNeighbours = <U extends { speaker?: string }>(units: U[], n: number, several: boolean) => {
+  const near = (step: number) => {
+    for (let j = n + step; j >= 0 && j < units.length; j += step) {
+      if (!several || units[j].speaker === units[n].speaker) return j;
+    }
+    return null;
+  };
+  return { before: near(-1), after: near(1) };
+};
 
 /** One take of a line: where its samples are in the bank, and what a line needs to play them. */
 export interface SyncTake {
@@ -77,6 +94,8 @@ export interface SyncTake {
   direction?: TakeDirection;
   /** The words voiced again, for a phrase take. */
   phrase?: string;
+  /** Cut from one read of the line with the lines either side of it. */
+  continuous?: boolean;
   /** The voice a voice-changed take was changed into (the voice changer, line by line). */
   voice?: string;
   /** Its id: what tells a take already in a speaker's changed voice from one to change. */
