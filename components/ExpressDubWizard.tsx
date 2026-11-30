@@ -2324,65 +2324,163 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   */
   const stuckRuns = useMemo(() => new Map(stuckPassages(segments).map((run) => [String(segments[run.cue].id), run])), [segments]);
   const [spreadingId, setSpreadingId] = useState<string | null>(null);
+  // Spread all: how far it has got, and a Stop that keeps what was placed so far.
+  const [spreadAllProgress, setSpreadAllProgress] = useState<{ done: number; total: number } | null>(null);
+  const stopSpreadAll = useRef(false);
+  const showNote = (message: string, ms = 6000) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToastUndo(null);
+    setExportSuccessMessage(message);
+    toastTimer.current = setTimeout(() => setExportSuccessMessage(null), ms);
+  };
+  /** One Undo (toast) for every cue in `before`, back to how it was. */
+  const offerSpreadUndo = (before: Map<string, AudioSegment>, message: string, undone: string) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setExportSuccessMessage(message);
+    setToastUndo(() => () => {
+      onReplaceSegments(latestSegments.current.map((seg) => before.get(String(seg.id)) ?? seg));
+      setToastUndo(null);
+      setExportSuccessMessage(undone);
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => setExportSuccessMessage(null), 3000);
+    });
+    toastTimer.current = setTimeout(() => {
+      setExportSuccessMessage(null);
+      setToastUndo(null);
+    }, 10000);
+  };
+  /**
+   * The words of one stuck passage placed over its cues by meaning: each cue's
+   * new line by id, or 'guess' when it could mostly only be guessed. Changes
+   * nothing itself.
+   */
+  const placeStuckRun = async (cues: AudioSegment[], holderId: string, text: string) => {
+    const { cues: placed } = await alignCustomScriptWithGemini(cues, text, targetLanguage, { coverage: { firstCue: 1, lastCue: cues.length } });
+    const speech = cues.map((c, k) => (String(c.textSource || c.originalText || '').trim() ? k : -1)).filter((k) => k >= 0);
+    const guessed = speech.filter((k) => placed[k]?.estimated).length;
+    if (!placed.length || guessed > speech.length / 2) return { status: 'guess' as const };
+    return {
+      status: 'ok' as const,
+      texts: new Map(placed.map((p) => [String(p.id), p.targetText.trim()])),
+      ids: new Set(cues.map((c) => String(c.id))),
+      holderId,
+      text,
+    };
+  };
+  /** Whether the cues still hold what was sent: the passage in its cue, the others empty. */
+  const stillStuck = (now: AudioSegment[], ids: Set<string>, holderId: string, text: string) =>
+    now.every((seg) => !ids.has(String(seg.id)) || (String(seg.id) === holderId ? getTargetText(seg).trim() === text : !getTargetText(seg).trim()));
+  /** New lines in; marks and cuts were for the old words, so Cut at pauses works them out again. */
+  const withSpread = (now: AudioSegment[], textOf: Map<string, string>) =>
+    now.map((seg) => {
+      const next = textOf.get(String(seg.id));
+      if (next === undefined) return seg;
+      const { pausedTarget: _paused, pauseGuess: _guess, cutEveryPause: _cut, ...rest } = seg;
+      return { ...rest, textTarget: next, targetText: next };
+    });
   const spreadStuck = async (run: { from: number; to: number; cue: number }) => {
     const cues = segments.slice(run.from, run.to);
     const holder = segments[run.cue];
     const text = getTargetText(holder).trim();
-    if (!text || spreadingId) return;
+    if (!text || spreadingId || spreadAllProgress) return;
     setSpreadingId(String(holder.id));
+    const first = run.from + 1;
+    const last = run.to;
     try {
-      const { cues: placed } = await alignCustomScriptWithGemini(cues, text, targetLanguage, { coverage: { firstCue: 1, lastCue: cues.length } });
-      const speech = cues.map((c, k) => (String(c.textSource || c.originalText || '').trim() ? k : -1)).filter((k) => k >= 0);
-      const guessed = speech.filter((k) => placed[k]?.estimated).length;
-      const first = run.from + 1;
-      const last = run.to;
-      const say = (message: string) => {
-        if (toastTimer.current) clearTimeout(toastTimer.current);
-        setToastUndo(null);
-        setExportSuccessMessage(message);
-        toastTimer.current = setTimeout(() => setExportSuccessMessage(null), 6000);
-      };
-      if (!placed.length || guessed > speech.length / 2) {
-        say(`Cues ${first}–${last} couldn't be placed by meaning, so nothing changed`);
+      const result = await placeStuckRun(cues, String(holder.id), text);
+      if (result.status === 'guess') {
+        showNote(`Cues ${first}–${last} couldn't be placed by meaning, so nothing changed`);
         return;
       }
       // Typed in while waiting: the words placed are no longer the cues' words.
       const now = latestSegments.current;
-      const ids = new Set(cues.map((c) => String(c.id)));
-      const stillSame = now.every((seg) => !ids.has(String(seg.id)) || (String(seg.id) === String(holder.id) ? getTargetText(seg).trim() === text : !getTargetText(seg).trim()));
-      if (!stillSame) {
-        say(`Cues ${first}–${last} were changed while they were being placed, so nothing changed`);
+      if (!stillStuck(now, result.ids, result.holderId, result.text)) {
+        showNote(`Cues ${first}–${last} were changed while they were being placed, so nothing changed`);
         return;
       }
-      const textOf = new Map(placed.map((p) => [String(p.id), p.targetText.trim()]));
-      const before = new Map(now.filter((seg) => ids.has(String(seg.id))).map((seg) => [String(seg.id), seg]));
-      onReplaceSegments(
-        now.map((seg) => {
-          const next = textOf.get(String(seg.id));
-          if (next === undefined) return seg;
-          // Marks and cuts were for the old words: Cut at pauses works them out again.
-          const { pausedTarget: _paused, pauseGuess: _guess, cutEveryPause: _cut, ...rest } = seg;
-          return { ...rest, textTarget: next, targetText: next };
-        })
-      );
-      if (toastTimer.current) clearTimeout(toastTimer.current);
-      setExportSuccessMessage(`Spread over cues ${first}–${last} by meaning`);
-      setToastUndo(() => () => {
-        onReplaceSegments(latestSegments.current.map((seg) => before.get(String(seg.id)) ?? seg));
-        setToastUndo(null);
-        setExportSuccessMessage(`Cues ${first}–${last} have their previous lines back`);
-        if (toastTimer.current) clearTimeout(toastTimer.current);
-        toastTimer.current = setTimeout(() => setExportSuccessMessage(null), 3000);
-      });
-      toastTimer.current = setTimeout(() => {
-        setExportSuccessMessage(null);
-        setToastUndo(null);
-      }, 10000);
+      const before = new Map(now.filter((seg) => result.ids.has(String(seg.id))).map((seg) => [String(seg.id), seg]));
+      onReplaceSegments(withSpread(now, result.texts));
+      offerSpreadUndo(before, `Spread over cues ${first}–${last} by meaning`, `Cues ${first}–${last} have their previous lines back`);
     } catch (err) {
       reportError(err, { title: 'Spread failed', safe: 'No line was changed.' });
     } finally {
       setSpreadingId(null);
     }
+  };
+  /*
+    Spread all: every stuck passage, one after another, as Spread does for one.
+    Nothing changes until the end; then everything placed goes in as one step
+    with one Undo. A passage mostly guessed, or typed in meanwhile, stays as it
+    was and keeps its row chip. Stop keeps what was placed before it.
+  */
+  const spreadAll = async () => {
+    const runs = [...stuckRuns.values()].sort((a, b) => a.cue - b.cue);
+    if (!runs.length || spreadingId || spreadAllProgress) return;
+    stopSpreadAll.current = false;
+    const jobs = runs.map((run) => ({
+      cues: segments.slice(run.from, run.to),
+      holderId: String(segments[run.cue].id),
+      text: getTargetText(segments[run.cue]).trim(),
+    }));
+    type Placed = Extract<Awaited<ReturnType<typeof placeStuckRun>>, { status: 'ok' }>;
+    const placedRuns: Placed[] = [];
+    const leftIds: string[] = [];
+    let firstError: unknown = null;
+    let errors = 0;
+    setSpreadAllProgress({ done: 0, total: jobs.length });
+    try {
+      for (const [k, job] of jobs.entries()) {
+        if (stopSpreadAll.current) break;
+        setSpreadAllProgress({ done: k, total: jobs.length });
+        try {
+          const result = job.text ? await placeStuckRun(job.cues, job.holderId, job.text) : ({ status: 'guess' } as const);
+          if (result.status === 'ok') placedRuns.push(result);
+          else leftIds.push(job.holderId);
+        } catch (err) {
+          errors += 1;
+          firstError ??= err;
+          leftIds.push(job.holderId);
+        }
+      }
+    } finally {
+      setSpreadAllProgress(null);
+    }
+    const stopped = stopSpreadAll.current;
+    if (errors > 0 && errors === leftIds.length && !placedRuns.length) {
+      reportError(firstError, { title: 'Spread all failed', safe: 'No line was changed.' });
+      return;
+    }
+    const now = latestSegments.current;
+    const textOf = new Map<string, string>();
+    const before = new Map<string, AudioSegment>();
+    let spread = 0;
+    for (const run of placedRuns) {
+      if (!stillStuck(now, run.ids, run.holderId, run.text)) {
+        leftIds.push(run.holderId);
+        continue;
+      }
+      run.texts.forEach((value, id) => textOf.set(id, value));
+      now.forEach((seg) => run.ids.has(String(seg.id)) && before.set(String(seg.id), seg));
+      spread += 1;
+    }
+    const left = leftIds
+      .map((id) => now.findIndex((seg) => String(seg.id) === id) + 1)
+      .filter((n) => n > 0)
+      .sort((a, b) => a - b);
+    const leftNote = left.length
+      ? ` ${left.length === 1 ? `Cue ${left[0]} couldn't be placed by meaning, so it stays` : `Cues ${left.join(', ')} couldn't be placed by meaning, so they stay`} as before.`
+      : '';
+    const stopNote = stopped ? ' Stopped before the rest.' : '';
+    if (!spread) {
+      showNote(`Nothing was spread.${leftNote}${stopNote}`, 8000);
+      return;
+    }
+    onReplaceSegments(withSpread(now, textOf));
+    offerSpreadUndo(
+      before,
+      `Spread ${spread} ${spread === 1 ? 'passage' : 'passages'} over ${before.size} cues by meaning.${leftNote}${stopNote}`,
+      `${before.size} cues have their previous lines back`
+    );
   };
   /**
    * Lines whose unmarked pauses Mark pauses can't help with: found to have no
@@ -3853,20 +3951,53 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   ))}
                 </div>
 
-                {/* Cues holding other cues' words: a click goes to the first, where Spread is. */}
-                {reviewMode !== 'qa' && stuckRuns.size > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const first = segments[Math.min(...[...stuckRuns.values()].map((run) => run.cue))];
-                      if (first) handleJumpToCue(first);
-                    }}
-                    title="A paragraph pasted as one line sits in one cue, and the cues next to it are empty. Go to it to spread it over them."
-                    className="h-8 px-2.5 flex items-center gap-1.5 rounded-xl border border-amber-700/70 bg-amber-950/60 text-xs font-medium text-amber-300 hover:bg-amber-600 hover:text-white transition-colors cursor-default whitespace-nowrap"
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    {stuckRuns.size} {stuckRuns.size === 1 ? "cue holds" : "cues hold"} other cues' words
-                  </button>
+                {/* Cues holding other cues' words: the count goes to the first, Spread all spreads every one. */}
+                {reviewMode !== 'qa' && spreadAllProgress && (
+                  <div className="flex items-center">
+                    <div className="h-8 pl-2.5 pr-3 flex items-center gap-2 rounded-l-xl border border-amber-700/70 bg-amber-950/60 text-xs font-medium text-amber-300 whitespace-nowrap">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Spreading {Math.min(spreadAllProgress.done + 1, spreadAllProgress.total)} of {spreadAllProgress.total}
+                      <span className="w-20 h-1 rounded-full bg-amber-950 overflow-hidden">
+                        <span className="block h-full bg-amber-500 transition-all" style={{ width: `${(spreadAllProgress.done / spreadAllProgress.total) * 100}%` }} />
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopSpreadAll.current = true;
+                      }}
+                      title="Stop after the passage being placed. Passages placed so far go in; the rest stay as they are."
+                      className="h-8 px-2.5 rounded-r-xl border border-l-0 border-slate-600 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white transition-colors cursor-default"
+                    >
+                      Stop
+                    </button>
+                  </div>
+                )}
+                {reviewMode !== 'qa' && !spreadAllProgress && stuckRuns.size > 0 && (
+                  <div className="flex items-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const first = segments[Math.min(...[...stuckRuns.values()].map((run) => run.cue))];
+                        if (first) handleJumpToCue(first);
+                      }}
+                      title="A paragraph pasted as one line sits in one cue, and the cues next to it are empty. Go to the first one."
+                      className="h-8 px-2.5 flex items-center gap-1.5 rounded-l-xl border border-amber-700/70 bg-amber-950/60 text-xs font-medium text-amber-300 hover:bg-amber-900/70 transition-colors cursor-default whitespace-nowrap"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      {stuckRuns.size} {stuckRuns.size === 1 ? "cue holds" : "cues hold"} other cues' words
+                    </button>
+                    <button
+                      type="button"
+                      onClick={spreadAll}
+                      disabled={spreadingId !== null}
+                      title="Place every stuck passage over the cues it says, by meaning, each cue the words of its English. No word changes; a passage that can only be guessed stays as it is. One Undo."
+                      className="h-8 px-2.5 flex items-center gap-1.5 rounded-r-xl border border-l-0 border-amber-600 bg-amber-600 text-xs font-medium text-white hover:bg-amber-500 disabled:opacity-60 transition-colors cursor-default whitespace-nowrap"
+                    >
+                      <Rows3 className="w-3.5 h-3.5" />
+                      Spread all
+                    </button>
+                  </div>
                 )}
 
                 {/* Cut at pauses for every line not cut at its original's pauses: shown only while there is one. */}
@@ -4406,7 +4537,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                             </span>
                             <button
                               type="button"
-                              disabled={busy || spreadingId !== null}
+                              disabled={busy || spreadingId !== null || spreadAllProgress !== null}
                               onClick={() => spreadStuck(run)}
                               title={`Place these words over cues ${range} by meaning, each cue the words of its English. No word changes; one Undo step.`}
                               className="h-6 px-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-600/70 text-[11px] font-medium text-amber-200 hover:bg-amber-600 hover:text-white disabled:opacity-60 transition-colors cursor-default"

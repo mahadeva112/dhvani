@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useWindowRows } from './useWindowRows';
-import { X, Check, AlertCircle, RefreshCw, ClipboardPaste, ArrowUp, ArrowDown, Info, FileText, FolderOpen } from 'lucide-react';
+import { X, Check, AlertCircle, AlertTriangle, RefreshCw, ClipboardPaste, ArrowUp, ArrowDown, Info, FileText, FolderOpen, Rows3 } from 'lucide-react';
 import { AudioSegment } from '../types';
 import { alignCustomScriptWithGemini, ScriptCoverage, ScriptFit, ScriptFlag, UnresolvedRange } from '../services/geminiService';
-import { readDhvaniScript, mapScriptToCues, DhvaniScript } from '../services/scriptShare';
+import { readDhvaniScript, mapScriptToCues, DhvaniScript, stuckPassages } from '../services/scriptShare';
 import {
   cleanPastedScript,
   splitByLines,
@@ -152,6 +152,8 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
   const [coverage, setCoverage] = useState<ScriptCoverage | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const pastePending = useRef(false);
+  // "Leave" on the stuck-passages notice; it comes back with the next match.
+  const [leaveStuck, setLeaveStuck] = useState(false);
 
   const isAligning = progress !== null;
   // A script Dhvani saved or exported: placed by its times, or one line per cue.
@@ -180,6 +182,7 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
     setNotice(null);
     setOnlyToCheck(false);
     setCoverage(null);
+    setLeaveStuck(false);
   }, [isOpen]);
 
   // Stop a running alignment if the dialog goes away.
@@ -190,6 +193,7 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
     setErrorMsg(null);
     setNotice(null);
     setCoverage(null);
+    setLeaveStuck(false);
   };
 
   const cancelAlign = () => abortRef.current?.abort();
@@ -200,6 +204,7 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
     setErrorMsg(null);
     setNotice(null);
     setCoverage(null);
+    setLeaveStuck(false);
     if (!script) {
       setErrorMsg('Paste your script into the box first.');
       return;
@@ -421,6 +426,85 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
         : 'Every line found its cue.'
     );
     setNotice(notes.join(' '));
+  };
+
+  /*
+    Passages still sitting in one cue after the match, beside cues with English
+    but no line: the same rule as Review's "cues hold other cues' words".
+  */
+  const stuck = useMemo(
+    () => (hasAligned && draft.length === segments.length ? stuckPassages(segments, draft.map((row) => row.targetText)) : []),
+    [hasAligned, draft, segments]
+  );
+  const stuckEmpty = stuck.reduce((sum, run) => sum + (run.to - run.from - 1), 0);
+
+  /**
+   * Spreads each stuck passage over its cues by meaning, one after another, as
+   * Review's Spread does. A passage it can mostly only guess stays where it
+   * is, marked Not spread. Words are never changed; Stop keeps what was done.
+   */
+  const spreadStuckPassages = async () => {
+    const runs = stuck;
+    if (!runs.length || isAligning) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let rows = draft;
+    let spread = 0;
+    let left = 0;
+    try {
+      for (const [k, run] of runs.entries()) {
+        if (controller.signal.aborted) break;
+        setProgress({ done: k, total: runs.length, message: `Spreading passages that sat in one cue (${k + 1} of ${runs.length})` });
+        const text = rows[run.cue].targetText.trim();
+        const range = Array.from({ length: run.to - run.from }, (_, j) => run.from + j);
+        const markLeft = () => {
+          left += 1;
+          rows = rows.map((row, i) => (i === run.cue ? { ...row, flag: 'collapsed' as const } : row));
+        };
+        try {
+          const { cues } = await alignCustomScriptWithGemini(
+            range.map((i) => segments[i]),
+            text,
+            targetLanguage,
+            { signal: controller.signal, coverage: { firstCue: 1, lastCue: range.length } }
+          );
+          const speech = range.map((i, j) => (rows[i].englishText.trim() ? j : -1)).filter((j) => j >= 0);
+          if (!cues.length || speech.filter((j) => cues[j]?.estimated).length > speech.length / 2) {
+            markLeft();
+          } else {
+            rows = rows.map((row, i) => {
+              const at = i - run.from;
+              if (at < 0 || at >= range.length) return row;
+              const cue = cues[at];
+              return {
+                ...row,
+                targetText: cue.targetText,
+                fit: cue.fit,
+                estimated: cue.estimated,
+                flag: row.flag === 'zero-length' ? row.flag : cue.flag,
+              };
+            });
+            spread += 1;
+          }
+        } catch (err) {
+          if (controller.signal.aborted) break;
+          console.warn('Spreading by meaning failed; the passage stays where it was:', err);
+          markLeft();
+        }
+        setDraft(rows);
+      }
+    } finally {
+      abortRef.current = null;
+      setProgress(null);
+    }
+    const parts = [
+      spread && `${spread} ${spread === 1 ? 'passage that sat' : 'passages that sat'} in one cue ${spread === 1 ? 'was' : 'were'} spread over the cues ${spread === 1 ? 'it says' : 'they say'}.`,
+      left && `${left} could not be spread by meaning, so ${left === 1 ? 'it stays' : 'they stay'} in one cue (marked Not spread).`,
+      controller.signal.aborted && 'Stopped: passages not yet spread are left as they were.',
+    ].filter(Boolean);
+    if (parts.length) setNotice((before) => [before, ...parts].filter(Boolean).join(' '));
+    // What is still stuck after this was tried once: Review's Spread all can try again.
+    setLeaveStuck(true);
   };
 
   // A paste into the box, or an opened file, only picks the split: nothing is
@@ -796,6 +880,33 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
               <p className="flex items-start gap-1.5 text-xs text-slate-300" role="status">
                 <Info className="w-3.5 h-3.5 shrink-0 mt-px text-slate-400" /> {notice}
               </p>
+            )}
+            {stuck.length > 0 && !leaveStuck && !isAligning && (
+              <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-amber-700/70 bg-amber-950/60 px-3 py-2 text-xs text-amber-300" role="status">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span className="flex-1 min-w-[12rem]">
+                  {stuck.length === 1
+                    ? `A passage still sits in one cue (cue ${stuck[0].cue + 1}), with ${stuckEmpty} empty ${stuckEmpty === 1 ? 'cue' : 'cues'} next to it.`
+                    : `${stuck.length} passages still sit in one cue each (cues ${stuck.map((run) => run.cue + 1).join(', ')}), with ${stuckEmpty} empty cues next to them.`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void spreadStuckPassages()}
+                  title="Place each passage over the cues it says, by meaning, each cue the words of its English. No word changes; one that can only be guessed stays as it is."
+                  className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[12px] font-semibold text-white cursor-default"
+                >
+                  <Rows3 className="w-3.5 h-3.5" />
+                  Spread {stuck.length === 1 ? 'it' : 'them'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLeaveStuck(true)}
+                  title="Keep them as they are. Review still shows them, with Spread all."
+                  className="h-7 px-2.5 rounded-lg border border-slate-600 text-[12px] font-medium text-slate-300 hover:bg-slate-700 hover:text-white cursor-default"
+                >
+                  Leave
+                </button>
+              </div>
             )}
             {coverage && !isAligning && (
               <CoverageRange key={`${coverage.firstCue}-${coverage.lastCue}`} coverage={coverage} cueCount={segments.length} onApply={(range) => void fit(range)} />

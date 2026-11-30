@@ -258,4 +258,7 @@ test('a cue holding the words of the empty cues after it is found in a project, 
   // Once spread, nothing is stuck.
   const spread = segments.map((seg, i) => ({ ...seg, textTarget: ['यह पहली बात है।', 'देखिए मन कैसे काम करता है।', 'यह दिन भर दौड़ता रहता है, रुकता नहीं।', 'नींद में भी यह बिल्कुल नहीं रुकता, लगातार चलता ही रहता है।', 'यह आख़िरी बात है।'][i] }));
   assert.deepEqual(stuckPassages(spread), []);
+  // A draft's lines (Paste script) are read instead of the cues' own when given.
+  const blank = segments.map((seg) => ({ ...seg, textTarget: '' }));
+  assert.deepEqual(stuckPassages(blank, targets), [{ from: 1, to: 4, cue: 1 }]);
 });

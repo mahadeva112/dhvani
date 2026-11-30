@@ -504,8 +504,8 @@ export const mapScriptToCues = (
  * passage pasted as one line and left in one cue. Each run is `{ from, to,
  * cue }` by index, `cue` the one that holds it; as findCollapsedCues.
  */
-export const stuckPassages = (segments: AudioSegment[]) =>
+export const stuckPassages = (segments: AudioSegment[], texts?: string[]) =>
   findCollapsedCues(
-    segments.map((seg) => String(seg.textTarget || seg.targetText || '')),
+    texts ?? segments.map((seg) => String(seg.textTarget || seg.targetText || '')),
     segments.map(speechWeight)
   );
