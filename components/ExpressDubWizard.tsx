@@ -168,6 +168,7 @@ import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, Expressi
 import { tagsInLine, type ExpressionLine } from '../services/expressionPrep';
 import { placeOf, withCut, withLinePlaces, withLineRate, withLineRates, withPartStart, withPauseSkip } from '../services/linePlaces';
 import type { WordingRequest } from './TakesPanel';
+import type { ChangedVoice, RetakeVoiceProgress } from '../services/changedVoices';
 import { stripPauses } from '../server/lib/linePauses.js';
 import type { RateBasis, VoiceRateState } from '../services/voiceRate';
 import { VoiceRateCard } from './VoiceRateCard';
@@ -609,13 +610,14 @@ interface ExpressDubWizardProps {
   /** Drops a line's takes but Sync's own and the one in the dub. */
   onClearSyncTakes?: (key: string) => void;
   /** The voice a speaker was changed into by the voice changer, while their retakes are changed into it; null otherwise. */
-  changedVoiceOf?: (speaker: string) => { voiceId: string; name: string } | null;
+  changedVoiceOf?: (speaker: string) => ChangedVoice | null;
   /** Puts one take of a line through the voice changer into its speaker's changed voice. */
   onChangeSyncTakeVoice?: (key: string, takeId: string) => void;
   /** Stops changing a speaker's retakes into their changed voice. */
   onForgetChangedVoice?: (speaker: string) => void;
   /** The line whose takes are being voiced. */
   syncTakesBusy?: string | null;
+  retakeProgress?: RetakeVoiceProgress;
   onUpdateSegment: (id: string | number, updates: Partial<AudioSegment>) => void;
   /** Replaces every segment in one write, for changes that touch many cues. */
   onReplaceSegments: (segments: AudioSegment[]) => void;
@@ -791,6 +793,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onChangeSyncTakeVoice,
   onForgetChangedVoice,
   syncTakesBusy = null,
+  retakeProgress,
   onUpdateSegment,
   onReplaceSegments,
   onPlaySegmentSolo,
@@ -4853,6 +4856,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 const listed = takesOf(activeJob.syncTakes, line, takesBase.units[n]);
                 const lineTakes = copyPart?.audio ? { ...listed, active: listed.takes.find((t) => t.bankStart === copyPart.audio!.bankStart)?.id ?? '' } : listed;
                 const playedLine = copyPart ? partLine(line, copyPart) : line;
+                const changedVoice = changedVoiceOf?.(line.speaker);
+                const sourceId = changedVoice?.over;
+                const dubVoiceName = sourceId && (
+                  availableVoices.find(v => v.voice_id === sourceId)?.name ||
+                  POPULAR_ELEVENLABS_VOICES.find(v => v.id === sourceId)?.name || sourceId
+                );
+                const retakeStage = retakeProgress?.key === unit.key && retakeProgress.bankId === takesBank.bankId &&
+                  retakeProgress.targetId === changedVoice?.voiceId ? retakeProgress.stage : undefined;
                 // The lines a continuous retake reads with this one, as the retake window shows them.
                 const near = readNeighbours(takesBase.units, n, multiSpeaker);
                 const aroundLine = (j: number | null) =>
@@ -4898,7 +4909,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     voiceTags={takesVoiceTags}
                     pro={Boolean(inWindow?.pro)}
                     language={targetLanguage}
-                    changedVoice={changedVoiceOf?.(line.speaker) ?? null}
+                    changedVoice={changedVoice}
+                    dubVoiceName={dubVoiceName}
+                    retakeStage={retakeStage}
                     onChangeVoice={onChangeSyncTakeVoice && ((takeId) => onChangeSyncTakeVoice(unit.key, takeId))}
                     onForgetChangedVoice={onForgetChangedVoice && (() => onForgetChangedVoice(line.speaker))}
                     onAlignWords={
