@@ -272,6 +272,7 @@ import {
   voiceChangeTakes,
   type ChangedVoice,
   type ChangedVoices,
+  type RetakeVoiceProgress,
   type LineProgress,
   type SpeakerVoices,
   type VoiceChangeSettings,
@@ -817,6 +818,7 @@ export default function App() {
   const [unreadableProjects, setUnreadableProjects] = useState<string[]>([]);
   /** The synced line whose takes are being voiced (one at a time). */
   const [syncTakesBusy, setSyncTakesBusy] = useState<{ jobId: string; key: string } | null>(null);
+  const [retakeProgress, setRetakeProgress] = useState<Record<string, RetakeVoiceProgress | undefined>>({});
   // Sync again asked for on a dub with unlocked hand edits: waits for the user to lock them or let them go.
   const [syncGuard, setSyncGuard] = useState<(SyncAgainGuardState & { jobId: string; options: SyncOptions }) | null>(null);
   // Sync from scratch asked for: waits for the user to confirm what it drops.
@@ -3960,6 +3962,13 @@ export default function App() {
     // The script keeps the words alone: no pause marks, and no tags typed for the voice.
     const words = spoken ? stripTags(stripPauses(spoken)) : resaid ? stripTags(stripPauses(resaid)) : unit.text;
     const typedTags = Boolean((spoken && tagsOf(spoken).length > 0) || (say && tagsOf(say).length > 0));
+    const changedVoice = changedVoiceOf(job, line.speaker);
+    const showStage = (stage: RetakeVoiceProgress['stage'], bankId = bank.bankId) => {
+      if (changedVoice) setRetakeProgress(previous => ({
+        ...previous, [job.id]: { key: unit.key, bankId, targetId: changedVoice.voiceId, stage },
+      }));
+    };
+    showStage('dubbing');
     setSyncTakesBusy({ jobId: job.id, key: unit.key });
     const controller = new AbortController();
     try {
@@ -4033,10 +4042,10 @@ export default function App() {
         { apiKey: elApiKey, signal: controller.signal }
       );
       // A speaker changed into another voice gets the takes in it too, each at its own length.
-      const changedVoice = changedVoiceOf(job, line.speaker);
       let voicedTakes = result;
       let voiceError: unknown = null;
       if (changedVoice) {
+        showStage('changing');
         try {
           const changed = await voiceChangeTakes(
             { bank: { ...bank, bankId: result.bankId }, bankBlob: result.bankBlob, takes: result.takes, voice: changedVoice },
@@ -4070,6 +4079,10 @@ export default function App() {
         syncTakes: voiced.syncTakes,
         ...put?.updates,
       });
+      if (changedVoice) {
+        const allChanged = added.length > 0 && added.every(take => takeIsIn(take, changedVoice));
+        showStage(allChanged ? 'ready' : 'changeIncomplete', voicedTakes.bankId);
+      }
       if (put) {
         scheduleSyncEditRender(job.id, put.render, 0);
         if (!put.placed) void placeUsedTake({ ...voiced, ...put.updates }, unit.key, added[0].id, now);
@@ -4082,8 +4095,12 @@ export default function App() {
         });
       }
     } catch (err: any) {
-      if (controller.signal.aborted || err?.code === 'cancelled') return;
+      if (controller.signal.aborted || err?.code === 'cancelled') {
+        setRetakeProgress(previous => ({ ...previous, [job.id]: undefined }));
+        return;
+      }
       console.error('Takes error:', err);
+      showStage('dubFailed');
       reportError(err, { title: 'The takes could not be voiced', safe: 'The takes this line already had are kept.' });
     } finally {
       setSyncTakesBusy((busy) => (busy?.jobId === job.id ? null : busy));
@@ -5885,6 +5902,7 @@ export default function App() {
           onChangeSyncTakeVoice={handleChangeTakeVoice}
           onForgetChangedVoice={handleForgetChangedVoice}
           syncTakesBusy={activeJob && syncTakesBusy?.jobId === activeJob.id ? syncTakesBusy.key : null}
+          retakeProgress={activeJob ? retakeProgress[activeJob.id] : undefined}
           onUpdateSegment={handleUpdateSegment}
           onReplaceSegments={handleReplaceSegments}
           onApplyTranscriptSegments={handleApplyTranscriptSegments}

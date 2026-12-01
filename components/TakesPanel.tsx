@@ -11,6 +11,7 @@ import { usePhoneticTyping } from './review/usePhoneticTyping';
 import { getIndicLanguageConfig } from '../services/indicTransliteration';
 import type { TakeWord } from '../services/takeRange';
 import { takeIsIn } from '../services/voiceChangeService';
+import type { RetakeVoiceProgress } from '../services/changedVoices';
 import { readRetakePlacement, writeRetakePlacement } from '../services/retakePlacement';
 import {
   phraseLine,
@@ -206,6 +207,8 @@ export const TakesPanel: React.FC<{
   onAlignWords?: () => Promise<TakeWord[]>;
   /** The voice the voice changer changed this line's speaker into: new takes come back in it. */
   changedVoice?: { voiceId: string; name: string } | null;
+  dubVoiceName?: string;
+  retakeStage?: RetakeVoiceProgress['stage'];
   /** Puts a take through the voice changer into `changedVoice`, as a new take; the one in the dub is replaced where it is. */
   onChangeVoice?: (takeId: string) => void;
   /** Stops changing this speaker's takes into `changedVoice`. */
@@ -241,6 +244,8 @@ export const TakesPanel: React.FC<{
   language = '',
   onAlignWords,
   changedVoice = null,
+  dubVoiceName,
+  retakeStage,
   onChangeVoice,
   onForgetChangedVoice,
 }) => {
@@ -527,6 +532,14 @@ export const TakesPanel: React.FC<{
   useEffect(() => setConfirmClear(false), [unit.key, clearable]);
 
   const sectionLabel = 'text-[10.5px] uppercase tracking-wide font-semibold text-slate-500';
+  const retakeStatus = retakeStage ? {
+    dubbing: 'Step 1 of 2 · Dubbing…',
+    changing: 'Step 2 of 2 · Changing voice…',
+    ready: 'Final take ready',
+    dubFailed: 'Dubbing failed',
+    changeIncomplete: 'Voice change incomplete · check the takes below',
+  }[retakeStage] : 'Automatic';
+  const busyLabel = retakeStage === 'changing' ? 'Changing voice…' : 'Voicing takes…';
 
   return (
     <section
@@ -952,6 +965,30 @@ export const TakesPanel: React.FC<{
         {continuous && <span className="ml-1 text-[11px] text-slate-500">with {aroundNames} · same speaker</span>}
       </div>
 
+      {changedVoice && (
+        <div className="rounded-lg border border-indigo-400/35 bg-indigo-500/10 px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <span className="text-xs font-semibold text-indigo-100">Two-step retake</span>
+            <span role="status" className="text-[11.5px] text-slate-300">{retakeStatus}</span>
+          </div>
+          <ol className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px] text-slate-200">
+            {[
+              { label: 'Dub in', voice: dubVoiceName || 'original voice', active: retakeStage === 'dubbing',
+                done: retakeStage === 'changing' || retakeStage === 'changeIncomplete' || retakeStage === 'ready' },
+              { label: 'Change to', voice: changedVoice.name, active: retakeStage === 'changing', done: retakeStage === 'ready' },
+            ].map(({ label, voice, active, done }, i) => (
+              <li key={label} aria-current={active ? 'step' : undefined} className="flex min-w-0 items-center gap-1.5">
+                {i === 1 && <span aria-hidden="true" className="mr-1 text-slate-500">→</span>}
+                <span aria-hidden="true" className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11px] font-semibold ${active ? 'bg-indigo-500 text-white' : 'bg-indigo-400/15 text-indigo-200'}`}>
+                  {done ? <Check className="h-3.5 w-3.5" /> : i + 1}
+                </span>
+                <span className="min-w-0 break-words">{label} <strong className="font-semibold">{voice}</strong></span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         {some && pick ? (
           <>
@@ -972,7 +1009,7 @@ export const TakesPanel: React.FC<{
             >
               {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mic className="w-3.5 h-3.5" />}
               {busy
-                ? 'Voicing takes…'
+                ? busyLabel
                 : resay
                   ? `Retake “${short(saySaid || sayMarked)}” in place of the picked words · ${takeCount} take${takeCount === 1 ? '' : 's'} · ${chars.toLocaleString()} chars`
                   : `Retake “${short(some.words)}” only · ${takeCount} take${takeCount === 1 ? '' : 's'} · ${chars.toLocaleString()} chars`}
@@ -1005,9 +1042,7 @@ export const TakesPanel: React.FC<{
           >
             {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mic className="w-3.5 h-3.5" />}
             {busy
-              ? changedVoice
-                ? `Voicing, then into ${short(changedVoice.name, 18)}…`
-                : 'Voicing takes…'
+              ? busyLabel
               : `Retake line ${String(lineNumber).padStart(2, '0')}${reworded ? (said === unit.text.trim() ? ' with your tags' : ' in your words') : ''} · ${continuous ? ` · read ${aroundRange}` : ''} · ${takeCount} take${takeCount === 1 ? '' : 's'} · ${(((reworded ? billed : unit.text.length) + aroundChars) * takeCount).toLocaleString()} chars`}
           </button>
         )}

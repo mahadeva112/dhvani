@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.39',
+    changes: [
+      'Retake shows both saved voices and which step is running. One click dubs the selected line in its original dubbing voice, then switches the new take to the saved second voice.',
+    ],
+  },
+  {
     version: '1.5.38',
     changes: [
       "Review: a new Tags button opens a window with every line's pace (Slow, Natural, Brisk), delivery tags and the pause after it, worked out from the original's timing. It is off until you turn it on for a project (in the window or in Dub settings); then the voice reads each line at the speaker's pace with their pause. Change a line's pace or pause with the two small chips after its words. The words never change, and the script and subtitles get no tags. Needs Eleven v3 or v4.",

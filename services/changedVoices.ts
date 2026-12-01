@@ -24,6 +24,14 @@ export interface ChangedVoice {
 
 export type ChangedVoices = Record<string, ChangedVoice>;
 
+/** Progress of a retake through its speaker's saved pair of voices. */
+export interface RetakeVoiceProgress {
+  key: string;
+  bankId: string;
+  targetId: string;
+  stage: 'dubbing' | 'changing' | 'ready' | 'dubFailed' | 'changeIncomplete';
+}
+
 /** Whether a take is in `voice`: changed into it by the voice changer. */
 export const takeIsIn = (take: SyncTake | undefined, voice: Pick<ChangedVoice, 'voiceId' | 'name'>) =>
   Boolean(take && (take.voiceId ? take.voiceId === voice.voiceId : take.voice === voice.name));
