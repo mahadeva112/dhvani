@@ -111,6 +111,9 @@ export interface ReviewWaveformPlayerProps {
   docked?: boolean;
   /** At the end of the bar, before the Timeline switch (Review's Show video). */
   barEnd?: React.ReactNode;
+  /** Loop the current cue, when another control (Review's video) shares it; else the player keeps its own. */
+  loop?: boolean;
+  onLoopChange?: (on: boolean) => void;
 }
 
 /** What the timeline shows besides the lines, toggled from its top bar: pause ticks, every line's fit, numbers. */
@@ -283,6 +286,8 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   timelineOptional = false,
   docked = false,
   barEnd,
+  loop: loopProp,
+  onLoopChange,
 }) => {
   const [timelineOn, setTimelineOn] = useState(readTimelineOn);
   /** The lanes and their bar show; hidden, not unmounted, so their canvases keep drawing when they come back. */
@@ -399,7 +404,13 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   };
   useEffect(() => stopGlide, []);
   const [follow, setFollow] = useState(true);
-  const [loop, setLoop] = useState(false);
+  const [ownLoop, setOwnLoop] = useState(false);
+  const loop = loopProp ?? ownLoop;
+  const setLoop = (next: boolean | ((on: boolean) => boolean)) => {
+    const on = typeof next === 'function' ? next(loop) : next;
+    if (onLoopChange) onLoopChange(on);
+    else setOwnLoop(on);
+  };
   const [showHelp, setShowHelp] = useState(false);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [showMini, setShowMini] = useState(false);

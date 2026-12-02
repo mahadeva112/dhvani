@@ -120,7 +120,7 @@ import { useProjectReviewVideo } from './ReviewVideoPanel';
 import { Select, languageOptions } from './Select';
 import { getReviewVideo } from '../services/storageService';
 import { ReviewVideoFloat, reserveReviewWindow } from './ReviewVideoFloat';
-import { ReviewVideoDock } from './review/ReviewVideoDock';
+import { ReviewVideoDock, type ReviewDockLine } from './review/ReviewVideoDock';
 import { useLiveTime } from './useLiveTime';
 import { TrackStrip } from './TrackStrip';
 import type { MixerLevels, MixerTrack, TrackLevel } from './useTrackMixer';
@@ -1426,6 +1426,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       return true;
     }
   });
+  /** Loop the current cue: one switch for the player at the bottom and the video's controls. */
+  const [reviewLoop, setReviewLoop] = useState(false);
   const dockReviewVideo = (on: boolean) => {
     setReviewVideoDocked(on);
     try {
@@ -3804,6 +3806,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             targetLanguage={targetLanguage}
             playbackRate={playbackRate}
             onPlaybackRateChange={onPlaybackRateChange}
+            loop={reviewLoop}
+            onLoopChange={setReviewLoop}
             sensitivity={analysisSensitivity}
             onSensitivityChange={onSensitivityChange}
             onDragCut={!hearingDub && !awaitingScript ? cueEditing.dragCut : undefined}
@@ -4865,6 +4869,28 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 isPlaying={isPlaying}
                 getLiveTime={getSourceLiveTime}
                 playbackRate={playbackRate}
+                duration={duration || activeJob?.audioBuffer?.duration || 0}
+                lines={segments.map((seg): ReviewDockLine => {
+                  const text = getTargetText(seg);
+                  const pace = text.trim() ? cuePace(seg, text) : null;
+                  return {
+                    id: String(seg.id),
+                    start: seg.startTime,
+                    end: seg.endTime,
+                    text,
+                    source: getSourceText(seg),
+                    fit: pace && {
+                      label: pace.label,
+                      tone: pace.level === 'fast' ? 'long' : pace.level === 'tight' ? 'tight' : pace.endsEarly ? 'short' : 'ok',
+                    },
+                  };
+                })}
+                onSeek={seekSource}
+                onTogglePlay={onTogglePlay}
+                loop={reviewLoop}
+                onLoopChange={setReviewLoop}
+                onPlaybackRateChange={onPlaybackRateChange}
+                track={hasDubAudio ? { dub: hearingDub, onChange: (dub) => switchTrack(dub ? 'synth' : 'source', { play: isPlaying }) } : null}
                 onHide={() => dockReviewVideo(false)}
                 onReplace={() => reviewVideo.pick()}
               />
