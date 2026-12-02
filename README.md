@@ -425,7 +425,9 @@ and the original ElevenLabs timings stay untouched on the source track.
    **Fast** uses the transcript context and your saved style, and **Full** runs the most thorough
    checks. Click **Translate to [language]** to generate the script. Fast shows a preview as
    batches finish on longer transcripts.
-4. **Review and edit** the cues in step 2. Use the phonetic keyboard for Indic scripts.
+4. **Review and edit** the cues in step 2. Open **Script & translation** to choose a mode and
+   re-translate the transcript, or use **Paste script** to align your own script. Use the
+   phonetic keyboard for Indic scripts.
 5. **Export** from the SRT dialog: choose the translated or the original track, `.srt` or `.vtt`, and
    a formatting preset. The dialog marks the export "Exact ElevenLabs timings" when every cue edge
    is a measured word.

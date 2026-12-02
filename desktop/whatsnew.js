@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.45',
+    changes: [
+      'In Review, open Script & translation to pick Natural, Fast or Full and re-translate to the selected language. Natural is selected first. Paste script opens your script alignment editor.',
+    ],
+  },
+  {
     version: '1.5.44',
     changes: [
       'Video edit opens with a compact timeline. Use View to show text overlays, sync links, the speaker overview, the script or clip details. Dhvani remembers your choices.',

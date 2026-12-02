@@ -16,6 +16,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Review translation popup.** In **Script & translation**, pick Natural, Fast or Full and use
+  **Re-translate to [language]**. Natural is selected by default for each project. Use
+  **Paste script** to open the script alignment editor.
 - **Translation mode.** Select Natural, Fast or Full and start it with **Translate to
   [language]**. Natural is selected by default when the transcript is ready.
 - **Fast translation.** Use transcript context and the saved translation style to write whole

@@ -34,7 +34,6 @@ import {
   ChevronsUp,
   Share2,
   
-  ClipboardPaste,
   AudioWaveform,
   ShieldCheck,
   ArrowLeftRight,
@@ -42,7 +41,6 @@ import {
   Pencil,
   FileText,
   Video,
-  Zap,
   Ear,
   FileOutput,
   Users,
@@ -61,6 +59,7 @@ import type { SpeakerSlip } from '../services/speakers';
 import { SpeakerBar, SpeakerStrip, CueSelectionBar, SpeakerPicker, SpeakerCueNotes, SpeakerChip, CastCard, MixPeakChoice, StemDownloads, mixWarnings, speakerShortName } from './SpeakerPanel';
 import { retranslateCues, translationFraction, type RetranslateProgress } from '../services/subtitleService';
 import { TargetScriptChoice } from './TargetScriptChoice';
+import type { TranslationMode } from './TranslationModeSelect';
 import { scrollWithin } from './scrollWithin';
 import type { TranscriptExportResult, TranscriptFormat } from './TranscriptExportMenu';
 import {
@@ -108,6 +107,7 @@ import { GrammarCheckButton, GrammarPanel, type GrammarScope } from './review/Gr
 import { PaceChips, TagsButton, TagsWindowBody, type PaceView } from './review/PaceTags';
 import { ReviewKeysHints, ReviewViewMenu, ShowLinesMenu, ToolCount, ToolDot, ToolTip, toolIcon } from './review/ReviewMenus';
 import { CenteredPanel } from './CenteredPanel';
+import { ReviewTranslationPanel } from './review/ReviewTranslationPanel';
 import { checkGrammar as checkGrammarLines, type GrammarFix, type GrammarState } from '../services/grammarCheck';
 import { guessMissingMarks, needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/pauseMarks';
 import { VoiceSelectorCard, SelectedVoiceSummary, POPULAR_ELEVENLABS_VOICES, VoiceEngine } from './VoiceSelectorCard';
@@ -873,8 +873,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [playingSegmentId, setPlayingSegmentId] = useState<string | number | null>(null);
   const [showApiKeyInput, setShowApiKeyInput] = useState(false);
   const [isLocalPromptModalOpen, setIsLocalPromptModalOpen] = useState(false);
-  /** Which Review button the running re-translation came from, for its spinner. */
-  const [retranslateWay, setRetranslateWay] = useState<'full' | 'fast' | 'natural'>('full');
 
   // Pro Review Suite Mode & Controls
   const [reviewMode, setReviewMode] = useState<ReviewMode>('table');
@@ -1413,11 +1411,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const awaitingScript = activeJob?.targetSource === 'pending';
   const scriptIsCustom = activeJob?.targetSource === 'custom';
 
-  /**
-   * Review's Re-translate, Fast re-translate and Natural share the project prompt.
-   */
-  const retranslateFromReview = ({ fast = false, natural = false }: { fast?: boolean; natural?: boolean } = {}) => {
-    if (!onRetranslateSegments) return;
+  const retranslateFromReview = (mode: TranslationMode) => {
+    if (!onRetranslateSegments || isTranslatingLanguage || segments.length === 0) return;
     if (
       scriptIsCustom &&
       !window.confirm(
@@ -1426,12 +1421,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     ) {
       return;
     }
-    setRetranslateWay(natural ? 'natural' : fast ? 'fast' : 'full');
-    onRetranslateSegments(customPrompt || '', { fast, natural })
-      .catch(() => {
-        // The failure is shown in the job's warning banner.
-      })
-      .finally(() => setRetranslateWay('full'));
+    setReviewWindow(null);
+    void onRetranslateSegments(customPrompt || '', { fast: mode === 'fast', natural: mode === 'natural' }).catch(() => {
+      // The failure is shown in the job's warning banner.
+    });
   };
 
   /*
@@ -3603,127 +3596,29 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               return stepHeaderSlot ? createPortal(setup, stepHeaderSlot) : <div className="flex flex-wrap items-center gap-2">{setup}</div>;
             })()}
 
-          <CenteredPanel open={reviewWindow === 'translation'} onClose={() => setReviewWindow(null)} label="Script and translation" className="max-w-[28rem] p-5">
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <h2 className="text-[16px] font-semibold text-slate-100 flex-1">Script &amp; translation</h2>
-              <span
-                className={`text-[12px] font-medium px-2 py-0.5 rounded-full ${scriptIsCustom ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}
-                title={
-                  scriptIsCustom
-                    ? 'The cues hold the script you pasted, aligned to the transcript. It was not translated.'
-                    : 'The cues hold the automatic translation of the transcript.'
-                }
-              >
-                {scriptIsCustom ? 'Your script' : 'Automatic'}
-              </span>
-              <button type="button" onClick={() => setReviewWindow(null)} className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default" aria-label="Close">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-950/60 border border-edge">
-              <span className="w-8 h-8 rounded-lg bg-indigo-500/15 text-indigo-300 flex items-center justify-center shrink-0">
-                <SlidersHorizontal className="w-4 h-4" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[14px] font-semibold text-slate-100 truncate">{promptStyleName(promptPresetId || DEFAULT_PROMPT_PRESET_ID)}</span>
-                <span className="block text-[12.5px] text-slate-400">Translation style</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setReviewWindow(null);
-                  if (onOpenPromptModal) onOpenPromptModal();
-                  else setIsLocalPromptModalOpen(true);
-                }}
-                className="px-2.5 py-1 rounded-lg border border-edge bg-slate-900 hover:bg-slate-800 text-[12.5px] font-medium text-slate-200 cursor-default"
-              >
-                Change
-              </button>
-            </div>
-            <div className="flex items-center gap-2 mt-3">
-              <label htmlFor="express-step2-lang-select" className="text-[13px] text-slate-400 shrink-0">
-                Dub into
-              </label>
-              <Select
-                id="express-step2-lang-select"
-                value={targetLanguage}
-                onChange={onTargetLanguageChange}
-                className="flex-1"
-                rememberAs="dub-language"
-                options={languageOptions(languages)}
-              />
-            </div>
-            {isTranslatingLanguage && onCancelTranslation && (
-              <button
-                type="button"
-                onClick={onCancelTranslation}
-                className={`${railButton} h-9 text-[13px] w-full mt-3`}
-                title="Stop the translation. Nothing it did is applied."
-              >
-                <X className="w-3.5 h-3.5" /> Cancel translation
-              </button>
-            )}
-            <div className="grid grid-cols-2 gap-2 mt-3">
-              {onRetranslateSegments && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReviewWindow(null);
-                    retranslateFromReview();
-                  }}
-                  disabled={isTranslatingLanguage || segments.length === 0}
-                  className={`${railButton} h-9 text-[13px]`}
-                  title={scriptIsCustom ? 'Replace your script with an automatic translation of the transcript' : 'Translate every cue again with the current style'}
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isTranslatingLanguage && retranslateWay === 'full' ? 'animate-spin' : ''}`} />
-                  {isTranslatingLanguage && retranslateWay === 'full' ? 'Translating…' : 'Re-translate'}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setReviewWindow(null);
-                  setIsAlignModalOpen(true);
-                }}
-                disabled={segments.length === 0}
-                className={`${railButton} h-9 text-[13px]`}
-                title="Paste your own translated script; each part is matched to the English cue it translates"
-              >
-                <ClipboardPaste className="w-3.5 h-3.5" />
-                Paste script
-              </button>
-              {onRetranslateSegments && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReviewWindow(null);
-                    retranslateFromReview({ fast: true });
-                  }}
-                  disabled={isTranslatingLanguage || segments.length === 0}
-                  className={`${railButton} h-9 text-[13px]`}
-                  title="Translate whole sentences using the transcript context and your translation style"
-                >
-                  {isTranslatingLanguage && retranslateWay === 'fast' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
-                  {isTranslatingLanguage && retranslateWay === 'fast' ? 'Fast translating…' : 'Fast re-translate'}
-                </button>
-              )}
-              {onRetranslateSegments && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReviewWindow(null);
-                    retranslateFromReview({ natural: true });
-                  }}
-                  disabled={isTranslatingLanguage || segments.length === 0}
-                  className={`${railButton} h-9 text-[13px]`}
-                  title={`Translate again sentence by sentence, the way ${targetLanguage} is spoken, then cut each sentence back onto its cues`}
-                >
-                  {isTranslatingLanguage && retranslateWay === 'natural' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Languages className="w-3.5 h-3.5" />}
-                  {isTranslatingLanguage && retranslateWay === 'natural' ? 'Natural translating…' : 'Natural'}
-                </button>
-              )}
-            </div>
-          </CenteredPanel>
+          <ReviewTranslationPanel
+            key={activeJob?.id}
+            open={reviewWindow === 'translation'}
+            onClose={() => setReviewWindow(null)}
+            scriptIsCustom={scriptIsCustom}
+            translationStyleName={promptStyleName(promptPresetId || DEFAULT_PROMPT_PRESET_ID)}
+            onChangeStyle={() => {
+              setReviewWindow(null);
+              if (onOpenPromptModal) onOpenPromptModal();
+              else setIsLocalPromptModalOpen(true);
+            }}
+            targetLanguage={targetLanguage}
+            languages={languages}
+            onTargetLanguageChange={onTargetLanguageChange}
+            hasSegments={segments.length > 0}
+            isTranslating={Boolean(isTranslatingLanguage)}
+            onCancelTranslation={onCancelTranslation}
+            onRetranslate={onRetranslateSegments ? retranslateFromReview : undefined}
+            onPasteScript={() => {
+              setReviewWindow(null);
+              setIsAlignModalOpen(true);
+            }}
+          />
 
 
           {/* Interactive Audio Waveform & Pro Audition Player */}
