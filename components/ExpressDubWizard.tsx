@@ -120,7 +120,7 @@ import { useProjectReviewVideo } from './ReviewVideoPanel';
 import { Select, languageOptions } from './Select';
 import { getReviewVideo } from '../services/storageService';
 import { ReviewVideoFloat, reserveReviewWindow } from './ReviewVideoFloat';
-import { ReviewVideoDock } from './review/ReviewVideoDock';
+import { ReviewVideoDock, type ReviewDockLine } from './review/ReviewVideoDock';
 import { useLiveTime } from './useLiveTime';
 import { TrackStrip } from './TrackStrip';
 import type { MixerLevels, MixerTrack, TrackLevel } from './useTrackMixer';
@@ -1426,6 +1426,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       return true;
     }
   });
+  /** Loop the current cue: one switch for the player at the bottom and the video's controls. */
+  const [reviewLoop, setReviewLoop] = useState(false);
+  /** The end of the list toolbar: Split, Undo, History and the Timeline switch come here while the video holds play (Mock A, 2026-12-02). */
+  const [reviewToolsSlot, setReviewToolsSlot] = useState<HTMLDivElement | null>(null);
+  /** Review's video is docked beside the list: play, loop and the playing line are on it, not on the player. */
+  const reviewPlayOnVideo = activeStep === 2 && !awaitingScript && Boolean(reviewVideo.video && reviewVideoDocked);
   const dockReviewVideo = (on: boolean) => {
     setReviewVideoDocked(on);
     try {
@@ -3804,6 +3810,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             targetLanguage={targetLanguage}
             playbackRate={playbackRate}
             onPlaybackRateChange={onPlaybackRateChange}
+            loop={reviewLoop}
+            onLoopChange={setReviewLoop}
+            transportElsewhere={reviewPlayOnVideo}
+            toolsSlot={reviewPlayOnVideo ? reviewToolsSlot : null}
             sensitivity={analysisSensitivity}
             onSensitivityChange={onSensitivityChange}
             onDragCut={!hearingDub && !awaitingScript ? cueEditing.dragCut : undefined}
@@ -3891,7 +3901,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               ) : undefined
             }
             // Split, Undo and History in the player's top bar, not a bar of their own.
-            headerStart={!awaitingScript && !hearingDub ? <CueEditButtons editing={cueEditing} history={reviewUndo} /> : undefined}
+            headerStart={!awaitingScript && !hearingDub ? <CueEditButtons editing={cueEditing} history={reviewUndo} icons={reviewPlayOnVideo} /> : undefined}
             extraHints={!awaitingScript && !hearingDub ? REVIEW_EDIT_HINTS : undefined}
             // Who speaks when, as a thin line under the waveform; the rest of Speakers is in its window.
             speakerRow={
@@ -4043,7 +4053,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             style={
               {
                 // The list, the docked video beside it, and the Grammar panel while a check is open.
-                '--review-cols': ['minmax(0,1fr)', reviewVideo.video && reviewVideoDocked ? 'clamp(20rem,30vw,36rem)' : null, grammar ? 'clamp(21rem,18vw,25rem)' : null]
+                '--review-cols': ['minmax(0,1fr)', reviewVideo.video && reviewVideoDocked ? 'clamp(24rem,40vw,52rem)' : null, grammar ? 'clamp(21rem,18vw,25rem)' : null]
                   .filter(Boolean)
                   .join(' '),
               } as React.CSSProperties
@@ -4342,8 +4352,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       ) : null
                     }
                   />
+                  {/* Split, Undo, History and the Timeline switch, from the player, while the video holds play */}
+                  <div ref={setReviewToolsSlot} className="contents" />
                   {/* The list's keyboard shortcuts, behind a ? */}
-                  <ReviewKeysHints />
+                  <ReviewKeysHints playing={reviewPlayOnVideo} />
                 </div>
               </div>
 
@@ -4865,6 +4877,28 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 isPlaying={isPlaying}
                 getLiveTime={getSourceLiveTime}
                 playbackRate={playbackRate}
+                duration={duration || activeJob?.audioBuffer?.duration || 0}
+                lines={segments.map((seg): ReviewDockLine => {
+                  const text = getTargetText(seg);
+                  const pace = text.trim() ? cuePace(seg, text) : null;
+                  return {
+                    id: String(seg.id),
+                    start: seg.startTime,
+                    end: seg.endTime,
+                    text,
+                    source: getSourceText(seg),
+                    fit: pace && {
+                      label: pace.label,
+                      tone: pace.level === 'fast' ? 'long' : pace.level === 'tight' ? 'tight' : pace.endsEarly ? 'short' : 'ok',
+                    },
+                  };
+                })}
+                onSeek={seekSource}
+                onTogglePlay={onTogglePlay}
+                loop={reviewLoop}
+                onLoopChange={setReviewLoop}
+                onPlaybackRateChange={onPlaybackRateChange}
+                track={hasDubAudio ? { dub: hearingDub, onChange: (dub) => switchTrack(dub ? 'synth' : 'source', { play: isPlaying }) } : null}
                 onHide={() => dockReviewVideo(false)}
                 onReplace={() => reviewVideo.pick()}
               />

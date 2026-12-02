@@ -228,8 +228,21 @@ const REVIEW_KEYS: { group: string; keys: [string[], string][] }[] = [
  * Review's ? (2026-11-29): the list's keyboard shortcuts, kept out of the rows
  * until asked for (the user didn't want them drawn between the cues).
  */
-export function ReviewKeysHints() {
+/** Playing, for the ? when the video holds the play buttons and the player's own bar is gone. */
+const PLAY_KEYS: { group: string; keys: [string[], string][] } = {
+  group: 'Playing',
+  keys: [
+    [['Space'], 'Play or pause'],
+    [['←', '→'], '5 s back or forward'],
+    [[',', '.'], 'Previous or next cue'],
+    [['L'], 'Loop the cue'],
+    [['S'], 'Split the cue at the playhead'],
+  ],
+};
+
+export function ReviewKeysHints({ playing = false }: { /** Add the play keys: the player's own ? is not on screen. */ playing?: boolean }) {
   const [open, setOpen] = useState(false);
+  const groups = playing ? [PLAY_KEYS, ...REVIEW_KEYS] : REVIEW_KEYS;
   const ref = useAwayClose(open, () => setOpen(false));
   return (
     <div ref={ref} className="group relative">
@@ -239,7 +252,7 @@ export function ReviewKeysHints() {
       {!open && <ToolTip align="right" title="Keyboard shortcuts" />}
       {open && (
         <div role="dialog" aria-label="Keyboard shortcuts" className={`${menuPanel} right-0 w-[22rem] max-w-[calc(100vw-2rem)] p-3`}>
-          {REVIEW_KEYS.map(({ group, keys }, i) => (
+          {groups.map(({ group, keys }, i) => (
             <div key={group} className={i > 0 ? 'mt-2.5 pt-2.5 border-t border-edge' : ''}>
               <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">{group}</p>
               <div className="grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-1.5 text-[12px]">
@@ -259,7 +272,8 @@ export function ReviewKeysHints() {
             </div>
           ))}
           <p className="mt-2.5 pt-2.5 border-t border-edge text-[11px] leading-snug text-slate-500">
-            H works while you are not typing in a line; so do S (split) and M (join). The player has its own keys under its ? button.
+            H works while you are not typing in a line; so do S (split) and M (join).{' '}
+            {playing ? 'With the Timeline on, its bar has a ? for the mouse on the lanes.' : 'The player has its own keys under its ? button.'}
           </p>
         </div>
       )}
