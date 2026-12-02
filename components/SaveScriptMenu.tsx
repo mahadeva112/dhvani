@@ -27,6 +27,11 @@ interface SaveScriptMenuProps {
   removedCount?: number;
   /** A small "Script" button, for a row of buttons, in place of the full row. */
   compact?: boolean;
+  /** Opened from elsewhere, such as Review's More menu: no button of its own. */
+  open?: boolean;
+  onClose?: () => void;
+  /** Under the formats, such as a dub from before Sync. */
+  footer?: React.ReactNode;
 }
 
 /**
@@ -34,12 +39,26 @@ interface SaveScriptMenuProps {
  * middle of the screen, like Save the dub: every format the script saves as,
  * and, once synced, whether the text formats follow the dub.
  */
-export const SaveScriptMenu: React.FC<SaveScriptMenuProps> = ({ onSave, title, disabled, scope, onScopeChange, removedCount = 0, compact = false }) => {
-  const [open, setOpen] = useState(false);
+export const SaveScriptMenu: React.FC<SaveScriptMenuProps> = ({
+  onSave,
+  title,
+  disabled,
+  scope,
+  onScopeChange,
+  removedCount = 0,
+  compact = false,
+  open: openFromOutside,
+  onClose,
+  footer,
+}) => {
+  const [openHere, setOpenHere] = useState(false);
+  const outside = openFromOutside !== undefined;
+  const open = outside ? openFromOutside : openHere;
+  const setOpen = (next: boolean) => (outside ? !next && onClose?.() : setOpenHere(next));
 
   return (
     <>
-      {compact ? (
+      {outside ? null : compact ? (
         <button
           type="button"
           onClick={() => setOpen(true)}
@@ -132,6 +151,12 @@ export const SaveScriptMenu: React.FC<SaveScriptMenuProps> = ({ onSave, title, d
               </button>
             ))}
           </div>
+          {footer && (
+            <div className="flex flex-col gap-2 pt-3 border-t border-edge">
+              <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">A dub from before Sync</span>
+              {footer}
+            </div>
+          )}
         </div>
       </CenteredPanel>
     </>

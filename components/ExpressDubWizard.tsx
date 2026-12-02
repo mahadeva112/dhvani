@@ -185,7 +185,7 @@ import { runQa, useQaConfig } from '../services/qaService';
 import { useGlossaryTerms } from '../services/glossaryService';
 import { choicesFor, rememberChoice } from '../services/wordingChoices';
 import { useSignoff } from '../services/signoffService';
-import { ScriptTableView, saveScriptWord, type LinePacing } from './review/ScriptTableView';
+import { ScriptTableView, type LinePacing } from './review/ScriptTableView';
 import { findIndicLanguageConfig } from '../services/indicTransliteration';
 import { CueEditButtons, CueEditNotice, PickableWords, useCueEditing, useReviewUndoKeys, type ReviewUndo } from './review/CueEditBar';
 import { reviewHistoryLabels } from '../services/reviewHistory';
@@ -1212,29 +1212,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const getTargetText = (seg: AudioSegment) => seg.textTarget || seg.targetText || '';
   // The phonetic switch in Review's More menu names the dub's script; none where it has no phonetic typing.
   const phoneticName = findIndicLanguageConfig(targetLanguage)?.nativeName;
-  // The script as a Word file, from Review's More menu in the Cues and Script views.
-  const [savingWord, setSavingWord] = useState(false);
-  const [wordError, setWordError] = useState<string | null>(null);
-  const saveWordFile = async () => {
-    setSavingWord(true);
-    setWordError(null);
-    try {
-      await saveScriptWord({
-        segments,
-        sourceLanguage: activeJob.detectedLanguage || activeJob.sourceLanguage || sourceLanguage,
-        targetLanguage,
-        getSourceText,
-        getTargetText,
-        title: activeJob.file?.name,
-        fileStem: projectFileStem(activeJob),
-      });
-    } catch (err) {
-      console.warn('Saving the Word script failed:', err);
-      setWordError(`Couldn't save the Word file: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSavingWord(false);
-    }
-  };
+  // Save script…, from Review's More menu: the same window as the Dub step's Script button.
+  const [saveScriptOpen, setSaveScriptOpen] = useState(false);
 
   const formatSeconds = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -1564,6 +1543,16 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const syncRun = useSyncRun(dubRunning, syncProgress, syncWaitingFor ?? null, syncExpressionNote);
   // Leaving the Dub step or the project drops the result: it is for the moment after.
   const syncPage = useSyncPageView(dubRunning, activeJob?.id ?? null, hasSyncReport ? activeJob?.syncReport ?? null : null, activeStep === 3);
+  // Before the first dub the Dub step shows only Dub & sync's progress. Left empty, as when a dub stops
+  // before it is made, it hands back to Review; the pause covers the moment between the fit and the dub.
+  const emptyDubStep = activeStep === 3 && !hasSyncReport && !syncPage.show;
+  useEffect(() => {
+    if (!emptyDubStep) return;
+    const timer = window.setTimeout(() => setStepOverride(2), 1500);
+    return () => window.clearTimeout(timer);
+    // setStepOverride is the parent's step change, steady for this purpose.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [emptyDubStep]);
   /*
    * The second track is the synced dub once there is one (App picks the same
    * file), else a dub made before Dub and Sync were one step.
@@ -2687,14 +2676,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     }, 120);
     return () => window.clearTimeout(timer);
   }, [activeStep, openCueId]);
-
-  /** Unwaived QA findings, blocking ones first, for the review panel. */
-  const openFindings = useMemo(() => {
-    const waived = qaSignoff?.overrides || {};
-    return qaReport.findings
-      .filter((f) => !waived[f.id])
-      .sort((x, y) => Number(y.severity === 'block') - Number(x.severity === 'block') || x.cueNumber - y.cueNumber);
-  }, [qaReport.findings, qaSignoff]);
 
   const qaBlockingCount = useMemo(() => {
     const waived = qaSignoff?.overrides || {};
@@ -4187,8 +4168,36 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     estimate={<EstimateSwitch method={estimateMethod} onChange={changeEstimateMethod} />}
                     onOpenKeyboard={onOpenPhoneticKeyboard ? () => onOpenPhoneticKeyboard() : undefined}
                     phoneticName={phoneticName}
-                    onSaveWord={reviewMode !== 'qa' ? () => void saveWordFile() : undefined}
-                    savingWord={savingWord}
+                    onSaveScript={reviewMode !== 'qa' ? () => setSaveScriptOpen(true) : undefined}
+                  />
+                  <SaveScriptMenu
+                    open={saveScriptOpen}
+                    onClose={() => setSaveScriptOpen(false)}
+                    title={`${targetLanguage} script`}
+                    onSave={handleExportTargetScript}
+                    disabled={segments.length === 0}
+                    scope={syncedCues ? scriptScope : undefined}
+                    onScopeChange={setScriptScope}
+                    removedCount={removedCueIds.size}
+                    footer={
+                      !hasSyncReport && activeJob.synthesizedAudioUrl && (onDownloadWav || (multiSpeaker && activeJob.dubStems?.length && onDownloadStem)) ? (
+                        <>
+                          {onDownloadWav && (
+                            <button
+                              type="button"
+                              onClick={onDownloadWav}
+                              className={`${railButton} w-full`}
+                              title="The script read in one take, before its lines are placed on the original"
+                            >
+                              <Download className="w-3.5 h-3.5" /> Continuous read, not synced (WAV)
+                            </button>
+                          )}
+                          {multiSpeaker && activeJob.dubStems && activeJob.dubStems.length > 0 && onDownloadStem && (
+                            <StemDownloads stems={activeJob.dubStems} speakers={speakers} onDownload={onDownloadStem} />
+                          )}
+                        </>
+                      ) : null
+                    }
                   />
                   {/* The list's keyboard shortcuts, behind a ? */}
                   <ReviewKeysHints />
@@ -4197,14 +4206,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
 
 
-              {wordError && reviewMode !== 'qa' && (
-                <div role="alert" className="flex items-center gap-2 px-4 py-1.5 border-b border-edge text-[12px] text-rose-300">
-                  <span className="flex-1">{wordError}</span>
-                  <button type="button" onClick={() => setWordError(null)} aria-label="Dismiss" className="p-1 text-slate-500 hover:text-slate-200 cursor-default">
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              )}
 
               {/* Active view */}
               <div ref={scriptScrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
@@ -4650,11 +4651,22 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 {/* Expression's tags being heard, or just ready: here, not in the app bar, which has no room on a laptop. */}
                 {expressionPrep && <ExpressionPrepChip view={expressionPrep} />}
                 <span className="ml-auto flex items-center gap-3">
-                  <span className={`text-right leading-tight ${qaBlockingCount > 0 ? 'text-rose-300' : 'text-slate-400'}`}>
-                    {qaBlockingCount > 0
-                      ? `${qaBlockingCount} blocking ${qaBlockingCount === 1 ? 'issue' : 'issues'} open. You can still dub.`
-                      : 'QA clear. Ready to dub.'}
-                  </span>
+                  {qaBlockingCount > 0 && (
+                    <span className="text-right leading-tight text-rose-300">
+                      {`${qaBlockingCount} blocking ${qaBlockingCount === 1 ? 'issue' : 'issues'} open. You can still dub.`}
+                    </span>
+                  )}
+                  {/* Speakers sharing one voice, before the first dub: a short note that opens the Dub settings, where the cast is. */}
+                  {!isSyncing && !hasSyncReport && voiceWarn && (
+                    <button
+                      type="button"
+                      onClick={() => setDubSettingsOpen(true)}
+                      title="Some speakers share one voice, so they will sound alike. Click to give each their own."
+                      className="flex items-center gap-1 px-1 py-0.5 rounded-md text-[11.5px] text-amber-400 hover:text-amber-200 hover:bg-amber-400/10 cursor-default"
+                    >
+                      <AlertTriangle className="w-3 h-3" /> Same voice
+                    </button>
+                  )}
                   {/* Before the first dub: the settings, then Dub & sync, which starts the dub. Once dubbed, or while dubbing: on to the Dub step. */}
                   {!isSyncing && !hasSyncReport && dubSettingsButton}
                   <button
@@ -4777,7 +4789,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         const laneSpan = Math.max(sourceLength, syncedLength);
         const activeCue = segments.find((s) => s.id === activeSegmentId) || null;
         const activeCueIndex = activeCue ? segments.indexOf(activeCue) : -1;
-        const openIssues = openFindings.length;
         const blockedReason = dubBlockedReason;
         const runSync = startDub;
         // Changed lines only: no fit on top, as the lines held stay as they were placed.
@@ -4925,113 +4936,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             : undefined;
         const timingTakesUnit = timingTakesKey ? report?.units.find((unit) => unit.key === timingTakesKey) ?? null : null;
 
-        /** Before the first sync: how the lines are likely to sit, what is left to look at, and what the dub takes. */
-        const fitSummary = linePreview?.summary;
-        const readyRows: { key: string; dot: string; title: string; note: string | null; action: { label: string; go: () => void } | null }[] = [];
-        if (fitSummary)
-          readyRows.push({
-            key: 'long',
-            dot: fitSummary.long > 0 ? 'bg-rose-400' : 'bg-emerald-400',
-            title: fitSummary.long > 0 ? `${fitSummary.long} ${fitSummary.long === 1 ? 'line runs' : 'lines run'} long` : 'Every line should fit',
-            note: fitSummary.long > 0 ? `Longest +${fitSummary.maxOverflow.toFixed(1)} s. They are marked on the dub lane.` : 'Once Sync places it.',
-            action:
-              linesToFixCount > 0
-                ? {
-                    label: 'Fix',
-                    go: () => {
-                      setStepOverride(2);
-                      setReviewMode('table');
-                      setPacingFilter('fix');
-                    },
-                  }
-                : null,
-          });
-        readyRows.push({
-          key: 'qa',
-          dot: openIssues > 0 ? 'bg-amber-400' : 'bg-emerald-400',
-          title: openIssues > 0 ? `${openIssues} QA ${openIssues === 1 ? 'issue' : 'issues'} open` : 'No QA issues open',
-          note: openIssues > 0 ? "They don't stop the dub." : null,
-          action:
-            openIssues > 0
-              ? {
-                  label: 'Open',
-                  go: () => {
-                    setStepOverride(2);
-                    setReviewMode('qa');
-                  },
-                }
-              : null,
-        });
-        if (fitSummary?.lips && fitSummary.lips.total > 0)
-          readyRows.push({
-            key: 'lips',
-            dot: fitSummary.lips.matched < fitSummary.lips.total ? 'bg-amber-400' : 'bg-emerald-400',
-            title: `${fitSummary.lips.matched} / ${fitSummary.lips.total} lip closures matched`,
-            note: "Near where the original speaker's lips close.",
-            action: null,
-          });
-        const fitParts = fitSummary
-          ? [
-              { n: fitSummary.fits - fitSummary.short, label: 'fit', c: 'bg-emerald-400' },
-              { n: fitSummary.short, label: 'end early', c: 'bg-sky-400' },
-              { n: fitSummary.tight, label: 'tight', c: 'bg-amber-400' },
-              { n: fitSummary.long, label: 'too long', c: 'bg-rose-400' },
-            ].filter((part) => part.n > 0)
-          : [];
-        const readySummary = (
-          <>
-            {fitSummary ? (
-              <div
-                className="w-56 shrink-0"
-                title={[
-                  fitParts.map((part) => `${part.n} ${part.label}`).join(', '),
-                  `Estimated in Review: ${estimateBasis(linePreview!, rateBasis, expertBasis, mainPace?.lines)}.`,
-                  `${dubCharacterCount.toLocaleString()} characters · ${segments.length.toLocaleString()} cues · ${formatClock(sourceLength || totalLength)}`,
-                ].join('\n')}
-              >
-                <p className="flex items-baseline gap-1.5 text-[12.5px]">
-                  <span className="font-semibold text-slate-100">Likely to fit</span>
-                  {syncPreview.loading && <Loader2 className="w-3 h-3 text-slate-500 animate-spin self-center" aria-label="Updating" />}
-                  <span className="ml-auto font-mono tabular-nums text-slate-300">
-                    {fitSummary.fits + fitSummary.tight} / {fitSummary.lines}
-                  </span>
-                </p>
-                <div className="flex h-1.5 mt-1.5 gap-[2px] rounded overflow-hidden bg-slate-800" aria-hidden>
-                  {fitParts.map((part) => (
-                    <i key={part.c} className={`block h-full ${part.c}`} style={{ flex: part.n }} />
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <p className="flex items-center gap-2 text-xs text-slate-400" role="status">
-                {syncPreview.error ? (
-                  <span className="text-amber-300">The sync fit could not be worked out.</span>
-                ) : (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Timing each line against its source sentence…
-                  </>
-                )}
-              </p>
-            )}
-            <span aria-hidden className="hidden md:block w-px h-8 bg-edge" />
-            {readyRows.map((row) => (
-              <span key={row.key} title={row.note ?? undefined} className="flex items-center gap-2 text-[12.5px]">
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${row.dot}`} />
-                <span className="font-semibold text-slate-100 whitespace-nowrap">{row.title}</span>
-                {row.action && (
-                  <button
-                    type="button"
-                    onClick={row.action.go}
-                    className="h-6 px-2 rounded-md border border-slate-700 text-[11.5px] font-semibold text-slate-200 hover:bg-slate-800 cursor-default"
-                  >
-                    {row.action.label}
-                  </button>
-                )}
-              </span>
-            ))}
-          </>
-        );
-
         /** A dub from before Sync: the continuous read, and its speakers' tracks. */
         const legacySaves =
           legacyDub && (onDownloadWav || (multiSpeaker && activeJob.dubStems?.length && onDownloadStem)) ? (
@@ -5076,7 +4980,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         const syncPanel = (
           <SyncSettingsPanel
             variant="bar"
-            summary={readySummary}
             options={syncOptions}
             onOptionsChange={setSyncOptions}
             multiSpeaker={multiSpeaker}
@@ -5505,14 +5408,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             />
           )}
 
-          {/* Before the first sync: the Dub settings with Ready to dub under it, one window high. Once synced: what is left to act on, then voice and Sync side by side. */}
-          <div
-            className={`grid grid-cols-1 gap-4 ${
-              report
-                ? 'items-start'
-                : `items-stretch ${hasDub ? '' : 'xl:h-[calc(100vh-7rem)] xl:min-h-[600px]'}`
-            }`}
-          >
+          {/* Once synced: what is left to act on, then voice and Sync side by side. Before the first dub this step is only passed through on the way to the progress page. */}
+          <div className="grid grid-cols-1 gap-4 items-start">
             <div className="flex flex-col gap-4 min-w-0 min-h-0">
               {report && (
                 <SyncResultsPanel
@@ -5544,28 +5441,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   onKeepTake={onKeepOfferedTake}
                 />
               )}
-              {!report && (
-                <section
-                  aria-label="Not dubbed yet"
-                  className="flex-1 min-h-[16rem] flex flex-col items-center justify-center gap-3 px-6 py-8 text-center bg-slate-900/90 border border-edge rounded-2xl"
-                >
-                  <h2 className="text-[15px] font-semibold text-slate-100">{autoFitting ? 'Getting the dub ready…' : 'Not dubbed yet'}</h2>
-                  <p className="max-w-lg text-[12.5px] leading-relaxed text-slate-400">
-                    {(linePreview?.summary.lines ?? segments.length).toLocaleString()} lines · about {dubCharacterCount.toLocaleString()} ElevenLabs characters.
-                    The dub and its lanes show here once Dub &amp; sync is done.
-                  </p>
-                  <div className="flex flex-wrap justify-center gap-1.5 max-w-2xl">
-                    {dubChips.map(([name, value]) => (
-                      <span key={name} className="inline-flex items-center gap-1.5 h-6 px-2 rounded-md bg-slate-800/70 text-[11.5px] max-w-full">
-                        <span className="text-slate-500">{name}</span>
-                        <span className="text-slate-200 font-medium truncate">{value}</span>
-                      </span>
-                    ))}
-                  </div>
-                  {voiceWarn && <p className="max-w-lg text-[12px] text-amber-300">Some speakers share one voice, so they will sound alike. Give each their own in Dub settings, beside Dub &amp; sync.</p>}
-                </section>
-              )}
-              {!report && syncPanel}
+              {!report && <p className="py-16 text-center text-[13px] text-slate-400">Starting the dub…</p>}
             </div>
 
             {/* Voice, once synced: a window from the Voice button on the player's row. Before the first sync it is on the Dub settings card. */}

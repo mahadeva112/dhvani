@@ -288,8 +288,8 @@ export function ReviewViewMenu(props: {
   /** The dub language's own name, for the phonetic typing switch; none hides the switch. */
   phoneticName?: string;
   /** Cues and Script views: save the script as a Word file, in its paragraphs. */
-  onSaveWord?: () => void;
-  savingWord?: boolean;
+  /** Save script…: the script's formats, in their window. */
+  onSaveScript?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useAwayClose(open, () => setOpen(false));
@@ -307,22 +307,22 @@ export function ReviewViewMenu(props: {
       >
         <MoreHorizontal className="w-4 h-4" />
       </button>
-      {!open && <ToolTip align="right" title="More" detail={`${p.onSaveWord ? 'Word file, ' : ''}text size${p.phoneticName ? ', phonetic typing' : ''}`} />}
+      {!open && <ToolTip align="right" title="More" detail={`${p.onSaveScript ? 'save script, ' : ''}text size${p.phoneticName ? ', phonetic typing' : ''}`} />}
       {open && (
         <div className={`${menuPanel} right-0 w-[21rem] max-w-[calc(100vw-2rem)] p-2`}>
-          {p.onSaveWord && (
+          {p.onSaveScript && (
             <>
               <button
                 type="button"
-                disabled={p.savingWord}
                 onClick={() => {
                   setOpen(false);
-                  p.onSaveWord?.();
+                  p.onSaveScript?.();
                 }}
-                title="The script in this view's paragraphs, the original on the left, the dub on the right"
-                className="w-full flex items-center gap-2 px-1.5 py-1.5 rounded-lg text-[13px] text-slate-300 hover:text-slate-100 hover:bg-slate-800/70 disabled:opacity-50 cursor-default"
+                aria-haspopup="dialog"
+                title="Script file, text, Word or spreadsheet"
+                className="w-full flex items-center gap-2 px-1.5 py-1.5 rounded-lg text-[13px] text-slate-300 hover:text-slate-100 hover:bg-slate-800/70 cursor-default"
               >
-                {p.savingWord ? <Loader2 className="w-4 h-4 animate-spin text-slate-400" /> : <Download className="w-4 h-4 text-slate-400" />} Save as Word
+                <Download className="w-4 h-4 text-slate-400" /> Save script…
               </button>
               <div className="my-1.5 border-t border-edge" />
             </>

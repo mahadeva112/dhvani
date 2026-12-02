@@ -1025,7 +1025,19 @@ export default function App() {
       }),
     [activeJob, isTranscribing, isTranslatingLanguage]
   );
-  const activeStep = Math.max(1, Math.min(awaitingScript && requestedStep > 2 ? 2 : requestedStep, stepGate.upTo));
+  // Before the first dub the Dub step holds only Dub & sync's progress: it opens from Review's Dub & sync, not from the header or a kept step.
+  const dubMade = Boolean(activeJob?.syncedAudioUrl && activeJob?.syncReport);
+  const dubOnTheWay = dubbingHere || dubWaitingHere;
+  const wantedStep = requestedStep >= 3 && !dubMade && !dubOnTheWay && stepOverride !== 3 ? 2 : requestedStep;
+  const activeStep = Math.max(1, Math.min(awaitingScript && wantedStep > 2 ? 2 : wantedStep, stepGate.upTo));
+  /** The header's steps: Dub stays shut until there is a dub or one is on its way. */
+  const headerGate = useMemo(
+    () =>
+      stepGate.upTo >= 3 && !dubMade && !dubOnTheWay && activeStep !== 3
+        ? { upTo: 2, why: { ...stepGate.why, 3: 'Press Dub & sync on Review to start the dub' } }
+        : stepGate,
+    [stepGate, dubMade, dubOnTheWay, activeStep]
+  );
   useEffect(() => {
     setStepOverride(null);
   }, [activeJob?.id]);
@@ -5556,8 +5568,8 @@ export default function App() {
         activeJob={activeJob}
         activeStep={activeStep}
         onStepChange={handleStepChange}
-        openUpTo={stepGate.upTo}
-        lockedWhy={stepGate.why}
+        openUpTo={headerGate.upTo}
+        lockedWhy={headerGate.why}
         sourceLanguage={activeJob?.detectedLanguage || activeJob?.sourceLanguage || sourceLanguage}
         targetLanguage={activeJob?.language || selectedLanguage}
         mediaDuration={activeJob?.audioBuffer?.duration}
