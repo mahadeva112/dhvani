@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.42',
+    changes: [
+      'Once the transcript is ready, pick Natural, Fast or Full from Mode and click Translate to your selected language. Natural is selected first.',
+      'Fast Translate uses the transcript context and your saved style to write whole sentences. It checks Hindi names and meaning and common literal phrasing in Bengali. Long runs show translated batches as they finish.',
+    ],
+  },
+  {
     version: '1.5.41',
     changes: [
       'New Video edit, beside Edit on the Dub step: the video with the dub, your captions styled and animated (ready looks, word highlight), titles and text effects of your own, a 9:16, 1:1 or 4:5 frame that can move over time, and the mix with music and the video’s own sound. Export it as an MP4 straight from Dhvani (Save the dub has it too); DaVinci export stays as it was.',

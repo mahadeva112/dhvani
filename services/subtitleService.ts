@@ -140,6 +140,8 @@ export interface RetranslateProgress {
   message: string;
   /** What the current batch is on: its first translation, or the meaning and length checks after it. */
   step?: 'translate' | 'check';
+  /** Latest completed batch of a multi-batch Fast Translate run. */
+  preview?: string;
 }
 
 /**
@@ -249,7 +251,7 @@ export const retranslateCues = async (
     speakerRates?: Record<string, number>;
     /** Who is a woman and who a man, by speaker name, so their words about themself agree with them. */
     speakerGenders?: Record<string, 'woman' | 'man'>;
-    /** Translation only: no meaning, length or term checks, several batches at once. */
+    /** Context-aware translation in a single writing pass per batch. */
     fast?: boolean;
     /** Natural: each sentence written whole in spoken language, then cut back onto its cues. */
     natural?: boolean;
@@ -264,6 +266,7 @@ export const retranslateCues = async (
       cueCount: Number(event.cueCount) || segments.length,
       message: String(event.message || '').replace(/\.+$/, ''),
       step: event.step === 'check' ? 'check' : 'translate',
+      ...(typeof event.preview === 'string' && { preview: event.preview }),
     });
   };
 
@@ -271,7 +274,15 @@ export const retranslateCues = async (
   // drops halfway through a long script no longer loses the work.
   const jobId = `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-  const body = { cues: segmentsToCues(segments), sourceLanguage, targetLanguage, customPrompt, ...(voiceRate && { voiceRate }), ...(speakerRates && Object.keys(speakerRates).length > 0 && { speakerRates }), ...(speakerGenders && { speakerGenders }), ...(fast && { fast }), ...(natural && { natural }), jobId };
+  const sourceCues = segmentsToCues(segments);
+  const cues = fast && !natural
+    ? sourceCues.map((cue, index) => ({
+        ...cue,
+        translatedText: segments[index].textTarget || segments[index].targetText,
+        pausedText: segments[index].pausedTarget,
+      }))
+    : sourceCues;
+  const body = { cues, sourceLanguage, targetLanguage, customPrompt, ...(voiceRate && { voiceRate }), ...(speakerRates && Object.keys(speakerRates).length > 0 && { speakerRates }), ...(speakerGenders && { speakerGenders }), ...(fast && { fast }), ...(natural && { natural }), jobId };
 
   // Cancel stops the backend too: it outlives the request on purpose, so it is told to send no more batches.
   const stopBackend = () => {

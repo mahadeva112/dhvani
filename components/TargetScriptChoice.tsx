@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, ClipboardPaste, FolderOpen, Gauge, Languages, RefreshCw, X, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ClipboardPaste, FolderOpen, Gauge, Languages, RefreshCw, X } from 'lucide-react';
 import { AudioSegment } from '../types';
 import type { TranscriptExportResult, TranscriptFormat } from './TranscriptExportMenu';
 import { TranscriptPanel } from './TranscriptPanel';
+import { FastTranslationPreview } from './FastTranslationPreview';
 import { Select, languageOptions } from './Select';
 import { translationFraction, type RetranslateProgress } from '../services/subtitleService';
 import type { VoiceRate } from '../services/voiceRate';
@@ -10,6 +11,14 @@ import { reportError } from '../services/errorPopup';
 
 /** Files the paste window can open: a saved script file, or a .txt or .srt script. */
 const SCRIPT_FILE_ACCEPT = '.json,.txt,.srt,.vtt,application/json,text/plain';
+
+type TranslationMode = 'natural' | 'fast' | 'full';
+
+const TRANSLATION_MODES: { value: TranslationMode; label: string; description: string }[] = [
+  { value: 'natural', label: 'Natural', description: 'Translates whole sentences into spoken language and checks their meaning.' },
+  { value: 'fast', label: 'Fast', description: 'Writes whole sentences using the transcript context and your style in a single pass.' },
+  { value: 'full', label: 'Full', description: 'Uses the most thorough checks for meaning, terms and how each line fits its cue.' },
+];
 
 interface TargetScriptChoiceProps {
   segments: AudioSegment[];
@@ -38,12 +47,8 @@ interface TargetScriptChoiceProps {
   /** Translation sizes each cue for that rate. */
   fitToVoice?: boolean;
   onFitToVoiceChange?: (on: boolean) => void;
-  /** Runs the existing translation on the transcript. Only called from the button here. */
-  onTranslate: () => Promise<void>;
-  /** Fast translate: written sentence by sentence like Natural, no meaning, length or term checks. */
-  onFastTranslate?: () => Promise<void>;
-  /** Natural: each sentence written whole in spoken language, then cut back onto its cues. */
-  onNaturalTranslate?: () => Promise<void>;
+  /** Runs the selected mode when the user presses Translate. */
+  onTranslate: (mode: TranslationMode) => Promise<void>;
   /** Opens the paste-and-align dialog, with any text pasted or file dropped here. Never translates. */
   onUseOwnScript: (script?: { text?: string; file?: File }) => void;
   onSeek?: (time: number) => void;
@@ -88,8 +93,6 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
   fitToVoice = true,
   onFitToVoiceChange,
   onTranslate,
-  onFastTranslate,
-  onNaturalTranslate,
   onUseOwnScript,
   onSeek,
   activeSegmentId = null,
@@ -100,9 +103,8 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
   getPlayhead,
 }) => {
   const [editing, setEditing] = useState(false);
-  /** Which button the running translation came from, for its spinner. */
-  const [fastRunning, setFastRunning] = useState(false);
-  const [naturalRunning, setNaturalRunning] = useState(false);
+  const [translationMode, setTranslationMode] = useState<TranslationMode>('natural');
+  const [runningMode, setRunningMode] = useState<TranslationMode | null>(null);
   /** A file dragged over the paste drop zone. */
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -132,58 +134,28 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
 
   const fraction = translationFraction(translationProgress);
   const percent = fraction === null ? null : Math.round(fraction * 100);
-  const translatingLabel = fastRunning
+  const translatingLabel = runningMode === 'fast'
     ? 'Fast translating'
-    : naturalRunning
+    : runningMode === 'natural'
       ? 'Natural translating'
       : translationProgress?.step === 'check'
-      ? 'Checking meaning and length'
-      : 'Translating';
+        ? 'Checking meaning and length'
+        : 'Translating';
 
-  const handleTranslate = async () => {
+  const handleTranslate = async (mode: TranslationMode) => {
+    setRunningMode(mode);
     try {
-      await onTranslate();
+      await onTranslate(mode);
     } catch (err: any) {
       reportError(err, {
-        title: `Translation to ${targetLanguage} failed`,
+        title: `${mode === 'fast' ? 'Fast translation' : mode === 'natural' ? 'Natural translation' : 'Translation'} to ${targetLanguage} failed`,
         safe: 'Your transcript and timestamps are intact. You can also use your own script instead.',
-        retry: handleTranslate,
-      });
-    }
-  };
-
-  const handleFastTranslate = async () => {
-    if (!onFastTranslate) return;
-    setFastRunning(true);
-    try {
-      await onFastTranslate();
-    } catch (err: any) {
-      reportError(err, {
-        title: `Fast translation to ${targetLanguage} failed`,
-        safe: 'Your transcript and timestamps are intact. You can also use your own script instead.',
-        retry: handleFastTranslate,
+        retry: () => handleTranslate(mode),
       });
     } finally {
-      setFastRunning(false);
+      setRunningMode(null);
     }
   };
-  const handleNaturalTranslate = async () => {
-    if (!onNaturalTranslate) return;
-    setNaturalRunning(true);
-    try {
-      await onNaturalTranslate();
-    } catch (err: any) {
-      reportError(err, {
-        title: `Natural translation to ${targetLanguage} failed`,
-        safe: 'Your transcript and timestamps are intact. You can also use your own script instead.',
-        retry: handleNaturalTranslate,
-      });
-    } finally {
-      setNaturalRunning(false);
-    }
-  };
-  const showFast = !sameLanguage && Boolean(onFastTranslate);
-  const showNatural = !sameLanguage && Boolean(onNaturalTranslate);
   const translateDisabled = busy || editing || !hasTranscript || translateBlocked;
   const pasteDisabled = !pasteReady;
 
@@ -349,48 +321,36 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
                     <X className="w-4 h-4" /> Cancel translation
                   </button>
                 )}
-                {fastRunning && <p className="text-[11px] text-slate-500">Run the full Translate later if a line needs fixing.</p>}
+                <FastTranslationPreview text={translationProgress?.preview} />
               </div>
             ) : (
               <>
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-end gap-2">
+                  {!sameLanguage && (
+                    <div className="flex flex-[1_1_7rem] flex-col gap-1.5">
+                      <label htmlFor="target-choice-mode" className="text-xs text-slate-400">Mode</label>
+                      <Select
+                        id="target-choice-mode"
+                        value={translationMode}
+                        options={TRANSLATION_MODES}
+                        onChange={(value) => {
+                          const option = TRANSLATION_MODES.find((mode) => mode.value === value);
+                          if (option) setTranslationMode(option.value);
+                        }}
+                        disabled={translateDisabled}
+                        className="h-10! w-full"
+                      />
+                    </div>
+                  )}
                   <button
                     type="button"
-                    onClick={() => void handleTranslate()}
+                    onClick={() => void handleTranslate(translationMode)}
                     disabled={translateDisabled}
-                    className="w-full min-w-0 h-10 px-3 flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed cursor-default active:translate-y-px"
+                    className="flex-[2_1_11rem] min-w-0 h-10 px-3 flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed cursor-default active:translate-y-px"
                   >
                     <span className="truncate">{sameLanguage ? `Use the ${targetLanguage} transcript` : `Translate to ${targetLanguage}`}</span>
                     <ArrowRight className="w-4 h-4 shrink-0" />
                   </button>
-                  {(showFast || showNatural) && (
-                    <div className="flex gap-2">
-                      {showFast && (
-                        <button
-                          type="button"
-                          onClick={() => void handleFastTranslate()}
-                          disabled={translateDisabled}
-                          title={`Fast translate to ${targetLanguage}: whole sentences in everyday spoken words, quickly. Skips meaning, length and term checks.`}
-                          className="flex-1 min-w-0 h-10 px-3 flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-100 text-sm font-medium transition-colors disabled:text-slate-500 disabled:hover:bg-slate-900 disabled:cursor-not-allowed cursor-default active:translate-y-px"
-                        >
-                          <Zap className="w-4 h-4" aria-hidden="true" />
-                          Fast
-                        </button>
-                      )}
-                      {showNatural && (
-                        <button
-                          type="button"
-                          onClick={() => void handleNaturalTranslate()}
-                          disabled={translateDisabled}
-                          title={`Translate to ${targetLanguage} sentence by sentence, the way it is spoken, then cut each sentence back onto its cues.`}
-                          className="flex-1 min-w-0 h-10 px-3 flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-100 text-sm font-medium transition-colors disabled:text-slate-500 disabled:hover:bg-slate-900 disabled:cursor-not-allowed cursor-default active:translate-y-px"
-                        >
-                          <Languages className="w-4 h-4" aria-hidden="true" />
-                          Natural
-                        </button>
-                      )}
-                    </div>
-                  )}
                 </div>
                 <p className="-mt-1 text-[11px] text-slate-500 leading-snug">
                   {editing

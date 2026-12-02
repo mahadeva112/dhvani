@@ -9,6 +9,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Translation mode.** Select Natural, Fast or Full and start it with **Translate to
+  [language]**. Natural is selected by default when the transcript is ready.
+- **Fast translation.** Use transcript context and the saved translation style to write whole
+  sentences in spoken language. Hindi name spelling and meaning checks and Bengali checks for
+  common literal phrasing retry only the affected sentences. Longer runs show the latest
+  translated batch as a preview.
 - **Export for DaVinci, timeline first (Mock B).** The window opens on the timeline as Resolve
   will show it: a timecode ruler with the lines to check flagged, ST1 subtitles, V1 video, a
   track per speaker with each line in place, and the guide (muted). Under it, Picture, Sound

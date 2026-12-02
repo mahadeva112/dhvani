@@ -125,6 +125,7 @@ import { PhoneticSmartTextarea } from './PhoneticSmartTextarea';
 import { SrtExportModal } from './SrtExportModal';
 import { CustomScriptAlignModal, type ScriptHandOff } from './CustomScriptAlignModal';
 import { TranslationPromptModal } from './TranslationPromptModal';
+import { FastTranslationPreview } from './FastTranslationPreview';
 import { QaCockpit } from './QaCockpit';
 import { SyncResultsPanel, SyncSettingsDialog, SyncSettingsPanel, SyncStatusBar, useSyncOptions } from './SyncPanel';
 import { DubSettingsCard, dubSettingsChanges, dubSettingsChips } from './DubSettingsCard';
@@ -1410,9 +1411,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const scriptIsCustom = activeJob?.targetSource === 'custom';
 
   /**
-   * Review's Re-translate, Fast re-translate and Natural. `fast` skips the
-   * meaning, length and term checks; `natural` writes each sentence whole in
-   * spoken language and cuts it back onto its cues.
+   * Review's Re-translate, Fast re-translate and Natural share the project prompt.
    */
   const retranslateFromReview = ({ fast = false, natural = false }: { fast?: boolean; natural?: boolean } = {}) => {
     if (!onRetranslateSegments) return;
@@ -3699,7 +3698,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   }}
                   disabled={isTranslatingLanguage || segments.length === 0}
                   className={`${railButton} h-9 text-[13px]`}
-                  title="Translate again sentence by sentence in everyday spoken words, quickly: skips the meaning, length and term checks"
+                  title="Translate whole sentences using the transcript context and your translation style"
                 >
                   {isTranslatingLanguage && retranslateWay === 'fast' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
                   {isTranslatingLanguage && retranslateWay === 'fast' ? 'Fast translating…' : 'Fast re-translate'}
@@ -3865,6 +3864,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   <X className="w-3.5 h-3.5" /> Cancel
                 </button>
               )}
+              <FastTranslationPreview text={translationProgress?.preview} />
             </div>
           )}
 
@@ -3931,6 +3931,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           {awaitingScript ? (
             <>
             <TargetScriptChoice
+              key={activeJob.id}
               segments={segments}
               spokenLanguage={activeJob.detectedLanguage || activeJob.sourceLanguage || ''}
               targetLanguage={targetLanguage}
@@ -3953,12 +3954,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               ownVoiceRates={multiSpeaker ? Object.values(speakerVoiceRates || {}).filter((state) => state.rate).length : 0}
               fitToVoice={fitTranslationToVoice}
               onFitToVoiceChange={onFitTranslationToVoiceChange}
-              onTranslate={async () => {
-                if (onTranslateTranscript) await onTranslateTranscript();
-                else if (onRetranslateSegments) await onRetranslateSegments(customPrompt || '');
+              onTranslate={async (mode) => {
+                const options = { fast: mode === 'fast', natural: mode === 'natural' };
+                if (onTranslateTranscript) await onTranslateTranscript(options);
+                else if (onRetranslateSegments) await onRetranslateSegments(customPrompt || '', options);
               }}
-              onFastTranslate={onTranslateTranscript ? () => onTranslateTranscript({ fast: true }) : undefined}
-              onNaturalTranslate={onTranslateTranscript ? () => onTranslateTranscript({ natural: true }) : undefined}
               onUseOwnScript={(script) => {
                 setAlignHandOff(script ? { ...script, n: Date.now() } : null);
                 setIsAlignModalOpen(true);
@@ -6102,6 +6102,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         onRetranslateSegments={onRetranslateSegments}
         onRetranscribeAudio={onRetranscribeAudio}
         isTranslating={isTranslatingLanguage}
+        translationPreview={translationProgress?.preview}
         segmentCount={segments.length}
         audioDuration={activeJob?.audioBuffer?.duration || 0}
       />

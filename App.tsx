@@ -1521,7 +1521,7 @@ export default function App() {
    * is sent to the translation engine, and only on the user's click. When the
    * transcript is already in the dub language it becomes the script as-is,
    * the same shortcut the pipeline takes, so no credits are spent on it.
-   * `fast` is Fast translate: Natural's writing without its checks; `natural` is
+   * `fast` is Fast translate: whole sentences with transcript context; `natural` is
    * Natural: whole sentences first, cut back onto the cues.
    */
   const handleTranslateTranscript = useCallback(async ({ fast = false, natural = false }: { fast?: boolean; natural?: boolean } = {}) => {
@@ -6038,6 +6038,7 @@ export default function App() {
         onRetranslateSegments={handleRetranslateWithPrompt}
         onRetranscribeAudio={handleRetranscribeAudio}
         isTranslating={isTranslatingLanguage}
+        translationPreview={translationProgress?.preview}
         segmentCount={activeJob?.segments?.length || 0}
         audioDuration={activeJob?.audioBuffer?.duration || 0}
       />

@@ -18,6 +18,7 @@ import {
 } from '../services/savedTranslationPrompts';
 import { AudioSegment } from '../types';
 import { ToolWindow, toolPrimaryButton, toolTextButton } from './ToolWindow';
+import { FastTranslationPreview } from './FastTranslationPreview';
 
 interface TranslationPromptModalProps {
   isOpen: boolean;
@@ -28,10 +29,11 @@ interface TranslationPromptModalProps {
   hasActiveSegments: boolean;
   hasAudioFile: boolean;
   onSavePrompt: (prompt: string, presetId: string) => void;
-  /** `fast` is Fast translate: written sentence by sentence like Natural, no meaning, length or term checks. */
+  /** Fast translate uses the transcript context and this prompt to write whole sentences. */
   onRetranslateSegments?: (prompt: string, options?: { fast?: boolean }) => Promise<void>;
   onRetranscribeAudio?: (prompt: string) => Promise<void>;
   isTranslating?: boolean;
+  translationPreview?: string;
   /** How many cues and how much audio a re-run would cover, for the buttons' wording. */
   segmentCount?: number;
   audioDuration?: number;
@@ -52,6 +54,7 @@ export const TranslationPromptModal: React.FC<TranslationPromptModalProps> = ({
   onRetranslateSegments,
   onRetranscribeAudio,
   isTranslating = false,
+  translationPreview,
   segmentCount = 0,
   audioDuration = 0,
 }) => {
@@ -216,7 +219,7 @@ export const TranslationPromptModal: React.FC<TranslationPromptModalProps> = ({
     <ToolWindow
       onClose={onClose}
       title="Translation style"
-      subtitle={<>How the {targetLanguage} should sound. It's sent with every cue the engine translates.</>}
+      subtitle={<>Choose how the {targetLanguage} translation should sound.</>}
       icon={AlignLeft}
       tone="emerald"
       widthClassName="max-w-[60rem]"
@@ -451,7 +454,7 @@ export const TranslationPromptModal: React.FC<TranslationPromptModalProps> = ({
                       {isTranslating && fastRunning ? 'Fast re-translating…' : `Fast re-translate the ${cueText}`}
                     </span>
                     <span className="block text-[11.5px] text-slate-400 mt-1 leading-snug">
-                      Whole sentences in everyday spoken words, quickly. Skips meaning, length and term checks.
+                      Uses your prompt and the full transcript to translate whole sentences naturally.
                     </span>
                     <span className="block text-[10.5px] text-amber-300 mt-1.5">Uses your translation engine</span>
                   </button>
@@ -471,6 +474,7 @@ export const TranslationPromptModal: React.FC<TranslationPromptModalProps> = ({
                   </button>
                 )}
               </div>
+              <FastTranslationPreview text={translationPreview} />
             </>
           ) : null}
         </div>

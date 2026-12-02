@@ -136,7 +136,8 @@ pipelineRouter.post(
     }
 
     const { translateNatural } = await import('../providers/gemini/naturalTranslation.js');
-    const full = natural !== true && fast !== true;
+    const quick = natural !== true && fast === true;
+    const full = natural !== true && !quick;
     const { generateText } = await import('../providers/textModel.js');
     const { serializeSrt, retextCues, assertTimingsPreserved } = await import('../lib/srt.js');
 
@@ -149,6 +150,9 @@ pipelineRouter.post(
       text: String(cue.text ?? cue.textSource ?? '').trim(),
       words: Array.isArray(cue.words) ? cue.words : [],
     }));
+    const previousById = quick
+      ? new Map(sourceCues.map((cue, index) => [cue.id, cues[index]]))
+      : new Map();
 
     // Streams like /pipeline/subtitles so the UI can show real batch progress.
     // Validation above still fails fast with a normal JSON error status.
@@ -198,8 +202,7 @@ pipelineRouter.post(
         speakerRates,
         // Who is a woman and who a man, as the user set it in the Cast (speakerGender.js).
         speakerGenders,
-        // Fast translate: Natural's writing, no glossary or meaning review, only the bookish-word fix.
-        quick: natural !== true && fast === true,
+        quick,
         // Full translate: glossary, review and fix at full effort, bookish words outside the lists found too.
         thorough: full,
         apiKey: req.get('x-gemini-key') || undefined,
@@ -217,11 +220,16 @@ pipelineRouter.post(
       if (job && isTranslationCancelled(jobId)) throw cancelledError();
 
       // `pausedText` is the line as the voice says it, with the speaker's pauses kept (translationPauses.js).
-      const translatedCues = retextCues(sourceCues, outcome.translations, 'translatedText').map((cue) => ({
-        ...cue,
-        translatedText: cue.translatedText || cue.text,
-        ...(outcome.pausedTexts?.has(cue.id) && { pausedText: outcome.pausedTexts.get(cue.id) }),
-      }));
+      const translatedCues = retextCues(sourceCues, outcome.translations, 'translatedText').map((cue) => {
+        const previous = cue.translatedText ? null : previousById.get(cue.id);
+        const previousText = typeof previous?.translatedText === 'string' ? previous.translatedText.trim() : '';
+        const pausedText = outcome.pausedTexts?.get(cue.id) || (previousText && typeof previous?.pausedText === 'string' ? previous.pausedText : '');
+        return {
+          ...cue,
+          translatedText: cue.translatedText || previousText || cue.text,
+          ...(pausedText && { pausedText }),
+        };
+      });
 
       assertTimingsPreserved(sourceCues, translatedCues);
 

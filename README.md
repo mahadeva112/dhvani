@@ -421,8 +421,10 @@ and the original ElevenLabs timings stay untouched on the source track.
 1. **Pick the source language** (or leave it on *Auto Detect*) and the target language.
 2. **Drop in an audio or video file.** Video is not modified — only its audio track is extracted and
    sent for transcription.
-3. Transcription, SRT generation and translation run automatically, with the current stage shown
-   live.
+3. **Transcribe** the source, then choose a **Mode** for translation. **Natural** is the default,
+   **Fast** uses the transcript context and your saved style, and **Full** runs the most thorough
+   checks. Click **Translate to [language]** to generate the script. Fast shows a preview as
+   batches finish on longer transcripts.
 4. **Review and edit** the cues in step 2. Use the phonetic keyboard for Indic scripts.
 5. **Export** from the SRT dialog: choose the translated or the original track, `.srt` or `.vtt`, and
    a formatting preset. The dialog marks the export "Exact ElevenLabs timings" when every cue edge

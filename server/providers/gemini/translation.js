@@ -577,7 +577,7 @@ const translateBatchesFast = async (batches, translatable, { sourceLanguage, tar
 /** The most transcript text the glossary is read from: well over a two-hour talk. */
 const GLOSSARY_CHARS = 200000;
 
-const buildGlossaryPrompt = ({ translatable, sourceLanguage, targetLanguage, customPrompt }) => {
+const buildGlossaryPrompt = ({ translatable, sourceLanguage, targetLanguage, customPrompt, includeNames, nameGuidance }) => {
   const script = scriptOf(targetLanguage);
   let text = '';
   for (const cue of translatable) {
@@ -594,11 +594,13 @@ Read the whole transcript below.
 - "address": how the ${targetLanguage} translation addresses the listener and how the speaker refers to themself: the one form of "you" (respectful, familiar or intimate) and its matching verb forms that every part uses, naming the ${targetLanguage} pronoun itself, and the one respect form (respectful or familiar pronoun and verb forms) for each person the speaker talks about, so a person never changes form from one part to the next. Choose what a native ${targetLanguage} speaker would use for this speaker and this audience.
 
 2. List up to ${MAX_TERMS} key terms that come back more than once in it: concepts, names and technical words, not everyday words. For each, give the one ${targetLanguage} word or phrase every part will use for it: the word a native speaker would say out loud, not a bookish one. Keep a name, or a term a ${targetLanguage} speaker says in English, as they would say it. Give one word, never "X or Y", and one that gives the same picture as the English: never a word tied to another religion, kind of place or kind of person (a village temple or shrine is not a mosque, a dargah or a mazar).${script ? ` Write every term in the ${script} script only.` : ''}
+${includeNames ? `
+3. List up to ${MAX_TERMS} proper names in "names", especially uncommon names that occur only once, such as people, places, months, traditions and named plants. Copy each name verbatim from the source into "english". In "translated" give its established ${targetLanguage} form when known, or transliterate the exact source syllables in order. Compare each unfamiliar spelling sound by sound. Keep its consonants, vowels and repetitions without inserting, dropping or swapping sounds. Follow the user's spelling preferences. Include only names you can transcribe confidently.${nameGuidance ? ` ${nameGuidance}` : ''}` : ''}
 
 TRANSCRIPT:
 ${text}
 Respond with ONLY this JSON:
-{"brief":{"about":"<what the talk is about>","tone":"<the speaker's manner>","address":"<the form of you and I every part uses>"},"terms":[{"english":"<key term>","translated":"<the ${targetLanguage} word>"}]}`;
+{"brief":{"about":"<what the talk is about>","tone":"<the speaker's manner>","address":"<the form of you and I every part uses>"},"terms":[{"english":"<key term>","translated":"<the ${targetLanguage} word>"}]${includeNames ? ',"names":[{"english":"<source spelling>","translated":"<name as spoken>"}]' : ''}}`;
 };
 
 /**
@@ -620,11 +622,16 @@ export const termsThatComeBack = (terms, cues) => {
  * glossary that fails leaves both empty: the batches still report and share
  * their own terms, as before.
  */
-export const readGlossary = async (translatable, { sourceLanguage, targetLanguage, customPrompt, apiKey, models, generate, effort = writeEffort() }) => {
+export const readGlossary = async (translatable, { sourceLanguage, targetLanguage, customPrompt, apiKey, models, generate, effort = writeEffort(), requireBrief = false, includeNames = false, nameGuidance = '' }) => {
   try {
-    const answer = await askJson(buildGlossaryPrompt({ translatable, sourceLanguage, targetLanguage, customPrompt }), { apiKey, models, temperature: 0.2, generate, effort });
-    return { terms: termsThatComeBack(mergeTerms([], answer?.terms), translatable), brief: readBrief(answer?.brief) };
+    const answer = await askJson(buildGlossaryPrompt({ translatable, sourceLanguage, targetLanguage, customPrompt, includeNames, nameGuidance }), { apiKey, models, temperature: 0.2, generate, effort });
+    const brief = readBrief(answer?.brief);
+    if (requireBrief && !brief) {
+      throw new ApiError('The translation engine did not return the transcript context.', { status: 502, code: 'bad_model_output', retryable: true });
+    }
+    return { terms: termsThatComeBack(mergeTerms([], answer?.terms), translatable), brief, ...(includeNames && { names: mergeTerms([], answer?.names) }) };
   } catch (err) {
+    if (requireBrief) throw err;
     logger.warn(`Translation glossary skipped: ${err?.message || err}`);
     return { terms: [], brief: null };
   }

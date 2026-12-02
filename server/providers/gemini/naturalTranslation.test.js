@@ -214,29 +214,162 @@ test('the glossary keeps only terms the talk says more than once', async () => {
   assert.deepEqual(kept.map((t) => t.english), ['ghost', 'Amavasya']);
 });
 
-test('quick (Fast translate) writes like Natural with no glossary or meaning review, and only fixes a bookish word', async () => {
-  // Twelve one-sentence cues: three batches, so the full mode would read a glossary first.
-  const cues = Array.from({ length: 12 }, (_, i) => cue(`q${i + 1}`, `Sentence number ${i + 1} is here.`, i * 3, i * 3 + 2));
+const requestedFastIds = (prompt) =>
+  JSON.parse(prompt.match(/^Translate only these sentence IDs: (\[.*?\])\./m)[1]);
+
+const answerFast = (translations) => ({ response: { text: JSON.stringify({ translations }) }, modelUsed: 'fake' });
+
+test('Fast Translate sends the full sentence and the custom style in one request and maps it back to the cues', async () => {
+  const cues = [
+    cue('q1', 'It took me a while', 0, 1),
+    cue('q2', 'to wrap my head around it.', 4.5, 5.5),
+  ];
+  const customPrompt = 'Use সহজ কথ্য বাংলা and address the audience as আপনি.';
   const prompts = [];
+  const generate = async ({ contents }) => {
+    prompts.push(contents.parts[0].text);
+    return answerFast([{ id: 'n-1', translatedText: 'ব্যাপারটা বুঝতে ‖ আমার একটু সময় লেগেছিল।' }]);
+  };
+  const out = await translateNatural(cues, { sourceLanguage: 'English', targetLanguage: 'Bengali', customPrompt, generate, quick: true });
+  assert.equal(prompts.length, 1);
+  assert.ok(prompts[0].includes(customPrompt));
+  assert.match(prompts[0], /Avoid word-for-word translation/);
+  assert.match(prompts[0], /জীবন্ত সত্তা হিসেবে/);
+  assert.match(prompts[0], /ওদের প্রতি পক্ষপাত/);
+  assert.match(prompts[0], /It took me a while ‖ to wrap my head around it\./);
+  assert.deepEqual(requestedFastIds(prompts[0]), ['n-1']);
+  assert.deepEqual([...out.translations], [['q1', 'ব্যাপারটা বুঝতে'], ['q2', 'আমার একটু সময় লেগেছিল।']]);
+  assert.deepEqual(out.missingIds, []);
+});
+
+test('each Fast Translate batch can see the other end of the talk and previews the finished sentences', async () => {
+  const cues = Array.from({ length: 16 }, (_, i) => cue(`q${i + 1}`, `Sentence number ${i + 1} is here.`, i * 3, i * 3 + 2));
+  const prompts = [];
+  const events = [];
   const generate = async ({ contents }) => {
     const prompt = contents.parts[0].text;
     prompts.push(prompt);
-    if (prompt.includes('INPUT SENTENCES')) {
-      const ids = [...prompt.split('INPUT SENTENCES')[1].matchAll(/"id": "([^"]+)"/g)].map((m) => m[1]);
-      const sentences = ids.map((id) => ({ id, natural: id === 'n-1' ? 'তাহার কথা।' : 'ওর কথা।' }));
-      return { response: { text: JSON.stringify({ sentences }) }, modelUsed: 'fake' };
+    return answerFast(requestedFastIds(prompt).map((id) => ({ id, translatedText: 'তার কথা।' })));
+  };
+  const out = await translateNatural(cues, { targetLanguage: 'Bengali', generate, quick: true, onProgress: (event) => events.push(event) });
+  assert.equal(prompts.length, 2);
+  for (const prompt of prompts) {
+    assert.match(prompt, /FULL SOURCE TRANSCRIPT/);
+    assert.match(prompt, /Sentence number 1 is here\.[\s\S]*Sentence number 16 is here\./);
+  }
+  assert.equal(out.translations.size, cues.length);
+  assert.equal(events.filter((event) => event.preview).length, 2);
+});
+
+test('Fast Translate gives every batch context from the beginning through the end of a long talk', async () => {
+  const cues = Array.from({ length: 24 }, (_, i) => ({
+    ...cue(`q${i + 1}`, `Part ${i + 1} ${'source '.repeat(430)}ends here.`, i * 3, i * 3 + 2),
+    words: [],
+    speaker: i === 23 ? 'Guest' : 'Host',
+  }));
+  const contextPrompts = [];
+  const translationPrompts = [];
+  const generate = async ({ contents }) => {
+    const prompt = contents.parts[0].text;
+    if (prompt.includes('preparing the glossary')) {
+      contextPrompts.push(prompt);
+      const about = contextPrompts.length === 1 ? 'The host introduces a story.' : 'The guest explains the ending.';
+      return { response: { text: JSON.stringify({ brief: { about } }) }, modelUsed: 'fake' };
     }
-    const ids = [...prompt.matchAll(/"id": "([^"]+)"/g)].map((m) => m[1]);
-    return { response: { text: JSON.stringify({ translations: ids.filter((id) => id === 'n-1').map((id) => ({ id, translatedText: 'তার কথা।' })) }) }, modelUsed: 'fake' };
+    translationPrompts.push(prompt);
+    return answerFast(requestedFastIds(prompt).map((id) => ({ id, translatedText: 'তার কথা।' })));
+  };
+  const out = await translateNatural(cues, { targetLanguage: 'Bengali', customPrompt: 'Use familiar address.', generate, quick: true });
+  assert.equal(contextPrompts.length, 2);
+  assert.ok(contextPrompts.every((prompt) => prompt.includes('Use familiar address.')));
+  assert.match(contextPrompts[0], /Host: Part 1 source/);
+  assert.match(contextPrompts[1], /Guest: Part 24 source/);
+  assert.equal(translationPrompts.length, 2);
+  for (const prompt of translationPrompts) {
+    assert.match(prompt, /The host introduces a story\.[\s\S]*The guest explains the ending\./);
+    assert.match(prompt, /SOURCE SENTENCES AND NEIGHBORS/);
+  }
+  assert.equal(out.translations.size, cues.length);
+});
+
+test('Fast Translate retries only missing IDs and keeps the already translated sentence', async () => {
+  const cues = [cue('q1', 'I got it.', 0, 1), cue('q2', 'What comes next?', 2, 3)];
+  const calls = [];
+  const generate = async ({ contents }) => {
+    const ids = requestedFastIds(contents.parts[0].text);
+    calls.push(ids);
+    return calls.length === 1
+      ? answerFast([{ id: 'n-1', translatedText: 'বুঝতে পেরেছি।' }, { id: 'unknown', translatedText: 'ভুল।' }])
+      : answerFast([{ id: 'n-1', translatedText: 'আগেরটা বদলে দিন।' }, { id: 'n-2', translatedText: 'এরপর কী?' }]);
   };
   const out = await translateNatural(cues, { targetLanguage: 'Bengali', generate, quick: true });
-  assert.ok(!prompts.some((p) => p.includes('preparing the glossary')), 'no glossary');
-  assert.ok(!prompts.some((p) => p.includes('strict reviewer')), 'no meaning review');
-  const fixes = prompts.filter((p) => !p.includes('INPUT SENTENCES'));
-  assert.equal(fixes.length, 1, 'one fix call, for the batch with the bookish word');
-  assert.match(fixes[0], /"তাহার" is a written, bookish word/);
-  assert.equal(out.translations.get('q1'), 'তার কথা।');
-  assert.equal(out.translations.size, 12);
+  assert.deepEqual(calls, [['n-1', 'n-2'], ['n-2']]);
+  assert.deepEqual([...out.translations], [['q1', 'বুঝতে পেরেছি।'], ['q2', 'এরপর কী?']]);
+});
+
+test('Fast Translate checks a name mentioned once and retries only the sentence with the wrong spelling', async () => {
+  const cues = Array.from({ length: 24 }, (_, i) => ({
+    id: `q${i + 1}`, startTime: i * 3, endTime: i * 3 + 2, speaker: 'Host',
+    text: `${i === 4 ? 'I visited Shivamogga. ' : ''}Part ${i + 1} ${'source '.repeat(100)}ends here.`,
+  }));
+  const writes = [];
+  let contextPrompt;
+  const generate = async ({ contents }) => {
+    const prompt = contents.parts[0].text;
+    if (prompt.includes('preparing the glossary')) {
+      contextPrompt = prompt;
+      return {
+        modelUsed: 'fake',
+        response: { text: JSON.stringify({
+          brief: { about: 'A trip.' },
+          names: [{ english: 'Shivamogga', translated: 'शिवमोग्गा' }, { english: 'Mysuru', translated: 'मैसूरु' }],
+        }) },
+      };
+    }
+    const ids = requestedFastIds(prompt);
+    writes.push({ ids, prompt });
+    return answerFast(ids.map((id) => ({
+      id,
+      translatedText: id === 'n-5' ? (ids.length === 1 ? 'मैं शिवमोग्गा गया था।' : 'मैं शिवमंगल गया था।') : 'यह मेरी यात्रा थी।',
+    })));
+  };
+  const out = await translateNatural(cues, { targetLanguage: 'Hindi', generate, quick: true });
+  assert.match(contextPrompt, /uncommon names that occur only once/);
+  assert.match(contextPrompt, /Nagalingam \(Na-ga-lin-gam\) is नागलिंगम/);
+  assert.equal(writes.length, 3, 'two writing batches and one spelling retry');
+  assert.ok(writes.every(({ prompt }) => prompt.includes('a path is a way')));
+  const withName = writes.filter(({ prompt }) => prompt.includes('SOURCE NAMES FOR THESE SENTENCES'));
+  assert.equal(withName.length, 2);
+  assert.ok(withName.every(({ prompt }) => !prompt.includes('मैसूरु')));
+  const retry = writes.find(({ ids }) => ids.length === 1);
+  assert.deepEqual(retry.ids, ['n-5']);
+  assert.match(retry.prompt, /FIX THESE SENTENCES.*"n-5".*"शिवमोग्गा"/);
+  assert.equal(out.translations.get('q5'), 'मैं शिवमोग्गा गया था।');
+  assert.equal(out.translations.size, cues.length);
+});
+
+test('Fast Translate retries a changed concept and a lost pun together, keeping the other sentences', async () => {
+  const cues = [
+    cue('q1', 'This is a spiritual path.', 0, 2),
+    cue('q2', "It's not mobile, it is table.", 3, 5),
+    cue('q3', 'It stays where it is.', 6, 8),
+  ];
+  const initial = ['यह साधना का समय है।', 'यह गतिशील नहीं, स्थिर है।', 'यह अपनी जगह रहता है।'];
+  const fixed = ['यह साधना का मार्ग है।', 'यह मोबाइल नहीं, टेबल है।'];
+  const writes = [];
+  const generate = async ({ contents }) => {
+    const prompt = contents.parts[0].text;
+    const ids = requestedFastIds(prompt);
+    writes.push({ ids, prompt });
+    const lines = writes.length === 1 ? initial : fixed;
+    return answerFast(ids.map((id, i) => ({ id, translatedText: lines[i] })));
+  };
+  const out = await translateNatural(cues, { targetLanguage: 'Hindi', generate, quick: true });
+  assert.deepEqual(writes.map(({ ids }) => ids), [['n-1', 'n-2', 'n-3'], ['n-1', 'n-2']]);
+  assert.match(writes[1].prompt, /FIX THESE SENTENCES.*मार्ग.*मोबाइल and टेबल/);
+  assert.deepEqual([...out.translations.values()], [...fixed, initial[2]]);
+  assert.equal(out.found, 2);
+  assert.equal(out.fixed, 2);
 });
 
 test('a "¦" inside a pair moves so the whole pair sits on one line, words unchanged', async () => {
