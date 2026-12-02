@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.49',
+    changes: [
+      'Source & voice is simpler: the file comes first, with languages, speakers and the voice in one row under it. The voice list opens only when you click the voice, as a short list; play a row to hear it.',
+      'Hear the voice read your line, and see its speaking rate, right beside the voice. With more than one speaker, each speaker has one row: Man or Woman, their voice, Original, and a settings button for their own speed and style.',
+    ],
+  },
+  {
     version: '1.5.48',
     changes: [
       'Video clips on V2, V3 and up now show their pictures along the clip, like the video on V1. They follow View: Filmstrip, Head and tail, or Name only.',

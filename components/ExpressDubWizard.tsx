@@ -38,6 +38,7 @@ import {
   ShieldCheck,
   ArrowLeftRight,
   X,
+  ChevronDown,
   Pencil,
   FileText,
   Video,
@@ -111,6 +112,7 @@ import { CenteredPanel } from './CenteredPanel';
 import { ReviewTranslationPanel } from './review/ReviewTranslationPanel';
 import { checkGrammar as checkGrammarLines, type GrammarFix, type GrammarState } from '../services/grammarCheck';
 import { guessMissingMarks, needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/pauseMarks';
+import { AnchoredPopover } from './AnchoredPopover';
 import { VoiceSelectorCard, SelectedVoiceSummary, POPULAR_ELEVENLABS_VOICES, VoiceEngine } from './VoiceSelectorCard';
 import { MediaStrip } from './MediaStrip';
 import { FloatingWindow } from './FloatingWindow';
@@ -1382,6 +1384,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
   // Source & voice: whose voice the library picks, the main voice (null) or one speaker's.
   const [setupPickFor, setSetupPickFor] = useState<string | null>(null);
+  // The voice list open under a voice button: the main voice's (null) or a speaker's.
+  const [voicePop, setVoicePop] = useState<{ speaker: string | null; anchor: HTMLElement } | null>(null);
   const pickFor = multiSpeaker && setupPickFor && speakerByName.has(setupPickFor) ? setupPickFor : null;
   // The file's wave in each speaker's colour; with a speaker picked, the others fade.
   const setupWaveSpans = useMemo(() => {
@@ -3009,17 +3013,84 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     const taken = [elVoiceId, ...Object.entries(activeJob?.cast || {}).filter(([who]) => who !== name).map(([, c]) => c.voiceId)];
     return { gender, voices: suggestSpeakerVoices(availableVoices, gender, { language: targetLanguage, engine: voiceEngine, taken }) };
   };
-  // The speed of the picked row's voice: a speaker's own, or the main voice's.
-  const pickedRate = pickFor && activeJob?.cast?.[pickFor]?.voiceId ? speakerVoiceRates?.[pickFor] : voiceRate;
-  // The picked row's voice reading a line of the dub: that speaker's first translated line (anyone's for the main voice), else a sample.
-  const tryVoiceId = pickFor ? voiceOfSpeaker(pickFor) : elVoiceId;
-  const tryCueIndex = segments.findIndex((seg) => seg.textTarget?.trim() && (!pickFor || speakerOf(seg) === pickFor));
-  const tryText = tryCueIndex >= 0 ? segments[tryCueIndex].textTarget!.trim() : samplePassage(targetLanguage);
-  const tryVoiceName = (() => {
-    const voice = availableVoices.find((v) => v.voice_id === tryVoiceId);
-    const name = (voice?.name || POPULAR_ELEVENLABS_VOICES.find((v) => v.id === tryVoiceId)?.name || '').trim();
-    return name.split(/\s+[-–—|]\s+/)[0] || 'the voice';
-  })();
+  // A voice row's read of a line of the dub and its speed: a speaker's own voice
+  // (their first translated line), or the main voice (anyone's line), else a sample.
+  const tryFor = (speaker: string | null) => {
+    const voiceId = speaker ? voiceOfSpeaker(speaker) : elVoiceId;
+    const cueIndex = segments.findIndex((seg) => seg.textTarget?.trim() && (!speaker || speakerOf(seg) === speaker));
+    const text = cueIndex >= 0 ? segments[cueIndex].textTarget!.trim() : samplePassage(targetLanguage);
+    const voice = availableVoices.find((v) => v.voice_id === voiceId);
+    const fullName = (voice?.name || POPULAR_ELEVENLABS_VOICES.find((v) => v.id === voiceId)?.name || '').trim();
+    const name = fullName.split(/\s+[-–—|]\s+/)[0] || 'the voice';
+    const rate = speaker ? (activeJob?.cast?.[speaker]?.voiceId ? speakerVoiceRates?.[speaker] : undefined) : voiceRate;
+    return { voiceId, cueIndex, text, name, rate };
+  };
+  // Beside a voice button: hear it read a line, and its speaking rate (a small chip; an amber mark if not measured).
+  const tryControls = (speaker: string | null) => {
+    const t = tryFor(speaker);
+    return (
+      <>
+        {t.voiceId && t.text && (
+          <VoiceTryLine
+            compact
+            apiKey={elApiKey}
+            voiceId={t.voiceId}
+            modelId={elModelId}
+            // The main voice's settings are the dub's; a speaker's own voice is read with its saved ones.
+            voiceSettings={t.voiceId === elVoiceId ? elVoiceSettings : null}
+            cartesia={voiceEngine === 'cartesia' ? cartesiaVoice : undefined}
+            text={t.text}
+            title={t.cueIndex >= 0 ? `Hear ${t.name} on your script` : `Hear ${t.name} in ${targetLanguage}`}
+            label={t.cueIndex >= 0 ? `Line ${t.cueIndex + 1}` : targetLanguage}
+          />
+        )}
+        {t.rate && <VoiceRateCard compact voiceRate={t.rate} language={targetLanguage} />}
+      </>
+    );
+  };
+  // A voice as a button: the main voice's or a speaker's. It opens the voice list under it.
+  const voiceButton = (speaker: string | null) => {
+    const voiceId = speaker ? activeJob?.cast?.[speaker]?.voiceId : elVoiceId;
+    const open = voicePop?.speaker === speaker;
+    return (
+      <button
+        type="button"
+        onClick={(e) => setVoicePop(open ? null : { speaker, anchor: e.currentTarget })}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title={speaker ? `Pick a voice for ${speaker}` : 'Pick the voice'}
+        className={`${speaker ? 'h-8 w-full max-w-[19rem] rounded-lg' : 'h-10 max-w-[20rem] rounded-xl'} min-w-0 px-2 flex items-center gap-2 border bg-slate-950 text-left cursor-default transition-colors ${
+          open ? 'border-indigo-500' : 'border-edge hover:border-slate-600'
+        }`}
+      >
+        {voiceId ? (
+          <span className="min-w-0 flex-1">
+            <SelectedVoiceSummary voiceId={voiceId} availableVoices={availableVoices} compact />
+          </span>
+        ) : (
+          // No voice of their own: the main voice, dimmed, so it reads as borrowed.
+          <span className="min-w-0 flex-1 flex items-center gap-1.5 opacity-60">
+            <span className="shrink-0 text-[11px] text-slate-400">Main ·</span>
+            <SelectedVoiceSummary voiceId={elVoiceId} availableVoices={availableVoices} compact />
+          </span>
+        )}
+        <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+      </button>
+    );
+  };
+  // One small line under the setup row: what the speakers setting does, or that nothing is sent yet.
+  const setupNote = [
+    multiSpeakerInput && !multiSpeaker
+      ? speakerCount === 0
+        ? 'ElevenLabs finds the speakers when the file is transcribed; setting the number helps when two voices sound alike. Then each speaker gets a voice button.'
+        : 'ElevenLabs labels who says each line when the file is transcribed. Then each speaker gets a voice button.'
+      : !multiSpeakerInput && multiSpeaker
+        ? `This transcript has ${speakers.length} speakers. The Speakers setting is for the next transcription.`
+        : '',
+    activeJob && !transcribed && !isTranscribing ? 'Nothing is sent to ElevenLabs until you press Transcribe audio.' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   // Ctrl+F on Review opens Find, unless a window is open over the page.
   useEffect(() => {
@@ -3172,8 +3243,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       {/* STEP 1: MEDIA, LANGUAGES & VOICE */}
       {/* ========================================================================= */}
       {activeStep === 1 && (
-        <div className="flex-1 flex flex-col gap-4 animate-in fade-in duration-200">
+        // One centred column from the top, the same before and after a file is added.
+        <div className="w-full max-w-[68rem] mx-auto flex-1 flex flex-col gap-4 animate-in fade-in duration-200">
           <MediaStrip
+            // Before a file: the drop area is the page's main thing (Mock A).
+            hero={!activeJob}
             file={activeJob?.file ?? null}
             audioBuffer={activeJob?.audioBuffer ?? null}
             onFileSelect={onFileSelect}
@@ -3239,98 +3313,67 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             </p>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_21rem] 2xl:grid-cols-[minmax(0,1fr)_24rem] gap-4 items-stretch lg:flex-1 lg:min-h-[28rem]">
-            {/* Voice library: your voices first, the rest a search away. Picks for the cast row picked on the right. */}
-            <VoiceSelectorCard
-              elVoiceId={pickFor ? activeJob?.cast?.[pickFor]?.voiceId || elVoiceId : elVoiceId}
-              // Picking the main voice for a speaker leaves them on it, so they follow it if it changes.
-              onElVoiceIdChange={
-                pickFor && onCastChange ? (id) => onCastChange(pickFor, id === elVoiceId ? null : id) : onElVoiceIdChange
-              }
-              heading={
-                pickFor ? (
-                  <>
-                    Voice for <SpeakerChip speaker={speakerByName.get(pickFor)} name={pickFor} />
-                  </>
-                ) : multiSpeaker || multiSpeakerInput ? (
-                  'Main voice'
-                ) : undefined
-              }
-              shortlist
-              layout="cards"
-              pinnedVoiceIds={setupPinnedVoices}
-              availableVoices={availableVoices}
-              loading={voicesLoading}
-              targetLanguage={targetLanguage}
-              voiceEngine={voiceEngine}
-              onVoiceEngineChange={onVoiceEngineChange}
-              // Zero height + full min-height: the row's height comes from the page, and the list scrolls inside it.
-              className="lg:h-0 lg:min-h-full"
-            />
-
-            {/* Setup panel: it scrolls inside itself, so nothing on it pushes the page longer */}
-            <aside
-              aria-label="Dub setup"
-              className="lg:h-0 lg:min-h-full bg-slate-900/90 border border-edge rounded-2xl overflow-hidden flex flex-col"
-            >
-              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-                <div className="px-4 sm:px-5 pt-4 pb-4 flex flex-col gap-2.5">
-                  <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
-                    <div className="flex flex-col gap-1.5 min-w-0">
-                      <label htmlFor="express-wizard-source-lang-select" className="text-xs text-slate-400">
-                        Spoken in
-                      </label>
-                      <Select
-                        id="express-wizard-source-lang-select"
-                        value={sourceLanguage}
-                        onChange={(v) => onSourceLanguageChange?.(v)}
-                        disabled={!onSourceLanguageChange}
-                        className="w-full"
-                        rememberAs="spoken-language"
-                        options={[{ value: '', label: 'Auto detect' }, { value: 'English', label: 'English' }, ...languageOptions(languages)]}
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const from = sourceLanguage;
-                        onSourceLanguageChange?.(targetLanguage);
-                        onTargetLanguageChange(from);
-                      }}
-                      disabled={!onSourceLanguageChange || !sourceLanguage || sourceLanguage === 'English'}
-                      className="w-9 h-10 flex items-center justify-center rounded-xl border border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors cursor-default"
-                      title="Swap languages"
-                      aria-label="Swap languages"
-                    >
-                      <ArrowLeftRight className="w-4 h-4" />
-                    </button>
-
-                    <div className="flex flex-col gap-1.5 min-w-0">
-                      <label htmlFor="express-wizard-lang-select" className="text-xs text-slate-400">
-                        Dub into
-                      </label>
-                      <Select
-                        id="express-wizard-lang-select"
-                        value={targetLanguage}
-                        onChange={onTargetLanguageChange}
-                        className="w-full"
-                        rememberAs="dub-language"
-                        options={languageOptions(languages)}
-                      />
-                    </div>
-                  </div>
-                  <p className="text-[11.5px] text-slate-500 leading-relaxed">
-                    Auto detect works for most talks. Set the language when speakers mix languages.
-                  </p>
+          {/* Dub setup (Mock A): languages, speakers and the voice in one row. The voice list opens from its button. */}
+          <section aria-label="Dub setup" className="bg-slate-900/90 border border-edge rounded-2xl px-4 py-3.5 flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-end gap-x-3.5 gap-y-3">
+              <div className="grid grid-cols-[10rem_auto_10rem] items-end gap-2">
+                <div className="flex flex-col gap-1.5 min-w-0">
+                  <label
+                    htmlFor="express-wizard-source-lang-select"
+                    className="text-xs text-slate-400"
+                    title="Auto detect works for most talks. Set the language when speakers mix languages."
+                  >
+                    Spoken in
+                  </label>
+                  <Select
+                    id="express-wizard-source-lang-select"
+                    value={sourceLanguage}
+                    onChange={(v) => onSourceLanguageChange?.(v)}
+                    disabled={!onSourceLanguageChange}
+                    className="w-full"
+                    rememberAs="spoken-language"
+                    options={[{ value: '', label: 'Auto detect' }, { value: 'English', label: 'English' }, ...languageOptions(languages)]}
+                  />
                 </div>
 
-                {onMultiSpeakerInputChange && (
-                  <div className="px-4 sm:px-5 py-4 border-t border-edge flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-[13px] font-semibold text-slate-100">Speakers</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const from = sourceLanguage;
+                    onSourceLanguageChange?.(targetLanguage);
+                    onTargetLanguageChange(from);
+                  }}
+                  disabled={!onSourceLanguageChange || !sourceLanguage || sourceLanguage === 'English'}
+                  className="w-9 h-10 flex items-center justify-center rounded-xl border border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors cursor-default"
+                  title="Swap languages"
+                  aria-label="Swap languages"
+                >
+                  <ArrowLeftRight className="w-4 h-4" />
+                </button>
+
+                <div className="flex flex-col gap-1.5 min-w-0">
+                  <label htmlFor="express-wizard-lang-select" className="text-xs text-slate-400">
+                    Dub into
+                  </label>
+                  <Select
+                    id="express-wizard-lang-select"
+                    value={targetLanguage}
+                    onChange={onTargetLanguageChange}
+                    className="w-full"
+                    rememberAs="dub-language"
+                    options={languageOptions(languages)}
+                  />
+                </div>
+              </div>
+
+              {onMultiSpeakerInputChange && (
+                <>
+                  <span aria-hidden="true" className="hidden md:block w-px h-10 bg-edge" />
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs text-slate-400">Speakers</span>
+                    <div className="flex items-center gap-2">
                       {/* How many people speak: 1 is one voice for the file; more asks ElevenLabs who says each line. */}
-                      <div role="radiogroup" aria-label="How many people speak" className="flex bg-slate-950 border border-edge rounded-xl p-0.5 gap-0.5">
+                      <div role="radiogroup" aria-label="How many people speak" className="h-10 flex items-center bg-slate-950 border border-edge rounded-xl p-0.5 gap-0.5">
                         {SPEAKER_CHOICES.map(({ id, label, title }) => (
                           <button
                             key={id}
@@ -3347,7 +3390,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                               if (!multiSpeakerInput) onMultiSpeakerInputChange(true);
                               onSpeakerCountChange?.(id === 'detect' ? 0 : id === '4+' ? Math.max(4, speakerCount) : Number(id));
                             }}
-                            className={`h-7 px-2.5 rounded-lg text-[12.5px] font-medium transition-colors cursor-default disabled:opacity-50 ${
+                            className={`h-full px-2.5 rounded-lg text-[12.5px] font-medium transition-colors cursor-default disabled:opacity-50 ${
                               speakerChoice === id ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
                             }`}
                           >
@@ -3355,164 +3398,215 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           </button>
                         ))}
                       </div>
-                    </div>
-                    {speakerChoice === '4+' && onSpeakerCountChange && (
-                      <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
-                        <label htmlFor="express-wizard-speaker-count">How many speakers</label>
+                      {speakerChoice === '4+' && onSpeakerCountChange && (
                         <Select
                           id="express-wizard-speaker-count"
                           value={String(speakerCount)}
                           onChange={(v) => onSpeakerCountChange(Number(v))}
                           disabled={isTranscribing}
-                          size="sm"
                           className="w-20"
                           options={Array.from({ length: 7 }, (_, i) => ({ value: String(i + 4), label: String(i + 4) }))}
                         />
-                      </div>
-                    )}
-                    <p className="text-[11.5px] text-slate-500 leading-snug">
-                      {!multiSpeakerInput
-                        ? multiSpeaker
-                          ? `This transcript has ${speakers.length} speakers. The setting here is for the next transcription.`
-                          : 'One voice for the whole file.'
-                        : speakerCount === 0
-                          ? 'ElevenLabs finds the speakers. Setting the number helps when two voices sound alike.'
-                          : 'ElevenLabs labels who says each line, so every speaker can get their own voice.'}
-                    </p>
-                    {multiSpeakerInput && activeJob && segments.length > 0 && !multiSpeaker && onRetranscribeAudio && (
-                      <button
-                        type="button"
-                        onClick={() => onRetranscribeAudio(activeJob.customPrompt ?? customPrompt ?? '').catch(() => {})}
-                        disabled={isTranscribing}
-                        title="This file was transcribed as one speaker. Transcribing again clears its translated lines."
-                        className={`${railButton} w-full`}
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${isTranscribing ? 'animate-spin' : ''}`} />
-                        {isTranscribing ? 'Transcribing…' : 'Transcribe again to find speakers'}
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* The cast: the main voice, then each speaker. Picking a row points the voice library at it. */}
-                <div className="px-2.5 sm:px-3 py-3 border-t border-edge flex flex-col gap-0.5">
-                  <div className="px-2 pb-1 flex items-center justify-between gap-2 min-h-[24px]">
-                    <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">
-                      {multiSpeaker || multiSpeakerInput ? 'Cast' : 'Voice'}
-                    </span>
-                    {multiSpeaker && activeJob && onApplySavedCast && (
-                      <SavedCastMenu
-                        speakers={setupSpeakers.map((s) => s.name)}
-                        cast={activeJob.cast}
-                        profiles={activeJob.speakerProfiles}
-                        onApply={onApplySavedCast}
-                      />
-                    )}
-                  </div>
-                  {multiSpeaker && activeJob && onApplySavedCast && (listening > 0 || (heardToUse.length > 0 && genderMatters) || (unheard.length > 0 && activeJob.audioBuffer)) && (
-                    <div className="px-2 pb-1.5 flex items-center gap-1.5 flex-wrap">
-                      {listening > 0 ? (
-                        <span className="text-[10.5px] text-slate-400 flex items-center gap-1" role="status">
-                          <Ear className="w-3 h-3 animate-pulse" /> Listening to {listening} speaker{listening === 1 ? '' : 's'}…
-                        </span>
-                      ) : heardToUse.length > 0 && genderMatters ? (
-                        <button
-                          type="button"
-                          onClick={useAllHeard}
-                          title={heardToUse.map((s) => `${s.name}: ${genderShort(heardGender(s.name)!)}`).join(', ')}
-                          className="shrink-0 h-6 px-2 rounded-md bg-indigo-500 text-white text-[11px] font-medium hover:bg-indigo-400 flex items-center gap-1 cursor-default"
-                        >
-                          <Check className="w-3 h-3" /> Use what was heard ({heardToUse.length})
-                        </button>
-                      ) : null}
-                      {unheard.length > 0 && listening === 0 && activeJob.audioBuffer && (
-                        <button
-                          type="button"
-                          onClick={() => listenToSpeakers(unheard)}
-                          title="Listen to each speaker in the original and suggest man or woman, and voices to match. Nothing changes until you accept."
-                          className="shrink-0 h-6 px-2 rounded-md border border-edge text-[11px] text-slate-300 hover:bg-slate-800 flex items-center gap-1 cursor-default"
-                        >
-                          <Ear className="w-3 h-3" /> Man or woman?
-                        </button>
                       )}
                     </div>
-                  )}
+                  </div>
+                </>
+              )}
+
+              {/* The main voice: its button opens the voice list under it. */}
+              <div className="flex flex-col gap-1.5 min-w-0 md:ml-auto">
+                <span className="text-xs text-slate-400">{multiSpeaker || multiSpeakerInput ? 'Main voice' : 'Voice'}</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {voiceButton(null)}
+                  {tryControls(null)}
+                </div>
+              </div>
+            </div>
+
+            {(setupNote || (multiSpeakerInput && activeJob && segments.length > 0 && !multiSpeaker && onRetranscribeAudio)) && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                {setupNote && <p className="text-[11.5px] text-slate-500 leading-snug">{setupNote}</p>}
+                {multiSpeakerInput && activeJob && segments.length > 0 && !multiSpeaker && onRetranscribeAudio && (
                   <button
                     type="button"
-                    onClick={() => setSetupPickFor(null)}
-                    aria-pressed={!pickFor}
-                    className={`w-full text-left px-2 py-2 rounded-xl flex flex-col gap-0.5 transition-colors cursor-default ${
-                      !pickFor ? 'bg-indigo-500/10 ring-1 ring-indigo-500/60' : 'hover:bg-slate-800/60'
-                    }`}
+                    onClick={() => onRetranscribeAudio(activeJob.customPrompt ?? customPrompt ?? '').catch(() => {})}
+                    disabled={isTranscribing}
+                    title="This file was transcribed as one speaker. Transcribing again clears its translated lines."
+                    className={railButton}
                   >
-                    {(multiSpeaker || multiSpeakerInput) && (
-                      <span className="text-[10.5px] text-slate-500">Main voice · anyone without their own</span>
-                    )}
-                    <SelectedVoiceSummary voiceId={elVoiceId} availableVoices={availableVoices} compact />
+                    <RefreshCw className={`w-3.5 h-3.5 ${isTranscribing ? 'animate-spin' : ''}`} />
+                    {isTranscribing ? 'Transcribing…' : 'Transcribe again to find speakers'}
                   </button>
+                )}
+              </div>
+            )}
+          </section>
 
-                  {multiSpeaker && activeJob
-                    ? setupSpeakers.map((s) => {
-                        const own = activeJob.cast?.[s.name]?.voiceId;
-                        const on = pickFor === s.name;
-                        const profile = activeJob.speakerProfiles?.[s.name];
-                        const ownSettings = Boolean(ownSettingsOf(profile));
-                        return (
-                          <div
-                            key={s.name}
-                            className={`flex flex-col rounded-xl transition-colors ${
-                              on ? 'bg-indigo-500/10 ring-1 ring-indigo-500/60' : 'hover:bg-slate-800/60'
-                            }`}
-                          >
-                          <div className="flex items-center">
+          {/* The cast: one row per speaker (who, man or woman, their voice, hear it). Settings opens the speaker's details under the row. */}
+          {multiSpeaker && activeJob && (
+            <section aria-label="Cast" className="bg-slate-900/90 border border-edge rounded-2xl overflow-hidden">
+              <div className="px-4 py-2.5 flex flex-wrap items-center gap-2 border-b border-edge">
+                <span className="text-[13px] font-semibold text-slate-100">Cast</span>
+                <span className="text-[11.5px] text-slate-500">
+                  {setupSpeakers.length} speakers · anyone without their own voice uses the main voice
+                </span>
+                <span className="ml-auto flex items-center gap-1.5">
+                  {onApplySavedCast && listening > 0 ? (
+                    <span className="text-[11px] text-slate-400 flex items-center gap-1" role="status">
+                      <Ear className="w-3 h-3 animate-pulse" /> Listening to {listening} speaker{listening === 1 ? '' : 's'}…
+                    </span>
+                  ) : onApplySavedCast && heardToUse.length > 0 && genderMatters ? (
+                    <button
+                      type="button"
+                      onClick={useAllHeard}
+                      title={heardToUse.map((s) => `${s.name}: ${genderShort(heardGender(s.name)!)}`).join(', ')}
+                      className="h-7 px-2.5 rounded-lg bg-indigo-500 text-white text-[11.5px] font-medium hover:bg-indigo-400 flex items-center gap-1 cursor-default"
+                    >
+                      <Check className="w-3 h-3" /> Use what was heard ({heardToUse.length})
+                    </button>
+                  ) : null}
+                  {onApplySavedCast && unheard.length > 0 && listening === 0 && activeJob.audioBuffer && (
+                    <button
+                      type="button"
+                      onClick={() => listenToSpeakers(unheard)}
+                      title="Listen to each speaker in the original and suggest man or woman, and voices to match. Nothing changes until you accept."
+                      className="h-7 px-2.5 rounded-lg border border-edge text-[11.5px] text-slate-300 hover:bg-slate-800 flex items-center gap-1 cursor-default"
+                    >
+                      <Ear className="w-3 h-3" /> Man or woman?
+                    </button>
+                  )}
+                  {onApplySavedCast && (
+                    <SavedCastMenu
+                      speakers={setupSpeakers.map((s) => s.name)}
+                      cast={activeJob.cast}
+                      profiles={activeJob.speakerProfiles}
+                      onApply={onApplySavedCast}
+                    />
+                  )}
+                </span>
+              </div>
+
+              <div role="list">
+                {setupSpeakers.map((s, i) => {
+                  const own = activeJob.cast?.[s.name]?.voiceId;
+                  const on = pickFor === s.name;
+                  const profile = activeJob.speakerProfiles?.[s.name];
+                  const ownSettings = Boolean(ownSettingsOf(profile));
+                  const heard = heardGender(s.name);
+                  const alike = sharedVoices.find((g) => g.least.name === s.name);
+                  return (
+                    <div key={s.name} role="listitem" className={`${i > 0 ? 'border-t border-edge' : ''} ${on ? 'bg-indigo-500/[0.04]' : ''}`}>
+                      <div className="px-4 py-2.5 flex flex-wrap md:grid md:grid-cols-[minmax(9rem,1fr)_auto_minmax(14rem,1.4fr)_auto] items-center gap-x-4 gap-y-2">
+                        {/* Who: colour, name, how much they say */}
+                        <div className="min-w-0 flex items-center gap-2.5">
+                          <span className="w-3 h-3 rounded-full shrink-0 ring-2 ring-black/30" style={{ backgroundColor: s.color }} />
+                          <div className="min-w-0">
+                            <div className="truncate text-[13.5px] font-semibold text-slate-100" title={s.name}>
+                              {s.name}
+                            </div>
+                            <div className="flex items-center gap-1.5" title={`${s.name} says ${Math.round(s.share * 100)}% of the speech`}>
+                              <span className="w-14 h-1 rounded-full bg-slate-800 overflow-hidden">
+                                <span className="block h-full rounded-full" style={{ width: `${Math.round(s.share * 100)}%`, backgroundColor: s.color }} />
+                              </span>
+                              <span className="font-mono text-[10.5px] text-slate-500 tabular-nums">{Math.round(s.share * 100)}%</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Man or woman: only where the dub language shows it */}
+                        {genderMatters && onSpeakerProfileChange ? (
+                          <div role="radiogroup" aria-label={`${s.name} speaks as`} className="h-8 flex items-center bg-slate-950 border border-edge rounded-lg p-0.5 gap-0.5">
+                            {(['man', 'woman'] as const).map((g) => {
+                              const set = profile?.gender === g;
+                              const suggested = !profile?.gender && heard === g;
+                              return (
+                                <button
+                                  key={g}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={set}
+                                  onClick={() => onSpeakerProfileChange(s.name, { gender: set ? undefined : g })}
+                                  title={
+                                    set
+                                      ? 'Click again to clear'
+                                      : suggested
+                                        ? `Heard as ${genderShort(g).toLowerCase()} in the original. Click to set it.`
+                                        : `The ${targetLanguage} translation says ${s.name}'s words about themself as a ${genderShort(g).toLowerCase()}`
+                                  }
+                                  className={`h-full px-2.5 rounded-md text-[12px] font-medium cursor-default transition-colors ${
+                                    set
+                                      ? 'bg-slate-800 text-slate-100'
+                                      : suggested
+                                        ? 'text-indigo-200 outline-1 outline-dashed outline-indigo-400/60 -outline-offset-2'
+                                        : 'text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  {genderShort(g)}
+                                  {suggested && '?'}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <span className="hidden md:block" />
+                        )}
+
+                        {/* Their voice: own, or the main voice */}
+                        <div className="min-w-0 flex items-center gap-1.5">
+                          {voiceButton(s.name)}
+                          {own && onCastChange && (
                             <button
                               type="button"
-                              onClick={() => setSetupPickFor(s.name)}
-                              aria-pressed={on}
-                              title={`${s.name}: ${Math.round(s.share * 100)}% of the speech. Pick a voice for them on the left.`}
-                              className="flex-1 min-w-0 flex items-center gap-2.5 px-2 py-2 text-left cursor-default"
+                              onClick={() => onCastChange(s.name, null)}
+                              title="Voice this speaker with the main voice"
+                              aria-label={`Voice ${s.name} with the main voice`}
+                              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-default shrink-0"
                             >
-                              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
-                              <span className="min-w-0 flex-1">
-                                <span className="flex items-baseline gap-1.5 min-w-0">
-                                  <span className="truncate text-[13px] font-semibold text-slate-100">{s.name}</span>
-                                  <span className="shrink-0 font-mono text-[10.5px] text-slate-500 tabular-nums">{Math.round(s.share * 100)}%</span>
-                                  {profile?.gender ? (
-                                    <span className="shrink-0 text-[10.5px] text-slate-300" title={`Speaks as a ${genderShort(profile.gender).toLowerCase()}`}>
-                                      · {genderShort(profile.gender)}
-                                    </span>
-                                  ) : heardGender(s.name) ? (
-                                    <span className="shrink-0 text-[10.5px] text-indigo-300/80 italic" title="Heard in the original, not set yet. Open the speaker to accept it.">
-                                      · {genderShort(heardGender(s.name)!)}?
-                                    </span>
-                                  ) : genderMatters ? (
-                                    <span className="shrink-0 text-[10.5px] text-slate-600" title="Not set: man or woman">
-                                      · ?
-                                    </span>
-                                  ) : null}
-                                  {ownSettings && <span className="shrink-0 self-center w-1.5 h-1.5 rounded-full bg-amber-500" title="Own voice settings" />}
-                                </span>
-                                {own ? (
-                                  <SelectedVoiceSummary voiceId={own} availableVoices={availableVoices} compact />
-                                ) : (
-                                  <span className="block text-[11.5px] text-slate-500">Main voice</span>
-                                )}
-                              </span>
+                              <X className="w-3.5 h-3.5" />
                             </button>
-                            {own && onCastChange && (
-                              <button
-                                type="button"
-                                onClick={() => onCastChange(s.name, null)}
-                                title="Voice this speaker with the main voice"
-                                aria-label={`Voice ${s.name} with the main voice`}
-                                className="mr-1.5 p-1 rounded-md text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-default"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                          {on && onSpeakerProfileChange && (
+                          )}
+                          {alike && (
+                            <span
+                              className="shrink-0 flex items-center gap-1 text-[11px] text-amber-300"
+                              title={`${s.name} (${alike.least.cues} line${alike.least.cues === 1 ? '' : 's'}) shares a voice with ${alike.others.join(', ')}, so they will sound alike. Give ${s.name} their own voice.`}
+                            >
+                              <AlertTriangle className="w-3.5 h-3.5" /> Same as {alike.others[0]}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Hear: the original, the dub voice on a line; then the details */}
+                        <div className="flex items-center gap-1.5 md:justify-end">
+                          <button
+                            type="button"
+                            onClick={() => hearSpeaker(s.name)}
+                            title={`Play ${s.name}'s longest line in the original`}
+                            className="h-8 px-2.5 rounded-lg border border-edge bg-slate-950/60 hover:bg-slate-800 text-[12px] font-medium text-slate-300 flex items-center gap-1.5 shrink-0 cursor-default"
+                          >
+                            <Ear className="w-3.5 h-3.5" /> Original
+                          </button>
+                          {tryControls(s.name)}
+                          <button
+                            type="button"
+                            onClick={() => setSetupPickFor(on ? null : s.name)}
+                            aria-expanded={on}
+                            title={on ? 'Close the details' : `${s.name}'s details: voices to match, own speed, stability and style`}
+                            aria-label={`${s.name}'s details`}
+                            className={`relative w-8 h-8 flex items-center justify-center rounded-lg border shrink-0 cursor-default transition-colors ${
+                              on ? 'border-indigo-500/70 bg-indigo-500/15 text-indigo-200' : 'border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800'
+                            }`}
+                          >
+                            <SlidersHorizontal className="w-3.5 h-3.5" />
+                            {ownSettings && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-500" title="Own voice settings" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {on && onSpeakerProfileChange && (
+                        <div className="px-4 pb-3.5 pt-1 md:pl-[2.6rem]">
+                          <div className="rounded-xl border border-edge bg-slate-950/60 px-4 py-3">
                             <SpeakerCastCard
+                              inRow
                               speaker={s.name}
                               profile={profile}
                               showGender={genderMatters}
@@ -3526,66 +3620,56 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                               currentVoiceId={own}
                               onPickVoice={onCastChange ? (id) => onCastChange(s.name, id) : undefined}
                             />
-                          )}
                           </div>
-                        );
-                      })
-                    : multiSpeakerInput &&
-                      Array.from({ length: speakerCount }, (_, i) => (
-                        <div key={i} className="flex items-center gap-2.5 px-2 py-1.5 text-[13px] text-slate-400">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0 opacity-60"
-                            style={{ backgroundColor: SPEAKER_COLORS[i % SPEAKER_COLORS.length] }}
-                          />
-                          <span className="flex-1 min-w-0 truncate">Speaker {i + 1}</span>
-                          <span className="text-[11px] text-slate-500">Main voice</span>
                         </div>
-                      ))}
-
-                  {multiSpeakerInput && !multiSpeaker && (
-                    <p className="px-2 pt-1 text-[11px] text-slate-500 leading-snug">
-                      Speakers are found when the file is transcribed. Then pick a row here and give it a voice.
-                    </p>
-                  )}
-                  {/* Speakers sharing a voice sound alike: name the one who says least in each group. */}
-                  {multiSpeaker &&
-                    sharedVoices.map(({ voiceId, least, others }) => (
-                      <p key={voiceId} className="px-2 pt-1 text-[11px] text-amber-300/90 leading-snug">
-                        {least.name} ({least.cues} line{least.cues === 1 ? '' : 's'}) shares a voice with {others.join(', ')}, so they will
-                        sound alike. Pick {least.name} and give them their own voice.
-                      </p>
-                    ))}
-                  {tryVoiceId && tryText && (
-                    <div className="px-1 pt-2">
-                      <VoiceTryLine
-                        apiKey={elApiKey}
-                        voiceId={tryVoiceId}
-                        modelId={elModelId}
-                        // The main voice's settings are the dub's; a speaker's own voice is read with its saved ones.
-                        voiceSettings={tryVoiceId === elVoiceId ? elVoiceSettings : null}
-                        cartesia={voiceEngine === 'cartesia' ? cartesiaVoice : undefined}
-                        text={tryText}
-                        title={tryCueIndex >= 0 ? `Hear ${tryVoiceName} on your script` : `Hear ${tryVoiceName} in ${targetLanguage}`}
-                        label={tryCueIndex >= 0 ? `Line ${tryCueIndex + 1}` : 'Sample'}
-                      />
+                      )}
                     </div>
-                  )}
-                  {pickedRate && (
-                    <div className="px-1 pt-2">
-                      <VoiceRateCard voiceRate={pickedRate} language={targetLanguage} />
-                    </div>
-                  )}
-                </div>
-
+                  );
+                })}
               </div>
+            </section>
+          )}
 
-              {activeJob && !transcribed && !isTranscribing && (
-                <p className="shrink-0 px-4 sm:px-5 py-3 border-t border-edge text-[11.5px] text-slate-500 leading-snug">
-                  Nothing is sent to ElevenLabs until you press Transcribe audio: set the language and speakers first.
-                </p>
-              )}
-            </aside>
-          </div>
+          {voicePop && (
+            <AnchoredPopover
+              anchor={voicePop.anchor}
+              onClose={() => setVoicePop(null)}
+              width={620}
+              height={560}
+              label={voicePop.speaker ? `Voice for ${voicePop.speaker}` : 'Voice'}
+            >
+              <VoiceSelectorCard
+                elVoiceId={voicePop.speaker ? activeJob?.cast?.[voicePop.speaker]?.voiceId || elVoiceId : elVoiceId}
+                // Picking the main voice for a speaker leaves them on it, so they follow it if it changes.
+                onElVoiceIdChange={(id) => {
+                  const who = voicePop.speaker;
+                  if (who && onCastChange) onCastChange(who, id === elVoiceId ? null : id);
+                  else onElVoiceIdChange(id);
+                  setVoicePop(null);
+                  voicePop.anchor.focus();
+                }}
+                heading={
+                  voicePop.speaker ? (
+                    <>
+                      Voice for <SpeakerChip speaker={speakerByName.get(voicePop.speaker)} name={voicePop.speaker} />
+                    </>
+                  ) : multiSpeaker || multiSpeakerInput ? (
+                    'Main voice'
+                  ) : undefined
+                }
+                shortlist
+                layout="list"
+                compact
+                pinnedVoiceIds={setupPinnedVoices}
+                availableVoices={availableVoices}
+                loading={voicesLoading}
+                targetLanguage={targetLanguage}
+                voiceEngine={voiceEngine}
+                onVoiceEngineChange={onVoiceEngineChange}
+                className="h-full"
+              />
+            </AnchoredPopover>
+          )}
         </div>
       )}
 

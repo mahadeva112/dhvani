@@ -19,13 +19,72 @@ const measuredOn = (iso: string) => {
 };
 
 /**
+ * The speaking rate as one small chip beside the voice: the rate and its pace,
+ * a spinner while it is measured, or an amber mark when it could not be,
+ * with the reason in its tip. A click measures again.
+ */
+const VoiceRateChip: React.FC<{ voiceRate: VoiceRateState; language: string }> = ({ voiceRate, language }) => {
+  const { rate, status, error, measureAgain } = voiceRate;
+  const chip = 'h-8 px-2 rounded-lg border flex items-center gap-1.5 text-[11.5px] shrink-0 cursor-default';
+  if (status === 'no-sample') {
+    return (
+      <span
+        className={`${chip} border-edge text-slate-500`}
+        title={`There's no ${language} sample to read yet, so line fit uses a typical speaking rate until the first sync.`}
+      >
+        <Gauge className="w-3.5 h-3.5" aria-hidden="true" />
+        Typical
+      </span>
+    );
+  }
+  if (status === 'measuring') {
+    return (
+      <span role="status" className={`${chip} border-edge text-slate-400`} title={`Measuring how fast this voice speaks ${language}`}>
+        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+        Rate…
+      </span>
+    );
+  }
+  if (status === 'error' || !rate) {
+    return (
+      <button
+        type="button"
+        onClick={measureAgain}
+        className={`${chip} border-amber-500/40 text-amber-300 hover:bg-amber-500/10`}
+        title={`Couldn't measure this voice's speaking rate${error ? `: ${error}` : '.'} Line fit uses a typical rate meanwhile.\nClick to try again.`}
+        aria-label="Couldn't measure the speaking rate. Try again"
+      >
+        <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+        Rate
+      </button>
+    );
+  }
+  const pace = paceOf(rate.syllablesPerSecond);
+  return (
+    <button
+      type="button"
+      onClick={measureAgain}
+      className={`${chip} border-edge text-slate-300 hover:bg-slate-800`}
+      title={`Speaking rate in ${language}: ${rate.syllablesPerSecond.toFixed(1)} syllables/s, from a short sample read${
+        measuredOn(rate.measuredAt) ? ` on ${measuredOn(rate.measuredAt)}` : ''
+      }. Review and translation use it.\nClick to measure again (uses a few voice credits).`}
+    >
+      <Gauge className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+      <span className="tabular-nums">{rate.syllablesPerSecond.toFixed(1)}/s</span>
+      <span className={`text-[10px] font-semibold px-1 rounded ${pace.className}`}>{pace.label}</span>
+    </button>
+  );
+};
+
+/**
  * The picked voice's speaking rate in the dub language, measured from a short
  * sample it reads when it is picked. Review's fit hints and the translation
  * use it before the first sync.
  */
-export const VoiceRateCard: React.FC<{ voiceRate: VoiceRateState; language: string }> = ({ voiceRate, language }) => {
+export const VoiceRateCard: React.FC<{ voiceRate: VoiceRateState; language: string; compact?: boolean }> = ({ voiceRate, language, compact = false }) => {
   const { rate, status, error, measureAgain } = voiceRate;
   if (status === 'idle') return null;
+  if (compact) return <VoiceRateChip voiceRate={voiceRate} language={language} />;
 
   if (status === 'no-sample') {
     return (

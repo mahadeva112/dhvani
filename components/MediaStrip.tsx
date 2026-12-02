@@ -17,6 +17,9 @@ interface MediaStripProps {
   extra?: React.ReactNode;
   /** While the sound is read: how much of the file has gone to the server, for the wave's place. */
   reading?: { sent: number; total: number; startedAt: number } | null;
+  /** Before a file is loaded: a big drop area that fills the room it is given, the page's main thing. */
+  hero?: boolean;
+  className?: string;
 }
 
 const gigabytes = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`);
@@ -123,7 +126,19 @@ export const MiniWaveform: React.FC<{ buffer: import('../services/waveform').Wav
  * Slim media bar at the top of step 1: a drop target before a file is loaded,
  * then the loaded file's name, length and waveform with a Replace button.
  */
-export const MediaStrip: React.FC<MediaStripProps> = ({ file, audioBuffer, onFileSelect, onLoadSample, action, spans, meta: metaOverride, extra, reading }) => {
+export const MediaStrip: React.FC<MediaStripProps> = ({
+  file,
+  audioBuffer,
+  onFileSelect,
+  onLoadSample,
+  action,
+  spans,
+  meta: metaOverride,
+  extra,
+  reading,
+  hero = false,
+  className = '',
+}) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -146,6 +161,8 @@ export const MediaStrip: React.FC<MediaStripProps> = ({ file, audioBuffer, onFil
       type="file"
       accept="audio/*,video/*"
       className="hidden"
+      // The hero drop area opens the picker on a click; the input's own click must not reach it again.
+      onClick={(e) => e.stopPropagation()}
       onChange={(e) => {
         if (e.target.files && e.target.files.length > 0) onFileSelect(e.target.files);
         // Picking the same file again after a reset should still fire.
@@ -208,6 +225,59 @@ export const MediaStrip: React.FC<MediaStripProps> = ({ file, audioBuffer, onFil
             <div className="shrink-0 flex items-center gap-2">{action}</div>
           </>
         )}
+        {fileInput}
+      </section>
+    );
+  }
+
+  if (hero) {
+    return (
+      <section
+        {...dropHandlers}
+        aria-label="Add media"
+        onClick={() => inputRef.current?.click()}
+        className={`relative flex flex-col items-center justify-center gap-2.5 px-6 py-9 rounded-2xl border-[1.5px] border-dashed text-center cursor-default transition-colors ${
+          isDragOver
+            ? 'border-indigo-400 bg-indigo-950/30'
+            : 'border-slate-700 hover:border-indigo-500/70 bg-[radial-gradient(ellipse_at_top,rgba(99,102,241,0.07),transparent_70%)] bg-slate-900/60'
+        } ${className}`}
+      >
+        <span className="w-11 h-11 rounded-xl bg-indigo-500/15 border border-indigo-500/20 text-indigo-300 flex items-center justify-center">
+          <Upload className="w-5 h-5" />
+        </span>
+        <span className="text-base font-semibold text-slate-100">
+          {isDragOver ? (
+            'Drop to add it'
+          ) : (
+            <>
+              Drop audio or video here, or{' '}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  inputRef.current?.click();
+                }}
+                className="text-indigo-400 border-b border-indigo-400/50 hover:text-indigo-300 cursor-default"
+              >
+                browse files
+              </button>
+            </>
+          )}
+        </span>
+        <span className="text-xs text-slate-500">
+          WAV · MP3 · M4A · FLAC · MP4 · MOV · MKV. For video, only the sound is uploaded.
+        </span>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onLoadSample();
+          }}
+          title="Load a 30-second sample read by two voices"
+          className="mt-1 flex items-center gap-1.5 h-8 px-3 rounded-lg border border-edge bg-slate-950/70 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-default"
+        >
+          <Play className="w-3.5 h-3.5 text-slate-400" /> Try sample
+        </button>
         {fileInput}
       </section>
     );

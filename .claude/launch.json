@@ -38,6 +38,13 @@
       "port": 5196
     },
     {
+      "//": "The UI from this checkout (Vite, hot reload) against the app's own backend on 8787; dist is not touched.",
+      "name": "ui-live",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["cross-env", "BACKEND_PORT=8787", "vite", "--port", "5195", "--strictPort"],
+      "port": 5195
+    },
+    {
       "name": "subtitle-mock",
       "runtimeExecutable": "npx",
       "runtimeArgs": ["vite", "--port", "5199", "--strictPort"],
