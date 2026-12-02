@@ -129,8 +129,9 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], duck = 
   for (const track of tracks) args.push(...seek, '-i', track);
   const captionsAt = 2 + tracks.length;
   if (concat) args.push('-f', 'concat', '-safe', '0', '-i', concat);
+  // Each clip from its in point (`from`, seconds into its file), and further in when the trim starts after it.
   for (const clip of inserts) {
-    const offset = Math.max(0, start - clip.start);
+    const offset = Math.max(0, start - clip.start) + Math.max(0, Number(clip.from) || 0);
     if (offset > 0) args.push('-ss', offset.toFixed(3));
     args.push('-i', clip.file);
   }
@@ -257,7 +258,9 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       if (!INSERT_FILE.test(String(clip?.file)) || !names.includes(clip.file) || !Number.isFinite(clip.start) || !Number.isFinite(clip.end) || clip.start < 0 || clip.end <= clip.start) {
         throw new ApiError('A video insert is missing or has invalid timing: export again.', { status: 400, code: 'export_missing_insert' });
       }
-      if (clip.end > start && clip.start < end) inserts.push({ file: path.join(dir, clip.file), start: clip.start, end: Math.min(clip.end, end) });
+      const from = clip.from === undefined ? 0 : Number(clip.from);
+      if (!Number.isFinite(from) || from < 0) throw new ApiError('A video insert has an invalid in point: export again.', { status: 400, code: 'export_missing_insert' });
+      if (clip.end > start && clip.start < end) inserts.push({ file: path.join(dir, clip.file), start: clip.start, end: Math.min(clip.end, end), from });
     }
   }
 

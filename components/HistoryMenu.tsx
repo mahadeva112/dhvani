@@ -26,7 +26,7 @@ const clock = (time: number) => {
  * last, newest on top, each with its time; a click puts the project back
  * there. Steps undone stay listed, dimmed, until a new change replaces them.
  */
-export function HistoryMenu({ history, className = '', compact = false }: { history: ProjectHistoryView; className?: string; compact?: boolean }) {
+export function HistoryMenu({ history, className = '', compact = false, iconOnly = false }: { history: ProjectHistoryView; className?: string; compact?: boolean; /** Just the icon and the count; the name shows on hover. */ iconOnly?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -78,10 +78,11 @@ export function HistoryMenu({ history, className = '', compact = false }: { hist
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="true"
-        title="Every change to this project, from the first: click a step to go back to it"
+        title={iconOnly ? 'History: every change to this project, from the first. Click a step to go back to it' : 'Every change to this project, from the first: click a step to go back to it'}
+        aria-label={iconOnly ? 'History' : undefined}
         className={`${compact ? 'h-7 px-2 text-xs' : 'h-8 px-2 text-xs'} rounded-lg flex items-center gap-1.5 font-medium border border-edge cursor-default ${open ? 'bg-slate-800 text-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800'}`}
       >
-        <History className="w-3.5 h-3.5" /> History
+        <History className="w-3.5 h-3.5" />{iconOnly ? null : ' History'}
         {count > 0 && <span className="font-mono text-[10.5px] text-slate-500 tabular-nums">{count}</span>}
         <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
       </button>

@@ -101,6 +101,7 @@ import {
 import { cuesForExport, editedSrt, fingerprint, subtitleEditKey } from '../services/subtitleEdits';
 import { reportError } from '../services/errorPopup';
 import { DavinciExportWindow } from './DavinciExportWindow';
+import { davinciInserts } from '../services/davinciExport';
 import { timelineMapper } from '../services/playbackTimeline';
 import { ReviewWaveformPlayer } from './ReviewWaveformPlayer';
 import { GrammarCheckButton, GrammarPanel, type GrammarScope } from './review/GrammarPanel';
@@ -661,7 +662,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'videoFrame'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoTracks'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -5178,7 +5179,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         ) : null;
 
         /** Edit timing: in the player, or with `extraLanes` (the video, the captions) inside Video edit. */
-        const renderTimingEditor = (extraLanes?: ExtraLane[], onDropVideo?: (files: File[], time: number) => void) => {
+        const renderTimingEditor = (extraLanes?: ExtraLane[], onDropVideo?: (files: File[], time: number, track?: number) => void, extraTools?: React.ReactNode) => {
           if (!report || !activeJob.syncBank || !activeJob.syncBaseReport || !onSyncEditsChange) return null;
           return (
                 <SyncEditTimeline
@@ -5208,6 +5209,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   onClose={() => setEditingTiming(false)}
                   extraLanes={extraLanes}
                   onDropVideo={onDropVideo}
+                  extraTools={extraTools}
                   title={extraLanes ? 'Timeline' : undefined}
                   renderTrackHead={mixerLevels ? renderTrackHead : undefined}
                   speakerLanes={
@@ -5398,6 +5400,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               video={reviewVideo.video}
               inserts={activeJob.videoInserts ?? []}
               onInsertsChange={onVideoInsertsChange}
+              videoTracks={activeJob.videoTracks}
+              onVideoTracksChange={(videoTracks) => onUpdateJobFields?.({ videoTracks })}
               fullscreenBlocked={videoExportOpen || davinciOpen}
               clock={reviewClock}
               projectName={projectName(activeJob)}
@@ -5460,6 +5464,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       loadVideo={async () => (await fetch(reviewVideo.video!.url)).blob()}
                       videoName={reviewVideo.video.name}
                       inserts={activeJob.videoInserts}
+                      videoTracks={activeJob.videoTracks}
                       insertLimit={info.insertLimit}
                       dub={activeJob.syncedBlob ?? null}
                       audioReady={!syncEditStatus || syncEditStatus.state === 'ready'}
@@ -5926,6 +5931,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           source={activeJob.file?.size ? activeJob.file : null}
           reviewVideoName={reviewVideo.video?.name ?? null}
           loadReviewVideo={() => getReviewVideo(activeJob.id)}
+          inserts={davinciInserts({
+            fileStem: projectFileStem(activeJob),
+            inserts: activeJob.videoInserts,
+            videoTracks: activeJob.videoTracks,
+            limit: activeJob.audioBuffer?.duration || activeJob.audioMetadata?.duration || activeJob.syncReport.duration || 0,
+            edits: activeJob.syncEdits,
+            audioTracks: activeJob.syncAudioTracks,
+          })}
           buildSrt={buildDavinciSrt}
           onError={(err) => reportError(err, { title: 'Export for DaVinci failed', safe: 'The dub and its files are unchanged.' })}
         />

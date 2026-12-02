@@ -1,5 +1,8 @@
 import { apiGet, apiJson, apiPutBlob } from './apiClient.ts';
 import type { SyncReport, SyncUnitReport } from './syncService';
+import type { AudioTrack, SyncEdits } from './syncEditModel.ts';
+import { insertFrom, insertTrack, videoInsertEnd, type VideoInsert, type VideoTracks } from './videoEdit.ts';
+import { videoInsertClipKey } from './videoInsertAudio.ts';
 
 /**
  * Export for DaVinci Resolve: the dub as files Resolve's free version
@@ -119,6 +122,8 @@ export interface DavinciPrefs {
   fpsAuto: boolean;
   /** The original's sound on a track of its own, turned off. */
   guide: boolean;
+  /** Video edit's clips on V2 and up, with their sound. */
+  inserts: boolean;
   /** Start Resolve when the export is done. */
   openResolve: boolean;
   /** With openResolve: Resolve also makes a new project and imports the export (Studio by script, free by the DHVANI menu script). */
@@ -130,7 +135,7 @@ export interface DavinciPrefs {
 }
 
 const PREFS_KEY = 'dhvani_davinci_export';
-export const DEFAULT_DAVINCI_PREFS: DavinciPrefs = { fps: '25', timecode: '01:00:00:00', perSpeaker: true, timeline: true, fullDub: true, subtitles: true, markers: true, video: true, fpsAuto: true, guide: true, openResolve: true, oneClick: true, copyPath: true, sameFiles: true };
+export const DEFAULT_DAVINCI_PREFS: DavinciPrefs = { fps: '25', timecode: '01:00:00:00', perSpeaker: true, timeline: true, fullDub: true, subtitles: true, markers: true, video: true, fpsAuto: true, guide: true, inserts: true, openResolve: true, oneClick: true, copyPath: true, sameFiles: true };
 
 export const loadDavinciPrefs = (): DavinciPrefs => {
   try {
@@ -194,6 +199,90 @@ export const originalFileName = (fileStem: string, file: { name?: string; type?:
   return `${fileStem} - ${role}.${ext}`;
 };
 
+/** Video edit's clips on V2 and up for Resolve: their files, the clips, and their sound where Dhvani plays it. */
+export interface DavinciInserts {
+  files: { fileName: string; blob: Blob }[];
+  clips: { file: string; track: number; start: number; from: number; length: number; enabled: boolean }[];
+  sounds: { file: string; lane: number; name: string; start: number; from: number; to: number; gainDb: number; enabled: boolean }[];
+}
+
+/**
+ * The clips and their sound as the timeline has them. Each file is copied
+ * once as "<project> - insert N - <its name>"; a clip on a track turned off
+ * goes in turned off, and so does sound on a muted track or part. Sound
+ * follows its parts in Edit timing (moved, cut, turned up or down), each
+ * track of it its own audio track under the dub's.
+ */
+export const davinciInserts = ({
+  fileStem,
+  inserts,
+  videoTracks,
+  limit,
+  edits,
+  audioTracks,
+}: {
+  fileStem: string;
+  inserts: VideoInsert[] | null | undefined;
+  videoTracks?: VideoTracks | null;
+  limit: number;
+  edits?: SyncEdits | null;
+  audioTracks?: AudioTrack[] | null;
+}): DavinciInserts | null => {
+  const clips = inserts ?? [];
+  if (clips.length === 0) return null;
+  const names = new Map<File, string>();
+  const used = new Set<string>();
+  const nameOf = (file: File) => {
+    let name = names.get(file);
+    if (!name) {
+      const safe = (file.name || 'video.mp4').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
+      for (let n = names.size + 1; ; n++) {
+        name = `${fileStem} - insert ${n} - ${safe}`;
+        if (!used.has(name.toLowerCase())) break;
+      }
+      names.set(file, name);
+      used.add(name.toLowerCase());
+    }
+    return name;
+  };
+  const hidden = new Set(videoTracks?.hidden ?? []);
+  const out: DavinciInserts = { files: [], clips: [], sounds: [] };
+  // The file each sound recording came from: the clip it was read with, or a half cut from it.
+  const fileOfSound = new Map<string, File>();
+  for (const clip of clips) {
+    const end = videoInsertEnd(clip, limit);
+    if (end > clip.start) {
+      out.clips.push({ file: nameOf(clip.file), track: insertTrack(clip), start: clip.start, from: insertFrom(clip), length: end - clip.start, enabled: !hidden.has(insertTrack(clip)) });
+    }
+    const audio = edits?.[videoInsertClipKey(clip.id)]?.audio;
+    if (audio && !fileOfSound.has(audio.file)) fileOfSound.set(audio.file, clip.file);
+  }
+  const soundTracks = (audioTracks ?? []).filter((track) => track.videoInsertId);
+  const laneOf = new Map<string, number>();
+  for (const [key, edit] of Object.entries(edits ?? {})) {
+    if (!edit.audio || !key.startsWith(videoInsertClipKey(''))) continue;
+    const track = soundTracks.find((t) => t.id === edit.audio!.track);
+    const file = fileOfSound.get(edit.audio.file);
+    if (!track || !file) continue;
+    if (!laneOf.has(track.id)) laneOf.set(track.id, laneOf.size);
+    for (const part of edit.parts) {
+      if (!(part.to > part.from) || part.rate !== 1) continue;
+      out.sounds.push({
+        file: nameOf(file),
+        lane: laneOf.get(track.id)!,
+        name: track.name,
+        start: part.start,
+        from: part.from,
+        to: part.to,
+        gainDb: (part.gainDb || 0) + (track.gainDb || 0),
+        enabled: !part.muted && !track.muted,
+      });
+    }
+  }
+  for (const [blob, fileName] of names) out.files.push({ fileName, blob });
+  return out;
+};
+
 /** What the server read in a video or audio file. */
 export interface MediaInfo {
   duration: number | null;
@@ -242,6 +331,7 @@ export const exportForDavinci = async ({
   srt,
   video = null,
   guide = null,
+  inserts = null,
   onStep = () => {},
   signal,
 }: {
@@ -262,6 +352,8 @@ export const exportForDavinci = async ({
   video?: { fileName: string; blob: Blob } | null;
   /** The original's sound, for the guide track; may be the same file as the video. */
   guide?: { fileName: string; blob: Blob } | null;
+  /** Video edit's clips on V2 and up, and their sound. */
+  inserts?: DavinciInserts | null;
   onStep?: (text: string) => void;
   signal?: AbortSignal;
 }): Promise<DavinciExportResult> => {
@@ -296,6 +388,7 @@ export const exportForDavinci = async ({
   else if (timeline && video && fpsAuto)
     fpsNote = videoInfo?.fps ? `The video runs at ${Math.round(videoInfo.fps * 1000) / 1000} fps, which Resolve has no timeline for: used ${fps} fps.` : `DHVANI could not read the video's frame rate: used ${fps} fps.`;
   if (timeline && guide && guide.fileName !== video?.fileName) await copyOriginal(guide.fileName, guide.blob, rate);
+  if (timeline && inserts) for (const file of inserts.files) await copyOriginal(file.fileName, file.blob, rate);
 
   const files = new Map<string, Blob>();
   if (timeline) for (const t of tracks) files.set(t.fileName, t.blob);
@@ -324,6 +417,8 @@ export const exportForDavinci = async ({
         : [],
       video: timeline && video ? { file: video.fileName } : undefined,
       guide: timeline && guide ? { file: guide.fileName } : undefined,
+      inserts: timeline && inserts ? inserts.clips : undefined,
+      insertSounds: timeline && inserts ? inserts.sounds : undefined,
       srt: srt && { name: srt.fileName, text: srt.text },
     },
   });

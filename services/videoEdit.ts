@@ -4,24 +4,114 @@
  * video, the synced dub, the subtitles timed to it); nothing here changes them.
  */
 
-/** A picture-only clip placed over the source video on the dub's clock. */
+/**
+ * A clip placed over the source video on the dub's clock, on a video track of
+ * its own (V2 and up; a higher track covers a lower one, as in Resolve). It
+ * plays its file from `from` for `length` seconds; old clips have neither and
+ * play the whole file.
+ */
 export interface VideoInsert {
   id: string;
   file: File;
   start: number;
+  /** The whole file's length. */
   duration: number;
+  /** Its video track: 2 for V2 (unset), 3 for V3, … */
+  track?: number;
+  /** Where in its file it starts playing (its in point), seconds. */
+  from?: number;
+  /** How long it plays; unset plays to the end of the file. */
+  length?: number;
 }
 
-export const videoInsertEnd = (clip: VideoInsert, limit: number): number =>
-  Math.min(limit, Math.round((clip.start + clip.duration) * 1000) / 1000);
+/** Video tracks above V1: how many lanes Video edit shows, and which are turned off. */
+export interface VideoTracks {
+  /** Tracks shown, counting empty ones the user added: 1 is V2 alone. */
+  count?: number;
+  /** Track numbers (2, 3, …) whose picture is turned off: not shown, not in the MP4, off in Resolve. */
+  hidden?: number[];
+}
 
-/** Place a clip on V2. Moving it can reveal more of the file at the timeline's end. */
-export const placeVideoInsert = (clip: VideoInsert, at: number, clips: VideoInsert[], limit: number): VideoInsert | null => {
-  const start = Math.max(0, Math.round(at * 1000) / 1000);
-  const next = { ...clip, start };
-  const end = videoInsertEnd(next, limit);
-  if (!(end > start) || clips.some((other) => other.id !== clip.id && other.start < end && videoInsertEnd(other, limit) > start)) return null;
-  return next;
+/** The shortest a clip can be trimmed to, seconds. */
+export const MIN_INSERT_SECONDS = 0.1;
+
+export const insertTrack = (clip: VideoInsert): number => Math.max(2, Math.round(clip.track ?? 2));
+export const insertFrom = (clip: VideoInsert): number => Math.max(0, clip.from ?? 0);
+export const insertLength = (clip: VideoInsert): number =>
+  Math.max(0, Math.min(clip.length ?? Infinity, clip.duration - insertFrom(clip)));
+
+export const videoInsertEnd = (clip: VideoInsert, limit: number): number =>
+  Math.min(limit, ms(clip.start + insertLength(clip)));
+
+/** The highest video track in use or added: 2 when there is only V2. */
+export const topVideoTrack = (clips: VideoInsert[], tracks?: VideoTracks | null): number =>
+  Math.max(2, 1 + Math.max(1, Math.round(tracks?.count ?? 1)), ...clips.map(insertTrack));
+
+/** The clips drawn in the picture, bottom track first, so each covers the ones under it. */
+export const visibleInserts = (clips: VideoInsert[], tracks?: VideoTracks | null): VideoInsert[] => {
+  const hidden = new Set(tracks?.hidden ?? []);
+  return clips.filter((clip) => !hidden.has(insertTrack(clip))).sort((a, b) => insertTrack(a) - insertTrack(b) || a.start - b.start);
+};
+
+/** The clip on top at `time`: the highest track's. */
+export const insertAt = (clips: VideoInsert[], time: number, limit: number, tracks?: VideoTracks | null): VideoInsert | undefined => {
+  const shown = visibleInserts(clips, tracks);
+  for (let i = shown.length - 1; i >= 0; i--) {
+    const clip = shown[i];
+    if (time >= clip.start && time < videoInsertEnd(clip, limit)) return clip;
+  }
+  return undefined;
+};
+
+const fits = (clip: VideoInsert, clips: VideoInsert[], limit: number) => {
+  const end = videoInsertEnd(clip, limit);
+  const track = insertTrack(clip);
+  return end > clip.start && !clips.some((other) => other.id !== clip.id && insertTrack(other) === track && other.start < end && videoInsertEnd(other, limit) > clip.start);
+};
+
+/** Place a clip at `at`, on `track` when given. Moving it can reveal more of the file at the timeline's end. Null where it would cover another clip on that track. */
+export const placeVideoInsert = (clip: VideoInsert, at: number, clips: VideoInsert[], limit: number, track?: number): VideoInsert | null => {
+  const next = { ...clip, start: Math.max(0, ms(at)), ...(track !== undefined && { track: Math.max(2, Math.round(track)) }) };
+  return fits(next, clips, limit) ? next : null;
+};
+
+/** The lowest track from `from` up with room for the clip at its time; a new one above the top when none has. */
+export const freeVideoTrack = (clip: VideoInsert, clips: VideoInsert[], limit: number, from = 2): number => {
+  for (let track = Math.max(2, from); ; track++) {
+    if (fits({ ...clip, track }, clips, limit)) return track;
+    if (track > 64) return track;
+  }
+};
+
+/**
+ * Trims a clip's head (`edge` 'start') or tail ('end') to `at` on the timeline:
+ * the head moves its in point with it, so the picture under the rest stays
+ * where it was. Stops at the file's ends, at a neighbour on its track, and at
+ * MIN_INSERT_SECONDS.
+ */
+export const trimVideoInsert = (clip: VideoInsert, edge: 'start' | 'end', at: number, clips: VideoInsert[], limit: number): VideoInsert => {
+  const from = insertFrom(clip);
+  const end = clip.start + insertLength(clip);
+  const track = insertTrack(clip);
+  const others = clips.filter((other) => other.id !== clip.id && insertTrack(other) === track);
+  if (edge === 'start') {
+    const floor = Math.max(0, clip.start - from, ...others.filter((o) => videoInsertEnd(o, limit) <= clip.start + 0.0005).map((o) => videoInsertEnd(o, limit)));
+    const start = ms(Math.min(end - MIN_INSERT_SECONDS, Math.max(floor, at)));
+    return { ...clip, start, from: ms(from + start - clip.start), length: ms(end - start) };
+  }
+  const ceiling = Math.min(clip.start + clip.duration - from, limit, ...others.filter((o) => o.start >= clip.start + 0.0005).map((o) => o.start));
+  const stop = ms(Math.max(clip.start + MIN_INSERT_SECONDS, Math.min(ceiling, at)));
+  return { ...clip, length: ms(stop - clip.start) };
+};
+
+/** Cuts a clip in two at `at`; null when `at` isn't inside it. The right half gets `id`. */
+export const splitVideoInsert = (clip: VideoInsert, at: number, limit: number, id: string): [VideoInsert, VideoInsert] | null => {
+  const end = videoInsertEnd(clip, limit);
+  if (!(at > clip.start + MIN_INSERT_SECONDS / 2 && at < end - MIN_INSERT_SECONDS / 2)) return null;
+  const from = insertFrom(clip);
+  const left = { ...clip, from, length: ms(at - clip.start) };
+  const right = { ...clip, id, start: ms(at), from: ms(from + at - clip.start), length: ms(clip.start + insertLength(clip) - at) };
+  return [left, right];
 };
 
 /** One caption as Video edit shows it: on the dub's clock, its lines joined by newlines. */

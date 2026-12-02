@@ -9,8 +9,8 @@ import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideo
 import { useLiveTime } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
 import type { ExtraLane, LaneClock } from './SyncEditTimeline';
-import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, MIN_TRIM_SECONDS, thumbTimes, type CaptionZone, type VideoInsert, type VideoMix, type VideoTrim } from '../services/videoEdit';
-import { useVideoInsertLane, VideoInsertPicture } from './VideoInsertLane';
+import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, MIN_TRIM_SECONDS, thumbTimes, type CaptionZone, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { SubtitleEditor, loadMaxCps } from './SubtitleEditor';
 import type { EditedSubtitle } from '../types';
@@ -267,9 +267,12 @@ export const VideoEditWindow: React.FC<{
   /** Controls on the transport's right: the playback speed. */
   transportExtras?: React.ReactNode;
   /** Edit timing, built with `lanes` as its extra lanes. */
-  renderTimeline: (lanes: ExtraLane[], onDropVideo: (files: File[], time: number) => void) => React.ReactNode;
+  renderTimeline: (lanes: ExtraLane[], onDropVideo: (files: File[], time: number, track?: number) => void, extraTools?: React.ReactNode) => React.ReactNode;
   inserts: VideoInsert[];
   onInsertsChange: ChangeVideoInserts;
+  /** The video tracks above V1: how many, which are off. */
+  videoTracks?: VideoTracks | null;
+  onVideoTracksChange: (tracks: VideoTracks | null) => void;
   fullscreenBlocked?: boolean;
   /** The stretch of the video kept; null keeps all of it. */
   trim: VideoTrim | null;
@@ -312,6 +315,8 @@ export const VideoEditWindow: React.FC<{
   renderTimeline,
   inserts,
   onInsertsChange,
+  videoTracks = null,
+  onVideoTracksChange,
   fullscreenBlocked = false,
   trim,
   onTrimChange,
@@ -487,7 +492,7 @@ export const VideoEditWindow: React.FC<{
   /** The video's own length once read, else the dub's: what the trim is kept inside. */
   const length = duration || total;
   const insertLimit = Math.min(length, total || length);
-  const insertLane = useVideoInsertLane(inserts, onInsertsChange, insertLimit, clock, onSeek);
+  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange);
   /** The trim as a drag on its handles has it, while it lasts. */
   const [trimDraft, setTrimDraft] = useState<VideoTrim | null>(null);
   const trimNow = clampTrim(trimDraft ?? trim, length);
@@ -1065,7 +1070,7 @@ export const VideoEditWindow: React.FC<{
                 frame={frame}
                 videoSize={videoSize}
                 onAspect={setAspect}
-                insert={inserts.length > 0 ? <VideoInsertPicture clips={inserts} limit={insertLimit} clock={clock} /> : undefined}
+                insert={inserts.length > 0 ? <VideoInsertPicture clips={inserts} limit={insertLimit} clock={clock} tracks={videoTracks} /> : undefined}
               >
                 <CaptionOverlay
                   captions={showCaptions ? cues : []}
@@ -1350,7 +1355,7 @@ export const VideoEditWindow: React.FC<{
           }}
         >
           <div role="status" className={insertLane.status ? 'shrink-0 pb-2 text-xs text-violet-200' : 'sr-only'}>{insertLane.status}</div>
-          {renderTimeline([insertLane.lane, ...lanes], insertLane.importFiles)}
+          {renderTimeline([...insertLane.lanes, ...lanes], insertLane.importFiles, insertLane.tools)}
         </section>
       </div>
     </div>,

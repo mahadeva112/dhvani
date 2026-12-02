@@ -210,7 +210,9 @@ davinciRouter.get(
  * POST /api/davinci/timeline : the FCPXML (and the SRT, if sent) for files
  * already written. Body: { folder, title, fileName, fps, startTimecode,
  * tracks: [{ name, file, duration, lines: [{ start, end, name, note? }] }],
- * video?: { file }, guide?: { file }, srt?: { name, text } }. A WAV's own
+ * video?: { file }, guide?: { file }, srt?: { name, text },
+ * inserts?: [{ file, track, start, from, length, enabled }],
+ * insertSounds?: [{ file, lane, name, start, from, to, gainDb, enabled }] }. A WAV's own
  * header gives its length and rate; the duration sent is used only for an
  * MP3. The video and the guide are read with ffmpeg.
  */
@@ -269,9 +271,32 @@ davinciRouter.post(
         notes.push('The original has no sound, so there is no guide track');
         guide = null;
       }
+      // Video edit's clips on V2 and up, and their sound: each file read once.
+      const infos = new Map();
+      const insertInfo = async (name) => {
+        const file = fileIn(folder, name);
+        if (!infos.has(file)) infos.set(file, await original({ file: name }, `the video ${path.basename(file)}`));
+        return { file, info: infos.get(file) };
+      };
+      const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+      const inserts = [];
+      for (const clip of Array.isArray(req.body?.inserts) ? req.body.inserts : []) {
+        const { file, info } = await insertInfo(clip?.file);
+        if (!info.hasVideo) {
+          notes.push(`${path.basename(file)} has no picture, so it is left off V${num(clip.track, 2)}`);
+          continue;
+        }
+        inserts.push({ file, info, track: Math.max(2, Math.round(num(clip.track, 2))), start: Math.max(0, num(clip.start)), from: Math.max(0, num(clip.from)), length: Math.max(0, num(clip.length)), enabled: clip.enabled !== false });
+      }
+      const insertSounds = [];
+      for (const part of Array.isArray(req.body?.insertSounds) ? req.body.insertSounds : []) {
+        const { file, info } = await insertInfo(part?.file);
+        if (!info.hasAudio) continue;
+        insertSounds.push({ file, info, lane: Math.max(0, Math.round(num(part.lane))), name: String(part.name || ''), start: Math.max(0, num(part.start)), from: Math.max(0, num(part.from)), to: Math.max(0, num(part.to)), gainDb: num(part.gainDb), enabled: part.enabled !== false });
+      }
       let xml;
       try {
-        xml = buildFcpxml({ title: String(title || 'DHVANI dub'), fps: String(fps), startTimecode, tracks: placed, video, guide });
+        xml = buildFcpxml({ title: String(title || 'DHVANI dub'), fps: String(fps), startTimecode, tracks: placed, video, guide, inserts, insertSounds });
       } catch (err) {
         throw badRequest(err.message);
       }

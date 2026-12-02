@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.46',
+    changes: [
+      'Video edit takes as many videos as you like, on video tracks V2, V3 and up, like DaVinci. Drag a clip up or down to change its track, or above the top track to make a new one. Drag its edges to trim, and cut at the playhead with the scissors. A video’s own sound stays linked to it; turn Linked off to move the picture alone.',
+      'Export for DaVinci now brings these clips, each on its own track with its in point, and their sound on tracks under the dub. A track you turned off goes in turned off. The timeline tools in Video edit are icons now; hover to see their names.',
+    ],
+  },
+  {
     version: '1.5.45',
     changes: [
       'In Review, open Script & translation to pick Natural, Fast or Full and re-translate to the selected language. Natural is selected first. Paste script opens your script alignment editor.',

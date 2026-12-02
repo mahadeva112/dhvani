@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, MIN_CAPTION_SECONDS, placeVideoInsert, thumbCount, thumbTimes, videoInsertEnd } from './videoEdit.ts';
+import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, freeVideoTrack, insertAt, insertFrom, insertLength, isTrimmed, MIN_CAPTION_SECONDS, placeVideoInsert, splitVideoInsert, thumbCount, thumbTimes, topVideoTrack, trimVideoInsert, videoInsertEnd, visibleInserts } from './videoEdit.ts';
 
 test('V2 accepts adjacent clips, rejects overlaps, and recovers a clip when moved away from the timeline end', () => {
   const file = new File([], 'clip.mp4');
@@ -14,6 +14,35 @@ test('V2 accepts adjacent clips, rejects overlaps, and recovers a clip when move
   const moved = placeVideoInsert(cut!, 1.3, [existing, cut!], 5);
   assert.equal(videoInsertEnd(moved!, 5), 4.3);
   assert.equal(placeVideoInsert(clip, 5, [], 5), null);
+});
+
+test('video tracks: clips overlap only on different tracks, the top one shows, a full spot goes up a track', () => {
+  const file = new File([], 'clip.mp4');
+  const low = { id: 'low', file, start: 2, duration: 4 };
+  const high = { id: 'high', file, start: 3, duration: 2, track: 3 };
+  assert.ok(placeVideoInsert(high, 3, [low], 10, 3));
+  assert.equal(placeVideoInsert(high, 3, [low], 10, 2), null, 'V2 has a clip there');
+  assert.equal(insertAt([low, high], 3.5, 10)?.id, 'high');
+  assert.equal(insertAt([low, high], 3.5, 10, { hidden: [3] })?.id, 'low', 'a track turned off shows what is under it');
+  assert.deepEqual(visibleInserts([high, low], null).map((c) => c.id), ['low', 'high'], 'bottom track first');
+  assert.equal(freeVideoTrack({ id: 'n', file, start: 3, duration: 1 }, [low, high], 10), 4);
+  assert.equal(topVideoTrack([low, high]), 3);
+  assert.equal(topVideoTrack([low], { count: 3 }), 4, 'empty tracks the user added count');
+});
+
+test('trimming the head moves the in point; the tail stops at the file end and the next clip; a cut keeps the picture in place', () => {
+  const file = new File([], 'clip.mp4');
+  const clip = { id: 'a', file, start: 2, duration: 5 };
+  const next = { id: 'b', file, start: 6, duration: 1 };
+  const head = trimVideoInsert(clip, 'start', 3, [clip, next], 20);
+  assert.deepEqual([head.start, insertFrom(head), insertLength(head)], [3, 1, 4]);
+  assert.equal(trimVideoInsert(clip, 'start', 0, [clip], 20).start, 2, 'cannot open before the file starts');
+  assert.equal(videoInsertEnd(trimVideoInsert(clip, 'end', 9, [clip, next], 20), 20), 6, 'stops at the next clip');
+  assert.equal(videoInsertEnd(trimVideoInsert(clip, 'end', 9, [clip], 20), 20), 7, 'stops at the file end');
+  const [left, right] = splitVideoInsert(head, 4.5, 20, 'c')!;
+  assert.deepEqual([left.start, insertFrom(left), insertLength(left)], [3, 1, 1.5]);
+  assert.deepEqual([right.start, insertFrom(right), insertLength(right), right.id], [4.5, 2.5, 2.5, 'c']);
+  assert.equal(splitVideoInsert(head, 9, 20, 'd'), null);
 });
 
 const SRT = `1
