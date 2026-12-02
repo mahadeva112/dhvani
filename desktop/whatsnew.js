@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.51',
+    changes: [
+      'In Review, with the video beside the lines, play, pause and speed are on the picture itself. The picture is bigger, and under it shows only the line being said.',
+      'Split, Undo, Redo and History are now icons at the right of the lines toolbar, next to the Timeline switch. With the Timeline off, nothing sits under the lines.',
+    ],
+  },
+  {
     version: '1.5.50',
     changes: [
       'Video edit has more room for the picture. Captions, Style, Text, Mix and Frame are icons down the left side, and the panel opens beside them. The video sits on the right and fills its space.',
