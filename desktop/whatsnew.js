@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.52',
+    changes: [
+      'Export MP4 no longer fails with "Too many requests" on videos with many captions.',
+    ],
+  },
+  {
     version: '1.5.51',
     changes: [
       'In Review, with the video beside the lines, play, pause and speed are on the picture itself. The picture is bigger, and under it shows only the line being said.',
