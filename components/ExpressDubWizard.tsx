@@ -1428,6 +1428,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   });
   /** Loop the current cue: one switch for the player at the bottom and the video's controls. */
   const [reviewLoop, setReviewLoop] = useState(false);
+  /** The end of the list toolbar: Split, Undo, History and the Timeline switch come here while the video holds play (Mock A, 2026-12-02). */
+  const [reviewToolsSlot, setReviewToolsSlot] = useState<HTMLDivElement | null>(null);
+  /** Review's video is docked beside the list: play, loop and the playing line are on it, not on the player. */
+  const reviewPlayOnVideo = activeStep === 2 && !awaitingScript && Boolean(reviewVideo.video && reviewVideoDocked);
   const dockReviewVideo = (on: boolean) => {
     setReviewVideoDocked(on);
     try {
@@ -3808,7 +3812,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             onPlaybackRateChange={onPlaybackRateChange}
             loop={reviewLoop}
             onLoopChange={setReviewLoop}
-            transportElsewhere={activeStep === 2 && !awaitingScript && Boolean(reviewVideo.video && reviewVideoDocked)}
+            transportElsewhere={reviewPlayOnVideo}
+            toolsSlot={reviewPlayOnVideo ? reviewToolsSlot : null}
             sensitivity={analysisSensitivity}
             onSensitivityChange={onSensitivityChange}
             onDragCut={!hearingDub && !awaitingScript ? cueEditing.dragCut : undefined}
@@ -3896,7 +3901,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               ) : undefined
             }
             // Split, Undo and History in the player's top bar, not a bar of their own.
-            headerStart={!awaitingScript && !hearingDub ? <CueEditButtons editing={cueEditing} history={reviewUndo} /> : undefined}
+            headerStart={!awaitingScript && !hearingDub ? <CueEditButtons editing={cueEditing} history={reviewUndo} icons={reviewPlayOnVideo} /> : undefined}
             extraHints={!awaitingScript && !hearingDub ? REVIEW_EDIT_HINTS : undefined}
             // Who speaks when, as a thin line under the waveform; the rest of Speakers is in its window.
             speakerRow={
@@ -4347,8 +4352,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       ) : null
                     }
                   />
+                  {/* Split, Undo, History and the Timeline switch, from the player, while the video holds play */}
+                  <div ref={setReviewToolsSlot} className="contents" />
                   {/* The list's keyboard shortcuts, behind a ? */}
-                  <ReviewKeysHints />
+                  <ReviewKeysHints playing={reviewPlayOnVideo} />
                 </div>
               </div>
 

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Combine, Headphones, Languages, Loader2, Redo2, RotateCcw, Scissors, Undo2, X } from 'lucide-react';
 import { AudioSegment } from '../../types';
 import { HistoryMenu, type ProjectHistoryView } from '../HistoryMenu';
+import { ToolTip, toolIcon } from './ReviewMenus';
 import {
   PAUSE_SECONDS,
   cueTokens,
@@ -390,7 +391,52 @@ const headButton =
  * the player's top bar. What the last edit did is in Undo's tooltip (and its
  * label on wide screens); the keys are in the player's ? hints.
  */
-export function CueEditButtons({ editing, history }: { editing: CueEditing; history: ReviewUndo }) {
+export function CueEditButtons({ editing, history, icons = false }: { editing: CueEditing; history: ReviewUndo; /** Icons only, named on hover, for Review's list toolbar (Mock A, 2026-12-02). */ icons?: boolean }) {
+  if (icons) {
+    const split = editing.caret ? 'Split before the picked word' : 'Split the cue at the playhead';
+    return (
+      <div role="toolbar" aria-label="Edit" className="flex items-center gap-0.5">
+        <div className="group relative">
+          <button type="button" onClick={() => (editing.caret ? editing.splitAtCaret() : editing.splitAtPlayhead())} aria-label={split} className={toolIcon(false)}>
+            <Scissors className="w-4 h-4" />
+          </button>
+          <ToolTip title="Split" keys="S" detail={editing.caret ? 'before the word you picked' : 'at the playhead, at the nearest word gap'} />
+        </div>
+        <div className="group relative">
+          <button type="button" onClick={history.undo} disabled={!history.undoLabel} aria-label="Undo" className={toolIcon(false)}>
+            <Undo2 className="w-4 h-4" />
+          </button>
+          <ToolTip title="Undo" keys="Ctrl Z" detail={history.undoLabel || 'nothing to undo'} />
+        </div>
+        <div className="group relative">
+          <button type="button" onClick={history.redo} disabled={!history.redoLabel} aria-label="Redo" className={toolIcon(false)}>
+            <Redo2 className="w-4 h-4" />
+          </button>
+          <ToolTip title="Redo" keys="Ctrl Shift Z" detail={history.redoLabel || 'nothing to redo'} />
+        </div>
+        {history.history && history.history.entries.length > 1 && (
+          <HistoryMenu history={history.history} iconOnly compact className="[&>button]:border-transparent [&>button]:text-slate-400 [&>button]:px-1.5" />
+        )}
+        {history.baseLabel && (
+          <div className="group relative">
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`Put every line back to ${history.baseLabel}? Your edits since are kept in Undo: Ctrl+Z brings them back.`)) {
+                  history.backToBase();
+                }
+              }}
+              aria-label={`Back to ${history.baseLabel}`}
+              className={toolIcon(false)}
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+            <ToolTip align="right" title={`Back to ${history.baseLabel}`} detail="every line as it was then; Undo brings your edits back" />
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div role="toolbar" aria-label="Edit" className="flex items-center gap-1 pr-1.5 mr-0.5 border-r border-edge">
       <button
