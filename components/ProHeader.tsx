@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
+import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize } from './AppSize';
+import { ALargeSmall } from 'lucide-react';
 import { CenteredPanel } from './CenteredPanel';
 import { STEP_HEADER_SLOT_ID } from './stepHeaderSlot';
 import { ToolsHub, type ToolsHubItem } from './ToolsHub';
@@ -323,6 +325,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
             : updateState.status === 'not-available'
               ? `${updateState.currentVersion} · up to date`
               : `Version ${updateState.currentVersion}`;
+  const appSize = useAppSize();
   const hubItems: ToolsHubItem[] = [
     onOpenPhoneticKeyboard && {
       id: 'keyboard',
@@ -403,6 +406,16 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       icon: AlignLeft,
       tone: 'emerald',
       onOpen: onOpenCustomPrompt,
+    },
+    {
+      id: 'app-size',
+      group: 'App',
+      label: 'App size',
+      hint: "Everything on screen smaller or bigger together, like the screen's scaling",
+      summary: appSizeSummary(appSize),
+      icon: ALargeSmall,
+      tone: 'slate',
+      onOpen: openAppSize,
     },
     updatesSupported() && {
       id: 'updates',
@@ -600,6 +613,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           <div id={STEP_HEADER_SLOT_ID} className="contents" />
           {/* The update window and notices only, no button here (Tools → Check for updates). Desktop app only; a running dub or sync holds back the restart. */}
           <UpdateControl busy={Boolean(activity)} />
+          <AppSizeWindow />
 
           <div className="relative">
             <button

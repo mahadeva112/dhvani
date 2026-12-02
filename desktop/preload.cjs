@@ -34,3 +34,14 @@ contextBridge.exposeInMainWorld('dhvaniFiles', {
   platform: process.platform,
   pickFolder: (start) => ipcRenderer.invoke('files:pick-folder', start),
 });
+
+/** App size: the window's zoom, kept across restarts. Calls back when View → Zoom changes it. */
+contextBridge.exposeInMainWorld('dhvaniView', {
+  getZoom: () => ipcRenderer.invoke('view:get-zoom'),
+  setZoom: (factor) => ipcRenderer.invoke('view:set-zoom', factor),
+  onZoom: (callback) => {
+    const listener = (_event, factor) => callback(factor);
+    ipcRenderer.on('view:zoom', listener);
+    return () => ipcRenderer.removeListener('view:zoom', listener);
+  },
+});

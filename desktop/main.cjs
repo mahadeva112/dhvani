@@ -340,6 +340,46 @@ const checkForUpdates = () => {
   autoUpdater.checkForUpdates().catch(() => {}); // Reported through 'error'.
 };
 
+/**
+ * The app's size (Tools and settings → App size, or View → Zoom): the window's
+ * zoom, as a screen's scaling would set it, so words, buttons and the timeline
+ * all grow or shrink together and canvases stay sharp. Kept across restarts.
+ */
+const APP_SIZES = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
+const zoomFile = () => path.join(app.getPath('userData'), 'app-zoom.json');
+const validZoom = (value) => {
+  const factor = Math.round(Number(value) * 100) / 100;
+  return factor >= 0.5 && factor <= 2 ? factor : null;
+};
+const readAppZoom = () => {
+  try {
+    return validZoom(JSON.parse(fs.readFileSync(zoomFile(), 'utf8')).factor) ?? 1;
+  } catch {
+    return 1;
+  }
+};
+const setAppZoom = (value) => {
+  const factor = validZoom(value);
+  if (factor === null) return null;
+  mainWindow?.webContents.setZoomFactor(factor);
+  mainWindow?.webContents.send('view:zoom', factor);
+  try {
+    fs.writeFileSync(zoomFile(), JSON.stringify({ factor }));
+  } catch (err) {
+    console.warn(`Could not keep the app size: ${err.message}`);
+  }
+  return factor;
+};
+/** View → Zoom In / Out step through the same sizes as App size; Actual Size goes back to 100%. */
+const stepAppZoom = (direction) => {
+  const now = mainWindow?.webContents.getZoomFactor() ?? 1;
+  if (direction === 0) return setAppZoom(1);
+  const next = direction > 0 ? APP_SIZES.find((size) => size > now + 0.001) : [...APP_SIZES].reverse().find((size) => size < now - 0.001);
+  return setAppZoom(next ?? now);
+};
+ipcMain.handle('view:get-zoom', () => mainWindow?.webContents.getZoomFactor() ?? readAppZoom());
+ipcMain.handle('view:set-zoom', (_event, factor) => setAppZoom(factor));
+
 /** Export for DaVinci: the folder picker. Answers a folder path, or null when the user cancels. */
 ipcMain.handle('files:pick-folder', async (_event, start) => {
   const result = await dialog.showOpenDialog(mainWindow ?? undefined, {
@@ -897,6 +937,8 @@ const createWindow = () => {
   });
 
   mainWindow.once('ready-to-show', () => mainWindow.show());
+  // Every page it loads (the start page, then the app, and after a reload) opens at the size picked.
+  mainWindow.webContents.on('did-finish-load', () => mainWindow?.webContents.setZoomFactor(readAppZoom()));
 
   // Anything that is not our local app opens in the user's real browser.
   mainWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
@@ -1246,9 +1288,9 @@ const buildMenu = () => {
           { role: 'reload' },
           { role: 'forceReload' },
           { type: 'separator' },
-          { role: 'resetZoom' },
-          { role: 'zoomIn' },
-          { role: 'zoomOut' },
+          { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => stepAppZoom(0) },
+          { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => stepAppZoom(1) },
+          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => stepAppZoom(-1) },
           { type: 'separator' },
           { role: 'togglefullscreen' },
           { role: 'toggleDevTools' },

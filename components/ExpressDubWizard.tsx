@@ -118,6 +118,7 @@ import { useProjectReviewVideo } from './ReviewVideoPanel';
 import { Select, languageOptions } from './Select';
 import { getReviewVideo } from '../services/storageService';
 import { ReviewVideoFloat, reserveReviewWindow } from './ReviewVideoFloat';
+import { ReviewVideoDock } from './review/ReviewVideoDock';
 import { useLiveTime } from './useLiveTime';
 import { TrackStrip } from './TrackStrip';
 import type { MixerLevels, MixerTrack, TrackLevel } from './useTrackMixer';
@@ -1410,6 +1411,53 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const transcribed = hasTranscript(segments);
   // Transcribed, but translate-or-your-script has not been chosen yet.
   const awaitingScript = activeJob?.targetSource === 'pending';
+  /**
+   * Review's video, docked right of the line list (Mock C): shown whenever the
+   * project has one, until hidden; Show video brings it back. Kept per computer.
+   */
+  const [reviewVideoDocked, setReviewVideoDocked] = useState(() => {
+    try {
+      return localStorage.getItem('dhvani.reviewVideoDock.v1') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const dockReviewVideo = (on: boolean) => {
+    setReviewVideoDocked(on);
+    try {
+      localStorage.setItem('dhvani.reviewVideoDock.v1', on ? '1' : '0');
+    } catch {
+      /* this session only */
+    }
+  };
+  /**
+   * On a wide window Review fills the window and no more: the list and the
+   * video take what the player at the bottom leaves, so the page never scrolls
+   * and the player is always in reach. Measured from where the step starts.
+   */
+  const reviewFitRef = useRef<HTMLDivElement>(null);
+  const [reviewFitHeight, setReviewFitHeight] = useState<number | null>(null);
+  useEffect(() => {
+    if (activeStep !== 2 || awaitingScript) return setReviewFitHeight(null);
+    const measure = () => {
+      const el = reviewFitRef.current;
+      if (!el || window.innerWidth < 1024) return setReviewFitHeight(null);
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      // The page's own padding under the step stays, so the window has nothing left to scroll.
+      const main = el.closest('main');
+      const below = main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 16;
+      setReviewFitHeight(Math.max(600, Math.floor(window.innerHeight - top - below)));
+    };
+    measure();
+    // Banners above the step come and go: the room is measured again whenever the page changes size.
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.body);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [activeStep, awaitingScript]);
   const scriptIsCustom = activeJob?.targetSource === 'custom';
 
   const retranslateFromReview = (mode: TranslationMode) => {
@@ -3545,7 +3593,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       {/* STEP 2: PRO REVIEW & TRANSLATION POLISH */}
       {/* ========================================================================= */}
       {activeStep === 2 && activeJob && (
-        <div className="flex-1 flex flex-col gap-4 animate-in fade-in duration-200">
+        <div
+          ref={reviewFitRef}
+          className={`flex-1 flex flex-col gap-4 animate-in fade-in duration-200 ${reviewFitHeight ? 'min-h-0' : ''}`}
+          style={reviewFitHeight ? { height: reviewFitHeight, flex: 'none' } : undefined}
+        >
           {/*
             Review's setup, out of the editor's way: back a step, and the script
             and its translation in a window in the middle. They
@@ -3623,8 +3675,36 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
 
           {/* Interactive Audio Waveform & Pro Audition Player */}
-          {/* The waveform, cues and clock of the track being heard. */}
+          {/*
+            The waveform, cues and clock of the track being heard. Once there is a
+            script it sits at the bottom, under the list and the video, like a
+            video editor's timeline, and its lanes can be put away (Mock C).
+          */}
+          <div className={awaitingScript ? 'contents' : 'order-last shrink-0'}>
           <ReviewWaveformPlayer
+            timelineOptional={!awaitingScript}
+            docked={!awaitingScript}
+            barEnd={
+              awaitingScript ? undefined : !reviewVideo.video ? (
+                <button
+                  type="button"
+                  onClick={() => reviewVideo.pick()}
+                  className="h-[30px] px-2.5 flex items-center gap-1.5 rounded-lg text-xs text-slate-300 hover:text-slate-100 hover:bg-slate-800 whitespace-nowrap cursor-default"
+                  title="Watch the video beside the lines while they play. It stays silent and is kept with the project."
+                >
+                  <Film className="w-3.5 h-3.5" /> Add video
+                </button>
+              ) : !reviewVideoDocked ? (
+                <button
+                  type="button"
+                  onClick={() => dockReviewVideo(true)}
+                  className="h-[30px] px-2.5 flex items-center gap-1.5 rounded-lg text-xs text-slate-300 hover:text-slate-100 hover:bg-slate-800 whitespace-nowrap cursor-default"
+                  title="Show the video beside the lines"
+                >
+                  <Film className="w-3.5 h-3.5" /> Show video
+                </button>
+              ) : undefined
+            }
             audioBuffer={heardBuffer}
             segments={heardCues}
             currentTime={currentTime}
@@ -3736,6 +3816,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 : undefined
             }
           />
+          </div>
 
           {!awaitingScript && (
             <CueEditNotice editing={cueEditing} segments={segments} cueNumber={(id) => (cueIndexById.get(String(id)) ?? 0) + 1} />
@@ -3873,7 +3954,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           </>
           ) : (
           /* Workspace: cue editor and review panel share one height, so neither leaves a gap */
-          <div className={`grid grid-cols-1 ${grammar ? 'lg:grid-cols-[minmax(0,1fr)_21rem] 2xl:grid-cols-[minmax(0,1fr)_25rem]' : ''} gap-4 lg:h-[calc(100vh-7rem)] lg:min-h-[600px]`}>
+          <div
+            className={`grid grid-cols-1 lg:grid-cols-[var(--review-cols)] gap-4 ${reviewFitHeight ? 'flex-1 min-h-0' : 'lg:h-[calc(100vh-7rem)] lg:min-h-[600px]'}`}
+            style={
+              {
+                // The list, the docked video beside it, and the Grammar panel while a check is open.
+                '--review-cols': ['minmax(0,1fr)', reviewVideo.video && reviewVideoDocked ? 'clamp(20rem,30vw,36rem)' : null, grammar ? 'clamp(21rem,18vw,25rem)' : null]
+                  .filter(Boolean)
+                  .join(' '),
+              } as React.CSSProperties
+            }
+          >
             <section
               aria-label="Translation cues"
               className="flex flex-col min-h-0 h-[78vh] lg:h-auto bg-slate-900/90 border border-edge rounded-2xl overflow-hidden"
@@ -4681,6 +4772,19 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 </span>
               </div>
             </section>
+
+            {/* The video, beside the lines, on the original's clock */}
+            {reviewVideo.video && reviewVideoDocked && (
+              <ReviewVideoDock
+                video={reviewVideo.video}
+                currentTime={sourceClockTime}
+                isPlaying={isPlaying}
+                getLiveTime={getSourceLiveTime}
+                playbackRate={playbackRate}
+                onHide={() => dockReviewVideo(false)}
+                onReplace={() => reviewVideo.pick()}
+              />
+            )}
 
             {/* Tags: each line's pace, delivery and pause, to look over; they change on the open line. */}
             {paceView && tagsOpen && (

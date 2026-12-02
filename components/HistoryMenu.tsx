@@ -34,7 +34,8 @@ export function HistoryMenu({ history, className = '', compact = false, iconOnly
   // Where the list sits on screen: under the button, held inside the card the button is in (the
   // timeline's, marked data-menu-bounds), or the window where there is none. It is drawn on the
   // page itself, not inside the row, so it never widens the page or gets cut off.
-  const [place, setPlace] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
+  // Where the button sits low on the screen (Review's player docked at the bottom), it opens upward.
+  const [place, setPlace] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
   useLayoutEffect(() => {
     if (!open) return setPlace(null);
     const measure = () => {
@@ -46,8 +47,13 @@ export function HistoryMenu({ history, className = '', compact = false, iconOnly
       const maxRight = Math.min(window.innerWidth - 8, (card?.right ?? window.innerWidth) - 8);
       const floor = Math.min(window.innerHeight - 8, (card?.bottom ?? window.innerHeight) - 8);
       const top = button.bottom + 6;
+      const left = Math.max(minLeft, Math.min(button.left, maxRight - width));
+      const below = floor - top;
+      const above = button.top - 6 - Math.max(8, (card?.top ?? 0) + 8);
+      // Too little room under the button and more over it: it opens upward.
+      if (below < 240 && above > below) return setPlace({ left, bottom: window.innerHeight - (button.top - 6), maxHeight: above });
       // As tall as the card leaves under the button; a long history scrolls inside it.
-      setPlace({ left: Math.max(minLeft, Math.min(button.left, maxRight - width)), top, maxHeight: Math.max(140, floor - top) });
+      setPlace({ left, top, maxHeight: Math.max(140, below) });
     };
     measure();
     window.addEventListener('resize', measure);
@@ -89,7 +95,7 @@ export function HistoryMenu({ history, className = '', compact = false, iconOnly
       {open && createPortal(
         <div
           ref={menuRef}
-          style={{ position: 'fixed', left: place?.left ?? 8, top: place?.top, maxHeight: place?.maxHeight, visibility: place ? 'visible' : 'hidden' }}
+          style={{ position: 'fixed', left: place?.left ?? 8, top: place?.top, bottom: place?.bottom, maxHeight: place?.maxHeight, visibility: place ? 'visible' : 'hidden' }}
           className="z-[70] w-80 max-w-[calc(100vw-1rem)] flex flex-col overflow-hidden rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl shadow-black/50"
           onKeyDown={(e) => {
             if (e.key !== 'Escape') return;

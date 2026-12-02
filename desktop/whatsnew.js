@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.47',
+    changes: [
+      'Review shows your video to the right of the lines, playing with them. Hide it with ✕; Show video, by the play button, brings it back. The player now sits at the bottom, and its Timeline switch shows or hides the lanes.',
+      'New in Tools and settings: App size. Make everything on screen smaller or bigger together (75% to 125%). Ctrl − and Ctrl = do the same, and Dhvani remembers the size.',
+    ],
+  },
+  {
     version: '1.5.46',
     changes: [
       'Video edit takes as many videos as you like, on video tracks V2, V3 and up, like DaVinci. Drag a clip up or down to change its track, or above the top track to make a new one. Drag its edges to trim, and cut at the playhead with the scissors. A video’s own sound stays linked to it; turn Linked off to move the picture alone.',
