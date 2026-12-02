@@ -21,13 +21,21 @@ originalsRouter.put(
     const controller = new AbortController();
     // Only an upload cut short stops the work: 'close' also fires once a body is read in full.
     req.on('aborted', () => controller.abort());
+    res.on('close', () => {
+      if (!res.writableFinished) controller.abort();
+    });
     // ?smaller=480: a video being added as a smaller copy. Its copy is made from this same upload,
     // alongside the sound, so a big video goes up once; the reply names the copy to follow.
     const height = Number(req.query.smaller);
+    const clipDuration = req.query.clipDuration === undefined ? undefined : Number(req.query.clipDuration);
+    if (clipDuration !== undefined && (!(clipDuration > 0) || !Number.isFinite(clipDuration))) {
+      throw new ApiError('The video clip duration is invalid.', { status: 400, code: 'bad_clip_duration' });
+    }
     let smallerJob = null;
     const stored = await storeOriginal(req, {
       signal: controller.signal,
-      takeUpload: SMALLER_HEIGHTS.includes(height)
+      clipDuration,
+      takeUpload: clipDuration === undefined && SMALLER_HEIGHTS.includes(height)
         ? (input, read) => {
             smallerJob = startSmallerJob(input, { height, inputFree: read });
             return true;

@@ -4,6 +4,26 @@
  * video, the synced dub, the subtitles timed to it); nothing here changes them.
  */
 
+/** A picture-only clip placed over the source video on the dub's clock. */
+export interface VideoInsert {
+  id: string;
+  file: File;
+  start: number;
+  duration: number;
+}
+
+export const videoInsertEnd = (clip: VideoInsert, limit: number): number =>
+  Math.min(limit, Math.round((clip.start + clip.duration) * 1000) / 1000);
+
+/** Place a clip on V2. Moving it can reveal more of the file at the timeline's end. */
+export const placeVideoInsert = (clip: VideoInsert, at: number, clips: VideoInsert[], limit: number): VideoInsert | null => {
+  const start = Math.max(0, Math.round(at * 1000) / 1000);
+  const next = { ...clip, start };
+  const end = videoInsertEnd(next, limit);
+  if (!(end > start) || clips.some((other) => other.id !== clip.id && other.start < end && videoInsertEnd(other, limit) > start)) return null;
+  return next;
+};
+
 /** One caption as Video edit shows it: on the dub's clock, its lines joined by newlines. */
 export interface VideoEditCaption {
   start: number;

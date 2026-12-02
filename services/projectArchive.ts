@@ -168,6 +168,7 @@ export const lightJob = async (job: BatchJob, bankId = newBankId()): Promise<Bat
     // Tracks of outside audio are the full project's: their files stay out, and so do their clips.
     syncAudioTracks: null,
     syncAudioFiles: null,
+    videoInserts: null,
     syncEdits: edits && hasEdits(withoutAudioClips(edits)) ? withoutAudioClips(edits) : null,
     ...(compact && { syncBank: compact.bank, syncBankBlob: compact.bankBlob, syncTakes: compact.takes }),
   };

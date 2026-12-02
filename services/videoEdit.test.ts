@@ -1,6 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, MIN_CAPTION_SECONDS, thumbCount, thumbTimes } from './videoEdit.ts';
+import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, MIN_CAPTION_SECONDS, placeVideoInsert, thumbCount, thumbTimes, videoInsertEnd } from './videoEdit.ts';
+
+test('V2 accepts adjacent clips, rejects overlaps, and recovers a clip when moved away from the timeline end', () => {
+  const file = new File([], 'clip.mp4');
+  const existing = { id: 'existing', file, start: 1.2, duration: 0.1 };
+  const clip = { id: 'new', file, start: 0, duration: 3 };
+  assert.equal(placeVideoInsert(clip, 1.28, [existing], 5), null);
+  const placed = placeVideoInsert(clip, 1.3, [existing], 5);
+  assert.equal(placed?.start, 1.3);
+  const cut = placeVideoInsert(clip, 4, [existing], 5);
+  assert.equal(videoInsertEnd(cut!, 5), 5);
+  const moved = placeVideoInsert(cut!, 1.3, [existing, cut!], 5);
+  assert.equal(videoInsertEnd(moved!, 5), 4.3);
+  assert.equal(placeVideoInsert(clip, 5, [], 5), null);
+});
 
 const SRT = `1
 00:00:01,000 --> 00:00:02,500

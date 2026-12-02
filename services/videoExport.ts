@@ -1,6 +1,6 @@
 import { DhvaniApiError, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithProgress } from './apiClient';
 import { captionFont, drawCaption, type CaptionStyle } from './captionStyle';
-import type { SaidWord, VideoTrim } from './videoEdit';
+import { videoInsertEnd, type SaidWord, type VideoInsert, type VideoTrim } from './videoEdit';
 import { overlayRun, type ExportQuality } from './videoExportPlan';
 import { drawTextItem, type TextItem } from './textOverlay';
 export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQuality } from './videoExportPlan';
@@ -54,6 +54,8 @@ const eachLimited = async <T,>(items: T[], limit: number, work: (item: T, index:
 export const exportVideoMp4 = async ({
   video,
   videoName,
+  inserts,
+  insertLimit,
   dub,
   captions,
   words,
@@ -74,6 +76,8 @@ export const exportVideoMp4 = async ({
 }: {
   video: Blob;
   videoName: string;
+  inserts?: VideoInsert[] | null;
+  insertLimit?: number;
   dub: Blob;
   /** Music and sounds to mix in, each as its own file at the level it was rendered with. */
   tracks?: Blob[];
@@ -134,8 +138,14 @@ export const exportVideoMp4 = async ({
       entries = run.entries.map((entry) => ({ file: `c_${pad5(entry.frame)}.png`, duration: Math.round(entry.duration * 1000) / 1000 }));
     }
 
+    const videoClips = (inserts ?? []).flatMap((clip, index) => {
+      const end = videoInsertEnd(clip, insertLimit ?? trim.end);
+      return end > Math.max(clip.start, trim.start) && clip.start < trim.end
+        ? [{ file: `insert_${pad5(index)}.media`, start: clip.start, end, blob: clip.file }]
+        : [];
+    });
     const ext = (videoName.split('.').pop() || '').toLowerCase();
-    const total = video.size + dub.size + tracks.reduce((s, t) => s + t.size, 0) || 1;
+    const total = video.size + dub.size + tracks.reduce((s, t) => s + t.size, 0) + videoClips.reduce((sum, clip) => sum + clip.blob.size, 0) || 1;
     onProgress?.({ phase: 'upload', share: 0, encoder: null });
     await apiPutBlobWithProgress(`${base}/files/video.${VIDEO_EXTS.has(ext) ? ext : 'mp4'}`, video, {
       signal,
@@ -154,13 +164,21 @@ export const exportVideoMp4 = async ({
       });
       sentBefore += track.size;
     }
+    for (const clip of videoClips) {
+      const before = sentBefore;
+      await apiPutBlobWithProgress(`${base}/files/${clip.file}`, clip.blob, {
+        signal,
+        onProgress: (sent) => onProgress?.({ phase: 'upload', share: (before + sent) / total, encoder: null }),
+      });
+      sentBefore += clip.blob.size;
+    }
 
     let encoder: string | null = null;
     let done: VideoExportResult | null = null;
     let failure: DhvaniApiError | null = null;
     rendering = true;
     onProgress?.({ phase: 'encode', share: 0, encoder });
-    const request = { name, start: trim.start, end: trim.end, width: size.width, height: size.height, quality, captions: entries, duck, duckDb, originalDb, crop };
+    const request = { name, start: trim.start, end: trim.end, width: size.width, height: size.height, quality, captions: entries, duck, duckDb, originalDb, crop, inserts: videoClips.map(({ blob, ...clip }) => clip) };
     await apiPutBlobLines(
       `${base}/render`,
       new Blob([JSON.stringify(request)], { type: 'application/json' }),

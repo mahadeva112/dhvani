@@ -195,6 +195,7 @@ import { reviewHistoryLabels } from '../services/reviewHistory';
 import type { ProjectHistoryView } from './HistoryMenu';
 import { SyncEditTimeline, type AudioTrackLanes, type ExtraLane, type SyncEditStatus } from './SyncEditTimeline';
 import { VideoEditWindow } from './VideoEditWindow';
+import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { VideoExportWindow } from './VideoExportWindow';
 import { captionsFromSrt, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
@@ -575,6 +576,7 @@ interface ExpressDubWizardProps {
   syncSettingsRequest?: number;
   /** Edit timing: the synced dub's lines changed by hand, with a name for the change. Omitted hides Edit timing. */
   onSyncEditsChange?: (edits: SyncEdits, label: string, tracks?: AudioTrack[]) => void;
+  onVideoInsertsChange: ChangeVideoInserts;
   /** Edit timing's tracks of outside audio: their files, and mute and solo for listening. */
   syncAudio?: AudioTrackLanes;
   /** Saves the dub with its tracks mixed in, as WAV or MP3. */
@@ -775,6 +777,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onSyncOptionsChange,
   syncSettingsRequest = 0,
   onSyncEditsChange,
+  onVideoInsertsChange,
   syncAudio,
   onDownloadWithTracks,
   renderTrackStems,
@@ -4853,9 +4856,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         const report = hasSyncReport ? activeJob.syncReport || null : null;
         const sourceBuffer = activeJob.audioBuffer;
         const totalLength = duration || dubBuffer?.duration || sourceBuffer?.duration || 0;
-        const sourceLength = duration || sourceBuffer?.duration || 0;
+        const sourceLength = sourceBuffer?.duration || activeJob.audioMetadata?.duration || duration || 0;
         const syncedLength = dubBuffer?.duration || sourceLength;
         const laneSpan = Math.max(sourceLength, syncedLength);
+        const openVideoEdit = () => {
+          if (trackMode === 'source') switchTrack('synth');
+          setEditingTiming(true);
+          setVideoEditOpen(true);
+        };
         const activeCue = segments.find((s) => s.id === activeSegmentId) || null;
         const activeCueIndex = activeCue ? segments.indexOf(activeCue) : -1;
         const blockedReason = dubBlockedReason;
@@ -5116,8 +5124,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               saveExtras: legacySaves,
               onExportVideo: canEditTiming
                 ? () => {
-                    setEditingTiming(true);
-                    setVideoEditOpen(true);
+                    openVideoEdit();
                     setVideoExportOpen(true);
                   }
                 : undefined,
@@ -5259,10 +5266,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => {
-                setEditingTiming(true);
-                setVideoEditOpen(true);
-              }}
+              onClick={openVideoEdit}
               disabled={!activeJob.syncBank || !reviewVideo.video}
               title={
                 !activeJob.syncBank
@@ -5279,7 +5283,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         ) : null;
 
         /** Edit timing: in the player, or with `extraLanes` (the video, the captions) inside Video edit. */
-        const renderTimingEditor = (extraLanes?: ExtraLane[]) => {
+        const renderTimingEditor = (extraLanes?: ExtraLane[], onDropVideo?: (files: File[], time: number) => void) => {
           if (!report || !activeJob.syncBank || !activeJob.syncBaseReport || !onSyncEditsChange) return null;
           return (
                 <SyncEditTimeline
@@ -5308,6 +5312,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   }}
                   onClose={() => setEditingTiming(false)}
                   extraLanes={extraLanes}
+                  onDropVideo={onDropVideo}
                   title={extraLanes ? 'Timeline' : undefined}
                   renderTrackHead={mixerLevels ? renderTrackHead : undefined}
                   speakerLanes={
@@ -5494,7 +5499,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           )}
           {videoEditOpen && timingOpen && reviewVideo.video && (
             <VideoEditWindow
+              key={activeJob.id}
               video={reviewVideo.video}
+              inserts={activeJob.videoInserts ?? []}
+              onInsertsChange={onVideoInsertsChange}
+              fullscreenBlocked={videoExportOpen || davinciOpen}
               clock={reviewClock}
               projectName={projectName(activeJob)}
               targetLanguage={targetLanguage}
@@ -5555,6 +5564,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       onClose={() => setVideoExportOpen(false)}
                       loadVideo={async () => (await fetch(reviewVideo.video!.url)).blob()}
                       videoName={reviewVideo.video.name}
+                      inserts={activeJob.videoInserts}
+                      insertLimit={info.insertLimit}
                       dub={activeJob.syncedBlob ?? null}
                       audioReady={!syncEditStatus || syncEditStatus.state === 'ready'}
                       captions={info.captions}
@@ -5567,7 +5578,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       mix={videoMix}
                       texts={videoTexts}
                       frame={videoFrame}
-                      trackCount={renderTrackStems ? activeJob.syncAudioTracks?.length ?? 0 : 0}
+                      trackCount={renderTrackStems ? activeJob.syncAudioTracks?.filter((track) => !track.muted).length ?? 0 : 0}
                       loadTracks={renderTrackStems}
                       onError={(err) => reportError(err, { title: 'Export MP4 failed', safe: 'The dub, the video and the captions are unchanged.' })}
                     />

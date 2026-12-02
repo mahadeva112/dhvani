@@ -486,6 +486,8 @@ export interface BatchJob {
   captionStyle?: Partial<import('./services/captionStyle').CaptionStyle> | null;
   /** The stretch of the video Video edit keeps, in seconds on the dub's clock; unset keeps it all. Only the MP4 is cut. */
   videoTrim?: import('./services/videoEdit').VideoTrim | null;
+  /** Picture-only clips placed on V2 in Video edit. */
+  videoInserts?: import('./services/videoEdit').VideoInsert[] | null;
   /** How Video edit's MP4 mixes its sound (tracks, the video's own sound, ducking); unset is the default mix. */
   videoMix?: Partial<import('./services/videoEdit').VideoMix> | null;
   /** Video edit's own text over the picture (titles, names), drawn in its preview and MP4. */

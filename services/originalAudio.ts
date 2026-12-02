@@ -1,6 +1,6 @@
 import type { AudioMetadata, AudioSegment } from '../types';
-import { apiPutBlobWithProgress, DhvaniApiError } from './apiClient.ts';
-import { analyzeAudio, blobBytes, detectSpeechSegments, httpBytes, readPcmPeaks, type AudioAnalysisOptions } from './audioService.ts';
+import { apiGetAudio, apiPutBlobWithProgress, DhvaniApiError } from './apiClient.ts';
+import { analyzeAudio, audioBufferToWav, blobBytes, decodeAudioBlobUrl, detectSpeechSegments, httpBytes, readPcmPeaks, type AudioAnalysisOptions } from './audioService.ts';
 import { isStreamedAudio, type WaveAudio } from './waveform.ts';
 
 /**
@@ -120,4 +120,31 @@ export const loadOriginal = async (
 /** Lets the server delete the WAV it keeps for `audio` (an original read from it); anything else is left to the page. */
 export const closeOriginal = (audio: WaveAudio | null | undefined) => {
   if (isStreamedAudio(audio)) void audio.close?.();
+};
+
+/** Extract the first audio stream, on the video's clock, for a timeline track. */
+export const loadTimelineAudio = async (file: File, duration: number, signal: AbortSignal) => {
+  let wav: Blob | null = null;
+  try {
+    const { id } = await apiPutBlobWithProgress<{ id: string }>(`/media/originals?clipDuration=${duration}`, file, { signal });
+    const path = `/media/originals/${encodeURIComponent(id)}`;
+    try {
+      wav = await apiGetAudio(path, { signal });
+    } finally {
+      void fetch(`/api${path}`, { method: 'DELETE', keepalive: true }).catch(() => undefined);
+    }
+  } catch (err) {
+    if (!(err instanceof DhvaniApiError)) throw err;
+    if (err.code === 'no_audio') return null;
+    if (err.code !== 'ffmpeg_missing') throw err;
+  }
+  signal.throwIfAborted();
+  const url = URL.createObjectURL(wav ?? file);
+  try {
+    const buffer = await decodeAudioBlobUrl(url);
+    signal.throwIfAborted();
+    return { buffer, blob: wav ?? audioBufferToWav(buffer) };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 };

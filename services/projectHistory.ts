@@ -30,6 +30,7 @@ export const HISTORY_FIELDS = [
   'syncBaseReport',
   'syncEdits',
   'syncAudioTracks',
+  'videoInserts',
   'syncTakes',
   'syncChangedVoices',
   'syncLineSeeds',
@@ -59,6 +60,7 @@ const OTHER_FIELDS = [
   'syncSpeakerLevels',
   'syncMarkers',
   'syncAudioTracks',
+  'videoInserts',
 ] as const satisfies readonly HistoryField[];
 
 /** Steps kept; the oldest go first, never the first step. */
@@ -191,7 +193,11 @@ export const stateAt = (history: ProjectHistory, index = history.at): { state: P
     syncEdits: unpackMap(dub.edits, pool) as HistoryState['syncEdits'],
     syncTakes: unpackMap(dub.takes, pool) as HistoryState['syncTakes'],
   };
-  for (const field of OTHER_FIELDS) (state as Record<string, unknown>)[field] = other[field] ?? null;
+  for (const field of OTHER_FIELDS) {
+    // Older steps were made before video inserts took part in Undo.
+    if (field === 'videoInserts' && !(field in other)) continue;
+    (state as Record<string, unknown>)[field] = other[field] ?? null;
+  }
   return { state, scriptOnly: false };
 };
 
@@ -563,6 +569,7 @@ export const describeProjectChange = (before: HistoryState, after: HistoryState)
   if (changed.includes('syncSpeakerLevels')) return { label: 'Speaker level', key: 'levels' };
   if (changed.includes('syncMarkers')) return { label: 'Markers', key: 'markers' };
   if (changed.includes('syncAudioTracks')) return { label: 'Tracks' };
+  if (changed.includes('videoInserts')) return { label: 'Video inserts' };
   if (changed.includes('syncChangedVoices')) return { label: 'Voice changer' };
   return { label: 'Change' };
 };

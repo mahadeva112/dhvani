@@ -208,13 +208,14 @@ const rise = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(
 
 /** `fade` is only for stopping: the part's own envelope is a curve on `gain` that nothing else may touch. */
 type Playing = { source: AudioBufferSourceNode; fade: GainNode };
+type PlaybackClock = { t0: number; ctx0: number; speed: number };
 
 export class LiveDubEngine {
   private clips: LiveClip[] = [];
   private playing = new Map<string, Playing>();
   private stretched = new Map<string, AudioBuffer>();
   /** Timeline seconds `t0` play at audio-clock seconds `ctx0`; null when stopped. */
-  private clock: { t0: number; ctx0: number } | null = null;
+  private clock: PlaybackClock | null = null;
 
   private ctx: AudioContext;
   private output: AudioNode;
@@ -267,7 +268,7 @@ export class LiveDubEngine {
 
   /** The timeline time being heard now, from the audio clock. */
   now(): number | null {
-    return this.clock ? this.clock.t0 + (this.ctx.currentTime - this.clock.ctx0) : null;
+    return this.clock ? this.clock.t0 + (this.ctx.currentTime - this.clock.ctx0) * this.clock.speed : null;
   }
 
   /**
@@ -293,9 +294,9 @@ export class LiveDubEngine {
    * Keeps the dub on the original's clock: starts it if stopped, puts it back
    * if it drifted, and schedules the parts coming up. Call often while playing.
    */
-  follow(t: number) {
+  follow(t: number, speed = 1) {
     const heard = this.now();
-    if (heard === null || Math.abs(heard - t) > MAX_DRIFT) this.start(t);
+    if (heard === null || this.clock?.speed !== speed || Math.abs(heard - t) > MAX_DRIFT) this.start(t, speed);
     else this.schedule();
   }
 
@@ -326,9 +327,9 @@ export class LiveDubEngine {
     this.originalFile = null;
   }
 
-  private start(t: number) {
+  private start(t: number, speed: number) {
     this.stop();
-    this.clock = { t0: t + START_LEAD, ctx0: this.ctx.currentTime + START_LEAD };
+    this.clock = { t0: t + START_LEAD * speed, ctx0: this.ctx.currentTime + START_LEAD, speed };
     this.schedule();
   }
 
@@ -336,13 +337,14 @@ export class LiveDubEngine {
     const clock = this.clock;
     if (!clock) return;
     const now = this.now() as number;
+    const soon = now + START_LEAD * clock.speed;
     const until = now + LOOKAHEAD;
     for (const clip of this.clips) {
       if (clip.start > until) break;
       const end = clip.start + clipLength(clip);
-      if (end <= now + START_LEAD || this.playing.has(clip.id)) continue;
+      if (end <= soon || this.playing.has(clip.id)) continue;
       // A part already under way joins a moment from now, so its start is never in the past.
-      this.play(clip, Math.max(clip.start, now + START_LEAD), clock);
+      this.play(clip, Math.max(clip.start, soon), clock);
     }
     // Parts that have finished leave the list, so they could be scheduled again after a seek.
     this.playing.forEach((_, id) => {
@@ -412,17 +414,18 @@ export class LiveDubEngine {
   }
 
   /** Plays `clip` from timeline time `from` (its start, or later when playback starts inside it). */
-  private play(clip: LiveClip, from: number, clock: { t0: number; ctx0: number }) {
+  private play(clip: LiveClip, from: number, clock: PlaybackClock) {
     const length = clipLength(clip);
     const into = from - clip.start;
     const left = length - into;
     if (left <= 0.001) return;
-    const when = Math.max(this.ctx.currentTime, clock.ctx0 + (from - clock.t0));
+    const when = Math.max(this.ctx.currentTime, clock.ctx0 + (from - clock.t0) / clock.speed);
     const audio = this.bufferFor(clip);
     if (!audio) return;
     const { buffer, offset } = audio;
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
+    source.playbackRate.value = clock.speed;
     const gain = this.ctx.createGain();
     const fade = this.ctx.createGain();
     source.connect(gain);
@@ -447,7 +450,7 @@ export class LiveDubEngine {
     const values = new Float32Array(points);
     for (let i = 0; i < points; i++) values[i] = envelope(into + (left * i) / (points - 1));
     gain.gain.value = values[0];
-    gain.gain.setValueCurveAtTime(values, when, left);
+    gain.gain.setValueCurveAtTime(values, when, left / clock.speed);
 
     source.start(when, Math.min(buffer.duration, offset + into), left);
     this.playing.set(clip.id, { source, fade });

@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownToLine, AudioLines, Check, Merge, Trash2, ChevronDown, Lock, Music, ChevronsLeft, ChevronsRight, Columns2, Film, Tag, Loader2, Minus, Palette, Pause, Play, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop } from 'lucide-react';
+import { ArrowDownToLine, AudioLines, Check, Merge, Trash2, ChevronDown, Lock, Music, ChevronsLeft, ChevronsRight, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, Pause, Play, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop } from 'lucide-react';
 import { TextPanel } from './TextPanel';
 import { FramePanel, FramedPicture } from './FramePanel';
 import { cropSize, type VideoFrame } from '../services/videoFrame';
@@ -9,7 +9,9 @@ import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideo
 import { useLiveTime } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
 import type { ExtraLane, LaneClock } from './SyncEditTimeline';
-import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, MIN_TRIM_SECONDS, thumbTimes, type CaptionZone, type VideoMix, type VideoTrim } from '../services/videoEdit';
+import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, MIN_TRIM_SECONDS, thumbTimes, type CaptionZone, type VideoInsert, type VideoMix, type VideoTrim } from '../services/videoEdit';
+import { useVideoInsertLane, VideoInsertPicture } from './VideoInsertLane';
+import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { SubtitleEditor, loadMaxCps } from './SubtitleEditor';
 import type { EditedSubtitle } from '../types';
 import { mergeSubtitles, type WordTime } from '../services/subtitleEdits';
@@ -265,7 +267,10 @@ export const VideoEditWindow: React.FC<{
   /** Controls on the transport's right: the playback speed. */
   transportExtras?: React.ReactNode;
   /** Edit timing, built with `lanes` as its extra lanes. */
-  renderTimeline: (lanes: ExtraLane[]) => React.ReactNode;
+  renderTimeline: (lanes: ExtraLane[], onDropVideo: (files: File[], time: number) => void) => React.ReactNode;
+  inserts: VideoInsert[];
+  onInsertsChange: ChangeVideoInserts;
+  fullscreenBlocked?: boolean;
   /** The stretch of the video kept; null keeps all of it. */
   trim: VideoTrim | null;
   onTrimChange: (trim: VideoTrim | null) => void;
@@ -283,7 +288,7 @@ export const VideoEditWindow: React.FC<{
   frame: VideoFrame;
   onFrameChange: (frame: VideoFrame) => void;
   /** The export buttons, given what an export needs from here. */
-  renderExport?: (info: { trim: VideoTrim | null; length: number; videoSize: { width: number; height: number } | null; captions: EditedSubtitle[] }) => React.ReactNode;
+  renderExport?: (info: { trim: VideoTrim | null; length: number; insertLimit: number; videoSize: { width: number; height: number } | null; captions: EditedSubtitle[] }) => React.ReactNode;
   onClose: () => void;
 }> = ({
   video,
@@ -305,6 +310,9 @@ export const VideoEditWindow: React.FC<{
   total,
   transportExtras,
   renderTimeline,
+  inserts,
+  onInsertsChange,
+  fullscreenBlocked = false,
   trim,
   onTrimChange,
   renderExport,
@@ -383,6 +391,37 @@ export const VideoEditWindow: React.FC<{
   // The Program's zoom, like a grading viewer's: z times the fitted picture, moved x/y (shares of the stage) from the middle.
   const [view, setView] = useState<ProgramView>(FIT);
   const stageRef = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState(false);
+  const toggleFullscreen = useCallback(async () => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    setFullscreenError(false);
+    try {
+      if (document.fullscreenElement === stage) await document.exitFullscreen();
+      else await stage.requestFullscreen();
+    } catch {
+      setFullscreenError(true);
+    }
+  }, []);
+  useEffect(() => {
+    const changed = () => setFullscreen(document.fullscreenElement === stageRef.current);
+    document.addEventListener('fullscreenchange', changed);
+    return () => document.removeEventListener('fullscreenchange', changed);
+  }, []);
+  useEffect(() => {
+    if (fullscreenBlocked) return;
+    const onKey = (e: KeyboardEvent) => {
+      const escape = e.key === 'Escape' && document.fullscreenElement === stageRef.current;
+      const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f';
+      if (!escape && !shortcut) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) void toggleFullscreen();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [fullscreenBlocked, toggleFullscreen]);
   const zoomAround = (factor: number, u = 0, v = 0) =>
     setView((now) => {
       const z = Math.min(MAX_ZOOM, Math.max(1, now.z * factor));
@@ -447,6 +486,8 @@ export const VideoEditWindow: React.FC<{
   };
   /** The video's own length once read, else the dub's: what the trim is kept inside. */
   const length = duration || total;
+  const insertLimit = Math.min(length, total || length);
+  const insertLane = useVideoInsertLane(inserts, onInsertsChange, insertLimit, clock, onSeek);
   /** The trim as a drag on its handles has it, while it lasts. */
   const [trimDraft, setTrimDraft] = useState<VideoTrim | null>(null);
   const trimNow = clampTrim(trimDraft ?? trim, length);
@@ -928,7 +969,7 @@ export const VideoEditWindow: React.FC<{
           <span className="text-slate-600">·</span>
           {formatClock(length)}
         </span>
-        <span className="flex items-center gap-2">{renderExport?.({ trim: trimmed ? trimNow : null, length, videoSize, captions: cues })}</span>
+        <span className="flex items-center gap-2">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: cues })}</span>
         <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
         <button
           type="button"
@@ -1000,7 +1041,7 @@ export const VideoEditWindow: React.FC<{
             </div>
             <div
               ref={stageRef}
-              className={`relative flex-1 min-h-0 m-3 overflow-hidden rounded-md ${view.z > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
+              className={`relative flex-1 min-h-0 m-3 overflow-hidden rounded-md fullscreen:m-0 fullscreen:rounded-none fullscreen:bg-black ${view.z > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
               onPointerDown={startPan}
               onPointerEnter={() => {
                 overStage.current = true;
@@ -1014,7 +1055,14 @@ export const VideoEditWindow: React.FC<{
               }}
             >
               <div className="absolute inset-0" style={{ transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.z})` }}>
-              <FramedPicture video={video} clock={clock} frame={frame} videoSize={videoSize} onAspect={setAspect}>
+              <FramedPicture
+                video={video}
+                clock={clock}
+                frame={frame}
+                videoSize={videoSize}
+                onAspect={setAspect}
+                insert={inserts.length > 0 ? <VideoInsertPicture clips={inserts} limit={insertLimit} clock={clock} /> : undefined}
+              >
                 <CaptionOverlay
                   captions={showCaptions ? cues : []}
                   words={captionSaidWords}
@@ -1029,6 +1077,24 @@ export const VideoEditWindow: React.FC<{
                 />
               </FramedPicture>
               </div>
+              {fullscreen && (
+                <button
+                  type="button"
+                  title="Exit full screen (Ctrl+F or Esc)"
+                  aria-label="Exit full screen"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  onClick={() => void toggleFullscreen()}
+                  className="absolute top-3 right-3 z-30 w-9 h-9 grid place-items-center rounded-md bg-black/60 text-white hover:bg-slate-800 focus-visible:outline-white"
+                >
+                  <Minimize className="w-4 h-4" />
+                </button>
+              )}
+              {fullscreenError && (
+                <span role="status" className="absolute bottom-2 left-2 rounded bg-slate-900 px-2 py-1 text-xs text-amber-200">
+                  Full screen is unavailable in this window.
+                </span>
+              )}
               {view.z > 1 && (
                 // Where the zoomed view is on the whole picture; click or drag on it to look elsewhere.
                 <div
@@ -1113,6 +1179,16 @@ export const VideoEditWindow: React.FC<{
                   className={`h-7 px-2 rounded-md flex items-center gap-1.5 text-[11px] cursor-default ${showCaptions ? 'bg-amber-400/15 text-amber-200' : 'border border-[#2a2c32] bg-[#16171b] text-slate-400'}`}
                 >
                   <Subtitles className="w-3.5 h-3.5" /> CC
+                </button>
+                <button
+                  type="button"
+                  title="Full screen (Ctrl+F)"
+                  aria-label="Full screen"
+                  aria-keyshortcuts="Control+F Meta+F"
+                  onClick={() => void toggleFullscreen()}
+                  className="h-7 w-7 shrink-0 rounded-md border border-[#2a2c32] bg-[#16171b] grid place-items-center text-slate-400 hover:text-slate-200"
+                >
+                  <Maximize className="w-3.5 h-3.5" />
                 </button>
               </span>
             </div>
@@ -1269,7 +1345,8 @@ export const VideoEditWindow: React.FC<{
             area.current = 'audio';
           }}
         >
-          {renderTimeline(lanes)}
+          <div role="status" className={insertLane.status ? 'pb-2 text-xs text-violet-200' : 'sr-only'}>{insertLane.status}</div>
+          {renderTimeline([insertLane.lane, ...lanes], insertLane.importFiles)}
         </section>
       </div>
     </div>,
