@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.40',
+    changes: [
+      'Try sample now opens one 30-second clip read by two real voices, a host and a guest, in place of the Podcast and Keynote tones.',
+      'Dub & sync starts from Review: the empty Dub page is gone, and the Dub step opens once a dub starts. Review shows a small "Same voice" note when speakers share a voice, and its More menu has Save script with every format.',
+    ],
+  },
+  {
     version: '1.5.39',
     changes: [
       'Retake shows both saved voices and which step is running. One click dubs the selected line in its original dubbing voice, then switches the new take to the saved second voice.',
