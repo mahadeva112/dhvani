@@ -147,6 +147,33 @@ test('with the video, it is the storyline on V1 and the dub hangs from it; the o
   assert.match(out, /<sequence format="r1" duration="250\/25s"/);
 });
 
+test('video clips go on V2 and up from their in points, their sound under the dub at its level, before the guide', () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 20, start: 0, hasVideo: true, hasAudio: true, width: 1920, height: 1080, rate: '25', sampleRate: 48000, channels: 2 };
+  const shot = { duration: 30, start: 0, hasVideo: true, hasAudio: true, width: 1080, height: 1920, rate: '30', sampleRate: 48000, channels: 2 };
+  const shotFile = path.join(dir, 'Talk - insert 1 - shot.mp4');
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    startTimecode: '01:00:00:00',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 20, sampleRate: 48000, channels: 1, lines: [{ start: 1, end: 3, name: '1 a' }] }],
+    video,
+    guide: video,
+    inserts: [
+      { file: shotFile, info: shot, track: 2, start: 2, from: 4, length: 3, enabled: true },
+      { file: shotFile, info: shot, track: 3, start: 10, from: 0, length: 2, enabled: false },
+    ],
+    insertSounds: [{ file: shotFile, info: shot, lane: 0, name: 'shot audio', start: 2, from: 4, to: 7, gainDb: -6, enabled: true }],
+  });
+  // One picture and one sound asset for the file both clips use, in its own size and rate.
+  assert.equal((out.match(/name="Talk - insert 1 - shot.mp4" start="0s" duration="750\/25s" hasVideo="1"/g) || []).length, 1);
+  assert.match(out, /<format id="r2" name="DHVANI 1920p30" frameDuration="1\/30s" width="1080" height="1920"\/>/);
+  assert.match(out, /<asset-clip ref="s3" lane="1" name="Talk - insert 1 - shot.mp4" offset="50\/25s" start="100\/25s" duration="75\/25s"\/>/);
+  assert.match(out, /<asset-clip ref="s3" lane="2" name="Talk - insert 1 - shot.mp4" offset="250\/25s" start="0s" duration="50\/25s" enabled="0"\/>/);
+  assert.match(out, /<asset-clip ref="s4" lane="-2" name="shot audio" offset="50\/25s" start="100\/25s" duration="75\/25s" audioRole="dialogue">\s*<adjust-volume amount="-6.0dB"\/>/);
+  assert.match(out, /lane="-3" name="Original \(guide\)"/, 'the guide stays the last track');
+});
+
 test('a bad start timecode is refused, not guessed', () => {
   assert.throws(() => buildFcpxml({ title: 'x', fps: '25', startTimecode: 'soon', tracks: [] }), /not a timecode/);
 });

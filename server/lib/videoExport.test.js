@@ -66,6 +66,15 @@ test('buildExportArgs keeps the picture packets when nothing is drawn, cut or re
   assert.doesNotMatch(s, /-ss|-vf|concat/);
 });
 
+test('buildExportArgs starts each insert at its in point', () => {
+  const args = buildExportArgs({
+    video: 'v.mp4', dub: 'd.wav', start: 2, duration: 10, width: 1280, height: 720,
+    inserts: [{ file: 'insert_00000.media', start: 1, end: 4, from: 3 }, { file: 'insert_00000.media', start: 6, end: 7, from: 0.5 }],
+    encoder: X264, output: 'o.mp4',
+  }).join(' ');
+  assert.match(args, /-ss 4\.000 -i insert_00000\.media -ss 0\.500 -i insert_00000\.media/);
+});
+
 test('buildExportArgs seeks into an insert crossing the trim and puts captions above it', () => {
   const args = buildExportArgs({
     video: 'v.mp4', dub: 'd.wav', concat: 'c.txt', start: 3, duration: 10, width: 1280, height: 720,

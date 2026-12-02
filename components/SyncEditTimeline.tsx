@@ -7,6 +7,7 @@ import {
   ArrowRight,
   ArrowRightToLine,
   ArrowUp,
+  AudioLines,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -749,21 +750,23 @@ const ButtonTip: React.FC<{ label: string; shortcut?: string; hint?: string; up?
 );
 
 /** An icon-only toolbar toggle; its name and shortcut show on hover or keyboard focus. */
-const ToolButton: React.FC<{
+export const ToolButton: React.FC<{
   label: string;
-  shortcut: string;
+  shortcut?: string;
   hint?: string;
   pressed?: boolean;
   onClick: () => void;
+  disabled?: boolean;
   children: React.ReactNode;
-}> = ({ label, shortcut, hint, pressed, onClick, children }) => (
+}> = ({ label, shortcut, hint, pressed, onClick, disabled, children }) => (
   <button
     type="button"
     onClick={onClick}
+    disabled={disabled}
     aria-pressed={pressed}
     aria-keyshortcuts={shortcut === 'Drag' ? undefined : shortcut}
     aria-label={label}
-    className={`group relative h-8 w-8 rounded-lg flex items-center justify-center transition-colors cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+    className={`group relative h-8 w-8 rounded-lg flex items-center justify-center transition-colors cursor-default disabled:opacity-35 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
       pressed ? 'bg-indigo-500/20 text-indigo-100 ring-1 ring-inset ring-indigo-400/60' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'
     }`}
   >
@@ -972,8 +975,10 @@ const useDismiss = (open: boolean, ref: React.RefObject<HTMLElement | null>, clo
 const TimelineDisclosure: React.FC<{
   label: string;
   icon: React.ReactNode;
+  /** Just the icon; the name shows on hover. */
+  iconOnly?: boolean;
   children: (close: () => void) => React.ReactNode;
-}> = ({ label, icon, children }) => {
+}> = ({ label, icon, iconOnly = false, children }) => {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -1014,9 +1019,11 @@ const TimelineDisclosure: React.FC<{
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((was) => !was)}
-        className={`h-8 px-2 rounded-lg border border-edge flex items-center gap-1.5 text-xs whitespace-nowrap cursor-default hover:bg-slate-800 hover:text-white ${open ? 'bg-slate-800 text-white' : 'bg-slate-950 text-slate-300'}`}
+        title={iconOnly ? label : undefined}
+        aria-label={iconOnly ? label : undefined}
+        className={`h-8 ${iconOnly ? 'w-8 justify-center' : 'px-2'} rounded-lg border border-edge flex items-center gap-1.5 text-xs whitespace-nowrap cursor-default hover:bg-slate-800 hover:text-white ${open ? 'bg-slate-800 text-white' : 'bg-slate-950 text-slate-300'}`}
       >
-        {icon} {label}
+        {icon}{iconOnly ? null : ` ${label}`}
       </button>
       {open && (
         <div ref={panel} id={panelId} className="fixed z-40 w-52 overflow-y-auto overscroll-contain rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl shadow-black/50">
@@ -1440,6 +1447,8 @@ export interface ExtraLane {
   head: React.ReactNode;
   render: (clock: LaneClock) => React.ReactNode;
   fileDrop?: 'video';
+  /** The video track (2 = V2, …) a file dropped on this lane goes on. */
+  videoTrack?: number;
   /** Video edit can toggle this lane from View. Other extra lanes are always shown. */
   visibility?: { label: string; shownByDefault: boolean };
 }
@@ -1498,7 +1507,10 @@ export const SyncEditTimeline: React.FC<{
   onTrackHeightsChange?: (heights: Record<string, number>) => void;
   /** Lanes above the Original, on the same clock (Video edit). */
   extraLanes?: ExtraLane[];
-  onDropVideo?: (files: File[], time: number) => void;
+  /** Video files dropped: at `time`, on video track `track` when dropped on one (else the first free one). */
+  onDropVideo?: (files: File[], time: number, track?: number) => void;
+  /** More buttons in the tool group, beside Snap and Ripple (Video edit: the video track tools). */
+  extraTools?: React.ReactNode;
   /** What the title says; "Edit timing" when left out. */
   title?: string;
 }> = ({
@@ -1534,6 +1546,7 @@ export const SyncEditTimeline: React.FC<{
   onTrackHeightsChange,
   extraLanes,
   onDropVideo,
+  extraTools,
   title = 'Edit timing',
 }) => {
   const [showHelp, setShowHelp] = useState(false);
@@ -3204,7 +3217,7 @@ export const SyncEditTimeline: React.FC<{
   const fileInput = useRef<HTMLInputElement>(null);
   /** Where the file picker's files go: a track (null for a new one at `index`) at a time. */
   const fileTarget = useRef<{ track: string | null; at: number; index: number }>({ track: null, at: 0, index: 0 });
-  const [fileDrop, setFileDrop] = useState<{ track: string | null; at: number; snapped: string | null; video: boolean } | null>(null);
+  const [fileDrop, setFileDrop] = useState<{ track: string | null; at: number; snapped: string | null; video: boolean; videoTrack?: number } | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
 
   const trackName = () => {
@@ -3438,15 +3451,20 @@ export const SyncEditTimeline: React.FC<{
     return { track, at: Math.max(0, raw + (hit?.delta ?? 0)), snapped: inside ? hit?.label ?? null : 'playhead' };
   };
   const draggingFiles = (e: React.DragEvent) => [...e.dataTransfer.types].includes('Files');
+  const droppedVideoTrack = (e: React.DragEvent) => {
+    const track = Number((e.target as HTMLElement).closest('[data-video-track]')?.getAttribute('data-video-track'));
+    return Number.isFinite(track) && track >= 2 ? track : undefined;
+  };
   const onFileDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     if (!draggingFiles(e)) return;
     const overVideoLane = (e.target as HTMLElement).closest('[data-video-drop]') !== null;
+    const videoTrack = droppedVideoTrack(e);
     const items = [...e.dataTransfer.items].filter((item) => item.kind === 'file');
     const video = Boolean(onDropVideo) && (items.some((item) => /^video\//i.test(item.type)) || (overVideoLane && (items.length === 0 || items.some((item) => !item.type || item.type === 'application/octet-stream'))));
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
-    const next = { ...dropTarget(e.clientX, e.clientY), video };
-    setFileDrop((was) => (was && was.video === next.video && was.track === next.track && Math.abs(was.at - next.at) < 1e-4 && was.snapped === next.snapped ? was : next));
+    const next = { ...dropTarget(e.clientX, e.clientY), video, videoTrack };
+    setFileDrop((was) => (was && was.video === next.video && was.videoTrack === next.videoTrack && was.track === next.track && Math.abs(was.at - next.at) < 1e-4 && was.snapped === next.snapped ? was : next));
   };
   const onFileDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
     if (!draggingFiles(e)) return;
@@ -3460,7 +3478,7 @@ export const SyncEditTimeline: React.FC<{
     setFileDrop(null);
     const files = [...e.dataTransfer.files];
     const videos = onDropVideo ? files.filter(isDroppedVideo) : [];
-    if (videos.length > 0) onDropVideo?.(videos, target.at);
+    if (videos.length > 0) onDropVideo?.(videos, target.at, droppedVideoTrack(e));
     const other = videos.length > 0 ? files.filter((file) => !isDroppedVideo(file) && isAudioFile(file)) : files;
     if (audio && other.length > 0) void addAudio(other, target.at, target.track);
   };
@@ -4263,11 +4281,11 @@ export const SyncEditTimeline: React.FC<{
       <button type="button" onClick={() => zoom.zoomBy(0.5)} disabled={!zoom.canZoomIn} title="Zoom in (=)" aria-label="Zoom in" className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default">
         <ZoomIn className="w-4 h-4" />
       </button>
-      <button type="button" onClick={zoom.fitAll} disabled={!zoom.zoomed} title="Whole track (Shift + Z; again to zoom back)" className="h-8 px-2 rounded-lg flex items-center gap-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default">
-        <Maximize2 className="w-3.5 h-3.5" /> Fit
+      <button type="button" onClick={zoom.fitAll} disabled={!zoom.zoomed} title="Fit: whole track (Shift + Z; again to zoom back)" aria-label="Fit" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default`}>
+        <Maximize2 className="w-3.5 h-3.5" />{compactVideo ? null : ' Fit'}
       </button>
-      <button type="button" onClick={zoomToPicked} disabled={!current && group.length === 0} title="Zoom to the picked line" className="h-8 px-2 rounded-lg flex items-center gap-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default">
-        <ScanSearch className="w-3.5 h-3.5" /> Line
+      <button type="button" onClick={zoomToPicked} disabled={!current && group.length === 0} title="Zoom to the picked line" aria-label="Zoom to the picked line" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default`}>
+        <ScanSearch className="w-3.5 h-3.5" />{compactVideo ? null : ' Line'}
       </button>
     </div>
   );
@@ -4508,7 +4526,7 @@ export const SyncEditTimeline: React.FC<{
             className="h-8 pl-2.5 pr-1 rounded-lg border border-amber-400/25 bg-amber-400/10 flex items-center gap-2 text-[12px] font-semibold text-amber-200 whitespace-nowrap"
           >
             <TriangleAlert className="w-3.5 h-3.5 text-amber-300" />
-            {problems.length} out of sync
+            {compactVideo ? problems.length : `${problems.length} out of sync`}
             <span className="flex items-center border-l border-amber-400/25 pl-1">
               <button type="button" onClick={() => stepProblem(-1)} aria-label="Previous line out of sync" title="Previous line out of sync" className="h-6 w-6 rounded flex items-center justify-center hover:bg-amber-400/15 cursor-default">
                 <ChevronLeft className="w-3.5 h-3.5" />
@@ -4522,8 +4540,8 @@ export const SyncEditTimeline: React.FC<{
             </span>
           </span>
         ) : (
-          <span className="h-8 px-2.5 rounded-lg bg-emerald-500/12 flex items-center gap-1.5 text-[12px] font-semibold text-emerald-300 whitespace-nowrap">
-            <Check className="w-3.5 h-3.5" /> {lineCount === 1 ? 'In sync' : `All ${lineCount} in sync`}
+          <span title={lineCount === 1 ? 'In sync' : `All ${lineCount} in sync`} className="h-8 px-2.5 rounded-lg bg-emerald-500/12 flex items-center gap-1.5 text-[12px] font-semibold text-emerald-300 whitespace-nowrap">
+            <Check className="w-3.5 h-3.5" />{compactVideo ? null : ` ${lineCount === 1 ? 'In sync' : `All ${lineCount} in sync`}`}
           </span>
         )}
         {dubOverlaps.length > 0 && (
@@ -4546,6 +4564,7 @@ export const SyncEditTimeline: React.FC<{
           >
             <ArrowRightToLine className="w-4 h-4" />
           </ToolButton>
+          {extraTools}
           {onMarkersChange && (
             <ToolButton label="Marker" shortcut="Shift + M" hint="Puts a marker with a note at the playhead, for you to come back to. Right-click the ruler to put one there. It doesn't change the dub." pressed={false} onClick={() => addMarker()}>
               <Flag className="w-4 h-4" />
@@ -4557,7 +4576,7 @@ export const SyncEditTimeline: React.FC<{
             <Undo2 className="w-4 h-4" />
           </button>
           {projectHistory ? (
-            <HistoryMenu history={projectHistory} className="[&>button]:border-transparent" />
+            <HistoryMenu history={projectHistory} iconOnly={compactVideo} className="[&>button]:border-transparent" />
           ) : (
           <div ref={historyRef} className="relative">
             <button
@@ -4565,10 +4584,11 @@ export const SyncEditTimeline: React.FC<{
               onClick={() => setHistoryOpen((v) => !v)}
               aria-expanded={historyOpen}
               aria-haspopup="true"
-              title="Every edit so far: click a step to go back to it"
+              title={compactVideo ? 'History: every edit so far. Click a step to go back to it' : 'Every edit so far: click a step to go back to it'}
+              aria-label={compactVideo ? 'History' : undefined}
               className={`h-8 px-2 rounded-lg flex items-center gap-1.5 text-xs font-medium cursor-default ${historyOpen ? 'bg-slate-800 text-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800'}`}
             >
-              <History className="w-4 h-4" /> History
+              <History className="w-4 h-4" />{compactVideo ? null : ' History'}
               {history.entries.length > 1 && <span className="font-mono text-[10.5px] text-slate-500 tabular-nums">{history.entries.length - 1}</span>}
               <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
             </button>
@@ -4614,7 +4634,7 @@ export const SyncEditTimeline: React.FC<{
           {zoomGroup}
           {compactVideo && (
             <>
-              <TimelineDisclosure label="Whole dub" icon={<ChevronDown className="w-3.5 h-3.5" />}>
+              <TimelineDisclosure label="Whole dub: split at pauses, tighten" iconOnly icon={<AudioLines className="w-4 h-4" />}>
                 {(close) => (
                   <>
                     <button
@@ -4636,7 +4656,7 @@ export const SyncEditTimeline: React.FC<{
                   </>
                 )}
               </TimelineDisclosure>
-              <TimelineDisclosure label="View" icon={<SlidersHorizontal className="w-3.5 h-3.5" />}>
+              <TimelineDisclosure label="View: lanes to show" iconOnly icon={<SlidersHorizontal className="w-4 h-4" />}>
                 {() => (
                   <>
                     {viewOptions.map(({ key, label, shownByDefault }) => (
@@ -4689,8 +4709,8 @@ export const SyncEditTimeline: React.FC<{
                 </button>
               </span>
             ) : (
-              <span className="flex items-center gap-1.5" title="The audio is up to date with your edits">
-                <Check className="w-3.5 h-3.5 text-emerald-400" /> Saved
+              <span className="flex items-center gap-1.5" title="Saved: the audio is up to date with your edits">
+                <Check className="w-3.5 h-3.5 text-emerald-400" />{compactVideo ? <span className="sr-only">Saved</span> : ' Saved'}
               </span>
             )}
           </span>
@@ -4704,8 +4724,8 @@ export const SyncEditTimeline: React.FC<{
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
-          <button type="button" onClick={onClose} className="h-8 px-3 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white cursor-default flex items-center gap-1.5">
-            <Check className="w-3.5 h-3.5" /> Done
+          <button type="button" onClick={onClose} title="Done" aria-label="Done" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-3'} rounded-lg bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white cursor-default flex items-center gap-1.5`}>
+            <Check className="w-3.5 h-3.5" />{compactVideo ? null : ' Done'}
           </button>
           </span>
         </span>
@@ -4739,7 +4759,7 @@ export const SyncEditTimeline: React.FC<{
         <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge">
           <div className="h-6 px-2 flex items-center font-mono text-[11px] font-semibold text-slate-200 tabular-nums border-b border-edge">{formatTime(currentTime)}</div>
           {visibleExtraLanes?.map((lane) => (
-            <div key={lane.key} data-video-drop={lane.fileDrop} className="px-2 flex items-center gap-1.5 overflow-hidden border-b border-edge" style={{ height: lane.height }}>
+            <div key={lane.key} data-video-drop={lane.fileDrop} data-video-track={lane.videoTrack} className="px-2 flex items-center gap-1.5 overflow-hidden border-b border-edge" style={{ height: lane.height }}>
               {lane.head}
             </div>
           ))}
@@ -4845,10 +4865,10 @@ export const SyncEditTimeline: React.FC<{
 
           {/* Lanes given from outside (Video edit: the video, the captions), on this clock */}
           {visibleExtraLanes?.map((lane) => (
-            <div key={lane.key} data-video-drop={lane.fileDrop} className="relative border-b border-edge bg-slate-950/40 overflow-hidden" style={{ height: lane.height }}>
+            <div key={lane.key} data-video-drop={lane.fileDrop} data-video-track={lane.videoTrack} className="relative border-b border-edge bg-slate-950/40 overflow-hidden" style={{ height: lane.height }}>
               <div ref={zoom.strip} className="absolute inset-0">
                 {lane.render({ pct, windowStart, windowSeconds, ahead, onScreen, timeAt })}
-                {lane.fileDrop === 'video' && fileDrop?.video && (
+                {lane.fileDrop === 'video' && fileDrop?.video && (fileDrop.videoTrack === undefined || fileDrop.videoTrack === lane.videoTrack) && (
                   <>
                     <span aria-hidden="true" className="absolute inset-0 z-20 pointer-events-none border border-violet-400 bg-violet-400/15" />
                     {onScreen(fileDrop.at, fileDrop.at) && (
@@ -5021,7 +5041,7 @@ export const SyncEditTimeline: React.FC<{
                 ) : fileDrop ? (
                   <>
                     <FileAudio className="w-3.5 h-3.5 text-indigo-300" />
-                    {fileDrop.video ? 'On V2' : fileDrop.track ? `On ${trackById.get(fileDrop.track)?.name ?? 'the track'}` : 'On a new track'}
+                    {fileDrop.video ? (fileDrop.videoTrack ? `On V${fileDrop.videoTrack}` : 'On the first free video track') : fileDrop.track ? `On ${trackById.get(fileDrop.track)?.name ?? 'the track'}` : 'On a new track'}
                     <span className="text-slate-400">
                       · at {formatTime(fileDrop.at)}
                       {fileDrop.snapped ? ` (${fileDrop.snapped})` : ''}

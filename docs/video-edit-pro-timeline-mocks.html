@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pro Timeline Mocks</title>
+<script src="https://cdn.tailwindcss.com/3.4.10"></script>
+<style>
+  body { background:#08090a; color:#dcdde1; font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", sans-serif; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .panel { background: linear-gradient(180deg,#131418 0%,#101114 100%); border:1px solid #24262b; border-radius:14px; }
+  .chip { border:1px solid #2a2c32; background:#16171b; border-radius:8px; }
+  .chip.on { background:#2a2350; border-color:#6d5bd0; color:#fff; }
+  .note { background:#111a14; border:1px solid #1f3b29; color:#a7e3bd; border-radius:10px; }
+  .tab { padding:8px 14px; border-radius:10px; border:1px solid #24262b; background:#111214; color:#abadb5; font-size:13px; }
+  .tab.on { background:#1d1a33; border-color:#6d5bd0; color:#fff; }
+  .head { background:#121317; border-right:1px solid #24262b; }
+  .row { border-bottom:1px solid #1c1d21; position:relative; }
+  .row.drop { background:rgba(139,92,246,.08); }
+  .clip { position:absolute; top:3px; bottom:3px; border-radius:5px; overflow:hidden; cursor:grab; user-select:none; }
+  .clip.sel { outline:2px solid #fbbf24; outline-offset:-1px; z-index:3; }
+  .vclip { background:#3b2a7a; border:1px solid #6d5bd0; }
+  .vclip .strip { position:absolute; inset:16px 0 0 0; background-image:url('mock-assets/review-video-demo.webp'); background-size:auto 100%; background-repeat:repeat-x; opacity:.85; }
+  .vclip.main { background:#3a2f12; border-color:#b8902f; }
+  .aclip { background:#173a3f; border:1px solid #2f7d86; }
+  .aclip.dub { background:#2a2350; border-color:#6d5bd0; }
+  .aclip.ins { background:#1d3a24; border-color:#3f8f55; }
+  .wave { position:absolute; inset:14px 4px 2px 4px; background: repeating-linear-gradient(90deg, rgba(255,255,255,.55) 0 1px, transparent 1px 3px); mask: linear-gradient(180deg, transparent 0%, #000 30%, #000 70%, transparent 100%); opacity:.6; }
+  .lbl { position:absolute; left:5px; top:1px; font-size:10.5px; font-weight:600; color:#fff; white-space:nowrap; text-shadow:0 1px 2px #000; z-index:2; display:flex; gap:4px; align-items:center; }
+  .handle { position:absolute; top:0; bottom:0; width:6px; cursor:ew-resize; z-index:4; }
+  .handle:hover { background:rgba(251,191,36,.5); }
+  .ib { width:20px; height:20px; display:inline-flex; align-items:center; justify-content:center; border-radius:5px; border:1px solid #2a2c32; background:#18191c; font-size:10px; color:#8b8e98; }
+  .ib.on { color:#fff; background:#34363c; }
+  .ib.m.on { background:#dc2626; border-color:#dc2626; }
+  .ib.s.on { background:#ca8a04; border-color:#ca8a04; }
+  .ph { position:absolute; top:0; bottom:0; width:2px; background:#ef4444; z-index:6; pointer-events:none; }
+  .ph::before { content:''; position:absolute; top:-1px; left:-5px; border:6px solid transparent; border-top:8px solid #ef4444; }
+  .ghost { position:absolute; left:0; right:0; height:26px; border:1px dashed #6d5bd0; border-radius:6px; color:#8b8e98; font-size:11px; display:flex; align-items:center; padding-left:10px; }
+  .tip { font-size:11px; color:#8b8e98; }
+  kbd { font-family: ui-monospace, Consolas, monospace; font-size:10px; padding:1px 5px; border:1px solid #34363c; border-bottom-width:2px; border-radius:4px; background:#18191c; color:#c6c8ce; }
+  .bin { background:#0f1013; border:1px solid #24262b; border-radius:10px; }
+  /* offline fallback for the Tailwind classes this page uses */
+  *,*::before,*::after{box-sizing:border-box;border:0 solid}
+  h1{margin:0} p{margin:0} button{font:inherit;color:inherit;background:none;padding:0}
+  .flex{display:flex}.grid{display:grid}.hidden{display:none!important}.relative{position:relative}.absolute{position:absolute}
+  .flex-1{flex:1 1 0%}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.shrink-0{flex-shrink:0}.min-w-0{min-width:0}
+  .items-center{align-items:center}.items-end{align-items:flex-end}.justify-between{justify-content:space-between}.justify-center{justify-content:center}
+  .gap-1{gap:4px}.gap-1\.5{gap:6px}.gap-2{gap:8px}.gap-3{gap:12px}.gap-x-5{column-gap:20px}.gap-y-1{row-gap:4px}
+  .space-y-1\.5>*+*{margin-top:6px}
+  .p-1\.5{padding:6px}.p-2{padding:8px}.p-3{padding:12px}.p-4{padding:16px}.p-5{padding:20px}
+  .px-1\.5{padding-left:6px;padding-right:6px}.px-2{padding-left:8px;padding-right:8px}.px-3{padding-left:12px;padding-right:12px}.px-4{padding-left:16px;padding-right:16px}
+  .py-0\.5{padding-top:2px;padding-bottom:2px}.py-1{padding-top:4px;padding-bottom:4px}.py-1\.5{padding-top:6px;padding-bottom:6px}.py-2{padding-top:8px;padding-bottom:8px}.py-3{padding-top:12px;padding-bottom:12px}.pl-1{padding-left:4px}
+  .mb-1{margin-bottom:4px}.mb-2{margin-bottom:8px}.mb-3{margin-bottom:12px}.mb-4{margin-bottom:16px}.mt-1{margin-top:4px}.mt-2{margin-top:8px}.mt-3{margin-top:12px}.mr-1{margin-right:4px}.ml-auto{margin-left:auto}.mx-auto{margin-left:auto;margin-right:auto}
+  .max-w-\[1500px\]{max-width:1500px}.max-w-\[860px\]{max-width:860px}
+  .w-px{width:1px}.w-1\.5{width:6px}.w-2{width:8px}.w-5{width:20px}.w-8{width:32px}.w-9{width:36px}.w-14{width:56px}.w-\[190px\]{width:190px}.w-\[220px\]{width:220px}
+  .h-1\.5{height:6px}.h-2{height:8px}.h-5{height:20px}.h-6{height:24px}.h-8{height:32px}.h-full{height:100%}.top-0{top:0}
+  .overflow-hidden{overflow:hidden}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rounded-sm{border-radius:2px}.rounded-lg{border-radius:8px}.rounded-full{border-radius:999px}
+  .border-b{border-bottom-width:1px}.border-r{border-right-width:1px}.border-t{border-top-width:1px}.border-l{border-left-width:1px}
+  .border-\[\#24262b\]{border-color:#24262b}.border-\[\#34363c\]{border-color:#34363c}
+  .bg-\[\#0d0e10\]{background:#0d0e10}.bg-\[\#2a2c32\]{background:#2a2c32}.bg-indigo-500{background:#6366f1}.bg-violet-600{background:#7c3aed}.hover\:bg-\[\#18191c\]:hover{background:#18191c}
+  .text-white{color:#fff}.text-slate-200{color:#dcdde1}.text-slate-300{color:#c6c8ce}.text-slate-400{color:#abadb5}.text-slate-500{color:#8b8e98}.text-violet-200\/80{color:rgba(221,214,254,.8)}.text-violet-300\/80{color:rgba(196,181,253,.8)}
+  .text-xl{font-size:20px;line-height:28px}.text-\[9\.5px\]{font-size:9.5px}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-\[11\.5px\]{font-size:11.5px}.text-\[12px\]{font-size:12px}.text-\[12\.5px\]{font-size:12.5px}.text-\[13px\]{font-size:13px}.text-\[16px\]{font-size:16px}
+  .font-semibold{font-weight:600}.font-bold{font-weight:700}.uppercase{text-transform:uppercase}.tracking-wider{letter-spacing:.05em}.leading-snug{line-height:1.375}.text-right{text-align:right}.cursor-grab{cursor:grab}
+  @media (min-width:768px){.md\:p-6{padding:24px}.md\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  .thumb { background-image:url('mock-assets/review-video-demo.webp'); background-size:cover; background-position:center; border-radius:6px; }
+</style>
+</head>
+<body class="p-4 md:p-6">
+<div class="max-w-[1500px] mx-auto">
+  <div class="flex flex-wrap items-end justify-between gap-3 mb-4">
+    <div>
+      <div class="text-[11px] uppercase tracking-wider text-violet-300/80 font-semibold">Video edit · Timeline</div>
+      <h1 class="text-xl font-bold text-white">প্রো টাইমলাইন — যত ইচ্ছে ভিডিও, DaVinci-র মতো ট্র্যাক</h1>
+      <p class="text-[13px] text-slate-400 mt-1">এখন V2-তে একটাই লেন, আর DaVinci এক্সপোর্টে V2-র ক্লিপ যায়ই না। নিচে তিনটে পথ — ক্লিপ টেনে দেখুন, সব জীবন্ত।</p>
+    </div>
+    <div class="flex gap-2" id="tabs">
+      <button class="tab on" data-m="A">Mock A · DaVinci ট্র্যাক</button>
+      <button class="tab" data-m="B">Mock B · নিজে নিজে সাজায়</button>
+      <button class="tab" data-m="C">Mock C · A + মিডিয়া তালিকা</button>
+      <button class="tab" data-m="X">DaVinci এক্সপোর্ট</button>
+    </div>
+  </div>
+
+  <!-- explainer per mock -->
+  <div id="explain" class="note px-4 py-3 text-[13px] mb-3"></div>
+
+  <!-- TIMELINE MOCK -->
+  <div id="tlwrap" class="panel overflow-hidden">
+    <!-- toolbar -->
+    <div class="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[#24262b]">
+      <span class="text-[13px] font-semibold text-white mr-1">Timeline</span>
+      <div class="flex gap-1" id="tools">
+        <button class="chip on px-2 py-1 text-[12px]" data-t="sel" title="Selection — A">⬚ বাছাই <kbd>A</kbd></button>
+        <button class="chip px-2 py-1 text-[12px]" data-t="blade" title="Blade — B">✂ কাটা <kbd>B</kbd></button>
+        <button class="chip px-2 py-1 text-[12px]" data-t="trim" title="Trim — T">⇔ ট্রিম <kbd>T</kbd></button>
+      </div>
+      <span class="w-px h-5 bg-[#2a2c32]"></span>
+      <button class="chip on px-2 py-1 text-[12px]" id="snapBtn" title="Snapping — N">🧲 স্ন্যাপ <kbd>N</kbd></button>
+      <button class="chip on px-2 py-1 text-[12px]" id="linkBtn" title="Linked selection — Ctrl+Shift+L">🔗 ছবি+শব্দ জোড়া</button>
+      <button class="chip px-2 py-1 text-[12px]" id="rippleBtn" title="Ripple">⇥ রিপল</button>
+      <span class="w-px h-5 bg-[#2a2c32]"></span>
+      <button class="chip px-2 py-1 text-[12px]" id="addVid">＋ ভিডিও যোগ</button>
+      <button class="chip px-2 py-1 text-[12px]" id="addV">＋ V ট্র্যাক</button>
+      <button class="chip px-2 py-1 text-[12px]" id="addA">＋ A ট্র্যাক</button>
+      <div class="ml-auto flex items-center gap-2">
+        <span class="tip" id="status">0 ক্লিপ বাছা</span>
+        <span class="mono text-[12px] text-slate-400">00:00:05:00</span>
+        <button class="chip px-2 py-1 text-[12px]">− 48 s ＋</button>
+        <button class="px-3 py-1 rounded-lg text-[12px] font-semibold bg-indigo-500 text-white">✓ Done</button>
+      </div>
+    </div>
+
+    <div class="flex">
+      <!-- Mock C media list -->
+      <div id="bin" class="hidden w-[220px] shrink-0 p-2 border-r border-[#24262b] bg-[#0d0e10]">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[12px] font-semibold text-white">এই প্রজেক্টের ভিডিও</span>
+          <button class="chip px-1.5 py-0.5 text-[11px]">＋ যোগ</button>
+        </div>
+        <div id="binList" class="space-y-1.5"></div>
+        <div class="tip mt-3 leading-snug">টেনে টাইমলাইনের যেকোনো ট্র্যাকে ছাড়ুন। একই ভিডিও বারবার বসানো যায়। <b class="text-slate-300">V1-এর ওপরে ছাড়লে নতুন V ট্র্যাক</b> নিজেই তৈরি হয়।</div>
+      </div>
+
+      <div class="flex-1 min-w-0">
+        <!-- ruler -->
+        <div class="flex border-b border-[#24262b]">
+          <div class="head w-[190px] shrink-0 px-2 py-1 mono text-[11px] text-white">0:05.000</div>
+          <div class="relative flex-1 h-6" id="ruler"></div>
+        </div>
+        <div class="flex relative" id="tracksBox">
+          <div class="w-[190px] shrink-0" id="heads"></div>
+          <div class="relative flex-1" id="lanes"></div>
+        </div>
+      </div>
+    </div>
+    <div class="flex flex-wrap gap-x-5 gap-y-1 px-3 py-2 border-t border-[#24262b] tip" id="hints"></div>
+  </div>
+
+  <!-- DaVinci export mock -->
+  <div id="export" class="hidden panel p-5 max-w-[860px] mx-auto">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <div class="text-white font-bold text-[16px]">DaVinci Resolve-এ পাঠান</div>
+        <div class="tip">টাইমলাইন যেমন দেখছেন, Resolve-এ ঠিক তেমন ট্র্যাকে খুলবে</div>
+      </div>
+      <button class="ib">✕</button>
+    </div>
+    <div class="bin p-3 mb-3">
+      <div class="text-[12px] font-semibold text-white mb-2">Resolve-এ যা যা যাবে</div>
+      <div id="expRows" class="space-y-1.5 text-[12.5px]"></div>
+    </div>
+    <div class="grid md:grid-cols-2 gap-3 mb-3">
+      <div class="bin p-3">
+        <div class="text-[12px] font-semibold text-white mb-1">ভিডিও ফাইল</div>
+        <label class="flex items-center gap-2 text-[12.5px] mb-1"><input type="radio" name="cp" checked> ফোল্ডারে কপি করুন <span class="tip">(সব এক জায়গায়, অন্য কম্পিউটারেও খোলে)</span></label>
+        <label class="flex items-center gap-2 text-[12.5px]"><input type="radio" name="cp"> যেখানে আছে সেখান থেকেই <span class="tip">(দ্রুত, কপি নেই)</span></label>
+        <div class="tip mt-2">ছবি আর শব্দ বিট-বাই-বিট কপি — কোনো রি-এনকোড নেই।</div>
+      </div>
+      <div class="bin p-3">
+        <div class="text-[12px] font-semibold text-white mb-1">টেক্সট আর ক্যাপশন</div>
+        <label class="flex items-center gap-2 text-[12.5px] mb-1"><input type="checkbox" checked> ক্যাপশন → সাবটাইটেল ট্র্যাক (SRT)</label>
+        <label class="flex items-center gap-2 text-[12.5px]"><input type="checkbox" checked> T1 টেক্সট → ছবি হিসেবে (PNG, স্বচ্ছ) V-ট্র্যাকে</label>
+      </div>
+    </div>
+    <div class="flex items-center justify-between">
+      <span class="tip mono">Documents\DHVANI\For DaVinci\OCD-20296</span>
+      <div class="flex gap-2">
+        <button class="chip px-3 py-1.5 text-[12.5px]">শুধু ফাইল বানান</button>
+        <button class="px-4 py-1.5 rounded-lg text-[12.5px] font-semibold bg-violet-600 text-white">Resolve-এ খুলুন</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const W = 43.7;              // timeline seconds
+let mode = 'A';
+let tool = 'sel', snap = true, linked = true, ripple = false;
+let seq = 100;
+const PX = () => document.getElementById('lanes').clientWidth / W;
+
+const media = [
+  { id:'m1', name:'Yoga close-up.mp4', dur:6.2 },
+  { id:'m2', name:'Garden wide.mp4',   dur:9.0 },
+  { id:'m3', name:'Sadhguru talk.mov', dur:12.4 },
+  { id:'m4', name:'Sunrise drone.mp4', dur:5.0 },
+];
+
+const fresh = () => ({
+  vtracks: [ { id:'V1', name:'Video', main:true, on:true, lock:false }, { id:'V2', name:'Inserts', on:true, lock:false }, { id:'V3', name:'', on:true, lock:false } ],
+  atracks: [
+    { id:'A1', name:'Original', kind:'orig', m:true, s:false, db:'-10.0' },
+    { id:'A2', name:'Hindi dub', kind:'dub', m:false, s:false, db:'0.0' },
+    { id:'A3', name:'Inserts audio', kind:'ins', m:false, s:false, db:'-6.0' },
+  ],
+  clips: [
+    { id:'c0', t:'V1', s:0, d:42, name:'OCD-20296.mp4', main:true },
+    { id:'c1', t:'V2', s:4.5, d:5.5, name:'Yoga close-up.mp4', link:'L1', src:1.2 },
+    { id:'c1a', t:'A3', s:4.5, d:5.5, name:'Yoga close-up.mp4', link:'L1' },
+    { id:'c2', t:'V3', s:7.5, d:4, name:'Sunrise drone.mp4', link:'L2' },
+    { id:'c3', t:'V2', s:18, d:7, name:'Garden wide.mp4', link:'L3', src:0 },
+    { id:'c3a', t:'A3', s:18, d:7, name:'Garden wide.mp4', link:'L3' },
+    { id:'c4', t:'V2', s:31, d:6, name:'Sadhguru talk.mov', link:'L4', src:3 },
+    { id:'c4a', t:'A3', s:31, d:6, name:'Sadhguru talk.mov', link:'L4' },
+    { id:'d1', t:'A1', s:0, d:42, name:'Original', fixed:true },
+    { id:'d2', t:'A2', s:0.2, d:41.2, name:'Hindi dub', fixed:true },
+  ],
+});
+let S = fresh();
+let sel = new Set();
+
+const EXPLAIN = {
+  A: '<b>Mock A · DaVinci ট্র্যাক</b> — Resolve-এর মতো V1, V2, V3… যত ইচ্ছে ভিডিও ট্র্যাক, A1, A2, A3… যত ইচ্ছে অডিও ট্র্যাক। ওপরের ট্র্যাক নিচেরটাকে ঢেকে দেয়। প্রতিটা ভিডিওর নিজের শব্দ জোড়া (🔗) অডিও ট্র্যাকে আসে — একসাথে সরে, Alt-ক্লিকে আলাদা। ক্লিপ ওপর-নিচে টেনে অন্য ট্র্যাকে নিন; সবচেয়ে ওপরের ফাঁকা সারিতে ছাড়লে নতুন ট্র্যাক হয়। কিনারা টানলে ভিডিওর ভেতরের শুরু/শেষ বদলায় (ট্রিম), <kbd>B</kbd> দিয়ে কাটুন।',
+  B: '<b>Mock B · নিজে নিজে সাজায়</b> — ট্র্যাক নিয়ে ভাবতে হয় না। ভিডিও যেখানে ছাড়বেন, সেখানে জায়গা না থাকলে Dhvani পরের ফাঁকা V ট্র্যাকে তুলে দেয় (CapCut-এর মতো), খালি ট্র্যাক নিজেই মুছে যায়। নাম তবু V1/V2/V3, তাই DaVinci-তে একই দেখায়। কম নিয়ন্ত্রণ, কম ঝামেলা।',
+  C: '<b>Mock C · A + মিডিয়া তালিকা</b> — Mock A-র সব কিছু, আর বাঁ পাশে এই প্রজেক্টে আনা ভিডিওর ছোট তালিকা (Resolve-এর Media Pool-এর মতো, কিন্তু শুধু একটা তালিকা)। একবার আনুন, যতবার খুশি টেনে বসান। একটা ভিডিওর আলাদা আলাদা অংশ বারবার ব্যবহার করতে সুবিধা।',
+};
+const HINTS = [
+  'টেনে সরান — ওপর/নিচে টানলে ট্র্যাক বদলায়',
+  '<kbd>Alt</kbd> টেনে = কপি',
+  'কিনারা টানুন = ট্রিম',
+  '<kbd>B</kbd> বা <kbd>Ctrl</kbd>+<kbd>B</kbd> = প্লেহেডে কাটা',
+  '<kbd>Del</kbd> = মুছুন, <kbd>Shift</kbd>+<kbd>Del</kbd> = রিপল মুছুন',
+  '<kbd>Alt</kbd>-ক্লিক = শুধু ছবি বা শুধু শব্দ',
+  'ফাইল টাইমলাইনে টেনে আনুন = ভিডিও যোগ',
+];
+
+function trackOf(id){ return S.vtracks.find(t=>t.id===id) || S.atracks.find(t=>t.id===id); }
+function rowsOrder(){ return [...[...S.vtracks].reverse().map(t=>({...t, v:true})), ...S.atracks.map(t=>({...t, v:false}))]; }
+const H = (t) => t.v ? (t.main ? 50 : 46) : 58;
+
+function renumber(){
+  S.vtracks.forEach((t,i)=>{ const old=t.id; const nu='V'+(i+1); if(old!==nu){ S.clips.forEach(c=>{ if(c.t===old) c.t='__'+nu; }); t.id=nu; } });
+  S.atracks.forEach((t,i)=>{ const old=t.id; const nu='A'+(i+1); if(old!==nu){ S.clips.forEach(c=>{ if(c.t===old) c.t='__'+nu; }); t.id=nu; } });
+  S.clips.forEach(c=>{ if(c.t.startsWith('__')) c.t=c.t.slice(2); });
+}
+function pruneEmpty(){ // Mock B: empty V tracks above V1 vanish
+  S.vtracks = S.vtracks.filter(t=>t.main || S.clips.some(c=>c.t===t.id));
+  renumber();
+}
+function overlaps(c, t, s, d){ return S.clips.some(o=>o.id!==c.id && o.t===t && o.s < s+d-0.001 && o.s+o.d > s+0.001); }
+
+function render(){
+  const heads = document.getElementById('heads'), lanes = document.getElementById('lanes');
+  heads.innerHTML=''; lanes.innerHTML='';
+  const rows = rowsOrder();
+  let y=0;
+  rows.forEach(t=>{
+    const h=H(t);
+    const hd=document.createElement('div');
+    hd.className='head row flex flex-col justify-center px-2 gap-1'; hd.style.height=h+'px';
+    if(t.v){
+      hd.innerHTML=`<div class="flex items-center gap-1.5"><span class="mono text-[11px] font-bold text-white w-5">${t.id}</span>
+        <span class="text-[11.5px] text-slate-300 truncate flex-1" contenteditable="true" spellcheck="false">${t.name|| (t.main?'Video':'Video '+t.id.slice(1))}</span>
+        <button class="ib ${t.on?'on':''}" data-eye="${t.id}" title="ট্র্যাক দেখান/লুকান">${t.on?'👁':'–'}</button>
+        <button class="ib ${t.lock?'on':''}" data-lock="${t.id}" title="লক">${t.lock?'🔒':'🔓'}</button></div>`;
+    } else {
+      const dot = t.kind==='orig'?'#38bdf8':t.kind==='dub'?'#a78bfa':'#4ade80';
+      hd.innerHTML=`<div class="flex items-center gap-1.5"><span class="mono text-[11px] font-bold text-white w-5">${t.id}</span>
+        <span class="w-1.5 h-1.5 rounded-full" style="background:${dot}"></span>
+        <span class="text-[11.5px] text-slate-300 truncate flex-1" contenteditable="true" spellcheck="false">${t.name||'Audio '+t.id.slice(1)}</span></div>
+        <div class="flex items-center gap-1"><button class="ib m ${t.m?'on':''}" data-m="${t.id}">M</button><button class="ib s ${t.s?'on':''}" data-s="${t.id}">S</button>
+        <input type="range" class="flex-1 min-w-0" value="${t.kind==='orig'?40:t.kind==='dub'?70:55}"><span class="mono text-[10px] text-slate-400 w-9 text-right">${t.db} dB</span></div>`;
+    }
+    heads.appendChild(hd);
+    const ln=document.createElement('div');
+    ln.className='row'; ln.style.height=h+'px'; ln.dataset.track=t.id;
+    if(!t.on && t.v) ln.style.opacity=.35;
+    lanes.appendChild(ln);
+    y+=h;
+  });
+  // new-track drop zone above top V
+  if(mode!=='B'){
+    const z=document.createElement('div');
+    z.className='ghost'; z.style.position='relative'; z.style.margin='4px 6px'; z.textContent='＋ এখানে ছাড়ুন → নতুন V'+(S.vtracks.length+1)+' ট্র্যাক';
+    z.dataset.newtrack='1';
+    lanes.prepend(z);
+    const hz=document.createElement('div'); hz.style.height='34px'; hz.className='head'; heads.prepend(hz);
+  }
+  const px=PX();
+  S.clips.forEach(c=>{
+    const ln=lanes.querySelector(`[data-track="${c.t}"]`); if(!ln) return;
+    const tr=trackOf(c.t); const isV=c.t.startsWith('V');
+    const el=document.createElement('div');
+    el.className='clip '+(isV?('vclip'+(c.main?' main':'')):('aclip'+(tr.kind==='dub'?' dub':tr.kind==='ins'?' ins':'')))+(sel.has(c.id)?' sel':'');
+    el.style.left=(c.s*px)+'px'; el.style.width=Math.max(6,c.d*px-1)+'px'; el.dataset.id=c.id;
+    el.innerHTML=`${isV?'<div class="strip"></div>':'<div class="wave"></div>'}<div class="lbl">${c.link?'<span title="ছবি+শব্দ জোড়া">🔗</span>':''}${c.name}${c.src!=null?`<span class="mono text-[9.5px] text-violet-200/80">in ${c.src.toFixed(1)}s</span>`:''}</div>
+      ${c.fixed||c.main?'':'<div class="handle" data-h="l" style="left:0"></div><div class="handle" data-h="r" style="right:0"></div>'}`;
+    ln.appendChild(el);
+  });
+  const ph=document.createElement('div'); ph.className='ph'; ph.style.left=(5*px)+'px'; lanes.appendChild(ph);
+  // ruler
+  const r=document.getElementById('ruler'); r.innerHTML='';
+  for(let s=0;s<=W;s+=5){ const m=document.createElement('div'); m.className='absolute top-0 h-full border-l border-[#34363c] mono text-[10px] text-slate-500 pl-1'; m.style.left=(s*px)+'px'; m.textContent='0:'+String(s).padStart(2,'0'); r.appendChild(m); }
+  const n=sel.size; document.getElementById('status').textContent = n? `${n} ক্লিপ বাছা`:'কিছু বাছা নেই';
+  renderBin(); renderExport();
+}
+
+function renderBin(){
+  const b=document.getElementById('binList'); b.innerHTML='';
+  media.forEach(m=>{
+    const used=S.clips.filter(c=>c.t.startsWith('V')&&c.name===m.name).length;
+    const d=document.createElement('div'); d.className='flex gap-2 items-center p-1.5 rounded-lg hover:bg-[#18191c] cursor-grab'; d.draggable=true; d.dataset.media=m.id;
+    d.innerHTML=`<div class="thumb w-14 h-8 shrink-0"></div><div class="min-w-0"><div class="text-[11.5px] text-slate-200 truncate">${m.name}</div><div class="mono text-[10px] text-slate-500">${m.dur.toFixed(1)} s${used?` · ${used}× বসানো`:''}</div></div>`;
+    d.addEventListener('dragstart',e=>e.dataTransfer.setData('text/media',m.id));
+    b.appendChild(d);
+  });
+}
+
+function renderExport(){
+  const e=document.getElementById('expRows'); if(!e) return; e.innerHTML='';
+  const line=(tag,col,txt,sub)=>`<div class="flex items-center gap-2"><span class="mono text-[11px] font-bold w-8 text-white">${tag}</span><span class="w-2 h-2 rounded-sm" style="background:${col}"></span><span class="text-slate-200">${txt}</span><span class="tip ml-auto">${sub}</span></div>`;
+  let h='';
+  [...S.vtracks].reverse().forEach(t=>{
+    const cs=S.clips.filter(c=>c.t===t.id);
+    h+=line(t.id, t.main?'#b8902f':'#6d5bd0', t.main?'মূল ভিডিও':`${cs.length}টা ক্লিপ — `+[...new Set(cs.map(c=>c.name))].join(', '), t.main?'যেমন আছে':'ভেতরের শুরু/শেষ সহ');
+  });
+  S.atracks.forEach(t=>{
+    const cs=S.clips.filter(c=>c.t===t.id);
+    h+=line(t.id, t.kind==='orig'?'#38bdf8':t.kind==='dub'?'#a78bfa':'#4ade80', t.name+(t.kind==='ins'?` (${cs.length}টা, ভিডিওর সাথে জোড়া)`:''), t.m?'বন্ধ অবস্থায় (গাইড)':`${t.db} dB`);
+  });
+  h+=line('ST1','#e5e7eb','ক্যাপশন (Hindi)','সাবটাইটেল ট্র্যাক');
+  e.innerHTML=h;
+}
+
+// ---------- interaction ----------
+const lanesEl=()=>document.getElementById('lanes');
+function linkedIds(id){ const c=S.clips.find(x=>x.id===id); if(!c||!c.link||!linked) return [id]; return S.clips.filter(x=>x.link===c.link).map(x=>x.id); }
+function trackAtY(clientY, isV){
+  const rows=[...lanesEl().querySelectorAll('[data-track]')];
+  for(const r of rows){ const b=r.getBoundingClientRect(); if(clientY>=b.top&&clientY<b.bottom) return r.dataset.track; }
+  const nt=lanesEl().querySelector('[data-newtrack]'); if(nt){ const b=nt.getBoundingClientRect(); if(clientY<b.bottom) return '__new'; }
+  return null;
+}
+function snapTo(v, ignore){
+  if(!snap) return v; const pts=[0,5]; S.clips.forEach(c=>{ if(!ignore.includes(c.id)){ pts.push(c.s, c.s+c.d); } });
+  let best=v, bd=0.35; pts.forEach(p=>{ if(Math.abs(p-v)<bd){ bd=Math.abs(p-v); best=p; } }); return best;
+}
+function addVTrack(){ S.vtracks.push({ id:'V'+(S.vtracks.length+1), name:'', on:true, lock:false }); return S.vtracks.at(-1).id; }
+function freeVTrack(s,d,from){ // Mock B
+  for(const t of S.vtracks){ if(t.main) continue; if(!S.clips.some(o=>!from.includes(o.id)&&o.t===t.id&&o.s<s+d&&o.s+o.d>s)) return t.id; }
+  return addVTrack();
+}
+
+let drag=null;
+document.addEventListener('mousedown',e=>{
+  const el=e.target.closest('.clip'); if(!el) { if(e.target.closest('#lanes')) { sel.clear(); render(); } return; }
+  const c=S.clips.find(x=>x.id===el.dataset.id); if(!c||c.fixed) { return; }
+  const px=PX(); const x=(e.clientX-lanesEl().getBoundingClientRect().left)/px;
+  if(tool==='blade' && !c.main){ blade(c, snapTo(x,[])); return; }
+  const ids = e.altKey && !e.shiftKey ? [c.id] : linkedIds(c.id);
+  if(!e.shiftKey && !sel.has(c.id)) sel.clear();
+  ids.forEach(i=>sel.add(i));
+  if(c.main){ render(); return; }
+  const h=e.target.dataset.h || (tool==='trim'?(x-c.s<c.d/2?'l':'r'):null);
+  drag={ ids:[...sel].filter(i=>!S.clips.find(z=>z.id===i).fixed && !S.clips.find(z=>z.id===i).main), x0:e.clientX, y0:e.clientY, h, orig:S.clips.map(z=>({...z})), main:c.id, copy:e.altKey&&e.ctrlKey };
+  render(); e.preventDefault();
+});
+document.addEventListener('mousemove',e=>{
+  if(!drag) return; const px=PX(); let dx=(e.clientX-drag.x0)/px;
+  S.clips=drag.orig.map(z=>({...z}));
+  const lead=S.clips.find(z=>z.id===drag.main);
+  if(drag.h){
+    drag.ids.forEach(id=>{ const c=S.clips.find(z=>z.id===id);
+      if(drag.h==='l'){ const ns=snapTo(c.s+dx,[id]); const delta=Math.min(c.d-0.3, Math.max(-(c.src??0), ns-c.s)); c.s+=delta; c.d-=delta; if(c.src!=null) c.src+=delta; }
+      else { c.d=Math.max(0.3, snapTo(c.s+c.d+dx,[id])-c.s); }
+    });
+  } else {
+    let ns=snapTo(lead.s+dx, drag.ids); dx=ns-lead.s;
+    const tgt=trackAtY(e.clientY, lead.t.startsWith('V'));
+    drag.ids.forEach(id=>{ const c=S.clips.find(z=>z.id===id); c.s=Math.max(0,c.s+dx); });
+    if(tgt && lead.t.startsWith('V') && tgt.startsWith('V') || tgt==='__new'){ drag.tgt=tgt; }
+    else drag.tgt=null;
+    if(drag.tgt && drag.tgt!=='__new'){ drag.ids.forEach(id=>{ const c=S.clips.find(z=>z.id===id); if(c.t.startsWith('V')) c.t=drag.tgt; }); }
+  }
+  document.querySelectorAll('.row.drop').forEach(r=>r.classList.remove('drop'));
+  if(drag.tgt && drag.tgt!=='__new') lanesEl().querySelector(`[data-track="${drag.tgt}"]`)?.classList.add('drop');
+  render();
+  if(drag.tgt && drag.tgt!=='__new') lanesEl().querySelector(`[data-track="${drag.tgt}"]`)?.classList.add('drop');
+});
+document.addEventListener('mouseup',e=>{
+  if(!drag) return;
+  const lead=S.clips.find(z=>z.id===drag.main);
+  if(drag.tgt==='__new'){ const nt=addVTrack(); drag.ids.forEach(id=>{ const c=S.clips.find(z=>z.id===id); if(c.t.startsWith('V')) c.t=nt; }); }
+  // resolve overlaps
+  const bad=drag.ids.some(id=>{ const c=S.clips.find(z=>z.id===id); return overlaps(c,c.t,c.s,c.d) && !drag.ids.includes(S.clips.find(o=>o.id!==c.id&&o.t===c.t&&o.s<c.s+c.d&&o.s+o.d>c.s)?.id); });
+  if(bad){
+    if(mode==='B' && !drag.h){ const vids=drag.ids.filter(id=>S.clips.find(z=>z.id===id).t.startsWith('V')); vids.forEach(id=>{ const c=S.clips.find(z=>z.id===id); c.t=freeVTrack(c.s,c.d,drag.ids); }); }
+    else { S.clips=drag.orig; flash('ওখানে আরেকটা ক্লিপ আছে — অন্য ট্র্যাকে টানুন'); }
+  }
+  if(mode==='B') pruneEmpty();
+  drag=null; render();
+});
+function blade(c, at){
+  if(at<=c.s+0.1||at>=c.s+c.d-0.1) return;
+  const group = linked&&c.link ? S.clips.filter(x=>x.link===c.link) : [c];
+  const nl='L'+(++seq);
+  group.forEach(g=>{ const right={...g, id:'c'+(++seq), s:at, d:g.s+g.d-at, link:g.link?nl:undefined}; if(g.src!=null) right.src=g.src+(at-g.s); g.d=at-g.s; S.clips.push(right); });
+  render(); flash('কাটা হলো '+at.toFixed(2)+' s-এ');
+}
+function flash(t){ const s=document.getElementById('status'); s.textContent=t; s.style.color='#fbbf24'; setTimeout(()=>{ s.style.color=''; render(); },1400); }
+
+document.addEventListener('keydown',e=>{
+  if(e.target.isContentEditable) return;
+  const k=e.key.toLowerCase();
+  if(k==='a') setTool('sel'); if(k==='t') setTool('trim');
+  if(k==='b' && !e.ctrlKey) setTool('blade');
+  if(k==='b' && e.ctrlKey){ e.preventDefault(); [...sel].forEach(id=>{ const c=S.clips.find(z=>z.id===id); if(c&&!c.fixed&&!c.main) blade(c,5); }); }
+  if(k==='n') toggle('snap');
+  if(k==='delete'||k==='backspace'){ const gone=[...sel].filter(id=>{const c=S.clips.find(z=>z.id===id); return c&&!c.fixed&&!c.main;});
+    if(e.shiftKey||ripple){ gone.forEach(id=>{ const c=S.clips.find(z=>z.id===id); S.clips.forEach(o=>{ if(o.t===c.t&&o.s>c.s) o.s-=c.d; }); }); }
+    S.clips=S.clips.filter(c=>!gone.includes(c.id)); sel.clear(); if(mode==='B') pruneEmpty(); render(); }
+});
+function setTool(t){ tool=t; document.querySelectorAll('#tools .chip').forEach(b=>b.classList.toggle('on',b.dataset.t===t)); lanesEl().style.cursor = t==='blade'?'crosshair':''; }
+function toggle(w){ if(w==='snap'){snap=!snap; document.getElementById('snapBtn').classList.toggle('on',snap);} if(w==='link'){linked=!linked; document.getElementById('linkBtn').classList.toggle('on',linked);} if(w==='ripple'){ripple=!ripple; document.getElementById('rippleBtn').classList.toggle('on',ripple);} }
+document.getElementById('tools').addEventListener('click',e=>{ const b=e.target.closest('[data-t]'); if(b) setTool(b.dataset.t); });
+document.getElementById('snapBtn').onclick=()=>toggle('snap');
+document.getElementById('linkBtn').onclick=()=>toggle('link');
+document.getElementById('rippleBtn').onclick=()=>toggle('ripple');
+document.getElementById('addV').onclick=()=>{ addVTrack(); render(); };
+document.getElementById('addA').onclick=()=>{ S.atracks.push({ id:'A'+(S.atracks.length+1), name:'', kind:'ins', m:false, s:false, db:'0.0' }); render(); };
+document.getElementById('addVid').onclick=()=>{ const m=media[(seq++)%media.length]; placeMedia(m, 22); };
+function placeMedia(m, at, track){
+  const d=Math.min(m.dur,8); const l='L'+(++seq);
+  let vt=track;
+  if(!vt || vt==='__new' || overlaps({id:'x'},vt,at,d)){ vt = (mode==='B'||!vt) ? freeVTrack(at,d,[]) : (vt==='__new'?addVTrack():null); }
+  if(!vt){ flash('ওখানে জায়গা নেই — অন্য ট্র্যাকে ছাড়ুন'); return; }
+  let at2=S.atracks.find(t=>t.kind==='ins' && !S.clips.some(o=>o.t===t.id&&o.s<at+d&&o.s+o.d>at));
+  if(!at2){ S.atracks.push({ id:'A'+(S.atracks.length+1), name:'Inserts audio '+(S.atracks.length-1), kind:'ins', m:false, s:false, db:'-6.0' }); at2=S.atracks.at(-1); }
+  S.clips.push({ id:'c'+(++seq), t:vt, s:at, d, name:m.name, link:l, src:0 });
+  S.clips.push({ id:'c'+(++seq), t:at2.id, s:at, d, name:m.name, link:l });
+  render(); flash(`${m.name} → ${vt}, শব্দ → ${at2.id}`);
+}
+document.getElementById('tracksBox').addEventListener('dragover',e=>e.preventDefault());
+document.getElementById('tracksBox').addEventListener('drop',e=>{
+  e.preventDefault(); const id=e.dataTransfer.getData('text/media'); const m=media.find(x=>x.id===id); if(!m) return;
+  const at=Math.max(0,(e.clientX-lanesEl().getBoundingClientRect().left)/PX()); const t=trackAtY(e.clientY,true);
+  placeMedia(m, snapTo(at,[]), t&&(t.startsWith('V')||t==='__new')?t:null);
+});
+document.getElementById('heads').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  if(b.dataset.eye){ const t=trackOf(b.dataset.eye); t.on=!t.on; }
+  if(b.dataset.lock){ const t=trackOf(b.dataset.lock); t.lock=!t.lock; }
+  if(b.dataset.m){ const t=trackOf(b.dataset.m); t.m=!t.m; }
+  if(b.dataset.s){ const t=trackOf(b.dataset.s); t.s=!t.s; }
+  render();
+});
+
+document.getElementById('tabs').addEventListener('click',e=>{
+  const b=e.target.closest('[data-m]'); if(!b) return; mode=b.dataset.m;
+  document.querySelectorAll('#tabs .tab').forEach(x=>x.classList.toggle('on',x===b));
+  const isX=mode==='X';
+  document.getElementById('tlwrap').classList.toggle('hidden',isX);
+  document.getElementById('export').classList.toggle('hidden',!isX);
+  document.getElementById('bin').classList.toggle('hidden',mode!=='C');
+  document.getElementById('explain').innerHTML = isX
+    ? '<b>DaVinci এক্সপোর্ট</b> — এখনকার বাগ: V2-র ক্লিপ Resolve-এ যায়ই না (এক্সপোর্ট শুধু V1 মূল ভিডিও আর ডাব জানে)। নতুন এক্সপোর্টে টাইমলাইনের প্রতিটা V আর A ট্র্যাক হুবহু Resolve-এর ট্র্যাক হবে — প্রতিটা ক্লিপ তার ভেতরের শুরু (in) আর দৈর্ঘ্য সহ, জোড়া শব্দ জোড়াই থাকবে। ওপরের Mock-এ ক্লিপ সরালে এই তালিকাও বদলায়।'
+    : EXPLAIN[mode];
+  if(!isX){ S=fresh(); sel.clear(); if(mode==='B') pruneEmpty(); }
+  render();
+});
+document.getElementById('hints').innerHTML=HINTS.map(h=>`<span>${h}</span>`).join('');
+document.getElementById('explain').innerHTML=EXPLAIN.A;
+window.addEventListener('resize',render);
+render();
+</script>
+</body>
+</html>

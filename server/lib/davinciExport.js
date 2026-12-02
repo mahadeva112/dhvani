@@ -161,14 +161,29 @@ export const parseMediaInfo = (text) => {
  * own first frame, in timeline frames), hasVideo, hasAudio, width, height,
  * rate, sampleRate, channels }; both may be the same file. Without them the
  * timeline is the dub alone, as before.
+ *
+ * `inserts` are Video edit's clips on V2 and up: { file, info (as `video`,
+ * with `start`), track (2 = V2), start (timeline seconds), from (seconds
+ * into the file), length (seconds), enabled }. `insertSounds` are their sound
+ * as Dhvani plays it: { file, info, lane (0 = the first track under the dub's),
+ * name, start, from, to (seconds into the file), gainDb, enabled }. Each file
+ * is one picture asset and one sound asset, however many clips use it.
  */
-export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null }) => {
+export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [] }) => {
   const startFrames = timecodeFrames(startTimecode, fps);
   if (startFrames === null) throw new Error(`"${startTimecode}" is not a timecode at ${fps} fps.`);
   const t = (frames) => fcpTime(frames, fps);
   const frames = (seconds) => toFrames(seconds || 0, fps, Math.floor);
   const videoLen = video ? Math.max(1, frames(video.duration)) : 0;
-  const length = Math.max(1, ...tracks.map((tr) => frames(tr.duration)), videoLen, guide ? frames(guide.duration) : 0);
+  const near = (seconds) => toFrames(seconds || 0, fps, Math.round);
+  const length = Math.max(
+    1,
+    ...tracks.map((tr) => frames(tr.duration)),
+    videoLen,
+    guide ? frames(guide.duration) : 0,
+    ...inserts.map((clip) => near(clip.start) + Math.max(1, near(clip.length))),
+    ...insertSounds.map((part) => near(part.start) + Math.max(1, near(part.to - part.from)))
+  );
   const picture = video ? { width: video.width || width, height: video.height || height } : { width, height };
 
   // The original's picture and its sound are separate assets, even from one file: Resolve
@@ -185,6 +200,29 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   const ownRate = video?.rate && video.rate !== String(fps) && FRAME_RATES[video.rate] ? video.rate : null;
   const formats = [`    <format id="r1" name="${xml(`DHVANI ${picture.height}p${fps}`)}" frameDuration="${t(1)}" width="${picture.width}" height="${picture.height}"/>`];
   if (ownRate) formats.push(`    <format id="r2" name="${xml(`DHVANI ${picture.height}p${ownRate}`)}" frameDuration="${fcpTime(1, ownRate)}" width="${picture.width}" height="${picture.height}"/>`);
+  // Inserted videos: one format for each size and rate that isn't the timeline's, one asset per file and part.
+  const formatIds = new Map();
+  const formatFor = (info) => {
+    const w = info.width || width;
+    const h = info.height || height;
+    const rate = info.rate && FRAME_RATES[info.rate] ? info.rate : String(fps);
+    if (w === picture.width && h === picture.height && rate === String(fps)) return 'r1';
+    const key = `${w}x${h}@${rate}`;
+    if (!formatIds.has(key)) {
+      const id = `r${formats.length + 1}`;
+      formatIds.set(key, id);
+      formats.push(`    <format id="${id}" name="${xml(`DHVANI ${h}p${rate}`)}" frameDuration="${fcpTime(1, rate)}" width="${w}" height="${h}"/>`);
+    }
+    return formatIds.get(key);
+  };
+  const insertAssets = new Map();
+  const insertAsset = (file, info, part) => {
+    const key = `${part}:${file}`;
+    if (!insertAssets.has(key)) insertAssets.set(key, addMedia({ ...info, file, format: part === 'picture' ? formatFor(info) : null }, part));
+    return insertAssets.get(key);
+  };
+  const pictures = inserts.filter((clip) => clip.info?.hasVideo && near(clip.length) > 0).map((clip) => ({ ...clip, ref: insertAsset(clip.file, clip.info, 'picture') }));
+  const sounds = insertSounds.filter((part) => part.info?.hasAudio && near(part.to - part.from) > 0).map((part) => ({ ...part, ref: insertAsset(part.file, part.info, 'sound') }));
 
   const assets = tracks.map(
     (track, i) =>
@@ -193,7 +231,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
       `    </asset>`
   );
   for (const m of media) {
-    const pic = m.part === 'picture' && m.hasVideo ? ` hasVideo="1" format="${ownRate ? 'r2' : 'r1'}" hasAudio="0"` : '';
+    const pic = m.part === 'picture' && m.hasVideo ? ` hasVideo="1" format="${m.format || (ownRate ? 'r2' : 'r1')}" hasAudio="0"` : '';
     const sound = m.part === 'sound' && m.hasAudio ? ` hasAudio="1" audioSources="1" audioChannels="${m.channels || 2}" audioRate="${m.sampleRate || 48000}"` : '';
     assets.push(
       `    <asset id="${m.id}" name="${xml(path.basename(m.file))}" start="${t(m.start || 0)}" duration="${t(Math.max(1, frames(m.duration)))}"${pic}${sound}>\n` +
@@ -229,10 +267,29 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
       el.children.push([`<asset-clip ${attrs}>`, ...markers, '</asset-clip>'].join('\n'));
     }
   });
+  // Video clips over the original: V2 is lane 1, V3 lane 2, …; each starts at its in point.
+  for (const clip of [...pictures].sort((a, b) => a.track - b.track || a.start - b.start)) {
+    const at = near(clip.start);
+    const { el, local } = anchor(at);
+    const off = clip.enabled === false ? ' enabled="0"' : '';
+    el.children.push(
+      `<asset-clip ref="${clip.ref}" lane="${Math.max(1, clip.track - 1)}" name="${xml(path.basename(clip.file))}" offset="${t(local)}" start="${t((clip.info.start || 0) + near(clip.from))}" duration="${t(Math.max(1, near(clip.length)))}"${off}/>`
+    );
+  }
+  // Their sound where Dhvani plays it, on tracks under the dub's, at its level; muted parts are there, turned off.
+  const soundLanes = sounds.reduce((most, part) => Math.max(most, part.lane + 1), 0);
+  for (const part of [...sounds].sort((a, b) => a.lane - b.lane || a.start - b.start)) {
+    const at = near(part.start);
+    const { el, local } = anchor(at);
+    const off = part.enabled === false ? ' enabled="0"' : '';
+    const attrs = `ref="${part.ref}" lane="${-(tracks.length + part.lane + 1)}" name="${xml(part.name || path.basename(part.file))}" offset="${t(local)}" start="${t((part.info.start || 0) + near(part.from))}" duration="${t(Math.max(1, near(part.to - part.from)))}"${off} audioRole="dialogue"`;
+    const gain = Number(part.gainDb) || 0;
+    el.children.push(Math.abs(gain) < 0.05 ? `<asset-clip ${attrs}/>` : [`<asset-clip ${attrs}>`, `  <adjust-volume amount="${gain.toFixed(1)}dB"/>`, '</asset-clip>'].join('\n'));
+  }
   if (guide) {
     const { el, local } = anchor(0);
     el.children.push(
-      `<asset-clip ref="${guideId}" lane="${-(tracks.length + 1)}" name="Original (guide)" offset="${t(local)}" start="${t(guide.start || 0)}" duration="${t(Math.max(1, frames(guide.duration)))}" enabled="0" audioRole="dialogue"/>`
+      `<asset-clip ref="${guideId}" lane="${-(tracks.length + soundLanes + 1)}" name="Original (guide)" offset="${t(local)}" start="${t(guide.start || 0)}" duration="${t(Math.max(1, frames(guide.duration)))}" enabled="0" audioRole="dialogue"/>`
     );
   }
 

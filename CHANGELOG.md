@@ -9,6 +9,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Video edit
 
+- **Video tracks like DaVinci.** Add as many videos as you like on V2, V3 and up; a higher track covers a lower one. Drag a clip up or down to change track (above the top one makes a new track), drag its edges to trim its in and out points, and cut every clip under the playhead with the scissors. Each track can be turned off (eye). **Linked** keeps a clip's own sound moving, trimming and cutting with it.
+- **DaVinci export brings the video clips.** Each clip goes on its own V track from its in point, its file copied once; their sound goes on tracks under the dub where Dhvani plays it, at its level. Clips on a turned-off track, and muted sound, go in turned off. Before, clips on V2 were left out.
+- The MP4 lays every shown track's clips over the video, bottom track first, from their in points.
+- The Video edit timeline toolbar shows icons only; names and shortcuts show on hover.
 - The timeline opens in Compact view. Use **View** to show text overlays, sync links, the speaker overview, the script, or clip details. Dhvani remembers the settings.
 - **Fit** leaves a little room on the timeline after the last audio or video clip. The space is also visible when you scroll to the end while zoomed in.
 - Use Ctrl+F to toggle the Program preview in full screen and Esc to exit.

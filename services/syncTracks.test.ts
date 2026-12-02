@@ -152,6 +152,25 @@ test('video insert audio is placed at the video time, follows moves, and honors 
   assert.deepEqual(removed.syncEdits, edits);
 });
 
+test('a trimmed or cut video clip keeps its sound in step; unlinked, the sound stays put', () => {
+  const clip = { id: 'cut', file: new File([], 'shot.mp4'), start: 2, duration: 6 };
+  const recording = { ...music, id: clip.id, duration: 6, blob: new Blob([]) };
+  const starting = { videoInserts: null, syncEdits: null, syncAudioTracks: null };
+  const added = { ...starting, ...updateVideoInserts(starting, [clip], 20, [recording]) };
+  const span = (job: Partial<BatchJob>, id = clip.id) => {
+    const part = job.syncEdits![`audio:video:${id}`].parts[0];
+    return [part.start, part.from, part.to];
+  };
+  assert.deepEqual(span(added), [2, 0, 6]);
+  const trimmed = { ...added, ...updateVideoInserts(added, [{ ...clip, start: 3, from: 1, length: 4 }], 20, []) };
+  assert.deepEqual(span(trimmed), [3, 1, 5]);
+  const cut = { ...trimmed, ...updateVideoInserts(trimmed, [{ ...clip, start: 3, from: 1, length: 2 }, { ...clip, id: 'half', start: 5, from: 3, length: 2 }], 20, [], { splitFrom: { half: clip.id } }) };
+  assert.deepEqual(span(cut), [3, 1, 3]);
+  assert.deepEqual(span(cut, 'half'), [5, 3, 5]);
+  const unlinked = updateVideoInserts(cut, [{ ...clip, start: 10, from: 1, length: 2 }, { ...clip, id: 'half', start: 5, from: 3, length: 2 }], 20, [], { linked: false });
+  assert.equal(unlinked.syncEdits, undefined, 'the sound is not touched');
+});
+
 test('a full project keeps its tracks and their files; a light one leaves both out', async () => {
   const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/wav' });
   const job = {

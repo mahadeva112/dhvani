@@ -3135,13 +3135,13 @@ export default function App() {
     return records.map(({ blob: _blob, ...info }) => info);
   };
 
-  const handleVideoInsertsChange: ChangeVideoInserts = (clips, limit, audio = []) => {
+  const handleVideoInsertsChange: ChangeVideoInserts = (clips, limit, audio = [], change) => {
     if (!activeJob) return;
     if (audio.length > 0) {
       const buffers = Object.fromEntries(audio.map(({ record, buffer }) => [record.id, buffer]));
       setTrackBuffers((all) => ({ ...all, ...buffers }));
     }
-    updateJobWith(activeJob.id, (job) => updateVideoInserts(job, clips, limit, audio.map(({ record }) => record)), { label: 'Edit video inserts' });
+    updateJobWith(activeJob.id, (job) => updateVideoInserts(job, clips, limit, audio.map(({ record }) => record), change), { label: 'Edit video clips' });
   };
 
   /** A video insert's audio mute is saved and follows the track into exports. */
