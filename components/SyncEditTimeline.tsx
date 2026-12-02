@@ -1511,6 +1511,8 @@ export const SyncEditTimeline: React.FC<{
   onDropVideo?: (files: File[], time: number, track?: number) => void;
   /** More buttons in the tool group, beside Snap and Ripple (Video edit: the video track tools). */
   extraTools?: React.ReactNode;
+  /** Play, step and the time, in the middle of the tool row (Video edit: its picture has no row of its own). */
+  transport?: React.ReactNode;
   /** What the title says; "Edit timing" when left out. */
   title?: string;
 }> = ({
@@ -1547,6 +1549,7 @@ export const SyncEditTimeline: React.FC<{
   extraLanes,
   onDropVideo,
   extraTools,
+  transport,
   title = 'Edit timing',
 }) => {
   const [showHelp, setShowHelp] = useState(false);
@@ -4517,7 +4520,7 @@ export const SyncEditTimeline: React.FC<{
     >
       {/* One row: the title, the lines out of sync to step through, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover. */}
       <div className="relative z-30 flex shrink-0 flex-wrap items-center gap-2">
-        <h3 className="text-[13.5px] font-semibold text-slate-100 mr-1">{title}</h3>
+        {transport ? <h3 className="sr-only">{title}</h3> : <h3 className="text-[13.5px] font-semibold text-slate-100 mr-1">{title}</h3>}
         {problems.length > 0 ? (
           <span
             role="group"
@@ -4629,6 +4632,7 @@ export const SyncEditTimeline: React.FC<{
           </div>
           )}
         </div>
+        {transport && <span className="mx-auto flex items-center">{transport}</span>}
         {/* Top right, where the hand goes for it: the zoom, then Shortcuts, then whether it is saved, Reset and Done. */}
         <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {zoomGroup}

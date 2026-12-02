@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownToLine, AudioLines, Check, Merge, Trash2, ChevronDown, Lock, Music, ChevronsLeft, ChevronsRight, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, Pause, Play, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop } from 'lucide-react';
+import { ArrowDownToLine, AudioLines, Check, Merge, Trash2, Lock, Music, ChevronsLeft, ChevronsRight, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Pause, Play, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop } from 'lucide-react';
 import { TextPanel } from './TextPanel';
 import { FramePanel, FramedPicture } from './FramePanel';
 import { cropSize, type VideoFrame } from '../services/videoFrame';
@@ -223,7 +223,10 @@ const useCaptionAt = (captions: EditedSubtitle[], clock: ReviewClock) => {
 /** A caption being dragged on its lane. */
 type CaptionDrag = { index: number; zone: CaptionZone; t0: number; x0: number; moved: boolean; snapWithin: number };
 
-type PanelId = 'mix' | 'captions' | 'style' | 'text';
+type PanelId = 'mix' | 'captions' | 'style' | 'text' | 'frame';
+/** The inspector beside the rail takes what the picture leaves, between these. */
+const INSPECTOR_MIN = 384;
+const INSPECTOR_MAX = 720;
 
 /** Where the timeline's dragged height is kept, and the least room each part keeps. */
 const TIMELINE_HEIGHT_KEY = 'dhvani.videoEdit.timelineHeight';
@@ -267,7 +270,7 @@ export const VideoEditWindow: React.FC<{
   /** Controls on the transport's right: the playback speed. */
   transportExtras?: React.ReactNode;
   /** Edit timing, built with `lanes` as its extra lanes. */
-  renderTimeline: (lanes: ExtraLane[], onDropVideo: (files: File[], time: number, track?: number) => void, extraTools?: React.ReactNode) => React.ReactNode;
+  renderTimeline: (lanes: ExtraLane[], onDropVideo: (files: File[], time: number, track?: number) => void, extraTools?: React.ReactNode, transport?: React.ReactNode) => React.ReactNode;
   inserts: VideoInsert[];
   onInsertsChange: ChangeVideoInserts;
   /** The video tracks above V1: how many, which are off. */
@@ -511,28 +514,17 @@ export const VideoEditWindow: React.FC<{
   const editorListRef = useRef<HTMLDivElement | null>(null);
   /** The panel beside the rail. */
   const [panel, setPanel] = useState<PanelId>('captions');
-  // The Frame opens from the shape chip over the Program, not as a tab.
-  const [frameOpen, setFrameOpen] = useState(false);
-  const frameChip = useRef<HTMLButtonElement>(null);
-  const framePop = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!frameOpen) return;
-    const away = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (framePop.current?.contains(t) || frameChip.current?.contains(t)) return;
-      setFrameOpen(false);
-    };
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFrameOpen(false);
-    };
-    window.addEventListener('pointerdown', away, true);
-    window.addEventListener('keydown', esc);
-    return () => {
-      window.removeEventListener('pointerdown', away, true);
-      window.removeEventListener('keydown', esc);
-    };
-  }, [frameOpen]);
   const [aspect, setAspect] = useState<number | null>(null);
+  // The row of the inspector and the Program: the picture takes the width its height allows, the inspector the rest.
+  const topRowRef = useRef<HTMLDivElement>(null);
+  const [rowBox, setRowBox] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = topRowRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => setRowBox({ w: entry.contentRect.width, h: entry.contentRect.height }));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   /*
    * Undo and redo for the captions, while the window is open. Ctrl + Z goes
@@ -676,7 +668,7 @@ export const VideoEditWindow: React.FC<{
                 type="button"
                 onClick={() => {
                   actions.current.onSeek(k.t);
-                  setFrameOpen(true);
+                  setPanel('frame');
                 }}
                 title={`Frame keyframe at ${formatCaptionTime(k.t)}: click to go there`}
                 className="absolute bottom-1 z-10 w-2.5 h-2.5 -ml-[5px] rotate-45 bg-amber-400 border border-amber-900 cursor-default"
@@ -909,11 +901,13 @@ export const VideoEditWindow: React.FC<{
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
-    { id: 'mix', label: 'Mix', icon: SlidersHorizontal, hint: 'How the MP4 mixes the dub, the music and the video’s own sound' },
     { id: 'captions', label: 'Captions', icon: Subtitles, hint: 'Fine-tune a caption, or retype, retime, split and merge them all' },
     { id: 'style', label: 'Style', icon: Palette, hint: 'How the captions look and move, in the preview and the MP4' },
     { id: 'text', label: 'Text', icon: Type, hint: 'Titles, names and words of your own over the picture, with effects' },
+    { id: 'mix', label: 'Mix', icon: SlidersHorizontal, hint: 'How the MP4 mixes the dub, the music and the video’s own sound' },
+    { id: 'frame', label: 'Frame', icon: Crop, hint: 'The MP4’s shape (9:16, 1:1, 4:5), where the window sits, keyframes' },
   ];
+  const tab = tabs.find((t) => t.id === panel) ?? tabs[0];
   // The caption picked; else the one being said; else the next one after the playhead (or the last).
   const upcoming = cues.findIndex((c) => c.start >= clock.currentTime);
   const selected = picked >= 0 && picked < cues.length ? picked : active >= 0 ? active : upcoming >= 0 ? upcoming : cues.length - 1;
@@ -922,6 +916,34 @@ export const VideoEditWindow: React.FC<{
   const stillNow = thumbs.length ? thumbs.reduce((a, b) => (Math.abs(b.t - clock.currentTime) < Math.abs(a.t - clock.currentTime) ? b : a)).src : null;
   const framed = frame.ratio !== 'source' && videoSize ? cropSize(videoSize, frame.ratio) : null;
   const shape = framed ? frame.ratio : videoSize ? ratioLabel(videoSize.width, videoSize.height) : aspect ? ratioLabel(aspect, 1) : '16:9';
+  // The picture fills the Program's height (inside its 1 px border); the inspector gets the width left over.
+  const pictureAspect = framed ? framed.width / framed.height : videoSize ? videoSize.width / videoSize.height : aspect ?? 16 / 9;
+  const inspectorWidth = rowBox.w > 0 ? Math.round(Math.min(INSPECTOR_MAX, Math.max(INSPECTOR_MIN, rowBox.w - 12 - (rowBox.h - 2) * pictureAspect - 2))) : 544;
+  const transport = (
+    <span className="flex items-center gap-1.5">
+      {transportExtras}
+      <button type="button" onClick={prevCaption} title="Previous caption" aria-label="Previous caption" className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default">
+        <ChevronsLeft className="w-4 h-4" />
+      </button>
+      <button
+        type="button"
+        onClick={onTogglePlay}
+        title={clock.isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+        aria-label={clock.isPlaying ? 'Pause' : 'Play'}
+        className="w-9 h-9 rounded-full bg-white hover:bg-slate-100 text-slate-950 flex items-center justify-center cursor-default shadow-md shadow-black/50"
+      >
+        {clock.isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+      </button>
+      <button type="button" onClick={nextCaption} title="Next caption" aria-label="Next caption" className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default">
+        <ChevronsRight className="w-4 h-4" />
+      </button>
+      <span className="ml-1 h-8 px-2.5 rounded-lg border border-edge bg-[#0b0c0e] flex items-center font-mono text-[12px] tabular-nums whitespace-nowrap">
+        <span className="text-slate-100">{formatTimecode(shownTime)}</span>
+        <span className="text-slate-500">&nbsp;/ {formatTimecode(total)}</span>
+      </span>
+    </span>
+  );
+  const chip = 'h-6 rounded-md flex items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-40 cursor-default';
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Video edit" className="fixed inset-0 z-[45] flex flex-col bg-[#08090a] text-slate-100">
       <PageScrollLock />
@@ -991,372 +1013,321 @@ export const VideoEditWindow: React.FC<{
         </button>
       </header>
 
-      <div ref={bodyRef} className="flex-1 min-h-0 flex flex-col p-3 gap-0">
-        <div className="flex-1 min-h-0 flex gap-3">
-          {/* Program: the picture as the MP4 will show it */}
-          <section aria-label="Program" className={`${PANEL} relative flex-1 min-w-0 min-h-0 flex flex-col`}>
-            <div className="h-10 shrink-0 flex items-center gap-2 px-3 border-b border-edge">
-              <span className="text-[12.5px] font-semibold">Program</span>
-              <span className="text-[11px] text-slate-500 truncate">the dub and the captions as the MP4 will have them</span>
-              <span className="flex-1" />
-              <button
-                type="button"
-                aria-pressed={safe}
-                onClick={() => setSafe((v) => !v)}
-                title="Safe area guides: keep captions inside the inner frame so no screen cuts them"
-                className={`h-7 px-2 rounded-md border text-[11px] whitespace-nowrap shrink-0 cursor-default ${safe ? 'border-amber-400/40 bg-amber-400/10 text-amber-200' : 'border-[#2a2c32] bg-[#16171b] text-slate-400 hover:text-slate-200'}`}
-              >
-                Safe area
-              </button>
-              <span className="h-7 flex items-center rounded-md border border-[#2a2c32] bg-[#16171b] text-[11px]" title="Scroll on the picture to zoom · drag to move it · double-click or Shift + Z to fit">
-                <button type="button" onClick={() => zoomBy(1 / 1.5)} disabled={view.z <= 1} aria-label="Zoom out" className="w-7 h-full flex items-center justify-center text-slate-400 hover:text-slate-100 disabled:opacity-40 cursor-default">
-                  <Minus className="w-3 h-3" />
-                </button>
-                <span className="w-11 text-center font-mono tabular-nums text-slate-200">{view.z <= 1 ? 'Fit' : `${Math.round(view.z * 100)}%`}</span>
-                <button type="button" onClick={() => zoomBy(1.5)} disabled={view.z >= MAX_ZOOM} aria-label="Zoom in" className="w-7 h-full flex items-center justify-center text-slate-400 hover:text-slate-100 disabled:opacity-40 cursor-default">
-                  <Plus className="w-3 h-3" />
-                </button>
-              </span>
-              {view.z > 1 && (
-                <button type="button" onClick={() => setView(FIT)} title="Fit the whole picture (double-click it)" className="h-7 px-2 rounded-md border border-[#2a2c32] bg-[#16171b] text-[11px] text-slate-300 hover:text-white cursor-default">
-                  Fit
-                </button>
-              )}
-              <button
-                ref={frameChip}
-                type="button"
-                aria-expanded={frameOpen}
-                aria-haspopup="dialog"
-                onClick={() => setFrameOpen((v) => !v)}
-                title="Frame: the MP4's shape (9:16, 1:1, 4:5), where the window sits, keyframes"
-                className={`h-7 pl-2 pr-1.5 rounded-md border flex items-center gap-1.5 text-[11px] cursor-default ${
-                  frameOpen ? 'border-violet-400/70 bg-violet-500/20 text-violet-100' : framed ? 'border-violet-400/40 bg-violet-500/10 text-violet-100 hover:border-violet-300/70' : 'border-[#2a2c32] bg-[#16171b] text-slate-200 hover:border-slate-500'
-                }`}
-              >
-                <Crop className="w-3.5 h-3.5" />
-                <span className="font-mono">{shape}</span>
-                <ChevronDown className={`w-3 h-3 transition-transform ${frameOpen ? 'rotate-180' : ''}`} />
-              </button>
-              {frameOpen && (
-              <div
-                ref={framePop}
-                role="dialog"
-                aria-label="Frame"
-                className="absolute right-3 top-[46px] z-30 w-[min(380px,calc(100%-24px))] max-h-[calc(100%-56px)] overflow-y-auto custom-scrollbar rounded-2xl border border-[#30323a] bg-[#14151a] shadow-2xl shadow-black/70"
-              >
-                <FramePanel frame={frame} onChange={onFrameChange} videoSize={videoSize} playhead={clock.currentTime} total={total} still={stillNow} onSeek={onSeek} />
-                </div>
-              )}
-            </div>
-            <div
-              ref={stageRef}
-              className={`relative flex-1 min-h-0 m-3 overflow-hidden rounded-md fullscreen:m-0 fullscreen:rounded-none fullscreen:bg-black ${view.z > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
-              onPointerDown={startPan}
-              onPointerEnter={() => {
-                overStage.current = true;
-              }}
-              onPointerLeave={() => {
-                overStage.current = false;
-              }}
-              onDoubleClick={(e) => {
-                if ((e.target as HTMLElement).closest('[role="button"]')) return;
-                setView(FIT);
+      <div className="flex-1 min-h-0 flex">
+        {/* The rail: one icon per inspector page; the name and what it does show on hover */}
+        <nav role="tablist" aria-label="Inspector" aria-orientation="vertical" className="w-[60px] shrink-0 border-r border-edge flex flex-col items-center gap-1 py-3">
+          {tabs.map(({ id, label, icon: Icon, hint }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={panel === id}
+              aria-label={label}
+              title={`${label}: ${hint}`}
+              onClick={() => setPanel(id)}
+              className={`relative w-11 h-11 rounded-xl flex items-center justify-center cursor-default transition-colors ${
+                panel === id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Icon className="w-[19px] h-[19px]" />
+              {panel === id && <span aria-hidden="true" className="absolute -left-2 top-2 bottom-2 w-[3px] rounded-r bg-violet-400" />}
+            </button>
+          ))}
+        </nav>
+        <div ref={bodyRef} className="flex-1 min-w-0 min-h-0 flex flex-col p-3 gap-0">
+          <div ref={topRowRef} className="flex-1 min-h-0 flex gap-3">
+            {/* Inspector: the page picked on the rail */}
+            <aside
+              aria-label={tab.label}
+              className={`${PANEL} shrink-0 min-h-0 flex flex-col`}
+              style={{ width: inspectorWidth }}
+              onPointerDownCapture={() => {
+                area.current = 'captions';
               }}
             >
-              <div className="absolute inset-0" style={{ transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.z})` }}>
-              <FramedPicture
-                video={video}
-                clock={clock}
-                frame={frame}
-                videoSize={videoSize}
-                onAspect={setAspect}
-                insert={inserts.length > 0 ? <VideoInsertPicture clips={inserts} limit={insertLimit} clock={clock} tracks={videoTracks} /> : undefined}
-              >
-                <CaptionOverlay
-                  captions={showCaptions ? cues : []}
-                  words={captionSaidWords}
-                  style={captionStyle}
-                  clock={clock}
-                  aspect={framed ? framed.width / framed.height : aspect}
-                  guides={safe}
-                  texts={textsNow}
-                  selectedTextId={panel === 'text' ? selectedTextId : null}
-                  onTextDrag={onTextDrag}
-                  zoom={view.z}
-                />
-              </FramedPicture>
+              <div className="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge min-w-0">
+                <tab.icon className="w-4 h-4 text-violet-300 shrink-0" />
+                <span className="text-[13px] font-semibold shrink-0">{tab.label}</span>
+                <span className="text-[11px] text-slate-500 truncate">{tab.hint}</span>
               </div>
-              {fullscreen && (
-                <button
-                  type="button"
-                  title="Exit full screen (Ctrl+F or Esc)"
-                  aria-label="Exit full screen"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onDoubleClick={(e) => e.stopPropagation()}
-                  onClick={() => void toggleFullscreen()}
-                  className="absolute top-3 right-3 z-30 w-9 h-9 grid place-items-center rounded-md bg-black/60 text-white hover:bg-slate-800 focus-visible:outline-white"
-                >
-                  <Minimize className="w-4 h-4" />
-                </button>
-              )}
-              {fullscreenError && (
-                <span role="status" className="absolute bottom-2 left-2 rounded bg-slate-900 px-2 py-1 text-xs text-amber-200">
-                  Full screen is unavailable in this window.
-                </span>
-              )}
-              {view.z > 1 && (
-                // Where the zoomed view is on the whole picture; click or drag on it to look elsewhere.
-                <div
-                  className="absolute right-2 bottom-2 w-[132px] rounded-md overflow-hidden border border-white/20 bg-black/70 shadow-lg shadow-black/60 cursor-default"
-                  style={{ aspectRatio: `${stageRef.current ? stageRef.current.clientWidth / Math.max(1, stageRef.current.clientHeight) : 16 / 9}` }}
-                  title="The whole picture: click or drag to look elsewhere"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    const box = e.currentTarget.getBoundingClientRect();
-                    const go = (cx: number, cy: number) => {
-                      const u = (cx - box.left) / box.width;
-                      const v = (cy - box.top) / box.height;
-                      setView((now) => clampView({ ...now, x: (0.5 - u) * now.z, y: (0.5 - v) * now.z }));
-                    };
-                    go(e.clientX, e.clientY);
-                    const target = e.currentTarget;
-                    target.setPointerCapture(e.pointerId);
-                    const move = (ev: PointerEvent) => go(ev.clientX, ev.clientY);
-                    const up = () => {
-                      target.removeEventListener('pointermove', move);
-                      target.removeEventListener('pointerup', up);
-                    };
-                    target.addEventListener('pointermove', move);
-                    target.addEventListener('pointerup', up);
-                  }}
-                  onDoubleClick={(e) => e.stopPropagation()}
-                >
-                  {stillNow && <img src={stillNow} alt="" className="absolute inset-0 w-full h-full object-contain opacity-80" draggable={false} />}
-                  <span
-                    className="absolute border-2 border-amber-300 rounded-[2px] shadow-[0_0_0_999px_rgba(0,0,0,0.35)]"
-                    style={{
-                      width: `${100 / view.z}%`,
-                      height: `${100 / view.z}%`,
-                      left: `${(0.5 - view.x / view.z - 0.5 / view.z) * 100}%`,
-                      top: `${(0.5 - view.y / view.z - 0.5 / view.z) * 100}%`,
-                    }}
+              {/* The captions tab scrolls as a whole inside the inspector: the card, then the list. */}
+              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${panel === 'captions' || panel === 'frame' ? 'overflow-y-auto custom-scrollbar' : 'overflow-hidden'}`}>
+                {panel === 'frame' ? (
+                  <div className="rounded-xl border border-edge bg-[#14151a] overflow-hidden">
+                    <FramePanel frame={frame} onChange={onFrameChange} videoSize={videoSize} playhead={clock.currentTime} total={total} still={stillNow} onSeek={onSeek} />
+                  </div>
+                ) : panel === 'mix' ? (
+                  <MixPanel mix={mix} onChange={onMixChange} tracks={audioTracks} />
+                ) : panel === 'text' ? (
+                  <TextPanel
+                    texts={textsNow}
+                    selectedId={selectedTextId}
+                    onSelect={setSelectedTextId}
+                    onChange={onTextsChange}
+                    playhead={clock.currentTime}
+                    total={length}
+                    onSeek={onSeek}
                   />
+                ) : panel === 'style' ? (
+                  <StylePanel style={captionStyle} onChange={onCaptionStyleChange} wordTiming={wordTiming} sample={cues[selected]?.text} />
+                ) : cues.length === 0 && !captionsEdited ? (
+                  <p className="text-[12px] text-slate-500">No captions yet: the dub has no lines to show.</p>
+                ) : (
+                  <>
+                    {selected >= 0 && cues[selected] && (
+                      <CaptionCard
+                        cue={cues[selected]}
+                        index={selected}
+                        count={cues.length}
+                        words={captionWordTimes(cues[selected], captionSaidWords)}
+                        maxCps={maxCps}
+                        hasNext={selected + 1 < cues.length}
+                        highlight={captionStyle.highlight}
+                        onHighlight={(highlight) => onCaptionStyleChange({ ...captionStyle, highlight })}
+                        onNudge={(edge, frames) => {
+                          const next = dragCaption(captions, selected, edge, frames * FRAME_SECONDS, { total });
+                          if (next !== captions) saveCaptions(next);
+                        }}
+                        onMerge={() => {
+                          const merged = mergeSubtitles(captions[selected], captions[selected + 1], { maxChars: captionLimits.maxChars || 25, maxLines: captionLimits.maxLines || 1, maxCps });
+                          saveCaptions([...captions.slice(0, selected), merged, ...captions.slice(selected + 2)]);
+                        }}
+                        onDelete={() => {
+                          saveCaptions(captions.filter((_, n) => n !== selected));
+                          setPicked(-1);
+                        }}
+                        onGoTo={() => onSeek(cues[selected].start)}
+                      />
+                    )}
+                    <div className="flex items-center gap-1.5 px-0.5 pt-1">
+                      <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold mr-1">All captions</span>
+                      <span className="h-6 px-2 rounded-md border border-[#2a2c32] bg-[#16171b] flex items-center text-[11px] text-slate-300 tabular-nums">{cues.length}</span>
+                      {captionsEdited && (
+                        <span className="h-6 px-2 rounded-md bg-sky-500/15 flex items-center text-[11px] text-sky-200" title="Edited by hand: these are what the subtitles and the DaVinci export use">
+                          Edited
+                        </span>
+                      )}
+                      {fast > 0 && (
+                        <span className="h-6 px-2 rounded-md border border-amber-400/40 bg-amber-400/10 flex items-center text-[11px] text-amber-200" title={`Captions with more than ${maxCps} characters a second are hard to read`}>
+                          {fast} too fast
+                        </span>
+                      )}
+                      <span className="flex-1" />
+                      {captionsEdited && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm('Go back to automatic captions? Every caption is cut again from the dub, and your edits here are dropped.')) {
+                              setUndoStack([]);
+                              setRedoStack([]);
+                              onCaptionsReset();
+                            }
+                          }}
+                          title="Cut the captions again from the dub, dropping the edits made by hand"
+                          className="h-6 px-1.5 rounded-md flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default"
+                        >
+                          <RotateCcw className="w-3 h-3" /> Back to automatic
+                        </button>
+                      )}
+                    </div>
+                    <SubtitleEditor
+                      cues={cues}
+                      maxChars={Math.max(10, captionLimits.maxChars || 25)}
+                      maxLines={Math.max(1, captionLimits.maxLines || 1)}
+                      maxCps={maxCps}
+                      language={targetLanguage}
+                      words={captionWords}
+                      activeRow={selected}
+                      onPick={(i, seek) => {
+                        setPicked(i);
+                        if (seek && cues[i]) onSeek(cues[i].start);
+                      }}
+                      onChange={saveCaptions}
+                      onUndo={undoCaptions}
+                      onRedo={redoCaptions}
+                      listRef={editorListRef}
+                    />
+                  </>
+                )}
+              </div>
+            </aside>
+
+            {/* Program: the picture as the MP4 will show it, edge to edge; its controls float on the corner */}
+            <section aria-label="Program" className={`${PANEL} relative flex-1 min-w-0 min-h-0 overflow-hidden`}>
+              <div
+                ref={stageRef}
+                className={`absolute inset-0 overflow-hidden rounded-[13px] fullscreen:rounded-none fullscreen:bg-black ${view.z > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                onPointerDown={startPan}
+                onPointerEnter={() => {
+                  overStage.current = true;
+                }}
+                onPointerLeave={() => {
+                  overStage.current = false;
+                }}
+                onDoubleClick={(e) => {
+                  if ((e.target as HTMLElement).closest('[role="button"]')) return;
+                  setView(FIT);
+                }}
+              >
+                <div className="absolute inset-0" style={{ transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.z})` }}>
+                <FramedPicture
+                  video={video}
+                  clock={clock}
+                  frame={frame}
+                  videoSize={videoSize}
+                  onAspect={setAspect}
+                  insert={inserts.length > 0 ? <VideoInsertPicture clips={inserts} limit={insertLimit} clock={clock} tracks={videoTracks} /> : undefined}
+                >
+                  <CaptionOverlay
+                    captions={showCaptions ? cues : []}
+                    words={captionSaidWords}
+                    style={captionStyle}
+                    clock={clock}
+                    aspect={framed ? framed.width / framed.height : aspect}
+                    guides={safe}
+                    texts={textsNow}
+                    selectedTextId={panel === 'text' ? selectedTextId : null}
+                    onTextDrag={onTextDrag}
+                    zoom={view.z}
+                  />
+                </FramedPicture>
                 </div>
-              )}
-            </div>
-            <div className="h-14 shrink-0 grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 border-t border-edge">
-              <span className="flex items-baseline gap-2 min-w-0">
-                <span className="font-mono text-[19px] font-medium tracking-tight text-white tabular-nums">{formatTimecode(shownTime)}</span>
-                <span className="font-mono text-[12px] text-slate-500 tabular-nums">/ {formatTimecode(total)}</span>
-              </span>
-              <span className="flex items-center gap-2">
+                {fullscreen && (
+                  <button
+                    type="button"
+                    title="Exit full screen (Ctrl+F or Esc)"
+                    aria-label="Exit full screen"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onClick={() => void toggleFullscreen()}
+                    className="absolute top-3 right-3 z-30 w-9 h-9 grid place-items-center rounded-md bg-black/60 text-white hover:bg-slate-800 focus-visible:outline-white"
+                  >
+                    <Minimize className="w-4 h-4" />
+                  </button>
+                )}
+                {fullscreenError && (
+                  <span role="status" className="absolute bottom-2 left-2 rounded bg-slate-900 px-2 py-1 text-xs text-amber-200">
+                    Full screen is unavailable in this window.
+                  </span>
+                )}
+                {view.z > 1 && (
+                  // Where the zoomed view is on the whole picture; click or drag on it to look elsewhere.
+                  <div
+                    className="absolute right-2 bottom-2 w-[132px] rounded-md overflow-hidden border border-white/20 bg-black/70 shadow-lg shadow-black/60 cursor-default"
+                    style={{ aspectRatio: `${stageRef.current ? stageRef.current.clientWidth / Math.max(1, stageRef.current.clientHeight) : 16 / 9}` }}
+                    title="The whole picture: click or drag to look elsewhere"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      const box = e.currentTarget.getBoundingClientRect();
+                      const go = (cx: number, cy: number) => {
+                        const u = (cx - box.left) / box.width;
+                        const v = (cy - box.top) / box.height;
+                        setView((now) => clampView({ ...now, x: (0.5 - u) * now.z, y: (0.5 - v) * now.z }));
+                      };
+                      go(e.clientX, e.clientY);
+                      const target = e.currentTarget;
+                      target.setPointerCapture(e.pointerId);
+                      const move = (ev: PointerEvent) => go(ev.clientX, ev.clientY);
+                      const up = () => {
+                        target.removeEventListener('pointermove', move);
+                        target.removeEventListener('pointerup', up);
+                      };
+                      target.addEventListener('pointermove', move);
+                      target.addEventListener('pointerup', up);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                  >
+                    {stillNow && <img src={stillNow} alt="" className="absolute inset-0 w-full h-full object-contain opacity-80" draggable={false} />}
+                    <span
+                      className="absolute border-2 border-amber-300 rounded-[2px] shadow-[0_0_0_999px_rgba(0,0,0,0.35)]"
+                      style={{
+                        width: `${100 / view.z}%`,
+                        height: `${100 / view.z}%`,
+                        left: `${(0.5 - view.x / view.z - 0.5 / view.z) * 100}%`,
+                        top: `${(0.5 - view.y / view.z - 0.5 / view.z) * 100}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+              <div
+                className="absolute top-2.5 right-2.5 z-20 flex items-center gap-0.5 p-1 rounded-lg bg-black/60 backdrop-blur-sm border border-white/10 text-[11px]"
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
                 <button
                   type="button"
-                  onClick={prevCaption}
-                  title="Previous caption"
-                  aria-label="Previous caption"
-                  className="w-8 h-8 rounded-full text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
+                  aria-pressed={panel === 'frame'}
+                  onClick={() => setPanel('frame')}
+                  title="Frame: the MP4's shape (9:16, 1:1, 4:5), where the window sits, keyframes"
+                  className={`${chip} gap-1 px-2 ${panel === 'frame' || framed ? 'text-violet-100 bg-violet-500/25' : ''}`}
                 >
-                  <ChevronsLeft className="w-4 h-4" />
+                  <Crop className="w-3.5 h-3.5" />
+                  <span className="font-mono">{shape}</span>
                 </button>
+                <span aria-hidden="true" className="w-px h-4 bg-white/15 mx-0.5" />
+                <span className="flex items-center" title="Scroll on the picture to zoom · drag to move it · double-click or Shift + Z to fit">
+                  <button type="button" onClick={() => zoomBy(1 / 1.5)} disabled={view.z <= 1} aria-label="Zoom out" className={`${chip} w-6`}>
+                    <Minus className="w-3 h-3" />
+                  </button>
+                  <button type="button" onClick={() => setView(FIT)} disabled={view.z <= 1} title="Fit the whole picture (double-click it)" className={`${chip} w-11 font-mono tabular-nums disabled:opacity-100`}>
+                    {view.z <= 1 ? 'Fit' : `${Math.round(view.z * 100)}%`}
+                  </button>
+                  <button type="button" onClick={() => zoomBy(1.5)} disabled={view.z >= MAX_ZOOM} aria-label="Zoom in" className={`${chip} w-6`}>
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </span>
+                <span aria-hidden="true" className="w-px h-4 bg-white/15 mx-0.5" />
                 <button
                   type="button"
-                  onClick={onTogglePlay}
-                  title={clock.isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-                  aria-label={clock.isPlaying ? 'Pause' : 'Play'}
-                  className="w-11 h-11 rounded-full bg-white hover:bg-slate-100 text-slate-950 flex items-center justify-center cursor-default shadow-lg shadow-black/50"
+                  aria-pressed={safe}
+                  aria-label="Safe area"
+                  onClick={() => setSafe((v) => !v)}
+                  title="Safe area guides: keep captions inside the inner frame so no screen cuts them"
+                  className={`${chip} w-6 ${safe ? 'text-amber-200 bg-amber-400/20' : ''}`}
                 >
-                  {clock.isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+                  <SquareDashed className="w-3.5 h-3.5" />
                 </button>
-                <button
-                  type="button"
-                  onClick={nextCaption}
-                  title="Next caption"
-                  aria-label="Next caption"
-                  className="w-8 h-8 rounded-full text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
-                >
-                  <ChevronsRight className="w-4 h-4" />
-                </button>
-              </span>
-              <span className="flex items-center justify-end gap-2">
-                {transportExtras}
                 <button
                   type="button"
                   aria-pressed={showCaptions}
                   onClick={() => setShowCaptions((v) => !v)}
                   title={showCaptions ? 'Hide the captions in the preview (the MP4 is set in Export)' : 'Show the captions in the preview'}
-                  className={`h-7 px-2 rounded-md flex items-center gap-1.5 text-[11px] cursor-default ${showCaptions ? 'bg-amber-400/15 text-amber-200' : 'border border-[#2a2c32] bg-[#16171b] text-slate-400'}`}
+                  className={`${chip} px-1.5 text-[10px] font-bold ${showCaptions ? 'text-amber-200 bg-amber-400/20' : 'text-slate-400'}`}
                 >
-                  <Subtitles className="w-3.5 h-3.5" /> CC
+                  CC
                 </button>
-                <button
-                  type="button"
-                  title="Full screen (Ctrl+F)"
-                  aria-label="Full screen"
-                  aria-keyshortcuts="Control+F Meta+F"
-                  onClick={() => void toggleFullscreen()}
-                  className="h-7 w-7 shrink-0 rounded-md border border-[#2a2c32] bg-[#16171b] grid place-items-center text-slate-400 hover:text-slate-200"
-                >
+                <button type="button" title="Full screen (Ctrl+F)" aria-label="Full screen" aria-keyshortcuts="Control+F Meta+F" onClick={() => void toggleFullscreen()} className={`${chip} w-6`}>
                   <Maximize className="w-3.5 h-3.5" />
                 </button>
-              </span>
-            </div>
-          </section>
+              </div>
+            </section>
+          </div>
 
-          {/* Inspector: the mix, a caption, the style */}
-          <aside
-            aria-label="Inspector"
-            className={`${PANEL} w-[34rem] 2xl:w-[38rem] shrink-0 min-h-0 flex flex-col`}
+          {/* The border between the top and the timeline: drag it to give either more room */}
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Timeline height"
+            title="Drag to make the timeline taller or shorter"
+            onPointerDown={startSplitDrag}
+            className="h-3 shrink-0 cursor-row-resize flex items-center justify-center group"
+          >
+            <span aria-hidden="true" className="w-12 h-[3px] rounded-full bg-slate-700 group-hover:bg-violet-400" />
+          </div>
+
+          {/* The timeline: the video, the captions and the dub's lanes; it scrolls inside, the window never does */}
+          <section
+            aria-label="Timeline"
+            className={`${PANEL} flex flex-col shrink-0 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar p-2`}
+            style={{ height: timelineHeight }}
             onPointerDownCapture={() => {
-              area.current = 'captions';
+              area.current = 'audio';
             }}
           >
-            <div className="h-10 shrink-0 flex items-center px-3 border-b border-edge">
-              <span className="text-[12.5px] font-semibold">Inspector</span>
-            </div>
-            <div className="px-3 pt-3">
-              <div role="tablist" aria-label="Inspector" className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#0d0e10] border border-edge">
-                {tabs.map(({ id, label, icon: Icon, hint }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    aria-selected={panel === id}
-                    onClick={() => setPanel(id)}
-                    title={hint}
-                    className={`h-8 rounded-lg flex items-center justify-center gap-1.5 text-[12px] font-medium cursor-default transition-colors ${
-                      panel === id ? 'bg-[#1e1f24] text-violet-50 shadow-[inset_0_1px_0_rgba(255,255,255,.05),0_0_0_1px_#34363c]' : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {/* The captions tab scrolls as a whole inside the inspector: the card, then the list. */}
-            <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${panel === 'captions' ? 'overflow-y-auto custom-scrollbar' : 'overflow-hidden'}`}>
-              {panel === 'mix' ? (
-                <MixPanel mix={mix} onChange={onMixChange} tracks={audioTracks} />
-              ) : panel === 'text' ? (
-                <TextPanel
-                  texts={textsNow}
-                  selectedId={selectedTextId}
-                  onSelect={setSelectedTextId}
-                  onChange={onTextsChange}
-                  playhead={clock.currentTime}
-                  total={length}
-                  onSeek={onSeek}
-                />
-              ) : panel === 'style' ? (
-                <StylePanel style={captionStyle} onChange={onCaptionStyleChange} wordTiming={wordTiming} sample={cues[selected]?.text} />
-              ) : cues.length === 0 && !captionsEdited ? (
-                <p className="text-[12px] text-slate-500">No captions yet: the dub has no lines to show.</p>
-              ) : (
-                <>
-                  {selected >= 0 && cues[selected] && (
-                    <CaptionCard
-                      cue={cues[selected]}
-                      index={selected}
-                      count={cues.length}
-                      words={captionWordTimes(cues[selected], captionSaidWords)}
-                      maxCps={maxCps}
-                      hasNext={selected + 1 < cues.length}
-                      highlight={captionStyle.highlight}
-                      onHighlight={(highlight) => onCaptionStyleChange({ ...captionStyle, highlight })}
-                      onNudge={(edge, frames) => {
-                        const next = dragCaption(captions, selected, edge, frames * FRAME_SECONDS, { total });
-                        if (next !== captions) saveCaptions(next);
-                      }}
-                      onMerge={() => {
-                        const merged = mergeSubtitles(captions[selected], captions[selected + 1], { maxChars: captionLimits.maxChars || 25, maxLines: captionLimits.maxLines || 1, maxCps });
-                        saveCaptions([...captions.slice(0, selected), merged, ...captions.slice(selected + 2)]);
-                      }}
-                      onDelete={() => {
-                        saveCaptions(captions.filter((_, n) => n !== selected));
-                        setPicked(-1);
-                      }}
-                      onGoTo={() => onSeek(cues[selected].start)}
-                    />
-                  )}
-                  <div className="flex items-center gap-1.5 px-0.5 pt-1">
-                    <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold mr-1">All captions</span>
-                    <span className="h-6 px-2 rounded-md border border-[#2a2c32] bg-[#16171b] flex items-center text-[11px] text-slate-300 tabular-nums">{cues.length}</span>
-                    {captionsEdited && (
-                      <span className="h-6 px-2 rounded-md bg-sky-500/15 flex items-center text-[11px] text-sky-200" title="Edited by hand: these are what the subtitles and the DaVinci export use">
-                        Edited
-                      </span>
-                    )}
-                    {fast > 0 && (
-                      <span className="h-6 px-2 rounded-md border border-amber-400/40 bg-amber-400/10 flex items-center text-[11px] text-amber-200" title={`Captions with more than ${maxCps} characters a second are hard to read`}>
-                        {fast} too fast
-                      </span>
-                    )}
-                    <span className="flex-1" />
-                    {captionsEdited && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (window.confirm('Go back to automatic captions? Every caption is cut again from the dub, and your edits here are dropped.')) {
-                            setUndoStack([]);
-                            setRedoStack([]);
-                            onCaptionsReset();
-                          }
-                        }}
-                        title="Cut the captions again from the dub, dropping the edits made by hand"
-                        className="h-6 px-1.5 rounded-md flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default"
-                      >
-                        <RotateCcw className="w-3 h-3" /> Back to automatic
-                      </button>
-                    )}
-                  </div>
-                  <SubtitleEditor
-                    cues={cues}
-                    maxChars={Math.max(10, captionLimits.maxChars || 25)}
-                    maxLines={Math.max(1, captionLimits.maxLines || 1)}
-                    maxCps={maxCps}
-                    language={targetLanguage}
-                    words={captionWords}
-                    activeRow={selected}
-                    onPick={(i, seek) => {
-                      setPicked(i);
-                      if (seek && cues[i]) onSeek(cues[i].start);
-                    }}
-                    onChange={saveCaptions}
-                    onUndo={undoCaptions}
-                    onRedo={redoCaptions}
-                    listRef={editorListRef}
-                  />
-                </>
-              )}
-            </div>
-          </aside>
+            <div role="status" className={insertLane.status ? 'shrink-0 pb-2 text-xs text-violet-200' : 'sr-only'}>{insertLane.status}</div>
+            {renderTimeline([...insertLane.lanes, ...lanes], insertLane.importFiles, insertLane.tools, transport)}
+          </section>
         </div>
-
-        {/* The border between the top and the timeline: drag it to give either more room */}
-        <div
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label="Timeline height"
-          title="Drag to make the timeline taller or shorter"
-          onPointerDown={startSplitDrag}
-          className="h-3 shrink-0 cursor-row-resize flex items-center justify-center group"
-        >
-          <span aria-hidden="true" className="w-12 h-[3px] rounded-full bg-slate-700 group-hover:bg-violet-400" />
-        </div>
-
-        {/* The timeline: the video, the captions and the dub's lanes; it scrolls inside, the window never does */}
-        <section
-          aria-label="Timeline"
-          className={`${PANEL} flex flex-col shrink-0 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar p-2`}
-          style={{ height: timelineHeight }}
-          onPointerDownCapture={() => {
-            area.current = 'audio';
-          }}
-        >
-          <div role="status" className={insertLane.status ? 'shrink-0 pb-2 text-xs text-violet-200' : 'sr-only'}>{insertLane.status}</div>
-          {renderTimeline([...insertLane.lanes, ...lanes], insertLane.importFiles, insertLane.tools)}
-        </section>
       </div>
     </div>,
     document.body

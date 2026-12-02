@@ -5367,7 +5367,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         ) : null;
 
         /** Edit timing: in the player, or with `extraLanes` (the video, the captions) inside Video edit. */
-        const renderTimingEditor = (extraLanes?: ExtraLane[], onDropVideo?: (files: File[], time: number, track?: number) => void, extraTools?: React.ReactNode) => {
+        const renderTimingEditor = (extraLanes?: ExtraLane[], onDropVideo?: (files: File[], time: number, track?: number) => void, extraTools?: React.ReactNode, transport?: React.ReactNode) => {
           if (!report || !activeJob.syncBank || !activeJob.syncBaseReport || !onSyncEditsChange) return null;
           return (
                 <SyncEditTimeline
@@ -5398,6 +5398,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   extraLanes={extraLanes}
                   onDropVideo={onDropVideo}
                   extraTools={extraTools}
+                  transport={transport}
                   title={extraLanes ? 'Timeline' : undefined}
                   renderTrackHead={mixerLevels ? renderTrackHead : undefined}
                   speakerLanes={

@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.50',
+    changes: [
+      'Video edit has more room for the picture. Captions, Style, Text, Mix and Frame are icons down the left side, and the panel opens beside them. The video sits on the right and fills its space.',
+      'Play, the caption arrows and the time are now in the timeline bar. Shape, zoom, safe area, CC and full screen sit on the corner of the picture.',
+    ],
+  },
+  {
     version: '1.5.49',
     changes: [
       'Source & voice is simpler: the file comes first, with languages, speakers and the voice in one row under it. The voice list opens only when you click the voice, as a short list; play a row to hear it.',
