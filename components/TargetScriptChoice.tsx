@@ -5,20 +5,13 @@ import type { TranscriptExportResult, TranscriptFormat } from './TranscriptExpor
 import { TranscriptPanel } from './TranscriptPanel';
 import { FastTranslationPreview } from './FastTranslationPreview';
 import { Select, languageOptions } from './Select';
+import { TranslationModeSelect, type TranslationMode } from './TranslationModeSelect';
 import { translationFraction, type RetranslateProgress } from '../services/subtitleService';
 import type { VoiceRate } from '../services/voiceRate';
 import { reportError } from '../services/errorPopup';
 
 /** Files the paste window can open: a saved script file, or a .txt or .srt script. */
 const SCRIPT_FILE_ACCEPT = '.json,.txt,.srt,.vtt,application/json,text/plain';
-
-type TranslationMode = 'natural' | 'fast' | 'full';
-
-const TRANSLATION_MODES: { value: TranslationMode; label: string; description: string }[] = [
-  { value: 'natural', label: 'Natural', description: 'Translates whole sentences into spoken language and checks their meaning.' },
-  { value: 'fast', label: 'Fast', description: 'Writes whole sentences using the transcript context and your style in a single pass.' },
-  { value: 'full', label: 'Full', description: 'Uses the most thorough checks for meaning, terms and how each line fits its cue.' },
-];
 
 interface TargetScriptChoiceProps {
   segments: AudioSegment[];
@@ -329,14 +322,10 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
                   {!sameLanguage && (
                     <div className="flex flex-[1_1_7rem] flex-col gap-1.5">
                       <label htmlFor="target-choice-mode" className="text-xs text-slate-400">Mode</label>
-                      <Select
+                      <TranslationModeSelect
                         id="target-choice-mode"
                         value={translationMode}
-                        options={TRANSLATION_MODES}
-                        onChange={(value) => {
-                          const option = TRANSLATION_MODES.find((mode) => mode.value === value);
-                          if (option) setTranslationMode(option.value);
-                        }}
+                        onChange={setTranslationMode}
                         disabled={translateDisabled}
                         className="h-10! w-full"
                       />
