@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.43',
+    changes: [
+      'In Video edit, press Ctrl+F to open the Program preview in full screen. Press Ctrl+F again or Esc to exit.',
+      'Drop a video onto the timeline to place its picture on V2 and its sound on a separate audio track. Use M on that track to mute it in preview and MP4 export.',
+    ],
+  },
+  {
     version: '1.5.42',
     changes: [
       'Once the transcript is ready, pick Natural, Fast or Full from Mode and click Translate to your selected language. Natural is selected first.',
