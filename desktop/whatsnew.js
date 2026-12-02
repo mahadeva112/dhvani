@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.48',
+    changes: [
+      'Video clips on V2, V3 and up now show their pictures along the clip, like the video on V1. They follow View: Filmstrip, Head and tail, or Name only.',
+      'Export for DaVinci no longer stops when Resolve has the last export open. It exports to a new folder beside it and tells you its name.',
+    ],
+  },
+  {
     version: '1.5.47',
     changes: [
       'Review shows your video to the right of the lines, playing with them. Hide it with ✕; Show video, by the play button, brings it back. The player now sits at the bottom, and its Timeline switch shows or hides the lanes.',

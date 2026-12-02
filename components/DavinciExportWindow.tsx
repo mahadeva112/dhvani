@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AudioWaveform, Captions, Check, Film, Flag, FolderOpen, FolderOutput, Loader2, X } from 'lucide-react';
 import { CenteredPanel } from './CenteredPanel';
+import { DhvaniApiError } from '../services/apiClient';
 import { Select } from './Select';
 import type { SyncReport } from '../services/syncService';
 import {
@@ -209,8 +210,9 @@ export const DavinciExportWindow: React.FC<{
       // Off: this export gets a folder of its own, and the files of the one before stay as they were.
       const target = prefs.sameFiles ? folder.trim() : await freshDavinciFolder(folder.trim());
       if (target !== folder.trim()) setFolder(target);
-      const result = await exportForDavinci({
-        folder: target,
+      const notes: string[] = [];
+      const exportTo = (into: string) => exportForDavinci({
+        folder: into,
         title: `${title} dub`,
         fileStem,
         fps: prefs.fps,
@@ -225,11 +227,23 @@ export const DavinciExportWindow: React.FC<{
         audio: fullDub ? [{ fileName: dubFileName, blob: dub }] : [],
         srt: srtText ? { fileName: srtFileName, text: srtText } : null,
         onStep: setBusy,
-        signal: abort.current.signal,
+        signal: abort.current?.signal,
       });
+      let result: DavinciExportResult;
+      try {
+        result = await exportTo(target);
+      } catch (err) {
+        // Resolve holds a file of the last export open, so it can't be written over:
+        // this export goes to a new folder beside it, and the one Resolve has stays as it was.
+        if (!(err instanceof DhvaniApiError && err.code === 'file_in_use')) throw err;
+        setBusy('A file is open in Resolve: exporting to a new folder…');
+        const fresh = await freshDavinciFolder(target);
+        setFolder(fresh);
+        result = await exportTo(fresh);
+        notes.push(`A file was open in Resolve, so this export went to a new folder: ${fresh.split(/[\\/]/).pop()}`);
+      }
       setDone(result);
       if (result.fpsFromVideo && result.fps !== prefs.fps) set({ fps: result.fps });
-      const notes: string[] = [];
       if (mode === 'studio' && result.timeline) {
         setBusy('Opening in Resolve Studio… (it may take a minute while Resolve starts)');
         setPhase('resolve');

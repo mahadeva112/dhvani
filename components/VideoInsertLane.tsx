@@ -17,6 +17,7 @@ import {
 } from '../services/videoEdit';
 import type { ChangeVideoInserts, VideoInsertAudio } from '../services/videoInsertAudio';
 import { ReviewPicture, type ReviewClock } from './ReviewVideoPanel';
+import { VideoInsertFilmStrip } from './VideoInsertFilmStrip';
 import { ToolButton, type ExtraLane, type LaneClock } from './SyncEditTimeline';
 import { useLiveFrame } from './useLiveTime';
 
@@ -72,7 +73,9 @@ export const useVideoInsertLanes = (
   clock: ReviewClock,
   onSeek: (time: number) => void,
   tracks: VideoTracks | null | undefined,
-  onTracksChange: (tracks: VideoTracks | null) => void
+  onTracksChange: (tracks: VideoTracks | null) => void,
+  /** How V1 draws its picture (Filmstrip, Head and tail, Name only): the added clips follow it. */
+  view: 'film' | 'ends' | 'name' = 'film'
 ) => {
   const picker = useRef<HTMLInputElement>(null);
   const pickFor = useRef<number | undefined>(undefined);
@@ -313,6 +316,7 @@ export const useVideoInsertLanes = (
       >
         {!ghost && (
           <>
+            <VideoInsertFilmStrip file={clip.file} start={clip.start} end={end} from={from} lane={lane} view={view} />
             <span
               aria-hidden="true"
               title="Drag to trim the start"
@@ -322,13 +326,15 @@ export const useVideoInsertLanes = (
             <button
               type="button"
               title={`${clip.file.name}${from > 0 ? ` · from ${from.toFixed(2)} s` : ''} · Drag to move, up or down to change track; drag an edge to trim`}
-              className="flex-1 min-w-0 flex items-center gap-1.5 pl-2 pr-1 text-[11px] text-left cursor-grab active:cursor-grabbing touch-none select-none hover:bg-violet-800/50"
+              className="relative flex-1 min-w-0 flex items-center gap-1.5 pl-2 pr-1 text-[11px] text-left cursor-grab active:cursor-grabbing touch-none select-none hover:bg-white/10"
               onClick={(e) => { if (e.detail === 0) onSeek(clip.start); }}
               {...pointerHandlers(clip, 'move', lane)}
             >
-              {linked && <Link2 className="shrink-0 w-3 h-3 text-violet-300" aria-label="Linked to its sound" />}
-              <Film className="shrink-0 w-3.5 h-3.5" aria-hidden="true" />
-              <span className="truncate">{clip.file.name}</span>
+              <span className={`relative min-w-0 inline-flex items-center gap-1.5 ${view === 'name' ? '' : 'rounded bg-black/60 px-1 py-px'}`}>
+                {linked && <Link2 className="shrink-0 w-3 h-3 text-violet-300" aria-label="Linked to its sound" />}
+                <Film className="shrink-0 w-3.5 h-3.5" aria-hidden="true" />
+                <span className="truncate">{clip.file.name}</span>
+              </span>
             </button>
             <button
               type="button"
@@ -336,7 +342,7 @@ export const useVideoInsertLanes = (
               aria-label={`Remove ${clip.file.name}`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => change(clips.filter((item) => item.id !== clip.id))}
-              className="w-5 shrink-0 grid place-items-center text-violet-200/70 hover:bg-violet-800/70 hover:text-white"
+              className="relative w-5 shrink-0 grid place-items-center bg-black/40 text-violet-100/80 hover:bg-violet-800/80 hover:text-white"
             >
               <X className="w-3 h-3" />
             </button>

@@ -492,7 +492,7 @@ export const VideoEditWindow: React.FC<{
   /** The video's own length once read, else the dub's: what the trim is kept inside. */
   const length = duration || total;
   const insertLimit = Math.min(length, total || length);
-  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange);
+  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView);
   /** The trim as a drag on its handles has it, while it lasts. */
   const [trimDraft, setTrimDraft] = useState<VideoTrim | null>(null);
   const trimNow = clampTrim(trimDraft ?? trim, length);
