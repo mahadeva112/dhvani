@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Upload-first page — mocks</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", "Noto Sans Devanagari", sans-serif; padding:32px 16px 80px; }
+  main { max-width:1120px; margin:0 auto; display:grid; gap:28px; }
+  h1 { font-size:24px; font-weight:600; } h2 { font-size:18px; font-weight:600; } h3 { font-size:13px; font-weight:600; color:#cbd5e1; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:20px; display:grid; gap:16px; }
+  .note { font-size:13.5px; color:#94a3b8; line-height:1.75; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .note ul { margin:6px 0 0; padding-left:20px; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-bottom:6px; background:#1e2547; color:#a5b4fc; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  svg.i { width:15px; height:15px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+
+  /* app frame */
+  .app { background:#0b0c0f; border:1px solid #26282e; border-radius:14px; overflow:hidden; }
+  .appbar { display:flex; align-items:center; gap:14px; padding:10px 14px; background:#0d0e11; border-bottom:1px solid #26282e; }
+  .logo { width:28px; height:28px; border-radius:8px; background:linear-gradient(135deg,#7c3aed,#6366f1); }
+  .proj { font-size:12.5px; line-height:1.3; font-weight:600; } .proj span { display:block; color:#94a3b8; font-size:11px; font-weight:400; }
+  .stepper { margin:0 auto; display:flex; gap:4px; padding:4px; border-radius:12px; background:#15171c; border:1px solid #26282e; }
+  .step { display:flex; align-items:center; gap:7px; padding:5px 12px; border-radius:9px; font-size:12.5px; color:#cbd5e1; }
+  .step .n { width:18px; height:18px; border-radius:99px; border:1px solid #475569; display:inline-flex; align-items:center; justify-content:center; font-size:10px; }
+  .step.on { background:#1f2230; color:#fff; } .step.on .n { background:#6366f1; border-color:#6366f1; }
+  .step.locked { color:#64748b; } .step.locked .n { border-color:#334155; color:#64748b; }
+  .right { display:flex; gap:8px; align-items:center; }
+  .pill { display:inline-flex; align-items:center; gap:6px; font-size:12px; padding:5px 10px; border-radius:9px; border:1px solid #26282e; color:#cbd5e1; background:#111216; }
+  .dot { width:7px; height:7px; border-radius:99px; background:#22c55e; }
+  .body { padding:22px; }
+
+  /* controls */
+  .btn { display:inline-flex; align-items:center; gap:7px; font-size:12.5px; font-weight:600; padding:7px 12px; border-radius:9px; border:1px solid #2c2f36; background:#16181d; color:#e2e8f0; }
+  .btn.primary { background:#6366f1; border-color:#6366f1; color:#fff; }
+  .btn.ghost { background:transparent; }
+  .field { display:grid; gap:6px; }
+  .label { font-size:11.5px; color:#94a3b8; }
+  .select { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 11px; border-radius:9px; border:1px solid #2c2f36; background:#111216; font-size:13px; font-weight:600; min-width:150px; }
+  .select svg { color:#64748b; }
+  .seg { display:inline-flex; padding:3px; border-radius:9px; border:1px solid #2c2f36; background:#111216; }
+  .seg span { padding:4px 10px; font-size:12.5px; border-radius:7px; color:#cbd5e1; }
+  .seg span.on { background:#24262e; color:#fff; font-weight:600; }
+  .muted { color:#94a3b8; } .dim { color:#64748b; }
+
+  /* drop zone */
+  .drop { border:1.5px dashed #3a3d46; border-radius:16px; background:radial-gradient(ellipse at top, #15172099, transparent 70%), #0e0f13; display:grid; justify-items:center; text-align:center; gap:12px; }
+  .drop .ico { width:54px; height:54px; border-radius:14px; background:#1b1d26; border:1px solid #2c2f36; display:flex; align-items:center; justify-content:center; color:#a5b4fc; }
+  .drop .ico svg { width:24px; height:24px; }
+  .drop .big { font-size:19px; font-weight:600; }
+  .drop .big a { color:#818cf8; text-decoration:underline; text-underline-offset:3px; }
+  .drop .fmt { font-size:12px; color:#64748b; }
+  .or { display:flex; gap:10px; align-items:center; }
+
+  /* voice list rows */
+  .vlist { border:1px solid #26282e; border-radius:12px; overflow:hidden; background:#0f1013; }
+  .vhead { display:flex; gap:8px; align-items:center; padding:10px; border-bottom:1px solid #26282e; flex-wrap:wrap; }
+  .search { flex:1; min-width:180px; display:flex; align-items:center; gap:8px; padding:7px 10px; border-radius:9px; border:1px solid #2c2f36; background:#111216; font-size:13px; color:#64748b; }
+  .kbd { margin-left:auto; font-size:10.5px; border:1px solid #334155; border-radius:5px; padding:0 5px; color:#94a3b8; }
+  .chip { font-size:12px; padding:5px 9px; border-radius:8px; border:1px solid #2c2f36; color:#cbd5e1; display:inline-flex; gap:6px; align-items:center; }
+  .chip.on { background:#1e2547; border-color:#3730a3; color:#c7d2fe; }
+  .vgroup { padding:8px 14px 4px; font-size:10.5px; letter-spacing:.06em; color:#64748b; font-weight:700; }
+  .vrow { display:grid; grid-template-columns:28px minmax(0,1.1fr) minmax(0,1.6fr) auto 22px; gap:12px; align-items:center; padding:7px 14px; border-top:1px solid #1c1e23; font-size:13px; }
+  .vrow:first-of-type { border-top:0; }
+  .vrow .play { width:26px; height:26px; border-radius:99px; border:1px solid #2c2f36; display:flex; align-items:center; justify-content:center; color:#cbd5e1; }
+  .vrow .play svg { width:11px; height:11px; fill:currentColor; stroke:none; }
+  .vrow .name { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .vrow .desc { color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12.5px; }
+  .vrow .meta { font-size:11.5px; color:#94a3b8; white-space:nowrap; }
+  .vrow .star { color:#475569; } .vrow .star.on { color:#fbbf24; }
+  .vrow.sel { background:#171a2b; box-shadow: inset 3px 0 0 #6366f1; }
+  .vrow.sel .play { background:#6366f1; border-color:#6366f1; color:#fff; }
+  .vfoot { display:flex; justify-content:space-between; padding:8px 14px; font-size:11.5px; color:#64748b; border-top:1px solid #26282e; }
+  .warnline { display:flex; gap:7px; align-items:center; font-size:11.5px; color:#fbbf24; }
+
+  /* Mock A extras */
+  .setrow { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; padding:14px; border:1px solid #26282e; border-radius:12px; background:#0f1013; }
+  .setrow .sep { width:1px; align-self:stretch; background:#26282e; }
+  .voicepick { display:flex; align-items:center; gap:10px; padding:6px 10px 6px 6px; border-radius:9px; border:1px solid #2c2f36; background:#111216; font-size:13px; }
+  .av { width:26px; height:26px; border-radius:99px; background:linear-gradient(135deg,#f59e0b,#ea580c); color:#fff; font-size:11.5px; font-weight:700; display:flex; align-items:center; justify-content:center; }
+  .popover { position:relative; margin-top:12px; margin-left:auto; width:min(560px,100%); background:#121317; border:1px solid #334155; border-radius:12px; box-shadow:0 24px 60px rgba(0,0,0,.55); }
+  .popover::before { content:""; position:absolute; top:-7px; right:150px; width:12px; height:12px; background:#121317; border-left:1px solid #334155; border-top:1px solid #334155; transform:rotate(45deg); }
+  .popover .vlist { border:0; border-radius:12px; background:transparent; }
+  .popover .vrow { grid-template-columns:28px minmax(0,1fr) auto 22px; }
+
+  /* Mock B */
+  .split { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:18px; align-items:start; }
+  .stack { display:grid; gap:14px; }
+  .box { border:1px solid #26282e; border-radius:12px; background:#0f1013; padding:14px; display:grid; gap:12px; }
+  .two { display:grid; grid-template-columns:1fr auto 1fr; gap:10px; align-items:end; }
+  .swap { color:#64748b; padding-bottom:9px; }
+  .scroll { max-height:410px; overflow:hidden; position:relative; }
+  .scroll::after { content:""; position:absolute; left:0; right:0; bottom:0; height:40px; background:linear-gradient(transparent,#0f1013); }
+
+  @media (max-width: 860px) {
+    .split { grid-template-columns:1fr; }
+    .stepper { display:none; }
+    .vrow { grid-template-columns:28px minmax(0,1fr) auto 22px; } .vrow .desc { display:none; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></symbol>
+  <symbol id="swap" viewBox="0 0 24 24"><path d="M4 8h14l-3-3M20 16H6l3 3"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></symbol>
+  <symbol id="alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+</svg>
+
+<main>
+  <header style="display:grid; gap:8px">
+    <h1>প্রথম পাতা — আপলোড আগে, ভয়েস শুধু লিস্ট</h1>
+    <p class="note">এখনকার পাতায় বড় বড় ভয়েস কার্ড, "Suggested for Hindi", "Browse by style", সাম্পল বক্স আর হলুদ এরর বক্স — সব একসাথে, তাই আপলোড জায়গাটা ছোট হয়ে উপরে চাপা পড়ে আছে। নিচের দুটো মকে <b>আপলোডই পাতার মূল জিনিস</b>, আর ভয়েস দেখায় <b>একলাইনের সারি</b> হিসেবে (▶ · নাম · ছোট বিবরণ · লিঙ্গ/বয়স · ★)।</p>
+  </header>
+
+  <!-- ===================== MOCK A ===================== -->
+  <section class="card">
+    <div>
+      <span class="tag">Mock A</span>
+      <h2>আপলোড পুরো পাতা জুড়ে, ভয়েস একটা বোতামে</h2>
+    </div>
+
+    <div class="app">
+      <div class="appbar">
+        <div class="logo"></div>
+        <div class="proj">Dhvani<span>No media yet</span></div>
+        <div class="stepper">
+          <div class="step on"><span class="n">1</span>Source &amp; voice</div>
+          <div class="step locked"><span class="n">2</span>Review</div>
+          <div class="step locked"><span class="n">3</span>Dub</div>
+        </div>
+        <div class="right">
+          <span class="pill"><span class="dot"></span>Online</span>
+          <span class="pill"><svg class="i"><use href="#folder"/></svg>Projects</span>
+        </div>
+      </div>
+
+      <div class="body" style="display:grid; gap:16px">
+        <div class="drop" style="padding:64px 20px 56px">
+          <div class="ico"><svg class="i"><use href="#up"/></svg></div>
+          <div class="big">অডিও বা ভিডিও এখানে ছাড়ুন, বা <a>ফাইল বাছুন</a></div>
+          <div class="fmt">WAV · MP3 · M4A · FLAC · MP4 · MOV · MKV — ভিডিও হলে শুধু সাউন্ড আপলোড হয়</div>
+          <div class="or" style="margin-top:6px">
+            <span class="btn ghost"><svg class="i"><use href="#play"/></svg>Try sample</span>
+            <span class="btn ghost"><svg class="i"><use href="#clock"/></svg>Recent projects</span>
+          </div>
+        </div>
+
+        <div class="setrow">
+          <div class="field"><span class="label">Spoken in</span><span class="select">Auto detect <svg class="i"><use href="#chev"/></svg></span></div>
+          <span class="swap"><svg class="i"><use href="#swap"/></svg></span>
+          <div class="field"><span class="label">Dub into</span><span class="select">Hindi हिन्दी <svg class="i"><use href="#chev"/></svg></span></div>
+          <span class="sep"></span>
+          <div class="field"><span class="label">Speakers</span><span class="seg"><span class="on">1</span><span>2</span><span>3</span><span>4+</span><span>Detect</span></span></div>
+          <span class="sep"></span>
+          <div class="field" style="margin-left:auto"><span class="label">Voice</span>
+            <span class="voicepick"><span class="av">R</span><b>Rachel</b><span class="dim">Female · American</span><svg class="i dim"><use href="#play"/></svg><svg class="i dim"><use href="#chev"/></svg></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <h3>Voice ▾ চাপলে — নিচে খোলে একটা ছোট লিস্ট (কার্ড নয়)</h3>
+    <div class="popover">
+      <div class="vlist">
+        <div class="vhead">
+          <span class="search"><svg class="i"><use href="#search"/></svg>৫,৪২৯ ভয়েস খুঁজুন<span class="kbd">/</span></span>
+          <span class="seg"><span class="on">All</span><span>F</span><span>M</span></span>
+          <span class="chip on">Indian</span>
+          <span class="chip"><svg class="i"><use href="#star"/></svg></span>
+        </div>
+        <div class="vgroup">YOUR VOICES</div>
+        <div class="vrow sel"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Rachel</span><span class="meta">F · American</span><svg class="i star on"><use href="#star"/></svg></div>
+        <div class="vgroup">HINDI</div>
+        <div class="vrow"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Aaditya <span class="dim" style="font-weight:400">— Rich, deep, suspenseful</span></span><span class="meta">M · Middle aged</span><svg class="i star"><use href="#star"/></svg></div>
+        <div class="vrow"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Aaditya Kapur <span class="dim" style="font-weight:400">— Calm conversational</span></span><span class="meta">M · Middle aged</span><svg class="i star"><use href="#star"/></svg></div>
+        <div class="vrow"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Aaliyah <span class="dim" style="font-weight:400">— Young, narrative</span></span><span class="meta">F · Young</span><svg class="i star"><use href="#star"/></svg></div>
+        <div class="vrow"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Aarav R <span class="dim" style="font-weight:400">— Natural, deep</span></span><span class="meta">M · Young</span><svg class="i star"><use href="#star"/></svg></div>
+        <div class="vfoot"><span>ElevenLabs ▾ · More filters</span><span>↑↓ বাছুন · Space শুনুন · Enter রাখুন</span></div>
+      </div>
+    </div>
+
+    <div class="note">
+      <ul>
+        <li><b>প্রথম দেখায় শুধু আপলোড</b> — বড় ড্রপ জায়গা, তার নিচে একটাই সেটিং সারি (ভাষা · Speakers · Voice)।</li>
+        <li>ভয়েস লিস্ট লুকানো থাকে; <b>Voice ▾</b> চাপলে ছোট লিস্ট খোলে — এক সারিতে এক ভয়েস, ▶ চাপলে শোনা যায়, তাই আলাদা "Hear in Hindi" বক্স লাগে না।</li>
+        <li>"Browse by style" আর বড় "Suggested" কার্ড বাদ; স্টাইল খুঁজতে সার্চ বা More filters।</li>
+        <li>স্পিকিং-রেট মাপার এরর আর হলুদ বক্স হবে না — Voice বোতামের পাশে ছোট <span style="color:#fbbf24">⚠</span>, হোভারে কারণ।</li>
+        <li>Speakers 2+ বাছলে Voice সারিটা প্রতি স্পিকারের জন্য একটা করে Voice ▾ হয়ে যায়।</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===================== MOCK B ===================== -->
+  <section class="card">
+    <div>
+      <span class="tag">Mock B</span>
+      <h2>বাঁয়ে আপলোড + সেটিং, ডানে সাদামাটা ভয়েস লিস্ট</h2>
+    </div>
+
+    <div class="app">
+      <div class="appbar">
+        <div class="logo"></div>
+        <div class="proj">Dhvani<span>No media yet</span></div>
+        <div class="stepper">
+          <div class="step on"><span class="n">1</span>Source &amp; voice</div>
+          <div class="step locked"><span class="n">2</span>Review</div>
+          <div class="step locked"><span class="n">3</span>Dub</div>
+        </div>
+        <div class="right">
+          <span class="pill"><span class="dot"></span>Online</span>
+          <span class="pill"><svg class="i"><use href="#folder"/></svg>Projects</span>
+        </div>
+      </div>
+
+      <div class="body split">
+        <div class="stack">
+          <div class="drop" style="padding:48px 18px 40px">
+            <div class="ico"><svg class="i"><use href="#up"/></svg></div>
+            <div class="big">অডিও বা ভিডিও ছাড়ুন<br/>বা <a>ফাইল বাছুন</a></div>
+            <div class="fmt">WAV · MP3 · M4A · FLAC · MP4 · MOV · MKV</div>
+            <span class="btn ghost" style="margin-top:4px"><svg class="i"><use href="#play"/></svg>Try sample</span>
+          </div>
+
+          <div class="box">
+            <div class="two">
+              <div class="field"><span class="label">Spoken in</span><span class="select">Auto detect <svg class="i"><use href="#chev"/></svg></span></div>
+              <span class="swap"><svg class="i"><use href="#swap"/></svg></span>
+              <div class="field"><span class="label">Dub into</span><span class="select">Hindi हिन्दी <svg class="i"><use href="#chev"/></svg></span></div>
+            </div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap">
+              <span class="label" style="font-size:12.5px; color:#e2e8f0; font-weight:600">Speakers</span>
+              <span class="seg"><span class="on">1</span><span>2</span><span>3</span><span>4+</span><span>Detect</span></span>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px; padding-top:10px; border-top:1px solid #26282e">
+              <span class="av">R</span>
+              <div style="font-size:13px"><b>Rachel</b> <span class="dim">· Female · American</span><div class="warnline" style="margin-top:2px"><svg class="i" style="width:12px;height:12px"><use href="#alert"/></svg>রেট মাপা যায়নি — গড় রেট ধরা হবে</div></div>
+              <span class="btn ghost" style="margin-left:auto; padding:5px 9px"><svg class="i"><use href="#play"/></svg>Hindi</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="vlist">
+          <div class="vhead">
+            <span class="search"><svg class="i"><use href="#search"/></svg>৫,৪২৯ ভয়েস খুঁজুন<span class="kbd">/</span></span>
+            <span class="seg"><span class="on">All</span><span>Female</span><span>Male</span></span>
+          </div>
+          <div class="vhead" style="padding-top:0">
+            <span class="chip on">Indian only</span>
+            <span class="chip"><svg class="i"><use href="#star"/></svg>Favourites</span>
+            <span class="chip"><svg class="i"><use href="#filter"/></svg>Style ▾</span>
+            <span class="chip" style="margin-left:auto">ElevenLabs ▾</span>
+          </div>
+          <div class="scroll">
+            <div class="vgroup">YOUR VOICES · 1</div>
+            <div class="vrow sel"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Rachel</span><span class="desc">Calm, young American</span><span class="meta">F · Young</span><svg class="i star on"><use href="#star"/></svg></div>
+            <div class="vgroup">HINDI · 8</div>
+            <div class="vrow"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Aaditya</span><span class="desc">Rich, deep and suspenseful</span><span class="meta">M · Middle</span><svg class="i star"><use href="#star"/></svg></div>
+            <div class="vrow"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Aaditya Kapur</span><span class="desc">Calm conversational Hindi</span><span class="meta">M · Middle</span><svg class="i star"><use href="#star"/></svg></div>
+            <div class="vrow"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Aahir</span><span class="desc">Calm, gripping late-night narration</span><span class="meta">M · Young</span><svg class="i star"><use href="#star"/></svg></div>
+            <div class="vrow"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Aakash Aaryan</span><span class="desc">Firm debt recovery</span><span class="meta">M · Middle</span><svg class="i star"><use href="#star"/></svg></div>
+            <div class="vrow"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Aakash Aryan</span><span class="desc">Conversational voice</span><span class="meta">M · Middle</span><svg class="i star"><use href="#star"/></svg></div>
+            <div class="vrow"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Aakash Aryan</span><span class="desc">Mystery &amp; thriller</span><span class="meta">M · Young</span><svg class="i star"><use href="#star"/></svg></div>
+            <div class="vrow"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Aaliyah</span><span class="desc">Young · narrative story</span><span class="meta">F · Young</span><svg class="i star"><use href="#star"/></svg></div>
+            <div class="vrow"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Aarav R</span><span class="desc">Natural, deep Indian Hindi</span><span class="meta">M · Young</span><svg class="i star"><use href="#star"/></svg></div>
+            <div class="vrow"><span class="play"><svg class="i"><use href="#play"/></svg></span><span class="name">Abhishek</span><span class="desc">Warm news reader</span><span class="meta">M · Middle</span><svg class="i star"><use href="#star"/></svg></div>
+          </div>
+          <div class="vfoot"><span>৯ / ৫,৪২৯ · লিখে বাকিগুলো খুঁজুন</span><span>Space শুনুন</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="note">
+      <ul>
+        <li><b>আপলোড বাঁদিকে সবার উপরে</b> আর বড় — চোখ প্রথমে ওখানেই যায়।</li>
+        <li>ডানে ভয়েস <b>শুধু লিস্ট</b>: এক সারিতে ▶ · নাম · বিবরণ · লিঙ্গ/বয়স · ★; একসাথে ~১০টা দেখা যায় (এখন ৮টা কার্ড)।</li>
+        <li>"Browse by style" চিপের সারি বাদ → <b>Style ▾</b> ফিল্টারের মধ্যে। ট্যাগ পিল (Hindi/Male/Narrative…) বাদ, একটা ছোট "M · Young" লেখা।</li>
+        <li>"Hear Rachel in Hindi" বড় বক্স বাদ → বাঁয়ের ভয়েস সারিতে ছোট <b>▶ Hindi</b> বোতাম। এরর হলুদ বক্স নয়, এক লাইনের নোট।</li>
+        <li>সারিতে ক্লিক = বাছাই; ▶ = শোনা।</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>তুলনা</h2>
+    <div class="note">
+      <ul>
+        <li><b>Mock A</b> — সবচেয়ে পরিষ্কার; নতুন কাজ শুরু = শুধু ফাইল ছাড়া। ভয়েস বদলাতে এক ক্লিক বেশি লাগে।</li>
+        <li><b>Mock B</b> — ভয়েস সবসময় চোখের সামনে, তবু কার্ডের চেয়ে অনেক হালকা; যাঁরা প্রতিবার ভয়েস শুনে বাছেন তাঁদের জন্য সুবিধা।</li>
+      </ul>
+    </div>
+  </section>
+</main>
+</body>
+</html>

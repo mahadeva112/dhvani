@@ -53,15 +53,20 @@ export const SpeakerCastCard: React.FC<{
   voiceIdeas?: { gender: SpeakerGender | null; voices: Voice[] };
   currentVoiceId?: string;
   onPickVoice?: (voiceId: string) => void;
-}> = ({ speaker, profile, showGender, targetLanguage, controls, onHear, onChange, heard, onListen, voiceIdeas, currentVoiceId, onPickVoice }) => {
+  /** Under a Cast row that already has Hear in the original and Speaks as: leave those out, no box of its own. */
+  inRow?: boolean;
+}> = ({ speaker, profile, showGender, targetLanguage, controls, onHear, onChange, heard, onListen, voiceIdeas, currentVoiceId, onPickVoice, inRow = false }) => {
   const hasOwn = controls.some((c) => profile?.[c.key] !== undefined);
   const heardVoice = heard?.state === 'heard' ? heard.voice : null;
   const heardSure = heard?.state === 'heard' ? heard.sure : 0;
   const unclear = heard && heard.state !== 'listening' && !heardVoice ? heard : null;
   const a = (g: SpeakerGender) => (g === 'woman' ? 'a woman' : 'a man');
   return (
-    <div className="mx-1 mb-1.5 mt-0.5 rounded-xl border border-edge bg-slate-950/70 px-3 py-2.5 flex flex-col gap-2.5" onClick={(e) => e.stopPropagation()}>
-      <div className="flex items-center gap-2 flex-wrap">
+    <div
+      className={inRow ? 'flex flex-col gap-3' : 'mx-1 mb-1.5 mt-0.5 rounded-xl border border-edge bg-slate-950/70 px-3 py-2.5 flex flex-col gap-2.5'}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {!inRow && <div className="flex items-center gap-2 flex-wrap">
         {onHear && (
           <button
             type="button"
@@ -98,7 +103,7 @@ export const SpeakerCastCard: React.FC<{
             </span>
           </span>
         )}
-      </div>
+      </div>}
       {showGender && !profile?.gender && !heardVoice && (
         <p className="text-[11px] text-slate-500 leading-snug -mt-1">
           In {targetLanguage} a speaker's "I" shows if they are a man or a woman. Set it before you translate.

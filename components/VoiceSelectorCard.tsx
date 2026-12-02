@@ -203,6 +203,8 @@ interface VoiceSelectorCardProps {
    * with their tags, a style shelf and recently used voices under them.
    */
   layout?: 'grid' | 'list' | 'cards';
+  /** Tighter, for a list opened under a button: no line under the title. */
+  compact?: boolean;
 }
 
 /** Voices picked lately, newest first, for the short set. */
@@ -428,6 +430,7 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
   shortlist = false,
   pinnedVoiceIds,
   layout = 'grid',
+  compact = false,
 }) => {
   const list = layout === 'list';
   const cards = layout === 'cards';
@@ -760,9 +763,10 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
       const v = filteredVoices[highlightIndex];
       if (v) selectVoice(v.id);
     } else if (e.key === 'Escape') {
-      e.preventDefault();
+      // Opened under a button (compact), Esc on an empty search is left to close the list.
+      if (searchQuery || !compact) e.preventDefault();
       if (searchQuery) setSearchQuery('');
-      else inputRef.current?.blur();
+      else if (!compact) inputRef.current?.blur();
     } else if (e.key === ' ' && e.ctrlKey) {
       // Ctrl+Space auditions the highlighted voice without leaving the keyboard
       e.preventDefault();
@@ -991,16 +995,16 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
       className={`w-full flex flex-col bg-slate-900/90 border border-edge rounded-2xl overflow-hidden ${className}`}
     >
       {/* Heading */}
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-4 sm:px-5 pt-4">
+      <div className={`flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-4 ${compact ? 'pt-3' : 'sm:px-5 pt-4'}`}>
         <div className="min-w-[11rem] flex-1">
           <h2 id="voice-library-heading" className="flex items-center gap-2 text-[15px] font-semibold text-slate-100 leading-tight">
             {heading ?? 'Dubbing voice'}
           </h2>
-          <p className="text-xs text-slate-400 mt-1">
+          {!compact && <p className="text-xs text-slate-400 mt-1">
             {shortlist
               ? `Your voices first. Search to find any voice in your library; ${targetLanguage} voices come first.`
               : `Voices that speak ${targetLanguage} are shown first. Play a preview before you choose.`}
-          </p>
+          </p>}
         </div>
         <div className="shrink-0 flex items-center gap-3">
           {onVoiceEngineChange && (
@@ -1037,7 +1041,7 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
       </div>
 
       {/* Search and main filters */}
-      <div className="flex flex-wrap items-center gap-2 px-4 sm:px-5 py-3.5 border-b border-edge">
+      <div className={`flex flex-wrap items-center gap-2 px-4 border-b border-edge ${compact ? 'py-2.5' : 'sm:px-5 py-3.5'}`}>
         <div className="relative flex-1 min-w-[15rem]">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
           <input
@@ -1214,10 +1218,13 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
           <div
             aria-busy="true"
             aria-label="Loading voices"
-            className={cards ? CARD_COLUMNS : GRID_COLUMNS}
+            className={list ? 'flex flex-col gap-0.5' : cards ? CARD_COLUMNS : GRID_COLUMNS}
           >
-            {Array.from({ length: cards ? 8 : 20 }, (_, i) => (
-              <div key={i} className="flex items-center gap-3 p-3 rounded-xl border border-edge bg-slate-950/60 h-[88px]">
+            {Array.from({ length: list ? 9 : cards ? 8 : 20 }, (_, i) => (
+              <div
+                key={i}
+                className={`flex items-center gap-3 rounded-xl ${list ? 'px-3 py-2 h-[52px]' : 'p-3 border border-edge bg-slate-950/60 h-[88px]'}`}
+              >
                 <div className="w-10 h-10 rounded-full bg-slate-800 animate-pulse shrink-0" />
                 <div className="flex-1 min-w-0 space-y-2">
                   <div className="h-3 w-24 rounded bg-slate-800 animate-pulse" />

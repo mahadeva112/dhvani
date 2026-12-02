@@ -23,6 +23,8 @@ export interface VoiceTryLineProps {
   title: string;
   /** Names what is read, e.g. "Line 1" or "Sample". */
   label: string;
+  /** Only the play button; the line it reads is in its tip. */
+  compact?: boolean;
 }
 
 /**
@@ -30,7 +32,7 @@ export interface VoiceTryLineProps {
  * user's own words before anything is dubbed. One short read on a click;
  * nothing is read on its own.
  */
-export const VoiceTryLine: React.FC<VoiceTryLineProps> = ({ apiKey, voiceId, modelId, voiceSettings, cartesia, text, title, label }) => {
+export const VoiceTryLine: React.FC<VoiceTryLineProps> = ({ apiKey, voiceId, modelId, voiceSettings, cartesia, text, title, label, compact = false }) => {
   const [state, setState] = useState<'idle' | 'reading' | 'playing'>('idle');
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const key = JSON.stringify([voiceId, modelId || '', voiceSettings || null, cartesia || null, text]);
@@ -73,6 +75,35 @@ export const VoiceTryLine: React.FC<VoiceTryLineProps> = ({ apiKey, voiceId, mod
     }
   };
 
+  const icon =
+    state === 'reading' ? (
+      <Loader2 className="w-3 h-3 animate-spin" />
+    ) : state === 'playing' ? (
+      <Square className="w-3 h-3 fill-current" />
+    ) : (
+      <Play className="w-3 h-3 fill-current" />
+    );
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={play}
+        disabled={!apiKey && !readBefore}
+        className="h-8 px-2.5 rounded-lg border border-edge bg-slate-950/60 hover:bg-slate-800 disabled:opacity-50 text-[12px] font-medium text-slate-200 flex items-center gap-1.5 shrink-0 cursor-default"
+        title={
+          state === 'playing'
+            ? 'Stop'
+            : `${title}: “${text.length > 140 ? `${text.slice(0, 140)}…` : text}”\n${readBefore ? 'Plays again free' : 'Uses a few credits'}`
+        }
+        aria-label={state === 'playing' ? 'Stop' : title}
+      >
+        {icon}
+        {state === 'reading' ? 'Reading…' : label}
+      </button>
+    );
+  }
+
   return (
     <div className="p-3 rounded-xl border border-edge bg-slate-950/40">
       <div className="text-[11px] text-slate-400">{title}</div>
@@ -87,13 +118,7 @@ export const VoiceTryLine: React.FC<VoiceTryLineProps> = ({ apiKey, voiceId, mod
           className="h-7 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-[12px] font-medium text-slate-100 flex items-center gap-1.5 cursor-default"
           title={state === 'playing' ? 'Stop' : `Hear the voice read ${label.toLowerCase()}`}
         >
-          {state === 'reading' ? (
-            <Loader2 className="w-3 h-3 animate-spin" />
-          ) : state === 'playing' ? (
-            <Square className="w-3 h-3 fill-current" />
-          ) : (
-            <Play className="w-3 h-3 fill-current" />
-          )}
+          {icon}
           {label}
         </button>
         <span className="text-[11px] text-slate-500">
