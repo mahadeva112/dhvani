@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.53',
+    changes: [
+      'Video edit has a new Titles page on the left: 17 ready-made titles such as a lower third, a name tag, a big stat and a subscribe button. Point at one to see it move; click it to add it at the playhead, then change its words on the Text page.',
+      'Each text now has In, Loop and Out, each with its own card that plays it: 26 ways to come in, 9 ways to keep moving and 9 ways to go, some letter by letter. Use on all texts gives every text the same motion, and the MP4 shows it as the preview does.',
+    ],
+  },
+  {
     version: '1.5.52',
     changes: [
       'Export MP4 no longer fails with "Too many requests" on videos with many captions.',
