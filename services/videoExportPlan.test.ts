@@ -109,3 +109,18 @@ test('overlayRun lays texts and captions over each other, with the text moving i
   const popping = overlayRun([], [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [{ ...title, animIn: 'pop', animSeconds: 0.2 }], { start: 0, end: 4 });
   assert.equal(popping.frames.filter((f) => f.texts[0] && f.texts[0].inShare < 1).length, 4);
 });
+
+test('overlayRun: a looping text gets a picture every step it shows, and each turn reuses the first turn’s pictures', () => {
+  const pulse = { ...newTextItem(0, 10, 'p'), start: 0, end: 4, animIn: 'none' as const, animOut: 'none' as const, loop: 'pulse' as const, loopSpeed: 1 };
+  const run = overlayRun([], [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [pulse], { start: 0, end: 4 });
+  // One turn of a pulse is 1.3 s: 26 steps at 20 a second, so 26 pictures of it (and the blank) for all four seconds.
+  assert.equal(run.frames.length, 27);
+  assert.ok(Math.abs(sum(run.entries) - 4) < 1e-6);
+  assert.ok(run.entries.length >= 79);
+});
+
+test('overlayRun: going takes outSeconds, apart from coming in', () => {
+  const item = { ...newTextItem(0, 10, 'o'), start: 0, end: 4, animIn: 'none' as const, animOut: 'dropout' as const, outSeconds: 0.5 };
+  const run = overlayRun([], [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [item], { start: 0, end: 4 });
+  assert.equal(run.frames.filter((f) => f.texts[0] && f.texts[0].outShare > 0).length, 10);
+});

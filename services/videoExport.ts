@@ -127,7 +127,7 @@ export const exportVideoMp4 = async ({
           if (frame.caption) drawCaption(ctx, frame.caption.text, style, canvas.width, canvas.height, frame.caption.saying, { inShare: frame.caption.inShare, outShare: frame.caption.outShare });
           for (const shown of frame.texts) {
             const item = textById.get(shown.id);
-            if (item) drawTextItem(ctx, item, canvas.width, canvas.height, { inShare: shown.inShare, outShare: shown.outShare });
+            if (item) drawTextItem(ctx, item, canvas.width, canvas.height, { inShare: shown.inShare, outShare: shown.outShare, loopPhase: shown.loopPhase });
           }
           canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('A caption picture could not be made.'))), 'image/png');
         });

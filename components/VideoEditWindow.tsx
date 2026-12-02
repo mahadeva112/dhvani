@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownToLine, AudioLines, Check, Merge, Trash2, Lock, Music, ChevronsLeft, ChevronsRight, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Pause, Play, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop } from 'lucide-react';
+import { ArrowDownToLine, AudioLines, Check, Merge, Trash2, Lock, Music, ChevronsLeft, ChevronsRight, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Pause, Play, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate } from 'lucide-react';
 import { TextPanel } from './TextPanel';
+import { TitlesPanel } from './TitlesPanel';
 import { FramePanel, FramedPicture } from './FramePanel';
 import { cropSize, type VideoFrame } from '../services/videoFrame';
-import type { TextItem } from '../services/textOverlay';
+import { TEXT_TITLES, newTitleItem, type TextItem } from '../services/textOverlay';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
 import { useLiveTime } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
@@ -223,7 +224,7 @@ const useCaptionAt = (captions: EditedSubtitle[], clock: ReviewClock) => {
 /** A caption being dragged on its lane. */
 type CaptionDrag = { index: number; zone: CaptionZone; t0: number; x0: number; moved: boolean; snapWithin: number };
 
-type PanelId = 'mix' | 'captions' | 'style' | 'text' | 'frame';
+type PanelId = 'mix' | 'captions' | 'style' | 'text' | 'titles' | 'frame';
 /** The inspector beside the rail takes what the picture leaves, between these. */
 const INSPECTOR_MIN = 384;
 const INSPECTOR_MAX = 720;
@@ -832,6 +833,7 @@ export const VideoEditWindow: React.FC<{
               style={{ left: `${pct(item.start)}%`, width: `${((item.end - item.start) / windowSeconds) * 100}%` }}
             >
               <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-fuchsia-200/40" />
+              {item.title !== 'none' && <span className="mr-1 opacity-70">{TEXT_TITLES.find((d) => d.id === item.title)?.label} ·</span>}
               {item.text.replace(/\n/g, ' ') || 'Empty'}
               <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-fuchsia-200/40" />
             </div>
@@ -903,7 +905,8 @@ export const VideoEditWindow: React.FC<{
   const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
     { id: 'captions', label: 'Captions', icon: Subtitles, hint: 'Fine-tune a caption, or retype, retime, split and merge them all' },
     { id: 'style', label: 'Style', icon: Palette, hint: 'How the captions look and move, in the preview and the MP4' },
-    { id: 'text', label: 'Text', icon: Type, hint: 'Titles, names and words of your own over the picture, with effects' },
+    { id: 'text', label: 'Text', icon: Type, hint: 'Words of your own over the picture: effects, and how each comes in, moves and goes' },
+    { id: 'titles', label: 'Titles', icon: LayoutTemplate, hint: 'Ready-made titles, names and labels: click one to add it at the playhead' },
     { id: 'mix', label: 'Mix', icon: SlidersHorizontal, hint: 'How the MP4 mixes the dub, the music and the video’s own sound' },
     { id: 'frame', label: 'Frame', icon: Crop, hint: 'The MP4’s shape (9:16, 1:1, 4:5), where the window sits, keyframes' },
   ];
@@ -1067,6 +1070,20 @@ export const VideoEditWindow: React.FC<{
                     playhead={clock.currentTime}
                     total={length}
                     onSeek={onSeek}
+                    onPlayFrom={(t) => {
+                      onSeek(t);
+                      if (!clock.isPlaying) onTogglePlay();
+                    }}
+                    onOpenTitles={() => setPanel('titles')}
+                  />
+                ) : panel === 'titles' ? (
+                  <TitlesPanel
+                    onAdd={(def) => {
+                      const made = newTitleItem(def, clock.currentTime, length);
+                      onTextsChange([...textsRef.current, made].sort((a, b) => a.start - b.start));
+                      setSelectedTextId(made.id);
+                      setPanel('text');
+                    }}
                   />
                 ) : panel === 'style' ? (
                   <StylePanel style={captionStyle} onChange={onCaptionStyleChange} wordTiming={wordTiming} sample={cues[selected]?.text} />

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { graphemes, newTextItem, normalizeTextItems, textMotion, typedText } from './textOverlay.ts';
+import { TEXT_INS, TEXT_LOOPS, TEXT_OUTS, TEXT_TITLES, graphemes, inPose, loopPhaseAt, newTextItem, newTitleItem, normalizeTextItems, outPose, textMotion, typedText } from './textOverlay.ts';
 
 test('newTextItem starts at the playhead, three seconds, inside the video', () => {
   const item = newTextItem(5, 60, 'a');
@@ -25,10 +25,10 @@ test('normalizeTextItems drops broken ones and keeps fields in range', () => {
 
 test('textMotion: in over animSeconds, out over the last of it, never more than half', () => {
   const item = { start: 10, end: 14, animIn: 'fade' as const, animOut: 'fade' as const, animSeconds: 0.5 };
-  assert.deepEqual(textMotion(item, 10), { inShare: 0, outShare: 0 });
-  assert.deepEqual(textMotion(item, 10.25), { inShare: 0.5, outShare: 0 });
-  assert.deepEqual(textMotion(item, 12), { inShare: 1, outShare: 0 });
-  assert.deepEqual(textMotion(item, 13.75), { inShare: 1, outShare: 0.5 });
+  assert.deepEqual(textMotion(item, 10), { inShare: 0, outShare: 0, loopPhase: 0 });
+  assert.deepEqual(textMotion(item, 10.25), { inShare: 0.5, outShare: 0, loopPhase: 0 });
+  assert.deepEqual(textMotion(item, 12), { inShare: 1, outShare: 0, loopPhase: 0 });
+  assert.deepEqual(textMotion(item, 13.75), { inShare: 1, outShare: 0.5, loopPhase: 0 });
   const short = { start: 0, end: 0.4, animIn: 'pop' as const, animOut: 'none' as const, animSeconds: 1 };
   assert.equal(textMotion(short, 0.2).inShare, 1);
 });
@@ -38,4 +38,48 @@ test('typedText types whole letters: a conjunct or a vowel sign never splits', (
   assert.equal(typedText('ध्यान', 0.5), 'ध्या');
   assert.equal(typedText('ध्यान', 1), 'ध्यान');
   assert.equal(typedText('abc', 0), '');
+});
+
+test('normalizeTextItems: texts saved before loops and titles move as they did', () => {
+  const [old] = normalizeTextItems([{ id: 'o', text: 'hi', start: 0, end: 3, animIn: 'typewriter', animOut: 'fade', animSeconds: 0.7 }]);
+  assert.equal(old.animIn, 'typewriter');
+  assert.equal(old.animOut, 'fade');
+  assert.equal(old.outSeconds, 0.7);
+  assert.equal(old.loop, 'none');
+  assert.equal(old.loopSpeed, 1);
+  assert.equal(old.title, 'none');
+  assert.equal(old.sub, '');
+  const [odd] = normalizeTextItems([{ id: 'x', title: 'banner', loop: 'spin', animOut: 'melt', loopSpeed: 9 }]);
+  assert.equal(odd.title, 'none');
+  assert.equal(odd.loop, 'none');
+  assert.equal(odd.animOut, 'none');
+  assert.equal(odd.loopSpeed, 3);
+});
+
+test('every motion and title has its own id, and every title starts inside the picture', () => {
+  for (const list of [TEXT_INS, TEXT_OUTS, TEXT_LOOPS, TEXT_TITLES]) assert.equal(new Set(list.map((m) => m.id)).size, list.length);
+  for (const def of TEXT_TITLES) {
+    const item = newTitleItem(def, 2, 60, def.id);
+    assert.equal(item.title, def.id);
+    assert.equal(item.end - item.start, 4);
+    assert.ok(item.x > 0 && item.x < 1 && item.y > 0 && item.y < 1);
+    assert.deepEqual(normalizeTextItems([item])[0], item);
+  }
+});
+
+test('every In ends still and whole, every Out ends gone', () => {
+  for (const m of TEXT_INS.filter((m) => !m.by)) {
+    const end = { alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, blur: 0, spacing: 0, revealX: 1, revealY: 1, ...inPose(m.id, 1) };
+    assert.ok(Math.abs(end.alpha - 1) < 1e-6 && Math.abs(end.dx) < 1e-3 && Math.abs(end.dy) < 1e-6 && Math.abs(end.scale - 1) < 1e-6 && Math.abs(end.rot) < 1e-6, m.id);
+    assert.ok(end.blur < 1e-6 && end.spacing < 1e-6 && end.revealX === 1 && end.revealY === 1, m.id);
+  }
+  for (const m of TEXT_OUTS.filter((m) => !m.by && m.id !== 'none')) assert.equal(outPose(m.id, 1).alpha, 0, m.id);
+});
+
+test('a loop counts from when the text shows, at its speed', () => {
+  const item = { start: 10, end: 20, animIn: 'none' as const, animOut: 'none' as const, animSeconds: 0.4, loop: 'float' as const, loopSpeed: 2 };
+  assert.equal(loopPhaseAt(item, 10), 0);
+  assert.equal(loopPhaseAt(item, 10.5), 0.5);
+  assert.equal(loopPhaseAt(item, 11), 0);
+  assert.equal(loopPhaseAt({ ...item, loop: 'none' }, 10.5), 0);
 });

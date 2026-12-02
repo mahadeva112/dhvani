@@ -95,11 +95,11 @@ export const CaptionOverlay: React.FC<{
     // While paused, the picked text shows whole, so it can be seen as it is edited; playing, it moves as in the MP4.
     const onScreen = texts
       .filter((item) => item.start <= t && t < item.end)
-      .map((item) => ({ item, motion: !clock.isPlaying && item.id === selectedTextId ? { inShare: 1, outShare: 0 } : textMotion(item, t) }));
+      .map((item) => ({ item, motion: !clock.isPlaying && item.id === selectedTextId ? { inShare: 1, outShare: 0, loopPhase: 0 } : textMotion(item, t) }));
     // Drawn again only when what shows changes: the caption, the word, a text, or a step of their motion.
     const key =
       `${index}:${saying}:${Math.round(motion.inShare * 40)}:${Math.round(motion.outShare * 40)}` +
-      onScreen.map(({ item, motion: m }) => `|${item.id}:${Math.round(m.inShare * 40)}:${Math.round(m.outShare * 40)}`).join('');
+      onScreen.map(({ item, motion: m }) => `|${item.id}:${Math.round(m.inShare * 40)}:${Math.round(m.outShare * 40)}:${Math.round(m.loopPhase * 60)}`).join('');
     if (!force && key === drawn.current) return;
     drawn.current = key;
     const ctx = canvas.getContext('2d');

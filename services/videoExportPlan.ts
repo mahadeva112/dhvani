@@ -1,5 +1,5 @@
 import { captionMotion, needsSaying, type CaptionStyle } from './captionStyle.ts';
-import { textMotion, type TextItem } from './textOverlay.ts';
+import { LOOP_PERIOD, textMotion, type TextItem } from './textOverlay.ts';
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord, type VideoTrim } from './videoEdit.ts';
 
 /* What Video edit's MP4 is made of, worked out before anything is sent: its size, and what is drawn over the picture as a run of pictures. */
@@ -27,7 +27,7 @@ export interface CaptionFrame {
 /** One picture of what is drawn over the video: the caption on screen (or none), and each text on screen at its motion. */
 export interface OverlayFrame {
   caption: CaptionFrame | null;
-  texts: { id: string; inShare: number; outShare: number }[];
+  texts: { id: string; inShare: number; outShare: number; loopPhase: number }[];
 }
 
 /** Pictures a second while something comes in or goes: smooth enough to read as motion, few enough to send. */
@@ -48,6 +48,14 @@ const motionPoints = (item: Timed, seconds: number, moves: boolean, fades: boole
 };
 
 const quantize = (v: number) => Math.round(v * 1000) / 1000;
+
+/** A loop's place on one of the MOTION_FPS steps of its turn, so each turn after the first reuses the same pictures. */
+const loopStep = (item: TextItem, phase: number) => {
+  if (!item.loop || item.loop === 'none') return 0;
+  const steps = Math.max(1, Math.round((LOOP_PERIOD[item.loop] / (item.loopSpeed || 1)) * MOTION_FPS));
+  // Pictures are taken mid-step, so the step is the one the moment falls in.
+  return (Math.floor(phase * steps) % steps) / steps;
+};
 
 /**
  * Everything drawn over the kept stretch as a run of pictures: each distinct
@@ -85,7 +93,10 @@ export const overlayRun = (
   for (const t of shown) {
     points.add(t.start);
     points.add(t.end);
-    motionPoints(t, t.animSeconds, t.animIn !== 'none', t.animOut === 'fade', points);
+    motionPoints({ start: t.start, end: t.end }, t.animSeconds, t.animIn !== 'none', false, points);
+    motionPoints({ start: t.start, end: t.end }, t.outSeconds ?? t.animSeconds, false, t.animOut !== 'none', points);
+    // A loop moves the whole time it shows.
+    if (t.loop && t.loop !== 'none') for (let at = t.start + 1 / MOTION_FPS; at < t.end - 1e-6; at += 1 / MOTION_FPS) points.add(Math.round(at * 1e6) / 1e6);
   }
   const cuts = [...points].filter((t) => t >= trim.start && t <= trim.end).sort((a, b) => a - b);
 
@@ -115,11 +126,11 @@ export const overlayRun = (
       .filter((item) => item.start <= t && t < item.end)
       .map((item) => {
         const m = textMotion(item, t);
-        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare) };
+        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase) };
       });
     const key =
       (caption ? `${at}:${caption.saying}:${caption.inShare}:${caption.outShare}` : '') +
-      onScreen.map((x) => `|${x.id}:${x.inShare}:${x.outShare}`).join('');
+      onScreen.map((x) => `|${x.id}:${x.inShare}:${x.outShare}:${x.loopPhase}`).join('');
     let frame = keys.get(key);
     if (frame === undefined) {
       frame = frames.length;

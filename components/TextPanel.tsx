@@ -1,9 +1,23 @@
-import React, { useEffect, useRef } from 'react';
-import { CaseSensitive, Clock, Copy, MapPin, Minus, Plus, Trash2, Type, Waves } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Ban, CaseSensitive, Clock, Copy, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves } from 'lucide-react';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented, Swatches } from './InspectorCard';
 import { Select } from './Select';
 import { CAPTION_FONTS } from '../services/captionStyle';
-import { TEXT_EFFECTS, TEXT_INS, drawTextItem, newTextItem, type TextItem } from '../services/textOverlay';
+import { TextMotionCanvas } from './TextMotionCanvas';
+import {
+  TEXT_EFFECTS,
+  TEXT_INS,
+  TEXT_LOOPS,
+  TEXT_OUTS,
+  TEXT_TITLES,
+  drawTextItem,
+  newTextItem,
+  type TextIn,
+  type TextItem,
+  type TextLoop,
+  type TextMotionDef,
+  type TextOut,
+} from '../services/textOverlay';
 
 /*
  * Video edit's Text tab: titles, names and words of its own over the picture,
@@ -62,6 +76,81 @@ const EffectTile: React.FC<{ effect: TextItem['effect']; label: string; on: bool
 };
 
 
+type MotionKind = 'in' | 'loop' | 'out';
+const MOTIONS: Record<MotionKind, TextMotionDef<string>[]> = { in: TEXT_INS, loop: TEXT_LOOPS, out: TEXT_OUTS };
+const KIND_LABEL: Record<MotionKind, string> = { in: 'In', loop: 'Loop', out: 'Out' };
+
+/** A plain white sample doing one motion: coming in, looping, or going after a moment. */
+const motionSample = (kind: MotionKind, def: TextMotionDef<string>, size = 30): TextItem => ({
+  ...newTextItem(0, 10, `m-${kind}-${def.id}`),
+  text: def.by === 'words' ? 'Big news' : 'Title',
+  effect: 'plain',
+  color: '#ffffff',
+  size,
+  x: 0.5,
+  y: 0.54,
+  start: 0,
+  end: kind === 'out' ? 1.9 : kind === 'loop' ? 2.6 : 2.2,
+  animIn: kind === 'in' ? (def.id as TextIn) : 'none',
+  animOut: kind === 'out' ? (def.id as TextOut) : 'none',
+  loop: kind === 'loop' ? (def.id as TextLoop) : 'none',
+  animSeconds: 0.8,
+  outSeconds: 0.8,
+});
+
+const NoMotion: React.FC<{ aspect: string }> = ({ aspect }) => (
+  <span className={`flex items-center justify-center ${aspect} bg-[radial-gradient(120%_90%_at_50%_0%,#2a2c33,#121316)] text-slate-500`}>
+    <Ban className="w-5 h-5" />
+  </span>
+);
+
+/** One motion as a card that plays itself while pointed at, or while it is the one in use. */
+const MotionTile: React.FC<{ kind: MotionKind; def: TextMotionDef<string>; on: boolean; onPick: () => void }> = ({ kind, def, on, onPick }) => {
+  const [hover, setHover] = useState(false);
+  const sample = useMemo(() => motionSample(kind, def), [kind, def]);
+  const by = def.by === 'words' ? ' (word by word)' : def.by ? ' (letter by letter)' : '';
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onPick}
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      title={`${def.label}${def.label === 'Word by word' ? '' : by}`}
+      className="text-left cursor-default min-w-0"
+    >
+      <span className={`relative block rounded-lg border overflow-hidden ${on ? 'border-violet-400 ring-1 ring-violet-400' : 'border-edge hover:border-slate-500'}`}>
+        {def.id === 'none' ? <NoMotion aspect="aspect-[1/0.78]" /> : <TextMotionCanvas item={sample} playing={hover || on} className="block w-full aspect-[1/0.78]" />}
+      </span>
+      <span className={`block mt-1 px-0.5 text-[11px] truncate ${on ? 'text-violet-100' : 'text-slate-400'}`}>{def.label}</span>
+    </button>
+  );
+};
+
+/** The text's own In, Loop or Out: a card playing it, its name and how long it takes. */
+const MotionSlot: React.FC<{ kind: MotionKind; def: TextMotionDef<string>; seconds: string; open: boolean; onOpen: () => void }> = ({ kind, def, seconds, open, onOpen }) => {
+  const sample = useMemo(() => motionSample(kind, def, 34), [kind, def]);
+  const none = def.id === 'none';
+  return (
+    <button
+      type="button"
+      aria-pressed={open}
+      onClick={onOpen}
+      title={`Change how it ${kind === 'in' ? 'comes in' : kind === 'out' ? 'goes' : 'moves while it shows'}`}
+      className="text-left cursor-default min-w-0"
+    >
+      <span className={`relative block rounded-lg border overflow-hidden ${open ? 'border-violet-400 ring-1 ring-violet-400' : 'border-edge hover:border-slate-500'}`}>
+        <span className="absolute top-1 left-1.5 z-10 text-[9.5px] uppercase tracking-wide text-slate-500 font-semibold">{KIND_LABEL[kind]}</span>
+        {none ? <NoMotion aspect="aspect-[2.3/1]" /> : <TextMotionCanvas item={sample} playing className="block w-full aspect-[2.3/1]" />}
+      </span>
+      <span className="flex items-baseline justify-between gap-1 mt-1 px-0.5 min-w-0">
+        <span className={`text-[11.5px] truncate ${open ? 'text-violet-100' : 'text-slate-300'}`}>{def.label}</span>
+        {!none && <span className="font-mono text-[10.5px] text-slate-500 shrink-0">{seconds}</span>}
+      </span>
+    </button>
+  );
+};
+
 export const TextPanel: React.FC<{
   texts: TextItem[];
   selectedId: string | null;
@@ -70,8 +159,15 @@ export const TextPanel: React.FC<{
   playhead: number;
   total: number;
   onSeek: (t: number) => void;
-}> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek }) => {
+  /** Plays the dub from `t`, to see a text move. */
+  onPlayFrom?: (t: number) => void;
+  /** Opens the Titles page. */
+  onOpenTitles?: () => void;
+}> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek, onPlayFrom, onOpenTitles }) => {
   const item = texts.find((t) => t.id === selectedId) ?? null;
+  const [kind, setKind] = useState<MotionKind>('in');
+  const [family, setFamily] = useState('All');
+  const titleDef = item && item.title !== 'none' ? TEXT_TITLES.find((d) => d.id === item.title) ?? null : null;
   const update = (patch: Partial<TextItem>) => item && onChange(texts.map((t) => (t.id === item.id ? { ...t, ...patch } : t)));
   const add = () => {
     const made = newTextItem(playhead, total);
@@ -114,7 +210,14 @@ export const TextPanel: React.FC<{
         </button>
       </div>
     );
-  const inLabel = item ? TEXT_INS.find((m) => m.id === item.animIn)?.label ?? '' : '';
+  const motionOf = (k: MotionKind): TextMotionDef<string> => {
+    const id = !item ? 'none' : k === 'in' ? item.animIn : k === 'out' ? item.animOut : item.loop;
+    return MOTIONS[k].find((m) => m.id === id) ?? MOTIONS[k][0];
+  };
+  const pickMotion = (k: MotionKind, id: string) =>
+    update(k === 'in' ? { animIn: id as TextIn } : k === 'out' ? { animOut: id as TextOut } : { loop: id as TextLoop });
+  const families = [...new Set(MOTIONS[kind].map((m) => m.family))];
+  const listed = MOTIONS[kind].filter((m) => family === 'All' || m.family === family);
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-3 pr-0.5 [&>*]:shrink-0">
@@ -127,6 +230,16 @@ export const TextPanel: React.FC<{
         >
           <Plus className="w-4 h-4" /> Add text
         </button>
+        {onOpenTitles && (
+          <button
+            type="button"
+            onClick={onOpenTitles}
+            title="Ready-made titles: lower thirds, names, a big stat, subscribe"
+            className="h-9 px-3 rounded-lg border border-edge bg-[#16171b] hover:border-slate-500 text-[12.5px] text-slate-200 flex items-center gap-1.5 cursor-default"
+          >
+            <LayoutTemplate className="w-4 h-4 text-violet-300" /> Titles
+          </button>
+        )}
         <span className="text-[11px] text-slate-500">
           at the playhead <span className="font-mono text-slate-300">{clock(playhead)}</span>
         </span>
@@ -154,7 +267,9 @@ export const TextPanel: React.FC<{
                 >
                   <span className={`w-1 self-stretch my-2 rounded-full ${on ? 'bg-fuchsia-400' : 'bg-fuchsia-400/30'}`} />
                   <span className={`flex-1 min-w-0 truncate ${on ? 'text-white' : 'text-slate-300'}`}>{t.text || 'Empty'}</span>
-                  <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#16171b] text-slate-400">{TEXT_EFFECTS.find((e) => e.id === t.effect)?.label}</span>
+                  <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#16171b] text-slate-400">
+                    {t.title !== 'none' ? TEXT_TITLES.find((d) => d.id === t.title)?.label : TEXT_EFFECTS.find((e) => e.id === t.effect)?.label}
+                  </span>
                   <span className="font-mono text-[10.5px] text-slate-500 tabular-nums">
                     {clock(t.start)} – {clock(t.end)}
                   </span>
@@ -188,6 +303,40 @@ export const TextPanel: React.FC<{
               aria-label="The text"
               className="w-full resize-none rounded-lg border border-edge bg-[#0b0c0e] px-3 py-2 text-[14.5px] text-white focus:outline-none focus:border-violet-400/60"
             />
+            {titleDef && titleDef.subLabel && (
+              <label className="flex flex-col gap-1">
+                <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">{titleDef.subLabel}</span>
+                <input
+                  value={item.sub}
+                  onChange={(e) => update({ sub: e.target.value })}
+                  aria-label={titleDef.subLabel}
+                  className="w-full rounded-lg border border-edge bg-[#0b0c0e] px-3 py-1.5 text-[13px] text-white focus:outline-none focus:border-violet-400/60"
+                />
+              </label>
+            )}
+            {titleDef ? (
+              <div className="flex items-center gap-2 text-[12px]">
+                <LayoutTemplate className="w-4 h-4 text-violet-300 shrink-0" aria-hidden="true" />
+                <span className="text-slate-300 truncate">
+                  Ready-made: <b className="text-white font-semibold">{titleDef.label}</b>
+                </span>
+                <span className="flex-1" />
+                {onOpenTitles && (
+                  <button type="button" onClick={onOpenTitles} className="text-[11.5px] text-violet-300 hover:text-violet-200 cursor-default shrink-0">
+                    Other titles
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => update({ title: 'none', sub: '', effect: 'plain', color: '#ffffff', accent: '#000000' })}
+                  title="Keep the words and motion, drop the title's shapes"
+                  className="text-[11.5px] text-slate-400 hover:text-slate-200 cursor-default shrink-0"
+                >
+                  Make plain text
+                </button>
+              </div>
+            ) : (
+            <>
             <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Effect</span>
             <div className="grid grid-cols-4 gap-2">
               {TEXT_EFFECTS.map((e) => (
@@ -203,7 +352,89 @@ export const TextPanel: React.FC<{
                 />
               ))}
             </div>
+            </>
+            )}
           </div>
+
+          <InspectorCard
+            icon={Waves}
+            title="Animation"
+            value={`${motionOf('in').label} · ${motionOf('loop').id === 'none' ? 'no loop' : motionOf('loop').label} · ${motionOf('out').label}`}
+          >
+            <div className="grid grid-cols-3 gap-2">
+              {(['in', 'loop', 'out'] as const).map((k) => (
+                <MotionSlot
+                  key={k}
+                  kind={k}
+                  def={motionOf(k)}
+                  seconds={k === 'in' ? `${item.animSeconds.toFixed(1)} s` : k === 'out' ? `${item.outSeconds.toFixed(1)} s` : `${item.loopSpeed}×`}
+                  open={kind === k}
+                  onOpen={() => {
+                    setKind(k);
+                    setFamily('All');
+                  }}
+                />
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kind of motion">
+              {['All', ...families].map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  aria-pressed={family === f}
+                  onClick={() => setFamily(f)}
+                  className={`h-6 px-2.5 rounded-full border text-[11.5px] cursor-default ${
+                    family === f ? 'border-violet-400/50 bg-violet-500/15 text-violet-100' : 'border-edge text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+            {kind === 'in' && item.animIn !== 'none' && (
+              <InspectorRange label="In takes" value={item.animSeconds} min={0.1} max={1.5} step={0.05} shown={`${item.animSeconds.toFixed(2)} s`} onChange={(animSeconds) => update({ animSeconds })} />
+            )}
+            {kind === 'out' && item.animOut !== 'none' && (
+              <InspectorRange label="Out takes" value={item.outSeconds} min={0.1} max={1.5} step={0.05} shown={`${item.outSeconds.toFixed(2)} s`} onChange={(outSeconds) => update({ outSeconds })} />
+            )}
+            {kind === 'loop' && item.loop !== 'none' && (
+              <InspectorRange label="Speed" value={item.loopSpeed} min={0.25} max={3} step={0.25} shown={`${item.loopSpeed}×`} onChange={(loopSpeed) => update({ loopSpeed })} />
+            )}
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(80px,1fr))] gap-2">
+              {listed.map((m) => (
+                <MotionTile key={m.id} kind={kind} def={m} on={motionOf(kind).id === m.id} onPick={() => pickMotion(kind, m.id)} />
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onChange(
+                    texts.map((t) =>
+                      t.id === item.id
+                        ? t
+                        : { ...t, animIn: item.animIn, animOut: item.animOut, loop: item.loop, animSeconds: item.animSeconds, outSeconds: item.outSeconds, loopSpeed: item.loopSpeed }
+                    )
+                  )
+                }
+                disabled={texts.length < 2}
+                title="Give every text on T1 this In, Loop and Out"
+                className="h-8 px-3 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[12px] text-slate-200 hover:border-slate-500 disabled:opacity-40 flex items-center gap-1.5 cursor-default"
+              >
+                <Copy className="w-3.5 h-3.5" /> Use on all texts
+              </button>
+              {onPlayFrom && (
+                <button
+                  type="button"
+                  onClick={() => onPlayFrom(Math.max(0, item.start - 0.3))}
+                  title="Play from just before this text"
+                  className="h-8 px-3 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[12px] text-slate-200 hover:border-slate-500 flex items-center gap-1.5 cursor-default"
+                >
+                  <Play className="w-3.5 h-3.5" /> Play it
+                </button>
+              )}
+            </div>
+          </InspectorCard>
 
           <InspectorCard icon={CaseSensitive} title="Font and colour" value={`${item.font} · ${item.bold ? 'bold' : 'regular'} · ${item.size.toFixed(1)} %`}>
             <InspectorRow label="Font">
@@ -216,7 +447,7 @@ export const TextPanel: React.FC<{
             <InspectorRow label="Colour">
               <Swatches label="Text colour" value={item.color} colors={['#ffffff', '#fde047', '#f472b6', '#38bdf8', '#111111']} onChange={(color) => update({ color })} />
             </InspectorRow>
-            <InspectorRow label="Effect colour">
+            <InspectorRow label={titleDef ? 'Title colour' : 'Effect colour'}>
               <Swatches label="Effect colour" value={item.accent} colors={['#7c3aed', '#d946ef', '#0ea5e9', '#b45309', '#000000']} onChange={(accent) => update({ accent })} />
             </InspectorRow>
           </InspectorCard>
@@ -245,39 +476,6 @@ export const TextPanel: React.FC<{
               </div>
             </div>
             <p className="text-[11px] text-slate-500">Or drag the text on the picture.</p>
-          </InspectorCard>
-
-          <InspectorCard icon={Waves} title="Coming in and going" value={`${inLabel} · ${item.animOut === 'fade' ? 'fades out' : 'goes at once'}`}>
-            <div className="grid grid-cols-5 gap-1.5">
-              {TEXT_INS.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  aria-pressed={item.animIn === m.id}
-                  onClick={() => update({ animIn: m.id })}
-                  className={`rounded-lg border py-2 flex flex-col items-center gap-0.5 text-[10.5px] cursor-default ${
-                    item.animIn === m.id ? 'border-violet-400/70 bg-violet-500/15 text-violet-100' : 'border-edge bg-[#121316] text-slate-400 hover:border-slate-500'
-                  }`}
-                >
-                  <b className={`text-[12px] motion-tile motion-${m.id === 'typewriter' ? 'words' : m.id}`}>Aa</b>
-                  {m.label}
-                </button>
-              ))}
-            </div>
-            <InspectorRow label="Going">
-              <Segmented
-                label="Going"
-                value={item.animOut}
-                options={[
-                  ['none', 'At once'],
-                  ['fade', 'Fade out'],
-                ]}
-                onChange={(animOut) => update({ animOut })}
-              />
-            </InspectorRow>
-            {(item.animIn !== 'none' || item.animOut === 'fade') && (
-              <InspectorRange label="Takes" value={item.animSeconds} min={0.1} max={1.5} step={0.05} shown={`${item.animSeconds.toFixed(2)} s`} onChange={(animSeconds) => update({ animSeconds })} />
-            )}
           </InspectorCard>
 
           <InspectorCard icon={Clock} title="When" value={`${clock(item.start)} – ${clock(item.end)}`}>

@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Text Animation Mocks</title>
+<style>
+  :root {
+    --bg: #0b0c10; --win: #101116; --panel: #14151a; --card: #191a21; --edge: #26272f; --edge2: #32333c;
+    --text: #e6e7ec; --dim: #9a9cab; --faint: #636574; --violet: #8b5cf6; --violet-soft: rgba(139,92,246,.16); --violet-text: #ddd6fe;
+    --amber: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 "Segoe UI", "Nirmala UI", system-ui, sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: default; }
+  .page { max-width: 1340px; margin: 0 auto; padding: 28px 16px 80px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .lead { color: var(--dim); margin: 0 0 18px; max-width: 900px; }
+  .sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 30px; }
+  .sum div { background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; padding: 10px 12px; }
+  .sum b { display: block; font-size: 20px; }
+  .sum span { color: var(--dim); font-size: 12px; }
+  .sum s { color: var(--faint); }
+  h2 { font-size: 17px; margin: 40px 0 4px; display: flex; gap: 10px; align-items: baseline; }
+  h2 em { font-style: normal; color: var(--violet-text); background: var(--violet-soft); border-radius: 6px; padding: 1px 8px; font-size: 13px; }
+  .sub { color: var(--dim); margin: 0 0 12px; }
+  .scroller { overflow-x: auto; padding-bottom: 6px; }
+  .notes { margin: 12px 0 0; padding: 12px 16px 12px 30px; background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; color: #c9cad3; max-width: 1280px; }
+  .notes li { margin: 3px 0; }
+  .notes b { color: var(--text); }
+
+  /* ---------- window ---------- */
+  .win { width: 1280px; height: 760px; background: var(--win); border: 1px solid var(--edge2); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+  .titlebar { height: 40px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--edge); font-weight: 600; }
+  .titlebar .dim { color: var(--faint); font-weight: 400; font-size: 12px; }
+  .titlebar .exp { margin-left: auto; background: var(--violet); color: #fff; border-radius: 8px; padding: 5px 14px; font-weight: 600; }
+  .body { flex: 1; min-height: 0; display: flex; }
+  .rail { width: 60px; flex: none; border-right: 1px solid var(--edge); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0; }
+  .rail button { position: relative; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: #9499a8; }
+  .rail button:hover { background: rgba(255,255,255,.05); color: #fff; }
+  .rail button.on { background: var(--violet-soft); color: var(--violet-text); }
+  .rail button.on::before { content: ""; position: absolute; left: -8px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: #a78bfa; }
+  .rail button .new { position: absolute; top: 4px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+  svg.i { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  svg.s { width: 14px; height: 14px; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 12px; gap: 12px; }
+  .top { flex: 1; min-height: 0; display: flex; gap: 12px; }
+  .panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; }
+  .insp { width: 440px; flex: none; display: flex; flex-direction: column; min-height: 0; }
+  .ihead { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--edge); }
+  .ihead b { font-size: 13px; }
+  .ihead .hint { color: var(--faint); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ihead .ico { color: #c4b5fd; display: flex; }
+  .ibody { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+  .ibody::-webkit-scrollbar { width: 8px; } .ibody::-webkit-scrollbar-thumb { background: #2c2d36; border-radius: 4px; }
+
+  .seg { display: flex; background: #0f1014; border: 1px solid var(--edge); border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg button { flex: 1; height: 28px; border-radius: 7px; color: var(--dim); font-weight: 600; font-size: 12px; }
+  .seg button.on { background: #2a2b35; color: #fff; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .chips button { height: 26px; padding: 0 10px; border-radius: 99px; border: 1px solid var(--edge); color: var(--dim); font-size: 12px; }
+  .chips button.on { background: var(--violet-soft); border-color: rgba(139,92,246,.5); color: var(--violet-text); }
+  .search { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 9px; background: #0f1014; border: 1px solid var(--edge); color: var(--faint); margin-top: 10px; }
+  .lbl { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; margin: 14px 0 8px; display: flex; align-items: center; gap: 8px; }
+  .lbl i { flex: 1; height: 1px; background: var(--edge); }
+
+  /* animation tiles */
+  .grid { display: grid; gap: 8px; }
+  .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile { display: block; text-align: left; border-radius: 10px; padding: 0; }
+  .tile .stage { position: relative; aspect-ratio: 1 / .78; border-radius: 10px; background: radial-gradient(120% 90% at 50% 20%, #23242d, #15161b); border: 1px solid var(--edge); overflow: hidden; display: grid; place-items: center; }
+  .tile:hover .stage { border-color: #4b4c58; }
+  .tile.on .stage { border-color: var(--violet); box-shadow: 0 0 0 1px var(--violet) inset; }
+  .tile .nm { display: block; font-size: 11.5px; color: var(--dim); margin: 5px 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile.on .nm { color: var(--violet-text); }
+  .tile .t { font-weight: 800; font-size: 19px; color: #fff; white-space: nowrap; display: inline-block; }
+  .tile .t i { font-style: normal; display: inline-block; }
+  .tile .none { color: var(--faint); font-size: 22px; }
+  .tile .fav { position: absolute; top: 5px; right: 6px; font-size: 10px; color: var(--amber); }
+
+  /* title template tiles */
+  .ttile .stage { aspect-ratio: 16 / 9; background: linear-gradient(160deg, #22252e, #121318 70%); place-items: stretch; display: block; }
+  .ttile .stage .tpl { position: absolute; }
+  .ttile .grp { color: var(--faint); font-size: 10.5px; margin-left: 4px; }
+
+  /* program */
+  .prog { flex: 1; min-width: 0; position: relative; overflow: hidden; background: #000; }
+  .prog img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .prog .chipsbar { position: absolute; top: 10px; right: 10px; display: flex; gap: 2px; align-items: center; padding: 4px; border-radius: 9px; background: rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.1); font-size: 11px; z-index: 5; }
+  .prog .chipsbar span { padding: 3px 7px; border-radius: 6px; color: #d4d4d8; }
+  .prog .chipsbar .v { color: var(--violet-text); background: rgba(139,92,246,.25); font-family: Consolas, monospace; }
+  .pic { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); aspect-ratio: 16 / 9; height: 100%; max-width: 100%; }
+  .pic .ov { position: absolute; }
+  .hovertag { position: absolute; left: 12px; top: 10px; z-index: 6; font-size: 11px; padding: 4px 9px; border-radius: 7px; background: rgba(0,0,0,.65); color: #e4e4e7; border: 1px solid rgba(255,255,255,.12); display: none; }
+  .hovertag.show { display: block; }
+  .selbox { outline: 1.5px dashed rgba(167,139,250,.9); outline-offset: 6px; border-radius: 4px; }
+
+  /* timeline */
+  .tl { height: 214px; flex: none; display: flex; flex-direction: column; }
+  .tlbar { height: 38px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--edge); color: var(--dim); font-size: 12px; }
+  .tlbar .tc { font-family: Consolas, monospace; color: #fff; }
+  .tlbar .play { width: 28px; height: 28px; border-radius: 50%; background: #fff; color: #000; display: grid; place-items: center; }
+  .tlbar .mid { margin: 0 auto; display: flex; align-items: center; gap: 10px; }
+  .lanes { flex: 1; position: relative; padding: 6px 0; }
+  .lane { display: flex; height: 36px; align-items: center; }
+  .lane .hd { width: 64px; flex: none; padding-left: 12px; font-size: 11px; font-weight: 700; color: var(--faint); font-family: Consolas, monospace; }
+  .lane .tr { position: relative; flex: 1; height: 28px; margin-right: 12px; }
+  .film { position: absolute; inset: 0; border-radius: 6px; background: url(mock-assets/review-video-demo.webp) left center / auto 100% repeat-x; opacity: .75; border: 1px solid #3a3b46; }
+  .clip { position: absolute; top: 0; bottom: 0; border-radius: 6px; font-size: 11px; padding: 0 8px; display: flex; align-items: center; white-space: nowrap; overflow: hidden; }
+  .clip.txt { background: #4c3a8a; border: 1px solid #7c5fd6; color: #ede9fe; }
+  .clip.txt.on { border-color: #fff; box-shadow: 0 0 0 1px #fff; }
+  .clip.cap { background: #3b3416; border: 1px solid #6b5a1c; color: #fde68a; }
+  .clip .rin, .clip .rout { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+  .clip .rin { left: 0; background: linear-gradient(to top right, rgba(255,255,255,.28) 50%, transparent 50.5%); }
+  .clip .rout { right: 0; background: linear-gradient(to top left, rgba(255,255,255,.28) 50%, transparent 50.5%); }
+  .clip .lbl2 { position: relative; padding-left: 14px; }
+  .clip .hdl { position: absolute; top: -1px; width: 9px; height: 9px; background: #fff; border-radius: 50%; box-shadow: 0 0 0 2px #4c3a8a; }
+  .wave { position: absolute; inset: 0; border-radius: 6px; background: #12312a; border: 1px solid #1f5c4c; overflow: hidden; }
+  .wave b { position: absolute; bottom: 50%; width: 2px; background: #34d399; transform: translateY(50%); border-radius: 1px; }
+  .ph { position: absolute; top: 0; bottom: 0; width: 2px; background: #f43f5e; left: 340px; z-index: 3; }
+  .ph::before { content: ""; position: absolute; top: -2px; left: -5px; border: 6px solid transparent; border-top-color: #f43f5e; }
+
+  /* inspector cards */
+  .card { background: var(--card); border: 1px solid var(--edge); border-radius: 12px; margin-bottom: 10px; }
+  .card .ch { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; font-weight: 600; font-size: 12.5px; }
+  .card .ch .val { margin-left: auto; color: var(--faint); font-weight: 400; font-size: 11.5px; }
+  .card .cb { padding: 0 12px 12px; }
+  .field { background: #0f1014; border: 1px solid var(--edge); border-radius: 9px; padding: 8px 10px; font-size: 14px; }
+  .row { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: var(--dim); font-size: 12px; }
+  .row .rng { flex: 1; height: 4px; border-radius: 2px; background: #2b2c36; position: relative; }
+  .row .rng::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--w, 40%); border-radius: 2px; background: var(--violet); }
+  .row .rng::after { content: ""; position: absolute; top: 50%; left: var(--w, 40%); width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: #fff; }
+  .row .num { font-family: Consolas, monospace; color: #fff; width: 42px; text-align: right; }
+  .slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .slot { border-radius: 10px; padding: 0; text-align: left; }
+  .slot .stage { aspect-ratio: 1 / .62; border-radius: 10px; border: 1px solid var(--edge); background: radial-gradient(120% 90% at 50% 20%, #23242d, #15161b); display: grid; place-items: center; overflow: hidden; position: relative; }
+  .slot.on .stage { border-color: var(--violet); box-shadow: 0 0 0 1px var(--violet) inset; }
+  .slot .k { position: absolute; top: 5px; left: 7px; font-size: 10px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
+  .slot .t { font-weight: 800; font-size: 17px; color: #fff; }
+  .slot .t i { font-style: normal; display: inline-block; }
+  .slot .nm { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--dim); margin: 5px 2px 0; }
+  .slot .nm span:last-child { font-family: Consolas, monospace; color: var(--faint); }
+  .slot.on .nm span:first-child { color: var(--violet-text); }
+  .apply { display: flex; gap: 8px; margin-top: 12px; }
+  .btn { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--edge2); color: #d4d4d8; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+  .btn.pri { background: var(--violet); border-color: var(--violet); color: #fff; font-weight: 600; }
+
+  /* list rows (mock C) */
+  .lrow { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 8px; border-radius: 8px; color: #d4d4d8; font-size: 12.5px; }
+  .lrow:hover { background: rgba(255,255,255,.05); }
+  .lrow.on { background: var(--violet-soft); color: var(--violet-text); }
+  .lrow .glyph { width: 30px; height: 22px; border-radius: 5px; background: #0f1014; border: 1px solid var(--edge); display: grid; place-items: center; overflow: hidden; flex: none; }
+  .lrow .glyph i { display: block; width: 14px; height: 4px; border-radius: 2px; background: #a78bfa; }
+  .lrow .sec { margin-left: auto; color: var(--faint); font-size: 11px; }
+  .lrow .thumb { width: 56px; height: 32px; border-radius: 5px; background: linear-gradient(160deg, #22252e, #121318 70%); border: 1px solid var(--edge); position: relative; overflow: hidden; flex: none; }
+  .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 6px; }
+  .tip { margin-top: 10px; font-size: 11.5px; color: var(--faint); display: flex; gap: 6px; align-items: center; }
+
+  /* ---------- the titles (templates) ---------- */
+  .tpl { position: absolute; color: #fff; font-weight: 700; line-height: 1.15; }
+  .lt { left: 6%; bottom: 12%; display: flex; align-items: stretch; gap: 0; }
+  .lt .bar { width: .32em; background: #f97316; border-radius: 2px; }
+  .lt .box { background: rgba(10,12,20,.88); padding: .35em .7em .4em .55em; }
+  .lt .a { font-size: 1em; display: block; }
+  .lt .b { font-size: .58em; font-weight: 500; color: #fdba74; display: block; margin-top: .15em; }
+  .ntag { left: 6%; bottom: 14%; background: #fff; color: #111; border-radius: 99px; padding: .3em .9em; font-size: .9em; }
+  .ntag small { color: #7c3aed; font-weight: 800; margin-right: .4em; }
+  .big { left: 0; right: 0; top: 30%; text-align: center; font-size: 1.9em; font-weight: 900; letter-spacing: .02em; text-shadow: 0 .06em .2em rgba(0,0,0,.6); }
+  .big u { display: block; width: 2.2em; height: .09em; background: #facc15; margin: .18em auto 0; text-decoration: none; }
+  .chap { left: 7%; top: 30%; }
+  .chap small { display: block; font-size: .55em; letter-spacing: .3em; color: #a5b4fc; font-weight: 600; }
+  .chap span { font-size: 1.35em; font-weight: 800; }
+  .quote { left: 10%; right: 10%; top: 22%; text-align: center; font-size: .95em; font-weight: 600; font-style: italic; }
+  .quote q { display: block; font-size: 2.2em; line-height: .6; color: #f472b6; font-style: normal; quotes: "\201C" "\201D"; }
+  .quote q::before { content: open-quote; } .quote q::after { content: ""; }
+  .loc { left: 6%; top: 10%; display: flex; align-items: center; gap: .35em; font-size: .85em; background: rgba(0,0,0,.55); padding: .3em .7em; border-radius: .4em; }
+  .loc svg { width: 1.1em; height: 1.1em; stroke: #f87171; fill: none; stroke-width: 2.2; }
+  .brk { left: 0; right: 0; bottom: 10%; display: flex; font-size: .8em; }
+  .brk b { background: #dc2626; padding: .35em .7em; letter-spacing: .08em; }
+  .brk span { flex: 1; background: rgba(255,255,255,.92); color: #111; padding: .35em .7em; font-weight: 600; }
+  .sub2 { right: 6%; bottom: 12%; display: flex; align-items: center; gap: .4em; }
+  .sub2 b { background: #ef4444; padding: .35em .9em; border-radius: .35em; font-size: .85em; letter-spacing: .04em; }
+  .sub2 svg { width: 1.3em; height: 1.3em; stroke: #fff; fill: none; stroke-width: 2; }
+  .like { right: 6%; bottom: 12%; display: flex; gap: .35em; }
+  .like span { width: 1.9em; height: 1.9em; border-radius: 50%; background: #2563eb; display: grid; place-items: center; }
+  .like span:nth-child(2) { background: #16a34a; }
+  .like svg { width: 1em; height: 1em; stroke: #fff; fill: none; stroke-width: 2.2; }
+  .hook { left: 0; right: 0; top: 18%; text-align: center; }
+  .hook span { background: #facc15; color: #111; font-weight: 900; font-size: 1.15em; padding: .15em .45em; border-radius: .2em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  .kw { left: 0; right: 0; bottom: 16%; text-align: center; font-size: 1.05em; font-weight: 800; }
+  .kw mark { background: none; color: #4ade80; }
+  .stat { left: 8%; top: 22%; }
+  .stat b { display: block; font-size: 2.3em; font-weight: 900; color: #38bdf8; line-height: 1; }
+  .stat span { font-size: .7em; color: #cbd5e1; font-weight: 500; }
+  .step { left: 7%; top: 34%; display: flex; align-items: center; gap: .5em; font-size: .95em; }
+  .step b { width: 1.7em; height: 1.7em; border-radius: 50%; background: #8b5cf6; display: grid; place-items: center; }
+  .tipt { left: 7%; bottom: 14%; display: flex; align-items: center; gap: .45em; background: #fef3c7; color: #78350f; padding: .35em .75em; border-radius: .45em; font-size: .8em; }
+  .tipt svg { width: 1.1em; height: 1.1em; stroke: #b45309; fill: none; stroke-width: 2.2; }
+  .price { right: 8%; top: 18%; background: #16a34a; padding: .3em .7em; border-radius: .35em; transform: rotate(-4deg); font-size: 1.15em; font-weight: 900; }
+  .price small { display: block; font-size: .45em; font-weight: 600; opacity: .9; }
+  .date { left: 6%; top: 10%; font-size: .75em; color: #e5e7eb; letter-spacing: .12em; border-left: .2em solid #22d3ee; padding-left: .5em; font-weight: 600; }
+
+  /* scale inside tiles */
+  .ttile .tpl { font-size: 11px; }
+  .lrow .thumb .tpl { font-size: 5px; }
+  .pic .tpl { font-size: 26px; }
+
+  /* ---------- motion: only plays on .go (hover, picked tile, the picture) ---------- */
+  .go .a-fade { animation: k-fade 2.6s ease-out infinite; }
+  .go .a-pop { animation: k-pop 2.6s ease-out infinite; }
+  .go .a-rise { animation: k-rise 2.6s cubic-bezier(.2,.8,.2,1) infinite; }
+  .go .a-slide { animation: k-slide 2.6s cubic-bezier(.2,.8,.2,1) infinite; }
+  .go .a-drop { animation: k-drop 2.6s ease-out infinite; }
+  .go .a-punch { animation: k-punch 2.6s cubic-bezier(.2,.8,.2,1) infinite; }
+  .go .a-slam { animation: k-slam 2.6s ease-out infinite; }
+  .go .a-blurrise { animation: k-blurrise 2.6s ease-out infinite; }
+  .go .a-wide { animation: k-wide 2.6s cubic-bezier(.2,.8,.2,1) infinite; }
+  .go .a-zoomthru { animation: k-zoomthru 2.6s cubic-bezier(.2,.8,.2,1) infinite; }
+  .go .a-rack { animation: k-rack 2.6s ease-out infinite; }
+  .go .a-bounce { animation: k-bounce 2.6s ease-out infinite; }
+  .go .a-shakein { animation: k-shakein 2.6s linear infinite; }
+  .go .a-flash { animation: k-flash 2.6s steps(1) infinite; }
+  .go .a-stamp { animation: k-stamp 2.6s ease-out infinite; }
+  .go .a-swipe { animation: k-swipe 2.6s cubic-bezier(.6,0,.2,1) infinite; }
+  .go .a-longfade { animation: k-longfade 2.6s ease-in-out infinite; }
+  .go .a-swing { animation: k-swing 2.6s ease-out infinite; transform-origin: 50% 0; }
+  .go .a-drift { animation: k-drift 2.6s ease-out infinite; }
+  .go .a-mask { animation: k-mask 2.6s cubic-bezier(.2,.8,.2,1) infinite; }
+  .go .a-type > i { animation: k-type 2.6s steps(1) infinite; animation-delay: calc(var(--i) * 90ms); }
+  .go .a-cascade > i { animation: k-cascade 2.6s cubic-bezier(.2,.8,.2,1) infinite; animation-delay: calc(var(--i) * 70ms); }
+  .go .a-lrise > i { animation: k-lrise 2.6s cubic-bezier(.2,.8,.2,1) infinite; animation-delay: calc(var(--i) * 70ms); }
+  .go .a-lzoom > i { animation: k-lzoom 2.6s cubic-bezier(.2,.8,.2,1) infinite; animation-delay: calc(var(--i) * 70ms); }
+  .go .a-words > i { animation: k-type 2.6s steps(1) infinite; animation-delay: calc(var(--i) * 260ms); }
+  .go .a-fadeout { animation: k-fadeout 2.6s ease-in infinite; }
+  .go .a-dropout { animation: k-dropout 2.6s ease-in infinite; }
+  .go .a-slideout { animation: k-slideout 2.6s ease-in infinite; }
+  .go .a-zoomout { animation: k-zoomout 2.6s ease-in infinite; }
+  .go .a-blurout { animation: k-blurout 2.6s ease-in infinite; }
+  .go .a-slamout { animation: k-slamout 2.6s ease-in infinite; }
+  .go .a-lettersout > i { animation: k-lettersout 2.6s ease-in infinite; animation-delay: calc(var(--i) * 60ms); }
+  .go .a-wordsout > i { animation: k-wordsout 2.6s steps(1) infinite; animation-delay: calc(var(--i) * 200ms); }
+  .go .a-pulse { animation: k-pulse 1.3s ease-in-out infinite; }
+  .go .a-float { animation: k-float 2s ease-in-out infinite; }
+  .go .a-glow { animation: k-glow 1.6s ease-in-out infinite; }
+  .go .a-breathe { animation: k-breathe 2.6s ease-in-out infinite; }
+  .go .a-shake { animation: k-shake .5s linear infinite; }
+  .go .a-wave > i { animation: k-wave 1.2s ease-in-out infinite; animation-delay: calc(var(--i) * 90ms); }
+  .go .a-flicker { animation: k-flicker 1.8s steps(1) infinite; }
+  .go .a-wiggle { animation: k-wiggle .9s ease-in-out infinite; }
+  /* title templates: parts come in one after another */
+  .go .tpl > * { animation: k-rise 3s cubic-bezier(.2,.8,.2,1) infinite; animation-delay: calc(var(--i, 0) * 140ms); }
+  .go .tpl.lt .bar, .go .tpl.brk b { animation: k-grow 3s cubic-bezier(.2,.8,.2,1) infinite; transform-origin: 50% 100%; }
+  .go .tpl.lt .box, .go .tpl.brk span { animation: k-swipe 3s cubic-bezier(.6,0,.2,1) infinite; animation-delay: 120ms; }
+  .go .tpl.big, .go .tpl.price, .go .tpl.sub2, .go .tpl.ntag { animation: k-pop 3s ease-out infinite; }
+  .go .tpl.big > *, .go .tpl.price > *, .go .tpl.ntag > * { animation: none; }
+
+  @keyframes k-fade { 0% { opacity: 0 } 30%, 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-pop { 0% { opacity: 0; transform: scale(.4) } 16% { opacity: 1; transform: scale(1.12) } 26%, 88% { opacity: 1; transform: scale(1) } 100% { opacity: 0 } }
+  @keyframes k-rise { 0% { opacity: 0; transform: translateY(70%) } 26%, 88% { opacity: 1; transform: none } 100% { opacity: 0 } }
+  @keyframes k-slide { 0% { opacity: 0; transform: translateX(-70%) } 26%, 88% { opacity: 1; transform: none } 100% { opacity: 0 } }
+  @keyframes k-drop { 0% { opacity: 0; transform: translateY(-120%) } 18% { opacity: 1; transform: translateY(8%) } 26%, 88% { transform: none; opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-punch { 0% { opacity: 0; transform: scale(2.4) } 20%, 88% { opacity: 1; transform: scale(1) } 100% { opacity: 0 } }
+  @keyframes k-slam { 0% { opacity: 0; transform: scale(3.2); filter: blur(6px) } 14% { opacity: 1; transform: scale(1); filter: none } 17% { transform: translate(3px, -2px) } 20% { transform: translate(-3px, 2px) } 23%, 88% { transform: none; opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-blurrise { 0% { opacity: 0; filter: blur(10px); transform: translateY(35%) } 32%, 88% { opacity: 1; filter: blur(0); transform: none } 100% { opacity: 0 } }
+  @keyframes k-wide { 0% { opacity: 0; letter-spacing: .9em } 36%, 88% { opacity: 1; letter-spacing: 0 } 100% { opacity: 0 } }
+  @keyframes k-zoomthru { 0% { opacity: 0; transform: scale(.15) } 24%, 88% { opacity: 1; transform: scale(1) } 100% { opacity: 0; transform: scale(1.4) } }
+  @keyframes k-rack { 0% { opacity: .4; filter: blur(9px); transform: scale(1.06) } 34%, 88% { opacity: 1; filter: blur(0); transform: none } 100% { opacity: 0 } }
+  @keyframes k-bounce { 0% { opacity: 0; transform: translateY(-140%) } 12% { opacity: 1; transform: translateY(0) } 17% { transform: translateY(-30%) } 22% { transform: translateY(0) } 25% { transform: translateY(-9%) } 28%, 88% { transform: none; opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-shakein { 0% { opacity: 0 } 4% { opacity: 1; transform: translateX(-10px) } 8% { transform: translateX(9px) } 12% { transform: translateX(-6px) } 16% { transform: translateX(4px) } 20%, 88% { transform: none; opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-flash { 0% { opacity: 0 } 5% { opacity: 1 } 9% { opacity: 0 } 13% { opacity: 1 } 17% { opacity: .2 } 21%, 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-stamp { 0% { opacity: 0; transform: scale(2) rotate(-14deg) } 14% { opacity: 1; transform: scale(.94) rotate(-4deg) } 22%, 88% { opacity: 1; transform: scale(1) rotate(-4deg) } 100% { opacity: 0; transform: rotate(-4deg) } }
+  @keyframes k-swipe { 0% { clip-path: inset(0 100% 0 0) } 28%, 88% { clip-path: inset(0 0 0 0); opacity: 1 } 100% { clip-path: inset(0 0 0 0); opacity: 0 } }
+  @keyframes k-longfade { 0% { opacity: 0 } 55%, 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-swing { 0% { opacity: 0; transform: rotate(-16deg) } 34%, 88% { opacity: 1; transform: none } 100% { opacity: 0 } }
+  @keyframes k-drift { 0% { opacity: 0; transform: translateX(-14%) } 50%, 88% { opacity: 1; transform: none } 100% { opacity: 0 } }
+  @keyframes k-mask { 0% { clip-path: inset(100% 0 0 0); transform: translateY(40%) } 30%, 88% { clip-path: inset(0 0 0 0); transform: none; opacity: 1 } 100% { clip-path: inset(0); opacity: 0 } }
+  @keyframes k-type { 0% { opacity: 0 } 2%, 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-cascade { 0% { opacity: 0; transform: translateY(-110%) } 22%, 88% { opacity: 1; transform: none } 100% { opacity: 0 } }
+  @keyframes k-lrise { 0% { opacity: 0; transform: translateY(110%) } 22%, 88% { opacity: 1; transform: none } 100% { opacity: 0 } }
+  @keyframes k-lzoom { 0% { opacity: 0; transform: scale(0) } 16% { transform: scale(1.3); opacity: 1 } 24%, 88% { opacity: 1; transform: none } 100% { opacity: 0 } }
+  @keyframes k-fadeout { 0%, 50% { opacity: 1 } 80%, 100% { opacity: 0 } }
+  @keyframes k-dropout { 0%, 50% { opacity: 1; transform: none } 80%, 100% { opacity: 0; transform: translateY(90%) } }
+  @keyframes k-slideout { 0%, 50% { opacity: 1; transform: none } 80%, 100% { opacity: 0; transform: translateX(80%) } }
+  @keyframes k-zoomout { 0%, 50% { opacity: 1; transform: none } 80%, 100% { opacity: 0; transform: scale(.2) } }
+  @keyframes k-blurout { 0%, 50% { opacity: 1; filter: none } 80%, 100% { opacity: 0; filter: blur(10px) } }
+  @keyframes k-slamout { 0%, 50% { opacity: 1; transform: none } 74%, 100% { opacity: 0; transform: scale(2.6) } }
+  @keyframes k-lettersout { 0%, 48% { opacity: 1; transform: none } 66%, 100% { opacity: 0; transform: translateY(-110%) } }
+  @keyframes k-wordsout { 0%, 50% { opacity: 1 } 51%, 100% { opacity: 0 } }
+  @keyframes k-pulse { 0%, 100% { transform: scale(1) } 50% { transform: scale(1.1) } }
+  @keyframes k-float { 0%, 100% { transform: translateY(-7%) } 50% { transform: translateY(7%) } }
+  @keyframes k-glow { 0%, 100% { text-shadow: 0 0 0 rgba(167,139,250,0) } 50% { text-shadow: 0 0 14px #a78bfa, 0 0 26px #8b5cf6 } }
+  @keyframes k-breathe { 0%, 100% { opacity: .55; transform: scale(.97) } 50% { opacity: 1; transform: scale(1) } }
+  @keyframes k-shake { 0%, 100% { transform: none } 25% { transform: translate(-2px, 1px) rotate(-1deg) } 75% { transform: translate(2px, -1px) rotate(1deg) } }
+  @keyframes k-wave { 0%, 100% { transform: none } 30% { transform: translateY(-28%) } }
+  @keyframes k-flicker { 0% { opacity: 1 } 8% { opacity: .2 } 11% { opacity: 1 } 40% { opacity: 1 } 43% { opacity: .35 } 46%, 100% { opacity: 1 } }
+  @keyframes k-wiggle { 0%, 100% { transform: rotate(0) } 25% { transform: rotate(-6deg) } 75% { transform: rotate(6deg) } }
+  @keyframes k-grow { 0% { transform: scaleY(0) } 22%, 88% { transform: none; opacity: 1 } 100% { opacity: 0 } }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Text animation + তৈরি Title: তিনটে মক</h1>
+  <p class="lead">সব মক Mock B লেআউটের ওপর বানানো (বাঁয়ে রেল আর inspector, ডানে ছবি)। টাইলের ওপর মাউস রাখলে অ্যানিমেশনটা চলে। নাম আর ধরনগুলো MotionCaption থেকে নেওয়া, আসলে ওখানে 147টা অ্যানিমেশন আর প্রায় 60টা super আছে, মকে তার একটা নমুনা দেখানো হয়েছে।</p>
+  <div class="sum">
+    <div><b>5 <s>→</s> 30+</b><span>ঢোকার অ্যানিমেশন (এখন None, Fade, Pop, Slide, Typewriter)</span></div>
+    <div><b>1 <s>→</s> 8+</b><span>বেরোনোর অ্যানিমেশন (এখন শুধু Fade)</span></div>
+    <div><b>0 <s>→</s> 8+</b><span>চলতেই থাকে (Loop): Pulse, Float, Wave, Glow…</span></div>
+    <div><b>0 <s>→</s> 16+</b><span>তৈরি Title: Lower third, Name tag, Chapter, Subscribe, Big stat…</span></div>
+  </div>
+
+  <!-- ================= MOCK A ================= -->
+  <h2>Mock A <em>Text পেজে দুটো ট্যাব: Ready-made | Animation</em></h2>
+  <p class="sub">রেল আগের মতোই থাকে। Text পেজের ওপরে দুটো ট্যাব: একটায় তৈরি Title বেছে বসানো, অন্যটায় বাছা লেখার In / Out / Loop।</p>
+  <div class="scroller"><div class="win" id="mockA"></div></div>
+  <ul class="notes">
+    <li><b>Ready-made:</b> দলের chip (Titles, Names, Lower thirds, Social, Info, Quotes, News) আর খোঁজার ঘর। টাইলে ক্লিক করলে playhead-এ T1-এ বসে যায়, লেখা তখনই বদলানো যায়।</li>
+    <li><b>Animation:</b> In / Out / Loop তিনটে ভাগ। পরিবার: Basic, Cinematic, Social, Letters, Elegant। নিচে Length স্লাইডার।</li>
+    <li>T1 ক্লিপের দুই মাথায় তির্যক ছায়া দেখায় In আর Out কতক্ষণ ধরে চলবে।</li>
+    <li><b>ভালো দিক:</b> একটাই পেজ, রেলে নতুন কিছু আসে না। <b>খারাপ দিক:</b> লেখা বদলাতে আর অ্যানিমেশন বাছতে ট্যাব বারবার বদলাতে হয়।</li>
+  </ul>
+
+  <!-- ================= MOCK B ================= -->
+  <h2>Mock B <em>রেলে নতুন "Titles" পেজ, Text পেজে In · Loop · Out তিনটে ঘর</em></h2>
+  <p class="sub">তৈরি Title-এর জন্য রেলে নিজের আইকন। Text পেজ বাছা লেখার জন্যই: লেখা, লুক, আর অ্যানিমেশনের তিনটে ঘর; একটা ঘরে ক্লিক করলে নিচে তার তালিকা খোলে।</p>
+  <div class="scroller"><div class="win" id="mockB"></div></div>
+  <ul class="notes">
+    <li>রেলে <b>Titles</b> (Text-এর ঠিক নিচে)। বড় টাইল, দল ধরে ভাগ করা। ক্লিক করলে বসে যায়, টেনে টাইমলাইনেও ফেলা যায়।</li>
+    <li>Text পেজে <b>Animation</b> কার্ডে তিনটে ঘর পাশাপাশি: <b>In</b>, <b>Loop</b>, <b>Out</b>। প্রতিটা ঘর নিজের অ্যানিমেশনটা চালিয়ে দেখায়, সঙ্গে কত সেকেন্ড।</li>
+    <li>"সব লেখায় লাগাও" বোতাম: একই অ্যানিমেশন T1-এর সব লেখায়।</li>
+    <li><b>ভালো দিক:</b> লেখা আর তার অ্যানিমেশন একই জায়গায়, কী লাগানো আছে এক নজরে দেখা যায়। <b>খারাপ দিক:</b> রেলে আরেকটা আইকন।</li>
+  </ul>
+
+  <!-- ================= MOCK C ================= -->
+  <h2>Mock C <em>ছোট তালিকা, মাউস রাখলে আসল ছবিতেই চলে</em></h2>
+  <p class="sub">টাইলের বদলে এক লাইনের তালিকা, তাই অনেক বেশি অ্যানিমেশন একসঙ্গে দেখা যায়। নামের ওপর মাউস রাখলে ডানের ছবিতে আপনার নিজের লেখাটাই সেই অ্যানিমেশনে চলে (CapCut যেমন করে)। T1 ক্লিপের মাথা টেনে In / Out-এর সময়।</p>
+  <div class="scroller"><div class="win" id="mockC"></div></div>
+  <ul class="notes">
+    <li>তালিকার নামের ওপর মাউস রাখুন: ছবির বাঁ কোণে "Preview: …" লেখা আসে, আর ছবির লেখাটা সেভাবেই চলে। ক্লিক করলে লাগে।</li>
+    <li>Titles-ও একই তালিকা, ছোট ছবি সহ; মাউস রাখলে ছবিতে বসিয়ে দেখায়।</li>
+    <li>T1 ক্লিপের দুই মাথায় সাদা হ্যান্ডেল: টানলে In বা Out লম্বা বা ছোট হয়।</li>
+    <li><b>ভালো দিক:</b> নিজের ভিডিওতেই দেখে বাছা, এক স্ক্রিনে প্রায় 30টা নাম। <b>খারাপ দিক:</b> নাম না পড়ে চোখে দেখে বাছা টাইলের চেয়ে কঠিন।</li>
+  </ul>
+</div>
+
+<script>
+const ICON = {
+  captions: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M14 15h3M7 11h2M12 11h5"/>',
+  style: '<circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.7 1.7-1.7h2c3 0 5.5-2.5 5.5-5.6C22 6 17.5 2 12 2z"/>',
+  text: '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
+  titles: '<rect x="3" y="3" width="18" height="7" rx="1"/><rect x="3" y="14" width="9" height="7" rx="1"/><rect x="16" y="14" width="5" height="7" rx="1"/>',
+  mix: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  frame: '<path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  motion: '<path d="M5 12h10M5 7h6M5 17h8"/><path d="m16 8 4 4-4 4"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  play: '<path d="M7 4l13 8-13 8z" fill="currentColor"/>',
+};
+const ic = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24">${ICON[n]}</svg>`;
+const PIN = '<svg viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>';
+const BELL = '<svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>';
+const THUMB = '<svg viewBox="0 0 24 24"><path d="M7 10v11M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.4 22H7V10l4-8a3 3 0 0 1 4 3.9z"/></svg>';
+const SHARE = '<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>';
+const BULB = '<svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/></svg>';
+
+const ANIMS = {
+  in: [
+    { fam: 'Basic', items: [['none', 'None'], ['fade', 'Fade'], ['pop', 'Pop'], ['rise', 'Rise'], ['slide', 'Slide in'], ['type', 'Typewriter', 'L'], ['drop', 'Drop in']] },
+    { fam: 'Cinematic', items: [['punch', 'Punch in'], ['slam', 'Trailer slam'], ['blurrise', 'Blur rise'], ['wide', 'Wide reveal'], ['zoomthru', 'Zoom through'], ['rack', 'Rack focus']] },
+    { fam: 'Social', items: [['bounce', 'Bounce'], ['shakein', 'Shake in'], ['flash', 'Flash'], ['stamp', 'Stamp'], ['swipe', 'Swipe']] },
+    { fam: 'Letters', items: [['cascade', 'Letter cascade', 'L'], ['lrise', 'Letter rise', 'L'], ['lzoom', 'Letter zoom', 'L'], ['words', 'Word by word', 'W']] },
+    { fam: 'Elegant', items: [['longfade', 'Long fade'], ['swing', 'Soft swing'], ['drift', 'Title drift'], ['mask', 'Mask rise']] },
+  ],
+  out: [
+    { fam: 'Basic', items: [['none', 'None'], ['fadeout', 'Fade'], ['dropout', 'Drop away'], ['slideout', 'Slide out'], ['zoomout', 'Zoom out']] },
+    { fam: 'Cinematic', items: [['blurout', 'Blur out'], ['slamout', 'Punch out']] },
+    { fam: 'Letters', items: [['lettersout', 'Letters away', 'L'], ['wordsout', 'Word by word', 'W']] },
+  ],
+  loop: [
+    { fam: 'Gentle', items: [['none', 'None'], ['pulse', 'Pulse'], ['float', 'Float'], ['glow', 'Glow'], ['breathe', 'Breathe']] },
+    { fam: 'Lively', items: [['shake', 'Shake'], ['wave', 'Wave', 'L'], ['flicker', 'Flicker'], ['wiggle', 'Wiggle']] },
+  ],
+};
+const seg = new Intl.Segmenter('hi', { granularity: 'grapheme' });
+const split = (text, how) => {
+  if (how === 'L') return [...seg.segment(text)].map((s, i) => `<i style="--i:${i}">${s.segment === ' ' ? '&nbsp;' : s.segment}</i>`).join('');
+  if (how === 'W') return text.split(' ').map((w, i) => `<i style="--i:${i}">${w}</i>`).join(' ');
+  return text;
+};
+const animText = (id, how, text) => (id === 'none' ? `<span class="none">⊘</span>` : `<span class="t a-${id}">${split(text, how)}</span>`);
+const tile = ([id, name, how], on, sample = 'Title') =>
+  `<button class="tile${on ? ' on go' : ''}" data-anim="${id}" data-how="${how || ''}" title="${name}"><span class="stage">${animText(id, how, how === 'W' ? 'Hi there' : sample)}</span><span class="nm">${name}</span></button>`;
+
+/* ready-made titles (MotionCaption supers) */
+const TITLES = [
+  { g: 'Lower thirds', n: 'Lower third', h: (a = 'अमित वर्मा', b = 'Founder, Studio Nine') => `<div class="tpl lt"><span class="bar"></span><span class="box"><span class="a">${a}</span><span class="b">${b}</span></span></div>` },
+  { g: 'Names', n: 'Name tag', h: () => `<div class="tpl ntag"><small>●</small>अमित वर्मा</div>` },
+  { g: 'Titles', n: 'Big title', h: () => `<div class="tpl big">नई शुरुआत<u></u></div>` },
+  { g: 'Titles', n: 'Chapter', h: () => `<div class="tpl chap"><small style="--i:0">CHAPTER 2</small><span style="--i:1">पहला कदम</span></div>` },
+  { g: 'Quotes', n: 'Quote', h: () => `<div class="tpl quote"><q style="--i:0"></q><span style="--i:1">मेहनत कभी बेकार नहीं जाती</span></div>` },
+  { g: 'Info', n: 'Location', h: () => `<div class="tpl loc">${PIN}<span>जयपुर, राजस्थान</span></div>` },
+  { g: 'News', n: 'Breaking', h: () => `<div class="tpl brk"><b>BREAKING</b><span>आज की बड़ी खबर</span></div>` },
+  { g: 'Social', n: 'Subscribe', h: () => `<div class="tpl sub2"><b>SUBSCRIBE</b>${BELL}</div>` },
+  { g: 'Social', n: 'Like & share', h: () => `<div class="tpl like"><span style="--i:0">${THUMB}</span><span style="--i:1">${SHARE}</span></div>` },
+  { g: 'Social', n: 'Hook', h: () => `<div class="tpl hook"><span>ये गलती मत करना!</span></div>` },
+  { g: 'Info', n: 'Keyword', h: () => `<div class="tpl kw">सबसे ज़रूरी है <mark>धैर्य</mark></div>` },
+  { g: 'Info', n: 'Big stat', h: () => `<div class="tpl stat"><b style="--i:0">87%</b><span style="--i:1">लोग यह नहीं जानते</span></div>` },
+  { g: 'Info', n: 'Step', h: () => `<div class="tpl step"><b style="--i:0">1</b><span style="--i:1">सही शुरुआत</span></div>` },
+  { g: 'Info', n: 'Tip', h: () => `<div class="tpl tipt">${BULB}<span>छोटी सी सलाह</span></div>` },
+  { g: 'Info', n: 'Price', h: () => `<div class="tpl price">₹499<small>सिर्फ आज</small></div>` },
+  { g: 'Info', n: 'Date line', h: () => `<div class="tpl date">12 MARCH 2026</div>` },
+];
+const GROUPS = ['All', 'Titles', 'Names', 'Lower thirds', 'Social', 'Info', 'Quotes', 'News'];
+const ttile = (t, on) => `<button class="tile ttile${on ? ' on go' : ''}" data-title="${t.n}"><span class="stage">${t.h()}</span><span class="nm">${t.n}<span class="grp">${t.g}</span></span></button>`;
+
+/* shared chrome */
+const rail = (tabs, on) => `<nav class="rail">${tabs.map(([id, label, isNew]) => `<button class="${id === on ? 'on' : ''}" data-rail="${id}" title="${label}">${ic(id)}${isNew ? '<span class="new"></span>' : ''}</button>`).join('')}</nav>`;
+const waveBars = () => { let s = ''; for (let x = 4; x < 1100; x += 4) { const h = 4 + Math.abs(Math.sin(x / 23) * Math.cos(x / 61)) * 18 * (x % 220 < 30 ? .2 : 1); s += `<b style="left:${x}px;height:${h.toFixed(1)}px"></b>`; } return s; };
+const timeline = (opts = {}) => `
+  <section class="panel tl">
+    <div class="tlbar"><span>1×</span><span class="mid"><span>⏮</span><span class="play">${ic('play', 'i s')}</span><span>⏭</span><span class="tc">00:00:14:08</span><span style="color:var(--faint)">/ 03:42:00</span></span><span>T1 · ${opts.count || 4} texts</span></div>
+    <div class="lanes">
+      <div class="ph"></div>
+      <div class="lane"><span class="hd">T1</span><div class="tr">
+        <div class="clip txt" style="left:60px;width:150px"><span class="rin" style="width:22px"></span><span class="rout" style="width:16px"></span><span class="lbl2">नई शुरुआत</span></div>
+        <div class="clip txt on" style="left:262px;width:${opts.wide ? 230 : 200}px"><span class="rin" style="width:${opts.inW || 34}px"></span><span class="rout" style="width:${opts.outW || 22}px"></span><span class="lbl2">${opts.label || 'Lower third · अमित वर्मा'}</span>${opts.handles ? `<span class="hdl" style="left:${(opts.inW || 34) - 5}px"></span><span class="hdl" style="right:${(opts.outW || 22) - 5}px"></span>` : ''}</div>
+        <div class="clip txt" style="left:610px;width:120px"><span class="rin" style="width:14px"></span><span class="lbl2">Subscribe</span></div>
+        <div class="clip txt" style="left:880px;width:160px"><span class="rin" style="width:20px"></span><span class="rout" style="width:20px"></span><span class="lbl2">87% · Big stat</span></div>
+      </div></div>
+      <div class="lane"><span class="hd">V1</span><div class="tr"><div class="film"></div></div></div>
+      <div class="lane"><span class="hd">ST1</span><div class="tr">${[[20, 120], [150, 160], [320, 110], [440, 190], [640, 130], [780, 150], [940, 120]].map(([l, w]) => `<div class="clip cap" style="left:${l}px;width:${w}px">यह लाइन…</div>`).join('')}</div></div>
+      <div class="lane"><span class="hd">A1</span><div class="tr"><div class="wave">${waveBars()}</div></div></div>
+    </div>
+  </section>`;
+const program = (overlay, opts = {}) => `
+  <section class="panel prog" data-prog>
+    <div class="pic"><img src="mock-assets/review-video-demo.webp" alt="" /><div class="ov-wrap go" data-ov style="position:absolute;inset:0">${overlay}</div></div>
+    <div class="hovertag" data-tag></div>
+    <div class="chipsbar"><span class="v">16:9</span><span>Fit</span><span>CC</span><span>⤢</span></div>
+  </section>`;
+const shell = (railOn, insp, overlay, tl, railTabs) => `
+  <div class="titlebar">Video edit <span class="dim">Hindi dub · 3:42</span><span class="exp">Export</span></div>
+  <div class="body">${rail(railTabs, railOn)}<div class="main"><div class="top">${insp}${program(overlay)}</div>${tl}</div></div>`;
+const head = (icon, label, hint) => `<div class="ihead"><span class="ico">${ic(icon, 'i s')}</span><b>${label}</b><span class="hint">${hint}</span></div>`;
+const RAIL5 = [['captions', 'Captions'], ['style', 'Style'], ['text', 'Text'], ['mix', 'Mix'], ['frame', 'Frame']];
+const RAIL6 = [['captions', 'Captions'], ['style', 'Style'], ['text', 'Text'], ['titles', 'Titles: ready-made', 1], ['mix', 'Mix'], ['frame', 'Frame']];
+
+/* hover = play */
+document.addEventListener('mouseover', (e) => { const t = e.target.closest('.tile,.slot'); if (t) t.classList.add('go'); });
+document.addEventListener('mouseout', (e) => { const t = e.target.closest('.tile,.slot'); if (t && !t.classList.contains('on') && !t.contains(e.relatedTarget)) t.classList.remove('go'); });
+const restart = (el) => { el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); };
+
+/* ---------------- Mock A ---------------- */
+const A = { tab: 'ready', kind: 'in', fam: 'All', group: 'All', anim: { in: 'rise', out: 'fadeout', loop: 'none' }, title: 'Lower third' };
+const animGrid = (state, sample) => {
+  const fams = ANIMS[state.kind];
+  const show = state.fam === 'All' ? fams : fams.filter((f) => f.fam === state.fam);
+  return show.map((f) => `<div class="lbl">${f.fam}<i></i></div><div class="grid g4">${f.items.map((it) => tile(it, state.anim[state.kind] === it[0], sample)).join('')}</div>`).join('');
+};
+function renderA() {
+  const insp = `<aside class="panel insp">${head('text', 'Text', 'Ready-made titles and how the picked text moves')}
+    <div class="ibody">
+      <div class="seg"><button data-a-tab="ready" class="${A.tab === 'ready' ? 'on' : ''}">Ready-made</button><button data-a-tab="anim" class="${A.tab === 'anim' ? 'on' : ''}">Animation</button></div>
+      ${A.tab === 'ready' ? `
+        <div class="search">${ic('search', 'i s')}<span>Find a title</span></div>
+        <div class="chips">${GROUPS.map((g) => `<button data-a-group="${g}" class="${A.group === g ? 'on' : ''}">${g}</button>`).join('')}</div>
+        <div class="grid g2">${TITLES.filter((t) => A.group === 'All' || t.g === A.group).map((t) => ttile(t, t.n === A.title)).join('')}</div>`
+      : `
+        <div style="margin-top:12px" class="seg">${[['in', 'In'], ['out', 'Out'], ['loop', 'Loop']].map(([k, l]) => `<button data-a-kind="${k}" class="${A.kind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <div class="chips">${['All', ...ANIMS[A.kind].map((f) => f.fam)].map((f) => `<button data-a-fam="${f}" class="${A.fam === f ? 'on' : ''}">${f}</button>`).join('')}</div>
+        <div class="row" style="margin-top:4px">Length<span class="rng" style="--w:30%"></span><span class="num">0.6 s</span></div>
+        ${animGrid(A, 'Title')}`}
+    </div></aside>`;
+  const t = TITLES.find((x) => x.n === A.title) || TITLES[0];
+  document.getElementById('mockA').innerHTML = shell('text', insp, t.h(), timeline({ label: `${t.n}`, inW: A.anim.in === 'none' ? 0 : 34 }), RAIL5);
+}
+document.getElementById('mockA').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.aTab) A.tab = b.dataset.aTab;
+  else if (b.dataset.aGroup) A.group = b.dataset.aGroup;
+  else if (b.dataset.aKind) { A.kind = b.dataset.aKind; A.fam = 'All'; }
+  else if (b.dataset.aFam) A.fam = b.dataset.aFam;
+  else if (b.dataset.anim) A.anim[A.kind] = b.dataset.anim;
+  else if (b.dataset.title) A.title = b.dataset.title;
+  else return;
+  renderA();
+});
+renderA();
+
+/* ---------------- Mock B ---------------- */
+const B = { page: 'text', slot: 'in', fam: 'All', anim: { in: 'blurrise', loop: 'none', out: 'fadeout' }, group: 'All' };
+const findAnim = (kind, id) => { for (const f of ANIMS[kind]) for (const it of f.items) if (it[0] === id) return it; return ['none', 'None']; };
+function renderB() {
+  let insp;
+  if (B.page === 'titles') {
+    const groups = GROUPS.slice(1).filter((g) => B.group === 'All' || g === B.group);
+    insp = `<aside class="panel insp">${head('titles', 'Titles', 'Ready-made: click to add at the playhead, or drag onto the timeline')}
+      <div class="ibody">
+        <div class="search" style="margin-top:0">${ic('search', 'i s')}<span>Find a title</span></div>
+        <div class="chips">${GROUPS.map((g) => `<button data-b-group="${g}" class="${B.group === g ? 'on' : ''}">${g}</button>`).join('')}</div>
+        ${groups.map((g) => { const list = TITLES.filter((t) => t.g === g); return list.length ? `<div class="lbl">${g}<i></i></div><div class="grid g2">${list.map((t) => ttile(t, t.n === 'Lower third')).join('')}</div>` : ''; }).join('')}
+      </div></aside>`;
+  } else {
+    const slot = (k, label, sec) => { const it = findAnim(k, B.anim[k]); return `<button class="slot${B.slot === k ? ' on' : ''} go" data-b-slot="${k}"><span class="stage"><span class="k">${label}</span>${animText(it[0], it[2], 'Title')}</span><span class="nm"><span>${it[1]}</span><span>${it[0] === 'none' ? '' : sec}</span></span></button>`; };
+    const kind = B.slot;
+    insp = `<aside class="panel insp">${head('text', 'Text', 'The picked text: words, look and how it moves')}
+      <div class="ibody">
+        <div class="card"><div class="ch">Words<span class="val">Lower third</span></div><div class="cb"><div class="field">अमित वर्मा</div><div class="field" style="margin-top:6px;font-size:12.5px;color:#fdba74">Founder, Studio Nine</div></div></div>
+        <div class="card"><div class="ch">${ic('motion', 'i s')} Animation<span class="val">click a box to change it</span></div><div class="cb">
+          <div class="slots">${slot('in', 'In', '0.6 s')}${slot('loop', 'Loop', '')}${slot('out', 'Out', '0.4 s')}</div>
+          <div class="chips" style="margin-top:12px">${['All', ...ANIMS[kind].map((f) => f.fam)].map((f) => `<button data-b-fam="${f}" class="${B.fam === f ? 'on' : ''}">${f}</button>`).join('')}</div>
+          ${kind !== 'loop' ? `<div class="row" style="margin-top:0">${kind === 'in' ? 'In' : 'Out'} length<span class="rng" style="--w:${kind === 'in' ? 34 : 22}%"></span><span class="num">${kind === 'in' ? '0.6 s' : '0.4 s'}</span></div>` : `<div class="row" style="margin-top:0">Speed<span class="rng" style="--w:50%"></span><span class="num">1×</span></div>`}
+          ${animGrid({ kind, fam: B.fam, anim: B.anim }, 'Title')}
+          <div class="apply"><button class="btn">${ic('copy', 'i s')} Use on all texts</button><button class="btn">Play it</button></div>
+        </div></div>
+        <div class="card"><div class="ch">Look<span class="val">Plain · Nirmala UI · 48</span></div></div>
+      </div></aside>`;
+  }
+  const t = TITLES[0];
+  const it = findAnim('in', B.anim.in);
+  const ov = B.page === 'titles' ? t.h() : `<div class="tpl lt selbox" style="animation:none"><span class="bar" style="animation:none"></span><span class="box" style="animation:none"><span class="a"><span class="t a-${it[0]}" style="display:inline-block">${split('अमित वर्मा', it[2])}</span></span><span class="b">Founder, Studio Nine</span></span></div>`;
+  document.getElementById('mockB').innerHTML = shell(B.page, insp, ov, timeline({ inW: B.anim.in === 'none' ? 0 : 34, outW: B.anim.out === 'none' ? 0 : 22 }), RAIL6);
+}
+document.getElementById('mockB').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.rail) { if (b.dataset.rail === 'text' || b.dataset.rail === 'titles') B.page = b.dataset.rail; else return; }
+  else if (b.dataset.bSlot) { B.slot = b.dataset.bSlot; B.fam = 'All'; }
+  else if (b.dataset.bFam) B.fam = b.dataset.bFam;
+  else if (b.dataset.bGroup) B.group = b.dataset.bGroup;
+  else if (b.dataset.anim) B.anim[B.slot] = b.dataset.anim;
+  else if (b.dataset.title) { B.page = 'text'; }
+  else return;
+  renderB();
+});
+renderB();
+
+/* ---------------- Mock C ---------------- */
+const C = { tab: 'anim', kind: 'in', anim: { in: 'slam', out: 'fadeout', loop: 'none' } };
+const SAMPLE_C = 'नमस्ते दोस्तों';
+const progText = (id, how) => `<div class="tpl" style="left:0;right:0;top:36%;text-align:center;font-size:44px;font-weight:900;text-shadow:0 3px 14px rgba(0,0,0,.7)"><span class="${id === 'none' ? '' : 't a-' + id}" style="display:inline-block">${split(SAMPLE_C, how)}</span></div>`;
+function renderC() {
+  let body;
+  if (C.tab === 'anim') {
+    body = `
+      <div style="margin-top:12px" class="seg">${[['in', 'In'], ['out', 'Out'], ['loop', 'Loop']].map(([k, l]) => `<button data-c-kind="${k}" class="${C.kind === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${ANIMS[C.kind].map((f) => `<div class="lbl">${f.fam}<i></i></div><div class="cols2">${f.items.map(([id, name, how]) => `<button class="lrow${C.anim[C.kind] === id ? ' on' : ''}" data-c-anim="${id}" data-how="${how || ''}" data-name="${name}"><span class="glyph"><i></i></span>${name}${how === 'L' ? '<span class="sec">letters</span>' : how === 'W' ? '<span class="sec">words</span>' : ''}</button>`).join('')}</div>`).join('')}
+      <div class="tip">${ic('play', 'i s')} Point at a name to see it on your own text in the picture; click to use it.</div>`;
+  } else {
+    body = `<div class="search">${ic('search', 'i s')}<span>Find a title</span></div>
+      ${GROUPS.slice(1).map((g) => { const list = TITLES.filter((t) => t.g === g); return list.length ? `<div class="lbl">${g}<i></i></div>${list.map((t) => `<button class="lrow" data-c-title="${t.n}"><span class="thumb">${t.h()}</span>${t.n}<span class="sec">${g}</span></button>`).join('')}` : ''; }).join('')}`;
+  }
+  const insp = `<aside class="panel insp">${head('text', 'Text', 'Point at a name to try it on the picture')}
+    <div class="ibody"><div class="seg"><button data-c-tab="anim" class="${C.tab === 'anim' ? 'on' : ''}">Animation</button><button data-c-tab="titles" class="${C.tab === 'titles' ? 'on' : ''}">Ready-made</button></div>${body}</div></aside>`;
+  const cur = findAnim(C.kind, C.anim[C.kind]);
+  document.getElementById('mockC').innerHTML = shell('text', insp, progText(cur[0], cur[2]), timeline({ label: 'नमस्ते दोस्तों · Trailer slam', handles: true, inW: 44, outW: 28, wide: true }), RAIL5);
+}
+const mc = document.getElementById('mockC');
+mc.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.cTab) C.tab = b.dataset.cTab;
+  else if (b.dataset.cKind) C.kind = b.dataset.cKind;
+  else if (b.dataset.cAnim) C.anim[C.kind] = b.dataset.cAnim;
+  else return;
+  renderC();
+});
+mc.addEventListener('mouseover', (e) => {
+  const r = e.target.closest('.lrow');
+  const ov = mc.querySelector('[data-ov]'); const tag = mc.querySelector('[data-tag]');
+  if (!r) {
+    // Off the list: the picture goes back to the text's own animation.
+    if (tag.classList.contains('show')) { const cur = findAnim(C.kind, C.anim[C.kind]); ov.innerHTML = progText(cur[0], cur[2]); tag.classList.remove('show'); }
+    return;
+  }
+  if (r.contains(e.relatedTarget)) return;
+  if (r.dataset.cAnim) { ov.innerHTML = progText(r.dataset.cAnim, r.dataset.how); tag.textContent = `Preview: ${r.dataset.name}`; }
+  else if (r.dataset.cTitle) { ov.innerHTML = TITLES.find((t) => t.n === r.dataset.cTitle).h(); tag.textContent = `Preview: ${r.dataset.cTitle}`; }
+  tag.classList.add('show'); restart(ov);
+});
+renderC();
+</script>
+</body>
+</html>

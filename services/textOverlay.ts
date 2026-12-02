@@ -1,18 +1,70 @@
 /*
  * Video edit's own text over the picture (titles, names, a word that matters):
- * each a block of text with an effect, a place and its own coming in and
- * going. The preview and the MP4 draw it with drawTextItem, so both show the
- * same. Indian scripts are shaped by the browser, and a typewriter never
- * breaks a conjunct: it types whole letters (graphemes).
+ * each a block of text with an effect, a place and its own coming in, moving
+ * while it shows (a loop) and going. A text can also be a ready-made title
+ * (a lower third, a name tag, a big stat): the same text and timing, drawn as
+ * that title's shapes. The preview and the MP4 draw it with drawTextItem, so
+ * both show the same. Indian scripts are shaped by the browser, and letter by
+ * letter motion never breaks a conjunct: it moves whole letters (graphemes).
  */
 
 export type TextEffect = 'plain' | 'gold' | 'neon' | 'outline' | 'shadow' | 'box' | 'glow' | 'extrude';
-export type TextIn = 'none' | 'fade' | 'pop' | 'slide' | 'typewriter';
-export type TextOut = 'none' | 'fade';
+export type TextIn =
+  | 'none'
+  | 'fade'
+  | 'pop'
+  | 'slide'
+  | 'slideleft'
+  | 'drop'
+  | 'typewriter'
+  | 'punch'
+  | 'slam'
+  | 'blurrise'
+  | 'wide'
+  | 'zoomthru'
+  | 'rack'
+  | 'bounce'
+  | 'shakein'
+  | 'flash'
+  | 'stamp'
+  | 'swipe'
+  | 'cascade'
+  | 'lrise'
+  | 'lzoom'
+  | 'words'
+  | 'longfade'
+  | 'swing'
+  | 'drift'
+  | 'mask';
+export type TextOut = 'none' | 'fade' | 'dropout' | 'slideout' | 'zoomout' | 'blurout' | 'punchout' | 'lettersout' | 'wordsout';
+export type TextLoop = 'none' | 'pulse' | 'float' | 'glow' | 'breathe' | 'shake' | 'wave' | 'flicker' | 'wiggle';
+export type TextTitle =
+  | 'none'
+  | 'lowerThird'
+  | 'cleanName'
+  | 'nameTag'
+  | 'bigTitle'
+  | 'chapter'
+  | 'quote'
+  | 'location'
+  | 'breaking'
+  | 'subscribe'
+  | 'likeShare'
+  | 'hook'
+  | 'keyword'
+  | 'bigStat'
+  | 'step'
+  | 'tip'
+  | 'price'
+  | 'dateLine';
 
 export interface TextItem {
   id: string;
   text: string;
+  /** A ready-made title's second line: a role, a label, a number. Unused on a plain text. */
+  sub: string;
+  /** 'none' for a plain text with an effect; else the ready-made title it is drawn as. */
+  title: TextTitle;
   /** On the dub's clock, in seconds. */
   start: number;
   end: number;
@@ -24,12 +76,25 @@ export interface TextItem {
   font: string;
   bold: boolean;
   color: string;
-  /** The effect's second colour: the glow, the box, the shadow, the depth. */
+  /** The effect's second colour (the glow, the box, the shadow, the depth), or a title's own colour. */
   accent: string;
   effect: TextEffect;
   animIn: TextIn;
   animOut: TextOut;
+  loop: TextLoop;
+  /** How long coming in takes. */
   animSeconds: number;
+  /** How long going takes. */
+  outSeconds: number;
+  /** The loop's speed: 1 as made, 2 twice as fast. */
+  loopSpeed: number;
+}
+
+/** What a text is doing at a moment: how far in (0 → 1), how far gone (0 → 1), and where in its loop (0 → 1). */
+export interface TextMotion {
+  inShare: number;
+  outShare: number;
+  loopPhase?: number;
 }
 
 export const TEXT_EFFECTS: { id: TextEffect; label: string; color: string; accent: string }[] = [
@@ -43,23 +108,125 @@ export const TEXT_EFFECTS: { id: TextEffect; label: string; color: string; accen
   { id: 'extrude', label: '3D', color: '#fef3c7', accent: '#92400e' },
 ];
 
-export const TEXT_INS: { id: TextIn; label: string }[] = [
-  { id: 'none', label: 'None' },
-  { id: 'fade', label: 'Fade' },
-  { id: 'pop', label: 'Pop' },
-  { id: 'slide', label: 'Slide up' },
-  { id: 'typewriter', label: 'Typewriter' },
+/** One motion on offer: its family (how the lists group it) and whether it moves letters or words one by one. */
+export interface TextMotionDef<T extends string> {
+  id: T;
+  label: string;
+  family: string;
+  by?: 'letters' | 'words';
+}
+
+export const TEXT_INS: TextMotionDef<TextIn>[] = [
+  { id: 'none', label: 'None', family: 'Basic' },
+  { id: 'fade', label: 'Fade', family: 'Basic' },
+  { id: 'pop', label: 'Pop', family: 'Basic' },
+  { id: 'slide', label: 'Rise', family: 'Basic' },
+  { id: 'slideleft', label: 'Slide in', family: 'Basic' },
+  { id: 'drop', label: 'Drop in', family: 'Basic' },
+  { id: 'punch', label: 'Punch in', family: 'Cinematic' },
+  { id: 'slam', label: 'Trailer slam', family: 'Cinematic' },
+  { id: 'blurrise', label: 'Blur rise', family: 'Cinematic' },
+  { id: 'wide', label: 'Wide reveal', family: 'Cinematic' },
+  { id: 'zoomthru', label: 'Zoom through', family: 'Cinematic' },
+  { id: 'rack', label: 'Rack focus', family: 'Cinematic' },
+  { id: 'bounce', label: 'Bounce', family: 'Social' },
+  { id: 'shakein', label: 'Shake in', family: 'Social' },
+  { id: 'flash', label: 'Flash', family: 'Social' },
+  { id: 'stamp', label: 'Stamp', family: 'Social' },
+  { id: 'swipe', label: 'Swipe', family: 'Social' },
+  { id: 'typewriter', label: 'Typewriter', family: 'Letters', by: 'letters' },
+  { id: 'cascade', label: 'Letter cascade', family: 'Letters', by: 'letters' },
+  { id: 'lrise', label: 'Letter rise', family: 'Letters', by: 'letters' },
+  { id: 'lzoom', label: 'Letter zoom', family: 'Letters', by: 'letters' },
+  { id: 'words', label: 'Word by word', family: 'Letters', by: 'words' },
+  { id: 'longfade', label: 'Long fade', family: 'Elegant' },
+  { id: 'swing', label: 'Soft swing', family: 'Elegant' },
+  { id: 'drift', label: 'Title drift', family: 'Elegant' },
+  { id: 'mask', label: 'Mask rise', family: 'Elegant' },
+];
+
+export const TEXT_OUTS: TextMotionDef<TextOut>[] = [
+  { id: 'none', label: 'At once', family: 'Basic' },
+  { id: 'fade', label: 'Fade', family: 'Basic' },
+  { id: 'dropout', label: 'Drop away', family: 'Basic' },
+  { id: 'slideout', label: 'Slide out', family: 'Basic' },
+  { id: 'zoomout', label: 'Zoom out', family: 'Basic' },
+  { id: 'blurout', label: 'Blur out', family: 'Cinematic' },
+  { id: 'punchout', label: 'Punch out', family: 'Cinematic' },
+  { id: 'lettersout', label: 'Letters away', family: 'Letters', by: 'letters' },
+  { id: 'wordsout', label: 'Word by word', family: 'Letters', by: 'words' },
+];
+
+export const TEXT_LOOPS: TextMotionDef<TextLoop>[] = [
+  { id: 'none', label: 'None', family: 'Gentle' },
+  { id: 'pulse', label: 'Pulse', family: 'Gentle' },
+  { id: 'float', label: 'Float', family: 'Gentle' },
+  { id: 'glow', label: 'Glow', family: 'Gentle' },
+  { id: 'breathe', label: 'Breathe', family: 'Gentle' },
+  { id: 'shake', label: 'Shake', family: 'Lively' },
+  { id: 'wave', label: 'Wave', family: 'Lively', by: 'letters' },
+  { id: 'flicker', label: 'Flicker', family: 'Lively' },
+  { id: 'wiggle', label: 'Wiggle', family: 'Lively' },
+];
+
+/** One turn of each loop, in seconds at speed 1. */
+export const LOOP_PERIOD: Record<TextLoop, number> = { none: 1, pulse: 1.3, float: 2, glow: 1.6, breathe: 2.6, shake: 0.5, wave: 1.2, flicker: 1.8, wiggle: 0.9 };
+
+export type TitleGroup = 'Titles' | 'Names' | 'Lower thirds' | 'Social' | 'Info' | 'Quotes' | 'News';
+
+/** A ready-made title and what a new one starts with. */
+export interface TextTitleDef {
+  id: Exclude<TextTitle, 'none'>;
+  label: string;
+  group: TitleGroup;
+  text: string;
+  sub: string;
+  /** What the second line is, for its box; '' when the title has none. */
+  subLabel: string;
+  color: string;
+  accent: string;
+  size: number;
+  x: number;
+  y: number;
+  animIn: TextIn;
+  animOut: TextOut;
+  loop?: TextLoop;
+}
+
+export const TITLE_GROUPS: TitleGroup[] = ['Titles', 'Names', 'Lower thirds', 'Social', 'Info', 'Quotes', 'News'];
+
+export const TEXT_TITLES: TextTitleDef[] = [
+  { id: 'bigTitle', label: 'Big title', group: 'Titles', text: 'A New Start', sub: '', subLabel: '', color: '#ffffff', accent: '#facc15', size: 11, x: 0.5, y: 0.42, animIn: 'punch', animOut: 'fade' },
+  { id: 'chapter', label: 'Chapter', group: 'Titles', text: 'The First Step', sub: 'CHAPTER 2', subLabel: 'Above it', color: '#ffffff', accent: '#a5b4fc', size: 8, x: 0.32, y: 0.4, animIn: 'drift', animOut: 'fade' },
+  { id: 'lowerThird', label: 'Lower third', group: 'Lower thirds', text: 'Your Name', sub: 'What you do', subLabel: 'Second line', color: '#ffffff', accent: '#f97316', size: 5.5, x: 0.26, y: 0.82, animIn: 'swipe', animOut: 'fade' },
+  { id: 'cleanName', label: 'Clean name', group: 'Names', text: 'Your Name', sub: 'What you do', subLabel: 'Second line', color: '#ffffff', accent: '#38bdf8', size: 5.5, x: 0.24, y: 0.8, animIn: 'blurrise', animOut: 'fade' },
+  { id: 'nameTag', label: 'Name tag', group: 'Names', text: 'Your Name', sub: '', subLabel: '', color: '#111111', accent: '#ffffff', size: 4.5, x: 0.2, y: 0.85, animIn: 'pop', animOut: 'fade' },
+  { id: 'quote', label: 'Quote', group: 'Quotes', text: 'Hard work is never wasted', sub: 'Your Name', subLabel: 'Who said it', color: '#ffffff', accent: '#f472b6', size: 6, x: 0.5, y: 0.42, animIn: 'longfade', animOut: 'fade' },
+  { id: 'location', label: 'Location', group: 'Info', text: 'Jaipur, Rajasthan', sub: '', subLabel: '', color: '#ffffff', accent: '#f87171', size: 4.5, x: 0.2, y: 0.12, animIn: 'slideleft', animOut: 'fade' },
+  { id: 'breaking', label: 'Breaking', group: 'News', text: 'Today’s big story', sub: 'BREAKING', subLabel: 'Label', color: '#111111', accent: '#dc2626', size: 5, x: 0.5, y: 0.87, animIn: 'swipe', animOut: 'fade' },
+  { id: 'subscribe', label: 'Subscribe', group: 'Social', text: 'SUBSCRIBE', sub: '', subLabel: '', color: '#ffffff', accent: '#ef4444', size: 5, x: 0.8, y: 0.84, animIn: 'pop', animOut: 'zoomout', loop: 'pulse' },
+  { id: 'likeShare', label: 'Like & share', group: 'Social', text: 'Like & share', sub: '', subLabel: '', color: '#ffffff', accent: '#2563eb', size: 4.5, x: 0.8, y: 0.84, animIn: 'bounce', animOut: 'fade' },
+  { id: 'hook', label: 'Hook', group: 'Social', text: 'Don’t make this mistake!', sub: '', subLabel: '', color: '#111111', accent: '#facc15', size: 7, x: 0.5, y: 0.2, animIn: 'slam', animOut: 'fade' },
+  { id: 'keyword', label: 'Keyword', group: 'Info', text: 'The key is', sub: 'patience', subLabel: 'The word in colour', color: '#ffffff', accent: '#4ade80', size: 7, x: 0.5, y: 0.78, animIn: 'pop', animOut: 'fade' },
+  { id: 'bigStat', label: 'Big stat', group: 'Info', text: '87%', sub: 'of people don’t know this', subLabel: 'Under it', color: '#cbd5e1', accent: '#38bdf8', size: 6, x: 0.26, y: 0.36, animIn: 'zoomthru', animOut: 'fade' },
+  { id: 'step', label: 'Step', group: 'Info', text: 'Start the right way', sub: '1', subLabel: 'Number', color: '#ffffff', accent: '#8b5cf6', size: 6, x: 0.3, y: 0.4, animIn: 'slideleft', animOut: 'fade' },
+  { id: 'tip', label: 'Tip', group: 'Info', text: 'A small tip', sub: '', subLabel: '', color: '#78350f', accent: '#fef3c7', size: 4.5, x: 0.22, y: 0.84, animIn: 'slide', animOut: 'fade' },
+  { id: 'price', label: 'Price', group: 'Info', text: '₹499', sub: 'Today only', subLabel: 'Under it', color: '#ffffff', accent: '#16a34a', size: 8, x: 0.8, y: 0.25, animIn: 'stamp', animOut: 'fade' },
+  { id: 'dateLine', label: 'Date line', group: 'Info', text: '12 MARCH 2026', sub: '', subLabel: '', color: '#e5e7eb', accent: '#22d3ee', size: 4, x: 0.18, y: 0.1, animIn: 'fade', animOut: 'fade' },
 ];
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const num = (v: unknown, lo: number, hi: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
+const makeId = () => `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** A new text at `at`, three seconds long (shorter near the end), a title near the top. */
-export const newTextItem = (at: number, total: number, id = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`): TextItem => {
+export const newTextItem = (at: number, total: number, id = makeId()): TextItem => {
   const start = Math.max(0, Math.min(at, Math.max(0, total - 0.5)));
   return {
     id,
     text: 'Your title',
+    sub: '',
+    title: 'none',
     start,
     end: Math.min(total > start ? total : start + 3, start + 3),
     x: 0.5,
@@ -72,22 +239,54 @@ export const newTextItem = (at: number, total: number, id = `t${Date.now().toStr
     effect: 'gold',
     animIn: 'pop',
     animOut: 'fade',
+    loop: 'none',
     animSeconds: 0.4,
+    outSeconds: 0.4,
+    loopSpeed: 1,
   };
 };
 
-/** Saved texts made whole: broken ones left out, every field in range. */
+/** A ready-made title at `at`, four seconds long, as the title starts. */
+export const newTitleItem = (def: TextTitleDef, at: number, total: number, id = makeId()): TextItem => {
+  const base = newTextItem(at, total, id);
+  return {
+    ...base,
+    end: Math.min(total > base.start ? total : base.start + 4, base.start + 4),
+    text: def.text,
+    sub: def.sub,
+    title: def.id,
+    x: def.x,
+    y: def.y,
+    size: def.size,
+    color: def.color,
+    accent: def.accent,
+    effect: 'plain',
+    animIn: def.animIn,
+    animOut: def.animOut,
+    loop: def.loop ?? 'none',
+    animSeconds: 0.6,
+    outSeconds: 0.4,
+  };
+};
+
+/** Saved texts made whole: broken ones left out, every field in range. Texts saved before loops and titles keep how they moved. */
 export const normalizeTextItems = (raw: unknown): TextItem[] => {
   if (!Array.isArray(raw)) return [];
   const effects = new Set(TEXT_EFFECTS.map((e) => e.id));
   const ins = new Set(TEXT_INS.map((e) => e.id));
+  const outs = new Set(TEXT_OUTS.map((e) => e.id));
+  const loops = new Set(TEXT_LOOPS.map((e) => e.id));
+  const titles = new Set<string>(TEXT_TITLES.map((e) => e.id));
   return raw
     .filter((r): r is Partial<TextItem> => Boolean(r) && typeof r === 'object' && typeof (r as TextItem).id === 'string')
     .map((r) => {
       const start = num(r.start, 0, 1e6, 0);
+      const animSeconds = num(r.animSeconds, 0.1, 1.5, 0.4);
       return {
         id: String(r.id),
         text: typeof r.text === 'string' ? r.text : '',
+        sub: typeof r.sub === 'string' ? r.sub : '',
+        title: titles.has(r.title as string) ? (r.title as TextTitle) : 'none',
         start,
         end: Math.max(start + 0.2, num(r.end, 0, 1e6, start + 3)),
         x: num(r.x, 0, 1, 0.5),
@@ -99,24 +298,40 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         accent: typeof r.accent === 'string' && HEX.test(r.accent) ? r.accent : '#000000',
         effect: effects.has(r.effect as TextEffect) ? (r.effect as TextEffect) : 'plain',
         animIn: ins.has(r.animIn as TextIn) ? (r.animIn as TextIn) : 'none',
-        animOut: (r.animOut === 'fade' ? 'fade' : 'none') as TextOut,
-        animSeconds: num(r.animSeconds, 0.1, 1.5, 0.4),
+        animOut: outs.has(r.animOut as TextOut) ? (r.animOut as TextOut) : 'none',
+        loop: loops.has(r.loop as TextLoop) ? (r.loop as TextLoop) : 'none',
+        animSeconds,
+        outSeconds: num(r.outSeconds, 0.1, 1.5, animSeconds),
+        loopSpeed: num(r.loopSpeed, 0.25, 3, 1),
       };
     })
     .sort((a, b) => a.start - b.start);
 };
 
-/** Where a text is in coming in (0 → 1) and going (0 → 1) at `t`; each takes animSeconds, at most half its length. */
-export const textMotion = (item: Pick<TextItem, 'start' | 'end' | 'animIn' | 'animOut' | 'animSeconds'>, t: number) => {
-  const d = Math.max(0.01, Math.min(item.animSeconds, (item.end - item.start) / 2));
-  const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+type Timing = Pick<TextItem, 'start' | 'end' | 'animIn' | 'animOut' | 'animSeconds'> & Partial<Pick<TextItem, 'outSeconds' | 'loop' | 'loopSpeed'>>;
+
+/** Where in its loop a text is at `t` (0 → 1), counted from when it starts showing; 0 with no loop. */
+export const loopPhaseAt = (item: Timing, t: number) => {
+  if (!item.loop || item.loop === 'none') return 0;
+  const turns = ((t - item.start) * (item.loopSpeed || 1)) / LOOP_PERIOD[item.loop];
+  return turns - Math.floor(turns);
+};
+
+/** Where a text is at `t`: coming in over animSeconds, going over outSeconds (each at most half its length), and in its loop. */
+export const textMotion = (item: Timing, t: number): Required<TextMotion> => {
+  const half = (item.end - item.start) / 2;
+  const din = Math.max(0.01, Math.min(item.animSeconds, half));
+  const dout = Math.max(0.01, Math.min(item.outSeconds ?? item.animSeconds, half));
   return {
-    inShare: item.animIn === 'none' ? 1 : clamp01((t - item.start) / d),
-    outShare: item.animOut === 'fade' ? clamp01((t - (item.end - d)) / d) : 0,
+    inShare: item.animIn === 'none' ? 1 : clamp01((t - item.start) / din),
+    outShare: item.animOut === 'none' ? 0 : clamp01((t - (item.end - dout)) / dout),
+    loopPhase: loopPhaseAt(item, t),
   };
 };
 
-/** Whole letters, so a typewriter never splits a conjunct or a vowel sign from its letter. */
+/** Whole letters, so motion never splits a conjunct or a vowel sign from its letter. */
 export const graphemes = (text: string): string[] => {
   const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment: (s: string) => Iterable<{ segment: string }> } }).Segmenter;
   if (Seg) return [...new Seg(undefined, { granularity: 'grapheme' }).segment(text)].map((s) => s.segment);
@@ -126,14 +341,784 @@ export const graphemes = (text: string): string[] => {
 /** The text a typewriter shows at `share` of its coming in: whole letters, the rest still to come. */
 export const typedText = (text: string, share: number) => {
   const letters = graphemes(text);
-  return letters.slice(0, Math.round(Math.min(1, Math.max(0, share)) * letters.length)).join('');
+  return letters.slice(0, Math.round(clamp01(share) * letters.length)).join('');
 };
 
-const easeOut = (x: number) => 1 - (1 - x) ** 3;
-const easeOutBack = (x: number) => 1 + 2.4 * (x - 1) ** 3 + 1.4 * (x - 1) ** 2;
+/* ---------- motion: each motion is a pose at a share of its time ---------- */
 
-const fontOf = (item: TextItem, px: number) =>
-  `${item.bold ? 800 : 500} ${Math.max(1, Math.round(px))}px "${item.font.replace(/"/g, '')}", "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans", sans-serif`;
+/** How a block (or one letter) is moved: alpha, shift and blur in font heights, scale, turn in radians, letter spacing in ems, how much shows (from the left, from the bottom), and glow. */
+export interface Pose {
+  alpha: number;
+  dx: number;
+  dy: number;
+  scale: number;
+  rot: number;
+  blur: number;
+  spacing: number;
+  revealX: number;
+  revealY: number;
+  glow: number;
+}
+
+const still = (): Pose => ({ alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, blur: 0, spacing: 0, revealX: 1, revealY: 1, glow: 0 });
+const merge = (a: Pose, b: Partial<Pose>): Pose => ({
+  alpha: a.alpha * (b.alpha ?? 1),
+  dx: a.dx + (b.dx ?? 0),
+  dy: a.dy + (b.dy ?? 0),
+  scale: a.scale * (b.scale ?? 1),
+  rot: a.rot + (b.rot ?? 0),
+  blur: a.blur + (b.blur ?? 0),
+  spacing: a.spacing + (b.spacing ?? 0),
+  revealX: Math.min(a.revealX, b.revealX ?? 1),
+  revealY: Math.min(a.revealY, b.revealY ?? 1),
+  glow: a.glow + (b.glow ?? 0),
+});
+
+const easeOut = (x: number) => 1 - (1 - x) ** 3;
+const easeIn = (x: number) => x * x;
+const easeOutBack = (x: number) => 1 + 2.4 * (x - 1) ** 3 + 1.4 * (x - 1) ** 2;
+const smooth = (x: number) => x * x * (3 - 2 * x);
+const bounceOut = (x: number) => {
+  const n = 7.5625;
+  const d = 2.75;
+  if (x < 1 / d) return n * x * x;
+  if (x < 2 / d) return n * (x - 1.5 / d) ** 2 + 0.75;
+  if (x < 2.5 / d) return n * (x - 2.25 / d) ** 2 + 0.9375;
+  return n * (x - 2.625 / d) ** 2 + 0.984375;
+};
+
+const LETTER_INS = new Set<TextIn>(TEXT_INS.filter((m) => m.by).map((m) => m.id));
+const LETTER_OUTS = new Set<TextOut>(TEXT_OUTS.filter((m) => m.by).map((m) => m.id));
+
+/** The whole block coming in, at `p` of its time (letter by letter ones move letters instead: see unitIn). */
+export const inPose = (id: TextIn, p: number): Partial<Pose> => {
+  const e = easeOut(p);
+  switch (id) {
+    case 'fade':
+      return { alpha: e };
+    case 'pop':
+      return { scale: 0.6 + 0.4 * easeOutBack(p), alpha: Math.min(1, p * 2.5) };
+    case 'slide':
+      return { dy: (1 - e) * 0.9, alpha: e };
+    case 'slideleft':
+      return { dx: -(1 - e) * 1.6, alpha: e };
+    case 'drop':
+      return { dy: -(1 - easeOutBack(p)) * 1.4, alpha: Math.min(1, p * 3) };
+    case 'punch':
+      return { scale: 1 + (1 - e) * 1.4, alpha: Math.min(1, p * 2) };
+    case 'slam': {
+      const hit = clamp01(p / 0.6);
+      const after = clamp01((p - 0.6) / 0.4);
+      return { scale: 1 + (1 - hit) ** 2 * 2.2, blur: (1 - hit) * 0.25, alpha: Math.min(1, p * 3), dx: hit >= 1 ? Math.sin(after * 30) * (1 - after) * 0.06 : 0 };
+    }
+    case 'blurrise':
+      return { blur: (1 - e) * 0.35, dy: (1 - e) * 0.5, alpha: e };
+    case 'wide':
+      return { spacing: (1 - e) * 0.8, alpha: e };
+    case 'zoomthru':
+      return { scale: 0.15 + 0.85 * e, alpha: e };
+    case 'rack':
+      return { blur: (1 - e) * 0.3, scale: 1 + (1 - e) * 0.06, alpha: 0.4 + 0.6 * e };
+    case 'bounce':
+      return { dy: -(1 - bounceOut(p)) * 1.6, alpha: Math.min(1, p * 4) };
+    case 'shakein':
+      return { dx: Math.sin(p * 40) * (1 - p) * 0.25, alpha: Math.min(1, p * 4) };
+    case 'flash':
+      return { alpha: p < 0.1 ? 0 : p < 0.25 ? 1 : p < 0.4 ? 0 : p < 0.55 ? 1 : p < 0.65 ? 0.25 : 1 };
+    case 'stamp':
+      return { scale: 1 + (1 - easeOutBack(p)) * 1, rot: -0.12 * (1 - e), alpha: Math.min(1, p * 3) };
+    case 'swipe':
+      return { revealX: e };
+    case 'longfade':
+      return { alpha: smooth(p) };
+    case 'swing':
+      return { rot: -0.28 * (1 - e), alpha: e };
+    case 'drift':
+      return { dx: -(1 - e) * 0.6, alpha: e };
+    case 'mask':
+      return { revealY: e, dy: (1 - e) * 0.4 };
+    default:
+      return {};
+  }
+};
+
+/** The whole block going, at `q` of its time. */
+export const outPose = (id: TextOut, q: number): Partial<Pose> => {
+  const e = easeIn(q);
+  switch (id) {
+    case 'fade':
+      return { alpha: 1 - q };
+    case 'dropout':
+      return { dy: e * 0.9, alpha: 1 - q };
+    case 'slideout':
+      return { dx: e * 1.6, alpha: 1 - q };
+    case 'zoomout':
+      return { scale: 1 - 0.8 * e, alpha: 1 - q };
+    case 'blurout':
+      return { blur: e * 0.35, alpha: 1 - q };
+    case 'punchout':
+      return { scale: 1 + 1.6 * e, alpha: 1 - q };
+    default:
+      return {};
+  }
+};
+
+/** The whole block at `phase` of one turn of its loop. */
+export const loopPose = (id: TextLoop, phase: number): Partial<Pose> => {
+  const turn = 2 * Math.PI * phase;
+  const s = Math.sin(turn);
+  const swell = (1 - Math.cos(turn)) / 2;
+  switch (id) {
+    case 'pulse':
+      return { scale: 1 + 0.08 * swell };
+    case 'float':
+      return { dy: 0.08 * s };
+    case 'glow':
+      return { glow: swell };
+    case 'breathe':
+      return { alpha: 0.6 + 0.4 * swell, scale: 0.97 + 0.03 * swell };
+    case 'shake':
+      return { dx: 0.03 * s, rot: 0.015 * Math.cos(turn * 2) };
+    case 'flicker':
+      return { alpha: phase >= 0.08 && phase < 0.11 ? 0.2 : phase >= 0.43 && phase < 0.46 ? 0.35 : 1 };
+    case 'wiggle':
+      return { rot: 0.1 * s };
+    default:
+      return {};
+  }
+};
+
+/** Letter (or word) `k` of `n` coming in, at `p` of the whole coming in: each starts in turn. */
+const unitIn = (id: TextIn, p: number, k: number, n: number): Partial<Pose> => {
+  if (id === 'typewriter' || id === 'words') return { alpha: k < Math.round(clamp01(p) * n) ? 1 : 0 };
+  const local = n <= 1 ? p : clamp01((p - (k / n) * 0.6) / 0.4);
+  const e = easeOut(local);
+  if (id === 'cascade') return { dy: -(1 - e), alpha: e };
+  if (id === 'lrise') return { dy: (1 - e) * 0.9, alpha: e };
+  if (id === 'lzoom') return { scale: Math.max(0.001, easeOutBack(local)), alpha: Math.min(1, local * 3) };
+  return {};
+};
+
+/** Letter (or word) `k` of `n` going, at `q` of the whole going. */
+const unitOut = (id: TextOut, q: number, k: number, n: number): Partial<Pose> => {
+  if (id === 'wordsout') return { alpha: k < Math.round(clamp01(q) * n) ? 0 : 1 };
+  if (id === 'lettersout') {
+    const local = n <= 1 ? q : clamp01((q - (k / n) * 0.5) / 0.5);
+    return { dy: -easeIn(local), alpha: 1 - local };
+  }
+  return {};
+};
+
+/** Letter `k` in a wave at `phase`. */
+const unitLoop = (id: TextLoop, phase: number, k: number): Partial<Pose> =>
+  id === 'wave' ? { dy: -0.22 * Math.max(0, Math.sin(2 * Math.PI * (phase - k * 0.08))) } : {};
+
+/* ---------- drawing ---------- */
+
+const familyOf = (item: TextItem) => `"${item.font.replace(/"/g, '')}", "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans", sans-serif`;
+const fontOf = (item: TextItem, px: number, weight = item.bold ? 800 : 500, italic = false) => `${italic ? 'italic ' : ''}${weight} ${Math.max(1, Math.round(px))}px ${familyOf(item)}`;
+
+const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, Math.min(r, h / 2, w / 2));
+  else ctx.rect(x, y, w, h);
+  ctx.fill();
+};
+
+const setSpacing = (ctx: CanvasRenderingContext2D, px: number) => {
+  const c = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
+  if ('letterSpacing' in c) c.letterSpacing = `${px}px`;
+};
+
+/** A 24 × 24 line icon drawn at `size`, its top left at x, y. */
+const ICON_PATHS = {
+  pin: 'M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  bell: 'M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0',
+  thumb: 'M7 10v11M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.4 22H7V10l4-8a3 3 0 0 1 4 3.9z',
+  share: 'M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4',
+  bulb: 'M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z',
+};
+const drawIcon = (ctx: CanvasRenderingContext2D, name: keyof typeof ICON_PATHS, x: number, y: number, size: number, color: string) => {
+  if (typeof Path2D === 'undefined') return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 24, size / 24);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke(new Path2D(ICON_PATHS[name]));
+  ctx.restore();
+};
+
+/** One run of text with the item's effect, at x, y with the alignment already set. */
+const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x: number, y: number, fontPx: number) => {
+  ctx.save();
+  switch (item.effect) {
+    case 'gold': {
+      const g = ctx.createLinearGradient(0, y - fontPx / 2, 0, y + fontPx / 2);
+      g.addColorStop(0, '#fff7c2');
+      g.addColorStop(0.55, '#f5b83d');
+      g.addColorStop(1, '#b7741a');
+      ctx.shadowColor = 'rgba(0,0,0,0.6)';
+      ctx.shadowBlur = fontPx * 0.15;
+      ctx.shadowOffsetY = fontPx * 0.05;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = fontPx * 0.05;
+      ctx.strokeStyle = item.accent;
+      ctx.strokeText(text, x, y);
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = g;
+      ctx.fillText(text, x, y);
+      break;
+    }
+    case 'neon': {
+      ctx.fillStyle = item.color;
+      ctx.shadowColor = item.accent;
+      for (const blur of [0.9, 0.5, 0.2]) {
+        ctx.shadowBlur = fontPx * blur;
+        ctx.fillText(text, x, y);
+      }
+      break;
+    }
+    case 'outline': {
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(1.5, fontPx * 0.06);
+      ctx.strokeStyle = item.accent;
+      ctx.strokeText(text, x, y);
+      break;
+    }
+    case 'shadow': {
+      ctx.fillStyle = item.accent;
+      ctx.fillText(text, x + fontPx * 0.07, y + fontPx * 0.07);
+      ctx.fillStyle = item.color;
+      ctx.fillText(text, x, y);
+      break;
+    }
+    case 'glow': {
+      ctx.shadowColor = item.accent;
+      ctx.shadowBlur = fontPx * 0.4;
+      ctx.fillStyle = item.color;
+      ctx.fillText(text, x, y);
+      break;
+    }
+    case 'extrude': {
+      ctx.fillStyle = item.accent;
+      const depth = Math.max(2, Math.round(fontPx * 0.07));
+      for (let k = depth; k > 0; k--) ctx.fillText(text, x + k, y + k);
+      ctx.fillStyle = item.color;
+      ctx.fillText(text, x, y);
+      break;
+    }
+    default: {
+      ctx.shadowColor = 'rgba(0,0,0,0.55)';
+      ctx.shadowBlur = fontPx * 0.12;
+      ctx.fillStyle = item.color;
+      ctx.fillText(text, x, y);
+    }
+  }
+  ctx.restore();
+};
+
+/** A colour light enough to glow on dark video: the accent, unless it is near black. */
+const glowColor = (item: TextItem) => {
+  const hex = item.accent.replace('#', '');
+  const lum = (parseInt(hex.slice(0, 2), 16) * 299 + parseInt(hex.slice(2, 4), 16) * 587 + parseInt(hex.slice(4, 6), 16) * 114) / 1000;
+  return lum > 60 ? item.accent : '#ffffff';
+};
+
+interface Layout {
+  w: number;
+  h: number;
+  fontPx: number;
+  /** Draws the block with its centre at cx, cy; units (letters) each get their own pose from `unit`. */
+  paint: (cx: number, cy: number, glow: number, unit: ((k: number, n: number, word: number, words: number) => Pose) | null) => void;
+}
+
+/** A plain text: its lines centred, with the item's effect. */
+const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number, height: number): Layout => {
+  // A text wider than the picture (a narrow 9:16 frame) is drawn smaller until it fits.
+  ctx.save();
+  ctx.font = fontOf(item, (item.size / 100) * height);
+  const natural = Math.max(1, ...item.text.split('\n').map((l) => ctx.measureText(l).width));
+  ctx.restore();
+  const fontPx = (item.size / 100) * height * Math.max(0.4, Math.min(1, (width * 0.92) / natural));
+  ctx.save();
+  ctx.font = fontOf(item, fontPx);
+  const lines = item.text.split('\n');
+  const lineHeight = fontPx * 1.2;
+  const widths = lines.map((l) => ctx.measureText(l).width);
+  ctx.restore();
+  const w = Math.max(1, ...widths);
+  const h = lines.length * lineHeight;
+  return {
+    w,
+    h,
+    fontPx,
+    paint: (cx, cy, glow, unit) => {
+      ctx.font = fontOf(item, fontPx);
+      ctx.textBaseline = 'middle';
+      const top = cy - h / 2;
+      if (item.effect === 'box') {
+        ctx.save();
+        ctx.fillStyle = item.accent;
+        const padX = fontPx * 0.35;
+        const padY = fontPx * 0.12;
+        roundRect(ctx, cx - w / 2 - padX, top - padY, w + padX * 2, h + padY * 2, fontPx * 0.15);
+        ctx.restore();
+      }
+      if (!unit) {
+        ctx.textAlign = 'center';
+        lines.forEach((line, n) => {
+          const y = top + lineHeight * (n + 0.5);
+          if (glow > 0.01) {
+            ctx.save();
+            ctx.shadowColor = glowColor(item);
+            ctx.shadowBlur = fontPx * 0.9 * glow;
+            ctx.fillStyle = item.color;
+            ctx.fillText(line, cx, y);
+            ctx.restore();
+          }
+          paintRun(ctx, item, line, cx, y, fontPx);
+        });
+        return;
+      }
+      // Letter by letter: each whole letter at its own place in the line, moved on its own.
+      ctx.textAlign = 'left';
+      const all = lines.map((line) => graphemes(line));
+      const letters = all.reduce((n, l) => n + l.filter((g) => g.trim()).length, 0);
+      const words = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
+      let k = 0;
+      let word = -1;
+      all.forEach((units, n) => {
+        const y = top + lineHeight * (n + 0.5);
+        const x = cx - widths[n] / 2;
+        let prefix = '';
+        let wasSpace = true;
+        units.forEach((g) => {
+          const at = x + ctx.measureText(prefix).width;
+          prefix += g;
+          if (!g.trim()) {
+            wasSpace = true;
+            return;
+          }
+          if (wasSpace) word++;
+          wasSpace = false;
+          const pose = unit(k++, letters, word, words);
+          if (pose.alpha <= 0.001) return;
+          const gw = ctx.measureText(g).width;
+          ctx.save();
+          ctx.globalAlpha *= pose.alpha;
+          ctx.translate(at + gw / 2 + pose.dx * fontPx, y + pose.dy * fontPx);
+          ctx.scale(pose.scale, pose.scale);
+          paintRun(ctx, item, g, -gw / 2, 0, fontPx);
+          ctx.restore();
+        });
+      });
+    },
+  };
+};
+
+/** A ready-made title's shapes and text at a font height of `f`. */
+const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): Omit<Layout, 'fontPx'> => {
+  const mw = (s: string, px: number, weight?: number, italic = false) => {
+    ctx.font = fontOf(item, px, weight, italic);
+    return ctx.measureText(s).width;
+  };
+  const text = item.text.replace(/\n/g, ' ');
+  const sub = item.sub.replace(/\n/g, ' ');
+  const write = (s: string, x: number, y: number, px: number, color: string, align: CanvasTextAlign = 'left', weight?: number, italic = false) => {
+    ctx.font = fontOf(item, px, weight, italic);
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    ctx.fillText(s, x, y);
+  };
+  const shadowed = (draw: () => void, blur = 0.15) => {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = f * blur;
+    ctx.shadowOffsetY = f * 0.04;
+    draw();
+    ctx.restore();
+  };
+  switch (item.title) {
+    case 'lowerThird': {
+      const b = f * 0.58;
+      const bar = f * 0.32;
+      const padL = f * 0.55;
+      const padR = f * 0.7;
+      const padT = f * 0.35;
+      const gap = f * 0.15;
+      const tw = Math.max(mw(text, f), sub ? mw(sub, b, 600) : 0);
+      const h = padT + f * 1.05 + (sub ? gap + b * 1.1 : 0) + f * 0.4;
+      const w = bar + padL + tw + padR;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          const y0 = cy - h / 2;
+          ctx.fillStyle = item.accent;
+          ctx.fillRect(x0, y0, bar, h);
+          ctx.fillStyle = 'rgba(10,12,20,0.88)';
+          ctx.fillRect(x0 + bar, y0, w - bar, h);
+          write(text, x0 + bar + padL, y0 + padT + f * 0.52, f, item.color);
+          if (sub) write(sub, x0 + bar + padL, y0 + padT + f * 1.05 + gap + b * 0.55, b, item.accent, 'left', 600);
+        },
+      };
+    }
+    case 'cleanName': {
+      const b = f * 0.55;
+      const tw = mw(text, f);
+      const w = Math.max(tw, sub ? mw(sub, b, 500) : 0);
+      const h = f * 1.1 + f * 0.3 + (sub ? b * 1.3 : 0);
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          const y0 = cy - h / 2;
+          shadowed(() => write(text, x0, y0 + f * 0.55, f, item.color));
+          ctx.fillStyle = item.accent;
+          ctx.fillRect(x0, y0 + f * 1.12, Math.max(f * 1.5, tw * 0.45), f * 0.08);
+          if (sub) shadowed(() => write(sub, x0, y0 + f * 1.4 + b * 0.65, b, '#e2e8f0', 'left', 500));
+        },
+      };
+    }
+    case 'nameTag': {
+      const dot = f * 0.2;
+      const padX = f * 0.65;
+      const tw = mw(text, f);
+      const h = f * 1.6;
+      const w = padX + dot * 2 + f * 0.4 + tw + padX;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.35)';
+          ctx.shadowBlur = f * 0.3;
+          ctx.fillStyle = item.accent;
+          roundRect(ctx, x0, cy - h / 2, w, h, h / 2);
+          ctx.restore();
+          ctx.fillStyle = '#7c3aed';
+          ctx.beginPath();
+          ctx.arc(x0 + padX + dot, cy, dot, 0, Math.PI * 2);
+          ctx.fill();
+          write(text, x0 + padX + dot * 2 + f * 0.4, cy, f, item.color);
+        },
+      };
+    }
+    case 'bigTitle': {
+      const lines = item.text.split('\n');
+      const w = Math.max(1, ...lines.map((l) => mw(l, f, 900)));
+      const h = lines.length * f * 1.15 + f * 0.3;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const y0 = cy - h / 2;
+          lines.forEach((line, n) => shadowed(() => write(line, cx, y0 + f * 1.15 * (n + 0.5), f, item.color, 'center', 900), 0.25));
+          ctx.fillStyle = item.accent;
+          const uw = Math.min(w, f * 2.4);
+          ctx.fillRect(cx - uw / 2, y0 + lines.length * f * 1.15 + f * 0.12, uw, f * 0.1);
+        },
+      };
+    }
+    case 'chapter': {
+      const b = f * 0.45;
+      ctx.save();
+      setSpacing(ctx, b * 0.3);
+      const sw = sub ? mw(sub, b, 700) : 0;
+      ctx.restore();
+      const w = Math.max(mw(text, f), sw);
+      const h = (sub ? b * 1.6 : 0) + f * 1.15;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          const y0 = cy - h / 2;
+          if (sub) {
+            ctx.save();
+            setSpacing(ctx, b * 0.3);
+            shadowed(() => write(sub, x0, y0 + b * 0.6, b, item.accent, 'left', 700));
+            ctx.restore();
+          }
+          shadowed(() => write(text, x0, y0 + (sub ? b * 1.6 : 0) + f * 0.58, f, item.color), 0.2);
+        },
+      };
+    }
+    case 'quote': {
+      const b = f * 0.55;
+      const mark = f * 2.2;
+      const w = Math.max(mw(text, f, 600, true), sub ? mw(`— ${sub}`, b, 500) : 0, f);
+      const h = mark * 0.55 + f * 1.2 + (sub ? b * 1.6 : 0);
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const y0 = cy - h / 2;
+          write('“', cx, y0 + mark * 0.42, mark, item.accent, 'center', 900);
+          shadowed(() => write(text, cx, y0 + mark * 0.55 + f * 0.6, f, item.color, 'center', 600, true));
+          if (sub) shadowed(() => write(`— ${sub}`, cx, y0 + mark * 0.55 + f * 1.2 + b * 0.8, b, '#e2e8f0', 'center', 500));
+        },
+      };
+    }
+    case 'location': {
+      const icon = f * 1.1;
+      const padX = f * 0.6;
+      const h = f * 1.65;
+      const w = padX + icon + f * 0.35 + mw(text, f, 700) + padX;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          ctx.fillStyle = 'rgba(0,0,0,0.55)';
+          roundRect(ctx, x0, cy - h / 2, w, h, f * 0.35);
+          drawIcon(ctx, 'pin', x0 + padX, cy - icon / 2, icon, item.accent);
+          write(text, x0 + padX + icon + f * 0.35, cy, f, item.color, 'left', 700);
+        },
+      };
+    }
+    case 'breaking': {
+      const lb = f * 0.85;
+      ctx.save();
+      setSpacing(ctx, lb * 0.08);
+      const lw = sub ? mw(sub, lb, 800) : 0;
+      ctx.restore();
+      const pad = f * 0.7;
+      const h = f * 1.8;
+      const left = sub ? lw + pad * 2 : 0;
+      const w = left + pad + mw(text, f, 600) + pad;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          const y0 = cy - h / 2;
+          if (sub) {
+            ctx.fillStyle = item.accent;
+            ctx.fillRect(x0, y0, left, h);
+            ctx.save();
+            setSpacing(ctx, lb * 0.08);
+            write(sub, x0 + pad, cy, lb, '#ffffff', 'left', 800);
+            ctx.restore();
+          }
+          ctx.fillStyle = 'rgba(255,255,255,0.94)';
+          ctx.fillRect(x0 + left, y0, w - left, h);
+          write(text, x0 + left + pad, cy, f, item.color, 'left', 600);
+        },
+      };
+    }
+    case 'subscribe': {
+      const padX = f * 0.85;
+      const bh = f * 1.75;
+      const bw = padX + mw(text, f, 800) + padX;
+      const icon = f * 1.35;
+      const w = bw + f * 0.4 + icon;
+      return {
+        w,
+        h: bh,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.4)';
+          ctx.shadowBlur = f * 0.3;
+          ctx.fillStyle = item.accent;
+          roundRect(ctx, x0, cy - bh / 2, bw, bh, f * 0.35);
+          ctx.restore();
+          write(text, x0 + bw / 2, cy, f, item.color, 'center', 800);
+          shadowed(() => drawIcon(ctx, 'bell', x0 + bw + f * 0.4, cy - icon / 2, icon, '#ffffff'));
+        },
+      };
+    }
+    case 'likeShare': {
+      const d = f * 1.9;
+      const gap = f * 0.35;
+      const tw = text.trim() ? mw(text, f, 700) : 0;
+      const w = d * 2 + gap + (tw ? gap * 1.5 + tw : 0);
+      return {
+        w,
+        h: d,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          [item.accent, '#16a34a'].forEach((color, n) => {
+            const ox = x0 + n * (d + gap);
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(ox + d / 2, cy, d / 2, 0, Math.PI * 2);
+            ctx.fill();
+            drawIcon(ctx, n ? 'share' : 'thumb', ox + d * 0.24, cy - d * 0.26, d * 0.52, '#ffffff');
+          });
+          if (tw) shadowed(() => write(text, x0 + d * 2 + gap * 2.5, cy, f, item.color, 'left', 700));
+        },
+      };
+    }
+    case 'hook': {
+      const lines = item.text.split('\n');
+      const padX = f * 0.4;
+      const lh = f * 1.35;
+      const w = Math.max(1, ...lines.map((l) => mw(l, f, 900))) + padX * 2;
+      const h = lines.length * lh;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const y0 = cy - h / 2;
+          lines.forEach((line, n) => {
+            const lw = mw(line, f, 900) + padX * 2;
+            ctx.fillStyle = item.accent;
+            roundRect(ctx, cx - lw / 2, y0 + n * lh + f * 0.05, lw, lh - f * 0.1, f * 0.15);
+            write(line, cx, y0 + lh * (n + 0.5), f, item.color, 'center', 900);
+          });
+        },
+      };
+    }
+    case 'keyword': {
+      const tw = mw(`${text} `, f, 800);
+      const w = tw + (sub ? mw(sub, f, 900) : 0);
+      const h = f * 1.25;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          shadowed(() => {
+            write(`${text} `, x0, cy, f, item.color, 'left', 800);
+            if (sub) write(sub, x0 + tw, cy, f, item.accent, 'left', 900);
+          }, 0.25);
+        },
+      };
+    }
+    case 'bigStat': {
+      const big = f * 2.3;
+      const b = f * 0.7;
+      const w = Math.max(mw(text, big, 900), sub ? mw(sub, b, 500) : 0);
+      const h = big * 1.05 + (sub ? b * 1.4 : 0);
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          const y0 = cy - h / 2;
+          shadowed(() => write(text, x0, y0 + big * 0.52, big, item.accent, 'left', 900), 0.2);
+          if (sub) shadowed(() => write(sub, x0, y0 + big * 1.05 + b * 0.6, b, item.color, 'left', 500));
+        },
+      };
+    }
+    case 'step': {
+      const d = f * 1.7;
+      const gap = f * 0.5;
+      const w = d + gap + mw(text, f, 700);
+      return {
+        w,
+        h: d,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          ctx.fillStyle = item.accent;
+          ctx.beginPath();
+          ctx.arc(x0 + d / 2, cy, d / 2, 0, Math.PI * 2);
+          ctx.fill();
+          write(sub || '1', x0 + d / 2, cy, f * 0.85, '#ffffff', 'center', 800);
+          shadowed(() => write(text, x0 + d + gap, cy, f, item.color, 'left', 700));
+        },
+      };
+    }
+    case 'tip': {
+      const icon = f * 1.15;
+      const padX = f * 0.7;
+      const h = f * 1.75;
+      const w = padX + icon + f * 0.4 + mw(text, f, 700) + padX;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          ctx.fillStyle = item.accent;
+          roundRect(ctx, x0, cy - h / 2, w, h, f * 0.4);
+          drawIcon(ctx, 'bulb', x0 + padX, cy - icon / 2, icon, '#b45309');
+          write(text, x0 + padX + icon + f * 0.4, cy, f, item.color, 'left', 700);
+        },
+      };
+    }
+    case 'price': {
+      const big = f * 1.2;
+      const b = f * 0.5;
+      const padX = f * 0.7;
+      const iw = Math.max(mw(text, big, 900), sub ? mw(sub, b, 600) : 0);
+      const w = iw + padX * 2;
+      const h = f * 0.4 + big * 1.05 + (sub ? b * 1.3 : 0) + f * 0.3;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(-0.07);
+          ctx.shadowColor = 'rgba(0,0,0,0.4)';
+          ctx.shadowBlur = f * 0.35;
+          ctx.fillStyle = item.accent;
+          roundRect(ctx, -w / 2, -h / 2, w, h, f * 0.3);
+          ctx.shadowColor = 'transparent';
+          write(text, 0, -h / 2 + f * 0.4 + big * 0.52, big, item.color, 'center', 900);
+          if (sub) write(sub, 0, -h / 2 + f * 0.4 + big * 1.05 + b * 0.6, b, item.color, 'center', 600);
+          ctx.restore();
+        },
+      };
+    }
+    case 'dateLine': {
+      const bar = f * 0.22;
+      ctx.save();
+      setSpacing(ctx, f * 0.12);
+      const tw = mw(text, f, 600);
+      ctx.restore();
+      const w = bar + f * 0.55 + tw;
+      const h = f * 1.3;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          ctx.fillStyle = item.accent;
+          ctx.fillRect(x0, cy - h / 2, bar, h);
+          ctx.save();
+          setSpacing(ctx, f * 0.12);
+          shadowed(() => write(text, x0 + bar + f * 0.55, cy, f, item.color, 'left', 600));
+          ctx.restore();
+        },
+      };
+    }
+    default:
+      return { w: 1, h: 1, paint: () => undefined };
+  }
+};
+
+/** A ready-made title, made smaller when it would not fit across the picture. */
+const titleLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number, height: number): Layout => {
+  ctx.save();
+  let fontPx = (item.size / 100) * height;
+  let shape = titleShape(ctx, item, fontPx);
+  if (shape.w > width * 0.94) {
+    fontPx *= Math.max(0.35, (width * 0.94) / shape.w);
+    shape = titleShape(ctx, item, fontPx);
+  }
+  ctx.restore();
+  return {
+    ...shape,
+    fontPx,
+    paint: (cx, cy, glow) => {
+      if (glow > 0.01) {
+        ctx.shadowColor = glowColor(item);
+        ctx.shadowBlur = fontPx * 0.9 * glow;
+      }
+      shape.paint(cx, cy, glow, null);
+    },
+  };
+};
 
 /**
  * Draws a text item on `ctx` over a `width` × `height` picture, at its motion.
@@ -145,139 +1130,54 @@ export const drawTextItem = (
   item: TextItem,
   width: number,
   height: number,
-  motion = { inShare: 1, outShare: 0 }
+  motion: TextMotion = { inShare: 1, outShare: 0 }
 ): { x: number; y: number; w: number; h: number } | null => {
-  // A text wider than the picture (a narrow 9:16 frame) is drawn smaller until it fits.
-  ctx.save();
-  ctx.font = fontOf(item, (item.size / 100) * height);
-  const natural = Math.max(1, ...item.text.split('\n').map((l) => ctx.measureText(l).width));
-  ctx.restore();
-  const fontPx = (item.size / 100) * height * Math.max(0.4, Math.min(1, (width * 0.92) / natural));
-  let alpha = 1;
-  let scale = 1;
-  let drop = 0;
-  let text = item.text;
-  if (item.animIn === 'fade') alpha *= easeOut(motion.inShare);
-  else if (item.animIn === 'pop') {
-    scale = 0.6 + 0.4 * easeOutBack(motion.inShare);
-    alpha *= Math.min(1, motion.inShare * 2.5);
-  } else if (item.animIn === 'slide') {
-    drop = (1 - easeOut(motion.inShare)) * fontPx * 0.9;
-    alpha *= easeOut(motion.inShare);
-  } else if (item.animIn === 'typewriter') text = typedText(item.text, motion.inShare);
-  if (item.animOut === 'fade') alpha *= 1 - motion.outShare;
+  const titled = Boolean(item.title) && item.title !== 'none';
+  // A title is drawn whole: letter by letter motion becomes a wipe in, a fade out, a float.
+  const animIn: TextIn = titled && LETTER_INS.has(item.animIn) ? 'swipe' : item.animIn;
+  const animOut: TextOut = titled && LETTER_OUTS.has(item.animOut) ? 'fade' : item.animOut;
+  const loop: TextLoop = titled && item.loop === 'wave' ? 'float' : item.loop ?? 'none';
+  const phase = motion.loopPhase ?? 0;
+  let pose = merge(still(), inPose(animIn, motion.inShare));
+  if (animOut !== 'none') pose = merge(pose, outPose(animOut, motion.outShare));
+  if (loop !== 'none') pose = merge(pose, loopPose(loop, phase));
+  const byUnit = LETTER_INS.has(animIn) || LETTER_OUTS.has(animOut) || loop === 'wave';
+  const wordsIn = animIn === 'words';
+  const wordsOut = animOut === 'wordsout';
+  const unit = byUnit
+    ? (k: number, n: number, word: number, words: number) => {
+        let p = still();
+        if (LETTER_INS.has(animIn)) p = merge(p, wordsIn ? unitIn(animIn, motion.inShare, word, words) : unitIn(animIn, motion.inShare, k, n));
+        if (LETTER_OUTS.has(animOut)) p = merge(p, wordsOut ? unitOut(animOut, motion.outShare, word, words) : unitOut(animOut, motion.outShare, k, n));
+        if (loop === 'wave') p = merge(p, unitLoop(loop, phase, k));
+        return p;
+      }
+    : null;
 
   ctx.save();
-  ctx.font = fontOf(item, fontPx);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  // Measured on the whole text, so a typewriter's block keeps its place as it types.
-  const fullLines = item.text.split('\n');
-  const lines = text.split('\n');
-  const lineHeight = fontPx * 1.2;
-  const blockW = Math.max(1, ...fullLines.map((l) => ctx.measureText(l).width));
-  const blockH = fullLines.length * lineHeight;
+  const layout = titled ? titleLayout(ctx, item, width, height) : textLayout(ctx, item, width, height);
+  ctx.restore();
   const cx = item.x * width;
   const cy = item.y * height;
-  const box = { x: cx - blockW / 2, y: cy - blockH / 2, w: blockW, h: blockH };
-  if (alpha <= 0.001 || !text.trim()) {
-    ctx.restore();
-    return box;
-  }
-  ctx.globalAlpha = alpha;
-  ctx.translate(cx, cy + drop);
-  ctx.scale(scale, scale);
+  const box = { x: cx - layout.w / 2, y: cy - layout.h / 2, w: layout.w, h: layout.h };
+  if (pose.alpha <= 0.001 || (!item.text.trim() && !titled)) return box;
+  const f = layout.fontPx;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, pose.alpha);
+  ctx.translate(cx + pose.dx * f, cy + pose.dy * f);
+  if (pose.rot) ctx.rotate(pose.rot);
+  if (pose.scale !== 1) ctx.scale(pose.scale, pose.scale);
   ctx.translate(-cx, -cy);
-  const yOf = (n: number) => cy - blockH / 2 + lineHeight * (n + 0.5);
-  // A line typed part way starts where its whole would, so letters don't slide as they come.
-  const xOf = (line: string, n: number) => {
-    if (item.animIn !== 'typewriter') return cx;
-    const whole = ctx.measureText(fullLines[n] ?? line).width;
-    return cx - whole / 2 + ctx.measureText(line).width / 2;
-  };
-
-  if (item.effect === 'box') {
-    ctx.save();
-    ctx.fillStyle = item.accent;
-    const padX = fontPx * 0.35;
-    const padY = fontPx * 0.12;
-    if (typeof ctx.roundRect === 'function') {
-      ctx.beginPath();
-      ctx.roundRect(box.x - padX, box.y - padY, box.w + padX * 2, box.h + padY * 2, fontPx * 0.15);
-      ctx.fill();
-    } else ctx.fillRect(box.x - padX, box.y - padY, box.w + padX * 2, box.h + padY * 2);
-    ctx.restore();
+  if (pose.blur > 0.005) ctx.filter = `blur(${(pose.blur * f).toFixed(1)}px)`;
+  if (pose.revealX < 1 || pose.revealY < 1) {
+    const pad = f * 0.6;
+    const fullH = layout.h + pad * 2;
+    ctx.beginPath();
+    ctx.rect(box.x - pad, box.y - pad + fullH * (1 - pose.revealY), (layout.w + pad * 2) * pose.revealX, fullH * pose.revealY);
+    ctx.clip();
   }
-
-  lines.forEach((line, n) => {
-    const x = xOf(line, n);
-    const y = yOf(n);
-    ctx.save();
-    switch (item.effect) {
-      case 'gold': {
-        const g = ctx.createLinearGradient(0, y - fontPx / 2, 0, y + fontPx / 2);
-        g.addColorStop(0, '#fff7c2');
-        g.addColorStop(0.55, '#f5b83d');
-        g.addColorStop(1, '#b7741a');
-        ctx.shadowColor = 'rgba(0,0,0,0.6)';
-        ctx.shadowBlur = fontPx * 0.15;
-        ctx.shadowOffsetY = fontPx * 0.05;
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = fontPx * 0.05;
-        ctx.strokeStyle = item.accent;
-        ctx.strokeText(line, x, y);
-        ctx.shadowColor = 'transparent';
-        ctx.fillStyle = g;
-        ctx.fillText(line, x, y);
-        break;
-      }
-      case 'neon': {
-        ctx.fillStyle = item.color;
-        ctx.shadowColor = item.accent;
-        for (const blur of [0.9, 0.5, 0.2]) {
-          ctx.shadowBlur = fontPx * blur;
-          ctx.fillText(line, x, y);
-        }
-        break;
-      }
-      case 'outline': {
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = Math.max(1.5, fontPx * 0.06);
-        ctx.strokeStyle = item.accent;
-        ctx.strokeText(line, x, y);
-        break;
-      }
-      case 'shadow': {
-        ctx.fillStyle = item.accent;
-        ctx.fillText(line, x + fontPx * 0.07, y + fontPx * 0.07);
-        ctx.fillStyle = item.color;
-        ctx.fillText(line, x, y);
-        break;
-      }
-      case 'glow': {
-        ctx.shadowColor = item.accent;
-        ctx.shadowBlur = fontPx * 0.4;
-        ctx.fillStyle = item.color;
-        ctx.fillText(line, x, y);
-        break;
-      }
-      case 'extrude': {
-        ctx.fillStyle = item.accent;
-        const depth = Math.max(2, Math.round(fontPx * 0.07));
-        for (let k = depth; k > 0; k--) ctx.fillText(line, x + k, y + k);
-        ctx.fillStyle = item.color;
-        ctx.fillText(line, x, y);
-        break;
-      }
-      default: {
-        ctx.shadowColor = 'rgba(0,0,0,0.55)';
-        ctx.shadowBlur = fontPx * 0.12;
-        ctx.fillStyle = item.color;
-        ctx.fillText(line, x, y);
-      }
-    }
-    ctx.restore();
-  });
+  if (pose.spacing > 0.001) setSpacing(ctx, pose.spacing * f);
+  layout.paint(cx, cy, pose.glow, unit);
   ctx.restore();
   return box;
 };
