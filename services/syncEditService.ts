@@ -5,7 +5,7 @@ import { DubMixReport, DubStem } from '../types';
 import type { SyncReport } from './syncService';
 import { isStreamedAudio, type WaveAudio } from './waveform.ts';
 import { readRange } from './audioService.ts';
-import { audioParts, ORIGINAL_SPEAKER, originalParts, renderPayload, type AudioFileInfo, type AudioTrack, type SyncBank, type SyncEditPart, type SyncEdits } from './syncEditModel.ts';
+import { audioParts, ORIGINAL_SPEAKER, originalParts, renderPayload, trackLane, type AudioFileInfo, type AudioTrack, type SyncBank, type SyncEditPart, type SyncEdits } from './syncEditModel.ts';
 
 /** The bank, the edits and what they do to the report (syncEditModel.ts); here, rendering them on the server. */
 export * from './syncEditModel.ts';
@@ -74,13 +74,6 @@ export interface TrackAudio {
   buffers: Record<string, AudioBuffer>;
 }
 
-/** The name a track's stem and clips render as: its own, apart from any speaker's. */
-export const trackSpeaker = (track: AudioTrack, speakers: Set<string>) => {
-  let name = track.name.trim() || 'Track';
-  while (speakers.has(name) || name === ORIGINAL_SPEAKER) name = `${name} (track)`;
-  return name;
-};
-
 /**
  * The clips as the server renders them: each part's stretch of the original
  * (or, with `audio`, of its file), one after another as a bank of their own,
@@ -100,17 +93,11 @@ const clipsRender = async (
   const clips: Clip[] = originalParts(edits, source?.duration ?? Infinity).map((part) => ({ part, buffer: source, speaker: ORIGINAL_SPEAKER, gainDb: 0 }));
   if (clips.length > 0 && !source) throw new DhvaniApiError('The original audio is still loading. Try again in a moment.', { code: 'original_not_loaded' });
   if (audio) {
-    const speakers = new Set(bank.lines.map((line) => line.speaker));
-    const names = new Map<string, string>();
-    for (const track of audio.tracks) {
-      const name = trackSpeaker(track, speakers);
-      speakers.add(name);
-      names.set(track.id, name);
-    }
+    const tracks = new Map(audio.tracks.map((track) => [track.id, track]));
     for (const { part, file, track } of audioParts(edits, audio.tracks, audio.files)) {
       const buffer = audio.buffers[file];
       if (!buffer) throw new DhvaniApiError(`${audio.files[file]?.name || 'A file on a track'} is still loading. Try again in a moment.`, { code: 'track_not_loaded' });
-      clips.push({ part, buffer, speaker: names.get(track) as string, gainDb: audio.tracks.find((t) => t.id === track)?.gainDb ?? 0 });
+      clips.push({ part, buffer, speaker: trackLane(track), gainDb: tracks.get(track)?.gainDb ?? 0 });
     }
   }
   if (clips.length === 0) return null;

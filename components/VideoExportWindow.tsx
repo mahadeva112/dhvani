@@ -4,7 +4,7 @@ import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow
 import { Select } from './Select';
 import { EXPORT_HEIGHTS, exportSize, exportVideoMp4, revealExportedVideo, type ExportQuality, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
 import type { CaptionStyle } from '../services/captionStyle';
-import type { SaidWord, VideoMix, VideoTrim } from '../services/videoEdit';
+import type { SaidWord, VideoInsert, VideoMix, VideoTrim } from '../services/videoEdit';
 import type { TextItem } from '../services/textOverlay';
 import { cropPath, cropSize, type VideoFrame } from '../services/videoFrame';
 
@@ -36,6 +36,8 @@ export const VideoExportWindow: React.FC<{
   /** Reads the video file when the export starts. */
   loadVideo: () => Promise<Blob>;
   videoName: string;
+  inserts?: VideoInsert[] | null;
+  insertLimit: number;
   /** The synced dub, as the Dub step saves it. */
   dub: Blob | null;
   /** Edit timing has saved every edit into the dub. */
@@ -60,7 +62,7 @@ export const VideoExportWindow: React.FC<{
   /** Each track alone at its level, rendered when the export starts. */
   loadTracks?: () => Promise<Blob[]>;
   onError: (err: unknown) => void;
-}> = ({ onClose, loadVideo, videoName, dub, audioReady, captions, words, style, trim, length, videoSize, defaultName, mix, texts = [], frame, trackCount = 0, loadTracks, onError }) => {
+}> = ({ onClose, loadVideo, videoName, inserts, insertLimit, dub, audioReady, captions, words, style, trim, length, videoSize, defaultName, mix, texts = [], frame, trackCount = 0, loadTracks, onError }) => {
   const [height, setHeight] = useState<string>('same');
   const [quality, setQuality] = useState<ExportQuality>('standard');
   const [burn, setBurn] = useState(captions.length > 0);
@@ -103,6 +105,8 @@ export const VideoExportWindow: React.FC<{
       const result = await exportVideoMp4({
         video,
         videoName,
+        inserts,
+        insertLimit,
         dub,
         captions,
         words,

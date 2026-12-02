@@ -58,7 +58,7 @@ const readHead = async (file, bytes = 64 * 1024) => {
  * track in 16-bit WAV (extractOriginalWav). A 503 with code `ffmpeg_missing`
  * when that needs ffmpeg and there is none.
  */
-export const storeOriginal = async (stream, { signal, dir = DIR, extract = extractOriginalWav, takeUpload } = {}) => {
+export const storeOriginal = async (stream, { signal, dir = DIR, extract = extractOriginalWav, takeUpload, clipDuration } = {}) => {
   await fs.promises.mkdir(dir, { recursive: true });
   const id = randomUUID();
   const input = path.join(dir, `${id}.in`);
@@ -74,7 +74,7 @@ export const storeOriginal = async (stream, { signal, dir = DIR, extract = extra
       await fs.promises.rename(input, output);
     } else {
       handedOver = Boolean(takeUpload?.(input, read));
-      const made = await extract(input, output, { signal });
+      const made = await extract(input, output, { signal, clipDuration });
       if (!made) throw new ApiError('Reading a long video a little at a time needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
     }
     const { size } = await fs.promises.stat(output);

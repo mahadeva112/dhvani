@@ -14,6 +14,7 @@ test('jobDir and jobFile take only ids and the names a job holds', () => {
   assert.ok(jobDir(id).endsWith(id));
   assert.ok(jobFile(id, 'video.mp4'));
   assert.ok(jobFile(id, 'dub.wav'));
+  assert.ok(jobFile(id, 'insert_00000.media'));
   assert.ok(jobFile(id, 'c_00012.png'));
   assert.equal(jobFile(id, '../video.mp4'), null);
   assert.equal(jobFile(id, 'c_12.png'), null);
@@ -63,6 +64,18 @@ test('buildExportArgs keeps the picture packets when nothing is drawn, cut or re
   const s = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', duration: 60, width: 1920, height: 1080, copyVideo: true, output: 'o.mp4' }).join(' ');
   assert.match(s, /-i v\.mp4 -i d\.wav -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac/);
   assert.doesNotMatch(s, /-ss|-vf|concat/);
+});
+
+test('buildExportArgs seeks into an insert crossing the trim and puts captions above it', () => {
+  const args = buildExportArgs({
+    video: 'v.mp4', dub: 'd.wav', concat: 'c.txt', start: 3, duration: 10, width: 1280, height: 720,
+    inserts: [{ file: 'insert_00000.media', start: 1.5, end: 4 }, { file: 'insert_00001.media', start: 6, end: 7 }],
+    encoder: X264, output: 'o.mp4',
+  }).join(' ');
+  assert.match(args, /-i c\.txt -ss 1\.500 -i insert_00000\.media -i insert_00001\.media/);
+  assert.match(args, /\[base\]\[insert0\]overlay[^;]*gte\(t,0\.000\)\*lt\(t,1\.000\)/);
+  assert.match(args, /\[picture0\]\[insert1\]overlay[^;]*gte\(t,3\.000\)\*lt\(t,4\.000\)/);
+  assert.match(args, /\[picture1\]\[cap\]overlay/);
 });
 
 test('freeName adds a number when the name is taken', () => {

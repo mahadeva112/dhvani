@@ -22,9 +22,10 @@ import { safeFileName } from './davinciExport.js';
 
 const ROOT = path.join(os.tmpdir(), 'dhvani-video-export');
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** The files a job may hold: the video, the dub, and the caption pictures. */
-const FILE_NAME = /^(video\.(mp4|mov|mkv|webm|m4v|avi|mts|mpg|mpeg|wmv)|dub\.(wav|mp3|m4a)|track_\d{2}\.(wav|mp3)|c_\d{5}\.png)$/i;
+/** The files a job may hold: source video, inserts, audio and caption pictures. */
+const FILE_NAME = /^(video\.(mp4|mov|mkv|webm|m4v|avi|mts|mpg|mpeg|wmv)|insert_\d{5}\.media|dub\.(wav|mp3|m4a)|track_\d{2}\.(wav|mp3)|c_\d{5}\.png)$/i;
 const CAPTION_FILE = /^c_\d{5}\.png$/;
+const INSERT_FILE = /^insert_\d{5}\.media$/;
 
 export const QUALITIES = ['high', 'standard', 'small'];
 
@@ -122,26 +123,45 @@ export const cropFilter = ({ width, height, path }) =>
 /** The compressor's ratio for a dip of about `db` (negative) under speech at the dub's usual level. */
 export const duckRatio = (db = -9) => Math.min(20, Math.max(1.5, 1 + Math.abs(Number(db) || 9) / 2.2));
 
-export const buildExportArgs = ({ video, dub, tracks = [], duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, width, height, copyVideo = false, encoder = null, encoderArgs = [], output }) => {
+export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, width, height, copyVideo = false, encoder = null, encoderArgs = [], output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', ...seek, '-i', video, ...seek, '-i', dub];
   for (const track of tracks) args.push(...seek, '-i', track);
   const captionsAt = 2 + tracks.length;
   if (concat) args.push('-f', 'concat', '-safe', '0', '-i', concat);
+  for (const clip of inserts) {
+    const offset = Math.max(0, start - clip.start);
+    if (offset > 0) args.push('-ss', offset.toFixed(3));
+    args.push('-i', clip.file);
+  }
   const pix = encoder?.pix || 'yuv420p';
   const filters = [];
   let videoOut = '0:v:0';
   // A window of the picture first (Frame), then the size of the MP4.
   const cut = crop ? `${cropFilter(crop)},` : '';
   if (!copyVideo) {
+    const scaled = `[0:v]${cut}scale=${width}:${height}:flags=lanczos,setsar=1`;
+    if (concat || inserts.length > 0) filters.push(`${scaled}[base]`);
+    let picture = '[base]';
+    for (const [index, clip] of inserts.entries()) {
+      const input = captionsAt + (concat ? 1 : 0) + index;
+      const from = Math.max(0, clip.start - start).toFixed(3);
+      const to = (clip.end - start).toFixed(3);
+      const layer = `[insert${index}]`;
+      const composite = `[picture${index}]`;
+      filters.push(
+        `[${input}:v]setpts=PTS-STARTPTS+${from}/TB,scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1${layer}`,
+        `${picture}${layer}overlay=0:0:format=auto:enable='gte(t,${from})*lt(t,${to})'${composite}`
+      );
+      picture = composite;
+    }
     if (concat) {
       filters.push(
-        `[0:v]${cut}scale=${width}:${height}:flags=lanczos,setsar=1[base]`,
         `[${captionsAt}:v]scale=${width}:${height},format=rgba[cap]`,
-        `[base][cap]overlay=0:0:eof_action=pass:format=auto,format=${pix}[v]`
+        `${picture}[cap]overlay=0:0:eof_action=pass:format=auto,format=${pix}[v]`
       );
     } else {
-      filters.push(`[0:v]${cut}scale=${width}:${height}:flags=lanczos,setsar=1,format=${pix}[v]`);
+      filters.push(`${inserts.length > 0 ? picture : `${scaled},`}format=${pix}[v]`);
     }
     videoOut = '[v]';
   }
@@ -231,6 +251,15 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const start = Math.max(0, Number(request.start) || 0);
   const end = Number(request.end) > start ? Number(request.end) : streams.duration || start + 1;
   const duration = Math.max(0.1, end - start);
+  const inserts = [];
+  if (Array.isArray(request.inserts)) {
+    for (const clip of request.inserts) {
+      if (!INSERT_FILE.test(String(clip?.file)) || !names.includes(clip.file) || !Number.isFinite(clip.start) || !Number.isFinite(clip.end) || clip.start < 0 || clip.end <= clip.start) {
+        throw new ApiError('A video insert is missing or has invalid timing: export again.', { status: 400, code: 'export_missing_insert' });
+      }
+      if (clip.end > start && clip.start < end) inserts.push({ file: path.join(dir, clip.file), start: clip.start, end: Math.min(clip.end, end) });
+    }
+  }
 
   let concat = null;
   if (Array.isArray(request.captions) && request.captions.length > 0) {
@@ -257,7 +286,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       path: path.map((p) => ({ t: Number(p.t), x: Math.min(Math.max(Number(p.x), 0), streams.width - cw), y: Math.min(Math.max(Number(p.y), 0), streams.height - ch) })),
     };
   }
-  const copyVideo = !concat && !crop && start === 0 && width === even(streams.width) && height === even(streams.height);
+  const copyVideo = !concat && !crop && inserts.length === 0 && start === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, 'out.mp4');
   const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / duration));
 
@@ -286,7 +315,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        buildExportArgs({ video, dub, tracks, duck, duckDb, original: originalDb, crop, concat, start, duration, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality), output }),
+        buildExportArgs({ video, dub, tracks, inserts, duck, duckDb, original: originalDb, crop, concat, start, duration, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality), output }),
         { signal, onTime }
       );
       return await finish(encoder.label);

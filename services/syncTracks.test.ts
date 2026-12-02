@@ -20,8 +20,9 @@ import {
   type SyncEdits,
 } from './syncEditModel.ts';
 import { liveClips } from './liveDubEngine.ts';
-import { describeProjectChange, HISTORY_FIELDS } from './projectHistory.ts';
+import { describeProjectChange, HISTORY_FIELDS, recordProjectStep, stateAt, type HistoryState } from './projectHistory.ts';
 import { exportProject, importProject } from './projectArchive.ts';
+import { updateVideoInserts } from './videoInsertAudio.ts';
 import type { BatchJob } from '../types';
 
 const RATE = 1000;
@@ -127,6 +128,28 @@ test('tracks are in the project history, and a change to them says so', () => {
   const before = { syncAudioTracks: null } as never;
   const after = { syncAudioTracks: tracks } as never;
   assert.equal(describeProjectChange(before, after)?.label, 'Tracks');
+});
+
+test('video insert audio is placed at the video time, follows moves, and honors track mute', () => {
+  const clip = { id: 'insert', file: new File([], 'shot.mp4'), start: 8, duration: 4 };
+  const recording = { ...music, id: clip.id, blob: new Blob([]) };
+  const starting = { videoInserts: null, syncEdits: edits, syncAudioTracks: tracks };
+  const added = { ...starting, ...updateVideoInserts(starting, [clip], 10, [recording]) };
+  const linked = added.syncAudioTracks!.find((track) => track.videoInsertId === clip.id)!;
+  const fileParts = (job: Partial<BatchJob>) => audioParts(job.syncEdits, job.syncAudioTracks, { [clip.id]: recording });
+  assert.deepEqual(fileParts(added).map(({ part }) => [part.start, part.to]), [[8, 2]]);
+  const history = recordProjectStep(null, starting as HistoryState, added as HistoryState, { label: 'Add video' });
+  assert.equal(stateAt(history, 0).state.videoInserts, null);
+  assert.equal(stateAt(history, 1).state.videoInserts?.[0].file, clip.file);
+
+  const muted = { ...added, syncAudioTracks: [...tracks, { ...linked, muted: true }] };
+  assert.deepEqual(fileParts(muted), []);
+  const moved = { ...muted, ...updateVideoInserts(muted, [{ ...clip, start: 4 }], 10, []) };
+  const unmuted = { ...moved, syncAudioTracks: [...tracks, linked] };
+  assert.deepEqual(fileParts(unmuted).map(({ part }) => [part.start, part.to]), [[4, 4]]);
+  const removed = updateVideoInserts(unmuted, [], 10, []);
+  assert.deepEqual(removed.syncAudioTracks, tracks);
+  assert.deepEqual(removed.syncEdits, edits);
 });
 
 test('a full project keeps its tracks and their files; a light one leaves both out', async () => {

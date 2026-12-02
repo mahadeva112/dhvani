@@ -89,7 +89,7 @@ const fakeContext = () => {
       return { length, sampleRate, numberOfChannels: channels, duration: length / sampleRate, copyToChannel: (d: Float32Array, ch: number) => data[ch].set(d), getChannelData: (ch: number) => data[ch] };
     },
     createBufferSource: () => {
-      const source = { buffer: null as any, connect() {}, start: (when: number) => started.push({ length: source.buffer.length, when }), stop() {} };
+      const source = { buffer: null as any, playbackRate: param(), connect() {}, start: (when: number) => started.push({ length: source.buffer.length, when }), stop() {} };
       return source;
     },
     createGain: () => ({ gain: param(), connect() {} }),
@@ -109,6 +109,19 @@ const clipAt = (start: number, seconds: number, bankFrom: number): LiveClip => (
   fadeOut: 0,
   cutIn: false,
   cutOut: false,
+});
+
+test('insert audio follows the timeline when preview playback changes speed', () => {
+  const { ctx, started } = fakeContext();
+  const bank = ctx.createBuffer(1, 6000, 1000) as unknown as AudioBuffer;
+  const engine = new LiveDubEngine(ctx as unknown as AudioContext, {} as AudioNode, bank);
+  engine.setClips([clipAt(3, 2, 0)]);
+  engine.follow(0, 1.5);
+  assert.equal(started.length, 1);
+  assert.ok(Math.abs(started[0].when - 2) < 1e-6);
+  ctx.currentTime = 1;
+  assert.ok(Math.abs(engine.now()! - 1.5) < 1e-6);
+  engine.dispose();
 });
 
 test('a bank held as peaks plays its parts read from the file around the playhead, and lets the old ones go', async () => {

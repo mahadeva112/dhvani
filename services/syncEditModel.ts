@@ -157,7 +157,7 @@ export const isAudioClip = (key: string) => key.startsWith(AUDIO_CLIP_PREFIX);
 /** A clip rather than a line of the dub: of the original, or of a file from outside. */
 export const isClip = (key: string) => isOriginalClip(key) || isAudioClip(key);
 
-/** One track of outside audio, as its lane shows it. Its level is in the "Dub + tracks" file; mute and solo are for listening. */
+/** One track of outside audio, as its lane shows it. */
 export interface AudioTrack {
   id: string;
   name: string;
@@ -166,6 +166,9 @@ export interface AudioTrack {
   gainDb: number;
   /** Where its lane is in Edit timing: above the Original, above the dub, or (unset) under the dub. */
   place?: 'top' | 'aboveDub';
+  /** Mutes a video insert's audio in playback and in the exported mix. */
+  muted?: boolean;
+  videoInsertId?: string;
 }
 
 /** A file dropped on the timeline, kept with the project as it came. */
@@ -204,7 +207,7 @@ export const audioLines = (edits: SyncEdits | null | undefined, files: Record<st
  * gone, plays nothing.
  */
 export const audioParts = (edits: SyncEdits | null | undefined, tracks: AudioTrack[] | null | undefined, files: Record<string, AudioFileInfo>) => {
-  const trackIds = new Set((tracks ?? []).map((track) => track.id));
+  const trackIds = new Set((tracks ?? []).filter((track) => !track.muted).map((track) => track.id));
   return Object.entries(edits ?? {}).flatMap(([key, edit]) => {
     if (!isAudioClip(key) || !edit.audio || !trackIds.has(edit.audio.track)) return [];
     const file = files[edit.audio.file];

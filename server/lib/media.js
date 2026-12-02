@@ -339,10 +339,19 @@ export const extractAudioTrack = async (inputPath, { onStatus, signal, format = 
  * original a stretch at a time instead of decoding all of it. Nothing else
  * is done to it. Null when there is no ffmpeg.
  */
-export const extractOriginalWav = async (inputPath, outputPath, { signal } = {}) => {
+export const extractOriginalWav = async (inputPath, outputPath, { signal, clipDuration } = {}) => {
   const binary = await resolveFfmpeg();
   if (!binary) return null;
-  await run(binary, ['-hide_banner', '-loglevel', 'error', '-i', inputPath, '-vn', '-map', '0:a:0', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', outputPath], { signal });
+  // Timeline audio starts at the video's time zero, including any leading silence.
+  const timing = clipDuration === undefined ? [] : ['-af', 'aresample=async=1:first_pts=0', '-t', String(clipDuration)];
+  try {
+    await run(binary, ['-hide_banner', '-loglevel', 'error', '-i', inputPath, '-vn', '-map', '0:a:0', ...timing, '-c:a', 'pcm_s16le', '-f', 'wav', '-y', outputPath], { signal });
+  } catch (err) {
+    if (clipDuration !== undefined && /Stream map .* matches no streams/.test(err.message)) {
+      throw new ApiError('The video has no audio track.', { status: 422, code: 'no_audio' });
+    }
+    throw err;
+  }
   return outputPath;
 };
 

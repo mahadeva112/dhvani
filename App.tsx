@@ -47,6 +47,7 @@ import {
 } from './services/audioService';
 import { decodedBuffer, isStreamedAudio, type StreamedAudio, type WaveAudio } from './services/waveform';
 import { closeOriginal, loadOriginal } from './services/originalAudio';
+import { updateVideoInserts, type ChangeVideoInserts } from './services/videoInsertAudio';
 import { transcribeOnly } from './services/geminiService';
 import { retranslateCues, RetranslateProgress, translationFraction } from './services/subtitleService';
 import {
@@ -1695,7 +1696,9 @@ export default function App() {
    */
   // The bank, as Edit timing opened it: its peaks with its file (a long dub) or decoded whole.
   const [editTimingAudio, setEditTimingAudio] = useState<WaveAudio | null>(null);
-  const liveDub = playsSynced && Boolean(editTimingAudio && activeJob?.syncBank) && playbackRate === 1;
+  const timelinePlaying = playsSynced && Boolean(editTimingAudio && activeJob?.syncBank);
+  const liveDub = timelinePlaying && playbackRate === 1;
+  const liveInsertAudio = timelinePlaying && Boolean(activeJob?.syncAudioTracks?.some((track) => track.videoInsertId));
   const liveDubRef = useRef(liveDub);
   liveDubRef.current = liveDub;
   /*
@@ -1719,11 +1722,18 @@ export default function App() {
   const [trackBuffers, setTrackBuffers] = useState<Record<string, AudioBuffer>>({});
   const trackBuffersRef = useRef(trackBuffers);
   trackBuffersRef.current = trackBuffers;
-  const [trackMonitor, setTrackMonitor] = useState<Record<string, SpeakerMonitor>>({});
+  const [trackListening, setTrackListening] = useState<Record<string, SpeakerMonitor>>({});
   useEffect(() => {
     setTrackBuffers({});
-    setTrackMonitor({});
+    setTrackListening({});
   }, [activeJobId]);
+  const trackMonitor = useMemo(() => {
+    const monitor = { ...trackListening };
+    for (const track of activeJob?.syncAudioTracks ?? []) {
+      if (track.videoInsertId) monitor[track.id] = { solo: Boolean(monitor[track.id]?.solo), muted: Boolean(track.muted) };
+    }
+    return monitor;
+  }, [activeJob?.syncAudioTracks, trackListening]);
   const trackFiles = useMemo(
     () => Object.fromEntries((activeJob?.syncAudioFiles || []).map(({ blob: _blob, ...info }) => [info.id, info as AudioFileInfo])),
     [activeJob?.syncAudioFiles]
@@ -1764,24 +1774,25 @@ export default function App() {
     return silencedSpeakers(tracks.map((track) => track.id), trackMonitor, speakerSoloed);
   }, [activeJob?.syncAudioTracks, trackMonitor, speakerSoloed]);
   const liveTrackParts = (edits: SyncEdits | null | undefined, tracks: AudioTrack[] | null | undefined, silenced: Set<string>) =>
-    audioParts(edits, tracks, trackFiles)
+    audioParts(edits, liveDub ? tracks : tracks?.filter((track) => track.videoInsertId), trackFiles)
       .filter(({ track }) => !silenced.has(track))
       .map(({ part, file, track }) => ({ part, file, gain: 10 ** ((tracks?.find((t) => t.id === track)?.gainDb ?? 0) / 20) }));
+  // At other speeds the synced dub's player keeps its pitch and the insert tracks follow it.
   const liveDubClips = useMemo(
     () =>
-      liveDub && liveBank
+      (liveDub || liveInsertAudio) && liveBank
         ? liveClips(
-            liveBank,
+            liveDub ? liveBank : { ...liveBank, lines: [] },
             activeJob?.syncEdits,
             liveMulti,
             // The clips of the original have no solo of their own: a solo anywhere leaves them out.
-            activeJob && !soloing ? originalParts(activeJob.syncEdits, sourceDurationOf(activeJob)) : [],
+            liveDub && activeJob && !soloing ? originalParts(activeJob.syncEdits, sourceDurationOf(activeJob)) : [],
             liveSilenced,
             liveTrackParts(activeJob?.syncEdits, activeJob?.syncAudioTracks, silencedTracks)
           )
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [liveDub, liveBank, activeJob?.syncEdits, activeJob?.syncBaseReport, activeJob?.audioBuffer, liveSilenced, activeJob?.syncAudioTracks, silencedTracks, trackFiles, soloing]
+    [liveDub, liveInsertAudio, liveBank, activeJob?.syncEdits, activeJob?.syncBaseReport, activeJob?.audioBuffer, liveSilenced, activeJob?.syncAudioTracks, silencedTracks, trackFiles, soloing]
   );
   const liveDubClipsRef = useRef(liveDubClips);
   liveDubClipsRef.current = liveDubClips;
@@ -1796,11 +1807,11 @@ export default function App() {
   } | null>(null);
   liveDubInputRef.current = activeJob && liveBank
     ? {
-        bank: liveBank,
+        bank: liveDub ? liveBank : { ...liveBank, lines: [] },
         multiSpeaker: Boolean(activeJob.syncBaseReport?.mix),
         sourceDuration: sourceDurationOf(activeJob),
         silenced: liveSilenced,
-        soloing,
+        soloing: !liveDub || soloing,
         trackParts: (edits) => liveTrackParts(edits, activeJob.syncAudioTracks, silencedTracks),
       }
     : null;
@@ -2253,10 +2264,10 @@ export default function App() {
   }, [liveDub, soloing, mixer.setLive, pauseAll, startPlayback]);
 
   useEffect(() => {
-    if (!liveDub || !editTimingAudio) return;
+    if (!(liveDub || liveInsertAudio) || !editTimingAudio) return;
     let engine: LiveDubEngine | null = null;
     const tick = () => {
-      const el = sourceAudioRef.current;
+      const el = heardElement();
       const on = isPlayingRef.current && playModeRef.current !== 'source' && el && !el.paused && !el.seeking && el.readyState >= 3;
       if (!on || !el) {
         engine?.stop();
@@ -2271,7 +2282,7 @@ export default function App() {
         engine.setClips(liveDubClipsRef.current);
         liveEngineRef.current = engine;
       }
-      engine.follow(el.currentTime);
+      engine.follow(el.currentTime, el.playbackRate);
     };
     tick();
     const timer = window.setInterval(tick, 40);
@@ -2280,7 +2291,7 @@ export default function App() {
       engine?.dispose();
       liveEngineRef.current = null;
     };
-  }, [liveDub, editTimingAudio, mixer.liveOutput]);
+  }, [liveDub, liveInsertAudio, editTimingAudio, heardElement, mixer.liveOutput]);
 
   useEffect(() => {
     liveEngineRef.current?.setClips(liveDubClips);
@@ -3124,9 +3135,27 @@ export default function App() {
     return records.map(({ blob: _blob, ...info }) => info);
   };
 
-  /** A track muted or soloed: heard in Edit timing only, never left out of the file. */
-  const handleTrackMonitorChange = (trackId: string, patch: Partial<SpeakerMonitor>) =>
-    setTrackMonitor((all) => ({ ...all, [trackId]: { muted: false, solo: false, ...all[trackId], ...patch } }));
+  const handleVideoInsertsChange: ChangeVideoInserts = (clips, limit, audio = []) => {
+    if (!activeJob) return;
+    if (audio.length > 0) {
+      const buffers = Object.fromEntries(audio.map(({ record, buffer }) => [record.id, buffer]));
+      setTrackBuffers((all) => ({ ...all, ...buffers }));
+    }
+    updateJobWith(activeJob.id, (job) => updateVideoInserts(job, clips, limit, audio.map(({ record }) => record)), { label: 'Edit video inserts' });
+  };
+
+  /** A video insert's audio mute is saved and follows the track into exports. */
+  const handleTrackMonitorChange = (trackId: string, patch: Partial<SpeakerMonitor>) => {
+    const track = activeJob?.syncAudioTracks?.find((item) => item.id === trackId);
+    if (activeJob && track?.videoInsertId && patch.muted !== undefined) {
+      updateJobWith(activeJob.id, (job) => ({
+        syncAudioTracks: job.syncAudioTracks?.map((item) => item.id === trackId ? { ...item, muted: patch.muted } : item),
+      }), { label: patch.muted ? `Mute ${track.name}` : `Unmute ${track.name}` });
+    }
+    if (!track?.videoInsertId || patch.solo !== undefined) {
+      setTrackListening((all) => ({ ...all, [trackId]: { muted: false, solo: false, ...all[trackId], ...patch } }));
+    }
+  };
 
   /** A speaker's lane muted or soloed: heard in the live dub only. */
   const handleSpeakerMonitorChange = (speaker: string, patch: Partial<SpeakerMonitor>) =>
@@ -5861,6 +5890,7 @@ export default function App() {
           onSyncChangedOnly={handleSyncChangedOnly}
           onSyncFromScratch={handleSyncFromScratch}
           onSyncEditsChange={handleSyncEditsChange}
+          onVideoInsertsChange={handleVideoInsertsChange}
           syncAudio={
             activeJob?.syncBank
               ? {

@@ -51,6 +51,7 @@ import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, is
 import { hueOf, shadeOf, tintOf, withAlpha } from './lineColors';
 import { readWaveAudio } from '../services/audioService';
 import { alignTakeWords } from '../services/syncTakesService';
+import { isVideoFile } from '../services/davinciExport';
 import { wordsInTakeRange, type TakeWord } from '../services/takeRange';
 import { tightenPart, tightenLevelDb, quietSpans, closeUpParts, markExtraCuts, DEFAULT_TIGHTEN, DEFAULT_SPLIT, type MorePauses, type TightenSettings } from '../services/tightenEdit';
 
@@ -380,6 +381,7 @@ const TRACK_COLORS = ['#34d399', '#a3e635', '#fbbf24', '#fb7185', '#f472b6', '#2
 
 /** Files taken as audio by their name when the browser gives no type. */
 const AUDIO_FILE_NAME = /\.(wav|wave|mp3|flac|ogg|oga|opus|m4a|aac|aif|aiff|caf|webm|weba|mka)$/i;
+const isDroppedVideo = (file: File) => !/^audio\//i.test(file.type) && isVideoFile(file);
 
 const newTrackId = () => `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
@@ -1300,7 +1302,7 @@ const TrackLaneHead: React.FC<{
           type="button"
           aria-pressed={monitor.muted}
           aria-label={`Mute ${track.name}`}
-          title="Mute: don't hear this track here. The Dub + tracks file keeps it."
+          title={track.videoInsertId ? 'Mute this track in playback and export' : "Mute: don't hear this track here. The Dub + tracks file keeps it."}
           onClick={() => onMonitor({ muted: !monitor.muted })}
           className={toggle(monitor.muted, 'border-rose-500 bg-rose-500 text-white')}
         >
@@ -1361,6 +1363,7 @@ export interface ExtraLane {
   /** Its header, in the column of lane names. */
   head: React.ReactNode;
   render: (clock: LaneClock) => React.ReactNode;
+  fileDrop?: 'video';
 }
 
 export const SyncEditTimeline: React.FC<{
@@ -1417,6 +1420,7 @@ export const SyncEditTimeline: React.FC<{
   onTrackHeightsChange?: (heights: Record<string, number>) => void;
   /** Lanes above the Original, on the same clock (Video edit). */
   extraLanes?: ExtraLane[];
+  onDropVideo?: (files: File[], time: number) => void;
   /** What the title says; "Edit timing" when left out. */
   title?: string;
 }> = ({
@@ -1451,6 +1455,7 @@ export const SyncEditTimeline: React.FC<{
   trackHeights,
   onTrackHeightsChange,
   extraLanes,
+  onDropVideo,
   title = 'Edit timing',
 }) => {
   const [showHelp, setShowHelp] = useState(false);
@@ -3088,7 +3093,7 @@ export const SyncEditTimeline: React.FC<{
   const fileInput = useRef<HTMLInputElement>(null);
   /** Where the file picker's files go: a track (null for a new one at `index`) at a time. */
   const fileTarget = useRef<{ track: string | null; at: number; index: number }>({ track: null, at: 0, index: 0 });
-  const [fileDrop, setFileDrop] = useState<{ track: string | null; at: number; snapped: string | null } | null>(null);
+  const [fileDrop, setFileDrop] = useState<{ track: string | null; at: number; snapped: string | null; video: boolean } | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
 
   const trackName = () => {
@@ -3321,13 +3326,16 @@ export const SyncEditTimeline: React.FC<{
     const hit = inside ? snapNear([{ t: raw, kinds: ['playhead', 'edge', 'start'] }], new Set()) : null;
     return { track, at: Math.max(0, raw + (hit?.delta ?? 0)), snapped: inside ? hit?.label ?? null : 'playhead' };
   };
-  const draggingFiles = (e: React.DragEvent) => Boolean(audio) && [...e.dataTransfer.types].includes('Files');
+  const draggingFiles = (e: React.DragEvent) => [...e.dataTransfer.types].includes('Files');
   const onFileDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     if (!draggingFiles(e)) return;
+    const overVideoLane = (e.target as HTMLElement).closest('[data-video-drop]') !== null;
+    const items = [...e.dataTransfer.items].filter((item) => item.kind === 'file');
+    const video = Boolean(onDropVideo) && (items.some((item) => /^video\//i.test(item.type)) || (overVideoLane && (items.length === 0 || items.some((item) => !item.type || item.type === 'application/octet-stream'))));
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
-    const next = dropTarget(e.clientX, e.clientY);
-    setFileDrop((was) => (was && was.track === next.track && Math.abs(was.at - next.at) < 1e-4 && was.snapped === next.snapped ? was : next));
+    const next = { ...dropTarget(e.clientX, e.clientY), video };
+    setFileDrop((was) => (was && was.video === next.video && was.track === next.track && Math.abs(was.at - next.at) < 1e-4 && was.snapped === next.snapped ? was : next));
   };
   const onFileDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
     if (!draggingFiles(e)) return;
@@ -3339,7 +3347,11 @@ export const SyncEditTimeline: React.FC<{
     e.preventDefault();
     const target = dropTarget(e.clientX, e.clientY);
     setFileDrop(null);
-    void addAudio([...e.dataTransfer.files], target.at, target.track);
+    const files = [...e.dataTransfer.files];
+    const videos = onDropVideo ? files.filter(isDroppedVideo) : [];
+    if (videos.length > 0) onDropVideo?.(videos, target.at);
+    const other = videos.length > 0 ? files.filter((file) => !isDroppedVideo(file) && isAudioFile(file)) : files;
+    if (audio && other.length > 0) void addAudio(other, target.at, target.track);
   };
   /** Opens the file picker for audio to go on `track` (null: a new one at `index`) at the playhead. */
   const pickAudio = (track: string | null, index = tracks.length) => {
@@ -3936,7 +3948,7 @@ export const SyncEditTimeline: React.FC<{
     const bandFrom = band ? Math.max(band.laneFrom, first ?? Infinity) : 0;
     const bandTo = band ? Math.min(band.laneTo, last ?? -Infinity) : -1;
     const dragged = trackDrag?.moved ? laneIndex.get(trackLane(trackDrag.id)) : undefined;
-    const dropOn = fileDrop?.track ? laneIndex.get(trackLane(fileDrop.track)) : undefined;
+    const dropOn = fileDrop?.track && !fileDrop.video ? laneIndex.get(trackLane(fileDrop.track)) : undefined;
     return (
       <div
         ref={main ? laneRef : group === 'top' ? topRowRef : midRowRef}
@@ -4037,7 +4049,7 @@ export const SyncEditTimeline: React.FC<{
           {main && currentUnit && onScreen(currentUnit.srcStart, currentUnit.srcStart) && (
             <span aria-hidden="true" className="absolute top-0 bottom-0 border-l border-dashed border-amber-300/80 pointer-events-none" style={{ left: `${pct(currentUnit.srcStart)}%` }} />
           )}
-          {fileDrop && onScreen(fileDrop.at, fileDrop.at) && (
+          {fileDrop && !fileDrop.video && onScreen(fileDrop.at, fileDrop.at) && (
             <span aria-hidden="true" className="absolute top-0 bottom-0 z-30 border-l-2 border-indigo-300 pointer-events-none" style={{ left: `${pct(fileDrop.at)}%` }} />
           )}
         </div>
@@ -4158,9 +4170,9 @@ export const SyncEditTimeline: React.FC<{
       ref={rootRef}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      onDragOver={audio ? onFileDragOver : undefined}
-      onDragLeave={audio ? onFileDragLeave : undefined}
-      onDrop={audio ? onFileDrop : undefined}
+      onDragOver={audio || onDropVideo ? onFileDragOver : undefined}
+      onDragLeave={audio || onDropVideo ? onFileDragLeave : undefined}
+      onDrop={audio || onDropVideo ? onFileDrop : undefined}
       aria-label="Edit timing"
       className="flex flex-col gap-3 rounded-xl border border-edge bg-slate-950/70 p-3 focus:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500/60"
     >
@@ -4552,7 +4564,7 @@ export const SyncEditTimeline: React.FC<{
         <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge">
           <div className="h-6 px-2 flex items-center font-mono text-[11px] font-semibold text-slate-200 tabular-nums border-b border-edge">{formatTime(currentTime)}</div>
           {extraLanes?.map((lane) => (
-            <div key={lane.key} className="px-2 flex items-center gap-1.5 overflow-hidden border-b border-edge" style={{ height: lane.height }}>
+            <div key={lane.key} data-video-drop={lane.fileDrop} className="px-2 flex items-center gap-1.5 overflow-hidden border-b border-edge" style={{ height: lane.height }}>
               {lane.head}
             </div>
           ))}
@@ -4658,9 +4670,17 @@ export const SyncEditTimeline: React.FC<{
 
           {/* Lanes given from outside (Video edit: the video, the captions), on this clock */}
           {extraLanes?.map((lane) => (
-            <div key={lane.key} className="relative border-b border-edge bg-slate-950/40 overflow-hidden" style={{ height: lane.height }}>
+            <div key={lane.key} data-video-drop={lane.fileDrop} className="relative border-b border-edge bg-slate-950/40 overflow-hidden" style={{ height: lane.height }}>
               <div ref={zoom.strip} className="absolute inset-0">
                 {lane.render({ pct, windowStart, windowSeconds, ahead, onScreen, timeAt })}
+                {lane.fileDrop === 'video' && fileDrop?.video && (
+                  <>
+                    <span aria-hidden="true" className="absolute inset-0 z-20 pointer-events-none border border-violet-400 bg-violet-400/15" />
+                    {onScreen(fileDrop.at, fileDrop.at) && (
+                      <span aria-hidden="true" className="absolute inset-y-0 z-30 border-l-2 border-violet-300 pointer-events-none" style={{ left: `${pct(fileDrop.at)}%` }} />
+                    )}
+                  </>
+                )}
               </div>
             </div>
           ))}
@@ -4793,7 +4813,7 @@ export const SyncEditTimeline: React.FC<{
           {/* Files dragged over the timeline: where they go, said in a line, and the room for a new track under the lanes */}
           {(fileDrop || importing) && (
             <>
-              {fileDrop && !fileDrop.track && laneRef.current && (
+              {fileDrop && !fileDrop.video && !fileDrop.track && laneRef.current && (
                 <div
                   aria-hidden="true"
                   className="absolute left-0 right-0 bottom-0 z-30 pointer-events-none border-2 border-dashed border-indigo-400/80 bg-indigo-400/10 flex items-center justify-center text-[11.5px] font-medium text-indigo-100"
@@ -4813,7 +4833,7 @@ export const SyncEditTimeline: React.FC<{
                 ) : fileDrop ? (
                   <>
                     <FileAudio className="w-3.5 h-3.5 text-indigo-300" />
-                    {fileDrop.track ? `On ${trackById.get(fileDrop.track)?.name ?? 'the track'}` : 'On a new track'}
+                    {fileDrop.video ? 'On V2' : fileDrop.track ? `On ${trackById.get(fileDrop.track)?.name ?? 'the track'}` : 'On a new track'}
                     <span className="text-slate-400">
                       · at {formatTime(fileDrop.at)}
                       {fileDrop.snapped ? ` (${fileDrop.snapped})` : ''}

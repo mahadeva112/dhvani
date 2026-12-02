@@ -21,8 +21,9 @@ export const FramedPicture: React.FC<{
   frame: VideoFrame;
   videoSize: { width: number; height: number } | null;
   onAspect: (aspect: number) => void;
+  insert?: React.ReactNode;
   children?: React.ReactNode;
-}> = ({ video, clock, frame, videoSize, onAspect, children }) => {
+}> = ({ video, clock, frame, videoSize, onAspect, insert, children }) => {
   const inner = useRef<HTMLDivElement>(null);
   const cropped = frame.ratio !== 'source' && videoSize;
   const crop = videoSize ? cropSize(videoSize, frame.ratio) : null;
@@ -40,13 +41,20 @@ export const FramedPicture: React.FC<{
     return (
       <>
         <ReviewPicture video={video} {...clock} onAspect={onAspect} className="w-full h-full rounded-md" />
+        {insert && videoSize && (
+          <div className="absolute inset-0 grid place-items-center [container-type:size]">
+            <div className="relative" style={{ width: `min(100cqw, ${(videoSize.width / videoSize.height) * 100}cqh)`, aspectRatio: `${videoSize.width} / ${videoSize.height}` }}>
+              {insert}
+            </div>
+          </div>
+        )}
         {children}
       </>
     );
   }
   return (
-    <div className="absolute inset-0 flex items-center justify-center">
-      <div className="relative h-full max-w-full overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(167,139,250,.35)]" style={{ aspectRatio: `${crop.width} / ${crop.height}` }}>
+    <div className="absolute inset-0 grid place-items-center [container-type:size]">
+      <div className="relative overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(167,139,250,.35)]" style={{ width: `min(100cqw, ${(crop.width / crop.height) * 100}cqh)`, aspectRatio: `${crop.width} / ${crop.height}` }}>
         <div
           ref={inner}
           className="absolute left-0 top-0"
@@ -54,6 +62,7 @@ export const FramedPicture: React.FC<{
         >
           <ReviewPicture video={video} {...clock} onAspect={onAspect} className="w-full h-full" />
         </div>
+        {insert}
         {children}
       </div>
     </div>
