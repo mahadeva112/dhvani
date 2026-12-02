@@ -1,0 +1,146 @@
+import { captionMotion, needsSaying, type CaptionStyle } from './captionStyle.ts';
+import { textMotion, type TextItem } from './textOverlay.ts';
+import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord, type VideoTrim } from './videoEdit.ts';
+
+/* What Video edit's MP4 is made of, worked out before anything is sent: its size, and what is drawn over the picture as a run of pictures. */
+
+export type ExportQuality = 'high' | 'standard' | 'small';
+
+/** Heights offered for the MP4; null keeps the video's own. Never larger than the video. */
+export const EXPORT_HEIGHTS = [null, 2160, 1440, 1080, 720, 480] as const;
+
+/** The MP4's size: the video's own, or `height` lines with its shape kept; even numbers, never larger than the video. */
+export const exportSize = (video: { width: number; height: number }, height: number | null) => {
+  const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+  if (!height || height >= video.height) return { width: even(video.width), height: even(video.height) };
+  return { width: even((video.width * height) / video.height), height: even(height) };
+};
+
+/** One look a caption takes: its text, the word being said (-1 for none), and where it is in coming in and going. */
+export interface CaptionFrame {
+  text: string;
+  saying: number;
+  inShare: number;
+  outShare: number;
+}
+
+/** One picture of what is drawn over the video: the caption on screen (or none), and each text on screen at its motion. */
+export interface OverlayFrame {
+  caption: CaptionFrame | null;
+  texts: { id: string; inShare: number; outShare: number }[];
+}
+
+/** Pictures a second while something comes in or goes: smooth enough to read as motion, few enough to send. */
+export const MOTION_FPS = 20;
+
+type Timed = { start: number; end: number };
+
+/** The moments a thing coming in and going changes: a step every 1/MOTION_FPS s through each, and where each ends. */
+const motionPoints = (item: Timed, seconds: number, moves: boolean, fades: boolean, into: Set<number>) => {
+  const step = 1 / MOTION_FPS;
+  const d = Math.max(0.01, Math.min(seconds, (item.end - item.start) / 2));
+  const add = (t: number) => into.add(Math.round(t * 1e6) / 1e6);
+  if (moves) {
+    for (let t = item.start + step; t < item.start + d - 1e-6; t += step) add(t);
+    add(item.start + d);
+  }
+  if (fades) for (let t = item.end - d; t < item.end - 1e-6; t += step) add(t);
+};
+
+const quantize = (v: number) => Math.round(v * 1000) / 1000;
+
+/**
+ * Everything drawn over the kept stretch as a run of pictures: each distinct
+ * look once in `frames` (the first is nothing), and `entries` saying which
+ * shows for how many seconds, back to back from the trim's start to its end.
+ * A picture changes where a caption or a text starts or ends, where a word
+ * is said (with the highlight or words coming in one by one), and every
+ * 1/MOTION_FPS s while something comes in or goes.
+ */
+export const overlayRun = (
+  cues: { start: number; end: number; text: string }[],
+  words: SaidWord[],
+  style: Pick<CaptionStyle, 'highlight' | 'animIn' | 'animOut' | 'animSeconds'>,
+  texts: TextItem[],
+  trim: VideoTrim
+): { frames: OverlayFrame[]; entries: { frame: number; duration: number }[] } => {
+  const sorted = cues.filter((c) => c.end > c.start && c.text.trim()).sort((a, b) => a.start - b.start);
+  const shown = texts.filter((t) => t.end > t.start && t.text.trim());
+  const sayingOn = needsSaying(style as CaptionStyle);
+  const captionMoves = style.animIn === 'fade' || style.animIn === 'pop' || style.animIn === 'slide';
+
+  // Where anything changes.
+  const points = new Set<number>([trim.start, trim.end]);
+  const wordsOf = new Map<number, SaidWord[]>();
+  sorted.forEach((cue, n) => {
+    points.add(cue.start);
+    points.add(cue.end);
+    if (sayingOn) {
+      const times = captionWordTimes(cue, words);
+      wordsOf.set(n, times);
+      for (const w of times) if (w.start > cue.start && w.start < cue.end) points.add(w.start);
+    }
+    motionPoints(cue, style.animSeconds, captionMoves, style.animOut === 'fade', points);
+  });
+  for (const t of shown) {
+    points.add(t.start);
+    points.add(t.end);
+    motionPoints(t, t.animSeconds, t.animIn !== 'none', t.animOut === 'fade', points);
+  }
+  const cuts = [...points].filter((t) => t >= trim.start && t <= trim.end).sort((a, b) => a - b);
+
+  const frames: OverlayFrame[] = [{ caption: null, texts: [] }];
+  const keys = new Map<string, number>([['', 0]]);
+  const entries: { frame: number; duration: number }[] = [];
+  for (let n = 0; n + 1 < cuts.length; n++) {
+    const a = cuts[n];
+    const b = cuts[n + 1];
+    if (b - a <= 0.0005) continue;
+    // A picture shows things as they are at the middle of its own stretch.
+    const t = (a + b) / 2;
+    const at = captionIndexAt(sorted, t);
+    let caption: CaptionFrame | null = null;
+    if (at >= 0) {
+      const cue = sorted[at];
+      const motion = captionMotion({ ...(style as CaptionStyle), highlight: false }, cue, t);
+      const still = motion.inShare >= 1 && motion.outShare <= 0;
+      caption = {
+        text: cue.text,
+        saying: sayingOn ? sayingWordAt(wordsOf.get(at) ?? [], t) : -1,
+        inShare: still ? 1 : quantize(motion.inShare),
+        outShare: still ? 0 : quantize(motion.outShare),
+      };
+    }
+    const onScreen = shown
+      .filter((item) => item.start <= t && t < item.end)
+      .map((item) => {
+        const m = textMotion(item, t);
+        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare) };
+      });
+    const key =
+      (caption ? `${at}:${caption.saying}:${caption.inShare}:${caption.outShare}` : '') +
+      onScreen.map((x) => `|${x.id}:${x.inShare}:${x.outShare}`).join('');
+    let frame = keys.get(key);
+    if (frame === undefined) {
+      frame = frames.length;
+      frames.push({ caption, texts: onScreen });
+      keys.set(key, frame);
+    }
+    const last = entries[entries.length - 1];
+    if (last && last.frame === frame) last.duration += b - a;
+    else entries.push({ frame, duration: b - a });
+  }
+  if (entries.length === 0) entries.push({ frame: 0, duration: Math.max(0, trim.end - trim.start) });
+  return { frames, entries };
+};
+
+/** The captions alone as a run of pictures (no texts): each frame's caption, blank where there is none. */
+export const captionRun = (
+  cues: { start: number; end: number; text: string }[],
+  words: SaidWord[],
+  style: Pick<CaptionStyle, 'highlight' | 'animIn' | 'animOut' | 'animSeconds'>,
+  trim: VideoTrim
+): { frames: CaptionFrame[]; entries: { frame: number; duration: number }[] } => {
+  const run = overlayRun(cues, words, style, [], trim);
+  return { frames: run.frames.map((f) => f.caption ?? { text: '', saying: -1, inShare: 1, outShare: 0 }), entries: run.entries };
+};

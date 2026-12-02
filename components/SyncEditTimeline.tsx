@@ -1340,6 +1340,29 @@ const TrackLaneHead: React.FC<{
   );
 };
 
+/** Where a lane given from outside is on screen, to draw on the timeline's own clock. */
+export interface LaneClock {
+  /** A time's place across the lane, in % of its width. */
+  pct: (t: number) => number;
+  windowStart: number;
+  windowSeconds: number;
+  /** Seconds drawn past the right edge, so a glide shows no gap. */
+  ahead: number;
+  /** Whether any of `start`–`end` is drawn. */
+  onScreen: (start: number, end: number) => boolean;
+  /** The time under a pointer at `clientX`. */
+  timeAt: (clientX: number) => number;
+}
+
+/** A lane drawn above the Original on the same clock, given from outside (Video edit: the video, the captions). */
+export interface ExtraLane {
+  key: string;
+  height: number;
+  /** Its header, in the column of lane names. */
+  head: React.ReactNode;
+  render: (clock: LaneClock) => React.ReactNode;
+}
+
 export const SyncEditTimeline: React.FC<{
   bank: SyncBank;
   bankBlob: Blob | null | undefined;
@@ -1392,6 +1415,10 @@ export const SyncEditTimeline: React.FC<{
   /** Each track's height (px) where it was dragged from its own, by lane name; kept with the project. */
   trackHeights?: Record<string, number> | null;
   onTrackHeightsChange?: (heights: Record<string, number>) => void;
+  /** Lanes above the Original, on the same clock (Video edit). */
+  extraLanes?: ExtraLane[];
+  /** What the title says; "Edit timing" when left out. */
+  title?: string;
 }> = ({
   bank,
   bankBlob,
@@ -1423,6 +1450,8 @@ export const SyncEditTimeline: React.FC<{
   onMarkersChange,
   trackHeights,
   onTrackHeightsChange,
+  extraLanes,
+  title = 'Edit timing',
 }) => {
   const [showHelp, setShowHelp] = useState(false);
   const rate = bank.sampleRate;
@@ -3602,7 +3631,10 @@ export const SyncEditTimeline: React.FC<{
   globalKeys.current = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest?.('input, textarea, select, [contenteditable="true"]') || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+    if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    // A window over the timeline takes the keys, unless the timeline is inside it (Video edit).
+    const modal = document.querySelector('[role="dialog"][aria-modal="true"]');
+    if (modal && !(rootRef.current && modal.contains(rootRef.current))) return;
     const jumpTo = (time: number) => {
       zoom.setFollow(true);
       onSeek(time);
@@ -4134,7 +4166,7 @@ export const SyncEditTimeline: React.FC<{
     >
       {/* One row: the title, the lines out of sync to step through, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover. */}
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-[13.5px] font-semibold text-slate-100 mr-1">Edit timing</h3>
+        <h3 className="text-[13.5px] font-semibold text-slate-100 mr-1">{title}</h3>
         {problems.length > 0 ? (
           <span
             role="group"
@@ -4519,6 +4551,11 @@ export const SyncEditTimeline: React.FC<{
       <div className={`grid ${renderTrackHead || laneNames.length > 1 ? 'grid-cols-[12.5rem_minmax(0,1fr)]' : 'grid-cols-[5.5rem_minmax(0,1fr)]'} rounded-xl border border-edge overflow-hidden bg-slate-900/50`}>
         <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge">
           <div className="h-6 px-2 flex items-center font-mono text-[11px] font-semibold text-slate-200 tabular-nums border-b border-edge">{formatTime(currentTime)}</div>
+          {extraLanes?.map((lane) => (
+            <div key={lane.key} className="px-2 flex items-center gap-1.5 overflow-hidden border-b border-edge" style={{ height: lane.height }}>
+              {lane.head}
+            </div>
+          ))}
           {trackHeadRow('top', topTracks)}
           <div className="relative border-b border-edge" style={{ height: sourceHeight }}>
             {renderTrackHead ? (
@@ -4618,6 +4655,15 @@ export const SyncEditTimeline: React.FC<{
           <div ref={zoom.strip} className="absolute inset-0 z-10 pointer-events-none">
             <MarkerLines markers={markers} windowStart={windowStart} windowSeconds={windowSeconds} ahead={ahead} />
           </div>
+
+          {/* Lanes given from outside (Video edit: the video, the captions), on this clock */}
+          {extraLanes?.map((lane) => (
+            <div key={lane.key} className="relative border-b border-edge bg-slate-950/40 overflow-hidden" style={{ height: lane.height }}>
+              <div ref={zoom.strip} className="absolute inset-0">
+                {lane.render({ pct, windowStart, windowSeconds, ahead, onScreen, timeAt })}
+              </div>
+            </div>
+          ))}
 
           {/* Tracks above the Original */}
           {laneRow('top')}
@@ -4781,8 +4827,9 @@ export const SyncEditTimeline: React.FC<{
           {hud && (
             <span
               aria-live="polite"
-              className="absolute z-30 top-[7.6rem] rounded-md border border-slate-700 bg-slate-950/95 px-2 py-1 font-mono text-[11px] text-slate-100 whitespace-nowrap pointer-events-none"
-              style={{ left: hud.x }}
+              className="absolute z-30 rounded-md border border-slate-700 bg-slate-950/95 px-2 py-1 font-mono text-[11px] text-slate-100 whitespace-nowrap pointer-events-none"
+              // Under the ruler and the Original, below any lanes given from outside.
+              style={{ left: hud.x, top: `calc(7.6rem + ${(extraLanes ?? []).reduce((sum, lane) => sum + lane.height + 1, 0)}px)` }}
             >
               {hud.text}
               {drag.current?.zone === 'move' && draggedOver.length > 0 && <span className="text-rose-300"> · over {draggedOver.join(', ')}</span>}

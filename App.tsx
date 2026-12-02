@@ -255,6 +255,7 @@ import {
   type ProjectHistory,
 } from './services/projectHistory';
 import { audioParts, hasEdits, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine } from './services/syncEditService';
+import { isTrackLane } from './services/syncEditModel';
 import { alignTakeWords, carryCopyAudio, carryTakes, fitTakeToParts, knownWords, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
 import { readRetakePlacement } from './services/retakePlacement';
 import { dotsToPauses, normalizePauses, stripPauses } from './server/lib/linePauses.js';
@@ -4698,6 +4699,26 @@ export default function App() {
     }
   }, [activeJob, trackFiles]);
 
+  /**
+   * Each track of outside audio alone (music, sounds), as long as the dub and
+   * at the level set on its lane, for Video edit's MP4 to mix with the dub.
+   * None without tracks.
+   */
+  const renderTrackStems = useCallback(async (): Promise<Blob[]> => {
+    const job = activeJob;
+    if (!job?.syncBank || !job.syncBaseReport || !job.syncAudioTracks?.length) return [];
+    const { stems } = await renderSyncEdits({
+      bank: withSpeakerLevels(job.syncBank, job.syncSpeakerLevels),
+      bankBlob: job.syncBankBlob,
+      edits: job.syncEdits || null,
+      report: job.syncBaseReport,
+      sourceDuration: sourceDurationOf(job),
+      source: job.audioBuffer,
+      tracks: { tracks: job.syncAudioTracks, files: trackFiles, buffers: trackBuffersRef.current },
+    });
+    return stems.filter((stem) => isTrackLane(stem.speaker)).map((stem) => stem.blob);
+  }, [activeJob, trackFiles]);
+
   /** Saves the dub as MP3. The dub stays WAV; only the saved copy is encoded. */
   const handleDownloadMasterMp3 = useCallback(async () => {
     const dub = masterDubFile();
@@ -5853,6 +5874,7 @@ export default function App() {
               : undefined
           }
           onDownloadWithTracks={handleDownloadWithTracks}
+          renderTrackStems={renderTrackStems}
           onUndoVoiceChange={handleUndoVoiceChange}
           syncEditStatus={syncEditStatus}
           syncEditLive={liveDub}

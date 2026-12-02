@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video Edit Window Mocks</title>
+<script src="https://cdn.tailwindcss.com/3.4.10"></script>
+<script>
+  tailwind.config = {
+    theme: { extend: { colors: {
+      slate: { 50:'#f6f6f7',100:'#ececef',200:'#dcdde1',300:'#c6c8ce',400:'#abadb5',500:'#8b8e98',600:'#5a5d66',700:'#34363c',800:'#232529',900:'#18191c',950:'#111214' },
+      violet: { 200:'#ddd6fe',300:'#c4b5fd',400:'#a78bfa',500:'#8b5cf6',600:'#7c3aed' },
+      edge: '#27292d',
+    } } },
+  };
+</script>
+<style>
+  html, body { overflow-x: clip; }
+  body { background:#111214; font-family: Inter, system-ui, "Noto Sans Bengali", "Noto Sans Devanagari", sans-serif; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .pop { box-shadow: 0 24px 60px -12px rgba(0,0,0,.75); }
+  button, label { cursor:default; }
+  .lane { background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), #ffffff08 calc(10% - 1px) 10%); }
+  .clip:hover { filter: brightness(1.18); }
+  .thumbs { background-size: 34px 100%; background-repeat: repeat-x; }
+  .scrollx { overflow-x:auto; }
+  .knob { width:34px; height:34px; border-radius:999px; background: radial-gradient(circle at 50% 35%, #34363c, #18191c 70%); border:1px solid #34363c; position:relative; box-shadow: 0 0 10px -2px rgba(139,92,246,.45); }
+  .knob::after { content:""; position:absolute; left:50%; top:4px; width:2px; height:10px; background:#c4b5fd; border-radius:2px; transform-origin: 50% 13px; transform: translateX(-50%) rotate(var(--a, 40deg)); }
+</style>
+</head>
+<body class="text-slate-100 min-h-screen p-4 sm:p-6">
+
+<div class="max-w-[78rem] mx-auto mb-2 flex flex-wrap items-center gap-2 text-[12.5px] text-slate-400">
+  <span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 font-medium">Mock</span>
+  <span id="mockSeg" class="inline-flex flex-wrap rounded-lg border border-edge overflow-hidden"></span>
+</div>
+<div class="max-w-[78rem] mx-auto mb-2 flex flex-wrap items-center gap-2 text-[12.5px] text-slate-400">
+  <span class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-medium">অবস্থা</span>
+  <span id="stateSeg" class="inline-flex flex-wrap rounded-lg border border-edge overflow-hidden"></span>
+</div>
+<p id="note" class="max-w-[78rem] mx-auto mb-4 text-[13.5px] text-slate-300 leading-relaxed"></p>
+
+<div class="max-w-[78rem] mx-auto relative">
+  <div id="win" class="bg-slate-900 border border-edge rounded-2xl pop overflow-hidden flex flex-col"></div>
+  <div id="over"></div>
+</div>
+
+<script>
+// Tamannaah Asks Sadhguru: 16 dub lines, 25 fps, 70.04 s (1751 frames).
+const FPS = 25, TOTAL = 1751;
+const OFF = [0,307,485,682,769,798,871,1037,1094,1181,1227,1293,1463,1604,1647,1688];
+const DUR = [307,178,197,87,29,73,166,57,87,46,66,170,141,43,41,61];
+const WHO = ['T','T','S','S','T','S','S','S','S','S','S','S','S','S','T','S'];
+const TXT = ['मैं लोगों से मिलती हूँ और, वो मुझे बताते हैं कि मैं कितनी सुंदर हूँ','क्या ये कुछ ऐसा है जो हमें पहले से मिला है?','किसी को जो जेनेटिक फ़ायदा मिल सकता है,','सिर्फ वही सब कुछ तय नहीं करता।','हाँ।','ये कुछ पहलुओं को तय करता है,','पर बाकी इस बात पर निर्भर करता है कि आप कैसे जीते हैं।','क्योंकि','आपकी नाक या ठोड़ी कैसी भी हो,','लेकिन','अगर आप देखें,','देखें, तो एक आनंदित चेहरा ही हमेशा सुंदर होता है।','ये हम सब कर सकते हैं। देखिए, मैं भी बूढ़ा हो रहा हूँ','इस सबके साथ।','आप सुंदर हैं, सद्गुरु।','आप सुंदर हैं।'];
+const LINES = OFF.map((o, i) => ({ i, from: o, to: o + DUR[i], who: WHO[i], text: TXT[i] }));
+const pct = f => (f / TOTAL * 100).toFixed(3) + '%';
+const tc = f => { f = 90000 + f; const h = Math.floor(f / 90000), m = Math.floor(f / 1500) % 60, s = Math.floor(f / 25) % 60, fr = f % 25; return [h, m, s, fr].map(x => String(x).padStart(2, '0')).join(':'); };
+const secs = f => (f / FPS).toFixed(1) + ' s';
+
+// Fake footage: each B-roll clip gets a gradient "look".
+const LOOK = {
+  temple: 'linear-gradient(135deg,#7c5a2b,#d9a45b 45%,#3b2a17)',
+  river:  'linear-gradient(160deg,#173a4d,#3f8fae 50%,#0f2531)',
+  face:   'linear-gradient(120deg,#4a2f2a,#b9826b 50%,#2d1d1a)',
+  forest: 'linear-gradient(150deg,#16301f,#4f8a4f 55%,#0e1f14)',
+  sky:    'linear-gradient(180deg,#f0a35e,#6d4c8f 60%,#22203a)',
+  crowd:  'linear-gradient(140deg,#3a3340,#8e7f99 50%,#221e26)',
+  main:   'linear-gradient(135deg,#2b2d33,#5b5f6a 50%,#1c1d21)',
+};
+const BROLL = [
+  { id:'b1', name:'temple_drone.mp4', look:'temple', from:120, to:300, fx:['Soft glow'], move:'Zoom in 1.00 → 1.12', tr:'in' },
+  { id:'b2', name:'river_slow.mov',   look:'river',  from:500, to:660, fx:['LUT Warm film'], tr:'both' },
+  { id:'b3', name:'face_close.mp4',   look:'face',   from:1094, to:1181, fx:['Light leak 03'], move:'Push left', tr:'' },
+  { id:'b4', name:'forest_walk.mp4',  look:'forest', from:1300, to:1440, fx:['LUT Warm film','Film grain'], tr:'both' },
+  { id:'b5', name:'sunset_sky.mov',   look:'sky',    from:1604, to:1740, fx:['Soft glow'], move:'Zoom out', tr:'out' },
+];
+const TITLES = [ { from:20, to:140, text:'Tamannaah × Sadhguru', fx:'Lower third 02' }, { from:1300, to:1400, text:'Joy is beauty', fx:'Big word pop' } ];
+const SFX = [ { from:118, to:160, name:'whoosh_01' }, { from:1600, to:1640, name:'riser_soft' } ];
+const PICK = 'b4';
+
+const I = (d, cls = 'w-4 h-4') => `<svg viewBox="0 0 24 24" class="${cls}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICON = {
+  play: '<path d="M7 5l12 7-12 7z" fill="currentColor"/>',
+  back: '<path d="M19 5v14M15 12L5 5v14z"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/>',
+  close:'<path d="M6 6l12 12M18 6L6 18"/>',
+  folder:'<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
+  film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+  layers:'<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  type: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
+  search:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  eye:  '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  send: '<path d="M4 12h12M12 6l6 6-6 6"/><path d="M20 4v16"/>',
+  scissors:'<circle cx="6" cy="7" r="3"/><circle cx="6" cy="17" r="3"/><path d="M8.5 8.5L20 19M8.5 15.5L20 5"/>',
+  magnet:'<path d="M6 3v8a6 6 0 0012 0V3"/><path d="M6 7h4M14 7h4"/>',
+  check:'<path d="M5 12l5 5 9-10"/>',
+  warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
+  x:    '<path d="M7 7l10 10M17 7L7 17"/>',
+  music:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  q:    '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-1 .6-1.5 1.2-1.5 2.5M12 17v.5"/>',
+  zoom: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M8 11h6"/>',
+};
+
+let mock = 'A', state = 'edit';
+const NOTES = {
+  'A:edit': '<b>Mock A — Edit page (DaVinci-র মতো)।</b> আলাদা window: বাঁয়ে Media / Effects / Titles, মাঝে video, ডানে বাছা clip-এর Inspector, নিচে পুরো timeline। <b>V2 = B-roll</b> lane, V3 = Titles, A3 = Sound FX। আপনার effects pack বাঁয়ের <b>Effects</b> tab-এ — টেনে clip-এ ফেলুন, বা clip-এর ফাঁকে ফেললে transition। Dub lines (A1/A2) আর subtitles (ST1) নড়ে না — এখানে শুধু ছবি সাজানো হয়। বেগুনি <b>fx</b> দাগ = clip-এ effect আছে।',
+  'B:edit': '<b>Mock B — Script থেকে B-roll।</b> বাঁয়ে dub-এর লাইনগুলো; একটা লাইন খুললে তার শব্দগুলো দেখায় — যে শব্দগুলো ঢাকতে চান টেনে বাছুন, ডানের bin থেকে clip ফেলুন, B-roll ঠিক ওই শব্দের সময়ে বসবে (forced alignment-এর word timing থেকে)। নিচের timeline সরু — শুধু দেখার জন্য আর ধার টেনে ঠিক করার জন্য। Effects bin-এর দ্বিতীয় tab-এ।',
+  'A:pack': '<b>Effects pack যোগ করা।</b> আপনার readymade effects-এর folder দিলে Dhvani দেখে কোনটা কী ধরনের, আর কোনটা DaVinci-তে যেতে পারবে। <b>Fusion</b> (.setting / .drfx) Resolve-এ ঠিক আসবে, কিন্তু Dhvani-র ভেতরে তার চেহারা দেখা যাবে না (শুধু নাম-ট্যাগ) — browser Fusion চালাতে পারে না। <b>LUT</b> (.cube), zoom/move, fade এখানেও দেখা যাবে। After Effects / Premiere preset Resolve নেয় না — সেগুলো সাফ বলে বাদ।',
+  'B:pack': '<b>Effects pack যোগ করা</b> — দুই mock-এ একই window। Fusion effect-এর চেহারা Dhvani-তে দেখা যাবে না, Resolve-এ যাবে; LUT, zoom/move, fade এখানেও দেখা যাবে; After Effects / Premiere preset বাদ।',
+  'A:send': '<b>Send to DaVinci।</b> এখনকার DaVinci window-ই, শুধু timeline-এ V2 B-roll, V3 Titles, A3 Sound FX বাড়ল, আর Inspector-এ নতুন <b>Effects</b> group। Cut, transition আর zoom/move timeline file (FCPXML)-এ যায়; Fusion effect আর LUT লাগায় <b>DHVANI.lua</b> — Resolve-এ নতুন project খুলে প্রতিটা clip-এ বসিয়ে দেয়। B-roll clip-গুলো export folder-এ copy হয় (না বদলে)।',
+  'B:send': '<b>Send to DaVinci</b> — দুই mock-এ একই। Resolve-এ যা দেখবেন তা আগেই উপরের timeline-এ।',
+};
+
+function seg(el, items, cur, on) {
+  el.innerHTML = items.map(([k, l]) => `<button data-k="${k}" class="px-3 py-1 ${k === cur ? 'bg-slate-700 text-slate-50' : 'hover:bg-slate-800'}">${l}</button>`).join('');
+  el.querySelectorAll('button').forEach(b => b.onclick = () => on(b.dataset.k));
+}
+
+// ------- shared bits -------
+const titleBar = (extra = '') => `
+  <div class="flex items-center gap-3 px-4 h-11 border-b border-edge bg-slate-950/60">
+    <span class="text-slate-400">${I(ICON.film)}</span>
+    <span class="text-[13.5px] font-medium">Video edit</span>
+    <span class="text-[12.5px] text-slate-500 truncate">Tamannaah Asks Sadhguru · Hindi dub</span>
+    <span class="flex items-center gap-1 ml-2 text-slate-400">
+      <button class="p-1.5 rounded hover:bg-slate-800" title="Undo  Ctrl Z">${I(ICON.undo)}</button>
+      <button class="p-1.5 rounded hover:bg-slate-800" title="Redo  Ctrl Shift Z">${I(ICON.redo)}</button>
+    </span>
+    ${extra}
+    <span class="flex-1"></span>
+    <button class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-[13px] font-medium">${I(ICON.send)} Send to DaVinci</button>
+    <button class="p-1.5 rounded hover:bg-slate-800 text-slate-400" title="Close">${I(ICON.close)}</button>
+  </div>`;
+
+const viewer = (big = true) => `
+  <div class="flex flex-col min-w-0 ${big ? 'flex-1' : ''}">
+    <div class="relative aspect-video rounded-lg overflow-hidden border border-edge" style="background:${LOOK.forest}">
+      <div class="absolute inset-0" style="background:linear-gradient(0deg,rgba(255,170,90,.18),transparent 60%)"></div>
+      <div class="absolute left-3 top-3 text-[11px] px-2 py-0.5 rounded bg-black/50 text-slate-200">V2 forest_walk.mp4 · LUT Warm film · <span class="text-violet-300">Film grain shows in Resolve</span></div>
+      <div class="absolute left-[8%] bottom-[22%] text-[22px] font-bold tracking-tight text-white drop-shadow-lg">Joy is beauty</div>
+      <div class="absolute inset-x-0 bottom-3 text-center"><span class="text-[15px] bg-black/60 px-2 py-0.5 rounded text-white">देखें, तो एक आनंदित चेहरा ही हमेशा सुंदर होता है।</span></div>
+    </div>
+    <div class="flex items-center gap-3 pt-2 text-slate-300">
+      <button class="p-1 hover:text-white">${I(ICON.back)}</button>
+      <button class="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center">${I(ICON.play, 'w-3.5 h-3.5')}</button>
+      <span class="mono text-[13px]">${tc(1352)}</span>
+      <span class="mono text-[12px] text-slate-500">/ ${tc(TOTAL)}</span>
+      <span class="flex-1"></span>
+      <span class="text-[11.5px] text-slate-500">Preview: fast · Fusion effects not drawn</span>
+    </div>
+  </div>`;
+
+function fxBadge(n) { return n ? `<span class="absolute right-1 top-0.5 text-[9.5px] px-1 rounded bg-violet-500/80 text-white font-semibold">fx${n > 1 ? ' ' + n : ''}</span>` : ''; }
+function trMark(c) {
+  let s = '';
+  if (c.tr === 'in' || c.tr === 'both') s += `<span class="absolute left-0 top-0 bottom-0 w-3" style="background:linear-gradient(90deg,rgba(196,181,253,.55),transparent)"></span>`;
+  if (c.tr === 'out' || c.tr === 'both') s += `<span class="absolute right-0 top-0 bottom-0 w-3" style="background:linear-gradient(270deg,rgba(196,181,253,.55),transparent)"></span>`;
+  return s;
+}
+
+function laneRow(label, h, inner, opt = {}) {
+  return `<div class="flex border-b border-edge" style="height:${h}px">
+    <div class="w-[92px] shrink-0 px-2 flex items-center gap-1.5 text-[11px] ${opt.dim ? 'text-slate-600' : 'text-slate-400'} border-r border-edge bg-slate-950/50">
+      <span class="mono font-semibold ${opt.c || 'text-slate-300'}">${label.split(' ')[0]}</span><span class="truncate">${label.split(' ').slice(1).join(' ')}</span>
+    </div>
+    <div class="relative flex-1 lane ${opt.dim ? 'opacity-50' : ''}">${inner}</div>
+  </div>`;
+}
+
+function timeline({ h = 'full', playhead = 1352 } = {}) {
+  const tall = h === 'full';
+  const ruler = `<div class="flex h-6 border-b border-edge">
+    <div class="w-[92px] shrink-0 border-r border-edge bg-slate-950/50 flex items-center justify-center gap-2 text-slate-500">
+      <span title="Snap to lines and words  N" class="text-violet-300">${I(ICON.magnet, 'w-3.5 h-3.5')}</span>
+      <span title="Cut  S">${I(ICON.scissors, 'w-3.5 h-3.5')}</span>
+    </div>
+    <div class="relative flex-1">${Array.from({ length: 8 }, (_, k) => `<span class="absolute top-0 mono text-[10px] text-slate-500 pl-1 border-l border-slate-700 h-full" style="left:${pct(k * 250)}">${tc(k * 250).slice(3, 8)}</span>`).join('')}</div>
+  </div>`;
+  const titles = TITLES.map(t => `<div class="clip absolute top-1 bottom-1 rounded bg-fuchsia-500/25 border border-fuchsia-400/50 text-[10.5px] px-1.5 truncate text-fuchsia-100 flex items-center" style="left:${pct(t.from)};width:${pct(t.to - t.from)}">${t.text}<span class="ml-1 text-fuchsia-300/70">${t.fx}</span></div>`).join('');
+  const broll = BROLL.map(c => `<div class="clip absolute top-1 bottom-1 rounded overflow-hidden border ${c.id === PICK ? 'border-white ring-2 ring-violet-400/60' : 'border-black/40'}" style="left:${pct(c.from)};width:${pct(c.to - c.from)}">
+      <div class="absolute inset-0 thumbs" style="background-image:${LOOK[c.look]}"></div>
+      ${trMark(c)}
+      <span class="absolute left-1 bottom-0.5 text-[10px] text-white/90 drop-shadow truncate max-w-[90%]">${c.name}</span>
+      ${fxBadge(c.fx.length)}
+    </div>`).join('');
+  const main = `<div class="clip absolute top-1 bottom-1 left-0 right-0 rounded overflow-hidden border border-black/40"><div class="absolute inset-0 opacity-70" style="background:${LOOK.main}"></div><span class="absolute left-1.5 bottom-0.5 text-[10px] text-slate-200">original.mp4</span></div>`;
+  const dub = who => LINES.filter(l => l.who === who).map(l => `<div class="clip absolute top-1 bottom-1 rounded ${who === 'T' ? 'bg-sky-500/30 border-sky-400/50' : 'bg-emerald-500/25 border-emerald-400/45'} border text-[10px] px-1 text-slate-200 truncate" style="left:${pct(l.from)};width:${pct(l.to - l.from)}">${l.i + 1}</div>`).join('');
+  const sfx = SFX.map(s => `<div class="clip absolute top-1 bottom-1 rounded bg-amber-500/25 border border-amber-400/50 text-[10px] px-1 truncate text-amber-100" style="left:${pct(s.from)};width:${pct(s.to - s.from)}">${s.name}</div>`).join('');
+  const subs = LINES.map(l => `<div class="absolute top-1 bottom-1 rounded-sm bg-slate-600/50" style="left:${pct(l.from + 6)};width:${pct(l.to - l.from - 10)}"></div>`).join('');
+  return `<div class="relative border-t border-edge bg-slate-950/40 select-none">
+    ${ruler}
+    ${tall ? laneRow('ST1 Subtitles', 20, subs, { dim: true }) : ''}
+    ${laneRow('V3 Titles', tall ? 28 : 22, titles, { c: 'text-fuchsia-300' })}
+    ${laneRow('V2 B-roll', tall ? 46 : 38, broll, { c: 'text-violet-300' })}
+    ${laneRow('V1 Video', tall ? 34 : 24, main)}
+    ${laneRow('A1 Tamannaah', tall ? 26 : 20, dub('T'), { dim: true })}
+    ${laneRow('A2 Sadhguru', tall ? 26 : 20, dub('S'), { dim: true })}
+    ${laneRow('A3 Sound FX', tall ? 24 : 20, sfx, { c: 'text-amber-300' })}
+    <div class="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-400" style="left:calc(92px + (100% - 92px) * ${playhead / TOTAL})"><span class="absolute -top-0 -left-1.5 w-3 h-2 bg-rose-400 rounded-b"></span></div>
+  </div>`;
+}
+
+const FX_GROUPS = [
+  ['Transitions', [['Cross dissolve','#8b5cf6','ok'],['Whip pan','#6d28d9','fu'],['Light flash','#f59e0b','fu'],['Zoom blur','#0ea5e9','fu']]],
+  ['Look (LUT)', [['Warm film','#d97706','lut'],['Teal night','#0d9488','lut'],['Soft fade','#a1a1aa','lut']]],
+  ['Overlays', [['Light leak 03','#fb923c','fu'],['Film grain','#71717a','fu'],['Soft glow','#fde68a','fu'],['Dust','#a8a29e','fu']]],
+  ['Move', [['Zoom in','#6366f1','ok'],['Zoom out','#6366f1','ok'],['Push left','#6366f1','ok']]],
+];
+const KIND = { ok: ['Shows here', 'text-emerald-300'], lut: ['Shows here', 'text-emerald-300'], fu: ['Fusion · Resolve only', 'text-violet-300'] };
+
+function fxTile([name, col, k]) {
+  return `<div class="group rounded-lg border border-edge bg-slate-900 hover:border-slate-500 overflow-hidden" title="${KIND[k][0]}">
+    <div class="h-10 relative" style="background:linear-gradient(135deg,${col}55,${col}11 60%,#18191c)">${k === 'fu' ? '<span class="absolute right-1 top-1 text-[9px] px-1 rounded bg-violet-500/30 text-violet-200">Fusion</span>' : ''}</div>
+    <div class="px-1.5 py-1 text-[11px] text-slate-200 truncate">${name}</div>
+  </div>`;
+}
+
+function fxPanel(compact = false) {
+  return `<div class="flex flex-col min-h-0">
+    <div class="flex items-center gap-2 px-2 py-2">
+      <div class="flex-1 flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-950 border border-edge text-slate-500 text-[12px]">${I(ICON.search, 'w-3.5 h-3.5')} Search effects</div>
+    </div>
+    <div class="px-2 pb-1 flex items-center gap-2 text-[11.5px]">
+      <span class="px-2 py-0.5 rounded-full bg-slate-700 text-slate-100">My FX pack · 70</span>
+      <span class="px-2 py-0.5 rounded-full text-slate-400 hover:bg-slate-800">Built in · 12</span>
+      <span class="flex-1"></span>
+      <button class="text-slate-400 hover:text-slate-100" title="Add effects pack">${I(ICON.plus, 'w-3.5 h-3.5')}</button>
+    </div>
+    <div class="overflow-y-auto px-2 pb-2 space-y-3">
+      ${FX_GROUPS.slice(0, compact ? 3 : 4).map(([g, list]) => `<div>
+        <div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold mb-1.5">${g}</div>
+        <div class="grid grid-cols-2 gap-1.5">${list.map(fxTile).join('')}</div>
+      </div>`).join('')}
+    </div>
+  </div>`;
+}
+
+function inspector() {
+  const c = BROLL.find(b => b.id === PICK);
+  const row = (k, v) => `<div class="flex items-center justify-between text-[12.5px]"><span class="text-slate-400">${k}</span><span class="mono text-slate-100">${v}</span></div>`;
+  return `<div class="w-[264px] shrink-0 border-l border-edge flex flex-col min-h-0 overflow-y-auto">
+    <div class="px-3 py-2.5 border-b border-edge">
+      <div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">V2 · B-roll clip</div>
+      <div class="text-[13.5px] font-medium mt-0.5 truncate">${c.name}</div>
+    </div>
+    <div class="px-3 py-3 space-y-2 border-b border-edge">
+      ${row('Start', tc(c.from))}${row('Length', secs(c.to - c.from))}${row('Speed', '100 %')}
+      <div class="text-[11.5px] text-slate-500">Covers line 12–13 · sound stays dub only</div>
+    </div>
+    <div class="px-3 py-3 space-y-3 border-b border-edge">
+      <div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Picture</div>
+      ${row('Zoom', '1.00 → 1.08')}${row('Position', '0, 0')}${row('Opacity', '100 %')}
+      <div class="flex items-center gap-5 pt-1">
+        <div class="flex flex-col items-center gap-1"><div class="knob" style="--a:-20deg"></div><span class="text-[10.5px] text-slate-400">Fade in 0.5 s</span></div>
+        <div class="flex flex-col items-center gap-1"><div class="knob" style="--a:-20deg"></div><span class="text-[10.5px] text-slate-400">Fade out 0.5 s</span></div>
+      </div>
+    </div>
+    <div class="px-3 py-3 space-y-2">
+      <div class="flex items-center justify-between"><span class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Effects on this clip</span><span class="text-[11px] text-slate-500">drag to reorder</span></div>
+      ${[['Warm film','LUT','Shows here','text-emerald-300'],['Film grain','Fusion','Resolve only','text-violet-300']].map(([n, t, s, cc]) => `
+        <div class="flex items-center gap-2 px-2 py-1.5 rounded-md bg-slate-950 border border-edge">
+          <span class="text-slate-400">${I(ICON.eye, 'w-3.5 h-3.5')}</span>
+          <div class="flex-1 min-w-0"><div class="text-[12.5px] truncate">${n}</div><div class="text-[10.5px] ${cc}">${t} · ${s}</div></div>
+          <span class="text-slate-500 hover:text-rose-300">${I(ICON.trash, 'w-3.5 h-3.5')}</span>
+        </div>`).join('')}
+      <div class="text-[11px] text-slate-500 leading-snug pt-1">Fusion effects keep their own knobs — change them in Resolve.</div>
+    </div>
+  </div>`;
+}
+
+// ------- Mock A -------
+function mockA() {
+  return `${titleBar()}
+  <div class="flex min-h-0" style="height:420px">
+    <div class="w-[260px] shrink-0 border-r border-edge flex flex-col min-h-0">
+      <div class="flex text-[12.5px] border-b border-edge">
+        ${[['Media', ICON.folder], ['Effects', ICON.layers], ['Titles', ICON.type], ['Sound', ICON.music]].map(([t, ic], k) => `<button class="flex-1 flex items-center justify-center gap-1 py-2 ${k === 1 ? 'text-slate-50 border-b-2 border-violet-400' : 'text-slate-400 hover:text-slate-200'}" title="${t}">${I(ic, 'w-3.5 h-3.5')}<span class="${k === 1 ? '' : 'hidden xl:inline'}">${t}</span></button>`).join('')}
+      </div>
+      ${fxPanel()}
+    </div>
+    <div class="flex-1 min-w-0 p-3 flex">${viewer()}</div>
+    ${inspector()}
+  </div>
+  ${timeline()}
+  <div class="flex items-center gap-3 px-4 h-8 text-[11.5px] text-slate-500 border-t border-edge bg-slate-950/60">
+    <span>5 B-roll clips · 2 titles · 2 sound FX</span><span>·</span><span>Dub and subtitles are locked here</span>
+    <span class="flex-1"></span><span class="flex items-center gap-1">${I(ICON.zoom, 'w-3.5 h-3.5')} Fit</span>
+  </div>`;
+}
+
+// ------- Mock B -------
+function mockB() {
+  const open = 11;
+  const words = LINES[open].text.replace('।', '').split(' ');
+  const rows = LINES.slice(6, 15).map(l => {
+    const c = BROLL.find(b => b.from < l.to && b.to > l.from);
+    const isOpen = l.i === open;
+    return `<div class="relative px-3 ${isOpen ? 'py-2.5 bg-slate-800/50' : 'py-1.5'} border-b border-edge">
+      ${isOpen ? '<span class="absolute left-0 top-0 bottom-0 w-0.5 bg-violet-400"></span>' : ''}
+      <div class="flex items-center gap-3">
+        <span class="mono text-[11.5px] text-slate-500 w-6">${l.i + 1}</span>
+        <span class="mono text-[11.5px] text-slate-400 w-[64px]">${tc(l.from).slice(3, 11)}</span>
+        <span class="flex-1 min-w-0 text-[15px] ${isOpen ? 'text-slate-50' : 'text-slate-200'} truncate">${isOpen ? '' : l.text}</span>
+        ${c ? `<span class="flex items-center gap-1.5 shrink-0"><span class="w-12 h-7 rounded border border-black/40 relative overflow-hidden" style="background:${LOOK[c.look]}">${c.fx.length ? '<span class="absolute right-0 top-0 text-[8px] px-0.5 bg-violet-500/80 text-white">fx</span>' : ''}</span><span class="text-[11px] text-slate-400 w-[92px] truncate">${c.name}</span></span>`
+             : `<button class="shrink-0 flex items-center gap-1 text-[11.5px] text-slate-500 hover:text-slate-200 px-2 py-1 rounded border border-dashed border-slate-700 w-[146px] justify-center">${I(ICON.plus, 'w-3 h-3')} B-roll</button>`}
+      </div>
+      ${isOpen ? `
+        <div class="mt-2 ml-[100px] flex flex-wrap gap-1 text-[15px]">
+          ${words.map((w, k) => `<span class="px-1.5 py-0.5 rounded ${k >= 2 && k <= 6 ? 'bg-violet-500/30 text-white ring-1 ring-violet-400/60' : 'text-slate-200'}">${w}</span>`).join('')}
+        </div>
+        <div class="mt-2 ml-[100px] flex flex-wrap items-center gap-2 text-[12px]">
+          <span class="text-slate-400">B-roll covers <b class="text-slate-100 font-medium">एक आनंदित चेहरा ही हमेशा</b> · 2.4 s</span>
+          <span class="px-2 py-0.5 rounded bg-slate-950 border border-edge text-slate-300">forest_walk.mp4</span>
+          <span class="px-2 py-0.5 rounded bg-violet-500/15 text-violet-200">Warm film</span>
+          <span class="px-2 py-0.5 rounded bg-violet-500/15 text-violet-200">Film grain</span>
+          <span class="text-slate-500">Fade 0.5 s · Zoom in</span>
+        </div>` : ''}
+    </div>`;
+  }).join('');
+  const bin = [['temple_drone.mp4','temple','0:12'],['river_slow.mov','river','0:20'],['face_close.mp4','face','0:06'],['forest_walk.mp4','forest','0:31'],['sunset_sky.mov','sky','0:15'],['crowd_satsang.mp4','crowd','0:44']];
+  return `${titleBar()}
+  <div class="flex min-h-0" style="height:500px">
+    <div class="flex-1 min-w-0 flex flex-col">
+      <div class="flex items-center gap-3 px-3 h-9 border-b border-edge text-[12px] text-slate-400">
+        <span>Lines</span><span class="text-slate-600">·</span><span>5 of 16 have B-roll</span>
+        <span class="flex-1"></span>
+        <span class="px-2 py-0.5 rounded-full bg-slate-800">All</span><span class="px-2 py-0.5 rounded-full hover:bg-slate-800">No B-roll</span>
+      </div>
+      <div class="overflow-y-auto">${rows}</div>
+    </div>
+    <div class="w-[380px] shrink-0 border-l border-edge flex flex-col min-h-0">
+      <div class="p-3 border-b border-edge">${viewer(false)}</div>
+      <div class="flex text-[12.5px] border-b border-edge">
+        <button class="flex-1 py-2 text-slate-50 border-b-2 border-violet-400">B-roll · 6</button>
+        <button class="flex-1 py-2 text-slate-400">Effects · 70</button>
+        <button class="flex-1 py-2 text-slate-400">Titles</button>
+      </div>
+      <div class="p-2 overflow-y-auto grid grid-cols-3 gap-1.5">
+        ${bin.map(([n, l, d]) => `<div class="rounded-md overflow-hidden border ${n === 'forest_walk.mp4' ? 'border-violet-400' : 'border-edge'}"><div class="h-12 relative" style="background:${LOOK[l]}"><span class="absolute right-1 bottom-0.5 mono text-[9.5px] text-white/90">${d}</span></div><div class="px-1 py-0.5 text-[10.5px] text-slate-300 truncate">${n}</div></div>`).join('')}
+        <div class="rounded-md border border-dashed border-slate-700 flex flex-col items-center justify-center text-[10.5px] text-slate-500 h-[66px]">${I(ICON.folder)} Add folder</div>
+      </div>
+    </div>
+  </div>
+  ${timeline({ h: 'slim' })}`;
+}
+
+// ------- Effects pack window -------
+function packWindow() {
+  const rows = [
+    ['ok', 'Fusion effects', '.setting · .drfx', 38, 'Goes to Resolve on each clip. Here you see its name, not its look.'],
+    ['ok', 'Fusion transitions', '.setting', 6, 'Put between two clips. Resolve plays them.'],
+    ['ok', 'Fusion titles', '.setting', 9, 'Text you type here; look comes in Resolve.'],
+    ['ok', 'Looks (LUT)', '.cube', 12, 'Shows here and in Resolve, same colours.'],
+    ['ok', 'Sound FX', '.wav · .mp3', 21, 'Go on A3 Sound FX, copied as they are.'],
+    ['no', 'After Effects presets', '.ffx', 4, 'Resolve can’t read these — left out.'],
+  ];
+  return `<div class="absolute inset-0 rounded-2xl bg-black/55 flex items-center justify-center p-4">
+    <div class="w-full max-w-[640px] bg-slate-900 border border-edge rounded-xl pop overflow-hidden">
+      <div class="flex items-center gap-2 px-4 h-11 border-b border-edge">
+        <span class="text-slate-400">${I(ICON.layers)}</span><span class="text-[13.5px] font-medium">Add effects pack</span>
+        <span class="flex-1"></span><span class="text-slate-400">${I(ICON.close)}</span>
+      </div>
+      <div class="p-4 space-y-4">
+        <div class="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-950 border border-edge">
+          <span class="text-slate-400">${I(ICON.folder)}</span>
+          <span class="mono text-[12.5px] text-slate-200 truncate flex-1">D:\\Editing\\My FX pack</span>
+          <button class="text-[12px] px-2 py-1 rounded bg-slate-800 hover:bg-slate-700">Change…</button>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 mb-1.5"><span class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Found 90 files</span><span class="flex-1"></span><span class="text-[11.5px] text-slate-500">Name for this pack</span><span class="text-[12.5px] px-2 py-0.5 rounded bg-slate-950 border border-edge">My FX pack</span></div>
+          <div class="rounded-lg border border-edge divide-y divide-[#27292d]">
+            ${rows.map(([s, n, ext, c, what]) => `<div class="flex items-center gap-3 px-3 py-2 ${s === 'no' ? 'opacity-60' : ''}">
+              <span class="${s === 'ok' ? 'text-emerald-300' : 'text-rose-300'}">${I(s === 'ok' ? ICON.check : ICON.x)}</span>
+              <div class="w-[150px] shrink-0"><div class="text-[13px]">${n}</div><div class="mono text-[10.5px] text-slate-500">${ext}</div></div>
+              <span class="mono text-[13px] w-8 text-right text-slate-200">${c}</span>
+              <span class="text-[12px] text-slate-400 flex-1">${what}</span>
+            </div>`).join('')}
+          </div>
+        </div>
+        <label class="flex items-start gap-2 text-[12.5px] text-slate-300"><span class="mt-0.5 w-4 h-4 rounded bg-violet-600 flex items-center justify-center">${I(ICON.check, 'w-3 h-3')}</span><span>Keep the pack in its folder (Dhvani reads it there; nothing is copied or changed)</span></label>
+      </div>
+      <div class="flex items-center gap-2 px-4 py-3 border-t border-edge bg-slate-950/50">
+        <span class="text-[12px] text-slate-500">4 files left out</span><span class="flex-1"></span>
+        <button class="px-3 py-1.5 rounded-lg text-[13px] text-slate-300 hover:bg-slate-800">Cancel</button>
+        <button class="px-3 py-1.5 rounded-lg text-[13px] bg-violet-600 hover:bg-violet-500 font-medium">Add 86 effects</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ------- Send to DaVinci window (the existing one, grown) -------
+function sendWindow() {
+  const grp = (title, items) => `<div class="rounded-lg border border-edge bg-slate-950/50 p-3 space-y-2">
+    <div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">${title}</div>
+    ${items.map(([on, t, sub]) => `<label class="flex items-start gap-2 text-[12.5px]"><span class="mt-0.5 w-4 h-4 shrink-0 rounded ${on ? 'bg-violet-600' : 'border border-slate-600'} flex items-center justify-center">${on ? I(ICON.check, 'w-3 h-3') : ''}</span><span><span class="text-slate-200">${t}</span>${sub ? `<span class="block text-[11px] text-slate-500">${sub}</span>` : ''}</span></label>`).join('')}
+  </div>`;
+  return `<div class="absolute inset-0 rounded-2xl bg-black/55 flex items-center justify-center p-4">
+    <div class="w-full max-w-[920px] bg-slate-900 border border-edge rounded-xl pop overflow-hidden">
+      <div class="flex items-center gap-2 px-4 h-11 border-b border-edge">
+        <span class="text-slate-400">${I(ICON.send)}</span><span class="text-[13.5px] font-medium">Export for DaVinci</span>
+        <span class="flex-1"></span><span class="text-slate-400">${I(ICON.close)}</span>
+      </div>
+      <div class="px-4 pt-3 text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">What Resolve will show</div>
+      <div class="m-4 mt-2 rounded-lg border border-edge overflow-hidden">${timeline({ h: 'full', playhead: 0 })}</div>
+      <div class="px-4 grid sm:grid-cols-4 gap-3">
+        ${grp('Picture', [[1, 'Original video on V1'], [1, 'B-roll on V2', '5 clips copied as they are'], [1, 'Titles on V3', '2 Fusion titles']])}
+        ${grp('Sound', [[1, 'Dub, one track per speaker'], [1, 'Sound FX on A3'], [1, 'Original sound, muted guide']])}
+        ${grp('Effects', [[1, 'Cuts, fades, zoom and move', 'in the timeline file'], [1, 'Fusion effects · 6 clips', 'put on by DHVANI.lua'], [1, 'LUTs · 2 clips', 'put on by DHVANI.lua']])}
+        ${grp('Text', [[1, 'Subtitles (SRT) on ST1'], [1, 'Marks on lines to check']])}
+      </div>
+      <div class="flex flex-wrap items-center gap-3 px-4 py-3 mt-4 border-t border-edge bg-slate-950/50">
+        <span class="text-[12px] text-slate-400">After export</span>
+        <span class="inline-flex rounded-lg border border-edge overflow-hidden text-[12px]"><span class="px-2.5 py-1 text-slate-400">Files only</span><span class="px-2.5 py-1 text-slate-400">Open Resolve</span><span class="px-2.5 py-1 bg-slate-700 text-slate-50">New project in Resolve</span></span>
+        <span class="flex-1"></span>
+        <span class="mono text-[11.5px] text-slate-500 truncate max-w-[260px]">Documents\\DHVANI\\For DaVinci\\Tamannaah…</span>
+        <button class="px-3 py-1.5 rounded-lg text-[13px] bg-violet-600 hover:bg-violet-500 font-medium">Export</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function render() {
+  seg(document.getElementById('mockSeg'), [['A', 'A · Edit page'], ['B', 'B · Script থেকে B-roll']], mock, k => { mock = k; render(); });
+  seg(document.getElementById('stateSeg'), [['edit', 'Editing'], ['pack', 'Effects pack যোগ'], ['send', 'Send to DaVinci']], state, k => { state = k; render(); });
+  document.getElementById('note').innerHTML = NOTES[mock + ':' + state];
+  document.getElementById('win').innerHTML = mock === 'A' ? mockA() : mockB();
+  document.getElementById('over').innerHTML = state === 'pack' ? packWindow() : state === 'send' ? sendWindow() : '';
+}
+render();
+</script>
+</body>
+</html>

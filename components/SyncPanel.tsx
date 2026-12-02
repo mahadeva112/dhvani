@@ -573,6 +573,9 @@ export interface SyncSettingsPanelProps {
   voiceWarn?: string | null;
   /** 'save': more files, at the foot of the Save the dub window. */
   saveExtras?: React.ReactNode;
+  /** Save the dub's MP4 row: the video with the dub and its captions (opens Video edit's Export MP4); why it can't be, when it can't. */
+  onExportVideo?: () => void;
+  exportVideoBlocked?: string | null;
   summary?: React.ReactNode;
   /** 'bar': the Dub settings button, just before Dub & sync. */
   settingsButton?: React.ReactNode;
@@ -1198,6 +1201,8 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
   onOpenVoice,
   voiceWarn = null,
   saveExtras,
+  onExportVideo,
+  exportVideoBlocked,
   summary,
   settingsButton,
 }) => {
@@ -1437,6 +1442,28 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
                 {mixingTracks === format ? <Loader2 className="w-4 h-4 text-slate-500 animate-spin shrink-0" /> : <Download className="w-4 h-4 text-slate-500 shrink-0" />}
               </button>
             ))}
+          </div>
+        )}
+        {onExportVideo && (
+          <div className="flex flex-col gap-2">
+            <span className={sectionLabel}>Video</span>
+            <button
+              type="button"
+              onClick={() => {
+                setSaveOpen(false);
+                onExportVideo();
+              }}
+              disabled={Boolean(exportVideoBlocked)}
+              title={exportVideoBlocked ?? undefined}
+              className={saveRow}
+            >
+              <span className="shrink-0 w-10 text-center font-mono text-[10.5px] py-0.5 rounded-md bg-violet-500/20 text-violet-200">MP4</span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13.5px] text-slate-100">Video with the dub</span>
+                <span className="block text-[11.5px] text-slate-400 leading-snug">{exportVideoBlocked ?? 'The video with the dub in place of its sound, and the captions on the picture if you like.'}</span>
+              </span>
+              <Download className="w-4 h-4 text-slate-500 shrink-0" />
+            </button>
           </div>
         )}
         {onDownloadStem && stems.length > 0 && (

@@ -1,0 +1,290 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { Check, Film, FolderOpen, Loader2, TriangleAlert } from 'lucide-react';
+import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
+import { Select } from './Select';
+import { EXPORT_HEIGHTS, exportSize, exportVideoMp4, revealExportedVideo, type ExportQuality, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
+import type { CaptionStyle } from '../services/captionStyle';
+import type { SaidWord, VideoMix, VideoTrim } from '../services/videoEdit';
+import type { TextItem } from '../services/textOverlay';
+import { cropPath, cropSize, type VideoFrame } from '../services/videoFrame';
+
+/*
+ * Export MP4, from Video edit: the video with the synced dub in place of its
+ * sound and the captions drawn over it as the preview shows them, cut to the
+ * kept stretch, into Documents\DHVANI\Videos.
+ */
+
+/** 3725 -> "1:02:05", 65 -> "1:05" */
+const clock = (seconds: number) => {
+  const t = Math.max(0, Math.round(seconds));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = String(t % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+};
+
+const megabytes = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${Math.max(0.1, bytes / 1e6).toFixed(1)} MB`);
+
+const PHASE: Record<VideoExportProgress['phase'], string> = {
+  captions: 'Drawing the captions',
+  upload: 'Reading the video and the dub',
+  encode: 'Making the MP4',
+};
+
+export const VideoExportWindow: React.FC<{
+  onClose: () => void;
+  /** Reads the video file when the export starts. */
+  loadVideo: () => Promise<Blob>;
+  videoName: string;
+  /** The synced dub, as the Dub step saves it. */
+  dub: Blob | null;
+  /** Edit timing has saved every edit into the dub. */
+  audioReady: boolean;
+  captions: { start: number; end: number; text: string }[];
+  words: SaidWord[];
+  style: CaptionStyle;
+  /** The kept stretch, or null for the whole video. */
+  trim: VideoTrim | null;
+  /** The video's length, for the whole of it. */
+  length: number;
+  videoSize: { width: number; height: number } | null;
+  defaultName: string;
+  /** How the sound is mixed, as set in the Mix tab. */
+  mix: VideoMix;
+  /** Text over the picture (the Text tab), always drawn in. */
+  texts?: TextItem[];
+  /** The MP4's shape and its window (the Frame tab). */
+  frame?: VideoFrame;
+  /** How many tracks of outside audio (music, sounds) Edit timing has. */
+  trackCount?: number;
+  /** Each track alone at its level, rendered when the export starts. */
+  loadTracks?: () => Promise<Blob[]>;
+  onError: (err: unknown) => void;
+}> = ({ onClose, loadVideo, videoName, dub, audioReady, captions, words, style, trim, length, videoSize, defaultName, mix, texts = [], frame, trackCount = 0, loadTracks, onError }) => {
+  const [height, setHeight] = useState<string>('same');
+  const [quality, setQuality] = useState<ExportQuality>('standard');
+  const [burn, setBurn] = useState(captions.length > 0);
+  const [name, setName] = useState(defaultName);
+  // The sound is set in the Mix tab; this window only says what it will be.
+  const withTracks = mix.tracks;
+  const duck = mix.duck;
+  const [mixing, setMixing] = useState(false);
+  const [progress, setProgress] = useState<VideoExportProgress | null>(null);
+  const [done, setDone] = useState<VideoExportResult | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const controller = useRef<AbortController | null>(null);
+
+  const kept = trim ?? { start: 0, end: length };
+  // With a Frame, the MP4 is the window's shape: sized from the window, not the whole picture.
+  const framed = frame && frame.ratio !== 'source' && videoSize ? cropSize(videoSize, frame.ratio) : null;
+  const size = videoSize ? exportSize(framed ?? videoSize, height === 'same' ? null : Number(height)) : null;
+  const heights = useMemo(
+    () => EXPORT_HEIGHTS.filter((h): h is NonNullable<typeof h> => h !== null && Boolean(videoSize) && h < (videoSize?.height ?? 0)),
+    [videoSize]
+  );
+  const running = progress !== null && !done && !failed;
+  const blocked = !dub ? 'The synced dub is not here yet: Sync first.' : !audioReady ? 'Edit timing is still saving your last edit into the dub. Export once it says Saved.' : !size ? 'Reading the video…' : null;
+
+  const start = async () => {
+    if (blocked || !dub || !size) return;
+    const abort = new AbortController();
+    controller.current = abort;
+    setFailed(null);
+    setDone(null);
+    setProgress({ phase: burn ? 'captions' : 'upload', share: 0, encoder: null });
+    try {
+      let tracks: Blob[] = [];
+      if (withTracks && trackCount > 0 && loadTracks) {
+        setMixing(true);
+        tracks = await loadTracks();
+        setMixing(false);
+      }
+      const video = await loadVideo();
+      const result = await exportVideoMp4({
+        video,
+        videoName,
+        dub,
+        captions,
+        words,
+        style,
+        burn,
+        trim: kept,
+        size,
+        quality,
+        name: name.trim() || defaultName,
+        tracks,
+        texts,
+        crop: framed && frame && videoSize ? { width: framed.width, height: framed.height, path: cropPath(frame, videoSize, framed, kept) } : null,
+        duck,
+        duckDb: mix.duckDb,
+        originalDb: mix.original ? mix.originalDb : null,
+        signal: abort.signal,
+        onProgress: setProgress,
+      });
+      setDone(result);
+    } catch (err) {
+      if (abort.signal.aborted) {
+        setProgress(null);
+        return;
+      }
+      setFailed(err instanceof Error ? err.message : String(err));
+      onError(err);
+    } finally {
+      controller.current = null;
+      setMixing(false);
+    }
+  };
+
+  const stop = () => {
+    controller.current?.abort();
+    setProgress(null);
+  };
+
+  const label = 'text-[12px] text-slate-400';
+  const segment = (on: boolean) =>
+    `flex-1 px-2.5 py-1 rounded-md text-[12px] font-medium cursor-default disabled:opacity-40 ${on ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`;
+
+  return (
+    <ToolWindow
+      onClose={() => {
+        if (running && !window.confirm('Stop making the MP4?')) return;
+        stop();
+        onClose();
+      }}
+      title="Export MP4"
+      subtitle="The video with the dub and the captions, in one file"
+      icon={Film}
+      tone="violet"
+      widthClassName="max-w-[34rem]"
+      footer={
+        done ? (
+          <>
+            <button type="button" onClick={() => revealExportedVideo(done.path).catch(onError)} className={toolSecondaryButton}>
+              <FolderOpen className="w-4 h-4" /> Show in folder
+            </button>
+            <button type="button" onClick={onClose} className={toolPrimaryButton}>
+              Done
+            </button>
+          </>
+        ) : running ? (
+          <button type="button" onClick={stop} className={toolSecondaryButton}>
+            Stop
+          </button>
+        ) : (
+          <button type="button" onClick={start} disabled={Boolean(blocked)} title={blocked ?? 'Make the MP4 in Documents\\DHVANI\\Videos'} className={toolPrimaryButton}>
+            <Film className="w-4 h-4" /> Export MP4
+          </button>
+        )
+      }
+    >
+      <div className="px-5 py-4 flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-slate-300">
+          <span>
+            <span className="text-slate-500">Length </span>
+            <span className="font-mono tabular-nums">{clock(kept.end - kept.start)}</span>
+            {trim && <span className="text-amber-300"> · trimmed</span>}
+          </span>
+          {size && (
+            <span>
+              <span className="text-slate-500">Size </span>
+              <span className="font-mono tabular-nums">
+                {size.width}×{size.height}
+              </span>
+            </span>
+          )}
+          <span>
+            <span className="text-slate-500">Sound </span>
+            {withTracks && trackCount > 0 ? `the dub and ${trackCount} track${trackCount === 1 ? '' : 's'}` : mix.original ? 'the dub over the original' : 'the dub, as you hear it'}
+          </span>
+        </div>
+
+        {done ? (
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 flex flex-col gap-1">
+            <span className="flex items-center gap-2 text-[13.5px] font-semibold text-emerald-200">
+              <Check className="w-4 h-4" /> MP4 ready
+            </span>
+            <span className="font-mono text-[12px] text-slate-200 break-all">{done.path}</span>
+            <span className="text-[11.5px] text-slate-400">
+              {megabytes(done.bytes)} · {clock(done.duration)} · {done.width}×{done.height} · {done.encoder === 'Copied' ? 'picture copied as it was' : `made on ${done.encoder === 'Processor' ? 'the processor' : `the ${done.encoder} card`}`}
+            </span>
+          </div>
+        ) : running && progress ? (
+          <div className="flex flex-col gap-2" aria-live="polite">
+            <span className="flex items-center gap-2 text-[13px] text-slate-200">
+              <Loader2 className="w-4 h-4 animate-spin text-violet-300" />
+              {mixing ? 'Mixing the tracks' : PHASE[progress.phase]}
+              {progress.phase === 'encode' && progress.encoder && progress.encoder !== 'Copied' ? ` on ${progress.encoder === 'Processor' ? 'the processor' : `the ${progress.encoder} card`}` : ''}
+              <span className="ml-auto font-mono text-[12px] text-slate-400 tabular-nums">{Math.round(progress.share * 100)} %</span>
+            </span>
+            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div className="h-full bg-violet-500 transition-[width] duration-300" style={{ width: `${Math.round(progress.share * 100)}%` }} />
+            </div>
+            <span className="text-[11.5px] text-slate-500">Keep this window open until it is done.</span>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-3">
+              <span className={label}>Size</span>
+              <Select
+                value={height}
+                onChange={setHeight}
+                ariaLabel="MP4 size"
+                size="sm"
+                className="w-full"
+                options={[
+                  { value: 'same', label: videoSize ? `Same as the video · ${videoSize.width}×${videoSize.height}` : 'Same as the video' },
+                  ...heights.map((h) => ({ value: String(h), label: `${h}p` })),
+                ]}
+              />
+              <span className={label}>Quality</span>
+              <div role="group" aria-label="Quality" className="flex bg-slate-950 border border-edge rounded-lg p-0.5 gap-0.5">
+                {(['small', 'standard', 'high'] as ExportQuality[]).map((q) => (
+                  <button key={q} type="button" aria-pressed={quality === q} onClick={() => setQuality(q)} className={`${segment(quality === q)} capitalize`}>
+                    {q}
+                  </button>
+                ))}
+              </div>
+              <span className={label}>Captions</span>
+              <div role="group" aria-label="Captions" className="flex bg-slate-950 border border-edge rounded-lg p-0.5 gap-0.5">
+                <button type="button" aria-pressed={burn} disabled={captions.length === 0} onClick={() => setBurn(true)} className={segment(burn)} title="Drawn over the picture, as the Look tab sets them">
+                  On the picture
+                </button>
+                <button type="button" aria-pressed={!burn} onClick={() => setBurn(false)} className={segment(!burn)}>
+                  None
+                </button>
+              </div>
+              <span className={label}>Sound</span>
+              <span className="text-[12px] text-slate-300 leading-snug" title="Set in the Mix tab">
+                The dub
+                {withTracks && trackCount > 0 ? ` + ${trackCount} track${trackCount === 1 ? '' : 's'}` : ''}
+                {mix.original ? ` + the video's own sound at ${mix.originalDb} dB` : ''}
+                {duck && ((withTracks && trackCount > 0) || mix.original) ? `, dipping ${mix.duckDb} dB under speech` : ''}
+                <span className="text-slate-500"> · set in Mix</span>
+              </span>
+              <label htmlFor="video-export-name" className={label}>
+                File name
+              </label>
+              <span className="flex items-center gap-1.5">
+                <input
+                  id="video-export-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-slate-950 border border-edge text-[12.5px] text-slate-100 focus:outline-none focus:border-indigo-500"
+                />
+                <span className="text-[12px] text-slate-500">.mp4</span>
+              </span>
+            </div>
+            <p className="text-[11.5px] text-slate-500">Saved in Documents\DHVANI\Videos. A name already there gets a number.</p>
+          </>
+        )}
+
+        {(blocked || failed) && !running && !done && (
+          <p role="alert" className="flex items-start gap-2 text-[12px] text-amber-300">
+            <TriangleAlert className="w-4 h-4 shrink-0 mt-px" />
+            {failed ? `The MP4 was not made: ${failed}` : blocked}
+          </p>
+        )}
+      </div>
+    </ToolWindow>
+  );
+};

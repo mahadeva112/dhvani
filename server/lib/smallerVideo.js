@@ -64,7 +64,7 @@ const ENCODERS = [
 let encodersPromise = null;
 
 /** Runs ffmpeg, reporting each `-progress` block's out_time in seconds; aborting `signal` kills it. */
-const runWithProgress = (binary, args, { signal, onTime } = {}) =>
+export const runWithProgress = (binary, args, { signal, onTime } = {}) =>
   new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(cancelledError('ffmpeg'));
     const child = spawn(binary, args);

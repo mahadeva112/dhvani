@@ -482,6 +482,16 @@ export interface BatchJob {
    * ("target:synced"): they replace the automatic cuts for that export.
    */
   subtitleEdits?: Record<string, SubtitleEdit> | null;
+  /** How Video edit's captions look over the picture and in its MP4 (services/captionStyle.ts); unset is the default look. */
+  captionStyle?: Partial<import('./services/captionStyle').CaptionStyle> | null;
+  /** The stretch of the video Video edit keeps, in seconds on the dub's clock; unset keeps it all. Only the MP4 is cut. */
+  videoTrim?: import('./services/videoEdit').VideoTrim | null;
+  /** How Video edit's MP4 mixes its sound (tracks, the video's own sound, ducking); unset is the default mix. */
+  videoMix?: Partial<import('./services/videoEdit').VideoMix> | null;
+  /** Video edit's own text over the picture (titles, names), drawn in its preview and MP4. */
+  videoTexts?: import('./services/textOverlay').TextItem[] | null;
+  /** Video edit's Frame: the MP4's shape (9:16, 1:1, 4:5) and where its window sits over time. */
+  videoFrame?: Partial<import('./services/videoFrame').VideoFrame> | null;
   /** The editor's own notes on the Edit timing timeline. Nothing renders or exports them. */
   syncMarkers?: TimelineNote[] | null;
   /** Edit timing's track heights (px) where they were dragged from their own, by lane name. A view setting: not in the undo history. */

@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video Edit — Mock E</title>
+<script src="https://cdn.tailwindcss.com/3.4.10"></script>
+<script>
+  tailwind.config = {
+    theme: { extend: { colors: {
+      slate: { 50:'#f6f6f7',100:'#ececef',200:'#dcdde1',300:'#c6c8ce',400:'#abadb5',500:'#8b8e98',600:'#5a5d66',700:'#34363c',800:'#232529',900:'#18191c',950:'#111214' },
+      violet: { 200:'#ddd6fe',300:'#c4b5fd',400:'#a78bfa',500:'#8b5cf6',600:'#7c3aed' },
+      edge: '#27292d',
+    } } },
+  };
+</script>
+<style>
+  html, body { overflow-x: clip; }
+  body { background:#111214; font-family: Inter, system-ui, "Noto Sans Bengali", "Noto Sans Devanagari", sans-serif; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .pop { box-shadow: 0 24px 60px -12px rgba(0,0,0,.75); }
+  button, label { cursor:default; }
+  .lane { background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), #ffffff08 calc(10% - 1px) 10%); }
+  .clip:hover { filter: brightness(1.15); }
+  .hatch { background-image: repeating-linear-gradient(45deg, rgba(0,0,0,.6) 0 4px, transparent 4px 8px); }
+  .slider { height:4px; border-radius:99px; background:#34363c; position:relative; }
+  .slider > i { position:absolute; inset:0 auto 0 0; border-radius:99px; background:#8b5cf6; }
+  .slider > b { position:absolute; top:50%; width:12px; height:12px; margin:-6px 0 0 -6px; border-radius:99px; background:#ececef; }
+  .knob { width:30px; height:30px; border-radius:999px; background: radial-gradient(circle at 50% 35%, #34363c, #18191c 70%); border:1px solid #34363c; position:relative; box-shadow: 0 0 10px -2px rgba(139,92,246,.45); }
+  .knob::after { content:""; position:absolute; left:50%; top:4px; width:2px; height:9px; background:#c4b5fd; border-radius:2px; transform-origin: 50% 11px; transform: translateX(-50%) rotate(var(--a, 40deg)); }
+  .plan td, .plan th { padding:6px 10px; border-bottom:1px solid #27292d; text-align:left; vertical-align:top; }
+  .plan th { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:#8b8e98; font-weight:600; }
+</style>
+</head>
+<body class="text-slate-100 min-h-screen p-4 sm:p-6">
+
+<div class="max-w-[80rem] mx-auto mb-2 flex flex-wrap items-center gap-2 text-[12.5px] text-slate-400">
+  <span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 font-medium">Mock E</span>
+  <span class="text-slate-500">C-র layout · A-র DaVinci মিল · B-র শব্দ ধরে B-roll · D-র Copy and resize</span>
+</div>
+<div class="max-w-[80rem] mx-auto mb-2 flex flex-wrap items-center gap-2 text-[12.5px] text-slate-400">
+  <span class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-medium">অবস্থা</span>
+  <span id="stateSeg" class="inline-flex flex-wrap rounded-lg border border-edge overflow-hidden"></span>
+</div>
+<p id="note" class="max-w-[80rem] mx-auto mb-4 text-[13.5px] text-slate-300 leading-relaxed"></p>
+
+<div class="max-w-[80rem] mx-auto relative">
+  <div id="win" class="relative bg-slate-900 border border-edge rounded-2xl pop overflow-hidden flex flex-col"></div>
+</div>
+
+<!-- ================= Plan ================= -->
+<div class="plan max-w-[80rem] mx-auto mt-10 mb-16 text-[13.5px] text-slate-300 leading-relaxed space-y-5">
+  <h2 class="text-[18px] font-semibold text-slate-50">Mock E-তে কী কোথা থেকে</h2>
+  <div class="rounded-xl border border-edge bg-slate-900 overflow-x-auto">
+    <table class="w-full text-[13px]">
+      <thead><tr><th>থেকে</th><th>যা নেওয়া হলো</th><th>কেন</th></tr></thead>
+      <tbody>
+        <tr><td>C (CapCut)</td><td>বাঁয়ে icon rail আর তার জিনিস, মাঝে বড় preview, ডানে tab-ওয়ালা Inspector, timeline-এর উপরে কাজের সারি, Main track চুম্বক, Captions, Ratio</td><td>বেশিরভাগ মানুষ এই layout চেনে। কাজের সারির বোতামগুলো এক চাপের কাজ, tool mode নয়, তাই DAW-ধাঁচের নিয়মের সাথে মেলে।</td></tr>
+        <tr><td>A (DaVinci)</td><td>Track-এর নাম V1/V2/V3, A1–A4, ST1। Effect-এ <span class="px-1 rounded bg-emerald-500/15 text-emerald-300 text-[11px]">MP4 + Resolve</span> / <span class="px-1 rounded bg-violet-500/25 text-violet-200 text-[11px]">Resolve only</span> ট্যাগ। একটা Export, ভেতরে MP4 | DaVinci tab।</td><td>Resolve-এ খুললে ঠিক একই সাজানো দেখায়। MP4-এ কী বাদ যাবে, তা আগেই জানা থাকে।</td></tr>
+        <tr><td>Edit timing</td><td>A1/A2 dub lane-এ সব একই কাজ: সরানো, trim, S দিয়ে কাটা, fade knob, gain। প্রতি speaker-এর আলাদা lane।</td><td>Data একই, তাই এখানে বদলালে Edit timing-এও বদলায়। নতুন কিছু শিখতে হয় না।</td></tr>
+        <tr><td>B (script)</td><td>Dub লাইন থেকে শব্দ বেছে B-roll (<span class="mono">B</span> key বা right-click)</td><td>B-roll ঠিক ওই শব্দের সময়ে বসে, dub-এর word timing ধরে। CapCut-এ এটা নেই।</td></tr>
+        <tr><td>D (Canva)</td><td>Ratio menu-তে "Make a copy in this size"</td><td>আসল 16:9 edit ঠিক থাকে, Reels-এর জন্য আলাদা copy হয়।</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="rounded-xl border border-edge bg-slate-900 p-4">
+    <h3 class="font-semibold text-slate-100 mb-2">কোন ক্রমে বানানো হবে (প্রতিটা ধাপ আলাদা release-এ যায়)</h3>
+    <ol class="list-decimal pl-5 space-y-1.5">
+      <li><b>Save the dub-এ "Video with the dub (MP4)":</b> আসল ভিডিও, dub আর subtitle। Video stream copy হয়, তাই কাজ দ্রুত। সবচেয়ে কাজের জিনিস সবার আগে।</li>
+      <li><b>Video edit window-এর কাঠামো:</b> Dub step-এ Edit-এর পাশের বোতাম থেকে খোলে। এতে preview, timeline (V1, A1–A2, ST1) আর Edit timing-এর অডিও কাজ থাকে। Export window-ও এই ধাপে আসে।</li>
+      <li><b>Captions:</b> style preset, Word pop (word timing ধরে), অবস্থান। MP4-এ burn-in হয়।</li>
+      <li><b>V2 B-roll:</b> Media bin, কাটা আর সরানো, শব্দ ধরে B-roll (B), Crop/Flip/Scale, Background blur।</li>
+      <li><b>যে effect দুই জায়গাতেই চলে:</b> fade, dissolve, zoom/move, LUT আর Adjust।</li>
+      <li><b>V3 Text আর animation:</b> template, In/Out/Loop, Word by word।</li>
+      <li><b>A3 Sound FX আর A4 Music:</b> Duck under dub।</li>
+      <li><b>Ratio:</b> 9:16 / 1:1 / 4:5, Reframe, Make a copy।</li>
+      <li><b>Send to DaVinci বড় করা আর Effects pack import:</b> Fusion ফাইল Resolve-only ট্যাগ পায়।</li>
+    </ol>
+  </div>
+</div>
+
+<script>
+const FPS = 25, TOTAL = 1751;
+const OFF = [0,307,485,682,769,798,871,1037,1094,1181,1227,1293,1463,1604,1647,1688];
+const DUR = [307,178,197,87,29,73,166,57,87,46,66,170,141,43,41,61];
+const WHO = ['T','T','S','S','T','S','S','S','S','S','S','S','S','S','T','S'];
+const TXT12 = 'देखें, तो एक आनंदित चेहरा ही हमेशा सुंदर होता है।';
+const LINES = OFF.map((o, i) => ({ i, from: o, to: o + DUR[i], who: WHO[i] }));
+const pct = f => (f / TOTAL * 100).toFixed(3) + '%';
+const tc = f => { const m = Math.floor(f / 1500), s = Math.floor(f / 25) % 60, fr = f % 25; return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}:${String(fr).padStart(2,'0')}`; };
+const secs = f => (f / FPS).toFixed(1) + ' s';
+
+const LOOK = {
+  temple: 'linear-gradient(135deg,#7c5a2b,#d9a45b 45%,#3b2a17)',
+  river:  'linear-gradient(160deg,#173a4d,#3f8fae 50%,#0f2531)',
+  face:   'linear-gradient(120deg,#4a2f2a,#b9826b 50%,#2d1d1a)',
+  forest: 'linear-gradient(150deg,#16301f,#4f8a4f 55%,#0e1f14)',
+  sky:    'linear-gradient(180deg,#f0a35e,#6d4c8f 60%,#22203a)',
+  crowd:  'linear-gradient(140deg,#3a3340,#8e7f99 50%,#221e26)',
+  main:   'linear-gradient(135deg,#3b3328,#8a7058 50%,#24201b)',
+};
+// fx kind: 'both' = MP4 + Resolve, 'fu' = Resolve only
+const BROLL = [
+  { id:'b1', name:'temple_drone.mp4', look:'temple', from:120, to:300, fx:[['Zoom in','both']], tr:'in' },
+  { id:'b2', name:'river_slow.mov',   look:'river',  from:500, to:660, fx:[['Warm film','both']], tr:'both' },
+  { id:'b3', name:'face_close.mp4',   look:'face',   from:1094, to:1181, fx:[['Light leak 03','fu']], tr:'' },
+  { id:'b4', name:'forest_walk.mp4',  look:'forest', from:1300, to:1440, fx:[['Warm film','both'],['Film grain','fu']], tr:'both' },
+  { id:'b5', name:'sunset_sky.mov',   look:'sky',    from:1604, to:1740, fx:[['Zoom out','both']], tr:'out' },
+];
+
+const I = (d, cls = 'w-4 h-4') => `<svg viewBox="0 0 24 24" class="${cls}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const IC = {
+  play:'<path d="M7 5l12 7-12 7z" fill="currentColor"/>', undo:'<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/>', redo:'<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/>',
+  close:'<path d="M6 6l12 12M18 6L6 18"/>', down:'<path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/>', chev:'<path d="M6 9l6 6 6-6"/>',
+  media:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/>', audio:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  text:'<path d="M5 6V4h14v2M12 4v16M9 20h6"/>', cc:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 10.5a2 2 0 100 3M17 10.5a2 2 0 100 3"/>',
+  shapes:'<circle cx="8" cy="8" r="4"/><rect x="12" y="12" width="8" height="8" rx="1"/>', layers:'<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  trans:'<rect x="3" y="6" width="8" height="12" rx="1"/><rect x="13" y="6" width="8" height="12" rx="1"/><path d="M10 12h4"/>', filter:'<circle cx="9" cy="10" r="5"/><circle cx="15" cy="10" r="5"/><circle cx="12" cy="15" r="5"/>',
+  split:'<path d="M12 3v18"/><path d="M8 7l-4 5 4 5M16 7l4 5-4 5"/>', trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 012-2h10"/>',
+  freeze:'<path d="M12 2v20M4 6l16 12M20 6L4 18"/>', crop:'<path d="M6 2v14a2 2 0 002 2h14"/><path d="M2 6h14a2 2 0 012 2v14"/>', flip:'<path d="M12 3v18"/><path d="M8 7L3 12l5 5zM16 7l5 5-5 5z"/>',
+  rotate:'<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>', speed:'<path d="M12 14l4-6"/><path d="M3.5 18a10 10 0 1117 0"/>', vol:'<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 010 6"/>',
+  magnet:'<path d="M6 3v8a6 6 0 0012 0V3"/><path d="M6 7h4M14 7h4"/>', eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>', search:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>', check:'<path d="M5 12l5 5 9-10"/>', warn:'<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
+  upload:'<path d="M12 16V4M7 9l5-5 5 5"/><path d="M5 20h14"/>', film:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>', send:'<path d="M4 12h12M12 6l6 6-6 6"/><path d="M20 4v16"/>',
+  pencil:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>', folder:'<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
+};
+
+let state = 'entry';
+const STATES = [['entry','Dub step থেকে খোলা'],['edit','B-roll + effect'],['words','শব্দ ধরে B-roll'],['audio','অডিও এডিট'],['text','লেখা + animation'],['captions','Captions'],['reels','9:16 Reels'],['export','Export · MP4'],['render','তৈরি হচ্ছে'],['davinci','Export · DaVinci']];
+const NOTES = {
+  entry: '<b>শুরু: Dub step, sync শেষ হলে।</b> Timeline-এর উপরে <b>Edit</b> আগের মতোই Edit timing খোলে। পাশে নতুন <b>Video edit</b> বোতাম পুরো window খোলে। Save the dub-এ "Video with the dub (MP4)" সারিও থাকে, Video edit না খুলেই MP4 বের করার জন্য।',
+  edit: '<b>B-roll আর effect।</b> Layout CapCut-এর মতো: বাঁয়ে icon rail আর তার জিনিস, মাঝে preview, ডানে Inspector, নিচে timeline। <b>Track-এর নাম DaVinci-র মতো</b> (V1/V2/V3, A1–A4, ST1), তাই Resolve-এ খুললে একই সাজানো দেখায়। প্রতিটা effect-এ ট্যাগ থাকে: সবুজ <b>MP4 + Resolve</b>, বেগুনি <b>Resolve only</b>। Timeline-এ clip-এর fx দাগও সেই রঙের। Timeline-এর উপরের সারির প্রতিটা কাজ এক চাপের, hover করলে shortcut দেখায়।',
+  words: '<b>শব্দ ধরে B-roll (Mock B থেকে)।</b> A2-তে একটা dub লাইন বেছে <b>B</b> চাপলে (বা right-click → Cover words with B-roll) ছোট window খোলে, তাতে লাইনের শব্দগুলো থাকে। যে শব্দগুলো ঢাকতে চান টেনে বাছুন, নিচ থেকে clip বাছুন। V2-তে দাগকাটা ছায়া দেখায় ঠিক কোথায় বসবে, dub-এর word timing ধরে। Dub নড়ে না।',
+  audio: '<b>অডিও এডিট, Edit timing-এর মতোই।</b> প্রতি speaker-এর আলাদা lane (A1 Tamannaah, A2 Sadhguru), wave সহ। লাইন সরানো, ধার টেনে trim, <b>S</b> দিয়ে কাটা, fade knob, gain সবই এক। কোথায় ধরে টানবেন সেটাই ঠিক করে কী হবে, আলাদা tool লাগে না। Data এক, তাই এখানে বদলালে Edit timing-এও বদলায়। A4 Music-এর <b>Duck under dub</b> dub চলার সময় Music নিচু করে, হলুদ রেখা দেখায় কতটা।',
+  text: '<b>লেখা আর animation।</b> বাঁয়ে Text template আর রঙিন লেখার style। ডানে Animation tab-এ <b>In / Out / Loop</b>, প্রতিটায় ছোট tile আর সময়। <b>Word by word</b> dub-এর word timing ধরে চলে। এগুলো সব MP4 আর Resolve দুই জায়গাতেই আসে।',
+  captions: '<b>Captions।</b> Dub-এর subtitle থেকে নিজে আসে (ST1), আলাদা transcribe লাগে না। Style preset আছে, <b>Word pop</b>-এ বলা শব্দটা বড় আর হলুদ হয়। ডানে font, size, রং আর অবস্থান। লেখা বদলালে শুধু ছবির লেখা বদলায়, dub নয়।',
+  reels: '<b>9:16 Reels।</b> Player-এর উপরে Ratio menu। 9:16 বাছলে Reframe মুখ মাঝে রাখে, বাকি জায়গা blur দিয়ে ভরে, caption উঠে আসে। Menu-র নিচে <b>Make a copy in this size</b> (D থেকে): আসল 16:9 edit ঠিক থাকে, 9:16-এর জন্য আলাদা copy হয়।',
+  export: '<b>Export, একটা বোতাম আর দুটো tab (A থেকে)।</b> MP4 tab-এ timeline আগে দেখায় কী আসবে। দাগকাটা clip-এ Resolve-only effect আছে, ওটা MP4-এ বাদ যায়, হলুদ বাক্সে সাফ লেখা। Size, Quality, Subtitle আর Sound বেছে Export MP4। GPU থাকলে সেটাই লাগে।',
+  render: '<b>MP4 তৈরি হচ্ছে।</b> চলতি frame, শতাংশ আর বাকি সময় দেখায়। Window বন্ধ করলেও কাজ চলে, উপরের bar-এ ছোট progress থাকে। Cancel করলে অর্ধেক ফাইল মুছে যায়।',
+  davinci: '<b>Export, DaVinci tab।</b> এখনকার DaVinci export-ই, শুধু V2, V3, A3, A4 যোগ হলো। এখানে কিছুই বাদ যায় না: Fusion effect আর LUT DHVANI.lua বসিয়ে দেয়।',
+};
+
+function seg(el, items, cur, on) {
+  el.innerHTML = items.map(([k, l]) => `<button data-k="${k}" class="px-3 py-1 ${k === cur ? 'bg-slate-700 text-slate-50' : 'hover:bg-slate-800'}">${l}</button>`).join('');
+  el.querySelectorAll('button').forEach(b => b.onclick = () => on(b.dataset.k));
+}
+const tag = k => k === 'fu'
+  ? '<span class="whitespace-nowrap text-[9.5px] px-1 rounded bg-violet-500/25 text-violet-200">Resolve only</span>'
+  : '<span class="whitespace-nowrap text-[9.5px] px-1 rounded bg-emerald-500/15 text-emerald-300">MP4 + Resolve</span>';
+const sel = (v, w = '') => `<span class="whitespace-nowrap inline-flex items-center justify-between gap-1 px-2 py-1 rounded-md bg-slate-950 border border-edge text-[12px] text-slate-100 ${w}">${v}${I(IC.chev, 'w-3 h-3 text-slate-500')}</span>`;
+const slider = (label, val, p) => `<div class="space-y-1.5"><div class="flex justify-between text-[12px]"><span class="text-slate-400">${label}</span><span class="mono text-slate-200">${val}</span></div><div class="slider"><i style="width:${p}%"></i><b style="left:${p}%"></b></div></div>`;
+const sec = t => `<div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">${t}</div>`;
+const toggle = (on, t) => `<label class="flex items-center justify-between gap-2 text-[12.5px]"><span class="text-slate-300">${t}</span><span class="shrink-0 w-8 h-[18px] rounded-full ${on ? 'bg-violet-600' : 'bg-slate-700'} relative"><span class="absolute top-[2px] ${on ? 'right-[2px]' : 'left-[2px]'} w-[14px] h-[14px] rounded-full bg-white"></span></span></label>`;
+const row = (k, v) => `<div class="flex items-center justify-between text-[12.5px]"><span class="text-slate-400">${k}</span><span class="mono text-slate-100">${v}</span></div>`;
+const knobs = (a, b) => `<div class="flex items-center gap-5 pt-1"><div class="flex flex-col items-center gap-1"><div class="knob" style="--a:-20deg"></div><span class="text-[10.5px] text-slate-400">${a}</span></div><div class="flex flex-col items-center gap-1"><div class="knob" style="--a:-35deg"></div><span class="text-[10.5px] text-slate-400">${b}</span></div></div>`;
+
+function wave(l, col) {
+  const n = Math.max(6, Math.round((l.to - l.from) / 4)); let d = '';
+  for (let k = 0; k < n; k++) { const x = (k + .5) / n * 100, a = (0.25 + 0.75 * Math.abs(Math.sin(k * 1.7 + l.i) * Math.cos(k * .6 + l.i * 2))) * 40; d += `M${x.toFixed(2)} ${50 - a}V${50 + a}`; }
+  return `<svg class="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${d}" stroke="${col}" stroke-width="0.9" vector-effect="non-scaling-stroke" fill="none"/></svg>`;
+}
+
+// ------- preview -------
+function captionHtml(style, small) {
+  const words = ['एक', 'आनंदित', 'चेहरा', 'ही', 'हमेशा', 'सुंदर'];
+  if (style === 'pop') return `<div class="flex flex-wrap justify-center gap-x-1.5 font-extrabold ${small ? 'text-[15px]' : 'text-[22px]'} text-white" style="text-shadow:0 2px 6px #000">${words.map((w, k) => k === 2 ? `<span class="text-amber-300" style="transform:scale(1.18);display:inline-block">${w}</span>` : `<span class="${k > 2 ? 'opacity-50' : ''}">${w}</span>`).join('')}</div>`;
+  return `<span class="${small ? 'text-[13px]' : 'text-[16px]'} bg-black/60 px-2 py-0.5 rounded text-white">${words.join(' ')}</span>`;
+}
+function frame({ ratio = '16:9', picked = null, cap = 'clean', look = 'forest', badge = '' }) {
+  const v = ratio === '9:16';
+  return `<div class="relative ${v ? 'aspect-[9/16] h-full' : 'aspect-video w-full'} rounded-md overflow-hidden ${picked === 'frame' ? 'ring-2 ring-violet-400' : ''}" style="background:${LOOK[look]}">
+    ${v ? `<div class="absolute inset-0" style="background:${LOOK[look]};filter:blur(14px) brightness(.6);transform:scale(1.3)"></div>
+      <div class="absolute inset-x-0 top-[30%] h-[40%]" style="background:${LOOK[look]}"><div class="absolute left-[40%] top-[20%] w-[20%] h-[55%] rounded-full" style="background:radial-gradient(#b9826b,#4a2f2a)"></div></div>
+      <div class="absolute inset-x-[8%] top-[30%] h-[40%] border border-dashed border-violet-300/60 rounded"></div>`
+    : `<div class="absolute left-[44%] top-[22%] w-[13%] h-[50%] rounded-full opacity-80" style="background:radial-gradient(#b9826b,#4a2f2a)"></div>
+       <div class="absolute inset-0" style="background:linear-gradient(0deg,rgba(255,170,90,.18),transparent 60%)"></div>`}
+    ${badge ? `<span class="absolute left-2 top-2 text-[10.5px] px-1.5 py-0.5 rounded bg-black/55 text-slate-200">${badge}</span>` : ''}
+    <div class="absolute ${v ? 'left-[10%] top-[12%] text-[20px]' : 'left-[7%] top-[14%] text-[26px]'} font-extrabold tracking-tight text-white ${picked === 'title' ? 'outline outline-2 outline-violet-400 outline-offset-4 rounded' : ''}" style="text-shadow:0 2px 10px rgba(0,0,0,.5)">Joy is beauty
+      ${picked === 'title' ? '<span class="absolute -left-1.5 -top-1.5 w-2.5 h-2.5 bg-white rounded-sm"></span><span class="absolute -right-1.5 -bottom-1.5 w-2.5 h-2.5 bg-white rounded-sm"></span>' : ''}</div>
+    <div class="absolute inset-x-0 ${v ? 'bottom-[24%]' : 'bottom-[7%]'} text-center px-3 ${picked === 'cap' ? 'outline outline-2 outline-dashed outline-violet-400' : ''}">${captionHtml(cap, v)}</div>
+  </div>`;
+}
+
+// ------- left -------
+function rail(active) {
+  const items = [['media','Media',IC.media],['audio','Audio',IC.audio],['text','Text',IC.text],['captions','Captions',IC.cc],['elements','Elements',IC.shapes],['effects','Effects',IC.layers],['trans','Transitions',IC.trans],['filters','Filters',IC.filter]];
+  return `<div class="w-[64px] shrink-0 border-r border-edge flex flex-col items-center py-2 gap-1 bg-slate-950/50">
+    ${items.map(([k, l, ic]) => `<button class="w-[56px] py-1.5 rounded-lg flex flex-col items-center gap-0.5 ${k === active ? 'bg-slate-800 text-violet-300' : 'text-slate-400 hover:text-slate-200'}" title="${l}">${I(ic, 'w-[18px] h-[18px]')}<span class="text-[10px]">${l}</span></button>`).join('')}
+  </div>`;
+}
+const BIN = [['original.mp4','main','1:10'],['temple_drone.mp4','temple','0:12'],['river_slow.mov','river','0:20'],['face_close.mp4','face','0:06'],['forest_walk.mp4','forest','0:31'],['sunset_sky.mov','sky','0:15'],['crowd_satsang.mp4','crowd','0:44']];
+function library() {
+  if (state === 'text') {
+    const t = [['Default text','font-medium'],['Big title','font-extrabold text-[17px]'],['Lower third','font-semibold'],['Quote','italic'],['Name tag','font-semibold uppercase text-[11px] tracking-widest'],['Chapter','font-bold']];
+    return `<div class="p-2 space-y-2">${sec('Text')}<div class="grid grid-cols-2 gap-1.5">${t.map(([n, c], k) => `<div class="h-14 rounded-lg border ${k === 1 ? 'border-violet-400' : 'border-edge'} bg-slate-950 flex items-center justify-center text-[13px] ${c}">${n}</div>`).join('')}</div>
+      ${sec('Text styles')}<div class="grid grid-cols-3 gap-1.5">${['#fde047','#f472b6','#60a5fa','#34d399','#fb923c','#e5e7eb'].map(c => `<div class="h-9 rounded-md border border-edge bg-slate-950 flex items-center justify-center font-black text-[15px]" style="color:${c};text-shadow:0 0 6px ${c}88">Aa</div>`).join('')}</div>
+      <div class="text-[11px] text-slate-500">${tag('both')} all text and its animation</div></div>`;
+  }
+  if (state === 'captions') {
+    const s = [['Clean','clean'],['Box','box'],['Word pop','pop'],['Bold yellow','y'],['Outline','o'],['Two lines','2']];
+    return `<div class="p-2 space-y-2">
+      <div class="flex items-center gap-2 px-2 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-[11.5px] text-emerald-200">${I(IC.check, 'w-3.5 h-3.5')} 16 captions from the Hindi dub</div>
+      ${sec('Style')}<div class="grid grid-cols-2 gap-1.5">${s.map(([n, k]) => `<div class="rounded-lg border ${k === 'pop' ? 'border-violet-400' : 'border-edge'} overflow-hidden"><div class="h-11 flex items-center justify-center" style="background:${LOOK.main}">
+        ${k === 'pop' ? '<span class="font-extrabold text-[12px] text-white">एक <span class="text-amber-300">आनंदित</span></span>' : k === 'box' ? '<span class="text-[11px] bg-black px-1 text-white">एक आनंदित</span>' : k === 'y' ? '<span class="font-black text-[12px] text-yellow-300">एक आनंदित</span>' : k === 'o' ? '<span class="font-black text-[12px] text-white" style="-webkit-text-stroke:1px #000">एक आनंदित</span>' : '<span class="text-[11px] text-white">एक आनंदित</span>'}
+        </div><div class="px-1.5 py-1 text-[11px] text-slate-200">${n}</div></div>`).join('')}</div></div>`;
+  }
+  if (state === 'audio') {
+    const list = [['calm_flute.wav','2:10','Music'],['soft_drone.wav','3:02','Music'],['whoosh_01.wav','0:01','FX'],['riser_soft.wav','0:02','FX'],['bell_small.wav','0:03','FX']];
+    return `<div class="p-2 space-y-2"><div class="flex items-center gap-1 text-[11px]"><span class="px-2 py-0.5 rounded-full bg-slate-700">All</span><span class="px-2 py-0.5 rounded-full text-slate-400">Music</span><span class="px-2 py-0.5 rounded-full text-slate-400">FX</span><span class="flex-1"></span><span class="text-slate-400" title="Import audio">${I(IC.plus, 'w-3.5 h-3.5')}</span></div>
+      <div class="space-y-1">${list.map(([n, d, k]) => `<div class="flex items-center gap-2 px-2 py-1.5 rounded-md ${n === 'calm_flute.wav' ? 'bg-slate-800' : ''}"><span class="${k === 'Music' ? 'text-orange-300' : 'text-amber-300'}">${I(IC.audio, 'w-3.5 h-3.5')}</span><span class="text-[12px] flex-1 truncate">${n}</span><span class="mono text-[10.5px] text-slate-500">${d}</span></div>`).join('')}</div>
+      <div class="p-2 rounded-md border border-dashed border-slate-700 text-[11px] text-slate-500 text-center">Drop audio on A3 or A4</div></div>`;
+  }
+  if (state === 'edit') {
+    const G = [['Transitions', [['Cross dissolve','#8b5cf6','both'],['Dip to black','#52525b','both'],['Whip pan','#6d28d9','fu'],['Light flash','#f59e0b','fu']]], ['Look (LUT)', [['Warm film','#d97706','both'],['Teal night','#0d9488','both']]], ['Overlays', [['Light leak 03','#fb923c','fu'],['Film grain','#71717a','fu']]]];
+    return `<div class="p-2 space-y-2.5">
+      <div class="flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-950 border border-edge text-slate-500 text-[12px]">${I(IC.search, 'w-3.5 h-3.5')} Search effects</div>
+      <div class="flex items-center gap-1 text-[11px]"><span class="px-2 py-0.5 rounded-full bg-slate-700">All</span><span class="px-2 py-0.5 rounded-full text-slate-400 border border-edge">MP4 + Resolve</span><span class="flex-1"></span><span class="text-slate-400" title="Add effects pack">${I(IC.plus, 'w-3.5 h-3.5')}</span></div>
+      ${G.map(([g, list]) => `<div>${sec(g)}<div class="grid grid-cols-2 gap-1.5 mt-1.5">${list.map(([n, c, k]) => `<div class="rounded-lg border border-edge bg-slate-900 overflow-hidden"><div class="h-8" style="background:linear-gradient(135deg,${c}55,${c}11 60%,#18191c)"></div><div class="px-1.5 pt-1 text-[11px] truncate">${n}</div><div class="px-1.5 pb-1">${tag(k)}</div></div>`).join('')}</div></div>`).join('')}
+    </div>`;
+  }
+  return `<div class="p-2 space-y-2">
+    <button class="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-slate-800 text-[12px]">${I(IC.upload, 'w-3.5 h-3.5')} Import</button>
+    <div class="grid grid-cols-2 gap-1.5">${BIN.map(([n, l, d]) => `<div class="rounded-md overflow-hidden border ${n === 'forest_walk.mp4' ? 'border-violet-400' : 'border-edge'}"><div class="h-12 relative" style="background:${LOOK[l]}"><span class="absolute right-1 bottom-0.5 mono text-[9.5px] text-white/90">${d}</span>${n === 'original.mp4' ? '<span class="absolute left-1 top-0.5 text-[9px] px-1 rounded bg-black/50">V1</span>' : ''}</div><div class="px-1 py-0.5 text-[10.5px] text-slate-300 truncate">${n}</div></div>`).join('')}</div></div>`;
+}
+
+// ------- inspector -------
+function inspector() {
+  let title, tabs, on = 0, body;
+  if (state === 'text') {
+    title = 'V3 · Text · Joy is beauty'; tabs = ['Text', 'Animation', 'Style']; on = 1;
+    const tile = (n, a) => `<div class="rounded-md border ${a ? 'border-violet-400 bg-violet-500/10' : 'border-edge bg-slate-950'} p-1 text-center"><div class="h-7 flex items-center justify-center text-[13px] font-bold ${a ? 'text-white' : 'text-slate-400'}">Aa</div><div class="text-[10px] text-slate-300 truncate">${n}</div></div>`;
+    body = `<div class="flex text-[12px] rounded-md bg-slate-950 border border-edge overflow-hidden"><span class="flex-1 text-center py-1 bg-slate-700">In</span><span class="flex-1 text-center py-1 text-slate-400">Out</span><span class="flex-1 text-center py-1 text-slate-400">Loop</span></div>
+      <div class="grid grid-cols-3 gap-1.5">${['None','Fade','Pop','Slide up','Typewriter','Zoom','Bounce','Blur in','Word by word'].map((n, k) => tile(n, k === 2)).join('')}</div>
+      ${slider('Duration', '0.4 s', 25)}
+      <div class="text-[11px] text-slate-500">Word by word follows the dub's own word timing.</div>`;
+  } else if (state === 'captions') {
+    title = 'ST1 · Captions · 16'; tabs = ['Captions', 'Style']; on = 1;
+    body = `${sec('Font')}<div class="flex gap-1.5">${sel('Noto Sans Devanagari', 'flex-1')}${sel('Bold')}</div>
+      ${slider('Size', '44', 55)}
+      <div class="flex items-center gap-2 text-[12px]"><span class="text-slate-400 w-16">Colour</span>${['#fff','#fde047','#f472b6','#60a5fa'].map((c, k) => `<span class="w-5 h-5 rounded-full border ${k === 0 ? 'ring-2 ring-violet-400' : 'border-edge'}" style="background:${c}"></span>`).join('')}</div>
+      <div class="flex items-center gap-2 text-[12px]"><span class="text-slate-400 w-16">Highlight</span>${['#fcd34d','#f472b6','#34d399'].map((c, k) => `<span class="w-5 h-5 rounded-full border ${k === 0 ? 'ring-2 ring-violet-400' : 'border-edge'}" style="background:${c}"></span>`).join('')}</div>
+      ${sec('Place')}<div class="grid grid-cols-3 gap-1">${['Top','Middle','Bottom'].map((p, k) => `<span class="text-center text-[11.5px] py-1 rounded ${k === 2 ? 'bg-slate-700' : 'bg-slate-950 border border-edge text-slate-400'}">${p}</span>`).join('')}</div>
+      ${toggle(true, 'Word pop with the dub')}${toggle(true, 'Up to 2 lines')}`;
+  } else if (state === 'audio') {
+    title = 'A2 · Sadhguru · line 12'; tabs = ['Line', 'Track'];
+    const l = LINES[11];
+    body = `<div class="text-[13px] leading-snug">${TXT12}</div>
+      ${row('Start', tc(l.from))}${row('Length', secs(l.to - l.from))}${row('Gain', '+1.5 dB')}
+      ${knobs('Fade in 0.08 s', 'Fade out 0.12 s')}
+      <div class="text-[11px] text-slate-500">Same line as on Edit timing. Drag the middle to move, an edge to trim, S cuts between words.</div>
+      ${sec('A4 Music')}${row('Level', '−8 dB')}${toggle(true, 'Duck under dub')}${row('Duck by', '−12 dB')}`;
+  } else {
+    title = 'V2 · B-roll · forest_walk.mp4'; tabs = ['Basic', 'Animation', 'Speed', 'Adjust'];
+    const c = BROLL[3];
+    body = `${row('Start', tc(c.from))}${row('Length', secs(c.to - c.from))}
+      <div class="text-[11px] text-slate-500 -mt-1">Covers "एक आनंदित चेहरा ही हमेशा" in line 12</div>
+      ${slider('Scale', '108 %', 54)}${slider('Opacity', '100 %', 100)}
+      <div class="flex gap-1.5">${[['Crop', IC.crop], ['Flip', IC.flip], ['90°', IC.rotate]].map(([t, ic]) => `<button class="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-md bg-slate-950 border border-edge text-[11.5px] text-slate-300">${I(ic, 'w-3.5 h-3.5')}${t}</button>`).join('')}</div>
+      <div class="flex items-center justify-between text-[12.5px]"><span class="text-slate-400">Background</span>${sel('Blur')}</div>
+      ${knobs('Fade in 0.5 s', 'Fade out 0.5 s')}
+      ${sec('Effects on this clip')}
+      ${c.fx.map(([n, k]) => `<div class="flex items-center gap-2 px-2 py-1.5 rounded-md bg-slate-950 border border-edge"><span class="text-slate-400">${I(IC.eye, 'w-3.5 h-3.5')}</span><div class="flex-1 min-w-0"><div class="text-[12.5px] truncate">${n}</div>${tag(k)}</div><span class="text-slate-500">${I(IC.trash, 'w-3.5 h-3.5')}</span></div>`).join('')}`;
+  }
+  return `<div class="w-[270px] shrink-0 border-l border-edge flex flex-col min-h-0">
+    <div class="px-3 pt-2.5 pb-2 border-b border-edge">
+      <div class="text-[13px] font-medium truncate">${title}</div>
+      <div class="flex gap-3 mt-2 text-[12px]">${tabs.map((t, k) => `<span class="pb-1 ${k === on ? 'text-slate-50 border-b-2 border-violet-400' : 'text-slate-400'}">${t}</span>`).join('')}</div>
+    </div>
+    <div class="p-3 space-y-3 overflow-y-auto">${body}</div>
+  </div>`;
+}
+
+// ------- timeline -------
+function timeline({ slim = false, forMp4 = false, toolbar = true, ph = 1352 } = {}) {
+  const pick = { edit: 'b4', text: 't2', audio: 'l11', captions: 'cap', words: 'l11' }[state];
+  const tools = [[IC.split,'Split','Ctrl B'],[IC.trash,'Delete','Del'],[IC.copy,'Duplicate','Ctrl D'],[IC.freeze,'Freeze frame','F'],[IC.crop,'Crop','C'],[IC.flip,'Flip','H'],[IC.rotate,'Rotate',''],[IC.speed,'Speed','R'],[IC.vol,'Volume',''],[IC.film,'Cover words with B-roll','B']];
+  const H = slim ? { s: 14, t: 18, v2: 26, v1: 20, a: 18, fx: 14, m: 16 } : { s: 20, t: 24, v2: 36, v1: 38, a: 30, fx: 20, m: 26 };
+  const head = (code, name, col, h, extra = '') => `<div class="w-[128px] shrink-0 px-2 flex items-center gap-1.5 text-[11px] text-slate-400 border-r border-edge bg-slate-950/60" style="height:${h}px"><span class="mono font-semibold ${col}">${code}</span><span class="flex-1 truncate">${name}</span>${extra}${slim ? '' : `<span class="text-slate-600" title="Lock">${I(IC.lock, 'w-3 h-3')}</span><span class="text-slate-600" title="Hide / mute">${I(IC.eye, 'w-3 h-3')}</span>`}</div>`;
+  const R = (hd, body, h) => `<div class="flex border-b border-edge">${hd}<div class="relative flex-1 lane" style="height:${h}px">${body}</div></div>`;
+  const texts = [[20,140,'Tamannaah × Sadhguru','t1'],[1300,1400,'Joy is beauty','t2']].map(([a, b, t, id]) => `<div class="clip absolute top-0.5 bottom-0.5 rounded bg-fuchsia-500/25 border ${pick === id ? 'border-white ring-2 ring-violet-400/60' : 'border-fuchsia-400/50'} text-[10px] px-1.5 flex items-center truncate text-fuchsia-100" style="left:${pct(a)};width:${pct(b - a)}">${t}</div>`).join('');
+  const caps = LINES.map(l => `<div class="absolute top-0.5 bottom-0.5 rounded-sm ${pick === 'cap' ? 'bg-sky-500/35 border border-sky-300/60' : 'bg-slate-600/45'}" style="left:${pct(l.from + 4)};width:${pct(l.to - l.from - 8)}"></div>`).join('');
+  const broll = BROLL.filter(c => !(state === 'words' && c.id === 'b4')).map(c => {
+    const fu = c.fx.some(f => f[1] === 'fu');
+    return `<div class="clip absolute top-0.5 bottom-0.5 rounded overflow-hidden border ${pick === c.id ? 'border-white ring-2 ring-violet-400/60' : 'border-black/40'}" style="left:${pct(c.from)};width:${pct(c.to - c.from)};background:${LOOK[c.look]}">
+      ${forMp4 && fu ? '<div class="absolute inset-0 hatch"></div>' : ''}
+      ${slim ? '' : `<span class="absolute left-1 bottom-0 text-[9.5px] text-white/90 drop-shadow truncate max-w-[85%]">${c.name}</span>`}
+      <span class="absolute right-0.5 top-0.5 text-[9px] px-1 rounded ${fu ? 'bg-violet-500/90' : 'bg-emerald-600/80'} text-white font-semibold">fx</span></div>`;
+  }).join('') + (state === 'words' ? `<div class="absolute top-0.5 bottom-0.5 rounded border-2 border-dashed border-violet-300 bg-violet-500/15" style="left:${pct(1318)};width:${pct(1408 - 1318)}"></div>` : '');
+  const thumbs = Array.from({ length: 22 }, (_, k) => `<div class="h-full border-r border-black/40" style="width:${100 / 22}%;background:${LOOK.main};filter:brightness(${0.8 + (k % 3) * .12})"></div>`).join('');
+  const main = `<div class="absolute top-0.5 bottom-0.5 left-0 right-0 rounded overflow-hidden border border-black/40 flex">${thumbs}<span class="absolute left-1.5 top-0 text-[9.5px] text-white/90 drop-shadow">original.mp4</span></div>`;
+  const dub = who => LINES.filter(l => l.who === who).map(l => `<div class="absolute top-0.5 bottom-0.5 rounded overflow-hidden border ${who === 'T' ? 'bg-sky-500/15 border-sky-400/40' : 'bg-emerald-500/15 border-emerald-400/40'} ${pick === 'l' + l.i ? '!border-white ring-2 ring-violet-400/60' : ''}" style="left:${pct(l.from)};width:${pct(l.to - l.from)}">${wave(l, who === 'T' ? '#7dd3fc' : '#6ee7b7')}${slim ? '' : `<span class="absolute left-0.5 top-0 text-[9px] text-slate-200">${l.i + 1}</span>`}</div>`).join('');
+  const sfx = [[118,160,'whoosh_01'],[1600,1640,'riser_soft']].map(([a, b, n]) => `<div class="absolute top-0.5 bottom-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-[9.5px] px-1 truncate text-amber-100" style="left:${pct(a)};width:${pct(b - a)}">${slim ? '' : n}</div>`).join('');
+  let env = 'M0 22'; LINES.forEach(l => { const a = l.from / TOTAL * 100, b = l.to / TOTAL * 100; env += ` L${a.toFixed(2)} 22 L${(a + .5).toFixed(2)} 64 L${(b - .5).toFixed(2)} 64 L${b.toFixed(2)} 22`; });
+  const music = `<div class="absolute top-0.5 bottom-0.5 left-0 right-0 rounded overflow-hidden bg-orange-500/15 border border-orange-400/40"><svg class="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${env} L100 22" stroke="#fbbf24" stroke-width="1.3" vector-effect="non-scaling-stroke" fill="none"/></svg>${slim ? '' : '<span class="absolute left-1.5 bottom-0 text-[9.5px] text-orange-100">calm_flute.wav · Duck under dub −12 dB</span>'}</div>`;
+  const bar = toolbar ? `<div class="flex items-center gap-1 px-2 h-10 border-b border-edge text-slate-300">
+      <span class="text-slate-500" title="Undo  Ctrl Z">${I(IC.undo, 'w-4 h-4 mx-1')}</span><span class="text-slate-500" title="Redo  Ctrl Shift Z">${I(IC.redo, 'w-4 h-4 mx-1')}</span><span class="w-px h-5 bg-slate-700 mx-1"></span>
+      ${tools.map(([ic, t, k]) => `<button class="p-1.5 rounded hover:bg-slate-800 ${k === 'B' && state === 'words' ? 'bg-violet-500/20 text-violet-200' : ''}" title="${t}${k ? '  ' + k : ''}">${I(ic)}</button>`).join('')}
+      <span class="flex-1"></span>
+      <button class="p-1.5 rounded text-violet-300 bg-violet-500/10" title="Snap to lines and words  N">${I(IC.magnet)}</button>
+      <span class="mono text-[11px] text-slate-500 ml-2">${tc(ph)} / ${tc(TOTAL)}</span>
+      <div class="slider w-24 ml-3" title="Zoom"><i style="width:40%"></i><b style="left:40%"></b></div>
+    </div>` : '';
+  return `<div class="bg-slate-950/40 ${toolbar ? 'border-t border-edge' : ''}">${bar}
+    <div class="relative">
+      <div class="flex h-5 border-b border-edge"><div class="w-[128px] shrink-0 border-r border-edge bg-slate-950/60"></div><div class="relative flex-1">${Array.from({ length: 8 }, (_, k) => `<span class="absolute top-0 mono text-[9.5px] text-slate-500 pl-1 border-l border-slate-700 h-full" style="left:${pct(k * 250)}">${tc(k * 250).slice(0, 5)}</span>`).join('')}</div></div>
+      ${R(head('V3', 'Text', 'text-fuchsia-300', H.t), texts, H.t)}
+      ${R(head('ST1', 'Captions', 'text-sky-300', H.s), caps, H.s)}
+      ${R(head('V2', 'B-roll', 'text-violet-300', H.v2), broll, H.v2)}
+      ${R(head('V1', 'Video', 'text-slate-200', H.v1, `<span class="text-violet-300" title="Main track: deleting closes the gap">${I(IC.magnet, 'w-3 h-3')}</span>`), main, H.v1)}
+      ${R(head('A1', 'Tamannaah', 'text-sky-300', H.a), dub('T'), H.a)}
+      ${R(head('A2', 'Sadhguru', 'text-emerald-300', H.a), dub('S'), H.a)}
+      ${R(head('A3', 'Sound FX', 'text-amber-300', H.fx), sfx, H.fx)}
+      ${R(head('A4', 'Music', 'text-orange-300', H.m), music, H.m)}
+      ${ph != null ? `<div class="pointer-events-none absolute top-0 bottom-0 w-px bg-white" style="left:calc(128px + (100% - 128px) * ${ph / TOTAL})"><span class="absolute top-0 -left-[5px] w-[11px] h-3 bg-white rounded-b"></span></div>` : ''}
+    </div>
+  </div>`;
+}
+
+// ------- word pick window -------
+function wordsPop() {
+  const words = TXT12.replace('।', '').split(' ');
+  return `<div class="absolute z-20 right-[12%] top-[56px] w-[460px] rounded-xl bg-slate-900 border border-edge pop overflow-hidden">
+    <div class="flex items-center gap-2 px-3 h-10 border-b border-edge"><span class="text-slate-400">${I(IC.film)}</span><span class="text-[13px] font-medium">Cover words with B-roll</span><span class="text-[11.5px] text-slate-500">A2 · line 12</span><span class="flex-1"></span><span class="text-slate-400">${I(IC.close)}</span></div>
+    <div class="p-3 space-y-3">
+      <div class="flex flex-wrap gap-1 text-[16px]">${words.map((w, k) => `<span class="px-1.5 py-0.5 rounded ${k >= 2 && k <= 6 ? 'bg-violet-500/30 text-white ring-1 ring-violet-400/60' : 'text-slate-300'}">${w}</span>`).join('')}</div>
+      <div class="text-[12px] text-slate-400">Covers <b class="text-slate-100 font-medium">एक आनंदित चेहरा ही हमेशा</b> · ${tc(1318)} – ${tc(1408)} · 3.6 s</div>
+      <div class="grid grid-cols-5 gap-1.5">${BIN.slice(1, 6).map(([n, l]) => `<div class="rounded-md overflow-hidden border ${n === 'forest_walk.mp4' ? 'border-violet-400 ring-1 ring-violet-400' : 'border-edge'}"><div class="h-10" style="background:${LOOK[l]}"></div><div class="px-1 py-0.5 text-[9.5px] text-slate-300 truncate">${n}</div></div>`).join('')}</div>
+      ${toggle(true, 'Fade in and out 0.3 s')}
+    </div>
+    <div class="flex items-center gap-2 px-3 py-2.5 border-t border-edge bg-slate-950/50"><span class="text-[11.5px] text-slate-500">The dub does not move.</span><span class="flex-1"></span>
+      <button class="px-3 py-1.5 rounded-lg text-[12.5px] text-slate-300 hover:bg-slate-800">Cancel</button>
+      <button class="px-3 py-1.5 rounded-lg text-[12.5px] bg-violet-600 font-medium">Place B-roll</button></div>
+  </div>`;
+}
+
+// ------- main editor -------
+function editor() {
+  const reels = state === 'reels';
+  const active = { edit: 'effects', text: 'text', captions: 'captions', audio: 'audio' }[state] || 'media';
+  const picked = state === 'text' ? 'title' : state === 'captions' ? 'cap' : state === 'edit' ? 'frame' : null;
+  const exporting = state === 'export' || state === 'render' || state === 'davinci';
+  return `
+  <div class="flex items-center gap-3 px-4 h-11 border-b border-edge bg-slate-950/70">
+    <span class="text-slate-400">${I(IC.film)}</span><span class="text-[13.5px] font-medium">Video edit</span>
+    <span class="text-[12.5px] text-slate-500 truncate">Tamannaah Asks Sadhguru · Hindi</span>
+    <span class="flex-1"></span>
+    ${state === 'render' ? `<span class="flex items-center gap-2 text-[11.5px] text-slate-400"><span class="w-24 h-1.5 rounded-full bg-slate-800 overflow-hidden"><span class="block h-full bg-violet-500" style="width:52%"></span></span>MP4 52 %</span>` : '<span class="text-[11.5px] text-slate-500">Saved</span>'}
+    <button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-[13px] font-medium" title="Export  Ctrl E">${I(IC.down)} Export</button>
+    <span class="text-slate-400" title="Close">${I(IC.close)}</span>
+  </div>
+  <div class="flex min-h-0" style="height:${reels ? 460 : 400}px">
+    ${rail(active)}
+    <div class="w-[230px] shrink-0 border-r border-edge overflow-y-auto">${library()}</div>
+    <div class="flex-1 min-w-0 flex flex-col bg-black/20">
+      <div class="flex items-center gap-2 px-3 h-9 text-[11.5px] text-slate-400"><span>Player</span><span class="flex-1"></span>
+        <span class="relative">${sel(reels ? '9:16 · Reels' : '16:9 · Original')}
+          ${reels ? `<div class="absolute right-0 top-8 z-10 w-56 rounded-lg bg-slate-900 border border-edge pop p-1 text-[12px]">${[['16:9','YouTube · original'],['9:16','Reels · Shorts'],['1:1','Square'],['4:5','Instagram feed']].map(([r, t]) => `<div class="flex items-center gap-2 px-2 py-1.5 rounded ${r === '9:16' ? 'bg-slate-800' : ''}"><span class="mono w-8 text-slate-300">${r}</span><span class="text-slate-400 flex-1">${t}</span>${r === '9:16' ? I(IC.check, 'w-3.5 h-3.5 text-violet-300') : ''}</div>`).join('')}
+            <div class="border-t border-edge mt-1 pt-1"><div class="flex items-center gap-2 px-2 py-1.5 rounded text-slate-200">${I(IC.copy, 'w-3.5 h-3.5')} Make a copy in this size</div></div></div>` : ''}</span>
+      </div>
+      <div class="flex-1 min-h-0 flex items-center justify-center px-6 pb-1">${reels ? `<div class="h-full flex items-center">${frame({ ratio: '9:16', cap: 'pop', badge: 'Reframe · face in the middle' })}</div>` : `<div class="w-full max-w-[540px]">${frame({ picked, cap: state === 'captions' ? 'pop' : 'clean', badge: state === 'edit' ? 'V2 forest_walk · Warm film · <span class=text-violet-300>Film grain in Resolve</span>' : '' })}</div>`}</div>
+      <div class="flex items-center justify-center gap-4 h-10 text-slate-300"><span class="mono text-[12px] text-slate-400">${tc(1352)}</span><button class="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center" title="Play  Space">${I(IC.play, 'w-3.5 h-3.5')}</button><span class="mono text-[12px] text-slate-500">${tc(TOTAL)}</span></div>
+    </div>
+    ${reels ? `<div class="w-[270px] shrink-0 border-l border-edge p-3 space-y-3">
+      <div class="text-[13px] font-medium">Ratio · 9:16</div>
+      ${sec('Reframe')}${toggle(true, 'Keep the face in the middle')}
+      <div class="flex items-center justify-between text-[12.5px]"><span class="text-slate-300">Fill the rest</span>${sel('Blur')}</div>
+      ${slider('Blur', '40', 40)}
+      ${sec('Captions')}${toggle(true, 'Move up out of the app buttons')}
+      <div class="text-[11px] text-slate-500 leading-snug">Every edit stays; 16:9 is one click back. Or make a copy so both sizes are kept.</div>
+    </div>` : inspector()}
+  </div>
+  ${timeline()}
+  ${state === 'words' ? wordsPop() : ''}
+  ${exporting ? exportWin() : ''}`;
+}
+
+// ------- export window (A: one Export, two tabs) -------
+const group = (t, inner) => `<div class="rounded-lg border border-edge bg-slate-950/50 p-3 space-y-2">${sec(t)}${inner}</div>`;
+const segc = (items, cur) => `<span class="inline-flex rounded-md border border-edge overflow-hidden text-[11.5px]">${items.map(t => `<span class="px-2 py-0.5 ${t === cur ? 'bg-slate-700 text-slate-50' : 'text-slate-400'}">${t}</span>`).join('')}</span>`;
+const kv = (k, v) => `<div class="flex items-center justify-between gap-2 text-[12px]"><span class="text-slate-400">${k}</span>${v}</div>`;
+const chk = (on, t, sub) => `<label class="flex items-start gap-2 text-[12.5px]"><span class="mt-0.5 w-4 h-4 shrink-0 rounded ${on ? 'bg-violet-600' : 'border border-slate-600'} flex items-center justify-center">${on ? I(IC.check, 'w-3 h-3') : ''}</span><span><span class="text-slate-200">${t}</span>${sub ? `<span class="block text-[11px] text-slate-500">${sub}</span>` : ''}</span></label>`;
+
+function exportWin() {
+  const dv = state === 'davinci';
+  const header = `<div class="flex items-center gap-3 px-4 h-11 border-b border-edge">
+    <span class="text-slate-400">${I(IC.down)}</span><span class="text-[13.5px] font-medium">Export</span>
+    <span class="inline-flex rounded-lg border border-edge overflow-hidden text-[12.5px] ml-2">
+      <span class="px-3 py-1 flex items-center gap-1.5 ${!dv ? 'bg-slate-700 text-slate-50' : 'text-slate-400'}">${I(IC.film, 'w-3.5 h-3.5')} MP4 video</span>
+      <span class="px-3 py-1 flex items-center gap-1.5 ${dv ? 'bg-slate-700 text-slate-50' : 'text-slate-400'}">${I(IC.send, 'w-3.5 h-3.5')} DaVinci</span>
+    </span><span class="flex-1"></span><span class="text-slate-400">${I(IC.close)}</span></div>`;
+  let body, footer = '';
+  if (state === 'render') {
+    body = `<div class="p-5 flex gap-5 items-center">
+      <div class="relative aspect-video w-[340px] shrink-0 rounded-lg overflow-hidden border border-edge" style="background:${LOOK.forest}"><div class="absolute left-[8%] top-[16%] text-[15px] font-bold text-white">Joy is beauty</div><div class="absolute inset-x-0 bottom-2 text-center"><span class="text-[10px] bg-black/60 px-1.5 rounded text-white">एक आनंदित चेहरा ही…</span></div></div>
+      <div class="flex-1 min-w-0 space-y-3">
+        <div class="text-[14px] font-medium">Making the MP4…</div>
+        <div class="h-2 rounded-full bg-slate-800 overflow-hidden"><div class="h-full bg-violet-500" style="width:52%"></div></div>
+        <div class="flex items-center gap-3 text-[12px] text-slate-400"><span class="mono text-slate-200">52 %</span><span>frame <span class="mono">912 / 1751</span></span><span>about 28 s left</span></div>
+        <div class="text-[12px] text-slate-500">On the NVIDIA card. Close this window and it keeps going in the top bar.</div>
+        <button class="px-3 py-1.5 rounded-lg text-[13px] border border-edge hover:bg-slate-800">Cancel</button>
+      </div></div>`;
+  } else if (!dv) {
+    body = `<div class="px-4 pt-3 flex items-center gap-2">${sec('What the MP4 will have')}<span class="flex-1"></span><span class="text-[11px] text-slate-500 flex items-center gap-1.5"><span class="w-4 h-3 rounded-sm hatch bg-slate-600 inline-block"></span>left out of MP4</span></div>
+      <div class="m-4 mt-2 rounded-lg border border-edge overflow-hidden">${timeline({ slim: true, forMp4: true, toolbar: false, ph: null })}</div>
+      <div class="mx-4 mb-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[12.5px]">
+        <span class="text-amber-300 mt-0.5">${I(IC.warn)}</span>
+        <div class="flex-1"><b class="text-amber-200 font-medium">2 Resolve-only effects stay out of the MP4:</b> <span class="text-slate-300">Light leak 03 on face_close.mp4, Film grain on forest_walk.mp4. Everything else is in.</span></div>
+        <button class="shrink-0 text-[12px] px-2 py-1 rounded bg-slate-800 text-slate-200">Use the DaVinci tab</button></div>
+      <div class="px-4 grid sm:grid-cols-4 gap-3">
+        ${group('Video', kv('Size', sel('1920×1080 · same')) + kv('Frame rate', '<span class="mono text-slate-200">25 fps</span>') + kv('Quality', segc(['Small', 'Standard', 'High'], 'High')))}
+        ${group('Sound', chk(1, 'Dub', 'as you hear it, nothing added') + chk(1, 'Sound FX and music') + chk(0, 'Original sound under the dub'))}
+        ${group('Captions', segc(['None', 'Burn in', '.srt file'], 'Burn in') + '<div class="text-[11px] text-slate-500">Hindi only · Word pop style</div>')}
+        ${group('File', kv('Type', '<span class="text-slate-200">MP4 · H.264 · AAC</span>') + kv('Ratio', '<span class="text-slate-200">16:9</span>') + kv('Made on', '<span class="text-emerald-300">NVIDIA card</span>'))}
+      </div>`;
+    footer = `<div class="flex flex-wrap items-center gap-3 px-4 py-3 mt-4 border-t border-edge bg-slate-950/50"><span class="text-[12px] text-slate-400">About <b class="text-slate-200 font-medium">84 MB</b> · about <b class="text-slate-200 font-medium">1 min</b></span><span class="flex-1"></span>
+      <span class="mono text-[11.5px] text-slate-500 truncate max-w-[260px]">Documents\\DHVANI\\Videos\\Tamannaah…</span>
+      <button class="px-3 py-1.5 rounded-lg text-[13px] bg-violet-600 font-medium flex items-center gap-2">${I(IC.down)} Export MP4</button></div>`;
+  } else {
+    body = `<div class="px-4 pt-3">${sec('What Resolve will show')}</div>
+      <div class="m-4 mt-2 rounded-lg border border-edge overflow-hidden">${timeline({ slim: true, toolbar: false, ph: null })}</div>
+      <div class="px-4 grid sm:grid-cols-4 gap-3">
+        ${group('Picture', chk(1, 'Video on V1') + chk(1, 'B-roll on V2', '5 clips copied as they are') + chk(1, 'Text on V3', 'Text+ titles'))}
+        ${group('Sound', chk(1, 'A1, A2: one track per speaker') + chk(1, 'A3 sound FX, A4 music') + chk(1, 'Original sound, muted guide'))}
+        ${group('Effects', chk(1, 'Cuts, fades, zoom and move', 'in the timeline file') + chk(1, 'Fusion effects · 2 clips', 'put on by DHVANI.lua') + chk(1, 'LUTs · 2 clips', 'put on by DHVANI.lua'))}
+        ${group('Text', chk(1, 'Captions (SRT) on ST1') + chk(1, 'Marks on lines to check'))}
+      </div>`;
+    footer = `<div class="flex flex-wrap items-center gap-3 px-4 py-3 mt-4 border-t border-edge bg-slate-950/50"><span class="text-[12px] text-slate-400">After export</span>${segc(['Files only', 'Open Resolve', 'New project in Resolve'], 'New project in Resolve')}<span class="flex-1"></span>
+      <button class="px-3 py-1.5 rounded-lg text-[13px] bg-violet-600 font-medium flex items-center gap-2">${I(IC.send)} Export for DaVinci</button></div>`;
+  }
+  return `<div class="absolute inset-0 z-30 bg-black/55 flex items-center justify-center p-4"><div class="w-full max-w-[940px] bg-slate-900 border border-edge rounded-xl pop overflow-hidden">${header}${body}${footer}</div></div>`;
+}
+
+// ------- Dub step entry -------
+function dubStep() {
+  const steps = [['1', 'Source & voice'], ['2', 'Review'], ['3', 'Dub']].map(([n, l]) => `<span class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${n === '3' ? 'bg-slate-800 text-slate-50' : 'text-slate-400'}"><span class="w-5 h-5 rounded-full ${n === '3' ? 'bg-indigo-500' : 'bg-emerald-600/70'} text-[11px] flex items-center justify-center">${n === '3' ? n : I(IC.check, 'w-3 h-3')}</span><span class="text-[12.5px]">${l}</span></span>`).join('<span class="text-slate-600">›</span>');
+  const lane = (code, name, who, col) => `<div class="flex border-b border-edge" style="height:34px"><div class="w-[110px] shrink-0 px-2 flex items-center gap-1.5 text-[11px] text-slate-400 border-r border-edge bg-slate-950/50"><span class="mono font-semibold ${who === 'T' ? 'text-sky-300' : 'text-emerald-300'}">${code}</span>${name}</div><div class="relative flex-1 lane">${LINES.filter(l => l.who === who).map(l => `<div class="absolute top-0.5 bottom-0.5 rounded overflow-hidden border ${who === 'T' ? 'bg-sky-500/20 border-sky-400/50' : 'bg-emerald-500/15 border-emerald-400/45'}" style="left:${pct(l.from)};width:${pct(l.to - l.from)}">${wave(l, col)}</div>`).join('')}</div></div>`;
+  const btn = (ic, t, cls = '') => `<button class="h-8 px-3 rounded-lg border text-xs font-medium flex items-center gap-1.5 ${cls || 'border-slate-700 text-slate-200'}">${I(ic, 'w-3.5 h-3.5')} ${t}</button>`;
+  return `<div class="flex items-center gap-3 px-4 h-12 border-b border-edge bg-slate-950/80"><span class="text-[15px] font-semibold">Dhvani</span><span class="text-[12.5px] text-slate-500 truncate">Tamannaah Asks Sadhguru</span><span class="flex-1 flex justify-center items-center gap-1">${steps}</span><span class="w-24"></span></div>
+  <div class="p-4 space-y-3">
+    <div class="flex items-center gap-3 px-3 py-2 rounded-lg border border-edge bg-slate-950/40 text-[12.5px]"><span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-medium">Synced</span><span class="text-slate-400">16 lines · 14 fit · 2 to check</span></div>
+    <div class="flex items-center gap-2"><span class="text-[12.5px] text-slate-400">Hindi dub · 1:10</span><span class="flex-1"></span>
+      ${btn(IC.pencil, 'Edit')}
+      <span class="relative">${btn(IC.film, 'Video edit', 'border-violet-400/70 bg-violet-500/15 text-violet-100')}<span class="absolute -top-2 -right-2 text-[9.5px] px-1.5 rounded-full bg-amber-500 text-slate-950 font-semibold">new</span></span></div>
+    <div class="grid grid-cols-[1fr_300px] gap-3">
+      <div class="rounded-lg border border-edge overflow-hidden">
+        <div class="flex border-b border-edge h-6"><div class="w-[110px] shrink-0 border-r border-edge bg-slate-950/50"></div><div class="relative flex-1">${Array.from({ length: 8 }, (_, k) => `<span class="absolute top-0 mono text-[10px] text-slate-500 pl-1 border-l border-slate-700 h-full" style="left:${pct(k * 250)}">${tc(k * 250).slice(0, 5)}</span>`).join('')}</div></div>
+        <div class="flex border-b border-edge" style="height:26px"><div class="w-[110px] shrink-0 px-2 flex items-center text-[11px] text-slate-600 border-r border-edge bg-slate-950/50">Original</div><div class="relative flex-1"><div class="absolute inset-1 rounded bg-slate-600/30"></div></div></div>
+        ${lane('A1', 'Tamannaah', 'T', '#7dd3fc')}${lane('A2', 'Sadhguru', 'S', '#6ee7b7')}
+      </div>
+      <div class="relative aspect-video rounded-lg overflow-hidden border border-edge" style="background:${LOOK.main}"><span class="absolute left-2 top-2 text-[10.5px] px-1.5 rounded bg-black/50 text-slate-300">Review video</span></div>
+    </div>
+    <div class="flex items-center gap-2 pt-1"><span class="flex-1"></span>${btn(IC.text, 'Subtitles')}${btn(IC.send, 'DaVinci')}
+      <button class="h-9 px-4 flex items-center gap-1.5 rounded-lg bg-indigo-600 text-white text-[13px] font-semibold">${I(IC.down)} Save the dub</button>
+      <span class="text-[11px] text-slate-500 w-40 leading-snug">inside: WAV, MP3, and new <b class="text-slate-300 font-medium">Video with the dub (MP4)</b></span></div>
+  </div>`;
+}
+
+function render() {
+  seg(document.getElementById('stateSeg'), STATES, state, k => { state = k; render(); });
+  document.getElementById('note').innerHTML = NOTES[state];
+  document.getElementById('win').innerHTML = state === 'entry' ? dubStep() : editor();
+}
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { captionRun, exportSize, overlayRun } from './videoExportPlan.ts';
+import { newTextItem } from './textOverlay.ts';
+
+const sum = (entries: { duration: number }[]) => entries.reduce((s, e) => s + e.duration, 0);
+
+test('exportSize keeps the shape, uses even numbers and never grows the video', () => {
+  assert.deepEqual(exportSize({ width: 1920, height: 1080 }, null), { width: 1920, height: 1080 });
+  assert.deepEqual(exportSize({ width: 1920, height: 1080 }, 720), { width: 1280, height: 720 });
+  assert.deepEqual(exportSize({ width: 1920, height: 1080 }, 2160), { width: 1920, height: 1080 });
+  assert.deepEqual(exportSize({ width: 1279, height: 721 }, 480), { width: 852, height: 480 });
+});
+
+const CUES = [
+  { start: 1, end: 3, text: 'a b' },
+  { start: 4, end: 5, text: 'c' },
+];
+
+test('captionRun: blank, caption, blank, back to back over the trim', () => {
+  const run = captionRun(CUES, [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, { start: 0, end: 6 });
+  assert.deepEqual(run.frames, [
+    { text: '', saying: -1, inShare: 1, outShare: 0 },
+    { text: 'a b', saying: -1, inShare: 1, outShare: 0 },
+    { text: 'c', saying: -1, inShare: 1, outShare: 0 },
+  ]);
+  assert.deepEqual(run.entries, [
+    { frame: 0, duration: 1 },
+    { frame: 1, duration: 2 },
+    { frame: 0, duration: 1 },
+    { frame: 2, duration: 1 },
+    { frame: 0, duration: 1 },
+  ]);
+});
+
+test('captionRun cuts captions at the trim and keeps the length', () => {
+  const run = captionRun(CUES, [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, { start: 2, end: 4.5 });
+  assert.deepEqual(run.entries, [
+    { frame: 1, duration: 1 },
+    { frame: 0, duration: 1 },
+    { frame: 2, duration: 0.5 },
+  ]);
+  assert.ok(Math.abs(sum(run.entries) - 2.5) < 1e-9);
+});
+
+test('captionRun with the highlight: a picture per word said, on the measured words', () => {
+  const words = [
+    { start: 1.2, end: 1.8 },
+    { start: 2, end: 2.9 },
+    { start: 4, end: 4.8 },
+  ];
+  const run = captionRun(CUES, words, { highlight: true, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, { start: 0, end: 6 });
+  assert.deepEqual(
+    run.frames.map((f) => `${f.text}|${f.saying}`),
+    ['|-1', 'a b|-1', 'a b|0', 'a b|1', 'c|0']
+  );
+  assert.deepEqual(
+    run.entries.map((e) => [e.frame, Math.round(e.duration * 100) / 100]),
+    [
+      [0, 1],
+      [1, 0.2],
+      [2, 0.8],
+      [3, 1],
+      [0, 1],
+      [4, 1],
+      [0, 1],
+    ]
+  );
+  assert.ok(Math.abs(sum(run.entries) - 6) < 1e-9);
+});
+
+test('captionRun with no captions is one blank as long as the trim', () => {
+  assert.deepEqual(captionRun([], [], { highlight: true, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, { start: 3, end: 10 }).entries, [{ frame: 0, duration: 7 }]);
+});
+
+test('captionRun with motion: pictures while a caption comes in and goes, still in between', () => {
+  const run = captionRun([{ start: 1, end: 3, text: 'a' }], [], { highlight: false, animIn: 'fade', animOut: 'fade', animSeconds: 0.2 }, { start: 0, end: 4 });
+  // 0.2 s at 20 a second: 4 coming in, 4 going, one still between, plus the blank.
+  const moving = run.frames.filter((f) => f.text && (f.inShare < 1 || f.outShare > 0));
+  assert.equal(moving.length, 8);
+  assert.ok(moving[0].inShare > 0 && moving[0].inShare < 0.3);
+  assert.ok(run.frames.some((f) => f.text && f.inShare === 1 && f.outShare === 0));
+  assert.ok(Math.abs(sum(run.entries) - 4) < 1e-9);
+});
+
+test('captionRun with words coming in: a picture per word, even with the highlight off', () => {
+  const words = [
+    { start: 1, end: 1.4 },
+    { start: 1.5, end: 2 },
+  ];
+  const run = captionRun([{ start: 1, end: 2, text: 'a b' }], words, { highlight: false, animIn: 'words', animOut: 'none', animSeconds: 0.3 }, { start: 0, end: 2 });
+  assert.deepEqual(run.frames.slice(1).map((f) => f.saying), [0, 1]);
+});
+
+test('overlayRun lays texts and captions over each other, with the text moving in its own steps', () => {
+  const title = { ...newTextItem(0, 10, 'title'), start: 1, end: 3, animIn: 'none' as const, animOut: 'none' as const };
+  const run = overlayRun([{ start: 2, end: 4, text: 'c' }], [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [title], { start: 0, end: 5 });
+  // Nothing, the title alone, the title over the caption, the caption alone, nothing.
+  assert.deepEqual(
+    run.entries.map((e) => [run.frames[e.frame].caption?.text ?? '', run.frames[e.frame].texts.map((t) => t.id).join(','), e.duration]),
+    [
+      ['', '', 1],
+      ['', 'title', 1],
+      ['c', 'title', 1],
+      ['c', '', 1],
+      ['', '', 1],
+    ]
+  );
+  const popping = overlayRun([], [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [{ ...title, animIn: 'pop', animSeconds: 0.2 }], { start: 0, end: 4 });
+  assert.equal(popping.frames.filter((f) => f.texts[0] && f.texts[0].inShare < 1).length, 4);
+});

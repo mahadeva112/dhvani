@@ -1,0 +1,275 @@
+import React, { useLayoutEffect, useRef } from 'react';
+import { Crop, Diamond, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
+import { useLiveFrame } from './useLiveTime';
+import { FRAME_RATIOS, centreAt, cropOrigin, cropSize, setKeyAt, type FrameRatio, type VideoFrame } from '../services/videoFrame';
+
+/*
+ * Video edit's Frame: the picture cut to another shape, and the Frame tab
+ * that sets it. The preview shows only the kept window, moved on the
+ * player's clock without drawing the window again (as the MP4 will have it).
+ */
+
+/**
+ * The picture through the Frame's window: the whole video moved under a box
+ * of the window's shape, every frame while playing. `children` (the
+ * captions) are laid over the window itself.
+ */
+export const FramedPicture: React.FC<{
+  video: ReviewVideo;
+  clock: ReviewClock;
+  frame: VideoFrame;
+  videoSize: { width: number; height: number } | null;
+  onAspect: (aspect: number) => void;
+  children?: React.ReactNode;
+}> = ({ video, clock, frame, videoSize, onAspect, children }) => {
+  const inner = useRef<HTMLDivElement>(null);
+  const cropped = frame.ratio !== 'source' && videoSize;
+  const crop = videoSize ? cropSize(videoSize, frame.ratio) : null;
+  const lastTime = useRef(clock.currentTime);
+  const place = (t: number) => {
+    lastTime.current = t;
+    if (!inner.current || !cropped || !crop || !videoSize) return;
+    const { left, top } = cropOrigin(videoSize, crop, centreAt(frame, t));
+    inner.current.style.transform = `translate(${(-left / videoSize.width) * 100}%, ${(-top / videoSize.height) * 100}%)`;
+  };
+  useLiveFrame(clock.currentTime, clock.isPlaying, clock.getLiveTime, place);
+  // The window moved or changed shape while paused: put it there now, not at the next tick.
+  useLayoutEffect(() => place(lastTime.current));
+  if (!cropped || !crop || !videoSize) {
+    return (
+      <>
+        <ReviewPicture video={video} {...clock} onAspect={onAspect} className="w-full h-full rounded-md" />
+        {children}
+      </>
+    );
+  }
+  return (
+    <div className="absolute inset-0 flex items-center justify-center">
+      <div className="relative h-full max-w-full overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(167,139,250,.35)]" style={{ aspectRatio: `${crop.width} / ${crop.height}` }}>
+        <div
+          ref={inner}
+          className="absolute left-0 top-0"
+          style={{ width: `${(videoSize.width / crop.width) * 100}%`, height: `${(videoSize.height / crop.height) * 100}%` }}
+        >
+          <ReviewPicture video={video} {...clock} onAspect={onAspect} className="w-full h-full" />
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+};
+
+/** 62.5 -> "1:02.5" */
+const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(1).padStart(4, '0')}`;
+
+const SHAPE: Record<FrameRatio, React.CSSProperties> = {
+  source: { width: 26, height: 15 },
+  '9:16': { width: 11, height: 20 },
+  '1:1': { width: 17, height: 17 },
+  '4:5': { width: 15, height: 19 },
+};
+
+/**
+ * The Frame, opened from the shape chip over the Program: the shape, where
+ * the window sits (drag it on the small picture, or the sliders), and
+ * keyframes for it to glide between, on a strip as long as the video.
+ */
+export const FramePanel: React.FC<{
+  frame: VideoFrame;
+  onChange: (frame: VideoFrame) => void;
+  videoSize: { width: number; height: number } | null;
+  playhead: number;
+  /** How long the video is, for the keyframe strip. */
+  total: number;
+  /** A still of the video under the window. */
+  still: string | null;
+  onSeek: (t: number) => void;
+}> = ({ frame, onChange, videoSize, playhead, total, still, onSeek }) => {
+  const crop = videoSize ? cropSize(videoSize, frame.ratio) : null;
+  const across = Boolean(videoSize && crop && crop.width < videoSize.width);
+  const down = Boolean(videoSize && crop && crop.height < videoSize.height);
+  const centre = centreAt(frame, playhead);
+  // With keyframes, moving the window sets the keyframe at the playhead; without, it moves the window for the whole video.
+  const move = (patch: Partial<{ x: number; y: number }>) => {
+    const next = { ...centre, ...patch };
+    onChange(frame.keys.length > 0 ? setKeyAt(frame, playhead, next) : { ...frame, ...next });
+  };
+  const keyHere = frame.keys.find((k) => Math.abs(k.t - playhead) < 0.04) ?? null;
+  const range = (label: string, value: number, change: (v: number) => void) => (
+    <label className="flex flex-col gap-1">
+      <span className="flex justify-between text-[11.5px]">
+        <span className="text-slate-400">{label}</span>
+        <span className="font-mono text-slate-100 tabular-nums">{Math.round(value * 100)} %</span>
+      </span>
+      <input type="range" min={0} max={1} step={0.005} value={value} onChange={(e) => change(Number(e.target.value))} aria-label={label} className="w-full accent-violet-500" />
+    </label>
+  );
+  // The window on the small picture, in shares of it.
+  const win =
+    videoSize && crop
+      ? (() => {
+          const o = cropOrigin(videoSize, crop, centre);
+          return { left: o.left / videoSize.width, top: o.top / videoSize.height, width: crop.width / videoSize.width, height: crop.height / videoSize.height };
+        })()
+      : null;
+  const dragWindow = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !win) return;
+    e.preventDefault();
+    const box = e.currentTarget.getBoundingClientRect();
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    const go = (cx: number, cy: number) => {
+      const patch: Partial<{ x: number; y: number }> = {};
+      if (across) patch.x = Math.min(1, Math.max(0, (cx - box.left) / box.width));
+      if (down) patch.y = Math.min(1, Math.max(0, (cy - box.top) / box.height));
+      move(patch);
+    };
+    go(e.clientX, e.clientY);
+    const onMove = (ev: PointerEvent) => go(ev.clientX, ev.clientY);
+    const up = () => {
+      target.removeEventListener('pointermove', onMove);
+      target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
+    };
+    target.addEventListener('pointermove', onMove);
+    target.addEventListener('pointerup', up);
+    target.addEventListener('pointercancel', up);
+  };
+  const share = (t: number) => `${Math.min(100, Math.max(0, (t / Math.max(0.001, total)) * 100))}%`;
+  const aspect = videoSize ? videoSize.width / videoSize.height : 16 / 9;
+  return (
+    <div className="flex flex-col">
+      <div className="flex items-center gap-2 px-4 pt-3.5 pb-2.5">
+        <Crop className="w-4 h-4 text-violet-300" />
+        <span className="text-[13px] font-semibold text-slate-50">Frame</span>
+        <span className="text-[11px] text-slate-500">the MP4's shape</span>
+        <span className="flex-1" />
+        {(frame.ratio !== 'source' || frame.keys.length > 0) && (
+          <button
+            type="button"
+            onClick={() => onChange({ ratio: 'source', x: 0.5, y: 0.5, keys: [] })}
+            className="text-[11px] text-slate-400 hover:text-slate-100 flex items-center gap-1 cursor-default"
+            title="Back to the video's own shape, centred, no keyframes"
+          >
+            <RotateCcw className="w-3 h-3" /> Reset
+          </button>
+        )}
+      </div>
+      <div className="px-4 grid grid-cols-4 gap-2" role="group" aria-label="Shape">
+        {FRAME_RATIOS.map((r) => {
+          const on = frame.ratio === r.id;
+          return (
+            <button
+              key={r.id}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onChange({ ...frame, ratio: r.id })}
+              title={r.hint}
+              className={`rounded-xl border px-1 pt-2.5 pb-2 flex flex-col items-center gap-1.5 cursor-default ${on ? 'border-violet-400/80 bg-violet-500/15' : 'border-edge bg-[#0f1013] hover:border-slate-500'}`}
+            >
+              <span className={`border-2 rounded-[3px] ${on ? 'border-violet-300' : 'border-slate-500'}`} style={SHAPE[r.id]} />
+              <span className={`text-[12px] font-semibold ${on ? 'text-violet-100' : 'text-slate-200'}`}>{r.id === 'source' ? 'Original' : r.label}</span>
+              <span className="text-[10px] text-slate-400 leading-tight text-center">{r.id === 'source' ? (videoSize ? `${videoSize.width}×${videoSize.height}` : 'as filmed') : r.hint.split(',')[0]}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {frame.ratio === 'source' || !win ? (
+        <p className="mx-4 mt-3 text-[11.5px] text-slate-500">The MP4 keeps the video's own shape. Pick 9:16, 1:1 or 4:5 to cut it for phones.</p>
+      ) : (
+        <>
+          <div className="mx-4 mt-3 rounded-xl border border-edge bg-[#0f1013] p-3 flex gap-3">
+            <div
+              role="slider"
+              aria-label="Where the window is: drag it"
+              aria-valuenow={Math.round((across ? centre.x : centre.y) * 100)}
+              tabIndex={-1}
+              onPointerDown={dragWindow}
+              title="Drag to move the window"
+              className="relative w-[150px] shrink-0 rounded-md overflow-hidden bg-black cursor-move touch-none select-none"
+              style={{ aspectRatio: `${aspect}` }}
+            >
+              {still && <img src={still} alt="" draggable={false} className="absolute inset-0 w-full h-full object-cover" />}
+              <span className="absolute inset-0 bg-black/55" />
+              <span
+                className="absolute border-2 border-amber-300 rounded-[2px] overflow-hidden"
+                style={{ left: `${win.left * 100}%`, top: `${win.top * 100}%`, width: `${win.width * 100}%`, height: `${win.height * 100}%` }}
+              >
+                {still && (
+                  <img
+                    src={still}
+                    alt=""
+                    draggable={false}
+                    className="absolute max-w-none"
+                    style={{ width: `${100 / win.width}%`, height: `${100 / win.height}%`, left: `${(-win.left / win.width) * 100}%`, top: `${(-win.top / win.height) * 100}%` }}
+                  />
+                )}
+              </span>
+            </div>
+            <div className="flex-1 min-w-0 flex flex-col justify-center gap-2">
+              {across && range('Across', centre.x, (x) => move({ x }))}
+              {down && range('Down', centre.y, (y) => move({ y }))}
+              {crop && (
+                <span className="text-[10.5px] text-slate-500">
+                  Keeps <span className="font-mono text-slate-300">{crop.width}×{crop.height}</span>
+                  {frame.keys.length > 0 ? ` · at ${clock(playhead)}` : ''}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="mx-4 mt-2 rounded-xl border border-edge bg-[#0f1013] p-3 flex flex-col gap-2.5">
+            <span className="flex items-center justify-between text-[12px]">
+              <span className="flex items-center gap-1.5 text-slate-200">
+                <Diamond className="w-3.5 h-3.5 text-amber-300" /> Move it over time
+              </span>
+              <span className="text-[11px] text-slate-500">
+                {frame.keys.length === 0 ? 'stays put' : `${frame.keys.length} keyframe${frame.keys.length === 1 ? '' : 's'} · glides`}
+              </span>
+            </span>
+            <div className="relative h-7 rounded-md bg-[#16171b] border border-edge" aria-label="Keyframes along the video">
+              <span className="absolute left-2 right-2 top-1/2 h-px bg-slate-700" />
+              <div className="absolute inset-y-0 left-2 right-2">
+                {frame.keys.map((k) => (
+                  <button
+                    key={k.t}
+                    type="button"
+                    onClick={() => onSeek(k.t)}
+                    title={`${clock(k.t)}: click to go there`}
+                    aria-label={`Keyframe at ${clock(k.t)}`}
+                    className={`absolute top-1/2 -translate-y-1/2 -ml-[6px] w-3 h-3 rotate-45 border border-amber-900 cursor-default ${keyHere === k ? 'bg-amber-300 ring-2 ring-amber-300/40' : 'bg-amber-400/80 hover:bg-amber-300'}`}
+                    style={{ left: share(k.t) }}
+                  />
+                ))}
+                <span className="absolute top-0 bottom-0 w-px bg-red-500 pointer-events-none" style={{ left: share(playhead) }} />
+              </div>
+            </div>
+            <div className="flex items-center gap-2 text-[11px]">
+              <button
+                type="button"
+                onClick={() => onChange(setKeyAt(frame, playhead, centre))}
+                className="h-7 px-2.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-white flex items-center gap-1 whitespace-nowrap shrink-0 cursor-default"
+              >
+                <Plus className="w-3 h-3" /> Keyframe at <span className="font-mono">{clock(playhead)}</span>
+              </button>
+              <span className="flex-1 text-slate-500 truncate">{keyHere ? 'This keyframe is picked' : frame.keys.length > 0 ? 'Click a diamond to go to it' : 'Add two to make it move'}</span>
+              <button
+                type="button"
+                disabled={!keyHere}
+                onClick={() => keyHere && onChange({ ...frame, keys: frame.keys.filter((x) => x !== keyHere), ...(frame.keys.length === 1 ? { x: keyHere.x, y: keyHere.y } : {}) })}
+                aria-label="Remove the keyframe at the playhead"
+                title="Remove the keyframe at the playhead"
+                className="w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:text-rose-300 hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-500 cursor-default"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+      <p className="px-4 py-3 text-[10.5px] text-slate-500">Only the MP4 is cut · DaVinci gets the whole picture</p>
+    </div>
+  );
+};

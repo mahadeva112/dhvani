@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video Edit + Export Mocks</title>
+<script src="https://cdn.tailwindcss.com/3.4.10"></script>
+<script>
+  tailwind.config = {
+    theme: { extend: { colors: {
+      slate: { 50:'#f6f6f7',100:'#ececef',200:'#dcdde1',300:'#c6c8ce',400:'#abadb5',500:'#8b8e98',600:'#5a5d66',700:'#34363c',800:'#232529',900:'#18191c',950:'#111214' },
+      violet: { 200:'#ddd6fe',300:'#c4b5fd',400:'#a78bfa',500:'#8b5cf6',600:'#7c3aed' },
+      edge: '#27292d',
+    } } },
+  };
+</script>
+<style>
+  html, body { overflow-x: clip; }
+  body { background:#111214; font-family: Inter, system-ui, "Noto Sans Bengali", "Noto Sans Devanagari", sans-serif; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .pop { box-shadow: 0 24px 60px -12px rgba(0,0,0,.75); }
+  button, label { cursor:default; }
+  .lane { background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), #ffffff08 calc(10% - 1px) 10%); }
+  .clip:hover { filter: brightness(1.18); }
+  .hatch { background-image: repeating-linear-gradient(45deg, rgba(0,0,0,.55) 0 4px, transparent 4px 8px); }
+  .knob { width:34px; height:34px; border-radius:999px; background: radial-gradient(circle at 50% 35%, #34363c, #18191c 70%); border:1px solid #34363c; position:relative; box-shadow: 0 0 10px -2px rgba(139,92,246,.45); }
+  .knob::after { content:""; position:absolute; left:50%; top:4px; width:2px; height:10px; background:#c4b5fd; border-radius:2px; transform-origin: 50% 13px; transform: translateX(-50%) rotate(var(--a, 40deg)); }
+  .plan h3 { font-weight:600; color:#ececef; font-size:14px; }
+  .plan td, .plan th { padding:6px 10px; border-bottom:1px solid #27292d; text-align:left; vertical-align:top; }
+  .plan th { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:#8b8e98; font-weight:600; }
+</style>
+</head>
+<body class="text-slate-100 min-h-screen p-4 sm:p-6">
+
+<div class="max-w-[78rem] mx-auto mb-2 flex flex-wrap items-center gap-2 text-[12.5px] text-slate-400">
+  <span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 font-medium">Mock</span>
+  <span id="mockSeg" class="inline-flex flex-wrap rounded-lg border border-edge overflow-hidden"></span>
+</div>
+<div class="max-w-[78rem] mx-auto mb-2 flex flex-wrap items-center gap-2 text-[12.5px] text-slate-400">
+  <span class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-medium">অবস্থা</span>
+  <span id="stateSeg" class="inline-flex flex-wrap rounded-lg border border-edge overflow-hidden"></span>
+</div>
+<p id="note" class="max-w-[78rem] mx-auto mb-4 text-[13.5px] text-slate-300 leading-relaxed"></p>
+
+<div class="max-w-[78rem] mx-auto relative">
+  <div id="win" class="bg-slate-900 border border-edge rounded-2xl pop overflow-hidden flex flex-col"></div>
+  <div id="over"></div>
+</div>
+
+<!-- ================= Plan ================= -->
+<div class="plan max-w-[78rem] mx-auto mt-10 mb-16 text-[13.5px] text-slate-300 leading-relaxed space-y-6">
+  <h2 class="text-[18px] font-semibold text-slate-50">পরিকল্পনা</h2>
+
+  <div class="rounded-xl border border-edge bg-slate-900 p-4 space-y-2">
+    <h3>মূল কথা</h3>
+    <p>Dub শেষ হলে <b>Video edit</b> একটা আলাদা window-এ খোলে। মাঝে ভিডিও চলে, নিচে পুরো timeline থাকে। Timeline-এ ছবির lane (V1 আসল ভিডিও, V2 B-roll, V3 Titles) আর অডিওর lane (প্রতি speaker-এর dub, Music, Sound FX) থাকে।</p>
+    <p>শেষে দুটো রাস্তা থাকে:</p>
+    <ul class="list-disc pl-5 space-y-1">
+      <li><b>Export MP4:</b> Dhvani নিজেই ffmpeg দিয়ে ভিডিও বানায়।</li>
+      <li><b>Send to DaVinci:</b> এখনকার DaVinci export-ই, এখন নতুন lane-গুলো সহ।</li>
+    </ul>
+    <p>প্রতিটা effect-এর গায়ে লেখা থাকে সে কোথায় চলবে: <span class="px-1.5 rounded bg-emerald-500/15 text-emerald-300 text-[12px]">MP4 + Resolve</span> নাকি <span class="px-1.5 rounded bg-violet-500/20 text-violet-200 text-[12px]">Resolve only</span>। ফলে export-এর আগেই জানা থাকে MP4-এ কী আসবে।</p>
+  </div>
+
+  <div class="rounded-xl border border-edge bg-slate-900 overflow-x-auto">
+    <table class="w-full text-[13px]">
+      <thead><tr><th>জিনিস</th><th>Dhvani-তে দেখা</th><th>Export MP4</th><th>Send to DaVinci</th></tr></thead>
+      <tbody>
+        <tr><td>Cut, trim, সরানো, speed</td><td class="text-emerald-300">হ্যাঁ</td><td class="text-emerald-300">হ্যাঁ</td><td class="text-emerald-300">হ্যাঁ (FCPXML)</td></tr>
+        <tr><td>Fade, Cross dissolve, Dip to black, Slide</td><td class="text-emerald-300">হ্যাঁ</td><td class="text-emerald-300">হ্যাঁ (ffmpeg xfade)</td><td class="text-emerald-300">হ্যাঁ (FCPXML transition)</td></tr>
+        <tr><td>Zoom / Move (Ken Burns)</td><td class="text-emerald-300">হ্যাঁ</td><td class="text-emerald-300">হ্যাঁ (scale + crop keyframe)</td><td class="text-emerald-300">হ্যাঁ (Transform keyframe)</td></tr>
+        <tr><td>LUT (.cube)</td><td class="text-emerald-300">হ্যাঁ (WebGL)</td><td class="text-emerald-300">হ্যাঁ (lut3d)</td><td class="text-emerald-300">হ্যাঁ (DHVANI.lua লাগায়)</td></tr>
+        <tr><td>Title + text animation (Fade, Slide up, Pop, Typewriter, Word by word)</td><td class="text-emerald-300">হ্যাঁ</td><td class="text-emerald-300">হ্যাঁ (ASS, libass দিয়ে)</td><td class="text-amber-300">Text+ title; animation keyframe DHVANI.lua দিয়ে, এটা আগে যাচাই করতে হবে</td></tr>
+        <tr><td>Subtitle</td><td class="text-emerald-300">হ্যাঁ</td><td class="text-emerald-300">Burn-in, আলাদা .srt, বা কিছুই না</td><td class="text-emerald-300">ST1 lane</td></tr>
+        <tr><td>Dub, Music, Sound FX, Music-এর ducking</td><td class="text-emerald-300">হ্যাঁ</td><td class="text-emerald-300">হ্যাঁ (কানে যা শোনেন, ঠিক তাই)</td><td class="text-emerald-300">হ্যাঁ (আলাদা track)</td></tr>
+        <tr><td>Fusion effect / transition / title (.setting, .drfx)</td><td class="text-slate-400">শুধু নাম-ট্যাগ</td><td class="text-rose-300">না, বাদ যায় এবং আগেই বলা হয়</td><td class="text-emerald-300">হ্যাঁ</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="rounded-xl border border-edge bg-slate-900 p-4">
+    <h3 class="mb-2">কোন ক্রমে বানানো হবে (প্রতিটা ধাপ আলাদা release-এ যায়)</h3>
+    <ol class="list-decimal pl-5 space-y-1.5">
+      <li><b>Video edit window-এর কাঠামো:</b> ভিডিও (Review video-ই), timeline, আর অডিও lane।
+        <ul class="list-disc pl-5 mt-1 space-y-1">
+          <li>Dub step-এ sync-এর পরে <b>Edit</b>-এর ঠিক পাশে নতুন <b>Video edit</b> বোতাম থেকে খোলে। Edit আগের মতোই Edit timing খোলে।</li>
+          <li>অডিও এডিট Edit timing-এর কোড দিয়েই হয়: সরানো, trim, S দিয়ে কাটা, fade knob, gain।</li>
+          <li>দুই জায়গার data একই, তাই এখানে বদলালে Edit timing-এও বদলায়।</li>
+        </ul>
+      </li>
+      <li><b>Export MP4 (প্রথম সংস্করণ):</b> আসল ভিডিও, dub আর subtitle থেকে MP4 বানানো।
+        <ul class="list-disc pl-5 mt-1 space-y-1">
+          <li>Video edit না খুলেও পাওয়া যায়: Save the dub-এ নতুন "Video with the dub (MP4)" সারি।</li>
+          <li>Video stream যতক্ষণ বদলাতে না হয়, ততক্ষণ copy হয়। তাই কাজ সেকেন্ডে শেষ হয়, ছবির মানও কমে না।</li>
+          <li>GPU encoder বাছাইয়ের নিয়ম আর progress দেখানো <span class="mono text-[12px]">smallerVideo.js</span> থেকে আসবে।</li>
+        </ul>
+      </li>
+      <li><b>V2 B-roll lane আর Media bin:</b> clip আনা, কাটা, সরানো, আর লাইন বা শব্দের ধারে snap করা।</li>
+      <li><b>যে effect দুই জায়গাতেই চলে:</b> fade, dissolve, zoom/move, LUT। MP4 render-এ এগুলো ffmpeg filter graph-এ বসে।</li>
+      <li><b>V3 Titles আর Animation:</b> নিজস্ব title template আর In/Out animation।
+        <ul class="list-disc pl-5 mt-1 space-y-1">
+          <li>"Word by word" dub-এর word timing (forced alignment) ধরে চলে।</li>
+          <li>MP4-এ এগুলো ASS ফাইল হয়ে burn-in হয়।</li>
+        </ul>
+      </li>
+      <li><b>Music আর Sound FX lane:</b> dub চলার সময় Music নিজে থেকে নিচু হয় (Duck under dub)।</li>
+      <li><b>Send to DaVinci বড় করা:</b> FCPXML-এ V2, V3, A3, A4 যোগ হবে। Fusion effect আর LUT লাগাবে DHVANI.lua।</li>
+      <li><b>Effects pack import:</b> Fusion ফাইলগুলো "Resolve only" ট্যাগ পায়। LUT আর sound দুই জায়গাতেই চলে।</li>
+    </ol>
+  </div>
+
+  <div class="rounded-xl border border-edge bg-slate-900 p-4 space-y-1.5">
+    <h3 class="mb-1">যা বদলাবে না</h3>
+    <ul class="list-disc pl-5 space-y-1">
+      <li>Dub-এর শব্দ বা script এখানে বদলায় না। লাইনের সময় বদলালে তা Edit timing-এরই বদল।</li>
+      <li>অডিওতে লুকোনো কোনো processing হয় না। MP4-এ ঠিক সেটাই যায় যা কানে শোনেন।</li>
+      <li>B-roll clip project-এর পাশে রাখা হয়, Review video-র মতো। .dhvani ফাইলে যায়, Light-এ যায় না।</li>
+      <li>DaVinci export আগের মতোই থাকে, শুধু বাড়ে।</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+// Tamannaah Asks Sadhguru: 16 dub lines, 25 fps, 70.04 s (1751 frames).
+const FPS = 25, TOTAL = 1751;
+const OFF = [0,307,485,682,769,798,871,1037,1094,1181,1227,1293,1463,1604,1647,1688];
+const DUR = [307,178,197,87,29,73,166,57,87,46,66,170,141,43,41,61];
+const WHO = ['T','T','S','S','T','S','S','S','S','S','S','S','S','S','T','S'];
+const TXT = ['मैं लोगों से मिलती हूँ और, वो मुझे बताते हैं कि मैं कितनी सुंदर हूँ','क्या ये कुछ ऐसा है जो हमें पहले से मिला है?','किसी को जो जेनेटिक फ़ायदा मिल सकता है,','सिर्फ वही सब कुछ तय नहीं करता।','हाँ।','ये कुछ पहलुओं को तय करता है,','पर बाकी इस बात पर निर्भर करता है कि आप कैसे जीते हैं।','क्योंकि','आपकी नाक या ठोड़ी कैसी भी हो,','लेकिन','अगर आप देखें,','देखें, तो एक आनंदित चेहरा ही हमेशा सुंदर होता है।','ये हम सब कर सकते हैं। देखिए, मैं भी बूढ़ा हो रहा हूँ','इस सबके साथ।','आप सुंदर हैं, सद्गुरु।','आप सुंदर हैं।'];
+const LINES = OFF.map((o, i) => ({ i, from: o, to: o + DUR[i], who: WHO[i], text: TXT[i] }));
+const pct = f => (f / TOTAL * 100).toFixed(3) + '%';
+const tc = f => { f = 90000 + f; const h = Math.floor(f / 90000), m = Math.floor(f / 1500) % 60, s = Math.floor(f / 25) % 60, fr = f % 25; return [h, m, s, fr].map(x => String(x).padStart(2, '0')).join(':'); };
+const secs = f => (f / FPS).toFixed(1) + ' s';
+
+const LOOK = {
+  temple: 'linear-gradient(135deg,#7c5a2b,#d9a45b 45%,#3b2a17)',
+  river:  'linear-gradient(160deg,#173a4d,#3f8fae 50%,#0f2531)',
+  face:   'linear-gradient(120deg,#4a2f2a,#b9826b 50%,#2d1d1a)',
+  forest: 'linear-gradient(150deg,#16301f,#4f8a4f 55%,#0e1f14)',
+  sky:    'linear-gradient(180deg,#f0a35e,#6d4c8f 60%,#22203a)',
+  crowd:  'linear-gradient(140deg,#3a3340,#8e7f99 50%,#221e26)',
+  main:   'linear-gradient(135deg,#2b2d33,#5b5f6a 50%,#1c1d21)',
+};
+// fx: [name, kind]; kind 'both' = MP4 + Resolve, 'fu' = Resolve only (Fusion)
+const BROLL = [
+  { id:'b1', name:'temple_drone.mp4', look:'temple', from:120, to:300, fx:[['Zoom in','both']], tr:'in' },
+  { id:'b2', name:'river_slow.mov',   look:'river',  from:500, to:660, fx:[['Warm film','both']], tr:'both' },
+  { id:'b3', name:'face_close.mp4',   look:'face',   from:1094, to:1181, fx:[['Light leak 03','fu']], tr:'' },
+  { id:'b4', name:'forest_walk.mp4',  look:'forest', from:1300, to:1440, fx:[['Warm film','both'],['Film grain','fu']], tr:'both' },
+  { id:'b5', name:'sunset_sky.mov',   look:'sky',    from:1604, to:1740, fx:[['Zoom out','both']], tr:'out' },
+];
+const TITLES = [ { id:'t1', from:20, to:140, text:'Tamannaah × Sadhguru', anim:'Slide up' }, { id:'t2', from:1300, to:1400, text:'Joy is beauty', anim:'Pop' } ];
+const SFX = [ { from:118, to:160, name:'whoosh_01' }, { from:1600, to:1640, name:'riser_soft' } ];
+
+const I = (d, cls = 'w-4 h-4') => `<svg viewBox="0 0 24 24" class="${cls}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICON = {
+  play: '<path d="M7 5l12 7-12 7z" fill="currentColor"/>',
+  back: '<path d="M19 5v14M15 12L5 5v14z"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/>',
+  close:'<path d="M6 6l12 12M18 6L6 18"/>',
+  folder:'<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
+  film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+  layers:'<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  type: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
+  search:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  eye:  '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  send: '<path d="M4 12h12M12 6l6 6-6 6"/><path d="M20 4v16"/>',
+  down: '<path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/>',
+  scissors:'<circle cx="6" cy="7" r="3"/><circle cx="6" cy="17" r="3"/><path d="M8.5 8.5L20 19M8.5 15.5L20 5"/>',
+  magnet:'<path d="M6 3v8a6 6 0 0012 0V3"/><path d="M6 7h4M14 7h4"/>',
+  check:'<path d="M5 12l5 5 9-10"/>',
+  warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
+  x:    '<path d="M7 7l10 10M17 7L7 17"/>',
+  music:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  zoom: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M8 11h6"/>',
+  chev: '<path d="M6 9l6 6 6-6"/>',
+  vol:  '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 010 6"/>',
+  pencil:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
+  ext:  '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>',
+};
+
+let mock = 'A', state = 'entry';
+
+const NOTES = {
+  entrySave: '<b>Save the dub-এ MP4।</b> নিচের সারির Save the dub খুললে WAV আর MP3-এর নিচে নতুন <b>Video</b> অংশ থাকে। "Video with the dub" চাপলে Export MP4 window খোলে, Video edit-এ না গিয়েই। তাতে থাকে আসল ভিডিও, তার শব্দের জায়গায় dub, আর চাইলে subtitle। B-roll, title আর music চাইলে Video edit খুলতে হয়। Project-এ ভিডিও না থাকলে এই অংশটা থাকে না।',
+  entry: '<b>কোথা থেকে খোলে: Dub step, sync শেষ হলে।</b> Timeline-এর উপরের সারিতে <b>Edit</b> আগের মতোই থাকে, ওটা চাপলে Edit timing খোলে (শুধু অডিও, দ্রুত)। ঠিক তার পাশে নতুন <b>Video edit</b> বোতাম, ওটা চাপলে নিচের বড় window খোলে। Sync-এর আগে দুটোই বন্ধ থাকে। দুই জায়গায় অডিওর data একই। Project-এ ভিডিও না থাকলে Video edit চাপলে আগে ভিডিও যোগ করতে বলে (এখনকার Add video window)।',
+  edit: '<b>Video edit, ছবি সাজানো।</b> বাঁয়ে Media, Effects, Titles আর Sound। মাঝে ভিডিও, ডানে বাছা clip-এর Inspector, নিচে timeline। প্রতিটা effect tile-এ ছোট ট্যাগ থাকে: সবুজ <b>MP4 + Resolve</b> মানে দুই জায়গাতেই চলবে, বেগুনি <b>Resolve only</b> মানে শুধু DaVinci-তে চলবে। Timeline-এ যে clip-এ Resolve-only effect আছে, তার fx দাগ বেগুনি দেখায়।',
+  animate: '<b>Title আর Animation।</b> V3-তে title বাছলে ডানে লেখা, font আর রং থাকে, তার নিচে <b>In / Out animation</b>। বাঁয়ের Titles tab-এ preset আছে: Fade, Slide up, Pop, Typewriter, Zoom, <b>Word by word</b>। Word by word dub-এর আসল word timing ধরে একটা একটা শব্দ আনে। B-roll clip-এও এই In/Out বসানো যায়। এগুলো সব Dhvani-র নিজের, তাই MP4 আর DaVinci দুই জায়গাতেই চলে।',
+  audio: '<b>অডিও এডিট।</b> A1/A2-তে dub-এর wave দেখা যায়। এখানে Edit timing-এর মতোই সব কাজ করা যায়: লাইন সরানো, ধার টেনে trim, S দিয়ে কাটা, fade knob, gain। Data একই, তাই এখানে বদলালে Edit timing-এও বদলায়। A3-তে Sound FX, A4-তে Music। Music-এ <b>Duck under dub</b> চালু থাকলে dub চলার সময় Music নিজে নিচু হয়, হলুদ রেখা দেখায় কতটা।',
+  mp4: '<b>Export MP4।</b> Timeline-এ আগেই দেখা যায় MP4-এ কী আসবে। দাগকাটা অংশ মানে Resolve-only effect, ওটা MP4-এ বাদ যাবে, আর হলুদ বাক্সে সেটা সাফ বলা আছে। Size, Quality, Subtitle (Burn in / আলাদা .srt / কিছুই না) আর Sound বেছে Export। GPU থাকলে সেটাই লাগে (NVIDIA / Intel / AMD), না থাকলে processor।',
+  render: '<b>MP4 তৈরি হচ্ছে।</b> চলতি frame-এর ছবি, কত শতাংশ হলো আর কতক্ষণ বাকি দেখায়। Window বন্ধ করলেও কাজ চলে, উপরের bar-এ ছোট progress থাকে। Cancel করলে অর্ধেক ফাইল মুছে যায়।',
+  done: '<b>শেষ।</b> Play খুললে ফাইলটা app-এর ভেতরেই চলে। পাশে Show in folder। একই timeline DaVinci-তেও পাঠানো যায়, ওই বোতাম পাশেই আছে।',
+  davinci: '<b>Send to DaVinci।</b> এখনকার DaVinci window-ই, শুধু timeline-এ V2 B-roll, V3 Titles, A3 Sound FX আর A4 Music যোগ হলো। এখানে কিছুই বাদ যায় না: Fusion effect আর LUT DHVANI.lua প্রতিটা clip-এ বসিয়ে দেয়।',
+};
+const MOCK_NOTES = {
+  A: '<span class="text-amber-300">Mock A:</span> উপরে একটাই <b>Export</b> বোতাম। Window খুললে উপরে দুটো tab: <b>MP4 video | DaVinci</b>। Timeline preview আর সব বাছাই একই জায়গায় থাকে, শুধু গন্তব্য আলাদা।',
+  B: '<span class="text-amber-300">Mock B:</span> উপরে দুটো আলাদা বোতাম: <b>Export MP4</b> (মূল) আর <b>Send to DaVinci</b>। দুটো আলাদা window খোলে, প্রত্যেকটায় শুধু তার নিজের বাছাই।',
+};
+
+function seg(el, items, cur, on) {
+  el.innerHTML = items.map(([k, l]) => `<button data-k="${k}" class="px-3 py-1 ${k === cur ? 'bg-slate-700 text-slate-50' : 'hover:bg-slate-800'}">${l}</button>`).join('');
+  el.querySelectorAll('button').forEach(b => b.onclick = () => on(b.dataset.k));
+}
+
+const tag = k => k === 'fu'
+  ? '<span class="text-[9.5px] px-1 rounded bg-violet-500/25 text-violet-200">Resolve only</span>'
+  : '<span class="text-[9.5px] px-1 rounded bg-emerald-500/15 text-emerald-300">MP4 + Resolve</span>';
+
+// ------- shared bits -------
+function titleBar() {
+  const exportBtns = mock === 'A'
+    ? `<button class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-[13px] font-medium" title="Export  Ctrl E">${I(ICON.down)} Export</button>`
+    : `<button class="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-edge hover:bg-slate-800 text-[13px] text-slate-200" title="Send to DaVinci">${I(ICON.send)} Send to DaVinci</button>
+       <button class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-[13px] font-medium" title="Export MP4  Ctrl E">${I(ICON.down)} Export MP4</button>`;
+  const bg = state === 'render'
+    ? `<span class="flex items-center gap-2 text-[11.5px] text-slate-400"><span class="w-24 h-1.5 rounded-full bg-slate-800 overflow-hidden"><span class="block h-full bg-violet-500" style="width:52%"></span></span>MP4 52 %</span>` : '';
+  return `
+  <div class="flex items-center gap-3 px-4 h-11 border-b border-edge bg-slate-950/60">
+    <span class="text-slate-400">${I(ICON.film)}</span>
+    <span class="text-[13.5px] font-medium">Video edit</span>
+    <span class="text-[12.5px] text-slate-500 truncate">Tamannaah Asks Sadhguru · Hindi dub</span>
+    <span class="flex items-center gap-1 ml-2 text-slate-400">
+      <button class="p-1.5 rounded hover:bg-slate-800" title="Undo  Ctrl Z">${I(ICON.undo)}</button>
+      <button class="p-1.5 rounded hover:bg-slate-800" title="Redo  Ctrl Shift Z">${I(ICON.redo)}</button>
+    </span>
+    <span class="flex-1"></span>
+    ${bg}
+    ${exportBtns}
+    <button class="p-1.5 rounded hover:bg-slate-800 text-slate-400" title="Close">${I(ICON.close)}</button>
+  </div>`;
+}
+
+function viewer() {
+  const titleAnim = state === 'animate'
+    ? `<div class="absolute left-[8%] bottom-[22%] flex gap-2 text-[26px] font-bold tracking-tight text-white drop-shadow-lg"><span style="transform:scale(1.15);display:inline-block">Joy</span><span class="opacity-60" style="transform:scale(.8);display:inline-block">is</span><span class="opacity-20">beauty</span></div>
+       <div class="absolute right-3 top-3 text-[11px] px-2 py-0.5 rounded bg-violet-500/40 text-white">Pop in · 0.12 s of 0.4 s</div>`
+    : `<div class="absolute left-[8%] bottom-[22%] text-[22px] font-bold tracking-tight text-white drop-shadow-lg">Joy is beauty</div>`;
+  return `
+  <div class="flex flex-col min-w-0 flex-1">
+    <div class="relative aspect-video rounded-lg overflow-hidden border border-edge" style="background:${LOOK.forest}">
+      <div class="absolute inset-0" style="background:linear-gradient(0deg,rgba(255,170,90,.18),transparent 60%)"></div>
+      <div class="absolute left-3 top-3 text-[11px] px-2 py-0.5 rounded bg-black/50 text-slate-200">V2 forest_walk.mp4 · Warm film · <span class="text-violet-300">Film grain shows in Resolve</span></div>
+      ${titleAnim}
+      <div class="absolute inset-x-0 bottom-3 text-center"><span class="text-[15px] bg-black/60 px-2 py-0.5 rounded text-white">देखें, तो एक आनंदित चेहरा ही हमेशा सुंदर होता है।</span></div>
+    </div>
+    <div class="flex items-center gap-3 pt-2 text-slate-300">
+      <button class="p-1 hover:text-white" title="To start  Home">${I(ICON.back)}</button>
+      <button class="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center" title="Play  Space">${I(ICON.play, 'w-3.5 h-3.5')}</button>
+      <span class="mono text-[13px]">${tc(1352)}</span>
+      <span class="mono text-[12px] text-slate-500">/ ${tc(TOTAL)}</span>
+      <span class="flex-1"></span>
+      <span class="text-[11.5px] text-slate-500">Preview: fast</span>
+    </div>
+  </div>`;
+}
+
+// fake waveform for a dub line
+function wave(l, col) {
+  const n = Math.max(6, Math.round((l.to - l.from) / 4));
+  let d = '';
+  for (let k = 0; k < n; k++) {
+    const x = (k + .5) / n * 100;
+    const a = (0.25 + 0.75 * Math.abs(Math.sin(k * 1.7 + l.i) * Math.cos(k * .6 + l.i * 2))) * 42;
+    d += `M${x.toFixed(2)} ${50 - a}V${50 + a}`;
+  }
+  return `<svg class="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${d}" stroke="${col}" stroke-width="0.9" vector-effect="non-scaling-stroke" fill="none"/></svg>`;
+}
+
+function laneRow(label, h, inner, opt = {}) {
+  return `<div class="flex border-b border-edge" style="height:${h}px">
+    <div class="w-[104px] shrink-0 px-2 flex items-center gap-1.5 text-[11px] ${opt.dim ? 'text-slate-600' : 'text-slate-400'} border-r border-edge bg-slate-950/50">
+      <span class="mono font-semibold ${opt.c || 'text-slate-300'}">${label.split(' ')[0]}</span><span class="truncate flex-1">${label.split(' ').slice(1).join(' ')}</span>
+      ${opt.audio ? `<span class="text-[9.5px] text-slate-500 hover:text-slate-200" title="Mute">M</span>` : ''}
+    </div>
+    <div class="relative flex-1 lane ${opt.dim ? 'opacity-50' : ''}">${inner}</div>
+  </div>`;
+}
+
+function timeline({ h = 'full', playhead = 1352, forMp4 = false, pick = null } = {}) {
+  const tall = h === 'full';
+  const ruler = `<div class="flex h-6 border-b border-edge">
+    <div class="w-[104px] shrink-0 border-r border-edge bg-slate-950/50 flex items-center justify-center gap-2 text-slate-500">
+      <span title="Snap to lines and words  N" class="text-violet-300">${I(ICON.magnet, 'w-3.5 h-3.5')}</span>
+      <span title="Cut  S">${I(ICON.scissors, 'w-3.5 h-3.5')}</span>
+    </div>
+    <div class="relative flex-1">${Array.from({ length: 8 }, (_, k) => `<span class="absolute top-0 mono text-[10px] text-slate-500 pl-1 border-l border-slate-700 h-full" style="left:${pct(k * 250)}">${tc(k * 250).slice(3, 8)}</span>`).join('')}</div>
+  </div>`;
+  const titles = TITLES.map(t => `<div class="clip absolute top-1 bottom-1 rounded bg-fuchsia-500/25 border ${pick === t.id ? 'border-white ring-2 ring-violet-400/60' : 'border-fuchsia-400/50'} text-[10.5px] px-1.5 truncate text-fuchsia-100 flex items-center" style="left:${pct(t.from)};width:${pct(t.to - t.from)}">
+      <span class="absolute left-0 top-0 bottom-0 w-2.5" style="background:linear-gradient(90deg,rgba(240,171,252,.6),transparent)"></span>${t.text}<span class="ml-1 text-fuchsia-300/70">${t.anim}</span></div>`).join('');
+  const broll = BROLL.map(c => {
+    const fu = c.fx.some(f => f[1] === 'fu');
+    const tr = (c.tr === 'in' || c.tr === 'both' ? `<span class="absolute left-0 top-0 bottom-0 w-3" style="background:linear-gradient(90deg,rgba(196,181,253,.55),transparent)"></span>` : '')
+             + (c.tr === 'out' || c.tr === 'both' ? `<span class="absolute right-0 top-0 bottom-0 w-3" style="background:linear-gradient(270deg,rgba(196,181,253,.55),transparent)"></span>` : '');
+    return `<div class="clip absolute top-1 bottom-1 rounded overflow-hidden border ${pick === c.id ? 'border-white ring-2 ring-violet-400/60' : 'border-black/40'}" style="left:${pct(c.from)};width:${pct(c.to - c.from)}">
+      <div class="absolute inset-0" style="background-image:${LOOK[c.look]}"></div>
+      ${forMp4 && fu ? '<div class="absolute inset-0 hatch"></div>' : ''}
+      ${tr}
+      <span class="absolute left-1 bottom-0.5 text-[10px] text-white/90 drop-shadow truncate max-w-[90%]">${c.name}</span>
+      <span class="absolute right-1 top-0.5 text-[9.5px] px-1 rounded ${fu ? 'bg-violet-500/90' : 'bg-emerald-600/80'} text-white font-semibold">fx${c.fx.length > 1 ? ' ' + c.fx.length : ''}</span>
+    </div>`;
+  }).join('');
+  const main = `<div class="clip absolute top-1 bottom-1 left-0 right-0 rounded overflow-hidden border border-black/40"><div class="absolute inset-0 opacity-70" style="background:${LOOK.main}"></div><span class="absolute left-1.5 bottom-0.5 text-[10px] text-slate-200">original.mp4</span></div>`;
+  const dub = who => LINES.filter(l => l.who === who).map(l => {
+    const picked = pick === 'line' + l.i;
+    const col = who === 'T' ? '#7dd3fc' : '#6ee7b7';
+    return `<div class="clip absolute top-0.5 bottom-0.5 rounded overflow-hidden ${who === 'T' ? 'bg-sky-500/20 border-sky-400/50' : 'bg-emerald-500/15 border-emerald-400/45'} border ${picked ? '!border-white ring-2 ring-violet-400/60' : ''}" style="left:${pct(l.from)};width:${pct(l.to - l.from)}">
+      ${tall ? wave(l, col) : ''}
+      <span class="absolute left-1 top-0 text-[9.5px] text-slate-200">${l.i + 1}</span>
+      ${picked ? `<span class="absolute left-0 top-0 h-full w-4" style="background:linear-gradient(90deg,rgba(17,18,20,.7),transparent)"></span><span class="absolute right-0 top-0 h-full w-3" style="background:linear-gradient(270deg,rgba(17,18,20,.7),transparent)"></span>` : ''}
+    </div>`;
+  }).join('');
+  const sfx = SFX.map(s => `<div class="clip absolute top-1 bottom-1 rounded bg-amber-500/25 border border-amber-400/50 text-[10px] px-1 truncate text-amber-100" style="left:${pct(s.from)};width:${pct(s.to - s.from)}">${s.name}</div>`).join('');
+  // music with ducking envelope
+  let env = 'M0 18';
+  LINES.forEach(l => { const a = l.from / TOTAL * 100, b = l.to / TOTAL * 100; env += ` L${(a).toFixed(2)} 18 L${(a + .6).toFixed(2)} 62 L${(b - .6).toFixed(2)} 62 L${b.toFixed(2)} 18`; });
+  env += ' L100 18';
+  const music = `<div class="clip absolute top-1 bottom-1 rounded overflow-hidden bg-orange-500/15 border border-orange-400/40" style="left:0;width:100%">
+      <svg class="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${env}" stroke="#fbbf24" stroke-width="1.4" vector-effect="non-scaling-stroke" fill="none"/></svg>
+      <span class="absolute left-1.5 bottom-0.5 text-[10px] text-orange-100">calm_flute.wav · Duck under dub −12 dB</span></div>`;
+  const subs = LINES.map(l => `<div class="absolute top-1 bottom-1 rounded-sm bg-slate-600/50" style="left:${pct(l.from + 6)};width:${pct(l.to - l.from - 10)}"></div>`).join('');
+  return `<div class="relative border-t border-edge bg-slate-950/40 select-none">
+    ${ruler}
+    ${laneRow('ST1 Subtitles', tall ? 20 : 16, subs, { dim: true })}
+    ${laneRow('V3 Titles', tall ? 28 : 20, titles, { c: 'text-fuchsia-300' })}
+    ${laneRow('V2 B-roll', tall ? 44 : 30, broll, { c: 'text-violet-300' })}
+    ${laneRow('V1 Video', tall ? 30 : 20, main)}
+    ${laneRow('A1 Tamannaah', tall ? 34 : 18, dub('T'), { c: 'text-sky-300', audio: tall })}
+    ${laneRow('A2 Sadhguru', tall ? 34 : 18, dub('S'), { c: 'text-emerald-300', audio: tall })}
+    ${laneRow('A3 Sound FX', tall ? 22 : 16, sfx, { c: 'text-amber-300', audio: tall })}
+    ${laneRow('A4 Music', tall ? 28 : 18, music, { c: 'text-orange-300', audio: tall })}
+    ${playhead != null ? `<div class="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-400" style="left:calc(104px + (100% - 104px) * ${playhead / TOTAL})"><span class="absolute -top-0 -left-1.5 w-3 h-2 bg-rose-400 rounded-b"></span></div>` : ''}
+  </div>`;
+}
+
+// ------- left panel -------
+const FX_GROUPS = [
+  ['Transitions', [['Cross dissolve','#8b5cf6','both'],['Dip to black','#52525b','both'],['Whip pan','#6d28d9','fu'],['Light flash','#f59e0b','fu']]],
+  ['Look (LUT)', [['Warm film','#d97706','both'],['Teal night','#0d9488','both']]],
+  ['Move', [['Zoom in','#6366f1','both'],['Push left','#6366f1','both']]],
+  ['Overlays', [['Light leak 03','#fb923c','fu'],['Film grain','#71717a','fu']]],
+];
+const ANIMS = [['Fade','opacity'],['Slide up','up'],['Pop','pop'],['Typewriter','type'],['Word by word','word'],['Zoom','zoom']];
+
+function tile(name, col, k, inner = '') {
+  return `<div class="rounded-lg border border-edge bg-slate-900 hover:border-slate-500 overflow-hidden">
+    <div class="h-10 relative flex items-center justify-center" style="background:linear-gradient(135deg,${col}55,${col}11 60%,#18191c)">${inner}</div>
+    <div class="px-1.5 pt-1 text-[11px] text-slate-200 truncate">${name}</div>
+    <div class="px-1.5 pb-1">${tag(k)}</div>
+  </div>`;
+}
+
+function leftPanel() {
+  const tab = state === 'animate' ? 2 : state === 'audio' ? 3 : 1;
+  const tabs = [['Media', ICON.folder], ['Effects', ICON.layers], ['Titles', ICON.type], ['Sound', ICON.music]];
+  let body = '';
+  if (tab === 1) {
+    body = `<div class="px-2 py-2"><div class="flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-950 border border-edge text-slate-500 text-[12px]">${I(ICON.search, 'w-3.5 h-3.5')} Search effects</div></div>
+    <div class="px-2 pb-1 flex items-center gap-2 text-[11.5px]">
+      <span class="px-2 py-0.5 rounded-full bg-slate-700 text-slate-100">All</span>
+      <span class="px-2 py-0.5 rounded-full text-slate-400 hover:bg-slate-800">MP4 + Resolve</span>
+      <span class="flex-1"></span><button class="text-slate-400 hover:text-slate-100" title="Add effects pack">${I(ICON.plus, 'w-3.5 h-3.5')}</button>
+    </div>
+    <div class="overflow-y-auto px-2 pb-2 space-y-3">${FX_GROUPS.map(([g, list]) => `<div>
+      <div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold mb-1.5">${g}</div>
+      <div class="grid grid-cols-2 gap-1.5">${list.map(([n, c, k]) => tile(n, c, k)).join('')}</div></div>`).join('')}</div>`;
+  } else if (tab === 2) {
+    const tpl = [['Lower third','#a21caf'],['Big word','#be185d'],['Name card','#7c3aed'],['Chapter','#4338ca']];
+    body = `<div class="overflow-y-auto p-2 space-y-3">
+      <div><div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold mb-1.5">Titles</div>
+        <div class="grid grid-cols-2 gap-1.5">${tpl.map(([n, c]) => tile(n, c, 'both', '<span class="text-[13px] font-bold text-white/90">Aa</span>')).join('')}</div></div>
+      <div><div class="flex items-center mb-1.5"><span class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold flex-1">Animation</span><span class="text-[10.5px] text-slate-500">drop on title or clip</span></div>
+        <div class="grid grid-cols-2 gap-1.5">${ANIMS.map(([n]) => tile(n, n === 'Pop' ? '#8b5cf6' : '#3f3f46', 'both', `<span class="text-[12px] font-bold ${n === 'Pop' ? 'text-white' : 'text-slate-300'}">${n === 'Word by word' ? 'Joy <span class=opacity-40>is</span>' : n === 'Typewriter' ? 'Jo|' : 'Aa'}</span>`)).join('')}</div></div>
+    </div>`;
+  } else {
+    const list = [['calm_flute.wav','2:10','Music'],['soft_drone.wav','3:02','Music'],['whoosh_01.wav','0:01','FX'],['riser_soft.wav','0:02','FX'],['bell_small.wav','0:03','FX']];
+    body = `<div class="px-2 py-2 flex items-center gap-2 text-[11.5px]"><span class="px-2 py-0.5 rounded-full bg-slate-700 text-slate-100">All</span><span class="px-2 py-0.5 rounded-full text-slate-400">Music</span><span class="px-2 py-0.5 rounded-full text-slate-400">FX</span><span class="flex-1"></span>${I(ICON.plus, 'w-3.5 h-3.5 text-slate-400')}</div>
+      <div class="px-2 space-y-1">${list.map(([n, d, k]) => `<div class="flex items-center gap-2 px-2 py-1.5 rounded-md ${n === 'calm_flute.wav' ? 'bg-slate-800' : 'hover:bg-slate-800/60'}">
+        <span class="${k === 'Music' ? 'text-orange-300' : 'text-amber-300'}">${I(ICON.music, 'w-3.5 h-3.5')}</span><span class="text-[12px] flex-1 truncate">${n}</span><span class="mono text-[10.5px] text-slate-500">${d}</span></div>`).join('')}</div>
+      <div class="m-2 mt-3 p-2 rounded-md border border-dashed border-slate-700 text-[11px] text-slate-500 text-center">Drop audio here or on A3 / A4</div>`;
+  }
+  return `<div class="w-[260px] shrink-0 border-r border-edge flex flex-col min-h-0">
+    <div class="flex text-[12.5px] border-b border-edge">
+      ${tabs.map(([t, ic], k) => `<button class="flex-1 flex items-center justify-center gap-1 py-2 ${k === tab ? 'text-slate-50 border-b-2 border-violet-400' : 'text-slate-400 hover:text-slate-200'}" title="${t}">${I(ic, 'w-3.5 h-3.5')}<span class="${k === tab ? '' : 'hidden xl:inline'}">${t}</span></button>`).join('')}
+    </div>
+    ${body}
+  </div>`;
+}
+
+// ------- inspectors -------
+const row = (k, v) => `<div class="flex items-center justify-between text-[12.5px]"><span class="text-slate-400">${k}</span><span class="mono text-slate-100">${v}</span></div>`;
+const head = (kind, name) => `<div class="px-3 py-2.5 border-b border-edge"><div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">${kind}</div><div class="text-[13.5px] font-medium mt-0.5 truncate">${name}</div></div>`;
+const sel = (v) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950 border border-edge text-[12px] text-slate-100">${v}${I(ICON.chev, 'w-3 h-3 text-slate-500')}</span>`;
+const knobs = (a, b) => `<div class="flex items-center gap-5 pt-1">
+  <div class="flex flex-col items-center gap-1"><div class="knob" style="--a:-20deg"></div><span class="text-[10.5px] text-slate-400">${a}</span></div>
+  <div class="flex flex-col items-center gap-1"><div class="knob" style="--a:-35deg"></div><span class="text-[10.5px] text-slate-400">${b}</span></div></div>`;
+
+function inspClip() {
+  const c = BROLL.find(b => b.id === 'b4');
+  return `${head('V2 · B-roll clip', c.name)}
+    <div class="px-3 py-3 space-y-2 border-b border-edge">${row('Start', tc(c.from))}${row('Length', secs(c.to - c.from))}${row('Speed', '100 %')}
+      <div class="text-[11.5px] text-slate-500">Covers line 12–13 · sound stays dub only</div></div>
+    <div class="px-3 py-3 space-y-3 border-b border-edge">
+      <div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Picture</div>
+      ${row('Zoom', '1.00 → 1.08')}${row('Position', '0, 0')}${row('Opacity', '100 %')}
+      ${knobs('Fade in 0.5 s', 'Fade out 0.5 s')}
+    </div>
+    <div class="px-3 py-3 space-y-2">
+      <div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Effects on this clip</div>
+      ${c.fx.map(([n, k]) => `<div class="flex items-center gap-2 px-2 py-1.5 rounded-md bg-slate-950 border border-edge">
+          <span class="text-slate-400">${I(ICON.eye, 'w-3.5 h-3.5')}</span>
+          <div class="flex-1 min-w-0"><div class="text-[12.5px] truncate">${n}</div>${tag(k)}</div>
+          <span class="text-slate-500 hover:text-rose-300">${I(ICON.trash, 'w-3.5 h-3.5')}</span></div>`).join('')}
+      <div class="text-[11px] text-slate-500 leading-snug pt-1">Film grain is left out of MP4; it comes with Send to DaVinci.</div>
+    </div>`;
+}
+
+function inspTitle() {
+  const bar = (label, name, from, w, col) => `<div class="flex items-center gap-2 text-[12px]"><span class="w-8 text-slate-400">${label}</span>${sel(name)}<span class="mono text-slate-300 ml-auto">${w}</span></div>`;
+  return `${head('V3 · Title', 'Joy is beauty')}
+    <div class="px-3 py-3 space-y-2 border-b border-edge">
+      <div class="px-2 py-1.5 rounded-md bg-slate-950 border border-edge text-[13px]">Joy is beauty</div>
+      <div class="flex items-center gap-2">${sel('Inter Bold')}${sel('64')}<span class="w-5 h-5 rounded border border-edge bg-white"></span></div>
+      ${row('Place', 'Lower left')}${row('Length', secs(100))}
+    </div>
+    <div class="px-3 py-3 space-y-2.5 border-b border-edge">
+      <div class="flex items-center"><span class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold flex-1">Animation</span>${tag('both')}</div>
+      ${bar('In', 'Pop', 0, '0.4 s')}
+      ${bar('Out', 'Fade', 0, '0.3 s')}
+      <div class="relative h-6 rounded bg-slate-950 border border-edge overflow-hidden mt-1">
+        <div class="absolute inset-y-0 left-0 w-[10%] bg-violet-500/40"></div>
+        <div class="absolute inset-y-0 right-0 w-[7.5%] bg-violet-500/25"></div>
+        <div class="absolute inset-y-0 left-[3%] w-px bg-rose-400"></div>
+        <span class="absolute left-[11%] top-1 text-[10px] text-slate-500">hold 3.3 s</span>
+      </div>
+      <label class="flex items-center gap-2 text-[12px] text-slate-300"><span class="w-4 h-4 rounded border border-slate-600"></span>Word by word, with the dub</label>
+    </div>
+    <div class="px-3 py-3 text-[11px] text-slate-500 leading-snug">Same look in MP4. In DaVinci it comes as a Text+ title.</div>`;
+}
+
+function inspLine() {
+  const l = LINES[11];
+  return `${head('A2 · Sadhguru · line 12', l.text)}
+    <div class="px-3 py-3 space-y-2 border-b border-edge">${row('Start', tc(l.from))}${row('Length', secs(l.to - l.from))}${row('Gain', '+1.5 dB')}
+      ${knobs('Fade in 0.08 s', 'Fade out 0.12 s')}
+      <div class="text-[11.5px] text-slate-500 pt-1">Same line as on Edit timing; a change here shows there too.</div></div>
+    <div class="px-3 py-3 space-y-2.5">
+      <div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">A4 Music</div>
+      ${row('Level', '−8 dB')}
+      <label class="flex items-center gap-2 text-[12.5px]"><span class="w-4 h-4 rounded bg-violet-600 flex items-center justify-center">${I(ICON.check, 'w-3 h-3')}</span>Duck under dub</label>
+      ${row('Duck by', '−12 dB')}${row('Duck fade', '0.3 s')}
+    </div>`;
+}
+
+function mainWin() {
+  const insp = state === 'animate' ? inspTitle() : state === 'audio' ? inspLine() : inspClip();
+  const pick = state === 'animate' ? 't2' : state === 'audio' ? 'line11' : 'b4';
+  return `${titleBar()}
+  <div class="flex min-h-0" style="height:420px">
+    ${leftPanel()}
+    <div class="flex-1 min-w-0 p-3 flex">${viewer()}</div>
+    <div class="w-[264px] shrink-0 border-l border-edge flex flex-col min-h-0 overflow-y-auto">${insp}</div>
+  </div>
+  ${timeline({ pick })}
+  <div class="flex items-center gap-3 px-4 h-8 text-[11.5px] text-slate-500 border-t border-edge bg-slate-950/60">
+    <span>5 B-roll · 2 titles · 2 sound FX · 1 music</span><span>·</span><span class="text-violet-300">2 clips have Resolve-only effects</span>
+    <span class="flex-1"></span><span class="flex items-center gap-1">${I(ICON.zoom, 'w-3.5 h-3.5')} Fit</span>
+  </div>`;
+}
+
+// ------- export windows -------
+function shell(title, icon, body, footer, active) {
+  const header = mock === 'A'
+    ? `<div class="flex items-center gap-3 px-4 h-11 border-b border-edge">
+        <span class="text-slate-400">${I(ICON.down)}</span><span class="text-[13.5px] font-medium">Export</span>
+        <span class="inline-flex rounded-lg border border-edge overflow-hidden text-[12.5px] ml-2">
+          <span class="px-3 py-1 flex items-center gap-1.5 ${active === 'mp4' ? 'bg-slate-700 text-slate-50' : 'text-slate-400'}">${I(ICON.film, 'w-3.5 h-3.5')} MP4 video</span>
+          <span class="px-3 py-1 flex items-center gap-1.5 ${active === 'dv' ? 'bg-slate-700 text-slate-50' : 'text-slate-400'}">${I(ICON.send, 'w-3.5 h-3.5')} DaVinci</span>
+        </span>
+        <span class="flex-1"></span><span class="text-slate-400">${I(ICON.close)}</span></div>`
+    : `<div class="flex items-center gap-2 px-4 h-11 border-b border-edge">
+        <span class="text-slate-400">${I(icon)}</span><span class="text-[13.5px] font-medium">${title}</span>
+        <span class="flex-1"></span><span class="text-slate-400">${I(ICON.close)}</span></div>`;
+  return `<div class="absolute inset-0 rounded-2xl bg-black/55 flex items-center justify-center p-4">
+    <div class="w-full max-w-[940px] bg-slate-900 border border-edge rounded-xl pop overflow-hidden">${header}${body}${footer}</div></div>`;
+}
+
+const group = (title, inner) => `<div class="rounded-lg border border-edge bg-slate-950/50 p-3 space-y-2"><div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">${title}</div>${inner}</div>`;
+const segc = (items, cur) => `<span class="inline-flex rounded-md border border-edge overflow-hidden text-[11.5px]">${items.map(t => `<span class="px-2 py-0.5 ${t === cur ? 'bg-slate-700 text-slate-50' : 'text-slate-400'}">${t}</span>`).join('')}</span>`;
+const kv = (k, v) => `<div class="flex items-center justify-between gap-2 text-[12px]"><span class="text-slate-400">${k}</span>${v}</div>`;
+const chk = (on, t, sub) => `<label class="flex items-start gap-2 text-[12.5px]"><span class="mt-0.5 w-4 h-4 shrink-0 rounded ${on ? 'bg-violet-600' : 'border border-slate-600'} flex items-center justify-center">${on ? I(ICON.check, 'w-3 h-3') : ''}</span><span><span class="text-slate-200">${t}</span>${sub ? `<span class="block text-[11px] text-slate-500">${sub}</span>` : ''}</span></label>`;
+
+function mp4Window() {
+  const body = `
+    <div class="px-4 pt-3 flex items-center gap-2"><span class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">What the MP4 will have</span><span class="flex-1"></span><span class="text-[11px] text-slate-500 flex items-center gap-1.5"><span class="w-4 h-3 rounded-sm hatch bg-slate-600 inline-block"></span>left out of MP4</span></div>
+    <div class="m-4 mt-2 rounded-lg border border-edge overflow-hidden">${timeline({ h: 'slim', playhead: null, forMp4: true })}</div>
+    <div class="mx-4 mb-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[12.5px]">
+      <span class="text-amber-300 mt-0.5">${I(ICON.warn)}</span>
+      <div class="flex-1"><b class="text-amber-200 font-medium">2 Resolve-only effects stay out of the MP4:</b> <span class="text-slate-300">Light leak 03 on face_close.mp4, Film grain on forest_walk.mp4. Everything else is in.</span></div>
+      <button class="shrink-0 text-[12px] px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Send to DaVinci instead</button>
+    </div>
+    <div class="px-4 grid sm:grid-cols-4 gap-3">
+      ${group('Video', kv('Size', `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-950 border border-edge text-[12px]">Same as video · 1920×1080${I(ICON.chev, 'w-3 h-3 text-slate-500')}</span>`) + kv('Frame rate', '<span class="mono text-slate-200">25 fps</span>') + kv('Quality', segc(['Small', 'Standard', 'High'], 'High')))}
+      ${group('Sound', chk(1, 'Dub', 'as you hear it, nothing added') + chk(1, 'Music and sound FX') + chk(0, 'Original sound under the dub'))}
+      ${group('Subtitles', segc(['None', 'Burn in', 'Separate .srt'], 'Burn in') + '<div class="text-[11px] text-slate-500">Hindi only · style from Subtitles</div>')}
+      ${group('File', kv('Type', '<span class="text-slate-200">MP4 · H.264 · AAC</span>') + kv('Name', '<span class="text-slate-200 truncate max-w-[110px]">…Hindi.mp4</span>') + kv('Made on', '<span class="text-emerald-300">NVIDIA card</span>'))}
+    </div>`;
+  const footer = `<div class="flex flex-wrap items-center gap-3 px-4 py-3 mt-4 border-t border-edge bg-slate-950/50">
+      <span class="text-[12px] text-slate-400">About <b class="text-slate-200 font-medium">84 MB</b> · about <b class="text-slate-200 font-medium">1 min</b></span>
+      <span class="flex-1"></span>
+      <span class="mono text-[11.5px] text-slate-500 truncate max-w-[260px]">Documents\\DHVANI\\Videos\\Tamannaah…</span>
+      <button class="px-3 py-1.5 rounded-lg text-[13px] bg-violet-600 hover:bg-violet-500 font-medium flex items-center gap-2">${I(ICON.down)} Export MP4</button>
+    </div>`;
+  return shell('Export MP4', ICON.film, body, footer, 'mp4');
+}
+
+function renderWindow(done) {
+  const frame = `<div class="relative aspect-video w-[360px] shrink-0 rounded-lg overflow-hidden border border-edge" style="background:${done ? LOOK.temple : LOOK.forest}">
+      <div class="absolute inset-0" style="background:linear-gradient(0deg,rgba(255,170,90,.18),transparent 60%)"></div>
+      ${done ? `<div class="absolute inset-0 flex items-center justify-center"><span class="w-12 h-12 rounded-full bg-black/55 flex items-center justify-center">${I(ICON.play, 'w-5 h-5')}</span></div>`
+             : `<div class="absolute left-[8%] bottom-[22%] text-[15px] font-bold text-white drop-shadow">Joy is beauty</div>
+                <div class="absolute inset-x-0 bottom-2 text-center"><span class="text-[10px] bg-black/60 px-1.5 rounded text-white">देखें, तो एक आनंदित चेहरा ही…</span></div>`}
+    </div>`;
+  const info = done
+    ? `<div class="flex-1 min-w-0 space-y-3">
+        <div class="flex items-center gap-2 text-emerald-300 text-[14px] font-medium">${I(ICON.check)} MP4 ready</div>
+        <div class="mono text-[12.5px] text-slate-200 truncate">Tamannaah Asks Sadhguru - Hindi.mp4</div>
+        <div class="text-[12px] text-slate-400">84 MB · 1:10 · 1920×1080 · 25 fps · made in 58 s</div>
+        <div class="text-[12px] text-slate-500">Left out: 2 Resolve-only effects.</div>
+        <div class="flex flex-wrap gap-2 pt-1">
+          <button class="px-3 py-1.5 rounded-lg text-[13px] bg-violet-600 hover:bg-violet-500 font-medium flex items-center gap-1.5">${I(ICON.play, 'w-3.5 h-3.5')} Play</button>
+          <button class="px-3 py-1.5 rounded-lg text-[13px] border border-edge hover:bg-slate-800 flex items-center gap-1.5">${I(ICON.folder, 'w-3.5 h-3.5')} Show in folder</button>
+          <button class="px-3 py-1.5 rounded-lg text-[13px] border border-edge hover:bg-slate-800 flex items-center gap-1.5">${I(ICON.send, 'w-3.5 h-3.5')} Send to DaVinci too</button>
+        </div></div>`
+    : `<div class="flex-1 min-w-0 space-y-3">
+        <div class="text-[14px] font-medium">Making the MP4…</div>
+        <div class="h-2 rounded-full bg-slate-800 overflow-hidden"><div class="h-full bg-violet-500" style="width:52%"></div></div>
+        <div class="flex items-center gap-3 text-[12px] text-slate-400"><span class="mono text-slate-200">52 %</span><span>frame <span class="mono">912 / 1751</span></span><span>about 28 s left</span></div>
+        <div class="text-[12px] text-slate-500">On the NVIDIA card. You can close this window; it keeps going and shows in the top bar.</div>
+        <div class="pt-1"><button class="px-3 py-1.5 rounded-lg text-[13px] border border-edge hover:bg-slate-800">Cancel</button></div></div>`;
+  const body = `<div class="p-5 flex gap-5 items-center">${frame}${info}</div>`;
+  return shell('Export MP4', ICON.film, body, '', 'mp4');
+}
+
+function davinciWindow() {
+  const body = `
+    <div class="px-4 pt-3 text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">What Resolve will show</div>
+    <div class="m-4 mt-2 rounded-lg border border-edge overflow-hidden">${timeline({ h: 'slim', playhead: null })}</div>
+    <div class="px-4 grid sm:grid-cols-4 gap-3">
+      ${group('Picture', chk(1, 'Original video on V1') + chk(1, 'B-roll on V2', '5 clips copied as they are') + chk(1, 'Titles on V3', 'Text+ titles'))}
+      ${group('Sound', chk(1, 'Dub, one track per speaker') + chk(1, 'Sound FX on A3, music on A4') + chk(1, 'Original sound, muted guide'))}
+      ${group('Effects', chk(1, 'Cuts, fades, zoom and move', 'in the timeline file') + chk(1, 'Fusion effects · 2 clips', 'put on by DHVANI.lua') + chk(1, 'LUTs · 2 clips', 'put on by DHVANI.lua'))}
+      ${group('Text', chk(1, 'Subtitles (SRT) on ST1') + chk(1, 'Marks on lines to check'))}
+    </div>`;
+  const footer = `<div class="flex flex-wrap items-center gap-3 px-4 py-3 mt-4 border-t border-edge bg-slate-950/50">
+      <span class="text-[12px] text-slate-400">After export</span>
+      ${segc(['Files only', 'Open Resolve', 'New project in Resolve'], 'New project in Resolve')}
+      <span class="flex-1"></span>
+      <span class="mono text-[11.5px] text-slate-500 truncate max-w-[240px]">Documents\\DHVANI\\For DaVinci\\Tamannaah…</span>
+      <button class="px-3 py-1.5 rounded-lg text-[13px] bg-violet-600 hover:bg-violet-500 font-medium">Export</button>
+    </div>`;
+  return shell('Export for DaVinci', ICON.send, body, footer, 'dv');
+}
+
+// ------- Dub step after sync: where Video edit opens from -------
+function dubStep(showSave) {
+  const steps = [['1', 'Source & voice'], ['2', 'Review'], ['3', 'Dub']].map(([n, l]) => `<span class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${n === '3' ? 'bg-slate-800 text-slate-50' : 'text-slate-400'}"><span class="w-5 h-5 rounded-full ${n === '3' ? 'bg-indigo-500' : 'bg-emerald-600/70'} text-[11px] flex items-center justify-center">${n === '3' ? n : I(ICON.check, 'w-3 h-3')}</span><span class="text-[12.5px]">${l}</span></span>`).join('<span class="text-slate-600">›</span>');
+  const lane = (label, who, col) => laneRow(label, 34, LINES.filter(l => l.who === who).map(l => `<div class="absolute top-0.5 bottom-0.5 rounded overflow-hidden border ${who === 'T' ? 'bg-sky-500/20 border-sky-400/50' : 'bg-emerald-500/15 border-emerald-400/45'}" style="left:${pct(l.from)};width:${pct(l.to - l.from)}">${wave(l, col)}</div>`).join(''), { c: who === 'T' ? 'text-sky-300' : 'text-emerald-300' });
+  const btn = (ic, t, cls = '') => `<button class="h-8 px-3 rounded-lg border text-xs font-medium flex items-center gap-1.5 ${cls || 'border-slate-700 text-slate-200 hover:bg-slate-800'}">${I(ic, 'w-3.5 h-3.5')} ${t}</button>`;
+  const saveRow = (badge, t, sub, hi = false) => `<div class="flex items-center gap-3 px-3 py-2.5 rounded-lg border ${hi ? 'border-violet-400/60 bg-violet-500/10' : 'border-edge bg-slate-950/40'}">
+      <span class="shrink-0 w-10 text-center mono text-[10.5px] py-0.5 rounded-md ${hi ? 'bg-violet-500/30 text-violet-100' : 'bg-slate-800 text-slate-300'}">${badge}</span>
+      <span class="min-w-0 flex-1"><span class="block text-[13.5px] text-slate-100">${t}</span><span class="block text-[11.5px] text-slate-400 leading-snug">${sub}</span></span>
+      <span class="text-slate-500">${I(ICON.down)}</span></div>`;
+  return `
+  <div class="flex items-center gap-3 px-4 h-12 border-b border-edge bg-slate-950/80">
+    <span class="text-[15px] font-semibold">Dhvani</span><span class="text-[12.5px] text-slate-500 truncate">Tamannaah Asks Sadhguru</span>
+    <span class="flex-1 flex justify-center items-center gap-1">${steps}</span><span class="w-24"></span>
+  </div>
+  <div class="p-4 space-y-3">
+    <div class="flex items-center gap-3 px-3 py-2 rounded-lg border border-edge bg-slate-950/40 text-[12.5px]">
+      <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-medium">Synced</span>
+      <span class="text-slate-400">16 lines · 14 fit · 2 to check</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="text-[12.5px] text-slate-400">Hindi dub · 1:10</span>
+      <span class="flex-1"></span>
+      ${btn(ICON.pencil, 'Edit')}
+      <span class="relative">${btn(ICON.film, 'Video edit', 'border-violet-400/70 bg-violet-500/15 text-violet-100 hover:bg-violet-500/25')}
+        <span class="absolute -top-2 -right-2 text-[9.5px] px-1.5 rounded-full bg-amber-500 text-slate-950 font-semibold">new</span></span>
+    </div>
+    <div class="grid grid-cols-[1fr_300px] gap-3">
+      <div class="rounded-lg border border-edge overflow-hidden">
+        <div class="flex border-b border-edge h-6">
+          <div class="w-[104px] shrink-0 border-r border-edge bg-slate-950/50"></div>
+          <div class="relative flex-1">${Array.from({ length: 8 }, (_, k) => `<span class="absolute top-0 mono text-[10px] text-slate-500 pl-1 border-l border-slate-700 h-full" style="left:${pct(k * 250)}">${tc(k * 250).slice(3, 8)}</span>`).join('')}</div>
+        </div>
+        ${laneRow('ORIG Original', 26, `<div class="absolute inset-1 rounded bg-slate-600/30"></div>`, { dim: true })}
+        ${lane('A1 Tamannaah', 'T', '#7dd3fc')}
+        ${lane('A2 Sadhguru', 'S', '#6ee7b7')}
+      </div>
+      <div class="relative aspect-video rounded-lg overflow-hidden border border-edge" style="background:${LOOK.main}">
+        <span class="absolute left-2 top-2 text-[10.5px] px-1.5 rounded bg-black/50 text-slate-300">Review video</span>
+        <div class="absolute inset-x-0 bottom-2 text-center"><span class="text-[11px] bg-black/60 px-1.5 rounded text-white">देखें, तो एक आनंदित चेहरा…</span></div>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 pt-1">
+      <span class="flex-1"></span>
+      ${btn(ICON.type, 'Subtitles')}
+      ${btn(ICON.send, 'DaVinci')}
+      <button class="h-9 px-4 flex items-center gap-1.5 rounded-lg bg-indigo-600 text-white text-[13px] font-semibold">${I(ICON.down)} Save the dub</button>
+    </div>
+  </div>
+  ${showSave ? `<div class="absolute inset-0 rounded-2xl bg-black/50 flex items-center justify-center p-6 pointer-events-none">
+    <div class="w-[30rem] bg-slate-900 border border-edge rounded-xl pop overflow-hidden">
+      <div class="flex items-center gap-3 px-5 pt-4 pb-3 border-b border-edge">
+        <span class="w-9 h-9 rounded-[10px] flex items-center justify-center bg-indigo-500/15 text-indigo-300">${I(ICON.down)}</span>
+        <span class="flex-1"><span class="block text-[15px] font-semibold">Save the dub</span><span class="block text-[12px] text-slate-400">Pick a file. Each one saves on its own.</span></span>
+        <span class="text-slate-400">${I(ICON.close)}</span>
+      </div>
+      <div class="px-5 py-4 space-y-4">
+        <div class="space-y-2"><div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">The dub</div>
+          ${saveRow('WAV', 'Synced dub', 'The dub itself, as Sync made it.')}
+          ${saveRow('MP3', 'Synced dub', 'Smaller, for sharing.')}</div>
+        <div class="space-y-2"><div class="flex items-center gap-2"><span class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Video</span><span class="text-[9.5px] px-1.5 rounded-full bg-amber-500 text-slate-950 font-semibold">new</span></div>
+          ${saveRow('MP4', 'Video with the dub', 'The video with the dub in place of its sound, subtitles burnt in if you like. Opens Export MP4.', true)}
+          <div class="text-[11px] text-slate-500">B-roll, titles and music: Video edit.</div></div>
+      </div>
+    </div>
+  </div>` : ''}`;
+}
+
+function render() {
+  seg(document.getElementById('mockSeg'), [['A', 'A · এক Export, দুই tab'], ['B', 'B · দুই আলাদা বোতাম']], mock, k => { mock = k; render(); });
+  seg(document.getElementById('stateSeg'), [['entry', 'Dub step থেকে খোলা'], ['entrySave', 'Save the dub-এ MP4'], ['edit', 'ছবি + effect'], ['animate', 'Title animation'], ['audio', 'অডিও এডিট'], ['mp4', 'Export MP4'], ['render', 'তৈরি হচ্ছে'], ['done', 'শেষ'], ['davinci', 'Send to DaVinci']], state, k => { state = k; render(); });
+  document.getElementById('note').innerHTML = (state.startsWith('entry') ? '' : MOCK_NOTES[mock] + '<br>') + NOTES[state];
+  document.getElementById('win').innerHTML = state.startsWith('entry') ? dubStep(state === 'entrySave') : mainWin();
+  document.getElementById('over').innerHTML = state === 'mp4' ? mp4Window() : state === 'render' ? renderWindow(false) : state === 'done' ? renderWindow(true) : state === 'davinci' ? davinciWindow() : '';
+}
+render();
+</script>
+</body>
+</html>

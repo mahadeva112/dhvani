@@ -220,3 +220,13 @@
 .cut-dot { animation: cut-dot-in 160ms ease-out both; }
 .cut-dot.cut-dot-pause { animation: cut-dot-in 160ms ease-out both, cut-dot-pause 1.6s ease-in-out 160ms infinite; }
 @media (prefers-reduced-motion: reduce) { .cut-dot, .cut-dot.cut-dot-pause { animation: none; } }
+
+/* Video edit's Motion tiles: each shows its own coming in while the pointer is over it. */
+@keyframes motion-tile-fade { 0%, 15% { opacity: 0; } 55%, 100% { opacity: 1; } }
+@keyframes motion-tile-pop { 0%, 15% { opacity: 0; transform: scale(0.6); } 45% { opacity: 1; transform: scale(1.12); } 60%, 100% { transform: scale(1); } }
+@keyframes motion-tile-slide { 0%, 15% { opacity: 0; transform: translateY(9px); } 55%, 100% { opacity: 1; transform: none; } }
+@keyframes motion-tile-words { 0%, 15% { clip-path: inset(0 100% 0 0); } 45% { clip-path: inset(0 45% 0 0); } 75%, 100% { clip-path: inset(0 0 0 0); } }
+.group:hover .motion-fade { animation: motion-tile-fade 1.2s ease-out infinite; }
+.group:hover .motion-pop { animation: motion-tile-pop 1.2s ease-out infinite; display: inline-block; }
+.group:hover .motion-slide { animation: motion-tile-slide 1.2s ease-out infinite; display: inline-block; }
+.group:hover .motion-words { animation: motion-tile-words 1.4s steps(1, end) infinite; display: inline-block; }

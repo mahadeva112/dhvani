@@ -27,6 +27,7 @@ import { originalsRouter } from './routes/originals.js';
 import { smallerVideoRouter } from './routes/smallerVideo.js';
 import { sweepSmaller } from './lib/smallerVideo.js';
 import { davinciRouter } from './routes/davinci.js';
+import { videoExportRouter } from './routes/videoExport.js';
 import { sweepOriginals } from './lib/originals.js';
 import { ffmpegAvailable } from './lib/media.js';
 import { openClipStore } from './lib/clipStore.js';
@@ -205,6 +206,7 @@ app.use('/api', subtitlesRouter);
 app.use('/api', originalsRouter);
 app.use('/api', smallerVideoRouter);
 app.use('/api', davinciRouter);
+app.use('/api', videoExportRouter);
 // Originals left by an app that quit with a project open: deleted in a minute unless a page still open holds them again.
 void sweepOriginals().catch(() => {});
 void sweepSmaller().catch(() => {});
