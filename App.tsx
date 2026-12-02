@@ -2687,122 +2687,89 @@ export default function App() {
     }
   }, [queue]);
 
-  // Load sample session
-  const handleLoadSampleSession = async (sampleType: 'podcast' | 'keynote') => {
+  // Load the sample: a 29.5-second, two-speaker clip read by real ElevenLabs
+  // voices (Jessica = Host, Chris = Guest), public/samples/dhvani-sample.mp3.
+  // The line times below are where each voice speaks in that file.
+  const handleLoadSampleSession = async () => {
+    const segments: AudioSegment[] = [
+      {
+        id: 'seg-1',
+        startTime: 0.2,
+        endTime: 6.3,
+        duration: 6.1,
+        speaker: 'Host',
+        originalText: 'Welcome back to the podcast. Today we are exploring the frontiers of artificial intelligence.',
+        targetText: 'पॉडकास्ट में फिर स्वागत है। आज बात एआई के नए दौर की।',
+        textSource: 'Welcome back to the podcast. Today we are exploring the frontiers of artificial intelligence.',
+        textTarget: 'पॉडकास्ट में फिर स्वागत है। आज बात एआई के नए दौर की।',
+        emotion: 'conversational',
+        speedRate: 1.0,
+      },
+      {
+        id: 'seg-2',
+        startTime: 7.0,
+        endTime: 12.69,
+        duration: 5.69,
+        speaker: 'Guest',
+        originalText: 'Thank you for having me. The rate of progress over the last six months has been truly unprecedented.',
+        targetText: 'शुक्रिया। पिछले छह महीनों में जो तरक्की हुई, वो बेमिसाल है।',
+        textSource: 'Thank you for having me. The rate of progress over the last six months has been truly unprecedented.',
+        textTarget: 'शुक्रिया। पिछले छह महीनों में जो तरक्की हुई, वो बेमिसाल है।',
+        emotion: 'thoughtful',
+        speedRate: 1.0,
+      },
+      {
+        id: 'seg-3',
+        startTime: 13.29,
+        endTime: 17.79,
+        duration: 4.5,
+        speaker: 'Host',
+        originalText: 'Let us dive straight into multimodal models and live speech translation.',
+        targetText: 'चलिए, सीधे मल्टीमोडल मॉडल और लाइव अनुवाद पर आएँ।',
+        textSource: 'Let us dive straight into multimodal models and live speech translation.',
+        textTarget: 'चलिए, सीधे मल्टीमोडल मॉडल और लाइव अनुवाद पर आएँ।',
+        emotion: 'enthusiastic',
+        speedRate: 1.0,
+      },
+      {
+        id: 'seg-4',
+        startTime: 18.49,
+        endTime: 24.11,
+        duration: 5.62,
+        speaker: 'Guest',
+        originalText: 'The big change is that a voice can now keep its natural pauses and emotion in another language.',
+        targetText: 'सबसे बड़ा बदलाव ये है कि आवाज़ अब दूसरी भाषा में भी अपने ठहराव और भाव रखती है।',
+        textSource: 'The big change is that a voice can now keep its natural pauses and emotion in another language.',
+        textTarget: 'सबसे बड़ा बदलाव ये है कि आवाज़ अब दूसरी भाषा में भी अपने ठहराव और भाव रखती है।',
+        emotion: 'thoughtful',
+        speedRate: 1.0,
+      },
+      {
+        id: 'seg-5',
+        startTime: 24.71,
+        endTime: 29.23,
+        duration: 4.52,
+        speaker: 'Host',
+        originalText: 'So every speaker can be heard by far more people. Let us see how.',
+        targetText: 'यानी हर वक्ता को कहीं ज़्यादा लोग सुन सकते हैं। चलिए, देखते हैं कैसे।',
+        textSource: 'So every speaker can be heard by far more people. Let us see how.',
+        textTarget: 'यानी हर वक्ता को कहीं ज़्यादा लोग सुन सकते हैं। चलिए, देखते हैं कैसे।',
+        emotion: 'enthusiastic',
+        speedRate: 1.0,
+      },
+    ];
+
+    const response = await fetch('./samples/dhvani-sample.mp3');
+    if (!response.ok) throw new Error(`Could not load the sample (${response.status}).`);
+    const bytes = await response.arrayBuffer();
+    const file = new File([bytes], 'dhvani_sample.mp3', { type: 'audio/mpeg' });
     const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-    const duration = sampleType === 'podcast' ? 14 : 18;
-    const sampleRate = 44100;
-    const buffer = audioCtx.createBuffer(2, sampleRate * duration, sampleRate);
-
-    // Generate warm tone with realistic pauses
-    for (let channel = 0; channel < 2; channel++) {
-      const data = buffer.getChannelData(channel);
-      for (let i = 0; i < buffer.length; i++) {
-        const t = i / sampleRate;
-        const inPause = (t > 3.8 && t < 4.8) || (t > 9.2 && t < 10.2);
-        if (inPause) {
-          data[i] = (Math.random() - 0.5) * 0.002;
-        } else {
-          const freq = channel === 0 ? 220 : 220.5;
-          const tone = Math.sin(2 * Math.PI * freq * t) * 0.15;
-          const harmonic = Math.sin(2 * Math.PI * (freq * 2) * t) * 0.05;
-          const envelope = Math.sin(Math.PI * (t % 4.5) / 4.5);
-          data[i] = (tone + harmonic) * Math.max(0, envelope) + (Math.random() - 0.5) * 0.005;
-        }
-      }
+    let buffer: AudioBuffer;
+    try {
+      buffer = await audioCtx.decodeAudioData(bytes.slice(0));
+    } finally {
+      void audioCtx.close();
     }
-
-    const wavBlob = audioBufferToWav(buffer);
-    const file = new File(
-      [wavBlob],
-      sampleType === 'podcast' ? 'studio_podcast_interview.wav' : 'tech_keynote_speech.wav',
-      { type: 'audio/wav' }
-    );
-
-    const segments: AudioSegment[] =
-      sampleType === 'podcast'
-        ? [
-            {
-              id: 'seg-1',
-              startTime: 0.0,
-              endTime: 3.8,
-              duration: 3.8,
-              speaker: 'Host',
-              originalText: 'Welcome back to the podcast. Today we are exploring the frontiers of artificial intelligence.',
-              targetText: 'पॉडकास्ट में फिर स्वागत है। आज बात एआई के नए दौर की।',
-              textSource: 'Welcome back to the podcast. Today we are exploring the frontiers of artificial intelligence.',
-              textTarget: 'पॉडकास्ट में फिर स्वागत है। आज बात एआई के नए दौर की।',
-              emotion: 'conversational',
-              speedRate: 1.0,
-            },
-            {
-              id: 'seg-2',
-              startTime: 4.8,
-              endTime: 9.2,
-              duration: 4.4,
-              speaker: 'Guest',
-              originalText: 'Thank you for having me. The rate of progress over the last six months has been truly unprecedented.',
-              targetText: 'शुक्रिया। पिछले छह महीनों में जो तरक्की हुई, वो बेमिसाल है।',
-              textSource: 'Thank you for having me. The rate of progress over the last six months has been truly unprecedented.',
-              textTarget: 'शुक्रिया। पिछले छह महीनों में जो तरक्की हुई, वो बेमिसाल है।',
-              emotion: 'thoughtful',
-              speedRate: 1.0,
-            },
-            {
-              id: 'seg-3',
-              startTime: 10.2,
-              endTime: 13.9,
-              duration: 3.7,
-              speaker: 'Host',
-              originalText: 'Let us dive straight into multimodal models and live speech translation.',
-              targetText: 'चलिए, सीधे मल्टीमोडल मॉडल और लाइव अनुवाद पर आएँ।',
-              textSource: 'Let us dive straight into multimodal models and live speech translation.',
-              textTarget: 'चलिए, सीधे मल्टीमोडल मॉडल और लाइव अनुवाद पर आएँ।',
-              emotion: 'enthusiastic',
-              speedRate: 1.0,
-            },
-          ]
-        : [
-            {
-              id: 'seg-1',
-              startTime: 0.0,
-              endTime: 4.5,
-              duration: 4.5,
-              speaker: 'Presenter',
-              originalText: 'Good morning everyone, and welcome to our annual product announcement keynote.',
-              targetText: 'सभी को सुप्रभात, सालाना प्रोडक्ट लॉन्च कीनोट में स्वागत है।',
-              textSource: 'Good morning everyone, and welcome to our annual product announcement keynote.',
-              textTarget: 'सभी को सुप्रभात, सालाना प्रोडक्ट लॉन्च कीनोट में स्वागत है।',
-              emotion: 'confident',
-              speedRate: 1.0,
-            },
-            {
-              id: 'seg-2',
-              startTime: 5.5,
-              endTime: 11.2,
-              duration: 5.7,
-              speaker: 'Presenter',
-              originalText: 'Today we are introducing a new era of voice technology that preserves natural pauses and emotion.',
-              targetText: 'आज हम वॉइस टेक्नोलॉजी का नया दौर ला रहे हैं, जो ठहराव और भाव सहेजकर रखता है।',
-              textSource: 'Today we are introducing a new era of voice technology that preserves natural pauses and emotion.',
-              textTarget: 'आज हम वॉइस टेक्नोलॉजी का नया दौर ला रहे हैं, जो ठहराव और भाव सहेजकर रखता है।',
-              emotion: 'visionary',
-              speedRate: 1.0,
-            },
-            {
-              id: 'seg-3',
-              startTime: 12.0,
-              endTime: 17.5,
-              duration: 5.5,
-              speaker: 'Presenter',
-              originalText: 'Every speaker can now be heard in over twenty languages with zero loss of authenticity.',
-              targetText: 'अब हर वक्ता बीस से ज़्यादा भाषाओं में सुना जा सकता है, अपनी असलियत खोए बिना।',
-              textSource: 'Every speaker can now be heard in over twenty languages with zero loss of authenticity.',
-              textTarget: 'अब हर वक्ता बीस से ज़्यादा भाषाओं में सुना जा सकता है, अपनी असलियत खोए बिना।',
-              emotion: 'inspiring',
-              speedRate: 1.0,
-            },
-          ];
 
     // The sample's lines are written in Hindi. Any other dub language starts
     // from the transcript and waits for translate or a pasted script, as an
@@ -2825,7 +2792,7 @@ export default function App() {
       status: ProcessingStatus.IDLE,
       script: fullScript,
       language: selectedLanguage,
-      manualDuration: '0:14.00',
+      manualDuration: '0:29.50',
       expression: 'Warm, conversational studio tone',
       pronunciations: [],
       history: { past: [], future: [] },

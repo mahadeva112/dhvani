@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Upload, Film, Music, Radio, Tv, RefreshCw } from 'lucide-react';
+import { Upload, Film, Music, Play, RefreshCw } from 'lucide-react';
 import { computeWave, drawWave } from '../services/waveform';
 
 interface MediaStripProps {
   file: File | null;
   audioBuffer: import('../services/waveform').WaveAudio | null;
   onFileSelect: (files: FileList | File[]) => void;
-  onLoadSample: (sampleType: 'podcast' | 'keynote') => void;
+  onLoadSample: () => void;
   /** At the end of the loaded file's row, after Replace: the step's main button, so it never scrolls away. */
   action?: React.ReactNode;
   /** Stretches of the wave drawn in their own colour (seconds), such as each speaker's lines. */
@@ -243,20 +243,13 @@ export const MediaStrip: React.FC<MediaStripProps> = ({ file, audioBuffer, onFil
       </button>
 
       <div className="flex items-center gap-1.5 w-full sm:w-auto sm:pl-4 sm:border-l border-edge shrink-0">
-        <span className="text-xs text-slate-500 mr-0.5">Try a sample</span>
         <button
           type="button"
-          onClick={() => onLoadSample('podcast')}
+          onClick={() => onLoadSample()}
+          title="Load a 30-second sample read by two voices"
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-edge bg-slate-950 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-default"
         >
-          <Radio className="w-3.5 h-3.5 text-slate-400" /> Podcast
-        </button>
-        <button
-          type="button"
-          onClick={() => onLoadSample('keynote')}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-edge bg-slate-950 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-default"
-        >
-          <Tv className="w-3.5 h-3.5 text-slate-400" /> Keynote
+          <Play className="w-3.5 h-3.5 text-slate-400" /> Try sample
         </button>
       </div>
       {fileInput}

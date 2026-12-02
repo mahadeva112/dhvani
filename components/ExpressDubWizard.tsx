@@ -479,7 +479,7 @@ interface ExpressDubWizardProps {
   onStepChange: (step: number) => void;
   activeJob: BatchJob | null;
   onFileSelect: (files: FileList | File[]) => void;
-  onLoadSampleSession: (sampleType: 'podcast' | 'keynote') => void;
+  onLoadSampleSession: () => void;
   targetLanguage: string;
   onTargetLanguageChange: (lang: string) => void;
   /** Source language for transcription; '' means ElevenLabs auto-detect. */
