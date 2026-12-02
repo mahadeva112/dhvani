@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { Film, Pause, Play, RefreshCw, Repeat, RotateCcw, SkipBack, SkipForward, X } from 'lucide-react';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from '../ReviewVideoPanel';
 import { useLiveTime } from '../useLiveTime';
@@ -23,8 +23,6 @@ const FIT_TONE = {
   long: 'text-rose-300 bg-rose-500/15',
   short: 'text-sky-300 bg-sky-500/15',
 } as const;
-/** After the list is scrolled by hand, it leaves the playing line alone this long. */
-const HAND_SCROLL_MS = 4000;
 
 const clockText = (t: number) => {
   const s = Math.max(0, t);
@@ -52,9 +50,10 @@ const iconBtn =
 
 /**
  * Review's video, docked to the right of the line list (Mock A): the silent
- * picture on the original's clock, with the play controls inside it, as in a
- * media player, and the lines under it, the playing one large and kept in
- * view. Its controls drive the same player as the one at the bottom.
+ * picture on the original's clock, as large as the column allows, with the
+ * play controls inside it, as in a media player, and under it only the line
+ * being said. Its controls drive the same player as the one at the bottom,
+ * whose play row then keeps only its edit buttons.
  */
 export const ReviewVideoDock: React.FC<
   ReviewClock & {
@@ -107,19 +106,6 @@ export const ReviewVideoDock: React.FC<
     if (box && box.width > 0) onSeek(Math.min(1, Math.max(0, (clientX - box.left) / box.width)) * total);
   };
 
-  // The list keeps the playing line in the middle, unless it was just scrolled by hand.
-  const listRef = useRef<HTMLDivElement>(null);
-  const handScroll = useRef(0);
-  useEffect(() => {
-    const list = listRef.current;
-    const row = list?.querySelector<HTMLElement>(`[data-line="${index}"]`);
-    if (!list || !row || performance.now() - handScroll.current < HAND_SCROLL_MS) return;
-    list.scrollTo({ top: row.offsetTop - (list.clientHeight - row.offsetHeight) / 2, behavior: 'smooth' });
-  }, [index]);
-  const markHandScroll = () => {
-    handScroll.current = performance.now();
-  };
-
   const pct = (s: number) => `${(Math.min(1, Math.max(0, s / total)) * 100).toFixed(3)}%`;
 
   return (
@@ -150,7 +136,7 @@ export const ReviewVideoDock: React.FC<
       </div>
 
       {/* The picture, its controls inside it: shown while paused or under the pointer. */}
-      <div className="group relative shrink-0 aspect-video max-h-[55%] bg-black">
+      <div className="group relative flex-1 min-h-[14rem] bg-black">
         <div className="absolute inset-0">
           <ReviewPicture video={video} {...clock} className="w-full h-full" />
         </div>
@@ -170,15 +156,6 @@ export const ReviewVideoDock: React.FC<
             {isPlaying ? <Pause className="w-6 h-6 fill-current" /> : <Play className="w-6 h-6 fill-current ml-1" />}
           </span>
         </button>
-        {inside && line && (
-          <p
-            className={`pointer-events-none absolute inset-x-3 text-center text-[14px] leading-snug text-white [text-shadow:0_1px_2px_#000,0_0_6px_#000] transition-[bottom] ${
-              isPlaying ? 'bottom-3 group-hover:bottom-[4.75rem] group-focus-within:bottom-[4.75rem]' : 'bottom-[4.75rem]'
-            }`}
-          >
-            {track?.dub ? line.text || line.source : line.source}
-          </p>
-        )}
         <div
           className={`absolute inset-x-0 bottom-0 px-2.5 pt-6 pb-2 bg-gradient-to-t from-black/85 to-transparent transition-opacity ${
             isPlaying ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
@@ -270,50 +247,33 @@ export const ReviewVideoDock: React.FC<
         </div>
       </div>
 
-      {/* The lines under it: the playing one large, in the middle; a click plays from there. */}
-      <div className="flex items-center gap-2 h-8 px-3 shrink-0 border-y border-edge bg-slate-900/80 text-[11px] text-slate-500">
-        Lines
-        <span className="font-mono tabular-nums">
-          {index >= 0 ? index + 1 : 0} / {lines.length}
-        </span>
-      </div>
-      <div ref={listRef} onWheel={markHandScroll} onTouchMove={markHandScroll} className="relative flex-1 min-h-0 overflow-y-auto py-1">
-        {lines.map((l, i) => {
-          const now = i === index;
-          return (
-            <button
-              key={l.id}
-              type="button"
-              data-line={i}
-              onClick={() => {
-                handScroll.current = 0;
-                onSeek(l.start);
-              }}
-              className={`relative block w-[calc(100%-0.75rem)] mx-1.5 my-px px-3 py-1.5 rounded-lg text-left cursor-default ${
-                now ? 'bg-slate-800/70' : 'hover:bg-slate-800/40'
-              }`}
-              title={`Play from line ${i + 1}`}
-            >
-              {now && <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-indigo-400" aria-hidden="true" />}
-              <span className={`flex gap-2 font-mono text-[10.5px] tabular-nums ${now ? 'text-indigo-300' : 'text-slate-600'}`}>
-                <span>{i + 1}</span>
-                <span>{clockText(l.start)}</span>
+      {/* Under it, only the line being said; between lines, the last one, faded. */}
+      <div className="shrink-0 h-[8.5rem] px-4 py-3 border-t border-edge bg-slate-900/80 overflow-hidden" aria-live="polite">
+        {line ? (
+          <div className={`transition-opacity ${inside ? '' : 'opacity-45'}`}>
+            <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-indigo-300">
+              <span>Line {index + 1}</span>
+              <span className="text-slate-500">
+                {clockText(line.start)} – {clockText(line.end)}
               </span>
-              <span className={`block leading-snug ${now ? 'text-[16px] text-slate-50' : 'text-[14px] text-slate-400'}`}>
-                {l.text || <span className="text-slate-600">—</span>}
-                {l.fit && l.text && (
-                  <span className={`ml-2 inline-block align-[2px] px-1.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${FIT_TONE[l.fit.tone]}`}>{l.fit.label}</span>
-                )}
-              </span>
-              <span className={`block mt-0.5 text-[12px] leading-snug ${now ? 'text-slate-400' : 'text-slate-600'}`}>{l.source}</span>
-              {now && (
-                <span className="block h-0.5 mt-1.5 rounded-full bg-slate-700 overflow-hidden" aria-hidden="true">
-                  <span className="block h-full bg-indigo-400" style={{ width: `${Math.min(100, Math.max(0, ((t - l.start) / Math.max(0.05, l.end - l.start)) * 100))}%` }} />
-                </span>
+              <span className="text-slate-600">· {lines.length} lines</span>
+            </div>
+            <p className="mt-1 text-[18px] leading-snug text-slate-50 line-clamp-2">
+              {line.text || <span className="text-slate-500">No line written yet</span>}
+              {line.fit && line.text && (
+                <span className={`ml-2 inline-block align-[3px] px-1.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${FIT_TONE[line.fit.tone]}`}>{line.fit.label}</span>
               )}
-            </button>
-          );
-        })}
+            </p>
+            <p className="mt-0.5 text-[13px] leading-snug text-slate-400 line-clamp-2">{line.source}</p>
+            {inside && (
+              <span className="block h-0.5 mt-2 rounded-full bg-slate-700 overflow-hidden" aria-hidden="true">
+                <span className="block h-full bg-indigo-400" style={{ width: `${Math.min(100, Math.max(0, ((t - line.start) / Math.max(0.05, line.end - line.start)) * 100))}%` }} />
+              </span>
+            )}
+          </div>
+        ) : (
+          <p className="text-[13px] text-slate-500">Press play: the line being said shows here.</p>
+        )}
       </div>
     </aside>
   );

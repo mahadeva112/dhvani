@@ -114,6 +114,8 @@ export interface ReviewWaveformPlayerProps {
   /** Loop the current cue, when another control (Review's video) shares it; else the player keeps its own. */
   loop?: boolean;
   onLoopChange?: (on: boolean) => void;
+  /** Play, loop, the clock and the playing line are on Review's video instead: the play row keeps only its edit buttons and switches. */
+  transportElsewhere?: boolean;
 }
 
 /** What the timeline shows besides the lines, toggled from its top bar: pause ticks, every line's fit, numbers. */
@@ -288,6 +290,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   barEnd,
   loop: loopProp,
   onLoopChange,
+  transportElsewhere = false,
 }) => {
   const [timelineOn, setTimelineOn] = useState(readTimelineOn);
   /** The lanes and their bar show; hidden, not unmounted, so their canvases keep drawing when they come back. */
@@ -1459,7 +1462,9 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
         </div>
 
         {/* Transport and the live caption */}
-        <div ref={transportRef} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-3.5 py-2">
+        <div ref={transportRef} className={`${transportElsewhere && lanesShown ? 'hidden' : 'flex'} flex-wrap items-center gap-x-2.5 gap-y-1.5 px-3.5 py-2`}>
+          {!transportElsewhere && (
+          <>
           <div className="flex items-center gap-0.5">
             <button type="button" onClick={() => seekTo(timeNow() - 5, false)} className={stepBtn} aria-label="Back 5 seconds" title="Back 5 seconds (←)">
               <RotateCcw className="w-3.5 h-3.5" />
@@ -1511,6 +1516,8 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
               <span className="text-xs text-slate-500">Press play to follow the cues line by line.</span>
             )}
           </div>
+          )}
+          </>
           )}
           {/* Timeline off: the play row is the whole player, so the edit buttons, speed and hints come into it. */}
           {!lanesShown && (

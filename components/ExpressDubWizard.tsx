@@ -3808,6 +3808,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             onPlaybackRateChange={onPlaybackRateChange}
             loop={reviewLoop}
             onLoopChange={setReviewLoop}
+            transportElsewhere={activeStep === 2 && !awaitingScript && Boolean(reviewVideo.video && reviewVideoDocked)}
             sensitivity={analysisSensitivity}
             onSensitivityChange={onSensitivityChange}
             onDragCut={!hearingDub && !awaitingScript ? cueEditing.dragCut : undefined}
@@ -4047,7 +4048,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             style={
               {
                 // The list, the docked video beside it, and the Grammar panel while a check is open.
-                '--review-cols': ['minmax(0,1fr)', reviewVideo.video && reviewVideoDocked ? 'clamp(20rem,30vw,36rem)' : null, grammar ? 'clamp(21rem,18vw,25rem)' : null]
+                '--review-cols': ['minmax(0,1fr)', reviewVideo.video && reviewVideoDocked ? 'clamp(24rem,40vw,52rem)' : null, grammar ? 'clamp(21rem,18vw,25rem)' : null]
                   .filter(Boolean)
                   .join(' '),
               } as React.CSSProperties
