@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlignStartVertical,
@@ -295,6 +295,19 @@ const SHOW_CONTROLS_PX = 44;
 const SHOW_CAPTION_PX = LANE_PX;
 const clampTrackHeight = (px: number) => Math.round(clamp(px, MIN_TRACK_PX, MAX_TRACK_PX));
 
+const TIMELINE_VIEW_KEY = 'dhvani.videoEdit.timelineView';
+const VIDEO_END_GUTTER = 0.08;
+
+function readTimelineView(): Record<string, unknown> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TIMELINE_VIEW_KEY) ?? '{}');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) return saved;
+  } catch {
+    // The editor can still use the default view when storage is unavailable.
+  }
+  return {};
+}
+
 /**
  * The bottom edge of a track, as in REAPER and DaVinci Resolve: dragged up or
  * down it makes the track shorter or taller; double-clicked, the track goes
@@ -563,6 +576,7 @@ type ClipBoxProps = {
   silenced: boolean;
   locked: boolean;
   edited: boolean;
+  details: boolean;
   /** What Split at pauses would cut; `extra` ones only More pauses found. */
   cuts: { from: number; to: number; extra?: boolean }[] | undefined;
   /** What a drag here does, lit on the part under the pointer or being dragged. */
@@ -584,11 +598,13 @@ const samePart = (a: SyncEditPart, b: SyncEditPart) =>
  * changed, so a drag redraws the part being dragged and leaves the rest.
  */
 const ClipBox = React.memo<ClipBoxProps>(
-  ({ chunk, line, rate, data, bankOffset, left, width, laneTop, laneHeight = LANE_PX, hue, color, chosen, picked, silenced, locked, edited, cuts, zone, tool, shown }) => {
+  ({ chunk, line, rate, data, bankOffset, left, width, laneTop, laneHeight = LANE_PX, hue, color, chosen, picked, silenced, locked, edited, details, cuts, zone, tool, shown }) => {
     const { part } = chunk;
     const length = partLength(part);
-    const showOffset = chunk.unit && chunk.unit.offset !== null && line && part.from <= line.lead + 1e-6;
-    const tags = [part.rate !== 1 && `${Math.round(part.rate * 100)}%`, part.gainDb !== 0 && `${part.gainDb > 0 ? '+' : ''}${part.gainDb.toFixed(1)} dB`].filter(Boolean).join(' · ');
+    const showDetails = details || chosen || picked;
+    const offset = chunk.unit?.offset;
+    const showOffset = showDetails && offset != null && line && part.from <= line.lead + 1e-6;
+    const tags = showDetails && [part.rate !== 1 && `${Math.round(part.rate * 100)}%`, part.gainDb !== 0 && `${part.gainDb > 0 ? '+' : ''}${part.gainDb.toFixed(1)} dB`].filter(Boolean).join(' · ');
     const lit = (picked || zone !== null) && !tool;
     // Trim lights an edge white, stretch indigo, and a cut both parts move together teal.
     const edgeClass = (side: 'Left' | 'Right') =>
@@ -622,12 +638,12 @@ const ClipBox = React.memo<ClipBoxProps>(
         >
           <span className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />
           {chunk.label}
-          {showOffset && <span className="font-mono font-normal text-slate-300">{formatShift(chunk.unit!.offset as number)}</span>}
+          {showOffset && <span className="font-mono font-normal text-slate-300">{formatShift(offset)}</span>}
           {tags && <span className="font-normal text-slate-300">· {tags}</span>}
           {locked && <Lock className="w-2.5 h-2.5 text-slate-300" aria-label="Locked" />}
           {part.muted && <VolumeX className="w-3 h-3 text-slate-300" aria-label="Muted" />}
         </span>
-        {edited && <span className="absolute right-1 top-1 w-1.5 h-1.5 rounded-full bg-amber-400 pointer-events-none" aria-hidden="true" />}
+        {showDetails && edited && <span className="absolute right-1 top-1 w-1.5 h-1.5 rounded-full bg-amber-400 pointer-events-none" aria-hidden="true" />}
         {/* Where Sync took silence out of a pause: a tick at each join */}
         {line &&
           pauseJoins(line, rate)
@@ -951,6 +967,64 @@ const useDismiss = (open: boolean, ref: React.RefObject<HTMLElement | null>, clo
       window.removeEventListener('resize', shut);
     };
   }, [open, ref]);
+};
+
+const TimelineDisclosure: React.FC<{
+  label: string;
+  icon: React.ReactNode;
+  children: (close: () => void) => React.ReactNode;
+}> = ({ label, icon, children }) => {
+  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+  useDismiss(open, container, () => setOpen(false));
+  useLayoutEffect(() => {
+    if (!open || !trigger.current || !panel.current) return;
+    const anchor = trigger.current.getBoundingClientRect();
+    const menu = panel.current;
+    const below = window.innerHeight - anchor.bottom - 14;
+    const above = anchor.top - 14;
+    const height = menu.scrollHeight + 2;
+    const flip = height > below && above > below;
+    const available = Math.max(0, flip ? above : below);
+    menu.style.left = `${clamp(anchor.right - menu.offsetWidth, 8, window.innerWidth - menu.offsetWidth - 8)}px`;
+    menu.style.top = `${flip ? anchor.top - 6 : anchor.bottom + 6}px`;
+    menu.style.transform = flip ? 'translateY(-100%)' : '';
+    menu.style.maxHeight = `${available}px`;
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  return (
+    <div
+      ref={container}
+      className="relative"
+      onKeyDown={(e) => {
+        if (!open || e.key !== 'Escape') return;
+        e.stopPropagation();
+        close();
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((was) => !was)}
+        className={`h-8 px-2 rounded-lg border border-edge flex items-center gap-1.5 text-xs whitespace-nowrap cursor-default hover:bg-slate-800 hover:text-white ${open ? 'bg-slate-800 text-white' : 'bg-slate-950 text-slate-300'}`}
+      >
+        {icon} {label}
+      </button>
+      {open && (
+        <div ref={panel} id={panelId} className="fixed z-40 w-52 overflow-y-auto overscroll-contain rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl shadow-black/50">
+          {children(close)}
+        </div>
+      )}
+    </div>
+  );
 };
 
 /** One entry of a line's right-click menu, or a rule between groups of them. */
@@ -1360,10 +1434,14 @@ export interface LaneClock {
 export interface ExtraLane {
   key: string;
   height: number;
+  /** End of its media in timeline seconds, including when the lane is hidden. */
+  mediaEnd?: number;
   /** Its header, in the column of lane names. */
   head: React.ReactNode;
   render: (clock: LaneClock) => React.ReactNode;
   fileDrop?: 'video';
+  /** Video edit can toggle this lane from View. Other extra lanes are always shown. */
+  visibility?: { label: string; shownByDefault: boolean };
 }
 
 export const SyncEditTimeline: React.FC<{
@@ -1459,6 +1537,32 @@ export const SyncEditTimeline: React.FC<{
   title = 'Edit timing',
 }) => {
   const [showHelp, setShowHelp] = useState(false);
+  const compactVideo = extraLanes !== undefined;
+  const [timelineView, setTimelineView] = useState<Record<string, unknown>>(() => compactVideo ? readTimelineView() : {});
+  useEffect(() => {
+    if (!compactVideo) return;
+    try {
+      localStorage.setItem(TIMELINE_VIEW_KEY, JSON.stringify(timelineView));
+    } catch {
+      // Preferences still apply to the open editor.
+    }
+  }, [compactVideo, timelineView]);
+  const isShown = (key: string, shownByDefault = false) => {
+    const saved = timelineView[key];
+    return typeof saved === 'boolean' ? saved : shownByDefault;
+  };
+  const viewOptions: { key: string; label: string; shownByDefault?: boolean }[] = [
+    ...(extraLanes ?? []).flatMap((lane) => lane.visibility ? [{ key: lane.key, ...lane.visibility }] : []),
+    { key: 'syncLinks', label: 'Sync links' },
+    ...(speakerLanes ? [{ key: 'speakerOverview', label: 'Speaker overview' }] : []),
+    { key: 'script', label: 'Script' },
+    { key: 'clipDetails', label: 'Clip details' },
+  ];
+  const visibleExtraLanes = extraLanes?.filter(({ key, visibility }) => !visibility || isShown(key, visibility.shownByDefault));
+  const showSyncLinks = !compactVideo || isShown('syncLinks');
+  const showSpeakerOverview = Boolean(speakerLanes) && (!compactVideo || isShown('speakerOverview'));
+  const showScript = !compactVideo || isShown('script');
+  const showClipDetails = !compactVideo || isShown('clipDetails');
   const rate = bank.sampleRate;
   const committed = useMemo(() => edits ?? {}, [edits]);
   const [draft, setDraft] = useState<SyncEdits | null>(null);
@@ -1645,8 +1749,15 @@ export const SyncEditTimeline: React.FC<{
   }, [lines, view, rate, unitIndexByKey, unitByKey, multi, trackFiles]);
 
   const total = useMemo(() => Math.max(sourceTotal, ...chunks.map((c) => partEnd(c.part)), 1), [sourceTotal, chunks]);
-  const zoom = useTimelineZoom(total, currentTime, { wheelScrollsTime: true });
-  const { windowStart, windowSeconds, ahead } = zoom;
+  const mediaEnd = extraLanes?.reduce((end, lane) => Math.max(end, lane.mediaEnd ?? 0), total) ?? total;
+  // Keep the scale steady under the pointer until a clip drag is committed.
+  const settledMediaEnd = useRef(mediaEnd);
+  useLayoutEffect(() => {
+    if (!draft) settledMediaEnd.current = mediaEnd;
+  }, [draft, mediaEnd]);
+  const viewEnd = compactVideo && draft ? settledMediaEnd.current : mediaEnd;
+  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: true, endGutter: compactVideo ? VIDEO_END_GUTTER : 0 });
+  const { windowStart, windowSeconds, scrollEnd, ahead } = zoom;
   const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
   const playheadRef = useWindowPlayheads({
     reportedTime: currentTime,
@@ -2677,9 +2788,9 @@ export const SyncEditTimeline: React.FC<{
   };
 
   /** The panel as D opens it ('keep': split only) or as Q does ('remove': tighten and close up). */
-  const openPauses = async (silence: TightenSettings['silence']) => {
+  const openPauses = async (silence: TightenSettings['silence'], wholeDub = false) => {
     if (!bankBuffer) return say('The lines are still loading.');
-    const picked = group.filter((c) => !c.original);
+    const picked = wholeDub ? [] : group.filter((c) => !c.original);
     const targets = picked.length > 0 ? picked : chunks.filter((c) => !c.original);
     if (targets.length === 0) return say(`Pick a dub line to ${silence === 'keep' ? 'split' : 'tighten'}: clips of the original are left as they are.`);
     const settings = { ...(silence === 'keep' ? DEFAULT_SPLIT : DEFAULT_TIGHTEN), ...readMorePauses() };
@@ -3992,6 +4103,7 @@ export const SyncEditTimeline: React.FC<{
                   silenced={silencedLanes.has(chunk.lane)}
                   locked={!chunk.original && (committed[chunk.key]?.locked ?? false)}
                   edited={!chunk.original && isEdited(committed, chunk.key)}
+                  details={showClipDetails}
                   cuts={tightenPreview?.cutsByPart.get(part.id)}
                   zone={zone}
                   tool={blade || rangeTool}
@@ -4165,6 +4277,215 @@ export const SyncEditTimeline: React.FC<{
     entry.run();
   };
 
+  // In Video edit the controls sit below the lanes, so picking a line does not move it under the pointer.
+  const pickedLineBar = (!compactVideo || current || group.length > 1) && (
+    <section
+      aria-label="Picked line"
+      className={`flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 min-h-[2.75rem] rounded-xl px-3 py-1.5 min-w-0 ${group.length > 1 || current ? 'border border-edge bg-slate-950/60' : ''}`}
+    >
+      {group.length > 1 ? (
+        <>
+          <span className="text-[13px] font-semibold text-slate-100 whitespace-nowrap">{group.length} lines picked</span>
+          <span className="min-w-0 max-w-[14rem] truncate font-mono text-[11.5px] text-slate-400" title={group.map((c) => c.label).join(', ')}>
+            {group.map((c) => c.label).join(', ')}
+          </span>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5" title="What you set here goes to every picked line">
+            <NumberField
+              key={`speed-${selectedIds.join()}`}
+              label="Speed"
+              unit="%"
+              value={(() => {
+                const dubbed = group.filter((c) => !c.original);
+                const first = dubbed[0]?.part.rate;
+                return first !== undefined && dubbed.every((c) => Math.abs(c.part.rate - first) < 1e-6) ? first * 100 : null;
+              })()}
+              step={1}
+              digits={0}
+              width="2.5rem"
+              defaultValue={100}
+              onCommit={(v) => setGroupRate(v / 100)}
+            />
+            <NumberField
+              key={`gain-${selectedIds.join()}`}
+              label="Gain"
+              unit="dB"
+              value={group.every((c) => Math.abs(c.part.gainDb - group[0].part.gainDb) < 1e-6) ? group[0].part.gainDb : null}
+              step={0.5}
+              digits={1}
+              width="2.5rem"
+              defaultValue={0}
+              onCommit={(v) => setGroupField({ gainDb: clamp(Math.round(v * 2) / 2, MIN_GAIN_DB, MAX_GAIN_DB) }, 'Set the gain of')}
+            />
+            <NumberField
+              key={`in-${selectedIds.join()}`}
+              label="Fade in"
+              unit="ms"
+              value={group.every((c) => Math.abs(c.part.fadeIn - group[0].part.fadeIn) < 1e-6) ? group[0].part.fadeIn * 1000 : null}
+              step={10}
+              digits={0}
+              width="2.75rem"
+              defaultValue={0}
+              onCommit={(v) => setGroupField({ fadeIn: Math.max(0, v) / 1000 }, 'Fade in')}
+            />
+            <NumberField
+              key={`out-${selectedIds.join()}`}
+              label="Fade out"
+              unit="ms"
+              value={group.every((c) => Math.abs(c.part.fadeOut - group[0].part.fadeOut) < 1e-6) ? group[0].part.fadeOut * 1000 : null}
+              step={10}
+              digits={0}
+              width="2.75rem"
+              defaultValue={0}
+              onCommit={(v) => setGroupField({ fadeOut: Math.max(0, v) / 1000 }, 'Fade out')}
+            />
+          </span>
+          <span className="ml-auto flex flex-wrap items-center gap-1">
+            <LineAction label="Align" shortcut="A" onClick={act.align} title="Move each line so its first word starts with the original's">
+              <AlignStartVertical className="w-3.5 h-3.5 text-slate-400" />
+            </LineAction>
+            {lineIconActions}
+            <span aria-hidden="true" className="w-px h-4 bg-slate-700 mx-0.5" />
+            <IconButton
+              label="Everything for these lines"
+              shortcut="Right-click"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                openMenu(r.right - 240, r.bottom + 4, null);
+              }}
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </IconButton>
+            <button type="button" onClick={() => setSelectedIds([])} className="h-7 px-2 rounded-md text-[11px] text-slate-500 hover:text-slate-300 cursor-default">
+              Clear <kbd className="font-mono">Esc</kbd>
+            </button>
+          </span>
+        </>
+      ) : current ? (
+        <>
+          {current.file ? (
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap" style={{ background: withAlpha(laneHue(current), 0.14), color: laneHue(current) }}>
+              {trackById.get(trackOfLane(current.lane) ?? '')?.name ?? 'Track'}
+            </span>
+          ) : current.original ? (
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-cyan-400/12 text-cyan-300 whitespace-nowrap">original voice</span>
+          ) : null}
+          {!current.original && currentLocked && (
+            <span className="flex items-center gap-1 text-[11px] text-slate-500 whitespace-nowrap" title="Locked: Sync again leaves it where it is">
+              <Lock className="w-3 h-3" /> Locked
+            </span>
+          )}
+          {!current.original && !currentLocked && isEdited(committed, current.key) && (
+            <span className="text-[11px] text-slate-500 whitespace-nowrap" title="Not locked: Sync again places it itself, and its edits go">
+              Not locked
+            </span>
+          )}
+          {!current.original && currentProblem && (
+            // Why it is out of sync, and the one action that fixes most of it.
+            <span className="flex items-center gap-2 whitespace-nowrap">
+              <span className="flex items-center gap-1.5 text-[12px] text-amber-300">
+                <TriangleAlert className="w-3.5 h-3.5" /> {currentProblem.text}
+              </span>
+              {currentProblem.fix === 'align' ? (
+                <button
+                  type="button"
+                  onClick={act.align}
+                  title="Move the line so its first word starts with the original's"
+                  className="h-7 px-2.5 rounded-md bg-amber-400/15 hover:bg-amber-400/25 text-[11.5px] font-semibold text-amber-200 cursor-default flex items-center gap-1.5"
+                >
+                  <AlignStartVertical className="w-3.5 h-3.5" /> Align <kbd className="font-mono text-[10px] font-normal text-amber-300/80">A</kbd>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openTighten}
+                  title="Take the long silences out of this line so it ends sooner: see what is cut, listen, then apply"
+                  className="h-7 px-2.5 rounded-md bg-amber-400/15 hover:bg-amber-400/25 text-[11.5px] font-semibold text-amber-200 cursor-default flex items-center gap-1.5"
+                >
+                  <FoldHorizontal className="w-3.5 h-3.5" /> Tighten <kbd className="font-mono text-[10px] font-normal text-amber-300/80">Q</kbd>
+                </button>
+              )}
+            </span>
+          )}
+          {current.file ? (
+            <span className="flex-1 min-w-[8rem] truncate text-[12px] text-slate-300" title="Its edges trim it into more of the file; Alt + Shift + drag slips which stretch it plays; drag it up or down onto another track.">
+              {current.file.name} from <span className="font-mono">{formatTime(current.part.from)}</span> to <span className="font-mono">{formatTime(current.part.to)}</span>
+            </span>
+          ) : current.original ? (
+            <span className="flex-1 min-w-[8rem] truncate text-[12px] text-slate-300" title="Its edges trim it into more of the original; Alt + Shift + drag slips which stretch it plays; Alt + drag copies it.">
+              The original from <span className="font-mono">{formatTime(current.part.from)}</span> to <span className="font-mono">{formatTime(current.part.to)}</span>
+            </span>
+          ) : null}
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">{lineFields(current, false)}</span>
+          <span className="ml-auto flex flex-wrap items-center gap-1">
+            <IconButton label="Play from here" shortcut="/" onClick={() => onPlayFrom(Math.max(0, current.part.start - 0.3))}>
+              <Play className="w-3.5 h-3.5" />
+            </IconButton>
+            {current.original ? (
+              <IconButton label={current.file ? 'Remove clip' : 'Take off the dub'} shortcut="Del" onClick={act.remove}>
+                <Trash2 className="w-3.5 h-3.5" />
+              </IconButton>
+            ) : (
+              <>
+                <LineAction label="Split" shortcut="S" onClick={act.split} title="Cut the line at the playhead">
+                  <SquareSplitHorizontal className="w-3.5 h-3.5 text-slate-400" />
+                </LineAction>
+                <LineAction label="Join" shortcut="G" onClick={act.join} title="Join this part to the next part of its line">
+                  <Link2 className="w-3.5 h-3.5 text-slate-400" />
+                </LineAction>
+                {currentProblem?.fix !== 'align' && (
+                  <LineAction label="Align" shortcut="A" onClick={act.align} title="Move the line so its first word starts with the original's">
+                    <AlignStartVertical className="w-3.5 h-3.5 text-slate-400" />
+                  </LineAction>
+                )}
+                {onOpenTakes && (
+                  <LineAction label="Takes" shortcut="T" onClick={() => openTakes()} title="Voice new takes of the line, or of some of its words, and use one">
+                    <Mic className="w-3.5 h-3.5 text-slate-400" />
+                  </LineAction>
+                )}
+                <span aria-hidden="true" className="w-px h-4 bg-slate-700 mx-0.5" />
+                {lineIconActions}
+                <IconButton label="Reset line" onClick={act.reset}>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </IconButton>
+              </>
+            )}
+            <IconButton
+              label="Everything for this line"
+              shortcut="Right-click"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                openMenu(r.right - 240, r.bottom + 4, null);
+              }}
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </IconButton>
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="text-[12px] text-slate-500 truncate">Click a line to move, cut or retake it · right-click it for everything</span>
+          <span className="ml-auto flex items-center gap-1.5">
+            <span className="text-[11px] text-slate-500 mr-0.5 whitespace-nowrap">Whole dub</span>
+            <LineAction label="Split at pauses" shortcut="D" onClick={splitPausesClick} title={`Every line: ${splitPausesTitle}`}>
+              <ScissorsLineDashed className="w-3.5 h-3.5 text-slate-400" />
+            </LineAction>
+            <LineAction label="Tighten" shortcut="Q" onClick={tightenClick} title={`Every line: ${tightenTitle}`}>
+              <FoldHorizontal className="w-3.5 h-3.5 text-slate-400" />
+            </LineAction>
+          </span>
+        </>
+      )}
+      {compactVideo && (
+        <IconButton label="Clear selection" onClick={() => {
+          setSelected(null);
+          rootRef.current?.focus({ preventScroll: true });
+        }}>
+          <X className="w-3.5 h-3.5" />
+        </IconButton>
+      )}
+    </section>
+  );
+
   return (
     <div
       ref={rootRef}
@@ -4174,10 +4495,10 @@ export const SyncEditTimeline: React.FC<{
       onDragLeave={audio || onDropVideo ? onFileDragLeave : undefined}
       onDrop={audio || onDropVideo ? onFileDrop : undefined}
       aria-label="Edit timing"
-      className="flex flex-col gap-3 rounded-xl border border-edge bg-slate-950/70 p-3 focus:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500/60"
+      className={`flex flex-col rounded-xl border border-edge bg-slate-950/70 focus:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500/60 ${compactVideo ? 'flex-1 min-h-0 gap-2 p-2' : 'gap-3 p-3'}`}
     >
       {/* One row: the title, the lines out of sync to step through, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover. */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="relative z-30 flex shrink-0 flex-wrap items-center gap-2">
         <h3 className="text-[13.5px] font-semibold text-slate-100 mr-1">{title}</h3>
         {problems.length > 0 ? (
           <span
@@ -4291,6 +4612,57 @@ export const SyncEditTimeline: React.FC<{
         {/* Top right, where the hand goes for it: the zoom, then Shortcuts, then whether it is saved, Reset and Done. */}
         <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {zoomGroup}
+          {compactVideo && (
+            <>
+              <TimelineDisclosure label="Whole dub" icon={<ChevronDown className="w-3.5 h-3.5" />}>
+                {(close) => (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => { close(); void openPauses('keep', true); }}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default"
+                    >
+                      <ScissorsLineDashed className="w-3.5 h-3.5 text-slate-400" /> Split at pauses
+                      {!current && <kbd className="ml-auto text-[10px] text-slate-400">D</kbd>}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { close(); void openPauses('remove', true); }}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default"
+                    >
+                      <FoldHorizontal className="w-3.5 h-3.5 text-slate-400" /> Tighten
+                      {!current && <kbd className="ml-auto text-[10px] text-slate-400">Q</kbd>}
+                    </button>
+                  </>
+                )}
+              </TimelineDisclosure>
+              <TimelineDisclosure label="View" icon={<SlidersHorizontal className="w-3.5 h-3.5" />}>
+                {() => (
+                  <>
+                    {viewOptions.map(({ key, label, shownByDefault }) => (
+                      <label key={key} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-slate-200 hover:bg-slate-800 cursor-default">
+                        <input
+                          type="checkbox"
+                          className="accent-indigo-500"
+                          checked={isShown(key, shownByDefault)}
+                          onChange={(e) => {
+                            const checked = e.currentTarget.checked;
+                            setTimelineView((previous) => ({ ...previous, [key]: checked }));
+                          }}
+                        />
+                        {label}
+                      </label>
+                    ))}
+                    {speakerLanes && !showSpeakerOverview && renderTrackHead && (
+                      <div className="mt-1 border-t border-edge px-2 pt-2 pb-1">
+                        {renderTrackHead('synth', 'All speakers', 'bg-indigo-400')}
+                      </div>
+                    )}
+                  </>
+                )}
+              </TimelineDisclosure>
+            </>
+          )}
           <button
             type="button"
             onClick={() => setShowHelp(true)}
@@ -4350,204 +4722,7 @@ export const SyncEditTimeline: React.FC<{
         />
       )}
 
-      {/* The picked line: one row with its settings and actions, so the lanes keep the room. With nothing picked it says what to do and holds the two whole-dub tools, at the same height, so the lanes don't jump on a click. */}
-      <section
-        aria-label="Picked line"
-        className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 min-h-[2.75rem] rounded-xl px-3 py-1.5 min-w-0 ${group.length > 1 || current ? 'border border-edge bg-slate-950/60' : ''}`}
-      >
-        {group.length > 1 ? (
-          <>
-            <span className="text-[13px] font-semibold text-slate-100 whitespace-nowrap">{group.length} lines picked</span>
-            <span className="min-w-0 max-w-[14rem] truncate font-mono text-[11.5px] text-slate-400" title={group.map((c) => c.label).join(', ')}>
-              {group.map((c) => c.label).join(', ')}
-            </span>
-            <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5" title="What you set here goes to every picked line">
-              <NumberField
-                key={`speed-${selectedIds.join()}`}
-                label="Speed"
-                unit="%"
-                value={(() => {
-                  const dubbed = group.filter((c) => !c.original);
-                  const first = dubbed[0]?.part.rate;
-                  return first !== undefined && dubbed.every((c) => Math.abs(c.part.rate - first) < 1e-6) ? first * 100 : null;
-                })()}
-                step={1}
-                digits={0}
-                width="2.5rem"
-                defaultValue={100}
-                onCommit={(v) => setGroupRate(v / 100)}
-              />
-              <NumberField
-                key={`gain-${selectedIds.join()}`}
-                label="Gain"
-                unit="dB"
-                value={group.every((c) => Math.abs(c.part.gainDb - group[0].part.gainDb) < 1e-6) ? group[0].part.gainDb : null}
-                step={0.5}
-                digits={1}
-                width="2.5rem"
-                defaultValue={0}
-                onCommit={(v) => setGroupField({ gainDb: clamp(Math.round(v * 2) / 2, MIN_GAIN_DB, MAX_GAIN_DB) }, 'Set the gain of')}
-              />
-              <NumberField
-                key={`in-${selectedIds.join()}`}
-                label="Fade in"
-                unit="ms"
-                value={group.every((c) => Math.abs(c.part.fadeIn - group[0].part.fadeIn) < 1e-6) ? group[0].part.fadeIn * 1000 : null}
-                step={10}
-                digits={0}
-                width="2.75rem"
-                defaultValue={0}
-                onCommit={(v) => setGroupField({ fadeIn: Math.max(0, v) / 1000 }, 'Fade in')}
-              />
-              <NumberField
-                key={`out-${selectedIds.join()}`}
-                label="Fade out"
-                unit="ms"
-                value={group.every((c) => Math.abs(c.part.fadeOut - group[0].part.fadeOut) < 1e-6) ? group[0].part.fadeOut * 1000 : null}
-                step={10}
-                digits={0}
-                width="2.75rem"
-                defaultValue={0}
-                onCommit={(v) => setGroupField({ fadeOut: Math.max(0, v) / 1000 }, 'Fade out')}
-              />
-            </span>
-            <span className="ml-auto flex flex-wrap items-center gap-1">
-              <LineAction label="Align" shortcut="A" onClick={act.align} title="Move each line so its first word starts with the original's">
-                <AlignStartVertical className="w-3.5 h-3.5 text-slate-400" />
-              </LineAction>
-              {lineIconActions}
-              <span aria-hidden="true" className="w-px h-4 bg-slate-700 mx-0.5" />
-              <IconButton
-                label="Everything for these lines"
-                shortcut="Right-click"
-                onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect();
-                  openMenu(r.right - 240, r.bottom + 4, null);
-                }}
-              >
-                <MoreHorizontal className="w-4 h-4" />
-              </IconButton>
-              <button type="button" onClick={() => setSelectedIds([])} className="h-7 px-2 rounded-md text-[11px] text-slate-500 hover:text-slate-300 cursor-default">
-                Clear <kbd className="font-mono">Esc</kbd>
-              </button>
-            </span>
-          </>
-        ) : current ? (
-          <>
-            {current.file ? (
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap" style={{ background: withAlpha(laneHue(current), 0.14), color: laneHue(current) }}>
-                {trackById.get(trackOfLane(current.lane) ?? '')?.name ?? 'Track'}
-              </span>
-            ) : current.original ? (
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-cyan-400/12 text-cyan-300 whitespace-nowrap">original voice</span>
-            ) : null}
-            {!current.original && currentLocked && (
-              <span className="flex items-center gap-1 text-[11px] text-slate-500 whitespace-nowrap" title="Locked: Sync again leaves it where it is">
-                <Lock className="w-3 h-3" /> Locked
-              </span>
-            )}
-            {!current.original && !currentLocked && isEdited(committed, current.key) && (
-              <span className="text-[11px] text-slate-500 whitespace-nowrap" title="Not locked: Sync again places it itself, and its edits go">
-                Not locked
-              </span>
-            )}
-            {!current.original && currentProblem && (
-              // Why it is out of sync, and the one action that fixes most of it.
-              <span className="flex items-center gap-2 whitespace-nowrap">
-                <span className="flex items-center gap-1.5 text-[12px] text-amber-300">
-                  <TriangleAlert className="w-3.5 h-3.5" /> {currentProblem.text}
-                </span>
-                {currentProblem.fix === 'align' ? (
-                  <button
-                    type="button"
-                    onClick={act.align}
-                    title="Move the line so its first word starts with the original's"
-                    className="h-7 px-2.5 rounded-md bg-amber-400/15 hover:bg-amber-400/25 text-[11.5px] font-semibold text-amber-200 cursor-default flex items-center gap-1.5"
-                  >
-                    <AlignStartVertical className="w-3.5 h-3.5" /> Align <kbd className="font-mono text-[10px] font-normal text-amber-300/80">A</kbd>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={openTighten}
-                    title="Take the long silences out of this line so it ends sooner: see what is cut, listen, then apply"
-                    className="h-7 px-2.5 rounded-md bg-amber-400/15 hover:bg-amber-400/25 text-[11.5px] font-semibold text-amber-200 cursor-default flex items-center gap-1.5"
-                  >
-                    <FoldHorizontal className="w-3.5 h-3.5" /> Tighten <kbd className="font-mono text-[10px] font-normal text-amber-300/80">Q</kbd>
-                  </button>
-                )}
-              </span>
-            )}
-            {current.file ? (
-              <span className="flex-1 min-w-[8rem] truncate text-[12px] text-slate-300" title="Its edges trim it into more of the file; Alt + Shift + drag slips which stretch it plays; drag it up or down onto another track.">
-                {current.file.name} from <span className="font-mono">{formatTime(current.part.from)}</span> to <span className="font-mono">{formatTime(current.part.to)}</span>
-              </span>
-            ) : current.original ? (
-              <span className="flex-1 min-w-[8rem] truncate text-[12px] text-slate-300" title="Its edges trim it into more of the original; Alt + Shift + drag slips which stretch it plays; Alt + drag copies it.">
-                The original from <span className="font-mono">{formatTime(current.part.from)}</span> to <span className="font-mono">{formatTime(current.part.to)}</span>
-              </span>
-            ) : null}
-            <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">{lineFields(current, false)}</span>
-            <span className="ml-auto flex flex-wrap items-center gap-1">
-              <IconButton label="Play from here" shortcut="/" onClick={() => onPlayFrom(Math.max(0, current.part.start - 0.3))}>
-                <Play className="w-3.5 h-3.5" />
-              </IconButton>
-              {current.original ? (
-                <IconButton label={current.file ? 'Remove clip' : 'Take off the dub'} shortcut="Del" onClick={act.remove}>
-                  <Trash2 className="w-3.5 h-3.5" />
-                </IconButton>
-              ) : (
-                <>
-                  <LineAction label="Split" shortcut="S" onClick={act.split} title="Cut the line at the playhead">
-                    <SquareSplitHorizontal className="w-3.5 h-3.5 text-slate-400" />
-                  </LineAction>
-                  <LineAction label="Join" shortcut="G" onClick={act.join} title="Join this part to the next part of its line">
-                    <Link2 className="w-3.5 h-3.5 text-slate-400" />
-                  </LineAction>
-                  {currentProblem?.fix !== 'align' && (
-                    <LineAction label="Align" shortcut="A" onClick={act.align} title="Move the line so its first word starts with the original's">
-                      <AlignStartVertical className="w-3.5 h-3.5 text-slate-400" />
-                    </LineAction>
-                  )}
-                  {onOpenTakes && (
-                    <LineAction label="Takes" shortcut="T" onClick={() => openTakes()} title="Voice new takes of the line, or of some of its words, and use one">
-                      <Mic className="w-3.5 h-3.5 text-slate-400" />
-                    </LineAction>
-                  )}
-                  <span aria-hidden="true" className="w-px h-4 bg-slate-700 mx-0.5" />
-                  {lineIconActions}
-                  <IconButton label="Reset line" onClick={act.reset}>
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  </IconButton>
-                </>
-              )}
-              <IconButton
-                label="Everything for this line"
-                shortcut="Right-click"
-                onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect();
-                  openMenu(r.right - 240, r.bottom + 4, null);
-                }}
-              >
-                <MoreHorizontal className="w-4 h-4" />
-              </IconButton>
-            </span>
-          </>
-        ) : (
-          <>
-            <span className="text-[12px] text-slate-500 truncate">Click a line to move, cut or retake it · right-click it for everything</span>
-            <span className="ml-auto flex items-center gap-1.5">
-              <span className="text-[11px] text-slate-500 mr-0.5 whitespace-nowrap">Whole dub</span>
-              <LineAction label="Split at pauses" shortcut="D" onClick={splitPausesClick} title={`Every line: ${splitPausesTitle}`}>
-                <ScissorsLineDashed className="w-3.5 h-3.5 text-slate-400" />
-              </LineAction>
-              <LineAction label="Tighten" shortcut="Q" onClick={tightenClick} title={`Every line: ${tightenTitle}`}>
-                <FoldHorizontal className="w-3.5 h-3.5 text-slate-400" />
-              </LineAction>
-            </span>
-          </>
-        )}
-      </section>
+      {!compactVideo && pickedLineBar}
 
       {/* A track's height being dragged: which track, and how tall against its own size */}
       {heightTip && (
@@ -4560,10 +4735,10 @@ export const SyncEditTimeline: React.FC<{
         </span>
       )}
       {/* The lanes */}
-      <div className={`grid ${renderTrackHead || laneNames.length > 1 ? 'grid-cols-[12.5rem_minmax(0,1fr)]' : 'grid-cols-[5.5rem_minmax(0,1fr)]'} rounded-xl border border-edge overflow-hidden bg-slate-900/50`}>
+      <div className={`grid ${renderTrackHead || laneNames.length > 1 ? 'grid-cols-[12.5rem_minmax(0,1fr)]' : 'grid-cols-[5.5rem_minmax(0,1fr)]'} rounded-xl border border-edge bg-slate-900/50 ${compactVideo ? 'min-h-24 overflow-x-hidden overflow-y-auto custom-scrollbar' : 'overflow-hidden'}`}>
         <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge">
           <div className="h-6 px-2 flex items-center font-mono text-[11px] font-semibold text-slate-200 tabular-nums border-b border-edge">{formatTime(currentTime)}</div>
-          {extraLanes?.map((lane) => (
+          {visibleExtraLanes?.map((lane) => (
             <div key={lane.key} data-video-drop={lane.fileDrop} className="px-2 flex items-center gap-1.5 overflow-hidden border-b border-edge" style={{ height: lane.height }}>
               {lane.head}
             </div>
@@ -4581,8 +4756,8 @@ export const SyncEditTimeline: React.FC<{
             )}
             {heightGrip(SOURCE_ROW_KEY, sourceHeight)}
           </div>
-          <div className="h-6 px-2 flex items-center text-[10.5px] text-slate-500 border-b border-edge">Sync links</div>
-          {speakerLanes && (
+          {showSyncLinks && <div className="h-6 px-2 flex items-center text-[10.5px] text-slate-500 border-b border-edge">Sync links</div>}
+          {showSpeakerOverview && (
             <div className="h-14 px-2 flex items-center border-b border-edge">
               {renderTrackHead ? (
                 renderTrackHead('synth', 'All speakers', 'bg-indigo-400')
@@ -4633,7 +4808,7 @@ export const SyncEditTimeline: React.FC<{
           {bottomTracks.map(trackHeadFor)}
           {laneGrips('main')}
           </div>
-          <div className="h-6 px-2 flex items-center text-[10.5px] text-slate-500 border-b border-edge">Script</div>
+          {showScript && <div className="h-6 px-2 flex items-center text-[10.5px] text-slate-500 border-b border-edge">Script</div>}
         </div>
 
         <div
@@ -4669,7 +4844,7 @@ export const SyncEditTimeline: React.FC<{
           </div>
 
           {/* Lanes given from outside (Video edit: the video, the captions), on this clock */}
-          {extraLanes?.map((lane) => (
+          {visibleExtraLanes?.map((lane) => (
             <div key={lane.key} data-video-drop={lane.fileDrop} className="relative border-b border-edge bg-slate-950/40 overflow-hidden" style={{ height: lane.height }}>
               <div ref={zoom.strip} className="absolute inset-0">
                 {lane.render({ pct, windowStart, windowSeconds, ahead, onScreen, timeAt })}
@@ -4729,7 +4904,7 @@ export const SyncEditTimeline: React.FC<{
           </div>
 
           {/* Sync links */}
-          <div className="relative h-6 border-b border-edge overflow-hidden">
+          {showSyncLinks && <div className="relative h-6 border-b border-edge overflow-hidden">
             <svg ref={zoom.strip} viewBox="0 0 100 24" preserveAspectRatio="none" overflow="visible" className="absolute inset-0 w-full h-full" aria-hidden="true">
               {spoken.map((unit) => {
                 const { color } = landing(unit, tolerance);
@@ -4748,10 +4923,10 @@ export const SyncEditTimeline: React.FC<{
                 );
               })}
             </svg>
-          </div>
+          </div>}
 
           {/* With several speakers: every speaker's lines in one row, to see who talks when and where they overlap */}
-          {speakerLanes && (
+          {showSpeakerOverview && (
             <div className="relative h-14 border-b border-edge bg-slate-950/40 overflow-hidden" aria-hidden="true">
               <div ref={zoom.strip} className="absolute inset-0">
               {visible.filter((chunk) => !chunk.file).map((chunk) => {
@@ -4777,11 +4952,24 @@ export const SyncEditTimeline: React.FC<{
           {/* Tracks above the dub */}
           {laneRow('mid')}
 
+          {hud && (
+            <div className="relative z-30 h-0 pointer-events-none">
+              <span
+                aria-live="polite"
+                className="absolute top-2 rounded-md border border-slate-700 bg-slate-950/95 px-2 py-1 font-mono text-[11px] text-slate-100 whitespace-nowrap"
+                style={{ left: hud.x }}
+              >
+                {hud.text}
+                {drag.current?.zone === 'move' && draggedOver.length > 0 && <span className="text-rose-300"> · over {draggedOver.join(', ')}</span>}
+              </span>
+            </div>
+          )}
+
           {/* The dub, editable, with the tracks under it */}
           {laneRow('main')}
 
           {/* Script */}
-          <div className="relative h-6 border-b border-edge overflow-hidden">
+          {showScript && <div className="relative h-6 border-b border-edge overflow-hidden">
             <div ref={zoom.strip} className="absolute inset-0">
             {spoken.map((unit) => (
               <span
@@ -4794,7 +4982,7 @@ export const SyncEditTimeline: React.FC<{
               </span>
             ))}
             </div>
-          </div>
+          </div>}
 
           {fadeGuide && (drag.current?.zone === 'fadeIn' || drag.current?.zone === 'fadeOut') && (
             <div ref={zoom.strip} className="absolute inset-0 z-20 pointer-events-none">
@@ -4844,24 +5032,13 @@ export const SyncEditTimeline: React.FC<{
             </>
           )}
           <Playhead ref={playheadRef(0)} cap className="z-[25]" />
-          {hud && (
-            <span
-              aria-live="polite"
-              className="absolute z-30 rounded-md border border-slate-700 bg-slate-950/95 px-2 py-1 font-mono text-[11px] text-slate-100 whitespace-nowrap pointer-events-none"
-              // Under the ruler and the Original, below any lanes given from outside.
-              style={{ left: hud.x, top: `calc(7.6rem + ${(extraLanes ?? []).reduce((sum, lane) => sum + lane.height + 1, 0)}px)` }}
-            >
-              {hud.text}
-              {drag.current?.zone === 'move' && draggedOver.length > 0 && <span className="text-rose-300"> · over {draggedOver.join(', ')}</span>}
-            </span>
-          )}
         </div>
 
         {/* Along the foot of the lanes, where a scrollbar sits: the whole dub, and the stretch of it on screen */}
         <div className="h-5 px-2 flex items-center border-t border-r border-edge text-[10.5px] text-slate-500">Whole dub</div>
         <div className="h-5 px-1 flex flex-col justify-center border-t border-edge bg-slate-950/50">
           <Overview
-            total={total}
+            total={compactVideo ? scrollEnd : total}
             chunks={chunks}
             statusOf={statusColor}
             windowStart={zoom.viewStart()}
@@ -4872,6 +5049,8 @@ export const SyncEditTimeline: React.FC<{
         </div>
       </div>
 
+
+      {compactVideo && pickedLineBar}
 
       {/* Split at pauses / Tighten silences: its settings, what they cut, Listen and Apply */}
       {tighten && (

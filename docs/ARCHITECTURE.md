@@ -155,6 +155,14 @@ apply to it. The original ElevenLabs timings stay on the source segments and con
 source-language SRT. The export dialog labels the two clearly, and only marks an export "Exact
 ElevenLabs timings" when the source track is selected.
 
+### Video edit timeline
+
+Video edit uses the same timing editor for audio and picture. The **View** menu controls which
+supporting lanes and clip details are visible, with preferences stored locally. All visible lanes
+use the same ruler and zoom. At the far right, the viewport reserves eight percent of its width
+after the media. The ruler and overview use this display space, while playback and export use the
+project's media durations.
+
 ---
 
 ## Failure handling
