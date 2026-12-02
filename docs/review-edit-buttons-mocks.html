@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Review Edit Buttons</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,p { margin:0; }
+  html, body { overflow-x: clip; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Tamil", "Noto Sans Devanagari", "Noto Sans Bengali", sans-serif; padding:32px 16px; }
+  main { max-width:1320px; margin:0 auto; display:grid; gap:28px; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:20px; display:grid; gap:14px; }
+  .note { font-size:13.5px; color:#94a3b8; line-height:1.7; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .note ul { margin:4px 0 0; padding-left:18px; }
+  h1 { font-size:24px; font-weight:600; } h2 { font-size:18px; font-weight:600; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-right:6px; vertical-align:2px; }
+  .tag.rec { background:#13322a; color:#6ee7b7; } .tag.alt { background:#1e293b; color:#94a3b8; }
+  .states { display:flex; gap:6px; align-items:center; font-size:12px; color:#64748b; }
+  .states button { font:inherit; font-size:12px; color:#cbd5e1; background:#1a1d24; border:1px solid #2c303a; border-radius:7px; padding:3px 10px; cursor:pointer; }
+  .states button.on { background:rgba(99,102,241,.18); border-color:rgba(129,140,248,.5); color:#e0e7ff; }
+  .scroll { overflow-x:auto; }
+
+  .app { min-width:1180px; height:700px; background:#0b0c10; border:1px solid #26282e; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; font-size:13px; }
+  .appbar { display:flex; align-items:center; gap:10px; height:44px; padding:0 14px; border-bottom:1px solid #1f2229; background:#0f1013; flex:none; }
+  .logo { font-weight:700; margin-right:6px; }
+  .step { font-size:12.5px; color:#64748b; padding:4px 10px; border-radius:999px; }
+  .step.done { color:#94a3b8; } .step.on { color:#e0e7ff; background:rgba(99,102,241,.18); }
+  .grow { flex:1; }
+  .work { flex:1; min-height:0; display:grid; grid-template-columns:1fr 520px; gap:12px; padding:12px; }
+  .pane { min-height:0; min-width:0; display:flex; flex-direction:column; background:#111318; border:1px solid #23262d; border-radius:14px; overflow:hidden; }
+
+  /* toolbar */
+  .ltool { display:flex; align-items:center; gap:2px; height:46px; padding:0 12px; border-bottom:1px solid #1f2229; flex:none; }
+  .tabs { display:flex; gap:16px; font-size:12px; color:#64748b; margin-right:8px; }
+  .tabs span { height:32px; display:inline-flex; align-items:center; border-bottom:2px solid transparent; white-space:nowrap; }
+  .tabs .on { color:#e2e8f0; border-color:#94a3b8; }
+  .ib { position:relative; width:30px; height:30px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; color:#94a3b8; font-size:14px; flex:none; cursor:default; }
+  .ib:hover { background:#1e2330; color:#e2e8f0; }
+  .ib.dis { opacity:.35; }
+  .ib.new { box-shadow:0 0 0 1.5px rgba(110,231,183,.55) inset; }
+  .ib[data-tip]:hover::after { content:attr(data-tip); position:absolute; top:34px; left:50%; transform:translateX(-50%); white-space:nowrap; background:#1e293b; color:#e2e8f0; font-size:11px; padding:4px 8px; border-radius:6px; z-index:20; box-shadow:0 6px 16px rgba(0,0,0,.5); }
+  .ib .n { position:absolute; top:3px; right:2px; font-size:9px; color:#a5b4fc; }
+  .vsep { width:1px; height:18px; background:#2a2d35; margin:0 4px; flex:none; }
+  .sw { display:inline-flex; align-items:center; gap:7px; height:30px; padding:0 8px; border-radius:8px; font-size:12px; color:#cbd5e1; cursor:pointer; user-select:none; flex:none; }
+  .sw:hover { background:#1e2330; }
+  .sw.new { box-shadow:0 0 0 1.5px rgba(110,231,183,.55) inset; }
+  .sw i { width:28px; height:16px; border-radius:99px; background:#334155; position:relative; }
+  .sw i::after { content:""; position:absolute; top:2px; left:2px; width:12px; height:12px; border-radius:99px; background:#e2e8f0; transition:left .15s; }
+  .sw.on i { background:#6366f1; } .sw.on i::after { left:14px; }
+  .fitbar { display:flex; width:44px; height:5px; border-radius:99px; overflow:hidden; background:#334155; }
+  .fitbar b { background:#94a3b8; width:78%; } .fitbar u { background:#cbd5e1; width:14%; }
+
+  /* rows */
+  .rows { flex:1; min-height:0; overflow:hidden; }
+  .row { position:relative; display:grid; grid-template-columns:2rem 5rem minmax(0,1fr) minmax(0,1.3fr); column-gap:12px; padding:6px 14px; border-bottom:1px solid #1a1c22; align-items:start; }
+  .row.now { background:rgba(30,41,59,.45); }
+  .row.now::before { content:""; position:absolute; left:0; top:0; bottom:0; width:2px; background:#818cf8; }
+  .rn { font-size:11.5px; color:#94a3b8; line-height:26px; } .rt { font-size:11px; color:#64748b; line-height:26px; }
+  .src { font-size:12.5px; color:#94a3b8; line-height:1.55; padding-top:3px; }
+  .dub { font-size:15px; color:#f1f5f9; line-height:1.6; }
+  .fit { display:inline-flex; font-size:11px; font-weight:600; padding:0 6px; border-radius:6px; margin-left:8px; vertical-align:2px; color:#6ee7b7; background:rgba(16,185,129,.14); }
+  .fit.t { color:#fcd34d; background:rgba(245,158,11,.14); }
+
+  /* video */
+  .head { display:flex; align-items:center; gap:4px; height:36px; padding:0 8px 0 12px; border-bottom:1px solid #1f2229; font-size:12px; color:#64748b; flex:none; }
+  .pic { position:relative; flex:1; min-height:0; background:#000 url('mock-assets/review-video-demo.webp') center/contain no-repeat; }
+  .ov { position:absolute; left:0; right:0; bottom:0; padding:22px 10px 8px; background:linear-gradient(to top, rgba(0,0,0,.85), transparent); }
+  .seek { height:4px; border-radius:99px; background:rgba(255,255,255,.2); position:relative; margin:4px 2px 8px; }
+  .seek i { position:absolute; left:0; top:0; bottom:0; width:24%; border-radius:99px; background:#818cf8; }
+  .bar { display:flex; align-items:center; gap:2px; }
+  .bar .ib { color:#e2e8f0; } .bar .ib:hover { background:rgba(255,255,255,.12); }
+  .pp { width:30px; height:30px; border-radius:99px; background:#f1f5f9; color:#0f1013; display:inline-flex; align-items:center; justify-content:center; font-size:11px; margin:0 2px; }
+  .clock { font-size:12px; margin-left:6px; } .clock span { color:#94a3b8; }
+  .seg { display:inline-flex; border:1px solid rgba(255,255,255,.2); border-radius:7px; overflow:hidden; font-size:11px; }
+  .seg span { padding:3px 8px; color:#cbd5e1; } .seg .on { background:rgba(99,102,241,.4); color:#fff; }
+  .line { flex:none; height:128px; padding:12px 16px; border-top:1px solid #1f2229; background:#12141a; }
+  .line .h { font-size:11px; color:#a5b4fc; } .line .h span { color:#64748b; margin-left:8px; }
+  .line .hi { font-size:18px; line-height:1.5; color:#f8fafc; margin-top:4px; }
+  .line .ta { font-size:13px; color:#94a3b8; margin-top:2px; }
+  .line .pg { height:2px; background:#334155; border-radius:99px; margin-top:8px; } .line .pg i { display:block; height:100%; width:45%; background:#818cf8; }
+
+  /* bottom: timeline */
+  .tl { flex:none; margin:0 12px 12px; background:#111318; border:1px solid #23262d; border-radius:14px; overflow:hidden; }
+  .tlbar { display:flex; align-items:center; gap:6px; height:38px; padding:0 10px; border-bottom:1px solid #1a1c22; font-size:12px; color:#94a3b8; }
+  .lanes { height:110px; position:relative; background:repeating-linear-gradient(90deg, transparent 0 79px, #1a1c22 79px 80px); }
+  .clip { position:absolute; top:12px; height:38px; border-radius:6px; border:1px solid; font-size:10.5px; padding:3px 6px; color:#e2e8f0; overflow:hidden; white-space:nowrap; }
+  .clip.d { top:58px; border-style:dashed; background:rgba(15,23,42,.6); border-color:rgba(148,163,184,.45); }
+  .ph { position:absolute; top:0; bottom:0; width:1.5px; background:#f43f5e; left:24%; }
+  .zoom { width:70px; height:4px; border-radius:99px; background:#334155; }
+
+  .gone { display:flex; align-items:center; justify-content:center; gap:8px; margin:0 12px 12px; height:30px; border:1px dashed #2a2d35; border-radius:10px; color:#475569; font-size:11.5px; flex:none; }
+  .callout { font-size:11px; color:#6ee7b7; }
+</style>
+</head>
+<body>
+<main>
+  <header class="card">
+    <h1>নিচের বারের বোতামগুলো কোথায় যাবে</h1>
+    <p class="note">
+      এখন নিচে আলাদা একটা বারে আছে: <b>✂ Split · ↶ Undo · ↷ Redo · 🕘 History · ⟲ শুরুর অবস্থা · 1× · Timeline · ?</b>।
+      তিনটে মক, সবগুলোতে ভিডিও আর লাইন আগের মতোই (বড় ভিডিও, নিচে শুধু যে লাইন বলা হচ্ছে)।
+      <span style="color:#6ee7b7">সবুজ রেখা</span> = যে বোতামগুলো সরে এসেছে। আইকনের উপর মাউস নিলে নাম দেখায়।
+      প্রতিটা মকে <b>Timeline বন্ধ / চালু</b> চেপে দুটো অবস্থা দেখো।
+    </p>
+  </header>
+
+  <section class="card" data-mock="A">
+    <h2><span class="tag rec">Mock A · পছন্দ</span>লাইন তালিকার টুলবারে, ডান দিকে</h2>
+    <p class="note">
+      Split, Undo, Redo, History, শুরুর অবস্থা — লাইন বদলানোর কাজ, তাই লাইনের ঠিক উপরে, শুধু আইকন।
+      Timeline সুইচ আর ? টুলবারের একদম শেষে। <b>1× বাদ</b> — গতি ভিডিওর ভেতরে আছে।
+      Timeline বন্ধ থাকলে নিচে <b>কিছুই থাকে না</b>: তালিকা আর ভিডিও জানলার নিচ পর্যন্ত। চালু করলে লেন নিচে আসে, তার বারে শুধু zoom।
+    </p>
+    <div class="states"><span>Timeline:</span><button data-s="off" class="on">বন্ধ</button><button data-s="on">চালু</button></div>
+    <div class="scroll"><div class="app" data-app></div></div>
+  </section>
+
+  <section class="card" data-mock="B">
+    <h2><span class="tag alt">Mock B</span>ভিডিওর উপরের সারিতে</h2>
+    <p class="note">
+      ভিডিওর নামের সারিতে Split, Undo, Redo, History; Timeline সুইচ ভিডিওর play বারে।
+      play আর edit সব এক জায়গায়, ডান দিকে। অসুবিধা: ভিডিও লুকালে (✕) এগুলো তালিকার টুলবারে ফিরে যেতে হয় — দুটো জায়গা মনে রাখতে হয়।
+    </p>
+    <div class="states"><span>Timeline:</span><button data-s="off" class="on">বন্ধ</button><button data-s="on">চালু</button></div>
+    <div class="scroll"><div class="app" data-app></div></div>
+  </section>
+
+  <section class="card" data-mock="C">
+    <h2><span class="tag alt">Mock C</span>Undo/Redo/History উপরে অ্যাপের বারে, Split খোলা লাইনে</h2>
+    <p class="note">
+      Undo, Redo, History পুরো প্রজেক্টের — তাই অ্যাপের উপরের বারে, ধাপগুলোর ডানে (সব পাতায় একই জায়গায়)।
+      Split শুধু খোলা লাইনের ডান কোণে ✂ হয়ে আসে (S আগের মতো)। Timeline আর ? তালিকার টুলবারে।
+    </p>
+    <div class="states"><span>Timeline:</span><button data-s="off" class="on">বন্ধ</button><button data-s="on">চালু</button></div>
+    <div class="scroll"><div class="app" data-app></div></div>
+  </section>
+
+  <section class="card">
+    <h2>তিনটেতেই একই</h2>
+    <div class="note"><ul>
+      <li>শর্টকাট বদলায় না: S Split, Ctrl Z / Ctrl Shift Z, Space play, L loop।</li>
+      <li>History ▾ খুললে আজকের মতোই তালিকা; ⟲ = শুরুর অবস্থায় ফেরা (জিজ্ঞেস করে)।</li>
+      <li>ভিডিও না থাকলে বা লুকালে নিচের play বার আগের মতো ফিরে আসে (play ছাড়া কোথাও থাকবে না, তাই)।</li>
+    </ul></div>
+  </section>
+</main>
+
+<script>
+const ROWS = [
+  [1,'00:00.4','வணக்கம். இன்னைக்கு ஒரு முக்கியமான விஷயம் பேசலாம்.','नमस्ते। आज एक ज़रूरी बात करते हैं।',''],
+  [2,'00:04.0','பன்னெண்டு ராசி இருக்குது.','बारह राशियां हैं।',''],
+  [3,'00:07.0','இந்த பன்னெண்டு நிலை daily செய்யறது என்னத்துக்குன்னா, அந்த ராசி கட்டுப்பாட்டுல நாம இருக்கக் கூடாது.','इन्हें रोज इसलिए करते हैं, ताकि हम उन राशियों के वश में न रहें।','t'],
+  [4,'00:11.4','வெளிய சூழ்நிலைலயோ நம்ம வாழ்க்கை உருவாக்கப்படக் கூடாது.','हमारा जीवन ग्रहों या बाहरी हालातों से तय नहीं होना चाहिए।',''],
+  [5,'00:22.8','இதுக்குதான் நம்ம ஆன்மீகம்னு சொல்லுறோம்.','इसी को आध्यात्मिकता कहते हैं।',''],
+  [6,'00:26.4','நம்ம உடம்பு நம்ம சொல்றத கேக்கணும்.','हमारा शरीर हमारी बात माने।',''],
+  [7,'00:31.0','அப்போதான் மனசும் அமைதியா இருக்கும், வேலையும் சரியா நடக்கும்.','तभी मन भी शांत रहेगा और काम भी ठीक से होगा।',''],
+  [8,'00:37.2','இதை எல்லாரும் செய்யலாம்.','ये हर कोई कर सकता है।',''],
+  [9,'00:40.8','வயசு ஒரு தடையே இல்லை.','उम्र कोई रुकावट नहीं है।',''],
+  [10,'00:45.6','தினமும் காலையில பத்து நிமிஷம் போதும்.','रोज़ सुबह दस मिनट काफ़ी हैं।',''],
+  [11,'00:52.3','மெதுவா ஆரம்பிங்க.','धीरे-धीरे शुरू कीजिए।',''],
+  [12,'00:56.1','ஒரு மாசத்துல வித்தியாசம் தெரியும்.','एक महीने में फ़र्क दिखेगा।',''],
+  [13,'01:01.4','அதுக்கப்புறம் நீங்களே விட மாட்டீங்க.','उसके बाद आप खुद नहीं छोड़ेंगे।',''],
+];
+const ib = (icon, tip, cls = '') => `<span class="ib ${cls}" data-tip="${tip}">${icon}</span>`;
+const edit = cls => ib('✂', 'Split at the playhead · S', cls) + ib('↶', 'Undo · Ctrl Z', cls + ' dis') + ib('↷', 'Redo · Ctrl Shift Z', cls) + ib('🕘<span class="n">1</span>', 'History', cls) + ib('⟲', 'Back to the translation as it came', cls);
+const tlSwitch = (on, cls = '') => `<span class="sw ${on ? 'on' : ''} ${cls}" data-tog><i></i>Timeline</span>`;
+const help = cls => ib('?', 'Keys and hints', cls);
+const baseTools = `${ib('⌕', 'Find in cues · Ctrl F')}<span class="ib" data-tip="Show: which lines"><span class="fitbar"><b></b><u></u></span></span>${ib('👥', 'Speakers · 1')}${ib('🏷', 'Tags')}<span class="vsep"></span>${ib('👁', 'View: text size, details, estimate')}${ib('⤓', 'Save script')}`;
+const tabs = `<div class="tabs"><span class="on">▦ Cues</span><span>▤ Script</span><span>⛨ QA ✓</span></div>`;
+
+const rows = (splitOnOpen) => ROWS.map(([n, t, src, dub, k]) =>
+  `<div class="row ${n === 3 ? 'now' : ''}"><span class="rn mono">${n}</span><span class="rt mono">${t}</span><span class="src">${src}</span>
+   <span class="dub">${dub}<span class="fit ${k}">${k ? 'Tight' : 'Fits'}</span>${splitOnOpen && n === 3 ? `<span class="ib new" style="position:absolute;right:10px;top:6px" data-tip="Split at the caret or playhead · S">✂</span>` : ''}</span></div>`).join('');
+
+const appbar = extra => `<div class="appbar"><span class="logo">Dhvani</span><span class="step done">✓ Source &amp; voice</span><span class="step on">Review</span><span class="step">Dub</span>${extra || ''}<span class="grow"></span><span style="font-size:12px;color:#64748b">🌐 Hindi · Tools · ⚙</span></div>`;
+
+const video = (headExtra, barExtra) => `<div class="pane">
+  <div class="head">🎞<span class="mono" style="margin-left:6px">rasi-talk.mp4</span><span class="grow"></span>${headExtra || ''}${ib('⟲', 'Replace the video')}${ib('✕', 'Hide the video')}</div>
+  <div class="pic"><div class="ov"><div class="seek"><i></i></div><div class="bar">
+    ${ib('⏮', 'Previous line · ,')}<span class="pp">▶</span>${ib('⏭', 'Next line · .')}${ib('↻', 'This line again')}${ib('⟳', 'Loop this line · L')}
+    <span class="clock mono">00:08.8 <span>/ 01:11.0</span></span><span class="grow"></span>${barExtra || ''}<span class="seg"><span class="on">Original</span><span>Dub</span></span><span class="ib mono" style="font-size:11.5px">1×</span>
+  </div></div></div>
+  <div class="line"><div class="h mono">Line 3<span>00:07.0 – 00:10.7 · 13 lines</span></div>
+    <div class="hi">इन्हें रोज इसलिए करते हैं, ताकि हम उन राशियों के वश में न रहें।<span class="fit t">Tight</span></div>
+    <div class="ta">இந்த பன்னெண்டு நிலை daily செய்யறது என்னத்துக்குன்னா…</div><div class="pg"><i></i></div></div>
+</div>`;
+
+const clips = [[2, 12, '#c06c84'], [14, 24, '#7c6fb8'], [26, 48, '#a39470'], [50, 60, '#5a9bb0'], [62, 74, '#c06c84'], [76, 92, '#7c6fb8']]
+  .map(([a, b, c], i) => `<div class="clip" style="left:${a}%;width:${b - a}%;border-color:${c}aa;background:${c}33">${i + 1}</div><div class="clip d" style="left:${a}%;width:${(b - a) * (i === 2 ? 1.1 : .9)}%">${i + 1} ≈</div>`).join('');
+const timeline = barLeft => `<div class="tl"><div class="tlbar">${barLeft || ''}<span class="grow"></span>${ib('−', 'Zoom out')}<span class="zoom"></span>${ib('+', 'Zoom in')}<span class="ib" style="width:auto;padding:0 8px;font-size:12px" data-tip="Whole track · F">Fit</span></div><div class="lanes">${clips}<div class="ph"></div></div></div>`;
+const gone = `<div class="gone">নিচের বার নেই — Timeline বন্ধ</div>`;
+
+function render(m, on) {
+  if (m === 'A') {
+    const tools = `${tabs}<span class="grow"></span>${baseTools}<span class="vsep"></span>${edit('new')}<span class="vsep"></span>${tlSwitch(on, 'new')}${help('new')}`;
+    return appbar() + `<div class="work"><div class="pane"><div class="ltool">${tools}</div><div class="rows">${rows()}</div></div>${video()}</div>` + (on ? timeline() : gone);
+  }
+  if (m === 'B') {
+    const tools = `${tabs}<span class="grow"></span>${baseTools}<span class="vsep"></span>${help('new')}`;
+    return appbar() + `<div class="work"><div class="pane"><div class="ltool">${tools}</div><div class="rows">${rows()}</div></div>${video(edit('new') + '<span class="vsep"></span>', tlSwitch(on, 'new'))}</div>` + (on ? timeline() : gone);
+  }
+  const tools = `${tabs}<span class="grow"></span>${baseTools}<span class="vsep"></span>${tlSwitch(on, 'new')}${help('new')}`;
+  const top = `<span class="vsep" style="margin-left:10px"></span>${ib('↶', 'Undo · Ctrl Z', 'new dis')}${ib('↷', 'Redo · Ctrl Shift Z', 'new')}${ib('🕘<span class="n">1</span>', 'History', 'new')}${ib('⟲', 'Back to the translation as it came', 'new')}`;
+  return appbar(top) + `<div class="work"><div class="pane"><div class="ltool">${tools}</div><div class="rows">${rows(true)}</div></div>${video()}</div>` + (on ? timeline() : gone);
+}
+
+document.querySelectorAll('[data-mock]').forEach(card => {
+  const m = card.dataset.mock, app = card.querySelector('[data-app]'), btns = card.querySelectorAll('.states button');
+  const set = on => {
+    app.innerHTML = render(m, on);
+    btns.forEach(b => b.classList.toggle('on', (b.dataset.s === 'on') === on));
+    app.querySelectorAll('[data-tog]').forEach(t => t.onclick = () => set(!on));
+  };
+  btns.forEach(b => b.onclick = () => set(b.dataset.s === 'on'));
+  set(false);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Review Lines Under Video</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,p { margin:0; }
+  html, body { overflow-x: clip; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Tamil", "Noto Sans Devanagari", "Noto Sans Bengali", sans-serif; padding:32px 16px; }
+  main { max-width:1320px; margin:0 auto; display:grid; gap:28px; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:20px; display:grid; gap:14px; }
+  .note { font-size:13.5px; color:#94a3b8; line-height:1.7; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .note ul { margin:4px 0 0; padding-left:18px; }
+  h1 { font-size:24px; font-weight:600; } h2 { font-size:18px; font-weight:600; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-right:6px; vertical-align:2px; }
+  .tag.rec { background:#13322a; color:#6ee7b7; } .tag.alt { background:#1e293b; color:#94a3b8; }
+  .scroll { overflow-x:auto; }
+  button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
+
+  /* ---- app window ---- */
+  .app { min-width:1180px; height:720px; background:#0b0c10; border:1px solid #26282e; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; font-size:13px; }
+  .appbar { display:flex; align-items:center; gap:10px; height:44px; padding:0 14px; border-bottom:1px solid #1f2229; background:#0f1013; flex:none; }
+  .logo { font-weight:700; letter-spacing:.02em; margin-right:6px; }
+  .step { font-size:12.5px; color:#64748b; padding:4px 10px; border-radius:999px; }
+  .step.done { color:#94a3b8; } .step.on { color:#e0e7ff; background:rgba(99,102,241,.18); }
+  .chip { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:7px; border:1px solid #2a2d35; background:#15171c; color:#cbd5e1; white-space:nowrap; font-size:12.5px; }
+  .chip.ghost { border-color:transparent; background:transparent; }
+  .grow { flex:1; }
+  .work { flex:1; min-height:0; display:grid; grid-template-columns:1fr 470px; }
+  .pane { min-height:0; min-width:0; display:flex; flex-direction:column; }
+
+  /* ---- cue list (as today) ---- */
+  .ltool { display:flex; align-items:center; gap:10px; height:44px; padding:0 14px; border-bottom:1px solid #1f2229; flex:none; }
+  .tabs { display:flex; gap:14px; font-size:13px; color:#64748b; }
+  .tabs .on { color:#e2e8f0; box-shadow:0 2px 0 #818cf8; padding-bottom:4px; }
+  .rows { flex:1; min-height:0; overflow:hidden; }
+  .row { position:relative; display:grid; grid-template-columns:5.6rem 2.2rem minmax(0,1fr) minmax(0,1.25fr); column-gap:12px; padding:5px 14px; border-bottom:1px solid #1a1c22; align-items:start; cursor:pointer; }
+  .row:hover { background:rgba(30,41,59,.25); }
+  .row.now { background:rgba(30,41,59,.45); }
+  .row.now::before { content:""; position:absolute; left:0; top:0; bottom:0; width:2px; background:#818cf8; }
+  .rn { font-size:11.5px; color:#94a3b8; line-height:30px; white-space:nowrap; } .rn b { color:#cbd5e1; font-weight:500; margin-right:6px; }
+  .spk { font-size:10.5px; font-weight:700; color:#94a3b8; border:1px solid #2c303a; border-radius:6px; text-align:center; line-height:20px; margin-top:5px; }
+  .src { font-size:12.5px; color:#94a3b8; line-height:1.55; padding-top:5px; }
+  .dub { font-size:15.5px; color:#f1f5f9; line-height:1.65; padding-top:3px; }
+  .foot { display:flex; align-items:center; gap:10px; height:46px; padding:0 14px; border-top:1px solid #1f2229; flex:none; font-size:12px; color:#64748b; }
+  .cta { height:30px; padding:0 14px; border-radius:8px; background:#6366f1; color:#fff; font-weight:600; display:inline-flex; align-items:center; font-size:12.5px; }
+
+  /* ---- fit pill (as in the screenshot) ---- */
+  .fit { display:inline-flex; align-items:center; font-size:11px; font-weight:600; padding:1px 7px; border-radius:6px; white-space:nowrap; vertical-align:2px; margin-left:8px; }
+  .fit.ok { color:#6ee7b7; background:rgba(16,185,129,.14); }
+  .fit.long { color:#fca5a5; background:rgba(248,113,113,.14); }
+  .fit.short { color:#7dd3fc; background:rgba(56,189,248,.14); }
+
+  /* ---- the dock ---- */
+  .side { background:#0f1013; border-left:1px solid #1f2229; }
+  .dockhead { display:flex; align-items:center; gap:6px; height:34px; padding:0 10px; background:#0f1013; border-bottom:1px solid #1f2229; font-size:12px; color:#64748b; flex:none; }
+  .ib { width:26px; height:26px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; color:#94a3b8; font-size:13px; flex:none; }
+  .ib:hover { background:#1e2330; color:#e2e8f0; }
+  .ib.on { color:#a5b4fc; background:rgba(99,102,241,.16); }
+  .pic { position:relative; background:#000 url('mock-assets/review-video-demo.webp') center/contain no-repeat; flex:none; overflow:hidden; }
+  .pic .sub { position:absolute; left:12px; right:12px; bottom:58px; text-align:center; font-size:14px; color:#fff; text-shadow:0 1px 2px #000, 0 0 6px #000; transition:bottom .15s; }
+  .pic:not(:has(.ov)) .sub { bottom:12px; }
+  .pic .big { position:absolute; left:50%; top:42%; width:56px; height:56px; margin:-28px 0 0 -28px; border-radius:99px; background:rgba(0,0,0,.55); color:#fff; display:flex; align-items:center; justify-content:center; font-size:20px; opacity:0; transition:opacity .15s; }
+  .pic:hover .big, .pic.paused .big { opacity:1; }
+  /* controls inside the picture (Mock A, C) */
+  .ov { position:absolute; left:0; right:0; bottom:0; padding:22px 10px 8px; background:linear-gradient(to top, rgba(0,0,0,.85), rgba(0,0,0,0)); display:grid; gap:6px; }
+  .bar { display:flex; align-items:center; gap:4px; }
+  .bar .ib { color:#e2e8f0; }
+  .bar .ib:hover { background:rgba(255,255,255,.12); }
+  .pp { width:32px; height:32px; border-radius:99px; background:#f1f5f9; color:#0f1013; display:inline-flex; align-items:center; justify-content:center; font-size:12px; flex:none; margin:0 2px; }
+  .clock { font-size:12px; color:#e2e8f0; white-space:nowrap; margin-left:6px; } .clock span { color:#94a3b8; }
+  .seek { position:relative; height:14px; cursor:pointer; }
+  .seek .tr { position:absolute; left:0; right:0; top:5px; height:4px; border-radius:99px; background:rgba(255,255,255,.18); overflow:hidden; }
+  .seek .ln { position:absolute; top:5px; height:4px; background:rgba(165,180,252,.35); }
+  .seek .done { position:absolute; left:0; top:5px; height:4px; border-radius:99px; background:#818cf8; }
+  .seek .knob { position:absolute; top:1px; width:12px; height:12px; margin-left:-6px; border-radius:99px; background:#fff; box-shadow:0 0 0 2px rgba(0,0,0,.4); }
+  .seg { display:inline-flex; border:1px solid rgba(255,255,255,.18); border-radius:7px; overflow:hidden; font-size:11px; }
+  .seg button { padding:3px 8px; color:#cbd5e1; }
+  .seg button.on { background:rgba(99,102,241,.35); color:#fff; }
+  .rate { font-size:11.5px; color:#e2e8f0; padding:0 6px; height:26px; border-radius:6px; display:inline-flex; align-items:center; }
+  .rate:hover { background:rgba(255,255,255,.12); }
+  .vol { width:46px; height:4px; border-radius:99px; background:rgba(255,255,255,.25); position:relative; }
+  .vol::after { content:""; position:absolute; left:0; top:0; bottom:0; width:70%; border-radius:99px; background:#e2e8f0; }
+
+  /* Mock B: controls under the picture, solid */
+  .ctl { background:#111318; border-bottom:1px solid #1f2229; padding:6px 10px 8px; display:grid; gap:4px; flex:none; }
+  .ctl .seek .tr { background:#1e293b; } .ctl .seek .ln { background:rgba(129,140,248,.3); }
+  .ctl .bar .ib { color:#cbd5e1; } .ctl .bar .ib:hover { background:#1e2330; }
+  .ctl .seg { border-color:#2a2d35; } .ctl .rate:hover { background:#1e2330; }
+  .ctl .vol { background:#334155; } .ctl .vol::after { background:#cbd5e1; }
+
+  /* ---- lines under the player ---- */
+  .under { flex:1; min-height:0; overflow:hidden; position:relative; }
+  .under .cap { position:sticky; top:0; display:flex; align-items:center; gap:8px; height:30px; padding:0 12px; font-size:11px; color:#64748b; background:#0f1013; border-bottom:1px solid #1a1c22; z-index:1; }
+  .ul { padding:4px 0; transition:transform .25s ease; }
+  .li { position:relative; padding:7px 12px 7px 14px; display:grid; gap:2px; cursor:pointer; border-radius:8px; margin:0 6px; }
+  .li:hover { background:#161922; }
+  .li .h { display:flex; gap:8px; font-size:10.5px; color:#475569; }
+  .li .hi { font-size:14.5px; line-height:1.55; color:#94a3b8; }
+  .li .ta { font-size:12px; line-height:1.5; color:#475569; }
+  .li.now { background:#171b26; }
+  .li.now::before { content:""; position:absolute; left:0; top:8px; bottom:8px; width:3px; border-radius:3px; background:#818cf8; }
+  .li.now .hi { color:#f1f5f9; font-size:16px; } .li.now .ta { color:#94a3b8; } .li.now .h { color:#a5b4fc; }
+  .li .prog { height:2px; border-radius:99px; background:#1e293b; margin-top:5px; overflow:hidden; display:none; }
+  .li.now .prog { display:block; } .li .prog i { display:block; height:100%; background:#818cf8; width:0; }
+
+  /* Mock C: three fixed slots */
+  .trio { flex:1; min-height:0; display:grid; grid-template-rows:auto 1fr auto; }
+  .trio .ghost { padding:8px 14px; font-size:12.5px; color:#475569; line-height:1.5; border-bottom:1px solid #1a1c22; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .trio .ghost:last-child { border-bottom:0; border-top:1px solid #1a1c22; }
+  .trio .ghost small { color:#334155; margin-right:6px; }
+  .trio .mid { padding:12px 16px; display:flex; flex-direction:column; justify-content:center; gap:6px; }
+  .trio .mid .h { font-size:11px; color:#a5b4fc; display:flex; gap:8px; }
+  .trio .mid .hi { font-size:19px; line-height:1.55; color:#f8fafc; }
+  .trio .mid .ta { font-size:13px; line-height:1.55; color:#94a3b8; }
+  .trio .mid .acts { display:flex; gap:6px; margin-top:4px; }
+  .trio .mid .acts .chip { height:26px; font-size:11.5px; }
+
+  .bottom { display:flex; align-items:center; gap:10px; height:40px; padding:0 14px; border-top:1px solid #1f2229; background:#0f1013; font-size:12px; color:#64748b; flex:none; }
+  .sw { width:28px; height:16px; border-radius:99px; background:#334155; position:relative; display:inline-block; vertical-align:middle; margin-right:6px; }
+  .sw::after { content:""; position:absolute; top:2px; left:2px; width:12px; height:12px; border-radius:99px; background:#e2e8f0; }
+  .keys { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; color:#94a3b8; }
+  .k { font-family: ui-monospace, Consolas, monospace; font-size:10.5px; color:#cbd5e1; border:1px solid #334155; border-radius:4px; padding:0 5px; margin-right:4px; }
+</style>
+</head>
+<body>
+<main>
+  <header class="card">
+    <h1>Review — ভিডিওর নিচে লাইনগুলো, play/pause ভিডিওর ভেতরেই</h1>
+    <p class="note">
+      তিনটে মক, আজকের Review পেজের উপর (বাঁ দিকে তালিকা, ডান দিকে ভিডিও)। তিনটেতেই ভিডিওর <b>নিচে</b> লাইন — তোমার স্ক্রিনশটের মতো
+      উপরে হিন্দি + <span class="fit ok" style="margin:0">Fits</span>, নিচে মূল (তামিল) — আর <b>ভিডিওর নিজের মধ্যেই</b> play/pause সহ সব কন্ট্রোল।
+      <b>এগুলো সত্যিই চলে</b>: ▶ চাপো, Space চাপো, লাইনে ক্লিক করো, seek বারে ক্লিক করো — ভিডিওর নিচের লাইন আর বাঁ দিকের তালিকা একসাথে চলে।
+    </p>
+    <div class="keys">
+      <span><span class="k">Space</span>play / pause</span><span><span class="k">←</span><span class="k">→</span>আগের / পরের লাইন</span>
+      <span><span class="k">R</span>এই লাইন আবার</span><span><span class="k">L</span>এই লাইন loop</span><span><span class="k">O</span>Original / Dub</span>
+    </div>
+  </header>
+
+  <section class="card" data-mock="A">
+    <h2><span class="tag rec">Mock A · পছন্দ</span>ভিডিওর ভেতরে YouTube-এর মতো কন্ট্রোল · নিচে সব লাইন, চলার সাথে সরে</h2>
+    <p class="note">
+      ভিডিওর উপর হোভার করলে নিচে কন্ট্রোল বার: <b>⏮ আগের লাইন · ▶/⏸ · ⏭ পরের লাইন · ↻ এই লাইন আবার · ⟳ loop</b>, সময়, seek বার
+      (এখনকার লাইনের অংশ হালকা রঙে), <b>Original | Dub</b>, গতি 1×, ভলিউম (↗ আলাদা উইন্ডো উপরের সারিতে)। ভিডিওতে ক্লিক = play/pause।
+      ভিডিওর নিচে সব লাইনের সরু তালিকা — যেটা বাজছে সেটা বড় হয়ে মাঝখানে থাকে, বাকিগুলো ঝাপসা; লাইনে ক্লিক করলে সেখান থেকে বাজে।
+    </p>
+    <div class="scroll"><div class="app" data-app></div></div>
+  </section>
+
+  <section class="card" data-mock="B">
+    <h2><span class="tag alt">Mock B</span>কন্ট্রোল ভিডিওর ঠিক নিচে, সবসময় দেখা যায় · তার নিচে লাইন</h2>
+    <p class="note">
+      একই বোতাম, কিন্তু ভিডিওর উপরে না ভেসে ঠিক নিচে একটা স্থির বারে — হোভার লাগে না, ছবির কিছু ঢাকে না।
+      তার নিচে Mock A-র মতোই লাইনের তালিকা। ভিডিও একটু ছোট হয় (বারের জায়গা)।
+    </p>
+    <div class="scroll"><div class="app" data-app></div></div>
+  </section>
+
+  <section class="card" data-mock="C">
+    <h2><span class="tag alt">Mock C</span>ভিডিওর ভেতরে কন্ট্রোল · নিচে শুধু আগের / এখন / পরের লাইন</h2>
+    <p class="note">
+      তালিকা নয় — তিনটে স্থির জায়গা: উপরে আগের লাইন (এক লাইনে, ঝাপসা), মাঝে <b>এখনকার লাইন বড় করে</b> (হিন্দি, তামিল, ফিট, আর Shorter/Longer/Retake),
+      নিচে পরের লাইন। চোখ এক জায়গায় থাকে, কিছু সরে না। অসুবিধা: দুটোর বেশি দূরের লাইন দেখা যায় না (সেটার জন্য বাঁ দিকের তালিকা আছে)।
+    </p>
+    <div class="scroll"><div class="app" data-app></div></div>
+  </section>
+
+  <section class="card">
+    <h2>তিনটেতেই একই</h2>
+    <div class="note"><ul>
+      <li>নিচের বড় প্লেয়ার (Timeline সুইচ সহ) আগের মতোই থাকে; দুটো একই ঘড়িতে চলে — যেটাতেই play চাপো, দুটো একসাথে চলে।</li>
+      <li>Original / Dub: Review-এ যা শুনছ সেটাই বদলায়; সাবটাইটেল সেই অনুযায়ী তামিল বা হিন্দি।</li>
+      <li>ভিডিও লুকালে (✕) লাইনের অংশ ডান কলামে থেকে যায়, কন্ট্রোল তার উপরে উঠে আসে।</li>
+      <li>সব বোতাম শুধু আইকন, হোভারে নাম + শর্টকাট।</li>
+    </ul></div>
+  </section>
+</main>
+
+<script>
+const ROWS = [
+  [1,0.4,3.2,'S1','வணக்கம். இன்னைக்கு ஒரு முக்கியமான விஷயம் பேசலாம்.','नमस्ते। आज एक ज़रूरी बात करते हैं।','ok'],
+  [2,4.0,2.2,'S1','பன்னெண்டு ராசி இருக்குது.','बारह राशियां हैं।','ok'],
+  [3,7.0,3.7,'S1','இந்த பன்னெண்டு நிலை daily செய்யறது என்னத்துக்குன்னா, அந்த ராசி கட்டுப்பாட்டுல நாம இருக்கக் கூடாது.','इन्हें रोज इसलिए करते हैं, ताकि हम उन राशियों के वश में न रहें।','ok'],
+  [4,11.4,11.0,'S1','வெளிய சூழ்நிலைலயோ நம்ம வாழ்க்கை உருவாக்கப்படக் கூடாது.','हमारा जीवन ग्रहों या बाहरी हालातों से तय नहीं होना चाहिए।','ok'],
+  [5,22.8,3.2,'S1','இதுக்குதான் நம்ம ஆன்மீகம்னு சொல்லுறோம்.','इसी को आध्यात्मिकता कहते हैं। अगर जिस समय अभ्यास हो, उसी समय ध्यान हो','long'],
+  [6,26.4,4.1,'S1','நம்ம உடம்பு நம்ம சொல்றத கேக்கணும்.','हमारा शरीर हमारी बात माने।','short'],
+  [7,31.0,5.6,'S1','அப்போதான் மனசும் அமைதியா இருக்கும், வேலையும் சரியா நடக்கும்.','तभी मन भी शांत रहेगा और काम भी ठीक से होगा।','ok'],
+  [8,37.2,3.0,'S1','இதை எல்லாரும் செய்யலாம்.','ये हर कोई कर सकता है।','ok'],
+  [9,40.8,4.4,'S1','வயசு ஒரு தடையே இல்லை.','उम्र कोई रुकावट नहीं है।','ok'],
+  [10,45.6,6.2,'S1','தினமும் காலையில பத்து நிமிஷம் போதும்.','रोज़ सुबह दस मिनट काफ़ी हैं, बस इसे छोड़ना नहीं है।','long'],
+  [11,52.3,3.4,'S1','மெதுவா ஆரம்பிங்க.','धीरे-धीरे शुरू कीजिए।','ok'],
+  [12,56.1,4.8,'S1','ஒரு மாசத்துல வித்தியாசம் தெரியும்.','एक महीने में फ़र्क दिखेगा।','ok'],
+  [13,61.4,3.9,'S1','அதுக்கப்புறம் நீங்களே விட மாட்டீங்க.','उसके बाद आप खुद नहीं छोड़ेंगे।','ok'],
+  [14,65.8,5.1,'S1','நன்றி. அடுத்த வீடியோல பார்க்கலாம்.','धन्यवाद। अगले वीडियो में मिलते हैं।','ok'],
+];
+const TOTAL = 71;
+const FIT = { ok:['ok','Fits'], long:['long','+1.9 s'], short:['short','−1.2 s'] };
+const fmt = t => { const m = Math.floor(t / 60), s = t - m * 60; return `${String(m).padStart(2, '0')}:${s.toFixed(1).padStart(4, '0')}`; };
+const fitPill = k => `<span class="fit ${FIT[k][0]}">${FIT[k][1]}</span>`;
+const lineAt = t => { let i = 0; ROWS.forEach((r, n) => { if (r[1] <= t + 0.001) i = n; }); return i; };
+
+const appbar = `<div class="appbar"><span class="logo">Dhvani</span><span class="step done">✓ Source &amp; voice</span><span class="step on">Review</span><span class="step">Dub</span><span class="grow"></span><span class="chip ghost">🌐 Hindi</span><span class="chip ghost">Tools</span><span class="chip ghost">⚙</span></div>`;
+const list = () => `<div class="pane">
+  <div class="ltool"><div class="tabs"><span class="on">Cues</span><span>Script</span></div><span class="grow"></span><span style="font-size:11.5px;color:#64748b">11 fit · <span style="color:#fca5a5">2 long</span> · <span style="color:#7dd3fc">1 short</span></span></div>
+  <div class="rows">${ROWS.map(([no, s, d, sp, src, dub, k], i) => `<div class="row" data-i="${i}"><div class="rn mono"><b>${no}</b>${fmt(s)}</div><div class="spk">${sp}</div><div class="src">${src}</div><div class="dub">${dub}${fitPill(k)}</div></div>`).join('')}</div>
+  <div class="foot">Showing 14 of 14 cues · 3 to fix<span class="grow"></span><span class="cta">Continue to dub →</span></div></div>`;
+
+const seek = () => `<div class="seek" data-seek><div class="tr"></div><div class="ln" data-ln></div><div class="done" data-done></div><div class="knob" data-knob></div></div>`;
+const bar = () => `<div class="bar">
+  <button class="ib" data-act="prev" title="Previous line (←)">⏮</button>
+  <button class="pp" data-act="play" title="Play / pause (Space)" data-pp>▶</button>
+  <button class="ib" data-act="next" title="Next line (→)">⏭</button>
+  <button class="ib" data-act="again" title="This line again (R)">↻</button>
+  <button class="ib" data-act="loop" title="Loop this line (L)" data-loop>⟳</button>
+  <span class="clock mono" data-clock>00:00.0 <span>/ ${fmt(TOTAL)}</span></span>
+  <span class="grow"></span>
+  <span class="seg" title="What you hear (O)"><button data-act="orig" class="on">Original</button><button data-act="dub">Dub</button></span>
+  <button class="rate mono" data-act="rate" title="Speed" data-rate>1×</button>
+  <button class="ib" title="Volume (drag up/down)">🔊</button>
+</div>`;
+const head = `<div class="dockhead">🎞<span class="mono" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">rasi-talk.mp4</span><span class="ib" title="Own window">↗</span><span class="ib" title="Replace the video">⟲</span><span class="ib" title="Hide the video">✕</span></div>`;
+const pic = (h, inside) => `<div class="pic paused" data-pic style="height:${h}px"><div class="big" data-act="play">▶</div><div class="sub" data-sub></div>${inside ? `<div class="ov" data-ov>${seek()}${bar()}</div>` : ''}</div>`;
+const lineList = () => `<div class="under" data-under><div class="cap">Lines <span class="mono" data-pos></span><span class="grow"></span><span title="Follow the playhead" class="ib on" style="width:auto;padding:0 6px;font-size:11px">⇣ Follow</span></div>
+  <div class="ul" data-ul>${ROWS.map(([no, s, d, sp, src, dub, k], i) => `<div class="li" data-i="${i}"><div class="h mono"><span>${no}</span><span>${fmt(s)}</span></div><div class="hi">${dub}${fitPill(k)}</div><div class="ta">${src}</div><div class="prog"><i></i></div></div>`).join('')}</div></div>`;
+const trio = () => `<div class="trio"><div class="ghost" data-prev></div><div class="mid" data-mid></div><div class="ghost" data-next></div></div>`;
+const bottom = `<div class="bottom"><span class="chip ghost">⏮</span><span class="chip ghost">▶</span><span class="chip ghost">⏭</span><span class="mono" data-clock2>00:00.0</span><span class="grow"></span><span><span class="sw"></span>Timeline</span></div>`;
+
+function render(m) {
+  const side = m === 'A' ? head + pic(262, true) + lineList()
+    : m === 'B' ? head + pic(236, false) + `<div class="ctl">${seek()}${bar()}</div>` + lineList()
+    : head + pic(262, true) + trio();
+  return appbar + `<div class="work">${list()}<div class="pane side">${side}</div></div>` + bottom;
+}
+
+document.querySelectorAll('[data-mock]').forEach(card => {
+  const m = card.dataset.mock, app = card.querySelector('[data-app]');
+  app.innerHTML = render(m);
+  const $ = s => app.querySelector(s), $$ = s => app.querySelectorAll(s);
+  const st = { t: 7.6, playing: false, loop: false, dub: false, rate: 1, timer: null, last: 0 };
+
+  const draw = () => {
+    const i = lineAt(st.t), r = ROWS[i], [no, s, d, sp, src, dub, k] = r;
+    const inLine = st.t >= s && st.t <= s + d;
+    $('[data-pic]').classList.toggle('paused', !st.playing);
+    $$('[data-pp], .big').forEach(b => b.textContent = st.playing ? '⏸' : '▶');
+    $$('[data-clock]').forEach(c => c.innerHTML = `${fmt(st.t)} <span>/ ${fmt(TOTAL)}</span>`);
+    $('[data-clock2]').textContent = fmt(st.t);
+    $$('[data-done]').forEach(e => e.style.width = (st.t / TOTAL * 100) + '%');
+    $$('[data-knob]').forEach(e => e.style.left = (st.t / TOTAL * 100) + '%');
+    $$('[data-ln]').forEach(e => { e.style.left = (s / TOTAL * 100) + '%'; e.style.width = (d / TOTAL * 100) + '%'; });
+    $$('[data-loop]').forEach(b => b.classList.toggle('on', st.loop));
+    $$('[data-act="orig"]').forEach(b => b.classList.toggle('on', !st.dub));
+    $$('[data-act="dub"]').forEach(b => b.classList.toggle('on', st.dub));
+    $$('[data-rate]').forEach(b => b.textContent = st.rate + '×');
+    $('[data-sub]').textContent = inLine ? (st.dub ? dub : src) : '';
+    $$('.row').forEach((e, n) => e.classList.toggle('now', n === i));
+    const ul = $('[data-ul]');
+    if (ul) {
+      $$('.li').forEach((e, n) => {
+        e.classList.toggle('now', n === i);
+        const p = e.querySelector('.prog i'); if (p) p.style.width = n === i ? Math.min(100, Math.max(0, (st.t - s) / d * 100)) + '%' : '0';
+      });
+      const cur = $$('.li')[i], box = $('[data-under]');
+      ul.style.transform = `translateY(${Math.min(0, -(cur.offsetTop - (box.clientHeight - cur.offsetHeight) / 2 + 30))}px)`;
+      $('[data-pos]').textContent = `${no} / ${ROWS.length}`;
+    } else {
+      const prev = ROWS[i - 1], next = ROWS[i + 1];
+      $('[data-prev]').innerHTML = prev ? `<small class="mono">${prev[0]}</small>${prev[5]}` : '&nbsp;';
+      $('[data-prev]').dataset.i = i - 1;
+      $('[data-next]').innerHTML = next ? `<small class="mono">${next[0]}</small>${next[5]}` : '&nbsp;';
+      $('[data-next]').dataset.i = i + 1;
+      $('[data-mid]').innerHTML = `<div class="h mono"><span>Line ${no}</span><span>${fmt(s)} – ${fmt(s + d)}</span></div>
+        <div class="hi">${dub}${fitPill(k)}</div><div class="ta">${src}</div>
+        <div class="acts"><span class="chip" title="Shorter">⇤ Shorter</span><span class="chip" title="Longer">⇥ Longer</span><span class="chip" title="Retake (T)">🎙 Retake</span></div>`;
+    }
+  };
+  const go = t => { st.t = Math.max(0, Math.min(TOTAL, t)); draw(); };
+  const tick = now => {
+    if (!st.playing) return;
+    const dt = (now - st.last) / 1000 * st.rate; st.last = now;
+    const i = lineAt(st.t), [, s, d] = ROWS[i];
+    let t = st.t + dt;
+    if (st.loop && st.t <= s + d && t > s + d) t = s;
+    if (t >= TOTAL) { t = TOTAL; st.playing = false; }
+    go(t);
+    requestAnimationFrame(tick);
+  };
+  const play = on => { st.playing = on ?? !st.playing; st.last = performance.now(); draw(); if (st.playing) requestAnimationFrame(tick); };
+  const jump = n => { const i = Math.max(0, Math.min(ROWS.length - 1, n)); go(ROWS[i][1]); };
+  const acts = {
+    play: () => play(),
+    prev: () => { const i = lineAt(st.t); jump(st.t - ROWS[i][1] > 0.8 ? i : i - 1); },
+    next: () => jump(lineAt(st.t) + 1),
+    again: () => { jump(lineAt(st.t)); play(true); },
+    loop: () => { st.loop = !st.loop; draw(); },
+    orig: () => { st.dub = false; draw(); },
+    dub: () => { st.dub = true; draw(); },
+    rate: () => { st.rate = st.rate === 1 ? 1.5 : st.rate === 1.5 ? 0.75 : 1; draw(); },
+  };
+  app.addEventListener('click', e => {
+    const a = e.target.closest('[data-act]');
+    if (a) { e.stopPropagation(); return acts[a.dataset.act]?.(); }
+    const sk = e.target.closest('[data-seek]');
+    if (sk) { const r = sk.getBoundingClientRect(); return go((e.clientX - r.left) / r.width * TOTAL); }
+    if (e.target.closest('[data-ov], .ctl')) return;
+    const line = e.target.closest('[data-i]');
+    if (line && line.dataset.i >= 0 && line.dataset.i < ROWS.length) return jump(+line.dataset.i);
+    if (e.target.closest('[data-pic]')) play();
+  });
+  app.tabIndex = 0;
+  app.addEventListener('keydown', e => {
+    const key = { ' ': 'play', ArrowLeft: 'prev', ArrowRight: 'next', r: 'again', l: 'loop' }[e.key];
+    if (key) { e.preventDefault(); acts[key](); }
+    if (e.key === 'o') { st.dub = !st.dub; draw(); }
+  });
+  app.addEventListener('mouseenter', () => app.focus({ preventScroll: true }));
+  draw();
+});
+</script>
+</body>
+</html>
