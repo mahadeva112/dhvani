@@ -166,6 +166,8 @@ if (config.rateLimitPerMinute > 0) {
         req.path === '/transliterate' ||
         req.path.startsWith('/settings') ||
         req.path === '/sync/edit/render' ||
+        // MP4 export sends one PUT per caption picture (a 10-minute video has hundreds); all local ffmpeg work.
+        (req.method === 'PUT' && /^\/video-export\/[^/]+\/files\/[^/]+$/.test(req.path)) ||
         (req.method === 'GET' && /\/jobs\/[^/]+(\/result)?$/.test(req.path)) ||
         (req.method === 'GET' && /^\/sync\/audio\/[^/]+$/.test(req.path)) ||
         // An open original is read a stretch at a time (hundreds of Ranges to draw a long one); never a provider.
