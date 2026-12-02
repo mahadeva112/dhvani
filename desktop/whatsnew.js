@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.44',
+    changes: [
+      'Video edit opens with a compact timeline. Use View to show text overlays, sync links, the speaker overview, the script or clip details. Dhvani remembers your choices.',
+      'Fit shows some empty timeline after the last audio or video clip. You also see that space when you zoom in and scroll to the end.',
+    ],
+  },
+  {
     version: '1.5.43',
     changes: [
       'In Video edit, press Ctrl+F to open the Program preview in full screen. Press Ctrl+F again or Esc to exit.',

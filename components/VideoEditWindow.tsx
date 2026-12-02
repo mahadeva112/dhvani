@@ -85,7 +85,7 @@ const useVideoThumbs = (url: string) => {
     const canvas = document.createElement('canvas');
     const run = async () => {
       if (video.readyState < 1) await once(video, 'loadedmetadata', 15000);
-      if (!live || !(video.duration > 0) || !video.videoWidth) return;
+      if (!live || !Number.isFinite(video.duration) || video.duration <= 0 || !video.videoWidth) return;
       setDuration(video.duration);
       setSize({ width: video.videoWidth, height: video.videoHeight });
       const h = VIDEO_LANE_HEIGHT * 2;
@@ -845,7 +845,9 @@ export const VideoEditWindow: React.FC<{
     return [
       {
         key: 'video',
+        visibility: { label: 'Video strip', shownByDefault: true },
         height: VIDEO_LANE_HEIGHT,
+        mediaEnd: length,
         head: (
           <>
             <span className="font-mono text-[10.5px] font-semibold text-slate-200">V1</span>
@@ -873,6 +875,7 @@ export const VideoEditWindow: React.FC<{
       },
       {
         key: 'texts',
+        visibility: { label: 'Text overlays', shownByDefault: false },
         height: TEXT_LANE_HEIGHT,
         head: (
           <>
@@ -884,6 +887,7 @@ export const VideoEditWindow: React.FC<{
       },
       {
         key: 'captions',
+        visibility: { label: 'Captions', shownByDefault: true },
         height: CAPTION_LANE_HEIGHT,
         head: (
           <>
@@ -1339,13 +1343,13 @@ export const VideoEditWindow: React.FC<{
         {/* The timeline: the video, the captions and the dub's lanes; it scrolls inside, the window never does */}
         <section
           aria-label="Timeline"
-          className={`${PANEL} shrink-0 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar p-2`}
+          className={`${PANEL} flex flex-col shrink-0 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar p-2`}
           style={{ height: timelineHeight }}
           onPointerDownCapture={() => {
             area.current = 'audio';
           }}
         >
-          <div role="status" className={insertLane.status ? 'pb-2 text-xs text-violet-200' : 'sr-only'}>{insertLane.status}</div>
+          <div role="status" className={insertLane.status ? 'shrink-0 pb-2 text-xs text-violet-200' : 'sr-only'}>{insertLane.status}</div>
           {renderTimeline([insertLane.lane, ...lanes], insertLane.importFiles)}
         </section>
       </div>

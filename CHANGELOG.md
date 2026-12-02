@@ -9,6 +9,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Video edit
 
+- The timeline opens in Compact view. Use **View** to show text overlays, sync links, the speaker overview, the script, or clip details. Dhvani remembers the settings.
+- **Fit** leaves a little room on the timeline after the last audio or video clip. The space is also visible when you scroll to the end while zoomed in.
 - Use Ctrl+F to toggle the Program preview in full screen and Esc to exit.
 - Drop a video file onto the timeline to place its picture on V2 and its sound on a separate audio track at the same time. Mute that track with M to silence it in the preview and MP4 export.
 
