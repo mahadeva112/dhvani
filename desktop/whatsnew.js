@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.57',
+    changes: [
+      'Video edit has a new layout: pages on the left, the picture in the middle, and on the right the settings of whatever you picked. The timeline folds into groups, with the whole video along the top.',
+      'New Filters page with nine looks, dip to black or white besides the cross dissolve, and Move on V1 to zoom, move or turn the whole video. The picture menu saves a snapshot as PNG and shows a thirds grid.',
+      'Right-click a clip to duplicate it, detach its sound, replace its file or set its transition. Move the mouse over a video in Media to skim through it.',
+    ],
+  },
+  {
     version: '1.5.56',
     changes: [
       'For DaVinci now brings Video edit\'s fades and cross dissolves into Resolve as its own Cross Dissolve, so you can drag them there like any other. A sped-up or frozen clip fades with opacity keyframes.',
