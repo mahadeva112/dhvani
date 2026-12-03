@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.61',
+    changes: [
+      'Video edit\'s scroll bar works as in Resolve and REAPER: drag it to move along the timeline, drag either end to zoom, click beside it to jump there.',
+      'The Tracks menu lists only what is on your timeline: no Text when there are no texts, and Video counts only tracks with clips.',
+    ],
+  },
+  {
     version: '1.5.60',
     changes: [
       'Video edit\'s timeline shows only what you work on: pick Captions, Text, Video or Audio (or All tracks) at its top right, and each page picks one for you. Captions sit on top, then texts, video and sound.',

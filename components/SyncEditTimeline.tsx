@@ -1119,6 +1119,86 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
  * The whole dub at a glance, and the stretch of it on screen, which can be
  * dragged: a thin scroll bar along the foot of the lanes, as in REAPER.
  */
+/**
+ * Video edit's scrollbar, as Resolve's and REAPER's: a thumb as wide as the
+ * stretch on screen. Drag it to scroll, drag either end to zoom, click the
+ * track to jump there.
+ */
+const TimelineScrollbar: React.FC<{
+  total: number;
+  start: number;
+  span: number;
+  onScroll: (start: number) => void;
+  onResize: (span: number, start: number) => void;
+}> = ({ total, start, span, onScroll, onResize }) => {
+  const track = useRef<HTMLDivElement>(null);
+  const len = Math.max(total, span, 1e-6);
+  const shortest = Math.min(0.5, len);
+  const left = clamp(start / len, 0, 1) * 100;
+  const width = clamp((span / len) * 100, 1.5, 100);
+  const drag = (e: React.PointerEvent<HTMLElement>, mode: 'move' | 'left' | 'right') => {
+    if (e.button !== 0 || !track.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const perPx = len / Math.max(1, track.current.getBoundingClientRect().width);
+    const x0 = e.clientX;
+    const s0 = start;
+    const e0 = start + span;
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      const d = (ev.clientX - x0) * perPx;
+      if (mode === 'move') onScroll(clamp(s0 + d, 0, Math.max(0, len - span)));
+      else if (mode === 'left') {
+        const from = clamp(s0 + d, 0, e0 - shortest);
+        onResize(e0 - from, from);
+      } else {
+        const to = clamp(e0 + d, s0 + shortest, len);
+        onResize(to - s0, s0);
+      }
+    };
+    const up = () => {
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
+    };
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', up);
+    target.addEventListener('pointercancel', up);
+  };
+  // A click beside the thumb brings that stretch on screen, centred.
+  const jump = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || e.target !== e.currentTarget) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    const at = ((e.clientX - box.left) / Math.max(1, box.width)) * len;
+    onScroll(clamp(at - span / 2, 0, Math.max(0, len - span)));
+  };
+  const whole = width >= 99.9;
+  return (
+    <div
+      ref={track}
+      role="scrollbar"
+      aria-orientation="horizontal"
+      aria-label="Scroll the timeline"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(len)}
+      aria-valuenow={Math.round(start)}
+      onPointerDown={jump}
+      className="relative h-2.5 my-1 rounded-full bg-[#0b0c0e] border border-edge cursor-default"
+    >
+      <div
+        onPointerDown={(e) => drag(e, 'move')}
+        title={whole ? 'The whole timeline is on screen: drag an end to zoom in' : 'Drag to scroll · drag an end to zoom'}
+        className={`group absolute -top-px -bottom-px rounded-full ${whole ? 'bg-slate-700/50 hover:bg-slate-600/60' : 'bg-slate-600/80 hover:bg-slate-500'}`}
+        style={{ left: `${left}%`, width: `${width}%` }}
+      >
+        <span onPointerDown={(e) => drag(e, 'left')} className="absolute left-0 inset-y-0 w-2 rounded-l-full cursor-ew-resize group-hover:bg-slate-300/50" />
+        <span onPointerDown={(e) => drag(e, 'right')} className="absolute right-0 inset-y-0 w-2 rounded-r-full cursor-ew-resize group-hover:bg-slate-300/50" />
+      </div>
+    </div>
+  );
+};
+
 const Overview: React.FC<{
   total: number;
   chunks: Chunk[];
@@ -1616,11 +1696,6 @@ export const SyncEditTimeline: React.FC<{
   };
   // Video edit has no lane checkboxes: video and captions always, texts and looks when there is one, or when their kind is picked.
   const visibleExtraLanes = extraLanes?.filter(({ key, visibility, kind }) => !visibility || (compactVideo ? visibility.shownByDefault || (Boolean(kind) && trackView?.value === kind) : isShown(key, visibility.shownByDefault)));
-  /** Video edit's navigator: each lane with clips as a thin row of its colour (top track first). */
-  const navRows = (visibleExtraLanes ?? [])
-    .filter((lane) => (lane.bars?.length ?? 0) > 0)
-    .slice(0, 6)
-    .map((lane) => lane.bars!.map((b) => ({ start: b.start, end: b.end, color: withAlpha(lane.color ?? '#e879f9', 0.85) })));
   /*
    * Video edit folds lanes that go together into one row each: the text
    * lanes (T1, Person, T2) and the dub (the Original, its links and the
@@ -4879,13 +4954,17 @@ export const SyncEditTimeline: React.FC<{
             <span role="group" aria-label="View" className="flex items-center gap-0.5">
               {tv ? (() => {
                 // Tracks shown: everything, or one kind open and the rest in a row each.
-                const count = (kind: LaneKind) => (visibleExtraLanes ?? []).filter((lane) => lane.kind === kind).length;
-                const all = (visibleExtraLanes ?? []).length + audioTrackCount;
+                // Only kinds with something on them: a kind with no clips is left out (unless it is the one picked).
+                const count = (kind: LaneKind) => (extraLanes ?? []).filter((lane) => lane.kind === kind && (lane.bars?.length ?? 0) > 0).length;
+                const all = (['captions', 'text', 'video'] as LaneKind[]).reduce((sum, kind) => sum + count(kind), 0) + audioTrackCount;
+                const kinds: { value: LaneKind; label: string; description: string }[] = [
+                  { value: 'captions', label: 'Captions', description: 'Only the captions on the timeline' },
+                  { value: 'text', label: 'Text', description: 'Only the text lanes: T1, the person, T2' },
+                  { value: 'video', label: 'Video', description: 'Only the video tracks and looks' },
+                ];
                 const options = [
                   { value: 'all', label: 'All tracks', hint: String(all), description: 'Every track on the timeline' },
-                  { value: 'captions', label: 'Captions', hint: String(count('captions')), description: 'Only the captions on the timeline' },
-                  { value: 'text', label: 'Text', hint: String(count('text')), description: 'Only the text lanes: T1, the person, T2' },
-                  { value: 'video', label: 'Video', hint: String(count('video')), description: 'Only the video tracks and looks' },
+                  ...kinds.filter((k) => count(k.value) > 0 || tv.value === k.value).map((k) => ({ ...k, hint: count(k.value) > 0 ? String(count(k.value)) : undefined })),
                   { value: 'audio', label: 'Audio', hint: String(audioTrackCount), description: 'Only the dub and the sound tracks' },
                 ];
                 return (
@@ -5424,21 +5503,23 @@ export const SyncEditTimeline: React.FC<{
         );
       })()}
 
-      {/* Video edit: the whole video under the lanes, where a scrollbar sits — every track's clips, and the stretch on screen (drag it) */}
+      {/* Video edit: a plain scrollbar under the lanes, as in Resolve and REAPER: drag it to scroll, drag an end to zoom */}
       {compactVideo && (
-        <div className={`grid ${headCols} -mt-1.5 shrink-0`}>
-          <div className="px-2 flex items-center text-[10.5px] text-slate-500">Whole video</div>
-          <div className="px-1" style={{ height: Math.max(14, 7 + navRows.length * 3) }}>
-            <Overview
+        <div className={`grid ${headCols} -mt-1 shrink-0`}>
+          <span aria-hidden="true" />
+          <div className="px-1">
+            <TimelineScrollbar
               total={scrollEnd}
-              chunks={chunks}
-              statusOf={statusColor}
-              windowStart={zoom.viewStart()}
-              windowSeconds={windowSeconds}
-              currentTime={currentTime}
-              onScroll={(start) => zoom.scrollTo(start)}
-              rows={navRows}
-              label="Whole video"
+              start={zoom.windowStart}
+              span={windowSeconds}
+              onScroll={(start) => {
+                zoom.setFollow(false);
+                zoom.scrollTo(start);
+              }}
+              onResize={(span, start) => {
+                zoom.setFollow(false);
+                zoom.zoomTo(span, start, 0);
+              }}
             />
           </div>
         </div>
