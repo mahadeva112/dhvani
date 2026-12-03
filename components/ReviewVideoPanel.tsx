@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useLiveFrame } from './useLiveTime';
+import { createFollowState, followClock, seekLanded } from '../services/videoFollow';
 import { deleteReviewVideo, getReviewVideo, saveReviewVideo } from '../services/storageService';
 import { reportError } from '../services/errorPopup';
 import { isVideoFile } from '../services/davinciExport';
@@ -118,9 +119,6 @@ export type ReviewClock = {
   playbackRate: number;
 };
 
-/** How far the picture may drift from the clock while playing before it is put back. */
-const MAX_DRIFT = 0.2;
-
 const ERROR_TEXT: Record<number, string> = {
   3: "The video couldn't be decoded.",
   4: "This video's format can't play here.",
@@ -145,30 +143,30 @@ export const ReviewPicture: React.FC<
 > = ({ video, currentTime, isPlaying, getLiveTime, playbackRate, className = '', style, onAspect, view }) => {
   const ref = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const lastSeek = useRef(0);
+  const followState = useRef(createFollowState());
+  const lastTime = useRef(currentTime);
 
-  useEffect(() => setError(null), [video.url]);
+  useEffect(() => {
+    setError(null);
+    followState.current = createFollowState();
+  }, [video.url]);
 
-  /** Puts the picture at `t`, unless it is already there or still getting to the last place asked. */
-  const follow = (t: number, tolerance: number) => {
+  /** Moves the picture toward `t`: a touch faster or slower for small drift, one seek for a jump. */
+  const follow = (t: number) => {
+    lastTime.current = t;
     const v = ref.current;
     if (!v || error || v.readyState < 1 || v.seeking) return;
     const target = Math.min(Math.max(0, t), v.duration || t);
-    if (isPlaying) {
-      // Past the picture's end it holds the last frame; back inside, it plays again.
-      const past = Boolean(v.duration) && t >= v.duration;
-      if (past && !v.paused) v.pause();
-      if (!past && v.paused) v.play().catch(() => {});
-    }
-    if (Math.abs(v.currentTime - target) <= tolerance) return;
-    // While playing, one correction at a time: a seek takes a moment to land.
-    if (isPlaying && performance.now() - lastSeek.current < 500) return;
-    lastSeek.current = performance.now();
-    v.currentTime = target;
+    // Past the picture's end it holds the last frame; back inside, it plays again.
+    const past = Boolean(v.duration) && t >= v.duration;
+    const playing = isPlaying && !past;
+    if (playing && v.paused) v.play().catch(() => {});
+    if (!playing && !v.paused) v.pause();
+    followClock(v, target, playing, playbackRate, followState.current, performance.now(), v.duration || Number.POSITIVE_INFINITY);
   };
 
   // The player's own clock drives it: every frame while playing, on each change while paused.
-  useLiveFrame(currentTime, isPlaying, getLiveTime, (t) => follow(t, isPlaying ? MAX_DRIFT : 1 / 60), view);
+  useLiveFrame(currentTime, isPlaying, getLiveTime, follow, view);
 
   useEffect(() => {
     // Pausing is immediate; playing starts from the frame loop, which knows the clock.
@@ -176,6 +174,7 @@ export const ReviewPicture: React.FC<
   }, [isPlaying, error, video.url]);
 
   useEffect(() => {
+    // The frame loop nudges the rate around this while playing.
     if (ref.current) ref.current.playbackRate = playbackRate;
   }, [playbackRate, video.url]);
 
@@ -196,6 +195,11 @@ export const ReviewPicture: React.FC<
           v.currentTime = Math.min(currentTime, v.duration || currentTime);
           if (!v.videoWidth) setError('This file has no picture to show.');
           else onAspect?.(v.videoWidth / v.videoHeight);
+        }}
+        onSeeked={() => {
+          seekLanded(followState.current);
+          // Scrubbed on while that seek was landing: go to where the playhead is now.
+          if (!isPlaying) follow(lastTime.current);
         }}
         onEnded={(e) => e.currentTarget.pause()}
         onError={(e) => setError(ERROR_TEXT[e.currentTarget.error?.code ?? 0] || "This video can't be opened.")}

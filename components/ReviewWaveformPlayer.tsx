@@ -220,7 +220,7 @@ const cpsOf = (seg: AudioSegment) => {
 };
 
 /** 57.1 -> "00:57.1", 3725 -> "1:02:05.0" */
-const formatTime = (seconds: number, tenths: boolean | number = true) => {
+const formatTime = (seconds: number, tenths: boolean | number = true): string => {
   const t = Math.max(0, seconds || 0);
   const h = Math.floor(t / 3600);
   const m = Math.floor((t % 3600) / 60);
@@ -230,6 +230,18 @@ const formatTime = (seconds: number, tenths: boolean | number = true) => {
   const sec = places > 0 ? s.toFixed(places).padStart(3 + places, '0') : String(Math.floor(s)).padStart(2, '0');
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${String(m).padStart(2, '0')}:${sec}`;
 };
+
+type LiveClockProps = { reportedTime: number; isPlaying: boolean; getLiveTime?: () => number | null };
+
+/** The playhead's time as text, re-rendering only itself, ten times a second while playing. */
+const LiveTimeText: React.FC<LiveClockProps & { tenths?: boolean }> = ({ reportedTime, isPlaying, getLiveTime, tenths = true }) => (
+  <>{formatTime(useLiveTime(reportedTime, isPlaying, getLiveTime, 0.1), tenths)}</>
+);
+
+/** What is drawn under the waveform, given the time in tenths without re-rendering the whole player. */
+const LiveBelowWave: React.FC<
+  LiveClockProps & { render: (time: number) => React.ReactNode }
+> = ({ reportedTime, isPlaying, getLiveTime, render }) => <>{render(useLiveTime(reportedTime, isPlaying, getLiveTime, 0.1))}</>;
 
 /** Sizes a canvas to its box at device resolution and hands back a drawing context. */
 const prepareCanvas = (canvas: HTMLCanvasElement | null) => {
@@ -319,9 +331,13 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
    * Two clocks for two jobs. Playheads and the played colour move every frame
    * through refs (applyFrame below), so they sit on the frame being painted
    * and the waveform is never redrawn to move them. The clock text and the
-   * logic use the position in tenths, re-rendering ten times a second.
+   * logic use the position in half seconds; the clock text and the lane
+   * under the wave re-render on their own in tenths (LiveTimeText,
+   * LiveBelowWave), so the whole player is not redrawn ten times a second
+   * while playing, which made the playheads and the picture stutter.
    */
-  const currentTime = useLiveTime(reportedTime, isPlaying, getLiveTime, 0.1);
+  const currentTime = useLiveTime(reportedTime, isPlaying, getLiveTime, 0.5);
+  const liveClock = { reportedTime, isPlaying, getLiveTime };
   const liveRef = useRef(reportedTime);
 
   const total = duration || audioBuffer?.duration || segments[segments.length - 1]?.endTime || 0;
@@ -448,6 +464,8 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   const miniRef = useRef<HTMLCanvasElement>(null);
   const miniPlayedRef = useRef<HTMLCanvasElement>(null);
   const miniHeadRef = useRef<HTMLSpanElement>(null);
+  /** The playhead's mark on the scroll bar, moved every frame like the others. */
+  const barHeadRef = useRef<HTMLSpanElement>(null);
   const dragRef = useRef<'wave' | 'cut' | null>(null);
   /** The left cue of the cut being dragged. */
   const cutDragRef = useRef<string | number | null>(null);
@@ -579,6 +597,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
     placePlayhead(waveHeadRef.current, null, (t - vs) / span);
     placePlayhead(null, wavePlayedRef.current, (t - drawn.from) / drawn.span);
     placePlayhead(miniHeadRef.current, miniPlayedRef.current, total > 0 ? t / total : 0);
+    if (barHeadRef.current && total > 0) barHeadRef.current.style.left = `${(Math.max(0, Math.min(total, t)) / total) * 100}%`;
 
     const looped = segments[activeIndexRef.current];
     if (loop && isPlaying && looped && prev < looped.endTime && t >= looped.endTime && t - prev < 0.5) {
@@ -1439,7 +1458,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
                 onDoubleClick={zoomToBox}
               >
                 <div data-track="" className="absolute inset-y-0 will-change-transform" style={trackStyle}>
-                  {belowWave({ start: drawn.from, span: drawn.span, time: currentTime, layers })}
+                  <LiveBelowWave {...liveClock} render={(time) => belowWave({ start: drawn.from, span: drawn.span, time, layers })} />
                 </div>
               </div>
             )}
@@ -1484,9 +1503,10 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
                   style={{ left: `${(vs / total) * 100}%`, width: `${Math.max(2, (span / total) * 100)}%` }}
                 />
                 <span
+                  ref={barHeadRef}
                   aria-hidden="true"
                   className="absolute -top-0.5 -bottom-0.5 w-0.5 -ml-px rounded-full pointer-events-none"
-                  style={{ left: `${(Math.max(0, Math.min(total, currentTime)) / total) * 100}%`, background: palette.playhead }}
+                  style={{ left: `${(Math.max(0, Math.min(total, liveRef.current)) / total) * 100}%`, background: palette.playhead }}
                 />
               </>
             )}
@@ -1514,7 +1534,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
           </div>
           {loopButton}
           <span className="font-mono text-[13px] text-slate-100 tabular-nums whitespace-nowrap">
-            {formatTime(currentTime)} <span className="text-slate-500">/ {formatTime(total)}</span>
+            <LiveTimeText {...liveClock} /> <span className="text-slate-500">/ {formatTime(total)}</span>
           </span>
           {/*
             The caption's place never depends on how long its words are: basis 0
@@ -1587,7 +1607,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
             </button>
             <span className="shrink-0 font-mono text-[11.5px] text-slate-100 tabular-nums whitespace-nowrap">
               {activeCue ? `Cue ${String(activeIndex + 1).padStart(2, '0')}` : 'Playback'}
-              <span className="text-slate-500"> · {formatTime(currentTime, false)} / {formatTime(total, false)}</span>
+              <span className="text-slate-500"> · <LiveTimeText {...liveClock} tenths={false} /> / {formatTime(total, false)}</span>
             </span>
             <div
               className="relative flex-1 min-w-0 h-5 rounded-md bg-slate-950/60 overflow-hidden cursor-default"
