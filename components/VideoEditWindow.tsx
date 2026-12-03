@@ -1243,21 +1243,26 @@ export const VideoEditWindow: React.FC<{
         ),
         render: videoLane,
       },
-      {
-        key: 'looks',
-        kind: 'video' as const,
-        visibility: { label: 'Looks', shownByDefault: looks.length > 0 },
-        height: TEXT_LANE_HEIGHT,
-        bars: looks.map((l) => ({ start: l.start, end: l.end, id: l.id })),
-        color: '#fb923c',
-        head: (
-          <>
-            <span className="font-mono text-[10.5px] font-semibold text-orange-300">FX</span>
-            <span className="truncate" title="Looks: colour grades over the video and its clips">Look</span>
-          </>
-        ),
-        render: (laneClock: LaneClock) => <LookLaneBody clock={laneClock} looks={looks} pickedId={selectedLookId} length={length} onPick={pickLook} onChange={changeLooks} />,
-      },
+      // FX: only while a look is on it (Filters adds one).
+      ...(looks.length > 0
+        ? [
+            {
+              key: 'looks',
+              kind: 'video' as const,
+              visibility: { label: 'Looks', shownByDefault: true },
+              height: TEXT_LANE_HEIGHT,
+              bars: looks.map((l) => ({ start: l.start, end: l.end, id: l.id })),
+              color: '#fb923c',
+              head: (
+                <>
+                  <span className="font-mono text-[10.5px] font-semibold text-orange-300">FX</span>
+                  <span className="truncate" title="Looks: colour grades over the video and its clips">Look</span>
+                </>
+              ),
+              render: (laneClock: LaneClock) => <LookLaneBody clock={laneClock} looks={looks} pickedId={selectedLookId} length={length} onPick={pickLook} onChange={changeLooks} />,
+            },
+          ]
+        : []),
       {
         key: 'texts',
         kind: 'text' as const,

@@ -171,6 +171,8 @@ export const useVideoInsertLanes = (
   }, [menu]);
 
   const top = topVideoTrack(clips, tracks);
+  /** Nothing on V2 and no track added (count unset): no V2 lane until a video or a track is added. */
+  const v2Hidden = clips.length === 0 && top <= 2 && tracks?.count == null && !tracks?.names?.[2] && !tracks?.hidden?.length && !tracks?.locked?.length;
   const hidden = new Set(tracks?.hidden ?? []);
   const locked = new Set(tracks?.locked ?? []);
   const isLocked = (clip: VideoInsert) => locked.has(insertTrack(clip));
@@ -532,14 +534,25 @@ export const useVideoInsertLanes = (
   };
   /** A new empty track numbered `at` (2 = just above V1); the tracks from `at` up move one higher, as in Resolve. */
   const addTrackAt = (at: number) => {
+    // With no V2 lane drawn yet, adding a track brings V2 alone.
+    if (v2Hidden) {
+      setTracks({ count: 1 });
+      return;
+    }
     const n = Math.max(2, Math.min(top + 1, at));
     const map = (t: number) => (t >= n ? t + 1 : t);
     moveClips(map);
     setTracks({ count: top, ...renumbered(map) });
   };
   const trackEmpty = (track: number) => clips.every((clip) => insertTrack(clip) !== track);
-  /** An empty track taken out; the ones above it move down. V2 always stays. */
+  /** An empty track taken out; the ones above it move down. A lone empty V2 goes too: the lane is gone until a video or track is added. */
   const deleteTrack = (track: number) => {
+    if (top <= 2 && clips.length === 0) {
+      const names = { ...tracks?.names };
+      delete names[2];
+      onTracksChange(Object.keys(names).length > 0 ? { names } : null);
+      return;
+    }
     if (top <= 2 || !trackEmpty(track)) return;
     const map = (t: number) => (t > track ? t - 1 : t);
     moveClips(map);
@@ -574,6 +587,36 @@ export const useVideoInsertLanes = (
   };
   /** The right-click menu on a track's name. */
   const [trackMenu, setTrackMenu] = useState<{ x: number; y: number; track: number } | null>(null);
+  /** A file is being dragged over the window (from the desktop or the Media bin). */
+  const [draggingFile, setDraggingFile] = useState(false);
+  useEffect(() => {
+    let depth = 0;
+    const files = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+    const enter = (e: DragEvent) => {
+      if (!files(e)) return;
+      depth++;
+      setDraggingFile(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (!files(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDraggingFile(false);
+    };
+    const end = () => {
+      depth = 0;
+      setDraggingFile(false);
+    };
+    window.addEventListener('dragenter', enter, true);
+    window.addEventListener('dragleave', leave, true);
+    window.addEventListener('drop', end, true);
+    window.addEventListener('dragend', end, true);
+    return () => {
+      window.removeEventListener('dragenter', enter, true);
+      window.removeEventListener('dragleave', leave, true);
+      window.removeEventListener('drop', end, true);
+      window.removeEventListener('dragend', end, true);
+    };
+  }, []);
   useEffect(() => {
     if (!trackMenu) return;
     const close = () => setTrackMenu(null);
@@ -1000,8 +1043,11 @@ export const useVideoInsertLanes = (
     };
   };
 
+  // No V2 lane while it is bare: dropping or putting a video brings it, and a file
+  // dragged over the window shows it as somewhere to drop.
+  const bare = v2Hidden && !draggingFile;
   const lanes: ExtraLane[] = [];
-  for (let track = top; track >= 2; track--) lanes.push(trackLane(track));
+  if (!bare) for (let track = top; track >= 2; track--) lanes.push(trackLane(track));
 
   const tools = (
     <>
@@ -1103,7 +1149,7 @@ export const useVideoInsertLanes = (
                     { label: 'Move track down', icon: ChevronDown, on: () => moveTrack(menuTrack, -1), disabled: menuTrack <= 2 },
                   ],
                   [
-                    { label: 'Delete track', icon: Trash2, on: () => deleteTrack(menuTrack), disabled: top <= 2 || !trackEmpty(menuTrack), danger: true },
+                    { label: 'Delete track', icon: Trash2, on: () => deleteTrack(menuTrack), disabled: (top <= 2 && clips.length > 0) || !trackEmpty(menuTrack), danger: true },
                     { label: 'Delete empty tracks', on: deleteEmptyTracks, disabled: top <= 2 || Array.from({ length: top - 1 }, (_, i) => i + 2).every((t) => !trackEmpty(t)), danger: true },
                   ],
                 ]
