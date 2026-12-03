@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.60',
+    changes: [
+      'Video edit\'s timeline shows only what you work on: pick Captions, Text, Video or Audio (or All tracks) at its top right, and each page picks one for you. Captions sit on top, then texts, video and sound.',
+      'A calmer, one-row timeline: track names on one line with a colour edge, their buttons on hover, and the rarer tools under ⋯. Right-click a track to add, move or delete tracks, and drag the bar between video and sound to share the room.',
+      'The picture\'s buttons sit in their own bar above it, never on the video, and the viewer now zooms out below Fit as well as in.',
+    ],
+  },
+  {
     version: '1.5.59',
     changes: [
       'Texts on T2 in Video edit now really go behind the speaker. In 1.5.58 the cut-out could not start inside the app, so those texts stayed in front and the Person lane said "Could not look".',

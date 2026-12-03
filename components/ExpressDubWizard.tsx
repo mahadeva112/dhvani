@@ -197,7 +197,7 @@ import { findIndicLanguageConfig } from '../services/indicTransliteration';
 import { CueEditButtons, CueEditNotice, PickableWords, useCueEditing, useReviewUndoKeys, type ReviewUndo } from './review/CueEditBar';
 import { reviewHistoryLabels } from '../services/reviewHistory';
 import type { ProjectHistoryView } from './HistoryMenu';
-import { SyncEditTimeline, type AudioTrackLanes, type ExtraLane, type SyncEditStatus } from './SyncEditTimeline';
+import { SyncEditTimeline, type AudioTrackLanes, type ExtraLane, type SyncEditStatus, type TrackView } from './SyncEditTimeline';
 import { VideoEditWindow } from './VideoEditWindow';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { VideoExportWindow } from './VideoExportWindow';
@@ -5406,7 +5406,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         ) : null;
 
         /** Edit timing: in the player, or with `extraLanes` (the video, the captions) inside Video edit. */
-        const renderTimingEditor = (extraLanes?: ExtraLane[], onDropVideo?: (files: File[], time: number, track?: number) => void, extraTools?: React.ReactNode, transport?: React.ReactNode) => {
+        const renderTimingEditor = (extraLanes?: ExtraLane[], onDropVideo?: (files: File[], time: number, track?: number) => void, extraTools?: React.ReactNode, transport?: React.ReactNode, trackView?: { value: TrackView; onChange: (view: TrackView) => void }) => {
           if (!report || !activeJob.syncBank || !activeJob.syncBaseReport || !onSyncEditsChange) return null;
           return (
                 <SyncEditTimeline
@@ -5438,6 +5438,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   onDropVideo={onDropVideo}
                   extraTools={extraTools}
                   transport={transport}
+                  trackView={trackView}
                   title={extraLanes ? 'Timeline' : undefined}
                   renderTrackHead={mixerLevels ? renderTrackHead : undefined}
                   speakerLanes={

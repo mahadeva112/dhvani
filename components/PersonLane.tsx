@@ -141,6 +141,7 @@ export const PersonLaneHead: React.FC<{ on: boolean; onToggle: () => void }> = (
       type="button"
       onClick={onToggle}
       aria-pressed={on}
+      data-on={!on || undefined}
       aria-label={on ? 'Turn the cut-out off: texts on T2 show in front' : 'Turn the cut-out on: texts on T2 go behind the person'}
       title={on ? 'Turn the cut-out off to compare (the MP4 always cuts)' : 'Turn the cut-out back on'}
       className="shrink-0 w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default"

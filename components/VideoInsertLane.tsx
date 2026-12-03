@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Blend, Clapperboard, Copy, Eye, EyeOff, Film, FileVideo, Gauge, LayersPlus, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
 import { loadTimelineAudio } from '../services/originalAudio';
 import {
   DISSOLVE_SECONDS,
@@ -504,10 +504,95 @@ export const useVideoInsertLanes = (
   };
 
   const setTracks = (patch: Partial<VideoTracks>) => onTracksChange({ ...tracks, ...patch });
-  const addTrack = () => setTracks({ count: top });
   const removeTopTrack = () => {
     if (top <= 2 || clips.some((clip) => insertTrack(clip) === top)) return;
     setTracks({ count: top - 2, hidden: (tracks?.hidden ?? []).filter((t) => t !== top), locked: (tracks?.locked ?? []).filter((t) => t !== top) });
+  };
+  /** Every track number kept by track (hidden, locked, names) renumbered as `map` says; V1's name stays. */
+  const renumbered = (map: (track: number) => number, drop?: number): Partial<VideoTracks> => {
+    const list = (key: 'hidden' | 'locked') => {
+      const next = (tracks?.[key] ?? []).filter((t) => t !== drop).map(map).sort((a, b) => a - b);
+      return next.length > 0 ? next : undefined;
+    };
+    const names: Record<number, string> = {};
+    for (const [key, name] of Object.entries(tracks?.names ?? {})) {
+      const t = Number(key);
+      if (t === drop) continue;
+      names[t >= 2 ? map(t) : t] = name;
+    }
+    return { hidden: list('hidden'), locked: list('locked'), names: Object.keys(names).length > 0 ? names : undefined };
+  };
+  const moveClips = (map: (track: number) => number) => {
+    if (clips.some((clip) => map(insertTrack(clip)) !== insertTrack(clip))) {
+      change(clips.map((clip) => (map(insertTrack(clip)) !== insertTrack(clip) ? { ...clip, track: map(insertTrack(clip)) } : clip)));
+    }
+  };
+  /** A new empty track numbered `at` (2 = just above V1); the tracks from `at` up move one higher, as in Resolve. */
+  const addTrackAt = (at: number) => {
+    const n = Math.max(2, Math.min(top + 1, at));
+    const map = (t: number) => (t >= n ? t + 1 : t);
+    moveClips(map);
+    setTracks({ count: top, ...renumbered(map) });
+  };
+  const trackEmpty = (track: number) => clips.every((clip) => insertTrack(clip) !== track);
+  /** An empty track taken out; the ones above it move down. V2 always stays. */
+  const deleteTrack = (track: number) => {
+    if (top <= 2 || !trackEmpty(track)) return;
+    const map = (t: number) => (t > track ? t - 1 : t);
+    moveClips(map);
+    setTracks({ count: top - 2, ...renumbered(map, track) });
+  };
+  const deleteEmptyTracks = () => {
+    const keep = Array.from({ length: top - 1 }, (_, i) => i + 2).filter((t) => !trackEmpty(t));
+    if (keep.length === 0) keep.push(2);
+    if (keep.length === top - 1) return;
+    const dropped = Array.from({ length: top - 1 }, (_, i) => i + 2).filter((t) => !keep.includes(t));
+    const map = (t: number) => 2 + Math.max(0, keep.indexOf(t));
+    moveClips(map);
+    const kept = (key: 'hidden' | 'locked') => {
+      const next = (tracks?.[key] ?? []).filter((t) => keep.includes(t)).map(map).sort((a, b) => a - b);
+      return next.length > 0 ? next : undefined;
+    };
+    const names: Record<number, string> = {};
+    for (const [key, name] of Object.entries(tracks?.names ?? {})) {
+      const t = Number(key);
+      if (t < 2) names[t] = name;
+      else if (!dropped.includes(t)) names[map(t)] = name;
+    }
+    setTracks({ count: keep.length, hidden: kept('hidden'), locked: kept('locked'), names: Object.keys(names).length > 0 ? names : undefined });
+  };
+  /** A track swapped with the one above (+1) or below (−1), clips, name, lock and all. */
+  const moveTrack = (track: number, dir: 1 | -1) => {
+    const other = track + dir;
+    if (other < 2 || other > top) return;
+    const map = (t: number) => (t === track ? other : t === other ? track : t);
+    moveClips(map);
+    setTracks(renumbered(map));
+  };
+  /** The right-click menu on a track's name. */
+  const [trackMenu, setTrackMenu] = useState<{ x: number; y: number; track: number } | null>(null);
+  useEffect(() => {
+    if (!trackMenu) return;
+    const close = () => setTrackMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        close();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('wheel', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('wheel', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [trackMenu]);
+  const openTrackMenu = (e: React.MouseEvent, track: number) => {
+    e.preventDefault();
+    setMenu(null);
+    setTrackMenu({ x: e.clientX, y: e.clientY, track });
   };
   const toggleIn = (key: 'hidden' | 'locked', track: number) => {
     const set = new Set(tracks?.[key] ?? []);
@@ -788,12 +873,14 @@ export const useVideoInsertLanes = (
     const name = trackName(track);
     return {
       key: `video-track-${track}`,
+      kind: 'video',
       height: LANE_HEIGHT,
       // For the navigator: where this track has clips.
       bars: clips.filter((clip) => insertTrack(clip) === track).map((clip) => ({ start: clip.start, end: videoInsertEnd(clip, limit), id: clip.id })),
       color: '#a78bfa',
       fileDrop: 'video',
       videoTrack: track,
+      onHeadMenu: (e) => openTrackMenu(e, track),
       head: (
         <>
           <span className="font-mono text-[10.5px] font-semibold text-violet-300">V{track}</span>
@@ -812,7 +899,7 @@ export const useVideoInsertLanes = (
             />
           ) : (
             <span
-              className={`flex-1 truncate ${isHidden ? 'text-slate-600' : ''}`}
+              className={`flex-1 truncate ${isHidden ? 'text-slate-600' : empty ? 'text-slate-500' : ''}`}
               title={`${name}: covers the tracks under it · double-click to rename`}
               onDoubleClick={() => setRenaming(track)}
             >
@@ -833,6 +920,7 @@ export const useVideoInsertLanes = (
           <button
             type="button"
             aria-pressed={isLockedTrack}
+            data-on={isLockedTrack || undefined}
             aria-label={isLockedTrack ? `Unlock V${track}` : `Lock V${track}`}
             title={isLockedTrack ? `V${track} is locked: nothing on it moves, trims or cuts. Click to unlock` : `Lock V${track}: nothing on it moves, trims or cuts`}
             onClick={() => toggleIn('locked', track)}
@@ -843,22 +931,13 @@ export const useVideoInsertLanes = (
           <button
             type="button"
             aria-pressed={!isHidden}
+            data-on={isHidden || undefined}
             aria-label={isHidden ? `Show V${track}` : `Hide V${track}`}
             title={isHidden ? `V${track} is off: not shown, not in the MP4, off in Resolve. Click to turn it on` : `Turn V${track} off: hidden here, left out of the MP4, off in Resolve`}
             onClick={() => toggleIn('hidden', track)}
             className={`shrink-0 grid place-items-center w-6 h-6 rounded hover:bg-slate-800 ${isHidden ? 'text-slate-600' : 'text-slate-300 hover:text-white'}`}
           >
             {isHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-          </button>
-          <button
-            type="button"
-            disabled={importing || limit <= 0 || isLockedTrack}
-            aria-label={`Add video on V${track} at the playhead`}
-            title={`Add video on V${track} at the playhead`}
-            onClick={() => choose(track)}
-            className="shrink-0 grid place-items-center w-6 h-6 rounded text-violet-300 hover:bg-slate-800 disabled:opacity-40"
-          >
-            <Plus className="w-3.5 h-3.5" />
           </button>
         </>
       ),
@@ -948,21 +1027,7 @@ export const useVideoInsertLanes = (
           void importFiles(files, now(), pickFor.current);
         }}
       />
-      <ToolButton label="Add video" hint="Puts videos at the playhead, on the first video track with room. Or drop files on any track." onClick={() => choose(undefined)} disabled={importing || limit <= 0}>
-        <Clapperboard className="w-4 h-4" />
-      </ToolButton>
-      <ToolButton label="Add video track" hint={`Adds V${top + 1} on top. Dragging a clip above the top track makes one too.`} onClick={addTrack}>
-        <LayersPlus className="w-4 h-4" />
-      </ToolButton>
-      <ToolButton label="Cut video at the playhead" shortcut="Ctrl B" hint="Cuts every video clip under the playhead in two, with its sound while Linked is on." onClick={cutAtPlayhead} disabled={clips.length === 0}>
-        <Scissors className="w-4 h-4" />
-      </ToolButton>
-      <ToolButton label="Cross dissolve" shortcut="Ctrl T" hint="Adds a 1 s cross dissolve where two clips touch, at the playhead (or into the picked clip); again removes it." onClick={dissolveAtPlayhead} disabled={clips.length < 2}>
-        <Blend className="w-4 h-4" />
-      </ToolButton>
-      <ToolButton label="Freeze frame" shortcut="Shift R" hint="Holds the frame at the playhead for 2 s; the rest of the clip moves later." onClick={freezeAtPlayhead} disabled={clips.length === 0}>
-        <Snowflake className="w-4 h-4" />
-      </ToolButton>
+      {/* Linked sits with Snap and Ripple; then the blade. Cross dissolve (Ctrl T) is on Transitions and the clip's menu, Freeze (Shift R) on the clip's menu. */}
       <ToolButton
         label={linked ? 'Linked' : 'Not linked'}
         hint={linked ? "A clip's own sound moves, trims and cuts with it. Click to move pictures alone." : 'Pictures move alone; their sound stays where it is. Click to link them again.'}
@@ -970,6 +1035,10 @@ export const useVideoInsertLanes = (
         onClick={() => setLinked(!linked)}
       >
         {linked ? <Link2 className="w-4 h-4" /> : <Unlink2 className="w-4 h-4" />}
+      </ToolButton>
+      <span aria-hidden="true" className="w-px h-4 bg-slate-700/80 mx-1" />
+      <ToolButton label="Cut video at the playhead" shortcut="Ctrl B" hint="Cuts every video clip under the playhead in two, with its sound while Linked is on." onClick={cutAtPlayhead} disabled={clips.length === 0}>
+        <Scissors className="w-4 h-4" />
       </ToolButton>
     </>
   );
@@ -1008,11 +1077,53 @@ export const useVideoInsertLanes = (
         )
       : null;
 
+  // A track's name right-clicked, as in Resolve: add tracks above or below, move it up or down, delete it.
+  const menuTrack = trackMenu?.track ?? 0;
+  const trackContextMenu = trackMenu
+    ? createPortal(
+        <PopupMenu
+          x={trackMenu.x}
+          y={trackMenu.y}
+          title={menuTrack === 1 ? 'V1 · Video' : `V${menuTrack} · ${trackName(menuTrack)}`}
+          label={`V${menuTrack}: track menu`}
+          groups={[
+            [
+              { label: 'Add track above', icon: ArrowUp, on: () => addTrackAt(menuTrack + 1) },
+              ...(menuTrack >= 2 ? [{ label: 'Add track below', icon: ArrowDown, on: () => addTrackAt(menuTrack) }] : []),
+              { label: 'Add track on top', icon: ArrowUpToLine, on: () => addTrackAt(top + 1), disabled: menuTrack === top },
+              ...(menuTrack >= 2 ? [{ label: 'Add video here…', icon: Plus, on: () => choose(menuTrack), disabled: importing || limit <= 0 || locked.has(menuTrack) }] : []),
+            ],
+            ...(menuTrack >= 2
+              ? [
+                  [
+                    { label: 'Move track up', icon: ChevronUp, on: () => moveTrack(menuTrack, 1), disabled: menuTrack >= top },
+                    { label: 'Move track down', icon: ChevronDown, on: () => moveTrack(menuTrack, -1), disabled: menuTrack <= 2 },
+                  ],
+                  [
+                    { label: 'Delete track', icon: Trash2, on: () => deleteTrack(menuTrack), disabled: top <= 2 || !trackEmpty(menuTrack), danger: true },
+                    { label: 'Delete empty tracks', on: deleteEmptyTracks, disabled: top <= 2 || Array.from({ length: top - 1 }, (_, i) => i + 2).every((t) => !trackEmpty(t)), danger: true },
+                  ],
+                ]
+              : []),
+          ]}
+          onClose={() => setTrackMenu(null)}
+        />,
+        document.body
+      )
+    : null;
+
   return {
     lanes,
     tools,
-    /** The clips' right-click menu (in a portal): render it anywhere. */
-    contextMenu,
+    /** The clips' and tracks' right-click menus (in a portal): render them anywhere. */
+    contextMenu: (
+      <>
+        {contextMenu}
+        {trackContextMenu}
+      </>
+    ),
+    /** Opens a track's right-click menu (1 = V1, which only adds tracks above it). */
+    openTrackMenu,
     duplicate,
     toggleDetach,
     replace,
@@ -1055,15 +1166,6 @@ const ClipMenu: React.FC<{
   onTransition: (kind: TransitionKind | null) => void;
   onDelete: (ripple: boolean) => void;
 }> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onDetach, onReplace, onFreeze, onSpeedReset, onTransition, onDelete }) => {
-  const box = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState({ left: x, top: y });
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const { width, height } = el.getBoundingClientRect();
-    setAt({ left: Math.max(4, Math.min(x, window.innerWidth - width - 4)), top: Math.max(4, Math.min(y, window.innerHeight - height - 4)) });
-    el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-  }, [x, y]);
   const kind = transitionKind(clip);
   const groups: MenuItem[][] = [
     [
@@ -1091,12 +1193,35 @@ const ClipMenu: React.FC<{
       { label: 'Ripple delete', shortcut: 'Shift Del', on: () => onDelete(true), disabled: locked, danger: true },
     ],
   ];
+  return <PopupMenu x={x} y={y} title={clip.file.name} label={`${clip.file.name}: clip menu`} groups={groups} headings={atCut ? [undefined, undefined, 'Transition in'] : undefined} onClose={onClose} />;
+};
+
+/** A right-click menu in groups, kept inside the window, moved through with the arrow keys. */
+const PopupMenu: React.FC<{
+  x: number;
+  y: number;
+  title: string;
+  label: string;
+  groups: MenuItem[][];
+  /** A small heading over a group, by its place. */
+  headings?: (string | undefined)[];
+  onClose: () => void;
+}> = ({ x, y, title, label, groups, headings, onClose }) => {
+  const box = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState({ left: x, top: y });
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    setAt({ left: Math.max(4, Math.min(x, window.innerWidth - width - 4)), top: Math.max(4, Math.min(y, window.innerHeight - height - 4)) });
+    el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+  }, [x, y]);
   return (
     <div className="fixed inset-0 z-[80]" onPointerDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }}>
       <div
         ref={box}
         role="menu"
-        aria-label={`${clip.file.name}: clip menu`}
+        aria-label={label}
         onPointerDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -1108,10 +1233,10 @@ const ClipMenu: React.FC<{
         className="fixed min-w-[220px] py-1 rounded-lg border border-edge bg-[#17181c] shadow-2xl text-[12.5px] text-slate-200"
         style={at}
       >
-        <div className="px-3 pt-1 pb-1.5 text-[11px] text-slate-500 truncate max-w-[260px]">{clip.file.name}</div>
+        <div className="px-3 pt-1 pb-1.5 text-[11px] text-slate-500 truncate max-w-[260px]">{title}</div>
         {groups.map((items, n) => (
-          <div key={n} className="py-1 border-t border-edge" role={n === 2 && atCut ? 'group' : undefined} aria-label={n === 2 && atCut ? 'Transition in' : undefined}>
-            {n === 2 && atCut && <div className="px-3 pb-0.5 text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Transition in</div>}
+          <div key={n} className="py-1 border-t border-edge" role={headings?.[n] ? 'group' : undefined} aria-label={headings?.[n]}>
+            {headings?.[n] && <div className="px-3 pb-0.5 text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">{headings[n]}</div>}
             {items.map((item) => (
               <button
                 key={item.label}

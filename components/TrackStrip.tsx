@@ -66,7 +66,7 @@ export const TrackStrip: React.FC<{
   return (
     <div className="flex flex-col justify-center gap-1.5 min-w-0 w-full">
       <span className="flex items-center gap-1.5 text-[11.5px] text-slate-300 min-w-0">
-        <span className={`w-2 h-2 rounded-sm shrink-0 ${dot}`} />
+        <span data-calm-dot className={`w-2 h-2 rounded-sm shrink-0 ${dot}`} />
         <span className="truncate">{label}</span>
         {badge && <span className="ml-auto shrink-0 flex items-center">{badge}</span>}
       </span>
@@ -74,6 +74,7 @@ export const TrackStrip: React.FC<{
         <button
           type="button"
           aria-pressed={level.muted}
+          data-on={level.muted || undefined}
           aria-label={`Mute ${label}`}
           title="Mute"
           onClick={() => onLevelChange({ muted: !level.muted })}
@@ -84,6 +85,7 @@ export const TrackStrip: React.FC<{
         <button
           type="button"
           aria-pressed={soloed}
+          data-on={soloed || undefined}
           aria-label={`Solo ${label}`}
           title="Solo: hear only this track"
           onClick={onSolo}
@@ -104,7 +106,7 @@ export const TrackStrip: React.FC<{
           onDoubleClick={() => onLevelChange({ db: 0 })}
           className={`flex-1 min-w-0 h-1 accent-indigo-400 cursor-default transition-opacity ${heard ? '' : 'opacity-40'}`}
         />
-        <span className="w-[3.25rem] text-right font-mono text-[10.5px] text-slate-400 tabular-nums">{formatDb(level.db)}</span>
+        <span data-calm-hover className="w-[3.25rem] text-right font-mono text-[10.5px] text-slate-400 tabular-nums">{formatDb(level.db)}</span>
       </span>
       <LevelMeter getPeak={getPeak} isPlaying={isPlaying && heard} />
     </div>

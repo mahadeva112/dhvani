@@ -5,7 +5,9 @@
 import type { VideoLook } from '../services/videoLooks';
 import type { ClipTransform } from '../services/videoEdit';
 import React, { useRef, useState } from 'react';
-import type { ExtraLane, LaneClock } from '../components/SyncEditTimeline';
+import { SyncEditTimeline, type ExtraLane, type LaneClock, type TrackView } from '../components/SyncEditTimeline';
+import type { SyncEdits } from '../services/syncEditModel';
+import { bank, makeOriginal, report, speakerLanes, TOTAL } from './fake-dub';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
 import { VideoEditWindow } from '../components/VideoEditWindow';
@@ -48,6 +50,40 @@ const StandIn: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[]) => vo
   );
 };
 
+// ?real: the real Edit timing under the window, on a made-up dub, as the app draws it.
+const REAL = new URLSearchParams(location.search).has('real');
+const ORIGINAL = REAL ? makeOriginal() : null;
+
+const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; t: number; onSeek: (t: number) => void }> = ({ lanes, onDropVideo, tools, transport, trackView, t, onSeek }) => {
+  const [edits, setEdits] = useState<SyncEdits | null>(null);
+  return (
+    <SyncEditTimeline
+      bank={bank}
+      bankBlob={null}
+      baseReport={report}
+      edits={edits}
+      onChange={(next) => setEdits(next)}
+      status={{ state: 'ready' }}
+      onRetry={() => {}}
+      sourceBuffer={ORIGINAL}
+      total={TOTAL}
+      targetLanguage="Hindi"
+      currentTime={t}
+      isPlaying={false}
+      onSeek={onSeek}
+      onPlayFrom={onSeek}
+      onClose={() => {}}
+      speakerLanes={speakerLanes}
+      extraLanes={lanes}
+      onDropVideo={onDropVideo}
+      extraTools={tools}
+      transport={transport}
+      trackView={trackView}
+      title="Video edit"
+    />
+  );
+};
+
 const Bench = () => {
   const [media, setMedia] = useState<MediaItem[]>([]);
   const [inserts, setInserts] = useState<VideoInsert[]>([]);
@@ -84,7 +120,9 @@ const Bench = () => {
       onSeek={setT}
       onTogglePlay={() => {}}
       total={30}
-      renderTimeline={(lanes, onDropVideo, tools, transport) => (
+      renderTimeline={(lanes, onDropVideo, tools, transport, trackView) => REAL ? (
+        <RealTimeline lanes={lanes} onDropVideo={onDropVideo} tools={tools} transport={transport} trackView={trackView} t={t} onSeek={setT} />
+      ) : (
         <StandIn lanes={lanes} onDropVideo={(files) => { setDrops((d) => [...d, ...files.map((f) => f.name)]); onDropVideo(files, t); }} tools={tools} transport={transport} t={t} onSeek={setT} />
       )}
       inserts={inserts}

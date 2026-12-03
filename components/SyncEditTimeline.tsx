@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Select } from './Select';
 import { createPortal } from 'react-dom';
 import {
   AlignStartVertical,
@@ -7,7 +8,6 @@ import {
   ArrowRight,
   ArrowRightToLine,
   ArrowUp,
-  AudioLines,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -1222,13 +1222,13 @@ const SpeakerLaneHead: React.FC<{ name: string; lanes: SpeakerLanes; lines: numb
   };
   if (name === ORIGINAL_SPEAKER) {
     return (
-      <div className="px-2 flex flex-col justify-center gap-0.5 border-t border-edge/80 first:border-t-0 overflow-hidden" style={{ height }}>
+      <div className="calm-row px-2 flex flex-col justify-center gap-0.5 border-t border-edge/80 first:border-t-0 overflow-hidden" style={{ height }} title={`Original clips: ${lines}. Drag a stretch of the original down here.`}>
         <span className="flex items-center gap-1.5 text-[11.5px] text-slate-300">
-          <span className="w-2 h-2 rounded-sm shrink-0" style={{ background: ORIGINAL_HUE }} />
+          <span data-calm-dot className="w-2 h-2 rounded-sm shrink-0" style={{ background: ORIGINAL_HUE }} />
           Original clips
-          <span className="ml-auto text-[10px] text-slate-500 tabular-nums">{lines}</span>
+          <span data-calm-extra className="ml-auto text-[10px] text-slate-500 tabular-nums">{lines}</span>
         </span>
-        {height >= SHOW_CAPTION_PX && <span className="text-[10px] text-slate-500 leading-snug">Drag a stretch of the original down here.</span>}
+        {height >= SHOW_CAPTION_PX && <span data-calm-extra className="text-[10px] text-slate-500 leading-snug">Drag a stretch of the original down here.</span>}
       </div>
     );
   }
@@ -1239,18 +1239,18 @@ const SpeakerLaneHead: React.FC<{ name: string; lanes: SpeakerLanes; lines: numb
       on ? onClass : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-100 hover:border-slate-500'
     }`;
   return (
-    <div className="px-2 flex flex-col justify-center gap-0.5 border-t border-edge/80 first:border-t-0 min-w-0 overflow-hidden" style={{ height }}>
+    <div className="calm-row px-2 flex flex-col justify-center gap-0.5 border-t border-edge/80 first:border-t-0 min-w-0 overflow-hidden" style={{ height }}>
       <span className="flex items-center gap-1.5 text-[11.5px] text-slate-200 min-w-0">
-        <span className="w-2 h-2 rounded-sm shrink-0" style={{ background: lanes.colors[name] ?? '#818cf8' }} />
-        <span className="truncate" title={name}>
+        <span data-calm-dot className="w-2 h-2 rounded-sm shrink-0" style={{ background: lanes.colors[name] ?? '#818cf8' }} />
+        <span className="truncate" title={`${name}: ${lines} ${lines === 1 ? 'line' : 'lines'}${lanes.captions[name] ? ` · ${lanes.captions[name]}` : ''}`}>
           {name}
         </span>
-        <span className="ml-auto shrink-0 text-[10px] text-slate-500 tabular-nums">
+        <span data-calm-extra className="ml-auto shrink-0 text-[10px] text-slate-500 tabular-nums">
           {lines} {lines === 1 ? 'line' : 'lines'}
         </span>
       </span>
       {lanes.captions[name] && height >= SHOW_CAPTION_PX && (
-        <span className="block text-[10px] text-slate-500 truncate" title={lanes.captions[name]}>
+        <span data-calm-extra className="block text-[10px] text-slate-500 truncate" title={lanes.captions[name]}>
           {lanes.captions[name]}
         </span>
       )}
@@ -1258,6 +1258,7 @@ const SpeakerLaneHead: React.FC<{ name: string; lanes: SpeakerLanes; lines: numb
         <button
           type="button"
           aria-pressed={monitor.muted}
+          data-on={monitor.muted || undefined}
           aria-label={`Mute ${name}`}
           title={`Mute: don't hear ${name}. The file keeps them.${listenNote}`}
           onClick={() => lanes.onMonitor(name, { muted: !monitor.muted })}
@@ -1268,6 +1269,7 @@ const SpeakerLaneHead: React.FC<{ name: string; lanes: SpeakerLanes; lines: numb
         <button
           type="button"
           aria-pressed={monitor.solo}
+          data-on={monitor.solo || undefined}
           aria-label={`Solo ${name}`}
           title={`Solo: hear only what is soloed, speakers and tracks; the original and everything else go quiet. The file keeps everyone.${listenNote}`}
           onClick={() => lanes.onMonitor(name, { solo: !monitor.solo })}
@@ -1293,7 +1295,7 @@ const SpeakerLaneHead: React.FC<{ name: string; lanes: SpeakerLanes; lines: numb
           }}
           className={`flex-1 min-w-0 h-1 accent-indigo-400 cursor-default transition-opacity ${heard ? '' : 'opacity-40'}`}
         />
-        <span className="w-[3.25rem] text-right font-mono text-[10.5px] text-slate-400 tabular-nums">{formatLevel(db)}</span>
+        <span data-calm-hover className="w-[3.25rem] text-right font-mono text-[10.5px] text-slate-400 tabular-nums">{formatLevel(db)}</span>
       </span>}
     </div>
   );
@@ -1337,7 +1339,7 @@ const TrackLaneHead: React.FC<{
     }`;
   return (
     <div
-      className={`px-2 flex flex-col justify-center gap-0.5 ${first ? '' : 'border-t border-edge/80'} min-w-0 overflow-hidden touch-none select-none ${dragging ? 'bg-indigo-500/15 opacity-70' : ''}`}
+      className={`calm-row px-2 flex flex-col justify-center gap-0.5 ${first ? '' : 'border-t border-edge/80'} min-w-0 overflow-hidden touch-none select-none ${dragging ? 'bg-indigo-500/15 opacity-70' : ''}`}
       style={{ height, cursor: dragging ? 'grabbing' : 'grab' }}
       title="Drag up or down to move the track"
       onPointerDown={(e) => {
@@ -1350,7 +1352,7 @@ const TrackLaneHead: React.FC<{
       }}
     >
       <span className="flex items-center gap-1.5 text-[11.5px] text-slate-200 min-w-0">
-        <span className="w-2 h-2 rounded-sm shrink-0" style={{ background: track.color }} />
+        <span data-calm-dot className="w-2 h-2 rounded-sm shrink-0" style={{ background: track.color }} />
         {renaming ? (
           <input
             autoFocus
@@ -1367,12 +1369,12 @@ const TrackLaneHead: React.FC<{
             className="min-w-0 flex-1 h-5 px-1 rounded bg-slate-950 border border-indigo-400 text-[11.5px] text-slate-100 focus:outline-none"
           />
         ) : (
-          <span className="truncate" title={`${track.name}. Double-click to rename.`} onDoubleClick={onStartRename}>
+          <span className="truncate" title={`${track.name}: ${clips} ${clips === 1 ? 'clip' : 'clips'}${caption ? ` · ${caption}` : ''}. Double-click to rename.`} onDoubleClick={onStartRename}>
             {track.name}
           </span>
         )}
         {!renaming && (
-          <span className="ml-auto shrink-0 text-[10px] text-slate-500 tabular-nums">
+          <span data-calm-extra className="ml-auto shrink-0 text-[10px] text-slate-500 tabular-nums">
             {clips} {clips === 1 ? 'clip' : 'clips'}
           </span>
         )}
@@ -1390,7 +1392,7 @@ const TrackLaneHead: React.FC<{
         </button>
       </span>
       {caption && height >= SHOW_CAPTION_PX && (
-        <span className="block text-[10px] text-slate-500 truncate" title={caption}>
+        <span data-calm-extra className="block text-[10px] text-slate-500 truncate" title={caption}>
           {caption}
         </span>
       )}
@@ -1398,6 +1400,7 @@ const TrackLaneHead: React.FC<{
         <button
           type="button"
           aria-pressed={monitor.muted}
+          data-on={monitor.muted || undefined}
           aria-label={`Mute ${track.name}`}
           title={track.videoInsertId ? 'Mute this track in playback and export' : "Mute: don't hear this track here. The Dub + tracks file keeps it."}
           onClick={() => onMonitor({ muted: !monitor.muted })}
@@ -1408,6 +1411,7 @@ const TrackLaneHead: React.FC<{
         <button
           type="button"
           aria-pressed={monitor.solo}
+          data-on={monitor.solo || undefined}
           aria-label={`Solo ${track.name}`}
           title="Solo: hear only what is soloed, tracks and speakers; the dub, the original and everything else go quiet. The Dub + tracks file keeps every track."
           onClick={() => onMonitor({ solo: !monitor.solo })}
@@ -1433,7 +1437,7 @@ const TrackLaneHead: React.FC<{
           }}
           className={`flex-1 min-w-0 h-1 accent-indigo-400 cursor-default transition-opacity ${heard ? '' : 'opacity-40'}`}
         />
-        <span className="w-[3.25rem] text-right font-mono text-[10.5px] text-slate-400 tabular-nums">{formatLevel(db)}</span>
+        <span data-calm-hover className="w-[3.25rem] text-right font-mono text-[10.5px] text-slate-400 tabular-nums">{formatLevel(db)}</span>
       </span>}
     </div>
   );
@@ -1465,6 +1469,8 @@ export interface ExtraLane {
   fileDrop?: 'video';
   /** The video track (2 = V2, …) a file dropped on this lane goes on. */
   videoTrack?: number;
+  /** A right-click on its header: the track's menu (add tracks, move, delete). */
+  onHeadMenu?: (e: React.MouseEvent) => void;
   /** Video edit can toggle this lane from View. Other extra lanes are always shown. */
   visibility?: { label: string; shownByDefault: boolean };
   /** Lanes side by side with the same group fold into one row (two or more of them shown). */
@@ -1474,11 +1480,20 @@ export interface ExtraLane {
   color?: string;
   /** A click on one of `bars` in the folded row (one with an `id`) opens the group and picks that clip. */
   onPickBar?: (id: string) => void;
+  /** What it holds, for Video edit's Tracks shown: a kind not picked folds into one row. */
+  kind?: LaneKind;
 }
+
+/** Video edit's kinds of lanes, top to bottom, and the sound under the bar. */
+export type LaneKind = 'captions' | 'text' | 'video';
+/** Which tracks Video edit's timeline shows: all, or only one kind. */
+export type TrackView = 'all' | LaneKind | 'audio';
 
 /** A folded group's row, and an open group's header row, in px. */
 const GROUP_FOLDED_PX = 28;
 const GROUP_OPEN_PX = 20;
+/** Video edit: how tall the video tracks' pane is, over the audio's (px). */
+const VIDEO_PANE_KEY = 'dhvani.videoEdit.videoPane';
 /** The dub's group in Video edit: the Original, its sync links, the speakers' lanes. */
 const DUB_GROUP = 'dub';
 
@@ -1544,6 +1559,8 @@ export const SyncEditTimeline: React.FC<{
   transport?: React.ReactNode;
   /** What the title says; "Edit timing" when left out. */
   title?: string;
+  /** Video edit: which tracks show open (the page picks one; the dropdown changes it). */
+  trackView?: { value: TrackView; onChange: (view: TrackView) => void };
 }> = ({
   bank,
   bankBlob,
@@ -1580,6 +1597,7 @@ export const SyncEditTimeline: React.FC<{
   extraTools,
   transport,
   title = 'Edit timing',
+  trackView,
 }) => {
   const [showHelp, setShowHelp] = useState(false);
   const compactVideo = extraLanes !== undefined;
@@ -1596,14 +1614,8 @@ export const SyncEditTimeline: React.FC<{
     const saved = timelineView[key];
     return typeof saved === 'boolean' ? saved : shownByDefault;
   };
-  const viewOptions: { key: string; label: string; shownByDefault?: boolean }[] = [
-    ...(extraLanes ?? []).flatMap((lane) => lane.visibility ? [{ key: lane.key, ...lane.visibility }] : []),
-    { key: 'syncLinks', label: 'Sync links' },
-    ...(speakerLanes ? [{ key: 'speakerOverview', label: 'Speaker overview' }] : []),
-    { key: 'script', label: 'Script' },
-    { key: 'clipDetails', label: 'Clip details' },
-  ];
-  const visibleExtraLanes = extraLanes?.filter(({ key, visibility }) => !visibility || isShown(key, visibility.shownByDefault));
+  // Video edit has no lane checkboxes: video and captions always, texts and looks when there is one, or when their kind is picked.
+  const visibleExtraLanes = extraLanes?.filter(({ key, visibility, kind }) => !visibility || (compactVideo ? visibility.shownByDefault || (Boolean(kind) && trackView?.value === kind) : isShown(key, visibility.shownByDefault)));
   /** Video edit's navigator: each lane with clips as a thin row of its colour (top track first). */
   const navRows = (visibleExtraLanes ?? [])
     .filter((lane) => (lane.bars?.length ?? 0) > 0)
@@ -1614,23 +1626,41 @@ export const SyncEditTimeline: React.FC<{
    * lanes (T1, Person, T2) and the dub (the Original, its links and the
    * speakers' lanes). Folded until opened; kept with the view.
    */
-  const isFolded = (id: string) => compactVideo && isShown(`fold:${id}`, true);
-  const setFolded = (ids: string[], folded: boolean) => setTimelineView((previous) => ({ ...previous, ...Object.fromEntries(ids.map((id) => [`fold:${id}`, folded])) }));
+  // With Tracks shown, only the kind picked is on the timeline (All: every one); its groups start open.
+  const tv = compactVideo ? trackView : undefined;
+  const kindOpen = (kind: LaneKind | 'audio') => !tv || tv.value === 'all' || tv.value === kind;
+  const foldKey = tv ? 'vfold' : 'fold';
+  const isFolded = (id: string) => compactVideo && isShown(`${foldKey}:${id}`, !tv);
+  /** Picks a view; the groups a hand folded open again with it. */
+  const pickView = (next: TrackView) => {
+    if (!tv) return;
+    setTimelineView((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => !key.startsWith('vfold:'))));
+    tv.onChange(next);
+  };
+  const setFolded = (ids: string[], folded: boolean) =>
+    setTimelineView((previous) => ({ ...previous, ...Object.fromEntries(ids.map((id) => [`${foldKey}:${id}`, folded])) }));
+  /** Video edit with another kind picked: the sound is off the timeline (still playing, still mounted). */
+  const audioHidden = Boolean(tv) && !kindOpen('audio');
   const dubFolded = isFolded(DUB_GROUP);
   type ExtraItem = { lane: ExtraLane } | { group: string; label: string; lanes: ExtraLane[] };
   const extraItems: ExtraItem[] = [];
   for (const lane of visibleExtraLanes ?? []) {
+    if (tv && lane.kind && !kindOpen(lane.kind)) continue;
     const last = extraItems[extraItems.length - 1];
-    if (lane.group && last && 'group' in last && last.group === lane.group.id) last.lanes.push(lane);
-    else extraItems.push(lane.group ? { group: lane.group.id, label: lane.group.label, lanes: [lane] } : { lane });
+    const group = lane.group;
+    if (group && last && 'group' in last && last.group === group.id) last.lanes.push(lane);
+    else extraItems.push(group ? { group: group.id, label: group.label, lanes: [lane] } : { lane });
   }
   // A group of one is just its lane.
   const laneItems = extraItems.flatMap((item): ExtraItem[] => ('group' in item && item.lanes.length < 2 ? item.lanes.map((lane) => ({ lane })) : [item]));
-  const groupIds = [...laneItems.flatMap((item) => ('group' in item ? [item.group] : [])), ...(compactVideo ? [DUB_GROUP] : [])];
-  const showSyncLinks = !compactVideo || isShown('syncLinks');
-  const showSpeakerOverview = Boolean(speakerLanes) && (!compactVideo || isShown('speakerOverview'));
-  const showScript = !compactVideo || isShown('script');
-  const showClipDetails = !compactVideo || isShown('clipDetails');
+  const groupIds = [...laneItems.flatMap((item) => ('group' in item ? [item.group] : [])), ...(compactVideo && !audioHidden ? [DUB_GROUP] : [])];
+  /** Audio picked: no picture lanes, the ruler alone over the sound. */
+  const videoEmpty = laneItems.length === 0;
+  // The Dub page's rows; Video edit leaves them out.
+  const showSyncLinks = !compactVideo;
+  const showSpeakerOverview = Boolean(speakerLanes) && !compactVideo;
+  const showScript = !compactVideo;
+  const showClipDetails = !compactVideo;
   const rate = bank.sampleRate;
   const committed = useMemo(() => edits ?? {}, [edits]);
   const [draft, setDraft] = useState<SyncEdits | null>(null);
@@ -1826,6 +1856,61 @@ export const SyncEditTimeline: React.FC<{
   }, [draft, mediaEnd]);
   const viewEnd = compactVideo && draft ? settledMediaEnd.current : mediaEnd;
   const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: true, endGutter: compactVideo ? VIDEO_END_GUTTER : 0 });
+  // Video edit: the video tracks' share of the lanes, in px (null: as tall as they are, up to 55 %), kept on this computer.
+  const splitBoxRef = useRef<HTMLDivElement>(null);
+  const videoPaneRef = useRef<HTMLDivElement>(null);
+  const audioLanesRef = useRef<HTMLDivElement>(null);
+  const [videoPane, setVideoPane] = useState<number | null>(() => {
+    try {
+      const n = Number(localStorage.getItem(VIDEO_PANE_KEY));
+      return Number.isFinite(n) && n > 0 ? n : null;
+    } catch {
+      return null;
+    }
+  });
+  const keepVideoPane = (px: number | null) => {
+    setVideoPane(px);
+    try {
+      if (px === null) localStorage.removeItem(VIDEO_PANE_KEY);
+      else localStorage.setItem(VIDEO_PANE_KEY, String(Math.round(px)));
+    } catch {
+      // Kept for this window only.
+    }
+  };
+  const startPaneDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const pane = videoPaneRef.current;
+    const box = splitBoxRef.current;
+    if (!pane || !box) return;
+    e.preventDefault();
+    const from = { y: e.clientY, h: pane.getBoundingClientRect().height };
+    const room = box.getBoundingClientRect().height;
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    let last = from.h;
+    const move = (ev: PointerEvent) => {
+      last = Math.max(24, Math.min(room - 48, from.h + ev.clientY - from.y));
+      setVideoPane(last);
+    };
+    const up = () => {
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
+      keepVideoPane(last);
+    };
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', up);
+    target.addEventListener('pointercancel', up);
+  };
+  // The sound's lanes zoom and scroll time under the wheel as the video's do.
+  useEffect(() => {
+    const el = audioLanesRef.current;
+    if (!el || !compactVideo) return;
+    const listener = (e: WheelEvent) => zoom.onLanesWheel(e);
+    el.addEventListener('wheel', listener, { passive: false });
+    return () => el.removeEventListener('wheel', listener);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compactVideo]);
   const { windowStart, windowSeconds, scrollEnd, ahead } = zoom;
   const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
   const playheadRef = useWindowPlayheads({
@@ -4328,6 +4413,10 @@ export const SyncEditTimeline: React.FC<{
     </>
   );
   /** The zoom buttons, at the top right of the page. */
+  /** The sound under the bar: the Original, each speaker's lane and every track of outside audio. */
+  const audioTrackCount = 1 + baseLanes.length + tracks.length;
+  /** The names column: narrower in Video edit, where the heads keep to one line. */
+  const headCols = renderTrackHead || laneNames.length > 1 ? (compactVideo ? 'grid-cols-[9.5rem_minmax(0,1fr)]' : 'grid-cols-[12.5rem_minmax(0,1fr)]') : 'grid-cols-[5.5rem_minmax(0,1fr)]';
   /** A group's header in the names column: click to open or fold it. */
   const groupHead = (id: string, label: string, count: number, color: string) => {
     const open = !isFolded(id);
@@ -4338,13 +4427,28 @@ export const SyncEditTimeline: React.FC<{
         onClick={() => setFolded([id], open)}
         aria-expanded={open}
         title={open ? `Fold ${label} into one row` : `Open ${label}: ${count} lanes`}
-        className="w-full shrink-0 px-2 flex items-center gap-1.5 border-b border-edge bg-slate-950/70 hover:bg-slate-800/60 text-left text-[11px] font-semibold text-slate-200 cursor-default"
+        className={
+          compactVideo
+            ? 'relative w-full shrink-0 pl-2 pr-1.5 flex items-center gap-1 border-b border-edge bg-slate-900/30 hover:bg-slate-800/50 text-left text-[10.5px] text-slate-500 cursor-default'
+            : 'w-full shrink-0 px-2 flex items-center gap-1.5 border-b border-edge bg-slate-950/70 hover:bg-slate-800/60 text-left text-[11px] font-semibold text-slate-200 cursor-default'
+        }
         style={{ height: open ? GROUP_OPEN_PX : GROUP_FOLDED_PX }}
       >
         <ChevronDown className={`w-3 h-3 shrink-0 text-slate-500 transition-transform ${open ? '' : '-rotate-90'}`} />
-        <span className="w-2 h-2 shrink-0 rounded-sm" style={{ backgroundColor: color }} />
-        <span className="truncate">{label}</span>
-        <span className="shrink-0 rounded bg-slate-800 px-1 font-mono text-[10px] font-normal text-slate-400">{count}</span>
+        {compactVideo ? (
+          <>
+            {/* Folded, its colour stands at the edge as a lane's does */}
+            {!open && <span aria-hidden="true" className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r" style={{ backgroundColor: color }} />}
+            <span className="truncate font-medium text-slate-400">{label}</span>
+            <span className="shrink-0 tabular-nums">· {count}</span>
+          </>
+        ) : (
+          <>
+            <span className="w-2 h-2 shrink-0 rounded-sm" style={{ backgroundColor: color }} />
+            <span className="truncate">{label}</span>
+            <span className="shrink-0 rounded bg-slate-800 px-1 font-mono text-[10px] font-normal text-slate-400">{count}</span>
+          </>
+        )}
       </button>
     );
   };
@@ -4395,13 +4499,21 @@ export const SyncEditTimeline: React.FC<{
         .map((chunk) => ({ start: chunk.part.start, end: chunk.part.start + partLength(chunk.part), color: withAlpha(laneHue(chunk), chunk.part.muted || silencedLanes.has(chunk.lane) ? 0.25 : 0.8) }))
     );
   const extraHead = (lane: ExtraLane, inGroup = false) => (
-    <div key={lane.key} data-video-drop={lane.fileDrop} data-video-track={lane.videoTrack} className={`${inGroup ? 'pl-5 pr-2' : 'px-2'} flex items-center gap-1.5 overflow-hidden border-b border-edge`} style={{ height: lane.height }}>
+    <div
+      key={lane.key}
+      data-video-drop={lane.fileDrop}
+      data-video-track={lane.videoTrack}
+      className={`calm-row ${compactVideo ? 'pl-3 pr-1.5 text-[11.5px] text-slate-300' : inGroup ? 'pl-5 pr-2' : 'px-2'} flex items-center gap-1.5 overflow-hidden border-b border-edge`}
+      style={{ height: lane.height }}
+      onContextMenu={lane.onHeadMenu}
+    >
+      {compactVideo && <span aria-hidden="true" className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r" style={{ backgroundColor: lane.color ?? '#a78bfa' }} />}
       {lane.head}
     </div>
   );
 
   const zoomGroup = (
-    <div className="flex items-center gap-0.5 rounded-xl border border-edge bg-slate-950 p-0.5" role="group" aria-label="Zoom">
+    <div className={compactVideo ? 'flex items-center gap-0.5' : 'flex items-center gap-0.5 rounded-xl border border-edge bg-slate-950 p-0.5'} role="group" aria-label="Zoom">
       <button type="button" onClick={() => zoom.zoomBy(2)} disabled={!zoom.zoomed} title="Zoom out (−)" aria-label="Zoom out" className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default">
         <ZoomOut className="w-4 h-4" />
       </button>
@@ -4412,9 +4524,9 @@ export const SyncEditTimeline: React.FC<{
       <button type="button" onClick={zoom.fitAll} disabled={!zoom.zoomed} title="Fit: whole track (Shift + Z; again to zoom back)" aria-label="Fit" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default`}>
         <Maximize2 className="w-3.5 h-3.5" />{compactVideo ? null : ' Fit'}
       </button>
-      <button type="button" onClick={zoomToPicked} disabled={!current && group.length === 0} title="Zoom to the picked line" aria-label="Zoom to the picked line" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default`}>
+      {!compactVideo && <button type="button" onClick={zoomToPicked} disabled={!current && group.length === 0} title="Zoom to the picked line" aria-label="Zoom to the picked line" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default`}>
         <ScanSearch className="w-3.5 h-3.5" />{compactVideo ? null : ' Line'}
-      </button>
+      </button>}
     </div>
   );
   const entries = menu && current ? menuEntries() : [];
@@ -4646,7 +4758,8 @@ export const SyncEditTimeline: React.FC<{
       {/* One row: the title, the lines out of sync to step through, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover. */}
       <div className="relative z-30 flex shrink-0 flex-wrap items-center gap-2">
         {transport ? <h3 className="sr-only">{title}</h3> : <h3 className="text-[13.5px] font-semibold text-slate-100 mr-1">{title}</h3>}
-        {problems.length > 0 ? (
+        {/* Video edit leaves out the sync count: it is about pictures, the Dub page steps through the lines */}
+        {compactVideo ? null : problems.length > 0 ? (
           <span
             role="group"
             aria-label="Lines out of sync"
@@ -4672,15 +4785,14 @@ export const SyncEditTimeline: React.FC<{
             <Check className="w-3.5 h-3.5" />{compactVideo ? null : ` ${lineCount === 1 ? 'In sync' : `All ${lineCount} in sync`}`}
           </span>
         )}
-        {dubOverlaps.length > 0 && (
+        {!compactVideo && dubOverlaps.length > 0 && (
           <span className="text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 whitespace-nowrap" title="Lines playing over each other, marked red on the lane. Both are heard there.">
             {dubOverlaps.length} overlap{dubOverlaps.length === 1 ? '' : 's'}
           </span>
         )}
-        <span aria-hidden="true" className="w-px h-5 bg-slate-700 mx-1" />
+        {!compactVideo && <span aria-hidden="true" className="w-px h-5 bg-slate-700 mx-1" />}
         {/* Only what is used all the time: Blade (B) is a key, Redo is in History, the picked line's actions are on its own row. */}
-        <div className="flex items-center gap-0.5 rounded-xl border border-edge bg-slate-950 p-0.5" role={compactVideo ? 'group' : undefined} aria-label={compactVideo ? 'Edit' : undefined}>
-          {compactVideo && <span aria-hidden="true" className="pl-1.5 pr-1 text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">Edit</span>}
+        <div className={compactVideo ? 'flex items-center gap-0.5' : 'flex items-center gap-0.5 rounded-xl border border-edge bg-slate-950 p-0.5'} role={compactVideo ? 'group' : undefined} aria-label={compactVideo ? 'Edit' : undefined}>
           <ToolButton label="Snap" shortcut="N" hint="Edges snap to the original's lines, other lines and the playhead, and a moved line stops at the next one instead of playing over it." pressed={snap} onClick={() => setSnap((v) => !v)}>
             <Magnet className="w-4 h-4" />
           </ToolButton>
@@ -4694,13 +4806,14 @@ export const SyncEditTimeline: React.FC<{
             <ArrowRightToLine className="w-4 h-4" />
           </ToolButton>
           {extraTools}
-          {onMarkersChange && (
+          {onMarkersChange && !compactVideo && (
             <ToolButton label="Marker" shortcut="Shift + M" hint="Puts a marker with a note at the playhead, for you to come back to. Right-click the ruler to put one there. It doesn't change the dub." pressed={false} onClick={() => addMarker()}>
               <Flag className="w-4 h-4" />
             </ToolButton>
           )}
         </div>
-        <div className="flex items-center gap-0.5 rounded-xl border border-edge bg-slate-950 p-0.5" role="group" aria-label="Undo and history">
+        {compactVideo && <span aria-hidden="true" className="w-px h-4 bg-slate-700/80 mx-0.5" />}
+        <div className={compactVideo ? 'flex items-center gap-0.5' : 'flex items-center gap-0.5 rounded-xl border border-edge bg-slate-950 p-0.5'} role="group" aria-label="Undo and history">
           <button type="button" onClick={act.undo} disabled={undoAt === 0} title={projectHistory?.labels.undo ? `Undo: ${projectHistory.labels.undo} (Ctrl + Z)` : 'Undo (Ctrl + Z)'} aria-label="Undo" className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default">
             <Undo2 className="w-4 h-4" />
           </button>
@@ -4763,9 +4876,25 @@ export const SyncEditTimeline: React.FC<{
         <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {compactVideo && (
             // View: how the lanes look, never what they hold.
-            <span role="group" aria-label="View" className="flex items-center gap-1 rounded-xl border border-edge bg-slate-950 p-0.5">
-              <span aria-hidden="true" className="pl-1.5 pr-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">View</span>
-              {(() => {
+            <span role="group" aria-label="View" className="flex items-center gap-0.5">
+              {tv ? (() => {
+                // Tracks shown: everything, or one kind open and the rest in a row each.
+                const count = (kind: LaneKind) => (visibleExtraLanes ?? []).filter((lane) => lane.kind === kind).length;
+                const all = (visibleExtraLanes ?? []).length + audioTrackCount;
+                const options = [
+                  { value: 'all', label: 'All tracks', hint: String(all), description: 'Every track on the timeline' },
+                  { value: 'captions', label: 'Captions', hint: String(count('captions')), description: 'Only the captions on the timeline' },
+                  { value: 'text', label: 'Text', hint: String(count('text')), description: 'Only the text lanes: T1, the person, T2' },
+                  { value: 'video', label: 'Video', hint: String(count('video')), description: 'Only the video tracks and looks' },
+                  { value: 'audio', label: 'Audio', hint: String(audioTrackCount), description: 'Only the dub and the sound tracks' },
+                ];
+                return (
+                  <>
+                    <Select value={tv.value} onChange={(v) => pickView(v as TrackView)} options={options} ariaLabel="Tracks shown" title="Tracks on the timeline: each page picks its own; change it here" size="sm" searchable={false} className="w-[118px]" menuWidth={300} />
+                    <span aria-hidden="true" className="w-px h-4 bg-slate-700/80 mx-1" />
+                  </>
+                );
+              })() : (() => {
                 const anyOpen = groupIds.some((id) => !isFolded(id));
                 return (
                   <button
@@ -4785,56 +4914,39 @@ export const SyncEditTimeline: React.FC<{
           {!compactVideo && zoomGroup}
           {compactVideo && (
             <>
-              <TimelineDisclosure label="Whole dub: split at pauses, tighten" iconOnly icon={<AudioLines className="w-4 h-4" />}>
+              <span aria-hidden="true" className="w-px h-4 bg-slate-700/80 mx-1" />
+              <TimelineDisclosure label="More: whole dub, shortcuts, reset" iconOnly icon={<MoreHorizontal className="w-4 h-4" />}>
                 {(close) => (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => { close(); void openPauses('keep', true); }}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default"
-                    >
-                      <ScissorsLineDashed className="w-3.5 h-3.5 text-slate-400" /> Split at pauses
-                      {!current && <kbd className="ml-auto text-[10px] text-slate-400">D</kbd>}
+                    <div className="px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Whole dub</div>
+                    <button type="button" onClick={() => { close(); void openPauses('keep', true); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent cursor-default">
+                      <ScissorsLineDashed className="w-3.5 h-3.5 text-slate-400" /> <span className="flex-1">Split at pauses</span>
+                      {!current && <kbd className="text-[10px] text-slate-400">D</kbd>}
+                    </button>
+                    <button type="button" onClick={() => { close(); void openPauses('remove', true); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent cursor-default">
+                      <FoldHorizontal className="w-3.5 h-3.5 text-slate-400" /> <span className="flex-1">Tighten</span>
+                      {!current && <kbd className="text-[10px] text-slate-400">Q</kbd>}
+                    </button>
+                    <div aria-hidden="true" className="my-1 border-t border-edge" />
+                    <button type="button" onClick={() => { close(); setShowHelp(true); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent cursor-default">
+                      <CircleHelp className="w-3.5 h-3.5 text-slate-400" /> <span className="flex-1">Shortcuts</span>
+                      <kbd className="text-[10px] text-slate-400">?</kbd>
                     </button>
                     <button
                       type="button"
-                      onClick={() => { close(); void openPauses('remove', true); }}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default"
+                      onClick={() => { close(); act.resetAll(); }}
+                      disabled={!hasEdits(committed)}
+                      title={editedCount > 0 ? `${editedCount} line${editedCount === 1 ? '' : 's'} edited by hand: back to how Sync placed them. Undo brings them back` : 'Nothing edited by hand yet'}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-rose-300 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent cursor-default"
                     >
-                      <FoldHorizontal className="w-3.5 h-3.5 text-slate-400" /> Tighten
-                      {!current && <kbd className="ml-auto text-[10px] text-slate-400">Q</kbd>}
+                      <RotateCcw className="w-3.5 h-3.5" /> <span className="flex-1">Reset all timing edits</span>
                     </button>
-                  </>
-                )}
-              </TimelineDisclosure>
-              <TimelineDisclosure label="View: lanes to show" iconOnly icon={<SlidersHorizontal className="w-4 h-4" />}>
-                {() => (
-                  <>
-                    {viewOptions.map(({ key, label, shownByDefault }) => (
-                      <label key={key} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-slate-200 hover:bg-slate-800 cursor-default">
-                        <input
-                          type="checkbox"
-                          className="accent-indigo-500"
-                          checked={isShown(key, shownByDefault)}
-                          onChange={(e) => {
-                            const checked = e.currentTarget.checked;
-                            setTimelineView((previous) => ({ ...previous, [key]: checked }));
-                          }}
-                        />
-                        {label}
-                      </label>
-                    ))}
-                    {speakerLanes && !showSpeakerOverview && renderTrackHead && (
-                      <div className="mt-1 border-t border-edge px-2 pt-2 pb-1">
-                        {renderTrackHead('synth', 'All speakers', 'bg-indigo-400')}
-                      </div>
-                    )}
                   </>
                 )}
               </TimelineDisclosure>
             </>
           )}
-          <button
+          {!compactVideo && <button
             type="button"
             onClick={() => setShowHelp(true)}
             title="Shortcuts, and how editing works (?)"
@@ -4843,8 +4955,8 @@ export const SyncEditTimeline: React.FC<{
             className="h-9 w-9 rounded-xl border border-edge bg-slate-950 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 cursor-default"
           >
             <CircleHelp className="w-4 h-4" />
-          </button>
-          <span aria-hidden="true" className="w-px h-5 bg-slate-700 mx-0.5" />
+          </button>}
+          {!compactVideo && <span aria-hidden="true" className="w-px h-5 bg-slate-700 mx-0.5" />}
           <span className="flex items-center gap-2.5">
           <span aria-live="polite" className="flex items-center gap-1.5 text-[11.5px] text-slate-400 whitespace-nowrap">
             {status.state === 'pending' || status.state === 'rendering' ? (
@@ -4859,13 +4971,13 @@ export const SyncEditTimeline: React.FC<{
                   Try again
                 </button>
               </span>
-            ) : (
+            ) : compactVideo ? null : (
               <span className="flex items-center gap-1.5" title="Saved: the audio is up to date with your edits">
                 <Check className="w-3.5 h-3.5 text-emerald-400" />{compactVideo ? <span className="sr-only">Saved</span> : ' Saved'}
               </span>
             )}
           </span>
-          <button
+          {!compactVideo && <button
             type="button"
             onClick={act.resetAll}
             disabled={!hasEdits(committed)}
@@ -4874,10 +4986,10 @@ export const SyncEditTimeline: React.FC<{
             className="h-8 w-8 rounded-lg border border-slate-700 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent cursor-default"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-          <button type="button" onClick={onClose} title="Done" aria-label="Done" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-3'} rounded-lg bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white cursor-default flex items-center gap-1.5`}>
+          </button>}
+          {!compactVideo && <button type="button" onClick={onClose} title="Done" aria-label="Done" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-3'} rounded-lg bg-indigo-500 hover:bg-indigo-400 text-xs font-semibold text-white cursor-default flex items-center gap-1.5`}>
             <Check className="w-3.5 h-3.5" />{compactVideo ? null : ' Done'}
-          </button>
+          </button>}
           </span>
         </span>
       </div>
@@ -4905,29 +5017,11 @@ export const SyncEditTimeline: React.FC<{
           {heightTip.text}
         </span>
       )}
-      {/* Video edit: the whole video along the top, every track's clips, and the stretch on screen (drag it) */}
-      {compactVideo && (
-        <div className={`grid ${renderTrackHead || laneNames.length > 1 ? 'grid-cols-[12.5rem_minmax(0,1fr)]' : 'grid-cols-[5.5rem_minmax(0,1fr)]'} -mb-1.5`}>
-          <div className="px-2 flex items-center text-[10.5px] text-slate-500">Whole video</div>
-          <div className="px-1" style={{ height: Math.max(14, 7 + navRows.length * 3) }}>
-            <Overview
-              total={scrollEnd}
-              chunks={chunks}
-              statusOf={statusColor}
-              windowStart={zoom.viewStart()}
-              windowSeconds={windowSeconds}
-              currentTime={currentTime}
-              onScroll={(start) => zoom.scrollTo(start)}
-              rows={navRows}
-              label="Whole video"
-            />
-          </div>
-        </div>
-      )}
-      {/* The lanes */}
-      <div className={`grid ${renderTrackHead || laneNames.length > 1 ? 'grid-cols-[12.5rem_minmax(0,1fr)]' : 'grid-cols-[5.5rem_minmax(0,1fr)]'} rounded-xl border border-edge bg-slate-900/50 ${compactVideo ? 'min-h-24 overflow-x-hidden overflow-y-auto custom-scrollbar' : 'overflow-hidden'}`}>
-        <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge">
-          <div className="h-6 px-2 flex items-center font-mono text-[11px] font-semibold text-slate-200 tabular-nums border-b border-edge">{formatTime(currentTime)}</div>
+      {/* The lanes. Video edit stacks its video tracks over its sound with a bar between them, as Resolve does: each scrolls on its own, drag the bar to share the room */}
+      {(() => {
+        const timeCell = <div className={`h-6 px-2 ${compactVideo ? 'sticky top-0 z-30 bg-[#0e0f12]' : ''} flex items-center font-mono text-[11px] font-semibold text-slate-200 tabular-nums border-b border-edge`}>{formatTime(currentTime)}</div>;
+        const videoHeads = (
+          <>
           {laneItems.map((item) =>
             'lane' in item ? (
               extraHead(item.lane)
@@ -4938,28 +5032,32 @@ export const SyncEditTimeline: React.FC<{
               </React.Fragment>
             )
           )}
+          </>
+        );
+        const audioHeads = (
+          <>
           {trackHeadRow('top', topTracks)}
           {compactVideo && groupHead(DUB_GROUP, `${targetLanguage} dub`, baseLanes.length + 1, '#818cf8')}
           {!dubFolded && <div className="relative border-b border-edge" style={{ height: sourceHeight }}>
             {renderTrackHead ? (
-              <div className="h-full px-2 flex items-center overflow-hidden">
+              <div className="calm-row h-full px-2 flex items-center overflow-hidden">
                 {renderTrackHead('source', 'Original', 'bg-cyan-400', <Lock className="w-3 h-3 text-slate-600" aria-label="Locked" />)}
               </div>
             ) : (
-              <div className="h-full px-2 flex items-center gap-1.5 overflow-hidden">
-                <span className="w-2 h-2 rounded-sm bg-cyan-400" /> Original <Lock className="w-3 h-3 text-slate-600 ml-auto" aria-label="Locked" />
+              <div className="calm-row h-full px-2 flex items-center gap-1.5 overflow-hidden">
+                <span data-calm-dot className="w-2 h-2 rounded-sm bg-cyan-400" /> Original <Lock className="w-3 h-3 text-slate-600 ml-auto" aria-label="Locked" />
               </div>
             )}
             {heightGrip(SOURCE_ROW_KEY, sourceHeight)}
           </div>}
           {showSyncLinks && !dubFolded && <div className="h-6 px-2 flex items-center text-[10.5px] text-slate-500 border-b border-edge">Sync links</div>}
           {showSpeakerOverview && !dubFolded && (
-            <div className="h-14 px-2 flex items-center border-b border-edge">
+            <div className="calm-row h-14 px-2 flex items-center border-b border-edge">
               {renderTrackHead ? (
                 renderTrackHead('synth', 'All speakers', 'bg-indigo-400')
               ) : (
                 <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-sm bg-indigo-400" /> All speakers
+                  <span data-calm-dot className="w-2 h-2 rounded-sm bg-indigo-400" /> All speakers
                 </span>
               )}
             </div>
@@ -4985,7 +5083,7 @@ export const SyncEditTimeline: React.FC<{
             </div>
           ) : renderTrackHead ? (
             <div
-              className="px-2 flex items-center overflow-hidden"
+              className="calm-row px-2 flex items-center overflow-hidden"
               style={{ height: laneHeights[laneIndex.get('') ?? 0] }}
               onContextMenu={audio ? (e) => (e.preventDefault(), setTrackMenu({ x: e.clientX, y: e.clientY, track: null })) : undefined}
             >
@@ -4993,11 +5091,11 @@ export const SyncEditTimeline: React.FC<{
             </div>
           ) : (
             <div
-              className="px-2 flex items-center gap-1.5 overflow-hidden"
+              className="calm-row px-2 flex items-center gap-1.5 overflow-hidden"
               style={{ height: laneHeights[laneIndex.get('') ?? 0] }}
               onContextMenu={audio ? (e) => (e.preventDefault(), setTrackMenu({ x: e.clientX, y: e.clientY, track: null })) : undefined}
             >
-              <span className="w-2 h-2 rounded-sm bg-indigo-400" /> <span className="truncate">{targetLanguage} dub</span>
+              <span data-calm-dot className="w-2 h-2 rounded-sm bg-indigo-400" /> <span className="truncate">{targetLanguage} dub</span>
             </div>
           )}
           {/* Tracks of outside audio under the dub */}
@@ -5005,16 +5103,11 @@ export const SyncEditTimeline: React.FC<{
           {laneGrips('main')}
           </div>
           {showScript && <div className="h-6 px-2 flex items-center text-[10.5px] text-slate-500 border-b border-edge">Script</div>}
-        </div>
-
-        <div
-          ref={zoom.lanesRef}
-          className="relative min-w-0 select-none"
-          style={{ overflowX: 'clip' }}
-          onWheel={wheelScroll(windowSeconds, (s) => zoom.scrollTo(zoom.viewStart() + s))}
-        >
+          </>
+        );
+        const ruler = (
           <div
-            className="relative z-20 h-6 px-0 border-b border-edge bg-slate-950/40"
+            className={`${compactVideo ? 'sticky top-0 z-30 bg-[#0e0f12]' : 'relative z-20 bg-slate-950/40'} h-6 px-0 border-b border-edge`}
             onContextMenu={onMarkersChange ? (e) => (e.preventDefault(), addMarker(clamp(timeAt(e.clientX), 0, total))) : undefined}
             title={onMarkersChange ? 'Click to move the playhead · right-click to put a marker here' : undefined}
           >
@@ -5035,10 +5128,14 @@ export const SyncEditTimeline: React.FC<{
               </div>
             )}
           </div>
+        );
+        const markerLines = () => (
           <div ref={zoom.strip} className="absolute inset-0 z-10 pointer-events-none">
             <MarkerLines markers={markers} windowStart={windowStart} windowSeconds={windowSeconds} ahead={ahead} />
           </div>
-
+        );
+        const videoRows = (
+          <>
           {/* Lanes given from outside (Video edit: the video, the captions), on this clock; a group folds into one row */}
           {laneItems.flatMap((item): ({ strip: { group: string; label: string; lanes: ExtraLane[] } } | { row: ExtraLane })[] =>
             'lane' in item ? [{ row: item.lane }] : [{ strip: item }, ...(isFolded(item.group) ? [] : item.lanes.map((row) => ({ row })))]
@@ -5057,7 +5154,10 @@ export const SyncEditTimeline: React.FC<{
               </div>
             </div>
           ))(entry.row))}
-
+          </>
+        );
+        const audioRows = (
+          <>
           {/* Tracks above the Original */}
           {laneRow('top')}
 
@@ -5188,14 +5288,14 @@ export const SyncEditTimeline: React.FC<{
             <div ref={zoom.strip} className="absolute inset-0 z-20 pointer-events-none">
               <span
                 aria-hidden="true"
-                className="absolute top-6 bottom-0 w-px"
+                className={`absolute ${compactVideo ? 'top-0' : 'top-6'} bottom-0 w-px`}
                 style={{ left: `${pct(fadeGuide.at)}%`, background: `linear-gradient(${fadeGuide.color}, ${withAlpha(fadeGuide.color, 0.15)})`, boxShadow: `0 0 6px ${fadeGuide.color}` }}
               />
             </div>
           )}
           {snapLine !== null && (
             <div ref={zoom.strip} className="absolute inset-0 z-20 pointer-events-none">
-              <span aria-hidden="true" className="absolute top-6 bottom-0 border-l border-dashed border-amber-300" style={{ left: `${pct(snapLine)}%` }} />
+              <span aria-hidden="true" className={`absolute ${compactVideo ? 'top-0' : 'top-6'} bottom-0 border-l border-dashed border-amber-300`} style={{ left: `${pct(snapLine)}%` }} />
             </div>
           )}
           {/* Files dragged over the timeline: where they go, said in a line, and the room for a new track under the lanes */}
@@ -5231,10 +5331,29 @@ export const SyncEditTimeline: React.FC<{
               </span>
             </>
           )}
-          <Playhead ref={playheadRef(0)} cap className="z-[25]" />
-        </div>
-
-        {/* Along the foot of the lanes, where a scrollbar sits: the whole dub, and the stretch of it on screen (Video edit has it on top) */}
+          </>
+        );
+        if (!compactVideo) {
+          return (
+            <div className={`grid ${headCols} rounded-xl border border-edge bg-slate-900/50 overflow-hidden`}>
+              <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge">
+                {timeCell}
+                {videoHeads}
+                {audioHeads}
+              </div>
+        <div
+          ref={zoom.lanesRef}
+          className="relative min-w-0 select-none"
+          style={{ overflowX: 'clip' }}
+          onWheel={wheelScroll(windowSeconds, (s) => zoom.scrollTo(zoom.viewStart() + s))}
+        >
+                {ruler}
+                {markerLines()}
+                {videoRows}
+                {audioRows}
+                <Playhead ref={playheadRef(0)} cap className="z-[25]" />
+              </div>
+        {/* Along the foot of the lanes, where a scrollbar sits: the whole dub, and the stretch of it on screen (Video edit has its own just under the lanes) */}
         {!compactVideo && <div className="h-5 px-2 flex items-center border-t border-r border-edge text-[10.5px] text-slate-500">Whole dub</div>}
         {!compactVideo && <div className="h-5 px-1 flex flex-col justify-center border-t border-edge bg-slate-950/50">
           <Overview
@@ -5247,8 +5366,83 @@ export const SyncEditTimeline: React.FC<{
             onScroll={(start) => zoom.scrollTo(start)}
           />
         </div>}
-      </div>
+            </div>
+          );
+        }
+        return (
+          <div ref={splitBoxRef} className="flex-1 min-h-24 flex flex-col rounded-xl border border-edge bg-slate-900/50 overflow-hidden">
+            <div
+              ref={videoPaneRef}
+              className={`grid ${headCols} calm-heads content-start ${audioHidden ? 'flex-1 min-h-0' : 'shrink-0 min-h-6'} overflow-x-hidden overflow-y-auto custom-scrollbar`}
+              style={audioHidden || videoEmpty ? undefined : videoPane === null ? { maxHeight: '55%' } : { height: videoPane }}
+            >
+              <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge">
+                {timeCell}
+                {videoHeads}
+              </div>
+        <div
+          ref={zoom.lanesRef}
+          className="relative min-w-0 select-none"
+          style={{ overflowX: 'clip' }}
+          onWheel={wheelScroll(windowSeconds, (s) => zoom.scrollTo(zoom.viewStart() + s))}
+        >
+                {ruler}
+                {markerLines()}
+                {videoRows}
+                <Playhead ref={playheadRef(0)} cap className="z-[25]" />
+              </div>
+            </div>
+            {/* Between the video and the sound: drag to give either more room, double-click to share it again */}
+            {!audioHidden && !videoEmpty && <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Between video and audio tracks"
+              title="Drag to give video or audio more room · double-click to reset"
+              onPointerDown={startPaneDrag}
+              onDoubleClick={() => keepVideoPane(null)}
+              className="group shrink-0 h-[7px] cursor-row-resize border-y border-[#2c2e35] bg-[#08090b] flex items-center justify-center hover:bg-indigo-500/25 active:bg-indigo-500/35"
+            >
+              <span aria-hidden="true" className="w-10 h-[3px] rounded-full bg-slate-700 group-hover:bg-indigo-300" />
+            </div>}
+            {/* Another kind picked: every sound track stays mounted, out of sight */}
+            <div className={`grid ${headCols} calm-heads ${audioHidden ? 'hidden' : 'flex-1 min-h-0'} overflow-x-hidden overflow-y-auto custom-scrollbar`}>
+              <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge">
+                {audioHeads}
+              </div>
+              <div
+                ref={audioLanesRef}
+                className="relative min-w-0 select-none"
+                style={{ overflowX: 'clip' }}
+                onWheel={wheelScroll(windowSeconds, (s) => zoom.scrollTo(zoom.viewStart() + s))}
+              >
+                {markerLines()}
+                {audioRows}
+                <Playhead ref={playheadRef(1)} className="z-[25]" />
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
+      {/* Video edit: the whole video under the lanes, where a scrollbar sits — every track's clips, and the stretch on screen (drag it) */}
+      {compactVideo && (
+        <div className={`grid ${headCols} -mt-1.5 shrink-0`}>
+          <div className="px-2 flex items-center text-[10.5px] text-slate-500">Whole video</div>
+          <div className="px-1" style={{ height: Math.max(14, 7 + navRows.length * 3) }}>
+            <Overview
+              total={scrollEnd}
+              chunks={chunks}
+              statusOf={statusColor}
+              windowStart={zoom.viewStart()}
+              windowSeconds={windowSeconds}
+              currentTime={currentTime}
+              onScroll={(start) => zoom.scrollTo(start)}
+              rows={navRows}
+              label="Whole video"
+            />
+          </div>
+        </div>
+      )}
 
       {compactVideo && pickedLineBar}
 

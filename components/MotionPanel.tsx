@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Ban, Gauge, History, ListOrdered, Orbit, Search, Shuffle, X } from 'lucide-react';
+import { Ban, Gauge, ListOrdered, Orbit, Search, Shuffle, X } from 'lucide-react';
 import { FAMILIES, PRESETS, presetById, type Family, type MotionOut } from '../services/motion/play';
 import type { Mood } from '../services/motion/smart';
 import { EMPTY_PATTERN } from '../services/motion/pattern';
@@ -118,42 +118,39 @@ export const MotionLibrary: React.FC<{
     if (id) setRecent(keepRecent(id));
     onApply(id);
   };
-  const chip = (id: typeof family, label: string, count?: number) => (
-    <button
-      key={id}
-      type="button"
-      aria-pressed={family === id}
-      onClick={() => setFamily(id)}
-      className={`h-7 px-2.5 rounded-full border text-[11.5px] flex items-center gap-1.5 cursor-default ${
-        family === id ? 'border-violet-400/70 bg-violet-500/15 text-violet-100' : 'border-[#2a2c32] bg-[#16171b] text-slate-300 hover:border-slate-500'
-      }`}
-    >
-      {id === 'recent' && <History className="w-3 h-3" />}
-      {label}
-      {count !== undefined && <span className="text-[10.5px] text-slate-500 tabular-nums">{count}</span>}
-    </button>
-  );
+  // The families sit in one dropdown beside Find, so the cards start two rows down.
+  const familyOptions = [
+    { value: 'all', label: 'All', hint: String(PRESETS.length) },
+    { value: 'recent', label: 'Recent', hint: String(recent.length) },
+    ...FAMILIES.map((f) => ({ value: f, label: f, hint: String(counts.get(f) ?? 0) })),
+  ];
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-2.5">
-      <label className="relative shrink-0">
-        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={`Find among ${PRESETS.length} animations`}
-          aria-label="Find an animation"
-          className="w-full h-8 pl-8 pr-2 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[12px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-400/70"
+    <div className="flex-1 min-h-0 flex flex-col gap-2">
+      <div className="shrink-0 flex items-center gap-1.5">
+        <label className="relative flex-1 min-w-0">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={`Find among ${PRESETS.length}`}
+            aria-label="Find an animation"
+            className="w-full h-7 pl-8 pr-2 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[12px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-400/70"
+          />
+        </label>
+        <Select
+          value={family}
+          onChange={(v) => setFamily(v as typeof family)}
+          options={familyOptions}
+          ariaLabel="Kind of animation"
+          title="Kind of animation"
+          size="sm"
+          searchable={false}
+          className="w-[128px] shrink-0"
         />
-      </label>
-      <div className="shrink-0 flex flex-wrap gap-1.5">
-        {chip('all', 'All', PRESETS.length)}
-        {chip('recent', 'Recent', recent.length)}
-        {FAMILIES.map((f) => chip(f, f, counts.get(f)))}
       </div>
-      <div className="shrink-0 flex items-center gap-2">
-        <span className="text-[11px] text-slate-500 shrink-0">Apply to</span>
-        <span role="group" aria-label="Apply to" className="flex-1 flex rounded-lg border border-[#2a2c32] bg-[#16171b] p-0.5 text-[11px]">
+      <div className="shrink-0 flex items-center">
+        <span role="group" aria-label="Apply to" title="Where a click on a card puts it" className="flex-1 flex rounded-lg border border-[#2a2c32] bg-[#16171b] p-0.5 text-[11px]">
           {(
             [
               ['all', `All captions`, captionCount ? String(captionCount) : '', captionCount === 0, 'Every caption gets it (hand picks, Smart Auto and Take turns are cleared)'],
@@ -168,7 +165,7 @@ export const MotionLibrary: React.FC<{
               disabled={off}
               title={tip}
               onClick={() => onTarget(id)}
-              className={`flex-1 px-2 py-1 rounded-md cursor-default disabled:opacity-40 whitespace-nowrap ${target === id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}
+              className={`flex-1 px-2 py-0.5 rounded-md cursor-default disabled:opacity-40 whitespace-nowrap ${target === id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}
             >
               {label}
               {count && <span className="ml-1 text-slate-500 tabular-nums">{count}</span>}

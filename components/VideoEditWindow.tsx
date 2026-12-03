@@ -22,7 +22,7 @@ import { TEXT_TITLES, type TextItem } from '../services/textOverlay';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
 import { useLiveFrame, useLiveTime } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
-import type { ExtraLane, LaneClock } from './SyncEditTimeline';
+import type { ExtraLane, LaneClock, TrackView } from './SyncEditTimeline';
 import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
 import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonCheck } from './PersonLane';
@@ -225,10 +225,16 @@ const FilmStrip: React.FC<{
 type ProgramView = { z: number; x: number; y: number };
 const FIT: ProgramView = { z: 1, x: 0, y: 0 };
 const MAX_ZOOM = 8;
-/** Never moved so far that the stage shows past the picture's edge; fitted again at 1×. */
+/** Smaller than Fit too, as a grading viewer zooms out: the picture shrinks inside the stage. */
+const MIN_ZOOM = 0.1;
+const isFit = (v: ProgramView) => v.z === 1 && v.x === 0 && v.y === 0;
+/**
+ * Bigger than Fit: never moved so far that the stage shows past the picture's edge.
+ * Smaller: never moved past the stage's edge. Fitted again at 1×.
+ */
 const clampView = (v: ProgramView): ProgramView => {
-  if (v.z <= 1.001) return FIT;
-  const room = (v.z - 1) / 2;
+  if (Math.abs(v.z - 1) <= 0.001) return FIT;
+  const room = Math.abs(v.z - 1) / 2;
   return { z: v.z, x: Math.max(-room, Math.min(room, v.x)), y: Math.max(-room, Math.min(room, v.y)) };
 };
 
@@ -262,6 +268,20 @@ const LiveTimecode: React.FC<{ clock: ReviewClock }> = ({ clock }) => (
 type CaptionDrag = { index: number; zone: CaptionZone; t0: number; x0: number; moved: boolean; snapWithin: number };
 
 type PanelId = 'media' | 'mix' | 'captions' | 'style' | 'text' | 'motion' | 'titles' | 'filters' | 'transitions';
+/** The tracks each page opens the timeline on: its own kind open, the rest in a row each. */
+const VIEW_FOR_PANEL: Record<PanelId, TrackView> = {
+  media: 'all',
+  captions: 'captions',
+  style: 'captions',
+  motion: 'captions',
+  text: 'text',
+  titles: 'text',
+  transitions: 'video',
+  filters: 'video',
+  mix: 'audio',
+};
+/** Top to bottom on the timeline: captions, then texts, then the video tracks, as titles sit over pictures in Resolve. */
+const KIND_RANK: Record<string, number> = { captions: 0, text: 1, video: 2 };
 /** What the right-hand inspector shows: the thing picked last, or the project when nothing is. */
 type Focus = 'clip' | 'text' | 'caption' | 'look' | 'main' | null;
 /** The topic page beside the rail: one width for every page (drag its edge), kept on this computer; the picture takes the rest. */
@@ -324,7 +344,13 @@ export const VideoEditWindow: React.FC<{
   /** Controls on the transport's right: the playback speed. */
   transportExtras?: React.ReactNode;
   /** Edit timing, built with `lanes` as its extra lanes. */
-  renderTimeline: (lanes: ExtraLane[], onDropVideo: (files: File[], time: number, track?: number) => void, extraTools?: React.ReactNode, transport?: React.ReactNode) => React.ReactNode;
+  renderTimeline: (
+    lanes: ExtraLane[],
+    onDropVideo: (files: File[], time: number, track?: number) => void,
+    extraTools?: React.ReactNode,
+    transport?: React.ReactNode,
+    trackView?: { value: TrackView; onChange: (view: TrackView) => void }
+  ) => React.ReactNode;
   inserts: VideoInsert[];
   onInsertsChange: ChangeVideoInserts;
   /** The video tracks above V1: how many, which are off. */
@@ -613,7 +639,9 @@ export const VideoEditWindow: React.FC<{
   }, [fullscreenBlocked, toggleFullscreen]);
   const zoomAround = (factor: number, u = 0, v = 0) =>
     setView((now) => {
-      const z = Math.min(MAX_ZOOM, Math.max(1, now.z * factor));
+      let z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, now.z * factor));
+      // Passing through Fit stops on it, so the whole picture is one scroll away from either side.
+      if ((now.z < 1 && z > 1) || (now.z > 1 && z < 1)) z = 1;
       // The point under the pointer (u, v from the middle) stays where it is.
       return clampView({ z, x: u - (z * (u - now.x)) / now.z, y: v - (z * (v - now.y)) / now.z });
     });
@@ -636,7 +664,7 @@ export const VideoEditWindow: React.FC<{
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'z') return;
-      if (!overStage.current || viewRef.current.z <= 1) return;
+      if (!overStage.current || isFit(viewRef.current)) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       e.preventDefault();
@@ -648,7 +676,7 @@ export const VideoEditWindow: React.FC<{
   }, []);
   const startPan = (e: React.PointerEvent<HTMLDivElement>) => {
     // A text being dragged on the picture keeps its own drag.
-    if (view.z <= 1 || e.defaultPrevented || (e.button !== 0 && e.button !== 1)) return;
+    if (view.z === 1 || e.defaultPrevented || (e.button !== 0 && e.button !== 1)) return;
     e.preventDefault();
     const box = e.currentTarget.getBoundingClientRect();
     const from = { cx: e.clientX, cy: e.clientY, x: view.x, y: view.y };
@@ -755,6 +783,11 @@ export const VideoEditWindow: React.FC<{
   /** The topic page beside the rail, and whether it is open (a click on the lit rail icon folds it away). */
   const [panel, setPanel] = useState<PanelId>('captions');
   const [pageOpen, setPageOpen] = useState(true);
+  // Tracks shown: the page picks it when it opens; the timeline's dropdown changes it until the next page.
+  const [trackView, setTrackView] = useState<TrackView>(() => VIEW_FOR_PANEL.captions);
+  useEffect(() => {
+    setTrackView(VIEW_FOR_PANEL[panel]);
+  }, [panel]);
   /** Where a click on a Motion card puts its animation. */
   const [motionTarget, setMotionTarget] = useState<MotionTarget>('all');
   const [pageWidth, setPageWidth] = useState(readPageWidth);
@@ -1160,9 +1193,15 @@ export const VideoEditWindow: React.FC<{
     return [
       {
         key: 'video',
+        kind: 'video' as const,
         visibility: { label: 'Video strip', shownByDefault: true },
         height: VIDEO_LANE_HEIGHT,
         mediaEnd: length,
+        // Folded, and in the navigator: the video's own span.
+        bars: [{ start: 0, end: length }],
+        color: '#8b5cf6',
+        // Right-click: add a track above V1 (the menu only sets state, so an older copy of it is as good).
+        onHeadMenu: (e) => insertLane.openTrackMenu(e, 1),
         head: (
           <>
             <span className="font-mono text-[10.5px] font-semibold text-slate-200">V1</span>
@@ -1170,6 +1209,7 @@ export const VideoEditWindow: React.FC<{
             <button
               type="button"
               onClick={() => setFocus('main')}
+              data-on={isMoved(v1) || undefined}
               aria-label="Size and place of the video (V1)"
               title={isMoved(v1) ? `V1 is zoomed ${Math.round(v1.zoom * 100)} %, moved or turned: click to set it` : 'Zoom, move or turn the video in the frame'}
               className={`shrink-0 w-6 h-6 rounded-md flex items-center justify-center hover:bg-slate-800 cursor-default ${isMoved(v1) ? 'text-violet-300' : 'text-slate-400 hover:text-slate-100'}`}
@@ -1199,6 +1239,7 @@ export const VideoEditWindow: React.FC<{
       },
       {
         key: 'looks',
+        kind: 'video' as const,
         visibility: { label: 'Looks', shownByDefault: looks.length > 0 },
         height: TEXT_LANE_HEIGHT,
         bars: looks.map((l) => ({ start: l.start, end: l.end, id: l.id })),
@@ -1213,6 +1254,7 @@ export const VideoEditWindow: React.FC<{
       },
       {
         key: 'texts',
+        kind: 'text' as const,
         visibility: { label: 'Text overlays', shownByDefault: textsNow.length > 0 },
         height: TEXT_LANE_HEIGHT,
         group: TEXT_GROUP,
@@ -1232,6 +1274,7 @@ export const VideoEditWindow: React.FC<{
         ? [
             {
               key: 'person',
+              kind: 'text' as const,
               height: TEXT_LANE_HEIGHT,
               group: TEXT_GROUP,
               bars: personSpans,
@@ -1241,6 +1284,7 @@ export const VideoEditWindow: React.FC<{
             },
             {
               key: 'textsBehind',
+              kind: 'text' as const,
               height: TEXT_LANE_HEIGHT,
               group: TEXT_GROUP,
               bars: textsNow.filter((t) => t.behind).map((t) => ({ start: t.start, end: t.end, id: t.id })),
@@ -1260,6 +1304,7 @@ export const VideoEditWindow: React.FC<{
         : []),
       {
         key: 'captions',
+        kind: 'captions' as const,
         visibility: { label: 'Captions', shownByDefault: true },
         height: moving ? CAPTION_LANE_HEIGHT + 10 : CAPTION_LANE_HEIGHT,
         bars: cues.map((c, n) => ({ start: c.start, end: c.end, id: String(n) })),
@@ -1657,11 +1702,12 @@ export const VideoEditWindow: React.FC<{
             </aside>
             )}
 
-            {/* Program: the picture as the MP4 will show it, edge to edge; its controls float on the corner */}
-            <section aria-label="Program" className={`${PANEL} relative flex-1 min-w-0 min-h-0 overflow-hidden`}>
+            {/* Program: the picture as the MP4 will show it; its controls sit in a bar over it, never on the picture */}
+            <section aria-label="Program" className={`${PANEL} relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden`}>
+              <div className="order-2 relative flex-1 min-h-0">
               <div
                 ref={stageRef}
-                className={`absolute inset-0 overflow-hidden rounded-[13px] fullscreen:rounded-none fullscreen:bg-black ${view.z > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                className={`absolute inset-0 overflow-hidden rounded-b-[13px] fullscreen:rounded-none fullscreen:bg-black ${view.z !== 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
                 onPointerDown={startPan}
                 onPointerEnter={() => {
                   overStage.current = true;
@@ -1766,8 +1812,9 @@ export const VideoEditWindow: React.FC<{
                   </div>
                 )}
               </div>
+              </div>
               <div
-                className="absolute top-2.5 right-2.5 z-20 flex items-center gap-0.5 p-1 rounded-lg bg-black/60 backdrop-blur-sm border border-white/10 text-[11px]"
+                className="order-1 shrink-0 h-9 px-1.5 relative z-20 flex items-center gap-0.5 min-w-0 border-b border-edge text-[11px] [&>:first-child]:ml-auto"
                 onDoubleClick={(e) => e.stopPropagation()}
               >
                 <button
@@ -1783,7 +1830,7 @@ export const VideoEditWindow: React.FC<{
                   <span className="font-mono">{shape}</span>
                   <ChevronDown className={`w-3 h-3 opacity-70 transition-transform ${frameOpen ? 'rotate-180' : ''}`} />
                 </button>
-                {view.z > 1 && (
+                {view.z !== 1 && (
                   <button type="button" onClick={() => setView(FIT)} title="Back to the whole picture (double-click it, or Shift + Z)" className={`${chip} px-1.5 font-mono tabular-nums text-amber-200 bg-amber-400/20`}>
                     {Math.round(view.z * 100)}%
                   </button>
@@ -1840,11 +1887,11 @@ export const VideoEditWindow: React.FC<{
                       <div className="h-8 px-2 flex items-center gap-2 text-slate-200 whitespace-nowrap" title="Scroll on the picture to zoom · drag to move it · double-click or Shift + Z to fit">
                         <ZoomIn className="w-3.5 h-3.5 text-slate-400" />
                         <span className="flex-1">Picture zoom</span>
-                        <button type="button" role="menuitem" onClick={() => zoomBy(1 / 1.5)} disabled={view.z <= 1} aria-label="Zoom out" className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/10 grid place-items-center disabled:opacity-40 cursor-default">
+                        <button type="button" role="menuitem" onClick={() => zoomBy(1 / 1.5)} disabled={view.z <= MIN_ZOOM} aria-label="Zoom out" className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/10 grid place-items-center disabled:opacity-40 cursor-default">
                           <Minus className="w-3 h-3" />
                         </button>
-                        <button type="button" role="menuitem" onClick={() => setView(FIT)} disabled={view.z <= 1} title="Fit the whole picture" className="w-11 h-6 rounded-md font-mono tabular-nums text-white hover:bg-white/10 disabled:opacity-100 cursor-default">
-                          {view.z <= 1 ? 'Fit' : `${Math.round(view.z * 100)}%`}
+                        <button type="button" role="menuitem" onClick={() => setView(FIT)} disabled={isFit(view)} title="Fit the whole picture" className="w-11 h-6 rounded-md font-mono tabular-nums text-white hover:bg-white/10 disabled:opacity-100 cursor-default">
+                          {view.z === 1 ? 'Fit' : `${Math.round(view.z * 100)}%`}
                         </button>
                         <button type="button" role="menuitem" onClick={() => zoomBy(1.5)} disabled={view.z >= MAX_ZOOM} aria-label="Zoom in" className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/10 grid place-items-center disabled:opacity-40 cursor-default">
                           <Plus className="w-3 h-3" />
@@ -2128,7 +2175,16 @@ export const VideoEditWindow: React.FC<{
             }}
           >
             <div role="status" className={insertLane.status ? 'shrink-0 pb-2 text-xs text-violet-200' : 'sr-only'}>{insertLane.status}</div>
-            {renderTimeline([...insertLane.lanes, ...lanes], insertLane.importFiles, insertLane.tools, transport)}
+            {renderTimeline(
+              [...insertLane.lanes, ...lanes]
+                .map((lane, n) => ({ lane, n }))
+                .sort((a, b) => (KIND_RANK[a.lane.kind ?? ''] ?? 3) - (KIND_RANK[b.lane.kind ?? ''] ?? 3) || a.n - b.n)
+                .map(({ lane }) => lane),
+              insertLane.importFiles,
+              insertLane.tools,
+              transport,
+              { value: trackView, onChange: setTrackView }
+            )}
             {insertLane.contextMenu}
           </section>
         </div>

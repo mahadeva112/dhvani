@@ -230,6 +230,8 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
     toggleFit,
     lanesRef,
     rulerRef,
+    /** The same wheel handling as over `lanesRef`, for a second stack of lanes (Video edit's audio, under its video). */
+    onLanesWheel: (e: WheelEvent) => wheelZoom.current(e),
   };
 };
 
