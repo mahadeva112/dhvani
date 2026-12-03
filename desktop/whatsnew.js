@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.54',
+    changes: [
+      'Video edit can put a text behind the speaker. Drag it from T1 down to T2, or pick T2 in the Layer card on the Text page, and the person stands in front of the words. Edge and Grow soften or widen the cut.',
+      'The new Person lane between T1 and T2 shows where a person was found. The cut is made on this computer, nothing is uploaded, and the MP4 cuts every frame.',
+    ],
+  },
+  {
     version: '1.5.53',
     changes: [
       'Video edit has a new Titles page on the left: 17 ready-made titles such as a lower third, a name tag, a big stat and a subscribe button. Point at one to see it move; click it to add it at the playhead, then change its words on the Text page.',
