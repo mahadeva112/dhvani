@@ -3,7 +3,7 @@
 // without a synced project. Open bench/video-edit.html on the "bench" server.
 // Nothing here reaches the app's build: Vite builds index.html only.
 import type { VideoLook } from '../services/videoLooks';
-import type { ClipTransform } from '../services/videoEdit';
+import type { ClipKeys, ClipTransform } from '../services/videoEdit';
 import React, { useRef, useState } from 'react';
 import { SyncEditTimeline, type ExtraLane, type LaneClock, type TrackView } from '../components/SyncEditTimeline';
 import type { SyncEdits } from '../services/syncEditModel';
@@ -95,12 +95,13 @@ const Bench = () => {
   const [looks, setLooks] = useState<VideoLook[]>([]);
   const [captionStyle, setCaptionStyle] = useState(DEFAULT_CAPTION_STYLE);
   const [mainMove, setMainMove] = useState<ClipTransform>({ zoom: 1, x: 0, y: 0, rotation: 0 });
+  const [mainKeys, setMainKeys] = useState<ClipKeys | null>(null);
   const [captions, setCaptions] = useState<EditedSubtitle[]>([
     { start: 0.8, end: 3.2, text: 'नमस्ते, मैं प्रिया हूँ' },
     { start: 3.6, end: 6.4, text: 'आज हम बात करेंगे' },
     { start: 7, end: 10.2, text: 'आवाज़ के बारे में' },
   ]);
-  (window as unknown as { benchState: unknown }).benchState = { media, inserts, drops, setT, setInserts, looks };
+  (window as unknown as { benchState: unknown }).benchState = { media, inserts, drops, setT, setInserts, looks, mainKeys };
   return (
     <VideoEditWindow
       video={{ url: '/docs/mock-assets/review-video-demo.mp4', name: 'review-video-demo.mp4' }}
@@ -137,7 +138,11 @@ const Bench = () => {
       looks={looks}
       onLooksChange={setLooks}
       mainTransform={mainMove}
-      onMainTransformChange={setMainMove}
+      mainKeys={mainKeys}
+      onMainTransformChange={(move, keys) => {
+        setMainMove(move);
+        setMainKeys(keys);
+      }}
       onTextsChange={setTexts}
       frame={frame}
       onFrameChange={setFrame}

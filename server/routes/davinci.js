@@ -282,6 +282,16 @@ davinciRouter.post(
       const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
       /** An object's finite numbers only, for the clip's look (clipLook fills in the rest). */
       const numbers = (raw) => (raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : {});
+      /** A clip's keyframes: finite numbers, in time order, at most 200 per setting. */
+      const keys = (raw) => {
+        if (!raw || typeof raw !== 'object') return null;
+        const out = {};
+        for (const p of ['zoom', 'x', 'y', 'rotation', 'opacity']) {
+          const list = Array.isArray(raw[p]) ? raw[p].slice(0, 200).filter((k) => Number.isFinite(Number(k?.t)) && Number.isFinite(Number(k?.v))).map((k) => ({ t: Number(k.t), v: Number(k.v) })) : [];
+          if (list.length > 0) out[p] = list.sort((a, b) => a.t - b.t);
+        }
+        return Object.keys(out).length > 0 ? out : null;
+      };
       const inserts = [];
       for (const clip of Array.isArray(req.body?.inserts) ? req.body.inserts : []) {
         const { file, info } = await insertInfo(clip?.file);
@@ -303,6 +313,7 @@ davinciRouter.post(
           fadeIn: Math.min(60, Math.max(0, num(clip.fadeIn))),
           fadeOut: Math.min(60, Math.max(0, num(clip.fadeOut))),
           dissolve: Math.min(60, Math.max(0, num(clip.dissolve))),
+          ...(keys(clip.keys) && { keys: keys(clip.keys) }),
         });
       }
       const insertSounds = [];

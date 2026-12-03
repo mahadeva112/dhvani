@@ -1,6 +1,6 @@
 import { DhvaniApiError, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithProgress } from './apiClient';
 import { captionFont, drawCaption, type CaptionCue, type CaptionStyle } from './captionStyle';
-import { insertLayers, isMoved, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
+import { hasKeys, insertLayers, isMoved, shiftKeys, type ClipKeys, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
 import { overlayRun, type ExportQuality } from './videoExportPlan';
 import { drawTextItem, type TextItem } from './textOverlay';
 import { looksForExport, type VideoLook } from './videoLooks';
@@ -92,6 +92,7 @@ export const exportVideoMp4 = async ({
   crop = null,
   looks = [],
   transform = null,
+  transformKeys = null,
   signal,
   onProgress,
 }: {
@@ -115,6 +116,8 @@ export const exportVideoMp4 = async ({
   looks?: VideoLook[];
   /** V1 Transform: the main video zoomed, moved and turned in the frame. */
   transform?: ClipTransform | null;
+  /** V1's keyframes (the dub's clock): the move changes over time. */
+  transformKeys?: ClipKeys | null;
   captions: CaptionCue[];
   words: SaidWord[];
   style: CaptionStyle;
@@ -264,7 +267,9 @@ export const exportVideoMp4 = async ({
       originalDb,
       crop,
       looks: looksForExport(looks, trim.start, trim.end),
-      transform: transform && isMoved(transform) ? transform : null,
+      transform: transform && (isMoved(transform) || hasKeys(transformKeys)) ? transform : null,
+      // On the MP4's own clock (0 at the trim's start).
+      transformKeys: hasKeys(transformKeys) ? shiftKeys(transformKeys, -trim.start) : null,
       inserts: videoClips.map(({ file, layer }) => ({
         file,
         start: layer.start,
@@ -277,6 +282,8 @@ export const exportVideoMp4 = async ({
         opacity: layer.opacity,
         transform: layer.transform,
         crop: layer.crop,
+        // On the layer's own clock (0 at its start).
+        keys: layer.keys ? shiftKeys(layer.keys, -layer.start) : null,
         dipIn: layer.dipIn,
         dipOut: layer.dipOut,
       })),

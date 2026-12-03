@@ -1,6 +1,7 @@
 import React from 'react';
 import { Blend, Crop, Gauge, Move, RotateCcw, Snowflake, SunDim } from 'lucide-react';
 import { InspectorCard, InspectorRange } from './InspectorCard';
+import { KeyedRange, keyControl } from './KeyedRange';
 import {
   DISSOLVE_SECONDS,
   MAX_SPEED,
@@ -11,6 +12,16 @@ import {
   clipTransform,
   insertFrom,
   insertSpeed,
+  cleanKeys,
+  hasKeys,
+  keyBase,
+  keyValue,
+  transformAt,
+  withKey,
+  withoutParams,
+  TRANSFORM_KEYS,
+  type ClipKeys,
+  type KeyParam,
   insertTrack,
   videoInsertEnd,
   transitionKind,
@@ -92,6 +103,34 @@ export const ClipPanel: React.FC<{
     onChange({ ...clip, crop: next.left || next.right || next.top || next.bottom ? next : undefined });
   };
   const under = playhead >= clip.start && playhead < end;
+  // Keyframes: their clock starts where the clip's file would; what each setting is at the playhead.
+  const keys = cleanKeys(clip.keys);
+  const base = keyBase(clip);
+  const kt = playhead - base;
+  const now = transformAt(t, keys, kt);
+  const opacityNow = Math.min(1, Math.max(0, keyValue(keys?.opacity, kt, opacity)));
+  const keyedT = hasKeys(keys, TRANSFORM_KEYS);
+  /** Saves new keyframes; `plain` is the value a setting keeps when its last keyframe goes. */
+  const applyKeys = (param: KeyParam) => (next: ClipKeys | null, plain?: number) => {
+    let out: VideoInsert = { ...clip, keys: next ?? undefined };
+    if (plain !== undefined) {
+      if (param === 'opacity') out = { ...out, opacity: plain >= 0.999 ? undefined : plain };
+      else {
+        const moved = { ...t, [param]: plain };
+        out = { ...out, transform: moved.zoom === 1 && moved.x === 0 && moved.y === 0 && moved.rotation === 0 ? undefined : moved };
+      }
+    }
+    onChange(out);
+  };
+  const keyed = (param: KeyParam, current: number) =>
+    keyControl(keys, param, kt, current, applyKeys(param), (at) => onSeek(base + at), under ? null : 'Put the playhead over this clip to set a keyframe');
+  /** A slider moved: the keyframe at the playhead (a new one there) once the setting has any, else its one value. */
+  const set = (param: KeyParam, v: number) => {
+    if (keys?.[param]?.length) {
+      if (under) onChange({ ...clip, keys: withKey(keys, param, kt, v) });
+    } else if (param === 'opacity') onChange({ ...clip, opacity: v >= 0.999 ? undefined : v });
+    else setT({ [param]: v });
+  };
   const fadeMax = Math.max(0.1, Math.min(10, length));
   return (
     <div className="flex flex-col gap-3">
@@ -106,12 +145,16 @@ export const ClipPanel: React.FC<{
         </span>
       </div>
 
-      <InspectorCard icon={Move} title="Transform" value={t.zoom !== 1 || t.x || t.y || t.rotation ? `${Math.round(t.zoom * 100)} %` : 'Fit'}>
-        <InspectorRange label="Zoom" value={t.zoom} min={0.05} max={4} step={0.01} shown={`${Math.round(t.zoom * 100)} %`} onChange={(zoom) => setT({ zoom })} />
-        <InspectorRange label="Position X" value={t.x} min={-1} max={1} step={0.005} shown={`${Math.round(t.x * 100)} %`} onChange={(x) => setT({ x })} />
-        <InspectorRange label="Position Y" value={t.y} min={-1} max={1} step={0.005} shown={`${Math.round(t.y * 100)} %`} onChange={(y) => setT({ y })} />
-        <InspectorRange label="Rotation" value={t.rotation} min={-180} max={180} step={0.5} shown={`${t.rotation.toFixed(1)}°`} onChange={(rotation) => setT({ rotation })} />
-        <ResetButton label="Fit the frame again, in the middle, not turned" onClick={() => onChange({ ...clip, transform: undefined })} disabled={!clip.transform} />
+      <InspectorCard icon={Move} title="Transform" value={keyedT ? 'Keyframed' : t.zoom !== 1 || t.x || t.y || t.rotation ? `${Math.round(t.zoom * 100)} %` : 'Fit'}>
+        <KeyedRange label="Zoom" value={now.zoom} min={0.05} max={4} step={0.01} shown={`${Math.round(now.zoom * 100)} %`} onChange={(v) => set('zoom', v)} keyed={keyed('zoom', now.zoom)} />
+        <KeyedRange label="Position X" value={now.x} min={-1} max={1} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={keyed('x', now.x)} />
+        <KeyedRange label="Position Y" value={now.y} min={-1} max={1} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={keyed('y', now.y)} />
+        <KeyedRange label="Rotation" value={now.rotation} min={-180} max={180} step={0.5} shown={`${now.rotation.toFixed(1)}°`} onChange={(v) => set('rotation', v)} keyed={keyed('rotation', now.rotation)} />
+        <ResetButton
+          label="Fit the frame again, in the middle, not turned, with no keyframes"
+          onClick={() => onChange({ ...clip, transform: undefined, keys: withoutParams(keys, TRANSFORM_KEYS) })}
+          disabled={!clip.transform && !keyedT}
+        />
       </InspectorCard>
 
       <InspectorCard icon={Crop} title="Crop" value={c.left || c.right || c.top || c.bottom ? 'Cropped' : 'None'} open={Boolean(clip.crop)}>
@@ -124,8 +167,8 @@ export const ClipPanel: React.FC<{
         <ResetButton label="Keep the whole picture" onClick={() => onChange({ ...clip, crop: undefined })} disabled={!clip.crop} />
       </InspectorCard>
 
-      <InspectorCard icon={SunDim} title="Opacity" value={`${Math.round(opacity * 100)} %`}>
-        <InspectorRange label="Opacity" value={opacity} min={0} max={1} step={0.01} shown={`${Math.round(opacity * 100)} %`} onChange={(v) => onChange({ ...clip, opacity: v >= 0.999 ? undefined : v })} />
+      <InspectorCard icon={SunDim} title="Opacity" value={keys?.opacity ? 'Keyframed' : `${Math.round(opacity * 100)} %`}>
+        <KeyedRange label="Opacity" value={opacityNow} min={0} max={1} step={0.01} shown={`${Math.round(opacityNow * 100)} %`} onChange={(v) => set('opacity', v)} keyed={keyed('opacity', opacityNow)} />
       </InspectorCard>
 
       <InspectorCard icon={Gauge} title="Speed" value={clip.freeze ? 'Freeze' : `${Math.round(speed * 100)} %`}>

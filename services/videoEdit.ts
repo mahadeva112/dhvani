@@ -41,7 +41,100 @@ export interface VideoInsert {
   dip?: DipColor;
   /** Its own sound no longer moves, trims or goes with it (Detach sound); it stays where it is, even when the clip is removed. */
   detached?: boolean;
+  /**
+   * Keyframes (Clip inspector's diamonds): a setting that has any changes
+   * over time, straight from one to the next, held before the first and
+   * after the last; its plain value above is then not used. Times are
+   * seconds from `keyBase` (where its file's start would be on the
+   * timeline), so they stay on the same frames when the clip is moved,
+   * trimmed or split.
+   */
+  keys?: ClipKeys | null;
 }
+
+/** The settings that can change over time. */
+export type KeyParam = 'zoom' | 'x' | 'y' | 'rotation' | 'opacity';
+export const TRANSFORM_KEYS: KeyParam[] = ['zoom', 'x', 'y', 'rotation'];
+export interface Keyframe {
+  t: number;
+  v: number;
+}
+export type ClipKeys = Partial<Record<KeyParam, Keyframe[]>>;
+/** Two keyframes closer than this are the same one: about half a frame. */
+export const KEY_SNAP = 1 / 60;
+
+/** Keyframes made safe: finite, in time order, one per time, empty settings left out; null with none. */
+export const cleanKeys = (raw: unknown): ClipKeys | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const out: ClipKeys = {};
+  for (const param of [...TRANSFORM_KEYS, 'opacity'] as KeyParam[]) {
+    const list = (raw as Record<string, unknown>)[param];
+    if (!Array.isArray(list)) continue;
+    const keys = list
+      .filter((k): k is Keyframe => Boolean(k) && Number.isFinite((k as Keyframe).t) && Number.isFinite((k as Keyframe).v))
+      .map((k) => ({ t: Math.round(k.t * 1000) / 1000, v: k.v }))
+      .sort((a, b) => a.t - b.t)
+      .filter((k, n, all) => n === 0 || k.t - all[n - 1].t >= KEY_SNAP / 2)
+      .slice(0, 200);
+    if (keys.length > 0) out[param] = keys;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+};
+export const hasKeys = (keys: ClipKeys | null | undefined, params: KeyParam[] = [...TRANSFORM_KEYS, 'opacity']) =>
+  Boolean(keys) && params.some((p) => (keys?.[p]?.length ?? 0) > 0);
+/** The value at `t`: straight between keyframes, held outside them; `fallback` with none. */
+export const keyValue = (list: Keyframe[] | undefined, t: number, fallback: number): number => {
+  if (!list || list.length === 0) return fallback;
+  if (t <= list[0].t) return list[0].v;
+  const last = list[list.length - 1];
+  if (t >= last.t) return last.v;
+  for (let n = 1; n < list.length; n++) {
+    const b = list[n];
+    if (t <= b.t) {
+      const a = list[n - 1];
+      return b.t - a.t > 0 ? a.v + ((b.v - a.v) * (t - a.t)) / (b.t - a.t) : b.v;
+    }
+  }
+  return last.v;
+};
+/** The keyframe of `param` at `t` (within half a frame), or -1. */
+export const keyIndexAt = (keys: ClipKeys | null | undefined, param: KeyParam, t: number) =>
+  keys?.[param]?.findIndex((k) => Math.abs(k.t - t) < KEY_SNAP) ?? -1;
+/** `param` keyed to `v` at `t`: the keyframe there changed, or a new one. */
+export const withKey = (keys: ClipKeys | null | undefined, param: KeyParam, t: number, v: number): ClipKeys => {
+  const list = [...(keys?.[param] ?? [])];
+  const at = list.findIndex((k) => Math.abs(k.t - t) < KEY_SNAP);
+  if (at >= 0) list[at] = { t: list[at].t, v };
+  else list.push({ t: Math.round(t * 1000) / 1000, v });
+  list.sort((a, b) => a.t - b.t);
+  return { ...keys, [param]: list };
+};
+/** `param`'s keyframe at `t` taken away; null when no keyframes are left. */
+export const withoutKey = (keys: ClipKeys | null | undefined, param: KeyParam, t: number): ClipKeys | null => {
+  const list = (keys?.[param] ?? []).filter((k) => Math.abs(k.t - t) >= KEY_SNAP);
+  return cleanKeys({ ...keys, [param]: list });
+};
+/** `params`' keyframes all taken away; null when none are left. */
+export const withoutParams = (keys: ClipKeys | null | undefined, params: KeyParam[]): ClipKeys | null =>
+  cleanKeys(Object.fromEntries(Object.entries(keys ?? {}).filter(([p]) => !params.includes(p as KeyParam))));
+/** Keyframes moved `by` seconds (to or from the timeline's clock). */
+export const shiftKeys = (keys: ClipKeys | null | undefined, by: number): ClipKeys | null =>
+  keys ? cleanKeys(Object.fromEntries(Object.entries(keys).map(([p, list]) => [p, (list ?? []).map((k) => ({ t: k.t + by, v: k.v }))]))) : null;
+/** A size and place at `t`: each keyed setting from its keyframes, the rest as `base`. */
+export const transformAt = (base: ClipTransform, keys: ClipKeys | null | undefined, t: number): ClipTransform =>
+  keys
+    ? {
+        zoom: Math.min(8, Math.max(0.05, keyValue(keys.zoom, t, base.zoom))),
+        x: keyValue(keys.x, t, base.x),
+        y: keyValue(keys.y, t, base.y),
+        rotation: keyValue(keys.rotation, t, base.rotation),
+      }
+    : base;
+/** Every keyframe time of any of `params`, in order, once each. */
+export const keyTimes = (keys: ClipKeys | null | undefined, params: KeyParam[] = [...TRANSFORM_KEYS, 'opacity']): number[] => {
+  const all = params.flatMap((p) => keys?.[p]?.map((k) => k.t) ?? []).sort((a, b) => a - b);
+  return all.filter((t, n) => n === 0 || t - all[n - 1] >= KEY_SNAP);
+};
 
 /** The colour a dip goes through. */
 export type DipColor = 'black' | 'white';
@@ -100,6 +193,13 @@ export const clipCrop = (clip: Pick<VideoInsert, 'crop'>): ClipCrop => {
   return { left: side(clip.crop?.left), right: side(clip.crop?.right), top: side(clip.crop?.top), bottom: side(clip.crop?.bottom) };
 };
 export const clipOpacity = (clip: Pick<VideoInsert, 'opacity'>) => within(finite(clip.opacity, 1), 0, 1);
+/** Where a clip's keyframe times count from: where its file's first frame would be on the timeline (its start, for a freeze frame). */
+export const keyBase = (clip: VideoInsert) => clip.start - (clip.freeze ? 0 : insertFrom(clip) / insertSpeed(clip));
+/** The main video's (V1's) keyframes, from a saved V1 Transform; times are the dub's clock. */
+export const mainKeys = (raw: { keys?: unknown } | null | undefined): ClipKeys | null => {
+  const keys = cleanKeys(raw?.keys);
+  return keys ? withoutParams(keys, ['opacity']) : null;
+};
 /** How fast its file plays: a freeze frame doesn't play. */
 export const insertSpeed = (clip: Pick<VideoInsert, 'speed' | 'freeze'>) => (clip.freeze ? 1 : within(finite(clip.speed, 1), MIN_SPEED, MAX_SPEED));
 
@@ -457,6 +557,8 @@ export interface InsertLayer {
   /** A dip: seconds after `start` it comes up from the colour over, and before `end` it goes to the colour over. */
   dipIn?: { seconds: number; color: DipColor };
   dipOut?: { seconds: number; color: DipColor };
+  /** Its keyframes, on the timeline's clock (seconds); its transform and opacity are then where they start. */
+  keys?: ClipKeys;
 }
 
 /** The shown clips' pictures, bottom track first, then by time: each covers the ones drawn before it. */
@@ -467,6 +569,7 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
   const layers = shown.map((clip): InsertLayer => {
     const end = videoInsertEnd(clip, limit);
     const speed = insertSpeed(clip);
+    const keys = shiftKeys(cleanKeys(clip.keys), keyBase(clip));
     const length = Math.max(0, end - clip.start);
     let start = clip.start;
     let from = insertFrom(clip);
@@ -503,6 +606,7 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
       transform: clipTransform(clip),
       crop: clipCrop(clip),
       ...(dipIn && { dipIn }),
+      ...(keys && { keys }),
     };
   });
   // The clip before a dissolve plays on under the next one until the dissolve ends (holding its last frame past its file's end).
@@ -530,9 +634,9 @@ export const dipCss = (dip: { color: DipColor; amount: number } | null) => {
 };
 
 /** How much a layer shows at timeline time `t`: its opacity times its fades; 0 outside it. */
-export const layerAlpha = (layer: Pick<InsertLayer, 'start' | 'end' | 'opacity' | 'fadeIn' | 'fadeOut'>, t: number): number => {
+export const layerAlpha = (layer: Pick<InsertLayer, 'start' | 'end' | 'opacity' | 'fadeIn' | 'fadeOut' | 'keys'>, t: number): number => {
   if (t < layer.start || t >= layer.end) return 0;
-  let a = layer.opacity;
+  let a = within(keyValue(layer.keys?.opacity, t, layer.opacity), 0, 1);
   if (layer.fadeIn > 0) a *= Math.min(1, (t - layer.start) / layer.fadeIn);
   if (layer.fadeOut > 0) a *= Math.min(1, (layer.end - t) / layer.fadeOut);
   return Math.max(0, Math.min(1, a));

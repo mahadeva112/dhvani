@@ -372,3 +372,14 @@ test('a sped-up clip fades by opacity keyframes in its own time, and a dissolve 
   assert.equal((out.match(/<spine lane="2"/g) || []).length, 1);
   assert.deepEqual(notes, ['A cross dissolve next to a sped-up or frozen clip comes into Resolve inside a compound clip ("Secondary Storyline")']);
 });
+
+test('clipAdjustments: keyframes go into Resolve as keyframeAnimation in the clip own time', async () => {
+  const { clipAdjustments } = await import('./davinciExport.js');
+  const clip = { transform: { zoom: 1 }, keys: { zoom: [{ t: 0, v: 1 }, { t: 2, v: 1.5 }], x: [{ t: 1, v: 0.25 }], opacity: [{ t: 0, v: 0.5 }] } };
+  const { lines } = clipAdjustments(clip, { from: 50, len: 100, picture: { width: 1920, height: 1080 }, t: (f) => `${f}/25s`, toFrames: (s) => Math.round(s * 25) });
+  const xml = lines.join('\n');
+  assert.match(xml, /<adjust-transform position="[^"]+" scale="1 1" rotation="0">/);
+  assert.match(xml, /<param name="scale">[\s\S]*<keyframe time="50\/25s" value="1 1"\/>[\s\S]*<keyframe time="100\/25s" value="1.5 1.5"\/>/);
+  assert.match(xml, /<param name="position">[\s\S]*<keyframe time="75\/25s" value="44.4444 0"\/>/);
+  assert.match(xml, /<adjust-blend amount="0.5">[\s\S]*<keyframe time="50\/25s" value="0.5"\/>/);
+});

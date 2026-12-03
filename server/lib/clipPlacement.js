@@ -27,6 +27,18 @@ export const clipLook = (clip = {}) => ({
   opacity: within(finite(clip.opacity, 1), 0, 1),
 });
 
+/** The value at `t` between keyframes (straight), held outside them; `fallback` with none. As services/videoEdit.ts keyValue. */
+export const keyValue = (list, t, fallback) => {
+  if (!list || list.length === 0) return fallback;
+  if (t <= list[0].t) return list[0].v;
+  for (let n = 1; n < list.length; n++) {
+    const a = list[n - 1];
+    const b = list[n];
+    if (t <= b.t) return b.t - a.t > 0 ? a.v + ((b.v - a.v) * (t - a.t)) / (b.t - a.t) : b.v;
+  }
+  return list[list.length - 1].v;
+};
+
 /** Same numbers as videoEdit.ts `layerPlacement`: fitted size (w, h), the kept part's size after zoom, and its middle in frame pixels. */
 export const layerPlacement = ({ transform, crop }, clipSize, frame) => {
   const fit = Math.min(frame.width / clipSize.width, frame.height / clipSize.height);

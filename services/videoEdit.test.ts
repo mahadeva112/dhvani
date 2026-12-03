@@ -295,3 +295,32 @@ test('overwrite cuts what is under the new clip; insert pushes the rest of its t
   const pieces2 = ins.list.sort((x, y) => x.start - y.start);
   assert.deepEqual(pieces2.map((x) => [x.id, x.start, insertLength(x)]), [['long', 0, 4], ['fresh', 4, 2], ['new1', 6, 6]]);
 });
+
+test('keyframes: values glide between keys, stay with the clip when it is trimmed or split, and land on the layer', async () => {
+  const { keyValue, withKey, withoutKey, keyIndexAt, transformAt, keyBase, insertLayers, layerAlpha, cleanKeys } = await import('./videoEdit.ts');
+  const list = [{ t: 1, v: 1 }, { t: 3, v: 2 }];
+  assert.equal(keyValue(list, 0, 9), 1, 'held before the first');
+  assert.equal(keyValue(list, 2, 9), 1.5, 'straight between');
+  assert.equal(keyValue(list, 5, 9), 2, 'held after the last');
+  assert.equal(keyValue(undefined, 2, 9), 9, 'none: the plain value');
+
+  let keys = withKey(null, 'zoom', 1, 1);
+  keys = withKey(keys, 'zoom', 3, 2);
+  keys = withKey(keys, 'zoom', 3.005, 2.5);
+  assert.deepEqual(keys.zoom, [{ t: 1, v: 1 }, { t: 3, v: 2.5 }], 'half a frame away changes the same key');
+  assert.equal(keyIndexAt(keys, 'zoom', 1.001), 0);
+  assert.equal(transformAt({ zoom: 1, x: 0.1, y: 0, rotation: 0 }, keys, 2).zoom, 1.75);
+  assert.equal(transformAt({ zoom: 1, x: 0.1, y: 0, rotation: 0 }, keys, 2).x, 0.1, 'unkeyed settings keep their value');
+  assert.equal(withoutKey(withoutKey(keys, 'zoom', 1), 'zoom', 3), null, 'no keys left');
+  assert.equal(cleanKeys({ zoom: [{ t: NaN, v: 1 }] }), null);
+
+  const file = new File([], 'clip.mp4');
+  // The file's first frame would be at 4 s (start 5, in point 2 s at 2x): keys count from there.
+  const clip = { id: 'c', file, start: 5, duration: 20, from: 2, length: 4, speed: 2, keys: { opacity: [{ t: 1, v: 0 }, { t: 3, v: 1 }] } };
+  assert.equal(keyBase(clip), 4);
+  const trimmed = { ...clip, start: 6, from: 4, length: 3 };
+  assert.equal(keyBase(trimmed), 4, 'a trimmed head keeps the keys on the same frames');
+  const [layer] = insertLayers([clip], 100);
+  assert.deepEqual(layer.keys?.opacity, [{ t: 5, v: 0 }, { t: 7, v: 1 }], 'on the timeline clock');
+  assert.equal(layerAlpha(layer, 6), 0.5);
+});

@@ -16,6 +16,9 @@ import {
   insertSpeed,
   insertTrack,
   layerAlpha,
+  hasKeys,
+  transformAt,
+  TRANSFORM_KEYS,
   layerDip,
   dipCss,
   transitionKind,
@@ -1284,6 +1287,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const video = useRef<HTMLVideoElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const followState = useRef(createFollowState());
+  const moving = hasKeys(layer.keys, TRANSFORM_KEYS);
   const follow = (t: number) => {
     const b = box.current;
     const v = video.current;
@@ -1293,6 +1297,11 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     b.style.visibility = alpha > 0 ? 'visible' : 'hidden';
     const dip = dipCss(layerDip(layer, t));
     if (b.style.filter !== dip) b.style.filter = dip;
+    if (moving) {
+      // Keyframed: its size and place at this frame.
+      const { zoom, x, y, rotation } = transformAt(layer.transform, layer.keys, t);
+      v.style.transform = `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})`;
+    }
     if (v.readyState < 1 || v.seeking) return;
     const inside = t >= layer.start && t < layer.end;
     const duration = v.duration || 0;
@@ -1340,7 +1349,8 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
           aspectRatio: size ? `${size.w} / ${size.h}` : undefined,
           objectFit: 'fill',
           clipPath: c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
-          transform: zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
+          // Keyframed, follow() sets it every frame.
+          transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
         }}
       />
     </div>

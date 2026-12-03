@@ -1,7 +1,7 @@
 import { apiGet, apiJson, apiPutBlob } from './apiClient.ts';
 import type { SyncReport, SyncUnitReport } from './syncService';
 import type { AudioTrack, SyncEdits } from './syncEditModel.ts';
-import { clipBefore, clipCrop, transitionKind, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, videoInsertEnd, type ClipCrop, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
+import { clipBefore, clipCrop, cleanKeys, hasKeys, keyBase, shiftKeys, transitionKind, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, videoInsertEnd, type ClipCrop, type ClipKeys, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
 import { videoInsertClipKey } from './videoInsertAudio.ts';
 
 /**
@@ -220,6 +220,8 @@ export interface DavinciInserts {
     fadeOut: number;
     /** Seconds of cross dissolve from the clip right before it on its track (0 = a cut). */
     dissolve: number;
+    /** Its keyframes, seconds from its start on the timeline. */
+    keys?: ClipKeys | null;
   }[];
   sounds: { file: string; lane: number; name: string; start: number; from: number; to: number; gainDb: number; enabled: boolean }[];
 }
@@ -287,6 +289,7 @@ export const davinciInserts = ({
         fadeIn: Math.max(0, clip.fadeIn ?? 0),
         fadeOut: Math.max(0, clip.fadeOut ?? 0),
         dissolve,
+        ...(hasKeys(clip.keys) && { keys: shiftKeys(cleanKeys(clip.keys), keyBase(clip) - clip.start) }),
       });
     }
     const audio = edits?.[videoInsertClipKey(clip.id)]?.audio;

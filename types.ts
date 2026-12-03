@@ -500,8 +500,8 @@ export interface BatchJob {
   videoFrame?: Partial<import('./services/videoFrame').VideoFrame> | null;
   /** Video edit's Looks: colour grades over stretches of the video, drawn in its preview and MP4. */
   videoLooks?: import('./services/videoLooks').VideoLook[] | null;
-  /** Video edit's V1 Transform: the main video zoomed, moved and turned in the frame; unset fills it. */
-  videoTransform?: Partial<import('./services/videoEdit').ClipTransform> | null;
+  /** Video edit's V1 Transform: the main video zoomed, moved and turned in the frame; unset fills it. `keys`: its keyframes on the dub's clock. */
+  videoTransform?: (Partial<import('./services/videoEdit').ClipTransform> & { keys?: import('./services/videoEdit').ClipKeys | null }) | null;
   /** The editor's own notes on the Edit timing timeline. Nothing renders or exports them. */
   syncMarkers?: TimelineNote[] | null;
   /** Edit timing's track heights (px) where they were dragged from their own, by lane name. A view setting: not in the undo history. */

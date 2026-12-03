@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pathToFileURL } from 'node:url';
-import { clipLook, layerPlacement } from './clipPlacement.js';
+import { clipLook, keyValue, layerPlacement } from './clipPlacement.js';
 
 /**
  * Export for DaVinci Resolve: a folder Resolve's free version imports with no
@@ -187,8 +187,12 @@ const dec = (n) => String(Math.round(n * 10000) / 10000);
  *   it from and to clear with keyframes in the clip's own time, as Dhvani's
  *   preview does: how a sped-up or frozen clip fades, since Resolve nests one
  *   with a Cross Dissolve in a compound clip.
+ * - Keyframes (`clip.keys`, seconds from the clip's start on the timeline;
+ *   `toFrames` turns seconds into timeline frames): each keyed setting as a
+ *   keyframeAnimation in the clip's own time, position from x and y at
+ *   either one's keyframe times; opacity keys times the fades.
  */
-export const clipAdjustments = (clip, { from, len, picture, t, assetStart = 0, fadeIn = 0, fadeOut = 0 }) => {
+export const clipAdjustments = (clip, { from, len, picture, t, assetStart = 0, fadeIn = 0, fadeOut = 0, toFrames = null }) => {
   const look = clipLook(clip);
   const out = [];
   const speed = clip.freeze ? 0 : Math.min(4, Math.max(0.25, Number(clip.speed) || 1));
@@ -210,11 +214,55 @@ export const clipAdjustments = (clip, { from, len, picture, t, assetStart = 0, f
     out.push('<adjust-crop mode="trim">', `  <trim-rect left="${pct(left, w)}" top="${pct(top, h)}" right="${pct(right, w)}" bottom="${pct(bottom, h)}"/>`, '</adjust-crop>');
   }
   const { zoom, x, y, rotation } = look.transform;
-  if (Math.abs(zoom - 1) > 0.00005 || x !== 0 || y !== 0 || rotation !== 0) {
+  const keys = toFrames ? clip.keys || null : null;
+  // A keyframe's time in the clip's own time, from seconds after its start on the timeline.
+  const own = (seconds) => start + Math.min(len, Math.max(0, toFrames(seconds)));
+  const timesOf = (...params) => [...new Set(params.flatMap((p) => keys?.[p]?.map((k) => k.t) ?? []))].sort((a, b) => a - b);
+  const animation = (name, times, value) => [
+    `  <param name="${name}">`,
+    '    <keyframeAnimation>',
+    ...times.map((s) => `      <keyframe time="${t(own(s))}" value="${value(s)}"/>`),
+    '    </keyframeAnimation>',
+    '  </param>',
+  ];
+  const posOf = (s) => `${dec(((keyValue(keys?.x, s, x) * picture.width) / picture.height) * 100)} ${dec(-keyValue(keys?.y, s, y) * 100)}`;
+  const scaleOf = (s) => `${dec(keyValue(keys?.zoom, s, zoom))} ${dec(keyValue(keys?.zoom, s, zoom))}`;
+  const turnOf = (s) => dec(-keyValue(keys?.rotation, s, rotation));
+  const keyed = { position: timesOf('x', 'y'), scale: timesOf('zoom'), rotation: timesOf('rotation') };
+  const moving = keyed.position.length > 0 || keyed.scale.length > 0 || keyed.rotation.length > 0;
+  if (moving) {
+    const first = Math.min(...[...keyed.position, ...keyed.scale, ...keyed.rotation]);
+    out.push(
+      `<adjust-transform position="${posOf(first)}" scale="${scaleOf(first)}" rotation="${turnOf(first)}">`,
+      ...(keyed.position.length > 0 ? animation('position', keyed.position, posOf) : []),
+      ...(keyed.scale.length > 0 ? animation('scale', keyed.scale, scaleOf) : []),
+      ...(keyed.rotation.length > 0 ? animation('rotation', keyed.rotation, turnOf) : []),
+      '</adjust-transform>'
+    );
+  } else if (Math.abs(zoom - 1) > 0.00005 || x !== 0 || y !== 0 || rotation !== 0) {
     out.push(`<adjust-transform position="${dec(((x * picture.width) / picture.height) * 100)} ${dec(-y * 100)}" scale="${dec(zoom)} ${dec(zoom)}" rotation="${dec(-rotation)}"/>`);
   }
+  const opacityKeys = keys?.opacity?.length > 0 ? keys.opacity : null;
   const fades = fadeIn > 0 || fadeOut > 0;
-  if (fades) {
+  if (opacityKeys) {
+    // Opacity keyframes, times the fades at the fades' own corners (own time, frames).
+    const fade = (f) => (fadeIn > 0 && f < start + fadeIn ? Math.max(0, (f - start) / fadeIn) : 1) * (fadeOut > 0 && f > start + len - fadeOut ? Math.max(0, (start + len - f) / fadeOut) : 1);
+    const at = new Map();
+    for (const k of opacityKeys) at.set(own(k.t), k.t);
+    const backTo = (f) => (f - start) / Math.max(1e-9, toFrames(1));
+    if (fadeIn > 0) for (const f of [start, start + fadeIn]) if (!at.has(f)) at.set(f, backTo(f));
+    if (fadeOut > 0) for (const f of [start + len - fadeOut, start + len]) if (!at.has(f)) at.set(f, backTo(f));
+    const points = [...at.entries()].sort((a, b) => a[0] - b[0]);
+    out.push(
+      `<adjust-blend amount="${dec(keyValue(opacityKeys, points[0][1], look.opacity))}">`,
+      '  <param name="amount">',
+      '    <keyframeAnimation>',
+      ...points.map(([f, s]) => `      <keyframe time="${t(f)}" value="${dec(Math.min(1, Math.max(0, keyValue(opacityKeys, s, look.opacity))) * fade(f))}"/>`),
+      '    </keyframeAnimation>',
+      '  </param>',
+      '</adjust-blend>'
+    );
+  } else if (fades) {
     const keys = [];
     if (fadeIn > 0) keys.push([start, 0], [start + fadeIn, look.opacity]);
     if (fadeOut > 0) keys.push([start + len - fadeOut, look.opacity], [start + len, 0]);
@@ -470,7 +518,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     const clipXml = (c, attrs) => {
       const off = c.clip.enabled === false ? ' enabled="0"' : '';
       const time = (f) => fcpTimeFraction(f, fps);
-      const { start, lines: looks } = clipAdjustments(c.clip, { from: c.from, len: c.len, picture, t: time, assetStart: c.clip.info.start || 0, fadeIn: c.keyIn, fadeOut: c.keyOut });
+      const { start, lines: looks } = clipAdjustments(c.clip, { from: c.from, len: c.len, picture, t: time, assetStart: c.clip.info.start || 0, fadeIn: c.keyIn, fadeOut: c.keyOut, toFrames: near });
       const all = `ref="${c.clip.ref}"${attrs} name="${xml(path.basename(c.clip.file))}" offset="${t(toLocal(c.at))}" start="${time(start)}" duration="${t(c.len)}"${off}`;
       return looks.length === 0 ? `<asset-clip ${all}/>` : [`<asset-clip ${all}>`, ...looks.map((l) => `  ${l}`), '</asset-clip>'].join('\n');
     };

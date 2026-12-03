@@ -1,35 +1,63 @@
 import React from 'react';
 import { Move, RotateCcw } from 'lucide-react';
-import { InspectorCard, InspectorRange } from './InspectorCard';
-import { isMoved, type ClipTransform } from '../services/videoEdit';
+import { InspectorCard } from './InspectorCard';
+import { KeyedRange, keyControl } from './KeyedRange';
+import { hasKeys, isMoved, transformAt, withKey, type ClipKeys, type ClipTransform, type KeyParam } from '../services/videoEdit';
 
 /*
  * Video edit's V1 inspector: the main video's size, place and turn in the
- * frame (V1 Transform). Black shows where it no longer covers the frame. The
- * preview and the MP4 move it the same way; DaVinci exports leave it out.
+ * frame (V1 Transform), for the whole video or changing over time with
+ * keyframes (the diamonds; times on the dub's clock). Black shows where it
+ * no longer covers the frame. The preview and the MP4 move it the same way;
+ * DaVinci exports leave it out.
  */
 
 const IDENTITY: ClipTransform = { zoom: 1, x: 0, y: 0, rotation: 0 };
 
-export const MainTransformPanel: React.FC<{ transform: ClipTransform; onChange: (t: ClipTransform) => void }> = ({ transform: t, onChange }) => (
-  <>
-    <InspectorCard icon={Move} title="Transform" value={isMoved(t) ? `${Math.round(t.zoom * 100)} %` : 'Fill'} foldable={false}>
-      <InspectorRange label="Zoom" value={t.zoom} min={0.1} max={4} step={0.01} shown={`${Math.round(t.zoom * 100)} %`} onChange={(zoom) => onChange({ ...t, zoom })} />
-      <InspectorRange label="Position X" value={t.x} min={-1} max={1} step={0.005} shown={`${Math.round(t.x * 100)} %`} onChange={(x) => onChange({ ...t, x })} />
-      <InspectorRange label="Position Y" value={t.y} min={-1} max={1} step={0.005} shown={`${Math.round(t.y * 100)} %`} onChange={(y) => onChange({ ...t, y })} />
-      <InspectorRange label="Rotation" value={t.rotation} min={-180} max={180} step={0.5} shown={`${t.rotation.toFixed(1)}°`} onChange={(rotation) => onChange({ ...t, rotation })} />
-      <button
-        type="button"
-        disabled={!isMoved(t)}
-        onClick={() => onChange(IDENTITY)}
-        title="Fill the frame again"
-        className="h-8 rounded-lg border border-edge text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
-      >
-        <RotateCcw className="w-3.5 h-3.5" /> Reset
-      </button>
-    </InspectorCard>
-    <p className="text-[11.5px] text-slate-500 leading-snug">
-      Zoom, move and turn the video in the frame, for the whole video; black shows where it no longer covers it. Clips on V2 and up, captions and texts stay where they are. The MP4 has it; DaVinci exports leave it out.
-    </p>
-  </>
-);
+export const MainTransformPanel: React.FC<{
+  transform: ClipTransform;
+  keys?: ClipKeys | null;
+  playhead: number;
+  onChange: (t: ClipTransform, keys: ClipKeys | null) => void;
+  onSeek: (t: number) => void;
+}> = ({ transform: t, keys = null, playhead, onChange, onSeek }) => {
+  const keyed = hasKeys(keys);
+  const now = transformAt(t, keys, playhead);
+  const control = (param: KeyParam, current: number) =>
+    keyControl(keys, param, playhead, current, (next, plain) => onChange(plain === undefined ? t : { ...t, [param]: plain }, next), onSeek);
+  const set = (param: KeyParam, v: number) => {
+    if (keys?.[param]?.length) onChange(t, withKey(keys, param, playhead, v));
+    else onChange({ ...t, [param]: v }, keys);
+  };
+  return (
+    <>
+      <InspectorCard icon={Move} title="Transform" value={keyed ? 'Keyframed' : isMoved(t) ? `${Math.round(t.zoom * 100)} %` : 'Fill'} foldable={false}>
+        <KeyedRange label="Zoom" value={now.zoom} min={0.1} max={4} step={0.01} shown={`${Math.round(now.zoom * 100)} %`} onChange={(v) => set('zoom', v)} keyed={control('zoom', now.zoom)} />
+        <KeyedRange label="Position X" value={now.x} min={-1} max={1} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={control('x', now.x)} />
+        <KeyedRange label="Position Y" value={now.y} min={-1} max={1} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={control('y', now.y)} />
+        <KeyedRange
+          label="Rotation"
+          value={now.rotation}
+          min={-180}
+          max={180}
+          step={0.5}
+          shown={`${now.rotation.toFixed(1)}°`}
+          onChange={(v) => set('rotation', v)}
+          keyed={control('rotation', now.rotation)}
+        />
+        <button
+          type="button"
+          disabled={!isMoved(t) && !keyed}
+          onClick={() => onChange(IDENTITY, null)}
+          title="Fill the frame again, with no keyframes"
+          className="h-8 rounded-lg border border-edge text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
+        >
+          <RotateCcw className="w-3.5 h-3.5" /> Reset
+        </button>
+      </InspectorCard>
+      <p className="text-[11.5px] text-slate-500 leading-snug">
+        Zoom, move and turn the video in the frame; black shows where it no longer covers it. Click a diamond to add a keyframe at the playhead, go somewhere else and change the value: it glides from one keyframe to the next. Clips on V2 and up, captions and texts stay where they are. The MP4 has it; DaVinci exports leave it out.
+      </p>
+    </>
+  );
+};

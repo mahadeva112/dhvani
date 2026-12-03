@@ -201,7 +201,7 @@ import { SyncEditTimeline, type AudioTrackLanes, type ExtraLane, type SyncEditSt
 import { VideoEditWindow } from './VideoEditWindow';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { VideoExportWindow } from './VideoExportWindow';
-import { captionsFromSrt, isMoved, mainTransform, normalizeVideoMix } from '../services/videoEdit';
+import { captionsFromSrt, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
 import { normalizeFrame } from '../services/videoFrame';
 import { normalizeLooks } from '../services/videoLooks';
@@ -1687,6 +1687,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const videoLooks = useMemo(() => normalizeLooks(activeJob?.videoLooks), [activeJob?.videoLooks]);
   /** Video edit's V1 Transform. */
   const videoTransform = useMemo(() => mainTransform(activeJob?.videoTransform), [activeJob?.videoTransform]);
+  const videoTransformKeys = useMemo(() => mainKeys(activeJob?.videoTransform), [activeJob?.videoTransform]);
   const captionTiming = useDubWordTimings(activeJob?.syncedAudioUrl, syncedCues ?? [], videoEditOpen && needsSaying(captionStyle));
   const videoEditSaidWords = useMemo(() => {
     if (!videoEditOpen) return [];
@@ -5669,9 +5670,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               looks={videoLooks}
               onLooksChange={(looks) => onUpdateJobFields?.({ videoLooks: looks.length > 0 ? looks : null })}
               mainTransform={videoTransform}
+              mainKeys={videoTransformKeys}
               markers={activeJob.syncMarkers || []}
               onMarkersChange={onUpdateJobFields && ((markers) => onUpdateJobFields({ syncMarkers: markers.length > 0 ? markers : null }))}
-              onMainTransformChange={(t) => onUpdateJobFields?.({ videoTransform: isMoved(t) ? t : null })}
+              onMainTransformChange={(t, keys) => onUpdateJobFields?.({ videoTransform: isMoved(t) || keys ? { ...t, ...(keys && { keys }) } : null })}
               media={activeJob.videoMedia ?? []}
               onMediaChange={(items) => onUpdateJobFields?.({ videoMedia: items.length > 0 ? items : null })}
               saveState={!syncEditStatus || syncEditStatus.state === 'ready' ? 'saved' : syncEditStatus.state === 'error' ? 'error' : 'saving'}
@@ -5716,6 +5718,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       texts={videoTexts}
                       looks={videoLooks}
                       transform={videoTransform}
+                      transformKeys={videoTransformKeys}
                       frame={videoFrame}
                       trackCount={renderTrackStems ? activeJob.syncAudioTracks?.filter((track) => !track.muted).length ?? 0 : 0}
                       loadTracks={renderTrackStems}

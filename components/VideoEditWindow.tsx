@@ -23,7 +23,7 @@ import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideo
 import { useLiveFrame, useLiveTime } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
 import type { ExtraLane, LaneClock, TrackView } from './SyncEditTimeline';
-import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
 import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonCheck } from './PersonLane';
 import type { PersonCut } from './CaptionLook';
@@ -284,6 +284,9 @@ const VIEW_FOR_PANEL: Record<PanelId, TrackView> = {
 const KIND_RANK: Record<string, number> = { captions: 0, text: 1, video: 2 };
 /** What the right-hand inspector shows: the thing picked last, or the project when nothing is. */
 type Focus = 'clip' | 'text' | 'caption' | 'look' | 'main' | null;
+/** The rail's pages in groups, a thin line between: what comes in, captions, words of your own, the look, the sound. */
+const RAIL_GROUPS: PanelId[][] = [['media'], ['captions', 'style'], ['text', 'motion', 'titles'], ['transitions', 'filters'], ['mix']];
+
 /** The topic page beside the rail: one width for every page (drag its edge), kept on this computer; the picture takes the rest. */
 const PAGE_WIDTH = 400;
 const PAGE_MIN = 320;
@@ -378,7 +381,9 @@ export const VideoEditWindow: React.FC<{
   onLooksChange?: (looks: VideoLook[]) => void;
   /** V1 Transform: the main video's size, place and turn in the frame. */
   mainTransform?: ClipTransform;
-  onMainTransformChange?: (t: ClipTransform) => void;
+  /** V1's keyframes (the dub's clock), from its Video inspector's diamonds. */
+  mainKeys?: ClipKeys | null;
+  onMainTransformChange?: (t: ClipTransform, keys: ClipKeys | null) => void;
   /** The timeline's markers (Shift + M), listed in the Project inspector. */
   markers?: TimelineNote[];
   onMarkersChange?: (markers: TimelineNote[]) => void;
@@ -427,6 +432,7 @@ export const VideoEditWindow: React.FC<{
   looks = [],
   onLooksChange,
   mainTransform: v1 = MAIN_FILL,
+  mainKeys: v1Keys = null,
   onMainTransformChange,
   markers = [],
   onMarkersChange,
@@ -1209,10 +1215,10 @@ export const VideoEditWindow: React.FC<{
             <button
               type="button"
               onClick={() => setFocus('main')}
-              data-on={isMoved(v1) || undefined}
+              data-on={isMoved(v1) || hasKeys(v1Keys) || undefined}
               aria-label="Size and place of the video (V1)"
-              title={isMoved(v1) ? `V1 is zoomed ${Math.round(v1.zoom * 100)} %, moved or turned: click to set it` : 'Zoom, move or turn the video in the frame'}
-              className={`shrink-0 w-6 h-6 rounded-md flex items-center justify-center hover:bg-slate-800 cursor-default ${isMoved(v1) ? 'text-violet-300' : 'text-slate-400 hover:text-slate-100'}`}
+              title={hasKeys(v1Keys) ? 'V1 moves with keyframes: click to set them' : isMoved(v1) ? `V1 is zoomed ${Math.round(v1.zoom * 100)} %, moved or turned: click to set it` : 'Zoom, move or turn the video in the frame'}
+              className={`shrink-0 w-6 h-6 rounded-md flex items-center justify-center hover:bg-slate-800 cursor-default ${hasKeys(v1Keys) ? 'text-amber-300' : isMoved(v1) ? 'text-violet-300' : 'text-slate-400 hover:text-slate-100'}`}
             >
               <Move className="w-3.5 h-3.5" />
             </button>
@@ -1320,7 +1326,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, personOn, personSpans, personChecks, looks, selectedLookId, v1, captionStyle]);
+  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
@@ -1357,7 +1363,7 @@ export const VideoEditWindow: React.FC<{
       const win = size && frame.ratio !== 'source' ? cropSize(size, frame.ratio) : null;
       const crop = size && win ? { ...cropOrigin(size, win, centreAt(frame, t)), ...win } : null;
       const look = lookAt(looks, t);
-      const blob = await snapshotPng(el, crop, look && look.strength > 0 ? lookMath(look) : null, v1);
+      const blob = await snapshotPng(el, crop, look && look.strength > 0 ? lookMath(look) : null, transformAt(v1, v1Keys, t));
       const outcome = await saveFileAs(blob, snapshotName(projectName, t), { description: 'PNG picture', mime: 'image/png', extension: '.png' });
       if (outcome.status === 'saved') setSnapNote({ ok: true, text: `Saved ${outcome.name}` });
     } catch (err) {
@@ -1487,30 +1493,42 @@ export const VideoEditWindow: React.FC<{
       </header>
 
       <div className="flex-1 min-h-0 flex">
-        {/* The rail: one icon per inspector page; the name and what it does show on hover */}
-        <nav role="tablist" aria-label="Inspector" aria-orientation="vertical" className="w-[60px] shrink-0 border-r border-edge flex flex-col items-center gap-1 py-3">
-          {tabs.map(({ id, label, icon: Icon, hint }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={pageOpen && panel === id}
-              aria-label={label}
-              title={pageOpen && panel === id ? `${label}: click again to fold the page away and give the picture more room` : `${label}: ${hint}`}
-              onClick={() => {
-                if (pageOpen && panel === id) setPageOpen(false);
-                else {
-                  setPanel(id);
-                  setPageOpen(true);
-                }
-              }}
-              className={`relative w-11 h-11 rounded-xl flex items-center justify-center cursor-default transition-colors ${
-                pageOpen && panel === id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <Icon className="w-[19px] h-[19px]" />
-              {pageOpen && panel === id && <span aria-hidden="true" className="absolute -left-2 top-2 bottom-2 w-[3px] rounded-r bg-violet-400" />}
-            </button>
+        {/* The rail: one icon per page with its name under it, in groups (Media | captions | text | look | sound); what it does shows on hover */}
+        <nav role="tablist" aria-label="Inspector" aria-orientation="vertical" className="w-[68px] shrink-0 border-r border-edge flex flex-col items-center py-2.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none]">
+          {RAIL_GROUPS.map((group, g) => (
+            <React.Fragment key={g}>
+              {g > 0 && <span aria-hidden="true" className="w-7 h-px bg-slate-700/70 my-1.5 shrink-0" />}
+              {group.map((id) => {
+                const item = tabs.find((t) => t.id === id);
+                if (!item) return null;
+                const { label, icon: Icon, hint } = item;
+                const on = pageOpen && panel === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    aria-label={label}
+                    title={on ? `${label}: click again to fold the page away and give the picture more room` : `${label}: ${hint}`}
+                    onClick={() => {
+                      if (on) setPageOpen(false);
+                      else {
+                        setPanel(id);
+                        setPageOpen(true);
+                      }
+                    }}
+                    className={`relative w-[58px] shrink-0 rounded-lg flex flex-col items-center gap-[3px] pt-[7px] pb-[5px] my-px cursor-default transition-colors ${
+                      on ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    <Icon className="w-[18px] h-[18px]" />
+                    <span className={`text-[10px] leading-none tracking-tight ${on ? 'text-violet-100 font-medium' : ''}`}>{label}</span>
+                    {on && <span aria-hidden="true" className="absolute -left-[5px] top-2 bottom-2 w-[3px] rounded-r bg-violet-400" />}
+                  </button>
+                );
+              })}
+            </React.Fragment>
           ))}
         </nav>
         <div ref={bodyRef} className="flex-1 min-w-0 min-h-0 flex flex-col p-3 gap-0">
@@ -1730,6 +1748,7 @@ export const VideoEditWindow: React.FC<{
                   insert={inserts.length > 0 ? <VideoInsertPicture clips={inserts} limit={insertLimit} clock={clock} tracks={videoTracks} /> : undefined}
                   looks={looks}
                   move={v1}
+                  moveKeys={v1Keys}
                 >
                   <CaptionOverlay
                     captions={showCaptions ? cues : []}
@@ -2110,7 +2129,7 @@ export const VideoEditWindow: React.FC<{
                   </>
                 )
                 ) : shown === 'main' ? (
-                  <MainTransformPanel transform={v1} onChange={(t) => onMainTransformChange?.(t)} />
+                  <MainTransformPanel transform={v1} keys={v1Keys} playhead={clock.currentTime} onChange={(t, keys) => onMainTransformChange?.(t, keys)} onSeek={onSeek} />
                 ) : shown === 'look' && pickedLook ? (
                   <LookInspector
                     look={pickedLook}

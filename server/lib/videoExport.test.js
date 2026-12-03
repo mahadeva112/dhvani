@@ -290,3 +290,24 @@ test('V1 Transform moves the main picture on black before the clips, and a pictu
   assert.match(s, /scale=1920:1080:flags=lanczos,setsar=1,format=rgba,rotate=a=0\.174533/);
   assert.match(s, /\[base\]format=yuv420p\[v\]/);
 });
+
+test('keyframes: a moving clip is drawn whole by perspective, opacity keys step the see-through, V1 moves frame by frame', async () => {
+  const { keyExpr, keySettings, movingCorners, reportFps } = await import('./videoExport.js');
+  assert.equal(keyExpr([], 'T', 1), '1');
+  assert.equal(keyExpr([{ t: 0, v: 2 }, { t: 1, v: 2 }], 'T', 1), '2');
+  assert.equal(keyExpr([{ t: 0, v: 0 }, { t: 2, v: 1 }], 'T', 1), 'if(lt(T,0),0,if(lt(T,2),0+(1)*(T-0)/2,1))');
+  assert.deepEqual(keySettings({ zoom: [{ t: 2, v: 99 }, { t: 1, v: 1 }] }), { zoom: [{ t: 1, v: 1 }, { t: 2, v: 8 }] }, 'sorted and held in range');
+  assert.throws(() => keySettings({ x: [{ t: 'a', v: 1 }] }));
+  assert.match(movingCorners({ keys: { x: [{ t: 0, v: 0 }, { t: 1, v: 0.5 }] }, base: { zoom: 1, x: 0, y: 0, rotation: 0 }, crop: null, w: 640, h: 360, width: 640, height: 360, T: 'T' }), /^pad=644:364:2:2:color=black@0,perspective=x0='.*sense=destination:eval=frame/);
+  assert.equal(reportFps('Stream #0:0: Video: h264, yuv420p, 1920x1080, 25 fps, 25 tbr'), 25);
+  assert.equal(reportFps(''), 30);
+
+  const clip = { file: 'a.mp4', start: 0, end: 2, from: 0, width: 320, height: 240, ...insertSettings({ keys: { x: [{ t: 0, v: -0.3 }, { t: 2, v: 0.3 }], opacity: [{ t: 0, v: 1 }, { t: 2, v: 0 }] } }) };
+  const plan = insertPlan(clip, { start: 0, end: 2, frame: { width: 640, height: 360 }, fps: 25 });
+  assert.ok(plan.filters.some((f) => f.startsWith('pad=644:364')), 'drawn by perspective');
+  assert.ok(plan.filters.filter((f) => f.startsWith('colorchannelmixer=aa=')).length > 10, 'opacity in steps');
+  assert.match(plan.overlay, /^overlay=x=-2:y=-2/);
+  const moved = mainMoveFilters({ zoom: 1, x: 0, y: 0, rotation: 0 }, 640, 360, '[main]', '[base]', { zoom: [{ t: 0, v: 1 }, { t: 2, v: 0.5 }] }, 25);
+  assert.equal(moved.length, 4);
+  assert.match(moved[2], /fps=25,pad=644:364/);
+});

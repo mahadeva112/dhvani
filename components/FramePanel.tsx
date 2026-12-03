@@ -5,7 +5,7 @@ import { useLiveFrame } from './useLiveTime';
 import { FRAME_RATIOS, centreAt, cropOrigin, cropSize, setKeyAt, type FrameRatio, type VideoFrame } from '../services/videoFrame';
 import { lookAt, lookMath, type VideoLook } from '../services/videoLooks';
 import { LookFilters } from './LookPanels';
-import { isMoved, moveCss, type ClipTransform } from '../services/videoEdit';
+import { hasKeys, isMoved, moveCss, transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 
 /*
  * Video edit's Frame: the picture cut to another shape, and the Frame tab
@@ -29,9 +29,14 @@ export const FramedPicture: React.FC<{
   insert?: React.ReactNode;
   looks?: VideoLook[];
   move?: ClipTransform | null;
+  /** V1's keyframes (the dub's clock): the move then changes as the video plays. */
+  moveKeys?: ClipKeys | null;
   children?: React.ReactNode;
-}> = ({ video, clock, frame, videoSize, onAspect, insert, looks = [], move = null, children }) => {
-  const moved = move && isMoved(move) ? moveCss(move) : null;
+}> = ({ video, clock, frame, videoSize, onAspect, insert, looks = [], move = null, moveKeys = null, children }) => {
+  const keyed = hasKeys(moveKeys);
+  const moveAt = (t: number) => moveCss(transformAt(move ?? { zoom: 1, x: 0, y: 0, rotation: 0 }, moveKeys, t));
+  const moved = keyed ? moveAt(clock.currentTime) : move && isMoved(move) ? moveCss(move) : null;
+  const mover = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const graded = useRef<HTMLDivElement>(null);
   const prefix = useRef(`lk${Math.random().toString(36).slice(2, 8)}`).current;
@@ -41,6 +46,7 @@ export const FramedPicture: React.FC<{
   const lastTime = useRef(clock.currentTime);
   const place = (t: number) => {
     lastTime.current = t;
+    if (keyed && mover.current) mover.current.style.transform = moveAt(t);
     if (graded.current) {
       const look = lookAt(looks, t);
       const filter = look && look.strength > 0 ? `url(#${prefix}-${look.id})` : '';
@@ -62,7 +68,7 @@ export const FramedPicture: React.FC<{
             // Moved: the video in a box of its own shape (the MP4's frame), on black, so a share of the frame moves it as the MP4 does.
             <div className="absolute inset-0 grid place-items-center [container-type:size]">
               <div className="relative overflow-hidden rounded-md bg-black" style={{ width: `min(100cqw, ${(videoSize.width / videoSize.height) * 100}cqh)`, aspectRatio: `${videoSize.width} / ${videoSize.height}` }}>
-                <div className="absolute inset-0" style={{ transform: moved }}>
+                <div ref={mover} className="absolute inset-0" style={keyed ? undefined : { transform: moved }}>
                   <ReviewPicture video={video} {...clock} onAspect={onAspect} className="w-full h-full" />
                 </div>
               </div>
@@ -87,7 +93,7 @@ export const FramedPicture: React.FC<{
       <div className="relative overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(167,139,250,.35)]" style={{ width: `min(100cqw, ${(crop.width / crop.height) * 100}cqh)`, aspectRatio: `${crop.width} / ${crop.height}` }}>
         {defs.length > 0 && <LookFilters defs={defs} />}
         <div ref={graded} className={`absolute inset-0 ${moved ? 'bg-black' : ''}`}>
-          <div className="absolute inset-0" style={moved ? { transform: moved } : undefined}>
+          <div ref={mover} className="absolute inset-0" style={moved && !keyed ? { transform: moved } : undefined}>
             <div
               ref={inner}
               className="absolute left-0 top-0"

@@ -7,7 +7,9 @@ import { logger } from '../logger.js';
 import { ffmpegBinary, mediaReport } from './media.js';
 import { readStreams, runWithProgress, workingEncoders } from './smallerVideo.js';
 import { safeFileName } from './davinciExport.js';
-import { clipLook, layerPlacement, visiblePart } from './clipPlacement.js';
+import { clipLook, keyValue, layerPlacement, visiblePart } from './clipPlacement.js';
+
+export { keyValue };
 
 /**
  * Video edit's MP4: the video, the synced dub in place of its sound, and the
@@ -121,6 +123,83 @@ export const pathExpr = (points) => {
 export const cropFilter = ({ width, height, path }) =>
   `crop=w=${width}:h=${height}:x='${pathExpr(path.map((p) => ({ t: p.t, v: p.x })))}':y='${pathExpr(path.map((p) => ({ t: p.t, v: p.y })))}'`;
 
+/** Keyframes from a request (services/videoEdit.ts ClipKeys): finite, in time order, at most 200 each; null with none. `params` are the settings kept. */
+export const keySettings = (raw, params = ['zoom', 'x', 'y', 'rotation', 'opacity']) => {
+  if (raw === undefined || raw === null) return null;
+  const bad = () => new ApiError('A keyframe has invalid settings: export again.', { status: 400, code: 'export_bad_keys' });
+  if (typeof raw !== 'object') throw bad();
+  const range = { zoom: [0.05, 8], x: [-2, 2], y: [-2, 2], rotation: [-360, 360], opacity: [0, 1] };
+  const out = {};
+  for (const param of params) {
+    const list = raw[param];
+    if (list === undefined || list === null) continue;
+    if (!Array.isArray(list)) throw bad();
+    const keys = list.slice(0, 200).map((k) => {
+      const t = Number(k?.t);
+      const v = Number(k?.v);
+      if (!Number.isFinite(t) || !Number.isFinite(v)) throw bad();
+      return { t, v: Math.min(range[param][1], Math.max(range[param][0], v)) };
+    });
+    keys.sort((a, b) => a.t - b.t);
+    if (keys.length > 0) out[param] = keys;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+};
+
+/** Whether keyframes move the picture (zoom, place or turn). */
+export const keysMove = (keys) => Boolean(keys) && ['zoom', 'x', 'y', 'rotation'].some((p) => keys[p]?.length > 0);
+
+/** The same as an ffmpeg expression of `T` (an expression of time, seconds). */
+export const keyExpr = (list, T, fallback) => {
+  if (!list || list.length === 0) return num(fallback, 6);
+  if (list.every((k) => k.v === list[0].v)) return num(list[0].v, 6);
+  let expr = num(list[list.length - 1].v, 6);
+  for (let n = list.length - 2; n >= 0; n--) {
+    const a = list[n];
+    const b = list[n + 1];
+    const span = b.t - a.t;
+    const piece = span > 0 ? `${num(a.v, 6)}+(${num(b.v - a.v, 6)})*(${T}-${num(a.t, 4)})/${num(span, 4)}` : num(b.v, 6);
+    expr = `if(lt(${T},${num(b.t, 4)}),${piece},${expr})`;
+  }
+  return `if(lt(${T},${num(list[0].t, 4)}),${num(list[0].v, 6)},${expr})`;
+};
+
+/**
+ * A picture moved by keyframes, drawn by ffmpeg's perspective filter: the
+ * input (the kept part stretched to the frame's `width` × `height`, with 2
+ * clear pixels round it) lands where `layerPlacement` puts the kept part at
+ * each frame. `T` is the frame's time on the keyframes' clock; `w`, `h` the
+ * clip fitted in the frame at zoom 1 and `crop` its cut sides. Lay the
+ * result at -2, -2.
+ */
+export const movingCorners = ({ keys, base, crop, w, h, width, height, T }) => {
+  const Z = `(${keyExpr(keys?.zoom, T, base.zoom)})`;
+  const X = `(${keyExpr(keys?.x, T, base.x)})`;
+  const Y = `(${keyExpr(keys?.y, T, base.y)})`;
+  const R = `((${keyExpr(keys?.rotation, T, base.rotation)})*PI/180)`;
+  const { left = 0, right = 0, top = 0, bottom = 0 } = crop || {};
+  const halfW = `(${num((w * (1 - left - right) * (width + 4)) / (2 * width), 6)}*${Z})`;
+  const halfH = `(${num((h * (1 - top - bottom) * (height + 4)) / (2 * height), 6)}*${Z})`;
+  const dx = `(${num(((left - right) / 2) * w, 6)}*${Z})`;
+  const dy = `(${num(((top - bottom) / 2) * h, 6)}*${Z})`;
+  const cx = `(${num(width / 2, 3)}+${width}*${X}+${dx}*cos(${R})-${dy}*sin(${R}))`;
+  const cy = `(${num(height / 2, 3)}+${height}*${Y}+${dx}*sin(${R})+${dy}*cos(${R}))`;
+  const corner = (su, sv) => [
+    `${cx}+(${su})*${halfW}*cos(${R})-(${sv})*${halfH}*sin(${R})+2`,
+    `${cy}+(${su})*${halfW}*sin(${R})+(${sv})*${halfH}*cos(${R})+2`,
+  ];
+  const points = [corner(-1, -1), corner(1, -1), corner(-1, 1), corner(1, 1)];
+  const args = points.flatMap(([x, y], n) => [`x${n}='${x}'`, `y${n}='${y}'`]).join(':');
+  return `pad=${width + 4}:${height + 4}:2:2:color=black@0,perspective=${args}:sense=destination:eval=frame:interpolation=linear`;
+};
+
+/** ffmpeg's frames per second from its `-i` report; 30 when it says none. */
+export const reportFps = (report = '') => {
+  const m = /Video:[^\n]*?, (\d+(?:\.\d+)?) fps/.exec(report);
+  const fps = m ? Number(m[1]) : 0;
+  return fps >= 10 && fps <= 120 ? fps : 30;
+};
+
 /** The compressor's ratio for a dip of about `db` (negative) under speech at the dub's usual level. */
 export const duckRatio = (db = -9) => Math.min(20, Math.max(1.5, 1 + Math.abs(Number(db) || 9) / 2.2));
 
@@ -164,7 +243,8 @@ export const insertSettings = (clip) => {
   };
   const dipIn = dip(clip.dipIn);
   const dipOut = dip(clip.dipOut);
-  return { speed: Math.min(4, Math.max(0.25, speed)), freeze: clip.freeze === true, fadeIn, fadeOut, ...(dipIn && { dipIn }), ...(dipOut && { dipOut }), ...look };
+  const keys = keySettings(clip.keys);
+  return { speed: Math.min(4, Math.max(0.25, speed)), freeze: clip.freeze === true, fadeIn, fadeOut, ...(dipIn && { dipIn }), ...(dipOut && { dipOut }), ...look, ...(keys && { keys }) };
 };
 
 const num = (v, places = 3) => {
@@ -186,17 +266,21 @@ const num = (v, places = 3) => {
  * turned on a clear ground, its opacity and fades on its alpha; then laid
  * with its middle where `layerPlacement` puts it, in output time.
  */
-export const insertPlan = (clip, { start = 0, end, frame }) => {
+export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   const length = clip.end - clip.start;
   const lead = Math.max(0, start - clip.start);
   const until = Math.min(length, end - clip.start);
   if (!(until > lead + 0.0005)) return null;
   const look = clipLook(clip);
-  if (look.opacity <= 0) return null;
+  const keys = clip.keys || null;
+  const fadesKeyed = keys?.opacity?.length > 0;
+  if (fadesKeyed ? keys.opacity.every((k) => k.v <= 0) : look.opacity <= 0) return null;
+  const moving = keysMove(keys);
   const size = clip.width > 0 && clip.height > 0 ? { width: clip.width, height: clip.height } : frame;
   const place = layerPlacement(look, size, frame);
-  const part = visiblePart(place, look.transform.rotation, frame);
-  if (!part) return null;
+  // A keyframed clip is drawn whole every frame; a still one only where it lands in the frame.
+  const part = moving ? null : visiblePart(place, look.transform.rotation, frame);
+  if (!moving && !part) return null;
   const freeze = Boolean(clip.freeze);
   const speed = freeze ? 1 : Math.min(4, Math.max(0.25, Number(clip.speed) || 1));
   const fadeIn = Math.min(length, Math.max(0, Number(clip.fadeIn) || 0));
@@ -219,30 +303,56 @@ export const insertPlan = (clip, { start = 0, end, frame }) => {
   else filters.push(Math.abs(speed - 1) < 0.0005 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(speed, 4)}`);
   filters.push(`tpad=stop_mode=clone:stop_duration=${span.toFixed(3)}`, `trim=duration=${span.toFixed(3)}`);
 
-  // The kept part's picture: only the piece that lands in the frame, cut from the file's own pixels.
-  const { left, right, top, bottom } = look.crop;
-  const keptX = 1 - left - right;
-  const keptY = 1 - top - bottom;
-  const fx0 = (part.u0 + place.keptWidth / 2) / place.keptWidth;
-  const fx1 = (part.u1 + place.keptWidth / 2) / place.keptWidth;
-  const fy0 = (part.v0 + place.keptHeight / 2) / place.keptHeight;
-  const fy1 = (part.v1 + place.keptHeight / 2) / place.keptHeight;
-  const cx = left + keptX * fx0;
-  const cw = keptX * (fx1 - fx0);
-  const cy = top + keptY * fy0;
-  const ch = keptY * (fy1 - fy0);
-  if (cx > 0.00001 || cy > 0.00001 || cw < 0.99999 || ch < 0.99999) {
-    filters.push(`crop=w=iw*${num(cw, 6)}:h=ih*${num(ch, 6)}:x=iw*${num(cx, 6)}:y=ih*${num(cy, 6)}:exact=1`);
+  if (moving) {
+    // Keyframed: the kept part stretched to the frame, then moved, zoomed and turned frame by frame.
+    const { left, right, top, bottom } = look.crop;
+    if (left > 0 || right > 0 || top > 0 || bottom > 0) {
+      filters.push(`crop=w=iw*${num(1 - left - right, 6)}:h=ih*${num(1 - top - bottom, 6)}:x=iw*${num(left, 6)}:y=ih*${num(top, 6)}:exact=1`);
+    }
+    filters.push(`scale=${frame.width}:${frame.height}:flags=lanczos`, 'setsar=1', 'format=rgba', `fps=${num(fps, 3)}`);
+    filters.push(movingCorners({ keys, base: look.transform, crop: look.crop, w: place.w, h: place.h, width: frame.width, height: frame.height, T: `(${num(from0, 4)}+in/${num(fps, 3)})` }));
+  } else {
+    // The kept part's picture: only the piece that lands in the frame, cut from the file's own pixels.
+    const { left, right, top, bottom } = look.crop;
+    const keptX = 1 - left - right;
+    const keptY = 1 - top - bottom;
+    const fx0 = (part.u0 + place.keptWidth / 2) / place.keptWidth;
+    const fx1 = (part.u1 + place.keptWidth / 2) / place.keptWidth;
+    const fy0 = (part.v0 + place.keptHeight / 2) / place.keptHeight;
+    const fy1 = (part.v1 + place.keptHeight / 2) / place.keptHeight;
+    const cx = left + keptX * fx0;
+    const cw = keptX * (fx1 - fx0);
+    const cy = top + keptY * fy0;
+    const ch = keptY * (fy1 - fy0);
+    if (cx > 0.00001 || cy > 0.00001 || cw < 0.99999 || ch < 0.99999) {
+      filters.push(`crop=w=iw*${num(cw, 6)}:h=ih*${num(ch, 6)}:x=iw*${num(cx, 6)}:y=ih*${num(cy, 6)}:exact=1`);
+    }
+    const sw = Math.max(2, Math.round(part.u1 - part.u0));
+    const sh = Math.max(2, Math.round(part.v1 - part.v0));
+    filters.push(`scale=${sw}:${sh}:flags=lanczos`, 'setsar=1', 'format=rgba');
+    const turn = ((look.transform.rotation % 360) + 360) % 360;
+    if (turn > 0.0001 && turn < 359.9999) {
+      const a = num((look.transform.rotation * Math.PI) / 180, 6);
+      filters.push(`rotate=a=${a}:ow=rotw(${a}):oh=roth(${a}):fillcolor=black@0`);
+    }
   }
-  const sw = Math.max(2, Math.round(part.u1 - part.u0));
-  const sh = Math.max(2, Math.round(part.v1 - part.v0));
-  filters.push(`scale=${sw}:${sh}:flags=lanczos`, 'setsar=1', 'format=rgba');
-  const turn = ((look.transform.rotation % 360) + 360) % 360;
-  if (turn > 0.0001 && turn < 359.9999) {
-    const a = num((look.transform.rotation * Math.PI) / 180, 6);
-    filters.push(`rotate=a=${a}:ow=rotw(${a}):oh=roth(${a}):fillcolor=black@0`);
-  }
-  if (look.opacity < 0.9995) filters.push(`colorchannelmixer=aa=${num(look.opacity, 4)}`);
+  if (fadesKeyed) {
+    // Opacity keyframes: one step of see-through for each stretch it stays within 1/50 of (filter time is 0 at from0 here).
+    const step = 1 / Math.max(10, fps);
+    let runStart = from0;
+    let runLevel = null;
+    const close = (at) => {
+      if (runLevel !== null && runLevel < 0.9995) filters.push(`colorchannelmixer=aa=${num(runLevel, 4)}:enable='between(t,${num(runStart - from0, 4)},${num(at - from0 - 0.0005, 4)})'`);
+    };
+    for (let at = from0; at < until + step; at += step) {
+      const level = Math.round(Math.min(1, Math.max(0, keyValue(keys.opacity, at, look.opacity))) * 50) / 50;
+      if (level === runLevel) continue;
+      close(at);
+      runStart = at;
+      runLevel = level;
+    }
+    close(until + step);
+  } else if (look.opacity < 0.9995) filters.push(`colorchannelmixer=aa=${num(look.opacity, 4)}`);
   // Dips: the colour channels to black or white, the see-through edges kept (plain "black" would fade those too).
   const dipColor = (c) => (c === 'white' ? 'white' : 'black@0.99');
   if (dipIn > 0 && from0 === 0) filters.push(`fade=t=in:st=0:d=${dipIn.toFixed(3)}:c=${dipColor(clip.dipIn.color)}`);
@@ -254,6 +364,8 @@ export const insertPlan = (clip, { start = 0, end, frame }) => {
   const hidden = clip.start + until - start;
   filters.push(`setpts=PTS-STARTPTS+${shown.toFixed(3)}/TB`);
 
+  const enable = `enable='gte(t,${shown.toFixed(3)})*lt(t,${hidden.toFixed(3)})'`;
+  if (moving) return { seek, filters, overlay: `overlay=x=-2:y=-2:format=auto:${enable}` };
   // The piece's middle, turned with the picture about the kept part's middle.
   const r = (look.transform.rotation * Math.PI) / 180;
   const uc = (part.u0 + part.u1) / 2;
@@ -263,7 +375,7 @@ export const insertPlan = (clip, { start = 0, end, frame }) => {
   return {
     seek,
     filters,
-    overlay: `overlay=x=${num(x, 2)}-w/2:y=${num(y, 2)}-h/2:format=auto:enable='gte(t,${shown.toFixed(3)})*lt(t,${hidden.toFixed(3)})'`,
+    overlay: `overlay=x=${num(x, 2)}-w/2:y=${num(y, 2)}-h/2:format=auto:${enable}`,
   };
 };
 
@@ -290,7 +402,18 @@ export const lookFilter = (look, start = 0) => {
  * middle, turned, and moved by shares of the frame, on black. Statements
  * taking `input` to `output`; null when the transform changes nothing.
  */
-export const mainMoveFilters = (transform, width, height, input, output) => {
+export const mainMoveFilters = (transform, width, height, input, output, keys = null, fps = 30) => {
+  if (keysMove(keys)) {
+    // Keyframed: moved frame by frame (the MP4's clock: 0 at the trim's start).
+    const base = clipLook({ transform: transform ?? {} }).transform;
+    const moving = movingCorners({ keys, base, crop: null, w: width, h: height, width, height, T: `(in/${num(fps, 3)})` });
+    return [
+      `${input}split=2[v1bg][v1fg]`,
+      '[v1bg]drawbox=c=black:t=fill[v1black]',
+      `[v1fg]format=rgba,fps=${num(fps, 3)},${moving}[v1moved]`,
+      `[v1black][v1moved]overlay=x=-2:y=-2:format=auto${output}`,
+    ];
+  }
   if (!transform) return null;
   const { zoom, x, y, rotation } = clipLook({ transform }).transform;
   const turn = ((rotation % 360) + 360) % 360;
@@ -329,14 +452,14 @@ export const lookSettings = (raw, start, end) => {
   return out;
 };
 
-export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], transform = null, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, width, height, copyVideo = false, encoder = null, encoderArgs = [], output }) => {
+export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], transform = null, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, width, height, copyVideo = false, encoder = null, encoderArgs = [], output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', ...seek, '-i', video, ...seek, '-i', dub];
   for (const track of tracks) args.push(...seek, '-i', track);
   const captionsAt = 2 + tracks.length;
   if (concat) args.push('-f', 'concat', '-safe', '0', '-i', concat);
   // Each clip from its in point (`from`, seconds into its file), and further in when the trim starts after it.
-  const plans = copyVideo ? [] : inserts.map((clip) => ({ clip, plan: insertPlan(clip, { start, end: start + duration, frame: { width, height } }) })).filter((p) => p.plan);
+  const plans = copyVideo ? [] : inserts.map((clip) => ({ clip, plan: insertPlan(clip, { start, end: start + duration, frame: { width, height }, fps }) })).filter((p) => p.plan);
   for (const { clip, plan } of plans) {
     if (plan.seek > 0) args.push('-ss', plan.seek.toFixed(3));
     args.push('-i', clip.file);
@@ -349,7 +472,7 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
   if (!copyVideo) {
     const scaled = `[0:v]${cut}scale=${width}:${height}:flags=lanczos,setsar=1`;
     // V1 Transform: the main picture moved on black, before the clips go over it.
-    const moved = mainMoveFilters(transform, width, height, '[main]', '[base]');
+    const moved = mainMoveFilters(transform, width, height, '[main]', '[base]', transformKeys, fps);
     const labelled = Boolean(moved) || Boolean(concat) || plans.length > 0;
     if (moved) filters.push(`${scaled}[main]`, ...moved);
     else if (labelled) filters.push(`${scaled}[base]`);
@@ -454,7 +577,9 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
 
   const binary = await ffmpegBinary();
   if (!binary) throw new ApiError('Making the MP4 needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
-  const streams = readStreams((await mediaReport(video)) || '');
+  const videoReport = (await mediaReport(video)) || '';
+  const streams = readStreams(videoReport);
+  const fps = reportFps(videoReport);
   if (!streams.width || !streams.height) throw new ApiError('This video has no picture to export.', { status: 422, code: 'no_video' });
   const originalDb = original !== null && streams.audioCodec ? original : null;
   const duck = Boolean(request.duck) && (tracks.length > 0 || originalDb !== null);
@@ -516,7 +641,8 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   if (request.transform !== undefined && request.transform !== null && typeof request.transform !== 'object') {
     throw new ApiError('The video’s size and place are invalid: export again.', { status: 400, code: 'export_bad_transform' });
   }
-  const transform = mainMoveFilters(request.transform, 2, 2, '', '') ? clipLook({ transform: request.transform }).transform : null;
+  const transformKeys = keySettings(request.transformKeys, ['zoom', 'x', 'y', 'rotation']);
+  const transform = mainMoveFilters(request.transform, 2, 2, '', '', transformKeys) ? clipLook({ transform: request.transform ?? {} }).transform : null;
   const copyVideo = !concat && !crop && inserts.length === 0 && looks.length === 0 && !transform && start === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, 'out.mp4');
   const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / duration));
@@ -546,7 +672,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        buildExportArgs({ video, dub, tracks, inserts, looks, transform, duck, duckDb, original: originalDb, crop, concat, start, duration, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality), output }),
+        buildExportArgs({ video, dub, tracks, inserts, looks, transform, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality), output }),
         { signal, onTime }
       );
       return await finish(encoder.label);
