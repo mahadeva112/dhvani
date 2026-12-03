@@ -342,7 +342,44 @@
   .kfstrip { flex: 1; position: relative; height: 16px; background: #0f1014; border: 1px solid var(--edge); border-radius: 6px; }
   .kfstrip i { position: absolute; top: 3px; width: 8px; height: 8px; margin-left: -4px; transform: rotate(45deg); background: var(--amber); }
   .kfstrip b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--orange); }
-  #winA .tl { --th: 27px; }
+  #winA .tl { --th: 27px; --hw: 172px; }
+  /* groups */
+  .trk.grow .th { cursor: pointer; background: #15161c; color: #e5e7eb; font-weight: 600; }
+  .trk.grow .th:hover { background: #1b1c23; }
+  .trk.grow .chev { width: 16px; display: grid; place-items: center; color: var(--faint); transition: transform .15s; }
+  .trk.grow.shut .chev { transform: rotate(-90deg); }
+  .trk.grow .gcount { font: 600 10px Consolas, monospace; color: var(--faint); background: #23242c; border-radius: 5px; padding: 1px 5px; margin-left: 2px; }
+  .trk.grow.open { height: 20px; }
+  .trk.grow.open .lane { background: repeating-linear-gradient(90deg, transparent 0 6px, rgba(255,255,255,.02) 6px 12px); }
+  .trk.grow .gb { position: absolute; height: 5px; border-radius: 2px; opacity: .85; cursor: pointer; }
+  .trk.grow .gb:hover { opacity: 1; outline: 1px solid #fff; }
+  .trk.grow .gb.sel { outline: 1.5px solid #fff; opacity: 1; }
+  .trk.ingrp .th { padding-left: 20px; }
+  .trk.ingrp .th::before { content: ""; position: absolute; left: 10px; top: 0; bottom: 0; width: 1px; background: #2d2e37; }
+  .trk.ingrp.glast .th::before { bottom: 50%; }
+  /* timeline bar clusters */
+  .tgrp { display: flex; align-items: center; gap: 2px; padding: 0 3px; height: 34px; border-radius: 9px; background: #14151a; border: 1px solid #22232b; }
+  .tgrp .glab { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: #565867; padding: 0 6px 0 4px; }
+  .tlbar .selinfo { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  /* … menu on the picture */
+  .mpop { min-width: 250px; }
+  .mpop .zrow { display: flex; align-items: center; gap: 6px; white-space: nowrap; height: 32px; padding: 0 10px; font-size: 12px; }
+  .mpop .zrow .zb { width: 26px; height: 24px; border-radius: 6px; background: #23242c; display: grid; place-items: center; font: 700 13px Consolas, monospace; color: #d5d7e0; }
+  .mpop .zrow .zb:hover { background: #2f303a; color: #fff; }
+  .mpop .zrow .zv { min-width: 44px; text-align: center; font: 12px Consolas, monospace; color: #fff; }
+  .mpop .ck { margin-left: auto; width: 16px; height: 16px; border-radius: 4px; border: 1px solid #3a3b46; display: grid; place-items: center; }
+  .mpop .ck.on { background: #7c6cf0; border-color: #7c6cf0; color: #fff; }
+  .pic .thirds { position: absolute; inset: 0; pointer-events: none; display: none;
+    background: linear-gradient(90deg, transparent calc(33.33% - .5px), rgba(255,255,255,.25) calc(33.33% - .5px) calc(33.33% + .5px), transparent calc(33.33% + .5px) calc(66.66% - .5px), rgba(255,255,255,.25) calc(66.66% - .5px) calc(66.66% + .5px), transparent calc(66.66% + .5px)),
+                linear-gradient(180deg, transparent calc(33.33% - .5px), rgba(255,255,255,.25) calc(33.33% - .5px) calc(33.33% + .5px), transparent calc(33.33% + .5px) calc(66.66% - .5px), rgba(255,255,255,.25) calc(66.66% - .5px) calc(66.66% + .5px), transparent calc(66.66% + .5px)); }
+  /* project panel */
+  .xsum { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; font-size: 12px; margin-bottom: 10px; }
+  .xsum span { color: var(--faint); }
+  .xsum b { color: #e5e7eb; font-weight: 500; }
+  .xinc { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+  .xinc em { font-style: normal; font-size: 11px; height: 22px; padding: 0 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; background: #1d1e25; color: #c9cad3; }
+  .xinc em i { width: 6px; height: 6px; border-radius: 2px; }
+  .xinc em.off { color: #6b6e7f; text-decoration: line-through; }
   .tbtxt { height: 30px; min-width: 30px; padding: 0 6px; border-radius: 8px; display: inline-grid; place-items: center; color: #a6a9b8; font: 700 11.5px Consolas, monospace; }
   .tbtxt:hover { background: #22232b; color: #fff; }
 </style>
@@ -433,6 +470,7 @@
         </div>
         <div class="pop" data-slot="exportpop"></div>
         <div class="fpop" data-slot="framepop" style="right:352px;top:96px"></div>
+        <div class="ctx mpop" data-slot="morepop"></div>
         <div style="flex:1;min-height:0;display:flex;padding:10px 10px 0;gap:10px">
           <div class="panel" style="display:flex;width:372px;flex:none;overflow:hidden">
             <div class="rail" style="border-right:1px solid var(--edge)">
@@ -456,11 +494,9 @@
           <div class="prog" style="flex:1">
             <div class="fchips">
               <button class="fchip" data-act="frame" title="Frame — shape of the video and where it looks"><svg class="i s" viewBox="0 0 24 24" data-ic="crop"></svg><span data-slot="ratio">16:9</span><svg class="i xs" viewBox="0 0 24 24" data-ic="down"></svg></button>
-              <span class="fchip" title="Zoom the picture (scroll on it)">− Fit +</span>
               <button class="fchip sq on" data-act="cc" title="Captions in the preview"><svg class="i s" viewBox="0 0 24 24" data-ic="cc"></svg></button>
-              <button class="fchip sq" data-act="safe" title="Safe area"><svg class="i s" viewBox="0 0 24 24" data-ic="safe"></svg></button>
-              <button class="fchip sq" data-act="snap" title="Save this picture as PNG"><svg class="i s" viewBox="0 0 24 24" data-ic="camera"></svg></button>
-              <button class="fchip sq" title="Full screen"><svg class="i s" viewBox="0 0 24 24" data-ic="max"></svg></button>
+              <button class="fchip sq" title="Full screen (F)"><svg class="i s" viewBox="0 0 24 24" data-ic="max"></svg></button>
+              <button class="fchip sq" data-act="more" title="More — picture zoom, guides, save picture"><svg class="i s" viewBox="0 0 24 24" data-ic="dots"></svg></button>
             </div>
             <div class="stage" style="padding:10px 10px 0"><div class="pic" data-slot="pic"></div></div>
             <div style="height:50px;flex:none;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 12px">
@@ -481,23 +517,30 @@
         </div>
         <div class="panel tlwrap" style="height:430px;flex:none;margin:10px">
           <div class="tlbar">
-            <div class="iconrow" data-slot="actions" style="gap:2px"></div>
-            <span class="vsep" style="margin:0 8px"></span>
-            <span class="selinfo" data-slot="selinfo"></span>
-            <span class="sp"></span>
-            <button class="ib" data-act="in" title="Mark in (I) — the MP4 starts here"><svg class="i" viewBox="0 0 24 24" data-ic="bin"></svg></button>
-            <button class="ib" data-act="out" title="Mark out (O) — the MP4 ends here"><svg class="i" viewBox="0 0 24 24" data-ic="bout"></svg></button>
-            <button class="ib" data-act="marker" title="Add marker (M)"><svg class="i" viewBox="0 0 24 24" data-ic="marker"></svg></button>
-            <button class="ib on" title="Snap (N)"><svg class="i" viewBox="0 0 24 24" data-ic="magnet"></svg></button>
-            <button class="ib on" title="Linked sound"><svg class="i" viewBox="0 0 24 24" data-ic="link"></svg></button>
-            <button class="ib" data-act="laneview" title="Video lane: Filmstrip / Head and tail / Name only"><svg class="i" viewBox="0 0 24 24" data-ic="film"></svg></button>
-            <span class="vsep"></span>
-            <button class="tbtxt" data-act="addv" title="Add a video track">+V</button>
-            <button class="tbtxt" data-act="adda" title="Add an audio track">+A</button>
-            <span class="vsep"></span>
-            <span class="zoom"><button class="ib" data-act="zout" title="Zoom out (−)"><svg class="i s" viewBox="0 0 24 24" data-ic="zoomout"></svg></button><span class="rng" data-act="zset" style="--w:12%"></span><button class="ib" data-act="zin" title="Zoom in (+)"><svg class="i s" viewBox="0 0 24 24" data-ic="zoomin"></svg></button></span>
-            <button class="ib" data-act="zfit" title="Fit the whole video (Shift Z)"><svg class="i" viewBox="0 0 24 24" data-ic="fit"></svg></button>
-            <button class="tbtxt" data-act="keys" title="Keyboard shortcuts (?)">?</button>
+            <div class="tgrp" title="Edit">
+              <span class="glab">Edit</span>
+              <div class="iconrow" data-slot="actions" style="gap:2px"></div>
+              <span class="vsep"></span>
+              <button class="ib" data-act="in" title="Mark in (I) — the MP4 starts here"><svg class="i" viewBox="0 0 24 24" data-ic="bin"></svg></button>
+              <button class="ib" data-act="out" title="Mark out (O) — the MP4 ends here"><svg class="i" viewBox="0 0 24 24" data-ic="bout"></svg></button>
+              <button class="ib" data-act="marker" title="Add marker (M)"><svg class="i" viewBox="0 0 24 24" data-ic="marker"></svg></button>
+              <span class="vsep"></span>
+              <button class="ib on" title="Snap (N)"><svg class="i" viewBox="0 0 24 24" data-ic="magnet"></svg></button>
+              <button class="ib on" title="Linked sound"><svg class="i" viewBox="0 0 24 24" data-ic="link"></svg></button>
+              <span class="vsep"></span>
+              <button class="tbtxt" data-act="addv" title="Add a video track">+V</button>
+              <button class="tbtxt" data-act="adda" title="Add an audio track">+A</button>
+            </div>
+            <span class="selinfo" data-slot="selinfo" style="flex:1;margin:0 12px"></span>
+            <div class="tgrp" title="View">
+              <span class="glab">View</span>
+              <button class="ib" data-act="laneview" title="Video lane: Filmstrip / Head and tail / Name only"><svg class="i" viewBox="0 0 24 24" data-ic="film"></svg></button>
+              <button class="ib" data-act="foldall" title="Open or fold every group"><svg class="i" viewBox="0 0 24 24" data-ic="layers"></svg></button>
+              <span class="vsep"></span>
+              <span class="zoom"><button class="ib" data-act="zout" title="Zoom out (−)"><svg class="i s" viewBox="0 0 24 24" data-ic="zoomout"></svg></button><span class="rng" data-act="zset" style="--w:12%"></span><button class="ib" data-act="zin" title="Zoom in (+)"><svg class="i s" viewBox="0 0 24 24" data-ic="zoomin"></svg></button></span>
+              <button class="ib" data-act="zfit" title="Fit the whole video (Shift Z)"><svg class="i" viewBox="0 0 24 24" data-ic="fit"></svg></button>
+              <button class="tbtxt" data-act="keys" title="Keyboard shortcuts (?)">?</button>
+            </div>
           </div>
           <div class="tl hasnav" data-slot="tl"></div>
         </div>
@@ -507,6 +550,7 @@
       </div>
     </div>
     <ul class="notes">
+      <li><b>নতুন গোছানো:</b> টাইমলাইনে দুটো <b>গ্রুপ</b> — <b>Text &amp; person</b> (Front text / Person / Behind text) আর <b>Dub</b> (Original / Priya / Arjun); ভাঁজ করা থাকলে এক সারিতে সরু দাগ, নামে ক্লিক = খোলে, দাগে ক্লিক = খুলে সেই ক্লিপ বাছাই · ছবির ওপর শুধু Frame, CC, Full screen আর <b>…</b> (Picture zoom, Safe area, Thirds grid, Save PNG) · টাইমলাইনের বার দুই ভাগে: বাঁয়ে <b>Edit</b>, ডানে <b>View</b> (লেনের চেহারা, সব গ্রুপ খোলা/ভাঁজ, জুম, ?) · কিছু বাছাই না থাকলে ডানে <b>Export</b> সারাংশ (দৈর্ঘ্য, আকার, কী কী যাবে) আর <b>Markers</b> সবার ওপরে।</li>
       <li><b>অ্যাপে যা আছে, এখন Mock A-তেও:</b> রেলে <b>Style</b> · ছবির ওপর <b>16:9 ▾</b> = Frame (9:16 / 1:1 / 4:5, জানলা, keyframe; V1-এর হলুদ হীরেতে ক্লিক করলেও খোলে) · <b>Text behind person</b> — T1 (সামনে) / Person / T2 (পেছনে) লেন, ১৫ s-এ "आवाज़" মাথার পেছনে · <b>In/Out</b> (I/O বোতাম, ডোরাকাটা = MP4-এ বাদ) · <b>Export ▾</b> MP4 + DaVinci · ছবিতে − Fit +, CC, আগের/পরের ক্যাপশন, 1× · <b>Original + প্রতি স্পিকারের ডাব লেন</b> · <b>Video sound</b> লেন (V1-এর সাথে জোড়া) · ওপরে <b>History</b> · <b>লেনের চেহারা</b> বোতাম (Filmstrip / Head and tail / Name only)।</li>
       <li><b>নতুন ৮টা:</b> অডিও ক্লিপে <b>Fade knob</b> (হোভারে সাদা বিন্দু) আর ভলিউম লাইন · <b>+V / +A</b> ট্র্যাক, আর ট্র্যাকের নিচের কিনারা টেনে উঁচু করা · ওপরে <b>Navigator</b> (সাদা জানলা টানুন, জুম বোতাম/স্লাইডার চলে) · Media-তে ভিডিওর ওপর <b>মাউস বোলালে স্কিম</b> · ক্লিপে <b>ডান-ক্লিক মেনু</b> · ক্যামেরা বোতাম = <b>Snapshot</b> PNG · <b>Marker</b>-এ নাম/রং, রুলারের হীরেতে ক্লিক বা M · <b>?</b> = সব শর্টকাট।</li>
       <li>অসুবিধে আগের মতোই: তিন কলামে ছবি ছোট। জানলা একটু উঁচু (৯৪০ px) করেছি যাতে ১২টা ট্র্যাক ধরে।</li>
@@ -738,20 +782,21 @@ const orig = dubLines.map(([s, e], i) => ({ id: 'o' + i, s: s - .1, e: e + .2, l
 const dubP = dubLines.map(([s, e], i) => ({ id: 'dp' + i, s, e, label: 'Line ' + (i + 1), fi: .15, fo: .2, vol: 22 })).filter((_, i) => i % 2 === 0);
 const dubA = dubLines.map(([s, e], i) => ({ id: 'da' + i, s, e, label: 'Line ' + (i + 1), fi: .15, fo: .2, vol: 22 })).filter((_, i) => i % 2 === 1);
 const TRACKS = [
-  { id: 'T1', kind: 'text', name: 'Text', aname: 'Front text', color: '#3b82f6', clips: [{ id: 'tx1', s: 1.2, e: 6.4, label: 'নমস্কার, আমি প্রিয়া', sub: 'HOST · DHVANI' }, { id: 'tx2', s: 19, e: 25, label: 'Subscribe' }] },
-  { id: 'PS', kind: 'person', name: 'Person', full: true, color: '#34d399', clips: [{ id: 'ps1', s: 0, e: 21.6, label: 'Person found' }, { id: 'ps2', s: 21.6, e: 23.2, label: 'Looking…', miss: true }, { id: 'ps3', s: 23.2, e: 29.5, label: 'Person found' }] },
-  { id: 'T2', kind: 'text', name: 'Behind text', cls: 'k-text2', full: true, color: '#93c5fd', clips: [{ id: 'tx3', s: 14.8, e: 18.6, label: 'आवाज़' }] },
+  { id: 'T1', kind: 'text', name: 'Text', aname: 'Front text', grp: 'tp', color: '#3b82f6', clips: [{ id: 'tx1', s: 1.2, e: 6.4, label: 'নমস্কার, আমি প্রিয়া', sub: 'HOST · DHVANI' }, { id: 'tx2', s: 19, e: 25, label: 'Subscribe' }] },
+  { id: 'PS', kind: 'person', name: 'Person', full: true, grp: 'tp', color: '#34d399', clips: [{ id: 'ps1', s: 0, e: 21.6, label: 'Person found' }, { id: 'ps2', s: 21.6, e: 23.2, label: 'Looking…', miss: true }, { id: 'ps3', s: 23.2, e: 29.5, label: 'Person found' }] },
+  { id: 'T2', kind: 'text', name: 'Behind text', cls: 'k-text2', full: true, grp: 'tp', color: '#93c5fd', clips: [{ id: 'tx3', s: 14.8, e: 18.6, label: 'आवाज़' }] },
   { id: 'ST1', kind: 'cap', name: 'Captions', color: '#f59e0b', clips: caps },
   { id: 'FX', kind: 'fx', name: 'Look', color: '#f43f5e', clips: [{ id: 'fx1', s: 0, e: 14.6, label: 'Warm film', filter: 'sepia(.28) saturate(1.25) contrast(1.05)' }, { id: 'fx2', s: 20.5, e: 29.5, label: 'Teal & orange', filter: 'hue-rotate(-12deg) saturate(1.4) contrast(1.12)' }] },
   { id: 'V2', kind: 'video2', name: 'Video 2', color: '#c084fc', clips: [{ id: 'v2a', s: 8.8, e: 13.2, label: 'Studio wide.mp4' }, { id: 'lg', s: 22, e: 29.5, label: 'Logo.png', kind: 'image' }] },
   { id: 'V1', kind: 'video', name: 'Video 1', color: '#8b5cf6', tall: true, kf: [4, 16], clips: [{ id: 'v1a', s: 0, e: 14.6, label: 'Priya talk.mp4' }, { id: 'v1b', s: 14.6, e: 29.5, label: 'Priya talk.mp4' }], trans: [{ id: 'tr1', at: 14.6, label: 'Cross dissolve' }] },
   { id: 'A1', kind: 'dub', name: 'Hindi dub', lite: true, color: '#14b8a6', clips: dub },
-  { id: 'A1o', aid: 'A1', kind: 'orig', name: 'Original', full: true, locked: true, color: '#6b6e7f', clips: orig },
-  { id: 'A2p', aid: 'A2', kind: 'dub', name: 'Dub · Priya', full: true, color: '#14b8a6', clips: dubP },
-  { id: 'A3a', aid: 'A3', kind: 'dub', name: 'Dub · Arjun', cls: 'k-dub2', full: true, color: '#c084fc', clips: dubA },
+  { id: 'A1o', aid: 'A1', kind: 'orig', name: 'Original', full: true, grp: 'dub', locked: true, color: '#6b6e7f', clips: orig },
+  { id: 'A2p', aid: 'A2', kind: 'dub', name: 'Dub · Priya', full: true, grp: 'dub', color: '#14b8a6', clips: dubP },
+  { id: 'A3a', aid: 'A3', kind: 'dub', name: 'Dub · Arjun', cls: 'k-dub2', full: true, grp: 'dub', color: '#c084fc', clips: dubA },
   { id: 'A4v', aid: 'A4', kind: 'vsound', name: 'Video sound', full: true, color: '#4ade80', clips: [{ id: 'vs1', s: 0, e: 29.5, label: 'Priya talk.mp4 · sound', fi: .5, fo: .5, vol: 62 }] },
   { id: 'A2', aid: 'A5', kind: 'music', name: 'Music', color: '#38bdf8', clips: [{ id: 'm1', s: 0, e: 29.5, label: 'Calm piano.mp3', fi: 1, fo: 2, vol: 55 }] },
 ];
+const GROUPS = { tp: { name: 'Text & person', icon: 'type', color: '#60a5fa', hint: 'Front text, the person cut-out and Behind text' }, dub: { name: 'Dub', icon: 'wave', color: '#14b8a6', hint: 'Original, and one dub lane per speaker' } };
 const ALL = {};
 TRACKS.forEach(t => { t.clips.forEach(c => { ALL[c.id] = { ...c, kind: c.kind || t.kind, track: t }; }); (t.trans || []).forEach(x => { ALL[x.id] = { ...x, kind: 'trans', track: t, s: x.at - .25, e: x.at + .25 }; }); });
 const MARKS = [{ id: 'mk1', t: 6.1, name: 'Intro ends', color: '#fbbf24' }, { id: 'mk2', t: 18.4, name: 'Subscribe ask', color: '#38bdf8' }, { id: 'mk3', t: 25.2, name: 'Check this caption', color: '#f43f5e' }];
@@ -859,7 +904,16 @@ function selView(c) {
   }
   return '';
 }
-function projectView() {
+function projectView(m) {
+  if (m && m.o.full) {
+    const [a, b] = m.trim, len = b - a, inc = [['Hindi dub · 2 speakers', '#14b8a6', 1], ['Music', '#38bdf8', 1], ['Video sound', '#4ade80', 1], ['Captions burned in', '#f59e0b', m.cc], ['Text and titles', '#3b82f6', 1], ['Original', '#6b6e7f', 0]];
+    return card('export', 'Export', 'MP4 · 1080p', `<div class="xsum"><span>Length</span><b>${len.toFixed(1)} s <span style="color:var(--faint)">· In ${fmtS(a)} → Out ${fmtS(b)}</span></b><span>Picture</span><b>${m.ratio === 'Source' ? '16:9' : m.ratio} · 1920 × 1080 · 25 fps</b><span>Sound</span><b>AAC 192 kbps · stereo</b><span>Size</span><b>about ${Math.round(len * 1.45)} MB</b></div>` +
+        `<div class="xinc">${inc.map(([n, c, on]) => `<em class="${on ? '' : 'off'}"><i style="background:${c}"></i>${n}</em>`).join('')}</div>` +
+        `<div class="btnrow" style="margin-top:0"><button class="btn pri" data-act="export">${ic('export')}Export…</button><button class="btn" data-act="export">${ic('film')}DaVinci</button></div>`) +
+      card('marker', 'Markers', MARKS.length + ' on the ruler', markerList(null) + `<div class="note">M = নতুন · হীরেতে ক্লিক = বাছাই</div>`) +
+      card('tv', 'Format', (m.ratio === 'Source' ? '16:9' : m.ratio) + ' · 1080p', `${seg(['16:9', '9:16', '1:1', '4:5'], ['16:9', '9:16', '1:1', '4:5'].indexOf(m.ratio === 'Source' ? '16:9' : m.ratio))}<div class="row"><span class="k">Size</span><span class="sel">1920 × 1080 ${ic('down', 'i xs')}</span></div><div class="row"><span class="k">Frame rate</span><span class="sel">25 fps (from the video) ${ic('down', 'i xs')}</span></div>`, false) +
+      card('palette', 'Background', 'Black', `<div class="row" style="margin-top:0">${sw(['#000', '#111827', '#ffffff', '#7c3aed'], 0)}<span class="sp"></span>${seg(['Colour', 'Blur'], 0)}</div>`, false);
+  }
   return `<div class="note" style="margin:0 0 10px">কিছু বাছাই নেই — টাইমলাইনে একটা ক্লিপে ক্লিক করুন।</div>` +
     card('tv', 'Format', '16:9 · 1080p', `${seg(['16:9', '9:16', '1:1', '4:5'], 0)}<div class="row"><span class="k">Size</span><span class="sel">1920 × 1080 ${ic('down', 'i xs')}</span></div><div class="row"><span class="k">Frame rate</span><span class="sel">25 fps (from the video) ${ic('down', 'i xs')}</span></div>`) +
     card('palette', 'Background', 'Black', `<div class="row" style="margin-top:0">${sw(['#000', '#111827', '#ffffff', '#7c3aed'], 0)}<span class="sp"></span>${seg(['Colour', 'Blur'], 0)}</div>`) +
@@ -935,6 +989,8 @@ class Mock {
     this.has = new Set(this.tracks.flatMap(t => t.clips.map(c => c.id)));
     this.z = o.zoom || 1; this.vs = 0; this.h = {}; this.lv = 'film'; this.cc = true; this.ratio = '16:9';
     this.trim = o.full ? [0.6, 29.0] : null;
+    this.fold = o.full ? { tp: true, dub: true } : {}; this.guides = { safe: false, thirds: false }; this.pz = 'Fit';
+    if (this.sel && ALL[this.sel].track && ALL[this.sel].track.grp) this.fold[ALL[this.sel].track.grp] = false;
     this.qa('[title="Fit the whole video"]').forEach(b => b.dataset.act = 'zfit');
     const keys = this.q('[data-slot=keys]');
     if (keys) keys.innerHTML = `<div class="kcard"><div style="display:flex;align-items:center;margin-bottom:12px"><b style="font-size:14px">Keyboard shortcuts</b><span class="sp"></span><button class="ib" data-act="keys" title="Close (Esc)">${ic('x')}</button></div><div class="kgrid">${KEYS.map(([k, d]) => `<div><kbd>${k}</kbd><span>${d}</span></div>`).join('')}</div></div>`;
@@ -947,11 +1003,22 @@ class Mock {
   q(s) { return this.r.querySelector(s); }
   qa(s) { return [...this.r.querySelectorAll(s)]; }
   toast(msg) { const t = this.q('[data-slot=toast]'); if (!t) return; t.textContent = msg; t.style.display = 'block'; clearTimeout(this.tt); this.tt = setTimeout(() => { t.style.display = 'none'; }, 2600); }
-  closeAll() { this.qa('[data-slot=exportpop], [data-slot=framepop], [data-slot=keys]').forEach(x => x.classList.remove('on')); const c = this.q('[data-slot=ctx]'); if (c) c.style.display = 'none'; }
+  closeAll() { this.qa('[data-slot=exportpop], [data-slot=framepop], [data-slot=keys]').forEach(x => x.classList.remove('on')); this.qa('[data-slot=ctx], [data-slot=morepop]').forEach(c => c.style.display = 'none'); }
+  renderMore() {
+    const m = this.q('[data-slot=morepop]'); if (!m) return;
+    m.innerHTML = `<div class="zrow">${ic('zoomin')}<span>Picture zoom</span><span class="sp"></span><button class="zb" data-act="pz" data-v="-1" title="Smaller">−</button><button class="zv" data-act="pz" data-v="fit" title="Back to Fit">${this.pz}</button><button class="zb" data-act="pz" data-v="1" title="Bigger">+</button></div><hr>` +
+      `<button data-act="safe">${ic('safe')}Safe area<span class="ck ${this.guides.safe ? 'on' : ''}">${this.guides.safe ? ic('check', 'i xs') : ''}</span></button>` +
+      `<button data-act="thirds">${ic('grid')}Thirds grid<span class="ck ${this.guides.thirds ? 'on' : ''}">${this.guides.thirds ? ic('check', 'i xs') : ''}</span></button><hr>` +
+      `<button data-act="snap">${ic('camera')}Save this picture as PNG<kbd>Shift E</kbd></button>`;
+  }
+  applyGuides() { const s = this.q('.pic .safe'), t = this.q('.pic .thirds'); if (s) s.style.display = this.guides.safe ? 'block' : 'none'; if (t) t.style.display = this.guides.thirds ? 'block' : 'none'; }
   click(e) {
     const el = e.target;
     const ctx = this.q('[data-slot=ctx]');
     if (ctx && ctx.style.display === 'block') { const it = el.closest('[data-ctx]'); ctx.style.display = 'none'; if (it) { this.toast(`${it.dataset.ctx} — done`); return; } }
+    const mp = this.q('[data-slot=morepop]');
+    if (mp && mp.style.display === 'block' && !el.closest('[data-slot=morepop]') && !el.closest('[data-act=more]')) mp.style.display = 'none';
+    const fd = el.closest('[data-fold]'); if (fd && !el.closest('.hb')) { const g = fd.dataset.fold; this.fold[g] = !this.fold[g]; this.renderTL(); this.tick(); return; }
     const kv = el.closest('[data-slot=keys]'); if (kv && !el.closest('.kcard')) { kv.classList.remove('on'); return; }
     const rt = el.closest('[data-ratio]'); if (rt) { this.ratio = rt.dataset.ratio; this.renderFrame(); this.applyRatio(); return; }
     const pg = el.closest('[data-page]');
@@ -968,10 +1035,14 @@ class Mock {
         play: () => this.toggle(),
         export: () => this.q('[data-slot=exportpop]').classList.toggle('on'),
         closepop: () => this.q('[data-slot=exportpop]').classList.remove('on'),
-        safe: () => { act.classList.toggle('on'); this.q('.safe').style.display = act.classList.contains('on') ? 'block' : 'none'; },
+        safe: () => { if (this.o.full) { this.guides.safe = !this.guides.safe; this.applyGuides(); this.renderMore(); return; } act.classList.toggle('on'); this.q('.safe').style.display = act.classList.contains('on') ? 'block' : 'none'; },
+        thirds: () => { this.guides.thirds = !this.guides.thirds; this.applyGuides(); this.renderMore(); },
+        more: () => { const m = this.q('[data-slot=morepop]'); if (m.style.display === 'block') { m.style.display = 'none'; return; } this.renderMore(); m.style.display = 'block'; const w = this.r.getBoundingClientRect(), b = act.getBoundingClientRect(); m.style.left = (b.right - w.left - m.offsetWidth) + 'px'; m.style.top = (b.bottom - w.top + 6) + 'px'; },
+        pz: () => { const L = ['50%', '75%', 'Fit', '125%', '150%', '200%']; const i = L.indexOf(this.pz); this.pz = act.dataset.v === 'fit' ? 'Fit' : L[clamp(i + (+act.dataset.v), 0, L.length - 1)]; const img = this.q('.pic'); if (img) img.style.transform = this.pz === 'Fit' ? '' : `scale(${parseInt(this.pz) / 100})`; this.renderMore(); },
+        foldall: () => { const anyShut = Object.values(this.fold).some(Boolean); Object.keys(this.fold).forEach(k => this.fold[k] = !anyShut); this.renderTL(); this.tick(); this.toast(anyShut ? 'Every group open' : 'Every group folded'); },
         frame: () => { const f = this.q('[data-slot=framepop]'); if (f) { this.renderFrame(); f.classList.toggle('on'); } },
         cc: () => { this.cc = !this.cc; act.classList.toggle('on', this.cc); this.tick(); },
-        snap: () => this.toast(`Saved “Priya talk ${fmtTC(this.t).replace(/:/g, '-')}.png” in Documents\\DHVANI\\Videos`),
+        snap: () => { const m = this.q('[data-slot=morepop]'); if (m) m.style.display = 'none'; this.toast(`Saved “Priya talk ${fmtTC(this.t).replace(/:/g, '-')}.png” in Documents\\DHVANI\\Videos`); },
         keys: () => this.q('[data-slot=keys]').classList.toggle('on'),
         in: () => { if (this.t < this.trim[1] - 1) { this.trim[0] = this.t; this.toast(`In at ${fmtS(this.t)} — the MP4 starts here`); } this.renderTL(); this.tick(); },
         out: () => { if (this.t > this.trim[0] + 1) { this.trim[1] = this.t; this.toast(`Out at ${fmtS(this.t)} — the MP4 ends here`); } this.renderTL(); this.tick(); },
@@ -1030,7 +1101,7 @@ class Mock {
     const d = tv.querySelector('.dur'); if (d) d.textContent = fmtS(f * (m * 60 + +s));
   }
   zoomTo(z) { this.z = clamp(z, 1, 6); this.vs = clamp(this.t - DUR / this.z / 2, 0, DUR - DUR / this.z); this.renderTL(); this.tick(); }
-  pick(id) { this.sel = id; this.view = 'sel'; const c = ALL[id]; if (c.kind === 'marker') this.t = c.at; else if (c.kind === 'trans') this.t = c.at - .3; else if (this.t < c.s || this.t > c.e) this.t = Math.min(c.e - .1, c.s + .3); if (this.z > 1 && (this.t < this.vs || this.t > this.vs + DUR / this.z)) this.vs = clamp(this.t - DUR / this.z / 2, 0, DUR - DUR / this.z); this.render(); }
+  pick(id) { this.sel = id; this.view = 'sel'; const c = ALL[id]; const g = c.track && c.track.grp; if (g && this.fold[g]) this.fold[g] = false; if (c.kind === 'marker') this.t = c.at; else if (c.kind === 'trans') this.t = c.at - .3; else if (this.t < c.s || this.t > c.e) this.t = Math.min(c.e - .1, c.s + .3); if (this.z > 1 && (this.t < this.vs || this.t > this.vs + DUR / this.z)) this.vs = clamp(this.t - DUR / this.z / 2, 0, DUR - DUR / this.z); this.render(); }
   toggle() {
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
     else this.timer = setInterval(() => { this.t += .04; if (this.t >= DUR) this.t = 0; this.tick(); }, 40);
@@ -1041,9 +1112,9 @@ class Mock {
     this.qa('[data-page]').forEach(b => b.classList.toggle('on', b.dataset.page === this.page && (this.view === 'page' || o.split)));
     const [pic, ptitle, phint, pfn] = PAGES[this.page];
     const pageHead = `<span class="ico">${ic(pic, 'i')}</span><b>${ptitle}</b><span class="hint">${phint}</span>`;
-    const selHead = c ? `${o.split ? '' : `<button class="back" data-back title="Back to ${ptitle}">${ic('left')}${ptitle}</button><span class="vsep"></span>`}<span class="ico" style="color:${KIND_COL[c.kind]}">${ic(KIND_ICON[c.kind], 'i')}</span><b>${KIND_NAME[c.kind]}</b><span class="hint">${c.label}</span><span class="sp"></span><button class="ib" data-unpick title="Unpick (Esc)">${ic('x')}</button>` : `<span class="ico">${ic('tv', 'i')}</span><b>Project</b><span class="hint">Nothing picked</span>`;
+    const selHead = c ? `${o.split ? '' : `<button class="back" data-back title="Back to ${ptitle}">${ic('left')}${ptitle}</button><span class="vsep"></span>`}<span class="ico" style="color:${KIND_COL[c.kind]}">${ic(KIND_ICON[c.kind], 'i')}</span><b>${KIND_NAME[c.kind]}</b><span class="hint">${c.label}</span><span class="sp"></span><button class="ib" data-unpick title="Unpick (Esc)">${ic('x')}</button>` : `<span class="ico">${ic('tv', 'i')}</span><b>Project</b><span class="hint">${o.full ? 'Nothing picked — ready to export' : 'Nothing picked'}</span>`;
     const set = (slot, html) => { const el = this.q(`[data-slot=${slot}]`); if (el) el.innerHTML = html; };
-    if (o.split) { set('pagehead', pageHead); set('page', pfn()); set('selhead', selHead); set('sel', selView(c)); }
+    if (o.split) { set('pagehead', pageHead); set('page', pfn()); set('selhead', selHead); set('sel', c ? selView(c) : projectView(this)); }
     else { const showSel = this.view === 'sel' && c; set('pagehead', showSel ? selHead : pageHead); set('single', showSel ? selView(c) : pfn()); }
     const acts = ACTIONS[c ? c.kind : 'none'];
     set('actions', acts.map(([i, n, k]) => `<button class="ib" title="${n}${k ? ' (' + k + ')' : ''}" style="border:0;width:30px;height:30px">${ic(i, 'i')}</button>`).join(''));
@@ -1085,11 +1156,23 @@ class Mock {
       else inner = `<span class="cl">${c.label}</span>`;
       return `<div class="clip k-${k}${t.cls ? ' ' + t.cls : ''}${c.miss ? ' miss' : ''}${sel}" data-clip="${c.id}" style="${st}" title="${c.label}">${inner}</div>`;
     };
-    const rows = this.tracks.map(t => {
+    const grpHead = (g, members) => {
+      const G = GROUPS[g], shut = this.fold[g], aud = members.some(isAud);
+      const bars = shut ? `<div class="lz" style="${lz}">${members.map((t, i) => t.clips.map(c => `<i class="gb${this.sel === c.id ? ' sel' : ''}" data-clip="${c.id}" style="left:${pct(c.s)};width:calc(${pct(c.e - c.s)} - 1px);top:${4 + i * 7}px;background:${t.color}" title="${t.aname || t.name}: ${c.label}"></i>`).join('')).join('')}</div>` : '';
+      return `<div class="trk grow ${shut ? 'shut' : 'open'}"><div class="th" data-fold="${g}" title="${shut ? 'Open' : 'Fold'} — ${G.hint}"><span class="chev">${ic('down', 'i xs')}</span><span class="tn"><i style="background:${G.color}"></i>${G.name}<span class="gcount">${members.length}</span></span>${shut ? `<button class="hb on" data-k="${aud ? 'mute' : 'eye'}" title="${aud ? 'Mute the group' : 'Show / hide the group'}">${ic(aud ? 'vol' : 'eye', 'i xs')}</button>` : ''}</div><div class="lane">${bars}</div></div>`;
+    };
+    const rows = this.tracks.map((t, ti) => {
+      let pre = '';
+      if (full && t.grp) {
+        const prev = this.tracks[ti - 1], members = this.tracks.filter(x => x.grp === t.grp);
+        if (!prev || prev.grp !== t.grp) pre = grpHead(t.grp, members);
+        if (this.fold[t.grp]) return pre;
+      }
+      const inG = full && t.grp ? ` ingrp${this.tracks[ti + 1]?.grp !== t.grp ? ' glast' : ''}` : '';
       const extra = (t.trans || []).map(x => `<span class="trans${this.sel === x.id ? ' sel' : ''}" data-clip="${x.id}" style="left:${pct(x.at)}" title="${x.label}">${ic('blend', 'i xs')}</span>`).join('') +
         (full && t.kf ? t.kf.map(k => `<span class="kfd" data-act="frame" style="left:${pct(k)}" title="Frame keyframe at ${fmtS(k)} — click to open Frame"></span>`).join('') : '') +
         (t.id === 'V1' && this.trim ? `<span class="ioh" style="left:${pct(this.trim[0])}" title="In — drag"></span><span class="ioh" style="left:${pct(this.trim[1])}" title="Out — drag"></span>` : '');
-      return `<div class="trk ${t.tall ? 'tall' : ''}" style="${this.h[t.id] ? `height:${this.h[t.id]}px` : ''}"><div class="th">${head(t)}</div><div class="lane"><div class="lz" style="${lz}">${t.clips.map(c => clipHtml(c, t)).join('')}${extra}</div>${t.clips.length ? '' : '<span class="emptyl">Empty — drag media here</span>'}</div>${full ? `<span class="grip" data-grip="${t.id}" title="Drag to make the track taller"></span>` : ''}</div>`;
+      return pre + `<div class="trk ${t.tall ? 'tall' : ''}${inG}" style="${this.h[t.id] ? `height:${this.h[t.id]}px` : ''}"><div class="th">${head(t)}</div><div class="lane"><div class="lz" style="${lz}">${t.clips.map(c => clipHtml(c, t)).join('')}${extra}</div>${t.clips.length ? '' : '<span class="emptyl">Empty — drag media here</span>'}</div>${full ? `<span class="grip" data-grip="${t.id}" title="Drag to make the track taller"></span>` : ''}</div>`;
     }).join('');
     const add = soft ? '' : `<div class="addrow"><div class="th" style="border:0"></div><div class="lane">${ic('plus', 'i xs')}Drop here for a new track</div></div>`;
     const nav = full ? `<div class="nav"><div class="rh">Whole video</div><div class="nm" data-nav title="Drag to move along the video">${this.tracks.map((t, i) => t.clips.map(c => `<i style="left:${pct(c.s)};width:${pct(c.e - c.s)};top:${1.5 + i * 1.25}px;background:${t.color}"></i>`).join('')).join('')}<span class="nwin" style="left:${this.vs / DUR * 100}%;width:${100 / z}%"></span><span class="nph"></span></div></div>` : '';
@@ -1101,7 +1184,8 @@ class Mock {
   }
   renderPic() {
     const el = this.q('[data-slot=pic]'); if (!el) return;
-    el.innerHTML = `<div class="img"></div><div class="tx behind" data-tx="tx3"><div class="t1">आवाज़</div></div><div class="pip"></div><div class="logo-ov">D</div><div class="tx" data-tx="tx1"><div class="t1">নমস্কার, আমি প্রিয়া</div><span class="t2">HOST · DHVANI</span></div><div class="tx sub" data-tx="tx2"><div class="t1">Subscribe</div></div><div class="cap"></div><div class="selbox"><i></i><i></i><i></i><i></i><span class="rot"></span></div><div class="safe"></div>`;
+    el.innerHTML = `<div class="img"></div><div class="tx behind" data-tx="tx3"><div class="t1">आवाज़</div></div><div class="pip"></div><div class="logo-ov">D</div><div class="tx" data-tx="tx1"><div class="t1">নমস্কার, আমি প্রিয়া</div><span class="t2">HOST · DHVANI</span></div><div class="tx sub" data-tx="tx2"><div class="t1">Subscribe</div></div><div class="cap"></div><div class="selbox"><i></i><i></i><i></i><i></i><span class="rot"></span></div><div class="safe"></div><div class="thirds"></div>`;
+    if (this.o.full) { this.applyGuides(); el.style.transform = this.pz === 'Fit' ? '' : `scale(${parseInt(this.pz) / 100})`; }
     this.applyRatio();
   }
   applyRatio() {

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Blend, Clapperboard, Eye, EyeOff, Film, LayersPlus, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Unlink2, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Blend, Clapperboard, Copy, Eye, EyeOff, Film, FileVideo, Gauge, LayersPlus, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
 import { loadTimelineAudio } from '../services/originalAudio';
 import {
   DISSOLVE_SECONDS,
@@ -15,6 +16,11 @@ import {
   insertSpeed,
   insertTrack,
   layerAlpha,
+  layerDip,
+  dipCss,
+  transitionKind,
+  withTransition,
+  type TransitionKind,
   placeVideoInsert,
   rippleDeleteVideoInsert,
   rippleTrimVideoInsert,
@@ -136,7 +142,29 @@ export const useVideoInsertLanes = (
   };
   const drag = useRef<Drag | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** The right-click menu: where, and for which clip. */
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const replacer = useRef<HTMLInputElement>(null);
+  const replaceFor = useRef<string | null>(null);
   useEffect(() => () => importTask.current?.abort(), []);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        close();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('wheel', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('wheel', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [menu]);
 
   const top = topVideoTrack(clips, tracks);
   const hidden = new Set(tracks?.hidden ?? []);
@@ -346,18 +374,29 @@ export const useVideoInsertLanes = (
     pick(ids[0]);
   };
 
-  /** Ctrl + T: a cross dissolve at the cut nearest the playhead (or into the picked clip). */
-  const dissolveAtPlayhead = () => {
+  /** The clip after the cut nearest the playhead (or the picked clip, when it starts at a cut); null with no cut within 1 s. */
+  const cutNear = () => {
     const at = now();
     const cuts = clips.filter((c) => !isLocked(c) && !hidden.has(insertTrack(c)) && clipBefore(c, clips, limit));
     const chosen = cuts.find((c) => c.id === picked) ?? [...cuts].sort((a, b) => Math.abs(a.start - at) - Math.abs(b.start - at))[0];
-    if (!chosen || (chosen.id !== picked && Math.abs(chosen.start - at) > 1)) {
-      setMessage('A cross dissolve goes where two clips touch on a track: put the playhead on that cut.');
-      return;
+    return !chosen || (chosen.id !== picked && Math.abs(chosen.start - at) > 1) ? null : chosen;
+  };
+  /** A transition (or none) at the cut nearest the playhead; false when there is no cut there. */
+  const transitionAtPlayhead = (kind: TransitionKind | null) => {
+    const chosen = cutNear();
+    if (!chosen) {
+      setMessage('A transition goes where two clips touch on a track: put the playhead on that cut, or pick the clip after it.');
+      return false;
     }
     setMessage('');
-    change(clips.map((c) => (c.id === chosen.id ? { ...c, dissolve: c.dissolve ? undefined : DISSOLVE_SECONDS } : c)));
+    change(clips.map((c) => (c.id === chosen.id ? withTransition(c, kind) : c)));
     pick(chosen.id);
+    return true;
+  };
+  /** Ctrl + T: a cross dissolve at the cut nearest the playhead (or into the picked clip); again takes it off. */
+  const dissolveAtPlayhead = () => {
+    const chosen = cutNear();
+    transitionAtPlayhead(chosen && transitionKind(chosen) === 'dissolve' ? null : 'dissolve');
   };
 
   /** Delete (Shift: ripple delete) the picked clip. */
@@ -367,6 +406,90 @@ export const useVideoInsertLanes = (
     change(ripple ? rippleDeleteVideoInsert(clip, clips, limit) : clips.filter((c) => c.id !== clip.id));
     setPicked(null);
     return true;
+  };
+
+  /** A copy of the clip just after it on its track (else on the first track above with room), with its own copy of the sound. */
+  const duplicate = (id: string) => {
+    const clip = clips.find((c) => c.id === id);
+    if (!clip) return;
+    const copy: VideoInsert = { ...clip, id: crypto.randomUUID(), dissolve: undefined, dip: undefined };
+    const after = videoInsertEnd(clip, limit);
+    const placed =
+      (!isLocked(clip) && after < limit - 0.05 ? placeVideoInsert(copy, after, clips, limit) : null) ??
+      placeVideoInsert(copy, clip.start, clips, limit, freeVideoTrack(copy, clips, limit, insertTrack(clip) + 1));
+    if (!placed || !(videoInsertEnd(placed, limit) > placed.start)) {
+      setMessage(`No room for a copy of ${clip.file.name}.`);
+      return;
+    }
+    setMessage(insertTrack(placed) !== insertTrack(clip) ? `The copy went on V${insertTrack(placed)}: no room after it on V${insertTrack(clip)}.` : '');
+    change([...clips, placed], linked && !clip.detached ? { splitFrom: { [placed.id]: clip.id } } : undefined);
+    pick(placed.id);
+  };
+
+  /** Detach sound: the clip's own sound stays where it is from now on; again links it back. */
+  const toggleDetach = (id: string) => {
+    const clip = clips.find((c) => c.id === id);
+    if (!clip || isLocked(clip)) return;
+    const { detached: _, ...rest } = clip;
+    change(clips.map((c) => (c.id === id ? (clip.detached ? rest : { ...clip, detached: true }) : c)));
+  };
+
+  /** Replace: another file plays in the clip's place, keeping its place, length, look and fades. */
+  const replaceWith = async (id: string, file: File) => {
+    if (importTask.current) return;
+    const task = new AbortController();
+    importTask.current = task;
+    setImporting(true);
+    setMessage('');
+    try {
+      const duration = await readDuration(file, task.signal);
+      if (task.signal.aborted) return;
+      const { clips: current, limit: end } = latest.current;
+      const old = current.find((c) => c.id === id);
+      if (!old) return;
+      if (!(duration > 0)) {
+        setMessage(`${file.name} cannot play here. Try an H.264 MP4 or WebM.`);
+        return;
+      }
+      const length = videoInsertEnd(old, end) - old.start;
+      const speed = old.freeze ? 1 : insertSpeed(old);
+      const { detached: _, ...kept } = old;
+      const fresh: VideoInsert = {
+        ...kept,
+        id: crypto.randomUUID(),
+        file,
+        duration,
+        from: 0,
+        length: ms(Math.min(length, old.freeze ? length : duration / speed)),
+        freeze: old.freeze && duration > 0 ? true : undefined,
+      };
+      let audio: VideoInsertAudio[] = [];
+      try {
+        const extracted = await loadTimelineAudio(file, Math.min(duration, MAX_SOUND_SECONDS), task.signal);
+        if (extracted) {
+          const { buffer, blob } = extracted;
+          audio = [{ buffer, record: { id: fresh.id, name: file.name, blob, duration: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels } }];
+        }
+      } catch (err) {
+        if (task.signal.aborted) return;
+        console.warn(`Could not read the audio of ${file.name}:`, err);
+      }
+      if (task.signal.aborted) return;
+      const live = latest.current;
+      if (!live.clips.some((c) => c.id === id)) return;
+      live.onChange(live.clips.map((c) => (c.id === id ? fresh : c)), live.limit, audio, { linked: true });
+      const short = ms(length) - (fresh.length ?? 0) > 0.05;
+      setMessage(short ? `${file.name} is shorter than the clip it replaced: the clip ends with it.` : '');
+      pick(fresh.id);
+    } finally {
+      importTask.current = null;
+      if (!task.signal.aborted) setImporting(false);
+    }
+  };
+  const replace = (id: string) => {
+    if (importing) return;
+    replaceFor.current = id;
+    replacer.current?.click();
   };
 
   /** ↑ / ↓: the playhead to the previous or next video cut. */
@@ -580,10 +703,16 @@ export const useVideoInsertLanes = (
               onClick={(e) => {
                 if (e.detail === 0) onSeek(clip.start);
               }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                pick(clip.id);
+                setMenu({ x: e.clientX, y: e.clientY, id: clip.id });
+              }}
               {...pointerHandlers(clip, 'move', lane)}
             >
               <span className={`relative min-w-0 inline-flex items-center gap-1.5 ${view === 'name' ? '' : 'rounded bg-black/60 px-1 py-px'}`}>
-                {linked && !clip.freeze && <Link2 className="shrink-0 w-3 h-3 text-violet-300" aria-label="Linked to its sound" />}
+                {linked && !clip.freeze && !clip.detached && <Link2 className="shrink-0 w-3 h-3 text-violet-300" aria-label="Linked to its sound" />}
+                {clip.detached && <Unlink2 className="shrink-0 w-3 h-3 text-slate-400" aria-label="Its sound is detached" />}
                 {clip.freeze ? <Snowflake className="shrink-0 w-3.5 h-3.5 text-sky-300" aria-label="Freeze frame" /> : <Film className="shrink-0 w-3.5 h-3.5" aria-hidden="true" />}
                 <span className="truncate">{clip.file.name}</span>
               </span>
@@ -659,6 +788,9 @@ export const useVideoInsertLanes = (
     return {
       key: `video-track-${track}`,
       height: LANE_HEIGHT,
+      // For the navigator: where this track has clips.
+      bars: clips.filter((clip) => insertTrack(clip) === track).map((clip) => ({ start: clip.start, end: videoInsertEnd(clip, limit), id: clip.id })),
+      color: '#a78bfa',
       fileDrop: 'video',
       videoTrack: track,
       head: (
@@ -743,22 +875,29 @@ export const useVideoInsertLanes = (
           {onTrack.map((clip) =>
             moving?.clip.id === clip.id && moving.ok && sameLane ? renderClip(moving.clip, lane) : renderClip(clip, lane, false, moving?.clip.id === clip.id)
           )}
-          {/* Cross dissolves, over the cut they cross */}
+          {/* Transitions (cross dissolves, dips), over the cut they cross */}
           {onTrack.map((clip) => {
             const d = clip.dissolve ?? 0;
-            if (!(d > 0) || !clipBefore(clip, onTrack, limit) || !lane.onScreen(clip.start - d / 2, clip.start + d / 2)) return null;
+            const kind = transitionKind(clip);
+            if (!kind || !clipBefore(clip, onTrack, limit) || !lane.onScreen(clip.start - d / 2, clip.start + d / 2)) return null;
+            const name = kind === 'dissolve' ? 'Cross dissolve' : kind === 'black' ? 'Dip to black' : 'Dip to white';
             return (
               <button
                 key={`x-${clip.id}`}
                 type="button"
-                title={`Cross dissolve, ${d.toFixed(2)} s: click to set it on the Clip page · Ctrl + T at the cut removes it`}
+                title={`${name}, ${d.toFixed(2)} s: click to set it in the inspector · Ctrl + T at the cut ${kind === 'dissolve' ? 'removes it' : 'makes it a cross dissolve'}`}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => pick(clip.id)}
                 className="absolute top-1.5 bottom-1.5 z-20 rounded border border-white/80 pointer-events-auto grid place-items-center text-[9.5px] font-bold text-white cursor-default"
                 style={{
                   left: `${lane.pct(clip.start - d / 2)}%`,
                   width: `${lane.pct(clip.start + d / 2) - lane.pct(clip.start - d / 2)}%`,
-                  background: 'repeating-linear-gradient(135deg, rgba(255,255,255,.3) 0 4px, rgba(255,255,255,.12) 4px 8px)',
+                  background:
+                    kind === 'black'
+                      ? 'linear-gradient(90deg, rgba(0,0,0,.15), #000 50%, rgba(0,0,0,.15))'
+                      : kind === 'white'
+                        ? 'linear-gradient(90deg, rgba(255,255,255,.15), rgba(255,255,255,.85) 50%, rgba(255,255,255,.15))'
+                        : 'repeating-linear-gradient(135deg, rgba(255,255,255,.3) 0 4px, rgba(255,255,255,.12) 4px 8px)',
                   textShadow: '0 1px 2px #000',
                 }}
               >
@@ -783,6 +922,19 @@ export const useVideoInsertLanes = (
 
   const tools = (
     <>
+      <input
+        ref={replacer}
+        type="file"
+        hidden
+        accept="video/*,.mkv,.m4v,.mov,.mxf,.mts,.m2ts,.avi"
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          const id = replaceFor.current;
+          replaceFor.current = null;
+          if (file && id) void replaceWith(id, file);
+        }}
+      />
       <input
         ref={picker}
         type="file"
@@ -821,22 +973,171 @@ export const useVideoInsertLanes = (
     </>
   );
 
+  const menuClip = menu ? clips.find((c) => c.id === menu.id) : undefined;
+  const contextMenu =
+    menu && menuClip
+      ? createPortal(
+          <ClipMenu
+            x={menu.x}
+            y={menu.y}
+            clip={menuClip}
+            locked={isLocked(menuClip)}
+            linked={linked}
+            atCut={Boolean(clipBefore(menuClip, clips, limit))}
+            playheadOn={(() => {
+              const at = now();
+              return at > menuClip.start + 0.02 && at < videoInsertEnd(menuClip, limit) - 0.02;
+            })()}
+            onClose={() => setMenu(null)}
+            onSplit={cutAtPlayhead}
+            onDuplicate={() => duplicate(menuClip.id)}
+            onDetach={() => toggleDetach(menuClip.id)}
+            onReplace={() => replace(menuClip.id)}
+            onFreeze={freezeAtPlayhead}
+            onSpeedReset={() => setSpeed(menuClip.id, 1)}
+            onTransition={(kind) => {
+              change(clips.map((c) => (c.id === menuClip.id ? withTransition(c, kind) : c)));
+            }}
+            onDelete={(ripple) => {
+              change(ripple ? rippleDeleteVideoInsert(menuClip, clips, limit) : clips.filter((c) => c.id !== menuClip.id));
+              setPicked(null);
+            }}
+          />,
+          document.body
+        )
+      : null;
+
   return {
     lanes,
     tools,
+    /** The clips' right-click menu (in a portal): render it anywhere. */
+    contextMenu,
+    duplicate,
+    toggleDetach,
+    replace,
     importFiles,
     placeFromSource,
     status: importing ? 'Reading video and audio…' : message,
     picked: clips.find((c) => c.id === picked) ?? null,
     pick,
+    /** Nothing picked on the video tracks. */
+    unpick: () => setPicked(null),
     updateClip,
     setSpeed,
     freezeAtPlayhead,
     dissolveAtPlayhead,
+    transitionAtPlayhead,
     cutAtPlayhead,
     deletePicked,
     stepCut,
   };
+};
+
+type MenuItem = { label: string; icon?: React.ComponentType<{ className?: string }>; shortcut?: string; on: () => void; disabled?: boolean; danger?: boolean; checked?: boolean };
+
+/** A video clip's right-click menu, as Resolve has it: what the clip can do, without the toolbar. */
+const ClipMenu: React.FC<{
+  x: number;
+  y: number;
+  clip: VideoInsert;
+  locked: boolean;
+  linked: boolean;
+  atCut: boolean;
+  playheadOn: boolean;
+  onClose: () => void;
+  onSplit: () => void;
+  onDuplicate: () => void;
+  onDetach: () => void;
+  onReplace: () => void;
+  onFreeze: () => void;
+  onSpeedReset: () => void;
+  onTransition: (kind: TransitionKind | null) => void;
+  onDelete: (ripple: boolean) => void;
+}> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onDetach, onReplace, onFreeze, onSpeedReset, onTransition, onDelete }) => {
+  const box = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState({ left: x, top: y });
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    setAt({ left: Math.max(4, Math.min(x, window.innerWidth - width - 4)), top: Math.max(4, Math.min(y, window.innerHeight - height - 4)) });
+    el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+  }, [x, y]);
+  const kind = transitionKind(clip);
+  const groups: MenuItem[][] = [
+    [
+      { label: 'Split at playhead', icon: Scissors, shortcut: 'Ctrl B', on: onSplit, disabled: locked || !playheadOn },
+      { label: 'Duplicate', icon: Copy, on: onDuplicate },
+      { label: clip.detached ? 'Link sound' : 'Detach sound', icon: clip.detached ? Link2 : Unlink2, on: onDetach, disabled: locked || clip.freeze || (!linked && !clip.detached) },
+      { label: 'Replace…', icon: FileVideo, on: onReplace, disabled: locked },
+    ],
+    [
+      { label: 'Freeze frame', icon: Snowflake, shortcut: 'Shift R', on: onFreeze, disabled: locked || clip.freeze || !playheadOn },
+      { label: 'Speed 100 %', icon: Gauge, on: onSpeedReset, disabled: locked || clip.freeze || insertSpeed(clip) === 1 },
+    ],
+    ...(atCut
+      ? [
+          [
+            { label: 'Cut', on: () => onTransition(null), checked: kind === null, disabled: locked },
+            { label: 'Cross dissolve', on: () => onTransition('dissolve'), checked: kind === 'dissolve', disabled: locked },
+            { label: 'Dip to black', on: () => onTransition('black'), checked: kind === 'black', disabled: locked },
+            { label: 'Dip to white', on: () => onTransition('white'), checked: kind === 'white', disabled: locked },
+          ] as MenuItem[],
+        ]
+      : []),
+    [
+      { label: 'Delete', icon: Trash2, shortcut: 'Del', on: () => onDelete(false), disabled: locked, danger: true },
+      { label: 'Ripple delete', shortcut: 'Shift Del', on: () => onDelete(true), disabled: locked, danger: true },
+    ],
+  ];
+  return (
+    <div className="fixed inset-0 z-[80]" onPointerDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }}>
+      <div
+        ref={box}
+        role="menu"
+        aria-label={`${clip.file.name}: clip menu`}
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+          e.preventDefault();
+          const items = [...(box.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+          const i = items.indexOf(document.activeElement as HTMLButtonElement);
+          items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+        }}
+        className="fixed min-w-[220px] py-1 rounded-lg border border-edge bg-[#17181c] shadow-2xl text-[12.5px] text-slate-200"
+        style={at}
+      >
+        <div className="px-3 pt-1 pb-1.5 text-[11px] text-slate-500 truncate max-w-[260px]">{clip.file.name}</div>
+        {groups.map((items, n) => (
+          <div key={n} className="py-1 border-t border-edge" role={n === 2 && atCut ? 'group' : undefined} aria-label={n === 2 && atCut ? 'Transition in' : undefined}>
+            {n === 2 && atCut && <div className="px-3 pb-0.5 text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Transition in</div>}
+            {items.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+                aria-checked={item.checked}
+                disabled={item.disabled}
+                onClick={() => {
+                  onClose();
+                  item.on();
+                }}
+                className={`w-full h-7 px-3 flex items-center gap-2 text-left cursor-default disabled:opacity-40 focus:outline-none ${
+                  item.danger ? 'hover:bg-rose-500/15 focus:bg-rose-500/15 hover:text-rose-200' : 'hover:bg-white/10 focus:bg-white/10'
+                }`}
+              >
+                <span className="w-4 h-4 shrink-0 grid place-items-center">
+                  {item.checked !== undefined ? item.checked && <span className="w-1.5 h-1.5 rounded-full bg-violet-300" /> : item.icon && <item.icon className="w-3.5 h-3.5" />}
+                </span>
+                <span className="flex-1">{item.label}</span>
+                {item.shortcut && <span className="text-[11px] text-slate-500">{item.shortcut}</span>}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 };
 
 /** A file's object URL for as long as it is shown. */
@@ -864,6 +1165,8 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     const alpha = layerAlpha(layer, t);
     b.style.opacity = String(alpha);
     b.style.visibility = alpha > 0 ? 'visible' : 'hidden';
+    const dip = dipCss(layerDip(layer, t));
+    if (b.style.filter !== dip) b.style.filter = dip;
     if (v.readyState < 1 || v.seeking) return;
     const inside = t >= layer.start && t < layer.end;
     const duration = v.duration || 0;

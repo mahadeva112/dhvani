@@ -1,0 +1,223 @@
+import React, { useRef, useState } from 'react';
+import { ArrowLeftToLine, ArrowRightToLine, Contrast, Plus, Trash2 } from 'lucide-react';
+import type { LaneClock } from './SyncEditTimeline';
+import { InspectorCard, InspectorRange } from './InspectorCard';
+import { LOOKS, MIN_LOOK_SECONDS, lookDef, lookMath, svgMatrixValues, type LookId, type LookMath, type VideoLook } from '../services/videoLooks';
+
+/*
+ * Video edit's Looks: the Filters page (a tile per look on the still at the
+ * playhead), the Look lane (each look a bar to move or trim) and the Look
+ * inspector (which look, how strong, where). The preview and the tiles draw a
+ * look with an SVG filter on the same sums the MP4's ffmpeg filter runs
+ * (services/videoLooks.ts).
+ */
+
+/** The SVG filters for `defs`, each under its own `id`; render once, refer to them with `url(#id)`. */
+export const LookFilters: React.FC<{ defs: { id: string; math: LookMath }[] }> = ({ defs }) => (
+  <svg width="0" height="0" aria-hidden="true" className="absolute pointer-events-none">
+    <defs>
+      {defs.map(({ id, math }) => (
+        <filter key={id} id={id} colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
+          <feColorMatrix type="matrix" values={svgMatrixValues(math)} />
+          <feComponentTransfer>
+            <feFuncR type="linear" slope={math.slope[0]} intercept={math.intercept[0]} />
+            <feFuncG type="linear" slope={math.slope[1]} intercept={math.intercept[1]} />
+            <feFuncB type="linear" slope={math.slope[2]} intercept={math.intercept[2]} />
+          </feComponentTransfer>
+        </filter>
+      ))}
+    </defs>
+  </svg>
+);
+
+const fmt = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(1).padStart(4, '0')}`;
+
+/** The Filters page: every look on the still at the playhead; a click lays it on the Look lane there. */
+export const FiltersPage: React.FC<{ still: string | null; onAdd: (look: LookId) => void }> = ({ still, onAdd }) => {
+  const prefix = useRef(`lt${Math.random().toString(36).slice(2, 8)}`).current;
+  return (
+    <div className="flex flex-col gap-3 p-3">
+      <LookFilters defs={LOOKS.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath({ look: l.id, strength: 1 }) }))} />
+      <p className="text-[12px] text-slate-400 leading-snug">Click a look to lay it on the Look lane at the playhead. Drag it there to move it, its edges to change how long it lasts.</p>
+      <div className="grid grid-cols-3 gap-2">
+        {LOOKS.map((l) => (
+          <button
+            key={l.id}
+            type="button"
+            onClick={() => onAdd(l.id)}
+            title={`Add ${l.label} at the playhead`}
+            className="group flex flex-col gap-1 rounded-lg p-1 text-left hover:bg-slate-800/70 cursor-default"
+          >
+            <span className="relative block w-full aspect-video rounded-md overflow-hidden bg-slate-800 ring-1 ring-edge group-hover:ring-violet-400/60">
+              {still ? (
+                <img src={still} alt="" draggable={false} className="w-full h-full object-cover" style={{ filter: `url(#${prefix}-${l.id})` }} />
+              ) : (
+                <span className="absolute inset-0" style={{ background: 'linear-gradient(135deg,#c2410c,#0e7490 60%,#e2e8f0)', filter: `url(#${prefix}-${l.id})` }} />
+              )}
+              <span className="absolute right-1 bottom-1 w-5 h-5 rounded bg-black/60 text-white grid place-items-center opacity-0 group-hover:opacity-100">
+                <Plus className="w-3.5 h-3.5" />
+              </span>
+            </span>
+            <span className="text-[11.5px] text-slate-300 truncate px-0.5">{l.label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+type LookDrag = { id: string; zone: 'start' | 'end' | 'move'; t0: number; x0: number; moved: boolean };
+
+/** The Look lane's bars: drag to move, an edge to trim, click to pick. */
+export const LookLaneBody: React.FC<{
+  clock: LaneClock;
+  looks: VideoLook[];
+  pickedId: string | null;
+  length: number;
+  onPick: (id: string) => void;
+  onChange: (looks: VideoLook[]) => void;
+}> = ({ clock: { pct, windowSeconds, onScreen, timeAt }, looks, pickedId, length, onPick, onChange }) => {
+  const drag = useRef<LookDrag | null>(null);
+  const [draft, setDraft] = useState<VideoLook[] | null>(null);
+  const shown = draft ?? looks;
+  return (
+    <div className="absolute inset-0">
+      {shown.map((l) => {
+        if (!onScreen(l.start, l.end)) return null;
+        const def = lookDef(l.look);
+        const picked = l.id === pickedId;
+        return (
+          <div
+            key={l.id}
+            role="button"
+            tabIndex={-1}
+            title={`${def.label} · ${Math.round(l.strength * 100)} %\n${fmt(l.start)} – ${fmt(l.end)}\n\nDrag to move it · drag an edge to change how long it lasts · click to set it`}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.stopPropagation();
+              const box = e.currentTarget.getBoundingClientRect();
+              const x = e.clientX - box.left;
+              const edge = Math.min(6, box.width / 3);
+              drag.current = { id: l.id, zone: x < edge ? 'start' : x > box.width - edge ? 'end' : 'move', t0: timeAt(e.clientX), x0: e.clientX, moved: false };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              const d = drag.current;
+              if (!d) return;
+              if (!d.moved && Math.abs(e.clientX - d.x0) < 3) return;
+              d.moved = true;
+              const dt = timeAt(e.clientX) - d.t0;
+              setDraft(
+                looks.map((o) => {
+                  if (o.id !== d.id) return o;
+                  if (d.zone === 'start') return { ...o, start: Math.max(0, Math.min(o.end - MIN_LOOK_SECONDS, o.start + dt)) };
+                  if (d.zone === 'end') return { ...o, end: Math.min(length, Math.max(o.start + MIN_LOOK_SECONDS, o.end + dt)) };
+                  const len = o.end - o.start;
+                  const start = Math.max(0, Math.min(length - len, o.start + dt));
+                  return { ...o, start, end: start + len };
+                })
+              );
+            }}
+            onPointerUp={() => {
+              const d = drag.current;
+              drag.current = null;
+              if (!d) return;
+              const next = draft;
+              setDraft(null);
+              onPick(d.id);
+              if (d.moved && next) onChange([...next].sort((a, b) => a.start - b.start));
+            }}
+            onPointerCancel={() => {
+              drag.current = null;
+              setDraft(null);
+            }}
+            className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] leading-[18px] truncate cursor-grab active:cursor-grabbing touch-none select-none ${
+              picked ? 'bg-orange-400/35 border-orange-200 text-white' : 'bg-orange-500/15 border-orange-400/40 text-orange-100 hover:bg-orange-500/25'
+            }`}
+            style={{ left: `${pct(l.start)}%`, width: `${((l.end - l.start) / windowSeconds) * 100}%` }}
+          >
+            <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-orange-200/40" />
+            {def.label}
+            {l.strength < 1 && <span className="ml-1 opacity-70">{Math.round(l.strength * 100)} %</span>}
+            <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-orange-200/40" />
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/** The Look inspector: which look, how strong, where it starts and ends. */
+export const LookInspector: React.FC<{
+  look: VideoLook;
+  still: string | null;
+  playhead: number;
+  length: number;
+  onChange: (look: VideoLook) => void;
+  onDelete: () => void;
+}> = ({ look, still, playhead, length, onChange, onDelete }) => {
+  const prefix = useRef(`li${Math.random().toString(36).slice(2, 8)}`).current;
+  const canStart = playhead < look.end - MIN_LOOK_SECONDS;
+  const canEnd = playhead > look.start + MIN_LOOK_SECONDS && playhead <= length;
+  return (
+    <>
+      <LookFilters defs={LOOKS.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath({ look: l.id, strength: look.strength }) }))} />
+      <InspectorCard icon={Contrast} title="Look" value={lookDef(look.look).label} foldable={false}>
+        <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Look">
+          {LOOKS.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              role="radio"
+              aria-checked={l.id === look.look}
+              onClick={() => onChange({ ...look, look: l.id })}
+              title={l.label}
+              className={`flex flex-col gap-0.5 rounded-md p-0.5 cursor-default ${l.id === look.look ? 'ring-2 ring-orange-300 bg-slate-800' : 'hover:bg-slate-800/70'}`}
+            >
+              <span className="block w-full aspect-video rounded overflow-hidden bg-slate-800">
+                {still ? (
+                  <img src={still} alt="" draggable={false} className="w-full h-full object-cover" style={{ filter: `url(#${prefix}-${l.id})` }} />
+                ) : (
+                  <span className="block w-full h-full" style={{ background: 'linear-gradient(135deg,#c2410c,#0e7490 60%,#e2e8f0)', filter: `url(#${prefix}-${l.id})` }} />
+                )}
+              </span>
+              <span className="text-[10.5px] text-slate-300 truncate">{l.label}</span>
+            </button>
+          ))}
+        </div>
+        <InspectorRange label="Strength" value={look.strength} min={0} max={1} step={0.05} shown={`${Math.round(look.strength * 100)} %`} onChange={(strength) => onChange({ ...look, strength })} />
+      </InspectorCard>
+      <InspectorCard icon={ArrowLeftToLine} title="Where" value={`${fmt(look.start)} – ${fmt(look.end)}`} foldable={false}>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={!canStart}
+            onClick={() => onChange({ ...look, start: Math.max(0, playhead) })}
+            title="Start the look at the playhead"
+            className="flex-1 h-8 rounded-lg border border-edge text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
+          >
+            <ArrowLeftToLine className="w-3.5 h-3.5" /> Start here
+          </button>
+          <button
+            type="button"
+            disabled={!canEnd}
+            onClick={() => onChange({ ...look, end: Math.min(length, playhead) })}
+            title="End the look at the playhead"
+            className="flex-1 h-8 rounded-lg border border-edge text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
+          >
+            <ArrowRightToLine className="w-3.5 h-3.5" /> End here
+          </button>
+        </div>
+      </InspectorCard>
+      <button
+        type="button"
+        onClick={onDelete}
+        title="Remove this look (Delete)"
+        className="h-8 rounded-lg border border-edge text-[12px] text-rose-300 hover:bg-rose-500/10 flex items-center justify-center gap-1.5 cursor-default"
+      >
+        <Trash2 className="w-3.5 h-3.5" /> Remove look
+      </button>
+      <p className="text-[11.5px] text-slate-500 leading-snug">The look colours the video and its clips, under the captions and texts. The MP4 has it; DaVinci exports leave it out.</p>
+    </>
+  );
+};

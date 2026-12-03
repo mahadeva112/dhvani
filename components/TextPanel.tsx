@@ -163,7 +163,9 @@ export const TextPanel: React.FC<{
   onPlayFrom?: (t: number) => void;
   /** Opens the Titles page. */
   onOpenTitles?: () => void;
-}> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek, onPlayFrom, onOpenTitles }) => {
+  /** Only the add buttons and the list ('list'), or only the picked text's settings ('editor'); both when left out. */
+  part?: 'list' | 'editor';
+}> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek, onPlayFrom, onOpenTitles, part }) => {
   const item = texts.find((t) => t.id === selectedId) ?? null;
   const [kind, setKind] = useState<MotionKind>('in');
   const [family, setFamily] = useState('All');
@@ -221,6 +223,8 @@ export const TextPanel: React.FC<{
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-3 pr-0.5 [&>*]:shrink-0">
+      {part !== 'editor' && (
+      <>
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -292,8 +296,10 @@ export const TextPanel: React.FC<{
           })}
         </ul>
       )}
+      </>
+      )}
 
-      {item && (
+      {part !== 'list' && item && (
         <>
           <div className="rounded-xl border border-fuchsia-400/30 p-3 flex flex-col gap-3 bg-[linear-gradient(180deg,rgba(217,70,239,.08),#0f1013_50%)]">
             <textarea

@@ -1,8 +1,11 @@
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { Crop, Diamond, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
 import { useLiveFrame } from './useLiveTime';
 import { FRAME_RATIOS, centreAt, cropOrigin, cropSize, setKeyAt, type FrameRatio, type VideoFrame } from '../services/videoFrame';
+import { lookAt, lookMath, type VideoLook } from '../services/videoLooks';
+import { LookFilters } from './LookPanels';
+import { isMoved, moveCss, type ClipTransform } from '../services/videoEdit';
 
 /*
  * Video edit's Frame: the picture cut to another shape, and the Frame tab
@@ -13,7 +16,9 @@ import { FRAME_RATIOS, centreAt, cropOrigin, cropSize, setKeyAt, type FrameRatio
 /**
  * The picture through the Frame's window: the whole video moved under a box
  * of the window's shape, every frame while playing. `children` (the
- * captions) are laid over the window itself.
+ * captions) are laid over the window itself. `looks` colour the video and
+ * the clips (not the children) with the look at the playhead. `move` (V1
+ * Transform) zooms, turns and moves the video alone in the frame, on black.
  */
 export const FramedPicture: React.FC<{
   video: ReviewVideo;
@@ -22,14 +27,25 @@ export const FramedPicture: React.FC<{
   videoSize: { width: number; height: number } | null;
   onAspect: (aspect: number) => void;
   insert?: React.ReactNode;
+  looks?: VideoLook[];
+  move?: ClipTransform | null;
   children?: React.ReactNode;
-}> = ({ video, clock, frame, videoSize, onAspect, insert, children }) => {
+}> = ({ video, clock, frame, videoSize, onAspect, insert, looks = [], move = null, children }) => {
+  const moved = move && isMoved(move) ? moveCss(move) : null;
   const inner = useRef<HTMLDivElement>(null);
+  const graded = useRef<HTMLDivElement>(null);
+  const prefix = useRef(`lk${Math.random().toString(36).slice(2, 8)}`).current;
+  const defs = useMemo(() => looks.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath(l) })), [looks, prefix]);
   const cropped = frame.ratio !== 'source' && videoSize;
   const crop = videoSize ? cropSize(videoSize, frame.ratio) : null;
   const lastTime = useRef(clock.currentTime);
   const place = (t: number) => {
     lastTime.current = t;
+    if (graded.current) {
+      const look = lookAt(looks, t);
+      const filter = look && look.strength > 0 ? `url(#${prefix}-${look.id})` : '';
+      if (graded.current.style.filter !== filter) graded.current.style.filter = filter;
+    }
     if (!inner.current || !cropped || !crop || !videoSize) return;
     const { left, top } = cropOrigin(videoSize, crop, centreAt(frame, t));
     inner.current.style.transform = `translate(${(-left / videoSize.width) * 100}%, ${(-top / videoSize.height) * 100}%)`;
@@ -40,14 +56,28 @@ export const FramedPicture: React.FC<{
   if (!cropped || !crop || !videoSize) {
     return (
       <>
-        <ReviewPicture video={video} {...clock} onAspect={onAspect} className="w-full h-full rounded-md" />
-        {insert && videoSize && (
-          <div className="absolute inset-0 grid place-items-center [container-type:size]">
-            <div className="relative" style={{ width: `min(100cqw, ${(videoSize.width / videoSize.height) * 100}cqh)`, aspectRatio: `${videoSize.width} / ${videoSize.height}` }}>
-              {insert}
+        {defs.length > 0 && <LookFilters defs={defs} />}
+        <div ref={graded} className="absolute inset-0">
+          {moved && videoSize ? (
+            // Moved: the video in a box of its own shape (the MP4's frame), on black, so a share of the frame moves it as the MP4 does.
+            <div className="absolute inset-0 grid place-items-center [container-type:size]">
+              <div className="relative overflow-hidden rounded-md bg-black" style={{ width: `min(100cqw, ${(videoSize.width / videoSize.height) * 100}cqh)`, aspectRatio: `${videoSize.width} / ${videoSize.height}` }}>
+                <div className="absolute inset-0" style={{ transform: moved }}>
+                  <ReviewPicture video={video} {...clock} onAspect={onAspect} className="w-full h-full" />
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          ) : (
+            <ReviewPicture video={video} {...clock} onAspect={onAspect} className="w-full h-full rounded-md" />
+          )}
+          {insert && videoSize && (
+            <div className="absolute inset-0 grid place-items-center [container-type:size]">
+              <div className="relative" style={{ width: `min(100cqw, ${(videoSize.width / videoSize.height) * 100}cqh)`, aspectRatio: `${videoSize.width} / ${videoSize.height}` }}>
+                {insert}
+              </div>
+            </div>
+          )}
+        </div>
         {children}
       </>
     );
@@ -55,14 +85,19 @@ export const FramedPicture: React.FC<{
   return (
     <div className="absolute inset-0 grid place-items-center [container-type:size]">
       <div className="relative overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(167,139,250,.35)]" style={{ width: `min(100cqw, ${(crop.width / crop.height) * 100}cqh)`, aspectRatio: `${crop.width} / ${crop.height}` }}>
-        <div
-          ref={inner}
-          className="absolute left-0 top-0"
-          style={{ width: `${(videoSize.width / crop.width) * 100}%`, height: `${(videoSize.height / crop.height) * 100}%` }}
-        >
-          <ReviewPicture video={video} {...clock} onAspect={onAspect} className="w-full h-full" />
+        {defs.length > 0 && <LookFilters defs={defs} />}
+        <div ref={graded} className={`absolute inset-0 ${moved ? 'bg-black' : ''}`}>
+          <div className="absolute inset-0" style={moved ? { transform: moved } : undefined}>
+            <div
+              ref={inner}
+              className="absolute left-0 top-0"
+              style={{ width: `${(videoSize.width / crop.width) * 100}%`, height: `${(videoSize.height / crop.height) * 100}%` }}
+            >
+              <ReviewPicture video={video} {...clock} onAspect={onAspect} className="w-full h-full" />
+            </div>
+          </div>
+          {insert}
         </div>
-        {insert}
         {children}
       </div>
     </div>

@@ -1,8 +1,9 @@
 import { DhvaniApiError, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithProgress } from './apiClient';
 import { captionFont, drawCaption, type CaptionStyle } from './captionStyle';
-import { insertLayers, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
+import { insertLayers, isMoved, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
 import { overlayRun, type ExportQuality } from './videoExportPlan';
 import { drawTextItem, type TextItem } from './textOverlay';
+import { looksForExport, type VideoLook } from './videoLooks';
 import { cutPerson, drawBehindTexts, framePlace, loadPersonCutout, openHiddenVideo, readFps, seekVideo, type PersonMask } from './personCutout';
 export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQuality } from './videoExportPlan';
 
@@ -89,6 +90,8 @@ export const exportVideoMp4 = async ({
   duckDb = -9,
   originalDb = null,
   crop = null,
+  looks = [],
+  transform = null,
   signal,
   onProgress,
 }: {
@@ -108,6 +111,10 @@ export const exportVideoMp4 = async ({
   originalDb?: number | null;
   /** The Frame's window: its size in the video's pixels and its corner along the kept stretch. */
   crop?: { width: number; height: number; path: { t: number; x: number; y: number }[] } | null;
+  /** Colour grades over stretches (the Look lane), under the captions and texts. */
+  looks?: VideoLook[];
+  /** V1 Transform: the main video zoomed, moved and turned in the frame. */
+  transform?: ClipTransform | null;
   captions: { start: number; end: number; text: string }[];
   words: SaidWord[];
   style: CaptionStyle;
@@ -256,6 +263,8 @@ export const exportVideoMp4 = async ({
       duckDb,
       originalDb,
       crop,
+      looks: looksForExport(looks, trim.start, trim.end),
+      transform: transform && isMoved(transform) ? transform : null,
       inserts: videoClips.map(({ file, layer }) => ({
         file,
         start: layer.start,
@@ -268,6 +277,8 @@ export const exportVideoMp4 = async ({
         opacity: layer.opacity,
         transform: layer.transform,
         crop: layer.crop,
+        dipIn: layer.dipIn,
+        dipOut: layer.dipOut,
       })),
     };
     await apiPutBlobLines(

@@ -1,25 +1,32 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownToLine, AudioLines, Check, Merge, Trash2, Lock, Music, ChevronsLeft, ChevronsRight, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Pause, Play, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard } from 'lucide-react';
+import { ArrowDownToLine, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, ChevronsLeft, ChevronsRight, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Pause, Play, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo } from 'lucide-react';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel } from './TitlesPanel';
 import { FramePanel, FramedPicture } from './FramePanel';
 import { MediaBin } from './MediaBin';
 import { ClipPanel } from './ClipPanel';
+import { FiltersPage, LookInspector, LookLaneBody } from './LookPanels';
+import { TransitionsPage } from './TransitionsPage';
+import { MainTransformPanel } from './MainTransformPanel';
+import { newMarker, sortMarkers } from './TimelineMarkers';
+import { lookAt, lookDef, lookMath, newLook, type VideoLook } from '../services/videoLooks';
+import { snapshotName, snapshotPng } from '../services/videoSnapshot';
+import { saveFileAs } from '../services/saveFile';
 import { SourceViewer, type SourceMarks } from './SourceViewer';
-import { cropSize, type VideoFrame } from '../services/videoFrame';
+import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
 import { TEXT_TITLES, newTitleItem, type TextItem } from '../services/textOverlay';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
 import { useLiveTime } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
 import type { ExtraLane, LaneClock } from './SyncEditTimeline';
-import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, MIN_TRIM_SECONDS, thumbTimes, insertTrack, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
 import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonCheck } from './PersonLane';
 import type { PersonCut } from './CaptionLook';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { SubtitleEditor, loadMaxCps } from './SubtitleEditor';
-import type { EditedSubtitle } from '../types';
+import type { EditedSubtitle, TimelineNote } from '../types';
 import { mergeSubtitles, type WordTime } from '../services/subtitleEdits';
 import { CaptionOverlay, type WordTimingState } from './CaptionLook';
 import { StylePanel } from './StylePanel';
@@ -68,6 +75,8 @@ type Thumb = { t: number; src: string };
 const VIDEO_LANE_HEIGHT = 52;
 const CAPTION_LANE_HEIGHT = 30;
 const TEXT_LANE_HEIGHT = 26;
+/** T1, Person and T2 fold into one row on the timeline while texts stand behind the person. */
+const TEXT_GROUP = { id: 'textPerson', label: 'Text & person' };
 
 /**
  * Stills along the video for its lane, taken once per video from a hidden
@@ -229,10 +238,17 @@ const useCaptionAt = (captions: EditedSubtitle[], clock: ReviewClock) => {
 /** A caption being dragged on its lane. */
 type CaptionDrag = { index: number; zone: CaptionZone; t0: number; x0: number; moved: boolean; snapWithin: number };
 
-type PanelId = 'media' | 'clip' | 'mix' | 'captions' | 'style' | 'text' | 'titles';
+type PanelId = 'media' | 'mix' | 'captions' | 'style' | 'text' | 'titles' | 'filters' | 'transitions';
+/** What the right-hand inspector shows: the thing picked last, or the project when nothing is. */
+type Focus = 'clip' | 'text' | 'caption' | 'look' | 'main' | null;
+/** The topic page beside the rail, and the inspector on the right: fixed widths, the picture takes the rest. */
+const PAGE_WIDTH = 360;
+/** The Captions page is a table: its text column needs the room. */
+const CAPTIONS_PAGE_WIDTH = 500;
+const INSPECTOR_WIDTH = 340;
+/** V1 as it always was: filling the frame. */
+const MAIN_FILL: ClipTransform = { zoom: 1, x: 0, y: 0, rotation: 0 };
 /** The inspector beside the rail takes what the picture leaves, between these. */
-const INSPECTOR_MIN = 384;
-const INSPECTOR_MAX = 720;
 
 /** Where the timeline's dragged height is kept, and the least room each part keeps. */
 const TIMELINE_HEIGHT_KEY = 'dhvani.videoEdit.timelineHeight';
@@ -299,6 +315,15 @@ export const VideoEditWindow: React.FC<{
   /** The MP4's shape and where its window sits (the Frame dropdown on the picture). */
   frame: VideoFrame;
   onFrameChange: (frame: VideoFrame) => void;
+  /** Looks (the Filters page): colour grades on the Look lane, in time order. */
+  looks?: VideoLook[];
+  onLooksChange?: (looks: VideoLook[]) => void;
+  /** V1 Transform: the main video's size, place and turn in the frame. */
+  mainTransform?: ClipTransform;
+  onMainTransformChange?: (t: ClipTransform) => void;
+  /** The timeline's markers (Shift + M), listed in the Project inspector. */
+  markers?: TimelineNote[];
+  onMarkersChange?: (markers: TimelineNote[]) => void;
   /** The Media bin: files brought in to drag onto the timeline. */
   media?: MediaItem[];
   onMediaChange?: (items: MediaItem[]) => void;
@@ -341,6 +366,12 @@ export const VideoEditWindow: React.FC<{
   onTextsChange,
   frame,
   onFrameChange,
+  looks = [],
+  onLooksChange,
+  mainTransform: v1 = MAIN_FILL,
+  onMainTransformChange,
+  markers = [],
+  onMarkersChange,
   media = [],
   onMediaChange,
   onClose,
@@ -379,6 +410,22 @@ export const VideoEditWindow: React.FC<{
   }, [frameOpen]);
   /** The text picked in the Text tab, and the texts as a drag (on the lane or the picture) has them while it lasts. */
   const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
+  /** The look picked on the Look lane. */
+  const [selectedLookId, setSelectedLookId] = useState<string | null>(null);
+  /** What the last Snapshot did, shown in the … menu. */
+  const [snapNote, setSnapNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const looksRef = useRef({ looks, change: onLooksChange });
+  looksRef.current = { looks, change: onLooksChange };
+  const changeLooks = useCallback((next: VideoLook[]) => looksRef.current.change?.([...next].sort((a, b) => a.start - b.start)), []);
+  /** A text's bar clicked in the folded Text & person row: that text, in the inspector. */
+  const pickTextBar = useCallback((id: string) => {
+    setSelectedTextId(id);
+    setFocus('text');
+  }, []);
+  const pickLook = useCallback((id: string) => {
+    setSelectedLookId(id);
+    setFocus('look');
+  }, []);
   const [textDraft, setTextDraft] = useState<TextItem[] | null>(null);
   const textsNow = textDraft ?? texts;
   const textsRef = useRef(texts);
@@ -407,6 +454,23 @@ export const VideoEditWindow: React.FC<{
       const value = next(on);
       localStorage.setItem('dhvani.videoEdit.safeArea', value ? '1' : '0');
       return value;
+    });
+  /** Rule-of-thirds lines over the picture; the choice is kept. */
+  const [thirds, setThirdsState] = useState(() => {
+    try {
+      return localStorage.getItem('dhvani.videoEdit.thirds') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleThirds = () =>
+    setThirdsState((on) => {
+      try {
+        localStorage.setItem('dhvani.videoEdit.thirds', on ? '0' : '1');
+      } catch {
+        // Kept for this window only.
+      }
+      return !on;
     });
   // The timeline's height, dragged from the border above it and kept; the window always fits the screen.
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -544,31 +608,38 @@ export const VideoEditWindow: React.FC<{
   /** The video's own length once read, else the dub's: what the trim is kept inside. */
   const length = duration || total;
   const insertLimit = Math.min(length, total || length);
-  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setPanel('clip'));
+  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'));
   /*
    * Resolve's keys for the video clips, never while typing: Ctrl + B cuts,
    * Ctrl + T dissolves, Shift + R freezes, Ctrl + R puts the picked clip back
    * to 100 %, J / K / L go back, stop and play, ↑ / ↓ go to the previous or
    * next video cut, Delete (Shift: ripple) removes the picked clip while the
-   * Clip page shows it. L inside the timeline stays its own (lock a line).
+   * inspector shows it. L inside the timeline stays its own (lock a line).
    */
-  const clipKeys = useRef({ lane: insertLane, panel: 'captions' as PanelId, isPlaying: clock.isPlaying, toggle: onTogglePlay, seek: onSeek, at: () => clock.currentTime, sourceShown: false, flipViewer: () => {} });
+  const clipKeys = useRef({ lane: insertLane, focus: null as Focus, isPlaying: clock.isPlaying, toggle: onTogglePlay, seek: onSeek, at: () => clock.currentTime, sourceShown: false, flipViewer: () => {}, dropLook: (): boolean => false });
   clipKeys.current = {
     lane: insertLane,
-    panel: clipKeys.current.panel,
+    focus: clipKeys.current.focus,
     isPlaying: clock.isPlaying,
     toggle: onTogglePlay,
     seek: onSeek,
     at: () => clock.getLiveTime?.() ?? clock.currentTime,
     sourceShown,
     flipViewer: () => source && setViewer((v) => (v === 'source' ? 'program' : 'source')),
+    dropLook: () => {
+      if (!selectedLookId || !looks.some((l) => l.id === selectedLookId)) return false;
+      changeLooks(looks.filter((l) => l.id !== selectedLookId));
+      setSelectedLookId(null);
+      setFocus(null);
+      return true;
+    },
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-label="Video edit"])')) return;
-      const { lane, panel: page, isPlaying, toggle, seek, at, sourceShown: inSource, flipViewer } = clipKeys.current;
+      const { lane, focus: picking, isPlaying, toggle, seek, at, sourceShown: inSource, flipViewer, dropLook } = clipKeys.current;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       const inTimeline = Boolean(t?.closest?.('section[aria-label="Timeline"]'));
@@ -579,7 +650,8 @@ export const VideoEditWindow: React.FC<{
         if (lane.picked && !lane.picked.freeze) lane.setSpeed(lane.picked.id, 1);
       } else if (!mod && !e.altKey && e.shiftKey && k === 'r') lane.freezeAtPlayhead();
       else if (mod || e.altKey) done = false;
-      else if ((e.key === 'Delete' || e.key === 'Backspace') && page === 'clip' && lane.picked) done = lane.deletePicked(e.shiftKey);
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'clip' && lane.picked) done = lane.deletePicked(e.shiftKey);
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'look') done = dropLook();
       else if (e.shiftKey) done = false;
       else if (k === 'q' && !inTimeline) flipViewer();
       else if (inSource) done = false;
@@ -613,20 +685,34 @@ export const VideoEditWindow: React.FC<{
   const shownTime = useLiveTime(clock.currentTime, clock.isPlaying, clock.getLiveTime, 1);
   const [maxCps] = useState(loadMaxCps);
   const editorListRef = useRef<HTMLDivElement | null>(null);
-  /** The panel beside the rail. */
+  /** The topic page beside the rail, and whether it is open (a click on the lit rail icon folds it away). */
   const [panel, setPanel] = useState<PanelId>('captions');
-  clipKeys.current.panel = panel;
+  const [pageOpen, setPageOpen] = useState(true);
+  /** What was picked last: the right-hand inspector shows it. */
+  const [focus, setFocus] = useState<Focus>(null);
+  clipKeys.current.focus = focus;
   const [aspect, setAspect] = useState<number | null>(null);
-  // The row of the inspector and the Program: the picture takes the width its height allows, the inspector the rest.
-  const topRowRef = useRef<HTMLDivElement>(null);
-  const [rowBox, setRowBox] = useState({ w: 0, h: 0 });
+  /** The … menu on the picture: its zoom and guides. */
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const el = topRowRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) => setRowBox({ w: entry.contentRect.width, h: entry.contentRect.height }));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+    if (!moreOpen) return;
+    const away = (e: PointerEvent) => {
+      if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setMoreOpen(false);
+    };
+    document.addEventListener('pointerdown', away, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [moreOpen]);
 
   /*
    * Undo and redo for the captions, while the window is open. Ctrl + Z goes
@@ -699,12 +785,12 @@ export const VideoEditWindow: React.FC<{
 
   // Delete (or Backspace) removes the picked text, picked on the picture, its lane or the Text tab; never while typing.
   // It is caught before Edit timing's own Delete, so a dub line is not removed with it.
-  const textKeys = useRef({ panel: 'captions' as PanelId, selectedTextId, remove: (_id: string) => {} });
+  const textKeys = useRef({ focus: null as Focus, selectedTextId, remove: (_id: string) => {} });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const { panel: now, selectedTextId: id, remove } = textKeys.current;
+      const { focus: now, selectedTextId: id, remove } = textKeys.current;
       if (now !== 'text' || !id) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
@@ -717,11 +803,12 @@ export const VideoEditWindow: React.FC<{
   }, []);
 
   textKeys.current = {
-    panel,
+    focus,
     selectedTextId,
     remove: (id) => {
       onTextsChange(textsRef.current.filter((t) => t.id !== id));
       setSelectedTextId(null);
+      setFocus(null);
     },
   };
 
@@ -846,6 +933,7 @@ export const VideoEditWindow: React.FC<{
         const next = draftRef.current;
         setDraft(null);
         setPicked(d.index);
+        setFocus('caption');
         if (!d.moved) actions.current.onSeek(captionsRef.current[d.index]?.start ?? 0);
         else if (next && next !== captionsRef.current) actions.current.saveCaptions(next);
       };
@@ -943,7 +1031,7 @@ export const VideoEditWindow: React.FC<{
                 const draft = textDraftRef.current;
                 setTextDraft(null);
                 setSelectedTextId(d.id);
-                setPanel('text');
+                setFocus('text');
                 if (!d.moved) return;
                 const next = (draft ?? textsRef.current).map((t) => (t.id === d.id && t.behind !== landed ? { ...t, behind: landed } : t));
                 onTextsChange([...next].sort((a, b) => a.start - b.start));
@@ -982,6 +1070,15 @@ export const VideoEditWindow: React.FC<{
           <>
             <span className="font-mono text-[10.5px] font-semibold text-slate-200">V1</span>
             <span className="truncate flex-1" title={video.name}>Video</span>
+            <button
+              type="button"
+              onClick={() => setFocus('main')}
+              aria-label="Size and place of the video (V1)"
+              title={isMoved(v1) ? `V1 is zoomed ${Math.round(v1.zoom * 100)} %, moved or turned: click to set it` : 'Zoom, move or turn the video in the frame'}
+              className={`shrink-0 w-6 h-6 rounded-md flex items-center justify-center hover:bg-slate-800 cursor-default ${isMoved(v1) ? 'text-violet-300' : 'text-slate-400 hover:text-slate-100'}`}
+            >
+              <Move className="w-3.5 h-3.5" />
+            </button>
             {(() => {
               const at = LANE_VIEWS.findIndex((v) => v.id === laneView);
               const now = LANE_VIEWS[at];
@@ -1004,9 +1101,27 @@ export const VideoEditWindow: React.FC<{
         render: videoLane,
       },
       {
+        key: 'looks',
+        visibility: { label: 'Looks', shownByDefault: looks.length > 0 },
+        height: TEXT_LANE_HEIGHT,
+        bars: looks.map((l) => ({ start: l.start, end: l.end, id: l.id })),
+        color: '#fb923c',
+        head: (
+          <>
+            <span className="font-mono text-[10.5px] font-semibold text-orange-300">FX</span>
+            <span className="truncate" title="Looks: colour grades over the video and its clips">Look</span>
+          </>
+        ),
+        render: (laneClock: LaneClock) => <LookLaneBody clock={laneClock} looks={looks} pickedId={selectedLookId} length={length} onPick={pickLook} onChange={changeLooks} />,
+      },
+      {
         key: 'texts',
         visibility: { label: 'Text overlays', shownByDefault: textsNow.length > 0 },
         height: TEXT_LANE_HEIGHT,
+        group: TEXT_GROUP,
+        bars: textsNow.filter((t) => !t.behind).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+        color: '#e879f9',
+        onPickBar: pickTextBar,
         head: (
           <>
             <span className="font-mono text-[10.5px] font-semibold text-fuchsia-300">T1</span>
@@ -1021,12 +1136,19 @@ export const VideoEditWindow: React.FC<{
             {
               key: 'person',
               height: TEXT_LANE_HEIGHT,
+              group: TEXT_GROUP,
+              bars: personSpans,
+              color: '#34d399',
               head: <PersonLaneHead on={personOn} onToggle={() => setPersonOn((v) => !v)} />,
               render: (laneClock: LaneClock) => <PersonLaneBody clock={laneClock} spans={personSpans} checks={personChecks} on={personOn} />,
             },
             {
               key: 'textsBehind',
               height: TEXT_LANE_HEIGHT,
+              group: TEXT_GROUP,
+              bars: textsNow.filter((t) => t.behind).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+              color: '#a78bfa',
+              onPickBar: pickTextBar,
               head: (
                 <>
                   <span className="font-mono text-[10.5px] font-semibold text-fuchsia-300">T2</span>
@@ -1043,6 +1165,8 @@ export const VideoEditWindow: React.FC<{
         key: 'captions',
         visibility: { label: 'Captions', shownByDefault: true },
         height: CAPTION_LANE_HEIGHT,
+        bars: cues.map((c, n) => ({ start: c.start, end: c.end, id: String(n) })),
+        color: '#38bdf8',
         head: (
           <>
             <span className="font-mono text-[10.5px] font-semibold text-sky-300">ST1</span>
@@ -1054,16 +1178,17 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, personOn, personSpans, personChecks]);
+  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, personOn, personSpans, personChecks, looks, selectedLookId, v1]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
     { id: 'media', label: 'Media', icon: FolderOpen, hint: 'Videos and sound brought in: drag one onto the timeline' },
-    { id: 'clip', label: 'Clip', icon: Clapperboard, hint: 'The clip picked on V2 and up: size, place, crop, opacity, speed, fades and dissolve' },
     { id: 'captions', label: 'Captions', icon: Subtitles, hint: 'Fine-tune a caption, or retype, retime, split and merge them all' },
     { id: 'style', label: 'Style', icon: Palette, hint: 'How the captions look and move, in the preview and the MP4' },
     { id: 'text', label: 'Text', icon: Type, hint: 'Words of your own over the picture: effects, and how each comes in, moves and goes' },
     { id: 'titles', label: 'Titles', icon: LayoutTemplate, hint: 'Ready-made titles, names and labels: click one to add it at the playhead' },
+    { id: 'transitions', label: 'Transitions', icon: Blend, hint: 'Cross dissolve, dip to black or white: on a cut between two clips' },
+    { id: 'filters', label: 'Filters', icon: Contrast, hint: 'Looks: colour the video from the playhead; each lands on the Look lane' },
     { id: 'mix', label: 'Mix', icon: SlidersHorizontal, hint: 'How the MP4 mixes the dub, the music and the video’s own sound' },
   ];
   const tab = tabs.find((t) => t.id === panel) ?? tabs[0];
@@ -1075,9 +1200,38 @@ export const VideoEditWindow: React.FC<{
   const stillNow = thumbs.length ? thumbs.reduce((a, b) => (Math.abs(b.t - clock.currentTime) < Math.abs(a.t - clock.currentTime) ? b : a)).src : null;
   const framed = frame.ratio !== 'source' && videoSize ? cropSize(videoSize, frame.ratio) : null;
   const shape = framed ? frame.ratio : videoSize ? ratioLabel(videoSize.width, videoSize.height) : aspect ? ratioLabel(aspect, 1) : '16:9';
-  // The picture fills the Program's height (inside its 1 px border); the inspector gets the width left over.
-  const pictureAspect = framed ? framed.width / framed.height : videoSize ? videoSize.width / videoSize.height : aspect ?? 16 / 9;
-  const inspectorWidth = rowBox.w > 0 ? Math.round(Math.min(INSPECTOR_MAX, Math.max(INSPECTOR_MIN, rowBox.w - 12 - (rowBox.h - 2) * pictureAspect - 2))) : 544;
+  // What the inspector shows: the thing picked last while it is still there, else the project.
+  const pickedText = textsNow.find((t) => t.id === selectedTextId) ?? null;
+  const pickedLook = looks.find((l) => l.id === selectedLookId) ?? null;
+  /** Snapshot: the picture at the playhead through the Frame, with its look, saved as a PNG. */
+  const takeSnapshot = async () => {
+    const el = stageRef.current?.querySelector('video');
+    const t = clock.getLiveTime?.() ?? clock.currentTime;
+    setSnapNote(null);
+    try {
+      if (!el) throw new Error('The video is not showing yet.');
+      const size = el.videoWidth && el.videoHeight ? { width: el.videoWidth, height: el.videoHeight } : null;
+      const win = size && frame.ratio !== 'source' ? cropSize(size, frame.ratio) : null;
+      const crop = size && win ? { ...cropOrigin(size, win, centreAt(frame, t)), ...win } : null;
+      const look = lookAt(looks, t);
+      const blob = await snapshotPng(el, crop, look && look.strength > 0 ? lookMath(look) : null, v1);
+      const outcome = await saveFileAs(blob, snapshotName(projectName, t), { description: 'PNG picture', mime: 'image/png', extension: '.png' });
+      if (outcome.status === 'saved') setSnapNote({ ok: true, text: `Saved ${outcome.name}` });
+    } catch (err) {
+      setSnapNote({ ok: false, text: `The snapshot could not be saved: ${err instanceof Error ? err.message : String(err)}` });
+    }
+  };
+  const shown: Focus =
+    focus === 'clip' && insertLane.picked ? 'clip' : focus === 'text' && pickedText ? 'text' : focus === 'caption' && picked >= 0 && picked < cues.length ? 'caption' : focus === 'look' && pickedLook ? 'look' : focus === 'main' ? 'main' : null;
+  const unpick = () => {
+    if (shown === 'clip') insertLane.unpick();
+    if (shown === 'text') setSelectedTextId(null);
+    if (shown === 'caption') setPicked(-1);
+    if (shown === 'look') setSelectedLookId(null);
+    setFocus(null);
+  };
+  const keptLength = trimmed ? trimNow.end - trimNow.start : length;
+  const outSize = framed ?? videoSize;
   const transport = (
     <span className="flex items-center gap-1.5">
       {transportExtras}
@@ -1180,26 +1334,33 @@ export const VideoEditWindow: React.FC<{
               key={id}
               type="button"
               role="tab"
-              aria-selected={panel === id}
+              aria-selected={pageOpen && panel === id}
               aria-label={label}
-              title={`${label}: ${hint}`}
-              onClick={() => setPanel(id)}
+              title={pageOpen && panel === id ? `${label}: click again to fold the page away and give the picture more room` : `${label}: ${hint}`}
+              onClick={() => {
+                if (pageOpen && panel === id) setPageOpen(false);
+                else {
+                  setPanel(id);
+                  setPageOpen(true);
+                }
+              }}
               className={`relative w-11 h-11 rounded-xl flex items-center justify-center cursor-default transition-colors ${
-                panel === id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:text-white hover:bg-white/5'
+                pageOpen && panel === id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
               <Icon className="w-[19px] h-[19px]" />
-              {panel === id && <span aria-hidden="true" className="absolute -left-2 top-2 bottom-2 w-[3px] rounded-r bg-violet-400" />}
+              {pageOpen && panel === id && <span aria-hidden="true" className="absolute -left-2 top-2 bottom-2 w-[3px] rounded-r bg-violet-400" />}
             </button>
           ))}
         </nav>
         <div ref={bodyRef} className="flex-1 min-w-0 min-h-0 flex flex-col p-3 gap-0">
-          <div ref={topRowRef} className="flex-1 min-h-0 flex gap-3">
-            {/* Inspector: the page picked on the rail */}
+          <div className="flex-1 min-h-0 flex gap-3">
+            {/* The page picked on the rail: Media, Text, Titles, Captions, Style, Mix */}
+            {pageOpen && (
             <aside
               aria-label={tab.label}
               className={`${PANEL} shrink-0 min-h-0 flex flex-col`}
-              style={{ width: inspectorWidth }}
+              style={{ width: panel === 'captions' ? CAPTIONS_PAGE_WIDTH : PAGE_WIDTH }}
               onPointerDownCapture={() => {
                 area.current = 'captions';
               }}
@@ -1210,19 +1371,8 @@ export const VideoEditWindow: React.FC<{
                 <span className="text-[11px] text-slate-500 truncate">{tab.hint}</span>
               </div>
               {/* The captions tab scrolls as a whole inside the inspector: the card, then the list. */}
-              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${panel === 'captions' || panel === 'clip' ? 'overflow-y-auto custom-scrollbar' : 'overflow-hidden'}`}>
-                {panel === 'clip' ? (
-                  <ClipPanel
-                    clip={insertLane.picked}
-                    clips={inserts}
-                    limit={insertLimit}
-                    playhead={clock.currentTime}
-                    onChange={insertLane.updateClip}
-                    onSpeed={(speed) => insertLane.picked && insertLane.setSpeed(insertLane.picked.id, speed)}
-                    onFreeze={insertLane.freezeAtPlayhead}
-                    onSeek={onSeek}
-                  />
-                ) : panel === 'media' ? (
+              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${panel === 'captions' ? 'overflow-y-auto custom-scrollbar' : 'overflow-hidden'}`}>
+                {panel === 'media' ? (
                   <MediaBin
                     items={media}
                     onChange={(items) => onMediaChange?.(items)}
@@ -1235,13 +1385,40 @@ export const VideoEditWindow: React.FC<{
                       setFrameOpen(false);
                     }}
                   />
+                ) : panel === 'transitions' ? (
+                  <TransitionsPage
+                    clips={inserts}
+                    limit={insertLimit}
+                    note={insertLane.status}
+                    onAdd={(kind) => {
+                      if (insertLane.transitionAtPlayhead(kind)) setFocus('clip');
+                    }}
+                    onGo={(clip) => {
+                      onSeek(clip.start);
+                      insertLane.pick(clip.id);
+                      setFocus('clip');
+                    }}
+                  />
+                ) : panel === 'filters' ? (
+                  <FiltersPage
+                    still={stillNow}
+                    onAdd={(id) => {
+                      const made = newLook(id, clock.currentTime, length);
+                      changeLooks([...looksRef.current.looks, made]);
+                      pickLook(made.id);
+                    }}
+                  />
                 ) : panel === 'mix' ? (
                   <MixPanel mix={mix} onChange={onMixChange} tracks={audioTracks} />
                 ) : panel === 'text' ? (
                   <TextPanel
+                    part="list"
                     texts={textsNow}
                     selectedId={selectedTextId}
-                    onSelect={setSelectedTextId}
+                    onSelect={(id) => {
+                      setSelectedTextId(id);
+                      setFocus(id ? 'text' : null);
+                    }}
                     onChange={onTextsChange}
                     playhead={clock.currentTime}
                     total={length}
@@ -1258,6 +1435,7 @@ export const VideoEditWindow: React.FC<{
                       const made = newTitleItem(def, clock.currentTime, length);
                       onTextsChange([...textsRef.current, made].sort((a, b) => a.start - b.start));
                       setSelectedTextId(made.id);
+                      setFocus('text');
                       setPanel('text');
                     }}
                   />
@@ -1267,31 +1445,6 @@ export const VideoEditWindow: React.FC<{
                   <p className="text-[12px] text-slate-500">No captions yet: the dub has no lines to show.</p>
                 ) : (
                   <>
-                    {selected >= 0 && cues[selected] && (
-                      <CaptionCard
-                        cue={cues[selected]}
-                        index={selected}
-                        count={cues.length}
-                        words={captionWordTimes(cues[selected], captionSaidWords)}
-                        maxCps={maxCps}
-                        hasNext={selected + 1 < cues.length}
-                        highlight={captionStyle.highlight}
-                        onHighlight={(highlight) => onCaptionStyleChange({ ...captionStyle, highlight })}
-                        onNudge={(edge, frames) => {
-                          const next = dragCaption(captions, selected, edge, frames * FRAME_SECONDS, { total });
-                          if (next !== captions) saveCaptions(next);
-                        }}
-                        onMerge={() => {
-                          const merged = mergeSubtitles(captions[selected], captions[selected + 1], { maxChars: captionLimits.maxChars || 25, maxLines: captionLimits.maxLines || 1, maxCps });
-                          saveCaptions([...captions.slice(0, selected), merged, ...captions.slice(selected + 2)]);
-                        }}
-                        onDelete={() => {
-                          saveCaptions(captions.filter((_, n) => n !== selected));
-                          setPicked(-1);
-                        }}
-                        onGoTo={() => onSeek(cues[selected].start)}
-                      />
-                    )}
                     <div className="flex items-center gap-1.5 px-0.5 pt-1">
                       <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold mr-1">All captions</span>
                       <span className="h-6 px-2 rounded-md border border-[#2a2c32] bg-[#16171b] flex items-center text-[11px] text-slate-300 tabular-nums">{cues.length}</span>
@@ -1333,6 +1486,7 @@ export const VideoEditWindow: React.FC<{
                       activeRow={selected}
                       onPick={(i, seek) => {
                         setPicked(i);
+                        setFocus('caption');
                         if (seek && cues[i]) onSeek(cues[i].start);
                       }}
                       onChange={saveCaptions}
@@ -1344,6 +1498,7 @@ export const VideoEditWindow: React.FC<{
                 )}
               </div>
             </aside>
+            )}
 
             {/* Program: the picture as the MP4 will show it, edge to edge; its controls float on the corner */}
             <section aria-label="Program" className={`${PANEL} relative flex-1 min-w-0 min-h-0 overflow-hidden`}>
@@ -1370,6 +1525,8 @@ export const VideoEditWindow: React.FC<{
                   videoSize={videoSize}
                   onAspect={setAspect}
                   insert={inserts.length > 0 ? <VideoInsertPicture clips={inserts} limit={insertLimit} clock={clock} tracks={videoTracks} /> : undefined}
+                  looks={looks}
+                  move={v1}
                 >
                   <CaptionOverlay
                     captions={showCaptions ? cues : []}
@@ -1378,8 +1535,9 @@ export const VideoEditWindow: React.FC<{
                     clock={clock}
                     aspect={framed ? framed.width / framed.height : aspect}
                     guides={safe}
+                    thirds={thirds}
                     texts={textsNow}
-                    selectedTextId={panel === 'text' ? selectedTextId : null}
+                    selectedTextId={shown === 'text' ? selectedTextId : null}
                     onTextDrag={onTextDrag}
                     zoom={view.z}
                     person={personCut}
@@ -1461,29 +1619,12 @@ export const VideoEditWindow: React.FC<{
                   <span className="font-mono">{shape}</span>
                   <ChevronDown className={`w-3 h-3 opacity-70 transition-transform ${frameOpen ? 'rotate-180' : ''}`} />
                 </button>
+                {view.z > 1 && (
+                  <button type="button" onClick={() => setView(FIT)} title="Back to the whole picture (double-click it, or Shift + Z)" className={`${chip} px-1.5 font-mono tabular-nums text-amber-200 bg-amber-400/20`}>
+                    {Math.round(view.z * 100)}%
+                  </button>
+                )}
                 <span aria-hidden="true" className="w-px h-4 bg-white/15 mx-0.5" />
-                <span className="flex items-center" title="Scroll on the picture to zoom · drag to move it · double-click or Shift + Z to fit">
-                  <button type="button" onClick={() => zoomBy(1 / 1.5)} disabled={view.z <= 1} aria-label="Zoom out" className={`${chip} w-6`}>
-                    <Minus className="w-3 h-3" />
-                  </button>
-                  <button type="button" onClick={() => setView(FIT)} disabled={view.z <= 1} title="Fit the whole picture (double-click it)" className={`${chip} w-11 font-mono tabular-nums disabled:opacity-100`}>
-                    {view.z <= 1 ? 'Fit' : `${Math.round(view.z * 100)}%`}
-                  </button>
-                  <button type="button" onClick={() => zoomBy(1.5)} disabled={view.z >= MAX_ZOOM} aria-label="Zoom in" className={`${chip} w-6`}>
-                    <Plus className="w-3 h-3" />
-                  </button>
-                </span>
-                <span aria-hidden="true" className="w-px h-4 bg-white/15 mx-0.5" />
-                <button
-                  type="button"
-                  aria-pressed={safe}
-                  aria-label="Safe area"
-                  onClick={() => setSafe((v) => !v)}
-                  title="Safe area guides: keep captions inside the inner frame so no screen cuts them"
-                  className={`${chip} w-6 ${safe ? 'text-amber-200 bg-amber-400/20' : ''}`}
-                >
-                  <SquareDashed className="w-3.5 h-3.5" />
-                </button>
                 {anyBehind && (
                   <button
                     type="button"
@@ -1508,6 +1649,72 @@ export const VideoEditWindow: React.FC<{
                 <button type="button" title="Full screen (Ctrl+F)" aria-label="Full screen" aria-keyshortcuts="Control+F Meta+F" onClick={() => void toggleFullscreen()} className={`${chip} w-6`}>
                   <Maximize className="w-3.5 h-3.5" />
                 </button>
+                <div ref={moreRef} className="relative">
+                  <button
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={moreOpen}
+                    aria-label="More for the picture"
+                    onClick={() => setMoreOpen((v) => !v)}
+                    title="More: zoom the picture, snapshot, safe area, thirds grid"
+                    className={`${chip} w-6 ${moreOpen || safe || thirds ? 'text-white bg-white/15' : ''}`}
+                  >
+                    <Ellipsis className="w-3.5 h-3.5" />
+                  </button>
+                  {moreOpen && (
+                    <div role="menu" aria-label="Picture" className="absolute right-0 top-full mt-2 w-60 rounded-xl border border-white/10 bg-[#17181e] p-1 shadow-2xl shadow-black/70 text-[12px]">
+                      <div className="h-8 px-2 flex items-center gap-2 text-slate-200 whitespace-nowrap" title="Scroll on the picture to zoom · drag to move it · double-click or Shift + Z to fit">
+                        <ZoomIn className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">Picture zoom</span>
+                        <button type="button" role="menuitem" onClick={() => zoomBy(1 / 1.5)} disabled={view.z <= 1} aria-label="Zoom out" className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/10 grid place-items-center disabled:opacity-40 cursor-default">
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <button type="button" role="menuitem" onClick={() => setView(FIT)} disabled={view.z <= 1} title="Fit the whole picture" className="w-11 h-6 rounded-md font-mono tabular-nums text-white hover:bg-white/10 disabled:opacity-100 cursor-default">
+                          {view.z <= 1 ? 'Fit' : `${Math.round(view.z * 100)}%`}
+                        </button>
+                        <button type="button" role="menuitem" onClick={() => zoomBy(1.5)} disabled={view.z >= MAX_ZOOM} aria-label="Zoom in" className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/10 grid place-items-center disabled:opacity-40 cursor-default">
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <div aria-hidden="true" className="my-1 border-t border-white/10" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => void takeSnapshot()}
+                        title="Save the video's picture at the playhead as a PNG, with its look, its V1 Transform and through the Frame. Clips on V2 and up, captions and texts are left out."
+                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
+                      >
+                        <Camera className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">Snapshot (PNG)</span>
+                      </button>
+                      {snapNote && <p className={`px-2 pb-1 text-[11px] leading-snug break-words ${snapNote.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{snapNote.text}</p>}
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={safe}
+                        onClick={() => setSafe((v) => !v)}
+                        title="Keep captions inside the inner frame so no screen cuts them"
+                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
+                      >
+                        <SquareDashed className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">Safe area</span>
+                        <span className={`w-4 h-4 rounded grid place-items-center border ${safe ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{safe && <Check className="w-3 h-3" />}</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={thirds}
+                        onClick={toggleThirds}
+                        title="Lines at a third of the way across and down, to place the speaker and texts by"
+                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
+                      >
+                        <Grid3x3 className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">Thirds grid</span>
+                        <span className={`w-4 h-4 rounded grid place-items-center border ${thirds ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{thirds && <Check className="w-3 h-3" />}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
               {sourceShown && source && (
                 <div className="absolute inset-0 z-[25]">
@@ -1554,6 +1761,150 @@ export const VideoEditWindow: React.FC<{
                 </div>
               )}
             </section>
+
+            {/* Inspector: what was picked last (a video clip, a text, a caption); with nothing picked, the project and what the MP4 will have */}
+            <aside
+              aria-label="Inspector"
+              className={`${PANEL} shrink-0 min-h-0 flex flex-col`}
+              style={{ width: INSPECTOR_WIDTH }}
+              onPointerDownCapture={() => {
+                if (shown === 'caption') area.current = 'captions';
+              }}
+            >
+              <div className="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge min-w-0">
+                {shown === 'clip' ? <Clapperboard className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'text' ? <Type className="w-4 h-4 text-fuchsia-300 shrink-0" /> : shown === 'caption' ? <Subtitles className="w-4 h-4 text-amber-300 shrink-0" /> : shown === 'look' ? <Contrast className="w-4 h-4 text-orange-300 shrink-0" /> : shown === 'main' ? <Move className="w-4 h-4 text-violet-300 shrink-0" /> : <Film className="w-4 h-4 text-slate-400 shrink-0" />}
+                <span className="text-[13px] font-semibold shrink-0">{shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : 'Project'}</span>
+                <span className="text-[11px] text-slate-500 truncate">
+                  {shown === 'clip'
+                    ? `${insertLane.picked?.file.name ?? ''} · V${insertLane.picked ? insertTrack(insertLane.picked) : 2}`
+                    : shown === 'text'
+                      ? pickedText?.text || 'Empty'
+                      : shown === 'caption'
+                        ? `${picked + 1} of ${cues.length}`
+                        : shown === 'look' && pickedLook
+                          ? `${lookDef(pickedLook.look).label} · ${Math.round(pickedLook.strength * 100)} %`
+                          : shown === 'main'
+                            ? `V1 · ${video.name}`
+                            : 'Nothing picked: what the MP4 will have'}
+                </span>
+                <span className="flex-1" />
+                {shown && (
+                  <button type="button" onClick={unpick} title="Unpick, and see the project" aria-label="Unpick" className="w-7 h-7 shrink-0 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${shown === 'text' ? 'overflow-hidden' : 'overflow-y-auto custom-scrollbar'}`}>
+                {shown === 'clip' ? (
+                  <>
+                  {insertLane.picked && (
+                    <ClipActions
+                      clip={insertLane.picked}
+                      seconds={videoInsertEnd(insertLane.picked, insertLimit) - insertLane.picked.start}
+                      locked={Boolean(videoTracks?.locked?.includes(insertTrack(insertLane.picked)))}
+                      onDuplicate={() => insertLane.picked && insertLane.duplicate(insertLane.picked.id)}
+                      onDetach={() => insertLane.picked && insertLane.toggleDetach(insertLane.picked.id)}
+                      onReplace={() => insertLane.picked && insertLane.replace(insertLane.picked.id)}
+                      onDelete={() => insertLane.deletePicked(false)}
+                    />
+                  )}
+                  <ClipPanel
+                    clip={insertLane.picked}
+                    clips={inserts}
+                    limit={insertLimit}
+                    playhead={clock.currentTime}
+                    onChange={insertLane.updateClip}
+                    onSpeed={(speed) => insertLane.picked && insertLane.setSpeed(insertLane.picked.id, speed)}
+                    onFreeze={insertLane.freezeAtPlayhead}
+                    onSeek={onSeek}
+                  />
+                  </>
+                ) : shown === 'text' ? (
+                  <TextPanel
+                    part="editor"
+                    texts={textsNow}
+                    selectedId={selectedTextId}
+                    onSelect={(id) => {
+                      setSelectedTextId(id);
+                      setFocus(id ? 'text' : null);
+                    }}
+                    onChange={onTextsChange}
+                    playhead={clock.currentTime}
+                    total={length}
+                    onSeek={onSeek}
+                    onPlayFrom={(t) => {
+                      onSeek(t);
+                      if (!clock.isPlaying) onTogglePlay();
+                    }}
+                  />
+                ) : shown === 'caption' ? (
+                cues[selected] && (
+                  <CaptionCard
+                    cue={cues[selected]}
+                    index={selected}
+                    count={cues.length}
+                    words={captionWordTimes(cues[selected], captionSaidWords)}
+                    maxCps={maxCps}
+                    hasNext={selected + 1 < cues.length}
+                    highlight={captionStyle.highlight}
+                    onHighlight={(highlight) => onCaptionStyleChange({ ...captionStyle, highlight })}
+                    onNudge={(edge, frames) => {
+                      const next = dragCaption(captions, selected, edge, frames * FRAME_SECONDS, { total });
+                      if (next !== captions) saveCaptions(next);
+                    }}
+                    onMerge={() => {
+                      const merged = mergeSubtitles(captions[selected], captions[selected + 1], { maxChars: captionLimits.maxChars || 25, maxLines: captionLimits.maxLines || 1, maxCps });
+                      saveCaptions([...captions.slice(0, selected), merged, ...captions.slice(selected + 2)]);
+                    }}
+                    onDelete={() => {
+                      saveCaptions(captions.filter((_, n) => n !== selected));
+                      setPicked(-1);
+                    }}
+                    onGoTo={() => onSeek(cues[selected].start)}
+                  />
+                )
+                ) : shown === 'main' ? (
+                  <MainTransformPanel transform={v1} onChange={(t) => onMainTransformChange?.(t)} />
+                ) : shown === 'look' && pickedLook ? (
+                  <LookInspector
+                    look={pickedLook}
+                    still={stillNow}
+                    playhead={clock.currentTime}
+                    length={length}
+                    onChange={(next) => changeLooks(looks.map((l) => (l.id === next.id ? next : l)))}
+                    onDelete={() => {
+                      changeLooks(looks.filter((l) => l.id !== pickedLook.id));
+                      setSelectedLookId(null);
+                      setFocus(null);
+                    }}
+                  />
+                ) : (
+                  <ProjectPanel
+                    length={keptLength}
+                    trim={trimmed ? trimNow : null}
+                    size={outSize}
+                    shape={shape}
+                    mix={mix}
+                    tracks={audioTracks}
+                    clips={inserts.length}
+                    texts={textsNow.length}
+                    captions={cues.length}
+                    captionsShown={showCaptions}
+                    looks={looks.length}
+                    transitions={inserts.filter((c) => (c.dissolve ?? 0) > 0).length}
+                    markers={markers}
+                    onMarkersChange={onMarkersChange}
+                    playhead={clock.currentTime}
+                    onSeek={onSeek}
+                    onFrame={() => setFrameOpen(true)}
+                    onMix={() => {
+                      setPanel('mix');
+                      setPageOpen(true);
+                    }}
+                  />
+                )}
+              </div>
+            </aside>
           </div>
 
           {/* The border between the top and the timeline: drag it to give either more room */}
@@ -1579,11 +1930,201 @@ export const VideoEditWindow: React.FC<{
           >
             <div role="status" className={insertLane.status ? 'shrink-0 pb-2 text-xs text-violet-200' : 'sr-only'}>{insertLane.status}</div>
             {renderTimeline([...insertLane.lanes, ...lanes], insertLane.importFiles, insertLane.tools, transport)}
+            {insertLane.contextMenu}
           </section>
         </div>
       </div>
     </div>,
     document.body
+  );
+};
+
+/** With nothing picked: what the MP4 will be, and what goes into it. */
+/** The picked clip's actions over the Clip inspector: what its right-click menu has, and how long it is. */
+const ClipActions: React.FC<{
+  clip: VideoInsert;
+  seconds: number;
+  locked: boolean;
+  onDuplicate: () => void;
+  onDetach: () => void;
+  onReplace: () => void;
+  onDelete: () => void;
+}> = ({ clip, seconds, locked, onDuplicate, onDetach, onReplace, onDelete }) => {
+  const button = 'w-8 h-8 shrink-0 rounded-md text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent flex items-center justify-center cursor-default';
+  return (
+    <div className="flex items-center gap-0.5 -mt-1 rounded-xl border border-edge bg-[#0f1013] px-1 py-0.5">
+      <button type="button" onClick={onDuplicate} title="Duplicate: a copy just after it, with its sound" aria-label="Duplicate" className={button}>
+        <Copy className="w-4 h-4" />
+      </button>
+      <button
+        type="button"
+        onClick={onDetach}
+        disabled={locked || clip.freeze}
+        aria-pressed={Boolean(clip.detached)}
+        title={clip.detached ? 'Link sound: its own sound moves, trims and cuts with it again' : 'Detach sound: its own sound stays where it is, even when the clip moves or goes'}
+        aria-label={clip.detached ? 'Link sound' : 'Detach sound'}
+        className={button}
+      >
+        {clip.detached ? <Link2 className="w-4 h-4" /> : <Unlink2 className="w-4 h-4" />}
+      </button>
+      <button type="button" onClick={onReplace} disabled={locked} title="Replace: another file plays in its place, keeping its length, look and fades" aria-label="Replace" className={button}>
+        <FileVideo className="w-4 h-4" />
+      </button>
+      <button type="button" onClick={onDelete} disabled={locked} title="Delete (Del · Shift + Del closes the gap)" aria-label="Delete" className={`${button} hover:text-rose-300 hover:bg-rose-500/10`}>
+        <Trash2 className="w-4 h-4" />
+      </button>
+      <span className="flex-1" />
+      <span className="pr-2 text-[11px] text-slate-500 tabular-nums" title="How long the picked clip plays on the timeline">
+        Selected: <span className="text-slate-200">{seconds.toFixed(2)} s</span>
+      </span>
+    </div>
+  );
+};
+
+const ProjectPanel: React.FC<{
+  length: number;
+  trim: VideoTrim | null;
+  size: { width: number; height: number } | null;
+  shape: string;
+  mix: VideoMix;
+  tracks: { name: string; gainDb: number; color: string }[];
+  clips: number;
+  texts: number;
+  captions: number;
+  captionsShown: boolean;
+  looks: number;
+  transitions: number;
+  markers: TimelineNote[];
+  onMarkersChange?: (markers: TimelineNote[]) => void;
+  playhead: number;
+  onSeek: (t: number) => void;
+  onFrame: () => void;
+  onMix: () => void;
+}> = ({ length, trim, size, shape, mix, tracks, clips, texts, captions, captionsShown, looks, transitions, markers, onMarkersChange, playhead, onSeek, onFrame, onMix }) => {
+  const music = mix.tracks && tracks.length > 0;
+  const parts: { label: string; color: string; on: boolean; hint: string }[] = [
+    { label: 'Dubbed voice', color: '#8b5cf6', on: true, hint: 'Always in' },
+    { label: tracks.length ? `Music and sounds · ${tracks.length}` : 'Music and sounds', color: '#38bdf8', on: music, hint: tracks.length ? (mix.tracks ? 'In: set in Mix' : 'Off in Mix') : 'No tracks yet: drop a sound file on the timeline' },
+    { label: "The video's own sound", color: '#4ade80', on: mix.original, hint: mix.original ? `In at ${mix.originalDb.toFixed(1)} dB: set in Mix` : 'Off in Mix' },
+    { label: clips ? `Video clips · ${clips}` : 'Video clips', color: '#c084fc', on: clips > 0, hint: clips ? `On V2 and up${transitions ? ` · ${transitions} transition${transitions > 1 ? 's' : ''}` : ''}` : 'None yet: drag one from Media' },
+    { label: looks ? `Looks · ${looks}` : 'Looks', color: '#fb923c', on: looks > 0, hint: looks ? 'Colour over the picture: on the Look lane' : 'None yet: add one on Filters' },
+    { label: texts ? `Texts · ${texts}` : 'Texts', color: '#e879f9', on: texts > 0, hint: texts ? 'Over the picture' : 'None yet: add one on Text or Titles' },
+    { label: captions ? `Captions · ${captions}` : 'Captions', color: '#f59e0b', on: captions > 0, hint: 'Burned in or not is set in Export' },
+  ];
+  const row = (label: string, value: React.ReactNode) => (
+    <div className="flex items-baseline gap-3 text-[12px]">
+      <span className="w-16 shrink-0 text-slate-500">{label}</span>
+      <span className="min-w-0 text-slate-100">{value}</span>
+    </div>
+  );
+  return (
+    <>
+      <div className="rounded-xl border border-edge p-3 flex flex-col gap-2 bg-[linear-gradient(135deg,rgba(139,92,246,.12),#0f1013_60%)]">
+        <div className="flex items-center gap-2 text-[12.5px] font-semibold text-slate-100">
+          <Film className="w-4 h-4 text-violet-300" /> The MP4
+        </div>
+        {row(
+          'Length',
+          <>
+            <span className="font-mono tabular-nums">{formatClock(length)}</span>
+            {trim && (
+              <span className="text-slate-500 font-mono tabular-nums">
+                {' '}
+                · {formatCaptionTime(trim.start)} → {formatCaptionTime(trim.end)}
+              </span>
+            )}
+          </>
+        )}
+        {row(
+          'Picture',
+          <span className="flex items-center gap-2">
+            <span className="font-mono tabular-nums">
+              {shape}
+              {size ? ` · ${size.width} × ${size.height}` : ''}
+            </span>
+            <button type="button" onClick={onFrame} title="Frame: the MP4's shape and where its window sits" className="h-6 px-2 rounded-md bg-white/5 hover:bg-white/10 text-[11px] text-violet-200 flex items-center gap-1 cursor-default">
+              <Crop className="w-3 h-3" /> Frame
+            </button>
+          </span>
+        )}
+        <p className="text-[11px] text-slate-500">Export it from the top right: an MP4, or a DaVinci timeline.</p>
+      </div>
+      <div className="flex items-center gap-1.5 px-0.5 pt-1">
+        <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">What goes in</span>
+        <span className="flex-1" />
+        <button type="button" onClick={onMix} title="Mix: the music, the video's own sound and the dip under the dub" className="h-6 px-2 rounded-md text-[11px] text-slate-300 hover:text-white hover:bg-slate-800 flex items-center gap-1 cursor-default">
+          <SlidersHorizontal className="w-3 h-3" /> Mix
+        </button>
+      </div>
+      <ul className="rounded-xl border border-edge bg-[#0f1013] overflow-hidden">
+        {parts.map((p, n) => (
+          <li key={p.label} className={`flex items-start gap-2.5 px-3 py-2 text-[12px] ${n ? 'border-t border-edge' : ''}`}>
+            <span className="mt-[5px] w-2 h-2 rounded-[3px] shrink-0" style={{ backgroundColor: p.on ? p.color : '#3a3b46' }} />
+            <span className="flex-1 min-w-0 flex flex-col">
+              <span className={p.on ? 'text-slate-200' : 'text-slate-500'}>{p.label}</span>
+              <span className="text-[10.5px] text-slate-500">{p.hint}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {!captionsShown && captions > 0 && <p className="px-1 text-[11px] text-slate-500">The captions are hidden in the preview only (CC on the picture).</p>}
+      <div className="flex items-center gap-1.5 px-0.5 pt-1">
+        <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Markers{markers.length ? ` · ${markers.length}` : ''}</span>
+        <span className="flex-1" />
+        {onMarkersChange && (
+          <button
+            type="button"
+            onClick={() => onMarkersChange(sortMarkers([...markers, newMarker(playhead)]))}
+            disabled={markers.some((m) => Math.abs(m.time - playhead) < 0.05)}
+            title="Add a marker at the playhead (Shift + M on the timeline)"
+            className="h-6 px-2 rounded-md text-[11px] text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 flex items-center gap-1 cursor-default"
+          >
+            <Plus className="w-3 h-3" /> At playhead
+          </button>
+        )}
+      </div>
+      {markers.length === 0 ? (
+        <p className="px-1 text-[11px] text-slate-500">None yet: Shift + M on the timeline marks the playhead, for notes of your own. Nothing renders or exports them.</p>
+      ) : (
+        <ul className="rounded-xl border border-edge bg-[#0f1013] overflow-hidden">
+          {markers.map((m, n) => (
+            <li key={m.id} className={`group flex items-center gap-2 px-2 h-9 text-[12px] ${n ? 'border-t border-edge' : ''}`}>
+              <span aria-hidden="true" className="w-2 h-2 rotate-45 shrink-0 bg-amber-400" />
+              <button type="button" onClick={() => onSeek(m.time)} title="Go there" className="font-mono tabular-nums text-slate-400 hover:text-white cursor-default">
+                {formatCaptionTime(m.time)}
+              </button>
+              <input
+                key={m.note}
+                defaultValue={m.note}
+                placeholder="Note"
+                aria-label={`Marker at ${formatCaptionTime(m.time)}: note`}
+                readOnly={!onMarkersChange}
+                onBlur={(e) => {
+                  const note = e.currentTarget.value.trim();
+                  if (note !== m.note) onMarkersChange?.(markers.map((o) => (o.id === m.id ? { ...o, note } : o)));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                }}
+                className="flex-1 min-w-0 h-7 px-1.5 rounded-md bg-transparent text-slate-200 placeholder:text-slate-600 hover:bg-white/5 focus:bg-white/5 focus:outline-none"
+              />
+              {onMarkersChange && (
+                <button
+                  type="button"
+                  onClick={() => onMarkersChange(markers.filter((o) => o.id !== m.id))}
+                  aria-label={`Remove the marker at ${formatCaptionTime(m.time)}`}
+                  title="Remove this marker"
+                  className="w-6 h-6 shrink-0 rounded-md text-slate-500 hover:text-rose-300 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 focus:opacity-100 flex items-center justify-center cursor-default"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="px-1 text-[11px] text-slate-500 leading-snug">Pick a clip, a text or a caption on the timeline to change it here.</p>
+    </>
   );
 };
 

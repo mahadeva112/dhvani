@@ -1,7 +1,7 @@
 import { apiGet, apiJson, apiPutBlob } from './apiClient.ts';
 import type { SyncReport, SyncUnitReport } from './syncService';
 import type { AudioTrack, SyncEdits } from './syncEditModel.ts';
-import { clipBefore, clipCrop, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, videoInsertEnd, type ClipCrop, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
+import { clipBefore, clipCrop, transitionKind, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, videoInsertEnd, type ClipCrop, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
 import { videoInsertClipKey } from './videoInsertAudio.ts';
 
 /**
@@ -270,7 +270,8 @@ export const davinciInserts = ({
   for (const clip of clips) {
     const end = videoInsertEnd(clip, limit);
     if (end > clip.start) {
-      const dissolve = (clip.dissolve ?? 0) > 0 && clipBefore(clip, clips, limit) ? clip.dissolve! : 0;
+      // Resolve gets cross dissolves; a dip to black or white goes as a straight cut.
+      const dissolve = transitionKind(clip) === 'dissolve' && clipBefore(clip, clips, limit) ? clip.dissolve! : 0;
       out.clips.push({
         file: nameOf(clip.file),
         track: insertTrack(clip),

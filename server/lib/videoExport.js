@@ -155,7 +155,16 @@ export const insertSettings = (clip) => {
   const fadeOut = value(clip.fadeOut, 0);
   if (fadeIn < 0 || fadeOut < 0) throw bad();
   const look = clipLook({ transform: group(clip.transform, ['zoom', 'x', 'y', 'rotation']), crop: group(clip.crop, ['left', 'right', 'top', 'bottom']), opacity: value(clip.opacity, 1) });
-  return { speed: Math.min(4, Math.max(0.25, speed)), freeze: clip.freeze === true, fadeIn, fadeOut, ...look };
+  // A dip to black or white at either end (services/videoEdit.ts insertLayers).
+  const dip = (raw) => {
+    if (raw === undefined || raw === null) return undefined;
+    const seconds = value(raw?.seconds, 0);
+    if (typeof raw !== 'object' || seconds < 0 || (raw.color !== 'black' && raw.color !== 'white')) throw bad();
+    return seconds > 0 ? { seconds, color: raw.color } : undefined;
+  };
+  const dipIn = dip(clip.dipIn);
+  const dipOut = dip(clip.dipOut);
+  return { speed: Math.min(4, Math.max(0.25, speed)), freeze: clip.freeze === true, fadeIn, fadeOut, ...(dipIn && { dipIn }), ...(dipOut && { dipOut }), ...look };
 };
 
 const num = (v, places = 3) => {
@@ -192,9 +201,12 @@ export const insertPlan = (clip, { start = 0, end, frame }) => {
   const speed = freeze ? 1 : Math.min(4, Math.max(0.25, Number(clip.speed) || 1));
   const fadeIn = Math.min(length, Math.max(0, Number(clip.fadeIn) || 0));
   const fadeOut = Math.min(length, Math.max(0, Number(clip.fadeOut) || 0));
+  const dipIn = clip.dipIn ? Math.min(length, Math.max(0, Number(clip.dipIn.seconds) || 0)) : 0;
+  const dipOut = clip.dipOut ? Math.min(length, Math.max(0, Number(clip.dipOut.seconds) || 0)) : 0;
+  const tail = Math.max(fadeOut, dipOut);
   // Where its own filters start, seconds after the layer's start: at the trim when no fade is cut by it, else early enough to draw the fade whole.
-  let from0 = Math.min(lead, fadeOut > 0 ? length - fadeOut : Infinity);
-  if (from0 < fadeIn) from0 = 0;
+  let from0 = Math.min(lead, tail > 0 ? length - tail : Infinity);
+  if (from0 < Math.max(fadeIn, dipIn)) from0 = 0;
   from0 = Math.max(0, from0);
   const inPoint = Math.max(0, Number(clip.from) || 0);
   let seek = freeze ? inPoint : inPoint + from0 * speed;
@@ -231,6 +243,10 @@ export const insertPlan = (clip, { start = 0, end, frame }) => {
     filters.push(`rotate=a=${a}:ow=rotw(${a}):oh=roth(${a}):fillcolor=black@0`);
   }
   if (look.opacity < 0.9995) filters.push(`colorchannelmixer=aa=${num(look.opacity, 4)}`);
+  // Dips: the colour channels to black or white, the see-through edges kept (plain "black" would fade those too).
+  const dipColor = (c) => (c === 'white' ? 'white' : 'black@0.99');
+  if (dipIn > 0 && from0 === 0) filters.push(`fade=t=in:st=0:d=${dipIn.toFixed(3)}:c=${dipColor(clip.dipIn.color)}`);
+  if (dipOut > 0) filters.push(`fade=t=out:st=${(length - dipOut - from0).toFixed(3)}:d=${dipOut.toFixed(3)}:c=${dipColor(clip.dipOut.color)}`);
   if (fadeIn > 0 && from0 === 0) filters.push(`fade=t=in:st=0:d=${fadeIn.toFixed(3)}:alpha=1`);
   if (fadeOut > 0) filters.push(`fade=t=out:st=${(length - fadeOut - from0).toFixed(3)}:d=${fadeOut.toFixed(3)}:alpha=1`);
   if (lead - from0 > 0.0005) filters.push(`trim=start=${(lead - from0).toFixed(3)}`);
@@ -251,7 +267,69 @@ export const insertPlan = (clip, { start = 0, end, frame }) => {
   };
 };
 
-export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, width, height, copyVideo = false, encoder = null, encoderArgs = [], output }) => {
+/**
+ * Looks (services/videoLooks.ts): a colour grade over a stretch, as one 3 × 3
+ * channel mix then a straight line per channel, the same sums the preview's
+ * SVG filter runs. `look` is { start, end, matrix[9], slope[3], intercept[3] }
+ * on the dub's clock; `start` is the export's trim start.
+ */
+export const lookFilter = (look, start = 0) => {
+  const on = `enable='between(t,${Math.max(0, look.start - start).toFixed(3)},${(look.end - start).toFixed(3)})'`;
+  const m = look.matrix;
+  const names = ['rr', 'rg', 'rb', 'gr', 'gg', 'gb', 'br', 'bg', 'bb'];
+  const mix = `colorchannelmixer=${names.map((n, i) => `${n}=${num(m[i], 4)}`).join(':')}:${on}`;
+  const line = (c) => {
+    const add = look.intercept[c] * 255;
+    return `clip(val*${num(look.slope[c], 4)}${add < 0 ? '-' : '+'}${num(Math.abs(add), 2)},0,255)`;
+  };
+  return `${mix},lutrgb=r='${line(0)}':g='${line(1)}':b='${line(2)}':${on}`;
+};
+
+/**
+ * V1 Transform: the main picture (already the MP4's size) zoomed about its
+ * middle, turned, and moved by shares of the frame, on black. Statements
+ * taking `input` to `output`; null when the transform changes nothing.
+ */
+export const mainMoveFilters = (transform, width, height, input, output) => {
+  if (!transform) return null;
+  const { zoom, x, y, rotation } = clipLook({ transform }).transform;
+  const turn = ((rotation % 360) + 360) % 360;
+  const turned = turn > 0.005 && turn < 359.995;
+  if (Math.abs(zoom - 1) < 0.0005 && Math.abs(x) < 0.0005 && Math.abs(y) < 0.0005 && !turned) return null;
+  const sw = Math.max(2, Math.round((width * zoom) / 2) * 2);
+  const sh = Math.max(2, Math.round((height * zoom) / 2) * 2);
+  const a = num((rotation * Math.PI) / 180, 6);
+  const moved = [`scale=${sw}:${sh}:flags=lanczos`, 'setsar=1', ...(turned ? ['format=rgba', `rotate=a=${a}:ow=rotw(${a}):oh=roth(${a}):fillcolor=black@0`] : [])];
+  return [
+    `${input}split=2[v1bg][v1fg]`,
+    '[v1bg]drawbox=c=black:t=fill[v1black]',
+    `[v1fg]${moved.join(',')}[v1moved]`,
+    `[v1black][v1moved]overlay=x=(main_w-overlay_w)/2+${num(x * width, 2)}:y=(main_h-overlay_h)/2+${num(y * height, 2)}:format=auto${output}`,
+  ];
+};
+
+/** Looks from a request made safe: real times inside [start, end), sums held in range; at most 200. */
+export const lookSettings = (raw, start, end) => {
+  if (!Array.isArray(raw)) return [];
+  const bad = () => new ApiError('A look on the video has invalid settings: export again.', { status: 400, code: 'export_bad_look' });
+  const list = (v, n, lo, hi) => {
+    if (!Array.isArray(v) || v.length !== n || v.some((x) => !Number.isFinite(Number(x)))) throw bad();
+    return v.map((x) => Math.min(hi, Math.max(lo, Number(x))));
+  };
+  const out = [];
+  for (const look of raw.slice(0, 200)) {
+    const s = Number(look?.start);
+    const e = Number(look?.end);
+    if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) throw bad();
+    const matrix = list(look.matrix, 9, -4, 4);
+    const slope = list(look.slope, 3, 0, 4);
+    const intercept = list(look.intercept, 3, -1, 1);
+    if (e > start && s < end) out.push({ start: Math.max(s, start), end: Math.min(e, end), matrix, slope, intercept });
+  }
+  return out;
+};
+
+export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], transform = null, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, width, height, copyVideo = false, encoder = null, encoderArgs = [], output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', ...seek, '-i', video, ...seek, '-i', dub];
   for (const track of tracks) args.push(...seek, '-i', track);
@@ -270,7 +348,11 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], duck = 
   const cut = crop ? `${cropFilter(crop)},` : '';
   if (!copyVideo) {
     const scaled = `[0:v]${cut}scale=${width}:${height}:flags=lanczos,setsar=1`;
-    if (concat || plans.length > 0) filters.push(`${scaled}[base]`);
+    // V1 Transform: the main picture moved on black, before the clips go over it.
+    const moved = mainMoveFilters(transform, width, height, '[main]', '[base]');
+    const labelled = Boolean(moved) || Boolean(concat) || plans.length > 0;
+    if (moved) filters.push(`${scaled}[main]`, ...moved);
+    else if (labelled) filters.push(`${scaled}[base]`);
     let picture = '[base]';
     for (const [index, { plan }] of plans.entries()) {
       const input = captionsAt + (concat ? 1 : 0) + index;
@@ -279,13 +361,19 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], duck = 
       filters.push(`[${input}:v]${plan.filters.join(',')}${layer}`, `${picture}${layer}${plan.overlay}${composite}`);
       picture = composite;
     }
+    // Looks over the whole picture (clips included), under the captions.
+    const graded = looks.map((look) => lookFilter(look, start)).join(',');
+    if (graded && labelled) {
+      filters.push(`${picture}${graded}[graded]`);
+      picture = '[graded]';
+    }
     if (concat) {
       filters.push(
         `[${captionsAt}:v]scale=${width}:${height},format=rgba[cap]`,
         `${picture}[cap]overlay=0:0:eof_action=pass:format=auto,format=${pix}[v]`
       );
     } else {
-      filters.push(`${plans.length > 0 ? picture : `${scaled},`}format=${pix}[v]`);
+      filters.push(`${labelled ? picture : `${scaled},${graded ? `${graded},` : ''}`}format=${pix}[v]`);
     }
     videoOut = '[v]';
   }
@@ -343,7 +431,8 @@ const moveFile = async (from, to) => {
  * Makes job `id`'s MP4 and moves it into the Videos folder. `request`:
  * { name, start, end, width, height, quality, captions: [{ file, duration }] | null, duck,
  * inserts: [{ file, start, end, from, speed?, freeze?, fadeIn?, fadeOut?, opacity?,
- * transform?: { zoom, x, y, rotation }, crop?: { left, right, top, bottom } }] }:
+ * transform?: { zoom, x, y, rotation }, crop?: { left, right, top, bottom } }],
+ * looks: [{ start, end, matrix, slope, intercept }] }:
  * one entry per picture layer (videoEdit.ts `insertLayers`), bottom track first.
  * The job's track_NN files are mixed in with the dub.
  * `onProgress` hears the share made (0..1), `onEncoder` the encoder used.
@@ -423,7 +512,12 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       path: path.map((p) => ({ t: Number(p.t), x: Math.min(Math.max(Number(p.x), 0), streams.width - cw), y: Math.min(Math.max(Number(p.y), 0), streams.height - ch) })),
     };
   }
-  const copyVideo = !concat && !crop && inserts.length === 0 && start === 0 && width === even(streams.width) && height === even(streams.height);
+  const looks = lookSettings(request.looks, start, end);
+  if (request.transform !== undefined && request.transform !== null && typeof request.transform !== 'object') {
+    throw new ApiError('The video’s size and place are invalid: export again.', { status: 400, code: 'export_bad_transform' });
+  }
+  const transform = mainMoveFilters(request.transform, 2, 2, '', '') ? clipLook({ transform: request.transform }).transform : null;
+  const copyVideo = !concat && !crop && inserts.length === 0 && looks.length === 0 && !transform && start === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, 'out.mp4');
   const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / duration));
 
@@ -452,7 +546,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        buildExportArgs({ video, dub, tracks, inserts, duck, duckDb, original: originalDb, crop, concat, start, duration, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality), output }),
+        buildExportArgs({ video, dub, tracks, inserts, looks, transform, duck, duckDb, original: originalDb, crop, concat, start, duration, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality), output }),
         { signal, onTime }
       );
       return await finish(encoder.label);

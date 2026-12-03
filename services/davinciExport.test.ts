@@ -110,4 +110,14 @@ test("Resolve's clips carry each clip's look and speed, and and their fades and 
     ]
   );
   assert.equal(out.files.length, 1);
+  // A dip to black or white has no Resolve transition here: it goes as a straight cut.
+  const dipped = davinciInserts({
+    fileStem: 'Talk',
+    limit: 60,
+    inserts: [
+      { id: 'a', file, start: 2, duration: 30, length: 3 },
+      { id: 'b', file, start: 5, duration: 30, length: 2, dissolve: 1, dip: 'black' },
+    ],
+  })!;
+  assert.deepEqual(dipped.clips.map((c) => c.dissolve), [0, 0]);
 });

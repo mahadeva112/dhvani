@@ -161,6 +161,11 @@ test('isTrimmed and captionsOutsideTrim', () => {
 
 import {
   clipAfter,
+  dipCss,
+  layerDip,
+  transitionKind,
+  withTransition,
+  type VideoInsert,
   freezeAt,
   insertLayers,
   insertSpeed,
@@ -219,6 +224,31 @@ test('layers: a dissolve starts the next clip early and keeps the one before on;
   assert.equal(layerAlpha({ ...lb, fadeOut: 1 }, 6.5), 0.25);
   const noRoom = insertLayers([a, { ...b, from: 0 }], 100)[1];
   assert.deepEqual([noRoom.start, noRoom.fadeIn], [4, 0.5], 'with no picture before its in point the dissolve starts at the cut');
+});
+
+test('layers: a dip has no overlap; the clip before goes to the colour by the cut, the next comes up from it', () => {
+  const a = { id: 'a', file: f, start: 0, duration: 10, length: 4 };
+  const b = { id: 'b', file: f, start: 4, duration: 10, from: 3, length: 3, dissolve: 1, dip: 'white' as const };
+  const [la, lb] = insertLayers([a, b], 100);
+  assert.deepEqual([la.end, la.dipOut], [4, { seconds: 0.5, color: 'white' }]);
+  assert.deepEqual([lb.start, lb.from, lb.fadeIn, lb.dipIn], [4, 3, 0, { seconds: 0.5, color: 'white' }]);
+  assert.equal(layerDip(la, 3), null);
+  assert.deepEqual(layerDip(la, 3.75), { color: 'white', amount: 0.5 });
+  assert.deepEqual(layerDip(lb, 4), { color: 'white', amount: 1 });
+  assert.deepEqual(layerDip(lb, 4.25), { color: 'white', amount: 0.5 });
+  assert.equal(dipCss(layerDip(lb, 4.25)), 'invert(1) brightness(0.5000) invert(1)');
+  assert.equal(dipCss({ color: 'black', amount: 0.25 }), 'brightness(0.7500)');
+  assert.equal(dipCss(null), '');
+});
+
+test('transitions: a kind sets dissolve and dip together, none takes both off, a length is kept', () => {
+  const b: VideoInsert = { id: 'b', file: f, start: 4, duration: 10 };
+  assert.equal(transitionKind(b), null);
+  const black = withTransition(b, 'black');
+  assert.deepEqual([black.dissolve, black.dip, transitionKind(black)], [1, 'black', 'black']);
+  const longer = withTransition({ ...black, dissolve: 2 }, 'dissolve');
+  assert.deepEqual([longer.dissolve, longer.dip, transitionKind(longer)], [2, undefined, 'dissolve']);
+  assert.deepEqual([withTransition(longer, null).dissolve, transitionKind({ ...b, dip: 'white' })], [undefined, null]);
 });
 
 test('placement: fitted, zoomed and moved in frame pixels, crop moves the middle of what is kept', () => {

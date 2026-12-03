@@ -7,6 +7,8 @@ import type { CaptionStyle } from '../services/captionStyle';
 import { type SaidWord, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import type { TextItem } from '../services/textOverlay';
 import { cropPath, cropSize, type VideoFrame } from '../services/videoFrame';
+import type { VideoLook } from '../services/videoLooks';
+import type { ClipTransform } from '../services/videoEdit';
 
 /*
  * Export MP4, from Video edit: the video with the synced dub in place of its
@@ -57,6 +59,8 @@ export const VideoExportWindow: React.FC<{
   mix: VideoMix;
   /** Text over the picture (the Text tab), always drawn in. */
   texts?: TextItem[];
+  looks?: VideoLook[];
+  transform?: ClipTransform | null;
   /** The MP4's shape and its window (the Frame tab). */
   frame?: VideoFrame;
   /** How many tracks of outside audio (music, sounds) Edit timing has. */
@@ -64,7 +68,7 @@ export const VideoExportWindow: React.FC<{
   /** Each track alone at its level, rendered when the export starts. */
   loadTracks?: () => Promise<Blob[]>;
   onError: (err: unknown) => void;
-}> = ({ onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, audioReady, captions, words, style, trim, length, videoSize, defaultName, mix, texts = [], frame, trackCount = 0, loadTracks, onError }) => {
+}> = ({ onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, audioReady, captions, words, style, trim, length, videoSize, defaultName, mix, texts = [], looks = [], transform = null, frame, trackCount = 0, loadTracks, onError }) => {
   const [height, setHeight] = useState<string>('same');
   const [quality, setQuality] = useState<ExportQuality>('standard');
   const [burn, setBurn] = useState(captions.length > 0);
@@ -121,6 +125,8 @@ export const VideoExportWindow: React.FC<{
         name: name.trim() || defaultName,
         tracks,
         texts,
+        looks,
+        transform,
         crop: framed && frame && videoSize ? { width: framed.width, height: framed.height, path: cropPath(frame, videoSize, framed, kept) } : null,
         duck,
         duckDb: mix.duckDb,

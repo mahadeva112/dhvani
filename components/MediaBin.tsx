@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AudioLines, Film, Loader2, Plus, Trash2, Upload } from 'lucide-react';
 import { mediaKey, type MediaItem, type VideoInsert } from '../services/videoEdit';
 
@@ -70,6 +70,68 @@ const readMedia = (file: File, kind: MediaItem['kind']): Promise<Omit<MediaItem,
     };
     el.src = url;
   });
+
+/**
+ * Hover skim: moving over a video's picture shows the frame at that point of
+ * the file, left edge to right edge, with a thin line where it is. The video is
+ * read only while the pointer is on it.
+ */
+const MediaSkim: React.FC<{ file: File; duration: number }> = ({ file, duration }) => {
+  const [url, setUrl] = useState<string | null>(null);
+  const [share, setShare] = useState<number | null>(null);
+  const [ready, setReady] = useState(false);
+  const video = useRef<HTMLVideoElement>(null);
+  const want = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (url) URL.revokeObjectURL(url);
+  }, [url]);
+  const seek = () => {
+    const v = video.current;
+    if (!v || want.current === null || v.seeking || v.readyState < 1) return;
+    const t = want.current;
+    want.current = null;
+    v.currentTime = t;
+  };
+  const leave = () => {
+    setShare(null);
+    setReady(false);
+    want.current = null;
+    setUrl(null);
+  };
+  return (
+    <div
+      aria-hidden="true"
+      className="absolute inset-0"
+      onPointerMove={(e) => {
+        if (e.pointerType === 'touch' || !(duration > 0)) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        const x = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+        setShare(x);
+        if (!url) setUrl(URL.createObjectURL(file));
+        want.current = Math.min(duration - 0.05, x * duration);
+        seek();
+      }}
+      onPointerLeave={leave}
+    >
+      {url && (
+        <video
+          ref={video}
+          src={url}
+          muted
+          playsInline
+          preload="auto"
+          onLoadedMetadata={seek}
+          onSeeked={() => {
+            setReady(true);
+            seek();
+          }}
+          className={`absolute inset-0 w-full h-full object-contain bg-black pointer-events-none ${ready ? '' : 'opacity-0'}`}
+        />
+      )}
+      {share !== null && <span className="absolute inset-y-0 w-px bg-amber-300 pointer-events-none" style={{ left: `${share * 100}%` }} />}
+    </div>
+  );
+};
 
 export const MediaBin: React.FC<{
   items: MediaItem[];
@@ -241,6 +303,7 @@ export const MediaBin: React.FC<{
                       <AudioLines className="w-7 h-7 text-emerald-300/80" />
                     </span>
                   )}
+                  {video && <MediaSkim file={item.file} duration={item.duration} />}
                   {n > 0 && (
                     <span className="absolute left-1.5 top-1.5 h-5 px-1.5 rounded bg-violet-500/85 text-[10px] font-semibold text-white flex items-center" title={`On the timeline ${n} time${n === 1 ? '' : 's'}`}>
                       Used{n > 1 ? ` ×${n}` : ''}

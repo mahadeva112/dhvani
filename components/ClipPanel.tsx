@@ -13,6 +13,9 @@ import {
   insertSpeed,
   insertTrack,
   videoInsertEnd,
+  transitionKind,
+  withTransition,
+  type TransitionKind,
   type ClipCrop,
   type ClipTransform,
   type VideoInsert,
@@ -40,6 +43,14 @@ const ResetButton: React.FC<{ onClick: () => void; label: string; disabled?: boo
     <RotateCcw className="w-3 h-3" /> Reset
   </button>
 );
+
+/** The transitions into a clip from the one before it. */
+const TRANSITIONS: { kind: TransitionKind | null; label: string; hint: string }[] = [
+  { kind: null, label: 'Cut', hint: 'A straight cut' },
+  { kind: 'dissolve', label: 'Dissolve', hint: 'Cross dissolve: the clip before fades into this one (Ctrl + T)' },
+  { kind: 'black', label: 'Black', hint: 'Dip to black: the clip before goes to black, this one comes up from it' },
+  { kind: 'white', label: 'White', hint: 'Dip to white: the clip before goes to white, this one comes up from it' },
+];
 
 export const ClipPanel: React.FC<{
   clip: VideoInsert | null;
@@ -155,18 +166,42 @@ export const ClipPanel: React.FC<{
         <InspectorRange label="Fade in" value={clip.fadeIn ?? 0} min={0} max={fadeMax} step={0.05} shown={`${(clip.fadeIn ?? 0).toFixed(2)} s`} onChange={(v) => onChange({ ...clip, fadeIn: v > 0 ? v : undefined })} />
         <InspectorRange label="Fade out" value={clip.fadeOut ?? 0} min={0} max={fadeMax} step={0.05} shown={`${(clip.fadeOut ?? 0).toFixed(2)} s`} onChange={(v) => onChange({ ...clip, fadeOut: v > 0 ? v : undefined })} />
         {before ? (
-          <InspectorRange
-            label={`Cross dissolve from ${before.file.name}`}
-            value={clip.dissolve ?? 0}
-            min={0}
-            max={Math.max(0.2, Math.min(4, length))}
-            step={0.05}
-            shown={clip.dissolve ? `${clip.dissolve.toFixed(2)} s` : 'Off'}
-            onChange={(v) => onChange({ ...clip, dissolve: v > 0 ? v : undefined })}
-          />
+          <>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px] text-slate-400 truncate" title={before.file.name}>
+                Transition from {before.file.name}
+              </span>
+              <div role="radiogroup" aria-label="Transition" className="grid grid-cols-4 gap-1">
+                {TRANSITIONS.map((t) => (
+                  <button
+                    key={t.label}
+                    type="button"
+                    role="radio"
+                    aria-checked={transitionKind(clip) === t.kind}
+                    onClick={() => onChange(withTransition(clip, t.kind))}
+                    title={t.hint}
+                    className={`h-7 rounded-md text-[11px] cursor-default ${transitionKind(clip) === t.kind ? 'bg-violet-500/30 text-white ring-1 ring-violet-300/70' : 'bg-white/5 text-slate-300 hover:bg-white/10'}`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {transitionKind(clip) && (
+              <InspectorRange
+                label="Transition length"
+                value={clip.dissolve ?? 0}
+                min={0.1}
+                max={Math.max(0.2, Math.min(4, length))}
+                step={0.05}
+                shown={`${(clip.dissolve ?? 0).toFixed(2)} s`}
+                onChange={(v) => onChange({ ...clip, dissolve: v })}
+              />
+            )}
+          </>
         ) : (
           <p className="text-[11px] text-slate-500">
-            A cross dissolve needs a clip right before this one on V{insertTrack(clip)}, touching it. Ctrl + T at a cut adds one of {DISSOLVE_SECONDS} s.
+            A transition needs a clip right before this one on V{insertTrack(clip)}, touching it. Ctrl + T at a cut adds a cross dissolve of {DISSOLVE_SECONDS} s; the Transitions page adds the others.
           </p>
         )}
         <p className="text-[11px] text-slate-500">Or drag the white handles on the clip's top corners.</p>

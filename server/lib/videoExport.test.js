@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildExportArgs, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, jobDir, jobFile, startJob, videoBitrate } from './videoExport.js';
+import { buildExportArgs, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, startJob, videoBitrate } from './videoExport.js';
 import { clipLook, layerPlacement } from './clipPlacement.js';
 
 const X264 = { name: 'libx264', label: 'Processor', pix: 'yuv420p', args: (rate) => ['-b:v', rate] };
@@ -230,4 +230,63 @@ test("the server's clip placement is the page's own (services/videoEdit.ts)", as
   for (const [look, clip, frame] of cases) assert.deepEqual(layerPlacement(look, clip, frame), page.layerPlacement(look, clip, frame));
   const raw = { transform: { zoom: 99, x: -5 }, crop: { top: -1, left: 0.6 }, opacity: 3 };
   assert.deepEqual(clipLook(raw), { transform: page.clipTransform(raw), crop: page.clipCrop(raw), opacity: page.clipOpacity(raw) });
+});
+
+test('lookFilter mixes the channels, then draws each channel as a line, only while the look is on', () => {
+  const f = lookFilter({ start: 5, end: 9, matrix: [1, 0, 0, 0, 1, 0, 0.5, 0.25, 0.25], slope: [1.05, 1, 0.9], intercept: [0.02, 0, -0.04] }, 3);
+  assert.equal(
+    f,
+    "colorchannelmixer=rr=1:rg=0:rb=0:gr=0:gg=1:gb=0:br=0.5:bg=0.25:bb=0.25:enable='between(t,2.000,6.000)',lutrgb=r='clip(val*1.05+5.1,0,255)':g='clip(val*1+0,0,255)':b='clip(val*0.9-10.2,0,255)':enable='between(t,2.000,6.000)'"
+  );
+});
+
+test('buildExportArgs grades the picture and its clips under the captions, and never copies a graded picture', () => {
+  const look = { start: 4, end: 6, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 0] };
+  const plain = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', looks: [look], duration: 10, width: 1280, height: 720, encoder: X264, output: 'o.mp4' }).join(' ');
+  assert.match(plain, /\[0:v\]scale=1280:720:flags=lanczos,setsar=1,colorchannelmixer=[^;]*,lutrgb=[^;]*,format=yuv420p\[v\]/);
+  const layered = buildExportArgs({
+    video: 'v.mp4', dub: 'd.wav', concat: 'c.txt', looks: [look], duration: 10, width: 1280, height: 720,
+    inserts: [{ file: 'insert_00000.media', start: 1, end: 4 }], encoder: X264, output: 'o.mp4',
+  }).join(' ');
+  assert.match(layered, /\[picture0\]colorchannelmixer=[^;]*\[graded\];/);
+  assert.match(layered, /\[graded\]\[cap\]overlay/);
+});
+
+test('lookSettings keeps looks inside the trim, holds sums in range and refuses broken ones', () => {
+  const ok = { start: 2, end: 20, matrix: [9, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 5] };
+  const [kept, ...rest] = lookSettings([ok, { ...ok, start: 30, end: 40 }], 5, 15);
+  assert.equal(rest.length, 0);
+  assert.deepEqual([kept.start, kept.end, kept.matrix[0], kept.intercept[2]], [5, 15, 4, 1]);
+  assert.deepEqual(lookSettings(undefined, 0, 10), []);
+  assert.throws(() => lookSettings([{ ...ok, matrix: [1, 2] }], 0, 10), /invalid settings/);
+  assert.throws(() => lookSettings([{ ...ok, end: 1 }], 0, 10), /invalid settings/);
+});
+
+test('a dip takes the colour channels to black or white at a cut, keeping the see-through edges, and a trim inside it starts early', () => {
+  const frame = { width: 1280, height: 720 };
+  const clip = { file: 'i.media', start: 1, end: 5, from: 0, width: 1280, height: 720, dipIn: { seconds: 0.5, color: 'black' }, dipOut: { seconds: 1, color: 'white' } };
+  const plan = insertPlan(clip, { start: 0, end: 10, frame });
+  assert.ok(plan.filters.includes('fade=t=in:st=0:d=0.500:c=black@0.99'));
+  assert.ok(plan.filters.includes('fade=t=out:st=3.000:d=1.000:c=white'));
+  const cut = insertPlan(clip, { start: 1.2, end: 10, frame });
+  assert.ok(cut.filters.includes('fade=t=in:st=0:d=0.500:c=black@0.99'));
+  assert.equal(cut.filters.at(-2), 'trim=start=0.200');
+  assert.deepEqual(insertSettings({ dipIn: { seconds: 0.5, color: 'white' }, dipOut: { seconds: 0, color: 'black' } }).dipIn, { seconds: 0.5, color: 'white' });
+  assert.equal(insertSettings({ dipOut: { seconds: 0, color: 'black' } }).dipOut, undefined);
+  assert.throws(() => insertSettings({ dipIn: { seconds: 1, color: 'red' } }), /invalid settings/);
+});
+
+test('V1 Transform moves the main picture on black before the clips, and a picture left as it was is not touched', () => {
+  assert.equal(mainMoveFilters({ zoom: 1, x: 0, y: 0, rotation: 360 }, 1280, 720, '[main]', '[base]'), null);
+  assert.equal(mainMoveFilters(null, 1280, 720, '[main]', '[base]'), null);
+  assert.deepEqual(mainMoveFilters({ zoom: 0.5, x: 0.25, y: -0.1, rotation: 0 }, 1280, 720, '[main]', '[base]'), [
+    '[main]split=2[v1bg][v1fg]',
+    '[v1bg]drawbox=c=black:t=fill[v1black]',
+    '[v1fg]scale=640:360:flags=lanczos,setsar=1[v1moved]',
+    '[v1black][v1moved]overlay=x=(main_w-overlay_w)/2+320:y=(main_h-overlay_h)/2+-72:format=auto[base]',
+  ]);
+  const s = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', transform: { zoom: 1.5, rotation: 10 }, duration: 10, width: 1280, height: 720, encoder: X264, output: 'o.mp4' }).join(' ');
+  assert.match(s, /\[0:v\]scale=1280:720:flags=lanczos,setsar=1\[main\];\[main\]split=2/);
+  assert.match(s, /scale=1920:1080:flags=lanczos,setsar=1,format=rgba,rotate=a=0\.174533/);
+  assert.match(s, /\[base\]format=yuv420p\[v\]/);
 });

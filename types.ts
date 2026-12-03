@@ -498,6 +498,10 @@ export interface BatchJob {
   videoTexts?: import('./services/textOverlay').TextItem[] | null;
   /** Video edit's Frame: the MP4's shape (9:16, 1:1, 4:5) and where its window sits over time. */
   videoFrame?: Partial<import('./services/videoFrame').VideoFrame> | null;
+  /** Video edit's Looks: colour grades over stretches of the video, drawn in its preview and MP4. */
+  videoLooks?: import('./services/videoLooks').VideoLook[] | null;
+  /** Video edit's V1 Transform: the main video zoomed, moved and turned in the frame; unset fills it. */
+  videoTransform?: Partial<import('./services/videoEdit').ClipTransform> | null;
   /** The editor's own notes on the Edit timing timeline. Nothing renders or exports them. */
   syncMarkers?: TimelineNote[] | null;
   /** Edit timing's track heights (px) where they were dragged from their own, by lane name. A view setting: not in the undo history. */

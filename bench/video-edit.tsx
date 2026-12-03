@@ -2,6 +2,8 @@
 // that takes dropped files, to look at the Media bin and the Frame dropdown
 // without a synced project. Open bench/video-edit.html on the "bench" server.
 // Nothing here reaches the app's build: Vite builds index.html only.
+import type { VideoLook } from '../services/videoLooks';
+import type { ClipTransform } from '../services/videoEdit';
 import React, { useRef, useState } from 'react';
 import type { ExtraLane, LaneClock } from '../components/SyncEditTimeline';
 import { createRoot } from 'react-dom/client';
@@ -10,6 +12,8 @@ import { VideoEditWindow } from '../components/VideoEditWindow';
 import { DEFAULT_CAPTION_STYLE } from '../services/captionStyle';
 import { DEFAULT_VIDEO_MIX, type MediaItem, type VideoInsert, type VideoTracks } from '../services/videoEdit';
 import { DEFAULT_FRAME } from '../services/videoFrame';
+import type { TextItem } from '../services/textOverlay';
+import type { EditedSubtitle } from '../types';
 
 /** A stand-in for Edit timing: the lanes on a 30 s strip, their heads, the tools and a playhead. */
 const StandIn: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[]) => void; tools?: React.ReactNode; transport?: React.ReactNode; t: number; onSeek: (t: number) => void }> = ({ lanes, onDropVideo, tools, transport, t, onSeek }) => {
@@ -51,16 +55,24 @@ const Bench = () => {
   const [tracks, setTracks] = useState<VideoTracks | null>(null);
   const [t, setT] = useState(0);
   const [drops, setDrops] = useState<string[]>([]);
-  (window as unknown as { benchState: unknown }).benchState = { media, inserts, drops, setT };
+  const [texts, setTexts] = useState<TextItem[]>([]);
+  const [looks, setLooks] = useState<VideoLook[]>([]);
+  const [mainMove, setMainMove] = useState<ClipTransform>({ zoom: 1, x: 0, y: 0, rotation: 0 });
+  const [captions, setCaptions] = useState<EditedSubtitle[]>([
+    { start: 0.8, end: 3.2, text: 'नमस्ते, मैं प्रिया हूँ' },
+    { start: 3.6, end: 6.4, text: 'आज हम बात करेंगे' },
+    { start: 7, end: 10.2, text: 'आवाज़ के बारे में' },
+  ]);
+  (window as unknown as { benchState: unknown }).benchState = { media, inserts, drops, setT, setInserts, looks };
   return (
     <VideoEditWindow
       video={{ url: '/docs/mock-assets/review-video-demo.mp4', name: 'review-video-demo.mp4' }}
       clock={{ currentTime: t, isPlaying: false, playbackRate: 1 }}
       projectName="Bench"
       targetLanguage="Hindi"
-      captions={[]}
+      captions={captions}
       captionsEdited={false}
-      onCaptionsChange={() => {}}
+      onCaptionsChange={setCaptions}
       onCaptionsReset={() => {}}
       captionLimits={{ maxChars: 25, maxLines: 1 }}
       captionWords={[]}
@@ -82,8 +94,12 @@ const Bench = () => {
       onTrimChange={() => {}}
       mix={DEFAULT_VIDEO_MIX}
       onMixChange={() => {}}
-      texts={[]}
-      onTextsChange={() => {}}
+      texts={texts}
+      looks={looks}
+      onLooksChange={setLooks}
+      mainTransform={mainMove}
+      onMainTransformChange={setMainMove}
+      onTextsChange={setTexts}
       frame={frame}
       onFrameChange={setFrame}
       media={media}

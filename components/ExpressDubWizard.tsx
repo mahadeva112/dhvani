@@ -201,9 +201,10 @@ import { SyncEditTimeline, type AudioTrackLanes, type ExtraLane, type SyncEditSt
 import { VideoEditWindow } from './VideoEditWindow';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { VideoExportWindow } from './VideoExportWindow';
-import { captionsFromSrt, normalizeVideoMix } from '../services/videoEdit';
+import { captionsFromSrt, isMoved, mainTransform, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
 import { normalizeFrame } from '../services/videoFrame';
+import { normalizeLooks } from '../services/videoLooks';
 import { needsSaying, normalizeCaptionStyle } from '../services/captionStyle';
 import { useDubWordTimings } from '../services/dubSubtitleTiming';
 import { isClip, partLine, spokenSpan, type AudioTrack, type SyncEdits } from '../services/syncEditService';
@@ -665,7 +666,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoTracks' | 'videoMedia'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -1682,6 +1683,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const videoTexts = useMemo(() => normalizeTextItems(activeJob?.videoTexts), [activeJob?.videoTexts]);
   /** Video edit's Frame: the MP4's shape and its window. */
   const videoFrame = useMemo(() => normalizeFrame(activeJob?.videoFrame), [activeJob?.videoFrame]);
+  /** Video edit's Looks: colour grades on the Look lane. */
+  const videoLooks = useMemo(() => normalizeLooks(activeJob?.videoLooks), [activeJob?.videoLooks]);
+  /** Video edit's V1 Transform. */
+  const videoTransform = useMemo(() => mainTransform(activeJob?.videoTransform), [activeJob?.videoTransform]);
   const captionTiming = useDubWordTimings(activeJob?.syncedAudioUrl, syncedCues ?? [], videoEditOpen && needsSaying(captionStyle));
   const videoEditSaidWords = useMemo(() => {
     if (!videoEditOpen) return [];
@@ -5660,6 +5665,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onTextsChange={(texts) => onUpdateJobFields?.({ videoTexts: texts.length > 0 ? texts : null })}
               frame={videoFrame}
               onFrameChange={(frame) => onUpdateJobFields?.({ videoFrame: frame })}
+              looks={videoLooks}
+              onLooksChange={(looks) => onUpdateJobFields?.({ videoLooks: looks.length > 0 ? looks : null })}
+              mainTransform={videoTransform}
+              markers={activeJob.syncMarkers || []}
+              onMarkersChange={onUpdateJobFields && ((markers) => onUpdateJobFields({ syncMarkers: markers.length > 0 ? markers : null }))}
+              onMainTransformChange={(t) => onUpdateJobFields?.({ videoTransform: isMoved(t) ? t : null })}
               media={activeJob.videoMedia ?? []}
               onMediaChange={(items) => onUpdateJobFields?.({ videoMedia: items.length > 0 ? items : null })}
               saveState={!syncEditStatus || syncEditStatus.state === 'ready' ? 'saved' : syncEditStatus.state === 'error' ? 'error' : 'saving'}
@@ -5702,6 +5713,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       defaultName={`${projectFileStem(activeJob)} - ${targetLanguage}`}
                       mix={videoMix}
                       texts={videoTexts}
+                      looks={videoLooks}
+                      transform={videoTransform}
                       frame={videoFrame}
                       trackCount={renderTrackStems ? activeJob.syncAudioTracks?.filter((track) => !track.muted).length ?? 0 : 0}
                       loadTracks={renderTrackStems}

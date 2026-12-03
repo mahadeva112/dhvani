@@ -60,6 +60,8 @@ export const CaptionOverlay: React.FC<{
   aspect: number | null;
   /** Safe area guides: the action-safe and title-safe frames (5 % and 10 % in from each edge). */
   guides?: boolean;
+  /** Rule-of-thirds lines over the picture, to place things by. */
+  thirds?: boolean;
   /** Text over the picture (the Text tab), drawn over the captions. */
   texts?: TextItem[];
   /** The text picked in the Text tab: framed, and dragged on the picture to move it. */
@@ -70,7 +72,7 @@ export const CaptionOverlay: React.FC<{
   zoom?: number;
   /** For texts behind the person: the picture to cut them from. */
   person?: PersonCut;
-}> = ({ captions, words, style, clock, aspect, guides = false, texts = [], selectedTextId = null, onTextDrag, zoom = 1, person }) => {
+}> = ({ captions, words, style, clock, aspect, guides = false, thirds = false, texts = [], selectedTextId = null, onTextDrag, zoom = 1, person }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -217,6 +219,16 @@ export const CaptionOverlay: React.FC<{
         <div aria-hidden="true" className="absolute" style={{ left: pic.x, top: pic.y, width: pic.w, height: pic.h }}>
           <span className="absolute inset-[5%] rounded-sm border border-dashed border-amber-300/55" />
           <span className="absolute inset-[10%] rounded-sm border border-dashed border-white/25" />
+        </div>
+      )}
+      {thirds && (
+        <div aria-hidden="true" className="absolute" style={{ left: pic.x, top: pic.y, width: pic.w, height: pic.h }}>
+          {[1, 2].map((n) => (
+            <React.Fragment key={n}>
+              <span className="absolute top-0 bottom-0 border-l border-white/35" style={{ left: `${(n * 100) / 3}%` }} />
+              <span className="absolute left-0 right-0 border-t border-white/35" style={{ top: `${(n * 100) / 3}%` }} />
+            </React.Fragment>
+          ))}
         </div>
       )}
       {pickedBox && selectedTextId && onTextDrag && (

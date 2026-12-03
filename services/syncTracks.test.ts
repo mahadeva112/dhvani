@@ -171,6 +171,26 @@ test('a trimmed or cut video clip keeps its sound in step; unlinked, the sound s
   assert.equal(unlinked.syncEdits, undefined, 'the sound is not touched');
 });
 
+test('a detached video clip leaves its sound where it is: moved, cut, copied or removed', () => {
+  const clip = { id: 'det', file: new File([], 'shot.mp4'), start: 2, duration: 6 };
+  const recording = { ...music, id: clip.id, duration: 6, blob: new Blob([]) };
+  const starting = { videoInserts: null, syncEdits: null, syncAudioTracks: null };
+  const added = { ...starting, ...updateVideoInserts(starting, [clip], 20, [recording]) };
+  const detached = { ...clip, detached: true };
+  const marked = { ...added, ...updateVideoInserts(added, [detached], 20, []) };
+  const moved = updateVideoInserts(marked, [{ ...detached, start: 9 }], 20, []);
+  assert.equal(moved.syncEdits, undefined, 'moving it leaves the sound alone');
+  const halves = updateVideoInserts(marked, [{ ...detached, length: 3 }, { ...detached, id: 'det2', start: 5, from: 3, length: 3 }], 20, [], { splitFrom: { det2: clip.id } });
+  assert.equal(halves.syncEdits, undefined, 'its halves get no sound of their own');
+  const removed = updateVideoInserts({ ...marked, videoInserts: [detached] }, [], 20, []);
+  assert.equal(removed.syncEdits, undefined, 'removing it keeps the sound');
+  assert.equal(removed.syncAudioTracks, undefined);
+  // Linked again, it follows as before.
+  const relinked = { ...marked, ...updateVideoInserts({ ...marked, videoInserts: [detached] }, [clip], 20, []) };
+  const back = updateVideoInserts(relinked, [{ ...clip, start: 4 }], 20, []);
+  assert.equal(back.syncEdits![`audio:video:${clip.id}`].parts[0].start, 4);
+});
+
 test('a full project keeps its tracks and their files; a light one leaves both out', async () => {
   const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/wav' });
   const job = {

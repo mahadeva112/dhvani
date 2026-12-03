@@ -37,7 +37,21 @@ export interface VideoInsert {
   fadeOut?: number;
   /** A cross dissolve from the clip just before it on its track (when they touch), seconds, centred on the cut. */
   dissolve?: number;
+  /** With `dissolve`: a dip instead of a cross dissolve, the clip before going to this colour and this clip coming up from it. */
+  dip?: DipColor;
+  /** Its own sound no longer moves, trims or goes with it (Detach sound); it stays where it is, even when the clip is removed. */
+  detached?: boolean;
 }
+
+/** The colour a dip goes through. */
+export type DipColor = 'black' | 'white';
+/** The transition into a clip from the one before it: what `dissolve` and `dip` say. */
+export type TransitionKind = 'dissolve' | DipColor;
+export const transitionKind = (clip: Pick<VideoInsert, 'dissolve' | 'dip'>): TransitionKind | null =>
+  clip.dissolve && clip.dissolve > 0 ? (clip.dip === 'black' || clip.dip === 'white' ? clip.dip : 'dissolve') : null;
+/** The clip with that transition (`null` takes it off), `seconds` long when it had none. */
+export const withTransition = <T extends VideoInsert>(clip: T, kind: TransitionKind | null, seconds = DISSOLVE_SECONDS): T =>
+  kind === null ? { ...clip, dissolve: undefined, dip: undefined } : { ...clip, dissolve: clip.dissolve && clip.dissolve > 0 ? clip.dissolve : seconds, dip: kind === 'dissolve' ? undefined : kind };
 
 /**
  * A clip's picture in the frame (the MP4's frame, after Frame): fitted inside
@@ -75,6 +89,12 @@ export const clipTransform = (clip: Pick<VideoInsert, 'transform'>): ClipTransfo
   y: within(finite(clip.transform?.y, 0), -2, 2),
   rotation: within(finite(clip.transform?.rotation, 0), -360, 360),
 });
+/** The main video's (V1's) size and place in the frame, from a saved value; unset fills the frame as it always has. */
+export const mainTransform = (raw: Partial<ClipTransform> | null | undefined): ClipTransform => clipTransform({ transform: raw ?? null });
+/** Whether a size and place changes anything. */
+export const isMoved = ({ zoom, x, y, rotation }: ClipTransform) => Math.abs(zoom - 1) > 0.0005 || Math.abs(x) > 0.0005 || Math.abs(y) > 0.0005 || Math.abs(rotation % 360) > 0.005;
+/** The CSS that moves a picture filling its frame box as `t` says: the same as the MP4. */
+export const moveCss = ({ zoom, x, y, rotation }: ClipTransform) => `translate(${x * 100}%, ${y * 100}%) rotate(${rotation}deg) scale(${zoom})`;
 export const clipCrop = (clip: Pick<VideoInsert, 'crop'>): ClipCrop => {
   const side = (v: unknown) => within(finite(v, 0), 0, 0.45);
   return { left: side(clip.crop?.left), right: side(clip.crop?.right), top: side(clip.crop?.top), bottom: side(clip.crop?.bottom) };
@@ -434,12 +454,16 @@ export interface InsertLayer {
   opacity: number;
   transform: ClipTransform;
   crop: ClipCrop;
+  /** A dip: seconds after `start` it comes up from the colour over, and before `end` it goes to the colour over. */
+  dipIn?: { seconds: number; color: DipColor };
+  dipOut?: { seconds: number; color: DipColor };
 }
 
 /** The shown clips' pictures, bottom track first, then by time: each covers the ones drawn before it. */
 export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: VideoTracks | null): InsertLayer[] => {
   const shown = visibleInserts(clips, tracks);
   const tail = new Map<string, number>();
+  const dipOuts = new Map<string, { seconds: number; color: DipColor }>();
   const layers = shown.map((clip): InsertLayer => {
     const end = videoInsertEnd(clip, limit);
     const speed = insertSpeed(clip);
@@ -449,7 +473,14 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
     let fadeIn = within(finite(clip.fadeIn, 0), 0, length);
     const before = clipBefore(clip, shown, limit);
     const dissolve = within(finite(clip.dissolve, 0), 0, length);
-    if (before && dissolve > 0) {
+    const dip = clip.dip === 'black' || clip.dip === 'white' ? clip.dip : null;
+    let dipIn: InsertLayer['dipIn'];
+    if (before && dissolve > 0 && dip) {
+      // A dip: no overlap; the clip before goes to the colour by the cut, this one comes up from it.
+      dipIn = { seconds: ms(dissolve / 2), color: dip };
+      const room = Math.max(0, videoInsertEnd(before, limit) - before.start);
+      dipOuts.set(before.id, { seconds: ms(Math.min(room, dissolve / 2)), color: dip });
+    } else if (before && dissolve > 0) {
       // Half before the cut (as far as its file has picture before its in point), half after.
       const lead = Math.min(dissolve / 2, clip.freeze ? dissolve / 2 : from / speed, before.start < clip.start ? clip.start - before.start : 0);
       start = clip.start - lead;
@@ -471,10 +502,31 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
       opacity: clipOpacity(clip),
       transform: clipTransform(clip),
       crop: clipCrop(clip),
+      ...(dipIn && { dipIn }),
     };
   });
   // The clip before a dissolve plays on under the next one until the dissolve ends (holding its last frame past its file's end).
-  return layers.map((layer) => (tail.has(layer.id) ? { ...layer, end: ms(Math.min(limit, layer.end + (tail.get(layer.id) ?? 0))) } : layer));
+  return layers.map((layer) => {
+    const out = tail.has(layer.id) ? { ...layer, end: ms(Math.min(limit, layer.end + (tail.get(layer.id) ?? 0))) } : layer;
+    const dipOut = dipOuts.get(layer.id);
+    return dipOut ? { ...out, dipOut } : out;
+  });
+};
+
+/** How far a layer has gone to its dip's colour at `t` (0 none, 1 all), or null with no dip there. */
+export const layerDip = (layer: Pick<InsertLayer, 'start' | 'end' | 'dipIn' | 'dipOut'>, t: number): { color: DipColor; amount: number } | null => {
+  if (t < layer.start || t >= layer.end) return null;
+  if (layer.dipIn && layer.dipIn.seconds > 0 && t < layer.start + layer.dipIn.seconds) return { color: layer.dipIn.color, amount: 1 - (t - layer.start) / layer.dipIn.seconds };
+  if (layer.dipOut && layer.dipOut.seconds > 0 && t > layer.end - layer.dipOut.seconds) return { color: layer.dipOut.color, amount: 1 - (layer.end - t) / layer.dipOut.seconds };
+  return null;
+};
+
+/** The CSS filter that takes a picture `amount` of the way to black or white. */
+export const dipCss = (dip: { color: DipColor; amount: number } | null) => {
+  if (!dip || dip.amount <= 0) return '';
+  const keep = Math.max(0, 1 - dip.amount).toFixed(4);
+  // White: invert, darken, invert back = p·(1 − a) + a.
+  return dip.color === 'black' ? `brightness(${keep})` : `invert(1) brightness(${keep}) invert(1)`;
 };
 
 /** How much a layer shows at timeline time `t`: its opacity times its fades; 0 outside it. */

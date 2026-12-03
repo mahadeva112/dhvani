@@ -64,6 +64,8 @@ export const updateVideoInserts = (
     const edit = edits[key];
     const moved = byId.get(clip.id);
     if (!moved) {
+      // A detached clip's sound stays on its track when the picture goes.
+      if (clip.detached) continue;
       delete edits[key];
       const used = new Set(Object.values(edits).map((other) => other.audio?.track));
       const remaining = tracks.filter((track) => track.videoInsertId !== clip.id || used.has(track.id));
@@ -71,7 +73,7 @@ export const updateVideoInserts = (
       tracks = remaining;
       continue;
     }
-    if (!edit?.audio || !linked || moved === clip) continue;
+    if (!edit?.audio || !linked || moved.detached || moved === clip) continue;
     const changed =
       moved.start !== clip.start || insertFrom(moved) !== insertFrom(clip) || videoInsertEnd(moved, limit) !== videoInsertEnd(clip, limit) || insertSpeed(moved) !== insertSpeed(clip) || Boolean(moved.freeze) !== Boolean(clip.freeze);
     if (!changed) continue;
@@ -91,7 +93,7 @@ export const updateVideoInserts = (
     const clip = byId.get(id);
     const parent = before.get(parentId);
     const edit = edits[videoInsertClipKey(parentId)];
-    if (!clip || before.has(id) || !parent?.id || !edit?.audio) continue;
+    if (!clip || before.has(id) || !parent?.id || parent.detached || !edit?.audio) continue;
     const duration = durations.get(edit.audio.file) ?? 0;
     const key = videoInsertClipKey(id);
     const parts = wholeParts(key, clip, duration, limit, edit.parts[0]);
