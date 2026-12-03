@@ -1,0 +1,300 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { AudioLines, Film, Loader2, Plus, Trash2, Upload } from 'lucide-react';
+import { mediaKey, type MediaItem, type VideoInsert } from '../services/videoEdit';
+
+/*
+ * Video edit's Media bin: the videos and sound brought into the project,
+ * each once. Drag one onto the timeline (a V track for a video, an audio lane
+ * or empty space for sound) or double-click a video to put it at the
+ * playhead. The bin only holds files; nothing in it plays until it is placed.
+ */
+
+/** What a dragged bin item carries besides the file itself, so the bin ignores its own drags. */
+export const MEDIA_DRAG_TYPE = 'application/x-dhvani-media';
+
+const AUDIO_NAME = /\.(wav|wave|mp3|flac|ogg|oga|opus|m4a|aac|aif|aiff|caf|weba|mka)$/i;
+const VIDEO_NAME = /\.(mp4|m4v|mov|webm|mkv|avi|mpe?g|ts|mts|m2ts|3gp|wmv|ogv)$/i;
+const kindOf = (file: File): MediaItem['kind'] | null =>
+  /^audio\//i.test(file.type) || (!file.type && AUDIO_NAME.test(file.name)) ? 'audio' : /^video\//i.test(file.type) || VIDEO_NAME.test(file.name) ? 'video' : null;
+
+/** 62.4 -> "1:02", 3725 -> "1:02:05" */
+const length = (seconds: number) => {
+  const t = Math.max(0, Math.round(seconds || 0));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = String(t % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+};
+
+/** Reads a file's length (and, for a video, its size and one small still); null when it cannot play here. */
+const readMedia = (file: File, kind: MediaItem['kind']): Promise<Omit<MediaItem, 'id' | 'file' | 'kind'> | null> =>
+  new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const el = document.createElement(kind);
+    let settled = false;
+    const finish = (value: Omit<MediaItem, 'id' | 'file' | 'kind'> | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      el.onloadedmetadata = el.onerror = null;
+      (el as HTMLMediaElement).onseeked = null;
+      el.removeAttribute('src');
+      el.load();
+      URL.revokeObjectURL(url);
+      resolve(value);
+    };
+    const timer = window.setTimeout(() => finish(null), 15000);
+    el.preload = 'metadata';
+    el.muted = true;
+    el.onerror = () => finish(null);
+    el.onloadedmetadata = () => {
+      const duration = Number.isFinite(el.duration) ? el.duration : 0;
+      if (duration <= 0) return finish(null);
+      if (kind === 'audio') return finish({ duration });
+      const video = el as HTMLVideoElement;
+      if (!video.videoWidth) return finish(null);
+      video.onseeked = () => {
+        let thumb: string | null = null;
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 240;
+          canvas.height = Math.max(1, Math.round((240 * video.videoHeight) / video.videoWidth));
+          canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+          thumb = canvas.toDataURL('image/jpeg', 0.7);
+        } catch {
+          thumb = null;
+        }
+        finish({ duration, thumb, width: video.videoWidth, height: video.videoHeight });
+      };
+      video.currentTime = Math.min(1, duration / 10);
+    };
+    el.src = url;
+  });
+
+export const MediaBin: React.FC<{
+  items: MediaItem[];
+  onChange: (items: MediaItem[]) => void;
+  /** The clips on V2 and up: how often each file is used, and files dropped straight on the timeline. */
+  inserts: VideoInsert[];
+  /** The dub's own video, on V1. */
+  source: { name: string; duration: number; thumb: string | null; size: { width: number; height: number } | null };
+  /** Puts a video at the playhead, on the first video track with room. */
+  onAddVideo: (file: File) => void;
+  /** Opens a video in the Source viewer, to mark In and Out (double-click). */
+  onOpen?: (item: MediaItem) => void;
+}> = ({ items, onChange, inserts, source, onAddVideo, onOpen }) => {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  // How often each file is on the timeline, and the timeline's files the bin doesn't hold (dropped there directly).
+  const { used, loose } = useMemo(() => {
+    const count = new Map<string, number>();
+    const firstOf = new Map<string, VideoInsert>();
+    for (const clip of inserts) {
+      const key = mediaKey(clip.file);
+      count.set(key, (count.get(key) ?? 0) + 1);
+      if (!firstOf.has(key)) firstOf.set(key, clip);
+    }
+    const held = new Set(items.map((item) => mediaKey(item.file)));
+    const extra: MediaItem[] = [...firstOf.entries()]
+      .filter(([key]) => !held.has(key))
+      .map(([key, clip]) => ({ id: `on:${key}`, file: clip.file, kind: 'video' as const, duration: clip.duration, thumb: null }));
+    return { used: count, loose: extra };
+  }, [inserts, items]);
+
+  const bringIn = async (files: File[]) => {
+    if (files.length === 0 || busy) return;
+    setBusy(true);
+    setMessage(null);
+    const held = new Set(items.map((item) => mediaKey(item.file)));
+    const added: MediaItem[] = [];
+    const notes: string[] = [];
+    for (const file of files) {
+      const kind = kindOf(file);
+      if (!kind) {
+        notes.push(`${file.name} is not a video or sound file.`);
+        continue;
+      }
+      if (held.has(mediaKey(file))) {
+        notes.push(`${file.name} is in the bin already.`);
+        continue;
+      }
+      const read = await readMedia(file, kind);
+      if (!read) {
+        notes.push(`${file.name} cannot play here.${kind === 'video' ? ' Try an H.264 MP4 or WebM.' : ''}`);
+        continue;
+      }
+      held.add(mediaKey(file));
+      added.push({ id: crypto.randomUUID(), file, kind, ...read });
+    }
+    if (added.length > 0) onChange([...items, ...added]);
+    setMessage(notes.length > 0 ? notes.join(' ') : null);
+    setBusy(false);
+  };
+
+  const fromOutside = (e: React.DragEvent) => [...e.dataTransfer.types].includes('Files') && ![...e.dataTransfer.types].includes(MEDIA_DRAG_TYPE);
+
+  const startDrag = (e: React.DragEvent, item: MediaItem) => {
+    // The file itself goes with the drag, so the timeline takes it as it takes a file from the desktop.
+    try {
+      e.dataTransfer.items.add(item.file);
+    } catch {
+      // Without it the drag carries nothing the timeline can use; double-click still works for videos.
+    }
+    e.dataTransfer.setData(MEDIA_DRAG_TYPE, item.id);
+    e.dataTransfer.effectAllowed = 'copy';
+  };
+
+  const all = [...items, ...loose];
+  return (
+    <div
+      className={`relative flex-1 min-h-0 flex flex-col gap-3 rounded-xl ${over ? 'outline outline-2 outline-dashed outline-violet-400/70 outline-offset-2' : ''}`}
+      onDragOver={(e) => {
+        if (!fromOutside(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        setOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+      }}
+      onDrop={(e) => {
+        if (!fromOutside(e)) return;
+        e.preventDefault();
+        setOver(false);
+        void bringIn([...e.dataTransfer.files]);
+      }}
+    >
+      <div className="flex items-center gap-2">
+        <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">In the bin</span>
+        <span className="h-6 px-2 rounded-md border border-[#2a2c32] bg-[#16171b] flex items-center text-[11px] text-slate-300 tabular-nums">{all.length + 1}</span>
+        {busy && (
+          <span className="flex items-center gap-1.5 text-[11px] text-violet-200">
+            <Loader2 className="w-3 h-3 animate-spin" /> Reading…
+          </span>
+        )}
+        <span className="flex-1" />
+        <input
+          ref={input}
+          type="file"
+          multiple
+          accept="video/*,audio/*"
+          className="hidden"
+          onChange={(e) => {
+            const files = [...(e.currentTarget.files ?? [])];
+            e.currentTarget.value = '';
+            void bringIn(files);
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => input.current?.click()}
+          disabled={busy}
+          title="Bring videos or sound into the bin. You can also drop files here."
+          className="h-7 px-2.5 rounded-lg bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-white text-[12px] font-medium flex items-center gap-1.5 cursor-default"
+        >
+          <Upload className="w-3.5 h-3.5" /> Import
+        </button>
+      </div>
+      {message && (
+        <p role="status" className="text-[11.5px] text-amber-200">
+          {message}
+        </p>
+      )}
+
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar -mr-1 pr-1">
+        <ul className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+          {/* The dub's own video: always on V1, so it can't be placed or removed. */}
+          <li className="rounded-xl border border-edge bg-[#0f1013] overflow-hidden" title={`${source.name} · the dub's own video, always on V1`}>
+            <div className="relative bg-black" style={{ aspectRatio: '16 / 9' }}>
+              {source.thumb ? <img src={source.thumb} alt="" draggable={false} className="absolute inset-0 w-full h-full object-contain" /> : <Film className="absolute inset-0 m-auto w-6 h-6 text-slate-600" />}
+              <span className="absolute left-1.5 top-1.5 h-5 px-1.5 rounded bg-sky-500/80 text-[10px] font-mono font-semibold text-white flex items-center">V1</span>
+              <span className="absolute right-1.5 bottom-1.5 h-5 px-1.5 rounded bg-black/70 text-[10.5px] font-mono text-slate-100 flex items-center tabular-nums">{length(source.duration)}</span>
+            </div>
+            <div className="px-2 py-1.5 flex flex-col">
+              <span className="text-[12px] text-slate-100 truncate">{source.name}</span>
+              <span className="text-[10.5px] text-slate-500">{source.size ? `${source.size.width}×${source.size.height} · ` : ''}the dub's video</span>
+            </div>
+          </li>
+          {all.map((item) => {
+            const n = used.get(mediaKey(item.file)) ?? 0;
+            const inBin = !item.id.startsWith('on:');
+            const video = item.kind === 'video';
+            return (
+              <li
+                key={item.id}
+                draggable
+                onDragStart={(e) => startDrag(e, item)}
+                onDoubleClick={() => video && (onOpen ? onOpen(item) : onAddVideo(item.file))}
+                title={`${item.file.name} · Drag onto the timeline${video ? onOpen ? ', or double-click to open it in Source and mark In and Out' : ', or double-click to put it at the playhead' : ' (an audio lane, or empty space for a new track)'}`}
+                className="group rounded-xl border border-edge bg-[#0f1013] hover:border-violet-400/60 overflow-hidden cursor-grab active:cursor-grabbing select-none"
+              >
+                <div className="relative bg-black" style={{ aspectRatio: '16 / 9' }}>
+                  {video && item.thumb ? (
+                    <img src={item.thumb} alt="" draggable={false} className="absolute inset-0 w-full h-full object-contain" />
+                  ) : video ? (
+                    <Film className="absolute inset-0 m-auto w-6 h-6 text-slate-600" />
+                  ) : (
+                    <span className="absolute inset-0 grid place-items-center bg-gradient-to-br from-emerald-500/15 to-transparent">
+                      <AudioLines className="w-7 h-7 text-emerald-300/80" />
+                    </span>
+                  )}
+                  {n > 0 && (
+                    <span className="absolute left-1.5 top-1.5 h-5 px-1.5 rounded bg-violet-500/85 text-[10px] font-semibold text-white flex items-center" title={`On the timeline ${n} time${n === 1 ? '' : 's'}`}>
+                      Used{n > 1 ? ` ×${n}` : ''}
+                    </span>
+                  )}
+                  <span className="absolute right-1.5 bottom-1.5 h-5 px-1.5 rounded bg-black/70 text-[10.5px] font-mono text-slate-100 flex items-center tabular-nums">{length(item.duration)}</span>
+                  <span className="absolute right-1 top-1 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+                    {video && (
+                      <button
+                        type="button"
+                        onClick={() => onAddVideo(item.file)}
+                        aria-label={`Put ${item.file.name} at the playhead`}
+                        title="Put it at the playhead, on the first video track with room"
+                        className="w-6 h-6 rounded-md bg-black/70 text-slate-100 hover:bg-violet-500 grid place-items-center cursor-default"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {inBin && (
+                      <button
+                        type="button"
+                        onClick={() => onChange(items.filter((x) => x.id !== item.id))}
+                        aria-label={`Remove ${item.file.name} from the bin`}
+                        title={n > 0 ? 'Remove from the bin: its clips on the timeline stay' : 'Remove from the bin'}
+                        className="w-6 h-6 rounded-md bg-black/70 text-slate-300 hover:text-rose-200 hover:bg-rose-500/60 grid place-items-center cursor-default"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </span>
+                </div>
+                <div className="px-2 py-1.5 flex flex-col">
+                  <span className="text-[12px] text-slate-100 truncate">{item.file.name}</span>
+                  <span className="text-[10.5px] text-slate-500 truncate">
+                    {video ? (item.width && item.height ? `${item.width}×${item.height}` : 'Video') : 'Sound'}
+                    {!inBin ? ' · on the timeline' : ''}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {all.length === 0 && (
+          <button
+            type="button"
+            onClick={() => input.current?.click()}
+            className="mt-3 w-full rounded-xl border border-dashed border-slate-700 hover:border-violet-400/60 px-4 py-6 flex flex-col items-center gap-1.5 text-center cursor-default"
+          >
+            <Upload className="w-5 h-5 text-slate-500" />
+            <span className="text-[12.5px] text-slate-200">Import videos or sound, or drop them here</span>
+            <span className="text-[11px] text-slate-500">Then drag one onto the timeline, or double-click a video to open it in Source</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};

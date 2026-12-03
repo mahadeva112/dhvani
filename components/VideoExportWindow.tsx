@@ -4,7 +4,7 @@ import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow
 import { Select } from './Select';
 import { EXPORT_HEIGHTS, exportSize, exportVideoMp4, revealExportedVideo, type ExportQuality, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
 import type { CaptionStyle } from '../services/captionStyle';
-import { visibleInserts, type SaidWord, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { type SaidWord, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import type { TextItem } from '../services/textOverlay';
 import { cropPath, cropSize, type VideoFrame } from '../services/videoFrame';
 
@@ -107,7 +107,8 @@ export const VideoExportWindow: React.FC<{
       const result = await exportVideoMp4({
         video,
         videoName,
-        inserts: inserts ? visibleInserts(inserts, videoTracks) : inserts,
+        inserts,
+        videoTracks,
         insertLimit,
         dub,
         captions,

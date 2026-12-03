@@ -488,6 +488,8 @@ export interface BatchJob {
   videoTrim?: import('./services/videoEdit').VideoTrim | null;
   /** Video clips placed on V2, V3, … in Video edit; each brings its own sound on a track of its own. */
   videoInserts?: import('./services/videoEdit').VideoInsert[] | null;
+  /** Video edit's Media bin: videos and sound brought in, to drag onto the timeline. */
+  videoMedia?: import('./services/videoEdit').MediaItem[] | null;
   /** Video edit's video tracks above V1: how many are shown, which are turned off. */
   videoTracks?: import('./services/videoEdit').VideoTracks | null;
   /** How Video edit's MP4 mixes its sound (tracks, the video's own sound, ducking); unset is the default mix. */

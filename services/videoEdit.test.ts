@@ -158,3 +158,110 @@ test('isTrimmed and captionsOutsideTrim', () => {
   assert.deepEqual(captionsOutsideTrim(cues, { start: 3, end: 10 }), { out: 1, cut: 2 });
   assert.deepEqual(captionsOutsideTrim(cues, { start: 0, end: 12 }), { out: 0, cut: 0 });
 });
+
+import {
+  clipAfter,
+  freezeAt,
+  insertLayers,
+  insertSpeed,
+  insertVideoInsertRipple,
+  layerAlpha,
+  layerPlacement,
+  overwriteVideoInsert,
+  rippleDeleteVideoInsert,
+  rippleTrimVideoInsert,
+  rollVideoInserts,
+  setInsertSpeed,
+  slideVideoInsert,
+  slipVideoInsert,
+} from './videoEdit.ts';
+
+const f = new File([], 'clip.mp4');
+const ids = () => {
+  let n = 0;
+  return () => `new${++n}`;
+};
+
+test('speed: a faster clip is shorter and plays more of its file; a freeze frame holds still', () => {
+  const clip = { id: 'a', file: f, start: 1, duration: 10, from: 2, length: 4 };
+  const fast = setInsertSpeed(clip, 2, [clip], 100);
+  assert.equal(insertSpeed(fast), 2);
+  assert.equal(insertLength(fast), 2, '4 s of file at 2× takes 2 s');
+  const slow = setInsertSpeed(clip, 0.5, [clip, { id: 'b', file: f, start: 6, duration: 5 }], 100);
+  assert.equal(insertLength(slow), 5, 'stops at the next clip on its track');
+  assert.equal(setInsertSpeed(fast, 1, [fast], 100).speed, undefined, '100 % is unset');
+  const tail = splitVideoInsert(fast, 2, 100, 'r')![1];
+  assert.equal(tail.from, 4, 'the right half starts 2 s of file later after 1 s at 2×');
+  const still = { id: 's', file: f, start: 0, duration: 10, from: 3, freeze: true };
+  assert.equal(insertLength(still), 2, 'a freeze frame lasts 2 s unless trimmed');
+  assert.equal(trimVideoInsert({ ...still, length: 2 }, 'end', 9, [], 100).length, 9, 'a freeze frame can last past its file');
+});
+
+test('freeze frame at the playhead cuts the clip, puts in a still and moves the rest later', () => {
+  const clip = { id: 'a', file: f, start: 0, duration: 10, length: 6 };
+  const after = { id: 'b', file: f, start: 6, duration: 5 };
+  const out = freezeAt(clip, 2, [clip, after], 100, ['still', 'rest'])!;
+  const by = (id: string) => out.find((c) => c.id === id)!;
+  assert.equal(insertLength(by('a')), 2);
+  assert.deepEqual([by('still').start, by('still').from, by('still').freeze], [2, 2, true]);
+  assert.deepEqual([by('rest').start, by('rest').from, insertLength(by('rest'))], [4, 2, 4]);
+  assert.equal(by('b').start, 8, 'later clips on the track move 2 s');
+});
+
+test('layers: a dissolve starts the next clip early and keeps the one before on; fades scale opacity', () => {
+  const a = { id: 'a', file: f, start: 0, duration: 10, length: 4 };
+  const b = { id: 'b', file: f, start: 4, duration: 10, from: 3, length: 3, dissolve: 1, opacity: 0.5 };
+  const [la, lb] = insertLayers([b, a], 100);
+  assert.deepEqual([la.id, la.end], ['a', 4.5]);
+  assert.deepEqual([lb.start, lb.from, lb.fadeIn], [3.5, 2.5, 1]);
+  assert.equal(layerAlpha(lb, 4), 0.25, 'half way through its fade, at half opacity');
+  assert.equal(layerAlpha(lb, 6), 0.5);
+  assert.equal(layerAlpha({ ...lb, fadeOut: 1 }, 6.5), 0.25);
+  const noRoom = insertLayers([a, { ...b, from: 0 }], 100)[1];
+  assert.deepEqual([noRoom.start, noRoom.fadeIn], [4, 0.5], 'with no picture before its in point the dissolve starts at the cut');
+});
+
+test('placement: fitted, zoomed and moved in frame pixels, crop moves the middle of what is kept', () => {
+  const frame = { width: 1920, height: 1080 };
+  const p = layerPlacement({ transform: { zoom: 0.5, x: 0.25, y: 0, rotation: 0 }, crop: { left: 0, right: 0, top: 0, bottom: 0 } }, { width: 1280, height: 720 }, frame);
+  assert.deepEqual([p.w, p.h, p.keptWidth, p.centerX, p.centerY], [1920, 1080, 960, 1440, 540]);
+  const c = layerPlacement({ transform: { zoom: 1, x: 0, y: 0, rotation: 0 }, crop: { left: 0.2, right: 0, top: 0, bottom: 0 } }, { width: 1920, height: 1080 }, frame);
+  assert.deepEqual([c.keptWidth, c.centerX], [1536, 1152]);
+  const tall = layerPlacement({ transform: { zoom: 1, x: 0, y: 0, rotation: 0 }, crop: { left: 0, right: 0, top: 0, bottom: 0 } }, { width: 1080, height: 1920 }, frame);
+  assert.deepEqual([tall.w, tall.h], [607.5, 1080], 'a tall clip fits the frame height');
+});
+
+test('slip, slide, roll, ripple trim and ripple delete', () => {
+  const a = { id: 'a', file: f, start: 0, duration: 10, from: 2, length: 3 };
+  const b = { id: 'b', file: f, start: 3, duration: 10, from: 2, length: 3 };
+  const c = { id: 'c', file: f, start: 6, duration: 10, from: 2, length: 3 };
+  const all = [a, b, c];
+  assert.equal(slipVideoInsert(b, 1).from, 1, 'dragging right shows earlier frames');
+  assert.equal(slipVideoInsert(b, 5).from, 0, 'stops at the file start');
+  assert.equal(slipVideoInsert(b, -50).from, 7, 'stops where the file ends');
+  const slid = slideVideoInsert(b, 1, all, 100);
+  const s = (id: string) => slid.find((x) => x.id === id)!;
+  assert.deepEqual([s('a').length, s('b').start, s('c').start, s('c').from, s('c').length], [4, 4, 7, 3, 2]);
+  const rolled = rollVideoInserts(a, b, -1, all);
+  assert.deepEqual([rolled[0].length, rolled[1].start, rolled[1].from, rolled[1].length], [2, 2, 1, 4]);
+  const rippled = rippleTrimVideoInsert(a, 'end', -1, all);
+  assert.deepEqual(rippled.map((x) => x.start), [0, 2, 5]);
+  const headRipple = rippleTrimVideoInsert(b, 'start', 1, all);
+  assert.deepEqual([headRipple[1].start, headRipple[1].from, headRipple[1].length, headRipple[2].start], [3, 3, 2, 5]);
+  assert.deepEqual(rippleDeleteVideoInsert(b, all, 100).map((x) => [x.id, x.start]), [['a', 0], ['c', 3]]);
+  assert.equal(clipAfter(a, all, 100)?.id, 'b');
+});
+
+test('overwrite cuts what is under the new clip; insert pushes the rest of its track later', () => {
+  const long = { id: 'long', file: f, start: 0, duration: 20, length: 10 };
+  const other = { id: 'up', file: f, start: 0, duration: 20, length: 10, track: 3 };
+  const fresh = { id: 'fresh', file: f, start: 4, duration: 5, length: 2 };
+  const over = overwriteVideoInsert(fresh, [long, other], 100, ids());
+  const pieces = over.list.filter((x) => (x.track ?? 2) === 2).sort((x, y) => x.start - y.start);
+  assert.deepEqual(pieces.map((x) => [x.id, x.start, insertLength(x), insertFrom(x)]), [['long', 0, 4, 0], ['fresh', 4, 2, 0], ['new1', 6, 4, 6]]);
+  assert.deepEqual(over.splitFrom, { new1: 'long' });
+  assert.ok(over.list.some((x) => x.id === 'up' && x.start === 0), 'other tracks stay');
+  const ins = insertVideoInsertRipple(fresh, [long], 100, ids());
+  const pieces2 = ins.list.sort((x, y) => x.start - y.start);
+  assert.deepEqual(pieces2.map((x) => [x.id, x.start, insertLength(x)]), [['long', 0, 4], ['fresh', 4, 2], ['new1', 6, 6]]);
+});

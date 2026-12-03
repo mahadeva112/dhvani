@@ -665,7 +665,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoTracks'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoTracks' | 'videoMedia'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -5660,6 +5660,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onTextsChange={(texts) => onUpdateJobFields?.({ videoTexts: texts.length > 0 ? texts : null })}
               frame={videoFrame}
               onFrameChange={(frame) => onUpdateJobFields?.({ videoFrame: frame })}
+              media={activeJob.videoMedia ?? []}
+              onMediaChange={(items) => onUpdateJobFields?.({ videoMedia: items.length > 0 ? items : null })}
               saveState={!syncEditStatus || syncEditStatus.state === 'ready' ? 'saved' : syncEditStatus.state === 'error' ? 'error' : 'saving'}
               trim={activeJob.videoTrim ?? null}
               onTrimChange={(videoTrim) => onUpdateJobFields?.({ videoTrim })}

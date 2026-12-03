@@ -1,6 +1,6 @@
 import type { BatchJob } from '../types';
 import { AUDIO_CLIP_PREFIX, type AudioFileRecord, type AudioTrack, type SyncEdits, type SyncLineEdit } from './syncEditModel.ts';
-import { insertFrom, videoInsertEnd, type VideoInsert } from './videoEdit.ts';
+import { insertFrom, insertSpeed, videoInsertEnd, type VideoInsert } from './videoEdit.ts';
 
 export interface VideoInsertAudio {
   record: AudioFileRecord;
@@ -22,7 +22,10 @@ const close = (a: number, b: number) => Math.abs(a - b) < 0.001;
 /** Where a clip's sound plays from and to in its file's audio (which starts at the file's start). */
 const soundSpan = (clip: VideoInsert, audioDuration: number, limit: number) => {
   const from = Math.min(insertFrom(clip), audioDuration);
-  return { from, to: Math.max(from, Math.min(audioDuration, from + videoInsertEnd(clip, limit) - clip.start)) };
+  // A freeze frame has no sound; a faster clip plays more of it in the same time.
+  if (clip.freeze) return { from, to: from, rate: 1 };
+  const rate = insertSpeed(clip);
+  return { from, to: Math.max(from, Math.min(audioDuration, from + (videoInsertEnd(clip, limit) - clip.start) * rate)), rate };
 };
 
 /** The sound's one part as the clip plays it: still untouched in Edit timing, so it follows trims too. */
@@ -30,13 +33,13 @@ const isWhole = (edit: SyncLineEdit, clip: VideoInsert, audioDuration: number, l
   if (edit.parts.length !== 1) return false;
   const [part] = edit.parts;
   const span = soundSpan(clip, audioDuration, limit);
-  return close(part.start, clip.start) && close(part.from, span.from) && close(part.to, span.to) && part.rate === 1;
+  return close(part.start, clip.start) && close(part.from, span.from) && close(part.to, span.to) && close(part.rate, span.rate);
 };
 
 const wholeParts = (key: string, clip: VideoInsert, audioDuration: number, limit: number, like?: SyncLineEdit['parts'][number]) => {
   const span = soundSpan(clip, audioDuration, limit);
   if (span.to <= span.from) return [];
-  return [{ fadeIn: 0, fadeOut: 0, muted: false, gainDb: 0, ...like, id: `${key}#0`, start: clip.start, from: span.from, to: span.to, rate: 1 }];
+  return [{ fadeIn: 0, fadeOut: 0, muted: false, gainDb: 0, ...like, id: `${key}#0`, start: clip.start, from: span.from, to: span.to, rate: span.rate }];
 };
 
 /** One project change for the video clips and the sound they brought in. */
@@ -69,7 +72,8 @@ export const updateVideoInserts = (
       continue;
     }
     if (!edit?.audio || !linked || moved === clip) continue;
-    const changed = moved.start !== clip.start || insertFrom(moved) !== insertFrom(clip) || videoInsertEnd(moved, limit) !== videoInsertEnd(clip, limit);
+    const changed =
+      moved.start !== clip.start || insertFrom(moved) !== insertFrom(clip) || videoInsertEnd(moved, limit) !== videoInsertEnd(clip, limit) || insertSpeed(moved) !== insertSpeed(clip) || Boolean(moved.freeze) !== Boolean(clip.freeze);
     if (!changed) continue;
     const duration = durations.get(edit.audio.file) ?? 0;
     if (isWhole(edit, clip, duration, limit)) {

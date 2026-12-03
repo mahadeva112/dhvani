@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Source page fill — mocks</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", "Noto Sans Devanagari", sans-serif; padding:32px 16px 80px; }
+  main { max-width:1320px; margin:0 auto; display:grid; gap:28px; }
+  h1 { font-size:24px; font-weight:600; } h2 { font-size:18px; font-weight:600; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:20px; display:grid; gap:16px; }
+  .note { font-size:13.5px; color:#94a3b8; line-height:1.75; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .note ul { margin:6px 0 0; padding-left:20px; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-bottom:6px; background:#1e2547; color:#a5b4fc; }
+  .state { font-size:12px; font-weight:600; color:#94a3b8; margin-bottom:-6px; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  svg.i { width:15px; height:15px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  svg.f { fill:currentColor; stroke:none; }
+
+  /* app frame (drawn like a 1600×900 window) */
+  .app { background:#111215; border:1px solid #26282e; border-radius:14px; overflow:hidden; height:720px; display:flex; flex-direction:column; }
+  .appbar { flex:none; display:flex; align-items:center; gap:14px; padding:9px 14px; background:#0d0e11; border-bottom:1px solid #22242a; }
+  .logo { width:30px; height:30px; border-radius:8px; background:linear-gradient(135deg,#7c3aed,#6366f1); display:flex; align-items:center; justify-content:center; color:#fff; }
+  .brand { font-size:14px; font-weight:700; line-height:1.1; } .brand span { display:block; font-size:10.5px; color:#94a3b8; font-weight:400; }
+  .proj { font-size:12.5px; line-height:1.3; font-weight:600; padding-left:14px; border-left:1px solid #26282e; } .proj span { display:block; color:#94a3b8; font-size:11px; font-weight:400; }
+  .stepper { margin:0 auto; display:flex; gap:4px; padding:4px; border-radius:12px; background:#15171c; border:1px solid #26282e; }
+  .step { display:flex; align-items:center; gap:7px; padding:5px 12px; border-radius:9px; font-size:12.5px; color:#cbd5e1; }
+  .step .n { width:18px; height:18px; border-radius:99px; border:1px solid #475569; display:inline-flex; align-items:center; justify-content:center; font-size:10px; }
+  .step.on { background:#1f2230; color:#fff; font-weight:600; } .step.on .n { background:#6366f1; border-color:#6366f1; }
+  .right { display:flex; gap:8px; align-items:center; }
+  .pill { display:inline-flex; align-items:center; gap:6px; font-size:12px; padding:6px 10px; border-radius:9px; border:1px solid #26282e; color:#cbd5e1; background:#111216; font-weight:600; }
+  .dot { width:7px; height:7px; border-radius:99px; background:#22c55e; }
+  .badge { font-size:10px; background:#6366f1; color:#fff; border-radius:99px; padding:0 6px; }
+
+  /* controls */
+  .btn { display:inline-flex; align-items:center; gap:7px; font-size:12.5px; font-weight:600; padding:7px 12px; border-radius:9px; border:1px solid #2c2f36; background:#16181d; color:#e2e8f0; white-space:nowrap; }
+  .btn.primary { background:#6366f1; border-color:#6366f1; color:#fff; }
+  .btn.big { padding:10px 18px; font-size:14px; border-radius:10px; }
+  .btn.sm { padding:5px 9px; font-size:12px; }
+  .btn.off { background:#16181d; border-color:#2c2f36; color:#64748b; }
+  .ibtn { width:30px; height:30px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; border:1px solid #2c2f36; background:#16181d; color:#cbd5e1; }
+  .lbl { font-size:11.5px; color:#94a3b8; }
+  .select { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 10px; border-radius:9px; border:1px solid #2c2f36; background:#16181d; font-size:13px; font-weight:600; min-width:140px; }
+  .select svg { color:#64748b; }
+  .seg { display:inline-flex; padding:3px; border-radius:9px; border:1px solid #2c2f36; background:#111216; }
+  .seg span { padding:4px 10px; font-size:12.5px; border-radius:7px; color:#cbd5e1; }
+  .seg span.on { background:#24262e; color:#fff; font-weight:600; }
+  .muted { color:#94a3b8; } .dim { color:#64748b; }
+  .av { width:24px; height:24px; border-radius:99px; background:linear-gradient(135deg,#f59e0b,#ea580c); color:#fff; font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:center; flex:none; }
+  .voicepick { display:flex; align-items:center; gap:8px; padding:4px 9px 4px 5px; border-radius:9px; border:1px solid #3a3d46; background:#16181d; font-size:13px; font-weight:600; }
+  .voicepick small { font-size:11px; color:#94a3b8; font-weight:400; }
+  .rate { display:inline-flex; align-items:center; gap:6px; font-size:12px; padding:5px 8px; border-radius:8px; border:1px solid #2c2f36; background:#16181d; font-weight:600; }
+  .fast { font-size:10px; font-weight:700; color:#fbbf24; background:#3a2c0a; border-radius:4px; padding:1px 5px; }
+  .vsep { width:1px; align-self:stretch; background:#26282e; }
+
+  /* ===== Mock A: timeline studio ===== */
+  .ctl { flex:none; display:flex; align-items:center; gap:10px; padding:10px 16px; border-bottom:1px solid #22242a; background:#121317; flex-wrap:nowrap; }
+  .ctl .grp { display:flex; align-items:center; gap:8px; }
+  .ctl .grp > .lbl { white-space:nowrap; }
+  .ctl .swapb { color:#64748b; }
+  .tl { flex:1; min-height:0; display:grid; grid-template-columns:260px minmax(0,1fr); grid-template-rows:28px minmax(0,1.7fr) minmax(0,1fr) minmax(0,.6fr); }
+  .tl > div { border-bottom:1px solid #1d1f24; }
+  .tl .corner { background:#0f1013; border-right:1px solid #22242a; display:flex; align-items:center; padding:0 12px; font-size:10.5px; color:#64748b; font-weight:700; letter-spacing:.06em; }
+  .ruler { background:#0f1013; position:relative; overflow:hidden; }
+  .ruler .tk { position:absolute; bottom:0; height:7px; border-left:1px solid #334155; }
+  .ruler .tk.m { height:12px; border-color:#475569; }
+  .ruler .tt { position:absolute; top:5px; font-size:10px; color:#64748b; transform:translateX(4px); }
+  .lh { background:#141519; border-right:1px solid #22242a; padding:12px; display:flex; flex-direction:column; gap:8px; position:relative; }
+  .lh::before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--lc,#334155); }
+  .lh .t { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; }
+  .lh .t svg { color:var(--lc,#94a3b8); }
+  .lh .s { font-size:11.5px; color:#94a3b8; line-height:1.5; }
+  .lh .acts { margin-top:auto; display:flex; gap:6px; flex-wrap:wrap; }
+  .lane { position:relative; background:#101114; overflow:hidden; }
+  .lane.hatch { background:repeating-linear-gradient(135deg,#101114 0 10px,#121317 10px 20px); }
+  .lane .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:8px; font-size:12.5px; color:#4b5563; }
+  .lane canvas { position:absolute; inset:10px 0; width:100%; height:calc(100% - 20px); }
+  .drophere { position:absolute; inset:14px; border:1.5px dashed #3a3d46; border-radius:12px; background:radial-gradient(ellipse at center, #171a2699, transparent 70%); display:flex; align-items:center; justify-content:center; gap:18px; }
+  .drophere .ico { width:52px; height:52px; border-radius:14px; background:#1b1d26; border:1px solid #2c2f36; display:flex; align-items:center; justify-content:center; color:#a5b4fc; }
+  .drophere .ico svg { width:24px; height:24px; }
+  .drophere .big { font-size:18px; font-weight:600; }
+  .drophere .big a { color:#818cf8; text-decoration:underline; text-underline-offset:3px; }
+  .drophere .fmt { font-size:12px; color:#64748b; margin-top:4px; }
+  .playhead { position:absolute; top:0; bottom:0; width:2px; background:#f43f5e; z-index:3; }
+  .playhead::before { content:""; position:absolute; top:-1px; left:-5px; border:6px solid transparent; border-top:7px solid #f43f5e; }
+  .sbar { flex:none; display:flex; align-items:center; gap:14px; padding:7px 16px; border-top:1px solid #22242a; background:#0d0e11; font-size:11.5px; color:#94a3b8; }
+  .sbar .tp { display:flex; align-items:center; gap:6px; }
+  .sbar .tp .ibtn { width:26px; height:26px; }
+  .sbar .time { color:#e2e8f0; font-size:12.5px; }
+  .kbd { font-size:10.5px; border:1px solid #334155; border-radius:5px; padding:0 5px; color:#94a3b8; }
+  .meter { display:inline-flex; gap:2px; align-items:flex-end; height:12px; }
+  .meter i { width:3px; background:#22c55e; border-radius:1px; }
+
+  /* ===== Mock B: preflight board ===== */
+  .pf { flex:1; min-height:0; padding:18px 20px; display:grid; grid-template-rows:minmax(0,1fr) auto auto; gap:14px; max-width:1280px; width:100%; margin:0 auto; }
+  .panel { background:#16171b; border:1px solid #26282e; border-radius:14px; }
+  .media { padding:14px; display:grid; grid-template-rows:auto minmax(0,1fr); gap:10px; min-height:0; }
+  .mrow { display:flex; align-items:center; gap:12px; }
+  .ficon { width:40px; height:40px; border-radius:10px; background:#0f2a2e; color:#22d3ee; display:flex; align-items:center; justify-content:center; flex:none; }
+  .fname { font-size:14px; font-weight:600; } .fmeta { font-size:12px; color:#94a3b8; margin-top:2px; }
+  .wavebox { position:relative; min-height:118px; border-radius:10px; background:#0f1013; border:1px solid #1f2126; overflow:hidden; }
+  .wavebox canvas { position:absolute; inset:8px 0 22px; width:100%; height:calc(100% - 30px); }
+  .wavebox .rul { position:absolute; left:0; right:0; bottom:0; height:20px; border-top:1px solid #1f2126; display:flex; justify-content:space-between; padding:3px 10px; font-size:10px; color:#64748b; }
+  .dropwide { height:100%; min-height:178px; border:1.5px dashed #3a3d46; border-radius:12px; background:radial-gradient(ellipse at top, #171a26aa, transparent 70%), #0f1013; display:flex; align-items:center; justify-content:center; gap:20px; }
+  .dropwide .ico { width:56px; height:56px; border-radius:14px; background:#1b1d26; border:1px solid #2c2f36; display:flex; align-items:center; justify-content:center; color:#a5b4fc; }
+  .dropwide .ico svg { width:24px; height:24px; }
+  .dropwide .big { font-size:19px; font-weight:600; } .dropwide .big a { color:#818cf8; text-decoration:underline; text-underline-offset:3px; }
+  .dropwide .fmt { font-size:12px; color:#64748b; margin-top:5px; }
+  .cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+  .outs { display:flex; gap:6px; flex-wrap:wrap; }
+  .outs span { display:inline-flex; align-items:center; gap:6px; font-size:12px; padding:5px 9px; border-radius:8px; background:#111216; border:1px solid #22242a; color:#cbd5e1; }
+  .outs svg { color:#94a3b8; }
+  .pc { padding:16px; display:flex; flex-direction:column; gap:14px; min-height:0; }
+  .pc .hd { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; }
+  .pc .hd .num { width:20px; height:20px; border-radius:6px; background:#1f2230; color:#a5b4fc; font-size:11px; display:flex; align-items:center; justify-content:center; }
+  .pc .hd .ok { margin-left:auto; font-size:11px; color:#4ade80; font-weight:600; display:flex; align-items:center; gap:4px; }
+  .pc .row2 { display:grid; grid-template-columns:1fr auto 1fr; gap:8px; align-items:end; }
+  .pc .fld { display:grid; gap:6px; }
+  .pc .foot { margin-top:auto; font-size:12px; color:#94a3b8; line-height:1.6; padding-top:12px; border-top:1px solid #22242a; }
+  .pc .foot b { color:#cbd5e1; font-weight:600; }
+  .spk { display:flex; flex-direction:column; gap:8px; }
+  .spkrow { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:10px; background:#111216; border:1px solid #22242a; font-size:12.5px; }
+  .spkrow .sd { width:9px; height:9px; border-radius:99px; background:#38bdf8; }
+  .spkrow .bar { flex:1; height:5px; border-radius:99px; background:#1f2126; overflow:hidden; } .spkrow .bar i { display:block; height:100%; background:#38bdf8; }
+  .vbig { display:flex; align-items:center; gap:12px; }
+  .vbig .av { width:44px; height:44px; font-size:17px; }
+  .vbig .nm { font-size:15px; font-weight:700; } .vbig .ds { font-size:12px; color:#94a3b8; margin-top:2px; }
+  .sample { display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:10px; background:#111216; border:1px solid #22242a; font-size:13px; }
+  .sample .pb { width:28px; height:28px; border-radius:99px; background:#6366f1; color:#fff; display:flex; align-items:center; justify-content:center; flex:none; }
+  .sample .tx { font-family:"Noto Sans Devanagari", system-ui, sans-serif; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pace { display:grid; gap:6px; }
+  .pace .track { position:relative; height:6px; border-radius:99px; background:linear-gradient(90deg,#334155 0 40%,#475569 40% 70%,#a16207 70%); }
+  .pace .knob { position:absolute; top:50%; width:12px; height:12px; border-radius:99px; background:#fbbf24; border:2px solid #111215; transform:translate(-50%,-50%); }
+  .pace .scale { display:flex; justify-content:space-between; font-size:10.5px; color:#64748b; }
+  .sum { display:flex; align-items:center; gap:16px; padding:12px 14px; }
+  .flow { display:flex; align-items:center; gap:8px; font-size:12.5px; }
+  .flow .st { display:flex; align-items:center; gap:7px; padding:5px 10px; border-radius:8px; background:#111216; border:1px solid #22242a; }
+  .flow .st .n { width:17px; height:17px; border-radius:99px; border:1px solid #475569; font-size:10px; display:inline-flex; align-items:center; justify-content:center; }
+  .flow .st.on .n { background:#6366f1; border-color:#6366f1; color:#fff; }
+  .flow .arr { color:#475569; }
+  .credits { margin-left:auto; display:flex; align-items:center; gap:10px; font-size:12px; color:#94a3b8; }
+  .credits .cb { width:120px; height:6px; border-radius:99px; background:#1f2126; overflow:hidden; position:relative; }
+  .credits .cb i { position:absolute; left:0; top:0; bottom:0; background:#6366f1; }
+  .credits .cb i.use { background:#a5b4fc; }
+
+  .scroller { overflow-x:auto; border-radius:14px; }
+  .scroller .app { min-width:1180px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="swap" viewBox="0 0 24 24"><path d="M4 8h14l-3-3M20 16H6l3 3"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+  <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="cc" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 10.5a2 2 0 1 0 0 3M16 10.5a2 2 0 1 0 0 3"/></symbol>
+  <symbol id="voice" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 11v2"/></symbol>
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c2 .7 3.2 2.5 3.6 5.2"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="vol" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></symbol>
+  <symbol id="logo" viewBox="0 0 24 24"><path d="M5 10v4M9 6v12M13 4v16M17 7v10M21 10v4"/></symbol>
+</svg>
+
+<main>
+  <header style="display:grid; gap:8px">
+    <h1>Source &amp; voice — ফাঁকা জায়গা ভরানোর দুটো pro মক</h1>
+    <p class="note">এখন পাতার উপরের ২০০ পিক্সেলে সব জিনিস, নিচের ৭০% কালো খালি। নিচের দুটো মকে পাতাটা <b>জানালার পুরো উচ্চতা</b> নেয় — কিন্তু বাজে জিনিস দিয়ে নয়, এমন জিনিস দিয়ে যা কাজে লাগে। প্রতিটা মকে দুটো অবস্থা: <b>ফাইল দেওয়ার আগে</b> আর <b>ফাইল দেওয়ার পরে</b>। আগে বাতিল হওয়া জিনিস কোথাও নেই: শিরোনাম নেই, Recent projects নেই, পাতা মাঝখানে উল্লম্ব ভাবে বসানো নয়, ভয়েস লিস্ট এখনও শুধু Voice ▾ চাপলে খোলে, Transcribe এখনও ফাইলের সারিতে।</p>
+  </header>
+
+  <!-- ===================== MOCK A ===================== -->
+  <section class="card">
+    <div>
+      <span class="tag">Mock A</span>
+      <h2>টাইমলাইন স্টুডিও — পাতাটাই একটা খালি প্রজেক্ট</h2>
+    </div>
+
+    <div class="state">ফাইল দেওয়ার আগে</div>
+    <div class="scroller"><div class="app" id="a-empty">
+      <div class="appbar">
+        <div class="logo"><svg class="i"><use href="#logo"/></svg></div>
+        <div class="brand">Dhvani<span>Dubbing studio</span></div>
+        <div class="proj">No media yet<span>Drop a file to start</span></div>
+        <div class="stepper"><div class="step on"><span class="n">1</span>Source &amp; voice</div><div class="step"><span class="n">2</span>Review</div><div class="step"><span class="n">3</span>Dub</div></div>
+        <div class="right"><span class="pill"><span class="dot"></span>Online</span><span class="pill"><svg class="i"><use href="#folder"/></svg>Projects</span><span class="ibtn"><svg class="i"><use href="#sliders"/></svg></span></div>
+      </div>
+      <div class="ctl">
+        <div class="grp"><span class="lbl">Spoken in</span><span class="select">Auto detect<svg class="i"><use href="#chev"/></svg></span></div>
+        <span class="swapb"><svg class="i"><use href="#swap"/></svg></span>
+        <div class="grp"><span class="lbl">Dub into</span><span class="select">Hindi <span class="muted" style="font-weight:400">हिन्दी</span><svg class="i"><use href="#chev"/></svg></span></div>
+        <span class="vsep"></span>
+        <div class="grp"><span class="lbl">Speakers</span><span class="seg"><span class="on">1</span><span>2</span><span>3</span><span>4+</span><span>Detect</span></span></div>
+        <span class="vsep"></span>
+        <div class="grp"><span class="lbl">Voice</span><span class="voicepick"><span class="av">R</span>Rachel <small>Female · American</small><svg class="i dim"><use href="#chev"/></svg></span><span class="btn sm"><svg class="i f" style="width:11px"><use href="#play"/></svg>Hindi</span><span class="rate">5.7/s <span class="fast">Fast</span></span></div>
+      </div>
+      <div class="tl">
+        <div class="corner">TRACKS</div>
+        <div class="ruler" data-ruler="0"></div>
+
+        <div class="lh" style="--lc:#22d3ee">
+          <div class="t"><svg class="i"><use href="#music"/></svg>Original</div>
+          <div class="s">The sound you want dubbed. For a video, only its sound is uploaded.</div>
+        </div>
+        <div class="lane">
+          <div class="drophere">
+            <div class="ico"><svg class="i"><use href="#up"/></svg></div>
+            <div>
+              <div class="big">Drop audio or video here, or <a>browse files</a></div>
+              <div class="fmt">WAV · MP3 · M4A · FLAC · MP4 · MOV · MKV</div>
+            </div>
+            <span class="btn"><svg class="i"><use href="#play"/></svg>Try sample</span>
+          </div>
+        </div>
+
+        <div class="lh" style="--lc:#6366f1">
+          <div class="t"><svg class="i"><use href="#voice"/></svg>Dub · Hindi</div>
+          <div class="s">Rachel reads the Hindi script here after step 3.</div>
+        </div>
+        <div class="lane hatch"><div class="ph">Empty until Dub</div></div>
+
+        <div class="lh" style="--lc:#a3a3a3">
+          <div class="t"><svg class="i"><use href="#cc"/></svg>Subtitles · Hindi</div>
+        </div>
+        <div class="lane hatch"><div class="ph">Made from the dub</div></div>
+      </div>
+      <div class="sbar">
+        <span>Nothing is sent to ElevenLabs until you press Transcribe audio.</span>
+        <span style="margin-left:auto">Credits left <b class="mono" style="color:#e2e8f0">182,400</b></span>
+      </div>
+    </div></div>
+
+    <div class="state">ফাইল দেওয়ার পরে</div>
+    <div class="scroller"><div class="app" id="a-full">
+      <div class="appbar">
+        <div class="logo"><svg class="i"><use href="#logo"/></svg></div>
+        <div class="brand">Dhvani<span>Dubbing studio</span></div>
+        <div class="proj">All Dialogue<span>Auto → Hindi · 1:10</span></div>
+        <div class="stepper"><div class="step on"><span class="n">1</span>Source &amp; voice</div><div class="step"><span class="n">2</span>Review</div><div class="step"><span class="n">3</span>Dub</div></div>
+        <div class="right"><span class="pill"><span class="dot"></span>Online</span><span class="pill"><svg class="i"><use href="#folder"/></svg>Projects <span class="badge">1</span></span><span class="ibtn"><svg class="i"><use href="#sliders"/></svg></span><span class="btn" style="background:#f1f5f9;color:#0b0c0f;border-color:#f1f5f9"><svg class="i"><use href="#plus"/></svg>New</span></div>
+      </div>
+      <div class="ctl">
+        <div class="grp"><span class="lbl">Spoken in</span><span class="select">Auto detect<svg class="i"><use href="#chev"/></svg></span></div>
+        <span class="swapb"><svg class="i"><use href="#swap"/></svg></span>
+        <div class="grp"><span class="lbl">Dub into</span><span class="select">Hindi <span class="muted" style="font-weight:400">हिन्दी</span><svg class="i"><use href="#chev"/></svg></span></div>
+        <span class="vsep"></span>
+        <div class="grp"><span class="lbl">Speakers</span><span class="seg"><span class="on">1</span><span>2</span><span>3</span><span>4+</span><span>Detect</span></span></div>
+        <span class="vsep"></span>
+        <div class="grp"><span class="lbl">Voice</span><span class="voicepick"><span class="av">R</span>Rachel <small>Female · American</small><svg class="i dim"><use href="#chev"/></svg></span><span class="btn sm"><svg class="i f" style="width:11px"><use href="#play"/></svg>Hindi</span><span class="rate">5.7/s <span class="fast">Fast</span></span></div>
+      </div>
+      <div class="tl">
+        <div class="corner">TRACKS</div>
+        <div class="ruler" data-ruler="70"></div>
+
+        <div class="lh" style="--lc:#22d3ee">
+          <div class="t"><svg class="i"><use href="#music"/></svg>All Dialogue.wav</div>
+          <div class="s mono">1:10 · 48 kHz stereo · 12.8 MB</div>
+          <div class="s">−16.2 LUFS · peak −1.1 dB</div>
+          <div class="acts">
+            <span class="btn primary" style="width:100%;justify-content:center"><svg class="i"><use href="#mic"/></svg>Transcribe audio<svg class="i"><use href="#arrow"/></svg></span>
+            <span class="btn sm">Replace</span>
+          </div>
+        </div>
+        <div class="lane"><canvas data-wave="7" data-color="#22b8cf"></canvas><div class="playhead" style="left:25.7%"></div></div>
+
+        <div class="lh" style="--lc:#6366f1">
+          <div class="t"><svg class="i"><use href="#voice"/></svg>Dub · Hindi</div>
+          <div class="s">Rachel · after Transcribe → Review → Dub</div>
+        </div>
+        <div class="lane hatch"><div class="ph">Empty until Dub</div><div class="playhead" style="left:25.7%;opacity:.5"></div></div>
+
+        <div class="lh" style="--lc:#a3a3a3">
+          <div class="t"><svg class="i"><use href="#cc"/></svg>Subtitles · Hindi</div>
+        </div>
+        <div class="lane hatch"><div class="ph">Made from the dub</div><div class="playhead" style="left:25.7%;opacity:.5"></div></div>
+      </div>
+      <div class="sbar">
+        <span class="tp"><span class="ibtn"><svg class="i f" style="width:11px"><use href="#play"/></svg></span><span class="time mono">0:18.0</span><span class="mono">/ 1:10.0</span></span>
+        <span class="meter"><i style="height:9px"></i><i style="height:12px"></i><i style="height:7px"></i><i style="height:10px"></i></span>
+        <span><span class="kbd">Space</span> play · <span class="kbd">←</span><span class="kbd">→</span> 5 s · click the wave to jump</span>
+        <span style="margin-left:auto">Transcribe uses ≈ <b class="mono" style="color:#e2e8f0">1,200</b> of <span class="mono">182,400</span> credits</span>
+      </div>
+    </div></div>
+
+    <div class="note"><ul>
+      <li><b>খালি জায়গা = খালি টাইমলাইন।</b> নিচের অংশটা Dub পাতার মতোই ট্র্যাক দিয়ে ভরা: Original (এখানে ফাইল ফেলুন), Dub · Hindi, Subtitles · Hindi। শুরুতেই বোঝা যায় শেষে কী পাবেন — DAW-এ নতুন প্রজেক্ট খোলার মতো লাগে।</li>
+      <li>ড্রপ এরিয়া এখন Original ট্র্যাকের ভিতরে — বড় বাক্স নয়, ট্র্যাকের মাপেই। Dub আর Subtitles ট্র্যাক হালকা ডোরাকাটা, "Empty until Dub"।</li>
+      <li>সেটআপের সারি (ভাষা · স্পিকার · ভয়েস) পাতার উপরে টুলবারের মতো একলাইনে, লেবেল বাঁদিকে — উচ্চতা কম লাগে।</li>
+      <li>ফাইল দিলে Original ট্র্যাকে <b>পুরো চওড়া ওয়েভ</b>, প্লেহেড আর রুলার (0:00–1:10)। ট্র্যাকের মাথায় ফাইলের নাম, তথ্য, লাউডনেস, আর <b>Transcribe audio</b> — Transcribe ফাইলের সারিতেই থাকল।</li>
+      <li>নিচে স্ট্যাটাস বার: ▶ সময়, Space/←→ শর্টকাট, আর Transcribe-এ কত ক্রেডিট লাগবে আন্দাজে।</li>
+    </ul></div>
+  </section>
+
+  <!-- ===================== MOCK B ===================== -->
+  <section class="card">
+    <div>
+      <span class="tag">Mock B</span>
+      <h2>প্রিফ্লাইট বোর্ড — উপরে ফাইল, নিচে তিনটে কার্ড, শেষে এক সারির সারাংশ</h2>
+    </div>
+
+    <div class="state">ফাইল দেওয়ার আগে</div>
+    <div class="scroller"><div class="app" id="b-empty">
+      <div class="appbar">
+        <div class="logo"><svg class="i"><use href="#logo"/></svg></div>
+        <div class="brand">Dhvani<span>Dubbing studio</span></div>
+        <div class="proj">No media yet<span>Drop a file to start</span></div>
+        <div class="stepper"><div class="step on"><span class="n">1</span>Source &amp; voice</div><div class="step"><span class="n">2</span>Review</div><div class="step"><span class="n">3</span>Dub</div></div>
+        <div class="right"><span class="pill"><span class="dot"></span>Online</span><span class="pill"><svg class="i"><use href="#folder"/></svg>Projects</span><span class="ibtn"><svg class="i"><use href="#sliders"/></svg></span></div>
+      </div>
+      <div class="pf">
+        <div class="dropwide">
+          <div class="ico"><svg class="i"><use href="#up"/></svg></div>
+          <div>
+            <div class="big">Drop audio or video here, or <a>browse files</a></div>
+            <div class="fmt">WAV · MP3 · M4A · FLAC · MP4 · MOV · MKV. For video, only the sound is uploaded.</div>
+          </div>
+          <span class="btn"><svg class="i"><use href="#play"/></svg>Try sample</span>
+        </div>
+
+        <div class="cards">
+          <div class="panel pc">
+            <div class="hd"><span class="num">1</span>Language</div>
+            <div class="row2">
+              <div class="fld"><span class="lbl">Spoken in</span><span class="select">Auto detect<svg class="i"><use href="#chev"/></svg></span></div>
+              <span class="dim" style="padding-bottom:8px"><svg class="i"><use href="#swap"/></svg></span>
+              <div class="fld"><span class="lbl">Dub into</span><span class="select">Hindi <span class="muted" style="font-weight:400">हिन्दी</span><svg class="i"><use href="#chev"/></svg></span></div>
+            </div>
+            <div class="fld"><span class="lbl">You get</span><div class="outs"><span><svg class="i"><use href="#voice"/></svg>Hindi dub · WAV 48 kHz</span><span><svg class="i"><use href="#cc"/></svg>Hindi subtitles · SRT</span></div></div>
+            <div class="foot">After transcription you choose: <b>Translate</b> to Hindi, or <b>Paste</b> your own script. Nothing is translated on its own.</div>
+          </div>
+
+          <div class="panel pc">
+            <div class="hd"><span class="num">2</span>Speakers</div>
+            <span class="seg" style="align-self:flex-start"><span class="on">1</span><span>2</span><span>3</span><span>4+</span><span>Detect</span></span>
+            <div class="spk">
+              <div class="spkrow"><span class="sd"></span>Speaker 1<span class="bar"><i style="width:100%"></i></span><span class="av" style="width:20px;height:20px;font-size:9.5px">R</span>Rachel</div>
+            </div>
+            <div class="foot">One voice reads the whole file. Pick <b>2–4+</b> to give each speaker their own voice, or <b>Detect</b> to let Dhvani count them.</div>
+          </div>
+
+          <div class="panel pc">
+            <div class="hd"><span class="num">3</span>Voice</div>
+            <div class="vbig">
+              <span class="av">R</span>
+              <div><div class="nm">Rachel</div><div class="ds">Female · American · calm</div></div>
+              <span class="btn sm" style="margin-left:auto">Change<svg class="i"><use href="#chev"/></svg></span>
+            </div>
+            <div class="sample"><span class="pb"><svg class="i f" style="width:11px"><use href="#play"/></svg></span><span class="tx">नमस्ते, मैं आपकी कहानी हिन्दी में सुनाऊँगी।</span></div>
+            <div class="pace">
+              <div style="display:flex;justify-content:space-between;font-size:12px"><span class="muted">Hindi pace</span><span><b class="mono">5.7</b> <span class="muted">chars/s</span> <span class="fast">Fast</span></span></div>
+              <div class="track"><span class="knob" style="left:78%"></span></div>
+              <div class="scale"><span>Slow</span><span>Normal</span><span>Fast</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel sum">
+          <div class="flow">
+            <span class="st on"><span class="n">1</span>Transcribe</span><span class="arr"><svg class="i"><use href="#arrow"/></svg></span>
+            <span class="st"><span class="n">2</span>Review script</span><span class="arr"><svg class="i"><use href="#arrow"/></svg></span>
+            <span class="st"><span class="n">3</span>Dub &amp; sync</span>
+          </div>
+          <div class="credits"><span>Credits left</span><b class="mono" style="color:#e2e8f0">182,400</b></div>
+          <span class="btn big off"><svg class="i"><use href="#mic"/></svg>Add a file first</span>
+        </div>
+      </div>
+    </div></div>
+
+    <div class="state">ফাইল দেওয়ার পরে</div>
+    <div class="scroller"><div class="app" id="b-full">
+      <div class="appbar">
+        <div class="logo"><svg class="i"><use href="#logo"/></svg></div>
+        <div class="brand">Dhvani<span>Dubbing studio</span></div>
+        <div class="proj">All Dialogue<span>Auto → Hindi · 1:10</span></div>
+        <div class="stepper"><div class="step on"><span class="n">1</span>Source &amp; voice</div><div class="step"><span class="n">2</span>Review</div><div class="step"><span class="n">3</span>Dub</div></div>
+        <div class="right"><span class="pill"><span class="dot"></span>Online</span><span class="pill"><svg class="i"><use href="#folder"/></svg>Projects <span class="badge">1</span></span><span class="ibtn"><svg class="i"><use href="#sliders"/></svg></span><span class="btn" style="background:#f1f5f9;color:#0b0c0f;border-color:#f1f5f9"><svg class="i"><use href="#plus"/></svg>New</span></div>
+      </div>
+      <div class="pf">
+        <div class="panel media">
+          <div class="mrow">
+            <div class="ficon"><svg class="i"><use href="#music"/></svg></div>
+            <div><div class="fname">All Dialogue.wav</div><div class="fmeta mono">1:10 · 48 kHz stereo · 12.8 MB · −16.2 LUFS</div></div>
+            <span style="margin-left:auto" class="btn sm">Replace</span>
+            <span class="btn primary big"><svg class="i"><use href="#mic"/></svg>Transcribe audio<svg class="i"><use href="#arrow"/></svg></span>
+          </div>
+          <div class="wavebox">
+            <canvas data-wave="7" data-color="#22b8cf" data-played="0.257"></canvas>
+            <div class="playhead" style="left:25.7%;bottom:20px"></div>
+            <div class="rul mono"><span>0:00</span><span>0:10</span><span>0:20</span><span>0:30</span><span>0:40</span><span>0:50</span><span>1:00</span><span>1:10</span></div>
+          </div>
+        </div>
+
+        <div class="cards">
+          <div class="panel pc">
+            <div class="hd"><span class="num">1</span>Language<span class="ok"><svg class="i" style="width:13px"><use href="#check"/></svg>Set</span></div>
+            <div class="row2">
+              <div class="fld"><span class="lbl">Spoken in</span><span class="select">Auto detect<svg class="i"><use href="#chev"/></svg></span></div>
+              <span class="dim" style="padding-bottom:8px"><svg class="i"><use href="#swap"/></svg></span>
+              <div class="fld"><span class="lbl">Dub into</span><span class="select">Hindi <span class="muted" style="font-weight:400">हिन्दी</span><svg class="i"><use href="#chev"/></svg></span></div>
+            </div>
+            <div class="fld"><span class="lbl">You get</span><div class="outs"><span><svg class="i"><use href="#voice"/></svg>Hindi dub · WAV 48 kHz</span><span><svg class="i"><use href="#cc"/></svg>Hindi subtitles · SRT</span></div></div>
+            <div class="foot">After transcription you choose: <b>Translate</b> to Hindi, or <b>Paste</b> your own script. Nothing is translated on its own.</div>
+          </div>
+
+          <div class="panel pc">
+            <div class="hd"><span class="num">2</span>Speakers<span class="ok"><svg class="i" style="width:13px"><use href="#check"/></svg>Set</span></div>
+            <span class="seg" style="align-self:flex-start"><span class="on">1</span><span>2</span><span>3</span><span>4+</span><span>Detect</span></span>
+            <div class="spk">
+              <div class="spkrow"><span class="sd"></span>Speaker 1<span class="bar"><i style="width:100%"></i></span><span class="mono muted">1:10</span><span class="av" style="width:20px;height:20px;font-size:9.5px">R</span>Rachel</div>
+            </div>
+            <div class="foot">Not sure? Press <b>Detect</b> — Dhvani counts the speakers when it transcribes.</div>
+          </div>
+
+          <div class="panel pc">
+            <div class="hd"><span class="num">3</span>Voice<span class="ok"><svg class="i" style="width:13px"><use href="#check"/></svg>Set</span></div>
+            <div class="vbig">
+              <span class="av">R</span>
+              <div><div class="nm">Rachel</div><div class="ds">Female · American · calm</div></div>
+              <span class="btn sm" style="margin-left:auto">Change<svg class="i"><use href="#chev"/></svg></span>
+            </div>
+            <div class="sample"><span class="pb"><svg class="i f" style="width:11px"><use href="#play"/></svg></span><span class="tx">नमस्ते, मैं आपकी कहानी हिन्दी में सुनाऊँगी।</span></div>
+            <div class="pace">
+              <div style="display:flex;justify-content:space-between;font-size:12px"><span class="muted">Hindi pace</span><span><b class="mono">5.7</b> <span class="muted">chars/s</span> <span class="fast">Fast</span></span></div>
+              <div class="track"><span class="knob" style="left:78%"></span></div>
+              <div class="scale"><span>Slow</span><span>Normal</span><span>Fast</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel sum">
+          <div class="flow">
+            <span class="st on"><span class="n">1</span>Transcribe <span class="dim">≈ 20 s</span></span><span class="arr"><svg class="i"><use href="#arrow"/></svg></span>
+            <span class="st"><span class="n">2</span>Review script</span><span class="arr"><svg class="i"><use href="#arrow"/></svg></span>
+            <span class="st"><span class="n">3</span>Dub &amp; sync</span>
+          </div>
+          <div class="credits"><span>This file ≈ <b class="mono" style="color:#e2e8f0">1,200</b> credits</span><span class="cb"><i style="width:62%"></i><i class="use" style="left:62%;width:3%"></i></span><span class="mono">182,400 left</span></div>
+        </div>
+      </div>
+    </div></div>
+
+    <div class="note"><ul>
+      <li><b>পাতাটা তিন তলা</b>, পুরো উচ্চতা জুড়ে: উপরে ফাইল, মাঝে তিনটে সমান কার্ড (Language · Speakers · Voice), নিচে এক সারির সারাংশ। কার্ডগুলো যতটুকু লাগে ততটুকু উঁচু; বাকি উচ্চতা নেয় উপরের ফাইলের অংশ — ফাইল না থাকলে ড্রপ এরিয়া, থাকলে বড় ওয়েভ। খালি কালো জায়গা থাকে না।</li>
+      <li>এখনকার একলাইনের সেটআপ সারিটা তিনটে কার্ডে ভাঙা — প্রতিটায় এক লাইনের কাজের কথা — Language কার্ডে "You get: Hindi dub · WAV 48 kHz, Hindi subtitles · SRT" (যেমন "Translate বা Paste তুমি বেছে নেবে, নিজে থেকে কিছু অনুবাদ হয় না")। ✓ Set দেখায় কোনটা ঠিক আছে।</li>
+      <li>Voice কার্ডে শুধু <b>বাছা ভয়েস</b>: নাম, ▶ হিন্দি লাইনটা শোনার বোতাম, আর 5.7/s চিপটা এখন একটা Slow–Normal–Fast দাগে। পুরো লিস্ট আগের মতোই Change ▾ চাপলে পপওভারে।</li>
+      <li>ফাইল দিলে উপরের অংশে বড় ওয়েভ, প্লেহেড আর সময়ের দাগ; Transcribe ফাইলের সারির ডানদিকে।</li>
+      <li>নিচের সারি: 1 Transcribe → 2 Review → 3 Dub, আর এই ফাইলে আন্দাজে কত ক্রেডিট লাগবে / কত বাকি।</li>
+    </ul></div>
+  </section>
+
+  <section class="card">
+    <h2>তুলনা</h2>
+    <div class="note"><ul>
+      <li><b>Mock A</b> — দেখতে সবচেয়ে "pro" (DaVinci / REAPER-এর মতো); Dub পাতার সাথে মিলে যায়, তাই তিনটে ধাপ এক রকম লাগে। সেটআপ ছোট এক সারিতে থাকে।</li>
+      <li><b>Mock B</b> — নতুন লোকের জন্য সবচেয়ে পরিষ্কার; প্রতিটা সেটিং-এর পাশে এক লাইনের ব্যাখ্যা। কিন্তু টাইমলাইনের মত লাগে না।</li>
+      <li>দুটোতেই ক্রেডিট আর লাউডনেস নতুন তথ্য — ক্রেডিট আগে থেকেই অ্যাপ জানে; লাউডনেস ফাইল পড়ার সময় মাপতে হবে।</li>
+    </ul></div>
+  </section>
+</main>
+
+<script>
+  // Rulers
+  document.querySelectorAll('.ruler').forEach(r => {
+    const secs = +r.dataset.ruler;
+    if (!secs) return;
+    for (let s = 0; s <= secs; s++) {
+      const x = (s / secs) * 100;
+      const t = document.createElement('span');
+      t.className = 'tk' + (s % 10 === 0 ? ' m' : '');
+      t.style.left = x + '%';
+      r.appendChild(t);
+      if (s % 10 === 0 && s < secs) {
+        const l = document.createElement('span');
+        l.className = 'tt mono';
+        l.style.left = x + '%';
+        l.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+        r.appendChild(l);
+      }
+    }
+  });
+  // Waveforms (seeded, speech-like envelope)
+  function rnd(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+  function drawWave(c) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h) return;
+    c.width = w * dpr; c.height = h * dpr;
+    const g = c.getContext('2d'); g.scale(dpr, dpr);
+    const r = rnd(+c.dataset.wave || 3);
+    const color = c.dataset.color || '#22b8cf';
+    const played = +(c.dataset.played || 0);
+    const mid = h / 2;
+    let env = 0.5;
+    for (let x = 0; x < w; x++) {
+      if (x % 6 === 0) env = Math.max(0.05, Math.min(1, env + (r() - 0.5) * 0.5));
+      const gap = (Math.sin(x / 37) + Math.sin(x / 91)) < -1.5 ? 0.06 : 1;
+      const a = env * gap * (0.35 + r() * 0.65) * (h / 2 - 2);
+      g.fillStyle = played && x / w < played ? '#67e8f9' : color;
+      g.globalAlpha = 0.9;
+      g.fillRect(x, mid - a, 1, a * 2);
+    }
+    g.globalAlpha = 0.25; g.fillStyle = '#94a3b8'; g.fillRect(0, mid, w, 1);
+  }
+  const all = () => document.querySelectorAll('canvas[data-wave]').forEach(drawWave);
+  all(); window.addEventListener('resize', all);
+</script>
+</body>
+</html>

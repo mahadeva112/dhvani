@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownToLine, AudioLines, Check, Merge, Trash2, Lock, Music, ChevronsLeft, ChevronsRight, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Pause, Play, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding } from 'lucide-react';
+import { ArrowDownToLine, AudioLines, Check, Merge, Trash2, Lock, Music, ChevronsLeft, ChevronsRight, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Pause, Play, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard } from 'lucide-react';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel } from './TitlesPanel';
 import { FramePanel, FramedPicture } from './FramePanel';
+import { MediaBin } from './MediaBin';
+import { ClipPanel } from './ClipPanel';
+import { SourceViewer, type SourceMarks } from './SourceViewer';
 import { cropSize, type VideoFrame } from '../services/videoFrame';
 import { TEXT_TITLES, newTitleItem, type TextItem } from '../services/textOverlay';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
 import { useLiveTime } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
 import type { ExtraLane, LaneClock } from './SyncEditTimeline';
-import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, MIN_TRIM_SECONDS, thumbTimes, type CaptionZone, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, MIN_TRIM_SECONDS, thumbTimes, insertTrack, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
 import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonCheck } from './PersonLane';
 import type { PersonCut } from './CaptionLook';
@@ -226,7 +229,7 @@ const useCaptionAt = (captions: EditedSubtitle[], clock: ReviewClock) => {
 /** A caption being dragged on its lane. */
 type CaptionDrag = { index: number; zone: CaptionZone; t0: number; x0: number; moved: boolean; snapWithin: number };
 
-type PanelId = 'mix' | 'captions' | 'style' | 'text' | 'titles' | 'frame';
+type PanelId = 'media' | 'clip' | 'mix' | 'captions' | 'style' | 'text' | 'titles';
 /** The inspector beside the rail takes what the picture leaves, between these. */
 const INSPECTOR_MIN = 384;
 const INSPECTOR_MAX = 720;
@@ -293,9 +296,12 @@ export const VideoEditWindow: React.FC<{
   /** Text over the picture (the Text tab), in time order. */
   texts: TextItem[];
   onTextsChange: (texts: TextItem[]) => void;
-  /** The MP4's shape and where its window sits (the Frame tab). */
+  /** The MP4's shape and where its window sits (the Frame dropdown on the picture). */
   frame: VideoFrame;
   onFrameChange: (frame: VideoFrame) => void;
+  /** The Media bin: files brought in to drag onto the timeline. */
+  media?: MediaItem[];
+  onMediaChange?: (items: MediaItem[]) => void;
   /** The export buttons, given what an export needs from here. */
   renderExport?: (info: { trim: VideoTrim | null; length: number; insertLimit: number; videoSize: { width: number; height: number } | null; captions: EditedSubtitle[] }) => React.ReactNode;
   onClose: () => void;
@@ -335,8 +341,42 @@ export const VideoEditWindow: React.FC<{
   onTextsChange,
   frame,
   onFrameChange,
+  media = [],
+  onMediaChange,
   onClose,
 }) => {
+  /** The Frame dropdown under the shape chip on the picture. */
+  const [frameOpen, setFrameOpen] = useState(false);
+  /** The Media bin's file shown in the Source viewer, whether the viewer shows it, and each file's In and Out. */
+  const [source, setSource] = useState<MediaItem | null>(null);
+  const [viewer, setViewer] = useState<'program' | 'source'>('program');
+  const [sourceMarks, setSourceMarks] = useState<Record<string, SourceMarks>>({});
+  const sourceShown = viewer === 'source' && source !== null;
+  const frameChipRef = useRef<HTMLButtonElement>(null);
+  const framePopRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!frameOpen) return;
+    const away = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (framePopRef.current?.contains(target) || frameChipRef.current?.contains(target)) return;
+      // The keyframe diamonds on V1 open it: a press on one keeps it open.
+      if ((target as HTMLElement).closest?.('[data-frame-key]')) return;
+      setFrameOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setFrameOpen(false);
+      frameChipRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', away, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [frameOpen]);
   /** The text picked in the Text tab, and the texts as a drag (on the lane or the picture) has them while it lasts. */
   const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
   const [textDraft, setTextDraft] = useState<TextItem[] | null>(null);
@@ -504,7 +544,59 @@ export const VideoEditWindow: React.FC<{
   /** The video's own length once read, else the dub's: what the trim is kept inside. */
   const length = duration || total;
   const insertLimit = Math.min(length, total || length);
-  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView);
+  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setPanel('clip'));
+  /*
+   * Resolve's keys for the video clips, never while typing: Ctrl + B cuts,
+   * Ctrl + T dissolves, Shift + R freezes, Ctrl + R puts the picked clip back
+   * to 100 %, J / K / L go back, stop and play, ↑ / ↓ go to the previous or
+   * next video cut, Delete (Shift: ripple) removes the picked clip while the
+   * Clip page shows it. L inside the timeline stays its own (lock a line).
+   */
+  const clipKeys = useRef({ lane: insertLane, panel: 'captions' as PanelId, isPlaying: clock.isPlaying, toggle: onTogglePlay, seek: onSeek, at: () => clock.currentTime, sourceShown: false, flipViewer: () => {} });
+  clipKeys.current = {
+    lane: insertLane,
+    panel: clipKeys.current.panel,
+    isPlaying: clock.isPlaying,
+    toggle: onTogglePlay,
+    seek: onSeek,
+    at: () => clock.getLiveTime?.() ?? clock.currentTime,
+    sourceShown,
+    flipViewer: () => source && setViewer((v) => (v === 'source' ? 'program' : 'source')),
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-label="Video edit"])')) return;
+      const { lane, panel: page, isPlaying, toggle, seek, at, sourceShown: inSource, flipViewer } = clipKeys.current;
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      const inTimeline = Boolean(t?.closest?.('section[aria-label="Timeline"]'));
+      let done = true;
+      if (mod && !e.shiftKey && !e.altKey && k === 'b') lane.cutAtPlayhead();
+      else if (mod && !e.shiftKey && !e.altKey && k === 't') lane.dissolveAtPlayhead();
+      else if (mod && !e.shiftKey && !e.altKey && k === 'r') {
+        if (lane.picked && !lane.picked.freeze) lane.setSpeed(lane.picked.id, 1);
+      } else if (!mod && !e.altKey && e.shiftKey && k === 'r') lane.freezeAtPlayhead();
+      else if (mod || e.altKey) done = false;
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && page === 'clip' && lane.picked) done = lane.deletePicked(e.shiftKey);
+      else if (e.shiftKey) done = false;
+      else if (k === 'q' && !inTimeline) flipViewer();
+      else if (inSource) done = false;
+      else if (k === 'k') {
+        if (isPlaying) toggle();
+      } else if (k === 'l' && !inTimeline) {
+        if (!isPlaying) toggle();
+      } else if (k === 'j') seek(Math.max(0, at() - 5));
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') done = lane.stepCut(e.key === 'ArrowDown' ? 1 : -1);
+      else done = false;
+      if (!done) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
   /** The trim as a drag on its handles has it, while it lasts. */
   const [trimDraft, setTrimDraft] = useState<VideoTrim | null>(null);
   const trimNow = clampTrim(trimDraft ?? trim, length);
@@ -523,6 +615,7 @@ export const VideoEditWindow: React.FC<{
   const editorListRef = useRef<HTMLDivElement | null>(null);
   /** The panel beside the rail. */
   const [panel, setPanel] = useState<PanelId>('captions');
+  clipKeys.current.panel = panel;
   const [aspect, setAspect] = useState<number | null>(null);
   // The row of the inspector and the Program: the picture takes the width its height allows, the inspector the rest.
   const topRowRef = useRef<HTMLDivElement>(null);
@@ -685,8 +778,9 @@ export const VideoEditWindow: React.FC<{
                 type="button"
                 onClick={() => {
                   actions.current.onSeek(k.t);
-                  setPanel('frame');
+                  setFrameOpen(true);
                 }}
+                data-frame-key=""
                 title={`Frame keyframe at ${formatCaptionTime(k.t)}: click to go there`}
                 className="absolute bottom-1 z-10 w-2.5 h-2.5 -ml-[5px] rotate-45 bg-amber-400 border border-amber-900 cursor-default"
                 style={{ left: `${pct(k.t)}%` }}
@@ -964,12 +1058,13 @@ export const VideoEditWindow: React.FC<{
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
+    { id: 'media', label: 'Media', icon: FolderOpen, hint: 'Videos and sound brought in: drag one onto the timeline' },
+    { id: 'clip', label: 'Clip', icon: Clapperboard, hint: 'The clip picked on V2 and up: size, place, crop, opacity, speed, fades and dissolve' },
     { id: 'captions', label: 'Captions', icon: Subtitles, hint: 'Fine-tune a caption, or retype, retime, split and merge them all' },
     { id: 'style', label: 'Style', icon: Palette, hint: 'How the captions look and move, in the preview and the MP4' },
     { id: 'text', label: 'Text', icon: Type, hint: 'Words of your own over the picture: effects, and how each comes in, moves and goes' },
     { id: 'titles', label: 'Titles', icon: LayoutTemplate, hint: 'Ready-made titles, names and labels: click one to add it at the playhead' },
     { id: 'mix', label: 'Mix', icon: SlidersHorizontal, hint: 'How the MP4 mixes the dub, the music and the video’s own sound' },
-    { id: 'frame', label: 'Frame', icon: Crop, hint: 'The MP4’s shape (9:16, 1:1, 4:5), where the window sits, keyframes' },
   ];
   const tab = tabs.find((t) => t.id === panel) ?? tabs[0];
   // The caption picked; else the one being said; else the next one after the playhead (or the last).
@@ -1115,11 +1210,31 @@ export const VideoEditWindow: React.FC<{
                 <span className="text-[11px] text-slate-500 truncate">{tab.hint}</span>
               </div>
               {/* The captions tab scrolls as a whole inside the inspector: the card, then the list. */}
-              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${panel === 'captions' || panel === 'frame' ? 'overflow-y-auto custom-scrollbar' : 'overflow-hidden'}`}>
-                {panel === 'frame' ? (
-                  <div className="rounded-xl border border-edge bg-[#14151a] overflow-hidden">
-                    <FramePanel frame={frame} onChange={onFrameChange} videoSize={videoSize} playhead={clock.currentTime} total={total} still={stillNow} onSeek={onSeek} />
-                  </div>
+              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${panel === 'captions' || panel === 'clip' ? 'overflow-y-auto custom-scrollbar' : 'overflow-hidden'}`}>
+                {panel === 'clip' ? (
+                  <ClipPanel
+                    clip={insertLane.picked}
+                    clips={inserts}
+                    limit={insertLimit}
+                    playhead={clock.currentTime}
+                    onChange={insertLane.updateClip}
+                    onSpeed={(speed) => insertLane.picked && insertLane.setSpeed(insertLane.picked.id, speed)}
+                    onFreeze={insertLane.freezeAtPlayhead}
+                    onSeek={onSeek}
+                  />
+                ) : panel === 'media' ? (
+                  <MediaBin
+                    items={media}
+                    onChange={(items) => onMediaChange?.(items)}
+                    inserts={inserts}
+                    source={{ name: video.name, duration: duration || total, thumb: thumbs[Math.min(1, thumbs.length - 1)]?.src ?? null, size: videoSize }}
+                    onAddVideo={(file) => void insertLane.importFiles([file], clock.currentTime)}
+                    onOpen={(item) => {
+                      setSource(item);
+                      setViewer('source');
+                      setFrameOpen(false);
+                    }}
+                  />
                 ) : panel === 'mix' ? (
                   <MixPanel mix={mix} onChange={onMixChange} tracks={audioTracks} />
                 ) : panel === 'text' ? (
@@ -1334,14 +1449,17 @@ export const VideoEditWindow: React.FC<{
                 onDoubleClick={(e) => e.stopPropagation()}
               >
                 <button
+                  ref={frameChipRef}
                   type="button"
-                  aria-pressed={panel === 'frame'}
-                  onClick={() => setPanel('frame')}
+                  aria-haspopup="dialog"
+                  aria-expanded={frameOpen}
+                  onClick={() => setFrameOpen((v) => !v)}
                   title="Frame: the MP4's shape (9:16, 1:1, 4:5), where the window sits, keyframes"
-                  className={`${chip} gap-1 px-2 ${panel === 'frame' || framed ? 'text-violet-100 bg-violet-500/25' : ''}`}
+                  className={`${chip} gap-1 pl-2 pr-1 ${frameOpen || framed ? 'text-violet-100 bg-violet-500/25' : ''}`}
                 >
                   <Crop className="w-3.5 h-3.5" />
                   <span className="font-mono">{shape}</span>
+                  <ChevronDown className={`w-3 h-3 opacity-70 transition-transform ${frameOpen ? 'rotate-180' : ''}`} />
                 </button>
                 <span aria-hidden="true" className="w-px h-4 bg-white/15 mx-0.5" />
                 <span className="flex items-center" title="Scroll on the picture to zoom · drag to move it · double-click or Shift + Z to fit">
@@ -1391,6 +1509,50 @@ export const VideoEditWindow: React.FC<{
                   <Maximize className="w-3.5 h-3.5" />
                 </button>
               </div>
+              {sourceShown && source && (
+                <div className="absolute inset-0 z-[25]">
+                  <SourceViewer
+                    file={source.file}
+                    marks={sourceMarks[source.id] ?? { in: 0, out: null }}
+                    onMarks={(marks) => setSourceMarks((all) => ({ ...all, [source.id]: marks }))}
+                    track={insertLane.picked ? insertTrack(insertLane.picked) : 2}
+                    busy={insertLane.status === 'Reading video and audio…'}
+                    onPlace={(mode, from, to) => void insertLane.placeFromSource(source.file, from, to, mode)}
+                  />
+                </div>
+              )}
+              {source && (
+                // Source | Program, as Resolve's single viewer: Q flips between them.
+                <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 p-1 rounded-lg bg-black/70 backdrop-blur-sm border border-white/10 text-[11px]" role="group" aria-label="Viewer">
+                  {(['source', 'program'] as const).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      aria-pressed={viewer === v}
+                      onClick={() => setViewer(v)}
+                      title={v === 'source' ? `Source: ${source.file.name} from the Media bin, to mark In and Out (Q)` : 'Program: the video as the MP4 will show it (Q)'}
+                      className={`h-6 px-2.5 rounded-md cursor-default ${viewer === v ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      {v === 'source' ? 'Source' : 'Program'}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => { setSource(null); setViewer('program'); }} aria-label="Close the Source viewer" title="Close the Source viewer" className="h-6 w-6 rounded-md grid place-items-center text-slate-400 hover:text-white cursor-default">
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+              {frameOpen && !sourceShown && (
+                // The Frame, dropped down from the shape chip over the picture; it scrolls when the picture is short.
+                <div
+                  ref={framePopRef}
+                  role="dialog"
+                  aria-label="Frame"
+                  className="absolute top-11 right-2.5 z-30 w-[400px] max-w-[calc(100%-1.25rem)] max-h-[calc(100%-3.5rem)] overflow-y-auto custom-scrollbar rounded-xl border border-white/10 bg-[#14151a]/95 backdrop-blur-md shadow-2xl shadow-black/70"
+                  onDoubleClick={(e) => e.stopPropagation()}
+                >
+                  <FramePanel frame={frame} onChange={onFrameChange} videoSize={videoSize} playhead={clock.currentTime} total={total} still={stillNow} onSeek={onSeek} />
+                </div>
+              )}
             </section>
           </div>
 

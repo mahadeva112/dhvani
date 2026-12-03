@@ -174,6 +174,46 @@ test('video clips go on V2 and up from their in points, their sound under the du
   assert.match(out, /lane="-3" name="Original \(guide\)"/, 'the guide stays the last track');
 });
 
+test("a video clip's speed, crop, place, turn and opacity go in FCPXML's units and the DTD's order", () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const shot = { duration: 30, start: 0, hasVideo: true, hasAudio: false, width: 1920, height: 1080, rate: '25' };
+  const shotFile = path.join(dir, 'Talk - insert 1 - shot.mp4');
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 20, sampleRate: 48000, channels: 1, lines: [] }],
+    inserts: [
+      {
+        file: shotFile, info: shot, track: 2, start: 2, from: 4, length: 3, enabled: true,
+        speed: 1.5, opacity: 0.8, transform: { zoom: 0.4, x: 0.25, y: 0.25, rotation: 10 }, crop: { left: 0.1, right: 0, top: 0.2, bottom: 0 },
+      },
+      { file: shotFile, info: shot, track: 3, start: 10, from: 6, length: 2, enabled: true, freeze: true },
+      { file: shotFile, info: shot, track: 2, start: 14, from: 0, length: 1, enabled: true, speed: 1, opacity: 1, transform: { zoom: 1, x: 0, y: 0, rotation: 0 }, crop: { left: 0, right: 0, top: 0, bottom: 0 } },
+    ],
+  });
+  const lines = (from, to) => out.slice(out.indexOf(from), out.indexOf(to, out.indexOf(from)) + to.length).split('\n').map((l) => l.trim());
+  // From the in point (file time = clip time there), 3 s later on the timeline it is 4.5 s into the file.
+  assert.deepEqual(lines('<asset-clip ref="s1" lane="1"', '</asset-clip>'), [
+    '<asset-clip ref="s1" lane="1" name="Talk - insert 1 - shot.mp4" offset="90050/25s" start="100/25s" duration="75/25s">',
+    '<timeMap>',
+    '<timept time="100/25s" value="100/25s" interp="linear"/>',
+    '<timept time="175/25s" value="21250/2500s" interp="linear"/>',
+    '</timeMap>',
+    // Crop: shares of the fitted picture as a percentage of the frame height (192 px of 1080, 216 of 1080).
+    '<adjust-crop mode="trim">',
+    '<trim-rect left="17.7778" top="20" right="0" bottom="0"/>',
+    '</adjust-crop>',
+    // Position: 0.25 of 1920 = 480 px = 44.44 % of 1080, and 25 % down = -25 (FCPXML's y goes up); turned anticlockwise -10.
+    '<adjust-transform position="44.4444 -25" scale="0.4 0.4" rotation="-10"/>',
+    '<adjust-blend amount="0.8"/>',
+    '</asset-clip>',
+  ]);
+  // A freeze holds the in point's frame.
+  assert.match(out, /<asset-clip ref="s1" lane="2"[^>]*start="150\/25s" duration="50\/25s">\s*<timeMap>\s*<timept time="150\/25s" value="150\/25s" interp="linear"\/>\s*<timept time="200\/25s" value="150\/25s" interp="linear"\/>\s*<\/timeMap>\s*<\/asset-clip>/);
+  // Settings left at their defaults write nothing.
+  assert.match(out, /<asset-clip ref="s1" lane="1" name="Talk - insert 1 - shot.mp4" offset="90350\/25s" start="0s" duration="25\/25s"\/>/);
+});
+
 test('a bad start timecode is refused, not guessed', () => {
   assert.throws(() => buildFcpxml({ title: 'x', fps: '25', startTimecode: 'soon', tracks: [] }), /not a timecode/);
 });

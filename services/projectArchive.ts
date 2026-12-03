@@ -170,6 +170,7 @@ export const lightJob = async (job: BatchJob, bankId = newBankId()): Promise<Bat
     syncAudioFiles: null,
     videoInserts: null,
     videoTracks: null,
+    videoMedia: null,
     syncEdits: edits && hasEdits(withoutAudioClips(edits)) ? withoutAudioClips(edits) : null,
     ...(compact && { syncBank: compact.bank, syncBankBlob: compact.bankBlob, syncTakes: compact.takes }),
   };

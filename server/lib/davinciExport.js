@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pathToFileURL } from 'node:url';
+import { clipLook, layerPlacement } from './clipPlacement.js';
 
 /**
  * Export for DaVinci Resolve: a folder Resolve's free version imports with no
@@ -150,6 +151,54 @@ export const parseMediaInfo = (text) => {
   };
 };
 
+/** An FCPXML time for a frame count that may have a fraction (a sped-up clip's source end): to a hundredth of a frame. */
+export const fcpTimeFraction = (frames, fps) => {
+  if (Math.abs(frames - Math.round(frames)) < 1e-6) return fcpTime(Math.round(frames), fps);
+  const { num, den } = rateOf(fps);
+  return `${Math.round(frames * 100) * num}/${den * 100}s`;
+};
+
+const dec = (n) => String(Math.round(n * 10000) / 10000);
+
+/**
+ * A V2+ clip's settings as FCPXML asks for them, in the DTD's order (timeMap,
+ * adjust-crop, adjust-transform, adjust-blend); none for a clip that uses none.
+ * `from` and `len` are its in point (in its asset's time) and its length on
+ * the timeline, in timeline frames; `picture` the timeline's frame.
+ *
+ * - Speed: a linear timeMap from the in point (clip time = file time there)
+ *   to the clip's end, where the file is `len × speed` further on. A freeze
+ *   holds the in point's value for the whole clip.
+ * - Crop: trim mode, each side a percentage of the frame height (Apple's
+ *   unit), measured on the clip fitted into the timeline's frame.
+ * - Position: also a percentage of the frame height, from the middle, y up;
+ *   Dhvani's x, y are shares of the frame's width and height, y down.
+ *   Rotation: degrees counter-clockwise (Dhvani's turn clockwise). Scale:
+ *   the zoom, after Resolve fits the clip in the frame as Dhvani does.
+ * - Opacity: adjust-blend's amount, 0–1.
+ */
+export const clipAdjustments = (clip, { from, len, picture, t }) => {
+  const look = clipLook(clip);
+  const out = [];
+  const speed = clip.freeze ? 0 : Math.min(4, Math.max(0.25, Number(clip.speed) || 1));
+  if (clip.freeze || Math.abs(speed - 1) > 0.0005) {
+    out.push('<timeMap>', `  <timept time="${t(from)}" value="${t(from)}" interp="linear"/>`, `  <timept time="${t(from + len)}" value="${t(from + len * speed)}" interp="linear"/>`, '</timeMap>');
+  }
+  const { left, right, top, bottom } = look.crop;
+  if (left > 0 || right > 0 || top > 0 || bottom > 0) {
+    const size = clip.info?.width > 0 && clip.info?.height > 0 ? { width: clip.info.width, height: clip.info.height } : picture;
+    const { w, h } = layerPlacement(look, size, picture);
+    const pct = (share, side) => dec(((share * side) / picture.height) * 100);
+    out.push('<adjust-crop mode="trim">', `  <trim-rect left="${pct(left, w)}" top="${pct(top, h)}" right="${pct(right, w)}" bottom="${pct(bottom, h)}"/>`, '</adjust-crop>');
+  }
+  const { zoom, x, y, rotation } = look.transform;
+  if (Math.abs(zoom - 1) > 0.00005 || x !== 0 || y !== 0 || rotation !== 0) {
+    out.push(`<adjust-transform position="${dec(((x * picture.width) / picture.height) * 100)} ${dec(-y * 100)}" scale="${dec(zoom)} ${dec(zoom)}" rotation="${dec(-rotation)}"/>`);
+  }
+  if (look.opacity < 1) out.push(`<adjust-blend amount="${dec(look.opacity)}"/>`);
+  return out;
+};
+
 /**
  * The FCPXML timeline. `tracks`: { name, file (absolute path), duration
  * (seconds), sampleRate, channels, lines: [{ start, end, name, note? }] }, in
@@ -272,9 +321,11 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     const at = near(clip.start);
     const { el, local } = anchor(at);
     const off = clip.enabled === false ? ' enabled="0"' : '';
-    el.children.push(
-      `<asset-clip ref="${clip.ref}" lane="${Math.max(1, clip.track - 1)}" name="${xml(path.basename(clip.file))}" offset="${t(local)}" start="${t((clip.info.start || 0) + near(clip.from))}" duration="${t(Math.max(1, near(clip.length)))}"${off}/>`
-    );
+    const from = (clip.info.start || 0) + near(clip.from);
+    const len = Math.max(1, near(clip.length));
+    const attrs = `ref="${clip.ref}" lane="${Math.max(1, clip.track - 1)}" name="${xml(path.basename(clip.file))}" offset="${t(local)}" start="${t(from)}" duration="${t(len)}"${off}`;
+    const looks = clipAdjustments(clip, { from, len, picture, t: (f) => fcpTimeFraction(f, fps) });
+    el.children.push(looks.length === 0 ? `<asset-clip ${attrs}/>` : [`<asset-clip ${attrs}>`, ...looks.map((l) => `  ${l}`), '</asset-clip>'].join('\n'));
   }
   // Their sound where Dhvani plays it, on tracks under the dub's, at its level; muted parts are there, turned off.
   const soundLanes = sounds.reduce((most, part) => Math.max(most, part.lane + 1), 0);

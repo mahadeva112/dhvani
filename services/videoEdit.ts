@@ -22,7 +22,86 @@ export interface VideoInsert {
   from?: number;
   /** How long it plays; unset plays to the end of the file. */
   length?: number;
+  /** Where its picture sits (Clip page): zoom, position, rotation; unset fits the frame. */
+  transform?: Partial<ClipTransform> | null;
+  /** Its picture's edges cut off (Clip page); unset keeps it all. */
+  crop?: Partial<ClipCrop> | null;
+  /** 0–1; unset is 1. */
+  opacity?: number;
+  /** Plays its file this many times as fast (0.25–4); unset is 1. Its sound goes the same speed. */
+  speed?: number;
+  /** Holds the frame at `from` for the whole clip (a freeze frame); its sound is silent. */
+  freeze?: boolean;
+  /** Seconds it fades in from nothing and out to nothing, over the tracks under it. */
+  fadeIn?: number;
+  fadeOut?: number;
+  /** A cross dissolve from the clip just before it on its track (when they touch), seconds, centred on the cut. */
+  dissolve?: number;
 }
+
+/**
+ * A clip's picture in the frame (the MP4's frame, after Frame): fitted inside
+ * it first, then scaled by `zoom` and turned `rotation` degrees (clockwise)
+ * about its middle, and moved by `x` and `y` in shares of the frame's width
+ * and height (0 = the middle; 0.5 = half the frame right or down).
+ */
+export interface ClipTransform {
+  zoom: number;
+  x: number;
+  y: number;
+  rotation: number;
+}
+/** Shares of the clip's own picture cut off each side, 0–0.45. */
+export interface ClipCrop {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+export const DEFAULT_TRANSFORM: ClipTransform = { zoom: 1, x: 0, y: 0, rotation: 0 };
+export const DEFAULT_CROP: ClipCrop = { left: 0, right: 0, top: 0, bottom: 0 };
+export const MIN_SPEED = 0.25;
+export const MAX_SPEED = 4;
+/** How long a new freeze frame lasts, seconds. */
+export const FREEZE_SECONDS = 2;
+/** A new cross dissolve's length, seconds. */
+export const DISSOLVE_SECONDS = 1;
+
+const finite = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+const within = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+export const clipTransform = (clip: Pick<VideoInsert, 'transform'>): ClipTransform => ({
+  zoom: within(finite(clip.transform?.zoom, 1), 0.05, 8),
+  x: within(finite(clip.transform?.x, 0), -2, 2),
+  y: within(finite(clip.transform?.y, 0), -2, 2),
+  rotation: within(finite(clip.transform?.rotation, 0), -360, 360),
+});
+export const clipCrop = (clip: Pick<VideoInsert, 'crop'>): ClipCrop => {
+  const side = (v: unknown) => within(finite(v, 0), 0, 0.45);
+  return { left: side(clip.crop?.left), right: side(clip.crop?.right), top: side(clip.crop?.top), bottom: side(clip.crop?.bottom) };
+};
+export const clipOpacity = (clip: Pick<VideoInsert, 'opacity'>) => within(finite(clip.opacity, 1), 0, 1);
+/** How fast its file plays: a freeze frame doesn't play. */
+export const insertSpeed = (clip: Pick<VideoInsert, 'speed' | 'freeze'>) => (clip.freeze ? 1 : within(finite(clip.speed, 1), MIN_SPEED, MAX_SPEED));
+
+/**
+ * A file in Video edit's Media bin: brought in once, then dragged onto the
+ * timeline (or put at the playhead) as often as wanted. The bin only holds
+ * it; what plays is the clip placed from it.
+ */
+export interface MediaItem {
+  id: string;
+  file: File;
+  kind: 'video' | 'audio';
+  /** The whole file's length, seconds. */
+  duration: number;
+  /** A small JPEG still for a video, as a data URL. */
+  thumb?: string | null;
+  width?: number;
+  height?: number;
+}
+
+/** The same file whether it came back from the project store or not: name, size and date. */
+export const mediaKey = (file: { name: string; size: number; lastModified?: number }) => `${file.name}|${file.size}|${file.lastModified ?? 0}`;
 
 /** Video tracks above V1: how many lanes Video edit shows, and which are turned off. */
 export interface VideoTracks {
@@ -30,6 +109,10 @@ export interface VideoTracks {
   count?: number;
   /** Track numbers (2, 3, …) whose picture is turned off: not shown, not in the MP4, off in Resolve. */
   hidden?: number[];
+  /** Track numbers that are locked: nothing on them moves, trims or cuts. */
+  locked?: number[];
+  /** Names given to tracks, by number (V1 is 1). */
+  names?: Record<number, string>;
 }
 
 /** The shortest a clip can be trimmed to, seconds. */
@@ -38,7 +121,12 @@ export const MIN_INSERT_SECONDS = 0.1;
 export const insertTrack = (clip: VideoInsert): number => Math.max(2, Math.round(clip.track ?? 2));
 export const insertFrom = (clip: VideoInsert): number => Math.max(0, clip.from ?? 0);
 export const insertLength = (clip: VideoInsert): number =>
-  Math.max(0, Math.min(clip.length ?? Infinity, clip.duration - insertFrom(clip)));
+  clip.freeze
+    ? Math.max(0, clip.length ?? FREEZE_SECONDS)
+    : Math.max(0, Math.min(clip.length ?? Infinity, (clip.duration - insertFrom(clip)) / insertSpeed(clip)));
+/** The file's time shown at timeline time `t` while the clip plays. */
+export const insertFileTime = (clip: VideoInsert, t: number): number =>
+  clip.freeze ? insertFrom(clip) : insertFrom(clip) + (t - clip.start) * insertSpeed(clip);
 
 export const videoInsertEnd = (clip: VideoInsert, limit: number): number =>
   Math.min(limit, ms(clip.start + insertLength(clip)));
@@ -94,12 +182,13 @@ export const trimVideoInsert = (clip: VideoInsert, edge: 'start' | 'end', at: nu
   const end = clip.start + insertLength(clip);
   const track = insertTrack(clip);
   const others = clips.filter((other) => other.id !== clip.id && insertTrack(other) === track);
+  const speed = insertSpeed(clip);
   if (edge === 'start') {
-    const floor = Math.max(0, clip.start - from, ...others.filter((o) => videoInsertEnd(o, limit) <= clip.start + 0.0005).map((o) => videoInsertEnd(o, limit)));
+    const floor = Math.max(0, clip.freeze ? 0 : clip.start - from / speed, ...others.filter((o) => videoInsertEnd(o, limit) <= clip.start + 0.0005).map((o) => videoInsertEnd(o, limit)));
     const start = ms(Math.min(end - MIN_INSERT_SECONDS, Math.max(floor, at)));
-    return { ...clip, start, from: ms(from + start - clip.start), length: ms(end - start) };
+    return { ...clip, start, from: clip.freeze ? from : ms(from + (start - clip.start) * speed), length: ms(end - start) };
   }
-  const ceiling = Math.min(clip.start + clip.duration - from, limit, ...others.filter((o) => o.start >= clip.start + 0.0005).map((o) => o.start));
+  const ceiling = Math.min(clip.freeze ? Infinity : clip.start + (clip.duration - from) / speed, limit, ...others.filter((o) => o.start >= clip.start + 0.0005).map((o) => o.start));
   const stop = ms(Math.max(clip.start + MIN_INSERT_SECONDS, Math.min(ceiling, at)));
   return { ...clip, length: ms(stop - clip.start) };
 };
@@ -110,8 +199,316 @@ export const splitVideoInsert = (clip: VideoInsert, at: number, limit: number, i
   if (!(at > clip.start + MIN_INSERT_SECONDS / 2 && at < end - MIN_INSERT_SECONDS / 2)) return null;
   const from = insertFrom(clip);
   const left = { ...clip, from, length: ms(at - clip.start) };
-  const right = { ...clip, id, start: ms(at), from: ms(from + at - clip.start), length: ms(clip.start + insertLength(clip) - at) };
-  return [left, right];
+  const right = { ...clip, id, start: ms(at), from: clip.freeze ? from : ms(from + (at - clip.start) * insertSpeed(clip)), length: ms(clip.start + insertLength(clip) - at), dissolve: undefined, fadeIn: undefined };
+  return [{ ...left, fadeOut: undefined }, right];
+};
+
+/** The clip on `clip`'s track ending where it starts (within a frame or so), if any. */
+export const clipBefore = (clip: VideoInsert, clips: VideoInsert[], limit: number): VideoInsert | undefined =>
+  clips.find((other) => other.id !== clip.id && insertTrack(other) === insertTrack(clip) && Math.abs(videoInsertEnd(other, limit) - clip.start) < 0.02);
+/** The clip on `clip`'s track starting where it ends, if any. */
+export const clipAfter = (clip: VideoInsert, clips: VideoInsert[], limit: number): VideoInsert | undefined =>
+  clips.find((other) => other.id !== clip.id && insertTrack(other) === insertTrack(clip) && Math.abs(other.start - videoInsertEnd(clip, limit)) < 0.02);
+
+/** Its speed changed, keeping its start and in point: the length follows, up to the next clip on its track. */
+export const setInsertSpeed = (clip: VideoInsert, speed: number, clips: VideoInsert[], limit: number): VideoInsert => {
+  const next = within(speed, MIN_SPEED, MAX_SPEED);
+  const fileSpan = insertLength(clip) * insertSpeed(clip);
+  const want = Math.min(fileSpan, clip.duration - insertFrom(clip)) / next;
+  const stop = Math.min(limit, ...clips.filter((o) => o.id !== clip.id && insertTrack(o) === insertTrack(clip) && o.start >= clip.start + 0.0005).map((o) => o.start));
+  return { ...clip, speed: Math.abs(next - 1) < 0.001 ? undefined : next, length: ms(Math.max(MIN_INSERT_SECONDS, Math.min(want, stop - clip.start))) };
+};
+
+/**
+ * A freeze frame at `at` inside a clip: the clip is cut there, a still of the
+ * frame at `at` goes in for FREEZE_SECONDS, and the rest of the clip and
+ * everything after it on that track move later to make room. Null when `at`
+ * isn't inside a clip that plays.
+ */
+export const freezeAt = (clip: VideoInsert, at: number, clips: VideoInsert[], limit: number, ids: [string, string]): VideoInsert[] | null => {
+  if (clip.freeze) return null;
+  const end = videoInsertEnd(clip, limit);
+  if (!(at >= clip.start && at < end)) return null;
+  const halves = splitVideoInsert(clip, at, limit, ids[1]);
+  const still: VideoInsert = {
+    id: ids[0],
+    file: clip.file,
+    duration: clip.duration,
+    start: ms(at),
+    track: clip.track,
+    from: ms(insertFileTime(clip, at)),
+    length: FREEZE_SECONDS,
+    freeze: true,
+    transform: clip.transform,
+    crop: clip.crop,
+    opacity: clip.opacity,
+  };
+  const track = insertTrack(clip);
+  const later = (o: VideoInsert) => o.id !== clip.id && insertTrack(o) === track && o.start >= at - 0.0005;
+  const rest = halves ? { ...halves[1], start: ms(at + FREEZE_SECONDS) } : { ...clip, start: ms(at + FREEZE_SECONDS), dissolve: undefined, fadeIn: undefined };
+  return clips.flatMap((o) => (o.id === clip.id ? (halves ? [halves[0], still, rest] : [still, rest]) : later(o) ? [{ ...o, start: ms(o.start + FREEZE_SECONDS) }] : [o]));
+};
+
+/** How far a clip's file reaches past its in point, as timeline seconds at its speed (a freeze frame lasts as long as wanted). */
+const fileRoom = (clip: VideoInsert) => (clip.freeze ? Infinity : (clip.duration - insertFrom(clip)) / insertSpeed(clip));
+const sameTrackLater = (clip: VideoInsert, clips: VideoInsert[]) =>
+  clips.filter((o) => o.id !== clip.id && insertTrack(o) === insertTrack(clip) && o.start >= clip.start + 0.0005);
+
+/**
+ * Slip: the clip stays where it is on the timeline; the part of its file it
+ * plays moves by `dt` timeline seconds (dragging right shows earlier frames).
+ */
+export const slipVideoInsert = (clip: VideoInsert, dt: number): VideoInsert => {
+  const speed = insertSpeed(clip);
+  const playsFor = clip.freeze ? 0.04 : insertLength(clip) * speed;
+  const from = within(insertFrom(clip) - dt * speed, 0, Math.max(0, clip.duration - playsFor));
+  return { ...clip, from: ms(from) };
+};
+
+/**
+ * Slide: the clip moves by `dt` with its in point kept; the clip touching it
+ * before gets longer or shorter to meet it, and the one touching it after
+ * starts later or earlier into its file. Where nothing touches a side, it
+ * stops at the next clip on its track there.
+ */
+export const slideVideoInsert = (clip: VideoInsert, dt: number, clips: VideoInsert[], limit: number): VideoInsert[] => {
+  const prev = clipBefore(clip, clips, limit);
+  const next = clipAfter(clip, clips, limit);
+  const track = insertTrack(clip);
+  const length = insertLength(clip);
+  let lo = -clip.start;
+  let hi = limit - (clip.start + length);
+  if (prev) {
+    const prevLength = insertLength(prev);
+    lo = Math.max(lo, MIN_INSERT_SECONDS - prevLength);
+    hi = Math.min(hi, fileRoom(prev) - prevLength);
+  } else {
+    const earlier = clips.filter((o) => o.id !== clip.id && insertTrack(o) === track && videoInsertEnd(o, limit) <= clip.start + 0.0005);
+    lo = Math.max(lo, ...earlier.map((o) => videoInsertEnd(o, limit) - clip.start));
+  }
+  if (next) {
+    const nextLength = insertLength(next);
+    hi = Math.min(hi, nextLength - MIN_INSERT_SECONDS);
+    if (!next.freeze) lo = Math.max(lo, -insertFrom(next) / insertSpeed(next));
+  } else {
+    const later = sameTrackLater(clip, clips);
+    hi = Math.min(hi, ...later.map((o) => o.start - (clip.start + length)));
+  }
+  const d = ms(within(dt, Math.min(0, lo), Math.max(0, hi)));
+  return clips.map((o) => {
+    if (o.id === clip.id) return { ...o, start: ms(o.start + d) };
+    if (prev && o.id === prev.id) return { ...o, length: ms(insertLength(o) + d) };
+    if (next && o.id === next.id) return { ...o, start: ms(o.start + d), from: o.freeze ? o.from : ms(insertFrom(o) + d * insertSpeed(o)), length: ms(insertLength(o) - d) };
+    return o;
+  });
+};
+
+/** Roll: the cut between `a` and the clip `b` touching its end moves by `dt`; one gets longer as the other gets shorter. */
+export const rollVideoInserts = (a: VideoInsert, b: VideoInsert, dt: number, clips: VideoInsert[]): VideoInsert[] => {
+  const aLength = insertLength(a);
+  const bLength = insertLength(b);
+  let lo = MIN_INSERT_SECONDS - aLength;
+  let hi = Math.min(bLength - MIN_INSERT_SECONDS, fileRoom(a) - aLength);
+  if (!b.freeze) lo = Math.max(lo, -insertFrom(b) / insertSpeed(b));
+  const d = ms(within(dt, Math.min(0, lo), Math.max(0, hi)));
+  return clips.map((o) => {
+    if (o.id === a.id) return { ...o, length: ms(aLength + d) };
+    if (o.id === b.id) return { ...o, start: ms(o.start + d), from: o.freeze ? o.from : ms(insertFrom(o) + d * insertSpeed(o)), length: ms(bLength - d) };
+    return o;
+  });
+};
+
+/**
+ * Ripple trim: an edge trimmed by `dt`, and every later clip on its track
+ * moved by as much, so no gap opens or closes. The head keeps the clip's
+ * start and plays later (or earlier) into its file.
+ */
+export const rippleTrimVideoInsert = (clip: VideoInsert, edge: 'start' | 'end', dt: number, clips: VideoInsert[]): VideoInsert[] => {
+  const length = insertLength(clip);
+  const speed = insertSpeed(clip);
+  let d: number;
+  let changed: VideoInsert;
+  if (edge === 'end') {
+    d = ms(within(dt, MIN_INSERT_SECONDS - length, fileRoom(clip) - length));
+    changed = { ...clip, length: ms(length + d) };
+  } else {
+    const cut = within(dt, clip.freeze ? -Infinity : -insertFrom(clip) / speed, length - MIN_INSERT_SECONDS);
+    changed = { ...clip, from: clip.freeze ? clip.from : ms(insertFrom(clip) + cut * speed), length: ms(length - cut) };
+    d = ms(-cut);
+  }
+  const later = new Set(sameTrackLater(clip, clips).map((o) => o.id));
+  return clips.map((o) => (o.id === clip.id ? changed : later.has(o.id) ? { ...o, start: ms(Math.max(0, o.start + d)) } : o));
+};
+
+/**
+ * Overwrite (F10): `fresh` goes on its track at its start, and whatever is
+ * there for its length is cut away (a clip across it is cut in two; the right
+ * piece gets a new id from `newId`, listed in `splitFrom` for its sound).
+ */
+export const overwriteVideoInsert = (fresh: VideoInsert, clips: VideoInsert[], limit: number, newId: () => string): { list: VideoInsert[]; splitFrom: Record<string, string> } => {
+  const track = insertTrack(fresh);
+  const s = fresh.start;
+  const e = videoInsertEnd(fresh, limit);
+  const splitFrom: Record<string, string> = {};
+  const list: VideoInsert[] = [];
+  for (const c of clips) {
+    const cEnd = videoInsertEnd(c, limit);
+    if (insertTrack(c) !== track || cEnd <= s + 0.0005 || c.start >= e - 0.0005) {
+      list.push(c);
+      continue;
+    }
+    const speed = insertSpeed(c);
+    const tail = (at: number, id: string): VideoInsert => ({
+      ...c,
+      id,
+      start: ms(at),
+      from: c.freeze ? c.from : ms(insertFrom(c) + (at - c.start) * speed),
+      length: ms(cEnd - at),
+      dissolve: undefined,
+      fadeIn: undefined,
+    });
+    if (c.start < s - 0.0005) list.push({ ...c, length: ms(s - c.start), fadeOut: undefined });
+    if (cEnd > e + 0.0005) {
+      if (c.start < s - 0.0005) {
+        const id = newId();
+        splitFrom[id] = c.id;
+        list.push(tail(e, id));
+      } else list.push(tail(e, c.id));
+    }
+  }
+  list.push(fresh);
+  return { list, splitFrom };
+};
+
+/**
+ * Insert (F9): `fresh` goes on its track at its start; a clip across that
+ * point is cut there, and everything from it on, on that track, moves later
+ * by `fresh`'s length.
+ */
+export const insertVideoInsertRipple = (fresh: VideoInsert, clips: VideoInsert[], limit: number, newId: () => string): { list: VideoInsert[]; splitFrom: Record<string, string> } => {
+  const track = insertTrack(fresh);
+  const s = fresh.start;
+  const length = insertLength(fresh);
+  const splitFrom: Record<string, string> = {};
+  const list: VideoInsert[] = [];
+  for (const c of clips) {
+    if (insertTrack(c) !== track) {
+      list.push(c);
+      continue;
+    }
+    const halves = c.start < s - 0.0005 && videoInsertEnd(c, limit) > s + 0.0005 ? splitVideoInsert(c, s, limit, newId()) : null;
+    if (halves) {
+      splitFrom[halves[1].id] = c.id;
+      list.push(halves[0], { ...halves[1], start: ms(halves[1].start + length) });
+    } else list.push(c.start >= s - 0.0005 ? { ...c, start: ms(c.start + length) } : c);
+  }
+  list.push(fresh);
+  return { list, splitFrom };
+};
+
+/** Ripple delete: the clip goes, and the later clips on its track close the gap. */
+export const rippleDeleteVideoInsert = (clip: VideoInsert, clips: VideoInsert[], limit: number): VideoInsert[] => {
+  const gap = videoInsertEnd(clip, limit) - clip.start;
+  const later = new Set(sameTrackLater(clip, clips).map((o) => o.id));
+  return clips.filter((o) => o.id !== clip.id).map((o) => (later.has(o.id) ? { ...o, start: ms(Math.max(0, o.start - gap)) } : o));
+};
+
+/**
+ * One clip's picture as the preview and both exports draw it: when it shows
+ * on the timeline (a cross dissolve starts it early and keeps the clip before
+ * it a little longer), the file's time at that start, and how it fades.
+ */
+export interface InsertLayer {
+  id: string;
+  file: File;
+  track: number;
+  start: number;
+  end: number;
+  /** The file's time at `start`. */
+  from: number;
+  speed: number;
+  freeze: boolean;
+  /** Seconds after `start` it fades in over, and before `end` it fades out over. */
+  fadeIn: number;
+  fadeOut: number;
+  opacity: number;
+  transform: ClipTransform;
+  crop: ClipCrop;
+}
+
+/** The shown clips' pictures, bottom track first, then by time: each covers the ones drawn before it. */
+export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: VideoTracks | null): InsertLayer[] => {
+  const shown = visibleInserts(clips, tracks);
+  const tail = new Map<string, number>();
+  const layers = shown.map((clip): InsertLayer => {
+    const end = videoInsertEnd(clip, limit);
+    const speed = insertSpeed(clip);
+    const length = Math.max(0, end - clip.start);
+    let start = clip.start;
+    let from = insertFrom(clip);
+    let fadeIn = within(finite(clip.fadeIn, 0), 0, length);
+    const before = clipBefore(clip, shown, limit);
+    const dissolve = within(finite(clip.dissolve, 0), 0, length);
+    if (before && dissolve > 0) {
+      // Half before the cut (as far as its file has picture before its in point), half after.
+      const lead = Math.min(dissolve / 2, clip.freeze ? dissolve / 2 : from / speed, before.start < clip.start ? clip.start - before.start : 0);
+      start = clip.start - lead;
+      if (!clip.freeze) from -= lead * speed;
+      fadeIn = Math.max(fadeIn, lead + dissolve / 2);
+      tail.set(before.id, Math.max(tail.get(before.id) ?? 0, dissolve / 2));
+    }
+    return {
+      id: clip.id,
+      file: clip.file,
+      track: insertTrack(clip),
+      start: ms(start),
+      end,
+      from: ms(Math.max(0, from)),
+      speed,
+      freeze: Boolean(clip.freeze),
+      fadeIn: ms(fadeIn),
+      fadeOut: ms(within(finite(clip.fadeOut, 0), 0, length)),
+      opacity: clipOpacity(clip),
+      transform: clipTransform(clip),
+      crop: clipCrop(clip),
+    };
+  });
+  // The clip before a dissolve plays on under the next one until the dissolve ends (holding its last frame past its file's end).
+  return layers.map((layer) => (tail.has(layer.id) ? { ...layer, end: ms(Math.min(limit, layer.end + (tail.get(layer.id) ?? 0))) } : layer));
+};
+
+/** How much a layer shows at timeline time `t`: its opacity times its fades; 0 outside it. */
+export const layerAlpha = (layer: Pick<InsertLayer, 'start' | 'end' | 'opacity' | 'fadeIn' | 'fadeOut'>, t: number): number => {
+  if (t < layer.start || t >= layer.end) return 0;
+  let a = layer.opacity;
+  if (layer.fadeIn > 0) a *= Math.min(1, (t - layer.start) / layer.fadeIn);
+  if (layer.fadeOut > 0) a *= Math.min(1, (layer.end - t) / layer.fadeOut);
+  return Math.max(0, Math.min(1, a));
+};
+
+/**
+ * Where a layer's picture lands in a frame of `frame` size: its fitted size
+ * before zoom (w, h), the size of what crop keeps after zoom, and that kept
+ * part's middle after the turn and move, in frame pixels. The MP4 and Resolve
+ * place it from these; the preview does the same with CSS.
+ */
+export const layerPlacement = (layer: Pick<InsertLayer, 'transform' | 'crop'>, clipSize: { width: number; height: number }, frame: { width: number; height: number }) => {
+  const fit = Math.min(frame.width / clipSize.width, frame.height / clipSize.height);
+  const w = clipSize.width * fit;
+  const h = clipSize.height * fit;
+  const { zoom, x, y, rotation } = layer.transform;
+  const { left, right, top, bottom } = layer.crop;
+  const dx = ((left - right) / 2) * w * zoom;
+  const dy = ((top - bottom) / 2) * h * zoom;
+  const r = (rotation * Math.PI) / 180;
+  return {
+    w,
+    h,
+    keptWidth: w * (1 - left - right) * zoom,
+    keptHeight: h * (1 - top - bottom) * zoom,
+    centerX: frame.width / 2 + x * frame.width + dx * Math.cos(r) - dy * Math.sin(r),
+    centerY: frame.height / 2 + y * frame.height + dx * Math.sin(r) + dy * Math.cos(r),
+  };
 };
 
 /** One caption as Video edit shows it: on the dub's clock, its lines joined by newlines. */

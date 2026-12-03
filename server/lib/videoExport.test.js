@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildExportArgs, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, jobDir, jobFile, startJob, videoBitrate } from './videoExport.js';
+import { buildExportArgs, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, jobDir, jobFile, startJob, videoBitrate } from './videoExport.js';
+import { clipLook, layerPlacement } from './clipPlacement.js';
 
 const X264 = { name: 'libx264', label: 'Processor', pix: 'yuv420p', args: (rate) => ['-b:v', rate] };
 const NVENC = { name: 'h264_nvenc', label: 'NVIDIA', pix: 'yuv420p', args: (rate) => ['-preset', 'p4', '-b:v', rate] };
@@ -130,4 +131,103 @@ test('buildExportArgs cuts the window before sizing the picture', () => {
   const s = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', crop, duration: 5, width: 606, height: 1080, encoder: { name: 'libx264', pix: 'yuv420p' }, encoderArgs: [], output: 'o.mp4' }).join(' ');
   assert.match(s, /\[0:v\]crop=w=606:h=1080:x='657':y='0',scale=606:1080/);
   assert.equal(cropFilter(crop), "crop=w=606:h=1080:x='657':y='0'");
+});
+
+test('an old clip (no settings) is fitted inside the frame and centred, with nothing else done to it', () => {
+  const plan = insertPlan({ file: 'i.media', start: 1, end: 4, from: 3, width: 1080, height: 1920 }, { start: 0, end: 10, frame: { width: 1280, height: 720 } });
+  assert.equal(plan.seek, 3);
+  assert.deepEqual(plan.filters, ['setpts=PTS-STARTPTS', 'tpad=stop_mode=clone:stop_duration=3.000', 'trim=duration=3.000', 'scale=405:720:flags=lanczos', 'setsar=1', 'format=rgba', 'setpts=PTS-STARTPTS+1.000/TB']);
+  assert.equal(plan.overlay, "overlay=x=640-w/2:y=360-h/2:format=auto:enable='gte(t,1.000)*lt(t,4.000)'");
+});
+
+test('a clip with every setting: speed, crop, zoom, turn, opacity and fades, placed as layerPlacement says', () => {
+  const clip = { file: 'i.media', start: 5, end: 9, from: 1, width: 1920, height: 1080, speed: 2, fadeIn: 0.5, fadeOut: 1, opacity: 0.8, transform: { zoom: 0.4, x: 0.25, y: 0.25, rotation: 10 }, crop: { left: 0, right: 0, top: 0.1, bottom: 0 } };
+  const plan = insertPlan(clip, { start: 2, end: 12, frame: { width: 1920, height: 1080 } });
+  assert.equal(plan.seek, 1);
+  assert.deepEqual(plan.filters, [
+    'setpts=(PTS-STARTPTS)/2',
+    'tpad=stop_mode=clone:stop_duration=4.000',
+    'trim=duration=4.000',
+    'crop=w=iw*1:h=ih*0.9:x=iw*0:y=ih*0.1:exact=1',
+    'scale=768:389:flags=lanczos',
+    'setsar=1',
+    'format=rgba',
+    'rotate=a=0.174533:ow=rotw(0.174533):oh=roth(0.174533):fillcolor=black@0',
+    'colorchannelmixer=aa=0.8',
+    'fade=t=in:st=0:d=0.500:alpha=1',
+    'fade=t=out:st=3.000:d=1.000:alpha=1',
+    'setpts=PTS-STARTPTS+3.000/TB',
+  ]);
+  // The kept part's middle: 1440 − 21.6·sin 10°, 810 + 21.6·cos 10°.
+  assert.equal(plan.overlay, "overlay=x=1436.25-w/2:y=831.27-h/2:format=auto:enable='gte(t,3.000)*lt(t,7.000)'");
+});
+
+test('a trim that cuts into a fade starts the clip early enough to draw the fade, then drops the cut part', () => {
+  const frame = { width: 1280, height: 720 };
+  const clip = { file: 'i.media', start: 1, end: 7, from: 4, width: 1280, height: 720, fadeIn: 2 };
+  const cut = insertPlan(clip, { start: 2, end: 10, frame });
+  assert.equal(cut.seek, 4);
+  assert.ok(cut.filters.includes('fade=t=in:st=0:d=2.000:alpha=1'));
+  assert.equal(cut.filters.at(-2), 'trim=start=1.000');
+  // Past the fade, the file is seeked straight to the trim.
+  const past = insertPlan(clip, { start: 4, end: 10, frame });
+  assert.equal(past.seek, 7);
+  assert.ok(!past.filters.some((f) => f.startsWith('fade') || f.startsWith('trim=start')));
+  // A trim starting inside the fade-out: the clip's filters start where the fade-out does.
+  const out = insertPlan({ ...clip, fadeIn: 0, fadeOut: 2 }, { start: 6, end: 10, frame });
+  assert.equal(out.seek, 8);
+  assert.ok(out.filters.includes('fade=t=out:st=0.000:d=2.000:alpha=1'));
+  assert.equal(out.filters.at(-2), 'trim=start=1.000');
+});
+
+test('a freeze holds one frame; a clip off the frame, clear or outside the trim is left out; a big zoom scales only what shows', () => {
+  const frame = { width: 1280, height: 720 };
+  const still = insertPlan({ file: 'i.media', start: 0, end: 2, from: 30, duration: 30, freeze: true, speed: 3, width: 1280, height: 720 }, { end: 10, frame });
+  assert.equal(still.seek, 29.9);
+  assert.deepEqual(still.filters.slice(0, 4), ['trim=end_frame=1', 'setpts=PTS-STARTPTS', 'tpad=stop_mode=clone:stop_duration=2.000', 'trim=duration=2.000']);
+  assert.equal(insertPlan({ file: 'i', start: 0, end: 2, width: 1280, height: 720, transform: { x: 1.5 } }, { end: 10, frame }), null);
+  assert.equal(insertPlan({ file: 'i', start: 0, end: 2, width: 1280, height: 720, opacity: 0 }, { end: 10, frame }), null);
+  assert.equal(insertPlan({ file: 'i', start: 12, end: 14, width: 1280, height: 720 }, { end: 10, frame }), null);
+  const zoomed = insertPlan({ file: 'i', start: 0, end: 2, width: 1280, height: 720, transform: { zoom: 8 } }, { end: 10, frame });
+  assert.ok(zoomed.filters.includes('scale=1284:724:flags=lanczos'));
+});
+
+test('buildExportArgs seeks a sped-up clip by its speed and leaves out a clip that never shows', () => {
+  const s = buildExportArgs({
+    video: 'v.mp4', dub: 'd.wav', start: 3, duration: 5, width: 1280, height: 720, encoder: X264, output: 'o.mp4',
+    inserts: [{ file: 'a.media', start: 1, end: 6, from: 2, speed: 2, width: 1280, height: 720 }, { file: 'b.media', start: 1, end: 2, width: 1280, height: 720 }],
+  }).join(' ');
+  assert.match(s, /-ss 6\.000 -i a\.media -filter_complex/);
+  assert.doesNotMatch(s, /b\.media/);
+  assert.match(s, /\[2:v\]setpts=\(PTS-STARTPTS\)\/2,/);
+});
+
+test('insertSettings checks the numbers and holds them in range', () => {
+  assert.deepEqual(insertSettings({}), { speed: 1, freeze: false, fadeIn: 0, fadeOut: 0, transform: { zoom: 1, x: 0, y: 0, rotation: 0 }, crop: { left: 0, right: 0, top: 0, bottom: 0 }, opacity: 1 });
+  const held = insertSettings({ speed: 9, opacity: 2, transform: { zoom: 20, rotation: 400 }, crop: { left: 0.9 } });
+  assert.equal(held.speed, 4);
+  assert.equal(held.opacity, 1);
+  assert.deepEqual(held.transform, { zoom: 8, x: 0, y: 0, rotation: 360 });
+  assert.equal(held.crop.left, 0.45);
+  for (const bad of [{ speed: 'fast' }, { speed: 0 }, { fadeIn: -1 }, { opacity: 'NaN' }, { transform: { zoom: 'x' } }, { crop: 5 }, { opacity: true }]) {
+    assert.throws(() => insertSettings(bad), (err) => err.code === 'export_bad_insert', JSON.stringify(bad));
+  }
+});
+
+test('clipPictureSize swaps width and height for a video turned sideways', () => {
+  const plain = 'Duration: 00:00:10.00, start: 0\n  Stream #0:0[0x1](und): Video: h264 (High), yuv420p, 1920x1080, 30 fps\n';
+  assert.deepEqual(clipPictureSize(plain), { width: 1920, height: 1080, duration: 10 });
+  assert.deepEqual(clipPictureSize(`${plain}      Side data:\n        displaymatrix: rotation of -90.00 degrees\n`), { width: 1080, height: 1920, duration: 10 });
+});
+
+test("the server's clip placement is the page's own (services/videoEdit.ts)", async () => {
+  const page = await import('../../services/videoEdit.ts');
+  const cases = [
+    [{ transform: { zoom: 1, x: 0, y: 0, rotation: 0 }, crop: { left: 0, right: 0, top: 0, bottom: 0 } }, { width: 1080, height: 1920 }, { width: 1920, height: 1080 }],
+    [{ transform: { zoom: 0.4, x: 0.25, y: -0.3, rotation: 37 }, crop: { left: 0.1, right: 0.05, top: 0.2, bottom: 0 } }, { width: 1280, height: 720 }, { width: 1080, height: 1920 }],
+    [{ transform: { zoom: 2.5, x: -1, y: 0.5, rotation: -120 }, crop: { left: 0, right: 0.45, top: 0, bottom: 0.3 } }, { width: 640, height: 480 }, { width: 1920, height: 1080 }],
+  ];
+  for (const [look, clip, frame] of cases) assert.deepEqual(layerPlacement(look, clip, frame), page.layerPlacement(look, clip, frame));
+  const raw = { transform: { zoom: 99, x: -5 }, crop: { top: -1, left: 0.6 }, opacity: 3 };
+  assert.deepEqual(clipLook(raw), { transform: page.clipTransform(raw), crop: page.clipCrop(raw), opacity: page.clipOpacity(raw) });
 });

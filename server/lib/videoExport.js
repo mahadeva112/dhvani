@@ -7,6 +7,7 @@ import { logger } from '../logger.js';
 import { ffmpegBinary, mediaReport } from './media.js';
 import { readStreams, runWithProgress, workingEncoders } from './smallerVideo.js';
 import { safeFileName } from './davinciExport.js';
+import { clipLook, layerPlacement, visiblePart } from './clipPlacement.js';
 
 /**
  * Video edit's MP4: the video, the synced dub in place of its sound, and the
@@ -123,6 +124,133 @@ export const cropFilter = ({ width, height, path }) =>
 /** The compressor's ratio for a dip of about `db` (negative) under speech at the dub's usual level. */
 export const duckRatio = (db = -9) => Math.min(20, Math.max(1.5, 1 + Math.abs(Number(db) || 9) / 2.2));
 
+/**
+ * A clip file's picture as it plays (ffmpeg turns a phone video by its
+ * rotation, so its width and height swap), and its length; from its `-i` report.
+ */
+export const clipPictureSize = (report = '') => {
+  const { width, height, duration } = readStreams(report);
+  const turn = /rotation of (-?\d+(?:\.\d+)?) degrees/.exec(report) || /\brotate\s*:\s*(-?\d+(?:\.\d+)?)/.exec(report);
+  const sideways = turn && Math.abs(Math.round(Number(turn[1]))) % 180 === 90;
+  return { width: sideways ? height : width, height: sideways ? width : height, duration };
+};
+
+/** A clip's look and timing settings from the request: checked to be numbers, held in range; anything unset is as an old clip has it. */
+export const insertSettings = (clip) => {
+  const bad = () => new ApiError('A video clip has invalid settings: export again.', { status: 400, code: 'export_bad_insert' });
+  const value = (v, fallback) => {
+    if (v === undefined || v === null) return fallback;
+    const n = Number(v);
+    if (typeof v === 'boolean' || !Number.isFinite(n)) throw bad();
+    return n;
+  };
+  const group = (raw, keys) => {
+    if (raw === undefined || raw === null) return {};
+    if (typeof raw !== 'object') throw bad();
+    return Object.fromEntries(keys.map((k) => [k, value(raw[k], undefined)]).filter(([, v]) => v !== undefined));
+  };
+  const speed = value(clip.speed, 1);
+  if (speed <= 0) throw bad();
+  const fadeIn = value(clip.fadeIn, 0);
+  const fadeOut = value(clip.fadeOut, 0);
+  if (fadeIn < 0 || fadeOut < 0) throw bad();
+  const look = clipLook({ transform: group(clip.transform, ['zoom', 'x', 'y', 'rotation']), crop: group(clip.crop, ['left', 'right', 'top', 'bottom']), opacity: value(clip.opacity, 1) });
+  return { speed: Math.min(4, Math.max(0.25, speed)), freeze: clip.freeze === true, fadeIn, fadeOut, ...look };
+};
+
+const num = (v, places = 3) => {
+  const s = Number(v).toFixed(places).replace(/\.?0+$/, '');
+  return s === '-0' ? '0' : s;
+};
+
+/**
+ * One clip's picture as ffmpeg draws it (services/videoEdit.ts `insertLayers`
+ * gives the layer: `start`/`end` on the timeline, the file's time `from` at
+ * `start`, `speed`, `freeze`, `fadeIn`/`fadeOut`, `opacity`, `transform`,
+ * `crop`; `width`/`height` are the clip's own picture size, `duration` its
+ * file's length when known). `start`/`end` here are the export's kept
+ * stretch and `frame` the MP4's size. Null when nothing of it shows.
+ *
+ * Its filters, in order: one frame held (freeze) or the file sped up or
+ * slowed, its last frame held past the file's end (a dissolve's tail), the
+ * part of the picture that lands in the frame cut out and scaled to its size,
+ * turned on a clear ground, its opacity and fades on its alpha; then laid
+ * with its middle where `layerPlacement` puts it, in output time.
+ */
+export const insertPlan = (clip, { start = 0, end, frame }) => {
+  const length = clip.end - clip.start;
+  const lead = Math.max(0, start - clip.start);
+  const until = Math.min(length, end - clip.start);
+  if (!(until > lead + 0.0005)) return null;
+  const look = clipLook(clip);
+  if (look.opacity <= 0) return null;
+  const size = clip.width > 0 && clip.height > 0 ? { width: clip.width, height: clip.height } : frame;
+  const place = layerPlacement(look, size, frame);
+  const part = visiblePart(place, look.transform.rotation, frame);
+  if (!part) return null;
+  const freeze = Boolean(clip.freeze);
+  const speed = freeze ? 1 : Math.min(4, Math.max(0.25, Number(clip.speed) || 1));
+  const fadeIn = Math.min(length, Math.max(0, Number(clip.fadeIn) || 0));
+  const fadeOut = Math.min(length, Math.max(0, Number(clip.fadeOut) || 0));
+  // Where its own filters start, seconds after the layer's start: at the trim when no fade is cut by it, else early enough to draw the fade whole.
+  let from0 = Math.min(lead, fadeOut > 0 ? length - fadeOut : Infinity);
+  if (from0 < fadeIn) from0 = 0;
+  from0 = Math.max(0, from0);
+  const inPoint = Math.max(0, Number(clip.from) || 0);
+  let seek = freeze ? inPoint : inPoint + from0 * speed;
+  // A still from the very end of its file: a little before it, so there is a frame to hold.
+  if (freeze && clip.duration > 0) seek = Math.min(seek, Math.max(0, clip.duration - 0.1));
+  const span = until - from0;
+
+  const filters = [];
+  if (freeze) filters.push('trim=end_frame=1', 'setpts=PTS-STARTPTS');
+  else filters.push(Math.abs(speed - 1) < 0.0005 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(speed, 4)}`);
+  filters.push(`tpad=stop_mode=clone:stop_duration=${span.toFixed(3)}`, `trim=duration=${span.toFixed(3)}`);
+
+  // The kept part's picture: only the piece that lands in the frame, cut from the file's own pixels.
+  const { left, right, top, bottom } = look.crop;
+  const keptX = 1 - left - right;
+  const keptY = 1 - top - bottom;
+  const fx0 = (part.u0 + place.keptWidth / 2) / place.keptWidth;
+  const fx1 = (part.u1 + place.keptWidth / 2) / place.keptWidth;
+  const fy0 = (part.v0 + place.keptHeight / 2) / place.keptHeight;
+  const fy1 = (part.v1 + place.keptHeight / 2) / place.keptHeight;
+  const cx = left + keptX * fx0;
+  const cw = keptX * (fx1 - fx0);
+  const cy = top + keptY * fy0;
+  const ch = keptY * (fy1 - fy0);
+  if (cx > 0.00001 || cy > 0.00001 || cw < 0.99999 || ch < 0.99999) {
+    filters.push(`crop=w=iw*${num(cw, 6)}:h=ih*${num(ch, 6)}:x=iw*${num(cx, 6)}:y=ih*${num(cy, 6)}:exact=1`);
+  }
+  const sw = Math.max(2, Math.round(part.u1 - part.u0));
+  const sh = Math.max(2, Math.round(part.v1 - part.v0));
+  filters.push(`scale=${sw}:${sh}:flags=lanczos`, 'setsar=1', 'format=rgba');
+  const turn = ((look.transform.rotation % 360) + 360) % 360;
+  if (turn > 0.0001 && turn < 359.9999) {
+    const a = num((look.transform.rotation * Math.PI) / 180, 6);
+    filters.push(`rotate=a=${a}:ow=rotw(${a}):oh=roth(${a}):fillcolor=black@0`);
+  }
+  if (look.opacity < 0.9995) filters.push(`colorchannelmixer=aa=${num(look.opacity, 4)}`);
+  if (fadeIn > 0 && from0 === 0) filters.push(`fade=t=in:st=0:d=${fadeIn.toFixed(3)}:alpha=1`);
+  if (fadeOut > 0) filters.push(`fade=t=out:st=${(length - fadeOut - from0).toFixed(3)}:d=${fadeOut.toFixed(3)}:alpha=1`);
+  if (lead - from0 > 0.0005) filters.push(`trim=start=${(lead - from0).toFixed(3)}`);
+  const shown = Math.max(0, clip.start + lead - start);
+  const hidden = clip.start + until - start;
+  filters.push(`setpts=PTS-STARTPTS+${shown.toFixed(3)}/TB`);
+
+  // The piece's middle, turned with the picture about the kept part's middle.
+  const r = (look.transform.rotation * Math.PI) / 180;
+  const uc = (part.u0 + part.u1) / 2;
+  const vc = (part.v0 + part.v1) / 2;
+  const x = place.centerX + uc * Math.cos(r) - vc * Math.sin(r);
+  const y = place.centerY + uc * Math.sin(r) + vc * Math.cos(r);
+  return {
+    seek,
+    filters,
+    overlay: `overlay=x=${num(x, 2)}-w/2:y=${num(y, 2)}-h/2:format=auto:enable='gte(t,${shown.toFixed(3)})*lt(t,${hidden.toFixed(3)})'`,
+  };
+};
+
 export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, width, height, copyVideo = false, encoder = null, encoderArgs = [], output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', ...seek, '-i', video, ...seek, '-i', dub];
@@ -130,9 +258,9 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], duck = 
   const captionsAt = 2 + tracks.length;
   if (concat) args.push('-f', 'concat', '-safe', '0', '-i', concat);
   // Each clip from its in point (`from`, seconds into its file), and further in when the trim starts after it.
-  for (const clip of inserts) {
-    const offset = Math.max(0, start - clip.start) + Math.max(0, Number(clip.from) || 0);
-    if (offset > 0) args.push('-ss', offset.toFixed(3));
+  const plans = copyVideo ? [] : inserts.map((clip) => ({ clip, plan: insertPlan(clip, { start, end: start + duration, frame: { width, height } }) })).filter((p) => p.plan);
+  for (const { clip, plan } of plans) {
+    if (plan.seek > 0) args.push('-ss', plan.seek.toFixed(3));
     args.push('-i', clip.file);
   }
   const pix = encoder?.pix || 'yuv420p';
@@ -142,18 +270,13 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], duck = 
   const cut = crop ? `${cropFilter(crop)},` : '';
   if (!copyVideo) {
     const scaled = `[0:v]${cut}scale=${width}:${height}:flags=lanczos,setsar=1`;
-    if (concat || inserts.length > 0) filters.push(`${scaled}[base]`);
+    if (concat || plans.length > 0) filters.push(`${scaled}[base]`);
     let picture = '[base]';
-    for (const [index, clip] of inserts.entries()) {
+    for (const [index, { plan }] of plans.entries()) {
       const input = captionsAt + (concat ? 1 : 0) + index;
-      const from = Math.max(0, clip.start - start).toFixed(3);
-      const to = (clip.end - start).toFixed(3);
       const layer = `[insert${index}]`;
       const composite = `[picture${index}]`;
-      filters.push(
-        `[${input}:v]setpts=PTS-STARTPTS+${from}/TB,scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1${layer}`,
-        `${picture}${layer}overlay=0:0:format=auto:enable='gte(t,${from})*lt(t,${to})'${composite}`
-      );
+      filters.push(`[${input}:v]${plan.filters.join(',')}${layer}`, `${picture}${layer}${plan.overlay}${composite}`);
       picture = composite;
     }
     if (concat) {
@@ -162,7 +285,7 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], duck = 
         `${picture}[cap]overlay=0:0:eof_action=pass:format=auto,format=${pix}[v]`
       );
     } else {
-      filters.push(`${inserts.length > 0 ? picture : `${scaled},`}format=${pix}[v]`);
+      filters.push(`${plans.length > 0 ? picture : `${scaled},`}format=${pix}[v]`);
     }
     videoOut = '[v]';
   }
@@ -218,7 +341,10 @@ const moveFile = async (from, to) => {
 
 /**
  * Makes job `id`'s MP4 and moves it into the Videos folder. `request`:
- * { name, start, end, width, height, quality, captions: [{ file, duration }] | null, duck }.
+ * { name, start, end, width, height, quality, captions: [{ file, duration }] | null, duck,
+ * inserts: [{ file, start, end, from, speed?, freeze?, fadeIn?, fadeOut?, opacity?,
+ * transform?: { zoom, x, y, rotation }, crop?: { left, right, top, bottom } }] }:
+ * one entry per picture layer (videoEdit.ts `insertLayers`), bottom track first.
  * The job's track_NN files are mixed in with the dub.
  * `onProgress` hears the share made (0..1), `onEncoder` the encoder used.
  * Tries the fastest encoder, then the next if one fails part way.
@@ -260,8 +386,16 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       }
       const from = clip.from === undefined ? 0 : Number(clip.from);
       if (!Number.isFinite(from) || from < 0) throw new ApiError('A video insert has an invalid in point: export again.', { status: 400, code: 'export_missing_insert' });
-      if (clip.end > start && clip.start < end) inserts.push({ file: path.join(dir, clip.file), start: clip.start, end: Math.min(clip.end, end), from });
+      if (clip.end > start && clip.start < end) inserts.push({ file: path.join(dir, clip.file), start: clip.start, end: clip.end, from, ...insertSettings(clip) });
     }
+  }
+  // Each clip file's own picture size, read once, for where its picture lands.
+  const sizes = new Map();
+  for (const clip of inserts) {
+    if (!sizes.has(clip.file)) sizes.set(clip.file, clipPictureSize((await mediaReport(clip.file)) || ''));
+    const size = sizes.get(clip.file);
+    if (!size.width || !size.height) throw new ApiError(`A video clip (${path.basename(clip.file)}) has no picture to export.`, { status: 422, code: 'no_video' });
+    Object.assign(clip, size);
   }
 
   let concat = null;

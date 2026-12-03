@@ -1,0 +1,176 @@
+import React from 'react';
+import { Blend, Crop, Gauge, Move, RotateCcw, Snowflake, SunDim } from 'lucide-react';
+import { InspectorCard, InspectorRange } from './InspectorCard';
+import {
+  DISSOLVE_SECONDS,
+  MAX_SPEED,
+  MIN_SPEED,
+  clipBefore,
+  clipCrop,
+  clipOpacity,
+  clipTransform,
+  insertFrom,
+  insertSpeed,
+  insertTrack,
+  videoInsertEnd,
+  type ClipCrop,
+  type ClipTransform,
+  type VideoInsert,
+} from '../services/videoEdit';
+
+/*
+ * Video edit's Clip page: everything about the clip picked on V2 and up, as
+ * Resolve's Inspector has it. Transform, crop and opacity draw in the preview
+ * at once; speed, freeze, fades and the dissolve change it on the timeline too.
+ */
+
+/** 62.5 -> "1:02.50" */
+const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(2).padStart(5, '0')}`;
+
+const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4];
+
+const ResetButton: React.FC<{ onClick: () => void; label: string; disabled?: boolean }> = ({ onClick, label, disabled }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    title={label}
+    className="self-end -mt-1 text-[11px] text-slate-400 hover:text-slate-100 disabled:opacity-30 flex items-center gap-1 cursor-default"
+  >
+    <RotateCcw className="w-3 h-3" /> Reset
+  </button>
+);
+
+export const ClipPanel: React.FC<{
+  clip: VideoInsert | null;
+  clips: VideoInsert[];
+  limit: number;
+  playhead: number;
+  /** Saves the clip as changed (its length may change too, for speed). */
+  onChange: (clip: VideoInsert) => void;
+  /** Speed changes the clip's length: the lane works out how far it may go. */
+  onSpeed: (speed: number) => void;
+  onFreeze: () => void;
+  onSeek: (t: number) => void;
+}> = ({ clip, clips, limit, playhead, onChange, onSpeed, onFreeze, onSeek }) => {
+  if (!clip) {
+    return (
+      <div className="flex-1 grid place-items-center text-center px-6">
+        <div className="flex flex-col items-center gap-2">
+          <Move className="w-6 h-6 text-slate-600" />
+          <p className="text-[12.5px] text-slate-300">Pick a clip on V2 or above</p>
+          <p className="text-[11.5px] text-slate-500">Its size, place, crop, see-through, speed, fades and dissolve show here.</p>
+        </div>
+      </div>
+    );
+  }
+  const t = clipTransform(clip);
+  const c = clipCrop(clip);
+  const opacity = clipOpacity(clip);
+  const speed = insertSpeed(clip);
+  const end = videoInsertEnd(clip, limit);
+  const length = end - clip.start;
+  const before = clipBefore(clip, clips, limit);
+  const setT = (patch: Partial<ClipTransform>) => {
+    const next = { ...t, ...patch };
+    const plain = next.zoom === 1 && next.x === 0 && next.y === 0 && next.rotation === 0;
+    onChange({ ...clip, transform: plain ? undefined : next });
+  };
+  const setC = (patch: Partial<ClipCrop>) => {
+    const next = { ...c, ...patch };
+    onChange({ ...clip, crop: next.left || next.right || next.top || next.bottom ? next : undefined });
+  };
+  const under = playhead >= clip.start && playhead < end;
+  const fadeMax = Math.max(0.1, Math.min(10, length));
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-2 min-w-0 px-0.5">
+        <span className="h-6 px-1.5 rounded bg-violet-500/25 text-violet-100 text-[10.5px] font-mono font-semibold grid place-items-center shrink-0">V{insertTrack(clip)}</span>
+        <span className="min-w-0 flex flex-col">
+          <span className="text-[12.5px] font-semibold text-slate-100 truncate">{clip.file.name}</span>
+          <button type="button" onClick={() => onSeek(clip.start)} className="text-left text-[11px] text-slate-500 hover:text-slate-200 font-mono tabular-nums cursor-default" title="Go to its start">
+            {clock(clip.start)} – {clock(end)}
+            {clip.freeze ? ' · freeze frame' : insertFrom(clip) > 0 ? ` · from ${clock(insertFrom(clip))} of the file` : ''}
+          </button>
+        </span>
+      </div>
+
+      <InspectorCard icon={Move} title="Transform" value={t.zoom !== 1 || t.x || t.y || t.rotation ? `${Math.round(t.zoom * 100)} %` : 'Fit'}>
+        <InspectorRange label="Zoom" value={t.zoom} min={0.05} max={4} step={0.01} shown={`${Math.round(t.zoom * 100)} %`} onChange={(zoom) => setT({ zoom })} />
+        <InspectorRange label="Position X" value={t.x} min={-1} max={1} step={0.005} shown={`${Math.round(t.x * 100)} %`} onChange={(x) => setT({ x })} />
+        <InspectorRange label="Position Y" value={t.y} min={-1} max={1} step={0.005} shown={`${Math.round(t.y * 100)} %`} onChange={(y) => setT({ y })} />
+        <InspectorRange label="Rotation" value={t.rotation} min={-180} max={180} step={0.5} shown={`${t.rotation.toFixed(1)}°`} onChange={(rotation) => setT({ rotation })} />
+        <ResetButton label="Fit the frame again, in the middle, not turned" onClick={() => onChange({ ...clip, transform: undefined })} disabled={!clip.transform} />
+      </InspectorCard>
+
+      <InspectorCard icon={Crop} title="Crop" value={c.left || c.right || c.top || c.bottom ? 'Cropped' : 'None'} open={Boolean(clip.crop)}>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+          <InspectorRange label="Left" value={c.left} min={0} max={0.45} step={0.005} shown={`${Math.round(c.left * 100)} %`} onChange={(left) => setC({ left })} />
+          <InspectorRange label="Right" value={c.right} min={0} max={0.45} step={0.005} shown={`${Math.round(c.right * 100)} %`} onChange={(right) => setC({ right })} />
+          <InspectorRange label="Top" value={c.top} min={0} max={0.45} step={0.005} shown={`${Math.round(c.top * 100)} %`} onChange={(top) => setC({ top })} />
+          <InspectorRange label="Bottom" value={c.bottom} min={0} max={0.45} step={0.005} shown={`${Math.round(c.bottom * 100)} %`} onChange={(bottom) => setC({ bottom })} />
+        </div>
+        <ResetButton label="Keep the whole picture" onClick={() => onChange({ ...clip, crop: undefined })} disabled={!clip.crop} />
+      </InspectorCard>
+
+      <InspectorCard icon={SunDim} title="Opacity" value={`${Math.round(opacity * 100)} %`}>
+        <InspectorRange label="Opacity" value={opacity} min={0} max={1} step={0.01} shown={`${Math.round(opacity * 100)} %`} onChange={(v) => onChange({ ...clip, opacity: v >= 0.999 ? undefined : v })} />
+      </InspectorCard>
+
+      <InspectorCard icon={Gauge} title="Speed" value={clip.freeze ? 'Freeze' : `${Math.round(speed * 100)} %`}>
+        {clip.freeze ? (
+          <p className="text-[11.5px] text-slate-400">A freeze frame holds one picture: drag its edge on the timeline to make it longer or shorter. It has no sound.</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-6 gap-1" role="group" aria-label="Speed">
+              {SPEEDS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={Math.abs(speed - s) < 0.001}
+                  onClick={() => onSpeed(s)}
+                  className={`h-7 rounded-md text-[11px] tabular-nums cursor-default ${Math.abs(speed - s) < 0.001 ? 'bg-violet-500/25 text-violet-100 ring-1 ring-violet-400' : 'bg-[#0b0c0e] border border-[#2a2c32] text-slate-300 hover:text-white'}`}
+                >
+                  {Math.round(s * 100)}%
+                </button>
+              ))}
+            </div>
+            <InspectorRange label="Speed" value={speed} min={MIN_SPEED} max={MAX_SPEED} step={0.05} shown={`${Math.round(speed * 100)} %`} onChange={onSpeed} />
+            <p className="text-[11px] text-slate-500">The clip gets shorter or longer with it, and so does its sound. Ctrl + R picks 100 % again.</p>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={onFreeze}
+          disabled={clip.freeze || !under}
+          title={under ? 'Hold the frame at the playhead for 2 s; the rest of the clip moves later (Shift + R)' : 'Put the playhead on this clip first'}
+          className="h-8 px-2.5 rounded-lg border border-[#2a2c32] text-[12px] text-sky-200 hover:bg-sky-500/10 disabled:opacity-40 disabled:hover:bg-transparent flex items-center gap-1.5 self-start cursor-default"
+        >
+          <Snowflake className="w-3.5 h-3.5" /> Freeze frame at the playhead
+          <kbd className="ml-1 text-[10px] text-slate-500 font-mono">Shift R</kbd>
+        </button>
+      </InspectorCard>
+
+      <InspectorCard icon={Blend} title="Fade and dissolve" value={clip.fadeIn || clip.fadeOut || clip.dissolve ? 'On' : 'None'}>
+        <InspectorRange label="Fade in" value={clip.fadeIn ?? 0} min={0} max={fadeMax} step={0.05} shown={`${(clip.fadeIn ?? 0).toFixed(2)} s`} onChange={(v) => onChange({ ...clip, fadeIn: v > 0 ? v : undefined })} />
+        <InspectorRange label="Fade out" value={clip.fadeOut ?? 0} min={0} max={fadeMax} step={0.05} shown={`${(clip.fadeOut ?? 0).toFixed(2)} s`} onChange={(v) => onChange({ ...clip, fadeOut: v > 0 ? v : undefined })} />
+        {before ? (
+          <InspectorRange
+            label={`Cross dissolve from ${before.file.name}`}
+            value={clip.dissolve ?? 0}
+            min={0}
+            max={Math.max(0.2, Math.min(4, length))}
+            step={0.05}
+            shown={clip.dissolve ? `${clip.dissolve.toFixed(2)} s` : 'Off'}
+            onChange={(v) => onChange({ ...clip, dissolve: v > 0 ? v : undefined })}
+          />
+        ) : (
+          <p className="text-[11px] text-slate-500">
+            A cross dissolve needs a clip right before this one on V{insertTrack(clip)}, touching it. Ctrl + T at a cut adds one of {DISSOLVE_SECONDS} s.
+          </p>
+        )}
+        <p className="text-[11px] text-slate-500">Or drag the white handles on the clip's top corners.</p>
+      </InspectorCard>
+    </div>
+  );
+};

@@ -1,0 +1,96 @@
+// Video edit bench: the window with the mock video and a stand-in timeline
+// that takes dropped files, to look at the Media bin and the Frame dropdown
+// without a synced project. Open bench/video-edit.html on the "bench" server.
+// Nothing here reaches the app's build: Vite builds index.html only.
+import React, { useRef, useState } from 'react';
+import type { ExtraLane, LaneClock } from '../components/SyncEditTimeline';
+import { createRoot } from 'react-dom/client';
+import '../index.css';
+import { VideoEditWindow } from '../components/VideoEditWindow';
+import { DEFAULT_CAPTION_STYLE } from '../services/captionStyle';
+import { DEFAULT_VIDEO_MIX, type MediaItem, type VideoInsert, type VideoTracks } from '../services/videoEdit';
+import { DEFAULT_FRAME } from '../services/videoFrame';
+
+/** A stand-in for Edit timing: the lanes on a 30 s strip, their heads, the tools and a playhead. */
+const StandIn: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[]) => void; tools?: React.ReactNode; transport?: React.ReactNode; t: number; onSeek: (t: number) => void }> = ({ lanes, onDropVideo, tools, transport, t, onSeek }) => {
+  const body = useRef<HTMLDivElement>(null);
+  const SPAN = 30;
+  const clock: LaneClock = {
+    pct: (s) => (s / SPAN) * 100,
+    windowStart: 0,
+    windowSeconds: SPAN,
+    ahead: 0,
+    onScreen: (a, b) => b >= 0 && a <= SPAN,
+    timeAt: (x) => {
+      const box = body.current?.getBoundingClientRect();
+      return box ? ((x - box.left) / box.width) * SPAN : 0;
+    },
+  };
+  return (
+    <div data-bench-timeline="" className="flex flex-col gap-1 text-xs text-slate-300" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); onDropVideo([...e.dataTransfer.files]); }}>
+      <div className="flex items-center gap-1">{transport}<span className="w-px h-5 bg-slate-700 mx-1" />{tools}</div>
+      <div className="flex">
+        <div className="w-[190px] shrink-0">
+          <div className="h-5" />
+          {lanes.map((l) => <div key={l.key} className="px-2 flex items-center gap-1.5 border-b border-slate-800" style={{ height: l.height }}>{l.head}</div>)}
+        </div>
+        <div ref={body} className="relative flex-1" onPointerDown={(e) => { if (e.target === e.currentTarget) onSeek(clock.timeAt(e.clientX)); }}>
+          <div className="h-5 relative text-[10px] text-slate-500">{[0, 5, 10, 15, 20, 25].map((s) => <span key={s} className="absolute" style={{ left: `${clock.pct(s)}%` }}>{s}s</span>)}</div>
+          {lanes.map((l) => <div key={l.key} className="relative border-b border-slate-800" style={{ height: l.height }}>{l.render(clock)}</div>)}
+          <span className="absolute top-0 bottom-0 w-0.5 bg-red-500 pointer-events-none" style={{ left: `${clock.pct(t)}%` }} />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const Bench = () => {
+  const [media, setMedia] = useState<MediaItem[]>([]);
+  const [inserts, setInserts] = useState<VideoInsert[]>([]);
+  const [frame, setFrame] = useState(DEFAULT_FRAME);
+  const [tracks, setTracks] = useState<VideoTracks | null>(null);
+  const [t, setT] = useState(0);
+  const [drops, setDrops] = useState<string[]>([]);
+  (window as unknown as { benchState: unknown }).benchState = { media, inserts, drops, setT };
+  return (
+    <VideoEditWindow
+      video={{ url: '/docs/mock-assets/review-video-demo.mp4', name: 'review-video-demo.mp4' }}
+      clock={{ currentTime: t, isPlaying: false, playbackRate: 1 }}
+      projectName="Bench"
+      targetLanguage="Hindi"
+      captions={[]}
+      captionsEdited={false}
+      onCaptionsChange={() => {}}
+      onCaptionsReset={() => {}}
+      captionLimits={{ maxChars: 25, maxLines: 1 }}
+      captionWords={[]}
+      captionStyle={DEFAULT_CAPTION_STYLE}
+      onCaptionStyleChange={() => {}}
+      captionSaidWords={[]}
+      wordTiming={{ status: 'idle', retry: () => {} }}
+      onSeek={setT}
+      onTogglePlay={() => {}}
+      total={30}
+      renderTimeline={(lanes, onDropVideo, tools, transport) => (
+        <StandIn lanes={lanes} onDropVideo={(files) => { setDrops((d) => [...d, ...files.map((f) => f.name)]); onDropVideo(files, t); }} tools={tools} transport={transport} t={t} onSeek={setT} />
+      )}
+      inserts={inserts}
+      onInsertsChange={(clips) => setInserts(clips)}
+      videoTracks={tracks}
+      onVideoTracksChange={setTracks}
+      trim={null}
+      onTrimChange={() => {}}
+      mix={DEFAULT_VIDEO_MIX}
+      onMixChange={() => {}}
+      texts={[]}
+      onTextsChange={() => {}}
+      frame={frame}
+      onFrameChange={setFrame}
+      media={media}
+      onMediaChange={setMedia}
+      onClose={() => {}}
+    />
+  );
+};
+
+createRoot(document.getElementById('root')!).render(<Bench />);

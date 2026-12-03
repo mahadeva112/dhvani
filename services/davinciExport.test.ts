@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipName, davinciTracks, isTimecode, lineNote } from './davinciExport.ts';
+import { clipName, davinciInserts, davinciTracks, isTimecode, lineNote } from './davinciExport.ts';
 
 const unit = (over: Record<string, unknown>) =>
   ({
@@ -86,4 +86,28 @@ test('a line whose speaker has no stem puts everything on one dub track', () => 
   const { tracks, perSpeakerPossible } = davinciTracks({ report, dub: wav, stems: [{ speaker: 'Asha', blob: wav }, { speaker: 'Ravi', blob: wav }], fileStem: 'Talk', perSpeaker: true });
   assert.equal(perSpeakerPossible, false);
   assert.deepEqual(tracks.map((t) => [t.fileName, t.lines.length]), [['Talk - dub.wav', 2]]);
+});
+
+test("Resolve's clips carry each clip's look and speed, and say which fade or dissolve (MP4 only for now)", () => {
+  const file = new File(['x'], 'shot.mp4', { type: 'video/mp4' });
+  const out = davinciInserts({
+    fileStem: 'Talk',
+    limit: 60,
+    inserts: [
+      { id: 'a', file, start: 2, duration: 30, from: 4, length: 3, speed: 2, opacity: 0.5, transform: { zoom: 0.5, rotation: 15 }, crop: { left: 0.2 } },
+      { id: 'b', file, start: 5, duration: 30, from: 0, length: 2, dissolve: 1 },
+      { id: 'c', file, start: 10, duration: 30, from: 6, length: 2, freeze: true, fadeOut: 0.5, track: 3 },
+      { id: 'd', file, start: 20, duration: 30 },
+    ],
+  })!;
+  assert.deepEqual(
+    out.clips.map((c) => [c.speed, c.freeze, c.opacity, c.transform, c.crop.left, c.fades]),
+    [
+      [2, false, 0.5, { zoom: 0.5, x: 0, y: 0, rotation: 15 }, 0.2, false],
+      [1, false, 1, { zoom: 1, x: 0, y: 0, rotation: 0 }, 0, true],
+      [1, true, 1, { zoom: 1, x: 0, y: 0, rotation: 0 }, 0, true],
+      [1, false, 1, { zoom: 1, x: 0, y: 0, rotation: 0 }, 0, false],
+    ]
+  );
+  assert.equal(out.files.length, 1);
 });

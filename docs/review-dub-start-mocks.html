@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dub from Review — mocks</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", "Noto Sans Devanagari", sans-serif; padding:32px 16px 80px; }
+  main { max-width:1080px; margin:0 auto; display:grid; gap:28px; }
+  h1 { font-size:24px; font-weight:600; } h2 { font-size:18px; font-weight:600; } h3 { font-size:13px; font-weight:600; color:#cbd5e1; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:20px; display:grid; gap:16px; }
+  .note { font-size:13.5px; color:#94a3b8; line-height:1.75; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .note ul { margin:6px 0 0; padding-left:20px; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-bottom:6px; }
+  .tag.before { background:#3f1d22; color:#fca5a5; } .tag.after { background:#13322a; color:#6ee7b7; } .tag.alt { background:#1e2547; color:#a5b4fc; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .new { outline:1px dashed rgba(110,231,183,.75); outline-offset:3px; border-radius:6px; }
+  .gone { opacity:.35; text-decoration:line-through; }
+
+  /* app bar + stepper */
+  .appbar { display:flex; align-items:center; gap:14px; padding:10px 14px; background:#0d0e11; border:1px solid #26282e; border-radius:12px; }
+  .logo { width:28px; height:28px; border-radius:8px; background:linear-gradient(135deg,#7c3aed,#6366f1); }
+  .proj { font-size:12.5px; line-height:1.3; } .proj span { display:block; color:#94a3b8; font-size:11.5px; }
+  .stepper { margin:0 auto; display:flex; gap:4px; padding:4px; border-radius:12px; background:#15171c; border:1px solid #26282e; }
+  .step { display:flex; align-items:center; gap:7px; padding:5px 12px; border-radius:9px; font-size:12.5px; color:#cbd5e1; position:relative; }
+  .step .n { width:18px; height:18px; border-radius:99px; border:1px solid #475569; display:inline-flex; align-items:center; justify-content:center; font-size:10px; }
+  .step.on { background:#1f2230; color:#fff; } .step.on .n { background:#6366f1; border-color:#6366f1; }
+  .step.done .n { background:#13322a; border-color:#13322a; color:#6ee7b7; }
+  .step.locked { color:#475569; } .step.locked .n { border-color:#334155; color:#475569; }
+  .step .cues { font-size:10.5px; color:#6ee7b7; font-weight:600; }
+  .tip { position:absolute; top:calc(100% + 8px); left:50%; transform:translateX(-50%); white-space:nowrap; background:#0b0d12; border:1px solid #334155; border-radius:8px; padding:6px 10px; font-size:11.5px; color:#cbd5e1; box-shadow:0 10px 30px rgba(0,0,0,.5); z-index:2; }
+  .right { display:flex; gap:8px; } .pill { font-size:12px; padding:5px 10px; border-radius:9px; border:1px solid #26282e; color:#cbd5e1; }
+
+  /* review list end bar */
+  .list { background:#0f1013; border:1px solid #26282e; border-radius:12px; overflow:hidden; }
+  .row { display:grid; grid-template-columns:3.2rem 5.8rem minmax(0,1fr) minmax(0,1.2fr); gap:12px; padding:8px 16px; border-bottom:1px solid #26282e; font-size:13px; }
+  .row .num { color:#94a3b8; font-size:12px; } .row .time { color:#cbd5e1; font-size:12px; }
+  .row .src { color:#94a3b8; } .row .tgt { color:#f1f5f9; font-size:15px; }
+  .spk { font-size:10.5px; font-weight:600; padding:1px 6px; border-radius:5px; margin-right:6px; }
+  .spk.h { background:rgba(99,102,241,.18); color:#c7d2fe; } .spk.g { background:rgba(16,185,129,.16); color:#6ee7b7; }
+  .bar { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; padding:10px 16px; font-size:12.5px; color:#94a3b8; }
+  .bar .push { margin-left:auto; display:flex; align-items:center; gap:10px; }
+  .sbtn { height:34px; width:34px; border-radius:10px; border:1px solid #334155; display:inline-flex; align-items:center; justify-content:center; color:#cbd5e1; }
+  .dub { height:34px; padding:0 16px; border-radius:11px; background:#4f46e5; color:#fff; font-weight:600; font-size:13px; display:inline-flex; align-items:center; gap:8px; }
+  .cost { color:#cbd5e1; } .cost b { color:#e2e8f0; font-weight:600; }
+  .warn { display:inline-flex; align-items:center; gap:6px; color:#fcd34d; }
+  .warn .fix { height:22px; padding:0 8px; border-radius:6px; border:1px solid rgba(252,211,77,.4); color:#fde68a; font-size:11.5px; font-weight:600; display:inline-flex; align-items:center; }
+  .hint { font-size:11.5px; color:#fbbf24; padding:2px 4px; border-radius:5px; }
+  .hint:hover { background:rgba(251,191,36,.1); color:#fde68a; }
+  .dot { width:6px; height:6px; border-radius:99px; background:#34d399; display:inline-block; }
+
+  /* ready strip (mock B) */
+  .ready { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin:0 16px 2px; padding:10px 12px; border-radius:10px; background:#15171c; border:1px solid #26282e; font-size:12.5px; }
+  .chip { display:inline-flex; gap:5px; align-items:center; height:22px; padding:0 7px; border-radius:6px; background:#1e2128; font-size:11.5px; color:#e2e8f0; }
+  .chip span { color:#64748b; }
+
+  /* More menu + save window */
+  .twocol { display:grid; grid-template-columns: 260px 1fr; gap:22px; align-items:start; }
+  .menu { background:#111318; border:1px solid #334155; border-radius:12px; padding:6px; box-shadow:0 18px 50px rgba(0,0,0,.55); }
+  .mi { display:flex; align-items:center; gap:9px; padding:7px 10px; border-radius:8px; font-size:12.5px; color:#cbd5e1; }
+  .mi.hl { background:#1f2230; color:#fff; }
+  .mi .k { margin-left:auto; font-size:11px; color:#64748b; }
+  .sep { height:1px; background:#26282e; margin:5px 4px; }
+  .win { background:#111318; border:1px solid #334155; border-radius:16px; padding:16px; box-shadow:0 18px 50px rgba(0,0,0,.55); display:grid; gap:12px; max-width:470px; }
+  .win .head { display:flex; justify-content:space-between; align-items:center; font-weight:600; font-size:14px; }
+  .fmt { display:grid; grid-template-columns:44px 1fr; gap:10px; align-items:center; padding:8px 10px; border-radius:10px; border:1px solid #26282e; }
+  .fmt .t { font-size:10px; font-weight:700; text-align:center; padding:3px 0; border-radius:6px; background:#1e2128; color:#a5b4fc; }
+  .fmt b { font-size:13px; font-weight:600; color:#e2e8f0; display:block; }
+  .fmt small { font-size:11.5px; color:#64748b; }
+  .old { border-top:1px solid #26282e; padding-top:10px; font-size:12px; color:#94a3b8; }
+
+  /* the page that goes */
+  .empty { height:150px; border:1px solid #26282e; border-radius:12px; background:#121318; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; font-size:12px; color:#94a3b8; position:relative; }
+  .empty b { color:#e2e8f0; font-size:13.5px; }
+  .x { position:absolute; inset:0; background:repeating-linear-gradient(135deg, transparent 0 14px, rgba(248,113,113,.08) 14px 16px); border-radius:12px; display:flex; align-items:flex-end; justify-content:flex-end; padding:10px; font-size:11px; color:#fca5a5; font-weight:700; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Dub from Review — “Not dubbed yet” পাতা ছাড়া</h1>
+    <p class="note" style="margin-top:8px">
+      প্রথম dub-এর আগে Dub ধাপের ফাঁকা পাতাটা আর থাকবে না। ওই পাতায় যা ছিল তা Review-এ চলে আসবে।
+      <b>সবুজ ডটেড দাগ</b> = নতুন জিনিস। নমুনার project দিয়ে আঁকা: ৫টা লাইন, ~306 অক্ষর, Host আর Guest দুজনেরই গলা Rachel।
+    </p>
+  </div>
+
+  <!-- 0. now -->
+  <section class="card">
+    <div><span class="tag before">এখন</span><h2>Review-এর নিচে Dub &amp; sync, আর আলাদা একটা ফাঁকা Dub পাতা</h2></div>
+    <div class="list">
+      <div class="bar">
+        <span class="mono">Showing 5 of 5 cues</span><span>⇡ Top</span><span>⇣ Bottom</span>
+        <span class="push"><span>QA clear. Ready to dub.</span><span class="sbtn">⚙</span><span class="dub">▶ Dub &amp; sync</span></span>
+      </div>
+    </div>
+    <div class="empty">
+      <b>Not dubbed yet</b>
+      <span>5 lines · about 306 ElevenLabs characters…</span>
+      <span>Voice Rachel · Length Auto · Timing ±150 ms · Chunks On · File WAV 48 kHz</span>
+      <span style="color:#fcd34d">Some speakers share one voice…</span>
+      <span>Script and tools ▾ (Save script · Voice changer)</span>
+      <div class="x">মুছে যাবে</div>
+    </div>
+    <p class="note">অক্ষরের হিসাব আর গলার সতর্কতা Review-এ শুধু Dub &amp; sync-এর hover লেখায় লুকোনো থাকে। ফাঁকা পাতাটা খোলে কেবল ওপরের “3 Dub” টিপলে।</p>
+  </section>
+
+  <!-- A -->
+  <section class="card">
+    <div><span class="tag after">Mock A — এক সারিতে</span><h2>Review-এর শেষ সারিতে অক্ষরের হিসাব আর সতর্কতা</h2></div>
+
+    <div class="appbar">
+      <span class="logo"></span>
+      <span class="proj">dhvani_sample<span>English → Hindi · 0:30</span></span>
+      <span class="stepper">
+        <span class="step done"><span class="n">✓</span>Source &amp; voice</span>
+        <span class="step on"><span class="n">2</span>Review <span class="cues">5 cues</span></span>
+        <span class="step locked new"><span class="n">3</span>Dub
+          <span class="tip">Press Dub &amp; sync on Review to start the dub</span></span>
+      </span>
+      <span class="right"><span class="pill">Projects</span><span class="pill">+ New</span></span>
+    </div>
+    <div style="height:34px"></div>
+
+    <div class="list">
+      <div class="row"><span class="num">04</span><span class="time mono">0:18.4 5.6s</span><span class="src"><span class="spk g">Guest</span>The big change is that a voice can now keep its natural pauses…</span><span class="tgt">सबसे बड़ा बदलाव ये है कि आवाज़ अब दूसरी भाषा में भी…</span></div>
+      <div class="row"><span class="num">05</span><span class="time mono">0:24.7 4.5s</span><span class="src"><span class="spk h">Host</span>So every speaker can be heard by far more people. Let us see how.</span><span class="tgt">यानी हर वक्ता को कहीं ज़्यादा लोग सुन सकते हैं।…</span></div>
+      <div class="bar">
+        <span class="mono">Showing 5 of 5 cues</span><span>⇡ Top</span><span>⇣ Bottom</span>
+        <span class="push">
+          <span class="hint new" title="Host and Guest share one voice, so they will sound alike. Click to give each their own.">⚠ Same voice</span>
+          <span class="sbtn">⚙</span><span class="dub">▶ Dub &amp; sync</span>
+        </span>
+      </div>
+    </div>
+    <p class="note">
+      <b>যা বদলাল:</b>
+      <ul>
+        <li>শুধু একটা ছোট হলুদ ইঙ্গিত, <b>⚠ Same voice</b>। দেখায় কেবল তখনই, যখন দুজন বক্তার গলা এক। hover করলে পুরো কথাটা আসে, টিপলে ⚙ Dub settings-এর Voice অংশ খোলে। গলা ঠিক থাকলে কিছুই দেখায় না।</li>
+        <li>অক্ষরের হিসাব আর “QA clear” বাদ। খরচ আগের মতো Dub &amp; sync-এর hover লেখায় থাকে।</li>
+        <li>প্রথম dub-এর আগে ওপরের <b>3 Dub</b> ধূসর থাকে, hover করলে কারণ লেখা আসে। Dub &amp; sync টিপলেই খোলে এবং progress দেখায়, ঠিক এখনকার মতো।</li>
+        <li>Voice / Length / Timing চিপগুলো আলাদা করে আর দেখানো হয় না। সব আগের মতোই ⚙ জানালায় আছে।</li>
+      </ul>
+    </p>
+  </section>
+
+  <!-- B -->
+  <section class="card">
+    <div><span class="tag alt">Mock B — ছোট “Ready to dub” পাত</span><h2>শেষ সারির ঠিক ওপরে ফাঁকা পাতার সারাংশটুকু</h2></div>
+    <div class="list">
+      <div class="row"><span class="num">05</span><span class="time mono">0:24.7 4.5s</span><span class="src"><span class="spk h">Host</span>So every speaker can be heard by far more people. Let us see how.</span><span class="tgt">यानी हर वक्ता को कहीं ज़्यादा लोग सुन सकते हैं।…</span></div>
+      <div style="height:10px"></div>
+      <div class="ready new">
+        <b style="color:#e2e8f0">Ready to dub</b>
+        <span class="cost">5 lines · <b class="mono">~306</b> ElevenLabs chars</span>
+        <span class="chip"><span>Voice</span>Rachel · v4</span>
+        <span class="chip"><span>Length</span>Auto</span>
+        <span class="chip"><span>Timing</span>±150 ms</span>
+        <span class="chip"><span>File</span>WAV 48 kHz</span>
+        <span class="warn">⚠ Host and Guest share one voice <span class="fix">Give each a voice</span></span>
+      </div>
+      <div class="bar">
+        <span class="mono">Showing 5 of 5 cues</span><span>⇡ Top</span><span>⇣ Bottom</span>
+        <span class="push"><span><span class="dot"></span> QA clear</span><span class="sbtn">⚙</span><span class="dub">▶ Dub &amp; sync</span></span>
+      </div>
+    </div>
+    <p class="note">ফাঁকা পাতায় যা যা ছিল, চিপসহ সবই থাকে, শুধু এক সারিতে। চিপে টিপলে ⚙ জানালার ওই অংশটা খোলে। <b>কিন্তু</b> Review-এ একটা সারি বেড়ে যায়, আর প্রথম dub-এর পরে সারিটা লুকিয়ে যাবে। এর চেয়ে A বেশি ফাঁকা থাকে।</p>
+  </section>
+
+  <!-- Save script -->
+  <section class="card">
+    <div><span class="tag after">দুটো Mock-এই</span><h2>Save script… Review-এর More মেনুতে</h2></div>
+    <div class="twocol">
+      <div class="menu">
+        <div class="mi hl new">⤓ Save script… <span class="k">6 formats</span></div>
+        <div class="mi gone">⤓ Save as Word</div>
+        <div class="sep"></div>
+        <div class="mi">Line details <span class="k">Simple</span></div>
+        <div class="mi">Text size <span class="k">17px</span></div>
+        <div class="mi">Estimate <span class="k">Quick</span></div>
+        <div class="mi">Lanes <span class="k">Wave</span></div>
+        <div class="mi">Phonetic typing (हिन्दी) <span class="k">Off</span></div>
+      </div>
+      <div class="win new">
+        <div class="head">Save the Hindi script <span style="color:#64748b">✕</span></div>
+        <div class="fmt"><span class="t">JSON</span><span><b>Script file</b><small>With each line's time. Opens under Paste script on any computer.</small></span></div>
+        <div class="fmt"><span class="t">TXT</span><span><b>Dialogue</b><small>The lines only, for reading</small></span></div>
+        <div class="fmt"><span class="t">TXT</span><span><b>Timecoded</b><small>Each line with its time</small></span></div>
+        <div class="fmt"><span class="t">TXT</span><span><b>Bilingual</b><small>The original above each line</small></span></div>
+        <div class="fmt"><span class="t">DOCX</span><span><b>Word</b><small>Paragraphs in a table, original left, dub right</small></span></div>
+        <div class="fmt"><span class="t">CSV</span><span><b>Spreadsheet</b><small>For Excel or Google Sheets</small></span></div>
+        <div class="old">Older dub (before Sync): <span style="color:#c7d2fe">Continuous read (WAV)</span> — শুধু পুরোনো project-এ দেখায়</div>
+      </div>
+    </div>
+    <p class="note">এখনকার Save script জানালাটাই, শুধু Review থেকে খোলে। আলাদা “Save as Word” আর লাগে না, Word এর ভেতরেই আছে। <b>Voice changer</b> সরানো হচ্ছে না, ওটা ওপরের tools তালিকায় (Ctrl K) আগের মতোই থাকবে।</p>
+  </section>
+
+  <section class="card">
+    <h2>Dub &amp; sync টিপলে কী হয় (বদলায় না)</h2>
+    <p class="note">Review → <b>Dub &amp; sync</b> → Dub ধাপ খোলে, progress দেখায় → শেষ হলে dub-এর lane আসে। Dub একবার হয়ে গেলে ওপরের “3 Dub” সবসময় খোলা থাকে, আর Review-এর বোতামের লেখা হয়ে যায় “Open the dub →”।</p>
+  </section>
+</main>
+</body>
+</html>

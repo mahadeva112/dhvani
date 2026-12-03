@@ -1,6 +1,6 @@
 import { DhvaniApiError, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithProgress } from './apiClient';
 import { captionFont, drawCaption, type CaptionStyle } from './captionStyle';
-import { insertFrom, insertTrack, videoInsertEnd, type SaidWord, type VideoInsert, type VideoTrim } from './videoEdit';
+import { insertLayers, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
 import { overlayRun, type ExportQuality } from './videoExportPlan';
 import { drawTextItem, type TextItem } from './textOverlay';
 import { cutPerson, drawBehindTexts, framePlace, loadPersonCutout, openHiddenVideo, readFps, seekVideo, type PersonMask } from './personCutout';
@@ -72,6 +72,7 @@ export const exportVideoMp4 = async ({
   video,
   videoName,
   inserts,
+  videoTracks = null,
   insertLimit,
   dub,
   captions,
@@ -94,6 +95,8 @@ export const exportVideoMp4 = async ({
   video: Blob;
   videoName: string;
   inserts?: VideoInsert[] | null;
+  /** Which video tracks are turned off: their clips are left out. */
+  videoTracks?: VideoTracks | null;
   insertLimit?: number;
   dub: Blob;
   /** Music and sounds to mix in, each as its own file at the level it was rendered with. */
@@ -197,18 +200,15 @@ export const exportVideoMp4 = async ({
       entries = run.entries.map((entry) => ({ file: `c_${pad5(entry.frame)}.png`, duration: Math.round(entry.duration * 1000) / 1000 }));
     }
 
-    // Bottom track first, so each clip is laid over the ones under it; one copy of a file used by several clips.
+    // Each clip's picture as the preview draws it (insertLayers): bottom track first, so each is laid over the ones under it; one copy of a file used by several clips.
     const sent = new Map<File, string>();
-    const videoClips = [...(inserts ?? [])]
-      .sort((a, b) => insertTrack(a) - insertTrack(b) || a.start - b.start)
-      .flatMap((clip) => {
-        const end = videoInsertEnd(clip, insertLimit ?? trim.end);
-        if (!(end > Math.max(clip.start, trim.start) && clip.start < trim.end)) return [];
-        const known = sent.get(clip.file);
-        const file = known ?? `insert_${pad5(sent.size)}.media`;
-        if (!known) sent.set(clip.file, file);
-        return [{ file, start: clip.start, end, from: insertFrom(clip), blob: clip.file, upload: !known }];
-      });
+    const videoClips = insertLayers(inserts ?? [], insertLimit ?? trim.end, videoTracks).flatMap((layer) => {
+      if (!(layer.end > Math.max(layer.start, trim.start) && layer.start < trim.end)) return [];
+      const known = sent.get(layer.file);
+      const file = known ?? `insert_${pad5(sent.size)}.media`;
+      if (!known) sent.set(layer.file, file);
+      return [{ layer, file, blob: layer.file, upload: !known }];
+    });
     const ext = (videoName.split('.').pop() || '').toLowerCase();
     const total = video.size + dub.size + tracks.reduce((s, t) => s + t.size, 0) + videoClips.reduce((sum, clip) => sum + (clip.upload ? clip.blob.size : 0), 0) || 1;
     onProgress?.({ phase: 'upload', share: 0, encoder: null });
@@ -244,7 +244,32 @@ export const exportVideoMp4 = async ({
     let failure: DhvaniApiError | null = null;
     rendering = true;
     onProgress?.({ phase: 'encode', share: 0, encoder });
-    const request = { name, start: trim.start, end: trim.end, width: size.width, height: size.height, quality, captions: entries, duck, duckDb, originalDb, crop, inserts: videoClips.map(({ file, start, end, from }) => ({ file, start, end, from })) };
+    const request = {
+      name,
+      start: trim.start,
+      end: trim.end,
+      width: size.width,
+      height: size.height,
+      quality,
+      captions: entries,
+      duck,
+      duckDb,
+      originalDb,
+      crop,
+      inserts: videoClips.map(({ file, layer }) => ({
+        file,
+        start: layer.start,
+        end: layer.end,
+        from: layer.from,
+        speed: layer.speed,
+        freeze: layer.freeze,
+        fadeIn: layer.fadeIn,
+        fadeOut: layer.fadeOut,
+        opacity: layer.opacity,
+        transform: layer.transform,
+        crop: layer.crop,
+      })),
+    };
     await apiPutBlobLines(
       `${base}/render`,
       new Blob([JSON.stringify(request)], { type: 'application/json' }),

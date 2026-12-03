@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video Edit Phase 1 Mocks</title>
+<style>
+  :root {
+    --bg: #0b0c10; --win: #101116; --panel: #14151a; --card: #191a21; --edge: #26272f; --edge2: #32333c;
+    --text: #e6e7ec; --dim: #9a9cab; --faint: #636574; --violet: #8b5cf6; --violet-soft: rgba(139,92,246,.16); --violet-text: #ddd6fe;
+    --amber: #fbbf24; --green: #34d399; --cyan: #22d3ee; --red: #f43f5e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 "Segoe UI", "Nirmala UI", system-ui, sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  .page { max-width: 1340px; margin: 0 auto; padding: 28px 16px 80px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .lead { color: var(--dim); margin: 0 0 18px; max-width: 980px; }
+  .sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 30px; }
+  .sum div { background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; padding: 10px 12px; }
+  .sum b { display: block; font-size: 15px; margin-bottom: 2px; }
+  .sum span { color: var(--dim); font-size: 12px; }
+  @media (max-width: 900px) { .sum { grid-template-columns: 1fr 1fr; } }
+  h2 { font-size: 18px; margin: 48px 0 4px; }
+  .sub { color: var(--dim); margin: 0 0 12px; max-width: 1100px; }
+  .optsw { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--panel); border: 1px solid var(--edge); margin: 0 0 12px; flex-wrap: wrap; }
+  .optsw button { padding: 6px 14px; border-radius: 9px; color: var(--dim); font-weight: 600; }
+  .optsw button.on { background: var(--violet); color: #fff; }
+  .scroller { overflow-x: auto; padding-bottom: 6px; }
+  .notes { margin: 12px 0 0; padding: 12px 16px 12px 30px; background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; color: #c9cad3; max-width: 1280px; }
+  .notes li { margin: 3px 0; }
+  .notes b { color: var(--text); }
+
+  /* window */
+  .win { width: 1280px; height: 780px; background: var(--win); border: 1px solid var(--edge2); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+  .titlebar { height: 40px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--edge); font-weight: 600; }
+  .titlebar .dim { color: var(--faint); font-weight: 400; font-size: 12px; }
+  .titlebar .exp { margin-left: auto; background: var(--violet); color: #fff; border-radius: 8px; padding: 5px 14px; font-weight: 600; }
+  .body { flex: 1; min-height: 0; display: flex; }
+  .rail { width: 60px; flex: none; border-right: 1px solid var(--edge); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0; }
+  .rail button { position: relative; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: #9499a8; }
+  .rail button.on { background: var(--violet-soft); color: var(--violet-text); }
+  .rail button.on::before { content: ""; position: absolute; left: -8px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: #a78bfa; }
+  .rail button.new::after { content: ""; position: absolute; right: 7px; top: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
+  svg.i { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  svg.s { width: 14px; height: 14px; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 12px; gap: 12px; }
+  .top { flex: 1; min-height: 0; display: flex; gap: 12px; }
+  .panel { background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; }
+  .insp { width: 420px; flex: none; display: flex; flex-direction: column; min-height: 0; }
+  .ihead { height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--edge); }
+  .ihead b { font-size: 13px; }
+  .ihead .hint { color: var(--faint); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ihead .ico { color: #c4b5fd; display: flex; }
+  .ibody { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+  .ibody::-webkit-scrollbar { width: 8px; } .ibody::-webkit-scrollbar-thumb { background: #2c2d36; border-radius: 4px; }
+
+  .seg { display: flex; background: #0f1014; border: 1px solid var(--edge); border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg button { flex: 1; height: 30px; border-radius: 7px; color: var(--dim); font-weight: 600; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+  .seg button.on { background: #2a2b35; color: #fff; }
+  .seg button.on.vio { background: var(--violet); }
+  .card { background: var(--card); border: 1px solid var(--edge); border-radius: 12px; margin-bottom: 10px; }
+  .card.hot { border-color: rgba(139,92,246,.55); box-shadow: 0 0 0 1px rgba(139,92,246,.25); }
+  .card .ch { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; font-weight: 600; font-size: 12.5px; }
+  .card .ch .val { margin-left: auto; color: var(--faint); font-weight: 400; font-size: 11.5px; }
+  .card .ch .tg { margin-left: 8px; }
+  .card .cb { padding: 0 12px 12px; }
+  .card.shut .ch { color: #c9cad3; }
+  .row { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: var(--dim); font-size: 12px; }
+  .row > span:first-child { width: 96px; flex: none; }
+  .row .rng { flex: 1; height: 4px; border-radius: 2px; background: #2b2c36; position: relative; }
+  .row .rng::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--w, 40%); border-radius: 2px; background: var(--violet); }
+  .row .rng::after { content: ""; position: absolute; top: 50%; left: var(--w, 40%); width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: #fff; }
+  .row .num { font-family: Consolas, monospace; color: #fff; width: 56px; text-align: right; }
+  .row .seg { flex: 1; }
+  .row .seg button { height: 26px; font-size: 11.5px; }
+  .tg { margin-left: auto; width: 32px; height: 18px; border-radius: 99px; background: #2b2c36; position: relative; flex: none; cursor: pointer; }
+  .tg::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #9a9cab; transition: left .15s; }
+  .tg.on { background: var(--violet); } .tg.on::after { left: 16px; background: #fff; }
+  .state { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 10px; border-radius: 9px; background: rgba(52,211,153,.08); border: 1px solid rgba(52,211,153,.25); color: #a7f3d0; font-size: 12px; }
+  .tip { margin-top: 10px; font-size: 11.5px; color: var(--faint); display: flex; gap: 6px; align-items: flex-start; }
+  .btn { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--edge2); color: #d4d4d8; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+  .btn.pri { background: var(--violet); border-color: var(--violet); color: #fff; font-weight: 600; }
+  .btn.red { background: #be123c; border-color: #be123c; color: #fff; font-weight: 600; }
+  .still { position: relative; border-radius: 9px; overflow: hidden; border: 1px solid var(--edge); margin-top: 10px; }
+  .still svg { display: block; width: 100%; }
+  .ratios { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .ratios button { border: 1px solid var(--edge); border-radius: 9px; padding: 8px 0 6px; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 11px; color: var(--dim); }
+  .ratios button i { display: block; border: 1.5px solid currentColor; border-radius: 3px; }
+  .ratios button.on { border-color: var(--violet); color: var(--violet-text); background: var(--violet-soft); }
+
+  /* tiles */
+  .grid { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile { display: block; text-align: left; border-radius: 10px; padding: 0; }
+  .tile .stage { display: block; position: relative; aspect-ratio: 16 / 9; border-radius: 10px; border: 1px solid var(--edge); overflow: hidden; background: #000; }
+  .tile .stage > svg { display: block; width: 100%; height: 100%; }
+  .tile.on .stage { border-color: var(--violet); box-shadow: 0 0 0 1px var(--violet) inset; }
+  .tile .nm { display: block; font-size: 11.5px; color: var(--dim); margin: 5px 2px 0; }
+  .tile.on .nm { color: var(--violet-text); }
+
+  /* list of silences */
+  .sil { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 9px; font-size: 12px; color: var(--dim); }
+  .sil.on { background: rgba(244,63,94,.1); outline: 1px solid rgba(244,63,94,.4); color: #fecdd3; }
+  .sil .ck { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid #4b4c58; display: grid; place-items: center; flex: none; }
+  .sil .ck.on { background: var(--red); border-color: var(--red); color: #fff; }
+  .sil .t { font-family: Consolas, monospace; color: #fff; width: 62px; }
+  .sil .mini { flex: 1; height: 18px; border-radius: 4px; background: #12312a; position: relative; overflow: hidden; }
+  .sil .mini i { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(244,63,94,.55) 0 4px, rgba(244,63,94,.2) 4px 8px); }
+  .sil .len { font-family: Consolas, monospace; width: 44px; text-align: right; }
+
+  /* program */
+  .prog { flex: 1; min-width: 0; position: relative; overflow: hidden; background: #000; display: grid; place-items: center; }
+  .prog .pic { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 100%; }
+  .prog .pic.tall { width: auto; height: 100%; aspect-ratio: 9 / 16; }
+  .prog .pic svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .chipsbar { position: absolute; top: 10px; right: 10px; display: flex; gap: 2px; align-items: center; padding: 4px; border-radius: 9px; background: rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.1); font-size: 11px; z-index: 5; }
+  .chipsbar span { padding: 3px 7px; border-radius: 6px; color: #d4d4d8; display: inline-flex; align-items: center; gap: 4px; }
+  .chipsbar .v { color: var(--violet-text); background: rgba(139,92,246,.25); font-family: Consolas, monospace; }
+  .chipsbar .p.on { color: #fff; background: rgba(139,92,246,.55); }
+  .ptag { position: absolute; left: 12px; bottom: 12px; z-index: 6; font-size: 11px; padding: 4px 9px; border-radius: 7px; background: rgba(0,0,0,.7); color: #e4e4e7; border: 1px solid rgba(255,255,255,.12); display: flex; align-items: center; gap: 6px; }
+
+  /* timeline */
+  .tl { height: 230px; flex: none; display: flex; flex-direction: column; position: relative; }
+  .tlbar { height: 38px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--edge); color: var(--dim); font-size: 12px; }
+  .tlbar .tc { font-family: Consolas, monospace; color: #fff; }
+  .tlbar .play { width: 28px; height: 28px; border-radius: 50%; background: #fff; color: #000; display: grid; place-items: center; }
+  .tlbar .mid { margin: 0 auto; display: flex; align-items: center; gap: 10px; }
+  .tools { display: flex; gap: 2px; }
+  .tools button { width: 30px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: #9499a8; }
+  .tools button.on { background: rgba(244,63,94,.2); color: #fecdd3; outline: 1px solid rgba(244,63,94,.5); }
+  .lanes { flex: 1; position: relative; padding: 6px 0; }
+  .lane { display: flex; height: 34px; align-items: center; }
+  .lane .hd { width: 84px; flex: none; padding-left: 12px; font-size: 11px; font-weight: 700; color: var(--faint); font-family: Consolas, monospace; display: flex; align-items: center; gap: 5px; }
+  .lane .tr { position: relative; flex: 1; height: 26px; margin-right: 12px; }
+  .lane.big { height: 50px; } .lane.big .tr { height: 42px; }
+  .film { position: absolute; inset: 0; border-radius: 6px; background: url(mock-assets/review-video-demo.webp) left center / auto 100% repeat-x; opacity: .75; border: 1px solid #3a3b46; }
+  .clip { position: absolute; top: 0; bottom: 0; border-radius: 6px; font-size: 11px; padding: 0 8px; display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; }
+  .clip.txt { background: #4c3a8a; border: 1px solid #7c5fd6; color: #ede9fe; }
+  .clip.txt.on { border-color: #fff; box-shadow: 0 0 0 1px #fff; }
+  .clip.cap { background: #3b3416; border: 1px solid #6b5a1c; color: #fde68a; }
+  .clip.bg { background: #123344; border: 1px solid #1e6f8f; color: #a5f3fc; }
+  .clip.bg.on { border-color: #fff; box-shadow: 0 0 0 1px #fff; }
+  .clip.per { background: repeating-linear-gradient(135deg, rgba(52,211,153,.18) 0 6px, rgba(52,211,153,.08) 6px 12px); border: 1px solid rgba(52,211,153,.45); color: #a7f3d0; }
+  .wave { position: absolute; inset: 0; border-radius: 6px; background: #12312a; border: 1px solid #1f5c4c; overflow: hidden; }
+  .wave b { position: absolute; bottom: 50%; width: 2px; background: #34d399; transform: translateY(50%); border-radius: 1px; }
+  .ph { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); left: 484px; z-index: 4; }
+  .ph::before { content: ""; position: absolute; top: -2px; left: -5px; border: 6px solid transparent; border-top-color: var(--red); }
+  .kf { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px; transform: rotate(45deg); z-index: 2; }
+  .kf.auto { border: 1.5px solid var(--cyan); background: rgba(34,211,238,.25); }
+  .kf.hand { background: var(--amber); border: 1.5px solid #fff3; }
+  .cutz { position: absolute; top: 6px; bottom: 6px; z-index: 3; background: repeating-linear-gradient(135deg, rgba(244,63,94,.38) 0 6px, rgba(244,63,94,.14) 6px 12px); border-left: 1.5px solid var(--red); border-right: 1.5px solid var(--red); }
+  .cutz.on { background: repeating-linear-gradient(135deg, rgba(244,63,94,.6) 0 6px, rgba(244,63,94,.3) 6px 12px); }
+  .cutz.kept { background: none; border-style: dashed; border-color: rgba(244,63,94,.45); }
+  .pop { position: absolute; z-index: 8; width: 330px; background: #1b1c24; border: 1px solid var(--edge2); border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.6); padding: 12px; }
+  .pop h4 { margin: 0 0 4px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .pop .res { margin-top: 12px; padding: 8px 10px; border-radius: 9px; background: rgba(244,63,94,.08); border: 1px solid rgba(244,63,94,.3); color: #fecdd3; font-size: 12px; }
+  .pop .act { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .crop-lane { position: absolute; inset: 0; border-radius: 6px; background: #0f1a22; border: 1px solid #1e3a4a; }
+  .crop-lane svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  .go .bob { animation: bob 4s ease-in-out infinite; }
+  @keyframes bob { 0%, 100% { transform: translate(0, 0) } 35% { transform: translate(36px, -8px) } 70% { transform: translate(-22px, 6px) } }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>ধাপ ১: মানুষকে ঘিরে চারটে কাজ</h1>
+  <p class="lead">Movavi-র তালিকা থেকে যেগুলো ডাব করা talk-এ সবচেয়ে বেশি লাগে: <b>মুখ ধরে 9:16 crop</b>, <b>চুপ জায়গা কেটে ফেলা</b>, <b>পেছনের দৃশ্য বদলানো</b>, আর <b>লেখা মানুষের সাথে সরা</b>। সব মক এখনকার Video edit লেআউটে (বাঁদিকে rail + inspector, ডানদিকে ছবি)। প্রতিটা কাজের দুটো করে উপায়, ওপরের বোতামে বদলে দেখুন। কার্ড, টাইল, সুইচে ক্লিক করা যায়।</p>
+  <div class="sum">
+    <div><b>এই কম্পিউটারেই চলে</b><span>MediaPipe face detector + আগের person segmenter। কোথাও upload নেই, credit লাগে না।</span></div>
+    <div><b>ছবি = MP4</b><span>Preview যা দেখায় MP4-এ ঠিক তাই যায়। নিজে থেকে কিছু চালু হয় না, বোতাম টিপলে তবেই।</span></div>
+    <div><b>হাতের কাজ থাকে</b><span>নিজে বসানো keyframe, নিজে রাখা চুপ জায়গা আবার চালালেও বদলায় না। সব Undo হয়।</span></div>
+    <div><b>DaVinci</b><span>Crop আর কাটা অংশ DaVinci-তে যায়। পেছনের দৃশ্য আর লেগে থাকা লেখা যায় না (লেখা আগেও যেত না)।</span></div>
+  </div>
+
+  <h2>১. Follow the face: মুখ ধরে 9:16</h2>
+  <p class="sub">16:9 talk থেকে reel বানাতে crop-এর জানালা মুখের সাথে সরে। এখনকার Frame-এর keyframe-ই বসে, তাই পরে হাতে টেনে ঠিক করা যায়।</p>
+  <div class="optsw" data-sw="f"><button data-opt="A" class="on">Mock A · Frame পেজে "Follow the face" কার্ড</button><button data-opt="B">Mock B · টাইমলাইনে Crop লেন</button></div>
+  <div class="scroller"><div class="win" id="win-f"></div></div>
+  <ul class="notes" id="notes-f"></ul>
+
+  <h2>২. Cut silences: চুপ জায়গা কেটে ফেলা (jump cut)</h2>
+  <p class="sub">যেখানে কেউ কথা বলছে না আর সেটা বেশি লম্বা, সেখানে ভিডিও, ডাব, caption, লেখা সব একসাথে কাটে আর বাকিটা বাঁদিকে সরে আসে। শুধু Video edit-এর আউটপুটে; Edit timing-এর ডাব যেমন ছিল তেমনই থাকে।</p>
+  <div class="optsw" data-sw="c"><button data-opt="A" class="on">Mock A · টাইমলাইনের টুল + ছোট popover</button><button data-opt="B">Mock B · "Cuts" পেজে প্রতিটা চুপ জায়গার তালিকা</button></div>
+  <div class="scroller"><div class="win" id="win-c"></div></div>
+  <ul class="notes" id="notes-c"></ul>
+
+  <h2>৩. Background: পেছনের দৃশ্য বদলানো</h2>
+  <p class="sub">Text behind person-এর জন্য যে মানুষ-কাটা আগেই আছে, সেটাই কাজে লাগে। পেছনটা ঝাপসা, অন্ধকার, এক রঙ বা নিজের ছবি।</p>
+  <div class="optsw" data-sw="b"><button data-opt="A" class="on">Mock A · Background পেজ, পুরো ভিডিওর জন্য</button><button data-opt="B">Mock B · BG লেন, সময় ধরে বদলায়</button></div>
+  <div class="scroller"><div class="win" id="win-b"></div></div>
+  <ul class="notes" id="notes-b"></ul>
+
+  <h2>৪. Stick to person: লেখা মানুষের সাথে সরে</h2>
+  <p class="sub">নাম বা লেবেল মুখ বা শরীরের পাশে লেগে থাকে; মানুষ নড়লে লেখাও নড়ে (Movavi-র motion tracking-এর মতো)। ছবিতে লেখাটা নড়ছে দেখুন।</p>
+  <div class="optsw" data-sw="t"><button data-opt="A" class="on">Mock A · Text পেজের Place কার্ডে "Stick to"</button><button data-opt="B">Mock B · ছবিতে পিন টেনে মুখে ছেড়ে দেওয়া</button></div>
+  <div class="scroller"><div class="win" id="win-t"></div></div>
+  <ul class="notes" id="notes-t"></ul>
+</div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <filter id="feather" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="2.2" /></filter>
+    <filter id="bgblur" x="0" y="0" width="100%" height="100%"><feGaussianBlur stdDeviation="16" edgeMode="duplicate" /></filter>
+    <mask id="person" maskUnits="userSpaceOnUse" x="0" y="0" width="1280" height="720"><path id="personPath" filter="url(#feather)" fill="#fff" d="M652,90 C690,50 752,30 800,34 C846,38 878,66 893,106 L911,168 L909,238 L922,281 L962,299 L992,321 L1019,362 L1052,432 L1080,520 L1092,580 L1100,720 L468,720 L468,560 L481,500 L511,448 L516,420 L541,380 L586,296 L614,244 L625,192 L636,140 Z" /></mask>
+    <linearGradient id="studio" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e1b4b" /><stop offset=".6" stop-color="#4c1d95" /><stop offset="1" stop-color="#0f172a" /></linearGradient>
+    <radialGradient id="spot" cx=".5" cy=".4" r=".6"><stop offset="0" stop-color="#334155" /><stop offset="1" stop-color="#020617" /></radialGradient>
+    <filter id="shade" x="-10%" y="-20%" width="120%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000" flood-opacity=".6" /></filter>
+  </defs>
+</svg>
+
+<script>
+const IMG = 'mock-assets/review-video-demo.webp';
+const ICON = {
+  captions: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M14 15h3M7 11h2M12 11h5"/>',
+  style: '<circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.7 1.7-1.7h2c3 0 5.5-2.5 5.5-5.6C22 6 17.5 2 12 2z"/>',
+  text: '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
+  titles: '<rect x="3" y="3" width="18" height="7" rx="1"/><rect x="3" y="14" width="9" height="7" rx="1"/><rect x="16" y="14" width="5" height="7" rx="1"/>',
+  mix: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  frame: '<path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2"/>',
+  bg: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
+  cuts: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>',
+  face: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="10" r="3"/><path d="M7 18a5 5 0 0 1 10 0"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  user: '<circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  play: '<path d="M7 4l13 8-13 8z" fill="currentColor"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  pin: '<path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
+  motion: '<path d="M5 12h10M5 7h6M5 17h8"/><path d="m16 8 4 4-4 4"/>',
+  font: '<path d="M4 20 10 4h1l6 16M6.5 14h8"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  blade: '<path d="M12 3v18"/><path d="m8 7 4-4 4 4"/>',
+  wavecut: '<path d="M2 12h3l2-5 2 10 2-5h2"/><path d="M16 6v12M20 6v12"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+};
+const ic = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24">${ICON[n]}</svg>`;
+
+/* ---------- picture ---------- */
+const CAPTION = 'ज़िंदगी में सबसे ज़रूरी है…';
+const caption = (cx, w = 500, fs = 30) => `<g font-family="Nirmala UI, sans-serif"><rect x="${cx - w / 2}" y="612" width="${w}" height="56" rx="10" fill="rgba(0,0,0,.72)"/><text x="${cx}" y="650" text-anchor="middle" font-size="${fs}" font-weight="600" fill="#fff">${CAPTION}</text></g>`;
+function background(bg) {
+  const img = `<image href="${IMG}" width="1280" height="720" />`;
+  const person = `<image href="${IMG}" width="1280" height="720" mask="url(#person)" />`;
+  switch (bg) {
+    case 'blur': return `<image href="${IMG}" width="1280" height="720" filter="url(#bgblur)" />${person}`;
+    case 'dark': return `${img}<rect width="1280" height="720" fill="#000" opacity=".6" />${person}`;
+    case 'colour': return `<rect width="1280" height="720" fill="url(#spot)" />${person}`;
+    case 'image': return `<rect width="1280" height="720" fill="url(#studio)" /><g fill="#c4b5fd" opacity=".22"><circle cx="160" cy="140" r="70"/><circle cx="300" cy="420" r="40"/><circle cx="1150" cy="180" r="90"/><circle cx="1180" cy="520" r="50"/><circle cx="90" cy="600" r="60"/></g><text x="200" y="300" font-family="Segoe UI" font-weight="800" font-size="64" fill="#fff" opacity=".18">STUDIO</text>${person}`;
+    default: return img;
+  }
+}
+/* the face sits about here in the still */
+const FACE = { x: 700, y: 46, w: 172, h: 204, cx: 786 };
+function picture({ bg = 'orig', crop = null, faceBox = false, sticker = null, cut = false } = {}) {
+  const vb = crop ? `${crop} 0 405 720` : '0 0 1280 720';
+  const cap = crop ? caption(crop + 202, 380, 24) : caption(640);
+  const box = faceBox ? `<rect x="${FACE.x}" y="${FACE.y}" width="${FACE.w}" height="${FACE.h}" rx="14" fill="none" stroke="#22d3ee" stroke-width="4" stroke-dasharray="14 8" /><text x="${FACE.x + 6}" y="${FACE.y - 10}" font-family="Segoe UI" font-size="22" font-weight="700" fill="#22d3ee">Face</text>` : '';
+  return `<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet">${background(bg)}${cut ? `<use href="#personPath" fill="#22d3ee" fill-opacity=".25" stroke="#67e8f9" stroke-width="2" stroke-dasharray="8 6" />` : ''}${box}${sticker || ''}${cap}</svg>`;
+}
+
+/* ---------- shared chrome ---------- */
+const BASE_RAIL = [['captions', 'Captions'], ['style', 'Style'], ['text', 'Text'], ['titles', 'Titles'], ['mix', 'Mix'], ['frame', 'Frame']];
+const rail = (on, extra = []) => `<nav class="rail">${[...BASE_RAIL, ...extra].map(([id, label, isNew]) => `<button class="${id === on ? 'on' : ''}${isNew ? ' new' : ''}" title="${label}">${ic(id)}</button>`).join('')}</nav>`;
+const head = (icon, label, hint) => `<div class="ihead"><span class="ico">${ic(icon, 'i s')}</span><b>${label}</b><span class="hint">${hint}</span></div>`;
+const WAVE = (() => { let s = ''; for (let x = 4; x < 1100; x += 4) { const quiet = [[95, 22], [230, 40], [388, 18], [520, 30], [700, 26], [860, 44], [1010, 20]].some(([l, w]) => x >= l && x <= l + w); const h = quiet ? 1.5 : 4 + Math.abs(Math.sin(x / 23) * Math.cos(x / 61)) * 16; s += `<b style="left:${x}px;height:${h.toFixed(1)}px"></b>`; } return s; })();
+const tlbar = (right, tools = '') => `<div class="tlbar">${tools ? `<span class="tools">${tools}</span>` : '<span>1×</span>'}<span class="mid"><span>⏮</span><span class="play">${ic('play', 'i s')}</span><span>⏭</span><span class="tc">00:00:42:08</span><span style="color:var(--faint)">/ 03:42:00</span></span><span>${right}</span></div>`;
+const CAPS = [[20, 70], [120, 105], [275, 110], [410, 105], [555, 140], [730, 125], [905, 100], [1035, 60]];
+const caps = () => CAPS.map(([l, w]) => `<div class="clip cap" style="left:${l}px;width:${w}px">यह लाइन…</div>`).join('');
+const lane = (name, inner, cls = '') => `<div class="lane ${cls}"><span class="hd">${name}</span><div class="tr">${inner}</div></div>`;
+const program = (svg, { tall = false, chips = '', tag = '' } = {}) => `
+  <section class="panel prog">
+    <div class="pic go${tall ? ' tall' : ''}">${svg}</div>
+    ${tag ? `<div class="ptag">${tag}</div>` : ''}
+    <div class="chipsbar"><span class="v">${tall ? '9:16' : '16:9'}</span>${chips}<span>− Fit +</span><span>CC</span><span>⤢</span></div>
+  </section>`;
+const shell = (railHtml, insp, prog, tl) => `
+  <div class="titlebar">Video edit <span class="dim">Hindi dub · 3:42</span><span class="exp">Export</span></div>
+  <div class="body">${railHtml}<div class="main"><div class="top">${insp}${prog}</div>${tl}</div></div>`;
+const shut = (icon, title, val) => `<div class="card shut"><div class="ch">${ic(icon, 'i s')} ${title}<span class="val">${val}</span></div></div>`;
+const tg = (on, attr) => `<span class="tg${on ? ' on' : ''}" ${attr}></span>`;
+const seg = (opts, cur, attr) => `<div class="seg">${opts.map(([v, l]) => `<button class="${v === cur ? 'on vio' : ''}" ${attr}="${v}">${l}</button>`).join('')}</div>`;
+const notes = (id, items) => { document.getElementById('notes-' + id).innerHTML = items.map((t) => `<li>${t}</li>`).join(''); };
+
+/* ================= 1. Follow the face ================= */
+const F = { opt: 'A', follow: true, who: 'middle' };
+const KFS = [[40, 'auto'], [150, 'auto'], [262, 'auto'], [340, 'hand'], [430, 'auto'], [560, 'auto'], [690, 'auto'], [800, 'auto'], [930, 'auto'], [1040, 'auto']];
+function ratios() {
+  const r = [['16:9', 26, 15], ['9:16', 13, 23], ['1:1', 19, 19], ['4:5', 17, 21]];
+  return `<div class="ratios">${r.map(([n, w, h]) => `<button class="${n === '9:16' ? 'on' : ''}"><i style="width:${w}px;height:${h}px"></i>${n}</button>`).join('')}</div>`;
+}
+function smallStill() {
+  const x = 584;
+  return `<div class="still"><svg viewBox="0 0 1280 720"><image href="${IMG}" width="1280" height="720" opacity=".45"/>
+    <clipPath id="cropwin"><rect x="${x}" y="0" width="405" height="720"/></clipPath><image href="${IMG}" width="1280" height="720" clip-path="url(#cropwin)"/>
+    <rect x="${x}" y="0" width="405" height="720" fill="none" stroke="#fff" stroke-width="6"/>
+    ${F.follow ? `<rect x="${FACE.x}" y="${FACE.y}" width="${FACE.w}" height="${FACE.h}" rx="14" fill="none" stroke="#22d3ee" stroke-width="6" stroke-dasharray="16 10"/>
+    <path d="M520,360 C600,330 700,390 786,360 S960,330 1040,370" fill="none" stroke="#22d3ee" stroke-width="5" stroke-dasharray="4 12" stroke-linecap="round" opacity=".9"/>` : ''}
+  </svg></div>`;
+}
+function renderF() {
+  const keyLane = lane('V1', `<div class="film"></div>${KFS.map(([l, k]) => `<i class="kf ${k}" style="left:${l}px"></i>`).join('')}`);
+  let insp, tl, tag;
+  if (F.opt === 'A') {
+    insp = `<aside class="panel insp">${head('frame', 'Frame', 'Shape of the picture and where the window sits')}
+      <div class="ibody">
+        <div class="card"><div class="ch">Shape<span class="val">9:16 reel</span></div><div class="cb">${ratios()}</div></div>
+        <div class="card hot"><div class="ch">${ic('face', 'i s')} Follow the face${tg(F.follow, 'data-f-follow')}</div><div class="cb">
+          ${smallStill()}
+          ${F.follow ? `
+          <div class="row"><span>Who</span>${seg([['middle', 'Middle'], ['big', 'Biggest'], ['pick', 'Click a face']], F.who, 'data-f-who')}</div>
+          <div class="row"><span>Moves</span><span class="rng" style="--w:28%"></span><span class="num">Steady</span></div>
+          <div class="row"><span>Head room</span><span class="rng" style="--w:45%"></span><span class="num">12 %</span></div>
+          <div class="state">${ic('check', 'i s')} Face found in 96 % of the video · 9 keyframes placed · your 1 keyframe kept</div>
+          <div style="display:flex;gap:8px;margin-top:10px"><button class="btn">${ic('face', 'i s')} Place again</button><button class="btn">Remove placed keyframes</button></div>`
+          : `<div class="tip">${ic('info', 'i s')} Finds the face on this computer and places Frame keyframes so the reel keeps the speaker in view. Your own keyframes stay.</div>`}
+        </div></div>
+        ${shut('motion', 'Keyframes', F.follow ? '10 on V1' : '1 on V1')}
+      </div></aside>`;
+    tl = `<section class="panel tl">${tlbar('<span style="display:flex;gap:12px;align-items:center"><i class="kf auto" style="position:static;margin:0;display:inline-block"></i> placed <i class="kf hand" style="position:static;margin:0;display:inline-block"></i> yours</span>')}<div class="lanes"><div class="ph"></div>
+      ${lane('T1', `<div class="clip txt" style="left:300px;width:160px">नई शुरुआत</div>`)}
+      ${F.follow ? keyLane : lane('V1', `<div class="film"></div><i class="kf hand" style="left:340px"></i>`)}
+      ${lane('ST1', caps())}
+      ${lane('A1', `<div class="wave">${WAVE}</div>`)}
+    </div></section>`;
+    tag = F.follow ? `${ic('face', 'i s')} Following the face` : '';
+  } else {
+    insp = `<aside class="panel insp">${head('frame', 'Frame', 'Shape of the picture and where the window sits')}
+      <div class="ibody">
+        <div class="card"><div class="ch">Shape<span class="val">9:16 reel</span></div><div class="cb">${ratios()}</div></div>
+        <div class="card hot"><div class="ch">${ic('face', 'i s')} Follow the face${tg(F.follow, 'data-f-follow')}</div><div class="cb">
+          <div class="tip" style="margin-top:0">${ic('info', 'i s')} The Crop lane under V1 shows where the window goes. Drag a point to move it; that point becomes yours and stays.</div>
+          <div class="row"><span>Moves</span><span class="rng" style="--w:28%"></span><span class="num">Steady</span></div>
+        </div></div>
+        ${shut('motion', 'Keyframes', '10 on V1')}
+      </div></aside>`;
+    const pts = [[0, 50], [40, 48], [150, 40], [262, 58], [340, 66], [430, 52], [560, 38], [690, 46], [800, 60], [930, 52], [1040, 44], [1100, 44]];
+    const poly = pts.map(([x, y]) => `${x},${y}`).join(' ');
+    const crop = `<div class="crop-lane"><svg viewBox="0 0 1100 100" preserveAspectRatio="none"><path d="M0,50 H1100" stroke="#1e3a4a" stroke-dasharray="4 6"/>${F.follow ? `<polyline points="${poly}" fill="none" stroke="#22d3ee" stroke-width="2.5" vector-effect="non-scaling-stroke"/>` : `<path d="M0,66 H1100" stroke="#fbbf24" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`}</svg>
+      ${F.follow ? pts.slice(1, -1).map(([x, y]) => `<i class="kf ${x === 340 ? 'hand' : 'auto'}" style="left:${x}px;top:${y}%"></i>`).join('') : '<i class="kf hand" style="left:340px;top:66%"></i>'}</div>`;
+    tl = `<section class="panel tl">${tlbar('Crop: left ↕ right')}<div class="lanes"><div class="ph"></div>
+      ${lane('T1', `<div class="clip txt" style="left:300px;width:160px">नई शुरुआत</div>`)}
+      ${lane('V1', `<div class="film"></div>`)}
+      ${lane(`Crop <span style="color:#22d3ee">${ic('face', 'i s')}</span>`, crop, 'big')}
+      ${lane('A1', `<div class="wave">${WAVE}</div>`)}
+    </div></section>`;
+    tag = '';
+  }
+  const chips = `<span class="p${F.follow ? ' on' : ''}" data-f-follow>${ic('face', 'i s')} Follow</span>`;
+  document.getElementById('win-f').innerHTML = shell(rail('frame'), insp, program(picture({ crop: F.follow ? 584 : 520 }), { tall: true, chips, tag }), tl);
+  notes('f', F.opt === 'A' ? [
+    '<b>Follow the face</b> কার্ড Frame পেজে, Shape-এর ঠিক নিচে। সুইচ চালু করলে কম্পিউটার মুখ খোঁজে আর V1-এ keyframe বসায়।',
+    'নীল ফাঁপা হীরে = কম্পিউটার বসিয়েছে, হলুদ ভরাট = আপনার। আবার চালালে শুধু নীলগুলো বদলায়।',
+    '<b>Who</b>: দুজন থাকলে কাকে ধরবে। <b>Pick on picture</b> = ছবিতে মুখে ক্লিক করুন। <b>Moves</b>: Steady হলে জানালা কম নড়ে (দেখতে শান্ত), Quick হলে মুখের সাথে বেশি।',
+    'ছোট ছবিতে সাদা জানালা = reel-এ যা দেখা যাবে, নীল দাগ = জানালা কোন পথে যাবে।',
+    '<b>ভালো দিক:</b> নতুন লেন নেই, এখনকার keyframe ব্যবস্থাই। <b>খারাপ দিক:</b> জানালা কখন কোথায় তা টাইমলাইনে শুধু হীরে দেখে বোঝা কঠিন।',
+  ] : [
+    'V1-এর নিচে <b>Crop</b> লেন: রেখাটা জানালা কোথায় (ওপরে = বাঁদিক, নিচে = ডানদিক)। DaVinci-র keyframe curve-এর মতো।',
+    'রেখার বিন্দু টেনে ওপর-নিচ করলে জানালা সরে; টানা বিন্দু হলুদ হয়ে আপনার হয়ে যায়।',
+    'Frame পেজে শুধু ছোট সুইচ আর Moves। ছবির ওপরের <b>Follow</b> চিপেও চালু/বন্ধ।',
+    '<b>ভালো দিক:</b> পুরো ভিডিওতে জানালা কোথায় যায় এক নজরে দেখা যায়, হাতে ঠিক করা সহজ। <b>খারাপ দিক:</b> টাইমলাইনে একটা লেন বাড়ে (শুধু reel shape-এ)।',
+  ]);
+}
+
+/* ================= 2. Cut silences ================= */
+const QUIET = [[95, 22, '0:21.4', '1.1 s'], [230, 40, '0:52.8', '2.0 s'], [388, 18, '1:28.9', '0.9 s'], [520, 30, '1:59.0', '1.5 s'], [700, 26, '2:40.2', '1.3 s'], [860, 44, '3:16.6', '2.2 s'], [1010, 20, '3:50.7', '1.0 s']];
+const C = { opt: 'A', listen: 'dub', keep: new Set([2]), pick: 3 };
+function renderC() {
+  const zones = QUIET.map(([l, w], i) => `<div class="cutz${C.keep.has(i) ? ' kept' : ''}${C.opt === 'B' && C.pick === i ? ' on' : ''}" style="left:${84 + l}px;width:${w}px" data-c-zone="${i}"></div>`).join('');
+  const lanesHtml = `${lane('T1', `<div class="clip txt" style="left:300px;width:160px">नई शुरुआत</div>`)}${lane('V1', `<div class="film"></div>`)}${lane('ST1', caps())}${lane('A1', `<div class="wave">${WAVE}</div>`)}`;
+  const cutCount = QUIET.length - C.keep.size;
+  const saved = QUIET.reduce((s, q, i) => s + (C.keep.has(i) ? 0 : parseFloat(q[3])), 0);
+  const tools = `<button title="Cut at playhead">${ic('blade', 'i s')}</button><button class="on" title="Cut silences">${ic('wavecut', 'i s')}</button><button title="Undo">${ic('undo', 'i s')}</button>`;
+  let insp, tl;
+  if (C.opt === 'A') {
+    insp = `<aside class="panel insp">${head('captions', 'Captions', '14 captions · the dub says them')}
+      <div class="ibody">${shut('captions', 'Caption list', '14')}${shut('style', 'Look', 'Box')}${shut('clock', 'Timing', 'From the dub')}</div></aside>`;
+    tl = `<section class="panel tl">${tlbar(`${cutCount} cuts shown`, tools)}<div class="lanes"><div class="ph"></div>${lanesHtml}${zones}</div>
+      <div class="pop" style="left:2px;bottom:calc(100% + 6px)">
+        <h4>${ic('wavecut', 'i s')} Cut silences</h4>
+        <div class="row"><span>Listen to</span>${seg([['dub', 'The dub'], ['orig', 'The original']], C.listen, 'data-c-listen')}</div>
+        <div class="row"><span>Longer than</span><span class="rng" style="--w:35%"></span><span class="num">0.8 s</span></div>
+        <div class="row"><span>Leave each side</span><span class="rng" style="--w:20%"></span><span class="num">0.15 s</span></div>
+        <div class="res">${cutCount} silences cut · ${saved.toFixed(1)} s shorter · 3:42 → ${(() => { const t = 222 - saved; return `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`; })()}<br><span style="color:var(--faint)">Click a red stripe to keep that one.</span></div>
+        <div class="act"><button class="btn">Cancel</button><button class="btn red">Cut ${cutCount}</button></div>
+      </div></section>`;
+  } else {
+    insp = `<aside class="panel insp">${head('cuts', 'Cuts', 'Silences you can cut out of the video')}
+      <div class="ibody">
+        <div class="card"><div class="cb" style="padding-top:12px">
+          <div class="row" style="margin-top:0"><span>Listen to</span>${seg([['dub', 'The dub'], ['orig', 'The original']], C.listen, 'data-c-listen')}</div>
+          <div class="row"><span>Longer than</span><span class="rng" style="--w:35%"></span><span class="num">0.8 s</span></div>
+          <div class="row"><span>Leave each side</span><span class="rng" style="--w:20%"></span><span class="num">0.15 s</span></div>
+        </div></div>
+        <div style="display:flex;align-items:center;gap:8px;margin:4px 2px 8px;font-size:12px;color:var(--dim)">${QUIET.length} silences · ${cutCount} ticked · ${saved.toFixed(1)} s<button class="btn red" style="margin-left:auto">Cut ${cutCount}</button></div>
+        ${QUIET.map(([l, w, t, len], i) => `<div class="sil${C.pick === i ? ' on' : ''}" data-c-pick="${i}"><span class="ck${C.keep.has(i) ? '' : ' on'}" data-c-zone="${i}">${C.keep.has(i) ? '' : ic('check', 'i s')}</span><span class="t">${t}</span><span class="mini"><i style="left:${30 + (i % 3) * 8}%;width:${20 + w / 2}%"></i></span><span class="len">${len}</span></div>`).join('')}
+        <div class="tip">${ic('info', 'i s')} Click a row to hear 2 s before and after. Untick to keep that silence.</div>
+      </div></aside>`;
+    tl = `<section class="panel tl">${tlbar(`${cutCount} cuts shown`, tools)}<div class="lanes"><div class="ph"></div>${lanesHtml}${zones}</div></section>`;
+  }
+  document.getElementById('win-c').innerHTML = shell(rail(C.opt === 'B' ? 'cuts' : 'captions', C.opt === 'B' ? [['cuts', 'Cuts', true]] : []), insp, program(picture()), tl);
+  notes('c', C.opt === 'A' ? [
+    'টাইমলাইনের টুল সারিতে নতুন <b>Cut silences</b> বোতাম (ঢেউ + কাঁচি)। টিপলে ছোট popover, টাইমলাইনে লাল ডোরা = যা কাটবে।',
+    '<b>Listen to</b>: The dub = ডাবে যেখানে চুপ (সাধারণত এটাই ঠিক)। The original = মূল ভিডিওর কথার ফাঁক ধরে।',
+    'কোনো লাল ডোরায় ক্লিক করলে সেটা রাখা হয় (ড্যাশ রেখা)। মকে চেষ্টা করুন।',
+    '<b>Cut N</b> টিপলে সব লেন একসাথে কাটে, বাকিটা বাঁয়ে সরে। এক Undo-তে পুরোটা ফেরে।',
+    '<b>ভালো দিক:</b> দ্রুত, নতুন পেজ নেই। <b>খারাপ দিক:</b> লম্বা ভিডিওতে প্রতিটা ফাঁক আলাদা করে শুনে দেখা কঠিন।',
+  ] : [
+    'rail-এ নতুন <b>Cuts</b> পেজ: প্রতিটা চুপ জায়গা একটা সারি, সময় আর দৈর্ঘ্য সহ। টিক = কাটবে।',
+    'সারিতে ক্লিক করলে playhead সেখানে যায় আর আগে-পরে 2 s বাজে; টাইমলাইনে সেটা গাঢ় লাল।',
+    'টাইমলাইনের লাল ডোরা আর তালিকা একই জিনিস; যেকোনো জায়গা থেকে রাখা/কাটা বদলানো যায়।',
+    '<b>ভালো দিক:</b> প্রতিটা কাট শুনে বেছে নেওয়া যায় (REAPER-এর মতো)। <b>খারাপ দিক:</b> rail-এ আরেকটা পেজ।',
+  ]);
+}
+
+/* ================= 3. Background ================= */
+const BGS = [['orig', 'Original'], ['blur', 'Blur'], ['dark', 'Darken'], ['colour', 'Colour'], ['image', 'Your picture'], ['video', 'Your video']];
+const B = { opt: 'A', bg: 'blur', clip: 1, cut: false };
+function renderB() {
+  const tile = ([id, name]) => `<button class="tile${B.bg === id ? ' on' : ''}" data-b-bg="${id}"><span class="stage">${id === 'video' ? `<svg viewBox="0 0 1280 720">${background('image')}<g transform="translate(40 40)"><rect width="150" height="90" rx="14" fill="rgba(0,0,0,.6)"/><path d="M60 25l40 20-40 20z" fill="#fff"/></g></svg>` : `<svg viewBox="0 0 1280 720">${background(id)}</svg>`}</span><span class="nm">${name}</span></button>`;
+  const cur = B.bg === 'video' ? 'image' : B.bg;
+  const settings = `
+    <div class="card hot"><div class="ch">${ic('bg', 'i s')} ${BGS.find((b) => b[0] === B.bg)[1]}<span class="val">${B.opt === 'A' ? 'Whole video' : '1:10 – 2:30'}</span></div><div class="cb">
+      ${B.bg === 'blur' ? '<div class="row" style="margin-top:0"><span>Blur</span><span class="rng" style="--w:55%"></span><span class="num">16 px</span></div>' : ''}
+      ${B.bg === 'dark' ? '<div class="row" style="margin-top:0"><span>Darken</span><span class="rng" style="--w:60%"></span><span class="num">60 %</span></div>' : ''}
+      ${B.bg === 'colour' ? '<div class="row" style="margin-top:0"><span>Colour</span><span style="display:flex;gap:6px"><i style="width:22px;height:22px;border-radius:6px;background:#1e293b;outline:2px solid #fff"></i><i style="width:22px;height:22px;border-radius:6px;background:#14532d"></i><i style="width:22px;height:22px;border-radius:6px;background:#7f1d1d"></i><i style="width:22px;height:22px;border-radius:6px;background:#fff"></i></span></div>' : ''}
+      ${B.bg === 'image' || B.bg === 'video' ? `<div class="row" style="margin-top:0"><span>File</span><button class="btn">studio-wall.${B.bg === 'video' ? 'mp4' : 'jpg'} · Replace</button></div>` : ''}
+      ${B.bg !== 'orig' ? `<div class="row"><span>Edge</span><span class="rng" style="--w:30%"></span><span class="num">Sharp</span></div>
+      <div class="row"><span>Grow</span><span class="rng" style="--w:50%"></span><span class="num">0 px</span></div>
+      <div class="row" data-b-cut style="cursor:pointer"><span>Show the cut-out</span>${tg(B.cut, '')}</div>
+      <div class="state">${ic('check', 'i s')} Person found in every frame · worked out on this computer</div>` : `<div class="tip" style="margin-top:0">${ic('info', 'i s')} The video as it was.</div>`}
+    </div></div>`;
+  let insp, tl, railHtml;
+  if (B.opt === 'A') {
+    railHtml = rail('bg', [['bg', 'Background', true]]);
+    insp = `<aside class="panel insp">${head('bg', 'Background', 'Everything behind the speaker')}
+      <div class="ibody"><div class="grid">${BGS.map(tile).join('')}</div><div style="height:12px"></div>${settings}</div></aside>`;
+    tl = `<section class="panel tl">${tlbar('')}<div class="lanes"><div class="ph"></div>
+      ${lane('T1', `<div class="clip txt" style="left:300px;width:160px">नई शुरुआत</div>`)}
+      ${B.bg !== 'orig' ? lane(`${ic('user', 'i s')}`, `<div class="clip per" style="left:0;right:0">Person · ${BGS.find((b) => b[0] === B.bg)[1].toLowerCase()} behind</div>`) : ''}
+      ${lane('V1', `<div class="film"></div>`)}
+      ${lane('ST1', caps())}
+      ${lane('A1', `<div class="wave">${WAVE}</div>`)}
+    </div></section>`;
+  } else {
+    railHtml = rail('bg', [['bg', 'Background', true]]);
+    const clips = [[0, 300, 'Original', 'orig'], [300, 420, 'Blur', 'blur'], [720, 380, 'Your picture', 'image']];
+    insp = `<aside class="panel insp">${head('bg', 'Background', 'The picked BG clip · drag on the BG lane to change when')}
+      <div class="ibody"><div class="grid">${BGS.map(tile).join('')}</div><div style="height:12px"></div>${settings}</div></aside>`;
+    tl = `<section class="panel tl">${tlbar('BG · 3 parts')}<div class="lanes"><div class="ph"></div>
+      ${lane('T1', `<div class="clip txt" style="left:300px;width:160px">नई शुरुआत</div>`)}
+      ${lane('BG', clips.map(([l, w, n], i) => `<div class="clip bg${B.clip === i ? ' on' : ''}" style="left:${l}px;width:${w - 4}px" data-b-clip="${i}">${ic('bg', 'i s')} ${i === B.clip ? BGS.find((b) => b[0] === B.bg)[1] : n}</div>`).join(''))}
+      ${lane('V1', `<div class="film"></div>`)}
+      ${lane('ST1', caps())}
+      ${lane('A1', `<div class="wave">${WAVE}</div>`)}
+    </div></section>`;
+  }
+  const chips = `<span class="p${B.cut ? ' on' : ''}" data-b-cut>${ic('user', 'i s')} Person</span>`;
+  document.getElementById('win-b').innerHTML = shell(railHtml, insp, program(picture({ bg: cur, cut: B.cut }), { chips }), tl);
+  notes('b', B.opt === 'A' ? [
+    'rail-এ নতুন <b>Background</b> পেজ। ছ\'টা টাইল: Original, Blur, Darken, Colour, Your picture, Your video (লুপে চলে)।',
+    'টাইলগুলো আপনার নিজের ভিডিওর ছবি দিয়ে আঁকা, যাতে আগেই দেখা যায় কেমন হবে। মকে টাইলে ক্লিক করুন।',
+    '<b>Edge</b>, <b>Grow</b>, <b>Show the cut-out</b> Text behind person-এর সাথে একই; একবার ঠিক করলে দুজায়গাতেই কাজে লাগে।',
+    'টাইমলাইনে সবুজ Person লেন আসে (Text behind person-এর মতো), কাটা কোথায় হলো দেখায়।',
+    '<b>ভালো দিক:</b> সবচেয়ে সহজ, এক ক্লিক। <b>খারাপ দিক:</b> পুরো ভিডিওর জন্য একটাই পেছন।',
+  ] : [
+    'V1-এর ওপরে <b>BG</b> লেন: প্রতিটা ক্লিপ একটা পেছনের ধরন, টেনে লম্বা-ছোট বা সরানো যায়। Blade দিয়ে কাটা যায়।',
+    'ক্লিপে ক্লিক করলে বাঁদিকে সেটার টাইল আর সেটিং। মকে BG লেনের ক্লিপে ক্লিক করে দেখুন।',
+    'যেখানে BG ক্লিপ নেই সেখানে মূল ভিডিও।',
+    '<b>ভালো দিক:</b> ভিডিওর মাঝে পেছন বদলানো যায় (যেমন গল্পের অংশে ঝাপসা)। <b>খারাপ দিক:</b> আরেকটা লেন, একটু বেশি কাজ।',
+  ]);
+}
+
+/* ================= 4. Stick to person ================= */
+const T = { opt: 'A', to: 'face', side: 'right' };
+function nameSticker(stuck, trail) {
+  const x = T.side === 'right' ? 930 : 340;
+  const anchor = T.to === 'face' ? [FACE.cx + (T.side === 'right' ? 90 : -90), 150] : [T.side === 'right' ? 1000 : 540, 400];
+  const y = T.to === 'face' ? 110 : 360;
+  return `<g class="${stuck ? 'bob' : ''}">
+    ${stuck ? `<path d="M${anchor[0]},${anchor[1]} L${T.side === 'right' ? x : x + 280},${y + 40}" stroke="#22d3ee" stroke-width="3" stroke-dasharray="6 6"/><circle cx="${anchor[0]}" cy="${anchor[1]}" r="9" fill="#22d3ee"/>` : ''}
+    <g filter="url(#shade)"><rect x="${x}" y="${y}" width="280" height="84" rx="12" fill="#7c3aed"/><text x="${x + 20}" y="${y + 40}" font-family="Segoe UI" font-weight="700" font-size="30" fill="#fff">Dr. Meera Rao</text><text x="${x + 20}" y="${y + 68}" font-family="Segoe UI" font-size="20" fill="#ddd6fe">Heart surgeon</text></g>
+  </g>${trail && stuck ? `<path d="M${anchor[0] - 60},${anchor[1] + 20} C${anchor[0] - 20},${anchor[1] - 30} ${anchor[0] + 30},${anchor[1] + 30} ${anchor[0] + 70},${anchor[1] - 10}" fill="none" stroke="#22d3ee" stroke-width="3" stroke-dasharray="2 10" stroke-linecap="round" opacity=".8"/>` : ''}`;
+}
+function renderT() {
+  const stuck = T.to !== 'off';
+  let insp, tl, sticker, tag = '';
+  const t1 = lane('T1', `<div class="clip txt" style="left:60px;width:150px">नई शुरुआत</div><div class="clip txt on" style="left:330px;width:230px">${stuck ? ic('link', 'i s') : ''} Dr. Meera Rao${stuck ? ` · ${T.to}` : ''}</div>`);
+  const rest = `${lane('V1', `<div class="film"></div>`)}${lane('ST1', caps())}${lane('A1', `<div class="wave">${WAVE}</div>`)}`;
+  if (T.opt === 'A') {
+    insp = `<aside class="panel insp">${head('text', 'Text', 'The picked text: words, look, motion and place')}
+      <div class="ibody">
+        <div class="card"><div class="ch">Words<span class="val">Name card</span></div></div>
+        ${shut('motion', 'Animation', 'In: Slide · Out: Fade')}
+        <div class="card hot"><div class="ch">${ic('pin', 'i s')} Place<span class="val">${stuck ? 'Sticks to the ' + T.to : '78 % across · 15 % down'}</span></div><div class="cb">
+          <div class="row" style="margin-top:0"><span>Stick to</span>${seg([['off', 'Nothing'], ['face', 'Face'], ['body', 'Body']], T.to, 'data-t-to')}</div>
+          ${stuck ? `
+          <div class="row"><span>Side</span>${seg([['left', 'Left of them'], ['right', 'Right of them']], T.side, 'data-t-side')}</div>
+          <div class="row"><span>Follows</span><span class="rng" style="--w:35%"></span><span class="num">Smooth</span></div>
+          <div class="row"><span>Show the line</span>${tg(false, '')}</div>
+          <div class="state">${ic('check', 'i s')} Face followed for the whole text (00:41 – 00:47)</div>
+          <div class="tip">${ic('info', 'i s')} Drag the text on the picture to change how far it sits from them; it keeps that gap as they move.</div>`
+          : `<div class="tip">${ic('info', 'i s')} The text stays where you put it.</div>`}
+        </div></div>
+        ${shut('font', 'Font and colour', 'Segoe UI · bold')}
+        ${shut('clock', 'When', '00:41 – 00:47')}
+      </div></aside>`;
+    sticker = nameSticker(stuck, true);
+    tag = stuck ? `${ic('link', 'i s')} Sticks to the ${T.to}` : '';
+  } else {
+    insp = `<aside class="panel insp">${head('text', 'Text', 'The picked text: words, look, motion and place')}
+      <div class="ibody">
+        <div class="card"><div class="ch">Words<span class="val">Name card</span></div></div>
+        ${shut('motion', 'Animation', 'In: Slide · Out: Fade')}
+        <div class="card hot"><div class="ch">${ic('pin', 'i s')} Place<span class="val">${stuck ? 'Stuck' : 'Free'}</span></div><div class="cb">
+          ${stuck ? `<div style="display:flex;align-items:center;gap:8px;font-size:12px;color:#a5f3fc">${ic('link', 'i s')} Stuck to the ${T.to}<button class="btn" style="margin-left:auto" data-t-to="off">Unstick</button></div>
+          <div class="row"><span>Follows</span><span class="rng" style="--w:35%"></span><span class="num">Smooth</span></div>`
+          : `<div class="tip" style="margin-top:0">${ic('info', 'i s')} Drag the pin under the text onto a face or body on the picture. The rings show where it can stick.</div><div style="display:flex;gap:8px;margin-top:10px"><button class="btn" data-t-to="face">Stick to the face</button><button class="btn" data-t-to="body">Stick to the body</button></div>`}
+        </div></div>
+        ${shut('font', 'Font and colour', 'Segoe UI · bold')}
+      </div></aside>`;
+    const rings = stuck ? '' : `<circle cx="${FACE.cx}" cy="150" r="70" fill="rgba(34,211,238,.12)" stroke="#22d3ee" stroke-width="4" stroke-dasharray="10 8"/><text x="${FACE.cx}" y="250" text-anchor="middle" font-family="Segoe UI" font-size="22" font-weight="700" fill="#22d3ee">Face</text><circle cx="780" cy="470" r="90" fill="rgba(34,211,238,.08)" stroke="#22d3ee" stroke-width="3" stroke-dasharray="10 8"/><text x="780" y="590" text-anchor="middle" font-family="Segoe UI" font-size="22" font-weight="700" fill="#22d3ee">Body</text>
+      <g><path d="M1070 194 L1070 222" stroke="#fff" stroke-width="3"/><circle cx="1070" cy="232" r="12" fill="#fff"/><path d="M1060 232 C980 230 900 200 ${FACE.cx + 60} 170" fill="none" stroke="#fff" stroke-width="2.5" stroke-dasharray="6 6"/></g>`;
+    sticker = rings + nameSticker(stuck, false);
+    tag = stuck ? `${ic('link', 'i s')} Stuck to the ${T.to}` : 'Drag the pin onto a ring';
+  }
+  document.getElementById('win-t').innerHTML = shell(rail('text'), insp, program(picture({ sticker })), `<section class="panel tl">${tlbar('T1 · 2 texts')}<div class="lanes"><div class="ph"></div>${t1}${rest}</div></section>`);
+  notes('t', T.opt === 'A' ? [
+    'Text পেজের <b>Place</b> কার্ডে <b>Stick to</b>: Nothing (এখনকার মতো) | Face | Body। Title-এও একই।',
+    '<b>Side</b>: মানুষের কোন পাশে বসবে। মানুষ ফ্রেমের কিনারায় গেলে লেখা ফ্রেমের বাইরে যায় না, ভেতরে থামে।',
+    '<b>Follows</b>: Smooth হলে লেখা ধীরে পিছু নেয়, কাঁপে না। ছবিতে লেখা টেনে দূরত্ব ঠিক করা যায়।',
+    'T1-এ ক্লিপে শিকল চিহ্ন = লেগে আছে।',
+    '<b>ভালো দিক:</b> এক জায়গায় সব, পরিষ্কার। <b>খারাপ দিক:</b> ছবির কোন মানুষ তা বোঝাতে দুজন থাকলে আলাদা বাছাই লাগবে।',
+  ] : [
+    'লেখা বাছলে নিচে একটা <b>পিন</b>। পিন টানলে ছবিতে মুখ আর শরীরে নীল আংটি দেখায়; আংটিতে ছাড়লে লেগে যায়।',
+    'দুজন থাকলে দুজনের ওপরই আংটি, যার ওপর ছাড়বেন তার সাথে লাগে।',
+    'Inspector-এ শুধু "Stuck to the face · Unstick" আর Follows। বোতাম দিয়েও লাগানো যায় (মকে বোতাম টিপে দেখুন)।',
+    '<b>ভালো দিক:</b> টানলেই কাজ (DAW-এর মতো), কাকে ধরবে তা ছবিতেই বোঝা যায়। <b>খারাপ দিক:</b> প্রথমবার পিনের কথা জানা না থাকলে খুঁজে পাওয়া কঠিন; hover-এ hint লাগবে।',
+  ]);
+}
+
+/* ---------- wiring ---------- */
+const STATE = { f: [F, renderF], c: [C, renderC], b: [B, renderB], t: [T, renderT] };
+document.querySelectorAll('.optsw').forEach((sw) => sw.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-opt]'); if (!b) return;
+  sw.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  const [S, r] = STATE[sw.dataset.sw]; S.opt = b.dataset.opt; r();
+}));
+document.addEventListener('click', (e) => {
+  const el = (a) => e.target.closest(`[${a}]`);
+  let t;
+  if (el('data-f-follow')) { F.follow = !F.follow; renderF(); }
+  else if ((t = el('data-f-who'))) { F.who = t.dataset.fWho; renderF(); }
+  else if ((t = el('data-c-zone'))) { const i = +t.dataset.cZone; C.keep.has(i) ? C.keep.delete(i) : C.keep.add(i); renderC(); }
+  else if ((t = el('data-c-pick'))) { C.pick = +t.dataset.cPick; renderC(); }
+  else if ((t = el('data-c-listen'))) { C.listen = t.dataset.cListen; renderC(); }
+  else if ((t = el('data-b-bg'))) { B.bg = t.dataset.bBg; renderB(); }
+  else if ((t = el('data-b-clip'))) { B.clip = +t.dataset.bClip; B.bg = ['orig', 'blur', 'image'][B.clip]; renderB(); }
+  else if (el('data-b-cut')) { B.cut = !B.cut; renderB(); }
+  else if ((t = el('data-t-to'))) { T.to = t.dataset.tTo; renderT(); }
+  else if ((t = el('data-t-side'))) { T.side = t.dataset.tSide; renderT(); }
+});
+renderF(); renderC(); renderB(); renderT();
+</script>
+</body>
+</html>

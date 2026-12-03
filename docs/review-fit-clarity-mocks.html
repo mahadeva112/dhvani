@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Review Fit Clarity Mocks</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,p { margin:0; }
+  html, body { overflow-x: clip; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Kannada", "Noto Sans Bengali", sans-serif; padding:32px 16px; }
+  main { max-width:1040px; margin:0 auto; display:grid; gap:28px; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:20px; display:grid; gap:16px; }
+  .note { font-size:13.5px; color:#94a3b8; line-height:1.7; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .lbl { font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; font-weight:600; color:#64748b; }
+  h1 { font-size:24px; font-weight:600; } h2 { font-size:18px; font-weight:600; margin-top:4px; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-bottom:8px; }
+  .tag.before { background:#3f1d22; color:#fca5a5; } .tag.after { background:#13322a; color:#6ee7b7; } .tag.old { background:#1e293b; color:#94a3b8; }
+
+  /* ---- the Review list as 1.5.37 draws it (ExpressDubWizard cue rows) ---- */
+  .list { background:#0f1013; border:1px solid #26282e; border-radius:12px; overflow:hidden; }
+  .row { position:relative; display:grid; grid-template-columns:4.6rem 6.6rem minmax(0,1fr) minmax(0,1.3fr); column-gap:14px; padding:4px 16px; border-bottom:1px solid #26282e; }
+  .row:last-child { border-bottom:0; }
+  .row.open { background:rgba(30,41,59,.4); }
+  .row.open::before { content:""; position:absolute; left:0; top:0; bottom:0; width:2px; background:#64748b; }
+  .row.edge-sky::before { content:""; position:absolute; left:0; top:8px; bottom:8px; width:3px; border-radius:0 3px 3px 0; background:#38bdf8; }
+  .cell { display:flex; align-items:center; gap:8px; height:34px; }
+  .play { width:22px; height:22px; border-radius:999px; border:1px solid #334155; display:inline-flex; align-items:center; justify-content:center; color:#cbd5e1; font-size:8px; }
+  .num { font-size:12px; color:#94a3b8; }
+  .time { font-size:12px; color:#cbd5e1; } .time span { color:#64748b; margin-left:6px; }
+  .src { color:#94a3b8; font-size:14px; line-height:1.6; padding-top:6px; }
+  .spk { font-size:11px; font-weight:600; color:#64748b; margin-right:6px; }
+  .tgt { font-size:17px; line-height:34px; color:#f1f5f9; display:flex; align-items:flex-start; gap:10px; }
+  .tgt .words { flex:1; min-width:0; }
+  .counts { font-size:11px; color:#64748b; white-space:nowrap; line-height:34px; }
+  .strip { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-height:26px; margin:2px 0 6px; }
+  .chip { font-size:11.5px; padding:1px 6px; border-radius:6px; border:1px solid; white-space:nowrap; }
+  .chip.short { background:rgba(14,165,233,.15); color:#7dd3fc; border-color:rgba(14,165,233,.35); }
+  .meter { position:relative; display:block; width:64px; height:6px; border-radius:99px; background:#1e293b; }
+  .meter .fill { position:absolute; left:0; top:0; bottom:0; border-radius:99px; }
+  .meter .spoken { position:absolute; left:0; top:0; bottom:0; border-radius:99px; border:1px dashed rgba(56,189,248,.7); }
+  .meter .slot { position:absolute; top:-4px; bottom:-4px; width:1px; background:#cbd5e1; }
+  .delta { font-size:12px; color:#7dd3fc; }
+  .icons { margin-left:auto; display:flex; gap:4px; }
+  .ib { height:24px; min-width:24px; padding:0 6px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; color:#94a3b8; font-size:12px; }
+  .ib.on { background:rgba(99,102,241,.15); color:#c7d2fe; }
+  .info { margin:2px 0 8px; border:1px solid #26282e; border-radius:8px; background:rgba(2,6,23,.6); padding:8px 12px; font-size:12.5px; line-height:1.45; color:#cbd5e1; }
+  .info .lead { font-weight:600; }
+  .info .w { margin-top:6px; font-size:15px; line-height:1.9; color:#e2e8f0; }
+  .info sup { font-size:9.5px; color:#64748b; margin-left:1px; }
+  .info .secs { margin-top:4px; font-size:11px; color:#64748b; }
+  .new { outline:1px dashed rgba(110,231,183,.7); outline-offset:2px; border-radius:4px; }
+  .tip { display:inline-block; margin-top:4px; background:#0b0d12; border:1px solid #334155; border-radius:8px; padding:6px 9px; font-size:11.5px; color:#cbd5e1; }
+
+  /* ---- the reviewer's older build, from their photo ---- */
+  .oldrow { border:1px solid #26282e; border-radius:12px; background:#0f1013; padding:12px 14px; display:grid; gap:8px; }
+  .oldline { border:1px solid #2c303a; border-radius:10px; background:#171a21; padding:6px 12px; font-size:15px; font-weight:600; }
+  .oldfit { display:flex; align-items:center; gap:10px; font-size:12px; color:#94a3b8; }
+  .pfit { font-size:11px; font-weight:600; padding:2px 8px; border-radius:6px; color:#6ee7b7; border:1px solid rgba(52,211,153,.45); background:rgba(16,185,129,.12); }
+  .bar { width:80px; height:6px; border-radius:99px; background:#1f2430; position:relative; } .bar i { position:absolute; inset:0 auto 0 0; border-radius:99px; background:#34d399; }
+  .obtn { font-size:11px; padding:3px 8px; border:1px solid #334155; border-radius:6px; color:#e2e8f0; }
+  .obtn.on { border-color:rgba(129,140,248,.7); background:rgba(99,102,241,.15); }
+
+  .two { display:grid; gap:16px; }
+  @media (min-width:900px) { .two { grid-template-columns: 1fr 1fr; } }
+  .scroll { overflow-x:auto; }
+  .scroll .list { min-width:760px; }
+  ul.note { padding-left:20px; margin:0; }
+</style>
+</head>
+<body>
+<main>
+
+<header style="display:grid;gap:8px">
+  <h1>Review fit: এখনকার Dhvani (1.5.37)-তে mock</h1>
+  <p class="note">নিচের সব row হুবহু এখনকার Review-এর মতো আঁকা: বাঁদিকে নম্বর, তারপর শুরুর সময় আর দৈর্ঘ্য, তারপর ইংরেজি, শেষে Kannada। <b>সবুজ দাগে ঘেরা</b> অংশটুকুই নতুন। ইংরেজির দৈর্ঘ্য (২.৮ s, ১.৪ s) আন্দাজে বসানো উদাহরণ।</p>
+</header>
+
+<!-- ============ 0. Old build vs now ============ -->
+<section class="card">
+  <div>
+    <div class="lbl">আগে জানা দরকার</div>
+    <h2>ওঁর screenshot পুরনো version-এর</h2>
+    <p class="note" style="margin-top:4px">ওঁর ছবিতে যা আছে ("Speaker · cues 1-2", "3.0 / 3.6 s", Shorter / Longer / Same length লেখা বোতাম), 1.5.23 থেকে 1.5.37-এর মধ্যে তার বেশিরভাগই বদলে গেছে। শুধু update করলেই ওঁর চারটে প্রশ্নের তিনটে আর থাকে না।</p>
+  </div>
+  <div class="two">
+    <div>
+      <span class="tag old">ওঁর version (ছবি থেকে)</span>
+      <div class="oldrow">
+        <div class="lbl" style="text-transform:none;letter-spacing:0">Speaker · cues 1-2</div>
+        <div class="oldline">ನೀವು ಸೇಫ್ಟಿ ಹುಡುಕ್ತಿದ್ರೆ, ಇದನ್ನ ಹೇಳ್ತೀನಿ ಕೇಳಿ.</div>
+        <div class="mono" style="font-size:11.5px;color:#94a3b8">46 chars 16 syl · room for 4 more</div>
+        <div class="oldfit"><span class="pfit">Fits</span><span class="bar"><i style="width:83%"></i></span><span class="mono">| 3.0 / 3.6 s</span>
+          <span style="margin-left:auto;display:flex;gap:4px"><span class="obtn">Shorter</span><span class="obtn">Longer</span><span class="obtn on">Same length</span></span></div>
+      </div>
+    </div>
+    <div>
+      <span class="tag after">এখন 1.5.37-এ (কোনো বদল ছাড়াই)</span>
+      <ul class="note">
+        <li><b>Passage header নেই।</b> প্রতিটা cue-র row-এ নিজের শুরুর সময় আর দৈর্ঘ্য লেখা থাকে (<span class="mono">0:00 3.6s</span>)। ওঁর প্রশ্ন ৪-এর উত্তর এটাই।</li>
+        <li><b>যে লাইন fit করে, তার পাশে কোনো সংখ্যা থাকে না।</b> "3.0 / 3.6 s" আর দেখায় না। <b>i</b> চাপলে লেখা আসে: <span class="mono">3.0 s of speech · slot 3.6 s · original 2.8 s</span>। প্রতিটা সংখ্যার পাশে তার নাম।</li>
+        <li><b>Shorter / Longer / Same length এখন ছোট icon</b>, hover করলে দেখা যায়। কোনোটা নীল হয়ে "বাছা" থাকে না। ফলে "সবসময় Same length বাছা" বিভ্রান্তিটা আর নেই।</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 1. Strict green ============ -->
+<section class="card">
+  <div>
+    <div class="lbl">বদল ১ · Software (এটাই আসল কাজ)</div>
+    <h2>আসলের চেয়ে অনেক ছোট লাইন আর চুপ করে থাকবে না</h2>
+    <p class="note" style="margin-top:4px">1.5.37-এও নিয়মটা একই: লাইন আসল কথার <b>৬০%-এর কম</b> সময় নিলে <b>এবং</b> অন্তত <b>১ s</b> ছোট হলে তবেই "Ends early"। তাই cue 2 এখনও "fits" ধরা হয়, আর fit হওয়া লাইনে Review কিছুই দেখায় না। নতুন নিয়ম: আসলের <b>৮৫%-এর কম</b> আর অন্তত <b>০.৩ s</b> ছোট হলে "Ends early"। দেখতে হবে ঠিক এখনকার "Ends early"-র মতোই: নীল দাগ, chip, meter-এ আসল কথার ড্যাশ-বাক্স, আর কত অক্ষর যোগ করতে হবে।</p>
+  </div>
+
+  <div>
+    <span class="tag before">এখন 1.5.37</span>
+    <div class="scroll"><div class="list">
+      <div class="row">
+        <div class="cell"><span class="play">▶</span><span class="num mono">01</span></div>
+        <div class="cell time mono">0:00<span>3.6s</span></div>
+        <div class="src">If you're looking for safety, I want to tell you this.</div>
+        <div><div class="tgt"><span class="words">ನೀವು ಸೇಫ್ಟಿ ಹುಡುಕ್ತಿದ್ರೆ, ಇದನ್ನ ಹೇಳ್ತೀನಿ ಕೇಳಿ.</span></div></div>
+      </div>
+      <div class="row">
+        <div class="cell"><span class="play">▶</span><span class="num mono">02</span></div>
+        <div class="cell time mono">0:04<span>3.1s</span></div>
+        <div class="src">This is a secret.</div>
+        <div><div class="tgt"><span class="words">ಇದೊಂದು ಸೀಕ್ರೆಟ್.</span></div></div>
+      </div>
+    </div></div>
+    <p class="note" style="margin-top:6px">০.৮ s-এর Kannada, ১.৪ s-এর ইংরেজি, তবু কোনো চিহ্ন নেই। ওপরের গোনাতেও লাইনটা "fit"-এর ঘরে পড়ে।</p>
+  </div>
+
+  <div>
+    <span class="tag after">Mock</span>
+    <div class="scroll"><div class="list">
+      <div class="row">
+        <div class="cell"><span class="play">▶</span><span class="num mono">01</span></div>
+        <div class="cell time mono">0:00<span>3.6s</span></div>
+        <div class="src">If you're looking for safety, I want to tell you this.</div>
+        <div><div class="tgt"><span class="words">ನೀವು ಸೇಫ್ಟಿ ಹುಡುಕ್ತಿದ್ರೆ, ಇದನ್ನ ಹೇಳ್ತೀನಿ ಕೇಳಿ.</span></div></div>
+      </div>
+      <div class="row edge-sky">
+        <div class="cell"><span class="play">▶</span><span class="num mono">02</span></div>
+        <div class="cell time mono">0:04<span>3.1s</span></div>
+        <div class="src">This is a secret.</div>
+        <div>
+          <div class="tgt"><span class="words">ಇದೊಂದು ಸೀಕ್ರೆಟ್.</span></div>
+          <div class="strip new">
+            <span class="chip short mono">Ends 0.6 s early</span>
+            <span class="meter"><span class="spoken" style="width:45%"></span><span class="fill" style="width:26%;background:rgba(56,189,248,.8)"></span><span class="slot" style="left:100%"></span></span>
+            <span class="delta mono">+11 ch</span>
+            <span class="icons"><span class="ib on" title="Longer">⇤⇥</span><span class="ib" title="Keep as is">✓</span><span class="ib">ⓘ</span></span>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <p class="note" style="margin-top:6px">নতুন কোনো চেহারা নয়, এখনকার "Ends early"-ই। শুধু ধরা পড়বে আগেই। Longer icon-টা আগে থেকেই বাছা থাকে, আর ✓ (Keep as is) চাপলে উনি ইচ্ছে করে ছোট রাখতে পারবেন। যেমন যেখানে ক্যামেরায় মুখ দেখা যায় না।</p>
+  </div>
+
+  <div class="list" style="padding:10px 14px">
+    <div class="lbl" style="margin-bottom:6px">নতুন সীমায় কোন লাইন কী দেখাবে</div>
+    <div class="note mono" style="font-size:12px;line-height:2">
+      Dub 0.8 s · English 1.4 s → <span style="color:#7dd3fc">Ends 0.6 s early</span> (৫৭%)<br>
+      Dub 1.1 s · English 1.4 s → <span style="color:#7dd3fc">Ends 0.3 s early</span> (৭৯%)<br>
+      Dub 1.3 s · English 1.4 s → <span style="color:#6ee7b7">fits, কিছু দেখায় না</span> (৯৩%)
+    </div>
+  </div>
+</section>
+
+<!-- ============ 2. One room number ============ -->
+<section class="card">
+  <div>
+    <div class="lbl">বদল ২ · Software (ছোট)</div>
+    <h2>"room for" একটাই সংখ্যা, আর কোন গতিতে পড়া হচ্ছে তা লেখা</h2>
+    <p class="note" style="margin-top:4px">1.5.37-এও দুটো আলাদা হিসেব দুই জায়গায় দেখায়। Row-এর <span class="mono">46 ch · 16 syl</span>-এর tooltip বলে "room for 4 more", আর i-এর ভেতরে লেখা "room for about 2 more"। Mock-এ দুই জায়গাতেই Expert-এর সংখ্যাটা থাকবে, আর i-এর ভেতরে লেখা থাকবে কোন গতিতে পড়া ধরা হয়েছে। তাতে ওঁর voice card-এর ৬.২/s আর এখানকার ৭.০/s মেলাতে অসুবিধা হবে না।</p>
+  </div>
+  <div class="two">
+    <div>
+      <span class="tag before">এখন 1.5.37 · row খোলা, i চাপা</span>
+      <div class="list"><div class="row open" style="grid-template-columns:minmax(0,1fr)">
+        <div>
+          <div class="tgt"><span class="words">ನೀವು ಸೇಫ್ಟಿ ಹುಡುಕ್ತಿದ್ರೆ, ಇದನ್ನ ಹೇಳ್ತೀನಿ ಕೇಳಿ.</span><span class="counts mono">46 ch · 16 syl</span></div>
+          <div class="tip">46 characters · 16 syllables, the slot holds about 20, room for 4 more.</div>
+          <div class="info">
+            <p><span class="lead">Fits its slot</span> · room for about 2 syllables more</p>
+            <p class="w">ನೀವು<sup>2</sup> ಸೇಫ್ಟಿ<sup>2</sup> ಹುಡುಕ್ತಿದ್ರೆ,<sup>4</sup> ಇದನ್ನ<sup>3</sup> ಹೇಳ್ತೀನಿ<sup>3</sup> ಕೇಳಿ.<sup>2</sup></p>
+            <p class="secs mono">3.0 s of speech · slot 3.6 s · original 2.8 s</p>
+          </div>
+        </div>
+      </div></div>
+    </div>
+    <div>
+      <span class="tag after">Mock</span>
+      <div class="list"><div class="row open" style="grid-template-columns:minmax(0,1fr)">
+        <div>
+          <div class="tgt"><span class="words">ನೀವು ಸೇಫ್ಟಿ ಹುಡುಕ್ತಿದ್ರೆ, ಇದನ್ನ ಹೇಳ್ತೀನಿ ಕೇಳಿ.</span><span class="counts mono">46 ch · 16 syl</span></div>
+          <div class="tip new">46 characters · 16 syllables, room for about 2 more.</div>
+          <div class="info">
+            <p><span class="lead">Fits its slot</span> · room for about 2 syllables more</p>
+            <p class="w">ನೀವು<sup>2</sup> ಸೇಫ್ಟಿ<sup>2</sup> ಹುಡುಕ್ತಿದ್ರೆ,<sup>4</sup> ಇದನ್ನ<sup>3</sup> ಹೇಳ್ತೀನಿ<sup>3</sup> ಕೇಳಿ.<sup>2</sup></p>
+            <p class="secs mono">3.0 s of speech · slot 3.6 s · original 2.8 s</p>
+            <p class="secs mono new">16 syllables at 7.0 a second: the voice's 6.2, read a little faster by Sync</p>
+          </div>
+        </div>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 3. Cut at pauses ============ -->
+<section class="card">
+  <div class="lbl">৩ · শুধু দেখিয়ে দেওয়া, software বদল নয়</div>
+  <h2>লম্বা নীরবতায় কাটা</h2>
+  <p class="note">Review toolbar-এ <b>‖ Cut at pauses</b> বোতাম একবার চাপলেই হয়: লম্বা নীরবতা আছে এমন সব লাইনে ‖ দাগ বসে যায়, আর Sync সেখানে dub কেটে দেয়। পরের অংশ শুরু হয় যখন ইংরেজি আবার শুরু হয়। D চেপে একটা একটা করে split করতে হয় না, সেকেন্ডও গুনতে হয় না। এতে নতুন cue তৈরি হয় না, তবে ঠোঁট আর কথা মেলানোর জন্য এটুকুই যথেষ্ট।</p>
+</section>
+
+</main>
+</body>
+</html>

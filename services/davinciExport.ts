@@ -1,7 +1,7 @@
 import { apiGet, apiJson, apiPutBlob } from './apiClient.ts';
 import type { SyncReport, SyncUnitReport } from './syncService';
 import type { AudioTrack, SyncEdits } from './syncEditModel.ts';
-import { insertFrom, insertTrack, videoInsertEnd, type VideoInsert, type VideoTracks } from './videoEdit.ts';
+import { clipBefore, clipCrop, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, videoInsertEnd, type ClipCrop, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
 import { videoInsertClipKey } from './videoInsertAudio.ts';
 
 /**
@@ -202,7 +202,22 @@ export const originalFileName = (fileStem: string, file: { name?: string; type?:
 /** Video edit's clips on V2 and up for Resolve: their files, the clips, and their sound where Dhvani plays it. */
 export interface DavinciInserts {
   files: { fileName: string; blob: Blob }[];
-  clips: { file: string; track: number; start: number; from: number; length: number; enabled: boolean }[];
+  clips: {
+    file: string;
+    track: number;
+    start: number;
+    from: number;
+    length: number;
+    enabled: boolean;
+    /** Its file plays this many times as fast; a freeze holds the frame at `from`. */
+    speed: number;
+    freeze: boolean;
+    opacity: number;
+    transform: ClipTransform;
+    crop: ClipCrop;
+    /** It fades in or out, or dissolves from the clip before it: the MP4 shows that, Resolve's timeline doesn't yet. */
+    fades: boolean;
+  }[];
   sounds: { file: string; lane: number; name: string; start: number; from: number; to: number; gainDb: number; enabled: boolean }[];
 }
 
@@ -252,7 +267,21 @@ export const davinciInserts = ({
   for (const clip of clips) {
     const end = videoInsertEnd(clip, limit);
     if (end > clip.start) {
-      out.clips.push({ file: nameOf(clip.file), track: insertTrack(clip), start: clip.start, from: insertFrom(clip), length: end - clip.start, enabled: !hidden.has(insertTrack(clip)) });
+      const dissolves = (clip.dissolve ?? 0) > 0 && Boolean(clipBefore(clip, clips, limit));
+      out.clips.push({
+        file: nameOf(clip.file),
+        track: insertTrack(clip),
+        start: clip.start,
+        from: insertFrom(clip),
+        length: end - clip.start,
+        enabled: !hidden.has(insertTrack(clip)),
+        speed: insertSpeed(clip),
+        freeze: Boolean(clip.freeze),
+        opacity: clipOpacity(clip),
+        transform: clipTransform(clip),
+        crop: clipCrop(clip),
+        fades: (clip.fadeIn ?? 0) > 0 || (clip.fadeOut ?? 0) > 0 || dissolves,
+      });
     }
     const audio = edits?.[videoInsertClipKey(clip.id)]?.audio;
     if (audio && !fileOfSound.has(audio.file)) fileOfSound.set(audio.file, clip.file);

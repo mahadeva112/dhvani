@@ -9,6 +9,7 @@ import { ApiError, badRequest } from '../errors.js';
 import { mediaReport } from '../lib/media.js';
 import { STUDIO_ERRORS, fcpxmlFormat, openInResolveStudio } from '../lib/resolveStudio.js';
 import { openInResolveFree } from '../lib/resolveFreeBridge.js';
+import { clipLook } from '../lib/clipPlacement.js';
 import { CONFIG_DIR } from '../env.js';
 import {
   buildFcpxml,
@@ -211,7 +212,7 @@ davinciRouter.get(
  * already written. Body: { folder, title, fileName, fps, startTimecode,
  * tracks: [{ name, file, duration, lines: [{ start, end, name, note? }] }],
  * video?: { file }, guide?: { file }, srt?: { name, text },
- * inserts?: [{ file, track, start, from, length, enabled }],
+ * inserts?: [{ file, track, start, from, length, enabled, speed?, freeze?, opacity?, transform?, crop?, fades? }],
  * insertSounds?: [{ file, lane, name, start, from, to, gainDb, enabled }] }. A WAV's own
  * header gives its length and rate; the duration sent is used only for an
  * MP3. The video and the guide are read with ffmpeg.
@@ -279,15 +280,32 @@ davinciRouter.post(
         return { file, info: infos.get(file) };
       };
       const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+      /** An object's finite numbers only, for the clip's look (clipLook fills in the rest). */
+      const numbers = (raw) => (raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : {});
       const inserts = [];
+      let faded = false;
       for (const clip of Array.isArray(req.body?.inserts) ? req.body.inserts : []) {
         const { file, info } = await insertInfo(clip?.file);
         if (!info.hasVideo) {
           notes.push(`${path.basename(file)} has no picture, so it is left off V${num(clip.track, 2)}`);
           continue;
         }
-        inserts.push({ file, info, track: Math.max(2, Math.round(num(clip.track, 2))), start: Math.max(0, num(clip.start)), from: Math.max(0, num(clip.from)), length: Math.max(0, num(clip.length)), enabled: clip.enabled !== false });
+        inserts.push({
+          file,
+          info,
+          track: Math.max(2, Math.round(num(clip.track, 2))),
+          start: Math.max(0, num(clip.start)),
+          from: Math.max(0, num(clip.from)),
+          length: Math.max(0, num(clip.length)),
+          enabled: clip.enabled !== false,
+          speed: Math.min(4, Math.max(0.25, num(clip.speed, 1))),
+          freeze: clip.freeze === true,
+          ...clipLook({ transform: numbers(clip.transform), crop: numbers(clip.crop), opacity: num(clip.opacity, 1) }),
+        });
+        if (clip.fades === true) faded = true;
       }
+      // Fades and cross dissolves on V2 and up are drawn in the MP4 only; Resolve gets the cuts.
+      if (faded) notes.push('Fades and dissolves on video clips are in the MP4 only for now: Resolve gets plain cuts');
       const insertSounds = [];
       for (const part of Array.isArray(req.body?.insertSounds) ? req.body.insertSounds : []) {
         const { file, info } = await insertInfo(part?.file);
