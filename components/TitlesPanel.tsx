@@ -1,22 +1,51 @@
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { TextMotionCanvas } from './TextMotionCanvas';
-import { TEXT_TITLES, TITLE_GROUPS, newTitleItem, type TextTitleDef, type TitleGroup } from '../services/textOverlay';
+import { BEHIND_PRESETS, TEXT_TITLES, TITLE_GROUPS, newBehindItem, newTitleItem, type TextItem, type TitleGroup } from '../services/textOverlay';
 
 /*
  * Video edit's Titles page: ready-made titles (a lower third, a name tag, a big
- * stat, a subscribe button), each drawn and played by the very drawing the
- * preview and the MP4 use. A click puts one at the playhead on T1; its words,
- * colours and motion are then changed on the Text page like any text.
+ * stat, a subscribe button) and ready texts for behind the person, each drawn
+ * and played by the very drawing the preview and the MP4 use. A click puts one
+ * at the playhead (a title on T1, a behind text on T2); its words, colours and
+ * motion are then changed on the Text page like any text.
  */
 
-const TitleTile: React.FC<{ def: TextTitleDef; onAdd: () => void }> = ({ def, onAdd }) => {
+const BEHIND = 'Behind person';
+type Group = TitleGroup | typeof BEHIND;
+const GROUPS: Group[] = [...TITLE_GROUPS, BEHIND];
+
+/** Makes the text at the playhead. */
+export type MakeText = (at: number, total: number) => TextItem;
+
+interface Entry {
+  id: string;
+  label: string;
+  group: Group;
+  make: MakeText;
+}
+
+const ENTRIES: Entry[] = [
+  ...TEXT_TITLES.map((d) => ({ id: d.id, label: d.label, group: d.group as Group, make: (at: number, total: number) => newTitleItem(d, at, total) })),
+  ...BEHIND_PRESETS.map((d) => ({ id: `behind-${d.id}`, label: d.label, group: BEHIND as Group, make: (at: number, total: number) => newBehindItem(d, at, total) })),
+];
+
+/** A head and shoulders in front of a behind-the-person sample, so the card shows the text going behind someone. */
+const Person: React.FC = () => (
+  <svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMax meet" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+    <path d="M80 26c-9.5 0-16 7.5-16 17.5 0 6.5 3 12 7.5 15-15 3.5-27 12-31 31.5h79c-4-19.5-16-28-31-31.5 4.5-3 7.5-8.5 7.5-15C96 33.5 89.5 26 80 26z" fill="#3a3d46" />
+  </svg>
+);
+
+const TitleTile: React.FC<{ entry: Entry; onAdd: () => void }> = ({ entry, onAdd }) => {
   const [hover, setHover] = useState(false);
+  const behind = entry.group === BEHIND;
   // Half as big again as on the video, so a small card still reads; pulled in from the edges to fit.
   const sample = useMemo(() => {
-    const made = newTitleItem(def, 0, 10, `tile-${def.id}`);
+    const made = { ...entry.make(0, 10), id: `tile-${entry.id}` };
+    if (behind) return { ...made, end: 2.6, y: 0.4 };
     return { ...made, end: 2.6, size: made.size * 1.5, x: 0.5 + (made.x - 0.5) * 0.6, y: 0.5 + (made.y - 0.5) * 0.75 };
-  }, [def]);
+  }, [entry, behind]);
   return (
     <button
       type="button"
@@ -25,26 +54,27 @@ const TitleTile: React.FC<{ def: TextTitleDef; onAdd: () => void }> = ({ def, on
       onPointerLeave={() => setHover(false)}
       onFocus={() => setHover(true)}
       onBlur={() => setHover(false)}
-      title={`Add ${def.label} at the playhead`}
+      title={behind ? `Add ${entry.label} behind the person at the playhead` : `Add ${entry.label} at the playhead`}
       className="group text-left cursor-default"
     >
-      <span className="block rounded-lg border border-edge group-hover:border-slate-500 group-focus-visible:border-violet-400 overflow-hidden">
+      <span className="relative block rounded-lg border border-edge group-hover:border-slate-500 group-focus-visible:border-violet-400 overflow-hidden">
         <TextMotionCanvas item={sample} playing={hover} className="block w-full aspect-video" />
+        {behind && <Person />}
       </span>
       <span className="flex items-baseline gap-1.5 mt-1 px-0.5 min-w-0">
-        <span className="text-[11.5px] text-slate-300 truncate">{def.label}</span>
-        <span className="text-[10.5px] text-slate-500 truncate">{def.group}</span>
+        <span className="text-[11.5px] text-slate-300 truncate">{entry.label}</span>
+        <span className="text-[10.5px] text-slate-500 truncate">{entry.group}</span>
       </span>
     </button>
   );
 };
 
-export const TitlesPanel: React.FC<{ onAdd: (def: TextTitleDef) => void }> = ({ onAdd }) => {
-  const [group, setGroup] = useState<TitleGroup | 'All'>('All');
+export const TitlesPanel: React.FC<{ onAdd: (make: MakeText) => void }> = ({ onAdd }) => {
+  const [group, setGroup] = useState<Group | 'All'>('All');
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
-  const shown = TEXT_TITLES.filter((d) => (group === 'All' || d.group === group) && (!q || d.label.toLowerCase().includes(q) || d.group.toLowerCase().includes(q)));
-  const groups = TITLE_GROUPS.filter((g) => shown.some((d) => d.group === g));
+  const shown = ENTRIES.filter((d) => (group === 'All' || d.group === group) && (!q || d.label.toLowerCase().includes(q) || d.group.toLowerCase().includes(q)));
+  const groups = GROUPS.filter((g) => shown.some((d) => d.group === g));
   return (
     <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-3 pr-0.5 [&>*]:shrink-0">
       <label className="h-8 flex items-center gap-2 px-2.5 rounded-lg border border-edge bg-[#0b0c0e] focus-within:border-violet-400/60">
@@ -58,7 +88,7 @@ export const TitlesPanel: React.FC<{ onAdd: (def: TextTitleDef) => void }> = ({ 
         />
       </label>
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kind of title">
-        {(['All', ...TITLE_GROUPS] as const).map((g) => (
+        {(['All', ...GROUPS] as const).map((g) => (
           <button
             key={g}
             type="button"
@@ -81,11 +111,12 @@ export const TitlesPanel: React.FC<{ onAdd: (def: TextTitleDef) => void }> = ({ 
               {g}
               <span className="flex-1 h-px bg-edge" />
             </span>
+            {g === BEHIND && <p className="text-[11px] text-slate-500 -mt-1">Goes on T2: the speaker is cut out of each frame and laid over the text.</p>}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5">
               {shown
                 .filter((d) => d.group === g)
                 .map((d) => (
-                  <TitleTile key={d.id} def={d} onAdd={() => onAdd(d)} />
+                  <TitleTile key={d.id} entry={d} onAdd={() => onAdd(d.make)} />
                 ))}
             </div>
           </section>

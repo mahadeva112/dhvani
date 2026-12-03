@@ -8,7 +8,9 @@
  * letter motion never breaks a conjunct: it moves whole letters (graphemes).
  */
 
-export type TextEffect = 'plain' | 'gold' | 'neon' | 'outline' | 'shadow' | 'box' | 'glow' | 'extrude';
+import { frameMs, letterAt, lettersMoveAt, playFor, presetById, wholeAt } from './motion/play.ts';
+
+export type TextEffect = 'plain' | 'gold' | 'neon' | 'outline' | 'shadow' | 'box' | 'glow' | 'extrude' | 'gradient' | 'echo' | 'split' | 'deep';
 export type TextIn =
   | 'none'
   | 'fade'
@@ -56,7 +58,17 @@ export type TextTitle =
   | 'step'
   | 'tip'
   | 'price'
-  | 'dateLine';
+  | 'dateLine'
+  | 'ltGradient'
+  | 'ltRibbon'
+  | 'ltPill'
+  | 'ltGlass'
+  | 'ltStripes'
+  | 'ltBand'
+  | 'ltSocial'
+  | 'ltTwoLang'
+  | 'ltCorner'
+  | 'ltBanner';
 
 export interface TextItem {
   id: string;
@@ -94,13 +106,16 @@ export interface TextItem {
   edge: number;
   /** The person's outline grown (up to 1) or shrunk (down to −1) before the cut. */
   grow: number;
+  /** A MotionCaption animation (services/motion) in place of In, Out and Loop; '' for those. */
+  preset?: string;
 }
 
-/** What a text is doing at a moment: how far in (0 → 1), how far gone (0 → 1), and where in its loop (0 → 1). */
+/** What a text is doing at a moment: how far in (0 → 1), how far gone (0 → 1), where in its loop (0 → 1), and how long it has shown (ms, for a MotionCaption animation). */
 export interface TextMotion {
   inShare: number;
   outShare: number;
   loopPhase?: number;
+  ms?: number;
 }
 
 export const TEXT_EFFECTS: { id: TextEffect; label: string; color: string; accent: string }[] = [
@@ -112,6 +127,10 @@ export const TEXT_EFFECTS: { id: TextEffect; label: string; color: string; accen
   { id: 'box', label: 'Box', color: '#111111', accent: '#fde047' },
   { id: 'glow', label: 'Glow', color: '#ffffff', accent: '#ffffff' },
   { id: 'extrude', label: '3D', color: '#fef3c7', accent: '#92400e' },
+  { id: 'gradient', label: 'Gradient', color: '#fde047', accent: '#f97316' },
+  { id: 'echo', label: 'Echo', color: '#ffffff', accent: '#f472b6' },
+  { id: 'split', label: 'Split', color: '#ffffff', accent: '#facc15' },
+  { id: 'deep', label: 'Deep 3D', color: '#ffffff', accent: '#7c3aed' },
 ];
 
 /** One motion on offer: its family (how the lists group it) and whether it moves letters or words one by one. */
@@ -205,6 +224,16 @@ export const TEXT_TITLES: TextTitleDef[] = [
   { id: 'bigTitle', label: 'Big title', group: 'Titles', text: 'A New Start', sub: '', subLabel: '', color: '#ffffff', accent: '#facc15', size: 11, x: 0.5, y: 0.42, animIn: 'punch', animOut: 'fade' },
   { id: 'chapter', label: 'Chapter', group: 'Titles', text: 'The First Step', sub: 'CHAPTER 2', subLabel: 'Above it', color: '#ffffff', accent: '#a5b4fc', size: 8, x: 0.32, y: 0.4, animIn: 'drift', animOut: 'fade' },
   { id: 'lowerThird', label: 'Lower third', group: 'Lower thirds', text: 'Your Name', sub: 'What you do', subLabel: 'Second line', color: '#ffffff', accent: '#f97316', size: 5.5, x: 0.26, y: 0.82, animIn: 'swipe', animOut: 'fade' },
+  { id: 'ltGradient', label: 'Gradient bar', group: 'Lower thirds', text: 'Your Name', sub: 'What you do', subLabel: 'Second line', color: '#ffffff', accent: '#7c3aed', size: 5.5, x: 0.26, y: 0.82, animIn: 'swipe', animOut: 'fade' },
+  { id: 'ltRibbon', label: 'Two-tone ribbon', group: 'Lower thirds', text: 'Your Name', sub: 'What you do', subLabel: 'Second line', color: '#ffffff', accent: '#0ea5e9', size: 5.5, x: 0.26, y: 0.82, animIn: 'slideleft', animOut: 'fade' },
+  { id: 'ltPill', label: 'Colour pill', group: 'Lower thirds', text: 'Your Name', sub: 'What you do', subLabel: 'Second line', color: '#ffffff', accent: '#f43f5e', size: 5, x: 0.26, y: 0.83, animIn: 'pop', animOut: 'fade' },
+  { id: 'ltGlass', label: 'Glass card', group: 'Lower thirds', text: 'Your Name', sub: 'What you do', subLabel: 'Second line', color: '#ffffff', accent: '#22d3ee', size: 5.5, x: 0.25, y: 0.81, animIn: 'blurrise', animOut: 'fade' },
+  { id: 'ltStripes', label: 'Colour stripes', group: 'Lower thirds', text: 'Your Name', sub: 'What you do', subLabel: 'Second line', color: '#ffffff', accent: '#facc15', size: 6, x: 0.24, y: 0.81, animIn: 'drift', animOut: 'fade' },
+  { id: 'ltBand', label: 'News band', group: 'Lower thirds', text: 'Your Name', sub: 'WHAT YOU DO', subLabel: 'Second line', color: '#ffffff', accent: '#2563eb', size: 5.5, x: 0.27, y: 0.82, animIn: 'swipe', animOut: 'fade' },
+  { id: 'ltSocial', label: 'Social handle', group: 'Lower thirds', text: '@yourname', sub: 'Follow for more', subLabel: 'Second line', color: '#111111', accent: '#d946ef', size: 4.8, x: 0.24, y: 0.84, animIn: 'bounce', animOut: 'fade' },
+  { id: 'ltTwoLang', label: 'Two languages', group: 'Lower thirds', text: 'Your Name', sub: 'आपका नाम', subLabel: 'Second language', color: '#ffffff', accent: '#f97316', size: 5, x: 0.3, y: 0.84, animIn: 'swipe', animOut: 'fade' },
+  { id: 'ltCorner', label: 'Corner badge', group: 'Lower thirds', text: 'Your Name', sub: 'What you do', subLabel: 'Second line', color: '#0f172a', accent: '#10b981', size: 5.5, x: 0.25, y: 0.81, animIn: 'pop', animOut: 'fade' },
+  { id: 'ltBanner', label: 'Ribbon banner', group: 'Lower thirds', text: 'Your Name', sub: 'What you do', subLabel: 'Second line', color: '#ffffff', accent: '#ef4444', size: 5.5, x: 0.3, y: 0.8, animIn: 'wide', animOut: 'fade' },
   { id: 'cleanName', label: 'Clean name', group: 'Names', text: 'Your Name', sub: 'What you do', subLabel: 'Second line', color: '#ffffff', accent: '#38bdf8', size: 5.5, x: 0.24, y: 0.8, animIn: 'blurrise', animOut: 'fade' },
   { id: 'nameTag', label: 'Name tag', group: 'Names', text: 'Your Name', sub: '', subLabel: '', color: '#111111', accent: '#ffffff', size: 4.5, x: 0.2, y: 0.85, animIn: 'pop', animOut: 'fade' },
   { id: 'quote', label: 'Quote', group: 'Quotes', text: 'Hard work is never wasted', sub: 'Your Name', subLabel: 'Who said it', color: '#ffffff', accent: '#f472b6', size: 6, x: 0.5, y: 0.42, animIn: 'longfade', animOut: 'fade' },
@@ -278,6 +307,58 @@ export const newTitleItem = (def: TextTitleDef, at: number, total: number, id = 
   };
 };
 
+/** A ready text for T2, behind the person: big and bold, with an effect that reads round a head. */
+export interface BehindPresetDef {
+  id: string;
+  label: string;
+  text: string;
+  effect: TextEffect;
+  color: string;
+  accent: string;
+  size: number;
+  y: number;
+  animIn: TextIn;
+  animOut: TextOut;
+  loop?: TextLoop;
+  animSeconds?: number;
+}
+
+export const BEHIND_PRESETS: BehindPresetDef[] = [
+  { id: 'giant', label: 'Giant word', text: 'DREAM', effect: 'plain', color: '#ffffff', accent: '#000000', size: 26, y: 0.34, animIn: 'zoomthru', animOut: 'fade' },
+  { id: 'outline', label: 'Outline', text: 'BELIEVE', effect: 'outline', color: '#ffffff', accent: '#ffffff', size: 22, y: 0.34, animIn: 'longfade', animOut: 'fade' },
+  { id: 'blend', label: 'Colour blend', text: 'SHINE', effect: 'gradient', color: '#fde047', accent: '#f97316', size: 24, y: 0.34, animIn: 'blurrise', animOut: 'fade' },
+  { id: 'neon', label: 'Neon glow', text: 'ध्यान', effect: 'neon', color: '#ffffff', accent: '#22d3ee', size: 22, y: 0.34, animIn: 'flash', animOut: 'fade', loop: 'glow' },
+  { id: 'echo', label: 'Echo stack', text: 'FOCUS', effect: 'echo', color: '#ffffff', accent: '#f472b6', size: 20, y: 0.4, animIn: 'slide', animOut: 'fade' },
+  { id: 'rise', label: 'Rise from behind', text: 'RISE', effect: 'plain', color: '#ffffff', accent: '#000000', size: 24, y: 0.36, animIn: 'mask', animOut: 'fade', animSeconds: 0.9 },
+  { id: 'push', label: 'Slow push', text: 'JOURNEY', effect: 'gradient', color: '#ffffff', accent: '#38bdf8', size: 20, y: 0.34, animIn: 'longfade', animOut: 'fade', loop: 'breathe' },
+  { id: 'wide', label: 'Wide cinematic', text: 'SILENCE', effect: 'plain', color: '#f8fafc', accent: '#000000', size: 16, y: 0.34, animIn: 'wide', animOut: 'blurout', animSeconds: 1.2 },
+  { id: 'split', label: 'Split colour', text: 'POWER', effect: 'split', color: '#ffffff', accent: '#facc15', size: 24, y: 0.34, animIn: 'punch', animOut: 'fade' },
+  { id: 'deep', label: 'Deep 3D', text: 'BOLD', effect: 'deep', color: '#ffffff', accent: '#7c3aed', size: 24, y: 0.34, animIn: 'slam', animOut: 'fade' },
+];
+
+/** A ready behind-the-person text at `at`, four seconds long, on T2. */
+export const newBehindItem = (def: BehindPresetDef, at: number, total: number, id = makeId()): TextItem => {
+  const base = newTextItem(at, total, id);
+  return {
+    ...base,
+    end: Math.min(total > base.start ? total : base.start + 4, base.start + 4),
+    text: def.text,
+    x: 0.5,
+    y: def.y,
+    size: def.size,
+    bold: true,
+    color: def.color,
+    accent: def.accent,
+    effect: def.effect,
+    animIn: def.animIn,
+    animOut: def.animOut,
+    loop: def.loop ?? 'none',
+    animSeconds: def.animSeconds ?? 0.6,
+    outSeconds: 0.5,
+    behind: true,
+  };
+};
+
 /** Saved texts made whole: broken ones left out, every field in range. Texts saved before loops and titles keep how they moved. */
 export const normalizeTextItems = (raw: unknown): TextItem[] => {
   if (!Array.isArray(raw)) return [];
@@ -315,12 +396,37 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         behind: r.behind === true,
         edge: num(r.edge, 0, 1, 0.3),
         grow: num(r.grow, -1, 1, 0),
+        ...(typeof r.preset === 'string' && presetById(r.preset) ? { preset: presetById(r.preset)!.id } : {}),
       };
     })
     .sort((a, b) => a.start - b.start);
 };
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+/** A colour turned round the colour wheel by `deg`, and made lighter (+) or darker (−) by `light` (0–1): a title's second and third colours come from its one colour. */
+export const shiftColor = (hex: string, deg: number, light = 0): string => {
+  if (!HEX.test(hex)) return hex;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const l = (mx + mn) / 2;
+  let h = 0;
+  let s = 0;
+  if (mx !== mn) {
+    const d = mx - mn;
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    h = 60 * (mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4);
+  }
+  const H = (((h + deg) % 360) + 360) % 360;
+  const L = clamp01(l + light);
+  const a = s * Math.min(L, 1 - L);
+  const ch = (n: number) => {
+    const k = (n + H / 30) % 12;
+    return L - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+  };
+  return `#${[ch(0), ch(8), ch(4)].map((v) => Math.round(clamp01(v) * 255).toString(16).padStart(2, '0')).join('')}`;
+};
 
 type Timing = Pick<TextItem, 'start' | 'end' | 'animIn' | 'animOut' | 'animSeconds'> & Partial<Pick<TextItem, 'outSeconds' | 'loop' | 'loopSpeed'>>;
 
@@ -340,7 +446,18 @@ export const textMotion = (item: Timing, t: number): Required<TextMotion> => {
     inShare: item.animIn === 'none' ? 1 : clamp01((t - item.start) / din),
     outShare: item.animOut === 'none' ? 0 : clamp01((t - (item.end - dout)) / dout),
     loopPhase: loopPhaseAt(item, t),
+    ms: (t - item.start) * 1000,
   };
+};
+
+/**
+ * What a text with a MotionCaption animation looks like at `ms`, as a key: the
+ * same key, the same picture. In a still stretch it is that stretch's start.
+ */
+export const textFrameKey = (item: TextItem, ms: number): string => {
+  if (!item.preset || (item.title && item.title !== 'none')) return '';
+  const played = playFor(item.preset, item.text, (item.end - item.start) * 1000);
+  return played ? `m${Math.round(frameMs(played, ms, Math.max(1, graphemes(item.text).length)))}` : '';
 };
 
 /** Whole letters, so motion never splits a conjunct or a vowel sign from its letter. */
@@ -370,9 +487,11 @@ export interface Pose {
   revealX: number;
   revealY: number;
   glow: number;
+  /** Height against width, for a letter squashed or stretched (1 as made). */
+  squash: number;
 }
 
-const still = (): Pose => ({ alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, blur: 0, spacing: 0, revealX: 1, revealY: 1, glow: 0 });
+const still = (): Pose => ({ alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, blur: 0, spacing: 0, revealX: 1, revealY: 1, glow: 0, squash: 1 });
 const merge = (a: Pose, b: Partial<Pose>): Pose => ({
   alpha: a.alpha * (b.alpha ?? 1),
   dx: a.dx + (b.dx ?? 0),
@@ -384,6 +503,7 @@ const merge = (a: Pose, b: Partial<Pose>): Pose => ({
   revealX: Math.min(a.revealX, b.revealX ?? 1),
   revealY: Math.min(a.revealY, b.revealY ?? 1),
   glow: a.glow + (b.glow ?? 0),
+  squash: a.squash * (b.squash ?? 1),
 });
 
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
@@ -530,11 +650,28 @@ const unitLoop = (id: TextLoop, phase: number, k: number): Partial<Pose> =>
 const familyOf = (item: TextItem) => `"${item.font.replace(/"/g, '')}", "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans", sans-serif`;
 const fontOf = (item: TextItem, px: number, weight = item.bold ? 800 : 500, italic = false) => `${italic ? 'italic ' : ''}${weight} ${Math.max(1, Math.round(px))}px ${familyOf(item)}`;
 
-const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
+const roundPath = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
   ctx.beginPath();
   if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, Math.min(r, h / 2, w / 2));
   else ctx.rect(x, y, w, h);
+};
+const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
+  roundPath(ctx, x, y, w, h, r);
   ctx.fill();
+};
+/** A filled shape through the points. */
+const poly = (ctx: CanvasRenderingContext2D, pts: [number, number][], fill: string | CanvasGradient) => {
+  ctx.beginPath();
+  pts.forEach(([x, y], n) => (n ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+};
+/** A straight colour blend from (x0, y0) to (x1, y1) through the colours, evenly spaced. */
+const blend = (ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, colors: string[]) => {
+  const g = ctx.createLinearGradient(x0, y0, x1, y1);
+  colors.forEach((c, n) => g.addColorStop(colors.length > 1 ? n / (colors.length - 1) : 0, c));
+  return g;
 };
 
 const setSpacing = (ctx: CanvasRenderingContext2D, px: number) => {
@@ -619,6 +756,60 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
       const depth = Math.max(2, Math.round(fontPx * 0.07));
       for (let k = depth; k > 0; k--) ctx.fillText(text, x + k, y + k);
       ctx.fillStyle = item.color;
+      ctx.fillText(text, x, y);
+      break;
+    }
+    case 'gradient': {
+      // The text colour at the top running into the effect colour at the bottom.
+      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = fontPx * 0.12;
+      ctx.shadowOffsetY = fontPx * 0.03;
+      ctx.fillStyle = blend(ctx, 0, y - fontPx * 0.5, 0, y + fontPx * 0.5, [item.color, item.accent]);
+      ctx.fillText(text, x, y);
+      break;
+    }
+    case 'echo': {
+      // Outlines of the word stacked above it, fainter each step, then the word itself.
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(1.2, fontPx * 0.025);
+      ctx.strokeStyle = item.accent;
+      for (let k = 4; k >= 1; k--) {
+        ctx.globalAlpha = 0.85 - k * 0.17;
+        ctx.strokeText(text, x, y - k * fontPx * 0.22);
+      }
+      ctx.globalAlpha = 1;
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = fontPx * 0.1;
+      ctx.fillStyle = item.color;
+      ctx.fillText(text, x, y);
+      break;
+    }
+    case 'split': {
+      // Top half in the text colour, bottom half in the effect colour, a hard line between.
+      const wide = Math.max(fontPx, ctx.measureText(text).width) * 2 + fontPx * 4;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x - wide, y - fontPx * 2, wide * 2, fontPx * 2 + fontPx * 0.04);
+      ctx.clip();
+      ctx.fillStyle = item.color;
+      ctx.fillText(text, x, y);
+      ctx.restore();
+      ctx.beginPath();
+      ctx.rect(x - wide, y + fontPx * 0.04, wide * 2, fontPx * 2);
+      ctx.clip();
+      ctx.fillStyle = item.accent;
+      ctx.fillText(text, x, y);
+      break;
+    }
+    case 'deep': {
+      // A long block going down and right, darker the deeper it goes, under the face.
+      const depth = Math.max(4, Math.round(fontPx * 0.16));
+      const far = shiftColor(item.accent, 0, -0.25);
+      for (let k = depth; k > 0; k--) {
+        ctx.fillStyle = k > depth * 0.5 ? far : item.accent;
+        ctx.fillText(text, x + k * 0.8, y + k);
+      }
+      ctx.fillStyle = blend(ctx, 0, y - fontPx * 0.5, 0, y + fontPx * 0.5, [item.color, shiftColor(item.color, 0, -0.12)]);
       ctx.fillText(text, x, y);
       break;
     }
@@ -722,7 +913,7 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
           ctx.save();
           ctx.globalAlpha *= pose.alpha;
           ctx.translate(at + gw / 2 + pose.dx * fontPx, y + pose.dy * fontPx);
-          ctx.scale(pose.scale, pose.scale);
+          ctx.scale(pose.scale, pose.scale * pose.squash);
           paintRun(ctx, item, g, -gw / 2, 0, fontPx);
           ctx.restore();
         });
@@ -1104,6 +1295,335 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
         },
       };
     }
+    case 'ltGradient': {
+      // A bar running from the title colour into its neighbour on the wheel; the second line on a dark strip under it.
+      const b = f * 0.55;
+      const padX = f * 0.6;
+      const nh = f * 1.5;
+      const sh = sub ? b * 1.75 : 0;
+      const nw = mw(text, f, 800) + padX * 2;
+      const sw = sub ? mw(sub, b, 600) + padX * 2 : 0;
+      const w = Math.max(nw, sw);
+      const h = nh + sh;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          const y0 = cy - h / 2;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.4)';
+          ctx.shadowBlur = f * 0.3;
+          ctx.fillStyle = blend(ctx, x0, 0, x0 + nw, 0, [item.accent, shiftColor(item.accent, 55)]);
+          roundRect(ctx, x0, y0, nw, nh, f * 0.16);
+          ctx.restore();
+          ctx.fillStyle = 'rgba(255,255,255,0.22)';
+          ctx.fillRect(x0 + f * 0.16, y0 + f * 0.08, nw - f * 0.32, f * 0.05);
+          write(text, x0 + padX, y0 + nh / 2, f, item.color, 'left', 800);
+          if (sub) {
+            ctx.fillStyle = 'rgba(12,12,20,0.88)';
+            roundRect(ctx, x0, y0 + nh, sw, sh, f * 0.1);
+            write(sub, x0 + padX, y0 + nh + sh / 2, b, '#f1f5f9', 'left', 600);
+          }
+        },
+      };
+    }
+    case 'ltRibbon': {
+      // Two slanted blocks: the name on the title colour, the second line on a darker turn of it, set in.
+      const b = f * 0.55;
+      const k = f * 0.4;
+      const padX = f * 0.55;
+      const nw = mw(text, f, 800) + padX * 2 + k;
+      const nh = f * 1.45;
+      const sw = sub ? mw(sub, b, 600) + padX * 2 + k : 0;
+      const sh = sub ? b * 1.8 : 0;
+      const off = f * 0.7;
+      const w = Math.max(nw, sub ? off + sw : 0);
+      const h = nh + sh;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          const y0 = cy - h / 2;
+          if (sub) {
+            const sx = x0 + off;
+            const sy = y0 + nh - f * 0.02;
+            const kk = k * (sh / nh);
+            poly(ctx, [[sx + kk, sy], [sx + sw, sy], [sx + sw - kk, sy + sh], [sx, sy + sh]], shiftColor(item.accent, -40, -0.14));
+            write(sub, sx + sw / 2, sy + sh / 2, b, '#ffffff', 'center', 600);
+          }
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.35)';
+          ctx.shadowBlur = f * 0.25;
+          poly(ctx, [[x0 + k, y0], [x0 + nw, y0], [x0 + nw - k, y0 + nh], [x0, y0 + nh]], blend(ctx, x0, 0, x0 + nw, 0, [item.accent, shiftColor(item.accent, 25, 0.06)]));
+          ctx.restore();
+          write(text, x0 + nw / 2, y0 + nh / 2, f, item.color, 'center', 800);
+        },
+      };
+    }
+    case 'ltPill': {
+      // A round pill in a colour blend, the name's first letter in a white circle at its start.
+      const b = f * 0.5;
+      const h = f * (sub ? 2.3 : 1.8);
+      const pad = f * 0.2;
+      const d = h - pad * 2;
+      const tw = Math.max(mw(text, f, 800), sub ? mw(sub, b, 500) : 0);
+      const w = pad + d + f * 0.45 + tw + f * 0.85;
+      const first = graphemes(text.trim())[0] ?? '';
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.35)';
+          ctx.shadowBlur = f * 0.3;
+          ctx.fillStyle = blend(ctx, x0, 0, x0 + w, 0, [item.accent, shiftColor(item.accent, 40, 0.05)]);
+          roundRect(ctx, x0, cy - h / 2, w, h, h / 2);
+          ctx.restore();
+          ctx.fillStyle = 'rgba(255,255,255,0.96)';
+          ctx.beginPath();
+          ctx.arc(x0 + pad + d / 2, cy, d / 2, 0, Math.PI * 2);
+          ctx.fill();
+          if (first) write(first, x0 + pad + d / 2, cy, d * 0.5, item.accent, 'center', 900);
+          const tx = x0 + pad + d + f * 0.45;
+          write(text, tx, sub ? cy - f * 0.32 : cy, f, item.color, 'left', 800);
+          if (sub) write(sub, tx, cy + f * 0.55, b, 'rgba(255,255,255,0.88)', 'left', 500);
+        },
+      };
+    }
+    case 'ltGlass': {
+      // A see-through dark card with a thin light edge and a glowing colour stripe.
+      const b = f * 0.55;
+      const padX = f * 0.65;
+      const stripe = f * 0.16;
+      const tw = Math.max(mw(text, f, 700), sub ? mw(sub, b, 600) : 0);
+      const w = f * 0.3 + stripe + padX + tw + padX;
+      const h = f * 0.4 + f * 1.15 + (sub ? b * 1.5 : 0) + f * 0.35;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          const y0 = cy - h / 2;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.45)';
+          ctx.shadowBlur = f * 0.4;
+          ctx.fillStyle = 'rgba(15,23,42,0.6)';
+          roundRect(ctx, x0, y0, w, h, f * 0.3);
+          ctx.restore();
+          ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+          ctx.lineWidth = Math.max(1, f * 0.03);
+          roundPath(ctx, x0, y0, w, h, f * 0.3);
+          ctx.stroke();
+          ctx.save();
+          ctx.shadowColor = item.accent;
+          ctx.shadowBlur = f * 0.35;
+          ctx.fillStyle = blend(ctx, 0, y0, 0, y0 + h, [item.accent, shiftColor(item.accent, 60)]);
+          roundRect(ctx, x0 + f * 0.3, y0 + f * 0.32, stripe, h - f * 0.64, stripe / 2);
+          ctx.restore();
+          const tx = x0 + f * 0.3 + stripe + padX;
+          write(text, tx, y0 + f * 0.4 + f * 0.57, f, item.color, 'left', 700);
+          if (sub) write(sub, tx, y0 + f * 0.4 + f * 1.15 + b * 0.7, b, shiftColor(item.accent, 0, 0.12), 'left', 600);
+        },
+      };
+    }
+    case 'ltStripes': {
+      // Three colour stripes (the colour and two turns of it), then the name with no box.
+      const b = f * 0.55;
+      const s = f * 0.14;
+      const gap = f * 0.09;
+      const lead = s * 3 + gap * 2 + f * 0.45;
+      const tw = Math.max(mw(text, f, 900), sub ? mw(sub, b, 600) : 0);
+      const h = f * 1.15 + (sub ? b * 1.5 : 0);
+      const w = lead + tw;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          const y0 = cy - h / 2;
+          [0, 35, 70].forEach((deg, n) => {
+            ctx.fillStyle = shiftColor(item.accent, deg);
+            roundRect(ctx, x0 + n * (s + gap), y0 + f * 0.08 * n, s, h - f * 0.08 * n, s / 2);
+          });
+          shadowed(() => write(text, x0 + lead, y0 + f * 0.58, f, item.color, 'left', 900), 0.25);
+          if (sub) shadowed(() => write(sub, x0 + lead, y0 + f * 1.15 + b * 0.7, b, item.accent, 'left', 600), 0.25);
+        },
+      };
+    }
+    case 'ltBand': {
+      // A wide colour band with the name, a dark band under it with the second line spaced out, a colour square to end it.
+      const b = f * 0.5;
+      const padX = f * 0.7;
+      const nh = f * 1.5;
+      const sh = sub ? b * 1.9 : 0;
+      const nw = mw(text, f, 800) + padX * 2;
+      ctx.save();
+      setSpacing(ctx, b * 0.16);
+      const sw = sub ? mw(sub, b, 700) + padX * 2 : 0;
+      ctx.restore();
+      const cap = sh * 0.4;
+      const w = Math.max(nw, sub ? sw + cap : 0);
+      const h = nh + sh;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          const y0 = cy - h / 2;
+          ctx.fillStyle = blend(ctx, x0, 0, x0 + w, 0, [shiftColor(item.accent, -20, -0.08), item.accent, shiftColor(item.accent, 30, 0.08)]);
+          ctx.fillRect(x0, y0, w, nh);
+          ctx.fillStyle = 'rgba(255,255,255,0.3)';
+          ctx.fillRect(x0, y0, w, Math.max(1, f * 0.05));
+          write(text, x0 + padX, y0 + nh / 2, f, item.color, 'left', 800);
+          if (sub) {
+            ctx.fillStyle = '#0b0f19';
+            ctx.fillRect(x0, y0 + nh, sw, sh);
+            ctx.fillStyle = shiftColor(item.accent, 30, 0.1);
+            ctx.fillRect(x0 + sw, y0 + nh, cap, sh);
+            ctx.save();
+            setSpacing(ctx, b * 0.16);
+            write(sub, x0 + padX, y0 + nh + sh / 2, b, '#ffffff', 'left', 700);
+            ctx.restore();
+          }
+        },
+      };
+    }
+    case 'ltSocial': {
+      // A white pill with a round colour-blend badge and an @, the handle and a line under it.
+      const b = f * 0.5;
+      const h = f * (sub ? 2.2 : 1.7);
+      const pad = f * 0.2;
+      const d = h - pad * 2;
+      const tw = Math.max(mw(text, f, 800), sub ? mw(sub, b, 500) : 0);
+      const w = pad + d + f * 0.4 + tw + f * 0.8;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.35)';
+          ctx.shadowBlur = f * 0.3;
+          ctx.fillStyle = '#ffffff';
+          roundRect(ctx, x0, cy - h / 2, w, h, h / 2);
+          ctx.restore();
+          const bx = x0 + pad;
+          ctx.fillStyle = blend(ctx, bx, cy + d / 2, bx + d, cy - d / 2, [shiftColor(item.accent, -50, 0.08), item.accent, shiftColor(item.accent, 50)]);
+          ctx.beginPath();
+          ctx.arc(bx + d / 2, cy, d / 2, 0, Math.PI * 2);
+          ctx.fill();
+          write('@', bx + d / 2, cy - d * 0.03, d * 0.55, '#ffffff', 'center', 800);
+          const tx = bx + d + f * 0.4;
+          write(text, tx, sub ? cy - f * 0.3 : cy, f, item.color, 'left', 800);
+          if (sub) write(sub, tx, cy + f * 0.52, b, '#64748b', 'left', 500);
+        },
+      };
+    }
+    case 'ltTwoLang': {
+      // The name in two languages side by side on a dark box, a colour bar between, a colour line under.
+      const b = f * 0.9;
+      const padX = f * 0.6;
+      const bar = f * 0.12;
+      const gap = f * 0.5;
+      const nw = mw(text, f, 800);
+      const sw = sub ? mw(sub, b, 700) : 0;
+      const w = padX + nw + (sub ? gap + bar + gap + sw : 0) + padX;
+      const h = f * 1.75;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          const y0 = cy - h / 2;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.4)';
+          ctx.shadowBlur = f * 0.3;
+          ctx.fillStyle = 'rgba(14,12,26,0.88)';
+          roundRect(ctx, x0, y0, w, h, f * 0.18);
+          ctx.restore();
+          ctx.fillStyle = blend(ctx, x0, 0, x0 + w, 0, [item.accent, shiftColor(item.accent, 45), shiftColor(item.accent, 90)]);
+          ctx.fillRect(x0 + f * 0.18, y0 + h - f * 0.1, w - f * 0.36, f * 0.1);
+          write(text, x0 + padX, cy - f * 0.03, f, item.color, 'left', 800);
+          if (sub) {
+            const bx = x0 + padX + nw + gap;
+            ctx.fillStyle = blend(ctx, 0, y0 + f * 0.35, 0, y0 + h - f * 0.35, [item.accent, shiftColor(item.accent, 45)]);
+            ctx.fillRect(bx, y0 + f * 0.35, bar, h - f * 0.7);
+            write(sub, bx + bar + gap, cy - f * 0.03, b, shiftColor(item.accent, 0, 0.18), 'left', 700);
+          }
+        },
+      };
+    }
+    case 'ltCorner': {
+      // A white card with colour corners cut in at top left and bottom right.
+      const b = f * 0.55;
+      const padX = f * 0.75;
+      const tri = f * 1.05;
+      const tw = Math.max(mw(text, f, 800), sub ? mw(sub, b, 600) : 0);
+      const w = tw + padX * 2;
+      const h = f * 0.4 + f * 1.1 + (sub ? b * 1.45 : 0) + f * 0.4;
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const x0 = cx - w / 2;
+          const y0 = cy - h / 2;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.35)';
+          ctx.shadowBlur = f * 0.3;
+          ctx.fillStyle = 'rgba(255,255,255,0.97)';
+          ctx.fillRect(x0, y0, w, h);
+          ctx.restore();
+          poly(ctx, [[x0, y0], [x0 + tri, y0], [x0, y0 + tri]], item.accent);
+          poly(ctx, [[x0 + w, y0 + h], [x0 + w - tri, y0 + h], [x0 + w, y0 + h - tri]], shiftColor(item.accent, 45));
+          write(text, x0 + padX, y0 + f * 0.4 + f * 0.55, f, item.color, 'left', 800);
+          if (sub) write(sub, x0 + padX, y0 + f * 0.4 + f * 1.1 + b * 0.7, b, shiftColor(item.accent, 0, -0.1), 'left', 600);
+        },
+      };
+    }
+    case 'ltBanner': {
+      // A ribbon banner: the name on a colour band with folded tails behind both ends, the second line on a dark tab under it.
+      const b = f * 0.52;
+      const padX = f * 0.8;
+      const nh = f * 1.5;
+      const drop = f * 0.3;
+      const tail = f * 0.85;
+      const nw = mw(text, f, 800) + padX * 2;
+      const sw = sub ? mw(sub, b, 600) + padX * 1.4 : 0;
+      const sh = sub ? b * 1.7 : 0;
+      const w = Math.max(nw + tail * 2, sw);
+      const h = nh + drop + (sub ? f * 0.15 + sh : 0);
+      return {
+        w,
+        h,
+        paint: (cx, cy) => {
+          const y0 = cy - h / 2;
+          const mx = cx - nw / 2;
+          const ex = cx + nw / 2;
+          const back = shiftColor(item.accent, 0, -0.2);
+          const fold = shiftColor(item.accent, 0, -0.35);
+          const ty = y0 + drop;
+          poly(ctx, [[mx - tail, ty], [mx + f * 0.2, ty], [mx + f * 0.2, ty + nh], [mx - tail, ty + nh], [mx - tail + f * 0.35, ty + nh / 2]], back);
+          poly(ctx, [[ex + tail, ty], [ex - f * 0.2, ty], [ex - f * 0.2, ty + nh], [ex + tail, ty + nh], [ex + tail - f * 0.35, ty + nh / 2]], back);
+          poly(ctx, [[mx, y0 + nh], [mx + f * 0.2, y0 + nh], [mx + f * 0.2, ty + nh]], fold);
+          poly(ctx, [[ex, y0 + nh], [ex - f * 0.2, y0 + nh], [ex - f * 0.2, ty + nh]], fold);
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.35)';
+          ctx.shadowBlur = f * 0.25;
+          ctx.fillStyle = blend(ctx, 0, y0, 0, y0 + nh, [shiftColor(item.accent, 15, 0.08), item.accent]);
+          ctx.fillRect(mx, y0, nw, nh);
+          ctx.restore();
+          write(text, cx, y0 + nh / 2, f, item.color, 'center', 800);
+          if (sub) {
+            ctx.fillStyle = 'rgba(12,12,20,0.88)';
+            roundRect(ctx, cx - sw / 2, y0 + nh + drop + f * 0.15, sw, sh, f * 0.12);
+            write(sub, cx, y0 + nh + drop + f * 0.15 + sh / 2, b, '#ffffff', 'center', 600);
+          }
+        },
+      };
+    }
     default:
       return { w: 1, h: 1, paint: () => undefined };
   }
@@ -1150,13 +1670,15 @@ export const drawTextItem = (
   const animOut: TextOut = titled && LETTER_OUTS.has(item.animOut) ? 'fade' : item.animOut;
   const loop: TextLoop = titled && item.loop === 'wave' ? 'float' : item.loop ?? 'none';
   const phase = motion.loopPhase ?? 0;
+  // A MotionCaption animation takes the place of In, Out and Loop (not on a ready-made title, which is drawn whole).
+  const played = !titled && item.preset ? playFor(item.preset, item.text, (item.end - item.start) * 1000) : null;
   let pose = merge(still(), inPose(animIn, motion.inShare));
   if (animOut !== 'none') pose = merge(pose, outPose(animOut, motion.outShare));
   if (loop !== 'none') pose = merge(pose, loopPose(loop, phase));
   const byUnit = LETTER_INS.has(animIn) || LETTER_OUTS.has(animOut) || loop === 'wave';
   const wordsIn = animIn === 'words';
   const wordsOut = animOut === 'wordsout';
-  const unit = byUnit
+  let unit = byUnit
     ? (k: number, n: number, word: number, words: number) => {
         let p = still();
         if (LETTER_INS.has(animIn)) p = merge(p, wordsIn ? unitIn(animIn, motion.inShare, word, words) : unitIn(animIn, motion.inShare, k, n));
@@ -1172,8 +1694,21 @@ export const drawTextItem = (
   const cx = item.x * width;
   const cy = item.y * height;
   const box = { x: cx - layout.w / 2, y: cy - layout.h / 2, w: layout.w, h: layout.h };
-  if (pose.alpha <= 0.001 || (!item.text.trim() && !titled)) return box;
   const f = layout.fontPx;
+  if (played) {
+    // Shown still (a card, a paused frame before it plays): as it is once it has come in.
+    const ms = motion.ms ?? Math.min(played.durMs * 0.5, 2000);
+    const whole = wholeAt(played, ms);
+    pose = { ...still(), alpha: whole.opacity, dx: (whole.dx * width) / f, dy: (whole.dy * height) / f, scale: whole.scale, rot: (whole.angle * Math.PI) / 180, blur: (whole.blur * width) / f, spacing: whole.spread };
+    const n = Math.max(1, graphemes(item.text).length);
+    unit = lettersMoveAt(played, ms, n)
+      ? (k: number) => {
+          const l = letterAt(played, ms, k, n);
+          return { ...still(), alpha: l.opacity, dx: (l.ox * width) / f, dy: (l.oy * width) / f, scale: l.sx, squash: l.sx ? l.sy / l.sx : 1 };
+        }
+      : null;
+  }
+  if (pose.alpha <= 0.001 || (!item.text.trim() && !titled)) return box;
   ctx.save();
   ctx.globalAlpha = Math.min(1, pose.alpha);
   ctx.translate(cx + pose.dx * f, cy + pose.dy * f);
@@ -1188,7 +1723,7 @@ export const drawTextItem = (
     ctx.rect(box.x - pad, box.y - pad + fullH * (1 - pose.revealY), (layout.w + pad * 2) * pose.revealX, fullH * pose.revealY);
     ctx.clip();
   }
-  if (pose.spacing > 0.001) setSpacing(ctx, pose.spacing * f);
+  if (Math.abs(pose.spacing) > 0.001) setSpacing(ctx, pose.spacing * f);
   layout.paint(cx, cy, pose.glow, unit);
   ctx.restore();
   return box;

@@ -1,0 +1,65 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { frameMs, graphemeCount, letterAt, lettersMoveAt, MOTION_STEP_MS, movingSpans, playFor, PRESETS, presetById, timeTracks, valueAt, wholeAt, wordFxAt } from './play.ts';
+
+test('the library has every MotionCaption animation, each with a unique id', () => {
+  assert.equal(PRESETS.length, 156);
+  assert.equal(new Set(PRESETS.map((p) => p.id)).size, PRESETS.length);
+  assert.equal(presetById('fade')?.name, 'Fade');
+});
+
+test('valueAt holds before the first key and after the last, and eases between', () => {
+  const keys = [
+    { ms: 100, v: 0, ease: [0, 0, 1, 1] as [number, number, number, number] },
+    { ms: 300, v: 1, ease: [0, 0, 1, 1] as [number, number, number, number] },
+  ];
+  assert.equal(valueAt(keys, 0), 0);
+  assert.equal(valueAt(keys, 500), 1);
+  const mid = valueAt(keys, 200) as number;
+  assert.ok(mid > 0.4 && mid < 0.6, String(mid));
+});
+
+test('timeTracks squeezes in and out into a short caption, keeping out keys at its end', () => {
+  const tracks = [{ target: 'text' as const, input: 'Opacity1', keys: [{ at: 0, v: 0 }, { at: 600, v: 1 }, { at: -600, from: 'end' as const, v: 1 }, { at: 0, from: 'end' as const, v: 0 }] }];
+  const long = timeTracks(tracks, 10000)[0].keys.map((k) => k.ms);
+  assert.deepEqual(long, [0, 600, 9400, 10000]);
+  const short = timeTracks(tracks, 1000)[0].keys.map((k) => k.ms);
+  assert.ok(short[1] <= 450 && short[2] >= 550, short.join());
+  assert.equal(short[3], 1000);
+});
+
+test('a fade comes in from nothing, sits whole, and is gone at its end', () => {
+  const p = playFor('fade', 'Hello there', 3000)!;
+  assert.ok(wholeAt(p, 0).opacity < 0.05);
+  assert.equal(wholeAt(p, 1500).opacity, 1);
+  assert.ok(wholeAt(p, 3000).opacity < 0.05);
+});
+
+test('letters land in order and are all in by the time they are done', () => {
+  const p = PRESETS.find((x) => x.letters && x.family === 'Letters')!;
+  const played = playFor(p.id, 'Letters', 4000)!;
+  const n = graphemeCount('Letters');
+  assert.ok(played.letters);
+  assert.ok(lettersMoveAt(played, 50, n));
+  const done = movingSpans(played, n).reduce((a, [, b]) => Math.max(a, b), 0);
+  assert.ok(done <= 4000);
+  assert.ok(Math.abs(letterAt(played, 3000, n - 1, n).opacity - 1) < 1e-6 || p.id.includes('out'));
+});
+
+test('frameMs steps 30 times a second while moving and holds one moment while still', () => {
+  const p = playFor('fade', 'Hello', 4000)!;
+  const n = 5;
+  const [first] = movingSpans(p, n);
+  const inside = (first[0] + first[1]) / 2;
+  assert.equal(frameMs(p, inside, n) % MOTION_STEP_MS < 1e-6 || Math.abs((frameMs(p, inside, n) % MOTION_STEP_MS) - MOTION_STEP_MS) < 1e-6, true);
+  assert.equal(frameMs(p, 1500, n), frameMs(p, 2000, n));
+});
+
+test('word effects settle back to as they were', () => {
+  for (const fx of ['pop', 'shake', 'bounce'] as const) {
+    const end = wordFxAt(fx, 5000);
+    assert.equal(end.sx, 1);
+    assert.equal(end.ox, 0);
+  }
+  assert.deepEqual(wordFxAt('glow', 100), wordFxAt('none', 100));
+});

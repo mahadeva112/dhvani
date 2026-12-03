@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Highlighter, Loader2, MapPin, PenLine, Plus, RotateCcw, Square, TriangleAlert, Type, Waves, X } from 'lucide-react';
 import { Select } from './Select';
+import { FontSelect } from './FontSelect';
 import {
-  CAPTION_FONTS,
   CAPTION_PRESETS,
   DEFAULT_CAPTION_STYLE,
   captionFont,
@@ -182,7 +182,7 @@ export const StylePanel: React.FC<{
 
       <Card icon={Type} title="Text" value={`${style.font} · ${weightName} · ${style.size.toFixed(1)} %`}>
         <Row label="Font">
-          <Select value={style.font} onChange={(font) => set({ font })} ariaLabel="Caption font" size="sm" className="w-[210px]" options={CAPTION_FONTS.map((f) => ({ value: f, label: f }))} />
+          <FontSelect value={style.font} onChange={(font) => set({ font })} ariaLabel="Caption font" className="w-[210px]" />
         </Row>
         <Row label="Weight">
           <Segmented

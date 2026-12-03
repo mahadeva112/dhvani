@@ -90,6 +90,8 @@ const StampField: React.FC<{ value: number; label: string; onCommit: (seconds: n
 
 /** The row's columns, shared by the header so they line up. */
 const ROW_GRID = 'grid grid-cols-[1.5rem_4.6rem_4.6rem_minmax(0,1fr)_2.6rem_2.2rem_6rem] gap-x-1.5';
+/** For a narrow page: In over Out, characters over cps, the tools floating over the row. */
+const ROW_GRID_COMPACT = 'grid grid-cols-[1.4rem_4.6rem_minmax(0,1fr)_2.5rem] gap-x-1.5';
 
 const iconButton =
   'w-6 h-6 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default';
@@ -119,6 +121,7 @@ interface CardProps {
   onRedo: () => void;
   /** Lets the list measure the row (only the rows in view are drawn). */
   rowRef?: (el: HTMLDivElement | null) => void;
+  compact?: boolean;
 }
 
 function SubtitleCard({
@@ -142,6 +145,7 @@ function SubtitleCard({
   onUndo,
   onRedo,
   rowRef,
+  compact = false,
 }: CardProps) {
   const [draft, setDraftState] = useState<string | null>(null);
   // Read on blur: a box removed by its own split must not save its old text over the split.
@@ -188,6 +192,28 @@ function SubtitleCard({
     cue.estimated && 'time estimated: split with no measured word times, so the cut is shared out by word length',
   ].filter(Boolean);
 
+  const inField = (
+    <StampField
+      value={cue.start}
+      label={`Subtitle ${n} start`}
+      onCommit={(start) => {
+        if (start >= cue.end) return false;
+        onTimes({ start });
+        return true;
+      }}
+    />
+  );
+  const outField = (
+    <StampField
+      value={cue.end}
+      label={`Subtitle ${n} end`}
+      onCommit={(end) => {
+        if (end <= cue.start) return false;
+        onTimes({ end });
+        return true;
+      }}
+    />
+  );
   // One row a subtitle, like a subtitle editor's table: # · In · Out · text · characters · cps · tools.
   return (
     <div
@@ -195,7 +221,7 @@ function SubtitleCard({
       data-start={cue.start}
       data-end={cue.end}
       onClick={() => onPick(true)}
-      className={`group ${ROW_GRID} items-start px-1.5 py-[3px] border-b border-slate-800/80 cursor-default transition-[background-color,box-shadow] duration-700 ${
+      className={`group ${compact ? `relative ${ROW_GRID_COMPACT}` : ROW_GRID} items-start px-1.5 py-[3px] border-b border-slate-800/80 cursor-default transition-[background-color,box-shadow] duration-700 ${
         fresh ? 'ring-2 ring-inset ring-indigo-400/70' : ''
       } ${active ? 'bg-indigo-500/[0.10] shadow-[inset_2px_0_0_#818cf8]' : 'hover:bg-slate-800/40'} ${text.trim() ? '' : 'opacity-50'}`}
     >
@@ -206,28 +232,17 @@ function SubtitleCard({
         {n}
         {cue.estimated && <span className="text-slate-500" aria-label="time estimated">~</span>}
       </span>
-      <span className="pt-[3px]">
-        <StampField
-          value={cue.start}
-          label={`Subtitle ${n} start`}
-          onCommit={(start) => {
-            if (start >= cue.end) return false;
-            onTimes({ start });
-            return true;
-          }}
-        />
-      </span>
-      <span className="pt-[3px]">
-        <StampField
-          value={cue.end}
-          label={`Subtitle ${n} end`}
-          onCommit={(end) => {
-            if (end <= cue.start) return false;
-            onTimes({ end });
-            return true;
-          }}
-        />
-      </span>
+      {compact ? (
+        <span className="pt-[3px] flex flex-col gap-0.5">
+          {inField}
+          {outField}
+        </span>
+      ) : (
+        <>
+          <span className="pt-[3px]">{inField}</span>
+          <span className="pt-[3px]">{outField}</span>
+        </>
+      )}
       <textarea
         ref={ta}
         aria-label={`Subtitle ${n} text`}
@@ -282,6 +297,25 @@ function SubtitleCard({
         }}
         className="w-full min-w-0 resize-none px-2 py-[3px] rounded-md bg-transparent border border-transparent hover:border-slate-700 text-[15px] leading-6 text-slate-100 whitespace-pre overflow-x-auto overflow-y-hidden [scrollbar-width:none] focus:outline-none focus:bg-slate-950 focus:border-indigo-500"
       />
+      {compact ? (
+        <span className="flex flex-col">
+          <span className="pt-1 font-mono text-[10.5px] leading-5 tabular-nums text-right" aria-label="Characters on each line">
+        {lines.map((line, j) => {
+          const chars = vlen(line.trim());
+          const over = chars > limits.maxChars || j >= limits.maxLines;
+          return (
+            <span key={j} className={`block ${over ? 'text-rose-300' : 'text-slate-500'}`}>
+              {chars}/{limits.maxChars}
+            </span>
+          );
+        })}
+      </span>
+          <span className={`text-[10.5px] leading-4 tabular-nums text-right ${cpsColour}`} title={`${stats.cps.toFixed(1)} characters a second`}>
+            {Math.round(stats.cps)} cps
+          </span>
+        </span>
+      ) : (
+        <>
       <span className="pt-1 font-mono text-[10.5px] leading-6 tabular-nums text-right" aria-label="Characters on each line">
         {lines.map((line, j) => {
           const chars = vlen(line.trim());
@@ -296,9 +330,11 @@ function SubtitleCard({
       <span className={`pt-1 text-[11px] leading-6 tabular-nums text-right ${cpsColour}`} title={`${stats.cps.toFixed(1)} characters a second`}>
         {Math.round(stats.cps)}
       </span>
+        </>
+      )}
       {/* Tools keep their place, shown on the picked row or under the mouse, so nothing moves. */}
       <span
-        className={`pt-[3px] flex items-center transition-opacity ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}
+        className={`${compact ? 'absolute right-1 bottom-0.5 z-10 rounded-md bg-[#14151a] border border-slate-700/80 shadow-lg shadow-black/50 px-0.5' : 'pt-[3px]'} flex items-center transition-opacity ${active && !compact ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -373,9 +409,11 @@ export interface SubtitleEditorProps {
   onUndo: () => void;
   onRedo: () => void;
   listRef: React.Ref<HTMLDivElement>;
+  /** A narrow page: In over Out, characters over cps, the tools over the row. */
+  compact?: boolean;
 }
 
-export function SubtitleEditor({ cues, maxChars, maxLines, maxCps, language = '', words, activeRow, onPick, onChange, onUndo, onRedo, listRef }: SubtitleEditorProps) {
+export function SubtitleEditor({ cues, maxChars, maxLines, maxCps, language = '', words, activeRow, onPick, onChange, onUndo, onRedo, listRef, compact = false }: SubtitleEditorProps) {
   const [filter, setFilter] = useState<Filter>('all');
   const [notice, setNotice] = useState<string | null>(null);
   const [focusAt, setFocusAt] = useState<number | null>(null);
@@ -558,13 +596,19 @@ export function SubtitleEditor({ cues, maxChars, maxLines, maxCps, language = ''
           <p className="p-6 text-center text-xs text-slate-500">No subtitles match.</p>
         ) : (
           <>
-          <div className={`${ROW_GRID} sticky top-0 z-10 items-center px-1.5 py-0.5 border-b border-slate-800 bg-slate-950/95 text-[10px] uppercase tracking-wide text-slate-500`}>
+          <div className={`${compact ? ROW_GRID_COMPACT : ROW_GRID} sticky top-0 z-10 items-center px-1.5 py-0.5 border-b border-slate-800 bg-slate-950/95 text-[10px] uppercase tracking-wide text-slate-500`}>
             <span aria-hidden="true">#</span>
-            <span className="px-1" aria-hidden="true">In</span>
-            <span className="px-1" aria-hidden="true">Out</span>
+            {compact ? (
+              <span className="px-1" aria-hidden="true">In · Out</span>
+            ) : (
+              <>
+                <span className="px-1" aria-hidden="true">In</span>
+                <span className="px-1" aria-hidden="true">Out</span>
+              </>
+            )}
             <span className="px-2" aria-hidden="true">Text</span>
-            <span className="text-right" aria-hidden="true">Chars</span>
-            <span className="text-right" aria-hidden="true">cps</span>
+            {!compact && <span className="text-right" aria-hidden="true">Chars</span>}
+            {!compact && <span className="text-right" aria-hidden="true">cps</span>}
             {/* The keys, out of the way until asked for */}
             <span ref={helpRef} className="relative flex justify-end normal-case tracking-normal">
               <button
@@ -648,6 +692,7 @@ export function SubtitleEditor({ cues, maxChars, maxLines, maxCps, language = ''
               }}
               onUndo={onUndo}
               onRedo={onRedo}
+              compact={compact}
             />
             </React.Fragment>
           ))}

@@ -41,6 +41,7 @@ import type { ReviewClock } from './ReviewVideoPanel';
 import { VideoInsertFilmStrip } from './VideoInsertFilmStrip';
 import { ToolButton, type ExtraLane, type LaneClock } from './SyncEditTimeline';
 import { useLiveFrame } from './useLiveTime';
+import { createFollowState, followClock, seekLanded } from '../services/videoFollow';
 
 const readDuration = (file: File, signal: AbortSignal) =>
   new Promise<number>((resolve) => {
@@ -1157,7 +1158,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
-  const lastSeek = useRef(0);
+  const followState = useRef(createFollowState());
   const follow = (t: number) => {
     const b = box.current;
     const v = video.current;
@@ -1176,11 +1177,9 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     const playing = clock.isPlaying && inside && !layer.freeze && raw < duration - 0.05;
     if (playing && v.paused) v.play().catch(() => {});
     if (!playing && !v.paused) v.pause();
-    const tolerance = playing ? 0.2 : 1 / 60;
-    if (Math.abs(v.currentTime - target) <= tolerance) return;
-    if (playing && performance.now() - lastSeek.current < 500) return;
-    lastSeek.current = performance.now();
-    v.currentTime = target;
+    // Small drift: a touch faster or slower, as an editor's viewer does; a seek only for a jump.
+    const base = Math.min(16, Math.max(0.0625, clock.playbackRate * layer.speed));
+    followClock(v, target, playing, base, followState.current, performance.now(), duration > 0 ? duration - 0.04 : Number.POSITIVE_INFINITY);
   };
   useLiveFrame(clock.currentTime, clock.isPlaying, clock.getLiveTime, follow);
   // A change of fades, opacity or timing while paused shows at once.
@@ -1206,7 +1205,10 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
           if (v.videoWidth) setSize({ w: v.videoWidth, h: v.videoHeight });
           follow(clock.getLiveTime?.() ?? clock.currentTime);
         }}
-        onSeeked={() => follow(clock.getLiveTime?.() ?? clock.currentTime)}
+        onSeeked={() => {
+          seekLanded(followState.current);
+          follow(clock.getLiveTime?.() ?? clock.currentTime);
+        }}
         className="block max-w-none"
         style={{
           width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',

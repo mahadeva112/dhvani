@@ -535,6 +535,10 @@ export interface EditedSubtitle {
   auto?: string;
   /** Its time came from a split with no measured words, shared out by word length. */
   estimated?: boolean;
+  /** Its own MotionCaption animation (Video edit's Motion page), over the one for all. */
+  motion?: string;
+  /** Its words' own looks, by word index (Video edit's Words). */
+  words?: Record<string, import('./services/captionStyle').CaptionWordLook>;
 }
 
 export interface SubtitleEdit {

@@ -1,5 +1,5 @@
 import { DhvaniApiError, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithProgress } from './apiClient';
-import { captionFont, drawCaption, type CaptionStyle } from './captionStyle';
+import { captionFont, drawCaption, type CaptionCue, type CaptionStyle } from './captionStyle';
 import { insertLayers, isMoved, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
 import { overlayRun, type ExportQuality } from './videoExportPlan';
 import { drawTextItem, type TextItem } from './textOverlay';
@@ -115,7 +115,7 @@ export const exportVideoMp4 = async ({
   looks?: VideoLook[];
   /** V1 Transform: the main video zoomed, moved and turned in the frame. */
   transform?: ClipTransform | null;
-  captions: { start: number; end: number; text: string }[];
+  captions: CaptionCue[];
   words: SaidWord[];
   style: CaptionStyle;
   burn: boolean;
@@ -180,7 +180,7 @@ export const exportVideoMp4 = async ({
           // Behind the person first (T2, cut round them in this very frame), then the captions, then T1.
           const behind = frame.texts.flatMap((shown) => {
             const item = textById.get(shown.id);
-            return item?.behind ? [{ item, motion: { inShare: shown.inShare, outShare: shown.outShare, loopPhase: shown.loopPhase } }] : [];
+            return item?.behind ? [{ item, motion: { inShare: shown.inShare, outShare: shown.outShare, loopPhase: shown.loopPhase, ms: shown.ms } }] : [];
           });
           if (behind.length > 0) {
             const v = cutter?.video;
@@ -193,10 +193,10 @@ export const exportVideoMp4 = async ({
             );
             drawBehindTexts(ctx, behind, mask, place);
           }
-          if (frame.caption) drawCaption(ctx, frame.caption.text, style, canvas.width, canvas.height, frame.caption.saying, { inShare: frame.caption.inShare, outShare: frame.caption.outShare });
+          if (frame.caption) drawCaption(ctx, frame.caption.text, style, canvas.width, canvas.height, frame.caption.saying, { inShare: frame.caption.inShare, outShare: frame.caption.outShare }, frame.caption.anim ?? null);
           for (const shown of frame.texts) {
             const item = textById.get(shown.id);
-            if (item && !item.behind) drawTextItem(ctx, item, canvas.width, canvas.height, { inShare: shown.inShare, outShare: shown.outShare, loopPhase: shown.loopPhase });
+            if (item && !item.behind) drawTextItem(ctx, item, canvas.width, canvas.height, { inShare: shown.inShare, outShare: shown.outShare, loopPhase: shown.loopPhase, ms: shown.ms });
           }
           canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('A caption picture could not be made.'))), 'image/png');
         });

@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Motion UI Mocks</title>
+<style>
+  :root {
+    --bg: #0b0c10; --win: #101116; --panel: #15161b; --card: #1a1b22; --edge: #26272f; --edge2: #33343d;
+    --text: #e6e7ec; --dim: #9a9cab; --faint: #646675; --violet: #8b5cf6; --violet-soft: rgba(139,92,246,.16); --violet-text: #ddd6fe;
+    --amber: #fbbf24; --green: #34d399;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 "Segoe UI", "Nirmala UI", system-ui, sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: default; padding: 0; }
+  .page { max-width: 1340px; margin: 0 auto; padding: 28px 16px 80px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .lead { color: var(--dim); margin: 0 0 16px; max-width: 1000px; }
+  table.feat { width: 100%; max-width: 1280px; border-collapse: collapse; font-size: 12.5px; background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; overflow: hidden; }
+  table.feat td, table.feat th { border-bottom: 1px solid var(--edge); padding: 7px 10px; text-align: left; vertical-align: top; }
+  table.feat th { color: var(--faint); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .yes { color: var(--green); } .no { color: #fb7185; } .part { color: var(--amber); }
+  .tabs { display: flex; gap: 8px; margin: 26px 0 10px; flex-wrap: wrap; }
+  .tabs button { padding: 8px 14px; border-radius: 10px; border: 1px solid var(--edge); background: var(--panel); color: var(--dim); font-weight: 600; }
+  .tabs button.on { background: var(--violet-soft); border-color: rgba(139,92,246,.55); color: var(--violet-text); }
+  .tabs button small { font-weight: 400; color: var(--faint); margin-left: 6px; }
+  .mock { display: none; } .mock.on { display: block; }
+  .scroller { overflow-x: auto; padding-bottom: 6px; }
+  .notes { margin: 12px 0 0; padding: 12px 16px 12px 30px; background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; color: #c9cad3; max-width: 1280px; }
+  .notes li { margin: 3px 0; } .notes b { color: var(--text); }
+  svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  svg.s { width: 14px; height: 14px; }
+
+  /* window */
+  .win { width: 1280px; height: 780px; background: var(--win); border: 1px solid var(--edge2); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+  .topbar { height: 46px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--edge); }
+  .logo { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg,#7c3aed,#4f46e5); }
+  .sp { flex: 1; }
+  .fmt { height: 26px; padding: 0 9px; border-radius: 7px; background: #1b1c23; border: 1px solid var(--edge); color: var(--dim); font: 11.5px Consolas, monospace; display: inline-flex; align-items: center; }
+  .body { flex: 1; min-height: 0; display: flex; }
+  .rail { width: 56px; flex: none; border-right: 1px solid var(--edge); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 0; }
+  .rail button { position: relative; width: 42px; height: 40px; border-radius: 10px; display: grid; place-items: center; color: #9499a8; }
+  .rail button.on { background: var(--violet-soft); color: var(--violet-text); }
+  .rail button.on::before { content: ""; position: absolute; left: -7px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: #a78bfa; }
+  .rail button .new { position: absolute; top: 4px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+  .left { width: 400px; flex: none; border-right: 1px solid var(--edge); display: flex; flex-direction: column; min-height: 0; padding: 12px; gap: 10px; }
+  .ptitle { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+  .ptitle small { color: var(--faint); font-weight: 400; font-size: 11.5px; }
+  .centre { flex: 1; min-width: 0; padding: 10px; display: flex; flex-direction: column; }
+  .right { width: 310px; flex: none; border-left: 1px solid var(--edge); padding: 12px; overflow-y: auto; }
+  .tl { height: 168px; flex: none; border-top: 1px solid var(--edge); display: flex; flex-direction: column; }
+
+  /* bits */
+  .search { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 9px; background: #0f1014; border: 1px solid var(--edge); color: var(--faint); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button { height: 26px; padding: 0 10px; border-radius: 99px; border: 1px solid var(--edge); color: var(--dim); font-size: 12px; }
+  .chips button b { font-weight: 400; color: var(--faint); margin-left: 4px; }
+  .chips button.on { background: var(--violet-soft); border-color: rgba(139,92,246,.5); color: var(--violet-text); }
+  .chips button.on b { color: #c4b5fd; }
+  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: #0f1014; border: 1px solid var(--edge); }
+  .seg button { flex: 1; height: 28px; border-radius: 7px; color: var(--dim); font-weight: 600; font-size: 12px; white-space: nowrap; padding: 0 6px; }
+  .seg button.on { background: #2b2c36; color: #fff; }
+  .seg button small { font-weight: 400; color: var(--faint); margin-left: 3px; }
+  .lbl { font-size: 10.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .07em; display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .lbl i { flex: 1; height: 1px; background: var(--edge); }
+  .card { background: var(--card); border: 1px solid var(--edge); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+  .card h4 { margin: 0 0 8px; font-size: 12.5px; display: flex; align-items: center; gap: 8px; }
+  .card h4 .val { margin-left: auto; color: var(--faint); font-weight: 400; font-size: 11.5px; }
+  .card h4 .on { font-size: 10px; background: var(--green); color: #052e1f; border-radius: 4px; padding: 0 5px; }
+  .row { display: flex; align-items: center; gap: 10px; margin-top: 9px; color: var(--dim); font-size: 12px; }
+  .row .k { width: 70px; flex: none; }
+  .rng { flex: 1; height: 4px; border-radius: 2px; background: #2b2c36; position: relative; }
+  .rng::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--w, 40%); border-radius: 2px; background: var(--violet); }
+  .rng::after { content: ""; position: absolute; top: 50%; left: var(--w, 40%); width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: #fff; }
+  .num { font: 11.5px Consolas, monospace; color: #fff; min-width: 44px; text-align: right; background: #0f1014; border: 1px solid var(--edge); border-radius: 6px; padding: 2px 6px; }
+  .sel { height: 30px; flex: 1; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; background: #0f1014; border: 1px solid var(--edge); border-radius: 8px; color: #e5e7eb; font-size: 12px; }
+  .btn { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--edge2); background: #1f2028; color: #e5e7eb; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+  .btn.pri { background: var(--violet); border-color: var(--violet); color: #fff; }
+  .note { font-size: 11.5px; color: var(--faint); margin-top: 8px; }
+  .sw { display: flex; gap: 6px; }
+  .sw span { width: 20px; height: 20px; border-radius: 6px; border: 1px solid rgba(255,255,255,.15); }
+  .sw span.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px #fff; }
+  .tg { margin-left: auto; width: 32px; height: 18px; border-radius: 99px; background: #2b2c36; position: relative; flex: none; }
+  .tg::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #9a9cab; }
+  .tg.on { background: var(--violet); } .tg.on::after { left: 16px; background: #fff; }
+  .itabs { display: flex; border-bottom: 1px solid var(--edge); margin: -2px -12px 10px; padding: 0 8px; }
+  .itabs button { height: 34px; padding: 0 9px; color: var(--dim); font-size: 12px; font-weight: 600; border-bottom: 2px solid transparent; }
+  .itabs button.on { color: #fff; border-color: #a78bfa; }
+
+  /* animation tiles */
+  .grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; grid-auto-rows: max-content; padding-right: 2px; }
+  .grid.three { grid-template-columns: repeat(3, 1fr); }
+  .at { border-radius: 10px; border: 1px solid var(--edge); background: radial-gradient(120% 90% at 50% 0%, #2a2c33, #15161a 70%); overflow: hidden; position: relative; text-align: left; }
+  .at.on { border-color: #a78bfa; box-shadow: 0 0 0 1px #a78bfa; }
+  .at .stage { aspect-ratio: 16/9; display: grid; place-items: center; overflow: hidden; }
+  .at .nm { display: flex; align-items: baseline; gap: 6px; padding: 5px 8px 6px; font-size: 11.5px; color: #d5d7e0; }
+  .at .nm em { font-style: normal; color: var(--faint); font-size: 10.5px; margin-left: auto; }
+  .at .used { position: absolute; top: 6px; right: 6px; font-size: 9.5px; background: var(--violet); padding: 0 5px; border-radius: 4px; color: #fff; }
+  .w { font-weight: 800; font-size: 19px; color: #fff; white-space: nowrap; display: inline-block; }
+  .w span { display: inline-block; }
+  .strip { display: flex; gap: 8px; overflow-x: auto; padding: 8px 10px; flex: none; }
+  .tl > * { flex: none; }
+  .strip .at { width: 148px; flex: none; }
+
+  /* picture */
+  .pic { position: relative; flex: 1; min-height: 0; border-radius: 12px; overflow: hidden; background: #050507 url(mock-assets/review-video-demo.webp) center / cover; }
+  .pic .cap { position: absolute; left: 0; right: 0; bottom: 9%; text-align: center; color: #fff; font-weight: 800; font-size: 26px; text-shadow: 0 2px 10px rgba(0,0,0,.8); white-space: nowrap; }
+  .pic .cap .hl { color: var(--amber); display: inline-block; transform: scale(1.15); }
+  .pic .cap .own { color: #f472b6; display: inline-block; }
+  .pic .safe { position: absolute; inset: 0; pointer-events: none; }
+  .pic .fchips { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
+  .fchip { height: 28px; padding: 0 9px; border-radius: 8px; background: rgba(16,17,22,.8); border: 1px solid rgba(255,255,255,.08); display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #d5d7e0; }
+  .fchip.on { color: #fde68a; }
+  .transport { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 8px 0 0; color: var(--dim); font: 12px Consolas, monospace; }
+  .playb { width: 32px; height: 32px; border-radius: 9px; background: #fff; color: #111; display: grid; place-items: center; }
+
+  /* timeline */
+  .tlbar { height: 38px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--edge); font-size: 12px; color: var(--dim); }
+  .trk { display: flex; height: 34px; }
+  .trk.tall { height: 44px; }
+  .th { width: 130px; flex: none; display: flex; align-items: center; gap: 6px; padding-left: 10px; border-right: 1px solid var(--edge); font-size: 11.5px; color: var(--dim); }
+  .th b { font: 600 10.5px Consolas, monospace; color: var(--faint); width: 26px; }
+  .lane { flex: 1; position: relative; border-bottom: 1px solid #1a1b21; }
+  .clip { position: absolute; top: 4px; bottom: 4px; border-radius: 7px; padding: 0 7px; font-size: 11px; display: flex; flex-direction: column; justify-content: center; overflow: hidden; white-space: nowrap; }
+  .clip small { font-size: 9.5px; color: #93c5fd; opacity: .9; }
+  .clip.sel { box-shadow: inset 0 0 0 2px #fff; }
+  .k-cap { background: #10283b; border: 1px solid #38bdf8aa; color: #e0f2fe; }
+  .k-vid { background: #2c2560; border: 1px solid #7c6cf0; }
+  .k-text { background: #3b1450; border: 1px solid #d946efaa; color: #fae8ff; }
+  .ph { position: absolute; top: 0; bottom: 0; width: 2px; background: #ef4444; left: 26%; }
+
+  /* word chips */
+  .words { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-radius: 10px; background: #0f1014; border: 1px solid var(--edge); }
+  .words button { height: 30px; padding: 0 10px; border-radius: 8px; background: #1f2028; border: 1px solid var(--edge2); font-size: 14px; font-weight: 600; color: #fff; }
+  .words button.on { border-color: #f472b6; box-shadow: 0 0 0 1px #f472b6; color: #f9a8d4; }
+  .words button.auto { color: var(--amber); }
+  .caprow { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--edge); background: var(--card); margin-bottom: 6px; font-size: 13px; }
+  .caprow .tc { font: 11px Consolas, monospace; color: var(--faint); width: 64px; flex: none; }
+  .caprow .an { margin-left: auto; font-size: 10.5px; color: #c4b5fd; background: var(--violet-soft); border-radius: 5px; padding: 1px 6px; white-space: nowrap; }
+  .caprow.on { border-color: rgba(139,92,246,.55); background: #1d1a2c; }
+
+  /* motion keyframes: in 0–30 %, hold, out 88–100 % */
+  @keyframes k-fade { 0% { opacity: 0 } 25% { opacity: 1 } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-pop { 0% { transform: scale(.2); opacity: 0 } 18% { transform: scale(1.18); opacity: 1 } 28% { transform: scale(1) } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-rise { 0% { transform: translateY(26px); opacity: 0 } 28% { transform: none; opacity: 1 } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-punch { 0% { transform: scale(2.6); opacity: 0; filter: blur(6px) } 20% { transform: scale(1); opacity: 1; filter: none } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-slam { 0% { transform: scale(3.2); opacity: 0 } 12% { transform: scale(.92); opacity: 1 } 20% { transform: scale(1) } 22% { transform: translate(2px,-2px) } 24% { transform: translate(-2px,2px) } 26% { transform: none } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-rack { 0% { filter: blur(10px); transform: scale(1.12); opacity: .3 } 32% { filter: none; transform: none; opacity: 1 } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-push { 0% { transform: scale(.9); opacity: 0 } 15% { opacity: 1 } 88% { transform: scale(1.08); opacity: 1 } 100% { opacity: 0; transform: scale(1.1) } }
+  @keyframes k-tilt { 0% { transform: rotate(-14deg) translateY(10px); opacity: 0 } 26% { transform: rotate(2deg); opacity: 1 } 34% { transform: none } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-blurrise { 0% { filter: blur(8px); transform: translateY(18px); opacity: 0 } 30% { filter: none; transform: none; opacity: 1 } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-wide { 0% { letter-spacing: .9em; opacity: 0 } 36% { letter-spacing: 0; opacity: 1 } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-dream { 0% { filter: blur(12px); opacity: 0; transform: scale(1.2) } 40% { filter: blur(0); opacity: 1; transform: none } 88% { opacity: 1 } 100% { opacity: 0; filter: blur(6px) } }
+  @keyframes k-bounce { 0% { transform: translateY(-40px); opacity: 0 } 14% { transform: translateY(0); opacity: 1 } 20% { transform: translateY(-12px) } 26% { transform: none } 30% { transform: translateY(-4px) } 33% { transform: none } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-flash { 0%, 6% { opacity: 0 } 8%, 14% { opacity: 1 } 16%, 20% { opacity: 0 } 22%, 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-stamp { 0% { transform: scale(2.2) rotate(-12deg); opacity: 0 } 16% { transform: scale(.95) rotate(0); opacity: 1 } 22% { transform: none } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-swipe { 0% { clip-path: inset(0 100% 0 0) } 28% { clip-path: inset(0 0 0 0) } 88% { clip-path: inset(0 0 0 0); opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-swing { 0% { transform: rotate(-20deg); transform-origin: left bottom; opacity: 0 } 32% { transform: none; opacity: 1 } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-drift { 0% { transform: translateX(-30px); opacity: 0 } 36% { transform: none; opacity: 1 } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-mask { 0% { clip-path: inset(100% 0 0 0); transform: translateY(12px) } 30% { clip-path: inset(0 0 0 0); transform: none } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes k-pulse { 0%, 100% { transform: scale(1) } 50% { transform: scale(1.1) } }
+  @keyframes k-float { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-7px) } }
+  @keyframes k-glow { 0%, 100% { text-shadow: 0 0 0 rgba(167,139,250,0) } 50% { text-shadow: 0 0 16px #a78bfa, 0 0 4px #fff } }
+  @keyframes k-shake { 0%, 100% { transform: none } 20% { transform: translateX(-3px) rotate(-2deg) } 40% { transform: translateX(3px) rotate(2deg) } 60% { transform: translateX(-2px) } 80% { transform: translateX(2px) } }
+  /* letter by letter (each letter gets a delay) */
+  @keyframes l-type { 0%, 2% { opacity: 0 } 3% { opacity: 1 } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes l-cascade { 0% { transform: translateY(-22px); opacity: 0 } 10% { transform: none; opacity: 1 } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes l-drop { 0% { transform: translateY(-30px); opacity: 0 } 8% { transform: translateY(3px); opacity: 1 } 12% { transform: none } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes l-rise { 0% { transform: translateY(18px); opacity: 0 } 10% { transform: none; opacity: 1 } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes l-zoom { 0% { transform: scale(0); opacity: 0 } 8% { transform: scale(1.3); opacity: 1 } 12% { transform: none } 88% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes l-wave { 0%, 100% { transform: none } 25% { transform: translateY(-8px) } 50% { transform: none } }
+  @keyframes l-track { 0% { margin: 0 .35em; opacity: 0 } 34% { margin: 0; opacity: 1 } 88% { opacity: 1 } 100% { opacity: 0 } }
+  .play-all .w, .play-all .w span { animation-play-state: running; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>MotionCaption-এর ডিজাইন আর অ্যানিমেশন, Dhvani-র Video edit-এ</h1>
+  <p class="lead">তিনটে উপায় দেখাচ্ছি। টাইলগুলো সত্যি নড়ছে (এখানে CSS দিয়ে; বানানোর সময় Dhvani-র canvas-এ আঁকা হবে, তাই MP4-এ হুবহু একই)। নমুনার লেখা তোমার ক্যাপশন থেকে নেওয়া: "नमस्ते"। যুক্তাক্ষর ভাঙে না।</p>
+
+  <table class="feat">
+    <tr><th>MotionCaption থেকে</th><th>Dhvani-তে এখন</th><th>এই mock-এ</th></tr>
+    <tr><td>147 animations (Cinematic 42 · Letters 25 · Social 25 · Elegant 20 · Basic 20 · Continuous 15)</td><td class="part">Text-এ 26 In / 9 Out / 9 Loop; ক্যাপশনে কিছু নেই</td><td>A, B, C — Text আর ক্যাপশন দুটোতেই</td></tr>
+    <tr><td>Apply to: All / Selected / This caption</td><td class="no">নেই</td><td>A, B, C</td></tr>
+    <tr><td>Smart Auto (mood ধরে প্রতি ক্যাপশনে মানানসই অ্যানিমেশন) + Pattern (পালা করে)</td><td class="no">নেই</td><td>A (ডানে), B (Motion ট্যাব), C (টাইমলাইনের বোতাম)</td></tr>
+    <tr><td>Word chips: একটা শব্দে ক্লিক → শুধু তার রং/সাইজ/এফেক্ট</td><td class="no">নেই</td><td>B</td></tr>
+    <tr><td>Highlight automatically: Last · Longest · Numbers · Karaoke</td><td class="part">ক্যাপশনে শুধু word timing-এর highlight</td><td>B</td></tr>
+    <tr><td>Safe area: Reels · Shorts · TikTok</td><td class="no">নেই</td><td>A, B, C (ছবির উপরে চিপ)</td></tr>
+    <tr><td>টাইমলাইনের ক্যাপশন ক্লিপে অ্যানিমেশনের নাম</td><td class="no">নেই</td><td>A, C</td></tr>
+    <tr><td>Send to Resolve, .drb, Lua bridge</td><td class="yes">Dhvani-র নিজের DaVinci export আছে</td><td>আনব না</td></tr>
+  </table>
+
+  <div class="tabs" id="tabs">
+    <button class="on" data-m="a">Mock A <small>নতুন Motion পেজ</small></button>
+    <button data-m="b">Mock B <small>ডানে ট্যাব + Words</small></button>
+    <button data-m="c">Mock C <small>টাইমলাইনের নিচে Motion strip</small></button>
+  </div>
+
+  <!-- ===================== MOCK A ===================== -->
+  <section class="mock on" id="m-a">
+    <div class="scroller"><div class="win">
+      <div class="topbar"><div class="logo"></div><b>Video edit</b><span class="fmt">548p</span><span class="sp"></span><span class="fmt">0:29</span></div>
+      <div class="body">
+        <div class="rail" data-rail="motion"></div>
+        <div class="left">
+          <div class="ptitle"><svg class="i"><use href="#i-motion"/></svg>Motion <small>147 animations · click to use</small></div>
+          <div class="search"><svg class="i s"><use href="#i-search"/></svg>Find an animation</div>
+          <div class="chips" data-groups></div>
+          <div class="seg"><button class="on">All captions <small>12</small></button><button>Picked <small>3</small></button><button>This one</button><button>Text</button></div>
+          <div class="grid" data-tiles="18" data-cols="2"></div>
+        </div>
+        <div class="centre">
+          <div class="pic"><div class="fchips"><span class="fchip on"><svg class="i s"><use href="#i-phone"/></svg>Reels safe area</span></div><div class="safe" data-safe></div><div class="cap" data-anim="slam">नमस्ते, मैं प्रिया हूँ</div></div>
+          <div class="transport"><span>00:00:01:07</span><span class="playb"><svg class="i s"><use href="#i-play"/></svg></span><span>00:00:29:00</span></div>
+        </div>
+        <div class="right">
+          <div class="card"><h4>Animation <span class="val">all 12 captions</span></h4>
+            <div class="row"><span class="k">In</span><span class="sel">Trailer slam <svg class="i s"><use href="#i-down"/></svg></span></div>
+            <div class="row"><span class="k">Out</span><span class="sel">As the animation <svg class="i s"><use href="#i-down"/></svg></span></div>
+            <div class="row"><span class="k">Speed</span><span class="rng" style="--w:50%"></span><span class="num">1.0×</span></div>
+          </div>
+          <div class="card"><h4>Smart Auto <span class="val">all 12</span></h4>
+            <div class="seg"><button>Calm</button><button class="on">Cinematic</button><button>Social</button><button>Bold</button></div>
+            <div class="note">Every caption gets one that suits it: the first line hooks, short lines hit hard, long lines come in gently. Never the same twice in a row.</div>
+            <div class="row"><button class="btn pri">Turn on for all 12</button></div>
+          </div>
+          <div class="card"><h4>Take turns <span class="val">pattern</span></h4>
+            <div class="note" style="margin-top:0">Pick 2–5 tiles with Ctrl, then they take turns over the captions.</div>
+            <div class="row"><span class="k">Order</span><div class="seg" style="flex:1"><button class="on">In order</button><button>Random</button></div></div>
+          </div>
+          <div class="card"><h4>Word effect <span class="val">picked word</span></h4>
+            <div class="chips"><button class="on">None</button><button>Pop</button><button>Shake</button><button>Glow</button><button>Bounce</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="tl" data-tl="names"></div>
+    </div></div>
+    <ul class="notes">
+      <li><b>রেলে নতুন পেজ "Motion"</b> (Text আর Titles-এর মাঝে)। বাঁদিকে 400px-এ লাইব্রেরি, দলের চিপে সংখ্যা, Recent।</li>
+      <li><b>Apply to</b>: All captions · Picked · This one · Text (বাছা টেক্সটে)। একটা টাইলে ক্লিক = সেখানে বসে যায়; হোভারে টাইল নিজের লেখায় চলে।</li>
+      <li>ডানে: In/Out/Speed, <b>Smart Auto</b>, <b>Take turns</b>, শব্দের এফেক্ট। টাইমলাইনের ক্যাপশন ক্লিপে নিচে অ্যানিমেশনের নাম।</li>
+      <li>ছবির উপরে <b>Safe area</b> চিপ: Reels / Shorts / TikTok-এর বোতাম কোথায় পড়বে দেখায় (শুধু প্রিভিউতে)।</li>
+    </ul>
+  </section>
+
+  <!-- ===================== MOCK B ===================== -->
+  <section class="mock" id="m-b">
+    <div class="scroller"><div class="win">
+      <div class="topbar"><div class="logo"></div><b>Video edit</b><span class="fmt">548p</span><span class="sp"></span><span class="fmt">0:29</span></div>
+      <div class="body">
+        <div class="rail" data-rail="captions"></div>
+        <div class="left">
+          <div class="ptitle"><svg class="i"><use href="#i-cc"/></svg>Captions <small>12 · click one to style it</small></div>
+          <div class="caprow"><span class="tc">0:00.10</span>नमस्ते, मैं प्रिया हूँ<span class="an">Trailer slam</span></div>
+          <div class="caprow on"><span class="tc">0:02.04</span>आज हम बात करेंगे <span class="an">Blur rise</span></div>
+          <div class="caprow"><span class="tc">0:04.40</span>आवाज़ के बारे में<span class="an">Letter rise</span></div>
+          <div class="caprow"><span class="tc">0:06.80</span>सिर्फ़ 5 मिनट में<span class="an">Pop</span></div>
+          <div class="caprow"><span class="tc">0:09.12</span>तो चलिए शुरू करते हैं<span class="an">Rack focus</span></div>
+          <div class="caprow"><span class="tc">0:11.60</span>पहली बात सबसे ज़रूरी है<span class="an">Slow push</span></div>
+          <div class="note">The tag on each line is its animation; Smart Auto picked these.</div>
+        </div>
+        <div class="centre">
+          <div class="pic"><div class="fchips"><span class="fchip"><svg class="i s"><use href="#i-phone"/></svg>Safe area: Off</span></div><div class="cap" data-anim="blurrise">आज हम <span class="own">बात</span> <span class="hl">करेंगे</span></div></div>
+          <div class="transport"><span>00:00:02:10</span><span class="playb"><svg class="i s"><use href="#i-play"/></svg></span><span>00:00:29:00</span></div>
+        </div>
+        <div class="right">
+          <div class="itabs"><button>Caption</button><button>Look</button><button>Position</button><button class="on">Words</button><button>Motion</button></div>
+          <div class="lbl">Click a word <i></i></div>
+          <div class="words" style="margin-top:8px"><button>आज</button><button>हम</button><button class="on">बात</button><button class="auto">करेंगे</button></div>
+          <div class="card" style="margin-top:10px"><h4>"बात" only <span class="val">this caption</span></h4>
+            <div class="row"><span class="k">Colour</span><div class="sw"><span style="background:#fff"></span><span style="background:#fde047"></span><span class="on" style="background:#f472b6"></span><span style="background:#38bdf8"></span><span style="background:#4ade80"></span></div></div>
+            <div class="row"><span class="k">Size</span><span class="rng" style="--w:30%"></span><span class="num">1.10×</span></div>
+            <div class="row"><span class="k">Effect</span><div class="chips"><button>None</button><button class="on">Pop</button><button>Shake</button><button>Glow</button><button>Bounce</button></div></div>
+            <div class="row"><span class="k">Box</span><span class="tg"></span></div>
+          </div>
+          <div class="card"><h4>Highlight automatically <span class="val">all 12</span></h4>
+            <div class="row"><span class="k">Which</span><span class="sel">Last word <svg class="i s"><use href="#i-down"/></svg></span></div>
+            <div class="note" style="margin-top:6px">Off · Last word · Longest word · Numbers · Karaoke (each word lights up as it is said, from the dub's word timing)</div>
+            <div class="row"><span class="k">Colour</span><div class="sw"><span class="on" style="background:#fbbf24"></span><span style="background:#4ade80"></span><span style="background:#38bdf8"></span><span style="background:#f472b6"></span></div></div>
+            <div class="row"><span class="k">Size</span><span class="rng" style="--w:30%"></span><span class="num">1.15×</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="tl" data-tl="plain"></div>
+    </div></div>
+    <ul class="notes">
+      <li><b>ডানের প্যানেলে MotionCaption-এর মতো ট্যাব</b>: Caption · Look · Position · Words · Motion। ক্যাপশন বাছলে এগুলো খোলে।</li>
+      <li><b>Words</b>: ক্যাপশনের প্রতিটা শব্দ একটা চিপ। একটায় ক্লিক → শুধু সেই শব্দের রং, সাইজ, এফেক্ট (Pop/Shake/Glow/Bounce), বাক্স।</li>
+      <li><b>Highlight automatically</b>: শেষ শব্দ / সবচেয়ে লম্বা / সংখ্যা / Karaoke — সব ক্যাপশনে একবারে। হলুদ চিপটা নিয়মে আলো পাওয়া শব্দ।</li>
+      <li><b>Motion ট্যাবে</b> Mock A-র লাইব্রেরি ছোট করে (3 কলাম) + Smart Auto। আলাদা পেজ লাগে না; বাঁদিকের তালিকায় প্রতি লাইনে অ্যানিমেশনের নাম।</li>
+    </ul>
+  </section>
+
+  <!-- ===================== MOCK C ===================== -->
+  <section class="mock" id="m-c">
+    <div class="scroller"><div class="win">
+      <div class="topbar"><div class="logo"></div><b>Video edit</b><span class="fmt">548p</span><span class="sp"></span><span class="fmt">0:29</span></div>
+      <div class="body">
+        <div class="rail" data-rail="captions"></div>
+        <div class="left">
+          <div class="ptitle"><svg class="i"><use href="#i-cc"/></svg>Captions <small>12</small></div>
+          <div class="caprow on"><span class="tc">0:00.10</span>नमस्ते, मैं प्रिया हूँ</div>
+          <div class="caprow"><span class="tc">0:02.04</span>आज हम बात करेंगे</div>
+          <div class="caprow"><span class="tc">0:04.40</span>आवाज़ के बारे में</div>
+          <div class="caprow"><span class="tc">0:06.80</span>सिर्फ़ 5 मिनट में</div>
+          <div class="note">The page stays as it is now.</div>
+        </div>
+        <div class="centre">
+          <div class="pic"><div class="fchips"><span class="fchip on"><svg class="i s"><use href="#i-phone"/></svg>Shorts safe area</span></div><div class="safe" data-safe></div><div class="cap" data-anim="pop">नमस्ते, मैं प्रिया हूँ</div></div>
+          <div class="transport"><span>00:00:01:07</span><span class="playb"><svg class="i s"><use href="#i-play"/></svg></span><span>00:00:29:00</span></div>
+        </div>
+        <div class="right">
+          <div class="card"><h4>Caption 1 <span class="val">0:00.10 – 0:02.04</span></h4>
+            <div class="row"><span class="k">Animation</span><span class="sel">Pop <svg class="i s"><use href="#i-down"/></svg></span></div>
+            <div class="row"><span class="k">Speed</span><span class="rng" style="--w:50%"></span><span class="num">1.0×</span></div>
+            <div class="note">Pick from the strip under the timeline, or Smart Auto in the timeline bar.</div>
+          </div>
+        </div>
+      </div>
+      <div class="tl" style="height:300px">
+        <div class="tlbar"><b style="color:#fff">Timeline</b><span class="sp"></span><button class="btn"><svg class="i s"><use href="#i-shuffle"/></svg>Smart Auto: Cinematic</button><button class="btn pri"><svg class="i s"><use href="#i-motion"/></svg>Motion strip</button></div>
+        <div class="chips" style="padding:6px 10px 0" data-groups></div>
+        <div class="strip" data-strip="12"></div>
+        <div data-tl="names" data-notbar></div>
+      </div>
+    </div></div>
+    <ul class="notes">
+      <li><b>সবচেয়ে কম বদল</b>: নতুন পেজ বা ট্যাব নেই। টাইমলাইনের উপরে <b>Motion strip</b> খোলে-বন্ধ হয়: দলের চিপ + এক সারি নড়তে-থাকা টাইল।</li>
+      <li>টাইমলাইনে ক্যাপশন (বা টেক্সট) বেছে টাইলে ক্লিক। কয়েকটা ক্লিপ বাছলে সবগুলোয় বসে।</li>
+      <li><b>Smart Auto</b> টাইমলাইনের বারে একটা বোতাম, mood বেছে।</li>
+      <li>Word chips আর Highlight এতে নেই (পরে B থেকে নেওয়া যায়)।</li>
+    </ul>
+  </section>
+</div>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-motion" viewBox="0 0 24 24"><path d="M4 12h3M4 7h6M4 17h6"/><path d="M14 6l6 6-6 6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="currentColor"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-cc" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 10.5a2 2 0 1 0 0 3M16 10.5a2 2 0 1 0 0 3"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"/></symbol>
+  <symbol id="i-media" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></symbol>
+  <symbol id="i-t" viewBox="0 0 24 24"><path d="M5 6h14M12 6v13"/></symbol>
+  <symbol id="i-titles" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15h7M7 11h10"/></symbol>
+  <symbol id="i-look" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v16"/></symbol>
+</svg>
+
+<script>
+const seg = new Intl.Segmenter('hi', { granularity: 'grapheme' });
+const ANIMS = [
+  ['slam', 'Trailer slam', 'Cinematic'], ['blurrise', 'Blur rise', 'Cinematic'], ['rack', 'Rack focus', 'Cinematic'], ['push', 'Slow push', 'Cinematic'],
+  ['tilt', 'Tilt settle', 'Cinematic'], ['wide', 'Wide reveal', 'Cinematic'], ['dream', 'Dream blur', 'Cinematic'], ['punch', 'Punch in', 'Basic'],
+  ['fade', 'Fade', 'Basic'], ['pop', 'Pop', 'Basic'], ['rise', 'Rise', 'Basic'],
+  ['@type', 'Typewriter', 'Letters'], ['@cascade', 'Letter cascade', 'Letters'], ['@drop', 'Drop in', 'Letters'], ['@rise', 'Letter rise', 'Letters'], ['@zoom', 'Letter zoom', 'Letters'], ['@track', 'Subtle tracking', 'Letters'],
+  ['bounce', 'Bounce', 'Social'], ['flash', 'Flash', 'Social'], ['stamp', 'Stamp', 'Social'], ['swipe', 'Swipe', 'Social'],
+  ['swing', 'Soft swing', 'Elegant'], ['drift', 'Title drift', 'Elegant'], ['mask', 'Mask rise', 'Elegant'],
+  ['~pulse', 'Pulse', 'Continuous'], ['~float', 'Float', 'Continuous'], ['~glow', 'Glow', 'Continuous'], ['~shake', 'Shake', 'Continuous'], ['@wave', 'Wave', 'Continuous'],
+];
+const GROUPS = [['All', 147], ['Cinematic', 42], ['Letters', 25], ['Social', 25], ['Elegant', 20], ['Basic', 20], ['Continuous', 15], ['Recent', 4]];
+const DUR = 2.8;
+
+function animate(el, id, text) {
+  el.innerHTML = '';
+  if (id.startsWith('@')) {
+    const k = id.slice(1);
+    const letters = [...seg.segment(text)].map((s) => s.segment);
+    const step = k === 'type' ? 0.07 : k === 'wave' ? 0.08 : 0.06;
+    letters.forEach((g, n) => {
+      const s = document.createElement('span');
+      s.textContent = g === ' ' ? ' ' : g;
+      const kf = k === 'wave' ? 'l-wave' : `l-${k}`;
+      s.style.animation = `${kf} ${k === 'wave' ? 1.2 : DUR}s ${k === 'wave' ? 'ease-in-out' : 'cubic-bezier(.22,1,.36,1)'} ${n * step}s infinite both`;
+      el.appendChild(s);
+    });
+  } else {
+    el.textContent = text;
+    const loop = id.startsWith('~');
+    const k = loop ? id.slice(1) : id;
+    el.style.animation = loop ? `k-${k} ${k === 'shake' ? 0.6 : 1.6}s ease-in-out infinite` : `k-${k} ${DUR}s cubic-bezier(.22,1,.36,1) infinite both`;
+  }
+}
+
+function tile(a, on) {
+  const b = document.createElement('button');
+  b.className = 'at' + (on ? ' on' : '');
+  b.title = `Use ${a[1]}`;
+  b.innerHTML = `<div class="stage"><span class="w"></span></div><div class="nm">${a[1]}<em>${a[2]}</em></div>${on ? '<span class="used">12</span>' : ''}`;
+  animate(b.querySelector('.w'), a[0], 'नमस्ते');
+  return b;
+}
+
+document.querySelectorAll('[data-groups]').forEach((g) => {
+  GROUPS.forEach(([n, c], i) => { const b = document.createElement('button'); if (!i) b.className = 'on'; b.innerHTML = `${n}<b>${c}</b>`; g.appendChild(b); });
+});
+document.querySelectorAll('[data-tiles]').forEach((g) => ANIMS.slice(0, +g.dataset.tiles).forEach((a, i) => g.appendChild(tile(a, i === 0))));
+document.querySelectorAll('[data-strip]').forEach((g) => ANIMS.slice(0, 14).map((_, i) => ANIMS[[9, 0, 1, 2, 12, 13, 17, 19, 21, 23, 24, 8, 5, 3][i]]).forEach((a, i) => g.appendChild(tile(a, i === 0))));
+document.querySelectorAll('.pic .cap[data-anim]').forEach((c) => {
+  // the caption on the picture plays its animation; its own word spans keep their look
+  c.style.animation = `k-${c.dataset.anim} ${DUR + 0.6}s cubic-bezier(.22,1,.36,1) infinite both`;
+});
+
+// rail
+const RAIL = [['media', 'i-media'], ['captions', 'i-cc'], ['text', 'i-t'], ['motion', 'i-motion'], ['titles', 'i-titles'], ['look', 'i-look']];
+document.querySelectorAll('[data-rail]').forEach((r) => {
+  RAIL.forEach(([id, ic]) => {
+    if (id === 'motion' && r.dataset.rail !== 'motion') return;
+    const b = document.createElement('button');
+    if (id === r.dataset.rail) b.className = 'on';
+    b.title = id[0].toUpperCase() + id.slice(1);
+    b.innerHTML = `<svg class="i"><use href="#${ic}"/></svg>${id === 'motion' ? '<span class="new"></span>' : ''}`;
+    r.appendChild(b);
+  });
+});
+
+// safe area overlay (phone UI on the right and bottom)
+document.querySelectorAll('[data-safe]').forEach((s) => {
+  s.innerHTML = `<div style="position:absolute;right:2%;top:30%;bottom:18%;width:7%;border:1px dashed rgba(251,191,36,.7);border-radius:8px;background:rgba(251,191,36,.08)"></div>
+    <div style="position:absolute;left:2%;right:12%;bottom:2%;height:12%;border:1px dashed rgba(251,191,36,.7);border-radius:8px;background:rgba(251,191,36,.08)"></div>`;
+});
+
+// timeline
+const CAPS = [[2, 15, 'नमस्ते, मैं प्रिया हूँ', 'Trailer slam'], [16, 30, 'आज हम बात करेंगे', 'Blur rise'], [31, 44, 'आवाज़ के बारे में', 'Letter rise'], [45, 57, 'सिर्फ़ 5 मिनट में', 'Pop'], [58, 72, 'तो चलिए शुरू करते हैं', 'Rack focus'], [73, 88, 'पहली बात सबसे ज़रूरी है', 'Slow push']];
+document.querySelectorAll('[data-tl]').forEach((t) => {
+  const names = t.dataset.tl === 'names';
+  const bar = t.hasAttribute('data-notbar') ? '' : `<div class="tlbar"><b style="color:#fff">Timeline</b><span class="sp"></span><span>00:00:01:07</span></div>`;
+  const caps = CAPS.map((c, i) => `<div class="clip k-cap${i === 0 ? ' sel' : ''}" style="left:${c[0]}%;width:${c[1] - c[0] - 0.6}%">${c[2]}${names ? `<small>${c[3]}</small>` : ''}</div>`).join('');
+  t.insertAdjacentHTML('beforeend', `${bar}
+    <div class="trk"><div class="th"><b>V1</b>Video</div><div class="lane"><div class="clip k-vid" style="left:0;width:99%">review-video-demo.mp4</div><div class="ph"></div></div></div>
+    <div class="trk"><div class="th"><b>T1</b>Text</div><div class="lane"><div class="clip k-text" style="left:4%;width:12%">Your title${names ? '<small style="color:#f0abfc">Pop</small>' : ''}</div><div class="ph"></div></div></div>
+    <div class="trk${names ? ' tall' : ''}"><div class="th"><b>ST1</b>Captions</div><div class="lane">${caps}<div class="ph"></div></div></div>`);
+});
+
+document.getElementById('tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.mock').forEach((m) => m.classList.toggle('on', m.id === `m-${b.dataset.m}`));
+});
+</script>
+</body>
+</html>

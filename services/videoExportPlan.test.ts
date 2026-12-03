@@ -147,3 +147,12 @@ test('overlayRun: frames for a text behind the person are counted from the trim,
   assert.equal(cut.length, 5);
   assert.ok(Math.abs((cut[0].person ?? 0) - 1.06) < 1e-6);
 });
+
+test('overlayRun draws a caption with an animation a frame at a time while it moves, once while still', () => {
+  const cues = [{ start: 0, end: 4, text: 'Hello there', motion: 'fade' }];
+  const plain = overlayRun([{ start: 0, end: 4, text: 'Hello there' }], [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [], { start: 0, end: 5 }, 0);
+  const moving = overlayRun(cues, [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [], { start: 0, end: 5 }, 0);
+  assert.ok(moving.frames.length > plain.frames.length + 10, `${moving.frames.length} vs ${plain.frames.length}`);
+  assert.ok(moving.frames.some((f) => f.caption?.anim?.play));
+  assert.ok(Math.abs(sum(moving.entries) - 5) < 1e-6);
+});

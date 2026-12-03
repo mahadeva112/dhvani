@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, CaseSensitive, Clock, Copy, Layers, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves } from 'lucide-react';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented, Swatches } from './InspectorCard';
 import { Select } from './Select';
-import { CAPTION_FONTS } from '../services/captionStyle';
+import { FontSelect } from './FontSelect';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import {
   TEXT_EFFECTS,
@@ -161,11 +161,9 @@ export const TextPanel: React.FC<{
   onSeek: (t: number) => void;
   /** Plays the dub from `t`, to see a text move. */
   onPlayFrom?: (t: number) => void;
-  /** Opens the Titles page. */
-  onOpenTitles?: () => void;
   /** Only the add buttons and the list ('list'), or only the picked text's settings ('editor'); both when left out. */
   part?: 'list' | 'editor';
-}> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek, onPlayFrom, onOpenTitles, part }) => {
+}> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek, onPlayFrom, part }) => {
   const item = texts.find((t) => t.id === selectedId) ?? null;
   const [kind, setKind] = useState<MotionKind>('in');
   const [family, setFamily] = useState('All');
@@ -234,16 +232,6 @@ export const TextPanel: React.FC<{
         >
           <Plus className="w-4 h-4" /> Add text
         </button>
-        {onOpenTitles && (
-          <button
-            type="button"
-            onClick={onOpenTitles}
-            title="Ready-made titles: lower thirds, names, a big stat, subscribe"
-            className="h-9 px-3 rounded-lg border border-edge bg-[#16171b] hover:border-slate-500 text-[12.5px] text-slate-200 flex items-center gap-1.5 cursor-default"
-          >
-            <LayoutTemplate className="w-4 h-4 text-violet-300" /> Titles
-          </button>
-        )}
         <span className="text-[11px] text-slate-500">
           at the playhead <span className="font-mono text-slate-300">{clock(playhead)}</span>
         </span>
@@ -253,7 +241,7 @@ export const TextPanel: React.FC<{
         <div className="rounded-xl border border-dashed border-slate-700 p-5 text-center flex flex-col items-center gap-2">
           <Type className="w-5 h-5 text-slate-500" aria-hidden="true" />
           <span className="text-[12.5px] text-slate-300">No text yet</span>
-          <span className="text-[11.5px] text-slate-500">Titles, names and words of your own, over the picture in the preview and the MP4. Move the playhead where one should appear, then Add text.</span>
+          <span className="text-[11.5px] text-slate-500">Words of your own over the picture, in the preview and the MP4. Move the playhead where one should appear, then Add text. Ready-made lower thirds and titles are on the Titles page.</span>
         </div>
       ) : (
         <ul className="rounded-xl border border-edge bg-[#0f1013] overflow-hidden">
@@ -327,11 +315,6 @@ export const TextPanel: React.FC<{
                   Ready-made: <b className="text-white font-semibold">{titleDef.label}</b>
                 </span>
                 <span className="flex-1" />
-                {onOpenTitles && (
-                  <button type="button" onClick={onOpenTitles} className="text-[11.5px] text-violet-300 hover:text-violet-200 cursor-default shrink-0">
-                    Other titles
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => update({ title: 'none', sub: '', effect: 'plain', color: '#ffffff', accent: '#000000' })}
@@ -477,12 +460,12 @@ export const TextPanel: React.FC<{
 
           <InspectorCard icon={CaseSensitive} title="Font and colour" value={`${item.font} · ${item.bold ? 'bold' : 'regular'} · ${item.size.toFixed(1)} %`}>
             <InspectorRow label="Font">
-              <Select value={item.font} onChange={(font) => update({ font })} ariaLabel="Text font" size="sm" className="w-[210px]" options={CAPTION_FONTS.map((f) => ({ value: f, label: f }))} />
+              <FontSelect value={item.font} onChange={(font) => update({ font })} ariaLabel="Text font" className="w-[210px]" />
             </InspectorRow>
             <InspectorRow label="Bold">
               <InspectorToggle label="Bold" on={item.bold} onChange={(bold) => update({ bold })} />
             </InspectorRow>
-            <InspectorRange label="Size" value={item.size} min={2} max={24} step={0.5} shown={`${item.size.toFixed(1)} %`} onChange={(size) => update({ size })} />
+            <InspectorRange label="Size" value={item.size} min={2} max={30} step={0.5} shown={`${item.size.toFixed(1)} %`} onChange={(size) => update({ size })} />
             <InspectorRow label="Colour">
               <Swatches label="Text colour" value={item.color} colors={['#ffffff', '#fde047', '#f472b6', '#38bdf8', '#111111']} onChange={(color) => update({ color })} />
             </InspectorRow>

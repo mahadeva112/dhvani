@@ -57,6 +57,7 @@ const Bench = () => {
   const [drops, setDrops] = useState<string[]>([]);
   const [texts, setTexts] = useState<TextItem[]>([]);
   const [looks, setLooks] = useState<VideoLook[]>([]);
+  const [captionStyle, setCaptionStyle] = useState(DEFAULT_CAPTION_STYLE);
   const [mainMove, setMainMove] = useState<ClipTransform>({ zoom: 1, x: 0, y: 0, rotation: 0 });
   const [captions, setCaptions] = useState<EditedSubtitle[]>([
     { start: 0.8, end: 3.2, text: 'नमस्ते, मैं प्रिया हूँ' },
@@ -76,8 +77,8 @@ const Bench = () => {
       onCaptionsReset={() => {}}
       captionLimits={{ maxChars: 25, maxLines: 1 }}
       captionWords={[]}
-      captionStyle={DEFAULT_CAPTION_STYLE}
-      onCaptionStyleChange={() => {}}
+      captionStyle={captionStyle}
+      onCaptionStyleChange={setCaptionStyle}
       captionSaidWords={[]}
       wordTiming={{ status: 'idle', retry: () => {} }}
       onSeek={setT}

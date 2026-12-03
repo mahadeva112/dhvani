@@ -2,8 +2,15 @@
  * How Video edit's captions look over the picture, and the one function that
  * draws them. The preview draws with it on a canvas over the video, and the
  * MP4 export draws every caption with it too, so what is seen is what is made.
- * Indian scripts are shaped by the browser's own text drawing.
+ * Indian scripts are shaped by the browser's own text drawing. A caption can
+ * also move with one of MotionCaption's animations (services/motion), picked
+ * for all, by Smart Auto, in turns, or by hand for one caption; and a word can
+ * have its own colour, size and effect.
  */
+
+import { DEFAULT_MOTION_SETTINGS, frameMs, graphemeCount, letterAt, lettersMoveAt, MOTION_STEP_MS, playFor, presetById, wholeAt, WORD_FX_SPAN, wordFxAt, type MotionOut, type MotionSettings, type Played, type WordEffect } from './motion/play.ts';
+import { smartList, type Mood } from './motion/smart.ts';
+import { EMPTY_PATTERN, patternList, type Pattern } from './motion/pattern.ts';
 
 export type CaptionPlace = 'bottom' | 'middle' | 'top';
 /** How a caption comes in: all at once, fading, popping up from smaller, sliding up, or a word at a time as the dub says them. */
@@ -49,6 +56,39 @@ export interface CaptionStyle {
   animOut: CaptionOut;
   /** How long coming in and going take, in seconds (never more than half the caption). */
   animSeconds: number;
+  /** A MotionCaption animation for every caption ('' for the In and Out above). */
+  motion: string;
+  /** The animations' speed: 1 as made, 2 twice as fast. */
+  motionSpeed: number;
+  /** How the animations leave: as made, or a chosen way. */
+  motionOut: MotionOut;
+  motionOutMs: number;
+  /** Smart Auto: each caption gets an animation that suits it, from the mood's list. */
+  smart: { on: boolean; mood: Mood; seed: number };
+  /** A few animations taking turns over the captions. */
+  pattern: Pattern;
+  /** Words lit on every caption by a rule, in the highlight colour. */
+  autoWord: AutoWord;
+}
+
+/** Which words light up on their own: none, the last, the longest, or those with a number. */
+export type AutoWord = 'off' | 'last' | 'longest' | 'numbers';
+
+/** One word's own look in one caption. */
+export interface CaptionWordLook {
+  color?: string;
+  /** Size against the caption's, 0.6–2. */
+  scale?: number;
+  effect?: WordEffect;
+}
+
+/** A caption as the drawing needs it: its time and words, its own animation, its words' own looks (by word index). */
+export interface CaptionCue {
+  start: number;
+  end: number;
+  text: string;
+  motion?: string;
+  words?: Record<string, CaptionWordLook>;
 }
 
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
@@ -72,6 +112,13 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
   animIn: 'none',
   animOut: 'none',
   animSeconds: 0.3,
+  motion: '',
+  motionSpeed: 1,
+  motionOut: 'preset',
+  motionOutMs: 250,
+  smart: { on: false, mood: 'cinematic', seed: 1 },
+  pattern: EMPTY_PATTERN,
+  autoWord: 'off',
 };
 
 /** Fonts offered for captions: ones found on most computers, each falling back to the system's Indian fonts. */
@@ -124,7 +171,102 @@ export const normalizeCaptionStyle = (raw: Partial<CaptionStyle> | null | undefi
     animIn: (['none', 'fade', 'pop', 'slide', 'words'] as const).includes(r.animIn as CaptionIn) ? (r.animIn as CaptionIn) : d.animIn,
     animOut: r.animOut === 'fade' || r.animOut === 'none' ? r.animOut : d.animOut,
     animSeconds: clampNum(r.animSeconds, 0.1, 1, d.animSeconds),
+    motion: typeof r.motion === 'string' && presetById(r.motion) ? presetById(r.motion)!.id : '',
+    motionSpeed: clampNum(r.motionSpeed, 0.25, 3, d.motionSpeed),
+    motionOut: (['preset', 'none', 'fade', 'slide', 'zoom'] as const).includes(r.motionOut as MotionOut) ? (r.motionOut as MotionOut) : d.motionOut,
+    motionOutMs: clampNum(r.motionOutMs, 80, 1500, d.motionOutMs),
+    smart: {
+      on: r.smart?.on === true,
+      mood: r.smart?.mood === 'calm' || r.smart?.mood === 'energetic' || r.smart?.mood === 'cinematic' ? r.smart.mood : d.smart.mood,
+      seed: clampNum(r.smart?.seed, 1, 1e9, 1),
+    },
+    pattern: {
+      ids: Array.isArray(r.pattern?.ids) ? r.pattern.ids.filter((id): id is string => typeof id === 'string' && Boolean(presetById(id))).slice(0, 12) : [],
+      every: Math.round(clampNum(r.pattern?.every, 1, 20, 1)),
+      order: r.pattern?.order === 'random' ? 'random' : 'seq',
+      seed: clampNum(r.pattern?.seed, 1, 1e9, 1),
+    },
+    autoWord: r.autoWord === 'last' || r.autoWord === 'longest' || r.autoWord === 'numbers' ? r.autoWord : 'off',
   };
+};
+
+/** The Motion page's speed and way out, for playing an animation. */
+export const motionSettings = (style: CaptionStyle): MotionSettings => ({
+  ...DEFAULT_MOTION_SETTINGS,
+  speed: style.motionSpeed || 1,
+  out: style.motionOut || 'preset',
+  outMs: style.motionOutMs || 250,
+});
+
+const usable = <T extends CaptionCue>(cues: T[]) => cues.filter((c) => c.end > c.start && c.text.trim()).sort((a, b) => a.start - b.start);
+const picksCache = new WeakMap<object, { key: string; ids: Map<CaptionCue, string> }>();
+
+/**
+ * Each caption's animation: its own hand pick, else Smart Auto's, else the
+ * turn it has in the pattern, else the one for all. Worked out over the shown
+ * captions in time order, so the preview and the MP4 pick the same.
+ */
+export const captionPresets = (style: CaptionStyle, cues: CaptionCue[]): Map<CaptionCue, string> => {
+  const key = `${style.motion}|${style.smart?.on}|${style.smart?.mood}|${style.smart?.seed}|${JSON.stringify(style.pattern ?? null)}`;
+  const known = picksCache.get(cues);
+  if (known && known.key === key) return known.ids;
+  const list = usable(cues);
+  const smart = style.smart?.on ? smartList(list.map((c) => ({ text: c.text, startMs: c.start * 1000, endMs: c.end * 1000 })), style.smart.mood, style.smart.seed) : null;
+  const turns = !smart && style.pattern?.ids.length ? patternList(style.pattern, list.length) : null;
+  const ids = new Map<CaptionCue, string>();
+  list.forEach((c, n) => {
+    const own = c.motion && presetById(c.motion) ? c.motion : '';
+    ids.set(c, own || smart?.[n]?.preset || turns?.[n] || style.motion || '');
+  });
+  picksCache.set(cues, { key, ids });
+  return ids;
+};
+
+/** What moves a caption at a moment: its animation timed to it, how far in it is (ms), and its words' own looks. */
+export interface CaptionAnim {
+  play: Played | null;
+  ms: number;
+  words?: Record<string, CaptionWordLook>;
+}
+
+export const captionAnimAt = (style: CaptionStyle, cues: CaptionCue[], cue: CaptionCue, t: number): CaptionAnim => {
+  const id = captionPresets(style, cues).get(cue) ?? '';
+  return { play: playFor(id, cue.text, (cue.end - cue.start) * 1000, motionSettings(style)), ms: (t - cue.start) * 1000, words: cue.words };
+};
+
+/**
+ * What a caption looks like at its moment, as a key: the same key, the same
+ * picture. Still stretches share one key; moving ones step 30 times a second.
+ */
+export const captionFrameKey = (anim: CaptionAnim | null, text: string): string => {
+  if (!anim) return '';
+  const n = Math.max(1, graphemeCount(text));
+  const step = (ms: number) => Math.round(ms / MOTION_STEP_MS);
+  let key = anim.play ? `m${Math.round(frameMs(anim.play, anim.ms, n))}` : '';
+  // A word's own effect moves for a moment after its letters are in.
+  const moving = Object.values(anim.words ?? {}).some((w) => w.effect && w.effect !== 'none' && w.effect !== 'glow');
+  if (moving) {
+    const lastShift = anim.play?.letters ? n * anim.play.letters.stepMs : 0;
+    if (anim.ms >= WORD_FX_SPAN[0] && anim.ms <= WORD_FX_SPAN[1] + lastShift) key += `w${step(anim.ms)}`;
+    else key += anim.ms < WORD_FX_SPAN[0] ? 'w-' : 'w+';
+  }
+  return key;
+};
+
+const DIGIT = /[0-9०-९০-৯]/;
+/** The words a rule lights in a caption, by index. */
+export const autoLitWords = (rule: AutoWord, words: string[]): Set<number> => {
+  const lit = new Set<number>();
+  if (rule === 'off' || words.length === 0) return lit;
+  if (rule === 'last') lit.add(words.length - 1);
+  else if (rule === 'longest') {
+    let best = 0;
+    words.forEach((w, n) => {
+      if (graphemeCount(w.replace(/[^\p{L}\p{M}\p{N}]/gu, '')) > graphemeCount(words[best].replace(/[^\p{L}\p{M}\p{N}]/gu, ''))) best = n;
+    });
+    lit.add(best);
+  } else words.forEach((w, n) => DIGIT.test(w) && lit.add(n));
+  return lit;
 };
 
 /** Where a caption is in coming in and going: `inShare` 0 → 1 as it arrives, `outShare` 0 → 1 as it leaves. */
@@ -181,7 +323,15 @@ export interface CaptionLayout {
  * centred, the block at the top, middle or bottom with the style's margin.
  * `measure` gives a text's drawn width at the layout's font size.
  */
-export const layoutCaption = (text: string, style: CaptionStyle, width: number, height: number, measure: (text: string) => number): CaptionLayout => {
+export const layoutCaption = (
+  text: string,
+  style: CaptionStyle,
+  width: number,
+  height: number,
+  measure: (text: string) => number,
+  /** A word drawn larger or smaller than the rest (by index) takes that much more or less room. */
+  scaleOf?: (index: number) => number
+): CaptionLayout => {
   const fontPx = (style.size / 100) * height;
   const lineHeight = fontPx * 1.3;
   const padX = fontPx * 0.35;
@@ -197,8 +347,10 @@ export const layoutCaption = (text: string, style: CaptionStyle, width: number, 
   const words: PlacedWord[] = [];
   const boxes: CaptionLayout['boxes'] = [];
   let index = 0;
+  let counted = 0;
   lines.forEach((line, n) => {
-    const widths = line.map(measure);
+    const widths = line.map((w, k) => measure(w) * (scaleOf ? scaleOf(counted + k) : 1));
+    counted += line.length;
     const lineWidth = widths.reduce((sum, w) => sum + w, 0) + space * (line.length - 1);
     let x = (width - lineWidth) / 2;
     const lineTop = top + n * lineHeight;
@@ -220,8 +372,9 @@ const rgba = (hex: string, alpha: number) => {
 
 /**
  * Draws a caption on `ctx` over a `width` × `height` picture, the word at
- * `sayingIndex` lit when the style highlights (-1 for none). The canvas is
- * not cleared first.
+ * `sayingIndex` lit when the style highlights (-1 for none). With `anim`, the
+ * caption moves with its animation and its words keep their own looks. The
+ * canvas is not cleared first.
  */
 export const drawCaption = (
   ctx: CanvasRenderingContext2D,
@@ -230,7 +383,8 @@ export const drawCaption = (
   width: number,
   height: number,
   sayingIndex = -1,
-  motion: CaptionMotion = STILL
+  motion: CaptionMotion = STILL,
+  anim: CaptionAnim | null = null
 ) => {
   // A caption wider than the picture (a narrow 9:16 frame) is drawn smaller until its longest line fits.
   ctx.save();
@@ -240,20 +394,27 @@ export const drawCaption = (
   const fit = Math.max(0.55, Math.min(1, (width * 0.9) / widest));
   if (fit < 1) style = { ...style, size: style.size * fit };
   const fontPx = (style.size / 100) * height;
+  const play = anim?.play ?? null;
+  const ms = anim?.ms ?? 0;
+  const looks = anim?.words ?? {};
   ctx.save();
   // Coming in and going: how see-through, how large and how far down the whole caption is now.
   let alpha = 1;
   let scale = 1;
   let drop = 0;
-  if (style.animIn === 'fade') alpha *= easeOut(motion.inShare);
-  else if (style.animIn === 'pop') {
-    scale = 0.7 + 0.3 * easeOutBack(motion.inShare);
-    alpha *= Math.min(1, motion.inShare * 2.5);
-  } else if (style.animIn === 'slide') {
-    drop = (1 - easeOut(motion.inShare)) * fontPx * 0.9;
-    alpha *= easeOut(motion.inShare);
+  if (!play) {
+    if (style.animIn === 'fade') alpha *= easeOut(motion.inShare);
+    else if (style.animIn === 'pop') {
+      scale = 0.7 + 0.3 * easeOutBack(motion.inShare);
+      alpha *= Math.min(1, motion.inShare * 2.5);
+    } else if (style.animIn === 'slide') {
+      drop = (1 - easeOut(motion.inShare)) * fontPx * 0.9;
+      alpha *= easeOut(motion.inShare);
+    }
+    if (style.animOut === 'fade') alpha *= 1 - motion.outShare;
   }
-  if (style.animOut === 'fade') alpha *= 1 - motion.outShare;
+  const whole = play ? wholeAt(play, ms) : null;
+  if (whole) alpha *= whole.opacity;
   if (alpha <= 0.001) {
     ctx.restore();
     return null;
@@ -262,24 +423,35 @@ export const drawCaption = (
   ctx.font = captionFont(style, fontPx);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
+  const allWords = text.split(/\s+/).filter(Boolean);
+  const autoLit = autoLitWords(style.autoWord ?? 'off', allWords);
+  const lit = (index: number) => (style.highlight && index === sayingIndex) || autoLit.has(index);
+  // A word lit by a rule or given its own size is laid out wider or narrower; one lit as it is said keeps its room.
+  const roomOf = (index: number) => (looks[index]?.scale ?? 1) * (autoLit.has(index) && style.highlightPop ? 1.14 : 1);
+  const grownOf = (index: number) => (looks[index]?.scale ?? 1) * (lit(index) && style.highlightPop ? 1.14 : 1);
   // A word drawn larger when said needs more room around it, or it runs into its neighbours.
   const grow = style.highlight && style.highlightPop;
-  const layout = layoutCaption(text, style, width, height, (t) => ctx.measureText(t).width * (grow && t === ' ' ? 2.2 : 1));
+  const layout = layoutCaption(text, style, width, height, (t) => ctx.measureText(t).width * (grow && t === ' ' ? 2.2 : 1), roomOf);
+  const top = layout.boxes[0]?.y ?? 0;
+  const last = layout.boxes[layout.boxes.length - 1];
+  const blockCy = last ? (top + last.y + last.height) / 2 : height / 2;
   if (scale !== 1 || drop !== 0) {
     // About the block's own centre, so it grows in place.
-    const top = layout.boxes[0]?.y ?? 0;
-    const last = layout.boxes[layout.boxes.length - 1];
-    const cy = last ? (top + last.y + last.height) / 2 : height / 2;
-    ctx.translate(width / 2, cy + drop);
+    ctx.translate(width / 2, blockCy + drop);
     ctx.scale(scale, scale);
-    ctx.translate(-width / 2, -cy);
+    ctx.translate(-width / 2, -blockCy);
+  }
+  if (whole) {
+    ctx.translate(width / 2 + whole.dx * width, blockCy + whole.dy * height);
+    if (whole.angle) ctx.rotate((whole.angle * Math.PI) / 180);
+    if (whole.scale !== 1) ctx.scale(whole.scale, whole.scale);
+    ctx.translate(-width / 2, -blockCy);
+    if (whole.blur * width > 0.3) ctx.filter = `blur(${(whole.blur * width).toFixed(2)}px)`;
   }
   // A word at a time: only those the dub has begun to say.
   const shownUpTo = style.animIn === 'words' ? sayingIndex : Infinity;
-  if (style.background === 'strip' && style.boxOpacity > 0 && shownUpTo >= 0 && layout.boxes.length > 0) {
+  if (style.background === 'strip' && style.boxOpacity > 0 && shownUpTo >= 0 && last) {
     // One band across the whole picture behind every line.
-    const top = layout.boxes[0].y;
-    const last = layout.boxes[layout.boxes.length - 1];
     ctx.fillStyle = rgba(style.boxColor, style.boxOpacity);
     ctx.fillRect(0, top - fontPx * 0.15, width, last.y + last.height - top + fontPx * 0.3);
   }
@@ -294,30 +466,23 @@ export const drawCaption = (
     }
   }
   const outline = (style.outline / 1080) * height;
-  const lit = style.highlight ? sayingIndex : -1;
-  for (const word of layout.words) {
-    if (word.index > shownUpTo) continue;
-    const saying = word.index === lit;
+  /** One run of letters with the caption's shadow, outline and colour, at x, y (its baseline). */
+  const paint = (s: string, x: number, y: number, fill: string, glow: string | null) => {
     ctx.save();
-    if (saying && style.highlightPop) {
-      // Grown about its own centre, so its neighbours stay where they are.
-      const cx = word.x + word.width / 2;
-      const cy = word.y - fontPx * 0.35;
-      ctx.translate(cx, cy);
-      ctx.scale(1.14, 1.14);
-      ctx.translate(-cx, -cy);
-    }
     if (style.shadow === 'hard') {
       // A solid copy down and to the right, under the outline and the letters.
       ctx.fillStyle = style.outline > 0 ? style.outlineColor : 'rgba(0,0,0,0.85)';
-      ctx.fillText(word.text, word.x + fontPx * 0.07, word.y + fontPx * 0.07);
+      ctx.fillText(s, x + fontPx * 0.07, y + fontPx * 0.07);
     }
-    if (style.shadow === 'soft') {
+    if (glow) {
+      ctx.shadowColor = glow;
+      ctx.shadowBlur = fontPx * 0.5;
+    } else if (style.shadow === 'soft') {
       ctx.shadowColor = 'rgba(0,0,0,0.8)';
       ctx.shadowBlur = fontPx * 0.25;
       ctx.shadowOffsetY = fontPx * 0.05;
     } else if (style.shadow === 'glow') {
-      ctx.shadowColor = saying ? style.highlightColor : style.color;
+      ctx.shadowColor = fill;
       ctx.shadowBlur = fontPx * 0.45;
     }
     if (outline > 0) {
@@ -325,12 +490,77 @@ export const drawCaption = (
       ctx.miterLimit = 2;
       ctx.lineWidth = outline * 2;
       ctx.strokeStyle = style.outlineColor;
-      ctx.strokeText(word.text, word.x, word.y);
+      ctx.strokeText(s, x, y);
       // The letters themselves cast no second shadow over the outline.
-      if (style.shadow === 'soft') ctx.shadowColor = 'transparent';
+      if (style.shadow === 'soft' && !glow) ctx.shadowColor = 'transparent';
     }
-    ctx.fillStyle = saying ? style.highlightColor : style.color;
-    ctx.fillText(word.text, word.x, word.y);
+    ctx.fillStyle = fill;
+    ctx.fillText(s, x, y);
+    ctx.restore();
+  };
+  // Letters are counted across the caption with one space between words, as MotionCaption counts them.
+  const firsts: number[] = [];
+  let count = 0;
+  for (const word of layout.words) {
+    firsts[word.index] = count;
+    count += graphemeCount(word.text) + 1;
+  }
+  const n = Math.max(1, count - 1);
+  const oneByOne = play ? lettersMoveAt(play, ms, n) : false;
+  // Each line's letters, for spreading them about the line's middle as the space between them changes.
+  const lineOf = new Map<number, { from: number; len: number }>();
+  if (whole && whole.spread) {
+    const byLine = new Map<number, PlacedWord[]>();
+    for (const w of layout.words) byLine.set(w.y, [...(byLine.get(w.y) ?? []), w]);
+    for (const ws of byLine.values()) {
+      const from = firsts[ws[0].index];
+      const end = firsts[ws[ws.length - 1].index] + graphemeCount(ws[ws.length - 1].text);
+      for (const w of ws) lineOf.set(w.index, { from, len: end - from });
+    }
+  }
+  const spreadPx = whole ? whole.spread * fontPx : 0;
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  for (const word of layout.words) {
+    if (word.index > shownUpTo) continue;
+    const look = looks[word.index];
+    const fill = look?.color && HEX.test(look.color) ? look.color : lit(word.index) ? style.highlightColor : style.color;
+    const room = roomOf(word.index);
+    const grown = grownOf(word.index);
+    const shift = play?.letters ? firsts[word.index] * play.letters.stepMs : 0;
+    const fx = look?.effect ? wordFxAt(look.effect, ms - shift) : null;
+    const glow = look?.effect === 'glow' ? fill : null;
+    ctx.save();
+    // Grown about its own centre, so its neighbours stay where they are.
+    const cx = word.x + word.width / 2;
+    const cy = word.y - fontPx * 0.35;
+    const sx = grown * (fx?.sx ?? 1);
+    const sy = grown * (fx?.sy ?? 1);
+    ctx.translate(cx + (fx?.ox ?? 0) * width, cy + (fx?.oy ?? 0) * width);
+    if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
+    ctx.translate(-cx, -cy);
+    // The letters start where the word's own (unscaled) width starts, about its middle.
+    const x0 = cx - word.width / room / 2;
+    if (!oneByOne || !play) paint(word.text, x0, word.y, fill, glow);
+    else {
+      const line = lineOf.get(word.index);
+      let prefix = '';
+      let k = firsts[word.index];
+      for (const { segment: g } of segmenter.segment(word.text)) {
+        const gx = x0 + ctx.measureText(prefix).width;
+        const gw = ctx.measureText(g).width;
+        prefix += g;
+        const pose = letterAt(play, ms, k, n);
+        const spread = line && line.len > 1 ? (spreadPx * (k - line.from - (line.len - 1) / 2)) / (sx || 1) : 0;
+        k++;
+        if (pose.opacity <= 0.001) continue;
+        ctx.save();
+        ctx.globalAlpha *= pose.opacity;
+        ctx.translate(gx + gw / 2 + pose.ox * width + spread, word.y + pose.oy * width);
+        if (pose.sx !== 1 || pose.sy !== 1) ctx.scale(pose.sx, pose.sy);
+        paint(g, -gw / 2, 0, fill, glow);
+        ctx.restore();
+      }
+    }
     ctx.restore();
   }
   ctx.restore();

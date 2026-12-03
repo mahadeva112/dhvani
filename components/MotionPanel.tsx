@@ -1,0 +1,324 @@
+import React, { useMemo, useState } from 'react';
+import { Ban, Gauge, History, ListOrdered, Orbit, Search, Shuffle, X } from 'lucide-react';
+import { FAMILIES, PRESETS, presetById, type Family, type MotionOut } from '../services/motion/play';
+import type { Mood } from '../services/motion/smart';
+import { EMPTY_PATTERN } from '../services/motion/pattern';
+import type { CaptionStyle } from '../services/captionStyle';
+import { newTextItem, type TextItem } from '../services/textOverlay';
+import { TextMotionCanvas } from './TextMotionCanvas';
+import { InspectorCard as Card, InspectorRange as Range, InspectorRow as Row, Segmented } from './InspectorCard';
+import { Select } from './Select';
+
+/*
+ * Video edit's Motion page: MotionCaption's animations (services/motion) as
+ * cards that play themselves, put on every caption, on one caption or on a
+ * text; and, in the inspector beside the picture, how they come out, how fast
+ * they run, Smart Auto and Take turns.
+ */
+
+/** What a click on a card changes. */
+export type MotionTarget = 'all' | 'caption' | 'text';
+
+const RECENT_KEY = 'dhvani.motion.recent';
+const readRecent = (): string[] => {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string' && Boolean(presetById(id))).slice(0, 12) : [];
+  } catch {
+    return [];
+  }
+};
+const keepRecent = (id: string) => {
+  const next = [id, ...readRecent().filter((x) => x !== id)].slice(0, 12);
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    // Kept for this window only.
+  }
+  return next;
+};
+
+/** A plain white word doing one animation, over and over while pointed at. */
+const sampleOf = (id: string): TextItem => ({
+  ...newTextItem(0, 10, `motion-${id}`),
+  text: 'Motion',
+  effect: 'plain',
+  color: '#ffffff',
+  size: 26,
+  x: 0.5,
+  y: 0.56,
+  start: 0,
+  end: 2.2,
+  animIn: 'none',
+  animOut: 'none',
+  loop: 'none',
+  preset: id,
+});
+
+const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean; turn: number; onPick: (turns: boolean) => void }> = ({ id, name, desc, on, turn, onPick }) => {
+  const [hover, setHover] = useState(false);
+  const sample = useMemo(() => (id ? sampleOf(id) : null), [id]);
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={(e) => onPick(e.ctrlKey || e.metaKey)}
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      title={id ? `${name}: ${desc}\nCtrl + click: add to Take turns` : 'No animation: the caption just shows'}
+      className="text-left cursor-default min-w-0"
+    >
+      <span className={`relative block rounded-lg border overflow-hidden ${on ? 'border-violet-400 ring-1 ring-violet-400' : turn ? 'border-sky-400/70' : 'border-edge hover:border-slate-500'}`}>
+        {sample ? (
+          <TextMotionCanvas item={sample} playing={hover || on} className="block w-full aspect-[16/10]" />
+        ) : (
+          <span className="flex items-center justify-center aspect-[16/10] bg-[radial-gradient(120%_90%_at_50%_0%,#2a2c33,#121316)] text-slate-500">
+            <Ban className="w-5 h-5" />
+          </span>
+        )}
+        {turn > 0 && <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-sky-500 text-[10.5px] font-semibold text-white flex items-center justify-center">{turn}</span>}
+      </span>
+      <span className={`block mt-1 px-0.5 text-[11px] truncate ${on ? 'text-violet-100' : 'text-slate-400'}`}>{name}</span>
+    </button>
+  );
+};
+
+/** The library: find, families, where a click puts it, and the cards. */
+export const MotionLibrary: React.FC<{
+  style: CaptionStyle;
+  onStyleChange: (style: CaptionStyle) => void;
+  target: MotionTarget;
+  onTarget: (target: MotionTarget) => void;
+  captionCount: number;
+  /** The caption "This one" changes, and its own animation ('' for none). */
+  caption: { label: string; motion: string } | null;
+  /** The text picked, for "Text". */
+  text: { label: string; preset: string } | null;
+  /** Puts an animation ('' for none) where `target` says. */
+  onApply: (id: string) => void;
+}> = ({ style, onStyleChange, target, onTarget, captionCount, caption, text, onApply }) => {
+  const [query, setQuery] = useState('');
+  const [family, setFamily] = useState<Family | 'all' | 'recent'>('all');
+  const [recent, setRecent] = useState<string[]>(readRecent);
+  const counts = useMemo(() => new Map(FAMILIES.map((f) => [f, PRESETS.filter((p) => p.family === f).length])), []);
+  const q = query.trim().toLowerCase();
+  const list = (family === 'recent' ? recent.map((id) => presetById(id)!).filter(Boolean) : PRESETS.filter((p) => family === 'all' || p.family === family)).filter(
+    (p) => !q || p.name.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q) || p.family.toLowerCase().includes(q)
+  );
+  const current = target === 'all' ? style.motion : target === 'caption' ? (caption?.motion ?? '') : (text?.preset ?? '');
+  const turns = style.pattern.ids;
+  const pick = (id: string, toTurns: boolean) => {
+    if (toTurns && id) {
+      // Ctrl + click gathers cards that take turns over the captions.
+      const has = turns.includes(id);
+      const ids = has ? turns.filter((x) => x !== id) : [...turns, id].slice(-5);
+      onStyleChange({ ...style, pattern: { ...style.pattern, ids }, smart: { ...style.smart, on: false } });
+      return;
+    }
+    if (id) setRecent(keepRecent(id));
+    onApply(id);
+  };
+  const chip = (id: typeof family, label: string, count?: number) => (
+    <button
+      key={id}
+      type="button"
+      aria-pressed={family === id}
+      onClick={() => setFamily(id)}
+      className={`h-7 px-2.5 rounded-full border text-[11.5px] flex items-center gap-1.5 cursor-default ${
+        family === id ? 'border-violet-400/70 bg-violet-500/15 text-violet-100' : 'border-[#2a2c32] bg-[#16171b] text-slate-300 hover:border-slate-500'
+      }`}
+    >
+      {id === 'recent' && <History className="w-3 h-3" />}
+      {label}
+      {count !== undefined && <span className="text-[10.5px] text-slate-500 tabular-nums">{count}</span>}
+    </button>
+  );
+  return (
+    <div className="flex-1 min-h-0 flex flex-col gap-2.5">
+      <label className="relative shrink-0">
+        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={`Find among ${PRESETS.length} animations`}
+          aria-label="Find an animation"
+          className="w-full h-8 pl-8 pr-2 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[12px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-400/70"
+        />
+      </label>
+      <div className="shrink-0 flex flex-wrap gap-1.5">
+        {chip('all', 'All', PRESETS.length)}
+        {chip('recent', 'Recent', recent.length)}
+        {FAMILIES.map((f) => chip(f, f, counts.get(f)))}
+      </div>
+      <div className="shrink-0 flex items-center gap-2">
+        <span className="text-[11px] text-slate-500 shrink-0">Apply to</span>
+        <span role="group" aria-label="Apply to" className="flex-1 flex rounded-lg border border-[#2a2c32] bg-[#16171b] p-0.5 text-[11px]">
+          {(
+            [
+              ['all', `All captions`, captionCount ? String(captionCount) : '', captionCount === 0, 'Every caption gets it (hand picks, Smart Auto and Take turns are cleared)'],
+              ['caption', 'This caption', '', !caption, caption ? `Only ${caption.label}` : 'Pick a caption first'],
+              ['text', 'Text', '', !text, text ? `The text "${text.label}"` : 'Pick a text on the T lanes first'],
+            ] as [MotionTarget, string, string, boolean, string][]
+          ).map(([id, label, count, off, tip]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={target === id}
+              disabled={off}
+              title={tip}
+              onClick={() => onTarget(id)}
+              className={`flex-1 px-2 py-1 rounded-md cursor-default disabled:opacity-40 whitespace-nowrap ${target === id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}
+            >
+              {label}
+              {count && <span className="ml-1 text-slate-500 tabular-nums">{count}</span>}
+            </button>
+          ))}
+        </span>
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5">
+        {list.length === 0 ? (
+          <p className="text-[12px] text-slate-500 px-1 py-4">{family === 'recent' && !q ? 'Animations you use show here.' : 'No animation by that name.'}</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-x-2.5 gap-y-2">
+            {!q && family === 'all' && <MotionCard id="" name="None" desc="" on={current === ''} turn={0} onPick={() => pick('', false)} />}
+            {list.map((p) => (
+              <MotionCard key={p.id} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const OUTS: { value: MotionOut; label: string; description: string }[] = [
+  { value: 'preset', label: 'As the animation', description: 'Goes the way the animation itself goes' },
+  { value: 'none', label: 'Cut', description: 'Just disappears at its end' },
+  { value: 'fade', label: 'Fade', description: 'Fades away' },
+  { value: 'slide', label: 'Slide down', description: 'Slides down as it fades' },
+  { value: 'zoom', label: 'Zoom out', description: 'Shrinks as it fades' },
+];
+const MOODS: [Mood, string][] = [
+  ['calm', 'Calm'],
+  ['cinematic', 'Cinematic'],
+  ['energetic', 'Energetic'],
+];
+
+/** The inspector beside the picture while the Motion page is open. */
+export const MotionInspector: React.FC<{
+  style: CaptionStyle;
+  onStyleChange: (style: CaptionStyle) => void;
+  target: MotionTarget;
+  captionCount: number;
+  /** What the target has now ('' for none) and what it is called. */
+  current: string;
+  where: string;
+  onApply: (id: string) => void;
+  /** Captions given their own animation by hand. */
+  handPicked: number;
+  onClearHand: () => void;
+}> = ({ style, onStyleChange, target, captionCount, current, where, onApply, handPicked, onClearHand }) => {
+  const set = (patch: Partial<CaptionStyle>) => onStyleChange({ ...style, ...patch });
+  const options = useMemo(() => [{ value: '', label: 'None' }, ...PRESETS.map((p) => ({ value: p.id, label: p.name, hint: p.family }))], []);
+  const turns = style.pattern.ids;
+  return (
+    <>
+      <Card icon={Orbit} title="Animation" value={where} foldable={false}>
+        <Row label="In">
+          <div className="w-[200px]">
+            <Select value={current} onChange={onApply} options={options} ariaLabel="Animation" size="sm" searchable />
+          </div>
+        </Row>
+        <Row label="Out">
+          <div className="w-[200px]">
+            <Select value={style.motionOut} onChange={(v) => set({ motionOut: v as MotionOut })} options={OUTS} ariaLabel="How captions go" size="sm" />
+          </div>
+        </Row>
+        <Range label="Speed" value={style.motionSpeed} min={0.5} max={2} step={0.1} shown={`${style.motionSpeed.toFixed(1)}×`} onChange={(v) => set({ motionSpeed: v })} />
+        <p className="text-[11px] text-slate-500 leading-snug">Out and Speed are for the captions; a text's animation runs as made, over its own length.</p>
+        {target === 'all' && handPicked > 0 && (
+          <Row label={`${handPicked} caption${handPicked === 1 ? ' has' : 's have'} its own`}>
+            <button type="button" onClick={onClearHand} title="Every caption follows the one for all again" className="h-7 px-2.5 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[11.5px] text-slate-200 hover:border-slate-500 cursor-default">
+              Clear
+            </button>
+          </Row>
+        )}
+      </Card>
+      <Card icon={Gauge} title="Smart Auto" value={style.smart.on ? `On · all ${captionCount}` : 'Off'} foldable={false}>
+        <Segmented label="Mood" value={style.smart.mood} options={MOODS} onChange={(mood) => set({ smart: { ...style.smart, mood } })} />
+        <p className="text-[11px] text-slate-500 leading-snug">Every caption gets one that suits it: the first line hooks, short lines hit hard, numbers pop, long lines come in gently. Never the same twice in a row. Hand picks stay.</p>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={captionCount === 0}
+            onClick={() => set({ smart: { ...style.smart, on: true }, pattern: { ...style.pattern, ids: [] } })}
+            className={`h-7 px-3 rounded-lg text-[11.5px] font-medium cursor-default disabled:opacity-40 ${style.smart.on ? 'border border-violet-400/60 bg-violet-500/15 text-violet-100' : 'bg-violet-600 hover:bg-violet-500 text-white'}`}
+          >
+            {style.smart.on ? 'On' : `Turn on for all ${captionCount}`}
+          </button>
+          <button
+            type="button"
+            disabled={!style.smart.on}
+            onClick={() => set({ smart: { ...style.smart, seed: style.smart.seed + 1 } })}
+            title="Another draw of the same mood"
+            className="h-7 px-2.5 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[11.5px] text-slate-200 hover:border-slate-500 flex items-center gap-1.5 cursor-default disabled:opacity-40"
+          >
+            <Shuffle className="w-3.5 h-3.5" /> Shuffle
+          </button>
+          <button
+            type="button"
+            disabled={!style.smart.on}
+            onClick={() => set({ smart: { ...style.smart, on: false } })}
+            className="h-7 px-2.5 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[11.5px] text-slate-200 hover:border-slate-500 cursor-default disabled:opacity-40"
+          >
+            Turn off
+          </button>
+        </div>
+      </Card>
+      <Card icon={ListOrdered} title="Take turns" value={turns.length ? `${turns.length} animations` : 'Off'} foldable={false}>
+        {turns.length === 0 ? (
+          <p className="text-[11px] text-slate-500 leading-snug">Ctrl + click 2 to 5 cards: they take turns over the captions.</p>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-1.5">
+              {turns.map((id, n) => (
+                <span key={id} className="h-7 pl-2 pr-1 rounded-full border border-sky-400/50 bg-sky-500/10 text-[11.5px] text-sky-100 flex items-center gap-1">
+                  <span className="text-sky-300 tabular-nums">{n + 1}</span>
+                  {presetById(id)?.name ?? id}
+                  <button
+                    type="button"
+                    onClick={() => set({ pattern: { ...style.pattern, ids: turns.filter((x) => x !== id) } })}
+                    title="Take it out"
+                    aria-label={`Take ${presetById(id)?.name ?? id} out`}
+                    className="w-5 h-5 rounded-full hover:bg-sky-500/20 flex items-center justify-center cursor-default"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <Range label="Captions in a row" value={style.pattern.every} min={1} max={5} step={1} shown={String(style.pattern.every)} onChange={(every) => set({ pattern: { ...style.pattern, every } })} />
+            <Row label="Order">
+              <Segmented
+                label="Order"
+                value={style.pattern.order}
+                options={[
+                  ['seq', 'In order'],
+                  ['random', 'Random'],
+                ]}
+                onChange={(order) => set({ pattern: { ...style.pattern, order, seed: order === 'random' ? style.pattern.seed + 1 : style.pattern.seed } })}
+              />
+            </Row>
+            <div className="flex">
+              <button type="button" onClick={() => set({ pattern: EMPTY_PATTERN })} className="h-7 px-2.5 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[11.5px] text-slate-200 hover:border-slate-500 cursor-default">
+                Stop taking turns
+              </button>
+            </div>
+            {style.smart.on && <p className="text-[11px] text-amber-300/90 leading-snug">Smart Auto is on and picks first: turn it off for these to take turns.</p>}
+          </>
+        )}
+      </Card>
+    </>
+  );
+};

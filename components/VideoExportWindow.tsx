@@ -3,7 +3,7 @@ import { Check, Film, FolderOpen, Loader2, TriangleAlert } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 import { Select } from './Select';
 import { EXPORT_HEIGHTS, exportSize, exportVideoMp4, revealExportedVideo, type ExportQuality, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
-import type { CaptionStyle } from '../services/captionStyle';
+import type { CaptionCue, CaptionStyle } from '../services/captionStyle';
 import { type SaidWord, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import type { TextItem } from '../services/textOverlay';
 import { cropPath, cropSize, type VideoFrame } from '../services/videoFrame';
@@ -46,7 +46,7 @@ export const VideoExportWindow: React.FC<{
   dub: Blob | null;
   /** Edit timing has saved every edit into the dub. */
   audioReady: boolean;
-  captions: { start: number; end: number; text: string }[];
+  captions: CaptionCue[];
   words: SaidWord[];
   style: CaptionStyle;
   /** The kept stretch, or null for the whole video. */

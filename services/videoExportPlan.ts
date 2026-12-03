@@ -1,5 +1,6 @@
-import { captionMotion, needsSaying, type CaptionStyle } from './captionStyle.ts';
-import { LOOP_PERIOD, textMotion, type TextItem } from './textOverlay.ts';
+import { captionAnimAt, captionFrameKey, captionMotion, needsSaying, type CaptionAnim, type CaptionCue, type CaptionStyle } from './captionStyle.ts';
+import { graphemeCount, MOTION_STEP_MS, movingSpans, playFor, WORD_FX_SPAN, type Played } from './motion/play.ts';
+import { LOOP_PERIOD, textFrameKey, textMotion, type TextItem } from './textOverlay.ts';
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord, type VideoTrim } from './videoEdit.ts';
 
 /* What Video edit's MP4 is made of, worked out before anything is sent: its size, and what is drawn over the picture as a run of pictures. */
@@ -22,12 +23,14 @@ export interface CaptionFrame {
   saying: number;
   inShare: number;
   outShare: number;
+  /** Its MotionCaption animation and words' own looks, at this picture's moment; absent when it has none. */
+  anim?: CaptionAnim;
 }
 
 /** One picture of what is drawn over the video: the caption on screen (or none), each text on screen at its motion, and the moment the person is cut from (null when no text is behind them). */
 export interface OverlayFrame {
   caption: CaptionFrame | null;
-  texts: { id: string; inShare: number; outShare: number; loopPhase: number }[];
+  texts: { id: string; inShare: number; outShare: number; loopPhase: number; ms?: number }[];
   person: number | null;
 }
 
@@ -50,6 +53,23 @@ const motionPoints = (item: Timed, seconds: number, moves: boolean, fades: boole
 
 const quantize = (v: number) => Math.round(v * 1000) / 1000;
 
+/** A picture every MOTION_STEP_MS through each stretch (ms from `start` s) in which an animation moves. */
+const spanPoints = (start: number, spans: [number, number][], into: Set<number>) => {
+  for (const [a, b] of spans) {
+    for (let ms = a; ms < b; ms += MOTION_STEP_MS) into.add(Math.round((start + ms / 1000) * 1e6) / 1e6);
+    into.add(Math.round((start + b / 1000) * 1e6) / 1e6);
+  }
+};
+
+/** Where a caption's animation and its words' effects move. */
+const captionSpans = (play: Played | null, cue: CaptionCue): [number, number][] => {
+  const n = Math.max(1, graphemeCount(cue.text));
+  const spans: [number, number][] = play ? [...movingSpans(play, n)] : [];
+  if (Object.values(cue.words ?? {}).some((w) => w.effect && w.effect !== 'none' && w.effect !== 'glow'))
+    spans.push([WORD_FX_SPAN[0], WORD_FX_SPAN[1] + (play?.letters ? n * play.letters.stepMs : 0)]);
+  return spans;
+};
+
 /** A loop's place on one of the MOTION_FPS steps of its turn, so each turn after the first reuses the same pictures. */
 const loopStep = (item: TextItem, phase: number) => {
   if (!item.loop || item.loop === 'none') return 0;
@@ -69,9 +89,9 @@ const loopStep = (item: TextItem, phase: number) => {
  * shows, each cut round the person in that frame (`person`).
  */
 export const overlayRun = (
-  cues: { start: number; end: number; text: string }[],
+  cues: CaptionCue[],
   words: SaidWord[],
-  style: Pick<CaptionStyle, 'highlight' | 'animIn' | 'animOut' | 'animSeconds'>,
+  style: Pick<CaptionStyle, 'highlight' | 'animIn' | 'animOut' | 'animSeconds'> & Partial<CaptionStyle>,
   texts: TextItem[],
   trim: VideoTrim,
   cutFps = 0
@@ -92,13 +112,19 @@ export const overlayRun = (
       wordsOf.set(n, times);
       for (const w of times) if (w.start > cue.start && w.start < cue.end) points.add(w.start);
     }
-    motionPoints(cue, style.animSeconds, captionMoves, style.animOut === 'fade', points);
+    const anim = captionAnimAt(style as CaptionStyle, cues, cue, cue.start);
+    if (anim.play || cue.words) spanPoints(cue.start, captionSpans(anim.play, cue), points);
+    else motionPoints(cue, style.animSeconds, captionMoves, style.animOut === 'fade', points);
   });
   for (const t of shown) {
     points.add(t.start);
     points.add(t.end);
-    motionPoints({ start: t.start, end: t.end }, t.animSeconds, t.animIn !== 'none', false, points);
-    motionPoints({ start: t.start, end: t.end }, t.outSeconds ?? t.animSeconds, false, t.animOut !== 'none', points);
+    const played = t.preset && (!t.title || t.title === 'none') ? playFor(t.preset, t.text, (t.end - t.start) * 1000) : null;
+    if (played) spanPoints(t.start, movingSpans(played, Math.max(1, graphemeCount(t.text))), points);
+    else {
+      motionPoints({ start: t.start, end: t.end }, t.animSeconds, t.animIn !== 'none', false, points);
+      motionPoints({ start: t.start, end: t.end }, t.outSeconds ?? t.animSeconds, false, t.animOut !== 'none', points);
+    }
     // A loop moves the whole time it shows.
     if (t.loop && t.loop !== 'none') for (let at = t.start + 1 / MOTION_FPS; at < t.end - 1e-6; at += 1 / MOTION_FPS) points.add(Math.round(at * 1e6) / 1e6);
     // Behind the person: one picture per video frame, on the frames' own edges counted from the trim's start.
@@ -128,23 +154,25 @@ export const overlayRun = (
       const cue = sorted[at];
       const motion = captionMotion({ ...(style as CaptionStyle), highlight: false }, cue, t);
       const still = motion.inShare >= 1 && motion.outShare <= 0;
+      const anim = captionAnimAt(style as CaptionStyle, cues, cue, t);
       caption = {
         text: cue.text,
         saying: sayingOn ? sayingWordAt(wordsOf.get(at) ?? [], t) : -1,
         inShare: still ? 1 : quantize(motion.inShare),
         outShare: still ? 0 : quantize(motion.outShare),
+        ...(anim.play || anim.words ? { anim } : {}),
       };
     }
     const onScreen = shown
       .filter((item) => item.start <= t && t < item.end)
       .map((item) => {
         const m = textMotion(item, t);
-        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase) };
+        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase), ...(item.preset ? { ms: m.ms } : {}) };
       });
     const person = cutFps > 0 && shown.some((item) => item.behind && item.start <= t && t < item.end) ? Math.round(t * 1e5) / 1e5 : null;
     const key =
-      (caption ? `${at}:${caption.saying}:${caption.inShare}:${caption.outShare}` : '') +
-      onScreen.map((x) => `|${x.id}:${x.inShare}:${x.outShare}:${x.loopPhase}`).join('') +
+      (caption ? `${at}:${caption.saying}:${caption.inShare}:${caption.outShare}:${captionFrameKey(caption.anim ?? null, caption.text)}` : '') +
+      onScreen.map((x) => `|${x.id}:${x.inShare}:${x.outShare}:${x.loopPhase}:${x.ms === undefined ? '' : textFrameKey(shown.find((i) => i.id === x.id)!, x.ms)}`).join('') +
       (person === null ? '' : `|p${person}`);
     let frame = keys.get(key);
     if (frame === undefined) {
@@ -162,9 +190,9 @@ export const overlayRun = (
 
 /** The captions alone as a run of pictures (no texts): each frame's caption, blank where there is none. */
 export const captionRun = (
-  cues: { start: number; end: number; text: string }[],
+  cues: CaptionCue[],
   words: SaidWord[],
-  style: Pick<CaptionStyle, 'highlight' | 'animIn' | 'animOut' | 'animSeconds'>,
+  style: Pick<CaptionStyle, 'highlight' | 'animIn' | 'animOut' | 'animSeconds'> & Partial<CaptionStyle>,
   trim: VideoTrim
 ): { frames: CaptionFrame[]; entries: { frame: number; duration: number }[] } => {
   const run = overlayRun(cues, words, style, [], trim);

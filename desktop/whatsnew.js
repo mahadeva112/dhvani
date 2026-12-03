@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.58',
+    changes: [
+      'Video edit has a new Motion page with 156 animations for captions and texts. Point at one to see it move, click it to use it on every caption, one caption or a text. Smart Auto gives each caption one that suits it, and Ctrl + click lets a few take turns.',
+      'Click a word of a caption to give only that word its own colour, size and Pop, Shake, Glow or Bounce. Highlight automatically lights the last word, the longest word or numbers in every caption.',
+      'New colourful lower thirds and ten "Behind person" texts on the Titles page, your computer\'s own fonts in every font list, texts you can drag and resize right on the picture, and smoother playback in Review and Video edit. A Safe area button shows where Reels, Shorts and TikTok put their buttons.',
+    ],
+  },
+  {
     version: '1.5.57',
     changes: [
       'Video edit has a new layout: pages on the left, the picture in the middle, and on the right the settings of whatever you picked. The timeline folds into groups, with the whole video along the top.',

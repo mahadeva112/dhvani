@@ -1,21 +1,25 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Loader2, RotateCcw, TriangleAlert } from 'lucide-react';
 import { Select } from './Select';
+import { FontSelect } from './FontSelect';
 import { useLiveFrame } from './useLiveTime';
 import type { ReviewClock } from './ReviewVideoPanel';
 import {
-  CAPTION_FONTS,
   CAPTION_PRESETS,
   DEFAULT_CAPTION_STYLE,
+  captionAnimAt,
   captionFont,
+  captionFrameKey,
   captionMotion,
   drawCaption,
+  layoutCaption,
   needsSaying,
+  type CaptionCue,
   type CaptionPlace,
   type CaptionStyle,
 } from '../services/captionStyle';
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord } from '../services/videoEdit';
-import { drawTextItem, textMotion, type TextItem } from '../services/textOverlay';
+import { drawTextItem, textFrameKey, textMotion, type TextItem, type TextMotion } from '../services/textOverlay';
 import { cutPerson, drawBehindTexts, drawCutOut, framePlace, loadPersonCutout, personCutoutNow, type PersonMask } from '../services/personCutout';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
 
@@ -51,7 +55,7 @@ const fitted = (boxW: number, boxH: number, aspect: number) => {
  * costs nothing between words.
  */
 export const CaptionOverlay: React.FC<{
-  captions: { start: number; end: number; text: string }[];
+  captions: CaptionCue[];
   /** The dub's words in time order, for the word being said. */
   words: SaidWord[];
   style: CaptionStyle;
@@ -60,6 +64,8 @@ export const CaptionOverlay: React.FC<{
   aspect: number | null;
   /** Safe area guides: the action-safe and title-safe frames (5 % and 10 % in from each edge). */
   guides?: boolean;
+  /** Where a phone app's own buttons and labels cover the picture, shaded (the preview only). */
+  platform?: SafePlatform | null;
   /** Rule-of-thirds lines over the picture, to place things by. */
   thirds?: boolean;
   /** Text over the picture (the Text tab), drawn over the captions. */
@@ -68,11 +74,17 @@ export const CaptionOverlay: React.FC<{
   selectedTextId?: string | null;
   /** A text dragged to a new centre (0–1 across and down); `done` when the drag ends. */
   onTextDrag?: (id: string, x: number, y: number, done: boolean) => void;
+  /** A text clicked on the picture: it is picked (and can be dragged at once). */
+  onTextPick?: (id: string) => void;
+  /** The picked text's corner dragged: its new size (% of the picture's height). */
+  onTextResize?: (id: string, size: number, done: boolean) => void;
+  /** The captions dragged up or down: where they now sit. */
+  onCaptionMove?: (place: CaptionPlace, margin: number, done: boolean) => void;
   /** How far the Program is zoomed: a pointer's move on screen is this much larger than on the picture. */
   zoom?: number;
   /** For texts behind the person: the picture to cut them from. */
   person?: PersonCut;
-}> = ({ captions, words, style, clock, aspect, guides = false, thirds = false, texts = [], selectedTextId = null, onTextDrag, zoom = 1, person }) => {
+}> = ({ captions, words, style, clock, aspect, guides = false, platform = null, thirds = false, texts = [], selectedTextId = null, onTextDrag, onTextPick, onTextResize, onCaptionMove, zoom = 1, person }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -81,6 +93,11 @@ export const CaptionOverlay: React.FC<{
   const time = useRef(clock.currentTime);
   /** Where the picked text is drawn now, in px of the picture, for its frame and its drag. */
   const [pickedBox, setPickedBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  /** Every text on the picture now, and the caption, in px of the picture: what can be grabbed. */
+  const [hitBoxes, setHitBoxes] = useState<{ texts: { id: string; x: number; y: number; w: number; h: number }[]; caption: { x: number; y: number; w: number; h: number } | null }>({ texts: [], caption: null });
+  const hitKey = useRef('');
+  /** While dragging: the centre lines a text has snapped to. */
+  const [snapped, setSnapped] = useState<{ x: boolean; y: boolean } | null>(null);
   /** The last cut and the frame it was made from, so a paused picture is cut once. */
   const lastCut = useRef<{ video: HTMLVideoElement; t: number; mask: PersonMask | null } | null>(null);
   /** Counts up when the cutter has loaded, to draw again with the hole. */
@@ -125,10 +142,11 @@ export const CaptionOverlay: React.FC<{
     const cue = index >= 0 ? captions[index] : null;
     const saying = cue && needsSaying(style) ? sayingWordAt(captionWordTimes(cue, words), t) : -1;
     const motion = cue ? captionMotion(style, cue, t) : { inShare: 1, outShare: 0 };
+    const anim = cue ? captionAnimAt(style, captions, cue, t) : null;
     // While paused, the picked text shows whole, so it can be seen as it is edited; playing, it moves as in the MP4.
     const onScreen = texts
       .filter((item) => item.start <= t && t < item.end)
-      .map((item) => ({ item, motion: !clock.isPlaying && item.id === selectedTextId ? { inShare: 1, outShare: 0, loopPhase: 0 } : textMotion(item, t) }));
+      .map((item) => ({ item, motion: !clock.isPlaying && item.id === selectedTextId ? ({ inShare: 1, outShare: 0, loopPhase: 0 } as TextMotion & { loopPhase: number }) : textMotion(item, t) }));
     const behind = onScreen.filter(({ item }) => item.behind);
     // The frame the person is cut from: the one the video shows now.
     let cutFrom: HTMLVideoElement | null = null;
@@ -146,8 +164,10 @@ export const CaptionOverlay: React.FC<{
     }
     // Drawn again only when what shows changes: the caption, the word, a text, a step of their motion, or the frame a text is cut from.
     const key =
-      `${index}:${saying}:${Math.round(motion.inShare * 40)}:${Math.round(motion.outShare * 40)}` +
-      onScreen.map(({ item, motion: m }) => `|${item.id}:${Math.round(m.inShare * 40)}:${Math.round(m.outShare * 40)}:${Math.round(m.loopPhase * 60)}`).join('') +
+      `${index}:${saying}:${Math.round(motion.inShare * 40)}:${Math.round(motion.outShare * 40)}:${cue ? captionFrameKey(anim, cue.text) : ''}` +
+      onScreen
+        .map(({ item, motion: m }) => `|${item.id}:${Math.round(m.inShare * 40)}:${Math.round(m.outShare * 40)}:${Math.round(m.loopPhase * 60)}:${m.ms === undefined ? 's' : textFrameKey(item, m.ms)}`)
+        .join('') +
       `|p${cutKey}`;
     if (!force && key === drawn.current) return;
     drawn.current = key;
@@ -180,13 +200,38 @@ export const CaptionOverlay: React.FC<{
     // Under the person (T2), the person's tint when asked, then the captions and T1 over everything.
     const behindBoxes = drawBehindTexts(ctx, behind, mask, place);
     if (mask && person?.showCut) drawCutOut(ctx, mask, place);
+    const scaled = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x / ratio, y: b.y / ratio, w: b.w / ratio, h: b.h / ratio });
+    const grabbable: { id: string; x: number; y: number; w: number; h: number }[] = [];
+    for (const [id, b] of behindBoxes) grabbable.push({ id, ...scaled(b) });
     const pickedBehind = selectedTextId ? behindBoxes.get(selectedTextId) : undefined;
-    if (pickedBehind) picked = { x: pickedBehind.x / ratio, y: pickedBehind.y / ratio, w: pickedBehind.w / ratio, h: pickedBehind.h / ratio };
-    if (cue) drawCaption(ctx, cue.text, style, canvas.width, canvas.height, saying, motion);
+    if (pickedBehind) picked = scaled(pickedBehind);
+    let captionBox: { x: number; y: number; w: number; h: number } | null = null;
+    if (cue) {
+      drawCaption(ctx, cue.text, style, canvas.width, canvas.height, saying, motion, anim);
+      // Where the caption block sits, to grab it by.
+      ctx.save();
+      ctx.font = captionFont(style, (style.size / 100) * canvas.height);
+      const laid = layoutCaption(cue.text, style, canvas.width, canvas.height, (s) => ctx.measureText(s).width);
+      ctx.restore();
+      if (laid.boxes.length > 0) {
+        const x0 = Math.max(0, Math.min(...laid.boxes.map((b) => b.x)));
+        const y0 = Math.min(...laid.boxes.map((b) => b.y));
+        const x1 = Math.min(canvas.width, Math.max(...laid.boxes.map((b) => b.x + b.width)));
+        const y1 = Math.max(...laid.boxes.map((b) => b.y + b.height));
+        captionBox = scaled({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+      }
+    }
     for (const { item, motion: m } of onScreen) {
       if (item.behind) continue;
       const drawnBox = drawTextItem(ctx, item, canvas.width, canvas.height, m);
-      if (item.id === selectedTextId && drawnBox) picked = { x: drawnBox.x / ratio, y: drawnBox.y / ratio, w: drawnBox.w / ratio, h: drawnBox.h / ratio };
+      if (drawnBox) grabbable.push({ id: item.id, ...scaled(drawnBox) });
+      if (item.id === selectedTextId && drawnBox) picked = scaled(drawnBox);
+    }
+    const nextHit = { texts: grabbable, caption: captionBox };
+    const hk = JSON.stringify(nextHit, (_, v) => (typeof v === 'number' ? Math.round(v) : v));
+    if (hk !== hitKey.current) {
+      hitKey.current = hk;
+      setHitBoxes(nextHit);
     }
     setPickedBox((prev) =>
       prev && picked && Math.abs(prev.x - picked.x) < 0.5 && Math.abs(prev.y - picked.y) < 0.5 && Math.abs(prev.w - picked.w) < 0.5 && Math.abs(prev.h - picked.h) < 0.5
@@ -221,6 +266,18 @@ export const CaptionOverlay: React.FC<{
           <span className="absolute inset-[10%] rounded-sm border border-dashed border-white/25" />
         </div>
       )}
+      {platform && (
+        <div aria-hidden="true" className="absolute" style={{ left: pic.x, top: pic.y, width: pic.w, height: pic.h }}>
+          {SAFE_PLATFORMS.find((p) => p.id === platform)?.zones.map(([x, y, w, h], n) => (
+            <span
+              key={n}
+              className="absolute bg-rose-500/20 border border-dashed border-rose-300/60"
+              style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}
+            />
+          ))}
+          <span className="absolute left-1.5 top-1.5 px-1.5 rounded bg-black/60 text-[10px] text-rose-100">{SAFE_PLATFORMS.find((p) => p.id === platform)?.label}: keep words out of the red</span>
+        </div>
+      )}
       {thirds && (
         <div aria-hidden="true" className="absolute" style={{ left: pic.x, top: pic.y, width: pic.w, height: pic.h }}>
           {[1, 2].map((n) => (
@@ -231,49 +288,166 @@ export const CaptionOverlay: React.FC<{
           ))}
         </div>
       )}
-      {pickedBox && selectedTextId && onTextDrag && (
+      {snapped && (snapped.x || snapped.y) && (
+        <div aria-hidden="true" className="absolute" style={{ left: pic.x, top: pic.y, width: pic.w, height: pic.h }}>
+          {snapped.x && <span className="absolute top-0 bottom-0 left-1/2 border-l border-fuchsia-400" />}
+          {snapped.y && <span className="absolute left-0 right-0 top-1/2 border-t border-fuchsia-400" />}
+        </div>
+      )}
+      {onCaptionMove && hitBoxes.caption && (
         <div
-          role="button"
-          tabIndex={-1}
-          aria-label="Drag to move the text"
-          title="Drag to move the text"
-          className="pointer-events-auto absolute rounded-sm outline outline-2 outline-violet-400 outline-offset-4 cursor-move touch-none"
-          style={{ left: pic.x + pickedBox.x, top: pic.y + pickedBox.y, width: pickedBox.w, height: pickedBox.h }}
+          aria-hidden="true"
+          title="Drag the captions up or down"
+          className="pointer-events-auto absolute rounded-sm cursor-ns-resize touch-none hover:outline hover:outline-1 hover:outline-dashed hover:outline-sky-300/80 hover:outline-offset-2"
+          style={{ left: pic.x + hitBoxes.caption.x, top: pic.y + hitBoxes.caption.y, width: hitBoxes.caption.w, height: hitBoxes.caption.h }}
           onPointerDown={(e) => {
-            if (e.button !== 0) return;
-            const item = texts.find((t) => t.id === selectedTextId);
-            if (!item || pic.w <= 0 || pic.h <= 0) return;
+            if (e.button !== 0 || pic.h <= 0 || !hitBoxes.caption) return;
             e.preventDefault();
+            e.stopPropagation();
+            const block = hitBoxes.caption.h / pic.h;
+            const top0 = hitBoxes.caption.y / pic.h;
+            const cy = e.clientY;
+            const target = e.currentTarget;
+            target.setPointerCapture(e.pointerId);
+            const at = (ev: PointerEvent): { place: CaptionPlace; margin: number } => {
+              const top = Math.min(1 - block, Math.max(0, top0 + (ev.clientY - cy) / zoom / pic.h));
+              const centre = top + block / 2;
+              if (!ev.altKey && Math.abs(centre - 0.5) < 0.04) return { place: 'middle', margin: style.margin };
+              const r = (v: number) => Math.round(Math.min(45, Math.max(0, v * 100)) * 10) / 10;
+              return centre < 0.5 ? { place: 'top', margin: r(top) } : { place: 'bottom', margin: r(1 - top - block) };
+            };
+            const move = (ev: PointerEvent) => {
+              const p = at(ev);
+              setSnapped(p.place === 'middle' ? { x: false, y: true } : null);
+              onCaptionMove(p.place, p.margin, false);
+            };
+            const up = (ev: PointerEvent) => {
+              target.removeEventListener('pointermove', move);
+              target.removeEventListener('pointerup', up);
+              setSnapped(null);
+              const p = at(ev);
+              onCaptionMove(p.place, p.margin, true);
+            };
+            target.addEventListener('pointermove', move);
+            target.addEventListener('pointerup', up);
+          }}
+        />
+      )}
+      {onTextDrag &&
+        hitBoxes.texts.map((b) => {
+          const isPicked = b.id === selectedTextId;
+          const box = isPicked && pickedBox ? pickedBox : b;
+          const item = texts.find((t) => t.id === b.id);
+          if (!item) return null;
+          /** Drags the text by its centre; it snaps to the picture's middle lines unless Alt is held. */
+          const startMove = (e: React.PointerEvent<HTMLDivElement>) => {
+            if (e.button !== 0 || pic.w <= 0 || pic.h <= 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (!isPicked) onTextPick?.(item.id);
             const start = { cx: e.clientX, cy: e.clientY, x: item.x, y: item.y };
             const target = e.currentTarget;
             target.setPointerCapture(e.pointerId);
-            const at = (ev: PointerEvent) => ({
-              x: Math.min(1, Math.max(0, start.x + (ev.clientX - start.cx) / zoom / pic.w)),
-              y: Math.min(1, Math.max(0, start.y + (ev.clientY - start.cy) / zoom / pic.h)),
-            });
+            let moved = false;
+            const at = (ev: PointerEvent) => {
+              let x = Math.min(1, Math.max(0, start.x + (ev.clientX - start.cx) / zoom / pic.w));
+              let y = Math.min(1, Math.max(0, start.y + (ev.clientY - start.cy) / zoom / pic.h));
+              const sx = !ev.altKey && Math.abs(x - 0.5) < 0.012;
+              const sy = !ev.altKey && Math.abs(y - 0.5) < 0.012;
+              if (sx) x = 0.5;
+              if (sy) y = 0.5;
+              return { x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000, sx, sy };
+            };
             const move = (ev: PointerEvent) => {
+              if (!moved && Math.hypot(ev.clientX - start.cx, ev.clientY - start.cy) < 3) return;
+              moved = true;
               const p = at(ev);
+              setSnapped({ x: p.sx, y: p.sy });
               onTextDrag(item.id, p.x, p.y, false);
             };
             const up = (ev: PointerEvent) => {
               target.removeEventListener('pointermove', move);
               target.removeEventListener('pointerup', up);
+              setSnapped(null);
+              if (!moved) return;
               const p = at(ev);
               onTextDrag(item.id, p.x, p.y, true);
             };
             target.addEventListener('pointermove', move);
             target.addEventListener('pointerup', up);
-          }}
-        >
-          <span className="absolute -left-1.5 -top-1.5 w-2.5 h-2.5 rounded-sm bg-white" />
-          <span className="absolute -right-1.5 -bottom-1.5 w-2.5 h-2.5 rounded-sm bg-white" />
-        </div>
-      )}
+          };
+          return (
+            <div
+              key={b.id}
+              role="button"
+              tabIndex={isPicked ? 0 : -1}
+              aria-label={isPicked ? 'The picked text: drag to move it, arrow keys nudge it' : `Pick and move the text: ${item.text}`}
+              title={isPicked ? 'Drag to move · corner to resize · arrow keys nudge (Shift: more) · Alt: no snapping' : 'Click to pick this text, drag to move it'}
+              className={`pointer-events-auto absolute rounded-sm cursor-move touch-none focus:outline-none ${
+                isPicked ? `outline outline-2 outline-violet-400 outline-offset-4 ${item.behind ? 'outline-dashed' : ''}` : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-violet-300/80 hover:outline-offset-4'
+              }`}
+              style={{ left: pic.x + box.x, top: pic.y + box.y, width: box.w, height: box.h, zIndex: isPicked ? 3 : 2 }}
+              onPointerDown={startMove}
+              onKeyDown={(e) => {
+                const step = e.shiftKey ? 0.02 : 0.004;
+                const d = e.key === 'ArrowLeft' ? [-step, 0] : e.key === 'ArrowRight' ? [step, 0] : e.key === 'ArrowUp' ? [0, -step] : e.key === 'ArrowDown' ? [0, step] : null;
+                if (!d) return;
+                e.preventDefault();
+                e.stopPropagation();
+                onTextDrag(item.id, Math.min(1, Math.max(0, item.x + d[0])), Math.min(1, Math.max(0, item.y + d[1])), true);
+              }}
+            >
+              {isPicked && (
+                <>
+                  <span className="absolute -left-1.5 -top-1.5 w-2.5 h-2.5 rounded-sm bg-white pointer-events-none" />
+                  {onTextResize ? (
+                    <span
+                      aria-hidden="true"
+                      title="Drag to make the text bigger or smaller"
+                      className="absolute -right-2 -bottom-2 w-3.5 h-3.5 rounded-sm bg-white border-2 border-violet-500 cursor-nwse-resize touch-none"
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const rect = e.currentTarget.parentElement!.getBoundingClientRect();
+                        const c = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+                        const d0 = Math.max(4, Math.hypot(e.clientX - c.x, e.clientY - c.y));
+                        const size0 = item.size;
+                        const target = e.currentTarget;
+                        target.setPointerCapture(e.pointerId);
+                        const at = (ev: PointerEvent) => Math.round(Math.min(30, Math.max(2, (size0 * Math.hypot(ev.clientX - c.x, ev.clientY - c.y)) / d0)) * 10) / 10;
+                        const move = (ev: PointerEvent) => onTextResize(item.id, at(ev), false);
+                        const up = (ev: PointerEvent) => {
+                          target.removeEventListener('pointermove', move);
+                          target.removeEventListener('pointerup', up);
+                          onTextResize(item.id, at(ev), true);
+                        };
+                        target.addEventListener('pointermove', move);
+                        target.addEventListener('pointerup', up);
+                      }}
+                    />
+                  ) : (
+                    <span className="absolute -right-1.5 -bottom-1.5 w-2.5 h-2.5 rounded-sm bg-white pointer-events-none" />
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })}
     </div>
   );
 };
 
 /** Where the dub's word times stand, for the highlight. */
+/** A phone app whose buttons sit over a tall video. */
+export type SafePlatform = 'reels' | 'shorts' | 'tiktok';
+/** Where each app's own buttons, name and caption cover a 9:16 picture: [left, top, width, height] as shares of it. */
+export const SAFE_PLATFORMS: { id: SafePlatform; label: string; zones: [number, number, number, number][] }[] = [
+  { id: 'reels', label: 'Reels', zones: [[0, 0, 1, 0.14], [0, 0.8, 1, 0.2], [0.86, 0.45, 0.14, 0.35]] },
+  { id: 'shorts', label: 'Shorts', zones: [[0, 0, 1, 0.12], [0, 0.8, 1, 0.2], [0.84, 0.4, 0.16, 0.4]] },
+  { id: 'tiktok', label: 'TikTok', zones: [[0, 0, 1, 0.1], [0, 0.8, 1, 0.2], [0.85, 0.35, 0.15, 0.45]] },
+];
+
 export type WordTimingState = { status: 'idle' | 'timing' | 'done' | 'failed'; retry: () => void };
 
 const label = 'text-[11.5px] text-slate-400';
@@ -352,14 +526,7 @@ export const CaptionLookPanel: React.FC<{
         <span className={sectionTitle}>Text</span>
         <div className={row}>
           <span className={label}>Font</span>
-          <Select
-            value={style.font}
-            onChange={(font) => set({ font })}
-            ariaLabel="Caption font"
-            size="sm"
-            className="w-44"
-            options={CAPTION_FONTS.map((font) => ({ value: font, label: font }))}
-          />
+          <FontSelect value={style.font} onChange={(font) => set({ font })} ariaLabel="Caption font" className="w-44" />
         </div>
         <Range label="Size" value={style.size} min={2.5} max={12} step={0.1} onChange={(size) => set({ size })} shown={`${style.size.toFixed(1)} %`} />
         <Toggle label="Bold" on={style.bold} onChange={(bold) => set({ bold })} />

@@ -69,3 +69,36 @@ test('sayingWordAt keeps a word lit until the next begins', () => {
   assert.equal(sayingWordAt(times, 1.6), 1);
   assert.equal(sayingWordAt([], 1), -1);
 });
+
+test('captionPresets: a hand pick beats Smart Auto, which beats Take turns, which beats the one for all', async () => {
+  const { captionPresets, autoLitWords, captionAnimAt } = await import('./captionStyle.ts');
+  const cues = [
+    { start: 0, end: 2, text: 'one', motion: 'fade' },
+    { start: 2, end: 4, text: 'two' },
+    { start: 4, end: 6, text: 'three' },
+    { start: 6, end: 6, text: 'empty' },
+  ];
+  const all = normalizeCaptionStyle({ motion: 'fade' });
+  assert.deepEqual([...captionPresets(all, cues).values()], ['fade', 'fade', 'fade']);
+  const turns = normalizeCaptionStyle({ motion: 'fade', pattern: { ids: ['pop', 'slam'], every: 1, order: 'seq', seed: 1 } });
+  const picked = [...captionPresets(turns, [...cues]).values()];
+  assert.equal(picked[0], 'fade');
+  assert.notEqual(picked[1], picked[2]);
+  const smart = normalizeCaptionStyle({ smart: { on: true, mood: 'cinematic', seed: 1 } });
+  const bySmart = [...captionPresets(smart, [...cues]).values()];
+  assert.equal(bySmart[0], 'fade');
+  assert.ok(bySmart.slice(1).every((id) => id.length > 0));
+  assert.equal(captionAnimAt(normalizeCaptionStyle({}), cues, cues[1], 3).play, null);
+  assert.deepEqual([...autoLitWords('last', ['a', 'b', 'c'])], [2]);
+  assert.deepEqual([...autoLitWords('longest', ['a', 'hello,', 'hey'])], [1]);
+  assert.deepEqual([...autoLitWords('numbers', ['only', '5', 'मिनट', '२०'])], [1, 3]);
+  assert.equal(autoLitWords('off', ['a']).size, 0);
+});
+
+test('normalizeCaptionStyle keeps the motion settings in range', () => {
+  const s = normalizeCaptionStyle({ motion: 'nope', motionSpeed: 9, motionOut: 'spin' as never, autoWord: 'all' as never });
+  assert.equal(s.motion, '');
+  assert.equal(s.motionSpeed, 3);
+  assert.equal(s.motionOut, 'preset');
+  assert.equal(s.autoWord, 'off');
+});
