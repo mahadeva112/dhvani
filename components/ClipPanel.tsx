@@ -74,7 +74,9 @@ export const ClipPanel: React.FC<{
   onSpeed: (speed: number) => void;
   onFreeze: () => void;
   onSeek: (t: number) => void;
-}> = ({ clip, clips, limit, playhead, onChange, onSpeed, onFreeze, onSeek }) => {
+  /** Transform, crop, opacity and speed ('video'), or fades and the transition ('transition'); both when left out. */
+  part?: 'video' | 'transition';
+}> = ({ clip, clips, limit, playhead, onChange, onSpeed, onFreeze, onSeek, part }) => {
   if (!clip) {
     return (
       <div className="flex-1 grid place-items-center text-center px-6">
@@ -145,6 +147,8 @@ export const ClipPanel: React.FC<{
         </span>
       </div>
 
+      {part !== 'transition' && (
+      <>
       <InspectorCard icon={Move} title="Transform" value={keyedT ? 'Keyframed' : t.zoom !== 1 || t.x || t.y || t.rotation ? `${Math.round(t.zoom * 100)} %` : 'Fit'}>
         <KeyedRange label="Zoom" value={now.zoom} min={0.05} max={4} step={0.01} shown={`${Math.round(now.zoom * 100)} %`} onChange={(v) => set('zoom', v)} keyed={keyed('zoom', now.zoom)} />
         <KeyedRange label="Position X" value={now.x} min={-1} max={1} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={keyed('x', now.x)} />
@@ -205,6 +209,9 @@ export const ClipPanel: React.FC<{
         </button>
       </InspectorCard>
 
+      </>
+      )}
+      {part !== 'video' && (
       <InspectorCard icon={Blend} title="Fade and dissolve" value={clip.fadeIn || clip.fadeOut || clip.dissolve ? 'On' : 'None'}>
         <InspectorRange label="Fade in" value={clip.fadeIn ?? 0} min={0} max={fadeMax} step={0.05} shown={`${(clip.fadeIn ?? 0).toFixed(2)} s`} onChange={(v) => onChange({ ...clip, fadeIn: v > 0 ? v : undefined })} />
         <InspectorRange label="Fade out" value={clip.fadeOut ?? 0} min={0} max={fadeMax} step={0.05} shown={`${(clip.fadeOut ?? 0).toFixed(2)} s`} onChange={(v) => onChange({ ...clip, fadeOut: v > 0 ? v : undefined })} />
@@ -244,11 +251,12 @@ export const ClipPanel: React.FC<{
           </>
         ) : (
           <p className="text-[11px] text-slate-500">
-            A transition needs a clip right before this one on V{insertTrack(clip)}, touching it. Ctrl + T at a cut adds a cross dissolve of {DISSOLVE_SECONDS} s; the Transitions page adds the others.
+            A transition needs a clip right before this one on V{insertTrack(clip)}, touching it. Ctrl + T at a cut adds a cross dissolve of {DISSOLVE_SECONDS} s; Transitions in the Effects Library add the others.
           </p>
         )}
         <p className="text-[11px] text-slate-500">Or drag the white handles on the clip's top corners.</p>
       </InspectorCard>
+      )}
     </div>
   );
 };

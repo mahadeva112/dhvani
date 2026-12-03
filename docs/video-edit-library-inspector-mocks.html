@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — Library and Inspector</title>
+<script src="https://cdn.tailwindcss.com/3.4.10"></script>
+<style>
+  body { background:#08090a; color:#ececef; font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", sans-serif; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .panel { background: linear-gradient(180deg,#131418 0%,#101114 100%); border:1px solid #24262b; border-radius:14px; }
+  .chip { border:1px solid #2a2c32; background:#16171b; border-radius:8px; }
+  svg.i { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .tab { padding:6px 12px; border-radius:10px; font-size:13px; color:#abadb5; border:1px solid #24262b; background:#111214; cursor:pointer; }
+  .tab.on { color:#fff; background:#1f1a33; border-color:#8b5cf6; }
+  .pickbtn { padding:4px 10px; border-radius:999px; font-size:12px; color:#abadb5; border:1px solid #24262b; cursor:pointer; }
+  .pickbtn.on { color:#fde68a; border-color:#f59e0b; background:rgba(245,158,11,.12); }
+  .note { background:#101114; border:1px solid #24262b; border-radius:12px; }
+  .note b { color:#e9d5ff; }
+  .film { background-image:url('mock-assets/review-video-demo.webp'); background-size:auto 100%; background-repeat:repeat-x; }
+  .thumb { border-radius:8px; border:1px solid #24262b; background:#0b0c0e; overflow:hidden; cursor:grab; position:relative; }
+  .thumb:hover { border-color:#8b5cf6; }
+  .thumb .pic { height:58px; display:grid; place-items:center; background:linear-gradient(135deg,#1b1d24,#0e0f12); }
+  .thumb .nm { font-size:10.5px; color:#c6c8ce; padding:4px 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .card { border:1px solid #24262b; background:#0f1013; border-radius:12px; }
+  .card .hd { display:flex; align-items:center; gap:8px; padding:0 12px; height:38px; border-bottom:1px solid #24262b; font-size:12.5px; font-weight:600; }
+  .card .hd .v { margin-left:auto; font-weight:400; font-size:11px; color:#8b8e98; }
+  .card .bd { padding:10px 12px; display:flex; flex-direction:column; gap:10px; }
+  .ico { width:22px; height:22px; border-radius:6px; background:rgba(139,92,246,.13); color:#c4b5fd; display:grid; place-items:center; }
+  .rng { display:flex; flex-direction:column; gap:4px; font-size:11.5px; }
+  .rng .t { display:flex; justify-content:space-between; color:#8b8e98; }
+  .rng .t b { color:#ececef; font-weight:500; font-family:"JetBrains Mono",monospace; }
+  input[type=range] { accent-color:#8b5cf6; width:100%; height:4px; }
+  .seg { display:flex; gap:2px; padding:2px; border:1px solid #2a2c32; border-radius:8px; background:#16171b; font-size:11px; }
+  .seg span { padding:3px 8px; border-radius:6px; color:#8b8e98; }
+  .seg span.on { background:#2a2c33; color:#fff; }
+  .lane { position:relative; border-bottom:1px solid #1d1f23; }
+  .head { border-right:1px solid #24262b; border-bottom:1px solid #1d1f23; display:flex; align-items:center; gap:6px; padding:0 8px; font-size:11px; color:#c6c8ce; }
+  .clip { position:absolute; top:3px; bottom:3px; border-radius:5px; overflow:hidden; }
+  .sel { outline:2px solid #fbbf24; outline-offset:-1px; box-shadow:0 0 0 3px rgba(251,191,36,.2); }
+  .wv { position:absolute; inset:5px 4px; display:flex; align-items:center; gap:1px; }
+  .wv i { display:block; width:2px; border-radius:1px; background:currentColor; opacity:.9; }
+  .mock { display:none; } .mock.on { display:block; }
+  .tree div { padding:3px 8px; border-radius:6px; font-size:12px; color:#c6c8ce; display:flex; align-items:center; gap:6px; }
+  .tree div.on { background:#1f1a33; color:#fff; }
+  .tree div.sub { padding-left:22px; color:#9a9ca5; font-size:11.5px; }
+  kbd { font-family:"JetBrains Mono",monospace; font-size:10px; padding:0 5px; border-radius:4px; border:1px solid #3a3d45; color:#c6c8ce; background:#15161a; }
+</style>
+</head>
+<body class="p-5">
+<div class="max-w-[1320px] mx-auto">
+  <h1 class="text-[20px] font-semibold">Video edit: বাঁদিকে Library, ডানদিকে Inspector</h1>
+  <p class="text-[13px] text-slate-400 mt-1">তৈরি template সবসময় বাঁদিকে খোলা। টেনে টাইমলাইনে ফেলা যায়, বা কিছু বাছা থাকলে ক্লিক করলে তার ওপর লাগে। ডানদিকে শুধু যা বাছা হয়েছে তার কাজ। নিচের হলুদ বোতাম দিয়ে "কী বাছা আছে" বদলে Inspector দেখুন।</p>
+  <div class="flex gap-2 mt-4" id="tabs">
+    <button class="tab on" data-m="a">Mock A · DaVinci-র মতো</button>
+    <button class="tab" data-m="b">Mock B · Premiere-র মতো</button>
+    <button class="tab" data-m="c">Mock C · বড় ছবি, এক তালিকা</button>
+  </div>
+  <div class="flex items-center gap-2 mt-3 text-[12px] text-slate-400">বাছা আছে:
+    <span class="pickbtn on" data-p="video">ভিডিও ক্লিপ (V2)</span>
+    <span class="pickbtn" data-p="audio">অডিও লাইন (A1)</span>
+    <span class="pickbtn" data-p="text">টেক্সট (T1)</span>
+    <span class="pickbtn" data-p="caption">ক্যাপশন</span>
+    <span class="pickbtn" data-p="none">কিছুই না</span>
+  </div>
+  <div id="mocks" class="mt-4"></div>
+</div>
+
+<script>
+const I = {
+  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  title:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15h10M7 11h6"/>',
+  type:'<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
+  orbit:'<circle cx="12" cy="12" r="3"/><path d="M20.2 8.6A9 9 0 1 0 21 12"/>',
+  cc:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3"/>',
+  blend:'<circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/>',
+  contrast:'<circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+  move:'<path d="M12 2v20M2 12h20M5 9l-3 3 3 3M19 9l3 3-3 3M9 5l3-3 3 3M9 19l3 3 3-3"/>',
+  crop:'<path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2"/>',
+  gauge:'<path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',
+  vol:'<path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
+  wave:'<path d="M2 12h2M6 8v8M10 5v14M14 8v8M18 10v4M22 12h0"/>',
+  sliders:'<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  film:'<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 8h5M17 8h5M2 16h5M17 16h5"/>',
+  chev:'<path d="M6 9l6 6 6-6"/>',
+  x:'<path d="M18 6L6 18M6 6l12 12"/>',
+  play:'<path d="M6 4l14 8-14 8z"/>',
+};
+const ic = (n, c='') => `<svg class="i ${c}" viewBox="0 0 24 24">${I[n]}</svg>`;
+const SEC = 30, pct = (s) => (s / SEC * 100).toFixed(2) + '%';
+const bars = (n, seed=1) => { let o=''; for (let k=0;k<n;k++){ const h = 20 + Math.abs(Math.sin(k*0.7+seed)*Math.cos(k*0.23+seed*2))*75; o+=`<i style="height:${h.toFixed(0)}%"></i>`; } return `<div class="wv">${o}</div>`; };
+
+/* ---------- library content ---------- */
+const CATS = [
+  ['media','Media','folder'],['titles','Titles','title'],['text','Text effects','orbit'],['captions','Caption styles','cc'],['trans','Transitions','blend'],['looks','Looks','contrast'],
+];
+const T = {
+  titles: [
+    ['Lower third · Bar','<div class="w-[80%] text-left"><div class="h-1.5 w-8 bg-violet-400 mb-1"></div><div class="text-[11px] font-bold">प्रिया शर्मा</div><div class="text-[8px] text-slate-400">Host</div></div>'],
+    ['Lower third · Glass','<div class="px-2 py-1 rounded bg-white/10 backdrop-blur text-[11px] font-semibold">प्रिया शर्मा</div>'],
+    ['Big title','<div class="text-[16px] font-black tracking-tight">हर ढलान</div>'],
+    ['Chapter','<div class="text-center"><div class="text-[8px] text-amber-300 tracking-widest">PART 2</div><div class="text-[12px] font-bold">आवाज़</div></div>'],
+    ['Quote','<div class="text-[11px] italic">“सुनिए…”</div>'],
+    ['Subscribe','<div class="px-2 py-0.5 rounded bg-rose-600 text-[10px] font-bold">SUBSCRIBE</div>'],
+  ],
+  text: [
+    ['Fade up','<div class="text-[13px] font-bold opacity-70 translate-y-1">हर ढलान</div>'],
+    ['Typewriter','<div class="text-[13px] font-bold">हर ढ<span class="text-violet-300">|</span></div>'],
+    ['Pop','<div class="text-[15px] font-black scale-110">हर ढलान</div>'],
+    ['Slide in','<div class="text-[13px] font-bold -translate-x-2">हर ढलान →</div>'],
+    ['Word by word','<div class="text-[13px] font-bold">हर <span class="text-amber-300">ढलान</span></div>'],
+    ['Behind person','<div class="text-[18px] font-black text-white/30">हर</div>'],
+  ],
+  captions: [
+    ['Box','<span class="px-1.5 py-0.5 bg-black text-[12px] font-bold">हर ढलान</span>'],
+    ['Karaoke','<span class="text-[12px] font-bold">हर <span class="text-sky-300">ढलान</span></span>'],
+    ['Yellow','<span class="text-[12px] font-bold text-yellow-300">हर ढलान</span>'],
+    ['Word pop','<span class="text-[14px] font-black">हर <span class="text-amber-300">ढलान</span></span>'],
+    ['News strip','<span class="px-2 py-0.5 bg-red-700 text-[11px] font-bold">हर ढलान</span>'],
+    ['Soft card','<span class="px-1.5 py-0.5 bg-white text-black text-[11px] font-bold rounded">हर ढलान</span>'],
+  ],
+  trans: [
+    ['Cross dissolve','<div class="w-16 h-8 rounded" style="background:linear-gradient(90deg,#6d28d9,#0ea5e9)"></div>'],
+    ['Dip to black','<div class="w-16 h-8 rounded" style="background:linear-gradient(90deg,#6d28d9,#000 50%,#0ea5e9)"></div>'],
+    ['Dip to white','<div class="w-16 h-8 rounded" style="background:linear-gradient(90deg,#6d28d9,#fff 50%,#0ea5e9)"></div>'],
+  ],
+  looks: [
+    ['Warm','<div class="w-16 h-9 rounded film" style="background-size:cover;filter:sepia(.4) saturate(1.3)"></div>'],
+    ['Cool','<div class="w-16 h-9 rounded film" style="background-size:cover;filter:hue-rotate(180deg) saturate(.8)"></div>'],
+    ['Black & white','<div class="w-16 h-9 rounded film" style="background-size:cover;filter:grayscale(1)"></div>'],
+    ['Punch','<div class="w-16 h-9 rounded film" style="background-size:cover;filter:contrast(1.3) saturate(1.4)"></div>'],
+  ],
+  media: [
+    ['review-video-demo.mp4','<div class="w-full h-full film" style="background-size:cover"></div>'],
+    ['broll.mp4','<div class="w-full h-full film" style="background-size:cover;filter:hue-rotate(140deg)"></div>'],
+    ['music.mp3','<div class="w-full h-full text-sky-300 relative">'+bars(30,2)+'</div>'],
+  ],
+};
+const thumbs = (key, cols=3) => `<div class="grid gap-2" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${T[key].map(([n,h])=>`<div class="thumb"><div class="pic">${h}</div><div class="nm">${n}</div></div>`).join('')}</div>`;
+
+/* ---------- inspector content by pick ---------- */
+const rng = (k, v, val) => `<div class="rng"><div class="t">${k}<b>${v}</b></div><input type="range" value="${val}"></div>`;
+const card = (icon, title, value, body) => `<div class="card"><div class="hd"><span class="ico">${ic(icon)}</span>${title}<span class="v">${value}</span></div><div class="bd">${body}</div></div>`;
+const PICK = {
+  video: { title:'Clip', sub:'broll.mp4 · V2', tabs:['Video','Audio','Transition'], cards: () => [
+    card('move','Transform','100 %', rng('Zoom','100 %',30)+rng('Position X','0',50)+rng('Rotation','0°',50)),
+    card('crop','Crop','None', rng('Left','0 %',0)+rng('Right','0 %',0)),
+    card('sun','Opacity','100 %', rng('Opacity','100 %',100)),
+    card('gauge','Speed','100 %', '<div class="seg"><span>50%</span><span class="on">100%</span><span>150%</span><span>200%</span></div>'),
+    card('blend','Fades','0 · 0.5 s', rng('In','0 s',0)+rng('Out','0.5 s',30)),
+  ]},
+  audio: { title:'Audio', sub:'Line 04 · Priya', tabs:['Audio','Line'], cards: () => [
+    card('vol','Volume','0.0 dB', rng('Gain','0.0 dB',66)),
+    card('gauge','Speed','100 %', rng('Speed','100 %',50)),
+    card('sun','Fades','0 · 120 ms', rng('In','0 ms',0)+rng('Out','120 ms',12)),
+  ]},
+  text: { title:'Text', sub:'प्रिया शर्मा · T1', tabs:['Text','Animation'], cards: () => [
+    card('type','Words','', '<div class="rounded-md border border-[#2a2c32] bg-[#0b0c0e] px-2 py-1.5 text-[14px]">प्रिया शर्मा</div>'),
+    card('type','Font','Nirmala UI · Bold', '<div class="flex gap-2 items-center text-[11.5px]"><span class="chip px-2 h-7 flex items-center flex-1">Nirmala UI</span><span class="chip px-2 h-7 flex items-center">Bold</span><span class="w-6 h-6 rounded bg-white border border-slate-600"></span></div>'+rng('Size','5.2 %',35)),
+    card('orbit','Animation','Fade up · Hold · Fade', '<div class="grid grid-cols-3 gap-1.5 text-[10.5px] text-center"><div class="thumb"><div class="pic" style="height:36px">In</div><div class="nm">Fade up</div></div><div class="thumb"><div class="pic" style="height:36px">Loop</div><div class="nm">None</div></div><div class="thumb"><div class="pic" style="height:36px">Out</div><div class="nm">Fade</div></div></div><p class="text-[10.5px] text-slate-500">বাঁদিকের Text effects থেকে টেনে এনে এখানে ফেলা যায়</p>'),
+  ]},
+  caption: { title:'Caption', sub:'2 of 3', tabs:['Caption','Style'], cards: () => [
+    card('cc','Words','3.2 s · 4 cps', '<div class="rounded-md border border-[#2a2c32] bg-[#0b0c0e] px-2 py-1.5 text-[14px]">आज हम बात करेंगे</div><div class="flex gap-2 text-[11px] mono"><span class="chip px-2 h-7 flex items-center">In 00:03.6</span><span class="chip px-2 h-7 flex items-center">Out 00:06.4</span></div>'),
+    card('cc','This caption’s look','Same as all', '<p class="text-[11px] text-slate-400">সব ক্যাপশনের look Project-এ। এখানে বদলালে শুধু এই একটা।</p>'),
+  ]},
+  none: { title:'Project', sub:'Nothing picked', tabs:['MP4','Mix','Captions'], cards: () => [
+    card('film','The MP4','0:29', '<div class="text-[11.5px] text-slate-400 flex justify-between">Picture <span class="mono text-slate-200">16:9 · 960 × 540</span></div>'),
+    card('sliders','Mix','Dub + music', rng('Music','−9 dB',55)+rng("Video's own sound",'Off',0)+'<div class="flex justify-between text-[11.5px] text-slate-400">Dip music under the dub <span class="w-8 h-4 rounded-full bg-violet-500 relative"><span class="absolute right-0.5 top-0.5 w-3 h-3 rounded-full bg-white"></span></span></div>'),
+    card('cc','All captions','Box · bottom', '<div class="text-[11.5px] text-slate-400">Look, size, place: বাঁদিকের Caption styles থেকে একটায় ক্লিক করলে সব ক্যাপশনে লাগে</div>'),
+  ]},
+};
+
+/* ---------- timeline ---------- */
+function timeline(pick) {
+  const S = (k) => pick === k ? 'sel' : '';
+  const rows = [
+    ['ST1','Captions','#60a5fa',26, [[0.8,3.2,'नमस्ते…',''],[3.6,6.4,'आज हम…',S('caption')],[7,10.2,'आवाज़ के…','']].map(([a,b,t,c])=>`<div class="clip ${c} text-[10px] px-1.5 flex items-center" style="left:${pct(a)};width:${pct(b-a)};background:#0f2740;border:1px solid #1d4f7a;color:#cfe3ff">${t}</div>`).join('')],
+    ['T1','Text','#f472b6',24, `<div class="clip ${S('text')} text-[10px] px-1.5 flex items-center" style="left:${pct(1)};width:${pct(5)};background:#3b0f2e;border:1px solid #9d2a73;color:#fbcfe8">प्रिया शर्मा</div>`],
+    ['V2','Video 2','#c4b5fd',30, `<div class="clip ${S('video')}" style="left:${pct(16)};width:${pct(6)};border:1px solid rgba(167,139,250,.6)"><div class="absolute inset-0 film" style="filter:hue-rotate(140deg)"></div></div>`],
+    ['V1','Video','#a78bfa',34, `<div class="clip film" style="left:0;width:100%;border:1px solid rgba(167,139,250,.6)"></div>`],
+    ['A1','Priya','#34d399',34, [[0.8,3.2,'01'],[7,10.2,'03'],[11,14.6,'04'],[19,23.4,'06']].map(([a,b,l])=>`<div class="clip ${l==='04'?S('audio'):''}" style="left:${pct(a)};width:${pct(b-a)};background:#34d39922;border:1px solid #34d39988;color:#34d399">${bars(Math.round((b-a)*8),a)}</div>`).join('')],
+    ['A2','Arjun','#a78bfa',34, [[3.6,6.4],[15.2,18.4],[24,27.6]].map(([a,b])=>`<div class="clip" style="left:${pct(a)};width:${pct(b-a)};background:#a78bfa22;border:1px solid #a78bfa88;color:#a78bfa">${bars(Math.round((b-a)*8),b)}</div>`).join('')],
+  ];
+  let ruler=''; for (let s=0;s<=SEC;s+=5) ruler += `<span class="absolute top-0 text-[10px] text-slate-500 mono" style="left:${pct(s)}">${s}s</span>`;
+  return `<section class="panel p-2">
+    <div class="flex items-center gap-2 px-1 pb-2"><span class="w-7 h-7 rounded-full bg-white text-slate-900 grid place-items-center">${ic('play')}</span><span class="h-7 px-2 rounded-lg border border-[#24262b] bg-[#0b0c0e] flex items-center mono text-[11px]">00:00:12:10</span></div>
+    <div class="grid" style="grid-template-columns:110px 1fr">
+      <div><div class="head" style="height:18px"></div>${rows.map(r=>`<div class="head" style="height:${r[3]}px"><span class="mono text-[10px] font-bold" style="color:${r[2]}">${r[0]}</span>${r[1]}</div>`).join('')}</div>
+      <div class="relative"><div class="lane" style="height:18px">${ruler}</div>${rows.map(r=>`<div class="lane" style="height:${r[3]}px">${r[4]}</div>`).join('')}<div class="absolute top-0 bottom-0 w-px bg-rose-500" style="left:${pct(12.4)}"></div></div>
+    </div></section>`;
+}
+
+/* ---------- inspector variants ---------- */
+function inspector(style, pick) {
+  const p = PICK[pick];
+  const head = `<div class="h-10 flex items-center gap-2 px-3 border-b border-[#24262b]"><span class="text-[13px] font-semibold">${p.title}</span><span class="text-[11px] text-slate-500 truncate">${p.sub}</span><span class="flex-1"></span>${pick!=='none'?`<span class="text-slate-500">${ic('x')}</span>`:''}</div>`;
+  if (style === 'a') // DaVinci: tabs on top, cards
+    return `${head}<div class="px-3 pt-2 flex gap-1">${p.tabs.map((t,n)=>`<span class="px-2.5 h-7 rounded-md text-[11.5px] flex items-center border ${n===0?'bg-[#1f1a33] text-violet-200 border-violet-500/60':'text-slate-400 border-[#24262b]'}">${t}</span>`).join('')}</div><div class="p-3 flex flex-col gap-2">${p.cards().join('')}</div>`;
+  if (style === 'b') // Premiere Effect Controls: one list of sections, fx labels, keyframe diamonds
+    return `${head}<div class="p-2 flex flex-col gap-1 text-[12px]">${p.cards().map(c=>c.replace('class="card"','class="card" style="border-radius:8px"').replace('<span class="ico">','<span class="text-[10px] font-bold text-violet-300 italic mr-0.5">fx</span><span class="ico" style="display:none">')).join('')}</div>`;
+  // c: no tabs, cards fold; first open
+  return `${head}<div class="p-3 flex flex-col gap-2">${p.cards().map((c,n)=> n===0 ? c : c.replace(/<div class="bd">[\s\S]*<\/div><\/div>$/, '</div>').replace('</span></div>', `</span><span class="text-slate-500 -rotate-90">${ic('chev')}</span></div>`)).join('')}</div>`;
+}
+
+/* ---------- library variants ---------- */
+function libraryA(cat) { // DaVinci: tree left + grid
+  return `<div class="h-10 flex items-center gap-2 px-3 border-b border-[#24262b]"><span class="text-[13px] font-semibold">Effects Library</span><span class="flex-1"></span><span class="chip h-7 px-2 flex items-center gap-1 text-[11px] text-slate-400">${ic('search')} Search</span></div>
+  <div class="grid h-[calc(100%-40px)]" style="grid-template-columns:118px 1fr">
+    <div class="tree border-r border-[#24262b] p-1.5 flex flex-col gap-0.5">${CATS.map(([k,n,i])=>`<div class="${k===cat?'on':''}">${ic(i)}${n}</div>`).join('')}
+      <div class="sub mt-1">Lower thirds</div><div class="sub">Big titles</div><div class="sub">Social</div></div>
+    <div class="p-2 overflow-hidden"><p class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold mb-1.5">${CATS.find(c=>c[0]===cat)[1]}</p>${thumbs(cat,2)}</div>
+  </div>`;
+}
+function libraryB() { // Premiere: one search + folder tree list
+  const folder = (n, open, items) => `<div class="text-[12px]"><div class="flex items-center gap-1.5 px-2 py-1 text-slate-200">${open?ic('chev'):`<span class="-rotate-90 inline-block">${ic('chev')}</span>`}${ic('folder')}${n}</div>${open?`<div class="pl-8 flex flex-col">${items.map(i=>`<div class="py-1 px-2 rounded text-slate-300 hover:bg-[#1c1d22] flex items-center gap-2"><span class="w-7 h-4 rounded-sm bg-[#1f1a33] border border-violet-500/40"></span>${i}</div>`).join('')}</div>`:''}</div>`;
+  return `<div class="h-10 flex items-center gap-2 px-3 border-b border-[#24262b]"><span class="text-[13px] font-semibold">Effects</span></div>
+  <div class="p-2"><div class="chip h-8 px-2 flex items-center gap-1.5 text-[12px] text-slate-500">${ic('search')} Search effects</div></div>
+  <div class="px-1 flex flex-col gap-0.5">
+    ${folder('Titles', true, ['Lower third · Bar','Lower third · Glass','Big title','Chapter'])}
+    ${folder('Text effects', true, ['Fade up','Typewriter','Pop','Word by word'])}
+    ${folder('Caption styles', false, [])}
+    ${folder('Transitions', false, [])}
+    ${folder('Looks', false, [])}
+    ${folder('Media', false, [])}
+  </div>`;
+}
+function libraryC() { // big thumbs, one scroll, chips
+  return `<div class="h-10 flex items-center gap-2 px-3 border-b border-[#24262b]"><span class="text-[13px] font-semibold">Library</span><span class="flex-1"></span><span class="chip h-7 px-2 flex items-center gap-1 text-[11px] text-slate-400">${ic('search')}</span></div>
+  <div class="px-3 pt-2 flex flex-wrap gap-1">${CATS.map(([k,n],i)=>`<span class="px-2 h-6 rounded-full text-[11px] flex items-center border ${i===1?'bg-[#1f1a33] text-violet-200 border-violet-500/60':'text-slate-400 border-[#24262b]'}">${n}</span>`).join('')}</div>
+  <div class="p-3 flex flex-col gap-3 overflow-hidden">
+    <div><p class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold mb-1.5">Titles</p>${thumbs('titles',3)}</div>
+    <div><p class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold mb-1.5">Text effects</p>${thumbs('text',3)}</div>
+  </div>`;
+}
+
+function windowMock(id, pick) {
+  const lib = id==='a' ? libraryA('titles') : id==='b' ? libraryB() : libraryC();
+  const libW = id==='c' ? 360 : 330;
+  return `<div class="overflow-x-auto"><div class="min-w-[1180px] rounded-2xl border border-[#24262b] bg-[#08090a] overflow-hidden">
+    <div class="h-11 px-3 flex items-center gap-2 border-b border-[#1d1f23]"><span class="text-[13px] font-semibold">Video edit</span><span class="text-[11px] text-slate-500">Bench · Hindi dub</span><span class="flex-1"></span><span class="chip h-7 px-2 text-[11px] flex items-center mono">540p · 0:29</span><span class="h-7 px-3 rounded-lg bg-violet-600 text-[12px] font-semibold flex items-center">Export MP4</span></div>
+    <div class="p-2 grid gap-2" style="grid-template-columns:${libW}px 1fr 300px">
+      <section class="panel h-[420px] overflow-hidden">${lib}</section>
+      <section class="panel h-[420px] grid place-items-center relative"><div class="h-[300px] aspect-video rounded-md film relative" style="background-size:cover;background-position:center">
+        <div class="absolute left-4 bottom-14 text-left"><div class="h-1.5 w-10 bg-violet-400 mb-1"></div><div class="text-[16px] font-bold">प्रिया शर्मा</div></div>
+        <div class="absolute left-0 right-0 bottom-3 text-center"><span class="px-2 py-0.5 bg-black text-[14px] font-bold">आज हम बात करेंगे</span></div></div></section>
+      <section class="panel h-[420px] overflow-hidden">${inspector(id, pick)}</section>
+    </div>
+    <div class="px-2 pb-2">${timeline(pick)}</div>
+  </div></div>`;
+}
+
+const NOTES = {
+  a: `<li><b>বাঁদিকে DaVinci-র Effects Library-র মতো:</b> বাঁয়ে ভাগের তালিকা (Media, Titles, Text effects, Caption styles, Transitions, Looks), প্রত্যেকটার ভেতরে ছোট ভাগ। পাশে ছবির grid।</li>
+      <li>টাইমলাইনে টেনে ফেললে বসে যায়। কিছু বাছা থাকলে ক্লিক করলে তার ওপর লাগে।</li>
+      <li><b>ডানদিকে Inspector-এর ওপরে ট্যাব</b> (Video · Audio · Transition, Resolve-এর মতো), নিচে card।</li>
+      <li>বাঁদিকের icon সারি (rail) আর থাকে না। Library-র ভেতরেই সব ভাগ।</li>`,
+  b: `<li><b>বাঁদিকে Premiere-র Effects প্যানেলের মতো:</b> ওপরে খোঁজার বাক্স, নিচে folder। খুললে নামের তালিকা, প্রত্যেক নামের পাশে ছোট icon।</li>
+      <li>এক জায়গায় অনেক বেশি জিনিস ধরে। কিন্তু ছবি ছোট, তাই দেখে বাছা কঠিন।</li>
+      <li><b>ডানদিকে Premiere-র Effect Controls-এর মতো:</b> ট্যাব নেই, একটার নিচে আরেকটা অংশ, প্রত্যেকটার আগে <i>fx</i>।</li>`,
+  c: `<li><b>বাঁদিকে বড় ছবির এক লম্বা তালিকা:</b> ওপরে ভাগের chip, chip চাপলে সেই অংশে চলে যায়। নিচে স্ক্রল করলে সব ভাগ পরপর আসে।</li>
+      <li>ছবি বড়, তাই কোন template কেমন দেখতে, চোখে পড়ে সহজে।</li>
+      <li><b>ডানদিকে Inspector-এ ট্যাব নেই:</b> প্রথম card খোলা, বাকিগুলো ভাঁজ করা, ক্লিক করলে খোলে।</li>`,
+};
+
+let mock = 'a', pick = 'video';
+function draw() {
+  document.getElementById('mocks').innerHTML = `${windowMock(mock, pick)}
+    <ul class="note p-4 mt-3 text-[13px] text-slate-300 list-disc pl-8 space-y-1.5">${NOTES[mock]}</ul>
+    <div class="note p-4 mt-3 text-[13px] text-slate-300">
+      <p class="font-semibold text-slate-100">তিনটেতেই এক</p>
+      <ul class="list-disc pl-5 mt-1.5 space-y-1">
+        <li><b>বাঁদিকে শুধু যা লাগানো হয়:</b> Media, Titles, Text effects, Caption styles, Transitions, Looks।</li>
+        <li><b>ডানদিকে শুধু যা বাছা হয়েছে তার কাজ:</b>
+          <ul class="list-[circle] pl-5 mt-1 space-y-0.5">
+            <li>ভিডিও: Transform, Crop, Opacity, Speed, Fades</li>
+            <li>অডিও: Volume, Speed, Fades, Line</li>
+            <li>টেক্সট: লেখা, font, In / Loop / Out</li>
+            <li>ক্যাপশন: লেখা, সময়, শুধু এর look</li>
+            <li>কিছু না বাছলে: Project, তার ভেতরে MP4, Mix আর সব ক্যাপশনের look</li>
+          </ul></li>
+        <li>Style আর Mix আর আলাদা পাতা থাকে না। ক্যাপশনের লম্বা তালিকা (সব লাইন একসঙ্গে লেখা) Library-র একটা ভাগ হয়ে থাকবে।</li>
+      </ul>
+    </div>`;
+}
+document.querySelectorAll('#tabs .tab').forEach(b => b.onclick = () => { mock = b.dataset.m; document.querySelectorAll('#tabs .tab').forEach(x => x.classList.toggle('on', x === b)); draw(); });
+document.querySelectorAll('.pickbtn').forEach(b => b.onclick = () => { pick = b.dataset.p; document.querySelectorAll('.pickbtn').forEach(x => x.classList.toggle('on', x === b)); draw(); });
+draw();
+</script>
+</body>
+</html>

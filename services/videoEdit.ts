@@ -323,6 +323,21 @@ export const splitVideoInsert = (clip: VideoInsert, at: number, limit: number, i
   return [{ ...left, fadeOut: undefined }, right];
 };
 
+/**
+ * Joins a clip with the one right after it on its track when that one goes
+ * on where it was cut (same file, speed and freeze, its in point following
+ * on): a cut taken back, as Resolve's "join through edit". Null otherwise.
+ */
+export const joinVideoInserts = (left: VideoInsert, right: VideoInsert, limit: number): VideoInsert | null => {
+  if (left.id === right.id || insertTrack(left) !== insertTrack(right) || mediaKey(left.file) !== mediaKey(right.file)) return null;
+  if (Boolean(left.freeze) !== Boolean(right.freeze) || Math.abs(insertSpeed(left) - insertSpeed(right)) > 1e-6) return null;
+  const end = videoInsertEnd(left, limit);
+  if (Math.abs(right.start - end) > 0.02) return null;
+  const fileEnd = left.freeze ? insertFrom(left) : insertFrom(left) + (end - left.start) * insertSpeed(left);
+  if (Math.abs(insertFrom(right) - fileEnd) > 0.02) return null;
+  return { ...left, length: ms(videoInsertEnd(right, limit) - left.start), fadeOut: right.fadeOut };
+};
+
 /** The clip on `clip`'s track ending where it starts (within a frame or so), if any. */
 export const clipBefore = (clip: VideoInsert, clips: VideoInsert[], limit: number): VideoInsert | undefined =>
   clips.find((other) => other.id !== clip.id && insertTrack(other) === insertTrack(clip) && Math.abs(videoInsertEnd(other, limit) - clip.start) < 0.02);

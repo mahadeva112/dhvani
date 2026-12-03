@@ -209,6 +209,14 @@ export const splitSubtitle = (
   };
 };
 
+/** Splits at the gap between words nearest `at` (a time on the timeline): the blade's or the playhead's cut. */
+export const splitSubtitleAt = (cue: EditedSubtitle, at: number, limits: SubtitleLimits, words: WordTime[]): SubtitleSplit | null => {
+  const times = measuredWordsFor(cue, words) ?? estimatedWords(cue);
+  let best = -1;
+  for (let n = 1; n < times.length; n++) if (best < 0 || Math.abs(times[n].start - at) < Math.abs(times[best].start - at)) best = n;
+  return best < 0 ? null : splitSubtitle(cue, best, limits, words);
+};
+
 /** Srutilekha's merge: the first subtitle takes in the next, wrapped again to the limits. */
 export const mergeSubtitles = (a: EditedSubtitle, b: EditedSubtitle, limits: SubtitleLimits): EditedSubtitle => ({
   start: a.start,

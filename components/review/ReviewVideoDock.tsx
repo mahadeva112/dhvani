@@ -136,7 +136,7 @@ export const ReviewVideoDock: React.FC<
       </div>
 
       {/* The picture, its controls inside it: shown while paused or under the pointer. */}
-      <div className="group relative flex-1 min-h-[14rem] bg-black">
+      <div className="group relative flex-1 min-h-[14rem]">
         <div className="absolute inset-0">
           <ReviewPicture video={video} {...clock} className="w-full h-full" />
         </div>

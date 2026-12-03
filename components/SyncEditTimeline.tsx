@@ -1577,6 +1577,52 @@ const VIDEO_PANE_KEY = 'dhvani.videoEdit.videoPane';
 /** The dub's group in Video edit: the Original, its sync links, the speakers' lanes. */
 const DUB_GROUP = 'dub';
 
+/** The dub line picked on the timeline, as Video edit's Inspector shows it. */
+export interface PickedDubLine {
+  id: string;
+  /** "04", "03b"; for several picked, the last one picked. */
+  label: string;
+  /** How many parts are picked: the Inspector's settings go to all of them. */
+  count: number;
+  /** Its speaker, with several speakers. */
+  speaker: string | null;
+  /** The line's words; empty for a clip. */
+  text: string;
+  /** A clip rather than a line of the dub: of the original, or a file on a track. */
+  clip: string | null;
+  start: number;
+  end: number;
+  rate: number;
+  gainDb: number;
+  fadeIn: number;
+  fadeOut: number;
+  muted: boolean;
+  locked: boolean;
+  /** Why it is out of sync, or null when it is in sync (or a clip). */
+  problem: string | null;
+}
+
+/** What Video edit's keys and Inspector do to the picked dub line. */
+export interface DubLineActions {
+  split: () => void;
+  join: () => void;
+  mute: () => void;
+  lock: () => void;
+  remove: () => void;
+  retake: () => void;
+  set: (patch: Partial<Pick<SyncEditPart, 'rate' | 'gainDb' | 'fadeIn' | 'fadeOut'>>) => void;
+  unpick: () => void;
+}
+
+/** Video edit's hold on the dub's lanes: one Blade for every track, and the picked line for its Inspector. */
+export interface VideoTimelineBridge {
+  blade: boolean;
+  setBlade: (on: boolean) => void;
+  onPicked: (line: PickedDubLine | null) => void;
+  /** Filled in by the timeline on each draw. */
+  actions: { current: DubLineActions | null };
+}
+
 export const SyncEditTimeline: React.FC<{
   bank: SyncBank;
   bankBlob: Blob | null | undefined;
@@ -1641,6 +1687,8 @@ export const SyncEditTimeline: React.FC<{
   title?: string;
   /** Video edit: which tracks show open (the page picks one; the dropdown changes it). */
   trackView?: { value: TrackView; onChange: (view: TrackView) => void };
+  /** Video edit: its Blade, its Inspector and its keys on the dub's lines. */
+  videoBridge?: VideoTimelineBridge;
 }> = ({
   bank,
   bankBlob,
@@ -1678,6 +1726,7 @@ export const SyncEditTimeline: React.FC<{
   transport,
   title = 'Edit timing',
   trackView,
+  videoBridge,
 }) => {
   const [showHelp, setShowHelp] = useState(false);
   const compactVideo = extraLanes !== undefined;
@@ -1715,7 +1764,8 @@ export const SyncEditTimeline: React.FC<{
   const setFolded = (ids: string[], folded: boolean) =>
     setTimelineView((previous) => ({ ...previous, ...Object.fromEntries(ids.map((id) => [`${foldKey}:${id}`, folded])) }));
   /** Video edit with another kind picked: the sound is off the timeline (still playing, still mounted). */
-  const audioHidden = Boolean(tv) && !kindOpen('audio');
+  // The dub's speakers stay on the timeline on every page, so its lines can be picked, cut and joined anywhere.
+  const audioHidden = false;
   const dubFolded = isFolded(DUB_GROUP);
   type ExtraItem = { lane: ExtraLane } | { group: string; label: string; lanes: ExtraLane[] };
   const extraItems: ExtraItem[] = [];
@@ -2014,7 +2064,30 @@ export const SyncEditTimeline: React.FC<{
   }, [total]);
 
   /** Blade: a click cuts the line there, as DaVinci Resolve's blade. Off, every drag edits by where it starts. */
-  const [blade, setBlade] = useState(false);
+  const [ownBlade, setOwnBlade] = useState(false);
+  // In Video edit the window holds the Blade, so one B cuts on every track.
+  const blade = videoBridge ? videoBridge.blade : ownBlade;
+  const setBlade = (on: boolean | ((was: boolean) => boolean)) => {
+    const next = typeof on === 'function' ? on(blade) : on;
+    if (videoBridge) videoBridge.setBlade(next);
+    else setOwnBlade(next);
+  };
+  /** Video edit's Blade: where the pointer is, drawn as a red line down every track. */
+  const [bladeAt, setBladeAt] = useState<{ x: number; t: number; pane: 'video' | 'audio' } | null>(null);
+  useEffect(() => {
+    if (!blade) setBladeAt(null);
+  }, [blade]);
+  const bladeLine = (pane: 'video' | 'audio') =>
+    blade && bladeAt ? (
+      <div aria-hidden="true" className="absolute top-0 bottom-0 z-[45] pointer-events-none" style={{ left: bladeAt.x }}>
+        <div className="absolute top-0 bottom-0 -ml-px border-l-2 border-dashed border-rose-400" />
+        {pane === 'video' && (
+          <span className="absolute top-0.5 left-2 whitespace-nowrap rounded bg-rose-500 px-1.5 py-0.5 text-[10.5px] font-medium text-white shadow">
+            Click to cut here · {formatTime(Math.max(0, bladeAt.t))}
+          </span>
+        )}
+      </div>
+    ) : null;
   const [rangeTool, setRangeTool] = useState(false);
   const [takeRange, setTakeRange] = useState<{ from: number; to: number } | null>(null);
   const [rangeWords, setRangeWords] = useState<{ key: string; from: number; to: number; text: string } | null>(null);
@@ -4149,6 +4222,55 @@ export const SyncEditTimeline: React.FC<{
   };
   /** The picked line's problem, when it is the only line picked. */
   const currentProblem = group.length === 1 && current && !current.original ? syncProblem(current.unit) : null;
+  // Video edit: the picked line for its Inspector, and what its keys and Inspector do.
+  const pickedForVideo: PickedDubLine | null = current
+    ? {
+        id: current.part.id,
+        label: current.label,
+        count: group.length,
+        speaker: speakerLanes && !current.original ? current.lane || null : null,
+        text: current.original ? '' : current.unit?.text ?? '',
+        clip: current.file ? current.file.name : current.original ? 'Original' : null,
+        start: current.part.start,
+        end: partEnd(current.part),
+        rate: current.part.rate,
+        gainDb: current.part.gainDb,
+        fadeIn: current.part.fadeIn,
+        fadeOut: current.part.fadeOut,
+        muted: current.part.muted,
+        locked: !current.original && (committed[current.key]?.locked ?? false),
+        problem: currentProblem?.text ?? null,
+      }
+    : null;
+  const pickedForVideoKey = pickedForVideo ? JSON.stringify(pickedForVideo) : '';
+  useEffect(() => {
+    videoBridge?.onPicked(pickedForVideo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedForVideoKey]);
+  if (videoBridge) {
+    videoBridge.actions.current = {
+      split: act.split,
+      join: act.join,
+      mute: act.mute,
+      lock: act.lock,
+      remove: act.remove,
+      retake: openTakes,
+      set: (patch) => {
+        if (patch.rate !== undefined) {
+          if (group.length > 1) setGroupRate(patch.rate);
+          else setField({ rate: patch.rate }, 'Set the speed of');
+        }
+        if (patch.gainDb !== undefined) {
+          const gainDb = clamp(Math.round(patch.gainDb * 2) / 2, MIN_GAIN_DB, MAX_GAIN_DB);
+          if (group.length > 1) setGroupField({ gainDb }, 'Set the gain of');
+          else setField({ gainDb }, 'Set the gain of');
+        }
+        if (patch.fadeIn !== undefined) (group.length > 1 ? setGroupField : setField)({ fadeIn: Math.max(0, patch.fadeIn) }, 'Fade in');
+        if (patch.fadeOut !== undefined) (group.length > 1 ? setGroupField : setField)({ fadeOut: Math.max(0, patch.fadeOut) }, 'Fade out');
+      },
+      unpick: () => setSelected(null),
+    };
+  }
   const originalSpans = useMemo(
     () => baseReport.units.map((unit, n) => ({ from: unit.srcStart, to: unit.srcEnd, color: hueOf(n) })),
     [baseReport]
@@ -5449,7 +5571,18 @@ export const SyncEditTimeline: React.FC<{
           );
         }
         return (
-          <div ref={splitBoxRef} className="flex-1 min-h-24 flex flex-col rounded-xl border border-edge bg-slate-900/50 overflow-hidden">
+          <div
+            ref={splitBoxRef}
+            className="flex-1 min-h-24 flex flex-col rounded-xl border border-edge bg-slate-900/50 overflow-hidden"
+            onPointerMove={blade ? (e) => {
+              const box = zoom.lanesRef.current?.getBoundingClientRect();
+              if (!box || e.clientX < box.left || e.clientX > box.right) return setBladeAt(null);
+              const x = e.clientX - box.left;
+              const pane = audioLanesRef.current?.contains(e.target as Node) ? 'audio' : 'video';
+              setBladeAt({ x, t: zoom.viewStart() + (x / Math.max(1, box.width)) * windowSeconds, pane });
+            } : undefined}
+            onPointerLeave={() => setBladeAt(null)}
+          >
             <div
               ref={videoPaneRef}
               className={`grid ${headCols} calm-heads content-start ${audioHidden ? 'flex-1 min-h-0' : 'shrink-0 min-h-6'} overflow-x-hidden overflow-y-auto custom-scrollbar`}
@@ -5468,6 +5601,7 @@ export const SyncEditTimeline: React.FC<{
                 {ruler}
                 {markerLines()}
                 {videoRows}
+                {bladeLine('video')}
                 <Playhead ref={playheadRef(0)} cap className="z-[25]" />
               </div>
             </div>
@@ -5496,6 +5630,7 @@ export const SyncEditTimeline: React.FC<{
               >
                 {markerLines()}
                 {audioRows}
+                {bladeLine('audio')}
                 <Playhead ref={playheadRef(1)} className="z-[25]" />
               </div>
             </div>
@@ -5525,7 +5660,7 @@ export const SyncEditTimeline: React.FC<{
         </div>
       )}
 
-      {compactVideo && pickedLineBar}
+      {compactVideo && !videoBridge && pickedLineBar}
 
       {/* Split at pauses / Tighten silences: its settings, what they cut, Listen and Apply */}
       {tighten && (

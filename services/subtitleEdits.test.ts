@@ -40,7 +40,7 @@ import {
   isEditedSubtitle,
   measuredWordsFor,
   mergeSubtitles,
-  splitSubtitle,
+  splitSubtitle, splitSubtitleAt,
   subtitleStats,
   wordsBeforeCaret,
   wrapSubtitle,
@@ -87,6 +87,12 @@ test('a split lands where the next word is said', () => {
   assert.ok(Math.abs(r.pause - 0.6) < 1e-9);
   assert.equal(r.lastWord, 'two');
   assert.equal(isEditedSubtitle(r.first), true);
+});
+
+test('a cut at a time splits at the nearest gap between words', () => {
+  assert.equal(splitSubtitleAt(cue, 11.4, limits, words)!.second.start, 11.6, 'nearer the third word than the second');
+  assert.equal(splitSubtitleAt(cue, 10.5, limits, words)!.second.start, 10.6);
+  assert.equal(splitSubtitleAt({ ...cue, text: 'one' }, 11, limits, words), null, 'one word has nowhere to cut');
 });
 
 test('a split with no measured words is estimated and says so', () => {

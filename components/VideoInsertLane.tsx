@@ -37,7 +37,7 @@ import {
   videoInsertEnd,
   type InsertLayer,
   type VideoInsert,
-  type VideoTracks,
+  type VideoTracks, joinVideoInserts
 } from '../services/videoEdit';
 import type { ChangeVideoInserts, VideoInsertAudio } from '../services/videoInsertAudio';
 import type { ReviewClock } from './ReviewVideoPanel';
@@ -118,7 +118,9 @@ export const useVideoInsertLanes = (
   /** How V1 draws its picture (Filmstrip, Head and tail, Name only): the added clips follow it. */
   view: 'film' | 'ends' | 'name' = 'film',
   /** A clip was picked on its lane (the Clip page opens). */
-  onPick?: (id: string) => void
+  onPick?: (id: string) => void,
+  /** Blade (B): a click on a clip cuts it there instead of picking it up. */
+  blade = false
 ) => {
   const picker = useRef<HTMLInputElement>(null);
   const pickFor = useRef<number | undefined>(undefined);
@@ -340,6 +342,58 @@ export const useVideoInsertLanes = (
     }
     setMessage('');
     change(next, linked ? { splitFrom } : undefined);
+  };
+
+  /** Cuts one clip at `at`, with its sound while Linked is on. */
+  const cutClipAt = (clip: VideoInsert, at: number) => {
+    if (isLocked(clip)) {
+      setMessage(`V${insertTrack(clip)} is locked: unlock it to cut its clips.`);
+      return false;
+    }
+    const id = crypto.randomUUID();
+    const halves = splitVideoInsert(clip, at, limit, id);
+    if (!halves) {
+      setMessage('Too close to the edge of the clip to cut there.');
+      return false;
+    }
+    setMessage('');
+    change(clips.flatMap((c) => (c.id === clip.id ? halves : [c])), linked ? { splitFrom: { [id]: clip.id } } : undefined);
+    return true;
+  };
+
+  /** S: cuts the picked clip at the playhead. */
+  const splitPicked = (): boolean => {
+    const clip = clips.find((c) => c.id === picked);
+    if (!clip) return false;
+    const at = now();
+    if (!(at > clip.start && at < videoInsertEnd(clip, limit))) {
+      setMessage('Put the playhead inside the picked clip to cut it there.');
+      return true;
+    }
+    cutClipAt(clip, at);
+    return true;
+  };
+
+  /** G: joins the picked clip with the one it was cut from (after it, else before it). */
+  const joinPicked = (): boolean => {
+    const clip = clips.find((c) => c.id === picked);
+    if (!clip) return false;
+    if (isLocked(clip)) {
+      setMessage(`V${insertTrack(clip)} is locked: unlock it to join its clips.`);
+      return true;
+    }
+    const after = clipAfter(clip, clips, limit);
+    const before = clipBefore(clip, clips, limit);
+    const pair = after && joinVideoInserts(clip, after, limit) ? [clip, after] : before && joinVideoInserts(before, clip, limit) ? [before, clip] : null;
+    if (!pair) {
+      setMessage('Only two halves of one cut join: this clip has no other half next to it.');
+      return true;
+    }
+    const joined = joinVideoInserts(pair[0], pair[1], limit)!;
+    setMessage('');
+    change(clips.filter((c) => c.id !== pair[1].id).map((c) => (c.id === pair[0].id ? joined : c)));
+    pick(joined.id);
+    return true;
   };
 
   /** The picked clip when the playhead is on it, else the top clip under the playhead (unlocked, shown). */
@@ -738,6 +792,10 @@ export const useVideoInsertLanes = (
       if (e.button !== 0) return;
       e.stopPropagation();
       pick(clip.id);
+      if (blade) {
+        cutClipAt(clip, lane.timeAt(e.clientX));
+        return;
+      }
       if (isLocked(clip)) {
         setMessage(`V${insertTrack(clip)} is locked: unlock it to change its clips.`);
         return;
@@ -1189,6 +1247,8 @@ export const useVideoInsertLanes = (
     dissolveAtPlayhead,
     transitionAtPlayhead,
     cutAtPlayhead,
+    splitPicked,
+    joinPicked,
     deletePicked,
     stepCut,
   };

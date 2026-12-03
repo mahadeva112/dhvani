@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — Audio, Blade, Inspector</title>
+<script src="https://cdn.tailwindcss.com/3.4.10"></script>
+<style>
+  body { background:#08090a; color:#ececef; font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", sans-serif; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .panel { background: linear-gradient(180deg,#131418 0%,#101114 100%); border:1px solid #24262b; border-radius:14px; }
+  .chip { border:1px solid #2a2c32; background:#16171b; border-radius:8px; }
+  .ibtn { width:28px; height:28px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; color:#abadb5; }
+  .ibtn.on { background:rgba(139,92,246,.18); color:#ddd6fe; box-shadow:inset 0 0 0 1px rgba(139,92,246,.6); }
+  .ibtn.red { background:rgba(244,63,94,.16); color:#fecdd3; box-shadow:inset 0 0 0 1px rgba(244,63,94,.6); }
+  svg.i { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .tab { padding:6px 12px; border-radius:10px; font-size:13px; color:#abadb5; border:1px solid #24262b; background:#111214; cursor:pointer; }
+  .tab.on { color:#fff; background:#1f1a33; border-color:#8b5cf6; }
+  .note { background:#101114; border:1px solid #24262b; border-radius:12px; }
+  .note b { color:#e9d5ff; }
+  .new { display:inline-flex; align-items:center; height:16px; padding:0 5px; border-radius:4px; font-size:9.5px; font-weight:700; background:#facc15; color:#1a1300; }
+  .lane { position:relative; border-bottom:1px solid #1d1f23; }
+  .head { border-right:1px solid #24262b; border-bottom:1px solid #1d1f23; display:flex; align-items:center; gap:6px; padding:0 8px; font-size:11.5px; color:#c6c8ce; }
+  .clip { position:absolute; top:3px; bottom:3px; border-radius:5px; overflow:hidden; }
+  .pick { outline:1.5px solid #fbbf24; outline-offset:-1px; box-shadow:0 0 0 3px rgba(251,191,36,.18); }
+  .film { background-image:url('mock-assets/review-video-demo.webp'); background-size:auto 100%; background-repeat:repeat-x; }
+  .wave { background:
+      repeating-linear-gradient(90deg, rgba(255,255,255,.0) 0 2px, rgba(255,255,255,.0) 2px 3px),
+      linear-gradient(180deg, transparent 22%, currentColor 22% 30%, transparent 30% 70%, currentColor 70% 78%, transparent 78%); }
+  .wv { position:absolute; inset:6px 4px; display:flex; align-items:center; gap:1px; }
+  .wv i { display:block; width:2px; border-radius:1px; background:currentColor; opacity:.9; }
+  .row { display:flex; align-items:center; gap:8px; font-size:11.5px; }
+  .row > .k { width:66px; color:#8b8e98; flex-shrink:0; }
+  .num { width:58px; height:24px; border-radius:6px; background:#0b0c0e; border:1px solid #2a2c32; display:flex; align-items:center; justify-content:flex-end; padding:0 6px; font-size:11px; flex-shrink:0; }
+  input[type=range] { accent-color:#8b5cf6; height:4px; width:100%; }
+  kbd { font-family:"JetBrains Mono",monospace; font-size:10px; padding:0 5px; border-radius:4px; border:1px solid #3a3d45; color:#c6c8ce; background:#15161a; }
+  .act { height:30px; padding:0 10px; border-radius:8px; border:1px solid #2a2c32; background:#16171b; display:inline-flex; align-items:center; gap:6px; font-size:12px; color:#e5e7eb; }
+  .act:hover { background:#1d1f24; }
+  .mock { display:none; } .mock.on { display:block; }
+  .blade-cursor { cursor: crosshair; }
+</style>
+</head>
+<body class="p-5">
+<div class="max-w-[1240px] mx-auto">
+  <h1 class="text-[20px] font-semibold">Video edit: অডিও লাইন, Blade, Inspector</h1>
+  <p class="text-[13px] text-slate-400 mt-1">তিনটে mock। সবগুলোতেই কী একই: <kbd>S</kbd> কাটা, <kbd>G</kbd> জোড়া, <kbd>M</kbd> mute, <kbd>L</kbd> lock, <kbd>Del</kbd> মুছে ফেলা, <kbd>B</kbd> Blade, <kbd>A</kbd> বাছা, <kbd>Ctrl B</kbd> playhead-এ কাটা। cursor যেখানেই থাকুক কাজ করবে, শুধু টাইপ করার সময় বাদে।</p>
+  <div class="flex gap-2 mt-4" id="tabs">
+    <button class="tab on" data-m="a">Mock A · সহজ</button>
+    <button class="tab" data-m="b">Mock B · Resolve-এর মতো</button>
+    <button class="tab" data-m="c">Mock C · টাইমলাইনেই বার</button>
+  </div>
+  <div id="mocks" class="mt-4"></div>
+</div>
+
+<script>
+const I = {
+  cursor:'<path d="M5 3l14 8-6 2-2 6z"/>',
+  blade:'<path d="M14 3l7 7-11 11H3v-7z"/><path d="M9 8l7 7"/>',
+  link:'<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
+  scissors:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/>',
+  join:'<path d="M4 12h6M14 12h6M10 8l4 4-4 4"/>',
+  mute:'<path d="M11 5L6 9H2v6h4l5 4z"/><path d="M23 9l-6 6M17 9l6 6"/>',
+  lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  retake:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  trash:'<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+  play:'<path d="M6 4l14 8-14 8z"/>',
+  chev:'<path d="M6 9l6 6 6-6"/>',
+  chevr:'<path d="M9 6l6 6-6 6"/>',
+  x:'<path d="M18 6L6 18M6 6l12 12"/>',
+  eye:'<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>',
+};
+const ic = (n, c='') => `<svg class="i ${c}" viewBox="0 0 24 24">${I[n]}</svg>`;
+const SEC = 30, pct = (s) => (s / SEC * 100).toFixed(2) + '%';
+const bars = (n, seed=1) => { let o=''; for (let k=0;k<n;k++){ const h = 20 + Math.abs(Math.sin(k*0.7+seed)*Math.cos(k*0.23+seed*2))*75; o+=`<i style="height:${h.toFixed(0)}%"></i>`; } return `<div class="wv">${o}</div>`; };
+
+const DUB = [ // start, end, label, speaker
+  [0.8,3.2,'01',0],[3.6,6.4,'02',0],[7.0,9.0,'03a',1],[9.2,10.2,'03b',1],[11.0,14.6,'04',0],[15.2,18.4,'05',1],[19.0,23.4,'06',0],[24.0,27.6,'07',1],
+];
+const SPK = [['#818cf8','Speaker 1'],['#f472b6','Speaker 2']];
+
+function toolbar(mode) {
+  const sel = mode !== 'blade';
+  return `
+  <div class="flex items-center gap-1.5 px-1 pb-2">
+    <div class="flex items-center gap-1">
+      <span class="ibtn">${ic('chevr')}</span>
+      <span class="w-8 h-8 rounded-full bg-white text-slate-900 grid place-items-center">${ic('play')}</span>
+      <span class="ml-1 h-7 px-2 rounded-lg border border-[#24262b] bg-[#0b0c0e] flex items-center mono text-[11.5px]">00:00:12:10 <span class="text-slate-500">&nbsp;/ 00:00:30:00</span></span>
+    </div>
+    <span class="w-px h-5 bg-slate-700 mx-1"></span>
+    <div class="flex items-center gap-0.5 rounded-lg border border-[#24262b] p-0.5 bg-[#0d0e11]">
+      <span class="ibtn ${sel ? 'on' : ''}" title="Select (A)">${ic('cursor')}</span>
+      <span class="ibtn ${sel ? '' : 'red'}" title="Blade (B)">${ic('blade')}</span>
+    </div>
+    <span class="ibtn on" title="Linked: a cut on the video cuts the dub under it too">${ic('link')}</span>
+    <span class="ibtn" title="Cut at the playhead (Ctrl B)">${ic('scissors')}</span>
+    <span class="text-[10.5px] text-slate-500 ml-1">${sel ? 'Select <kbd>A</kbd> · Blade <kbd>B</kbd>' : '<span class="text-rose-300">Blade চালু: ক্লিক করলে সেখানে কাটবে · Esc বা A দিয়ে ফেরা</span>'}</span>
+    <span class="flex-1"></span>
+    <span class="chip h-7 px-2 flex items-center gap-1 text-[11px] text-slate-300">Tracks: All ${ic('chev')}</span>
+  </div>`;
+}
+
+function laneHead(tag, label, color, extra='') {
+  return `<div class="head" style="height:var(--h)"><span class="mono text-[10px] font-bold" style="color:${color}">${tag}</span><span class="truncate">${label}</span><span class="flex-1"></span>${extra}</div>`;
+}
+
+function timeline(o) {
+  const picked = o.picked; // dub label picked
+  const blade = o.mode === 'blade';
+  const cutAt = 12.4;
+  const capClips = [[0.8,3.2,'नमस्ते…'],[3.6,6.4,'आज हम…'],[7,10.2,'आवाज़ के…'],[11,14.6,'हम सब…'],[15.2,18.4,'सुनिए…'],[19,23.4,'यह…'],[24,27.6,'धन्यवाद']];
+  const rows = [];
+  // ruler
+  let ruler = ''; for (let s=0;s<=SEC;s+=5) ruler += `<span class="absolute top-0 text-[10px] text-slate-500 mono" style="left:${pct(s)}">${s}s</span>`;
+  rows.push({ head:`<div class="head" style="height:20px;border-bottom:1px solid #24262b"></div>`, body:`<div class="lane" style="height:20px;border-bottom:1px solid #24262b">${ruler}</div>` });
+  rows.push({ h:26, head:laneHead('ST1','Captions','#60a5fa'), body: capClips.map(([a,b,t])=>`<div class="clip text-[10px] px-1.5 flex items-center" style="left:${pct(a)};width:${pct(b-a)};background:#0f2740;border:1px solid #1d4f7a;color:#cfe3ff">${t}</div>`).join('') });
+  rows.push({ h:24, head:laneHead('T1','Text','#f472b6'), body:'' });
+  rows.push({ h:34, head:laneHead('V2','Video 2','#c4b5fd'), body:`<div class="clip film" style="left:${pct(16)};width:${pct(6)};border:1px solid rgba(167,139,250,.6);filter:hue-rotate(140deg)"><span class="absolute left-1 top-0.5 text-[9.5px] font-semibold bg-black/60 px-1 rounded">broll.mp4</span></div>` });
+  rows.push({ h:40, head:laneHead('V1','Video','#a78bfa'), body:`<div class="clip film" style="left:0;width:100%;border:1px solid rgba(167,139,250,.6)"><span class="absolute left-1 top-0.5 text-[9.5px] font-semibold bg-black/60 px-1 rounded">review-video-demo.mp4</span></div>` });
+  const dubClip = (d, top=3, bottom=3) => {
+    const [a,b,l,sp] = d; const [col] = SPK[sp]; const isPick = l === picked;
+    return `<div class="clip ${isPick ? 'pick' : ''}" style="left:${pct(a)};width:${pct(b-a)};top:${top}px;bottom:${bottom}px;background:${col}22;border:1px solid ${col}88;color:${col}">${bars(Math.max(6, Math.round((b-a)*9)), a)}<span class="absolute left-1 top-0 text-[9px] font-bold mono" style="color:#fff;opacity:.8">${l}</span></div>`;
+  };
+  if (o.speakerLanes) {
+    SPK.forEach(([col,name], sp) => rows.push({ h:38, head:laneHead('A'+(sp+1), name, col, `<span class="text-[9.5px] text-slate-500">M S</span>`), body: DUB.filter(d=>d[3]===sp).map(d=>dubClip(d)).join('') }));
+  } else {
+    rows.push({ h:42, head:laneHead('A1','Hindi dub','#818cf8', `<span class="text-[10px] text-slate-500 flex items-center gap-0.5">2 ${ic('chev')}</span>`), body: DUB.map(d=>dubClip(d)).join('') });
+  }
+  rows.push({ h:24, head:laneHead('FX','Look','#fb923c'), body:'' });
+
+  const heads = rows.map(r => `<div style="--h:${r.h||20}px">${r.head}</div>`).join('');
+  const bodies = rows.map(r => r.h ? `<div class="lane" style="height:${r.h}px">${r.body}</div>` : r.body).join('');
+  const playhead = `<div class="absolute top-0 bottom-0 w-px bg-rose-500 z-20" style="left:${pct(12.4)}"></div>`;
+  const bladeLine = blade ? `<div class="absolute z-30 w-0 border-l-2 border-dashed border-rose-400" style="left:${pct(cutAt)};top:76px;bottom:${o.speakerLanes?24:24}px"></div>
+     <div class="absolute z-30 text-[10.5px] bg-rose-500 text-white rounded px-1.5 py-0.5 shadow" style="left:calc(${pct(cutAt)} + 8px);top:118px">V1 + A1 এখানে কাটবে · 0:12.4</div>` : '';
+  const bar = o.inlineBar ? inlineBar() : '';
+  return `
+  <section class="panel p-2">
+    ${toolbar(o.mode)}
+    <div class="grid" style="grid-template-columns:132px 1fr">
+      <div>${heads}</div>
+      <div class="relative ${blade ? 'blade-cursor' : ''}">${bodies}${playhead}${bladeLine}${bar}</div>
+    </div>
+  </section>`;
+}
+
+function inlineBar() {
+  // floats above picked line 04 (11.0–14.6) on A1
+  return `<div class="absolute z-40 rounded-lg border border-slate-600 bg-[#14151a] shadow-xl shadow-black/60 px-1.5 py-1 flex items-center gap-1 text-[11px]" style="left:${pct(9.2)};top:120px">
+    <span class="mono text-[10px] text-amber-300 px-1">04</span>
+    <span class="w-px h-4 bg-slate-700"></span>
+    <span class="flex items-center gap-1 px-1 text-slate-400">Speed <span class="num" style="width:44px">100 %</span></span>
+    <span class="flex items-center gap-1 px-1 text-slate-400">Gain <span class="num" style="width:44px">0 dB</span></span>
+    <span class="flex items-center gap-1 px-1 text-slate-400">Fade <span class="num" style="width:38px">0</span><span class="num" style="width:38px">120</span></span>
+    <span class="w-px h-4 bg-slate-700"></span>
+    <span class="ibtn" title="Split (S)">${ic('scissors')}</span>
+    <span class="ibtn" title="Join (G)">${ic('join')}</span>
+    <span class="ibtn" title="Mute (M)">${ic('mute')}</span>
+    <span class="ibtn" title="Lock (L)">${ic('lock')}</span>
+    <span class="ibtn" title="Retake (T)">${ic('retake')}</span>
+  </div>`;
+}
+
+function slider(k, v, unit, val) {
+  return `<div class="row"><span class="k">${k}</span><input type="range" value="${val}"><span class="num">${v} <span class="text-slate-500 ml-0.5">${unit}</span></span></div>`;
+}
+
+function inspectorA() {
+  return `
+  <div class="flex items-center gap-2 px-1"><span class="text-[13px] font-semibold">Audio</span><span class="new">NEW</span><span class="text-[11px] text-slate-500">Line 04 · Speaker 1</span><span class="flex-1"></span><span class="ibtn">${ic('x')}</span></div>
+  <div class="mt-2 rounded-lg border border-[#24262b] bg-[#0b0c0e] p-2">
+    <p class="text-[14px] leading-6">हम सब मिलकर इस आवाज़ को सुनेंगे</p>
+    <div class="relative h-10 mt-1 text-indigo-300">${bars(60, 3)}</div>
+    <p class="text-[10.5px] text-emerald-300 mt-1">✓ In sync · 0:11.0 – 0:14.6</p>
+  </div>
+  <div class="mt-3 space-y-2.5">
+    ${slider('Speed','100','%',50)}
+    ${slider('Gain','0.0','dB',60)}
+    ${slider('Fade in','0','ms',0)}
+    ${slider('Fade out','120','ms',20)}
+  </div>
+  <div class="mt-4 grid grid-cols-2 gap-1.5">
+    <span class="act">${ic('scissors')} Split <kbd class="ml-auto">S</kbd></span>
+    <span class="act">${ic('join')} Join <kbd class="ml-auto">G</kbd></span>
+    <span class="act">${ic('mute')} Mute <kbd class="ml-auto">M</kbd></span>
+    <span class="act">${ic('lock')} Lock <kbd class="ml-auto">L</kbd></span>
+    <span class="act col-span-2">${ic('retake')} Retake this line <kbd class="ml-auto">T</kbd></span>
+  </div>
+  <p class="mt-3 text-[10.5px] text-slate-500"><kbd>Del</kbd> মুছে ফেলে · <kbd>Ctrl Z</kbd> ফিরিয়ে আনে</p>`;
+}
+
+function inspectorB() {
+  return `
+  <div class="flex items-center gap-2 px-1"><span class="text-[13px] font-semibold">Inspector</span><span class="text-[11px] text-slate-500">A1 · Line 04</span></div>
+  <div class="mt-2 flex gap-1 text-[11.5px]">
+    <span class="px-2.5 h-7 rounded-md bg-[#1f1a33] text-violet-200 border border-violet-500/60 flex items-center">Audio</span>
+    <span class="px-2.5 h-7 rounded-md text-slate-400 border border-[#24262b] flex items-center">Line</span>
+  </div>
+  <p class="mt-3 text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Volume</p>
+  <div class="mt-1.5 space-y-2">${slider('Gain','0.0','dB',60)}</div>
+  <p class="mt-3 text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Speed</p>
+  <div class="mt-1.5 space-y-2">${slider('Speed','100','%',50)}</div>
+  <p class="mt-3 text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Fades</p>
+  <div class="mt-1.5 space-y-2">${slider('In','0','ms',0)}${slider('Out','120','ms',20)}</div>
+  <div class="mt-4 flex items-center gap-1">
+    <span class="ibtn" title="Split (S)">${ic('scissors')}</span><span class="ibtn" title="Join (G)">${ic('join')}</span><span class="ibtn" title="Mute (M)">${ic('mute')}</span><span class="ibtn" title="Lock (L)">${ic('lock')}</span><span class="ibtn" title="Retake (T)">${ic('retake')}</span><span class="flex-1"></span><span class="ibtn" title="Remove (Del)">${ic('trash')}</span>
+  </div>
+  <p class="mt-2 text-[10.5px] text-slate-500">নাম আর কী মাউস রাখলে দেখায়</p>`;
+}
+
+function inspectorProject() {
+  return `
+  <div class="flex items-center gap-2 px-1"><span class="text-[13px] font-semibold">Project</span><span class="text-[11px] text-slate-500">Nothing picked</span></div>
+  <div class="mt-2 rounded-lg border border-[#24262b] bg-[#0b0c0e] p-3 text-[12px] space-y-1.5">
+    <p class="font-semibold">The MP4</p>
+    <p class="flex justify-between text-slate-400">Length <span class="text-slate-200 mono">0:30</span></p>
+    <p class="flex justify-between text-slate-400">Picture <span class="text-slate-200 mono">16:9 · 960 × 540</span></p>
+  </div>
+  <p class="mt-3 text-[11px] text-slate-500">Inspector বদলায় না। অডিও লাইন বাছলে তার Speed, Gain, Fade টাইমলাইনেই লাইনের ওপর দেখায়।</p>`;
+}
+
+function captionsPage() {
+  const cs = [['0:00.8','नमस्ते, मैं प्रिया हूँ'],['0:03.6','आज हम बात करेंगे'],['0:07.0','आवाज़ के बारे में'],['0:11.0','हम सब मिलकर…']];
+  return `<div class="flex items-center gap-2 px-1"><span class="text-[13px] font-semibold">Captions</span></div>
+  <div class="mt-2 rounded-lg border border-[#24262b] bg-[#0b0c0e]">${cs.map(([t,x],n)=>`<div class="flex gap-2 px-2 py-1.5 border-b border-slate-800/80 text-[13px]"><span class="mono text-[10.5px] text-slate-500 pt-1 w-11">${t}</span><span>${x}</span></div>`).join('')}</div>`;
+}
+
+function windowMock(o) {
+  return `
+  <div class="overflow-x-auto"><div class="min-w-[1080px] rounded-2xl border border-[#24262b] bg-[#08090a] overflow-hidden">
+    <div class="h-11 px-3 flex items-center gap-2 border-b border-[#1d1f23]"><span class="text-[13px] font-semibold">Video edit</span><span class="text-[11px] text-slate-500">Bench · Hindi dub</span><span class="flex-1"></span><span class="chip h-7 px-2 text-[11px] flex items-center mono">540p · 0:30</span></div>
+    <div class="p-2 grid gap-2" style="grid-template-columns:250px 1fr 290px">
+      <section class="panel p-2.5 h-[340px] overflow-hidden">${captionsPage()}</section>
+      <section class="panel h-[340px] grid place-items-center"><div class="h-[240px] aspect-video rounded-md film" style="background-size:cover;background-position:center"></div></section>
+      <section class="panel p-2.5 h-[340px] overflow-hidden">${o.inspector()}</section>
+    </div>
+    <div class="px-2 pb-2">${timeline(o)}</div>
+  </div></div>`;
+}
+
+const MOCKS = {
+  a: { title:'Mock A · সহজ', html: windowMock({ picked:'04', mode:'select', speakerLanes:false, inspector:inspectorA }), notes: `
+    <li><b>ডাব সবসময় একটা সারিতে (A1)।</b> যে পাতাই খোলা থাকুক, টাইমলাইনে ডাব দেখা যায়। পাশের <span class="mono">2 ⌄</span> চাপলে speaker অনুযায়ী আলাদা সারিতে খোলে।</li>
+    <li><b>লাইন বাছলে Inspector-এ নতুন Audio পাতা খোলে।</b> সেখানে লাইনের লেখা, তার wave, sync ঠিক আছে কিনা, তারপর Speed, Gain আর Fade-এর slider।</li>
+    <li>নিচে বড় বোতাম, পাশে কী লেখা: Split <kbd>S</kbd>, Join <kbd>G</kbd>, Mute <kbd>M</kbd>, Lock <kbd>L</kbd>, Retake <kbd>T</kbd>।</li>
+    <li>টুলবারে Select <kbd>A</kbd> / Blade <kbd>B</kbd> বোতাম আর Linked। এখানে Select চালু দেখানো।</li>` },
+  b: { title:'Mock B · Resolve-এর মতো', html: windowMock({ picked:'04', mode:'blade', speakerLanes:true, inspector:inspectorB }), notes: `
+    <li><b>প্রত্যেক speaker-এর আলাদা অডিও সারি</b> (A1, A2), সবসময় খোলা, Resolve-এর অডিও ট্র্যাকের মতো।</li>
+    <li><b>Blade চালু অবস্থায় দেখানো:</b> মাউস যেখানে, সেখানে লাল দাগ পড়ে। Linked চালু থাকলে V1 আর তার নিচের ডাব একসঙ্গে কাটে। পাশে লেখা থাকে কোথায় কাটবে। <kbd>Esc</kbd> বা <kbd>A</kbd> চাপলে Blade বন্ধ।</li>
+    <li><b>Inspector-এ দুটো ট্যাব, Audio আর Line:</b> Volume, Speed, Fades আলাদা অংশে, Resolve-এর মতো। Line ট্যাবে লাইনের লেখা আর Retake।</li>
+    <li>কাজের বোতামগুলো শুধু icon, মাউস রাখলে নাম দেখায়।</li>` },
+  c: { title:'Mock C · টাইমলাইনেই বার', html: windowMock({ picked:'04', mode:'select', speakerLanes:false, inlineBar:true, inspector:inspectorProject }), notes: `
+    <li><b>Inspector বদলায় না।</b> অডিও লাইন বাছলে টাইমলাইনেই লাইনের ঠিক ওপরে একটা ছোট বার ভেসে ওঠে: Speed, Gain, Fade, Split, Join, Mute, Lock, Retake।</li>
+    <li>চোখ টাইমলাইন থেকে সরাতে হয় না। কিন্তু বার নিচের ক্লিপ ঢেকে দিতে পারে, আর জায়গা কম।</li>
+    <li>ডাব Mock A-র মতো একটা A1 সারিতে।</li>` },
+};
+
+const root = document.getElementById('mocks');
+root.innerHTML = Object.entries(MOCKS).map(([id, m]) => `
+  <div class="mock ${id==='a'?'on':''}" id="m-${id}">
+    ${m.html}
+    <ul class="note p-4 mt-3 text-[13px] text-slate-300 list-disc pl-8 space-y-1.5">${m.notes}</ul>
+  </div>`).join('') + `
+  <div class="note p-4 mt-3 text-[13px] text-slate-300">
+    <p class="font-semibold text-slate-100">তিনটেতেই এক</p>
+    <ul class="list-disc pl-5 mt-1.5 space-y-1">
+      <li>যেটা বাছা আছে, কী তার ওপর কাজ করে: <kbd>S</kbd> ডাবের লাইন, ভিডিও ক্লিপ বা ক্যাপশন কাটে। <kbd>G</kbd> একই জিনিসের পাশাপাশি দুই টুকরো জোড়ে।</li>
+      <li>V1 এখনও একটাই ক্লিপ। V1 কাটা পরের ধাপ (ধাপ ৩), এখানে দেখানো নেই।</li>
+      <li>Delete করলে ফাঁকা জায়গা থাকে, পরের কিছু সরে আসে না। ফলে sync নষ্ট হয় না।</li>
+    </ul>
+  </div>`;
+document.querySelectorAll('#tabs .tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tabs .tab').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.mock').forEach(x => x.classList.toggle('on', x.id === 'm-' + b.dataset.m));
+});
+</script>
+</body>
+</html>

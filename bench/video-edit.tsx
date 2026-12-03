@@ -5,7 +5,7 @@
 import type { VideoLook } from '../services/videoLooks';
 import type { ClipKeys, ClipTransform } from '../services/videoEdit';
 import React, { useRef, useState } from 'react';
-import { SyncEditTimeline, type ExtraLane, type LaneClock, type TrackView } from '../components/SyncEditTimeline';
+import { SyncEditTimeline, type ExtraLane, type LaneClock, type TrackView, type VideoTimelineBridge } from '../components/SyncEditTimeline';
 import type { SyncEdits } from '../services/syncEditModel';
 import { bank, makeOriginal, report, speakerLanes, TOTAL } from './fake-dub';
 import { createRoot } from 'react-dom/client';
@@ -54,7 +54,7 @@ const StandIn: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[]) => vo
 const REAL = new URLSearchParams(location.search).has('real');
 const ORIGINAL = REAL ? makeOriginal() : null;
 
-const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; t: number; onSeek: (t: number) => void }> = ({ lanes, onDropVideo, tools, transport, trackView, t, onSeek }) => {
+const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void }> = ({ lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek }) => {
   const [edits, setEdits] = useState<SyncEdits | null>(null);
   return (
     <SyncEditTimeline
@@ -79,6 +79,7 @@ const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], 
       extraTools={tools}
       transport={transport}
       trackView={trackView}
+      videoBridge={videoBridge}
       title="Video edit"
     />
   );
@@ -121,8 +122,8 @@ const Bench = () => {
       onSeek={setT}
       onTogglePlay={() => {}}
       total={30}
-      renderTimeline={(lanes, onDropVideo, tools, transport, trackView) => REAL ? (
-        <RealTimeline lanes={lanes} onDropVideo={onDropVideo} tools={tools} transport={transport} trackView={trackView} t={t} onSeek={setT} />
+      renderTimeline={(lanes, onDropVideo, tools, transport, trackView, videoBridge) => REAL ? (
+        <RealTimeline lanes={lanes} onDropVideo={onDropVideo} tools={tools} transport={transport} trackView={trackView} videoBridge={videoBridge} t={t} onSeek={setT} />
       ) : (
         <StandIn lanes={lanes} onDropVideo={(files) => { setDrops((d) => [...d, ...files.map((f) => f.name)]); onDropVideo(files, t); }} tools={tools} transport={transport} t={t} onSeek={setT} />
       )}

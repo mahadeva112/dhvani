@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.63',
+    changes: [
+      'Video edit has an Effects Library on the left, as in DaVinci Resolve: Media, Captions, Titles, Texts, Text effects, Caption styles, Transitions and Looks. The Inspector on the right has tabs for whatever you pick, and with nothing picked it shows the MP4, the Mix and how all captions look.',
+      'Blade (B) cuts a clip, a dub line or a caption where you click; S splits, G joins, M mutes and Delete removes whatever is picked. Speaker lanes always show, and a picked dub line opens its volume, speed and fades in the Inspector.',
+      'Reels and landscape videos show in their own shape, with no black bars beside them. The captions list is simpler: start time and text.',
+    ],
+  },
+  {
     version: '1.5.62',
     changes: [
       'Keyframes in Video edit: click the diamond beside Zoom, Position, Rotation or Opacity to set a keyframe, move the playhead and change the value, and the picture glides between them. Works for clips on V2 and up and for the main video, in the preview and the MP4.',

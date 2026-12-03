@@ -110,7 +110,9 @@ export const StylePanel: React.FC<{
   wordTiming: WordTimingState;
   /** The caption whose font is loaded first; a sample line without one. */
   sample?: string;
-}> = ({ style, onChange, wordTiming, sample }) => {
+  /** Only the ready looks ('looks', the Effects Library), or only the settings ('settings', the Inspector); both when left out. */
+  part?: 'looks' | 'settings';
+}> = ({ style, onChange, wordTiming, sample, part }) => {
   const set = (patch: Partial<CaptionStyle>) => onChange({ ...style, ...patch });
   const text = (sample || SAMPLE).replace(/\s*\n\s*/g, ' ');
   const [saved, setSaved] = useState<Saved[]>(loadSaved);
@@ -154,6 +156,8 @@ export const StylePanel: React.FC<{
   return (
     <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-3 pr-0.5 [&>*]:shrink-0">
       {/* Ready looks: the Program above plays them on the video itself */}
+      {part !== 'settings' && (
+      <>
       <div className="flex items-center gap-2 px-0.5">
         <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Looks</span>
         <span className="flex-1 min-w-0 truncate text-right text-[11px] text-slate-500">
@@ -179,6 +183,10 @@ export const StylePanel: React.FC<{
           <Plus className="w-4 h-4" /> Save this look
         </button>
       </div>
+      </>
+      )}
+      {part !== 'looks' && (
+      <>
 
       <Card icon={Type} title="Text" value={`${style.font} · ${weightName} · ${style.size.toFixed(1)} %`}>
         <Row label="Font">
@@ -337,6 +345,8 @@ export const StylePanel: React.FC<{
         {style.animIn === 'words' && !style.highlight && timingNote}
       </Card>
       <p className="text-[11px] text-slate-500 pb-2">The MP4 shows the captions exactly as this preview draws them.</p>
+      </>
+      )}
     </div>
   );
 };

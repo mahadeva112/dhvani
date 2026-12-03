@@ -128,7 +128,8 @@ const ERROR_TEXT: Record<number, string> = {
  * The silent picture itself, following the player's clock: it only mirrors
  * play, pause and position, and the audio stays the player's, so Original,
  * Dub and Both work as they do without it. The whole picture always shows,
- * with black bars where its shape differs from the box.
+ * in a box of its own shape (reel or landscape, read from the file), so no
+ * black bars sit beside or above it.
  */
 export const ReviewPicture: React.FC<
   ReviewClock & {
@@ -143,11 +144,14 @@ export const ReviewPicture: React.FC<
 > = ({ video, currentTime, isPlaying, getLiveTime, playbackRate, className = '', style, onAspect, view }) => {
   const ref = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The picture's own width and height, once the file says. */
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const followState = useRef(createFollowState());
   const lastTime = useRef(currentTime);
 
   useEffect(() => {
     setError(null);
+    setSize(null);
     followState.current = createFollowState();
   }, [video.url]);
 
@@ -178,8 +182,14 @@ export const ReviewPicture: React.FC<
     if (ref.current) ref.current.playbackRate = playbackRate;
   }, [playbackRate, video.url]);
 
+  // Until the file says its shape (or when it has none), the box fills the room.
+  const fitted = size && !error;
   return (
-    <div className={`relative overflow-hidden bg-black ${className}`} style={style}>
+    <div className={`relative grid place-items-center [container-type:size] ${className}`} style={style}>
+      <div
+        className={`relative overflow-hidden bg-black rounded-[inherit] ${fitted ? '' : 'w-full h-full'}`}
+        style={fitted ? { width: `min(100cqw, ${(size.width / size.height) * 100}cqh)`, aspectRatio: `${size.width} / ${size.height}` } : undefined}
+      >
       <video
         ref={ref}
         src={video.url}
@@ -194,7 +204,10 @@ export const ReviewPicture: React.FC<
           v.playbackRate = playbackRate;
           v.currentTime = Math.min(currentTime, v.duration || currentTime);
           if (!v.videoWidth) setError('This file has no picture to show.');
-          else onAspect?.(v.videoWidth / v.videoHeight);
+          else {
+            setSize({ width: v.videoWidth, height: v.videoHeight });
+            onAspect?.(v.videoWidth / v.videoHeight);
+          }
         }}
         onSeeked={() => {
           seekLanded(followState.current);
@@ -211,6 +224,7 @@ export const ReviewPicture: React.FC<
           <p className="text-[11.5px] text-slate-500">Export it as an H.264 .mp4 or a .webm and choose Replace.</p>
         </div>
       )}
+      </div>
     </div>
   );
 };

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, freeVideoTrack, insertAt, insertFrom, insertLength, isTrimmed, MIN_CAPTION_SECONDS, placeVideoInsert, splitVideoInsert, thumbCount, thumbTimes, topVideoTrack, trimVideoInsert, videoInsertEnd, visibleInserts } from './videoEdit.ts';
+import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, freeVideoTrack, insertAt, insertFrom, insertLength, isTrimmed, joinVideoInserts, MIN_CAPTION_SECONDS, placeVideoInsert, splitVideoInsert, thumbCount, thumbTimes, topVideoTrack, trimVideoInsert, videoInsertEnd, visibleInserts } from './videoEdit.ts';
 
 test('V2 accepts adjacent clips, rejects overlaps, and recovers a clip when moved away from the timeline end', () => {
   const file = new File([], 'clip.mp4');
@@ -43,6 +43,11 @@ test('trimming the head moves the in point; the tail stops at the file end and t
   assert.deepEqual([left.start, insertFrom(left), insertLength(left)], [3, 1, 1.5]);
   assert.deepEqual([right.start, insertFrom(right), insertLength(right), right.id], [4.5, 2.5, 2.5, 'c']);
   assert.equal(splitVideoInsert(head, 9, 20, 'd'), null);
+  const joined = joinVideoInserts(left, { ...right, fadeOut: 0.5 }, 20)!;
+  assert.deepEqual([joined.id, joined.start, insertFrom(joined), insertLength(joined), joined.fadeOut], [head.id, 3, 1, 4, 0.5], 'a cut taken back');
+  assert.equal(joinVideoInserts(left, { ...right, start: 5 }, 20), null, 'not touching');
+  assert.equal(joinVideoInserts(left, { ...right, from: 3.5 }, 20), null, 'not where it was cut');
+  assert.equal(joinVideoInserts(left, { ...right, file: new File([], 'other.mp4') }, 20), null, 'another file');
 });
 
 const SRT = `1

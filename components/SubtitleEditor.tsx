@@ -90,8 +90,10 @@ const StampField: React.FC<{ value: number; label: string; onCommit: (seconds: n
 
 /** The row's columns, shared by the header so they line up. */
 const ROW_GRID = 'grid grid-cols-[1.5rem_4.6rem_4.6rem_minmax(0,1fr)_2.6rem_2.2rem_6rem] gap-x-1.5';
-/** For a narrow page: In over Out, characters over cps, the tools floating over the row. */
-const ROW_GRID_COMPACT = 'grid grid-cols-[1.4rem_4.6rem_minmax(0,1fr)_2.5rem] gap-x-1.5';
+/** The simple list (Video edit): when it starts, then the words; the tools float over the row. */
+const ROW_GRID_COMPACT = 'grid grid-cols-[3.2rem_minmax(0,1fr)] gap-x-1';
+/** 3.8 -> "0:03.8" */
+const shortTime = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(1).padStart(4, '0')}`;
 
 const iconButton =
   'w-6 h-6 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default';
@@ -225,6 +227,16 @@ function SubtitleCard({
         fresh ? 'ring-2 ring-inset ring-indigo-400/70' : ''
       } ${active ? 'bg-indigo-500/[0.10] shadow-[inset_2px_0_0_#818cf8]' : 'hover:bg-slate-800/40'} ${text.trim() ? '' : 'opacity-50'}`}
     >
+      {compact ? (
+        // Simple: only when it starts; amber with a dot when something needs a look.
+        <span
+          className={`pt-1 font-mono text-[11px] leading-6 tabular-nums flex items-center gap-1 ${stats.issue ? 'text-amber-300' : active ? 'text-indigo-300' : 'text-slate-500'}`}
+          title={flags.length ? `Needs attention: ${flags.join('; ')}` : `${stamp(cue.start)} – ${stamp(cue.end)}`}
+        >
+          {shortTime(cue.start)}
+          {stats.issue && <span aria-label="needs attention" className="w-1.5 h-1.5 rounded-full bg-amber-400" />}
+        </span>
+      ) : (
       <span
         className={`pt-1 font-mono text-[10.5px] leading-6 tabular-nums ${stats.issue ? 'text-amber-300' : active ? 'text-indigo-300' : 'text-slate-500'}`}
         title={flags.length ? `Needs attention: ${flags.join('; ')}` : fresh ? 'New subtitle' : undefined}
@@ -232,12 +244,8 @@ function SubtitleCard({
         {n}
         {cue.estimated && <span className="text-slate-500" aria-label="time estimated">~</span>}
       </span>
-      {compact ? (
-        <span className="pt-[3px] flex flex-col gap-0.5">
-          {inField}
-          {outField}
-        </span>
-      ) : (
+      )}
+      {compact ? null : (
         <>
           <span className="pt-[3px]">{inField}</span>
           <span className="pt-[3px]">{outField}</span>
@@ -297,24 +305,7 @@ function SubtitleCard({
         }}
         className="w-full min-w-0 resize-none px-2 py-[3px] rounded-md bg-transparent border border-transparent hover:border-slate-700 text-[15px] leading-6 text-slate-100 whitespace-pre overflow-x-auto overflow-y-hidden [scrollbar-width:none] focus:outline-none focus:bg-slate-950 focus:border-indigo-500"
       />
-      {compact ? (
-        <span className="flex flex-col">
-          <span className="pt-1 font-mono text-[10.5px] leading-5 tabular-nums text-right" aria-label="Characters on each line">
-        {lines.map((line, j) => {
-          const chars = vlen(line.trim());
-          const over = chars > limits.maxChars || j >= limits.maxLines;
-          return (
-            <span key={j} className={`block ${over ? 'text-rose-300' : 'text-slate-500'}`}>
-              {chars}/{limits.maxChars}
-            </span>
-          );
-        })}
-      </span>
-          <span className={`text-[10.5px] leading-4 tabular-nums text-right ${cpsColour}`} title={`${stats.cps.toFixed(1)} characters a second`}>
-            {Math.round(stats.cps)} cps
-          </span>
-        </span>
-      ) : (
+      {compact ? null : (
         <>
       <span className="pt-1 font-mono text-[10.5px] leading-6 tabular-nums text-right" aria-label="Characters on each line">
         {lines.map((line, j) => {
@@ -411,9 +402,11 @@ export interface SubtitleEditorProps {
   listRef: React.Ref<HTMLDivElement>;
   /** A narrow page: In over Out, characters over cps, the tools over the row. */
   compact?: boolean;
+  /** Simple list only: what the caller shows on the row above it (warnings, Back to automatic). */
+  toolbar?: React.ReactNode;
 }
 
-export function SubtitleEditor({ cues, maxChars, maxLines, maxCps, language = '', words, activeRow, onPick, onChange, onUndo, onRedo, listRef, compact = false }: SubtitleEditorProps) {
+export function SubtitleEditor({ cues, maxChars, maxLines, maxCps, language = '', words, activeRow, onPick, onChange, onUndo, onRedo, listRef, compact = false, toolbar }: SubtitleEditorProps) {
   const [filter, setFilter] = useState<Filter>('all');
   const [notice, setNotice] = useState<string | null>(null);
   const [focusAt, setFocusAt] = useState<number | null>(null);
@@ -564,52 +557,8 @@ export function SubtitleEditor({ cues, maxChars, maxLines, maxCps, language = ''
         : 'border-edge text-slate-400 hover:text-slate-200 hover:border-slate-700'
     }`;
 
-  return (
-    <>
-      {/* Filters only when there is something to filter; Undo, Redo and phonetic typing are keys, so no buttons. */}
-      {(counts.issue > 0 || counts.edited > 0 || filter !== 'all') && (
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              ['all', 'All'],
-              ['issue', 'Needs attention'],
-              ['edited', 'Edited'],
-            ] as [Filter, string][]
-          )
-            .filter(([key]) => key === 'all' || key === filter || counts[key] > 0)
-            .map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={chip(filter === key, key === 'issue' && counts.issue > 0)}>
-                {label} {counts[key]}
-              </button>
-            ))}
-        </div>
-      )}
-      {/* What a split, merge or removal did; the keys live behind the ? in the list header. */}
-      <p className="text-[11px] text-slate-400 -mt-1 empty:hidden" aria-live="polite">
-        {notice}
-      </p>
-
-      <div ref={setListEl} className="relative flex-1 min-h-[12rem] max-h-[22rem] md:max-h-none overflow-y-auto custom-scrollbar rounded-xl border border-edge bg-slate-950/50 flex flex-col">
-        {cues.length === 0 ? (
-          <p className="p-6 text-center text-xs text-slate-500">Every subtitle was removed. Back to automatic cuts them again.</p>
-        ) : shown.length === 0 ? (
-          <p className="p-6 text-center text-xs text-slate-500">No subtitles match.</p>
-        ) : (
-          <>
-          <div className={`${compact ? ROW_GRID_COMPACT : ROW_GRID} sticky top-0 z-10 items-center px-1.5 py-0.5 border-b border-slate-800 bg-slate-950/95 text-[10px] uppercase tracking-wide text-slate-500`}>
-            <span aria-hidden="true">#</span>
-            {compact ? (
-              <span className="px-1" aria-hidden="true">In · Out</span>
-            ) : (
-              <>
-                <span className="px-1" aria-hidden="true">In</span>
-                <span className="px-1" aria-hidden="true">Out</span>
-              </>
-            )}
-            <span className="px-2" aria-hidden="true">Text</span>
-            {!compact && <span className="text-right" aria-hidden="true">Chars</span>}
-            {!compact && <span className="text-right" aria-hidden="true">cps</span>}
-            {/* The keys, out of the way until asked for */}
+  // The keys, out of the way until asked for.
+  const help = (
             <span ref={helpRef} className="relative flex justify-end normal-case tracking-normal">
               <button
                 type="button"
@@ -658,7 +607,65 @@ export function SubtitleEditor({ cues, maxChars, maxLines, maxCps, language = ''
                 </div>
               )}
             </span>
+  );
+
+  return (
+    <>
+      {compact && (
+        // Simple list: no filters or columns; the caller's warnings and the keys sit on one row.
+        <div className="flex items-center gap-1.5 min-h-6">
+          {toolbar}
+          <span className="flex-1" />
+          {help}
+        </div>
+      )}
+      {/* Filters only when there is something to filter; Undo, Redo and phonetic typing are keys, so no buttons. */}
+      {!compact && (counts.issue > 0 || counts.edited > 0 || filter !== 'all') && (
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              ['all', 'All'],
+              ['issue', 'Needs attention'],
+              ['edited', 'Edited'],
+            ] as [Filter, string][]
+          )
+            .filter(([key]) => key === 'all' || key === filter || counts[key] > 0)
+            .map(([key, label]) => (
+              <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={chip(filter === key, key === 'issue' && counts.issue > 0)}>
+                {label} {counts[key]}
+              </button>
+            ))}
+        </div>
+      )}
+      {/* What a split, merge or removal did; the keys live behind the ? in the list header. */}
+      <p className="text-[11px] text-slate-400 -mt-1 empty:hidden" aria-live="polite">
+        {notice}
+      </p>
+
+      <div ref={setListEl} className="relative flex-1 min-h-[12rem] max-h-[22rem] md:max-h-none overflow-y-auto custom-scrollbar rounded-xl border border-edge bg-slate-950/50 flex flex-col">
+        {cues.length === 0 ? (
+          <p className="p-6 text-center text-xs text-slate-500">Every subtitle was removed. Back to automatic cuts them again.</p>
+        ) : shown.length === 0 ? (
+          <p className="p-6 text-center text-xs text-slate-500">No subtitles match.</p>
+        ) : (
+          <>
+          {!compact && (
+          <div className={`${ROW_GRID} sticky top-0 z-10 items-center px-1.5 py-0.5 border-b border-slate-800 bg-slate-950/95 text-[10px] uppercase tracking-wide text-slate-500`}>
+            <span aria-hidden="true">#</span>
+            {compact ? (
+              <span className="px-1" aria-hidden="true">In · Out</span>
+            ) : (
+              <>
+                <span className="px-1" aria-hidden="true">In</span>
+                <span className="px-1" aria-hidden="true">Out</span>
+              </>
+            )}
+            <span className="px-2" aria-hidden="true">Text</span>
+            {!compact && <span className="text-right" aria-hidden="true">Chars</span>}
+            {!compact && <span className="text-right" aria-hidden="true">cps</span>}
+            {!compact && help}
           </div>
+          )}
           <div ref={rows.spacerRef} aria-hidden="true" className="shrink-0" style={{ height: rows.padTop }} />
           {shown.slice(rows.start, rows.end).map((i, k) => (
             <React.Fragment key={rowKey(cues[i], i)}>

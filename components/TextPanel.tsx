@@ -163,7 +163,9 @@ export const TextPanel: React.FC<{
   onPlayFrom?: (t: number) => void;
   /** Only the add buttons and the list ('list'), or only the picked text's settings ('editor'); both when left out. */
   part?: 'list' | 'editor';
-}> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek, onPlayFrom, part }) => {
+  /** In the editor: the words, look, layer, place and time ('text'), or only In, Loop and Out ('animation'); both when left out. */
+  section?: 'text' | 'animation';
+}> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek, onPlayFrom, part, section }) => {
   const item = texts.find((t) => t.id === selectedId) ?? null;
   const [kind, setKind] = useState<MotionKind>('in');
   const [family, setFamily] = useState('All');
@@ -289,6 +291,7 @@ export const TextPanel: React.FC<{
 
       {part !== 'list' && item && (
         <>
+          {section !== 'animation' && (
           <div className="rounded-xl border border-fuchsia-400/30 p-3 flex flex-col gap-3 bg-[linear-gradient(180deg,rgba(217,70,239,.08),#0f1013_50%)]">
             <textarea
               value={item.text}
@@ -344,7 +347,9 @@ export const TextPanel: React.FC<{
             </>
             )}
           </div>
+          )}
 
+          {section !== 'text' && (
           <InspectorCard
             icon={Waves}
             title="Animation"
@@ -424,7 +429,10 @@ export const TextPanel: React.FC<{
               )}
             </div>
           </InspectorCard>
+          )}
 
+          {section !== 'animation' && (
+          <>
           <InspectorCard icon={Layers} title="Layer" value={item.behind ? 'T2 · behind the person' : 'T1 · in front'}>
             <InspectorRow label="On">
               <Segmented
@@ -532,6 +540,8 @@ export const TextPanel: React.FC<{
               <Trash2 className="w-3.5 h-3.5" /> Delete
             </button>
           </div>
+          </>
+          )}
         </>
       )}
     </div>
