@@ -88,7 +88,7 @@ test('a line whose speaker has no stem puts everything on one dub track', () => 
   assert.deepEqual(tracks.map((t) => [t.fileName, t.lines.length]), [['Talk - dub.wav', 2]]);
 });
 
-test("Resolve's clips carry each clip's look and speed, and say which fade or dissolve (MP4 only for now)", () => {
+test("Resolve's clips carry each clip's look and speed, and and their fades and dissolves", () => {
   const file = new File(['x'], 'shot.mp4', { type: 'video/mp4' });
   const out = davinciInserts({
     fileStem: 'Talk',
@@ -101,12 +101,12 @@ test("Resolve's clips carry each clip's look and speed, and say which fade or di
     ],
   })!;
   assert.deepEqual(
-    out.clips.map((c) => [c.speed, c.freeze, c.opacity, c.transform, c.crop.left, c.fades]),
+    out.clips.map((c) => [c.speed, c.freeze, c.opacity, c.transform, c.crop.left, c.fadeIn, c.fadeOut, c.dissolve]),
     [
-      [2, false, 0.5, { zoom: 0.5, x: 0, y: 0, rotation: 15 }, 0.2, false],
-      [1, false, 1, { zoom: 1, x: 0, y: 0, rotation: 0 }, 0, true],
-      [1, true, 1, { zoom: 1, x: 0, y: 0, rotation: 0 }, 0, true],
-      [1, false, 1, { zoom: 1, x: 0, y: 0, rotation: 0 }, 0, false],
+      [2, false, 0.5, { zoom: 0.5, x: 0, y: 0, rotation: 15 }, 0.2, 0, 0, 0],
+      [1, false, 1, { zoom: 1, x: 0, y: 0, rotation: 0 }, 0, 0, 0, 1],
+      [1, true, 1, { zoom: 1, x: 0, y: 0, rotation: 0 }, 0, 0, 0.5, 0],
+      [1, false, 1, { zoom: 1, x: 0, y: 0, rotation: 0 }, 0, 0, 0, 0],
     ]
   );
   assert.equal(out.files.length, 1);

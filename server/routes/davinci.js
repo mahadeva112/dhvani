@@ -212,7 +212,7 @@ davinciRouter.get(
  * already written. Body: { folder, title, fileName, fps, startTimecode,
  * tracks: [{ name, file, duration, lines: [{ start, end, name, note? }] }],
  * video?: { file }, guide?: { file }, srt?: { name, text },
- * inserts?: [{ file, track, start, from, length, enabled, speed?, freeze?, opacity?, transform?, crop?, fades? }],
+ * inserts?: [{ file, track, start, from, length, enabled, speed?, freeze?, opacity?, transform?, crop?, fadeIn?, fadeOut?, dissolve? }],
  * insertSounds?: [{ file, lane, name, start, from, to, gainDb, enabled }] }. A WAV's own
  * header gives its length and rate; the duration sent is used only for an
  * MP3. The video and the guide are read with ffmpeg.
@@ -283,7 +283,6 @@ davinciRouter.post(
       /** An object's finite numbers only, for the clip's look (clipLook fills in the rest). */
       const numbers = (raw) => (raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : {});
       const inserts = [];
-      let faded = false;
       for (const clip of Array.isArray(req.body?.inserts) ? req.body.inserts : []) {
         const { file, info } = await insertInfo(clip?.file);
         if (!info.hasVideo) {
@@ -301,11 +300,11 @@ davinciRouter.post(
           speed: Math.min(4, Math.max(0.25, num(clip.speed, 1))),
           freeze: clip.freeze === true,
           ...clipLook({ transform: numbers(clip.transform), crop: numbers(clip.crop), opacity: num(clip.opacity, 1) }),
+          fadeIn: Math.min(60, Math.max(0, num(clip.fadeIn))),
+          fadeOut: Math.min(60, Math.max(0, num(clip.fadeOut))),
+          dissolve: Math.min(60, Math.max(0, num(clip.dissolve))),
         });
-        if (clip.fades === true) faded = true;
       }
-      // Fades and cross dissolves on V2 and up are drawn in the MP4 only; Resolve gets the cuts.
-      if (faded) notes.push('Fades and dissolves on video clips are in the MP4 only for now: Resolve gets plain cuts');
       const insertSounds = [];
       for (const part of Array.isArray(req.body?.insertSounds) ? req.body.insertSounds : []) {
         const { file, info } = await insertInfo(part?.file);
@@ -314,7 +313,7 @@ davinciRouter.post(
       }
       let xml;
       try {
-        xml = buildFcpxml({ title: String(title || 'DHVANI dub'), fps: String(fps), startTimecode, tracks: placed, video, guide, inserts, insertSounds });
+        xml = buildFcpxml({ title: String(title || 'DHVANI dub'), fps: String(fps), startTimecode, tracks: placed, video, guide, inserts, insertSounds, onNote: (note) => { if (!notes.includes(note)) notes.push(note); } });
       } catch (err) {
         throw badRequest(err.message);
       }

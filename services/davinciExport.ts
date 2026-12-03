@@ -215,8 +215,11 @@ export interface DavinciInserts {
     opacity: number;
     transform: ClipTransform;
     crop: ClipCrop;
-    /** It fades in or out, or dissolves from the clip before it: the MP4 shows that, Resolve's timeline doesn't yet. */
-    fades: boolean;
+    /** Seconds it fades in from clear and out to clear (0 = none): Resolve gets a Cross Dissolve at that edge. */
+    fadeIn: number;
+    fadeOut: number;
+    /** Seconds of cross dissolve from the clip right before it on its track (0 = a cut). */
+    dissolve: number;
   }[];
   sounds: { file: string; lane: number; name: string; start: number; from: number; to: number; gainDb: number; enabled: boolean }[];
 }
@@ -267,7 +270,7 @@ export const davinciInserts = ({
   for (const clip of clips) {
     const end = videoInsertEnd(clip, limit);
     if (end > clip.start) {
-      const dissolves = (clip.dissolve ?? 0) > 0 && Boolean(clipBefore(clip, clips, limit));
+      const dissolve = (clip.dissolve ?? 0) > 0 && clipBefore(clip, clips, limit) ? clip.dissolve! : 0;
       out.clips.push({
         file: nameOf(clip.file),
         track: insertTrack(clip),
@@ -280,7 +283,9 @@ export const davinciInserts = ({
         opacity: clipOpacity(clip),
         transform: clipTransform(clip),
         crop: clipCrop(clip),
-        fades: (clip.fadeIn ?? 0) > 0 || (clip.fadeOut ?? 0) > 0 || dissolves,
+        fadeIn: Math.max(0, clip.fadeIn ?? 0),
+        fadeOut: Math.max(0, clip.fadeOut ?? 0),
+        dissolve,
       });
     }
     const audio = edits?.[videoInsertClipKey(clip.id)]?.audio;

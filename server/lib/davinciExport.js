@@ -166,23 +166,41 @@ const dec = (n) => String(Math.round(n * 10000) / 10000);
  * `from` and `len` are its in point (in its asset's time) and its length on
  * the timeline, in timeline frames; `picture` the timeline's frame.
  *
- * - Speed: a linear timeMap from the in point (clip time = file time there)
- *   to the clip's end, where the file is `len × speed` further on. A freeze
- *   holds the in point's value for the whole clip.
+ * Returns { start, lines }: `start` is the clip's start attribute, in frames
+ * of its own (retimed) time, and `lines` its settings.
+ *
+ * - Speed: the timeMap runs from the file's first frame (clip time 0) at the
+ *   clip's speed, and the clip starts where that reaches its in point. Resolve
+ *   reads only that form: it takes the in point as `start` × the slope and
+ *   ignores the timeMap's values (21.2, 2026-12-03: a map starting at the in
+ *   point came in from the file's first frame).
+ * - Freeze: the map runs at 1× from the file's start to the held frame, then
+ *   holds it; the clip starts at the held frame. A map that only holds showed
+ *   the file's first frame in Resolve.
  * - Crop: trim mode, each side a percentage of the frame height (Apple's
  *   unit), measured on the clip fitted into the timeline's frame.
  * - Position: also a percentage of the frame height, from the middle, y up;
  *   Dhvani's x, y are shares of the frame's width and height, y down.
  *   Rotation: degrees counter-clockwise (Dhvani's turn clockwise). Scale:
  *   the zoom, after Resolve fits the clip in the frame as Dhvani does.
- * - Opacity: adjust-blend's amount, 0–1.
+ * - Opacity: adjust-blend's amount, 0–1. `fadeIn` / `fadeOut` (frames) ramp
+ *   it from and to clear with keyframes in the clip's own time, as Dhvani's
+ *   preview does: how a sped-up or frozen clip fades, since Resolve nests one
+ *   with a Cross Dissolve in a compound clip.
  */
-export const clipAdjustments = (clip, { from, len, picture, t }) => {
+export const clipAdjustments = (clip, { from, len, picture, t, assetStart = 0, fadeIn = 0, fadeOut = 0 }) => {
   const look = clipLook(clip);
   const out = [];
   const speed = clip.freeze ? 0 : Math.min(4, Math.max(0.25, Number(clip.speed) || 1));
-  if (clip.freeze || Math.abs(speed - 1) > 0.0005) {
-    out.push('<timeMap>', `  <timept time="${t(from)}" value="${t(from)}" interp="linear"/>`, `  <timept time="${t(from + len)}" value="${t(from + len * speed)}" interp="linear"/>`, '</timeMap>');
+  let start = from;
+  if (clip.freeze) {
+    start = from - assetStart;
+    out.push('<timeMap>', `  <timept time="0s" value="${t(assetStart)}" interp="linear"/>`);
+    if (start > 0) out.push(`  <timept time="${t(start)}" value="${t(from)}" interp="linear"/>`);
+    out.push(`  <timept time="${t(start + len)}" value="${t(from)}" interp="linear"/>`, '</timeMap>');
+  } else if (Math.abs(speed - 1) > 0.0005) {
+    start = (from - assetStart) / speed;
+    out.push('<timeMap>', `  <timept time="0s" value="${t(assetStart)}" interp="linear"/>`, `  <timept time="${t(start + len)}" value="${t(assetStart + (start + len) * speed)}" interp="linear"/>`, '</timeMap>');
   }
   const { left, right, top, bottom } = look.crop;
   if (left > 0 || right > 0 || top > 0 || bottom > 0) {
@@ -195,8 +213,130 @@ export const clipAdjustments = (clip, { from, len, picture, t }) => {
   if (Math.abs(zoom - 1) > 0.00005 || x !== 0 || y !== 0 || rotation !== 0) {
     out.push(`<adjust-transform position="${dec(((x * picture.width) / picture.height) * 100)} ${dec(-y * 100)}" scale="${dec(zoom)} ${dec(zoom)}" rotation="${dec(-rotation)}"/>`);
   }
-  if (look.opacity < 1) out.push(`<adjust-blend amount="${dec(look.opacity)}"/>`);
-  return out;
+  const fades = fadeIn > 0 || fadeOut > 0;
+  if (fades) {
+    const keys = [];
+    if (fadeIn > 0) keys.push([start, 0], [start + fadeIn, look.opacity]);
+    if (fadeOut > 0) keys.push([start + len - fadeOut, look.opacity], [start + len, 0]);
+    out.push(
+      `<adjust-blend amount="${dec(look.opacity)}">`,
+      '  <param name="amount">',
+      '    <keyframeAnimation>',
+      ...keys.map(([at, value]) => `      <keyframe time="${t(at)}" value="${dec(value)}"/>`),
+      '    </keyframeAnimation>',
+      '  </param>',
+      '</adjust-blend>'
+    );
+  } else if (look.opacity < 1) out.push(`<adjust-blend amount="${dec(look.opacity)}"/>`);
+  return { start, lines: out };
+};
+
+/** Final Cut's Cross Dissolve; Resolve brings it in as its own Cross Dissolve. */
+export const CROSS_DISSOLVE_UID = 'FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265';
+
+/**
+ * V2+ clips as Resolve gets them, in timeline frames: each track's clips in
+ * time order, clips joined by a cross dissolve in one chain, a fade in or out
+ * at a chain's ends. `storyline` is false for a lone clip with neither.
+ *
+ * Resolve, like Final Cut, centres a transition on its edit. So a fade's edit
+ * sits half the fade inside the clip: the clip starts that much later in its
+ * file (and a fade out ends it that much sooner), and the dissolve from the
+ * clear gap shows the clip from its own first frame, as Dhvani does. A cross
+ * dissolve takes half its length from each side's file past the cut, so it is
+ * only as long as both files have; no transition takes more than its clips
+ * have. Each clip: { clip, at, len, from (its asset's frame), fadeIn,
+ * fadeOut, dissolve (with the clip before) }, the last three as halves.
+ *
+ * Resolve nests a storyline holding a sped-up or frozen clip in a compound
+ * clip (21.2, 2026-12-03). So such a clip on its own fades by opacity
+ * keyframes instead (`keyIn` / `keyOut`, whole fades in frames) and stays a
+ * plain clip; one joined by a cross dissolve still goes in a storyline, and
+ * `nested` says Resolve will show that chain as one compound clip.
+ */
+export const insertChains = (pictures, { near, frames }) => {
+  const items = [...pictures]
+    .sort((a, b) => a.track - b.track || a.start - b.start)
+    .map((clip) => {
+      const speed = clip.freeze ? 0 : Math.min(4, Math.max(0.25, Number(clip.speed) || 1));
+      const len = Math.max(1, near(clip.length));
+      const into = near(clip.from);
+      const fileLen = frames(clip.info?.duration || 0);
+      return {
+        clip,
+        retimed: speed === 0 || Math.abs(speed - 1) > 0.0005,
+        at: near(clip.start),
+        len,
+        from: (clip.info?.start || 0) + into,
+        speed,
+        // Timeline frames of its file before the in point and after the out point (a freeze holds one frame: no end).
+        before: speed === 0 ? Infinity : Math.floor(into / speed),
+        after: speed === 0 ? Infinity : Math.floor(Math.max(0, fileLen - into - len * speed) / speed),
+        fadeIn: 0,
+        fadeOut: 0,
+        dissolve: 0,
+        keyIn: 0,
+        keyOut: 0,
+      };
+    });
+  const chains = [];
+  for (const c of items) {
+    const prev = chains.length > 0 ? chains[chains.length - 1].clips.at(-1) : null;
+    if (prev && prev.clip.track === c.clip.track && Math.abs(prev.at + prev.len - c.at) <= 1 && (Number(c.clip.dissolve) || 0) > 0) {
+      const half = Math.floor(Math.min(near(c.clip.dissolve) / 2, prev.after, c.before, prev.len / 2, c.len / 2));
+      if (half >= 1) {
+        c.dissolve = half;
+        chains[chains.length - 1].clips.push(c);
+        continue;
+      }
+    }
+    chains.push({ clips: [c] });
+  }
+  for (const chain of chains) {
+    const first = chain.clips[0];
+    const last = chain.clips.at(-1);
+    if (first === last && first.retimed) {
+      let keyIn = near(first.clip.fadeIn || 0);
+      let keyOut = near(first.clip.fadeOut || 0);
+      if (keyIn + keyOut > first.len) {
+        const k = first.len / (keyIn + keyOut);
+        keyIn = Math.floor(keyIn * k);
+        keyOut = Math.floor(keyOut * k);
+      }
+      first.keyIn = keyIn;
+      first.keyOut = keyOut;
+      chain.storyline = false;
+      chain.nested = false;
+      continue;
+    }
+    let fadeIn = Math.floor(near(first.clip.fadeIn || 0) / 2);
+    let fadeOut = Math.floor(near(last.clip.fadeOut || 0) / 2);
+    // A fade uses twice its half of the clip (its edit sits inside, and the transition past it).
+    if (first === last) {
+      const want = 2 * (fadeIn + fadeOut);
+      if (want > first.len) {
+        const k = first.len / want;
+        fadeIn = Math.floor(fadeIn * k);
+        fadeOut = Math.floor(fadeOut * k);
+      }
+    } else {
+      fadeIn = Math.min(fadeIn, Math.floor((first.len - chain.clips[1].dissolve) / 2));
+      fadeOut = Math.min(fadeOut, Math.floor((last.len - last.dissolve) / 2));
+    }
+    if (fadeIn > 0) {
+      first.at += fadeIn;
+      first.len -= fadeIn;
+      first.from += Math.round(fadeIn * first.speed);
+      first.fadeIn = fadeIn;
+    }
+    if (fadeOut > 0) {
+      last.len -= fadeOut;
+      last.fadeOut = fadeOut;
+    }
+    chain.storyline = chain.clips.length > 1 || fadeIn > 0 || fadeOut > 0;
+    chain.nested = chain.storyline && chain.clips.some((c) => c.retimed);
+  }
+  return chains;
 };
 
 /**
@@ -218,7 +358,7 @@ export const clipAdjustments = (clip, { from, len, picture, t }) => {
  * name, start, from, to (seconds into the file), gainDb, enabled }. Each file
  * is one picture asset and one sound asset, however many clips use it.
  */
-export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [] }) => {
+export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], onNote = null }) => {
   const startFrames = timecodeFrames(startTimecode, fps);
   if (startFrames === null) throw new Error(`"${startTimecode}" is not a timecode at ${fps} fps.`);
   const t = (frames) => fcpTime(frames, fps);
@@ -316,16 +456,41 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
       el.children.push([`<asset-clip ${attrs}>`, ...markers, '</asset-clip>'].join('\n'));
     }
   });
+  const indent = (text, pad) => text.split('\n').map((l) => pad + l).join('\n');
   // Video clips over the original: V2 is lane 1, V3 lane 2, …; each starts at its in point.
-  for (const clip of [...pictures].sort((a, b) => a.track - b.track || a.start - b.start)) {
-    const at = near(clip.start);
-    const { el, local } = anchor(at);
-    const off = clip.enabled === false ? ' enabled="0"' : '';
-    const from = (clip.info.start || 0) + near(clip.from);
-    const len = Math.max(1, near(clip.length));
-    const attrs = `ref="${clip.ref}" lane="${Math.max(1, clip.track - 1)}" name="${xml(path.basename(clip.file))}" offset="${t(local)}" start="${t(from)}" duration="${t(len)}"${off}`;
-    const looks = clipAdjustments(clip, { from, len, picture, t: (f) => fcpTimeFraction(f, fps) });
-    el.children.push(looks.length === 0 ? `<asset-clip ${attrs}/>` : [`<asset-clip ${attrs}>`, ...looks.map((l) => `  ${l}`), '</asset-clip>'].join('\n'));
+  // A clip that fades, and clips joined by a cross dissolve, go in a storyline of their own on
+  // that lane, with Resolve's Cross Dissolve between them (checked on 21.2, 2026-12-03).
+  let dissolveId = null;
+  for (const chain of insertChains(pictures, { near, frames })) {
+    if (chain.nested) onNote?.('A cross dissolve next to a sped-up or frozen clip comes into Resolve inside a compound clip ("Secondary Storyline")');
+    const lane = Math.max(1, chain.clips[0].clip.track - 1);
+    const opensAt = chain.clips[0].at - chain.clips[0].fadeIn;
+    const { el, local } = anchor(opensAt);
+    const toLocal = (frame) => local + (frame - opensAt);
+    const clipXml = (c, attrs) => {
+      const off = c.clip.enabled === false ? ' enabled="0"' : '';
+      const time = (f) => fcpTimeFraction(f, fps);
+      const { start, lines: looks } = clipAdjustments(c.clip, { from: c.from, len: c.len, picture, t: time, assetStart: c.clip.info.start || 0, fadeIn: c.keyIn, fadeOut: c.keyOut });
+      const all = `ref="${c.clip.ref}"${attrs} name="${xml(path.basename(c.clip.file))}" offset="${t(toLocal(c.at))}" start="${time(start)}" duration="${t(c.len)}"${off}`;
+      return looks.length === 0 ? `<asset-clip ${all}/>` : [`<asset-clip ${all}>`, ...looks.map((l) => `  ${l}`), '</asset-clip>'].join('\n');
+    };
+    if (!chain.storyline) {
+      el.children.push(clipXml(chain.clips[0], ` lane="${lane}"`));
+      continue;
+    }
+    dissolveId = dissolveId || 'x1';
+    const dissolve = (at, half) => `  <transition name="Cross Dissolve" offset="${t(toLocal(at - half))}" duration="${t(2 * half)}"><filter-video ref="${dissolveId}" name="Cross Dissolve"/></transition>`;
+    const gap = (at, len) => `  <gap name="Gap" offset="${t(toLocal(at))}" start="${t(startFrames)}" duration="${t(len)}"/>`;
+    const first = chain.clips[0];
+    const last = chain.clips[chain.clips.length - 1];
+    const body = [];
+    if (first.fadeIn > 0) body.push(gap(first.at - first.fadeIn, first.fadeIn), dissolve(first.at, first.fadeIn));
+    chain.clips.forEach((c, i) => {
+      if (i > 0 && c.dissolve > 0) body.push(dissolve(c.at, c.dissolve));
+      body.push(indent(clipXml(c, ''), '  '));
+    });
+    if (last.fadeOut > 0) body.push(dissolve(last.at + last.len, last.fadeOut), gap(last.at + last.len, last.fadeOut));
+    el.children.push([`<spine lane="${lane}" offset="${t(toLocal(opensAt))}">`, ...body, '</spine>'].join('\n'));
   }
   // Their sound where Dhvani plays it, on tracks under the dub's, at its level; muted parts are there, turned off.
   const soundLanes = sounds.reduce((most, part) => Math.max(most, part.lane + 1), 0);
@@ -344,7 +509,6 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     );
   }
 
-  const indent = (text, pad) => text.split('\n').map((l) => pad + l).join('\n');
   const spineXml = spine.map((el) => {
     const open =
       el.kind === 'video'
@@ -359,6 +523,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     '<fcpxml version="1.9">',
     '  <resources>',
     ...formats,
+    ...(dissolveId ? [`    <effect id="${dissolveId}" name="Cross Dissolve" uid="${CROSS_DISSOLVE_UID}"/>`] : []),
     ...assets,
     '  </resources>',
     '  <library>',

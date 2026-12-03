@@ -8,6 +8,7 @@ import { buffer } from 'node:stream/consumers';
 import { pcmToWav } from './wav.js';
 import {
   buildFcpxml,
+  insertChains,
   fcpTime,
   parseMediaInfo,
   partitionClips,
@@ -192,12 +193,13 @@ test("a video clip's speed, crop, place, turn and opacity go in FCPXML's units a
     ],
   });
   const lines = (from, to) => out.slice(out.indexOf(from), out.indexOf(to, out.indexOf(from)) + to.length).split('\n').map((l) => l.trim());
-  // From the in point (file time = clip time there), 3 s later on the timeline it is 4.5 s into the file.
+  // The map runs from the file's first frame at 1.5×, so the 4 s in point is 66.67 frames of
+  // clip time, and 3 s later it is 8.5 s into the file: the only form Resolve reads (21.2).
   assert.deepEqual(lines('<asset-clip ref="s1" lane="1"', '</asset-clip>'), [
-    '<asset-clip ref="s1" lane="1" name="Talk - insert 1 - shot.mp4" offset="90050/25s" start="100/25s" duration="75/25s">',
+    '<asset-clip ref="s1" lane="1" name="Talk - insert 1 - shot.mp4" offset="90050/25s" start="6667/2500s" duration="75/25s">',
     '<timeMap>',
-    '<timept time="100/25s" value="100/25s" interp="linear"/>',
-    '<timept time="175/25s" value="21250/2500s" interp="linear"/>',
+    '<timept time="0s" value="0s" interp="linear"/>',
+    '<timept time="14167/2500s" value="21250/2500s" interp="linear"/>',
     '</timeMap>',
     // Crop: shares of the fitted picture as a percentage of the frame height (192 px of 1080, 216 of 1080).
     '<adjust-crop mode="trim">',
@@ -208,8 +210,8 @@ test("a video clip's speed, crop, place, turn and opacity go in FCPXML's units a
     '<adjust-blend amount="0.8"/>',
     '</asset-clip>',
   ]);
-  // A freeze holds the in point's frame.
-  assert.match(out, /<asset-clip ref="s1" lane="2"[^>]*start="150\/25s" duration="50\/25s">\s*<timeMap>\s*<timept time="150\/25s" value="150\/25s" interp="linear"\/>\s*<timept time="200\/25s" value="150\/25s" interp="linear"\/>\s*<\/timeMap>\s*<\/asset-clip>/);
+  // A freeze runs at 1× to the held frame, then holds it.
+  assert.match(out, /<asset-clip ref="s1" lane="2"[^>]*start="150\/25s" duration="50\/25s">\s*<timeMap>\s*<timept time="0s" value="0s" interp="linear"\/>\s*<timept time="150\/25s" value="150\/25s" interp="linear"\/>\s*<timept time="200\/25s" value="150\/25s" interp="linear"\/>\s*<\/timeMap>\s*<\/asset-clip>/);
   // Settings left at their defaults write nothing.
   assert.match(out, /<asset-clip ref="s1" lane="1" name="Talk - insert 1 - shot.mp4" offset="90350\/25s" start="0s" duration="25\/25s"\/>/);
 });
@@ -276,4 +278,97 @@ test("Studio one-click finds Resolve's own Python and scripting files", async ()
   // Subtitles that land anywhere but a subtitle track are taken back off.
   assert.match(OPEN_SCRIPT, /k == 'subtitle'/);
   assert.match(OPEN_SCRIPT, /timeline\.DeleteClips\(placed\)/);
+});
+
+test("fades and cross dissolves on V2 and up reach Resolve as Cross Dissolves in a storyline, centred on their edits", () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const shot = { duration: 30, start: 0, hasVideo: true, hasAudio: false, width: 1920, height: 1080, rate: '25' };
+  const shotFile = path.join(dir, 'Talk - insert 1 - shot.mp4');
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 20, sampleRate: 48000, channels: 1, lines: [] }],
+    inserts: [
+      { file: shotFile, info: shot, track: 2, start: 2, from: 4, length: 4, enabled: true, fadeIn: 1 },
+      { file: shotFile, info: shot, track: 2, start: 6, from: 12, length: 4, enabled: true, dissolve: 1, fadeOut: 1 },
+      // E starts at its file's first frame: nothing before its in point to dissolve with, so a plain cut.
+      { file: shotFile, info: shot, track: 3, start: 10, from: 0, length: 2, enabled: true },
+      { file: shotFile, info: shot, track: 3, start: 12, from: 0, length: 2, enabled: true, dissolve: 1 },
+    ],
+  });
+  assert.match(out, /<effect id="x1" name="Cross Dissolve" uid="FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265"\/>/);
+  const block = out.slice(out.indexOf('<spine lane="1"'), out.indexOf('</spine>', out.indexOf('<spine lane="1"')) + 8).split('\n').map((l) => l.trim());
+  const fx = '<filter-video ref="x1" name="Cross Dissolve"/></transition>';
+  assert.deepEqual(block, [
+    '<spine lane="1" offset="90050/25s">',
+    // The 1 s fade in is 24 frames centred 12 frames into A: A starts 12 frames later in its file.
+    '<gap name="Gap" offset="90050/25s" start="90000/25s" duration="12/25s"/>',
+    `<transition name="Cross Dissolve" offset="90050/25s" duration="24/25s">${fx}`,
+    '<asset-clip ref="s1" name="Talk - insert 1 - shot.mp4" offset="90062/25s" start="112/25s" duration="88/25s"/>',
+    // The dissolve straddles the cut at 6 s.
+    `<transition name="Cross Dissolve" offset="90138/25s" duration="24/25s">${fx}`,
+    '<asset-clip ref="s1" name="Talk - insert 1 - shot.mp4" offset="90150/25s" start="300/25s" duration="88/25s"/>',
+    `<transition name="Cross Dissolve" offset="90226/25s" duration="24/25s">${fx}`,
+    '<gap name="Gap" offset="90238/25s" start="90000/25s" duration="12/25s"/>',
+    '</spine>',
+  ]);
+  assert.match(out, /<asset-clip ref="s1" lane="2" name="Talk - insert 1 - shot.mp4" offset="90250\/25s" start="0s" duration="50\/25s"\/>/);
+  assert.match(out, /<asset-clip ref="s1" lane="2" name="Talk - insert 1 - shot.mp4" offset="90300\/25s" start="0s" duration="50\/25s"\/>/);
+  assert.equal((out.match(/<spine lane=/g) || []).length, 1);
+});
+
+test('a fade never takes more than its clip has, and a clip with none stays a plain clip', () => {
+  const shot = { duration: 30, start: 0, hasVideo: true, hasAudio: false, width: 1920, height: 1080, rate: '25' };
+  const near = (s) => Math.round(s * 25);
+  const frames = (s) => Math.floor(s * 25);
+  const [one, two] = insertChains(
+    [
+      { file: 'a.mp4', info: shot, track: 2, start: 0, from: 1, length: 1, fadeIn: 2, fadeOut: 2 },
+      { file: 'a.mp4', info: shot, track: 2, start: 5, from: 1, length: 1 },
+    ],
+    { near, frames }
+  );
+  // 25 frames: each fade gets 6 frames' half (2 × (6 + 6) = 24 ≤ 25).
+  assert.deepEqual([one.storyline, one.clips[0].fadeIn, one.clips[0].fadeOut, one.clips[0].at, one.clips[0].len, one.clips[0].from], [true, 6, 6, 6, 13, 31]);
+  assert.equal(two.storyline, false);
+});
+
+test('a sped-up clip fades by opacity keyframes in its own time, and a dissolve next to one says Resolve nests it', () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const shot = { duration: 30, start: 0, hasVideo: true, hasAudio: false, width: 1920, height: 1080, rate: '25' };
+  const shotFile = path.join(dir, 'Talk - insert 1 - shot.mp4');
+  const notes = [];
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 20, sampleRate: 48000, channels: 1, lines: [] }],
+    inserts: [
+      { file: shotFile, info: shot, track: 2, start: 2, from: 4, length: 4, enabled: true, speed: 2, opacity: 0.5, fadeIn: 1, fadeOut: 2 },
+      { file: shotFile, info: shot, track: 3, start: 10, from: 4, length: 2, enabled: true },
+      { file: shotFile, info: shot, track: 3, start: 12, from: 6, length: 2, enabled: true, speed: 2, dissolve: 1 },
+    ],
+    onNote: (note) => notes.push(note),
+  });
+  const block = out.slice(out.indexOf('<asset-clip ref="s1" lane="1"'), out.indexOf('</asset-clip>', out.indexOf('<asset-clip ref="s1" lane="1"')) + 13).split('\n').map((l) => l.trim());
+  // In point 4 s = 100 frames of file = 50 frames of clip time at 2×; the fades ramp to the clip's 50 %.
+  assert.deepEqual(block, [
+    '<asset-clip ref="s1" lane="1" name="Talk - insert 1 - shot.mp4" offset="90050/25s" start="50/25s" duration="100/25s">',
+    '<timeMap>',
+    '<timept time="0s" value="0s" interp="linear"/>',
+    '<timept time="150/25s" value="300/25s" interp="linear"/>',
+    '</timeMap>',
+    '<adjust-blend amount="0.5">',
+    '<param name="amount">',
+    '<keyframeAnimation>',
+    '<keyframe time="50/25s" value="0"/>',
+    '<keyframe time="75/25s" value="0.5"/>',
+    '<keyframe time="100/25s" value="0.5"/>',
+    '<keyframe time="150/25s" value="0"/>',
+    '</keyframeAnimation>',
+    '</param>',
+    '</adjust-blend>',
+    '</asset-clip>',
+  ]);
+  assert.equal((out.match(/<spine lane="2"/g) || []).length, 1);
+  assert.deepEqual(notes, ['A cross dissolve next to a sped-up or frozen clip comes into Resolve inside a compound clip ("Secondary Storyline")']);
 });
