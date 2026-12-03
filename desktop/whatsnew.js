@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.59',
+    changes: [
+      'Texts on T2 in Video edit now really go behind the speaker. In 1.5.58 the cut-out could not start inside the app, so those texts stayed in front and the Person lane said "Could not look".',
+    ],
+  },
+  {
     version: '1.5.58',
     changes: [
       'Video edit has a new Motion page with 156 animations for captions and texts. Point at one to see it move, click it to use it on every caption, one caption or a text. Smart Auto gives each caption one that suits it, and Ctrl + click lets a few take turns.',

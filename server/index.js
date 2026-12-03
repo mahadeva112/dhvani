@@ -57,6 +57,14 @@ app.use(
       useDefaults: true,
       directives: {
         'default-src': ["'self'"],
+        /*
+         * `'wasm-unsafe-eval'` lets the page compile WebAssembly, and nothing
+         * else: no eval(), no new Function(). Text behind person runs
+         * MediaPipe's selfie segmenter as WebAssembly on this computer
+         * (services/personCutout.ts); without it the cutter never loads and
+         * texts on T2 draw whole, in front of the speaker.
+         */
+        'script-src': ["'self'", "'wasm-unsafe-eval'"],
         // Vite injects inline styles; Tailwind's runtime does too.
         'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         'font-src': ["'self'", 'data:', 'https://fonts.gstatic.com'],
