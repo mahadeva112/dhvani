@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.56',
+    changes: [
+      'For DaVinci now brings Video edit\'s fades and cross dissolves into Resolve as its own Cross Dissolve, so you can drag them there like any other. A sped-up or frozen clip fades with opacity keyframes.',
+      'In Resolve, a sped-up clip now starts from its own in point and a freeze frame holds the right frame; before, they started from the beginning of the file.',
+    ],
+  },
+  {
     version: '1.5.55',
     changes: [
       'Video edit has a Media page: import your clips once and drag them onto the timeline. Double-click one to open it in the Source viewer, mark In and Out, and press F9 to insert, F10 to overwrite or F12 to place it on top. Frame now opens from the shape button on the picture.',
