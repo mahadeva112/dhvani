@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.62',
+    changes: [
+      'Keyframes in Video edit: click the diamond beside Zoom, Position, Rotation or Opacity to set a keyframe, move the playhead and change the value, and the picture glides between them. Works for clips on V2 and up and for the main video, in the preview and the MP4.',
+      'The tools on the left sit in named groups, with a name under each icon.',
+      'No empty Video 2 or Look lane: they show once you add a video, a track or a look.',
+    ],
+  },
+  {
     version: '1.5.61',
     changes: [
       'Video edit\'s scroll bar works as in Resolve and REAPER: drag it to move along the timeline, drag either end to zoom, click beside it to jump there.',
