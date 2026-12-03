@@ -16,6 +16,20 @@ import {
 } from '../services/captionStyle';
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord } from '../services/videoEdit';
 import { drawTextItem, textMotion, type TextItem } from '../services/textOverlay';
+import { cutPerson, drawBehindTexts, drawCutOut, framePlace, loadPersonCutout, personCutoutNow, type PersonMask } from '../services/personCutout';
+import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
+
+/** What the overlay needs to cut the speaker out of the picture for texts on T2. */
+export interface PersonCut {
+  /** The video element showing V1 now. */
+  video: () => HTMLVideoElement | null;
+  videoSize: { width: number; height: number } | null;
+  frame: VideoFrame;
+  /** Off: texts on T2 draw whole, in front (to compare). */
+  on: boolean;
+  /** Tint the person where the cut falls. */
+  showCut: boolean;
+}
 
 /*
  * Video edit's captions as they will look over the picture: drawn on a
@@ -54,7 +68,9 @@ export const CaptionOverlay: React.FC<{
   onTextDrag?: (id: string, x: number, y: number, done: boolean) => void;
   /** How far the Program is zoomed: a pointer's move on screen is this much larger than on the picture. */
   zoom?: number;
-}> = ({ captions, words, style, clock, aspect, guides = false, texts = [], selectedTextId = null, onTextDrag, zoom = 1 }) => {
+  /** For texts behind the person: the picture to cut them from. */
+  person?: PersonCut;
+}> = ({ captions, words, style, clock, aspect, guides = false, texts = [], selectedTextId = null, onTextDrag, zoom = 1, person }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -63,6 +79,21 @@ export const CaptionOverlay: React.FC<{
   const time = useRef(clock.currentTime);
   /** Where the picked text is drawn now, in px of the picture, for its frame and its drag. */
   const [pickedBox, setPickedBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  /** The last cut and the frame it was made from, so a paused picture is cut once. */
+  const lastCut = useRef<{ video: HTMLVideoElement; t: number; mask: PersonMask | null } | null>(null);
+  /** Counts up when the cutter has loaded, to draw again with the hole. */
+  const [cutReady, setCutReady] = useState(0);
+  /** The video a seek listener is on: a paused picture draws again once its new frame is there. */
+  const listening = useRef<HTMLVideoElement | null>(null);
+  const drawRef = useRef<(t: number, force?: boolean) => void>(() => {});
+  const onSeeked = useRef(() => drawRef.current(time.current, true));
+  useEffect(
+    () => () => {
+      listening.current?.removeEventListener('seeked', onSeeked.current);
+      listening.current?.removeEventListener('loadeddata', onSeeked.current);
+    },
+    []
+  );
 
   useLayoutEffect(() => {
     const el = boxRef.current;
@@ -96,19 +127,62 @@ export const CaptionOverlay: React.FC<{
     const onScreen = texts
       .filter((item) => item.start <= t && t < item.end)
       .map((item) => ({ item, motion: !clock.isPlaying && item.id === selectedTextId ? { inShare: 1, outShare: 0, loopPhase: 0 } : textMotion(item, t) }));
-    // Drawn again only when what shows changes: the caption, the word, a text, or a step of their motion.
+    const behind = onScreen.filter(({ item }) => item.behind);
+    // The frame the person is cut from: the one the video shows now.
+    let cutFrom: HTMLVideoElement | null = null;
+    let cutKey = '';
+    if (behind.length > 0 && person?.on) {
+      cutFrom = person.video();
+      if (cutFrom !== listening.current) {
+        listening.current?.removeEventListener('seeked', onSeeked.current);
+        listening.current?.removeEventListener('loadeddata', onSeeked.current);
+        cutFrom?.addEventListener('seeked', onSeeked.current);
+        cutFrom?.addEventListener('loadeddata', onSeeked.current);
+        listening.current = cutFrom;
+      }
+      cutKey = cutFrom && cutFrom.readyState >= 2 ? `${cutFrom.currentTime.toFixed(3)}:${person.showCut}` : 'none';
+    }
+    // Drawn again only when what shows changes: the caption, the word, a text, a step of their motion, or the frame a text is cut from.
     const key =
       `${index}:${saying}:${Math.round(motion.inShare * 40)}:${Math.round(motion.outShare * 40)}` +
-      onScreen.map(({ item, motion: m }) => `|${item.id}:${Math.round(m.inShare * 40)}:${Math.round(m.outShare * 40)}:${Math.round(m.loopPhase * 60)}`).join('');
+      onScreen.map(({ item, motion: m }) => `|${item.id}:${Math.round(m.inShare * 40)}:${Math.round(m.outShare * 40)}:${Math.round(m.loopPhase * 60)}`).join('') +
+      `|p${cutKey}`;
     if (!force && key === drawn.current) return;
     drawn.current = key;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    let mask: PersonMask | null = null;
+    if (cutFrom && cutFrom.readyState >= 2 && cutFrom.videoWidth > 0) {
+      const known = lastCut.current;
+      if (known && known.video === cutFrom && known.t === cutFrom.currentTime) mask = known.mask;
+      else {
+        const segmenter = personCutoutNow();
+        if (!segmenter) {
+          void loadPersonCutout()
+            .then(() => setCutReady((n) => n + 1))
+            .catch(() => undefined);
+        } else {
+          mask = cutPerson(segmenter, cutFrom, cutFrom.videoWidth, cutFrom.videoHeight);
+          lastCut.current = { video: cutFrom, t: cutFrom.currentTime, mask };
+        }
+      }
+    }
+    // The Frame's window at this moment, so the cut lines up with the cropped picture.
+    const vs = person?.videoSize ?? null;
+    const crop = vs && person && person.frame.ratio !== 'source' ? cropSize(vs, person.frame.ratio) : null;
+    const win = vs && crop && person ? { ...cropOrigin(vs, crop, centreAt(person.frame, t)), width: crop.width, height: crop.height } : null;
+    const place = framePlace(canvas.width, canvas.height, vs, win);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (cue) drawCaption(ctx, cue.text, style, canvas.width, canvas.height, saying, motion);
     let picked: { x: number; y: number; w: number; h: number } | null = null;
     const ratio = canvas.width / Math.max(1, canvas.clientWidth || canvas.width);
+    // Under the person (T2), the person's tint when asked, then the captions and T1 over everything.
+    const behindBoxes = drawBehindTexts(ctx, behind, mask, place);
+    if (mask && person?.showCut) drawCutOut(ctx, mask, place);
+    const pickedBehind = selectedTextId ? behindBoxes.get(selectedTextId) : undefined;
+    if (pickedBehind) picked = { x: pickedBehind.x / ratio, y: pickedBehind.y / ratio, w: pickedBehind.w / ratio, h: pickedBehind.h / ratio };
+    if (cue) drawCaption(ctx, cue.text, style, canvas.width, canvas.height, saying, motion);
     for (const { item, motion: m } of onScreen) {
+      if (item.behind) continue;
       const drawnBox = drawTextItem(ctx, item, canvas.width, canvas.height, m);
       if (item.id === selectedTextId && drawnBox) picked = { x: drawnBox.x / ratio, y: drawnBox.y / ratio, w: drawnBox.w / ratio, h: drawnBox.h / ratio };
     }
@@ -118,6 +192,7 @@ export const CaptionOverlay: React.FC<{
         : picked
     );
   };
+  drawRef.current = draw;
 
   // Size, style or captions changed: the canvas is set again and drawn now.
   useLayoutEffect(() => {
@@ -128,7 +203,7 @@ export const CaptionOverlay: React.FC<{
     canvas.height = Math.max(1, Math.round(pic.h * ratio));
     draw(time.current, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pic.w, pic.h, style, captions, words, fontsReady, texts, selectedTextId, clock.isPlaying]);
+  }, [pic.w, pic.h, style, captions, words, fontsReady, texts, selectedTextId, clock.isPlaying, cutReady, person?.on, person?.showCut, person?.frame, person?.videoSize]);
 
   useLiveFrame(clock.currentTime, clock.isPlaying, clock.getLiveTime, (t) => {
     time.current = t;

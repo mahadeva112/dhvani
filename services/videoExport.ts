@@ -3,6 +3,7 @@ import { captionFont, drawCaption, type CaptionStyle } from './captionStyle';
 import { insertFrom, insertTrack, videoInsertEnd, type SaidWord, type VideoInsert, type VideoTrim } from './videoEdit';
 import { overlayRun, type ExportQuality } from './videoExportPlan';
 import { drawTextItem, type TextItem } from './textOverlay';
+import { cutPerson, drawBehindTexts, framePlace, loadPersonCutout, openHiddenVideo, readFps, seekVideo, type PersonMask } from './personCutout';
 export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQuality } from './videoExportPlan';
 
 /*
@@ -31,6 +32,22 @@ export interface VideoExportResult {
 
 const pad5 = (n: number) => String(n).padStart(5, '0');
 const VIDEO_EXTS = new Set(['mp4', 'mov', 'mkv', 'webm', 'm4v', 'avi', 'mts', 'mpg', 'mpeg', 'wmv']);
+
+/** The Frame window's corner at `t` seconds into the kept stretch: straight between the path's points, as ffmpeg's crop moves it. */
+const cornerAt = (path: { t: number; x: number; y: number }[], t: number) => {
+  if (path.length === 0) return { x: 0, y: 0 };
+  if (t <= path[0].t) return { x: path[0].x, y: path[0].y };
+  for (let n = 0; n + 1 < path.length; n++) {
+    const a = path[n];
+    const b = path[n + 1];
+    if (t < b.t) {
+      const k = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
+      return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+    }
+  }
+  const last = path[path.length - 1];
+  return { x: last.x, y: last.y };
+};
 
 /** Runs `work` on each item, `limit` at a time. */
 const eachLimited = async <T,>(items: T[], limit: number, work: (item: T, index: number) => Promise<void>) => {
@@ -105,11 +122,36 @@ export const exportVideoMp4 = async ({
   const base = `/video-export/${encodeURIComponent(id)}`;
   let rendering = false;
   const drop = () => void fetch(`/api${base}`, { method: 'DELETE', keepalive: true }).catch(() => undefined);
+  /** For texts behind the person: the video off screen to cut each frame from, and the cutter. */
+  let cutter: { video: HTMLVideoElement; url: string; fps: number; segmenter: Awaited<ReturnType<typeof loadPersonCutout>> } | null = null;
   try {
     let entries: { file: string; duration: number }[] | null = null;
     if ((burn && captions.length > 0) || texts.length > 0) {
-      const run = overlayRun(burn ? captions : [], words, style, texts, trim);
+      if (texts.some((t) => t.behind && t.end > trim.start && t.start < trim.end)) {
+        const url = URL.createObjectURL(video);
+        try {
+          const hidden = await openHiddenVideo(url);
+          const fps = await readFps(hidden);
+          cutter = { video: hidden, url, fps, segmenter: await loadPersonCutout() };
+        } catch (err) {
+          URL.revokeObjectURL(url);
+          throw new DhvaniApiError(`The person could not be cut out on this computer, so texts on T2 cannot go behind them. ${err instanceof Error ? err.message : ''}`.trim(), { code: 'person_cutout' });
+        }
+      }
+      const run = overlayRun(burn ? captions : [], words, style, texts, trim, cutter?.fps ?? 0);
       const textById = new Map(texts.map((t) => [t.id, t]));
+      // One frame cut at a time: the video off screen can show only one.
+      let cutting: Promise<unknown> = Promise.resolve();
+      const maskAt = (t: number): Promise<PersonMask | null> => {
+        const c = cutter;
+        if (!c) return Promise.resolve(null);
+        const next = cutting.then(async () => {
+          await seekVideo(c.video, t, signal);
+          return cutPerson(c.segmenter, c.video, c.video.videoWidth, c.video.videoHeight);
+        });
+        cutting = next.catch(() => undefined);
+        return next;
+      };
       const canvas = document.createElement('canvas');
       canvas.width = size.width;
       canvas.height = size.height;
@@ -122,12 +164,29 @@ export const exportVideoMp4 = async ({
       // Drawing is quick; sending is the slow part, so a few go at once.
       await eachLimited(run.frames, 4, async (frame, index) => {
         if (signal?.aborted) throw new DOMException('Stopped', 'AbortError');
+        const mask = frame.person !== null ? await maskAt(frame.person) : null;
         const blob = await new Promise<Blob>((resolve, reject) => {
           ctx.clearRect(0, 0, canvas.width, canvas.height);
+          // Behind the person first (T2, cut round them in this very frame), then the captions, then T1.
+          const behind = frame.texts.flatMap((shown) => {
+            const item = textById.get(shown.id);
+            return item?.behind ? [{ item, motion: { inShare: shown.inShare, outShare: shown.outShare, loopPhase: shown.loopPhase } }] : [];
+          });
+          if (behind.length > 0) {
+            const v = cutter?.video;
+            const corner = crop && frame.person !== null ? cornerAt(crop.path, frame.person - trim.start) : null;
+            const place = framePlace(
+              canvas.width,
+              canvas.height,
+              v ? { width: v.videoWidth, height: v.videoHeight } : null,
+              corner && crop ? { left: corner.x, top: corner.y, width: crop.width, height: crop.height } : null
+            );
+            drawBehindTexts(ctx, behind, mask, place);
+          }
           if (frame.caption) drawCaption(ctx, frame.caption.text, style, canvas.width, canvas.height, frame.caption.saying, { inShare: frame.caption.inShare, outShare: frame.caption.outShare });
           for (const shown of frame.texts) {
             const item = textById.get(shown.id);
-            if (item) drawTextItem(ctx, item, canvas.width, canvas.height, { inShare: shown.inShare, outShare: shown.outShare, loopPhase: shown.loopPhase });
+            if (item && !item.behind) drawTextItem(ctx, item, canvas.width, canvas.height, { inShare: shown.inShare, outShare: shown.outShare, loopPhase: shown.loopPhase });
           }
           canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('A caption picture could not be made.'))), 'image/png');
         });
@@ -204,6 +263,12 @@ export const exportVideoMp4 = async ({
     // The render clears its own files; anything stopped before it is dropped here.
     if (!rendering) drop();
     throw err;
+  } finally {
+    if (cutter) {
+      cutter.video.removeAttribute('src');
+      cutter.video.load();
+      URL.revokeObjectURL(cutter.url);
+    }
   }
 };
 

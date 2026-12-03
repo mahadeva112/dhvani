@@ -83,3 +83,21 @@ test('a loop counts from when the text shows, at its speed', () => {
   assert.equal(loopPhaseAt(item, 11), 0);
   assert.equal(loopPhaseAt({ ...item, loop: 'none' }, 10.5), 0);
 });
+
+test('normalizeTextItems: behind the person, Edge and Grow kept in range; old texts stay in front', () => {
+  const [old, back, wild] = normalizeTextItems([
+    { id: 'a', start: 0, end: 2 },
+    { id: 'b', start: 1, end: 3, behind: true, edge: 0.7, grow: -0.4 },
+    { id: 'c', start: 2, end: 4, behind: 'yes', edge: 9, grow: -9 },
+  ]);
+  assert.equal(old.behind, false);
+  assert.equal(old.edge, 0.3);
+  assert.equal(old.grow, 0);
+  assert.equal(back.behind, true);
+  assert.equal(back.edge, 0.7);
+  assert.equal(back.grow, -0.4);
+  assert.equal(wild.behind, false);
+  assert.equal(wild.edge, 1);
+  assert.equal(wild.grow, -1);
+  assert.equal(newTextItem(0, 10, 'n').behind, false);
+});

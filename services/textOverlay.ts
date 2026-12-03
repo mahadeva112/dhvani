@@ -88,6 +88,12 @@ export interface TextItem {
   outSeconds: number;
   /** The loop's speed: 1 as made, 2 twice as fast. */
   loopSpeed: number;
+  /** On T2: behind the person (the speaker cut out of each frame and laid over it); else T1, in front of everything. */
+  behind: boolean;
+  /** How soft the person's outline is in the cut, 0 (sharp) – 1 (soft). */
+  edge: number;
+  /** The person's outline grown (up to 1) or shrunk (down to −1) before the cut. */
+  grow: number;
 }
 
 /** What a text is doing at a moment: how far in (0 → 1), how far gone (0 → 1), and where in its loop (0 → 1). */
@@ -243,6 +249,9 @@ export const newTextItem = (at: number, total: number, id = makeId()): TextItem 
     animSeconds: 0.4,
     outSeconds: 0.4,
     loopSpeed: 1,
+    behind: false,
+    edge: 0.3,
+    grow: 0,
   };
 };
 
@@ -303,6 +312,9 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         animSeconds,
         outSeconds: num(r.outSeconds, 0.1, 1.5, animSeconds),
         loopSpeed: num(r.loopSpeed, 0.25, 3, 1),
+        behind: r.behind === true,
+        edge: num(r.edge, 0, 1, 0.3),
+        grow: num(r.grow, -1, 1, 0),
       };
     })
     .sort((a, b) => a.start - b.start);

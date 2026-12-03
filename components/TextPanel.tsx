@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, CaseSensitive, Clock, Copy, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves } from 'lucide-react';
+import { Ban, CaseSensitive, Clock, Copy, Layers, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves } from 'lucide-react';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented, Swatches } from './InspectorCard';
 import { Select } from './Select';
 import { CAPTION_FONTS } from '../services/captionStyle';
@@ -434,6 +434,39 @@ export const TextPanel: React.FC<{
                 </button>
               )}
             </div>
+          </InspectorCard>
+
+          <InspectorCard icon={Layers} title="Layer" value={item.behind ? 'T2 · behind the person' : 'T1 · in front'}>
+            <InspectorRow label="On">
+              <Segmented
+                label="Layer"
+                value={item.behind ? 'behind' : 'front'}
+                options={[
+                  ['front', 'T1 · In front'],
+                  ['behind', 'T2 · Behind person'],
+                ]}
+                onChange={(v) => update({ behind: v === 'behind' })}
+              />
+            </InspectorRow>
+            {item.behind && (
+              <>
+                <InspectorRange label="Edge" value={item.edge} min={0} max={1} step={0.05} shown={item.edge < 0.2 ? 'Sharp' : item.edge > 0.65 ? 'Soft' : `${Math.round(item.edge * 100)} %`} onChange={(edge) => update({ edge })} />
+                <InspectorRange
+                  label="Grow"
+                  value={item.grow}
+                  min={-1}
+                  max={1}
+                  step={0.05}
+                  shown={item.grow === 0 ? '0' : `${item.grow > 0 ? '+' : '−'}${Math.round(Math.abs(item.grow) * 100)} %`}
+                  onChange={(grow) => update({ grow })}
+                />
+              </>
+            )}
+            <p className="text-[11px] text-slate-500">
+              {item.behind
+                ? 'The speaker is cut out of each frame on this computer and stands in front of this text. Grow if the text bites into hair; the person chip on the picture shows the cut.'
+                : 'Behind person puts the text behind the speaker’s head and shoulders. Or drag it down from T1 to T2 on the timeline.'}
+            </p>
           </InspectorCard>
 
           <InspectorCard icon={CaseSensitive} title="Font and colour" value={`${item.font} · ${item.bold ? 'bold' : 'regular'} · ${item.size.toFixed(1)} %`}>

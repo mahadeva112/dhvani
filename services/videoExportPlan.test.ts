@@ -124,3 +124,26 @@ test('overlayRun: going takes outSeconds, apart from coming in', () => {
   const run = overlayRun([], [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [item], { start: 0, end: 4 });
   assert.equal(run.frames.filter((f) => f.texts[0] && f.texts[0].outShare > 0).length, 10);
 });
+
+test('overlayRun: a text behind the person gets one picture per video frame, each cut from its own frame', () => {
+  const behind = { ...newTextItem(0, 10, 'b'), start: 1, end: 2, animIn: 'none' as const, animOut: 'none' as const, behind: true };
+  const run = overlayRun([], [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [behind], { start: 0, end: 4 }, 25);
+  const cut = run.frames.filter((f) => f.person !== null);
+  assert.equal(cut.length, 25);
+  // Each picture is cut at the middle of its frame: 1.02 s, 1.06 s, …
+  assert.ok(Math.abs((cut[0].person ?? 0) - 1.02) < 1e-6);
+  assert.ok(Math.abs((cut[24].person ?? 0) - 1.98) < 1e-6);
+  assert.ok(Math.abs(sum(run.entries) - 4) < 1e-6);
+  // Without the frame rate (no cutter), it stays one still picture.
+  const plain = overlayRun([], [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [behind], { start: 0, end: 4 });
+  assert.equal(plain.frames.filter((f) => f.texts.length > 0).length, 1);
+  assert.ok(plain.frames.every((f) => f.person === null));
+});
+
+test('overlayRun: frames for a text behind the person are counted from the trim, inside it', () => {
+  const behind = { ...newTextItem(0, 10, 'b'), start: 0.5, end: 3, animIn: 'none' as const, animOut: 'none' as const, behind: true };
+  const run = overlayRun([], [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [behind], { start: 1.01, end: 1.5 }, 10);
+  const cut = run.frames.filter((f) => f.person !== null);
+  assert.equal(cut.length, 5);
+  assert.ok(Math.abs((cut[0].person ?? 0) - 1.06) < 1e-6);
+});

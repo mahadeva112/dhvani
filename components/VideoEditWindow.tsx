@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownToLine, AudioLines, Check, Merge, Trash2, Lock, Music, ChevronsLeft, ChevronsRight, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Pause, Play, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate } from 'lucide-react';
+import { ArrowDownToLine, AudioLines, Check, Merge, Trash2, Lock, Music, ChevronsLeft, ChevronsRight, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Pause, Play, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding } from 'lucide-react';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel } from './TitlesPanel';
 import { FramePanel, FramedPicture } from './FramePanel';
@@ -12,6 +12,8 @@ import { PageScrollLock } from './usePageScrollLock';
 import type { ExtraLane, LaneClock } from './SyncEditTimeline';
 import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, MIN_TRIM_SECONDS, thumbTimes, type CaptionZone, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
+import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonCheck } from './PersonLane';
+import type { PersonCut } from './CaptionLook';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { SubtitleEditor, loadMaxCps } from './SubtitleEditor';
 import type { EditedSubtitle } from '../types';
@@ -343,7 +345,9 @@ export const VideoEditWindow: React.FC<{
   textsRef.current = texts;
   const textDraftRef = useRef<TextItem[] | null>(null);
   textDraftRef.current = textDraft;
-  const textDrag = useRef<{ id: string; zone: CaptionZone; t0: number; x0: number; moved: boolean } | null>(null);
+  const textDrag = useRef<{ id: string; zone: CaptionZone; t0: number; x0: number; y0: number; behind: boolean; moved: boolean } | null>(null);
+  /** A text being dragged up or down between T1 and T2: how far, in px, and where it would land. */
+  const [textLift, setTextLift] = useState<{ id: string; dy: number; behind: boolean } | null>(null);
   const onTextDrag = (id: string, x: number, y: number, done: boolean) => {
     const next = textsRef.current.map((t) => (t.id === id ? { ...t, x, y } : t));
     if (done) {
@@ -351,6 +355,10 @@ export const VideoEditWindow: React.FC<{
       onTextsChange(next);
     } else setTextDraft(next);
   };
+  /** Texts on T2 cut round the person (the Person lane's eye), and the person tinted where the cut falls (the Program's Person chip). */
+  const [personOn, setPersonOn] = useState(true);
+  const [showCut, setShowCut] = useState(false);
+  const anyBehind = textsNow.some((t) => t.behind);
   /** Captions over the preview (CC), and the safe area guides; the guides' choice is kept. */
   const [showCaptions, setShowCaptions] = useState(true);
   const [safe, setSafeState] = useState(() => localStorage.getItem('dhvani.videoEdit.safeArea') === '1');
@@ -624,6 +632,14 @@ export const VideoEditWindow: React.FC<{
     },
   };
 
+  // Texts behind the person: where they are, whether a person is there, and what the picture cuts them from.
+  const personSpans = useBehindSpans(textsNow);
+  const personChecks = usePersonCheck(video.url, personSpans);
+  const personCut = useMemo<PersonCut>(
+    () => ({ video: () => stageRef.current?.querySelector('video') ?? null, videoSize, frame, on: personOn, showCut }),
+    [videoSize, frame, personOn, showCut]
+  );
+
   const lanes = useMemo<ExtraLane[]>(() => {
     const videoLane = (laneClock: LaneClock) => {
       const { pct, windowSeconds, onScreen, timeAt } = laneClock;
@@ -780,27 +796,38 @@ export const VideoEditWindow: React.FC<{
         </div>
       );
     };
-    const textLane = ({ pct, windowSeconds, onScreen, timeAt }: LaneClock) => (
+    /** T1 (in front of everything) or T2 (behind the person): drag a text down or up past its lane to move it to the other. */
+    const textLane = (behindLane: boolean) => ({ pct, windowSeconds, onScreen, timeAt }: LaneClock) => (
       <div className="absolute inset-0">
-        {textsNow.map((item) =>
-          onScreen(item.start, item.end) ? (
+        {textsNow.map((item) => {
+          if (item.behind !== behindLane || !onScreen(item.start, item.end)) return null;
+          const lift = textLift?.id === item.id ? textLift : null;
+          return (
             <div
               key={item.id}
               role="button"
               tabIndex={-1}
-              title={`${formatCaptionTime(item.start)} – ${formatCaptionTime(item.end)}\n${item.text}\n\nDrag to move it · drag an edge to change when it shows · click to edit it`}
+              title={`${formatCaptionTime(item.start)} – ${formatCaptionTime(item.end)}\n${item.text}\n\nDrag to move it · drag an edge to change when it shows · click to edit it\n${
+                behindLane ? 'Drag it up to T1 to bring it in front of the person' : 'Drag it down to T2 to put it behind the person'
+              }`}
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
                 e.stopPropagation();
                 const box = e.currentTarget.getBoundingClientRect();
-                textDrag.current = { id: item.id, zone: captionZoneAt(e.clientX - box.left, box.width), t0: timeAt(e.clientX), x0: e.clientX, moved: false };
+                textDrag.current = { id: item.id, zone: captionZoneAt(e.clientX - box.left, box.width), t0: timeAt(e.clientX), x0: e.clientX, y0: e.clientY, behind: item.behind, moved: false };
                 e.currentTarget.setPointerCapture(e.pointerId);
               }}
               onPointerMove={(e) => {
                 const d = textDrag.current;
                 if (!d) return;
-                if (!d.moved && Math.abs(e.clientX - d.x0) < DRAG_PX) return;
+                const dy = e.clientY - d.y0;
+                if (!d.moved && Math.abs(e.clientX - d.x0) < DRAG_PX && Math.abs(dy) < DRAG_PX) return;
                 d.moved = true;
+                // Past most of a lane's height down from T1 (or up from T2), it lands on the other lane when let go.
+                if (d.zone === 'move') {
+                  const flip = d.behind ? dy < -TEXT_LANE_HEIGHT * 0.8 : dy > TEXT_LANE_HEIGHT * 0.8;
+                  setTextLift(Math.abs(dy) >= DRAG_PX ? { id: d.id, dy, behind: flip ? !d.behind : d.behind } : null);
+                }
                 const dt = timeAt(e.clientX) - d.t0;
                 setTextDraft(
                   textsRef.current.map((t) => {
@@ -817,28 +844,38 @@ export const VideoEditWindow: React.FC<{
                 const d = textDrag.current;
                 textDrag.current = null;
                 if (!d) return;
-                const next = textDraftRef.current;
+                const landed = textLift?.id === d.id ? textLift.behind : d.behind;
+                setTextLift(null);
+                const draft = textDraftRef.current;
                 setTextDraft(null);
                 setSelectedTextId(d.id);
                 setPanel('text');
-                if (d.moved && next) onTextsChange([...next].sort((a, b) => a.start - b.start));
+                if (!d.moved) return;
+                const next = (draft ?? textsRef.current).map((t) => (t.id === d.id && t.behind !== landed ? { ...t, behind: landed } : t));
+                onTextsChange([...next].sort((a, b) => a.start - b.start));
               }}
               onPointerCancel={() => {
                 textDrag.current = null;
                 setTextDraft(null);
+                setTextLift(null);
               }}
-              className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] leading-[18px] truncate cursor-grab active:cursor-grabbing touch-none select-none ${
-                item.id === selectedTextId ? 'bg-fuchsia-400/35 border-fuchsia-200 text-white' : 'bg-fuchsia-500/15 border-fuchsia-400/40 text-fuchsia-100 hover:bg-fuchsia-500/25'
+              className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] leading-[18px] truncate cursor-grab active:cursor-grabbing touch-none select-none ${behindLane ? 'border-dashed' : ''} ${
+                lift && lift.behind !== item.behind
+                  ? 'bg-violet-500/45 border-violet-200 text-white z-20 shadow-lg shadow-black/50'
+                  : item.id === selectedTextId
+                    ? 'bg-fuchsia-400/35 border-fuchsia-200 text-white'
+                    : 'bg-fuchsia-500/15 border-fuchsia-400/40 text-fuchsia-100 hover:bg-fuchsia-500/25'
               }`}
-              style={{ left: `${pct(item.start)}%`, width: `${((item.end - item.start) / windowSeconds) * 100}%` }}
+              style={{ left: `${pct(item.start)}%`, width: `${((item.end - item.start) / windowSeconds) * 100}%`, transform: lift ? `translateY(${lift.dy}px)` : undefined }}
             >
               <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-fuchsia-200/40" />
+              {lift && lift.behind !== item.behind && <span className="mr-1 font-semibold">{lift.behind ? '→ T2 · behind the person ·' : '→ T1 · in front ·'}</span>}
               {item.title !== 'none' && <span className="mr-1 opacity-70">{TEXT_TITLES.find((d) => d.id === item.title)?.label} ·</span>}
               {item.text.replace(/\n/g, ' ') || 'Empty'}
               <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-fuchsia-200/40" />
             </div>
-          ) : null
-        )}
+          );
+        })}
       </div>
     );
     return [
@@ -874,7 +911,7 @@ export const VideoEditWindow: React.FC<{
       },
       {
         key: 'texts',
-        visibility: { label: 'Text overlays', shownByDefault: false },
+        visibility: { label: 'Text overlays', shownByDefault: textsNow.length > 0 },
         height: TEXT_LANE_HEIGHT,
         head: (
           <>
@@ -882,8 +919,32 @@ export const VideoEditWindow: React.FC<{
             <span className="truncate">Text</span>
           </>
         ),
-        render: textLane,
+        render: textLane(false),
       },
+      // Behind the person: only while some text is there (a text dragged down from T1 lands on T2).
+      ...(anyBehind
+        ? [
+            {
+              key: 'person',
+              height: TEXT_LANE_HEIGHT,
+              head: <PersonLaneHead on={personOn} onToggle={() => setPersonOn((v) => !v)} />,
+              render: (laneClock: LaneClock) => <PersonLaneBody clock={laneClock} spans={personSpans} checks={personChecks} on={personOn} />,
+            },
+            {
+              key: 'textsBehind',
+              height: TEXT_LANE_HEIGHT,
+              head: (
+                <>
+                  <span className="font-mono text-[10.5px] font-semibold text-fuchsia-300">T2</span>
+                  <span className="truncate" title="Texts behind the person: the speaker stands in front of them">
+                    Behind
+                  </span>
+                </>
+              ),
+              render: textLane(true),
+            },
+          ]
+        : []),
       {
         key: 'captions',
         visibility: { label: 'Captions', shownByDefault: true },
@@ -899,7 +960,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame]);
+  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, personOn, personSpans, personChecks]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
@@ -1206,6 +1267,7 @@ export const VideoEditWindow: React.FC<{
                     selectedTextId={panel === 'text' ? selectedTextId : null}
                     onTextDrag={onTextDrag}
                     zoom={view.z}
+                    person={personCut}
                   />
                 </FramedPicture>
                 </div>
@@ -1304,6 +1366,18 @@ export const VideoEditWindow: React.FC<{
                 >
                   <SquareDashed className="w-3.5 h-3.5" />
                 </button>
+                {anyBehind && (
+                  <button
+                    type="button"
+                    aria-pressed={showCut}
+                    aria-label="Show the cut-out"
+                    onClick={() => setShowCut((v) => !v)}
+                    title={showCut ? 'Hide where the person is cut out' : 'Show where the person is cut out for texts on T2'}
+                    className={`${chip} w-6 ${showCut ? 'text-violet-100 bg-violet-500/50' : ''}`}
+                  >
+                    <PersonStanding className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-pressed={showCaptions}

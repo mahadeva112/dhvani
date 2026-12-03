@@ -24,10 +24,11 @@ export interface CaptionFrame {
   outShare: number;
 }
 
-/** One picture of what is drawn over the video: the caption on screen (or none), and each text on screen at its motion. */
+/** One picture of what is drawn over the video: the caption on screen (or none), each text on screen at its motion, and the moment the person is cut from (null when no text is behind them). */
 export interface OverlayFrame {
   caption: CaptionFrame | null;
   texts: { id: string; inShare: number; outShare: number; loopPhase: number }[];
+  person: number | null;
 }
 
 /** Pictures a second while something comes in or goes: smooth enough to read as motion, few enough to send. */
@@ -63,14 +64,17 @@ const loopStep = (item: TextItem, phase: number) => {
  * shows for how many seconds, back to back from the trim's start to its end.
  * A picture changes where a caption or a text starts or ends, where a word
  * is said (with the highlight or words coming in one by one), and every
- * 1/MOTION_FPS s while something comes in or goes.
+ * 1/MOTION_FPS s while something comes in or goes. With `cutFps`, a text
+ * behind the person (T2) gets a picture for every frame of the video while it
+ * shows, each cut round the person in that frame (`person`).
  */
 export const overlayRun = (
   cues: { start: number; end: number; text: string }[],
   words: SaidWord[],
   style: Pick<CaptionStyle, 'highlight' | 'animIn' | 'animOut' | 'animSeconds'>,
   texts: TextItem[],
-  trim: VideoTrim
+  trim: VideoTrim,
+  cutFps = 0
 ): { frames: OverlayFrame[]; entries: { frame: number; duration: number }[] } => {
   const sorted = cues.filter((c) => c.end > c.start && c.text.trim()).sort((a, b) => a.start - b.start);
   const shown = texts.filter((t) => t.end > t.start && t.text.trim());
@@ -97,10 +101,19 @@ export const overlayRun = (
     motionPoints({ start: t.start, end: t.end }, t.outSeconds ?? t.animSeconds, false, t.animOut !== 'none', points);
     // A loop moves the whole time it shows.
     if (t.loop && t.loop !== 'none') for (let at = t.start + 1 / MOTION_FPS; at < t.end - 1e-6; at += 1 / MOTION_FPS) points.add(Math.round(at * 1e6) / 1e6);
+    // Behind the person: one picture per video frame, on the frames' own edges counted from the trim's start.
+    if (cutFps > 0 && t.behind) {
+      const until = Math.min(t.end, trim.end);
+      for (let k = Math.max(0, Math.ceil((t.start - trim.start) * cutFps - 1e-6)); ; k++) {
+        const at = trim.start + k / cutFps;
+        if (at >= until - 1e-6) break;
+        points.add(Math.round(at * 1e6) / 1e6);
+      }
+    }
   }
   const cuts = [...points].filter((t) => t >= trim.start && t <= trim.end).sort((a, b) => a - b);
 
-  const frames: OverlayFrame[] = [{ caption: null, texts: [] }];
+  const frames: OverlayFrame[] = [{ caption: null, texts: [], person: null }];
   const keys = new Map<string, number>([['', 0]]);
   const entries: { frame: number; duration: number }[] = [];
   for (let n = 0; n + 1 < cuts.length; n++) {
@@ -128,13 +141,15 @@ export const overlayRun = (
         const m = textMotion(item, t);
         return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase) };
       });
+    const person = cutFps > 0 && shown.some((item) => item.behind && item.start <= t && t < item.end) ? Math.round(t * 1e5) / 1e5 : null;
     const key =
       (caption ? `${at}:${caption.saying}:${caption.inShare}:${caption.outShare}` : '') +
-      onScreen.map((x) => `|${x.id}:${x.inShare}:${x.outShare}:${x.loopPhase}`).join('');
+      onScreen.map((x) => `|${x.id}:${x.inShare}:${x.outShare}:${x.loopPhase}`).join('') +
+      (person === null ? '' : `|p${person}`);
     let frame = keys.get(key);
     if (frame === undefined) {
       frame = frames.length;
-      frames.push({ caption, texts: onScreen });
+      frames.push({ caption, texts: onScreen, person });
       keys.set(key, frame);
     }
     const last = entries[entries.length - 1];
