@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.55',
+    changes: [
+      'Video edit has a Media page: import your clips once and drag them onto the timeline. Double-click one to open it in the Source viewer, mark In and Out, and press F9 to insert, F10 to overwrite or F12 to place it on top. Frame now opens from the shape button on the picture.',
+      'A new Clip page sets each clip\'s size, place, turn, crop, see-through, speed and freeze frame, with fades on its top corners and a cross dissolve where two clips touch (Ctrl + T). Lock or rename a video track from its head; drag a clip\'s lower half to slip it, Alt-drag to slide, or drag a join to roll it.',
+    ],
+  },
+  {
     version: '1.5.54',
     changes: [
       'Video edit can put a text behind the speaker. Drag it from T1 down to T2, or pick T2 in the Layer card on the Text page, and the person stands in front of the words. Edge and Grow soften or widen the cut.',
