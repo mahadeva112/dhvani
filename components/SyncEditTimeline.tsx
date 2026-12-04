@@ -5432,6 +5432,8 @@ export const SyncEditTimeline: React.FC<{
                 />
               </div>
             )}
+            {/* Video edit: the playhead's red flag in the ruler itself, as Resolve, so it stays in sight over the sticky ruler */}
+            {compactVideo && <Playhead ref={playheadRef(2)} cap className="z-10" />}
           </div>
         );
         const markerLines = () => (
@@ -5656,7 +5658,7 @@ export const SyncEditTimeline: React.FC<{
                 {markerLines()}
                 {videoRows}
                 {audioRows}
-                <Playhead ref={playheadRef(0)} cap className="z-[25]" />
+                <Playhead ref={playheadRef(0)} cap={!compactVideo} className="z-[25]" />
               </div>
         {/* Along the foot of the lanes, where a scrollbar sits: the whole dub, and the stretch of it on screen (Video edit has its own just under the lanes) */}
         {!compactVideo && <div className="h-5 px-2 flex items-center border-t border-r border-edge text-[10.5px] text-slate-500">Whole dub</div>}
@@ -5689,7 +5691,7 @@ export const SyncEditTimeline: React.FC<{
           >
             <div
               ref={videoPaneRef}
-              className={`grid ${headCols} pro-heads content-start ${audioHidden ? 'flex-1 min-h-0' : 'shrink-0 min-h-6'} overflow-x-hidden overflow-y-auto custom-scrollbar`}
+              className={`grid ${headCols} pro-heads content-start ${audioHidden ? 'flex-1 min-h-0' : 'shrink-0 min-h-6'} overflow-x-hidden overflow-y-auto custom-scrollbar [scrollbar-gutter:stable]`}
               style={audioHidden || videoEmpty ? undefined : videoPane === null ? { maxHeight: '55%' } : { height: videoPane }}
             >
               <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge">
@@ -5706,7 +5708,7 @@ export const SyncEditTimeline: React.FC<{
                 {markerLines()}
                 {videoRows}
                 {bladeLine('video')}
-                <Playhead ref={playheadRef(0)} cap className="z-[25]" />
+                <Playhead ref={playheadRef(0)} cap={!compactVideo} className="z-[25]" />
               </div>
             </div>
             {/* Between the video and the sound: drag to give either more room, double-click to share it again */}
@@ -5721,8 +5723,8 @@ export const SyncEditTimeline: React.FC<{
             >
               <span aria-hidden="true" className="w-10 h-[3px] rounded-full bg-slate-700 group-hover:bg-indigo-300" />
             </div>}
-            {/* Another kind picked: every sound track stays mounted, out of sight */}
-            <div className={`grid ${headCols} pro-heads ${audioHidden ? 'hidden' : 'flex-1 min-h-0'} overflow-x-hidden overflow-y-auto custom-scrollbar`}>
+            {/* Another kind picked: every sound track stays mounted, out of sight. Both panes keep a scrollbar's room, so their lanes are the same width and line up under the ruler */}
+            <div className={`grid ${headCols} pro-heads ${audioHidden ? 'hidden' : 'flex-1 min-h-0'} overflow-x-hidden overflow-y-auto custom-scrollbar [scrollbar-gutter:stable]`}>
               <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge">
                 {audioHeads}
               </div>
