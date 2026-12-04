@@ -21,9 +21,7 @@ import {
 import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize } from './AppSize';
-import { ALargeSmall, Columns2, Moon, Sun } from 'lucide-react';
-import { AppearanceWindow, appearanceSummary, openAppearance } from './Appearance';
-import { useChosenThemeMode } from './themeMode';
+import { ALargeSmall, Columns2 } from 'lucide-react';
 import { CenteredPanel } from './CenteredPanel';
 import { STEP_HEADER_SLOT_ID } from './stepHeaderSlot';
 import { ToolsHub, type ToolsHubItem } from './ToolsHub';
@@ -337,7 +335,6 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               ? `${updateState.currentVersion} · up to date`
               : `Version ${updateState.currentVersion}`;
   const appSize = useAppSize();
-  const theme = useChosenThemeMode();
   const hubItems: ToolsHubItem[] = [
     onOpenPhoneticKeyboard && {
       id: 'keyboard',
@@ -438,16 +435,6 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       icon: ALargeSmall,
       tone: 'slate',
       onOpen: openAppSize,
-    },
-    {
-      id: 'appearance',
-      group: 'App',
-      label: 'Appearance',
-      hint: 'Dark or light, for the whole app',
-      summary: appearanceSummary(theme),
-      icon: theme === 'light' ? Sun : Moon,
-      tone: 'slate',
-      onOpen: openAppearance,
     },
     updatesSupported() && {
       id: 'updates',
@@ -656,7 +643,6 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           {/* The update window and notices only, no button here (Tools → Check for updates). Desktop app only; a running dub or sync holds back the restart. */}
           <UpdateControl busy={Boolean(activity)} />
           <AppSizeWindow />
-          <AppearanceWindow />
 
           <div className="relative">
             <button

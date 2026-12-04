@@ -110,7 +110,6 @@ import {
 import { MAX_SPEAKER_DB, MIN_SPEAKER_DB, silencedSpeakers, type SpeakerMonitor } from '../services/speakerLevels';
 import { HistoryMenu, type ProjectHistoryView } from './HistoryMenu';
 import { PageScrollLock } from './usePageScrollLock';
-import { useDarkTheme } from './themeMode';
 
 /**
  * Edit timing: the synced dub's lines on a timeline under the original, to
@@ -1743,8 +1742,6 @@ export const SyncEditTimeline: React.FC<{
   trackView,
   videoBridge,
 }) => {
-  // Edit timing is always dark, like Video edit: waves and clips are judged on dark whatever theme is picked.
-  useDarkTheme();
   const [showHelp, setShowHelp] = useState(false);
   const compactVideo = extraLanes !== undefined;
   const [timelineView, setTimelineView] = useState<Record<string, unknown>>(() => compactVideo ? readTimelineView() : {});

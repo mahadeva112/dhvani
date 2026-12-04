@@ -1,5 +1,3 @@
-import { isLightTheme } from './themeMode';
-
 /**
  * A colour per line, so one line can be followed from Review's script
  * through the sync preview to the sync report: line N is the same colour in
@@ -12,16 +10,7 @@ import { isLightTheme } from './themeMode';
  */
 export const LINE_HUES = ['#7dd3fc', '#f9a8d4', '#c4b5fd', '#e9d5a8'];
 
-/** The same four, deep enough to read as words on Light's white page. */
-export const LINE_HUES_LIGHT = ['#0284c7', '#db2777', '#7c3aed', '#b45309'];
-
-/** The four line colours for the theme on screen. */
-export const lineHues = () => (isLightTheme() ? LINE_HUES_LIGHT : LINE_HUES);
-
-export const hueOf = (index: number) => {
-  const hues = lineHues();
-  return hues[((index % hues.length) + hues.length) % hues.length];
-};
+export const hueOf = (index: number) => LINE_HUES[((index % LINE_HUES.length) + LINE_HUES.length) % LINE_HUES.length];
 
 export const withAlpha = (hex: string, alpha: number) => {
   const n = parseInt(hex.slice(1), 16);

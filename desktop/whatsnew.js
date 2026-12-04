@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.67',
+    changes: [
+      'The Light theme is gone: Dhvani is Dark again everywhere, and Appearance has left Tools.',
+    ],
+  },
+  {
     version: '1.5.66',
     changes: [
       'A Light theme beside Dark: Tools → Appearance. Edit timing and Video edit stay dark while open.',

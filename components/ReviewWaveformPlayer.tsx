@@ -1,5 +1,4 @@
 import React, { useRef, useEffect, useLayoutEffect, useState, useMemo, useCallback } from 'react';
-import { useThemeMode } from './themeMode';
 import {
   Play,
   Pause,
@@ -23,7 +22,7 @@ import { AudioSegment } from '../types';
 import { useLiveFrame, useLiveTime } from './useLiveTime';
 import { computePeaks, drawCentreLine, drawPeaks, WaveStyle, type WaveAudio } from '../services/waveform';
 import { MIN_WINDOW_SECONDS, PLAYHEAD_RED, Playhead, RULER_STEPS, placePlayheadAt, tickDecimals, ticksBetween } from './TimelineControls';
-import { lineHues, shadeOf, tintOf } from './lineColors';
+import { LINE_HUES, shadeOf, tintOf } from './lineColors';
 
 export interface ReviewWaveformPlayerProps {
   /** The audio the wave is drawn from: decoded, or its peaks only (a synced dub). */
@@ -213,23 +212,6 @@ const PALETTE = {
   view: '#818cf8',
 };
 
-/** The same, on Light's white page. */
-const LIGHT_PALETTE: typeof PALETTE = {
-  wave: '#9a9aa3',
-  guide: 'rgba(0,0,0,0.12)',
-  played: '#0891b2',
-  cue: 'rgba(8,145,178,0.08)',
-  cueEdge: 'rgba(8,145,178,0.45)',
-  fast: 'rgba(225,29,72,0.10)',
-  fastEdge: 'rgba(225,29,72,0.6)',
-  current: 'rgba(0,0,0,0.06)',
-  currentEdge: '#18181b',
-  hatch: '#e4e4e7',
-  label: '#55555c',
-  playhead: PLAYHEAD_RED,
-  view: '#18181b',
-};
-
 const targetOf = (seg: AudioSegment) => seg.textTarget || seg.targetText || '';
 const sourceOf = (seg: AudioSegment) => seg.textSource || seg.originalText || '';
 const cpsOf = (seg: AudioSegment) => {
@@ -367,7 +349,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   // The marked cues by id, so the waveforms redraw when a mark changes and not on every render.
   const fastIds = segments.filter((seg) => paceOf(seg).level === 'fast').map((seg) => String(seg.id)).join('|');
   const fastSet = useMemo(() => new Set(fastIds.split('|')), [fastIds]);
-  const palette = useThemeMode() === 'light' ? LIGHT_PALETTE : PALETTE;
+  const palette = PALETTE;
   /** The timeline's layers, remembered across sessions. */
   const [layers, setLayers] = useState<LaneLayers>(() => {
     try {
@@ -1097,7 +1079,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
     <>
       <span className="flex items-center gap-1.5">
         <span className="flex gap-px">
-          {lineHues().map((c) => (
+          {LINE_HUES.map((c) => (
             <span key={c} className="w-1.5 h-2 rounded-[1px]" style={{ background: c }} />
           ))}
         </span>

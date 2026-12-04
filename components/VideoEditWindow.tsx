@@ -24,7 +24,6 @@ import { useLiveFrame, useLiveTime } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
 import { formatTimecode } from './TimelineControls';
-import { useDarkTheme } from './themeMode';
 import { DubLineInspector } from './DubLineInspector';
 import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
@@ -465,8 +464,6 @@ export const VideoEditWindow: React.FC<{
   onMediaChange,
   onClose,
 }) => {
-  // Video edit is always dark, as every video editor is: Light comes back when it closes.
-  useDarkTheme();
   /** The Frame dropdown under the shape chip on the picture. */
   const [frameOpen, setFrameOpen] = useState(false);
   /** The Media bin's file shown in the Source viewer, whether the viewer shows it, and each file's In and Out. */
