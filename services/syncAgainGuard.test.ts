@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeLineEdit, lockLines, pickedTakeName, unlockedEdits } from './syncAgainGuard.ts';
+import { describeLineEdit, lockLines, moveLine, pickedTakeName, unlockedEdits } from './syncAgainGuard.ts';
 import type { SyncTake, SyncTakes } from './syncTakes.ts';
 import { basePart, syncedParts, type SyncBank, type SyncBankLine, type SyncEdits } from './syncEditModel.ts';
 
@@ -143,4 +143,24 @@ test('Sync changed lines only holds every other line, then lets them go as they 
   assert.equal(released.c.parts[0].gainDb, 3);
   assert.equal(released.d.locked, true);
   assert.equal(releaseLines({ a: locked.a }, ['a'], b), null);
+});
+
+test('Simple Mode moves a whole dub line: its chunks together, copies stay, never before 0:00', () => {
+  const chunked = line('1', 3, { chunks: [{ from: 0, to: 800, startSample: 3000 }, { from: 800, to: 2000, startSample: 4200 }] });
+  const b = bank([chunked, line('2', 8)]);
+  const moved = moveLine(null, '1', 0.5, b)!;
+  assert.deepEqual(moved['1'].parts.map((p) => p.start), [3.5, 4.7]);
+  assert.equal(moved['1'].locked, false);
+  assert.equal(moved['2'], undefined);
+
+  // A locked line stays locked; a copy keeps its place.
+  const copy = { ...basePart(line('1', 3), RATE), id: '1#copy', start: 6, copy: true };
+  const edits: SyncEdits = { '1': { parts: [...syncedParts(chunked, RATE), copy], locked: true } };
+  const again = moveLine(edits, '1', -1, b)!;
+  assert.deepEqual(again['1'].parts.map((p) => p.start), [2, 3.2, 6]);
+  assert.equal(again['1'].locked, true);
+
+  // Dragged past the start: stops at 0:00.
+  assert.deepEqual(moveLine(null, '1', -10, b)!['1'].parts.map((p) => Math.round(p.start * 1000) / 1000), [0, 1.2]);
+  assert.equal(moveLine(null, 'missing', 1, b), null);
 });

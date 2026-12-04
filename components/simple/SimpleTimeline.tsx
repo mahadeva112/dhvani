@@ -7,7 +7,8 @@ import { useLiveTime } from '../useLiveTime';
  * block per line, so where each starts and ends can be compared straight
  * down. The picked line lights in both lanes; a dub line that runs past its
  * room shows amber with the overhang hatched. Click a block to hear it from
- * there and open it in the list; − / + zoom.
+ * there and open it in the list; drag a dub block sideways to move the line
+ * (it stops at its neighbours, never overlapping them); − / + zoom.
  */
 export const SimpleTimeline: React.FC<{
   duration: number;
@@ -22,12 +23,18 @@ export const SimpleTimeline: React.FC<{
   targetLanguage: string;
   onSeek: (time: number) => void;
   onPick: (cueId: string) => void;
-}> = ({ duration, cues, dubs, pickedCueId, pickedKey, currentTime, isPlaying, getLiveTime, sourceLanguage, targetLanguage, onSeek, onPick }) => {
+  /** A dub line dragged sideways by `delta` seconds. Without it the dub blocks only pick. */
+  onMoveDub?: (key: string, delta: number) => void;
+}> = ({ duration, cues, dubs, pickedCueId, pickedKey, currentTime, isPlaying, getLiveTime, sourceLanguage, targetLanguage, onSeek, onPick, onMoveDub }) => {
   const total = Math.max(duration, cues.length ? cues[cues.length - 1].end : 0, dubs.length ? Math.max(...dubs.map((d) => d.end)) : 0, 1);
   const [zoom, setZoom] = useState(1);
   const scrollRef = useRef<HTMLDivElement>(null);
   const now = useLiveTime(currentTime, isPlaying, getLiveTime, 0.04);
   const pct = (t: number) => `${((Math.min(total, Math.max(0, t)) / total) * 100).toFixed(4)}%`;
+  /** The dub line being dragged, and how far it has moved so far (seconds). */
+  const [drag, setDrag] = useState<{ key: string; delta: number } | null>(null);
+  /** A drag just ended: the click that follows it does not pick the line. */
+  const dragged = useRef(false);
   const pickedCues = useMemo(() => new Set(dubs.find((d) => d.key === pickedKey)?.cueIds ?? (pickedCueId ? [pickedCueId] : [])), [dubs, pickedKey, pickedCueId]);
 
   // Ruler marks: about one every 90 px of the drawn width.
@@ -50,6 +57,51 @@ export const SimpleTimeline: React.FC<{
     const box = e.currentTarget.getBoundingClientRect();
     if (box.width > 0) onSeek(((e.clientX - box.left) / box.width) * total);
   };
+  /** How far a dub line may move: up to the end of the line before it and the start of the one after, and not before 0:00. */
+  const room = (key: string) => {
+    const d = dubs.find((x) => x.key === key)!;
+    let prevEnd = 0;
+    let nextStart = Infinity;
+    for (const o of dubs) {
+      if (o.key === key) continue;
+      if (o.start < d.start) prevEnd = Math.max(prevEnd, o.end);
+      else nextStart = Math.min(nextStart, o.start);
+    }
+    // Lines that already overlap are left as they are, not pushed apart.
+    return { min: Math.min(0, prevEnd - d.start), max: Math.max(0, nextStart - d.end) };
+  };
+
+  const startDrag = (e: React.PointerEvent<HTMLButtonElement>, key: string) => {
+    dragged.current = false;
+    if (!onMoveDub || e.button !== 0) return;
+    const lane = e.currentTarget.parentElement?.getBoundingClientRect();
+    if (!lane || lane.width <= 0) return;
+    const x0 = e.clientX;
+    const { min, max } = room(key);
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    let moved = false;
+    let delta = 0;
+    const onMove = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientX - x0) < 3) return;
+      moved = true;
+      delta = Math.min(max, Math.max(min, ((ev.clientX - x0) / lane.width) * total));
+      setDrag({ key, delta });
+    };
+    const onUp = () => {
+      target.removeEventListener('pointermove', onMove);
+      target.removeEventListener('pointerup', onUp);
+      target.removeEventListener('pointercancel', onUp);
+      setDrag(null);
+      if (!moved) return;
+      dragged.current = true;
+      if (Math.abs(delta) >= 0.01) onMoveDub(key, delta);
+    };
+    target.addEventListener('pointermove', onMove);
+    target.addEventListener('pointerup', onUp);
+    target.addEventListener('pointercancel', onUp);
+  };
+
   const label = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
   const head = 'h-10 flex items-center gap-2 px-3 text-[12px] text-slate-300 border-b border-edge/60';
 
@@ -120,21 +172,28 @@ export const SimpleTimeline: React.FC<{
           <div className="relative h-10" onClick={seekAt}>
             {dubs.map((d) => {
               const on = d.key === pickedKey;
-              const over = d.long ? Math.max(0, d.end - d.roomEnd) : 0;
+              const shift = drag?.key === d.key ? drag.delta : 0;
+              const over = d.long ? Math.max(0, d.end - d.roomEnd - shift) : 0;
               return (
                 <button
                   key={d.key}
                   type="button"
+                  onPointerDown={(e) => startDrag(e, d.key)}
                   onClick={(e) => {
                     e.stopPropagation();
+                    if (dragged.current) {
+                      dragged.current = false;
+                      return;
+                    }
                     onSeek(d.start);
                     onPick(d.cueIds[0]);
                   }}
                   aria-label={`Dub line at ${label(d.start)}${d.long ? ', runs long' : ''}`}
-                  className={`absolute top-2 bottom-2 rounded-full overflow-hidden cursor-default ${
+                  title={onMoveDub ? 'Click to hear it · drag sideways to move it' : undefined}
+                  className={`absolute top-2 bottom-2 rounded-full overflow-hidden touch-none ${onMoveDub ? (shift !== 0 ? 'cursor-grabbing z-10 shadow-lg' : 'cursor-grab') : 'cursor-default'} ${
                     d.long ? 'bg-amber-500/25 ring-1 ring-amber-500/80' : 'bg-violet-500/30 ring-1 ring-violet-400/70 hover:bg-violet-500/40'
                   } ${on ? '!ring-[1.5px] !ring-white' : ''}`}
-                  style={{ left: pct(d.start), width: `max(4px, calc(${pct(d.end - d.start)}))` }}
+                  style={{ left: pct(d.start + shift), width: `max(4px, calc(${pct(d.end - d.start)}))` }}
                 >
                   {over > 0 && (
                     <span

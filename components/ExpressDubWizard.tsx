@@ -204,7 +204,7 @@ import { VideoExportWindow } from './VideoExportWindow';
 import { SimpleMode } from './simple/SimpleMode';
 import { SimpleVideoExport } from './simple/SimpleVideoExport';
 import type { UiMode } from './simple/simpleRun';
-import { lockLines, releaseLines } from '../services/syncAgainGuard';
+import { lockLines, moveLine, releaseLines } from '../services/syncAgainGuard';
 import { captionsFromSrt, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
 import { normalizeFrame } from '../services/videoFrame';
@@ -3435,6 +3435,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 const number = segments.findIndex((seg) => String(seg.id) === key) + 1;
                 if (lockedKeys.has(key)) onSyncEditsChange(releaseLines(edits, [key], bank) ?? {}, `Unlock line ${number}`);
                 else onSyncEditsChange(lockLines(edits, [key], bank), `Lock line ${number}`);
+              }
+            : undefined
+        }
+        onMoveLine={
+          bank && onSyncEditsChange
+            ? (key, delta) => {
+                const next = Math.abs(delta) >= 0.005 ? moveLine(job?.syncEdits, key, delta, bank) : null;
+                const number = segments.findIndex((seg) => String(seg.id) === key) + 1;
+                if (next) onSyncEditsChange(next, `Move line ${number}`);
               }
             : undefined
         }

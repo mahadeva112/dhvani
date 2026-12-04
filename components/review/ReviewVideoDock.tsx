@@ -74,8 +74,11 @@ export const ReviewVideoDock: React.FC<
     onHide?: () => void;
     /** Picks another video file in its place. Omitted: no Replace button. */
     onReplace?: () => void;
+    /** The line being said, under the picture. Off (Simple Mode), where the list beside it already shows that line: the picture takes the room. */
+    lineUnder?: boolean;
+    className?: string;
   }
-> = ({ video, duration, lines, onSeek, onTogglePlay, loop, onLoopChange, onPlaybackRateChange, track, onHide, onReplace, ...clock }) => {
+> = ({ video, duration, lines, onSeek, onTogglePlay, loop, onLoopChange, onPlaybackRateChange, track, onHide, onReplace, lineUnder = true, className = '', ...clock }) => {
   const { currentTime, isPlaying, getLiveTime, playbackRate } = clock;
   const t = useLiveTime(currentTime, isPlaying, getLiveTime, 0.1);
   const index = lineAt(lines, t);
@@ -109,7 +112,7 @@ export const ReviewVideoDock: React.FC<
   const pct = (s: number) => `${(Math.min(1, Math.max(0, s / total)) * 100).toFixed(3)}%`;
 
   return (
-    <aside aria-label="Video" className="flex flex-col min-h-[24rem] lg:min-h-0 bg-slate-950 border border-edge rounded-2xl overflow-hidden">
+    <aside aria-label="Video" className={`flex flex-col min-h-[24rem] lg:min-h-0 bg-slate-950 border border-edge rounded-2xl overflow-hidden ${className}`}>
       <div className="flex items-center gap-1.5 h-9 px-2.5 bg-slate-900/90 border-b border-edge shrink-0">
         <Film className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate text-[12px] text-slate-400" title={video.name}>
@@ -252,6 +255,7 @@ export const ReviewVideoDock: React.FC<
       </div>
 
       {/* Under it, only the line being said; between lines, the last one, faded. */}
+      {lineUnder && (
       <div className="shrink-0 h-[8.5rem] px-4 py-3 border-t border-edge bg-slate-900/80 overflow-hidden" aria-live="polite">
         {line ? (
           <div className={`transition-opacity ${inside ? '' : 'opacity-45'}`}>
@@ -279,6 +283,7 @@ export const ReviewVideoDock: React.FC<
           <p className="text-[13px] text-slate-500">Press play: the line being said shows here.</p>
         )}
       </div>
+      )}
     </aside>
   );
 };

@@ -243,7 +243,8 @@ export const SimpleScriptPage: React.FC<{
         </div>
       )}
 
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(18rem,26rem)_minmax(0,1fr)] gap-3">
+      {/* Lines on the left, the picture on the right as big as half the page allows (ElevenLabs' layout). */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(22rem,1fr)_minmax(0,1fr)] gap-3">
         {video ? (
           <ReviewVideoDock
             video={video}
@@ -258,9 +259,11 @@ export const SimpleScriptPage: React.FC<{
             loop={loop}
             onLoopChange={setLoop}
             onPlaybackRateChange={player.onPlaybackRateChange}
+            lineUnder={false}
+            className="lg:order-2"
           />
         ) : (
-          <div className="bg-slate-950 border border-edge rounded-2xl flex flex-col items-center justify-center gap-3 p-6">
+          <div className="lg:order-2 bg-slate-950 border border-edge rounded-2xl flex flex-col items-center justify-center gap-3 p-6">
             <button type="button" onClick={onTogglePlay} aria-label={isPlaying ? 'Pause' : 'Play'} className="w-14 h-14 rounded-full bg-slate-100 text-slate-900 flex items-center justify-center cursor-default">
               {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6 ml-0.5" />}
             </button>

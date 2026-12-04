@@ -103,6 +103,8 @@ export interface SimpleModeProps {
   busyLineKey?: string | null;
   lockedKeys: Set<string>;
   onToggleLock?: (key: string) => void;
+  /** Moves a dub line by `delta` seconds on the timeline (dragged sideways); nothing is voiced again. */
+  onMoveLine?: (key: string, delta: number) => void;
   onOpenPro: () => void;
   // Download
   onDownloadWav: () => void;
@@ -557,6 +559,7 @@ const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => v
   busyLineKey,
   lockedKeys,
   onToggleLock,
+  onMoveLine,
   onOpenPro,
   onDownload,
 }) => {
@@ -674,7 +677,8 @@ const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => v
         </button>
       </div>
 
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(18rem,26rem)_minmax(0,1fr)] gap-3">
+      {/* Lines on the left, the picture on the right as big as half the page allows (ElevenLabs' layout). */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(22rem,1fr)_minmax(0,1fr)] gap-3">
         {video ? (
           <ReviewVideoDock
             video={video}
@@ -689,10 +693,12 @@ const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => v
             loop={loop}
             onLoopChange={setLoop}
             onPlaybackRateChange={player.onPlaybackRateChange}
+            lineUnder={false}
+            className="lg:order-2"
             track={{ dub: hearingDub, onChange: (dub) => onTrackModeChange(dub ? 'synth' : 'source', { play: isPlaying }) }}
           />
         ) : (
-          <div className="bg-slate-950 border border-edge rounded-2xl flex flex-col items-center justify-center gap-3 p-6">
+          <div className="lg:order-2 bg-slate-950 border border-edge rounded-2xl flex flex-col items-center justify-center gap-3 p-6">
             <button type="button" onClick={onTogglePlay} aria-label={isPlaying ? 'Pause' : 'Play'} className="w-14 h-14 rounded-full bg-slate-100 text-slate-900 flex items-center justify-center cursor-default">
               {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6 ml-0.5" />}
             </button>
@@ -796,6 +802,7 @@ const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => v
         targetLanguage={job.language}
         onSeek={onSeek}
         onPick={(id) => pick(id, false)}
+        onMoveDub={onMoveLine}
       />
     </div>
   );

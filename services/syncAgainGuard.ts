@@ -1,4 +1,4 @@
-import { isOriginalClip, syncedParts, type SyncBank, type SyncBankLine, type SyncEditPart, type SyncEdits, type SyncLineEdit } from './syncEditModel.ts';
+import { isOriginalClip, partsOf, syncedParts, type SyncBank, type SyncBankLine, type SyncEditPart, type SyncEdits, type SyncLineEdit } from './syncEditModel.ts';
 import { SYNC_TAKE_ID, type SyncTakes } from './syncTakes.ts';
 
 /**
@@ -131,4 +131,21 @@ export const lockLines = (edits: SyncEdits | null | undefined, keys: string[], b
     }
   }
   return next;
+};
+
+/**
+ * `edits` with line `key` moved `delta` seconds along the timeline, as Simple
+ * Mode's timeline drags it: every part of the line together (its chunks keep
+ * their gaps), copies left where they were put, never before 0:00. Its lock
+ * stays as it was. Null when the line is not in the bank.
+ */
+export const moveLine = (edits: SyncEdits | null | undefined, key: string, delta: number, bank: SyncBank): SyncEdits | null => {
+  const line = bank.lines.find((l) => l.key === key);
+  if (!line) return null;
+  const parts = partsOf(edits, line, bank.sampleRate);
+  const own = parts.filter((part) => !part.copy);
+  if (own.length === 0) return null;
+  const shift = Math.max(delta, -Math.min(...own.map((part) => part.start)));
+  const moved = parts.map((part) => (part.copy ? part : { ...part, start: part.start + shift }));
+  return { ...edits, [key]: { ...edits?.[key], parts: moved, locked: edits?.[key]?.locked ?? false } };
 };
