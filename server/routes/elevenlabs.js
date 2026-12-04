@@ -11,9 +11,10 @@ import {
   getVoiceSettings,
   speechToSpeech,
   cloneVoice,
+  separateStems,
 } from '../providers/elevenlabs/speech.js';
 import { startDubbing, dubbingStatus, dubbingTranscript, deleteDubbing } from '../providers/elevenlabs/dubbing.js';
-import { assertSupportedMedia } from '../lib/media.js';
+import { assertSupportedMedia, cleanupFiles, extractMusicTrack, isVideoFile } from '../lib/media.js';
 import { startDubJob, updateDubJob, finishDubJob, getDubProgress, cancelDubJob } from '../lib/dubJobs.js';
 
 export const elevenLabsRouter = Router();
@@ -193,6 +194,46 @@ elevenLabsRouter.post(
     );
 
     await streamAudio(providerResponse, res);
+  })
+);
+
+/**
+ * POST /api/elevenlabs/stem-separation — Simple's Keep background: the
+ * project's sound split by ElevenLabs into stems, replied as their zip, the
+ * format in X-Dhvani-Stem-Format. A video's sound is taken out first (FLAC,
+ * full band). Paid in ElevenLabs credits: the app sends it only when the
+ * user turns Keep background on, and it is never retried by itself.
+ */
+elevenLabsRouter.post(
+  '/elevenlabs/stem-separation',
+  cleanupUploads,
+  upload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw new ApiError('No file was sent.', { status: 400, code: 'no_file' });
+    assertSupportedMedia(req.file);
+    const controller = new AbortController();
+    req.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+    const video = isVideoFile(req.file.originalname, req.file.mimetype);
+    const track = video ? await extractMusicTrack(req.file.path, { signal: controller.signal }) : null;
+    try {
+      const { zip, format } = await separateStems(
+        {
+          filePath: track || req.file.path,
+          fileName: track ? 'sound.flac' : req.file.originalname,
+          mimeType: track ? 'audio/flac' : req.file.mimetype,
+          outputFormat: req.body?.outputFormat,
+        },
+        { apiKey: apiKey(req), signal: controller.signal }
+      );
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('X-Dhvani-Stem-Format', format);
+      res.setHeader('Access-Control-Expose-Headers', 'X-Dhvani-Stem-Format');
+      res.end(zip);
+    } finally {
+      if (track) await cleanupFiles(track);
+    }
   })
 );
 

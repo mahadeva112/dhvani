@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dhvani — whole app, simple view, round 2 (A+ ×3)</title>
+<style>
+:root{--bg:#0f1115;--panel:#161920;--panel2:#1c2029;--line:#262b36;--text:#e6e8ee;--sub:#9aa1b0;--mute:#666d7c;--accent:#6366f1;--accentSoft:rgba(99,102,241,.14);--warn:#f59e0b;--warnSoft:rgba(245,158,11,.16);--ok:#22c55e;--wave:#3b4152}
+body.light{--bg:#f4f4f2;--panel:#fff;--panel2:#f6f6f4;--line:#e5e5e2;--text:#1a1a1a;--sub:#5c5c5c;--mute:#9a9a9a;--accent:#111;--accentSoft:rgba(17,17,17,.06);--warn:#d97706;--warnSoft:rgba(217,119,6,.12);--ok:#16a34a;--wave:#d4d4d0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 "Segoe UI","Nirmala UI",system-ui,sans-serif}
+.top{display:flex;align-items:center;gap:12px;padding:14px 20px}
+.top h1{font-size:16px;font-weight:600;margin:0}
+.top .sp{flex:1}
+.seg{display:inline-flex;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:2px}
+.seg span{padding:3px 10px;border-radius:6px;color:var(--sub);cursor:pointer;user-select:none;white-space:nowrap}
+.seg span.on{background:var(--panel);color:var(--text);box-shadow:0 0 0 1px var(--line)}
+.row{display:flex;gap:18px;padding:0 20px 24px;overflow-x:auto;align-items:flex-start}
+.col{flex:0 0 600px;display:flex;flex-direction:column;gap:10px}
+body.one .row{flex-direction:column;align-items:center}
+body.one .col{flex-basis:auto;width:min(1100px,100%)}
+body.one .app{height:640px}
+.name{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.name small{font-weight:400;color:var(--sub)}
+.rec{font-size:11px;font-weight:600;padding:1px 8px;border-radius:6px;background:var(--accentSoft);color:var(--accent);border:1px solid var(--accent)}
+.app{height:490px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.hdr{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.hdr .t{font-weight:600;white-space:nowrap}
+.steps{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:12px;white-space:nowrap}
+.steps .on{color:var(--text);font-weight:600}
+.steps .dn{color:var(--ok)}
+.btn{padding:3px 10px;border-radius:7px;border:1px solid var(--line);color:var(--text);white-space:nowrap}
+.main{padding:4px 12px;border-radius:7px;background:var(--accent);color:#fff;font-weight:600;white-space:nowrap}
+.kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:11px;color:var(--mute);white-space:nowrap}
+.setup{padding:6px 12px;color:var(--sub);border-bottom:1px solid var(--line)}
+.setup b{color:var(--text);font-weight:500;border-bottom:1px dashed var(--mute)}
+.ln{display:flex;gap:8px;padding:5px 6px;border-radius:7px}
+.ln .d{width:7px;height:7px;border-radius:50%;margin-top:6px;flex:0 0 7px;background:var(--ok)}
+.ln .d.w{background:var(--warn)}
+.ln .tm{color:var(--mute);font-size:11px;width:30px;flex:0 0 30px;padding-top:1px}
+.ln .en{color:var(--mute);font-size:11.5px}
+.ln.pick{background:var(--accentSoft)}
+.wtag{color:var(--warn);font-size:11.5px}
+.act{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px;align-items:center}
+.chip{display:inline-block;padding:2px 8px;border:1px solid var(--line);border-radius:6px;white-space:nowrap;background:var(--panel)}
+.vid{background:#000;border-radius:8px;position:relative;display:flex;align-items:flex-end;justify-content:center;color:#fff;overflow:hidden}
+.vid .ph{position:absolute;inset:0;background:linear-gradient(160deg,#2b3040,#11131a)}
+.vid .cap{position:relative;margin-bottom:9%;font-weight:600;font-size:12px;text-shadow:0 1px 3px #000;padding:0 10px;text-align:center}
+.mini{color:var(--mute);font-size:11.5px}
+.lab{color:var(--sub);font-size:11.5px;margin-bottom:3px}
+.lanes{border-top:1px solid var(--line);padding:6px 12px;display:flex;flex-direction:column;gap:4px}
+.lane{display:flex;gap:3px;height:12px;align-items:stretch}
+.lane i{border-radius:3px;background:var(--wave)}
+.lane.dub i{background:var(--accent);opacity:.55}
+.lane.dub i.w{background:var(--warn);opacity:1}
+.lane .lb{width:52px;font-style:normal;font-size:10.5px;color:var(--mute);background:none!important;opacity:1!important}
+.notes{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-family:"Nirmala UI","Segoe UI",sans-serif}
+.notes p{margin:0 0 4px}
+.good{color:var(--ok)} .bad{color:var(--warn)}
+.rail{width:44px;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 0}
+.rail span{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:15px}
+.rail span.on{background:var(--accentSoft);color:var(--text)}
+.drawer{border-top:1px solid var(--line);padding:4px 12px 6px}
+.drawer .h{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:11.5px;margin-bottom:4px}
+.grip{width:40px;height:3px;border-radius:2px;background:var(--line);margin:0 auto 4px}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Whole app, simple view — round 2: three takes on A+</h1>
+  <span class="sp"></span>
+  <div class="seg" id="lay"><span class="on" data-v="side">Side by side</span><span data-v="one">One under another</span></div>
+  <div class="seg" id="theme"><span class="on" data-v="dark">Dark</span><span data-v="light">Light</span></div>
+</div>
+
+<div class="row">
+
+<!-- ================= A+1 ================= -->
+<div class="col">
+  <div class="name">A+1 · Steps + lenses <span class="rec">Recommended</span> <small>steps in the header, Script | Timing | Video</small></div>
+  <div class="app">
+    <div class="hdr">
+      <span class="t">Talk on attention</span>
+      <div class="steps"><span class="dn">✓ Setup</span>›<span class="on">Script</span>›<span>Dub</span>›<span>Export</span></div>
+      <span style="flex:1"></span>
+      <div class="seg"><span class="on">Script</span><span>Timing</span><span>Video</span></div>
+      <span class="kbd">Ctrl K</span>
+      <span class="main">Dub it</span>
+    </div>
+    <div class="setup">English → <b>Hindi</b> · <b>speaker's own voice</b> · music <b>kept</b></div>
+    <div style="flex:1;display:grid;grid-template-columns:1.5fr 1fr;min-height:0">
+      <div style="padding:8px;border-right:1px solid var(--line);overflow:hidden">
+        <div class="ln"><span class="tm">0:08</span><span class="d"></span><div>आज हम बात करेंगे कि मन कैसे काम करता है।<div class="en">Today we will talk about how the mind works.</div></div></div>
+        <div class="ln pick"><span class="tm">0:14</span><span class="d w"></span><div style="flex:1">जब आप किसी चीज़ को पूरी तरह से देखते हैं, तो वो बदल जाती है।<div class="en">When you see something fully, it changes. <span class="wtag">· 0.6 s long</span></div>
+          <div class="act"><span class="chip">Shorter</span><span class="chip">Redo</span><span class="chip">Lock</span><span class="chip">Takes 3 ▾</span></div></div></div>
+        <div class="ln"><span class="tm">0:19</span><span class="d"></span><div>यही असली बदलाव है।<div class="en">That is the real change.</div></div></div>
+        <div class="ln"><span class="tm">0:22</span><span class="d"></span><div>ध्यान देना कोई काम नहीं है।<div class="en">Paying attention is not an effort.</div></div></div>
+      </div>
+      <div style="padding:8px 10px;display:flex;flex-direction:column;gap:8px;min-width:0">
+        <div class="vid" style="aspect-ratio:16/9"><div class="ph"></div><div class="cap">जब आप किसी चीज़ को पूरी तरह से देखते हैं…</div></div>
+        <div class="mini">0:14 / 4:52</div>
+        <div><div class="lab">Voice</div><div class="seg"><span>Calm</span><span class="on">Natural</span><span>Lively</span></div></div>
+        <div><div class="lab">Fit</div><div class="seg"><span>Tight</span><span class="on">Natural</span><span>Loose</span></div></div>
+        <div class="mini">Fine-tune ▾</div>
+      </div>
+    </div>
+    <div class="lanes">
+      <div class="lane"><i class="lb">Original</i><i style="flex:3"></i><i style="flex:4"></i><i style="flex:2"></i><i style="flex:3"></i><i style="flex:2"></i></div>
+      <div class="lane dub"><i class="lb">Dub</i><i style="flex:3"></i><i class="w" style="flex:4.6"></i><i style="flex:1.6"></i><i style="flex:3"></i><i style="flex:1.8"></i></div>
+    </div>
+  </div>
+  <div class="notes">
+    <p class="good">+ কোথায় আছি (ধাপ) আর কী দেখছি (lens) — দুটোই header-এ; একটাই মূল বোতাম।</p>
+    <p class="good">+ লাইনের কাজ লাইনের নিচে; ডানে ভিডিও + project preset, কিছু বাছলে তার সেটিং।</p>
+    <p class="good">+ Timing lens = আজকের Edit timing, Video lens = Video edit — কিছুই বাদ নয়।</p>
+    <p class="bad">− header-এ চারটে জিনিস; খুব সরু জানলায় ধাপের নাম লুকোতে হবে।</p>
+  </div>
+</div>
+
+<!-- ================= A+2 ================= -->
+<div class="col">
+  <div class="name">A+2 · Calmest, timing drawer <small>no lens tabs; timeline pulls up from the bottom · shown with a reel</small></div>
+  <div class="app">
+    <div class="hdr">
+      <span class="t">Talk on attention</span>
+      <div class="steps"><span class="dn">✓ Setup</span>›<span class="on">Script</span>›<span>Dub</span>›<span>Export</span></div>
+      <span style="flex:1"></span>
+      <span class="btn">Edit video</span>
+      <span class="kbd">Ctrl K</span>
+      <span class="main">Dub it</span>
+    </div>
+    <div style="flex:1;display:grid;grid-template-columns:1fr 190px;min-height:0">
+      <div style="padding:8px;border-right:1px solid var(--line);overflow:hidden">
+        <div class="setup" style="border:0;padding:0 6px 6px">English → <b>Hindi</b> · <b>speaker's own voice</b> · music <b>kept</b></div>
+        <div class="ln"><span class="tm">0:08</span><span class="d"></span><div>आज हम बात करेंगे कि मन कैसे काम करता है।<div class="en">Today we will talk about how the mind works.</div></div></div>
+        <div class="ln pick"><span class="tm">0:14</span><span class="d w"></span><div style="flex:1">जब आप किसी चीज़ को पूरी तरह से देखते हैं, तो वो बदल जाती है।<div class="en">When you see something fully, it changes. <span class="wtag">· 0.6 s long</span></div>
+          <div class="act"><span class="chip">Shorter</span><span class="chip">Redo</span><span class="chip">Lock</span><span class="chip">Takes 3 ▾</span><span class="chip">Voice: Natural ▾</span></div></div></div>
+        <div class="ln"><span class="tm">0:19</span><span class="d"></span><div>यही असली बदलाव है।<div class="en">That is the real change.</div></div></div>
+      </div>
+      <div style="padding:8px;display:flex;flex-direction:column;gap:6px;align-items:center">
+        <div class="vid" style="width:100%;aspect-ratio:9/16"><div class="ph"></div><div class="cap">जब आप किसी चीज़ को पूरी तरह से देखते हैं…</div></div>
+        <div class="mini">0:14 / 0:58</div>
+      </div>
+    </div>
+    <div class="drawer">
+      <div class="grip"></div>
+      <div class="h">Timing <span style="flex:1"></span>drag up for the full timeline</div>
+      <div class="lane" style="margin-bottom:3px"><i class="lb">Original</i><i style="flex:3"></i><i style="flex:4"></i><i style="flex:2"></i><i style="flex:3"></i></div>
+      <div class="lane dub"><i class="lb">Dub</i><i style="flex:3"></i><i class="w" style="flex:4.6"></i><i style="flex:1.6"></i><i style="flex:3"></i></div>
+    </div>
+  </div>
+  <div class="notes">
+    <p class="good">+ সবচেয়ে শান্ত: সামনে শুধু লেখা, ভিডিও, এক বোতাম। reel পুরো লম্বায় জায়গা পায়।</p>
+    <p class="good">+ Timeline নিচ থেকে টেনে তুললেই আজকের Edit timing — পাতা বদলায় না।</p>
+    <p class="bad">− project preset (Voice, Fit) চোখের সামনে নেই — Ctrl K বা লাইনের Voice ▾ দিয়ে যেতে হয়।</p>
+  </div>
+</div>
+
+<!-- ================= A+3 ================= -->
+<div class="col">
+  <div class="name">A+3 · Left rail <small>icon rail picks the area; script + video stay put</small></div>
+  <div class="app">
+    <div class="hdr">
+      <span class="t">Talk on attention</span>
+      <div class="steps"><span class="dn">✓ Setup</span>›<span class="on">Script</span>›<span>Dub</span>›<span>Export</span></div>
+      <span style="flex:1"></span>
+      <span class="kbd">Ctrl K</span>
+      <span class="main">Dub it</span>
+    </div>
+    <div style="flex:1;display:flex;min-height:0">
+      <div class="rail">
+        <span class="on" title="Script">≡</span>
+        <span title="Speakers">◎</span>
+        <span title="Timing">▭</span>
+        <span title="Video">▶</span>
+        <span title="Export">↓</span>
+        <span style="margin-top:auto" title="Settings">⚙</span>
+      </div>
+      <div style="flex:1;display:grid;grid-template-columns:1.45fr 1fr;min-height:0">
+        <div style="padding:8px;border-right:1px solid var(--line);overflow:hidden">
+          <div class="ln"><span class="tm">0:08</span><span class="d"></span><div>आज हम बात करेंगे कि मन कैसे काम करता है।<div class="en">Today we will talk about how the mind works.</div></div></div>
+          <div class="ln pick"><span class="tm">0:14</span><span class="d w"></span><div style="flex:1">जब आप किसी चीज़ को पूरी तरह से देखते हैं, तो वो बदल जाती है।<div class="en">When you see something fully, it changes. <span class="wtag">· 0.6 s long</span></div>
+            <div class="act"><span class="chip">Shorter</span><span class="chip">Redo</span><span class="chip">Lock</span><span class="chip">Takes 3 ▾</span></div></div></div>
+          <div class="ln"><span class="tm">0:19</span><span class="d"></span><div>यही असली बदलाव है।<div class="en">That is the real change.</div></div></div>
+          <div class="ln"><span class="tm">0:22</span><span class="d"></span><div>ध्यान देना कोई काम नहीं है।<div class="en">Paying attention is not an effort.</div></div></div>
+        </div>
+        <div style="padding:8px 10px;display:flex;flex-direction:column;gap:8px;min-width:0">
+          <div class="vid" style="aspect-ratio:16/9"><div class="ph"></div><div class="cap">जब आप किसी चीज़ को पूरी तरह से देखते हैं…</div></div>
+          <div class="mini">0:14 / 4:52</div>
+          <div class="mini">Picked: 0:14 · Speaker 1</div>
+          <div><div class="lab">Voice</div><div class="seg"><span>Calm</span><span class="on">Natural</span><span>Lively</span></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="lanes">
+      <div class="lane"><i class="lb">Original</i><i style="flex:3"></i><i style="flex:4"></i><i style="flex:2"></i><i style="flex:3"></i><i style="flex:2"></i></div>
+      <div class="lane dub"><i class="lb">Dub</i><i style="flex:3"></i><i class="w" style="flex:4.6"></i><i style="flex:1.6"></i><i style="flex:3"></i><i style="flex:1.8"></i></div>
+    </div>
+  </div>
+  <div class="notes">
+    <p class="good">+ প্রতিটা বড় এলাকা (Speakers, Timing, Video, Export, Settings) বাঁয়ে এক ক্লিকে — Pro-লোকের দ্রুত।</p>
+    <p class="good">+ Settings-এর একটাই দরজা (⚙), সব এক জানলায়।</p>
+    <p class="bad">− icon rail নতুন লোকের কাছে ধাঁধা; DaVinci/Resolve-ধাঁচ, ElevenLabs-ধাঁচ কম।</p>
+  </div>
+</div>
+
+</div>
+
+<script>
+document.querySelectorAll('.top .seg').forEach(function(seg){
+  seg.addEventListener('click',function(e){
+    var s=e.target.closest('span'); if(!s) return;
+    seg.querySelectorAll('span').forEach(function(x){x.classList.toggle('on',x===s)});
+    if(seg.id==='theme') document.body.classList.toggle('light',s.dataset.v==='light');
+    if(seg.id==='lay') document.body.classList.toggle('one',s.dataset.v==='one');
+  });
+});
+</script>
+</body>
+</html>

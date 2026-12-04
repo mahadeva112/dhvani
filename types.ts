@@ -490,6 +490,14 @@ export interface BatchJob {
   videoInserts?: import('./services/videoEdit').VideoInsert[] | null;
   /** Video edit's Media bin: videos and sound brought in, to drag onto the timeline. */
   videoMedia?: import('./services/videoEdit').MediaItem[] | null;
+  /** Projects dubbing the same video into other languages (Simple's Add a language) share this: the first one's id. */
+  familyId?: string;
+  /**
+   * Dub only part of the video (Simple's Setup): only the cues said in it are
+   * translated and voiced, the rest of the transcript kept untranslated; the
+   * MP4, the audio and the subtitles are cut to it (services/dubPart.ts).
+   */
+  dubPart?: { start: number; end: number } | null;
   /**
    * Simple Mode's one-button run (Translate & dub): set when pressed, cleared
    * once the dub is made. Kept with the project so an app closed halfway

@@ -730,6 +730,38 @@ export const speechToSpeech = async (
   );
 };
 
+/** Formats stem separation is asked for, best first: WAV 44.1 kHz needs the Pro plan, MP3 192 kbps Creator and up. */
+export const STEM_OUTPUT_FORMATS = ['pcm_44100', 'mp3_44100_192', 'mp3_44100_128'];
+
+/**
+ * ElevenLabs Stem Separation: the sound at `filePath` split into its stems
+ * (a zip of audio files, one per stem). Paid in ElevenLabs credits, so it is
+ * sent once and never retried by itself; a plan that refuses the format is
+ * asked again in the next, which costs nothing (refused before any work).
+ * Returns the zip and the format it came in.
+ */
+export const separateStems = async ({ filePath, fileName, mimeType, outputFormat = STEM_OUTPUT_FORMATS[0] }, { apiKey, signal } = {}) => {
+  const bytes = await fs.promises.readFile(filePath);
+  let at = Math.max(0, STEM_OUTPUT_FORMATS.indexOf(outputFormat));
+  for (;;) {
+    const format = STEM_OUTPUT_FORMATS[at];
+    const form = new FormData();
+    form.append('file', new Blob([bytes], { type: mimeType || 'audio/flac' }), fileName || 'audio.flac');
+    try {
+      const response = await elevenLabsMultipart(`/music/stem-separation?output_format=${encodeURIComponent(format)}`, form, {
+        apiKey,
+        signal,
+        retries: 0,
+        timeoutMs: 30 * 60 * 1000,
+      });
+      return { zip: Buffer.from(await response.arrayBuffer()), format };
+    } catch (err) {
+      if (err?.code !== 'output_format_not_allowed' || at + 1 >= STEM_OUTPUT_FORMATS.length) throw err;
+      at += 1;
+    }
+  }
+};
+
 /** Creates a cloned voice from one or more audio samples. */
 export const cloneVoice = async ({ name, files, description, labels }, { apiKey } = {}) => {
   const cleanName = String(name || '').trim();

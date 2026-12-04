@@ -334,6 +334,29 @@ export const extractAudioTrack = async (inputPath, { onStatus, signal, format = 
 };
 
 /**
+ * The sound of `inputPath` as a FLAC at its own rate (at most 48 kHz) and
+ * channels (at most stereo), for stem separation: music needs the full
+ * band, unlike transcription's 16 kHz mono. Lossless, so nothing is lost
+ * on the way. The source file is opened read-only. Null when there is no
+ * ffmpeg (the caller then sends the file as it is).
+ */
+export const extractMusicTrack = async (inputPath, { signal } = {}) => {
+  const binary = await resolveFfmpeg();
+  if (!binary) return null;
+  const outputPath = path.join(os.tmpdir(), `dhvani-${randomUUID()}.flac`);
+  try {
+    await run(binary, ['-hide_banner', '-loglevel', 'error', '-i', inputPath, '-vn', '-ac', '2', '-c:a', 'flac', '-sample_fmt', 's16', '-y', outputPath], { signal });
+    const stats = await fs.promises.stat(outputPath);
+    if (stats.size < 1024) throw new Error('the extracted sound is empty');
+    return outputPath;
+  } catch (err) {
+    await fs.promises.rm(outputPath, { force: true }).catch(() => {});
+    if (signal?.aborted) throw cancelledError('ffmpeg');
+    throw new ApiError(`The video's sound could not be read for separation (${err.message}).`, { status: 422, code: 'extract_failed' });
+  }
+};
+
+/**
  * The first audio track of `inputPath` as a 16-bit PCM WAV at `outputPath`,
  * at its own sample rate and with its own channels: for the app to read the
  * original a stretch at a time instead of decoding all of it. Nothing else

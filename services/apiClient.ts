@@ -433,7 +433,7 @@ export const apiPutBlob = async <T = any>(path: string, blob: Blob, { keys, sign
 export const apiAudioUpload = async (
   path: string,
   formData: FormData,
-  { keys, signal, retry }: RequestOptions = {}
+  { keys, signal, retry, onHeaders }: RequestOptions & { onHeaders?: (headers: Headers) => void } = {}
 ): Promise<Blob> =>
   withNetworkGuard(async () => {
     const response = await fetch(`${API_BASE}${path}`, {
@@ -444,6 +444,7 @@ export const apiAudioUpload = async (
     });
 
     if (!response.ok) throw await toApiError(response);
+    onHeaders?.(response.headers);
     return response.blob();
   }, { signal, retry, label: `POST ${API_BASE}${path}` });
 

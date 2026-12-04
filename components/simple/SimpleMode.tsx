@@ -1,25 +1,19 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Captions, Check, Download, Film, Loader2, Lock, Mic, Pause, Play, RefreshCw, RotateCcw, Unlock, Volume2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Captions, Check, Download, Film, Loader2, Mic, RotateCcw, Volume2, X } from 'lucide-react';
 import type { AudioSegment, BatchJob, TrackSwitchOptions } from '../../types';
 import type { SyncProgress, SyncUnitReport } from '../../services/syncService';
 import type { RetranslateProgress } from '../../services/subtitleService';
-import { clockLabel, linesToLook, nextRunStep, runShare, runStepsFor, simplePage, type RunStep, type SimplePage, type SimpleRun, type SimpleScript } from '../../services/simpleMode';
+import { clockLabel, nextRunStep, runShare, runStepsFor, simplePage, type RunStep, type SimplePage, type SimpleRun, type SimpleScript } from '../../services/simpleMode';
 import { Select, languageOptions } from '../Select';
-import { ReviewVideoDock } from '../review/ReviewVideoDock';
-import type { ReviewDockLine } from '../review/ReviewVideoDock';
 import type { ReviewVideo } from '../ReviewVideoPanel';
-import { PhoneticTextarea } from '../review/PhoneticTextarea';
-import { useLiveTime } from '../useLiveTime';
-import { scrollWithin } from '../scrollWithin';
+import { MIN_PART, clampPart, cuesInPart, parseClock, partClock } from '../../services/dubPart';
 import { SimpleSteps } from './simpleRun';
-import { SimpleTimeline } from './SimpleTimeline';
+import { SimpleCheckPage } from './SimpleCheckPage';
+import type { SimpleBackgroundState } from './SimpleBackground';
 import { SimpleVoicesCard, type SimpleSpeaker } from './SimpleVoicesCard';
 import { SimpleScriptPage } from './SimpleScriptPage';
-import { useFillHeight } from './useFillHeight';
 import type { SyncPreviewUnit } from '../../services/syncService';
 
-const targetOf = (seg: AudioSegment) => seg.textTarget || seg.targetText || '';
-const sourceOf = (seg: AudioSegment) => seg.textSource || seg.originalText || '';
 
 export interface SimplePlayer {
   currentTime: number;
@@ -99,7 +93,7 @@ export interface SimpleModeProps {
   player: SimplePlayer;
   video: ReviewVideo | null;
   onUpdateSegment: (id: string | number, updates: Partial<AudioSegment>) => void;
-  onRedoLine?: (unit: SyncUnitReport, text: string) => void;
+  onRedoLine?: (unit: SyncUnitReport, text: string) => void | Promise<void>;
   /** The line whose take is being voiced now. */
   busyLineKey?: string | null;
   lockedKeys: Set<string>;
@@ -108,21 +102,78 @@ export interface SimpleModeProps {
   onMoveLine?: (key: string, delta: number) => void;
   /** Trims a dub line to a new box (its edge dragged): stretched at once, marked for Regenerate. */
   onTrimLine?: (key: string, box: { start: number; end: number }) => void;
+  /** Translates cues again from their original words (Simple's Translate again); `signal` stops it. Absent: no Translate again. */
+  onRetranslateCues?: (cues: AudioSegment[], signal: AbortSignal) => Promise<AudioSegment[]>;
+  /** Plays the original between two times (Listen again). */
+  onHearOriginal?: (start: number, end: number) => void;
+  /** Lines cut in two or more clips (S), by key: each clip's place, and whether it joins the one after. */
+  lineClips?: Record<string, { id: string; start: number; end: number; joinNext: boolean }[]>;
+  /** Cuts a dub line in two at timeline second `t` (S); nothing is voiced again. */
+  onSplitLine?: (key: string, t: number) => void;
+  /** Joins clip `clipId` of a line to the clip after it (M, ›|‹). */
+  onJoinClips?: (key: string, clipId: string) => void;
+  /** Moves one clip of a cut line by `delta` seconds, alone. */
+  onMoveClip?: (key: string, clipId: string, delta: number) => void;
   /** The lines trimmed and not voiced again yet. */
   trimmedKeys?: Set<string>;
   /** Voices a trimmed line again and fits the new take to its box (ElevenLabs' Regenerate). */
   onRegenerateTrim?: (unit: SyncUnitReport, text?: string) => Promise<void>;
+  /** Undo and Redo on the project's history, with what each would take back; absent where there is none. */
+  history?: { undoLabel: string | null; redoLabel: string | null; onUndo: () => void; onRedo: () => void };
+  /** Lines whose words changed since they were voiced ("new words · old voice"). */
+  pendingWordKeys?: Set<string>;
+  /** Each line's volume as set, dB (0 untouched). */
+  lineGains?: Record<string, number>;
+  /** Lines taken out of the dub. */
+  mutedKeys?: Set<string>;
+  onSetLineGain?: (key: string, db: number) => void;
+  onSetLineMuted?: (key: string, muted: boolean) => void;
+  /** Saves one line of the dub as it plays now, as a WAV file. */
+  onDownloadLine?: (unit: SyncUnitReport) => Promise<void>;
+  /** ElevenLabs credits used this period and the plan's limit; null when they cannot be read. */
+  loadCredits?: () => Promise<{ used: number; limit: number } | null>;
   onOpenPro: () => void;
   // Download
   onDownloadWav: () => void;
   onDownloadSrt: () => void;
+  /** The dub as MP3 (smaller to send). */
+  onDownloadMp3?: () => Promise<void>;
+  /** Each speaker's track as its own file, in one zip; only with more than one speaker. */
+  onDownloadSpeakers?: () => Promise<void>;
+  /** Every line of the dub as its own WAV, numbered, in one zip. */
+  onDownloadLines?: () => Promise<void>;
+  /** The script, original and dub side by side with times, as CSV (opens in a spreadsheet). */
+  onDownloadScriptCsv?: () => void;
+  /** Dub only part of the video (Setup): the stretch, or null for the whole video. */
+  onSetDubPart?: (part: { start: number; end: number } | null) => void;
+  /** The projects dubbing this video, one per language, this one included (oldest first). */
+  languageFamily?: { id: string; language: string }[];
+  onOpenProject?: (id: string) => void;
+  /** Dubs this video into `language` too, as a project of its own, and opens it. */
+  onAddLanguage?: (language: string) => Promise<void>;
+  /**
+   * Keep background (ElevenLabs Stem Separation): the background kept under
+   * the dub, or null; absent, Simple does not offer it.
+   */
+  background?: SimpleBackgroundState | null;
+  /** Separates the original once (paid) and keeps its music under the dub; resolves with the credits it took (null when not measured) and the format. */
+  onKeepBackground?: (signal: AbortSignal) => Promise<{ credits: number | null; format: string }>;
+  onSetBackground?: (patch: { gainDb?: number; muted?: boolean }) => void;
+  onRemoveBackground?: () => void;
+  /** Music & effects: the background alone (WAV). */
+  onDownloadBackground?: () => Promise<void>;
+  /** The dub alone, without its background (WAV), while a background is kept. */
+  onDownloadDubOnly?: () => void;
   /** Pro's MP4 window for this dub; null when there is no video. */
   renderVideoExport: ((onClose: () => void) => React.ReactNode) | null;
   onNewDub?: () => void;
 }
 
 /** Simple Mode: Upload → Setup → Script → Dubbing → Check → Download, on the same project Pro shows. */
-export const SimpleMode: React.FC<SimpleModeProps> = (props) => {
+export const SimpleMode: React.FC<SimpleModeProps> = (outer) => {
+  // Dub only part: the Script and Check pages list only the lines said in it.
+  const partSegments = useMemo(() => cuesInPart(outer.segments, outer.job?.dubPart), [outer.segments, outer.job?.dubPart]);
+  const props = partSegments === outer.segments ? outer : { ...outer, segments: partSegments };
   const { job, transcribed, scriptPending, hasDub, isTranscribing, isTranslating, dubRunning } = props;
   const run = (job?.simpleRun as SimpleRun | null | undefined) ?? null;
   const working = isTranscribing || isTranslating || dubRunning;
@@ -162,7 +213,7 @@ export const SimpleMode: React.FC<SimpleModeProps> = (props) => {
         />
       )}
       {(page === 'dubbing' || (page === 'script' && !reading)) && job && <DubbingPage {...props} job={job} run={run} />}
-      {page === 'check' && job && <CheckPage {...props} job={job} onDownload={() => setWantsDownload(true)} />}
+      {page === 'check' && job && <SimpleCheckPage {...props} job={job} onDownload={() => setWantsDownload(true)} />}
       {page === 'download' && job && <DownloadPage {...props} job={job} onBack={() => setWantsDownload(false)} />}
     </div>
   );
@@ -191,15 +242,28 @@ const SetupPage: React.FC<SimpleModeProps & { job: BatchJob }> = ({
   voiceName,
   renderVoicePicker,
   onSetRun,
+  onSetDubPart,
   elevenEstimate = null,
 }) => {
   const [script, setScript] = useState<SimpleScript>('translate');
   const [byEleven, setByEleven] = useState(false);
   const [voiceAnchor, setVoiceAnchor] = useState<HTMLElement | null>(null);
   const length = job.audioBuffer?.duration ?? job.audioMetadata?.duration ?? 0;
+  // Dub only part of the video: typed as m:ss, kept inside the video.
+  const [wholeVideo, setWholeVideo] = useState(!job.dubPart);
+  const [fromText, setFromText] = useState(partClock(job.dubPart?.start ?? 0));
+  const [toText, setToText] = useState(partClock(job.dubPart?.end ?? length));
+  const typedFrom = parseClock(fromText);
+  const typedTo = parseClock(toText);
+  const partOk = typedFrom !== null && typedTo !== null && typedTo - typedFrom >= MIN_PART && typedFrom < length;
+  const part = !wholeVideo && partOk ? clampPart({ start: typedFrom!, end: typedTo! }, length) : null;
   const sameLanguage = Boolean(sourceLanguage) && sourceLanguage === targetLanguage;
-  const eleven = byEleven && script === 'translate' && !sameLanguage && elevenEstimate != null;
-  const start = () => onSetRun({ script, startedAt: Date.now(), ...(eleven && { translator: 'eleven' as const }) });
+  // ElevenLabs' translation dubs the whole sound: with a part, Dhvani translates.
+  const eleven = byEleven && script === 'translate' && !sameLanguage && elevenEstimate != null && wholeVideo;
+  const start = () => {
+    onSetDubPart?.(part);
+    onSetRun({ script, startedAt: Date.now(), ...(eleven && { translator: 'eleven' as const }) });
+  };
 
   return (
     <div className="w-full max-w-[44rem] mx-auto pt-4 flex flex-col gap-3">
@@ -292,7 +356,57 @@ const SetupPage: React.FC<SimpleModeProps & { job: BatchJob }> = ({
             </button>
           </div>
         </div>
-        {script === 'translate' && !sameLanguage && elevenEstimate != null && (
+        {onSetDubPart && length > 0 && (
+          <div>
+            <div className="text-xs text-slate-400 mb-1.5">How much</div>
+            <div className="flex gap-2">
+              <button type="button" className={choiceClass(wholeVideo)} onClick={() => setWholeVideo(true)} aria-pressed={wholeVideo}>
+                <Dot on={wholeVideo} />
+                <span>
+                  <span className="block text-[13px] text-slate-100">The whole video</span>
+                  <span className="block text-[11.5px] text-slate-400">{partClock(length)}</span>
+                </span>
+              </button>
+              <button type="button" className={choiceClass(!wholeVideo)} onClick={() => setWholeVideo(false)} aria-pressed={!wholeVideo}>
+                <Dot on={!wholeVideo} />
+                <span>
+                  <span className="block text-[13px] text-slate-100">Part of it</span>
+                  <span className="block text-[11.5px] text-slate-400">Only its lines are translated and voiced; the downloads are cut to it</span>
+                </span>
+              </button>
+            </div>
+            {!wholeVideo && (
+              <div className="mt-2 flex items-center gap-2 text-[12.5px] text-slate-300">
+                <label htmlFor="simple-part-from">From</label>
+                <input
+                  id="simple-part-from"
+                  value={fromText}
+                  onChange={(e) => setFromText(e.target.value)}
+                  onBlur={() => typedFrom !== null && setFromText(partClock(Math.min(typedFrom, length)))}
+                  inputMode="numeric"
+                  className="w-20 h-8 px-2 rounded-lg bg-slate-950 border border-edge font-mono text-[12.5px] text-slate-100 outline-none focus:border-indigo-500"
+                />
+                <label htmlFor="simple-part-to">to</label>
+                <input
+                  id="simple-part-to"
+                  value={toText}
+                  onChange={(e) => setToText(e.target.value)}
+                  onBlur={() => typedTo !== null && setToText(partClock(Math.min(typedTo, length)))}
+                  inputMode="numeric"
+                  className="w-20 h-8 px-2 rounded-lg bg-slate-950 border border-edge font-mono text-[12.5px] text-slate-100 outline-none focus:border-indigo-500"
+                />
+                <span className={partOk ? 'text-slate-500' : 'text-amber-300'}>
+                  {partOk && part
+                    ? `${partClock(part.end - part.start)} of ${partClock(length)} · the edges move out to the lines said there`
+                    : partOk
+                      ? 'That is the whole video'
+                      : `Type times as m:ss, at least ${MIN_PART} s apart, within ${partClock(length)}`}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+        {script === 'translate' && !sameLanguage && elevenEstimate != null && wholeVideo && (
           <div className="-mt-2.5 flex items-center gap-2.5 flex-wrap">
             <span className="text-xs text-slate-400">Translated by</span>
             <span className="inline-flex p-0.5 rounded-lg bg-slate-950 border border-edge" role="radiogroup" aria-label="Translated by">
@@ -322,7 +436,8 @@ const SetupPage: React.FC<SimpleModeProps & { job: BatchJob }> = ({
         <button
           type="button"
           onClick={start}
-          className="h-12 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[15px] font-semibold flex items-center gap-2 cursor-default active:translate-y-px"
+          disabled={!wholeVideo && !partOk}
+          className="h-12 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-[15px] font-semibold flex items-center gap-2 cursor-default active:translate-y-px"
         >
           {script === 'translate' && !sameLanguage ? (eleven ? 'Translate with ElevenLabs & dub' : 'Translate & dub') : 'Dub'}
           <ArrowRight className="w-4 h-4" />
@@ -553,335 +668,44 @@ const DubbingPage: React.FC<SimpleModeProps & { job: BatchJob; run: SimpleRun | 
   );
 };
 
-/* ------------------------------------------------------------------ Check */
-
-const EMPTY_KEYS = new Set<string>();
-
-const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => void }> = ({
-  job,
-  segments,
-  units,
-  player,
-  video,
-  onUpdateSegment,
-  onRedoLine,
-  busyLineKey,
-  lockedKeys,
-  onToggleLock,
-  onMoveLine,
-  onTrimLine,
-  trimmedKeys,
-  onRegenerateTrim,
-  onOpenPro,
-  onDownload,
-}) => {
-  const { currentTime, isPlaying, getLiveTime, playbackRate, duration, onSeek, onTogglePlay, trackMode, onTrackModeChange } = player;
-  const hearingDub = trackMode !== 'source';
-  const cues = useMemo(() => segments.filter((s) => targetOf(s).trim() || sourceOf(s).trim()), [segments]);
-  const unitOfCue = useMemo(() => {
-    const map = new Map<string, SyncUnitReport>();
-    for (const unit of units) for (const id of unit.cueIds) map.set(String(id), unit);
-    return map;
-  }, [units]);
-  const look = useMemo(() => {
-    const starts = units.map((u) => u.srcStart);
-    return linesToLook(units, (key) => {
-      const n = units.findIndex((u) => u.key === key);
-      return n >= 0 && n + 1 < starts.length ? starts[n + 1] : null;
-    });
-  }, [units]);
-  const lookKeys = useMemo(() => new Set(look.map((l) => l.key)), [look]);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [draft, setDraft] = useState<string | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  // The page fills the window down to its bottom edge: the timeline sits
-  // there and the line list takes every row above it, scrolling inside when
-  // the script is long.
-  const { ref: pageRef, height: pageHeight } = useFillHeight<HTMLDivElement>();
-  const now = useLiveTime(currentTime, isPlaying, getLiveTime, 0.1);
-  const playingId = useMemo(() => {
-    for (let i = cues.length - 1; i >= 0; i--) if (cues[i].startTime <= now + 0.05) return now <= cues[i].endTime + 0.4 ? String(cues[i].id) : null;
-    return null;
-  }, [cues, now]);
-
-  // While playing, the line being heard stays in view.
-  useEffect(() => {
-    if (!isPlaying || !playingId || picked) return;
-    // Inside the list only: scrollIntoView would move the whole page, the picture with it.
-    scrollWithin(listRef.current?.querySelector(`[data-cue="${CSS.escape(playingId)}"]`), 'nearest', true);
-  }, [isPlaying, playingId, picked]);
-
-  const pickedCue = picked ? cues.find((c) => String(c.id) === picked) ?? null : null;
-  const pickedUnit = picked ? unitOfCue.get(picked) ?? null : null;
-
-  const commit = useCallback(() => {
-    if (!pickedCue || draft === null) return;
-    const text = draft.replace(/\s*\n\s*/g, ' ').trim();
-    if (text && text !== targetOf(pickedCue).trim()) onUpdateSegment(pickedCue.id, { textTarget: text, targetText: text });
-    setDraft(null);
-  }, [pickedCue, draft, onUpdateSegment]);
-
-  const pick = (id: string, seek = true) => {
-    if (picked && picked !== id) commit();
-    setPicked(id);
-    setDraft(null);
-    const cue = cues.find((c) => String(c.id) === id);
-    if (cue && seek) onSeek(cue.startTime);
-  };
-
-  const trimmed = trimmedKeys ?? EMPTY_KEYS;
-  /** Regenerate all: how far it has got. */
-  const [regenAll, setRegenAll] = useState<{ done: number; total: number } | null>(null);
-  const regenerateAll = async () => {
-    if (!onRegenerateTrim || regenAll) return;
-    commit();
-    const todo = units.filter((u) => trimmed.has(u.key) && !lockedKeys.has(u.key));
-    setRegenAll({ done: 0, total: todo.length });
-    try {
-      for (let i = 0; i < todo.length; i++) {
-        await onRegenerateTrim(todo[i]);
-        setRegenAll({ done: i + 1, total: todo.length });
-      }
-    } finally {
-      setRegenAll(null);
-    }
-  };
-
-  const redo = () => {
-    if (!pickedUnit) return;
-    // A trimmed line is voiced again to fit its new length.
-    if (onRegenerateTrim && trimmed.has(pickedUnit.key)) {
-      const ids = pickedUnit.cueIds.map(String);
-      const text = segments
-        .filter((s) => ids.includes(String(s.id)))
-        .map((s) => (String(s.id) === picked && draft !== null ? draft.replace(/\s*\n\s*/g, ' ').trim() : targetOf(s).trim()))
-        .filter(Boolean)
-        .join(' ');
-      commit();
-      void onRegenerateTrim(pickedUnit, text || undefined);
-      return;
-    }
-    if (!onRedoLine) return;
-    const ids = pickedUnit.cueIds.map(String);
-    const text = segments
-      .filter((s) => ids.includes(String(s.id)))
-      .map((s) => (String(s.id) === picked && draft !== null ? draft.replace(/\s*\n\s*/g, ' ').trim() : targetOf(s).trim()))
-      .filter(Boolean)
-      .join(' ');
-    commit();
-    if (text) onRedoLine(pickedUnit, text);
-  };
-
-  const dockLines = useMemo(
-    (): ReviewDockLine[] => cues.map((seg) => ({ id: String(seg.id), start: seg.startTime, end: seg.endTime, text: targetOf(seg), source: sourceOf(seg) })),
-    [cues]
-  );
-  const [loop, setLoop] = useState(false);
-  const firstLook = look[0] ? unitOfCue.get(look[0].key) ?? units.find((u) => u.key === look[0].key) : null;
-
-  return (
-    <div ref={pageRef} className="w-full min-h-0 flex flex-col gap-3" style={pageHeight ? { height: pageHeight } : undefined}>
-      <div className="flex items-center gap-2 flex-wrap">
-        <h2 className="text-[14px] font-semibold text-slate-100 mr-1">Check the dub</h2>
-        {look.length > 0 && (
-          <button
-            type="button"
-            onClick={() => firstLook && pick(String(firstLook.cueIds[0]))}
-            title="Lines that run past their room, or could not meet their timing. Click to open the first."
-            className="h-7 px-2.5 rounded-lg border border-amber-600/60 bg-amber-500/10 text-amber-200 text-[12px] cursor-default"
-          >
-            {look.length} to look at
-          </button>
-        )}
-        <div role="radiogroup" aria-label="Hear" className="ml-2 h-8 flex items-center p-[3px] rounded-lg bg-slate-950 border border-edge">
-          {(
-            [
-              ['synth', 'Dub'],
-              ['source', 'Original'],
-            ] as const
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              role="radio"
-              aria-checked={mode === 'synth' ? hearingDub : !hearingDub}
-              onClick={() => onTrackModeChange(mode, { play: isPlaying })}
-              className={`h-full px-2.5 rounded-md text-[12px] cursor-default ${(mode === 'synth' ? hearingDub : !hearingDub) ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {onRegenerateTrim && (trimmed.size > 0 || regenAll) && (
-          <button
-            type="button"
-            onClick={regenerateAll}
-            disabled={Boolean(regenAll) || Boolean(busyLineKey)}
-            title="Voice every trimmed line again, each fitted to its new length"
-            className="ml-1 h-8 px-3 rounded-lg border border-sky-500/50 bg-sky-500/10 text-sky-200 text-[12.5px] font-medium flex items-center gap-1.5 disabled:opacity-60 cursor-default"
-          >
-            {regenAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-            {regenAll ? `Regenerating ${Math.min(regenAll.done + 1, regenAll.total)} of ${regenAll.total}` : `Regenerate all · ${trimmed.size}`}
-          </button>
-        )}
-        <span className="ml-auto" />
-        <button type="button" onClick={onOpenPro} className="h-8 px-3 rounded-lg text-[12.5px] text-slate-400 hover:text-slate-100 cursor-default">
-          Open in Pro
-        </button>
-        <button type="button" onClick={onDownload} className="h-8 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[12.5px] font-semibold flex items-center gap-1.5 cursor-default">
-          Download <ArrowRight className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      {/* Lines on the left, the picture on the right as big as half the page allows (ElevenLabs' layout). */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(22rem,1fr)_minmax(0,1fr)] gap-3">
-        {video ? (
-          <ReviewVideoDock
-            video={video}
-            currentTime={currentTime}
-            isPlaying={isPlaying}
-            getLiveTime={getLiveTime}
-            playbackRate={playbackRate}
-            duration={duration}
-            lines={dockLines}
-            onSeek={onSeek}
-            onTogglePlay={onTogglePlay}
-            loop={loop}
-            onLoopChange={setLoop}
-            onPlaybackRateChange={player.onPlaybackRateChange}
-            lineUnder={false}
-            className="lg:order-2"
-            track={{ dub: hearingDub, onChange: (dub) => onTrackModeChange(dub ? 'synth' : 'source', { play: isPlaying }) }}
-          />
-        ) : (
-          <div className="lg:order-2 bg-slate-950 border border-edge rounded-2xl flex flex-col items-center justify-center gap-3 p-6">
-            <button type="button" onClick={onTogglePlay} aria-label={isPlaying ? 'Pause' : 'Play'} className="w-14 h-14 rounded-full bg-slate-100 text-slate-900 flex items-center justify-center cursor-default">
-              {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6 ml-0.5" />}
-            </button>
-            <span className="font-mono text-[12.5px] text-slate-400">
-              {clockLabel(now).slice(0, -1)} / {clockLabel(duration).slice(0, -3)}
-            </span>
-          </div>
-        )}
-
-        <div ref={listRef} className="bg-slate-900/90 border border-edge rounded-2xl overflow-y-auto min-h-0" role="list" aria-label="Lines">
-          {cues.map((seg) => {
-            const id = String(seg.id);
-            const unit = unitOfCue.get(id);
-            const on = picked === id;
-            const playing = !on && playingId === id;
-            const flagged = unit ? lookKeys.has(unit.key) : false;
-            const locked = unit ? lockedKeys.has(unit.key) : false;
-            const busy = unit ? busyLineKey === unit.key : false;
-            return (
-              <div
-                key={id}
-                data-cue={id}
-                role="listitem"
-                onClick={() => !on && pick(id)}
-                className={`px-4 py-2.5 border-b border-edge/60 cursor-default ${
-                  on ? 'bg-indigo-500/[0.07] shadow-[inset_3px_0_0_rgb(129_140_248)]' : flagged ? 'shadow-[inset_3px_0_0_rgb(245_158_11)] hover:bg-slate-800/40' : playing ? 'bg-slate-800/50' : 'hover:bg-slate-800/40'
-                }`}
-              >
-                <div className="text-[11px] font-mono text-slate-500 flex items-center gap-2">
-                  {clockLabel(seg.startTime)} – {clockLabel(seg.endTime)}
-                  {flagged && <span className="font-sans text-amber-300">· a little fast</span>}
-                  {unit && trimmed.has(unit.key) && <span className="font-sans text-sky-300">· new length, regenerate</span>}
-                  {locked && <Lock className="w-3 h-3 text-slate-400" aria-label="Locked" />}
-                </div>
-                {on ? (
-                  <PhoneticTextarea
-                    autoFocus
-                    rows={1}
-                    value={draft ?? targetOf(seg)}
-                    onChange={setDraft}
-                    onBlur={commit}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        commit();
-                      } else if (e.key === 'Escape') {
-                        setDraft(null);
-                      }
-                    }}
-                    className="mt-0.5 w-full resize-none bg-indigo-500/10 rounded-md px-1.5 py-0.5 -mx-1.5 text-[14.5px] leading-snug text-slate-50 outline-none ring-[1.5px] ring-indigo-400 [field-sizing:content]"
-                  />
-                ) : (
-                  <div className="text-[14.5px] leading-snug text-slate-100">{targetOf(seg) || <span className="text-slate-600 italic">—</span>}</div>
-                )}
-                <div className="text-[12px] text-slate-500 mt-0.5">{sourceOf(seg)}</div>
-                {on && unit && (
-                  <div className="flex items-center gap-1.5 mt-2" onClick={(e) => e.stopPropagation()}>
-                    {onToggleLock && (
-                      <button
-                        type="button"
-                        onClick={() => onToggleLock(unit.key)}
-                        title={locked ? 'Unlock: a new dub may change this line again' : 'Lock: a new dub leaves this line as it is'}
-                        aria-label={locked ? 'Unlock line' : 'Lock line'}
-                        aria-pressed={locked}
-                        className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-default ${locked ? 'border-amber-500/60 text-amber-300 bg-amber-500/10' : 'border-edge text-slate-300 hover:bg-slate-800'}`}
-                      >
-                        {locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                      </button>
-                    )}
-                    {(onRedoLine || (onRegenerateTrim && trimmed.has(unit.key))) &&
-                      (onRegenerateTrim && trimmed.has(unit.key) ? (
-                        <button
-                          type="button"
-                          onClick={redo}
-                          disabled={busy || locked || Boolean(regenAll)}
-                          title={locked ? 'Unlock the line to voice it again' : 'Regenerate: voice this line again, fitted to the length you trimmed it to. Words as written now.'}
-                          className="h-8 px-2.5 rounded-lg border border-sky-500/50 bg-sky-500/10 text-sky-200 text-[12px] font-medium disabled:opacity-40 flex items-center gap-1.5 cursor-default"
-                        >
-                          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                          Regenerate
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={redo}
-                          disabled={busy || locked}
-                          title={locked ? 'Unlock the line to voice it again' : 'Redo line: voice this line again, in its words as written now. Nothing else moves.'}
-                          aria-label="Redo line"
-                          className="w-8 h-8 rounded-lg border border-edge text-slate-300 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center cursor-default"
-                        >
-                          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
-                        </button>
-                      ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <SimpleTimeline
-        duration={duration}
-        cues={cues.map((c) => ({ id: String(c.id), start: c.startTime, end: c.endTime }))}
-        dubs={units
-          .filter((u) => u.placedStart !== null && u.placedEnd !== null)
-          .map((u) => ({ key: u.key, cueIds: u.cueIds.map(String), start: u.placedStart!, end: u.placedEnd!, roomEnd: u.srcEnd, long: lookKeys.has(u.key), trimmed: trimmed.has(u.key) }))}
-        pickedCueId={picked}
-        pickedKey={pickedUnit?.key ?? null}
-        currentTime={currentTime}
-        isPlaying={isPlaying}
-        getLiveTime={getLiveTime}
-        sourceLanguage={job.detectedLanguage || job.sourceLanguage || ''}
-        targetLanguage={job.language}
-        onSeek={onSeek}
-        onPick={(id) => pick(id, false)}
-        onMoveDub={onMoveLine}
-        onTrimDub={onTrimLine}
-      />
-    </div>
-  );
-};
-
 /* --------------------------------------------------------------- Download */
 
-const DownloadPage: React.FC<SimpleModeProps & { job: BatchJob; onBack: () => void }> = ({ job, segments, onDownloadWav, onDownloadSrt, renderVideoExport, onNewDub, onBack, targetLanguage }) => {
+const DownloadPage: React.FC<SimpleModeProps & { job: BatchJob; onBack: () => void }> = ({
+  job,
+  segments,
+  onDownloadWav,
+  onDownloadSrt,
+  onDownloadMp3,
+  onDownloadSpeakers,
+  onDownloadLines,
+  onDownloadScriptCsv,
+  renderVideoExport,
+  onNewDub,
+  onBack,
+  targetLanguage,
+  background,
+  onDownloadBackground,
+  onDownloadDubOnly,
+}) => {
+  const withBackground = Boolean(background && !background.muted);
   const [videoOpen, setVideoOpen] = useState(false);
+  /** The extra download being made now (a zip of lines takes a moment). */
+  const [making, setMaking] = useState<string | null>(null);
+  const run = (name: string, go: () => void | Promise<void>) => {
+    if (making) return;
+    setMaking(name);
+    void Promise.resolve()
+      .then(go)
+      .finally(() => setMaking(null));
+  };
+  const more = [
+    onDownloadMp3 && { name: 'mp3', label: 'Audio MP3', note: 'Smaller, to send', go: onDownloadMp3 },
+    onDownloadSpeakers && { name: 'speakers', label: 'Each speaker', note: 'One track per voice (zip)', go: onDownloadSpeakers },
+    onDownloadLines && { name: 'lines', label: 'Every line', note: 'One WAV per line (zip)', go: onDownloadLines },
+    onDownloadScriptCsv && { name: 'csv', label: 'Script', note: 'Original and dub with times (CSV)', go: onDownloadScriptCsv },
+    background && onDownloadBackground && { name: 'me', label: 'Music & effects', note: 'The background alone (WAV)', go: onDownloadBackground },
+    withBackground && onDownloadDubOnly && { name: 'dub-only', label: 'Dub only', note: 'Without the background (WAV)', go: onDownloadDubOnly },
+  ].filter(Boolean) as { name: string; label: string; note: string; go: () => void | Promise<void> }[];
   const length = job.audioBuffer?.duration ?? 0;
   const card = 'bg-slate-900/90 border border-edge rounded-2xl p-5 flex flex-col gap-2';
   const button = (primary: boolean) =>
@@ -909,7 +733,7 @@ const DownloadPage: React.FC<SimpleModeProps & { job: BatchJob; onBack: () => vo
         <div className={card}>
           <Mic className="w-5 h-5 text-slate-300" />
           <div className="text-[14px] font-medium text-slate-100">Audio</div>
-          <div className="text-[12px] text-slate-400 mb-3">The dub on its own (WAV)</div>
+          <div className="text-[12px] text-slate-400 mb-3">{withBackground ? 'The dub with its background (WAV)' : 'The dub on its own (WAV)'}</div>
           <button type="button" onClick={onDownloadWav} className={button(false)}>
             <Download className="w-4 h-4" /> Download
           </button>
@@ -923,6 +747,28 @@ const DownloadPage: React.FC<SimpleModeProps & { job: BatchJob; onBack: () => vo
           </button>
         </div>
       </div>
+      {more.length > 0 && (
+        <div>
+          <div className="text-[12px] text-slate-500 mb-2">More downloads</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {more.map((item) => (
+              <button
+                key={item.name}
+                type="button"
+                onClick={() => run(item.name, item.go)}
+                disabled={Boolean(making)}
+                className="text-left rounded-xl border border-edge bg-slate-900/60 hover:bg-slate-800 disabled:opacity-60 px-3.5 py-2.5 flex items-center gap-2.5 cursor-default"
+              >
+                {making === item.name ? <Loader2 className="w-4 h-4 text-slate-300 animate-spin shrink-0" /> : <Download className="w-4 h-4 text-slate-400 shrink-0" />}
+                <span className="min-w-0">
+                  <span className="block text-[12.5px] font-medium text-slate-100">{item.label}</span>
+                  <span className="block text-[11.5px] text-slate-500 truncate">{item.note}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="flex items-center gap-2">
         <button type="button" onClick={onBack} className="h-9 px-3 rounded-lg text-[12.5px] text-slate-400 hover:text-slate-100 flex items-center gap-1.5 cursor-default">
           <ArrowLeft className="w-3.5 h-3.5" /> Back to Check

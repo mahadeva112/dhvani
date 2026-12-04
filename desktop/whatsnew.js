@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.69',
+    changes: [
+      'Simple mode\'s Check page works more like ElevenLabs Dubbing Studio: S cuts a line at the red line and M joins it back; you can correct the original\'s words and translate just that line again; O plays a line\'s original.',
+      'Keep background (off unless you turn it on): keeps the video\'s own music under the dub, with its volume and mute, and a Music & effects download. It uses ElevenLabs credits and tells you first.',
+      'Also in Simple: dub only part of a video, add another language to the same video, and more downloads (MP3, each speaker, every line, the script as CSV).',
+    ],
+  },
+  {
     version: '1.5.68',
     changes: [
       'The video beside the script (Simple and Pro) plays smoothly again: it no longer shakes while it keeps in time with the sound.',

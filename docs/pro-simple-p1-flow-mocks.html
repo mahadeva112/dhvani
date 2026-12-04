@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dhvani — P1 end to end (every step)</title>
+<style>
+:root{--bg:#0f1115;--panel:#161920;--panel2:#1c2029;--panel3:#232835;--line:#262b36;--text:#e6e8ee;--sub:#9aa1b0;--mute:#666d7c;--accent:#6366f1;--accentSoft:rgba(99,102,241,.14);--warn:#f59e0b;--ok:#22c55e;--wave:#3b4152;--s1:#6366f1;--s2:#14b8a6;--red:#ef4444}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:12.5px/1.45 "Segoe UI","Nirmala UI",system-ui,sans-serif}
+a{color:inherit;text-decoration:none}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 24px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.top h1{font-size:15px;font-weight:600;margin:0 10px 0 0}
+.flow{display:flex;gap:4px;flex-wrap:wrap}
+.flow a{padding:3px 9px;border-radius:7px;border:1px solid var(--line);color:var(--sub);white-space:nowrap}
+.flow a:hover{color:var(--text);border-color:var(--sub)}
+.wrap{max-width:1180px;margin:0 auto;padding:18px 24px 60px;display:flex;flex-direction:column;gap:34px}
+.step{scroll-margin-top:60px}
+.step h2{font-size:15px;margin:0 0 8px;display:flex;align-items:center;gap:8px}
+.step h2 .no{width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+.step h2 small{font-weight:400;color:var(--sub);font-size:12px}
+.app{height:560px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.hdr{display:flex;align-items:center;gap:10px;padding:7px 12px;border-bottom:1px solid var(--line);flex:0 0 auto}
+.logo{font-weight:700;letter-spacing:.5px;color:var(--sub);font-size:11.5px}
+.hdr .t{font-weight:600;white-space:nowrap}
+.pages{display:flex;gap:2px}
+.pages span{padding:3px 10px;border-radius:6px;color:var(--sub);white-space:nowrap}
+.pages span.on{color:var(--text);background:var(--panel2);box-shadow:0 0 0 1px var(--line)}
+.pages span.off{color:var(--mute);opacity:.5}
+.ic{width:24px;height:24px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--sub);font-size:13px}
+.ic.on{background:var(--accentSoft);color:var(--text)}
+.main{padding:4px 12px;border-radius:7px;background:var(--accent);color:#fff;font-weight:600;white-space:nowrap;display:inline-block}
+.btn{padding:3px 10px;border-radius:7px;border:1px solid var(--line);white-space:nowrap;display:inline-block;background:var(--panel)}
+.btn.on{border-color:var(--accent);background:var(--accentSoft)}
+.sel{padding:3px 8px;border-radius:7px;border:1px solid var(--line);background:var(--panel2);white-space:nowrap;display:inline-flex;gap:6px;align-items:center}
+.sel .k{color:var(--mute);font-size:11px}
+.vid{background:#000;border-radius:8px;position:relative;display:flex;align-items:flex-end;justify-content:center;color:#fff;overflow:hidden}
+.vid .ph{position:absolute;inset:0;background:linear-gradient(160deg,#2b3040,#11131a)}
+.vid .cap{position:relative;margin-bottom:7%;font-weight:600;font-size:12px;text-shadow:0 1px 3px #000;padding:0 10px;text-align:center}
+.mini{color:var(--mute);font-size:11px}
+.lab{color:var(--sub);font-size:11px;margin-bottom:3px}
+.wtag{color:var(--warn);font-size:11px}
+.oktag{color:var(--ok);font-size:11px}
+.card{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--panel2);min-width:0}
+.card.pick{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.who{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--sub);margin-bottom:3px}
+.dot{width:8px;height:8px;border-radius:50%;flex:0 0 8px}
+.tl{border-top:1px solid var(--line);display:flex;flex-direction:column;flex:0 0 auto}
+.trk{display:flex;align-items:center;height:24px;border-bottom:1px solid var(--line)}
+.trk .h{width:120px;flex:0 0 120px;padding:0 8px;font-size:11px;color:var(--sub);display:flex;align-items:center;gap:5px;border-right:1px solid var(--line);height:100%}
+.trk .h .cog{margin-left:auto;color:var(--mute)}
+.trk .b{flex:1;position:relative;height:100%}
+.clip{position:absolute;top:4px;bottom:4px;border-radius:4px;background:var(--wave);font-size:10px;color:var(--text);padding:0 4px;overflow:hidden;white-space:nowrap}
+.clip.s1{background:color-mix(in srgb,var(--s1) 55%,transparent)}
+.clip.s2{background:color-mix(in srgb,var(--s2) 55%,transparent)}
+.clip.w{background:var(--warn);color:#000}
+.clip.pk{outline:2px solid var(--text)}
+.clip.cap{background:#3a3f55}
+.clip.txt{background:#7c3aed;opacity:.8}
+.clip.v{background:#334155}
+.phl{position:absolute;top:0;bottom:0;width:2px;background:var(--red);left:38%}
+.ruler{height:18px;display:flex;align-items:center;font-size:10px;color:var(--mute);padding-left:128px;gap:70px;border-bottom:1px solid var(--line)}
+.side{border-left:1px solid var(--line);padding:9px 11px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.tog{display:flex;align-items:center;gap:6px}
+.sw{width:24px;height:14px;border-radius:7px;background:var(--accent);position:relative;flex:0 0 24px}
+.sw::after{content:"";position:absolute;right:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#fff}
+.sw.off{background:var(--line)} .sw.off::after{left:2px;right:auto}
+.seg{display:inline-flex;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:2px}
+.seg span{padding:2px 9px;border-radius:5px;color:var(--sub);white-space:nowrap}
+.seg span.on{background:var(--panel);color:var(--text);box-shadow:0 0 0 1px var(--line)}
+.cue{display:grid;grid-template-columns:40px 1fr 1fr 70px;gap:10px;padding:6px 12px;border-bottom:1px solid var(--line);align-items:start}
+.cue .tm{color:var(--mute);font-size:10.5px;padding-top:1px}
+.cue .en{color:var(--sub)}
+.cue.pick{background:var(--accentSoft)}
+.cue.head{color:var(--mute);font-size:10.5px;padding:5px 12px}
+.overlay{position:absolute;inset:0;background:rgba(5,6,10,.62);display:flex;align-items:center;justify-content:center}
+.win{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.5);display:flex;flex-direction:column;overflow:hidden}
+.win .wh{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);font-weight:600}
+.win .wh .x{margin-left:auto;color:var(--mute);font-weight:400}
+.notes{margin-top:8px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-family:"Nirmala UI","Segoe UI",sans-serif;display:grid;grid-template-columns:1fr 1fr;gap:4px 24px}
+.notes p{margin:0}
+.notes .h{color:var(--sub);font-weight:600}
+.notes ul{margin:0;padding-left:18px;color:var(--sub)}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.prog{display:flex;align-items:center;gap:10px;padding:6px 0}
+.prog .st{width:18px;text-align:center}
+.drop{border:1.5px dashed var(--line);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--sub)}
+.big{font-size:14px;color:var(--text);font-weight:500}
+.pcard{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--panel2);display:flex;flex-direction:column;gap:6px}
+.pcard.rec{border-color:var(--accent)}
+.k2{border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:10.5px;color:var(--mute)}
+.wave{display:flex;align-items:center;gap:1px;height:46px}
+.wave i{flex:1;background:var(--s1);opacity:.7;border-radius:1px}
+.word{display:inline-block;padding:1px 5px;border-radius:4px;margin:1px}
+.word.pk{background:var(--accentSoft);outline:1px solid var(--accent)}
+.list{display:flex;flex-direction:column;gap:1px}
+.list span{padding:5px 9px;border-radius:6px;color:var(--sub)}
+.list span.on{background:var(--accentSoft);color:var(--text)}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>P1 · every step, end to end</h1>
+  <div class="flow">
+    <a href="#s1">1 Upload</a><a href="#s2">2 Source &amp; voice</a><a href="#s3">3 Script choice</a><a href="#s4">4 Review</a><a href="#s5">5 Dub &amp; sync</a><a href="#s6">6 Dub</a><a href="#s7">7 Takes</a><a href="#s8">8 Video edit</a><a href="#s9">9 Export</a><a href="#s10">10 Settings</a><a href="#s11">11 Ctrl K</a>
+  </div>
+</div>
+
+<div class="wrap">
+
+<!-- ================= 1 Upload ================= -->
+<section class="step" id="s1">
+  <h2><span class="no">1</span> Upload <small>Source &amp; voice, empty project</small></h2>
+  <div class="app">
+    <div class="hdr">
+      <span class="logo">DHVANI</span>
+      <div class="pages"><span class="on">Source &amp; voice</span><span class="off">Review</span><span class="off">Dub</span></div>
+      <span style="flex:1"></span>
+      <span class="ic" title="Projects">▤</span><span class="ic" title="Find anything (Ctrl K)">⌕</span><span class="ic" title="Settings">⚙</span>
+    </div>
+    <div style="flex:1;padding:22px 60px;display:flex;flex-direction:column;gap:14px">
+      <div class="drop" style="height:250px">
+        <div style="font-size:26px">⇪</div>
+        <div class="big">Drop a video or audio file</div>
+        <div>or <span style="color:var(--text);text-decoration:underline">choose a file</span> · <span style="color:var(--text);text-decoration:underline">paste a link</span></div>
+        <div class="mini">MP4, MOV, MKV, WAV, MP3 · big videos can be made smaller first</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span class="sel"><span class="k">Spoken in</span>Auto detect ▾</span>
+        <span>→</span>
+        <span class="sel"><span class="k">Dub into</span>Hindi ▾</span>
+        <span class="sel"><span class="k">Speakers</span>One person ▾</span>
+        <span class="sel"><span class="k">Voice</span>Speaker's own ▾</span>
+        <span style="flex:1"></span>
+        <span class="mini">Saved for next time</span>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div><p class="h">যা আছে</p><ul><li>ওপরে drop জায়গা, নিচে এক সারি setup — আজকের upload-first পাতার মতো</li><li>Review আর Dub ধূসর, ফাইল না দিলে খোলে না</li></ul></div>
+    <div><p class="h">আজকের কোন জিনিস</p><ul><li>Add video window (বড় ভিডিও ছোট করা) — ফাইল দিলেই আসে</li><li>Projects (▤), Tools আর সব খোঁজা (⌕), Settings (⚙)</li></ul></div>
+  </div>
+</section>
+
+<!-- ================= 2 Source & voice ================= -->
+<section class="step" id="s2">
+  <h2><span class="no">2</span> Source &amp; voice <small>file in, transcribe, speakers get voices</small></h2>
+  <div class="app">
+    <div class="hdr">
+      <span class="logo">DHVANI</span><span class="t">Talk on attention</span>
+      <div class="pages"><span class="on">Source &amp; voice</span><span>Review</span><span class="off">Dub</span></div>
+      <span style="flex:1"></span>
+      <span class="ic">▤</span><span class="ic">⌕</span><span class="ic">⚙</span>
+    </div>
+    <div style="flex:1;display:grid;grid-template-columns:1fr 300px;min-height:0">
+      <div style="padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0">
+        <div class="card" style="display:flex;align-items:center;gap:12px;padding:10px 12px">
+          <div style="font-size:18px">🎞</div>
+          <div style="flex:1"><div>talk-on-attention.mp4</div><div class="mini">4:52 · 1080p · 182 MB · English (detected)</div></div>
+          <span class="oktag">✓ Transcribed · 48 lines</span>
+          <span class="btn">Transcribe again</span>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span class="sel"><span class="k">Spoken in</span>English ▾</span><span>→</span>
+          <span class="sel"><span class="k">Dub into</span>Hindi ▾</span>
+          <span class="sel"><span class="k">Speakers</span>2 people ▾</span>
+        </div>
+        <div class="lab" style="margin-top:4px">Speakers — each becomes a track on the Dub page</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div class="card pick" style="padding:10px">
+            <div class="who"><span class="dot" style="background:var(--s1)"></span><b style="color:var(--text)">Speaker 1</b><span style="margin-left:auto">41 lines · 3:58</span></div>
+            <div class="mini" style="margin:4px 0">▶ "Today we will talk about how the mind works."</div>
+            <div style="display:flex;gap:6px;align-items:center"><span class="sel"><span class="k">Voice</span>Speaker's own ▾</span><span class="btn">▶ Hear on this line</span></div>
+          </div>
+          <div class="card" style="padding:10px">
+            <div class="who"><span class="dot" style="background:var(--s2)"></span><b style="color:var(--text)">Speaker 2</b><span style="margin-left:auto">7 lines · 0:31</span></div>
+            <div class="mini" style="margin:4px 0">▶ "Is that the real change?"</div>
+            <div style="display:flex;gap:6px;align-items:center"><span class="sel"><span class="k">Voice</span>Arjun ▾</span><span class="btn">Man or woman?</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="side">
+        <div class="vid" style="aspect-ratio:16/9"><div class="ph"></div></div>
+        <div class="mini">0:00 / 4:52</div>
+        <div class="lab" style="margin-top:6px">Voice ▾ opens a short list</div>
+        <div class="card" style="padding:6px 8px;display:flex;flex-direction:column;gap:3px">
+          <span>● Speaker's own (clone)</span><span class="mini">Arjun · calm male</span><span class="mini">Meera · warm female</span><span class="mini">More voices…</span>
+        </div>
+      </div>
+    </div>
+    <div style="border-top:1px solid var(--line);padding:8px 12px;display:flex;align-items:center;gap:8px">
+      <span class="mini">Next: choose how the Hindi script is made</span><span style="flex:1"></span><span class="main">Script →</span>
+    </div>
+  </div>
+  <div class="notes">
+    <div><p class="h">যা আছে</p><ul><li>ফাইলের সারিতেই Transcribe (আজকের Mock E)</li><li>প্রতিটা speaker এক card — এরাই Dub পাতায় track হবে</li><li>Voice ▾ ছোট তালিকা, "More voices…" পুরো library</li></ul></div>
+    <div><p class="h">আজকের কোন জিনিস</p><ul><li>Cast card, Hear speaker, "Man or woman?" (শুধু পরামর্শ)</li><li>Voice library, own-voice clone</li><li>Transcription মডেল (Scribe v2/v3) → ⚙ Settings</li></ul></div>
+  </div>
+</section>
+
+<!-- ================= 3 Script choice ================= -->
+<section class="step" id="s3">
+  <h2><span class="no">3</span> Script choice <small>after transcription — nothing is translated until you press</small></h2>
+  <div class="app">
+    <div class="hdr">
+      <span class="logo">DHVANI</span><span class="t">Talk on attention</span>
+      <div class="pages"><span>Source &amp; voice</span><span class="on">Review</span><span class="off">Dub</span></div>
+      <span style="flex:1"></span><span class="ic">▤</span><span class="ic">⌕</span><span class="ic">⚙</span>
+    </div>
+    <div style="flex:1;padding:22px 40px;display:flex;flex-direction:column;gap:14px">
+      <div><div class="big">How should the Hindi script be made?</div><div class="mini">48 English lines are ready. Pick one.</div></div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
+        <div class="pcard rec">
+          <b>Translate with Dhvani</b>
+          <div class="mini">Spoken Hindi, sentence first, cut at the speaker's pauses</div>
+          <div class="seg" style="width:max-content"><span class="on">Natural</span><span>Full</span><span>Fast</span></div>
+          <div class="mini">Style: Your prompt "Sadhguru talks" ▾</div>
+          <div style="margin-top:auto"><span class="main">Translate</span></div>
+        </div>
+        <div class="pcard">
+          <b>ElevenLabs' translation</b>
+          <div class="mini">Up to about 15,000 credits · 412,000 left</div>
+          <div class="mini">Sends the audio to ElevenLabs Dubbing; you confirm first</div>
+          <div style="margin-top:auto;display:flex;gap:6px"><span class="btn">Use theirs</span><span class="btn">Compare with Dhvani's</span></div>
+        </div>
+        <div class="pcard">
+          <b>I have the script</b>
+          <div class="mini">Paste or drop a file; your line breaks are kept and matched to the cues</div>
+          <div class="mini">Never translated or rewritten</div>
+          <div style="margin-top:auto"><span class="btn">Paste script</span></div>
+        </div>
+      </div>
+      <div class="mini">Or open the English lines first: <span style="color:var(--text);text-decoration:underline">Review English</span> (edit, split, merge, export transcript)</div>
+    </div>
+  </div>
+  <div class="notes">
+    <div><p class="h">যা আছে</p><ul><li>তিনটে card পাশাপাশি — বোতাম না চাপলে কিছুই অনুবাদ হয় না</li><li>ElevenLabs card-এ খরচ আগে দেখায়, তারপর নিশ্চিত করা</li></ul></div>
+    <div><p class="h">আজকের কোন জিনিস</p><ul><li>Translate card (Natural / Full / Fast), Translation style ও Your prompts</li><li>ElevenLabs' translation + Compare window</li><li>Paste script, Update script, transcript Export/Edit segments</li></ul></div>
+  </div>
+</section>
+
+<!-- ================= 4 Review ================= -->
+<section class="step" id="s4">
+  <h2><span class="no">4</span> Review <small>full script, English | Hindi, fit marks only where needed</small></h2>
+  <div class="app">
+    <div class="hdr">
+      <span class="logo">DHVANI</span><span class="t">Talk on attention</span>
+      <div class="pages"><span>Source &amp; voice</span><span class="on">Review</span><span class="off">Dub</span></div>
+      <span style="flex:1"></span>
+      <span class="ic" title="Find">⌕</span><span class="ic" title="Show">◐</span><span class="ic on" title="Speakers">◎</span><span class="ic" title="Tags">#</span><span class="ic" title="Grammar">✓</span><span class="ic" title="Cut at pauses">‖</span><span class="ic" title="More">⋯</span><span class="ic" title="Keys">?</span>
+      <span class="ic" title="Dub settings">⚙</span><span class="main">Dub &amp; sync</span>
+    </div>
+    <div style="flex:1;display:grid;grid-template-columns:1fr 290px;min-height:0">
+      <div style="overflow:hidden">
+        <div class="cue head"><span></span><span>English</span><span>Hindi</span><span>Fit</span></div>
+        <div class="cue"><span class="tm">0:08</span><span class="en">Today we will talk about how the mind works.</span><span>आज हम बात करेंगे कि मन कैसे काम करता है।</span><span></span></div>
+        <div class="cue pick"><span class="tm">0:14</span><span class="en">When you see something fully, it changes.</span><span>जब आप किसी चीज़ को पूरी तरह से देखते हैं, तो वो बदल जाती है।<div style="display:flex;gap:4px;margin-top:5px"><span class="btn">− Shorter</span><span class="btn">= Same</span><span class="btn">+ Longer</span><span class="btn">⇄ Re-translate</span></div></span><span class="wtag">0.6 s long</span></div>
+        <div class="cue"><span class="tm">0:19</span><span class="en"><span class="dot" style="display:inline-block;background:var(--s2);margin-right:4px"></span>Is that the real change?</span><span>क्या यही असली बदलाव है?</span><span></span></div>
+        <div class="cue"><span class="tm">0:22</span><span class="en">Paying attention is not an effort. ‖ It is just being.</span><span>ध्यान देना कोई काम नहीं है। ‖ यह बस होना है।</span><span></span></div>
+        <div class="cue"><span class="tm">0:28</span><span class="en">And when this happens, everything settles by itself.</span><span>और जब यह होता है, सब कुछ अपने आप ठीक हो जाता है।</span><span class="wtag">0.4 s long</span></div>
+        <div class="cue"><span class="tm">0:33</span><span class="en">So let us begin.</span><span>तो चलिए शुरू करते हैं।</span><span></span></div>
+      </div>
+      <div class="side">
+        <div class="vid" style="aspect-ratio:16/9"><div class="ph"></div><div class="cap" style="font-size:10px">When you see something fully…</div></div>
+        <div class="mini">0:14 / 4:52 · ▶ Original | Dub estimate</div>
+        <div class="lab" style="margin-top:4px">◎ Speakers (one panel at a time)</div>
+        <div class="card" style="display:flex;flex-direction:column;gap:4px">
+          <div class="who"><span class="dot" style="background:var(--s1)"></span>Speaker 1 · 41 lines</div>
+          <div class="who"><span class="dot" style="background:var(--s2)"></span>Speaker 2 · 7 lines</div>
+          <div class="mini">Pick lines, then press a speaker to move them</div>
+        </div>
+      </div>
+    </div>
+    <div class="tl">
+      <div class="trk" style="border:0"><div class="h">Original ▾</div><div class="b"><span class="clip" style="left:2%;width:20%"></span><span class="clip" style="left:24%;width:26%"></span><span class="clip" style="left:52%;width:12%"></span><span class="clip" style="left:66%;width:20%"></span><span class="phl"></span></div></div>
+    </div>
+  </div>
+  <div class="notes">
+    <div><p class="h">যা আছে</p><ul><li>এক সারি icon toolbar, নাম hover-এ</li><li>ডানে ভিডিও, তার নিচে একটাই প্যানেল (Speakers / Tags / Grammar / Find)</li><li>fit দাগ শুধু লম্বা লাইনে; বাছা লাইনে Shorter / Same / Longer</li></ul></div>
+    <div><p class="h">আজকের কোন জিনিস</p><ul><li>Cues / Script (Paragraph) / QA → ◐ Show মেনুতে</li><li>Spread, Spread all, Cut at pauses, Mark pauses → ‖ আর ⋯</li><li>Tags, Grammar check, Find &amp; replace, phonetic টাইপ, Ctrl+Enter/M/B</li><li>⚙ = আজকের Dub settings card (বাঁয়ে, Dub &amp; sync-এর পাশে)</li></ul></div>
+  </div>
+</section>
+
+<!-- ================= 5 Dub & sync progress ================= -->
+<section class="step" id="s5">
+  <h2><span class="no">5</span> Dub &amp; sync <small>progress only while it runs</small></h2>
+  <div class="app">
+    <div class="hdr">
+      <span class="logo">DHVANI</span><span class="t">Talk on attention</span>
+      <div class="pages"><span>Source &amp; voice</span><span>Review</span><span class="on">Dub</span></div>
+      <span style="flex:1"></span><span class="ic">▤</span><span class="ic">⌕</span><span class="ic">⚙</span>
+    </div>
+    <div style="flex:1;display:flex;align-items:center;justify-content:center">
+      <div style="width:440px;display:flex;flex-direction:column;gap:6px">
+        <div class="big">Making the Hindi dub</div>
+        <div class="mini" style="margin-bottom:6px">About 3 minutes left · you can close the app, it carries on</div>
+        <div class="prog"><span class="st oktag">✓</span><span style="flex:1">Voicing 48 lines</span><span class="mini">48 / 48</span></div>
+        <div class="prog"><span class="st" style="color:var(--accent)">●</span><span style="flex:1">Placing them on the original's timing</span><span class="mini">31 / 48</span></div>
+        <div class="bar"><i style="width:64%"></i></div>
+        <div class="prog"><span class="st mini">○</span><span style="flex:1;color:var(--sub)">Mixing with music</span></div>
+        <div class="prog"><span class="st mini">○</span><span style="flex:1;color:var(--sub)">Checking every line fits</span></div>
+        <div style="margin-top:10px"><span class="btn">Stop</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div><p class="h">যা আছে</p><ul><li>চলার সময় শুধু অগ্রগতি — আর কিছু নয়</li></ul></div>
+    <div><p class="h">আজকের কোন জিনিস</p><ul><li>Sync progress page, Chunk sync, Close up chunks, Stop / resume</li></ul></div>
+  </div>
+</section>
+
+<!-- ================= 6 Dub (P1) ================= -->
+<section class="step" id="s6">
+  <h2><span class="no">6</span> Dub <small>P1 — speaker cards, picture, a track per speaker, picked-clip panel</small></h2>
+  <div class="app">
+    <div class="hdr">
+      <span class="logo">DHVANI</span><span class="t">Talk on attention</span>
+      <div class="pages"><span>Source &amp; voice</span><span>Review</span><span class="on">Dub</span></div>
+      <span style="flex:1"></span>
+      <span class="oktag">46 fit</span><span class="wtag">· 2 long</span>
+      <span class="ic">⌕</span><span class="ic">⚙</span>
+      <span class="btn">Video edit</span><span class="btn">Sync again</span><span class="main">Export</span>
+    </div>
+    <div style="flex:1;display:grid;grid-template-columns:1fr 230px;min-height:0">
+      <div style="padding:8px;display:flex;flex-direction:column;gap:8px;min-width:0">
+        <div style="display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:6px">
+          <div class="card"><div class="who"><span class="dot" style="background:var(--s1)"></span>Speaker 1 · 0:08</div><div class="mini">Today we will talk about how the mind works.</div><div>आज हम बात करेंगे कि मन कैसे काम करता है।</div></div>
+          <div class="card pick"><div class="who"><span class="dot" style="background:var(--s1)"></span>Speaker 1 · 0:14 <span class="wtag" style="margin-left:auto">0.6 s long</span></div><div class="mini">When you see something fully, it changes.</div><div>जब आप किसी चीज़ को पूरी तरह से देखते हैं, तो वो बदल जाती है।</div></div>
+          <div class="card"><div class="who"><span class="dot" style="background:var(--s2)"></span>Speaker 2 · 0:19</div><div class="mini">Is that the real change?</div><div>क्या यही असली बदलाव है?</div></div>
+        </div>
+        <div class="vid" style="flex:1;min-height:0"><div class="ph"></div><div class="cap">जब आप किसी चीज़ को पूरी तरह से देखते हैं…</div></div>
+        <div style="display:flex;align-items:center;gap:10px"><span>⏮ ▶ ⏭</span><span class="mini">0:14.20 / 4:52</span><span style="flex:1"></span><span class="mini">Hear</span><div class="seg"><span class="on">Dub</span><span>Original</span><span>Both</span></div></div>
+      </div>
+      <div class="side">
+        <div class="lab">Picked clip · 0:14 · Speaker 1</div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap"><span class="btn">− Shorter</span><span class="btn">↻ Redo</span><span class="btn">🔒 Lock</span></div>
+        <div class="lab" style="margin-top:4px">Takes <span class="mini">(T opens all)</span></div>
+        <div class="card" style="display:flex;flex-direction:column;gap:3px"><span>● Take 3 · 3.8 s · used</span><span class="mini">○ Take 2 · 4.1 s</span><span class="mini">○ Take 1 · 4.4 s</span></div>
+        <div class="tog" style="margin-top:4px"><span class="sw"></span><span>Same as speaker</span></div>
+        <div class="mini">Off = own voice, expression and pace for this clip only.</div>
+        <div class="lab" style="margin-top:4px">Edit</div>
+        <div class="mini">Drag middle = move · edges = trim · S = split between words · Alt-drag = copy</div>
+      </div>
+    </div>
+    <div class="tl">
+      <div class="ruler"><span>0:05</span><span>0:10</span><span>0:15</span><span>0:20</span><span>0:25</span><span>0:30</span></div>
+      <div class="trk"><div class="h">Original<span class="cog">◐</span></div><div class="b"><span class="clip" style="left:2%;width:20%"></span><span class="clip" style="left:24%;width:26%"></span><span class="clip" style="left:52%;width:12%"></span><span class="clip" style="left:66%;width:20%"></span><span class="phl"></span></div></div>
+      <div class="trk"><div class="h"><span class="dot" style="background:var(--s1)"></span>Speaker 1<span class="cog">⚙</span></div><div class="b"><span class="clip s1" style="left:2%;width:20%">आज हम बात…</span><span class="clip w pk" style="left:24%;width:30%">जब आप किसी…</span><span class="clip s1" style="left:66%;width:21%">ध्यान देना…</span><span class="phl"></span></div></div>
+      <div class="trk"><div class="h"><span class="dot" style="background:var(--s2)"></span>Speaker 2<span class="cog">⚙</span></div><div class="b"><span class="clip s2" style="left:55%;width:10%">क्या यही…</span><span class="phl"></span></div></div>
+      <div class="trk" style="border:0"><div class="h" style="color:var(--mute)">+ Add track</div><div class="b"></div></div>
+    </div>
+  </div>
+  <div class="notes">
+    <div><p class="h">যা আছে</p><ul><li>ওপরে আশেপাশের ৩টে লাইনের card (English + Hindi), মাঝে ছবি, নিচে speaker-প্রতি track</li><li>track-এর ⚙ = ওই speaker-এর voice, expression, speed</li><li>ডানে শুধু বাছা clip-এর কাজ; header-এ "46 fit · 2 long"</li></ul></div>
+    <div><p class="h">আজকের কোন জিনিস</p><ul><li>Edit timing: move, trim/roll, split (S), Alt-copy, snap, fades, track height</li><li>Lane views Wave | Blocks | Bars → Original-এর ◐</li><li>Add Track (বাইরের audio), Sync again (সব take রাখে), fit strip → রঙ</li><li>Review video player → মাঝের ছবি (↗ দিয়ে আলাদা জানলা থাকবে)</li></ul></div>
+  </div>
+</section>
+
+<!-- ================= 7 Takes ================= -->
+<section class="step" id="s7">
+  <h2><span class="no">7</span> Takes <small>T on a clip — words, wave, retake</small></h2>
+  <div class="app">
+    <div class="hdr" style="opacity:.4">
+      <span class="logo">DHVANI</span><span class="t">Talk on attention</span>
+      <div class="pages"><span>Source &amp; voice</span><span>Review</span><span class="on">Dub</span></div><span style="flex:1"></span><span class="main">Export</span>
+    </div>
+    <div style="flex:1;opacity:.25;background:var(--panel2)"></div>
+    <div class="overlay">
+      <div class="win" style="width:720px">
+        <div class="wh">Takes · 0:14 · Speaker 1 <span class="x">✕</span></div>
+        <div style="padding:12px;display:flex;flex-direction:column;gap:10px">
+          <div class="mini">When you see something fully, it changes.</div>
+          <div style="font-size:14px"><span class="word">जब</span><span class="word">आप</span><span class="word">किसी</span><span class="word">चीज़</span><span class="word">को</span><span class="word pk">पूरी तरह से</span><span class="word">देखते</span><span class="word">हैं,</span><span class="word">तो</span><span class="word">वो</span><span class="word">बदल</span><span class="word">जाती</span><span class="word">है।</span></div>
+          <div class="wave"><i style="height:30%"></i><i style="height:60%"></i><i style="height:80%"></i><i style="height:40%"></i><i style="height:70%"></i><i style="height:90%"></i><i style="height:50%"></i><i style="height:30%"></i><i style="height:65%"></i><i style="height:85%"></i><i style="height:45%"></i><i style="height:25%"></i><i style="height:60%"></i><i style="height:75%"></i><i style="height:35%"></i><i style="height:55%"></i><i style="height:80%"></i><i style="height:40%"></i><i style="height:20%"></i><i style="height:50%"></i></div>
+          <div style="display:flex;gap:6px;align-items:center"><span class="mini">Picked words:</span><span class="btn">Say instead…</span><span class="btn">Redo these words</span><span style="flex:1"></span><span class="sel"><span class="k">Expression</span>Natural ▾</span><span class="sel"><span class="k">Voice</span>Line by line ▾</span></div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+            <div class="card pick"><b>Take 3</b> <span class="mini">3.8 s · used</span><div class="mini">▶ fits</div></div>
+            <div class="card"><b>Take 2</b> <span class="mini">4.1 s</span><div class="mini">▶ 0.3 s long</div></div>
+            <div class="card"><b>Take 1</b> <span class="mini">4.4 s</span><div class="mini">▶ 0.6 s long</div></div>
+          </div>
+          <div style="display:flex;gap:6px"><span class="btn">+ New take</span><span class="btn">Retake all · skips locked</span><span style="flex:1"></span><span class="main">Use Take 3</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div><p class="h">যা আছে</p><ul><li>শব্দ আর wave একসঙ্গে; শব্দ বাছলে "Say instead"</li><li>সব take পাশাপাশি, কোনটা fit তা লেখা</li></ul></div>
+    <div><p class="h">আজকের কোন জিনিস</p><ul><li>Retake window (resize যে কোনো কোণ), Word retake Mock B, typed [tags]</li><li>Line by line | Continuous, Retake all, Copy has its own take</li></ul></div>
+  </div>
+</section>
+
+<!-- ================= 8 Video edit ================= -->
+<section class="step" id="s8">
+  <h2><span class="no">8</span> Video edit <small>same track language as Dub: library left, picture, inspector right</small></h2>
+  <div class="app">
+    <div class="hdr">
+      <span class="logo">DHVANI</span><span class="t">Talk on attention · Video edit</span>
+      <span style="flex:1"></span><span class="ic">⌕</span><span class="btn">← Back to Dub</span><span class="main">Export</span>
+    </div>
+    <div style="flex:1;display:grid;grid-template-columns:96px 190px 1fr 210px;min-height:0">
+      <div class="list" style="border-right:1px solid var(--line);padding:6px"><span>Media</span><span class="on">Captions</span><span>Text</span><span>Titles</span><span>Motion</span><span>Transitions</span><span>Looks</span></div>
+      <div style="border-right:1px solid var(--line);padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start">
+        <div class="card" style="height:52px;display:flex;align-items:center;justify-content:center;font-weight:700">Aa</div>
+        <div class="card pick" style="height:52px;display:flex;align-items:center;justify-content:center;font-weight:700;color:#fde047">Aa</div>
+        <div class="card" style="height:52px;display:flex;align-items:center;justify-content:center;background:#000;font-weight:700">Aa</div>
+        <div class="card" style="height:52px;display:flex;align-items:center;justify-content:center;font-weight:900;font-style:italic">Aa</div>
+        <div class="mini" style="grid-column:span 2">Drag a look onto captions, or click to use it</div>
+      </div>
+      <div style="padding:8px;display:flex;flex-direction:column;gap:6px;min-width:0">
+        <div class="vid" style="flex:1"><div class="ph"></div><div class="cap" style="color:#fde047;font-size:14px">जब आप किसी चीज़ को पूरी तरह से देखते हैं…</div></div>
+        <div class="mini" style="text-align:center">⏮ ▶ ⏭ · 0:14.20</div>
+      </div>
+      <div class="side" style="border-left:1px solid var(--line)">
+        <div class="seg" style="width:max-content"><span class="on">Caption</span><span>Words</span></div>
+        <div class="lab">Look</div><div class="mini">Yellow bold · bottom</div>
+        <div class="lab">Size ◆</div><div class="bar"><i style="width:55%"></i></div>
+        <div class="lab">Animation</div><div class="mini">In: Pop · Out: Fade</div>
+        <div class="lab">Highlight word</div><div class="mini">Off ▾</div>
+      </div>
+    </div>
+    <div class="tl">
+      <div class="ruler"><span>0:05</span><span>0:10</span><span>0:15</span><span>0:20</span><span>0:25</span><span>0:30</span></div>
+      <div class="trk"><div class="h">T1 Titles</div><div class="b"><span class="clip txt" style="left:2%;width:14%">Lower third</span><span class="phl"></span></div></div>
+      <div class="trk"><div class="h">Captions</div><div class="b"><span class="clip cap" style="left:2%;width:20%">आज हम…</span><span class="clip cap pk" style="left:24%;width:30%">जब आप…</span><span class="clip cap" style="left:55%;width:10%">क्या…</span><span class="phl"></span></div></div>
+      <div class="trk"><div class="h">V1 Video</div><div class="b"><span class="clip v" style="left:0;width:100%">talk-on-attention.mp4</span><span class="phl"></span></div></div>
+      <div class="trk" style="border:0"><div class="h">Dub (all speakers)</div><div class="b"><span class="clip s1" style="left:2%;width:20%"></span><span class="clip s1" style="left:24%;width:30%"></span><span class="clip s2" style="left:55%;width:10%"></span><span class="clip s1" style="left:66%;width:21%"></span><span class="phl"></span></div></div>
+    </div>
+  </div>
+  <div class="notes">
+    <div><p class="h">যা আছে</p><ul><li>বাঁয়ে Library (kind তালিকা + জিনিস), মাঝে ছবি, ডানে Inspector — যা বাছবেন তার tab</li><li>Dub পাতার মতো একই track-এর ভাষা</li></ul></div>
+    <div><p class="h">আজকের কোন জিনিস</p><ul><li>Captions + styles, Text, Titles, Lower thirds, Motion (156), Behind person, Transitions, Looks</li><li>Keyframes ◆, V2..Vn, blade, slip/roll, speed/freeze, Source viewer</li><li>Media bin, Frame dropdown — সবই Library-তে</li></ul></div>
+  </div>
+</section>
+
+<!-- ================= 9 Export ================= -->
+<section class="step" id="s9">
+  <h2><span class="no">9</span> Export <small>one window for every format</small></h2>
+  <div class="app">
+    <div class="hdr" style="opacity:.4"><span class="logo">DHVANI</span><span class="t">Talk on attention</span><span style="flex:1"></span><span class="main">Export</span></div>
+    <div style="flex:1;opacity:.25;background:var(--panel2)"></div>
+    <div class="overlay">
+      <div class="win" style="width:780px">
+        <div class="wh">Export · Hindi dub <span class="x">✕</span></div>
+        <div style="padding:14px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+          <div class="pcard rec"><b>Video · MP4</b><div class="mini">Picture + Hindi dub</div><div class="tog"><span class="sw"></span>Captions on the video</div><div class="tog"><span class="sw"></span>Titles and text</div><div class="mini">1080p · same as source ▾</div><div style="margin-top:auto"><span class="main">Export MP4</span></div></div>
+          <div class="pcard"><b>Audio</b><div class="seg" style="width:max-content"><span class="on">Dub + music</span><span>Dub only</span></div><div class="mini">or Dub + tracks</div><div class="mini">WAV 48 kHz ▾</div><div style="margin-top:auto"><span class="btn">Export audio</span></div></div>
+          <div class="pcard"><b>Subtitles · SRT</b><div class="mini">Hindi only, timed to the dub</div><div style="margin-top:auto"><span class="btn">Export SRT</span></div></div>
+          <div class="pcard"><b>DaVinci Resolve</b><div class="mini">Timeline + WAV + SRT; Studio or Free</div><div style="margin-top:auto"><span class="btn">Open export…</span></div></div>
+          <div class="pcard"><b>Project file</b><div class="seg" style="width:max-content"><span class="on">Whole</span><span>Light</span></div><div class="mini">Whole keeps the source and video</div><div style="margin-top:auto"><span class="btn">Save .dhvani</span></div></div>
+          <div class="pcard"><b>Transcript</b><div class="mini">English or Hindi lines as text / script</div><div style="margin-top:auto"><span class="btn">Export text</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div><p class="h">যা আছে</p><ul><li>ছটা card, প্রতিটায় এক বোতাম; প্রথমটা MP4</li></ul></div>
+    <div><p class="h">আজকের কোন জিনিস</p><ul><li>Video export window, WAV (Dub + tracks), SRT export, DaVinci window (Mock B), .dhvani Whole/Light, transcript export</li></ul></div>
+  </div>
+</section>
+
+<!-- ================= 10 Settings ================= -->
+<section class="step" id="s10">
+  <h2><span class="no">10</span> Settings <small>one window: presets on top, every slider under Fine-tune</small></h2>
+  <div class="app">
+    <div class="hdr" style="opacity:.4"><span class="logo">DHVANI</span><span style="flex:1"></span><span class="ic">⚙</span></div>
+    <div style="flex:1;opacity:.25;background:var(--panel2)"></div>
+    <div class="overlay">
+      <div class="win" style="width:820px;height:440px">
+        <div class="wh">Settings <span class="x">✕</span></div>
+        <div style="flex:1;display:grid;grid-template-columns:170px 1fr;min-height:0">
+          <div class="list" style="border-right:1px solid var(--line);padding:8px"><span>Voice</span><span class="on">Sync</span><span>Pauses</span><span>Translation</span><span>Sound</span><span>Connections (API)</span><span>App</span></div>
+          <div style="padding:14px;display:flex;flex-direction:column;gap:12px;overflow:hidden">
+            <div><div class="lab">How tightly the dub follows the original</div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+                <div class="pcard"><b>Tight</b><div class="mini">Short gaps, faster reads allowed</div></div>
+                <div class="pcard rec"><b>Natural</b><div class="mini">Today's default</div></div>
+                <div class="pcard"><b>Loose</b><div class="mini">More room, lines may run over</div></div>
+              </div></div>
+            <div class="tog"><span class="sw"></span>Chunk sync <span class="mini">· cut at the original's pauses</span></div>
+            <div class="tog"><span class="sw"></span>Close up chunks said in one go</div>
+            <div class="tog"><span class="sw"></span>Match the original's pauses</div>
+            <div style="border-top:1px solid var(--line);padding-top:8px;color:var(--sub)">Fine-tune ▸ <span class="mini">17 groups · 33 sliders (Gaps, Breaths, Splices, Late starts, Anchors…)</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div><p class="h">যা আছে</p><ul><li>বাঁয়ে বিষয়, ডানে ৩টে preset + ৩–৪টে প্রধান switch</li><li>Fine-tune খুললে আজকের সব slider, একটাও কম নয়</li></ul></div>
+    <div><p class="h">আজকের কোন জিনিস</p><ul><li>Dub settings card, Sync settings (১৭ কার্ড), Voice settings, Pause detection</li><li>Translation style, API settings (pipeline সহ), Audio quality, App size</li></ul></div>
+  </div>
+</section>
+
+<!-- ================= 11 Ctrl K ================= -->
+<section class="step" id="s11">
+  <h2><span class="no">11</span> Ctrl K <small>find any tool, setting or line</small></h2>
+  <div class="app">
+    <div class="hdr" style="opacity:.4"><span class="logo">DHVANI</span><span class="t">Talk on attention</span><span style="flex:1"></span><span class="main">Export</span></div>
+    <div style="flex:1;opacity:.25;background:var(--panel2)"></div>
+    <div class="overlay" style="align-items:flex-start;padding-top:60px">
+      <div class="win" style="width:560px">
+        <div style="padding:10px 12px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center"><span>⌕</span><span>tight</span><span style="flex:1"></span><span class="k2">Esc</span></div>
+        <div style="padding:6px">
+          <div class="mini" style="padding:4px 8px">Settings</div>
+          <div class="list"><span class="on">Tighten silences · Sync</span><span>Sync preset: Tight</span></div>
+          <div class="mini" style="padding:4px 8px">Tools</div>
+          <div class="list"><span>Text to speech</span><span>Voice changer</span><span>Phonetic keyboard</span><span>Compare translations</span><span>Pause detection</span></div>
+          <div class="mini" style="padding:4px 8px">Lines</div>
+          <div class="list"><span>0:14 · "…पूरी तरह से देखते हैं…" (tight fit)</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div><p class="h">যা আছে</p><ul><li>একটা বাক্সে লিখলেই setting, tool আর লাইন — তিনটেই</li></ul></div>
+    <div><p class="h">আজকের কোন জিনিস</p><ul><li>Tools list (Ctrl K): TTS, Voice changer, Phonetic keyboard, Compare, Pause detection, Check for updates</li></ul></div>
+  </div>
+</section>
+
+</div>
+</body>
+</html>

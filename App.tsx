@@ -302,6 +302,8 @@ import {
   clearAllJobsFromStorage,
 } from './services/storageService';
 import { byNewest, projectFileStem, projectName } from './services/projects';
+import { languageFamily, sisterJob } from './services/languageFamily';
+import { cuesInPart, partSpan, shiftToPart } from './services/dubPart';
 import {
   exportProject,
   exportProjectJson,
@@ -1461,20 +1463,22 @@ export default function App() {
         // that one was replaced or stopped. The backend keeps a finished one for 30 minutes.
         const mode = natural ? 'natural' : fast ? 'fast' : 'full';
         const promptKey = textKey(promptToUse);
+        // Dub only part: only its cues are translated; the rest keep their words as they are.
+        const toTranslate = cuesInPart(activeJob.segments, activeJob.dubPart);
         const lost = activeJob.translationRun;
         const rejoin = Boolean(
           lost &&
             !translationIdsThisPage.current.has(lost.id) &&
             lost.mode === mode &&
             lost.targetLanguage === targetLang &&
-            lost.cueCount === activeJob.segments.length &&
+            lost.cueCount === toTranslate.length &&
             lost.promptKey === promptKey &&
             Date.now() - lost.startedAt < LOST_TRANSLATION_MS
         );
 
         // Text-only retranslation against the existing ElevenLabs timestamps.
-        const { segments: translatedSegments, translatedSrt, untranslatedCueIds } =
-          await retranslateCues(activeJob.segments, {
+        const { segments: translatedPart, translatedSrt, untranslatedCueIds } =
+          await retranslateCues(toTranslate, {
             sourceLanguage: activeJob.detectedLanguage || sourceLanguage,
             targetLanguage: targetLang,
             customPrompt: promptToUse,
@@ -1487,13 +1491,15 @@ export default function App() {
             onStart: (id) => {
               runId = id;
               translationIdsThisPage.current.add(id);
-              updateJob(jobId, { translationRun: { id, mode, targetLanguage: targetLang, cueCount: activeJob.segments.length, promptKey, startedAt: rejoin && lost ? lost.startedAt : Date.now() } });
+              updateJob(jobId, { translationRun: { id, mode, targetLanguage: targetLang, cueCount: toTranslate.length, promptKey, startedAt: rejoin && lost ? lost.startedAt : Date.now() } });
             },
             signal,
             onProgress: translationProgressOf(activeJob.id),
           });
         // Cancelled while the last answer was on its way: nothing is applied.
         if (signal.aborted) return;
+        const translatedById = new Map(translatedPart.map((s) => [String(s.id), s]));
+        const translatedSegments = activeJob.dubPart ? activeJob.segments.map((s) => translatedById.get(String(s.id)) ?? s) : translatedPart;
 
         const newScript = translatedSegments
           .map((s) => s.textTarget || (s as any).targetText || '')
@@ -3989,7 +3995,7 @@ export default function App() {
    * can't be voiced on its own (no takes bank, or its words already changed),
    * the wording goes into the script and the next Sync voices it.
    */
-  const handleApplySyncLine = (unit: SyncUnitReport, text: string) => {
+  const handleApplySyncLine = async (unit: SyncUnitReport, text: string) => {
     if (!activeJob || !text.trim()) return;
     const job = activeJob;
     const voicesNow =
@@ -3999,8 +4005,7 @@ export default function App() {
       syncRunRef.current?.projectId !== job.id;
     if (voicesNow) {
       // An ellipsis typed between words is a pause, as in the takes panel.
-      handleVoiceSyncTakes(unit, { direction: 'same', text: dotsToPauses(text.trim()), count: 1 }, { use: true });
-      return;
+      return handleVoiceSyncTakes(unit, { direction: 'same', text: dotsToPauses(text.trim()), count: 1 }, { use: true });
     }
     const ids = unit.cueIds.map(String);
     const cues = activeJob.segments.filter((s) => ids.includes(String(s.id)));
@@ -4852,11 +4857,39 @@ export default function App() {
     return file && { file, name: projectFileStem(activeJob) };
   }, [activeJob, playsSynced]);
 
+  /** Dub only part: the dub cut to the part's stretch, as a WAV; the dub as it is otherwise. */
+  const dubForDownload = useCallback(
+    async (file: Blob): Promise<Blob> => {
+      const part = activeJob?.dubPart;
+      if (!part) return file;
+      const span = partSpan(activeJob.segments, part);
+      const url = URL.createObjectURL(file);
+      try {
+        const whole = await decodeAudioBlobUrl(url);
+        const a = Math.max(0, Math.floor(span.start * whole.sampleRate));
+        const b = Math.min(whole.length, Math.max(a + 1, Math.ceil(span.end * whole.sampleRate)));
+        const cut = new AudioBuffer({ length: b - a, numberOfChannels: whole.numberOfChannels, sampleRate: whole.sampleRate });
+        for (let c = 0; c < whole.numberOfChannels; c++) cut.copyToChannel(whole.getChannelData(c).subarray(a, b), c);
+        return audioBufferToWav(cut);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    },
+    [activeJob]
+  );
+
   // Download Master Lossless WAV
   const handleDownloadMasterWav = useCallback(() => {
     const dub = masterDubFile();
-    if (dub) saveAudioFile(dub.file, `${dub.name}.${audioFileExtension(dub.file)}`);
-  }, [masterDubFile]);
+    if (!dub) return;
+    if (!activeJob?.dubPart) {
+      saveAudioFile(dub.file, `${dub.name}.${audioFileExtension(dub.file)}`);
+      return;
+    }
+    dubForDownload(dub.file)
+      .then((file) => saveAudioFile(file, `${dub.name}.wav`))
+      .catch((err) => reportError(err, { title: 'Saving the dub failed', safe: 'The dub is unchanged.' }));
+  }, [masterDubFile, dubForDownload, activeJob]);
 
   /**
    * Saves the dub with the tracks of outside audio mixed in, rendered now at
@@ -4915,12 +4948,13 @@ export default function App() {
     const dub = masterDubFile();
     if (!dub) return;
     try {
-      const mp3 = audioFileExtension(dub.file) === 'mp3' ? dub.file : await apiPostBlobAudio('/audio/mp3', dub.file);
+      const file = await dubForDownload(dub.file);
+      const mp3 = audioFileExtension(file) === 'mp3' ? file : await apiPostBlobAudio('/audio/mp3', file);
       saveAudioFile(mp3, `${dub.name}.mp3`);
     } catch (err) {
       reportError(err, { title: 'Saving the dub as MP3 failed', safe: 'The dub is unchanged; Download WAV still works.' });
     }
-  }, [masterDubFile]);
+  }, [masterDubFile, dubForDownload]);
 
   /** Gives one speaker a voice of their own; null hands them back to the main voice. */
   const handleCastChange = useCallback(
@@ -4998,7 +5032,9 @@ export default function App() {
   const handleDownloadMasterSrt = useCallback(() => {
     if (!activeJob) return;
     const srtOpts = loadSrtOptions();
-    const srtContent = generateSrtContent(activeJob.segments, srtOpts);
+    // Dub only part: the subtitles of the cut video, on its own clock.
+    const part = activeJob.dubPart;
+    const srtContent = generateSrtContent(part ? shiftToPart(activeJob.segments, partSpan(activeJob.segments, part)) : activeJob.segments, srtOpts);
     const blob = new Blob([srtContent], { type: 'text/srt' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -5049,6 +5085,33 @@ export default function App() {
   );
 
   const handleRenameJob = useCallback((id: string, name: string) => updateJob(id, { name }), [updateJob]);
+
+  /** The projects dubbing the active one's video, itself included, each with its language (Simple's language tabs). */
+  const activeFamily = useMemo(() => (activeJob ? languageFamily(queue, activeJob) : []), [queue, activeJob]);
+
+  /**
+   * Simple's Add a language: the active project's video dubbed into
+   * `language` as a project of its own beside it, opened at once; its Simple
+   * run translates it, stops for the script to be read, then dubs it. A
+   * language the video already has opens that project instead.
+   */
+  const handleAddLanguage = useCallback(
+    async (language: string) => {
+      if (!activeJob) return;
+      const there = languageFamily(queue, activeJob).find((j) => j.language === language);
+      if (there) {
+        handleSelectJob(there.id);
+        return;
+      }
+      const job = sisterJob(activeJob, language, Math.random().toString(36).substring(2, 9));
+      await saveJobToStorage(job);
+      pauseAll();
+      seekAll(0);
+      setQueue((prev) => [job, ...prev]);
+      setActiveJobId(job.id);
+    },
+    [activeJob, queue, handleSelectJob, pauseAll, seekAll]
+  );
 
   /**
    * Saves a project, with its media, edits and takes, as one .dhvani file to
@@ -6007,6 +6070,9 @@ export default function App() {
           onLoadSampleSession={handleLoadSampleSession}
           targetLanguage={activeJob?.language || selectedLanguage}
           onTargetLanguageChange={handleLanguageChange}
+          languageFamily={activeFamily}
+          onOpenProject={handleSelectJob}
+          onAddLanguage={handleAddLanguage}
           sourceLanguage={activeJob?.sourceLanguage ?? sourceLanguage}
           onSourceLanguageChange={handleSourceLanguageChange}
           languages={DEFAULT_LANGUAGES}
@@ -6089,6 +6155,7 @@ export default function App() {
           syncPendingLines={activeJob?.syncPendingLines || []}
           syncPendingWords={activeJob?.syncPendingWords || []}
           onApplySyncLine={handleApplySyncLine}
+          loadElevenCredits={loadElevenCredits}
           onRegenerateTrim={handleRegenerateTrim}
           onRetakeSyncLines={handleRetakeSyncLines}
           onUseOfferedTake={handleUseOfferedTake}

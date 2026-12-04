@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dhvani — whole app, simplest view, round 3</title>
+<style>
+:root{--bg:#0f1115;--panel:#161920;--panel2:#1c2029;--line:#262b36;--text:#e6e8ee;--sub:#9aa1b0;--mute:#666d7c;--accent:#6366f1;--accentSoft:rgba(99,102,241,.14);--warn:#f59e0b;--ok:#22c55e;--wave:#3b4152}
+body.light{--bg:#f4f4f2;--panel:#fff;--panel2:#f6f6f4;--line:#e5e5e2;--text:#1a1a1a;--sub:#5c5c5c;--mute:#9a9a9a;--accent:#111;--accentSoft:rgba(17,17,17,.06);--warn:#d97706;--ok:#16a34a;--wave:#d4d4d0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.5 "Segoe UI","Nirmala UI",system-ui,sans-serif}
+.top{display:flex;align-items:center;gap:12px;padding:14px 20px}
+.top h1{font-size:16px;font-weight:600;margin:0}
+.top .sp{flex:1}
+.seg{display:inline-flex;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:2px}
+.seg span{padding:3px 10px;border-radius:6px;color:var(--sub);cursor:pointer;user-select:none;white-space:nowrap}
+.seg span.on{background:var(--panel);color:var(--text);box-shadow:0 0 0 1px var(--line)}
+.row{display:flex;gap:18px;padding:0 20px 24px;overflow-x:auto;align-items:flex-start}
+.col{flex:0 0 600px;display:flex;flex-direction:column;gap:10px}
+body.one .row{flex-direction:column;align-items:center}
+body.one .col{flex-basis:auto;width:min(1100px,100%)}
+body.one .app{height:640px}
+.name{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.name small{font-weight:400;color:var(--sub)}
+.rec{font-size:11px;font-weight:600;padding:1px 8px;border-radius:6px;background:var(--accentSoft);color:var(--accent);border:1px solid var(--accent)}
+.app{height:490px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.hdr{display:flex;align-items:center;gap:12px;padding:9px 14px;border-bottom:1px solid var(--line)}
+.hdr .t{font-weight:600;white-space:nowrap}
+.steps{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:12px;white-space:nowrap}
+.steps .on{color:var(--text);font-weight:600}
+.steps .dn{color:var(--sub)}
+.ic{width:26px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;color:var(--sub);font-size:14px}
+.main{padding:5px 14px;border-radius:8px;background:var(--accent);color:#fff;font-weight:600;white-space:nowrap}
+.ln{display:flex;gap:8px;padding:6px 8px;border-radius:8px;font-size:13.5px}
+.ln .d{width:7px;flex:0 0 7px}
+.ln .d.w::before{content:"";display:block;width:7px;height:7px;border-radius:50%;background:var(--warn);margin-top:7px}
+.ln .en{color:var(--mute);font-size:11.5px}
+.ln.pick{background:var(--accentSoft)}
+.wtag{color:var(--warn);font-size:11.5px}
+.act{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+.chip{display:inline-block;padding:2px 9px;border:1px solid var(--line);border-radius:6px;white-space:nowrap;background:var(--panel);font-size:12px}
+.vid{background:#000;border-radius:8px;position:relative;display:flex;align-items:flex-end;justify-content:center;color:#fff;overflow:hidden}
+.vid .ph{position:absolute;inset:0;background:linear-gradient(160deg,#2b3040,#11131a)}
+.vid .cap{position:relative;margin-bottom:9%;font-weight:600;font-size:12px;text-shadow:0 1px 3px #000;padding:0 10px;text-align:center}
+.mini{color:var(--mute);font-size:11.5px}
+.lanes{border-top:1px solid var(--line);padding:7px 14px;display:flex;flex-direction:column;gap:3px}
+.lane{display:flex;gap:3px;height:8px}
+.lane i{border-radius:3px;background:var(--wave)}
+.lane.dub i{background:var(--accent);opacity:.5}
+.lane.dub i.w{background:var(--warn);opacity:1}
+.notes{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-family:"Nirmala UI","Segoe UI",sans-serif}
+.notes p{margin:0 0 4px}
+.notes .h{color:var(--sub);margin-top:6px}
+.notes ul{margin:2px 0 0;padding-left:18px;color:var(--sub)}
+.good{color:var(--ok)} .bad{color:var(--warn)}
+.banner{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Whole app, simplest view — round 3 (every feature kept)</h1>
+  <span class="sp"></span>
+  <div class="seg" id="lay"><span class="on" data-v="side">Side by side</span><span data-v="one">One under another</span></div>
+  <div class="seg" id="theme"><span class="on" data-v="dark">Dark</span><span data-v="light">Light</span></div>
+</div>
+
+<div class="row">
+
+<!-- ================= S1 ================= -->
+<div class="col">
+  <div class="name">S1 · Text and picture <span class="rec">Recommended</span> <small>Hindi only, English on the picked line</small></div>
+  <div class="app">
+    <div class="hdr">
+      <span class="t">Talk on attention</span>
+      <div class="steps"><span class="dn">Setup</span>›<span class="on">Script</span>›<span>Dub</span>›<span>Export</span></div>
+      <span style="flex:1"></span>
+      <span class="ic" title="Find anything (Ctrl K)">⌕</span>
+      <span class="main">Dub it</span>
+    </div>
+    <div style="flex:1;display:grid;grid-template-columns:1.5fr 1fr;min-height:0">
+      <div style="padding:10px;overflow:hidden">
+        <div class="ln"><span class="d"></span><div>आज हम बात करेंगे कि मन कैसे काम करता है।</div></div>
+        <div class="ln pick"><span class="d w"></span><div style="flex:1">जब आप किसी चीज़ को पूरी तरह से देखते हैं, तो वो बदल जाती है।
+          <div class="en">0:14 · When you see something fully, it changes. <span class="wtag">· 0.6 s long</span></div>
+          <div class="act"><span class="chip">Shorter</span><span class="chip">Redo</span><span class="chip">Lock</span><span class="chip">⋯</span></div></div></div>
+        <div class="ln"><span class="d"></span><div>यही असली बदलाव है।</div></div>
+        <div class="ln"><span class="d"></span><div>ध्यान देना कोई काम नहीं है।</div></div>
+        <div class="ln"><span class="d"></span><div>यह बस होना है।</div></div>
+        <div class="ln"><span class="d w"></span><div>और जब यह होता है, सब कुछ अपने आप ठीक हो जाता है।</div></div>
+      </div>
+      <div style="padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0">
+        <div class="vid" style="aspect-ratio:16/9"><div class="ph"></div><div class="cap">जब आप किसी चीज़ को पूरी तरह से देखते हैं…</div></div>
+        <div class="mini">0:14 / 4:52</div>
+      </div>
+    </div>
+    <div class="lanes" title="Drag up for the full timeline">
+      <div class="lane"><i style="flex:3"></i><i style="flex:4"></i><i style="flex:2"></i><i style="flex:3"></i><i style="flex:2"></i></div>
+      <div class="lane dub"><i style="flex:3"></i><i class="w" style="flex:4.6"></i><i style="flex:1.6"></i><i style="flex:3"></i><i class="w" style="flex:2.4"></i></div>
+    </div>
+  </div>
+  <div class="notes">
+    <p class="good">+ সামনে মাত্র ৪টে জিনিস: লেখা, ভিডিও, ধাপ, এক বোতাম। ঠিক লাইনে কোনো দাগই নেই — শুধু সমস্যার লাইনে হলুদ বিন্দু।</p>
+    <p class="bad">− ইংরেজি দেখতে লাইন বাছতে হয় (বা ⋯ → "Show English under every line")।</p>
+    <p class="h">লুকোনো, কিন্তু আছে:</p>
+    <ul>
+      <li>Setup → "Setup" ধাপে ক্লিক (ভাষা, voice, speakers, music)</li>
+      <li>Timing / Edit timing → নিচের রেখা টেনে তোলা</li>
+      <li>Video edit → ভিডিওতে double-click</li>
+      <li>Takes, voice, Spread, Split, Tags → লাইনের ⋯</li>
+      <li>সব সেটিং, Tools, Export ফরম্যাট → ⌕ (Ctrl K)</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ================= S2 ================= -->
+<div class="col">
+  <div class="name">S2 · Document <small>one centred column like a doc; small video in the corner</small></div>
+  <div class="app">
+    <div class="hdr">
+      <span class="t">Talk on attention</span>
+      <div class="steps"><span class="dn">Setup</span>›<span class="on">Script</span>›<span>Dub</span>›<span>Export</span></div>
+      <span style="flex:1"></span>
+      <span class="ic">⌕</span>
+      <span class="main">Dub it</span>
+    </div>
+    <div style="flex:1;position:relative;min-height:0;overflow:hidden">
+      <div style="max-width:380px;margin:0 auto;padding:14px 0">
+        <div class="ln"><span class="d"></span><div>आज हम बात करेंगे कि मन कैसे काम करता है।</div></div>
+        <div class="ln pick"><span class="d w"></span><div style="flex:1">जब आप किसी चीज़ को पूरी तरह से देखते हैं, तो वो बदल जाती है।
+          <div class="en">0:14 · When you see something fully, it changes. <span class="wtag">· 0.6 s long</span></div>
+          <div class="act"><span class="chip">Shorter</span><span class="chip">Redo</span><span class="chip">Lock</span><span class="chip">⋯</span></div></div></div>
+        <div class="ln"><span class="d"></span><div>यही असली बदलाव है।</div></div>
+        <div class="ln"><span class="d"></span><div>ध्यान देना कोई काम नहीं है।</div></div>
+        <div class="ln"><span class="d"></span><div>यह बस होना है।</div></div>
+        <div class="ln"><span class="d w"></span><div>और जब यह होता है, सब कुछ अपने आप ठीक हो जाता है।</div></div>
+        <div class="ln"><span class="d"></span><div>तो चलिए शुरू करते हैं।</div></div>
+      </div>
+      <div class="vid" style="position:absolute;right:12px;bottom:12px;width:150px;aspect-ratio:16/9;box-shadow:0 4px 16px rgba(0,0,0,.4)"><div class="ph"></div><div class="cap" style="font-size:8px">जब आप किसी चीज़ को…</div></div>
+    </div>
+    <div class="lanes">
+      <div class="lane"><i style="flex:3"></i><i style="flex:4"></i><i style="flex:2"></i><i style="flex:3"></i><i style="flex:2"></i></div>
+      <div class="lane dub"><i style="flex:3"></i><i class="w" style="flex:4.6"></i><i style="flex:1.6"></i><i style="flex:3"></i><i class="w" style="flex:2.4"></i></div>
+    </div>
+  </div>
+  <div class="notes">
+    <p class="good">+ বই পড়ার মতো শান্ত; লম্বা talk পড়তে সবচেয়ে আরাম। ভিডিও কোণে, টেনে বড় করা যায়।</p>
+    <p class="bad">− ভিডিও ছোট; reel-এ বা ঠোঁট মেলাতে চাইলে বারবার বড় করতে হবে।</p>
+    <p class="h">লুকোনো জিনিস S1-এর মতোই (Setup ধাপ, রেখা টানা, ⋯, ⌕)।</p>
+  </div>
+</div>
+
+<!-- ================= S3 ================= -->
+<div class="col">
+  <div class="name">S3 · Only what needs you <small>shows just the lines to look at; "Show all" for the rest</small></div>
+  <div class="app">
+    <div class="hdr">
+      <span class="t">Talk on attention</span>
+      <div class="steps"><span class="dn">Setup</span>›<span class="dn">Script</span>›<span class="dn">Dub</span>›<span class="on">Check</span>›<span>Export</span></div>
+      <span style="flex:1"></span>
+      <span class="ic">⌕</span>
+      <span class="main">Export</span>
+    </div>
+    <div class="banner"><span>46 of 48 lines are fine.</span><span style="color:var(--warn)">2 need a look.</span><span style="flex:1"></span><div class="seg"><span class="on">Need a look</span><span>All 48</span></div></div>
+    <div style="flex:1;display:grid;grid-template-columns:1.5fr 1fr;min-height:0">
+      <div style="padding:10px;overflow:hidden">
+        <div class="ln pick"><span class="d w"></span><div style="flex:1">जब आप किसी चीज़ को पूरी तरह से देखते हैं, तो वो बदल जाती है।
+          <div class="en">0:14 · When you see something fully, it changes. <span class="wtag">· 0.6 s long</span></div>
+          <div class="act"><span class="chip">Shorter</span><span class="chip">Redo</span><span class="chip">Lock</span><span class="chip">⋯</span></div></div></div>
+        <div class="ln"><span class="d w"></span><div>और जब यह होता है, सब कुछ अपने आप ठीक हो जाता है।<div class="en">1:02 · <span class="wtag">0.4 s long</span></div></div></div>
+        <div class="mini" style="padding:10px 8px">That's all. Export, or look at all 48 lines.</div>
+      </div>
+      <div style="padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0">
+        <div class="vid" style="aspect-ratio:16/9"><div class="ph"></div><div class="cap">जब आप किसी चीज़ को पूरी तरह से देखते हैं…</div></div>
+        <div class="mini">0:14 / 4:52</div>
+      </div>
+    </div>
+    <div class="lanes">
+      <div class="lane"><i style="flex:3"></i><i style="flex:4"></i><i style="flex:2"></i><i style="flex:3"></i><i style="flex:2"></i></div>
+      <div class="lane dub"><i style="flex:3"></i><i class="w" style="flex:4.6"></i><i style="flex:1.6"></i><i style="flex:3"></i><i class="w" style="flex:2.4"></i></div>
+    </div>
+  </div>
+  <div class="notes">
+    <p class="good">+ অ্যাপ নিজে বলে দেয় কোথায় কাজ — ৪৮টা লাইন পড়তে হয় না, শুধু ২টে।</p>
+    <p class="bad">− পুরো লেখা পড়তে "All 48"-এ যেতে হয়; Script ধাপে (পড়ার সময়) এটা S1-এর মতোই সব লাইন দেখাবে।</p>
+    <p class="h">লুকোনো জিনিস S1-এর মতোই। S3-এর "Need a look" ফিল্টার S1-এর সঙ্গেও জুড়ে দেওয়া যায়।</p>
+  </div>
+</div>
+
+</div>
+
+<script>
+document.querySelectorAll('.top .seg').forEach(function(seg){
+  seg.addEventListener('click',function(e){
+    var s=e.target.closest('span'); if(!s) return;
+    seg.querySelectorAll('span').forEach(function(x){x.classList.toggle('on',x===s)});
+    if(seg.id==='theme') document.body.classList.toggle('light',s.dataset.v==='light');
+    if(seg.id==='lay') document.body.classList.toggle('one',s.dataset.v==='one');
+  });
+});
+</script>
+</body>
+</html>

@@ -462,7 +462,7 @@
 <body class="p-5">
 <div class="max-w-[1240px] mx-auto">
   <h1 class="text-[20px] font-semibold">আসল ভিডিওর ব্যাকগ্রাউন্ড রাখা (Keep background)</h1>
-  <p class="text-[13px] text-slate-400 mt-1 max-w-[900px]">আসল অডিও থেকে মানুষের কথা সরিয়ে বাকিটা রাখা হবে: মিউজিক, ঘরের শব্দ, হাততালি, পাখি। তারপর ডাবটা তার ওপর বসবে। ElevenLabs Dubbing ঠিক এটাই করে। তিনটে mock-এর তফাত শুধু <b class="text-slate-200">কোথায় চালু করবেন</b> আর <b class="text-slate-200">কখন তৈরি হবে</b>। টাইমলাইন আর এক্সপোর্ট তিনটেতেই প্রায় এক।</p>
+  <p class="text-[13px] text-slate-400 mt-1 max-w-[900px]">আসল অডিও থেকে মানুষের কথা সরিয়ে বাকিটা রাখা হবে: মিউজিক, ঘরের শব্দ, হাততালি, পাখি। তারপর ডাবটা তার ওপর বসবে। ElevenLabs Dubbing ঠিক এটাই করে, আর আলাদা করার কাজটা হবে ElevenLabs Stem Separation দিয়ে। তিনটে mock-এর তফাত শুধু <b class="text-slate-200">কোথায় চালু করবেন</b> আর <b class="text-slate-200">কখন তৈরি হবে</b>। টাইমলাইন আর এক্সপোর্ট তিনটেতেই প্রায় এক।</p>
   <div class="flex gap-2 mt-4" id="tabs">
     <button class="tab on" data-m="a">Mock A · ফাইল দেওয়ার সময়</button>
     <button class="tab" data-m="b">Mock B · Dub settings ⚙-এ</button>
@@ -479,7 +479,8 @@
       <li>এক্সপোর্টে নতুন দুটো বিকল্প আসে: <b>Dub + background</b> (চালু থাকলে এটাই ডিফল্ট) আর <b>Background only</b> (M&amp;E, অন্য কোনো ভাষার ডাবের জন্য)। DaVinci এক্সপোর্টে এটা আলাদা track হিসেবে যায়।</li>
       <li>.dhvani প্রজেক্ট ফাইলে Background জমা থাকে, তাই প্রতিবার আবার তৈরি করতে হয় না। Light ফাইলে থাকে না।</li>
     </ul>
-    <div class="mt-3 text-slate-400"><b>এখনও ঠিক হয়নি:</b> কোন যন্ত্র দিয়ে আলাদা করা হবে। ElevenLabs Audio Isolation শুধু গলাটা ফেরত দেয়, ব্যাকগ্রাউন্ড আলাদা করে দেয় না। একটা উপায় হলো অন-ডিভাইস মডেল (যেমন Demucs): খরচ নেই, তবে ধীরে চলে আর অ্যাপ বড় হয়। আরেকটা উপায় পয়সা দিয়ে কোনো API ব্যবহার করা। mock বাছার পর দুটোই মেপে দেখাব।</div>
+    <div class="mt-3 text-slate-300"><b>যন্ত্র ঠিক হলো (৪ ডিসেম্বর):</b> ElevenLabs <b>Stem Separation</b>। আমাদের ElevenLabs key দিয়েই চলবে। অডিও পাঠালে আলাদা আলাদা অংশ (stem) একটা zip-এ ফেরত আসে। Dhvani কথার stem-টা ফেলে দেবে, বাকি সব জুড়ে Background track বানাবে। Audio Isolation আর Dubbing মিউজিক আলাদা করে দেয় না, তাই ওগুলো কাজে আসে না।</div>
+    <div class="mt-1.5 text-slate-400"><b>যা এখনও জানা নেই</b> (৩০ সেকেন্ডের একটা ক্লিপে একবার চালিয়ে মাপা হবে): ঠিক কোন কোন stem আসে; কত credit লাগে; কত লম্বা ফাইল একবারে নেয় (লম্বা ভিডিও হলে টুকরো করে পাঠাতে হবে); Background-এ আসল গলার রেশ কতটা থাকে। ৪৪.১ kHz WAV পেতে Pro plan লাগে, তার নিচের plan-এ MP3 আসবে আর সেটা জানিয়ে দেওয়া হবে।</div>
   </div>
 </div>
 
@@ -567,13 +568,13 @@ a: `
       <div class="px-2 py-1.5 rounded bg-[#17132a] text-slate-100">Keep <span class="text-slate-400">— the music and sound stay under the dub</span></div>
       <div class="px-2 py-1.5 text-slate-300">Leave out <span class="text-slate-500">— only the dub, as now</span></div>
     </div>
-    <div class="text-[11.5px] text-slate-400 mt-2">Transcribe চলার সময় পাশাপাশি Background তৈরি হতে থাকে। আলাদা করে অপেক্ষা করতে হয় না।</div>
+    <div class="text-[11.5px] text-slate-400 mt-2">Transcribe চলার সময় পাশাপাশি ElevenLabs Stem Separation দিয়ে Background তৈরি হতে থাকে। আলাদা করে অপেক্ষা করতে হয় না।</div>
   </div>
   <div class="mt-4">${timeline()}</div>
   <div class="flex gap-4 mt-4">${exportCard(true)}${note(`
     <b>Mock A:</b> শুরুতেই একবার বলে দিতে হয়, তারপর আর কিছু করতে হয় না। ElevenLabs-এর মতো।<br>
     <b>ভালো দিক:</b> সবচেয়ে কম ক্লিক। Sync শেষ হতে হতে Background তৈরি হয়ে যায়।<br>
-    <b>খারাপ দিক:</b> setup row-এ আরেকটা chip বাড়ে। যে ভিডিওতে কোনো মিউজিক নেই, সেখানেও Keep বেছে রাখলে খরচ আর সময় দুটোই যায়। তাই ডিফল্ট হবে শেষবার যা বাছা হয়েছিল।`)}</div>
+    <b>খারাপ দিক:</b> setup row-এ আরেকটা chip বাড়ে। যে ভিডিওতে কোনো মিউজিক নেই, সেখানেও Keep বেছে রাখলে খরচ আর সময় দুটোই যায়। তাই ডিফল্ট সবসময় <b>Leave out</b>: আপনি নিজে Keep না বাছলে কোনো credit যাবে না। Keep বাছলে আগে আনুমানিক credit দেখিয়ে জিজ্ঞেস করবে।`)}</div>
 `,
 b: `
   <div class="flex gap-4">
