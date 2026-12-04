@@ -179,6 +179,9 @@ const pause = (ms: number, signal?: AbortSignal) =>
     );
   });
 
+/** A fresh id for a translation the backend keeps under it. */
+export const newTranslationJobId = () => `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
 /**
  * Picks up a translation whose stream dropped: asks the backend for the job
  * until it ends, riding out a short outage. A backend that no longer knows
@@ -187,11 +190,11 @@ const pause = (ms: number, signal?: AbortSignal) =>
  */
 const awaitTranslationJob = async (
   jobId: string,
-  { signal, onEvent }: { signal?: AbortSignal; onEvent: (event: StreamEvent) => void }
+  { signal, onEvent, firstPollMs = TRANSLATION_POLL_MS }: { signal?: AbortSignal; onEvent: (event: StreamEvent) => void; firstPollMs?: number }
 ): Promise<RetranslateResult> => {
   let unreachableSince: number | null = null;
-  for (;;) {
-    await pause(TRANSLATION_POLL_MS, signal);
+  for (let polls = 0; ; polls += 1) {
+    await pause(polls === 0 ? firstPollMs : TRANSLATION_POLL_MS, signal);
     let job: { state: string; progress: StreamEvent | null; result: RetranslateResult | null; error: any };
     try {
       job = await apiGet(`/pipeline/retranslate/${jobId}`, { signal, retry: false });
@@ -238,6 +241,9 @@ export const retranslateCues = async (
     speakerGenders,
     fast = false,
     natural = false,
+    jobId: givenJobId,
+    rejoin = false,
+    onStart,
     keys,
     signal,
     onProgress,
@@ -255,6 +261,17 @@ export const retranslateCues = async (
     fast?: boolean;
     /** Natural: each sentence written whole in spoken language, then cut back onto its cues. */
     natural?: boolean;
+    /** The backend's id for this translation; a new one when absent. */
+    jobId?: string;
+    /**
+     * The page that started this translation went away (reloaded, closed)
+     * while it ran: ask the backend for it under `jobId` first, so its result
+     * is used instead of paying for it again. A backend that no longer has it
+     * gets it sent again under the same id (Full carries on from its saved batches).
+     */
+    rejoin?: boolean;
+    /** Called with the id before anything is sent, so the caller can keep it. */
+    onStart?: (jobId: string) => void;
     onProgress?: (progress: RetranslateProgress) => void;
   }
 ): Promise<{ segments: AudioSegment[]; translatedSrt: string; untranslatedCueIds: string[] }> => {
@@ -272,7 +289,8 @@ export const retranslateCues = async (
 
   // The backend keeps the translation under this id, so a connection that
   // drops halfway through a long script no longer loses the work.
-  const jobId = `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const jobId = givenJobId || newTranslationJobId();
+  onStart?.(jobId);
 
   const sourceCues = segmentsToCues(segments);
   const cues = fast && !natural
@@ -292,6 +310,14 @@ export const retranslateCues = async (
 
   let response: RetranslateResult | null = null;
   try {
+    if (rejoin && givenJobId) {
+      try {
+        response = await awaitTranslationJob(jobId, { signal, onEvent: report, firstPollMs: 0 });
+      } catch (lost) {
+        // Gone from the backend (it restarted): sent again below under the same id. Anything else (failed, cancelled) ends here.
+        if (!(lost instanceof DhvaniApiError && lost.code === 'translation_lost')) throw lost;
+      }
+    }
     for (let resumes = 0; !response; resumes += 1) {
       try {
         response = await apiStream<RetranslateResult>('/pipeline/retranslate', body, { keys, signal, onEvent: report });

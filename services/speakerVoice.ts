@@ -110,3 +110,36 @@ export const suggestSpeakerVoices = (
     .slice(0, count)
     .map(({ voice }) => voice);
 };
+
+/**
+ * One voice each for speakers who have none yet, all different from each
+ * other and from `taken`: from the engine in use, the user's `prefer` voices
+ * first, then the dub language's own voices, then the library's order. It
+ * knows nothing of who the speakers are (no gender is guessed); it only keeps
+ * them from sounding alike until the user picks.
+ */
+export const pickDistinctVoices = (
+  voices: Voice[],
+  count: number,
+  { language, engine, taken, prefer = [] }: { language: string; engine: 'elevenlabs' | 'cartesia'; taken: Iterable<string>; prefer?: string[] }
+): Voice[] => {
+  const skip = new Set(taken);
+  const indianDub = Boolean(INDIAN_LANGUAGE_CODES[language]);
+  const preferred = new Map(prefer.map((id, i) => [id, i]));
+  const seenNames = new Set<string>();
+  return voices
+    .map((voice, order) => ({ voice, order }))
+    .filter(({ voice }) => (engine === 'cartesia' ? voice.provider === 'cartesia' : voice.provider !== 'cartesia'))
+    .filter(({ voice }) => !skip.has(voice.voice_id))
+    .map((v) => ({ ...v, pref: preferred.get(v.voice.voice_id) ?? Infinity, fit: languageFit(v.voice, language), indian: indianDub && isIndianVoice(v.voice) ? 1 : 0 }))
+    .sort((a, b) => a.pref - b.pref || b.fit - a.fit || b.indian - a.indian || a.order - b.order)
+    // The same voice listed twice (a copy in the user's library) would sound alike.
+    .filter(({ voice }) => {
+      const name = (voice.name || '').trim().toLowerCase();
+      if (name && seenNames.has(name)) return false;
+      seenNames.add(name);
+      return true;
+    })
+    .slice(0, Math.max(0, count))
+    .map(({ voice }) => voice);
+};

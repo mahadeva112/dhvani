@@ -56,6 +56,8 @@ interface TargetScriptChoiceProps {
   onHear?: (start: number, end: number) => void;
   /** Where the playhead is on the original's clock: S splits the segment there. */
   getPlayhead?: () => number;
+  /** ElevenLabs' translation card, shown between Translate and Paste when given. */
+  elevenCard?: React.ReactNode;
 }
 
 /**
@@ -94,6 +96,7 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
   transcriptCuts = null,
   onHear,
   getPlayhead,
+  elevenCard,
 }) => {
   const [editing, setEditing] = useState(false);
   const [translationMode, setTranslationMode] = useState<TranslationMode>('natural');
@@ -351,6 +354,17 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
               </>
             )}
           </section>
+
+          {elevenCard && (
+            <>
+              <div className="flex items-center gap-3 text-[11px] text-slate-600 my-0.5" aria-hidden="true">
+                <span className="flex-1 h-px bg-slate-800" />
+                or
+                <span className="flex-1 h-px bg-slate-800" />
+              </div>
+              {elevenCard}
+            </>
+          )}
 
           <div className="flex items-center gap-3 text-[11px] text-slate-600 my-0.5" aria-hidden="true">
             <span className="flex-1 h-px bg-slate-800" />

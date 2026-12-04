@@ -1,0 +1,820 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Upload first, then the steps — flow mocks</title>
+<style>/* Tailwind, built offline */
+/*! tailwindcss v4.3.0 | MIT License | https://tailwindcss.com */
+@layer properties;
+@layer theme, base, components, utilities;
+@layer theme {
+  :root, :host {
+    --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
+      "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+      "Courier New", monospace;
+    --color-teal-400: oklch(77.7% 0.152 181.912);
+    --color-violet-400: oklch(70.2% 0.183 293.541);
+    --color-violet-500: oklch(60.6% 0.25 292.717);
+    --color-slate-200: oklch(92.9% 0.013 255.508);
+    --color-slate-300: oklch(86.9% 0.022 252.894);
+    --color-slate-400: oklch(70.4% 0.04 256.788);
+    --color-slate-500: oklch(55.4% 0.046 257.417);
+    --color-slate-600: oklch(44.6% 0.043 257.281);
+    --color-black: #000;
+    --spacing: 0.25rem;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+    --leading-tight: 1.25;
+    --radius-md: 0.375rem;
+    --radius-lg: 0.5rem;
+    --radius-xl: 0.75rem;
+    --default-font-family: var(--font-sans);
+    --default-mono-font-family: var(--font-mono);
+  }
+}
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+  }
+  html, :host {
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+    tab-size: 4;
+    font-family: var(--default-font-family, ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji");
+    font-feature-settings: var(--default-font-feature-settings, normal);
+    font-variation-settings: var(--default-font-variation-settings, normal);
+    -webkit-tap-highlight-color: transparent;
+  }
+  hr {
+    height: 0;
+    color: inherit;
+    border-top-width: 1px;
+  }
+  abbr:where([title]) {
+    -webkit-text-decoration: underline dotted;
+    text-decoration: underline dotted;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+  a {
+    color: inherit;
+    -webkit-text-decoration: inherit;
+    text-decoration: inherit;
+  }
+  b, strong {
+    font-weight: bolder;
+  }
+  code, kbd, samp, pre {
+    font-family: var(--default-mono-font-family, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace);
+    font-feature-settings: var(--default-mono-font-feature-settings, normal);
+    font-variation-settings: var(--default-mono-font-variation-settings, normal);
+    font-size: 1em;
+  }
+  small {
+    font-size: 80%;
+  }
+  sub, sup {
+    font-size: 75%;
+    line-height: 0;
+    position: relative;
+    vertical-align: baseline;
+  }
+  sub {
+    bottom: -0.25em;
+  }
+  sup {
+    top: -0.5em;
+  }
+  table {
+    text-indent: 0;
+    border-color: inherit;
+    border-collapse: collapse;
+  }
+  :-moz-focusring {
+    outline: auto;
+  }
+  progress {
+    vertical-align: baseline;
+  }
+  summary {
+    display: list-item;
+  }
+  ol, ul, menu {
+    list-style: none;
+  }
+  img, svg, video, canvas, audio, iframe, embed, object {
+    display: block;
+    vertical-align: middle;
+  }
+  img, video {
+    max-width: 100%;
+    height: auto;
+  }
+  button, input, select, optgroup, textarea, ::file-selector-button {
+    font: inherit;
+    font-feature-settings: inherit;
+    font-variation-settings: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    border-radius: 0;
+    background-color: transparent;
+    opacity: 1;
+  }
+  :where(select:is([multiple], [size])) optgroup {
+    font-weight: bolder;
+  }
+  :where(select:is([multiple], [size])) optgroup option {
+    padding-inline-start: 20px;
+  }
+  ::file-selector-button {
+    margin-inline-end: 4px;
+  }
+  ::placeholder {
+    opacity: 1;
+  }
+  @supports (not (-webkit-appearance: -apple-pay-button))  or (contain-intrinsic-size: 1px) {
+    ::placeholder {
+      color: currentcolor;
+      @supports (color: color-mix(in lab, red, red)) {
+        color: color-mix(in oklab, currentcolor 50%, transparent);
+      }
+    }
+  }
+  textarea {
+    resize: vertical;
+  }
+  ::-webkit-search-decoration {
+    -webkit-appearance: none;
+  }
+  ::-webkit-date-and-time-value {
+    min-height: 1lh;
+    text-align: inherit;
+  }
+  ::-webkit-datetime-edit {
+    display: inline-flex;
+  }
+  ::-webkit-datetime-edit-fields-wrapper {
+    padding: 0;
+  }
+  ::-webkit-datetime-edit, ::-webkit-datetime-edit-year-field, ::-webkit-datetime-edit-month-field, ::-webkit-datetime-edit-day-field, ::-webkit-datetime-edit-hour-field, ::-webkit-datetime-edit-minute-field, ::-webkit-datetime-edit-second-field, ::-webkit-datetime-edit-millisecond-field, ::-webkit-datetime-edit-meridiem-field {
+    padding-block: 0;
+  }
+  ::-webkit-calendar-picker-indicator {
+    line-height: 1;
+  }
+  :-moz-ui-invalid {
+    box-shadow: none;
+  }
+  button, input:where([type="button"], [type="reset"], [type="submit"]), ::file-selector-button {
+    appearance: button;
+  }
+  ::-webkit-inner-spin-button, ::-webkit-outer-spin-button {
+    height: auto;
+  }
+  [hidden]:where(:not([hidden="until-found"])) {
+    display: none !important;
+  }
+}
+@layer utilities {
+  .relative {
+    position: relative;
+  }
+  .mx-auto {
+    margin-inline: auto;
+  }
+  .mt-1 {
+    margin-top: calc(var(--spacing) * 1);
+  }
+  .mt-2 {
+    margin-top: calc(var(--spacing) * 2);
+  }
+  .mt-3 {
+    margin-top: calc(var(--spacing) * 3);
+  }
+  .mt-4 {
+    margin-top: calc(var(--spacing) * 4);
+  }
+  .mt-5 {
+    margin-top: calc(var(--spacing) * 5);
+  }
+  .mb-3 {
+    margin-bottom: calc(var(--spacing) * 3);
+  }
+  .ml-3 {
+    margin-left: calc(var(--spacing) * 3);
+  }
+  .ml-5 {
+    margin-left: calc(var(--spacing) * 5);
+  }
+  .ml-7 {
+    margin-left: calc(var(--spacing) * 7);
+  }
+  .ml-auto {
+    margin-left: auto;
+  }
+  .flex {
+    display: flex;
+  }
+  .grid {
+    display: grid;
+  }
+  .aspect-\[9\/16\] {
+    aspect-ratio: 9/16;
+  }
+  .h-2 {
+    height: calc(var(--spacing) * 2);
+  }
+  .h-7 {
+    height: calc(var(--spacing) * 7);
+  }
+  .h-11 {
+    height: calc(var(--spacing) * 11);
+  }
+  .h-\[40px\] {
+    height: 40px;
+  }
+  .h-\[52px\] {
+    height: 52px;
+  }
+  .h-\[56px\] {
+    height: 56px;
+  }
+  .h-\[100px\] {
+    height: 100px;
+  }
+  .h-px {
+    height: 1px;
+  }
+  .max-h-\[400px\] {
+    max-height: 400px;
+  }
+  .w-2 {
+    width: calc(var(--spacing) * 2);
+  }
+  .w-7 {
+    width: calc(var(--spacing) * 7);
+  }
+  .w-11 {
+    width: calc(var(--spacing) * 11);
+  }
+  .w-\[60px\] {
+    width: 60px;
+  }
+  .w-\[72px\] {
+    width: 72px;
+  }
+  .w-\[260px\] {
+    width: 260px;
+  }
+  .w-full {
+    width: 100%;
+  }
+  .max-w-\[440px\] {
+    max-width: 440px;
+  }
+  .max-w-\[460px\] {
+    max-width: 460px;
+  }
+  .max-w-\[560px\] {
+    max-width: 560px;
+  }
+  .max-w-\[720px\] {
+    max-width: 720px;
+  }
+  .max-w-\[820px\] {
+    max-width: 820px;
+  }
+  .max-w-\[860px\] {
+    max-width: 860px;
+  }
+  .max-w-\[960px\] {
+    max-width: 960px;
+  }
+  .max-w-\[1240px\] {
+    max-width: 1240px;
+  }
+  .min-w-0 {
+    min-width: calc(var(--spacing) * 0);
+  }
+  .flex-1 {
+    flex: 1;
+  }
+  .list-disc {
+    list-style-type: disc;
+  }
+  .grid-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .grid-cols-\[9rem_minmax\(0\,1fr\)\] {
+    grid-template-columns: 9rem minmax(0,1fr);
+  }
+  .grid-cols-\[minmax\(0\,1fr\)_280px\] {
+    grid-template-columns: minmax(0,1fr) 280px;
+  }
+  .flex-col {
+    flex-direction: column;
+  }
+  .flex-wrap {
+    flex-wrap: wrap;
+  }
+  .items-center {
+    align-items: center;
+  }
+  .items-end {
+    align-items: flex-end;
+  }
+  .justify-center {
+    justify-content: center;
+  }
+  .justify-end {
+    justify-content: flex-end;
+  }
+  .gap-1 {
+    gap: calc(var(--spacing) * 1);
+  }
+  .gap-1\.5 {
+    gap: calc(var(--spacing) * 1.5);
+  }
+  .gap-2 {
+    gap: calc(var(--spacing) * 2);
+  }
+  .gap-2\.5 {
+    gap: calc(var(--spacing) * 2.5);
+  }
+  .gap-3 {
+    gap: calc(var(--spacing) * 3);
+  }
+  .gap-4 {
+    gap: calc(var(--spacing) * 4);
+  }
+  .gap-y-3 {
+    row-gap: calc(var(--spacing) * 3);
+  }
+  .truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rounded-\[12px\] {
+    border-radius: 12px;
+  }
+  .rounded-full {
+    border-radius: calc(infinity * 1px);
+  }
+  .rounded-lg {
+    border-radius: var(--radius-lg);
+  }
+  .rounded-md {
+    border-radius: var(--radius-md);
+  }
+  .rounded-xl {
+    border-radius: var(--radius-xl);
+  }
+  .border {
+    border-style: var(--tw-border-style);
+    border-width: 1px;
+  }
+  .border-b {
+    border-bottom-style: var(--tw-border-style);
+    border-bottom-width: 1px;
+  }
+  .border-l {
+    border-left-style: var(--tw-border-style);
+    border-left-width: 1px;
+  }
+  .border-\[\#2a2c32\] {
+    border-color: #2a2c32;
+  }
+  .border-\[\#24262b\] {
+    border-color: #24262b;
+  }
+  .bg-\[\#0d0e11\] {
+    background-color: #0d0e11;
+  }
+  .bg-\[\#0f1013\] {
+    background-color: #0f1013;
+  }
+  .bg-\[\#17181c\] {
+    background-color: #17181c;
+  }
+  .bg-\[\#24262b\] {
+    background-color: #24262b;
+  }
+  .bg-black {
+    background-color: var(--color-black);
+  }
+  .bg-slate-400 {
+    background-color: var(--color-slate-400);
+  }
+  .bg-teal-400 {
+    background-color: var(--color-teal-400);
+  }
+  .bg-violet-400 {
+    background-color: var(--color-violet-400);
+  }
+  .bg-violet-500\/30 {
+    background-color: color-mix(in srgb, oklch(60.6% 0.25 292.717) 30%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-violet-500) 30%, transparent);
+    }
+  }
+  .p-2 {
+    padding: calc(var(--spacing) * 2);
+  }
+  .p-3 {
+    padding: calc(var(--spacing) * 3);
+  }
+  .p-4 {
+    padding: calc(var(--spacing) * 4);
+  }
+  .p-5 {
+    padding: calc(var(--spacing) * 5);
+  }
+  .p-9 {
+    padding: calc(var(--spacing) * 9);
+  }
+  .p-10 {
+    padding: calc(var(--spacing) * 10);
+  }
+  .px-2 {
+    padding-inline: calc(var(--spacing) * 2);
+  }
+  .px-4 {
+    padding-inline: calc(var(--spacing) * 4);
+  }
+  .pt-2 {
+    padding-top: calc(var(--spacing) * 2);
+  }
+  .pt-6 {
+    padding-top: calc(var(--spacing) * 6);
+  }
+  .pt-10 {
+    padding-top: calc(var(--spacing) * 10);
+  }
+  .pt-12 {
+    padding-top: calc(var(--spacing) * 12);
+  }
+  .pb-1 {
+    padding-bottom: calc(var(--spacing) * 1);
+  }
+  .pb-6 {
+    padding-bottom: calc(var(--spacing) * 6);
+  }
+  .text-center {
+    text-align: center;
+  }
+  .text-\[10\.5px\] {
+    font-size: 10.5px;
+  }
+  .text-\[10px\] {
+    font-size: 10px;
+  }
+  .text-\[11\.5px\] {
+    font-size: 11.5px;
+  }
+  .text-\[11px\] {
+    font-size: 11px;
+  }
+  .text-\[12\.5px\] {
+    font-size: 12.5px;
+  }
+  .text-\[12px\] {
+    font-size: 12px;
+  }
+  .text-\[13\.5px\] {
+    font-size: 13.5px;
+  }
+  .text-\[13px\] {
+    font-size: 13px;
+  }
+  .text-\[15px\] {
+    font-size: 15px;
+  }
+  .text-\[20px\] {
+    font-size: 20px;
+  }
+  .leading-6 {
+    --tw-leading: calc(var(--spacing) * 6);
+    line-height: calc(var(--spacing) * 6);
+  }
+  .leading-tight {
+    --tw-leading: var(--leading-tight);
+    line-height: var(--leading-tight);
+  }
+  .font-bold {
+    --tw-font-weight: var(--font-weight-bold);
+    font-weight: var(--font-weight-bold);
+  }
+  .font-medium {
+    --tw-font-weight: var(--font-weight-medium);
+    font-weight: var(--font-weight-medium);
+  }
+  .font-semibold {
+    --tw-font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-semibold);
+  }
+  .text-slate-200 {
+    color: var(--color-slate-200);
+  }
+  .text-slate-300 {
+    color: var(--color-slate-300);
+  }
+  .text-slate-400 {
+    color: var(--color-slate-400);
+  }
+  .text-slate-500 {
+    color: var(--color-slate-500);
+  }
+  .text-slate-600 {
+    color: var(--color-slate-600);
+  }
+  .uppercase {
+    text-transform: uppercase;
+  }
+  .italic {
+    font-style: italic;
+  }
+}
+@property --tw-border-style {
+  syntax: "*";
+  inherits: false;
+  initial-value: solid;
+}
+@property --tw-leading {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-font-weight {
+  syntax: "*";
+  inherits: false;
+}
+@layer properties {
+  @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
+    *, ::before, ::after, ::backdrop {
+      --tw-border-style: solid;
+      --tw-leading: initial;
+      --tw-font-weight: initial;
+    }
+  }
+}
+
+</style>
+<style>
+  body { background:#08090a; color:#ececef; font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", "Noto Sans Devanagari", sans-serif; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .panel { background: linear-gradient(180deg,#131418 0%,#101114 100%); border:1px solid #24262b; border-radius:14px; }
+  .app { background:#0b0c0e; border:1px solid #24262b; border-radius:14px; overflow:hidden; min-height:560px; }
+  .chip { border:1px solid #2a2c32; background:#16171b; border-radius:9px; height:32px; padding:0 11px; display:inline-flex; align-items:center; gap:7px; font-size:12.5px; color:#e5e7eb; white-space:nowrap; }
+  .chip.pri { background:#8b5cf6; border-color:#8b5cf6; color:#fff; }
+  .chip.ghost { background:transparent; border-color:transparent; color:#9ca3af; }
+  .chip.hot { border-color:#2dd4bf; background:rgba(45,212,191,.10); color:#ccfbf1; }
+  .tab { padding:6px 12px; border-radius:10px; font-size:13px; color:#abadb5; border:1px solid #24262b; background:#111214; cursor:pointer; }
+  .tab.on { color:#fff; background:#1f1a33; border-color:#8b5cf6; }
+  .scr { display:flex; align-items:center; gap:6px; padding:5px 10px; border-radius:9px; font-size:12px; color:#9ca3af; border:1px solid #24262b; background:#0e0f12; cursor:pointer; }
+  .scr.on { color:#fff; border-color:#6d5bd0; background:#17132a; }
+  .arrow { color:#4b5563; font-size:12px; }
+  .note { background:#101114; border:1px solid #24262b; border-radius:12px; }
+  .note b { color:#e9d5ff; }
+  .new { display:inline-flex; align-items:center; height:16px; padding:0 5px; border-radius:4px; font-size:9.5px; font-weight:700; background:#facc15; color:#1a1300; }
+  .step { font-size:12.5px; color:#9ca3af; padding:6px 10px; border-radius:8px; display:inline-flex; align-items:center; gap:6px; }
+  .step.on { color:#fff; background:#1b1d22; }
+  .step.off { color:#4b5563; }
+  .num { width:18px; height:18px; border-radius:50%; font-size:10.5px; display:inline-flex; align-items:center; justify-content:center; background:#24262b; color:#cbd5e1; }
+  .step.on .num { background:#8b5cf6; color:#fff; }
+  .step.done .num { background:#065f46; color:#a7f3d0; }
+  .step.off .num { background:#17181c; color:#4b5563; }
+  .drop { border:1.5px dashed #2f323a; border-radius:14px; background:#0d0e11; }
+  .field { height:36px; border-radius:9px; border:1px solid #2a2c32; background:#0b0c0e; display:flex; align-items:center; padding:0 10px; font-size:12.5px; color:#6b7280; gap:8px; }
+  .row { display:grid; grid-template-columns: 3.2rem minmax(0,1fr) minmax(0,1fr); gap:14px; padding:9px 14px; border-bottom:1px solid #1b1d21; font-size:13px; }
+  .row .t { color:#6b7280; font-size:11px; padding-top:2px; }
+  .row .src { color:#9ca3af; }
+  .lane { position:relative; height:42px; border-bottom:1px solid #1d1f23; }
+  .head { width:130px; flex-shrink:0; border-right:1px solid #24262b; border-bottom:1px solid #1d1f23; display:flex; align-items:center; gap:6px; padding:0 8px; font-size:11.5px; color:#c6c8ce; height:42px; }
+  .wv { position:absolute; inset:5px 4px; display:flex; align-items:center; gap:1px; overflow:hidden; }
+  .wv i { display:block; width:2px; flex-shrink:0; border-radius:1px; background:currentColor; opacity:.85; }
+  .clip { position:absolute; top:4px; bottom:4px; border-radius:5px; overflow:hidden; }
+  .bar { height:6px; border-radius:3px; background:#1f2937; overflow:hidden; } .bar > i { display:block; height:100%; background:#8b5cf6; }
+  .job { display:flex; align-items:center; gap:10px; font-size:12.5px; padding:7px 0; }
+  .ok { width:18px; height:18px; border-radius:50%; background:#065f46; color:#a7f3d0; font-size:11px; display:inline-flex; align-items:center; justify-content:center; }
+  .spin { width:18px; height:18px; border-radius:50%; border:2px solid #3b3366; border-top-color:#a78bfa; }
+  .wait { width:18px; height:18px; border-radius:50%; border:2px solid #24262b; }
+  .card { border:1px solid #24262b; border-radius:12px; background:#101114; padding:14px; }
+  .radio { display:flex; gap:10px; align-items:flex-start; padding:9px 11px; border:1px solid #24262b; border-radius:10px; }
+  .radio.on { border-color:#8b5cf6; background:#17132a; }
+  .dot { width:14px; height:14px; border-radius:50%; border:1.5px solid #6b7280; margin-top:2px; flex-shrink:0; }
+  .radio.on .dot { border-color:#a78bfa; box-shadow: inset 0 0 0 3px #17132a; background:#a78bfa; }
+  .mock { display:none; } .mock.on { display:block; }
+  .screen { display:none; } .screen.on { display:block; }
+</style>
+</head>
+<body class="p-5">
+<div class="max-w-[1240px] mx-auto">
+  <h1 class="text-[20px] font-semibold">প্রথম পাতায় শুধু আপলোড, তারপর বাকি সব</h1>
+  <p class="text-[13px] text-slate-400 mt-1 max-w-[960px]">হ্যাঁ, বাকি সব থাকবে: <b class="text-slate-200">Review, Dub, Edit timing, Export</b>, যেমন এখন আছে। বদলাবে শুধু শুরুটা। দুটো mock আছে। প্রতিটার ভেতরে স্ক্রিনগুলো পরপর সাজানো: ছোট বোতামে ক্লিক করে এক পাতা থেকে পরের পাতায় যান।</p>
+  <div class="flex gap-2 mt-4" id="mocktabs">
+    <button class="tab on" data-m="a">Mock A · আগে ফাইল, তারপর setup</button>
+    <button class="tab" data-m="b">Mock B · এক কার্ডে সব (ElevenLabs-এর মতো)</button>
+  </div>
+  <div id="host" class="mt-4"></div>
+
+  <div class="note p-4 mt-5 text-[13px] leading-6">
+    <b>দুটো mock-এ এক:</b>
+    <ul class="list-disc ml-5 mt-1 text-slate-300">
+      <li>ধাপ তিনটেই থাকে: <b>Source &amp; voice → Review → Dub</b>। প্রথম পাতায় ফাইল না দেওয়া পর্যন্ত Review আর Dub ধূসর থাকে।</li>
+      <li>Transcribe চাপলে একটা কাজের পাতা আসে, তাতে ফাইল আনা, Transcribe, স্পিকার খোঁজা আর Background তৈরি একসাথে চলে। শেষ হলে নিজে থেকেই Review খোলে।</li>
+      <li><b>অনুবাদ নিজে থেকে হয় না।</b> Review খুললে আগের মতো Translate কার্ড আর Paste script কার্ড থাকে।</li>
+      <li>প্রথম পাতায় কোনো শিরোনাম বা Recent projects থাকে না, আপনার আগের সিদ্ধান্ত মেনে। পুরনো প্রজেক্ট আগের মতোই খোলা যায় File মেনু থেকে, অথবা .dhvani ফাইল টেনে এনে।</li>
+      <li>নতুন যা আসে, তা এই পাতাগুলোর ভেতরেই বসে: লিঙ্ক থেকে আনা, Background: Keep, বক্তার নিজের গলা, আর header-এ ভাষার chip (Add language-এর Mock B)।</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+const HEADER = (on, title = '', right = '') => {
+  const st = ['Source &amp; voice','Review','Dub'].map((s,i)=>{
+    const n=i+1; const cls = n===on?'on':(n<on?'done':(title?'':'off'));
+    return `<span class="step ${cls}"><span class="num">${n<on?'✓':n}</span>${s}</span>`;
+  }).join('');
+  return `<div class="flex items-center gap-4 px-4 h-[56px] border-b border-[#24262b] bg-[#0f1013]">
+    <div class="flex items-center gap-2.5 min-w-0 w-[260px]"><div class="w-7 h-7 rounded-lg bg-violet-500/30"></div>
+      <div class="leading-tight"><div class="text-[15px] font-semibold">Dhvani</div><div class="text-[10px] text-slate-500">Dubbing studio</div></div>
+      ${title?`<span class="text-[12.5px] text-slate-400 ml-3 truncate">${title}</span>`:''}</div>
+    <div class="flex-1 flex justify-center gap-1">${st}</div>
+    <div class="w-[260px] flex justify-end gap-2">${right}</div>
+  </div>`;
+};
+function wave(n, seed, amp) { let s=seed,o=''; for(let i=0;i<n;i++){ s=(s*9301+49297)%233280; o+=`<i style="height:${(4+(s/233280)*amp).toFixed(1)}px"></i>`;} return o; }
+const LINES = [
+  ['0:00.3','When I first went to United States a few years ago,','कुछ साल पहले जब मैं पहली बार अमेरिका गया था,'],
+  ['0:04.9','wherever I went, everybody was talking about stress management.','मैं जहाँ भी जाता, हर कोई स्ट्रेस मैनेजमेंट की बातें कर रहा था।'],
+  ['0:09.2','I really couldn\'t understand this.','मुझे सच में यह बात समझ नहीं आई।'],
+  ['0:11.9','Because in my understanding,','क्योंकि मेरी समझ से,'],
+];
+
+/* ---------- shared screens ---------- */
+const WORKING = `
+  <div class="app">${HEADER(1,'OCD-30403.mp4')}
+    <div class="max-w-[560px] mx-auto pt-12">
+      <div class="text-[15px] font-medium">Getting OCD-30403.mp4 ready</div>
+      <div class="text-[12px] text-slate-500 mt-1">English → Hindi · 1:44 · you can close this window, it keeps going</div>
+      <div class="card mt-5">
+        <div class="job"><span class="ok">✓</span>Got the file <span class="ml-auto text-slate-500 mono">108 MB</span></div>
+        <div class="job"><span class="ok">✓</span>Made the video smaller for the preview</div>
+        <div class="job"><span class="spin"></span>Transcribing <span class="ml-auto text-slate-400 mono">62%</span></div>
+        <div class="bar ml-7"><i style="width:62%"></i></div>
+        <div class="job"><span class="wait"></span><span class="text-slate-400">Finding the speakers</span></div>
+        <div class="job"><span class="spin"></span>Taking the voices out for the background <span class="new">NEW</span><span class="ml-auto text-slate-400 mono">30%</span></div>
+      </div>
+      <div class="flex justify-end mt-4"><span class="chip">Cancel</span></div>
+    </div>
+  </div>`;
+
+const REVIEW = `
+  <div class="app">${HEADER(2,'OCD-30403.mp4','<span class="chip">Hindi ▾</span><span class="chip">Export ▾</span>')}
+    <div class="grid grid-cols-[minmax(0,1fr)_280px]">
+      <div>
+        <div class="grid grid-cols-2 gap-3 p-4 border-b border-[#24262b]">
+          <div class="card"><div class="text-[13px] font-medium">Translate</div><div class="text-[11.5px] text-slate-400 mt-1">English → Hindi, line by line, keeping the pauses.</div><div class="mt-3"><span class="chip pri">Translate</span></div></div>
+          <div class="card"><div class="text-[13px] font-medium">Paste a script</div><div class="text-[11.5px] text-slate-400 mt-1">Your own Hindi script, placed on the lines.</div><div class="mt-3"><span class="chip">Paste script</span></div></div>
+        </div>
+        <div class="row" style="padding-top:8px;padding-bottom:8px"><span></span><span class="text-[11px] text-slate-500 uppercase">English · original</span><span class="text-[11px] text-slate-500 uppercase">Hindi</span></div>
+        ${LINES.map(l=>`<div class="row"><span class="t mono">${l[0]}</span><span class="src">${l[1]}</span><span class="text-slate-600 italic">—</span></div>`).join('')}
+      </div>
+      <div class="border-l border-[#24262b] p-3"><div class="rounded-xl bg-black aspect-[9/16] max-h-[400px] mx-auto flex items-end justify-center pb-6 text-[11px] font-bold">WHEN I FIRST WENT TO UNITED</div></div>
+    </div>
+  </div>`;
+
+const DUB = `
+  <div class="app">${HEADER(3,'OCD-30403.mp4','<span class="chip">Hindi ▾</span><span class="chip">Export ▾</span>')}
+    <div class="flex items-center gap-2 px-4 h-[52px] border-b border-[#24262b]">
+      <span class="chip">⚙</span><span class="chip pri">Dub &amp; sync</span>
+      <span class="text-[12px] text-slate-400 ml-3">38 lines · 36 fit · 2 long</span>
+    </div>
+    <div class="flex">
+      <div>
+        <div class="head"><span class="w-2 h-2 rounded-full bg-slate-400"></span>Original</div>
+        <div class="head" style="color:#99f6e4"><span class="w-2 h-2 rounded-full bg-teal-400"></span>Background <span class="new">NEW</span></div>
+        <div class="head"><span class="w-2 h-2 rounded-full bg-violet-400"></span>Dub · Hindi</div>
+      </div>
+      <div class="flex-1 relative">
+        <div class="lane" style="color:#94a3b8"><div class="wv">${wave(260,5,28)}</div></div>
+        <div class="lane" style="color:#2dd4bf"><div class="wv">${wave(260,11,16)}</div></div>
+        <div class="lane">${[[2,17],[20,38],[44,61],[66,80],[84,97]].map(([a,b],k)=>`<div class="clip" style="left:${a}%;width:${b-a}%;background:#a78bfa22;box-shadow:inset 0 0 0 1px #a78bfa88;color:#a78bfa"><div class="wv">${wave(60,k*7+3,24)}</div></div>`).join('')}</div>
+        <div style="position:absolute;left:40%;top:0;bottom:0;width:1px;background:#f43f5e"></div>
+      </div>
+    </div>
+    <div class="p-4 text-[12px] text-slate-500">Review player, Edit timing, Retake, Video edit: সব এখনকার মতোই।</div>
+  </div>`;
+
+/* ---------- Mock A: file first, then setup ---------- */
+const A1 = `
+  <div class="app">${HEADER(1)}
+    <div class="max-w-[720px] mx-auto pt-10">
+      <div class="drop p-10 flex flex-col items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-[#17181c] border border-[#2a2c32] flex items-center justify-center text-slate-300">⤒</div>
+        <div class="text-[15px]">Drop a video or audio file</div>
+        <div class="flex items-center gap-2"><span class="chip pri">Choose a file</span><span class="chip ghost">Try a sample</span></div>
+        <div class="flex items-center gap-2 w-full max-w-[460px] mt-2"><div class="h-px flex-1 bg-[#24262b]"></div><span class="text-[11px] text-slate-500">or</span><div class="h-px flex-1 bg-[#24262b]"></div></div>
+        <div class="field w-full max-w-[460px]">🔗 Paste a link: Drive, Dropbox, OneDrive… <span class="new ml-auto">NEW</span></div>
+      </div>
+      <div class="text-[11.5px] text-slate-500 text-center mt-3">MP4, MOV, MKV, WAV, MP3 · or a .dhvani project</div>
+    </div>
+  </div>`;
+const A2 = `
+  <div class="app">${HEADER(1,'OCD-30403.mp4')}
+    <div class="max-w-[820px] mx-auto pt-6">
+      <div class="card flex items-center gap-3">
+        <div class="w-[72px] h-[40px] rounded-md bg-black"></div>
+        <div class="leading-tight"><div class="text-[13px]">OCD-30403.mp4</div><div class="text-[11px] text-slate-500 mono">1:44 · 1080×1920 · 108 MB</div></div>
+        <span class="chip ghost ml-auto">Change file</span>
+      </div>
+      <div class="card mt-3">
+        <div class="text-[12px] text-slate-500 mb-3">Dub setup</div>
+        <div class="grid grid-cols-[9rem_minmax(0,1fr)] gap-y-3 items-center text-[13px]">
+          <span class="text-slate-400">Language</span><div class="flex items-center gap-2"><span class="chip">Spoken in English ▾</span><span class="text-slate-500">⇄</span><span class="chip">Dub into Hindi ▾</span><span class="chip ghost">+ another language <span class="new">NEW</span></span></div>
+          <span class="text-slate-400">Speakers</span><div class="flex items-center gap-1"><span class="chip">1</span><span class="chip">2</span><span class="chip">3</span><span class="chip">4+</span><span class="chip" style="border-color:#8b5cf6;color:#fff;background:#1f1a33">Detect</span></div>
+          <span class="text-slate-400">Voice</span><div class="flex items-center gap-2"><span class="chip hot">Speaker's own voice ▾ <span class="new">NEW</span></span><span class="chip ghost">▶ Line 1</span></div>
+          <span class="text-slate-400">Background</span><div class="flex items-center gap-2"><span class="chip hot">Keep ▾ <span class="new">NEW</span></span><span class="text-[11.5px] text-slate-500">music and sound stay under the dub</span></div>
+        </div>
+      </div>
+      <div class="flex justify-end mt-4"><span class="chip pri">Transcribe →</span></div>
+    </div>
+  </div>`;
+
+/* ---------- Mock B: one card ---------- */
+const B1 = `
+  <div class="app">${HEADER(1)}
+    <div class="max-w-[860px] mx-auto pt-10">
+      <div class="panel p-2">
+        <div class="drop p-9 flex flex-col items-center gap-3" style="border-style:dashed">
+          <div class="flex items-center gap-2"><span class="chip pri">Choose a file</span><span class="text-[12.5px] text-slate-500">or drop it here</span></div>
+          <div class="field w-full max-w-[440px]">🔗 or paste a link <span class="new ml-auto">NEW</span></div>
+        </div>
+        <div class="flex items-center gap-1.5 px-2 pt-2 pb-1 flex-wrap">
+          <span class="chip">English → Hindi ▾</span>
+          <span class="chip">Speakers: Detect ▾</span>
+          <span class="chip hot">Voice: Speaker's own ▾ <span class="new">NEW</span></span>
+          <span class="chip hot">Background: Keep ▾ <span class="new">NEW</span></span>
+          <span class="chip pri ml-auto" style="opacity:.45">Transcribe →</span>
+        </div>
+      </div>
+      <div class="text-[11.5px] text-slate-500 text-center mt-3">ফাইল দিলে Transcribe জ্বলে ওঠে। chip-গুলো ফাইল দেওয়ার আগেই বাছা যায়।</div>
+    </div>
+  </div>`;
+const B2 = `
+  <div class="app">${HEADER(1,'OCD-30403.mp4')}
+    <div class="max-w-[860px] mx-auto pt-10">
+      <div class="panel p-2">
+        <div class="rounded-[12px] bg-[#0d0e11] border border-[#24262b] p-4 flex items-center gap-3">
+          <div class="w-[60px] h-[100px] rounded-md bg-black"></div>
+          <div class="leading-tight"><div class="text-[13.5px]">OCD-30403.mp4</div><div class="text-[11px] text-slate-500 mono mt-1">1:44 · 1080×1920 · 108 MB</div></div>
+          <span class="chip ghost ml-auto">✕</span>
+        </div>
+        <div class="flex items-center gap-1.5 px-2 pt-2 pb-1 flex-wrap">
+          <span class="chip">English → Hindi ▾</span>
+          <span class="chip">Speakers: Detect ▾</span>
+          <span class="chip hot">Voice: Speaker's own ▾</span>
+          <span class="chip hot">Background: Keep ▾</span>
+          <span class="chip pri ml-auto">Transcribe →</span>
+        </div>
+      </div>
+    </div>
+  </div>`;
+
+const MOCKS = {
+  a: { screens: [['1','Upload only',A1],['2','Setup',A2],['3','Working',WORKING],['4','Review',REVIEW],['5','Dub',DUB]],
+       note: `<b>Mock A · আগে ফাইল, তারপর setup:</b> প্রথম পাতায় শুধু ফাইল নেওয়ার জায়গা থাকে, আর কিছু না। ফাইল দিলে একই ধাপে setup আসে: ভাষা, স্পিকার, Voice, Background। তারপর Transcribe।<br>
+         <b>ভালো দিক:</b> প্রথম পাতা সবচেয়ে পরিষ্কার। setup-এর সময় ফাইলটা জানা থাকে, তাই কটা স্পিকার, কত লম্বা, এসব দেখে বাছা যায়।<br>
+         <b>খারাপ দিক:</b> একটা ক্লিক বেশি লাগে। এখনকার পাতাও প্রায় এরকমই, শুধু setup row-টা এখন ফাইলের নিচে একই পাতায় থাকে।` },
+  b: { screens: [['1','Upload + chips',B1],['2','File in',B2],['3','Working',WORKING],['4','Review',REVIEW],['5','Dub',DUB]],
+       note: `<b>Mock B · এক কার্ডে সব:</b> ElevenLabs-এর Dubbing পাতার মতো। একটা কার্ড, ওপরে ফাইল বা লিঙ্ক, নিচে এক সারি chip, আর ডানদিকে Transcribe।<br>
+         <b>ভালো দিক:</b> এক পাতাতেই শুরু থেকে শেষ, সবচেয়ে কম ক্লিক। ElevenLabs থেকে আসা লোকেরা চেনা জিনিস পাবে।<br>
+         <b>খারাপ দিক:</b> chip-এর ভেতরে লুকোনো জিনিস বেশি। যেমন কয়েকজন স্পিকার হলে প্রতিজনের আলাদা ভয়েস, সেটা Voice ▾ খুলে তবেই দেখা যায়।` },
+};
+
+const host = document.getElementById('host');
+host.innerHTML = Object.entries(MOCKS).map(([k,m]) => `
+  <div class="mock ${k==='a'?'on':''}" data-m="${k}">
+    <div class="flex items-center gap-1.5 mb-3 flex-wrap">${m.screens.map(([n,t],i)=>`${i?'<span class="arrow">→</span>':''}<button class="scr ${i===0?'on':''}" data-i="${i}"><span class="mono text-[10.5px] text-slate-500">${n}</span>${t}</button>`).join('')}</div>
+    ${m.screens.map(([,,h],i)=>`<div class="screen ${i===0?'on':''}" data-i="${i}">${h}</div>`).join('')}
+    <div class="note p-4 mt-4 text-[13px] leading-6">${m.note}</div>
+  </div>`).join('');
+document.querySelectorAll('#mocktabs .tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('#mocktabs .tab').forEach(x => x.classList.toggle('on', x === t));
+  document.querySelectorAll('.mock').forEach(m => m.classList.toggle('on', m.dataset.m === t.dataset.m));
+});
+document.querySelectorAll('.mock').forEach(mock => mock.querySelectorAll('.scr').forEach(b => b.onclick = () => {
+  mock.querySelectorAll('.scr').forEach(x => x.classList.toggle('on', x === b));
+  mock.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.dataset.i === b.dataset.i));
+}));
+</script>
+</body>
+</html>

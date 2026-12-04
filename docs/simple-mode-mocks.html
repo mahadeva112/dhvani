@@ -1,0 +1,895 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Simple Mode — mocks</title>
+<style>/* Tailwind, built offline */
+/*! tailwindcss v4.3.0 | MIT License | https://tailwindcss.com */
+@layer properties;
+@layer theme, base, components, utilities;
+@layer theme {
+  :root, :host {
+    --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
+      "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+      "Courier New", monospace;
+    --color-amber-300: oklch(87.9% 0.169 91.605);
+    --color-violet-400: oklch(70.2% 0.183 293.541);
+    --color-violet-500: oklch(60.6% 0.25 292.717);
+    --color-slate-200: oklch(92.9% 0.013 255.508);
+    --color-slate-300: oklch(86.9% 0.022 252.894);
+    --color-slate-400: oklch(70.4% 0.04 256.788);
+    --color-slate-500: oklch(55.4% 0.046 257.417);
+    --color-slate-700: oklch(37.2% 0.044 257.287);
+    --color-black: #000;
+    --spacing: 0.25rem;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+    --leading-tight: 1.25;
+    --radius-md: 0.375rem;
+    --radius-lg: 0.5rem;
+    --radius-xl: 0.75rem;
+    --default-font-family: var(--font-sans);
+    --default-mono-font-family: var(--font-mono);
+  }
+}
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+  }
+  html, :host {
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+    tab-size: 4;
+    font-family: var(--default-font-family, ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji");
+    font-feature-settings: var(--default-font-feature-settings, normal);
+    font-variation-settings: var(--default-font-variation-settings, normal);
+    -webkit-tap-highlight-color: transparent;
+  }
+  hr {
+    height: 0;
+    color: inherit;
+    border-top-width: 1px;
+  }
+  abbr:where([title]) {
+    -webkit-text-decoration: underline dotted;
+    text-decoration: underline dotted;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+  a {
+    color: inherit;
+    -webkit-text-decoration: inherit;
+    text-decoration: inherit;
+  }
+  b, strong {
+    font-weight: bolder;
+  }
+  code, kbd, samp, pre {
+    font-family: var(--default-mono-font-family, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace);
+    font-feature-settings: var(--default-mono-font-feature-settings, normal);
+    font-variation-settings: var(--default-mono-font-variation-settings, normal);
+    font-size: 1em;
+  }
+  small {
+    font-size: 80%;
+  }
+  sub, sup {
+    font-size: 75%;
+    line-height: 0;
+    position: relative;
+    vertical-align: baseline;
+  }
+  sub {
+    bottom: -0.25em;
+  }
+  sup {
+    top: -0.5em;
+  }
+  table {
+    text-indent: 0;
+    border-color: inherit;
+    border-collapse: collapse;
+  }
+  :-moz-focusring {
+    outline: auto;
+  }
+  progress {
+    vertical-align: baseline;
+  }
+  summary {
+    display: list-item;
+  }
+  ol, ul, menu {
+    list-style: none;
+  }
+  img, svg, video, canvas, audio, iframe, embed, object {
+    display: block;
+    vertical-align: middle;
+  }
+  img, video {
+    max-width: 100%;
+    height: auto;
+  }
+  button, input, select, optgroup, textarea, ::file-selector-button {
+    font: inherit;
+    font-feature-settings: inherit;
+    font-variation-settings: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    border-radius: 0;
+    background-color: transparent;
+    opacity: 1;
+  }
+  :where(select:is([multiple], [size])) optgroup {
+    font-weight: bolder;
+  }
+  :where(select:is([multiple], [size])) optgroup option {
+    padding-inline-start: 20px;
+  }
+  ::file-selector-button {
+    margin-inline-end: 4px;
+  }
+  ::placeholder {
+    opacity: 1;
+  }
+  @supports (not (-webkit-appearance: -apple-pay-button))  or (contain-intrinsic-size: 1px) {
+    ::placeholder {
+      color: currentcolor;
+      @supports (color: color-mix(in lab, red, red)) {
+        color: color-mix(in oklab, currentcolor 50%, transparent);
+      }
+    }
+  }
+  textarea {
+    resize: vertical;
+  }
+  ::-webkit-search-decoration {
+    -webkit-appearance: none;
+  }
+  ::-webkit-date-and-time-value {
+    min-height: 1lh;
+    text-align: inherit;
+  }
+  ::-webkit-datetime-edit {
+    display: inline-flex;
+  }
+  ::-webkit-datetime-edit-fields-wrapper {
+    padding: 0;
+  }
+  ::-webkit-datetime-edit, ::-webkit-datetime-edit-year-field, ::-webkit-datetime-edit-month-field, ::-webkit-datetime-edit-day-field, ::-webkit-datetime-edit-hour-field, ::-webkit-datetime-edit-minute-field, ::-webkit-datetime-edit-second-field, ::-webkit-datetime-edit-millisecond-field, ::-webkit-datetime-edit-meridiem-field {
+    padding-block: 0;
+  }
+  ::-webkit-calendar-picker-indicator {
+    line-height: 1;
+  }
+  :-moz-ui-invalid {
+    box-shadow: none;
+  }
+  button, input:where([type="button"], [type="reset"], [type="submit"]), ::file-selector-button {
+    appearance: button;
+  }
+  ::-webkit-inner-spin-button, ::-webkit-outer-spin-button {
+    height: auto;
+  }
+  [hidden]:where(:not([hidden="until-found"])) {
+    display: none !important;
+  }
+}
+@layer utilities {
+  .relative {
+    position: relative;
+  }
+  .mx-auto {
+    margin-inline: auto;
+  }
+  .mt-1 {
+    margin-top: calc(var(--spacing) * 1);
+  }
+  .mt-2 {
+    margin-top: calc(var(--spacing) * 2);
+  }
+  .mt-3 {
+    margin-top: calc(var(--spacing) * 3);
+  }
+  .mt-4 {
+    margin-top: calc(var(--spacing) * 4);
+  }
+  .mt-5 {
+    margin-top: calc(var(--spacing) * 5);
+  }
+  .mt-6 {
+    margin-top: calc(var(--spacing) * 6);
+  }
+  .mt-auto {
+    margin-top: auto;
+  }
+  .mb-3 {
+    margin-bottom: calc(var(--spacing) * 3);
+  }
+  .ml-3 {
+    margin-left: calc(var(--spacing) * 3);
+  }
+  .ml-5 {
+    margin-left: calc(var(--spacing) * 5);
+  }
+  .ml-auto {
+    margin-left: auto;
+  }
+  .block {
+    display: block;
+  }
+  .flex {
+    display: flex;
+  }
+  .grid {
+    display: grid;
+  }
+  .aspect-\[9\/16\] {
+    aspect-ratio: 9/16;
+  }
+  .h-2 {
+    height: calc(var(--spacing) * 2);
+  }
+  .h-7 {
+    height: calc(var(--spacing) * 7);
+  }
+  .h-12 {
+    height: calc(var(--spacing) * 12);
+  }
+  .h-\[52px\] {
+    height: 52px;
+  }
+  .h-\[58px\] {
+    height: 58px;
+  }
+  .h-\[76px\] {
+    height: 76px;
+  }
+  .h-\[220px\] {
+    height: 220px;
+  }
+  .h-px {
+    height: 1px;
+  }
+  .max-h-\[330px\] {
+    max-height: 330px;
+  }
+  .max-h-\[360px\] {
+    max-height: 360px;
+  }
+  .max-h-\[420px\] {
+    max-height: 420px;
+  }
+  .w-2 {
+    width: calc(var(--spacing) * 2);
+  }
+  .w-7 {
+    width: calc(var(--spacing) * 7);
+  }
+  .w-12 {
+    width: calc(var(--spacing) * 12);
+  }
+  .w-\[44px\] {
+    width: 44px;
+  }
+  .w-\[150px\] {
+    width: 150px;
+  }
+  .w-\[270px\] {
+    width: 270px;
+  }
+  .w-full {
+    width: 100%;
+  }
+  .max-w-\[460px\] {
+    max-width: 460px;
+  }
+  .max-w-\[560px\] {
+    max-width: 560px;
+  }
+  .max-w-\[680px\] {
+    max-width: 680px;
+  }
+  .max-w-\[720px\] {
+    max-width: 720px;
+  }
+  .max-w-\[820px\] {
+    max-width: 820px;
+  }
+  .max-w-\[860px\] {
+    max-width: 860px;
+  }
+  .max-w-\[980px\] {
+    max-width: 980px;
+  }
+  .max-w-\[1240px\] {
+    max-width: 1240px;
+  }
+  .min-w-0 {
+    min-width: calc(var(--spacing) * 0);
+  }
+  .flex-1 {
+    flex: 1;
+  }
+  .shrink-0 {
+    flex-shrink: 0;
+  }
+  .list-disc {
+    list-style-type: disc;
+  }
+  .grid-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .grid-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .grid-cols-\[400px_minmax\(0\,1fr\)\] {
+    grid-template-columns: 400px minmax(0,1fr);
+  }
+  .flex-col {
+    flex-direction: column;
+  }
+  .flex-wrap {
+    flex-wrap: wrap;
+  }
+  .items-center {
+    align-items: center;
+  }
+  .items-end {
+    align-items: flex-end;
+  }
+  .justify-between {
+    justify-content: space-between;
+  }
+  .justify-center {
+    justify-content: center;
+  }
+  .justify-end {
+    justify-content: flex-end;
+  }
+  .gap-1 {
+    gap: calc(var(--spacing) * 1);
+  }
+  .gap-1\.5 {
+    gap: calc(var(--spacing) * 1.5);
+  }
+  .gap-2 {
+    gap: calc(var(--spacing) * 2);
+  }
+  .gap-2\.5 {
+    gap: calc(var(--spacing) * 2.5);
+  }
+  .gap-3 {
+    gap: calc(var(--spacing) * 3);
+  }
+  .gap-4 {
+    gap: calc(var(--spacing) * 4);
+  }
+  .gap-5 {
+    gap: calc(var(--spacing) * 5);
+  }
+  .truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .overflow-hidden {
+    overflow: hidden;
+  }
+  .rounded-full {
+    border-radius: calc(infinity * 1px);
+  }
+  .rounded-lg {
+    border-radius: var(--radius-lg);
+  }
+  .rounded-md {
+    border-radius: var(--radius-md);
+  }
+  .rounded-xl {
+    border-radius: var(--radius-xl);
+  }
+  .border {
+    border-style: var(--tw-border-style);
+    border-width: 1px;
+  }
+  .border-r {
+    border-right-style: var(--tw-border-style);
+    border-right-width: 1px;
+  }
+  .border-b {
+    border-bottom-style: var(--tw-border-style);
+    border-bottom-width: 1px;
+  }
+  .border-\[\#2a2c32\] {
+    border-color: #2a2c32;
+  }
+  .border-\[\#24262b\] {
+    border-color: #24262b;
+  }
+  .bg-\[\#0f1013\] {
+    background-color: #0f1013;
+  }
+  .bg-\[\#17181c\] {
+    background-color: #17181c;
+  }
+  .bg-\[\#24262b\] {
+    background-color: #24262b;
+  }
+  .bg-black {
+    background-color: var(--color-black);
+  }
+  .bg-slate-400 {
+    background-color: var(--color-slate-400);
+  }
+  .bg-violet-400 {
+    background-color: var(--color-violet-400);
+  }
+  .bg-violet-500\/30 {
+    background-color: color-mix(in srgb, oklch(60.6% 0.25 292.717) 30%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-violet-500) 30%, transparent);
+    }
+  }
+  .p-4 {
+    padding: calc(var(--spacing) * 4);
+  }
+  .p-5 {
+    padding: calc(var(--spacing) * 5);
+  }
+  .p-12 {
+    padding: calc(var(--spacing) * 12);
+  }
+  .px-2 {
+    padding-inline: calc(var(--spacing) * 2);
+  }
+  .px-4 {
+    padding-inline: calc(var(--spacing) * 4);
+  }
+  .pt-8 {
+    padding-top: calc(var(--spacing) * 8);
+  }
+  .pt-10 {
+    padding-top: calc(var(--spacing) * 10);
+  }
+  .pt-14 {
+    padding-top: calc(var(--spacing) * 14);
+  }
+  .pb-4 {
+    padding-bottom: calc(var(--spacing) * 4);
+  }
+  .pb-8 {
+    padding-bottom: calc(var(--spacing) * 8);
+  }
+  .text-center {
+    text-align: center;
+  }
+  .text-\[9px\] {
+    font-size: 9px;
+  }
+  .text-\[10\.5px\] {
+    font-size: 10.5px;
+  }
+  .text-\[10px\] {
+    font-size: 10px;
+  }
+  .text-\[11\.5px\] {
+    font-size: 11.5px;
+  }
+  .text-\[11px\] {
+    font-size: 11px;
+  }
+  .text-\[12\.5px\] {
+    font-size: 12.5px;
+  }
+  .text-\[12px\] {
+    font-size: 12px;
+  }
+  .text-\[13\.5px\] {
+    font-size: 13.5px;
+  }
+  .text-\[13px\] {
+    font-size: 13px;
+  }
+  .text-\[14px\] {
+    font-size: 14px;
+  }
+  .text-\[15px\] {
+    font-size: 15px;
+  }
+  .text-\[17px\] {
+    font-size: 17px;
+  }
+  .text-\[18px\] {
+    font-size: 18px;
+  }
+  .text-\[20px\] {
+    font-size: 20px;
+  }
+  .text-\[22px\] {
+    font-size: 22px;
+  }
+  .leading-6 {
+    --tw-leading: calc(var(--spacing) * 6);
+    line-height: calc(var(--spacing) * 6);
+  }
+  .leading-tight {
+    --tw-leading: var(--leading-tight);
+    line-height: var(--leading-tight);
+  }
+  .font-bold {
+    --tw-font-weight: var(--font-weight-bold);
+    font-weight: var(--font-weight-bold);
+  }
+  .font-medium {
+    --tw-font-weight: var(--font-weight-medium);
+    font-weight: var(--font-weight-medium);
+  }
+  .font-semibold {
+    --tw-font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-semibold);
+  }
+  .text-amber-300 {
+    color: var(--color-amber-300);
+  }
+  .text-slate-200 {
+    color: var(--color-slate-200);
+  }
+  .text-slate-300 {
+    color: var(--color-slate-300);
+  }
+  .text-slate-400 {
+    color: var(--color-slate-400);
+  }
+  .text-slate-500 {
+    color: var(--color-slate-500);
+  }
+  .text-slate-700 {
+    color: var(--color-slate-700);
+  }
+}
+@property --tw-border-style {
+  syntax: "*";
+  inherits: false;
+  initial-value: solid;
+}
+@property --tw-leading {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-font-weight {
+  syntax: "*";
+  inherits: false;
+}
+@layer properties {
+  @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
+    *, ::before, ::after, ::backdrop {
+      --tw-border-style: solid;
+      --tw-leading: initial;
+      --tw-font-weight: initial;
+    }
+  }
+}
+
+</style>
+<style>
+  body { background:#08090a; color:#ececef; font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", "Noto Sans Devanagari", sans-serif; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .app { background:#0b0c0e; border:1px solid #24262b; border-radius:14px; overflow:hidden; min-height:600px; }
+  .panel { background: linear-gradient(180deg,#131418 0%,#101114 100%); border:1px solid #24262b; border-radius:14px; }
+  .card { border:1px solid #24262b; border-radius:14px; background:#101114; }
+  .chip { border:1px solid #2a2c32; background:#16171b; border-radius:9px; height:34px; padding:0 12px; display:inline-flex; align-items:center; gap:7px; font-size:13px; color:#e5e7eb; white-space:nowrap; }
+  .chip.sm { height:28px; padding:0 9px; font-size:12px; border-radius:8px; }
+  .chip.pri { background:#8b5cf6; border-color:#8b5cf6; color:#fff; }
+  .chip.big { height:46px; padding:0 22px; font-size:15px; border-radius:12px; font-weight:600; }
+  .chip.ghost { background:transparent; border-color:transparent; color:#9ca3af; }
+  .chip.warn { border-color:#b45309; background:rgba(245,158,11,.10); color:#fde68a; }
+  .tab { padding:6px 12px; border-radius:10px; font-size:13px; color:#abadb5; border:1px solid #24262b; background:#111214; cursor:pointer; }
+  .tab.on { color:#fff; background:#1f1a33; border-color:#8b5cf6; }
+  .scr { display:flex; align-items:center; gap:6px; padding:5px 10px; border-radius:9px; font-size:12px; color:#9ca3af; border:1px solid #24262b; background:#0e0f12; cursor:pointer; }
+  .scr.on { color:#fff; border-color:#6d5bd0; background:#17132a; }
+  .arrow { color:#4b5563; font-size:12px; }
+  .note { background:#101114; border:1px solid #24262b; border-radius:12px; }
+  .note b { color:#e9d5ff; }
+  .seg { display:inline-flex; gap:2px; padding:3px; border-radius:10px; background:#020617; border:1px solid #24262b; }
+  .seg span { padding:3px 11px; border-radius:7px; font-size:12px; color:#9ca3af; }
+  .seg span.on { background:#2a2440; color:#fff; box-shadow:inset 0 0 0 1px #8b5cf6; }
+  .drop { border:1.5px dashed #2f323a; border-radius:16px; background:#0d0e11; }
+  .field { height:40px; border-radius:10px; border:1px solid #2a2c32; background:#0b0c0e; display:flex; align-items:center; padding:0 12px; font-size:13px; color:#6b7280; gap:8px; }
+  .lbl { font-size:12px; color:#9ca3af; margin-bottom:6px; }
+  .opt { border:1px solid #24262b; border-radius:12px; padding:11px 13px; display:flex; gap:11px; align-items:flex-start; background:#0e0f12; }
+  .opt.on { border-color:#8b5cf6; background:#17132a; }
+  .dot { width:15px; height:15px; border-radius:50%; border:1.5px solid #6b7280; margin-top:2px; flex-shrink:0; }
+  .opt.on .dot { border-color:#a78bfa; box-shadow: inset 0 0 0 3px #17132a; background:#a78bfa; }
+  .sw { width:34px; height:20px; border-radius:10px; background:#8b5cf6; position:relative; flex-shrink:0; } .sw::after { content:''; position:absolute; right:3px; top:3px; width:14px; height:14px; border-radius:50%; background:#fff; }
+  .job { display:flex; align-items:center; gap:12px; font-size:13.5px; padding:9px 0; }
+  .ok { width:20px; height:20px; border-radius:50%; background:#065f46; color:#a7f3d0; font-size:11px; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .spin { width:20px; height:20px; border-radius:50%; border:2px solid #3b3366; border-top-color:#a78bfa; flex-shrink:0; }
+  .wait { width:20px; height:20px; border-radius:50%; border:2px solid #24262b; flex-shrink:0; }
+  .bar { height:8px; border-radius:4px; background:#1f2937; overflow:hidden; } .bar > i { display:block; height:100%; background:linear-gradient(90deg,#7c3aed,#a78bfa); }
+  .line { border-bottom:1px solid #17181c; padding:9px 18px 10px; cursor:pointer; }
+  .line:hover { background:#101116; }
+  .line.on { background:#121020; box-shadow: inset 3px 0 0 #8b5cf6; }
+  .lt { font-size:11px; color:#6b7280; margin-bottom:2px; }
+  .ed { box-shadow:0 0 0 1.5px #8b5cf6; background:rgba(139,92,246,.14); border-radius:5px; padding:1px 4px; margin:0 -4px; }
+  .caret { display:inline-block; width:1.5px; height:1em; background:#c4b5fd; vertical-align:-2px; margin-left:1px; }
+  .ib { width:28px; height:28px; border-radius:8px; border:1px solid #2a2c32; background:#16171b; display:inline-flex; align-items:center; justify-content:center; font-size:12px; color:#cbd5e1; }
+  .line.flag { box-shadow: inset 3px 0 0 #f59e0b; }
+  .play { width:30px; height:30px; border-radius:50%; border:1px solid #2a2c32; background:#16171b; display:inline-flex; align-items:center; justify-content:center; font-size:11px; color:#e5e7eb; }
+  .src { color:#7c7f89; font-size:12px; margin-top:3px; }
+  .tgt { font-size:14.5px; color:#f3f4f6; }
+  .edit { border:1px solid #8b5cf6; border-radius:9px; padding:8px 10px; background:#0b0c0e; font-size:14.5px; box-shadow:0 0 0 3px rgba(139,92,246,.18); }
+  .dl { border:1px solid #24262b; border-radius:14px; background:#101114; padding:18px; display:flex; flex-direction:column; gap:10px; }
+  .shrink-0 { flex-shrink:0; }
+  .tl { border-top:1px solid #24262b; background:#0d0e11; }
+  .tl-ruler { position:relative; height:26px; border-bottom:1px solid #1d1f23; font-size:10.5px; color:#6b7280; }
+  .tl-ruler span { position:absolute; top:7px; transform:translateX(-50%); }
+  .tl-ruler i { position:absolute; bottom:0; width:1px; height:5px; background:#2a2c32; }
+  .tl-lane { position:relative; height:40px; border-bottom:1px solid #1a1b1f; }
+  .tl-head { width:150px; flex-shrink:0; height:40px; display:flex; align-items:center; gap:7px; padding:0 12px; font-size:12px; color:#c6c8ce; border-right:1px solid #24262b; border-bottom:1px solid #1a1b1f; }
+  .blk { position:absolute; top:7px; bottom:7px; border-radius:999px; overflow:hidden; cursor:pointer; }
+  .blk .wv { height:100%; padding:0 6px; gap:1px; }
+  .blk .wv i { width:1.5px; opacity:.55; }
+  .blk.o { background:#1e2430; box-shadow:inset 0 0 0 1px #334155; color:#94a3b8; }
+  .blk.d { background:#231d3d; box-shadow:inset 0 0 0 1px #5b4bb0; color:#c4b5fd; }
+  .blk.sel { box-shadow:inset 0 0 0 1.5px #fff, 0 0 0 3px rgba(139,92,246,.35); }
+  .blk.d.flag { box-shadow:inset 0 0 0 1px #d97706; background:#2b2113; color:#fcd34d; }
+  .over { position:absolute; top:0; bottom:0; right:0; background:repeating-linear-gradient(135deg, rgba(245,158,11,.45) 0 3px, transparent 3px 6px); }
+  .ph { position:absolute; top:0; bottom:0; width:1.5px; background:#f43f5e; pointer-events:none; }
+  .ph-cap { position:absolute; top:3px; transform:translateX(-50%); background:#f43f5e; color:#fff; font-size:10px; padding:1px 5px; border-radius:4px; }
+  .zbtn { width:24px; height:24px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; color:#9ca3af; border:1px solid #2a2c32; font-size:13px; }
+  .mock { display:none; } .mock.on { display:block; }
+  .screen { display:none; } .screen.on { display:block; }
+  .modesw { display:inline-flex; gap:2px; padding:3px; border-radius:10px; background:#020617; border:1px solid #24262b; }
+  .modesw span { padding:4px 12px; border-radius:7px; font-size:12px; color:#9ca3af; }
+  .modesw span.on { background:#ececef; color:#0b0c0e; font-weight:600; }
+  .pstep { display:flex; align-items:center; gap:7px; font-size:12.5px; color:#6b7280; }
+  .pstep .n { width:20px; height:20px; border-radius:50%; background:#17181c; display:inline-flex; align-items:center; justify-content:center; font-size:11px; }
+  .pstep.on { color:#fff; } .pstep.on .n { background:#8b5cf6; color:#fff; }
+  .pstep.done { color:#a7f3d0; } .pstep.done .n { background:#065f46; color:#a7f3d0; }
+  .wv { display:flex; align-items:center; gap:1px; overflow:hidden; height:34px; }
+  .wv i { display:block; width:2px; flex-shrink:0; border-radius:1px; background:currentColor; opacity:.85; }
+</style>
+</head>
+<body class="p-5">
+<div class="max-w-[1240px] mx-auto">
+  <h1 class="text-[20px] font-semibold">Simple Mode</h1>
+  <p class="text-[13px] text-slate-400 mt-1 max-w-[980px]">ফাইল দিন, ভাষা আর ভয়েস বাছুন, একটা বোতাম চাপুন, শুনে দেখুন, ডাউনলোড করুন। পাঁচটা পাতা পরপর সাজানো, ছোট বোতামে ক্লিক করে এক পাতা থেকে পরের পাতায় যান। Check পাতার দুটো ধরন আছে, ওপরের ট্যাবে। Pro Mode যেমন আছে তেমনই থাকে, header-এর <b class="text-slate-200">Simple | Pro</b> সুইচ দিয়ে বদলানো যায়।</p>
+  <div class="flex gap-2 mt-4" id="mocktabs">
+    <button class="tab on" data-m="a">Mock A · Check: ভিডিও বাঁদিকে, লাইন ডানদিকে</button>
+    <button class="tab" data-m="b">Mock B · Check: ভিডিও ওপরে, লাইন নিচে</button>
+  </div>
+  <div id="host" class="mt-4"></div>
+
+  <div class="note p-4 mt-5 text-[13px] leading-6">
+    <b>পেছনে যা হয় (দেখা যায় না):</b>
+    <ul class="list-disc ml-5 mt-1 text-slate-300">
+      <li><b>Translate &amp; dub</b> চাপলে এখনকার কাজগুলোই পরপর চলে: Transcribe (scribe_v2) → স্পিকার → অনুবাদ (Full, sentence-first) → Dub &amp; sync (Chunk sync, ডিফল্ট সেটিংস) → Background।</li>
+      <li>এই বোতাম চাপাই অনুবাদের অনুমতি। বোতামের লেখাতেই “Translate” আছে। নিজের স্ক্রিপ্ট থাকলে <b>I have the script</b> বাছলে অনুবাদ হয় না, Paste script-এর মতো লাইনে বসে।</li>
+      <li>প্রতিটা ধাপ শেষ হলেই প্রজেক্ট সেভ হয়। অ্যাপ বন্ধ হয়ে গেলে খুললেই যেখানে থেমেছিল সেখান থেকে আবার চলে। ElevenLabs প্ল্যান WAV না দিলে আগের মতো MP3 192 হয়, আর সেটা জানানো হয়।</li>
+      <li><b>Open in Pro</b> চাপলে একই প্রজেক্ট Pro-তে খোলে, takes আর timing সব নিয়ে। Pro-র প্রজেক্ট Simple-এ খুললে Check পাতায় যায়।</li>
+      <li>লুকোনো থাকে: Edit timing, tracks, Video edit, DaVinci, ⚙-এর খুঁটিনাটি, Quick/Expert estimate, Tags, Grammar, Spread আর Cut at pauses।</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+const HEADER = (step, title = '', right = '') => {
+  const names = ['Upload','Setup','Dubbing','Check','Download'];
+  const prog = names.map((s,i)=>{ const n=i+1; const c = n===step?'on':(n<step?'done':''); return `<span class="pstep ${c}"><span class="n">${n<step?'✓':n}</span>${s}</span>`; }).join('<span class="text-slate-700">—</span>');
+  return `<div class="flex items-center gap-4 px-4 h-[58px] border-b border-[#24262b] bg-[#0f1013]">
+    <div class="flex items-center gap-2.5 min-w-0 w-[270px]"><div class="w-7 h-7 rounded-lg bg-violet-500/30"></div>
+      <div class="leading-tight"><div class="text-[15px] font-semibold">Dhvani</div><div class="text-[10px] text-slate-500">Dubbing studio</div></div>
+      ${title?`<span class="text-[12.5px] text-slate-400 ml-3 truncate">${title}</span>`:''}</div>
+    <div class="flex-1 flex justify-center items-center gap-2">${prog}</div>
+    <div class="w-[270px] flex justify-end items-center gap-2">${right}<span class="modesw"><span class="on">Simple</span><span>Pro</span></span></div>
+  </div>`;
+};
+function wave(n, seed, amp) { let s=seed,o=''; for(let i=0;i<n;i++){ s=(s*9301+49297)%233280; o+=`<i style="height:${(4+(s/233280)*amp).toFixed(1)}px"></i>`;} return o; }
+
+const LINES = [
+  ['When I first went to United States a few years ago,','कुछ साल पहले जब मैं पहली बार अमेरिका गया था,'],
+  ['wherever I went, everybody was talking about stress management.','मैं जहाँ भी जाता, हर कोई स्ट्रेस मैनेजमेंट की बातें कर रहा था।'],
+  ['I really couldn\'t understand this.','मुझे सच में यह बात समझ नहीं आई।'],
+  ['Because in my understanding,','क्योंकि मेरी समझ से,'],
+  ['we manage things which are precious to us.','हम उन चीज़ों को मैनेज करते हैं जो हमारे लिए कीमती हैं।'],
+  ['Our business, our family, our money, our wealth, our children…','हमारा बिज़नेस, हमारा परिवार, हमारा पैसा, हमारी दौलत, हमारे बच्चे…'],
+];
+
+/* 1 Upload */
+const S1 = `
+  <div class="app">${HEADER(1)}
+    <div class="max-w-[720px] mx-auto pt-14">
+      <div class="drop p-12 flex flex-col items-center gap-3">
+        <div class="w-12 h-12 rounded-xl bg-[#17181c] border border-[#2a2c32] flex items-center justify-center text-slate-300 text-[18px]">⤒</div>
+        <div class="text-[17px] font-medium">Drop a video to dub</div>
+        <div class="text-[12.5px] text-slate-500">MP4, MOV, MKV, WAV or MP3</div>
+        <div class="flex items-center gap-2 mt-1"><span class="chip pri">Choose a file</span></div>
+        <div class="flex items-center gap-2 w-full max-w-[460px] mt-3"><div class="h-px flex-1 bg-[#24262b]"></div><span class="text-[11px] text-slate-500">or</span><div class="h-px flex-1 bg-[#24262b]"></div></div>
+        <div class="field w-full max-w-[460px]">🔗 Paste a link: Drive, Dropbox, OneDrive…</div>
+      </div>
+    </div>
+  </div>`;
+
+/* 2 Setup */
+const S2 = `
+  <div class="app">${HEADER(2,'OCD-30403.mp4')}
+    <div class="max-w-[680px] mx-auto pt-8">
+      <div class="card p-4 flex items-center gap-3">
+        <div class="w-[44px] h-[76px] rounded-md bg-black"></div>
+        <div class="leading-tight"><div class="text-[14px]">OCD-30403.mp4</div><div class="text-[11.5px] text-slate-500 mono mt-1">1:44 · 1 speaker heard</div></div>
+        <span class="chip ghost sm ml-auto">Change</span>
+      </div>
+      <div class="card p-5 mt-3 flex flex-col gap-5">
+        <div><div class="lbl">Language</div>
+          <div class="flex items-center gap-2"><span class="chip">English ▾</span><span class="text-slate-500">→</span><span class="chip">Hindi ▾</span></div></div>
+        <div><div class="lbl">Voice</div>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="opt on"><span class="dot"></span><div><div class="text-[13.5px]">Speaker's own voice</div><div class="text-[11.5px] text-slate-400">Sounds like the person in the video</div></div></div>
+            <div class="opt"><span class="dot"></span><div><div class="text-[13.5px]">Pick a voice</div><div class="text-[11.5px] text-slate-400">From your voices</div></div></div>
+          </div></div>
+        <div><div class="lbl">Script</div>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="opt on"><span class="dot"></span><div><div class="text-[13.5px]">Translate it for me</div><div class="text-[11.5px] text-slate-400">English → Hindi, spoken style</div></div></div>
+            <div class="opt"><span class="dot"></span><div><div class="text-[13.5px]">I have the script</div><div class="text-[11.5px] text-slate-400">Paste it next, nothing is translated</div></div></div>
+          </div></div>
+        <div class="flex items-center gap-3"><span class="sw"></span><div><div class="text-[13.5px]">Keep the music and sound</div><div class="text-[11.5px] text-slate-400">Only the voices are swapped</div></div></div>
+      </div>
+      <div class="flex items-center mt-5">
+        <span class="text-[12px] text-slate-400">About <b class="text-slate-200">3 min</b> · about <b class="text-slate-200">2,100 credits</b></span>
+        <span class="chip pri big ml-auto">Translate &amp; dub →</span>
+      </div>
+    </div>
+  </div>`;
+
+/* 3 Dubbing */
+const S3 = `
+  <div class="app">${HEADER(3,'OCD-30403.mp4')}
+    <div class="max-w-[560px] mx-auto pt-14">
+      <div class="text-[18px] font-medium">Making the Hindi dub</div>
+      <div class="text-[12.5px] text-slate-500 mt-1">About 2 min left. You can close Dhvani, it carries on when you open it.</div>
+      <div class="bar mt-5"><i style="width:58%"></i></div>
+      <div class="card p-4 mt-5">
+        <div class="job"><span class="ok">✓</span>Listening to the video <span class="ml-auto text-slate-500 text-[12px]">38 lines</span></div>
+        <div class="job"><span class="ok">✓</span>Translating to Hindi</div>
+        <div class="job"><span class="spin"></span>Voicing the lines <span class="ml-auto text-slate-400 mono text-[12px]">22 of 38</span></div>
+        <div class="job"><span class="wait"></span><span class="text-slate-500">Fitting them to the video</span></div>
+        <div class="job"><span class="ok">✓</span>Keeping the music and sound</div>
+      </div>
+      <div class="flex justify-between mt-4"><span class="chip ghost sm">Open in Pro</span><span class="chip sm">Cancel</span></div>
+    </div>
+  </div>`;
+
+/* 4 Check */
+const fmt = (t) => `${Math.floor(t/60)}:${(t%60).toFixed(2).padStart(5,'0')}`;
+const lineRow = (l, i) => {
+  const on = i === 2, flag = i === 5, [a, b] = ORIG[i];
+  return `<div class="line ${on?'on':''} ${flag?'flag':''}">
+    <div class="lt mono">${fmt(a)} – ${fmt(b)}${flag?' <span class="text-amber-300" style="font-family:Inter,sans-serif">· a little fast</span>':''}</div>
+    <div class="tgt"><span class="${on?'ed':''}">${l[1]}${on?'<i class="caret"></i>':''}</span></div>
+    <div class="src">${l[0]}</div>
+    ${on?`<div class="flex items-center gap-1.5 mt-2">
+      <span class="ib" title="Lock: Redo all leaves this line as it is">🔓</span>
+      <span class="ib" title="Redo line: voice only this line again">↻</span>
+    </div>`:''}
+  </div>`;
+};
+const CHECK_TOP = `<div class="flex items-center gap-2 px-4 h-[52px] border-b border-[#24262b]">
+    <span class="text-[13.5px] font-medium">Check the dub</span>
+    <span class="chip sm warn">1 to look at</span>
+    <span class="seg ml-3"><span class="on">Dub</span><span>Original</span></span>
+    <span class="chip ghost sm ml-auto">Open in Pro</span><span class="chip pri sm">Download →</span>
+  </div>`;
+const TOTAL = 104;
+const ORIG = [[0.3,2.8],[4.9,8.3],[9.2,10.6],[11.9,13.6],[15.0,16.8],[20.4,27.0],[28.1,31.2],[32.8,37.6],[38.5,39.9],[41.2,43.9],[44.9,46.8],[48.0,53.5],[54.5,59.6],[61.5,68.0],[69.2,69.8],[70.0,81.2],[83.0,88.0]];
+const FIT = [0.96,1.02,0.97,1.03,0.98,1.0,0.95,1.04,0.97,1.01,0.99,0.96,1.02,0.98,1,0.97,1.03];
+const DUB = ORIG.map(([a,b],i)=> i===5 ? [a+0.1, 27.9] : [a+0.05, a+0.05+(b-a)*FIT[i]]);
+const pct = (t) => (t/TOTAL*100).toFixed(3)+'%';
+const TIMELINE = () => {
+  const ph = 9.6;
+  let ruler = '';
+  for (let t=0; t<=100; t+=10) ruler += `<i style="left:${pct(t)}"></i>` + (t ? `<span style="left:${pct(t)}">${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}</span>` : '');
+  const blocks = (arr, kind) => arr.map(([a,b],i)=>{
+    const sel = i===2 ? ' sel' : '', flag = kind==='d' && i===5;
+    const over = flag ? `<span class="over" style="width:${((27.9-27.0)/(27.9-20.5)*100).toFixed(1)}%"></span>` : '';
+    return `<span class="blk ${kind}${sel}${flag?' flag':''}" style="left:${pct(a)};width:${pct(b-a)}"><span class="wv">${wave(Math.max(4,Math.round((b-a)*5)), i*13+(kind==='d'?7:1), 14)}</span>${over}</span>`;
+  }).join('');
+  return `<div class="tl">
+    <div class="flex">
+      <div class="tl-head" style="height:26px;border-bottom:1px solid #1d1f23;justify-content:space-between"><span class="text-[11px] text-slate-500">Lines</span><span class="flex gap-1"><span class="zbtn">−</span><span class="zbtn">+</span></span></div>
+      <div class="flex-1 relative"><div class="tl-ruler">${ruler}<span class="ph-cap mono" style="left:${pct(ph)};top:4px">0:09.60</span></div></div>
+    </div>
+    <div class="flex">
+      <div>
+        <div class="tl-head"><span class="w-2 h-2 rounded-full bg-slate-400"></span>Original<span class="ml-auto text-[10.5px] text-slate-500">English</span></div>
+        <div class="tl-head"><span class="w-2 h-2 rounded-full bg-violet-400"></span>Dub<span class="ml-auto text-[10.5px] text-slate-500">Hindi</span></div>
+      </div>
+      <div class="flex-1 relative">
+        <div class="tl-lane">${blocks(ORIG,'o')}</div>
+        <div class="tl-lane">${blocks(DUB,'d')}</div>
+        <div class="ph" style="left:${pct(ph)}"></div>
+      </div>
+    </div>
+  </div>`;
+};
+const S4A = `
+  <div class="app">${HEADER(4,'OCD-30403.mp4')}
+    ${CHECK_TOP}
+    <div class="grid grid-cols-[400px_minmax(0,1fr)]">
+      <div class="p-4 border-r border-[#24262b]">
+        <div class="rounded-xl bg-black aspect-[9/16] max-h-[360px] mx-auto flex flex-col items-center justify-end pb-8 text-[12px] font-bold">
+          <span>मुझे सच में यह बात समझ नहीं आई।</span></div>
+        <div class="flex items-center justify-center gap-3 mt-3"><span class="play" style="width:36px;height:36px">▶</span><span class="mono text-[12px] text-slate-400">0:09 / 1:44</span></div>
+      </div>
+      <div class="max-h-[420px] overflow-hidden">${LINES.map((l,i)=>lineRow(l,i)).join('')}</div>
+    </div>
+    ${TIMELINE()}
+  </div>`;
+const S4B = `
+  <div class="app">${HEADER(4,'OCD-30403.mp4')}
+    ${CHECK_TOP}
+    <div class="flex gap-4 items-center p-4 border-b border-[#24262b]">
+      <div class="w-[150px] h-[220px] shrink-0 rounded-xl bg-black flex items-end justify-center pb-4 text-[9px] font-bold px-2 text-center">मुझे सच में यह बात समझ नहीं आई।</div>
+      <div class="flex-1">
+        <div class="flex items-center gap-3"><span class="play" style="width:40px;height:40px">▶</span><span class="mono text-[12.5px] text-slate-400">0:09 / 1:44</span></div>
+        <div class="text-[11.5px] text-slate-500 mt-2">Space plays · click a line or a block below to jump</div>
+      </div>
+    </div>
+    <div class="max-w-[860px] mx-auto max-h-[330px] overflow-hidden">${LINES.map((l,i)=>lineRow(l,i)).join('')}</div>
+    ${TIMELINE()}
+  </div>`;
+
+/* 5 Download */
+const S5 = `
+  <div class="app">${HEADER(5,'OCD-30403.mp4')}
+    <div class="max-w-[820px] mx-auto pt-10">
+      <div class="text-[18px] font-medium">The Hindi dub is ready</div>
+      <div class="text-[12.5px] text-slate-500 mt-1">1:44 · 38 lines · Speaker's own voice · music and sound kept</div>
+      <div class="grid grid-cols-3 gap-3 mt-6">
+        <div class="dl"><div class="text-[22px]">🎬</div><div class="text-[14px] font-medium">Video</div><div class="text-[11.5px] text-slate-400">MP4 with the Hindi sound</div><span class="chip pri mt-auto justify-center">Download</span></div>
+        <div class="dl"><div class="text-[22px]">🔊</div><div class="text-[14px] font-medium">Audio</div><div class="text-[11.5px] text-slate-400">WAV 48 kHz, dub with music</div><span class="chip mt-auto justify-center">Download</span></div>
+        <div class="dl"><div class="text-[22px]">💬</div><div class="text-[14px] font-medium">Subtitles</div><div class="text-[11.5px] text-slate-400">Hindi SRT, timed to the dub</div><span class="chip mt-auto justify-center">Download</span></div>
+      </div>
+      <div class="flex items-center gap-2 mt-6 text-[12.5px]">
+        <span class="chip sm ghost">← Back to Check</span>
+        <span class="chip sm ghost">Save project (.dhvani)</span>
+        <span class="chip sm ml-auto">Dub another video</span>
+      </div>
+    </div>
+  </div>`;
+
+const make = (check) => [['1','Upload',S1],['2','Setup',S2],['3','Dubbing',S3],['4','Check',check],['5','Download',S5]];
+const MOCKS = {
+  a: { screens: make(S4A), note: `<b>Mock A · ভিডিও বাঁদিকে, লাইন ডানদিকে:</b> খাড়া ভিডিও (reel) হলে পুরো উচ্চতা জুড়ে দেখা যায়, আর লাইনের তালিকাও লম্বা থাকে। Pro-র Review-এ ভিডিও ডানদিকে থাকে। এখানে বাঁদিকে রাখা হয়েছে, যাতে চোখ আগে ভিডিওতে যায়।<br>
+      <b>প্রতিটা লাইন (ElevenLabs-এর মতো ছোট):</b> ওপরে সময়, মাঝে Hindi, নিচে ধূসর English। লাইনে ক্লিক করলে সেখান থেকে বাজে, আর লেখাটাই সরাসরি এডিট হয়, শুধু লেখার চারপাশে একটা পাতলা বেগুনি দাগ পড়ে, আলাদা বড় বাক্স আসে না। বাছা লাইনের নিচে শুধু দুটো ছোট icon, নাম দেখা যায় মাউস রাখলে: 🔓 Lock (Redo all এই লাইন ছোঁয় না) আর ↻ Redo line (শুধু এই লাইন আবার বলানো হয়)। Phonetic টাইপিং সবসময় চালু থাকে, তাই আলাদা বোতাম লাগে না। বাকি লাইনে কোনো বোতাম থাকে না, তাই একসাথে বেশি লাইন দেখা যায়।<br>
+      <b>“1 to look at”:</b> শুধু সেই লাইনগুলো, যেগুলো সত্যিই দেখা দরকার (খুব দ্রুত বা খুব লম্বা)। ক্লিক করলে সেই লাইনে যায়।<br><b>নিচের টাইমলাইন (ElevenLabs-এর মতো, তবে ওপরে Original আর নিচে Dub):</b> প্রতিটা লাইন একটা করে block। একটা লাইন বাছলে ওপর-নিচের দুটো block-ই সাদা দাগে জ্বলে ওঠে, তাই আসল আর ডাব সোজাসুজি মিলিয়ে দেখা যায়। যেখানে ডাব আসলের চেয়ে লম্বা হয়ে গেছে, সেখানে block কমলা হয়, আর বাড়তি অংশে দাগ কাটা থাকে। block-এ ক্লিক করলে সেখান থেকে বাজে আর তালিকায় সেই লাইন খোলে। Dub-এর block একটু বাঁয়ে বা ডানে টেনে সরানো যায়, পাশের লাইনের ওপর ওঠে না। − / + দিয়ে জুম। এর বেশি কিছু (কাটা, tracks, fade) শুধু Pro-র Edit timing-এ।` },
+  b: { screens: make(S4B), note: `<b>Mock B · ভিডিও ওপরে, লাইন নিচে:</b> ওপরে ছোট ভিডিও আর বড় একটা ওয়েভ, তার নিচে মাঝখানে লাইনের তালিকা, পড়ার মতো করে।<br>
+      <b>ভালো দিক:</b> চওড়া (landscape) ভিডিও আর লম্বা লেখা দুটোই আরাম করে ধরে। ওয়েভে ক্লিক করে যেকোনো জায়গায় যাওয়া যায়।<br>
+      <b>খারাপ দিক:</b> খাড়া ভিডিও ছোট দেখায়, আর একসাথে কম লাইন দেখা যায়।<br><b>নিচের টাইমলাইন (ElevenLabs-এর মতো, তবে ওপরে Original আর নিচে Dub):</b> প্রতিটা লাইন একটা করে block। একটা লাইন বাছলে ওপর-নিচের দুটো block-ই সাদা দাগে জ্বলে ওঠে, তাই আসল আর ডাব সোজাসুজি মিলিয়ে দেখা যায়। যেখানে ডাব আসলের চেয়ে লম্বা হয়ে গেছে, সেখানে block কমলা হয়, আর বাড়তি অংশে দাগ কাটা থাকে। block-এ ক্লিক করলে সেখান থেকে বাজে আর তালিকায় সেই লাইন খোলে। Dub-এর block একটু বাঁয়ে বা ডানে টেনে সরানো যায়, পাশের লাইনের ওপর ওঠে না। − / + দিয়ে জুম। এর বেশি কিছু (কাটা, tracks, fade) শুধু Pro-র Edit timing-এ।` },
+};
+
+const host = document.getElementById('host');
+host.innerHTML = Object.entries(MOCKS).map(([k,m]) => `
+  <div class="mock ${k==='a'?'on':''}" data-m="${k}">
+    <div class="flex items-center gap-1.5 mb-3 flex-wrap">${m.screens.map(([n,t],i)=>`${i?'<span class="arrow">→</span>':''}<button class="scr ${i===0?'on':''}" data-i="${i}"><span class="mono text-[10.5px] text-slate-500">${n}</span>${t}</button>`).join('')}</div>
+    ${m.screens.map(([,,h],i)=>`<div class="screen ${i===0?'on':''}" data-i="${i}">${h}</div>`).join('')}
+    <div class="note p-4 mt-4 text-[13px] leading-6">${m.note}</div>
+  </div>`).join('');
+document.querySelectorAll('#mocktabs .tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('#mocktabs .tab').forEach(x => x.classList.toggle('on', x === t));
+  document.querySelectorAll('.mock').forEach(m => m.classList.toggle('on', m.dataset.m === t.dataset.m));
+});
+document.querySelectorAll('.mock').forEach(mock => mock.querySelectorAll('.scr').forEach(b => b.onclick = () => {
+  mock.querySelectorAll('.scr').forEach(x => x.classList.toggle('on', x === b));
+  mock.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.dataset.i === b.dataset.i));
+}));
+</script>
+</body>
+</html>

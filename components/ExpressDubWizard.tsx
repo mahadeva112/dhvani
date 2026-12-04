@@ -79,7 +79,7 @@ import {
 } from '../services/elevenLabsService';
 import { cartesiaTakesControls, isCartesiaVoice, MIN_CARTESIA_SPEED, MAX_CARTESIA_SPEED, type CartesiaVoicePrefs } from '../services/cartesiaService';
 import { SpeakerCastCard, SavedCastMenu, genderShort, type OwnSettingControl, type HeardState } from './SpeakerCastCard';
-import { hearSpeakerVoice, suggestSpeakerVoices } from '../services/speakerVoice';
+import { hearSpeakerVoice, pickDistinctVoices, suggestSpeakerVoices } from '../services/speakerVoice';
 import { samplePassage } from '../services/samplePassages';
 import { VoiceTryLine } from './VoiceTryLine';
 import { ResetDefaultsButton } from './ResetDefaultsButton';
@@ -201,6 +201,10 @@ import { SyncEditTimeline, type AudioTrackLanes, type ExtraLane, type SyncEditSt
 import { VideoEditWindow } from './VideoEditWindow';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { VideoExportWindow } from './VideoExportWindow';
+import { SimpleMode } from './simple/SimpleMode';
+import { SimpleVideoExport } from './simple/SimpleVideoExport';
+import type { UiMode } from './simple/simpleRun';
+import { lockLines, releaseLines } from '../services/syncAgainGuard';
 import { captionsFromSrt, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
 import { normalizeFrame } from '../services/videoFrame';
@@ -491,6 +495,9 @@ const VoiceSwitch: React.FC<{ label: string; on: boolean; onChange: (on: boolean
 
 interface ExpressDubWizardProps {
   /** The step on screen, owned by App so the header can show and change it. */
+  /** Simple shows Simple Mode's five pages on this project instead of Pro's steps. */
+  uiMode?: UiMode;
+  onUiModeChange?: (mode: UiMode) => void;
   activeStep: number;
   onStepChange: (step: number) => void;
   activeJob: BatchJob | null;
@@ -666,7 +673,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'simpleRun' | 'cast'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -675,6 +682,12 @@ interface ExpressDubWizardProps {
   onRetranscribeAudio?: (prompt: string) => Promise<void>;
   /** The transcript's explicit "Translate" choice; the only path that translates a waiting transcript. */
   onTranslateTranscript?: (options?: { fast?: boolean; natural?: boolean }) => Promise<void>;
+  /** ElevenLabs' translation card for the script choice (Pro). */
+  elevenTranslationCard?: React.ReactNode;
+  /** Simple: credits ElevenLabs' translation is thought to take (null hides the choice), and its start and stop. */
+  elevenEstimate?: number | null;
+  onElevenTranslate?: () => void;
+  onCancelEleven?: () => void;
   /** Saves the transcript as Dhvani JSON, paragraph text or subtitles; never transcribes or translates. */
   onExportTranscript?: (format: TranscriptFormat) => Promise<TranscriptExportResult>;
   /** Puts a cut made on the transcript screen on the project, keeping the cut as transcribed for Reset. */
@@ -726,6 +739,8 @@ interface ExpressDubWizardProps {
 }
 
 export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
+  uiMode = 'pro',
+  onUiModeChange,
   activeStep,
   onStepChange,
   activeJob,
@@ -844,6 +859,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onRetranslateSegments,
   onRetranscribeAudio,
   onTranslateTranscript,
+  elevenTranslationCard,
+  elevenEstimate = null,
+  onElevenTranslate,
+  onCancelEleven,
   voiceRate,
   speakerVoiceRates,
   fitTranslationToVoice = true,
@@ -1860,9 +1879,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   );
   const listenOriginal = useCallback((t: number) => switchTrack('source', { seek: t, play: true }), [switchTrack]);
 
+  /** Simple's Script step: the script is made and waits to be read, so each line's fit is worked out for it. */
+  const simpleReading = uiMode === 'simple' && Boolean(activeJob?.simpleRun && !activeJob.simpleRun.scriptOk) && !awaitingScript && !hasSyncReport;
   const syncPreview = useSyncPreview({
     enabled:
-      ((activeStep === 2 && !awaitingScript) || (activeStep === 3 && !hasSyncReport)) && !isSyncing && segments.length > 0,
+      ((activeStep === 2 && !awaitingScript) || (activeStep === 3 && !hasSyncReport) || simpleReading) && !isSyncing && segments.length > 0,
     segments,
     precision: syncOptions.precision,
     join: syncOptions.join,
@@ -3249,6 +3270,202 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     onAskAgain: onSmallerAskAgain,
   });
 
+  // Simple Mode: the same project through five pages, run by the same handlers Pro's buttons use.
+  if (uiMode === 'simple') {
+    const job = activeJob ?? null;
+    const units = hasSyncReport ? job?.syncReport?.units ?? [] : [];
+    const bank = job?.syncBank ?? null;
+    const lockedKeys = new Set(Object.entries(job?.syncEdits ?? {}).filter(([, edit]) => edit?.locked).map(([key]) => key));
+    const voiceName =
+      availableVoices.find((voice) => voice.voice_id === elVoiceId)?.name ?? POPULAR_ELEVENLABS_VOICES.find((voice) => voice.id === elVoiceId)?.name ?? null;
+    return (
+      <SimpleMode
+        job={job}
+        segments={segments}
+        uploadArea={<MediaStrip hero file={null} audioBuffer={null} onFileSelect={onFileSelect} onLoadSample={onLoadSampleSession} reading={reading} />}
+        languages={languages}
+        sourceLanguage={sourceLanguage}
+        targetLanguage={targetLanguage}
+        onSourceLanguageChange={onSourceLanguageChange}
+        onTargetLanguageChange={onTargetLanguageChange}
+        multiSpeakerInput={multiSpeakerInput}
+        onMultiSpeakerInputChange={onMultiSpeakerInputChange}
+        onSpeakerCountChange={onSpeakerCountChange}
+        voiceName={voiceName}
+        speakers={
+          transcribed && multiSpeaker
+            ? setupSpeakers.map((sp) => {
+                const first = segments.filter((seg) => speakerOf(seg) === sp.name).sort((a, b) => a.startTime - b.startTime)[0];
+                const voiceId = voiceOfSpeaker(sp.name);
+                const full = (availableVoices.find((v) => v.voice_id === voiceId)?.name || POPULAR_ELEVENLABS_VOICES.find((v) => v.id === voiceId)?.name || 'Voice').trim();
+                return {
+                  name: sp.name,
+                  color: sp.color,
+                  cues: sp.cues,
+                  seconds: sp.seconds,
+                  voiceName: full.split(/\s+[-–—|]\s+/)[0] || full,
+                  firstLine: first ? { start: first.startTime, end: first.endTime, text: (first.textSource || first.originalText || '').trim() } : null,
+                };
+              })
+            : []
+        }
+        renderSpeakerVoicePicker={(speaker, anchor, close) => (
+          <AnchoredPopover anchor={anchor} onClose={close} width={620} height={560} label={`Voice for ${speaker}`}>
+            <VoiceSelectorCard
+              elVoiceId={voiceOfSpeaker(speaker)}
+              // The main voice picked for a speaker leaves them on it, as the Cast does.
+              onElVoiceIdChange={(id) => {
+                onCastChange?.(speaker, id === elVoiceId ? null : id);
+                close();
+              }}
+              heading={`Voice for ${speaker}`}
+              shortlist
+              layout="list"
+              compact
+              pinnedVoiceIds={setupPinnedVoices}
+              availableVoices={availableVoices}
+              loading={voicesLoading}
+              targetLanguage={targetLanguage}
+              voiceEngine={voiceEngine}
+              onVoiceEngineChange={onVoiceEngineChange}
+              className="h-full"
+            />
+          </AnchoredPopover>
+        )}
+        renderSpeakerVoiceTry={(speaker) => tryControls(speaker)}
+        scriptUnits={simpleReading ? linePreview?.units ?? null : null}
+        onShorter={async (unit, avoid) => (await suggestLine(unit, avoid, 'shorter', 1))[0]?.text ?? null}
+        onCheckWording={(unit, text) => checkLine(unit, { text }, 'shorter')}
+        onUseWording={(unit, text) => useLine(unit, text)}
+        onRestoreTexts={restoreCueTexts}
+        onAutoCast={
+          availableVoices.length > 0 && onUpdateJobFields
+            ? (run) => {
+                // The speaker heard most keeps the main voice; everyone else without one of their own gets a different voice.
+                const cast = { ...(activeJob?.cast || {}) };
+                const need = setupSpeakers.slice(1).filter((sp) => !cast[sp.name]?.voiceId);
+                const picked = pickDistinctVoices(availableVoices, need.length, {
+                  language: targetLanguage,
+                  engine: voiceEngine,
+                  taken: [elVoiceId, ...Object.values(cast).map((c) => c.voiceId)],
+                });
+                need.forEach((sp, i) => {
+                  if (picked[i]) cast[sp.name] = { voiceId: picked[i].voice_id };
+                });
+                onUpdateJobFields({ cast, simpleRun: { ...run, voicesAuto: true } });
+              }
+            : undefined
+        }
+        renderVoicePicker={(anchor, close) => (
+          <AnchoredPopover anchor={anchor} onClose={close} width={620} height={560} label="Voice">
+            <VoiceSelectorCard
+              elVoiceId={elVoiceId}
+              onElVoiceIdChange={(id) => {
+                onElVoiceIdChange(id);
+                close();
+              }}
+              shortlist
+              layout="list"
+              compact
+              pinnedVoiceIds={setupPinnedVoices}
+              availableVoices={availableVoices}
+              loading={voicesLoading}
+              targetLanguage={targetLanguage}
+              voiceEngine={voiceEngine}
+              onVoiceEngineChange={onVoiceEngineChange}
+              className="h-full"
+            />
+          </AnchoredPopover>
+        )}
+        transcribed={transcribed}
+        scriptPending={awaitingScript}
+        hasDub={hasSyncReport}
+        isTranscribing={isTranscribing}
+        isTranslating={Boolean(isTranslatingLanguage)}
+        dubRunning={dubRunning}
+        transcribeStatus={pipelineStatus}
+        translationProgress={translationProgress}
+        syncProgress={syncProgress}
+        onSetRun={(run) => onUpdateJobFields?.({ simpleRun: run })}
+        onTranscribe={onAutoTranscribe}
+        // Simple translates with Natural: whole sentences in spoken language, checked lightly; about half Full's time.
+        onTranslate={() => (onTranslateTranscript ? onTranslateTranscript({ natural: true }) : Promise.reject(new Error('Translation is not available.')))}
+        elevenEstimate={elevenEstimate}
+        onElevenTranslate={onElevenTranslate}
+        onCancelEleven={onCancelEleven}
+        onStartDub={startDub}
+        onCancelTranscription={onCancelTranscription}
+        onCancelTranslation={onCancelTranslation}
+        onCancelSync={onCancelSync}
+        renderScriptPaste={(open, onClose) => (
+          <CustomScriptAlignModal
+            isOpen={open}
+            onClose={onClose}
+            segments={segments}
+            targetLanguage={targetLanguage}
+            audioDuration={job?.audioBuffer?.duration}
+            onApplyAlignedScript={(items) => {
+              handleApplyAlignedSegments(items);
+              onClose();
+            }}
+          />
+        )}
+        units={units}
+        player={{
+          currentTime,
+          isPlaying,
+          getLiveTime,
+          playbackRate,
+          duration: duration || job?.audioBuffer?.duration || 0,
+          onSeek,
+          onTogglePlay,
+          onPlaybackRateChange,
+          trackMode,
+          onTrackModeChange,
+        }}
+        video={reviewVideo.video}
+        onUpdateSegment={onUpdateSegment}
+        onRedoLine={onApplySyncLine}
+        busyLineKey={syncTakesBusy}
+        lockedKeys={lockedKeys}
+        onToggleLock={
+          bank && onSyncEditsChange
+            ? (key) => {
+                const edits = job?.syncEdits ?? null;
+                const number = segments.findIndex((seg) => String(seg.id) === key) + 1;
+                if (lockedKeys.has(key)) onSyncEditsChange(releaseLines(edits, [key], bank) ?? {}, `Unlock line ${number}`);
+                else onSyncEditsChange(lockLines(edits, [key], bank), `Lock line ${number}`);
+              }
+            : undefined
+        }
+        onOpenPro={() => {
+          onUiModeChange?.('pro');
+          if (hasSyncReport) setStepOverride(3);
+        }}
+        onDownloadWav={onDownloadWav}
+        onDownloadSrt={onDownloadSrt}
+        renderVideoExport={
+          reviewVideo.video && job
+            ? (onClose) => (
+                <SimpleVideoExport
+                  video={reviewVideo.video!}
+                  dub={job.syncedBlob ?? null}
+                  audioReady={!syncEditStatus || syncEditStatus.state === 'ready'}
+                  length={duration || job.audioBuffer?.duration || 0}
+                  style={captionStyle}
+                  mix={videoMix}
+                  name={`${projectFileStem(job)} - ${targetLanguage}`}
+                  onClose={onClose}
+                  onError={(err) => reportError(err, { title: 'Export MP4 failed', safe: 'The dub and the video are unchanged.' })}
+                />
+              )
+            : null
+        }
+        onNewDub={onResetSession}
+      />
+    );
+  }
+
   return (
     <div className="w-full flex-1 flex flex-col space-y-4 sm:space-y-5">
       {/* ========================================================================= */}
@@ -4050,6 +4267,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               transcriptCuts={activeJob.transcriptCuts}
               onHear={(start, end) => onPlaySegmentSolo({ id: 'cut', startTime: start, endTime: end, duration: end - start })}
               getPlayhead={() => getSourceLiveTime?.() ?? sourceClockTime}
+              elevenCard={elevenTranslationCard}
             />
           </>
           ) : (

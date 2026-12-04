@@ -520,3 +520,43 @@ export const cloneVoiceFromAudio = async (
 
   return apiUpload('/elevenlabs/voices/add', formData, keys(apiKey));
 };
+
+/** Where an ElevenLabs Dubbing translation stands; `srt` once it is dubbed. */
+export interface ElevenDubState {
+  status: 'dubbing' | 'dubbed' | 'failed';
+  error: string | null;
+  seconds: number | null;
+  srt?: string;
+}
+
+/**
+ * Sends the source to ElevenLabs Dubbing for its translation. Paid: sent once,
+ * never again by itself (not even after a backend restart).
+ */
+export const startElevenTranslate = async (
+  file: Blob & { name?: string },
+  { sourceLanguage, targetLanguage, apiKey, signal }: { sourceLanguage?: string; targetLanguage: string; apiKey?: string; signal?: AbortSignal }
+): Promise<{ dubbingId: string; expectedSeconds: number | null; targetCode: string }> => {
+  const form = new FormData();
+  form.append('file', file, file.name || 'source');
+  if (sourceLanguage) form.append('sourceLanguage', sourceLanguage);
+  form.append('targetLanguage', targetLanguage);
+  return apiUpload('/elevenlabs/dub-translate', form, { ...keys(apiKey), signal, retry: false });
+};
+
+export const getElevenTranslate = (dubbingId: string, lang: string, apiKey?: string, signal?: AbortSignal) =>
+  apiGet<ElevenDubState>(`/elevenlabs/dub-translate/${encodeURIComponent(dubbingId)}?lang=${encodeURIComponent(lang)}`, {
+    ...keys(apiKey),
+    signal,
+    retry: false,
+  });
+
+export const deleteElevenTranslate = (dubbingId: string, apiKey?: string) =>
+  apiJson(`/elevenlabs/dub-translate/${encodeURIComponent(dubbingId)}`, { method: 'DELETE', ...keys(apiKey) });
+
+/** Credits the ElevenLabs account has used this period, or null when it cannot be read. */
+export const creditsUsedNow = async (apiKey?: string): Promise<{ used: number; limit: number } | null> => {
+  const data = await validateApiKey(apiKey || '');
+  const sub = data?.user?.subscription;
+  return data?.isValid && sub && Number.isFinite(sub.character_count) ? { used: sub.character_count, limit: sub.character_limit } : null;
+};

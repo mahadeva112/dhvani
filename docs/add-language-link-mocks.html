@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Add language, link, speaker's own voice — mocks</title>
+<style>/* Tailwind, built offline */
+/*! tailwindcss v4.3.0 | MIT License | https://tailwindcss.com */
+@layer properties;
+@layer theme, base, components, utilities;
+@layer theme {
+  :root, :host {
+    --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
+      "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+      "Courier New", monospace;
+    --color-amber-200: oklch(92.4% 0.12 95.746);
+    --color-teal-300: oklch(85.5% 0.138 181.071);
+    --color-violet-500: oklch(60.6% 0.25 292.717);
+    --color-slate-200: oklch(92.9% 0.013 255.508);
+    --color-slate-300: oklch(86.9% 0.022 252.894);
+    --color-slate-400: oklch(70.4% 0.04 256.788);
+    --color-slate-500: oklch(55.4% 0.046 257.417);
+    --color-slate-600: oklch(44.6% 0.043 257.281);
+    --color-black: #000;
+    --spacing: 0.25rem;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+    --tracking-wide: 0.025em;
+    --leading-tight: 1.25;
+    --radius-lg: 0.5rem;
+    --radius-xl: 0.75rem;
+    --default-font-family: var(--font-sans);
+    --default-mono-font-family: var(--font-mono);
+  }
+}
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+  }
+  html, :host {
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+    tab-size: 4;
+    font-family: var(--default-font-family, ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji");
+    font-feature-settings: var(--default-font-feature-settings, normal);
+    font-variation-settings: var(--default-font-variation-settings, normal);
+    -webkit-tap-highlight-color: transparent;
+  }
+  hr {
+    height: 0;
+    color: inherit;
+    border-top-width: 1px;
+  }
+  abbr:where([title]) {
+    -webkit-text-decoration: underline dotted;
+    text-decoration: underline dotted;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+  a {
+    color: inherit;
+    -webkit-text-decoration: inherit;
+    text-decoration: inherit;
+  }
+  b, strong {
+    font-weight: bolder;
+  }
+  code, kbd, samp, pre {
+    font-family: var(--default-mono-font-family, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace);
+    font-feature-settings: var(--default-mono-font-feature-settings, normal);
+    font-variation-settings: var(--default-mono-font-variation-settings, normal);
+    font-size: 1em;
+  }
+  small {
+    font-size: 80%;
+  }
+  sub, sup {
+    font-size: 75%;
+    line-height: 0;
+    position: relative;
+    vertical-align: baseline;
+  }
+  sub {
+    bottom: -0.25em;
+  }
+  sup {
+    top: -0.5em;
+  }
+  table {
+    text-indent: 0;
+    border-color: inherit;
+    border-collapse: collapse;
+  }
+  :-moz-focusring {
+    outline: auto;
+  }
+  progress {
+    vertical-align: baseline;
+  }
+  summary {
+    display: list-item;
+  }
+  ol, ul, menu {
+    list-style: none;
+  }
+  img, svg, video, canvas, audio, iframe, embed, object {
+    display: block;
+    vertical-align: middle;
+  }
+  img, video {
+    max-width: 100%;
+    height: auto;
+  }
+  button, input, select, optgroup, textarea, ::file-selector-button {
+    font: inherit;
+    font-feature-settings: inherit;
+    font-variation-settings: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    border-radius: 0;
+    background-color: transparent;
+    opacity: 1;
+  }
+  :where(select:is([multiple], [size])) optgroup {
+    font-weight: bolder;
+  }
+  :where(select:is([multiple], [size])) optgroup option {
+    padding-inline-start: 20px;
+  }
+  ::file-selector-button {
+    margin-inline-end: 4px;
+  }
+  ::placeholder {
+    opacity: 1;
+  }
+  @supports (not (-webkit-appearance: -apple-pay-button))  or (contain-intrinsic-size: 1px) {
+    ::placeholder {
+      color: currentcolor;
+      @supports (color: color-mix(in lab, red, red)) {
+        color: color-mix(in oklab, currentcolor 50%, transparent);
+      }
+    }
+  }
+  textarea {
+    resize: vertical;
+  }
+  ::-webkit-search-decoration {
+    -webkit-appearance: none;
+  }
+  ::-webkit-date-and-time-value {
+    min-height: 1lh;
+    text-align: inherit;
+  }
+  ::-webkit-datetime-edit {
+    display: inline-flex;
+  }
+  ::-webkit-datetime-edit-fields-wrapper {
+    padding: 0;
+  }
+  ::-webkit-datetime-edit, ::-webkit-datetime-edit-year-field, ::-webkit-datetime-edit-month-field, ::-webkit-datetime-edit-day-field, ::-webkit-datetime-edit-hour-field, ::-webkit-datetime-edit-minute-field, ::-webkit-datetime-edit-second-field, ::-webkit-datetime-edit-millisecond-field, ::-webkit-datetime-edit-meridiem-field {
+    padding-block: 0;
+  }
+  ::-webkit-calendar-picker-indicator {
+    line-height: 1;
+  }
+  :-moz-ui-invalid {
+    box-shadow: none;
+  }
+  button, input:where([type="button"], [type="reset"], [type="submit"]), ::file-selector-button {
+    appearance: button;
+  }
+  ::-webkit-inner-spin-button, ::-webkit-outer-spin-button {
+    height: auto;
+  }
+  [hidden]:where(:not([hidden="until-found"])) {
+    display: none !important;
+  }
+}
+@layer utilities {
+  .absolute {
+    position: absolute;
+  }
+  .relative {
+    position: relative;
+  }
+  .top-\[52px\] {
+    top: 52px;
+  }
+  .right-\[96px\] {
+    right: 96px;
+  }
+  .z-10 {
+    z-index: 10;
+  }
+  .mx-auto {
+    margin-inline: auto;
+  }
+  .my-1 {
+    margin-block: calc(var(--spacing) * 1);
+  }
+  .my-1\.5 {
+    margin-block: calc(var(--spacing) * 1.5);
+  }
+  .mt-1 {
+    margin-top: calc(var(--spacing) * 1);
+  }
+  .mt-1\.5 {
+    margin-top: calc(var(--spacing) * 1.5);
+  }
+  .mt-2 {
+    margin-top: calc(var(--spacing) * 2);
+  }
+  .mt-2\.5 {
+    margin-top: calc(var(--spacing) * 2.5);
+  }
+  .mt-3 {
+    margin-top: calc(var(--spacing) * 3);
+  }
+  .mt-4 {
+    margin-top: calc(var(--spacing) * 4);
+  }
+  .mb-1\.5 {
+    margin-bottom: calc(var(--spacing) * 1.5);
+  }
+  .mb-2 {
+    margin-bottom: calc(var(--spacing) * 2);
+  }
+  .mb-3 {
+    margin-bottom: calc(var(--spacing) * 3);
+  }
+  .ml-3 {
+    margin-left: calc(var(--spacing) * 3);
+  }
+  .ml-5 {
+    margin-left: calc(var(--spacing) * 5);
+  }
+  .ml-auto {
+    margin-left: auto;
+  }
+  .flex {
+    display: flex;
+  }
+  .grid {
+    display: grid;
+  }
+  .aspect-\[9\/16\] {
+    aspect-ratio: 9/16;
+  }
+  .h-7 {
+    height: calc(var(--spacing) * 7);
+  }
+  .h-\[44px\] {
+    height: 44px;
+  }
+  .h-\[48px\] {
+    height: 48px;
+  }
+  .h-\[56px\] {
+    height: 56px;
+  }
+  .max-h-\[330px\] {
+    max-height: 330px;
+  }
+  .w-7 {
+    width: calc(var(--spacing) * 7);
+  }
+  .w-24 {
+    width: calc(var(--spacing) * 24);
+  }
+  .w-\[300px\] {
+    width: 300px;
+  }
+  .w-\[420px\] {
+    width: 420px;
+  }
+  .w-\[560px\] {
+    width: 560px;
+  }
+  .max-w-\[1240px\] {
+    max-width: 1240px;
+  }
+  .min-w-0 {
+    min-width: calc(var(--spacing) * 0);
+  }
+  .flex-1 {
+    flex: 1;
+  }
+  .list-disc {
+    list-style-type: disc;
+  }
+  .grid-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .grid-cols-\[6\.5rem_1fr_3rem\] {
+    grid-template-columns: 6.5rem 1fr 3rem;
+  }
+  .grid-cols-\[380px_minmax\(0\,1fr\)\] {
+    grid-template-columns: 380px minmax(0,1fr);
+  }
+  .grid-cols-\[minmax\(0\,1fr\)_300px\] {
+    grid-template-columns: minmax(0,1fr) 300px;
+  }
+  .grid-cols-\[minmax\(0\,1fr\)_360px\] {
+    grid-template-columns: minmax(0,1fr) 360px;
+  }
+  .flex-col {
+    flex-direction: column;
+  }
+  .items-center {
+    align-items: center;
+  }
+  .items-end {
+    align-items: flex-end;
+  }
+  .items-start {
+    align-items: flex-start;
+  }
+  .justify-center {
+    justify-content: center;
+  }
+  .justify-end {
+    justify-content: flex-end;
+  }
+  .gap-0\.5 {
+    gap: calc(var(--spacing) * 0.5);
+  }
+  .gap-1 {
+    gap: calc(var(--spacing) * 1);
+  }
+  .gap-2 {
+    gap: calc(var(--spacing) * 2);
+  }
+  .gap-2\.5 {
+    gap: calc(var(--spacing) * 2.5);
+  }
+  .gap-3 {
+    gap: calc(var(--spacing) * 3);
+  }
+  .gap-4 {
+    gap: calc(var(--spacing) * 4);
+  }
+  .truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .overflow-hidden {
+    overflow: hidden;
+  }
+  .overflow-visible {
+    overflow: visible;
+  }
+  .rounded-lg {
+    border-radius: var(--radius-lg);
+  }
+  .rounded-xl {
+    border-radius: var(--radius-xl);
+  }
+  .border-t {
+    border-top-style: var(--tw-border-style);
+    border-top-width: 1px;
+  }
+  .border-b {
+    border-bottom-style: var(--tw-border-style);
+    border-bottom-width: 1px;
+  }
+  .border-l {
+    border-left-style: var(--tw-border-style);
+    border-left-width: 1px;
+  }
+  .border-\[\#24262b\] {
+    border-color: #24262b;
+  }
+  .bg-black {
+    background-color: var(--color-black);
+  }
+  .bg-violet-500\/30 {
+    background-color: color-mix(in srgb, oklch(60.6% 0.25 292.717) 30%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-violet-500) 30%, transparent);
+    }
+  }
+  .p-2 {
+    padding: calc(var(--spacing) * 2);
+  }
+  .p-3 {
+    padding: calc(var(--spacing) * 3);
+  }
+  .p-4 {
+    padding: calc(var(--spacing) * 4);
+  }
+  .p-5 {
+    padding: calc(var(--spacing) * 5);
+  }
+  .p-6 {
+    padding: calc(var(--spacing) * 6);
+  }
+  .px-2 {
+    padding-inline: calc(var(--spacing) * 2);
+  }
+  .px-3 {
+    padding-inline: calc(var(--spacing) * 3);
+  }
+  .px-4 {
+    padding-inline: calc(var(--spacing) * 4);
+  }
+  .pt-1 {
+    padding-top: calc(var(--spacing) * 1);
+  }
+  .pb-2 {
+    padding-bottom: calc(var(--spacing) * 2);
+  }
+  .pb-3 {
+    padding-bottom: calc(var(--spacing) * 3);
+  }
+  .pb-6 {
+    padding-bottom: calc(var(--spacing) * 6);
+  }
+  .text-right {
+    text-align: right;
+  }
+  .text-\[10\.5px\] {
+    font-size: 10.5px;
+  }
+  .text-\[10px\] {
+    font-size: 10px;
+  }
+  .text-\[11\.5px\] {
+    font-size: 11.5px;
+  }
+  .text-\[11px\] {
+    font-size: 11px;
+  }
+  .text-\[12\.5px\] {
+    font-size: 12.5px;
+  }
+  .text-\[12px\] {
+    font-size: 12px;
+  }
+  .text-\[13\.5px\] {
+    font-size: 13.5px;
+  }
+  .text-\[13px\] {
+    font-size: 13px;
+  }
+  .text-\[14px\] {
+    font-size: 14px;
+  }
+  .text-\[15px\] {
+    font-size: 15px;
+  }
+  .text-\[20px\] {
+    font-size: 20px;
+  }
+  .leading-6 {
+    --tw-leading: calc(var(--spacing) * 6);
+    line-height: calc(var(--spacing) * 6);
+  }
+  .leading-tight {
+    --tw-leading: var(--leading-tight);
+    line-height: var(--leading-tight);
+  }
+  .font-bold {
+    --tw-font-weight: var(--font-weight-bold);
+    font-weight: var(--font-weight-bold);
+  }
+  .font-medium {
+    --tw-font-weight: var(--font-weight-medium);
+    font-weight: var(--font-weight-medium);
+  }
+  .font-semibold {
+    --tw-font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-semibold);
+  }
+  .tracking-wide {
+    --tw-tracking: var(--tracking-wide);
+    letter-spacing: var(--tracking-wide);
+  }
+  .text-amber-200 {
+    color: var(--color-amber-200);
+  }
+  .text-slate-200 {
+    color: var(--color-slate-200);
+  }
+  .text-slate-300 {
+    color: var(--color-slate-300);
+  }
+  .text-slate-400 {
+    color: var(--color-slate-400);
+  }
+  .text-slate-500 {
+    color: var(--color-slate-500);
+  }
+  .text-slate-600 {
+    color: var(--color-slate-600);
+  }
+  .text-teal-300\/70 {
+    color: color-mix(in srgb, oklch(85.5% 0.138 181.071) 70%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      color: color-mix(in oklab, var(--color-teal-300) 70%, transparent);
+    }
+  }
+  .uppercase {
+    text-transform: uppercase;
+  }
+  .italic {
+    font-style: italic;
+  }
+}
+@property --tw-border-style {
+  syntax: "*";
+  inherits: false;
+  initial-value: solid;
+}
+@property --tw-leading {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-font-weight {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-tracking {
+  syntax: "*";
+  inherits: false;
+}
+@layer properties {
+  @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
+    *, ::before, ::after, ::backdrop {
+      --tw-border-style: solid;
+      --tw-leading: initial;
+      --tw-font-weight: initial;
+      --tw-tracking: initial;
+    }
+  }
+}
+
+</style>
+<style>
+  body { background:#08090a; color:#ececef; font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", "Noto Sans Devanagari", sans-serif; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .panel { background: linear-gradient(180deg,#131418 0%,#101114 100%); border:1px solid #24262b; border-radius:14px; }
+  .chip { border:1px solid #2a2c32; background:#16171b; border-radius:8px; height:30px; padding:0 10px; display:inline-flex; align-items:center; gap:6px; font-size:12px; color:#e5e7eb; white-space:nowrap; }
+  .chip.pri { background:#8b5cf6; border-color:#8b5cf6; color:#fff; }
+  .chip.hot { border-color:#2dd4bf; background:rgba(45,212,191,.10); color:#ccfbf1; }
+  .tab { padding:6px 12px; border-radius:10px; font-size:13px; color:#abadb5; border:1px solid #24262b; background:#111214; cursor:pointer; }
+  .tab.on { color:#fff; background:#1f1a33; border-color:#8b5cf6; }
+  .sub { padding:4px 10px; border-radius:8px; font-size:12px; color:#9ca3af; border:1px solid #24262b; background:#0e0f12; cursor:pointer; }
+  .sub.on { color:#fff; border-color:#6d5bd0; background:#17132a; }
+  .note { background:#101114; border:1px solid #24262b; border-radius:12px; }
+  .note b { color:#e9d5ff; }
+  .new { display:inline-flex; align-items:center; height:16px; padding:0 5px; border-radius:4px; font-size:9.5px; font-weight:700; background:#facc15; color:#1a1300; }
+  .seg { display:inline-flex; gap:2px; padding:3px; border-radius:11px; background:#020617; border:1px solid #24262b; }
+  .seg span { padding:4px 11px; border-radius:8px; font-size:12px; color:#9ca3af; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+  .seg span.on { background:#2a2440; color:#fff; box-shadow:inset 0 0 0 1px #8b5cf6; }
+  .step { font-size:12.5px; color:#9ca3af; padding:6px 10px; border-radius:8px; display:inline-flex; align-items:center; gap:6px; }
+  .step.on { color:#fff; background:#1b1d22; }
+  .num { width:18px; height:18px; border-radius:50%; font-size:10.5px; display:inline-flex; align-items:center; justify-content:center; background:#24262b; color:#cbd5e1; }
+  .step.on .num { background:#8b5cf6; color:#fff; }
+  .st { width:7px; height:7px; border-radius:50%; display:inline-block; flex-shrink:0; }
+  .row { display:grid; grid-template-columns: 3.2rem minmax(0,1fr) minmax(0,1fr); gap:14px; padding:9px 14px; border-bottom:1px solid #1b1d21; font-size:13px; align-items:start; }
+  .row .t { color:#6b7280; font-size:11px; padding-top:2px; }
+  .row .src { color:#9ca3af; }
+  .menu { background:#15161a; border:1px solid #2a2c32; border-radius:12px; box-shadow:0 18px 40px rgba(0,0,0,.5); }
+  .mi { padding:7px 10px; border-radius:8px; font-size:12.5px; display:flex; align-items:center; gap:8px; }
+  .mi.on { background:#1f1a33; }
+  .bar { height:6px; border-radius:3px; background:#1f2937; overflow:hidden; } .bar > i { display:block; height:100%; background:#8b5cf6; }
+  input[type=range] { accent-color:#8b5cf6; height:4px; width:100%; }
+  .mock { display:none; } .mock.on { display:block; }
+  .part { display:none; } .part.on { display:block; }
+  .drop { border:1.5px dashed #2f323a; border-radius:14px; background:#0d0e11; }
+  .field { height:34px; border-radius:9px; border:1px solid #2a2c32; background:#0b0c0e; display:flex; align-items:center; padding:0 10px; font-size:12.5px; color:#cbd5e1; gap:8px; }
+  .field.focus { border-color:#8b5cf6; box-shadow:0 0 0 3px rgba(139,92,246,.2); }
+  .radio { display:flex; gap:10px; align-items:flex-start; padding:9px 11px; border:1px solid #24262b; border-radius:10px; }
+  .radio.on { border-color:#8b5cf6; background:#17132a; }
+  .dot { width:14px; height:14px; border-radius:50%; border:1.5px solid #6b7280; margin-top:2px; flex-shrink:0; }
+  .radio.on .dot { border-color:#a78bfa; box-shadow: inset 0 0 0 3px #17132a; background:#a78bfa; }
+</style>
+</head>
+<body class="p-5">
+<div class="max-w-[1240px] mx-auto">
+  <h1 class="text-[20px] font-semibold">ElevenLabs-এ আছে, Dhvani-তে নেই: তিনটে ফিচারের mock</h1>
+  <p class="text-[13px] text-slate-400 mt-1">ওপরে ফিচার বাছুন, তারপর তার mock। অ্যাপের লেখা ইংরেজিতে, যেমন অ্যাপে থাকে। ব্যাখ্যা বাংলায়।</p>
+  <div class="flex gap-2 mt-4" id="parts">
+    <button class="tab on" data-p="lang">১ · Add language</button>
+    <button class="tab" data-p="link">২ · লিঙ্ক থেকে আনা</button>
+    <button class="tab" data-p="voice">৩ · বক্তার নিজের গলা (Speaker similarity)</button>
+  </div>
+  <div id="host" class="mt-4"></div>
+</div>
+
+<script>
+const HEADER = (center, right = '') => `
+  <div class="flex items-center gap-4 px-4 h-[56px] border-b border-[#24262b]">
+    <div class="flex items-center gap-2.5 min-w-0"><div class="w-7 h-7 rounded-lg bg-violet-500/30"></div>
+      <div class="leading-tight"><div class="text-[15px] font-semibold">Dhvani</div><div class="text-[10px] text-slate-500">Dubbing studio</div></div>
+      <span class="text-[12.5px] text-slate-400 ml-3 truncate">OCD-30403.mp4</span></div>
+    <div class="flex-1 flex justify-center">${center}</div>
+    <div class="flex items-center gap-2">${right}<span class="chip">Export ▾</span></div>
+  </div>`;
+const STEPS = (on = 2) => `<div class="flex gap-1">${['Source &amp; voice','Review','Dub'].map((s,i)=>`<span class="step ${i+1===on?'on':''}"><span class="num">${i+1}</span>${s}</span>`).join('')}</div>`;
+
+const LINES = [
+  ['0:00.3','When I first went to United States a few years ago,','कुछ साल पहले जब मैं पहली बार अमेरिका गया था,','சில வருடங்களுக்கு முன் நான் முதல் முறை அமெரிக்கா போனபோது,'],
+  ['0:04.9','wherever I went, everybody was talking about stress management.','मैं जहाँ भी जाता, हर कोई स्ट्रेस मैनेजमेंट की बातें कर रहा था।','நான் எங்கே போனாலும், எல்லோரும் ஸ்ட்ரெஸ் மேனேஜ்மென்ட் பற்றியே பேசினார்கள்.'],
+  ['0:09.2','I really couldn\'t understand this.','मुझे सच में यह बात समझ नहीं आई।','எனக்கு இது உண்மையில் புரியவில்லை.'],
+  ['0:11.9','Because in my understanding,','क्योंकि मेरी समझ से,',''],
+  ['0:15.0','we manage things which are precious to us.','हम उन चीज़ों को मैनेज करते हैं जो हमारे लिए कीमती हैं।',''],
+];
+const rows = (col) => LINES.map(l => `<div class="row"><span class="t mono">${l[0]}</span><span class="src">${l[1]}</span><span>${l[col] || '<span class="text-slate-600 italic">Not translated yet</span>'}</span></div>`).join('');
+
+function reviewBody(lang, col, extra = '') {
+  return `<div class="grid grid-cols-[minmax(0,1fr)_300px]">
+    <div>
+      <div class="row" style="padding-top:8px;padding-bottom:8px"><span></span><span class="text-[11px] text-slate-500 uppercase tracking-wide">English · original</span><span class="text-[11px] text-slate-500 uppercase tracking-wide">${lang}</span></div>
+      ${extra}
+      ${rows(col)}
+    </div>
+    <div class="border-l border-[#24262b] p-3"><div class="rounded-xl bg-black aspect-[9/16] max-h-[330px] mx-auto flex items-end justify-center pb-6 text-[11px] font-bold">WHEN I FIRST WENT TO UNITED</div></div>
+  </div>`;
+}
+function note(html) { return `<div class="note p-4 text-[13px] leading-6">${html}</div>`; }
+
+const LANG_SHARED = note(`<b>সব mock-এ এক:</b>
+  <ul class="list-disc ml-5 mt-1 text-slate-300">
+    <li><b>সব ভাষার মধ্যে ভাগ করা:</b> আসল ফাইল, transcript, লাইনের ভাগ, স্পিকার, Background।</li>
+    <li><b>প্রতিটা ভাষার আলাদা:</b> অনুবাদ, প্রতিটা স্পিকারের ভয়েস, takes, Sync, sign-off, undo history।</li>
+    <li><b>নতুন ভাষা যোগ করলে অনুবাদ নিজে থেকে শুরু হয় না।</b> আগের মতোই Translate কার্ড আর Paste script কার্ড আসে, আপনি চাপলে তবেই অনুবাদ হয়।</li>
+    <li>English-এ transcript-এর কোনো লাইন বদলালে, যে ভাষাগুলোতে সেই লাইন আগেই অনুবাদ হয়ে গেছে, সেখানে লাইনটায় ● <i>Original changed</i> দাগ পড়ে। নিজে থেকে কিছু বদলায় না।</li>
+    <li>Export ▾-এ নতুন বিকল্প: <b>This language</b> অথবা <b>All languages</b> (প্রতিটা ভাষার আলাদা ফোল্ডার, ভেতরে WAV + SRT)। একটা .dhvani ফাইলে সব ভাষা থাকে।</li>
+  </ul>`);
+
+const LANG = {
+  a: `
+    <div class="panel overflow-hidden">
+      ${HEADER(STEPS(2))}
+      <div class="flex items-center gap-3 px-4 h-[48px] border-b border-[#24262b]">
+        <span class="seg">
+          <span>English <span class="text-slate-500">(original)</span></span>
+          <span class="on"><i class="st" style="background:#34d399"></i>Hindi</span>
+          <span><i class="st" style="background:#fbbf24"></i>Tamil</span>
+        </span>
+        <span class="chip">+ Add language <span class="new">NEW</span></span>
+        <span class="ml-auto text-[11.5px] text-slate-500">● synced &nbsp; ● in review &nbsp; ○ not started</span>
+      </div>
+      ${reviewBody('Hindi', 2)}
+    </div>
+    <div class="grid grid-cols-[380px_minmax(0,1fr)] gap-4 mt-4 items-start">
+      <div class="menu p-4">
+        <div class="text-[13.5px] font-medium">Add a language</div>
+        <div class="field focus mt-3">🔍 Bengali</div>
+        <div class="mt-2 flex flex-col gap-0.5">
+          <div class="mi on">Bengali <span class="text-slate-500 text-[11px] ml-auto">বাংলা</span></div>
+          <div class="mi">Gujarati <span class="text-slate-500 text-[11px] ml-auto">ગુજરાતી</span></div>
+          <div class="mi">Kannada <span class="text-slate-500 text-[11px] ml-auto">ಕನ್ನಡ</span></div>
+        </div>
+        <div class="text-[11.5px] text-slate-400 mt-3 mb-1.5">Voices</div>
+        <div class="radio on"><span class="dot"></span><div><div class="text-[12.5px]">Same as Hindi</div><div class="text-[11px] text-slate-400">Speaker 0 → Sadhguru (own clone)</div></div></div>
+        <div class="radio mt-1.5"><span class="dot"></span><div><div class="text-[12.5px]">Pick for each speaker</div></div></div>
+        <div class="flex justify-end gap-2 mt-4"><span class="chip">Cancel</span><span class="chip pri">Add Bengali</span></div>
+      </div>
+      ${note(`<b>Mock A · ওপরে ভাষার সুইচ (ElevenLabs-এর মতো):</b> ধাপের বারের ঠিক নিচে একটা সারি, যেখানে সব ভাষা পাশাপাশি থাকে, প্রতিটার পাশে অবস্থার রঙ। এক ক্লিকে ভাষা বদলায়, আর Review / Dub ধাপ সেই ভাষারটা দেখায়।<br>
+        <b>ভালো দিক:</b> সব ভাষা একসাথে চোখে পড়ে, কোনটা কোথায় আছে বোঝা যায়। ElevenLabs থেকে আসা লোকেরা চেনা জিনিস পাবে।<br>
+        <b>খারাপ দিক:</b> পুরো স্ক্রিন জুড়ে একটা সারি বাড়ে, অথচ বেশিরভাগ প্রজেক্টে ভাষা একটাই থাকে। তাই ভাষা মাত্র একটা হলে সারিটা লুকোনো থাকবে, শুধু header-এ + Add language দেখাবে।`)}
+    </div>`,
+  b: `
+    <div class="panel overflow-visible relative">
+      ${HEADER(STEPS(2), `<span class="chip hot">Hindi ▾ <span class="text-teal-300/70 text-[11px]">1 of 2</span></span>`)}
+      <div class="absolute right-[96px] top-[52px] w-[300px] menu p-2 z-10">
+        <div class="mi on"><i class="st" style="background:#34d399"></i>Hindi<span class="ml-auto text-[11px] text-slate-400">Synced · 1:44</span></div>
+        <div class="mi"><i class="st" style="background:#fbbf24"></i>Tamil<span class="ml-auto text-[11px] text-slate-400">Review · 3 of 38 left</span></div>
+        <div class="border-t border-[#24262b] my-1.5"></div>
+        <div class="mi">+ Add language… <span class="new">NEW</span></div>
+        <div class="mi text-slate-400">Rename / remove a language…</div>
+      </div>
+      ${reviewBody('Hindi', 2)}
+    </div>
+    <div class="mt-4">${note(`<b>Mock B · header-এ ভাষার ড্রপডাউন:</b> Export-এর বাঁদিকে একটা chip, যেমন “Hindi ▾ 1 of 2”। খুললে প্রতিটা ভাষা আর তার অবস্থা দেখায় (Synced, কত লাইন বাকি), সাথে + Add language।<br>
+        <b>ভালো দিক:</b> নতুন কোনো সারি লাগে না। Review-এর লাইনগুলো যতটা জায়গা পায় এখন, ততটাই পায়। এক ভাষার প্রজেক্টে chip-টা শুধু “+ Language” লেখা থাকে।<br>
+        <b>খারাপ দিক:</b> ভাষা বদলাতে দুটো ক্লিক লাগে। অন্য ভাষাগুলোর অবস্থা ড্রপডাউন না খুললে দেখা যায় না।`)}</div>`,
+  c: `
+    <div class="panel overflow-hidden">
+      ${HEADER(STEPS(2), `<span class="chip">+ Add language <span class="new">NEW</span></span>`)}
+      <div class="flex items-center gap-2 px-4 h-[44px] border-b border-[#24262b] text-[12px]">
+        <span class="text-slate-400">Compare with</span>
+        <span class="seg"><span class="on">English</span><span>Tamil</span></span>
+        <span class="ml-auto text-slate-500">Editing <b class="text-slate-200">Hindi</b></span>
+      </div>
+      <div class="grid grid-cols-[minmax(0,1fr)_300px]">
+        <div>
+          <div class="row" style="grid-template-columns:3.2rem minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)"><span></span><span class="text-[11px] text-slate-500 uppercase">English · original</span><span class="text-[11px] text-slate-500 uppercase">Hindi · editing</span><span class="text-[11px] text-slate-500 uppercase">Tamil · read only</span></div>
+          ${LINES.map(l=>`<div class="row" style="grid-template-columns:3.2rem minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)"><span class="t mono">${l[0]}</span><span class="src">${l[1]}</span><span>${l[2]}</span><span class="text-slate-400">${l[3]||'<span class="text-slate-600 italic">—</span>'}</span></div>`).join('')}
+        </div>
+        <div class="border-l border-[#24262b] p-3"><div class="rounded-xl bg-black aspect-[9/16] max-h-[330px] mx-auto"></div></div>
+      </div>
+    </div>
+    <div class="mt-4">${note(`<b>Mock C · পাশাপাশি তিনটে কলাম:</b> Review-এ একটা ভাষা এডিট করা হয়, আর পাশে অন্য একটা ভাষা শুধু দেখার জন্য রাখা যায়। এডিটের ভাষা বদলাতে হয় Mock A-র মতো ওপরের সুইচ থেকে।<br>
+        <b>ভালো দিক:</b> যে দুটো ভাষা কাছাকাছি (যেমন Hindi আর Marathi), সেখানে একটা থেকে আরেকটা মিলিয়ে দেখা সহজ।<br>
+        <b>খারাপ দিক:</b> লেখার জায়গা কমে যায়, আর ছোট পর্দায় তিনটে কলাম চাপাচাপি হয়। তাই “Compare with” ডিফল্টে বন্ধ থাকবে।`)}</div>`,
+};
+
+const LINK = `
+  <div class="panel p-6">
+    <div class="drop p-6 flex flex-col items-center gap-3">
+      <div class="text-[14px]">Drop a video or audio file here</div>
+      <div class="flex items-center gap-2"><span class="chip">Choose a file</span><span class="text-slate-500 text-[12px]">or</span></div>
+      <div class="field focus w-[560px]">🔗 <span>https://drive.google.com/file/d/1aB…/view</span><span class="ml-auto chip pri" style="height:24px">Get it</span></div>
+      <div class="text-[11.5px] text-slate-500">Google Drive, Dropbox, OneDrive, or any link straight to a file. YouTube and Vimeo: only your own videos. <span class="new">NEW</span></div>
+    </div>
+    <div class="flex items-center gap-2 mt-3">
+      <span class="chip">From English ▾</span><span class="chip">To Hindi ▾</span><span class="chip">Voice ▾</span><span class="chip pri ml-auto" style="opacity:.5">Transcribe</span>
+    </div>
+  </div>
+  <div class="grid grid-cols-2 gap-4 mt-4">
+    <div class="panel p-4">
+      <div class="text-[12px] text-slate-500 mb-2">আনার সময়</div>
+      <div class="flex items-center gap-3 text-[12.5px]"><span>🎬 OCD-30403.mp4</span><span class="text-slate-500">from drive.google.com</span></div>
+      <div class="bar mt-2.5"><i style="width:38%"></i></div>
+      <div class="flex text-[11.5px] text-slate-400 mt-1.5"><span class="mono">38% · 41 of 108 MB</span><span class="ml-auto">Cancel</span></div>
+    </div>
+    <div class="panel p-4">
+      <div class="text-[12px] text-slate-500 mb-2">না আনা গেলে</div>
+      <div class="text-[12.5px] text-amber-200">This link needs a sign-in, so Dhvani can't get the file.</div>
+      <div class="text-[11.5px] text-slate-400 mt-1">Set the file to “Anyone with the link”, or download it and drop it here.</div>
+    </div>
+  </div>
+  <div class="mt-4">${note(`<b>লিঙ্ক থেকে আনা (একটাই mock):</b> drop area-র ভেতরে, Choose a file-এর ঠিক নিচে একটা লিঙ্কের ঘর। লিঙ্ক পেস্ট করলেই আনা শুরু হয়। ফাইলটা এসে গেলে বাকি সব এখনকার মতোই চলে: ফাইল ছোট করা, Transcribe।<br>
+    <b>যা ঠিক করতে হবে:</b> YouTube বা Vimeo থেকে আনতে একটা আলাদা যন্ত্র (yt-dlp) অ্যাপের সাথে দিতে হবে, তাতে অ্যাপ প্রায় ১৫ MB বড় হবে। চাইলে প্রথমবার শুধু Drive, Dropbox আর সরাসরি ফাইলের লিঙ্ক দিয়ে শুরু করা যায়।`)}</div>`;
+
+const VOICE = `
+  <div class="grid grid-cols-[minmax(0,1fr)_360px] gap-4 items-start">
+    <div class="panel p-4">
+      <div class="text-[12px] text-slate-500 mb-3">Source &amp; voice · Voice ▾ (প্রতিটা স্পিকারের সারি)</div>
+      <div class="flex items-center gap-3 text-[13px] pb-3 border-b border-[#24262b]"><span class="w-24 text-slate-300">Speaker 0</span><span class="chip hot">Speaker 0's own voice ▾ <span class="new">NEW</span></span><span class="text-slate-500 text-[11.5px]">48 s of clean speech found</span></div>
+      <div class="menu p-2 mt-3 w-[420px]">
+        <div class="mi on">◉ Speaker 0's own voice <span class="new">NEW</span><span class="ml-auto text-[11px] text-slate-400">made from this video</span></div>
+        <div class="px-3 pb-2 pt-1">
+          <div class="grid grid-cols-[6.5rem_1fr_3rem] items-center gap-2 text-[12px]"><span class="text-slate-400">Similarity</span><input type="range" value="75"><span class="mono text-right">75%</span></div>
+          <div class="text-[11px] text-slate-500 mt-1">বাড়ালে গলা আসল বক্তার আরও কাছাকাছি হয়, তবে আসল রেকর্ডিংয়ের ঘরের আওয়াজ আর শ্বাসও ঢুকে পড়তে পারে।</div>
+          <div class="flex gap-2 mt-2"><span class="chip" style="height:26px">▶ Hear a sample</span><span class="chip" style="height:26px">Which parts were used…</span></div>
+        </div>
+        <div class="border-t border-[#24262b] my-1"></div>
+        <div class="text-[10.5px] text-slate-500 px-2 pt-1">Your voices</div>
+        <div class="mi">Sadhguru (own clone)</div>
+        <div class="mi">Narrator · Hindi</div>
+        <div class="mi text-slate-400">All voices…</div>
+      </div>
+    </div>
+    ${note(`<b>বক্তার নিজের গলা:</b> প্রতিটা স্পিকারের ভয়েস তালিকার একদম ওপরে নতুন বিকল্প, “Speaker 0's own voice”। বাছলে সেই ভিডিও থেকেই ওই স্পিকারের পরিষ্কার অংশগুলো (একার কথা, পেছনে মিউজিক নেই) জুড়ে ভয়েসটা ক্লোন হয়।<br>
+      <b>Similarity</b> স্লাইডার ElevenLabs-এর Speaker similarity-র মতো। এটা ভয়েসের similarity সেটিং বদলায়, শুধু ওই স্পিকারের জন্য।<br>
+      <b>নিয়ম:</b> ক্লোন হয় তখনই, যখন আপনি এটা বাছেন। গলা ছেলের না মেয়ের, সেটা আন্দাজ করা হয় না। পরিষ্কার কথা ৩০ সেকেন্ডের কম পেলে বিকল্পটা ধূসর হয়ে থাকে, আর কারণটা লেখা থাকে। Background mock তৈরি হলে তার সাথে এটা ভালো জোড়ে, কারণ তখন গলা থেকে মিউজিক আলাদা করে পরিষ্কার নমুনা পাওয়া যায়।`)}
+  </div>`;
+
+const PARTS = {
+  lang: `<div class="flex gap-2 mb-3" id="langtabs">
+      <button class="sub on" data-m="a">Mock A · ওপরে ভাষার সুইচ</button>
+      <button class="sub" data-m="b">Mock B · header-এ ড্রপডাউন</button>
+      <button class="sub" data-m="c">Mock C · পাশাপাশি কলাম</button>
+    </div>
+    ${Object.entries(LANG).map(([k,v])=>`<div class="mock ${k==='a'?'on':''}" data-m="${k}">${v}</div>`).join('')}
+    <div class="mt-4">${LANG_SHARED}</div>`,
+  link: LINK,
+  voice: VOICE,
+};
+const host = document.getElementById('host');
+host.innerHTML = Object.entries(PARTS).map(([k,v])=>`<div class="part ${k==='lang'?'on':''}" data-p="${k}">${v}</div>`).join('');
+document.querySelectorAll('#parts .tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('#parts .tab').forEach(x => x.classList.toggle('on', x === t));
+  document.querySelectorAll('.part').forEach(p => p.classList.toggle('on', p.dataset.p === t.dataset.p));
+});
+document.querySelectorAll('#langtabs .sub').forEach(t => t.onclick = () => {
+  document.querySelectorAll('#langtabs .sub').forEach(x => x.classList.toggle('on', x === t));
+  document.querySelectorAll('.part[data-p=lang] .mock').forEach(m => m.classList.toggle('on', m.dataset.m === t.dataset.m));
+});
+</script>
+</body>
+</html>

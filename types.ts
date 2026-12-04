@@ -490,6 +490,13 @@ export interface BatchJob {
   videoInserts?: import('./services/videoEdit').VideoInsert[] | null;
   /** Video edit's Media bin: videos and sound brought in, to drag onto the timeline. */
   videoMedia?: import('./services/videoEdit').MediaItem[] | null;
+  /**
+   * Simple Mode's one-button run (Translate & dub): set when pressed, cleared
+   * once the dub is made. Kept with the project so an app closed halfway
+   * carries on where it stopped. `script: 'own'` waits for a pasted script
+   * and never translates.
+   */
+  simpleRun?: { script: 'translate' | 'own'; startedAt: number; voicesOk?: boolean; voicesAuto?: boolean; translator?: 'eleven'; scriptOk?: boolean } | null;
   /** Video edit's video tracks above V1: how many are shown, which are turned off. */
   videoTracks?: import('./services/videoEdit').VideoTracks | null;
   /** How Video edit's MP4 mixes its sound (tracks, the video's own sound, ducking); unset is the default mix. */
@@ -524,6 +531,47 @@ export interface BatchJob {
   translationWarning?: string | null;
   /** The cues the last translation left with their previous text, so only they can be translated again. */
   untranslatedCueIds?: string[] | null;
+  /**
+   * The translation running on the backend when this was last saved: set when
+   * one starts, cleared when it ends. Still set on opening means the page went
+   * away mid-translation; translating again with the same settings asks the
+   * backend for that one instead of starting (and paying for) another.
+   */
+  translationRun?: { id: string; mode: 'fast' | 'natural' | 'full'; targetLanguage: string; cueCount: number; promptKey: string; startedAt: number } | null;
+  /**
+   * ElevenLabs' translation (borrowed from their Dubbing): one ElevenLabs dub
+   * whose translated transcript is placed on these cues. `use` says what the
+   * user asked for: 'apply' fills the script; 'compare' keeps it beside
+   * Dhvani's for picking line by line. Kept so a reload never pays twice.
+   */
+  elevenTranslation?: ElevenTranslation | null;
+}
+
+export interface ElevenTranslation {
+  /** 'sending' until ElevenLabs gave the dub an id; 'dubbing' while it runs. */
+  status: 'sending' | 'dubbing' | 'done' | 'failed';
+  use: 'apply' | 'compare';
+  dubbingId?: string;
+  targetLanguage: string;
+  /** ElevenLabs' code for the target language (hi, ta, …). */
+  targetCode?: string;
+  startedAt: number;
+  /** Seconds of the source sent. */
+  seconds: number;
+  /** ElevenLabs' guess of how long the dub takes. */
+  expectedSeconds?: number | null;
+  cueCount: number;
+  error?: string | null;
+  /** The ElevenLabs line for each cue (by cue id); '' = none fell on it. */
+  lines?: Record<string, string>;
+  flags?: Record<string, 'missing' | 'split'>;
+  /** Credits used before the start, and how many the dub took (measured, when known). */
+  creditsBefore?: number | null;
+  creditsUsed?: number | null;
+  /** Set once 'apply' wrote the lines into the script. */
+  applied?: boolean;
+  /** Compare: cues where the ElevenLabs line is used, and the Dhvani line each replaced. */
+  picked?: Record<string, { text: string; paused?: string }>;
 }
 
 /** One subtitle as edited by hand: its times in seconds, its text (a line break per subtitle line). */

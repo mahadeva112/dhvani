@@ -70,10 +70,10 @@ export const ReviewVideoDock: React.FC<
     onPlaybackRateChange?: (rate: number) => void;
     /** Original or the dub, once there is a dub to hear. */
     track?: { dub: boolean; onChange: (dub: boolean) => void } | null;
-    /** Puts it away; Show video in the player brings it back. */
-    onHide: () => void;
-    /** Picks another video file in its place. */
-    onReplace: () => void;
+    /** Puts it away; Show video in the player brings it back. Omitted (Simple Mode): no Hide button. */
+    onHide?: () => void;
+    /** Picks another video file in its place. Omitted: no Replace button. */
+    onReplace?: () => void;
   }
 > = ({ video, duration, lines, onSeek, onTogglePlay, loop, onLoopChange, onPlaybackRateChange, track, onHide, onReplace, ...clock }) => {
   const { currentTime, isPlaying, getLiveTime, playbackRate } = clock;
@@ -115,6 +115,7 @@ export const ReviewVideoDock: React.FC<
         <span className="min-w-0 flex-1 truncate text-[12px] text-slate-400" title={video.name}>
           {video.name}
         </span>
+        {onReplace && (
         <button
           type="button"
           onClick={onReplace}
@@ -124,6 +125,8 @@ export const ReviewVideoDock: React.FC<
         >
           <RefreshCw className="w-3.5 h-3.5" />
         </button>
+        )}
+        {onHide && (
         <button
           type="button"
           onClick={onHide}
@@ -133,6 +136,7 @@ export const ReviewVideoDock: React.FC<
         >
           <X className="w-3.5 h-3.5" />
         </button>
+        )}
       </div>
 
       {/* The picture, its controls inside it: shown while paused or under the pointer. */}

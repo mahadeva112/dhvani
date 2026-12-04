@@ -21,7 +21,7 @@ import {
 import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize } from './AppSize';
-import { ALargeSmall } from 'lucide-react';
+import { ALargeSmall, Columns2 } from 'lucide-react';
 import { CenteredPanel } from './CenteredPanel';
 import { STEP_HEADER_SLOT_ID } from './stepHeaderSlot';
 import { ToolsHub, type ToolsHubItem } from './ToolsHub';
@@ -30,6 +30,7 @@ import { readOptions } from './SyncPanel';
 import { SYNC_JOIN_PRESET_OPTIONS, SYNC_SCREEN_OPTIONS, type SyncJoinPreset, type SyncScreen } from '../services/syncService';
 import { projectName } from '../services/projects';
 import type { CartesiaUsage, GatewayUsage } from '../services/usageService';
+import { SIMPLE_STEPS_SLOT_ID, UiModeSwitch, type UiMode } from './simple/simpleRun';
 
 /** The dub language a new install starts on. */
 export const DEFAULT_TARGET_LANGUAGE = 'Hindi';
@@ -105,6 +106,8 @@ export interface ProHeaderProps {
   onOpenApiSettings?: () => void;
   onOpenCustomPrompt?: () => void;
   onOpenPhoneticKeyboard?: () => void;
+  /** Opens Compare translations (Dhvani's and ElevenLabs' side by side); left out when there is nothing to compare. */
+  onOpenCompareTranslations?: () => void;
   onOpenVoiceChanger?: () => void;
   /** Opens the standalone text-to-speech studio. */
   onOpenTextToSpeech?: () => void;
@@ -113,6 +116,9 @@ export interface ProHeaderProps {
   onOpenSyncSettings?: () => void;
   pauseSensitivity?: number;
   onResetSession?: () => void;
+  /** Simple or Pro: Simple shows its own steps in the header's centre and hides Pro's. */
+  uiMode?: UiMode;
+  onUiModeChange?: (mode: UiMode) => void;
   /** Opens Your projects, the full list (the header's Projects button). */
   onOpenQueue?: () => void;
   /** Every saved project, for the count on the Projects button. */
@@ -239,12 +245,15 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   onOpenApiSettings,
   onOpenCustomPrompt,
   onOpenPhoneticKeyboard,
+  onOpenCompareTranslations,
   onOpenVoiceChanger,
   onOpenTextToSpeech,
   onOpenPauseSensitivity,
   onOpenSyncSettings,
   pauseSensitivity = 50,
   onResetSession,
+  uiMode = 'pro',
+  onUiModeChange,
   onOpenQueue,
   projects = [],
 }) => {
@@ -336,6 +345,16 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       icon: Keyboard,
       tone: 'indigo',
       onOpen: onOpenPhoneticKeyboard,
+    },
+    onOpenCompareTranslations && {
+      id: 'compare-translations',
+      group: 'Studio',
+      label: 'Compare translations',
+      hint: "Dhvani's and ElevenLabs' lines side by side; pick line by line",
+      summary: 'No credits used',
+      icon: Columns2,
+      tone: 'indigo',
+      onOpen: onOpenCompareTranslations,
     },
     onOpenTextToSpeech && {
       id: 'tts',
@@ -509,7 +528,12 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
 
   return (
     <header className="relative z-20 w-full bg-slate-950/95 border-b border-edge/80 backdrop-blur-md select-none">
-      <div className="min-h-[60px] px-4 sm:px-6 lg:px-8 py-2.5 grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5">
+      {/* Simple's six steps take more room: they share the row only from large windows up, below them they get a row of their own. */}
+      <div
+        className={`min-h-[60px] px-4 sm:px-6 lg:px-8 py-2.5 grid grid-cols-[minmax(0,1fr)_auto] ${
+          uiMode === 'simple' ? 'lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]' : 'md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
+        } items-center gap-x-4 gap-y-2.5`}
+      >
         {/* Left: brand and the project in hand */}
         <div className="flex items-center gap-3.5 min-w-0">
           <div className="flex items-center gap-2.5 shrink-0">
@@ -544,7 +568,10 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           )}
         </div>
 
-        {/* Centre: the three steps */}
+        {/* Centre: the three steps; Simple Mode puts its own six here instead */}
+        {uiMode === 'simple' ? (
+          <div id={SIMPLE_STEPS_SLOT_ID} className="col-span-2 lg:col-span-1 row-start-2 lg:row-start-auto justify-self-center flex items-center max-w-full min-w-0" />
+        ) : (
         <nav
           aria-label="Dubbing steps"
           className="col-span-2 md:col-span-1 row-start-2 md:row-start-auto justify-self-center flex items-center gap-0.5 p-[3px] rounded-full bg-slate-900 border border-edge max-w-full overflow-x-auto [scrollbar-width:none]"
@@ -606,11 +633,13 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
             );
           })}
         </nav>
+        )}
 
         {/* Right: update, services, queue, tools, new dub */}
         <div className="flex items-center justify-end gap-2 min-w-0">
           {/* The step on screen puts its own buttons here (Review: Back, Translation, Tools), so they take no row of their own */}
           <div id={STEP_HEADER_SLOT_ID} className="contents" />
+          {onUiModeChange && <UiModeSwitch mode={uiMode} onChange={onUiModeChange} />}
           {/* The update window and notices only, no button here (Tools → Check for updates). Desktop app only; a running dub or sync holds back the restart. */}
           <UpdateControl busy={Boolean(activity)} />
           <AppSizeWindow />

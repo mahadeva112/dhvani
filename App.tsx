@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, startTransition } from 'react';
 import { RefreshCw, AlertTriangle, Languages, X } from 'lucide-react';
 import { ProHeader, DEFAULT_LANGUAGES, DEFAULT_TARGET_LANGUAGE, HeaderQuota } from './components/ProHeader';
+import { UI_MODE_KEY, type UiMode } from './components/simple/simpleRun';
 import { ExpressDubWizard, stepForJob } from './components/ExpressDubWizard';
 import { useTrackMixer } from './components/useTrackMixer';
 import { syncFraction } from './components/SyncPanel';
@@ -78,7 +79,12 @@ import {
   performsAudioTags,
   VoiceExpression,
   type StabilityAdjustment,
+  creditsUsedNow,
 } from './services/elevenLabsService';
+import { useElevenTranslation, elevenEstimate, elevenRateMeasured, sourceSecondsOf } from './components/useElevenTranslation';
+import { ElevenTranslationCard } from './components/ElevenTranslationCard';
+import { ElevenCompareWindow } from './components/ElevenCompareWindow';
+import type { ElevenPlacement } from './services/elevenTranslation';
 import { buildSpeechScript } from './services/speechScript';
 import { joinReads, speakerReadPlan } from './services/speakerReads';
 import { voicingWith } from './services/castService';
@@ -131,7 +137,7 @@ const OPEN_PROJECT_STORAGE_KEY = 'dhvani_open_project';
 /** Milliseconds after the last edit before Natural is heard in the background. */
 const EXPRESSION_WAIT_MS = 3000;
 
-const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'expressionTags']);
+const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'expressionTags', 'translationRun']);
 
 /** A new id for a Sync's bank (syncEpoch), or a bank the server is to be sent. */
 const newSyncId = () =>
@@ -370,6 +376,29 @@ const untranslatedWarning = (count: number) =>
 
 const SYNC_EDIT_RENDER_DELAY_MS = 600;
 
+/** A new script from a translation: every dub made from the old one is dropped. */
+const NEW_SCRIPT_RESET: Partial<BatchJob> = {
+  synthesizedAudioUrl: null,
+  synthesizedBlob: null,
+  synthAudioBuffer: null,
+  xmlOutput: '',
+  syncedAudioUrl: null,
+  syncedBlob: null,
+  syncedAudioBuffer: null,
+  syncReport: null,
+  syncBank: null,
+  syncBankBlob: null,
+  syncTakes: null,
+  syncEdits: null,
+  syncBaseReport: null,
+  syncBeforeVoiceChange: null,
+  syncChangedVoices: null,
+  dubStems: null,
+  dubMix: null,
+  syncedStems: null,
+  syncMix: null,
+};
+
 /** Why a project could not be saved to this computer, in words a user can act on. */
 const saveFailureMessage = (err: unknown): string => {
   const name = (err as { name?: string } | null)?.name;
@@ -433,6 +462,15 @@ const saveAudioFile = (file: Blob, fileName: string) => {
  * A project as saved (in IndexedDB or a project file), ready to open: object URLs die with the
  * page, so each saved file gets a new one, and the buffers decode from them.
  */
+/** How old a lost translation may be and still be asked for: the backend keeps a finished one 30 minutes after it ends. */
+const LOST_TRANSLATION_MS = 2 * 60 * 60_000;
+/** A short key for a text (the translation prompt), to tell whether it changed. */
+const textKey = (text: string) => {
+  let h = 5381;
+  for (let i = 0; i < text.length; i += 1) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return `${text.length}:${h.toString(36)}`;
+};
+
 const reviveSavedJob = (stale: BatchJob): BatchJob => {
   // Saved before Sync kept its own file: the dub's slot holds the synced dub, and the unsynced one is gone.
   const job =
@@ -541,6 +579,27 @@ export default function App() {
       /* Storage off: the mode lasts until the app closes. */
     }
   }, [trackMode]);
+  /*
+   * Simple or Pro: the app opens in the mode it was last used in, and a new
+   * project keeps it. Pro is the first-time default. Simple is one path
+   * through the app (upload, setup, script, dub, check, download) on the same
+   * projects, so switching never changes a project.
+   */
+  const [uiMode, setUiMode] = useState<UiMode>(() => {
+    try {
+      return localStorage.getItem(UI_MODE_KEY) === 'simple' ? 'simple' : 'pro';
+    } catch {
+      return 'pro';
+    }
+  });
+  const handleUiModeChange = useCallback((mode: UiMode) => {
+    setUiMode(mode);
+    try {
+      localStorage.setItem(UI_MODE_KEY, mode);
+    } catch {
+      /* Storage off: the mode lasts until the app closes. */
+    }
+  }, []);
 
   // Modals & Settings
   const [isVoiceSettingsOpen, setIsVoiceSettingsOpen] = useState<boolean>(false);
@@ -902,6 +961,8 @@ export default function App() {
   const [translations, setTranslations] = useState<Record<string, RetranslateProgress | null>>({});
   /** Each running translation's stop switch, by project: Cancel aborts it, and the backend is told to stop. */
   const translationStops = useRef(new Map<string, AbortController>());
+  /** Backend ids of the translations this page started: never rejoined as lost ones. */
+  const translationIdsThisPage = useRef(new Set<string>());
   /** Marks a project as translating and returns the signal its translation listens to for Cancel. */
   const startTranslating = useCallback((jobId: string) => {
     translationStops.current.get(jobId)?.abort();
@@ -1390,8 +1451,25 @@ export default function App() {
       if (!activeJob || !activeJob.segments || activeJob.segments.length === 0) return;
       const promptToUse = overridePrompt !== undefined ? overridePrompt : (activeJob.customPrompt || customPrompt);
       const signal = startTranslating(activeJob.id);
+      const jobId = activeJob.id;
+      let runId: string | null = null;
       try {
         const targetLang = activeJob.language || selectedLanguage;
+        // A translation the page lost (reloaded or closed while it ran) with these same settings:
+        // its result is asked for instead of paying for it again. Never one started by this page:
+        // that one was replaced or stopped. The backend keeps a finished one for 30 minutes.
+        const mode = natural ? 'natural' : fast ? 'fast' : 'full';
+        const promptKey = textKey(promptToUse);
+        const lost = activeJob.translationRun;
+        const rejoin = Boolean(
+          lost &&
+            !translationIdsThisPage.current.has(lost.id) &&
+            lost.mode === mode &&
+            lost.targetLanguage === targetLang &&
+            lost.cueCount === activeJob.segments.length &&
+            lost.promptKey === promptKey &&
+            Date.now() - lost.startedAt < LOST_TRANSLATION_MS
+        );
 
         // Text-only retranslation against the existing ElevenLabs timestamps.
         const { segments: translatedSegments, translatedSrt, untranslatedCueIds } =
@@ -1404,6 +1482,12 @@ export default function App() {
             speakerGenders: speakerGendersOf(activeJob.speakerProfiles),
             fast,
             natural,
+            ...(rejoin && lost && { jobId: lost.id, rejoin: true }),
+            onStart: (id) => {
+              runId = id;
+              translationIdsThisPage.current.add(id);
+              updateJob(jobId, { translationRun: { id, mode, targetLanguage: targetLang, cueCount: activeJob.segments.length, promptKey, startedAt: rejoin && lost ? lost.startedAt : Date.now() } });
+            },
             signal,
             onProgress: translationProgressOf(activeJob.id),
           });
@@ -1424,25 +1508,7 @@ export default function App() {
           translatedSrt,
           translationWarning: untranslatedWarning(untranslatedCueIds.length),
           untranslatedCueIds: untranslatedCueIds.length ? untranslatedCueIds : null,
-          synthesizedAudioUrl: null,
-          synthesizedBlob: null,
-          synthAudioBuffer: null,
-          xmlOutput: '',
-          syncedAudioUrl: null,
-          syncedBlob: null,
-          syncedAudioBuffer: null,
-          syncReport: null,
-          syncBank: null,
-          syncBankBlob: null,
-          syncTakes: null,
-          syncEdits: null,
-          syncBaseReport: null,
-          syncBeforeVoiceChange: null,
-          syncChangedVoices: null,
-          dubStems: null,
-          dubMix: null,
-          syncedStems: null,
-          syncMix: null,
+          ...NEW_SCRIPT_RESET,
         });
       } catch (err: any) {
         // Cancelled by the user: no error, the lines stay as they were.
@@ -1455,10 +1521,13 @@ export default function App() {
         });
         throw err;
       } finally {
+        // Ended here (done, failed or stopped): nothing left on the backend to come back for.
+        // Only its own record: a newer translation of the project that replaced it keeps its.
+        if (runId) updateJobWith(jobId, (job) => (job.translationRun?.id === runId ? { translationRun: null } : {}));
         stopTranslating(activeJob.id, signal);
       }
     },
-    [activeJob, customPrompt, selectedLanguage, updateJob, fitTranslationToVoice, voiceRate.rate, voiceRates.speakers]
+    [activeJob, customPrompt, selectedLanguage, updateJob, updateJobWith, fitTranslationToVoice, voiceRate.rate, voiceRates.speakers]
   );
 
   /**
@@ -1546,6 +1615,62 @@ export default function App() {
     }
     await handleRetranslateWithPrompt(undefined, { fast, natural });
   }, [activeJob, selectedLanguage, updateJob, handleRetranslateWithPrompt]);
+
+  /** ElevenLabs' lines become the script, as a fresh translation; cues it left empty are listed to translate with Dhvani. */
+  const applyElevenLines = useCallback((job: BatchJob, placement: ElevenPlacement, srt: string): Partial<BatchJob> => {
+    const missing: string[] = [];
+    const segments = job.segments.map((seg) => {
+      const line = placement.lines[String(seg.id)];
+      if (!line) {
+        missing.push(String(seg.id));
+        return seg;
+      }
+      return { ...seg, textTarget: line, targetText: line, pausedTarget: undefined, pauseGuess: undefined };
+    });
+    return {
+      segments,
+      reviewHistory: startReviewHistory(segments, "ElevenLabs' translation"),
+      script: segments.map((s) => s.textTarget || s.targetText || '').filter(Boolean).join(' '),
+      targetSource: 'translated',
+      translatedSrt: srt,
+      translationWarning: missing.length ? `${missing.length} cue(s) got no words from ElevenLabs. Timestamps are unchanged — translate just those with Dhvani.` : null,
+      untranslatedCueIds: missing.length ? missing : null,
+      ...NEW_SCRIPT_RESET,
+    };
+  }, []);
+  /** A Compare whose two translations are both wanted on screen once they are ready. */
+  const [compareWanted, setCompareWanted] = useState<string | null>(null);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const eleven = useElevenTranslation({
+    jobs: queue,
+    updateJob,
+    updateJobWith,
+    apiKey: elApiKey,
+    applyLines: applyElevenLines,
+    onError: (err) =>
+      reportError(err, {
+        title: "ElevenLabs' translation could not start",
+        safe: 'Nothing changed in the project. You can translate with Dhvani or use your own script instead.',
+      }),
+    onDone: (jobId, run) => {
+      if (run.use === 'compare') setCompareWanted(jobId);
+    },
+  });
+  useEffect(() => {
+    if (!compareWanted || activeJob?.id !== compareWanted || compareWanted in translations) return;
+    setCompareWanted(null);
+    setCompareOpen(true);
+  }, [compareWanted, activeJob?.id, translations]);
+  const startElevenTranslation = useCallback(
+    (use: 'apply' | 'compare') => {
+      if (!activeJob) return;
+      void eleven.start({ ...activeJob, language: activeJob.language || selectedLanguage }, use);
+      // Compare: Dhvani's Natural translation runs at the same time.
+      if (use === 'compare') void handleTranslateTranscript({ natural: true }).catch(() => {});
+    },
+    [activeJob, eleven, handleTranslateTranscript, selectedLanguage]
+  );
+  const loadElevenCredits = useCallback(() => creditsUsedNow(elApiKey), [elApiKey]);
 
   /** Records where the target lines came from, e.g. once a pasted script is applied. */
   const handleTargetSourceChange = useCallback(
@@ -5658,6 +5783,7 @@ export default function App() {
           backendSettings?.canSaveKeys ? () => setIsApiSettingsOpen(true) : undefined
         }
         onOpenCustomPrompt={() => setIsPromptModalOpen(true)}
+        onOpenCompareTranslations={activeJob?.elevenTranslation?.lines ? () => setCompareOpen(true) : undefined}
         onOpenPhoneticKeyboard={() => {
           setKeyboardActiveSegment(activeJob?.segments?.[0] || null);
           setIsPhoneticKeyboardOpen(true);
@@ -5670,6 +5796,8 @@ export default function App() {
         pauseSensitivity={activeJob?.analysisSensitivity ?? 50}
         projects={queue}
         onResetSession={handleResetSession}
+        uiMode={uiMode}
+        onUiModeChange={handleUiModeChange}
       />
 
       {/* First-run setup: keys straight into the machine's config, no terminal. */}
@@ -5832,6 +5960,7 @@ export default function App() {
       {/* Main Express Dubbing Studio */}
       <main className="flex-1 flex flex-col px-4 py-4 sm:px-6 sm:py-6 lg:px-8 2xl:px-10 w-full mx-auto min-w-0">
         <ExpressDubWizard
+          uiMode={uiMode}
           activeStep={activeStep}
           onStepChange={handleStepChange}
           activeJob={activeJob}
@@ -5989,6 +6118,27 @@ export default function App() {
           onRetranslateSegments={handleRetranslateWithPrompt}
           onRetranscribeAudio={handleRetranscribeAudio}
           onTranslateTranscript={handleTranslateTranscript}
+          elevenEstimate={activeJob?.file ? elevenEstimate(activeJob) : null}
+          onElevenTranslate={() => activeJob && void eleven.start({ ...activeJob, language: activeJob.language || selectedLanguage }, 'apply')}
+          onCancelEleven={() => activeJob && eleven.cancel(activeJob.id)}
+          elevenTranslationCard={
+            activeJob && (activeJob.detectedLanguage || activeJob.sourceLanguage || '').toLowerCase() !== (activeJob.language || '').toLowerCase() ? (
+              <ElevenTranslationCard
+                run={activeJob.elevenTranslation ?? null}
+                targetLanguage={activeJob.language || selectedLanguage}
+                seconds={sourceSecondsOf(activeJob)}
+                estimate={elevenEstimate(activeJob)}
+                measured={elevenRateMeasured()}
+                loadCredits={loadElevenCredits}
+                disabled={isTranslatingLanguage || !activeJob.file}
+                canCompare={Boolean(backendHealth?.geminiConfigured)}
+                onStart={startElevenTranslation}
+                onCancel={() => eleven.cancel(activeJob.id)}
+                onCompare={() => setCompareOpen(true)}
+                onDismiss={() => updateJob(activeJob.id, { elevenTranslation: null })}
+              />
+            ) : undefined
+          }
           voiceRate={voiceRate}
           speakerVoiceRates={voiceRates.speakers}
           fitTranslationToVoice={fitTranslationToVoice}
@@ -6008,6 +6158,35 @@ export default function App() {
           onSensitivityChange={activeJobHasTranscript ? undefined : handleSensitivityChange}
         />
       </main>
+
+      {/* ElevenLabs still dubbing after the script page was left (Compare: Dhvani's lines came first). */}
+      {uiMode === 'pro' &&
+        activeJob?.elevenTranslation &&
+        (activeJob.elevenTranslation.status === 'sending' || activeJob.elevenTranslation.status === 'dubbing') &&
+        activeJob.segments.some((s) => s.textTarget || s.targetText) && (
+          <div role="status" className="fixed bottom-4 right-4 z-40 flex items-center gap-2.5 pl-3 pr-1.5 py-1.5 rounded-full bg-slate-900/95 border border-indigo-500/50 shadow-xl shadow-black/40 text-[12px] text-slate-200">
+            <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-300" aria-hidden="true" />
+            ElevenLabs is translating — Compare opens when it is ready
+            <button
+              type="button"
+              onClick={() => eleven.cancel(activeJob.id)}
+              title="Stop and remove this dub from ElevenLabs. Credits it already took may not come back."
+              className="h-6 px-2.5 rounded-full border border-slate-600 hover:bg-slate-800 text-[11px] text-slate-200 cursor-default"
+            >
+              Stop
+            </button>
+          </div>
+        )}
+
+      {compareOpen && activeJob?.elevenTranslation?.lines && (
+        <ElevenCompareWindow
+          segments={activeJob.segments}
+          run={activeJob.elevenTranslation}
+          onPick={(ids, which) => eleven.pick(activeJob.id, ids, which)}
+          onHear={(start, end) => handlePlaySoloSegment({ id: 'compare', startTime: start, endTime: end, duration: end - start })}
+          onClose={() => setCompareOpen(false)}
+        />
+      )}
 
       {/* Voice Changer Studio Modal */}
       <VoiceChangerModal

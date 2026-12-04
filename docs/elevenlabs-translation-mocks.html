@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ElevenLabs translation — mocks</title>
+<style>
+  :root {
+    --bg: #0e0f12; --panel: #16171b; --panel2: #1b1d22; --deep: #0f1013; --edge: #2a2d34; --edge2: #353944;
+    --text: #e6e8ec; --dim: #9aa1ad; --faint: #6b7280;
+    --indigo: #5b5bd6; --indigo2: #6e6ef0; --green: #34d399; --amber: #f59e0b; --amberT: #fcd34d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 ui-sans-serif, system-ui, "Segoe UI", sans-serif; }
+  button { font: inherit; color: inherit; cursor: default; }
+  .mono { font-family: ui-monospace, Consolas, monospace; }
+  .switch { display: flex; gap: 8px; justify-content: center; padding: 14px; border-bottom: 1px solid var(--edge); background: #0b0c0f; position: sticky; top: 0; z-index: 20; }
+  .switch button { padding: 7px 14px; border-radius: 9px; border: 1px solid var(--edge); background: var(--panel); color: var(--dim); }
+  .switch button.on { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+  .mock { display: none; max-width: 1240px; margin: 0 auto; padding: 18px 20px 50px; } .mock.on { display: block; }
+  .note { color: var(--dim); font-size: 12.5px; text-align: center; margin: 2px 0 18px; }
+  h3 { font-size: 12px; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; margin: 26px 0 10px; font-weight: 600; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 18px; align-items: start; }
+  .cap { font-size: 11.5px; color: var(--faint); margin: 8px 2px 0; }
+
+  .card { border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); padding: 14px; display: flex; flex-direction: column; gap: 12px; position: relative; }
+  .card.soft { background: rgba(15,16,19,.6); }
+  .head { display: flex; gap: 10px; align-items: flex-start; }
+  .ico { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none; font-size: 15px; }
+  .ico.indigo { background: rgba(91,91,214,.18); color: #a5a5ff; } .ico.green { background: rgba(52,211,153,.15); color: var(--green); }
+  .ico.el { background: #f2f2f2; color: #111; font-weight: 800; font-size: 12px; letter-spacing: -.5px; }
+  .head b { display: block; font-size: 13.5px; } .head span { display: block; font-size: 12px; color: var(--dim); margin-top: 1px; }
+  .lbl { font-size: 11.5px; color: var(--dim); margin-bottom: 5px; }
+  .controls { display: flex; gap: 8px; align-items: flex-end; }
+  .sel { height: 40px; border-radius: 11px; border: 1px solid var(--edge2); background: var(--deep); display: flex; align-items: center; gap: 8px; padding: 0 11px; font-size: 13px; min-width: 150px; }
+  .sel .chev { margin-left: auto; color: var(--faint); }
+  .sel.open { border-color: var(--indigo2); }
+  .btn { height: 40px; padding: 0 14px; border-radius: 11px; border: 1px solid var(--edge2); background: #202228; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; }
+  .btn.primary { background: var(--indigo); border-color: var(--indigo); color: #fff; font-weight: 600; flex: 1; }
+  .btn.white { background: #f2f2f2; border-color: #f2f2f2; color: #111; font-weight: 600; flex: 1; }
+  .btn.ghost { border-color: transparent; background: none; color: var(--dim); }
+  .btn.sm { height: 32px; font-size: 12.5px; padding: 0 12px; border-radius: 9px; }
+  .small { font-size: 11px; color: var(--faint); line-height: 1.4; }
+  .cost { display: flex; gap: 9px; align-items: flex-start; padding: 9px 11px; border-radius: 10px; border: 1px solid rgba(245,158,11,.35); background: rgba(245,158,11,.07); font-size: 12px; color: var(--amberT); }
+  .cost .k { font-weight: 700; color: #fde68a; }
+  .cost small { display: block; color: #c9a96a; font-size: 11px; margin-top: 2px; }
+  .or { display: flex; align-items: center; gap: 10px; color: #4b5563; font-size: 11px; } .or::before, .or::after { content: ""; flex: 1; height: 1px; background: #23252c; }
+  .drop { border: 1px dashed var(--edge2); border-radius: 10px; padding: 14px; text-align: center; color: var(--faint); font-size: 12px; }
+
+  /* dropdown list */
+  .menu { position: absolute; left: 14px; top: 132px; width: 330px; border: 1px solid var(--edge2); border-radius: 12px; background: #17181d; box-shadow: 0 16px 40px rgba(0,0,0,.55); overflow: hidden; z-index: 5; }
+  .opt { padding: 8px 12px; display: grid; grid-template-columns: 16px 1fr; gap: 2px 8px; }
+  .opt b { font-size: 12.5px; font-weight: 600; } .opt small { grid-column: 2; font-size: 11px; color: var(--faint); }
+  .opt.on { background: #262833; } .opt .tick { color: var(--indigo2); }
+  .opt.sep { border-top: 1px solid var(--edge); }
+  .tagc { font-size: 10px; padding: 1px 6px; border-radius: 99px; border: 1px solid rgba(245,158,11,.45); color: var(--amberT); margin-left: 6px; font-weight: 600; }
+
+  /* simple setup snippet */
+  .choice { border: 1px solid var(--edge); border-radius: 12px; padding: 10px 12px; display: flex; gap: 10px; align-items: flex-start; background: var(--deep); }
+  .choice.on { border-color: #4b4b9a; background: rgba(91,91,214,.08); }
+  .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--edge2); margin-top: 2px; flex: none; }
+  .dot.on { border-color: var(--indigo2); box-shadow: inset 0 0 0 3px #16171b; background: var(--indigo2); }
+  .choice b { display: block; font-size: 13px; font-weight: 500; } .choice span { display: block; font-size: 11.5px; color: var(--dim); }
+  .seg { display: inline-flex; padding: 3px; border-radius: 9px; border: 1px solid var(--edge); background: #0b0c0f; margin-top: 8px; }
+  .seg span { padding: 3px 10px; border-radius: 6px; font-size: 11.5px; color: var(--dim); } .seg .on { background: #262833; color: var(--text); }
+
+  /* dialog */
+  .dialog { border: 1px solid var(--edge2); border-radius: 16px; background: #17181d; box-shadow: 0 24px 60px rgba(0,0,0,.6); padding: 18px; max-width: 470px; }
+  .dialog h4 { margin: 0 0 4px; font-size: 15px; } .dialog p { margin: 0 0 12px; color: var(--dim); font-size: 12.5px; }
+  .dl { display: grid; grid-template-columns: 130px 1fr; gap: 7px 12px; font-size: 12.5px; margin-bottom: 14px; }
+  .dl dt { color: var(--faint); } .dl dd { margin: 0; }
+  .foot { display: flex; gap: 8px; justify-content: flex-end; }
+
+  /* progress + result */
+  .steps { border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); padding: 6px 14px; }
+  .st { display: flex; align-items: center; gap: 10px; padding: 9px 0; font-size: 13px; }
+  .st + .st { border-top: 1px solid #202228; }
+  .tk { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; flex: none; }
+  .tk.ok { background: rgba(52,211,153,.15); color: var(--green); } .tk.spin { border: 2px solid #3a3d48; border-top-color: var(--indigo2); } .tk.later { border: 1.5px solid var(--edge2); }
+  .st .r { margin-left: auto; color: var(--faint); font-size: 11.5px; }
+  .bar { height: 5px; border-radius: 9px; background: #23252c; overflow: hidden; margin: 6px 0 10px; } .bar div { height: 100%; background: var(--indigo); }
+  .banner { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 11px; border: 1px solid var(--edge); background: var(--panel); font-size: 12.5px; }
+  .chipEl { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: #f2f2f2; color: #111; }
+  .lines { border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); overflow: hidden; margin-top: 10px; }
+  .ln { padding: 8px 12px; border-bottom: 1px solid var(--edge); display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; }
+  .ln:last-child { border-bottom: 0; }
+  .ln .t { font-size: 10.5px; color: var(--faint); } .ln .hi { font-size: 13.5px; } .ln .en { font-size: 11.5px; color: var(--faint); }
+  .ln > span:not(.side) { grid-column: 1; }
+  .ln .side { grid-row: 1 / span 3; grid-column: 2; align-self: center; }
+  .ln.warn { box-shadow: inset 3px 0 0 var(--amber); }
+  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border-top: 1px solid #23252c; margin-top: 6px; }
+  .cmp > div { padding: 7px 0 2px; } .cmp > div + div { border-left: 1px solid #23252c; padding-left: 10px; }
+  .cmp small { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--faint); margin-bottom: 2px; }
+  .cmp .pick { margin-left: auto; font-size: 10.5px; padding: 1px 7px; border-radius: 6px; border: 1px solid var(--edge2); color: var(--dim); }
+  .cmp .pick.on { border-color: var(--indigo2); color: #c7c7ff; background: rgba(91,91,214,.15); }
+  .legend { color: var(--dim); font-size: 12.5px; margin-top: 22px; } .legend ol { margin: 6px 0 0; padding-left: 18px; } .legend li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<div class="switch">
+  <button class="on" data-m="a">Mock A — Mode তালিকায় চতুর্থ বিকল্প</button>
+  <button data-m="b">Mock B — আলাদা কার্ড + দুটো মিলিয়ে দেখা</button>
+</div>
+
+<!-- ───────────── Mock A ───────────── -->
+<section class="mock on" id="a">
+  <p class="note">সবচেয়ে কম বদল: অনুবাদের Mode তালিকায় Natural / Fast / Full-এর নিচে "ElevenLabs" যোগ হয়। বাছলে খরচ দেখায়, আর চাপার আগে একবার জিজ্ঞেস করে।</p>
+
+  <h3>Pro · Translate কার্ড</h3>
+  <div class="row">
+    <div>
+      <div class="card">
+        <div class="head"><div class="ico indigo">文</div><div><b>Translate to Hindi</b><span>Spoken Hindi from the 32 transcript lines.</span></div></div>
+        <div class="controls">
+          <div><div class="lbl">Mode</div><div class="sel open">Natural <span class="chev">▴</span></div></div>
+          <button class="btn primary">Translate to Hindi →</button>
+        </div>
+        <div class="small">Sends 32 lines to your translation engine.</div>
+        <div style="height:190px"></div>
+        <div class="menu">
+          <div class="opt on"><span class="tick">✓</span><b>Natural</b><small>Whole sentences in spoken language, meaning checked.</small></div>
+          <div class="opt"><span></span><b>Fast</b><small>One writing pass with the transcript as context.</small></div>
+          <div class="opt"><span></span><b>Full</b><small>The most thorough checks for meaning, terms and fit.</small></div>
+          <div class="opt sep"><span></span><b>ElevenLabs <span class="tagc">credits</span></b><small>ElevenLabs Dubbing translates the audio; only its Hindi text is kept.</small></div>
+        </div>
+      </div>
+      <p class="cap">তালিকা খোলা: ElevenLabs সবার নিচে, একটা দাগ দিয়ে আলাদা, পাশে "credits" লেখা।</p>
+    </div>
+
+    <div>
+      <div class="card">
+        <div class="head"><div class="ico indigo">文</div><div><b>Translate to Hindi</b><span>Spoken Hindi from the 32 transcript lines.</span></div></div>
+        <div class="controls">
+          <div><div class="lbl">Mode</div><div class="sel"><span class="chipEl">EL</span> ElevenLabs <span class="chev">▾</span></div></div>
+          <button class="btn white">Translate with ElevenLabs →</button>
+        </div>
+        <div class="cost"><span>●</span><div>Sends the audio (1:44) to ElevenLabs Dubbing: about <span class="k">3,500 credits</span>. You have 118,240 left.<small>ElevenLabs makes a whole dub and charges for it; Dhvani keeps only its Hindi lines. Takes a few minutes.</small></div></div>
+      </div>
+      <p class="cap">ElevenLabs বাছলে বোতাম সাদা হয়ে যায় (ElevenLabs-এর রং), আর হলুদ বাক্সে খরচ ও বাকি ক্রেডিট দেখায়।</p>
+    </div>
+  </div>
+
+  <h3>চাপলে একবার জিজ্ঞেস করে</h3>
+  <div class="row">
+    <div class="dialog">
+      <h4>Translate with ElevenLabs?</h4>
+      <p>ElevenLabs Dubbing will translate the sound of this file. Your lines, timings and voices in Dhvani stay as they are; only the Hindi text comes back.</p>
+      <dl class="dl">
+        <dt>Sends</dt><dd>OCD-30403.mp4 · sound only · 1:44</dd>
+        <dt>Costs about</dt><dd><b style="color:#fde68a">3,500 credits</b> <span style="color:var(--faint)">(2,000 a minute)</span></dd>
+        <dt>Left after</dt><dd>about 114,700 credits</dd>
+        <dt>Takes</dt><dd>2–5 minutes</dd>
+      </dl>
+      <div class="foot"><button class="btn sm ghost">Cancel</button><button class="btn sm" style="background:#f2f2f2;color:#111;border-color:#f2f2f2;font-weight:600">Translate · 3,500 credits</button></div>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Simple · Setup-এর Script অংশ</h3>
+      <div class="choice on">
+        <span class="dot on"></span>
+        <div style="flex:1">
+          <b>Translate it for me</b><span>Into spoken Hindi, line by line</span>
+          <div class="seg"><span class="on">By Dhvani</span><span>By ElevenLabs · ~3,500 credits</span></div>
+        </div>
+      </div>
+      <div class="choice" style="margin-top:8px"><span class="dot"></span><div><b>I have the script</b><span>Paste it next; nothing is translated</span></div></div>
+      <p class="cap">Simple-এ "Translate it for me"-এর ভেতরে ছোট একটা সুইচ থাকবে। আগে থেকে "By Dhvani" বাছা থাকে।</p>
+    </div>
+  </div>
+
+  <h3>চলার সময় আর তারপর (A আর B দুটোতেই একই)</h3>
+  <div class="row">
+    <div>
+      <div class="steps">
+        <div class="bar"><div style="width:48%"></div></div>
+        <div class="st"><span class="tk ok">✓</span>Sending the sound to ElevenLabs<span class="r">1:44</span></div>
+        <div class="st"><span class="tk spin"></span>ElevenLabs is translating<span class="r">about 2 min left</span></div>
+        <div class="st" style="color:var(--faint)"><span class="tk later"></span>Placing its lines on your 32 lines</div>
+      </div>
+      <p class="cap">অ্যাপ বন্ধ করলেও ElevenLabs-এর কাজ চলতে থাকে। আবার খুললে আগের dub-এর id দিয়ে ফলটা নিয়ে আসে, দ্বিতীয়বার খরচ হয় না।</p>
+    </div>
+    <div>
+      <div class="banner"><span class="chipEl">EL</span><span>Hindi from ElevenLabs · 30 of 32 lines placed by time</span><span style="margin-left:auto;color:var(--amberT);font-size:12px">2 to look at</span></div>
+      <div class="lines">
+        <div class="ln"><span class="t mono">0:00.3 – 0:02.8</span><span class="hi">जब मैं कुछ साल पहले पहली बार अमेरिका गया,</span><span class="en">When I first went to United States a few years ago,</span></div>
+        <div class="ln warn"><span class="t mono">0:02.9 – 0:05.1 · <span style="color:var(--amberT)">ElevenLabs put this in the line before</span></span><span class="hi" style="color:var(--faint)">—</span><span class="en">I was surprised by one thing.</span><span class="side"><button class="btn sm">Split from above</button></span></div>
+        <div class="ln"><span class="t mono">0:05.4 – 0:09.0</span><span class="hi">हर कोई तनाव को "मैनेज" करने की बात कर रहा था।</span><span class="en">Everyone was talking about "managing" stress.</span></div>
+      </div>
+      <p class="cap">ElevenLabs-এর লাইন আমাদের লাইনের সঙ্গে না মিললে সময় মিলিয়ে বসানো হয়। কোনো লাইন ফাঁকা থেকে গেলে হলুদ দাগ পড়ে, আর পাশে ঠিক করার একটা বোতাম থাকে।</p>
+    </div>
+  </div>
+
+  <div class="legend">
+    <b>Mock A কীভাবে কাজ করবে</b>
+    <ol>
+      <li>Pro-তে Mode তালিকায়, আর Simple-এ "Translate it for me"-এর ভেতরের সুইচে। কেউ নিজে না বাছলে কখনো ElevenLabs-এ যায় না।</li>
+      <li>খরচ = ফাইলের দৈর্ঘ্য × প্রতি মিনিটে ২,০০০ ক্রেডিট (watermark-ওয়ালা Dubbing v1। আমরা ওদের অডিও ফেলে দিই, তাই watermark-এ কিছু আসে-যায় না)। পাঠানোর আগে বাকি ক্রেডিটের সঙ্গে মিলিয়ে দেখায়।</li>
+      <li>ফেরত আসে ওদের Hindi SRT। প্রতিটা লাইন সময় মিলিয়ে আমাদের লাইনে বসানো হয়। আমাদের লাইনের সময় বা ভাগ কখনো বদলায় না।</li>
+      <li>এর পরে বাকি সব (Review, Sync, Check) আগের মতোই চলে।</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ───────────── Mock B ───────────── -->
+<section class="mock" id="b">
+  <p class="note">ElevenLabs আলাদা একটা কার্ডে থাকে, যাতে খরচের কথাটা সামনে দেখা যায়। আর একটা "দুটোই" পথ আছে: Dhvani আর ElevenLabs দুজনের অনুবাদ পাশাপাশি দেখে প্রতি লাইনে যেটা ভালো সেটা বাছা যায়।</p>
+
+  <h3>Pro · অনুবাদের পাতা</h3>
+  <div class="row" style="grid-template-columns: 1fr; max-width: 560px; margin: 0 auto;">
+    <div class="card">
+      <div class="head"><div class="ico indigo">文</div><div><b>Translate to Hindi</b><span>Spoken Hindi from the 32 transcript lines.</span></div></div>
+      <div class="controls"><div><div class="lbl">Mode</div><div class="sel">Natural <span class="chev">▾</span></div></div><button class="btn primary">Translate to Hindi →</button></div>
+      <div class="small">Sends 32 lines to your translation engine.</div>
+    </div>
+    <div class="or">or</div>
+    <div class="card soft">
+      <div class="head"><div class="ico el">EL</div><div><b>ElevenLabs' translation</b><span>ElevenLabs Dubbing translates the sound; only its Hindi lines are kept.</span></div></div>
+      <div class="cost"><span>●</span><div>About <span class="k">3,500 credits</span> for 1:44 · 118,240 left<small>It makes a whole dub and charges for it. 2–5 minutes.</small></div></div>
+      <div class="controls">
+        <button class="btn sm" style="flex:1">Use ElevenLabs' lines</button>
+        <button class="btn sm" style="flex:1">Compare with Dhvani's</button>
+      </div>
+    </div>
+    <div class="or">or</div>
+    <div class="card soft">
+      <div class="head"><div class="ico green">⎘</div><div><b>Use my Hindi script</b><span>Matched to the lines by meaning. Your words stay exactly as written.</span></div></div>
+      <div class="drop">Drop a .txt / .docx / .srt here, or paste</div>
+    </div>
+  </div>
+
+  <h3>"Compare with Dhvani's": দুটো অনুবাদ পাশাপাশি</h3>
+  <div class="banner"><span class="chipEl">EL</span><span>Both translations are ready · 32 lines</span><span style="margin-left:auto;display:flex;gap:6px"><button class="btn sm">Take all Dhvani</button><button class="btn sm">Take all ElevenLabs</button></span></div>
+  <div class="lines">
+    <div class="ln" style="grid-template-columns:1fr">
+      <span class="t mono">0:00.3 – 0:02.8</span><span class="en">When I first went to United States a few years ago,</span>
+      <div class="cmp">
+        <div><small>Dhvani · Natural <span class="pick on">Using</span></small><div class="hi">कुछ साल पहले जब मैं पहली बार अमेरिका गया,</div></div>
+        <div><small><span class="chipEl">EL</span> ElevenLabs <span class="pick">Use</span></small><div class="hi">जब मैं कुछ साल पहले पहली बार संयुक्त राज्य अमेरिका गया था,</div></div>
+      </div>
+    </div>
+    <div class="ln" style="grid-template-columns:1fr">
+      <span class="t mono">0:05.4 – 0:09.0</span><span class="en">Everyone was talking about "managing" stress.</span>
+      <div class="cmp">
+        <div><small>Dhvani · Natural <span class="pick">Use</span></small><div class="hi">हर कोई तनाव को "मैनेज" करने की बात कर रहा था।</div></div>
+        <div><small><span class="chipEl">EL</span> ElevenLabs <span class="pick on">Using</span></small><div class="hi">सब लोग तनाव "संभालने" की बात कर रहे थे।</div></div>
+      </div>
+    </div>
+    <div class="ln" style="grid-template-columns:1fr">
+      <span class="t mono">0:09.4 – 0:13.0</span><span class="en">And I thought, why would you manage something you don't want?</span>
+      <div class="cmp">
+        <div><small>Dhvani · Natural <span class="pick on">Using</span></small><div class="hi">और मैंने सोचा, जो चीज़ आपको चाहिए ही नहीं, उसे मैनेज क्यों करना?</div></div>
+        <div><small><span class="chipEl">EL</span> ElevenLabs <span class="pick">Use</span></small><div class="hi">और मैंने सोचा, आप उस चीज़ को क्यों संभालेंगे जो आप नहीं चाहते?</div></div>
+      </div>
+    </div>
+  </div>
+  <p class="cap">প্রতি লাইনে উপরে ইংরেজি, নিচে বাঁয়ে Dhvani আর ডানে ElevenLabs। "Use" চাপলে সেটাই লাইনে বসে। উপরের দুটো বোতাম দিয়ে সব লাইনে একসঙ্গে একদিক বেছে নেওয়া যায়। আর পরে নিজের মতো করে এডিট তো আছেই।</p>
+
+  <div class="legend">
+    <b>Mock B কীভাবে কাজ করবে</b>
+    <ol>
+      <li>"Use ElevenLabs' lines" = Mock A-র মতোই, শুধু ElevenLabs-এর লাইন বসবে।</li>
+      <li>"Compare with Dhvani's" = দুটো অনুবাদ একসঙ্গে চলে (Dhvani Natural + ElevenLabs)। তারপর প্রতি লাইনে পাশাপাশি দেখিয়ে পছন্দেরটা বাছতে দেয়। শুরুতে Dhvani-র লাইন বাছা থাকে।</li>
+      <li>কোন লাইন কার কাছ থেকে এসেছে, প্রজেক্টে মনে থাকে। পরে "ElevenLabs-এর লেখা আবার দেখাও" চাইলে আর খরচ হয় না।</li>
+      <li>অসুবিধা: পাতাটা একটু বড়, আর Compare-এ দুটো অনুবাদেরই খরচ হয় (Dhvani-র অনুবাদ সস্তা, ElevenLabs-এরটা ৩,৫০০ ক্রেডিট)।</li>
+      <li>Simple-এ শুধু Mock A-র সুইচটা থাকবে। Compare শুধু Pro-তে।</li>
+    </ol>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll('.switch button').forEach((b) => b.onclick = () => {
+    document.querySelectorAll('.switch button').forEach((x) => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.mock').forEach((m) => m.classList.toggle('on', m.id === b.dataset.m));
+    window.scrollTo(0, 0);
+  });
+</script>
+</body>
+</html>

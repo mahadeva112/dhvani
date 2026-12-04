@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Simple Mode — speaker voices mocks</title>
+<style>
+  :root {
+    --bg: #0e0f12; --panel: #16171b; --panel2: #1b1d22; --edge: #2a2d34; --edge2: #353944;
+    --text: #e6e8ec; --dim: #9aa1ad; --faint: #6b7280;
+    --indigo: #5b5bd6; --indigo2: #6e6ef0; --green: #34d399; --amber: #f59e0b;
+    --s1: #a78bfa; --s2: #38bdf8; --s3: #fb923c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 ui-sans-serif, system-ui, "Segoe UI", sans-serif; }
+  button { font: inherit; color: inherit; cursor: default; }
+  .mono { font-family: ui-monospace, Consolas, monospace; }
+
+  /* page chrome */
+  .switch { display: flex; gap: 8px; justify-content: center; padding: 14px; border-bottom: 1px solid var(--edge); background: #0b0c0f; }
+  .switch button { padding: 7px 14px; border-radius: 9px; border: 1px solid var(--edge); background: var(--panel); color: var(--dim); }
+  .switch button.on { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+  .note { max-width: 860px; margin: 14px auto 0; color: var(--dim); font-size: 12.5px; text-align: center; }
+
+  .app { max-width: 1280px; margin: 18px auto 40px; border: 1px solid var(--edge); border-radius: 14px; overflow: hidden; background: var(--bg); }
+  .hdr { height: 56px; display: flex; align-items: center; gap: 14px; padding: 0 16px; border-bottom: 1px solid var(--edge); }
+  .logo { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #7c5cff, #4f46e5); }
+  .proj b { display: block; font-size: 12.5px; } .proj span { font-size: 11px; color: var(--dim); }
+  .steps { margin: 0 auto; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--edge); border-radius: 999px; background: var(--panel); }
+  .steps span { padding: 4px 11px; border-radius: 999px; font-size: 11.5px; color: var(--faint); display: flex; align-items: center; gap: 6px; }
+  .steps span.done { color: var(--green); } .steps span.on { background: #23252c; color: var(--text); }
+  .steps i { font-style: normal; width: 16px; height: 16px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10px; background: #2a2d34; }
+  .steps .on i { background: var(--indigo); color: #fff; }
+  .mode { display: flex; padding: 3px; border-radius: 9px; border: 1px solid var(--edge); background: var(--panel); }
+  .mode span { padding: 3px 9px; font-size: 11.5px; border-radius: 6px; color: var(--dim); } .mode .on { background: #e6e8ec; color: #111; }
+
+  .body { padding: 26px 32px 32px; }
+  .center { max-width: 720px; margin: 0 auto; }
+  h2 { font-size: 17px; margin: 0 0 3px; } .sub { color: var(--dim); font-size: 12px; margin-bottom: 14px; }
+  .bar { height: 5px; border-radius: 9px; background: #23252c; overflow: hidden; margin-bottom: 14px; } .bar div { height: 100%; background: var(--indigo); }
+
+  .card { border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); }
+  .steprow { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--edge); }
+  .steprow:last-child { border-bottom: 0; }
+  .tick { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; }
+  .tick.ok { background: rgba(52,211,153,.15); color: var(--green); }
+  .tick.wait { border: 1.5px solid var(--amber); color: var(--amber); }
+  .tick.later { border: 1.5px solid var(--edge2); }
+  .tick.spin { border: 2px solid #3a3d48; border-top-color: var(--indigo2); }
+  .steprow .r { margin-left: auto; color: var(--faint); font-size: 11.5px; }
+
+  /* voices card */
+  .voices { margin-top: 14px; border-color: #4b4b9a; box-shadow: 0 0 0 3px rgba(91,91,214,.12); }
+  .vhead { padding: 14px 16px 10px; display: flex; align-items: flex-start; gap: 10px; }
+  .vhead b { font-size: 14px; } .vhead p { margin: 2px 0 0; color: var(--dim); font-size: 12px; }
+  .spk { display: grid; grid-template-columns: 150px 1fr 230px; gap: 14px; align-items: center; padding: 11px 16px; border-top: 1px solid var(--edge); }
+  .who { display: flex; align-items: center; gap: 9px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .who b { display: block; font-size: 13px; } .who span { display: block; font-size: 11px; color: var(--faint); }
+  .orig { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .play { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--edge2); background: #202228; display: grid; place-items: center; flex: none; font-size: 10px; }
+  .play.small { width: 24px; height: 24px; }
+  .quote { min-width: 0; } .quote small { display: block; color: var(--faint); font-size: 10.5px; }
+  .quote div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: 12px; }
+  .vpick { display: flex; gap: 6px; align-items: center; }
+  .select { flex: 1; height: 34px; border-radius: 9px; border: 1px solid var(--edge2); background: #121317; display: flex; align-items: center; gap: 8px; padding: 0 10px; font-size: 12.5px; }
+  .select .chev { margin-left: auto; color: var(--faint); }
+  .select .tag { font-size: 10.5px; color: var(--faint); }
+  .vfoot { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--edge); background: var(--panel2); border-radius: 0 0 14px 14px; }
+  .vfoot .hint { color: var(--faint); font-size: 11.5px; }
+  .btn { height: 36px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--edge2); background: #202228; font-size: 12.5px; }
+  .btn.primary { background: var(--indigo); border-color: var(--indigo); color: #fff; font-weight: 600; }
+  .btn.ghost { border-color: transparent; background: none; color: var(--dim); }
+  .r-auto { margin-left: auto; display: flex; gap: 8px; }
+
+  /* popover */
+  .pop { position: absolute; left: calc(100% + 12px); top: -6px; width: 250px; border: 1px solid var(--edge2); border-radius: 12px; background: #17181d; box-shadow: 0 14px 40px rgba(0,0,0,.55); z-index: 5; overflow: hidden; }
+  .pop .search { margin: 8px; height: 30px; border-radius: 8px; border: 1px solid var(--edge); background: #0f1013; display: flex; align-items: center; padding: 0 9px; color: var(--faint); font-size: 12px; }
+  .pop .grp { padding: 6px 12px 3px; font-size: 10.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+  .pop .opt { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 12.5px; }
+  .pop .opt.on { background: #262833; } .pop .opt small { color: var(--faint); font-size: 11px; }
+  .pop .opt .used { margin-left: auto; font-size: 10.5px; color: var(--faint); }
+
+  /* Mock B: check page */
+  .checktop { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .checktop h3 { font-size: 14px; margin: 0 6px 0 0; }
+  .chip { height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--edge); background: var(--panel); display: flex; align-items: center; gap: 7px; font-size: 12px; }
+  .chip.amber { border-color: rgba(245,158,11,.5); background: rgba(245,158,11,.08); color: #fcd34d; }
+  .seg { display: flex; padding: 3px; border-radius: 8px; border: 1px solid var(--edge); background: #0f1013; }
+  .seg span { padding: 2px 9px; border-radius: 6px; font-size: 12px; color: var(--dim); } .seg .on { background: #262833; color: var(--text); }
+  .cast { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--edge); border-radius: 12px; background: var(--panel); margin-bottom: 10px; position: relative; }
+  .cast .lbl { font-size: 11.5px; color: var(--faint); margin-right: 2px; }
+  .cchip { height: 30px; padding: 0 9px 0 8px; border-radius: 9px; border: 1px solid var(--edge2); background: #121317; display: flex; align-items: center; gap: 7px; font-size: 12px; }
+  .cchip.on { border-color: #6e6ef0; box-shadow: 0 0 0 2px rgba(110,110,240,.25); }
+  .cchip .n { color: var(--dim); } .cchip .chev { color: var(--faint); }
+  .grid { display: grid; grid-template-columns: 340px 1fr; gap: 10px; height: 330px; }
+  .video { border: 1px solid var(--edge); border-radius: 14px; background: #08090b; display: grid; place-items: center; color: var(--faint); }
+  .video .big { width: 50px; height: 50px; border-radius: 50%; background: #e6e8ec; color: #111; display: grid; place-items: center; font-size: 16px; }
+  .lines { border: 1px solid var(--edge); border-radius: 14px; background: var(--panel); overflow: hidden; }
+  .line { display: flex; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--edge); }
+  .line .bar2 { width: 3px; border-radius: 3px; flex: none; }
+  .line .t { font-size: 10.5px; color: var(--faint); display: flex; gap: 8px; align-items: center; }
+  .line .t .sp { font-size: 10.5px; }
+  .line .hi { font-size: 13.5px; } .line .en { font-size: 11.5px; color: var(--faint); }
+  .line.dim { opacity: .35; }
+  .tl { margin-top: 10px; border: 1px solid var(--edge); border-radius: 14px; background: #0b0c0f; padding: 8px 10px; display: grid; grid-template-columns: 90px 1fr; row-gap: 6px; align-items: center; }
+  .tl .lane { position: relative; height: 18px; }
+  .tl .lane i { position: absolute; top: 2px; bottom: 2px; border-radius: 99px; }
+  .tl .name { font-size: 11px; color: var(--dim); display: flex; gap: 6px; align-items: center; }
+  .toast { position: absolute; left: 50%; transform: translateX(-50%); bottom: -58px; width: 560px; border: 1px solid #4b4b9a; background: #1a1b24; border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; font-size: 12.5px; box-shadow: 0 12px 30px rgba(0,0,0,.5); z-index: 4; }
+  .toast .btn { height: 30px; white-space: nowrap; }
+  .toast { width: 720px; left: 120px; transform: none; }
+  .btn { white-space: nowrap; }
+
+  .mock { display: none; } .mock.on { display: block; }
+  .rel { position: relative; }
+  .legend { max-width: 1280px; margin: 0 auto; padding: 0 4px; color: var(--dim); font-size: 12.5px; }
+  .legend ol { margin: 6px 0 0; padding-left: 18px; } .legend li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<div class="switch">
+  <button class="on" data-m="a">Mock A — Dubbing থেমে ভয়েস বাছাই</button>
+  <button data-m="b">Mock B — না থেমে, Check-এ বদলাও</button>
+</div>
+
+<!-- ───────────── Mock A ───────────── -->
+<section class="mock on" id="a">
+  <p class="note">শোনা শেষে একাধিক বক্তা পেলে Dubbing একটু থামে। অনুবাদ ততক্ষণ পেছনে চলতে থাকে, তাই বাছতে যে সময় লাগে তাতে কাজ আটকায় না।</p>
+  <div class="app">
+    <div class="hdr">
+      <div class="logo"></div>
+      <div class="proj"><b>podcast_ep12</b><span>English → Hindi · 18:40</span></div>
+      <div class="steps">
+        <span class="done"><i>✓</i>Upload</span><span class="done"><i>✓</i>Setup</span><span class="on"><i>3</i>Dubbing</span><span><i>4</i>Check</span><span><i>5</i>Download</span>
+      </div>
+      <div class="mode"><span class="on">Simple</span><span>Pro</span></div>
+    </div>
+    <div class="body">
+      <div class="center">
+        <h2>Making the Hindi dub</h2>
+        <div class="sub">3 people speak in this file. Pick a voice for each, then the dub goes on.</div>
+        <div class="bar"><div style="width:34%"></div></div>
+
+        <div class="card">
+          <div class="steprow"><span class="tick ok">✓</span>Listening to the video<span class="r">3 speakers · 214 lines</span></div>
+          <div class="steprow"><span class="tick spin"></span>Translating<span class="r">88 of 214 lines</span></div>
+          <div class="steprow"><span class="tick wait">!</span><b>Voices</b>&nbsp;<span style="color:var(--dim)">waiting for you</span></div>
+          <div class="steprow" style="color:var(--faint)"><span class="tick later"></span>Voicing the lines and fitting them to the video</div>
+        </div>
+
+        <div class="card voices rel">
+          <div class="vhead">
+            <div>
+              <b>Who sounds like whom?</b>
+              <p>Hear each speaker, then pick their Hindi voice. Each starts with a different voice; nothing is guessed from how they sound.</p>
+            </div>
+          </div>
+
+          <div class="spk">
+            <div class="who"><span class="dot" style="background:var(--s1)"></span><div><b>Speaker 1</b><span>121 lines · 9:52</span></div></div>
+            <div class="orig"><button class="play">▶</button><div class="quote"><small>Their first line</small><div>"Welcome back to the podcast. Today we are exploring…"</div></div></div>
+            <div class="vpick"><div class="select">Rachel <span class="tag">· calm</span><span class="chev">▾</span></div><button class="play small" title="Hear Rachel in Hindi">▶</button></div>
+          </div>
+
+          <div class="spk rel">
+            <div class="who"><span class="dot" style="background:var(--s2)"></span><div><b>Speaker 2</b><span>78 lines · 7:31</span></div></div>
+            <div class="orig"><button class="play" style="border-color:var(--s2);color:var(--s2)">❚❚</button><div class="quote"><small>Their first line · playing</small><div style="color:var(--text)">"Thank you for having me. The rate of progress over…"</div></div></div>
+            <div class="vpick"><div class="select" style="border-color:#6e6ef0">Adam <span class="tag">· deep</span><span class="chev">▴</span></div><button class="play small">▶</button></div>
+            <div class="pop">
+              <div class="search">Search voices</div>
+              <div class="grp">Your voices</div>
+              <div class="opt on">✓ Adam <small>· deep</small></div>
+              <div class="opt">&nbsp;&nbsp; Arjun <small>· warm</small></div>
+              <div class="opt">&nbsp;&nbsp; Rachel <small>· calm</small><span class="used">Speaker 1</span></div>
+              <div class="opt">&nbsp;&nbsp; Priya <small>· bright</small><span class="used">Speaker 3</span></div>            </div>
+          </div>
+
+          <div class="spk">
+            <div class="who"><span class="dot" style="background:var(--s3)"></span><div><b>Speaker 3</b><span>15 lines · 1:17</span></div></div>
+            <div class="orig"><button class="play">▶</button><div class="quote"><small>Their first line</small><div>"Can I jump in here? I think the real question is…"</div></div></div>
+            <div class="vpick"><div class="select">Priya <span class="tag">· bright</span><span class="chev">▾</span></div><button class="play small">▶</button></div>
+          </div>
+
+          <div class="vfoot">
+            <span class="hint">Two people the same? Give them the same voice.</span>
+            <div class="r-auto">
+              <button class="btn ghost">Open in Pro</button>
+              <button class="btn primary">Dub with these voices →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="legend">
+    <b>Mock A কীভাবে কাজ করবে</b>
+    <ol>
+      <li>Setup-এ "Several people" বাছলে শোনার ধাপ শেষে এই কার্ড আসে। একজনই কথা বললে কার্ডটা আসে না, আগের মতো সোজা Dub শুরু হয়।</li>
+      <li>প্রত্যেক বক্তার ▶ বোতাম চাপলে মূল অডিও থেকে তার প্রথম লাইনটা বাজে। ডানের ▶ চাপলে বাছা ভয়েসে Hindi নমুনা শোনা যায়।</li>
+      <li>শুরুতে প্রত্যেককে আলাদা ভয়েস দেওয়া থাকে (Setup-এ বাছা ভয়েসটা Speaker 1 পায়)। ছেলে না মেয়ে, অ্যাপ নিজে আন্দাজ করে না।</li>
+      <li>অ্যাপ বন্ধ করে আবার খুললেও কার্ডটা অপেক্ষা করে থাকে। "Dub with these voices" চাপলে বাকি কাজ নিজে থেকে চলে।</li>
+      <li>এখানে যে ভয়েস বাছা হয়, সেটাই Pro-র Cast-এ বসে যায়। Pro-তে খুললে একই ভয়েস দেখাবে।</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ───────────── Mock B ───────────── -->
+<section class="mock" id="b">
+  <p class="note">কাজ থামে না। প্রত্যেক বক্তা নিজে থেকেই আলাদা ভয়েস পায়, Dub শেষ হয়ে যায়। পছন্দ না হলে Check পেজের উপরের সারি থেকে কোনো বক্তার ভয়েস বদলালে শুধু তার লাইনগুলো আবার বানানো হয়।</p>
+  <div class="app">
+    <div class="hdr">
+      <div class="logo"></div>
+      <div class="proj"><b>podcast_ep12</b><span>English → Hindi · 18:40</span></div>
+      <div class="steps">
+        <span class="done"><i>✓</i>Upload</span><span class="done"><i>✓</i>Setup</span><span class="done"><i>✓</i>Dubbing</span><span class="on"><i>4</i>Check</span><span><i>5</i>Download</span>
+      </div>
+      <div class="mode"><span class="on">Simple</span><span>Pro</span></div>
+    </div>
+    <div class="body" style="padding:18px 20px 70px">
+      <div class="checktop">
+        <h3>Check the dub</h3>
+        <span class="chip amber">4 to look at</span>
+        <div class="seg"><span class="on">Dub</span><span>Original</span></div>
+        <div class="r-auto"><button class="btn ghost">Open in Pro</button><button class="btn primary">Download →</button></div>
+      </div>
+
+      <div class="cast">
+        <span class="lbl">Voices</span>
+        <div class="cchip"><span class="dot" style="background:var(--s1)"></span><span class="n">Speaker 1</span> Rachel <span class="chev">▾</span></div>
+        <div class="cchip on"><span class="dot" style="background:var(--s2)"></span><span class="n">Speaker 2</span> Arjun <span class="chev">▾</span></div>
+        <div class="cchip"><span class="dot" style="background:var(--s3)"></span><span class="n">Speaker 3</span> Priya <span class="chev">▾</span></div>
+        <span style="margin-left:auto;font-size:11.5px;color:var(--faint)">Click a speaker to see only their lines</span>
+        <div class="toast">
+          <span class="dot" style="background:var(--s2)"></span>
+          <span>Speaker 2: Adam → <b>Arjun</b>. Make their 78 lines again in Arjun's voice?</span>
+          <span style="color:var(--faint);font-size:11.5px">Locked lines stay.</span>
+          <div class="r-auto"><button class="btn ghost">Cancel</button><button class="btn primary">Re-voice 78 lines</button></div>
+        </div>
+      </div>
+
+      <div class="grid" style="margin-top:58px">
+        <div class="video"><div style="text-align:center"><div class="big">▶</div><div class="mono" style="margin-top:8px;font-size:12px">2:14.30 / 18:40</div></div></div>
+        <div class="lines">
+          <div class="line dim"><span class="bar2" style="background:var(--s1)"></span><div><div class="t mono">2:08.10 – 2:12.40 <span class="sp" style="color:var(--s1)">Speaker 1</span></div><div class="hi">तो आपने ये काम कब शुरू किया?</div><div class="en">So when did you start this work?</div></div></div>
+          <div class="line"><span class="bar2" style="background:var(--s2)"></span><div><div class="t mono">2:12.90 – 2:19.60 <span class="sp" style="color:var(--s2)">Speaker 2</span></div><div class="hi">करीब छह साल पहले, जब पहली बार आवाज़ के मॉडल आए।</div><div class="en">About six years ago, when the first voice models came out.</div></div></div>
+          <div class="line"><span class="bar2" style="background:var(--s2)"></span><div><div class="t mono">2:20.10 – 2:26.00 <span class="sp" style="color:var(--s2)">Speaker 2</span></div><div class="hi">उस वक़्त ये सब बहुत धीमा और महँगा था।</div><div class="en">Back then it was all very slow and expensive.</div></div></div>
+          <div class="line dim"><span class="bar2" style="background:var(--s3)"></span><div><div class="t mono">2:26.40 – 2:28.90 <span class="sp" style="color:var(--s3)">Speaker 3</span></div><div class="hi">और अब?</div><div class="en">And now?</div></div></div>
+          <div class="line"><span class="bar2" style="background:var(--s2)"></span><div><div class="t mono">2:29.20 – 2:35.70 <span class="sp" style="color:var(--s2)">Speaker 2</span></div><div class="hi">अब एक फ़ोन पर भी चल जाता है, सोचिए।</div><div class="en">Now it even runs on a phone, imagine.</div></div></div>
+        </div>
+      </div>
+
+      <div class="tl">
+        <div class="name"><span class="dot" style="background:#9aa1ad"></span>Original</div>
+        <div class="lane"><i style="left:2%;width:14%;background:#2b2e36"></i><i style="left:18%;width:20%;background:#2b2e36"></i><i style="left:40%;width:6%;background:#2b2e36"></i><i style="left:48%;width:22%;background:#2b2e36"></i><i style="left:73%;width:18%;background:#2b2e36"></i></div>
+        <div class="name"><span class="dot" style="background:var(--s1)"></span>Dub</div>
+        <div class="lane"><i style="left:2%;width:13%;background:rgba(167,139,250,.35)"></i><i style="left:18%;width:21%;background:rgba(56,189,248,.35)"></i><i style="left:40%;width:5%;background:rgba(251,146,60,.35)"></i><i style="left:48%;width:21%;background:rgba(56,189,248,.35)"></i><i style="left:73%;width:19%;background:rgba(167,139,250,.35)"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="legend">
+    <b>Mock B কীভাবে কাজ করবে</b>
+    <ol>
+      <li>Setup বা Dubbing-এ কোনো প্রশ্ন আসে না। প্রত্যেক বক্তা নিজে থেকে আলাদা ভয়েস পায়, Dub একটানা শেষ হয়।</li>
+      <li>Check পেজের উপরে "Voices" সারিতে প্রত্যেক বক্তার একটা চিপ থাকে। চিপে ক্লিক করলে শুধু তার লাইনগুলো উজ্জ্বল থাকে, আর টাইমলাইনে Dub-এর ব্লক বক্তার রঙে দেখায়।</li>
+      <li>▾ থেকে ভয়েস বদলালে আগে জিজ্ঞেস করে, তারপর শুধু সেই বক্তার লাইনগুলো নতুন ভয়েসে আবার বানায়। Lock করা লাইন বদলায় না।</li>
+      <li>অসুবিধা: ভুল ভয়েসে পুরো Dub একবার বানানো হয়ে যায়, তাই ভয়েস বদলালে সেই বক্তার লাইনের ক্রেডিট দুবার খরচ হয়।</li>
+    </ol>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll('.switch button').forEach((b) => b.onclick = () => {
+    document.querySelectorAll('.switch button').forEach((x) => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.mock').forEach((m) => m.classList.toggle('on', m.id === b.dataset.m));
+  });
+</script>
+</body>
+</html>

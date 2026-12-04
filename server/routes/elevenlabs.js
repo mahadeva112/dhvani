@@ -12,6 +12,8 @@ import {
   speechToSpeech,
   cloneVoice,
 } from '../providers/elevenlabs/speech.js';
+import { startDubbing, dubbingStatus, dubbingTranscript, deleteDubbing } from '../providers/elevenlabs/dubbing.js';
+import { assertSupportedMedia } from '../lib/media.js';
 import { startDubJob, updateDubJob, finishDubJob, getDubProgress, cancelDubJob } from '../lib/dubJobs.js';
 
 export const elevenLabsRouter = Router();
@@ -207,5 +209,48 @@ elevenLabsRouter.post(
         { apiKey: apiKey(req) }
       )
     );
+  })
+);
+
+/**
+ * POST /api/elevenlabs/dub-translate — starts an ElevenLabs Dubbing job whose
+ * only use is its translated transcript (ElevenLabs' translation). Paid by the
+ * user's ElevenLabs credits; sent once, never again by itself.
+ */
+elevenLabsRouter.post(
+  '/elevenlabs/dub-translate',
+  cleanupUploads,
+  upload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw new ApiError('No file was sent.', { status: 400, code: 'no_file' });
+    assertSupportedMedia(req.file);
+    const { sourceLanguage, targetLanguage } = req.body || {};
+    res.json(await startDubbing(req.file, { sourceLanguage, targetLanguage, apiKey: apiKey(req) }));
+  })
+);
+
+/**
+ * GET /api/elevenlabs/dub-translate/:id?lang=hi — where the dub stands; once
+ * dubbed, also its translation as SRT text.
+ */
+elevenLabsRouter.get(
+  '/elevenlabs/dub-translate/:id',
+  asyncHandler(async (req, res) => {
+    const state = await dubbingStatus(req.params.id, { apiKey: apiKey(req) });
+    if (state.status !== 'dubbed') {
+      res.json(state);
+      return;
+    }
+    const lang = String(req.query.lang || state.targetLanguages[0] || '');
+    if (!lang) throw new ApiError('Which language to read was not given.', { status: 400, code: 'bad_language' });
+    res.json({ ...state, srt: await dubbingTranscript(req.params.id, lang, { apiKey: apiKey(req) }) });
+  })
+);
+
+/** DELETE /api/elevenlabs/dub-translate/:id — removes a cancelled dub from the user's ElevenLabs list. */
+elevenLabsRouter.delete(
+  '/elevenlabs/dub-translate/:id',
+  asyncHandler(async (req, res) => {
+    res.json({ deleted: await deleteDubbing(req.params.id, { apiKey: apiKey(req) }) });
   })
 );

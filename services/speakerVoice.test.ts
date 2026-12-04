@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AudioSegment } from '../types';
 import type { Voice } from './elevenLabsService';
-import { speakerClipRanges, suggestSpeakerVoices, voiceGender } from './speakerVoice.ts';
+import { pickDistinctVoices, speakerClipRanges, suggestSpeakerVoices, voiceGender } from './speakerVoice.ts';
 
 const cue = (id: number, speaker: string, startTime: number, endTime: number) =>
   ({ id, speaker, startTime, endTime, duration: endTime - startTime }) as unknown as AudioSegment;
@@ -57,4 +57,22 @@ test("suggested voices match the gender, skip taken ones, and put the dub langua
   assert.deepEqual(ids(suggestSpeakerVoices(voices, 'man', { language: 'Hindi', engine: 'elevenlabs', taken: [] })), ['m1']);
   assert.deepEqual(ids(suggestSpeakerVoices(voices, 'woman', { language: 'Hindi', engine: 'cartesia', taken: [] })), ['wc']);
   assert.deepEqual(ids(suggestSpeakerVoices(voices, 'woman', { language: 'French', engine: 'elevenlabs', taken: [], count: 2 })), ['w1', 'w2']);
+});
+
+test('speakers with no voice get different ones: preferred first, then the dub language, none taken, no copies', () => {
+  const voices = [
+    voice('a', 'female'),
+    voice('b', 'male', { verified_languages: [{ language: 'hi' }] }),
+    voice('c', 'male'),
+    voice('copy-of-c', 'male', { name: 'c' }),
+    voice('d', 'female'),
+    voice('k', 'female', { provider: 'cartesia' }),
+  ];
+  const ids = (list: Voice[]) => list.map((v) => v.voice_id);
+  // The main voice (taken) is never handed out again; the Hindi voice leads.
+  assert.deepEqual(ids(pickDistinctVoices(voices, 2, { language: 'Hindi', engine: 'elevenlabs', taken: ['a'] })), ['b', 'c']);
+  // The user's own shortlist comes first; a copy of a voice already picked is skipped.
+  assert.deepEqual(ids(pickDistinctVoices(voices, 3, { language: 'Hindi', engine: 'elevenlabs', taken: [], prefer: ['c'] })), ['c', 'b', 'a']);
+  assert.deepEqual(ids(pickDistinctVoices(voices, 5, { language: 'Hindi', engine: 'cartesia', taken: [] })), ['k']);
+  assert.deepEqual(pickDistinctVoices(voices, 0, { language: 'Hindi', engine: 'elevenlabs', taken: [] }), []);
 });
