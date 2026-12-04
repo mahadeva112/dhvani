@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.70',
+    changes: [
+      'Video edit captions: the font list now puts first the fonts that can write Hindi, Bengali and the other Indian scripts, and tells you when a font has no letters for your captions (that is why Arial or Georgia changed nothing).',
+      'A picked caption has a Style tab with 12 ready looks (4 new: Cinema, Glow, Reel, Yellow card) beside the font, colour, outline and place.',
+    ],
+  },
+  {
     version: '1.5.69',
     changes: [
       'Simple mode\'s Check page works more like ElevenLabs Dubbing Studio: S cuts a line at the red line and M joins it back; you can correct the original\'s words and translate just that line again; O plays a line\'s original.',

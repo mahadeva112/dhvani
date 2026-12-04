@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Highlighter, Loader2, MapPin, PenLine, Plus, RotateCcw, Square, TriangleAlert, Type, Waves, X } from 'lucide-react';
 import { Select } from './Select';
-import { FontSelect } from './FontSelect';
+import { FontScriptNote, FontSelect } from './FontSelect';
 import {
   CAPTION_PRESETS,
   DEFAULT_CAPTION_STYLE,
@@ -74,20 +74,20 @@ const useStillCanvas = (
   return ref;
 };
 
-const PresetTile: React.FC<{ label: string; style: CaptionStyle; on: boolean; onPick: () => void; onRemove?: () => void }> = ({ label, style, on, onPick, onRemove }) => {
+const PresetTile: React.FC<{ label: string; style: CaptionStyle; on: boolean; onPick: () => void; onRemove?: () => void; small?: boolean }> = ({ label, style, on, onPick, onRemove, small = false }) => {
   const ref = useStillCanvas((ctx, w, h) => drawCaption(ctx, 'हर ढलान', { ...style, size: 27, place: 'middle', margin: 0, animIn: 'none', animOut: 'none' }, w, h, style.highlight ? 1 : -1), null, [style]);
   return (
     <div className={`group relative rounded-xl overflow-hidden border ${on ? 'border-violet-400 ring-2 ring-violet-400/40' : 'border-edge hover:border-slate-500'}`}>
       <button type="button" onClick={onPick} className="block w-full text-left cursor-default">
         <span className="relative block">
-          <canvas ref={ref} className="block w-full h-[58px]" aria-hidden="true" />
+          <canvas ref={ref} className={`block w-full ${small ? 'h-[40px]' : 'h-[58px]'}`} aria-hidden="true" />
           {on && (
             <span className="absolute right-1.5 top-1.5 w-4 h-4 rounded-full bg-violet-500 flex items-center justify-center">
               <Check className="w-2.5 h-2.5" />
             </span>
           )}
         </span>
-        <span className={`block px-2 py-1.5 bg-[#121316] text-[11px] truncate ${on ? 'text-violet-100' : 'text-slate-300'}`}>{label}</span>
+        <span className={`block px-2 ${small ? 'py-1 text-[10.5px]' : 'py-1.5 text-[11px]'} bg-[#121316] truncate ${on ? 'text-violet-100' : 'text-slate-300'}`}>{label}</span>
       </button>
       {onRemove && (
         <button
@@ -112,7 +112,11 @@ export const StylePanel: React.FC<{
   sample?: string;
   /** Only the ready looks ('looks', the Effects Library), or only the settings ('settings', the Inspector); both when left out. */
   part?: 'looks' | 'settings';
-}> = ({ style, onChange, wordTiming, sample, part }) => {
+  /** The looks as small tiles, four across, over the settings (the Inspector). */
+  compactLooks?: boolean;
+  /** How many captions the style is for, said once at the top. */
+  forAll?: number;
+}> = ({ style, onChange, wordTiming, sample, part, compactLooks = false, forAll }) => {
   const set = (patch: Partial<CaptionStyle>) => onChange({ ...style, ...patch });
   const text = (sample || SAMPLE).replace(/\s*\n\s*/g, ' ');
   const [saved, setSaved] = useState<Saved[]>(loadSaved);
@@ -121,6 +125,7 @@ export const StylePanel: React.FC<{
     document.fonts?.load(captionFont(style, 24), text).catch(() => {});
   }, [style.font, style.weight, text]);
 
+  const isSaved = (p: CaptionStyle) => JSON.stringify(p) === JSON.stringify(style);
   const isPreset = (p: Partial<CaptionStyle>) => Object.entries(p).every(([k, v]) => (style as unknown as Record<string, unknown>)[k] === v);
   const savePreset = () => {
     const label = window.prompt('A name for this look:', 'My look');
@@ -167,18 +172,19 @@ export const StylePanel: React.FC<{
           <RotateCcw className="w-3 h-3" /> Reset
         </button>
       </div>
-      <div className="grid grid-cols-3 gap-2">
+      {forAll !== undefined && <p className="px-0.5 -mt-1 text-[11px] text-slate-500">The look is the same for all {forAll} captions.</p>}
+      <div className={`grid ${compactLooks ? 'grid-cols-4 gap-1.5' : 'grid-cols-3 gap-2'}`}>
         {CAPTION_PRESETS.map((p) => (
-          <PresetTile key={p.id} label={p.label} style={{ ...style, ...p.style }} on={isPreset(p.style)} onPick={() => set(p.style)} />
+          <PresetTile key={p.id} small={compactLooks} label={p.label} style={{ ...style, ...p.style }} on={isPreset(p.style)} onPick={() => set(p.style)} />
         ))}
         {saved.map((p) => (
-          <PresetTile key={p.id} label={p.label} style={p.style} on={false} onPick={() => onChange(p.style)} onRemove={() => removePreset(p.id)} />
+          <PresetTile key={p.id} small={compactLooks} label={p.label} style={p.style} on={isSaved(p.style)} onPick={() => onChange(p.style)} onRemove={() => removePreset(p.id)} />
         ))}
         <button
           type="button"
           onClick={savePreset}
-          title="Keep the look as it is now, to pick again in any project"
-          className="min-h-[84px] rounded-xl border border-dashed border-slate-600 hover:border-violet-400 text-slate-400 hover:text-violet-200 flex flex-col items-center justify-center gap-1 text-[11px] cursor-default"
+          title="Keep the look as it is now (font too), to pick again in any project"
+          className={`${compactLooks ? 'min-h-[62px] text-[10.5px]' : 'min-h-[84px] text-[11px]'} rounded-xl border border-dashed border-slate-600 hover:border-violet-400 text-slate-400 hover:text-violet-200 flex flex-col items-center justify-center gap-1 cursor-default`}
         >
           <Plus className="w-4 h-4" /> Save this look
         </button>
@@ -190,8 +196,9 @@ export const StylePanel: React.FC<{
 
       <Card icon={Type} title="Text" value={`${style.font} · ${weightName} · ${style.size.toFixed(1)} %`}>
         <Row label="Font">
-          <FontSelect value={style.font} onChange={(font) => set({ font })} ariaLabel="Caption font" className="w-[210px]" />
+          <FontSelect value={style.font} onChange={(font) => set({ font })} ariaLabel="Caption font" className="w-[210px]" sample={text} />
         </Row>
+        <FontScriptNote font={style.font} sample={text} />
         <Row label="Weight">
           <Segmented
             label="Weight"

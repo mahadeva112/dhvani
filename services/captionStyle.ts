@@ -134,6 +134,10 @@ export const CAPTION_PRESETS: { id: string; label: string; style: Partial<Captio
   { id: 'outline', label: 'Bold outline', style: { background: 'none', box: false, outline: 7, outlineColor: '#000000', shadow: 'hard', color: '#ffffff', weight: 'black', bold: true, highlight: false } },
   { id: 'news', label: 'News strip', style: { background: 'strip', box: false, boxColor: '#b91c1c', boxOpacity: 0.92, outline: 0, shadow: 'none', color: '#ffffff', weight: 'bold', bold: true, highlight: false } },
   { id: 'soft', label: 'Soft card', style: { background: 'box', box: true, boxColor: '#ffffff', boxOpacity: 0.88, outline: 0, shadow: 'none', color: '#111111', weight: 'bold', bold: true, highlight: false } },
+  { id: 'cinema', label: 'Cinema', style: { background: 'none', box: false, outline: 0, shadow: 'soft', color: '#f5f5f4', weight: 'regular', bold: false, highlight: false } },
+  { id: 'glow', label: 'Glow', style: { background: 'none', box: false, outline: 0, shadow: 'glow', color: '#a5f3fc', weight: 'bold', bold: true, highlight: false } },
+  { id: 'reel', label: 'Reel', style: { background: 'none', box: false, outline: 6, outlineColor: '#000000', shadow: 'hard', color: '#ffffff', weight: 'black', bold: true, highlight: true, highlightColor: '#a3e635', highlightPop: true } },
+  { id: 'card', label: 'Yellow card', style: { background: 'box', box: true, boxColor: '#fde047', boxOpacity: 1, outline: 0, shadow: 'none', color: '#111111', weight: 'black', bold: true, highlight: false } },
 ];
 
 const HEX = /^#[0-9a-f]{6}$/i;

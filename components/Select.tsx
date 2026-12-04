@@ -14,6 +14,8 @@ export interface SelectOption {
   /** What a `chip` button shows in place of the label, e.g. "S1" for Speaker 1. */
   short?: string;
   disabled?: boolean;
+  /** A heading the option is listed under (in the order the headings first come), while nothing is typed. */
+  group?: string;
 }
 
 interface SelectProps {
@@ -136,6 +138,13 @@ export const Select: React.FC<SelectProps> = ({
     const groups: { title: string | null; items: SelectOption[] }[] = [];
     const recentItems = !q && recent ? recent.map((v) => options.find((o) => o.value === v)).filter((o): o is SelectOption => Boolean(o)) : [];
     if (recentItems.length > 0 && options.length > 7) groups.push({ title: 'Recent', items: recentItems });
+    if (!q && all.some((o) => o.group)) {
+      // Options under their own headings, in the order the headings first come.
+      const byGroup = new Map<string, SelectOption[]>();
+      for (const o of all) byGroup.set(o.group ?? '', [...(byGroup.get(o.group ?? '') ?? []), o]);
+      for (const [title, items] of byGroup) groups.push({ title: title || null, items });
+      return groups;
+    }
     groups.push({ title: recentItems.length > 0 && options.length > 7 ? 'All' : q ? `${all.length} found` : null, items: all });
     return groups;
   }, [options, query, recent]);

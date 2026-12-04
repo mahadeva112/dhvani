@@ -302,6 +302,7 @@ const INSPECTOR_TABS: Record<'clip' | 'text' | 'caption' | 'project', [string, s
   caption: [
     ['caption', 'Caption'],
     ['words', 'Words'],
+    ['style', 'Style'],
   ],
   project: [
     ['mp4', 'MP4'],
@@ -1529,6 +1530,8 @@ export const VideoEditWindow: React.FC<{
   const tabKind: keyof typeof INSPECTOR_TABS | null = motionOpen ? null : shown === null ? 'project' : shown === 'clip' || shown === 'text' || shown === 'caption' ? shown : null;
   const tabNow = tabKind ? (inspectorTab[tabKind] ?? INSPECTOR_TABS[tabKind][0][0]) : '';
   const motionCaption = cues[selected] ?? null;
+  // The caption the style's fonts are tried on: the picked one, else the first few (their script decides the font list).
+  const captionSample = cues[selected]?.text ?? cues.slice(0, 6).map((c) => c.text).join(' ');
   const motionWhere = motionTarget === 'text' && pickedText ? 'text' : motionTarget === 'caption' && motionCaption ? 'caption' : 'all';
   const motionNow = motionWhere === 'text' ? (pickedText?.preset ?? '') : motionWhere === 'caption' ? (motionCaption?.motion ?? '') : captionStyle.motion;
   const handPicked = captions.filter((c) => c.motion).length;
@@ -1826,7 +1829,7 @@ export const VideoEditWindow: React.FC<{
                     }}
                   />
                 ) : panel === 'style' ? (
-                  <StylePanel part="looks" style={captionStyle} onChange={onCaptionStyleChange} wordTiming={wordTiming} sample={cues[selected]?.text} />
+                  <StylePanel part="looks" style={captionStyle} onChange={onCaptionStyleChange} wordTiming={wordTiming} sample={captionSample} />
                 ) : cues.length === 0 && !captionsEdited ? (
                   <p className="text-[12px] text-slate-500">No captions yet: the dub has no lines to show.</p>
                 ) : (
@@ -2218,7 +2221,7 @@ export const VideoEditWindow: React.FC<{
                   ))}
                 </div>
               )}
-              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${(shown === 'text' || (tabKind === 'project' && tabNow === 'captions')) && !motionOpen ? 'overflow-hidden' : 'overflow-y-auto custom-scrollbar'}`}>
+              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${(shown === 'text' || (tabKind === 'project' && tabNow === 'captions') || (tabKind === 'caption' && tabNow === 'style')) && !motionOpen ? 'overflow-hidden' : 'overflow-y-auto custom-scrollbar'}`}>
                 {motionOpen ? (
                   <MotionInspector
                     style={captionStyle}
@@ -2278,7 +2281,10 @@ export const VideoEditWindow: React.FC<{
                 ) : shown === 'caption' ? (
                 cues[selected] && (
                   <>
-                  {tabNow !== 'words' && (
+                  {tabNow === 'style' && (
+                    <StylePanel style={captionStyle} onChange={onCaptionStyleChange} wordTiming={wordTiming} sample={cues[selected].text} compactLooks forAll={cues.length} />
+                  )}
+                  {tabNow === 'caption' && (
                   <CaptionCard
                     cue={cues[selected]}
                     index={selected}
@@ -2336,7 +2342,7 @@ export const VideoEditWindow: React.FC<{
                 ) : tabNow === 'mix' ? (
                   <MixPanel mix={mix} onChange={onMixChange} tracks={audioTracks} />
                 ) : tabNow === 'captions' ? (
-                  <StylePanel part="settings" style={captionStyle} onChange={onCaptionStyleChange} wordTiming={wordTiming} sample={cues[selected]?.text} />
+                  <StylePanel style={captionStyle} onChange={onCaptionStyleChange} wordTiming={wordTiming} sample={captionSample} compactLooks />
                 ) : (
                   <ProjectPanel
                     length={keptLength}

@@ -468,7 +468,7 @@ export const TextPanel: React.FC<{
 
           <InspectorCard icon={CaseSensitive} title="Font and colour" value={`${item.font} · ${item.bold ? 'bold' : 'regular'} · ${item.size.toFixed(1)} %`}>
             <InspectorRow label="Font">
-              <FontSelect value={item.font} onChange={(font) => update({ font })} ariaLabel="Text font" className="w-[210px]" />
+              <FontSelect value={item.font} onChange={(font) => update({ font })} ariaLabel="Text font" className="w-[210px]" sample={item.text} />
             </InspectorRow>
             <InspectorRow label="Bold">
               <InspectorToggle label="Bold" on={item.bold} onChange={(bold) => update({ bold })} />
