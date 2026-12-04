@@ -326,6 +326,7 @@ import { addSignoffs, signoffsForJob } from './services/signoffService';
 import { speakerSyllableRates, useVoiceRates, type VoiceRateVoice } from './services/voiceRate';
 import { currentStep, hasTranscript, openSteps } from './services/steps';
 import { setDubLanguage } from './services/dubLanguage';
+import { useThemeMode } from './components/themeMode';
 import {
   BatchJob,
   SpeakerProfile,
@@ -531,6 +532,8 @@ const scriptUpdateProblem = (job: BatchJob, project: ProjectJsonData): string | 
 const SCRIPT_FIELDS = ['originalSrt', 'translatedSrt', 'targetSource', 'sourceLanguage', 'detectedLanguage', 'transcriptCuts'] as const;
 
 export default function App() {
+  // Light or dark: the whole app draws again when it changes, so colours picked in code (line colours) follow.
+  useThemeMode();
   // --- STATE ---
   const [queue, setQueue] = useState<BatchJob[]>([]);
   /** The projects as they are now, for work that finishes after the render that started it. */
