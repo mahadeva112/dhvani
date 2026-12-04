@@ -23,6 +23,8 @@ import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideo
 import { useLiveFrame, useLiveTime } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
+import { formatTimecode } from './TimelineControls';
+import { useDarkTheme } from './themeMode';
 import { DubLineInspector } from './DubLineInspector';
 import { captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
@@ -193,25 +195,25 @@ const FilmStrip: React.FC<{
     <div ref={ref} className="absolute inset-0 pointer-events-none">
       {duration > 0 && (
         <div
-          className="absolute top-0.5 bottom-0.5 rounded-[5px] overflow-hidden border border-indigo-300/40 bg-[#1b1d2a]"
+          className="absolute top-0.5 bottom-0.5 rounded-[3px] overflow-hidden border border-indigo-400/50 bg-indigo-950"
           style={{ left: `${left}%`, width: `${right - left}%` }}
         >
           {tiles.map((tile) => (
             <span
               key={tile.t}
-              className="absolute top-0 bottom-0 bg-cover bg-center border-r border-black/60"
+              className="absolute top-[15px] bottom-0 bg-cover bg-center border-r border-black/60"
               style={{ left: `${((tile.t / duration) * 100).toFixed(4)}%`, width: tileWidth, backgroundImage: `url(${tile.src})` }}
             />
           ))}
           {view === 'ends' && thumbs.length > 0 && (
             <>
-              <span className="absolute left-0 top-0 bottom-0 bg-cover bg-center border-r border-black/60" style={{ width: tileWidth, backgroundImage: `url(${thumbs[0].src})` }} />
-              <span className="absolute right-0 top-0 bottom-0 bg-cover bg-center border-l border-black/60" style={{ width: tileWidth, backgroundImage: `url(${thumbs[thumbs.length - 1].src})` }} />
+              <span className="absolute left-0 top-[15px] bottom-0 bg-cover bg-center border-r border-black/60" style={{ width: tileWidth, backgroundImage: `url(${thumbs[0].src})` }} />
+              <span className="absolute right-0 top-[15px] bottom-0 bg-cover bg-center border-l border-black/60" style={{ width: tileWidth, backgroundImage: `url(${thumbs[thumbs.length - 1].src})` }} />
             </>
           )}
           <span
-            className={`absolute left-0 right-0 top-0 px-1.5 text-[10px] leading-[15px] truncate text-indigo-50 ${view === 'name' ? 'bottom-0 flex items-center text-[11px]' : 'bg-gradient-to-b from-black/75 to-transparent'}`}
-            style={view === 'ends' ? { left: tileWidth + 4, right: tileWidth + 4 } : undefined}
+            // The clip's name on a band over its pictures, as Resolve's timeline shows it.
+            className={`absolute left-0 right-0 top-0 px-1.5 text-[11px] leading-[15px] truncate text-indigo-50 bg-indigo-800 ${view === 'name' ? 'bottom-0 flex items-center' : 'h-[15px]'}`}
           >
             {name}
           </span>
@@ -463,6 +465,8 @@ export const VideoEditWindow: React.FC<{
   onMediaChange,
   onClose,
 }) => {
+  // Video edit is always dark, as every video editor is: Light comes back when it closes.
+  useDarkTheme();
   /** The Frame dropdown under the shape chip on the picture. */
   const [frameOpen, setFrameOpen] = useState(false);
   /** The Media bin's file shown in the Source viewer, whether the viewer shows it, and each file's In and Out. */
@@ -2623,15 +2627,6 @@ const FRAME_SECONDS = 0.04;
 
 /** A panel's look: a soft top light, a hairline border, rounded. */
 const PANEL = 'rounded-[14px] border border-edge bg-[linear-gradient(180deg,#131418_0%,#101114_100%)] shadow-[inset_0_1px_0_rgba(255,255,255,.035)]';
-
-/** 3725.4 -> "01:02:05:10" at 25 fps. */
-const formatTimecode = (seconds: number) => {
-  const t = Math.max(0, seconds || 0);
-  const whole = Math.floor(t);
-  const frames = Math.min(24, Math.floor((t - whole) * 25));
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(Math.floor(whole / 3600))}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}:${pad(frames)}`;
-};
 
 /** A picture's shape as people say it: 16:9, 9:16, 1:1, 4:5, or its own numbers. */
 const ratioLabel = (width: number, height: number) => {

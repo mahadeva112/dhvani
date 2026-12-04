@@ -232,18 +232,18 @@
 .group:hover .motion-slide { animation: motion-tile-slide 1.2s ease-out infinite; display: inline-block; }
 .group:hover .motion-words { animation: motion-tile-words 1.4s steps(1, end) infinite; display: inline-block; }
 
-/* Video edit's track heads, kept calm: a colour edge in place of the dot, one line,
-   and the buttons only while the pointer is on the head, or while one is on. */
-.calm-heads .calm-row { position: relative; }
-.calm-heads .calm-row > .font-mono { color: rgb(100 116 139); font-weight: 500; min-width: 1.5rem; }
-.calm-heads .calm-row button:not([data-on]),
-.calm-heads .calm-row input[type='range'],
-.calm-heads .calm-row [data-calm-hover] { opacity: 0; transition: opacity 120ms; }
-.calm-heads .calm-row:hover button,
-.calm-heads .calm-row:focus-within button,
-.calm-heads .calm-row:hover input[type='range'],
-.calm-heads .calm-row:focus-within input[type='range'],
-.calm-heads .calm-row:hover [data-calm-hover],
-.calm-heads .calm-row:focus-within [data-calm-hover] { opacity: 1; }
-.calm-heads [data-calm-extra] { display: none; }
-.calm-heads [data-calm-dot] { position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; height: auto; border-radius: 0 3px 3px 0; }
+/* Video edit's track heads, as in Resolve (Mock A, 2026-12-04): a badge (V1, ST1, A1…),
+   the name, and every button always in sight; a colour edge in place of the dot.
+   A head's own mono id (V1) is its badge; a head without one gets `data-badge`. */
+.pro-heads .calm-row { position: relative; }
+.pro-heads .calm-row > span.font-mono,
+.pro-heads .calm-row[data-badge]::before {
+  flex: none; width: 2.25rem; height: 1.25rem; border-radius: 5px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--color-slate-800); box-shadow: inset 0 0 0 1px var(--color-slate-700);
+  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: 11px; font-weight: 600; line-height: 1;
+}
+.pro-heads .calm-row[data-badge] { padding-left: 3.375rem; }
+.pro-heads .calm-row[data-badge]::before { content: attr(data-badge); position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: var(--color-slate-300); }
+.pro-heads [data-calm-extra]:not([data-calm-count]) { display: none; }
+.pro-heads [data-calm-dot] { position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; height: auto; border-radius: 0 3px 3px 0; }

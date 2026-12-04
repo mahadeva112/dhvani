@@ -1,0 +1,974 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — Timeline polish mocks</title>
+<script>try{ if (localStorage.getItem('tlmock.theme') === 'light') document.documentElement.classList.add('light'); } catch {}</script>
+<style>
+/* ---------- Design tokens: the only colours on the page. Light swaps them. ---------- */
+:root {
+  --bg:#08090a; --panel:#111214; --panel2:#15161a; --raise:#232529; --edge:#232529; --edge2:#34363c;
+  --ink:#ececef; --ink2:#c6c8ce; --ink3:#8b8e98; --ink4:#5a5d66;
+  --accent:#8b5cf6; --on-bg:rgba(139,92,246,.18); --on-ink:#ddd6fe; --on-ring:rgba(139,92,246,.55);
+  --pick:#fbbf24; --snap:#facc15; --blade:#f43f5e;
+  --lane:#0d0e10; --lane2:#101114; --ruler:#141518; --tip-bg:#ececef; --tip-ink:#111214;
+}
+html.light {
+  --bg:#f4f4f5; --panel:#ffffff; --panel2:#fafafa; --raise:#f1f1f2; --edge:#e8e8eb; --edge2:#d9d9de;
+  --ink:#0b0b0c; --ink2:#333338; --ink3:#6e6e76; --ink4:#a1a1a8;
+  --accent:#0c0c0d; --on-bg:rgba(0,0,0,.08); --on-ink:#0b0b0c; --on-ring:rgba(0,0,0,.35);
+  --pick:#d97706; --snap:#ca8a04; --blade:#e11d48;
+  --lane:#ffffff; --lane2:#fafafa; --ruler:#f7f7f8; --tip-bg:#18181b; --tip-ink:#ffffff;
+}
+/* Type scale: 11 / 12 / 13 / 15, nothing else. */
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:13px/1.45 Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", sans-serif; }
+.mono { font-family:"JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric:tabular-nums; }
+.i { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+button { font:inherit; color:inherit; }
+kbd { font:11px "JetBrains Mono", monospace; padding:0 5px; border-radius:4px; border:1px solid var(--edge2); color:var(--ink2); background:var(--panel2); }
+
+.page { max-width:1400px; margin:0 auto; padding:20px 20px 0; }
+.page h1 { font-size:15px; font-weight:600; margin:0; }
+.page p { font-size:13px; color:var(--ink3); margin:4px 0 0; max-width:900px; }
+.toprow { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:14px; flex-wrap:wrap; }
+.seg { display:inline-flex; padding:3px; gap:2px; border-radius:10px; background:var(--panel); border:1px solid var(--edge); }
+.seg button { border:0; background:none; padding:6px 12px; border-radius:7px; font-size:13px; color:var(--ink3); cursor:pointer; }
+.seg button:hover { color:var(--ink); }
+.seg button.on { background:var(--raise); color:var(--ink); box-shadow:inset 0 0 0 1px var(--edge2); }
+main { max-width:1400px; margin:14px auto 40px; padding:0 20px; }
+
+/* ---------- Timeline frame ---------- */
+.tl { position:relative; background:var(--panel); border:1px solid var(--edge); border-radius:12px; overflow:hidden; user-select:none; -webkit-user-select:none; }
+.bar { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; height:46px; padding:0 8px; border-bottom:1px solid var(--edge); gap:8px; }
+.bar > div { display:flex; align-items:center; gap:2px; min-width:0; }
+.bar > .r { justify-content:flex-end; }
+.sep { width:1px; height:18px; background:var(--edge2); margin:0 6px; flex:none; }
+.ib { position:relative; width:30px; height:30px; border:0; border-radius:7px; background:none; color:var(--ink3); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex:none; transition:background .12s, color .12s; }
+.ib:hover { background:var(--raise); color:var(--ink); }
+.ib.on { background:var(--on-bg); color:var(--on-ink); box-shadow:inset 0 0 0 1px var(--on-ring); }
+.ib:focus-visible, .tb:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+[data-tip]:hover::after { content:attr(data-tip); position:absolute; top:calc(100% + 6px); left:50%; transform:translateX(-50%); white-space:nowrap; background:var(--tip-bg); color:var(--tip-ink); font:500 11px/1.3 Inter, system-ui, sans-serif; padding:4px 7px; border-radius:6px; z-index:60; pointer-events:none; animation:tipIn .14s .35s both; }
+.side [data-tip]:hover::after { top:50%; left:calc(100% + 8px); transform:translateY(-50%); }
+@keyframes tipIn { from { opacity:0; } to { opacity:1; } }
+.tb { height:30px; border:1px solid var(--edge2); background:var(--panel2); border-radius:7px; padding:0 8px 0 10px; display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--ink2); cursor:pointer; }
+.tb:hover { color:var(--ink); background:var(--raise); }
+.tb .i { width:14px; height:14px; }
+.zoom { display:flex; align-items:center; gap:2px; }
+.zoom input { width:96px; accent-color:var(--accent); }
+.play { width:34px; height:34px; color:var(--ink); }
+.play .i { width:18px; height:18px; }
+
+.body { display:flex; position:relative; }
+.heads { flex:none; width:var(--hw); border-right:1px solid var(--edge); background:var(--panel); position:relative; z-index:2; }
+.corner { height:var(--rh); border-bottom:1px solid var(--edge); display:flex; align-items:center; padding:0 10px; gap:8px; }
+.hrow { position:relative; display:flex; align-items:center; gap:4px; padding:0 4px 0 10px; border-bottom:1px solid var(--edge); font-size:12px; color:var(--ink2); }
+.hrow .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.hrow .sub { font-size:11px; color:var(--ink4); }
+.badge { min-width:30px; height:20px; padding:0 4px; border-radius:5px; font:600 11px/20px "JetBrains Mono", monospace; text-align:center; background:var(--raise); color:var(--ink2); flex:none; }
+.hb { position:relative; width:24px; height:24px; border:0; border-radius:6px; background:none; color:var(--ink4); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex:none; transition:opacity .12s, background .12s; }
+.hb .i { width:14px; height:14px; }
+.hb:hover { background:var(--raise); color:var(--ink); }
+.hb.on { color:var(--on-ink); background:var(--on-bg); }
+.hb.on.warn { color:#f59e0b; background:rgba(245,158,11,.14); }
+.rh { position:absolute; left:0; right:0; bottom:-3px; height:6px; cursor:row-resize; z-index:3; }
+.rh:hover { background:linear-gradient(transparent 2px, var(--accent) 2px 4px, transparent 4px); }
+.sepRow { height:4px; background:var(--edge2); border-bottom:0; padding:0; }
+.grp { height:22px; display:flex; align-items:center; gap:4px; padding:0 8px; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--ink3); background:var(--panel2); border-bottom:1px solid var(--edge); cursor:pointer; }
+.grp .i { width:12px; height:12px; transition:transform .14s; }
+.grp.fold .i { transform:rotate(-90deg); }
+.grp.fixed { cursor:default; }
+
+.scroll { flex:1; min-width:0; overflow-x:auto; overflow-y:hidden; position:relative; }
+.scroll::-webkit-scrollbar { height:10px; } .scroll::-webkit-scrollbar-thumb { background:var(--edge2); border-radius:6px; border:2px solid var(--panel); } .scroll::-webkit-scrollbar-track { background:var(--panel); }
+.cv { position:relative; }
+.ruler { position:relative; height:var(--rh); border-bottom:1px solid var(--edge); background:var(--ruler); cursor:pointer; overflow:hidden; }
+.tk { position:absolute; bottom:0; width:1px; height:4px; background:var(--ink4); }
+.tk.mj { height:9px; background:var(--ink3); }
+.lab { position:absolute; top:4px; font-size:11px; color:var(--ink3); padding-left:4px; white-space:nowrap; }
+.mk { position:absolute; bottom:0; width:10px; height:11px; transform:translateX(-5px); clip-path:polygon(0 0,100% 0,100% 60%,50% 100%,0 60%); }
+.io { position:absolute; bottom:0; height:4px; background:var(--accent); opacity:.6; }
+.lane { position:relative; border-bottom:1px solid var(--edge); background:var(--lane); }
+.lane.au { background:var(--lane2); }
+.lane.locked::after { content:''; position:absolute; inset:0; background:repeating-linear-gradient(135deg, transparent 0 6px, rgba(127,127,127,.13) 6px 7px); pointer-events:none; z-index:4; }
+.grpLane { height:22px; background:var(--panel2); border-bottom:1px solid var(--edge); }
+.end { position:absolute; top:0; bottom:0; right:0; background:repeating-linear-gradient(135deg, transparent 0 5px, rgba(127,127,127,.08) 5px 6px); border-left:1px solid var(--edge2); pointer-events:none; }
+.outside { position:absolute; top:0; bottom:0; background:rgba(0,0,0,.28); pointer-events:none; z-index:5; }
+html.light .outside { background:rgba(0,0,0,.06); }
+
+.clip { position:absolute; top:2px; bottom:2px; overflow:hidden; border:1px solid transparent; transition:opacity .12s; }
+.clip.dim { opacity:.35; }
+.clip .hd { position:relative; height:15px; font-size:11px; line-height:15px; padding:0 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; z-index:2; }
+.clip .lab2 { position:absolute; inset:0; display:flex; align-items:center; padding:0 7px; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.clip .th { position:absolute; left:0; right:0; bottom:0; background-image:url('mock-assets/review-video-demo.webp'); background-size:auto 100%; background-repeat:repeat-x; }
+.clip .th.b { filter:hue-rotate(150deg) saturate(.75) brightness(.95); }
+.clip .th.logo { background:linear-gradient(135deg,#f59e0b,#ef4444 60%,#8b5cf6); display:flex; align-items:center; justify-content:center; color:#fff; font:700 12px/1 Inter, sans-serif; letter-spacing:.2em; }
+.clip canvas { position:absolute; left:0; }
+.clip .chip { position:absolute; left:5px; top:4px; font-size:11px; line-height:16px; padding:0 6px; border-radius:5px; white-space:nowrap; z-index:3; max-width:calc(100% - 10px); overflow:hidden; text-overflow:ellipsis; }
+.clip svg.fd { position:absolute; left:0; pointer-events:none; z-index:2; }
+.fk { position:absolute; width:10px; height:10px; border-radius:50%; background:#fff; transform:translateX(-50%); box-shadow:0 0 0 1.5px rgba(0,0,0,.55), 0 0 8px rgba(255,255,255,.55); opacity:0; cursor:ew-resize; z-index:5; transition:opacity .12s; }
+.clip:hover .fk, .fk.set { opacity:1; }
+
+.ph { position:absolute; top:0; bottom:0; width:0; z-index:20; pointer-events:none; }
+.ph .ln { position:absolute; top:0; bottom:0; left:-.5px; width:1px; background:var(--phc); }
+.snapl { position:absolute; top:0; bottom:0; width:1px; margin-left:-.5px; background:var(--snap); box-shadow:0 0 6px var(--snap); z-index:19; display:none; pointer-events:none; }
+.bladel { position:absolute; top:0; bottom:0; width:0; border-left:1px dashed var(--blade); z-index:21; display:none; pointer-events:none; }
+.bladel span { position:absolute; top:2px; left:4px; font-size:11px; color:#fff; background:var(--blade); padding:0 5px; border-radius:4px; white-space:nowrap; }
+
+.htip { position:absolute; z-index:70; pointer-events:none; display:none; background:var(--tip-bg); color:var(--tip-ink); border-radius:7px; padding:5px 8px; font-size:12px; line-height:1.3; white-space:nowrap; box-shadow:0 6px 20px rgba(0,0,0,.35); }
+.htip b { font-weight:600; }
+.htip small { display:block; font-size:11px; opacity:.7; }
+
+.menu { position:absolute; z-index:80; min-width:190px; background:var(--panel); border:1px solid var(--edge2); border-radius:10px; padding:4px; box-shadow:0 12px 32px rgba(0,0,0,.4); }
+.menu button { width:100%; display:flex; align-items:center; gap:8px; border:0; background:none; text-align:left; padding:6px 8px; border-radius:6px; font-size:12px; color:var(--ink2); cursor:pointer; }
+.menu button:hover { background:var(--raise); color:var(--ink); }
+.menu .ck { width:14px; display:inline-flex; color:var(--on-ink); }
+.menu .ck .i { width:14px; height:14px; }
+.menu .note { font-size:11px; color:var(--ink4); padding:6px 8px 4px; border-top:1px solid var(--edge); margin-top:4px; }
+.menu kbd { margin-left:auto; }
+.ovl { position:absolute; inset:0; z-index:90; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; }
+.ovl .card { background:var(--panel); border:1px solid var(--edge2); border-radius:12px; padding:14px 16px; width:min(560px, 92%); box-shadow:0 20px 50px rgba(0,0,0,.5); }
+.ovl h3 { margin:0 0 8px; font-size:13px; font-weight:600; }
+.ovl .keys { display:grid; grid-template-columns:auto 1fr auto 1fr; gap:6px 10px; font-size:12px; color:var(--ink2); align-items:center; }
+
+/* ---------- Mock A · Resolve-like ---------- */
+.m-a { --phc:#ef4444; }
+.m-a .clip { border-radius:3px; }
+.m-a .clip.pick { outline:2px solid var(--pick); outline-offset:-1px; z-index:6; }
+.m-a .ph .phh { position:absolute; left:-7px; top:calc(var(--rh) - 17px); width:14px; height:17px; background:var(--phc); clip-path:polygon(0 0,100% 0,100% 62%,50% 100%,0 62%); }
+.m-a .corner .tc { font-size:15px; font-weight:600; color:var(--ink); letter-spacing:.02em; }
+
+/* ---------- Mock B · calm studio ---------- */
+.m-b { --phc:var(--ink); }
+.m-b .clip { border-radius:7px; }
+.m-b .clip.pick { box-shadow:0 0 0 1.5px var(--ink), 0 0 0 5px var(--on-bg); z-index:6; }
+.m-b .clip .th { opacity:.9; }
+.m-b .hrow::before { content:''; position:absolute; left:0; top:5px; bottom:5px; width:3px; border-radius:0 3px 3px 0; background:var(--kc); }
+.m-b .hrow .hb { opacity:0; }
+.m-b .hrow:hover .hb, .m-b .hrow .hb.on { opacity:1; }
+.m-b .ph .phh { position:absolute; top:4px; transform:translateX(-50%); background:var(--ink); color:var(--panel); font-size:11px; line-height:18px; padding:0 7px; border-radius:999px; white-space:nowrap; }
+.m-b .ph .ln { top:22px; }
+.m-b .play { background:var(--ink); color:var(--panel); border-radius:50%; }
+.m-b .play:hover { background:var(--ink2); color:var(--panel); }
+.m-b .timepill { margin-left:8px; font-size:12px; color:var(--ink2); background:var(--panel2); border:1px solid var(--edge); border-radius:999px; padding:3px 10px; }
+.m-b .timepill b { color:var(--ink); font-weight:500; }
+.m-b .mk { width:7px; height:7px; border-radius:50%; clip-path:none; bottom:2px; transform:translateX(-3.5px); }
+.ov { position:relative; height:34px; border-bottom:1px solid var(--edge); background:var(--panel2); cursor:pointer; }
+.ov canvas { position:absolute; inset:5px 10px; }
+.ov .vp { position:absolute; top:3px; bottom:3px; border:1.5px solid var(--ink3); border-radius:5px; background:rgba(127,127,127,.08); cursor:grab; }
+.ov .ovph { position:absolute; top:2px; bottom:2px; width:1px; background:var(--ink); pointer-events:none; }
+
+/* ---------- Mock C · Premiere-like workbench ---------- */
+.m-c { --phc:#2d8ceb; }
+.m-c .clip { border-radius:4px; }
+.m-c .clip.pick { outline:2px solid var(--ink); outline-offset:-1px; z-index:6; }
+.m-c .ph .phh { position:absolute; left:-8px; top:calc(var(--rh) - 19px); width:16px; height:19px; background:var(--phc); clip-path:polygon(0 0,100% 0,100% 55%,50% 100%,0 55%); }
+.m-c .bigtc { font-size:15px; font-weight:600; color:#2d8ceb; margin:0 8px 0 4px; }
+html.light .m-c .bigtc { color:#1769c2; }
+.m-c .fps { font-size:11px; color:var(--ink4); margin-right:8px; }
+.side { flex:none; width:40px; border-right:1px solid var(--edge); display:flex; flex-direction:column; align-items:center; gap:4px; padding-top:6px; background:var(--panel2); }
+.m-c .ruler .top { position:absolute; left:0; right:0; top:0; height:15px; border-bottom:1px solid var(--edge); background:var(--panel2); }
+.m-c .ruler .top .ioR { position:absolute; top:3px; height:9px; background:rgba(45,140,235,.35); border-left:2px solid #2d8ceb; border-right:2px solid #2d8ceb; }
+.m-c .ruler .top .mk { bottom:2px; }
+.m-c .lab { top:17px; }
+.meter { flex:none; width:34px; border-left:1px solid var(--edge); background:var(--panel2); position:relative; padding:calc(var(--rh) + 6px) 6px 8px; display:flex; gap:3px; }
+.meter .mb { flex:1; position:relative; background:var(--lane); border-radius:2px; overflow:hidden; }
+.meter .mb i { position:absolute; left:0; right:0; bottom:0; background:linear-gradient(0deg,#22c55e 0%,#22c55e 65%,#eab308 82%,#ef4444 100%); background-size:100% var(--mh); background-position:bottom; }
+.meter .mb u { position:absolute; left:0; right:0; height:2px; background:var(--ink2); }
+.status { display:flex; justify-content:space-between; gap:12px; height:26px; align-items:center; padding:0 10px; border-top:1px solid var(--edge); font-size:11px; color:var(--ink3); background:var(--panel2); }
+.status b { color:var(--ink); font-weight:600; }
+
+/* ---------- Notes ---------- */
+.notes { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:16px; }
+.card2 { background:var(--panel); border:1px solid var(--edge); border-radius:12px; padding:14px 16px; }
+.card2 h2 { font-size:13px; font-weight:600; margin:0 0 8px; }
+.card2 ul { margin:0; padding-left:18px; font-size:13px; color:var(--ink2); }
+.card2 li { margin:3px 0; }
+.card2 .pro { color:#22c55e; } .card2 .con { color:#f59e0b; }
+html.light .card2 .pro { color:#15803d; } html.light .card2 .con { color:#b45309; }
+.try { font-size:12px; color:var(--ink3); margin-top:10px; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Video edit টাইমলাইন: তিনটে polished mock</h1>
+  <p>তিনটেই চলে: ক্লিপ টানুন, কিনারা ধরে ছোট-বড় করুন, দুটো ক্লিপের জোড়ে ধরে Roll করুন, <kbd>Alt</kbd> চেপে Slip, <kbd>B</kbd> দিয়ে Blade, <kbd>Space</kbd> চালান, <kbd>Ctrl</kbd>+চাকা দিয়ে zoom। ওপরের Dark/Light বদলে দেখুন। দুটো theme-এই ঠিক থাকে, কারণ রং আসে token থেকে। ডেটা নকল, app-এ কিছু বদলায়নি।</p>
+  <div class="toprow">
+    <div class="seg" id="tabs">
+      <button data-m="a" class="on">Mock A · Resolve-এর মতো</button>
+      <button data-m="b">Mock B · শান্ত স্টুডিও</button>
+      <button data-m="c">Mock C · কাজের বেঞ্চ</button>
+    </div>
+    <div class="seg" id="theme">
+      <button data-t="dark">Dark</button>
+      <button data-t="light">Light</button>
+    </div>
+  </div>
+</header>
+<main>
+  <div id="stage"></div>
+  <section class="notes">
+    <div class="card2" id="note"></div>
+    <div class="card2">
+      <h2>তিনটেতেই এক</h2>
+      <ul>
+        <li>Font size মাত্র ৪টে (11 / 12 / 13 / 15)। রং token থেকে আসে, তাই Dark আর Light দুটোতেই চলে।</li>
+        <li>ক্লিপের কোথায় ধরছেন, তাতেই কাজ ঠিক হয়। কিনারা = <b>Trim</b>, দুটো ক্লিপের জোড় = <b>Roll</b>, মাঝখান = <b>Move</b>, <kbd>Alt</kbd> = <b>Slip</b>। প্রতিটার নিজের cursor আছে: <span class="mono">[ ] ][</span>।</li>
+        <li>Snap হলে হলুদ রেখা দেখায়। <kbd>Shift</kbd> চেপে টানলে snap বন্ধ থাকে।</li>
+        <li>ক্লিপের ওপরের কোণের গোল knob টানলে Fade হয়। Track-এর নিচের কিনারা টেনে উঁচু-নিচু করা যায়।</li>
+        <li>বোতামে mouse রাখলে নাম আর shortcut দেখায়। <kbd>?</kbd> চাপলে সব key-র তালিকা খোলে।</li>
+        <li>Sound lane সবসময় দেখা যায়। Tracks ▾ থেকে বাকিগুলো বাছা যায়।</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<script>
+const FPS = 25, DUR = 30;
+const SPK = ['#818cf8', '#f472b6'];
+const PAL = {
+  a: { video:'#4f7fb8', text:'#9b6dd6', caption:'#4b9a91', orig:'#6f8f72' },
+  b: { video:'#60a5fa', text:'#a78bfa', caption:'#2dd4bf', orig:'#94a3b8' },
+  c: { video:'#7b74e0', text:'#cf6fd8', caption:'#4f93c9', orig:'#3aa58f' },
+};
+const HDEF = {
+  a: { video:52, text:28, caption:28, orig:44, dub:52 },
+  b: { video:46, text:28, caption:28, orig:40, dub:48 },
+  c: { video:56, text:28, caption:28, orig:44, dub:52 },
+};
+const NOTES = {
+  a: `<h2>Mock A · Resolve-এর মতো (ঘন, চেনা)</h2><ul>
+    <li>প্রতিটা track-এর মাথায় ব্যাজ (V1, A1…) থাকে। lock, eye, mute, solo সবসময় দেখা যায়।</li>
+    <li>ক্লিপের ওপরে নামের পাতলা পট্টি, ভেতরে ছবি বা ঢেউ।</li>
+    <li>Ruler-এ frame পর্যন্ত timecode থাকে। বাঁ কোণে বড় timecode, playhead-এর লাল মাথা ruler-এ বসে।</li>
+    <li>ছবির track আর শব্দের track-এর মাঝে মোটা দাগ।</li>
+    <li class="pro">ভালো: DaVinci চেনা লোক এক নজরেই বুঝবে, কিছু খুঁজতে হবে না।</li>
+    <li class="con">খারাপ: সব বোতাম সবসময় খোলা থাকে, তাই ছোট screen-এ ভিড় লাগে।</li></ul>`,
+  b: `<h2>Mock B · শান্ত স্টুডিও (Dhvani-র নিজের)</h2><ul>
+    <li>Track-এর মাথায় শুধু নাম আর রঙের দাগ। বোতাম দেখা যায় mouse রাখলে, বা সেটা চালু থাকলে।</li>
+    <li>Track তিনটে দলে ভাগ: Words, Picture, Sound। Words আর Picture ভাঁজ করা যায়।</li>
+    <li>ওপরে পুরো ভিডিওর ছোট মানচিত্র। ফ্রেমটা টেনে টাইমলাইনের অন্য জায়গায় যাওয়া যায়।</li>
+    <li>Playhead-এর মাথায় সময়ের pill থাকে, তাই চোখ যেখানে সময়ও সেখানে। ঢেউ নিচ থেকে ওঠে।</li>
+    <li class="pro">ভালো: সবচেয়ে পরিষ্কার, নতুনদের জন্য সহজ, Light theme-এ সবচেয়ে সুন্দর।</li>
+    <li class="con">খারাপ: বোতাম লুকোনো থাকে, তাই pro ব্যবহারকারীরা প্রথমবার খুঁজবেন।</li></ul>`,
+  c: `<h2>Mock C · কাজের বেঞ্চ (Premiere-এর মতো)</h2><ul>
+    <li>বাঁ দিকে খাড়া tool পট্টি (Select / Blade)। ওপরে বড় নীল timecode, পাশে frame ধরে এগোনো-পিছোনোর বোতাম।</li>
+    <li>Ruler-এর ওপরে marker আর In/Out-এর সারি। In/Out-এর বাইরের টাইমলাইন একটু অন্ধকার থাকে (<kbd>I</kbd> <kbd>O</kbd>)।</li>
+    <li>ডান দিকে sound meter, চালালে লাফায়।</li>
+    <li>নিচে status bar-এ লেখা থাকে mouse এখন কী করবে।</li>
+    <li class="pro">ভালো: export-এর আগে In/Out আর আওয়াজের মাত্রা দেখা সহজ, mouse কী করবে তাও লেখা থাকে।</li>
+    <li class="con">খারাপ: সবচেয়ে বেশি জায়গা নেয়, দেখতেও সবচেয়ে "যন্ত্রের মতো"।</li></ul>`,
+};
+
+/* ---------- small helpers ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[ch]));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ICON = {
+  select:'<path d="M5 3l14 8-6 2-2 6z"/>',
+  blade:'<path d="M14 3l7 7-11 11H3v-7z"/><path d="M9 8l7 7"/>',
+  snap:'<path d="M6 3v8a6 6 0 0 0 12 0V3"/><path d="M6 7h4M14 7h4"/>',
+  link:'<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
+  ripple:'<path d="M3 12h12"/><path d="M12 8l4 4-4 4"/><path d="M20 5v14"/>',
+  undo:'<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  redo:'<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
+  play:'<path d="M7 4.5l12.5 7.5L7 19.5z" fill="currentColor"/>',
+  pause:'<path d="M7 4.5h3.5v15H7zM13.5 4.5H17v15h-3.5z" fill="currentColor" stroke="none"/>',
+  prevEdit:'<path d="M6 5v14"/><path d="M18 6l-8 6 8 6z"/>',
+  nextEdit:'<path d="M18 5v14"/><path d="M6 6l8 6-8 6z"/>',
+  frameB:'<path d="M15 6l-6 6 6 6"/>', frameF:'<path d="M9 6l6 6-6 6"/>',
+  zin:'<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/>',
+  zout:'<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6"/>',
+  fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  more:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',
+  lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  unlock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/>',
+  eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff:'<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.9M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 4.4-1"/>',
+  vol:'<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>',
+  mute:'<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>',
+  solo:'<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',
+  chev:'<path d="M6 9l6 6 6-6"/>',
+  marker:'<path d="M6 3h12v14l-6 4-6-4z"/>',
+  check:'<path d="M5 12l5 5 9-10"/>',
+  keys:'<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+};
+const ic = (n) => `<svg class="i" viewBox="0 0 24 24">${ICON[n]}</svg>`;
+const cursorSvg = (d) => { const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><g fill='none' stroke-linecap='round' stroke-linejoin='round'><path d='${d}' stroke='black' stroke-width='4'/><path d='${d}' stroke='white' stroke-width='1.6'/></g></svg>`; return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 12, ew-resize`; };
+const CUR = {
+  'trim-l': cursorSvg('M14 5h-3v14h3M3 12h6M5.5 9.5L3 12l2.5 2.5M21 12h-4M18.5 9.5L21 12l-2.5 2.5'),
+  'trim-r': cursorSvg('M10 5h3v14h-3M21 12h-6M18.5 9.5L21 12l-2.5 2.5M3 12h4M5.5 9.5L3 12l2.5 2.5'),
+  roll: cursorSvg('M8 5h3v14H8M16 5h-3v14h3M2 12h4M4 10l-2 2 2 2M22 12h-4M20 10l2 2-2 2'),
+  slip: cursorSvg('M6 5H4v14h2M18 5h2v14h-2M8 12h8M10 10l-2 2 2 2M14 10l2 2-2 2'),
+  blade: cursorSvg('M12 2v20M8 6l4-4 4 4'),
+  move: 'grab', fade: 'ew-resize', locked: 'not-allowed',
+};
+const tc = (t) => { const f = Math.round(Math.max(0, t) * FPS); const ff = f % FPS, s = Math.floor(f / FPS) % 60, m = Math.floor(f / FPS / 60) % 60, hh = Math.floor(f / FPS / 3600); return [hh, m, s, ff].map((v) => String(v).padStart(2, '0')).join(':'); };
+const ms = (t) => { t = Math.max(0, t); const m = Math.floor(t / 60); return m + ':' + (t - m * 60).toFixed(1).padStart(4, '0'); };
+const hex = (x) => { x = x.replace('#', ''); return [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16)); };
+const mix = (a, b, p) => { const A = hex(a), B = hex(b); return 'rgb(' + A.map((v, i) => Math.round(v * p + B[i] * (1 - p))).join(',') + ')'; };
+const isLight = () => document.documentElement.classList.contains('light');
+
+/* ---------- fake speech for waves ---------- */
+const nz = (i) => { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const sn = (x) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return nz(i) * (1 - u) + nz(i + 1) * u; };
+const speech = (u, sd) => { const syl = Math.abs(Math.sin(u * Math.PI * 4.2 + sd * 1.7 + sn(u * 2 + sd) * 2)); const w = 0.35 + 0.65 * sn(u * 1.6 + sd * 5); const g = 0.8 + 0.2 * nz(Math.floor(u * 1200) + sd * 31); return Math.min(1, Math.pow(syl, 1.3) * w * g * 1.05); };
+function amp(c, u) {
+  let a = 0.012 + 0.012 * nz(Math.floor(u * 700) + c.seed);
+  for (const [p, q] of c.ph) if (u >= p && u <= q) { const env = Math.min(1, (u - p) / 0.06, (q - u) / 0.08); a = Math.max(a, speech(u, c.seed) * env); break; }
+  return a;
+}
+function fadeGain(c, tl) { const len = c.e - c.s; let g = 1; if (c.fi > 0) g = Math.min(g, tl / c.fi); if (c.fo > 0) g = Math.min(g, (len - tl) / c.fo); return clamp(g, 0, 1); }
+
+/* ---------- data ---------- */
+let NEXT = 1;
+const newId = () => 'c' + (NEXT++);
+function seed() {
+  const cues = [[0.8,3.2,'नमस्ते, मैं प्रिया हूँ'],[3.6,6.4,'आज हम बात करेंगे'],[7.0,10.2,'आवाज़ के बारे में'],[11.0,14.6,'कैसे बोलते हैं'],[15.2,18.4,'और कैसे सुनते हैं'],[19.0,23.4,'चलिए शुरू करते हैं'],[24.0,27.6,'पहला सवाल यह है']];
+  const C = (o) => ({ id:newId(), fi:0, fo:0, off:0, seed:1, ph:[], ...o });
+  const clips = [
+    ...cues.map(([s, e, l]) => C({ t:'ST1', s, e, label:l })),
+    C({ t:'T1', s:1.4, e:5.4, label:'Lower third · Priya' }),
+    C({ t:'T1', s:14.0, e:17.6, label:'Title · आज की बात' }),
+    C({ t:'V2', s:5.2, e:9.6, label:'cafe-broll.mp4', img:'b', fi:0.4, fo:0.4 }),
+    C({ t:'V2', s:17.4, e:20.6, label:'Logo sting', logo:true }),
+    C({ t:'V1', s:0, e:12.4, label:'interview.mp4', img:'a', off:0 }),
+    C({ t:'V1', s:12.4, e:30, label:'interview.mp4', img:'a', off:12.4 }),
+    C({ t:'SRC', s:0, e:30, label:'interview.mp4 · original', off:0, ph:cues.map(([s, e]) => [s, e]), seed:3 }),
+  ];
+  [[0.8,3.2,'01',0],[3.6,6.4,'02',0],[7.0,9.0,'03a',1],[9.2,10.2,'03b',1],[11.0,14.6,'04',0],[15.2,18.4,'05',1],[19.0,23.4,'06',0],[24.0,27.6,'07',1]]
+    .forEach(([s, e, l, sp], i) => clips.push(C({ t: sp ? 'A2' : 'A1', s, e, label:l, off:s, ph:[[s + 0.08, e - 0.05]], seed:10 + i })));
+  const H = HDEF[M];
+  const tracks = [
+    { id:'ST1', kind:'caption', name:'Captions' },
+    { id:'T1', kind:'text', name:'Texts' },
+    { id:'V2', kind:'video', name:'Video 2' },
+    { id:'V1', kind:'video', name:'Video 1' },
+    { id:'SRC', kind:'orig', name:'Original' },
+    { id:'A1', kind:'dub', name:'Priya', spk:0 },
+    { id:'A2', kind:'dub', name:'Rahul', spk:1 },
+  ].map((t) => ({ lock:false, mute:false, solo:false, hide:false, h:H[t.kind] - (t.id === 'V2' ? 8 : 0), ...t }));
+  tracks.find((t) => t.id === 'SRC').mute = true; // the original is heard only when asked
+  return { tracks, clips, markers:[{ t:8.2, c:'#38bdf8', n:'B-roll goes here' }, { t:21.9, c:'#fb923c', n:'Check the Hindi' }] };
+}
+
+let M = 'a', D, S, R = {};
+const trk = (id) => D.tracks.find((t) => t.id === id);
+const clipById = (id) => D.clips.find((c) => c.id === id);
+const isAudio = (t) => t.kind === 'orig' || t.kind === 'dub';
+const VIEWS = [['all','All tracks'],['caption','Captions'],['text','Text'],['video','Video']];
+function visible(t) { if (isAudio(t)) return true; if (S.view === 'all') return true; return t.kind === S.view; }
+function rows() {
+  const out = [];
+  const vis = D.tracks.filter(visible);
+  if (M === 'b') {
+    const groups = [['words','Words',['caption','text']],['picture','Picture',['video']],['sound','Sound',['orig','dub']]];
+    for (const [key, name, kinds] of groups) {
+      const ts = vis.filter((t) => kinds.includes(t.kind));
+      if (!ts.length) continue;
+      out.push({ type:'grp', key, name, fixed:key === 'sound', count:ts.length });
+      if (!S.fold[key]) ts.forEach((t) => out.push({ type:'trk', t }));
+    }
+  } else {
+    let sep = false;
+    for (const t of vis) { if (isAudio(t) && !sep) { out.push({ type:'sep' }); sep = true; } out.push({ type:'trk', t }); }
+  }
+  return out;
+}
+function colors(t) {
+  const k = t.kind, base = k === 'dub' ? SPK[t.spk] : PAL[M][k], L = isLight(), lane = '#0d0e10';
+  if (M === 'a') return L ? { fill:mix(base,'#ffffff',.32), edge:mix(base,'#ffffff',.6), head:mix(base,'#ffffff',.6), wave:mix(base,'#000000',.72), text:'#0b0b0c', hdText:'#0b0b0c' }
+                         : { fill:mix(base,lane,.42), edge:mix(base,lane,.7), head:mix(base,lane,.66), wave:mix(base,'#ffffff',.55), text:'#f3f4f6', hdText:'#ffffff' };
+  if (M === 'b') return L ? { fill:mix(base,'#ffffff',.14), edge:mix(base,'#ffffff',.5), wave:mix(base,'#000000',.85), text:'#1f1f22', chip:'rgba(255,255,255,.88)' }
+                         : { fill:mix(base,lane,.17), edge:mix(base,lane,.55), wave:mix(base,'#ffffff',.85), text:'#e5e7eb', chip:'rgba(10,10,12,.62)' };
+  return L ? { fill:mix(base,'#ffffff',.5), edge:mix(base,'#000000',.7), head:mix(base,'#000000',.85), wave:mix(base,'#000000',.45), text:'#0b0b0c', hdText:'#ffffff' }
+           : { fill:mix(base,lane,.62), edge:mix(base,'#ffffff',.6), head:mix(base,lane,.88), wave:mix(base,'#ffffff',.35), text:'#ffffff', hdText:'#ffffff' };
+}
+const labelOf = (c, t) => t.kind === 'dub' ? `${c.label} · ${t.name}` : c.label;
+
+/* ---------- init / build ---------- */
+function init(mock) {
+  M = mock; NEXT = 1; D = seed();
+  S = { pps:40, fit:40, ph:2.4, picked:new Set(), tool:'select', snap:true, linked:true, ripple:false, view:'all', fold:{},
+        inP: M === 'c' ? 2 : null, outP: M === 'c' ? 26 : null, playing:false, hist:[], fut:[], drag:null, lastHover:null, peak:[0, 0] };
+  build();
+  $('#note').innerHTML = NOTES[M];
+}
+function ib(icon, tip, act, cls = '') { const b = h('button', 'ib ' + cls, ic(icon)); b.dataset.act = act; b.dataset.tip = tip; b.setAttribute('aria-label', tip); return b; }
+function zoomGroup() { const z = h('div', 'zoom'); z.append(ib('zout', 'Zoom out  −', 'zout')); const r = h('input'); r.type = 'range'; r.min = 0; r.max = 100; r.step = 1; r.dataset.act = 'zrange'; R.zr = r; z.append(r, ib('zin', 'Zoom in  +', 'zin'), ib('fit', 'Whole video  Shift Z', 'fit')); return z; }
+function tracksBtn() { const b = h('button', 'tb', '<span></span>' + ic('chev')); b.dataset.act = 'tracks'; b.dataset.tip = 'Which tracks to show'; R.tracksLab = b.firstChild; return b; }
+function toolbar() {
+  const bar = h('div', 'bar'), L = h('div', 'l'), C = h('div', 'c'), Rt = h('div', 'r');
+  const sep = () => h('span', 'sep');
+  R.play = ib('play', 'Play / pause  Space', 'play', 'play');
+  if (M === 'a') {
+    L.append(ib('select', 'Select  A', 'tool-select'), ib('blade', 'Blade  B', 'tool-blade'), sep(), ib('snap', 'Snap  N', 'snap'), ib('link', 'Linked picture + sound', 'linked'), ib('ripple', 'Ripple: later clips follow', 'ripple'), sep(), ib('undo', 'Undo  Ctrl Z', 'undo'), ib('redo', 'Redo  Ctrl Shift Z', 'redo'));
+    C.append(ib('prevEdit', 'Previous cut  ↑', 'prev'), ib('frameB', 'One frame back  ←', 'frameB'), R.play, ib('frameF', 'One frame on  →', 'frameF'), ib('nextEdit', 'Next cut  ↓', 'next'));
+    Rt.append(tracksBtn(), sep(), zoomGroup(), ib('more', 'More', 'more'));
+  } else if (M === 'b') {
+    L.append(ib('select', 'Select  A', 'tool-select'), ib('blade', 'Blade  B', 'tool-blade'), sep(), ib('snap', 'Snap  N', 'snap'), ib('ripple', 'Ripple: later clips follow', 'ripple'), ib('link', 'Linked picture + sound', 'linked'), sep(), ib('undo', 'Undo  Ctrl Z', 'undo'));
+    R.timepill = h('span', 'timepill mono');
+    C.append(ib('frameB', 'One frame back  ←', 'frameB'), R.play, ib('frameF', 'One frame on  →', 'frameF'), R.timepill);
+    Rt.append(tracksBtn(), sep(), zoomGroup(), ib('more', 'More', 'more'));
+  } else {
+    R.bigtc = h('span', 'bigtc mono'); L.append(R.bigtc, h('span', 'fps', '25 fps'), sep(), ib('undo', 'Undo  Ctrl Z', 'undo'), ib('redo', 'Redo  Ctrl Shift Z', 'redo'));
+    C.append(ib('prevEdit', 'Previous cut  ↑', 'prev'), ib('frameB', 'One frame back  ←', 'frameB'), R.play, ib('frameF', 'One frame on  →', 'frameF'), ib('nextEdit', 'Next cut  ↓', 'next'));
+    Rt.append(ib('snap', 'Snap  N', 'snap'), ib('link', 'Linked picture + sound', 'linked'), ib('ripple', 'Ripple: later clips follow', 'ripple'), ib('marker', 'Add marker  M', 'marker'), sep(), tracksBtn(), sep(), zoomGroup(), ib('more', 'More', 'more'));
+  }
+  bar.append(L, C, Rt);
+  return bar;
+}
+function build() {
+  const st = $('#stage'); st.innerHTML = '';
+  const f = h('div', 'tl m-' + M); R = { f };
+  f.style.setProperty('--hw', { a:'210px', b:'150px', c:'196px' }[M]);
+  f.style.setProperty('--rh', { a:'32px', b:'30px', c:'38px' }[M]);
+  f.append(toolbar());
+  if (M === 'b') { R.ov = h('div', 'ov'); R.ovc = h('canvas'); R.ovvp = h('div', 'vp'); R.ovph = h('div', 'ovph'); R.ov.append(R.ovc, R.ovvp, R.ovph); f.append(R.ov); }
+  const body = h('div', 'body');
+  if (M === 'c') { const side = h('div', 'side'); side.append(ib('select', 'Select  A', 'tool-select'), ib('blade', 'Blade  B', 'tool-blade')); body.append(side); }
+  R.heads = h('div', 'heads'); body.append(R.heads);
+  R.scroll = h('div', 'scroll'); R.cv = h('div', 'cv'); R.ruler = h('div', 'ruler'); R.lanes = h('div', 'lanes');
+  R.ph = h('div', 'ph', '<div class="ln"></div><div class="phh mono"></div>'); R.snap = h('div', 'snapl'); R.bl = h('div', 'bladel', '<span class="mono"></span>'); R.end = h('div', 'end');
+  R.cv.append(R.ruler, R.lanes, R.end, R.snap, R.bl, R.ph); R.scroll.append(R.cv); body.append(R.scroll);
+  if (M === 'c') { R.meter = h('div', 'meter', '<div class="mb"><i></i><u></u></div><div class="mb"><i></i><u></u></div>'); body.append(R.meter); }
+  f.append(body);
+  if (M === 'c') { R.status = h('div', 'status', '<span class="sl"></span><span class="sr mono"></span>'); f.append(R.status); }
+  R.tip = h('div', 'htip'); f.append(R.tip);
+  st.append(f);
+  wire();
+  S.fit = S.pps = fitPps();
+  renderAll();
+}
+const fitPps = () => Math.max(8, (R.scroll.clientWidth - 30) / DUR);
+const PPS_MAX = 480;
+
+/* ---------- render ---------- */
+function renderAll() {
+  R.cv.style.width = (DUR * S.pps + 80) + 'px';
+  R.end.style.left = (DUR * S.pps) + 'px';
+  renderRuler(); renderRows(); placePlayhead(); renderOverview(); updateBar(); status();
+}
+function renderRuler() {
+  const r = R.ruler; r.innerHTML = '';
+  if (M === 'c') r.append(h('div', 'top'));
+  const steps = [0.2, 0.5, 1, 2, 5, 10, 15, 30];
+  const minGap = M === 'b' ? 64 : 104;
+  const major = steps.find((s) => s * S.pps >= minGap) || 30;
+  const minor = major / (major === 2 || major === 0.2 ? 4 : 5);
+  const n = Math.round(DUR / minor);
+  for (let i = 0; i <= n; i++) {
+    const t = i * minor, x = t * S.pps, mj = Math.abs(t / major - Math.round(t / major)) < 1e-6;
+    const tk = h('div', 'tk' + (mj ? ' mj' : '')); tk.style.left = x + 'px'; r.append(tk);
+    if (mj) { const l = h('div', 'lab mono', M === 'b' ? (major < 1 ? ms(t) : ms(t).replace(/\.0$/, '')) : tc(t)); l.style.left = x + 'px'; r.append(l); }
+  }
+  const host = M === 'c' ? r.querySelector('.top') : r;
+  for (const mk of D.markers) { const e = h('div', 'mk'); e.style.left = mk.t * S.pps + 'px'; e.style.background = mk.c; e.title = mk.n; host.append(e); }
+  if (S.inP != null || S.outP != null) {
+    const a = S.inP ?? 0, b = S.outP ?? DUR;
+    const io = h('div', M === 'c' ? 'ioR' : 'io'); io.style.left = a * S.pps + 'px'; io.style.width = Math.max(2, (b - a) * S.pps) + 'px'; host.append(io);
+  }
+}
+function headRow(t) {
+  const hr = h('div', 'hrow'); hr.style.height = t.h + 'px';
+  hr.style.setProperty('--kc', t.kind === 'dub' ? SPK[t.spk] : PAL[M][t.kind]);
+  const hb = (icon, tip, key, on, warn) => { const b = h('button', 'hb' + (on ? ' on' : '') + (warn ? ' warn' : ''), ic(icon)); b.dataset.hact = key; b.dataset.tid = t.id; b.dataset.tip = tip; return b; };
+  const badge = h('span', 'badge', t.id);
+  const nm = h('span', 'nm', esc(t.name) + (M === 'a' && t.h >= 40 ? `<div class="sub">${D.clips.filter((c) => c.t === t.id).length} clips</div>` : ''));
+  const lock = hb(t.lock ? 'lock' : 'unlock', t.lock ? 'Unlock track' : 'Lock track', 'lock', t.lock, t.lock);
+  const extra = isAudio(t) ? [hb(t.mute ? 'mute' : 'vol', t.mute ? 'Unmute' : 'Mute', 'mute', t.mute, t.mute), hb('solo', 'Solo: hear only this', 'solo', t.solo)]
+                           : [hb(t.hide ? 'eyeOff' : 'eye', t.hide ? 'Show track' : 'Hide track', 'hide', t.hide, t.hide)];
+  if (M === 'a') hr.append(badge, nm, lock, ...extra);
+  else if (M === 'b') hr.append(nm, lock, ...extra);
+  else hr.append(lock, ...extra, badge, nm);
+  const rh = h('div', 'rh'); rh.dataset.tid = t.id; rh.title = 'Drag to make the track taller or shorter'; hr.append(rh);
+  return hr;
+}
+function renderRows() {
+  R.heads.innerHTML = ''; R.lanes.innerHTML = '';
+  const corner = h('div', 'corner');
+  if (M === 'a') { R.cornerTc = h('span', 'tc mono'); corner.append(R.cornerTc); }
+  else if (M === 'b') corner.append(h('span', '', '<span style="font-size:11px;color:var(--ink4)">Timeline · 0:30</span>'));
+  else corner.append(h('span', '', '<span style="font-size:11px;color:var(--ink4)">Markers · In/Out</span>'));
+  R.heads.append(corner);
+  const anySolo = D.tracks.some((t) => t.solo);
+  for (const row of rows()) {
+    if (row.type === 'sep') { R.heads.append(h('div', 'hrow sepRow')); R.lanes.append(h('div', 'sepRow')); continue; }
+    if (row.type === 'grp') {
+      const g = h('div', 'grp' + (S.fold[row.key] ? ' fold' : '') + (row.fixed ? ' fixed' : ''), (row.fixed ? '' : ic('chev')) + `${row.name}<span style="margin-left:auto;letter-spacing:0">${S.fold[row.key] ? row.count + ' hidden' : ''}</span>`);
+      if (!row.fixed) { g.dataset.grp = row.key; g.dataset.tip = S.fold[row.key] ? 'Open' : 'Fold'; }
+      R.heads.append(g); R.lanes.append(h('div', 'grpLane')); continue;
+    }
+    const t = row.t;
+    R.heads.append(headRow(t));
+    const lane = h('div', 'lane' + (isAudio(t) ? ' au' : '') + (t.lock ? ' locked' : '')); lane.style.height = t.h + 'px'; lane.dataset.tid = t.id;
+    for (const c of D.clips.filter((c) => c.t === t.id)) lane.append(clipEl(c, t, anySolo));
+    if (M === 'c' && S.inP != null) {
+      const a = h('div', 'outside'); a.style.left = 0; a.style.width = S.inP * S.pps + 'px';
+      const b = h('div', 'outside'); b.style.left = (S.outP ?? DUR) * S.pps + 'px'; b.style.width = (DUR - (S.outP ?? DUR)) * S.pps + 60 + 'px';
+      lane.append(a, b);
+    }
+    R.lanes.append(lane);
+  }
+}
+function clipEl(c, t, anySolo) {
+  const col = colors(t), k = t.kind;
+  const el = h('div', 'clip k-' + k); el.dataset.id = c.id;
+  el.style.background = col.fill; el.style.borderColor = col.edge; el.style.color = col.text;
+  const hasHd = M !== 'b' && (k === 'video' || isAudio(t));
+  if (hasHd) { const hd = h('div', 'hd', esc(labelOf(c, t))); hd.style.background = col.head; hd.style.color = col.hdText; el.append(hd); }
+  if (k === 'video') { const th = h('div', 'th' + (c.img === 'b' ? ' b' : '') + (c.logo ? ' logo' : ''), c.logo ? 'DHVANI' : ''); th.style.top = hasHd ? '15px' : '0'; el.append(th); }
+  else if (isAudio(t)) el.append(h('canvas'));
+  else el.append(h('div', 'lab2', esc(c.label)));
+  if (M === 'b' && (k === 'video' || isAudio(t))) { const ch = h('div', 'chip', esc(labelOf(c, t))); ch.style.background = col.chip; ch.style.color = col.text; el.append(ch); }
+  if (k === 'video' || isAudio(t)) {
+    const ns = 'http://www.w3.org/2000/svg'; const sv = document.createElementNS(ns, 'svg'); sv.setAttribute('class', 'fd'); el.append(sv);
+    const a = h('div', 'fk'); a.dataset.w = 'in'; a.dataset.tip = ''; const b = h('div', 'fk'); b.dataset.w = 'out'; el.append(a, b);
+  }
+  if (S.picked.has(c.id)) el.classList.add('pick');
+  if (t.mute || t.hide || (anySolo && isAudio(t) && !t.solo)) el.classList.add('dim');
+  layoutClip(c, el, t, col);
+  return el;
+}
+function layoutClip(c, el, t = trk(c.t), col = colors(t)) {
+  const w = Math.max(2, (c.e - c.s) * S.pps), H = t.h - 4 - 2, hasHd = M !== 'b' && (t.kind === 'video' || isAudio(t)), top = hasHd ? 15 : 0;
+  el.style.left = c.s * S.pps + 'px'; el.style.width = w + 'px';
+  const th = el.querySelector('.th'); if (th && !c.logo) th.style.backgroundPosition = `${-c.off * S.pps * 0.9}px 0`;
+  const cvs = el.querySelector('canvas');
+  if (cvs) drawWave(c, cvs, w - 2, H - top - (M === 'b' ? 2 : 4), top + (M === 'b' ? 1 : 2), col.wave);
+  const sv = el.querySelector('svg.fd');
+  if (sv) {
+    const fh = H - top, fiW = c.fi * S.pps, foW = c.fo * S.pps, ww = w - 2;
+    sv.setAttribute('width', ww); sv.setAttribute('height', fh); sv.style.top = top + 'px';
+    const shade = 'rgba(0,0,0,.42)', line = 'rgba(255,255,255,.9)';
+    sv.innerHTML = (fiW > 0 ? `<polygon points="0,0 ${fiW},0 0,${fh}" fill="${shade}"/><line x1="0" y1="${fh}" x2="${fiW}" y2="0" stroke="${line}" stroke-width="1.2"/>` : '')
+                 + (foW > 0 ? `<polygon points="${ww},0 ${ww - foW},0 ${ww},${fh}" fill="${shade}"/><line x1="${ww}" y1="${fh}" x2="${ww - foW}" y2="0" stroke="${line}" stroke-width="1.2"/>` : '');
+    const [a, b] = el.querySelectorAll('.fk');
+    // Knobs ride the clip's top edge (as in Resolve), so the side edges below stay free for Trim.
+    a.style.left = Math.max(10, fiW) + 'px'; a.style.top = '1px'; a.classList.toggle('set', c.fi > 0);
+    b.style.left = (ww - Math.max(10, foW)) + 'px'; b.style.top = '1px'; b.classList.toggle('set', c.fo > 0);
+  }
+}
+function drawWave(c, cvs, w, hgt, top, color) {
+  const dpr = window.devicePixelRatio || 1;
+  w = Math.max(1, Math.min(Math.floor(w), Math.floor(30000 / dpr))); hgt = Math.max(4, hgt);
+  cvs.width = Math.round(w * dpr); cvs.height = Math.round(hgt * dpr); cvs.style.width = w + 'px'; cvs.style.height = hgt + 'px'; cvs.style.top = top + 'px';
+  const g = cvs.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = color;
+  const mid = hgt / 2;
+  for (let x = 0; x < w; x++) {
+    const tl = x / S.pps, a = amp(c, c.off + tl) * fadeGain(c, tl);
+    if (M === 'b') { const hh = Math.max(0.6, a * (hgt - 2)); g.fillRect(x, hgt - hh, 1, hh); }
+    else { const hh = Math.max(0.5, a * (mid - 1)); g.fillRect(x, mid - hh, 1, hh * 2); }
+  }
+  if (M === 'c') { g.globalAlpha = .35; g.fillRect(0, mid - .5, w, 1); g.globalAlpha = 1; }
+}
+function placePlayhead() {
+  R.ph.style.left = S.ph * S.pps + 'px';
+  const head = R.ph.querySelector('.phh');
+  if (M === 'b') head.textContent = ms(S.ph);
+  if (R.cornerTc) R.cornerTc.textContent = tc(S.ph);
+  if (R.bigtc) R.bigtc.textContent = tc(S.ph);
+  if (R.timepill) R.timepill.innerHTML = `<b>${ms(S.ph)}</b> / ${ms(DUR)}`;
+  if (R.ovph) R.ovph.style.left = 10 + (S.ph / DUR) * (R.ov.clientWidth - 20) + 'px';
+  if (M === 'c') { status(); meters(); }
+}
+function renderOverview() {
+  if (M !== 'b') return;
+  const W = R.ov.clientWidth - 20, Hh = 24, dpr = window.devicePixelRatio || 1;
+  R.ovc.width = W * dpr; R.ovc.height = Hh * dpr; R.ovc.style.width = W + 'px'; R.ovc.style.height = Hh + 'px';
+  const g = R.ovc.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, Hh);
+  const ts = D.tracks.filter(visible), rh = Hh / ts.length;
+  ts.forEach((t, i) => { const col = colors(t); g.fillStyle = col.edge; for (const c of D.clips.filter((c) => c.t === t.id)) g.fillRect(c.s / DUR * W, i * rh + 1, Math.max(1, (c.e - c.s) / DUR * W - 1), rh - 2); });
+  syncViewport();
+}
+function syncViewport() {
+  if (M !== 'b') return;
+  const W = R.ov.clientWidth - 20, total = DUR * S.pps;
+  const a = clamp(R.scroll.scrollLeft / total, 0, 1), b = clamp((R.scroll.scrollLeft + R.scroll.clientWidth) / total, 0, 1);
+  R.ovvp.style.left = 10 + a * W - 3 + 'px'; R.ovvp.style.width = Math.max(14, (b - a) * W + 6) + 'px';
+}
+function updateBar() {
+  R.f.querySelectorAll('[data-act="tool-select"]').forEach((b) => b.classList.toggle('on', S.tool === 'select'));
+  R.f.querySelectorAll('[data-act="tool-blade"]').forEach((b) => b.classList.toggle('on', S.tool === 'blade'));
+  R.f.querySelectorAll('[data-act="snap"]').forEach((b) => b.classList.toggle('on', S.snap));
+  R.f.querySelectorAll('[data-act="linked"]').forEach((b) => b.classList.toggle('on', S.linked));
+  R.f.querySelectorAll('[data-act="ripple"]').forEach((b) => b.classList.toggle('on', S.ripple));
+  R.play.innerHTML = ic(S.playing ? 'pause' : 'play');
+  if (R.zr) R.zr.value = Math.round(Math.log(S.pps / S.fit) / Math.log(PPS_MAX / S.fit) * 100);
+  if (R.tracksLab) R.tracksLab.textContent = VIEWS.find((v) => v[0] === S.view)[1];
+}
+function status(text) {
+  if (M !== 'c') return;
+  if (text != null) R.status.querySelector('.sl').innerHTML = text;
+  else if (!R.status.querySelector('.sl').innerHTML) R.status.querySelector('.sl').innerHTML = 'Point at a clip to see what a drag will do.';
+  R.status.querySelector('.sr').textContent = `Snap ${S.snap ? 'on' : 'off'} · ${S.picked.size} picked · In ${S.inP != null ? tc(S.inP) : '—'} · Out ${S.outP != null ? tc(S.outP) : '—'}`;
+}
+function meters() {
+  if (M !== 'c') return;
+  let lv = 0;
+  if (S.playing) {
+    const anySolo = D.tracks.some((t) => t.solo);
+    for (const c of D.clips) { const t = trk(c.t); if (!isAudio(t) || t.mute || (anySolo && !t.solo)) continue; if (S.ph >= c.s && S.ph < c.e) lv += amp(c, c.off + S.ph - c.s) * fadeGain(c, S.ph - c.s); }
+  }
+  lv = clamp(lv, 0, 1);
+  const bars = R.meter.querySelectorAll('.mb');
+  [lv, lv * (0.9 + 0.1 * nz(Math.floor(S.ph * 40)))].forEach((v, i) => {
+    S.peak[i] = Math.max(v, S.peak[i] - 0.01);
+    const hgt = bars[i].clientHeight;
+    const iEl = bars[i].querySelector('i'); iEl.style.height = v * 100 + '%'; iEl.style.setProperty('--mh', hgt + 'px');
+    bars[i].querySelector('u').style.bottom = S.peak[i] * 100 + '%';
+  });
+}
+
+/* ---------- tip near the cursor ---------- */
+const TIP = {
+  'trim-l': () => ['Trim start', 'Shift: no snap'],
+  'trim-r': () => ['Trim end', S.ripple ? 'Ripple on: later clips follow' : 'Shift: no snap'],
+  roll: () => ['Roll', 'The cut moves, total length stays'],
+  move: () => ['Move', 'Alt: slip · Shift: no snap'],
+  slip: () => ['Slip', 'The picture inside moves, the place stays'],
+  fade: () => ['Fade', 'Drag along the clip'],
+  locked: () => ['Locked track', 'Unlock it in the track head'],
+  blade: () => ['Blade', 'Click to cut · Esc back to Select'],
+};
+function showTip(e, key, live) {
+  const [a, b] = TIP[key]();
+  if (M === 'c') { status(`<b>${a}</b> · ${live || b}`); R.tip.style.display = 'none'; return; }
+  R.tip.innerHTML = `<b>${a}</b>${live ? ' · <span class="mono">' + live + '</span>' : ''}<small>${b}</small>`;
+  const fr = R.f.getBoundingClientRect();
+  R.tip.style.display = 'block';
+  let x = e.clientX - fr.left + 16, y = e.clientY - fr.top + 18;
+  if (x + R.tip.offsetWidth > fr.width - 6) x = e.clientX - fr.left - R.tip.offsetWidth - 12;
+  if (y + R.tip.offsetHeight > fr.height - 6) y = e.clientY - fr.top - R.tip.offsetHeight - 12;
+  R.tip.style.left = x + 'px'; R.tip.style.top = y + 'px';
+}
+function hideTip() { R.tip.style.display = 'none'; if (M === 'c') status('Point at a clip to see what a drag will do.'); }
+
+/* ---------- geometry, snapping ---------- */
+const timeAt = (clientX) => (clientX - R.cv.getBoundingClientRect().left) / S.pps;
+function snapT(t, exclude = new Set(), noSnap = false) {
+  if (noSnap || !S.snap) return { t, hit:false };
+  const thr = 8 / S.pps; let best = null;
+  const targets = [0, DUR, S.ph, ...D.markers.map((m) => m.t)];
+  for (const c of D.clips) if (!exclude.has(c.id) && !trk(c.t).hide) targets.push(c.s, c.e);
+  for (const x of targets) { const d = Math.abs(x - t); if (d <= thr && (!best || d < best.d)) best = { d, x }; }
+  return best ? { t:best.x, hit:true } : { t, hit:false };
+}
+function showSnap(t, on) { R.snap.style.display = on ? 'block' : 'none'; if (on) R.snap.style.left = t * S.pps + 'px'; }
+function siblings(c) { return D.clips.filter((x) => x.t === c.t && x.id !== c.id); }
+function neighbours(c) {
+  const sib = siblings(c);
+  const prev = sib.filter((x) => x.e <= c.s + 0.01).sort((a, b) => b.e - a.e)[0] || null;
+  const next = sib.filter((x) => x.s >= c.e - 0.01).sort((a, b) => a.s - b.s)[0] || null;
+  return { prev, next };
+}
+function zoneAt(e, alt = e.altKey) {
+  const el = e.target.closest && e.target.closest('.clip'); if (!el) return null;
+  const c = clipById(el.dataset.id); if (!c) return null;
+  const t = trk(c.t);
+  if (t.lock) return { kind:'locked', c };
+  const fk = e.target.closest('.fk'); if (fk) return { kind:'fade', which:fk.dataset.w, c, el };
+  const r = el.getBoundingClientRect(), x = e.clientX - r.left, w = r.width, edge = Math.min(8, w / 4);
+  const { prev, next } = neighbours(c);
+  if (x <= edge) { if (prev && Math.abs(prev.e - c.s) < 0.02 && x <= 3) return { kind:'roll', a:prev, b:c }; return { kind:'trim-l', c }; }
+  if (x >= w - edge) { if (next && Math.abs(next.s - c.e) < 0.02 && x >= w - 3) return { kind:'roll', a:c, b:next }; return { kind:'trim-r', c }; }
+  if (alt && (t.kind === 'video' || isAudio(t))) return { kind:'slip', c };
+  return { kind:'move', c };
+}
+
+/* ---------- history ---------- */
+function pushHist() { S.hist.push(JSON.stringify(D.clips)); if (S.hist.length > 200) S.hist.shift(); S.fut = []; }
+function undo() { if (!S.hist.length) return; S.fut.push(JSON.stringify(D.clips)); D.clips = JSON.parse(S.hist.pop()); renderAll(); }
+function redo() { if (!S.fut.length) return; S.hist.push(JSON.stringify(D.clips)); D.clips = JSON.parse(S.fut.pop()); renderAll(); }
+
+/* ---------- edits ---------- */
+function splitAt(c, t) {
+  if (t <= c.s + 0.04 || t >= c.e - 0.04) return false;
+  const n = { ...JSON.parse(JSON.stringify(c)), id:newId(), s:t, off:c.off + (t - c.s), fi:0 };
+  c.e = t; c.fo = 0;
+  D.clips.splice(D.clips.indexOf(c) + 1, 0, n);
+  return true;
+}
+function splitPicked() {
+  const list = D.clips.filter((c) => S.picked.has(c.id) && !trk(c.t).lock && S.ph > c.s && S.ph < c.e);
+  if (!list.length) return flash('Pick a clip under the playhead first');
+  pushHist(); list.forEach((c) => splitAt(c, S.ph)); renderAll();
+}
+function cutAllAtPh() {
+  const list = D.clips.filter((c) => !trk(c.t).lock && !trk(c.t).hide && S.ph > c.s + 0.04 && S.ph < c.e - 0.04);
+  if (!list.length) return;
+  pushHist(); list.forEach((c) => splitAt(c, S.ph)); renderAll();
+}
+function delPicked() {
+  const list = D.clips.filter((c) => S.picked.has(c.id) && !trk(c.t).lock);
+  if (!list.length) return;
+  pushHist();
+  for (const c of list) {
+    D.clips.splice(D.clips.indexOf(c), 1);
+    if (S.ripple) { const len = c.e - c.s; D.clips.filter((x) => x.t === c.t && x.s >= c.e - 0.01).forEach((x) => { x.s -= len; x.e -= len; }); }
+  }
+  S.picked.clear(); renderAll();
+}
+function addMarker() { D.markers.push({ t:S.ph, c:'#a3e635', n:'Marker at ' + tc(S.ph) }); renderRuler(); }
+function setPh(t) { S.ph = clamp(t, 0, DUR); placePlayhead(); }
+function jump(dir) {
+  const pts = [...new Set([0, DUR, ...D.clips.flatMap((c) => [c.s, c.e])])].sort((a, b) => a - b);
+  const t = dir > 0 ? pts.find((p) => p > S.ph + 1e-3) : [...pts].reverse().find((p) => p < S.ph - 1e-3);
+  if (t != null) { setPh(t); follow(true); }
+}
+function follow(center) {
+  const x = S.ph * S.pps, sl = R.scroll.scrollLeft, w = R.scroll.clientWidth;
+  if (x < sl + 20 || x > sl + w - 40) R.scroll.scrollLeft = center ? x - w / 2 : x - 60;
+}
+let flashT = 0;
+function flash(msg) {
+  if (M === 'c') { status(`<b>${msg}</b>`); return; }
+  R.tip.innerHTML = `<b>${msg}</b>`; R.tip.style.display = 'block';
+  const fr = R.f.getBoundingClientRect(), pr = R.ph.getBoundingClientRect();
+  R.tip.style.left = clamp(pr.left - fr.left + 10, 8, fr.width - 220) + 'px'; R.tip.style.top = '54px';
+  clearTimeout(flashT); flashT = setTimeout(() => { R.tip.style.display = 'none'; }, 1400);
+}
+
+/* ---------- zoom, play ---------- */
+function setZoom(pps, anchorClientX) {
+  const sr = R.scroll.getBoundingClientRect();
+  const ax = anchorClientX != null ? anchorClientX - sr.left : (S.ph * S.pps - R.scroll.scrollLeft);
+  const t = (R.scroll.scrollLeft + ax) / S.pps;
+  S.pps = clamp(pps, S.fit, PPS_MAX);
+  renderAll();
+  R.scroll.scrollLeft = t * S.pps - ax;
+  syncViewport();
+}
+let last = 0;
+function togglePlay() {
+  S.playing = !S.playing;
+  if (S.playing) { if (S.ph >= DUR - 0.01) S.ph = 0; last = performance.now(); requestAnimationFrame(tick); }
+  else meters();
+  updateBar();
+}
+function tick(now) {
+  if (!S.playing) return;
+  S.ph += (now - last) / 1000; last = now;
+  if (S.ph >= DUR) { S.ph = DUR; S.playing = false; updateBar(); }
+  placePlayhead(); follow(false);
+  if (S.playing) requestAnimationFrame(tick); else meters();
+}
+
+/* ---------- menus ---------- */
+function closeMenus() { R.f.querySelectorAll('.menu, .ovl').forEach((m) => m.remove()); }
+function menu(anchor, items, note) {
+  closeMenus();
+  const m = h('div', 'menu');
+  for (const it of items) {
+    const b = h('button', '', `<span class="ck">${it.on ? ic('check') : ''}</span>${esc(it.label)}${it.kbd ? `<kbd>${it.kbd}</kbd>` : ''}`);
+    b.onclick = () => { closeMenus(); it.run && it.run(); };
+    m.append(b);
+  }
+  if (note) m.append(h('div', 'note', note));
+  R.f.append(m);
+  const fr = R.f.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+  m.style.top = ar.bottom - fr.top + 6 + 'px';
+  m.style.left = clamp(ar.right - fr.left - m.offsetWidth, 6, fr.width - m.offsetWidth - 6) + 'px';
+}
+function shortcuts() {
+  closeMenus();
+  const K = [['Space','Play / pause'],['A','Select'],['B','Blade'],['Esc','Back to Select'],['S','Split picked at playhead'],['Ctrl B','Cut everything at playhead'],['Del','Remove picked (gap stays)'],['N','Snap on/off'],['I / O','In / Out'],['M','Marker'],['← →','One frame (Shift: 1 s)'],['↑ ↓','Previous / next cut'],['+ −','Zoom'],['Shift Z','Whole video'],['Ctrl Z','Undo'],['Alt + drag','Slip'],['Shift + drag','No snap'],['Ctrl + wheel','Zoom at the mouse']];
+  const o = h('div', 'ovl'); const card = h('div', 'card', '<h3>Timeline keys</h3>');
+  const g = h('div', 'keys'); K.forEach(([k, v]) => g.append(h('kbd', '', k), h('span', '', v))); card.append(g);
+  o.append(card); o.onclick = (e) => { if (e.target === o) o.remove(); }; R.f.append(o);
+}
+
+/* ---------- wiring ---------- */
+function wire() {
+  R.f.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-grp]');
+    if (g) { S.fold[g.dataset.grp] = !S.fold[g.dataset.grp]; renderAll(); return; }
+    const hbt = e.target.closest('[data-hact]');
+    if (hbt) { const t = trk(hbt.dataset.tid), k = hbt.dataset.hact; t[k] = !t[k]; renderAll(); return; }
+    const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'INPUT') return;
+    const a = b.dataset.act;
+    if (a === 'tool-select') setTool('select');
+    else if (a === 'tool-blade') setTool('blade');
+    else if (a === 'snap' || a === 'linked' || a === 'ripple') { S[a] = !S[a]; updateBar(); status(); }
+    else if (a === 'undo') undo(); else if (a === 'redo') redo();
+    else if (a === 'play') togglePlay();
+    else if (a === 'prev') jump(-1); else if (a === 'next') jump(1);
+    else if (a === 'frameB') { setPh(S.ph - 1 / FPS); follow(); } else if (a === 'frameF') { setPh(S.ph + 1 / FPS); follow(); }
+    else if (a === 'zin') setZoom(S.pps * 1.5); else if (a === 'zout') setZoom(S.pps / 1.5); else if (a === 'fit') setZoom(S.fit);
+    else if (a === 'marker') addMarker();
+    else if (a === 'tracks') menu(b, VIEWS.map(([v, l]) => ({ label:l, on:S.view === v, run:() => { S.view = v; renderAll(); } })), 'Sound lanes always show.');
+    else if (a === 'more') menu(b, [{ label:'Split at pauses' }, { label:'Tighten silences' }, { label:'Shortcuts', kbd:'?', run:shortcuts }, { label:'Reset all timing edits' }]);
+  });
+  R.f.addEventListener('pointerdown', (e) => { if (!e.target.closest('.menu') && !e.target.closest('[data-act="tracks"],[data-act="more"]')) R.f.querySelectorAll('.menu').forEach((m) => m.remove()); });
+  if (R.zr) R.zr.addEventListener('input', () => setZoom(S.fit * Math.pow(PPS_MAX / S.fit, R.zr.value / 100)));
+  R.scroll.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(S.pps * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX); }, { passive:false });
+  R.scroll.addEventListener('scroll', syncViewport);
+  // ruler scrub
+  R.ruler.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const go = (ev) => { const s = snapT(timeAt(ev.clientX), new Set(), ev.shiftKey); setPh(s.t); showSnap(s.t, s.hit && Math.abs(s.t - timeAt(ev.clientX)) > 1e-6); };
+    go(e);
+    const up = () => { window.removeEventListener('pointermove', go); window.removeEventListener('pointerup', up); showSnap(0, false); };
+    window.addEventListener('pointermove', go); window.addEventListener('pointerup', up);
+  });
+  // lanes
+  R.lanes.addEventListener('pointermove', onHover);
+  R.lanes.addEventListener('pointerleave', () => { if (!S.drag) { hideTip(); R.bl.style.display = 'none'; } });
+  R.lanes.addEventListener('pointerdown', onDown);
+  // track height
+  R.heads.addEventListener('pointerdown', (e) => {
+    const rh = e.target.closest('.rh'); if (!rh) return;
+    e.preventDefault();
+    const t = trk(rh.dataset.tid), y0 = e.clientY, h0 = t.h; let raf = 0;
+    const mv = (ev) => { t.h = clamp(Math.round(h0 + ev.clientY - y0), 24, 120); if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderRows(); placePlayhead(); }); };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  });
+  // overview (B)
+  if (R.ov) R.ov.addEventListener('pointerdown', (e) => {
+    const W = R.ov.clientWidth - 20, fr = R.ov.getBoundingClientRect(), total = DUR * S.pps;
+    const onVp = e.target === R.ovvp; const off = onVp ? e.clientX - R.ovvp.getBoundingClientRect().left : R.ovvp.offsetWidth / 2;
+    const go = (ev) => { const x = ev.clientX - fr.left - 10 - off + 3; R.scroll.scrollLeft = (x / W) * total; syncViewport(); };
+    go(e);
+    const up = () => { window.removeEventListener('pointermove', go); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', go); window.addEventListener('pointerup', up);
+  });
+}
+function setTool(tl) { S.tool = tl; R.bl.style.display = 'none'; R.lanes.style.cursor = tl === 'blade' ? CUR.blade : ''; hideTip(); updateBar(); }
+function onHover(e) {
+  S.lastHover = e;
+  if (S.drag) return;
+  if (S.tool === 'blade') {
+    const s = snapT(timeAt(e.clientX), new Set(), e.shiftKey);
+    R.bl.style.display = 'block'; R.bl.style.left = s.t * S.pps + 'px'; R.bl.querySelector('span').textContent = M === 'b' ? ms(s.t) : tc(s.t);
+    R.lanes.style.cursor = CUR.blade; showTip(e, 'blade'); return;
+  }
+  const z = zoneAt(e);
+  if (!z) { R.lanes.style.cursor = ''; hideTip(); return; }
+  R.lanes.style.cursor = CUR[z.kind];
+  showTip(e, z.kind);
+}
+function onDown(e) {
+  if (e.button !== 0) return;
+  if (S.tool === 'blade') {
+    const el = e.target.closest('.clip'); if (!el) return;
+    const c = clipById(el.dataset.id); if (trk(c.t).lock) return flash('That track is locked');
+    const s = snapT(timeAt(e.clientX), new Set(), e.shiftKey);
+    pushHist(); if (!splitAt(c, s.t)) S.hist.pop(); renderAll(); return;
+  }
+  const z = zoneAt(e);
+  if (!z) { if (!e.shiftKey) { S.picked.clear(); renderRows(); status(); } return; }
+  if (z.kind === 'locked') { showTip(e, 'locked'); return; }
+  const c = z.kind === 'roll' ? z.b : z.c;
+  if (e.shiftKey && z.kind === 'move') { S.picked.has(c.id) ? S.picked.delete(c.id) : S.picked.add(c.id); }
+  else if (!S.picked.has(c.id)) S.picked = new Set([c.id]);
+  R.lanes.querySelectorAll('.clip').forEach((el) => el.classList.toggle('pick', S.picked.has(el.dataset.id)));
+  status();
+  e.preventDefault();
+  const base = (x) => x && { s:x.s, e:x.e, off:x.off, fi:x.fi, fo:x.fo };
+  const d = { z, x0:e.clientX, moved:false, b:base(z.c || z.b), a:base(z.a), bb:base(z.b), later:[] };
+  if (z.kind === 'trim-r' && S.ripple) d.later = siblings(z.c).filter((x) => x.s >= z.c.e - 0.01).map((x) => ({ x, s:x.s, e:x.e }));
+  if (z.c) { const nb = neighbours(z.c); d.lo = nb.prev ? nb.prev.e : 0; d.hi = nb.next ? nb.next.s : DUR; }
+  S.drag = d;
+  const mv = (ev) => onDrag(ev);
+  const up = (ev) => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); S.drag = null; showSnap(0, false); if (d.moved) { renderOverview(); } R.lanes.style.cursor = ''; hideTip(); onHover(ev); };
+  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+}
+function onDrag(e) {
+  const d = S.drag, z = d.z, dx = e.clientX - d.x0;
+  if (!d.moved && Math.abs(dx) < 3) return;
+  if (!d.moved) { d.moved = true; pushHist(); if (z.kind === 'move') R.lanes.style.cursor = 'grabbing'; }
+  const dt = dx / S.pps, noSnap = e.shiftKey;
+  let snapAt = null, live = '';
+  const el = (c) => R.lanes.querySelector(`.clip[data-id="${c.id}"]`);
+  if (z.kind === 'move') {
+    const c = z.c, len = d.b.e - d.b.s, ex = new Set([c.id]);
+    let ns = d.b.s + dt;
+    const r1 = snapT(ns, ex, noSnap), r2 = snapT(ns + len, ex, noSnap);
+    const d1 = r1.hit ? Math.abs(r1.t - ns) : Infinity, d2 = r2.hit ? Math.abs(r2.t - (ns + len)) : Infinity;
+    if (d1 <= d2 && r1.hit) { ns = r1.t; snapAt = r1.t; } else if (r2.hit) { ns = r2.t - len; snapAt = r2.t; }
+    const ns2 = clamp(ns, d.lo, Math.max(d.lo, d.hi - len));
+    if (ns2 !== ns) snapAt = null;
+    c.s = ns2; c.e = ns2 + len;
+    layoutClip(c, el(c));
+    live = M === 'b' ? ms(c.s) : tc(c.s);
+  } else if (z.kind === 'trim-l') {
+    const c = z.c, ex = new Set([c.id]);
+    const r = snapT(d.b.s + dt, ex, noSnap);
+    const t = trk(c.t), srcMin = (t.kind === 'video' || isAudio(t)) ? d.b.s - d.b.off : -Infinity;
+    const ns = clamp(r.t, Math.max(d.lo, srcMin, 0), d.b.e - 0.2);
+    if (r.hit && ns === r.t) snapAt = ns;
+    c.s = ns; c.off = d.b.off + (ns - d.b.s); c.fi = Math.min(c.fi, (c.e - c.s) / 2);
+    layoutClip(c, el(c));
+    live = (ns - d.b.s >= 0 ? '+' : '−') + Math.abs(ns - d.b.s).toFixed(2) + ' s';
+  } else if (z.kind === 'trim-r') {
+    const c = z.c, ex = new Set([c.id, ...d.later.map((l) => l.x.id)]);
+    const r = snapT(d.b.e + dt, ex, noSnap);
+    const t = trk(c.t), srcMax = t.kind === 'video' ? d.b.s + (DUR - d.b.off) : DUR + 10;
+    const hi = S.ripple ? srcMax : Math.min(d.hi, srcMax);
+    const ne = clamp(r.t, d.b.s + 0.2, hi);
+    if (r.hit && ne === r.t) snapAt = ne;
+    c.e = ne; c.fo = Math.min(c.fo, (c.e - c.s) / 2);
+    layoutClip(c, el(c));
+    if (S.ripple) { const delta = ne - d.b.e; d.later.forEach((l) => { l.x.s = l.s + delta; l.x.e = l.e + delta; layoutClip(l.x, el(l.x)); }); }
+    live = (ne - d.b.e >= 0 ? '+' : '−') + Math.abs(ne - d.b.e).toFixed(2) + ' s';
+  } else if (z.kind === 'roll') {
+    const a = z.a, b = z.b, ex = new Set([a.id, b.id]);
+    const r = snapT(d.bb.s + dt, ex, noSnap);
+    const x = clamp(r.t, d.a.s + 0.2, d.bb.e - 0.2);
+    if (r.hit && x === r.t) snapAt = x;
+    a.e = x; b.s = x; b.off = d.bb.off + (x - d.bb.s);
+    layoutClip(a, el(a)); layoutClip(b, el(b));
+    live = M === 'b' ? ms(x) : tc(x);
+  } else if (z.kind === 'slip') {
+    const c = z.c; c.off = Math.max(0, d.b.off - dt); layoutClip(c, el(c));
+    live = 'source ' + (M === 'b' ? ms(c.off) : tc(c.off));
+  } else if (z.kind === 'fade') {
+    const c = z.c, len = c.e - c.s;
+    if (z.which === 'in') c.fi = clamp(d.b.fi + dt, 0, len / 2); else c.fo = clamp(d.b.fo - dt, 0, len / 2);
+    layoutClip(c, el(c));
+    live = (z.which === 'in' ? 'in ' : 'out ') + (z.which === 'in' ? c.fi : c.fo).toFixed(2) + ' s';
+  }
+  showSnap(snapAt ?? 0, snapAt != null);
+  showTip(e, z.kind, live);
+}
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('input[type=text], textarea')) return;
+  const k = e.key, ctrl = e.ctrlKey || e.metaKey;
+  if (k === 'Alt') { e.preventDefault(); if (S.lastHover && !S.drag) { const ev = S.lastHover; const z = zoneAt(ev, true); if (z && S.tool === 'select') { R.lanes.style.cursor = CUR[z.kind]; showTip(ev, z.kind); } } return; }
+  if (k === ' ') { e.preventDefault(); togglePlay(); }
+  else if (ctrl && (k === 'z' || k === 'Z')) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  else if (ctrl && (k === 'b' || k === 'B')) { e.preventDefault(); cutAllAtPh(); }
+  else if (ctrl) return;
+  else if (k === 'Z' && e.shiftKey) setZoom(S.fit);
+  else if (k === 'a' || k === 'A') setTool('select');
+  else if (k === 'b' || k === 'B') setTool('blade');
+  else if (k === 'Escape') { closeMenus(); setTool('select'); }
+  else if (k === 'n' || k === 'N') { S.snap = !S.snap; updateBar(); status(); }
+  else if (k === 's' || k === 'S') splitPicked();
+  else if (k === 'Delete' || k === 'Backspace') delPicked();
+  else if (k === 'i' || k === 'I') { S.inP = S.ph; if (S.outP != null && S.outP <= S.inP) S.outP = null; renderAll(); }
+  else if (k === 'o' || k === 'O') { S.outP = S.ph; if (S.inP != null && S.inP >= S.outP) S.inP = null; renderAll(); }
+  else if (k === 'm' || k === 'M') addMarker();
+  else if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); setPh(S.ph + (k === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / FPS)); follow(); }
+  else if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); jump(k === 'ArrowUp' ? -1 : 1); }
+  else if (k === 'Home') { setPh(0); follow(true); } else if (k === 'End') { setPh(DUR); follow(true); }
+  else if (k === '=' || k === '+') setZoom(S.pps * 1.5); else if (k === '-') setZoom(S.pps / 1.5);
+  else if (k === '?') shortcuts();
+});
+document.addEventListener('keyup', (e) => {
+  if (e.key === 'Alt' && S.lastHover && !S.drag && S.tool === 'select') { const z = zoneAt(S.lastHover, false); if (z) { R.lanes.style.cursor = CUR[z.kind]; showTip(S.lastHover, z.kind); } }
+});
+window.addEventListener('resize', () => { const wasFit = Math.abs(S.pps - S.fit) < 0.01; S.fit = fitPps(); if (wasFit) S.pps = S.fit; S.pps = Math.max(S.pps, S.fit); renderAll(); });
+
+/* ---------- page controls ---------- */
+$('#tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; $('#tabs').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); S.playing = false; init(b.dataset.m); });
+function setTheme(t) { document.documentElement.classList.toggle('light', t === 'light'); try { localStorage.setItem('tlmock.theme', t); } catch {} $('#theme').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.t === t)); if (D) renderAll(); }
+$('#theme').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setTheme(b.dataset.t); });
+setTheme(isLight() ? 'light' : 'dark');
+init('a');
+</script>
+</body>
+</html>

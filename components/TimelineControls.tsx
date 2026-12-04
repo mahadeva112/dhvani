@@ -16,6 +16,25 @@ const formatClock = (seconds: number, decimals = 1) => {
   return `${m}:${s}`;
 };
 
+/** Frames a second in Video edit's timecode (as its caption nudges and the DaVinci export's default). */
+export const TIMECODE_FPS = 25;
+
+/** 3725.4 -> "01:02:05:10", at TIMECODE_FPS. */
+export const formatTimecode = (seconds: number) => {
+  const t = Math.max(0, seconds || 0);
+  const whole = Math.floor(t);
+  const frames = Math.min(TIMECODE_FPS - 1, Math.floor((t - whole) * TIMECODE_FPS + 1e-6));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(Math.floor(whole / 3600))}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}:${pad(frames)}`;
+};
+
+/** A timecode ruler's steps, in seconds: whole frames up close, then seconds and minutes. */
+const TIMECODE_STEPS = [0.04, 0.08, 0.2, 0.4, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800];
+/** Timecode labels are long: fewer of them across the ruler. */
+const TIMECODE_MAX_TICKS = 7;
+/** Smaller ticks between two timecode labels, `step` apart: frames, or a round part of a second. */
+const timecodeMinor = (step: number) => (step <= 0.04 ? 0 : step === 0.08 ? 0.04 : step === 2 ? 0.5 : step === 15 || step === 30 ? 5 : step / 5);
+
 /** Decimals a ruler label needs to tell ticks `step` seconds apart. */
 export const tickDecimals = (step: number) => (step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3);
 
@@ -219,6 +238,8 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
     strip,
     glideTo: glide ? glideTo : undefined,
     zoomed: zoomSpan !== null && windowSeconds < fullSpan,
+    /** Seconds shown when zoomed all the way out. */
+    fullSpan,
     canZoomIn: windowSeconds > MIN_WINDOW_SECONDS + 1e-6,
     follow,
     setFollow,
@@ -265,7 +286,9 @@ export const TimelineRuler: React.FC<{
   onSeek: (time: number) => void;
   /** As in a DAW: taller, a tick under each time and smaller ticks between, times to the right of their tick. */
   marks?: boolean;
-}> = ({ zoom, onSeek, marks = false }) => {
+  /** With `marks`: labels in timecode (HH:MM:SS:FF), as Video edit's ruler, and frame ticks up close. */
+  timecode?: boolean;
+}> = ({ zoom, onSeek, marks = false, timecode = false }) => {
   const { windowStart, windowSeconds, ahead, rulerRef } = zoom;
   const scrubbing = useRef(false);
   const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
@@ -289,19 +312,23 @@ export const TimelineRuler: React.FC<{
     zoom.setFollow(true);
   };
 
-  const step = RULER_STEPS.find((s) => windowSeconds / s <= MAX_TICKS) ?? RULER_STEPS[RULER_STEPS.length - 1];
+  const tc = marks && timecode;
+  const step = tc
+    ? TIMECODE_STEPS.find((s) => windowSeconds / s <= TIMECODE_MAX_TICKS) ?? TIMECODE_STEPS[TIMECODE_STEPS.length - 1]
+    : RULER_STEPS.find((s) => windowSeconds / s <= MAX_TICKS) ?? RULER_STEPS[RULER_STEPS.length - 1];
   const decimals = tickDecimals(step);
-  const label = (t: number) => (decimals === 1 ? formatClock(t).replace(/\.0$/, '') : formatClock(t, decimals));
+  const label = (t: number) => (tc ? formatTimecode(t) : decimals === 1 ? formatClock(t).replace(/\.0$/, '') : formatClock(t, decimals));
   const ticks = ticksBetween(windowStart, windowStart + windowSeconds + ahead, step);
-  // Four smaller ticks between times.
-  const minor = marks
-    ? ticksBetween(windowStart, windowStart + windowSeconds + ahead, step / 5).filter((t) => Math.abs(t / step - Math.round(t / step)) > 1e-6)
+  // Smaller ticks between times: four of them, or (timecode) frames and round parts of a second.
+  const minorStep = tc ? timecodeMinor(step) : step / 5;
+  const minor = marks && minorStep > 0
+    ? ticksBetween(windowStart, windowStart + windowSeconds + ahead, minorStep).filter((t) => Math.abs(t / step - Math.round(t / step)) > 1e-6)
     : [];
 
   return (
     <div
       ref={rulerRef}
-      className={`relative ${marks ? 'h-full' : 'h-4'} font-mono text-[10px] text-slate-500 tabular-nums cursor-default select-none touch-none`}
+      className={`relative ${marks ? 'h-full' : 'h-4'} font-mono ${tc ? 'text-[11px]' : 'text-[10px]'} text-slate-500 tabular-nums cursor-default select-none touch-none`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endScrub}

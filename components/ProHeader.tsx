@@ -23,7 +23,7 @@ import { UpdateControl, openUpdates, updatesSupported, useUpdateState } from './
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize } from './AppSize';
 import { ALargeSmall, Columns2, Moon, Sun } from 'lucide-react';
 import { AppearanceWindow, appearanceSummary, openAppearance } from './Appearance';
-import { useThemeMode } from './themeMode';
+import { useChosenThemeMode } from './themeMode';
 import { CenteredPanel } from './CenteredPanel';
 import { STEP_HEADER_SLOT_ID } from './stepHeaderSlot';
 import { ToolsHub, type ToolsHubItem } from './ToolsHub';
@@ -337,7 +337,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               ? `${updateState.currentVersion} · up to date`
               : `Version ${updateState.currentVersion}`;
   const appSize = useAppSize();
-  const theme = useThemeMode();
+  const theme = useChosenThemeMode();
   const hubItems: ToolsHubItem[] = [
     onOpenPhoneticKeyboard && {
       id: 'keyboard',

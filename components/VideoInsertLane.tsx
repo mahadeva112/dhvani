@@ -851,16 +851,17 @@ export const useVideoInsertLanes = (
     return (
       <div
         key={ghost ? `ghost-${clip.id}` : clip.id}
-        className={`group absolute top-1 bottom-1 min-w-1 flex rounded overflow-visible pointer-events-auto ${
+        className={`group absolute top-1 bottom-1 min-w-1 flex rounded-[3px] overflow-visible pointer-events-auto ${
           ghost
             ? `border border-dashed ${ghost === 'ok' ? 'border-violet-300 bg-violet-500/25' : 'border-rose-400 bg-rose-500/20'} pointer-events-none`
-            : `border bg-violet-950 text-violet-100 ${isPicked ? 'border-amber-300 ring-1 ring-amber-300/70 z-10' : 'border-violet-400/60'} ${leaving ? 'opacity-40' : ''}`
+            : `border bg-violet-950 text-violet-100 ${isPicked ? 'border-amber-400 outline outline-2 -outline-offset-1 outline-amber-400 z-10' : 'border-violet-400/60'} ${leaving ? 'opacity-40' : ''}`
         }`}
         style={{ left: `${lane.pct(clip.start)}%`, width: `${lane.pct(end) - lane.pct(clip.start)}%` }}
       >
         {!ghost && (
           <>
-            <div className="absolute inset-0 rounded overflow-hidden pointer-events-none">
+            {/* The pictures under the name band (Resolve's look); the band itself is the button's label */}
+            <div className={`absolute inset-x-0 bottom-0 ${view === 'name' ? 'top-0' : 'top-[15px]'} rounded-b-[3px] overflow-hidden pointer-events-none`}>
               <VideoInsertFilmStrip file={clip.file} start={clip.start} end={end} from={from} lane={lane} view={view} />
               {clip.freeze && (
                 <span className="absolute inset-0" style={{ background: 'repeating-linear-gradient(90deg, rgba(56,189,248,.38) 0 2px, transparent 2px 6px)' }} />
@@ -889,7 +890,7 @@ export const useVideoInsertLanes = (
             <button
               type="button"
               title={`${clip.file.name}${from > 0 ? ` · from ${from.toFixed(2)} s` : ''}${speed !== 1 ? ` · ${Math.round(speed * 100)} %` : ''}${lock ? ' · on a locked track' : ' · Drag to move (Alt: slide between its neighbours), up or down to change track; the lower half slips; edges trim'}`}
-              className="relative flex-1 min-w-0 flex items-start gap-1.5 pl-2 pr-1 pt-[3px] text-[11px] text-left cursor-grab active:cursor-grabbing touch-none select-none hover:bg-white/10"
+              className="relative flex-1 min-w-0 flex items-start text-[11px] text-left cursor-grab active:cursor-grabbing touch-none select-none hover:bg-white/10"
               onClick={(e) => {
                 if (e.detail === 0) onSeek(clip.start);
               }}
@@ -900,7 +901,7 @@ export const useVideoInsertLanes = (
               }}
               {...pointerHandlers(clip, 'move', lane)}
             >
-              <span className={`relative min-w-0 inline-flex items-center gap-1.5 ${view === 'name' ? '' : 'rounded bg-black/60 px-1 py-px'}`}>
+              <span className={`relative min-w-0 flex-1 flex items-center gap-1.5 px-1.5 ${view === 'name' ? 'h-full' : 'h-[15px] rounded-t-[2px] bg-violet-800'}`}>
                 {linked && !clip.freeze && !clip.detached && <Link2 className="shrink-0 w-3 h-3 text-violet-300" aria-label="Linked to its sound" />}
                 {clip.detached && <Unlink2 className="shrink-0 w-3 h-3 text-slate-400" aria-label="Its sound is detached" />}
                 {clip.freeze ? <Snowflake className="shrink-0 w-3.5 h-3.5 text-sky-300" aria-label="Freeze frame" /> : <Film className="shrink-0 w-3.5 h-3.5" aria-hidden="true" />}

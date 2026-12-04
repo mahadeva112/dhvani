@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Moon, Sun } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton } from './ToolWindow';
-import { setThemeMode, useThemeMode, type ThemeMode } from './themeMode';
+import { setThemeMode, useChosenThemeMode, type ThemeMode } from './themeMode';
 
 /** Appearance: Dark (Graphite) or Light, picked from Tools and settings and kept for next time. */
 
@@ -48,7 +48,7 @@ const CHOICES: { mode: ThemeMode; label: string; icon: React.ComponentType<{ cla
 /** The Appearance window, opened from Tools and settings. */
 export const AppearanceWindow: React.FC = () => {
   const [open, setOpen] = useState(false);
-  const mode = useThemeMode();
+  const mode = useChosenThemeMode();
   useEffect(() => {
     const onOpen = () => setOpen(true);
     window.addEventListener(OPEN_APPEARANCE_EVENT, onOpen);
@@ -94,7 +94,7 @@ export const AppearanceWindow: React.FC = () => {
             );
           })}
         </div>
-        <p className="text-[12.5px] leading-relaxed text-slate-400">It changes at once and is kept for next time. Videos and the words drawn on them look the same in both.</p>
+        <p className="text-[12.5px] leading-relaxed text-slate-400">It changes at once and is kept for next time. Videos and the words drawn on them look the same in both. Edit timing and Video edit always stay dark.</p>
       </div>
     </ToolWindow>,
     document.body
