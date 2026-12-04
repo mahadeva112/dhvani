@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.64',
+    changes: [
+      'Simple mode: switch Simple | Pro in the header. Simple goes Upload, Setup, Script, Dubbing, Check, Download on the same projects as Pro. Before the dub you read the script: lines that may run long are marked, and Shorter offers a shorter wording you can use or undo. Dhvani opens in the mode you used last.',
+      'ElevenLabs can translate too: a card beside Translate shows the cost and your credits left before anything is sent, and Compare puts Dhvani\'s and ElevenLabs\' lines side by side so you take the better one, line by line or all at once.',
+    ],
+  },
+  {
     version: '1.5.63',
     changes: [
       'Video edit has an Effects Library on the left, as in DaVinci Resolve: Media, Captions, Titles, Texts, Text effects, Caption styles, Transitions and Looks. The Inspector on the right has tabs for whatever you pick, and with nothing picked it shows the MP4, the Mix and how all captions look.',
