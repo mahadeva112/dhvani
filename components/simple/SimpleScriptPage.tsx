@@ -7,6 +7,7 @@ import { ReviewVideoDock, type ReviewDockLine } from '../review/ReviewVideoDock'
 import type { ReviewVideo } from '../ReviewVideoPanel';
 import { PhoneticTextarea } from '../review/PhoneticTextarea';
 import { useLiveTime } from '../useLiveTime';
+import { scrollWithin } from '../scrollWithin';
 import type { SimplePlayer } from './SimpleMode';
 import type { SimpleSpeaker } from './SimpleVoicesCard';
 import { useFillHeight } from './useFillHeight';
@@ -120,7 +121,8 @@ export const SimpleScriptPage: React.FC<{
   }, [cues, now]);
   useEffect(() => {
     if (!isPlaying || !playingId || picked) return;
-    listRef.current?.querySelector(`[data-cue="${CSS.escape(playingId)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    // Inside the list only: scrollIntoView would move the whole page, the picture with it.
+    scrollWithin(listRef.current?.querySelector(`[data-cue="${CSS.escape(playingId)}"]`), 'nearest', true);
   }, [isPlaying, playingId, picked]);
 
   // Nothing is dubbed yet: what plays here is the original.

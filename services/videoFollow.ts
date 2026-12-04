@@ -6,6 +6,14 @@
  * so seeking for every 0.2 s of drift froze the picture again and again.
  * Only a real jump (the playhead moved, a clip started late) seeks, and then
  * a little ahead, by as long as the last seeks took to land.
+ *
+ * The rate is left alone while the picture is within a frame or so of the
+ * clock. Two clocks read in the same frame disagree by up to a frame of
+ * noise, and a picture whose rate was set from each reading changed rate
+ * almost every frame: each change makes the browser re-time its frames, so
+ * the picture shook. The drift is smoothed first, a correction starts only
+ * past START and runs until the picture is back on the clock, and a rate is
+ * held for a while before another is set.
  */
 
 /** The parts of a <video> element this reads and sets. */
@@ -21,20 +29,41 @@ export interface FollowState {
   seekLag: number;
   /** When the seek under way was asked for (performance.now()), or null. */
   seekAskedAt: number | null;
+  /** The picture's drift from the clock, smoothed, seconds (ahead positive); null until read. */
+  drift: number | null;
+  /** When `drift` was last read (performance.now()). */
+  driftAt: number;
+  /** A drift past START is being closed, until it is back under ON_CLOCK. */
+  catching: boolean;
+  /** When a catch-up rate was last set (performance.now()). */
+  rateAt: number;
 }
 
-export const createFollowState = (): FollowState => ({ seekLag: 0.15, seekAskedAt: null });
+export const createFollowState = (): FollowState => ({
+  seekLag: 0.15,
+  seekAskedAt: null,
+  drift: null,
+  driftAt: 0,
+  catching: false,
+  rateAt: Number.NEGATIVE_INFINITY,
+});
 
-/** Drift this small is left alone: the picture is on the clock. */
-export const ON_CLOCK = 0.015;
+/** Drift this small is the picture on the clock: a correction ends here. */
+export const ON_CLOCK = 0.012;
+/** A correction starts only past this drift (a little over a frame at 30 fps). */
+export const START = 0.04;
 /** Drift beyond this is a jump, put right with one seek. */
 export const JUMP = 0.5;
 /** Drift is closed over about this many seconds of playing. */
-const CATCH_UP = 0.8;
+const CATCH_UP = 1;
 /** The picture never runs more than this share faster or slower than the clock. */
-const MAX_NUDGE = 0.15;
-/** Rates are set in steps this fine, so a steady drift does not set one every frame. */
-const RATE_STEP = 0.005;
+const MAX_NUDGE = 0.08;
+/** Catch-up rates are set in steps of this share of the clock rate. */
+const RATE_STEP = 0.01;
+/** Readings are smoothed over about this long, seconds: a frame of noise moves the drift little. */
+const SMOOTH = 0.25;
+/** A catch-up rate is held at least this long, ms, before another is set. */
+const RATE_HOLD = 300;
 /** A paused picture is put on the exact frame. */
 const PAUSED_TOLERANCE = 1 / 60;
 
@@ -44,8 +73,15 @@ const PAUSED_TOLERANCE = 1 / 60;
  */
 export const catchUpRate = (drift: number, base: number): number => {
   if (Math.abs(drift) < ON_CLOCK) return base;
-  const stepped = Math.round((base - drift / CATCH_UP) / RATE_STEP) * RATE_STEP;
-  return Math.min(base * (1 + MAX_NUDGE), Math.max(base * (1 - MAX_NUDGE), stepped));
+  const share = Math.min(MAX_NUDGE, Math.max(-MAX_NUDGE, -drift / CATCH_UP / base));
+  // At least one step, so a drift past START is always being closed.
+  const steps = Math.sign(share) * Math.max(1, Math.round(Math.abs(share) / RATE_STEP));
+  return base * (1 + steps * RATE_STEP);
+};
+
+const forget = (state: FollowState) => {
+  state.drift = null;
+  state.catching = false;
 };
 
 /**
@@ -64,23 +100,37 @@ export const followClock = (
 ): 'wait' | 'seek' | 'rate' | 'still' => {
   if (v.readyState < 1 || v.seeking) return 'wait';
   if (!playing) {
+    forget(state);
     if (v.playbackRate !== base) v.playbackRate = base;
     if (Math.abs(v.currentTime - target) <= PAUSED_TOLERANCE) return 'still';
     state.seekAskedAt = now;
     v.currentTime = target;
     return 'seek';
   }
-  const drift = v.currentTime - target;
-  if (Math.abs(drift) > JUMP) {
+  const raw = v.currentTime - target;
+  if (Math.abs(raw) > JUMP) {
     // Seek ahead by as long as a seek takes, so it lands where the clock is by then.
     const lead = Math.min(0.6, state.seekLag) * base;
+    forget(state);
     state.seekAskedAt = now;
     if (v.playbackRate !== base) v.playbackRate = base;
     v.currentTime = Math.min(target + lead, duration);
     return 'seek';
   }
-  const rate = catchUpRate(drift, base);
-  if (Math.abs(v.playbackRate - rate) > 1e-4) v.playbackRate = rate;
+  const dt = state.drift === null ? 0 : Math.max(0, (now - state.driftAt) / 1000);
+  state.drift = state.drift === null ? raw : state.drift + (raw - state.drift) * (1 - Math.exp(-dt / SMOOTH));
+  state.driftAt = now;
+  const drift = state.drift;
+  if (!state.catching && Math.abs(drift) > START) state.catching = true;
+  else if (state.catching && Math.abs(drift) < ON_CLOCK) state.catching = false;
+  const rate = state.catching ? catchUpRate(drift, base) : base;
+  if (Math.abs(v.playbackRate - rate) > 1e-4) {
+    // Back to the clock rate at once; one catch-up rate to another only after a hold.
+    if (rate === base || now - state.rateAt >= RATE_HOLD) {
+      v.playbackRate = rate;
+      state.rateAt = rate === base ? Number.NEGATIVE_INFINITY : now;
+    }
+  }
   return 'rate';
 };
 

@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.68',
+    changes: [
+      'The video beside the script (Simple and Pro) plays smoothly again: it no longer shakes while it keeps in time with the sound.',
+    ],
+  },
+  {
     version: '1.5.67',
     changes: [
       'The Light theme is gone: Dhvani is Dark again everywhere, and Appearance has left Tools.',

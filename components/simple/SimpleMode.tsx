@@ -10,6 +10,7 @@ import type { ReviewDockLine } from '../review/ReviewVideoDock';
 import type { ReviewVideo } from '../ReviewVideoPanel';
 import { PhoneticTextarea } from '../review/PhoneticTextarea';
 import { useLiveTime } from '../useLiveTime';
+import { scrollWithin } from '../scrollWithin';
 import { SimpleSteps } from './simpleRun';
 import { SimpleTimeline } from './SimpleTimeline';
 import { SimpleVoicesCard, type SimpleSpeaker } from './SimpleVoicesCard';
@@ -606,7 +607,8 @@ const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => v
   // While playing, the line being heard stays in view.
   useEffect(() => {
     if (!isPlaying || !playingId || picked) return;
-    listRef.current?.querySelector(`[data-cue="${CSS.escape(playingId)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    // Inside the list only: scrollIntoView would move the whole page, the picture with it.
+    scrollWithin(listRef.current?.querySelector(`[data-cue="${CSS.escape(playingId)}"]`), 'nearest', true);
   }, [isPlaying, playingId, picked]);
 
   const pickedCue = picked ? cues.find((c) => String(c.id) === picked) ?? null : null;

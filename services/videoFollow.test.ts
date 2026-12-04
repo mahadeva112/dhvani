@@ -1,26 +1,75 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { catchUpRate, createFollowState, followClock, seekLanded, JUMP } from './videoFollow.ts';
+import { catchUpRate, createFollowState, followClock, seekLanded, JUMP, ON_CLOCK, START } from './videoFollow.ts';
 
 const fakeVideo = (currentTime: number, playbackRate = 1) => ({ currentTime, playbackRate, seeking: false, readyState: 4 });
 
 test('a playing picture a little off the clock is nudged, never seeked', () => {
-  const state = createFollowState();
   for (const drift of [0.05, 0.2, 0.4, -0.05, -0.2, -0.4]) {
     const v = fakeVideo(10 + drift);
-    assert.equal(followClock(v, 10, true, 1, state, 0), 'rate');
+    assert.equal(followClock(v, 10, true, 1, createFollowState(), 0), 'rate');
     assert.equal(v.currentTime, 10 + drift, `drift ${drift} must not seek`);
-    // Ahead runs slower, behind runs faster, never past 15%.
-    if (drift > 0) assert.ok(v.playbackRate < 1 && v.playbackRate >= 0.85);
-    else assert.ok(v.playbackRate > 1 && v.playbackRate <= 1.15);
+    // Ahead runs slower, behind runs faster, never past 8%.
+    if (drift > 0) assert.ok(v.playbackRate < 1 && v.playbackRate >= 0.92 - 1e-9, `drift ${drift}: ${v.playbackRate}`);
+    else assert.ok(v.playbackRate > 1 && v.playbackRate <= 1.08 + 1e-9, `drift ${drift}: ${v.playbackRate}`);
   }
 });
 
-test('on the clock it plays at the clock rate', () => {
-  const v = fakeVideo(10.01, 1.07);
+test('within a frame or so of the clock the rate is left alone', () => {
+  const v = fakeVideo(10 + START * 0.9, 1);
   followClock(v, 10, true, 1, createFollowState(), 0);
   assert.equal(v.playbackRate, 1);
-  assert.equal(catchUpRate(0.005, 1.5), 1.5);
+  assert.equal(catchUpRate(ON_CLOCK / 2, 1.5), 1.5);
+});
+
+test('a picture left at a catch-up rate goes back to the clock rate once on the clock', () => {
+  const v = fakeVideo(10.005, 1.07);
+  followClock(v, 10, true, 1, createFollowState(), 0);
+  assert.equal(v.playbackRate, 1);
+});
+
+test('noisy readings around the clock never change the rate', () => {
+  const state = createFollowState();
+  const v = fakeVideo(0);
+  let changes = 0;
+  let rate = v.playbackRate;
+  // 10 s at 60 frames a second, each reading off by up to ±30 ms of noise.
+  for (let i = 0; i < 600; i++) {
+    const now = i * (1000 / 60);
+    const t = now / 1000;
+    v.currentTime = t + 0.03 * Math.sin(i * 2.3) * Math.cos(i * 0.7);
+    followClock(v, t, true, 1, state, now);
+    if (v.playbackRate !== rate) {
+      changes++;
+      rate = v.playbackRate;
+    }
+  }
+  assert.equal(changes, 0);
+});
+
+test('a real drift is closed with few rate changes, then the clock rate again', () => {
+  const state = createFollowState();
+  const v = fakeVideo(0.3);
+  let changes = 0;
+  let rate = v.playbackRate;
+  let pos = 0.3;
+  const dt = 1 / 60;
+  for (let i = 0; i < 60 * 12; i++) {
+    const now = i * dt * 1000;
+    const t = i * dt;
+    pos += dt * v.playbackRate;
+    v.currentTime = pos;
+    followClock(v, t, true, 1, state, now);
+    if (v.playbackRate !== rate) {
+      changes++;
+      rate = v.playbackRate;
+    }
+  }
+  const left = pos - (60 * 12 - 1) * dt;
+  assert.ok(Math.abs(left) < START, `still ${left} off`);
+  assert.equal(v.playbackRate, 1);
+  // At most a few changes a second while catching up, not one a frame.
+  assert.ok(changes <= 20, `${changes} rate changes`);
 });
 
 test('a jump seeks once, ahead by how long seeks take', () => {
@@ -52,8 +101,9 @@ test('paused, the picture goes to the exact frame at the clock rate', () => {
   assert.equal(followClock(v, 10.055, false, 1, state, 0), 'still');
 });
 
-test('rates follow a faster clock and change in fine steps', () => {
+test('rates follow a faster clock in coarse steps of it', () => {
   const rate = catchUpRate(-0.1, 2);
-  assert.ok(rate > 2 && rate <= 2.3);
-  assert.ok(Math.abs(rate / 0.005 - Math.round(rate / 0.005)) < 1e-6);
+  assert.ok(rate > 2 && rate <= 2 * 1.08 + 1e-9);
+  const share = rate / 2 - 1;
+  assert.ok(Math.abs(share / 0.01 - Math.round(share / 0.01)) < 1e-6);
 });
