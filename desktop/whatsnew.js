@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.71',
+    changes: [
+      'Video edit: captions and texts over the picture stay sharp, also when you zoom into the picture (they were blurry next to the video).',
+    ],
+  },
+  {
     version: '1.5.70',
     changes: [
       'Video edit captions: the font list now puts first the fonts that can write Hindi, Bengali and the other Indian scripts, and tells you when a font has no letters for your captions (that is why Arial or Georgia changed nothing).',

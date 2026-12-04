@@ -50,6 +50,26 @@ const fitted = (boxW: number, boxH: number, aspect: number) => {
 };
 
 /**
+ * Canvas pixels per CSS pixel for the captions: the screen's own, times the
+ * Program's zoom (the picture is scaled up as a whole, and a canvas drawn at
+ * 1× would be stretched soft while the video keeps its detail), and never
+ * below 2 so words are drawn finer than the screen and come out smooth.
+ * Kept under 8192 px a side and 40 million pixels.
+ */
+export const canvasRatio = (w: number, h: number, zoom = 1): number => {
+  const screen = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+  const want = Math.max(2, screen * Math.max(1, zoom));
+  if (!(w > 0 && h > 0)) return want;
+  return Math.min(want, 8192 / w, 8192 / h, Math.sqrt(40e6 / (w * h)));
+};
+
+/** A length in CSS px rounded to whole screen pixels, so the canvas sits on the pixel grid. */
+const onPixels = (v: number) => {
+  const screen = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+  return Math.round(v * screen) / screen;
+};
+
+/**
  * The captions drawn over the picture. It draws again only when the caption
  * or the word being said changes, or the style or the size does, so playing
  * costs nothing between words.
@@ -241,16 +261,16 @@ export const CaptionOverlay: React.FC<{
   };
   drawRef.current = draw;
 
-  // Size, style or captions changed: the canvas is set again and drawn now.
+  // Size, zoom, style or captions changed: the canvas is set again and drawn now.
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ratio = window.devicePixelRatio || 1;
+    const ratio = canvasRatio(pic.w, pic.h, zoom);
     canvas.width = Math.max(1, Math.round(pic.w * ratio));
     canvas.height = Math.max(1, Math.round(pic.h * ratio));
     draw(time.current, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pic.w, pic.h, style, captions, words, fontsReady, texts, selectedTextId, clock.isPlaying, cutReady, person?.on, person?.showCut, person?.frame, person?.videoSize]);
+  }, [pic.w, pic.h, zoom, style, captions, words, fontsReady, texts, selectedTextId, clock.isPlaying, cutReady, person?.on, person?.showCut, person?.frame, person?.videoSize]);
 
   useLiveFrame(clock.currentTime, clock.isPlaying, clock.getLiveTime, (t) => {
     time.current = t;
@@ -259,7 +279,7 @@ export const CaptionOverlay: React.FC<{
 
   return (
     <div ref={boxRef} className="pointer-events-none absolute inset-0">
-      <canvas ref={canvasRef} className="absolute" style={{ left: pic.x, top: pic.y, width: pic.w, height: pic.h }} />
+      <canvas ref={canvasRef} className="absolute" style={{ left: onPixels(pic.x), top: onPixels(pic.y), width: pic.w, height: pic.h }} />
       {guides && (
         <div aria-hidden="true" className="absolute" style={{ left: pic.x, top: pic.y, width: pic.w, height: pic.h }}>
           <span className="absolute inset-[5%] rounded-sm border border-dashed border-amber-300/55" />
