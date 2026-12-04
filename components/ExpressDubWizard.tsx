@@ -205,6 +205,7 @@ import { SimpleMode } from './simple/SimpleMode';
 import { SimpleVideoExport } from './simple/SimpleVideoExport';
 import type { UiMode } from './simple/simpleRun';
 import { lockLines, moveLine, releaseLines } from '../services/syncAgainGuard';
+import { trimLineTo, trimmedKeys } from '../services/lineTrim';
 import { captionsFromSrt, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
 import { normalizeFrame } from '../services/videoFrame';
@@ -623,6 +624,8 @@ interface ExpressDubWizardProps {
   /** Of those, the lines whose words are all that changed: retaken in the new words where they are. */
   syncPendingWords?: string[];
   onApplySyncLine?: (unit: SyncUnitReport, text: string) => void;
+  /** Simple Mode's Regenerate for a trimmed line: voices it again and fits the take to its trim box. */
+  onRegenerateTrim?: (unit: SyncUnitReport, text?: string) => Promise<void>;
   /** Asks for a new take of each of these synced lines. */
   onRetakeSyncLines?: (units: SyncUnitReport[], takes: number) => void;
   /** Uses, or turns down, the take Sync offered for a line that ran long. */
@@ -819,6 +822,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   syncPendingLines = [],
   syncPendingWords = [],
   onApplySyncLine,
+  onRegenerateTrim,
   onRetakeSyncLines,
   onUseOfferedTake,
   onKeepOfferedTake,
@@ -3447,6 +3451,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               }
             : undefined
         }
+        onTrimLine={
+          bank && onSyncEditsChange
+            ? (key, box) => {
+                const next = trimLineTo(job?.syncEdits, key, box, bank);
+                const number = segments.findIndex((seg) => String(seg.id) === key) + 1;
+                if (next) onSyncEditsChange(next, `Trim line ${number}`);
+              }
+            : undefined
+        }
+        trimmedKeys={new Set(trimmedKeys(job?.syncEdits))}
+        onRegenerateTrim={onRegenerateTrim}
         onOpenPro={() => {
           onUiModeChange?.('pro');
           if (hasSyncReport) setStepOverride(3);

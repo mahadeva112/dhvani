@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { useLiveTime } from '../useLiveTime';
+import { trimRange } from '../../services/lineTrim';
 
 /**
  * Simple Mode's timeline: the original's lines on top, the dub's below, one
@@ -8,12 +9,14 @@ import { useLiveTime } from '../useLiveTime';
  * down. The picked line lights in both lanes; a dub line that runs past its
  * room shows amber with the overhang hatched. Click a block to hear it from
  * there and open it in the list; drag a dub block sideways to move the line
- * (it stops at its neighbours, never overlapping them); − / + zoom.
+ * (it stops at its neighbours, never overlapping them), or drag either edge
+ * to trim it to a new length: it is stretched to fit at once and marked for
+ * Regenerate, as on ElevenLabs; − / + zoom.
  */
 export const SimpleTimeline: React.FC<{
   duration: number;
   cues: { id: string; start: number; end: number }[];
-  dubs: { key: string; cueIds: string[]; start: number; end: number; roomEnd: number; long: boolean }[];
+  dubs: { key: string; cueIds: string[]; start: number; end: number; roomEnd: number; long: boolean; trimmed?: boolean }[];
   pickedCueId: string | null;
   pickedKey: string | null;
   currentTime: number;
@@ -25,14 +28,16 @@ export const SimpleTimeline: React.FC<{
   onPick: (cueId: string) => void;
   /** A dub line dragged sideways by `delta` seconds. Without it the dub blocks only pick. */
   onMoveDub?: (key: string, delta: number) => void;
-}> = ({ duration, cues, dubs, pickedCueId, pickedKey, currentTime, isPlaying, getLiveTime, sourceLanguage, targetLanguage, onSeek, onPick, onMoveDub }) => {
+  /** A dub line's edge dragged: the box its words should fill now. Without it the edges don't trim. */
+  onTrimDub?: (key: string, box: { start: number; end: number }) => void;
+}> = ({ duration, cues, dubs, pickedCueId, pickedKey, currentTime, isPlaying, getLiveTime, sourceLanguage, targetLanguage, onSeek, onPick, onMoveDub, onTrimDub }) => {
   const total = Math.max(duration, cues.length ? cues[cues.length - 1].end : 0, dubs.length ? Math.max(...dubs.map((d) => d.end)) : 0, 1);
   const [zoom, setZoom] = useState(1);
   const scrollRef = useRef<HTMLDivElement>(null);
   const now = useLiveTime(currentTime, isPlaying, getLiveTime, 0.04);
   const pct = (t: number) => `${((Math.min(total, Math.max(0, t)) / total) * 100).toFixed(4)}%`;
-  /** The dub line being dragged, and how far it has moved so far (seconds). */
-  const [drag, setDrag] = useState<{ key: string; delta: number } | null>(null);
+  /** The dub line being dragged (moved or trimmed), and where it is drawn meanwhile (seconds). */
+  const [drag, setDrag] = useState<{ key: string; start: number; end: number } | null>(null);
   /** A drag just ended: the click that follows it does not pick the line. */
   const dragged = useRef(false);
   const pickedCues = useMemo(() => new Set(dubs.find((d) => d.key === pickedKey)?.cueIds ?? (pickedCueId ? [pickedCueId] : [])), [dubs, pickedKey, pickedCueId]);
@@ -71,22 +76,43 @@ export const SimpleTimeline: React.FC<{
     return { min: Math.min(0, prevEnd - d.start), max: Math.max(0, nextStart - d.end) };
   };
 
+  /** Pointer within this many px of a dub block's edge trims it instead of moving it. */
+  const EDGE_PX = 7;
+
   const startDrag = (e: React.PointerEvent<HTMLButtonElement>, key: string) => {
     dragged.current = false;
-    if (!onMoveDub || e.button !== 0) return;
+    if (e.button !== 0) return;
     const lane = e.currentTarget.parentElement?.getBoundingClientRect();
+    const block = e.currentTarget.getBoundingClientRect();
     if (!lane || lane.width <= 0) return;
+    // An edge trims (when the block is wide enough to tell its edges from its middle); the middle moves.
+    const edge =
+      onTrimDub && block.width > EDGE_PX * 3 ? (e.clientX - block.left <= EDGE_PX ? 'start' : block.right - e.clientX <= EDGE_PX ? 'end' : null) : null;
+    if (!edge && !onMoveDub) return;
+    const d = dubs.find((x) => x.key === key)!;
     const x0 = e.clientX;
     const { min, max } = room(key);
+    const { min: shortest, max: longest } = trimRange(d.end - d.start);
     const target = e.currentTarget;
     target.setPointerCapture(e.pointerId);
     let moved = false;
-    let delta = 0;
+    let box = { start: d.start, end: d.end };
     const onMove = (ev: PointerEvent) => {
       if (!moved && Math.abs(ev.clientX - x0) < 3) return;
       moved = true;
-      delta = Math.min(max, Math.max(min, ((ev.clientX - x0) / lane.width) * total));
-      setDrag({ key, delta });
+      const dt = ((ev.clientX - x0) / lane.width) * total;
+      if (edge === 'start') {
+        // Never past the line before it, nor shorter or longer than the speed limits allow.
+        const lo = Math.max(d.start + min, d.end - longest);
+        box = { start: Math.min(d.end - shortest, Math.max(lo, d.start + dt)), end: d.end };
+      } else if (edge === 'end') {
+        const hi = Math.min(d.end + max, d.start + longest);
+        box = { start: d.start, end: Math.max(d.start + shortest, Math.min(hi, d.end + dt)) };
+      } else {
+        const delta = Math.min(max, Math.max(min, dt));
+        box = { start: d.start + delta, end: d.end + delta };
+      }
+      setDrag({ key, ...box });
     };
     const onUp = () => {
       target.removeEventListener('pointermove', onMove);
@@ -95,7 +121,9 @@ export const SimpleTimeline: React.FC<{
       setDrag(null);
       if (!moved) return;
       dragged.current = true;
-      if (Math.abs(delta) >= 0.01) onMoveDub(key, delta);
+      if (edge) {
+        if (Math.abs(box.start - d.start) >= 0.01 || Math.abs(box.end - d.end) >= 0.01) onTrimDub?.(key, box);
+      } else if (Math.abs(box.start - d.start) >= 0.01) onMoveDub?.(key, box.start - d.start);
     };
     target.addEventListener('pointermove', onMove);
     target.addEventListener('pointerup', onUp);
@@ -172,8 +200,10 @@ export const SimpleTimeline: React.FC<{
           <div className="relative h-10" onClick={seekAt}>
             {dubs.map((d) => {
               const on = d.key === pickedKey;
-              const shift = drag?.key === d.key ? drag.delta : 0;
-              const over = d.long ? Math.max(0, d.end - d.roomEnd - shift) : 0;
+              const at = drag?.key === d.key ? drag : null;
+              const start = at?.start ?? d.start;
+              const end = at?.end ?? d.end;
+              const over = d.long ? Math.max(0, end - d.roomEnd) : 0;
               return (
                 <button
                   key={d.key}
@@ -189,17 +219,35 @@ export const SimpleTimeline: React.FC<{
                     onPick(d.cueIds[0]);
                   }}
                   aria-label={`Dub line at ${label(d.start)}${d.long ? ', runs long' : ''}`}
-                  title={onMoveDub ? 'Click to hear it · drag sideways to move it' : undefined}
-                  className={`absolute top-2 bottom-2 rounded-full overflow-hidden touch-none ${onMoveDub ? (shift !== 0 ? 'cursor-grabbing z-10 shadow-lg' : 'cursor-grab') : 'cursor-default'} ${
+                  title={
+                    d.trimmed
+                      ? 'New length: Regenerate voices it again to fit · drag an edge to trim · drag the middle to move'
+                      : onMoveDub || onTrimDub
+                        ? `Click to hear it${onMoveDub ? ' · drag sideways to move it' : ''}${onTrimDub ? ' · drag an edge to trim it to a new length' : ''}`
+                        : undefined
+                  }
+                  className={`group/dub absolute top-2 bottom-2 rounded-full overflow-hidden touch-none ${onMoveDub ? (at ? 'cursor-grabbing z-10 shadow-lg' : 'cursor-grab') : 'cursor-default'} ${
+                    d.trimmed ? 'outline-dashed outline-[1.5px] outline-offset-2 outline-sky-400' : ''
+                  } ${
                     d.long ? 'bg-amber-500/25 ring-1 ring-amber-500/80' : 'bg-violet-500/30 ring-1 ring-violet-400/70 hover:bg-violet-500/40'
                   } ${on ? '!ring-[1.5px] !ring-white' : ''}`}
-                  style={{ left: pct(d.start + shift), width: `max(4px, calc(${pct(d.end - d.start)}))` }}
+                  style={{ left: pct(start), width: `max(4px, calc(${pct(end - start)}))` }}
                 >
+                  {onTrimDub && (
+                    <>
+                      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[7px] cursor-ew-resize flex items-center justify-center opacity-0 group-hover/dub:opacity-100">
+                        <span className="w-[2px] h-3 rounded-full bg-white/70" />
+                      </span>
+                      <span aria-hidden="true" className="absolute inset-y-0 right-0 w-[7px] cursor-ew-resize flex items-center justify-center opacity-0 group-hover/dub:opacity-100">
+                        <span className="w-[2px] h-3 rounded-full bg-white/70" />
+                      </span>
+                    </>
+                  )}
                   {over > 0 && (
                     <span
                       className="absolute inset-y-0 right-0"
                       style={{
-                        width: `${Math.min(100, (over / Math.max(0.01, d.end - d.start)) * 100)}%`,
+                        width: `${Math.min(100, (over / Math.max(0.01, end - start)) * 100)}%`,
                         background: 'repeating-linear-gradient(135deg, rgba(245,158,11,.55) 0 3px, transparent 3px 6px)',
                       }}
                     />

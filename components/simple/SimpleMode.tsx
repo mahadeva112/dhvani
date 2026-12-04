@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Captions, Check, Download, Film, Loader2, Lock, Mic, Pause, Play, RotateCcw, Unlock, Volume2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Captions, Check, Download, Film, Loader2, Lock, Mic, Pause, Play, RefreshCw, RotateCcw, Unlock, Volume2, X } from 'lucide-react';
 import type { AudioSegment, BatchJob, TrackSwitchOptions } from '../../types';
 import type { SyncProgress, SyncUnitReport } from '../../services/syncService';
 import type { RetranslateProgress } from '../../services/subtitleService';
@@ -105,6 +105,12 @@ export interface SimpleModeProps {
   onToggleLock?: (key: string) => void;
   /** Moves a dub line by `delta` seconds on the timeline (dragged sideways); nothing is voiced again. */
   onMoveLine?: (key: string, delta: number) => void;
+  /** Trims a dub line to a new box (its edge dragged): stretched at once, marked for Regenerate. */
+  onTrimLine?: (key: string, box: { start: number; end: number }) => void;
+  /** The lines trimmed and not voiced again yet. */
+  trimmedKeys?: Set<string>;
+  /** Voices a trimmed line again and fits the new take to its box (ElevenLabs' Regenerate). */
+  onRegenerateTrim?: (unit: SyncUnitReport, text?: string) => Promise<void>;
   onOpenPro: () => void;
   // Download
   onDownloadWav: () => void;
@@ -548,6 +554,8 @@ const DubbingPage: React.FC<SimpleModeProps & { job: BatchJob; run: SimpleRun | 
 
 /* ------------------------------------------------------------------ Check */
 
+const EMPTY_KEYS = new Set<string>();
+
 const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => void }> = ({
   job,
   segments,
@@ -560,6 +568,9 @@ const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => v
   lockedKeys,
   onToggleLock,
   onMoveLine,
+  onTrimLine,
+  trimmedKeys,
+  onRegenerateTrim,
   onOpenPro,
   onDownload,
 }) => {
@@ -616,8 +627,39 @@ const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => v
     if (cue && seek) onSeek(cue.startTime);
   };
 
+  const trimmed = trimmedKeys ?? EMPTY_KEYS;
+  /** Regenerate all: how far it has got. */
+  const [regenAll, setRegenAll] = useState<{ done: number; total: number } | null>(null);
+  const regenerateAll = async () => {
+    if (!onRegenerateTrim || regenAll) return;
+    commit();
+    const todo = units.filter((u) => trimmed.has(u.key) && !lockedKeys.has(u.key));
+    setRegenAll({ done: 0, total: todo.length });
+    try {
+      for (let i = 0; i < todo.length; i++) {
+        await onRegenerateTrim(todo[i]);
+        setRegenAll({ done: i + 1, total: todo.length });
+      }
+    } finally {
+      setRegenAll(null);
+    }
+  };
+
   const redo = () => {
-    if (!pickedUnit || !onRedoLine) return;
+    if (!pickedUnit) return;
+    // A trimmed line is voiced again to fit its new length.
+    if (onRegenerateTrim && trimmed.has(pickedUnit.key)) {
+      const ids = pickedUnit.cueIds.map(String);
+      const text = segments
+        .filter((s) => ids.includes(String(s.id)))
+        .map((s) => (String(s.id) === picked && draft !== null ? draft.replace(/\s*\n\s*/g, ' ').trim() : targetOf(s).trim()))
+        .filter(Boolean)
+        .join(' ');
+      commit();
+      void onRegenerateTrim(pickedUnit, text || undefined);
+      return;
+    }
+    if (!onRedoLine) return;
     const ids = pickedUnit.cueIds.map(String);
     const text = segments
       .filter((s) => ids.includes(String(s.id)))
@@ -668,6 +710,18 @@ const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => v
             </button>
           ))}
         </div>
+        {onRegenerateTrim && (trimmed.size > 0 || regenAll) && (
+          <button
+            type="button"
+            onClick={regenerateAll}
+            disabled={Boolean(regenAll) || Boolean(busyLineKey)}
+            title="Voice every trimmed line again, each fitted to its new length"
+            className="ml-1 h-8 px-3 rounded-lg border border-sky-500/50 bg-sky-500/10 text-sky-200 text-[12.5px] font-medium flex items-center gap-1.5 disabled:opacity-60 cursor-default"
+          >
+            {regenAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+            {regenAll ? `Regenerating ${Math.min(regenAll.done + 1, regenAll.total)} of ${regenAll.total}` : `Regenerate all · ${trimmed.size}`}
+          </button>
+        )}
         <span className="ml-auto" />
         <button type="button" onClick={onOpenPro} className="h-8 px-3 rounded-lg text-[12.5px] text-slate-400 hover:text-slate-100 cursor-default">
           Open in Pro
@@ -730,6 +784,7 @@ const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => v
                 <div className="text-[11px] font-mono text-slate-500 flex items-center gap-2">
                   {clockLabel(seg.startTime)} – {clockLabel(seg.endTime)}
                   {flagged && <span className="font-sans text-amber-300">· a little fast</span>}
+                  {unit && trimmed.has(unit.key) && <span className="font-sans text-sky-300">· new length, regenerate</span>}
                   {locked && <Lock className="w-3 h-3 text-slate-400" aria-label="Locked" />}
                 </div>
                 {on ? (
@@ -767,18 +822,30 @@ const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => v
                         {locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
                       </button>
                     )}
-                    {onRedoLine && (
-                      <button
-                        type="button"
-                        onClick={redo}
-                        disabled={busy || locked}
-                        title={locked ? 'Unlock the line to voice it again' : 'Redo line: voice this line again, in its words as written now. Nothing else moves.'}
-                        aria-label="Redo line"
-                        className="w-8 h-8 rounded-lg border border-edge text-slate-300 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center cursor-default"
-                      >
-                        {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
-                      </button>
-                    )}
+                    {(onRedoLine || (onRegenerateTrim && trimmed.has(unit.key))) &&
+                      (onRegenerateTrim && trimmed.has(unit.key) ? (
+                        <button
+                          type="button"
+                          onClick={redo}
+                          disabled={busy || locked || Boolean(regenAll)}
+                          title={locked ? 'Unlock the line to voice it again' : 'Regenerate: voice this line again, fitted to the length you trimmed it to. Words as written now.'}
+                          className="h-8 px-2.5 rounded-lg border border-sky-500/50 bg-sky-500/10 text-sky-200 text-[12px] font-medium disabled:opacity-40 flex items-center gap-1.5 cursor-default"
+                        >
+                          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                          Regenerate
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={redo}
+                          disabled={busy || locked}
+                          title={locked ? 'Unlock the line to voice it again' : 'Redo line: voice this line again, in its words as written now. Nothing else moves.'}
+                          aria-label="Redo line"
+                          className="w-8 h-8 rounded-lg border border-edge text-slate-300 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center cursor-default"
+                        >
+                          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                        </button>
+                      ))}
                   </div>
                 )}
               </div>
@@ -792,7 +859,7 @@ const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => v
         cues={cues.map((c) => ({ id: String(c.id), start: c.startTime, end: c.endTime }))}
         dubs={units
           .filter((u) => u.placedStart !== null && u.placedEnd !== null)
-          .map((u) => ({ key: u.key, cueIds: u.cueIds.map(String), start: u.placedStart!, end: u.placedEnd!, roomEnd: u.srcEnd, long: lookKeys.has(u.key) }))}
+          .map((u) => ({ key: u.key, cueIds: u.cueIds.map(String), start: u.placedStart!, end: u.placedEnd!, roomEnd: u.srcEnd, long: lookKeys.has(u.key), trimmed: trimmed.has(u.key) }))}
         pickedCueId={picked}
         pickedKey={pickedUnit?.key ?? null}
         currentTime={currentTime}
@@ -803,6 +870,7 @@ const CheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDownload: () => v
         onSeek={onSeek}
         onPick={(id) => pick(id, false)}
         onMoveDub={onMoveLine}
+        onTrimDub={onTrimLine}
       />
     </div>
   );

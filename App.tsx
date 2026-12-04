@@ -263,6 +263,7 @@ import {
 } from './services/projectHistory';
 import { audioParts, hasEdits, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine } from './services/syncEditService';
 import { isTrackLane } from './services/syncEditModel';
+import { fitTakeToTrim, trimDirection } from './services/lineTrim';
 import { alignTakeWords, carryCopyAudio, carryTakes, fitTakeToParts, knownWords, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
 import { readRetakePlacement } from './services/retakePlacement';
 import { dotsToPauses, normalizePauses, stripPauses } from './server/lib/linePauses.js';
@@ -4015,6 +4016,42 @@ export default function App() {
   };
 
   /**
+   * Simple Mode's Regenerate for a trimmed line (ElevenLabs-like): voices the
+   * line again, read a bit faster or slower toward its trim box, puts the take
+   * in, then stretches it to fill the box exactly (lineTrim). Words as written
+   * now; nothing else moves. A take that doesn't go in leaves the box marked.
+   */
+  const handleRegenerateTrim = async (unit: SyncUnitReport, text?: string) => {
+    const job = activeJob;
+    const box = job?.syncEdits?.[unit.key]?.trim;
+    if (!job || !box) return;
+    const before = job.syncTakes?.[unit.key]?.active ?? null;
+    const spoken = Math.max(0.01, (unit.placedEnd ?? 0) - (unit.placedStart ?? 0));
+    const words = text?.trim() && text.trim() !== unit.text ? dotsToPauses(text.trim()) : undefined;
+    await handleVoiceSyncTakes(unit, { direction: trimDirection(spoken, box), text: words, count: 1 }, { use: true });
+    // The take goes in through the queue: wait (up to 3 s) until the project has it.
+    const now = await new Promise<BatchJob | null>((resolve) => {
+      const t0 = Date.now();
+      const look = () => {
+        const fresh = queueRef.current.find((j) => j.id === job.id);
+        if (fresh && (fresh.syncTakes?.[unit.key]?.active ?? null) !== before) return resolve(fresh);
+        if (Date.now() - t0 > 3000) return resolve(null);
+        window.setTimeout(look, 40);
+      };
+      look();
+    });
+    if (!now?.syncBank || !now.syncBaseReport) return;
+    const edits = fitTakeToTrim(now.syncEdits, unit.key, now.syncBank, box);
+    if (!edits) return;
+    updateJob(now.id, { syncEdits: edits, syncReport: measureEdits(now.syncBaseReport, now.syncBank, edits) }, { label: 'Regenerate: new take fitted to its length' });
+    scheduleSyncEditRender(
+      now.id,
+      { bank: now.syncBank, bankBlob: now.syncBankBlob, baseReport: now.syncBaseReport, edits, sourceDuration: sourceDurationOf(now), source: now.audioBuffer },
+      0
+    );
+  };
+
+  /**
    * Asks for a new take of synced lines: the next Sync voices each again with
    * its own seed, `takes` times, and keeps the take that fits best. A line
    * locked in Edit timing keeps its take and is skipped.
@@ -6055,6 +6092,7 @@ export default function App() {
           syncPendingLines={activeJob?.syncPendingLines || []}
           syncPendingWords={activeJob?.syncPendingWords || []}
           onApplySyncLine={handleApplySyncLine}
+          onRegenerateTrim={handleRegenerateTrim}
           onRetakeSyncLines={handleRetakeSyncLines}
           onUseOfferedTake={handleUseOfferedTake}
           onKeepOfferedTake={handleKeepOfferedTake}
