@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.65',
+    changes: [
+      'The same app as 1.5.64 (Simple mode and ElevenLabs translation), sent again so every copy is offered the update.',
+    ],
+  },
+  {
     version: '1.5.64',
     changes: [
       'Simple mode: switch Simple | Pro in the header. Simple goes Upload, Setup, Script, Dubbing, Check, Download on the same projects as Pro. Before the dub you read the script: lines that may run long are marked, and Shorter offers a shorter wording you can use or undo. Dhvani opens in the mode you used last.',
