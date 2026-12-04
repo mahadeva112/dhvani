@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.66',
+    changes: [
+      'A Light theme beside Dark: Tools → Appearance. Edit timing and Video edit stay dark while open.',
+      'Simple mode\'s Check page: the video is bigger, beside the lines. Drag a dub line on the timeline to move it, or drag its edge to give it a new length; Regenerate (or Regenerate all) voices it again to fit that length. The words never change.',
+      'Video edit\'s timeline looks and works more like DaVinci Resolve: track badges, timecode in the ruler, clip names, the playhead flag in the ruler, and audio lanes that line up with it.',
+    ],
+  },
+  {
     version: '1.5.65',
     changes: [
       'The same app as 1.5.64 (Simple mode and ElevenLabs translation), sent again so every copy is offered the update.',
