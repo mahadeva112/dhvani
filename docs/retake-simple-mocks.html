@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Retake — simple mocks</title>
+<script src="https://cdn.tailwindcss.com/3.4.10"></script>
+<style>
+  html, body { overflow-x: clip; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", "Noto Sans Devanagari", sans-serif; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; }
+  .note { font-size:13px; color:#94a3b8; line-height:1.65; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .key { font-family: ui-monospace, Consolas, monospace; font-size:11px; border:1px solid #2f3440; border-bottom-width:2px; border-radius:5px; padding:0 5px; color:#cbd5e1; background:#15171c; }
+  .win { background:#101217; border:1px solid #2c303a; border-radius:12px; box-shadow:0 24px 60px rgba(0,0,0,.6); }
+  .bar { height:36px; display:flex; align-items:center; gap:6px; padding:0 8px 0 12px; border-bottom:1px solid #22262f; font-size:13px; font-weight:600; color:#f1f5f9; }
+  .ib { width:28px; height:28px; border-radius:7px; display:inline-flex; align-items:center; justify-content:center; color:#94a3b8; cursor:default; position:relative; font-size:13px; }
+  .ib:hover { background:#1f232c; color:#fff; }
+  [data-tip] { position:relative; }
+  [data-tip]:hover::after { content:attr(data-tip); position:absolute; top:calc(100% + 4px); right:0; width:max-content; max-width:280px; white-space:normal; font-size:11px; font-weight:500; line-height:1.45; color:#e2e8f0; background:#1d2028; border:1px solid #2f3440; border-radius:6px; padding:4px 8px; z-index:60; text-transform:none; letter-spacing:0; text-align:left; }
+  [data-tip].tipl:hover::after { right:auto; left:0; }
+  .word { border-radius:4px; padding:0 2px; cursor:default; }
+  .word:hover { background:#1e293b; }
+  .word.on { background:rgba(99,102,241,.25); box-shadow:0 0 0 1px rgba(129,140,248,.6); color:#e0e7ff; }
+  .btn { height:32px; padding:0 14px; border-radius:9px; font-size:12.5px; font-weight:600; display:inline-flex; align-items:center; gap:6px; cursor:default; white-space:nowrap; }
+  .primary { background:#4f46e5; color:#fff; } .primary:hover { background:#6366f1; }
+  .primary.dis { background:#1e2028; color:#64748b; }
+  .ghost { border:1px solid #2f3440; color:#e2e8f0; } .ghost:hover { background:#1c1f27; }
+  .chip { height:26px; padding:0 10px; border-radius:999px; font-size:11.5px; border:1px solid #2f3440; color:#cbd5e1; cursor:default; display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+  .chip.vc { border-color:rgba(167,139,250,.45); background:rgba(139,92,246,.12); color:#ddd6fe; }
+  .fit { font-size:10.5px; font-weight:600; padding:1px 7px; border-radius:999px; white-space:nowrap; }
+  .fits { background:rgba(52,211,153,.12); color:#6ee7b7; } .over { background:rgba(251,191,36,.12); color:#fcd34d; } .short { background:rgba(56,189,248,.12); color:#7dd3fc; }
+  .best { background:rgba(129,140,248,.15); color:#c7d2fe; }
+  .menu { position:absolute; z-index:50; background:#16181e; border:1px solid #2f3440; border-radius:10px; box-shadow:0 18px 40px rgba(0,0,0,.55); padding:6px; width:310px; font-size:12.5px; }
+  .menu .row { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:7px; color:#cbd5e1; cursor:default; }
+  .menu .row:hover { background:#1f232c; }
+  .menu .lbl { font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; font-weight:600; color:#64748b; padding:6px 8px 2px; }
+  .seg { display:inline-flex; border:1px solid #2f3440; border-radius:7px; overflow:hidden; font-size:11.5px; }
+  .seg span { padding:3px 8px; color:#94a3b8; cursor:default; } .seg span.on { background:rgba(99,102,241,.2); color:#e0e7ff; }
+  .tab { padding:8px 14px; border-radius:10px; font-size:13px; font-weight:600; color:#94a3b8; cursor:default; }
+  .tab.on { background:#1c1f27; color:#fff; }
+  .lane { position:relative; height:54px; border-radius:7px; background:#0c0e13; border:1px solid #22262f; cursor:default; }
+  .lane.active { border-color:rgba(129,140,248,.75); background:rgba(79,70,229,.08); }
+  .lane:hover { border-color:#3a3f4b; }
+  .slotline { position:absolute; top:0; bottom:0; width:1px; background:#e2e8f0; opacity:.55; }
+  .tl { position:relative; height:150px; background:#0b0d12; border:1px solid #232a36; border-radius:10px; }
+  .clip { position:absolute; height:34px; border-radius:5px; font-size:10.5px; color:#cbd5e1; padding:3px 6px; overflow:hidden; }
+  .box { position:relative; }
+  .box input { width:100%; height:36px; border-radius:8px; background:#0c0e13; border:1px solid rgba(99,102,241,.4); padding:0 70px 0 10px; font-size:14px; color:#f1f5f9; outline:none; }
+  .box .tools { position:absolute; right:5px; top:5px; display:flex; gap:3px; }
+  .box .tools span { height:26px; min-width:26px; padding:0 5px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; font-size:12px; color:#94a3b8; cursor:default; }
+  .box .tools span:hover { background:#1f232c; color:#fff; }
+  .box .tools span.on { background:rgba(99,102,241,.2); color:#e0e7ff; }
+  .warn { font-size:11.5px; color:#fcd34d; }
+  .err { font-size:11.5px; color:#fda4af; }
+  .demo label { display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:#cbd5e1; padding:4px 10px; border:1px solid #2a2d35; border-radius:8px; cursor:default; }
+  table.map { width:100%; border-collapse:collapse; font-size:12.5px; }
+  table.map th, table.map td { border-top:1px solid #23262d; padding:6px 10px; text-align:left; vertical-align:top; }
+  table.map th { color:#64748b; font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+  table.map td:first-child { color:#e2e8f0; }
+  table.map td { color:#94a3b8; }
+  .y { color:#6ee7b7; }
+</style>
+</head>
+<body class="min-h-screen">
+<div class="max-w-[1180px] mx-auto px-6 py-8">
+  <h1 class="text-2xl font-bold text-white">Retake — খুব সরল করার mock</h1>
+  <p class="note mt-2 max-w-3xl">
+    চোখের সামনে শুধু <b>শব্দ → Retake → take শোনো → Use</b>। এখনকার <b>প্রতিটা feature থাকছে</b>, শুধু ⋯ More-এ, hover-এ, বা যখন দরকার তখনই দেখায়। নিচে টেবিলে কোনটা কোথায় গেল।
+  </p>
+
+  <div class="demo flex flex-wrap items-center gap-2 mt-4">
+    <span class="text-[11px] uppercase tracking-wide font-semibold text-slate-500 mr-1">দেখার জন্য চালু করো</span>
+    <label><input type="checkbox" id="dLock"> Locked line</label>
+    <label><input type="checkbox" id="dVc"> Voice changer (speaker → Meera)</label>
+    <label><input type="checkbox" id="dBlock"> Line changed since Sync</label>
+    <label><input type="checkbox" id="dTags" checked> Voice reads tags (v3)</label>
+  </div>
+
+  <div class="flex gap-1 mt-5 mb-5" id="tabs">
+    <span class="tab on" data-t="A">Mock A · এক কলাম</span>
+    <span class="tab" data-t="B">Mock B · Take lanes (DAW)</span>
+    <span class="tab" data-t="C">Mock C · Timeline-এর ওপর ছোট card</span>
+    <span class="tab" data-t="T">কোথায় কী গেল</span>
+  </div>
+
+  <!-- ===================== MOCK A ===================== -->
+  <section data-m="A" class="grid grid-cols-[minmax(0,580px)_1fr] gap-6 items-start">
+    <div class="win relative">
+      <div class="bar">
+        <span>Retake · line 07</span>
+        <span class="mono text-[11px] font-normal text-slate-500 tipl" data-tip="Slot 3.2 s · original speech 3.0 s">slot 3.2 s</span>
+        <span class="lockIcon hidden text-amber-300 text-[12px] tipl" data-tip="Locked in Edit timing. A retake keeps the lock.">🔒</span>
+        <span class="ml-auto"></span>
+        <span class="ib" data-tip="Listen in the dub">🎧</span>
+        <span class="ib" data-tip="More options" onclick="toggleMenu('mA',event)">⋯</span>
+        <span class="ib" data-tip="Close">✕</span>
+      </div>
+      <div class="p-4 flex flex-col gap-3.5">
+        <div>
+          <div class="rounded-lg border border-[#26282e] bg-[#0c0e13] px-3 pt-2 pb-2">
+            <div class="relative h-12 select-none drag" data-k="A">
+              <svg class="absolute inset-0 w-full h-full wave" data-w="A" viewBox="0 0 200 100" preserveAspectRatio="none"></svg>
+              <div class="absolute pointer-events-none hidden sel" data-k="A" style="top:0;bottom:0;background:rgba(99,102,241,.18);border-left:2px solid #818cf8;border-right:2px solid #818cf8"></div>
+            </div>
+            <p class="mt-1.5 flex flex-wrap gap-x-1 text-[15px] leading-relaxed words" data-w="A"></p>
+          </div>
+          <p class="text-[11px] text-slate-500 mt-1">শব্দে click · <span class="key">Shift</span>+click পর্যন্ত · wave-এ টানো · <span class="key">Esc</span> পুরো লাইন</p>
+        </div>
+
+        <div class="say hidden" data-k="A"></div>
+
+        <div class="flex flex-wrap items-center gap-2 actions" data-k="A"></div>
+        <div class="notices flex flex-col gap-1" data-k="A"></div>
+
+        <div>
+          <div class="text-[10.5px] uppercase tracking-wide font-semibold text-slate-500 mb-1.5">Takes</div>
+          <ul class="flex flex-col gap-1 takes" data-k="A"></ul>
+        </div>
+        <div class="lineBox hidden" data-k="A"></div>
+      </div>
+      <div class="menu hidden moreMenu" id="mA" style="top:36px;right:8px"></div>
+    </div>
+
+    <div class="card p-5 note">
+      <div class="text-white font-semibold text-[15px] mb-2">Mock A — এক কলাম, ওপর থেকে নিচে</div>
+      <ol class="list-decimal ml-5 space-y-1.5">
+        <li><b>Header</b>: slot (hover-এ original speech), 🔒 যদি Locked, 🎧 Listen in the dub, ⋯, ✕।</li>
+        <li><b>Wave + শব্দ</b>: click, Shift+click, wave-এ টানা — তিনভাবেই বাছা যায়।</li>
+        <li><b>Say instead</b> আসে শুধু শব্দ বাছলে; কোণে <b>अ</b> (phonetic) আর <b>[ ]</b> (Tags)। নিচে আনুমানিক সময় আর tag-এর সতর্কতা।</li>
+        <li><b>Retake</b> একটা বোতাম, chars hover-এ। শব্দ বাছা থাকলে পাশে <b>Whole line</b>। Voice changer চালু থাকলে <b>→ Meera</b> chip; Retake চলার সময় বোতামেই ধাপ ১/২, ২/২।</li>
+        <li><b>Take সারি</b>: ▶ · নাম · সময় · fit · Best fit · Use। "only …", "Says …" থাকলে ছোট লাইনে; Read/continuous/tags hover-এ; <b>Change to Meera</b> hover-এ।</li>
+        <li>Sync-এর পরে লাইন বদলালে হলুদ সতর্কতা আর Retake বন্ধ — ঠিক এখনকার মতো।</li>
+      </ol>
+      <p class="mt-3">ওপরে "দেখার জন্য চালু করো"-র box টিক দিয়ে লুকোনো জিনিসগুলো দেখতে পারো।</p>
+    </div>
+  </section>
+
+  <!-- ===================== MOCK B ===================== -->
+  <section data-m="B" class="hidden grid grid-cols-[minmax(0,600px)_1fr] gap-6 items-start">
+    <div class="win relative">
+      <div class="bar">
+        <span>Retake · line 07</span>
+        <span class="mono text-[11px] font-normal text-slate-500 tipl" data-tip="Slot 3.2 s · original speech 3.0 s">slot 3.2 s</span>
+        <span class="lockIcon hidden text-amber-300 text-[12px] tipl" data-tip="Locked in Edit timing. A retake keeps the lock.">🔒</span>
+        <span class="ml-auto"></span>
+        <span class="ib" data-tip="Listen in the dub">🎧</span>
+        <span class="ib" data-tip="More options" onclick="toggleMenu('mB',event)">⋯</span>
+        <span class="ib" data-tip="Close">✕</span>
+      </div>
+      <div class="p-4 flex flex-col gap-2">
+        <p class="flex flex-wrap gap-x-1 text-[15px] leading-relaxed words" data-w="B"></p>
+        <div class="text-[10.5px] text-slate-500 flex items-center gap-2 mt-1">
+          <span>click = শোনো · double-click = dub-এ · নীল lane-এ টেনে শব্দ বাছো · <span class="key">Shift</span>+click শব্দ</span>
+          <span class="ml-auto mono">│ = slot শেষ</span>
+        </div>
+        <div class="flex flex-col gap-1.5 lanes" data-k="B"></div>
+
+        <div class="say hidden" data-k="B"></div>
+        <div class="mt-1 flex flex-wrap items-center gap-2 rounded-lg border border-[#26282e] bg-[#0c0e13] p-1.5 actions" data-k="B"></div>
+        <div class="notices flex flex-col gap-1" data-k="B"></div>
+        <div class="lineBox hidden" data-k="B"></div>
+      </div>
+      <div class="menu hidden moreMenu" id="mB" style="top:36px;right:8px"></div>
+    </div>
+    <div class="card p-5 note">
+      <div class="text-white font-semibold text-[15px] mb-2">Mock B — take lanes, DAW-র comping-এর মতো</div>
+      <ol class="list-decimal ml-5 space-y-1.5">
+        <li><b>প্রতিটা take একটা wave lane</b>, dub-এরটা নীল ধারে। সাদা দাগ = slot শেষ — চোখেই বোঝা যায় কোনটা ধরে।</li>
+        <li><b>নীল lane-এ টানলে শব্দ বাছা হয়</b> (এখনকার "wave-এ টানো")।</li>
+        <li><b>Click = শোনো, double-click = Use</b>; hover-এ Use আর <b>Change to Meera</b>। Best fit, "Says …", "only …" lane-এর ওপরে ছোট করে।</li>
+        <li>নিচে একটাই সারি: <b>Say instead · Read ▾ · (→ Meera) · Retake</b>। বাক্সের কোণে अ আর [ ]।</li>
+        <li>বাকি সব ⋯-এ — Mock A-র মতোই।</li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ===================== MOCK C ===================== -->
+  <section data-m="C" class="hidden grid grid-cols-[minmax(0,640px)_1fr] gap-6 items-start">
+    <div>
+      <div class="tl">
+        <div class="absolute left-0 top-0 bottom-0 w-[90px] border-r border-[#1c222c] text-[11px] text-slate-500 p-2">
+          <div class="h-[38px] pt-1">Original</div><div class="h-[38px] pt-1">Dub</div>
+        </div>
+        <div class="clip" style="left:110px;top:8px;width:150px;background:#1e2533">06</div>
+        <div class="clip" style="left:270px;top:8px;width:190px;background:#1e2533">07</div>
+        <div class="clip" style="left:470px;top:8px;width:170px;background:#1e2533">08</div>
+        <div class="clip" style="left:110px;top:48px;width:140px;background:#26304a">06</div>
+        <div class="clip" style="left:272px;top:48px;width:178px;background:#3730a3;box-shadow:0 0 0 2px #818cf8">07</div>
+        <div class="clip" style="left:470px;top:48px;width:160px;background:#26304a">08</div>
+
+        <div class="absolute" style="left:230px;top:92px;width:380px">
+          <div class="win relative">
+            <div class="px-3 pt-2 pb-3 flex flex-col gap-2.5">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[12.5px] font-semibold text-white">Retake 07</span>
+                <span class="mono text-[10.5px] text-slate-500 tipl" data-tip="Slot 3.2 s · original speech 3.0 s">3.2 s</span>
+                <span class="lockIcon hidden text-amber-300 text-[12px] tipl" data-tip="Locked in Edit timing. A retake keeps the lock.">🔒</span>
+                <span class="ml-auto"></span>
+                <span class="ib" data-tip="Listen in the dub">🎧</span>
+                <span class="ib" data-tip="More options" onclick="toggleMenu('mC',event)">⋯</span>
+              </div>
+              <p class="flex flex-wrap gap-x-1 text-[14px] leading-relaxed words" data-w="C"></p>
+              <div class="say hidden" data-k="C"></div>
+              <div class="flex flex-wrap items-center gap-1.5 actions" data-k="C"></div>
+              <div class="notices flex flex-col gap-1" data-k="C"></div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-[11px] text-slate-500">Takes</span>
+                <span class="flex flex-wrap gap-1 pills" data-k="C"></span>
+              </div>
+              <div class="pillInfo text-[11px] text-slate-400 min-h-[16px]" data-k="C">Pill-এ click = শোনো · আবার click = dub-এ</div>
+              <div class="lineBox hidden" data-k="C"></div>
+            </div>
+            <div class="menu hidden moreMenu" id="mC" style="top:30px;right:6px"></div>
+          </div>
+        </div>
+      </div>
+      <div style="height:330px"></div>
+    </div>
+    <div class="card p-5 note">
+      <div class="text-white font-semibold text-[15px] mb-2">Mock C — window নয়, line-এর নিচে ছোট card</div>
+      <ol class="list-decimal ml-5 space-y-1.5">
+        <li>Edit timing-এ line বেছে <span class="key">T</span> — সেই clip-এর ঠিক নিচে card।</li>
+        <li>Card-এ: <b>শব্দ · Retake · take pill</b> (S 1 2…), আর 🔒, 🎧, ⋯।</li>
+        <li><b>Pill click = শোনো</b>, আবার click = dub-এ। শোনার সময় pill-এর নিচে ছোট লাইনে সময়, fit, Best fit, Says, আর <b>Change to Meera</b>।</li>
+        <li>শব্দ বাছলে Say instead (अ আর [ ] সহ)। Read, Continuous ইত্যাদি ⋯-এ।</li>
+        <li>Wave-এ টেনে বাছা আর পুরো তালিকা: ⋯ → <b>Open full Retake window</b>।</li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ===================== TABLE ===================== -->
+  <section data-m="T" class="hidden card p-5">
+    <div class="text-white font-semibold text-[15px] mb-1">এখনকার প্রতিটা feature — কোথায় গেল</div>
+    <p class="note mb-3">কোনোটাই বাদ নেই। "দরকার হলে" = শুধু সেই অবস্থায় দেখায় (এখনও তাই)।</p>
+    <table class="map">
+      <thead><tr><th>এখনকার feature</th><th>Mock A</th><th>Mock B</th><th>Mock C</th></tr></thead>
+      <tbody id="mapBody"></tbody>
+    </table>
+  </section>
+</div>
+
+<script>
+const WORDS = ['यह','जो','अनुभव','है,','वह','शब्दों','से','परे','है'];
+const READS = ['Same','A bit faster','A bit slower','Calmer','More energy'];
+const demo = { lock:false, vc:false, block:false, tags:true };
+const state = {};
+['A','B','C'].forEach(k => state[k] = {
+  pick:new Set(), anchor:null, read:'Same', playing:null, busy:null, say:'', phon:true, tagsOpen:false, lineOpen:false, line:WORDS.join(' '),
+  takes:[
+    {name:"Sync's take", s:3.05, fit:'fits', label:'fits', active:true, best:true, read:'Same'},
+    {name:'Take 1', s:3.6, fit:'over', label:'+0.4 s', read:'Calmer', continuous:true, tags:['softly']},
+    {name:'Take 2', s:2.9, fit:'fits', label:'fits', read:'Same', phrase:'शब्दों से परे'},
+    {name:'Take 3', s:3.3, fit:'fits', label:'fits', read:'Same', says:'यह अनुभव शब्दों के पार है'},
+  ]});
+
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+function peaks(seed, n=200){ const a=[]; let x=seed; for(let i=0;i<n;i++){ x=(x*9301+49297)%233280; const r=x/233280; const env=Math.sin(Math.PI*i/n)**.6; a.push((0.25+0.75*r)*env*(i%23<3?0.15:1)); } return a; }
+function bars(seed,n,fill,mid=50,h=46){ return peaks(seed,n).map((v,i)=>`<rect x="${i+.15}" y="${mid-v*h}" width=".7" height="${Math.max(1,v*h*2)}" fill="${fill}"/>`).join(''); }
+
+const picked = k => [...state[k].pick].sort((a,b)=>a-b);
+const pickedText = k => picked(k).map(i=>WORDS[i]).join(' ');
+const chars = k => (state[k].pick.size ? (state[k].say||pickedText(k)).length : state[k].line.length) * 1;
+
+/* ---------- words + picking ---------- */
+function renderWords(k){
+  document.querySelectorAll(`.words[data-w="${k}"]`).forEach(p=>{
+    p.innerHTML = WORDS.map((w,i)=>`<span class="word ${state[k].pick.has(i)?'on':''}" title="Click to pick · Shift + click to pick up to here" onclick="pickWord('${k}',${i},event)">${w}</span>`).join(' ');
+  });
+  const sel = document.querySelector(`.sel[data-k="${k}"]`);
+  if(sel){ const p=picked(k); sel.classList.toggle('hidden',!p.length); if(p.length){ sel.style.left=(p[0]/WORDS.length*100)+'%'; sel.style.width=((p[p.length-1]-p[0]+1)/WORDS.length*100)+'%'; } }
+}
+function pickWord(k,i,e){
+  const s=state[k];
+  if(e && e.shiftKey && s.anchor!==null){ s.pick=new Set(); const [a,b]=[Math.min(s.anchor,i),Math.max(s.anchor,i)]; for(let j=a;j<=b;j++) s.pick.add(j); }
+  else { s.pick.has(i)?s.pick.delete(i):s.pick.add(i); s.anchor=i; }
+  s.say=pickedText(k); renderAll(k);
+}
+function pickRange(k,a,b,light){ const s=state[k]; s.pick=new Set(); for(let j=Math.min(a,b);j<=Math.max(a,b);j++) s.pick.add(j); s.anchor=a; s.say=pickedText(k); light?renderWords(k):renderAll(k); }
+function wireDrag(el,k){
+  let from=null, moved=false; const idx = e => { const r=el.getBoundingClientRect(); return Math.max(0,Math.min(WORDS.length-1,Math.floor((e.clientX-r.left)/r.width*WORDS.length))); };
+  el.addEventListener('pointerdown',e=>{ if(e.button!==0) return; e.stopPropagation(); from=idx(e); moved=false; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove',e=>{ if(from!==null){ moved=true; pickRange(k,from,idx(e),true); } });
+  el.addEventListener('pointerup',e=>{ if(from===null) return; const to=idx(e), a=from; from=null; if(!moved) return; pickRange(k,a,to); });
+  el.addEventListener('click',e=>e.stopPropagation());
+}
+
+/* ---------- say instead box ---------- */
+function sayBox(k){
+  const s=state[k]; const tagsOk=demo.tags;
+  const est = 3.05 + ((s.say||'').replace(/\[[^\]]*\]?/g,'').length - pickedText(k).length)*0.09;
+  const unclosed = /\[[^\]]*$/.test(s.say);
+  const hasTag = /\[[^\]]+\]/.test(s.say);
+  return `
+    <div class="flex items-center gap-2 mb-1">
+      <span class="text-[10.5px] uppercase tracking-wide font-semibold text-slate-500">Say instead</span>
+      <span class="ml-auto text-[11px] text-slate-500">না বদলালে একই শব্দ আবার</span>
+    </div>
+    <div class="box">
+      <input value="${esc(s.say)}" oninput="state['${k}'].say=this.value; refreshSayInfo('${k}')" />
+      <span class="tools">
+        <span class="${s.phon?'on':''}" data-tip="Phonetic typing: Roman letters turn into हिन्दी (like Google Input Tools)" onclick="state['${k}'].phon=!state['${k}'].phon; renderAll('${k}')">अ</span>
+        ${tagsOk?`<span class="${s.tagsOpen?'on':''}" data-tip="Tags: put one before these words, read by the voice, kept out of the script. Typing [ does the same." onclick="addTag('${k}')">[ ]</span>`:''}
+      </span>
+    </div>
+    <div class="sayInfo mt-1 flex flex-col gap-0.5" data-k="${k}">${sayInfo(k,est,unclosed,hasTag)}</div>`;
+}
+function sayInfo(k,est,unclosed,hasTag){
+  const fits = est <= 3.3;
+  return `<span class="text-[11.5px] font-semibold ${fits?'text-emerald-300':'text-amber-300'} mono">লাইন ≈${est.toFixed(1)} s ${fits?'· slot-এ ধরে':`· +${(est-3.2).toFixed(1)} s বেশি`}</span>`
+    + (unclosed?`<span class="err">Tag বন্ধ হয়নি: ] দাও, নইলে voice ওটা পড়ে ফেলবে।</span>`:'')
+    + (hasTag && !demo.tags?`<span class="warn">⚠ এই voice tag পড়ে না — tag বাদ দিয়ে voice হবে।</span>`:'')
+    + (hasTag && demo.tags?`<span class="text-[11px] text-indigo-300">tag script-এ যায় না</span>`:'');
+}
+function refreshSayInfo(k){
+  const s=state[k]; const est = 3.05 + ((s.say||'').replace(/\[[^\]]*\]?/g,'').length - pickedText(k).length)*0.09;
+  document.querySelector(`.sayInfo[data-k="${k}"]`).innerHTML = sayInfo(k,est,/\[[^\]]*$/.test(s.say),/\[[^\]]+\]/.test(s.say));
+}
+function addTag(k){ state[k].say = '[softly] ' + state[k].say.replace(/^\[softly\]\s*/,''); renderAll(k); }
+
+/* ---------- whole-line box (from ⋯) ---------- */
+function lineBox(k){
+  const s=state[k];
+  return `<div class="rounded-lg border border-[#2c303a] p-3 flex flex-col gap-2">
+    <div class="flex items-center gap-2"><span class="text-[10.5px] uppercase tracking-wide font-semibold text-slate-500">Words of the line</span>
+      <span class="ml-auto text-[11px] text-slate-500 cursor-default" onclick="state['${k}'].lineOpen=false; renderAll('${k}')">Hide</span></div>
+    <div class="box"><input value="${esc(s.line)}" oninput="state['${k}'].line=this.value" />
+      <span class="tools"><span class="${s.phon?'on':''}" data-tip="Phonetic typing">अ</span>${demo.tags?'<span data-tip="Tags">[ ]</span>':''}</span></div>
+    <div class="flex items-center gap-2 text-[11.5px]"><span class="mono text-emerald-300">≈3.1 s · slot 3.2 s</span>
+      <span class="ml-auto btn ghost" style="height:26px;padding:0 10px;font-weight:500" data-tip="Other wordings the same length, with pauses by meaning. Nothing changes until you use one.">✎ Suggest wording</span></div>
+  </div>`;
+}
+
+/* ---------- action row ---------- */
+const vcChip = k => demo.vc ? `<span class="relative"><span class="chip vc" onclick="toggleMenu('vc${k}',event)" data-tip="New takes: dubbed in Rachel, then changed to Meera (two steps)">→ Meera ▾</span>
+  <div class="menu hidden" id="vc${k}" style="top:30px;left:0;width:250px">
+    <div class="lbl">Two-step retake</div>
+    <div class="row">① Dub in <b class="text-slate-100">Rachel</b></div>
+    <div class="row">② Change to <b class="text-slate-100">Meera</b></div>
+    <div class="row text-violet-200" onclick="demo.vc=false; document.getElementById('dVc').checked=false; renderEvery()">Keep the dub voice</div>
+  </div></span>` : '';
+const readDrop = k => `<span class="relative"><span class="chip" onclick="toggleMenu('r${k}',event)">Read: <b class="font-semibold text-slate-100">${state[k].read}</b> ▾</span>
+  <div class="menu hidden" id="r${k}" style="top:30px;left:0;width:170px">${READS.map(r=>`<div class="row" onclick="state['${k}'].read='${r}'; renderAll('${k}')">${r===state[k].read?'✓ ':''}${r}</div>`).join('')}</div></span>`;
+function retakeBtn(k, compact){
+  const s=state[k], n=s.pick.size, takeN=1;
+  const blocked = demo.block;
+  const label = s.busy ? s.busy : n ? `Retake ${n} word${n>1?'s':''}` : (compact?'Retake':'Retake line');
+  const tip = blocked ? 'Sync again first: the line was cut, joined or retimed since Sync'
+    : `${takeN} take · about ${chars(k)} characters${n?' · also uses forced alignment':''}. Nothing changes in the dub until you use one.`;
+  return `<span class="btn primary ${blocked||s.busy?'dis':''}" ${compact?'style="height:28px;padding:0 10px"':''} data-tip="${tip}" onclick="${blocked||s.busy?'':`retake('${k}')`}">${s.busy?'⟳':'●'} ${label}</span>`;
+}
+function renderActions(k){
+  const s=state[k], n=s.pick.size, el=document.querySelector(`.actions[data-k="${k}"]`);
+  const whole = n ? `<span class="btn ghost" style="height:${k==='C'?28:32}px;font-weight:500" data-tip="Voice the whole line again; the picked words are ignored" onclick="state['${k}'].pick.clear(); state['${k}'].say=''; renderAll('${k}')">Whole line</span>` : '';
+  if(k==='A') el.innerHTML = `${retakeBtn('A')} ${whole} ${readDrop('A')} ${vcChip('A')}`;
+  if(k==='B') el.innerHTML = `<span class="flex-1 text-[12.5px] text-slate-500 px-2">${n?`“${pickedText('B')}” বাছা — ওপরে Say instead`:'পুরো লাইন · শব্দ বাছলে শুধু সেটুকু'}</span> ${readDrop('B')} ${vcChip('B')} ${whole} ${retakeBtn('B',true)}`;
+  if(k==='C') el.innerHTML = `${retakeBtn('C',true)} ${whole} ${vcChip('C')}`;
+  const no = document.querySelector(`.notices[data-k="${k}"]`);
+  no.innerHTML = (demo.block?`<span class="warn">⚠ লাইনটা Sync-এর পরে কাটা/জোড়া/সরানো হয়েছে: আগে Sync again।</span>`:'')
+    + (k!=='C' && s.pick.size===0 && s.line!==WORDS.join(' ')?`<span class="text-[11.5px] text-sky-200">শব্দ বদলেছে: take নতুন শব্দে, লাইনের জায়গাতেই। আশেপাশের লাইন সরে না।</span>`:'');
+}
+
+/* ---------- takes ---------- */
+function useTake(k,i){ state[k].takes.forEach((t,j)=>t.active=j===i); state[k].playing=null; renderAll(k); }
+function play(k,i){ state[k].playing = state[k].playing===i?null:i; renderAll(k); }
+function changeTo(k,i){ const t=state[k].takes[i]; state[k].takes.push({...t, name:`Take ${state[k].takes.length}`, voice:'Meera', active:false, best:false}); renderAll(k); }
+const hoverInfo = t => [`Read: ${t.read||'Same'}`, t.continuous?'continuous (read with lines 06–08)':'', t.tags?`tags: ${t.tags.map(x=>'['+x+']').join(' ')}`:'', t.voice?`voice changed · ${t.voice}`:''].filter(Boolean).join(' · ');
+const extraLine = t => (t.phrase?`<span class="text-indigo-300">only “${t.phrase}”</span>`:'') + (t.says?`<span class="text-sky-200">Says: ${t.says} <span class="text-slate-500">· Use করলে script-এও এই শব্দ</span></span>`:'');
+const canChange = t => demo.vc && t.voice!=='Meera';
+
+function renderTakes(k){
+  const T=state[k].takes;
+  if(k==='A'){
+    document.querySelector('.takes[data-k="A"]').innerHTML = T.map((t,i)=>`
+      <li class="group rounded-lg px-2 py-1.5 border ${t.active?'border-indigo-400/70 bg-indigo-500/10':'border-[#26282e] bg-[#0f1116]'}">
+        <div class="flex items-center gap-2">
+          <span class="w-7 h-7 rounded-full border border-slate-700 flex items-center justify-center text-[11px] text-slate-200 cursor-default" onclick="play('A',${i})">${state.A.playing===i?'❚❚':'▶'}</span>
+          <span class="text-[12.5px] text-slate-100 font-medium tipl" data-tip="${hoverInfo(t)}">${t.name}</span>
+          <span class="mono text-[11px] text-slate-500">${t.s.toFixed(1)} s</span>
+          <span class="fit ${t.fit}">${t.label}</span>
+          ${t.best?'<span class="fit best">Best fit</span>':''}
+          <span class="ml-auto flex items-center gap-1.5">
+            ${canChange(t)?`<span class="hidden group-hover:inline-flex btn ghost" style="height:26px;padding:0 8px;font-weight:500;border-color:rgba(167,139,250,.45);color:#ddd6fe" onclick="changeTo('A',${i})" data-tip="Put this take through the voice changer into Meera, as a new take">⇄ Meera</span>`:''}
+            ${t.active?'<span class="text-[11.5px] text-indigo-200 font-medium">✓ In the dub</span>':`<span class="btn ghost" style="height:26px;padding:0 10px;font-weight:500" onclick="useTake('A',${i})" data-tip="Put this take in the dub${t.says?', and its words in the script':''}">Use</span>`}
+          </span>
+        </div>
+        ${(t.phrase||t.says)?`<div class="pl-9 mt-0.5 text-[11.5px] flex flex-col">${extraLine(t)}</div>`:''}
+      </li>`).join('');
+  }
+  if(k==='B'){
+    const slot=3.2, scale=4.2;
+    const lanes=document.querySelector('.lanes[data-k="B"]');
+    lanes.innerHTML = T.map((t,i)=>`
+      <div class="lane group ${t.active?'active':''}" ${t.active?'':`onclick="play('B',${i})" ondblclick="useTake('B',${i})"`}>
+        <span class="absolute left-2 top-1 right-28 text-[10.5px] font-semibold z-10 truncate ${t.active?'text-indigo-200':'text-slate-400'}">
+          <span class="tipl" data-tip="${hoverInfo(t)}">${t.active?'✓ ':''}${t.name}</span>${state.B.playing===i?' · ▶ playing':''}
+          ${t.best?'<span class="fit best ml-1">Best fit</span>':''}
+          ${t.phrase?`<span class="font-normal text-indigo-300 ml-1">only “${t.phrase}”</span>`:''}
+          ${t.says?`<span class="font-normal text-sky-200 ml-1">Says: ${t.says}</span>`:''}
+        </span>
+        <div class="absolute left-0 ${t.active?'drag':''}" data-k="B" style="top:16px;bottom:2px;width:${t.s/scale*100}%">
+          <svg class="absolute inset-0 w-full h-full" viewBox="0 0 120 100" preserveAspectRatio="none">${bars(i*77+5,120,t.active?'#a5b4fc':'#64748b',50,44)}</svg>
+          ${t.active?'<div class="absolute pointer-events-none hidden sel" data-k="B" style="top:0;bottom:0;background:rgba(99,102,241,.28);border-left:2px solid #a5b4fc;border-right:2px solid #a5b4fc"></div>':''}
+        </div>
+        <span class="slotline" style="left:${slot/scale*100}%"></span>
+        <span class="absolute right-2 top-1 flex items-center gap-1.5 z-10">
+          ${t.active?'':`<span class="hidden group-hover:inline-flex btn ghost" style="height:20px;padding:0 7px;font-size:11px;background:#16181e" onclick="event.stopPropagation();useTake('B',${i})">Use</span>`}
+          ${canChange(t)?`<span class="hidden group-hover:inline-flex btn ghost" style="height:20px;padding:0 7px;font-size:11px;background:#16181e;color:#ddd6fe" onclick="event.stopPropagation();changeTo('B',${i})">⇄ Meera</span>`:''}
+          <span class="fit ${t.fit}">${t.label}</span>
+        </span>
+      </div>`).join('');
+    lanes.querySelectorAll('.drag').forEach(el=>wireDrag(el,'B'));
+  }
+  if(k==='C'){
+    const p=state.C.playing;
+    document.querySelector('.pills[data-k="C"]').innerHTML = T.map((t,i)=>`
+      <span onclick="state.C.playing===${i}?useTake('C',${i}):play('C',${i})"
+        class="relative w-7 h-7 rounded-md text-[11.5px] font-semibold flex items-center justify-center cursor-default border
+        ${t.active?'bg-indigo-500/25 border-indigo-400/70 text-indigo-100':p===i?'border-emerald-400/70 text-emerald-200':'border-slate-700 text-slate-300 hover:bg-slate-800'}">
+        ${i===0?'S':i}${t.best?'<span class="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-indigo-300"></span>':''}</span>`).join('');
+    const info=document.querySelector('.pillInfo[data-k="C"]');
+    if(p===null) info.innerHTML='Pill-এ click = শোনো · আবার click = dub-এ · ● = Best fit';
+    else { const t=T[p]; info.innerHTML = `<span class="flex flex-wrap items-center gap-1.5">▶ <b class="text-slate-200">${t.name}</b> <span class="mono">${t.s.toFixed(1)} s</span> <span class="fit ${t.fit}">${t.label}</span>${t.best?'<span class="fit best">Best fit</span>':''} <span class="text-slate-500">${hoverInfo(t)}</span> ${extraLine(t)}
+      ${canChange(t)?`<span class="btn ghost" style="height:22px;padding:0 7px;font-size:11px;color:#ddd6fe" onclick="changeTo('C',${p})">⇄ Meera</span>`:''}
+      ${t.active?'':`<span class="btn ghost" style="height:22px;padding:0 8px;font-size:11px" onclick="useTake('C',${p})">Use</span>`}</span>`; }
+  }
+}
+
+/* ---------- more menu ---------- */
+function moreMenu(k){
+  const s=state[k];
+  const seg = (opts,on) => `<span class="ml-auto seg">${opts.map(o=>`<span class="${o===on?'on':''}">${o}</span>`).join('')}</span>`;
+  return (k==='C'?`<div class="row">Read ${seg(['Same','Faster','Slower','Calmer','Energy'],'Same')}</div>`:'')
+    + `<div class="lbl">Voice</div>
+    <div class="row" data-tip="Read with line 06 and 08 (same speaker) in one go, only this line kept">Read with lines around it ${seg(['Off','On'],'Off')}</div>
+    <div class="row">Takes at once ${seg(['1','2','3','5'],'1')}</div>
+    ${demo.tags?`<div class="row">Stability ${seg(['As synced','Creative','Natural','Robust'],'As synced')}</div>`:''}
+    <div class="lbl">Words</div>
+    <div class="row" onclick="state['${k}'].lineOpen=true; renderAll('${k}')">✎ Change the whole line's words, tags or pauses…</div>
+    <div class="row" onclick="state['${k}'].lineOpen=true; renderAll('${k}')">✎ Suggest wording (shorter / same / longer)</div>
+    <div class="row" data-tip="${esc('यह जो अनुभव है, वह शब्दों से परे है')}">Show what goes to the voice</div>
+    <div class="lbl">Used take</div>
+    <div class="row" data-tip="Old parts: cut at the same words as the parts now. Like Sync: cut at quiet places and the original's pauses.">Place ${seg(['Old parts','Like Sync'],'Old parts')}</div>
+    <div class="row text-rose-300">🗑 Clear other takes (${Math.max(0,s.takes.length-2)}) · জিজ্ঞেস করবে</div>`
+    + (k==='C'?`<div class="lbl">Window</div><div class="row">↗ Open full Retake window (wave-এ টানা, পুরো তালিকা)</div>`:'');
+}
+
+/* ---------- retake (fake) ---------- */
+function retake(k){
+  const s=state[k];
+  const steps = demo.vc ? ['ধাপ ১/২ · Dubbing…','ধাপ ২/২ · Changing voice…'] : ['Voicing take…'];
+  let i=0; const next=()=>{ if(i<steps.length){ s.busy=steps[i++]; renderAll(k); setTimeout(next,700); return; }
+    s.busy=null; const n=s.takes.length, sec=[2.9,3.1,3.4,2.7,3.0][n%5];
+    const fit = sec<=3.25?(sec<2.8?'short':'fits'):'over';
+    s.takes.push({name:`Take ${n}`, s:sec, fit, label: fit==='over'?`+${(sec-3.2).toFixed(1)} s`:fit==='short'?'short':'fits', read:s.read, voice:demo.vc?'Meera':undefined, phrase:s.pick.size?pickedText(k):undefined});
+    s.pick.clear(); s.say=''; renderAll(k); };
+  next();
+}
+
+function renderAll(k){
+  renderWords(k);
+  const say=document.querySelector(`.say[data-k="${k}"]`); say.classList.toggle('hidden',!state[k].pick.size); if(state[k].pick.size) say.innerHTML=sayBox(k);
+  const lb=document.querySelector(`.lineBox[data-k="${k}"]`); lb.classList.toggle('hidden',!state[k].lineOpen); if(state[k].lineOpen) lb.innerHTML=lineBox(k);
+  renderActions(k); renderTakes(k); renderWords(k);
+  document.getElementById('m'+k).innerHTML = moreMenu(k);
+  document.getElementById('m'+k).querySelectorAll('.seg').forEach(seg=>seg.querySelectorAll('span').forEach(sp=>sp.onclick=e=>{e.stopPropagation(); seg.querySelectorAll('span').forEach(x=>x.classList.toggle('on',x===sp));}));
+}
+function renderEvery(){ document.querySelectorAll('.lockIcon').forEach(e=>e.classList.toggle('hidden',!demo.lock)); ['A','B','C'].forEach(renderAll); }
+function toggleMenu(id,e){ e&&e.stopPropagation(); const m=document.getElementById(id); const was=m.classList.contains('hidden'); document.querySelectorAll('.menu').forEach(x=>x.classList.add('hidden')); if(was) m.classList.remove('hidden'); }
+document.addEventListener('click',e=>{ if(!e.target.closest('.menu')) document.querySelectorAll('.menu').forEach(x=>x.classList.add('hidden')); });
+
+document.querySelectorAll('#tabs .tab').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('#tabs .tab').forEach(x=>x.classList.toggle('on',x===t));
+  document.querySelectorAll('section[data-m]').forEach(s=>s.classList.toggle('hidden', s.dataset.m!==t.dataset.t));
+});
+document.addEventListener('keydown',e=>{ if(e.key==='Escape' && !e.target.closest('input')){ ['A','B','C'].forEach(k=>{state[k].pick.clear(); state[k].say=''; renderAll(k);}); }});
+[['dLock','lock'],['dVc','vc'],['dBlock','block'],['dTags','tags']].forEach(([id,key])=>document.getElementById(id).onchange=e=>{demo[key]=e.target.checked; renderEvery();});
+
+/* ---------- feature map ---------- */
+const MAP = [
+  ['Slot আর original speech সময়','Header-এ slot; original hover-এ','একই','Card-এ সময়; original hover-এ'],
+  ['Locked চিহ্ন (retake-এ lock থাকে)','🔒 header, hover-এ ব্যাখ্যা','একই','একই'],
+  ['Dub-এর take-এর wave, টেনে শব্দ বাছা','ওপরের wave-এ টানা','নীল (dub-এর) lane-এ টানা','Full window-এ (⋯)'],
+  ['শব্দে click, Shift+click, Esc','আছে','আছে','আছে'],
+  ['Say instead (বাছা শব্দের জায়গায়)','শব্দ বাছলে আসে','শব্দ বাছলে আসে','শব্দ বাছলে আসে'],
+  ['Phonetic typing','বাক্সের কোণে अ','একই','একই'],
+  ['Tags [ ] বোতাম আর chip','বাক্সের কোণে [ ] (voice tag পড়লে)','একই','একই'],
+  ['Tag সতর্কতা (বন্ধ হয়নি / এই voice পড়ে না / ইংরেজি নয়)','বাক্সের নিচে, দরকার হলে','একই','একই'],
+  ['Say instead-এর আনুমানিক সময় / slot-এ ধরে কি না','বাক্সের নিচে','একই','একই'],
+  ['পুরো লাইনের শব্দ, tag, pause বদলানো','⋯ → Change the whole line…','একই','একই'],
+  ['Suggest wording (shorter/same/longer, Use)','⋯ → খুললে বাক্সে বোতাম','একই','একই'],
+  ['Sent to the voice','⋯ → Show what goes to the voice','একই','একই'],
+  ['Stability','⋯ (voice tag পড়লে)','একই','একই'],
+  ['Takes at once 1/2/3/5','⋯','⋯','⋯'],
+  ['Read: Same/Faster/Slower/Calmer/Energy','Read ▾ dropdown','Read ▾ dropdown','⋯'],
+  ['Line by line | Continuous','⋯ → Read with lines around it','একই','একই'],
+  ['Two-step retake (voice changer) ধাপ','→ Meera chip; চলার সময় বোতামে ধাপ ১/২, ২/২','একই','একই'],
+  ['Keep the dub voice','→ Meera ▾ menu-তে','একই','একই'],
+  ['Retake বোতাম + characters','বোতাম; chars hover-এ','একই','একই'],
+  ['Retake whole line instead','শব্দ বাছলে "Whole line"','একই','একই'],
+  ['"Sync again first" / "শব্দ বদলেছে" সতর্কতা','দরকার হলে, Retake বন্ধ','একই','একই'],
+  ['Clear takes (দুবার জিজ্ঞেস)','⋯','⋯','⋯'],
+  ['Take: ▶ শোনা','▶ বোতাম','Lane-এ click','Pill-এ click'],
+  ['Take: Use / In the dub','Use বোতাম / ✓','Double-click বা hover-এ Use / নীল lane','আবার click বা Use / নীল pill'],
+  ['Take: সময়, fit chip, slot দাগ','সারিতে','Lane-এর লম্বা + সাদা দাগ','শোনার সময় তথ্য-লাইনে'],
+  ['Take: Best fit','সারিতে chip','Lane-এ chip','Pill-এ বিন্দু ●'],
+  ['Take: Read direction, continuous, tags','নামের hover-এ','নামের hover-এ','তথ্য-লাইনে'],
+  ['Take: only “…” (শব্দের retake)','সারির নিচে ছোট লাইন','Lane-এর ওপরে','তথ্য-লাইনে'],
+  ['Take: Says … (অন্য শব্দ → script)','সারির নিচে ছোট লাইন','Lane-এর ওপরে','তথ্য-লাইনে'],
+  ['Take: Change to Meera','hover-এ ⇄ Meera','hover-এ ⇄ Meera','তথ্য-লাইনে ⇄ Meera'],
+  ['Listen in the dub','🎧 header','🎧 header','🎧 card'],
+  ['Place a used take (Old parts / Like Sync)','⋯','⋯','⋯'],
+  ['ব্যাখ্যার লম্বা লেখা','hover tip-এ','hover tip-এ','hover tip-এ'],
+];
+document.getElementById('mapBody').innerHTML = MAP.map(r=>`<tr>${r.map((c,i)=>`<td>${i&&c==='একই'?'<span class="text-slate-500">Mock A-র মতো</span>':c}</td>`).join('')}</tr>`).join('');
+
+document.querySelector('.wave[data-w="A"]').innerHTML = bars(11,200,'#64748b');
+wireDrag(document.querySelector('.drag[data-k="A"]'),'A');
+renderEvery();
+</script>
+</body>
+</html>
