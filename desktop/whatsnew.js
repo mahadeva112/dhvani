@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.72',
+    changes: [
+      'Video edit: the Effects Library is a tree like DaVinci Resolve (Media, Captions, Text, Video, Audio), with one search for everything, Favourites (star a title, animation, look or transition) and Recently used.',
+      'The Inspector has icon tabs and a reset on each section; a picked clip gets Effects and File tabs and Copy, Paste and Reset all. Video edit tracks get DaVinci sizes: drag a track's bottom edge to make it taller.',
+      'The Retake window is one simple column; everything else is behind More.',
+    ],
+  },
+  {
     version: '1.5.71',
     changes: [
       'Video edit: captions and texts over the picture stay sharp, also when you zoom into the picture (they were blurry next to the video).',
