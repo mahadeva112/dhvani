@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AudioLines, Gauge, Lock, LockOpen, Merge, RotateCcw, Scissors, SunDim, Trash2, Volume2, VolumeX } from 'lucide-react';
-import { InspectorCard } from './InspectorCard';
+import { InspectorCard, InspectorTabs } from './InspectorCard';
 import { MAX_EDIT_RATE, MIN_EDIT_RATE } from '../services/syncEditModel';
 import type { DubLineActions, PickedDubLine } from './SyncEditTimeline';
 
@@ -35,11 +35,8 @@ const SaveOnRelease: React.FC<{ label: string; value: number; min: number; max: 
     else setDraft(null);
   };
   return (
-    <label className="flex flex-col gap-1.5">
-      <span className="flex justify-between text-[12px]">
-        <span className="text-slate-400">{label}</span>
-        <span className="font-mono text-slate-100 tabular-nums">{show(now)}</span>
-      </span>
+    <label className="flex items-center gap-2 min-w-0 text-[12px]">
+      <span className="w-[84px] shrink-0 text-slate-400 truncate">{label}</span>
       <input
         type="range"
         min={min}
@@ -52,8 +49,9 @@ const SaveOnRelease: React.FC<{ label: string; value: number; min: number; max: 
         onKeyUp={save}
         onBlur={save}
         aria-label={label}
-        className="w-full accent-violet-500 disabled:opacity-40"
+        className="flex-1 min-w-0 accent-violet-500 disabled:opacity-40"
       />
+      <span className="w-[58px] shrink-0 text-right font-mono text-slate-100 tabular-nums truncate">{show(now)}</span>
     </label>
   );
 };
@@ -90,38 +88,40 @@ export const DubLineInspector: React.FC<{ line: PickedDubLine; actions: { curren
   const set = actions.set;
   return (
     <>
-      <span role="tablist" aria-label="Audio or line" className="flex gap-1 text-[11.5px]">
-        {(
-          [
-            ['audio', 'Audio'],
-            ['line', 'Line'],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            onClick={() => setTab(id)}
-            className={`h-7 px-2.5 rounded-md border cursor-default ${tab === id ? 'bg-[#1f1a33] text-violet-200 border-violet-500/60' : 'text-slate-400 border-edge hover:text-slate-200'}`}
-          >
-            {label}
-          </button>
-        ))}
-      </span>
+      <InspectorTabs<'audio' | 'line'>
+        label="Audio or line"
+        value={tab}
+        onChange={setTab}
+        className="-mx-3 -mt-3"
+        tabs={[
+          { id: 'audio', label: 'Audio', icon: Volume2, hint: 'Volume, speed and fades' },
+          { id: 'line', label: 'Line', icon: AudioLines, hint: 'Its words, whether it is in sync, a new take' },
+        ]}
+      />
       {many && <p className="text-[11px] text-slate-400">{line.count} parts picked: what you set here goes to all of them.</p>}
 
       {tab === 'audio' ? (
         <>
-          <InspectorCard icon={Volume2} title="Volume" value={line.muted ? 'Muted' : `${line.gainDb > 0 ? '+' : ''}${line.gainDb.toFixed(1)} dB`} foldable={false}>
+          <InspectorCard
+            icon={Volume2}
+            title="Volume"
+            value={line.muted ? 'Muted' : `${line.gainDb > 0 ? '+' : ''}${line.gainDb.toFixed(1)} dB`}
+            foldable={false}
+            onReset={() => set({ gainDb: 0 })}
+            resetDisabled={line.gainDb === 0}
+            resetTip="0 dB again"
+          >
             <SaveOnRelease label="Gain" value={line.gainDb} min={GAIN_MIN} max={GAIN_MAX} step={0.5} show={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`} onSave={(gainDb) => set({ gainDb })} />
-            {line.gainDb !== 0 && (
-              <button type="button" onClick={() => set({ gainDb: 0 })} className="self-end -mt-1 text-[11px] text-slate-400 hover:text-slate-100 flex items-center gap-1 cursor-default">
-                <RotateCcw className="w-3 h-3" /> 0 dB
-              </button>
-            )}
           </InspectorCard>
-          <InspectorCard icon={Gauge} title="Speed" value={`${Math.round(line.rate * 100)} %`} foldable={false}>
+          <InspectorCard
+            icon={Gauge}
+            title="Speed"
+            value={`${Math.round(line.rate * 100)} %`}
+            foldable={false}
+            onReset={isLine || many ? () => set({ rate: 1 }) : undefined}
+            resetDisabled={Math.abs(line.rate - 1) < 0.001}
+            resetTip="100 % again"
+          >
             <SaveOnRelease
               label="Speed"
               value={line.rate}
@@ -134,7 +134,15 @@ export const DubLineInspector: React.FC<{ line: PickedDubLine; actions: { curren
             />
             <p className="text-[11px] text-slate-500">{isLine || many ? 'Pitch stays the same. It keeps its start; slower stops at the next line.' : 'A clip keeps its own speed.'}</p>
           </InspectorCard>
-          <InspectorCard icon={SunDim} title="Fades" value={`${Math.round(line.fadeIn * 1000)} · ${Math.round(line.fadeOut * 1000)} ms`} foldable={false}>
+          <InspectorCard
+            icon={SunDim}
+            title="Fades"
+            value={`${Math.round(line.fadeIn * 1000)} · ${Math.round(line.fadeOut * 1000)} ms`}
+            foldable={false}
+            onReset={() => set({ fadeIn: 0, fadeOut: 0 })}
+            resetDisabled={line.fadeIn === 0 && line.fadeOut === 0}
+            resetTip="No fades"
+          >
             <SaveOnRelease label="In" value={line.fadeIn} min={0} max={1} step={0.01} show={(v) => `${Math.round(v * 1000)} ms`} onSave={(fadeIn) => set({ fadeIn })} />
             <SaveOnRelease label="Out" value={line.fadeOut} min={0} max={1} step={0.01} show={(v) => `${Math.round(v * 1000)} ms`} onSave={(fadeOut) => set({ fadeOut })} />
           </InspectorCard>

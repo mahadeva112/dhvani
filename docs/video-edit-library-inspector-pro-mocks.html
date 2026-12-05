@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — Effects Library + Inspector, pro grouping</title>
+<style>
+/* Tailwind utilities this page uses, compiled in (no network needed) */
+*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}html{line-height:1.5;-webkit-text-size-adjust:100%;tab-size:4}body{margin:0;line-height:inherit}h1,h2{font-size:inherit;font-weight:inherit}b,strong{font-weight:bolder}small{font-size:80%}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input{font-family:inherit;font-size:100%;font-weight:inherit;line-height:inherit;color:inherit;margin:0;padding:0}button{text-transform:none;background-color:transparent;background-image:none;cursor:pointer}h1,h2,p{margin:0}menu,ol,ul{list-style:none;margin:0;padding:0}svg{display:block;vertical-align:middle}
+*,::before,::after{--tw-ring-inset:;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / .5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000}
+.absolute{position:absolute}.relative{position:relative}.inset-x-3{left:.75rem;right:.75rem}.bottom-16{bottom:4rem}.left-3{left:.75rem}.top-10{top:2.5rem}.mx-auto{margin-left:auto;margin-right:auto}.mx-3{margin-left:.75rem;margin-right:.75rem}.mb-1{margin-bottom:.25rem}.mb-10{margin-bottom:2.5rem}.mb-2{margin-bottom:.5rem}.mt-1{margin-top:.25rem}.mt-2{margin-top:.5rem}.mt-3{margin-top:.75rem}.mt-4{margin-top:1rem}.mt-8{margin-top:2rem}.mb-1\.5{margin-bottom:.375rem}.ml-auto{margin-left:auto}
+.block{display:block}.flex{display:flex}.grid{display:grid}.h-\[356px\]{height:356px}.h-\[640px\]{height:640px}.\!h-6{height:1.5rem!important}.\!h-7{height:1.75rem!important}.h-11{height:2.75rem}.h-9{height:2.25rem}.h-8{height:2rem}.h-7{height:1.75rem}.h-6{height:1.5rem}.h-5{height:1.25rem}.min-h-0{min-height:0}.w-\[200px\]{width:200px}.w-\[340px\]{width:340px}.w-\[480px\]{width:480px}.w-\[168px\]{width:168px}.w-\[140px\]{width:140px}.w-\[84px\]{width:84px}.w-full{width:100%}.\!w-6{width:1.5rem!important}.w-5{width:1.25rem}.w-3{width:.75rem}.min-w-\[220px\]{min-width:220px}.min-w-0{min-width:0}.max-w-\[1340px\]{max-width:1340px}.max-w-\[90px\]{max-width:90px}.max-w-\[80px\]{max-width:80px}
+.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.cursor-pointer{cursor:pointer}.list-disc{list-style-type:disc}.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-end{align-items:flex-end}.items-center{align-items:center}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.self-start{align-self:flex-start}
+.gap-0{gap:0}.gap-0\.5{gap:.125rem}.gap-1{gap:.25rem}.gap-1\.5{gap:.375rem}.gap-2{gap:.5rem}.gap-2\.5{gap:.625rem}.gap-3{gap:.75rem}.gap-4{gap:1rem}.space-y-1>:not([hidden])~:not([hidden]){margin-top:.25rem}
+.overflow-hidden{overflow:hidden}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rounded{border-radius:.25rem}.rounded-sm{border-radius:.125rem}.rounded-md{border-radius:.375rem}.rounded-lg{border-radius:.5rem}
+.border{border-width:1px}.border-l-2{border-left-width:2px}.border-b{border-bottom-width:1px}.border-r{border-right-width:1px}.border-t{border-top-width:1px}.border-b-2{border-bottom-width:2px}.border-slate-600{border-color:rgb(71 85 105)}.border-slate-700{border-color:rgb(51 65 85)}.border-slate-800{border-color:rgb(30 41 59)}.border-yellow-400{border-color:rgb(250 204 21)}.border-violet-400{border-color:rgb(167 139 250)}.border-transparent{border-color:transparent}.border-\[\#24262b\]{border-color:#24262b}.border-\[\#1d1f23\]{border-color:#1d1f23}.border-\[\#2a2c32\]{border-color:#2a2c32}.border-amber-400\/40{border-color:rgb(251 191 36 / .4)}.border-fuchsia-500\/50{border-color:rgb(217 70 239 / .5)}
+.bg-black\/50{background-color:rgb(0 0 0 / .5)}.bg-white\/\[\.03\]{background-color:rgb(255 255 255 / .03)}.bg-white\/5{background-color:rgb(255 255 255 / .05)}.bg-\[\#0f1013\]{background-color:#0f1013}.bg-\[\#14151a\]{background-color:#14151a}.bg-\[\#0d0e11\]{background-color:#0d0e11}.bg-amber-400\/10{background-color:rgb(251 191 36 / .1)}.bg-amber-400\/20{background-color:rgb(251 191 36 / .2)}.bg-violet-500\/60{background-color:rgb(139 92 246 / .6)}.bg-fuchsia-500\/10{background-color:rgb(217 70 239 / .1)}
+.p-1\.5{padding:.375rem}.p-2{padding:.5rem}.p-3{padding:.75rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.px-1{padding-left:.25rem;padding-right:.25rem}.px-1\.5{padding-left:.375rem;padding-right:.375rem}.px-2{padding-left:.5rem;padding-right:.5rem}.px-2\.5{padding-left:.625rem;padding-right:.625rem}.px-3{padding-left:.75rem;padding-right:.75rem}.\!px-1\.5{padding-left:.375rem!important;padding-right:.375rem!important}.\!px-2{padding-left:.5rem!important;padding-right:.5rem!important}.py-0\.5{padding-top:.125rem;padding-bottom:.125rem}.py-1{padding-top:.25rem;padding-bottom:.25rem}.py-1\.5{padding-top:.375rem;padding-bottom:.375rem}.py-2{padding-top:.5rem;padding-bottom:.5rem}.pl-5{padding-left:1.25rem}.pr-1{padding-right:.25rem}.pt-1{padding-top:.25rem}.pt-2{padding-top:.5rem}.pt-3{padding-top:.75rem}
+.text-center{text-align:center}.text-\[10px\]{font-size:10px}.text-\[10\.5px\]{font-size:10.5px}.text-\[11px\]{font-size:11px}.text-\[11\.5px\]{font-size:11.5px}.text-\[12px\]{font-size:12px}.text-\[12\.5px\]{font-size:12.5px}.text-\[13px\]{font-size:13px}.text-\[15px\]{font-size:15px}.text-\[16px\]{font-size:16px}.text-\[20px\]{font-size:20px}.font-normal{font-weight:400}.font-semibold{font-weight:600}.font-bold{font-weight:700}.uppercase{text-transform:uppercase}.leading-relaxed{line-height:1.625}.tracking-wide{letter-spacing:.025em}
+.text-slate-100{color:rgb(241 245 249)}.text-slate-200{color:rgb(226 232 240)}.text-slate-300{color:rgb(203 213 225)}.text-slate-400{color:rgb(148 163 184)}.text-slate-500{color:rgb(100 116 139)}.text-violet-100{color:rgb(237 233 254)}.text-violet-200{color:rgb(221 214 254)}.text-violet-300{color:rgb(196 181 253)}.text-amber-200{color:rgb(253 230 138)}.text-amber-300{color:rgb(252 211 77)}.text-sky-300{color:rgb(125 211 252)}
+.ring-1{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow),var(--tw-ring-shadow),var(--tw-shadow,0 0 #0000)}.ring-amber-400\/60{--tw-ring-color:rgb(251 191 36 / .6)}
+</style>
+<style>
+  body { background:#08090a; color:#ececef; font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", "Noto Sans Devanagari", sans-serif; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .panel { background: linear-gradient(180deg,#131418 0%,#101114 100%); border:1px solid #24262b; border-radius:14px; box-shadow: inset 0 1px 0 rgba(255,255,255,.035); }
+  svg.i { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+  svg.s { width:12px; height:12px; }
+  .mtab { padding:6px 12px; border-radius:10px; font-size:13px; color:#abadb5; border:1px solid #24262b; background:#111214; cursor:pointer; }
+  .mtab.on { color:#fff; background:#1f1a33; border-color:#8b5cf6; }
+  .pick { padding:4px 10px; border-radius:999px; font-size:12px; color:#abadb5; border:1px solid #24262b; cursor:pointer; }
+  .pick.on { color:#fde68a; border-color:#f59e0b; background:rgba(245,158,11,.12); }
+  .tg { font-size:9.5px; padding:1px 5px; border-radius:4px; font-weight:600; letter-spacing:.02em; white-space:nowrap; }
+  .tg.n { color:#5eead4; background:rgba(20,184,166,.14); border:1px solid rgba(45,212,191,.35); }
+  .tg.e { color:#fcd34d; background:rgba(245,158,11,.12); border:1px solid rgba(245,158,11,.4); }
+  .ib { width:26px; height:26px; border-radius:6px; display:grid; place-items:center; color:#9a9ca5; cursor:pointer; }
+  .ib:hover { color:#fff; background:#1d1f24; }
+  .search { display:flex; align-items:center; gap:6px; height:28px; padding:0 8px; border:1px solid #2a2c32; background:#0d0e11; border-radius:8px; color:#6f727c; font-size:12px; }
+  .chip { padding:2px 8px; border-radius:999px; border:1px solid #2a2c32; font-size:11px; color:#9a9ca5; cursor:pointer; white-space:nowrap; }
+  .chip.on { color:#ede9fe; border-color:#8b5cf6; background:rgba(139,92,246,.15); }
+  .tile { position:relative; border-radius:8px; border:1px solid #24262b; background:#0b0c0e; overflow:hidden; cursor:grab; }
+  .tile:hover { border-color:#8b5cf6; }
+  .tile .pic { height:56px; display:grid; place-items:center; font-size:11px; color:#e5e7eb; font-weight:600; }
+  .tile .nm { font-size:10.5px; color:#c6c8ce; padding:4px 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:flex; gap:4px; align-items:center; }
+  .tile .st { position:absolute; top:4px; right:4px; width:20px; height:20px; border-radius:5px; background:rgba(0,0,0,.55); display:grid; place-items:center; color:#d1d5db; opacity:0; }
+  .tile:hover .st, .tile .st.fav { opacity:1; } .tile .st.fav { color:#fbbf24; }
+  .tile .st.fav svg { fill:#fbbf24; }
+  .kind { height:30px; display:flex; align-items:center; gap:8px; padding:0 8px; border-radius:6px; font-size:12px; color:#9a9ca5; cursor:pointer; position:relative; }
+  .kind:hover { color:#fff; background:rgba(255,255,255,.05); }
+  .kind.on { background:rgba(139,92,246,.15); color:#ede9fe; font-weight:500; }
+  .kind.on::before { content:""; position:absolute; left:-6px; top:6px; bottom:6px; width:3px; border-radius:0 3px 3px 0; background:#a78bfa; }
+  .kind .cnt { margin-left:auto; font-size:10px; color:#6f727c; font-family:"JetBrains Mono",monospace; }
+  .kind.sub { height:24px; padding-left:28px; font-size:11.5px; }
+  .ghd { font-size:9.5px; letter-spacing:.08em; text-transform:uppercase; color:#6f727c; font-weight:600; padding:8px 8px 3px; display:flex; align-items:center; gap:4px; }
+  .cue { display:flex; gap:12px; align-items:center; padding:0 10px; height:34px; border-bottom:1px solid #1d1f23; font-size:13px; }
+  .cue .t { font-size:10.5px; color:#6f727c; width:42px; } .cue.on .t { color:#fbbf24; }
+  /* Inspector building blocks */
+  .rng { width:100%; height:4px; accent-color:#8b5cf6; }
+  .seg { display:inline-flex; gap:2px; padding:2px; border:1px solid #2a2c32; border-radius:7px; background:#16171b; font-size:10.5px; }
+  .seg span { padding:2px 7px; border-radius:5px; color:#8b8e98; white-space:nowrap; } .seg span.on { background:#2a2c33; color:#fff; }
+  .dd { display:inline-flex; align-items:center; justify-content:space-between; gap:6px; min-width:120px; height:24px; padding:0 8px; border:1px solid #2a2c32; border-radius:6px; background:#16171b; font-size:11px; color:#e5e7eb; }
+  .sw { width:26px; height:15px; border-radius:999px; background:#2a2c33; position:relative; flex-shrink:0; }
+  .sw::after { content:""; position:absolute; top:2px; left:2px; width:11px; height:11px; border-radius:50%; background:#8b8e98; }
+  .sw.on { background:#7c3aed; } .sw.on::after { left:13px; background:#fff; }
+  .kf { color:#5b5e68; cursor:pointer; } .kf:hover { color:#c4b5fd; } .kf.has { color:#fbbf24; } .kf.has svg { fill:#fbbf24; }
+  .btn { height:24px; padding:0 8px; border-radius:6px; font-size:11px; color:#d1d5db; background:rgba(255,255,255,.05); display:inline-flex; align-items:center; gap:5px; cursor:pointer; white-space:nowrap; }
+  .btn:hover { background:rgba(255,255,255,.1); color:#fff; } .btn.dg:hover { color:#fda4af; background:rgba(244,63,94,.1); }
+  .val { font-family:"JetBrains Mono",monospace; font-size:11px; color:#ececef; min-width:52px; text-align:right; }
+  .lbl { font-size:11.5px; color:#9a9ca5; }
+  /* Mock A section (Resolve) */
+  .secA { border-bottom:1px solid #1d1f23; }
+  .secA .hd { display:flex; align-items:center; gap:6px; height:32px; padding:0 10px; background:#14151a; font-size:12px; font-weight:600; color:#e5e7eb; cursor:pointer; }
+  .secA .hd .rs { opacity:.35; } .secA .hd:hover .rs { opacity:1; }
+  .secA .bd { padding:8px 10px 10px; display:flex; flex-direction:column; gap:8px; }
+  .itabA { flex:1; display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 0 5px; font-size:10.5px; color:#8b8e98; border-bottom:2px solid transparent; cursor:pointer; }
+  .itabA.on { color:#ede9fe; border-color:#8b5cf6; }
+  /* Mock B (Premiere effect controls) */
+  .ecRow { display:grid; grid-template-columns: 1fr 108px; min-height:26px; align-items:center; }
+  .ecL { display:flex; align-items:center; gap:6px; padding:0 8px; font-size:11.5px; color:#b6b8c0; min-width:0; }
+  .ecR { position:relative; height:100%; border-left:1px solid #24262b; background:#0d0e11; }
+  .ecR .bar { position:absolute; top:6px; bottom:6px; left:6px; right:6px; border-radius:3px; background:rgba(139,92,246,.18); }
+  .ecR .kd { position:absolute; top:50%; width:8px; height:8px; margin:-4px 0 0 -4px; transform:rotate(45deg); background:#fbbf24; border-radius:1px; }
+  .ecR .ph { position:absolute; top:0; bottom:0; width:1px; background:#ef4444; left:46%; }
+  .fx { font-size:9px; font-weight:700; color:#c4b5fd; border:1px solid #6d28d9; border-radius:3px; padding:0 3px; }
+  .fx.off { color:#5b5e68; border-color:#3a3d45; }
+  /* Mock C (today's cards, tidied) */
+  .card { border:1px solid #24262b; background:#0f1013; border-radius:12px; }
+  .card .hd { display:flex; align-items:center; gap:8px; padding:0 10px; height:38px; font-size:12.5px; font-weight:600; }
+  .card .hd .v { margin-left:auto; font-weight:400; font-size:11px; color:#8b8e98; }
+  .card .hd .rs { opacity:0; } .card:hover .hd .rs { opacity:1; }
+  .card .bd { padding:10px 12px; display:flex; flex-direction:column; gap:9px; border-top:1px solid #24262b; }
+  .ico { width:22px; height:22px; border-radius:6px; background:rgba(139,92,246,.13); color:#c4b5fd; display:grid; place-items:center; flex-shrink:0; }
+  .itabC { height:26px; padding:0 10px; border-radius:6px; border:1px solid #24262b; font-size:11.5px; color:#9a9ca5; cursor:pointer; display:inline-flex; align-items:center; gap:5px; }
+  .itabC.on { background:#1f1a33; color:#ddd6fe; border-color:rgba(139,92,246,.6); }
+  .film { background-image:url('mock-assets/review-video-demo.webp'); background-size:cover; background-position:center; }
+  .note { background:#101114; border:1px solid #24262b; border-radius:12px; }
+  .note b { color:#e9d5ff; }
+  table.inv td, table.inv th { border-bottom:1px solid #1d1f23; padding:6px 8px; vertical-align:top; text-align:left; }
+  table.inv th { color:#8b8e98; font-weight:600; font-size:11px; }
+  .scroll::-webkit-scrollbar { width:8px; } .scroll::-webkit-scrollbar-thumb { background:#2a2c33; border-radius:8px; }
+  kbd { font-family:"JetBrains Mono",monospace; font-size:10px; padding:0 5px; border-radius:4px; border:1px solid #3a3d45; color:#c6c8ce; background:#15161a; }
+</style>
+</head>
+<body class="p-5">
+<div class="max-w-[1340px] mx-auto">
+  <h1 class="text-[20px] font-semibold">Video edit: Effects Library আর Inspector — আরও pro সাজানো</h1>
+  <p class="text-[13px] text-slate-400 mt-1">তিনটে পথ। ওপরে Mock বাছুন, তারপর হলুদ বোতামে "কী বাছা আছে" বদলে Inspector দেখুন। বাঁদিকের তালিকায় ক্লিক করলে Library-র ভেতরটাও বদলায়।
+    <span class="tg n">নতুন</span> = শুধু UI, সহজ · <span class="tg e">নতুন · রেন্ডার</span> = preview + MP4 + DaVinci তিন জায়গাতেই কাজ লাগবে। যা আজ আছে তার কিছুই বাদ যায়নি (নিচে পুরো তালিকা)।</p>
+
+  <div class="flex gap-2 mt-4" id="mocks">
+    <button class="mtab on" data-m="A">Mock A · Resolve-এর মতো</button>
+    <button class="mtab" data-m="B">Mock B · Premiere-এর মতো</button>
+    <button class="mtab" data-m="C">Mock C · আজকেরটাই, গুছিয়ে</button>
+  </div>
+  <div class="flex flex-wrap items-center gap-2 mt-3 text-[12px] text-slate-400" id="picks">বাছা আছে:
+    <span class="pick on" data-p="none">কিছু না (Project)</span>
+    <span class="pick" data-p="clip">ভিডিও ক্লিপ (V2)</span>
+    <span class="pick" data-p="caption">ক্যাপশন</span>
+    <span class="pick" data-p="text">টেক্সট</span>
+    <span class="pick" data-p="transition">ট্রানজিশন</span>
+    <span class="pick" data-p="dub">ডাব লাইন</span>
+    <span class="pick" data-p="look">Look</span>
+  </div>
+
+  <!-- The stage: Library | picture | Inspector, same widths as the app (480 / flex / 340) -->
+  <div class="flex gap-3 mt-4 h-[640px]">
+    <aside class="panel w-[480px] shrink-0 flex flex-col min-h-0 overflow-hidden" id="lib"></aside>
+    <section class="panel flex-1 min-w-[220px] flex flex-col items-center justify-center gap-3 p-3">
+      <div class="relative w-[200px] h-[356px] rounded-md overflow-hidden film border border-slate-700">
+        <div class="absolute inset-x-3 bottom-16 text-center text-[15px] font-semibold" style="text-shadow:0 2px 6px #000">मैं ये सब से <span style="color:#facc15">नहीं</span> कह रहा</div>
+        <div class="absolute left-3 top-10 px-2 py-1 rounded bg-black/50 text-[12px] font-bold border-l-2 border-yellow-400">A New Start</div>
+      </div>
+      <div class="flex items-center gap-2 text-[11px] text-slate-500"><span class="mono text-slate-300">00:00:02:10</span> · 9:16 · 1080×1920</div>
+    </section>
+    <aside class="panel w-[340px] shrink-0 flex flex-col min-h-0 overflow-hidden" id="insp"></aside>
+  </div>
+
+  <div class="note p-4 mt-4 text-[13px] leading-relaxed text-slate-300" id="about"></div>
+
+  <!-- Inventory + gaps -->
+  <h2 class="text-[16px] font-semibold mt-8">১) আজ যা আছে — কিছুই হারাবে না</h2>
+  <div class="grid grid-cols-2 gap-4 mt-3 text-[12px]">
+    <div class="note p-3">
+      <div class="font-semibold text-slate-200 mb-2">Effects Library (বাঁদিক, ৮টা kind, ৩ দলে)</div>
+      <table class="inv w-full">
+        <tr><th>Kind</th><th>ভেতরে যা আছে</th></tr>
+        <tr><td>Media</td><td>Bin, Import / ফাইল ফেলা, টেনে টাইমলাইনে, "playhead-এ বসাও", hover skim, Source viewer-এ খোলা</td></tr>
+        <tr><td>Captions</td><td>পুরো তালিকা: লেখা বদল, সময় বদল, split/merge, Undo/Redo, "N too fast", "Back to automatic"</td></tr>
+        <tr><td>Titles</td><td>"Find a title" খোঁজা; দল: Titles, Names, Lower thirds, Social, Info, Quotes, News, Behind person; ক্লিকে playhead-এ</td></tr>
+        <tr><td>Texts</td><td>নিজের টেক্সটের তালিকা, Add at playhead, Delete, Play from, এক ফ্রেম আগে/পরে</td></tr>
+        <tr><td>Text effects</td><td>156 animation, "Find an animation", Apply to: সব/এই ক্যাপশন/টেক্সট, Ctrl+ক্লিক = Take turns, Smart Auto (Mood); ডানদিকে Motion inspector (In, Out, Speed, Order, Captions in a row)</td></tr>
+        <tr><td>Caption styles</td><td>তৈরি look, "Keep the look" (নিজের সেভ), Remove saved look</td></tr>
+        <tr><td>Transitions</td><td>Cross dissolve, Dip to black, Dip to white; "On the timeline" তালিকা → কাটে যাও</td></tr>
+        <tr><td>Looks</td><td>৯টা: Warm, Cool, Teal &amp; orange, Golden, Vivid, Faded, Mono, Sepia, Night; playhead থেকে Look lane-এ</td></tr>
+        <tr><td>ফ্রেম</td><td>Fold বোতাম / লাল kind-এ আবার ক্লিক, চওড়া টানা 400–720 (double-click = 480), ওপরে hint লেখা</td></tr>
+      </table>
+    </div>
+    <div class="note p-3">
+      <div class="font-semibold text-slate-200 mb-2">Inspector (ডানদিক, যা বাছা তার ওপর)</div>
+      <table class="inv w-full">
+        <tr><th>বাছা</th><th>ট্যাব ও কার্ড</th></tr>
+        <tr><td>কিছু না</td><td><b>MP4</b>: The MP4 (Length, Picture + Frame), What goes in (→ Mix), Markers (+ At playhead) · <b>Mix</b>: Music and sounds, The video's own sound (Level), Lower them while the dub speaks (Dip by) · <b>Captions</b>: Text, Outline &amp; shadow, Background, Position, Word highlight, Motion, saved looks</td></tr>
+        <tr><td>V2+ ক্লিপ</td><td>ওপরে বার: Duplicate, Detach/Link sound, Replace, Delete, "Selected: x s" · <b>Video</b>: Transform (Zoom, X, Y, Rotation, ◆, reset), Crop (L/R/T/B, Keep whole picture), Opacity, Speed (+ Freeze), Fade and dissolve · <b>Transition</b>: Cut/Dissolve/Black/White + length</td></tr>
+        <tr><td>V1 (Move)</td><td>Video: Transform (Zoom, X, Y, Rotation, ◆, Fill again)</td></tr>
+        <tr><td>টেক্সট</td><td><b>Text</b>: লেখা, Font and colour (Font, Size, Bold, colours, Effect, Edge), Place (Quick place, Across, Down), When, Layer (T1/Person/T2) · <b>Animation</b>: In/Loop/Out, Speed, takes, "Give every text on T1"</td></tr>
+        <tr><td>ক্যাপশন</td><td><b>Caption</b>: সময় নাজ, Word highlight, Join next, Remove, Go to · <b>Words</b>: শব্দ বেছে Effect/Colour/Size, Highlight automatically · <b>Style</b>: সব ক্যাপশনের Style</td></tr>
+        <tr><td>Look</td><td>Look (৯টা থেকে), Strength, Where (playhead-এ শুরু/শেষ), Remove</td></tr>
+        <tr><td>ডাব লাইন</td><td><b>Audio</b>: Volume (Gain), Fades In/Out, Speed · <b>Line</b>: Retake (T), Split at playhead, Join, Remove</td></tr>
+        <tr><td>সব কার্ড</td><td>ভাঁজ হয় (▾), কিছুতে সুইচ। কিন্তু reset ↺ শুধু Transform-এ।</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <h2 class="text-[16px] font-semibold mt-8">২) Resolve / Premiere-এর তুলনায় যা নেই</h2>
+  <div class="grid grid-cols-2 gap-4 mt-3 text-[12.5px] leading-relaxed">
+    <div class="note p-3">
+      <div class="font-semibold text-slate-200 mb-1">Library</div>
+      <ul class="list-disc pl-5 space-y-1 text-slate-300">
+        <li><b>সব kind জুড়ে এক খোঁজা</b> (আজ শুধু Titles আর Text effects-এ আলাদা খোঁজা) <span class="tg n">নতুন</span></li>
+        <li><b>★ Favourites</b> — যে কোনো title/animation/look/transition-এ তারা, ওপরে নিজের দল <span class="tg n">নতুন</span></li>
+        <li><b>Recently used</b> সারি <span class="tg n">নতুন</span></li>
+        <li><b>Audio দল</b>: Bin-এর গান/শব্দ আলাদা করে দেখানো <span class="tg n">নতুন</span>; Audio crossfade <span class="tg e">নতুন · রেন্ডার</span></li>
+        <li><b>Generators</b>: Solid colour, Gradient, Blurred fill (9:16-এ ফাঁকা জায়গা), Countdown <span class="tg e">নতুন · রেন্ডার</span></li>
+        <li><b>উপ-দল গাছে</b>: Titles ▸ Lower thirds…, Text effects ▸ In / Loop / Out, Transitions ▸ Dissolve / Dip <span class="tg n">নতুন</span></li>
+        <li>Grid / List দেখার বদল, প্রতিটা kind-এর পাশে সংখ্যা (টাইমলাইনে কটা আছে) <span class="tg n">নতুন</span></li>
+      </ul>
+    </div>
+    <div class="note p-3">
+      <div class="font-semibold text-slate-200 mb-1">Inspector</div>
+      <ul class="list-disc pl-5 space-y-1 text-slate-300">
+        <li><b>প্রতি সেকশনে reset ↺</b> আর <b>চালু/বন্ধ সুইচ</b> (আজ শুধু Transform-এ reset) <span class="tg n">নতুন</span></li>
+        <li><b>File ট্যাব</b>: নাম, মাপ, frame rate, ফাইলের কতটা ব্যবহার, "Show in Media" <span class="tg n">নতুন</span></li>
+        <li><b>ক্লিপের নিজের শব্দ</b>: Volume, Pan, Fade (আজ V2 ক্লিপের শব্দ পুরো জোরে বাজে) <span class="tg e">নতুন · রেন্ডার</span></li>
+        <li><b>Effects ট্যাব</b>: এই ক্লিপের ওপর কোন Look চলছে দেখানো <span class="tg n">নতুন</span>; ক্লিপেই Look লাগানো <span class="tg e">নতুন · রেন্ডার</span></li>
+        <li><b>ট্রানজিশন নিজে বাছা যায়</b> (টাইমলাইনে কাটের দাগে ক্লিক → Transition inspector), "Same on every cut" <span class="tg n">নতুন</span>; Ease <span class="tg e">নতুন · রেন্ডার</span></li>
+        <li>Opacity-তে Blend mode (Screen, Multiply…) <span class="tg e">নতুন · রেন্ডার</span></li>
+        <li>Copy / Paste attributes (এক ক্লিপের Transform/Crop/Opacity অন্যটায়) <span class="tg n">নতুন</span></li>
+        <li>Project-এ Frame rate দেখানো, Export বোতামের রাস্তা <span class="tg n">নতুন</span></li>
+      </ul>
+    </div>
+  </div>
+  <p class="text-[12px] text-slate-500 mt-3 mb-10">যা বাদ রাখা হয়েছে: শব্দের ওপর লুকোনো DSP/audio effect (নিয়ম: কোনো লুকোনো প্রক্রিয়া নয়), Stabilize, Reverse speed (preview + MP4 + শব্দ + DaVinci সব লাগবে — আলাদা করে জিজ্ঞেস করব)।</p>
+</div>
+
+<script>
+/* ---------- icons (lucide-like, literal action icons only) ---------- */
+const P = {
+  folder:'<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>',
+  subs:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/>',
+  titles:'<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  type:'<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
+  orbit:'<circle cx="12" cy="12" r="3"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M10.4 21.9a10 10 0 0 0 9.94-15.4M13.6 2.1a10 10 0 0 0-9.94 15.4"/>',
+  palette:'<circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16a6 6 0 0 0 6-6c0-4.9-4.5-8.6-10-8.6Z"/>',
+  blend:'<circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/>',
+  contrast:'<circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/>',
+  star:'<polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.8 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  music:'<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  wave:'<path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/>',
+  image:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/>',
+  film:'<rect x="2" y="2" width="20" height="20" rx="2.2"/><path d="M7 2v20M17 2v20M2 12h20M2 7h5M2 17h5M17 17h5M17 7h5"/>',
+  move:'<path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/>',
+  crop:'<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  gauge:'<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+  reset:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+  diamond:'<path d="M12 2 22 12 12 22 2 12z"/>',
+  chev:'<path d="m6 9 6 6 6-6"/>', chevR:'<path d="m9 6 6 6-6 6"/>',
+  x:'<path d="M18 6 6 18M6 6l12 12"/>',
+  copy:'<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  paste:'<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+  unlink:'<path d="M18.84 12.25l1.72-1.71a4.99 4.99 0 0 0-7.07-7.07l-1.72 1.71M5.17 11.75l-1.71 1.71a4.99 4.99 0 0 0 7.07 7.07l1.71-1.71M8 2v3M2 8h3M16 22v-3M22 16h-3"/>',
+  file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  filevid:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m10 11 5 3-5 3z"/>',
+  trash:'<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  volume:'<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
+  flag:'<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/>',
+  layers:'<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
+  pin:'<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  grid:'<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
+  list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  sliders:'<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  info:'<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  clapper:'<path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z"/><path d="m6.2 5.3 3.1 3.9M12.4 3.4l3.1 4M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  font:'<path d="m3 15 4-8 4 8M4 13h6"/><circle cx="18" cy="12" r="3"/><path d="M21 9v6"/>',
+  scissors:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/>',
+  retake:'<path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+  merge:'<path d="m8 6 4-4 4 4M12 2v10.3a4 4 0 0 1-1.17 2.87L4 22M20 22l-5-5"/>',
+  goto:'<path d="M5 12h14M12 5l7 7-7 7"/>',
+  download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+  fold:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M16 15l-3-3 3-3"/>',
+  library:'<path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/>',
+  audio:'<path d="M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2"/>',
+};
+const ic = (n, c='') => `<svg class="i ${c}" viewBox="0 0 24 24">${P[n]||''}</svg>`;
+const N = '<span class="tg n">নতুন</span>', E = '<span class="tg e">নতুন · রেন্ডার</span>';
+
+/* ---------- Library content, shared by all mocks ---------- */
+const sw = (bg, label='', color='#fff') => `<div class="pic" style="background:${bg};color:${color}">${label}</div>`;
+const tile = (name, pic, fav=false, tag='') => `<div class="tile">${pic}<div class="st ${fav?'fav':''}">${ic('star','s')}</div><div class="nm"><span class="truncate">${name}</span>${tag}</div></div>`;
+const grid = (tiles, cols=3) => `<div class="grid gap-2" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${tiles.join('')}</div>`;
+const hd = t => `<div class="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold mt-1">${t}</div>`;
+const LOOKS = [['Warm','linear-gradient(135deg,#7c4a1e,#e0a35a)'],['Cool','linear-gradient(135deg,#1e3a5f,#6fa8dc)'],['Teal & orange','linear-gradient(135deg,#0f766e,#f97316)'],['Golden','linear-gradient(135deg,#78350f,#fbbf24)'],['Vivid','linear-gradient(135deg,#be185d,#22c55e)'],['Faded','linear-gradient(135deg,#6b7280,#d6d3d1)'],['Mono','linear-gradient(135deg,#111,#ddd)'],['Sepia','linear-gradient(135deg,#5b3a1a,#d2b48c)'],['Night','linear-gradient(135deg,#0b1026,#3b4a8a)']];
+const CONTENT = {
+  fav: () => `${hd('Favourites')}${grid([tile('Lower third bar',sw('#1b1d24','<span style="border-left:3px solid #facc15;padding-left:4px">Name</span>'),true),tile('Punch in',sw('#1a1630','Punch'),true),tile('Warm',sw(LOOKS[0][1]),true),tile('Cross dissolve',sw('linear-gradient(90deg,#6d5ce8,#14b8a6)'),true)])}
+    ${hd('Recently used '+N)}${grid([tile('Big title',sw('#15161b','A New Start')),tile('Dip to black',sw('linear-gradient(90deg,#6d5ce8,#000 50%,#14b8a6)')),tile('Typewriter',sw('#1a1630','Type|'))])}`,
+  media: () => `<div class="flex items-center gap-2"><span class="btn">${ic('plus','s')} Import</span><span class="text-[11px] text-slate-500">or drop files here</span></div>
+    ${hd('In the bin')}${grid([tile('talk-hindi.mp4 · V1',`<div class="pic film"></div>`),tile('broll-temple.mp4',sw('linear-gradient(135deg,#3f2d14,#a16207)')),tile('broll-river.mp4',sw('linear-gradient(135deg,#0c4a6e,#38bdf8)')),tile('bgm-flute.mp3',sw('#141a26',ic('music'),'#93c5fd'))])}`,
+  captions: () => `<div class="flex items-center gap-2 mb-1"><span class="h-6 px-2 rounded-md border border-amber-400/40 bg-amber-400/10 text-[11px] text-amber-200 flex items-center">2 too fast</span><span class="flex-1"></span><span class="btn">Undo</span><span class="btn">Redo</span></div>
+    <div class="rounded-lg border border-slate-800 overflow-hidden">${[['0:00.0','आपको सिर्फ़ चौबीस कौर'],['0:01.6','खाने चाहिए'],['0:02.4','मैं ये सब से नहीं कह रहा',1],['0:04.5','अगर आपको लगे कि दिन'],['0:06.0','भर आपको नींद आती'],['0:07.3','रहती है'],['0:07.9','तो आप सिर्फ़ चौबीस कौर']].map(([t,x,on])=>`<div class="cue ${on?'on':''}"><span class="t mono">${t}${on?' ●':''}</span><span>${x}</span></div>`).join('')}</div>`,
+  titles: () => `<div class="flex flex-wrap gap-1.5">${['All','Titles','Names','Lower thirds','Social','Info','Quotes','News','Behind person'].map((g,i)=>`<span class="chip ${i==3?'on':''}">${g}</span>`).join('')}</div>
+    ${grid([tile('Lower third bar',sw('#1b1d24','<span style="border-left:3px solid #facc15;padding-left:4px">Name</span>'),true),tile('Name strap',sw('#1b1d24','<span style="background:#7c3aed;padding:1px 4px">Speaker</span>')),tile('Two-line name',sw('#1b1d24','Name<br><small style="font-weight:400;color:#aaa">Role</small>')),tile('Glass lower',sw('linear-gradient(135deg,#1e293b,#334155)','Name')),tile('Red news strip',sw('#1b1d24','<span style="background:#dc2626;padding:1px 4px">LIVE</span>')),tile('Underline',sw('#1b1d24','<u>Name</u>'))])}`,
+  texts: () => `<span class="btn self-start">${ic('plus','s')} Add a text at the playhead</span>
+    <div class="flex flex-col gap-1.5">${[['0:05.0','A New Start','T1'],['0:21.3','Subscribe','T1'],['0:40.0','चौबीस कौर','Person']].map(([t,x,l],i)=>`<div class="flex items-center gap-2 h-9 px-2 rounded-lg border ${i==0?'border-fuchsia-500/50 bg-fuchsia-500/10':'border-slate-800'} text-[12px]"><span class="mono text-[10.5px] text-slate-500">${t}</span><span class="flex-1 truncate">${x}</span><span class="text-[10px] text-slate-500">${l}</span></div>`).join('')}</div>`,
+  motion: () => `<div class="flex items-center gap-2"><span class="lbl">Apply to</span><span class="seg"><span class="on">All 47 captions</span><span>Caption 3</span><span>Text</span></span></div>
+    <div class="flex flex-wrap gap-1.5">${['In','Loop','Out','Words','Smart Auto'].map((g,i)=>`<span class="chip ${i==0?'on':''}">${g}</span>`).join('')}</div>
+    ${grid(['Fade','Punch','Typewriter','Bounce','Slide up','Pop','Blur in','Wave','Zoom out'].map((n,i)=>tile(n,sw('#1a1630',n),i==1)))}`,
+  styles: () => `${grid([['Plain','#111','#fff'],['Boxed','#111','#fff'],['Karaoke','#111','#facc15'],['Bold yellow','#111','#fde047'],['Outline','#111','#fff'],['Soft shadow','#111','#e5e7eb']].map(([n,b,c],i)=>tile(n,sw(b,`<span style="color:${c};${n=='Boxed'?'background:#000a;padding:1px 4px':''}">नहीं कह रहा</span>`),i==2)))}
+    ${hd('Your looks')}${grid([tile('My Isha look',sw('#111','<span style="color:#fbbf24">नहीं</span>'))])}`,
+  transitions: () => `${grid([tile('Cross dissolve',sw('linear-gradient(90deg,#6d5ce8,#14b8a6)'),true),tile('Dip to black',sw('linear-gradient(90deg,#6d5ce8,#000 50%,#14b8a6)')),tile('Dip to white',sw('linear-gradient(90deg,#6d5ce8,#fff 50%,#14b8a6)'))])}
+    ${hd('On the timeline')}<div class="text-[12px] text-slate-300 flex flex-col gap-1"><div class="flex justify-between"><span>broll-temple → broll-river</span><span class="mono text-slate-500">0:12.4 · 0.5 s</span></div><div class="flex justify-between"><span>broll-river → (V1)</span><span class="mono text-slate-500">0:18.0 · dip</span></div></div>`,
+  looks: () => grid(LOOKS.map(([n,g],i)=>tile(n,sw(g),i==0))),
+  generators: () => `<p class="text-[11.5px] text-slate-400">A picture of its own on a video track — under a title, or to fill a 9:16 frame.</p>${grid([tile('Solid colour',sw('#7c3aed'),false,E),tile('Gradient',sw('linear-gradient(135deg,#7c3aed,#0ea5e9)'),false,E),tile('Blurred fill',`<div class="pic film" style="filter:blur(3px)"></div>`,false,E),tile('Countdown',sw('#111','3'),false,E)])}`,
+  audio: () => `${hd('Music & sound in the bin '+N)}<div class="flex flex-col gap-1.5">${['bgm-flute.mp3 · 2:14','whoosh.wav · 0:01'].map(x=>`<div class="flex items-center gap-2 h-9 px-2 rounded-lg border border-slate-800 text-[12px]">${ic('music','text-sky-300')}<span class="flex-1">${x}</span><span class="text-[10px] text-slate-500">drag to A</span></div>`).join('')}</div>
+    ${hd('Audio transitions')}${grid([tile('Crossfade',sw('#141a26',ic('wave'),'#93c5fd'),false,E)])}
+    <p class="text-[11px] text-slate-500">No sound effects that change the voice on their own: only what you put there.</p>`,
+};
+
+/* ---------- Mock A: Resolve — search + tree with groups and sub-kinds ---------- */
+const TREE_A = [
+  ['', [['fav','star','Favourites','4']]],
+  ['Media', [['media','folder','Media bin','4']]],
+  ['Captions', [['captions','subs','Caption list','47'],['styles','palette','Caption styles','']]],
+  ['Text', [['titles','titles','Titles','',['Titles','Names','Lower thirds','Social','Info','Quotes','News','Behind person']],['texts','type','Texts','3'],['motion','orbit','Text effects','',['In','Loop','Out','Words','Smart Auto']]]],
+  ['Video', [['transitions','blend','Transitions','2',['Dissolve','Dip']],['looks','contrast','Looks','1'],['generators','image','Generators','']]],
+  ['Audio', [['audio','audio','Music & sound','2']]],
+];
+let libKind = {A:'titles', B:'titles', C:'titles'};
+let openTree = {titles:true};
+let libSub = {titles:2, motion:0}; // the picked sub-group in Mock A's tree; the tree is the only place it shows
+function libA() {
+  const k = libKind.A;
+  const tree = TREE_A.map(([g, items]) => `${g?`<div class="ghd">${g}${g=='Audio'?' '+N:''}</div>`:''}${items.map(([id,icon,label,cnt,subs])=>`
+      <div class="kind ${k==id&&libSub[id]==null?'on':''}" data-k="${id}">${subs?`<span class="text-slate-500" data-t="${id}">${ic(openTree[id]?'chev':'chevR','s')}</span>`:'<span class="w-3"></span>'}${ic(icon)}<span class="truncate">${label}</span>${id=='generators'?'':''}<span class="cnt">${cnt}</span></div>
+      ${subs&&openTree[id]?subs.map((s,i)=>`<div class="kind sub ${k==id&&libSub[id]===i?'on':''}" data-k="${id}" data-s="${i}">${s}</div>`).join(''):''}`).join('')}`).join('');
+  return `
+    <div class="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-[#24262b]">${ic('library','text-violet-300')}<span class="text-[13px] font-semibold">Effects Library</span><span class="flex-1"></span><span class="ib">${ic('fold')}</span></div>
+    <div class="flex items-center gap-2 px-3 py-2 border-b border-[#24262b]"><div class="search flex-1">${ic('search','s')} Search every kind: titles, looks, animations… ${N}</div><span class="seg"><span class="on">${ic('grid','s')}</span><span>${ic('list','s')}</span></span></div>
+    <div class="flex-1 min-h-0 flex">
+      <nav class="w-[168px] shrink-0 border-r border-[#24262b] p-1.5 overflow-y-auto scroll">${tree}</nav>
+      <div class="flex-1 min-w-0 p-3 flex flex-col gap-2.5 overflow-y-auto scroll">${CONTENT[k]().replace(/<div class="flex flex-wrap gap-1.5">.*?<\/div>/,'')}</div>
+    </div>`;
+}
+
+/* ---------- Mock B: Premiere — panel tabs, Effects = one folder tree with rows ---------- */
+let bTab = 'effects';
+const FOLDERS_B = [
+  ['Presets · Caption styles','palette','styles',['Plain','Boxed','Karaoke ★','Bold yellow','Outline']],
+  ['Titles','titles','titles',['Lower thirds ▸','Names ▸','Social ▸','News ▸']],
+  ['Text effects','orbit','motion',['In ▸','Loop ▸','Out ▸','Words ▸']],
+  ['Video transitions','blend','transitions',['Cross dissolve ★','Dip to black','Dip to white']],
+  ['Looks','contrast','looks',['Warm ★','Cool','Teal & orange','Golden','…5 more']],
+  ['Generators','image','generators',['Solid colour','Gradient','Blurred fill','Countdown']],
+  ['Audio transitions','wave','audio',['Crossfade']],
+];
+let openB = {'Titles':true,'Video transitions':true};
+function libB() {
+  const tabs = [['media','Media'],['captions','Captions'],['effects','Effects'],['texts','Texts']];
+  let body;
+  if (bTab === 'effects') {
+    body = `<div class="flex items-center gap-2 px-3 py-2 border-b border-[#24262b]"><div class="search flex-1">${ic('search','s')} Find an effect ${N}</div></div>
+      <div class="flex gap-1.5 px-3 pt-2"><span class="chip on">${'All'}</span><span class="chip">★ Favourites ${N}</span><span class="chip">Recent ${N}</span><span class="chip">Used here</span></div>
+      <div class="flex-1 min-h-0 overflow-y-auto scroll p-2 text-[12px]">${FOLDERS_B.map(([name,icon,k,items])=>`
+        <div class="kind" data-f="${name}"><span class="text-slate-500">${ic(openB[name]?'chev':'chevR','s')}</span>${ic('folder','text-slate-500')}<span>${name}</span>${k=='generators'||k=='audio'?E:''}<span class="cnt">${items.length}</span></div>
+        ${openB[name]?items.map((x,i)=>`<div class="kind sub ${name=='Titles'&&i==0?'on':''}">${ic(icon,'s text-slate-500')}<span>${x.replace(' ★','')}</span>${x.includes('★')?`<span class="ml-auto text-amber-300">${ic('star','s')}</span>`:''}</div>`).join(''):''}`).join('')}
+        <div class="mt-3 rounded-lg border border-slate-800 p-2"><div class="text-[10.5px] text-slate-500 mb-2">Preview · Lower thirds</div>${CONTENT.titles().replace(/<div class="flex flex-wrap gap-1.5">.*?<\/div>/,'')}</div>
+      </div>`;
+  } else {
+    body = `<div class="flex-1 min-h-0 overflow-y-auto scroll p-3 flex flex-col gap-2.5">${CONTENT[bTab]()}</div>`;
+  }
+  return `
+    <div class="h-11 shrink-0 flex items-end gap-0 px-2 border-b border-[#24262b]">${tabs.map(([id,l])=>`<span data-b="${id}" class="px-3 h-9 flex items-center text-[12px] cursor-pointer border-b-2 ${bTab==id?'text-violet-100 border-violet-400':'text-slate-400 border-transparent'}">${l}</span>`).join('')}<span class="flex-1"></span><span class="ib mb-1.5">${ic('fold')}</span></div>
+    ${body}`;
+}
+
+/* ---------- Mock C: today's kinds list, tidied: search, labelled groups, counts, favourites ---------- */
+const KINDS_C = [
+  ['', [['fav','star','Favourites','']]],
+  ['Bring in', [['media','folder','Media','4'],['captions','subs','Captions','47']]],
+  ['Words', [['titles','titles','Titles',''],['texts','type','Texts','3'],['motion','orbit','Text effects',''],['styles','palette','Caption styles','']]],
+  ['Picture', [['transitions','blend','Transitions','2'],['looks','contrast','Looks','1'],['generators','image','Generators','']]],
+  ['Sound', [['audio','music','Music & sound','2']]],
+];
+function libC() {
+  const k = libKind.C;
+  const hints = {fav:'What you starred, and what you used last',media:'Videos and sound brought in: drag one onto the timeline',captions:'Fine-tune a caption, or retype, retime, split and merge them all',titles:'Ready-made titles, names and labels: click one to add it at the playhead',texts:'Words of your own over the picture',motion:'Animations for captions and texts',styles:'Ready looks for every caption',transitions:'Cross dissolve, dip to black or white',looks:'Colour the video from the playhead',generators:'A picture of its own: colour, gradient, blurred fill',audio:'Music and sounds in the bin'};
+  return `
+    <div class="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-[#24262b] min-w-0">${ic('library','text-violet-300')}<span class="text-[13px] font-semibold shrink-0">Effects Library</span><span class="text-[11px] text-slate-500 truncate">${hints[k]}</span><span class="flex-1"></span><span class="ib">${ic('fold')}</span></div>
+    <div class="flex-1 min-h-0 flex">
+      <nav class="w-[140px] shrink-0 border-r border-[#24262b] p-1.5 overflow-y-auto scroll">
+        <div class="search mb-1 !h-7 !px-2">${ic('search','s')}<span class="text-[11px]">Search</span></div>
+        ${KINDS_C.map(([g,items])=>`${g?`<div class="ghd">${g}${g=='Sound'?' '+N:''}</div>`:''}${items.map(([id,icon,label,cnt])=>`<div class="kind ${k==id?'on':''}" data-k="${id}">${ic(icon)}<span class="truncate">${label}</span><span class="cnt">${cnt}</span></div>`).join('')}`).join('')}
+      </nav>
+      <div class="flex-1 min-w-0 p-3 flex flex-col gap-2.5 overflow-y-auto scroll">${['titles','motion','looks','transitions','styles'].includes(k)?`<div class="flex items-center gap-2 text-[11px] text-slate-500">${ic('clock','s')} Recently used: <span class="chip">Lower third bar</span><span class="chip">Punch</span>${N}</div>`:''}${CONTENT[k]()}</div>
+    </div>`;
+}
+
+/* ---------- Inspector data: sections, and each mock's tabs ---------- */
+const R = (label, val, pct, key) => ({k:'range', label, val, pct, key});
+const S = {
+  // Project (nothing picked)
+  out:{t:'Output',i:'film',v:'1:09',rows:[{k:'info',label:'Length',val:'1:09'},{k:'info',label:'Picture',val:'9:16 · 1080 × 1920',btn:['crop','Frame']},{k:'info',label:'Frame rate',val:'25 fps',tag:N},{k:'btns',items:[['download','Export MP4…'],['film','DaVinci timeline…']],tag:N}]},
+  whatin:{t:'What goes in',i:'layers',v:'',rows:[{k:'counts',items:[['Video clips','3'],['Texts','3'],['Captions','47'],['Looks','1'],['Transitions','2'],['Markers','0']]},{k:'btns',items:[['sliders','Mix']]}]},
+  markers:{t:'Markers',i:'flag',v:'0',rows:[{k:'note',text:'None yet: Shift + M on the timeline marks the playhead, for notes of your own. Nothing renders or exports them.'},{k:'btns',items:[['plus','At playhead']]}]},
+  mixMusic:{t:'Music and sounds',i:'music',v:'1 track',sw:true,rows:[{k:'info',label:'bgm-flute.mp3',val:'Never changed'}]},
+  mixOrig:{t:"The video's own sound",i:'film',v:'−12 dB',sw:true,rows:[R('Level','−12.0 dB',70)]},
+  mixDuck:{t:'Lower them while the dub speaks',i:'volume',v:'−10 dB',sw:true,rows:[R('Dip by about','−10.0 dB',62)]},
+  capLooks:{t:'Caption style',i:'palette',v:'Karaoke',rows:[{k:'tiles',items:['Plain','Boxed','Karaoke','Bold yellow','Outline','Soft shadow'],on:2}]},
+  capText:{t:'Text',i:'font',v:'Noto Sans Devanagari',rows:[{k:'dd',label:'Font',val:'Noto Sans Devanagari'},R('Size','64',55),{k:'seg',label:'Weight',opts:['Regular','Semi','Bold'],on:2},{k:'color',label:'Text colour',val:'#ffffff'}]},
+  capOutline:{t:'Outline & shadow',i:'contrast',v:'',rows:[{k:'color',label:'Outline colour',val:'#000000'},R('Outline','3 px',30),R('Shadow','40 %',40)]},
+  capBg:{t:'Background',i:'image',v:'off',sw:false,rows:[]},
+  capPos:{t:'Position',i:'pin',v:'Bottom',rows:[{k:'seg',label:'Place',opts:['Top','Middle','Bottom'],on:2},R('From the edge','18 %',18)]},
+  capHi:{t:'Word highlight',i:'type',v:'on',sw:true,rows:[{k:'color',label:'Highlight colour',val:'#facc15'},{k:'tog',label:'Grow the word a little',on:true}]},
+  capMotion:{t:'Motion',i:'orbit',v:'Fade',rows:[{k:'dd',label:'Going',val:'Fade'},R('Takes','0.20 s',20)]},
+  // Clip
+  transform:{t:'Transform',i:'move',v:'',sw:true,rows:[R('Zoom','112 %',56,'has'),R('Position X','0 px',50,1),R('Position Y','−40 px',46,'has'),R('Rotation','0.0°',50,1)]},
+  crop:{t:'Crop',i:'crop',v:'none',sw:true,rows:[R('Left','0 %',0,1),R('Right','0 %',0,1),R('Top','0 %',0,1),R('Bottom','0 %',0,1),{k:'tog',label:'Keep the whole picture',on:false}]},
+  opacity:{t:'Opacity',i:'sun',v:'100 %',sw:true,rows:[R('Opacity','100 %',100,1),{k:'dd',label:'Blend',val:'Normal',tag:E}]},
+  speed:{t:'Speed',i:'gauge',v:'100 %',rows:[R('Speed','100 %',33),{k:'btns',items:[['clock','Freeze at playhead'],['reset','100 %']]}]},
+  fade:{t:'Fade and dissolve',i:'blend',v:'',rows:[R('Fade in','0.0 s',0),R('Fade out','0.5 s',25)]},
+  clipAudio:{t:"Clip's own sound",i:'volume',v:'0 dB',sw:true,tag:E,rows:[R('Volume','0.0 dB',75,1),R('Pan','Centre',50),R('Fade in','0.0 s',0),R('Fade out','0.0 s',0),{k:'note',text:'Today its sound plays at full level; Detach sound keeps it where it is.'}]},
+  clipFx:{t:'Looks over this clip',i:'contrast',v:'1',tag:N,rows:[{k:'info',label:'Warm · 80 %',val:'0:10 – 0:20',btn:['goto','Go']},{k:'btns',items:[['plus','A look on this clip only']],tag:E}]},
+  trIn:{t:'Transition in',i:'blend',v:'Dissolve',rows:[{k:'seg',label:'',opts:['Cut','Dissolve','Black','White'],on:1},R('Transition length','0.50 s',25)]},
+  file:{t:'File',i:'file',v:'',tag:N,rows:[{k:'info',label:'Name',val:'broll-temple.mp4'},{k:'info',label:'Picture',val:'1920 × 1080 · 30 fps'},{k:'info',label:'In the file',val:'12.4 s'},{k:'info',label:'Used',val:'2.0 – 5.2 s'},{k:'btns',items:[['folder','Show in Media'],['filevid','Replace…']]}]},
+  // Caption
+  cue:{t:'Caption 3 of 47',i:'subs',v:'14 chars/s',rows:[{k:'text',val:'मैं ये सब से नहीं कह रहा'},{k:'info',label:'Starts',val:'0:02.40',nudge:1},{k:'info',label:'Ends',val:'0:04.50',nudge:1},{k:'tog',label:'Word highlight',on:true},{k:'btns',items:[['goto','Go to'],['merge','Join with next'],['trash','Remove',1]]}]},
+  words:{t:'Words',i:'type',v:'1 picked',rows:[{k:'words',items:['मैं','ये','सब','से','नहीं','कह','रहा'],on:4},{k:'seg',label:'Effect',opts:['Colour','Bigger','Both'],on:0},{k:'color',label:'Colour',val:'#facc15'},{k:'tog',label:'Highlight automatically',on:true}]},
+  // Text
+  tText:{t:'Text',i:'type',v:'',rows:[{k:'text',val:'A New Start'}]},
+  tFont:{t:'Font and colour',i:'font',v:'Inter Bold',rows:[{k:'dd',label:'Font',val:'Inter'},R('Size','11 %',45),{k:'tog',label:'Bold',on:true},{k:'color',label:'Text colour',val:'#ffffff'},{k:'dd',label:'Effect',val:'Shadow'},{k:'color',label:'Effect colour',val:'#facc15'}]},
+  tPlace:{t:'Place',i:'pin',v:'Top left',sw:false,rows:[{k:'grid9',on:0},R('Across','50 %',50),R('Down','42 %',42)]},
+  tWhen:{t:'When',i:'clock',v:'3.0 s',rows:[{k:'info',label:'In',val:'0:05.00',nudge:1},{k:'info',label:'Out',val:'0:08.00',nudge:1}]},
+  tLayer:{t:'Layer',i:'layers',v:'T1',rows:[{k:'seg',label:'Layer',opts:['T1 · over','Person','T2 · behind'],on:0}]},
+  tAnim:{t:'Animation',i:'orbit',v:'Punch · Fade',rows:[{k:'dd',label:'In',val:'Punch'},{k:'dd',label:'Loop',val:'None'},{k:'dd',label:'Out',val:'Fade'},R('In takes','0.40 s',40),R('Out takes','0.30 s',30),R('Speed','1.0×',50),{k:'btns',items:[['copy','Give every text on T1 this']]}]},
+  // Transition picked on its own
+  trKind:{t:'Transition',i:'blend',v:'Cross dissolve',rows:[{k:'tiles',items:['Cross dissolve','Dip to black','Dip to white'],on:0},R('Length','0.50 s',25),{k:'info',label:'Cut',val:'temple → river · 0:12.4',btn:['goto','Go']},{k:'btns',items:[['copy','Same on every cut'],['scissors','Make it a cut',1]],tag:N}]},
+  trEase:{t:'Ease',i:'gauge',v:'Linear',tag:E,rows:[{k:'seg',label:'',opts:['Linear','In','Out','In & out'],on:0}]},
+  // Dub line
+  dVol:{t:'Volume',i:'volume',v:'0 dB',rows:[R('Gain','0.0 dB',75)]},
+  dFade:{t:'Fades',i:'sun',v:'',rows:[R('In','0.00 s',0),R('Out','0.05 s',10)]},
+  dSpeed:{t:'Speed',i:'gauge',v:'100 %',rows:[R('Speed','100 %',33)]},
+  dLine:{t:'Line 12 · Speaker 1',i:'audio',v:'In sync',rows:[{k:'note',text:'अगर आपको लगे कि दिन भर आपको नींद आती रहती है'},{k:'btns',items:[['retake','Retake (T)'],['scissors','Split at playhead'],['merge','Join'],['trash','Remove',1]]}]},
+  // Look
+  lkLook:{t:'Look',i:'contrast',v:'Warm',rows:[{k:'tiles',items:LOOKS.map(l=>l[0]),on:0,looks:true},R('Strength','80 %',80)]},
+  lkWhere:{t:'Where',i:'clock',v:'0:10 – 0:20',rows:[{k:'btns',items:[['clock','Start at playhead'],['clock','End at playhead']]},{k:'btns',items:[['trash','Remove',1]]}]},
+};
+const PICK = {
+  none:{icon:'film',name:'Project',sub:'Nothing picked: what the MP4 will have',
+    A:[['film','Output',['out','whatin','markers']],['sliders','Mix',['mixMusic','mixOrig','mixDuck']],['subs','Captions',['capLooks','capText','capOutline','capBg','capPos','capHi','capMotion']]],
+    B:[['film','Sequence',['out','whatin','markers']],['volume','Audio mix',['mixMusic','mixOrig','mixDuck']],['subs','Caption style',['capLooks','capText','capOutline','capBg','capPos','capHi','capMotion']]],
+    C:[['film','MP4',['out','whatin','markers']],['sliders','Mix',['mixMusic','mixOrig','mixDuck']],['subs','Captions',['capLooks','capText','capOutline','capBg','capPos','capHi','capMotion']]]},
+  clip:{icon:'clapper',name:'Clip',sub:'broll-temple.mp4 · V2',actions:true,
+    A:[['move','Video',['transform','crop','opacity','speed','fade']],['volume','Audio',['clipAudio']],['contrast','Effects',['clipFx']],['blend','Transition',['trIn']],['file','File',['file']]],
+    B:[['sliders','Effect Controls',['transform','opacity','speed','crop','fade','clipFx']],['volume','Audio',['clipAudio']],['blend','Transition',['trIn']],['info','Info',['file']]],
+    C:[['move','Video',['transform','crop','opacity','speed','fade','clipFx']],['blend','Transition',['trIn']],['volume','Sound',['clipAudio']],['file','File',['file']]]},
+  caption:{icon:'subs',name:'Caption',sub:'3 of 47',
+    A:[['subs','Caption',['cue']],['type','Words',['words']],['palette','Style',['capLooks','capText','capOutline','capBg','capPos','capHi']]],
+    B:[['type','Edit',['cue','words']],['palette','Style · all 47',['capLooks','capText','capOutline','capBg','capPos','capHi']]],
+    C:[['subs','Caption',['cue']],['type','Words',['words']],['palette','Style',['capLooks','capText','capOutline','capBg','capPos','capHi']]]},
+  text:{icon:'type',name:'Text',sub:'A New Start · T1',
+    A:[['type','Text',['tText','tFont']],['pin','Position',['tPlace','tLayer']],['orbit','Animation',['tAnim']],['clock','Time',['tWhen']]],
+    B:[['type','Edit',['tText','tFont','tPlace','tLayer','tWhen']],['orbit','Animation',['tAnim']]],
+    C:[['type','Text',['tText','tFont','tPlace','tWhen','tLayer']],['orbit','Animation',['tAnim']]]},
+  transition:{icon:'blend',name:'Transition',sub:'Cross dissolve · V2 · 0:12.4',tag:N,
+    A:[['blend','Transition',['trKind','trEase']]], B:[['sliders','Effect Controls',['trKind','trEase']]], C:[['blend','Transition',['trKind','trEase']]]},
+  dub:{icon:'audio',name:'Audio',sub:'Line 12 · Speaker 1',
+    A:[['volume','Audio',['dVol','dFade','dSpeed']],['audio','Line',['dLine']]], B:[['volume','Audio',['dVol','dFade','dSpeed']],['audio','Line',['dLine']]], C:[['volume','Audio',['dVol','dFade','dSpeed']],['audio','Line',['dLine']]]},
+  look:{icon:'contrast',name:'Look',sub:'Warm · 80 %',
+    A:[['contrast','Look',['lkLook','lkWhere']]], B:[['sliders','Effect Controls',['lkLook','lkWhere']]], C:[['contrast','Look',['lkLook','lkWhere']]]},
+};
+
+/* ---------- row renderer (shared) ---------- */
+function row(r, mock) {
+  const kf = r.key ? `<span class="kf ${r.key==='has'?'has':''}" title="Keyframe">${ic('diamond','s')}</span>` : (mock==='A'?'<span class="w-3"></span>':'');
+  switch (r.k) {
+    case 'range': return `<div class="flex items-center gap-2"><span class="lbl w-[84px] shrink-0 truncate">${r.label}</span><input type="range" class="rng" value="${r.pct}"><span class="val">${r.val}</span>${kf}</div>`;
+    case 'info': return `<div class="flex items-center gap-2 text-[11.5px]"><span class="lbl w-[84px] shrink-0">${r.label}</span><span class="mono text-slate-100 truncate flex-1">${r.val}</span>${r.nudge?`<span class="btn !px-1.5">−1f</span><span class="btn !px-1.5">+1f</span>`:''}${r.btn?`<span class="btn">${ic(r.btn[0],'s')} ${r.btn[1]}</span>`:''}${r.tag||''}</div>`;
+    case 'btns': return `<div class="flex flex-wrap items-center gap-1.5">${r.items.map(([i,l,d])=>`<span class="btn ${d?'dg':''}">${ic(i,'s')} ${l}</span>`).join('')}${r.tag||''}</div>`;
+    case 'counts': return `<div class="grid grid-cols-3 gap-1.5">${r.items.map(([l,n])=>`<div class="rounded-md bg-white/[.03] border border-[#24262b] px-2 py-1"><div class="mono text-[13px] text-slate-100">${n}</div><div class="text-[10px] text-slate-500">${l}</div></div>`).join('')}</div>`;
+    case 'note': return `<p class="text-[11px] text-slate-500 leading-relaxed">${r.text}</p>`;
+    case 'dd': return `<div class="flex items-center gap-2"><span class="lbl w-[84px] shrink-0">${r.label}</span><span class="dd flex-1">${r.val}${ic('chev','s text-slate-500')}</span>${r.tag||''}</div>`;
+    case 'seg': return `<div class="flex items-center gap-2">${r.label?`<span class="lbl w-[84px] shrink-0">${r.label}</span>`:''}<span class="seg">${r.opts.map((o,i)=>`<span class="${i==r.on?'on':''}">${o}</span>`).join('')}</span></div>`;
+    case 'color': return `<div class="flex items-center gap-2"><span class="lbl w-[84px] shrink-0">${r.label}</span><span class="w-5 h-5 rounded border border-slate-600" style="background:${r.val}"></span><span class="mono text-[11px] text-slate-400">${r.val}</span></div>`;
+    case 'tog': return `<div class="flex items-center justify-between"><span class="lbl">${r.label}</span><span class="sw ${r.on?'on':''}"></span></div>`;
+    case 'text': return `<div class="rounded-md border border-[#2a2c32] bg-[#0d0e11] px-2 py-1.5 text-[13px]">${r.val}</div>`;
+    case 'words': return `<div class="flex flex-wrap gap-1">${r.items.map((w,i)=>`<span class="px-1.5 py-0.5 rounded text-[12.5px] ${i==r.on?'bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/60':'bg-white/5'}">${w}</span>`).join('')}</div>`;
+    case 'grid9': return `<div class="grid grid-cols-3 gap-1 w-[84px]">${Array.from({length:9},(_, i)=>`<span class="h-5 rounded-sm ${i==r.on?'bg-violet-500/60':'bg-white/5'}"></span>`).join('')}</div>`;
+    case 'tiles': return `<div class="grid grid-cols-3 gap-1.5">${r.items.map((t,i)=>`<div class="rounded-md border ${i==r.on?'border-violet-400':'border-[#24262b]'} overflow-hidden"><div class="h-7" style="background:${r.looks?LOOKS[i][1]:'#15161b'}"></div><div class="text-[10px] px-1 py-0.5 truncate text-slate-300">${t}</div></div>`).join('')}</div>`;
+  }
+  return '';
+}
+const reset = `<span class="ib !w-6 !h-6 rs" title="Reset this section">${ic('reset','s')}</span>`;
+
+/* ---------- Inspector, per mock ---------- */
+let tabNow = {};
+function head(p) {
+  return `<div class="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-[#24262b] min-w-0">${ic(p.icon,'text-violet-300')}<span class="text-[13px] font-semibold shrink-0">${p.name}</span><span class="text-[11px] text-slate-500 truncate">${p.sub}</span>${p.tag||''}<span class="flex-1"></span>${p.name!=='Project'?`<span class="ib">${ic('x','s')}</span>`:''}</div>`;
+}
+const actions = `<div class="flex items-center gap-0.5 rounded-lg border border-[#24262b] bg-[#0f1013] px-1 py-0.5">${[['copy','Duplicate'],['unlink','Detach sound'],['filevid','Replace'],['trash','Delete']].map(([i,l])=>`<span class="ib" title="${l}">${ic(i)}</span>`).join('')}<span class="flex-1"></span><span class="pr-1 text-[11px] text-slate-500">Selected: <span class="text-slate-200 mono">3.20 s</span></span></div>`;
+
+function inspA(pick) {
+  const p = PICK[pick], tabs = p.A, key = 'A'+pick, cur = tabNow[key] ?? 0;
+  const secs = tabs[cur][2].map(id => { const s = S[id]; return `
+    <div class="secA"><div class="hd">${ic('chev','s text-slate-500')}<span>${s.t}</span>${s.tag||''}<span class="flex-1"></span><span class="text-[10.5px] font-normal text-slate-500 truncate max-w-[90px]">${s.v||''}</span>${s.sw!==undefined?`<span class="sw ${s.sw?'on':''}"></span>`:''}${reset}</div>
+    ${s.rows.length?`<div class="bd">${s.rows.map(r=>row(r,'A')).join('')}</div>`:''}</div>`; }).join('');
+  return `${head(p)}
+    ${tabs.length>1?`<div class="shrink-0 flex border-b border-[#24262b] px-1">${tabs.map(([i,l],n)=>`<div class="itabA ${n==cur?'on':''}" data-tab="${n}">${ic(i)}<span>${l}${(pick==='clip'&&(l==='Audio'))?'':''}</span></div>`).join('')}</div>`:''}
+    ${p.actions?`<div class="px-2 pt-2">${actions}</div>`:''}
+    <div class="flex-1 min-h-0 overflow-y-auto scroll">${secs}</div>
+    <div class="shrink-0 h-9 border-t border-[#24262b] flex items-center gap-1 px-2 text-[11px] text-slate-500">${p.actions?`<span class="btn">${ic('copy','s')} Copy attributes</span><span class="btn">${ic('paste','s')} Paste</span>${N}`:''}<span class="flex-1"></span>${pick!=='none'?`<span class="btn">${ic('reset','s')} Reset all</span>`:''}</div>`;
+}
+
+function inspB(pick) {
+  const p = PICK[pick], tabs = p.B, key = 'B'+pick, cur = tabNow[key] ?? 0;
+  const ec = tabs[cur][1] === 'Effect Controls';
+  const secs = tabs[cur][2].map(id => { const s = S[id];
+    if (ec) {
+      const rows = s.rows.map(r => r.k==='range'
+        ? `<div class="ecRow"><div class="ecL"><span class="kf ${r.key==='has'?'has':''}">${r.key?ic('clock','s'):'<span class="w-3"></span>'}</span><span class="truncate flex-1">${r.label}</span><span class="mono text-[11px] text-sky-300">${r.val}</span></div><div class="ecR"><div class="bar"></div>${r.key==='has'?'<span class="kd" style="left:20%"></span><span class="kd" style="left:70%"></span>':''}<span class="ph"></span></div></div>`
+        : `<div class="ecRow"><div class="ecL py-1.5 block">${row(r,'B')}</div><div class="ecR"><div class="bar"></div><span class="ph"></span></div></div>`).join('');
+      return `<div class="border-b border-[#1d1f23]"><div class="ecRow bg-[#14151a]"><div class="ecL h-7"><span class="fx ${s.sw===false?'off':''}">fx</span>${ic('chev','s text-slate-500')}<span class="font-semibold text-slate-100">${s.t}</span>${s.tag||''}<span class="flex-1"></span>${reset}</div><div class="ecR"><span class="ph"></span></div></div>${rows}</div>`;
+    }
+    return `<div class="border-b border-[#1d1f23]"><div class="h-8 px-3 flex items-center gap-2 text-[12px] font-semibold bg-[#14151a]">${ic('chev','s text-slate-500')}${s.t}${s.tag||''}<span class="flex-1"></span>${s.sw!==undefined?`<span class="sw ${s.sw?'on':''}"></span>`:''}${reset}</div>${s.rows.length?`<div class="p-3 flex flex-col gap-2">${s.rows.map(r=>row(r,'B')).join('')}</div>`:''}</div>`;
+  }).join('');
+  return `${head(p)}
+    <div class="shrink-0 h-9 flex items-end px-2 border-b border-[#24262b]">${tabs.map(([i,l],n)=>`<span data-tab="${n}" class="px-2.5 h-8 flex items-center gap-1.5 text-[11.5px] cursor-pointer border-b-2 ${n==cur?'text-violet-100 border-violet-400':'text-slate-400 border-transparent'}">${l}</span>`).join('')}</div>
+    ${ec?`<div class="ecRow shrink-0 border-b border-[#24262b] text-[10px] text-slate-500"><div class="ecL h-6">${p.actions?'V2 · broll-temple.mp4':p.sub}</div><div class="ecR flex items-center justify-between px-1.5 mono"><span>0:12</span><span>0:15</span></div></div>`:''}
+    ${p.actions?`<div class="px-2 pt-2">${actions}</div>`:''}
+    <div class="flex-1 min-h-0 overflow-y-auto scroll">${secs}</div>`;
+}
+
+function inspC(pick) {
+  const p = PICK[pick], tabs = p.C, key = 'C'+pick, cur = tabNow[key] ?? 0;
+  const secs = tabs[cur][2].map(id => { const s = S[id]; return `
+    <div class="card"><div class="hd"><span class="ico">${ic(s.i,'s')}</span><span class="truncate">${s.t}</span>${s.tag||''}<span class="v truncate max-w-[80px]">${s.v||''}</span>${reset}${s.sw!==undefined?`<span class="sw ${s.sw?'on':''}"></span>`:ic('chev','s text-slate-500')}</div>
+    ${s.rows.length?`<div class="bd">${s.rows.map(r=>row(r,'C')).join('')}</div>`:''}</div>`; }).join('');
+  const strip = pick==='clip' ? `<div class="mx-3 mt-2 grid grid-cols-3 gap-1.5 text-[10px] text-slate-500">${[['Track','V2'],['In','0:12.04'],['Out','0:15.24']].map(([l,v])=>`<div class="rounded-md bg-white/[.03] px-2 py-1"><div>${l}</div><div class="mono text-[11.5px] text-slate-100">${v}</div></div>`).join('')}</div>`:'';
+  return `${head(p)}
+    ${tabs.length>1?`<div class="shrink-0 flex flex-wrap gap-1 px-3 pt-3">${tabs.map(([i,l],n)=>`<span class="itabC ${n==cur?'on':''}" data-tab="${n}">${l}${(pick==='clip'&&(l==='Sound'||l==='File'))?' '+(l==='Sound'?E:N):''}</span>`).join('')}</div>`:''}
+    ${strip}
+    <div class="flex-1 min-h-0 overflow-y-auto scroll p-3 flex flex-col gap-2.5">${p.actions?actions:''}${secs}
+      ${pick!=='none'?`<div class="flex items-center gap-1.5 pt-1">${p.actions?`<span class="btn">${ic('copy','s')} Copy</span><span class="btn">${ic('paste','s')} Paste attributes</span>`:''}<span class="flex-1"></span><span class="btn">${ic('reset','s')} Reset all</span>${N}</div>`:''}</div>`;
+}
+
+/* ---------- what each mock is about (Bangla) ---------- */
+const ABOUT = {
+  A: `<b>Mock A · Resolve-এর মতো।</b> Library-র ওপরে <b>এক খোঁজা</b> (সব kind জুড়ে) আর Grid/List। বাঁদিকে গাছ: <b>★ Favourites</b>, তারপর দল-নাম দিয়ে <b>Media · Captions · Text · Video · Audio</b>; Titles, Text effects, Transitions খুললে উপ-দল। নতুন kind: <b>Generators</b>, <b>Music &amp; sound</b>। ডানদিকে Inspector-এর ট্যাব Resolve-এর মতো আইকন সহ (ক্লিপে <b>Video · Audio · Effects · Transition · File</b>); প্রতিটা সেকশনের মাথায় ▾, চালু/বন্ধ সুইচ, <b>↺ reset</b>, আর প্রতিটা সারির ডানে ◆ keyframe। নিচে <b>Copy / Paste attributes · Reset all</b>। কার্ডের বদলে সমতল সেকশন — জায়গা বেশি বাঁচে।`,
+  B: `<b>Mock B · Premiere-এর মতো।</b> Library ওপরে প্যানেল-ট্যাবে ভাগ: <b>Media · Captions · Effects · Texts</b>। Effects ট্যাব এক লম্বা ফোল্ডার-গাছ (Presets, Titles, Text effects, Video transitions, Looks, Generators, Audio transitions), ওপরে খোঁজা আর <b>All / ★ Favourites / Recent / Used here</b>; নিচে বাছা ফোল্ডারের ছোট preview। Inspector-এর ক্লিপ ট্যাব <b>Effect Controls</b>: বাঁদিকে মান, ডানদিকে ক্লিপের ছোট টাইমলাইন — keyframe ◆ সেখানে দেখা যায় আর লাল playhead চলে। প্রতিটা সেকশনের আগে <b>fx</b> ব্যাজ (চালু/বন্ধ) আর ↺। ক্যাপশন/টেক্সটে Essential Graphics-এর মতো দুই ট্যাব: <b>Edit · Style/Animation</b>।`,
+  C: `<b>Mock C · আজকেরটাই, গুছিয়ে।</b> সবচেয়ে কম বদল। বাঁদিকের তালিকা একই, কিন্তু ওপরে <b>Search</b>, দলের <b>নাম</b> (Bring in · Words · Picture · Sound), প্রতিটা kind-এর পাশে <b>সংখ্যা</b>, ওপরে <b>★ Favourites</b>, আর টাইলের ঘরে <b>Recently used</b>। Caption styles চলে গেল Words দলে (লেখার সঙ্গে)। Inspector আজকের কার্ডই, তবে প্রতিটা কার্ডে hover-এ <b>↺</b> আর সুইচ, ক্লিপে ছোট <b>Track · In · Out</b> সারি, নতুন ট্যাব <b>Sound</b> আর <b>File</b>, আর নিচে <b>Copy / Paste attributes · Reset all</b>। Project ট্যাবের নাম আগের মতোই MP4 · Mix · Captions।`,
+};
+
+/* ---------- wiring ---------- */
+let mock = 'A', pick = 'none';
+function render() {
+  document.getElementById('lib').innerHTML = mock==='A' ? libA() : mock==='B' ? libB() : libC();
+  document.getElementById('insp').innerHTML = mock==='A' ? inspA(pick) : mock==='B' ? inspB(pick) : inspC(pick);
+  document.getElementById('about').innerHTML = ABOUT[mock];
+}
+document.getElementById('mocks').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; mock = b.dataset.m; document.querySelectorAll('.mtab').forEach(x => x.classList.toggle('on', x === b)); render(); });
+document.getElementById('picks').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (!b) return; pick = b.dataset.p; document.querySelectorAll('.pick').forEach(x => x.classList.toggle('on', x === b)); render(); });
+document.getElementById('lib').addEventListener('click', e => {
+  const t = e.target.closest('[data-t]'); if (t) { openTree[t.dataset.t] = !openTree[t.dataset.t]; render(); return; }
+  const k = e.target.closest('[data-k]'); if (k) { libKind[mock] = k.dataset.k; if (mock==='A') { libSub[k.dataset.k] = k.dataset.s==null ? null : +k.dataset.s; openTree[k.dataset.k] = true; } render(); return; }
+  const f = e.target.closest('[data-f]'); if (f) { openB[f.dataset.f] = !openB[f.dataset.f]; render(); return; }
+  const b = e.target.closest('[data-b]'); if (b) { bTab = b.dataset.b; render(); }
+});
+document.getElementById('insp').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (!t) return; tabNow[mock+pick] = +t.dataset.tab; render(); });
+render();
+</script>
+</body>
+</html>

@@ -6,6 +6,7 @@ import { EMPTY_PATTERN } from '../services/motion/pattern';
 import type { CaptionStyle } from '../services/captionStyle';
 import { newTextItem, type TextItem } from '../services/textOverlay';
 import { TextMotionCanvas } from './TextMotionCanvas';
+import { FavouriteStar, type LibraryMarks } from './LibraryMarks';
 import { InspectorCard as Card, InspectorRange as Range, InspectorRow as Row, Segmented } from './InspectorCard';
 import { Select } from './Select';
 
@@ -55,7 +56,7 @@ const sampleOf = (id: string): TextItem => ({
   preset: id,
 });
 
-const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean; turn: number; onPick: (turns: boolean) => void }> = ({ id, name, desc, on, turn, onPick }) => {
+const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean; turn: number; onPick: (turns: boolean) => void; marks?: LibraryMarks }> = ({ id, name, desc, on, turn, onPick, marks }) => {
   const [hover, setHover] = useState(false);
   const sample = useMemo(() => (id ? sampleOf(id) : null), [id]);
   return (
@@ -66,7 +67,7 @@ const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
       title={id ? `${name}: ${desc}\nCtrl + click: add to Take turns` : 'No animation: the caption just shows'}
-      className="text-left cursor-default min-w-0"
+      className="group text-left cursor-default min-w-0"
     >
       <span className={`relative block rounded-lg border overflow-hidden ${on ? 'border-violet-400 ring-1 ring-violet-400' : turn ? 'border-sky-400/70' : 'border-edge hover:border-slate-500'}`}>
         {sample ? (
@@ -76,12 +77,19 @@ const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean
             <Ban className="w-5 h-5" />
           </span>
         )}
+        <FavouriteStar marks={marks} kind="motion" id={id} label={name} className="left-1 top-1" />
         {turn > 0 && <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-sky-500 text-[10.5px] font-semibold text-white flex items-center justify-center">{turn}</span>}
       </span>
       <span className={`block mt-1 px-0.5 text-[11px] truncate ${on ? 'text-violet-100' : 'text-slate-400'}`}>{name}</span>
     </button>
   );
 };
+
+const motionMatches = (p: { name: string; desc: string; family: string }, q: string) => !q || p.name.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q) || p.family.toLowerCase().includes(q);
+/** The animations a search finds (the Effects Library's one search). */
+export const findMotions = (query: string) => PRESETS.filter((p) => motionMatches(p, query.trim().toLowerCase())).map((p) => p.id);
+/** The Effects Library tree's kinds of animation, under Text effects. */
+export const MOTION_KINDS: (Family | 'Recent')[] = ['Recent', ...FAMILIES];
 
 /** The library: find, families, where a click puts it, and the cards. */
 export const MotionLibrary: React.FC<{
@@ -96,15 +104,24 @@ export const MotionLibrary: React.FC<{
   text: { label: string; preset: string } | null;
   /** Puts an animation ('' for none) where `target` says. */
   onApply: (id: string) => void;
-}> = ({ style, onStyleChange, target, onTarget, captionCount, caption, text, onApply }) => {
-  const [query, setQuery] = useState('');
-  const [family, setFamily] = useState<Family | 'all' | 'recent'>('all');
+  /** The kind picked in the Effects Library's tree: the kind dropdown goes then. */
+  kind?: Family | 'all' | 'recent';
+  /** The Effects Library's one search: this page's own Find goes then. */
+  query?: string;
+  /** Only these animations, in this order (Favourites, Recently used); the cards don't scroll on their own. */
+  only?: string[];
+  marks?: LibraryMarks;
+}> = ({ style, onStyleChange, target, onTarget, captionCount, caption, text, onApply, kind, query: queryFromLibrary, only, marks }) => {
+  const [ownQuery, setQuery] = useState('');
+  const [ownFamily, setFamily] = useState<Family | 'all' | 'recent'>('all');
+  const query = queryFromLibrary ?? ownQuery;
+  const family = kind ?? ownFamily;
+  const bare = only !== undefined || queryFromLibrary !== undefined;
   const [recent, setRecent] = useState<string[]>(readRecent);
   const counts = useMemo(() => new Map(FAMILIES.map((f) => [f, PRESETS.filter((p) => p.family === f).length])), []);
   const q = query.trim().toLowerCase();
-  const list = (family === 'recent' ? recent.map((id) => presetById(id)!).filter(Boolean) : PRESETS.filter((p) => family === 'all' || p.family === family)).filter(
-    (p) => !q || p.name.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q) || p.family.toLowerCase().includes(q)
-  );
+  const pool = only ?? (family === 'recent' ? recent : null);
+  const list = (pool ? pool.map((id) => presetById(id)!).filter(Boolean) : PRESETS.filter((p) => family === 'all' || p.family === family)).filter((p) => motionMatches(p, q));
   const current = target === 'all' ? style.motion : target === 'caption' ? (caption?.motion ?? '') : (text?.preset ?? '');
   const turns = style.pattern.ids;
   const pick = (id: string, toTurns: boolean) => {
@@ -116,6 +133,7 @@ export const MotionLibrary: React.FC<{
       return;
     }
     if (id) setRecent(keepRecent(id));
+    marks?.used('motion', id);
     onApply(id);
   };
   // The families sit in one dropdown beside Find, so the cards start two rows down.
@@ -125,7 +143,8 @@ export const MotionLibrary: React.FC<{
     ...FAMILIES.map((f) => ({ value: f, label: f, hint: String(counts.get(f) ?? 0) })),
   ];
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-2">
+    <div className={`${bare ? '' : 'flex-1 min-h-0'} flex flex-col gap-2`}>
+      {!bare && kind === undefined && (
       <div className="shrink-0 flex items-center gap-1.5">
         <label className="relative flex-1 min-w-0">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
@@ -149,6 +168,20 @@ export const MotionLibrary: React.FC<{
           className="w-[128px] shrink-0"
         />
       </div>
+      )}
+      {!bare && kind !== undefined && (
+        <label className="relative shrink-0">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+          <input
+            type="search"
+            value={ownQuery}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={`Find among ${family === 'all' ? PRESETS.length : family === 'recent' ? recent.length : (counts.get(family) ?? 0)}`}
+            aria-label="Find an animation"
+            className="w-full h-7 pl-8 pr-2 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[12px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-400/70"
+          />
+        </label>
+      )}
       <div className="shrink-0 flex items-center">
         <span role="group" aria-label="Apply to" title="Where a click on a card puts it" className="flex-1 flex rounded-lg border border-[#2a2c32] bg-[#16171b] p-0.5 text-[11px]">
           {(
@@ -173,14 +206,14 @@ export const MotionLibrary: React.FC<{
           ))}
         </span>
       </div>
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5">
+      <div className={bare ? '' : 'flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5'}>
         {list.length === 0 ? (
           <p className="text-[12px] text-slate-500 px-1 py-4">{family === 'recent' && !q ? 'Animations you use show here.' : 'No animation by that name.'}</p>
         ) : (
           <div className="grid grid-cols-2 gap-x-2.5 gap-y-2">
-            {!q && family === 'all' && <MotionCard id="" name="None" desc="" on={current === ''} turn={0} onPick={() => pick('', false)} />}
+            {!q && !only && family === 'all' && <MotionCard id="" name="None" desc="" on={current === ''} turn={0} onPick={() => pick('', false)} />}
             {list.map((p) => (
-              <MotionCard key={p.id} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} />
+              <MotionCard key={p.id} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} marks={marks} />
             ))}
           </div>
         )}

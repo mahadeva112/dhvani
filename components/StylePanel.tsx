@@ -11,6 +11,7 @@ import {
 } from '../services/captionStyle';
 import type { WordTimingState } from './CaptionLook';
 import { InspectorCard as Card, InspectorRange as Range, InspectorRow as Row, InspectorToggle as Toggle, Segmented, Swatches } from './InspectorCard';
+import { FavouriteStar, type LibraryMarks } from './LibraryMarks';
 
 
 /*
@@ -74,7 +75,7 @@ const useStillCanvas = (
   return ref;
 };
 
-const PresetTile: React.FC<{ label: string; style: CaptionStyle; on: boolean; onPick: () => void; onRemove?: () => void; small?: boolean }> = ({ label, style, on, onPick, onRemove, small = false }) => {
+const PresetTile: React.FC<{ label: string; style: CaptionStyle; on: boolean; onPick: () => void; onRemove?: () => void; small?: boolean; star?: React.ReactNode }> = ({ label, style, on, onPick, onRemove, small = false, star }) => {
   const ref = useStillCanvas((ctx, w, h) => drawCaption(ctx, 'हर ढलान', { ...style, size: 27, place: 'middle', margin: 0, animIn: 'none', animOut: 'none' }, w, h, style.highlight ? 1 : -1), null, [style]);
   return (
     <div className={`group relative rounded-xl overflow-hidden border ${on ? 'border-violet-400 ring-2 ring-violet-400/40' : 'border-edge hover:border-slate-500'}`}>
@@ -86,6 +87,7 @@ const PresetTile: React.FC<{ label: string; style: CaptionStyle; on: boolean; on
               <Check className="w-2.5 h-2.5" />
             </span>
           )}
+          {star}
         </span>
         <span className={`block px-2 ${small ? 'py-1 text-[10.5px]' : 'py-1.5 text-[11px]'} bg-[#121316] truncate ${on ? 'text-violet-100' : 'text-slate-300'}`}>{label}</span>
       </button>
@@ -104,6 +106,12 @@ const PresetTile: React.FC<{ label: string; style: CaptionStyle; on: boolean; on
   );
 };
 
+/** The ready caption looks a search finds (the Effects Library's one search). */
+export const findCaptionLooks = (query: string) => {
+  const q = query.trim().toLowerCase();
+  return CAPTION_PRESETS.filter((p) => !q || p.label.toLowerCase().includes(q)).map((p) => p.id);
+};
+
 export const StylePanel: React.FC<{
   style: CaptionStyle;
   onChange: (style: CaptionStyle) => void;
@@ -116,7 +124,17 @@ export const StylePanel: React.FC<{
   compactLooks?: boolean;
   /** How many captions the style is for, said once at the top. */
   forAll?: number;
-}> = ({ style, onChange, wordTiming, sample, part, compactLooks = false, forAll }) => {
+  /** The Effects Library's one search (ready looks only). */
+  query?: string;
+  /** Only these ready looks, in this order (Favourites, Recently used); just the tiles. */
+  only?: string[];
+  marks?: LibraryMarks;
+}> = ({ style, onChange, wordTiming, sample, part, compactLooks = false, forAll, query, only, marks }) => {
+  const bare = only !== undefined || query !== undefined;
+  const found = query !== undefined ? findCaptionLooks(query) : null;
+  const presets = (only ? only.map((id) => CAPTION_PRESETS.find((p) => p.id === id)).filter((p): p is (typeof CAPTION_PRESETS)[number] => Boolean(p)) : CAPTION_PRESETS).filter(
+    (p) => !found || found.includes(p.id)
+  );
   const set = (patch: Partial<CaptionStyle>) => onChange({ ...style, ...patch });
   const text = (sample || SAMPLE).replace(/\s*\n\s*/g, ' ');
   const [saved, setSaved] = useState<Saved[]>(loadSaved);
@@ -157,12 +175,19 @@ export const StylePanel: React.FC<{
       </p>
     ) : null);
   const weightName = { regular: 'Regular', bold: 'Bold', black: 'Black' }[style.weight];
+  /** A section's ↺: its own settings back to the plain look captions start with. */
+  const resetOf = (keys: (keyof CaptionStyle)[]) => ({
+    onReset: () => set(Object.fromEntries(keys.map((k) => [k, DEFAULT_CAPTION_STYLE[k]])) as Partial<CaptionStyle>),
+    resetDisabled: keys.every((k) => JSON.stringify(style[k]) === JSON.stringify(DEFAULT_CAPTION_STYLE[k])),
+    resetTip: 'As the plain look captions start with',
+  });
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-3 pr-0.5 [&>*]:shrink-0">
+    <div className={`${bare ? '' : 'flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5'} flex flex-col gap-3 [&>*]:shrink-0`}>
       {/* Ready looks: the Program above plays them on the video itself */}
       {part !== 'settings' && (
       <>
+      {!bare && (
       <div className="flex items-center gap-2 px-0.5">
         <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Looks</span>
         <span className="flex-1 min-w-0 truncate text-right text-[11px] text-slate-500">
@@ -172,14 +197,27 @@ export const StylePanel: React.FC<{
           <RotateCcw className="w-3 h-3" /> Reset
         </button>
       </div>
+      )}
       {forAll !== undefined && <p className="px-0.5 -mt-1 text-[11px] text-slate-500">The look is the same for all {forAll} captions.</p>}
       <div className={`grid ${compactLooks ? 'grid-cols-4 gap-1.5' : 'grid-cols-3 gap-2'}`}>
-        {CAPTION_PRESETS.map((p) => (
-          <PresetTile key={p.id} small={compactLooks} label={p.label} style={{ ...style, ...p.style }} on={isPreset(p.style)} onPick={() => set(p.style)} />
+        {presets.map((p) => (
+          <PresetTile
+            key={p.id}
+            small={compactLooks}
+            label={p.label}
+            style={{ ...style, ...p.style }}
+            on={isPreset(p.style)}
+            onPick={() => {
+              marks?.used('style', p.id);
+              set(p.style);
+            }}
+            star={<FavouriteStar marks={marks} kind="style" id={p.id} label={p.label} className="left-1 top-1" />}
+          />
         ))}
-        {saved.map((p) => (
+        {!bare && saved.map((p) => (
           <PresetTile key={p.id} small={compactLooks} label={p.label} style={p.style} on={isSaved(p.style)} onPick={() => onChange(p.style)} onRemove={() => removePreset(p.id)} />
         ))}
+        {!bare && (
         <button
           type="button"
           onClick={savePreset}
@@ -188,13 +226,14 @@ export const StylePanel: React.FC<{
         >
           <Plus className="w-4 h-4" /> Save this look
         </button>
+        )}
       </div>
       </>
       )}
       {part !== 'looks' && (
       <>
 
-      <Card icon={Type} title="Text" value={`${style.font} · ${weightName} · ${style.size.toFixed(1)} %`}>
+      <Card icon={Type} title="Text" value={`${style.font} · ${weightName} · ${style.size.toFixed(1)} %`} {...resetOf(['font', 'weight', 'bold', 'size', 'color'])}>
         <Row label="Font">
           <FontSelect value={style.font} onChange={(font) => set({ font })} ariaLabel="Caption font" className="w-[210px]" sample={text} />
         </Row>
@@ -217,7 +256,7 @@ export const StylePanel: React.FC<{
         </Row>
       </Card>
 
-      <Card icon={PenLine} title="Outline & shadow" value={`${style.outline > 0 ? `${style.outline} px` : 'no outline'} · ${style.shadow === 'none' ? 'no shadow' : `${style.shadow} shadow`}`}>
+      <Card icon={PenLine} title="Outline & shadow" value={`${style.outline > 0 ? `${style.outline} px` : 'no outline'} · ${style.shadow === 'none' ? 'no shadow' : `${style.shadow} shadow`}`} {...resetOf(['outline', 'outlineColor', 'shadow'])}>
         <Range label="Outline" value={style.outline} min={0} max={12} step={0.5} shown={style.outline > 0 ? `${style.outline} px` : 'none'} onChange={(outline) => set({ outline })} />
         {style.outline > 0 && (
           <Row label="Outline colour">
@@ -239,7 +278,7 @@ export const StylePanel: React.FC<{
         </Row>
       </Card>
 
-      <Card icon={Square} title="Background" value={style.background === 'none' ? 'none' : style.background === 'box' ? 'box' : 'full strip'}>
+      <Card icon={Square} title="Background" value={style.background === 'none' ? 'none' : style.background === 'box' ? 'box' : 'full strip'} {...resetOf(['background', 'box', 'boxColor', 'boxOpacity'])}>
         <Row label="Behind the text">
           <Segmented
             label="Background"
@@ -270,7 +309,7 @@ export const StylePanel: React.FC<{
         )}
       </Card>
 
-      <Card icon={MapPin} title="Position" value={`${style.place}${style.place === 'middle' ? '' : ` · ${style.margin.toFixed(1)} %`}`}>
+      <Card icon={MapPin} title="Position" value={`${style.place}${style.place === 'middle' ? '' : ` · ${style.margin.toFixed(1)} %`}`} {...resetOf(['place', 'margin'])}>
         <div className="flex gap-3 items-center pt-2">
           <div className="relative w-[120px] h-[68px] rounded-md overflow-hidden border border-edge shrink-0 bg-[#1b1c20]" aria-hidden="true">
             <span className="absolute inset-[6%] border border-dashed border-amber-300/50 rounded-sm" />
@@ -295,7 +334,7 @@ export const StylePanel: React.FC<{
         </div>
       </Card>
 
-      <Card icon={Highlighter} title="Word highlight" value={style.highlight ? `on${style.highlightPop ? ' · grows' : ''}` : 'off'}>
+      <Card icon={Highlighter} title="Word highlight" value={style.highlight ? `on${style.highlightPop ? ' · grows' : ''}` : 'off'} {...resetOf(['highlight', 'highlightColor', 'highlightPop'])}>
         <Row label="Light the word being said">
           <Toggle label="Light the word being said" on={style.highlight} onChange={(highlight) => set({ highlight })} />
         </Row>
@@ -312,7 +351,7 @@ export const StylePanel: React.FC<{
         {timingNote}
       </Card>
 
-      <Card icon={Waves} title="Motion" value={`${style.animIn === 'none' ? 'at once' : style.animIn === 'words' ? 'word by word' : `${style.animIn} in`} · ${style.animOut === 'fade' ? 'fade out' : 'goes at once'}`}>
+      <Card icon={Waves} title="Motion" value={`${style.animIn === 'none' ? 'at once' : style.animIn === 'words' ? 'word by word' : `${style.animIn} in`} · ${style.animOut === 'fade' ? 'fade out' : 'goes at once'}`} {...resetOf(['animIn', 'animOut', 'animSeconds'])}>
         <div className="grid grid-cols-5 gap-1.5 pt-2">
           {(
             [

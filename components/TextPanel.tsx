@@ -12,6 +12,7 @@ import {
   TEXT_TITLES,
   drawTextItem,
   newTextItem,
+  newTitleItem,
   type TextIn,
   type TextItem,
   type TextLoop,
@@ -164,12 +165,21 @@ export const TextPanel: React.FC<{
   /** Only the add buttons and the list ('list'), or only the picked text's settings ('editor'); both when left out. */
   part?: 'list' | 'editor';
   /** In the editor: the words, look, layer, place and time ('text'), or only In, Loop and Out ('animation'); both when left out. */
-  section?: 'text' | 'animation';
+  /** The Inspector's tab: the words and their look, where it sits, its animation, or when it shows; all of them when left out. */
+  section?: 'text' | 'position' | 'animation' | 'time';
 }> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek, onPlayFrom, part, section }) => {
   const item = texts.find((t) => t.id === selectedId) ?? null;
   const [kind, setKind] = useState<MotionKind>('in');
   const [family, setFamily] = useState('All');
   const titleDef = item && item.title !== 'none' ? TEXT_TITLES.find((d) => d.id === item.title) ?? null : null;
+  const show = (tab: NonNullable<typeof section>) => !section || section === tab;
+  /** What ↺ puts a section back to: the title as it comes, else a new text. */
+  const fresh = item ? (titleDef ? newTitleItem(titleDef, item.start, total, item.id) : newTextItem(item.start, total, item.id)) : null;
+  const resetOf = (keys: (keyof TextItem)[], tip: string) => ({
+    onReset: () => fresh && update(Object.fromEntries(keys.map((k) => [k, fresh[k]])) as Partial<TextItem>),
+    resetDisabled: !fresh || !item || keys.every((k) => item[k] === fresh[k]),
+    resetTip: tip,
+  });
   const update = (patch: Partial<TextItem>) => item && onChange(texts.map((t) => (t.id === item.id ? { ...t, ...patch } : t)));
   const add = () => {
     const made = newTextItem(playhead, total);
@@ -291,7 +301,7 @@ export const TextPanel: React.FC<{
 
       {part !== 'list' && item && (
         <>
-          {section !== 'animation' && (
+          {show('text') && (
           <div className="rounded-xl border border-fuchsia-400/30 p-3 flex flex-col gap-3 bg-[linear-gradient(180deg,rgba(217,70,239,.08),#0f1013_50%)]">
             <textarea
               value={item.text}
@@ -349,10 +359,11 @@ export const TextPanel: React.FC<{
           </div>
           )}
 
-          {section !== 'text' && (
+          {show('animation') && (
           <InspectorCard
             icon={Waves}
             title="Animation"
+            {...resetOf(['animIn', 'animOut', 'loop', 'animSeconds', 'outSeconds', 'loopSpeed'], titleDef ? 'As the title comes' : 'As a new text comes in and goes')}
             value={`${motionOf('in').label} · ${motionOf('loop').id === 'none' ? 'no loop' : motionOf('loop').label} · ${motionOf('out').label}`}
           >
             <div className="grid grid-cols-3 gap-2">
@@ -431,9 +442,8 @@ export const TextPanel: React.FC<{
           </InspectorCard>
           )}
 
-          {section !== 'animation' && (
-          <>
-          <InspectorCard icon={Layers} title="Layer" value={item.behind ? 'T2 · behind the person' : 'T1 · in front'}>
+          {show('position') && (
+          <InspectorCard icon={Layers} title="Layer" value={item.behind ? 'T2 · behind the person' : 'T1 · in front'} {...resetOf(['behind', 'edge', 'grow'], 'T1, in front, with the usual edge')}>
             <InspectorRow label="On">
               <Segmented
                 label="Layer"
@@ -465,8 +475,15 @@ export const TextPanel: React.FC<{
                 : 'Behind person puts the text behind the speaker’s head and shoulders. Or drag it down from T1 to T2 on the timeline.'}
             </p>
           </InspectorCard>
+          )}
 
-          <InspectorCard icon={CaseSensitive} title="Font and colour" value={`${item.font} · ${item.bold ? 'bold' : 'regular'} · ${item.size.toFixed(1)} %`}>
+          {show('text') && (
+          <InspectorCard
+            icon={CaseSensitive}
+            title="Font and colour"
+            value={`${item.font} · ${item.bold ? 'bold' : 'regular'} · ${item.size.toFixed(1)} %`}
+            {...resetOf(['font', 'bold', 'size', 'color', 'accent'], titleDef ? 'Font, size and colours as the title comes' : 'Font, size and colours of a new text')}
+          >
             <InspectorRow label="Font">
               <FontSelect value={item.font} onChange={(font) => update({ font })} ariaLabel="Text font" className="w-[210px]" sample={item.text} />
             </InspectorRow>
@@ -481,8 +498,15 @@ export const TextPanel: React.FC<{
               <Swatches label="Effect colour" value={item.accent} colors={['#7c3aed', '#d946ef', '#0ea5e9', '#b45309', '#000000']} onChange={(accent) => update({ accent })} />
             </InspectorRow>
           </InspectorCard>
+          )}
 
-          <InspectorCard icon={MapPin} title="Place" value={`${Math.round(item.x * 100)} % across · ${Math.round(item.y * 100)} % down`}>
+          {show('position') && (
+          <InspectorCard
+            icon={MapPin}
+            title="Place"
+            value={`${Math.round(item.x * 100)} % across · ${Math.round(item.y * 100)} % down`}
+            {...resetOf(['x', 'y'], titleDef ? 'Where the title comes' : 'Where a new text goes')}
+          >
             <div className="flex gap-3 items-center">
               <div className="grid grid-cols-3 gap-1 p-1.5 rounded-lg bg-[#16171b] border border-edge shrink-0" role="group" aria-label="Quick place">
                 {[0.15, 0.5, 0.85].flatMap((y) =>
@@ -507,14 +531,18 @@ export const TextPanel: React.FC<{
             </div>
             <p className="text-[11px] text-slate-500">Or drag the text on the picture.</p>
           </InspectorCard>
+          )}
 
+          {show('time') && (
           <InspectorCard icon={Clock} title="When" value={`${clock(item.start)} – ${clock(item.end)}`}>
             <div className="grid grid-cols-2 gap-2">
               {timeBox('start')}
               {timeBox('end')}
             </div>
           </InspectorCard>
+          )}
 
+          {show('text') && (
           <div className="flex gap-2 pb-2">
             <button
               type="button"
@@ -540,7 +568,6 @@ export const TextPanel: React.FC<{
               <Trash2 className="w-3.5 h-3.5" /> Delete
             </button>
           </div>
-          </>
           )}
         </>
       )}

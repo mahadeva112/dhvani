@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { TextMotionCanvas } from './TextMotionCanvas';
+import { FavouriteStar, type LibraryMarks } from './LibraryMarks';
 import { BEHIND_PRESETS, TEXT_TITLES, TITLE_GROUPS, newBehindItem, newTitleItem, type TextItem, type TitleGroup } from '../services/textOverlay';
 
 /*
@@ -12,8 +13,11 @@ import { BEHIND_PRESETS, TEXT_TITLES, TITLE_GROUPS, newBehindItem, newTitleItem,
  */
 
 const BEHIND = 'Behind person';
-type Group = TitleGroup | typeof BEHIND;
-const GROUPS: Group[] = [...TITLE_GROUPS, BEHIND];
+export type TitleKind = TitleGroup | typeof BEHIND;
+type Group = TitleKind;
+/** The kinds of title, as the Effects Library's tree lists them under Titles. */
+export const TITLE_KINDS: Group[] = [...TITLE_GROUPS, BEHIND];
+const GROUPS = TITLE_KINDS;
 
 /** Makes the text at the playhead. */
 export type MakeText = (at: number, total: number) => TextItem;
@@ -30,6 +34,10 @@ const ENTRIES: Entry[] = [
   ...BEHIND_PRESETS.map((d) => ({ id: `behind-${d.id}`, label: d.label, group: BEHIND as Group, make: (at: number, total: number) => newBehindItem(d, at, total) })),
 ];
 
+const matches = (d: Entry, q: string) => !q || d.label.toLowerCase().includes(q) || d.group.toLowerCase().includes(q);
+/** The titles a search finds (the Effects Library's one search). */
+export const findTitles = (query: string) => ENTRIES.filter((d) => matches(d, query.trim().toLowerCase())).map((d) => d.id);
+
 /** A head and shoulders in front of a behind-the-person sample, so the card shows the text going behind someone. */
 const Person: React.FC = () => (
   <svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMax meet" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
@@ -37,7 +45,7 @@ const Person: React.FC = () => (
   </svg>
 );
 
-const TitleTile: React.FC<{ entry: Entry; onAdd: () => void }> = ({ entry, onAdd }) => {
+const TitleTile: React.FC<{ entry: Entry; onAdd: () => void; marks?: LibraryMarks }> = ({ entry, onAdd, marks }) => {
   const [hover, setHover] = useState(false);
   const behind = entry.group === BEHIND;
   // Half as big again as on the video, so a small card still reads; pulled in from the edges to fit.
@@ -60,6 +68,7 @@ const TitleTile: React.FC<{ entry: Entry; onAdd: () => void }> = ({ entry, onAdd
       <span className="relative block rounded-lg border border-edge group-hover:border-slate-500 group-focus-visible:border-violet-400 overflow-hidden">
         <TextMotionCanvas item={sample} playing={hover} className="block w-full aspect-video" />
         {behind && <Person />}
+        <FavouriteStar marks={marks} kind="title" id={entry.id} label={entry.label} />
       </span>
       <span className="flex items-baseline gap-1.5 mt-1 px-0.5 min-w-0">
         <span className="text-[11.5px] text-slate-300 truncate">{entry.label}</span>
@@ -69,24 +78,43 @@ const TitleTile: React.FC<{ entry: Entry; onAdd: () => void }> = ({ entry, onAdd
   );
 };
 
-export const TitlesPanel: React.FC<{ onAdd: (make: MakeText) => void }> = ({ onAdd }) => {
-  const [group, setGroup] = useState<Group | 'All'>('All');
-  const [query, setQuery] = useState('');
-  const q = query.trim().toLowerCase();
-  const shown = ENTRIES.filter((d) => (group === 'All' || d.group === group) && (!q || d.label.toLowerCase().includes(q) || d.group.toLowerCase().includes(q)));
-  const groups = GROUPS.filter((g) => shown.some((d) => d.group === g));
+export const TitlesPanel: React.FC<{
+  onAdd: (make: MakeText) => void;
+  /** The kind picked in the Effects Library's tree ('All' for every kind): the kind chips go then. */
+  group?: Group | 'All';
+  /** The Effects Library's one search: this page's own Find goes then. */
+  query?: string;
+  /** Only these titles, in this order (Favourites, Recently used); just the cards. */
+  only?: string[];
+  marks?: LibraryMarks;
+}> = ({ onAdd, group: groupFromTree, query: queryFromLibrary, only, marks }) => {
+  const [ownGroup, setGroup] = useState<Group | 'All'>('All');
+  const [ownQuery, setQuery] = useState('');
+  const group = groupFromTree ?? ownGroup;
+  const q = (queryFromLibrary ?? ownQuery).trim().toLowerCase();
+  const bare = only !== undefined || queryFromLibrary !== undefined;
+  const pool = only ? only.map((id) => ENTRIES.find((d) => d.id === id)).filter((d): d is Entry => Boolean(d)) : ENTRIES;
+  const shown = pool.filter((d) => (group === 'All' || d.group === group) && matches(d, q));
+  const groups = only ? [] : GROUPS.filter((g) => shown.some((d) => d.group === g));
+  const add = (d: Entry) => {
+    marks?.used('title', d.id);
+    onAdd(d.make);
+  };
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-3 pr-0.5 [&>*]:shrink-0">
+    <div className={`${bare ? '' : 'flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5'} flex flex-col gap-3 [&>*]:shrink-0`}>
+      {queryFromLibrary === undefined && !only && (
       <label className="h-8 flex items-center gap-2 px-2.5 rounded-lg border border-edge bg-[#0b0c0e] focus-within:border-violet-400/60">
         <Search className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
         <input
-          value={query}
+          value={ownQuery}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Find a title"
           aria-label="Find a title"
           className="flex-1 min-w-0 bg-transparent text-[12.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
         />
       </label>
+      )}
+      {groupFromTree === undefined && !bare && (
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kind of title">
         {(['All', ...GROUPS] as const).map((g) => (
           <button
@@ -102,7 +130,15 @@ export const TitlesPanel: React.FC<{ onAdd: (make: MakeText) => void }> = ({ onA
           </button>
         ))}
       </div>
-      {groups.length === 0 ? (
+      )}
+      {only && (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5">
+          {shown.map((d) => (
+            <TitleTile key={d.id} entry={d} onAdd={() => add(d)} marks={marks} />
+          ))}
+        </div>
+      )}
+      {only ? null : groups.length === 0 ? (
         <p className="text-[12px] text-slate-500 px-0.5">No title by that name.</p>
       ) : (
         groups.map((g) => (
@@ -111,18 +147,18 @@ export const TitlesPanel: React.FC<{ onAdd: (make: MakeText) => void }> = ({ onA
               {g}
               <span className="flex-1 h-px bg-edge" />
             </span>
-            {g === BEHIND && <p className="text-[11px] text-slate-500 -mt-1">Goes on T2: the speaker is cut out of each frame and laid over the text.</p>}
+            {g === BEHIND && !bare && <p className="text-[11px] text-slate-500 -mt-1">Goes on T2: the speaker is cut out of each frame and laid over the text.</p>}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5">
               {shown
                 .filter((d) => d.group === g)
                 .map((d) => (
-                  <TitleTile key={d.id} entry={d} onAdd={() => onAdd(d.make)} />
+                  <TitleTile key={d.id} entry={d} onAdd={() => add(d)} marks={marks} />
                 ))}
             </div>
           </section>
         ))
       )}
-      <p className="text-[11px] text-slate-500 pb-2">Point at a title to see it move. A click adds it at the playhead; change its words, colours and motion on the Text page.</p>
+      {!bare && <p className="text-[11px] text-slate-500 pb-2">Point at a title to see it move. A click adds it at the playhead; change its words, colours and motion on the Text page.</p>}
     </div>
   );
 };

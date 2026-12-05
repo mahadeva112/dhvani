@@ -144,7 +144,11 @@ export const MediaBin: React.FC<{
   onAddVideo: (file: File) => void;
   /** Opens a video in the Source viewer, to mark In and Out (double-click). */
   onOpen?: (item: MediaItem) => void;
-}> = ({ items, onChange, inserts, source, onAddVideo, onOpen }) => {
+  /** Only the music and sounds (the Effects Library's Music & sound). */
+  only?: 'audio';
+  /** The Effects Library's one search: files by name. */
+  query?: string;
+}> = ({ items, onChange, inserts, source, onAddVideo, onOpen, only, query }) => {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [over, setOver] = useState(false);
@@ -209,7 +213,10 @@ export const MediaBin: React.FC<{
     e.dataTransfer.effectAllowed = 'copy';
   };
 
-  const all = [...items, ...loose];
+  const q = (query ?? '').trim().toLowerCase();
+  const all = [...items, ...loose].filter((item) => (!only || item.kind === only) && (!q || item.file.name.toLowerCase().includes(q)));
+  // The dub's own video: in the whole bin only.
+  const showSource = !only && !q;
   return (
     <div
       className={`relative flex-1 min-h-0 flex flex-col gap-3 rounded-xl ${over ? 'outline outline-2 outline-dashed outline-violet-400/70 outline-offset-2' : ''}`}
@@ -230,8 +237,8 @@ export const MediaBin: React.FC<{
       }}
     >
       <div className="flex items-center gap-2">
-        <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">In the bin</span>
-        <span className="h-6 px-2 rounded-md border border-[#2a2c32] bg-[#16171b] flex items-center text-[11px] text-slate-300 tabular-nums">{all.length + 1}</span>
+        <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">{only === 'audio' ? 'Music & sound' : 'In the bin'}</span>
+        <span className="h-6 px-2 rounded-md border border-[#2a2c32] bg-[#16171b] flex items-center text-[11px] text-slate-300 tabular-nums">{all.length + (showSource ? 1 : 0)}</span>
         {busy && (
           <span className="flex items-center gap-1.5 text-[11px] text-violet-200">
             <Loader2 className="w-3 h-3 animate-spin" /> Reading…
@@ -242,7 +249,7 @@ export const MediaBin: React.FC<{
           ref={input}
           type="file"
           multiple
-          accept="video/*,audio/*"
+          accept={only === 'audio' ? 'audio/*' : 'video/*,audio/*'}
           className="hidden"
           onChange={(e) => {
             const files = [...(e.currentTarget.files ?? [])];
@@ -254,7 +261,7 @@ export const MediaBin: React.FC<{
           type="button"
           onClick={() => input.current?.click()}
           disabled={busy}
-          title="Bring videos or sound into the bin. You can also drop files here."
+          title={only === 'audio' ? 'Bring music or sounds into the bin. You can also drop files here.' : 'Bring videos or sound into the bin. You can also drop files here.'}
           className="h-7 px-2.5 rounded-lg bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-white text-[12px] font-medium flex items-center gap-1.5 cursor-default"
         >
           <Upload className="w-3.5 h-3.5" /> Import
@@ -269,6 +276,7 @@ export const MediaBin: React.FC<{
       <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar -mr-1 pr-1">
         <ul className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
           {/* The dub's own video: always on V1, so it can't be placed or removed. */}
+          {showSource && (
           <li className="rounded-xl border border-edge bg-[#0f1013] overflow-hidden" title={`${source.name} · the dub's own video, always on V1`}>
             <div className="relative bg-black" style={{ aspectRatio: '16 / 9' }}>
               {source.thumb ? <img src={source.thumb} alt="" draggable={false} className="absolute inset-0 w-full h-full object-contain" /> : <Film className="absolute inset-0 m-auto w-6 h-6 text-slate-600" />}
@@ -280,6 +288,7 @@ export const MediaBin: React.FC<{
               <span className="text-[10.5px] text-slate-500">{source.size ? `${source.size.width}×${source.size.height} · ` : ''}the dub's video</span>
             </div>
           </li>
+          )}
           {all.map((item) => {
             const n = used.get(mediaKey(item.file)) ?? 0;
             const inBin = !item.id.startsWith('on:');
@@ -346,15 +355,18 @@ export const MediaBin: React.FC<{
             );
           })}
         </ul>
-        {all.length === 0 && (
+        {all.length === 0 && q && <p className="mt-3 text-[12px] text-slate-500">No file by that name.</p>}
+        {all.length === 0 && !q && (
           <button
             type="button"
             onClick={() => input.current?.click()}
             className="mt-3 w-full rounded-xl border border-dashed border-slate-700 hover:border-violet-400/60 px-4 py-6 flex flex-col items-center gap-1.5 text-center cursor-default"
           >
             <Upload className="w-5 h-5 text-slate-500" />
-            <span className="text-[12.5px] text-slate-200">Import videos or sound, or drop them here</span>
-            <span className="text-[11px] text-slate-500">Then drag one onto the timeline, or double-click a video to open it in Source</span>
+            <span className="text-[12.5px] text-slate-200">{only === 'audio' ? 'Import music or sounds, or drop them here' : 'Import videos or sound, or drop them here'}</span>
+            <span className="text-[11px] text-slate-500">
+              {only === 'audio' ? 'Then drag one onto an audio lane, or onto empty space for a new track' : 'Then drag one onto the timeline, or double-click a video to open it in Source'}
+            </span>
           </button>
         )}
       </div>

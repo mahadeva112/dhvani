@@ -60,7 +60,7 @@ const tip = (label: string, key: KeyControl) =>
         ? `Add a keyframe of ${label} here (moving the slider adds one too)`
         : `Add a keyframe of ${label} at the playhead, so it can change over time`;
 
-/** A slider with its label, its keyframe buttons and the value shown on the right. */
+/** A slider on one line, as Resolve's: its label, the slider, the value, then its keyframe buttons. */
 export const KeyedRange: React.FC<{
   label: string;
   value: number;
@@ -71,48 +71,9 @@ export const KeyedRange: React.FC<{
   onChange: (v: number) => void;
   keyed: KeyControl;
 }> = ({ label, value, min, max, step, shown, onChange, keyed }) => (
-  <div className="flex flex-col gap-1.5">
-    <span className="flex items-center gap-1 text-[12px]">
-      <span className={keyed.state === 'none' ? 'text-slate-400' : 'text-amber-200/90'}>{label}</span>
-      <span className="flex-1" />
-      <span className="font-mono text-slate-100 tabular-nums mr-1">{shown}</span>
-      {keyed.state !== 'none' && (
-        <button
-          type="button"
-          onClick={keyed.onPrev ?? undefined}
-          disabled={!keyed.onPrev}
-          title={`The keyframe of ${label} before`}
-          aria-label={`Previous keyframe of ${label}`}
-          className="w-4 h-5 rounded text-slate-400 hover:text-slate-100 disabled:opacity-25 grid place-items-center cursor-default"
-        >
-          <ChevronLeft className="w-3 h-3" />
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={keyed.onToggle}
-        disabled={Boolean(keyed.blocked)}
-        aria-pressed={keyed.state === 'on'}
-        title={tip(label, keyed)}
-        aria-label={keyed.state === 'on' ? `Remove keyframe of ${label}` : `Add keyframe of ${label}`}
-        className={`w-5 h-5 rounded grid place-items-center cursor-default disabled:opacity-30 ${
-          keyed.state === 'none' ? 'text-slate-500 hover:text-slate-200' : 'text-amber-300 hover:text-amber-200'
-        }`}
-      >
-        <Diamond className={`w-3 h-3 ${keyed.state === 'on' ? 'fill-current' : ''}`} />
-      </button>
-      {keyed.state !== 'none' && (
-        <button
-          type="button"
-          onClick={keyed.onNext ?? undefined}
-          disabled={!keyed.onNext}
-          title={`The keyframe of ${label} after`}
-          aria-label={`Next keyframe of ${label}`}
-          className="w-4 h-5 rounded text-slate-400 hover:text-slate-100 disabled:opacity-25 grid place-items-center cursor-default"
-        >
-          <ChevronRight className="w-3 h-3" />
-        </button>
-      )}
+  <div className="flex items-center gap-1.5 min-w-0 text-[12px]">
+    <span className={`w-[76px] shrink-0 truncate ${keyed.state === 'none' ? 'text-slate-400' : 'text-amber-200/90'}`} title={label}>
+      {label}
     </span>
     <input
       type="range"
@@ -125,7 +86,42 @@ export const KeyedRange: React.FC<{
       disabled={Boolean(keyed.blocked) && keyed.state !== 'none'}
       title={Boolean(keyed.blocked) && keyed.state !== 'none' ? keyed.blocked ?? undefined : undefined}
       aria-label={label}
-      className={`w-full ${keyed.state === 'none' ? 'accent-violet-500' : 'accent-amber-400'}`}
+      className={`flex-1 min-w-0 ${keyed.state === 'none' ? 'accent-violet-500' : 'accent-amber-400'}`}
     />
+    <span className="w-[50px] shrink-0 text-right font-mono text-slate-100 tabular-nums truncate">{shown}</span>
+    {/* The arrows keep their room, so the sliders line up whether a setting has keyframes or not. */}
+    <button
+      type="button"
+      onClick={keyed.onPrev ?? undefined}
+      disabled={!keyed.onPrev}
+      title={`The keyframe of ${label} before`}
+      aria-label={`Previous keyframe of ${label}`}
+      className={`w-3.5 h-5 shrink-0 rounded text-slate-400 hover:text-slate-100 disabled:opacity-25 grid place-items-center cursor-default ${keyed.state === 'none' ? 'invisible' : ''}`}
+    >
+      <ChevronLeft className="w-3 h-3" />
+    </button>
+    <button
+      type="button"
+      onClick={keyed.onToggle}
+      disabled={Boolean(keyed.blocked)}
+      aria-pressed={keyed.state === 'on'}
+      title={tip(label, keyed)}
+      aria-label={keyed.state === 'on' ? `Remove keyframe of ${label}` : `Add keyframe of ${label}`}
+      className={`w-5 h-5 shrink-0 rounded grid place-items-center cursor-default disabled:opacity-30 ${
+        keyed.state === 'none' ? 'text-slate-500 hover:text-slate-200' : 'text-amber-300 hover:text-amber-200'
+      }`}
+    >
+      <Diamond className={`w-3 h-3 ${keyed.state === 'on' ? 'fill-current' : ''}`} />
+    </button>
+    <button
+      type="button"
+      onClick={keyed.onNext ?? undefined}
+      disabled={!keyed.onNext}
+      title={`The keyframe of ${label} after`}
+      aria-label={`Next keyframe of ${label}`}
+      className={`w-3.5 h-5 shrink-0 rounded text-slate-400 hover:text-slate-100 disabled:opacity-25 grid place-items-center cursor-default ${keyed.state === 'none' ? 'invisible' : ''}`}
+    >
+      <ChevronRight className="w-3 h-3" />
+    </button>
   </div>
 );

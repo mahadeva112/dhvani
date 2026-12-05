@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ArrowLeftToLine, ArrowRightToLine, Contrast, Plus, Trash2 } from 'lucide-react';
 import type { LaneClock } from './SyncEditTimeline';
 import { InspectorCard, InspectorRange } from './InspectorCard';
+import { FavouriteStar, type LibraryMarks } from './LibraryMarks';
 import { LOOKS, MIN_LOOK_SECONDS, lookDef, lookMath, svgMatrixValues, type LookId, type LookMath, type VideoLook } from '../services/videoLooks';
 
 /*
@@ -32,19 +33,40 @@ export const LookFilters: React.FC<{ defs: { id: string; math: LookMath }[] }> =
 
 const fmt = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(1).padStart(4, '0')}`;
 
+/** The looks a search finds (the Effects Library's one search). */
+export const findLooks = (query: string) => {
+  const q = query.trim().toLowerCase();
+  return LOOKS.filter((l) => !q || l.label.toLowerCase().includes(q)).map((l) => l.id as string);
+};
+
 /** The Filters page: every look on the still at the playhead; a click lays it on the Look lane there. */
-export const FiltersPage: React.FC<{ still: string | null; onAdd: (look: LookId) => void }> = ({ still, onAdd }) => {
+export const FiltersPage: React.FC<{
+  still: string | null;
+  onAdd: (look: LookId) => void;
+  /** The Effects Library's one search. */
+  query?: string;
+  /** Only these looks, in this order (Favourites, Recently used); just the tiles. */
+  only?: string[];
+  marks?: LibraryMarks;
+}> = ({ still, onAdd, query, only, marks }) => {
   const prefix = useRef(`lt${Math.random().toString(36).slice(2, 8)}`).current;
+  const bare = only !== undefined || query !== undefined;
+  const found = query !== undefined ? findLooks(query) : null;
+  const pool = only ? only.map((id) => LOOKS.find((l) => l.id === id)).filter((l): l is (typeof LOOKS)[number] => Boolean(l)) : LOOKS;
+  const shown = pool.filter((l) => !found || found.includes(l.id));
   return (
-    <div className="flex flex-col gap-3 p-3">
+    <div className={`flex flex-col gap-3 ${bare ? '' : 'p-3'}`}>
       <LookFilters defs={LOOKS.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath({ look: l.id, strength: 1 }) }))} />
-      <p className="text-[12px] text-slate-400 leading-snug">Click a look to lay it on the Look lane at the playhead. Drag it there to move it, its edges to change how long it lasts.</p>
+      {!bare && <p className="text-[12px] text-slate-400 leading-snug">Click a look to lay it on the Look lane at the playhead. Drag it there to move it, its edges to change how long it lasts.</p>}
       <div className="grid grid-cols-3 gap-2">
-        {LOOKS.map((l) => (
+        {shown.map((l) => (
           <button
             key={l.id}
             type="button"
-            onClick={() => onAdd(l.id)}
+            onClick={() => {
+              marks?.used('look', l.id);
+              onAdd(l.id);
+            }}
             title={`Add ${l.label} at the playhead`}
             className="group flex flex-col gap-1 rounded-lg p-1 text-left hover:bg-slate-800/70 cursor-default"
           >
@@ -57,6 +79,7 @@ export const FiltersPage: React.FC<{ still: string | null; onAdd: (look: LookId)
               <span className="absolute right-1 bottom-1 w-5 h-5 rounded bg-black/60 text-white grid place-items-center opacity-0 group-hover:opacity-100">
                 <Plus className="w-3.5 h-3.5" />
               </span>
+              <FavouriteStar marks={marks} kind="look" id={l.id} label={l.label} />
             </span>
             <span className="text-[11.5px] text-slate-300 truncate px-0.5">{l.label}</span>
           </button>
@@ -162,7 +185,15 @@ export const LookInspector: React.FC<{
   return (
     <>
       <LookFilters defs={LOOKS.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath({ look: l.id, strength: look.strength }) }))} />
-      <InspectorCard icon={Contrast} title="Look" value={lookDef(look.look).label} foldable={false}>
+      <InspectorCard
+        icon={Contrast}
+        title="Look"
+        value={lookDef(look.look).label}
+        foldable={false}
+        onReset={() => onChange({ ...look, strength: 1 })}
+        resetDisabled={look.strength >= 1}
+        resetTip="Full strength again"
+      >
         <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Look">
           {LOOKS.map((l) => (
             <button

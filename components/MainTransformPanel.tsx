@@ -1,5 +1,5 @@
 import React from 'react';
-import { Move, RotateCcw } from 'lucide-react';
+import { Move } from 'lucide-react';
 import { InspectorCard } from './InspectorCard';
 import { KeyedRange, keyControl } from './KeyedRange';
 import { hasKeys, isMoved, transformAt, withKey, type ClipKeys, type ClipTransform, type KeyParam } from '../services/videoEdit';
@@ -31,7 +31,15 @@ export const MainTransformPanel: React.FC<{
   };
   return (
     <>
-      <InspectorCard icon={Move} title="Transform" value={keyed ? 'Keyframed' : isMoved(t) ? `${Math.round(t.zoom * 100)} %` : 'Fill'} foldable={false}>
+      <InspectorCard
+        icon={Move}
+        title="Transform"
+        value={keyed ? 'Keyframed' : isMoved(t) ? `${Math.round(t.zoom * 100)} %` : 'Fill'}
+        foldable={false}
+        onReset={() => onChange(IDENTITY, null)}
+        resetDisabled={!isMoved(t) && !keyed}
+        resetTip="Fill the frame again, with no keyframes"
+      >
         <KeyedRange label="Zoom" value={now.zoom} min={0.1} max={4} step={0.01} shown={`${Math.round(now.zoom * 100)} %`} onChange={(v) => set('zoom', v)} keyed={control('zoom', now.zoom)} />
         <KeyedRange label="Position X" value={now.x} min={-1} max={1} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={control('x', now.x)} />
         <KeyedRange label="Position Y" value={now.y} min={-1} max={1} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={control('y', now.y)} />
@@ -45,15 +53,6 @@ export const MainTransformPanel: React.FC<{
           onChange={(v) => set('rotation', v)}
           keyed={control('rotation', now.rotation)}
         />
-        <button
-          type="button"
-          disabled={!isMoved(t) && !keyed}
-          onClick={() => onChange(IDENTITY, null)}
-          title="Fill the frame again, with no keyframes"
-          className="h-8 rounded-lg border border-edge text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
-        >
-          <RotateCcw className="w-3.5 h-3.5" /> Reset
-        </button>
       </InspectorCard>
       <p className="text-[11.5px] text-slate-500 leading-snug">
         Zoom, move and turn the video in the frame; black shows where it no longer covers it. Click a diamond to add a keyframe at the playhead, go somewhere else and change the value: it glides from one keyframe to the next. Clips on V2 and up, captions and texts stay where they are. The MP4 has it; DaVinci exports leave it out.

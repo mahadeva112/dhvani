@@ -4302,8 +4302,15 @@ export const SyncEditTimeline: React.FC<{
           if (group.length > 1) setGroupField({ gainDb }, 'Set the gain of');
           else setField({ gainDb }, 'Set the gain of');
         }
-        if (patch.fadeIn !== undefined) (group.length > 1 ? setGroupField : setField)({ fadeIn: Math.max(0, patch.fadeIn) }, 'Fade in');
-        if (patch.fadeOut !== undefined) (group.length > 1 ? setGroupField : setField)({ fadeOut: Math.max(0, patch.fadeOut) }, 'Fade out');
+        // Both fades in one step (the Inspector's ↺ sets both): two steps would each start from the same line.
+        if (patch.fadeIn !== undefined || patch.fadeOut !== undefined)
+          (group.length > 1 ? setGroupField : setField)(
+            {
+              ...(patch.fadeIn !== undefined && { fadeIn: Math.max(0, patch.fadeIn) }),
+              ...(patch.fadeOut !== undefined && { fadeOut: Math.max(0, patch.fadeOut) }),
+            },
+            patch.fadeIn !== undefined && patch.fadeOut !== undefined ? 'Fades of' : patch.fadeIn !== undefined ? 'Fade in' : 'Fade out'
+          );
       },
       unpick: () => setSelected(null),
     };

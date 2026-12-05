@@ -1,5 +1,5 @@
 import React from 'react';
-import { Blend, Crop, Gauge, Move, RotateCcw, Snowflake, SunDim } from 'lucide-react';
+import { Blend, Crop, Gauge, Move, Snowflake, SunDim } from 'lucide-react';
 import { InspectorCard, InspectorRange } from './InspectorCard';
 import { KeyedRange, keyControl } from './KeyedRange';
 import {
@@ -42,18 +42,6 @@ import {
 const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(2).padStart(5, '0')}`;
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4];
-
-const ResetButton: React.FC<{ onClick: () => void; label: string; disabled?: boolean }> = ({ onClick, label, disabled }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    disabled={disabled}
-    title={label}
-    className="self-end -mt-1 text-[11px] text-slate-400 hover:text-slate-100 disabled:opacity-30 flex items-center gap-1 cursor-default"
-  >
-    <RotateCcw className="w-3 h-3" /> Reset
-  </button>
-);
 
 /** The transitions into a clip from the one before it. */
 const TRANSITIONS: { kind: TransitionKind | null; label: string; hint: string }[] = [
@@ -149,33 +137,56 @@ export const ClipPanel: React.FC<{
 
       {part !== 'transition' && (
       <>
-      <InspectorCard icon={Move} title="Transform" value={keyedT ? 'Keyframed' : t.zoom !== 1 || t.x || t.y || t.rotation ? `${Math.round(t.zoom * 100)} %` : 'Fit'}>
+      <InspectorCard
+        icon={Move}
+        title="Transform"
+        value={keyedT ? 'Keyframed' : t.zoom !== 1 || t.x || t.y || t.rotation ? `${Math.round(t.zoom * 100)} %` : 'Fit'}
+        onReset={() => onChange({ ...clip, transform: undefined, keys: withoutParams(keys, TRANSFORM_KEYS) })}
+        resetDisabled={!clip.transform && !keyedT}
+        resetTip="Fit the frame again, in the middle, not turned, with no keyframes"
+      >
         <KeyedRange label="Zoom" value={now.zoom} min={0.05} max={4} step={0.01} shown={`${Math.round(now.zoom * 100)} %`} onChange={(v) => set('zoom', v)} keyed={keyed('zoom', now.zoom)} />
         <KeyedRange label="Position X" value={now.x} min={-1} max={1} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={keyed('x', now.x)} />
         <KeyedRange label="Position Y" value={now.y} min={-1} max={1} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={keyed('y', now.y)} />
         <KeyedRange label="Rotation" value={now.rotation} min={-180} max={180} step={0.5} shown={`${now.rotation.toFixed(1)}°`} onChange={(v) => set('rotation', v)} keyed={keyed('rotation', now.rotation)} />
-        <ResetButton
-          label="Fit the frame again, in the middle, not turned, with no keyframes"
-          onClick={() => onChange({ ...clip, transform: undefined, keys: withoutParams(keys, TRANSFORM_KEYS) })}
-          disabled={!clip.transform && !keyedT}
-        />
       </InspectorCard>
 
-      <InspectorCard icon={Crop} title="Crop" value={c.left || c.right || c.top || c.bottom ? 'Cropped' : 'None'} open={Boolean(clip.crop)}>
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+      <InspectorCard
+        icon={Crop}
+        title="Crop"
+        value={c.left || c.right || c.top || c.bottom ? 'Cropped' : 'None'}
+        open={Boolean(clip.crop)}
+        onReset={() => onChange({ ...clip, crop: undefined })}
+        resetDisabled={!clip.crop}
+        resetTip="Keep the whole picture"
+      >
+        <div className="flex flex-col gap-2.5">
           <InspectorRange label="Left" value={c.left} min={0} max={0.45} step={0.005} shown={`${Math.round(c.left * 100)} %`} onChange={(left) => setC({ left })} />
           <InspectorRange label="Right" value={c.right} min={0} max={0.45} step={0.005} shown={`${Math.round(c.right * 100)} %`} onChange={(right) => setC({ right })} />
           <InspectorRange label="Top" value={c.top} min={0} max={0.45} step={0.005} shown={`${Math.round(c.top * 100)} %`} onChange={(top) => setC({ top })} />
           <InspectorRange label="Bottom" value={c.bottom} min={0} max={0.45} step={0.005} shown={`${Math.round(c.bottom * 100)} %`} onChange={(bottom) => setC({ bottom })} />
         </div>
-        <ResetButton label="Keep the whole picture" onClick={() => onChange({ ...clip, crop: undefined })} disabled={!clip.crop} />
       </InspectorCard>
 
-      <InspectorCard icon={SunDim} title="Opacity" value={keys?.opacity ? 'Keyframed' : `${Math.round(opacity * 100)} %`}>
+      <InspectorCard
+        icon={SunDim}
+        title="Opacity"
+        value={keys?.opacity ? 'Keyframed' : `${Math.round(opacity * 100)} %`}
+        onReset={() => onChange({ ...clip, opacity: undefined, keys: withoutParams(keys, ['opacity']) })}
+        resetDisabled={opacity >= 0.999 && !keys?.opacity}
+        resetTip="Fully seen again, with no keyframes"
+      >
         <KeyedRange label="Opacity" value={opacityNow} min={0} max={1} step={0.01} shown={`${Math.round(opacityNow * 100)} %`} onChange={(v) => set('opacity', v)} keyed={keyed('opacity', opacityNow)} />
       </InspectorCard>
 
-      <InspectorCard icon={Gauge} title="Speed" value={clip.freeze ? 'Freeze' : `${Math.round(speed * 100)} %`}>
+      <InspectorCard
+        icon={Gauge}
+        title="Speed"
+        value={clip.freeze ? 'Freeze' : `${Math.round(speed * 100)} %`}
+        onReset={clip.freeze ? undefined : () => onSpeed(1)}
+        resetDisabled={Math.abs(speed - 1) < 0.001}
+        resetTip="100 % again (Ctrl + R)"
+      >
         {clip.freeze ? (
           <p className="text-[11.5px] text-slate-400">A freeze frame holds one picture: drag its edge on the timeline to make it longer or shorter. It has no sound.</p>
         ) : (
@@ -212,7 +223,14 @@ export const ClipPanel: React.FC<{
       </>
       )}
       {part !== 'video' && (
-      <InspectorCard icon={Blend} title="Fade and dissolve" value={clip.fadeIn || clip.fadeOut || clip.dissolve ? 'On' : 'None'}>
+      <InspectorCard
+        icon={Blend}
+        title="Fade and dissolve"
+        value={clip.fadeIn || clip.fadeOut || clip.dissolve ? 'On' : 'None'}
+        onReset={() => onChange(withTransition({ ...clip, fadeIn: undefined, fadeOut: undefined }, null))}
+        resetDisabled={!clip.fadeIn && !clip.fadeOut && !transitionKind(clip)}
+        resetTip="No fades, and a straight cut from the clip before"
+      >
         <InspectorRange label="Fade in" value={clip.fadeIn ?? 0} min={0} max={fadeMax} step={0.05} shown={`${(clip.fadeIn ?? 0).toFixed(2)} s`} onChange={(v) => onChange({ ...clip, fadeIn: v > 0 ? v : undefined })} />
         <InspectorRange label="Fade out" value={clip.fadeOut ?? 0} min={0} max={fadeMax} step={0.05} shown={`${(clip.fadeOut ?? 0).toFixed(2)} s`} onChange={(v) => onChange({ ...clip, fadeOut: v > 0 ? v : undefined })} />
         {before ? (
