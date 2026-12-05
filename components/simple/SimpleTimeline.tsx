@@ -133,7 +133,7 @@ const ZONE_CURSOR: Record<Zone, string> = {
 
 /** What a drag does where the pointer is, then the keys that change it. */
 const ZONE_HINT: Record<Zone, { text: string; keys: [string, string][] }> = {
-  move: { text: 'Drag to move', keys: [['Shift', 'push the lines after'], ['Alt', 'copy'], ['Alt + Shift', 'slip'], ['S', 'cut here'], ['Del', 'take out']] },
+  move: { text: 'Drag to move', keys: [['Shift', 'push the lines after'], ['Alt', 'copy'], ['Alt + Shift', 'slip'], ['hold S', 'see the cut, let go to cut'], ['Del', 'take out']] },
   copy: { text: 'Drag to copy: the line stays, a copy goes where you drop it', keys: [['Alt + Shift', 'slip instead'], ['Esc', 'put back']] },
   slip: { text: 'Drag to slip the sound inside: the clip stays where it is', keys: [['Esc', 'put back']] },
   trimL: { text: 'Drag to trim the start', keys: [['Alt', 'stretch to fit instead'], ['Esc', 'put back']] },
@@ -148,8 +148,6 @@ const ZONE_HINT: Record<Zone, { text: string; keys: [string, string][] }> = {
 };
 const IDLE_HINT = 'Point at a dub line: the middle moves it, an edge trims it, a top corner fades it, the top edge sets its volume';
 const BLADE_HINT: { text: string; keys: [string, string][] } = { text: 'Blade: click a dub line to cut it where the red line is', keys: [['B', 'blade off']] };
-/** Zones where S would cut the clip under the pointer, so the cut line shows there. */
-const CUT_ZONES: Zone[] = ['move', 'copy', 'slip'];
 
 /** Where Simple's timeline is being dragged: the action for the history ({n} is the line's number), and what to show meanwhile. */
 type Drag = { zone: Zone; key: string; label: string; snapAt: number | null };
@@ -538,16 +536,26 @@ export const SimpleTimeline: React.FC<{
   // Where S (or a Blade click) would cut the dub line under the pointer: a line down that clip and its time, moved without re-rendering.
   const cutRef = useRef<HTMLDivElement>(null);
   const cutText = useRef<HTMLSpanElement>(null);
+  /** S is held over a dub line: the cut line shows and follows the pointer until S is let go. */
+  const sHeld = useRef(false);
+  useEffect(() => {
+    const drop = () => {
+      sHeld.current = false;
+      hideCut();
+    };
+    window.addEventListener('blur', drop);
+    return () => window.removeEventListener('blur', drop);
+  }, []);
   /** The time a cut at `clientX` would be at in `clip`, or null when there is no room to cut there (or it is a copy). */
   const cutTimeIn = (clip: Clip, clientX: number) => {
     if (!onSplitAt || clip.copy || clip.parts.length === 0) return null;
     const t = timeAt(clientX);
     return t > clip.start + 0.05 && t < clip.end - 0.05 ? t : null;
   };
-  const showCut = (clip: Clip, el: HTMLElement, clientX: number, zone: Zone | null) => {
+  const showCut = (clip: Clip, el: HTMLElement, clientX: number) => {
     const line = cutRef.current;
     const lanes = zoom.lanesRef.current?.getBoundingClientRect();
-    const t = blade || (zone && CUT_ZONES.includes(zone)) ? cutTimeIn(clip, clientX) : null;
+    const t = blade || sHeld.current ? cutTimeIn(clip, clientX) : null;
     if (!line || !lanes || t === null) return hideCut();
     const box = el.getBoundingClientRect();
     line.style.display = '';
@@ -555,7 +563,7 @@ export const SimpleTimeline: React.FC<{
     line.style.top = `${box.top - lanes.top}px`;
     line.style.height = `${box.height}px`;
     line.dataset.blade = blade ? 'on' : 'off';
-    if (cutText.current) cutText.current.textContent = `${blade ? 'Click to cut' : 'S cuts here'} · ${clock(t)}`;
+    if (cutText.current) cutText.current.textContent = `${blade ? 'Click to cut' : 'Let go of S to cut'} · ${clock(t)}`;
   };
   function hideCut() {
     if (cutRef.current) cutRef.current.style.display = 'none';
@@ -606,19 +614,19 @@ export const SimpleTimeline: React.FC<{
     if (blade && onSplitAt) {
       el.style.cursor = cutTimeIn(clip, clientX) === null ? 'not-allowed' : 'crosshair';
       setHint(null);
-      showCut(clip, el, clientX, null);
+      showCut(clip, el, clientX);
       return;
     }
     if (!editable || clip.parts.length === 0) {
       el.style.cursor = 'default';
       setHint(null);
-      showCut(clip, el, clientX, 'move');
+      showCut(clip, el, clientX);
       return;
     }
     const zone = zoneAt(clip, el.getBoundingClientRect(), clientX, clientY, alt, shift);
     el.style.cursor = ZONE_CURSOR[zone];
     setHint(zone);
-    showCut(clip, el, clientX, zone);
+    showCut(clip, el, clientX);
   };
 
   /** Every dub part on the timeline but those in `skip`, with its speaker, for snapping and for room. */
@@ -885,7 +893,8 @@ export const SimpleTimeline: React.FC<{
     zoomToLine(d.start, d.end);
   };
 
-  // S over a dub line cuts it at the pointer (before the page's own S, which cuts the picked line at the red line); Alt and Shift show what they change.
+  // S held over a dub line shows where it would cut (following the pointer); let go of S and it cuts there, Esc lets it go without a cut.
+  // Pressed off the dub lines, S is the page's own (it cuts the picked line at the red line). Alt and Shift show what they change.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const h = hovered.current;
@@ -895,15 +904,32 @@ export const SimpleTimeline: React.FC<{
         if (e.key === 'Alt' && h) e.preventDefault();
         return;
       }
+      const isS = e.key === 's' || e.key === 'S';
+      if (isS && e.type === 'keyup') {
+        if (!sHeld.current) return;
+        sHeld.current = false;
+        e.preventDefault();
+        const t = h && pointerX.current !== null ? cutTimeIn(h.clip, pointerX.current) : null;
+        hideCut();
+        if (h && t !== null) onSplitAt?.(h.clip.dub.key, t);
+        return;
+      }
+      if (e.key === 'Escape' && sHeld.current) {
+        e.preventDefault();
+        sHeld.current = false;
+        hideCut();
+        return;
+      }
       if (e.type !== 'keydown' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      if ((e.key === 's' || e.key === 'S') && h && onSplitAt && !h.clip.copy && pointerX.current !== null) {
-        const t = timeAt(pointerX.current);
-        if (t > h.clip.start + 0.05 && t < h.clip.end - 0.05) {
-          e.preventDefault();
-          onSplitAt(h.clip.dub.key, t);
+      if (isS && (sHeld.current || (h && onSplitAt && !blade && !drag && !h.clip.copy && pointerX.current !== null))) {
+        // Held: the key repeats; only the first press shows the line.
+        e.preventDefault();
+        if (!sHeld.current && h) {
+          sHeld.current = true;
+          showCut(h.clip, h.el, pointerX.current!);
         }
       } else if ((e.key === 'b' || e.key === 'B') && onSplitAt) {
         e.preventDefault();

@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.76',
+    changes: [
+      'Simple: the cut line on the timeline shows only while you hold S over a dub line. It follows the pointer; let go of S to cut there, or press Esc to cut nothing.',
+    ],
+  },
+  {
     version: '1.5.75',
     changes: [
       'Simple: the Check timeline edits the dub like Edit timing. Every line shows its wave; drag the middle to move, an edge to trim (Alt + edge stretches to fit), the top corners to fade and the top edge for volume. S or the Blade (B) cuts, and a line shows where the cut lands.',

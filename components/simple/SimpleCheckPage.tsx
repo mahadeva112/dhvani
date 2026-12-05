@@ -831,7 +831,7 @@ export const SimpleCheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDown
         <span>Space play</span>
         <span>L loop the line</span>
         <span>Delete take the line out</span>
-        <span>S cut at the pointer · B blade · M join</span>
+        <span>Hold S: see the cut, let go: cut · B blade · M join</span>
         <span>O hear the original</span>
         <span>Ctrl+Z undo</span>
         <span>+ − zoom · Ctrl + scroll at the pointer</span>
