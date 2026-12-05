@@ -308,8 +308,9 @@ export const FitBar: React.FC<{ parts: { n: number; color: string }[]; className
   <span className={`flex h-1.5 gap-[2px] rounded overflow-hidden bg-slate-800 shrink-0 ${className}`} aria-hidden="true">
     {parts
       .filter((p) => p.n > 0)
-      .map((p) => (
-        <i key={p.color} className={`block h-full ${p.color}`} style={{ flex: p.n }} />
+      .map((p, i) => (
+        // Greyed parts can share a colour (long and short both grey): the place keeps keys apart.
+        <i key={`${i}-${p.color}`} className={`block h-full ${p.color}`} style={{ flex: p.n }} />
       ))}
   </span>
 );

@@ -11,7 +11,9 @@ import {
   moveDubBreak,
   nearestCut,
   splitCue,
+  splitCueAtDub,
   targetTextOf,
+  type SplitResult,
 } from '../../services/cueEdit';
 
 /** Seconds played either side of a cut by Hear. */
@@ -48,6 +50,12 @@ export interface CueEditing {
   splitAtPlayhead: () => void;
   /** Splits a cue at the caret when it's in that cue, else at the playhead when that's in it. */
   splitCueHere: (id: string | number) => void;
+  /**
+   * Enter in a dub line: the cue is cut where its text was broken, the two
+   * halves kept as typed. Returns the second cue's id; null when the caret is
+   * at the start or the end, so there is nothing to cut.
+   */
+  splitAtDub: (id: string | number, value: string, caret: number) => string | number | null;
   join: (id: string | number) => void;
   nudge: (direction: -1 | 1) => void;
   /** Drags the cut after a cue to the word gap nearest `time`; one undo step per drag. */
@@ -91,6 +99,19 @@ export function useCueEditing({ enabled, segments, onReplaceSegments, getPlayhea
       setNotice('Pick a word after the first one: the cue is split before it.');
       return;
     }
+    placeSplit(i, result);
+  };
+
+  const splitAtDub = (id: string | number, value: string, caret: number) => {
+    const i = indexOf(id);
+    if (i < 0) return null;
+    const result = splitCueAtDub(segments[i], value.slice(0, caret), value.slice(caret), `${segments[i].id}-${Date.now().toString(36)}`);
+    if (!result) return null;
+    placeSplit(i, result);
+    return result.second.id;
+  };
+
+  const placeSplit = (i: number, result: SplitResult) => {
     const next = [...segments];
     next.splice(i, 1, result.first, result.second);
     commit(next, result.first.id);
@@ -248,6 +269,7 @@ export function useCueEditing({ enabled, segments, onReplaceSegments, getPlayhea
     splitAtCaret,
     splitAtPlayhead,
     splitCueHere,
+    splitAtDub,
     join,
     nudge,
     dragCut,

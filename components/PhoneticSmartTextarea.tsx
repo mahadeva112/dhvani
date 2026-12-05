@@ -57,6 +57,12 @@ export interface PhoneticSmartTextareaProps {
    * place). 'open' keeps the old quiet frame. The words never move.
    */
   quiet?: 'line' | 'open';
+  /**
+   * Takes plain Enter for the list's own use (Review splits the line there):
+   * the Roman word before the caret is put in the script first. Gets the text
+   * and where the caret is in it. Shift+Enter still starts a new row.
+   */
+  onEnter?: (value: string, caret: number) => void;
 }
 
 export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
@@ -75,6 +81,7 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
   fontSize,
   autoGrow = false,
   quiet,
+  onEnter,
 }) => {
   // Enabled state for phonetic auto-transliteration (persisted or on by default)
   const isPhoneticOn = usePhoneticSwitch();
@@ -194,6 +201,24 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g') {
       e.preventDefault();
       handleTogglePhonetic();
+      return;
+    }
+
+    if (onEnter && e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      let caret = e.currentTarget.selectionStart;
+      let text = value;
+      const roman = isPhoneticOn ? value.substring(0, caret).match(/([a-zA-Z0-9]+)$/)?.[1] : undefined;
+      if (roman) {
+        const current = suggestions.length > 0 && suggestionsWord === roman;
+        const converted = current ? suggestions[selectedCandidateIdx] || suggestions[0] : transliterateWordOffline(roman, language) || roman;
+        text = value.substring(0, caret - roman.length) + converted + value.substring(caret);
+        caret += converted.length - roman.length;
+        latestLookupRef.current = '';
+        setSuggestions([]);
+        setCurrentWord('');
+      }
+      onEnter(text, caret);
       return;
     }
 

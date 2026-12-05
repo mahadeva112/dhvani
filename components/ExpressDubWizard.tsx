@@ -1857,7 +1857,22 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   // Keep background takes minutes: what it adds goes on the project as it is when it ends.
   const latestSimple = useRef({ job: activeJob, onSyncEditsChange, syncAudio });
   latestSimple.current = { job: activeJob, onSyncEditsChange, syncAudio };
-  useReviewUndoKeys(reviewEditing || simpleChecking || (activeStep === 3 && Boolean(activeJob) && !editingTiming && Boolean(projectHistory)), reviewUndo);
+  // And on its Script page, where Enter splits lines.
+  const simpleScriptUndo = uiMode === 'simple' && Boolean(activeJob?.simpleRun && !activeJob.simpleRun.scriptOk) && Boolean(projectHistory);
+  useReviewUndoKeys(reviewEditing || simpleChecking || simpleScriptUndo || (activeStep === 3 && Boolean(activeJob) && !editingTiming && Boolean(projectHistory)), reviewUndo);
+  /** Puts the caret at the start of a cue's dub line once its row is on screen (after an Enter split). */
+  const focusCueText = (id: string | number, tries = 10) => {
+    requestAnimationFrame(() => {
+      const box = document.querySelector<HTMLTextAreaElement>(`#cue-card-${CSS.escape(String(id))} [data-review-text] textarea`);
+      if (!box) {
+        if (tries > 0) focusCueText(id, tries - 1);
+        return;
+      }
+      box.focus({ preventScroll: true });
+      box.setSelectionRange(0, 0);
+      scrollWithin(box.closest('[id^="cue-card-"]'), 'nearest');
+    });
+  };
   const cueEditing = useCueEditing({
     enabled: reviewEditing,
     segments,
@@ -3512,6 +3527,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         }}
         video={reviewVideo.video}
         onUpdateSegment={onUpdateSegment}
+        onSplitSegment={(id, halves) =>
+          onReplaceSegments(latestSegments.current.flatMap((seg) => (String(seg.id) === String(id) ? halves : [seg])))
+        }
         onRedoLine={onApplySyncLine}
         busyLineKey={syncTakesBusy}
         lockedKeys={lockedKeys}
@@ -5224,6 +5242,20 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                             bare
                             quiet="line"
                             fontSize={reviewFontPx}
+                            // Enter splits the cue at the cursor, as in a subtitle editor; typing goes on in the second half.
+                            onEnter={
+                              reviewEditing
+                                ? (value, caret) => {
+                                    const second = cueEditing.splitAtDub(seg.id, value, caret);
+                                    if (second === null) {
+                                      if (value !== tgtText) onUpdateSegment(seg.id, { textTarget: value, targetText: value });
+                                      return;
+                                    }
+                                    setOpenCueId(String(second));
+                                    focusCueText(second);
+                                  }
+                                : undefined
+                            }
                           />
                         </div>
                         {/* The dub line's counts at its end, on the picked or hovered row, the same height as one line of words. */}

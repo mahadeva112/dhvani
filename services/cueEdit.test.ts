@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cueTokens, joinCues, moveCut, moveDubBreak, nearestCut, splitCue, suggestDubBreak } from './cueEdit.ts';
+import { cueTokens, joinCues, moveCut, moveDubBreak, nearestCut, splitCue, splitCueAtDub, suggestDubBreak } from './cueEdit.ts';
 import type { AudioSegment } from '../types';
 
 const timedCue = (): AudioSegment => ({
@@ -134,4 +134,52 @@ test('a cue whose text was edited since transcription keeps the edit when split'
   assert.equal(measured, false);
   assert.equal(`${first.textSource} ${second.textSource}`, cue.textSource);
   assert.equal(first.timingSource, 'derived');
+});
+
+test('Enter in the dub text keeps the halves as typed and cuts the original at the pause nearby', () => {
+  // The first half is a little over half the letters; the speaker pauses after "thoughts," (word 5 of 8).
+  const result = splitCueAtDub({ ...timedCue(), pausedTarget: 'x' }, 'চিন্তার সঙ্গে লড়বেন না, ', 'শুধু তাদের দেখুন।', 'new')!;
+  assert.equal(result.first.textTarget, 'চিন্তার সঙ্গে লড়বেন না,');
+  assert.equal(result.first.targetText, 'চিন্তার সঙ্গে লড়বেন না,');
+  assert.equal(result.second.textTarget, 'শুধু তাদের দেখুন।');
+  assert.equal(result.first.textSource, 'Do not fight your thoughts,');
+  assert.equal(result.second.textSource, 'just watch them.');
+  assert.equal(result.first.endTime, 6.1);
+  assert.equal(result.second.startTime, 6.6);
+  assert.equal(result.second.id, 'new');
+  assert.equal(result.first.pausedTarget, undefined);
+  assert.equal(result.second.pausedTarget, undefined);
+  assert.equal(result.second.dubTargetSeconds, undefined);
+  assert.equal(result.clean, true);
+});
+
+test('a dub half ending a sentence cuts the original at its sentence end, even off the share', () => {
+  const cue: AudioSegment = {
+    id: 's2',
+    startTime: 7,
+    endTime: 12.69,
+    duration: 5.69,
+    textSource: 'Thank you for having me. The rate of progress over the last six months has been truly unprecedented.',
+    textTarget: 'शुक्रिया। पिछले छह महीनों में जो तरक्की हुई, वो बेमिसाल है।',
+    targetText: 'शुक्रिया। पिछले छह महीनों में जो तरक्की हुई, वो बेमिसाल है।',
+  };
+  const result = splitCueAtDub(cue, 'शुक्रिया। ', 'पिछले छह महीनों में जो तरक्की हुई, वो बेमिसाल है।', 'b')!;
+  assert.equal(result.first.textSource, 'Thank you for having me.');
+  assert.equal(result.second.textSource, 'The rate of progress over the last six months has been truly unprecedented.');
+});
+
+test('Enter at the start or the end of the dub text splits nothing', () => {
+  assert.equal(splitCueAtDub(timedCue(), '', 'চিন্তার সঙ্গে', 'new'), null);
+  assert.equal(splitCueAtDub(timedCue(), 'চিন্তার সঙ্গে ', '  ', 'new'), null);
+});
+
+test('a one-word original is cut in time by the halves\u2019 lengths', () => {
+  const cue: AudioSegment = { id: 1, startTime: 10, endTime: 12, duration: 2, textSource: 'Namaskaram', textTarget: 'नमस्कार दोस्तों', targetText: 'नमस्कार दोस्तों' };
+  const result = splitCueAtDub(cue, 'नमस्कार', 'दोस्तों', 'b')!;
+  assert.ok(result.first.endTime > 10 && result.first.endTime < 12);
+  assert.equal(result.second.startTime, result.first.endTime);
+  assert.equal(result.second.endTime, 12);
+  assert.equal(result.first.textSource, 'Namaskaram');
+  assert.equal(result.second.textSource, '');
+  assert.equal(result.second.timingSource, 'derived');
 });

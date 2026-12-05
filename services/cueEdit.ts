@@ -171,6 +171,75 @@ export const splitCue = (segment: AudioSegment, k: number, newId: string | numbe
   };
 };
 
+/**
+ * The cut in the original for a dub line broken at `share` (0 to 1) of its
+ * letters: the word gap at that share of the original's words, or one close by
+ * where the speaker pauses or a phrase ends.
+ */
+export const sourceCutForShare = (segment: AudioSegment, tokens: CueToken[], share: number, dubEndsPhrase = false): number => {
+  const n = tokens.length;
+  const aim = Math.min(n - 1, Math.max(1, Math.round(n * share)));
+  const reach = Math.max(2, Math.round(n * 0.2));
+  const source = sourceWords(segment, tokens);
+  let best = aim;
+  let bestScore = Infinity;
+  for (let k = 1; k < n; k++) {
+    const distance = Math.abs(k - aim);
+    if (distance > reach) continue;
+    const pause = pauseBefore(tokens, k);
+    // A dub half that ends a phrase most likely matches a phrase end in the original.
+    const phrase = BREAK_AFTER.test(source[k - 1]) ? (dubEndsPhrase ? 3 : 1.5) : 0;
+    const score = distance - (pause >= PAUSE_SECONDS ? 2 + Math.min(pause, 1.5) : 0) - phrase;
+    if (score < bestScore) {
+      bestScore = score;
+      best = k;
+    }
+  }
+  return best;
+};
+
+const letters = (text: string) => text.replace(/\s+/g, '').length;
+
+/**
+ * Splits a cue where its dub text was broken, as Enter does in a subtitle
+ * editor: the dub keeps exactly the two halves typed, and the original and the
+ * time are cut at the word gap that matches (see sourceCutForShare). A cue of
+ * one word is cut in time by the halves' lengths, its original staying whole
+ * on the first. Null when either half is empty.
+ */
+export const splitCueAtDub = (segment: AudioSegment, firstText: string, secondText: string, newId: string | number): SplitResult | null => {
+  const firstDub = firstText.replace(/\s+/g, ' ').trim();
+  const secondDub = secondText.replace(/\s+/g, ' ').trim();
+  if (!firstDub || !secondDub) return null;
+  const share = letters(firstDub) / Math.max(1, letters(firstDub) + letters(secondDub));
+  const { tokens, measured } = cueTokens(segment);
+  const plain = (seg: AudioSegment): AudioSegment => ({ ...seg, pausedTarget: undefined });
+  const clean = BREAK_AFTER.test(wordsOf(firstDub).pop() || '');
+
+  if (tokens.length < 2) {
+    const cut = segment.startTime + share * Math.max(0, segment.endTime - segment.startTime);
+    const { dubTargetSeconds: _trim, dubPlace: _place, ...rest } = segment;
+    return {
+      first: plain(timed(withText(segment, sourceTextOf(segment), firstDub), [], false, segment.startTime, cut)),
+      second: plain(timed(withText({ ...rest, id: newId }, '', secondDub), [], false, cut, segment.endTime)),
+      pause: 0,
+      clean,
+      measured: false,
+    };
+  }
+
+  const k = sourceCutForShare(segment, tokens, share, clean);
+  const result = splitCue(segment, k, newId);
+  if (!result) return null;
+  return {
+    ...result,
+    first: plain(withText(result.first, sourceTextOf(result.first), firstDub)),
+    second: plain(withText(result.second, sourceTextOf(result.second), secondDub)),
+    clean: clean && BREAK_AFTER.test(sourceWords(segment, tokens)[k - 1]),
+    measured,
+  };
+};
+
 /** Joins a cue with the one after it, under the first cue's id. */
 export const joinCues = (first: AudioSegment, second: AudioSegment): AudioSegment => {
   const join = (a: string, b: string) => [a, b].filter(Boolean).join(' ');

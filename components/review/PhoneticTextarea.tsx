@@ -55,6 +55,12 @@ type Props = Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | '
   onChange: (value: string) => void;
   /** The language typed in; the open project's dub language when left out. */
   language?: string;
+  /**
+   * Takes plain Enter for the box's own use (a subtitle editor splits there):
+   * the Roman word before the caret is put in the script first, not ended
+   * with a new line. Gets the text and where the caret is in it.
+   */
+  onEnter?: (value: string, caret: number) => void;
 };
 
 /**
@@ -62,7 +68,7 @@ type Props = Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | '
  * script as each word ends, and `.` gives its full stop, as in the script
  * table. Ctrl+G turns it off here and everywhere else.
  */
-export const PhoneticTextarea = forwardRef<HTMLTextAreaElement, Props>(({ value, onChange, language, onKeyDown, onKeyUp, onBlur, ...rest }, ref) => {
+export const PhoneticTextarea = forwardRef<HTMLTextAreaElement, Props>(({ value, onChange, language, onEnter, onKeyDown, onKeyUp, onBlur, ...rest }, ref) => {
   const dubLanguage = useDubLanguage();
   const lang = language ?? dubLanguage;
   const phonetic = usePhoneticTyping(lang);
@@ -77,6 +83,13 @@ export const PhoneticTextarea = forwardRef<HTMLTextAreaElement, Props>(({ value,
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
+          if (onEnter && e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            const done = rest.readOnly ? null : phonetic.finishWord(e.currentTarget);
+            if (done) onEnter(done.value, done.caret);
+            else onEnter(e.currentTarget.value, e.currentTarget.selectionStart);
+            return;
+          }
           if (!rest.readOnly && phonetic.onKeyDown(e, onChange)) return;
           onKeyDown?.(e);
         }}

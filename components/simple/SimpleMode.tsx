@@ -95,6 +95,8 @@ export interface SimpleModeProps {
   player: SimplePlayer;
   video: ReviewVideo | null;
   onUpdateSegment: (id: string | number, updates: Partial<AudioSegment>) => void;
+  /** The Script page's Enter: one line becomes the two given, in its place. */
+  onSplitSegment?: (id: string | number, halves: [AudioSegment, AudioSegment]) => void;
   onRedoLine?: (unit: SyncUnitReport, text: string) => void | Promise<void>;
   /** The line whose take is being voiced now. */
   busyLineKey?: string | null;
@@ -213,6 +215,7 @@ export const SimpleMode: React.FC<SimpleModeProps> = (outer) => {
           renderSpeakerVoicePicker={props.renderSpeakerVoicePicker}
           scriptUnits={props.scriptUnits ?? null}
           onUpdateSegment={props.onUpdateSegment}
+          onSplitSegment={props.onSplitSegment}
           onShorter={props.onShorter}
           onCheckWording={props.onCheckWording}
           onUseWording={props.onUseWording}

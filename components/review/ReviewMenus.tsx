@@ -198,6 +198,8 @@ const REVIEW_KEYS: { group: string; keys: [string[], string][] }[] = [
   {
     group: 'Cues',
     keys: [
+      [['↵'], 'Typing a line: split it at the cursor'],
+      [['Shift', '↵'], 'Typing a line: a new row in it'],
       [['Ctrl', '↵'], 'Split before the picked word (or at the playhead)'],
       [['Ctrl', 'B'], 'Adjust the cut with the next cue'],
       [['Alt', '← →'], 'Move the picked cut one word'],
