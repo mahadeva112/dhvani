@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.77',
+    changes: [
+      'Enter splits a line where the cursor is, like a subtitle editor, in the Simple Script page and in Review. The English and the time are cut at the matching place.',
+      'Simple: a click on a line in the Script page opens it for typing right there, at the letter you clicked, without making the row taller.',
+      'Simple: Undo goes back only as far as the first translation (or the first dub), so it never takes you to another page.',
+    ],
+  },
+  {
     version: '1.5.76',
     changes: [
       'Simple: the cut line on the timeline shows only while you hold S over a dub line. It follows the pointer; let go of S to cut there, or press Esc to cut nothing.',
@@ -35,7 +43,7 @@ window.WHATS_NEW = [
     version: '1.5.72',
     changes: [
       'Video edit: the Effects Library is a tree like DaVinci Resolve (Media, Captions, Text, Video, Audio), with one search for everything, Favourites (star a title, animation, look or transition) and Recently used.',
-      'The Inspector has icon tabs and a reset on each section; a picked clip gets Effects and File tabs and Copy, Paste and Reset all. Video edit tracks get DaVinci sizes: drag a track's bottom edge to make it taller.',
+      'The Inspector has icon tabs and a reset on each section; a picked clip gets Effects and File tabs and Copy, Paste and Reset all. Video edit tracks get DaVinci sizes: drag a track\'s bottom edge to make it taller.',
       'The Retake window is one simple column; everything else is behind More.',
     ],
   },
