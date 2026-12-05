@@ -12,6 +12,7 @@ import {
   captionFrameKey,
   captionMotion,
   drawCaption,
+  styleForCue,
   layoutCaption,
   needsSaying,
   type CaptionCue,
@@ -227,12 +228,16 @@ export const CaptionOverlay: React.FC<{
     if (pickedBehind) picked = scaled(pickedBehind);
     let captionBox: { x: number; y: number; w: number; h: number } | null = null;
     if (cue) {
-      drawCaption(ctx, cue.text, style, canvas.width, canvas.height, saying, motion, anim);
-      // Where the caption block sits, to grab it by.
-      ctx.save();
-      ctx.font = captionFont(style, (style.size / 100) * canvas.height);
-      const laid = layoutCaption(cue.text, style, canvas.width, canvas.height, (s) => ctx.measureText(s).width);
-      ctx.restore();
+      const cueStyle = styleForCue(style, cue.look);
+      const drawn = drawCaption(ctx, cue.text, cueStyle, canvas.width, canvas.height, saying, motion, anim);
+      // Where the caption block sits, to grab it by: as drawn, or (while it is not showing) where it would be.
+      let laid = drawn;
+      if (!laid) {
+        ctx.save();
+        ctx.font = captionFont(cueStyle, (cueStyle.size / 100) * canvas.height);
+        laid = layoutCaption(cue.text, cueStyle, canvas.width, canvas.height, (s) => ctx.measureText(s).width);
+        ctx.restore();
+      }
       if (laid.boxes.length > 0) {
         const x0 = Math.max(0, Math.min(...laid.boxes.map((b) => b.x)));
         const y0 = Math.min(...laid.boxes.map((b) => b.y));

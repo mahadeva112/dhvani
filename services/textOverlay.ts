@@ -9,6 +9,7 @@
  */
 
 import { frameMs, letterAt, lettersMoveAt, playFor, presetById, wholeAt } from './motion/play.ts';
+import { applyCase, gradientFill, normalizeShade, paintBox, paintOver, paintUnder, paintUnderline, runBox, setTextSpacing, wrapLines, type ShadeLayers, type TextShade } from './textShade.ts';
 
 export type TextEffect = 'plain' | 'gold' | 'neon' | 'outline' | 'shadow' | 'box' | 'glow' | 'extrude' | 'gradient' | 'echo' | 'split' | 'deep';
 export type TextIn =
@@ -108,6 +109,10 @@ export interface TextItem {
   grow: number;
   /** A MotionCaption animation (services/motion) in place of In, Out and Loop; '' for those. */
   preset?: string;
+  /** The fine look set in the Inspector (spacing, line breaks, stroke, shadow…); what it leaves out is drawn as before. Plain texts only. */
+  shade?: TextShade;
+  /** Turned about its centre, in degrees (clockwise); 0 or absent for upright. */
+  rotation?: number;
 }
 
 /** What a text is doing at a moment: how far in (0 → 1), how far gone (0 → 1), where in its loop (0 → 1), and how long it has shown (ms, for a MotionCaption animation). */
@@ -397,6 +402,8 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         edge: num(r.edge, 0, 1, 0.3),
         grow: num(r.grow, -1, 1, 0),
         ...(typeof r.preset === 'string' && presetById(r.preset) ? { preset: presetById(r.preset)!.id } : {}),
+        ...(normalizeShade(r.shade) ? { shade: normalizeShade(r.shade) } : {}),
+        ...(typeof r.rotation === 'number' && Number.isFinite(r.rotation) && r.rotation !== 0 ? { rotation: Math.max(-180, Math.min(180, r.rotation)) } : {}),
       };
     })
     .sort((a, b) => a.start - b.start);
@@ -648,7 +655,9 @@ const unitLoop = (id: TextLoop, phase: number, k: number): Partial<Pose> =>
 /* ---------- drawing ---------- */
 
 const familyOf = (item: TextItem) => `"${item.font.replace(/"/g, '')}", "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans", sans-serif`;
-const fontOf = (item: TextItem, px: number, weight = item.bold ? 800 : 500, italic = false) => `${italic ? 'italic ' : ''}${weight} ${Math.max(1, Math.round(px))}px ${familyOf(item)}`;
+/** How heavy a text's letters are: its own weight, else bold or not as before. */
+export const textWeight = (item: TextItem) => item.shade?.weight ?? (item.bold ? 800 : 500);
+const fontOf = (item: TextItem, px: number, weight = textWeight(item), italic = Boolean(item.shade?.italic)) => `${italic ? 'italic ' : ''}${weight} ${Math.max(1, Math.round(px))}px ${familyOf(item)}`;
 
 const roundPath = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
   ctx.beginPath();
@@ -700,9 +709,44 @@ const drawIcon = (ctx: CanvasRenderingContext2D, name: keyof typeof ICON_PATHS, 
   ctx.restore();
 };
 
+/** A plain text's layers: its own, else what its effect draws (a plain text's soft shadow, a box effect's box). */
+export const textLayers = (item: TextItem): ShadeLayers => {
+  const s = item.shade ?? {};
+  return {
+    gradient: s.gradient ?? { on: false, color: item.accent, angle: 180 },
+    stroke: s.stroke ?? { on: false, width: 0.06, color: '#000000', outside: true, opacity: 1, soft: 0, second: false, width2: 0.05, color2: '#ffffff' },
+    shadow:
+      s.shadow ??
+      (item.effect === 'plain'
+        ? { on: true, blur: 0.12, distance: 0, angle: 90, opacity: 0.55, color: '#000000' }
+        : { on: false, blur: 0.15, distance: 0.06, angle: 90, opacity: 0.6, color: '#000000' }),
+    glow: s.glow ?? { on: false, size: 0.4, strength: 1, color: glowColor(item) },
+    box:
+      s.box ??
+      (item.effect === 'box'
+        ? { on: true, color: item.accent, opacity: 1, round: 0.15, padX: 0.35, padY: 0.12, cover: 'block', border: 0, borderColor: '#ffffff' }
+        : { on: false, color: '#000000', opacity: 0.6, round: 0.15, padX: 0.35, padY: 0.12, cover: 'block', border: 0, borderColor: '#ffffff' }),
+  };
+};
+
+/** The look's own layers to draw, or null when the text keeps only its effect's. */
+const ownLayers = (item: TextItem): ShadeLayers | null => {
+  const s = item.shade;
+  if (!s || !(s.stroke || s.shadow || s.glow || s.gradient)) return null;
+  const l = textLayers(item);
+  // The effect's own soft shadow stays a plain text's until a shadow of its own is set.
+  return { ...l, shadow: s.shadow ?? { ...l.shadow, on: false } };
+};
+
 /** One run of text with the item's effect, at x, y with the alignment already set. */
 const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x: number, y: number, fontPx: number) => {
   ctx.save();
+  const own = ownLayers(item);
+  if (own) paintUnder(ctx, text, x, y, fontPx, own);
+  // A fill running to a second colour, in place of the text colour.
+  const face: string | CanvasGradient =
+    own && own.gradient.on ? gradientFill(ctx, runBox(ctx, text, x, y, fontPx, 'middle'), item.color, own.gradient.color, own.gradient.angle) : item.color;
+  const keepShadow = !item.shade?.shadow;
   switch (item.effect) {
     case 'gold': {
       const g = ctx.createLinearGradient(0, y - fontPx / 2, 0, y + fontPx / 2);
@@ -722,7 +766,7 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
       break;
     }
     case 'neon': {
-      ctx.fillStyle = item.color;
+      ctx.fillStyle = face;
       ctx.shadowColor = item.accent;
       for (const blur of [0.9, 0.5, 0.2]) {
         ctx.shadowBlur = fontPx * blur;
@@ -740,14 +784,14 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
     case 'shadow': {
       ctx.fillStyle = item.accent;
       ctx.fillText(text, x + fontPx * 0.07, y + fontPx * 0.07);
-      ctx.fillStyle = item.color;
+      ctx.fillStyle = face;
       ctx.fillText(text, x, y);
       break;
     }
     case 'glow': {
       ctx.shadowColor = item.accent;
       ctx.shadowBlur = fontPx * 0.4;
-      ctx.fillStyle = item.color;
+      ctx.fillStyle = face;
       ctx.fillText(text, x, y);
       break;
     }
@@ -755,7 +799,7 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
       ctx.fillStyle = item.accent;
       const depth = Math.max(2, Math.round(fontPx * 0.07));
       for (let k = depth; k > 0; k--) ctx.fillText(text, x + k, y + k);
-      ctx.fillStyle = item.color;
+      ctx.fillStyle = face;
       ctx.fillText(text, x, y);
       break;
     }
@@ -780,7 +824,7 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
       ctx.globalAlpha = 1;
       ctx.shadowColor = 'rgba(0,0,0,0.45)';
       ctx.shadowBlur = fontPx * 0.1;
-      ctx.fillStyle = item.color;
+      ctx.fillStyle = face;
       ctx.fillText(text, x, y);
       break;
     }
@@ -814,11 +858,19 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
       break;
     }
     default: {
-      ctx.shadowColor = 'rgba(0,0,0,0.55)';
-      ctx.shadowBlur = fontPx * 0.12;
-      ctx.fillStyle = item.color;
+      if (keepShadow) {
+        ctx.shadowColor = 'rgba(0,0,0,0.55)';
+        ctx.shadowBlur = fontPx * 0.12;
+      }
+      ctx.fillStyle = face;
       ctx.fillText(text, x, y);
     }
+  }
+  ctx.shadowColor = 'transparent';
+  if (own) paintOver(ctx, text, x, y, fontPx, own);
+  if (item.shade?.underline && text.trim()) {
+    const b = runBox(ctx, text, x, y, fontPx, 'middle');
+    paintUnderline(ctx, b.left, b.w, y + fontPx * 0.32, fontPx, face);
   }
   ctx.restore();
 };
@@ -838,22 +890,32 @@ interface Layout {
   paint: (cx: number, cy: number, glow: number, unit: ((k: number, n: number, word: number, words: number) => Pose) | null) => void;
 }
 
-/** A plain text: its lines centred, with the item's effect. */
+/** A plain text: its lines centred (or as its look aligns them), with the item's effect. */
 const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number, height: number): Layout => {
-  // A text wider than the picture (a narrow 9:16 frame) is drawn smaller until it fits.
+  const sh = item.shade ?? {};
+  const words = applyCase(item.text, sh.textCase);
+  const maxShare = sh.maxWidth ?? 0.92;
+  const spacing = (px: number) => setTextSpacing(ctx, (sh.tracking ?? 0) * px, (sh.wordSpacing ?? 0) * px);
+  // Lines as its Line breaks say; a text wider than it may be (a narrow 9:16 frame) is drawn smaller until it fits.
   ctx.save();
-  ctx.font = fontOf(item, (item.size / 100) * height);
-  const natural = Math.max(1, ...item.text.split('\n').map((l) => ctx.measureText(l).width));
+  const basePx = (item.size / 100) * height;
+  ctx.font = fontOf(item, basePx);
+  spacing(basePx);
+  const lines = wrapLines(words, sh.lines, width * maxShare, (t) => ctx.measureText(t).width);
+  const natural = Math.max(1, ...lines.map((l) => ctx.measureText(l).width));
   ctx.restore();
-  const fontPx = (item.size / 100) * height * Math.max(0.4, Math.min(1, (width * 0.92) / natural));
+  const fontPx = basePx * Math.max(0.4, Math.min(1, (width * maxShare) / natural));
   ctx.save();
   ctx.font = fontOf(item, fontPx);
-  const lines = item.text.split('\n');
-  const lineHeight = fontPx * 1.2;
+  spacing(fontPx);
+  const lineHeight = fontPx * (sh.lineHeight ?? 1.2);
   const widths = lines.map((l) => ctx.measureText(l).width);
   ctx.restore();
   const w = Math.max(1, ...widths);
   const h = lines.length * lineHeight;
+  const align = sh.align ?? 'center';
+  /** Where a line of `lw` starts in a block centred at cx. */
+  const lineLeft = (cx: number, lw: number) => (align === 'left' ? cx - w / 2 : align === 'right' ? cx + w / 2 - lw : cx - lw / 2);
   return {
     w,
     h,
@@ -862,7 +924,21 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
       ctx.font = fontOf(item, fontPx);
       ctx.textBaseline = 'middle';
       const top = cy - h / 2;
-      if (item.effect === 'box') {
+      const box = sh.box;
+      if (box) {
+        if (box.on) {
+          const px = box.padX * fontPx;
+          const py = box.padY * fontPx;
+          if (box.cover === 'line')
+            widths.forEach((lw, n) => {
+              if (!lines[n].trim()) return;
+              const y = top + lineHeight * (n + 0.5);
+              paintBox(ctx, lineLeft(cx, lw) - px, y - fontPx / 2 - py, lw + px * 2, fontPx + py * 2, fontPx, box);
+            });
+          else if (box.cover === 'strip') paintBox(ctx, 0, top - py, width, h + py * 2, fontPx, { ...box, round: 0 });
+          else paintBox(ctx, cx - w / 2 - px, top - py, w + px * 2, h + py * 2, fontPx, box);
+        }
+      } else if (item.effect === 'box') {
         ctx.save();
         ctx.fillStyle = item.accent;
         const padX = fontPx * 0.35;
@@ -871,18 +947,19 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
         ctx.restore();
       }
       if (!unit) {
-        ctx.textAlign = 'center';
+        ctx.textAlign = align;
         lines.forEach((line, n) => {
           const y = top + lineHeight * (n + 0.5);
+          const x = align === 'left' ? cx - w / 2 : align === 'right' ? cx + w / 2 : cx;
           if (glow > 0.01) {
             ctx.save();
             ctx.shadowColor = glowColor(item);
             ctx.shadowBlur = fontPx * 0.9 * glow;
             ctx.fillStyle = item.color;
-            ctx.fillText(line, cx, y);
+            ctx.fillText(line, x, y);
             ctx.restore();
           }
-          paintRun(ctx, item, line, cx, y, fontPx);
+          paintRun(ctx, item, line, x, y, fontPx);
         });
         return;
       }
@@ -895,7 +972,7 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
       let word = -1;
       all.forEach((units, n) => {
         const y = top + lineHeight * (n + 0.5);
-        const x = cx - widths[n] / 2;
+        const x = lineLeft(cx, widths[n]);
         let prefix = '';
         let wasSpace = true;
         units.forEach((g) => {
@@ -1710,8 +1787,9 @@ export const drawTextItem = (
   }
   if (pose.alpha <= 0.001 || (!item.text.trim() && !titled)) return box;
   ctx.save();
-  ctx.globalAlpha = Math.min(1, pose.alpha);
+  ctx.globalAlpha = Math.min(1, pose.alpha) * (titled ? 1 : item.shade?.opacity ?? 1);
   ctx.translate(cx + pose.dx * f, cy + pose.dy * f);
+  if (item.rotation) ctx.rotate((item.rotation * Math.PI) / 180);
   if (pose.rot) ctx.rotate(pose.rot);
   if (pose.scale !== 1) ctx.scale(pose.scale, pose.scale);
   ctx.translate(-cx, -cy);
@@ -1723,7 +1801,9 @@ export const drawTextItem = (
     ctx.rect(box.x - pad, box.y - pad + fullH * (1 - pose.revealY), (layout.w + pad * 2) * pose.revealX, fullH * pose.revealY);
     ctx.clip();
   }
-  if (Math.abs(pose.spacing) > 0.001) setSpacing(ctx, pose.spacing * f);
+  const tracking = titled ? 0 : item.shade?.tracking ?? 0;
+  const wordGap = titled ? 0 : item.shade?.wordSpacing ?? 0;
+  if (Math.abs(pose.spacing + tracking) > 0.001 || wordGap) setTextSpacing(ctx, (pose.spacing + tracking) * f, wordGap * f);
   layout.paint(cx, cy, pose.glow, unit);
   ctx.restore();
   return box;

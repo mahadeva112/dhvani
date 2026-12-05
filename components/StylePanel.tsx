@@ -1,17 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Highlighter, Loader2, MapPin, PenLine, Plus, RotateCcw, Square, TriangleAlert, Type, Waves, X } from 'lucide-react';
-import { Select } from './Select';
-import { FontScriptNote, FontSelect } from './FontSelect';
+import { Check, Highlighter, Loader2, MapPin, Plus, RotateCcw, TriangleAlert, Waves, X } from 'lucide-react';
 import {
   CAPTION_PRESETS,
   DEFAULT_CAPTION_STYLE,
   captionFont,
+  captionLayers,
+  captionWeight,
   drawCaption,
   type CaptionStyle,
 } from '../services/captionStyle';
 import type { WordTimingState } from './CaptionLook';
 import { InspectorCard as Card, InspectorRange as Range, InspectorRow as Row, InspectorToggle as Toggle, Segmented, Swatches } from './InspectorCard';
 import { FavouriteStar, type LibraryMarks } from './LibraryMarks';
+import { LookChoice, LookSlider, TextLookSections } from './TextLookSections';
 
 
 /*
@@ -129,7 +130,9 @@ export const StylePanel: React.FC<{
   /** Only these ready looks, in this order (Favourites, Recently used); just the tiles. */
   only?: string[];
   marks?: LibraryMarks;
-}> = ({ style, onChange, wordTiming, sample, part, compactLooks = false, forAll, query, only, marks }) => {
+  /** Apply to: the style for all captions, or one caption's own look (the Inspector, a caption picked). */
+  scope?: { value: 'all' | 'this'; onChange: (v: 'all' | 'this') => void; own: boolean; onClearOwn: () => void; index: number };
+}> = ({ style, onChange, wordTiming, sample, part, compactLooks = false, forAll, query, only, marks, scope }) => {
   const bare = only !== undefined || query !== undefined;
   const found = query !== undefined ? findCaptionLooks(query) : null;
   const presets = (only ? only.map((id) => CAPTION_PRESETS.find((p) => p.id === id)).filter((p): p is (typeof CAPTION_PRESETS)[number] => Boolean(p)) : CAPTION_PRESETS).filter(
@@ -183,7 +186,7 @@ export const StylePanel: React.FC<{
   });
 
   return (
-    <div className={`${bare ? '' : 'flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5'} flex flex-col gap-3 [&>*]:shrink-0`}>
+    <div className={`${bare ? '' : 'flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar pr-0.5'} flex flex-col gap-3 [&>*]:shrink-0`}>
       {/* Ready looks: the Program above plays them on the video itself */}
       {part !== 'settings' && (
       <>
@@ -198,18 +201,40 @@ export const StylePanel: React.FC<{
         </button>
       </div>
       )}
-      {forAll !== undefined && <p className="px-0.5 -mt-1 text-[11px] text-slate-500">The look is the same for all {forAll} captions.</p>}
+      {scope ? (
+        <div className="flex flex-col gap-1.5 -mt-1">
+          <LookChoice
+            label="Apply to"
+            value={scope.value}
+            options={[
+              ['all', `All ${forAll ?? ''}`.trim(), 'Change the look of every caption'],
+              ['this', `Caption ${scope.index + 1}`, 'Change only this caption: it keeps a look of its own'],
+            ]}
+            onChange={scope.onChange}
+          />
+          {scope.own && (
+            <p className="px-0.5 text-[11px] text-amber-200/90 flex items-center gap-2">
+              <span className="flex-1 min-w-0">Caption {scope.index + 1} has a look of its own.</span>
+              <button type="button" onClick={scope.onClearOwn} className="shrink-0 underline underline-offset-2 text-slate-300 hover:text-white cursor-default" title="This caption takes the look of all captions again">
+                Use the look for all
+              </button>
+            </p>
+          )}
+        </div>
+      ) : (
+        forAll !== undefined && <p className="px-0.5 -mt-1 text-[11px] text-slate-500">The look is the same for all {forAll} captions.</p>
+      )}
       <div className={`grid ${compactLooks ? 'grid-cols-4 gap-1.5' : 'grid-cols-3 gap-2'}`}>
         {presets.map((p) => (
           <PresetTile
             key={p.id}
             small={compactLooks}
             label={p.label}
-            style={{ ...style, ...p.style }}
-            on={isPreset(p.style)}
+            style={{ ...style, ...p.style, shade: undefined }}
+            on={isPreset(p.style) && !style.shade}
             onPick={() => {
               marks?.used('style', p.id);
-              set(p.style);
+              set({ ...p.style, shade: undefined });
             }}
             star={<FavouriteStar marks={marks} kind="style" id={p.id} label={p.label} className="left-1 top-1" />}
           />
@@ -233,83 +258,27 @@ export const StylePanel: React.FC<{
       {part !== 'looks' && (
       <>
 
-      <Card icon={Type} title="Text" value={`${style.font} · ${weightName} · ${style.size.toFixed(1)} %`} {...resetOf(['font', 'weight', 'bold', 'size', 'color'])}>
-        <Row label="Font">
-          <FontSelect value={style.font} onChange={(font) => set({ font })} ariaLabel="Caption font" className="w-[210px]" sample={text} />
-        </Row>
-        <FontScriptNote font={style.font} sample={text} />
-        <Row label="Weight">
-          <Segmented
-            label="Weight"
-            value={style.weight}
-            options={[
-              ['regular', 'Regular'],
-              ['bold', 'Bold'],
-              ['black', 'Black'],
-            ]}
-            onChange={(weight) => set({ weight, bold: weight !== 'regular' })}
-          />
-        </Row>
-        <Range label="Size" value={style.size} min={2.5} max={12} step={0.1} shown={`${style.size.toFixed(1)} %`} onChange={(size) => set({ size })} />
-        <Row label="Colour">
-          <Swatches label="Text colour" value={style.color} colors={['#ffffff', '#fde047', '#fcd34d', '#38bdf8', '#f472b6', '#111111']} onChange={(color) => set({ color })} />
-        </Row>
-      </Card>
+      <TextLookSections
+        shade={style.shade}
+        onShade={(shade) => set({ shade })}
+        layers={captionLayers(style)}
+        baseLayers={captionLayers({ ...style, shade: undefined })}
+        base={{ weight: captionWeight({ ...style, shade: undefined }), lineHeight: 1.3, maxWidth: 0.9 }}
+        font={style.font}
+        onFont={(font) => set({ font })}
+        sample={text}
+        size={style.size}
+        sizeRange={[2.5, 15]}
+        onSize={(size) => set({ size })}
+        sizeDirty={style.size !== DEFAULT_CAPTION_STYLE.size}
+        onSizeReset={() => set({ size: DEFAULT_CAPTION_STYLE.size })}
+        color={style.color}
+        onColor={(color) => set({ color })}
+        colorDirty={style.color !== DEFAULT_CAPTION_STYLE.color}
+        onColorReset={() => set({ color: DEFAULT_CAPTION_STYLE.color })}
+      />
 
-      <Card icon={PenLine} title="Outline & shadow" value={`${style.outline > 0 ? `${style.outline} px` : 'no outline'} · ${style.shadow === 'none' ? 'no shadow' : `${style.shadow} shadow`}`} {...resetOf(['outline', 'outlineColor', 'shadow'])}>
-        <Range label="Outline" value={style.outline} min={0} max={12} step={0.5} shown={style.outline > 0 ? `${style.outline} px` : 'none'} onChange={(outline) => set({ outline })} />
-        {style.outline > 0 && (
-          <Row label="Outline colour">
-            <Swatches label="Outline colour" value={style.outlineColor} colors={['#000000', '#1e1b4b', '#7c2d12', '#ffffff']} onChange={(outlineColor) => set({ outlineColor })} />
-          </Row>
-        )}
-        <Row label="Shadow">
-          <Segmented
-            label="Shadow"
-            value={style.shadow}
-            options={[
-              ['none', 'None'],
-              ['soft', 'Soft'],
-              ['hard', 'Hard'],
-              ['glow', 'Glow'],
-            ]}
-            onChange={(shadow) => set({ shadow })}
-          />
-        </Row>
-      </Card>
-
-      <Card icon={Square} title="Background" value={style.background === 'none' ? 'none' : style.background === 'box' ? 'box' : 'full strip'} {...resetOf(['background', 'box', 'boxColor', 'boxOpacity'])}>
-        <Row label="Behind the text">
-          <Segmented
-            label="Background"
-            value={style.background}
-            options={[
-              ['none', 'None'],
-              ['box', 'Box'],
-              ['strip', 'Full strip'],
-            ]}
-            onChange={(background) => set({ background, box: background === 'box' })}
-          />
-        </Row>
-        {style.background !== 'none' && (
-          <>
-            <Row label="Colour">
-              <Swatches label="Background colour" value={style.boxColor} colors={['#000000', '#111827', '#b91c1c', '#1d4ed8', '#ffffff']} onChange={(boxColor) => set({ boxColor })} />
-            </Row>
-            <Range
-              label="See-through"
-              value={1 - style.boxOpacity}
-              min={0}
-              max={1}
-              step={0.05}
-              shown={`${Math.round((1 - style.boxOpacity) * 100)} %`}
-              onChange={(v) => set({ boxOpacity: Math.round((1 - v) * 100) / 100 })}
-            />
-          </>
-        )}
-      </Card>
-
-      <Card icon={MapPin} title="Position" value={`${style.place}${style.place === 'middle' ? '' : ` · ${style.margin.toFixed(1)} %`}`} {...resetOf(['place', 'margin'])}>
+      <Card icon={MapPin} title="Position" value={`${style.place}${style.place === 'middle' ? '' : ` · ${style.margin.toFixed(1)} %`}`} {...resetOf(['place', 'margin', 'offsetX'])}>
         <div className="flex gap-3 items-center pt-2">
           <div className="relative w-[120px] h-[68px] rounded-md overflow-hidden border border-edge shrink-0 bg-[#1b1c20]" aria-hidden="true">
             <span className="absolute inset-[6%] border border-dashed border-amber-300/50 rounded-sm" />
@@ -332,6 +301,19 @@ export const StylePanel: React.FC<{
             {style.place !== 'middle' && <Range label="From the edge" value={style.margin} min={0} max={30} step={0.5} shown={`${style.margin.toFixed(1)} %`} onChange={(margin) => set({ margin })} />}
           </div>
         </div>
+        <LookSlider
+          label="Left · right"
+          value={style.offsetX ?? 0}
+          min={-45}
+          max={45}
+          step={0.5}
+          digits={1}
+          scale={100}
+          unit=" %"
+          onChange={(offsetX) => set({ offsetX: offsetX || undefined })}
+          dirty={Boolean(style.offsetX)}
+          onReset={() => set({ offsetX: undefined })}
+        />
       </Card>
 
       <Card icon={Highlighter} title="Word highlight" value={style.highlight ? `on${style.highlightPop ? ' · grows' : ''}` : 'off'} {...resetOf(['highlight', 'highlightColor', 'highlightPop'])}>

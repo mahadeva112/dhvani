@@ -11,6 +11,7 @@
 import { DEFAULT_MOTION_SETTINGS, frameMs, graphemeCount, letterAt, lettersMoveAt, MOTION_STEP_MS, playFor, presetById, wholeAt, WORD_FX_SPAN, wordFxAt, type MotionOut, type MotionSettings, type Played, type WordEffect } from './motion/play.ts';
 import { smartList, type Mood } from './motion/smart.ts';
 import { EMPTY_PATTERN, patternList, type Pattern } from './motion/pattern.ts';
+import { applyCase, gradientFill, normalizeShade, ownsLetterLayers, paintBox, paintOver, paintUnder, paintUnderline, setTextSpacing, wrapLines, type ShadeLayers, type TextShade } from './textShade.ts';
 
 export type CaptionPlace = 'bottom' | 'middle' | 'top';
 /** How a caption comes in: all at once, fading, popping up from smaller, sliding up, or a word at a time as the dub says them. */
@@ -69,7 +70,47 @@ export interface CaptionStyle {
   pattern: Pattern;
   /** Words lit on every caption by a rule, in the highlight colour. */
   autoWord: AutoWord;
+  /** The fine look set in the Inspector (spacing, line breaks, stroke, shadow, box…); what it leaves out is drawn as before. */
+  shade?: TextShade;
+  /** Moved right (+) or left (−) from the middle, as a share of the picture's width. */
+  offsetX?: number;
 }
+
+/** The look settings one caption can have of its own, over the style for all (Apply to: This caption). */
+export const CAPTION_LOOK_KEYS = ['font', 'size', 'weight', 'bold', 'color', 'outline', 'outlineColor', 'shadow', 'background', 'box', 'boxColor', 'boxOpacity', 'place', 'margin', 'offsetX', 'shade'] as const;
+export type CaptionLookPatch = Partial<Pick<CaptionStyle, (typeof CAPTION_LOOK_KEYS)[number]>>;
+
+/** The style one caption is drawn with: the style for all, with the caption's own look over it. */
+export const styleForCue = (style: CaptionStyle, look: CaptionLookPatch | undefined): CaptionStyle => {
+  if (!look || !Object.keys(look).length) return style;
+  const shade = look.shade || style.shade ? { ...style.shade, ...look.shade } : undefined;
+  return { ...style, ...look, ...(shade ? { shade } : {}) };
+};
+
+/** What `next` changes from `style` in the look settings, as one caption's own look (undefined when nothing). */
+export const lookPatch = (style: CaptionStyle, next: CaptionStyle): CaptionLookPatch | undefined => {
+  const out: Record<string, unknown> = {};
+  for (const k of CAPTION_LOOK_KEYS) {
+    if (k === 'shade') continue;
+    if (JSON.stringify(next[k]) !== JSON.stringify(style[k])) out[k] = next[k];
+  }
+  const shade: Record<string, unknown> = {};
+  const a = (style.shade ?? {}) as Record<string, unknown>;
+  const b = (next.shade ?? {}) as Record<string, unknown>;
+  for (const k of Object.keys(b)) if (JSON.stringify(b[k]) !== JSON.stringify(a[k])) shade[k] = b[k];
+  if (Object.keys(shade).length) out.shade = shade;
+  return Object.keys(out).length ? (out as CaptionLookPatch) : undefined;
+};
+
+/** One caption's own look made safe on load. */
+export const normalizeLookPatch = (raw: unknown): CaptionLookPatch | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Partial<CaptionStyle>;
+  const whole = normalizeCaptionStyle({ ...DEFAULT_CAPTION_STYLE, ...r });
+  const out: Record<string, unknown> = {};
+  for (const k of CAPTION_LOOK_KEYS) if (r[k] !== undefined && whole[k] !== undefined) out[k] = whole[k];
+  return Object.keys(out).length ? (out as CaptionLookPatch) : undefined;
+};
 
 /** Which words light up on their own: none, the last, the longest, or those with a number. */
 export type AutoWord = 'off' | 'last' | 'longest' | 'numbers';
@@ -89,6 +130,8 @@ export interface CaptionCue {
   text: string;
   motion?: string;
   words?: Record<string, CaptionWordLook>;
+  /** Its own look, over the style for all. */
+  look?: CaptionLookPatch;
 }
 
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
@@ -191,6 +234,39 @@ export const normalizeCaptionStyle = (raw: Partial<CaptionStyle> | null | undefi
       seed: clampNum(r.pattern?.seed, 1, 1e9, 1),
     },
     autoWord: r.autoWord === 'last' || r.autoWord === 'longest' || r.autoWord === 'numbers' ? r.autoWord : 'off',
+    ...(normalizeShade(r.shade) ? { shade: normalizeShade(r.shade) } : {}),
+    ...(typeof r.offsetX === 'number' && Number.isFinite(r.offsetX) && r.offsetX !== 0 ? { offsetX: clampNum(r.offsetX, -0.5, 0.5, 0) } : {}),
+  };
+};
+
+/** How heavy a caption's letters are: its own weight, else its Regular / Bold / Black. */
+export const captionWeight = (style: CaptionStyle) =>
+  style.shade?.weight ?? (style.weight === 'black' ? 900 : style.weight === 'regular' ? 400 : style.bold ? 700 : 400);
+
+/** A caption's layers: its own, else what its outline, shadow and background drew before. */
+export const captionLayers = (style: CaptionStyle): ShadeLayers => {
+  const s = style.shade ?? {};
+  const em = Math.max(0.01, style.size * 10.8);
+  return {
+    gradient: s.gradient ?? { on: false, color: '#f97316', angle: 180 },
+    stroke: s.stroke ?? { on: style.outline > 0, width: style.outline > 0 ? style.outline / em : 0.05, color: style.outlineColor, outside: true, opacity: 1, soft: 0, second: false, width2: 0.04, color2: '#ffffff' },
+    shadow:
+      s.shadow ??
+      (style.shadow === 'hard'
+        ? { on: true, blur: 0, distance: 0.099, angle: 45, opacity: style.outline > 0 ? 1 : 0.85, color: style.outline > 0 ? style.outlineColor : '#000000' }
+        : { on: style.shadow === 'soft', blur: 0.25, distance: 0.05, angle: 90, opacity: 0.8, color: '#000000' }),
+    glow: s.glow ?? { on: style.shadow === 'glow', size: 0.45, strength: 1, color: style.color },
+    box: s.box ?? {
+      on: style.background !== 'none',
+      color: style.boxColor,
+      opacity: style.boxOpacity,
+      round: style.background === 'strip' ? 0 : 0.18,
+      padX: 0.35,
+      padY: 0.09,
+      cover: style.background === 'strip' ? 'strip' : 'line',
+      border: 0,
+      borderColor: '#ffffff',
+    },
   };
 };
 
@@ -301,7 +377,7 @@ const easeOutBack = (x: number) => 1 + 2.4 * (x - 1) ** 3 + 1.4 * (x - 1) ** 2;
 
 /** The CSS font for a caption `px` tall: the chosen family, then fonts that carry Indian scripts. */
 export const captionFont = (style: CaptionStyle, px: number) =>
-  `${style.weight === 'black' ? 900 : style.weight === 'regular' ? 400 : style.bold ? 700 : 400} ${Math.max(1, Math.round(px))}px "${style.font.replace(/"/g, '')}", "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Bengali", "Kohinoor Devanagari", "Noto Sans", sans-serif`;
+  `${style.shade?.italic ? 'italic ' : ''}${captionWeight(style)} ${Math.max(1, Math.round(px))}px "${style.font.replace(/"/g, '')}", "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Bengali", "Kohinoor Devanagari", "Noto Sans", sans-serif`;
 
 /** One word placed on the picture, in px from its top left. */
 export interface PlacedWord {
@@ -337,14 +413,17 @@ export const layoutCaption = (
   scaleOf?: (index: number) => number
 ): CaptionLayout => {
   const fontPx = (style.size / 100) * height;
-  const lineHeight = fontPx * 1.3;
-  const padX = fontPx * 0.35;
+  const sh = style.shade ?? {};
+  const lineHeight = fontPx * (sh.lineHeight ?? 1.3);
+  const ownBox = sh.box;
+  const padX = fontPx * (ownBox ? ownBox.padX : 0.35);
   const padY = fontPx * 0.12;
+  const align = sh.align ?? 'center';
   const lines = text
     .split('\n')
     .map((line) => line.split(/\s+/).filter(Boolean))
     .filter((words) => words.length > 0);
-  const space = measure(' ');
+  const space = measure(' ') + (sh.wordSpacing ?? 0) * fontPx;
   const blockHeight = lines.length * lineHeight;
   const margin = (style.margin / 100) * height;
   const top = style.place === 'top' ? margin : style.place === 'middle' ? (height - blockHeight) / 2 : height - margin - blockHeight;
@@ -352,15 +431,26 @@ export const layoutCaption = (
   const boxes: CaptionLayout['boxes'] = [];
   let index = 0;
   let counted = 0;
-  lines.forEach((line, n) => {
+  const allWidths = lines.map((line) => {
     const widths = line.map((w, k) => measure(w) * (scaleOf ? scaleOf(counted + k) : 1));
     counted += line.length;
-    const lineWidth = widths.reduce((sum, w) => sum + w, 0) + space * (line.length - 1);
-    let x = (width - lineWidth) / 2;
+    return widths;
+  });
+  const lineWidths = allWidths.map((widths, n) => widths.reduce((sum, w) => sum + w, 0) + space * (lines[n].length - 1));
+  const blockWidth = Math.max(0, ...lineWidths);
+  const middle = width / 2 + (style.offsetX ?? 0) * width;
+  lines.forEach((line, n) => {
+    const widths = allWidths[n];
+    const lineWidth = lineWidths[n];
+    let x = align === 'left' ? middle - blockWidth / 2 : align === 'right' ? middle + blockWidth / 2 - lineWidth : middle - lineWidth / 2;
     const lineTop = top + n * lineHeight;
     // The baseline sits about four fifths down the line, as most scripts draw.
     const y = lineTop + (lineHeight + fontPx * 0.7) / 2;
-    boxes.push({ x: x - padX, y: lineTop + padY / 2, width: lineWidth + padX * 2, height: lineHeight - padY });
+    if (ownBox) {
+      // A box of its own: round the letters (their middle is about a third of a letter above the baseline), as tall as it says.
+      const h = fontPx * (1 + ownBox.padY * 2);
+      boxes.push({ x: x - padX, y: y - fontPx * 0.35 - h / 2, width: lineWidth + padX * 2, height: h });
+    } else boxes.push({ x: x - padX, y: lineTop + padY / 2, width: lineWidth + padX * 2, height: lineHeight - padY });
     line.forEach((word, k) => {
       words.push({ text: word, x, y, width: widths[k], index: index++ });
       x += widths[k] + space;
@@ -390,12 +480,20 @@ export const drawCaption = (
   motion: CaptionMotion = STILL,
   anim: CaptionAnim | null = null
 ) => {
-  // A caption wider than the picture (a narrow 9:16 frame) is drawn smaller until its longest line fits.
+  const sh = style.shade ?? {};
+  const maxShare = sh.maxWidth ?? 0.9;
+  const spacing = (px: number) => setTextSpacing(ctx, (sh.tracking ?? 0) * px);
+  // Its lines as its Line breaks say; a caption wider than it may be (a narrow 9:16 frame) is drawn smaller until its longest line fits.
   ctx.save();
-  ctx.font = captionFont(style, (style.size / 100) * height);
-  const widest = Math.max(1, ...text.split('\n').map((line) => ctx.measureText(line).width));
+  const basePx = (style.size / 100) * height;
+  ctx.font = captionFont(style, basePx);
+  spacing(basePx);
+  const gap = (sh.wordSpacing ?? 0) * basePx;
+  const measureLine = (line: string) => ctx.measureText(line).width + gap * Math.max(0, line.split(/\s+/).filter(Boolean).length - 1);
+  text = wrapLines(applyCase(text, sh.textCase), sh.lines, width * maxShare, measureLine).join('\n');
+  const widest = Math.max(1, ...text.split('\n').map(measureLine));
   ctx.restore();
-  const fit = Math.max(0.55, Math.min(1, (width * 0.9) / widest));
+  const fit = Math.max(0.55, Math.min(1, (width * maxShare) / widest));
   if (fit < 1) style = { ...style, size: style.size * fit };
   const fontPx = (style.size / 100) * height;
   const play = anim?.play ?? null;
@@ -423,8 +521,9 @@ export const drawCaption = (
     ctx.restore();
     return null;
   }
-  ctx.globalAlpha = alpha;
+  ctx.globalAlpha = alpha * (sh.opacity ?? 1);
   ctx.font = captionFont(style, fontPx);
+  spacing(fontPx);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
   const allWords = text.split(/\s+/).filter(Boolean);
@@ -439,22 +538,33 @@ export const drawCaption = (
   const top = layout.boxes[0]?.y ?? 0;
   const last = layout.boxes[layout.boxes.length - 1];
   const blockCy = last ? (top + last.y + last.height) / 2 : height / 2;
+  const blockCx = width / 2 + (style.offsetX ?? 0) * width;
   if (scale !== 1 || drop !== 0) {
     // About the block's own centre, so it grows in place.
-    ctx.translate(width / 2, blockCy + drop);
+    ctx.translate(blockCx, blockCy + drop);
     ctx.scale(scale, scale);
-    ctx.translate(-width / 2, -blockCy);
+    ctx.translate(-blockCx, -blockCy);
   }
   if (whole) {
-    ctx.translate(width / 2 + whole.dx * width, blockCy + whole.dy * height);
+    ctx.translate(blockCx + whole.dx * width, blockCy + whole.dy * height);
     if (whole.angle) ctx.rotate((whole.angle * Math.PI) / 180);
     if (whole.scale !== 1) ctx.scale(whole.scale, whole.scale);
-    ctx.translate(-width / 2, -blockCy);
+    ctx.translate(-blockCx, -blockCy);
     if (whole.blur * width > 0.3) ctx.filter = `blur(${(whole.blur * width).toFixed(2)}px)`;
   }
   // A word at a time: only those the dub has begun to say.
   const shownUpTo = style.animIn === 'words' ? sayingIndex : Infinity;
-  if (style.background === 'strip' && style.boxOpacity > 0 && shownUpTo >= 0 && last) {
+  const ownBox = sh.box;
+  if (ownBox) {
+    if (ownBox.on && shownUpTo >= 0 && last) {
+      if (ownBox.cover === 'strip') paintBox(ctx, 0, top, width, last.y + last.height - top, fontPx, { ...ownBox, round: 0 });
+      else if (ownBox.cover === 'block') {
+        const x0 = Math.min(...layout.boxes.map((b) => b.x));
+        const x1 = Math.max(...layout.boxes.map((b) => b.x + b.width));
+        paintBox(ctx, x0, top, x1 - x0, last.y + last.height - top, fontPx, ownBox);
+      } else for (const b of layout.boxes) paintBox(ctx, b.x, b.y, b.width, b.height, fontPx, ownBox);
+    }
+  } else if (style.background === 'strip' && style.boxOpacity > 0 && shownUpTo >= 0 && last) {
     // One band across the whole picture behind every line.
     ctx.fillStyle = rgba(style.boxColor, style.boxOpacity);
     ctx.fillRect(0, top - fontPx * 0.15, width, last.y + last.height - top + fontPx * 0.3);
@@ -470,8 +580,22 @@ export const drawCaption = (
     }
   }
   const outline = (style.outline / 1080) * height;
+  // A look of its own draws the stroke, shadow and glow (and a gradient) with the shared layers.
+  const own: ShadeLayers | null = ownsLetterLayers(sh) || sh.gradient?.on ? captionLayers(style) : null;
   /** One run of letters with the caption's shadow, outline and colour, at x, y (its baseline). */
   const paint = (s: string, x: number, y: number, fill: string, glow: string | null) => {
+    if (own) {
+      ctx.save();
+      paintUnder(ctx, s, x, y, fontPx, glow ? { ...own, glow: { on: true, size: 1, strength: 1, color: glow } } : own);
+      const w = ctx.measureText(s).width;
+      const face = own.gradient.on && fill === style.color ? gradientFill(ctx, { left: x, top: y - fontPx * 0.85, w, h: fontPx }, fill, own.gradient.color, own.gradient.angle) : fill;
+      ctx.fillStyle = face;
+      ctx.fillText(s, x, y);
+      paintOver(ctx, s, x, y, fontPx, own);
+      if (sh.underline && s.trim()) paintUnderline(ctx, x, w, y, fontPx, face);
+      ctx.restore();
+      return;
+    }
     ctx.save();
     if (style.shadow === 'hard') {
       // A solid copy down and to the right, under the outline and the letters.
@@ -500,6 +624,7 @@ export const drawCaption = (
     }
     ctx.fillStyle = fill;
     ctx.fillText(s, x, y);
+    if (sh.underline && s.trim()) paintUnderline(ctx, x, ctx.measureText(s).width, y, fontPx, fill);
     ctx.restore();
   };
   // Letters are counted across the caption with one space between words, as MotionCaption counts them.

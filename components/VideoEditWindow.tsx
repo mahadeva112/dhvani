@@ -38,7 +38,7 @@ import { mergeSubtitles, splitSubtitleAt, type WordTime } from '../services/subt
 import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState } from './CaptionLook';
 import { StylePanel, findCaptionLooks } from './StylePanel';
 import { InspectorCard, InspectorRange, InspectorTabs, InspectorToggle } from './InspectorCard';
-import { captionPresets, type CaptionStyle } from '../services/captionStyle';
+import { captionPresets, lookPatch, styleForCue, type CaptionStyle } from '../services/captionStyle';
 import type { SaidWord } from '../services/videoEdit';
 
 /*
@@ -359,7 +359,19 @@ const readPageWidth = () => {
     return PAGE_WIDTH;
   }
 };
+/** The Inspector: one width for everything picked (drag its left edge), kept on this computer. */
 const INSPECTOR_WIDTH = 340;
+const INSPECTOR_MIN = 300;
+const INSPECTOR_MAX = 560;
+const INSPECTOR_WIDTH_KEY = 'dhvani.videoEdit.inspectorWidth';
+const readInspectorWidth = () => {
+  try {
+    const n = Number(localStorage.getItem(INSPECTOR_WIDTH_KEY));
+    return Number.isFinite(n) && n >= INSPECTOR_MIN && n <= INSPECTOR_MAX ? n : INSPECTOR_WIDTH;
+  } catch {
+    return INSPECTOR_WIDTH;
+  }
+};
 /** V1 as it always was: filling the frame. */
 const MAIN_FILL: ClipTransform = { zoom: 1, x: 0, y: 0, rotation: 0 };
 /** The inspector beside the rail takes what the picture leaves, between these. */
@@ -907,6 +919,36 @@ export const VideoEditWindow: React.FC<{
   /** Where a click on a Motion card puts its animation. */
   const [motionTarget, setMotionTarget] = useState<MotionTarget>('all');
   const [pageWidth, setPageWidth] = useState(readPageWidth);
+  const [inspectorWidth, setInspectorWidth] = useState(readInspectorWidth);
+  const keepInspectorWidth = (w: number | null) => {
+    try {
+      if (w === null) localStorage.removeItem(INSPECTOR_WIDTH_KEY);
+      else localStorage.setItem(INSPECTOR_WIDTH_KEY, String(w));
+    } catch {
+      // Kept for this window only.
+    }
+  };
+  /** Dragging the Inspector's left edge: wider to the left, the picture takes the rest. */
+  const dragInspectorEdge = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const from = e.clientX;
+    const was = inspectorWidth;
+    let now = was;
+    const move = (ev: PointerEvent) => {
+      now = Math.round(Math.min(INSPECTOR_MAX, Math.max(INSPECTOR_MIN, was - (ev.clientX - from))));
+      setInspectorWidth(now);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      keepInspectorWidth(now);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  /** Apply to in a caption's Style tab: the look of all captions, or the picked caption's own. */
+  const [captionScope, setCaptionScope] = useState<'all' | 'this'>('all');
   /** Dragging the page's right edge: every page opens at the width it is left at. */
   const dragPageEdge = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
@@ -2509,12 +2551,35 @@ export const VideoEditWindow: React.FC<{
             {/* Inspector: what was picked last (a video clip, a text, a caption); with nothing picked, the project and what the MP4 will have */}
             <aside
               aria-label="Inspector"
-              className={`${PANEL} shrink-0 min-h-0 flex flex-col`}
-              style={{ width: INSPECTOR_WIDTH }}
+              className={`${PANEL} relative shrink-0 min-h-0 flex flex-col`}
+              style={{ width: inspectorWidth }}
               onPointerDownCapture={() => {
                 if (shown === 'caption') area.current = 'captions';
               }}
             >
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Inspector width"
+                aria-valuemin={INSPECTOR_MIN}
+                aria-valuemax={INSPECTOR_MAX}
+                aria-valuenow={inspectorWidth}
+                tabIndex={0}
+                title="Drag to make the Inspector wider or narrower · double-click for the usual width"
+                onPointerDown={dragInspectorEdge}
+                onDoubleClick={() => {
+                  setInspectorWidth(INSPECTOR_WIDTH);
+                  keepInspectorWidth(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                  e.preventDefault();
+                  const next = Math.min(INSPECTOR_MAX, Math.max(INSPECTOR_MIN, inspectorWidth + (e.key === 'ArrowLeft' ? 20 : -20)));
+                  setInspectorWidth(next);
+                  keepInspectorWidth(next);
+                }}
+                className="absolute -left-[7px] top-3 bottom-3 z-20 w-2.5 cursor-col-resize rounded-full hover:bg-violet-400/40 focus-visible:bg-violet-400/60 focus:outline-none"
+              />
               <div className="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge min-w-0">
                 {motionOpen ? <Orbit className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'clip' ? <Clapperboard className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'text' ? <Type className="w-4 h-4 text-fuchsia-300 shrink-0" /> : shown === 'caption' ? <Subtitles className="w-4 h-4 text-amber-300 shrink-0" /> : shown === 'look' ? <Contrast className="w-4 h-4 text-orange-300 shrink-0" /> : shown === 'main' ? <Move className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'audio' ? <AudioLines className="w-4 h-4 text-indigo-300 shrink-0" /> : <Film className="w-4 h-4 text-slate-400 shrink-0" />}
                 <span className="text-[13px] font-semibold shrink-0">{motionOpen ? 'Motion' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
@@ -2553,7 +2618,7 @@ export const VideoEditWindow: React.FC<{
                   className="px-1"
                 />
               )}
-              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${(shown === 'text' || (tabKind === 'project' && tabNow === 'captions') || (tabKind === 'caption' && tabNow === 'style')) && !motionOpen ? 'overflow-hidden' : 'overflow-y-auto custom-scrollbar'}`}>
+              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${(shown === 'text' || (tabKind === 'project' && tabNow === 'captions') || (tabKind === 'caption' && tabNow === 'style')) && !motionOpen ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar'}`}>
                 {motionOpen ? (
                   <MotionInspector
                     style={captionStyle}
@@ -2642,7 +2707,25 @@ export const VideoEditWindow: React.FC<{
                 cues[selected] && (
                   <>
                   {tabNow === 'style' && (
-                    <StylePanel style={captionStyle} onChange={onCaptionStyleChange} wordTiming={wordTiming} sample={cues[selected].text} compactLooks forAll={cues.length} />
+                    <StylePanel
+                      style={captionScope === 'this' ? styleForCue(captionStyle, cues[selected].look) : captionStyle}
+                      onChange={(next) => {
+                        if (captionScope === 'all') return onCaptionStyleChange(next);
+                        const look = lookPatch(captionStyle, next);
+                        saveCaptions(captions.map((c, n) => (n === selected ? { ...c, look } : c)));
+                      }}
+                      wordTiming={wordTiming}
+                      sample={cues[selected].text}
+                      compactLooks
+                      forAll={cues.length}
+                      scope={{
+                        value: captionScope,
+                        onChange: setCaptionScope,
+                        own: Boolean(cues[selected].look),
+                        onClearOwn: () => saveCaptions(captions.map((c, n) => (n === selected ? { ...c, look: undefined } : c))),
+                        index: selected,
+                      }}
+                    />
                   )}
                   {tabNow === 'caption' && (
                   <CaptionCard

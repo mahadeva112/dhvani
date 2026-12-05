@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, CaseSensitive, Clock, Copy, Layers, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves } from 'lucide-react';
+import { Ban, CaseSensitive, Clock, Copy, Layers, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves, X } from 'lucide-react';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented, Swatches } from './InspectorCard';
 import { Select } from './Select';
 import { FontSelect } from './FontSelect';
 import { TextMotionCanvas } from './TextMotionCanvas';
+import { LookSlider, TextLookSections } from './TextLookSections';
 import {
   TEXT_EFFECTS,
   TEXT_INS,
@@ -11,6 +12,8 @@ import {
   TEXT_OUTS,
   TEXT_TITLES,
   drawTextItem,
+  textLayers,
+  textWeight,
   newTextItem,
   newTitleItem,
   type TextIn,
@@ -152,6 +155,99 @@ const MotionSlot: React.FC<{ kind: MotionKind; def: TextMotionDef<string>; secon
   );
 };
 
+/** A text's look as it is saved to pick again: font, size, colours, effect and the fine look. */
+type TextLook = Pick<TextItem, 'font' | 'size' | 'bold' | 'color' | 'accent' | 'effect'> & { shade?: TextItem['shade'] };
+type SavedTextLook = { id: string; label: string; look: TextLook };
+const TEXT_LOOKS_KEY = 'dhvani.textLooks.v1';
+const loadTextLooks = (): SavedTextLook[] => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TEXT_LOOKS_KEY) || '[]');
+    return Array.isArray(raw) ? raw.filter((p) => p && typeof p.id === 'string' && typeof p.label === 'string' && p.look) : [];
+  } catch {
+    return [];
+  }
+};
+
+/** Your own text looks, kept on this computer for any project: click one to use it, Save keeps the picked text's look. */
+const MyTextLooks: React.FC<{ item: TextItem; onPick: (look: Partial<TextItem>) => void }> = ({ item, onPick }) => {
+  const [saved, setSaved] = useState<SavedTextLook[]>(loadTextLooks);
+  const [naming, setNaming] = useState<string | null>(null);
+  const keep = (next: SavedTextLook[]) => {
+    setSaved(next);
+    try {
+      localStorage.setItem(TEXT_LOOKS_KEY, JSON.stringify(next));
+    } catch {
+      /* the looks stay for this session */
+    }
+  };
+  const save = () => {
+    const label = (naming ?? '').trim().slice(0, 40);
+    if (!label) return;
+    const look: TextLook = { font: item.font, size: item.size, bold: item.bold, color: item.color, accent: item.accent, effect: item.effect, ...(item.shade ? { shade: item.shade } : {}) };
+    keep([...saved, { id: `tl${Date.now().toString(36)}`, label, look }]);
+    setNaming(null);
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Your looks</span>
+      <div className="flex flex-wrap gap-1.5 items-center">
+        {saved.map((p) => (
+          <span key={p.id} className="group relative">
+            <button
+              type="button"
+              onClick={() => onPick({ ...p.look, shade: p.look.shade })}
+              title="Use this look on the picked text"
+              className="h-6 max-w-[150px] truncate pl-2.5 pr-5 rounded-full border border-edge bg-[#16171b] text-[11.5px] text-slate-200 hover:border-violet-400/60 cursor-default"
+            >
+              {p.label}
+            </button>
+            <button
+              type="button"
+              onClick={() => keep(saved.filter((x) => x.id !== p.id))}
+              aria-label={`Remove ${p.label}`}
+              title="Remove this look"
+              className="absolute right-1 top-1 w-4 h-4 rounded-full text-slate-500 hover:text-rose-300 grid place-items-center cursor-default"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
+        {naming === null ? (
+          <button
+            type="button"
+            onClick={() => setNaming('')}
+            title="Keep this text's look (font, colours, effect, stroke, shadow…) to use again in any project"
+            className="h-6 px-2.5 rounded-full border border-dashed border-slate-600 text-[11.5px] text-slate-400 hover:text-violet-200 hover:border-violet-400 flex items-center gap-1 cursor-default"
+          >
+            <Plus className="w-3 h-3" /> Save look
+          </button>
+        ) : (
+          <span className="flex items-center gap-1">
+            <input
+              autoFocus
+              value={naming}
+              placeholder="Name"
+              aria-label="Name of the look"
+              onChange={(e) => setNaming(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') save();
+                if (e.key === 'Escape') setNaming(null);
+              }}
+              className="h-6 w-[120px] rounded-md border border-edge bg-[#0b0c0e] px-2 text-[11.5px] text-white focus:outline-none focus:border-violet-400/60"
+            />
+            <button type="button" onClick={save} disabled={!naming.trim()} className="h-6 px-2 rounded-md bg-violet-600 text-[11px] text-white disabled:opacity-40 cursor-default">
+              Save
+            </button>
+            <button type="button" onClick={() => setNaming(null)} className="h-6 px-2 rounded-md text-[11px] text-slate-400 hover:text-slate-200 cursor-default">
+              Cancel
+            </button>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
+
 export const TextPanel: React.FC<{
   texts: TextItem[];
   selectedId: string | null;
@@ -232,7 +328,7 @@ export const TextPanel: React.FC<{
   const listed = MOTIONS[kind].filter((m) => family === 'All' || m.family === family);
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-3 pr-0.5 [&>*]:shrink-0">
+    <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar flex flex-col gap-3 pr-0.5 [&>*]:shrink-0">
       {part !== 'editor' && (
       <>
       <div className="flex items-center gap-2">
@@ -354,6 +450,7 @@ export const TextPanel: React.FC<{
                 />
               ))}
             </div>
+            <MyTextLooks item={item} onPick={(look) => update(look)} />
             </>
             )}
           </div>
@@ -477,7 +574,28 @@ export const TextPanel: React.FC<{
           </InspectorCard>
           )}
 
-          {show('text') && (
+          {show('text') && !titleDef && (
+            <TextLookSections
+              shade={item.shade}
+              onShade={(shade) => update({ shade })}
+              layers={textLayers(item)}
+              baseLayers={textLayers({ ...item, shade: undefined })}
+              base={{ weight: textWeight({ ...item, shade: undefined }), lineHeight: 1.2, maxWidth: 0.92 }}
+              font={item.font}
+              onFont={(font) => update({ font })}
+              sample={item.text}
+              size={item.size}
+              sizeRange={[2, 30]}
+              onSize={(size) => update({ size })}
+              sizeDirty={Boolean(fresh && item.size !== fresh.size)}
+              onSizeReset={() => fresh && update({ size: fresh.size })}
+              color={item.color}
+              onColor={(color) => update({ color })}
+              accent={{ label: 'Effect colour', value: item.accent, onChange: (accent) => update({ accent }) }}
+            />
+          )}
+
+          {show('text') && titleDef && (
           <InspectorCard
             icon={CaseSensitive}
             title="Font and colour"
@@ -524,11 +642,23 @@ export const TextPanel: React.FC<{
                   })
                 )}
               </div>
-              <div className="flex-1 flex flex-col gap-2">
+              <div className="flex-1 min-w-0 flex flex-col gap-2">
                 <InspectorRange label="Across" value={item.x} min={0} max={1} step={0.005} shown={`${Math.round(item.x * 100)} %`} onChange={(x) => update({ x })} />
                 <InspectorRange label="Down" value={item.y} min={0} max={1} step={0.005} shown={`${Math.round(item.y * 100)} %`} onChange={(y) => update({ y })} />
               </div>
             </div>
+            <LookSlider
+              label="Rotation"
+              value={item.rotation ?? 0}
+              min={-180}
+              max={180}
+              step={0.5}
+              digits={1}
+              unit="°"
+              onChange={(rotation) => update({ rotation: rotation || undefined })}
+              dirty={Boolean(item.rotation)}
+              onReset={() => update({ rotation: undefined })}
+            />
             <p className="text-[11px] text-slate-500">Or drag the text on the picture.</p>
           </InspectorCard>
           )}

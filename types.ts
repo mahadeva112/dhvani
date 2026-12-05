@@ -597,6 +597,8 @@ export interface EditedSubtitle {
   motion?: string;
   /** Its words' own looks, by word index (Video edit's Words). */
   words?: Record<string, import('./services/captionStyle').CaptionWordLook>;
+  /** Its own look over the caption style for all (Video edit's Style tab, Apply to: This caption). */
+  look?: import('./services/captionStyle').CaptionLookPatch;
 }
 
 export interface SubtitleEdit {

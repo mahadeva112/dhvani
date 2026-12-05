@@ -1,5 +1,5 @@
 import { DhvaniApiError, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithProgress } from './apiClient';
-import { captionFont, drawCaption, type CaptionCue, type CaptionStyle } from './captionStyle';
+import { captionFont, drawCaption, styleForCue, type CaptionCue, type CaptionStyle } from './captionStyle';
 import { hasKeys, insertLayers, isMoved, shiftKeys, type ClipKeys, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
 import { overlayRun, type ExportQuality } from './videoExportPlan';
 import { drawTextItem, type TextItem } from './textOverlay';
@@ -196,7 +196,7 @@ export const exportVideoMp4 = async ({
             );
             drawBehindTexts(ctx, behind, mask, place);
           }
-          if (frame.caption) drawCaption(ctx, frame.caption.text, style, canvas.width, canvas.height, frame.caption.saying, { inShare: frame.caption.inShare, outShare: frame.caption.outShare }, frame.caption.anim ?? null);
+          if (frame.caption) drawCaption(ctx, frame.caption.text, styleForCue(style, frame.caption.look), canvas.width, canvas.height, frame.caption.saying, { inShare: frame.caption.inShare, outShare: frame.caption.outShare }, frame.caption.anim ?? null);
           for (const shown of frame.texts) {
             const item = textById.get(shown.id);
             if (item && !item.behind) drawTextItem(ctx, item, canvas.width, canvas.height, { inShare: shown.inShare, outShare: shown.outShare, loopPhase: shown.loopPhase, ms: shown.ms });

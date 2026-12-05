@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — Text and Caption advanced settings (mocks)</title>
+<style>
+:root{
+  --bg:#0b0c0e; --panel:#121317; --panel2:#0f1013; --edge:#24262d; --edge2:#2e313a;
+  --tx:#e5e7eb; --mut:#94a3b8; --dim:#64748b; --vio:#a78bfa; --vio2:#7c3aed; --fuch:#f0abfc; --amb:#fcd34d;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:13px/1.45 "Segoe UI","Nirmala UI",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{cursor:default}
+.wrap{max-width:1360px;margin:0 auto;padding:24px 16px 80px}
+h1{font-size:20px;margin:0 0 4px}
+h2{font-size:16px;margin:0 0 4px}
+.lead{color:var(--mut);margin:0 0 18px;max-width:900px}
+.note{color:var(--mut);font-size:12.5px}
+.card{background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:16px;margin:0 0 22px}
+table.take{width:100%;border-collapse:collapse;font-size:12.5px}
+table.take th,table.take td{border-bottom:1px solid var(--edge);padding:6px 8px;text-align:left;vertical-align:top}
+table.take th{color:var(--mut);font-weight:600}
+.y{color:#86efac}.n{color:#f87171}.m{color:var(--amb)}
+.tag{display:inline-block;padding:0 6px;border-radius:6px;background:#1e1b2e;color:var(--vio);font-size:11px;margin-left:4px}
+
+/* ---- mock frame ---- */
+.mock{margin:0 0 30px}
+.mhead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 0 8px}
+.mhead .pick{margin-left:auto;display:flex;gap:6px;align-items:center;color:var(--mut);font-size:12px}
+.frame{display:flex;gap:8px;height:660px;background:#08090b;border:1px solid var(--edge);border-radius:14px;padding:8px;overflow:hidden}
+.stage{flex:1;min-width:240px;display:flex;flex-direction:column;gap:8px}
+.pic{position:relative;flex:1;border-radius:10px;overflow:hidden;background:
+  radial-gradient(120% 90% at 30% 20%,#3b4a5e 0%,#1b2230 45%,#0d1016 100%)}
+.pic .person{position:absolute;left:50%;bottom:0;width:34%;height:78%;transform:translateX(-50%);
+  background:radial-gradient(50% 32% at 50% 22%,#6b5b4e 0 60%,transparent 61%),radial-gradient(70% 60% at 50% 100%,#2d3a4f 0 70%,transparent 71%);opacity:.9}
+.pic .safe{position:absolute;inset:0;pointer-events:none;display:none}
+.pic .safe.on{display:block}
+.pic .safe i{position:absolute;background:rgba(239,68,68,.16);border:1px dashed rgba(248,113,113,.6)}
+.txt{position:absolute;max-width:80%;font-family:"Nirmala UI",sans-serif;white-space:pre-line;transform-origin:center}
+.txt .inner{display:inline;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.txt .sel{position:absolute;inset:-6px;border:1px dashed rgba(167,139,250,.8);border-radius:4px;pointer-events:none}
+.bar{height:34px;flex-shrink:0;border-radius:8px;background:var(--panel);border:1px solid var(--edge);display:flex;align-items:center;gap:10px;padding:0 10px;color:var(--mut);font-size:12px}
+.bar .wv{color:var(--vio);font-weight:600}
+
+/* ---- inspector ---- */
+.insp{position:relative;flex-shrink:0;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--edge);border-radius:12px;min-height:0}
+.grip{position:absolute;left:-7px;top:12px;bottom:12px;width:10px;border-radius:99px;cursor:col-resize;z-index:5}
+.grip:hover,.grip.on{background:rgba(167,139,250,.4)}
+.ihead{height:44px;flex-shrink:0;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--edge);min-width:0}
+.ihead .t{font-weight:600}
+.ihead .s{color:var(--dim);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ihead .x{margin-left:auto;color:var(--mut);width:26px;height:26px;border-radius:6px;display:flex;align-items:center;justify-content:center}
+.tabs{display:flex;border-bottom:1px solid var(--edge);flex-shrink:0;padding:0 4px}
+.tabs button{flex:1;min-width:0;background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);padding:6px 2px 7px;font-size:11.5px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.tabs button.on{color:#ddd6fe;border-bottom-color:var(--vio)}
+.tabs svg{width:15px;height:15px}
+.ibody{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:10px 12px 14px;display:flex;flex-direction:column;gap:10px}
+.ibody::-webkit-scrollbar{width:8px}.ibody::-webkit-scrollbar-thumb{background:#33364a;border-radius:8px}
+.scope{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11.5px;color:var(--mut)}
+
+/* rows */
+.row{display:grid;grid-template-columns:minmax(64px,92px) minmax(0,1fr) 46px 16px;align-items:center;gap:6px;min-height:26px}
+.row>span:first-child{color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.wide{grid-template-columns:minmax(64px,92px) minmax(0,1fr) 16px}
+.row input[type=range]{width:100%;min-width:0;accent-color:var(--vio);height:16px}
+.num{width:46px;text-align:right;background:#0b0c0e;border:1px solid var(--edge);border-radius:6px;padding:2px 5px;font-size:11.5px;cursor:ew-resize;font-variant-numeric:tabular-nums}
+.num:focus{outline:none;border-color:var(--vio);cursor:text}
+.rst{width:16px;height:16px;border:0;background:none;color:#3b3f4c;font-size:12px;padding:0;line-height:16px}
+.rst.on{color:var(--vio)}
+.seg{display:flex;background:#0b0c0e;border:1px solid var(--edge);border-radius:7px;padding:2px;gap:2px;min-width:0;flex-wrap:wrap}
+.seg button{flex:1;min-width:0;border:0;background:none;color:var(--mut);border-radius:5px;padding:2px 4px;font-size:11.5px;white-space:nowrap}
+.seg button.on{background:#2a2540;color:#ede9fe}
+.cols{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
+.cols b{width:16px;height:16px;border-radius:50%;border:1px solid #0006;display:inline-block}
+.cols b.on{outline:2px solid var(--vio);outline-offset:1px}
+.cols input.hex{width:66px;background:#0b0c0e;border:1px solid var(--edge);border-radius:6px;padding:1px 5px;font-size:11.5px;font-family:Consolas,monospace}
+.cols input[type=color]{width:20px;height:18px;padding:0;border:0;background:none}
+select.sel2{width:100%;min-width:0;background:#0b0c0e;border:1px solid var(--edge);border-radius:7px;padding:3px 6px;font-size:12px}
+textarea.words{width:100%;resize:none;background:#0b0c0e;border:1px solid var(--edge);border-radius:8px;padding:7px 9px;font-family:"Nirmala UI";font-size:14px;color:#fff}
+
+/* sections (A) */
+.sec{border:1px solid var(--edge);border-radius:10px;background:var(--panel2)}
+.sec>h6{margin:0;display:flex;align-items:center;gap:6px;padding:7px 9px;font-size:12.5px;font-weight:600;color:#e2e8f0}
+.sec>h6 .chev{width:12px;color:var(--dim);transition:transform .15s}
+.sec.closed>h6 .chev{transform:rotate(-90deg)}
+.sec>h6 .r{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--dim);font-weight:400;font-size:11px}
+.sec>.b{padding:2px 9px 9px;display:flex;flex-direction:column;gap:5px}
+.sec.closed>.b{display:none}
+.sec.off>.b{opacity:.4;pointer-events:none}
+.tg{border:1px solid var(--edge2);background:#0b0c0e;border-radius:99px;padding:0 7px 0 4px;font-size:11px;color:var(--dim);display:inline-flex;gap:4px;align-items:center;height:20px}
+.tg i{font-style:normal;width:12px;height:12px;border-radius:50%;border:1px solid var(--dim);display:inline-flex;align-items:center;justify-content:center;font-size:8px;color:transparent}
+.tg.on{color:#ddd6fe;border-color:#5b4b8a}
+.tg.on i{background:var(--vio);border-color:var(--vio);color:#111}
+.more{background:none;border:0;color:var(--vio);font-size:11.5px;padding:0;text-align:left}
+
+/* shading list (B) */
+.shl{border:1px solid var(--edge);border-radius:10px;overflow:hidden}
+.shl .it{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--edge);background:var(--panel2)}
+.shl .it:last-child{border-bottom:0}
+.shl .it.on{background:#1d1932}
+.shl .it .n{width:16px;color:var(--dim);font-size:11px}
+.shl .it .sw{width:22px;height:14px;border-radius:4px;border:1px solid #0008}
+.shl .it .nm{flex:1;min-width:0}
+.shl .it .eye{width:22px;height:22px;border-radius:5px;display:flex;align-items:center;justify-content:center;color:var(--dim)}
+.shl .it .eye.on{color:var(--vio)}
+.subt{display:flex;gap:4px}
+.subt button{border:1px solid var(--edge);background:#0b0c0e;border-radius:7px;padding:2px 9px;font-size:11.5px;color:var(--mut)}
+.subt button.on{border-color:#5b4b8a;color:#ede9fe;background:#1d1932}
+.lbl{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);font-weight:600;margin-top:2px}
+
+/* look cards (C) */
+.looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px}
+.lk{height:52px;border-radius:8px;border:1px solid var(--edge);background:linear-gradient(160deg,#2a3242,#141820);display:flex;align-items:center;justify-content:center;font-family:"Nirmala UI";font-weight:700;font-size:15px;position:relative;overflow:hidden}
+.lk.on{border-color:var(--vio);box-shadow:0 0 0 2px rgba(167,139,250,.35)}
+.lk small{position:absolute;left:5px;top:2px;font:600 9px "Segoe UI";color:#94a3b8;text-transform:uppercase;letter-spacing:.05em}
+.lk.add{border-style:dashed;color:var(--vio);font:600 12px "Segoe UI";background:none}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 12px}
+.cell{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cell .h{display:flex;align-items:center;gap:4px;font-size:11.5px;color:var(--mut)}
+.cell .h .num{margin-left:auto}
+.cell input[type=range]{width:100%;accent-color:var(--vio)}
+
+/* anchor grid */
+.anc{display:grid;grid-template-columns:repeat(3,22px);gap:3px}
+.anc b{height:16px;border-radius:4px;background:#252833;display:block}
+.anc b.on{background:var(--vio)}
+.hint{font-size:11.5px;color:var(--dim)}
+.callout{border-left:3px solid var(--vio);padding:6px 10px;background:#15131f;border-radius:0 8px 8px 0;font-size:12.5px;color:#cbd5e1;margin:8px 0 0}
+ul.pts{margin:6px 0 0 18px;padding:0;color:#cbd5e1;font-size:12.5px}
+ul.pts li{margin:2px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Text আর Caption-এর advanced settings: ৩টে mock</h1>
+  <p class="lead">তিনটে mock-এ settings একই, শুধু সাজানো আলাদা। প্রতিটার ডান দিকে আসল Inspector-এর মতো একটা panel আছে। তার <b>বাঁ কিনারা টেনে চওড়া বা সরু করা যায়</b> (৩০০–৫৬০px, double-click করলে আবার ৩৪০px)। কোনো width-এই পাশে সরানোর scroll bar আসে না। Slider, রং, on/off সব সত্যিই কাজ করে, আর ছবির উপরের লেখা সঙ্গে সঙ্গে বদলায়। মানের ছোট ঘরটা বাঁ-ডানে টানলে মান বদলায় (DaVinci-র মতো), click করলে টাইপ করা যায়। ↺ চাপলে মান আবার বেছে নেওয়া style-এর মতো হয়ে যায়। উপরের <b>Text | Caption</b> switch দিয়ে দেখা যায় caption বাছলে panel কেমন দেখায়।</p>
+
+  <div class="card">
+    <h2>MotionCaption থেকে কী নিচ্ছি</h2>
+    <p class="note" style="margin:0 0 8px">MotionCaption-এর Inspector (<code>app/src/renderer/src/Inspector.tsx</code>, <code>core/look.ts</code>) পড়ে দেখেছি। Dhvani-তে কী নেই আর কোনটা নেওয়া উচিত:</p>
+    <table class="take">
+      <tr><th style="width:26%">MotionCaption-এ আছে</th><th>Dhvani-তে এখন</th><th style="width:16%">নিচ্ছি?</th></tr>
+      <tr><td>টানা যায় এমন মানের ঘর (Resolve-এর মতো; Shift চেপে টানলে সূক্ষ্ম, ↑↓ চাপলে এক ধাপ)</td><td>শুধু slider</td><td class="y">হ্যাঁ</td></tr>
+      <tr><td>প্রতি সারির ↺ আর প্রতি অংশের ↺ (বেছে নেওয়া style-এর মানে ফেরে)</td><td>নেই</td><td class="y">হ্যাঁ</td></tr>
+      <tr><td>প্রতিটা অংশের পাশে On switch (Stroke, Shadow, Box, Gradient…)</td><td>নেই</td><td class="y">হ্যাঁ</td></tr>
+      <tr><td>Font family + style (Light…Black, যে font-এ যা আছে), Case (AA/aa/Aa), Align</td><td>শুধু Bold</td><td class="y">হ্যাঁ</td></tr>
+      <tr><td>Letter space, <b>Line height</b></td><td>নেই (১.২ / ১.৩-এ আটকানো)</td><td class="y">হ্যাঁ</td></tr>
+      <tr><td>Line breaks: Keep / 1 / 2 balanced / Auto + Max width</td><td>শুধু Enter দিলে লাইন ভাঙে</td><td class="y">হ্যাঁ</td></tr>
+      <tr><td>Stroke: শুধু বাইরে আঁকা (অক্ষর রোগা হয় না), opacity, softness, <b>দ্বিতীয় stroke</b>। সব অক্ষরের পেছনে একসঙ্গে আঁকে, তাই হিন্দির শিরোরেখায় জোড়ের দাগ দেখা যায় না</td><td>Caption-এ শুধু width + রং</td><td class="y">হ্যাঁ</td></tr>
+      <tr><td>Shadow: blur, distance, opacity, রং</td><td>৪টে ready shadow</td><td class="y">হ্যাঁ <span class="tag">+ angle, Glow আলাদা</span></td></tr>
+      <tr><td>Box: কোণ গোল, fit / fixed width, পাশের ও উপর-নিচের ফাঁক, প্রতি লাইনে আলাদা box / পুরোটায় একটা, সরানো, soft edge, border</td><td>রং + opacity</td><td class="y">হ্যাঁ</td></tr>
+      <tr><td>Gradient fill (দ্বিতীয় রং + angle)</td><td>Text-এ শুধু "Gradient" effect</td><td class="y">হ্যাঁ</td></tr>
+      <tr><td>Place: ৯ ঘরের anchor + Offset X/Y, Rotation</td><td>Text-এ আছে; Caption-এ শুধু উপর/মাঝ/নিচ</td><td class="y">হ্যাঁ</td></tr>
+      <tr><td>Safe area overlay (Reels / Shorts / TikTok)</td><td>নেই</td><td class="y">হ্যাঁ</td></tr>
+      <tr><td>Apply to: All / Selected / This caption</td><td>Caption style সব caption-এ একসঙ্গে</td><td class="y">হ্যাঁ</td></tr>
+      <tr><td>Style বেছে নেওয়া + নিজের Style save করা</td><td>১২টা ready look, save করা যায় না</td><td class="y">হ্যাঁ</td></tr>
+      <tr><td>Shapes: accent bar, line, panel, corner frame, dot, meter, light sweep, cinema bars</td><td>Lower thirds-এর ভেতরে আঁকা আছে</td><td class="m">পরে <span class="tag">ধাপ ২</span></td></tr>
+      <tr><td>লেখার পাশে ছবি (logo), সংখ্যা গুনে বাড়া (count up), Path ধরে চলা</td><td>নেই</td><td class="m">পরে</td></tr>
+      <tr><td>পুরো frame-এর background (gradient/ছবি)</td><td>Dhvani-তে আসল video আছে</td><td class="n">না</td></tr>
+    </table>
+  </div>
+
+  <div id="mocks"></div>
+
+  <div class="card">
+    <h2>তিনটে mock-এই যা এক</h2>
+    <ul class="pts">
+      <li>Inspector-এর বাঁ কিনারায় হাতল থাকবে; মাপ এই কম্পিউটারে মনে থাকবে। ছবি বাকি জায়গা নেবে।</li>
+      <li>সারির গঠন: নাম | slider | মানের ঘর | ↺। নাম লম্বা হলে কেটে "…" দেখায়, তাই সারি কখনো panel-এর বাইরে যায় না।</li>
+      <li>Text আর Caption দুটোতেই একই controls, একটাই component। Caption-এ উপরে <b>Apply to</b> থাকে।</li>
+      <li>এখনকার Gold / Neon / 3D… effect-গুলো "look" হয়ে থাকবে: বেছে নিলে নিচের মানগুলো বসে যায়, তারপর সব বদলানো যায়।</li>
+      <li>আগের project-এর চেহারা একটুও বদলাবে না (নতুন মানের default = এখনকার আঁকা)। Preview আর MP4 একই code দিয়ে আঁকা হয়।</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+/* ---------------- shared state + preview ---------------- */
+const SW = ['#ffffff','#000000','#fde047','#f97316','#ef4444','#ec4899','#a78bfa','#38bdf8','#22c55e'];
+const BASE = () => ({
+  words:'ध्यान से सुनिए, यह बात\nबहुत ज़रूरी है', font:'Nirmala UI', weight:700, italic:false, underline:false, kase:'as', align:'center',
+  size:7, tracking:0, lineH:1.2, wordSp:0, lines:'keep', maxW:80,
+  fill:'#ffffff', grad:{on:false,c2:'#f97316',angle:90}, opacity:100,
+  stroke:{on:false,w:4,color:'#000000',outside:true,op:100,soft:0,second:false,w2:3,c2:'#ffffff'},
+  shadow:{on:true,blur:8,dist:4,angle:135,op:60,color:'#000000'},
+  glow:{on:false,blur:14,op:80,color:'#a5f3fc'},
+  box:{on:false,color:'#000000',op:60,round:6,padX:12,padY:4,cover:'line',border:0,bc:'#ffffff'},
+  anchor:7, x:0, y:0, rot:0, safe:'off'
+});
+const LOOKS = {
+  Plain:{},
+  Box:{box:{on:true,color:'#000000',op:60,round:6,padX:12,padY:4,cover:'line',border:0,bc:'#ffffff'},shadow:{on:false,blur:8,dist:4,angle:135,op:60,color:'#000000'}},
+  Clean:{stroke:{on:true,w:4,color:'#000000',outside:true,op:100,soft:0,second:false,w2:3,c2:'#ffffff'}},
+  Yellow:{fill:'#fde047',stroke:{on:true,w:5,color:'#000000',outside:true,op:100,soft:0,second:false,w2:3,c2:'#ffffff'}},
+  Neon:{fill:'#ffffff',glow:{on:true,blur:16,op:100,color:'#ec4899'},shadow:{on:false,blur:8,dist:4,angle:135,op:60,color:'#000000'}},
+  Cinema:{weight:400,tracking:6,shadow:{on:true,blur:12,dist:2,angle:135,op:70,color:'#000000'}},
+  News:{box:{on:true,color:'#b91c1c',op:92,round:0,padX:18,padY:6,cover:'block',border:0,bc:'#ffffff'},shadow:{on:false,blur:8,dist:4,angle:135,op:60,color:'#000000'}},
+  Reel:{weight:900,kase:'upper',stroke:{on:true,w:6,color:'#000000',outside:true,op:100,soft:0,second:true,w2:4,c2:'#a3e635'},shadow:{on:true,blur:0,dist:6,angle:135,op:100,color:'#000000'}},
+  Gold:{fill:'#fde68a',grad:{on:true,c2:'#b45309',angle:90},stroke:{on:true,w:2,color:'#3c1e00',outside:true,op:100,soft:0,second:false,w2:3,c2:'#ffffff'}},
+};
+const deep = (o) => JSON.parse(JSON.stringify(o));
+const get = (s,k) => k.split('.').reduce((o,p)=>o[p],s);
+const set = (s,k,v) => { const ps=k.split('.'); let o=s; for(let i=0;i<ps.length-1;i++) o=o[ps[i]]; o[ps.at(-1)]=v; };
+const hexA = (h,a) => { const n=parseInt(h.slice(1),16); return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`; };
+
+function paint(m){
+  const s=m.s, el=m.txt, inner=m.inner, pic=m.pic, H=pic.clientHeight||400;
+  const px = s.size/100*H;
+  let t = s.words;
+  if (s.kase==='upper') t=t.toUpperCase(); else if (s.kase==='lower') t=t.toLowerCase();
+  else if (s.kase==='title') t=t.replace(/\b\w/g,c=>c.toUpperCase());
+  if (s.lines==='1') t=t.replace(/\n/g,' ');
+  if (s.lines==='2'||s.lines==='auto') t=t.replace(/\n/g,' ');
+  inner.textContent=t;
+  el.style.whiteSpace = s.lines==='1' ? 'nowrap' : s.lines==='keep' ? 'pre-line' : 'normal';
+  el.style.textWrap = s.lines==='2' ? 'balance' : 'wrap';
+  el.style.maxWidth = s.maxW+'%';
+  el.style.fontWeight=s.weight; el.style.fontStyle=s.italic?'italic':'normal';
+  inner.style.textDecoration=s.underline?'underline':'none';
+  el.style.fontSize=px+'px'; el.style.letterSpacing=(s.tracking/100)+'em'; el.style.wordSpacing=(s.wordSp/100)+'em';
+  el.style.lineHeight=s.lineH; el.style.textAlign=s.align; el.style.opacity=s.opacity/100;
+  // fill
+  if (s.grad.on){ inner.style.background=`linear-gradient(${s.grad.angle}deg,${s.fill},${s.grad.c2})`; inner.style.webkitBackgroundClip='text'; inner.style.backgroundClip='text'; inner.style.color='transparent'; }
+  else { inner.style.background='none'; inner.style.color=s.fill; }
+  // stroke
+  const st=s.stroke;
+  if (st.on){ const w=st.w/1080*H*(st.outside?2:1); inner.style.webkitTextStroke=`${w}px ${hexA(st.color,st.op/100)}`; inner.style.paintOrder=st.outside?'stroke fill':'normal'; }
+  else inner.style.webkitTextStroke='0';
+  // shadows: shadow, glow, second stroke (as hard ring)
+  const sh=[];
+  if (st.on&&st.second){ const r=(st.w+st.w2)/1080*H; for(let a=0;a<360;a+=30){ sh.push(`${(Math.cos(a*Math.PI/180)*r).toFixed(1)}px ${(Math.sin(a*Math.PI/180)*r).toFixed(1)}px 0 ${st.c2}`);} }
+  if (st.on&&st.soft>0) sh.push(`0 0 ${st.soft/100*px*0.4}px ${hexA(st.color,st.op/100)}`);
+  if (s.shadow.on){ const d=s.shadow.dist/1080*H*2, a=s.shadow.angle*Math.PI/180; sh.push(`${(Math.cos(a)*d).toFixed(1)}px ${(Math.sin(a)*d).toFixed(1)}px ${s.shadow.blur/1080*H*2}px ${hexA(s.shadow.color,s.shadow.op/100)}`); }
+  if (s.glow.on){ sh.push(`0 0 ${s.glow.blur/1080*H*2}px ${hexA(s.glow.color,s.glow.op/100)}`,`0 0 ${s.glow.blur/1080*H}px ${hexA(s.glow.color,s.glow.op/100)}`); }
+  el.style.textShadow = s.grad.on ? 'none' : sh.join(',');
+  el.style.filter = s.grad.on && sh.length ? sh.slice(-2).map(x=>`drop-shadow(${x.replace(/ 0 /,' 0px ')})`).join(' ') : 'none';
+  // box
+  const b=s.box, bx=b.padX/100*px, by=b.padY/100*px;
+  const bg = b.on ? hexA(b.color,b.op/100) : 'transparent';
+  const bord = b.on&&b.border ? `${b.border}px solid ${b.bc}` : '0';
+  if (b.on && b.cover==='line'){ el.style.background='transparent'; el.style.padding='0'; el.style.border='0'; el.style.borderRadius='0';
+    inner.style.backgroundColor=s.grad.on?'':bg; inner.style.padding=`${by}px ${bx}px`; inner.style.borderRadius=b.round+'px'; inner.style.outline=bord; }
+  else { inner.style.backgroundColor=''; inner.style.padding='0'; inner.style.outline='0';
+    el.style.background=bg; el.style.padding=b.on?`${by}px ${bx}px`:'0'; el.style.borderRadius=b.round+'px'; el.style.border=bord; }
+  // place
+  const col=s.anchor%3, row=Math.floor(s.anchor/3);
+  const X=[8,50,92][col]+s.x, Y=[10,50,88][row]-s.y;
+  const tx=[0,-50,-100][col], ty=[0,-50,-100][row];
+  el.style.left=X+'%'; el.style.top=Y+'%'; el.style.transform=`translate(${tx}%,${ty}%) rotate(${-s.rot}deg)`;
+  // safe area
+  m.safe.className='safe'+(s.safe!=='off'?' on':'');
+  m.root.querySelectorAll('[data-k]').forEach(n=>refreshCtl(m,n));
+}
+
+/* ---------------- controls ---------------- */
+const ICON = {
+  text:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>',
+  style:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.8-1.7 1.7-1.7H16a6 6 0 0 0 6-6C22 6 17.5 2 12 2Z"/></svg>',
+  pos:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>',
+  anim:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M20.2 20.2c2-2 .2-7-4-11.3C12 4.6 7 2.8 4.9 4.8c-2 2-.2 7 4 11.3 4.3 4.3 9.3 6.1 11.3 4.1Z"/></svg>',
+  time:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+  cap:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>',
+  eye:'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
+  x:'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  chev:'<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg>',
+};
+const rst = (k) => `<button class="rst" data-rst="${k}" title="Back to the style">↺</button>`;
+const SL = (label,k,min,max,step=1,unit='') => `<div class="row" data-k="${k}" data-t="range"><span title="${label}">${label}</span><input type="range" min="${min}" max="${max}" step="${step}"><input class="num" data-min="${min}" data-max="${max}" data-step="${step}" title="Drag to change, click to type">${rst(k)}</div>`;
+const SEG = (label,k,opts) => `<div class="row wide" data-k="${k}" data-t="seg"><span>${label}</span><div class="seg">${opts.map(([v,t])=>`<button data-v="${v}">${t}</button>`).join('')}</div>${rst(k)}</div>`;
+const COL = (label,k) => `<div class="row wide" data-k="${k}" data-t="col"><span>${label}</span><div class="cols">${SW.map(c=>`<b data-c="${c}" style="background:${c}"></b>`).join('')}<input type="color"><input class="hex" maxlength="7"></div>${rst(k)}</div>`;
+const CHK = (label,k,txt) => `<div class="row wide" data-k="${k}" data-t="chk"><span>${label}</span><div><button class="tg"><i>✓</i>${txt}</button></div>${rst(k)}</div>`;
+const FONT = (k='font') => `<div class="row wide" data-k="${k}" data-t="sel"><span>Font</span><select class="sel2"><option>Nirmala UI</option><option>Noto Sans Devanagari</option><option>Mukta</option><option>Hind</option><option>Segoe UI</option><option>Georgia</option></select>${rst(k)}</div>`;
+const WEIGHT = () => SEG('Weight','weight',[['300','Light'],['400','Reg'],['700','Bold'],['900','Black']]);
+const STYLEBTN = () => `<div class="row wide"><span>Style</span><div class="cols"><button class="tg" data-k="italic" data-t="chk"><i>✓</i><em>Italic</em></button><button class="tg" data-k="underline" data-t="chk"><i>✓</i><u>Under</u></button></div><i></i></div>`;
+const ANCHOR = () => `<div class="row wide" data-k="anchor" data-t="anc"><span>Place</span><div style="display:flex;gap:10px;align-items:center;min-width:0"><div class="anc">${Array.from({length:9},(_,i)=>`<b data-a="${i}"></b>`).join('')}</div><span class="hint">or drag the text on the picture</span></div>${rst('anchor')}</div>`;
+const SEC = (title,body,{tog,right,closed}={}) => `<section class="sec${closed?' closed':''}" ${tog?`data-sec="${tog}"`:''}><h6>${ICON.chev}${title}<span class="r">${right?`<span>${right}</span>`:''}${tog?`<button class="tg" data-k="${tog}" data-t="chk"><i>✓</i>On</button>`:''}</span></h6><div class="b">${body}</div></section>`;
+const SCOPE = () => `<div class="scope" data-only="caption"><span>Apply to</span><div class="seg" style="flex:1"><button class="on">All 48</button><button>Selected 3</button><button>This caption</button></div></div>`;
+const STYLEPICK = () => `<div class="row wide"><span>Look</span><div style="display:flex;gap:6px;min-width:0"><select class="sel2" data-look>${Object.keys(LOOKS).map(n=>`<option>${n}</option>`).join('')}<option disabled>── My styles</option><option>Channel lower</option></select><button class="tg" title="Save these settings as your own style">Save</button></div><i></i></div>`;
+
+function refreshCtl(m,n){
+  const k=n.dataset.k, t=n.dataset.t, v=get(m.s,k), b=get(m.base,k);
+  const r=n.querySelector(`.rst[data-rst="${k}"]`); if (r) r.classList.toggle('on', JSON.stringify(v)!==JSON.stringify(b));
+  if (t==='range'){ const rg=n.querySelector('input[type=range]'), nb=n.querySelector('.num'); rg.value=v; if (document.activeElement!==nb) nb.value=+(+v).toFixed(2); }
+  else if (t==='seg') n.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on', String(v)===x.dataset.v));
+  else if (t==='col'){ n.querySelectorAll('b').forEach(x=>x.classList.toggle('on', x.dataset.c===v)); n.querySelector('input[type=color]').value=v; const h=n.querySelector('.hex'); if(document.activeElement!==h) h.value=v; }
+  else if (t==='chk'){ const tg=n.classList.contains('tg')?n:n.querySelector('.tg'); tg.classList.toggle('on', !!v); const sec=n.closest('section.sec'); if (sec && sec.dataset.sec===k) sec.classList.toggle('off', !v); }
+  else if (t==='sel') n.querySelector('select').value=v;
+  else if (t==='anc') n.querySelectorAll('.anc b').forEach(x=>x.classList.toggle('on', +x.dataset.a===v));
+}
+function bind(m){
+  const R=m.root;
+  const ch=(k,v)=>{ set(m.s,k,v); paint(m); };
+  R.addEventListener('input',e=>{
+    const n=e.target.closest('[data-k]'); if(!n) return; const k=n.dataset.k;
+    if (e.target.type==='range') ch(k,+e.target.value);
+    else if (e.target.classList.contains('num')){ const x=+e.target.value; if(Number.isFinite(x)) ch(k,Math.min(+e.target.dataset.max,Math.max(+e.target.dataset.min,x))); }
+    else if (e.target.type==='color') ch(k,e.target.value);
+    else if (e.target.classList.contains('hex')){ if(/^#[0-9a-f]{6}$/i.test(e.target.value)) ch(k,e.target.value.toLowerCase()); }
+    else if (e.target.tagName==='SELECT') ch(k,e.target.value);
+    else if (e.target.tagName==='TEXTAREA') ch(k,e.target.value);
+  });
+  R.addEventListener('change',e=>{ if(e.target.matches('[data-look]')){ const L=LOOKS[e.target.value]; if(!L) return; applyLook(m,L);} });
+  R.addEventListener('click',e=>{
+    const rb=e.target.closest('[data-rst]'); if(rb){ ch(rb.dataset.rst, deep(get(m.base,rb.dataset.rst))); return; }
+    const n=e.target.closest('[data-k]'); if(n){ const k=n.dataset.k,t=n.dataset.t;
+      if (t==='seg'&&e.target.dataset.v!==undefined){ const ov=get(m.s,k); ch(k, typeof ov==='number'? +e.target.dataset.v : e.target.dataset.v); return; }
+      if (t==='col'&&e.target.dataset.c){ ch(k,e.target.dataset.c); return; }
+      if (t==='chk'&&e.target.closest('.tg')){ ch(k,!get(m.s,k)); return; }
+      if (t==='anc'&&e.target.dataset.a!==undefined){ m.s.x=0; m.s.y=0; ch(k,+e.target.dataset.a); return; }
+    }
+    const h=e.target.closest('.sec>h6'); if(h && !e.target.closest('.tg,.rst')) h.parentElement.classList.toggle('closed');
+  });
+  // drag-number boxes
+  R.addEventListener('pointerdown',e=>{
+    const nb=e.target.closest('.num'); if(!nb||document.activeElement===nb) return;
+    e.preventDefault(); const n=nb.closest('[data-k]'), k=n.dataset.k, min=+nb.dataset.min,max=+nb.dataset.max,step=+nb.dataset.step;
+    const x0=e.clientX, v0=get(m.s,k); let moved=false; nb.setPointerCapture(e.pointerId);
+    const mv=ev=>{ const dx=ev.clientX-x0; if(!moved&&Math.abs(dx)<3) return; moved=true; let v=v0+dx*((max-min)/250)*(ev.shiftKey?.1:1); v=Math.min(max,Math.max(min,Math.round(v/step)*step)); ch(k,+v.toFixed(3)); };
+    const up=()=>{ nb.removeEventListener('pointermove',mv); nb.removeEventListener('pointerup',up); if(!moved){ nb.focus(); nb.select(); } };
+    nb.addEventListener('pointermove',mv); nb.addEventListener('pointerup',up);
+  });
+  R.addEventListener('keydown',e=>{ if(e.target.classList.contains('num')){ if(e.key==='Enter'||e.key==='Escape') e.target.blur();
+    if(e.key==='ArrowUp'||e.key==='ArrowDown'){ e.preventDefault(); const n=e.target.closest('[data-k]'),k=n.dataset.k,st=+e.target.dataset.step; ch(k,Math.min(+e.target.dataset.max,Math.max(+e.target.dataset.min,+(get(m.s,k)+(e.key==='ArrowUp'?st:-st)*(e.shiftKey?10:1)).toFixed(3)))); e.target.value=get(m.s,k);} } });
+  // drag text on picture
+  m.txt.addEventListener('pointerdown',e=>{ e.preventDefault(); const r=m.pic.getBoundingClientRect(); const x0=e.clientX,y0=e.clientY,sx=m.s.x,sy=m.s.y; m.txt.setPointerCapture(e.pointerId);
+    const mv=ev=>{ m.s.x=+(sx+(ev.clientX-x0)/r.width*100).toFixed(1); m.s.y=+(sy-(ev.clientY-y0)/r.height*100).toFixed(1); paint(m); };
+    const up=()=>{ m.txt.removeEventListener('pointermove',mv); m.txt.removeEventListener('pointerup',up); };
+    m.txt.addEventListener('pointermove',mv); m.txt.addEventListener('pointerup',up); });
+  // resize grip
+  const g=R.querySelector('.grip'), ins=R.querySelector('.insp'), wv=R.querySelector('.wv');
+  const setW=w=>{ w=Math.max(300,Math.min(560,Math.round(w))); ins.style.width=w+'px'; wv.textContent=`Inspector ${w}px`; paint(m); };
+  g.addEventListener('pointerdown',e=>{ e.preventDefault(); g.setPointerCapture(e.pointerId); g.classList.add('on'); const x0=e.clientX,w0=ins.offsetWidth;
+    const mv=ev=>setW(w0-(ev.clientX-x0)); const up=()=>{ g.classList.remove('on'); g.removeEventListener('pointermove',mv); g.removeEventListener('pointerup',up); };
+    g.addEventListener('pointermove',mv); g.addEventListener('pointerup',up); });
+  g.addEventListener('dblclick',()=>setW(340));
+  // tabs
+  R.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{ R.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b)); R.querySelectorAll('[data-pane]').forEach(p=>p.style.display=p.dataset.pane===b.dataset.tab?'':'none'); }));
+  // sub tabs / shading list
+  R.querySelectorAll('[data-subt]').forEach(b=>b.addEventListener('click',()=>{ const grp=b.parentElement; grp.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); R.querySelectorAll(`[data-subp^="${grp.dataset.grp}:"]`).forEach(p=>p.style.display=p.dataset.subp===`${grp.dataset.grp}:${b.dataset.subt}`?'':'none'); }));
+  R.querySelectorAll('.shl .it').forEach(it=>it.addEventListener('click',e=>{
+    if (e.target.closest('.eye')){ const k=it.dataset.on; if(k==='fill') return; set(m.s,k+'.on',!get(m.s,k+'.on')); paint(m); syncShl(m); return; }
+    R.querySelectorAll('.shl .it').forEach(x=>x.classList.toggle('on',x===it)); R.querySelectorAll('[data-shp]').forEach(p=>p.style.display=p.dataset.shp===it.dataset.on?'':'none'); }));
+  // mode Text / Caption
+  R.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{ m.mode=b.dataset.mode; R.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('on',x===b)); mode(m); }));
+  // look cards (C)
+  R.querySelectorAll('.lk[data-lk]').forEach(c=>c.addEventListener('click',()=>{ R.querySelectorAll('.lk').forEach(x=>x.classList.toggle('on',x===c)); applyLook(m,LOOKS[c.dataset.lk]); }));
+  R.querySelectorAll('[data-more]').forEach(b=>b.addEventListener('click',()=>{ const p=b.nextElementSibling; const open=p.style.display==='none'; p.style.display=open?'':'none'; b.textContent=(open?'▾ ':'▸ ')+b.dataset.more; }));
+}
+function applyLook(m,L){ const keep={words:m.s.words,anchor:m.s.anchor,x:m.s.x,y:m.s.y,size:m.base.size,lines:m.base.lines,maxW:m.s.maxW,safe:m.s.safe};
+  m.base=Object.assign(BASE(),deep(L),{anchor:keep.anchor,size:keep.size,lines:keep.lines}); m.s=Object.assign(deep(m.base),keep); paint(m); }
+function syncShl(m){ m.root.querySelectorAll('.shl .it').forEach(it=>{ const k=it.dataset.on; const on=k==='fill'?true:get(m.s,k+'.on'); it.querySelector('.eye').classList.toggle('on',on); it.style.opacity=on?1:.55;
+  const sw=it.querySelector('.sw'); sw.style.background = k==='fill'? (m.s.grad.on?`linear-gradient(90deg,${m.s.fill},${m.s.grad.c2})`:m.s.fill) : k==='box'? m.s.box.color : get(m.s,k+'.color'); }); }
+function mode(m){
+  const cap=m.mode==='caption';
+  m.root.querySelectorAll('[data-only]').forEach(n=>n.style.display=(n.dataset.only==='caption')===cap?'':'none');
+  m.root.querySelector('.ihead .ic').innerHTML=cap?ICON.cap:ICON.text;
+  m.root.querySelector('.ihead .ic').style.color=cap?'#fcd34d':'#f0abfc';
+  m.root.querySelector('.ihead .t').textContent=cap?'Caption':'Text';
+  m.root.querySelector('.ihead .s').textContent=cap?'12 of 48 · style':'Your title';
+  m.s.anchor = cap?7:4; m.base.anchor=m.s.anchor; m.s.size = cap?5.2:7; m.base.size=m.s.size;
+  m.s.lines = cap?'2':'keep'; m.base.lines=m.s.lines;
+  paint(m);
+}
+
+/* ---------------- the three layouts ---------------- */
+const TXT_PANE = () => `
+  <div class="row wide" data-k="words" data-t="txt" style="grid-template-columns:1fr"><textarea class="words" rows="2">ध्यान से सुनिए, यह बात\nबहुत ज़रूरी है</textarea></div>`;
+const FONT_BODY = () => FONT()+WEIGHT()+STYLEBTN()+SEG('Case','kase',[['as','As typed'],['upper','AA'],['lower','aa'],['title','Aa']])+SEG('Align','align',[['left','Left'],['center','Centre'],['right','Right']]);
+const SPACE_BODY = () => SL('Size','size',2,20,0.1)+SL('Letter space','tracking',-10,40,1)+SL('Line height','lineH',0.7,2,0.05)+SL('Word space','wordSp',-20,80,1);
+const LINES_BODY = () => SEG('Lines','lines',[['keep','Keep'],['1','1'],['2','2 even'],['auto','Auto']])+SL('Max width','maxW',30,100,1);
+const FILL_BODY = () => COL('Colour','fill')+SL('Opacity','opacity',0,100,1)+CHK('Gradient','grad.on','To a 2nd colour')+COL('To colour','grad.c2')+SL('Angle','grad.angle',0,360,5);
+const STROKE_BODY = () => SL('Width','stroke.w',1,20,0.5)+COL('Colour','stroke.color')+CHK('Outside only','stroke.outside','Letters keep weight')+SL('Opacity','stroke.op',0,100,1)+SL('Softness','stroke.soft',0,100,1)+CHK('Second line','stroke.second','Around the first')+SL('Width 2','stroke.w2',1,20,0.5)+COL('Colour 2','stroke.c2');
+const SHADOW_BODY = () => SL('Blur','shadow.blur',0,40,0.5)+SL('Distance','shadow.dist',0,30,0.5)+SL('Angle','shadow.angle',0,360,5)+SL('Opacity','shadow.op',0,100,1)+COL('Colour','shadow.color');
+const GLOW_BODY = () => SL('Size','glow.blur',2,60,1)+SL('Strength','glow.op',0,100,1)+COL('Colour','glow.color');
+const BOX_BODY = () => COL('Colour','box.color')+SL('Opacity','box.op',0,100,1)+SL('Corners','box.round',0,40,1)+SL('Side room','box.padX',0,80,1)+SL('Height','box.padY',0,60,1)+SEG('Covers','box.cover',[['line','Each line'],['block','Whole text']])+SL('Border','box.border',0,8,1)+COL('Border colour','box.bc');
+const PLACE_BODY = () => ANCHOR()+SL('Offset X','x',-45,45,0.5)+SL('Offset Y','y',-45,45,0.5)+SL('Rotation','rot',-45,45,0.5);
+const SAFE_BODY = () => SEG('Show','safe',[['off','Off'],['reels','Reels'],['shorts','Shorts'],['tiktok','TikTok']]);
+const PERSON = () => `<div data-only="text">${SEC('Behind person', `<div class="row wide"><span>Layer</span><div class="seg"><button>T1 in front</button><button class="on">T2 behind</button></div><i></i></div><div class="row"><span>Edge</span><input type="range" value="60"><input class="num" value="0.6" readonly><i></i></div><div class="row"><span>Grow</span><input type="range" value="80"><input class="num" value="+100%" readonly><i></i></div>`,{closed:true,right:'as now'})}</div>`;
+
+const LAYOUT = {
+A:{ title:'Mock A: এক পাতায় ভাঁজ করা অংশ (MotionCaption-এর মতো)',
+    desc:'Text tab-এ নিচে নিচে সব অংশ থাকে। প্রতিটা অংশ ভাঁজ করা যায়, পাশে On switch আর ↺। tab-এর সংখ্যা আর গঠন এখনকার মতোই (Text · Position · Animation · Time); অংশগুলো শুধু বেশি সাজানো আর বিস্তারিত। খুঁজতে কিছুটা scroll করতে হয়, কিন্তু সব এক জায়গায় পাওয়া যায়।',
+    tabs:[['text','Text','text'],['pos','Position','pos'],['anim','Animation','anim'],['time','Time','time']],
+    panes:()=>`
+    <div data-pane="text" style="display:contents">${SCOPE()}${STYLEPICK()}<div data-only="text">${TXT_PANE()}</div>
+      ${SEC('Font',FONT_BODY())}${SEC('Size and spacing',SPACE_BODY())}${SEC('Line breaks',LINES_BODY(),{right:'',closed:false})}
+      ${SEC('Fill',FILL_BODY())}${SEC('Stroke',STROKE_BODY(),{tog:'stroke.on'})}${SEC('Shadow',SHADOW_BODY(),{tog:'shadow.on'})}
+      ${SEC('Glow',GLOW_BODY(),{tog:'glow.on'})}${SEC('Box behind text',BOX_BODY(),{tog:'box.on'})}</div>
+    <div data-pane="pos" style="display:none">${SEC('Place on screen',PLACE_BODY())}${SEC('Safe area',SAFE_BODY(),{right:'viewer only'})}${PERSON()}</div>
+    <div data-pane="anim" style="display:none"><p class="hint">Animation tab এখনকার মতোই থাকবে।</p></div>
+    <div data-pane="time" style="display:none"><p class="hint">Time tab এখনকার মতোই থাকবে।</p></div>`},
+B:{ title:'Mock B: DaVinci Text+-এর মতো Shading তালিকা',
+    desc:'Style আলাদা tab। উপরে একটা ছোট তালিকা থাকে: 1 Fill, 2 Stroke, 3 Shadow, 4 Glow, 5 Box। প্রতিটার পাশে চোখের icon (on/off) আর রঙের ছোট নমুনা। যেটা বাছবেন শুধু তার settings নিচে দেখায়, তাই panel ছোট থাকে আর scroll কম লাগে। Text tab-এ লেখা, font, spacing আর line breaks থাকে, পাশে ছোট sub-tab।',
+    tabs:[['text','Text','text'],['style','Style','style'],['pos','Position','pos'],['anim','Animation','anim'],['time','Time','time']],
+    panes:()=>`
+    <div data-pane="text" style="display:contents">${SCOPE()}<div data-only="text">${TXT_PANE()}</div>
+      <div class="subt" data-grp="tb"><button class="on" data-subt="font">Font</button><button data-subt="space">Spacing</button><button data-subt="lines">Line breaks</button></div>
+      <div data-subp="tb:font" style="display:flex;flex-direction:column;gap:5px">${FONT_BODY()}</div>
+      <div data-subp="tb:space" style="display:none;flex-direction:column;gap:5px">${SPACE_BODY()}</div>
+      <div data-subp="tb:lines" style="display:none;flex-direction:column;gap:5px">${LINES_BODY()}</div></div>
+    <div data-pane="style" style="display:none">
+      <div style="display:flex;flex-direction:column;gap:8px">${STYLEPICK()}
+      <div class="shl">
+        <div class="it on" data-on="fill"><span class="n">1</span><span class="sw"></span><span class="nm">Fill</span><span class="eye on" title="Always on">${ICON.eye}</span></div>
+        <div class="it" data-on="stroke"><span class="n">2</span><span class="sw"></span><span class="nm">Stroke</span><span class="eye" title="Show / hide">${ICON.eye}</span></div>
+        <div class="it" data-on="shadow"><span class="n">3</span><span class="sw"></span><span class="nm">Shadow</span><span class="eye" title="Show / hide">${ICON.eye}</span></div>
+        <div class="it" data-on="glow"><span class="n">4</span><span class="sw"></span><span class="nm">Glow</span><span class="eye" title="Show / hide">${ICON.eye}</span></div>
+        <div class="it" data-on="box"><span class="n">5</span><span class="sw"></span><span class="nm">Box behind text</span><span class="eye" title="Show / hide">${ICON.eye}</span></div>
+      </div>
+      <div data-shp="fill" style="display:flex;flex-direction:column;gap:5px"><div class="lbl">Fill</div>${FILL_BODY()}</div>
+      <div data-shp="stroke" style="display:none;flex-direction:column;gap:5px"><div class="lbl">Stroke</div>${STROKE_BODY()}</div>
+      <div data-shp="shadow" style="display:none;flex-direction:column;gap:5px"><div class="lbl">Shadow</div>${SHADOW_BODY()}</div>
+      <div data-shp="glow" style="display:none;flex-direction:column;gap:5px"><div class="lbl">Glow</div>${GLOW_BODY()}</div>
+      <div data-shp="box" style="display:none;flex-direction:column;gap:5px"><div class="lbl">Box behind text</div>${BOX_BODY()}</div>
+      </div></div>
+    <div data-pane="pos" style="display:none">${SEC('Place on screen',PLACE_BODY())}${SEC('Safe area',SAFE_BODY(),{right:'viewer only'})}${PERSON()}</div>
+    <div data-pane="anim" style="display:none"><p class="hint">Animation tab এখনকার মতোই থাকবে।</p></div>
+    <div data-pane="time" style="display:none"><p class="hint">Time tab এখনকার মতোই থাকবে।</p></div>`},
+C:{ title:'Mock C: উপরে look card, নিচে Fine-tune',
+    desc:'Text tab খুললে প্রথমে look-এর ছবি দেখা যায় (Plain, Box, Clean, Yellow, Neon, Cinema, News, Reel, Gold, আর নিজের save করা style)। এক click-এ বসে যায়। নিচে "Fine-tune"-এ সবচেয়ে বেশি লাগে এমন কয়েকটা জিনিস (size, line height, letter space, রং, stroke, shadow)। বাকি সব "More" খুললে পাওয়া যায়। Panel চওড়া করলে Fine-tune দুই কলামে চলে যায়।',
+    tabs:[['text','Text','text'],['pos','Position','pos'],['anim','Animation','anim'],['time','Time','time']],
+    panes:()=>`
+    <div data-pane="text" style="display:contents">${SCOPE()}<div data-only="text">${TXT_PANE()}</div>
+      <div class="looks">${Object.keys(LOOKS).map((n,i)=>`<button class="lk${i===0?' on':''}" data-lk="${n}"><small>${n}</small>${lookFace(n)}</button>`).join('')}<button class="lk add" title="Save these settings as your own style">+ Save</button></div>
+      <div class="lbl">Fine-tune</div>
+      <div class="grid2">
+        ${cell('Size','size',2,20,0.1)}${cell('Line height','lineH',0.7,2,0.05)}${cell('Letter space','tracking',-10,40,1)}${cell('Stroke','stroke.w',1,20,0.5)}${cell('Shadow blur','shadow.blur',0,40,0.5)}${cell('Max width','maxW',30,100,1)}
+      </div>
+      ${COL('Colour','fill')}${SEG('Weight','weight',[['300','Light'],['400','Reg'],['700','Bold'],['900','Black']])}
+      <button class="more" data-more="More: font, fill, stroke, shadow, glow, box, line breaks">▸ More: font, fill, stroke, shadow, glow, box, line breaks</button>
+      <div style="display:none;flex-direction:column;gap:10px">
+        ${SEC('Font',FONT_BODY())}${SEC('Line breaks',LINES_BODY())}${SEC('Fill',FILL_BODY())}${SEC('Stroke',STROKE_BODY(),{tog:'stroke.on'})}${SEC('Shadow',SHADOW_BODY(),{tog:'shadow.on'})}${SEC('Glow',GLOW_BODY(),{tog:'glow.on'})}${SEC('Box behind text',BOX_BODY(),{tog:'box.on'})}
+      </div></div>
+    <div data-pane="pos" style="display:none">${SEC('Place on screen',PLACE_BODY())}${SEC('Safe area',SAFE_BODY(),{right:'viewer only'})}${PERSON()}</div>
+    <div data-pane="anim" style="display:none"><p class="hint">Animation tab এখনকার মতোই থাকবে।</p></div>
+    <div data-pane="time" style="display:none"><p class="hint">Time tab এখনকার মতোই থাকবে।</p></div>`},
+};
+function cell(label,k,min,max,step){ return `<div class="cell" data-k="${k}" data-t="range"><div class="h">${label}<input class="num" data-min="${min}" data-max="${max}" data-step="${step}">${rst(k)}</div><input type="range" min="${min}" max="${max}" step="${step}"></div>`; }
+function lookFace(n){ const L=Object.assign(BASE(),deep(LOOKS[n]));
+  let st=`color:${L.grad.on?'transparent':L.fill};font-weight:${L.weight};`;
+  if (L.grad.on) st+=`background:linear-gradient(90deg,${L.fill},${L.grad.c2});-webkit-background-clip:text;`;
+  if (L.stroke.on) st+=`-webkit-text-stroke:${L.stroke.w/2.5}px ${L.stroke.color};paint-order:stroke fill;`;
+  if (L.glow.on) st+=`text-shadow:0 0 8px ${L.glow.color},0 0 4px ${L.glow.color};`; else if (L.shadow.on) st+=`text-shadow:1px 2px 3px rgba(0,0,0,.7);`;
+  if (L.box.on) st+=`background:${hexA(L.box.color,L.box.op/100)};padding:0 6px;border-radius:${L.box.round/2}px;`;
+  if (L.tracking) st+=`letter-spacing:.08em;`;
+  return `<span style="${st}">${L.kase==='upper'?'AB':'ध्यान'}</span>`; }
+
+const host=document.getElementById('mocks');
+const all=[];
+for (const id of ['A','B','C']){
+  const L=LAYOUT[id];
+  const div=document.createElement('div'); div.className='mock';
+  div.innerHTML=`
+   <div class="mhead"><h2>${L.title}</h2><div class="pick">Picked on the timeline:<div class="seg"><button class="on" data-mode="text">Text</button><button data-mode="caption">Caption</button></div></div></div>
+   <p class="note" style="margin:0 0 10px;max-width:980px">${L.desc}</p>
+   <div class="frame">
+     <div class="stage">
+       <div class="pic"><div class="person"></div>
+         <div class="safe"><i style="right:2%;top:40%;width:13%;height:42%"></i><i style="left:3%;right:20%;bottom:3%;height:12%"></i></div>
+         <div class="txt" title="Drag to move"><span class="inner"></span><span class="sel"></span></div></div>
+       <div class="bar"><span class="wv">Inspector 340px</span><span>· Inspector-এর বাঁ কিনারার হাতল টেনে দেখুন (double-click করলে ৩৪০px)</span></div>
+     </div>
+     <aside class="insp" style="width:340px">
+       <div class="grip" title="Drag to make the Inspector wider or narrower · double-click: 340 px"></div>
+       <div class="ihead"><span class="ic" style="width:16px;height:16px;color:#f0abfc"></span><span class="t">Text</span><span class="s">Your title</span><span class="x">${ICON.x}</span></div>
+       <div class="tabs">${L.tabs.map(([k,t,ic],i)=>`<button data-tab="${k}" class="${i?'':'on'}">${ICON[ic]}${t}</button>`).join('')}</div>
+       <div class="ibody">${L.panes()}</div>
+     </aside>
+   </div>`;
+  host.appendChild(div);
+  const m={root:div, s:BASE(), base:BASE(), mode:'text', pic:div.querySelector('.pic'), txt:div.querySelector('.txt'), inner:div.querySelector('.inner'), safe:div.querySelector('.safe')};
+  div.querySelector('.ihead .ic').innerHTML=ICON.text;
+  div.querySelectorAll('[data-pane]').forEach(p=>{ if(p.style.display!=='none'){p.style.display='flex';} p.style.flexDirection='column'; p.style.gap='10px'; });
+  div.querySelectorAll('[data-pane]').forEach((p,i)=>{ if(i>0) p.style.display='none'; });
+  bind(m); mode(m); syncShl(m);
+  const ta=div.querySelector('textarea'); if(ta) ta.value=m.s.words;
+  all.push(m);
+}
+// tabs need flex display when shown
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{ const R=b.closest('.mock'); R.querySelectorAll('[data-pane]').forEach(p=>{ if(p.style.display!=='none') p.style.display='flex'; }); }));
+document.querySelectorAll('.shl .it').forEach(it=>it.addEventListener('click',()=>{ const R=it.closest('.mock'); R.querySelectorAll('[data-shp]').forEach(p=>{ if(p.style.display!=='none') p.style.display='flex'; }); }));
+document.querySelectorAll('[data-subt]').forEach(b=>b.addEventListener('click',()=>{ const R=b.closest('.mock'); R.querySelectorAll('[data-subp]').forEach(p=>{ if(p.style.display!=='none') p.style.display='flex'; }); }));
+document.querySelectorAll('[data-more]').forEach(b=>b.addEventListener('click',()=>{ const p=b.nextElementSibling; if(p.style.display!=='none') p.style.display='flex'; }));
+window.addEventListener('resize',()=>all.forEach(paint));
+// keep shading swatches fresh
+setInterval(()=>all.forEach(syncShl),400);
+</script>
+</body>
+</html>

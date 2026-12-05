@@ -1,4 +1,4 @@
-import { captionAnimAt, captionFrameKey, captionMotion, needsSaying, type CaptionAnim, type CaptionCue, type CaptionStyle } from './captionStyle.ts';
+import { captionAnimAt, captionFrameKey, captionMotion, needsSaying, type CaptionAnim, type CaptionCue, type CaptionLookPatch, type CaptionStyle } from './captionStyle.ts';
 import { graphemeCount, MOTION_STEP_MS, movingSpans, playFor, WORD_FX_SPAN, type Played } from './motion/play.ts';
 import { LOOP_PERIOD, textFrameKey, textMotion, type TextItem } from './textOverlay.ts';
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord, type VideoTrim } from './videoEdit.ts';
@@ -25,6 +25,8 @@ export interface CaptionFrame {
   outShare: number;
   /** Its MotionCaption animation and words' own looks, at this picture's moment; absent when it has none. */
   anim?: CaptionAnim;
+  /** Its own look over the style for all; absent when it has none. */
+  look?: CaptionLookPatch;
 }
 
 /** One picture of what is drawn over the video: the caption on screen (or none), each text on screen at its motion, and the moment the person is cut from (null when no text is behind them). */
@@ -161,6 +163,7 @@ export const overlayRun = (
         inShare: still ? 1 : quantize(motion.inShare),
         outShare: still ? 0 : quantize(motion.outShare),
         ...(anim.play || anim.words ? { anim } : {}),
+        ...(cue.look ? { look: cue.look } : {}),
       };
     }
     const onScreen = shown
