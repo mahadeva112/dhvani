@@ -117,7 +117,7 @@ const capture = (el: HTMLElement, pointerId: number) => {
 type Zone = 'move' | 'copy' | 'slip' | 'trimL' | 'trimR' | 'stretchL' | 'stretchR' | 'rollL' | 'rollR' | 'fadeIn' | 'fadeOut' | 'gain';
 
 const ZONE_CURSOR: Record<Zone, string> = {
-  move: 'grab',
+  move: 'default',
   copy: 'copy',
   slip: 'ew-resize',
   trimL: TRIM_START_CURSOR,
@@ -133,7 +133,7 @@ const ZONE_CURSOR: Record<Zone, string> = {
 
 /** What a drag does where the pointer is, then the keys that change it. */
 const ZONE_HINT: Record<Zone, { text: string; keys: [string, string][] }> = {
-  move: { text: 'Drag to move', keys: [['Shift', 'push the lines after'], ['Alt', 'copy'], ['Alt + Shift', 'slip'], ['hold S', 'see the cut, let go to cut'], ['Del', 'take out']] },
+  move: { text: 'Drag to move', keys: [['Shift', 'push the lines after'], ['Alt', 'copy'], ['Alt + Shift', 'slip'], ['Ctrl + click', 'pick several'], ['hold S', 'see the cut, let go to cut'], ['Del', 'take out']] },
   copy: { text: 'Drag to copy: the line stays, a copy goes where you drop it', keys: [['Alt + Shift', 'slip instead'], ['Esc', 'put back']] },
   slip: { text: 'Drag to slip the sound inside: the clip stays where it is', keys: [['Esc', 'put back']] },
   trimL: { text: 'Drag to trim the start', keys: [['Alt', 'stretch to fit instead'], ['Esc', 'put back']] },
@@ -146,7 +146,9 @@ const ZONE_HINT: Record<Zone, { text: string; keys: [string, string][] }> = {
   fadeOut: { text: 'Drag the knob: fade out', keys: [['Shift', 'both ends the same'], ['double-click', 'no fade']] },
   gain: { text: "Drag up or down: this line's volume", keys: [['double-click', '0 dB']] },
 };
-const IDLE_HINT = 'Point at a dub line: the middle moves it, an edge trims it, a top corner fades it, the top edge sets its volume';
+const IDLE_HINT = 'Point at a dub line: the middle moves it, an edge trims it, a top corner fades it, the top edge sets its volume · drag across empty lane to pick several';
+/** With several clips picked. */
+const GROUP_KEYS: [string, string][] = [['Alt + drag', 'copy them'], ['Ctrl + D', 'duplicate'], ['Ctrl + C  Ctrl + V', 'copy, paste at the playhead'], ['Del', 'take out'], ['Ctrl + click', 'add or drop one'], ['Esc', 'let go']];
 const BLADE_HINT: { text: string; keys: [string, string][] } = { text: 'Blade: click a dub line to cut it where the red line is', keys: [['B', 'blade off']] };
 
 /** Where Simple's timeline is being dragged: the action for the history ({n} is the line's number), and what to show meanwhile. */
@@ -480,6 +482,20 @@ export const SimpleTimeline: React.FC<{
   /** What a drag does where the pointer is now (the hint line). */
   const [hint, setHint] = useState<Zone | null>(null);
   const pickedCues = useMemo(() => new Set(dubs.find((d) => d.key === pickedKey)?.cueIds ?? (pickedCueId ? [pickedCueId] : [])), [dubs, pickedKey, pickedCueId]);
+  /**
+   * Clips picked together, as in Edit timing: Ctrl + click adds or drops one,
+   * a drag across empty lane picks what it crosses, Ctrl + A picks them all.
+   * Kept as part ids, so a cut or a join keeps them picked. A plain click
+   * picks the one clip.
+   */
+  const [group, setGroup] = useState<string[]>([]);
+  const groupSet = useMemo(() => new Set(group), [group]);
+  const inGroup = (clip: Clip) => clip.parts.some((p) => groupSet.has(p.id));
+  // Another line picked from outside the timeline (its card): the clips picked here are let go.
+  useEffect(() => {
+    setGroup((ids) => (ids.length && !dubs.some((d) => d.key === pickedKey && (d.parts ?? []).some((p) => ids.includes(p.id))) ? [] : ids));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedKey]);
 
   const rate = bank?.sampleRate ?? 0;
   const editable = Boolean(onEditLines && rate > 0);
@@ -635,6 +651,148 @@ export const SimpleTimeline: React.FC<{
     for (const d of dubs) for (const part of partsOfDub(d) ?? []) if (!skip.has(part.id)) out.push({ part, speaker: d.speaker, key: d.key });
     return out;
   };
+  // ---- Several clips picked ----
+
+  /** A clip whose parts can be edited here. */
+  const editableClip = (clip: Clip) => editable && clip.parts.length > 0 && Boolean(clip.dub.parts);
+  const allClips = () => dubs.flatMap((d) => clipsOf(d)).filter(editableClip);
+  /** The clips picked together (a plain click: the one). */
+  const groupClips = () => (group.length ? allClips().filter(inGroup) : []);
+  /** Two or more clips picked: a drag on one moves them all, and the keys act on them all. */
+  const groupCount = groupClips().length;
+  const several = groupCount > 1;
+  /** What Ctrl + C, Ctrl + D and Delete act on: the clips picked, else the picked line's. */
+  const pickedClips = () => {
+    const picked = groupClips();
+    if (picked.length) return picked;
+    const d = dubs.find((x) => x.key === pickedKey);
+    return d ? clipsOf(d).filter(editableClip) : [];
+  };
+  /** The lines' parts as they are now, by line. */
+  const committedParts = (): Record<string, SyncEditPart[]> => Object.fromEntries(dubs.filter((x) => x.parts).map((x) => [x.key, x.parts!]));
+  const clipsLabel = (n: number) => (n === 1 ? '1 clip' : `${n} clips`);
+  /** Sends changed lines as one step of the history. */
+  const commitLines = (changes: Record<string, SyncEditPart[]>, action: string, key: string) => {
+    const base = committedParts();
+    const changed = Object.fromEntries(Object.entries(changes).filter(([k, parts]) => !base[k] || partsChanged(base[k], parts)));
+    if (Object.keys(changed).length > 0) onEditLines?.(changed, action, key);
+  };
+  /** Copies of `clips`, `delta` seconds on, each in its own line; the copies are picked. */
+  const placeCopies = (clips: Clip[], delta: number, action: string) => {
+    if (!clips.length) return;
+    const base = committedParts();
+    const changes: Record<string, SyncEditPart[]> = {};
+    const made: string[] = [];
+    for (const clip of clips) {
+      const key = clip.dub.key;
+      const copies = copiesOf(key, clip.parts, delta);
+      made.push(...copies.map((p) => p.id));
+      changes[key] = [...(changes[key] ?? base[key]), ...copies];
+    }
+    commitLines(changes, action, clips[0].dub.key);
+    setGroup(made);
+  };
+  /** Ctrl + C: the picked clips, kept here for Ctrl + V. */
+  const clipboard = useRef<{ key: string; parts: SyncEditPart[] }[] | null>(null);
+  const copyPicked = () => {
+    const clips = pickedClips();
+    if (!clips.length) return false;
+    clipboard.current = clips.map((c) => ({ key: c.dub.key, parts: c.parts }));
+    return true;
+  };
+  /** Ctrl + V: copies of what Ctrl + C kept, their first one at the playhead, each on its own line's lane. */
+  const pasteAtPlayhead = () => {
+    const kept = (clipboard.current ?? []).filter((c) => dubs.some((d) => d.key === c.key && d.parts));
+    if (!kept.length) return;
+    const from = Math.min(...kept.flatMap((c) => c.parts.map((p) => p.start)));
+    const now = getLiveTime?.() ?? currentTime;
+    const clips = kept.map((c) => ({ dub: dubs.find((d) => d.key === c.key)!, id: c.parts[0].id, parts: c.parts, start: 0, end: 0, copy: true }));
+    placeCopies(clips, now - from, `Paste ${clipsLabel(kept.length)}`);
+  };
+  /** Ctrl + D: copies of the picked clips right after them. */
+  const duplicatePicked = () => {
+    const clips = pickedClips();
+    if (!clips.length) return;
+    const start = Math.min(...clips.map((c) => c.start));
+    const end = Math.max(...clips.map((c) => c.end));
+    placeCopies(clips, end - start, `Duplicate ${clipsLabel(clips.length)}`);
+  };
+  /** Delete on several clips (or on a copy): copies go, lines of their own are taken out (Undo or Put back brings them back). */
+  const removePicked = () => {
+    const clips = groupClips();
+    if (!clips.length) return false;
+    const base = committedParts();
+    const changes: Record<string, SyncEditPart[]> = {};
+    for (const clip of clips) {
+      const key = clip.dub.key;
+      const ids = new Set(clip.parts.map((p) => p.id));
+      const parts = changes[key] ?? base[key];
+      changes[key] = clip.copy ? parts.filter((p) => !ids.has(p.id)) : parts.map((p) => (p.copy ? p : { ...p, muted: true }));
+    }
+    const copies = clips.filter((c) => c.copy).length;
+    const lines = new Set(clips.filter((c) => !c.copy).map((c) => c.dub.key)).size;
+    const said = [lines ? `take out ${lines === 1 ? '1 line' : `${lines} lines`}` : '', copies ? `remove ${copies === 1 ? '1 copy' : `${copies} copies`}` : ''].filter(Boolean).join(', ');
+    commitLines(changes, said.charAt(0).toUpperCase() + said.slice(1), clips[0].dub.key);
+    setGroup([]);
+    return true;
+  };
+
+  /** A drag across empty lane: the box it draws (px in the lanes), and what was picked before (with Ctrl). */
+  const [box, setBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  /** Set when a box was drawn, so the click that ends it does not seek. */
+  const boxDrawn = useRef(false);
+  const startBox = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || !editable || blade) return;
+    const lanes = zoom.lanesRef.current;
+    if (!lanes) return;
+    const target = e.currentTarget;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const keep = e.ctrlKey || e.metaKey ? group : [];
+    const clips = allClips();
+    let drawn = false;
+    boxDrawn.current = false;
+    capture(target, e.pointerId);
+    const onMove = (ev: PointerEvent) => {
+      if (!drawn && Math.abs(ev.clientX - x0) < 4 && Math.abs(ev.clientY - y0) < 4) return;
+      drawn = true;
+      const r = lanes.getBoundingClientRect();
+      const [xa, xb] = [Math.min(x0, ev.clientX), Math.max(x0, ev.clientX)];
+      const [ya, yb] = [Math.min(y0, ev.clientY), Math.max(y0, ev.clientY)];
+      setBox({ left: xa - r.left, top: ya - r.top, width: xb - xa, height: yb - ya });
+      const from = timeAt(xa);
+      const to = timeAt(xb);
+      // The speakers whose dub lanes the box crosses.
+      const crossed = new Set<string>();
+      lanes.querySelectorAll<HTMLElement>('[data-dub-lane]').forEach((el) => {
+        const b = el.getBoundingClientRect();
+        if (b.bottom > ya && b.top < yb) crossed.add(el.dataset.dubLane!);
+      });
+      const touched = clips.filter((c) => crossed.has(c.dub.speaker) && c.start < to && c.end > from).flatMap((c) => c.parts.map((p) => p.id));
+      setGroup([...new Set([...keep, ...touched])]);
+    };
+    const onUp = () => {
+      target.removeEventListener('pointermove', onMove);
+      target.removeEventListener('pointerup', onUp);
+      target.removeEventListener('pointercancel', onUp);
+      setBox(null);
+      boxDrawn.current = drawn;
+      // A click on empty lane lets go of the clips picked (and seeks, as before).
+      if (!drawn && !keep.length) setGroup([]);
+    };
+    target.addEventListener('pointermove', onMove);
+    target.addEventListener('pointerup', onUp);
+    target.addEventListener('pointercancel', onUp);
+  };
+  /** A click on a lane: seeks, unless it ended a box. */
+  const laneClick = (e: React.MouseEvent) => {
+    if (boxDrawn.current) {
+      boxDrawn.current = false;
+      return;
+    }
+    seekAt(e);
+  };
+
   /** With Snap on: the target nearest `t` within SNAP_PX (the original's lines, other clips' edges, the playhead), else null. */
   const snapTarget = (t: number, others: { part: SyncEditPart }[]) => {
     if (!snap) return null;
@@ -668,6 +826,108 @@ export const SimpleTimeline: React.FC<{
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
+  /** Several picked clips dragged by one of them: all move by the same time (or, with Alt, copies of them all go there). */
+  const startGroupDrag = (e: React.PointerEvent<HTMLElement>, clip: Clip, zone: 'move' | 'copy') => {
+    const target = e.currentTarget;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const spp = secondsPerPx();
+    const base = committedParts();
+    const members = groupClips();
+    const memberIds = new Set(members.flatMap((c) => c.parts.map((p) => p.id)));
+    const byKey = new Map<string, Clip[]>();
+    for (const m of members) byKey.set(m.dub.key, [...(byKey.get(m.dub.key) ?? []), m]);
+    // Copies are made once, where the clips are, and then moved like them.
+    const copies = new Map<string, SyncEditPart[]>();
+    if (zone === 'copy') for (const [key, clips] of byKey) copies.set(key, copiesOf(key, clips.flatMap((c) => c.parts), 0));
+    const others = othersOf(zone === 'copy' ? new Set() : memberIds);
+    const groupStart = Math.min(...members.map((m) => m.start));
+    const groupEnd = Math.max(...members.map((m) => m.end));
+    // Each clip's room on its lane (clips not picked): the group stops where the first of them would run into a neighbour.
+    let lo = -groupStart;
+    let hi = Infinity;
+    for (const m of members) {
+      const lane = others.filter((o) => o.speaker === m.dub.speaker);
+      const prevEnd = Math.max(0, ...lane.filter((o) => o.part.start < m.start - 1e-6).map((o) => partEnd(o.part)));
+      const nextStart = Math.min(Infinity, ...lane.filter((o) => o.part.start >= m.start - 1e-6 && partEnd(o.part) > m.end - 1e-6).map((o) => o.part.start));
+      lo = Math.max(lo, Math.min(0, prevEnd - m.start));
+      hi = Math.min(hi, Math.max(0, nextStart - m.end));
+    }
+    const after = others.filter((o) => o.part.start >= groupEnd - 1e-6);
+    capture(target, e.pointerId);
+    let moved = false;
+    let result: { changes: Record<string, SyncEditPart[]>; action: string } | null = null;
+    const n = members.length;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - x0;
+      if (!moved && Math.abs(dx) < 3 && Math.abs(ev.clientY - y0) < 3) return;
+      if (!moved) zoom.setFollow(false);
+      moved = true;
+      const pushing = zone === 'move' && (ripple || ev.shiftKey);
+      let delta = dx * spp;
+      let snapAt: number | null = null;
+      const s = snapTarget(clip.start + delta, others);
+      const en = s === null ? snapTarget(clip.end + delta, others) : null;
+      if (s !== null) {
+        delta = s - clip.start;
+        snapAt = s;
+      } else if (en !== null) {
+        delta = en - clip.end;
+        snapAt = en;
+      }
+      delta = Math.min(snap && !pushing ? hi : Infinity, Math.max(snap ? lo : -groupStart, Math.max(-groupStart, delta)));
+      const changes: Record<string, SyncEditPart[]> = {};
+      for (const [key, clips] of byKey) {
+        if (zone === 'copy') changes[key] = [...base[key], ...copies.get(key)!.map((p) => ({ ...p, start: p.start + delta }))];
+        else changes[key] = shiftParts(base[key], new Set(clips.flatMap((c) => c.parts.map((p) => p.id))), delta);
+      }
+      if (pushing) {
+        const push = new Map<string, Set<string>>();
+        for (const o of after) push.set(o.key, (push.get(o.key) ?? new Set()).add(o.part.id));
+        for (const [key, set] of push) changes[key] = shiftParts(changes[key] ?? base[key], set, delta);
+      }
+      result = {
+        changes,
+        action: zone === 'copy' ? `Copy ${clipsLabel(n)}` : pushing ? `Move ${clipsLabel(n)} and the lines after` : `Move ${clipsLabel(n)}`,
+      };
+      setDraft(changes);
+      setDrag({
+        zone,
+        key: clip.dub.key,
+        label: `${zone === 'copy' ? 'Copy' : 'Move'} ${clipsLabel(n)} ${shiftLabel(delta)}${pushing ? ' · lines after follow' : ''}`,
+        snapAt,
+      });
+    };
+    const finish = (keep: boolean) => {
+      target.removeEventListener('pointermove', onMove);
+      target.removeEventListener('pointerup', onUp);
+      target.removeEventListener('pointercancel', onCancel);
+      dragEnd.current = null;
+      setDraft(null);
+      setDrag(null);
+      if (!moved) {
+        // A click on one of them picks that one.
+        if (keep) {
+          setGroup(clip.parts.map((p) => p.id));
+          zoom.setFollow(true);
+          onSeek(clip.start);
+          onPick(clip.dub.cueIds[0]);
+        }
+        return;
+      }
+      if (!keep || !result) return;
+      commitLines(result.changes, result.action, clip.dub.key);
+      if (zone === 'copy') setGroup([...copies.values()].flat().map((p) => p.id));
+    };
+    const onUp = () => finish(true);
+    const onCancel = () => finish(false);
+    dragEnd.current = () => finish(false);
+    target.addEventListener('pointermove', onMove);
+    target.addEventListener('pointerup', onUp);
+    target.addEventListener('pointercancel', onCancel);
+  };
+
   const startClipDrag = (e: React.PointerEvent<HTMLElement>, clip: Clip) => {
     if (e.button !== 0) return;
     e.stopPropagation();
@@ -688,8 +948,22 @@ export const SimpleTimeline: React.FC<{
       pick();
       return;
     }
+    const partIds = clip.parts.map((p) => p.id);
+    if (e.ctrlKey || e.metaKey) {
+      // Ctrl + click adds the clip to those picked, or drops it; nothing else moves (the picked line's clips start the group).
+      const start = group.length ? group : pickedClips().flatMap((c) => c.parts.map((p) => p.id));
+      setGroup(inGroup(clip) ? start.filter((id) => !partIds.includes(id)) : [...new Set([...start, ...partIds])]);
+      return;
+    }
     const target = e.currentTarget;
     const zone = zoneAt(clip, target.getBoundingClientRect(), e.clientX, e.clientY, e.altKey, e.shiftKey);
+    // One of several picked clips, held in its middle: they all move (Alt: they are all copied).
+    if (several && inGroup(clip) && (zone === 'move' || zone === 'copy')) {
+      startGroupDrag(e, clip, zone);
+      return;
+    }
+    // A plain click picks this one clip.
+    setGroup(partIds);
     const x0 = e.clientX;
     const y0 = e.clientY;
     const spp = secondsPerPx();
@@ -946,6 +1220,37 @@ export const SimpleTimeline: React.FC<{
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('keyup', onKey, true);
     };
+  });
+
+  // Ctrl + A picks every clip, Ctrl + C / Ctrl + V copy and paste them at the playhead, Ctrl + D duplicates them,
+  // Delete takes several out (or removes a copy), Esc lets them go: as in Edit timing. Not while typing or with a window open.
+  useEffect(() => {
+    if (!editable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable || (el.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes((el as HTMLInputElement).type)))) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const key = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && !e.shiftKey && key === 'a') {
+        setGroup(allClips().flatMap((c) => c.parts.map((p) => p.id)));
+      } else if (mod && !e.shiftKey && key === 'c') {
+        if (!copyPicked()) return;
+      } else if (mod && !e.shiftKey && key === 'v') {
+        if (!clipboard.current) return;
+        pasteAtPlayhead();
+      } else if (mod && !e.shiftKey && key === 'd') {
+        duplicatePicked();
+      } else if (!mod && (e.key === 'Delete' || e.key === 'Backspace') && (several || groupClips().some((c) => c.copy))) {
+        removePicked();
+      } else if (!mod && e.key === 'Escape' && several && !dragEnd.current && !sHeld.current) {
+        setGroup([]);
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   });
 
   /** Zooms so a line fills most of the view, centred. */
@@ -1291,7 +1596,7 @@ export const SimpleTimeline: React.FC<{
                 const quiet = silenced(sp.name);
                 return (
                   <React.Fragment key={sp.name}>
-                    <div className={`${lane} bg-slate-900/40`} style={{ height: origHeight }} onClick={seekAt}>
+                    <div className={`${lane} bg-slate-900/40`} style={{ height: origHeight }} onPointerDown={startBox} onClick={laneClick}>
                       <div ref={zoom.strip} className="absolute inset-0">
                         {cues
                           .filter((c) => c.speaker === sp.name && inView(c.start, c.end))
@@ -1301,6 +1606,7 @@ export const SimpleTimeline: React.FC<{
                               <button
                                 key={c.id}
                                 type="button"
+                                onPointerDown={(e) => e.stopPropagation()}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   zoom.setFollow(true);
@@ -1333,7 +1639,7 @@ export const SimpleTimeline: React.FC<{
                       </div>
                     </div>
 
-                    <div className={lane} style={{ height: dubHeight }} onClick={seekAt}>
+                    <div className={lane} style={{ height: dubHeight }} data-dub-lane={sp.name} onPointerDown={startBox} onClick={laneClick}>
                       <div ref={zoom.strip} className="absolute inset-0">
                         {dubs
                           .filter((d) => d.speaker === sp.name)
@@ -1344,13 +1650,15 @@ export const SimpleTimeline: React.FC<{
                               .filter((clip) => inView(clip.start, clip.end) || drag?.key === d.key)
                               .map((clip) => {
                                 const on = d.key === pickedKey;
+                                // Several picked: they are lit, not the picked line.
+                                const lit = several ? inGroup(clip) : on;
                                 const colour = d.long && !clip.copy ? '#f59e0b' : sp.color;
                                 const lastOwn = own[own.length - 1];
                                 const over = d.long && lastOwn?.id === clip.id ? Math.max(0, clip.end - d.roomEnd) : 0;
                                 const fill = d.stale
                                   ? `repeating-linear-gradient(135deg, rgba(56,189,248,.35) 0 4px, ${tint(colour, 0.16)} 4px 8px)`
-                                  : tint(colour, on ? 0.3 : 0.18);
-                                const edge = on ? 'inset 0 0 0 1.5px #fff' : `inset 0 0 0 1px ${tint(d.stale ? '#38bdf8' : colour, 0.8)}`;
+                                  : tint(colour, lit ? 0.3 : 0.18);
+                                const edge = lit ? 'inset 0 0 0 1.5px #fff' : `inset 0 0 0 1px ${tint(d.stale ? '#38bdf8' : colour, 0.8)}`;
                                 const length = Math.max(0.001, clip.end - clip.start);
                                 const shown = { from: Math.max(clip.start, windowStart - windowSeconds * 0.1), to: Math.min(clip.end, windowStart + windowSeconds + ahead) };
                                 const first = clip.parts[0];
@@ -1446,7 +1754,7 @@ export const SimpleTimeline: React.FC<{
                                         title="Join these two clips (M): the right one follows on from the left again, as voiced"
                                         aria-label="Join clips"
                                         // Under the clips' bottom edge and only on the picked line, so the cut itself stays free to roll.
-                                        className={`absolute bottom-0 z-20 -translate-x-1/2 h-3.5 px-1 rounded-t bg-slate-950/90 ring-1 ring-white/40 text-[9.5px] leading-[14px] font-mono text-white cursor-pointer ${
+                                        className={`absolute bottom-0 z-20 -translate-x-1/2 h-3.5 px-1 rounded-t bg-slate-950/90 ring-1 ring-white/40 text-[9.5px] leading-[14px] font-mono text-white cursor-default ${
                                           on ? '' : 'hidden'
                                         }`}
                                         style={{ left: pct((clip.end + nextOwn!.start) / 2) }}
@@ -1464,6 +1772,14 @@ export const SimpleTimeline: React.FC<{
                 );
               })}
 
+              {/* The box a drag across empty lane draws: the clips it crosses are picked. */}
+              {box && (
+                <div
+                  aria-hidden="true"
+                  className="absolute z-30 pointer-events-none rounded-sm border border-indigo-300/80 bg-indigo-400/15"
+                  style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+                />
+              )}
               {/* Where an edge snapped. */}
               {drag?.snapAt != null && <div aria-hidden="true" className="absolute top-7 bottom-0 w-px bg-yellow-300/80 pointer-events-none z-10" style={{ left: pct(drag.snapAt) }} />}
               {/* Where S or the Blade would cut the line under the pointer. */}
@@ -1503,6 +1819,15 @@ export const SimpleTimeline: React.FC<{
           <div className="h-7 flex items-center gap-3 px-3 border-t border-edge/60 text-[11.5px] text-slate-400 whitespace-nowrap overflow-hidden" aria-live="polite">
             {drag ? (
               <span className="font-mono text-slate-100">{drag.label}</span>
+            ) : several && !blade && (!hintZone || hintZone === 'move' || hintZone === 'copy') ? (
+              <>
+                <span className="text-indigo-200">{groupCount} clips picked · drag one to move them all</span>
+                {GROUP_KEYS.map(([k, v]) => (
+                  <span key={k}>
+                    <kbd className="px-1 rounded bg-slate-800 border border-edge font-mono text-[10.5px] text-slate-200">{k}</kbd> {v}
+                  </span>
+                ))}
+              </>
             ) : blade && onSplitAt ? (
               <>
                 <span className="text-rose-200">{BLADE_HINT.text}</span>

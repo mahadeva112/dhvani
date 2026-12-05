@@ -9,8 +9,9 @@ import { SimpleCheckPage } from '../components/simple/SimpleCheckPage';
 import type { SimpleModeProps } from '../components/simple/SimpleMode';
 import type { AudioSegment, BatchJob } from '../types';
 import type { SyncUnitReport } from '../services/syncService';
-import type { SyncBank, SyncEdits } from '../services/syncEditModel';
+import type { SyncBank, SyncEditPart, SyncEdits } from '../services/syncEditModel';
 import { joinAt, lineClips, moveClip, splitLine } from '../services/simpleLineParts';
+import { useReviewUndoKeys } from '../components/review/CueEditBar';
 
 const RATE = 8000;
 const TOTAL = 40;
@@ -93,6 +94,8 @@ const App = () => {
   const [segs, setSegs] = useState(segments);
   const [edits, setEdits] = useState<SyncEdits>({});
   const [bg, setBg] = useState<{ blob: Blob; gainDb: number; muted: boolean } | null>(null);
+  const [mode, setMode] = useState<'source' | 'synth' | 'both'>('synth');
+  const [levels, setLevels] = useState({ source: { db: 0, muted: false }, synth: { db: 0, muted: false } });
   const clips = Object.fromEntries(
     Object.keys(edits)
       .map((key) => [key, lineClips(edits, key, bank)] as const)
@@ -102,7 +105,29 @@ const App = () => {
     const c = edits[u.key] ? lineClips(edits, u.key, bank) : null;
     return c?.length ? { ...u, placedStart: Math.min(...c.map((x) => x.start)), placedEnd: Math.max(...c.map((x) => x.end)) } : u;
   });
-  const change = (next: SyncEdits | null) => next && setEdits(next);
+  // A small history, as the app's: every edit is one step; Ctrl+Z / Ctrl+Shift+Z step it.
+  const [steps, setSteps] = useState<{ past: { segs: AudioSegment[]; edits: SyncEdits; label: string }[]; future: { segs: AudioSegment[]; edits: SyncEdits; label: string }[] }>({ past: [], future: [] });
+  const record = (label: string) => setSteps((h) => ({ past: [...h.past, { segs, edits, label }], future: [] }));
+  const undo = () => {
+    const last = steps.past[steps.past.length - 1];
+    if (!last) return;
+    setSteps({ past: steps.past.slice(0, -1), future: [{ segs, edits, label: last.label }, ...steps.future] });
+    setSegs(last.segs);
+    setEdits(last.edits);
+  };
+  const redo = () => {
+    const next = steps.future[0];
+    if (!next) return;
+    setSteps({ past: [...steps.past, { segs, edits, label: next.label }], future: steps.future.slice(1) });
+    setSegs(next.segs);
+    setEdits(next.edits);
+  };
+  useReviewUndoKeys(true, { undoLabel: null, redoLabel: null, baseLabel: null, undo, redo, backToBase: () => {} } as never);
+  const change = (next: SyncEdits | null, label = 'Edit') => {
+    if (!next) return;
+    record(label);
+    setEdits(next);
+  };
   const t0 = useRef({ at: 0, from: 0 });
   useEffect(() => {
     if (!playing) return;
@@ -112,13 +137,22 @@ const App = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing]);
   const props = {
-    job,
+    // The bank and the edits, so the timeline edits clips as in the app.
+    job: { ...job, syncBank: bank, syncEdits: edits },
+    onEditLines: (changes: Record<string, SyncEditPart[]>, label: string) => {
+      record(label);
+      setEdits((all) => {
+        const next = { ...all };
+        for (const [key, parts] of Object.entries(changes)) next[key] = { ...all[key], parts, locked: all[key]?.locked ?? false };
+        return next;
+      });
+    },
     segments: segs,
     units: placed,
     lineClips: clips,
-    onSplitLine: (key: string, t: number) => change(splitLine(edits, key, t, bank)),
-    onJoinClips: (key: string, id: string) => change(joinAt(edits, key, id, bank)),
-    onMoveClip: (key: string, id: string, delta: number) => change(moveClip(edits, key, id, delta, bank)),
+    onSplitLine: (key: string, t: number) => change(splitLine(edits, key, t, bank), `Cut ${key}`),
+    onJoinClips: (key: string, id: string) => change(joinAt(edits, key, id, bank), `Join ${key}`),
+    onMoveClip: (key: string, id: string, delta: number) => change(moveClip(edits, key, id, delta, bank), `Move part of ${key}`),
     player: {
       currentTime: time,
       isPlaying: playing,
@@ -130,11 +164,16 @@ const App = () => {
         setTime(t);
       },
       onTogglePlay: () => setPlaying((p) => !p),
-      trackMode: 'synth',
-      onTrackModeChange: () => {},
+      trackMode: mode,
+      onTrackModeChange: (m: 'source' | 'synth' | 'both') => setMode(m),
+      levels,
+      onLevelChange: (track: 'source' | 'synth', patch: Partial<{ db: number; muted: boolean }>) => setLevels((all) => ({ ...all, [track]: { ...all[track], ...patch } })),
     },
     video: null,
-    onUpdateSegment: (id: string | number, u: Partial<AudioSegment>) => setSegs((all) => all.map((s) => (s.id === id ? { ...s, ...u } : s))),
+    onUpdateSegment: (id: string | number, u: Partial<AudioSegment>) => {
+      record(`Words ${id}`);
+      setSegs((all) => all.map((s) => (s.id === id ? { ...s, ...u } : s)));
+    },
     onRedoLine: () => {},
     onRetranslateCues: (cues: AudioSegment[], signal: AbortSignal) =>
       new Promise<AudioSegment[]>((resolve, reject) => {
@@ -182,7 +221,7 @@ const App = () => {
     onSetBackground: (patch: { gainDb?: number; muted?: boolean }) => setBg((b) => b && { ...b, ...patch }),
     onRemoveBackground: () => setBg(null),
     onDownloadBackground: async () => console.log('M&E'),
-    history: { undoLabel: 'Move line 3', redoLabel: null, onUndo: () => {}, onRedo: () => {} },
+    history: { undoLabel: steps.past[steps.past.length - 1]?.label ?? null, redoLabel: steps.future[0]?.label ?? null, onUndo: undo, onRedo: redo },
     speakers: [
       { name: 'Speaker 1', color: '#a78bfa', cues: 6, seconds: 20, voiceName: 'Sadhguru Hindi', firstLine: null },
       { name: 'Speaker 2', color: '#2dd4bf', cues: 2, seconds: 6, voiceName: 'Rachel', firstLine: null },
