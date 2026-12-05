@@ -13,7 +13,10 @@ import { scrollWithin } from '../scrollWithin';
 import { SimpleLanguages } from './SimpleLanguages';
 import { SimpleBackgroundWindow, useBackgroundPlayback, useDecodedBackground } from './SimpleBackground';
 import { sourceCharacters } from '../../services/languageFamily';
-import { SimpleTimeline, type SimpleTimelineSpeaker } from './SimpleTimeline';
+import { SimpleTimeline, type SimpleTimelineBank, type SimpleTimelineSpeaker } from './SimpleTimeline';
+import { partsOf, type SyncEditPart } from '../../services/syncEditModel';
+import { readWaveAudio } from '../../services/audioService';
+import { computePeaks, type WaveAudio } from '../../services/waveform';
 import { useFillHeight } from './useFillHeight';
 import type { SimpleModeProps } from './SimpleMode';
 
@@ -51,14 +54,16 @@ export const SimpleCheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDown
     busyLineKey,
     lockedKeys,
     onToggleLock,
-    onMoveLine,
     onTrimLine,
+    onEditLines,
+    snap,
+    onSnapChange,
+    speakerLevels,
     onRetranslateCues,
     onHearOriginal,
     lineClips,
     onSplitLine,
     onJoinClips,
-    onMoveClip,
     trimmedKeys,
     onRegenerateTrim,
     onOpenPro,
@@ -139,6 +144,40 @@ export const SimpleCheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDown
     });
   }, [units]);
   const lookKeys = useMemo(() => new Set(look.map((l) => l.key)), [look]);
+
+  // The take bank's sound, read once per bank, for the dub lines' waves on the timeline.
+  const [bankAudio, setBankAudio] = useState<WaveAudio | null>(null);
+  const bankBlob = job.syncBankBlob;
+  useEffect(() => {
+    setBankAudio(null);
+    if (!bankBlob) return;
+    let live = true;
+    readWaveAudio(bankBlob)
+      .then((audio) => live && setBankAudio(audio))
+      .catch((err) => console.warn('Could not draw the dub lines:', err));
+    return () => {
+      live = false;
+    };
+  }, [bankBlob]);
+  const bankRate = job.syncBank?.sampleRate ?? 0;
+  const timelineBank = useMemo((): SimpleTimelineBank | null => {
+    if (!bankRate) return null;
+    let peaks = null;
+    try {
+      peaks = bankAudio ? computePeaks(bankAudio) : null;
+    } catch {
+      peaks = null;
+    }
+    return { peaks, sampleRate: bankRate };
+  }, [bankAudio, bankRate]);
+  /** Each dub line's parts as edited, and where its take is in the bank. */
+  const lineParts = useMemo(() => {
+    const out = new Map<string, { parts: SyncEditPart[]; bankStart: number; length: number }>();
+    const bank = job.syncBank;
+    if (!bank) return out;
+    for (const line of bank.lines) out.set(line.key, { parts: partsOf(job.syncEdits, line, bank.sampleRate), bankStart: line.bankStart, length: line.length });
+    return out;
+  }, [job.syncBank, job.syncEdits]);
 
   const [picked, setPicked] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -443,6 +482,23 @@ export const SimpleCheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDown
             />
           </label>
         )}
+        {(() => {
+          const own = (lineParts.get(key)?.parts ?? []).filter((p) => !p.copy).sort((a, b) => a.start - b.start);
+          if (own.length === 0) return null;
+          const fadeIn = own[0].fadeIn;
+          const fadeOut = own[own.length - 1].fadeOut;
+          return (
+            <div className="flex flex-col gap-0.5 text-[11.5px] text-slate-400" title="Drag the round knobs on the line's top corners · double-click a knob for no fade">
+              <span className="flex items-center">
+                Fade in<span className="ml-auto font-mono text-slate-300">{fadeIn.toFixed(2)} s</span>
+              </span>
+              <span className="flex items-center">
+                Fade out<span className="ml-auto font-mono text-slate-300">{fadeOut.toFixed(2)} s</span>
+              </span>
+              {own.length > 1 && <span className="text-[11px] text-slate-500">{own.length} parts</span>}
+            </div>
+          );
+        })()}
         {multiSpeaker && voice && (
           <div className="flex flex-col gap-1">
             <span className="text-[11.5px] text-slate-400">Voice</span>
@@ -775,11 +831,12 @@ export const SimpleCheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDown
         <span>Space play</span>
         <span>L loop the line</span>
         <span>Delete take the line out</span>
-        <span>S cut at the red line · M join</span>
+        <span>S cut at the pointer · B blade · M join</span>
         <span>O hear the original</span>
         <span>Ctrl+Z undo</span>
         <span>+ − zoom · Ctrl + scroll at the pointer</span>
-        <span className="ml-auto">Drag a dub line to move it · drag its edge to trim · right-click for more</span>
+        <span>N snap</span>
+        <span className="ml-auto">Alt + drag copies · Alt + edge stretches to fit · right-click for more</span>
       </div>
 
       <SimpleTimeline
@@ -798,10 +855,12 @@ export const SimpleCheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDown
             trimmed: trimmed.has(u.key),
             stale: stale.has(u.key),
             muted: muted.has(u.key),
-            clips: lineClips?.[u.key],
+            text: textOf(u),
+            ...(lineParts.get(u.key) ?? {}),
           }))}
         speakers={laneSpeakers}
         wave={job.audioBuffer ?? null}
+        bank={timelineBank}
         pickedCueId={picked}
         pickedKey={pickedUnit?.key ?? null}
         currentTime={currentTime}
@@ -810,10 +869,21 @@ export const SimpleCheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDown
         targetLanguage={targetLanguage}
         onSeek={onSeek}
         onPick={(id) => pick(id, false)}
-        onMoveDub={onMoveLine}
+        onEditLines={
+          onEditLines
+            ? (changes, action, key) => {
+                const unit = units.find((u) => u.key === key);
+                const n = unit ? lineNumber(String(unit.cueIds[0])) : 0;
+                onEditLines(changes, action.replace('{n}', String(n || '')).replace(/\s+/g, ' ').trim());
+              }
+            : undefined
+        }
         onTrimDub={onTrimLine}
-        onMoveClip={onMoveClip}
+        onSplitAt={onSplitLine}
         onJoinClips={onJoinClips}
+        snap={snap}
+        onSnapChange={onSnapChange}
+        speakerLevels={speakerLevels}
         onLineMenu={(cueId, x, y) => setMenu({ cueId, x, y })}
         onVoice={multiSpeaker ? (speaker, anchor) => setVoicePick({ speaker, anchor }) : undefined}
         inspector={inspector}

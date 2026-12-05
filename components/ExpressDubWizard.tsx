@@ -3543,6 +3543,24 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               }
             : undefined
         }
+        onEditLines={
+          bank && onSyncEditsChange
+            ? (changes, label) => {
+                // As Edit timing writes them: the lines' parts replaced, each line's lock as it was.
+                const edits = job?.syncEdits ?? {};
+                const next = { ...edits };
+                for (const [key, parts] of Object.entries(changes)) next[key] = { ...edits[key], parts, locked: edits[key]?.locked ?? false };
+                onSyncEditsChange(next, label);
+              }
+            : undefined
+        }
+        snap={onUpdateJobFields ? !job?.syncSnapOff : undefined}
+        onSnapChange={onUpdateJobFields && ((on) => onUpdateJobFields({ syncSnapOff: on ? null : true }))}
+        speakerLevels={
+          job?.syncBaseReport?.mix && onSpeakerLevelChange && onSpeakerMonitorChange
+            ? { levels: job.syncSpeakerLevels || {}, monitor: speakerMonitor || {}, onLevel: onSpeakerLevelChange, onMonitor: onSpeakerMonitorChange }
+            : undefined
+        }
         trimmedKeys={new Set(trimmedKeys(job?.syncEdits))}
         lineClips={
           bank

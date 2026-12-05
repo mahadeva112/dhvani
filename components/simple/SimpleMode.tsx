@@ -13,6 +13,8 @@ import type { SimpleBackgroundState } from './SimpleBackground';
 import { SimpleVoicesCard, type SimpleSpeaker } from './SimpleVoicesCard';
 import { SimpleScriptPage } from './SimpleScriptPage';
 import type { SyncPreviewUnit } from '../../services/syncService';
+import type { SyncEditPart } from '../../services/syncEditModel';
+import type { SimpleTimelineSpeakerLevels } from './SimpleTimeline';
 
 
 export interface SimplePlayer {
@@ -100,8 +102,15 @@ export interface SimpleModeProps {
   onToggleLock?: (key: string) => void;
   /** Moves a dub line by `delta` seconds on the timeline (dragged sideways); nothing is voiced again. */
   onMoveLine?: (key: string, delta: number) => void;
-  /** Trims a dub line to a new box (its edge dragged): stretched at once, marked for Regenerate. */
+  /** Trims a dub line to a new box (Alt + its edge dragged): stretched at once, marked for Regenerate. */
   onTrimLine?: (key: string, box: { start: number; end: number }) => void;
+  /** Dub lines' edit parts changed on the timeline (moved, trimmed, faded, slipped, copied, a cut rolled, volume): each line's new parts by key, and the step's name. */
+  onEditLines?: (changes: Record<string, SyncEditPart[]>, label: string) => void;
+  /** Snap on the timeline (the project's, shared with Edit timing), and turning it on or off. */
+  snap?: boolean;
+  onSnapChange?: (on: boolean) => void;
+  /** Each speaker's level, mute and solo on their dub lane's head (several speakers). */
+  speakerLevels?: SimpleTimelineSpeakerLevels;
   /** Translates cues again from their original words (Simple's Translate again); `signal` stops it. Absent: no Translate again. */
   onRetranslateCues?: (cues: AudioSegment[], signal: AbortSignal) => Promise<AudioSegment[]>;
   /** Plays the original between two times (Listen again). */
