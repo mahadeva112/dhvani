@@ -1420,7 +1420,7 @@ const TrackLaneHead: React.FC<{
     <div
       data-badge={badge}
       className={`calm-row px-2 flex flex-col justify-center gap-0.5 ${first ? '' : 'border-t border-edge/80'} min-w-0 overflow-hidden touch-none select-none ${dragging ? 'bg-indigo-500/15 opacity-70' : ''}`}
-      style={{ height, cursor: dragging ? 'grabbing' : 'grab' }}
+      style={{ height, cursor: 'default' }}
       title="Drag up or down to move the track"
       onPointerDown={(e) => {
         if (e.button !== 0 || renaming || (e.target as HTMLElement).closest('button, input')) return;
@@ -4684,7 +4684,7 @@ export const SyncEditTimeline: React.FC<{
     return (
       <div
         key={`group:${id}`}
-        className={`relative border-b border-edge overflow-hidden ${open ? 'bg-slate-950/70' : 'bg-slate-950/50 cursor-pointer'}`}
+        className={`relative border-b border-edge overflow-hidden ${open ? 'bg-slate-950/70' : 'bg-slate-950/50 cursor-default'}`}
         style={{ height: open ? GROUP_OPEN_PX : GROUP_FOLDED_PX }}
         onClick={open ? undefined : openAt}
         title={open ? undefined : `${label}: click to open · click a clip's bar to open and pick it`}

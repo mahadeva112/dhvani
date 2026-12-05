@@ -3524,6 +3524,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           onPlaybackRateChange,
           trackMode,
           onTrackModeChange,
+          levels: mixerLevels,
+          onLevelChange: onMixerLevelChange,
         }}
         video={reviewVideo.video}
         onUpdateSegment={onUpdateSegment}

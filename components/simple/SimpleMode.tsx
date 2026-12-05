@@ -15,6 +15,7 @@ import { SimpleScriptPage } from './SimpleScriptPage';
 import type { SyncPreviewUnit } from '../../services/syncService';
 import type { SyncEditPart } from '../../services/syncEditModel';
 import type { SimpleTimelineSpeakerLevels } from './SimpleTimeline';
+import type { MixerTrack, MixerLevels, TrackLevel } from '../useTrackMixer';
 
 
 export interface SimplePlayer {
@@ -28,6 +29,9 @@ export interface SimplePlayer {
   onPlaybackRateChange?: (rate: number) => void;
   trackMode: 'source' | 'synth' | 'both';
   onTrackModeChange: (mode: 'source' | 'synth' | 'both', options?: TrackSwitchOptions) => void;
+  /** The listening level (fader and mute) of the original and the dub, shared with Pro's Dub step; never changes a file. */
+  levels?: MixerLevels;
+  onLevelChange?: (track: MixerTrack, patch: Partial<TrackLevel>) => void;
 }
 
 export interface SimpleModeProps {

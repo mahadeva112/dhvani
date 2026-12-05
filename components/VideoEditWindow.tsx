@@ -1305,7 +1305,7 @@ export const VideoEditWindow: React.FC<{
                   setDraft(null);
                 }}
                 title={`${formatCaptionTime(cue.start)} – ${formatCaptionTime(cue.end)}\n${cue.text}\n\nDrag to move it · drag an edge to change when it starts or ends · click to go there`}
-                className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] ${moving ? 'leading-[15px] pt-0.5' : 'leading-[20px]'} truncate cursor-grab active:cursor-grabbing touch-none select-none ${
+                className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] ${moving ? 'leading-[15px] pt-0.5' : 'leading-[20px]'} truncate cursor-default touch-none select-none ${
                   n === active || n === picked ? 'bg-sky-400/35 border-sky-200 text-white' : 'bg-sky-500/15 border-sky-400/40 text-sky-100 hover:bg-sky-500/25'
                 }`}
                 style={{ left: `${pct(cue.start)}%`, width: `${((cue.end - cue.start) / windowSeconds) * 100}%` }}
@@ -1383,7 +1383,7 @@ export const VideoEditWindow: React.FC<{
                 setTextDraft(null);
                 setTextLift(null);
               }}
-              className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] leading-[18px] truncate cursor-grab active:cursor-grabbing touch-none select-none ${behindLane ? 'border-dashed' : ''} ${
+              className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] leading-[18px] truncate cursor-default touch-none select-none ${behindLane ? 'border-dashed' : ''} ${
                 lift && lift.behind !== item.behind
                   ? 'bg-violet-500/45 border-violet-200 text-white z-20 shadow-lg shadow-black/50'
                   : item.id === selectedTextId

@@ -1816,9 +1816,9 @@ export default function App() {
   const synthBufferField = playsSynced ? 'syncedAudioBuffer' : 'synthAudioBuffer';
   // Until there is a dub the original is the only thing to hear, whatever mode was last picked.
   const playMode: AudioTrackMode = synthAudioUrl ? trackMode : 'source';
-  // The listening faders of the Dub step; every other step hears both tracks at full level.
+  // The listening faders of the Dub step and of Simple's Check page (the same levels); every other step hears both tracks at full level.
   const mixerElements = useMemo(() => ({ source: sourceAudioRef, synth: synthAudioRef }), []);
-  const mixer = useTrackMixer(mixerElements, activeStep === 3);
+  const mixer = useTrackMixer(mixerElements, activeStep === 3 || (uiMode === 'simple' && dubMade));
 
   /*
    * While Edit timing is open, the dub is played live from the sync's lines

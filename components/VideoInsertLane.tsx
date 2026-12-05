@@ -894,7 +894,7 @@ export const useVideoInsertLanes = (
             <button
               type="button"
               title={`${clip.file.name}${from > 0 ? ` · from ${from.toFixed(2)} s` : ''}${speed !== 1 ? ` · ${Math.round(speed * 100)} %` : ''}${lock ? ' · on a locked track' : ' · Drag to move (Alt: slide between its neighbours), up or down to change track; the lower half slips; edges trim'}`}
-              className="relative flex-1 min-w-0 flex items-start text-[11px] text-left cursor-grab active:cursor-grabbing touch-none select-none hover:bg-white/10"
+              className="relative flex-1 min-w-0 flex items-start text-[11px] text-left cursor-default touch-none select-none hover:bg-white/10"
               onClick={(e) => {
                 if (e.detail === 0) onSeek(clip.start);
               }}

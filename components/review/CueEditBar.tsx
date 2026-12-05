@@ -19,8 +19,11 @@ import {
 /** Seconds played either side of a cut by Hear. */
 const HEAR_SECONDS = 1.2;
 
+/** A slider, tick box or button has no typing to undo: Ctrl+Z there is the project's. */
+const NOT_TYPED = new Set(['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file']);
 const isTyping = (el: EventTarget | null) => {
   const node = el as HTMLElement | null;
+  if (node?.tagName === 'INPUT' && NOT_TYPED.has((node as HTMLInputElement).type)) return false;
   return Boolean(node && (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' || node.tagName === 'SELECT' || node.isContentEditable));
 };
 

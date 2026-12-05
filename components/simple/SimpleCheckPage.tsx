@@ -18,6 +18,7 @@ import { partsOf, type SyncEditPart } from '../../services/syncEditModel';
 import { readWaveAudio } from '../../services/audioService';
 import { computePeaks, type WaveAudio } from '../../services/waveform';
 import { useFillHeight } from './useFillHeight';
+import { MAX_DB, MIN_DB, type MixerTrack } from '../useTrackMixer';
 import type { SimpleModeProps } from './SimpleMode';
 
 const targetOf = (seg: AudioSegment) => seg.textTarget || seg.targetText || '';
@@ -27,8 +28,11 @@ const EMPTY_GAINS: Record<string, number> = {};
 /** Speakers the project has no colour for get these, in order. */
 const PALETTE = ['#a78bfa', '#f472b6', '#38bdf8', '#34d399', '#fbbf24', '#fb7185'];
 
+/** A slider, tick box or button has no typing: keys there still work the timeline. */
+const NOT_TYPED = new Set(['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file']);
 const isTyping = (el: EventTarget | null) => {
   const node = el as HTMLElement | null;
+  if (node?.tagName === 'INPUT' && NOT_TYPED.has((node as HTMLInputElement).type)) return false;
   return Boolean(node && (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' || node.tagName === 'SELECT' || node.isContentEditable));
 };
 const dbLabel = (db: number) => `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`;
@@ -545,7 +549,7 @@ export const SimpleCheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDown
             <button type="button" onClick={history.onUndo} disabled={!history.undoLabel} aria-label="Undo" title={history.undoLabel ? `Undo ${history.undoLabel} · Ctrl+Z` : 'Nothing to undo'} className={iconButton}>
               <Undo2 className="w-4 h-4" />
             </button>
-            <button type="button" onClick={history.onRedo} disabled={!history.redoLabel} aria-label="Redo" title={history.redoLabel ? `Redo ${history.redoLabel} · Ctrl+Y` : 'Nothing to redo'} className={iconButton}>
+            <button type="button" onClick={history.onRedo} disabled={!history.redoLabel} aria-label="Redo" title={history.redoLabel ? `Redo ${history.redoLabel} · Ctrl+Shift+Z` : 'Nothing to redo'} className={iconButton}>
               <Redo2 className="w-4 h-4" />
             </button>
           </>
@@ -560,25 +564,7 @@ export const SimpleCheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDown
             {look.length} to look at
           </button>
         )}
-        <div role="radiogroup" aria-label="Hear" className="ml-1.5 h-8 flex items-center p-[3px] rounded-lg bg-slate-950 border border-edge">
-          {(
-            [
-              ['synth', 'Dub'],
-              ['source', 'Original'],
-            ] as const
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              role="radio"
-              aria-checked={mode === 'synth' ? hearingDub : !hearingDub}
-              onClick={() => onTrackModeChange(mode, { play: isPlaying })}
-              className={`h-full px-2.5 rounded-md text-[12px] cursor-default ${(mode === 'synth' ? hearingDub : !hearingDub) ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <HearControls player={player} />
         <span className="ml-auto" />
         <button type="button" onClick={onOpenPro} className="h-8 px-3 rounded-lg text-[12.5px] text-slate-400 hover:text-slate-100 cursor-default">
           Open in Pro
@@ -787,8 +773,11 @@ export const SimpleCheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDown
                         rows={1}
                         value={editing && draft !== null ? draft : targetOf(c)}
                         onChange={(text) => {
-                          if (editing) setDraft(text);
+                          // Typed back to the saved words: nothing to save, and Ctrl+Z is the project's again.
+                          if (editing) setDraft(text === targetOf(c) ? null : text);
                         }}
+                        // Nothing typed (just clicked in): Ctrl+Z / Ctrl+Shift+Z step the project's history, as on the timeline.
+                        data-review-text={editing && draft !== null ? undefined : ''}
                         onClick={(e) => e.stopPropagation()}
                         onFocus={() => {
                           // Clicked into another line's words: heard from that part; within the open line, the playhead stays.
@@ -833,7 +822,8 @@ export const SimpleCheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDown
         <span>Delete take the line out</span>
         <span>Hold S: see the cut, let go: cut · B blade · M join</span>
         <span>O hear the original</span>
-        <span>Ctrl+Z undo</span>
+        <span>Ctrl+Z undo · Ctrl+Shift+Z redo</span>
+        <span>Ctrl+click or drag a box: pick several · Ctrl+A all · Ctrl+C/V/D</span>
         <span>+ − zoom · Ctrl + scroll at the pointer</span>
         <span>N snap</span>
         <span className="ml-auto">Alt + drag copies · Alt + edge stretches to fit · right-click for more</span>
@@ -999,6 +989,76 @@ export const SimpleCheckPage: React.FC<SimpleModeProps & { job: BatchJob; onDown
   );
 };
 
+/**
+ * What is heard on the Check page: the dub, both together, or the original,
+ * and each track's mute and volume, as on Pro's Dub step (the same levels,
+ * kept for both modes). For listening only: no file changes.
+ */
+const HearControls: React.FC<{ player: SimpleModeProps['player'] }> = ({ player }) => {
+  const { trackMode, onTrackModeChange, isPlaying, levels, onLevelChange } = player;
+  const modes = [
+    ['synth', 'Dub', 'Hear the dub alone'],
+    ['both', 'Both', 'Hear the dub and the original together'],
+    ['source', 'Original', 'Hear the original alone'],
+  ] as const;
+  const track = (id: MixerTrack, label: string) => {
+    if (!levels || !onLevelChange) return null;
+    const level = levels[id];
+    const heard = trackMode === 'both' || trackMode === id;
+    const silent = level.muted || level.db <= MIN_DB;
+    const db = level.db <= MIN_DB ? '−∞' : `${level.db > 0 ? '+' : level.db < 0 ? '−' : ''}${Math.abs(level.db).toFixed(1)} dB`;
+    return (
+      <div className={`h-8 flex items-center gap-1.5 pl-1 pr-2 rounded-lg border border-edge ${heard ? '' : 'opacity-55'}`} title={heard ? undefined : `${label} is not heard now: pick ${label} or Both`}>
+        <button
+          type="button"
+          onClick={() => onLevelChange(id, { muted: !level.muted })}
+          aria-pressed={level.muted}
+          aria-label={level.muted ? `Unmute the ${label.toLowerCase()}` : `Mute the ${label.toLowerCase()}`}
+          title={level.muted ? `Unmute the ${label.toLowerCase()}` : `Mute the ${label.toLowerCase()}`}
+          className={`w-6 h-6 rounded-md flex items-center justify-center cursor-default hover:bg-slate-800 ${level.muted ? 'text-amber-300' : 'text-slate-300 hover:text-slate-100'}`}
+        >
+          {silent ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+        </button>
+        <span className="text-[12px] text-slate-300">{label}</span>
+        <input
+          type="range"
+          min={MIN_DB}
+          max={MAX_DB}
+          step={0.5}
+          value={level.db}
+          onChange={(e) => onLevelChange(id, { db: Number(e.target.value), ...(level.muted && { muted: false }) })}
+          onDoubleClick={() => onLevelChange(id, { db: 0 })}
+          aria-label={`Volume of the ${label.toLowerCase()}`}
+          title={`Volume of the ${label.toLowerCase()}: ${db} · double-click for 0 dB. For listening only; the downloads stay as they are.`}
+          className="w-20 accent-indigo-400"
+        />
+        <span className="w-12 text-right font-mono text-[10.5px] text-slate-500">{level.muted ? 'muted' : db}</span>
+      </div>
+    );
+  };
+  return (
+    <>
+      <div role="radiogroup" aria-label="Hear" className="ml-1.5 h-8 flex items-center p-[3px] rounded-lg bg-slate-950 border border-edge">
+        {modes.map(([mode, label, tip]) => (
+          <button
+            key={mode}
+            type="button"
+            role="radio"
+            aria-checked={trackMode === mode}
+            title={tip}
+            onClick={() => onTrackModeChange(mode, { play: isPlaying })}
+            className={`h-full px-2.5 rounded-md text-[12px] cursor-default ${trackMode === mode ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {track('source', 'Original')}
+      {track('synth', 'Dub')}
+    </>
+  );
+};
+
 type MenuItem = { label: string; keys?: string; run: () => void; disabled?: boolean; danger?: boolean } | 'rule';
 
 /** A line's right-click menu, at the pointer, kept inside the window. */
@@ -1071,12 +1131,11 @@ const SourceText: React.FC<{ cue: AudioSegment; onSave: (text: string) => void; 
       data-source={String(cue.id)}
       rows={1}
       value={draft ?? text}
-      onChange={(e) => setDraft(e.target.value)}
+      onChange={(e) => setDraft(e.target.value === text ? null : e.target.value)}
       onClick={(e) => e.stopPropagation()}
-      onFocus={() => {
-        setDraft(text);
-        onFocus();
-      }}
+      onFocus={onFocus}
+      // Nothing typed: Ctrl+Z / Ctrl+Shift+Z step the project's history.
+      data-review-text={draft === null ? '' : undefined}
       onBlur={() => {
         const next = (draft ?? text).replace(/\s*\n\s*/g, ' ').trim();
         if (!cancelled.current && next && next !== text.trim()) onSave(next);
