@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.75',
+    changes: [
+      'Simple: the Check timeline edits the dub like Edit timing. Every line shows its wave; drag the middle to move, an edge to trim (Alt + edge stretches to fit), the top corners to fade and the top edge for volume. S or the Blade (B) cuts, and a line shows where the cut lands.',
+      'Video edit: dragging the border above the timeline makes it taller again, even with few tracks; double-click the border to fit it to its tracks.',
+    ],
+  },
+  {
     version: '1.5.74',
     changes: [
       'Simple: while the video is being listened to, the step shows a short word (Uploading, Making lines) that is never cut off.',
