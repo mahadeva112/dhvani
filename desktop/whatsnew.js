@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.78',
+    changes: [
+      'Simple: pick several clips on the Check timeline, as in Edit timing. Ctrl + click adds one, a drag across empty lane picks all it crosses, Ctrl + A picks them all. Drag one to move them all (Alt copies), Ctrl + D duplicates, Ctrl + C / Ctrl + V pastes at the playhead, Delete takes them out.',
+      'Simple: hear Dub, Both or Original, with mute and volume for each. Ctrl + Z and Ctrl + Shift + Z now undo and redo even after you click into a line.',
+    ],
+  },
+  {
     version: '1.5.77',
     changes: [
       'Enter splits a line where the cursor is, like a subtitle editor, in the Simple Script page and in Review. The English and the time are cut at the matching place.',
