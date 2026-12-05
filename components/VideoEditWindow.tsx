@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownToLine, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, ChevronsLeft, ChevronsRight, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Pause, Play, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { ArrowDownToLine, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel } from './TitlesPanel';
 import { MotionInspector, MotionLibrary, type MotionTarget } from './MotionPanel';
@@ -20,7 +20,7 @@ import { SourceViewer, type SourceMarks } from './SourceViewer';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
 import { TEXT_TITLES, type TextItem } from '../services/textOverlay';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
-import { useLiveFrame, useLiveTime } from './useLiveTime';
+import { useLiveFrame } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
 import { formatTimecode } from './TimelineControls';
@@ -76,10 +76,14 @@ const once = (el: HTMLElement, event: string, ms = 4000) =>
 
 type Thumb = { t: number; src: string };
 
-/** How tall the video lane's stills are drawn, in px; they are taken at twice that for sharpness. */
-const VIDEO_LANE_HEIGHT = 52;
-const CAPTION_LANE_HEIGHT = 30;
+/** Each lane's own height (px), as Resolve's Edit page: thin picture tracks, captions a little taller. Dragging a track's bottom edge changes it. */
+const VIDEO_LANE_HEIGHT = 36;
+const CAPTION_LANE_HEIGHT = 48;
 const TEXT_LANE_HEIGHT = 26;
+/** The speeds [ and ] step through, as the speed list had them. */
+const PLAY_RATES = [0.75, 1, 1.25, 1.5];
+/** How tall the video's stills are taken (px): sharp up to a track dragged about this tall. */
+const THUMB_HEIGHT = 120;
 /** T1, Person and T2 fold into one row on the timeline while texts stand behind the person. */
 const TEXT_GROUP = { id: 'textPerson', label: 'Text & person' };
 
@@ -108,7 +112,7 @@ const useVideoThumbs = (url: string) => {
       if (!live || !Number.isFinite(video.duration) || video.duration <= 0 || !video.videoWidth) return;
       setDuration(video.duration);
       setSize({ width: video.videoWidth, height: video.videoHeight });
-      const h = VIDEO_LANE_HEIGHT * 2;
+      const h = THUMB_HEIGHT;
       canvas.height = h;
       canvas.width = Math.round((h * video.videoWidth) / video.videoHeight) || Math.round((h * 16) / 9);
       const ctx = canvas.getContext('2d');
@@ -164,10 +168,16 @@ const FilmStrip: React.FC<{
   const { pct, windowStart, windowSeconds } = clock;
   const ref = useRef<HTMLDivElement>(null);
   const [laneWidth, setLaneWidth] = useState(0);
+  // The lane's height too: a track dragged taller draws bigger stills.
+  const [laneHeight, setLaneHeight] = useState(VIDEO_LANE_HEIGHT);
   useEffect(() => {
     const el = ref.current?.parentElement;
     if (!el) return;
-    const measure = () => setLaneWidth(el.getBoundingClientRect().width);
+    const measure = () => {
+      const box = el.getBoundingClientRect();
+      setLaneWidth(box.width);
+      if (box.height > 0) setLaneHeight(box.height);
+    };
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(el);
@@ -176,7 +186,7 @@ const FilmStrip: React.FC<{
   // The clip's box: from 0 to the video's end, cut by the lane's edges.
   const left = pct(0);
   const right = pct(duration);
-  const tileHeight = VIDEO_LANE_HEIGHT - 4;
+  const tileHeight = Math.max(8, laneHeight - 4);
   const tileWidth = Math.max(16, tileHeight * (aspect || 16 / 9));
   const nearest = (t: number) => {
     let best = thumbs[0];
@@ -260,11 +270,6 @@ const useCaptionAt = (captions: EditedSubtitle[], clock: ReviewClock) => {
   }, [captions]);
   return index;
 };
-
-/** The playhead's timecode, re-rendering only itself as it plays. */
-const LiveTimecode: React.FC<{ clock: ReviewClock }> = ({ clock }) => (
-  <>{formatTimecode(useLiveTime(clock.currentTime, clock.isPlaying, clock.getLiveTime, 1))}</>
-);
 
 /** A caption being dragged on its lane. */
 type CaptionDrag = { index: number; zone: CaptionZone; t0: number; x0: number; moved: boolean; snapWithin: number };
@@ -369,7 +374,11 @@ export const VideoEditWindow: React.FC<{
   /** The dub's length, for the clock. */
   total: number;
   /** Controls on the transport's right: the playback speed. */
-  transportExtras?: React.ReactNode;
+  /** How fast it plays, and a change to it ([ slower, ] faster, \ back to 1×). */
+  playbackRate?: number;
+  onPlaybackRateChange?: (rate: number) => void;
+  /** Snap (the magnet), the project's: off, captions and the trimmed ends no longer jump to the playhead, nor clips to their neighbours. */
+  snap?: boolean;
   /** Edit timing, built with `lanes` as its extra lanes. */
   renderTimeline: (
     lanes: ExtraLane[],
@@ -436,7 +445,9 @@ export const VideoEditWindow: React.FC<{
   onSeek,
   onTogglePlay,
   total,
-  transportExtras,
+  playbackRate = 1,
+  onPlaybackRateChange,
+  snap = true,
   renderTimeline,
   inserts,
   onInsertsChange,
@@ -614,11 +625,13 @@ export const VideoEditWindow: React.FC<{
     return () => window.removeEventListener('resize', onResize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const timelineBoxRef = useRef<HTMLElement>(null);
   const startSplitDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     const y0 = e.clientY;
-    const h0 = timelineHeight;
+    // From the height it is drawn at: fewer tracks than the room kept draw it shorter.
+    const h0 = timelineBoxRef.current?.getBoundingClientRect().height ?? timelineHeight;
     const target = e.currentTarget;
     target.setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => setTimelineHeight(fitTimeline(h0 + (y0 - ev.clientY)));
@@ -755,7 +768,7 @@ export const VideoEditWindow: React.FC<{
     // A new pick opens its Inspector; a change to the same line (gain, a move) leaves the Inspector as it is.
     if (line && line.id !== was) setFocus('audio');
   }, []);
-  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade);
+  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap);
   /*
    * Resolve's keys for the video clips, never while typing: Ctrl + B cuts,
    * Ctrl + T dissolves, Shift + R freezes, Ctrl + R puts the picked clip back
@@ -929,16 +942,6 @@ export const VideoEditWindow: React.FC<{
     setRedoStack((stack) => stack.slice(0, -1));
   };
 
-  const prevCaption = () => {
-    const at = active >= 0 ? active : cues.findIndex((c) => c.start > clock.currentTime) - 1;
-    const target = cues[Math.max(0, (at >= 0 ? at : cues.length) - 1)];
-    if (target) onSeek(target.start);
-  };
-  const nextCaption = () => {
-    const next = cues.find((c) => c.start > clock.currentTime + 0.05);
-    if (next) onSeek(next.start);
-  };
-
   // A drag on the caption lane: kept in refs, since the lane is drawn again on every move.
   const drag = useRef<CaptionDrag | null>(null);
   const captionsRef = useRef(captions);
@@ -954,6 +957,9 @@ export const VideoEditWindow: React.FC<{
   const trimRef = useRef(trimNow);
   trimRef.current = trimNow;
   const trimDrag = useRef<{ edge: 'start' | 'end'; snapWithin: number } | null>(null);
+  // Read at a press, which may come from an older render's handler.
+  const snapRef = useRef(snap);
+  snapRef.current = snap;
 
   // I and O put the video's start and end at the playhead, as in most editors; never while typing.
   useEffect(() => {
@@ -969,6 +975,26 @@ export const VideoEditWindow: React.FC<{
       // A start past the end (or an end before the start) would leave less than the least: nothing happens.
       if (k === 'i' ? at > kept.end - MIN_TRIM_SECONDS : at < kept.start + MIN_TRIM_SECONDS) return;
       actions.current.saveTrim(k === 'i' ? { ...kept, start: at } : { ...kept, end: at });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // The speed, from the keyboard (there is no speed button): [ slower, ] faster, \ back to 1×; never while typing.
+  const rateKeys = useRef({ rate: playbackRate, set: onPlaybackRateChange });
+  rateKeys.current = { rate: playbackRate, set: onPlaybackRateChange };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key !== '[' && e.key !== ']' && e.key !== '\\') return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      const { rate, set } = rateKeys.current;
+      if (!set) return;
+      e.preventDefault();
+      const at = PLAY_RATES.indexOf(rate);
+      const here = at < 0 ? PLAY_RATES.indexOf(1) : at;
+      set(e.key === '\\' ? 1 : PLAY_RATES[Math.max(0, Math.min(PLAY_RATES.length - 1, here + (e.key === ']' ? 1 : -1)))]);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1019,7 +1045,7 @@ export const VideoEditWindow: React.FC<{
           if (e.button !== 0) return;
           e.stopPropagation();
           const laneWidth = e.currentTarget.parentElement?.getBoundingClientRect().width || 1;
-          trimDrag.current = { edge, snapWithin: (SNAP_PX / laneWidth) * windowSeconds };
+          trimDrag.current = { edge, snapWithin: snapRef.current ? (SNAP_PX / laneWidth) * windowSeconds : 0 };
           e.currentTarget.setPointerCapture(e.pointerId);
         },
         onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1122,7 +1148,7 @@ export const VideoEditWindow: React.FC<{
           t0: timeAt(e.clientX),
           x0: e.clientX,
           moved: false,
-          snapWithin: (SNAP_PX / laneWidth) * windowSeconds,
+          snapWithin: snapRef.current ? (SNAP_PX / laneWidth) * windowSeconds : 0,
         };
         e.currentTarget.setPointerCapture(e.pointerId);
       };
@@ -1272,6 +1298,7 @@ export const VideoEditWindow: React.FC<{
     return [
       {
         key: 'video',
+        label: 'V1',
         kind: 'video' as const,
         visibility: { label: 'Video strip', shownByDefault: true },
         height: VIDEO_LANE_HEIGHT,
@@ -1321,6 +1348,7 @@ export const VideoEditWindow: React.FC<{
         ? [
             {
               key: 'looks',
+              label: 'Looks',
               kind: 'video' as const,
               visibility: { label: 'Looks', shownByDefault: true },
               height: TEXT_LANE_HEIGHT,
@@ -1338,6 +1366,7 @@ export const VideoEditWindow: React.FC<{
         : []),
       {
         key: 'texts',
+        label: 'T1',
         kind: 'text' as const,
         visibility: { label: 'Text overlays', shownByDefault: textsNow.length > 0 },
         height: TEXT_LANE_HEIGHT,
@@ -1358,6 +1387,7 @@ export const VideoEditWindow: React.FC<{
         ? [
             {
               key: 'person',
+              label: 'Person',
               kind: 'text' as const,
               height: TEXT_LANE_HEIGHT,
               group: TEXT_GROUP,
@@ -1368,6 +1398,7 @@ export const VideoEditWindow: React.FC<{
             },
             {
               key: 'textsBehind',
+              label: 'T2',
               kind: 'text' as const,
               height: TEXT_LANE_HEIGHT,
               group: TEXT_GROUP,
@@ -1388,6 +1419,7 @@ export const VideoEditWindow: React.FC<{
         : []),
       {
         key: 'captions',
+        label: 'Captions',
         kind: 'captions' as const,
         visibility: { label: 'Captions', shownByDefault: true },
         height: moving ? CAPTION_LANE_HEIGHT + 10 : CAPTION_LANE_HEIGHT,
@@ -1548,30 +1580,6 @@ export const VideoEditWindow: React.FC<{
   };
   const keptLength = trimmed ? trimNow.end - trimNow.start : length;
   const outSize = framed ?? videoSize;
-  const transport = (
-    <span className="flex items-center gap-1.5">
-      {transportExtras}
-      <button type="button" onClick={prevCaption} title="Previous caption" aria-label="Previous caption" className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default">
-        <ChevronsLeft className="w-4 h-4" />
-      </button>
-      <button
-        type="button"
-        onClick={onTogglePlay}
-        title={clock.isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-        aria-label={clock.isPlaying ? 'Pause' : 'Play'}
-        className="w-9 h-9 rounded-full bg-white hover:bg-slate-100 text-slate-950 flex items-center justify-center cursor-default shadow-md shadow-black/50"
-      >
-        {clock.isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
-      </button>
-      <button type="button" onClick={nextCaption} title="Next caption" aria-label="Next caption" className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default">
-        <ChevronsRight className="w-4 h-4" />
-      </button>
-      <span className="ml-1 h-8 px-2.5 rounded-lg border border-edge bg-[#0b0c0e] flex items-center font-mono text-[12px] tabular-nums whitespace-nowrap">
-        <span className="text-slate-100"><LiveTimecode clock={clock} /></span>
-        <span className="text-slate-500">&nbsp;/ {formatTimecode(total)}</span>
-      </span>
-    </span>
-  );
   const chip = 'h-6 rounded-md flex items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-40 cursor-default';
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Video edit" className="fixed inset-0 z-[45] flex flex-col bg-[#08090a] text-slate-100">
@@ -2382,10 +2390,12 @@ export const VideoEditWindow: React.FC<{
           </div>
 
           {/* The timeline: the video, the captions and the dub's lanes; it scrolls inside, the window never does */}
+          {/* As tall as its tracks, up to the height dragged here: the room it does not need goes to the picture */}
           <section
+            ref={timelineBoxRef}
             aria-label="Timeline"
             className={`${PANEL} flex flex-col shrink-0 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar p-2`}
-            style={{ height: timelineHeight }}
+            style={{ maxHeight: timelineHeight }}
             onPointerDownCapture={() => {
               area.current = 'audio';
             }}
@@ -2423,9 +2433,9 @@ export const VideoEditWindow: React.FC<{
                 </span>
                 {insertLane.tools}
               </>,
-              transport,
+              undefined, // No transport row: Space plays, [ ] set the speed, the corner shows where and how fast
               { value: trackView, onChange: setTrackView },
-              { blade, setBlade, onPicked: onDubPicked, actions: dubActions }
+              { blade, setBlade, onPicked: onDubPicked, actions: dubActions, corner: { length: total, rate: playbackRate } }
             )}
             {insertLane.contextMenu}
           </section>

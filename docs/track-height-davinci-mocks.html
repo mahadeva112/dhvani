@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — Track height mocks (DaVinci-like)</title>
+<style>
+:root {
+  --bg:#08090a; --panel:#111214; --panel2:#15161a; --raise:#232529; --edge:#232529; --edge2:#34363c;
+  --ink:#ececef; --ink2:#c6c8ce; --ink3:#8b8e98; --ink4:#5a5d66;
+  --accent:#8b5cf6; --on-bg:rgba(139,92,246,.18); --on-ink:#ddd6fe;
+  --pick:#fbbf24; --blade:#f43f5e; --lane:#0d0e10; --lane2:#101114; --ruler:#141518;
+  --tip-bg:#ececef; --tip-ink:#111214;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:13px/1.45 Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", sans-serif; }
+.mono { font-family:"JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric:tabular-nums; }
+.i { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+button { font:inherit; color:inherit; }
+kbd { font:11px "JetBrains Mono", monospace; padding:0 5px; border-radius:4px; border:1px solid var(--edge2); color:var(--ink2); background:var(--panel2); }
+
+.page { max-width:1400px; margin:0 auto; padding:20px; }
+h1 { font-size:15px; font-weight:600; margin:0; }
+.lead { color:var(--ink3); margin:4px 0 0; max-width:960px; }
+.seg { display:inline-flex; padding:3px; gap:2px; border-radius:10px; background:var(--panel); border:1px solid var(--edge); margin-top:14px; }
+.seg button { border:0; background:none; padding:6px 14px; border-radius:7px; color:var(--ink3); cursor:pointer; }
+.seg button[aria-pressed="true"] { background:var(--on-bg); color:var(--on-ink); }
+.notes { margin:12px 0 0; padding:12px 14px; background:var(--panel); border:1px solid var(--edge); border-radius:10px; color:var(--ink2); }
+.notes b { color:var(--ink); }
+.notes ul { margin:6px 0 0; padding-left:18px; }
+.notes li { margin:2px 0; }
+
+/* ---------- The timeline ---------- */
+.tl { position:relative; margin-top:14px; height:470px; display:flex; flex-direction:column; background:var(--panel); border:1px solid var(--edge); border-radius:10px; overflow:hidden; user-select:none; }
+/* Mock C: the timeline is as tall as its tracks (up to 470 px, then it scrolls) — no empty room under the last track */
+.tl.fit { height:auto; max-height:470px; }
+.bar { flex:none; height:44px; display:flex; align-items:center; gap:6px; padding:0 10px; border-bottom:1px solid var(--edge); }
+.bar .sp { flex:1; }
+.tb { height:28px; min-width:28px; padding:0 8px; display:inline-flex; align-items:center; justify-content:center; gap:6px; border-radius:7px; border:1px solid transparent; background:none; color:var(--ink2); cursor:pointer; }
+.tb:hover { background:var(--raise); }
+.tb[aria-pressed="true"] { background:var(--on-bg); color:var(--on-ink); border-color:rgba(139,92,246,.4); }
+.tc { padding:3px 10px; border:1px solid var(--edge2); border-radius:7px; color:var(--ink2); font-size:12px; }
+.play { width:32px; height:32px; border-radius:50%; background:#fff; color:#111; border:0; display:grid; place-items:center; }
+
+.pane { position:relative; overflow-y:auto; overflow-x:hidden; display:flex; flex-direction:column; scrollbar-gutter:stable; }
+.pane::-webkit-scrollbar { width:8px; } .pane::-webkit-scrollbar-thumb { background:var(--edge2); border-radius:4px; }
+.pane.top { flex:none; }
+.pane.bottom { flex:1; min-height:0; }
+.anchor-end > .stack { margin-top:auto; }   /* video tracks sit on the divider, room grows upward */
+.stack { display:flex; flex-direction:column; }
+
+.ruler { position:sticky; top:0; z-index:5; display:grid; grid-template-columns:13rem 1fr; height:34px; background:var(--ruler); border-bottom:1px solid var(--edge); flex:none; }
+.ruler .corner { border-right:1px solid var(--edge); display:flex; flex-direction:column; justify-content:center; padding:0 10px; line-height:1.15; white-space:nowrap; cursor:default; }
+.corner .sub2 { display:flex; align-items:center; gap:6px; }
+.corner .now { font-size:13px; font-weight:600; color:var(--ink); }
+.corner .len { font-size:11px; color:var(--ink4); }
+.corner .rate { font:600 11px "JetBrains Mono", monospace; padding:0 4px; border-radius:4px; background:var(--on-bg); color:var(--on-ink); }
+.ruler .ticks { position:relative; }
+.ruler .tick { position:absolute; top:0; bottom:0; border-left:1px solid var(--edge2); padding-left:4px; font-size:11px; color:var(--ink3); display:flex; align-items:flex-end; padding-bottom:3px; }
+
+.row { position:relative; display:grid; grid-template-columns:13rem 1fr; border-bottom:1px solid var(--edge); flex:none; }
+.pane.top .row { border-bottom:0; border-top:1px solid var(--edge); }
+.head { position:relative; display:flex; align-items:center; gap:7px; padding:0 8px 0 0; border-right:1px solid var(--edge); background:var(--panel2); overflow:hidden; }
+.head .edge { align-self:stretch; width:3px; flex:none; }
+.badge { font:600 11px "JetBrains Mono", monospace; padding:1px 5px; border-radius:4px; background:var(--raise); color:var(--ink2); flex:none; }
+.head .name { font-size:12px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.head .sub { font-size:11px; color:var(--ink4); white-space:nowrap; }
+.head .col { display:flex; flex-direction:column; min-width:0; flex:1; }
+.head .btns { display:flex; gap:3px; align-items:center; }
+.hb { width:20px; height:18px; border-radius:4px; border:1px solid var(--edge2); background:var(--panel); display:grid; place-items:center; font:600 10px "JetBrains Mono", monospace; color:var(--ink3); }
+.hb.m-on { background:#e11d48; color:#fff; border-color:#e11d48; }
+.fader { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--ink3); white-space:nowrap; }
+.fader i { display:block; width:40px; height:3px; border-radius:2px; background:linear-gradient(90deg,#818cf8 70%, var(--edge2) 70%); position:relative; }
+.fader i::after { content:""; position:absolute; left:70%; top:50%; width:10px; height:10px; margin:-5px; border-radius:50%; background:#a5b4fc; }
+.short .sub, .short .fader { display:none; }
+.tiny .name, .tiny .btns { display:none; }
+
+.lane { position:relative; background:var(--lane); overflow:hidden; }
+.row:nth-child(even) .lane { background:var(--lane2); }
+.clip { position:absolute; top:2px; bottom:2px; border-radius:2px; overflow:hidden; border:1px solid rgba(255,255,255,.08); }
+.clip .nm { position:absolute; left:0; right:0; top:0; height:15px; padding:0 5px; font-size:11px; line-height:15px; color:#fff; background:rgba(0,0,0,.35); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; z-index:1; }
+.clip svg { position:absolute; left:0; right:0; bottom:0; width:100%; }
+.clip.cap { background:#0e3a55; border-color:#38bdf8; color:#e0f2fe; font-size:11px; padding:0 4px; display:flex; align-items:center; white-space:nowrap; overflow:hidden; }
+.clip.txt { background:#3b2a5e; border-color:#a78bfa; color:#ede9fe; font-size:11px; padding:0 5px; display:flex; align-items:center; white-space:nowrap; overflow:hidden; }
+.clip.film { background-color:#1d2633; background-image:var(--frames); background-size:var(--fw) 100%; background-repeat:repeat-x; }
+.clip.ins { background-color:#24332a; background-image:var(--frames2); background-size:var(--fw) 100%; background-repeat:repeat-x; }
+
+/* grips: the edge away from the divider */
+.grip { position:absolute; left:0; right:0; height:7px; z-index:6; cursor:ns-resize; }
+.grip.b { bottom:-4px; } .grip.t { top:-4px; }
+.grip::after { content:""; position:absolute; left:0; right:0; top:3px; height:1px; background:transparent; }
+.grip:hover::after, .grip.lit::after { background:var(--accent); height:2px; top:2px; }
+
+.divider { flex:none; height:9px; cursor:row-resize; background:var(--panel); border-top:1px solid var(--edge2); border-bottom:1px solid var(--edge2); display:grid; place-items:center; }
+.divider:hover { background:rgba(139,92,246,.2); }
+.divider span { width:44px; height:3px; border-radius:2px; background:var(--edge2); }
+.divider.thick { height:11px; background:#1b1c20; border-color:#3f4148; }
+
+/* One playhead for the whole timeline: from the ruler, across the divider, to the last audio track — never broken */
+.phlayer { position:absolute; top:44px; bottom:0; left:13rem; right:8px; z-index:8; pointer-events:none; }
+.playhead { position:absolute; top:0; bottom:0; width:1px; margin-left:-0.5px; background:var(--blade); }
+.playhead::before { content:""; position:absolute; top:0; left:-6px; width:13px; height:15px; background:var(--blade); clip-path:polygon(0 0,100% 0,100% 60%,50% 100%,0 60%); }
+.tip { position:fixed; z-index:50; pointer-events:none; padding:3px 7px; border-radius:6px; background:var(--tip-bg); color:var(--tip-ink); font-size:11px; display:none; white-space:nowrap; }
+
+/* Mock B: height popover */
+.pop { position:absolute; right:10px; top:40px; z-index:20; width:280px; padding:12px; background:var(--panel2); border:1px solid var(--edge2); border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.5); display:none; }
+.pop.open { display:block; }
+.pop h3 { margin:0 0 8px; font-size:12px; font-weight:600; color:var(--ink2); }
+.pop label { display:grid; grid-template-columns:52px 1fr 40px; align-items:center; gap:8px; font-size:12px; color:var(--ink2); margin:6px 0; }
+.pop input[type=range] { accent-color:#8b5cf6; width:100%; }
+.pop .sz { display:flex; gap:4px; margin-top:10px; }
+.pop .sz button { flex:1; height:26px; border-radius:6px; border:1px solid var(--edge2); background:var(--panel); color:var(--ink2); cursor:pointer; font-size:12px; }
+.pop .sz button:hover { background:var(--raise); }
+.pop .hint { margin-top:10px; font-size:11px; color:var(--ink4); }
+.wrap { position:relative; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Video edit timeline — ট্র্যাক উচ্চতা, DaVinci-র মতো</h1>
+  <p class="lead">তিনটে mock-ই সত্যি টানা যায়: ট্র্যাকের কিনারা টানুন, মাঝের দাগ টানুন, ট্র্যাকের মাথার উপর <kbd>Shift</kbd> + scroll করুন। Double-click করলে আগের মাপ।<br>চালানোর বোতাম নেই: <kbd>Space</kbd> চালায় বা থামায়, <kbd>[</kbd> <kbd>]</kbd> গতি কমায় বা বাড়ায় (0.75× থেকে 1.5×), <kbd></kbd> আবার 1×। বাঁদিকের কোণে সময় আর পুরো দৈর্ঘ্য; গতি 1× না হলে তার পাশে লেখা থাকে।</p>
+  <div class="seg" id="tabs">
+    <button data-m="A" aria-pressed="true">Mock A · DaVinci ভাগ</button>
+    <button data-m="B" aria-pressed="false">Mock B · A + উচ্চতা slider</button>
+    <button data-m="C" aria-pressed="false">Mock C · এখনকার মতো, শুধু টানা</button>
+  </div>
+  <div class="notes" id="notes"></div>
+  <div class="wrap">
+    <div class="tl" id="tl"></div>
+  </div>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+const NOTES = {
+  A: `<b>Mock A · DaVinci ভাগ</b><ul>
+    <li>ভিডিও ট্র্যাক মাঝের দাগের গায়ে বসে, উপরের দিকে ওঠে: নিচে V1, তার উপরে V2, T1, ST1। অডিও দাগের নিচ থেকে নামে। ফাঁকা জায়গা থাকে উপরে আর নিচে, মাঝখানে নয়।</li>
+    <li>মাঝের দাগ মোটা, টানলে ভিডিও বা অডিও বেশি জায়গা পায়।</li>
+    <li>প্রতিটা ট্র্যাক আলাদা টানা যায়: ভিডিও ট্র্যাকের উপরের কিনারা, অডিও ট্র্যাকের নিচের কিনারা। যেকোনো কিনারা <b>নিচে টানলে বড়</b>, উপরে টানলে ছোট।</li>
+    <li>ট্র্যাক বড় হলে V1-এ ছবি বড়, অডিওতে wave বড়। ছোট হলে মাথায় শুধু badge + নাম থাকে।</li></ul>`,
+  B: `<b>Mock B · A + উচ্চতা slider</b><ul>
+    <li>A-র সবকিছু, সঙ্গে toolbar-এ <b>Track height</b> বোতাম (ডানদিকে, zoom-এর পাশে)।</li>
+    <li>তাতে দুটো slider: <b>Video</b> আর <b>Audio</b>। এক টানে সব ভিডিও বা সব অডিও ট্র্যাক বড়-ছোট হয়, DaVinci-র Timeline View Options-এর মতো।</li>
+    <li>S / M / L / XL এক ক্লিকে মাপ; <b>Reset</b> সবকিছু আগের মাপে।</li>
+    <li>একটা ট্র্যাক আলাদা টানলে সেটা নিজের মাপ রাখে, slider তার উপর গুণ করে।</li></ul>`,
+  C: `<b>Mock C · এখনকার মতো, শুধু টানা</b><ul>
+    <li>ভিডিও ট্র্যাক উপর থেকে (ST1, T1, V2, V1), তার ঠিক নিচে অডিও (Original, Hindi dub)। মাঝে ফাঁকা জায়গা নেই, আলাদা করার দাগও নেই: সব ট্র্যাক এক তালিকায়, একসঙ্গে scroll হয়।</li>
+    <li>শুধু নতুন: V1, V2, ST1, T1-এর <b>নিচের</b> কিনারা টেনে উচ্চতা বদলানো, অডিও ট্র্যাকের মতো।</li>
+    <li>Playhead রুলার থেকে শেষ ট্র্যাক পর্যন্ত একটানা।</li>
+    <li>শুরুর মাপ DaVinci-র মতো: ST1 48 · T1 26 · V2 26 · V1 36 · অডিও 66 px। সরু ট্র্যাকেও lock/চোখ বা M/S থাকে।</li></ul>`,
+};
+
+// Own sizes measured from DaVinci Resolve's Edit page: thin picture tracks, tall sound tracks, captions in between
+const OWN = { ST1:48, T1:26, V2:26, V1:36, SRC:66, A1:66 };
+const VIDEO = ['ST1','T1','V2','V1'];   // top to bottom
+const AUDIO = ['SRC','A1'];
+const META = {
+  ST1:{ name:'Captions', sub:'34 clips', col:'#38bdf8', kind:'v' },
+  T1:{ name:'Text', sub:'2 clips', col:'#a78bfa', kind:'v' },
+  V2:{ name:'Video 2', sub:'1 clip', col:'#4ade80', kind:'v' },
+  V1:{ name:'Video 1', sub:'interview.mp4', col:'#60a5fa', kind:'v' },
+  SRC:{ name:'Original', sub:'12 clips', col:'#22d3ee', kind:'a' },
+  A1:{ name:'Hindi dub', sub:'21 clips', col:'#818cf8', kind:'a' },
+};
+const DUR = 70;
+const pct = (s) => (s / DUR * 100) + '%';
+const COLS = ['#2f5b6b','#6b3a55','#5e5636','#4b4670'];
+
+let mock = 'A';
+const st = { h:{...OWN}, split:230, vScale:1, aScale:1 };
+const per = { A:null, B:null, C:null };
+
+// deterministic noise
+function rnd(seed){ let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+function wave(seed, n=80){
+  const r = rnd(seed * 97 + 13); let d = 'M0 50 ';
+  const pts = [];
+  for (let i = 0; i <= n; i++){ const a = 8 + r()*40*(0.5+0.5*Math.sin(i/4+seed)); pts.push([i*(100/n), a]); }
+  pts.forEach(([x,a]) => d += `L${x.toFixed(2)} ${(50-a).toFixed(1)} `);
+  for (let i = pts.length-1; i >= 0; i--){ const [x,a] = pts[i]; d += `L${x.toFixed(2)} ${(50+a).toFixed(1)} `; }
+  return `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="top:16px;height:calc(100% - 16px)"><path d="${d}Z" fill="rgba(255,255,255,.85)"/></svg>`;
+}
+
+const SRC_CLIPS = [[0.5,6.3],[7.4,18.5],[20.3,22.2],[30.6,47.3],[48.6,56],[57.2,66],[68,69.8]];
+const DUB_CLIPS = [[0.5,6.6],[7.2,12],[12.3,18.5],[20,22.2],[30.6,33],[34.6,39.6],[41,47.3],[48.6,55.5],[57,61.5],[62,64.7],[65.6,69.6]];
+const CAPS = []; { let t = 0.4; const r = rnd(5); const words=['आ...','ख','मैं ये...','अ...','म...','तो ...','या...','नि...','हर ...','चौ...','ये ...','बन ...','खाने ...','और रह...','पेट...','क्यों...','उसे...']; let k=0; while (t < 68){ const len = 1 + r()*2.6; if (!(t > 21 && t < 29)) CAPS.push([t, Math.min(len, 68-t), words[k++ % words.length]]); t += len + 0.15; } }
+
+function lane(id, h){
+  if (id === 'ST1') return CAPS.map(([s,l,w]) => `<div class="clip cap" style="left:${pct(s)};width:${pct(l)};font-size:${Math.min(13, 9 + h/12)}px">${w}</div>`).join('');
+  if (id === 'T1') return `<div class="clip txt" style="left:${pct(3)};width:${pct(8)}">Title · शुरुआत</div><div class="clip txt" style="left:${pct(31)};width:${pct(9)}">Name · role</div>`;
+  if (id === 'V2') return `<div class="clip ins" style="left:${pct(36)};width:${pct(12)}"><div class="nm">b-roll_river.mp4</div></div>`;
+  if (id === 'V1') return `<div class="clip film" style="left:0;width:100%"><div class="nm">interview.mp4</div></div>`;
+  const list = id === 'SRC' ? SRC_CLIPS : DUB_CLIPS;
+  return list.map(([s,e],i) => `<div class="clip" style="left:${pct(s)};width:${pct(e-s)};background:${COLS[i%4]}"><div class="nm">${id==='SRC'? i+1 : (i+1)+''}</div>${wave(i+ (id==='SRC'?1:50))}</div>`).join('');
+}
+
+function frames(h, hue){
+  // a picture strip: one 16:9 frame per height step
+  const w = Math.max(24, Math.round((h - 4) * 16 / 9));
+  const img = `linear-gradient(90deg, rgba(0,0,0,.55) 0 1px, transparent 1px), radial-gradient(circle at 50% 38%, hsl(${hue} 30% 62%) 0 18%, transparent 19%), linear-gradient(180deg, hsl(${hue} 25% 32%) 0 60%, hsl(${hue} 20% 18%) 60%)`;
+  return { w, img };
+}
+
+function heightOf(id){
+  const base = st.h[id];
+  if (mock !== 'B') return base;
+  const s = META[id].kind === 'v' ? st.vScale : st.aScale;
+  return Math.max(18, Math.min(240, Math.round(base * s)));
+}
+
+function headHTML(id, h){
+  // Like Resolve: lock/eye or M/S stay on even in a thin track; only the second line goes
+  const m = META[id], cls = h < 22 ? 'short tiny' : h < 40 ? 'short' : '';
+  const vbtn = `<span class="hb" title="Lock"><svg class="i" viewBox="0 0 24 24" style="width:11px;height:11px"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><span class="hb" title="Show"><svg class="i" viewBox="0 0 24 24" style="width:11px;height:11px"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span>`;
+  const abtn = `<span class="hb ${id==='SRC'?'m-on':''}">M</span><span class="hb">S</span>`;
+  return `<div class="head ${cls}" data-head="${id}"><span class="edge" style="background:${m.col}"></span>
+    <span class="badge">${id}</span>
+    <span class="col"><span class="name">${m.name}</span><span class="sub">${m.sub}</span>
+      ${m.kind==='a' && h >= 52 ? `<span class="fader"><i></i><span class="mono">${id==='SRC'?'-3.5':'0.0'} dB</span></span>` : ''}</span>
+    <span class="btns">${m.kind==='v' ? vbtn : abtn}</span></div>`;
+}
+
+function rowHTML(id, gripSide){
+  const h = heightOf(id);
+  const own = OWN[id];
+  let style = `height:${h}px`;
+  if (id === 'V1'){ const f = frames(h, 210); style += `;--fw:${f.w}px;--frames:${f.img}`; }
+  if (id === 'V2'){ const f = frames(h, 140); style += `;--fw:${f.w}px;--frames2:${f.img}`; }
+  return `<div class="row" style="${style}" data-row="${id}">
+    ${headHTML(id, h)}
+    <div class="lane">${lane(id, h)}</div>
+    <div class="grip ${gripSide}" data-grip="${id}"></div>
+  </div>`;
+}
+
+function ticks(){
+  let t = '';
+  for (let s = 0; s < DUR; s += 15){ const mm = String(Math.floor(s/60)).padStart(2,'0'), ss = String(s%60).padStart(2,'0'); t += `<div class="tick mono" style="left:${pct(s)}">00:${mm}:${ss}:00</div>`; }
+  return t;
+}
+
+// Playing: no buttons — Space plays or pauses, [ ] slower / faster, \ back to 1×. The corner shows where, how long, and the speed when it is not 1×.
+const RATES = [0.75, 1, 1.25, 1.5];
+const LENGTH = 69.4;
+const play = { t:16.4, on:false, rate:1, last:0 };
+const FPS = 25;
+function tc(s){
+  const w = Math.floor(s), f = Math.min(FPS - 1, Math.floor((s - w) * FPS + 1e-6)), p = (n) => String(n).padStart(2, '0');
+  return `${p(Math.floor(w / 3600))}:${p(Math.floor(w / 60) % 60)}:${p(w % 60)}:${p(f)}`;
+}
+const rateText = () => (play.rate === 1 ? '' : `${play.rate}×`);
+function corner(){
+  return `<div class="corner" id="corner" title="Space: play or pause · [ ]: slower, faster · \\: back to 1×">
+    <span class="mono now">${tc(play.t)}</span>
+    <span class="sub2"><span class="mono len">of ${tc(LENGTH)}</span><span class="rate" ${play.rate === 1 ? 'hidden' : ''}>${rateText()}</span></span></div>`;
+}
+function showPlay(){
+  document.querySelectorAll('.phlayer .playhead').forEach((p) => (p.style.left = pct(play.t)));
+  const now = document.querySelector('#corner .now');
+  if (now) now.textContent = tc(play.t);
+  const r = document.querySelector('#corner .rate');
+  if (r){ r.textContent = rateText(); r.hidden = play.rate === 1; }
+}
+function tick(){
+  if (!play.on) return;
+  const at = performance.now();
+  play.t = Math.min(LENGTH, play.t + (at - play.last) / 1000 * play.rate);
+  play.last = at;
+  if (play.t >= LENGTH) play.on = false;
+  showPlay();
+  setTimeout(tick, 40);
+}
+window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Space'){
+    e.preventDefault();
+    play.on = !play.on;
+    if (play.on){ if (play.t >= LENGTH) play.t = 0; play.last = performance.now(); tick(); }
+    return;
+  }
+  const i = RATES.indexOf(play.rate);
+  if (e.key === '[') play.rate = RATES[Math.max(0, i - 1)];
+  else if (e.key === ']') play.rate = RATES[Math.min(RATES.length - 1, i + 1)];
+  else if (e.key === '\\') play.rate = 1;
+  else return;
+  e.preventDefault();
+  showPlay();
+  const c = document.getElementById('corner')?.getBoundingClientRect();
+  if (c){ showTip({ clientX:c.left, clientY:c.bottom }, `Speed ${play.rate}×`); clearTimeout(window._rt); window._rt = setTimeout(hideTip, 900); }
+});
+
+function toolbar(){
+  return `<div class="bar">
+    <button class="tb" aria-pressed="true" title="Snap"><svg class="i" viewBox="0 0 24 24"><path d="M6 3v8a6 6 0 0 0 12 0V3M6 7h4M14 7h4"/></svg></button>
+    <button class="tb" title="Select"><svg class="i" viewBox="0 0 24 24"><path d="M5 3l14 7-6 2-2 6z"/></svg></button>
+    <button class="tb" title="Linked"><svg class="i" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
+    <span class="sp"></span>
+    ${mock === 'B' ? `<button class="tb" id="hbtn" aria-pressed="false" title="Track height"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4M3 12h4M17 12h4"/></svg><span style="font-size:12px">Track height</span></button>` : ''}
+    <span class="tc">Tracks: All ▾</span>
+    <button class="tb" title="Zoom"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M8 11h6"/></svg></button>
+    <button class="tb" title="More">⋯</button>
+  </div>
+  ${mock === 'B' ? `<div class="pop" id="pop"><h3>Track height</h3>
+    <label>Video <input type="range" id="vs" min="0.5" max="3" step="0.05" value="${st.vScale}"><span class="mono" id="vsv">×${st.vScale.toFixed(1)}</span></label>
+    <label>Audio <input type="range" id="as" min="0.5" max="3" step="0.05" value="${st.aScale}"><span class="mono" id="asv">×${st.aScale.toFixed(1)}</span></label>
+    <div class="sz"><button data-sz="0.7">S</button><button data-sz="1">M</button><button data-sz="1.5">L</button><button data-sz="2.2">XL</button><button data-sz="reset">Reset</button></div>
+    <div class="hint">একটা ট্র্যাক আলাদা টানলে সেটা নিজের মাপ রাখে · <kbd>Shift</kbd> + scroll ট্র্যাকের মাথায়</div></div>` : ''}`;
+}
+
+function render(){
+  const tl = document.getElementById('tl');
+  tl.classList.toggle('fit', mock === 'C');
+  const davinci = mock !== 'C';
+  const vRows = VIDEO.map(id => rowHTML(id, davinci ? 't' : 'b')).join('');
+  const aRows = AUDIO.map(id => rowHTML(id, 'b')).join('');
+  const popOpen = document.getElementById('pop')?.classList.contains('open');
+  const ruler = `<div class="ruler">${corner()}<div class="ticks">${ticks()}</div></div>`;
+  // Mock C: one list of tracks, sound right under the picture — no empty room, no bar between them
+  tl.innerHTML = toolbar() + (!davinci ? `
+    <div class="pane bottom">${ruler}<div class="stack">${vRows}${aRows}</div></div>
+    <div class="phlayer"><div class="playhead" style="left:${pct(play.t)}"></div></div>` : `
+    <div class="pane top ${davinci ? 'anchor-end' : ''}" id="ptop" style="height:${st.split}px">
+      <div class="ruler">${corner()}<div class="ticks">${ticks()}</div></div>
+      <div class="stack">${vRows}</div>
+    </div>
+    <div class="divider ${davinci ? 'thick' : ''}" id="div" title="Drag: more room for video or audio · double-click: share it again"><span></span></div>
+    <div class="pane bottom"><div class="stack">${aRows}</div></div>
+    <div class="phlayer"><div class="playhead" style="left:${pct(play.t)}"></div></div>`);
+  if (popOpen) document.getElementById('pop')?.classList.add('open');
+  wire();
+}
+
+const tip = document.getElementById('tip');
+function showTip(e, text){ tip.style.display = 'block'; tip.style.left = (e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 12) + 'px'; tip.textContent = text; }
+function hideTip(){ tip.style.display = 'none'; }
+const label = (id) => `${META[id].name} · ${Math.abs(heightOf(id) - OWN[id]) < 1 ? 'its own size' : '×' + (heightOf(id)/OWN[id]).toFixed(1)}`;
+
+function setH(id, px){ st.h[id] = Math.max(18, Math.min(240, Math.round(px))); }
+
+function wire(){
+  // track grips
+  document.querySelectorAll('[data-grip]').forEach(g => {
+    const id = g.dataset.grip;
+    g.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); g.setPointerCapture(e.pointerId);
+      const y0 = e.clientY, from = st.h[id];
+      const scale = mock === 'B' ? (META[id].kind==='v' ? st.vScale : st.aScale) : 1;
+      const move = (ev) => {
+        // Down always makes a track taller, whichever edge is held
+        const d = (ev.clientY - y0) / scale;
+        setH(id, from + d);
+        render(); showTip(ev, label(id));
+      };
+      const end = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); hideTip(); };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', end);
+    });
+    g.addEventListener('dblclick', () => { st.h[id] = OWN[id]; render(); });
+    g.addEventListener('pointerenter', (e) => showTip(e, label(id) + ' · drag'));
+    g.addEventListener('pointerleave', hideTip);
+  });
+  // Shift + wheel on a head
+  document.querySelectorAll('[data-head]').forEach(hd => {
+    hd.addEventListener('wheel', (e) => {
+      if (!e.shiftKey) return;
+      e.preventDefault();
+      const id = hd.dataset.head;
+      setH(id, st.h[id] + (e.deltaY < 0 || e.deltaX < 0 ? 6 : -6));
+      render(); showTip(e, label(id)); clearTimeout(window._tt); window._tt = setTimeout(hideTip, 700);
+    }, { passive:false });
+  });
+  // divider
+  const dv = document.getElementById('div') || document.createElement('div');   // Mock C has no bar
+  dv.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const y0 = e.clientY, from = st.split;
+    const move = (ev) => { st.split = Math.max(60, Math.min(360, from + ev.clientY - y0)); document.getElementById('ptop').style.height = st.split + 'px'; };
+    const end = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end);
+  });
+  dv.addEventListener('dblclick', () => { st.split = 230; render(); });
+  // mock B popover
+  const hb = document.getElementById('hbtn');
+  if (hb){
+    const pop = document.getElementById('pop');
+    hb.setAttribute('aria-pressed', pop.classList.contains('open'));
+    hb.onclick = () => { pop.classList.toggle('open'); hb.setAttribute('aria-pressed', pop.classList.contains('open')); };
+    const vs = document.getElementById('vs'), as = document.getElementById('as');
+    vs.oninput = () => { st.vScale = +vs.value; render(); };
+    as.oninput = () => { st.aScale = +as.value; render(); };
+    pop.querySelectorAll('[data-sz]').forEach(b => b.onclick = () => {
+      if (b.dataset.sz === 'reset'){ st.vScale = st.aScale = 1; st.h = {...OWN}; st.split = 230; }
+      else { st.vScale = st.aScale = +b.dataset.sz; }
+      render();
+    });
+  }
+}
+
+document.getElementById('tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  per[mock] = JSON.parse(JSON.stringify(st));
+  mock = b.dataset.m;
+  const saved = per[mock];
+  if (saved) Object.assign(st, saved); else Object.assign(st, { h:{...OWN}, split:230, vScale:1, aScale:1 });
+  document.querySelectorAll('#tabs button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  document.getElementById('notes').innerHTML = NOTES[mock];
+  render();
+});
+document.getElementById('notes').innerHTML = NOTES[mock];
+render();
+</script>
+</body>
+</html>

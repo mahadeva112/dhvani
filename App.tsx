@@ -133,11 +133,11 @@ const OPEN_PROJECT_STORAGE_KEY = 'dhvani_open_project';
  * Not working on a project: its audio, decoded again each time it opens, and
  * the step it is on. Changing these leaves when it was last worked on.
  */
-// Sync settings too: opening an older project saves them for the first time, and that isn't working on it. Nor is making a track taller in Edit timing.
+// Sync settings too: opening an older project saves them for the first time, and that isn't working on it. Nor is making a track taller in Edit timing, or turning Snap off.
 /** Milliseconds after the last edit before Natural is heard in the background. */
 const EXPRESSION_WAIT_MS = 3000;
 
-const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'expressionTags', 'translationRun']);
+const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'syncSnapOff', 'expressionTags', 'translationRun']);
 
 /** A new id for a Sync's bank (syncEpoch), or a bank the server is to be sent. */
 const newSyncId = () =>

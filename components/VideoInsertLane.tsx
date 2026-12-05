@@ -71,7 +71,8 @@ const readDuration = (file: File, signal: AbortSignal) =>
 /** The longest stretch of a clip's sound read in, seconds; trimming past it is silent. */
 const MAX_SOUND_SECONDS = 3600;
 const LINKED_KEY = 'dhvani.videoEdit.linked';
-const LANE_HEIGHT = 38;
+/** A video track's own height (px), as thin as Resolve's; drag its bottom edge for more. */
+const LANE_HEIGHT = 26;
 /** How near, in pixels, an edge comes before it snaps to the playhead or another clip's edge. */
 const SNAP_PX = 8;
 const ms = (t: number) => Math.round(t * 1000) / 1000;
@@ -120,7 +121,9 @@ export const useVideoInsertLanes = (
   /** A clip was picked on its lane (the Clip page opens). */
   onPick?: (id: string) => void,
   /** Blade (B): a click on a clip cuts it there instead of picking it up. */
-  blade = false
+  blade = false,
+  /** Snap (the magnet): off, a clip's edges go exactly where they are dragged. */
+  snapOn = true
 ) => {
   const picker = useRef<HTMLInputElement>(null);
   const pickFor = useRef<number | undefined>(undefined);
@@ -727,6 +730,7 @@ export const useVideoInsertLanes = (
   };
 
   const snap = (time: number, lane: LaneClock, ignore: string, x: number) => {
+    if (!snapOn) return time;
     const perPx = Math.abs(lane.timeAt(x + 1) - lane.timeAt(x)) || 0.01;
     const marks = [0, now(), limit];
     for (const other of clips) if (other.id !== ignore) marks.push(other.start, videoInsertEnd(other, limit));
@@ -979,6 +983,7 @@ export const useVideoInsertLanes = (
     return {
       key: `video-track-${track}`,
       kind: 'video',
+      label: `V${track}`,
       height: LANE_HEIGHT,
       // For the navigator: where this track has clips.
       bars: clips.filter((clip) => insertTrack(clip) === track).map((clip) => ({ start: clip.start, end: videoInsertEnd(clip, limit), id: clip.id })),

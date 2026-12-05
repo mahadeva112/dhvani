@@ -521,6 +521,8 @@ export interface BatchJob {
   syncMarkers?: TimelineNote[] | null;
   /** Edit timing's track heights (px) where they were dragged from their own, by lane name. A view setting: not in the undo history. */
   syncTrackHeights?: Record<string, number> | null;
+  /** Snap (the magnet) turned off: kept with the project and shared by Edit timing and Video edit. Unset = on. A view setting: not in the undo history. */
+  syncSnapOff?: boolean | null;
   /** Each speaker's level in dB, set on their lane in Edit timing; the synced dub is rendered with it (services/speakerLevels.ts). */
   syncSpeakerLevels?: Record<string, number> | null;
   /** Set when the dub was voiced by several speakers: one track per speaker, and what the mix did. */

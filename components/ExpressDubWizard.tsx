@@ -699,7 +699,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'simpleRun' | 'cast' | 'dubPart'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'simpleRun' | 'cast' | 'dubPart'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -5982,6 +5982,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   onMarkersChange={onUpdateJobFields && ((markers) => onUpdateJobFields({ syncMarkers: markers.length > 0 ? markers : null }))}
                   trackHeights={activeJob.syncTrackHeights}
                   onTrackHeightsChange={onUpdateJobFields && ((heights) => onUpdateJobFields({ syncTrackHeights: Object.keys(heights).length > 0 ? heights : null }))}
+                  snap={onUpdateJobFields ? !activeJob.syncSnapOff : undefined}
+                  onSnapChange={onUpdateJobFields && ((on) => onUpdateJobFields({ syncSnapOff: on ? null : true }))}
                   onOpenTakes={
                     renderTakes
                       ? (key, phrase, follow, copy) => {
@@ -6171,16 +6173,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onSeek={seekSource}
               onTogglePlay={onTogglePlay}
               total={sourceLength || syncedLength}
-              transportExtras={
-                <Select
-                  value={String(playbackRate)}
-                  onChange={(v) => onPlaybackRateChange(Number(v))}
-                  ariaLabel="Playback speed"
-                  size="sm"
-                  className="w-[4.5rem] font-mono"
-                  options={[0.75, 1, 1.25, 1.5].map((r) => ({ value: String(r), label: `${r}×` }))}
-                />
-              }
+              snap={!activeJob.syncSnapOff}
+              playbackRate={playbackRate}
+              onPlaybackRateChange={onPlaybackRateChange}
               renderTimeline={renderTimingEditor}
               audioTracks={(activeJob.syncAudioTracks ?? []).map((track) => ({ name: track.name, gainDb: track.gainDb, color: track.color }))}
               mix={videoMix}

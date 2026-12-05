@@ -56,6 +56,8 @@ const ORIGINAL = REAL ? makeOriginal() : null;
 
 const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void }> = ({ lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek }) => {
   const [edits, setEdits] = useState<SyncEdits | null>(null);
+  const [snapOff, setSnapOff] = useState(false);
+  const [heights, setHeights] = useState<Record<string, number> | null>(null);
   return (
     <SyncEditTimeline
       bank={bank}
@@ -80,6 +82,10 @@ const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], 
       transport={transport}
       trackView={trackView}
       videoBridge={videoBridge}
+      snap={!snapOff}
+      onSnapChange={(on) => setSnapOff(!on)}
+      trackHeights={heights}
+      onTrackHeightsChange={setHeights}
       title="Video edit"
     />
   );
@@ -91,6 +97,7 @@ const Bench = () => {
   const [frame, setFrame] = useState(DEFAULT_FRAME);
   const [tracks, setTracks] = useState<VideoTracks | null>(null);
   const [t, setT] = useState(0);
+  const [rate, setRate] = useState(1);
   const [drops, setDrops] = useState<string[]>([]);
   const [texts, setTexts] = useState<TextItem[]>([]);
   const [looks, setLooks] = useState<VideoLook[]>([]);
@@ -102,7 +109,7 @@ const Bench = () => {
     { start: 3.6, end: 6.4, text: 'आज हम बात करेंगे' },
     { start: 7, end: 10.2, text: 'आवाज़ के बारे में' },
   ]);
-  (window as unknown as { benchState: unknown }).benchState = { media, inserts, drops, setT, setInserts, looks, mainKeys };
+  (window as unknown as { benchState: unknown }).benchState = { rate, media, inserts, drops, setT, setInserts, looks, mainKeys };
   return (
     <VideoEditWindow
       video={{ url: '/docs/mock-assets/review-video-demo.mp4', name: 'review-video-demo.mp4' }}
@@ -122,6 +129,8 @@ const Bench = () => {
       onSeek={setT}
       onTogglePlay={() => {}}
       total={30}
+      playbackRate={rate}
+      onPlaybackRateChange={setRate}
       renderTimeline={(lanes, onDropVideo, tools, transport, trackView, videoBridge) => REAL ? (
         <RealTimeline lanes={lanes} onDropVideo={onDropVideo} tools={tools} transport={transport} trackView={trackView} videoBridge={videoBridge} t={t} onSeek={setT} />
       ) : (
