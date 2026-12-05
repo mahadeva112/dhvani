@@ -539,6 +539,20 @@ const useSimpleRun = (props: SimpleModeProps & { job: BatchJob; run: SimpleRun |
   return { step, failed, retry, useDhvani, byEleven, elevenBusy };
 };
 
+/**
+ * The server's long transcription status ("Uploading audio to ElevenLabs for
+ * transcription...") cut to one or two words that fit beside the step.
+ */
+const shortTranscribeStatus = (status?: string): string | null => {
+  const s = (status || '').toLowerCase();
+  if (!s) return null;
+  if (s.includes('upload received') || s.includes('preparing')) return 'Getting ready';
+  if (s.includes('extracting')) return 'Taking sound';
+  if (s.includes('uploading')) return 'Uploading';
+  if (s.includes('building') || s.includes('transcribed') || s.includes('srt')) return 'Making lines';
+  return 'Listening';
+};
+
 const DubbingPage: React.FC<SimpleModeProps & { job: BatchJob; run: SimpleRun | null }> = (props) => {
   const { job, run, transcribeStatus, translationProgress, syncProgress, onSetRun, isTranscribing, isTranslating, dubRunning } = props;
   const { step, failed, retry, useDhvani, byEleven, elevenBusy } = useSimpleRun(props);
@@ -563,7 +577,7 @@ const DubbingPage: React.FC<SimpleModeProps & { job: BatchJob; run: SimpleRun | 
 
   const detail = (s: RunStep): string | null => {
     if (s !== step) return null;
-    if (s === 'transcribe') return transcribeStatus || null;
+    if (s === 'transcribe') return shortTranscribeStatus(transcribeStatus);
     if (s === 'translate' && byEleven) return 'by ElevenLabs · 2–5 min';
     if (s === 'translate' && translationProgress && translationProgress.total > 0) return `${translationProgress.done} of ${translationProgress.total}`;
     if (s === 'dub' && syncProgress && syncProgress.unitsToVoice > 0) return `${syncProgress.unitsVoiced} of ${syncProgress.unitsToVoice} lines`;
@@ -611,7 +625,7 @@ const DubbingPage: React.FC<SimpleModeProps & { job: BatchJob; run: SimpleRun | 
               )}
               <span className={done || now || waiting ? 'text-slate-100' : 'text-slate-500'}>{s.label}</span>
               {waiting && <span className="text-[12.5px] text-slate-400">waiting for you</span>}
-              {detail(s.step) && <span className="ml-auto text-[12px] text-slate-400 font-mono truncate max-w-[50%]">{detail(s.step)}</span>}
+              {detail(s.step) && <span className="ml-auto text-[12.5px] text-slate-300 whitespace-nowrap shrink-0">{detail(s.step)}</span>}
             </li>
           );
         })}

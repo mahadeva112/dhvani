@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.74',
+    changes: [
+      'Simple: while the video is being listened to, the step shows a short word (Uploading, Making lines) that is never cut off.',
+    ],
+  },
+  {
     version: '1.5.73',
     changes: [
       'Video edit: texts and captions get settings like DaVinci Resolve: weight, italic, case, letter space, line height, line breaks, gradient, stroke (with a second line), shadow, glow and a box with corners and a border. Drag a number to change it; ↺ puts a setting back.',
