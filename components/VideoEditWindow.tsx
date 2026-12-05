@@ -656,6 +656,12 @@ export const VideoEditWindow: React.FC<{
     const kept = Number(localStorage.getItem(TIMELINE_HEIGHT_KEY));
     return Number.isFinite(kept) && kept > 0 ? kept : Math.round(window.innerHeight * 0.42);
   });
+  // Until the border is dragged the timeline is as tall as its tracks; a drag makes it exactly that tall,
+  // even with few tracks (room under them, like Resolve). A double-click on the border fits it to its tracks again.
+  const [timelineDragged, setTimelineDragged] = useState(() => {
+    const kept = Number(localStorage.getItem(TIMELINE_HEIGHT_KEY));
+    return Number.isFinite(kept) && kept > 0;
+  });
   const fitTimeline = (h: number) => {
     const room = (bodyRef.current?.clientHeight ?? window.innerHeight - 48) - MIN_STAGE_HEIGHT;
     return Math.round(Math.max(MIN_TIMELINE_HEIGHT, Math.min(h, room)));
@@ -676,17 +682,36 @@ export const VideoEditWindow: React.FC<{
     const h0 = timelineBoxRef.current?.getBoundingClientRect().height ?? timelineHeight;
     const target = e.currentTarget;
     target.setPointerCapture(e.pointerId);
-    const move = (ev: PointerEvent) => setTimelineHeight(fitTimeline(h0 + (y0 - ev.clientY)));
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      moved = true;
+      setTimelineDragged(true);
+      setTimelineHeight(fitTimeline(h0 + (y0 - ev.clientY)));
+    };
     const up = () => {
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
+      if (!moved) return;
       setTimelineHeight((h) => {
-        localStorage.setItem(TIMELINE_HEIGHT_KEY, String(h));
+        try {
+          localStorage.setItem(TIMELINE_HEIGHT_KEY, String(h));
+        } catch {
+          // Kept for this window only.
+        }
         return h;
       });
     };
     target.addEventListener('pointermove', move);
     target.addEventListener('pointerup', up);
+  };
+  const fitTimelineToTracks = () => {
+    setTimelineDragged(false);
+    setTimelineHeight(fitTimeline(Math.round(window.innerHeight * 0.42)));
+    try {
+      localStorage.removeItem(TIMELINE_HEIGHT_KEY);
+    } catch {
+      // Kept for this window only.
+    }
   };
   const { thumbs, duration, size: videoSize } = useVideoThumbs(video.url);
   // The Program's zoom, like a grading viewer's: z times the fitted picture, moved x/y (shares of the stage) from the middle.
@@ -2826,20 +2851,21 @@ export const VideoEditWindow: React.FC<{
             role="separator"
             aria-orientation="horizontal"
             aria-label="Timeline height"
-            title="Drag to make the timeline taller or shorter"
+            title="Drag to make the timeline taller or shorter · double-click to fit it to its tracks"
             onPointerDown={startSplitDrag}
+            onDoubleClick={fitTimelineToTracks}
             className="h-3 shrink-0 cursor-row-resize flex items-center justify-center group"
           >
             <span aria-hidden="true" className="w-12 h-[3px] rounded-full bg-slate-700 group-hover:bg-violet-400" />
           </div>
 
           {/* The timeline: the video, the captions and the dub's lanes; it scrolls inside, the window never does */}
-          {/* As tall as its tracks, up to the height dragged here: the room it does not need goes to the picture */}
+          {/* As tall as its tracks until the border is dragged; then exactly the dragged height */}
           <section
             ref={timelineBoxRef}
             aria-label="Timeline"
             className={`${PANEL} flex flex-col shrink-0 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar p-2`}
-            style={{ maxHeight: timelineHeight }}
+            style={timelineDragged ? { height: timelineHeight } : { maxHeight: timelineHeight }}
             onPointerDownCapture={() => {
               area.current = 'audio';
             }}
