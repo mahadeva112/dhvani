@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.73',
+    changes: [
+      'Video edit: texts and captions get settings like DaVinci Resolve: weight, italic, case, letter space, line height, line breaks, gradient, stroke (with a second line), shadow, glow and a box with corners and a border. Drag a number to change it; ↺ puts a setting back.',
+      'A caption can have a look of its own (Apply to: this caption). Texts can be turned, and you can save a text look to use again.',
+      'The Inspector fits without scrolling sideways; drag its left edge to make it wider or narrower.',
+    ],
+  },
+  {
     version: '1.5.72',
     changes: [
       'Video edit: the Effects Library is a tree like DaVinci Resolve (Media, Captions, Text, Video, Audio), with one search for everything, Favourites (star a title, animation, look or transition) and Recently used.',
