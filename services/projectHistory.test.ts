@@ -13,6 +13,7 @@ import {
   fromStoredHistory,
   isStoredHistory,
   shareWithHistory,
+  simpleUndoFloor,
   stateAt,
   toStoredHistory,
   type HistoryState,
@@ -231,4 +232,23 @@ test('read from a project file, the script and dub share their objects with the 
   assert.equal(some.segments![1], at.segments![1]);
   // Already shared: nothing to change.
   assert.deepEqual(shareWithHistory({ ...read.state, ...shared }, read.history), {});
+});
+
+test("Simple's Undo stops at the first translation before the dub, and at the first dub after it", () => {
+  const blank: HistoryState = { segments: [cue('1', ''), cue('2', '')], syncEpoch: null, syncBank: null, syncBaseReport: null, syncEdits: null, syncTakes: null };
+  const translated: HistoryState = { ...blank, segments: [cue('1', 'एक'), cue('2', 'दो')] };
+  const edited: HistoryState = { ...translated, segments: [cue('1', 'एक!'), cue('2', 'दो')] };
+  let h = recordProjectStep(null, blank, translated, { label: 'Translate' });
+  h = recordProjectStep(h, translated, edited, { label: 'Edit line 1' });
+  // steps: 0 transcript alone, 1 translated, 2 edited
+  assert.equal(simpleUndoFloor(h, false), 1);
+  assert.equal(historyLabels(h, 1).undo, 'Edit line 1');
+  assert.equal(historyLabels(moveTo(h, 1)!, 1).undo, null);
+
+  const dubbed = synced('e1', { segments: edited.segments });
+  h = recordProjectStep(h, edited, dubbed, { label: 'Sync' });
+  const retimed: HistoryState = { ...dubbed, syncEdits: { '1': { offset: 0.2 } } as unknown as HistoryState['syncEdits'] };
+  h = recordProjectStep(h, dubbed, retimed, { label: 'Move line 1' });
+  assert.equal(simpleUndoFloor(h, true), 3);
+  assert.equal(historyLabels(moveTo(h, 3)!, 3).undo, null);
 });

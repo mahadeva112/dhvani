@@ -257,6 +257,7 @@ import {
   keepRecentSyncs,
   moveTo,
   recordProjectStep,
+  simpleUndoFloor,
   stateAt,
   type HistoryState,
   type ProjectHistory,
@@ -4670,7 +4671,10 @@ export default function App() {
     const start = projectHistoryOf(job);
     if (!start) return;
     const history = catchUpProject(start, { ...current, syncEpoch: syncIdOf(job) });
-    const target = moveTo(history, index === -1 ? history.at - 1 : index === -2 ? history.at + 1 : index);
+    const want = index === -1 ? history.at - 1 : index === -2 ? history.at + 1 : index;
+    // Simple Mode's Undo stops at the first translation (or the first dub, once there is one): the page stays.
+    if (uiMode === 'simple' && want < history.at && want < simpleUndoFloor(history, Boolean(syncIdOf(job)))) return;
+    const target = moveTo(history, want);
     if (!target) return;
     const { state, scriptOnly } = stateAt(target);
     const scriptBack = (notice?: string) => {
@@ -4744,10 +4748,15 @@ export default function App() {
   const projectHistoryView = useMemo(
     () =>
       activeHistory && activeJobIdForHistory
-        ? { entries: historyEntries(activeHistory), at: activeHistory.at, labels: historyLabels(activeHistory), goTo: (index: number) => void goToHistoryStepRef.current(activeJobIdForHistory, index) }
+        ? {
+            entries: historyEntries(activeHistory),
+            at: activeHistory.at,
+            labels: historyLabels(activeHistory, uiMode === 'simple' && activeJob ? simpleUndoFloor(activeHistory, Boolean(syncIdOf(activeJob))) : 0),
+            goTo: (index: number) => void goToHistoryStepRef.current(activeJobIdForHistory, index),
+          }
         : undefined,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeHistory, activeJobIdForHistory]
+    [activeHistory, activeJobIdForHistory, uiMode, activeJob && Boolean(syncIdOf(activeJob))]
   );
 
   // Undo from a callback made earlier still runs with what the app has now.
