@@ -21,7 +21,7 @@ import { resolveJoinSettings } from './syncSettings.js';
 import { previewSync } from './syncPreview.js';
 
 /** Grouping, and what voices lines again: kept from the settings the lines were voiced with. */
-export const KEPT_KEYS = ['unitGap', 'maxUnit', 'preserveLongPauses', 'protectedPause', 'speedFit', 'maxVoiceSpeed', 'bestTakes', 'maxRevoice'];
+export const KEPT_KEYS = ['unitGap', 'maxUnit', 'preserveLongPauses', 'protectedPause', 'speedFit', 'maxVoiceSpeed', 'bestTakes', 'maxRevoice', 'pauseTags'];
 
 /** Settings that shape a clip when it is prepared (syncDub.js `fit`): a swap that moves one prepares the clips again. */
 export const CLIP_KEYS = ['removeBreaths', 'breathReduction', 'tailFloorDb', 'tailHold'];

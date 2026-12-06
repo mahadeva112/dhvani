@@ -7,6 +7,7 @@ import {
   synthesizeLines,
   cleanTextForNaturalSpeech,
   performsTags,
+  readsPauseTags,
   getVoiceSettings,
   readSettings,
   DEFAULT_VOICE_SETTINGS,
@@ -123,7 +124,7 @@ export const cartesiaSettings = (settings) => {
  * returns. An ElevenLabs model name on a Cartesia voice (or the other way
  * round) means no model was picked for that engine, so its default is used.
  */
-const makeVoice = ({ voiceId, modelId, voiceSettings }, { requested, seed, steady = false, tuneStability = true }) => {
+const makeVoice = ({ voiceId, modelId, voiceSettings }, { requested, seed, steady = false, tuneStability = true, pauseTags = true }) => {
   const cleanSeed = Number.isInteger(seed) ? seed : undefined;
   if (isCartesiaVoice(voiceId)) {
     return {
@@ -148,6 +149,8 @@ const makeVoice = ({ voiceId, modelId, voiceSettings }, { requested, seed, stead
     ...(steady && { steady: true }),
     // Off: the saved stability is used as it is (see readSettings in speech.js).
     tuneStability,
+    // Eleven v4 with "v4 pause tags" on: pause marks are sent as its pause tags (see readsPauseTags).
+    pauseTags: readsPauseTags(modelId && /^eleven_/.test(modelId) ? modelId : undefined, pauseTags),
   };
 };
 
@@ -160,11 +163,11 @@ const MAX_CAST = 32;
  * voice, is voiced by `main`. Every voice must decode at one sample rate,
  * since nothing is resampled.
  */
-const castVoices = (cast, main, { requested, seed, steady, tuneStability }) => {
+const castVoices = (cast, main, { requested, seed, steady, tuneStability, pauseTags }) => {
   const voices = new Map();
   for (const [speaker, entry] of Object.entries(cast && typeof cast === 'object' ? cast : {}).slice(0, MAX_CAST)) {
     if (typeof speaker !== 'string' || speaker.length > 128 || !entry || typeof entry.voiceId !== 'string' || !entry.voiceId.trim()) continue;
-    voices.set(speaker, makeVoice(entry, { requested, seed, steady, tuneStability }));
+    voices.set(speaker, makeVoice(entry, { requested, seed, steady, tuneStability, pauseTags }));
   }
   const rates = new Set([main, ...voices.values()].map((voice) => parseOutputFormat(voice.outputFormat)?.sampleRate));
   if (rates.size > 1) {
@@ -562,7 +565,7 @@ syncRouter.post(
     const textModelKey = req.get('x-gemini-key') || undefined;
     const audioDebug = debug === true || process.env.DHVANI_AUDIO_DEBUG === '1';
     const cartesiaKey = req.get('x-cartesia-key') || undefined;
-    const voiceOptions = { requested, seed, steady: steady === true, tuneStability: tuneStability !== false };
+    const voiceOptions = { requested, seed, steady: steady === true, tuneStability: tuneStability !== false, pauseTags: resolveJoinSettings(join).pauseTags };
     const voice = cartesia
       ? { ...makeVoice({ voiceId, modelId, voiceSettings }, voiceOptions), outputFormat: format }
       : { ...makeVoice({ voiceId, modelId, voiceSettings }, voiceOptions), modelId, outputFormat: format };
@@ -947,7 +950,7 @@ syncRouter.post(
     const textModelKey = req.get('x-gemini-key') || undefined;
 
     // The voice the line was synced with, as /sync makes it.
-    const voiceOptions = { requested, steady: steady === true, tuneStability: tuneStability !== false };
+    const voiceOptions = { requested, steady: steady === true, tuneStability: tuneStability !== false, pauseTags: resolveJoinSettings(join).pauseTags };
     const main = cartesia
       ? { ...makeVoice({ voiceId, modelId, voiceSettings }, voiceOptions), outputFormat: format }
       : { ...makeVoice({ voiceId, modelId, voiceSettings }, voiceOptions), modelId, outputFormat: format };

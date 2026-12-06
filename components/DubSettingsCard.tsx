@@ -314,7 +314,7 @@ const SLIDERS = [
 ] as const;
 
 const PLACE_KEYS: (keyof SyncJoinSettings)[] = ['chunkSync', 'joinSpokenChunks', 'chunkGapShare', 'maxChunkGap'];
-const PAUSE_KEYS: (keyof SyncJoinSettings)[] = ['matchSourcePauses', 'unmatchedPause', 'cutAtSourcePauses', 'sourceCutMinPause', 'sourceCutMaxInsert', 'tightenSilences', 'tightMinPause', 'tightMargin'];
+const PAUSE_KEYS: (keyof SyncJoinSettings)[] = ['pauseTags', 'matchSourcePauses', 'unmatchedPause', 'cutAtSourcePauses', 'sourceCutMinPause', 'sourceCutMaxInsert', 'tightenSilences', 'tightMinPause', 'tightMargin'];
 const LONG_KEYS: (keyof SyncJoinSettings)[] = ['speedFit', 'maxVoiceSpeed', 'bestTakes', 'maxRevoice'];
 const SOUND_KEYS: (keyof SyncJoinSettings)[] = ['removeBreaths', 'breathReduction'];
 
@@ -506,6 +506,8 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
 
   const { join } = options;
   const screen = options.screen ?? 'any';
+  // Pause tags are read by Eleven v4 (and v4 Turbo) only.
+  const readsV4 = /^eleven_v4/.test(modelId ?? '');
   // Settings Fit to this video left count as the length they started from, fitted; the user's own as the length they are closest to.
   const fittedFrom = options.preset === 'custom' && !isOwnCustom(options) ? lengthPresetOf(options) : null;
   const ownCustom = options.preset === 'custom' && !fittedFrom;
@@ -868,6 +870,20 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
           <Cap icon={Pause} changed={pauseChanged} onReset={() => resetJoin(PAUSE_KEYS)} disabled={disabled}>
             Pauses
           </Cap>
+          <Row
+            name="v4 pause tags"
+            dim={!readsV4}
+            changed={joinChanged('pauseTags')}
+            note={
+              !readsV4
+                ? 'Only Eleven v4 reads pause tags'
+                : join.pauseTags
+                  ? 'Pause marks become [short pause], [pause] or [long pause], so v4 really stops there'
+                  : 'Off: pause marks are sent as “…”, and v4 barely stops there'
+            }
+          >
+            <Switch label="v4 pause tags" on={join.pauseTags} onChange={(on) => setJoin('pauseTags', on)} disabled={disabled || !readsV4} />
+          </Row>
           <Row
             name="Match source pauses"
             changed={joinChanged('matchSourcePauses')}

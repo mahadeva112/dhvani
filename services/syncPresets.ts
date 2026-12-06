@@ -43,6 +43,7 @@ const NATURAL_JOIN: SyncJoinSettings = {
     maxPauseTake: 0.4,
     matchSourcePauses: true,
     unmatchedPause: 0.15,
+    pauseTags: true,
     cutAtSourcePauses: true,
     sourceCutMinPause: 0.3,
     sourceCutMaxInsert: 0.4,

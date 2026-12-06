@@ -92,6 +92,8 @@ export interface SyncJoinSettings {
   /** Pause only where the original speaker did: other pauses inside a line are cut to `unmatchedPause`, even when it fits. */
   matchSourcePauses: boolean;
   unmatchedPause: number;
+  /** Eleven v4: a line's pause marks are sent as v4's pause tags, so the voice really stops; off sends an ellipsis, which v4 barely pauses on. */
+  pauseTags: boolean;
   /**
    * Chunk sync: cut a line where the original speaker paused, so the part after the pause starts where the
    * speaker starts again. At the voice's own pause, else only after a comma or sentence end where the sound dips.

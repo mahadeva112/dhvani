@@ -50,14 +50,31 @@ export const dotsToPauses = (text) =>
   String(text || '').replace(/(?<=[^\s.…])\s*(?:\.{2,}|…+)\s*(?=[^\s.…])/g, ` [pause ${DOTS_PAUSE_SECONDS.toFixed(1)}s] `);
 
 /**
+ * The pause tag Eleven v4 gives a pause of about this many seconds. Measured
+ * 2026-12-05 on 13 languages (bench/tag-bench): between two sentences,
+ * [short pause] added a median 0.24 s, [pause] 0.46 s and [long pause] 1.25 s,
+ * where an ellipsis added only 0.10 s. The tag adds to the breath the voice
+ * already takes at a comma or a sentence end (0.5-0.7 s), so a mark gets the
+ * shorter tag until it is well past that one's length: a pause a little long
+ * is trimmed by Sync, one that never came can't be added back.
+ */
+export const v4PauseTag = (seconds) => {
+  const s = clampPause(seconds);
+  if (s < 0.5) return '[short pause]';
+  if (s < 1) return '[pause]';
+  return '[long pause]';
+};
+
+/**
  * A pause as an engine performs it: an SSML break for ElevenLabs models that
- * take one and for Cartesia, an ellipsis for Eleven v3 and v4, which read SSML
- * aloud, and nothing at all when `style` is null.
+ * take one and for Cartesia, a pause tag for Eleven v4 ('tags'), an ellipsis
+ * for Eleven v3, which reads SSML aloud, and nothing at all when `style` is null.
  */
 export const spokenPause = (seconds, style) => {
   const s = clampPause(seconds);
   if (style === 'break') return ` <break time="${s.toFixed(1)}s" /> `;
   if (style === 'cartesia') return ` <break time="${Math.round(s * 1000)}ms"/> `;
+  if (style === 'tags') return ` ${v4PauseTag(s)} `;
   if (style === 'ellipsis') return '… ';
   return ' ';
 };
