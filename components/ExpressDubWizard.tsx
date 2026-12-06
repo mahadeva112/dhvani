@@ -1884,16 +1884,20 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   // And on its Script page, where Enter splits lines.
   const simpleScriptUndo = uiMode === 'simple' && Boolean(activeJob?.simpleRun && !activeJob.simpleRun.scriptOk) && Boolean(projectHistory);
   useReviewUndoKeys(reviewEditing || simpleChecking || simpleScriptUndo || (activeStep === 3 && Boolean(activeJob) && !editingTiming && Boolean(projectHistory)), reviewUndo);
-  /** Puts the caret at the start of a cue's dub line once its row is on screen (after an Enter split). */
-  const focusCueText = (id: string | number, tries = 10) => {
+  /**
+   * Puts the caret in a cue's dub line once its row is on screen: at its start after an Enter split,
+   * at its end when the line is opened to edit it in place.
+   */
+  const focusCueText = (id: string | number, at: 'start' | 'end' = 'start', tries = 10) => {
     requestAnimationFrame(() => {
       const box = document.querySelector<HTMLTextAreaElement>(`#cue-card-${CSS.escape(String(id))} [data-review-text] textarea`);
       if (!box) {
-        if (tries > 0) focusCueText(id, tries - 1);
+        if (tries > 0) focusCueText(id, at, tries - 1);
         return;
       }
       box.focus({ preventScroll: true });
-      box.setSelectionRange(0, 0);
+      const caret = at === 'end' ? box.value.length : 0;
+      box.setSelectionRange(caret, caret);
       scrollWithin(box.closest('[id^="cue-card-"]'), 'nearest');
     });
   };
@@ -5414,7 +5418,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         if (linePreview) return lineFit ? <SyncFitStrip {...lineFit} pillsBeside /> : null;
                         // Until the line fit is worked out, each cue is judged on its own.
                         const { cps: lineCps, ...line } = reviewLineOf(seg, tgtText, srcText);
-                        const fix = reviewFixes.controlsFor(line);
+                        // Edit it myself edits the line where it is, in its own words: no box opens under it.
+                        const fix = { ...reviewFixes.controlsFor(line), onEdit: () => focusCueText(seg.id, 'end') };
                         const flagged = line.status === 'long' || line.status === 'short';
                         if (!flagged && fix.state.kind === 'idle')
                           return isOpen || reviewDetailed ? <WordingButtons unit={line} onSuggest={fix.onSuggest} icons className={isOpen ? 'mt-1.5' : hoverWordings} /> : null;
