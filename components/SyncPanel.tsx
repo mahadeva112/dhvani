@@ -16,6 +16,7 @@ import {
   Lock,
   Mic,
   MoveHorizontal,
+  Music,
   Layers,
   Pause,
   PencilLine,
@@ -550,6 +551,16 @@ export interface SyncSettingsPanelProps {
   /** A dub of several speakers: each speaker's own track, the same length as the dub. */
   stems?: { speaker: string; color?: string }[];
   onDownloadStem?: (speaker: string) => void;
+  /** Every line of the dub as it plays now, one WAV each, numbered, in a zip; absent before the first sync. */
+  onDownloadLines?: () => Promise<void>;
+  /** How many lines that zip holds. */
+  placedLineCount?: number;
+  /** Opens the Background window: Keep background (uses ElevenLabs credits, asks first), or the kept one's level. */
+  onOpenBackground?: () => void;
+  /** True when a background is kept under the dub. */
+  backgroundKept?: boolean;
+  /** Music & effects: the kept background alone, as separated. */
+  onDownloadBackground?: () => void;
   /** Opens the voice changer on the synced dub; absent before the first sync. */
   onOpenVoiceChanger?: () => void;
   /** The subtitles section: downloads and settings, built by the step. */
@@ -1190,6 +1201,11 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
   onDownloadWithTracks,
   stems = [],
   onDownloadStem,
+  onDownloadLines,
+  placedLineCount,
+  onOpenBackground,
+  backgroundKept,
+  onDownloadBackground,
   onOpenVoiceChanger,
   subtitles,
   multiSpeaker = false,
@@ -1209,6 +1225,7 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
   const bar = variant === 'bar';
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [savingMp3, setSavingMp3] = useState(false);
+  const [savingLines, setSavingLines] = useState(false);
   /** The menu under Sync again's arrow, and where on the window it opened. */
   const syncMenu = useRef<HTMLDetailsElement>(null);
   const [syncMenuPlace, setSyncMenuPlace] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
@@ -1478,6 +1495,65 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
                 <Download className="w-4 h-4 text-slate-500 shrink-0" />
               </button>
             ))}
+          </div>
+        )}
+        {onDownloadLines && (placedLineCount ?? 0) > 0 && (
+          <div className="flex flex-col gap-2">
+            <span className={sectionLabel}>Each line alone</span>
+            <button
+              type="button"
+              onClick={() => {
+                setSavingLines(true);
+                onDownloadLines().finally(() => setSavingLines(false));
+              }}
+              disabled={savingLines}
+              className={saveRow}
+            >
+              <span className="shrink-0 w-10 text-center font-mono text-[10.5px] py-0.5 rounded-md bg-slate-800 text-slate-300">ZIP</span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13.5px] text-slate-100">{savingLines ? 'Cutting the lines…' : `Every line (${placedLineCount})`}</span>
+                <span className="block text-[11.5px] text-slate-400 leading-snug">
+                  One WAV per line as the dub plays it now, numbered in order. One line alone: right-click it in Edit timing.
+                </span>
+              </span>
+              {savingLines ? <Loader2 className="w-4 h-4 text-slate-500 animate-spin shrink-0" /> : <Download className="w-4 h-4 text-slate-500 shrink-0" />}
+            </button>
+          </div>
+        )}
+        {onOpenBackground && (
+          <div className="flex flex-col gap-2">
+            <span className={sectionLabel}>Background</span>
+            {backgroundKept && onDownloadBackground && (
+              <button type="button" onClick={onDownloadBackground} className={saveRow}>
+                <span className="shrink-0 w-10 text-center font-mono text-[10.5px] py-0.5 rounded-md bg-slate-800 text-slate-300">M&amp;E</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13.5px] text-slate-100">Music &amp; effects</span>
+                  <span className="block text-[11.5px] text-slate-400 leading-snug">The background alone as it was separated, as WAV, without your volume.</span>
+                </span>
+                <Download className="w-4 h-4 text-slate-500 shrink-0" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSaveOpen(false);
+                onOpenBackground();
+              }}
+              className={saveRow}
+            >
+              <span className="shrink-0 w-10 flex justify-center text-slate-300">
+                <Music className="w-4 h-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13.5px] text-slate-100">{backgroundKept ? 'Background volume, mute, remove' : 'Keep background…'}</span>
+                <span className="block text-[11.5px] text-slate-400 leading-snug">
+                  {backgroundKept
+                    ? 'It is a track under the dub: Dub + tracks above saves the dub with it.'
+                    : "The video's own music and sounds under the dub, its voices left out. Uses ElevenLabs credits: it asks first."}
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+            </button>
           </div>
         )}
         {saveExtras && <div className="flex flex-col gap-2">{saveExtras}</div>}

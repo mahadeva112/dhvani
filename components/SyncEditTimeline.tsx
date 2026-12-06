@@ -16,7 +16,9 @@ import {
   ClipboardPaste,
   Copy,
   CopyPlus,
+  Download,
   FileAudio,
+  Music,
   Flag,
   FoldHorizontal,
   History,
@@ -1671,6 +1673,12 @@ export const SyncEditTimeline: React.FC<{
   /** Opens the retake window on a line; with `follow`, only moves an open window to it. */
   /** `copy`: the Alt + drag copy picked, retaken on its own; the line itself doesn't change. */
   onOpenTakes?: (key: string, phrase?: { from: number; to: number }, follow?: boolean, copy?: string) => void;
+  /** Saves one line of the dub as it plays now (WAV); absent while there is no rendered dub. */
+  onDownloadLine?: (key: string) => void;
+  /** Opens the Background window: Keep background (ElevenLabs, uses credits), or the kept one's level and M&E. */
+  onOpenBackground?: () => void;
+  /** True when a background is kept under the dub (its menu entry then reads Background…). */
+  backgroundKept?: boolean;
   elApiKey?: string;
   takesUnavailableKeys?: string[];
   /** The editor's own markers with notes; Shift + M adds one at the playhead. */
@@ -1721,6 +1729,9 @@ export const SyncEditTimeline: React.FC<{
   renderTrackHead,
   speakerLanes,
   onOpenTakes,
+  onDownloadLine,
+  onOpenBackground,
+  backgroundKept,
   elApiKey,
   takesUnavailableKeys = [],
   markers = [],
@@ -3486,6 +3497,7 @@ export const SyncEditTimeline: React.FC<{
       { label: 'Split at pauses…', shortcut: 'D', icon: <ScissorsLineDashed className={icon} />, run: openSplit },
       { label: 'Tighten silences…', shortcut: 'Q', icon: <FoldHorizontal className={icon} />, run: openTighten },
       !several && { label: 'Start, speed, gain, fades…', shortcut: 'F2', icon: <SlidersHorizontal className={icon} />, run: () => openProps(current.part.id) },
+      !several && dub && onDownloadLine && current.unit && { label: 'Download line (WAV)', icon: <Download className={icon} />, run: () => onDownloadLine(current.key) },
       'rule',
       (dub || several) && { label: several ? 'Reset these lines' : 'Reset line', icon: <RotateCcw className={icon} />, run: act.reset },
       { label: dub || several ? 'Remove' : current.file ? 'Remove clip' : 'Take off the dub', shortcut: 'Del', icon: <Trash2 className={icon} />, run: act.remove },
@@ -3788,10 +3800,14 @@ export const SyncEditTimeline: React.FC<{
   const trackMenuEntries = (id: string | null): MenuEntry[] => {
     const icon = 'w-3.5 h-3.5';
     const index = id ? tracks.findIndex((t) => t.id === id) : -1;
+    const background: MenuEntry[] = onOpenBackground
+      ? [{ label: backgroundKept ? 'Background…' : 'Keep background…', icon: <Music className={icon} />, run: onOpenBackground }]
+      : [];
     if (!id || index < 0) {
       return [
         { label: 'Add audio…', icon: <FileAudio className={icon} />, run: () => pickAudio(null) },
         { label: 'Add track', icon: <Plus className={icon} />, run: () => addTrack(null) },
+        ...background,
       ];
     }
     const list: MenuEntry[] = [

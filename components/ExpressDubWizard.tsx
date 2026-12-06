@@ -203,6 +203,7 @@ import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { VideoExportWindow } from './VideoExportWindow';
 import { SimpleMode } from './simple/SimpleMode';
 import { SimpleVideoExport } from './simple/SimpleVideoExport';
+import { ProBackgroundWindow } from './ProBackgroundWindow';
 import type { UiMode } from './simple/simpleRun';
 import { lockLines, moveLine, releaseLines } from '../services/syncAgainGuard';
 import { trimLineTo, trimmedKeys } from '../services/lineTrim';
@@ -2127,6 +2128,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   }, [syncPreview.preview, segments, estimateMethod, syllablesPerSecond, syllableRateOf, pausesOf, placeDrag, stretchDraft, syncOptions]);
   /** The dub bar picked on the Dub step's preview timeline, for trimming. */
   const [selectedLineKey, setSelectedLineKey] = useState<string | null>(null);
+  /** Pro's Background window (Keep background), from Save the dub or a track's menu in Edit timing. */
+  const [backgroundOpen, setBackgroundOpen] = useState(false);
   /** A trim being dragged on Review's dub lane, and whether that lane shows bars or words. */
   const [laneDrag, setLaneDrag] = useState<{ key: string; seconds: number } | null>(null);
   const [laneView, setLaneView] = useLaneView();
@@ -3321,21 +3324,145 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     onAskAgain: onSmallerAskAgain,
   });
 
+  // Keep background and the line downloads: Simple's Check and Pro's Save the dub / Edit timing use the same handlers.
+  const background = backgroundOf(activeJob ?? null);
+  const decodeBlob = async (blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    try {
+      return await decodeAudioBlobUrl(url);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+  const changeKeptBackground = (next: { edits: SyncEdits; tracks: AudioTrack[] } | null, label: string) => {
+    const { onSyncEditsChange: change } = latestSimple.current;
+    if (next && change) change(next.edits, label, next.tracks);
+  };
+  /** Keep background: ElevenLabs Stem Separation on the original, its voices left out, kept as the track `background`. Paid: only on the user's click. */
+  const runKeepBackground =
+    activeJob?.syncBank && onSyncEditsChange && syncAudio && activeJob.file
+      ? async (signal: AbortSignal) => {
+          const before = loadElevenCredits ? await loadElevenCredits().catch(() => null) : null;
+          const source = activeJob.file!;
+          const { background: sound, format } = await separateBackground(source, source.name || 'source', {
+            apiKey: elApiKey || undefined,
+            signal,
+            decode: (data) => decodeBlob(new Blob([data])),
+          });
+          if (signal.aborted) throw new Error('Cancelled.');
+          const after = loadElevenCredits ? await loadElevenCredits().catch(() => null) : null;
+          const credits = before && after ? Math.max(0, after.used - before.used) : null;
+          if (credits) saveStemCost(credits, sound.duration);
+          const latest = latestSimple.current;
+          const [info] = (await latest.syncAudio?.onImport([new File([floatWav(bufferChannels(sound), sound.sampleRate)], 'Background.wav', { type: 'audio/wav' })])) ?? [];
+          if (!info) throw new Error('The background came back but could not be kept.');
+          const now = latestSimple.current;
+          const kept = keepBackground(now.job?.syncEdits, now.job?.syncAudioTracks, info);
+          now.onSyncEditsChange?.(kept.edits, 'Keep background', kept.tracks);
+          return { credits, format };
+        }
+      : undefined;
+  const setKeptBackground = (patch: { gainDb?: number; muted?: boolean }) => {
+    const now = latestSimple.current.job;
+    changeKeptBackground(
+      changeBackground(now?.syncEdits, now?.syncAudioTracks, patch),
+      patch.muted !== undefined ? (patch.muted ? 'Mute background' : 'Unmute background') : 'Background volume'
+    );
+  };
+  const removeKeptBackground = () => {
+    const now = latestSimple.current.job;
+    changeKeptBackground(dropBackground(now?.syncEdits, now?.syncAudioTracks), 'Remove background');
+  };
+  /** Music & effects: the background as separated, at its own rate (the user's volume is for the mix, not for M&E). */
+  const downloadKeptBackground =
+    background && activeJob
+      ? async () => {
+          const job = activeJob;
+          try {
+            await saveFileAs(
+              async () => {
+                let sound = await decodeBlob(background.blob);
+                if (job.dubPart) {
+                  const span = partSpan(job.segments, job.dubPart);
+                  sound = sliceSeconds(sound, span.start, span.end);
+                }
+                return floatWav(bufferChannels(sound), sound.sampleRate);
+              },
+              `${projectFileStem(job)} - music and effects.wav`,
+              { description: 'WAV audio', mime: 'audio/wav', extension: '.wav' }
+            );
+          } catch (err) {
+            reportError(err, { title: 'Saving music & effects failed', safe: 'The background is unchanged.' });
+          }
+        }
+      : undefined;
+  /** One line as the dub plays it now (its volume, trims and moves in), cut from the rendered dub. */
+  const downloadLine = activeJob?.syncedAudioUrl
+    ? async (unit: SyncUnitReport) => {
+        const job = activeJob;
+        if (unit.placedStart === null || unit.placedEnd === null) return;
+        const from = unit.placedStart;
+        const to = unit.placedEnd;
+        const number = segments.findIndex((seg) => String(seg.id) === unit.key) + 1;
+        const url = job.syncedAudioUrl!;
+        try {
+          await saveFileAs(
+            async () => audioBufferToWav(sliceSeconds(await decodeAudioBlobUrl(url), from, to)),
+            `${projectFileStem(job)} - ${targetLanguage} - line ${number}.wav`,
+            { description: 'WAV audio', mime: 'audio/wav', extension: '.wav' }
+          );
+        } catch (err) {
+          reportError(err, { title: 'Download line failed', safe: 'The dub is unchanged.' });
+        }
+      }
+    : undefined;
+  /** Every placed line as the dub plays it now, numbered in order, one WAV each in a zip. */
+  const placedLines = hasSyncReport ? (activeJob?.syncReport?.units ?? []).filter((unit) => unit.placedStart !== null && unit.placedEnd !== null) : [];
+  const downloadLines = activeJob?.syncedAudioUrl
+    ? async () => {
+        const job = activeJob;
+        const url = job.syncedAudioUrl!;
+        const placed = placedLines;
+        try {
+          await saveFileAs(
+            async () => {
+              const whole = await decodeAudioBlobUrl(url);
+              const width = String(placed.length).length;
+              return zipFiles(
+                placed.map((unit, i) => ({
+                  name: `${String(i + 1).padStart(width, '0')} - ${fileSafe(unit.speaker || 'line')}.wav`,
+                  blob: audioBufferToWav(sliceSeconds(whole, unit.placedStart!, unit.placedEnd!)),
+                }))
+              );
+            },
+            `${projectFileStem(job)} - ${targetLanguage} - lines.zip`,
+            { description: 'Zip file', mime: 'application/zip', extension: '.zip' }
+          );
+        } catch (err) {
+          reportError(err, { title: 'Download lines failed', safe: 'The dub is unchanged.' });
+        }
+      }
+    : undefined;
+  const backgroundWindow =
+    backgroundOpen && runKeepBackground ? (
+      <ProBackgroundWindow
+        background={background ?? null}
+        seconds={activeJob?.audioBuffer?.duration || duration}
+        loadCredits={loadElevenCredits}
+        onKeep={runKeepBackground}
+        onChange={setKeptBackground}
+        onRemove={removeKeptBackground}
+        onDownload={() => void downloadKeptBackground?.()}
+        onClose={() => setBackgroundOpen(false)}
+      />
+    ) : null;
+
   // Simple Mode: the same project through five pages, run by the same handlers Pro's buttons use.
   if (uiMode === 'simple') {
     const job = activeJob ?? null;
     const units = hasSyncReport ? job?.syncReport?.units ?? [] : [];
     const bank = job?.syncBank ?? null;
     const lockedKeys = new Set(Object.entries(job?.syncEdits ?? {}).filter(([, edit]) => edit?.locked).map(([key]) => key));
-    const background = backgroundOf(job);
-    const decodeBlob = async (blob: Blob) => {
-      const url = URL.createObjectURL(blob);
-      try {
-        return await decodeAudioBlobUrl(url);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-    };
     /** The dub as it plays now with the background under it at its level, cut to the part dubbed; 32-bit float WAV. */
     const dubWithBackground = async (): Promise<Blob> => {
       const now = latestSimple.current.job;
@@ -3363,10 +3490,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       } catch (err) {
         reportError(err, { title: 'Saving the dub with its background failed', safe: 'The dub and the background are unchanged; Dub only still saves the dub alone.' });
       }
-    };
-    const changeKeptBackground = (next: { edits: SyncEdits; tracks: AudioTrack[] } | null, label: string) => {
-      const { onSyncEditsChange: change } = latestSimple.current;
-      if (next && change) change(next.edits, label, next.tracks);
     };
     const voiceName =
       availableVoices.find((voice) => voice.voice_id === elVoiceId)?.name ?? POPULAR_ELEVENLABS_VOICES.find((voice) => voice.id === elVoiceId)?.name ?? null;
@@ -3641,27 +3764,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               }
             : undefined
         }
-        onDownloadLine={
-          job?.syncedAudioUrl
-            ? async (unit) => {
-                if (unit.placedStart === null || unit.placedEnd === null) return;
-                const from = unit.placedStart;
-                const to = unit.placedEnd;
-                const number = segments.findIndex((seg) => String(seg.id) === unit.key) + 1;
-                const url = job.syncedAudioUrl!;
-                try {
-                  await saveFileAs(
-                    // The line as the dub plays it now (its volume, trims and moves in), with a breath of room either side.
-                    async () => audioBufferToWav(sliceSeconds(await decodeAudioBlobUrl(url), from, to)),
-                    `${projectFileStem(job)} - ${targetLanguage} - line ${number}.wav`,
-                    { description: 'WAV audio', mime: 'audio/wav', extension: '.wav' }
-                  );
-                } catch (err) {
-                  reportError(err, { title: 'Download line failed', safe: 'The dub is unchanged.' });
-                }
-              }
-            : undefined
-        }
+        onDownloadLine={downloadLine}
         loadCredits={loadElevenCredits}
         onDownloadMp3={hasSyncReport ? (backgroundAudible ? () => saveWithBackground(true) : onDownloadMp3) : undefined}
         onDownloadSpeakers={
@@ -3686,93 +3789,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               }
             : undefined
         }
-        onDownloadLines={
-          job?.syncedAudioUrl
-            ? async () => {
-                const url = job.syncedAudioUrl!;
-                const placed = units.filter((unit) => unit.placedStart !== null && unit.placedEnd !== null);
-                try {
-                  await saveFileAs(
-                    async () => {
-                      // Every line as the dub plays it now, numbered as the Check list numbers them.
-                      const whole = await decodeAudioBlobUrl(url);
-                      const width = String(placed.length).length;
-                      return zipFiles(
-                        placed.map((unit, i) => ({
-                          name: `${String(i + 1).padStart(width, '0')} - ${fileSafe(unit.speaker || 'line')}.wav`,
-                          blob: audioBufferToWav(sliceSeconds(whole, unit.placedStart!, unit.placedEnd!)),
-                        }))
-                      );
-                    },
-                    `${projectFileStem(job)} - ${targetLanguage} - lines.zip`,
-                    { description: 'Zip file', mime: 'application/zip', extension: '.zip' }
-                  );
-                } catch (err) {
-                  reportError(err, { title: 'Download lines failed', safe: 'The dub is unchanged.' });
-                }
-              }
-            : undefined
-        }
+        onDownloadLines={downloadLines}
         onDownloadScriptCsv={() => handleExportTargetScript('csv')}
         background={background}
-        onKeepBackground={
-          bank && onSyncEditsChange && syncAudio && job?.file
-            ? async (signal) => {
-                const before = loadElevenCredits ? await loadElevenCredits().catch(() => null) : null;
-                const source = job.file!;
-                const { background: sound, format } = await separateBackground(source, source.name || 'source', {
-                  apiKey: elApiKey || undefined,
-                  signal,
-                  decode: (data) => decodeBlob(new Blob([data])),
-                });
-                if (signal.aborted) throw new Error('Cancelled.');
-                const after = loadElevenCredits ? await loadElevenCredits().catch(() => null) : null;
-                const credits = before && after ? Math.max(0, after.used - before.used) : null;
-                if (credits) saveStemCost(credits, sound.duration);
-                const latest = latestSimple.current;
-                const [info] = (await latest.syncAudio?.onImport([new File([floatWav(bufferChannels(sound), sound.sampleRate)], 'Background.wav', { type: 'audio/wav' })])) ?? [];
-                if (!info) throw new Error('The background came back but could not be kept.');
-                const now = latestSimple.current;
-                const kept = keepBackground(now.job?.syncEdits, now.job?.syncAudioTracks, info);
-                now.onSyncEditsChange?.(kept.edits, 'Keep background', kept.tracks);
-                return { credits, format };
-              }
-            : undefined
-        }
-        onSetBackground={(patch) => {
-          const now = latestSimple.current.job;
-          changeKeptBackground(
-            changeBackground(now?.syncEdits, now?.syncAudioTracks, patch),
-            patch.muted !== undefined ? (patch.muted ? 'Mute background' : 'Unmute background') : 'Background volume'
-          );
-        }}
-        onRemoveBackground={() => {
-          const now = latestSimple.current.job;
-          changeKeptBackground(dropBackground(now?.syncEdits, now?.syncAudioTracks), 'Remove background');
-        }}
-        onDownloadBackground={
-          background && job
-            ? async () => {
-                try {
-                  await saveFileAs(
-                    async () => {
-                      // As separated, at its own rate: the user's volume is for the mix, not for M&E.
-                      let sound = await decodeBlob(background.blob);
-                      if (job.dubPart) {
-                        const span = partSpan(job.segments, job.dubPart);
-                        sound = sliceSeconds(sound, span.start, span.end);
-                      }
-                      return floatWav(bufferChannels(sound), sound.sampleRate);
-                    },
-                    `${projectFileStem(job)} - music and effects.wav`,
-                    { description: 'WAV audio', mime: 'audio/wav', extension: '.wav' }
-                  );
-                } catch (err) {
-                  reportError(err, { title: 'Saving music & effects failed', safe: 'The background is unchanged.' });
-                }
-              }
-            : undefined
-        }
+        onKeepBackground={runKeepBackground}
+        onSetBackground={setKeptBackground}
+        onRemoveBackground={removeKeptBackground}
+        onDownloadBackground={downloadKeptBackground}
         onDownloadDubOnly={onDownloadWav}
         languageFamily={languageFamily}
         onOpenProject={onOpenProject}
@@ -5790,6 +5813,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 : undefined
             }
             onDownloadStem={report ? onDownloadStem : undefined}
+            onDownloadLines={report ? downloadLines : undefined}
+            placedLineCount={placedLines.length}
+            onOpenBackground={report && runKeepBackground ? () => setBackgroundOpen(true) : undefined}
+            backgroundKept={Boolean(background)}
+            onDownloadBackground={downloadKeptBackground && (() => void downloadKeptBackground())}
             onOpenVoiceChanger={report ? onOpenVoiceChanger : undefined}
             openRequest={syncSettingsRequest + cardSettingsRequest}
             fitSource={fitSource}
@@ -5984,6 +6012,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           if (!report || !activeJob.syncBank || !activeJob.syncBaseReport || !onSyncEditsChange) return null;
           return (
                 <SyncEditTimeline
+                  onDownloadLine={
+                    downloadLine &&
+                    ((key) => {
+                      const unit = latestSimple.current.job?.syncReport?.units.find((u) => u.key === key);
+                      if (unit) void downloadLine(unit);
+                    })
+                  }
+                  onOpenBackground={runKeepBackground ? () => setBackgroundOpen(true) : undefined}
+                  backgroundKept={Boolean(background)}
                   bank={activeJob.syncBank}
                   bankBlob={activeJob.syncBankBlob}
                   baseReport={activeJob.syncBaseReport}
@@ -6836,6 +6873,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         segmentCount={segments.length}
         audioDuration={activeJob?.audioBuffer?.duration || 0}
       />
+      {backgroundWindow}
     </div>
   );
 };
