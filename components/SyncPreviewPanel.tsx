@@ -679,13 +679,8 @@ export const lineNote = (unit: SyncPreviewUnit, state: LineFixState, direction: 
       state.kind === 'used'
         ? 'Put into the script. Sync voices this wording.'
         : state.kind === 'kept'
-          ? // Said from where the line stands now, not from the wording asked for: a long line kept
-            // after asking for a fuller wording is still long, and has no gap to speak of.
-            unit.status === 'short'
-            ? `Kept. The dub goes quiet for about ${unit.underflow.toFixed(1)} s while the original speaker is still talking.`
-            : unit.status === 'long'
-              ? `Kept. About ${unit.overflow.toFixed(1)} s past its slot: Sync shortens the pauses inside it first; if it is still long, the next line starts late and is marked on the dub lane.`
-              : 'Kept as it is. It fits its slot.'
+          ? // A kept line says nothing more: its pill already shows how far it is past its slot or how early it ends.
+            ''
           : longer
             ? `About ${unit.estimate.toFixed(1)} s of speech${readNote(unit)}; the original speaker talks for ${unit.spoken.toFixed(1)} s`
             : `About ${unit.estimate.toFixed(1)} s of speech${readNote(unit)} for a ${unit.slot.toFixed(1)} s slot`,
