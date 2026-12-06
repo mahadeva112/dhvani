@@ -266,8 +266,11 @@ const REVIEW_FONT_MAX = 22;
 const REVIEW_FONT_DEFAULT = 17;
 /** Review's line details, Simple or Detailed, kept on this computer. */
 const REVIEW_DETAILS_KEY = 'dhvani_review_details';
-/** Cues view rows: one line (default) or stacked. */
-const CUE_ROWS_KEY = 'dhvani_review_cue_rows';
+/**
+ * Cues view rows: stacked (default) or one line. A new key since stacked became the default (2026-12-06),
+ * so every computer opens stacked once after the update, whatever was picked before; a pick made after it is kept.
+ */
+const CUE_ROWS_KEY = 'dhvani_review_cue_rows_v2';
 
 /** `own`: the cue's syllables; the rest are for its whole sync line, which spans `cues` when it is more than this one. */
 type SyllableFitInfo = ReturnType<typeof syllableFit> & { own: number; cues: string | null };
@@ -991,12 +994,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       localStorage.setItem(REVIEW_DETAILS_KEY, on ? 'detailed' : 'simple');
     } catch {}
   };
-  /** Stacked cue rows (2026-12-06): speaker left; time, dub line and original under each other. One line stays the default. */
+  /** Stacked cue rows (2026-12-06): speaker left; time, dub line and original under each other. Stacked is the default. */
   const [cuesStacked, setCuesStackedState] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(CUE_ROWS_KEY) === 'stacked';
+      return localStorage.getItem(CUE_ROWS_KEY) !== 'line';
     } catch {
-      return false;
+      return true;
     }
   });
   const setCuesStacked = (on: boolean) => {
