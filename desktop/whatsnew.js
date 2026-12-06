@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.80',
+    changes: [
+      'Pro: Keep background (the original music under the dub) now has its own Background window, from Save the dub or a track\'s menu in Edit timing. Save the dub can also download every line as its own WAV in one ZIP, and a dub clip\'s menu downloads just that line.',
+      'Review: the Cues view can show each cue stacked: speaker on the left, the time on top, the dub line large and the original under it. Pick One line or Stacked under More (⋯) → Cue rows.',
+      'Eleven v4 now really stops at the pauses marked in a line, using its own pause tags instead of "…". Turn it off with "v4 pause tags" in Dub settings.',
+    ],
+  },
+  {
     version: '1.5.79',
     changes: [
       'The Retake window is back to its earlier look: the words, tags, suggested wordings, what goes to the voice and all the read settings show in the window again instead of behind the More menu.',
