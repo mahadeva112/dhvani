@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, startTransition } from 'react';
 import { RefreshCw, AlertTriangle, Languages, X } from 'lucide-react';
 import { ProHeader, DEFAULT_LANGUAGES, DEFAULT_TARGET_LANGUAGE, HeaderQuota } from './components/ProHeader';
-import { UI_MODE_KEY, type UiMode } from './components/simple/simpleRun';
+import type { UiMode } from './components/simple/simpleRun';
 import { ExpressDubWizard, stepForJob } from './components/ExpressDubWizard';
 import { useTrackMixer } from './components/useTrackMixer';
 import { syncFraction } from './components/SyncPanel';
@@ -584,26 +584,13 @@ export default function App() {
     }
   }, [trackMode]);
   /*
-   * Simple or Pro: the app opens in the mode it was last used in, and a new
-   * project keeps it. Pro is the first-time default. Simple is one path
-   * through the app (upload, setup, script, dub, check, download) on the same
-   * projects, so switching never changes a project.
+   * Simple Mode is hidden (user's choice, 2026-12-06): Dhvani always opens in
+   * Pro and the header has no Simple | Pro switch, whatever mode was saved
+   * before. The Simple code stays in components/simple; Pro's Keep background
+   * window and line downloads still use parts of it. Projects are the same in
+   * both modes, so one made in Simple opens in Pro as it is.
    */
-  const [uiMode, setUiMode] = useState<UiMode>(() => {
-    try {
-      return localStorage.getItem(UI_MODE_KEY) === 'simple' ? 'simple' : 'pro';
-    } catch {
-      return 'pro';
-    }
-  });
-  const handleUiModeChange = useCallback((mode: UiMode) => {
-    setUiMode(mode);
-    try {
-      localStorage.setItem(UI_MODE_KEY, mode);
-    } catch {
-      /* Storage off: the mode lasts until the app closes. */
-    }
-  }, []);
+  const uiMode = 'pro' as UiMode;
 
   // Modals & Settings
   const [isVoiceSettingsOpen, setIsVoiceSettingsOpen] = useState<boolean>(false);
@@ -5906,7 +5893,6 @@ export default function App() {
         projects={queue}
         onResetSession={handleResetSession}
         uiMode={uiMode}
-        onUiModeChange={handleUiModeChange}
       />
 
       {/* First-run setup: keys straight into the machine's config, no terminal. */}

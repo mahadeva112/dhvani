@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.81',
+    changes: [
+      'Simple mode is put away for now: Dhvani always opens in Pro, and the Simple | Pro switch is gone from the header. Projects made in Simple open in Pro as they are.',
+    ],
+  },
+  {
     version: '1.5.80',
     changes: [
       'Pro: Keep background (the original music under the dub) now has its own Background window, from Save the dub or a track\'s menu in Edit timing. Save the dub can also download every line as its own WAV in one ZIP, and a dub clip\'s menu downloads just that line.',
