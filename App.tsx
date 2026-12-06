@@ -649,14 +649,8 @@ export default function App() {
       return false;
     }
   });
-  const [speakerCount, setSpeakerCount] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem('dhvani_speaker_count'));
-      return Number.isInteger(saved) && saved >= 2 && saved <= 32 ? saved : 0;
-    } catch {
-      return 0;
-    }
-  });
+  // Speakers is 1 or Automatic only (2026-12-06): a count saved before then is not sent, so ElevenLabs counts them.
+  const [speakerCount, setSpeakerCount] = useState<number>(0);
   // How a mix of several voices that peaks above full scale is written: as summed in float, or turned down.
   const [mixPeak, setMixPeak] = useState<MixPeakMode>(() => {
     try {
