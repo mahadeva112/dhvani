@@ -786,7 +786,8 @@ export const TakesPanel: React.FC<{
                 type="button"
                 onClick={suggest}
                 disabled={wordings.kind === 'working' || !said}
-                title={`${wordingDirection === 'shorter' ? 'Shorter wordings: the line runs past its slot' : wordingDirection === 'longer' ? 'Fuller wordings: the line ends well before the original speech' : 'Other wordings about as long: the line fits'}, with pauses where the meaning wants them. Nothing changes until you use one.`}
+                // Two or three words on hover, as Review's wording buttons say it (user asked, 2026-12-06).
+                title={wordingDirection === 'shorter' ? 'Shorter wording' : wordingDirection === 'longer' ? 'Longer wording' : 'Same length wording'}
                 className="h-7 px-2.5 flex items-center gap-1 rounded-md border border-slate-700 hover:bg-slate-800 text-xs text-slate-200 cursor-default disabled:opacity-40"
               >
                 {wordings.kind === 'working' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Pencil className="w-3 h-3" />}
