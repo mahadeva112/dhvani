@@ -291,6 +291,9 @@ export function ReviewKeysHints({ playing = false }: { /** Add the play keys: th
 export function ReviewViewMenu(props: {
   detailed: boolean;
   onDetailed: (on: boolean) => void;
+  /** Cues view: each cue on one line, or stacked (speaker left; time, dub, original under each other). None hides the switch. */
+  stacked?: boolean;
+  onStacked?: (on: boolean) => void;
   fontPx: number;
   fontMin: number;
   fontMax: number;
@@ -341,6 +344,24 @@ export function ReviewViewMenu(props: {
                 <Download className="w-4 h-4 text-slate-400" /> Save script…
               </button>
               <div className="my-1.5 border-t border-edge" />
+            </>
+          )}
+          {p.onStacked && (
+            <>
+              <Row label="Cue rows">
+                <Choice
+                  label="Cue rows"
+                  value={p.stacked ? 'stacked' : 'line'}
+                  onChange={(v) => p.onStacked?.(v === 'stacked')}
+                  options={[
+                    { id: 'line', label: 'One line' },
+                    { id: 'stacked', label: 'Stacked' },
+                  ]}
+                />
+              </Row>
+              <p className="px-1.5 -mt-0.5 pb-1 text-[12px] text-slate-400 leading-snug">
+                Stacked puts the speaker on the left, the time on top, the dub line large and the original under it.
+              </p>
             </>
           )}
           <Row label="Line details">

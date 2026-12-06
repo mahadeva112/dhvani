@@ -266,6 +266,8 @@ const REVIEW_FONT_MAX = 22;
 const REVIEW_FONT_DEFAULT = 17;
 /** Review's line details, Simple or Detailed, kept on this computer. */
 const REVIEW_DETAILS_KEY = 'dhvani_review_details';
+/** Cues view rows: one line (default) or stacked. */
+const CUE_ROWS_KEY = 'dhvani_review_cue_rows';
 
 /** `own`: the cue's syllables; the rest are for its whole sync line, which spans `cues` when it is more than this one. */
 type SyllableFitInfo = ReturnType<typeof syllableFit> & { own: number; cues: string | null };
@@ -993,6 +995,20 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       localStorage.setItem(REVIEW_DETAILS_KEY, on ? 'detailed' : 'simple');
     } catch {}
   };
+  /** Stacked cue rows (2026-12-06): speaker left; time, dub line and original under each other. One line stays the default. */
+  const [cuesStacked, setCuesStackedState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(CUE_ROWS_KEY) === 'stacked';
+    } catch {
+      return false;
+    }
+  });
+  const setCuesStacked = (on: boolean) => {
+    setCuesStackedState(on);
+    try {
+      localStorage.setItem(CUE_ROWS_KEY, on ? 'stacked' : 'line');
+    } catch {}
+  };
   /** Review's setup windows, opened from the bar above the player. */
   const [reviewWindow, setReviewWindow] = useState<'translation' | 'speakers' | null>(null);
   const stepHeaderSlot = useStepHeaderSlot();
@@ -1304,6 +1320,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     const s = Math.floor(sec % 60);
     const ms = Math.floor((sec % 1) * 10);
     return `${m}:${s < 10 ? '0' : ''}${s}.${ms}`;
+  };
+  /** A stacked cue's start or end, to the hundredth: 0:01.60. */
+  const cueClock = (sec: number) => {
+    const cs = Math.round(Math.max(0, sec) * 100);
+    const m = Math.floor(cs / 6000);
+    const s = Math.floor((cs % 6000) / 100);
+    return `${m}:${String(s).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
   };
 
   const segments = activeJob?.segments || [];
@@ -4901,6 +4924,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   <ReviewViewMenu
                     detailed={reviewDetailed}
                     onDetailed={setReviewDetailed}
+                    stacked={cuesStacked}
+                    onStacked={reviewMode === 'table' ? setCuesStacked : undefined}
                     fontPx={reviewFontPx}
                     fontMin={REVIEW_FONT_MIN}
                     fontMax={REVIEW_FONT_MAX}
@@ -5022,7 +5047,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           {/* ========================================================================= */}
           {reviewMode === 'table' && filteredSegments.length > 0 && (
             <div>
-              <div className="hidden md:grid grid-cols-[4.6rem_6.6rem_minmax(0,1fr)_minmax(0,1.3fr)] gap-x-3.5 px-4 py-1.5 sticky top-0 z-10 bg-slate-900 border-b border-edge text-[12px] font-medium text-slate-400">
+              <div className={`${cuesStacked ? 'hidden' : 'hidden md:grid'} grid-cols-[4.6rem_6.6rem_minmax(0,1fr)_minmax(0,1.3fr)] gap-x-3.5 px-4 py-1.5 sticky top-0 z-10 bg-slate-900 border-b border-edge text-[12px] font-medium text-slate-400`}>
                 <span>#</span>
                 <span>Time</span>
                 <span>Original</span>
@@ -5111,13 +5136,73 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   };
                 })();
 
+                // The original's cell: beside the dub line, or stacked, right under it.
+                const originalCell = (
+                  <div
+                    className={cuesStacked ? 'mt-0.5 text-slate-500 leading-snug' : 'col-span-2 md:col-span-1 text-slate-400 leading-relaxed'}
+                    style={cuesStacked ? { fontSize: `${Math.max(REVIEW_FONT_MIN - 1, reviewFontPx - 3)}px` } : { ...reviewSourceStyle, paddingTop: 5 }}
+                  >
+                    {cuesStacked ? null : multiSpeaker ? (
+                      <span className="inline-flex align-middle -mt-0.5 mr-1.5">
+                        <SpeakerPicker
+                          value={speakerOf(seg)}
+                          speakers={speakers}
+                          onChange={(speaker) => onUpdateSegment(seg.id, { speaker })}
+                          newSpeaker={nextSpeakerName}
+                          chip
+                        />
+                      </span>
+                    ) : (
+                      seg.speaker && (
+                        <span className="mr-1.5 text-[11px] font-semibold text-slate-500" title={seg.speaker}>
+                          {speakerShortName(seg.speaker)}
+                        </span>
+                      )
+                    )}
+                    {srcText ? (
+                      <PickableWords
+                        segment={seg}
+                        text={srcText}
+                        caretK={cueEditing.caret && String(cueEditing.caret.id) === String(seg.id) ? cueEditing.caret.k : null}
+                        onPick={(k, start) => {
+                          cueEditing.pickWord(seg.id, k);
+                          seekSource(start);
+                        }}
+                      />
+                    ) : (
+                      <span className="text-slate-600 italic">No original text</span>
+                    )}
+                    {/* After the words, never on a line of its own, so picking the row doesn't make it taller. */}
+                    {srcText && <CueCounts text={srcText} show={isOpen} className="ml-2" />}
+                    {multiSpeaker && (
+                      <SpeakerCueNotes
+                        current={speakerOf(seg)}
+                        slip={speakerSlips.get(String(seg.id))}
+                        voice={voiceFlags.get(String(seg.id))}
+                        overlap={speakerOverlaps.get(String(seg.id))}
+                        onHear={() => {
+                          setPlayingSegmentId(seg.id);
+                          onPlaySegmentSolo(seg);
+                          setTimeout(() => setPlayingSegmentId(null), seg.duration * 1000 + 500);
+                        }}
+                        onAccept={(speaker) => onUpdateSegment(seg.id, { speaker })}
+                        onKeep={() => setKeptSlips((kept) => new Set(kept).add(String(seg.id)))}
+                      />
+                    )}
+                  </div>
+                );
+
                 return (
                   <React.Fragment key={seg.id}>
                   <div
                     id={`cue-card-${seg.id}`}
                     onMouseDown={() => setOpenCueId(String(seg.id))}
                     onFocusCapture={() => setOpenCueId(String(seg.id))}
-                    className={`group relative grid grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[4.6rem_6.6rem_minmax(0,1fr)_minmax(0,1.3fr)] gap-x-3.5 gap-y-1 px-4 py-1 border-b transition-colors ${
+                    className={`group relative grid ${
+                      cuesStacked
+                        ? 'grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-0.5 px-4 py-2.5'
+                        : 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[4.6rem_6.6rem_minmax(0,1fr)_minmax(0,1.3fr)] gap-x-3.5 gap-y-1 px-4 py-1'
+                    } border-b transition-colors ${
                       String(cueEditing.boundaryId) === String(seg.id) ? 'border-b-indigo-400' : 'border-edge'
                     } ${
                       isCueActive ? 'bg-indigo-950/40' : isOpen ? 'bg-slate-800/40' : 'hover:bg-slate-800/30'
@@ -5130,7 +5215,27 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     )}
 
                     {/* Number and audition, as tall as one line of the dub so the row stays one line (Mock A, 2026-11-27) */}
-                    <div className="flex items-center gap-2" style={{ height: lineBox }}>
+                    {/* Stacked: the speaker heads the left column, the number and audition under it. */}
+                    <div
+                      className={cuesStacked ? 'col-start-1 row-start-1 row-span-3 self-center min-w-0 flex flex-col items-start gap-1.5' : 'contents'}
+                    >
+                    {cuesStacked &&
+                      (multiSpeaker ? (
+                        <SpeakerPicker
+                          value={speakerOf(seg)}
+                          speakers={speakers}
+                          onChange={(speaker) => onUpdateSegment(seg.id, { speaker })}
+                          newSpeaker={nextSpeakerName}
+                          chip
+                        />
+                      ) : (
+                        seg.speaker && (
+                          <span className="max-w-full truncate text-[13px] text-slate-300" title={seg.speaker}>
+                            {seg.speaker}
+                          </span>
+                        )
+                      ))}
+                    <div className="flex items-center gap-2" style={cuesStacked ? undefined : { height: lineBox }}>
                       {multiSpeaker && (
                         <input
                           type="checkbox"
@@ -5181,74 +5286,39 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         )}
                       </span>
                     </div>
+                    </div>
 
                     {/* Time: click to jump the player here */}
-                    <button
-                      type="button"
-                      onClick={() => seekSource(seg.startTime)}
-                      className="self-start flex items-center text-left font-mono text-[12px] text-slate-300 hover:text-indigo-300 tabular-nums whitespace-nowrap cursor-default"
-                      style={{ height: lineBox }}
-                      title="Jump the player to this cue"
-                    >
-                      {formatSeconds(seg.startTime)}
-                      <span className="text-slate-500 ml-1.5">{seg.duration.toFixed(1)}s</span>
-                    </button>
+                    {cuesStacked ? (
+                      // Stacked: start – end above the dub line, as a subtitle editor shows it.
+                      <button
+                        type="button"
+                        onClick={() => seekSource(seg.startTime)}
+                        className="col-start-2 row-start-1 justify-self-start text-left font-mono text-[11.5px] text-slate-500 hover:text-indigo-300 tabular-nums whitespace-nowrap cursor-default"
+                        title="Jump the player to this cue"
+                      >
+                        {cueClock(seg.startTime)} – {cueClock(seg.endTime)}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => seekSource(seg.startTime)}
+                        className="self-start flex items-center text-left font-mono text-[12px] text-slate-300 hover:text-indigo-300 tabular-nums whitespace-nowrap cursor-default"
+                        style={{ height: lineBox }}
+                        title="Jump the player to this cue"
+                      >
+                        {formatSeconds(seg.startTime)}
+                        <span className="text-slate-500 ml-1.5">{seg.duration.toFixed(1)}s</span>
+                      </button>
+                    )}
 
                     {/* Original */}
-                    {/* The speaker is a small chip at the start of the line, not a row of its own (Mock A, 2026-11-27) */}
-                    <div className="col-span-2 md:col-span-1 text-slate-400 leading-relaxed" style={{ ...reviewSourceStyle, paddingTop: 5 }}>
-                      {multiSpeaker ? (
-                        <span className="inline-flex align-middle -mt-0.5 mr-1.5">
-                          <SpeakerPicker
-                            value={speakerOf(seg)}
-                            speakers={speakers}
-                            onChange={(speaker) => onUpdateSegment(seg.id, { speaker })}
-                            newSpeaker={nextSpeakerName}
-                            chip
-                          />
-                        </span>
-                      ) : (
-                        seg.speaker && (
-                          <span className="mr-1.5 text-[11px] font-semibold text-slate-500" title={seg.speaker}>
-                            {speakerShortName(seg.speaker)}
-                          </span>
-                        )
-                      )}
-                      {srcText ? (
-                        <PickableWords
-                          segment={seg}
-                          text={srcText}
-                          caretK={cueEditing.caret && String(cueEditing.caret.id) === String(seg.id) ? cueEditing.caret.k : null}
-                          onPick={(k, start) => {
-                            cueEditing.pickWord(seg.id, k);
-                            seekSource(start);
-                          }}
-                        />
-                      ) : (
-                        <span className="text-slate-600 italic">No original text</span>
-                      )}
-                      {/* After the words, never on a line of its own, so picking the row doesn't make it taller. */}
-                      {srcText && <CueCounts text={srcText} show={isOpen} className="ml-2" />}
-                      {multiSpeaker && (
-                        <SpeakerCueNotes
-                          current={speakerOf(seg)}
-                          slip={speakerSlips.get(String(seg.id))}
-                          voice={voiceFlags.get(String(seg.id))}
-                          overlap={speakerOverlaps.get(String(seg.id))}
-                          onHear={() => {
-                            setPlayingSegmentId(seg.id);
-                            onPlaySegmentSolo(seg);
-                            setTimeout(() => setPlayingSegmentId(null), seg.duration * 1000 + 500);
-                          }}
-                          onAccept={(speaker) => onUpdateSegment(seg.id, { speaker })}
-                          onKeep={() => setKeptSlips((kept) => new Set(kept).add(String(seg.id)))}
-                        />
-                      )}
-                    </div>
+                    {/* The speaker is a small chip at the start of the line, not a row of its own (Mock A, 2026-11-27); stacked, it is in the left column. */}
+                    {!cuesStacked && originalCell}
 
                     {/* Translation */}
                     {/* No box around the words until the row is open or typed in; a cut or placed pill sits at the line's end (Mock A, 2026-11-27) */}
-                    <div className="relative col-span-2 md:col-span-1 min-w-0" data-review-text>
+                    <div className={`relative min-w-0 ${cuesStacked ? 'col-start-2 row-start-2' : 'col-span-2 md:col-span-1'}`} data-review-text>
                       <div className="flex items-start gap-3">
                         <div className="flex-1 min-w-0">
                           <PhoneticSmartTextarea
@@ -5297,6 +5367,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           </span>
                         )}
                       </div>
+                      {cuesStacked && originalCell}
                       {/* A passage stuck in this cue: the words of the empty cues next to it, spread over them on a click. */}
                       {(() => {
                         const run = stuckRuns.get(String(seg.id));
