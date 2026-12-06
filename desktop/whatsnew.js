@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.79',
+    changes: [
+      'The Retake window is back to its earlier look: the words, tags, suggested wordings, what goes to the voice and all the read settings show in the window again instead of behind the More menu.',
+    ],
+  },
+  {
     version: '1.5.78',
     changes: [
       'Simple: pick several clips on the Check timeline, as in Edit timing. Ctrl + click adds one, a drag across empty lane picks all it crosses, Ctrl + A picks them all. Drag one to move them all (Alt copies), Ctrl + D duplicates, Ctrl + C / Ctrl + V pastes at the playhead, Delete takes them out.',
