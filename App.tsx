@@ -2222,10 +2222,45 @@ export default function App() {
     [heardElement, startPlayback, setPlaying, seekAll, pauseAll]
   );
 
-  // The heard track's exact position, read every frame by the playheads so they move smoothly.
+  /*
+   * The heard track's position, read every frame by the playheads. An audio element's currentTime moves
+   * in uneven steps (9 ms one frame, 20 ms or more the next, as its audio buffers are played out), so a
+   * playhead drawn from it straight moves in jerks (user report, 2026-12-06). While playing, the position
+   * runs on the page's own clock from where the element last was, and is pulled a tenth of the way back to
+   * the element each frame, so it never drifts. A seek, a stall, a pause or a new speed starts it again
+   * from the element. It never runs backwards while playing on.
+   */
+  const liveClockRef = useRef<{ el: HTMLMediaElement; media: number; at: number; rate: number } | null>(null);
   const getLiveTime = useCallback(() => {
     const el = heardElement();
-    return el ? el.currentTime : null;
+    if (!el) return null;
+    const raw = el.currentTime;
+    // The time of the frame being drawn, not of this call: a playhead moved by it steps evenly frame to frame.
+    const frameTime = document.timeline?.currentTime;
+    const now = typeof frameTime === 'number' ? frameTime : performance.now();
+    const rate = el.playbackRate;
+    const clock = liveClockRef.current;
+    // HAVE_FUTURE_DATA: below it the element waits for data and its time stands still.
+    if (el.paused || el.seeking || el.readyState < 3) {
+      liveClockRef.current = null;
+      return raw;
+    }
+    if (!clock || clock.el !== el || clock.rate !== rate) {
+      liveClockRef.current = { el, media: raw, at: now, rate };
+      return raw;
+    }
+    // Several playheads read it on one frame: they all get that frame's position, worked out once.
+    if (now - clock.at < 1) return clock.media;
+    const predicted = clock.media + ((now - clock.at) / 1000) * rate;
+    const drift = raw - predicted;
+    // A jump the page's clock can't account for (a seek or a loop back): follow the element at once.
+    if (Math.abs(drift) > 0.25) {
+      liveClockRef.current = { el, media: raw, at: now, rate };
+      return raw;
+    }
+    const smooth = Math.max(clock.media, predicted + drift * 0.1);
+    liveClockRef.current = { el, media: smooth, at: now, rate };
+    return smooth;
   }, [heardElement]);
 
   /*
