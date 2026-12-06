@@ -663,31 +663,6 @@ export const linePill = (unit: SyncPreviewUnit, state: LineFixState) => ({
             : 'bg-amber-500/15 text-amber-300',
 });
 
-/** One sentence on where a line stands, worded for the way it is being changed. */
-export const lineNote = (unit: SyncPreviewUnit, state: LineFixState, direction: RewriteDirection) => {
-  const longer = direction === 'longer';
-  return {
-    tone:
-      state.kind === 'used'
-        ? 'text-slate-400'
-        : unit.status === 'long'
-          ? 'text-amber-300'
-          : unit.status === 'short'
-            ? 'text-sky-300'
-            : 'text-slate-400',
-    text:
-      state.kind === 'used'
-        ? 'Put into the script. Sync voices this wording.'
-        : state.kind === 'kept'
-          ? longer
-            ? `Kept. The dub goes quiet for about ${unit.underflow.toFixed(1)} s while the original speaker is still talking.`
-            : 'Kept. Sync shortens the pauses inside it first; if it is still long, the next line starts late and is marked on the dub lane.'
-          : longer
-            ? `About ${unit.estimate.toFixed(1)} s of speech${readNote(unit)}; the original speaker talks for ${unit.spoken.toFixed(1)} s`
-            : `About ${unit.estimate.toFixed(1)} s of speech${readNote(unit)} for a ${unit.slot.toFixed(1)} s slot`,
-  };
-};
-
 /** Shown with a suggestion the meaning check did not pass, so the user reads it before using it. */
 export const MeaningWarning: React.FC<{ issues: string[] }> = ({ issues }) => (
   <div role="note" className="mb-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[11.5px] text-amber-300 leading-snug">
@@ -740,20 +715,11 @@ const WordingDiff: React.FC<{ from: string; to: string }> = ({ from, to }) => {
   );
 };
 
-/** Why the line's own way is the one marked, for its button's tooltip. */
-const suggestedReason = (unit: SyncPreviewUnit, direction: RewriteDirection) =>
-  unit.wantSeconds !== undefined
-    ? `toward your trim of ${unit.wantSeconds.toFixed(1)} s`
-    : direction === 'shorter'
-      ? 'this line runs past its slot'
-      : direction === 'longer'
-        ? 'this line ends before the original speaker stops'
-        : 'this line fits';
-
 const WORDING_CHOICES: { direction: RewriteDirection; label: string; title: string; Icon: LucideIcon }[] = [
-  { direction: 'shorter', label: 'Shorter', title: 'Shorter wordings of this line, same meaning', Icon: ChevronsRightLeft },
-  { direction: 'longer', label: 'Longer', title: 'Longer, fuller wordings of this line, same meaning', Icon: ChevronsLeftRight },
-  { direction: 'same', label: 'Same length', title: 'Other ways to say this line, about as long, same meaning', Icon: Equal },
+  // A tooltip of two or three words (user asked, 2026-12-06): what the button gives, nothing more.
+  { direction: 'shorter', label: 'Shorter', title: 'Shorter wording', Icon: ChevronsRightLeft },
+  { direction: 'longer', label: 'Longer', title: 'Longer wording', Icon: ChevronsLeftRight },
+  { direction: 'same', label: 'Same length', title: 'Same length wording', Icon: Equal },
 ];
 
 /**
@@ -786,7 +752,7 @@ export const WordingButtons: React.FC<{
             key={direction}
             type="button"
             onClick={() => onSuggest(direction)}
-            title={`${icons ? `${label}: ` : ''}${title}. Nothing changes until you use one.${isMarked ? ` Suggested: ${suggestedReason(unit, direction)}.` : ''}`}
+            title={title}
             aria-label={iconOnly ? label : undefined}
             className={`${iconOnly ? 'h-6 w-7 justify-center' : compact || icons ? 'h-6 px-2' : 'h-7 px-2.5'} inline-flex items-center gap-1 rounded-md border text-[11.5px] cursor-default transition-colors ${
               isMarked

@@ -266,8 +266,11 @@ const REVIEW_FONT_MAX = 22;
 const REVIEW_FONT_DEFAULT = 17;
 /** Review's line details, Simple or Detailed, kept on this computer. */
 const REVIEW_DETAILS_KEY = 'dhvani_review_details';
-/** Cues view rows: one line (default) or stacked. */
-const CUE_ROWS_KEY = 'dhvani_review_cue_rows';
+/**
+ * Cues view rows: stacked (default) or one line. A new key since stacked became the default (2026-12-06),
+ * so every computer opens stacked once after the update, whatever was picked before; a pick made after it is kept.
+ */
+const CUE_ROWS_KEY = 'dhvani_review_cue_rows_v2';
 
 /** `own`: the cue's syllables; the rest are for its whole sync line, which spans `cues` when it is more than this one. */
 type SyllableFitInfo = ReturnType<typeof syllableFit> & { own: number; cues: string | null };
@@ -416,14 +419,11 @@ const LiveClock: React.FC<LiveTimeProps> = ({ currentTime, isPlaying, getLiveTim
   <>{formatClock(useLiveTime(currentTime, isPlaying, getLiveTime, 1))}</>
 );
 
-/** Source & voice's Speakers row: one voice, a set number of speakers, or let ElevenLabs count them. */
-type SpeakerChoice = '1' | '2' | '3' | '4+' | 'detect';
+/** Source & voice's Speakers row: one voice, or let ElevenLabs count the speakers (2, 3 and 4+ removed, 2026-12-06). */
+type SpeakerChoice = '1' | 'detect';
 const SPEAKER_CHOICES: { id: SpeakerChoice; label: string; title: string }[] = [
   { id: '1', label: '1', title: 'One person speaks: one voice for the whole file' },
-  { id: '2', label: '2', title: 'Two people speak' },
-  { id: '3', label: '3', title: 'Three people speak' },
-  { id: '4+', label: '4+', title: 'Four or more people speak' },
-  { id: 'detect', label: 'Detect', title: 'Let ElevenLabs count the speakers' },
+  { id: 'detect', label: 'Automatic', title: 'ElevenLabs counts the speakers' },
 ];
 
 const railButton =
@@ -918,7 +918,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onSensitivityChange,
   multiSpeakerInput = false,
   onMultiSpeakerInputChange,
-  speakerCount = 0,
   onSpeakerCountChange,
   onCastChange,
   onSpeakerProfileChange,
@@ -995,12 +994,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       localStorage.setItem(REVIEW_DETAILS_KEY, on ? 'detailed' : 'simple');
     } catch {}
   };
-  /** Stacked cue rows (2026-12-06): speaker left; time, dub line and original under each other. One line stays the default. */
+  /** Stacked cue rows (2026-12-06): speaker left; time, dub line and original under each other. Stacked is the default. */
   const [cuesStacked, setCuesStackedState] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(CUE_ROWS_KEY) === 'stacked';
+      return localStorage.getItem(CUE_ROWS_KEY) !== 'line';
     } catch {
-      return false;
+      return true;
     }
   });
   const setCuesStacked = (on: boolean) => {
@@ -1884,16 +1883,20 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   // And on its Script page, where Enter splits lines.
   const simpleScriptUndo = uiMode === 'simple' && Boolean(activeJob?.simpleRun && !activeJob.simpleRun.scriptOk) && Boolean(projectHistory);
   useReviewUndoKeys(reviewEditing || simpleChecking || simpleScriptUndo || (activeStep === 3 && Boolean(activeJob) && !editingTiming && Boolean(projectHistory)), reviewUndo);
-  /** Puts the caret at the start of a cue's dub line once its row is on screen (after an Enter split). */
-  const focusCueText = (id: string | number, tries = 10) => {
+  /**
+   * Puts the caret in a cue's dub line once its row is on screen: at its start after an Enter split,
+   * at its end when the line is opened to edit it in place.
+   */
+  const focusCueText = (id: string | number, at: 'start' | 'end' = 'start', tries = 10) => {
     requestAnimationFrame(() => {
       const box = document.querySelector<HTMLTextAreaElement>(`#cue-card-${CSS.escape(String(id))} [data-review-text] textarea`);
       if (!box) {
-        if (tries > 0) focusCueText(id, tries - 1);
+        if (tries > 0) focusCueText(id, at, tries - 1);
         return;
       }
       box.focus({ preventScroll: true });
-      box.setSelectionRange(0, 0);
+      const caret = at === 'end' ? box.value.length : 0;
+      box.setSelectionRange(caret, caret);
       scrollWithin(box.closest('[id^="cue-card-"]'), 'nearest');
     });
   };
@@ -3094,7 +3097,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   };
 
   // Source & voice's Speakers row, and its cast.
-  const speakerChoice: SpeakerChoice = !multiSpeakerInput ? '1' : speakerCount === 0 ? 'detect' : speakerCount >= 4 ? '4+' : (String(speakerCount) as SpeakerChoice);
+  const speakerChoice: SpeakerChoice = multiSpeakerInput ? 'detect' : '1';
   const setupSpeakers = [...speakers].sort((a, b) => b.share - a.share);
   const voiceOfSpeaker = (name: string) => activeJob?.cast?.[name]?.voiceId || elVoiceId;
   const sharedVoices = [...new Set(setupSpeakers.map((s) => voiceOfSpeaker(s.name)))]
@@ -3191,9 +3194,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   // One small line under the setup row: what the speakers setting does, or that nothing is sent yet.
   const setupNote = [
     multiSpeakerInput && !multiSpeaker
-      ? speakerCount === 0
-        ? 'ElevenLabs finds the speakers when the file is transcribed; setting the number helps when two voices sound alike. Then each speaker gets a voice button.'
-        : 'ElevenLabs labels who says each line when the file is transcribed. Then each speaker gets a voice button.'
+      ? 'ElevenLabs finds the speakers when the file is transcribed. Then each speaker gets a voice button.'
       : !multiSpeakerInput && multiSpeaker
         ? `This transcript has ${speakers.length} speakers. The Speakers setting is for the next transcription.`
         : '',
@@ -4004,7 +4005,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                                 return;
                               }
                               if (!multiSpeakerInput) onMultiSpeakerInputChange(true);
-                              onSpeakerCountChange?.(id === 'detect' ? 0 : id === '4+' ? Math.max(4, speakerCount) : Number(id));
+                              onSpeakerCountChange?.(0);
                             }}
                             className={`h-full px-2.5 rounded-lg text-[12.5px] font-medium transition-colors cursor-default disabled:opacity-50 ${
                               speakerChoice === id ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
@@ -4014,16 +4015,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           </button>
                         ))}
                       </div>
-                      {speakerChoice === '4+' && onSpeakerCountChange && (
-                        <Select
-                          id="express-wizard-speaker-count"
-                          value={String(speakerCount)}
-                          onChange={(v) => onSpeakerCountChange(Number(v))}
-                          disabled={isTranscribing}
-                          className="w-20"
-                          options={Array.from({ length: 7 }, (_, i) => ({ value: String(i + 4), label: String(i + 4) }))}
-                        />
-                      )}
                     </div>
                   </div>
                 </>
@@ -5414,7 +5405,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         if (linePreview) return lineFit ? <SyncFitStrip {...lineFit} pillsBeside /> : null;
                         // Until the line fit is worked out, each cue is judged on its own.
                         const { cps: lineCps, ...line } = reviewLineOf(seg, tgtText, srcText);
-                        const fix = reviewFixes.controlsFor(line);
+                        // Edit it myself edits the line where it is, in its own words: no box opens under it.
+                        const fix = { ...reviewFixes.controlsFor(line), onEdit: () => focusCueText(seg.id, 'end') };
                         const flagged = line.status === 'long' || line.status === 'short';
                         if (!flagged && fix.state.kind === 'idle')
                           return isOpen || reviewDetailed ? <WordingButtons unit={line} onSuggest={fix.onSuggest} icons className={isOpen ? 'mt-1.5' : hoverWordings} /> : null;
