@@ -663,30 +663,6 @@ export const linePill = (unit: SyncPreviewUnit, state: LineFixState) => ({
             : 'bg-amber-500/15 text-amber-300',
 });
 
-/** One sentence on where a line stands, worded for the way it is being changed. */
-export const lineNote = (unit: SyncPreviewUnit, state: LineFixState, direction: RewriteDirection) => {
-  const longer = direction === 'longer';
-  return {
-    tone:
-      state.kind === 'used'
-        ? 'text-slate-400'
-        : unit.status === 'long'
-          ? 'text-amber-300'
-          : unit.status === 'short'
-            ? 'text-sky-300'
-            : 'text-slate-400',
-    text:
-      state.kind === 'used'
-        ? 'Put into the script. Sync voices this wording.'
-        : state.kind === 'kept'
-          ? // A kept line says nothing more: its pill already shows how far it is past its slot or how early it ends.
-            ''
-          : longer
-            ? `About ${unit.estimate.toFixed(1)} s of speech${readNote(unit)}; the original speaker talks for ${unit.spoken.toFixed(1)} s`
-            : `About ${unit.estimate.toFixed(1)} s of speech${readNote(unit)} for a ${unit.slot.toFixed(1)} s slot`,
-  };
-};
-
 /** Shown with a suggestion the meaning check did not pass, so the user reads it before using it. */
 export const MeaningWarning: React.FC<{ issues: string[] }> = ({ issues }) => (
   <div role="note" className="mb-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[11.5px] text-amber-300 leading-snug">

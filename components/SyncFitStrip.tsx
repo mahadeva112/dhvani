@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, FastForward, Info, MoveHorizontal, RotateCcw, Scissors } from 'lucide-react';
 import type { SyncPreviewUnit } from '../services/syncService';
 import { fitAdvice, fitLabel, needsFix } from './FinalScriptFit';
-import { LineFixControls, WordingButtons, deepCut, lineNote, type LineFixControlsProps } from './SyncPreviewPanel';
+import { LineFixControls, WordingButtons, deepCut, type LineFixControlsProps } from './SyncPreviewPanel';
 
 /**
  * Review's sync fit for one line, in one row (Mock A, 2026-11-19; simpler
@@ -259,7 +259,6 @@ export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open
   const idle = state.kind === 'idle' || state.kind === 'error';
   const delta = deltaOf(unit);
   const advice = [fitAdvice(unit), pauses].filter(Boolean).join(' ');
-  const note = idle ? null : lineNote(unit, state, direction);
   const fasterSentence =
     faster &&
     `Read faster with a pace direction: about ${faster.seconds.toFixed(1)} s, ${faster.fits ? 'fits' : 'still long'}. ${faster.model} ignores the speed setting, so Sync asks the voice to read faster instead.`;
@@ -382,7 +381,6 @@ export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open
 
       {infoOpen && <LineInfo unit={unit} advice={advice} shortCut={shortCut} lips={lips} />}
 
-      {note?.text && <p className={`mt-1 text-[12.5px] leading-snug ${note.tone}`}>{note.text}</p>}
       {!idle && <LineFixControls unit={unit} cps={cps} state={state} direction={direction} {...controls} icons />}
     </div>
   );
