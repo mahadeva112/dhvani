@@ -1567,6 +1567,8 @@ export interface ExtraLane {
   onPickBar?: (id: string) => void;
   /** What it holds, for Video edit's Tracks shown: a kind not picked folds into one row. */
   kind?: LaneKind;
+  /** Its `bars` with an id can be picked by a box dragged over empty lane; each comes back as `pick:id`. */
+  pick?: string;
 }
 
 /** Video edit's kinds of lanes, top to bottom, and the sound under the bar. */
@@ -1627,6 +1629,8 @@ export interface VideoTimelineBridge {
   actions: { current: DubLineActions | null };
   /** What the corner over the heads shows under the playhead's timecode: the whole length, and the speed when it is not 1×. */
   corner?: { length: number; rate: number };
+  /** A box dragged over empty lanes with `pick` (see the timeline's onVideoMarquee). */
+  onMarquee?: (keys: string[], additive: boolean) => void;
 }
 
 export const SyncEditTimeline: React.FC<{
@@ -1692,6 +1696,12 @@ export const SyncEditTimeline: React.FC<{
   onSnapChange?: (on: boolean) => void;
   /** Lanes above the Original, on the same clock (Video edit). Their heights can be dragged too, kept under `x:` + key. */
   extraLanes?: ExtraLane[];
+  /**
+   * A box dragged over empty lanes with `pick`: what it covers (`pick:id` each),
+   * and whether Ctrl was held (add to what is picked). A plain click on empty
+   * lane sends nothing covered.
+   */
+  onVideoMarquee?: (keys: string[], additive: boolean) => void;
   /** Video files dropped: at `time`, on video track `track` when dropped on one (else the first free one). */
   onDropVideo?: (files: File[], time: number, track?: number) => void;
   /** More buttons in the tool group, beside Snap and Ripple (Video edit: the video track tools). */
@@ -1741,6 +1751,7 @@ export const SyncEditTimeline: React.FC<{
   snap: snapKept,
   onSnapChange,
   extraLanes,
+  onVideoMarquee,
   onDropVideo,
   extraTools,
   transport,
@@ -2509,6 +2520,46 @@ export const SyncEditTimeline: React.FC<{
   const marquee = useRef<{ t0: number; lane0: number; keep: string[]; moved: boolean } | null>(null);
   /** The marquee: the time it spans and, with several speakers, the lanes it crosses. */
   const [band, setBand] = useState<{ from: number; to: number; laneFrom: number; laneTo: number } | null>(null);
+  /** Video edit: a box dragged over empty video, text and look lanes, in px of the lanes' box. */
+  const videoBox = useRef<{ x0: number; y0: number; additive: boolean; moved: boolean } | null>(null);
+  const videoMarquee = onVideoMarquee ?? videoBridge?.onMarquee;
+  const [videoBand, setVideoBand] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const startVideoBox = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!videoMarquee || e.button !== 0 || blade) return;
+    videoBox.current = { x0: e.clientX, y0: e.clientY, additive: e.ctrlKey || e.metaKey, moved: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const moveVideoBox = (e: React.PointerEvent<HTMLDivElement>) => {
+    const b = videoBox.current;
+    const box = zoom.lanesRef.current?.getBoundingClientRect();
+    if (!b || !box) return;
+    if (!b.moved && Math.abs(e.clientX - b.x0) < 4 && Math.abs(e.clientY - b.y0) < 4) return;
+    b.moved = true;
+    setVideoBand({ left: Math.min(b.x0, e.clientX) - box.left, top: Math.min(b.y0, e.clientY) - box.top, width: Math.abs(e.clientX - b.x0), height: Math.abs(e.clientY - b.y0) });
+  };
+  const endVideoBox = (e: React.PointerEvent<HTMLDivElement>) => {
+    const b = videoBox.current;
+    videoBox.current = null;
+    setVideoBand(null);
+    if (!b || !videoMarquee) return;
+    if (!b.moved) {
+      if (!b.additive) videoMarquee([], false);
+      return;
+    }
+    const from = Math.min(timeAt(b.x0), timeAt(e.clientX));
+    const to = Math.max(timeAt(b.x0), timeAt(e.clientX));
+    const top = Math.min(b.y0, e.clientY);
+    const bottom = Math.max(b.y0, e.clientY);
+    const hits: string[] = [];
+    for (const lane of visibleExtraLanes ?? []) {
+      if (!lane.pick) continue;
+      const row = zoom.lanesRef.current?.querySelector(`[data-lane-key="${CSS.escape(lane.key)}"]`);
+      const r = row?.getBoundingClientRect();
+      if (!r || r.bottom < top || r.top > bottom) continue;
+      for (const bar of lane.bars ?? []) if (bar.id && bar.start < to && bar.end > from) hits.push(`${lane.pick}:${bar.id}`);
+    }
+    videoMarquee(hits, b.additive);
+  };
 
   /*
    * The edits a drag has, sent on to the live dub while it lasts, at most
@@ -5437,7 +5488,26 @@ export const SyncEditTimeline: React.FC<{
           {laneItems.flatMap((item): ({ strip: { group: string; label: string; lanes: ExtraLane[] } } | { row: ExtraLane })[] =>
             'lane' in item ? [{ row: item.lane }] : [{ strip: item }, ...(isFolded(item.group) ? [] : item.lanes.map((row) => ({ row })))]
           ).map((entry) => 'strip' in entry ? groupStrip(entry.strip.group, entry.strip.label, entry.strip.lanes.map((l) => (l.bars ?? []).map((b) => ({ ...b, color: withAlpha(l.color ?? '#e879f9', 0.8), pick: b.id && l.onPickBar ? () => l.onPickBar?.(b.id!) : undefined })))) : ((lane) => (
-            <div key={lane.key} data-video-drop={lane.fileDrop} data-video-track={lane.videoTrack} className="relative border-b border-edge bg-slate-950/40 overflow-hidden" style={{ height: extraHeight(lane) }}>
+            <div
+              key={lane.key}
+              data-lane-key={lane.key}
+              data-video-drop={lane.fileDrop}
+              data-video-track={lane.videoTrack}
+              className="relative border-b border-edge bg-slate-950/40 overflow-hidden"
+              style={{ height: extraHeight(lane) }}
+              title={lane.pick && videoMarquee ? 'Drag over empty lane to pick what the box covers (Ctrl adds to what is picked)' : undefined}
+              onPointerDown={lane.pick ? startVideoBox : undefined}
+              onPointerMove={lane.pick ? moveVideoBox : undefined}
+              onPointerUp={lane.pick ? endVideoBox : undefined}
+              onPointerCancel={
+                lane.pick
+                  ? () => {
+                      videoBox.current = null;
+                      setVideoBand(null);
+                    }
+                  : undefined
+              }
+            >
               <div ref={zoom.strip} className="absolute inset-0">
                 {lane.render({ pct, windowStart, windowSeconds, ahead, onScreen, timeAt })}
                 {lane.fileDrop === 'video' && fileDrop?.video && (fileDrop.videoTrack === undefined || fileDrop.videoTrack === lane.videoTrack) && (
@@ -5699,6 +5769,13 @@ export const SyncEditTimeline: React.FC<{
                 {markerLines()}
                 {videoRows}
                 {audioRows}
+                {videoBand && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute z-40 pointer-events-none rounded-[2px] border border-sky-300/90 bg-sky-400/15"
+                    style={{ left: videoBand.left, top: videoBand.top, width: videoBand.width, height: videoBand.height }}
+                  />
+                )}
                 {bladeLine('video')}
                 <Playhead ref={playheadRef(0)} className="z-[25]" />
               </div>

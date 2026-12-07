@@ -3,6 +3,10 @@ import wasmLoaderPath from '@mediapipe/tasks-vision/vision_wasm_internal.js?url'
 import wasmBinaryPath from '@mediapipe/tasks-vision/vision_wasm_internal.wasm?url';
 import modelPath from '../assets/models/selfie_segmenter.tflite?url';
 import { drawTextItem, type TextItem, type TextMotion } from './textOverlay';
+import type { ClipTransform } from './videoEdit';
+import { MaskStore, frameTime, type PersonMask } from './personMasks';
+
+export { MaskStore, PERSON_SEEN, frameAt, frameTime, personShare, type PersonMask } from './personMasks';
 
 /*
  * Text behind person: the speaker cut out of a frame on this computer, with
@@ -12,23 +16,18 @@ import { drawTextItem, type TextItem, type TextMotion } from './textOverlay';
  * cut the same way, from the same mask.
  */
 
-/** How sure the model is that each pixel is a person, 0–1, row by row, over the video's whole frame. */
-export interface PersonMask {
-  width: number;
-  height: number;
-  data: Float32Array;
-}
-
 /** Where the video's whole frame lies on the canvas being drawn (it reaches past it when the Frame crops). */
 export interface FramePlace {
   x: number;
   y: number;
   w: number;
   h: number;
+  /** V1 Transform at this moment: the picture zoomed, moved and turned about the canvas's centre (the MP4's frame). */
+  move?: ClipTransform | null;
 }
 
-/** The frame is shrunk to this width before cutting: the model sees 256 px, and the mask stays small to read back. */
-const CUT_WIDTH = 512;
+/** The frame is shrunk to this many pixels on its long side before cutting: the model sees 256 px, and a small mask is quick to keep and draw. */
+const CUT_SIDE = 384;
 
 let loading: Promise<ImageSegmenter> | null = null;
 
@@ -74,8 +73,9 @@ let scratch: HTMLCanvasElement | null = null;
 /** The person in one frame of `source` (a video showing the frame, or a picture of it); null when it cannot be read. */
 export const cutPerson = (segmenter: ImageSegmenter, source: CanvasImageSource, width: number, height: number): PersonMask | null => {
   if (!(width > 0 && height > 0)) return null;
-  const w = Math.min(CUT_WIDTH, Math.round(width));
-  const h = Math.max(2, Math.round((w * height) / width));
+  const k = Math.min(1, CUT_SIDE / Math.max(width, height));
+  const w = Math.max(2, Math.round(width * k));
+  const h = Math.max(2, Math.round(height * k));
   scratch ??= document.createElement('canvas');
   if (scratch.width !== w || scratch.height !== h) {
     scratch.width = w;
@@ -85,19 +85,43 @@ export const cutPerson = (segmenter: ImageSegmenter, source: CanvasImageSource, 
   if (!ctx) return null;
   ctx.drawImage(source, 0, 0, w, h);
   let mask: PersonMask | null = null;
-  // The masks live only inside the callback, which runs before segment() returns: copied out.
+  // The masks live only inside the callback, which runs before segment() returns: copied out, as bytes.
   segmenter.segment(scratch, (result) => {
     const m = result.confidenceMasks?.[0];
-    if (m) mask = { width: m.width, height: m.height, data: new Float32Array(m.getAsFloat32Array()) };
+    if (!m) return;
+    const f = m.getAsFloat32Array();
+    const data = new Uint8Array(f.length);
+    for (let i = 0; i < f.length; i++) data[i] = f[i] <= 0 ? 0 : f[i] >= 1 ? 255 : Math.round(f[i] * 255);
+    mask = { width: m.width, height: m.height, data };
   });
   return mask;
 };
 
-/** How much of the frame is a person, 0–1. */
-export const personShare = (mask: PersonMask) => {
-  let n = 0;
-  for (let i = 0; i < mask.data.length; i++) if (mask.data[i] > 0.5) n++;
-  return n / Math.max(1, mask.data.length);
+/** The frames' cuts of the video being edited, by its address, kept while the app is open (one video at a time). */
+const stores = new Map<string, MaskStore>();
+/** The kept cuts of `url`; with `fps`, made when there are none yet (or they were for another rate). */
+export const maskStoreFor = (url: string, fps?: number): MaskStore | null => {
+  const known = stores.get(url);
+  if (known && (fps === undefined || Math.abs(known.fps - fps) < 1e-3)) return known;
+  if (fps === undefined) return null;
+  stores.clear();
+  const made = new MaskStore(fps);
+  stores.set(url, made);
+  return made;
+};
+
+/**
+ * Cuts frame `n` of `video` (and the one before it, for the softening) into
+ * `store` unless it is there, on a video off screen: for the MP4 and for
+ * preparing the cuts ahead of play. Returns the cut to draw.
+ */
+export const cutFrameInto = async (store: MaskStore, segmenter: ImageSegmenter, video: HTMLVideoElement, n: number, signal?: AbortSignal) => {
+  for (const k of n > 0 ? [n - 1, n] : [n]) {
+    if (store.has(k)) continue;
+    await seekVideo(video, frameTime(k, store.fps), signal);
+    store.set(k, cutPerson(segmenter, video, video.videoWidth, video.videoHeight));
+  }
+  return store.maskFor(n) ?? null;
 };
 
 /** The model's edge, with Grow and Edge: below `lo` not the person, above `hi` the person, a smooth step between. */
@@ -123,10 +147,13 @@ const holePicture = (mask: PersonMask, edge: number, grow: number): HTMLCanvasEl
   const image = ctx.createImageData(mask.width, mask.height);
   const { lo, hi } = holeRamp(edge, grow);
   const span = Math.max(1e-3, hi - lo);
-  for (let i = 0; i < mask.data.length; i++) {
-    const k = Math.min(1, Math.max(0, (mask.data[i] - lo) / span));
-    image.data[i * 4 + 3] = Math.round(k * k * (3 - 2 * k) * 255);
+  // Each of the 256 levels once, then looked up.
+  const ramp = new Uint8Array(256);
+  for (let v = 0; v < 256; v++) {
+    const k = Math.min(1, Math.max(0, (v / 255 - lo) / span));
+    ramp[v] = Math.round(k * k * (3 - 2 * k) * 255);
   }
+  for (let i = 0; i < mask.data.length; i++) image.data[i * 4 + 3] = ramp[mask.data[i]];
   ctx.putImageData(image, 0, 0);
   if (!byKey) {
     byKey = new Map();
@@ -134,6 +161,19 @@ const holePicture = (mask: PersonMask, edge: number, grow: number): HTMLCanvasEl
   }
   byKey.set(key, canvas);
   return canvas;
+};
+
+/** The person's picture laid where the video's frame is, moved as V1 Transform moves the picture (about the canvas's centre, as the MP4 does). */
+const drawPlaced = (ctx: CanvasRenderingContext2D, picture: CanvasImageSource, place: FramePlace) => {
+  const m = place.move;
+  if (m && (Math.abs(m.zoom - 1) > 1e-4 || Math.abs(m.x) > 1e-4 || Math.abs(m.y) > 1e-4 || Math.abs(m.rotation) > 1e-3)) {
+    const { width, height } = ctx.canvas;
+    ctx.translate(width / 2 + m.x * width, height / 2 + m.y * height);
+    ctx.rotate((m.rotation * Math.PI) / 180);
+    ctx.scale(m.zoom, m.zoom);
+    ctx.translate(-width / 2, -height / 2);
+  }
+  ctx.drawImage(picture, place.x, place.y, place.w, place.h);
 };
 
 let layer: HTMLCanvasElement | null = null;
@@ -147,7 +187,9 @@ export const drawBehindTexts = (
   ctx: CanvasRenderingContext2D,
   shown: { item: TextItem; motion: TextMotion }[],
   mask: PersonMask | null,
-  place: FramePlace
+  place: FramePlace,
+  /** 'low' while playing: enlarging the small cut smoothly costs several ms a frame at 'high', and its edge is soft anyway. */
+  smoothing: ImageSmoothingQuality = 'high'
 ): Map<string, { x: number; y: number; w: number; h: number }> => {
   const boxes = new Map<string, { x: number; y: number; w: number; h: number }>();
   const { width, height } = ctx.canvas;
@@ -167,8 +209,8 @@ export const drawBehindTexts = (
       lctx.save();
       lctx.globalCompositeOperation = 'destination-out';
       lctx.imageSmoothingEnabled = true;
-      lctx.imageSmoothingQuality = 'high';
-      lctx.drawImage(hole, place.x, place.y, place.w, place.h);
+      lctx.imageSmoothingQuality = smoothing;
+      drawPlaced(lctx, hole, place);
       lctx.restore();
     }
     ctx.drawImage(layer, 0, 0);
@@ -189,7 +231,11 @@ export const drawCutOut = (ctx: CanvasRenderingContext2D, mask: PersonMask, plac
   const lctx = layer.getContext('2d');
   if (!lctx) return;
   lctx.clearRect(0, 0, width, height);
-  lctx.drawImage(hole, place.x, place.y, place.w, place.h);
+  lctx.save();
+  lctx.imageSmoothingEnabled = true;
+  lctx.imageSmoothingQuality = 'high';
+  drawPlaced(lctx, hole, place);
+  lctx.restore();
   lctx.globalCompositeOperation = 'source-in';
   lctx.fillStyle = 'rgba(139, 92, 246, 0.42)';
   lctx.fillRect(0, 0, width, height);
@@ -202,12 +248,13 @@ export const framePlace = (
   width: number,
   height: number,
   video: { width: number; height: number } | null,
-  window: { left: number; top: number; width: number; height: number } | null
+  window: { left: number; top: number; width: number; height: number } | null,
+  move: ClipTransform | null = null
 ): FramePlace => {
-  if (!video || !window) return { x: 0, y: 0, w: width, h: height };
+  if (!video || !window) return { x: 0, y: 0, w: width, h: height, move };
   const sx = width / window.width;
   const sy = height / window.height;
-  return { x: -window.left * sx, y: -window.top * sy, w: video.width * sx, h: video.height * sy };
+  return { x: -window.left * sx, y: -window.top * sy, w: video.width * sx, h: video.height * sy, move };
 };
 
 /** Puts `video` at `t` and waits until that frame can be drawn. */

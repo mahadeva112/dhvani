@@ -21,13 +21,21 @@ import {
 } from '../services/captionStyle';
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord } from '../services/videoEdit';
 import { drawTextItem, textFrameKey, textMotion, type TextItem, type TextMotion } from '../services/textOverlay';
-import { cutPerson, drawBehindTexts, drawCutOut, framePlace, loadPersonCutout, personCutoutNow, type PersonMask } from '../services/personCutout';
+import { cutPerson, drawBehindTexts, drawCutOut, frameAt, framePlace, loadPersonCutout, maskStoreFor, personCutoutNow, type PersonMask } from '../services/personCutout';
+import { transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
 
 /** What the overlay needs to cut the speaker out of the picture for texts on T2. */
 export interface PersonCut {
   /** The video element showing V1 now. */
   video: () => HTMLVideoElement | null;
+  /** V1's address: its frames' kept cuts (maskStoreFor). */
+  url: string;
+  /** Grows as more frames are cut ahead of play: a paused picture draws again with them. */
+  version: number;
+  /** V1 Transform and its keyframes: the cut moves with the picture. */
+  move: ClipTransform | null;
+  moveKeys: ClipKeys | null;
   videoSize: { width: number; height: number } | null;
   frame: VideoFrame;
   /** Off: texts on T2 draw whole, in front (to compare). */
@@ -41,6 +49,10 @@ export interface PersonCut {
  * canvas laid exactly over the video's picture with the same function the
  * MP4 export draws them with, and the Look panel that sets their style.
  */
+
+const NO_MOVE: ClipTransform = { zoom: 1, x: 0, y: 0, rotation: 0 };
+/** Whether videos here tell when each frame is presented. */
+const FRAME_CALLBACKS = typeof HTMLVideoElement !== 'undefined' && 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 
 /** The picture's place in a box it is fitted into whole (object-contain), in px. */
 const fitted = (boxW: number, boxH: number, aspect: number) => {
@@ -97,15 +109,15 @@ export const CaptionOverlay: React.FC<{
   onTextDrag?: (id: string, x: number, y: number, done: boolean) => void;
   /** A text clicked on the picture: it is picked (and can be dragged at once). */
   onTextPick?: (id: string) => void;
-  /** The picked text's corner dragged: its new size (% of the picture's height). */
-  onTextResize?: (id: string, size: number, done: boolean) => void;
+  /** The picked text changed on the picture: sized, boxed, turned or typed in; `done` when the drag ends. */
+  onTextChange?: (id: string, patch: Partial<TextItem>, done: boolean) => void;
   /** The captions dragged up or down: where they now sit. */
   onCaptionMove?: (place: CaptionPlace, margin: number, done: boolean) => void;
   /** How far the Program is zoomed: a pointer's move on screen is this much larger than on the picture. */
   zoom?: number;
   /** For texts behind the person: the picture to cut them from. */
   person?: PersonCut;
-}> = ({ captions, words, style, clock, aspect, guides = false, platform = null, thirds = false, texts = [], selectedTextId = null, onTextDrag, onTextPick, onTextResize, onCaptionMove, zoom = 1, person }) => {
+}> = ({ captions, words, style, clock, aspect, guides = false, platform = null, thirds = false, texts = [], selectedTextId = null, onTextDrag, onTextPick, onTextChange, onCaptionMove, zoom = 1, person }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -119,8 +131,14 @@ export const CaptionOverlay: React.FC<{
   const hitKey = useRef('');
   /** While dragging: the centre lines a text has snapped to. */
   const [snapped, setSnapped] = useState<{ x: boolean; y: boolean } | null>(null);
-  /** The last cut and the frame it was made from, so a paused picture is cut once. */
-  const lastCut = useRef<{ video: HTMLVideoElement; t: number; mask: PersonMask | null } | null>(null);
+  /** The text being typed in on the picture (double-click), and what is typed so far. */
+  const [typing, setTyping] = useState<{ id: string; text: string } | null>(null);
+  /** The last cut and the frame it was made from, so a frame is cut once; kept to draw while the next frame is not cut yet. */
+  const lastCut = useRef<{ video: HTMLVideoElement; frame: string; mask: PersonMask | null } | null>(null);
+  /** The frame the video shows now, by its own time, told by the video itself (requestVideoFrameCallback). */
+  const shownFrame = useRef<{ video: HTMLVideoElement; mediaTime: number } | null>(null);
+  /** How long the last cut made while playing took, ms: a slow computer skips a frame's cut and keeps the last one. */
+  const liveCost = useRef(0);
   /** Counts up when the cutter has loaded, to draw again with the hole. */
   const [cutReady, setCutReady] = useState(0);
   /** The video a seek listener is on: a paused picture draws again once its new frame is there. */
@@ -156,7 +174,67 @@ export const CaptionOverlay: React.FC<{
 
   const pic = fitted(box.w, box.h, aspect || 16 / 9);
 
+  /**
+   * The cut for the frame shown: kept ready (cut ahead of play), else the
+   * last one made for it, else cut now from the video on screen. `live`:
+   * the video holds exactly that frame now (paused, or just presented);
+   * otherwise the last cut is drawn until the frame's own comes.
+   */
+  const maskOf = (video: HTMLVideoElement, frame: string, live: boolean): PersonMask | null => {
+    const store = maskStoreFor(person?.url ?? '');
+    const n = frame.startsWith('n') ? Number(frame.slice(1)) : NaN;
+    if (store && Number.isFinite(n)) {
+      const kept = store.maskFor(n);
+      if (kept !== undefined) {
+        lastCut.current = { video, frame, mask: kept };
+        return kept;
+      }
+    }
+    const known = lastCut.current;
+    if (known && known.video === video && known.frame === frame) return known.mask;
+    const fallback = known && known.video === video ? known.mask : null;
+    if (!live) return fallback;
+    // Playing on a slow computer: every other frame keeps the last cut.
+    if (clock.isPlaying && liveCost.current > 24) {
+      liveCost.current = 0;
+      return fallback;
+    }
+    const segmenter = personCutoutNow();
+    if (!segmenter) {
+      void loadPersonCutout()
+        .then(() => setCutReady((k) => k + 1))
+        .catch(() => undefined);
+      return fallback;
+    }
+    const began = performance.now();
+    const mask = cutPerson(segmenter, video, video.videoWidth, video.videoHeight);
+    liveCost.current = performance.now() - began;
+    if (store && Number.isFinite(n)) store.set(n, mask);
+    lastCut.current = { video, frame, mask: store && Number.isFinite(n) ? (store.maskFor(n) ?? mask) : mask };
+    return lastCut.current.mask;
+  };
+
+  /** Follows the frames the video presents, drawing each as it comes, so the cut matches the very frame on screen. */
+  const watchFrames = (video: HTMLVideoElement) => {
+    type Frames = HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number }) => void) => number };
+    const v = video as Frames;
+    if (typeof v.requestVideoFrameCallback !== 'function') return;
+    const tick = (_now: number, meta: { mediaTime: number }) => {
+      if (listening.current !== video) return;
+      shownFrame.current = { video, mediaTime: meta.mediaTime };
+      liveFrame.current = true;
+      drawRef.current(time.current);
+      liveFrame.current = false;
+      v.requestVideoFrameCallback!(tick);
+    };
+    v.requestVideoFrameCallback(tick);
+  };
+  /** True while drawing for a frame the video has just presented. */
+  const liveFrame = useRef(false);
+
   const draw = (t: number, force = false) => {
+    // Cut only when the video surely holds the frame it says: drawing on its own frame callback (paused or playing). Without those callbacks, only while paused.
+    const live = liveFrame.current || (!clock.isPlaying && !FRAME_CALLBACKS);
     const canvas = canvasRef.current;
     if (!canvas) return;
     const index = captionIndexAt(captions, t);
@@ -172,6 +250,7 @@ export const CaptionOverlay: React.FC<{
     // The frame the person is cut from: the one the video shows now.
     let cutFrom: HTMLVideoElement | null = null;
     let cutKey = '';
+    let cutFrame = 'none';
     if (behind.length > 0 && person?.on) {
       cutFrom = person.video();
       if (cutFrom !== listening.current) {
@@ -180,8 +259,14 @@ export const CaptionOverlay: React.FC<{
         cutFrom?.addEventListener('seeked', onSeeked.current);
         cutFrom?.addEventListener('loadeddata', onSeeked.current);
         listening.current = cutFrom;
+        shownFrame.current = null;
+        if (cutFrom) watchFrames(cutFrom);
       }
-      cutKey = cutFrom && cutFrom.readyState >= 2 ? `${cutFrom.currentTime.toFixed(3)}:${person.showCut}` : 'none';
+      const store = maskStoreFor(person.url);
+      const shownAt = shownFrame.current?.video === cutFrom ? shownFrame.current.mediaTime : cutFrom?.currentTime;
+      // The frame by number once its rate is known (the kept cuts are by number), else by its time.
+      cutFrame = cutFrom && cutFrom.readyState >= 2 && shownAt !== undefined ? (store ? `n${frameAt(shownAt, store.fps)}` : `t${shownAt.toFixed(4)}`) : 'none';
+      cutKey = `${cutFrame}:${person.showCut}:${store?.has(Number(cutFrame.slice(1))) ? 1 : 0}`;
     }
     // Drawn again only when what shows changes: the caption, the word, a text, a step of their motion, or the frame a text is cut from.
     const key =
@@ -195,31 +280,17 @@ export const CaptionOverlay: React.FC<{
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     let mask: PersonMask | null = null;
-    if (cutFrom && cutFrom.readyState >= 2 && cutFrom.videoWidth > 0) {
-      const known = lastCut.current;
-      if (known && known.video === cutFrom && known.t === cutFrom.currentTime) mask = known.mask;
-      else {
-        const segmenter = personCutoutNow();
-        if (!segmenter) {
-          void loadPersonCutout()
-            .then(() => setCutReady((n) => n + 1))
-            .catch(() => undefined);
-        } else {
-          mask = cutPerson(segmenter, cutFrom, cutFrom.videoWidth, cutFrom.videoHeight);
-          lastCut.current = { video: cutFrom, t: cutFrom.currentTime, mask };
-        }
-      }
-    }
+    if (cutFrom && cutFrom.readyState >= 2 && cutFrom.videoWidth > 0 && cutFrame !== 'none') mask = maskOf(cutFrom, cutFrame, live);
     // The Frame's window at this moment, so the cut lines up with the cropped picture.
     const vs = person?.videoSize ?? null;
     const crop = vs && person && person.frame.ratio !== 'source' ? cropSize(vs, person.frame.ratio) : null;
     const win = vs && crop && person ? { ...cropOrigin(vs, crop, centreAt(person.frame, t)), width: crop.width, height: crop.height } : null;
-    const place = framePlace(canvas.width, canvas.height, vs, win);
+    const place = framePlace(canvas.width, canvas.height, vs, win, person?.move || person?.moveKeys ? transformAt(person.move ?? NO_MOVE, person.moveKeys, t) : null);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     let picked: { x: number; y: number; w: number; h: number } | null = null;
     const ratio = canvas.width / Math.max(1, canvas.clientWidth || canvas.width);
     // Under the person (T2), the person's tint when asked, then the captions and T1 over everything.
-    const behindBoxes = drawBehindTexts(ctx, behind, mask, place);
+    const behindBoxes = drawBehindTexts(ctx, behind, mask, place, clock.isPlaying ? 'low' : 'high');
     if (mask && person?.showCut) drawCutOut(ctx, mask, place);
     const scaled = (b: { x: number; y: number; w: number; h: number }) => ({ x: b.x / ratio, y: b.y / ratio, w: b.w / ratio, h: b.h / ratio });
     const grabbable: { id: string; x: number; y: number; w: number; h: number }[] = [];
@@ -275,7 +346,7 @@ export const CaptionOverlay: React.FC<{
     canvas.height = Math.max(1, Math.round(pic.h * ratio));
     draw(time.current, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pic.w, pic.h, zoom, style, captions, words, fontsReady, texts, selectedTextId, clock.isPlaying, cutReady, person?.on, person?.showCut, person?.frame, person?.videoSize]);
+  }, [pic.w, pic.h, zoom, style, captions, words, fontsReady, texts, selectedTextId, clock.isPlaying, cutReady, person?.on, person?.showCut, person?.frame, person?.videoSize, person?.version, person?.move, person?.moveKeys]);
 
   useLiveFrame(clock.currentTime, clock.isPlaying, clock.getLiveTime, (t) => {
     time.current = t;
@@ -401,19 +472,109 @@ export const CaptionOverlay: React.FC<{
             target.addEventListener('pointermove', move);
             target.addEventListener('pointerup', up);
           };
+          const turn = item.rotation ?? 0;
+          const titled = Boolean(item.title) && item.title !== 'none';
+          /** A handle dragged: corners size the text (and its box), sides set its box's width or height, the knob turns it. */
+          const startHandle = (kind: HandleKind) => (e: React.PointerEvent<HTMLSpanElement>) => {
+            const rect = canvasRef.current?.getBoundingClientRect();
+            if (e.button !== 0 || !onTextChange || !rect || rect.width <= 0 || pic.w <= 0 || pic.h <= 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const rad = (turn * Math.PI) / 180;
+            const cos = Math.cos(rad);
+            const sin = Math.sin(rad);
+            /** The pointer on the picture, in its px. */
+            const onPic = (ev: { clientX: number; clientY: number }) => ({ x: ((ev.clientX - rect.left) / rect.width) * pic.w, y: ((ev.clientY - rect.top) / rect.height) * pic.h });
+            const c0 = { x: item.x * pic.w, y: item.y * pic.h };
+            /** The pointer in the text's own turned frame, from its centre. */
+            const local = (ev: { clientX: number; clientY: number }) => {
+              const q = onPic(ev);
+              const dx = q.x - c0.x;
+              const dy = q.y - c0.y;
+              return { u: dx * cos + dy * sin, v: -dx * sin + dy * cos, dx, dy };
+            };
+            const w0 = box.w;
+            const h0 = box.h;
+            const size0 = item.size;
+            const frame0 = item.frame;
+            const first = local(e);
+            const d0 = Math.max(4, Math.hypot(first.u, first.v));
+            const r4 = (v: number) => Math.round(v * 10000) / 10000;
+            const patchAt = (ev: PointerEvent): Partial<TextItem> => {
+              const { u, v, dx, dy } = local(ev);
+              if (kind === 'rot') {
+                let deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+                if (deg > 180) deg -= 360;
+                if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
+                else if (!ev.altKey) for (const snap of [-180, -90, 0, 90, 180]) if (Math.abs(deg - snap) < 2.5) deg = snap;
+                deg = Math.round(deg * 10) / 10;
+                return { rotation: deg === 0 ? undefined : deg === -180 ? 180 : deg };
+              }
+              if (kind === 'nw' || kind === 'ne' || kind === 'sw' || kind === 'se') {
+                const size = Math.round(Math.min(30, Math.max(2, (size0 * Math.hypot(u, v)) / d0)) * 10) / 10;
+                const k = size / size0;
+                return { size, ...(frame0 ? { frame: { ...frame0, w: r4(frame0.w * k), ...(frame0.h ? { h: r4(frame0.h * k) } : {}) } } : {}) };
+              }
+              // A side: the box's width or height, the far side staying put (Alt: both sides move).
+              const across = kind === 'e' || kind === 'w';
+              const sign = kind === 'e' || kind === 's' ? 1 : -1;
+              const reach = across ? u : v;
+              const len0 = across ? w0 : h0;
+              const len = Math.max(12, ev.altKey ? Math.abs(reach) * 2 : sign * reach + len0 / 2);
+              const shift = ev.altKey ? 0 : (sign * (len - len0)) / 2;
+              const mx = across ? shift * cos : -shift * sin;
+              const my = across ? shift * sin : shift * cos;
+              const x = r4(Math.min(1, Math.max(0, (c0.x + mx) / pic.w)));
+              const y = r4(Math.min(1, Math.max(0, (c0.y + my) / pic.h)));
+              const frame = across ? { ...(frame0 ?? {}), w: r4(len / pic.w) } : { ...(frame0 ?? { w: r4(w0 / pic.w) }), h: r4(len / pic.h) };
+              return { x, y, frame };
+            };
+            const target = e.currentTarget;
+            target.setPointerCapture(e.pointerId);
+            const move = (ev: PointerEvent) => onTextChange(item.id, patchAt(ev), false);
+            const up = (ev: PointerEvent) => {
+              target.removeEventListener('pointermove', move);
+              target.removeEventListener('pointerup', up);
+              onTextChange(item.id, patchAt(ev), true);
+            };
+            target.addEventListener('pointermove', move);
+            target.addEventListener('pointerup', up);
+          };
+          const isTyping = typing?.id === item.id;
+          const finishTyping = (keep: boolean) => {
+            if (keep && typing && onTextChange && typing.text !== item.text) onTextChange(item.id, { text: typing.text }, true);
+            setTyping(null);
+          };
           return (
             <div
               key={b.id}
               role="button"
               tabIndex={isPicked ? 0 : -1}
-              aria-label={isPicked ? 'The picked text: drag to move it, arrow keys nudge it' : `Pick and move the text: ${item.text}`}
-              title={isPicked ? 'Drag to move · corner to resize · arrow keys nudge (Shift: more) · Alt: no snapping' : 'Click to pick this text, drag to move it'}
+              aria-label={isPicked ? 'The picked text: drag to move it, arrow keys nudge it, double-click to type' : `Pick and move the text: ${item.text}`}
+              title={
+                isPicked
+                  ? `Drag to move · corners: size · ${titled ? '' : 'sides: box width and height · '}knob: turn (Shift: 15°) · double-click or Enter: type · arrow keys nudge (Shift: more) · Alt: no snapping`
+                  : 'Click to pick this text, drag to move it, double-click to type'
+              }
               className={`pointer-events-auto absolute rounded-sm cursor-move touch-none focus:outline-none ${
                 isPicked ? `outline outline-2 outline-violet-400 outline-offset-4 ${item.behind ? 'outline-dashed' : ''}` : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-violet-300/80 hover:outline-offset-4'
               }`}
-              style={{ left: pic.x + box.x, top: pic.y + box.y, width: box.w, height: box.h, zIndex: isPicked ? 3 : 2 }}
-              onPointerDown={startMove}
+              style={{ left: pic.x + box.x, top: pic.y + box.y, width: box.w, height: box.h, zIndex: isPicked ? 3 : 2, ...(turn ? { transform: `rotate(${turn}deg)` } : {}) }}
+              onPointerDown={isTyping ? undefined : startMove}
+              onDoubleClick={(e) => {
+                if (!onTextChange) return;
+                e.stopPropagation();
+                if (!isPicked) onTextPick?.(item.id);
+                setTyping({ id: item.id, text: item.text });
+              }}
               onKeyDown={(e) => {
+                if (isTyping) return;
+                if (e.key === 'Enter' && onTextChange) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setTyping({ id: item.id, text: item.text });
+                  return;
+                }
                 const step = e.shiftKey ? 0.02 : 0.004;
                 const d = e.key === 'ArrowLeft' ? [-step, 0] : e.key === 'ArrowRight' ? [step, 0] : e.key === 'ArrowUp' ? [0, -step] : e.key === 'ArrowDown' ? [0, step] : null;
                 if (!d) return;
@@ -422,45 +583,82 @@ export const CaptionOverlay: React.FC<{
                 onTextDrag(item.id, Math.min(1, Math.max(0, item.x + d[0])), Math.min(1, Math.max(0, item.y + d[1])), true);
               }}
             >
-              {isPicked && (
+              {isPicked && item.frame && <span aria-hidden="true" className="absolute inset-0 border border-dashed border-violet-300/50 pointer-events-none" />}
+              {isPicked && !isTyping && onTextChange && (
+                <>
+                  {(titled ? CORNERS : HANDLES).map((h) => (
+                    <span
+                      key={h.kind}
+                      aria-hidden="true"
+                      title={h.tip}
+                      className={`absolute w-2.5 h-2.5 rounded-[2px] bg-white border border-violet-500 touch-none ${h.cls}`}
+                      style={{ cursor: cursorFor(h.angle + turn) }}
+                      onPointerDown={startHandle(h.kind)}
+                    />
+                  ))}
+                  <span aria-hidden="true" className="absolute left-1/2 -top-[26px] h-[17px] border-l border-violet-300/70 pointer-events-none" />
+                  <span
+                    aria-hidden="true"
+                    title="Drag to turn the text (Shift: 15° steps, Alt: no snapping)"
+                    className="absolute left-1/2 -top-[34px] -ml-[5px] w-2.5 h-2.5 rounded-full bg-violet-400 border border-white touch-none cursor-grab"
+                    onPointerDown={startHandle('rot')}
+                  />
+                </>
+              )}
+              {isPicked && !onTextChange && (
                 <>
                   <span className="absolute -left-1.5 -top-1.5 w-2.5 h-2.5 rounded-sm bg-white pointer-events-none" />
-                  {onTextResize ? (
-                    <span
-                      aria-hidden="true"
-                      title="Drag to make the text bigger or smaller"
-                      className="absolute -right-2 -bottom-2 w-3.5 h-3.5 rounded-sm bg-white border-2 border-violet-500 cursor-nwse-resize touch-none"
-                      onPointerDown={(e) => {
-                        if (e.button !== 0) return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        const rect = e.currentTarget.parentElement!.getBoundingClientRect();
-                        const c = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-                        const d0 = Math.max(4, Math.hypot(e.clientX - c.x, e.clientY - c.y));
-                        const size0 = item.size;
-                        const target = e.currentTarget;
-                        target.setPointerCapture(e.pointerId);
-                        const at = (ev: PointerEvent) => Math.round(Math.min(30, Math.max(2, (size0 * Math.hypot(ev.clientX - c.x, ev.clientY - c.y)) / d0)) * 10) / 10;
-                        const move = (ev: PointerEvent) => onTextResize(item.id, at(ev), false);
-                        const up = (ev: PointerEvent) => {
-                          target.removeEventListener('pointermove', move);
-                          target.removeEventListener('pointerup', up);
-                          onTextResize(item.id, at(ev), true);
-                        };
-                        target.addEventListener('pointermove', move);
-                        target.addEventListener('pointerup', up);
-                      }}
-                    />
-                  ) : (
-                    <span className="absolute -right-1.5 -bottom-1.5 w-2.5 h-2.5 rounded-sm bg-white pointer-events-none" />
-                  )}
+                  <span className="absolute -right-1.5 -bottom-1.5 w-2.5 h-2.5 rounded-sm bg-white pointer-events-none" />
                 </>
+              )}
+              {isTyping && typing && (
+                <textarea
+                  autoFocus
+                  aria-label="Type the text"
+                  value={typing.text}
+                  onChange={(e) => setTyping({ id: item.id, text: e.target.value })}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onBlur={() => finishTyping(true)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      finishTyping(false);
+                    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                      e.preventDefault();
+                      finishTyping(true);
+                    }
+                  }}
+                  title="Enter: a new line · Ctrl + Enter or click away: done · Esc: leave it as it was"
+                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 min-w-[160px] min-h-[48px] resize rounded-md border border-violet-400 bg-black/80 px-2 py-1 text-[14px] leading-snug text-white shadow-xl focus:outline-none cursor-text"
+                  style={{ width: Math.max(160, box.w + 16), height: Math.max(48, box.h + 12) }}
+                />
               )}
             </div>
           );
         })}
     </div>
   );
+};
+
+type HandleKind = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'rot';
+/** The picked text's handles: where each sits on its box, and which way it pulls (degrees, 0 = across). */
+const HANDLES: { kind: HandleKind; cls: string; angle: number; tip: string }[] = [
+  { kind: 'nw', cls: '-left-[9px] -top-[9px]', angle: 45, tip: 'Drag to make the text bigger or smaller' },
+  { kind: 'n', cls: 'left-1/2 -ml-[5px] -top-[9px]', angle: 90, tip: 'Drag to set the box height (Alt: from the middle)' },
+  { kind: 'ne', cls: '-right-[9px] -top-[9px]', angle: 135, tip: 'Drag to make the text bigger or smaller' },
+  { kind: 'e', cls: '-right-[9px] top-1/2 -mt-[5px]', angle: 0, tip: 'Drag to set the box width: the lines wrap (Alt: from the middle)' },
+  { kind: 'se', cls: '-right-[9px] -bottom-[9px]', angle: 45, tip: 'Drag to make the text bigger or smaller' },
+  { kind: 's', cls: 'left-1/2 -ml-[5px] -bottom-[9px]', angle: 90, tip: 'Drag to set the box height (Alt: from the middle)' },
+  { kind: 'sw', cls: '-left-[9px] -bottom-[9px]', angle: 135, tip: 'Drag to make the text bigger or smaller' },
+  { kind: 'w', cls: '-left-[9px] top-1/2 -mt-[5px]', angle: 0, tip: 'Drag to set the box width: the lines wrap (Alt: from the middle)' },
+];
+const CORNERS = HANDLES.filter((h) => h.kind.length === 2);
+/** The resize cursor nearest a pull at `deg`, so a turned text's handles still point the right way. */
+const cursorFor = (deg: number) => {
+  const a = (((Math.round(deg / 45) * 45) % 180) + 180) % 180;
+  return a === 0 ? 'ew-resize' : a === 45 ? 'nwse-resize' : a === 90 ? 'ns-resize' : 'nesw-resize';
 };
 
 /** Where the dub's word times stand, for the highlight. */

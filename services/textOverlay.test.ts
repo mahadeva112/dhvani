@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BEHIND_PRESETS, TEXT_INS, TEXT_LOOPS, TEXT_OUTS, TEXT_TITLES, graphemes, inPose, loopPhaseAt, newTextItem, newBehindItem, newTitleItem, normalizeTextItems, outPose, textMotion, shiftColor, typedText } from './textOverlay.ts';
+import { BEHIND_PRESETS, drawTextItem, normalizeFrame, TEXT_INS, TEXT_LOOPS, TEXT_OUTS, TEXT_TITLES, graphemes, inPose, loopPhaseAt, newTextItem, newBehindItem, newTitleItem, normalizeTextItems, outPose, textMotion, shiftColor, typedText } from './textOverlay.ts';
 
 test('newTextItem starts at the playhead, three seconds, inside the video', () => {
   const item = newTextItem(5, 60, 'a');
@@ -119,4 +119,61 @@ test('every behind-the-person text goes on T2, big, and saves as made', () => {
     assert.ok(item.size >= 14, def.id);
     assert.deepEqual(normalizeTextItems([item])[0], item);
   }
+});
+
+/** A canvas that only measures: each letter is half its font's height wide; what is written is kept. */
+const measuringCtx = () => {
+  const written: { text: string; x: number; y: number; px: number }[] = [];
+  const state = { font: '10px sans-serif' };
+  const px = () => Number(/(\d+)px/.exec(state.font)?.[1] ?? 10);
+  const ctx = new Proxy(state as Record<string, unknown>, {
+    get(target, key) {
+      if (key === 'measureText') return (t: string) => ({ width: [...t].length * px() * 0.5 });
+      if (key === 'fillText') return (text: string, x: number, y: number) => written.push({ text, x, y, px: px() });
+      if (key in target) return target[key as string];
+      return () => ({ addColorStop: () => undefined });
+    },
+    set(target, key, value) {
+      target[key as string] = value;
+      return true;
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  return { ctx, written };
+};
+
+test('a text without a box of its own is drawn as before: its box is its lines', () => {
+  const item = { ...newTextItem(0, 10, 'a'), text: 'one two', size: 10, x: 0.5, y: 0.5 };
+  const { ctx, written } = measuringCtx();
+  const box = drawTextItem(ctx, item, 1000, 1000)!;
+  // 7 letters at 100 px, half as wide: 350 px wide, one line of 1.2 × 100.
+  assert.equal(box.w, 350);
+  assert.equal(box.h, 120);
+  assert.deepEqual(written.map((w) => w.text), ['one two']);
+});
+
+test('a text in its own box wraps at its width and gets smaller until it fits its height', () => {
+  const base = { ...newTextItem(0, 10, 'a'), text: 'one two three four', size: 10, x: 0.5, y: 0.5 };
+  const wrap = measuringCtx();
+  const wrapped = drawTextItem(wrap.ctx, { ...base, frame: { w: 0.3 } }, 1000, 1000)!;
+  assert.equal(wrapped.w, 300);
+  assert.ok(wrap.written.length >= 2, 'wraps');
+  assert.ok(wrap.written.every((w) => w.px === 100), 'keeps its size when only the width is set');
+  const fit = measuringCtx();
+  const fixed = drawTextItem(fit.ctx, { ...base, frame: { w: 0.3, h: 0.15, valign: 'top' } }, 1000, 1000)!;
+  assert.equal(fixed.h, 150);
+  assert.ok(fit.written[0].px < 100, 'smaller to fit');
+  const lines = fit.written.length;
+  assert.ok(lines * fit.written[0].px * 1.2 <= 150 + 1);
+  // Top: the first line sits half a line under the box's top.
+  assert.ok(Math.abs(fit.written[0].y - (500 - 75 + fit.written[0].px * 0.6)) < 1.5);
+});
+
+test('normalizeFrame keeps a box in range and drops a broken one', () => {
+  assert.equal(normalizeFrame(null), undefined);
+  assert.equal(normalizeFrame({ h: 0.2 }), undefined);
+  assert.deepEqual(normalizeFrame({ w: 5, h: -1, valign: 'side', pad: 0 }), { w: 2, h: 0.02 });
+  assert.deepEqual(normalizeFrame({ w: 0.4, valign: 'bottom', pad: 0.5 }), { w: 0.4, valign: 'bottom', pad: 0.5 });
+  const [kept] = normalizeTextItems([{ id: 'a', text: 'x', frame: { w: 0.5, h: 0.3 } }, { id: 'b', text: 'y' }]);
+  assert.deepEqual(kept.frame, { w: 0.5, h: 0.3 });
+  assert.equal(normalizeTextItems([{ id: 'b', text: 'y' }])[0].frame, undefined);
 });

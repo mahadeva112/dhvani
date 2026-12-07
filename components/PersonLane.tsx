@@ -1,13 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Eye, EyeOff, Loader2, PersonStanding, TriangleAlert } from 'lucide-react';
 import type { LaneClock } from './SyncEditTimeline';
-import { cutPerson, loadPersonCutout, openHiddenVideo, personShare, seekVideo } from '../services/personCutout';
+import { PERSON_SEEN, cutFrameInto, frameAt, loadPersonCutout, maskStoreFor, openHiddenVideo, personShare, readFps } from '../services/personCutout';
 import type { TextItem } from '../services/textOverlay';
 
 /*
  * The Person lane in Video edit: between T1 (in front) and T2 (behind the
- * person). It shows where texts are behind the speaker and whether a person
- * was found there, checked at a few moments of each stretch on this computer.
+ * person). It shows where texts are behind the speaker, the cut-out being
+ * prepared frame by frame on this computer, and whether a person was there.
  */
 
 /** Stretches where any text is on T2, overlapping ones joined. */
@@ -25,21 +25,27 @@ export const behindSpans = (texts: TextItem[]): { start: number; end: number }[]
   return out;
 };
 
-/** Moments looked at in a stretch: about one a second, 2 to 8 of them. */
-const SAMPLES = (span: { start: number; end: number }) => {
-  const n = Math.max(2, Math.min(8, Math.round(span.end - span.start)));
-  return Array.from({ length: n }, (_, i) => Math.round((span.start + ((i + 0.5) * (span.end - span.start)) / n) * 100) / 100);
-};
+export type SpanCheck =
+  | { state: 'checking'; done: number; of: number }
+  | { state: 'found' }
+  | { state: 'missing'; seconds: number }
+  | { state: 'live' }
+  | { state: 'failed' };
 
-/** Whether a person was seen at a moment (true or false), by video and moment, kept while the app is open. */
-const seen = new Map<string, boolean>();
+const spanId = (s: { start: number; end: number }) => `${s.start.toFixed(2)}-${s.end.toFixed(2)}`;
 
-export type SpanCheck = { state: 'checking'; done: number; of: number } | { state: 'found' } | { state: 'missing'; missing: number; of: number } | { state: 'failed' };
-
-/** Looks for a person at a few moments of each stretch, one stretch after another; `key` is the stretch's start and end. */
-export const usePersonCheck = (url: string, spans: { start: number; end: number }[]) => {
+/**
+ * Cuts the person out of every frame of each stretch ahead of play, on a
+ * video off screen, into the video's kept cuts (maskStoreFor), so playing
+ * only draws them: the stretch at the playhead first. Says per stretch
+ * whether a person was there; `version` grows as cuts come in.
+ */
+export const usePersonPrepare = (url: string, spans: { start: number; end: number }[], playhead: number) => {
   const [checks, setChecks] = useState<Map<string, SpanCheck>>(new Map());
-  const spanKey = spans.map((s) => `${s.start.toFixed(2)}-${s.end.toFixed(2)}`).join(',');
+  const [version, setVersion] = useState(0);
+  const from = useRef(playhead);
+  from.current = playhead;
+  const spanKey = spans.map(spanId).join(',');
   useEffect(() => {
     if (spans.length === 0) {
       setChecks(new Map());
@@ -48,45 +54,51 @@ export const usePersonCheck = (url: string, spans: { start: number; end: number 
     let stopped = false;
     let video: HTMLVideoElement | null = null;
     const results = new Map<string, SpanCheck>();
-    const publish = () => !stopped && setChecks(new Map(results));
-    const key = (s: { start: number; end: number }) => `${s.start.toFixed(2)}-${s.end.toFixed(2)}`;
-    const verdict = (times: number[]): SpanCheck => {
-      const missing = times.filter((t) => seen.get(`${url}@${t}`) === false).length;
-      return missing === 0 ? { state: 'found' } : { state: 'missing', missing, of: times.length };
+    const publish = () => {
+      if (stopped) return;
+      setChecks(new Map(results));
+      setVersion((v) => v + 1);
     };
-    // What is already known shows at once.
-    for (const s of spans) {
-      const times = SAMPLES(s);
-      const known = times.filter((t) => seen.has(`${url}@${t}`)).length;
-      results.set(key(s), known === times.length ? verdict(times) : { state: 'checking', done: known, of: times.length });
-    }
+    for (const s of spans) results.set(spanId(s), { state: 'checking', done: 0, of: 1 });
     publish();
     void (async () => {
       try {
         const segmenter = await loadPersonCutout();
-        for (const s of spans) {
-          const times = SAMPLES(s);
-          if (times.every((t) => seen.has(`${url}@${t}`))) continue;
-          video ??= await openHiddenVideo(url);
-          let done = 0;
-          for (const t of times) {
-            if (stopped) return;
-            const id = `${url}@${t}`;
-            if (!seen.has(id)) {
-              await seekVideo(video, t);
-              if (stopped) return;
-              const mask = cutPerson(segmenter, video, video.videoWidth, video.videoHeight);
-              seen.set(id, Boolean(mask && personShare(mask) > 0.015));
-            }
-            done++;
-            results.set(key(s), { state: 'checking', done, of: times.length });
+        video = await openHiddenVideo(url);
+        const fps = maskStoreFor(url)?.fps ?? (await readFps(video));
+        if (stopped) return;
+        const store = maskStoreFor(url, fps)!;
+        // The stretch under or after the playhead first, then the ones before it.
+        const at = from.current;
+        const order = [...spans].sort((a, b) => Number(a.end <= at) - Number(b.end <= at) || a.start - b.start);
+        let budget = store.cap - 60;
+        for (const s of order) {
+          const first = frameAt(s.start, fps);
+          const last = Math.max(first, frameAt(s.end - 1e-4, fps));
+          const of = last - first + 1;
+          if (of + 1 > budget) {
+            // Too long to keep ready: cut while it plays.
+            results.set(spanId(s), { state: 'live' });
             publish();
+            continue;
           }
-          results.set(key(s), verdict(times));
+          budget -= of + 1;
+          let missing = 0;
+          for (let n = first; n <= last; n++) {
+            if (stopped) return;
+            const mask = await cutFrameInto(store, segmenter, video, n);
+            if (!mask || personShare(mask) < PERSON_SEEN) missing++;
+            const done = n - first + 1;
+            if (done % 8 === 0 || done === of) {
+              results.set(spanId(s), { state: 'checking', done, of });
+              publish();
+            }
+          }
+          results.set(spanId(s), missing === 0 ? { state: 'found' } : { state: 'missing', seconds: Math.round((missing / fps) * 10) / 10 });
           publish();
         }
       } catch {
-        for (const s of spans) if (results.get(key(s))?.state === 'checking') results.set(key(s), { state: 'failed' });
+        for (const s of spans) if (results.get(spanId(s))?.state === 'checking') results.set(spanId(s), { state: 'failed' });
         publish();
       }
     })();
@@ -100,7 +112,7 @@ export const usePersonCheck = (url: string, spans: { start: number; end: number 
     // spanKey stands for the spans.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, spanKey]);
-  return checks;
+  return { checks, version };
 };
 
 /** The lane's stretches: green where a person was found, amber while looking, rose where none was seen. */
@@ -108,15 +120,17 @@ export const PersonLaneBody: React.FC<{ clock: LaneClock; spans: { start: number
   <div className={`absolute inset-0 ${on ? '' : 'opacity-35'}`}>
     {spans.map((s) => {
       if (!clock.onScreen(s.start, s.end)) return null;
-      const check = checks.get(`${s.start.toFixed(2)}-${s.end.toFixed(2)}`) ?? { state: 'checking', done: 0, of: 1 };
+      const check: SpanCheck = checks.get(spanId(s)) ?? { state: 'checking', done: 0, of: 1 };
       const look =
         check.state === 'found'
-          ? { cls: 'border-emerald-400/50 text-emerald-200 bg-[repeating-linear-gradient(135deg,rgba(52,211,153,.2)_0_6px,rgba(52,211,153,.07)_6px_12px)]', icon: <Check className="w-3 h-3 shrink-0" />, text: 'Person cut out', tip: 'A person was found here: texts on T2 go behind them' }
+          ? { cls: 'border-emerald-400/50 text-emerald-200 bg-[repeating-linear-gradient(135deg,rgba(52,211,153,.2)_0_6px,rgba(52,211,153,.07)_6px_12px)]', icon: <Check className="w-3 h-3 shrink-0" />, text: 'Person cut out', tip: 'Every frame here is cut and ready: texts on T2 go behind the person' }
           : check.state === 'checking'
-            ? { cls: 'border-amber-400/50 text-amber-200 bg-[repeating-linear-gradient(135deg,rgba(251,191,36,.16)_0_6px,transparent_6px_12px)]', icon: <Loader2 className="w-3 h-3 shrink-0 animate-spin" />, text: `Looking ${check.done}/${check.of}`, tip: 'Looking for the person on this computer' }
+            ? { cls: 'border-amber-400/50 text-amber-200 bg-[repeating-linear-gradient(135deg,rgba(251,191,36,.16)_0_6px,transparent_6px_12px)]', icon: <Loader2 className="w-3 h-3 shrink-0 animate-spin" />, text: `Preparing ${Math.round((check.done / Math.max(1, check.of)) * 100)} %`, tip: 'Cutting the person out of every frame here, on this computer, so it plays smoothly' }
             : check.state === 'missing'
-              ? { cls: 'border-rose-400/50 text-rose-200 bg-rose-500/10', icon: <TriangleAlert className="w-3 h-3 shrink-0" />, text: `No person at ${check.missing} of ${check.of}`, tip: 'No one was seen at some moments here: the text shows whole there' }
-              : { cls: 'border-slate-500/50 text-slate-300 bg-slate-500/10', icon: <TriangleAlert className="w-3 h-3 shrink-0" />, text: 'Could not look', tip: 'The person could not be looked for on this computer' };
+              ? { cls: 'border-rose-400/50 text-rose-200 bg-rose-500/10', icon: <TriangleAlert className="w-3 h-3 shrink-0" />, text: `No person for ${check.seconds} s`, tip: 'No one was seen in some frames here: the text shows whole there' }
+              : check.state === 'live'
+                ? { cls: 'border-sky-400/50 text-sky-200 bg-sky-500/10', icon: <PersonStanding className="w-3 h-3 shrink-0" />, text: 'Cut while playing', tip: 'Too long to keep ready: the person is cut as it plays, which can be less smooth. The MP4 cuts every frame.' }
+                : { cls: 'border-slate-500/50 text-slate-300 bg-slate-500/10', icon: <TriangleAlert className="w-3 h-3 shrink-0" />, text: 'Could not look', tip: 'The person could not be looked for on this computer' };
       return (
         <div
           key={`${s.start}-${s.end}`}

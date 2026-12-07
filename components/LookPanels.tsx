@@ -99,16 +99,24 @@ export const LookLaneBody: React.FC<{
   length: number;
   onPick: (id: string) => void;
   onChange: (looks: VideoLook[]) => void;
-}> = ({ clock: { pct, windowSeconds, onScreen, timeAt }, looks, pickedId, length, onPick, onChange }) => {
+  /** Looks picked together with other things (Video edit's one selection): drawn picked. */
+  marked?: ReadonlySet<string>;
+  /** While the picked things are dragged together: how far, seconds. */
+  shift?: number;
+  /** Ctrl + click: in or out of what is picked. */
+  onToggle?: (id: string) => void;
+  /** A press on a look picked with others: true when the group drag took it. */
+  onGrab?: (id: string, e: React.PointerEvent<HTMLElement>) => boolean;
+}> = ({ clock: { pct, windowSeconds, onScreen, timeAt }, looks, pickedId, length, onPick, onChange, marked, shift = 0, onToggle, onGrab }) => {
   const drag = useRef<LookDrag | null>(null);
   const [draft, setDraft] = useState<VideoLook[] | null>(null);
-  const shown = draft ?? looks;
+  const shown = (draft ?? looks).map((l) => (shift && marked?.has(l.id) ? { ...l, start: l.start + shift, end: l.end + shift } : l));
   return (
     <div className="absolute inset-0">
       {shown.map((l) => {
         if (!onScreen(l.start, l.end)) return null;
         const def = lookDef(l.look);
-        const picked = l.id === pickedId;
+        const picked = l.id === pickedId || Boolean(marked?.has(l.id));
         return (
           <div
             key={l.id}
@@ -118,10 +126,16 @@ export const LookLaneBody: React.FC<{
             onPointerDown={(e) => {
               if (e.button !== 0) return;
               e.stopPropagation();
+              if ((e.ctrlKey || e.metaKey) && onToggle) {
+                onToggle(l.id);
+                return;
+              }
               const box = e.currentTarget.getBoundingClientRect();
               const x = e.clientX - box.left;
               const edge = Math.min(6, box.width / 3);
-              drag.current = { id: l.id, zone: x < edge ? 'start' : x > box.width - edge ? 'end' : 'move', t0: timeAt(e.clientX), x0: e.clientX, moved: false };
+              const zone = x < edge ? 'start' : x > box.width - edge ? 'end' : 'move';
+              if (zone === 'move' && !e.altKey && !e.shiftKey && onGrab?.(l.id, e)) return;
+              drag.current = { id: l.id, zone, t0: timeAt(e.clientX), x0: e.clientX, moved: false };
               e.currentTarget.setPointerCapture(e.pointerId);
             }}
             onPointerMove={(e) => {

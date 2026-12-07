@@ -1,10 +1,10 @@
 import { DhvaniApiError, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithProgress } from './apiClient';
 import { captionFont, drawCaption, styleForCue, type CaptionCue, type CaptionStyle } from './captionStyle';
-import { hasKeys, insertLayers, isMoved, shiftKeys, type ClipKeys, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
+import { DEFAULT_TRANSFORM, hasKeys, insertLayers, isMoved, shiftKeys, transformAt, type ClipKeys, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
 import { overlayRun, type ExportQuality } from './videoExportPlan';
 import { drawTextItem, type TextItem } from './textOverlay';
 import { looksForExport, type VideoLook } from './videoLooks';
-import { cutPerson, drawBehindTexts, framePlace, loadPersonCutout, openHiddenVideo, readFps, seekVideo, type PersonMask } from './personCutout';
+import { MaskStore, cutFrameInto, drawBehindTexts, frameAt, framePlace, loadPersonCutout, openHiddenVideo, readFps, type PersonMask } from './personCutout';
 export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQuality } from './videoExportPlan';
 
 /*
@@ -136,7 +136,7 @@ export const exportVideoMp4 = async ({
   let rendering = false;
   const drop = () => void fetch(`/api${base}`, { method: 'DELETE', keepalive: true }).catch(() => undefined);
   /** For texts behind the person: the video off screen to cut each frame from, and the cutter. */
-  let cutter: { video: HTMLVideoElement; url: string; fps: number; segmenter: Awaited<ReturnType<typeof loadPersonCutout>> } | null = null;
+  let cutter: { video: HTMLVideoElement; url: string; fps: number; segmenter: Awaited<ReturnType<typeof loadPersonCutout>>; store: MaskStore } | null = null;
   try {
     let entries: { file: string; duration: number }[] | null = null;
     if ((burn && captions.length > 0) || texts.length > 0) {
@@ -145,7 +145,7 @@ export const exportVideoMp4 = async ({
         try {
           const hidden = await openHiddenVideo(url);
           const fps = await readFps(hidden);
-          cutter = { video: hidden, url, fps, segmenter: await loadPersonCutout() };
+          cutter = { video: hidden, url, fps, segmenter: await loadPersonCutout(), store: new MaskStore(fps, 240) };
         } catch (err) {
           URL.revokeObjectURL(url);
           throw new DhvaniApiError(`The person could not be cut out on this computer, so texts on T2 cannot go behind them. ${err instanceof Error ? err.message : ''}`.trim(), { code: 'person_cutout' });
@@ -158,10 +158,8 @@ export const exportVideoMp4 = async ({
       const maskAt = (t: number): Promise<PersonMask | null> => {
         const c = cutter;
         if (!c) return Promise.resolve(null);
-        const next = cutting.then(async () => {
-          await seekVideo(c.video, t, signal);
-          return cutPerson(c.segmenter, c.video, c.video.videoWidth, c.video.videoHeight);
-        });
+        // The same frame, cut and softened as the preview draws it (frame by number, with the one before).
+        const next = cutting.then(() => cutFrameInto(c.store, c.segmenter, c.video, frameAt(t, c.fps), signal));
         cutting = next.catch(() => undefined);
         return next;
       };
@@ -192,7 +190,8 @@ export const exportVideoMp4 = async ({
               canvas.width,
               canvas.height,
               v ? { width: v.videoWidth, height: v.videoHeight } : null,
-              corner && crop ? { left: corner.x, top: corner.y, width: crop.width, height: crop.height } : null
+              corner && crop ? { left: corner.x, top: corner.y, width: crop.width, height: crop.height } : null,
+              transform || transformKeys ? transformAt(transform ?? DEFAULT_TRANSFORM, transformKeys, frame.person ?? 0) : null
             );
             drawBehindTexts(ctx, behind, mask, place);
           }

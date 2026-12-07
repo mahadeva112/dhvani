@@ -113,7 +113,33 @@ export interface TextItem {
   shade?: TextShade;
   /** Turned about its centre, in degrees (clockwise); 0 or absent for upright. */
   rotation?: number;
+  /** A box of its own (plain texts only): the lines wrap at its width and, with a height, get smaller until they fit. Absent: the box is the text's own size, as before. */
+  frame?: TextFrame;
 }
+
+/** A text's own box, as Resolve's Text+ layout or a paragraph text in After Effects. */
+export interface TextFrame {
+  /** Width, as a share of the picture's width. */
+  w: number;
+  /** Height, as a share of the picture's height; absent, the box is as tall as its lines. */
+  h?: number;
+  /** Where the lines sit up and down in a box taller than them. */
+  valign?: 'top' | 'middle' | 'bottom';
+  /** Room inside the box's edges, in letter heights (em). */
+  pad?: number;
+}
+
+/** A saved box made safe; undefined when there is none. */
+export const normalizeFrame = (raw: unknown): TextFrame | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.w !== 'number' || !Number.isFinite(r.w)) return undefined;
+  const f: TextFrame = { w: Math.min(2, Math.max(0.02, r.w)) };
+  if (typeof r.h === 'number' && Number.isFinite(r.h)) f.h = Math.min(2, Math.max(0.02, r.h));
+  if (r.valign === 'top' || r.valign === 'bottom' || r.valign === 'middle') f.valign = r.valign;
+  if (typeof r.pad === 'number' && Number.isFinite(r.pad) && r.pad > 0) f.pad = Math.min(3, r.pad);
+  return f;
+};
 
 /** What a text is doing at a moment: how far in (0 → 1), how far gone (0 → 1), where in its loop (0 → 1), and how long it has shown (ms, for a MotionCaption animation). */
 export interface TextMotion {
@@ -329,6 +355,11 @@ export interface BehindPresetDef {
 }
 
 export const BEHIND_PRESETS: BehindPresetDef[] = [
+  // Still: no motion in or out, the word simply stands behind the person.
+  { id: 'still', label: 'Still word', text: 'CALM', effect: 'plain', color: '#ffffff', accent: '#000000', size: 24, y: 0.34, animIn: 'none', animOut: 'none' },
+  { id: 'stillOutline', label: 'Still outline', text: 'PEACE', effect: 'outline', color: '#ffffff', accent: '#ffffff', size: 22, y: 0.34, animIn: 'none', animOut: 'none' },
+  { id: 'stillShadow', label: 'Still shadow', text: 'GRACE', effect: 'shadow', color: '#ffffff', accent: '#000000', size: 22, y: 0.34, animIn: 'none', animOut: 'none' },
+  { id: 'stillBlend', label: 'Still colour', text: 'SHINE', effect: 'gradient', color: '#fde047', accent: '#f97316', size: 24, y: 0.34, animIn: 'none', animOut: 'none' },
   { id: 'giant', label: 'Giant word', text: 'DREAM', effect: 'plain', color: '#ffffff', accent: '#000000', size: 26, y: 0.34, animIn: 'zoomthru', animOut: 'fade' },
   { id: 'outline', label: 'Outline', text: 'BELIEVE', effect: 'outline', color: '#ffffff', accent: '#ffffff', size: 22, y: 0.34, animIn: 'longfade', animOut: 'fade' },
   { id: 'blend', label: 'Colour blend', text: 'SHINE', effect: 'gradient', color: '#fde047', accent: '#f97316', size: 24, y: 0.34, animIn: 'blurrise', animOut: 'fade' },
@@ -404,6 +435,7 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         ...(typeof r.preset === 'string' && presetById(r.preset) ? { preset: presetById(r.preset)!.id } : {}),
         ...(normalizeShade(r.shade) ? { shade: normalizeShade(r.shade) } : {}),
         ...(typeof r.rotation === 'number' && Number.isFinite(r.rotation) && r.rotation !== 0 ? { rotation: Math.max(-180, Math.min(180, r.rotation)) } : {}),
+        ...(normalizeFrame(r.frame) ? { frame: normalizeFrame(r.frame) } : {}),
       };
     })
     .sort((a, b) => a.start - b.start);
@@ -890,40 +922,87 @@ interface Layout {
   paint: (cx: number, cy: number, glow: number, unit: ((k: number, n: number, word: number, words: number) => Pose) | null) => void;
 }
 
-/** A plain text: its lines centred (or as its look aligns them), with the item's effect. */
+/** A plain text: its lines centred (or as its look aligns them), with the item's effect; in its own box when it has one. */
 const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number, height: number): Layout => {
   const sh = item.shade ?? {};
   const words = applyCase(item.text, sh.textCase);
-  const maxShare = sh.maxWidth ?? 0.92;
+  const frame = item.frame;
   const spacing = (px: number) => setTextSpacing(ctx, (sh.tracking ?? 0) * px, (sh.wordSpacing ?? 0) * px);
-  // Lines as its Line breaks say; a text wider than it may be (a narrow 9:16 frame) is drawn smaller until it fits.
-  ctx.save();
   const basePx = (item.size / 100) * height;
-  ctx.font = fontOf(item, basePx);
-  spacing(basePx);
-  const lines = wrapLines(words, sh.lines, width * maxShare, (t) => ctx.measureText(t).width);
-  const natural = Math.max(1, ...lines.map((l) => ctx.measureText(l).width));
-  ctx.restore();
-  const fontPx = basePx * Math.max(0.4, Math.min(1, (width * maxShare) / natural));
-  ctx.save();
-  ctx.font = fontOf(item, fontPx);
-  spacing(fontPx);
-  const lineHeight = fontPx * (sh.lineHeight ?? 1.2);
-  const widths = lines.map((l) => ctx.measureText(l).width);
-  ctx.restore();
+  const lineShare = sh.lineHeight ?? 1.2;
+  /** The lines at a font height, wrapped at `wrapPx`, and how wide each is. */
+  const linesAt = (px: number, wrapPx: number, mode = sh.lines) => {
+    ctx.save();
+    ctx.font = fontOf(item, px);
+    spacing(px);
+    const lines = wrapLines(words, mode, wrapPx, (t) => ctx.measureText(t).width);
+    const widths = lines.map((l) => ctx.measureText(l).width);
+    ctx.restore();
+    return { lines, widths };
+  };
+  let fontPx: number;
+  let lines: string[];
+  let widths: number[];
+  /** The box (w × h) and the room inside its edges. */
+  let boxW: number;
+  let boxH: number;
+  let pad = 0;
+  if (frame) {
+    // Its own box: the lines wrap at the box's width (unless Line breaks says otherwise) and get smaller until they fit.
+    boxW = frame.w * width;
+    pad = (frame.pad ?? 0) * basePx;
+    const innerW = Math.max(1, boxW - pad * 2);
+    const innerH = frame.h ? Math.max(1, frame.h * height - pad * 2) : Infinity;
+    const mode = sh.lines ?? 'auto';
+    fontPx = basePx;
+    ({ lines, widths } = linesAt(fontPx, innerW, mode));
+    for (let n = 0; n < 40; n++) {
+      const wide = Math.max(1, ...widths);
+      const tall = lines.length * fontPx * lineShare;
+      if (wide <= innerW + 0.5 && tall <= innerH + 0.5) break;
+      const by = Math.min(0.96, Math.max(0.5, Math.min(innerW / wide, innerH / tall)));
+      fontPx *= by;
+      if (fontPx < 2) break;
+      ({ lines, widths } = linesAt(fontPx, innerW, mode));
+    }
+    boxH = frame.h ? frame.h * height : lines.length * fontPx * lineShare + pad * 2;
+  } else {
+    // Lines as its Line breaks say; a text wider than it may be (a narrow 9:16 frame) is drawn smaller until it fits.
+    const maxShare = sh.maxWidth ?? 0.92;
+    const first = linesAt(basePx, width * maxShare);
+    const natural = Math.max(1, ...first.widths);
+    fontPx = basePx * Math.max(0.4, Math.min(1, (width * maxShare) / natural));
+    lines = first.lines;
+    ctx.save();
+    ctx.font = fontOf(item, fontPx);
+    spacing(fontPx);
+    widths = lines.map((l) => ctx.measureText(l).width);
+    ctx.restore();
+    boxW = Math.max(1, ...widths);
+    boxH = lines.length * fontPx * lineShare;
+  }
+  const lineHeight = fontPx * lineShare;
+  /** The lines' own block: as wide as the widest, as tall as all of them. */
   const w = Math.max(1, ...widths);
-  const h = lines.length * lineHeight;
+  const textH = lines.length * lineHeight;
   const align = sh.align ?? 'center';
-  /** Where a line of `lw` starts in a block centred at cx. */
-  const lineLeft = (cx: number, lw: number) => (align === 'left' ? cx - w / 2 : align === 'right' ? cx + w / 2 - lw : cx - lw / 2);
+  const valign = frame?.valign ?? 'middle';
+  /** Where the lines' block starts, in a box centred at cx, cy. */
+  const textTop = (cy: number) => (valign === 'top' && frame?.h ? cy - boxH / 2 + pad : valign === 'bottom' && frame?.h ? cy + boxH / 2 - pad - textH : cy - textH / 2);
+  /** The left and right of where the lines go, in a box centred at cx. */
+  const leftEdge = (cx: number) => (frame ? cx - boxW / 2 + pad : cx - w / 2);
+  const rightEdge = (cx: number) => (frame ? cx + boxW / 2 - pad : cx + w / 2);
+  /** Where a line of `lw` starts in a box centred at cx. */
+  const lineLeft = (cx: number, lw: number) => (align === 'left' ? leftEdge(cx) : align === 'right' ? rightEdge(cx) - lw : cx - lw / 2);
+  const h = textH;
   return {
-    w,
-    h,
+    w: boxW,
+    h: boxH,
     fontPx,
     paint: (cx, cy, glow, unit) => {
       ctx.font = fontOf(item, fontPx);
       ctx.textBaseline = 'middle';
-      const top = cy - h / 2;
+      const top = textTop(cy);
       const box = sh.box;
       if (box) {
         if (box.on) {
@@ -935,7 +1014,8 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
               const y = top + lineHeight * (n + 0.5);
               paintBox(ctx, lineLeft(cx, lw) - px, y - fontPx / 2 - py, lw + px * 2, fontPx + py * 2, fontPx, box);
             });
-          else if (box.cover === 'strip') paintBox(ctx, 0, top - py, width, h + py * 2, fontPx, { ...box, round: 0 });
+          else if (box.cover === 'strip') paintBox(ctx, 0, (frame?.h ? cy - boxH / 2 : top) - py, width, (frame?.h ? boxH : h) + py * 2, fontPx, { ...box, round: 0 });
+          else if (frame) paintBox(ctx, cx - boxW / 2, cy - boxH / 2, boxW, boxH, fontPx, box);
           else paintBox(ctx, cx - w / 2 - px, top - py, w + px * 2, h + py * 2, fontPx, box);
         }
       } else if (item.effect === 'box') {
@@ -943,14 +1023,14 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
         ctx.fillStyle = item.accent;
         const padX = fontPx * 0.35;
         const padY = fontPx * 0.12;
-        roundRect(ctx, cx - w / 2 - padX, top - padY, w + padX * 2, h + padY * 2, fontPx * 0.15);
+        roundRect(ctx, lineLeft(cx, w) - padX, top - padY, w + padX * 2, h + padY * 2, fontPx * 0.15);
         ctx.restore();
       }
       if (!unit) {
         ctx.textAlign = align;
         lines.forEach((line, n) => {
           const y = top + lineHeight * (n + 0.5);
-          const x = align === 'left' ? cx - w / 2 : align === 'right' ? cx + w / 2 : cx;
+          const x = align === 'left' ? leftEdge(cx) : align === 'right' ? rightEdge(cx) : cx;
           if (glow > 0.01) {
             ctx.save();
             ctx.shadowColor = glowColor(item);

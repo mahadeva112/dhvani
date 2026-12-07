@@ -24,7 +24,9 @@ import {
   transitionKind,
   withTransition,
   type TransitionKind,
+  pasteVideoInserts,
   placeVideoInsert,
+  shiftVideoInserts,
   rippleDeleteVideoInsert,
   rippleTrimVideoInsert,
   rollVideoInserts,
@@ -102,6 +104,18 @@ interface Draft {
   plain: boolean;
 }
 
+/** Clips picked together with texts and looks (Video edit's one selection): how this lane takes part. */
+export interface LaneGroup {
+  /** Every clip picked together (two or more things picked), drawn picked. */
+  ids: ReadonlySet<string>;
+  /** While the picked things are dragged together: how far they have gone, seconds. */
+  shift: number;
+  /** A press on a picked clip's body while several are picked: true when the group drag took it. */
+  grab: (id: string, e: React.PointerEvent<HTMLElement>, lane: LaneClock) => boolean;
+  /** Ctrl + click: the clip in or out of what is picked. */
+  toggle: (id: string) => void;
+}
+
 /**
  * Video edit's video tracks above V1, as Resolve has them: V2, V3, … as many
  * as wanted, a higher one covering a lower one. A clip moves along and between
@@ -123,7 +137,9 @@ export const useVideoInsertLanes = (
   /** Blade (B): a click on a clip cuts it there instead of picking it up. */
   blade = false,
   /** Snap (the magnet): off, a clip's edges go exactly where they are dragged. */
-  snapOn = true
+  snapOn = true,
+  /** Video edit's one selection over clips, texts and looks. */
+  group?: LaneGroup
 ) => {
   const picker = useRef<HTMLInputElement>(null);
   const pickFor = useRef<number | undefined>(undefined);
@@ -462,6 +478,48 @@ export const useVideoInsertLanes = (
     transitionAtPlayhead(chosen && transitionKind(chosen) === 'dissolve' ? null : 'dissolve');
   };
 
+  /** The clips `ids` (those on unlocked tracks) taken away together. */
+  const removeClips = (ids: ReadonlySet<string>) => {
+    const gone = clips.filter((c) => ids.has(c.id) && !isLocked(c));
+    if (gone.length === 0) return false;
+    change(clips.filter((c) => !gone.includes(c)));
+    if (picked && gone.some((c) => c.id === picked)) setPicked(null);
+    return true;
+  };
+  /** The clips `ids` moved together by `by` seconds; false (and why) when one is locked or would cover another clip. */
+  const shiftClips = (ids: ReadonlySet<string>, by: number): boolean => {
+    if (ids.size === 0 || Math.abs(by) < 0.0005) return true;
+    const lockedOne = clips.find((c) => ids.has(c.id) && isLocked(c));
+    if (lockedOne) {
+      setMessage(`V${insertTrack(lockedOne)} is locked: unlock it to move its clips.`);
+      return false;
+    }
+    const next = shiftVideoInserts(clips, ids, by, limit);
+    if (!next) {
+      setMessage('No room there: a clip that is not picked is in the way.');
+      return false;
+    }
+    setMessage('');
+    change(next);
+    return true;
+  };
+  /** Copies of `sources` laid from `at`, gaps kept, each with its own copy of the sound; returns the copies' ids. */
+  const pasteClips = (sources: VideoInsert[], at: number): string[] => {
+    const made = pasteVideoInserts(sources, at, clips, limit, () => crypto.randomUUID());
+    if (made.length === 0) {
+      if (sources.length > 0) setMessage('No room to paste the clips at the playhead.');
+      return [];
+    }
+    setMessage(made.length < sources.length ? `${sources.length - made.length} of the clips had no room at the playhead.` : '');
+    const splitFrom: Record<string, string> = {};
+    for (const { clip, from } of made) {
+      const source = sources.find((c) => c.id === from);
+      if (linked && source && !source.detached) splitFrom[clip.id] = from;
+    }
+    change([...clips, ...made.map(({ clip }) => clip)], Object.keys(splitFrom).length > 0 ? { splitFrom } : undefined);
+    return made.map(({ clip }) => clip.id);
+  };
+
   /** Delete (Shift: ripple delete) the picked clip. */
   const deletePicked = (ripple: boolean) => {
     const clip = clips.find((c) => c.id === picked);
@@ -795,6 +853,12 @@ export const useVideoInsertLanes = (
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       if (e.button !== 0) return;
       e.stopPropagation();
+      // Ctrl + click: in or out of what is picked; a press on a clip picked with others drags them all.
+      if (group && !blade && (e.ctrlKey || e.metaKey)) {
+        group.toggle(clip.id);
+        return;
+      }
+      if (group && !blade && mode === 'move' && !e.altKey && !e.shiftKey && group.ids.size > 0 && group.ids.has(clip.id) && group.grab(clip.id, e, lane)) return;
       pick(clip.id);
       if (blade) {
         cutClipAt(clip, lane.timeAt(e.clientX));
@@ -841,10 +905,13 @@ export const useVideoInsertLanes = (
     },
   });
 
-  const renderClip = (clip: VideoInsert, lane: LaneClock, ghost: false | 'ok' | 'bad' = false, leaving = false) => {
+  const renderClip = (shown: VideoInsert, lane: LaneClock, ghost: false | 'ok' | 'bad' = false, leaving = false) => {
+    // Dragged along with the other picked things: drawn where it is going.
+    const inGroup = Boolean(group?.ids.has(shown.id));
+    const clip = !ghost && inGroup && group?.shift ? { ...shown, start: shown.start + group.shift } : shown;
     const end = videoInsertEnd(clip, limit);
     if (end <= clip.start || !lane.onScreen(clip.start, end)) return null;
-    const isPicked = picked === clip.id && !ghost;
+    const isPicked = (picked === clip.id || inGroup) && !ghost;
     const from = insertFrom(clip);
     const speed = insertSpeed(clip);
     const length = end - clip.start;
@@ -987,6 +1054,8 @@ export const useVideoInsertLanes = (
       height: LANE_HEIGHT,
       // For the navigator: where this track has clips.
       bars: clips.filter((clip) => insertTrack(clip) === track).map((clip) => ({ start: clip.start, end: videoInsertEnd(clip, limit), id: clip.id })),
+      // A box over empty lanes picks them (Video edit's one selection).
+      ...(group ? { pick: 'c' } : {}),
       color: '#a78bfa',
       fileDrop: 'video',
       videoTrack: track,
@@ -1248,6 +1317,9 @@ export const useVideoInsertLanes = (
     /** Nothing picked on the video tracks. */
     unpick: () => setPicked(null),
     updateClip,
+    removeClips,
+    shiftClips,
+    pasteClips,
     setSpeed,
     freezeAtPlayhead,
     dissolveAtPlayhead,

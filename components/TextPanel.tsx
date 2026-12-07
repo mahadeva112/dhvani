@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, CaseSensitive, Clock, Copy, Layers, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves, X } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Ban, CaseSensitive, Clock, Copy, Layers, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves, X } from 'lucide-react';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented, Swatches } from './InspectorCard';
 import { Select } from './Select';
 import { FontSelect } from './FontSelect';
 import { TextMotionCanvas } from './TextMotionCanvas';
-import { LookSlider, TextLookSections } from './TextLookSections';
+import { LookChoice, LookSlider, TextLookSections } from './TextLookSections';
 import {
   TEXT_EFFECTS,
   TEXT_INS,
@@ -478,6 +478,17 @@ export const TextPanel: React.FC<{
                 />
               ))}
             </div>
+            {(item.animIn !== 'none' || item.animOut !== 'none' || item.loop !== 'none') && (
+              <button
+                type="button"
+                onClick={() => update({ animIn: 'none', animOut: 'none', loop: 'none' })}
+                title="No motion in, out or while it shows: the text simply appears and goes"
+                className="self-start h-6 px-2.5 rounded-md border border-edge text-[11.5px] text-slate-300 hover:text-white hover:border-slate-500 cursor-default inline-flex items-center gap-1.5"
+              >
+                <Ban className="w-3 h-3" />
+                No motion
+              </button>
+            )}
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kind of motion">
               {['All', ...families].map((f) => (
                 <button
@@ -621,9 +632,9 @@ export const TextPanel: React.FC<{
           {show('position') && (
           <InspectorCard
             icon={MapPin}
-            title="Place"
-            value={`${Math.round(item.x * 100)} % across · ${Math.round(item.y * 100)} % down`}
-            {...resetOf(['x', 'y'], titleDef ? 'Where the title comes' : 'Where a new text goes')}
+            title="Transform"
+            value={`${Math.round(item.x * 100)} % · ${Math.round(item.y * 100)} %${item.frame ? ` · box ${Math.round(item.frame.w * 100)} × ${item.frame.h ? Math.round(item.frame.h * 100) : 'auto'}` : ''}${item.rotation ? ` · ${item.rotation}°` : ''}`}
+            {...resetOf(['x', 'y', 'rotation', 'frame'], titleDef ? 'Where the title comes, upright, its own size' : 'Where a new text goes, upright, its own size')}
           >
             <div className="flex gap-3 items-center">
               <div className="grid grid-cols-3 gap-1 p-1.5 rounded-lg bg-[#16171b] border border-edge shrink-0" role="group" aria-label="Quick place">
@@ -643,8 +654,8 @@ export const TextPanel: React.FC<{
                 )}
               </div>
               <div className="flex-1 min-w-0 flex flex-col gap-2">
-                <InspectorRange label="Across" value={item.x} min={0} max={1} step={0.005} shown={`${Math.round(item.x * 100)} %`} onChange={(x) => update({ x })} />
-                <InspectorRange label="Down" value={item.y} min={0} max={1} step={0.005} shown={`${Math.round(item.y * 100)} %`} onChange={(y) => update({ y })} />
+                <LookSlider label="X" value={item.x} min={0} max={100} step={0.5} scale={100} digits={1} unit=" %" onChange={(x) => update({ x })} />
+                <LookSlider label="Y" value={item.y} min={0} max={100} step={0.5} scale={100} digits={1} unit=" %" onChange={(y) => update({ y })} />
               </div>
             </div>
             <LookSlider
@@ -659,7 +670,100 @@ export const TextPanel: React.FC<{
               dirty={Boolean(item.rotation)}
               onReset={() => update({ rotation: undefined })}
             />
-            <p className="text-[11px] text-slate-500">Or drag the text on the picture.</p>
+            {!titleDef && (
+              <>
+                <LookChoice
+                  label="Box"
+                  value={item.frame ? (item.frame.h ? 'fixed' : 'width') : 'auto'}
+                  options={[
+                    ['auto', 'Auto', 'The box is the text’s own size, as before'],
+                    ['width', 'Wrap', 'A set width: the lines wrap at it, the box grows down'],
+                    ['fixed', 'Fixed', 'A set width and height: the text gets smaller until it fits'],
+                  ]}
+                  onChange={(mode) =>
+                    update({
+                      frame:
+                        mode === 'auto'
+                          ? undefined
+                          : mode === 'width'
+                            ? { ...(item.frame ?? {}), w: item.frame?.w ?? 0.6, h: undefined }
+                            : { ...(item.frame ?? {}), w: item.frame?.w ?? 0.6, h: item.frame?.h ?? 0.3 },
+                    })
+                  }
+                  dirty={Boolean(item.frame)}
+                  onReset={() => update({ frame: undefined })}
+                />
+                {item.frame && (
+                  <>
+                    <LookSlider
+                      label="Width"
+                      value={item.frame.w}
+                      min={5}
+                      max={100}
+                      step={0.5}
+                      scale={100}
+                      digits={1}
+                      unit=" %"
+                      onChange={(w) => update({ frame: { ...item.frame!, w } })}
+                    />
+                    {item.frame.h !== undefined && (
+                      <LookSlider
+                        label="Height"
+                        value={item.frame.h}
+                        min={3}
+                        max={100}
+                        step={0.5}
+                        scale={100}
+                        digits={1}
+                        unit=" %"
+                        onChange={(h) => update({ frame: { ...item.frame!, h } })}
+                      />
+                    )}
+                    <LookChoice
+                      label="Across"
+                      value={item.shade?.align ?? 'center'}
+                      options={[
+                        ['left', <AlignLeft key="l" className="w-3.5 h-3.5 mx-auto" aria-label="Left" />, 'Lines to the box’s left'],
+                        ['center', <AlignCenter key="c" className="w-3.5 h-3.5 mx-auto" aria-label="Centre" />, 'Lines centred in the box'],
+                        ['right', <AlignRight key="r" className="w-3.5 h-3.5 mx-auto" aria-label="Right" />, 'Lines to the box’s right'],
+                      ]}
+                      onChange={(align) => update({ shade: { ...(item.shade ?? {}), align: align === 'center' ? undefined : align } })}
+                      dirty={Boolean(item.shade?.align && item.shade.align !== 'center')}
+                      onReset={() => update({ shade: { ...(item.shade ?? {}), align: undefined } })}
+                    />
+                    {item.frame.h !== undefined && (
+                      <LookChoice
+                        label="Up / down"
+                        value={item.frame.valign ?? 'middle'}
+                        options={[
+                          ['top', <AlignVerticalJustifyStart key="t" className="w-3.5 h-3.5 mx-auto" aria-label="Top" />, 'Lines at the box’s top'],
+                          ['middle', <AlignVerticalJustifyCenter key="m" className="w-3.5 h-3.5 mx-auto" aria-label="Middle" />, 'Lines in the box’s middle'],
+                          ['bottom', <AlignVerticalJustifyEnd key="b" className="w-3.5 h-3.5 mx-auto" aria-label="Bottom" />, 'Lines at the box’s bottom'],
+                        ]}
+                        onChange={(valign) => update({ frame: { ...item.frame!, valign: valign === 'middle' ? undefined : valign } })}
+                        dirty={Boolean(item.frame.valign && item.frame.valign !== 'middle')}
+                        onReset={() => update({ frame: { ...item.frame!, valign: undefined } })}
+                      />
+                    )}
+                    <LookSlider
+                      label="Padding"
+                      value={item.frame.pad ?? 0}
+                      min={0}
+                      max={2}
+                      step={0.05}
+                      digits={2}
+                      unit=" em"
+                      onChange={(pad) => update({ frame: { ...item.frame!, pad: pad || undefined } })}
+                      dirty={Boolean(item.frame.pad)}
+                      onReset={() => update({ frame: { ...item.frame!, pad: undefined } })}
+                    />
+                  </>
+                )}
+              </>
+            )}
+            <p className="text-[11px] text-slate-500">
+              On the picture: drag to move, corners to size, {titleDef ? '' : 'sides for the box, '}the knob above to turn, double-click to type.
+            </p>
           </InspectorCard>
           )}
 

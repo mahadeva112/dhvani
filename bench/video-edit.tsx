@@ -4,7 +4,7 @@
 // Nothing here reaches the app's build: Vite builds index.html only.
 import type { VideoLook } from '../services/videoLooks';
 import type { ClipKeys, ClipTransform } from '../services/videoEdit';
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SyncEditTimeline, type ExtraLane, type LaneClock, type TrackView, type VideoTimelineBridge } from '../components/SyncEditTimeline';
 import type { SyncEdits } from '../services/syncEditModel';
 import { bank, makeOriginal, report, speakerLanes, TOTAL } from './fake-dub';
@@ -98,6 +98,21 @@ const Bench = () => {
   const [tracks, setTracks] = useState<VideoTracks | null>(null);
   const [t, setT] = useState(0);
   const [rate, setRate] = useState(1);
+  // A playing clock like the app's: the live time from a ref, the shown time a few times a second.
+  const [playing, setPlaying] = useState(false);
+  const live = useRef<{ from: number; at: number } | null>(null);
+  const getLiveTime = useCallback(() => (live.current ? live.current.from + (performance.now() - live.current.at) / 1000 : null), []);
+  useEffect(() => {
+    if (!playing) return;
+    live.current = { from: t, at: performance.now() };
+    const timer = setInterval(() => setT(getLiveTime() ?? 0), 250);
+    return () => {
+      clearInterval(timer);
+      setT(getLiveTime() ?? 0);
+      live.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing]);
   const [drops, setDrops] = useState<string[]>([]);
   const [texts, setTexts] = useState<TextItem[]>([]);
   const [looks, setLooks] = useState<VideoLook[]>([]);
@@ -109,11 +124,11 @@ const Bench = () => {
     { start: 3.6, end: 6.4, text: 'आज हम बात करेंगे' },
     { start: 7, end: 10.2, text: 'आवाज़ के बारे में' },
   ]);
-  (window as unknown as { benchState: unknown }).benchState = { rate, media, inserts, drops, setT, setInserts, looks, mainKeys };
+  (window as unknown as { benchState: unknown }).benchState = { setPlaying, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys };
   return (
     <VideoEditWindow
       video={{ url: '/docs/mock-assets/review-video-demo.mp4', name: 'review-video-demo.mp4' }}
-      clock={{ currentTime: t, isPlaying: false, playbackRate: 1 }}
+      clock={{ currentTime: t, isPlaying: playing, playbackRate: 1, getLiveTime }}
       projectName="Bench"
       targetLanguage="Hindi"
       captions={captions}
@@ -127,7 +142,7 @@ const Bench = () => {
       captionSaidWords={[]}
       wordTiming={{ status: 'idle', retry: () => {} }}
       onSeek={setT}
-      onTogglePlay={() => {}}
+      onTogglePlay={() => setPlaying((p) => !p)}
       total={30}
       playbackRate={rate}
       onPlaybackRateChange={setRate}

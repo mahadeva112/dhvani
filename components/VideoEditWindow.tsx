@@ -29,7 +29,7 @@ import { formatTimecode } from './TimelineControls';
 import { DubLineInspector } from './DubLineInspector';
 import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
-import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonCheck } from './PersonLane';
+import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonPrepare } from './PersonLane';
 import type { PersonCut } from './CaptionLook';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { SubtitleEditor, loadMaxCps } from './SubtitleEditor';
@@ -364,6 +364,9 @@ const INSPECTOR_WIDTH = 340;
 const INSPECTOR_MIN = 300;
 const INSPECTOR_MAX = 560;
 const INSPECTOR_WIDTH_KEY = 'dhvani.videoEdit.inspectorWidth';
+/** On a narrow window: the Inspector never narrower than this, the picture never narrower than VIEWER_MIN. */
+const INSPECTOR_NARROW = 260;
+const VIEWER_MIN = 360;
 const readInspectorWidth = () => {
   try {
     const n = Number(localStorage.getItem(INSPECTOR_WIDTH_KEY));
@@ -568,8 +571,35 @@ export const VideoEditWindow: React.FC<{
     setSelectedLookId(id);
     setFocus('look');
   }, []);
+  /*
+   * Video edit's one selection, as Resolve's: clips, texts and looks picked
+   * together (Ctrl + click, or a box dragged over empty lane), moved together
+   * by a drag on any of them, nudged with , and . , copied, pasted and
+   * deleted together. Keys: `c:` a clip, `t:` a text, `l:` a look. Empty
+   * while one thing (or nothing) is picked: that is the usual pick.
+   */
+  const [multi, setMulti] = useState<string[]>([]);
+  const multiRef = useRef(multi);
+  multiRef.current = multi;
+  /** While the picked things are dragged together: how far they have gone, seconds. */
+  const [groupShift, setGroupShift] = useState(0);
+  const groupIds = useMemo(() => {
+    const of = (kind: string) => new Set(multi.filter((k) => k.startsWith(`${kind}:`)).map((k) => k.slice(2)));
+    return { clips: of('c'), texts: of('t'), looks: of('l') };
+  }, [multi]);
+  /** Ctrl + click and a press on a picked thing, read by the lanes through this ref (they are drawn once per change). */
+  const groupApi = useRef({
+    toggle: (_key: string) => {},
+    grab: (_key: string, _e: React.PointerEvent<HTMLElement>, _lane: { timeAt: (x: number) => number; windowSeconds: number }): boolean => false,
+    pickMany: (_keys: string[]) => {},
+    marquee: (_keys: string[], _additive: boolean) => {},
+  });
   const [textDraft, setTextDraft] = useState<TextItem[] | null>(null);
-  const textsNow = textDraft ?? texts;
+  const textsBefore = textDraft ?? texts;
+  const textsNow = useMemo(
+    () => (groupShift && groupIds.texts.size > 0 ? textsBefore.map((t) => (groupIds.texts.has(t.id) ? { ...t, start: t.start + groupShift, end: t.end + groupShift } : t)) : textsBefore),
+    [textsBefore, groupShift, groupIds]
+  );
   const textsRef = useRef(texts);
   textsRef.current = texts;
   const textDraftRef = useRef<TextItem[] | null>(null);
@@ -584,8 +614,8 @@ export const VideoEditWindow: React.FC<{
       onTextsChange(next);
     } else setTextDraft(next);
   };
-  const onTextResize = (id: string, size: number, done: boolean) => {
-    const next = textsRef.current.map((t) => (t.id === id ? { ...t, size } : t));
+  const onTextChange = (id: string, patch: Partial<TextItem>, done: boolean) => {
+    const next = textsRef.current.map((t) => (t.id === id ? { ...t, ...patch } : t));
     if (done) {
       setTextDraft(null);
       onTextsChange(next);
@@ -835,7 +865,16 @@ export const VideoEditWindow: React.FC<{
     // A new pick opens its Inspector; a change to the same line (gain, a move) leaves the Inspector as it is.
     if (line && line.id !== was) setFocus('audio');
   }, []);
-  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap);
+  const clipGroup = useMemo(
+    () => ({
+      ids: groupIds.clips,
+      shift: groupShift,
+      grab: (id: string, e: React.PointerEvent<HTMLElement>, lane: LaneClock) => groupApi.current.grab(`c:${id}`, e, lane),
+      toggle: (id: string) => groupApi.current.toggle(`c:${id}`),
+    }),
+    [groupIds, groupShift]
+  );
+  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap, clipGroup);
   /*
    * Resolve's keys for the video clips, never while typing: Ctrl + B cuts,
    * Ctrl + T dissolves, Shift + R freezes, Ctrl + R puts the picked clip back
@@ -845,6 +884,8 @@ export const VideoEditWindow: React.FC<{
    */
   /** S, G, M, T, B, A and Delete on what is picked, filled in further down once the captions' tools exist. */
   const editKeys = useRef({ blade: false, setBlade: (_on: boolean) => {}, split: (): boolean => false, join: (): boolean => false, mute: (): boolean => false, retake: (): boolean => false, remove: (): boolean => false });
+  /** Ctrl + A / C / V, , and . , Delete and Esc on what is picked: filled in further down. */
+  const groupKeys = useRef({ selectAll: () => {}, copy: () => {}, paste: () => {}, canPaste: (): boolean => false, nudge: (_frames: number) => {}, remove: () => {}, clear: () => {}, count: (): number => 0 });
   const clipKeys = useRef({ lane: insertLane, focus: null as Focus, isPlaying: clock.isPlaying, toggle: onTogglePlay, seek: onSeek, at: () => clock.currentTime, sourceShown: false, flipViewer: () => {}, dropLook: (): boolean => false });
   clipKeys.current = {
     lane: insertLane,
@@ -872,8 +913,17 @@ export const VideoEditWindow: React.FC<{
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       const inTimeline = Boolean(t?.closest?.('section[aria-label="Timeline"]'));
+      // Clips, texts and looks: picked together or one at a time (a dub line keeps the timeline's own keys).
+      const group = groupKeys.current;
+      const onVideoThings = picking === 'clip' || picking === 'text' || picking === 'look';
       let done = true;
-      if (mod && !e.shiftKey && !e.altKey && k === 'b') lane.cutAtPlayhead();
+      if (onVideoThings && mod && !e.shiftKey && !e.altKey && k === 'a') group.selectAll();
+      else if (onVideoThings && mod && !e.shiftKey && !e.altKey && k === 'c') group.copy();
+      else if (group.canPaste() && picking !== 'audio' && picking !== 'caption' && mod && !e.shiftKey && !e.altKey && k === 'v') group.paste();
+      else if (onVideoThings && !mod && !e.altKey && (e.key === ',' || e.key === '.' || e.key === '<' || e.key === '>')) group.nudge((e.key === ',' || e.key === '<' ? -1 : 1) * (e.shiftKey ? 10 : 1));
+      else if (group.count() > 1 && !mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) group.remove();
+      else if (group.count() > 1 && e.key === 'Escape') group.clear();
+      else if (mod && !e.shiftKey && !e.altKey && k === 'b') lane.cutAtPlayhead();
       else if (mod && !e.shiftKey && !e.altKey && k === 't') lane.dissolveAtPlayhead();
       else if (mod && !e.shiftKey && !e.altKey && k === 'r') {
         if (lane.picked && !lane.picked.freeze) lane.setSpeed(lane.picked.id, 1);
@@ -945,6 +995,21 @@ export const VideoEditWindow: React.FC<{
   const [motionTarget, setMotionTarget] = useState<MotionTarget>('all');
   const [pageWidth, setPageWidth] = useState(readPageWidth);
   const [inspectorWidth, setInspectorWidth] = useState(readInspectorWidth);
+  /** The window's width for the three columns: on a narrow one the Library and the Inspector give way so the picture keeps room. */
+  const [bodyWidth, setBodyWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const measure = () => setBodyWidth(el.clientWidth);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  /** Room the picture always keeps between the side columns. */
+  const room = Math.max(0, bodyWidth - 24 - 24 - VIEWER_MIN);
+  const inspectorShown = Math.round(Math.min(inspectorWidth, Math.max(INSPECTOR_NARROW, room * 0.5)));
+  const libraryShown = Math.round(Math.min(pageOpen ? pageWidth : TREE_WIDTH, Math.max(TREE_WIDTH, room - inspectorShown)));
   const keepInspectorWidth = (w: number | null) => {
     try {
       if (w === null) localStorage.removeItem(INSPECTOR_WIDTH_KEY);
@@ -1138,10 +1203,10 @@ export const VideoEditWindow: React.FC<{
 
   // Texts behind the person: where they are, whether a person is there, and what the picture cuts them from.
   const personSpans = useBehindSpans(textsNow);
-  const personChecks = usePersonCheck(video.url, personSpans);
+  const { checks: personChecks, version: personVersion } = usePersonPrepare(video.url, personSpans, playheadRef.current);
   const personCut = useMemo<PersonCut>(
-    () => ({ video: () => stageRef.current?.querySelector('video') ?? null, videoSize, frame, on: personOn, showCut }),
-    [videoSize, frame, personOn, showCut]
+    () => ({ video: () => stageRef.current?.querySelector('video') ?? null, url: video.url, version: personVersion, videoSize, frame, on: personOn, showCut, move: v1, moveKeys: v1Keys }),
+    [video.url, personVersion, videoSize, frame, personOn, showCut, v1, v1Keys]
   );
 
   const lanes = useMemo<ExtraLane[]>(() => {
@@ -1337,8 +1402,14 @@ export const VideoEditWindow: React.FC<{
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
                 e.stopPropagation();
+                if ((e.ctrlKey || e.metaKey) && !blade) {
+                  groupApi.current.toggle(`t:${item.id}`);
+                  return;
+                }
                 const box = e.currentTarget.getBoundingClientRect();
-                textDrag.current = { id: item.id, zone: captionZoneAt(e.clientX - box.left, box.width), t0: timeAt(e.clientX), x0: e.clientX, y0: e.clientY, behind: item.behind, moved: false };
+                const zone = captionZoneAt(e.clientX - box.left, box.width);
+                if (zone === 'move' && !e.altKey && !e.shiftKey && groupApi.current.grab(`t:${item.id}`, e, { timeAt, windowSeconds })) return;
+                textDrag.current = { id: item.id, zone, t0: timeAt(e.clientX), x0: e.clientX, y0: e.clientY, behind: item.behind, moved: false };
                 e.currentTarget.setPointerCapture(e.pointerId);
               }}
               onPointerMove={(e) => {
@@ -1386,7 +1457,7 @@ export const VideoEditWindow: React.FC<{
               className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] leading-[18px] truncate cursor-default touch-none select-none ${behindLane ? 'border-dashed' : ''} ${
                 lift && lift.behind !== item.behind
                   ? 'bg-violet-500/45 border-violet-200 text-white z-20 shadow-lg shadow-black/50'
-                  : item.id === selectedTextId
+                  : item.id === selectedTextId || groupIds.texts.has(item.id)
                     ? 'bg-fuchsia-400/35 border-fuchsia-200 text-white'
                     : 'bg-fuchsia-500/15 border-fuchsia-400/40 text-fuchsia-100 hover:bg-fuchsia-500/25'
               }`}
@@ -1460,6 +1531,7 @@ export const VideoEditWindow: React.FC<{
               visibility: { label: 'Looks', shownByDefault: true },
               height: TEXT_LANE_HEIGHT,
               bars: looks.map((l) => ({ start: l.start, end: l.end, id: l.id })),
+              pick: 'l',
               color: '#fb923c',
               head: (
                 <>
@@ -1467,7 +1539,20 @@ export const VideoEditWindow: React.FC<{
                   <span className="truncate" title="Looks: colour grades over the video and its clips">Look</span>
                 </>
               ),
-              render: (laneClock: LaneClock) => <LookLaneBody clock={laneClock} looks={looks} pickedId={selectedLookId} length={length} onPick={pickLook} onChange={changeLooks} />,
+              render: (laneClock: LaneClock) => (
+                <LookLaneBody
+                  clock={laneClock}
+                  looks={looks}
+                  pickedId={selectedLookId}
+                  length={length}
+                  onPick={pickLook}
+                  onChange={changeLooks}
+                  marked={groupIds.looks}
+                  shift={groupShift}
+                  onToggle={(id) => groupApi.current.toggle(`l:${id}`)}
+                  onGrab={(id, e) => groupApi.current.grab(`l:${id}`, e, laneClock)}
+                />
+              ),
             },
           ]
         : []),
@@ -1479,6 +1564,7 @@ export const VideoEditWindow: React.FC<{
         height: TEXT_LANE_HEIGHT,
         group: TEXT_GROUP,
         bars: textsNow.filter((t) => !t.behind).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+        pick: 't',
         color: '#e879f9',
         onPickBar: pickTextBar,
         head: (
@@ -1510,6 +1596,7 @@ export const VideoEditWindow: React.FC<{
               height: TEXT_LANE_HEIGHT,
               group: TEXT_GROUP,
               bars: textsNow.filter((t) => t.behind).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+              pick: 't',
               color: '#a78bfa',
               onPickBar: pickTextBar,
               head: (
@@ -1543,7 +1630,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade]);
+  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
@@ -1656,6 +1743,194 @@ export const VideoEditWindow: React.FC<{
   const shown: Focus =
     focus === 'audio' && dubLine ? 'audio' :
     focus === 'clip' && insertLane.picked ? 'clip' : focus === 'text' && pickedText ? 'text' : focus === 'caption' && picked >= 0 && picked < cues.length ? 'caption' : focus === 'look' && pickedLook ? 'look' : focus === 'main' ? 'main' : null;
+  /** What is picked as a key (`c:` / `t:` / `l:`), when it is one clip, text or look. */
+  const primaryKey = focus === 'clip' && insertLane.picked ? `c:${insertLane.picked.id}` : focus === 'text' && pickedText ? `t:${pickedText.id}` : focus === 'look' && pickedLook ? `l:${pickedLook.id}` : null;
+  // One thing picked some other way (a click, the picture, a list) lets the group go.
+  useEffect(() => {
+    if (multiRef.current.length > 0 && (!primaryKey || !multiRef.current.includes(primaryKey))) setMulti([]);
+  }, [primaryKey]);
+  /** Picks the thing a key names, as a click on it would. */
+  const pickKey = (key: string) => {
+    const id = key.slice(2);
+    if (key.startsWith('c:')) insertLane.pick(id);
+    else if (key.startsWith('t:')) {
+      setSelectedTextId(id);
+      setFocus('text');
+    } else pickLook(id);
+  };
+  /** What is picked now, as keys: the group, else the one thing picked. */
+  const pickedKeys = () => (multiRef.current.length > 1 ? multiRef.current : primaryKey ? [primaryKey] : []);
+  /** Sets what is picked: two or more go together; the last is the one the Inspector shows. */
+  const setPickedKeys = (keys: string[]) => {
+    const known = new Set([...inserts.map((c) => `c:${c.id}`), ...texts.map((t) => `t:${t.id}`), ...looks.map((l) => `l:${l.id}`)]);
+    const kept = [...new Set(keys)].filter((k) => known.has(k) || k.startsWith('c:') || k.startsWith('t:') || k.startsWith('l:'));
+    setMulti(kept.length > 1 ? kept : []);
+    if (kept.length > 0) pickKey(kept[kept.length - 1]);
+  };
+  /** The things `keys` name, by kind. */
+  const membersOf = (keys: string[]) => {
+    const ids = new Set(keys);
+    return {
+      clips: inserts.filter((c) => ids.has(`c:${c.id}`)),
+      texts: textsRef.current.filter((t) => ids.has(`t:${t.id}`)),
+      looks: looks.filter((l) => ids.has(`l:${l.id}`)),
+    };
+  };
+  /** How far `keys` can move together: none starts before 0 or ends past the video (or, for clips, past where clips may go). */
+  const shiftRange = (keys: string[]) => {
+    const m = membersOf(keys);
+    const starts = [...m.clips.map((c) => c.start), ...m.texts.map((t) => t.start), ...m.looks.map((l) => l.start)];
+    const room = [...m.clips.map((c) => insertLimit - videoInsertEnd(c, insertLimit)), ...m.texts.map((t) => length - t.end), ...m.looks.map((l) => length - l.end)];
+    return { lo: starts.length ? -Math.min(...starts) : 0, hi: room.length ? Math.max(0, Math.min(...room)) : 0, edges: [...starts, ...m.clips.map((c) => videoInsertEnd(c, insertLimit)), ...m.texts.map((t) => t.end), ...m.looks.map((l) => l.end)] };
+  };
+  const msOf = (t: number) => Math.round(t * 1000) / 1000;
+  /** Moves `keys` together by `by` seconds (held inside shiftRange); clips that cannot go keep everything where it was. */
+  const shiftKeysBy = (keys: string[], by: number) => {
+    const { lo, hi } = shiftRange(keys);
+    const d = Math.max(lo, Math.min(hi, by));
+    if (Math.abs(d) < 0.0005) return;
+    const m = membersOf(keys);
+    if (m.clips.length > 0 && !insertLane.shiftClips(new Set(m.clips.map((c) => c.id)), d)) return;
+    if (m.texts.length > 0) {
+      const ids = new Set(m.texts.map((t) => t.id));
+      onTextsChange(textsRef.current.map((t) => (ids.has(t.id) ? { ...t, start: msOf(t.start + d), end: msOf(t.end + d) } : t)).sort((a, b) => a.start - b.start));
+    }
+    if (m.looks.length > 0) {
+      const ids = new Set(m.looks.map((l) => l.id));
+      changeLooks(looks.map((l) => (ids.has(l.id) ? { ...l, start: msOf(l.start + d), end: msOf(l.end + d) } : l)));
+    }
+  };
+  /** Copied clips, texts and looks, for Ctrl + V at the playhead. */
+  const copiedThings = useRef<{ clips: VideoInsert[]; texts: TextItem[]; looks: VideoLook[] } | null>(null);
+  const copyKeys = (keys: string[]) => {
+    const m = membersOf(keys);
+    if (m.clips.length + m.texts.length + m.looks.length === 0) return;
+    copiedThings.current = m;
+    const n = m.clips.length + m.texts.length + m.looks.length;
+    setEditNote(`Copied ${n === 1 ? 'it' : `${n} things`}: Ctrl + V puts ${n === 1 ? 'it' : 'them'} at the playhead.`);
+  };
+  const pasteCopied = () => {
+    const c = copiedThings.current;
+    if (!c) return;
+    const at = clock.getLiveTime?.() ?? clock.currentTime;
+    const first = Math.min(...[...c.clips.map((x) => x.start), ...c.texts.map((x) => x.start), ...c.looks.map((x) => x.start)]);
+    const made: string[] = [];
+    if (c.clips.length > 0) {
+      const clipFirst = Math.min(...c.clips.map((x) => x.start));
+      made.push(...insertLane.pasteClips(c.clips, at + clipFirst - first).map((id) => `c:${id}`));
+    }
+    if (c.texts.length > 0) {
+      const fresh = c.texts.map((t) => {
+        const len = t.end - t.start;
+        const start = msOf(Math.max(0, Math.min(length - len, at + t.start - first)));
+        return { ...t, id: crypto.randomUUID(), start, end: msOf(start + len) };
+      });
+      onTextsChange([...textsRef.current, ...fresh].sort((a, b) => a.start - b.start));
+      made.push(...fresh.map((t) => `t:${t.id}`));
+    }
+    if (c.looks.length > 0) {
+      const fresh = c.looks.map((l) => {
+        const len = l.end - l.start;
+        const start = msOf(Math.max(0, Math.min(length - len, at + l.start - first)));
+        return { ...l, id: crypto.randomUUID(), start, end: msOf(start + len) };
+      });
+      changeLooks([...looks, ...fresh]);
+      made.push(...fresh.map((l) => `l:${l.id}`));
+    }
+    // Picked once they are in the lists (next draw).
+    if (made.length > 0) window.setTimeout(() => groupApi.current.pickMany(made), 0);
+  };
+  const removeKeys = (keys: string[]) => {
+    const m = membersOf(keys);
+    if (m.clips.length > 0) insertLane.removeClips(new Set(m.clips.map((c) => c.id)));
+    if (m.texts.length > 0) {
+      const ids = new Set(m.texts.map((t) => t.id));
+      onTextsChange(textsRef.current.filter((t) => !ids.has(t.id)));
+      if (selectedTextId && ids.has(selectedTextId)) setSelectedTextId(null);
+    }
+    if (m.looks.length > 0) {
+      const ids = new Set(m.looks.map((l) => l.id));
+      changeLooks(looks.filter((l) => !ids.has(l.id)));
+      if (selectedLookId && ids.has(selectedLookId)) setSelectedLookId(null);
+    }
+    setMulti([]);
+    setFocus(null);
+  };
+  /** A drag of everything picked, started on one of them. */
+  const startGroupDrag = (key: string, e: React.PointerEvent<HTMLElement>, lane: { timeAt: (x: number) => number; windowSeconds: number }) => {
+    const keys = multiRef.current;
+    if (keys.length < 2 || !keys.includes(key) || blade) return false;
+    const { lo, hi, edges } = shiftRange(keys);
+    const laneWidth = (e.currentTarget.closest('[data-lane-key]') as HTMLElement | null)?.getBoundingClientRect().width || 1;
+    const snapWithin = snapRef.current ? (SNAP_PX / laneWidth) * lane.windowSeconds : 0;
+    const t0 = lane.timeAt(e.clientX);
+    const x0 = e.clientX;
+    let moved = false;
+    let by = 0;
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientX - x0) < DRAG_PX) return;
+      moved = true;
+      by = Math.max(lo, Math.min(hi, lane.timeAt(ev.clientX) - t0));
+      // An edge of any of them lands on the playhead when near it.
+      const at = playheadRef.current;
+      const near = edges.find((edge) => Math.abs(edge + by - at) <= snapWithin);
+      if (near !== undefined) by = Math.max(lo, Math.min(hi, at - near));
+      setGroupShift(by);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      setGroupShift(0);
+      // A click on one of them (no drag) picks just that one.
+      if (!moved) setPickedKeys([key]);
+      else shiftKeysBy(keys, by);
+    };
+    const cancel = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      setGroupShift(0);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    return true;
+  };
+  groupApi.current = {
+    toggle: (key: string) => {
+      const base = multiRef.current.length > 0 ? multiRef.current : primaryKey ? [primaryKey] : [];
+      if (base.includes(key)) {
+        const rest = base.filter((k) => k !== key);
+        if (rest.length > 0) setPickedKeys(rest);
+        else {
+          setMulti([]);
+          unpick();
+        }
+      } else setPickedKeys([...base, key]);
+    },
+    grab: startGroupDrag,
+    pickMany: (keys: string[]) => setPickedKeys(keys),
+    marquee: (keys: string[], additive: boolean) => {
+      const base = additive ? pickedKeys() : [];
+      const next = [...base, ...keys.filter((k) => !base.includes(k))];
+      if (next.length > 0) setPickedKeys(next);
+      else if (!additive && (shown === 'clip' || shown === 'text' || shown === 'look')) unpick();
+    },
+  };
+  groupKeys.current = {
+    selectAll: () => setPickedKeys([...inserts.map((c) => `c:${c.id}`), ...texts.map((t) => `t:${t.id}`), ...looks.map((l) => `l:${l.id}`)]),
+    copy: () => copyKeys(pickedKeys()),
+    paste: pasteCopied,
+    canPaste: () => copiedThings.current !== null,
+    nudge: (frames: number) => shiftKeysBy(pickedKeys(), frames * FRAME_SECONDS),
+    remove: () => removeKeys(multiRef.current),
+    clear: () => {
+      setMulti([]);
+      unpick();
+    },
+    count: () => multiRef.current.length,
+  };
   const unpick = () => {
     if (shown === 'audio') dubActions.current?.unpick();
     if (shown === 'clip') insertLane.unpick();
@@ -2035,7 +2310,7 @@ export const VideoEditWindow: React.FC<{
             <aside
               aria-label="Effects Library"
               className={`${PANEL} relative shrink-0 min-h-0 flex flex-col`}
-              style={{ width: pageOpen ? pageWidth : TREE_WIDTH }}
+              style={{ width: libraryShown }}
               onPointerDownCapture={() => {
                 area.current = 'captions';
               }}
@@ -2337,7 +2612,7 @@ export const VideoEditWindow: React.FC<{
                       setSelectedTextId(id);
                       setFocus('text');
                     }}
-                    onTextResize={onTextResize}
+                    onTextChange={onTextChange}
                     onCaptionMove={onCaptionMove}
                     zoom={view.z}
                     person={personCut}
@@ -2577,7 +2852,7 @@ export const VideoEditWindow: React.FC<{
             <aside
               aria-label="Inspector"
               className={`${PANEL} relative shrink-0 min-h-0 flex flex-col`}
-              style={{ width: inspectorWidth }}
+              style={{ width: inspectorShown }}
               onPointerDownCapture={() => {
                 if (shown === 'caption') area.current = 'captions';
               }}
@@ -2634,6 +2909,20 @@ export const VideoEditWindow: React.FC<{
                   </button>
                 )}
               </div>
+              {multi.length > 1 && !motionOpen && (
+                <div role="status" className="shrink-0 flex items-center gap-2 px-3 py-1.5 border-b border-edge bg-sky-500/10 text-[11.5px] text-sky-100">
+                  <span className="font-semibold whitespace-nowrap shrink-0">{multi.length} picked</span>
+                  <span className="text-sky-200/70 truncate min-w-0" title="Drag one to move them all · , and . nudge a frame (Shift: 10) · Ctrl + C, Ctrl + V at the playhead · Delete removes them · Ctrl + click adds or takes one out">
+                    {[groupIds.clips.size && `${groupIds.clips.size} clip${groupIds.clips.size > 1 ? 's' : ''}`, groupIds.texts.size && `${groupIds.texts.size} text${groupIds.texts.size > 1 ? 's' : ''}`, groupIds.looks.size && `${groupIds.looks.size} look${groupIds.looks.size > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}
+                    {' · drag one to move all'}
+                  </span>
+                  <span className="flex-1" />
+                  <button type="button" onClick={() => groupKeys.current.remove()} title="Delete all of them (Delete)" className="shrink-0 h-6 px-2 rounded-md text-rose-200 hover:bg-rose-500/15 cursor-default inline-flex items-center gap-1">
+                    <Trash2 className="w-3 h-3" />
+                    Delete
+                  </button>
+                </div>
+              )}
               {tabKind && (
                 <InspectorTabs
                   label={`${tabKind === 'project' ? 'Project' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : 'Caption'} settings`}
@@ -2905,7 +3194,7 @@ export const VideoEditWindow: React.FC<{
               </>,
               undefined, // No transport row: Space plays, [ ] set the speed, the corner shows where and how fast
               { value: trackView, onChange: setTrackView },
-              { blade, setBlade, onPicked: onDubPicked, actions: dubActions, corner: { length: total, rate: playbackRate } }
+              { blade, setBlade, onPicked: onDubPicked, actions: dubActions, corner: { length: total, rate: playbackRate }, onMarquee: (keys, additive) => groupApi.current.marquee(keys, additive) }
             )}
             {insertLane.contextMenu}
           </section>

@@ -283,6 +283,40 @@ export const placeVideoInsert = (clip: VideoInsert, at: number, clips: VideoInse
   return fits(next, clips, limit) ? next : null;
 };
 
+/**
+ * The clips `ids` moved together by `by` seconds, each on its own track, the
+ * gaps between them kept. Null when one would start before 0, reach no time
+ * before `limit`, or cover a clip that is not moving.
+ */
+export const shiftVideoInserts = (clips: VideoInsert[], ids: ReadonlySet<string>, by: number, limit: number): VideoInsert[] | null => {
+  const next = clips.map((clip) => (ids.has(clip.id) ? { ...clip, start: ms(clip.start + by) } : clip));
+  for (const clip of next) {
+    if (!ids.has(clip.id)) continue;
+    if (clip.start < -0.0005 || !fits(clip, next, limit)) return null;
+  }
+  return next.map((clip) => (ids.has(clip.id) && clip.start < 0 ? { ...clip, start: 0 } : clip));
+};
+
+/** Copies of `sources` laid from `at`, their gaps kept: each on its own track when it has room there, else on the first track above with room. `from`: the clip each copies. */
+export const pasteVideoInserts = (sources: VideoInsert[], at: number, clips: VideoInsert[], limit: number, makeId: () => string): { clip: VideoInsert; from: string }[] => {
+  if (sources.length === 0) return [];
+  const first = Math.min(...sources.map((c) => c.start));
+  const placed: VideoInsert[] = [];
+  const out: { clip: VideoInsert; from: string }[] = [];
+  for (const source of [...sources].sort((a, b) => a.start - b.start)) {
+    const copy: VideoInsert = { ...source, id: makeId(), dissolve: undefined, dip: undefined };
+    const start = ms(Math.max(0, at + source.start - first));
+    const taken = [...clips, ...placed];
+    const here = placeVideoInsert(copy, start, taken, limit);
+    const landed = here ?? placeVideoInsert(copy, start, taken, limit, freeVideoTrack({ ...copy, start }, taken, limit, insertTrack(source) + 1));
+    if (landed && videoInsertEnd(landed, limit) > landed.start) {
+      placed.push(landed);
+      out.push({ clip: landed, from: source.id });
+    }
+  }
+  return out;
+};
+
 /** The lowest track from `from` up with room for the clip at its time; a new one above the top when none has. */
 export const freeVideoTrack = (clip: VideoInsert, clips: VideoInsert[], limit: number, from = 2): number => {
   for (let track = Math.max(2, from); ; track++) {

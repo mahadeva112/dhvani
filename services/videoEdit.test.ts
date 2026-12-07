@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, freeVideoTrack, insertAt, insertFrom, insertLength, isTrimmed, joinVideoInserts, MIN_CAPTION_SECONDS, placeVideoInsert, splitVideoInsert, thumbCount, thumbTimes, topVideoTrack, trimVideoInsert, videoInsertEnd, visibleInserts } from './videoEdit.ts';
+import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, freeVideoTrack, insertAt, insertFrom, insertLength, isTrimmed, joinVideoInserts, MIN_CAPTION_SECONDS, pasteVideoInserts, placeVideoInsert, shiftVideoInserts, splitVideoInsert, thumbCount, thumbTimes, topVideoTrack, trimVideoInsert, videoInsertEnd, visibleInserts } from './videoEdit.ts';
 
 test('V2 accepts adjacent clips, rejects overlaps, and recovers a clip when moved away from the timeline end', () => {
   const file = new File([], 'clip.mp4');
@@ -328,4 +328,31 @@ test('keyframes: values glide between keys, stay with the clip when it is trimme
   const [layer] = insertLayers([clip], 100);
   assert.deepEqual(layer.keys?.opacity, [{ t: 5, v: 0 }, { t: 7, v: 1 }], 'on the timeline clock');
   assert.equal(layerAlpha(layer, 6), 0.5);
+});
+
+test('picked clips move together, keeping their tracks and gaps, and stop at clips that stay', () => {
+  const file = new File([], 'clip.mp4');
+  const a = { id: 'a', file, start: 1, duration: 2, track: 2 };
+  const b = { id: 'b', file, start: 4, duration: 1, track: 3 };
+  const stay = { id: 'stay', file, start: 6, duration: 2, track: 2 };
+  const both = new Set(['a', 'b']);
+  const moved = shiftVideoInserts([a, b, stay], both, 1.5, 20)!;
+  assert.deepEqual(moved.map((c) => [c.id, c.start, c.track]), [['a', 2.5, 2], ['b', 5.5, 3], ['stay', 6, 2]]);
+  // a would run into the clip that stays on V2.
+  assert.equal(shiftVideoInserts([a, b, stay], both, 3.5, 20), null);
+  assert.equal(shiftVideoInserts([a, b, stay], both, -1.5, 20), null);
+  // Next to each other on one track, they move as one.
+  const c = { id: 'c', file, start: 3, duration: 1, track: 2 };
+  assert.deepEqual(shiftVideoInserts([a, c], new Set(['a', 'c']), 0.5, 20)!.map((x) => x.start), [1.5, 3.5]);
+});
+
+test('pasted clips land at the playhead with their gaps; a full track sends a copy up', () => {
+  const file = new File([], 'clip.mp4');
+  const a = { id: 'a', file, start: 1, duration: 2, track: 2 };
+  const b = { id: 'b', file, start: 4, duration: 1, track: 2 };
+  let n = 0;
+  const copies = pasteVideoInserts([b, a], 10, [a, b], 30, () => `copy${++n}`);
+  assert.deepEqual(copies.map(({ clip, from }) => [clip.start, clip.track, from]), [[10, 2, 'a'], [13, 2, 'b']]);
+  const onTop = pasteVideoInserts([a], 1.5, [a, b], 30, () => 'x');
+  assert.deepEqual(onTop.map(({ clip }) => [clip.id, clip.start, clip.track]), [['x', 1.5, 3]]);
 });
