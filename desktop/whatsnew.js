@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.84',
+    changes: [
+      'Review: a project with only sound now has the same box beside the lines as one with a video. Drop a video on it or press Add video, and its play buttons play the sound until then. ✕ puts the box away.',
+    ],
+  },
+  {
     version: '1.5.83',
     changes: [
       'Review: the toolbar keeps only Grammar check, Tags, More (⋯) and the Timeline switch. Find, Show, Split, Undo, Redo, History and the shortcuts are in More, each with its name, and a line that runs long or ends early no longer shows a chip or number under its words.',
