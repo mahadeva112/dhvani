@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.85',
+    changes: [
+      'Video edit: text behind the person now plays smoothly, with no flicker at the edges, and follows the video when you zoom or turn it. Four still looks (no motion) are added under Behind person.',
+      'Text on the picture has handles: corners change the size, the sides set its own box (the lines wrap, or get smaller to fit), the round knob above turns it, and a double-click lets you type right on the picture. The Inspector\'s Transform has X, Y, rotation, box width and height, alignment inside the box and padding.',
+      'Timeline: pick several clips, texts and looks at once (drag a box, Ctrl + click or Ctrl + A), then move them together, nudge them with , and . (Shift: 10 frames), copy and paste them at the playhead, or delete them all.',
+    ],
+  },
+  {
     version: '1.5.84',
     changes: [
       'Review: a project with only sound now has the same box beside the lines as one with a video. Drop a video on it or press Add video, and its play buttons play the sound until then. ✕ puts the box away.',
