@@ -6333,6 +6333,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               captionsEdited={Boolean(captionEdit)}
               onCaptionsChange={saveVideoEditCaptions}
               onCaptionsReset={() => saveVideoEditCaptions(null)}
+              onUndo={reviewUndo.undo}
+              onRedo={reviewUndo.redo}
               captionLimits={{ maxChars: srtOptions.maxCharsPerLine, maxLines: srtOptions.maxLinesPerCue }}
               captionWords={videoEditSaidWords}
               captionStyle={captionStyle}

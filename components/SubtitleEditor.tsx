@@ -487,7 +487,8 @@ export function SubtitleEditor({ cues, maxChars, maxLines, maxCps, language = ''
   keys.current = { onUndo, onRedo };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      // Handled already (Edit timing's own keys, inside Video edit): one undo a press.
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       const k = e.key.toLowerCase();

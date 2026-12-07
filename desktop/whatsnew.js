@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.86',
+    changes: [
+      'Undo and Redo work everywhere, as in DaVinci Resolve: Ctrl + Z, and Ctrl + Shift + Z or Ctrl + Y, from any page, after a slider, a button or a click on the picture.',
+      "Video edit's texts, titles, looks, frame, transform, sound mix, trim, Media bin and captions, and the Cast, are now part of the one project history, so each change can be undone, redone or picked in History.",
+    ],
+  },
+  {
     version: '1.5.85',
     changes: [
       'Video edit: text behind the person now plays smoothly, with no flicker at the edges, and follows the video when you zoom or turn it. Four still looks (no motion) are added under Behind person.',

@@ -43,6 +43,19 @@ export const HISTORY_FIELDS = [
   'syncMarkers',
   'syncSeed',
   'syncEpoch',
+  'subtitleEdits',
+  'captionStyle',
+  'videoTrim',
+  'videoMedia',
+  'videoTracks',
+  'videoMix',
+  'videoTexts',
+  'videoFrame',
+  'videoLooks',
+  'videoTransform',
+  'cast',
+  'speakerProfiles',
+  'paceEdits',
 ] as const satisfies readonly (keyof BatchJob)[];
 
 export type HistoryField = (typeof HISTORY_FIELDS)[number];
@@ -61,6 +74,28 @@ const OTHER_FIELDS = [
   'syncMarkers',
   'syncAudioTracks',
   'videoInserts',
+] as const satisfies readonly HistoryField[];
+
+/**
+ * Video edit, the captions, the Cast and the pace marks, each pooled on its
+ * own (a step with a new text holds the old Media bin by ref). A step made
+ * before they took part in Undo has none of them: going back to it leaves
+ * them as they are.
+ */
+const EXTRA_FIELDS = [
+  'subtitleEdits',
+  'captionStyle',
+  'videoTrim',
+  'videoMedia',
+  'videoTracks',
+  'videoMix',
+  'videoTexts',
+  'videoFrame',
+  'videoLooks',
+  'videoTransform',
+  'cast',
+  'speakerProfiles',
+  'paceEdits',
 ] as const satisfies readonly HistoryField[];
 
 /** Steps kept; the oldest go first, never the first step. */
@@ -87,6 +122,8 @@ interface PackedDub {
   edits: Record<string, Ref> | null;
   takes: Record<string, Ref> | null;
   other: Ref;
+  /** EXTRA_FIELDS, by name; unset on a step made before they took part. */
+  extra?: Record<string, Ref>;
 }
 
 export interface ProjectHistoryStep {
@@ -169,6 +206,7 @@ const pack = (state: HistoryState, ref: (v: unknown) => Ref): Omit<ProjectHistor
       edits: packMap(state.syncEdits, ref),
       takes: packMap(state.syncTakes, ref),
       other: ref(otherOf(state)),
+      extra: Object.fromEntries(EXTRA_FIELDS.map((field) => [field, ref(state[field] ?? null)])),
     },
   };
 };
@@ -197,6 +235,12 @@ export const stateAt = (history: ProjectHistory, index = history.at): { state: P
     // Older steps were made before video inserts took part in Undo.
     if (field === 'videoInserts' && !(field in other)) continue;
     (state as Record<string, unknown>)[field] = other[field] ?? null;
+  }
+  if (dub.extra) {
+    for (const field of EXTRA_FIELDS) {
+      // Unset, not null, where there was none: the app reads these as `job.cast || {}`, never as null.
+      if (field in dub.extra) (state as Record<string, unknown>)[field] = pool[dub.extra[field]] ?? undefined;
+    }
   }
   return { state, scriptOnly: false };
 };
@@ -229,6 +273,7 @@ const compact = (history: ProjectHistory): ProjectHistory => {
       edits: moveMap(step.dub.edits),
       takes: moveMap(step.dub.takes),
       other: move(step.dub.other),
+      ...(step.dub.extra && { extra: moveMap(step.dub.extra)! }),
     },
   }));
   return { ...history, pool, steps, compactedAt: pool.length };
@@ -263,14 +308,16 @@ export const fromReviewHistory = (
 
 /** Whether the project is still as step `history.at` left it. */
 const isAt = (history: ProjectHistory, state: HistoryState) => {
-  const { pool, ref } = writer(history.pool);
+  const { ref } = writer(history.pool);
   const packed = pack(state, ref);
   const step = history.steps[history.at];
-  const same =
-    pool.length === history.pool.length &&
-    sameRefs(packed.segments, step.segments) &&
-    (!step.dub || sameRefs({ ...packed.dub, seed: null }, { ...step.dub, seed: null }));
-  return same;
+  // A value new to the pool has a ref no step holds, so the refs alone tell.
+  if (!sameRefs(packed.segments, step.segments)) return false;
+  if (!step.dub) return true;
+  // A step from before Video edit and the rest took part in Undo says nothing about them.
+  const { extra: nowExtra, ...nowDub } = packed.dub!;
+  const { extra: stepExtra, ...stepDub } = step.dub;
+  return sameRefs({ ...nowDub, seed: null }, { ...stepDub, seed: null }) && (!stepExtra || sameRefs(nowExtra, stepExtra));
 };
 
 /** The history with the project as it is now as a step of its own ("Other changes") when no step has it yet. */
@@ -533,6 +580,30 @@ const changedKeys = (a: Record<string, unknown> | null | undefined, b: Record<st
   [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])].filter((key) => a?.[key] !== b?.[key] && json(a?.[key]) !== json(b?.[key]));
 
 /**
+ * A change to a list of things with ids (texts, looks, clips): added, deleted,
+ * or one of them changed, whose changes close together join (a slider drag).
+ */
+const listChange = (
+  before: readonly { id: string }[] | null | undefined,
+  after: readonly { id: string }[] | null | undefined,
+  one: string,
+  many: string,
+  key: string
+): { label: string; key?: string } => {
+  const a = new Map((before || []).map((item) => [item.id, item]));
+  const b = new Map((after || []).map((item) => [item.id, item]));
+  const added = [...b.keys()].filter((id) => !a.has(id));
+  const gone = [...a.keys()].filter((id) => !b.has(id));
+  const Cap = (word: string) => word[0].toUpperCase() + word.slice(1);
+  if (added.length > 0 && gone.length === 0) return { label: added.length === 1 ? `Add ${one}` : `Add ${added.length} ${many}` };
+  if (gone.length > 0 && added.length === 0) return { label: gone.length === 1 ? `Delete ${one}` : `Delete ${gone.length} ${many}` };
+  if (added.length > 0) return { label: Cap(many) };
+  const edited = [...b.keys()].filter((id) => a.get(id) !== b.get(id) && json(a.get(id)) !== json(b.get(id)));
+  if (edited.length === 1) return { label: Cap(one), key: `${key}:${edited[0]}` };
+  return { label: Cap(many), key };
+};
+
+/**
  * What a change did, in a few words, and the key that joins it with the next
  * one like it; null when it changed nothing a step puts back.
  */
@@ -586,7 +657,19 @@ export const describeProjectChange = (before: HistoryState, after: HistoryState)
   if (changed.includes('syncSpeakerLevels')) return { label: 'Speaker level', key: 'levels' };
   if (changed.includes('syncMarkers')) return { label: 'Markers', key: 'markers' };
   if (changed.includes('syncAudioTracks')) return { label: 'Tracks' };
-  if (changed.includes('videoInserts')) return { label: 'Video inserts' };
+  if (changed.includes('videoInserts')) return listChange(before.videoInserts, after.videoInserts, 'clip', 'clips', 'insert');
   if (changed.includes('syncChangedVoices')) return { label: 'Voice changer' };
+  if (changed.includes('videoTexts')) return listChange(before.videoTexts, after.videoTexts, 'text', 'texts', 'text');
+  if (changed.includes('videoLooks')) return listChange(before.videoLooks, after.videoLooks, 'look', 'looks', 'look');
+  if (changed.includes('videoMedia')) return listChange(before.videoMedia, after.videoMedia, 'media', 'media', 'media');
+  if (changed.includes('subtitleEdits')) return { label: 'Captions', key: 'captions' };
+  if (changed.includes('captionStyle')) return { label: 'Caption look', key: 'captionStyle' };
+  if (changed.includes('videoTransform')) return { label: 'V1 transform', key: 'videoTransform' };
+  if (changed.includes('videoFrame')) return { label: 'Frame', key: 'videoFrame' };
+  if (changed.includes('videoMix')) return { label: 'Video sound mix', key: 'videoMix' };
+  if (changed.includes('videoTrim')) return { label: 'Video trim', key: 'videoTrim' };
+  if (changed.includes('videoTracks')) return { label: 'Video tracks' };
+  if (changed.includes('cast') || changed.includes('speakerProfiles')) return { label: 'Cast', key: 'cast' };
+  if (changed.includes('paceEdits')) return { label: 'Pace and pauses', key: 'pace' };
   return { label: 'Change' };
 };

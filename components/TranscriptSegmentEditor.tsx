@@ -307,7 +307,8 @@ export const TranscriptSegmentEditor: React.FC<TranscriptSegmentEditorProps> = (
     'h-7 px-2 flex items-center gap-1 rounded-lg border border-edge hover:bg-slate-800 text-[11.5px] text-slate-200 disabled:opacity-40 disabled:hover:bg-transparent cursor-default';
 
   return (
-    <div ref={rootRef} className="flex-1 min-h-0 flex flex-col">
+    // Its changes are undone here until Save; the project's Ctrl+Z waits till it closes.
+    <div ref={rootRef} data-own-undo="" className="flex-1 min-h-0 flex flex-col">
       <div className="shrink-0 flex items-center gap-2 px-4 h-12 border-b border-indigo-500/40 bg-indigo-500/[0.08] whitespace-nowrap">
         <span className="flex items-center gap-1.5 text-[12.5px] font-semibold text-indigo-200">
           <Pencil className="w-3.5 h-3.5" aria-hidden="true" />

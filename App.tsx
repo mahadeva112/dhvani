@@ -4782,6 +4782,39 @@ export default function App() {
   const goToHistoryStepRef = useRef(goToHistoryStep);
   goToHistoryStepRef.current = goToHistoryStep;
 
+  /*
+   * Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y, undo and redo the project from
+   * anywhere, as in DaVinci Resolve: Video edit's inspector, the Cast, a
+   * slider, a page with no Undo button. A screen that does its own undo
+   * (Review, Edit timing, a box being typed in) marks the key handled, so it
+   * is only looked at once every other handler has had it. A window with an
+   * undo of its own (data-own-undo) keeps the keys.
+   */
+  useEffect(() => {
+    const NOT_TYPED = new Set(['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file']);
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      const el = e.target as HTMLElement | null;
+      const typing =
+        el &&
+        (el.isContentEditable ||
+          el.tagName === 'TEXTAREA' ||
+          el.tagName === 'SELECT' ||
+          (el.tagName === 'INPUT' && !NOT_TYPED.has((el as HTMLInputElement).type)));
+      if (typing) return;
+      const redo = key === 'y' || e.shiftKey;
+      window.setTimeout(() => {
+        if (e.defaultPrevented || document.querySelector('[data-own-undo]')) return;
+        const id = activeJobIdRef.current;
+        if (id) void goToHistoryStepRef.current(id, redo ? -2 : -1);
+      }, 0);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   /** Undo, Redo, or the script back where Review's undo stops, as one step that can be undone too. */
   const handleReviewHistory = useCallback(
     (action: 'undo' | 'redo' | 'base') => {

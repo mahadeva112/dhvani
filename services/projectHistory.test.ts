@@ -252,3 +252,44 @@ test("Simple's Undo stops at the first translation before the dub, and at the fi
   assert.equal(simpleUndoFloor(h, true), 3);
   assert.equal(historyLabels(moveTo(h, 3)!, 3).undo, null);
 });
+
+test('Video edit, the captions and the Cast are steps too, a slider drag on one text is one step', () => {
+  const textA = { id: 'a', text: 'Hello', start: 0, end: 2 } as unknown as NonNullable<HistoryState['videoTexts']>[number];
+  const s0 = synced('e1');
+  const s1: HistoryState = { ...s0, videoTexts: [textA] };
+  assert.equal(describeProjectChange(s0, s1)?.label, 'Add text');
+  const s2: HistoryState = { ...s1, videoTexts: [{ ...textA, start: 0.5 }] };
+  const s3: HistoryState = { ...s2, videoTexts: [{ ...textA, start: 0.7 }] };
+  assert.deepEqual(describeProjectChange(s1, s2), { label: 'Text', key: 'text:a' });
+  const s4: HistoryState = { ...s3, cast: { Speaker: { voiceId: 'v2' } } as unknown as HistoryState['cast'] };
+  assert.equal(describeProjectChange(s3, s4)?.label, 'Cast');
+
+  let h = recordProjectStep(null, s0, s1, { label: 'Add text', now: 0 });
+  h = recordProjectStep(h, s1, s2, { label: 'Text', key: 'text:a', now: 10_000 });
+  h = recordProjectStep(h, s2, s3, { label: 'Text', key: 'text:a', now: 10_200 });
+  h = recordProjectStep(h, s3, s4, { label: 'Cast', key: 'cast', now: 20_000 });
+  assert.deepEqual(historyEntries(h).map((e) => e.label), ['Before your first change', 'Add text', 'Text', 'Cast']);
+
+  assert.deepEqual(stateAt(moveTo(h, 2)!).state.videoTexts, s3.videoTexts);
+  assert.equal(stateAt(moveTo(h, 2)!).state.cast, undefined);
+  assert.deepEqual(stateAt(moveTo(h, 1)!).state.videoTexts, [textA]);
+  // Before the first text there were none: unset, not an empty list.
+  assert.equal(stateAt(moveTo(h, 0)!).state.videoTexts, undefined);
+  // On disk and back.
+  const back = fromStoredHistory(toStoredHistory(h));
+  assert.deepEqual(stateAt(moveTo(back, 1)!).state.videoTexts, [textA]);
+});
+
+test('a step from before Video edit took part leaves it as it is, and the project still counts as at that step', () => {
+  const s0 = synced('e1');
+  const s1: HistoryState = { ...s0, segments: [cue('1', 'one!'), s0.segments![1]] };
+  let h = recordProjectStep(null, s0, s1, { label: 'Edit line 1' });
+  // As a project saved by an older version: no step knows the Video edit fields.
+  h = { ...h, steps: h.steps.map((step) => ({ ...step, dub: step.dub && (({ extra: _extra, ...dub }) => dub)(step.dub) })) };
+  const withTexts: HistoryState = { ...s1, videoTexts: [{ id: 'a', text: 'Hi', start: 0, end: 1 }] as unknown as HistoryState['videoTexts'] };
+  const { state } = stateAt(moveTo(h, 0)!);
+  assert.equal('videoTexts' in state, false);
+  // Texts made since don't make the old step "Other changes": redo stays.
+  const h2 = recordProjectStep(h, withTexts, { ...withTexts, segments: s0.segments }, { label: 'Edit line 1' });
+  assert.deepEqual(historyEntries(h2).map((e) => e.label), ['Before your first change', 'Edit line 1', 'Edit line 1']);
+});

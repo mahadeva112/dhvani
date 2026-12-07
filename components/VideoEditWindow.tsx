@@ -403,6 +403,9 @@ export const VideoEditWindow: React.FC<{
   onCaptionsChange: (cues: EditedSubtitle[]) => void;
   /** Drops the edited list: the captions are cut automatically again. */
   onCaptionsReset: () => void;
+  /** The project's Undo and Redo: one history for the captions, the texts and everything else here. */
+  onUndo: () => void;
+  onRedo: () => void;
   /** How long a caption's lines may be, from the subtitle settings. */
   captionLimits: { maxChars: number; maxLines: number };
   /** Measured word times, so a split by hand lands on a said word. */
@@ -481,6 +484,8 @@ export const VideoEditWindow: React.FC<{
   captionsEdited,
   onCaptionsChange,
   onCaptionsReset,
+  onUndo,
+  onRedo,
   captionLimits,
   captionWords,
   captionStyle,
@@ -1088,31 +1093,8 @@ export const VideoEditWindow: React.FC<{
     };
   }, [moreOpen]);
 
-  /*
-   * Undo and redo for the captions, while the window is open. Ctrl + Z goes
-   * to the captions only after a click on them (the list or their lane);
-   * after a click on the audio it is Edit timing's.
-   */
-  const [undoStack, setUndoStack] = useState<EditedSubtitle[][]>([]);
-  const [redoStack, setRedoStack] = useState<EditedSubtitle[][]>([]);
-  const area = useRef<'captions' | 'audio' | null>(null);
-  const saveCaptions = (next: EditedSubtitle[]) => {
-    setUndoStack((stack) => [...stack, captions].slice(-100));
-    setRedoStack([]);
-    onCaptionsChange(next);
-  };
-  const undoCaptions = () => {
-    if (area.current !== 'captions' || undoStack.length === 0) return;
-    setRedoStack((stack) => [...stack, captions].slice(-100));
-    onCaptionsChange(undoStack[undoStack.length - 1]);
-    setUndoStack((stack) => stack.slice(0, -1));
-  };
-  const redoCaptions = () => {
-    if (area.current !== 'captions' || redoStack.length === 0) return;
-    setUndoStack((stack) => [...stack, captions].slice(-100));
-    onCaptionsChange(redoStack[redoStack.length - 1]);
-    setRedoStack((stack) => stack.slice(0, -1));
-  };
+  // Captions are a step of the project's one history, like everything else here: Ctrl + Z anywhere undoes the last change.
+  const saveCaptions = (next: EditedSubtitle[]) => onCaptionsChange(next);
 
   // A drag on the caption lane: kept in refs, since the lane is drawn again on every move.
   const drag = useRef<CaptionDrag | null>(null);
@@ -1124,8 +1106,8 @@ export const VideoEditWindow: React.FC<{
   playheadRef.current = clock.currentTime;
   /** Splitting and joining captions, for the Blade and the keys: always with the newest captions and limits. */
   const captionOps = useRef({ split: (_index: number, _at: number): boolean => false, join: (_index: number): boolean => false });
-  const actions = useRef({ saveCaptions, onSeek, undoCaptions, redoCaptions, saveTrim });
-  actions.current = { saveCaptions, onSeek, undoCaptions, redoCaptions, saveTrim };
+  const actions = useRef({ saveCaptions, onSeek, saveTrim });
+  actions.current = { saveCaptions, onSeek, saveTrim };
   const trimRef = useRef(trimNow);
   trimRef.current = trimNow;
   const trimDrag = useRef<{ edge: 'start' | 'end'; snapWithin: number } | null>(null);
@@ -1307,7 +1289,6 @@ export const VideoEditWindow: React.FC<{
       const press = (index: number) => (e: React.PointerEvent<HTMLDivElement>) => {
         if (e.button !== 0) return;
         e.stopPropagation();
-        area.current = 'captions';
         if (blade) {
           captionOps.current.split(index, timeAt(e.clientX));
           return;
@@ -1342,20 +1323,9 @@ export const VideoEditWindow: React.FC<{
         if (!d.moved) actions.current.onSeek(captionsRef.current[d.index]?.start ?? 0);
         else if (next && next !== captionsRef.current) actions.current.saveCaptions(next);
       };
-      // The lane sits inside Edit timing: its undo keys are the captions', not the audio's.
-      const keys = (e: React.KeyboardEvent<HTMLDivElement>) => {
-        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-        const k = e.key.toLowerCase();
-        if (k !== 'z' && k !== 'y') return;
-        e.preventDefault();
-        e.stopPropagation();
-        area.current = 'captions';
-        if (k === 'y' || e.shiftKey) actions.current.redoCaptions();
-        else actions.current.undoCaptions();
-      };
       const names = captionPresets(captionStyle, cues);
       return (
-        <div className="absolute inset-0" onKeyDown={keys}>
+        <div className="absolute inset-0">
           {cues.map((cue, n) =>
             onScreen(cue.start, cue.end) ? (
               <div
@@ -2311,9 +2281,6 @@ export const VideoEditWindow: React.FC<{
               aria-label="Effects Library"
               className={`${PANEL} relative shrink-0 min-h-0 flex flex-col`}
               style={{ width: libraryShown }}
-              onPointerDownCapture={() => {
-                area.current = 'captions';
-              }}
             >
               {pageOpen && (
               <div
@@ -2529,8 +2496,8 @@ export const VideoEditWindow: React.FC<{
                         if (seek && cues[i]) onSeek(cues[i].start);
                       }}
                       onChange={saveCaptions}
-                      onUndo={undoCaptions}
-                      onRedo={redoCaptions}
+                      onUndo={onUndo}
+                      onRedo={onRedo}
                       listRef={editorListRef}
                       compact
                       toolbar={
@@ -2545,8 +2512,6 @@ export const VideoEditWindow: React.FC<{
                               type="button"
                               onClick={() => {
                                 if (window.confirm('Go back to automatic captions? Every caption is cut again from the dub, and your edits here are dropped.')) {
-                                  setUndoStack([]);
-                                  setRedoStack([]);
                                   onCaptionsReset();
                                 }
                               }}
@@ -2853,9 +2818,6 @@ export const VideoEditWindow: React.FC<{
               aria-label="Inspector"
               className={`${PANEL} relative shrink-0 min-h-0 flex flex-col`}
               style={{ width: inspectorShown }}
-              onPointerDownCapture={() => {
-                if (shown === 'caption') area.current = 'captions';
-              }}
             >
               <div
                 role="separator"
@@ -3155,9 +3117,6 @@ export const VideoEditWindow: React.FC<{
             aria-label="Timeline"
             className={`${PANEL} flex flex-col shrink-0 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar p-2`}
             style={timelineDragged ? { height: timelineHeight } : { maxHeight: timelineHeight }}
-            onPointerDownCapture={() => {
-              area.current = 'audio';
-            }}
           >
             <div role="status" className={editNote || insertLane.status ? 'shrink-0 pb-2 text-xs text-violet-200' : 'sr-only'}>{editNote || insertLane.status}</div>
             {renderTimeline(
