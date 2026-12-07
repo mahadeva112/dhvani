@@ -1,42 +1,18 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, FastForward, Info, MoveHorizontal, RotateCcw, Scissors } from 'lucide-react';
 import type { SyncPreviewUnit } from '../services/syncService';
-import { fitAdvice, fitLabel, needsFix } from './FinalScriptFit';
+import { fitAdvice, needsFix } from './FinalScriptFit';
 import { LineFixControls, WordingButtons, deepCut, type LineFixControlsProps } from './SyncPreviewPanel';
 
 /**
- * Review's sync fit for one line, in one row (Mock A, 2026-11-19; simpler
- * 2026-11-27): for a line that runs long or ends early, its state, a small
- * meter and the seconds (a line that fits shows none of them: no coloured edge
- * and the top bar say so, the seconds sit behind i), one number to change
- * (syllables when known, else characters), pills for what was done to it,
- * then Read faster, the wording icons (the suggested one named) and Keep. No pencil: the line is
- * already open for typing. Less crowded (Mock A, 2026-11-27): the seconds sit
- * on the chip's hover, a line too long to shorten gets a warning icon in
- * place of a sentence, a cut line's pill is scissors and its parts, and Read
- * faster only its seconds. The i button opens LineInfo under the row.
+ * Review's sync fit for one line (Mock A, 2026-11-19; simpler 2026-11-27):
+ * pills for what was done to it, then Read faster, the wording icons (the
+ * suggested one named) and Keep. No state chip, meter or number to change
+ * (gone 2026-12-07): the row's coloured edge says a line runs long or ends
+ * early, and the i button opens LineInfo under the row with by how much.
+ * Without a Read faster pill or a deep-cut warning the row takes no room:
+ * its buttons float over the end of the line on hover.
  */
-
-const CHIP_TONE: Record<SyncPreviewUnit['status'], string> = {
-  fits: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25',
-  tight: 'bg-amber-500/10 text-amber-200 border-amber-500/25',
-  long: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
-  short: 'bg-sky-500/15 text-sky-300 border-sky-500/35',
-};
-
-const FILL_TONE: Record<SyncPreviewUnit['status'], string> = {
-  fits: 'bg-emerald-400/80',
-  tight: 'bg-emerald-400/80',
-  long: 'bg-amber-400/90',
-  short: 'bg-sky-400/80',
-};
-
-const DELTA_TONE: Record<SyncPreviewUnit['status'], string> = {
-  fits: 'text-slate-400',
-  tight: 'text-amber-200/90',
-  long: 'text-amber-200/90',
-  short: 'text-sky-300',
-};
 
 const pill =
   'inline-flex items-center gap-1 h-[22px] px-2 rounded-full border text-[11.5px] whitespace-nowrap cursor-default transition-colors [&_svg]:w-3 [&_svg]:h-3';
@@ -44,35 +20,6 @@ const pillOn = 'border-indigo-500/60 bg-indigo-500/15 text-indigo-200 hover:bg-i
 const pillOff = 'border-dashed border-slate-600 text-slate-400 hover:text-slate-200 hover:border-slate-400';
 const iconButton =
   'inline-flex items-center justify-center gap-1 h-6 px-1.5 rounded-md text-[11.5px] text-slate-400 hover:text-white hover:bg-slate-800 cursor-default';
-
-/** The meter: the dub's length as a bar, a tick where its slot ends, a dashed box for original speech left silent. */
-const InlineMeter: React.FC<{ unit: SyncPreviewUnit }> = ({ unit }) => {
-  const scale = Math.max(unit.slot, unit.estimate, unit.spoken, 0.1);
-  const pct = (seconds: number) => `${Math.min(100, (seconds / scale) * 100)}%`;
-  return (
-    <span className="relative block w-16 h-1.5 rounded-full bg-slate-800 shrink-0" aria-hidden="true">
-      {unit.status === 'short' && (
-        <span className="absolute inset-y-0 left-0 rounded-full border border-dashed border-sky-400/70" style={{ width: pct(unit.spoken) }} />
-      )}
-      <span className={`absolute inset-y-0 left-0 rounded-full ${FILL_TONE[unit.status]}`} style={{ width: pct(unit.estimate) }} />
-      <span className="absolute -top-1 -bottom-1 w-px bg-slate-300" style={{ left: pct(unit.slot) }} />
-      {unit.wantSeconds !== undefined && (
-        <span className="absolute -top-1.5 -bottom-1.5 w-0.5 rounded-full bg-indigo-300" style={{ left: pct(unit.wantSeconds) }} />
-      )}
-    </span>
-  );
-};
-
-/** One number for what the line should lose or gain: syllables when the Expert estimate knows, else characters. */
-const deltaOf = (unit: SyncPreviewUnit) => {
-  if (!needsFix(unit)) return '';
-  if (unit.status === 'long' && unit.expert && unit.expert.cut > 0) return `−${unit.expert.cut} syl`;
-  const chars = unit.targetChars - unit.text.length;
-  return chars !== 0 ? `${chars > 0 ? '+' : '−'}${Math.abs(chars)} ch` : '';
-};
-
-/** The state chip: a long line shows only its seconds over, the rest say it in words. */
-const chipLabel = (unit: SyncPreviewUnit) => (unit.status === 'long' ? `+${unit.overflow.toFixed(1)} s` : fitLabel(unit));
 
 export interface SyncFitStripProps {
   unit: SyncPreviewUnit;
@@ -90,8 +37,6 @@ export interface SyncFitStripProps {
   placed?: { label: string; detail: string; onReset: () => void; short?: { kind: 'cut' | 'moved' | 'pauses'; text: string } } | null;
   /** Trimmed on the timeline: the way back to the length worked out from the slot. */
   onResetTrim?: () => void;
-  /** "107 characters · 36 syllables, …", in the change-by tooltip. Not behind the i: the row's own counts say it (2026-11-29). */
-  counts?: string;
   /**
    * The cut, placed and trim pills and "Cues 2–3" sit beside the words
    * (SyncFitPills, Review rows Mock A 2026-11-27), not in this row. A line
@@ -236,7 +181,7 @@ const LineInfo: React.FC<{ unit: SyncPreviewUnit; advice: string; shortCut: bool
   );
 };
 
-export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open = false, cuesLabel, pauses, faster, placed, onResetTrim, counts, pillsBeside = false, lips = false }) => {
+export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open = false, cuesLabel, pauses, faster, placed, onResetTrim, pillsBeside = false, lips = false }) => {
   const [infoOpen, setInfoOpen] = useState(false);
   const { state, direction, onPrefetch, ...controls } = fix;
   // Picked, or hovered for a moment: the wording the line points to is asked for before the click.
@@ -257,18 +202,15 @@ export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open
   const endHover = () => window.clearTimeout(hoverTimer.current);
   const flagged = needsFix(unit);
   const idle = state.kind === 'idle' || state.kind === 'error';
-  const delta = deltaOf(unit);
   const advice = [fitAdvice(unit), pauses].filter(Boolean).join(' ');
   const fasterSentence =
     faster &&
     `Read faster with a pace direction: about ${faster.seconds.toFixed(1)} s, ${faster.fits ? 'fits' : 'still long'}. ${faster.model} ignores the speed setting, so Sync asks the voice to read faster instead.`;
   const shortCut = idle && direction === 'shorter' && deepCut(unit);
-  // A line that fits says nothing on its own: no coloured edge on its row, and the top bar says so.
-  const quiet = unit.status === 'fits' || unit.status === 'tight';
-  const seconds = `About ${unit.estimate.toFixed(1)} s of speech${unit.read - unit.estimate >= 0.1 ? ` once placed (read in ${unit.read.toFixed(1)} s)` : ''} · slot ${unit.slot.toFixed(1)} s · original speech ${unit.spoken.toFixed(1)} s`;
-  const hoverOnly = idle && !flagged && !infoOpen;
-  // A fitting line with its pills beside the words has nothing to show here: no room taken, buttons over the line's end on hover.
-  const floating = pillsBeside && quiet && hoverOnly && state.kind === 'idle' && !delta && !shortCut;
+  // No state chip, meter or number under a line (2026-12-07): the row's coloured edge says it runs long or ends early, the i says by how much.
+  // With its pills beside the words the line has nothing to show here: no room taken, buttons over the line's end on hover.
+  const floating = pillsBeside && state.kind === 'idle' && !infoOpen && !shortCut && !faster;
+  const hoverOnly = floating || (idle && !flagged && !infoOpen);
   // The floating buttons never cover the words: after the last word when there is room, else just above the line.
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonsRef = useRef<HTMLSpanElement>(null);
@@ -302,24 +244,6 @@ export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open
   return (
     <div ref={rootRef} className={floating ? '' : 'mt-1.5'} onPointerEnter={startHover} onPointerLeave={endHover} onFocus={() => prefetchRef.current?.()}>
       <div className={floating ? '' : 'flex flex-wrap items-center gap-x-1.5 gap-y-1.5 min-h-[26px]'}>
-        {!quiet && (
-          <>
-            <span
-              className={`font-mono text-[11.5px] tabular-nums px-1.5 py-px rounded-md border whitespace-nowrap ${CHIP_TONE[unit.status]}`}
-              title={[fitLabel(unit), seconds, advice].filter(Boolean).join('. ')}
-            >
-              {chipLabel(unit)}
-            </span>
-            <span title={seconds}>
-              <InlineMeter unit={unit} />
-            </span>
-          </>
-        )}
-        {delta && (
-          <span className={`text-[12px] tabular-nums whitespace-nowrap ${DELTA_TONE[unit.status]}`} title={`Aim for about ${unit.targetChars} characters (now ${unit.text.length})${counts ? `. ${counts}` : ''}`}>
-            {delta}
-          </span>
-        )}
         {shortCut && (
           <span role="img" aria-label={DEEP_CUT_HINT} title={DEEP_CUT_HINT} className="inline-flex text-amber-300 cursor-default">
             <AlertTriangle className="w-3.5 h-3.5" />

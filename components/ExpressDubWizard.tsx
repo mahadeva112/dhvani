@@ -5123,8 +5123,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         }
                       : null;
                   const firstCue = cueIndexById.get(String(unit.cueIds[0]));
-                  const syl = syllableFitOf(seg);
-                  const counts = `${unit.text.length} characters · ${syl.syllables} syllables${syl.holds > 0 ? `, the slot holds about ${syl.holds}` : ''}.`;
                   return {
                     unit,
                     cps: linePreview.charsPerSecond,
@@ -5135,7 +5133,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     faster,
                     placed,
                     onResetTrim: () => trimLine(unit, null),
-                    counts,
                     lips: syncOptions.screen === 'camera',
                   };
                 })();
