@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CircleHelp, Download, Keyboard, ListFilter, Loader2, Minus, MoreHorizontal, Plus } from 'lucide-react';
+import { ChevronDown, CircleHelp, Download, Keyboard, ListFilter, Loader2, Minus, MoreHorizontal, Plus } from 'lucide-react';
 import { togglePhonetic, usePhoneticSwitch } from './usePhoneticTyping';
 
 /** Closes a small menu on a click outside it or on Escape. */
@@ -12,6 +12,9 @@ function useAwayClose(open: boolean, close: () => void) {
     };
     const esc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      // A menu open inside this one (Show, the shortcuts in the ⋯) closes first, on its own.
+      const own = ref.current?.querySelector('button');
+      if ([...(ref.current?.querySelectorAll('[aria-expanded="true"]') ?? [])].some((el) => el !== own)) return;
       e.stopPropagation();
       close();
     };
@@ -26,6 +29,30 @@ function useAwayClose(open: boolean, close: () => void) {
 }
 
 const menuPanel = 'absolute top-full z-50 mt-1.5 rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl shadow-black/50';
+
+/** A full-width row in Review's ⋯ menu: what it is on the left, its state on the right. */
+export const menuRow =
+  'w-full flex items-center justify-between gap-3 px-1.5 py-1.5 rounded-lg text-[13px] text-slate-300 hover:bg-slate-800/70 hover:text-slate-100 cursor-default';
+
+/** A section name in Review's ⋯ menu. */
+const MenuHead: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <p className="px-1.5 pt-0.5 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">{children}</p>
+);
+
+/** An i beside a setting: what it means, on hover, so the menu stays short. */
+const InfoTip: React.FC<{ title: string; detail: string }> = ({ title, detail }) => (
+  <span className="group relative inline-flex">
+    <span tabIndex={0} aria-label={`${title}: ${detail}`} className="w-[15px] h-[15px] rounded-full border border-slate-600 text-slate-400 text-[9.5px] font-bold flex items-center justify-center cursor-default">
+      i
+    </span>
+    <span
+      role="tooltip"
+      className="pointer-events-none absolute left-0 top-full mt-1.5 z-50 w-60 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[11.5px] leading-snug text-slate-300 shadow-xl shadow-black/50 invisible opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-hover:delay-200 group-focus-within:visible group-focus-within:opacity-100"
+    >
+      {detail}
+    </span>
+  </span>
+);
 
 /**
  * Review's toolbar is icons only (Mock B, 2026-11-27): each says what it is in
@@ -87,6 +114,7 @@ export function ShowLinesMenu<T extends string>({
   bar,
   loading = false,
   footer,
+  row = false,
 }: {
   value: T;
   options: ShowOption<T>[];
@@ -97,6 +125,8 @@ export function ShowLinesMenu<T extends string>({
   loading?: boolean;
   /** Under the choices: how the fit was estimated, and what to do about it. */
   footer?: React.ReactNode;
+  /** A full-width row (Review's ⋯ menu, Mock A 2026-12-07): "Show", then the choice and its count. */
+  row?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useAwayClose(open, () => setOpen(false));
@@ -106,18 +136,40 @@ export function ShowLinesMenu<T extends string>({
   const others = options.slice(1).filter((o) => o.id !== value && o.count > 0 && o.dot);
   return (
     <div ref={ref} className="group relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="true"
-        aria-expanded={open}
-        aria-label={`Show: ${current.label}, ${current.count}`}
-        className={toolIcon(open || filtered)}
-      >
-        {bar ?? (loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-label="Working out the fit" /> : <ListFilter className="w-4 h-4" />)}
-        {filtered && <ToolCount n={current.count} />}
-      </button>
-      {!open && (
+      {row ? (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-haspopup="true"
+          aria-expanded={open}
+          aria-label={`Show: ${current.label}, ${current.count}`}
+          className={`${menuRow} ${open ? 'bg-slate-800 text-slate-100' : ''}`}
+        >
+          <span className="flex items-center gap-2">
+            <ListFilter className="w-4 h-4 text-slate-400" /> Show
+          </span>
+          <span className="flex items-center gap-1.5">
+            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" aria-label="Working out the fit" /> : bar}
+            {current.dot && <span className={`w-1.5 h-1.5 rounded-full ${current.dot}`} />}
+            <span className={filtered ? 'text-slate-100' : ''}>{current.label}</span>
+            <span className="font-mono text-[12px] text-slate-500 tabular-nums">{current.count}</span>
+            <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+          </span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-haspopup="true"
+          aria-expanded={open}
+          aria-label={`Show: ${current.label}, ${current.count}`}
+          className={toolIcon(open || filtered)}
+        >
+          {bar ?? (loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-label="Working out the fit" /> : <ListFilter className="w-4 h-4" />)}
+          {filtered && <ToolCount n={current.count} />}
+        </button>
+      )}
+      {!open && !row && (
         <ToolTip
           title="Show"
           detail={
@@ -184,10 +236,11 @@ function Choice<T extends string | number>({ value, options, onChange, label }: 
   );
 }
 
-const Row: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({ label, hint, children }) => (
+const Row: React.FC<{ label: string; info?: string; children: React.ReactNode }> = ({ label, info, children }) => (
   <div className="flex items-center justify-between gap-3 px-1.5 py-1.5">
-    <span className="text-[13px] text-slate-300" title={hint}>
+    <span className="flex items-center gap-1.5 text-[13px] text-slate-300">
       {label}
+      {info && <InfoTip title={label} detail={info} />}
     </span>
     {children}
   </div>
@@ -242,18 +295,42 @@ const PLAY_KEYS: { group: string; keys: [string[], string][] } = {
   ],
 };
 
-export function ReviewKeysHints({ playing = false }: { /** Add the play keys: the player's own ? is not on screen. */ playing?: boolean }) {
+export function ReviewKeysHints({
+  playing = false,
+  label = false,
+}: {
+  /** Add the play keys: the player's own ? is not on screen. */
+  playing?: boolean;
+  /** "? Shortcuts" at the foot of Review's ⋯, opening upward (Mock A, 2026-12-07). */
+  label?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const groups = playing ? [PLAY_KEYS, ...REVIEW_KEYS] : REVIEW_KEYS;
   const ref = useAwayClose(open, () => setOpen(false));
   return (
     <div ref={ref} className="group relative">
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="dialog" aria-expanded={open} aria-label="Keyboard shortcuts" className={toolIcon(open)}>
-        <CircleHelp className="w-4 h-4" />
-      </button>
-      {!open && <ToolTip align="right" title="Keyboard shortcuts" />}
+      {label ? (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          className={`h-7 px-2.5 flex items-center gap-1.5 rounded-lg text-[12px] cursor-default ${open ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'}`}
+        >
+          <CircleHelp className="w-3.5 h-3.5" /> Shortcuts
+        </button>
+      ) : (
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="dialog" aria-expanded={open} aria-label="Keyboard shortcuts" className={toolIcon(open)}>
+          <CircleHelp className="w-4 h-4" />
+        </button>
+      )}
+      {!open && !label && <ToolTip align="right" title="Keyboard shortcuts" />}
       {open && (
-        <div role="dialog" aria-label="Keyboard shortcuts" className={`${menuPanel} right-0 w-[22rem] max-w-[calc(100vw-2rem)] p-3`}>
+        <div
+          role="dialog"
+          aria-label="Keyboard shortcuts"
+          className={`${label ? 'absolute bottom-full mb-1.5 z-50 max-h-[min(34rem,70vh)] overflow-y-auto custom-scrollbar rounded-xl border border-slate-700 bg-slate-900 shadow-xl shadow-black/50' : menuPanel} right-0 w-[22rem] max-w-[calc(100vw-2rem)] p-3`}
+        >
           {groups.map(({ group, keys }, i) => (
             <div key={group} className={i > 0 ? 'mt-2.5 pt-2.5 border-t border-edge' : ''}>
               <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">{group}</p>
@@ -284,9 +361,9 @@ export function ReviewKeysHints({ playing = false }: { /** Add the play keys: th
 }
 
 /**
- * Review's ⋯: how the list looks. Line details, text size, the
- * estimate and the lanes, phonetic typing (no badge over the script since
- * 2026-11-27) and the keyboard, and the Word file (Cues and Script views).
+ * Review's ⋯ (Mock A, 2026-12-07): Find and Show at the top, the edit
+ * buttons as named tiles, then View and Typing as short rows (what a setting
+ * means is behind its i), and Save script and the shortcuts at the foot.
  */
 export function ReviewViewMenu(props: {
   detailed: boolean;
@@ -306,16 +383,17 @@ export function ReviewViewMenu(props: {
   onOpenKeyboard?: () => void;
   /** The dub language's own name, for the phonetic typing switch; none hides the switch. */
   phoneticName?: string;
-  /** Cues and Script views: save the script as a Word file, in its paragraphs. */
   /** Save script…: the script's formats, in their window. */
   onSaveScript?: () => void;
+  /** Find, Show and Speakers, as rows at the top. A click on something marked data-menu-close shuts the menu. */
+  top?: React.ReactNode;
   /**
-   * The toolbar's less used icons (Find, Show, Split, Undo, History, ?), in a
-   * row at the top (2026-12-07: the bar was crowded; only Grammar, Tags and the
-   * Timeline switch stay out). The panel then stays mounted while shut, so a
-   * portal into the row keeps its place.
+   * The Edit section: a slot the player puts its edit tiles in. While given,
+   * the menu stays mounted when shut, so the tiles keep their place.
    */
-  tools?: React.ReactNode;
+  edit?: React.ReactNode;
+  /** At the foot, right: the keyboard shortcuts. */
+  shortcuts?: React.ReactNode;
   /** A dot on the ⋯: something in it is on (a Show filter). */
   dot?: boolean;
 }) {
@@ -323,70 +401,66 @@ export function ReviewViewMenu(props: {
   const ref = useAwayClose(open, () => setOpen(false));
   const phoneticOn = usePhoneticSwitch();
   const p = props;
+  const typing = p.phoneticName || p.onOpenKeyboard;
   return (
-    <div ref={ref} className="group relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="true"
-        aria-expanded={open}
-        aria-label="More: tools and view options"
-        className={toolIcon(open)}
-      >
-        <MoreHorizontal className="w-4 h-4" />
-        {p.dot && <ToolDot />}
-      </button>
-      {!open && (
-        <ToolTip
-          align="right"
-          title="More"
-          detail={`${p.tools ? 'find, show, split, undo, history, ' : ''}${p.onSaveScript ? 'save script, ' : ''}text size${p.phoneticName ? ', phonetic typing' : ''}`}
-        />
-      )}
-      {(open || p.tools) && (
-        <div className={`${menuPanel} right-0 w-[21rem] max-w-[calc(100vw-2rem)] p-2 ${open ? '' : 'hidden'}`}>
-          {p.tools && (
+    // The menu is not inside the ⋯'s hover group: hovering it would light every tip in it at once.
+    <div ref={ref} className="relative">
+      <div className="group relative">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-haspopup="true"
+          aria-expanded={open}
+          aria-label="More: tools and view options"
+          className={toolIcon(open)}
+        >
+          <MoreHorizontal className="w-4 h-4" />
+          {p.dot && <ToolDot />}
+        </button>
+        {!open && (
+          <ToolTip
+            align="right"
+            title="More"
+            detail={`${p.top ? 'find, show, ' : ''}${p.edit ? 'split, undo, history, ' : ''}${p.onSaveScript ? 'save script, ' : ''}text size${p.phoneticName ? ', phonetic typing' : ''}`}
+          />
+        )}
+      </div>
+      {(open || p.edit) && (
+        <div
+          className={`${menuPanel} right-0 w-[21rem] max-w-[calc(100vw-2rem)] p-2 ${open ? '' : 'hidden'}`}
+          onClick={(e) => {
+            if ((e.target as Element).closest('[data-menu-close]')) setOpen(false);
+          }}
+        >
+          {p.top && (
             <>
-              <div className="flex flex-wrap items-center gap-0.5 px-0.5">{p.tools}</div>
+              <div className="flex flex-col gap-0.5">{p.top}</div>
               <div className="my-1.5 border-t border-edge" />
             </>
           )}
-          {p.onSaveScript && (
+          {p.edit && (
             <>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  p.onSaveScript?.();
-                }}
-                aria-haspopup="dialog"
-                title="Script file, text, Word or spreadsheet"
-                className="w-full flex items-center gap-2 px-1.5 py-1.5 rounded-lg text-[13px] text-slate-300 hover:text-slate-100 hover:bg-slate-800/70 cursor-default"
-              >
-                <Download className="w-4 h-4 text-slate-400" /> Save script…
-              </button>
+              <MenuHead>Edit</MenuHead>
+              {/* The tiles' tips open upward, over Find and Show, not over the rows under them */}
+              <div className="[&_[role=tooltip]]:top-auto [&_[role=tooltip]]:bottom-full [&_[role=tooltip]]:mt-0 [&_[role=tooltip]]:mb-1">{p.edit}</div>
               <div className="my-1.5 border-t border-edge" />
             </>
           )}
+          <MenuHead>View</MenuHead>
           {p.onStacked && (
-            <>
-              <Row label="Cue rows">
-                <Choice
-                  label="Cue rows"
-                  value={p.stacked ? 'stacked' : 'line'}
-                  onChange={(v) => p.onStacked?.(v === 'stacked')}
-                  options={[
-                    { id: 'line', label: 'One line' },
-                    { id: 'stacked', label: 'Stacked' },
-                  ]}
-                />
-              </Row>
-              <p className="px-1.5 -mt-0.5 pb-1 text-[12px] text-slate-400 leading-snug">
-                Stacked puts the speaker on the left, the time on top, the dub line large and the original under it.
-              </p>
-            </>
+            <Row label="Cue rows" info="Stacked puts the speaker on the left, the time on top, the dub line large and the original under it.">
+              <Choice
+                label="Cue rows"
+                value={p.stacked ? 'stacked' : 'line'}
+                onChange={(v) => p.onStacked?.(v === 'stacked')}
+                options={[
+                  { id: 'line', label: 'One line' },
+                  { id: 'stacked', label: 'Stacked' },
+                ]}
+              />
+            </Row>
           )}
-          <Row label="Line details">
+          <Row label="Line details" info="Simple shows counts and the fit only on the line you are in. Detailed shows them on every line.">
             <Choice
               label="Line details"
               value={p.detailed ? 'detailed' : 'simple'}
@@ -397,9 +471,6 @@ export function ReviewViewMenu(props: {
               ]}
             />
           </Row>
-          <p className="px-1.5 -mt-0.5 pb-1 text-[12px] text-slate-400 leading-snug">
-            Simple shows counts and the fit only on the line you are in. Detailed shows them on every line.
-          </p>
           <Row label="Text size">
             <span className="inline-flex items-center h-7 rounded-lg border border-edge">
               <button
@@ -430,10 +501,18 @@ export function ReviewViewMenu(props: {
               </button>
             </span>
           </Row>
-          {(p.estimate || p.lanes) && <div className="my-1.5 border-t border-edge" />}
-          {p.estimate && <Row label="Estimate">{p.estimate}</Row>}
+          {p.estimate && (
+            <Row label="Estimate" info="How each dub line's length is guessed before it is read. Quick: characters at the voice's rate. Expert: syllables, pauses, a fast to slow range and where the lips close.">
+              {p.estimate}
+            </Row>
+          )}
           {p.lanes && <Row label="Lanes">{p.lanes}</Row>}
-          {(p.phoneticName || p.onOpenKeyboard) && <div className="my-1.5 border-t border-edge" />}
+          {typing && (
+            <>
+              <div className="my-1.5 border-t border-edge" />
+              <MenuHead>Typing</MenuHead>
+            </>
+          )}
           {p.phoneticName && (
             <button
               type="button"
@@ -454,18 +533,36 @@ export function ReviewViewMenu(props: {
             </button>
           )}
           {p.onOpenKeyboard && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  p.onOpenKeyboard?.();
-                }}
-                className="w-full flex items-center gap-2 px-1.5 py-1.5 rounded-lg text-[13px] text-slate-300 hover:text-slate-100 hover:bg-slate-800/70 cursor-default"
-              >
-                <Keyboard className="w-4 h-4 text-slate-400" /> Indic phonetic keyboard
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                p.onOpenKeyboard?.();
+              }}
+              className="w-full flex items-center gap-2 px-1.5 py-1.5 rounded-lg text-[13px] text-slate-300 hover:text-slate-100 hover:bg-slate-800/70 cursor-default"
+            >
+              <Keyboard className="w-4 h-4 text-slate-400" /> Indic phonetic keyboard
+            </button>
+          )}
+          {(p.onSaveScript || p.shortcuts) && (
+            <div className="-mx-2 -mb-2 mt-2 px-2 py-2 flex items-center gap-2 border-t border-edge bg-slate-950/40 rounded-b-xl">
+              {p.onSaveScript && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    p.onSaveScript?.();
+                  }}
+                  aria-haspopup="dialog"
+                  title="Script file, text, Word or spreadsheet"
+                  className="h-7 px-2.5 flex items-center gap-1.5 rounded-lg border border-edge bg-slate-900 text-[12px] text-slate-200 hover:bg-slate-800 cursor-default"
+                >
+                  <Download className="w-3.5 h-3.5" /> Save script…
+                </button>
+              )}
+              <span className="flex-1" />
+              {p.shortcuts}
+            </div>
           )}
         </div>
       )}

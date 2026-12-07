@@ -107,7 +107,7 @@ import { timelineMapper } from '../services/playbackTimeline';
 import { ReviewWaveformPlayer } from './ReviewWaveformPlayer';
 import { GrammarCheckButton, GrammarPanel, type GrammarScope } from './review/GrammarPanel';
 import { PaceChips, TagsButton, TagsWindowBody, type PaceView } from './review/PaceTags';
-import { ReviewKeysHints, ReviewViewMenu, ShowLinesMenu, ToolCount, ToolDot, ToolTip, toolIcon } from './review/ReviewMenus';
+import { ReviewKeysHints, ReviewViewMenu, ShowLinesMenu, ToolCount, ToolDot, ToolTip, toolIcon, menuRow } from './review/ReviewMenus';
 import { CenteredPanel } from './CenteredPanel';
 import { ReviewTranslationPanel } from './review/ReviewTranslationPanel';
 import { checkGrammar as checkGrammarLines, type GrammarFix, type GrammarState } from '../services/grammarCheck';
@@ -4505,7 +4505,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               ) : undefined
             }
             // Split, Undo and History in the player's top bar, not a bar of their own.
-            headerStart={!awaitingScript && !hearingDub ? <CueEditButtons editing={cueEditing} history={reviewUndo} icons={reviewPlayOnVideo} /> : undefined}
+            headerStart={!awaitingScript && !hearingDub ? <CueEditButtons editing={cueEditing} history={reviewUndo} tiles={reviewPlayOnVideo} /> : undefined}
             extraHints={!awaitingScript && !hearingDub ? REVIEW_EDIT_HINTS : undefined}
             // Who speaks when, as a thin line under the waveform; the rest of Speakers is in its window.
             speakerRow={
@@ -4844,23 +4844,22 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     onOpenKeyboard={onOpenPhoneticKeyboard ? () => onOpenPhoneticKeyboard() : undefined}
                     phoneticName={phoneticName}
                     onSaveScript={reviewMode !== 'qa' ? () => setSaveScriptOpen(true) : undefined}
-                    tools={
-                      <>
-                        {reviewMode !== 'qa' && !(findOpen || searchQuery) && (
-                          <div className="group relative">
-                          <button
-                            type="button"
-                            onClick={() => setFindOpen(true)}
-                            aria-label={reviewMode === 'script' ? 'Find in script' : 'Find in cues'}
-                            className={toolIcon(false)}
-                          >
-                            <Search className="w-4 h-4" />
-                          </button>
-                          <ToolTip title={reviewMode === 'script' ? 'Find in script' : 'Find in cues'} keys="Ctrl F" />
-                        </div>
-                        )}
-                        {reviewMode !== 'qa' && (
-                          <>
+                    top={
+                      reviewMode === 'qa' ? undefined : (
+                        <>
+                          {/* Find opens its box in the bar, where the list it narrows is */}
+                          {!(findOpen || searchQuery) && (
+                            <button
+                              type="button"
+                              data-menu-close
+                              onClick={() => setFindOpen(true)}
+                              className="mb-1 h-8 px-2.5 flex items-center gap-2 rounded-[9px] border border-edge bg-slate-950 text-[12.5px] text-slate-500 hover:border-slate-600 hover:text-slate-300 cursor-text"
+                            >
+                              <Search className="w-3.5 h-3.5" />
+                              {reviewMode === 'script' ? 'Find in script' : 'Find in cues'}
+                              <span className="ml-auto font-mono text-[10.5px] text-slate-500 border border-slate-700 rounded px-1">Ctrl F</span>
+                            </button>
+                          )}
 
                       {/* One filter, its counts in lines once the Sync fit is worked out (as the strip counts them), else in cues */}
                       <ShowLinesMenu
@@ -4869,6 +4868,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         bar={
                           !awaitingScript && linePreview ? (
                             <span className="flex w-[18px] h-1 rounded overflow-hidden">
+                        row
                               <FitBar className="w-full" parts={greyFitParts(fitBarParts(linePreview))} />
                             </span>
                           ) : undefined
@@ -4910,41 +4910,37 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
                       {/* Speakers: who is filtered, labels to check, names and merges, in a window */}
                       {multiSpeaker && (
-                        <div className="group relative">
-                          <button
-                            type="button"
-                            onClick={() => setReviewWindow('speakers')}
-                            aria-label={`Speakers: ${speakers.length}`}
-                            className={toolIcon(speakerFilter.length > 0 || slipsOnly || voiceOnly)}
-                          >
-                            <Users className="w-4 h-4" />
-                            {speakerFilter.length > 0 ? <ToolCount n={speakerFilter.length} /> : speakerSlips.size + voiceFlags.size > 0 && <ToolDot />}
-                          </button>
-                          <ToolTip
-                            title={`Speakers · ${speakers.length}`}
-                            detail={
-                              [
-                                speakerFilter.length > 0 ? `Showing ${speakerFilter.join(', ')}` : '',
-                                speakerSlips.size + voiceFlags.size > 0
-                                  ? `${speakerSlips.size + voiceFlags.size} label${speakerSlips.size + voiceFlags.size === 1 ? '' : 's'} to check`
-                                  : '',
-                              ]
-                                .filter(Boolean)
-                                .join(' · ') || 'show only some, rename or merge'
-                            }
-                          />
-                        </div>
+                        <button
+                          type="button"
+                          data-menu-close
+                          onClick={() => setReviewWindow('speakers')}
+                          title="Show only some speakers, rename or merge them"
+                          className={menuRow}
+                        >
+                          <span className="flex items-center gap-2">
+                            <Users className="w-4 h-4 text-slate-400" /> Speakers
+                          </span>
+                          <span className="flex items-center gap-1.5 text-[12px]">
+                            {speakerSlips.size + voiceFlags.size > 0 && (
+                              <span className="text-amber-300">
+                                {speakerSlips.size + voiceFlags.size} to check
+                              </span>
+                            )}
+                            <span className={speakerFilter.length > 0 ? 'text-slate-100' : 'text-slate-400'}>
+                              {speakerFilter.length > 0 ? `Showing ${speakerFilter.length} of ${speakers.length}` : `All ${speakers.length}`}
+                            </span>
+                          </span>
+                        </button>
                       )}
-
-                          </>
-                        )}
-                        {/* Split, Undo, Redo, History, from the player, while the video holds play */}
-                        <div ref={setReviewEditSlot} className="contents" />
-                        {/* The list's keyboard shortcuts, behind a ? */}
-                        <ReviewKeysHints playing={reviewPlayOnVideo} />
-                      </>
+                        </>
+                      )
                     }
-                    dot={reviewMode !== 'qa' && pacingFilter !== 'all'}
+                    edit={
+                      // Split, Undo, Redo, History and Back to the AI translation, from the player, while the video holds play
+                      reviewPlayOnVideo && !awaitingScript && !hearingDub ? <div ref={setReviewEditSlot} /> : undefined
+                    }
+                    shortcuts={<ReviewKeysHints playing={reviewPlayOnVideo} label />}
+                    dot={reviewMode !== 'qa' && (pacingFilter !== 'all' || speakerFilter.length > 0)}
                   />
                   <SaveScriptMenu
                     open={saveScriptOpen}

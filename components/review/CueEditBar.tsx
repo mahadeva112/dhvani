@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Combine, Headphones, Languages, Loader2, Redo2, RotateCcw, Scissors, Undo2, X } from 'lucide-react';
 import { AudioSegment } from '../../types';
 import { HistoryMenu, type ProjectHistoryView } from '../HistoryMenu';
-import { ToolTip, toolIcon } from './ReviewMenus';
+import { ToolTip } from './ReviewMenus';
 import {
   PAUSE_SECONDS,
   cueTokens,
@@ -416,32 +416,37 @@ const headButton =
  * the player's top bar. What the last edit did is in Undo's tooltip (and its
  * label on wide screens); the keys are in the player's ? hints.
  */
-export function CueEditButtons({ editing, history, icons = false }: { editing: CueEditing; history: ReviewUndo; /** Icons only, named on hover, for Review's list toolbar (Mock A, 2026-12-02). */ icons?: boolean }) {
-  if (icons) {
+/** One of the edit buttons in Review's ⋯: its icon over its name, the rest in its tip. */
+const editTile =
+  'w-full flex flex-col items-center gap-1 pt-1.5 pb-1 rounded-lg text-[11px] text-slate-300 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-default';
+
+export function CueEditButtons({ editing, history, tiles = false }: { editing: CueEditing; history: ReviewUndo; /** Named tiles for Review's ⋯ menu (Mock A, 2026-12-07), keys and details in each tip. */ tiles?: boolean }) {
+  if (tiles) {
     const split = editing.caret ? 'Split before the picked word' : 'Split the cue at the playhead';
     return (
-      <div role="toolbar" aria-label="Edit" className="flex items-center gap-0.5">
+      <div role="toolbar" aria-label="Edit" className="grid grid-flow-col auto-cols-fr gap-1">
         <div className="group relative">
-          <button type="button" onClick={() => (editing.caret ? editing.splitAtCaret() : editing.splitAtPlayhead())} aria-label={split} className={toolIcon(false)}>
+          <button type="button" onClick={() => (editing.caret ? editing.splitAtCaret() : editing.splitAtPlayhead())} aria-label={split} className={editTile}>
             <Scissors className="w-4 h-4" />
+            Split
           </button>
           <ToolTip title="Split" keys="S" detail={editing.caret ? 'before the word you picked' : 'at the playhead, at the nearest word gap'} />
         </div>
         <div className="group relative">
-          <button type="button" onClick={history.undo} disabled={!history.undoLabel} aria-label="Undo" className={toolIcon(false)}>
+          <button type="button" onClick={history.undo} disabled={!history.undoLabel} aria-label="Undo" className={editTile}>
             <Undo2 className="w-4 h-4" />
+            Undo
           </button>
           <ToolTip title="Undo" keys="Ctrl Z" detail={history.undoLabel || 'nothing to undo'} />
         </div>
         <div className="group relative">
-          <button type="button" onClick={history.redo} disabled={!history.redoLabel} aria-label="Redo" className={toolIcon(false)}>
+          <button type="button" onClick={history.redo} disabled={!history.redoLabel} aria-label="Redo" className={editTile}>
             <Redo2 className="w-4 h-4" />
+            Redo
           </button>
           <ToolTip title="Redo" keys="Ctrl Shift Z" detail={history.redoLabel || 'nothing to redo'} />
         </div>
-        {history.history && history.history.entries.length > 1 && (
-          <HistoryMenu history={history.history} iconOnly compact className="[&>button]:border-transparent [&>button]:text-slate-400 [&>button]:px-1.5" />
-        )}
+        {history.history && history.history.entries.length > 1 && <HistoryMenu history={history.history} tile />}
         {history.baseLabel && (
           <div className="group relative">
             <button
@@ -452,9 +457,10 @@ export function CueEditButtons({ editing, history, icons = false }: { editing: C
                 }
               }}
               aria-label={`Back to ${history.baseLabel}`}
-              className={toolIcon(false)}
+              className={editTile}
             >
               <RotateCcw className="w-4 h-4" />
+              To AI
             </button>
             <ToolTip align="right" title={`Back to ${history.baseLabel}`} detail="every line as it was then; Undo brings your edits back" />
           </div>

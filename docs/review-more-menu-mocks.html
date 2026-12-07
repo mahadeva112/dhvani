@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Review More Menu</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,p { margin:0; }
+  html, body { overflow-x: clip; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Devanagari", "Noto Sans Bengali", sans-serif; padding:28px 16px; }
+  main { max-width:1500px; margin:0 auto; display:grid; gap:22px; }
+  h1 { font-size:22px; font-weight:600; } h2 { font-size:16px; font-weight:600; }
+  .lead { font-size:13.5px; color:#94a3b8; line-height:1.7; max-width:70rem; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(330px, 1fr)); gap:18px; align-items:start; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:16px; display:grid; gap:12px; }
+  .card.pick { border-color:rgba(110,231,183,.45); }
+  .note { font-size:12.5px; color:#94a3b8; line-height:1.65; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .note ul { margin:4px 0 0; padding-left:18px; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-right:6px; vertical-align:2px; }
+  .tag.rec { background:#13322a; color:#6ee7b7; } .tag.alt { background:#1e293b; color:#94a3b8; } .tag.now { background:#3b2a12; color:#fcd34d; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+
+  /* the bar the menu hangs from */
+  .bar { display:flex; justify-content:flex-end; align-items:center; gap:2px; padding:3px; border:1px solid #26282e; border-radius:12px; background:#0f1013; width:max-content; margin-left:auto; }
+  .ib { position:relative; width:30px; height:28px; border-radius:9px; display:inline-flex; align-items:center; justify-content:center; color:#94a3b8; flex:none; }
+  .ib.on { background:#1e2330; color:#f1f5f9; }
+  .ib:hover { background:#1e2330; color:#e2e8f0; }
+  .vsep { width:1px; height:16px; background:#2a2d35; margin:0 3px; }
+  .swl { display:inline-flex; align-items:center; gap:7px; height:28px; padding:0 8px; font-size:12px; color:#cbd5e1; }
+  .swl i, .tog { width:28px; height:16px; border-radius:99px; background:#334155; position:relative; display:inline-block; flex:none; }
+  .swl i::after, .tog::after { content:""; position:absolute; top:2px; left:2px; width:12px; height:12px; border-radius:99px; background:#e2e8f0; }
+  .tog.on { background:#6366f1; } .tog.on::after { left:14px; }
+  svg.i { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  svg.s { width:14px; height:14px; }
+
+  .menu { margin-left:auto; margin-top:6px; width:336px; background:#14161b; border:1px solid #2e323b; border-radius:14px; box-shadow:0 18px 40px rgba(0,0,0,.55); padding:8px; font-size:13px; }
+  .sep { border-top:1px solid #23262d; margin:6px 0; }
+  .hd { font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:#64748b; padding:4px 6px 4px; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:5px 6px; border-radius:8px; color:#cbd5e1; }
+  .row.click:hover { background:#1c2029; color:#f1f5f9; }
+  .row .lb { display:flex; align-items:center; gap:9px; min-width:0; }
+  .row .lb svg { color:#94a3b8; }
+  .help { font-size:12px; color:#7c8798; padding:0 6px 4px; line-height:1.45; }
+  .kbd { font-family: ui-monospace, Consolas, monospace; font-size:10.5px; color:#8b95a7; border:1px solid #333845; border-radius:5px; padding:0 5px; }
+  .dim { color:#64748b; }
+  .seg { display:inline-flex; border:1px solid #2c303a; border-radius:8px; overflow:hidden; flex:none; }
+  .seg span { padding:3px 10px; font-size:12px; color:#cbd5e1; }
+  .seg .on { background:#f1f5f9; color:#0b0c10; font-weight:600; }
+  .seg .onb { background:#6366f1; color:#fff; font-weight:600; }
+  .step { display:inline-flex; align-items:center; border:1px solid #2c303a; border-radius:8px; height:26px; }
+  .step span { padding:0 8px; font-size:12px; color:#e2e8f0; }
+  .step span.v { min-width:44px; text-align:center; }
+  .chev { color:#64748b; font-size:12px; }
+  .info { width:15px; height:15px; border-radius:99px; border:1px solid #3b4150; color:#8b95a7; font-size:9.5px; display:inline-flex; align-items:center; justify-content:center; font-weight:700; flex:none; }
+
+  /* Mock A: edit tiles with names */
+  .tiles { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; padding:2px; }
+  .tile { display:flex; flex-direction:column; align-items:center; gap:3px; padding:7px 2px 6px; border-radius:9px; color:#cbd5e1; font-size:10.5px; }
+  .tile:hover { background:#1c2029; }
+  .tile svg { color:#e2e8f0; }
+  .tile.dis { opacity:.4; }
+  .tile .n { font-size:9.5px; color:#a5b4fc; }
+  .find { display:flex; align-items:center; gap:8px; height:30px; padding:0 9px; border:1px solid #2c303a; border-radius:9px; background:#0d0f13; color:#64748b; font-size:12.5px; margin:2px 2px 4px; }
+  .find .kbd { margin-left:auto; }
+  .foot { display:flex; align-items:center; gap:6px; margin:6px -8px -8px; padding:8px; border-top:1px solid #23262d; background:#111318; border-radius:0 0 14px 14px; }
+  .btn { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border:1px solid #2c303a; border-radius:8px; font-size:12px; color:#e2e8f0; background:#181b22; }
+  .btn.ghost { background:none; border-color:transparent; color:#94a3b8; }
+
+  /* Mock C: tabs */
+  .mtabs { display:grid; grid-template-columns:1fr 1fr; gap:3px; padding:3px; background:#0d0f13; border:1px solid #23262d; border-radius:10px; margin-bottom:6px; }
+  .mtabs span { text-align:center; padding:5px 0; border-radius:7px; font-size:12.5px; color:#94a3b8; cursor:pointer; }
+  .mtabs .on { background:#1e2330; color:#f1f5f9; font-weight:600; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid; gap:6px">
+    <h1>Review-এর ⋯ মেনু: কীভাবে সাজানো যায়</h1>
+    <p class="lead">
+      এখনকার মেনুতে উপরের আইকনগুলোর নাম নেই (‖‖‖ আর ↺ দেখে বোঝা যায় না কী করে), কাজের বোতাম আর দেখার সেটিং মিশে আছে, আর Save script একা পড়ে আছে।
+      নিচে এখনকারটা, তারপর তিনটে নতুন সাজ। প্রতিটাতে জিনিস একই, শুধু সাজানো আলাদা। কোনোটা বেছে নিলে সেটাই বানাব।
+    </p>
+  </header>
+
+  <div class="grid">
+    <!-- NOW -->
+    <section class="card">
+      <h2><span class="tag now">এখন</span>যেমন আছে</h2>
+      <div data-menu="now"></div>
+      <div class="note">
+        <ul>
+          <li>উপরের সারি শুধু আইকন, নাম দেখতে hover করতে হয়।</li>
+          <li>Show (‖‖‖) আর Find একই সারিতে Undo-র সাথে, অথচ ওরা তালিকা ছাঁকে।</li>
+          <li>লম্বা ব্যাখ্যা সবসময় খোলা, মেনু লম্বা হয়।</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- MOCK A -->
+    <section class="card pick">
+      <h2><span class="tag rec">Mock A · প্রস্তাব</span>ভাগ করা, নাম সহ</h2>
+      <div data-menu="a"></div>
+      <div class="note">
+        <ul>
+          <li><b>Find</b> একদম উপরে একটা খোঁজার ঘর, পাশে <b>Show</b> তার সংখ্যা সহ।</li>
+          <li><b>Edit</b>: পাঁচটা বোতাম, প্রতিটার নিচে ছোট নাম। Shortcut hover-এ।</li>
+          <li><b>View</b>: ছোট সারি, লম্বা লেখা শুধু <b>i</b>-তে।</li>
+          <li>নিচের পট্টিতে <b>Save script…</b> আর <b>Shortcuts ?</b>।</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- MOCK B -->
+    <section class="card">
+      <h2><span class="tag alt">Mock B</span>macOS-এর মতো তালিকা</h2>
+      <div data-menu="b"></div>
+      <div class="note">
+        <ul>
+          <li>প্রতিটা জিনিস এক লাইনে: আইকন, নাম, ডানে shortcut।</li>
+          <li>Show আর History পাশে খোলে (▸)।</li>
+          <li>সবচেয়ে পড়তে সহজ, কিন্তু মেনুটা সবচেয়ে লম্বা।</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- MOCK C -->
+    <section class="card">
+      <h2><span class="tag alt">Mock C</span>দুটো ট্যাব: Tools | View</h2>
+      <div data-menu="c"></div>
+      <div class="note">
+        <ul>
+          <li>খুললে <b>Tools</b>: Find, Show, Edit-এর বোতাম।</li>
+          <li><b>View</b> ট্যাবে Cue rows, Line details, Text size, Estimate, Phonetic।</li>
+          <li>মেনু ছোট থাকে, কিন্তু সেটিং পেতে একটা ক্লিক বেশি।</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+const P = {
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
+  history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+  back: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  keyboard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M7 15h10"/>',
+  filter: '<path d="M3 6h18M7 12h10M10 18h4"/>',
+  grammar: '<path d="m4 15 4-10 4 10M5.5 11h5"/><path d="m14 17 2.5 2.5L21 14"/>',
+  tag: '<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r=".5"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+};
+const I = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24">${P[n]}</svg>`;
+const fitbar = '<span style="display:flex;width:18px;height:4px;border-radius:9px;overflow:hidden;background:#334155"><b style="background:#94a3b8;width:70%"></b><b style="background:#cbd5e1;width:18%"></b></span>';
+
+const bar = `<div class="bar">
+  <span class="ib">${I('grammar')}</span><span class="ib">${I('tag')}</span><span class="vsep"></span>
+  <span class="ib on">${I('more')}</span><span class="vsep"></span>
+  <span class="swl"><i></i>Timeline</span></div>`;
+
+const viewRows = (compact) => `
+  <div class="row"><span>Cue rows</span><span class="seg"><span class="on">One line</span><span>Stacked</span></span></div>
+  ${compact ? '' : '<p class="help">Stacked puts the speaker on the left, the time on top, the dub line large and the original under it.</p>'}
+  <div class="row"><span class="lb">Line details ${compact ? '<span class="info" title="Simple shows counts and the fit only on the line you are in. Detailed shows them on every line.">i</span>' : ''}</span><span class="seg"><span class="on">Simple</span><span>Detailed</span></span></div>
+  ${compact ? '' : '<p class="help">Simple shows counts and the fit only on the line you are in. Detailed shows them on every line.</p>'}
+  <div class="row"><span>Text size</span><span class="step"><span>−</span><span class="v mono">15px</span><span>+</span></span></div>
+  <div class="row"><span class="lb">Estimate ${compact ? '<span class="info" title="Quick: characters at the voice\'s rate. Expert: syllables, pauses and where the lips close.">i</span>' : ''}</span><span class="seg"><span>Quick</span><span class="onb">Expert</span></span></div>`;
+
+const typingRows = `
+  <div class="row click"><span class="lb">${I('keyboard', 's')}Phonetic typing <span class="dim">· हिन्दी</span></span><span style="display:flex;gap:8px;align-items:center"><span class="kbd">Ctrl G</span><span class="tog on"></span></span></div>
+  <div class="row click"><span class="lb">${I('keyboard', 's')}Indic phonetic keyboard</span></div>`;
+
+const menus = {
+  now: `${bar}<div class="menu">
+    <div style="display:flex;gap:2px;align-items:center;padding:2px">
+      <span class="ib">${I('search')}</span><span class="ib">${fitbar}</span><span class="ib">${I('scissors')}</span><span class="ib">${I('undo')}</span><span class="ib" style="opacity:.4">${I('redo')}</span>
+      <span class="ib" style="width:auto;padding:0 6px;gap:4px">${I('history')}<span class="mono" style="font-size:11px">68</span><span class="chev">⌄</span></span><span class="ib">${I('back')}</span><span class="ib">${I('help')}</span>
+    </div>
+    <div class="sep"></div>
+    <div class="row click"><span class="lb">${I('download', 's')}Save script…</span></div>
+    <div class="sep"></div>
+    ${viewRows(false)}
+    <div class="sep"></div>
+    ${typingRows}
+  </div>`,
+
+  a: `${bar}<div class="menu">
+    <div class="find">${I('search', 's')}Find in script<span class="kbd">Ctrl F</span></div>
+    <div class="row click"><span class="lb">${I('filter', 's')}Show</span><span style="display:flex;gap:6px;align-items:center"><span>All lines</span><span class="mono dim">14</span><span class="chev">▾</span></span></div>
+    <div class="sep"></div>
+    <div class="hd">Edit</div>
+    <div class="tiles">
+      <span class="tile" title="Split · S">${I('scissors')}Split</span>
+      <span class="tile" title="Undo · Ctrl Z · Edit line 13">${I('undo')}Undo</span>
+      <span class="tile dis" title="Redo · Ctrl Shift Z">${I('redo')}Redo</span>
+      <span class="tile" title="History · 68 steps">${I('history')}History <span class="n mono">68</span></span>
+      <span class="tile" title="Every line as the AI translated it; Undo brings your edits back">${I('back')}To AI</span>
+    </div>
+    <div class="sep"></div>
+    <div class="hd">View</div>
+    ${viewRows(true)}
+    <div class="sep"></div>
+    <div class="hd">Typing</div>
+    ${typingRows}
+    <div class="foot"><span class="btn">${I('download', 's')}Save script…</span><span style="flex:1"></span><span class="btn ghost">${I('help', 's')}Shortcuts</span></div>
+  </div>`,
+
+  b: `${bar}<div class="menu">
+    <div class="row click"><span class="lb">${I('search', 's')}Find…</span><span class="kbd">Ctrl F</span></div>
+    <div class="row click"><span class="lb">${I('filter', 's')}Show: All lines <span class="mono dim">14</span></span><span class="chev">▸</span></div>
+    <div class="sep"></div>
+    <div class="row click"><span class="lb">${I('scissors', 's')}Split</span><span class="kbd">S</span></div>
+    <div class="row click"><span class="lb">${I('undo', 's')}Undo <span class="dim">· Edit line 13</span></span><span class="kbd">Ctrl Z</span></div>
+    <div class="row" style="opacity:.4"><span class="lb">${I('redo', 's')}Redo</span><span class="kbd">Ctrl Shift Z</span></div>
+    <div class="row click"><span class="lb">${I('history', 's')}History <span class="mono dim">68</span></span><span class="chev">▸</span></div>
+    <div class="row click"><span class="lb">${I('back', 's')}Back to the AI translation</span></div>
+    <div class="sep"></div>
+    <div class="row click"><span class="lb">${I('download', 's')}Save script…</span></div>
+    <div class="sep"></div>
+    ${viewRows(true)}
+    <div class="sep"></div>
+    ${typingRows}
+    <div class="row click"><span class="lb">${I('help', 's')}Keyboard shortcuts</span><span class="kbd">?</span></div>
+  </div>`,
+
+  c: `${bar}<div class="menu">
+    <div class="mtabs" data-tabs><span class="on" data-t="tools">Tools</span><span data-t="view">View</span></div>
+    <div data-pane="tools">
+      <div class="find">${I('search', 's')}Find in script<span class="kbd">Ctrl F</span></div>
+      <div class="row click"><span class="lb">${I('filter', 's')}Show</span><span style="display:flex;gap:6px;align-items:center"><span>All lines</span><span class="mono dim">14</span><span class="chev">▾</span></span></div>
+      <div class="sep"></div>
+      <div class="tiles">
+        <span class="tile">${I('scissors')}Split</span>
+        <span class="tile">${I('undo')}Undo</span>
+        <span class="tile dis">${I('redo')}Redo</span>
+        <span class="tile">${I('history')}History <span class="n mono">68</span></span>
+        <span class="tile">${I('back')}To AI</span>
+      </div>
+      <div class="sep"></div>
+      <div class="row click"><span class="lb">${I('download', 's')}Save script…</span></div>
+      <div class="row click"><span class="lb">${I('help', 's')}Keyboard shortcuts</span><span class="kbd">?</span></div>
+    </div>
+    <div data-pane="view" hidden>
+      ${viewRows(true)}
+      <div class="sep"></div>
+      ${typingRows}
+    </div>
+  </div>`,
+};
+document.querySelectorAll('[data-menu]').forEach((el) => (el.innerHTML = menus[el.dataset.menu]));
+document.querySelectorAll('[data-tabs] span').forEach((tab) =>
+  tab.addEventListener('click', () => {
+    const menu = tab.closest('.menu');
+    menu.querySelectorAll('[data-tabs] span').forEach((t) => t.classList.toggle('on', t === tab));
+    menu.querySelectorAll('[data-pane]').forEach((p) => (p.hidden = p.dataset.pane !== tab.dataset.t));
+  })
+);
+</script>
+</body>
+</html>
