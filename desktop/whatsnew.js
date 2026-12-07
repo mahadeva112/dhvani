@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.83',
+    changes: [
+      'Review: the toolbar keeps only Grammar check, Tags, More (⋯) and the Timeline switch. Find, Show, Split, Undo, Redo, History and the shortcuts are in More, each with its name, and a line that runs long or ends early no longer shows a chip or number under its words.',
+      'Voice changer, line by line: it now says what it is doing at every step, putting the lines into the dub, rendering, then Done with Play dub, and a click on a line plays it.',
+      'Space no longer plays the timeline behind an open window; in Save subtitles it plays that window\'s own audio.',
+    ],
+  },
+  {
     version: '1.5.81',
     changes: [
       'Simple mode is put away for now: Dhvani always opens in Pro, and the Simple | Pro switch is gone from the header. Projects made in Simple open in Pro as they are.',
