@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Review: audio-only video box mocks</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,p { margin:0; }
+  html, body { overflow-x: clip; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Devanagari", "Noto Sans Bengali", sans-serif; padding:32px 16px; }
+  main { max-width:1320px; margin:0 auto; display:grid; gap:28px; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:20px; display:grid; gap:14px; }
+  .note { font-size:13.5px; color:#94a3b8; line-height:1.7; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .note ul { margin:4px 0 0; padding-left:18px; }
+  h1 { font-size:24px; font-weight:600; } h2 { font-size:18px; font-weight:600; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-right:6px; vertical-align:2px; }
+  .tag.rec { background:#13322a; color:#6ee7b7; } .tag.alt { background:#1e293b; color:#94a3b8; }
+  .states { display:flex; gap:6px; align-items:center; font-size:12px; color:#64748b; flex-wrap:wrap; }
+  .states button { font:inherit; font-size:12px; color:#cbd5e1; background:#1a1d24; border:1px solid #2c303a; border-radius:7px; padding:3px 10px; cursor:pointer; }
+  .states button.on { background:rgba(99,102,241,.18); border-color:rgba(129,140,248,.5); color:#e0e7ff; }
+  .scroll { overflow-x:auto; }
+
+  /* ---- app window ---- */
+  .app { position:relative; min-width:1180px; height:680px; background:#0b0c10; border:1px solid #26282e; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; font-size:13px; }
+  .appbar { display:flex; align-items:center; gap:10px; height:44px; padding:0 14px; border-bottom:1px solid #1f2229; background:#0f1013; flex:none; }
+  .logo { font-weight:700; letter-spacing:.02em; color:#e2e8f0; margin-right:6px; }
+  .step { font-size:12.5px; color:#64748b; padding:4px 10px; border-radius:999px; }
+  .step.done { color:#94a3b8; } .step.on { color:#e0e7ff; background:rgba(99,102,241,.18); }
+  .chip { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:7px; border:1px solid #2a2d35; background:#15171c; color:#cbd5e1; white-space:nowrap; font-size:12.5px; }
+  .chip.ghost { border-color:transparent; background:transparent; }
+  .chip.icon { width:28px; padding:0; justify-content:center; }
+  .chip.hl { border-color:rgba(129,140,248,.55); color:#e0e7ff; background:rgba(99,102,241,.14); }
+  .chip .k { font-size:10px; color:#64748b; border:1px solid #334155; border-radius:4px; padding:0 4px; }
+  .grow { flex:1; }
+  .sep { width:1px; height:20px; background:#26282e; }
+
+  .work { flex:1; min-height:0; display:grid; gap:12px; padding:12px; }
+  .pane { min-height:0; min-width:0; display:flex; flex-direction:column; background:#0f1013; border:1px solid #1f2229; border-radius:14px; overflow:hidden; }
+
+  /* ---- cue list (stacked rows) ---- */
+  .ltool { display:flex; align-items:center; gap:10px; height:44px; padding:0 14px; border-bottom:1px solid #1f2229; flex:none; }
+  .tabs { display:flex; gap:14px; font-size:13px; color:#64748b; }
+  .tabs .on { color:#e2e8f0; box-shadow:0 2px 0 #818cf8; padding-bottom:4px; }
+  .rows { flex:1; min-height:0; overflow:hidden; }
+  .row { position:relative; display:grid; grid-template-columns:4.6rem minmax(0,1fr); column-gap:14px; padding:10px 14px; border-bottom:1px solid #1a1c22; }
+  .row.now { background:rgba(30,41,59,.45); }
+  .row.long::after, .row.short::after { content:""; position:absolute; left:0; top:8px; bottom:8px; width:3px; border-radius:0 3px 3px 0; }
+  .row.long::after { background:#f87171; } .row.short::after { background:#38bdf8; }
+  .spk { font-size:10.5px; font-weight:700; border-radius:6px; padding:1px 7px; justify-self:start; height:20px; line-height:18px; }
+  .spk.h { color:#c4b5fd; border:1px solid rgba(167,139,250,.45); background:rgba(139,92,246,.12); }
+  .spk.g { color:#6ee7b7; border:1px solid rgba(52,211,153,.45); background:rgba(16,185,129,.12); }
+  .t { font-size:11px; color:#64748b; }
+  .dub { font-size:16px; color:#f1f5f9; line-height:1.55; margin-top:2px; }
+  .src { font-size:12.5px; color:#64748b; line-height:1.5; margin-top:2px; }
+  .foot { display:flex; align-items:center; gap:10px; height:46px; padding:0 14px; border-top:1px solid #1f2229; flex:none; font-size:12px; color:#64748b; }
+  .cta { height:30px; padding:0 14px; border-radius:8px; background:#6366f1; color:#fff; font-weight:600; display:inline-flex; align-items:center; font-size:12.5px; }
+
+  /* ---- bottom play row ---- */
+  .play { display:flex; align-items:center; gap:8px; height:52px; margin:0 12px 12px; padding:0 12px; background:#0f1013; border:1px solid #1f2229; border-radius:14px; flex:none; }
+  .playb { width:32px; height:32px; border-radius:99px; background:#f1f5f9; color:#0f1013; display:inline-flex; align-items:center; justify-content:center; font-size:11px; flex:none; }
+  .tb { color:#94a3b8; font-size:13px; width:20px; text-align:center; }
+  .clock { font-size:13px; color:#e2e8f0; white-space:nowrap; } .clock span { color:#64748b; }
+  .nowline { font-size:13px; color:#e2e8f0; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .nowline small { display:block; font-size:11px; color:#64748b; overflow:hidden; text-overflow:ellipsis; }
+
+  /* ---- video dock ---- */
+  .dock { background:#020617; }
+  .dhead { display:flex; align-items:center; gap:6px; height:36px; padding:0 10px; background:rgba(15,23,42,.9); border-bottom:1px solid #1f2229; font-size:12px; color:#94a3b8; flex:none; }
+  .dhead .x { width:26px; height:26px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; color:#94a3b8; }
+  .stage { position:relative; flex:1; min-height:0; background:#000; }
+  .stage.pic { background:#000 url('mock-assets/review-video-demo.webp') center/contain no-repeat; }
+  .ctrl { position:absolute; left:0; right:0; bottom:0; padding:22px 10px 8px; background:linear-gradient(to top, rgba(0,0,0,.85), transparent); }
+  .seek { height:4px; border-radius:99px; background:rgba(255,255,255,.2); position:relative; margin:0 2px 6px; }
+  .seek i { position:absolute; left:0; top:0; bottom:0; width:24%; border-radius:99px; background:#818cf8; }
+  .seek b { position:absolute; left:24%; top:-4px; width:12px; height:12px; margin-left:-6px; border-radius:99px; background:#fff; }
+  .cbtns { display:flex; align-items:center; gap:4px; color:#f1f5f9; font-size:13px; }
+  .cbtns .ib { width:28px; height:28px; display:inline-flex; align-items:center; justify-content:center; border-radius:6px; }
+  .cbtns .pb { width:30px; height:30px; border-radius:99px; background:#f1f5f9; color:#020617; display:inline-flex; align-items:center; justify-content:center; font-size:11px; }
+  .under { height:124px; padding:12px 16px; border-top:1px solid #1f2229; background:rgba(15,23,42,.8); flex:none; }
+  .under .h { font-size:11px; color:#a5b4fc; }
+  .under .h span { color:#64748b; }
+  .under .hi { font-size:18px; color:#f8fafc; line-height:1.4; margin-top:4px; }
+  .under .en { font-size:13px; color:#94a3b8; margin-top:2px; }
+  .under .bar { height:2px; border-radius:99px; background:#334155; margin-top:8px; }
+  .under .bar i { display:block; height:100%; width:40%; background:#818cf8; border-radius:99px; }
+
+  /* Mock A: drop box inside the picture */
+  .drop { position:absolute; inset:14px 14px 84px; border:1.5px dashed #334155; border-radius:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; text-align:center; color:#94a3b8; font-size:13px; }
+  .drop.over { border-color:#818cf8; background:rgba(99,102,241,.10); color:#e0e7ff; }
+  .drop .ic { width:44px; height:44px; border-radius:12px; background:#111827; border:1px solid #1f2937; display:flex; align-items:center; justify-content:center; font-size:20px; }
+  .drop .hint { font-size:11.5px; color:#64748b; }
+  .btn { height:30px; padding:0 14px; border-radius:8px; background:#6366f1; color:#fff; font-weight:600; display:inline-flex; align-items:center; gap:6px; font-size:12.5px; }
+
+  /* Mock B: audio view (karaoke line + waveform) */
+  .aud { position:absolute; inset:0 0 70px; display:flex; flex-direction:column; justify-content:center; padding:22px 26px; gap:14px; background:radial-gradient(120% 80% at 50% 30%, #111827 0%, #020617 70%); }
+  .aud .spk { align-self:flex-start; }
+  .aud .big { font-size:24px; line-height:1.45; color:#f8fafc; }
+  .aud .big em { font-style:normal; color:#64748b; }
+  .aud .en { font-size:13.5px; color:#94a3b8; }
+  .aud .wv { height:54px; border-radius:8px; background:rgba(99,102,241,.08); position:relative; overflow:hidden; }
+  .aud .wv svg { width:100%; height:100%; display:block; }
+  .aud .wv .ph { position:absolute; top:0; bottom:0; left:40%; width:1.5px; background:#f43f5e; }
+  .aud .add { position:absolute; top:10px; right:12px; }
+
+  /* Mock C: slim rail + drop anywhere */
+  .rail { width:44px; display:flex; flex-direction:column; align-items:center; gap:10px; padding:12px 0; color:#94a3b8; font-size:12px; }
+  .rail .ic { width:32px; height:32px; border-radius:8px; border:1px solid #2a2d35; display:flex; align-items:center; justify-content:center; font-size:15px; }
+  .rail .vt { writing-mode:vertical-rl; transform:rotate(180deg); letter-spacing:.02em; }
+  .overlay { position:absolute; inset:44px 0 0; background:rgba(2,6,23,.78); display:flex; align-items:center; justify-content:center; z-index:5; }
+  .overlay div { border:2px dashed #818cf8; border-radius:16px; padding:28px 40px; text-align:center; color:#e0e7ff; font-size:16px; background:rgba(99,102,241,.08); }
+  .overlay small { display:block; font-size:12.5px; color:#94a3b8; margin-top:6px; }
+</style>
+</head>
+<body>
+<main>
+  <header class="card">
+    <h1>শুধু অডিওর project-এ Review-এর ডানদিকে ভিডিওর ঘর</h1>
+    <p class="note">
+      এখন অডিওর project-এ (যেমন sample) ডানদিকে কিছুই থাকে না, আর ভিডিও দেওয়ার উপায় শুধু নিচের বারের <b>Add video</b>।
+      তিনটে মক, একই sample project দিয়ে। প্রতিটার উপরের বোতামে অবস্থা বদলে দেখো:
+      <b>ভিডিও নেই</b>, <b>ভিডিও টেনে আনছ</b>, <b>ভিডিও দেওয়ার পর</b>, আর <b>✕ দিয়ে লুকানো</b>।
+    </p>
+  </header>
+
+  <section class="card" data-mock="A">
+    <h2><span class="tag rec">Mock A · পছন্দ</span>একই ঘর, ছবির জায়গায় "ভিডিও এখানে ফেলুন"</h2>
+    <p class="note">
+      ভিডিও থাকলে যে ঘরটা থাকে, হুবহু সেটাই: উপরে নামের সারি আর ✕, মাঝে ছবির জায়গা, তার ভেতরে play/seek/সময়, নিচে এখন যে লাইন বলা হচ্ছে।
+      ছবির জায়গায় শুধু একটা ফাঁকা বাক্স: <b>ভিডিও এখানে টেনে আনুন</b> + <b>Add video</b>। Play বোতাম অডিও চালায়, তাই এটা অডিও প্লেয়ারের মতোই কাজ করে।
+      ভিডিও দিলে বাক্সের জায়গায় ছবি আসে, আর কিছু নড়ে না। ✕ দিলে ঘরটা চলে যায় আর অ্যাপ তা মনে রাখে।
+    </p>
+    <div class="states"><span>অবস্থা:</span><button data-s="none" class="on">ভিডিও নেই</button><button data-s="over">ভিডিও টেনে আনছ</button><button data-s="video">ভিডিও দেওয়ার পর</button><button data-s="hidden">✕ দিয়ে লুকানো</button></div>
+    <div class="scroll"><div class="app" data-app></div></div>
+  </section>
+
+  <section class="card" data-mock="B">
+    <h2><span class="tag alt">Mock B</span>অডিও প্লেয়ার: ছবির জায়গায় বড় লাইন আর তার wave</h2>
+    <p class="note">
+      ঘরটা একই, কিন্তু ফাঁকা না রেখে কাজে লাগানো: এখন যে লাইন বলা হচ্ছে সেটা বড় করে, ইংরেজি নিচে, আর সেই লাইনের wave লাল playhead সহ।
+      কোণে ছোট <b>+ Add video</b>, আর ঘরে ভিডিও টেনে আনলেও বসে যায়।
+      নিচের "এখনকার লাইন" অংশটা এখানে নেই, কারণ মাঝখানেই সেটা দেখাচ্ছে। অসুবিধা: তালিকাতেও একই লাইন আছে, তাই লেখা দুবার দেখা যায়।
+    </p>
+    <div class="states"><span>অবস্থা:</span><button data-s="none" class="on">ভিডিও নেই</button><button data-s="over">ভিডিও টেনে আনছ</button><button data-s="video">ভিডিও দেওয়ার পর</button><button data-s="hidden">✕ দিয়ে লুকানো</button></div>
+    <div class="scroll"><div class="app" data-app></div></div>
+  </section>
+
+  <section class="card" data-mock="C">
+    <h2><span class="tag alt">Mock C</span>সরু পাশের দাগ, ভিডিও Review-এর যেকোনো জায়গায় ফেলা যায়</h2>
+    <p class="note">
+      কোনো ঘর নেই, তালিকা প্রায় পুরো চওড়া পায়। ডানদিকে ৪৪ px-এর একটা সরু দাগে 🎞 আর খাড়া লেখা <b>Add video</b>।
+      ভিডিও ফাইল Review-এর যেকোনো জায়গায় টেনে আনলে পুরো পেজে "এখানে ছাড়ুন" দেখায়।
+      play আগের মতোই নিচের বারে। অসুবিধা: ভিডিও থাকা আর না থাকা project দেখতে এখনও আলাদা।
+    </p>
+    <div class="states"><span>অবস্থা:</span><button data-s="none" class="on">ভিডিও নেই</button><button data-s="over">ভিডিও টেনে আনছ</button><button data-s="video">ভিডিও দেওয়ার পর</button><button data-s="hidden">✕ দিয়ে লুকানো</button></div>
+    <div class="scroll"><div class="app" data-app></div></div>
+  </section>
+
+  <section class="card">
+    <h2>তিনটেতেই একই</h2>
+    <div class="note"><ul>
+      <li>ভিডিও শুধু দেখার জন্য, শব্দ সবসময় অডিও থেকেই আসে। ভিডিও project-এর সাথে থাকে, আগের মতোই (পুরো .dhvani-তে, Light-এ নয়)।</li>
+      <li>✕ দিয়ে লুকালে অ্যাপ মনে রাখে, পরের অডিওর project-এও ঘরটা আসে না। নিচের বারের <b>Show video</b> বা <b>Add video</b> দিয়ে ফেরত আনা যায়।</li>
+      <li>সরু জানালায় (১০২৪ px-এর কম) ঘরটা আগের মতোই তালিকার নিচে চলে যায়।</li>
+    </ul></div>
+  </section>
+</main>
+
+<script>
+const ROWS = [
+  ['01','00:00.20 – 00:06.30','h','स्वागत है।','Welcome back to the podcast. Today we are exploring the frontiers of artificial intelligence.','short'],
+  ['02','00:07.00 – 00:12.69','g','शुक्रिया। पिछले छह महीनों में जो तरक्की हुई, वो बेमिसाल है।','Thank you for having me. The rate of progress over the last six months has been truly unprecedented.','now'],
+  ['03','00:13.29 – 00:17.79','h','चलिए, सीधे मल्टीमोडल मॉडल और लाइव अनुवाद पर आएँ।','Let us dive straight into multimodal models and live speech translation.',''],
+  ['04','00:18.49 – 00:24.11','g','सबसे बड़ा बदलाव ये है कि आवाज़ अब दूसरी भाषा में भी अपने ठहराव और भाव रखती है।','The big change is that a voice can now keep its natural pauses and emotion in another language.',''],
+  ['05','00:24.80 – 00:29.32','g','यानी हर वक्ता को कहीं ज़्यादा लोग सुन सकते हैं। देखते हैं कैसे।','So every speaker can be heard by far more people. Let us see how.',''],
+];
+const NOW = ROWS[1];
+
+function wave(seed, n) {
+  let x = seed, d = '';
+  const r = () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  for (let i = 0; i < n; i++) { const a = 0.15 + r() * 0.8 * (0.5 + 0.5 * Math.sin(i / 7)); d += `M${i} ${50 - a * 46}V${50 + a * 46}`; }
+  return `<svg viewBox="0 0 ${n} 100" preserveAspectRatio="none"><path d="${d}" stroke="rgba(165,180,252,.8)" stroke-width=".6"/></svg>`;
+}
+
+const appbar = `<div class="appbar"><span class="logo">Dhvani</span><span class="chip ghost">dhvani_sample · English → Hindi</span><span class="step done">✓ Source &amp; voice</span><span class="step on">Review · 5 cues</span><span class="step">Dub</span><span class="grow"></span><span class="chip ghost">Projects</span><span class="chip">+ New</span></div>`;
+
+function list() {
+  const rows = ROWS.map(([n, t, s, dub, src, k]) => `<div class="row ${k}"><div style="display:grid;gap:6px;align-content:start"><span class="spk ${s}">${s === 'h' ? 'Host' : 'Guest'}</span><span class="t mono">☐ ▷ ${n}</span></div>
+    <div><div class="t mono">${t}</div><div class="dub">${dub}</div><div class="src">${src}</div></div></div>`).join('');
+  return `<div class="pane"><div class="ltool"><div class="tabs"><span class="on">Cues</span><span>Script</span><span>QA</span></div><span class="grow"></span><span class="chip icon ghost">A</span><span class="chip icon ghost">⌂</span><span class="chip icon ghost">⋯</span></div>
+    <div class="rows">${rows}</div>
+    <div class="foot">Showing 5 of 5 cues · ⌃ Top · ⌄ Bottom<span class="grow"></span><span style="color:#fbbf24">⚠ Same voice</span><span class="chip icon">≡</span><span class="cta">▶ Dub &amp; sync</span></div></div>`;
+}
+
+const ctrls = `<div class="ctrl"><div class="seek"><i></i><b></b></div><div class="cbtns"><span class="ib">⏮</span><span class="pb">▶</span><span class="ib">⏭</span><span class="ib">↺</span><span class="ib">⟳</span><span class="mono" style="font-size:12px;margin-left:6px">00:07.4 <span style="color:#94a3b8">/ 00:29.5</span></span><span class="grow"></span><span class="mono" style="font-size:11.5px">1×</span></div></div>`;
+const under = `<div class="under"><div class="h mono">Line 2 <span>00:07.0 – 00:12.7 · 5 lines</span></div><div class="hi">${NOW[3]}</div><div class="en">${NOW[4]}</div><div class="bar"><i></i></div></div>`;
+
+function dock(m, s) {
+  if (s === 'video') return `<div class="pane dock"><div class="dhead">🎞 <span class="grow">podcast_interview.mp4</span><span class="x" title="Replace">⟳</span><span class="x" title="Hide">✕</span></div><div class="stage pic">${ctrls}</div>${under}</div>`;
+  if (m === 'A') {
+    return `<div class="pane dock"><div class="dhead">🎞 <span class="grow" style="color:#64748b">ভিডিও নেই · শুধু অডিও</span><span class="x" title="লুকাও">✕</span></div>
+      <div class="stage"><div class="drop${s === 'over' ? ' over' : ''}"><div class="ic">🎞</div>${s === 'over' ? '<div style="font-size:15px">ছাড়ুন, ভিডিও এখানে বসবে</div><div class="hint">podcast_interview.mp4</div>' : '<div>ভিডিও এখানে টেনে আনুন</div><span class="btn">＋ Add video</span><div class="hint">শুধু দেখার জন্য · শব্দ অডিও থেকেই আসবে</div>'}</div>${ctrls}</div>${under}</div>`;
+  }
+  // B
+  return `<div class="pane dock"><div class="dhead">♪ <span class="grow">sample_podcast.wav</span><span class="x" title="লুকাও">✕</span></div>
+    <div class="stage">${s === 'over' ? `<div class="drop over" style="inset:14px 14px 84px"><div class="ic">🎞</div><div style="font-size:15px">ছাড়ুন, ভিডিও এখানে বসবে</div><div class="hint">podcast_interview.mp4</div></div>` :
+    `<div class="aud"><span class="chip add">＋ Add video</span><span class="spk g">Guest · Line 2</span><div class="big">शुक्रिया। पिछले छह महीनों में <em>जो तरक्की हुई, वो बेमिसाल है।</em></div><div class="en">${NOW[4]}</div><div class="wv">${wave(29, 360)}<span class="ph"></span></div></div>`}${ctrls}</div></div>`;
+}
+
+function playRow(docked) {
+  // With the dock, play is inside it and the bottom row keeps only its edit buttons (as with a video today).
+  const edit = `<span class="chip">✂ Split <span class="k">S</span></span><span class="chip">↶ Undo</span><span class="chip icon">↷</span><span class="chip">🕘 History ▾</span><span class="chip icon ghost">↺</span><span class="chip ghost">1×</span>`;
+  const tl = `<span class="chip ghost">◯ Timeline</span><span class="chip icon ghost">?</span>`;
+  if (docked) return `<div class="play">${edit}<span class="grow"></span>${tl}</div>`;
+  return `<div class="play"><span class="tb">↺</span><span class="tb">⏮</span><span class="playb">▶</span><span class="tb">⏭</span><span class="chip ghost">⟳ Loop cue</span><span class="clock mono">00:07.4 <span>/ 00:29.5</span></span>
+    <span class="nowline" style="flex:1">${NOW[3]}<small>${NOW[4]}</small></span><span class="sep"></span>${edit}<span class="chip hl">🎞 Show video</span>${tl}</div>`;
+}
+
+function render(m, s) {
+  if (s === 'hidden') return appbar + `<div class="work" style="grid-template-columns:1fr">${list()}</div>` + playRow(false);
+  if (m === 'C' && s !== 'video') {
+    return appbar + `<div class="work" style="grid-template-columns:1fr 44px">${list()}<div class="pane rail"><div class="ic">🎞</div><span class="vt">Add video</span></div></div>` + playRow(false).replace('🎞 Show video', '🎞 Add video') +
+      (s === 'over' ? `<div class="overlay"><div>ছাড়ুন, ভিডিও ডানদিকে বসবে<small>podcast_interview.mp4 · শুধু দেখার জন্য</small></div></div>` : '');
+  }
+  return appbar + `<div class="work" style="grid-template-columns:1fr 440px">${list()}${dock(m, s)}</div>` + playRow(true);
+}
+
+document.querySelectorAll('[data-mock]').forEach(card => {
+  const m = card.dataset.mock, app = card.querySelector('[data-app]'), btns = card.querySelectorAll('.states button');
+  const set = s => { app.innerHTML = render(m, s); btns.forEach(b => b.classList.toggle('on', b.dataset.s === s)); };
+  btns.forEach(b => b.onclick = () => set(b.dataset.s));
+  set('none');
+});
+</script>
+</body>
+</html>

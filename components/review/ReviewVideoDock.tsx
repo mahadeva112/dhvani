@@ -1,7 +1,8 @@
-import React, { useRef } from 'react';
-import { Film, Pause, Play, RefreshCw, Repeat, RotateCcw, SkipBack, SkipForward, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Film, Music, Pause, Play, RefreshCw, Repeat, RotateCcw, SkipBack, SkipForward, X } from 'lucide-react';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from '../ReviewVideoPanel';
 import { useLiveTime } from '../useLiveTime';
+import { isVideoFile } from '../../services/davinciExport';
 
 /** One line under the video: a cue, on the original's clock. */
 export interface ReviewDockLine {
@@ -54,10 +55,19 @@ const iconBtn =
  * play controls inside it, as in a media player, and under it only the line
  * being said. Its controls drive the same player as the one at the bottom,
  * whose play row then keeps only its edit buttons.
+ *
+ * A project with only sound keeps the same box (Mock A of
+ * docs/review-audio-only-video-mocks.html, 2026-12-07): where the picture
+ * would be, a place to drop a video and Add video; its controls play the sound.
  */
 export const ReviewVideoDock: React.FC<
   ReviewClock & {
-    video: ReviewVideo;
+    /** Null for a project with only sound: the picture's place takes a video dropped on it. */
+    video: ReviewVideo | null;
+    /** Opens the file picker, for a project without a video. */
+    onAdd?: () => void;
+    /** A video file dropped on the box. */
+    onDropFile?: (file: File) => void;
     /** The original's length, seconds. */
     duration: number;
     lines: ReviewDockLine[];
@@ -78,7 +88,8 @@ export const ReviewVideoDock: React.FC<
     lineUnder?: boolean;
     className?: string;
   }
-> = ({ video, duration, lines, onSeek, onTogglePlay, loop, onLoopChange, onPlaybackRateChange, track, onHide, onReplace, lineUnder = true, className = '', ...clock }) => {
+> = ({ video, duration, lines, onSeek, onTogglePlay, loop, onLoopChange, onPlaybackRateChange, track, onHide, onReplace, lineUnder = true, onAdd, onDropFile, className = '', ...clock }) => {
+  const [dragOver, setDragOver] = useState(false);
   const { currentTime, isPlaying, getLiveTime, playbackRate } = clock;
   const t = useLiveTime(currentTime, isPlaying, getLiveTime, 0.1);
   const index = lineAt(lines, t);
@@ -115,16 +126,20 @@ export const ReviewVideoDock: React.FC<
     <aside aria-label="Video" className={`flex flex-col min-h-[24rem] lg:min-h-0 bg-slate-950 border border-edge rounded-2xl overflow-hidden ${className}`}>
       <div className="flex items-center gap-1.5 h-9 px-2.5 bg-slate-900/90 border-b border-edge shrink-0">
         <Film className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate text-[12px] text-slate-400" title={video.name}>
-          {video.name}
-        </span>
-        {onReplace && (
+        {video ? (
+          <span className="min-w-0 flex-1 truncate text-[12px] text-slate-400" title={video.name}>
+            {video.name}
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-[12px] text-slate-500">No video · sound only</span>
+        )}
+        {video && onReplace && (
         <button
           type="button"
           onClick={onReplace}
           className="w-7 h-7 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default"
           aria-label="Replace the video"
-          title={video.fromUpload ? 'Show another video in place of the one you uploaded' : 'Replace the video'}
+          title={video?.fromUpload ? 'Show another video in place of the one you uploaded' : 'Replace the video'}
         >
           <RefreshCw className="w-3.5 h-3.5" />
         </button>
@@ -134,8 +149,8 @@ export const ReviewVideoDock: React.FC<
           type="button"
           onClick={onHide}
           className="w-7 h-7 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default"
-          aria-label="Hide the video"
-          title="Hide the video (Show video, by the play button, brings it back)"
+          aria-label={video ? 'Hide the video' : 'Hide this box'}
+          title={video ? 'Hide the video (Show video, by the play button, brings it back)' : 'Hide this box (Add video, by the play button, brings it back)'}
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -143,7 +158,32 @@ export const ReviewVideoDock: React.FC<
       </div>
 
       {/* The picture, its controls inside it: shown while paused or under the pointer. */}
-      <div className="group relative flex-1 min-h-[14rem]">
+      <div
+        className="group relative flex-1 min-h-[14rem]"
+        onDragOver={
+          video || !onDropFile
+            ? undefined
+            : (e) => {
+                if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+                setDragOver(true);
+              }
+        }
+        onDragLeave={video ? undefined : (e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragOver(false)}
+        onDrop={
+          video || !onDropFile
+            ? undefined
+            : (e) => {
+                e.preventDefault();
+                setDragOver(false);
+                const file = Array.from(e.dataTransfer.files).find((f) => isVideoFile(f));
+                if (file) onDropFile(file);
+              }
+        }
+      >
+        {video ? (
+        <>
         <div className="absolute inset-0">
           <ReviewPicture video={video} {...clock} className="w-full h-full" />
         </div>
@@ -163,9 +203,40 @@ export const ReviewVideoDock: React.FC<
             {isPlaying ? <Pause className="w-6 h-6 fill-current" /> : <Play className="w-6 h-6 fill-current ml-1" />}
           </span>
         </button>
+        </>
+        ) : (
+          // No picture: a place to drop a video, over the controls' room.
+          <div
+            className={`absolute inset-x-3.5 top-3.5 bottom-[5.25rem] rounded-xl border-[1.5px] border-dashed flex flex-col items-center justify-center gap-2.5 px-4 text-center transition-colors ${
+              dragOver ? 'border-indigo-400 bg-indigo-500/10 text-indigo-100' : 'border-slate-700 text-slate-400'
+            }`}
+          >
+            <span className="w-11 h-11 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center" aria-hidden="true">
+              {dragOver ? <Film className="w-5 h-5" /> : <Music className="w-5 h-5 text-slate-500" />}
+            </span>
+            {dragOver ? (
+              <span className="text-[14px]">Drop it: the video shows here</span>
+            ) : (
+              <>
+                <span className="text-[13px]">Drop a video here</span>
+                {onAdd && (
+                  <button
+                    type="button"
+                    onClick={onAdd}
+                    className="h-8 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-[12.5px] font-semibold cursor-default"
+                  >
+                    <Film className="w-3.5 h-3.5" /> Add video
+                  </button>
+                )}
+                <span className="text-[11.5px] text-slate-500">To watch only: the sound stays the audio's</span>
+              </>
+            )}
+          </div>
+        )}
         <div
           className={`absolute inset-x-0 bottom-0 px-2.5 pt-6 pb-2 bg-gradient-to-t from-black/85 to-transparent transition-opacity ${
-            isPlaying ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
+            // Over a picture they fade while it plays; with sound only they always show, as an audio player's do.
+            isPlaying && video ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
           }`}
         >
           <div

@@ -33,6 +33,8 @@ export const useProjectReviewVideo = (projectId: string | undefined, upload: Fil
   return {
     video: picked.video ?? fromUpload,
     pick: picked.pick,
+    /** Takes a video file dropped on the app, as the picker would. */
+    add: picked.add,
     /** Drops the picked video; the upload plays again when it is a video. */
     clear: picked.clear,
     /** A video was picked over an upload that is itself a video. */
@@ -62,6 +64,22 @@ export const useReviewVideo = (projectId: string | undefined) => {
     show(null);
     if (projectId) deleteReviewVideo(projectId).catch(console.warn);
   }, [projectId, show]);
+  /** Shows a video file and keeps a copy with the project. */
+  const add = useCallback(
+    (file: File) => {
+      if (projectRef.current !== projectId) return;
+      show(file);
+      if (projectId) {
+        saveReviewVideo(projectId, file).catch((err) =>
+          reportError(err, {
+            title: "The video couldn't be kept with the project",
+            safe: 'It plays now, but add it again after Dhvani restarts.',
+          })
+        );
+      }
+    },
+    [projectId, show]
+  );
   /**
    * Opens the file picker in `doc`, the window the click was in: a browser
    * shows one only from a click in its own window, so Replace in the video's
@@ -76,22 +94,13 @@ export const useReviewVideo = (projectId: string | undefined) => {
       input.addEventListener('change', () => {
         const file = input.files?.[0];
         input.remove();
-        if (!file || projectRef.current !== projectId) return;
-        show(file);
-        if (projectId) {
-          saveReviewVideo(projectId, file).catch((err) =>
-            reportError(err, {
-              title: "The video couldn't be kept with the project",
-              safe: 'It plays now, but add it again after Dhvani restarts.',
-            })
-          );
-        }
+        if (file) add(file);
       });
       input.addEventListener('cancel', () => input.remove());
       doc.body.appendChild(input);
       input.click();
     },
-    [projectId, show]
+    [add]
   );
   // A review video belongs to its project: the one kept for it comes back when it opens.
   useEffect(() => {
@@ -108,7 +117,7 @@ export const useReviewVideo = (projectId: string | undefined) => {
       show(null);
     };
   }, [projectId, show]);
-  return { video, pick, clear };
+  return { video, pick, clear, add };
 };
 
 /** Where the picture's clock comes from: the player's position on the original's clock. */

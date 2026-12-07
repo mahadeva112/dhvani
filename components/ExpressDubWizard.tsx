@@ -1490,8 +1490,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   // Transcribed, but translate-or-your-script has not been chosen yet.
   const awaitingScript = activeJob?.targetSource === 'pending';
   /**
-   * Review's video, docked right of the line list (Mock C): shown whenever the
-   * project has one, until hidden; Show video brings it back. Kept per computer.
+   * Review's video, docked right of the line list (Mock C): shown until
+   * hidden; Show video (or Add video) brings it back. Kept per computer. A
+   * project with only sound gets the same box, with a place to drop a video
+   * (Mock A, 2026-12-07).
    */
   const [reviewVideoDocked, setReviewVideoDocked] = useState(() => {
     try {
@@ -1507,7 +1509,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** Split, Undo, Redo and History, in Review's ⋯ (2026-12-07). */
   const [reviewEditSlot, setReviewEditSlot] = useState<HTMLDivElement | null>(null);
   /** Review's video is docked beside the list: play, loop and the playing line are on it, not on the player. */
-  const reviewPlayOnVideo = activeStep === 2 && !awaitingScript && Boolean(reviewVideo.video && reviewVideoDocked);
+  const reviewPlayOnVideo = activeStep === 2 && !awaitingScript && reviewVideoDocked;
   const dockReviewVideo = (on: boolean) => {
     setReviewVideoDocked(on);
     try {
@@ -4378,16 +4380,19 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             timelineOptional={!awaitingScript}
             docked={!awaitingScript}
             barEnd={
-              awaitingScript ? undefined : !reviewVideo.video ? (
+              awaitingScript || reviewVideoDocked ? undefined : !reviewVideo.video ? (
                 <button
                   type="button"
-                  onClick={() => reviewVideo.pick()}
+                  onClick={() => {
+                    dockReviewVideo(true);
+                    reviewVideo.pick();
+                  }}
                   className="h-[30px] px-2.5 flex items-center gap-1.5 rounded-lg text-xs text-slate-300 hover:text-slate-100 hover:bg-slate-800 whitespace-nowrap cursor-default"
                   title="Watch the video beside the lines while they play. It stays silent and is kept with the project."
                 >
                   <Film className="w-3.5 h-3.5" /> Add video
                 </button>
-              ) : !reviewVideoDocked ? (
+              ) : (
                 <button
                   type="button"
                   onClick={() => dockReviewVideo(true)}
@@ -4396,7 +4401,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 >
                   <Film className="w-3.5 h-3.5" /> Show video
                 </button>
-              ) : undefined
+              )
             }
             audioBuffer={heardBuffer}
             segments={heardCues}
@@ -4658,7 +4663,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             style={
               {
                 // The list, the docked video beside it, and the Grammar panel while a check is open.
-                '--review-cols': ['minmax(0,1fr)', reviewVideo.video && reviewVideoDocked ? 'clamp(24rem,40vw,52rem)' : null, grammar ? 'clamp(21rem,18vw,25rem)' : null]
+                '--review-cols': ['minmax(0,1fr)', reviewVideoDocked ? 'clamp(24rem,40vw,52rem)' : null, grammar ? 'clamp(21rem,18vw,25rem)' : null]
                   .filter(Boolean)
                   .join(' '),
               } as React.CSSProperties
@@ -5545,7 +5550,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             </section>
 
             {/* The video, beside the lines, on the original's clock */}
-            {reviewVideo.video && reviewVideoDocked && (
+            {reviewVideoDocked && (
               <ReviewVideoDock
                 video={reviewVideo.video}
                 currentTime={sourceClockTime}
@@ -5576,6 +5581,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 track={hasDubAudio ? { dub: hearingDub, onChange: (dub) => switchTrack(dub ? 'synth' : 'source', { play: isPlaying }) } : null}
                 onHide={() => dockReviewVideo(false)}
                 onReplace={() => reviewVideo.pick()}
+                onAdd={() => reviewVideo.pick()}
+                onDropFile={reviewVideo.add}
               />
             )}
 
