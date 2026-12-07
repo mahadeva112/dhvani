@@ -45,6 +45,12 @@ export interface CueBudget {
   maxSecs: number;
   /** Reading-speed cap in characters per second; 0 = off. */
   cps?: number;
+  /**
+   * True: a subtitle is set on as many of its lines as it has words for (each
+   * line at least MIN_LINE_CHARS), so two or three lines show as two or three.
+   * False: a new line only when the one before is full.
+   */
+  fillLines?: boolean;
 }
 
 export interface TimedCue {
@@ -325,33 +331,51 @@ const lineFits = (line: TimedWord[], budget: CueBudget) =>
   vlen(joinText(line)) <= budget.maxCharsPerLine &&
   (budget.maxWordsPerLine <= 0 || countWords(line) <= budget.maxWordsPerLine);
 
-/**
- * Greedy wrap that never drops a word. A phrase-completing word never opens a
- * line (it overflows the current one instead), and a clause-opening word at a
- * line end is carried down to the clause it introduces.
- */
-const wrapWords = (words: TimedWord[], budget: CueBudget): string => {
-  const lines: TimedWord[][] = [];
+/** The fewest lines these words take within the budget's per-line limits, however many that is. */
+const linesNeeded = (words: TimedWord[], budget: CueBudget) => {
+  let lines = 0;
   let current: TimedWord[] = [];
   for (const word of words) {
     const candidate = [...current, word];
-    if (current.length === 0 || lineFits(candidate, budget) || bindsBack(word.raw)) {
-      current = candidate;
-    } else if (lines.length + 1 < budget.maxLines) {
-      if (current.length > 1 && bindsFwd(current[current.length - 1].raw)) {
-        const carry = current.pop()!;
-        lines.push(current);
-        current = [carry, word];
-      } else {
-        lines.push(current);
-        current = [word];
-      }
-    } else {
-      current = candidate; // line budget spent: overflow, never drop
+    if (current.length && (lineFits(candidate, budget) || bindsBack(word.raw))) current = candidate;
+    else {
+      lines += 1;
+      current = [word];
     }
   }
-  if (current.length) lines.push(current);
-  return lines.map(joinText).join('\n');
+  return lines;
+};
+
+/**
+ * A cue's text on its lines. Each clause the cue holds (`breaks`: where one
+ * starts) opens a line of its own; within a clause the words are set evenly
+ * over its lines (wrapBalanced), not by filling the first line.
+ */
+const layoutLines = (words: TimedWord[], breaks: number[], budget: CueBudget): string => {
+  const fill = budget.fillLines !== false;
+  const opts = { fill, maxWords: budget.maxWordsPerLine };
+  const cuts = [0, ...breaks, words.length];
+  const pieces = cuts.slice(0, -1).map((at, k) => words.slice(at, cuts[k + 1]));
+  if (pieces.length === 1) return wrapBalanced(joinText(words), budget.maxCharsPerLine, budget.maxLines, opts);
+  const allot = pieces.map((piece) => linesNeeded(piece, budget));
+  // Lines to spare go to the clause whose lines run longest, while each keeps MIN_LINE_CHARS.
+  let spare = fill ? budget.maxLines - allot.reduce((a, b) => a + b, 0) : 0;
+  while (spare > 0) {
+    let pick = -1;
+    let widest = 0;
+    pieces.forEach((piece, k) => {
+      const chars = vlen(joinText(piece));
+      if (allot[k] >= piece.length || chars / (allot[k] + 1) < MIN_LINE_CHARS) return;
+      if (chars / allot[k] > widest) {
+        widest = chars / allot[k];
+        pick = k;
+      }
+    });
+    if (pick < 0) break;
+    allot[pick] += 1;
+    spare -= 1;
+  }
+  return pieces.map((piece, k) => wrapBalanced(joinText(piece), budget.maxCharsPerLine, allot[k], opts)).join('\n');
 };
 
 /*
@@ -364,42 +388,60 @@ const wrapWords = (words: TimedWord[], budget: CueBudget): string => {
 const MIN_LINE_CHARS = 8;
 const LW_OVER = 1000; // per character a multi-word line runs past maxChars
 const LW_BIND_BACK = 100; // a line opens with a phrase-completing word
-const LW_BIND_FWD = 40; // a line closes on a clause-opening word
+const LW_BIND_FWD = 100; // a line closes on a word that leads into the next (एक, किसी, 10, और)
 const LW_FEWER = 60; // per line short of the number asked for
 const LW_PUNCT = 15; // bonus: the line ends at punctuation
 const LW_CLAUSE = 12; // bonus: the next line opens a clause
+const LW_CLAUSE_END = 15; // bonus: the line ends on a finite verb (Hindi/Bengali clause end)
 const LW_PHRASE = 15; // bonus: the line ends on a phrase-completing word
 // When two lines can't be equal, the shorter goes on top.
 const LINE_TILT = 0.15;
 
-export const wrapBalanced = (text: string, maxChars: number, maxLines: number): string => {
+export interface WrapOptions {
+  /**
+   * True (the default): use up to `maxLines`, as many as give each line about
+   * MIN_LINE_CHARS. False: the fewest lines that keep within `maxChars`.
+   */
+  fill?: boolean;
+  /** Words a line may hold (phrase-completing words not counted); 0 = no limit. */
+  maxWords?: number;
+}
+
+export const wrapBalanced = (text: string, maxChars: number, maxLines: number, { fill = true, maxWords = 0 }: WrapOptions = {}): string => {
   const words = text.split(/\s+/).filter(Boolean);
   if (words.length === 0) return '';
   const lens = words.map(vlen);
   const total = lens.reduce((a, b) => a + b, 0) + words.length - 1;
   const needed = Math.ceil(total / Math.max(1, maxChars));
-  const n = Math.min(Math.max(1, maxLines), words.length, Math.max(needed, Math.floor(total / MIN_LINE_CHARS), 1));
+  const n = fill
+    ? Math.min(Math.max(1, maxLines), words.length, Math.max(needed, Math.floor(total / MIN_LINE_CHARS), 1))
+    : Math.min(Math.max(1, maxLines), words.length);
   if (n <= 1) return words.join(' ');
 
   const nw = words.length;
   const starts = [0];
   for (const len of lens) starts.push(starts[starts.length - 1] + len);
+  const counted = [0];
+  for (const word of words) counted.push(counted[counted.length - 1] + (bindsBack(word) ? 0 : 1));
   const width = (i: number, j: number) => starts[j] - starts[i] + (j - i - 1);
+  const overBy = (i: number, j: number) =>
+    j - i > 1 ? Math.max(0, width(i, j) - maxChars) + (maxWords > 0 ? Math.max(0, counted[j] - counted[i] - maxWords) * 4 : 0) : 0;
   const lineCost = (i: number, j: number, target: number) => {
     const w = width(i, j);
-    let cost = (w - target) ** 2;
-    if (w > maxChars && j - i > 1) cost += LW_OVER * (w - maxChars);
+    let cost = (w - target) ** 2 + LW_OVER * overBy(i, j);
     if (i > 0 && bindsBack(words[i])) cost += LW_BIND_BACK;
     if (j < nw) {
       if (bindsFwd(words[j - 1])) cost += LW_BIND_FWD;
       if (endsWith(words[j - 1], STRONG_END) || endsWith(words[j - 1], WEAK_END)) cost -= LW_PUNCT;
+      else if (endsClause(words[j - 1]) && wordScript(words[j - 1]) && !bindsBack(words[j])) cost -= LW_CLAUSE_END;
       if (bindsFwd(words[j])) cost -= LW_CLAUSE;
       if (bindsBack(words[j - 1])) cost -= LW_PHRASE;
     }
     return cost;
   };
 
-  // Fewest-cost split into exactly k lines, for each k up to n.
+  // Fewest-cost split into exactly k lines, for each k up to n. Without fill,
+  // the first k whose lines all keep within the limits wins.
   let best: [number, number][] = [[0, nw]];
   let bestCost = Infinity;
   for (let k = 1; k <= n; k++) {
@@ -421,15 +463,26 @@ export const wrapBalanced = (text: string, maxChars: number, maxLines: number): 
         }
       }
     }
+    const cuts: [number, number][] = [];
+    let j = nw;
+    for (let m = k; m > 0; m--) {
+      cuts.push([back[j][m], j]);
+      j = back[j][m];
+    }
+    cuts.reverse();
+    if (!fill) {
+      const fits = cuts.every(([a, b]) => overBy(a, b) === 0);
+      const cost = dp[nw][k] + (fits ? 0 : 1e9);
+      if (cost < bestCost) {
+        best = cuts;
+        bestCost = cost;
+      }
+      if (fits) break;
+      continue;
+    }
     const cost = dp[nw][k] + LW_FEWER * (n - k);
     if (cost < bestCost) {
-      const cuts: [number, number][] = [];
-      let j = nw;
-      for (let m = k; m > 0; m--) {
-        cuts.push([back[j][m], j]);
-        j = back[j][m];
-      }
-      best = cuts.reverse();
+      best = cuts;
       bestCost = cost;
     }
   }
@@ -468,6 +521,45 @@ interface Limits {
   maxSecs: number;
   pauses: Pauses;
 }
+
+/**
+ * With room for more than one line, clauses said in one go share a subtitle,
+ * each opening a line of its own: a finite verb then ends a line rather than
+ * the subtitle. Never across a pause, a sentence end, a dub line, a speaker
+ * or a script, and only while the words, the time on screen and every
+ * clause's lines keep within the limits.
+ */
+const packClauses = (groups: TimedWord[][], { budget, maxWords, maxSecs, pauses }: Limits) => {
+  const out: { words: TimedWord[]; breaks: number[]; lines: number }[] = [];
+  const cps = budget.cps ?? 0;
+  for (const group of groups) {
+    const lines = linesNeeded(group, budget);
+    const prev = out[out.length - 1];
+    if (prev && budget.maxLines > 1) {
+      const last = prev.words[prev.words.length - 1];
+      const joined = [...prev.words, ...group];
+      const ps = speakerOf(prev.words);
+      const gs = speakerOf(group);
+      const secs = group[group.length - 1].end - prev.words[0].start;
+      if (
+        !last.lineEnd &&
+        !endsWith(last.raw, STRONG_END) &&
+        !(ps != null && gs != null && ps !== gs) &&
+        wordScript(joinText(prev.words)) === wordScript(joinText(group)) &&
+        group[0].start - last.end < pauses.split &&
+        prev.lines + lines <= budget.maxLines &&
+        secs <= maxSecs &&
+        (maxWords <= 0 || countWords(joined) <= maxWords) &&
+        !(cps > 0 && secs >= 0.5 && vlen(joinText(joined)) / secs > cps)
+      ) {
+        out[out.length - 1] = { words: joined, breaks: [...prev.breaks, prev.words.length], lines: prev.lines + lines };
+        continue;
+      }
+    }
+    out.push({ words: group, breaks: [], lines });
+  }
+  return out;
+};
 
 /** A cue that opens with a phrase-completing word hands it back to the cue before. */
 const reattachClitics = (groups: TimedWord[][], { budget, maxWords, maxSecs, pauses }: Limits) => {
@@ -713,16 +805,48 @@ export const buildCues = (words: TimedWord[], budget: CueBudget): TimedCue[] => 
   }
   if (buf.length) flushAt(buf.length);
 
-  return rebalanceCues(reattachClitics(groups, limits), limits).map((group) => ({
+  return packClauses(rebalanceCues(reattachClitics(groups, limits), limits), limits).map(({ words: group, breaks }) => ({
     start: group[0].start,
     end: Math.max(group[group.length - 1].end, group[0].start),
-    text: wrapWords(group, normalized),
+    text: layoutLines(group, breaks, normalized),
   }));
 };
 
 /* ------------------------------------------------------------------ */
 /* Screen-ready timing                                                 */
 /* ------------------------------------------------------------------ */
+
+/** The frame the gap is counted in when no frame rate is picked. */
+const GAP_FALLBACK_FPS = 25;
+
+/**
+ * Times on the video's frames, with a gap between subtitles, as editors and
+ * broadcasters ask: `fps` > 0 puts every start and end on a frame (DaVinci,
+ * Premiere and players then show each subtitle from the frame it is timed
+ * to); `gapFrames` > 0 leaves that many frames clear between two subtitles
+ * that would touch, so the eye sees one go and the next come. A subtitle
+ * never loses its last frame to the gap; one too short keeps touching.
+ */
+export const frameCues = <T extends TimedCue>(cues: T[], { fps = 0, gapFrames = 0 }: { fps?: number; gapFrames?: number } = {}): T[] => {
+  if (!(fps > 0) && !(gapFrames > 0)) return cues;
+  const frame = 1 / (fps > 0 ? fps : GAP_FALLBACK_FPS);
+  const onFrame = (t: number) => (fps > 0 ? Math.round(t * fps) / fps : t);
+  const out = cues.map((cue) => {
+    const start = onFrame(cue.start);
+    let end = onFrame(cue.end);
+    if (end <= start) end = start + frame;
+    return { ...cue, start, end };
+  });
+  const gap = gapFrames > 0 ? gapFrames * frame : 0;
+  for (let i = 0; i < out.length - 1; i += 1) {
+    const next = out[i + 1].start;
+    if (out[i].end > next) out[i] = { ...out[i], end: next };
+    if (gap > 0 && next - out[i].end < gap - 1e-6 && next - gap - out[i].start >= frame - 1e-6) {
+      out[i] = { ...out[i], end: next - gap };
+    }
+  }
+  return out;
+};
 
 /** Cues shorter than this stay up into the following silence so they can be read. */
 export const MIN_READ_SECONDS = 0.4;

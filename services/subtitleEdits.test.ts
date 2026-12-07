@@ -133,3 +133,10 @@ test('with Keep punctuation off, marks typed by hand are left out of the file', 
   assert.equal(cuesForExport(cues, false)[0].text, 'पहली पंक्ति\nदूसरी पंक्ति');
   assert.equal(editedSrt(cuesForExport([{ start: 0, end: 1, text: '।' }], false)), '');
 });
+
+test('wrap again without filling takes the fewest lines that fit', async () => {
+  const { wrapBalanced } = await import('./subtitleCues.ts');
+  assert.equal(wrapBalanced('हम घर गए', 32, 3, { fill: false }), 'हम घर गए');
+  assert.equal(wrapBalanced('जब हम बिस्तर पर छह या सात घंटे सोते हैं', 32, 3, { fill: true }).split('\n').length, 3);
+  assert.equal(wrapBalanced('जब हम बिस्तर पर छह या सात घंटे सोते हैं', 20, 3, { fill: false }).split('\n').length, 2);
+});

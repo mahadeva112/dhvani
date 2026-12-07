@@ -116,6 +116,8 @@ interface CardProps {
   onText: (text: string) => void;
   onTimes: (patch: Partial<EditedSubtitle>) => void;
   onSplit: (text: string, caret: number | null) => void;
+  /** Shift+Enter: the line break goes in at once, so the picture shows it. */
+  onLineBreak: (text: string) => void;
   onMerge: (text: string) => void;
   onWrap: (text: string) => void;
   onDelete: () => void;
@@ -141,6 +143,7 @@ function SubtitleCard({
   onText,
   onTimes,
   onSplit,
+  onLineBreak,
   onMerge,
   onWrap,
   onDelete,
@@ -272,6 +275,26 @@ function SubtitleCard({
           const el = e.currentTarget;
           const key = e.key.toLowerCase();
           const plainEnter = e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing;
+          const shiftEnter = e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing;
+          if (shiftEnter) {
+            // A line break inside this subtitle where the cursor is: saved at once (one undo step), the cursor kept after it.
+            e.preventDefault();
+            const done = phonetic.finishWord(el);
+            const value = done ? done.value : el.value;
+            const from = done ? done.caret : el.selectionStart;
+            const to = done ? done.caret : el.selectionEnd;
+            const before = value.slice(0, from).replace(/[ \t]+$/, '');
+            const after = value.slice(to).replace(/^[ \t]+/, '');
+            const next = `${before}\n${after}`;
+            const at = before.length + 1;
+            setDraft(null);
+            onLineBreak(next);
+            requestAnimationFrame(() => {
+              ta.current?.focus();
+              ta.current?.setSelectionRange(at, at);
+            });
+            return;
+          }
           // Enter splits here, so the word before it is put in the script first, not ended with a new line.
           if (!plainEnter && phonetic.onKeyDown(e, setDraft)) {
             // Esc closes the spellings, not the window.
@@ -387,6 +410,8 @@ export interface SubtitleEditorProps {
   cues: EditedSubtitle[];
   maxChars: number;
   maxLines: number;
+  /** False: Wrap again and merges use the fewest lines that fit, not every line allowed. */
+  fillLines?: boolean;
   /** Reading speed limit, characters a second: faster subtitles are marked. Set in the settings panel. */
   maxCps: number;
   /** The subtitles' language: Roman letters typed in a card become its script. */
@@ -404,16 +429,23 @@ export interface SubtitleEditorProps {
   compact?: boolean;
   /** Simple list only: what the caller shows on the row above it (warnings, Back to automatic). */
   toolbar?: React.ReactNode;
+  /** Text typed in a subtitle and not saved yet (null once saved or dropped), for a preview to show as it is typed. */
+  onTyping?: (index: number, text: string | null) => void;
+  /** A subtitle to put the cursor in (a row double-clicked before editing started). */
+  focusRow?: number | null;
 }
 
-export function SubtitleEditor({ cues, maxChars, maxLines, maxCps, language = '', words, activeRow, onPick, onChange, onUndo, onRedo, listRef, compact = false, toolbar }: SubtitleEditorProps) {
+export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, maxCps, language = '', words, activeRow, onPick, onChange, onUndo, onRedo, listRef, compact = false, toolbar, onTyping, focusRow = null }: SubtitleEditorProps) {
   const [filter, setFilter] = useState<Filter>('all');
   const [notice, setNotice] = useState<string | null>(null);
-  const [focusAt, setFocusAt] = useState<number | null>(null);
+  const [focusAt, setFocusAt] = useState<number | null>(focusRow);
+  useEffect(() => {
+    if (focusRow !== null) setFocusAt(focusRow);
+  }, [focusRow]);
   const [fresh, setFresh] = useState<number | null>(null);
   /** What each card has typed but not saved, by subtitle index. */
   const drafts = useRef(new Map<number, string>());
-  const limits: SubtitleLimits = { maxChars, maxLines, maxCps };
+  const limits: SubtitleLimits = { maxChars, maxLines, maxCps, fill: fillLines };
   const phoneticOn = usePhoneticSwitch();
   /** English subtitles have no script to type into, so the switch is not shown. */
   const canPhonetic = !!findIndicLanguageConfig(language);
@@ -684,11 +716,13 @@ export function SubtitleEditor({ cues, maxChars, maxLines, maxCps, language = ''
               onDraft={(text) => {
                 if (text === null) drafts.current.delete(i);
                 else drafts.current.set(i, text);
+                onTyping?.(i, text);
               }}
               onPick={(seek) => onPick(i, seek)}
               onText={(text) => replace(i, 1, { ...cues[i], text })}
               onTimes={(patch) => replace(i, 1, { ...cues[i], ...patch })}
               onSplit={(text, caret) => split(i, text, caret)}
+              onLineBreak={(text) => replace(i, 1, { ...cues[i], text })}
               onMerge={(text) => merge(i, text)}
               onWrap={(text) => {
                 replace(i, 1, wrapSubtitle({ ...cues[i], text }, limits));

@@ -98,6 +98,7 @@ import {
   buildSubtitleSegments,
   generateSrtContent,
   measuredSubtitleWords,
+  frameTiming,
 } from '../services/srtService';
 import { cuesForExport, editedSrt, fingerprint, subtitleEditKey } from '../services/subtitleEdits';
 import { reportError } from '../services/errorPopup';
@@ -1735,7 +1736,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** The subtitles timed to the synced dub, for the DaVinci export: the hand-edited list if there is one. */
   const buildDavinciSrt = useCallback((): string | null => {
     const edit = activeJob?.subtitleEdits?.[subtitleEditKey('target', 'synced')];
-    if (edit) return editedSrt(cuesForExport(edit.cues, srtOptions.includePunctuation !== false)) || null;
+    if (edit) return editedSrt(cuesForExport(edit.cues, srtOptions.includePunctuation !== false, frameTiming(srtOptions))) || null;
     if (!syncedCues?.length) return null;
     const cues = buildSubtitleSegments({ segments, syncedSegments: syncedCues, timing: 'synced', options: srtOptions });
     return cues.length ? generateSrtContent(cues, srtOptions) : null;
@@ -6886,6 +6887,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         syncedSegments={syncedCues}
         audio={{ original: activeJob?.file, synced: activeJob?.syncedAudioUrl, dubbed: activeJob?.synthesizedAudioUrl }}
         syncStale={syncPendingLines.length > 0}
+        video={reviewVideo.video}
         subtitleEdits={activeJob?.subtitleEdits}
         onSubtitleEditChange={
           onUpdateJobFields &&

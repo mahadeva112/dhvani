@@ -1,6 +1,6 @@
 import { AudioSegment, SubtitleConfiguration, WordTimestamp } from "../types";
 import { buildScriptFile } from "./scriptShare";
-import { buildCues, sanitizeCues, vlen, CueBudget, TimedCue, TimedWord } from "./subtitleCues";
+import { buildCues, frameCues, sanitizeCues, vlen, CueBudget, TimedCue, TimedWord } from "./subtitleCues";
 import { stripPunctuation } from "./subtitleText";
 
 export { stripPunctuation };
@@ -14,6 +14,16 @@ export interface SrtOptions {
   maxLinesPerCue: number;
   maxCharsPerLine: number;
   maxDurationSeconds: number;
+  /**
+   * On (the default): a subtitle spreads over the lines picked, as evenly as
+   * its words allow (each line at least ~8 characters). Off: a new line only
+   * when the one before is full, as broadcast rules do.
+   */
+  fillLines?: boolean;
+  /** Frames a second the times are put on (23.976, 25, 30 …); 0 = off, times to the millisecond. */
+  frameRate?: number;
+  /** Frames left clear between two subtitles that would touch; 0 = they touch. */
+  minGapFrames?: number;
   /** Off means none: every mark in any script goes (subtitleText.ts). */
   includePunctuation: boolean;
   removeSpeakerLabel?: boolean;
@@ -29,8 +39,39 @@ export const DEFAULT_SRT_OPTIONS: SrtOptions = {
   maxLinesPerCue: 1,
   maxCharsPerLine: 32,
   maxDurationSeconds: 3.5,
-  includePunctuation: true,
-  removeSpeakerLabel: true,
+  fillLines: true,
+  frameRate: 0,
+  minGapFrames: 0,
+  includePunctuation: false,
+  removeSpeakerLabel: false,
+};
+
+/** The frame rates offered: the usual camera and edit timelines. */
+export const SUBTITLE_FRAME_RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
+
+/** The frame and gap settings frameCues takes, from the subtitle options. */
+export const frameTiming = (options: Partial<SrtOptions>) => ({
+  fps: Math.max(0, Number(options.frameRate) || 0),
+  gapFrames: Math.max(0, Math.round(Number(options.minGapFrames) || 0)),
+});
+
+/**
+ * How long a subtitle of 1, 2 or 3 lines may stay up. Picking a line count
+ * moves "Longest time on screen" with it unless it was set by hand: three
+ * lines can't be read in a one-line subtitle's 3.5 s, and a cue that must end
+ * by then never grows past one or two lines.
+ */
+export const SECONDS_FOR_LINES: Record<number, number> = { 1: 3.5, 2: 6, 3: 7.5 };
+
+/** The options with `lines` lines per subtitle, the time on screen following when it was the old count's own. */
+export const withLineCount = (options: SrtOptions, lines: number): SrtOptions => {
+  const was = SECONDS_FOR_LINES[options.maxLinesPerCue];
+  const untouched = was === undefined || Math.abs(options.maxDurationSeconds - was) < 0.05 || options.maxDurationSeconds < (SECONDS_FOR_LINES[lines] ?? 0);
+  return {
+    ...options,
+    maxLinesPerCue: lines,
+    maxDurationSeconds: untouched && lines in SECONDS_FOR_LINES ? SECONDS_FOR_LINES[lines] : options.maxDurationSeconds,
+  };
 };
 
 /** The default before 2026-11-27. Saved options still equal to it were never chosen by hand. */
@@ -82,8 +123,8 @@ export const SRT_PRESETS: SrtPreset[] = [
       maxLinesPerCue: 1,
       maxCharsPerLine: 22,
       maxDurationSeconds: 2.2,
-      includePunctuation: true,
-      removeSpeakerLabel: true,
+      includePunctuation: false,
+      removeSpeakerLabel: false,
     },
   },
   {
@@ -95,8 +136,8 @@ export const SRT_PRESETS: SrtPreset[] = [
       maxLinesPerCue: 1,
       maxCharsPerLine: 32,
       maxDurationSeconds: 3.5,
-      includePunctuation: true,
-      removeSpeakerLabel: true,
+      includePunctuation: false,
+      removeSpeakerLabel: false,
     },
   },
   {
@@ -108,8 +149,8 @@ export const SRT_PRESETS: SrtPreset[] = [
       maxLinesPerCue: 2,
       maxCharsPerLine: 35,
       maxDurationSeconds: 4.5,
-      includePunctuation: true,
-      removeSpeakerLabel: true,
+      includePunctuation: false,
+      removeSpeakerLabel: false,
     },
   },
   {
@@ -121,8 +162,22 @@ export const SRT_PRESETS: SrtPreset[] = [
       maxLinesPerCue: 2,
       maxCharsPerLine: 37,
       maxDurationSeconds: 6.0,
-      includePunctuation: true,
-      removeSpeakerLabel: true,
+      includePunctuation: false,
+      removeSpeakerLabel: false,
+    },
+  },
+  {
+    id: 'three_lines',
+    name: 'Three lines',
+    description: '3 lines, max 6 words per line, 32 chars, max 7.5s: whole clauses on screen',
+    options: {
+      maxWordsPerLine: 6,
+      maxLinesPerCue: 3,
+      maxCharsPerLine: 32,
+      maxDurationSeconds: 7.5,
+      fillLines: true,
+      includePunctuation: false,
+      removeSpeakerLabel: false,
     },
   },
 ];
@@ -288,6 +343,7 @@ export const generateSrtContent = (
     maxLines,
     maxWordsPerLine: maxWords,
     maxSecs: maxDur,
+    fillLines: config.fillLines !== false,
   };
   // Per-word display text: punctuation, but the speaker label has
   // already been taken off the segment as a whole.
@@ -363,7 +419,7 @@ export const generateSrtContent = (
   }
   flushRun();
 
-  return sanitizeCues(cues)
+  return frameCues(sanitizeCues(cues), frameTiming(config))
     .map((cue, i) => `${i + 1}\n${formatSrtTime(cue.start)} --> ${formatSrtTime(cue.end)}\n${cue.text}`)
     .join('\n\n')
     .trim();

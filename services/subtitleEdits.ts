@@ -1,5 +1,5 @@
 import type { AudioSegment, EditedSubtitle } from '../types';
-import { GAP_CLOSE_SECONDS, vlen, wrapBalanced } from './subtitleCues.ts';
+import { GAP_CLOSE_SECONDS, frameCues, vlen, wrapBalanced } from './subtitleCues.ts';
 import { stripSubtitlePunctuation } from './subtitleText.ts';
 
 /*
@@ -58,8 +58,13 @@ const body = (text: string) =>
  * The edited subtitles as they are written to a file. With "Keep punctuation"
  * off, marks typed by hand go too: off means none in the file.
  */
-export const cuesForExport = (cues: EditedSubtitle[], keepPunctuation: boolean): EditedSubtitle[] =>
-  keepPunctuation ? cues : cues.map((c) => ({ ...c, text: stripSubtitlePunctuation(c.text) }));
+/** What goes in the file: punctuation off takes every mark out; `timing` puts the times on frames with a gap (frameCues). */
+export const cuesForExport = (
+  cues: EditedSubtitle[],
+  keepPunctuation: boolean,
+  timing: { fps?: number; gapFrames?: number } = {}
+): EditedSubtitle[] =>
+  frameCues(keepPunctuation ? cues : cues.map((c) => ({ ...c, text: stripSubtitlePunctuation(c.text) })), timing);
 
 export const editedSrt = (cues: EditedSubtitle[]): string =>
   kept(cues)
@@ -95,6 +100,8 @@ export interface SubtitleLimits {
   maxLines: number;
   /** Characters per second above which a subtitle is too fast to read; 0 = off. */
   maxCps: number;
+  /** False: wrap onto the fewest lines that fit, not every line allowed (SrtOptions.fillLines). */
+  fill?: boolean;
 }
 
 export const DEFAULT_MAX_CPS = 20;
@@ -197,7 +204,7 @@ export const splitSubtitle = (
   const half = (text: string, start: number, end: number): EditedSubtitle => ({
     start,
     end,
-    text: wrapBalanced(text, limits.maxChars, limits.maxLines),
+    text: wrapBalanced(text, limits.maxChars, limits.maxLines, { fill: limits.fill !== false }),
     ...(estimated ? { estimated: true } : {}),
   });
   return {
@@ -221,12 +228,12 @@ export const splitSubtitleAt = (cue: EditedSubtitle, at: number, limits: Subtitl
 export const mergeSubtitles = (a: EditedSubtitle, b: EditedSubtitle, limits: SubtitleLimits): EditedSubtitle => ({
   start: a.start,
   end: Math.max(a.end, b.end),
-  text: wrapBalanced(`${a.text} ${b.text}`, limits.maxChars, limits.maxLines),
+  text: wrapBalanced(`${a.text} ${b.text}`, limits.maxChars, limits.maxLines, { fill: limits.fill !== false }),
   ...(a.estimated || b.estimated ? { estimated: true } : {}),
 });
 
 /** The subtitle's words set again in balanced lines. */
 export const wrapSubtitle = (cue: EditedSubtitle, limits: SubtitleLimits): EditedSubtitle => ({
   ...cue,
-  text: wrapBalanced(cue.text, limits.maxChars, limits.maxLines),
+  text: wrapBalanced(cue.text, limits.maxChars, limits.maxLines, { fill: limits.fill !== false }),
 });

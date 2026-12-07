@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindsBack, bindsFwd, buildCues, sanitizeCues, vlen, type CueBudget, type TimedWord } from './subtitleCues.ts';
+import { bindsBack, bindsFwd, buildCues, frameCues, sanitizeCues, vlen, type CueBudget, type TimedWord } from './subtitleCues.ts';
 
 /** Words spoken back to back, `step` seconds each, with an optional pause after given indices. */
 const stream = (texts: string[], { step = 0.3, pauses = {} as Record<number, number> } = {}): TimedWord[] => {
@@ -118,6 +118,33 @@ for (const [name, over] of [
   });
 }
 
+for (const [lines, secs] of [[2, 6], [3, 7.5]] as const) {
+  for (const fillLines of [true, false]) {
+    test(`Hindi dub, ${lines} lines (${fillLines ? 'use all lines' : 'only when full'}): subtitles show on ${lines} lines, clauses each on a line`, () => {
+      const words = hindiDub();
+      const cues = buildCues(words, budget({ maxLines: lines, maxWordsPerLine: 6, maxCharsPerLine: 32, maxSecs: secs, fillLines }));
+      // Every word once, in order.
+      assert.equal(cues.map((cue) => cue.text.replace(/\n/g, ' ')).join(' '), words.map((word) => word.text).join(' '));
+      const shown = cues.map((cue) => cue.text.split('\n'));
+      assert.ok(shown.every((l) => l.length <= lines), 'a subtitle runs past its lines');
+      assert.ok(shown.every((l) => l.every((line) => vlen(line) <= 32 || !line.includes(' '))), 'a line runs past 32 characters');
+      // Most subtitles use the lines picked: 3 lines must not look like 2.
+      const full = shown.filter((l) => l.length === lines).length;
+      assert.ok(full / cues.length >= (fillLines ? 0.7 : 0.3), `only ${full} of ${cues.length} subtitles on ${lines} lines`);
+      const lineSeams = shown.flatMap((l) => l.slice(1).map((line, i) => `${l[i].split(' ').at(-1)} ${line.split(' ')[0]}`));
+      for (const pair of KEEP_TOGETHER) assert.ok(!lineSeams.includes(pair), `"${pair}" broken across lines`);
+      for (const pair of KEEP_APART) assert.ok(!shown.flat().some((line) => ` ${line} `.includes(` ${pair} `)), `"${pair}" shares a line`);
+    });
+  }
+}
+
+test('one line per subtitle stays as it was: clauses never packed', () => {
+  const words = hindiDub();
+  const one = buildCues(words, budget({ maxWordsPerLine: 5, maxCharsPerLine: 32, maxSecs: 3.5 }));
+  assert.ok(one.every((cue) => !cue.text.includes('\n')));
+  assert.equal(one.length, 38);
+});
+
 test('a cue never runs from one dub line into the next', () => {
   const words = stream(['हम', 'घर', 'गए', 'वहां', 'खाना', 'खाया']);
   words[2] = { ...words[2], lineEnd: true };
@@ -131,4 +158,25 @@ test('Hindi "तो" opens the next clause; words that only finish a phrase are 
   assert.ok(bindsBack('তো'), 'Bengali emphatic তো still finishes the word before');
   const cues = buildCues(stream(['हम', 'होटल', 'में', 'जाते', 'हैं']), budget({ maxWordsPerLine: 3 }));
   assert.deepEqual(cues.map((cue) => cue.text), ['हम होटल में जाते हैं']);
+});
+
+test('frame rate puts every time on a frame; the gap leaves frames clear between touching subtitles', () => {
+  const cues = [
+    { start: 1.013, end: 2.499, text: 'a' },
+    { start: 2.5, end: 3.987, text: 'b' },
+    { start: 6, end: 6.01, text: 'c' },
+  ];
+  assert.deepEqual(frameCues(cues), cues, 'off: unchanged');
+  const on = frameCues(cues, { fps: 25 });
+  for (const cue of on) {
+    assert.ok(Math.abs(cue.start * 25 - Math.round(cue.start * 25)) < 1e-9);
+    assert.ok(Math.abs(cue.end * 25 - Math.round(cue.end * 25)) < 1e-9);
+    assert.ok(cue.end > cue.start, 'a subtitle keeps at least one frame');
+  }
+  const gapped = frameCues(cues, { fps: 25, gapFrames: 2 });
+  assert.ok(Math.abs(gapped[1].start - gapped[0].end - 2 / 25) < 1e-9, 'two frames clear');
+  assert.equal(gapped[1].end, on[1].end, 'a long silence stays as it was');
+  // A subtitle too short to give up two frames keeps touching rather than vanish.
+  const tiny = frameCues([{ start: 1, end: 1.04, text: 'x' }, { start: 1.04, end: 2, text: 'y' }], { fps: 25, gapFrames: 2 });
+  assert.ok(tiny[0].end > tiny[0].start);
 });

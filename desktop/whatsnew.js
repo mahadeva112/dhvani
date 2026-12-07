@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.87',
+    changes: [
+      'Subtitles: pick 2 or 3 lines and they really show on 2 or 3 lines, each part of a sentence on its own line. Keep punctuation and Hide speaker names now start off.',
+      'Export subtitles is bigger, with a large player on the right showing your video in its own shape (reel 9:16 or landscape 16:9).',
+      'Edit subtitles by hand: double-click one, Shift+Enter breaks its line and the player shows it at once. New Frame rate and 2-frame gap settings for DaVinci and Premiere.',
+    ],
+  },
+  {
     version: '1.5.86',
     changes: [
       'Undo and Redo work everywhere, as in DaVinci Resolve: Ctrl + Z, and Ctrl + Shift + Z or Ctrl + Y, from any page, after a slider, a button or a click on the picture.',

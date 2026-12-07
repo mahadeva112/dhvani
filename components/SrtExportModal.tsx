@@ -7,6 +7,7 @@ import {
   SRT_PRESETS,
   loadSrtOptions,
   presetIdFor,
+  withLineCount,
   generateSrtContent,
   generateVttContent,
   downloadFile,
@@ -19,12 +20,16 @@ import {
   subtitleFileLabel,
   generateTargetLanguageScript,
   TargetScriptFormat,
+  SUBTITLE_FRAME_RATES,
+  frameTiming,
 } from '../services/srtService';
+import { Select } from './Select';
 import { DEFAULT_MAX_CPS, cuesForExport, editedSrt, editedVtt, fingerprint, subtitleEditKey, subtitlesAsScript } from '../services/subtitleEdits';
 import { hasPunctuation } from '../services/subtitleText';
 import { SubtitleEditor, loadMaxCps, saveMaxCps } from './SubtitleEditor';
 import { DUB_TIMING_LIMIT_MS, useDubWordTimings } from '../services/dubSubtitleTiming';
 import { PageScrollLock } from './usePageScrollLock';
+import type { ReviewVideo } from './ReviewVideoPanel';
 import { useWindowRows, type WindowRows } from './useWindowRows';
 
 /** Short names for the presets, which carry long ones for elsewhere. */
@@ -33,6 +38,7 @@ const PRESET_LABELS: Record<string, string> = {
   dynamic_5words: 'One line',
   youtube_standard: 'YouTube',
   broadcast_netflix: 'Broadcast',
+  three_lines: 'Three lines',
 };
 
 const footerGhost =
@@ -89,7 +95,27 @@ interface SrtExportModalProps {
   subtitleEdits?: Record<string, SubtitleEdit> | null;
   /** Saves one export's edited subtitles, or drops them (null) to go back to the automatic cuts. */
   onSubtitleEditChange?: (key: string, edit: SubtitleEdit | null) => void;
+  /** The project's video: the preview shows the subtitles on it, in its own shape. */
+  video?: ReviewVideo | null;
 }
+
+/** The preview's shape: the video's own, or one picked for where the subtitles will go. */
+type PictureShape = 'own' | '16:9' | '9:16' | '1:1';
+const PICTURE_SHAPES: { id: PictureShape; label: string; title: string }[] = [
+  { id: 'own', label: "Video's own", title: 'The shape of the uploaded video' },
+  { id: '16:9', label: '16:9', title: 'Landscape: YouTube' },
+  { id: '9:16', label: '9:16', title: 'Reel: Shorts, Reels, TikTok' },
+  { id: '1:1', label: '1:1', title: 'Square' },
+];
+const SHAPE_ASPECT: Record<Exclude<PictureShape, 'own'>, number> = { '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1 };
+const PICTURE_KEY = 'dhvani_srt_picture';
+const loadPictureShape = (): PictureShape => {
+  try {
+    const saved = localStorage.getItem(PICTURE_KEY);
+    if (saved && PICTURE_SHAPES.some((p) => p.id === saved)) return saved as PictureShape;
+  } catch {}
+  return 'own';
+};
 
 const SCRIPT_FORMATS: { id: TargetScriptFormat; label: string; hint: string }[] = [
   { id: 'dialogue', label: 'Dialogue (TXT)', hint: 'The subtitles’ text only, for reading' },
@@ -114,6 +140,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   syncStale = false,
   subtitleEdits,
   onSubtitleEditChange,
+  video = null,
 }) => {
   const [options, setOptions] = useState<SrtOptions>(() => loadSrtOptions(initialOptions || DEFAULT_SRT_OPTIONS));
 
@@ -152,6 +179,30 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const [playing, setPlaying] = useState(false);
   const [playTime, setPlayTime] = useState(0);
   const [playDuration, setPlayDuration] = useState(0);
+  /*
+   * The picture: the project's video in its own shape (reel or landscape),
+   * or a shape picked by hand. The video follows the audio's clock; the dub's
+   * own clock (The dub) doesn't match the video's, so that shows a plain frame.
+   */
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [pictureShape, setPictureShapeState] = useState<PictureShape>(loadPictureShape);
+  const setPictureShape = (shape: PictureShape) => {
+    setPictureShapeState(shape);
+    try {
+      localStorage.setItem(PICTURE_KEY, shape);
+    } catch {}
+  };
+  const [videoAspect, setVideoAspect] = useState<number | null>(null);
+  useEffect(() => setVideoAspect(null), [video?.url]);
+  const showVideo = Boolean(video?.url) && syncMode !== 'dubbed';
+  const pictureAspect = pictureShape === 'own' ? (videoAspect ?? 16 / 9) : SHAPE_ASPECT[pictureShape];
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || v.readyState < 1) return;
+    if (Math.abs(v.currentTime - playTime) > (playing ? 0.25 : 0.04)) v.currentTime = Math.min(playTime, v.duration || playTime);
+    if (playing && v.paused) v.play().catch(() => {});
+    if (!playing && !v.paused) v.pause();
+  }, [playTime, playing, showVideo]);
   useEffect(() => {
     setPlaying(false);
     setPlayTime(0);
@@ -249,7 +300,11 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const handleApplyPreset = (presetId: string) => {
     const preset = SRT_PRESETS.find((p) => p.id === presetId);
     if (preset) {
-      handleUpdateOptions({ ...preset.options }, preset.id);
+      // A preset sets how subtitles are cut; the punctuation and speaker-name switches stay as you left them.
+      handleUpdateOptions(
+        { ...preset.options, includePunctuation: options.includePunctuation, removeSpeakerLabel: options.removeSpeakerLabel },
+        preset.id
+      );
     }
   };
 
@@ -355,10 +410,19 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     if (!edit && !previewRows.isDrawn(previewIndex)) previewRows.scrollToRow(previewIndex, 'center');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewIndex]);
-  const editedSince = Boolean(edit && edit.basis !== fingerprint(previewSrt));
+  /*
+   * What hand edits are checked against: the cuts and words, not the frame
+   * rate or gap, which only move times in the file and apply to edits too.
+   */
+  const editBasis = useMemo(() => {
+    if (!edit) return '';
+    const unframed = { ...options, frameRate: 0, minGapFrames: 0 };
+    return fingerprint(options.frameRate || options.minGapFrames ? generateSrtContent(processedSegments, unframed) : previewSrt);
+  }, [edit, options, processedSegments, previewSrt]);
+  const editedSince = Boolean(edit && edit.basis !== editBasis);
   /** Punctuation off means none in the file, marks typed by hand included. */
   const keepPunctuation = options.includePunctuation !== false;
-  const exportCues = useMemo(() => (edit ? cuesForExport(edit.cues, keepPunctuation) : null), [edit, keepPunctuation]);
+  const exportCues = useMemo(() => (edit ? cuesForExport(edit.cues, keepPunctuation, frameTiming(options)) : null), [edit, keepPunctuation, options.frameRate, options.minGapFrames]);
   const outSrt = exportCues ? editedSrt(exportCues) : previewSrt;
   const outVtt = exportCues ? editedVtt(exportCues) : previewVtt;
   const editHasPunctuation = Boolean(edit && !keepPunctuation && edit.cues.some((c) => hasPunctuation(c.text)));
@@ -388,7 +452,12 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   };
   /** The word times the automatic cut used, so a split by hand lands on a said word. */
   const subtitleWords = useMemo(() => (edit ? measuredSubtitleWords(processedSegments, options) : []), [edit, processedSegments, options]);
-  const startEditing = () => {
+  /** The row to put the cursor in once editing starts (a double-clicked subtitle). */
+  const [editFocus, setEditFocus] = useState<number | null>(null);
+  /** What is being typed in a subtitle and not saved yet, shown on the picture as it is typed. */
+  const [typing, setTyping] = useState<{ index: number; text: string } | null>(null);
+  const startEditing = (focus: number | null = null) => {
+    setEditFocus(focus);
     setUndoStack((stack) => stack.filter((u) => u.key !== editKey));
     setRedoStack((stack) => stack.filter((u) => u.key !== editKey));
     onSubtitleEditChange?.(editKey, {
@@ -396,7 +465,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
         const text = c.lines.join('\n');
         return { start: c.start, end: c.end, text, auto: text };
       }),
-      basis: fingerprint(previewSrt),
+      basis: fingerprint(options.frameRate || options.minGapFrames ? generateSrtContent(processedSegments, { ...options, frameRate: 0, minGapFrames: 0 }) : previewSrt),
     });
   };
   const [scriptMenuOpen, setScriptMenuOpen] = useState(false);
@@ -453,7 +522,9 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const playLabel = syncMode === 'synced' ? 'synced dub' : syncMode === 'dubbed' ? 'dub' : 'original';
 
   const setOpt = (patch: Partial<SrtOptions>) => handleUpdateOptions({ ...options, ...patch });
-  const cues = edit ? edit.cues.map((c, i) => ({ index: i + 1, start: c.start, end: c.end, lines: c.text.split('\n') })) : autoCues;
+  const cues = edit
+    ? edit.cues.map((c, i) => ({ index: i + 1, start: c.start, end: c.end, lines: (typing?.index === i ? typing.text : c.text).split('\n') }))
+    : autoCues;
   // While playing, the frame shows what is said now, and nothing between subtitles.
   const heardIndex = playing || playTime > 0 ? cues.findIndex((c) => playTime >= c.start && playTime < c.end) : -1;
   const following = playing || playTime > 0;
@@ -464,8 +535,9 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const widest = cues.reduce((m, c) => Math.max(m, ...c.lines.map((l) => l.length)), 0);
   const trackName = targetLanguage;
 
-  const seg = (on: boolean) =>
-    `flex-1 px-2.5 py-1.5 rounded-[7px] text-[12.5px] font-medium whitespace-nowrap transition-colors cursor-default disabled:opacity-40 disabled:cursor-not-allowed ${
+  /** `wrap`: a long label may take two lines, for a row of choices in the narrow settings column. */
+  const seg = (on: boolean, wrap = false) =>
+    `flex-1 px-2.5 py-1.5 rounded-[7px] text-[12.5px] font-medium ${wrap ? 'leading-tight' : 'whitespace-nowrap'} transition-colors cursor-default disabled:opacity-40 disabled:cursor-not-allowed ${
       on ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
     }`;
   const segWrap = 'flex p-[3px] gap-0.5 rounded-[10px] bg-slate-950/60 border border-slate-700';
@@ -485,7 +557,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="srt-title"
-        className="w-full max-w-[62.5rem] min-h-full sm:min-h-0 sm:my-auto sm:max-h-[calc(100vh-3rem)] md:h-[calc(100vh-3rem)] flex flex-col sm:rounded-[18px] bg-slate-900 border border-slate-700/80 shadow-2xl text-slate-100 overflow-hidden"
+        className="w-full max-w-[min(100rem,calc(100vw-3rem))] min-h-full sm:min-h-0 sm:my-auto sm:max-h-[calc(100vh-3rem)] md:h-[calc(100vh-3rem)] flex flex-col sm:rounded-[18px] bg-slate-900 border border-slate-700/80 shadow-2xl text-slate-100 overflow-hidden"
       >
         <div className="flex items-center gap-3.5 px-5 sm:px-6 py-4 border-b border-edge shrink-0">
           <div className="w-[38px] h-[38px] rounded-[10px] bg-slate-100 text-slate-950 flex items-center justify-center shrink-0" aria-hidden="true">
@@ -510,9 +582,9 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
         </div>
 
         {/* On a wide screen the window holds still: the settings and the frame stay put and only the subtitle list scrolls. */}
-        <div data-scroller className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden grid md:grid-cols-[21.25rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
+        <div data-scroller className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden grid md:grid-cols-[17.5rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[17.5rem_minmax(0,1fr)_minmax(0,1.15fr)] lg:grid-rows-[minmax(0,1fr)]">
           {/* Controls */}
-          <div className="px-5 py-4 border-b md:border-b-0 md:border-r border-edge flex flex-col gap-4 min-w-0 md:min-h-0 md:overflow-y-auto custom-scrollbar">
+          <div className="px-5 py-4 border-b md:border-b-0 md:border-r border-edge flex flex-col gap-4 min-w-0 md:min-h-0 md:overflow-y-auto custom-scrollbar md:row-span-2 lg:row-span-1">
             <div className="flex flex-col gap-1.5">
               <span className="text-xs text-slate-400">Start from</span>
               <div className="flex flex-wrap gap-1.5">
@@ -539,7 +611,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                 <span className="text-xs text-slate-400">Lines per subtitle</span>
                 <div className={segWrap} role="group" aria-label="Lines per subtitle">
                   {[1, 2, 3].map((n) => (
-                    <button key={n} type="button" aria-pressed={options.maxLinesPerCue === n} onClick={() => setOpt({ maxLinesPerCue: n })} className={seg(options.maxLinesPerCue === n)}>
+                    <button key={n} type="button" aria-pressed={options.maxLinesPerCue === n} onClick={() => handleUpdateOptions(withLineCount(options, n))} title={`Up to ${n} ${n === 1 ? 'line' : 'lines'} a subtitle`} className={seg(options.maxLinesPerCue === n)}>
                       {n}
                     </button>
                   ))}
@@ -585,13 +657,13 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
               {
                 id: 'srt-duration',
                 label: 'Longest time on screen',
-                hint: 'A subtitle that would stay longer is split.',
+                hint: 'A subtitle that would stay longer is split. Moves with Lines per subtitle unless you set it.',
                 value: options.maxDurationSeconds,
                 min: 1,
-                max: 7,
+                max: 10,
                 step: 0.1,
                 show: `${options.maxDurationSeconds.toFixed(1)} s`,
-                ends: ['1 s', '7 s'],
+                ends: ['1 s', '10 s'],
                 set: (v: number) => setOpt({ maxDurationSeconds: v }),
               },
               {
@@ -635,7 +707,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
             <div className="flex flex-col gap-1.5">
               <span className="text-xs text-slate-400">Timed to</span>
               <div className={segWrap} role="group" aria-label="Timed to">
-                <button type="button" aria-pressed={syncMode === 'original'} onClick={() => setSyncMode('original')} className={seg(syncMode === 'original')}>
+                <button type="button" aria-pressed={syncMode === 'original'} onClick={() => setSyncMode('original')} className={seg(syncMode === 'original', true)}>
                   Original speech
                 </button>
                 <button
@@ -644,7 +716,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                   onClick={() => setSyncMode('synced')}
                   disabled={!hasSynced}
                   title={hasSynced ? 'Where Sync placed each line: matches the synced dub exactly' : 'Available once the dub is synced'}
-                  className={seg(syncMode === 'synced')}
+                  className={seg(syncMode === 'synced', true)}
                 >
                   Synced dub
                 </button>
@@ -654,11 +726,67 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                   onClick={() => setSyncMode('dubbed')}
                   disabled={!hasSynthAudio}
                   title={hasSynthAudio ? undefined : 'Available once there is a dub'}
-                  className={seg(syncMode === 'dubbed')}
+                  className={seg(syncMode === 'dubbed', true)}
                 >
                   The dub
                 </button>
               </div>
+            </div>
+
+            {options.maxLinesPerCue > 1 && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs text-slate-400">Line breaks</span>
+                <div className={segWrap} role="group" aria-label="Line breaks">
+                  <button
+                    type="button"
+                    aria-pressed={options.fillLines !== false}
+                    onClick={() => setOpt({ fillLines: true })}
+                    title={`Each subtitle is spread over its ${options.maxLinesPerCue} lines as evenly as its words allow`}
+                    className={seg(options.fillLines !== false)}
+                  >
+                    Use all {options.maxLinesPerCue} lines
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={options.fillLines === false}
+                    onClick={() => setOpt({ fillLines: false })}
+                    title="A new line only when the one before is full"
+                    className={seg(options.fillLines === false)}
+                  >
+                    Only when full
+                  </button>
+                </div>
+                <p className="text-[11.5px] text-slate-400">Each clause starts a line of its own.</p>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs text-slate-400">Frame rate</span>
+              <Select
+                value={String(options.frameRate || 0)}
+                onChange={(v) => setOpt({ frameRate: Number(v) })}
+                ariaLabel="Frame rate"
+                options={[
+                  { value: '0', label: 'Off', description: 'Times to the millisecond' },
+                  ...SUBTITLE_FRAME_RATES.map((fps) => ({ value: String(fps), label: `${fps} fps`, description: 'Every start and end on a frame' })),
+                ]}
+              />
+              <span className="text-xs text-slate-400 mt-1.5">Gap between subtitles</span>
+              <div className={segWrap} role="group" aria-label="Gap between subtitles">
+                {[0, 2].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={(options.minGapFrames || 0) === n}
+                    onClick={() => setOpt({ minGapFrames: n })}
+                    title={n ? 'Two frames clear between subtitles that would touch, as Netflix and broadcasters ask' : 'Subtitles said one after another touch'}
+                    className={seg((options.minGapFrames || 0) === n)}
+                  >
+                    {n ? '2 frames' : 'None'}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11.5px] text-slate-400">Match the video's frame rate for DaVinci and Premiere.</p>
             </div>
 
             {[
@@ -685,21 +813,71 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
             ))}
           </div>
 
-          {/* Preview */}
-          <div className="px-5 py-4 flex flex-col gap-3 min-w-0 md:min-h-0 bg-slate-950/40">
-            <div className="flex items-center justify-between gap-2">
+          {/* The player: on the right on a wide screen, above the list on a narrower one. */}
+          <div
+            ref={frameRef}
+            className="px-5 py-4 flex flex-col gap-3 min-w-0 md:min-h-0 border-b lg:border-b-0 lg:border-l border-edge bg-[#0f1524] md:col-start-2 md:row-start-1 lg:col-start-3"
+          >
+            <div className="flex items-center justify-between gap-3 flex-wrap">
               <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">Preview</span>
-              <span className="text-[11.5px] text-slate-400">{playUrl ? 'Click a subtitle to play from it' : 'Click a subtitle to see it on the frame'}</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-400">Picture</span>
+                <div className={segWrap} role="group" aria-label="Picture shape">
+                  {PICTURE_SHAPES.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      aria-pressed={pictureShape === p.id}
+                      onClick={() => setPictureShape(p.id)}
+                      title={p.id === 'own' && !video ? 'Add the video to see its own shape; until then 16:9' : p.title}
+                      className={seg(pictureShape === p.id)}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
-            {/* The frame and its player stay in view while the subtitles below scroll. */}
-            <div ref={frameRef} className="z-10 -mx-5 -mt-4 px-5 pt-4 pb-1 flex flex-col sm:flex-row sm:items-stretch gap-3 bg-[#0f1524] shrink-0">
-              <div className="relative w-full sm:w-[13.5rem] aspect-video shrink-0 rounded-lg overflow-hidden bg-[radial-gradient(120%_90%_at_30%_20%,#3a4660_0%,#1c2333_45%,#0d1119_100%)]" aria-hidden="true">
-                <span className="absolute top-1.5 left-2 font-mono text-[9.5px] text-white/75">{following ? srtStamp(playTime) : shown ? srtStamp(shown.start) : '00:00:00,000'}</span>
-                <span className="absolute left-1/2 bottom-0 -translate-x-1/2 w-[34%] h-[78%] rounded-t-[50%] bg-gradient-to-b from-[#5b4a3c] to-[#2b2622]" />
-                <span className="absolute left-1/2 top-[8%] -translate-x-1/2 w-[15%] aspect-square rounded-full bg-[#7a5f4a]" />
+            {/* The picture keeps its shape (reel or landscape) and fills the room it has; no bars beside it. */}
+            <div className="relative h-[16rem] md:h-[18rem] lg:h-auto lg:flex-1 lg:min-h-0 grid place-items-center [container-type:size]">
+              <div
+                className="relative overflow-hidden rounded-lg bg-[radial-gradient(120%_90%_at_30%_20%,#3a4660_0%,#1c2333_45%,#0d1119_100%)]"
+                style={{ width: `min(100cqw, ${pictureAspect * 100}cqh)`, aspectRatio: String(pictureAspect) }}
+              >
+                {showVideo ? (
+                  <video
+                    key={video!.url}
+                    ref={videoRef}
+                    src={video!.url}
+                    muted
+                    playsInline
+                    preload="auto"
+                    disablePictureInPicture
+                    aria-hidden="true"
+                    className={`absolute inset-0 w-full h-full bg-black ${pictureShape === 'own' ? 'object-contain' : 'object-cover'}`}
+                    onLoadedMetadata={(e) => {
+                      const v = e.currentTarget;
+                      v.muted = true;
+                      v.currentTime = Math.min(playTime, v.duration || playTime);
+                      if (v.videoWidth && v.videoHeight) setVideoAspect(v.videoWidth / v.videoHeight);
+                    }}
+                  />
+                ) : (
+                  <span aria-hidden="true">
+                    <span className="absolute left-1/2 bottom-0 -translate-x-1/2 w-[34%] h-[78%] rounded-t-[50%] bg-gradient-to-b from-[#5b4a3c] to-[#2b2622]" />
+                    <span className="absolute left-1/2 top-[8%] -translate-x-1/2 w-[15%] aspect-square rounded-full bg-[#7a5f4a]" />
+                  </span>
+                )}
+                <span className="absolute top-1.5 left-2 font-mono text-[10px] text-white/75 [text-shadow:0_1px_2px_rgba(0,0,0,0.8)]">
+                  {following ? srtStamp(playTime) : shown ? srtStamp(shown.start) : '00:00:00,000'}
+                </span>
                 {shown && (
-                  <span className="absolute left-1/2 bottom-[7%] -translate-x-1/2 w-max max-w-[92%] text-center text-[10.5px] leading-tight text-white bg-black/60 px-1.5 py-0.5 rounded">
+                  <span
+                    className="absolute left-1/2 bottom-[7%] -translate-x-1/2 w-max max-w-[90%] text-center leading-snug text-white bg-black/60 px-[0.5em] py-[0.15em] rounded"
+                    // Sized to the picture, a little under a broadcast subtitle: a reel by its width, a landscape by its height.
+                    style={{ fontSize: `max(10px, min(calc(0.036 * min(100cqh, 100cqw / ${pictureAspect})), calc(0.05 * min(100cqw, ${pictureAspect * 100}cqh))))` }}
+                  >
                     {shown.lines.map((l, i) => (
                       <span key={i} className="block">
                         {l}
@@ -708,8 +886,12 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                   </span>
                 )}
               </div>
+            </div>
+            {syncMode === 'dubbed' && video && (
+              <p className="text-[11.5px] text-slate-500">The dub runs on its own clock, so the video isn't shown with it.</p>
+            )}
 
-              <div className="flex-1 min-w-0 flex flex-col justify-center gap-2 py-0.5">
+            <div className="flex flex-col gap-2 shrink-0">
               {playUrl ? (
                 <div className="flex items-center gap-2.5">
                   <audio
@@ -755,6 +937,13 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                 </p>
               )}
               </div>
+          </div>
+
+          {/* The subtitles: the middle column on a wide screen. */}
+          <div className="px-5 py-4 flex flex-col gap-3 min-w-0 md:min-h-0 bg-slate-950/40 md:col-start-2 md:row-start-2 lg:row-start-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">Subtitles</span>
+              <span className="text-[11.5px] text-slate-400">{edit ? 'Shift+Enter breaks a line · Enter makes a new subtitle' : onSubtitleEditChange ? 'Click to play from a subtitle · double-click to edit it' : playUrl ? 'Click a subtitle to play from it' : 'Click a subtitle to see it on the picture'}</span>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-400">
@@ -839,7 +1028,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                   ) : (
                     <button
                       type="button"
-                      onClick={startEditing}
+                      onClick={() => startEditing()}
                       disabled={autoCues.length === 0 || aligningDub}
                       title={aligningDub ? 'Available once the subtitles are timed to the dub' : "Change a subtitle's words or times by hand"}
                       className="h-7 px-2.5 flex items-center gap-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-[11.5px] text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-default"
@@ -868,6 +1057,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                 cues={edit.cues}
                 maxChars={Math.max(10, options.maxCharsPerLine || 25)}
                 maxLines={Math.max(1, options.maxLinesPerCue || 1)}
+                fillLines={options.fillLines !== false}
                 maxCps={maxCps}
                 language={targetLanguage}
                 words={subtitleWords}
@@ -879,6 +1069,8 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                 onChange={saveEdit}
                 onUndo={undoEdit}
                 onRedo={redoEdit}
+                onTyping={(index, text) => setTyping(text === null ? null : { index, text })}
+                focusRow={editFocus}
                 listRef={listRef}
               />
             ) : (
@@ -901,6 +1093,9 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                       setPreviewIndex(i);
                       if (playUrl) seekTo(c.start);
                     }}
+                    // Double-click: edit this subtitle by hand (Shift+Enter breaks its line).
+                    onDoubleClick={() => onSubtitleEditChange && !aligningDub && startEditing(i)}
+                    title={onSubtitleEditChange ? 'Double-click to edit this subtitle' : undefined}
                     className={`w-full text-left grid grid-cols-[2.25rem_minmax(0,1fr)] sm:grid-cols-[2.25rem_11.5rem_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 px-3 py-2 border-edge items-baseline cursor-default ${i === 0 ? '' : 'border-t'} ${
                       i === activeRow ? 'bg-indigo-500/15' : 'hover:bg-slate-800/40'
                     }`}
@@ -909,7 +1104,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                     <span className="font-mono text-[11px] text-slate-400 tabular-nums">
                       {srtStamp(c.start)} → {srtStamp(c.end)}
                     </span>
-                    <span className="col-span-2 sm:col-span-1 text-[14px] text-slate-100 leading-snug">
+                    <span className="col-span-2 sm:col-span-1 text-[13px] text-slate-100 leading-snug">
                       {c.lines.map((l, j) => (
                         <span key={j} className="block">
                           {l}
