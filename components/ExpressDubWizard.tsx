@@ -1504,6 +1504,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [reviewLoop, setReviewLoop] = useState(false);
   /** The end of the list toolbar: Split, Undo, History and the Timeline switch come here while the video holds play (Mock A, 2026-12-02). */
   const [reviewToolsSlot, setReviewToolsSlot] = useState<HTMLDivElement | null>(null);
+  /** Split, Undo, Redo and History, in Review's ⋯ (2026-12-07). */
+  const [reviewEditSlot, setReviewEditSlot] = useState<HTMLDivElement | null>(null);
   /** Review's video is docked beside the list: play, loop and the playing line are on it, not on the player. */
   const reviewPlayOnVideo = activeStep === 2 && !awaitingScript && Boolean(reviewVideo.video && reviewVideoDocked);
   const dockReviewVideo = (on: boolean) => {
@@ -4415,6 +4417,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             onLoopChange={setReviewLoop}
             transportElsewhere={reviewPlayOnVideo}
             toolsSlot={reviewPlayOnVideo ? reviewToolsSlot : null}
+            editSlot={reviewPlayOnVideo ? reviewEditSlot : null}
             sensitivity={analysisSensitivity}
             onSensitivityChange={onSensitivityChange}
             onDragCut={!hearingDub && !awaitingScript ? cueEditing.dragCut : undefined}
@@ -4776,7 +4779,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 <div className="ml-auto flex items-center gap-0.5 rounded-xl border border-edge p-0.5">
                   {reviewMode !== 'qa' && (
                     <>
-                      {findOpen || searchQuery ? (
+                      {/* Find opens here in the bar; its icon is in the ⋯ (2026-12-07) */}
+                      {(findOpen || searchQuery) && (
                         <div className="relative w-56 max-w-[40vw]">
                           <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                           <input
@@ -4809,8 +4813,41 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                             </button>
                           )}
                         </div>
-                      ) : (
-                        <div className="group relative">
+                      )}
+
+                      <GrammarCheckButton
+                        picked={selectedCues.size}
+                        shown={filteredSegments.length}
+                        total={segments.length}
+                        busy={Boolean(grammar?.running)}
+                        onStart={startGrammarCheck}
+                      />
+
+                      {paceView && <TagsButton on={paceView.on} open={tagsOpen} onOpen={() => setTagsOpen((open) => !open)} />}
+
+                      <span className="w-px h-4 bg-edge mx-0.5" aria-hidden="true" />
+                    </>
+                  )}
+
+                  {/* How the list looks: line details, text size, estimate, lanes, phonetic, Word */}
+                  <ReviewViewMenu
+                    detailed={reviewDetailed}
+                    onDetailed={setReviewDetailed}
+                    stacked={cuesStacked}
+                    onStacked={reviewMode === 'table' ? setCuesStacked : undefined}
+                    fontPx={reviewFontPx}
+                    fontMin={REVIEW_FONT_MIN}
+                    fontMax={REVIEW_FONT_MAX}
+                    fontDefault={REVIEW_FONT_DEFAULT}
+                    onFontPx={setReviewFontPx}
+                    estimate={<EstimateSwitch method={estimateMethod} onChange={changeEstimateMethod} />}
+                    onOpenKeyboard={onOpenPhoneticKeyboard ? () => onOpenPhoneticKeyboard() : undefined}
+                    phoneticName={phoneticName}
+                    onSaveScript={reviewMode !== 'qa' ? () => setSaveScriptOpen(true) : undefined}
+                    tools={
+                      <>
+                        {reviewMode !== 'qa' && !(findOpen || searchQuery) && (
+                          <div className="group relative">
                           <button
                             type="button"
                             onClick={() => setFindOpen(true)}
@@ -4821,7 +4858,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           </button>
                           <ToolTip title={reviewMode === 'script' ? 'Find in script' : 'Find in cues'} keys="Ctrl F" />
                         </div>
-                      )}
+                        )}
+                        {reviewMode !== 'qa' && (
+                          <>
 
                       {/* One filter, its counts in lines once the Sync fit is worked out (as the strip counts them), else in cues */}
                       <ShowLinesMenu
@@ -4897,35 +4936,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         </div>
                       )}
 
-                      <GrammarCheckButton
-                        picked={selectedCues.size}
-                        shown={filteredSegments.length}
-                        total={segments.length}
-                        busy={Boolean(grammar?.running)}
-                        onStart={startGrammarCheck}
-                      />
-
-                      {paceView && <TagsButton on={paceView.on} open={tagsOpen} onOpen={() => setTagsOpen((open) => !open)} />}
-
-                      <span className="w-px h-4 bg-edge mx-0.5" aria-hidden="true" />
-                    </>
-                  )}
-
-                  {/* How the list looks: line details, text size, estimate, lanes, phonetic, Word */}
-                  <ReviewViewMenu
-                    detailed={reviewDetailed}
-                    onDetailed={setReviewDetailed}
-                    stacked={cuesStacked}
-                    onStacked={reviewMode === 'table' ? setCuesStacked : undefined}
-                    fontPx={reviewFontPx}
-                    fontMin={REVIEW_FONT_MIN}
-                    fontMax={REVIEW_FONT_MAX}
-                    fontDefault={REVIEW_FONT_DEFAULT}
-                    onFontPx={setReviewFontPx}
-                    estimate={<EstimateSwitch method={estimateMethod} onChange={changeEstimateMethod} />}
-                    onOpenKeyboard={onOpenPhoneticKeyboard ? () => onOpenPhoneticKeyboard() : undefined}
-                    phoneticName={phoneticName}
-                    onSaveScript={reviewMode !== 'qa' ? () => setSaveScriptOpen(true) : undefined}
+                          </>
+                        )}
+                        {/* Split, Undo, Redo, History, from the player, while the video holds play */}
+                        <div ref={setReviewEditSlot} className="contents" />
+                        {/* The list's keyboard shortcuts, behind a ? */}
+                        <ReviewKeysHints playing={reviewPlayOnVideo} />
+                      </>
+                    }
+                    dot={reviewMode !== 'qa' && pacingFilter !== 'all'}
                   />
                   <SaveScriptMenu
                     open={saveScriptOpen}
@@ -4956,10 +4975,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       ) : null
                     }
                   />
-                  {/* Split, Undo, History and the Timeline switch, from the player, while the video holds play */}
+                  {/* The Timeline switch, from the player, while the video holds play */}
                   <div ref={setReviewToolsSlot} className="contents" />
-                  {/* The list's keyboard shortcuts, behind a ? */}
-                  <ReviewKeysHints playing={reviewPlayOnVideo} />
                 </div>
               </div>
 

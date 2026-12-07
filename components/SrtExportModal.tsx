@@ -210,6 +210,23 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     setPlayTime(el.currentTime);
   };
 
+  // Space plays this window's own audio, not the timeline behind it; a box being typed in keeps its space.
+  const toggleRef = useRef(togglePlay);
+  toggleRef.current = togglePlay;
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      toggleRef.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [isOpen]);
+
   // Sync state if initialOptions changes
   useEffect(() => {
     if (initialOptions) {

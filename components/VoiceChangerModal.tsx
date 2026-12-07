@@ -60,7 +60,7 @@ import { MiniWaveform } from './MediaStrip';
 import { useFavoriteVoices } from '../services/favoriteVoicesService';
 import { cloneCartesiaVoice, isCartesiaVoice } from '../services/cartesiaService';
 import type { LaneClip, LineProgress, SpeakerVoices, VoiceChangeSettings } from '../services/voiceChangeService';
-import { EditRenderChip, KEEP, LineLanes, LineRunSummary, SpeakerVoiceRows } from './VoiceChangeLines';
+import { EditRenderChip, KEEP, LineLanes, LineRunSummary, SpeakerVoiceRows, type LineRunPhase } from './VoiceChangeLines';
 import { reportError } from '../services/errorPopup';
 import { PageScrollLock } from './usePageScrollLock';
 import { ToolWindow, toolPrimaryButton } from './ToolWindow';
@@ -192,7 +192,24 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   const [lineProgress, setLineProgress] = useState<Record<string, LineProgress>>({});
   const [linesRunning, setLinesRunning] = useState(false);
+  /** The lines the running run changes, to tell when they are all back and the dub is taking them in. */
+  const [runKeys, setRunKeys] = useState<string[]>([]);
+  /** After a run that changed lines: the dub being rendered with them, then done (it plays the new voice). */
+  const [afterRun, setAfterRun] = useState<'saved' | 'rendering' | 'done' | null>(null);
   const lineRunRef = useRef<AbortController | null>(null);
+  // The dub renders with the changed lines once they are in: follow it to done.
+  useEffect(() => {
+    if (!afterRun || afterRun === 'done') return;
+    if (editRender === 'error') return setAfterRun(null);
+    if (editRender !== 'ready') {
+      if (afterRun === 'saved') setAfterRun('rendering');
+      return;
+    }
+    if (afterRun === 'rendering') return setAfterRun('done');
+    // Rendered before it was ever seen rendering.
+    const t = setTimeout(() => setAfterRun((now) => (now === 'saved' ? 'done' : now)), 1500);
+    return () => clearTimeout(t);
+  }, [afterRun, editRender]);
   // A run stops when the voice changer closes.
   useEffect(() => {
     if (!isOpen) lineRunRef.current?.abort();
@@ -353,7 +370,10 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
   );
   // Opened again, the lines start from what they are in the dub now: one retaken since is changed again.
   useEffect(() => {
-    if (isOpen && !linesRunning) setLineProgress({});
+    if (isOpen && !linesRunning) {
+      setLineProgress({});
+      setAfterRun(null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
   const chosenKey = JSON.stringify(chosenVoices);
@@ -364,6 +384,7 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
     lastChosenKey.current = chosenKey;
     if (!linesRunning) {
       setLineProgress({});
+      setAfterRun(null);
     }
   }, [chosenKey, linesRunning]);
 
@@ -438,6 +459,7 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
     if (!url) return;
 
     if (audioPlayerRef.current) {
+      audioPlayerRef.current.ontimeupdate = null;
       audioPlayerRef.current.src = url;
       audioPlayerRef.current.play();
       setPlayingTrack(track);
@@ -642,12 +664,14 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
     const controller = new AbortController();
     lineRunRef.current = controller;
     const keys = linesToRun;
+    setRunKeys(keys);
+    setAfterRun(null);
     setLinesRunning(true);
     setErrorMessage(null);
     setLineProgress((prev) => ({ ...prev, ...Object.fromEntries(keys.map((key) => [key, { state: 'waiting' as const }])) }));
     const seed = stsSeed.trim() === '' ? undefined : Number(stsSeed);
     try {
-      const { error } = await onChangeLines(
+      const { changed, error } = await onChangeLines(
         chosenVoices,
         {
           modelId: stsModelId,
@@ -657,6 +681,7 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
         },
         { keys, onLine: (key, progress) => setLineProgress((prev) => ({ ...prev, [key]: progress })), signal: controller.signal }
       );
+      if (changed > 0) setAfterRun('saved');
       if (error) reportError(error, { title: 'Some lines could not be changed', safe: 'Lines that were not changed keep their old voice.' });
     } catch (err: any) {
       if (!controller.signal.aborted) reportError(err, { title: 'The lines could not be changed', safe: 'Lines that were not changed keep their old voice.' });
@@ -671,6 +696,48 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
   };
 
   const handleStopLines = () => lineRunRef.current?.abort();
+
+  /** Where the line-by-line run is, for its summary. */
+  const runPhase: LineRunPhase = linesRunning
+    ? runKeys.every((key) => !['waiting', 'changing'].includes(lineProgress[key]?.state ?? 'waiting'))
+      ? 'saving'
+      : 'lines'
+    : afterRun === 'saved' || afterRun === 'rendering'
+      ? 'rendering'
+      : afterRun === 'done'
+        ? 'done'
+        : 'idle';
+  const dubPlayable = runPhase === 'idle' || runPhase === 'done';
+
+  /** Plays the dub from `start` to `end` (a line on the lanes). */
+  const playStretch = (start: number, end: number) => {
+    const player = audioPlayerRef.current;
+    if (!player || !sourceAudioUrl) return;
+    const go = () => {
+      player.currentTime = Math.max(0, start);
+      player.ontimeupdate = () => {
+        if (player.currentTime < end) return;
+        player.pause();
+        player.ontimeupdate = null;
+        setPlayingTrack(null);
+      };
+      player.onended = () => setPlayingTrack(null);
+      void player.play();
+      setPlayingTrack('source');
+    };
+    player.pause();
+    if (player.src !== sourceAudioUrl) {
+      player.src = sourceAudioUrl;
+      player.onloadedmetadata = () => {
+        player.onloadedmetadata = null;
+        go();
+      };
+    } else go();
+  };
+  const playLine = (key: string) => {
+    const clip = lineByLine?.clips.find((c) => c.key === key);
+    if (clip) playStretch(clip.start, clip.end);
+  };
 
   const handleDownloadOutput = () => {
     if (!outputBlob) return;
@@ -799,7 +866,13 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
         }
         footer={
           <>
-            <span className="flex-1 min-w-0 text-[12px] text-slate-500">{lineMode ? "The old voice stays in each line's takes." : ''}</span>
+            <span className={`flex-1 min-w-0 text-[12px] ${linesRunning ? 'text-amber-300' : 'text-slate-500'}`}>
+              {lineMode
+                ? linesRunning
+                  ? 'Closing stops the lines not yet changed; those already changed are kept.'
+                  : "The old voice stays in each line's takes."
+                : ''}
+            </span>
             <button type="button" onClick={onClose} className={toolPrimaryButton}>
               Done
             </button>
@@ -1094,7 +1167,11 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
 
                 {lineMode ? (
                   <div className="mt-auto flex flex-wrap items-center gap-3 pt-1">
-                    {linesRunning ? (
+                    {linesRunning && runPhase === 'saving' ? (
+                      <button type="button" disabled className={`${primaryButton} bg-slate-700`}>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Saving into the dub…
+                      </button>
+                    ) : linesRunning ? (
                       <button type="button" onClick={handleStopLines} className={`${primaryButton} bg-slate-700 hover:bg-slate-600`}>
                         <Square className="w-3.5 h-3.5 fill-current" /> Stop
                       </button>
@@ -1371,13 +1448,16 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
                   duration={lineByLine.duration}
                   progress={lineProgress}
                   changing={(speaker) => Boolean(chosenVoices[speaker])}
+                  onPlay={dubPlayable && sourceAudioUrl ? (clip) => playStretch(clip.start, clip.end) : undefined}
                 />
                 {Object.keys(lineProgress).length > 0 ? (
                   <LineRunSummary
                     keys={lineByLine.clips.filter((c) => chosenVoices[c.speaker]).map((c) => c.key)}
                     clips={lineByLine.clips}
                     progress={lineProgress}
-                    running={linesRunning}
+                    phase={runPhase}
+                    onPlayLine={dubPlayable && sourceAudioUrl ? playLine : undefined}
+                    onPlayDub={sourceAudioUrl ? () => playTrack('source') : undefined}
                   />
                 ) : (
                   <p className="text-[12px] text-slate-400">

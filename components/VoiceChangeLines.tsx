@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { AlertTriangle, Check, Clock, Loader2, Minus, X as XIcon } from 'lucide-react';
+import { AlertTriangle, Check, Clock, Loader2, Minus, Play, X as XIcon } from 'lucide-react';
 import type { Voice } from '../services/elevenLabsService';
 import { getFavoriteVoices } from '../services/favoriteVoicesService';
 import { readRecentVoices } from './VoiceSelectorCard';
@@ -144,7 +144,9 @@ export const LineLanes: React.FC<{
   duration: number;
   progress: Record<string, LineProgress>;
   changing: (speaker: string) => boolean;
-}> = ({ speakers, clips, duration, progress, changing }) => {
+  /** Hear a line of the dub as it is now; none while the dub isn't ready to play it. */
+  onPlay?: (clip: LaneClip) => void;
+}> = ({ speakers, clips, duration, progress, changing, onPlay }) => {
   const lanes = [...speakers, ...(clips.some((c) => c.speaker === ORIGINAL_LANE) ? [ORIGINAL_LANE] : [])];
   const end = Math.max(duration, ...clips.map((c) => c.end), 1);
   const numbers = new Map(clips.filter((c) => c.speaker !== ORIGINAL_LANE).map((c, n) => [c.key, n + 1]));
@@ -177,8 +179,20 @@ export const LineLanes: React.FC<{
                   return (
                     <span
                       key={clip.key}
-                      title={numbers.has(clip.key) ? `Line ${numbers.get(clip.key)}` : 'Original audio'}
-                      className={`absolute top-[3px] h-[18px] rounded-[4px] px-1 flex items-center gap-0.5 text-[10px] font-medium overflow-hidden whitespace-nowrap transition-colors ${look} ${
+                      role={onPlay ? 'button' : undefined}
+                      tabIndex={onPlay ? 0 : undefined}
+                      onClick={onPlay ? () => onPlay(clip) : undefined}
+                      onKeyDown={
+                        onPlay
+                          ? (e) => {
+                              if (e.key !== 'Enter' && e.key !== ' ') return;
+                              e.preventDefault();
+                              onPlay(clip);
+                            }
+                          : undefined
+                      }
+                      title={`${numbers.has(clip.key) ? `Line ${numbers.get(clip.key)}` : 'Original audio'}${onPlay ? ' · click to hear it' : ''}`}
+                      className={`${onPlay ? 'hover:brightness-150 cursor-pointer' : ''} absolute top-[3px] h-[18px] rounded-[4px] px-1 flex items-center gap-0.5 text-[10px] font-medium overflow-hidden whitespace-nowrap transition-colors ${look} ${
                         state === 'changing' ? 'ring-1 ring-indigo-400 animate-pulse' : ''
                       }`}
                       style={{ left: `${(clip.start / end) * 100}%`, width: `max(3px, ${((clip.end - clip.start) / end) * 100}%)` }}
@@ -205,13 +219,25 @@ export const LineLanes: React.FC<{
   );
 };
 
-/** How the run went: a bar, three counts, and the lines to check. */
+/**
+ * Where a run is: changing the lines, putting them into the dub, rendering the
+ * dub with them, or done (the dub plays the new voice). Before 2026-12-07 the
+ * last two said nothing and the summary sat on "Changing line 18 of 18...".
+ */
+export type LineRunPhase = 'lines' | 'saving' | 'rendering' | 'done' | 'idle';
+
+/** How the run went: what it is doing, a bar, three counts, and the lines to check. */
 export const LineRunSummary: React.FC<{
   keys: string[];
   clips: LaneClip[];
   progress: Record<string, LineProgress>;
-  running: boolean;
-}> = ({ keys, clips, progress, running }) => {
+  phase: LineRunPhase;
+  /** Hear a line of the dub; none while the dub doesn't have the new voice yet. */
+  onPlayLine?: (key: string) => void;
+  /** Play the whole dub, once it has the new voice. */
+  onPlayDub?: () => void;
+}> = ({ keys, clips, progress, phase, onPlayLine, onPlayDub }) => {
+  const running = phase === 'lines' || phase === 'saving' || phase === 'rendering';
   const numbers = new Map(clips.filter((c) => c.speaker !== ORIGINAL_LANE).map((c, n) => [c.key, { n: n + 1, speaker: c.speaker }]));
   const states = keys.map((key) => progress[key]?.state ?? 'waiting');
   const finished = states.filter((s) => s !== 'waiting' && s !== 'changing').length;
@@ -219,14 +245,52 @@ export const LineRunSummary: React.FC<{
   const flagged = keys.filter((key) => progress[key]?.state === 'flag');
   const silent = states.filter((s) => s === 'silent').length;
   const pct = keys.length ? Math.round((finished / keys.length) * 100) : 0;
+  const changedCount = fitted + flagged.length;
+  const headline =
+    phase === 'lines'
+      ? `Changing line ${Math.min(finished + 1, keys.length)} of ${keys.length}…`
+      : phase === 'saving'
+        ? `Putting ${changedCount} changed line${changedCount === 1 ? '' : 's'} into the dub…`
+        : phase === 'rendering'
+          ? 'Rendering the dub with the new voice…'
+          : phase === 'done'
+            ? `Done: the dub plays the new voice. ${changedCount} of ${keys.length} lines changed, each where it was.`
+            : `${changedCount} of ${keys.length} lines changed, each where it was`;
+  const detail =
+    phase === 'lines'
+      ? 'Each line goes to ElevenLabs on its own, two at a time.'
+      : phase === 'saving' || phase === 'rendering'
+        ? 'Every line is changed; the dub takes them in now. Wait for this before you play it.'
+        : phase === 'done'
+          ? 'Click a line on the lanes to hear it.'
+          : '';
   return (
     <div className="flex flex-col gap-2.5" role="status" aria-live="polite">
-      <div className="flex items-center gap-2 text-[12.5px] text-slate-300">
-        {running ? <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" /> : <Check className="w-3.5 h-3.5 text-emerald-400" />}
-        {running ? `Changing line ${Math.min(finished + 1, keys.length)} of ${keys.length}…` : `${fitted + flagged.length} of ${keys.length} lines changed, each where it was`}
+      <div className={`flex items-start gap-2 text-[12.5px] ${phase === 'done' ? 'text-emerald-200' : 'text-slate-300'}`}>
+        {running ? (
+          <Loader2 className="w-3.5 h-3.5 mt-0.5 shrink-0 animate-spin text-indigo-400" />
+        ) : (
+          <Check className="w-3.5 h-3.5 mt-0.5 shrink-0 text-emerald-400" />
+        )}
+        <span className="min-w-0 flex-1">
+          {headline}
+          {detail && <span className="block text-[11.5px] text-slate-400">{detail}</span>}
+        </span>
+        {phase === 'done' && onPlayDub && (
+          <button
+            type="button"
+            onClick={onPlayDub}
+            className="h-7 px-2.5 flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-[12px] font-medium text-emerald-100 hover:bg-emerald-500/20 shrink-0 cursor-default"
+          >
+            <Play className="w-3 h-3 fill-current" /> Play dub
+          </button>
+        )}
       </div>
       <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-        <div className="h-full rounded-full bg-indigo-500 transition-[width] duration-300" style={{ width: `${pct}%` }} />
+        <div
+          className={`h-full rounded-full transition-[width] duration-300 ${phase === 'done' ? 'bg-emerald-500' : 'bg-indigo-500'} ${phase === 'saving' || phase === 'rendering' ? 'animate-pulse' : ''}`}
+          style={{ width: `${pct}%` }}
+        />
       </div>
       <div className="grid grid-cols-3 gap-2">
         {[
@@ -251,6 +315,16 @@ export const LineRunSummary: React.FC<{
               {line ? ` · ${line.speaker}` : ''}: came back {formatChange(change)} {change >= 0 ? 'longer' : 'shorter'}, fitted all the same.{' '}
               <span className="text-amber-200/80">Listen to it; the old voice is in its takes.</span>
             </span>
+            {onPlayLine && (
+              <button
+                type="button"
+                onClick={() => onPlayLine(key)}
+                aria-label={`Hear line ${line?.n ?? ''}`}
+                className="ml-auto w-6 h-6 rounded-full border border-amber-400/40 text-amber-100 hover:bg-amber-500/20 flex items-center justify-center shrink-0 cursor-default"
+              >
+                <Play className="w-2.5 h-2.5 fill-current ml-px" />
+              </button>
+            )}
           </div>
         );
       })}

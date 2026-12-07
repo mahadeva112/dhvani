@@ -309,6 +309,15 @@ export function ReviewViewMenu(props: {
   /** Cues and Script views: save the script as a Word file, in its paragraphs. */
   /** Save script…: the script's formats, in their window. */
   onSaveScript?: () => void;
+  /**
+   * The toolbar's less used icons (Find, Show, Split, Undo, History, ?), in a
+   * row at the top (2026-12-07: the bar was crowded; only Grammar, Tags and the
+   * Timeline switch stay out). The panel then stays mounted while shut, so a
+   * portal into the row keeps its place.
+   */
+  tools?: React.ReactNode;
+  /** A dot on the ⋯: something in it is on (a Show filter). */
+  dot?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useAwayClose(open, () => setOpen(false));
@@ -321,14 +330,27 @@ export function ReviewViewMenu(props: {
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="true"
         aria-expanded={open}
-        aria-label="More: view options"
+        aria-label="More: tools and view options"
         className={toolIcon(open)}
       >
         <MoreHorizontal className="w-4 h-4" />
+        {p.dot && <ToolDot />}
       </button>
-      {!open && <ToolTip align="right" title="More" detail={`${p.onSaveScript ? 'save script, ' : ''}text size${p.phoneticName ? ', phonetic typing' : ''}`} />}
-      {open && (
-        <div className={`${menuPanel} right-0 w-[21rem] max-w-[calc(100vw-2rem)] p-2`}>
+      {!open && (
+        <ToolTip
+          align="right"
+          title="More"
+          detail={`${p.tools ? 'find, show, split, undo, history, ' : ''}${p.onSaveScript ? 'save script, ' : ''}text size${p.phoneticName ? ', phonetic typing' : ''}`}
+        />
+      )}
+      {(open || p.tools) && (
+        <div className={`${menuPanel} right-0 w-[21rem] max-w-[calc(100vw-2rem)] p-2 ${open ? '' : 'hidden'}`}>
+          {p.tools && (
+            <>
+              <div className="flex flex-wrap items-center gap-0.5 px-0.5">{p.tools}</div>
+              <div className="my-1.5 border-t border-edge" />
+            </>
+          )}
           {p.onSaveScript && (
             <>
               <button

@@ -123,6 +123,8 @@ export interface ReviewWaveformPlayerProps {
    * player then shows nothing at all; on, it is the lanes and their zoom.
    */
   toolsSlot?: HTMLElement | null;
+  /** With toolsSlot: where the edit buttons go instead (Review's ⋯ menu, 2026-12-07); the Timeline switch stays in toolsSlot. */
+  editSlot?: HTMLElement | null;
 }
 
 /** What the timeline shows besides the lines, toggled from its top bar: pause ticks, every line's fit, numbers. */
@@ -311,6 +313,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   onLoopChange,
   transportElsewhere = false,
   toolsSlot = null,
+  editSlot = null,
 }) => {
   const [timelineOn, setTimelineOn] = useState(readTimelineOn);
   const toolsAway = Boolean(toolsSlot);
@@ -1219,9 +1222,19 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   return (
     <>
       {toolsSlot &&
+        editSlot &&
+        (headerStart || barEnd) &&
         createPortal(
           <>
-            {(headerStart || barEnd) && (
+            {headerStart}
+            {barEnd}
+          </>,
+          editSlot
+        )}
+      {toolsSlot &&
+        createPortal(
+          <>
+            {!editSlot && (headerStart || barEnd) && (
               <>
                 <span className="w-px h-4 bg-edge mx-0.5" aria-hidden="true" />
                 {headerStart}

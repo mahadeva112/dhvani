@@ -2462,6 +2462,9 @@ export default function App() {
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) {
         return;
       }
+      // A window over the page (Save subtitles and the rest) doesn't play the timeline hidden behind it;
+      // Video edit plays this same timeline, so Space still plays there (2026-12-07).
+      if (document.querySelector('[aria-modal="true"]:not([aria-label="Video edit"])')) return;
       if (e.code === 'Space') {
         e.preventDefault();
         togglePlay();
