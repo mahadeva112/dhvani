@@ -4863,12 +4863,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
                       {/* One filter, its counts in lines once the Sync fit is worked out (as the strip counts them), else in cues */}
                       <ShowLinesMenu
+                        row
                         value={pacingFilter}
                         onChange={(id) => setPacingFilter(id)}
                         bar={
                           !awaitingScript && linePreview ? (
                             <span className="flex w-[18px] h-1 rounded overflow-hidden">
-                        row
                               <FitBar className="w-full" parts={greyFitParts(fitBarParts(linePreview))} />
                             </span>
                           ) : undefined
