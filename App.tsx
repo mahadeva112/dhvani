@@ -287,7 +287,7 @@ import {
   type SpeakerVoices,
   type VoiceChangeSettings,
 } from './services/voiceChangeService';
-import { LiveDubEngine, liveClips } from './services/liveDubEngine';
+import { LiveDubEngine, clipsEnd, liveClips } from './services/liveDubEngine';
 import { cleanSpeakerLevels, silencedSpeakers, withSpeakerLevels, type SpeakerMonitor } from './services/speakerLevels';
 import type { SyncEditStatus } from './components/SyncEditTimeline';
 import {
@@ -1910,6 +1910,18 @@ export default function App() {
   );
   const liveDubClipsRef = useRef(liveDubClips);
   liveDubClipsRef.current = liveDubClips;
+  /** Where Edit timing's timeline ends: its last clip, a muted track's too. */
+  const liveEnd = useMemo(
+    () =>
+      Math.max(
+        clipsEnd(liveDubClips),
+        ...audioParts(activeJob?.syncEdits, activeJob?.syncAudioTracks, trackFiles).map(({ part }) => partEnd(part)),
+        0
+      ),
+    [liveDubClips, activeJob?.syncEdits, activeJob?.syncAudioTracks, trackFiles]
+  );
+  const liveEndRef = useRef(liveEnd);
+  liveEndRef.current = liveEnd;
   const liveEngineRef = useRef<LiveDubEngine | null>(null);
   const liveDubInputRef = useRef<{
     bank: NonNullable<BatchJob['syncBank']>;
@@ -2088,6 +2100,29 @@ export default function App() {
   currentTimeRef.current = currentTime;
   /** A position, on the heard clock, where playback stops by itself: the end of a solo cue. */
   const stopAtRef = useRef<number | null>(null);
+  /*
+   * Edit timing runs on past the end of the original, as a DAW's timeline
+   * does: music laid past it is reached and heard (user report, 2026-12-07).
+   * The original's element is the clock until it ends; past it, this page
+   * clock carries the playhead and the live dub on, to where the last clip
+   * ends (liveEndRef), or on and on when played from past that.
+   */
+  // `at` null: stopped there. `stopAt`: where playing stops by itself (the end of the last clip).
+  const overrunRef = useRef<{ t0: number; at: number | null; stopAt: number | null } | null>(null);
+  const overrunTime = useCallback(() => {
+    const run = overrunRef.current;
+    if (!run) return null;
+    return run.at === null ? run.t0 : run.t0 + (performance.now() - run.at) / 1000;
+  }, []);
+  const startOverrun = useCallback((t: number) => {
+    const end = liveEndRef.current;
+    overrunRef.current = { t0: t, at: performance.now(), stopAt: t < end - 0.01 ? end : null };
+  }, []);
+  /** Where the original's element ends, the furthest its clock can go. */
+  const sourceEnd = () => {
+    const d = sourceAudioRef.current?.duration;
+    return d !== undefined && isFinite(d) ? d : Infinity;
+  };
 
   const setPlaying = useCallback((playing: boolean) => {
     isPlayingRef.current = playing;
@@ -2116,14 +2151,23 @@ export default function App() {
     setPlaying(false);
     sourceAudioRef.current?.pause();
     synthAudioRef.current?.pause();
+    const past = liveDubRef.current ? overrunTime() : null;
+    if (past !== null) {
+      // Stopped past the end of the original: the playhead stays where the page clock was.
+      overrunRef.current = { t0: past, at: null, stopAt: null };
+      setCurrentTime(past);
+      return;
+    }
     const heard = heardElement();
     if (heard) setCurrentTime(heard.currentTime);
-  }, [heardElement, setPlaying]);
+  }, [heardElement, setPlaying, overrunTime]);
 
   /** Puts every element on the same position, so whichever track plays next starts where the playhead is. */
   const seekAll = useCallback((time: number) => {
     if (!isFinite(time)) return;
     const t = Math.max(0, time);
+    // Edit timing's timeline goes on past the original: the elements stop at their end, the playhead doesn't.
+    overrunRef.current = liveDubRef.current && t > sourceEnd() + 0.001 ? { t0: t, at: null, stopAt: null } : null;
     [sourceAudioRef.current, synthAudioRef.current].forEach((el) => {
       if (el) el.currentTime = t;
     });
@@ -2137,6 +2181,12 @@ export default function App() {
       seekAll(at);
       setPlaying(true);
       mixer.prepare(els);
+      if (overrunRef.current) {
+        // Past the end of the original only the live dub plays, on the page clock.
+        els.forEach((el) => el.pause());
+        startOverrun(overrunRef.current.t0);
+        return;
+      }
       els.forEach((el) => {
         el.playbackRate = playbackRateRef.current;
         el.play().catch((e) => {
@@ -2147,7 +2197,7 @@ export default function App() {
         });
       });
     },
-    [elementsFor, seekAll, setPlaying, pauseAll, mixer.prepare]
+    [elementsFor, seekAll, setPlaying, pauseAll, mixer.prepare, startOverrun]
   );
 
   const syncPlayback = useCallback(
@@ -2155,19 +2205,25 @@ export default function App() {
       if (action === 'seek') {
         if (seekTime === undefined) return;
         stopAtRef.current = null;
+        // Playing, a seek across the end of the original changes which clock runs: start again there.
+        if (isPlayingRef.current && liveDubRef.current && (overrunRef.current || seekTime > sourceEnd() + 0.001)) {
+          startPlayback(playModeRef.current, seekTime);
+          return;
+        }
         seekAll(seekTime);
         return;
       }
       if (action === 'play') {
         // Resume from where the audio actually is: React's currentTime trails it by up to a quarter-second.
         const heard = heardElement();
-        const at = seekTime ?? (heard ? heard.currentTime : currentTimeRef.current);
+        const past = liveDubRef.current ? overrunTime() : null;
+        const at = seekTime ?? past ?? (heard ? heard.currentTime : currentTimeRef.current);
         startPlayback(playModeRef.current, at);
       } else {
         pauseAll();
       }
     },
-    [heardElement, seekAll, startPlayback, pauseAll]
+    [heardElement, seekAll, startPlayback, pauseAll, overrunTime]
   );
 
   const togglePlay = useCallback(() => {
@@ -2195,7 +2251,8 @@ export default function App() {
     (mode: AudioTrackMode, options: TrackSwitchOptions = {}) => {
       const next: AudioTrackMode = currentSynthUrlRef.current ? mode : 'source';
       const heard = heardElement();
-      const at = options.seek ?? (heard ? heard.currentTime : currentTimeRef.current);
+      const past = liveDubRef.current ? overrunTime() : null;
+      const at = options.seek ?? past ?? (heard ? heard.currentTime : currentTimeRef.current);
       const play = options.play ?? isPlayingRef.current;
       stopAtRef.current = null;
       if (next === playModeRef.current) {
@@ -2219,7 +2276,7 @@ export default function App() {
         seekAll(at);
       }
     },
-    [heardElement, startPlayback, setPlaying, seekAll, pauseAll]
+    [heardElement, startPlayback, setPlaying, seekAll, pauseAll, overrunTime]
   );
 
   /*
@@ -2232,6 +2289,12 @@ export default function App() {
    */
   const liveClockRef = useRef<{ el: HTMLMediaElement; media: number; at: number; rate: number } | null>(null);
   const getLiveTime = useCallback(() => {
+    // Past the end of the original the page clock is the time already.
+    const past = liveDubRef.current ? overrunTime() : null;
+    if (past !== null) {
+      liveClockRef.current = null;
+      return past;
+    }
     const el = heardElement();
     if (!el) return null;
     const raw = el.currentTime;
@@ -2261,7 +2324,7 @@ export default function App() {
     const smooth = Math.max(clock.media, predicted + drift * 0.1);
     liveClockRef.current = { el, media: smooth, at: now, rate };
     return smooth;
-  }, [heardElement]);
+  }, [heardElement, overrunTime]);
 
   /*
    * Playing state follows the elements, not just our own calls: a pause from
@@ -2278,7 +2341,8 @@ export default function App() {
       const el = e.currentTarget as HTMLAudioElement;
       // A transition: the re-render this sets off (the whole page, on a long script) yields to the
       // animation frames that move the playheads, instead of blocking them four times a second.
-      if (el === heardElement()) {
+      // Past the end of the original the element sits at its end; the page clock has the time.
+      if (el === heardElement() && !(liveDubRef.current && overrunRef.current)) {
         const t = el.currentTime;
         startTransition(() => setCurrentTime(t));
       }
@@ -2286,12 +2350,19 @@ export default function App() {
     const onPause = (e: Event) => {
       const el = e.currentTarget as HTMLAudioElement;
       // Our own pauses clear isPlayingRef first; a pause followed by a play in the same task has el.paused false again.
-      if (!isPlayingRef.current || !el.paused || el.ended || !inMode(el)) return;
+      if (!isPlayingRef.current || !el.paused || el.ended || !inMode(el) || overrunRef.current) return;
       pauseAll();
     };
     const onEnded = (e: Event) => {
       const el = e.currentTarget as HTMLAudioElement;
-      if (!isPlayingRef.current || !inMode(el)) return;
+      if (!isPlayingRef.current || !inMode(el) || overrunRef.current) return;
+      // Edit timing with clips past the end of the original: the timeline plays on to the last of them.
+      if (liveDubRef.current && el === sourceAudioRef.current && liveEndRef.current > el.currentTime + 0.05) {
+        // From where the live dub is heard, so the music past the end carries on without a skip.
+        const heardAt = liveEngineRef.current?.now();
+        startOverrun(heardAt !== null && heardAt !== undefined && Math.abs(heardAt - el.currentTime) < 0.25 ? heardAt : el.currentTime);
+        return;
+      }
       // In 'both' the longer track plays on; playback is over when every track has stopped.
       if (elementsFor(playModeRef.current).every((x) => x.paused)) {
         stopAtRef.current = null;
@@ -2323,7 +2394,7 @@ export default function App() {
       });
     };
     // The URLs too: each <audio> is keyed by its URL, so a new file is a new element.
-  }, [sourceAudioUrl, synthAudioUrl, elementsFor, heardElement, pauseAll, setPlaying, startPlayback]);
+  }, [sourceAudioUrl, synthAudioUrl, elementsFor, heardElement, pauseAll, setPlaying, startPlayback, startOverrun]);
 
   /*
    * A new file under a track (a new dub, a sync result, another job) is a
@@ -2361,7 +2432,24 @@ export default function App() {
     if (!isPlaying) return;
     let frame = 0;
     let lastLock = 0;
+    let lastShown = 0;
     const tick = (now: number) => {
+      const run = liveDubRef.current ? overrunRef.current : null;
+      if (run && run.at !== null) {
+        // Past the end of the original: the page clock moves the playhead, and stops at the last clip.
+        const t = overrunTime() as number;
+        if (run.stopAt !== null && t >= run.stopAt) {
+          overrunRef.current = { t0: run.stopAt, at: null, stopAt: null };
+          pauseAll();
+          return;
+        }
+        if (now - lastShown > 250) {
+          lastShown = now;
+          startTransition(() => setCurrentTime(t));
+        }
+        frame = requestAnimationFrame(tick);
+        return;
+      }
       const heard = heardElement();
       if (stopAtRef.current !== null && heard && heard.currentTime >= stopAtRef.current) {
         pauseAll();
@@ -2393,7 +2481,7 @@ export default function App() {
       cancelAnimationFrame(frame);
       if (synthAudioRef.current) synthAudioRef.current.playbackRate = playbackRateRef.current;
     };
-  }, [isPlaying, heardElement, pauseAll]);
+  }, [isPlaying, heardElement, pauseAll, overrunTime]);
 
   /*
    * The live dub: turned on or off while playing, playback carries on from
@@ -2406,18 +2494,29 @@ export default function App() {
     mixer.setLive(liveDub, () => playModeRef.current === 'synth' || soloingRef.current);
     if (lastLiveRef.current === liveDub) return;
     lastLiveRef.current = liveDub;
+    const past = overrunTime();
+    // Edit timing closed: the playhead comes back within the original, where the other players can go.
+    if (!liveDub && past !== null) {
+      overrunRef.current = null;
+      if (!isPlayingRef.current) {
+        seekAll(past);
+        return;
+      }
+    }
     if (!isPlayingRef.current) return;
-    const at = sourceAudioRef.current?.currentTime ?? currentTimeRef.current;
+    const at = past ?? sourceAudioRef.current?.currentTime ?? currentTimeRef.current;
     pauseAll();
     startPlayback(playModeRef.current, at);
-  }, [liveDub, soloing, mixer.setLive, pauseAll, startPlayback]);
+  }, [liveDub, soloing, mixer.setLive, pauseAll, startPlayback, overrunTime, seekAll]);
 
   useEffect(() => {
     if (!(liveDub || liveInsertAudio) || !editTimingAudio) return;
     let engine: LiveDubEngine | null = null;
     const tick = () => {
       const el = heardElement();
-      const on = isPlayingRef.current && playModeRef.current !== 'source' && el && !el.paused && !el.seeking && el.readyState >= 3;
+      // Past the end of the original the live dub runs on the page clock.
+      const past = liveDubRef.current && overrunRef.current?.at != null ? overrunTime() : null;
+      const on = isPlayingRef.current && playModeRef.current !== 'source' && (past !== null || (el && !el.paused && !el.seeking && el.readyState >= 3));
       if (!on || !el) {
         engine?.stop();
         return;
@@ -2431,7 +2530,8 @@ export default function App() {
         engine.setClips(liveDubClipsRef.current);
         liveEngineRef.current = engine;
       }
-      engine.follow(el.currentTime, el.playbackRate);
+      if (past !== null) engine.follow(past, 1);
+      else engine.follow(el.currentTime, el.playbackRate);
     };
     tick();
     const timer = window.setInterval(tick, 40);
@@ -2440,7 +2540,7 @@ export default function App() {
       engine?.dispose();
       liveEngineRef.current = null;
     };
-  }, [liveDub, liveInsertAudio, editTimingAudio, heardElement, mixer.liveOutput]);
+  }, [liveDub, liveInsertAudio, editTimingAudio, heardElement, mixer.liveOutput, overrunTime]);
 
   useEffect(() => {
     liveEngineRef.current?.setClips(liveDubClips);

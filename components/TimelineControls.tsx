@@ -75,6 +75,8 @@ export type TimelineZoom = ReturnType<typeof useTimelineZoom>;
  * A plain up/down wheel over the lanes moves a zoomed window through time
  * instead of scrolling the page, as in a timeline editor; `wheelScrollsTime: false` leaves it to the page.
  * `endGutter` reserves a fraction of the visible window after the content at the far right.
+ * `runway` is time after the content that a zoomed-in window can scroll on into, as
+ * DaVinci Resolve's timeline goes on past its last clip; `extent` is where it ends.
  *
  * With `glide`, following playback moves the timeline smoothly under a
  * playhead that stops at GLIDE_ANCHOR, as a DAW does, instead of paging.
@@ -82,10 +84,11 @@ export type TimelineZoom = ReturnType<typeof useTimelineZoom>;
  * given the `strip` ref, and only those are moved, on the GPU, each frame;
  * the timeline is drawn again only once it has moved that far.
  */
-export const useTimelineZoom = (total: number, currentTime: number, { wheelScrollsTime = true, glide = false, endGutter = 0 } = {}) => {
+export const useTimelineZoom = (total: number, currentTime: number, { wheelScrollsTime = true, glide = false, endGutter = 0, runway = 0 } = {}) => {
   const contentShare = 1 - endGutter;
   const fullSpan = Math.max(MIN_FULL_SECONDS, total / contentShare);
-  const lastStart = (span: number) => span >= fullSpan ? 0 : Math.max(0, total - span * contentShare);
+  const extent = Math.max(fullSpan, total + runway);
+  const lastStart = (span: number) => span >= fullSpan ? 0 : Math.max(0, total - span * contentShare, runway > 0 ? extent - span : 0);
   // Seconds on screen; null is the whole timeline.
   const [zoomSpan, setZoomSpan] = useState<number | null>(null);
   const windowSeconds = zoomSpan === null ? fullSpan : Math.min(zoomSpan, fullSpan);
@@ -233,6 +236,8 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
     windowStart,
     windowSeconds,
     scrollEnd: maxStart + windowSeconds,
+    /** Where the timeline ends, past the content by `runway`: the playhead can go anywhere up to it. */
+    extent,
     ahead,
     viewStart,
     strip,

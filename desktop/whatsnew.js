@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.88',
+    changes: [
+      'The timeline goes on past the end, as in DaVinci Resolve: music or audio laid past the original can be reached, and the playhead plays on to the end of the last clip.',
+      'Edit timing and Video edit scroll on past the last clip, and a click there puts the playhead there.',
+    ],
+  },
+  {
     version: '1.5.87',
     changes: [
       'Subtitles: pick 2 or 3 lines and they really show on 2 or 3 lines, each part of a sentence on its own line. Keep punctuation and Hide speaker names now start off.',

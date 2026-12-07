@@ -63,6 +63,8 @@ const MAX_DRIFT = 0.05;
 const START_LEAD = 0.02;
 
 const clipLength = (clip: LiveClip) => (clip.bankTo - clip.bankFrom) / clip.rate;
+/** Where the last of `clips` ends, on the timeline. */
+export const clipsEnd = (clips: LiveClip[]) => clips.reduce((end, clip) => Math.max(end, clip.start + clipLength(clip)), 0);
 
 /** The parts that play, as the server would render them (renderPayload, renderEdits). */
 export const liveClips = (

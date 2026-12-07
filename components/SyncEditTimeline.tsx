@@ -280,6 +280,13 @@ const extraHeightKey = (laneKey: string) => `x:${laneKey}`;
 
 const TIMELINE_VIEW_KEY = 'dhvani.videoEdit.timelineView';
 const VIDEO_END_GUTTER = 0.08;
+/** Edit timing, on the whole track: a little room after the last clip, so its end is in sight. */
+const TIMING_END_GUTTER = 0.04;
+/**
+ * How far past its last clip the timeline goes, as DaVinci Resolve's does:
+ * a quarter of its length, at least a minute and at most ten (user, 2026-12-07).
+ */
+const timelineRunway = (end: number) => clamp(end * 0.25, 60, 600);
 
 function readTimelineView(): Record<string, unknown> {
   try {
@@ -2015,7 +2022,7 @@ export const SyncEditTimeline: React.FC<{
     if (!draft) settledMediaEnd.current = mediaEnd;
   }, [draft, mediaEnd]);
   const viewEnd = compactVideo && draft ? settledMediaEnd.current : mediaEnd;
-  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: true, endGutter: compactVideo ? VIDEO_END_GUTTER : 0 });
+  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd) });
   const splitBoxRef = useRef<HTMLDivElement>(null);
   const videoPaneRef = useRef<HTMLDivElement>(null);
   const { windowStart, windowSeconds, scrollEnd, ahead } = zoom;
@@ -2982,7 +2989,7 @@ export const SyncEditTimeline: React.FC<{
         // A click on empty lane: the playhead goes there, and nothing stays picked unless Ctrl was held.
         if (m.keep.length === 0) setSelectedIds([]);
         zoom.setFollow(true);
-        onSeek(clamp(m.t0, 0, total));
+        onSeek(clamp(m.t0, 0, zoom.extent));
       }
       return;
     }
@@ -3936,7 +3943,8 @@ export const SyncEditTimeline: React.FC<{
   useEffect(() => {
     if (selectedIds.length > 0) lastPicked.current = 'parts';
   }, [selectedIds]);
-  const originalDrag = useRef<{ kind: 'pick' | 'carry'; t0: number; grab: number; moved: boolean } | null>(null);
+  // `at`: where the press was, for a click to seek to, past the end of the original too.
+  const originalDrag = useRef<{ kind: 'pick' | 'carry'; t0: number; at: number; grab: number; moved: boolean } | null>(null);
   /** Where a carried stretch would land, while it is over the dub lane. */
   const [carry, setCarry] = useState<{ start: number; length: number; home: boolean } | null>(null);
 
@@ -4061,7 +4069,7 @@ export const SyncEditTimeline: React.FC<{
     rootRef.current?.focus({ preventScroll: true });
     const t = clamp(timeAt(e.clientX), 0, sourceSeconds);
     const onPick = pick && t >= pick.from && t <= pick.to;
-    originalDrag.current = { kind: onPick ? 'carry' : 'pick', t0: t, grab: onPick && pick ? t - pick.from : 0, moved: false };
+    originalDrag.current = { kind: onPick ? 'carry' : 'pick', t0: t, at: timeAt(e.clientX), grab: onPick && pick ? t - pick.from : 0, moved: false };
     capture(e);
   };
   const onOriginalPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -4107,7 +4115,7 @@ export const SyncEditTimeline: React.FC<{
       // A click seeks, and lets go of a stretch picked elsewhere.
       if (d.kind === 'pick') setPick(null);
       zoom.setFollow(true);
-      onSeek(clamp(d.t0, 0, total));
+      onSeek(clamp(d.at, 0, zoom.extent));
       return;
     }
     if (d.kind !== 'carry' || !pick || !overDub(e.clientY)) return;
@@ -4144,7 +4152,7 @@ export const SyncEditTimeline: React.FC<{
       onSeek(time);
     };
     if (e.key === 'Home') jumpTo(0);
-    else if (e.key === 'End') jumpTo(total);
+    else if (e.key === 'End') jumpTo(mediaEnd);
     else if (e.shiftKey && e.key.toLowerCase() === 'z') zoom.toggleFit();
     else return;
     e.preventDefault();
@@ -5454,10 +5462,10 @@ export const SyncEditTimeline: React.FC<{
         const ruler = (
           <div
             className={`${compactVideo ? 'sticky top-0 z-30 h-8 bg-slate-950' : 'relative z-20 h-6 bg-slate-950/40'} px-0 border-b border-edge`}
-            onContextMenu={onMarkersChange ? (e) => (e.preventDefault(), addMarker(clamp(timeAt(e.clientX), 0, total))) : undefined}
+            onContextMenu={onMarkersChange ? (e) => (e.preventDefault(), addMarker(clamp(timeAt(e.clientX), 0, zoom.extent))) : undefined}
             title={onMarkersChange ? 'Click to move the playhead · right-click to put a marker here' : undefined}
           >
-            <TimelineRuler zoom={zoom} marks timecode={compactVideo} onSeek={(t) => onSeek(clamp(t, 0, total))} />
+            <TimelineRuler zoom={zoom} marks timecode={compactVideo} onSeek={(t) => onSeek(clamp(t, 0, zoom.extent))} />
             {onMarkersChange && (
               <div ref={zoom.strip} className="absolute inset-0 pointer-events-none">
                 <MarkerFlags
@@ -5466,7 +5474,7 @@ export const SyncEditTimeline: React.FC<{
                   windowStart={windowStart}
                   windowSeconds={windowSeconds}
                   ahead={ahead}
-                  total={total}
+                  total={zoom.extent}
                   editingId={editingMarker}
                   onEditingChange={setEditingMarker}
                   onSeek={onSeek}
@@ -5725,10 +5733,10 @@ export const SyncEditTimeline: React.FC<{
         {!compactVideo && <div className="h-5 px-2 flex items-center border-t border-r border-edge text-[10.5px] text-slate-500">Whole dub</div>}
         {!compactVideo && <div className="h-5 px-1 flex flex-col justify-center border-t border-edge bg-slate-950/50">
           <Overview
-            total={total}
+            total={zoom.extent}
             chunks={chunks}
             statusOf={statusColor}
-            windowStart={zoom.viewStart()}
+            windowStart={windowStart}
             windowSeconds={windowSeconds}
             currentTime={currentTime}
             onScroll={(start) => zoom.scrollTo(start)}
