@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.91',
+    changes: [
+      "ElevenLabs' translation is now off by default. Turn it on in API settings → Translate when you want it.",
+    ],
+  },
+  {
     version: '1.5.90',
     changes: [
       'Export subtitles shows every subtitle in full: a long line wraps onto the next row instead of being cut off, and the text is a little smaller.',

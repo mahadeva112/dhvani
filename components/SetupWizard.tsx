@@ -54,6 +54,7 @@ import { maskKey, PROBE_WORDS, type ProbeStatus } from '../services/providerDete
 import { synthesizeSamplePreview } from '../services/elevenLabsService';
 import { PageScrollLock } from './usePageScrollLock';
 import { ToolWindow, toolPrimaryButton, toolTextButton } from './ToolWindow';
+import { setElevenTranslationEnabled, useElevenTranslationEnabled } from '../services/elevenTranslationPref';
 
 interface SetupWizardProps {
   /** Where each credential currently comes from. */
@@ -141,6 +142,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   elevenLabsQuota = null,
 }) => {
   const isSettings = variant === 'settings';
+  const elevenTranslationOn = useElevenTranslationEnabled();
   // ElevenLabs is the default; Cartesia takes over the dub only when chosen here or in the voice picker.
   const [engine, setEngine] = useState<'elevenlabs' | 'cartesia'>(initialEngine ?? voiceEngine);
   const engineChanged = engine !== voiceEngine;
@@ -1131,6 +1133,24 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
         onChange={setServerValue}
         onReset={() => resetServerGroup(speedServerFields.map((field) => field.key))}
       />
+      <div className="flex items-start gap-3 rounded-xl border border-edge bg-slate-950/40 px-3.5 py-3">
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-medium text-slate-100">ElevenLabs' translation</span>
+          <span className="block text-[11.5px] text-slate-500 leading-relaxed">
+            Offer ElevenLabs Dubbing as a second way to translate. It makes a whole dub and charges ElevenLabs credits for it.
+          </span>
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={elevenTranslationOn}
+          aria-label="ElevenLabs' translation"
+          onClick={() => setElevenTranslationEnabled(!elevenTranslationOn)}
+          className={`relative mt-0.5 w-[34px] h-5 rounded-full shrink-0 transition-colors cursor-default ${elevenTranslationOn ? 'bg-indigo-500' : 'bg-slate-700'}`}
+        >
+          <span className={`absolute top-[3px] w-3.5 h-3.5 rounded-full bg-white transition-all ${elevenTranslationOn ? 'left-[17px]' : 'left-[3px]'}`} />
+        </button>
+      </div>
     </>
   );
 

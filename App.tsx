@@ -83,6 +83,7 @@ import {
 } from './services/elevenLabsService';
 import { useElevenTranslation, elevenEstimate, elevenRateMeasured, sourceSecondsOf } from './components/useElevenTranslation';
 import { ElevenTranslationCard } from './components/ElevenTranslationCard';
+import { useElevenTranslationEnabled } from './services/elevenTranslationPref';
 import { ElevenCompareWindow } from './components/ElevenCompareWindow';
 import type { ElevenPlacement } from './services/elevenTranslation';
 import { buildSpeechScript } from './services/speechScript';
@@ -1630,6 +1631,7 @@ export default function App() {
   /** A Compare whose two translations are both wanted on screen once they are ready. */
   const [compareWanted, setCompareWanted] = useState<string | null>(null);
   const [compareOpen, setCompareOpen] = useState(false);
+  const elevenTranslationOn = useElevenTranslationEnabled();
   const eleven = useElevenTranslation({
     jobs: queue,
     updateJob,
@@ -6383,11 +6385,12 @@ export default function App() {
           onRetranslateSegments={handleRetranslateWithPrompt}
           onRetranscribeAudio={handleRetranscribeAudio}
           onTranslateTranscript={handleTranslateTranscript}
-          elevenEstimate={activeJob?.file ? elevenEstimate(activeJob) : null}
+          elevenEstimate={elevenTranslationOn && activeJob?.file ? elevenEstimate(activeJob) : null}
           onElevenTranslate={() => activeJob && void eleven.start({ ...activeJob, language: activeJob.language || selectedLanguage }, 'apply')}
           onCancelEleven={() => activeJob && eleven.cancel(activeJob.id)}
           elevenTranslationCard={
-            activeJob && (activeJob.detectedLanguage || activeJob.sourceLanguage || '').toLowerCase() !== (activeJob.language || '').toLowerCase() ? (
+            // Off in API settings → the card stays hidden, unless a run on this job already started.
+            activeJob && (elevenTranslationOn || activeJob.elevenTranslation) && (activeJob.detectedLanguage || activeJob.sourceLanguage || '').toLowerCase() !== (activeJob.language || '').toLowerCase() ? (
               <ElevenTranslationCard
                 run={activeJob.elevenTranslation ?? null}
                 targetLanguage={activeJob.language || selectedLanguage}
