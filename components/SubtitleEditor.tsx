@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownToLine, CircleHelp, Scissors, Trash2, WrapText } from 'lucide-react';
 import { PhoneticSpellings } from './review/PhoneticTextarea';
 import { usePhoneticSwitch, usePhoneticTyping } from './review/usePhoneticTyping';
@@ -169,6 +169,27 @@ function SubtitleCard({
   const lines = text.split('\n');
   const n = String(index + 1).padStart(2, '0');
 
+  // The box grows with its text, wrapped lines included, so every word stays in view.
+  const fit = useCallback(() => {
+    const el = ta.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(el.scrollHeight, LINE_PX + 8)}px`;
+  }, []);
+  useLayoutEffect(fit, [text, fit]);
+  useEffect(() => {
+    const el = ta.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fit();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [fit]);
+
   useEffect(() => {
     if (!focusNow || !ta.current) return;
     ta.current.focus();
@@ -258,10 +279,8 @@ function SubtitleCard({
         ref={ta}
         aria-label={`Subtitle ${n} text`}
         spellCheck={false}
-        wrap="off"
         rows={lines.length}
         value={text}
-        style={{ height: lines.length * LINE_PX + 8 }}
         onChange={(e) => setDraft(e.target.value)}
         onFocus={() => onPick(false)}
         onSelect={() => (caretSet.current = true)}
@@ -326,7 +345,7 @@ function SubtitleCard({
             setDraft(null);
           }
         }}
-        className="w-full min-w-0 resize-none px-2 py-[3px] rounded-md bg-transparent border border-transparent hover:border-slate-700 text-[15px] leading-6 text-slate-100 whitespace-pre overflow-x-auto overflow-y-hidden [scrollbar-width:none] focus:outline-none focus:bg-slate-950 focus:border-indigo-500"
+        className="w-full min-w-0 resize-none px-2 py-[3px] rounded-md bg-transparent border border-transparent hover:border-slate-700 text-[13px] leading-6 text-slate-100 whitespace-pre-wrap break-words overflow-hidden focus:outline-none focus:bg-slate-950 focus:border-indigo-500"
       />
       {compact ? null : (
         <>

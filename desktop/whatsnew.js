@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.90',
+    changes: [
+      'Export subtitles shows every subtitle in full: a long line wraps onto the next row instead of being cut off, and the text is a little smaller.',
+    ],
+  },
+  {
     version: '1.5.89',
     changes: [
       'Video edit and Edit timing scroll much more smoothly: the mouse wheel slides the timeline as DaVinci Resolve does, and Ctrl + wheel zooms once per frame.',
