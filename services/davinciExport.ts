@@ -1,6 +1,6 @@
 import { apiGet, apiJson, apiPutBlob } from './apiClient.ts';
 import type { SyncReport, SyncUnitReport } from './syncService';
-import type { AudioTrack, SyncEdits } from './syncEditModel.ts';
+import { AUDIO_CLIP_PREFIX, ORIGINAL_SPEAKER, isOriginalClip, type AudioFileRecord, type AudioTrack, type SyncEdits } from './syncEditModel.ts';
 import { clipBefore, clipCrop, cleanKeys, hasKeys, keyBase, shiftKeys, transitionKind, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, videoInsertEnd, type ClipCrop, type ClipKeys, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
 import { videoInsertClipKey } from './videoInsertAudio.ts';
 
@@ -77,6 +77,7 @@ export const davinciTracks = ({
   fileStem,
   perSpeaker,
   colorOf = () => undefined,
+  edits = null,
 }: {
   report: Pick<SyncReport, 'units'>;
   dub: Blob;
@@ -84,12 +85,15 @@ export const davinciTracks = ({
   fileStem: string;
   perSpeaker: boolean;
   colorOf?: (speaker: string) => string | undefined;
+  /** Edit timing's edits: the clips of the original put on the dub become clips of their own. */
+  edits?: SyncEdits | null;
 }): { tracks: DavinciTrack[]; perSpeakerPossible: boolean } => {
   const placed = report.units.filter((u) => u.placedStart !== null && u.placedEnd !== null);
   const toLine = (u: SyncUnitReport): DavinciLine => {
     const note = lineNote(u);
     return { start: u.placedStart as number, end: u.placedEnd as number, name: clipName(u), ...(note ? { note } : {}) };
   };
+  const originals = originalClipLines(edits);
   const bySpeaker = new Map((stems || []).map((s) => [s.speaker, s]));
   const perSpeakerPossible = bySpeaker.size > 1 && placed.length > 0 && placed.every((u) => u.speaker && bySpeaker.has(u.speaker));
   if (perSpeaker && perSpeakerPossible) {
@@ -99,13 +103,23 @@ export const davinciTracks = ({
         fileName: `${fileStem} - ${part(stem.speaker)}.${extensionOf(stem.blob)}`,
         blob: stem.blob,
         color: colorOf(stem.speaker),
-        lines: placed.filter((u) => u.speaker === stem.speaker).map(toLine),
+        // The original's own stem holds the clips of it put on the dub: no line is its, but it plays.
+        lines: stem.speaker === ORIGINAL_SPEAKER ? originals : placed.filter((u) => u.speaker === stem.speaker).map(toLine),
       }))
       .filter((t) => t.lines.length > 0);
     return { tracks, perSpeakerPossible };
   }
-  return { tracks: [{ name: 'Dub', fileName: `${fileStem} - dub.${extensionOf(dub)}`, blob: dub, lines: placed.map(toLine) }], perSpeakerPossible };
+  return { tracks: [{ name: 'Dub', fileName: `${fileStem} - dub.${extensionOf(dub)}`, blob: dub, lines: [...placed.map(toLine), ...originals] }], perSpeakerPossible };
 };
+
+/** Where the clips of the original put on the dub play, each a clip of its own named for what it is. */
+export const originalClipLines = (edits: SyncEdits | null | undefined): DavinciLine[] =>
+  Object.entries(edits ?? {})
+    .filter(([key]) => isOriginalClip(key))
+    .flatMap(([, edit]) => edit.parts)
+    .filter((p) => !p.muted && p.to > p.from)
+    .map((p) => ({ start: p.start, end: p.start + (p.to - p.from) / (p.rate || 1), name: 'Original audio' }))
+    .sort((a, b) => a.start - b.start);
 
 /** What the window remembers between exports: the Resolve timeline's settings and the user's picks. */
 export interface DavinciPrefs {
@@ -124,6 +138,8 @@ export interface DavinciPrefs {
   guide: boolean;
   /** Video edit's clips on V2 and up, with their sound. */
   inserts: boolean;
+  /** The audio tracks added in Edit timing (music, room tone…), every clip where it plays. */
+  addedTracks: boolean;
   /** Start Resolve when the export is done. */
   openResolve: boolean;
   /** With openResolve: Resolve also makes a new project and imports the export (Studio by script, free by the DHVANI menu script). */
@@ -135,7 +151,7 @@ export interface DavinciPrefs {
 }
 
 const PREFS_KEY = 'dhvani_davinci_export';
-export const DEFAULT_DAVINCI_PREFS: DavinciPrefs = { fps: '25', timecode: '01:00:00:00', perSpeaker: true, timeline: true, fullDub: true, subtitles: true, markers: true, video: true, fpsAuto: true, guide: true, inserts: true, openResolve: true, oneClick: true, copyPath: true, sameFiles: true };
+export const DEFAULT_DAVINCI_PREFS: DavinciPrefs = { fps: '25', timecode: '01:00:00:00', perSpeaker: true, timeline: true, fullDub: true, subtitles: true, markers: true, video: true, fpsAuto: true, guide: true, inserts: true, addedTracks: true, openResolve: true, oneClick: true, copyPath: true, sameFiles: true };
 
 export const loadDavinciPrefs = (): DavinciPrefs => {
   try {
@@ -199,9 +215,13 @@ export const originalFileName = (fileStem: string, file: { name?: string; type?:
   return `${fileStem} - ${role}.${ext}`;
 };
 
-/** Video edit's clips on V2 and up for Resolve: their files, the clips, and their sound where Dhvani plays it. */
+/**
+ * Video edit's clips on V2 and up for Resolve, and the audio tracks added in
+ * Edit timing: their files, the clips, and their sound where Dhvani plays it.
+ */
 export interface DavinciInserts {
-  files: { fileName: string; blob: Blob }[];
+  /** `kind`: a video clip's file, or an added track's. */
+  files: { fileName: string; blob: Blob; kind: 'video' | 'track' }[];
   clips: {
     file: string;
     track: number;
@@ -223,15 +243,22 @@ export interface DavinciInserts {
     /** Its keyframes, seconds from its start on the timeline. */
     keys?: ClipKeys | null;
   }[];
-  sounds: { file: string; lane: number; name: string; start: number; from: number; to: number; gainDb: number; enabled: boolean }[];
+  /**
+   * Sound clips on tracks under the dub's, one track per `lane`; `kind` says
+   * whether a video clip's sound or an added track's. `from`/`to` are seconds
+   * of its file; `speed` how much faster than the file it plays (1 = as is).
+   */
+  sounds: { file: string; lane: number; name: string; start: number; from: number; to: number; speed: number; gainDb: number; enabled: boolean; kind: 'video' | 'track' }[];
 }
 
 /**
- * The clips and their sound as the timeline has them. Each file is copied
- * once as "<project> - insert N - <its name>"; a clip on a track turned off
- * goes in turned off, and so does sound on a muted track or part. Sound
- * follows its parts in Edit timing (moved, cut, turned up or down), each
- * track of it its own audio track under the dub's.
+ * The clips and their sound as the timeline has them. Each video file is
+ * copied once as "<project> - insert N - <its name>", each added track's file
+ * as "<project> - track N - <its name>"; a clip on a track turned off goes in
+ * turned off, and so does sound on a muted track or part. Sound follows its
+ * parts in Edit timing (moved, cut, sped up, turned up or down), each track
+ * of it its own audio track under the dub's: the video clips' sound first,
+ * then the added tracks in their order.
  */
 export const davinciInserts = ({
   fileStem,
@@ -240,6 +267,7 @@ export const davinciInserts = ({
   limit,
   edits,
   audioTracks,
+  audioFiles,
 }: {
   fileStem: string;
   inserts: VideoInsert[] | null | undefined;
@@ -247,20 +275,22 @@ export const davinciInserts = ({
   limit: number;
   edits?: SyncEdits | null;
   audioTracks?: AudioTrack[] | null;
+  /** The files dropped on Edit timing, which the added tracks' clips are cut from. */
+  audioFiles?: AudioFileRecord[] | null;
 }): DavinciInserts | null => {
   const clips = inserts ?? [];
-  if (clips.length === 0) return null;
-  const names = new Map<File, string>();
+  const names = new Map<Blob, { fileName: string; kind: 'video' | 'track' }>();
   const used = new Set<string>();
-  const nameOf = (file: File) => {
-    let name = names.get(file);
+  const counts = { video: 0, track: 0 };
+  const nameOf = (file: Blob, fallback: string, kind: 'video' | 'track' = 'video') => {
+    let name = names.get(file)?.fileName;
     if (!name) {
-      const safe = (file.name || 'video.mp4').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
-      for (let n = names.size + 1; ; n++) {
-        name = `${fileStem} - insert ${n} - ${safe}`;
+      const safe = ((file as File).name || fallback).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
+      for (let n = ++counts[kind]; ; n++) {
+        name = `${fileStem} - ${kind === 'video' ? 'insert' : 'track'} ${n} - ${safe}`;
         if (!used.has(name.toLowerCase())) break;
       }
-      names.set(file, name);
+      names.set(file, { fileName: name, kind });
       used.add(name.toLowerCase());
     }
     return name;
@@ -275,7 +305,7 @@ export const davinciInserts = ({
       // Resolve gets cross dissolves; a dip to black or white goes as a straight cut.
       const dissolve = transitionKind(clip) === 'dissolve' && clipBefore(clip, clips, limit) ? clip.dissolve! : 0;
       out.clips.push({
-        file: nameOf(clip.file),
+        file: nameOf(clip.file, 'video.mp4'),
         track: insertTrack(clip),
         start: clip.start,
         from: insertFrom(clip),
@@ -304,21 +334,76 @@ export const davinciInserts = ({
     if (!track || !file) continue;
     if (!laneOf.has(track.id)) laneOf.set(track.id, laneOf.size);
     for (const part of edit.parts) {
-      if (!(part.to > part.from) || part.rate !== 1) continue;
+      if (!(part.to > part.from)) continue;
       out.sounds.push({
-        file: nameOf(file),
+        file: nameOf(file, 'video.mp4'),
         lane: laneOf.get(track.id)!,
         name: track.name,
         start: part.start,
         from: part.from,
         to: part.to,
+        speed: part.rate || 1,
         gainDb: (part.gainDb || 0) + (track.gainDb || 0),
         enabled: !part.muted && !track.muted,
+        kind: 'video',
       });
     }
   }
-  for (const [blob, fileName] of names) out.files.push({ fileName, blob });
-  return out;
+  // The tracks added in Edit timing (music, room tone, a recorded line): every clip, and every piece cut from one.
+  const filesById = new Map((audioFiles ?? []).map((f) => [f.id, f]));
+  const added = (audioTracks ?? []).filter((track) => !track.videoInsertId);
+  const pieces: { trackId: string; sound: DavinciInserts['sounds'][number] }[] = [];
+  for (const [key, edit] of Object.entries(edits ?? {})) {
+    if (!edit.audio || !key.startsWith(AUDIO_CLIP_PREFIX) || key.startsWith(videoInsertClipKey(''))) continue;
+    const track = added.find((t) => t.id === edit.audio!.track);
+    const record = filesById.get(edit.audio.file);
+    if (!track || !record?.blob) continue;
+    const length = record.duration > 0 ? record.duration : Infinity;
+    for (const part of edit.parts) {
+      const from = Math.max(0, Math.min(part.from, length));
+      const to = Math.max(from, Math.min(part.to, length));
+      if (!(to > from)) continue;
+      pieces.push({
+        trackId: track.id,
+        sound: {
+          file: nameOf(record.blob, record.name || 'audio.wav', 'track'),
+          lane: 0,
+          name: track.name,
+          start: part.start,
+          from,
+          to,
+          speed: part.rate || 1,
+          gainDb: (part.gainDb || 0) + (track.gainDb || 0),
+          enabled: !part.muted && !track.muted,
+          kind: 'track',
+        },
+      });
+    }
+  }
+  // One audio track each, in the tracks' own order, under the video clips' sound.
+  const lanes = added.filter((t) => pieces.some((p) => p.trackId === t.id)).map((t) => t.id);
+  for (const { trackId, sound } of pieces) out.sounds.push({ ...sound, lane: laneOf.size + lanes.indexOf(trackId) });
+  for (const [blob, { fileName, kind }] of names) out.files.push({ fileName, blob, kind });
+  return out.clips.length || out.sounds.length ? out : null;
+};
+
+/**
+ * What of `inserts` goes in: the video clips (with their sound) and the
+ * added tracks, each only when asked; the sound tracks numbered again from
+ * the first under the dub, and only the files still used. Null when nothing.
+ */
+export const pickDavinciInserts = (inserts: DavinciInserts | null | undefined, { video, tracks }: { video: boolean; tracks: boolean }): DavinciInserts | null => {
+  if (!inserts) return null;
+  const clips = video ? inserts.clips : [];
+  const sounds = inserts.sounds.filter((s) => (s.kind === 'video' ? video : tracks));
+  if (clips.length === 0 && sounds.length === 0) return null;
+  const lanes = [...new Set(sounds.map((s) => s.lane))].sort((a, b) => a - b);
+  const used = new Set([...clips.map((c) => c.file), ...sounds.map((s) => s.file)]);
+  return {
+    files: inserts.files.filter((f) => used.has(f.fileName)),
+    clips,
+    sounds: sounds.map((s) => ({ ...s, lane: lanes.indexOf(s.lane) })),
+  };
 };
 
 /** What the server read in a video or audio file. */

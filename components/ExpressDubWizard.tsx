@@ -6869,7 +6869,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             limit: activeJob.audioBuffer?.duration || activeJob.audioMetadata?.duration || activeJob.syncReport.duration || 0,
             edits: activeJob.syncEdits,
             audioTracks: activeJob.syncAudioTracks,
+            audioFiles: activeJob.syncAudioFiles,
           })}
+          edits={activeJob.syncEdits}
           buildSrt={buildDavinciSrt}
           onError={(err) => reportError(err, { title: 'Export for DaVinci failed', safe: 'The dub and its files are unchanged.' })}
         />

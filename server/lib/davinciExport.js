@@ -160,6 +160,9 @@ export const fcpTimeFraction = (frames, fps) => {
 
 const dec = (n) => String(Math.round(n * 10000) / 10000);
 
+/** How much faster than its file a sound part plays: 1 unless set, kept within 0.25–4. */
+const soundSpeed = (part) => Math.min(4, Math.max(0.25, Number(part.speed) || 1));
+
 /**
  * A V2+ clip's settings as FCPXML asks for them, in the DTD's order (timeMap,
  * adjust-crop, adjust-transform, adjust-blend); none for a clip that uses none.
@@ -403,7 +406,9 @@ export const insertChains = (pictures, { near, frames }) => {
  * with `start`), track (2 = V2), start (timeline seconds), from (seconds
  * into the file), length (seconds), enabled }. `insertSounds` are their sound
  * as Dhvani plays it: { file, info, lane (0 = the first track under the dub's),
- * name, start, from, to (seconds into the file), gainDb, enabled }. Each file
+ * name, start, from, to (seconds into the file), speed?, gainDb, enabled }:
+ * a Video edit clip's sound or a clip of a track added in Edit timing (music,
+ * room tone…), WAVs starting at the timeline's start as their bext says. Each file
  * is one picture asset and one sound asset, however many clips use it.
  */
 export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], onNote = null }) => {
@@ -419,7 +424,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     videoLen,
     guide ? frames(guide.duration) : 0,
     ...inserts.map((clip) => near(clip.start) + Math.max(1, near(clip.length))),
-    ...insertSounds.map((part) => near(part.start) + Math.max(1, near(part.to - part.from)))
+    ...insertSounds.map((part) => near(part.start) + Math.max(1, near((part.to - part.from) / soundSpeed(part))))
   );
   const picture = video ? { width: video.width || width, height: video.height || height } : { width, height };
 
@@ -546,9 +551,20 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     const at = near(part.start);
     const { el, local } = anchor(at);
     const off = part.enabled === false ? ' enabled="0"' : '';
-    const attrs = `ref="${part.ref}" lane="${-(tracks.length + part.lane + 1)}" name="${xml(part.name || path.basename(part.file))}" offset="${t(local)}" start="${t((part.info.start || 0) + near(part.from))}" duration="${t(Math.max(1, near(part.to - part.from)))}"${off} audioRole="dialogue"`;
+    const assetStart = part.info.start || 0;
+    const from = assetStart + near(part.from);
+    const speed = soundSpeed(part);
+    const len = Math.max(1, near((part.to - part.from) / speed));
+    // A sped-up part: the same timeMap form as a sped-up picture (from the file's first frame at its speed).
+    const retimed = Math.abs(speed - 1) > 0.0005;
+    const start = retimed ? Math.round((from - assetStart) / speed) : from;
+    const attrs = `ref="${part.ref}" lane="${-(tracks.length + part.lane + 1)}" name="${xml(part.name || path.basename(part.file))}" offset="${t(local)}" start="${t(start)}" duration="${t(len)}"${off} audioRole="dialogue"`;
     const gain = Number(part.gainDb) || 0;
-    el.children.push(Math.abs(gain) < 0.05 ? `<asset-clip ${attrs}/>` : [`<asset-clip ${attrs}>`, `  <adjust-volume amount="${gain.toFixed(1)}dB"/>`, '</asset-clip>'].join('\n'));
+    const inner = [
+      ...(retimed ? ['<timeMap>', `  <timept time="0s" value="${t(assetStart)}" interp="linear"/>`, `  <timept time="${t(start + len)}" value="${t(Math.round(assetStart + (start + len) * speed))}" interp="linear"/>`, '</timeMap>'] : []),
+      ...(Math.abs(gain) < 0.05 ? [] : [`<adjust-volume amount="${gain.toFixed(1)}dB"/>`]),
+    ];
+    el.children.push(inner.length === 0 ? `<asset-clip ${attrs}/>` : [`<asset-clip ${attrs}>`, ...inner.map((l) => `  ${l}`), '</asset-clip>'].join('\n'));
   }
   if (guide) {
     const { el, local } = anchor(0);

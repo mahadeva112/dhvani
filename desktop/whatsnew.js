@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.92',
+    changes: [
+      'Export for DaVinci now brings the tracks you added in Edit timing (music, room tone, any audio): every clip, and every piece you cut from one, lands on its own track where it plays.',
+      "Clips of the original you put on the dub come in too, as clips of their own.",
+    ],
+  },
+  {
     version: '1.5.91',
     changes: [
       "ElevenLabs' translation is now off by default. Turn it on in API settings → Translate when you want it.",

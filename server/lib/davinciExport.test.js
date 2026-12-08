@@ -383,3 +383,24 @@ test('clipAdjustments: keyframes go into Resolve as keyframeAnimation in the cli
   assert.match(xml, /<param name="position">[\s\S]*<keyframe time="75\/25s" value="44.4444 0"\/>/);
   assert.match(xml, /<adjust-blend amount="0.5">[\s\S]*<keyframe time="50\/25s" value="0.5"\/>/);
 });
+
+test("an added track's clips go under the dub, a sped-up one with the timeMap Resolve reads", () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const song = { duration: 40, start: 90000, hasVideo: false, hasAudio: true, sampleRate: 48000, channels: 2 };
+  const songFile = path.join(dir, 'Talk - track 1 - song.wav');
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    startTimecode: '01:00:00:00',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 10, sampleRate: 48000, channels: 1, lines: [{ start: 1, end: 3, name: '1 a' }] }],
+    insertSounds: [
+      { file: songFile, info: song, lane: 0, name: 'Music', start: 0, from: 0, to: 5, gainDb: 0, enabled: true },
+      { file: songFile, info: song, lane: 0, name: 'Music', start: 12, from: 5, to: 9, speed: 2, gainDb: -3, enabled: true },
+    ],
+  });
+  assert.equal((out.match(/name="Talk - track 1 - song.wav"/g) || []).length, 1, 'one asset for the file');
+  assert.match(out, /lane="-2" name="Music" offset="90000\/25s" start="90000\/25s" duration="125\/25s" audioRole="dialogue"\/>/);
+  // 4 s of the file at 2x: 2 s on the timeline; the map runs from the file's first frame.
+  assert.match(out, /lane="-2" name="Music" offset="90300\/25s" start="63\/25s" duration="50\/25s" audioRole="dialogue">\s*<timeMap>\s*<timept time="0s" value="90000\/25s" interp="linear"\/>\s*<timept time="113\/25s" value="90226\/25s" interp="linear"\/>\s*<\/timeMap>\s*<adjust-volume amount="-3.0dB"\/>/);
+  assert.match(out, /<sequence format="r1" duration="350\/25s"/, 'the timeline runs to the end of the sped-up clip');
+});

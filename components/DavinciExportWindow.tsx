@@ -4,6 +4,7 @@ import { CenteredPanel } from './CenteredPanel';
 import { DhvaniApiError } from '../services/apiClient';
 import { Select } from './Select';
 import type { SyncReport } from '../services/syncService';
+import type { SyncEdits } from '../services/syncEditModel';
 import {
   DAVINCI_FPS,
   type DavinciExportResult,
@@ -23,6 +24,7 @@ import {
   openInResolveStudio,
   openResolve,
   originalFileName,
+  pickDavinciInserts,
   resolveStatus,
   revealDavinciFolder,
   saveDavinciPrefs,
@@ -85,10 +87,12 @@ export const DavinciExportWindow: React.FC<{
   reviewVideoName?: string | null;
   /** Reads the review video when the export runs. */
   loadReviewVideo?: () => Promise<File | null>;
-  /** Video edit's clips on V2 and up, and their sound. */
+  /** Video edit's clips on V2 and up and their sound, and the audio tracks added in Edit timing. */
   inserts?: DavinciInserts | null;
+  /** Edit timing's edits: the clips of the original put on the dub get clips of their own. */
+  edits?: SyncEdits | null;
   onError: (err: unknown) => void;
-}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, onError }) => {
+}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, edits = null, onError }) => {
   const [prefs, setPrefs] = useState<DavinciPrefs>(loadDavinciPrefs);
   const set = (patch: Partial<DavinciPrefs>) =>
     setPrefs((p) => {
@@ -144,9 +148,9 @@ export const DavinciExportWindow: React.FC<{
   const { tracks, perSpeakerPossible } = useMemo(
     () =>
       dub
-        ? davinciTracks({ report, dub, stems, fileStem, perSpeaker: prefs.perSpeaker, colorOf })
+        ? davinciTracks({ report, dub, stems, fileStem, perSpeaker: prefs.perSpeaker, colorOf, edits })
         : { tracks: [], perSpeakerPossible: false },
-    [report, dub, stems, fileStem, prefs.perSpeaker, colorOf]
+    [report, dub, stems, fileStem, prefs.perSpeaker, colorOf, edits]
   );
   const problemCount = useMemo(() => report.units.filter((u) => u.placedStart !== null && lineNote(u)).length, [report]);
   const dubFileName = dub ? `${fileStem} - dub.${/wav|wave/i.test(dub.type) ? 'wav' : 'mp3'}` : '';
@@ -164,8 +168,13 @@ export const DavinciExportWindow: React.FC<{
   const videoOn = prefs.timeline && prefs.video && Boolean(videoName);
   const guideOn = prefs.timeline && prefs.guide && Boolean(source);
   const insertsOn = prefs.timeline && prefs.inserts && Boolean(inserts?.clips.length);
-  const insertTracks = insertsOn && inserts ? [...new Set(inserts.clips.map((c) => c.track))].sort((a, b) => b - a) : [];
-  const soundLanes = insertsOn && inserts ? [...new Set(inserts.sounds.map((p) => p.lane))].sort((a, b) => a - b) : [];
+  /** The tracks added in Edit timing: every clip, and every piece cut from one, where it plays. */
+  const addedSounds = inserts?.sounds.filter((s) => s.kind === 'track') ?? [];
+  const addedTrackCount = new Set(addedSounds.map((s) => s.lane)).size;
+  const addedOn = prefs.timeline && prefs.addedTracks && addedSounds.length > 0;
+  const picked = useMemo(() => pickDavinciInserts(inserts, { video: insertsOn, tracks: addedOn }), [inserts, insertsOn, addedOn]);
+  const insertTracks = picked ? [...new Set(picked.clips.map((c) => c.track))].sort((a, b) => b - a) : [];
+  const soundLanes = picked ? [...new Set(picked.sounds.map((p) => p.lane))].sort((a, b) => a - b) : [];
   /** The name the video is saved under (and shown on its row), not the imported file's name. */
   const videoSavedName = videoName ? (sourceIsVideo && source ? originalFileName(fileStem, source, 'original') : originalFileName(fileStem, { name: reviewVideoName || '', type: 'video/mp4' }, 'video')) : null;
   const videoFileName = videoOn ? videoSavedName : null;
@@ -180,7 +189,7 @@ export const DavinciExportWindow: React.FC<{
   const files = [
     ...(videoFileName ? [videoFileName] : []),
     ...(guideFileName ? [guideFileName] : []),
-    ...(prefs.timeline ? [timelineName, ...tracks.map((t) => t.fileName)] : []),
+    ...(prefs.timeline ? [timelineName, ...tracks.map((t) => t.fileName), ...(picked?.files.map((f) => f.fileName) ?? [])] : []),
     ...(fullDub ? [dubFileName] : []),
     ...(subtitlesOn ? [srtFileName] : []),
   ].filter((f, i, all) => f && all.indexOf(f) === i);
@@ -219,7 +228,7 @@ export const DavinciExportWindow: React.FC<{
         fpsAuto,
         video: videoBlob && videoFileName ? { fileName: videoFileName, blob: videoBlob } : null,
         guide: guideOn && source && guideFileName ? { fileName: guideFileName, blob: source } : null,
-        inserts: insertsOn ? inserts : null,
+        inserts: picked,
         timecode: prefs.timecode.trim(),
         tracks,
         timeline: prefs.timeline,
@@ -316,7 +325,7 @@ export const DavinciExportWindow: React.FC<{
 
   // ── The timeline as Resolve will show it after the import (Mock B): a ruler in timecode,
   // then ST1, V1, a track per speaker (or the dub), the guide; problem lines flagged.
-  const duration = Math.max(report.duration || 0, 0.001);
+  const duration = Math.max(report.duration || 0, ...(picked?.sounds.map((p) => p.start + (p.to - p.from) / (p.speed || 1)) ?? []), ...(picked?.clips.map((c) => c.start + c.length) ?? []), 0.001);
   const pct = (s: number) => `${Math.max(0, Math.min(100, (s / duration) * 100))}%`;
   const span = (start: number, end: number) => ({ left: pct(start), width: `max(2px, calc(${pct(end)} - ${pct(start)}))` });
   const markers = prefs.timeline && prefs.markers ? report.units.filter((u) => u.placedStart !== null && lineNote(u)) : [];
@@ -377,7 +386,7 @@ export const DavinciExportWindow: React.FC<{
         trackRow(
           `v${track}`,
           trackHead(`V${track}`, `Video ${track}`, 'bg-violet-500/25 text-violet-200'),
-          inserts!.clips
+          picked!.clips
             .filter((c) => c.track === track)
             .map((c, j) => (
               <span
@@ -421,16 +430,17 @@ export const DavinciExportWindow: React.FC<{
             <span className="absolute inset-0 flex items-center px-3 text-[11.5px] text-slate-500">No timeline: put the dub in with Insert Using Timecode.</span>
           )}
       {soundLanes.map((lane, n) => {
-        const parts = inserts!.sounds.filter((p) => p.lane === lane);
+        const parts = picked!.sounds.filter((p) => p.lane === lane);
+        const added = parts[0]?.kind === 'track';
         return trackRow(
           `s${lane}`,
-          trackHead(`A${tracks.length + n + 1}`, parts[0]?.name || 'Video sound', 'bg-violet-500/20 text-violet-200'),
+          trackHead(`A${tracks.length + n + 1}`, parts[0]?.name || (added ? 'Track' : 'Video sound'), added ? 'bg-sky-500/20 text-sky-200' : 'bg-violet-500/20 text-violet-200'),
           parts.map((p, j) => (
             <span
               key={j}
-              title={`${p.name}${p.enabled ? '' : ' · muted'}${p.gainDb ? ` · ${p.gainDb > 0 ? '+' : ''}${p.gainDb.toFixed(1)} dB` : ''}`}
-              className={`absolute inset-y-[3px] rounded-[3px] border ${p.enabled ? 'bg-violet-500/50 border-violet-400' : 'bg-slate-700/60 border-slate-600'}`}
-              style={span(p.start, p.start + p.to - p.from)}
+              title={`${p.name}${p.enabled ? '' : ' · muted'}${p.speed !== 1 ? ` · ${Math.round(p.speed * 100)}% speed` : ''}${p.gainDb ? ` · ${p.gainDb > 0 ? '+' : ''}${p.gainDb.toFixed(1)} dB` : ''}`}
+              className={`absolute inset-y-[3px] rounded-[3px] border ${!p.enabled ? 'bg-slate-700/60 border-slate-600' : added ? 'bg-sky-500/50 border-sky-400' : 'bg-violet-500/50 border-violet-400'}`}
+              style={span(p.start, p.start + (p.to - p.from) / (p.speed || 1))}
             />
           ))
         );
@@ -497,7 +507,7 @@ export const DavinciExportWindow: React.FC<{
                 insertsOn,
                 prefs.timeline ? () => set({ inserts: !prefs.inserts }) : null,
                 `Video clips on V2${Math.max(...inserts.clips.map((c) => c.track)) > 2 ? `–V${Math.max(...inserts.clips.map((c) => c.track))}` : ''}`,
-                `${inserts.clips.length} clip${inserts.clips.length === 1 ? '' : 's'} from ${inserts.files.length} file${inserts.files.length === 1 ? '' : 's'}, copied as is, with their in points${inserts.sounds.length ? '; their sound on tracks under the dub' : ''}`
+                `${inserts.clips.length} clip${inserts.clips.length === 1 ? '' : 's'} from ${inserts.files.filter((f) => f.kind === 'video').length} file${inserts.files.filter((f) => f.kind === 'video').length === 1 ? '' : 's'}, copied as is, with their in points${inserts.sounds.some((s) => s.kind === 'video') ? '; their sound on tracks under the dub' : ''}`
               )
             : null}
           <div className="grid grid-cols-2 gap-2 pt-1">
@@ -544,6 +554,14 @@ export const DavinciExportWindow: React.FC<{
               (v) => set({ perSpeaker: v === 'speaker' })
             )}
           </div>
+          {addedSounds.length > 0
+            ? sw(
+                addedOn,
+                prefs.timeline ? () => set({ addedTracks: !prefs.addedTracks }) : null,
+                addedTrackCount === 1 ? `Added track · ${addedSounds[0].name}` : `Added tracks (${addedTrackCount})`,
+                `${addedSounds.length} clip${addedSounds.length === 1 ? '' : 's'} where they play, cut pieces too; files copied as is`
+              )
+            : null}
           {source ? sw(guideOn, prefs.timeline ? () => set({ guide: !prefs.guide }) : null, 'Original sound as a guide', 'Last track, turned off in Resolve') : null}
           {sw(fullDub, dubForTimeline ? null : () => set({ fullDub: !prefs.fullDub }), 'Full dub file', dubForTimeline ? 'The timeline reads it' : 'One file, its start timecode inside', dub && /wav|wave/i.test(dub.type) ? 'WAV' : 'MP3')}
         </>

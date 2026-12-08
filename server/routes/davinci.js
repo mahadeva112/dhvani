@@ -213,7 +213,7 @@ davinciRouter.get(
  * tracks: [{ name, file, duration, lines: [{ start, end, name, note? }] }],
  * video?: { file }, guide?: { file }, srt?: { name, text },
  * inserts?: [{ file, track, start, from, length, enabled, speed?, freeze?, opacity?, transform?, crop?, fadeIn?, fadeOut?, dissolve? }],
- * insertSounds?: [{ file, lane, name, start, from, to, gainDb, enabled }] }. A WAV's own
+ * insertSounds?: [{ file, lane, name, start, from, to, speed?, gainDb, enabled }] }. A WAV's own
  * header gives its length and rate; the duration sent is used only for an
  * MP3. The video and the guide are read with ffmpeg.
  */
@@ -276,7 +276,7 @@ davinciRouter.post(
       const infos = new Map();
       const insertInfo = async (name) => {
         const file = fileIn(folder, name);
-        if (!infos.has(file)) infos.set(file, await original({ file: name }, `the video ${path.basename(file)}`));
+        if (!infos.has(file)) infos.set(file, await original({ file: name }, `the file ${path.basename(file)}`));
         return { file, info: infos.get(file) };
       };
       const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
@@ -320,7 +320,7 @@ davinciRouter.post(
       for (const part of Array.isArray(req.body?.insertSounds) ? req.body.insertSounds : []) {
         const { file, info } = await insertInfo(part?.file);
         if (!info.hasAudio) continue;
-        insertSounds.push({ file, info, lane: Math.max(0, Math.round(num(part.lane))), name: String(part.name || ''), start: Math.max(0, num(part.start)), from: Math.max(0, num(part.from)), to: Math.max(0, num(part.to)), gainDb: num(part.gainDb), enabled: part.enabled !== false });
+        insertSounds.push({ file, info, lane: Math.max(0, Math.round(num(part.lane))), name: String(part.name || ''), start: Math.max(0, num(part.start)), from: Math.max(0, num(part.from)), to: Math.max(0, num(part.to)), speed: Math.min(4, Math.max(0.25, num(part.speed, 1))), gainDb: num(part.gainDb), enabled: part.enabled !== false });
       }
       let xml;
       try {

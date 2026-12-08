@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipName, davinciInserts, davinciTracks, isTimecode, lineNote } from './davinciExport.ts';
+import { clipName, davinciInserts, davinciTracks, isTimecode, lineNote, pickDavinciInserts } from './davinciExport.ts';
 
 const unit = (over: Record<string, unknown>) =>
   ({
@@ -120,4 +120,52 @@ test("Resolve's clips carry each clip's look and speed, and and their fades and 
     ],
   })!;
   assert.deepEqual(dipped.clips.map((c) => c.dissolve), [0, 0]);
+});
+
+test('tracks added in Edit timing go to Resolve: every clip and every cut piece, one track each, after the video clips sound', () => {
+  const music = new Blob(['m'], { type: 'audio/wav' });
+  const room = new Blob(['r'], { type: 'audio/mpeg' });
+  const part = (id: string, start: number, from: number, to: number, over: Record<string, unknown> = {}) => ({ id, start, from, to, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false, ...over });
+  const out = davinciInserts({
+    fileStem: 'Talk',
+    limit: 60,
+    inserts: [],
+    audioTracks: [
+      { id: 't1', name: 'Music', color: '#fff', gainDb: -3 },
+      { id: 't2', name: 'Room', color: '#fff', gainDb: 0, muted: true },
+    ],
+    audioFiles: [
+      { id: 'f1', name: 'song.wav', duration: 40, sampleRate: 48000, channels: 2, blob: music },
+      { id: 'f2', name: 'room.mp3', duration: 10, sampleRate: 44100, channels: 1, blob: room },
+    ],
+    edits: {
+      'audio:r1': { locked: false, audio: { file: 'f2', track: 't2' }, parts: [part('r#0', 1, 0, 30)] },
+      // A clip cut in two, the second half moved, sped up and turned down.
+      'audio:m1': { locked: false, audio: { file: 'f1', track: 't1' }, parts: [part('m#0', 0, 0, 5), part('m#1', 12, 5, 9, { rate: 1.25, gainDb: -2 })] },
+      'audio:gone': { locked: false, audio: { file: 'nope', track: 't1' }, parts: [part('g#0', 0, 0, 1)] },
+    },
+  })!;
+  assert.deepEqual(
+    out.sounds.map((s) => [s.kind, s.lane, s.name, s.start, s.from, s.to, s.speed, s.gainDb, s.enabled]),
+    [
+      ['track', 1, 'Room', 1, 0, 10, 1, 0, false],
+      ['track', 0, 'Music', 0, 0, 5, 1, -3, true],
+      ['track', 0, 'Music', 12, 5, 9, 1.25, -5, true],
+    ]
+  );
+  assert.deepEqual(out.files.map((f) => [f.fileName, f.kind]), [['Talk - track 1 - room.mp3', 'track'], ['Talk - track 2 - song.wav', 'track']]);
+  assert.equal(pickDavinciInserts(out, { video: true, tracks: false }), null);
+  const onlyRoom = pickDavinciInserts({ ...out, sounds: out.sounds.filter((s) => s.name === 'Room') }, { video: false, tracks: true })!;
+  assert.deepEqual([onlyRoom.sounds[0].lane, onlyRoom.files.map((f) => f.fileName)], [0, ['Talk - track 1 - room.mp3']]);
+});
+
+test("the original's clips put on the dub are clips of their own, on the original's stem or in the one dub track", () => {
+  const wav = new Blob(['x'], { type: 'audio/wav' });
+  const report = { units: [unit({ speaker: 'Asha', placedStart: 1, placedEnd: 2 }), unit({ index: 1, key: 'c2', speaker: 'Ravi', placedStart: 4, placedEnd: 5 })] } as never;
+  const edits = { 'original:1': { locked: false, parts: [{ id: 'o#0', start: 7, from: 3, to: 5, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false }] } };
+  const stems = [{ speaker: 'Asha', blob: wav }, { speaker: 'Ravi', blob: wav }, { speaker: 'Original audio', blob: wav }];
+  const per = davinciTracks({ report, dub: wav, stems, fileStem: 'Talk', perSpeaker: true, edits });
+  assert.deepEqual(per.tracks.map((t) => [t.name, t.lines.map((l) => [l.start, l.end])]), [['Asha', [[1, 2]]], ['Ravi', [[4, 5]]], ['Original audio', [[7, 9]]]]);
+  const one = davinciTracks({ report, dub: wav, stems, fileStem: 'Talk', perSpeaker: false, edits });
+  assert.deepEqual(one.tracks[0].lines.map((l) => l.name), ['1 नमस्ते', '2 नमस्ते', 'Original audio']);
 });
