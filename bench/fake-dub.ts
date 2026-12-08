@@ -5,8 +5,7 @@ import type { SyncBank } from '../services/syncEditModel';
 import type { SyncReport } from '../services/syncService';
 
 export const RATE = 8000;
-export const TOTAL = 30;
-export const LINES = [
+const SIX = [
   [0.8, 3.2, 'Priya', 'नमस्ते, मैं प्रिया हूँ'],
   [3.6, 6.4, 'Arjun', 'आज हम बात करेंगे'],
   [7.0, 10.2, 'Priya', 'आवाज़ के बारे में'],
@@ -14,6 +13,12 @@ export const LINES = [
   [15.2, 18.6, 'Priya', 'कैसे बनती है'],
   [20.0, 24.5, 'Arjun', 'चलिए शुरू करते हैं'],
 ] as const;
+/** ?long: the six lines again every 25 s for ten minutes, to time scrolling and zooming a long project. */
+const REPEATS = new URLSearchParams(location.search).has('long') ? 24 : 1;
+export const TOTAL = REPEATS > 1 ? REPEATS * 25 : 30;
+export const LINES: (readonly [number, number, string, string])[] = Array.from({ length: REPEATS }, (_, r) =>
+  SIX.map(([s, e, who, text]) => [s + r * 25, e + r * 25, who, text] as const)
+).flat();
 
 export const bank: SyncBank = {
   bankId: 'bench',

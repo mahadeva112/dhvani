@@ -30,6 +30,19 @@ export const shadeOf = (hex: string, k: number) => {
   return `rgb(${Math.round((n >> 16) * k)}, ${Math.round(((n >> 8) & 255) * k)}, ${Math.round((n & 255) * k)})`;
 };
 
+/**
+ * `hex` darkened to `k` of its brightness and drained toward grey by `drain`
+ * (0 to 1): the quiet clip colours of DaVinci's timeline, where a speaker's
+ * hue still tells clips apart without shouting over the picture.
+ */
+export const mutedOf = (hex: string, k: number, drain = 0.45) => {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255];
+  const grey = 0.3 * r + 0.59 * g + 0.11 * b;
+  const mix = (v: number) => Math.round((v + (grey - v) * drain) * k);
+  return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`;
+};
+
 /** `hex` mixed toward white by `mix` (0 to 1). */
 export const tintOf = (hex: string, mix: number, alpha = 1) => {
   const n = parseInt(hex.slice(1), 16);

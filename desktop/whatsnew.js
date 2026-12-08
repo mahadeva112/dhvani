@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.89',
+    changes: [
+      'Video edit and Edit timing scroll much more smoothly: the mouse wheel slides the timeline as DaVinci Resolve does, and Ctrl + wheel zooms once per frame.',
+      "Video edit's clips take DaVinci's quieter colours with square corners and thin dark edges, and the video's stills stay sharp on a taller track.",
+    ],
+  },
+  {
     version: '1.5.88',
     changes: [
       'The timeline goes on past the end, as in DaVinci Resolve: music or audio laid past the original can be reached, and the playhead plays on to the end of the last clip.',

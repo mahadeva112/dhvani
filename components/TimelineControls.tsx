@@ -65,6 +65,8 @@ const MAX_TICKS = 8;
 const GLIDE_ANCHOR = 0.4;
 /** Gliding, this many windows are drawn past the right edge, so the timeline moves that far before it is drawn again. */
 const GLIDE_AHEAD = 1;
+/** A wheel scroll is drawn again where it stopped this long after the last turn of the wheel (ms). */
+const SETTLE_MS = 140;
 
 export type TimelineZoom = ReturnType<typeof useTimelineZoom>;
 
@@ -84,7 +86,7 @@ export type TimelineZoom = ReturnType<typeof useTimelineZoom>;
  * given the `strip` ref, and only those are moved, on the GPU, each frame;
  * the timeline is drawn again only once it has moved that far.
  */
-export const useTimelineZoom = (total: number, currentTime: number, { wheelScrollsTime = true, glide = false, endGutter = 0, runway = 0 } = {}) => {
+export const useTimelineZoom = (total: number, currentTime: number, { wheelScrollsTime = true, glide = false, endGutter = 0, runway = 0, smoothScroll = false } = {}) => {
   const contentShare = 1 - endGutter;
   const fullSpan = Math.max(MIN_FULL_SECONDS, total / contentShare);
   const extent = Math.max(fullSpan, total + runway);
@@ -97,7 +99,10 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
   // Where the drawn window starts; while gliding, what is on screen may have moved on from it.
   const windowStart = clamp(rawStart, 0, maxStart);
   const [follow, setFollow] = useState(true);
-  const ahead = glide && windowSeconds < fullSpan ? windowSeconds * GLIDE_AHEAD : 0;
+  const zoomedIn = windowSeconds < fullSpan;
+  const ahead = (glide || smoothScroll) && zoomedIn ? windowSeconds * GLIDE_AHEAD : 0;
+  /** With `smoothScroll`, as much again is drawn before the left edge, for a scroll back to move into. */
+  const behind = smoothScroll && zoomedIn ? windowSeconds * GLIDE_AHEAD : 0;
 
   // What is on screen starts here: windowStart, or further on while gliding.
   const view = useRef(windowStart);
@@ -117,9 +122,17 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
       strips.current.delete(el);
     };
   }, []);
-  // Drawn again: what is on screen is what was drawn.
+  /** While a wheel scroll is under way (see smoothScrollTo), its time out to draw it where it stopped. */
+  const settle = useRef<number | null>(null);
+  const endSettle = () => {
+    if (settle.current !== null) window.clearTimeout(settle.current);
+    settle.current = null;
+  };
+  useEffect(() => endSettle, []);
+  // Drawn again: what is on screen is what was drawn. Mid wheel scroll the
+  // view may already be past what was just drawn, and stays where it is.
   useLayoutEffect(() => {
-    view.current = windowStart;
+    if (settle.current === null) view.current = windowStart;
   }, [windowStart, windowSeconds]);
   useLayoutEffect(paint);
   /** Where what is on screen starts: for turning a pointer into a time, and for a scroll bar or clock read as the playback clock re-renders. */
@@ -148,6 +161,7 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
 
   /** Shows `span` seconds, keeping `anchor` (a time) at `at` (0-1 across the lanes). */
   const zoomTo = (span: number, anchor: number, at: number) => {
+    endSettle();
     const next = clamp(span, MIN_WINDOW_SECONDS, fullSpan);
     if (next >= fullSpan - 1e-6) {
       setZoomSpan(null);
@@ -165,6 +179,7 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
     zoomTo(windowSeconds * factor, anchor, (anchor - start) / windowSeconds);
   };
   const fitAll = () => {
+    endSettle();
     setZoomSpan(null);
     setRawStart(0);
   };
@@ -187,8 +202,29 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
   };
   // Scrolling by hand stops the window following playback until play is pressed or a lane clicked.
   const scrollTo = (start: number) => {
+    endSettle();
     setFollow(false);
     setRawStart(clamp(start, 0, maxStart));
+  };
+  /**
+   * A wheel scroll, as DaVinci's timeline scrolls: with `smoothScroll`, only
+   * what is drawn moves (on the GPU) until it nears the end of what was drawn
+   * either side, or the wheel rests; then it is drawn again there. Without
+   * it, the same as scrollTo.
+   */
+  const smoothScrollTo = (start: number) => {
+    if (!smoothScroll || ahead <= 0) return scrollTo(start);
+    setFollow(false);
+    const next = clamp(start, 0, maxStart);
+    view.current = next;
+    const moved = next - windowStart;
+    if (moved < -behind * 0.75 || moved > ahead * 0.75) setRawStart(next);
+    else paint();
+    if (settle.current !== null) window.clearTimeout(settle.current);
+    settle.current = window.setTimeout(() => {
+      settle.current = null;
+      setRawStart(view.current);
+    }, SETTLE_MS);
   };
   /**
    * Pages the window to `time` while following playback. As in DaVinci
@@ -214,22 +250,40 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
       if (!width) return;
       e.preventDefault();
       const lines = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? width : 1;
-      scrollTo(view.current + ((e.deltaY * lines) / width) * windowSeconds);
+      smoothScrollTo(view.current + ((e.deltaY * lines) / width) * windowSeconds);
       return;
     }
     const r = rulerRef.current?.getBoundingClientRect();
     if (!r || !r.width) return;
     e.preventDefault();
-    const at = clamp((e.clientX - r.left) / r.width, 0, 1);
+    // A trackpad sends many wheel events a frame: they add up and zoom once, at the next frame.
+    zoomWheel.current.dy += e.deltaY;
+    zoomWheel.current.at = clamp((e.clientX - r.left) / r.width, 0, 1);
+    if (zoomWheel.current.frame === null) {
+      zoomWheel.current.frame = requestAnimationFrame(() => {
+        zoomWheel.current.frame = null;
+        applyWheelZoom.current();
+      });
+    }
+  };
+  const zoomWheel = useRef<{ dy: number; at: number; frame: number | null }>({ dy: 0, at: 0, frame: null });
+  const applyWheelZoom = useRef(() => {});
+  applyWheelZoom.current = () => {
+    const { dy, at } = zoomWheel.current;
+    zoomWheel.current.dy = 0;
+    if (dy === 0) return;
     setFollow(false);
-    zoomTo(windowSeconds * Math.exp(e.deltaY * 0.0025), view.current + at * windowSeconds, at);
+    zoomTo(windowSeconds * Math.exp(dy * 0.0025), view.current + at * windowSeconds, at);
   };
   useEffect(() => {
     const el = lanesRef.current;
     if (!el) return;
     const listener = (e: WheelEvent) => wheelZoom.current(e);
     el.addEventListener('wheel', listener, { passive: false });
-    return () => el.removeEventListener('wheel', listener);
+    return () => {
+      el.removeEventListener('wheel', listener);
+      if (zoomWheel.current.frame !== null) cancelAnimationFrame(zoomWheel.current.frame);
+    };
   }, []);
 
   return {
@@ -239,6 +293,7 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
     /** Where the timeline ends, past the content by `runway`: the playhead can go anywhere up to it. */
     extent,
     ahead,
+    behind,
     viewStart,
     strip,
     glideTo: glide ? glideTo : undefined,
@@ -249,6 +304,7 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
     follow,
     setFollow,
     scrollTo,
+    smoothScrollTo,
     followTo,
     zoomTo,
     zoomBy,
@@ -294,7 +350,7 @@ export const TimelineRuler: React.FC<{
   /** With `marks`: labels in timecode (HH:MM:SS:FF), as Video edit's ruler, and frame ticks up close. */
   timecode?: boolean;
 }> = ({ zoom, onSeek, marks = false, timecode = false }) => {
-  const { windowStart, windowSeconds, ahead, rulerRef } = zoom;
+  const { windowStart, windowSeconds, ahead, behind, rulerRef } = zoom;
   const scrubbing = useRef(false);
   const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
   const timeAt = (clientX: number) => {
@@ -323,11 +379,11 @@ export const TimelineRuler: React.FC<{
     : RULER_STEPS.find((s) => windowSeconds / s <= MAX_TICKS) ?? RULER_STEPS[RULER_STEPS.length - 1];
   const decimals = tickDecimals(step);
   const label = (t: number) => (tc ? formatTimecode(t) : decimals === 1 ? formatClock(t).replace(/\.0$/, '') : formatClock(t, decimals));
-  const ticks = ticksBetween(windowStart, windowStart + windowSeconds + ahead, step);
+  const ticks = ticksBetween(Math.max(0, windowStart - behind), windowStart + windowSeconds + ahead, step);
   // Smaller ticks between times: four of them, or (timecode) frames and round parts of a second.
   const minorStep = tc ? timecodeMinor(step) : step / 5;
   const minor = marks && minorStep > 0
-    ? ticksBetween(windowStart, windowStart + windowSeconds + ahead, minorStep).filter((t) => Math.abs(t / step - Math.round(t / step)) > 1e-6)
+    ? ticksBetween(Math.max(0, windowStart - behind), windowStart + windowSeconds + ahead, minorStep).filter((t) => Math.abs(t / step - Math.round(t / step)) > 1e-6)
     : [];
 
   return (

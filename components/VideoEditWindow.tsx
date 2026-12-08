@@ -85,7 +85,7 @@ const TEXT_LANE_HEIGHT = 26;
 /** The speeds [ and ] step through, as the speed list had them. */
 const PLAY_RATES = [0.75, 1, 1.25, 1.5];
 /** How tall the video's stills are taken (px): sharp up to a track dragged about this tall. */
-const THUMB_HEIGHT = 120;
+const THUMB_HEIGHT = 180;
 /** T1, Person and T2 fold into one row on the timeline while texts stand behind the person. */
 const TEXT_GROUP = { id: 'textPerson', label: 'Text & person' };
 
@@ -127,7 +127,7 @@ const useVideoThumbs = (url: string) => {
         if (!live) return;
         try {
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          out.push({ t, src: canvas.toDataURL('image/jpeg', 0.6) });
+          out.push({ t, src: canvas.toDataURL('image/jpeg', 0.75) });
         } catch {
           return;
         }
@@ -167,7 +167,7 @@ const FilmStrip: React.FC<{
   name: string;
   view: LaneView;
 }> = ({ clock, thumbs, duration, aspect, name, view }) => {
-  const { pct, windowStart, windowSeconds } = clock;
+  const { pct, windowStart, windowSeconds, ahead, behind = 0 } = clock;
   const ref = useRef<HTMLDivElement>(null);
   const [laneWidth, setLaneWidth] = useState(0);
   // The lane's height too: a track dragged taller draws bigger stills.
@@ -198,15 +198,16 @@ const FilmStrip: React.FC<{
   const tiles: { t: number; src: string }[] = [];
   if (view === 'film' && thumbs.length > 0 && laneWidth > 0 && duration > 0) {
     const tileSeconds = (tileWidth / laneWidth) * windowSeconds;
-    const first = Math.max(0, Math.floor(windowStart / tileSeconds));
-    const last = Math.ceil((windowStart + windowSeconds) / tileSeconds);
+    // What a wheel scroll can move into is drawn too: `behind` and `ahead` of the window.
+    const first = Math.max(0, Math.floor((windowStart - behind) / tileSeconds));
+    const last = Math.ceil((windowStart + windowSeconds + ahead) / tileSeconds);
     for (let k = first; k <= last && k * tileSeconds < duration; k++) tiles.push({ t: k * tileSeconds, src: nearest(k * tileSeconds + tileSeconds / 2).src });
   }
   return (
     <div ref={ref} className="absolute inset-0 pointer-events-none">
       {duration > 0 && (
         <div
-          className="absolute top-0.5 bottom-0.5 rounded-[3px] overflow-hidden border border-indigo-400/50 bg-indigo-950"
+          className="absolute top-0.5 bottom-0.5 rounded-[1px] overflow-hidden border border-black/70 bg-[#2a3d52]"
           style={{ left: `${left}%`, width: `${right - left}%` }}
         >
           {tiles.map((tile) => (
@@ -224,7 +225,7 @@ const FilmStrip: React.FC<{
           )}
           <span
             // The clip's name on a band over its pictures, as Resolve's timeline shows it.
-            className={`absolute left-0 right-0 top-0 px-1.5 text-[11px] leading-[15px] truncate text-indigo-50 bg-indigo-800 ${view === 'name' ? 'bottom-0 flex items-center' : 'h-[15px]'}`}
+            className={`absolute left-0 right-0 top-0 px-1.5 text-[11px] leading-[15px] truncate text-[#dce7f2] bg-[#2f465e] ${view === 'name' ? 'bottom-0 flex items-center' : 'h-[15px]'}`}
           >
             {name}
           </span>

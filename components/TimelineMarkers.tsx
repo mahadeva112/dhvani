@@ -30,6 +30,8 @@ interface MarkerProps {
   windowSeconds: number;
   /** Seconds drawn past the right edge, for a timeline that glides. */
   ahead?: number;
+  /** Seconds drawn before the left edge, for a wheel scroll back. */
+  behind?: number;
   total: number;
   /** The open note, by marker id. */
   editingId: string | null;
@@ -38,7 +40,7 @@ interface MarkerProps {
 }
 
 /** The flags, drawn over the ruler. */
-export const MarkerFlags: React.FC<MarkerProps> = ({ markers, onChange, windowStart, windowSeconds, ahead = 0, total, editingId, onEditingChange, onSeek }) => {
+export const MarkerFlags: React.FC<MarkerProps> = ({ markers, onChange, windowStart, windowSeconds, ahead = 0, behind = 0, total, editingId, onEditingChange, onSeek }) => {
   const rowRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: string; x: number; moved: boolean } | null>(null);
   const [dragTime, setDragTime] = useState<{ id: string; time: number } | null>(null);
@@ -55,7 +57,7 @@ export const MarkerFlags: React.FC<MarkerProps> = ({ markers, onChange, windowSt
     <div ref={rowRef} className="absolute inset-0 pointer-events-none">
       {markers.map((m, i) => {
         const at = timeOf(m);
-        if (at < windowStart - 1 || at > windowStart + windowSeconds + ahead + 1) return null;
+        if (at < windowStart - behind - 1 || at > windowStart + windowSeconds + ahead + 1) return null;
         return (
           <button
             key={m.id}
@@ -185,10 +187,10 @@ const MarkerNote: React.FC<{
 };
 
 /** A faint line down the lanes at each marker, under everything else. */
-export const MarkerLines: React.FC<{ markers: TimelineNote[]; windowStart: number; windowSeconds: number; ahead?: number }> = ({ markers, windowStart, windowSeconds, ahead = 0 }) => (
+export const MarkerLines: React.FC<{ markers: TimelineNote[]; windowStart: number; windowSeconds: number; ahead?: number; behind?: number }> = ({ markers, windowStart, windowSeconds, ahead = 0, behind = 0 }) => (
   <>
     {markers.map((m) =>
-      m.time < windowStart || m.time > windowStart + windowSeconds + ahead ? null : (
+      m.time < windowStart - behind || m.time > windowStart + windowSeconds + ahead ? null : (
         <span
           key={m.id}
           aria-hidden="true"

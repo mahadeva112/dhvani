@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { computePeaks, coversRange, drawCentreLine, drawPeaks, wantsDetail, type Peaks, type WaveAudio } from '../services/waveform';
-import { shadeOf, tintOf } from './lineColors';
+import { mutedOf, shadeOf, tintOf } from './lineColors';
 
 export type PeakData = Peaks;
 
@@ -31,7 +31,9 @@ export const WindowWaveform: React.FC<{
   spans: WaveSpan[];
   className: string;
   look?: 'bars' | 'clips';
-}> = ({ data, from, span, spans, className, look = 'bars' }) => {
+  /** With `look="clips"`: Video edit's quiet DaVinci colours and square corners. */
+  muted?: boolean;
+}> = ({ data, from, span, spans, className, look = 'bars', muted = false }) => {
   const ref = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState(0);
   /** Zoomed in past the finest blocks of audio held as peaks: the samples on screen, read from its file. */
@@ -43,7 +45,9 @@ export const WindowWaveform: React.FC<{
     observer.observe(canvas);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
+  // Drawn before the frame is painted: the canvas moves with `from` and must
+  // never show the stretch it held before for a frame.
+  useLayoutEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
     const w = canvas.clientWidth;
@@ -64,7 +68,7 @@ export const WindowWaveform: React.FC<{
     }
     const gapColor = getComputedStyle(canvas).color;
     if (look === 'clips') {
-      drawClips(ctx, peaks, from, span, spans, gapColor, w, h, dpr);
+      drawClips(ctx, peaks, from, span, spans, gapColor, w, h, dpr, muted);
       return;
     }
     // Silence leaves the lane blank but for a faint centre guide, as in DaVinci.
@@ -81,12 +85,12 @@ export const WindowWaveform: React.FC<{
         return line ? { color: line.color, alpha: line.faded ? 0.35 : 1 } : { color: gapColor };
       },
     });
-  }, [data, detail, from, span, spans, size, look]);
+  }, [data, detail, from, span, spans, size, look, muted]);
   return <canvas ref={ref} aria-hidden="true" className={`absolute inset-0 w-full h-full pointer-events-none ${className}`} />;
 };
 
 /** Clip bodies, guides and pale waveforms for `look="clips"`; between clips, the wave in `gapColor`. */
-const drawClips = (ctx: CanvasRenderingContext2D, data: PeakData, from: number, span: number, spans: WaveSpan[], gapColor: string, w: number, h: number, dpr: number) => {
+const drawClips = (ctx: CanvasRenderingContext2D, data: PeakData, from: number, span: number, spans: WaveSpan[], gapColor: string, w: number, h: number, dpr: number, muted = false) => {
   const to = from + span;
   const x = (t: number) => ((t - from) / span) * w;
   const top = 3;
@@ -102,10 +106,10 @@ const drawClips = (ctx: CanvasRenderingContext2D, data: PeakData, from: number, 
     ctx.save();
     ctx.globalAlpha = s.faded ? 0.35 : 1;
     ctx.beginPath();
-    ctx.roundRect(a, 1, b - a, h - 2, 3);
-    ctx.fillStyle = shadeOf(s.color, 0.5);
+    ctx.roundRect(a, 1, b - a, h - 2, muted ? 1 : 3);
+    ctx.fillStyle = muted ? mutedOf(s.color, 0.46) : shadeOf(s.color, 0.5);
     ctx.fill();
-    ctx.strokeStyle = shadeOf(s.color, 0.3);
+    ctx.strokeStyle = muted ? 'rgba(0,0,0,0.7)' : shadeOf(s.color, 0.3);
     ctx.lineWidth = hair;
     ctx.stroke();
     ctx.clip();
@@ -113,7 +117,7 @@ const drawClips = (ctx: CanvasRenderingContext2D, data: PeakData, from: number, 
     ctx.fillStyle = tintOf(s.color, 0.6, 0.22);
     ctx.fillRect(a, snap(mid - height / 4), b - a, hair);
     ctx.fillRect(a, snap(mid + height / 4), b - a, hair);
-    drawPeaks(ctx, data, { x: a, y: top, w: b - a, h: height, from: from + (a / w) * span, to: from + (b / w) * span, style: tintOf(s.color, 0.82) });
+    drawPeaks(ctx, data, { x: a, y: top, w: b - a, h: height, from: from + (a / w) * span, to: from + (b / w) * span, style: muted ? tintOf(s.color, 0.62, 0.92) : tintOf(s.color, 0.82) });
     ctx.restore();
   }
 };

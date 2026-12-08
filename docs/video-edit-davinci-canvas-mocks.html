@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — DaVinci canvas mocks</title>
+<style>
+:root {
+  --bg:#08090a; --panel:#111214; --panel2:#15161a; --raise:#232529; --edge:#232529; --edge2:#34363c;
+  --ink:#ececef; --ink2:#c6c8ce; --ink3:#8b8e98; --ink4:#5a5d66; --accent:#8b5cf6;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--bg); color:var(--ink); font:13px/1.45 Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", sans-serif; }
+.mono { font-family:"JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric:tabular-nums; }
+button { font:inherit; color:inherit; }
+kbd { font:11px "JetBrains Mono", monospace; padding:0 5px; border-radius:4px; border:1px solid var(--edge2); color:var(--ink2); background:var(--panel2); }
+.page { max-width:1400px; margin:0 auto; padding:20px 20px 0; }
+h1 { font-size:15px; font-weight:600; margin:0; }
+.page p { color:var(--ink3); margin:4px 0 0; max-width:980px; }
+.toprow { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:14px; flex-wrap:wrap; }
+.seg { display:inline-flex; padding:3px; gap:2px; border-radius:10px; background:var(--panel); border:1px solid var(--edge); }
+.seg button { border:0; background:none; padding:6px 12px; border-radius:7px; color:var(--ink3); cursor:pointer; }
+.seg button:hover { color:var(--ink); }
+.seg button.on { background:var(--raise); color:var(--ink); box-shadow:inset 0 0 0 1px var(--edge2); }
+.meter { display:flex; gap:14px; font-size:12px; color:var(--ink3); }
+.meter b { color:var(--ink); font-weight:600; }
+.meter .bad { color:#f87171; } .meter .ok { color:#4ade80; }
+main { max-width:1400px; margin:14px auto 40px; padding:0 20px; }
+.notes { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:14px; }
+.card { background:var(--panel); border:1px solid var(--edge); border-radius:12px; padding:12px 14px; }
+.card h2 { font-size:13px; font-weight:600; margin:0 0 6px; }
+.card ul { margin:0; padding-left:18px; color:var(--ink2); }
+.card li { margin:2px 0; }
+.card.on { box-shadow:inset 0 0 0 1px var(--accent); }
+.keys { color:var(--ink3); font-size:12px; margin-top:8px; display:flex; gap:14px; flex-wrap:wrap; }
+
+/* The editor frame both mocks share */
+.ed { background:#1b1c20; border:1px solid var(--edge); border-radius:12px; overflow:hidden; }
+.viewer { display:flex; justify-content:center; background:#0e0f11; padding:10px 0; border-bottom:1px solid #000; }
+.viewer canvas { width:400px; height:225px; display:block; background:#000; }
+.transport { display:flex; align-items:center; justify-content:center; gap:14px; height:38px; background:#1f2024; border-bottom:1px solid #000; font-size:12px; color:#c6c8ce; }
+.transport button { border:0; background:none; color:#e6e6e6; cursor:pointer; width:30px; height:28px; border-radius:6px; }
+.transport button:hover { background:#2c2d33; }
+.tc { font:600 15px "JetBrains Mono", Consolas, monospace; color:#f0a43a; letter-spacing:.5px; }
+.stage { position:relative; height:330px; }
+.stage > * { position:absolute; inset:0; }
+
+/* ---------- Mock A: now (DOM boxes, a canvas per clip, stretched JPEG stills) ---------- */
+.domtl { background:#0d0e10; overflow:hidden; cursor:default; }
+.domtl .ruler { position:absolute; left:110px; right:0; top:0; height:26px; background:#141518; border-bottom:1px solid #232529; overflow:hidden; }
+.domtl .ruler span { position:absolute; top:4px; font:11px "JetBrains Mono", monospace; color:#8b8e98; padding-left:4px; border-left:1px solid #34363c; height:22px; }
+.domtl .heads { position:absolute; left:0; top:26px; width:110px; bottom:0; background:#111214; border-right:1px solid #232529; }
+.domtl .head { display:flex; align-items:center; padding-left:10px; font-size:12px; color:#c6c8ce; border-bottom:1px solid #1d1e22; }
+.domtl .lanes { position:absolute; left:110px; right:0; top:26px; bottom:0; overflow:hidden; }
+.domtl .lane { position:relative; border-bottom:1px solid #1d1e22; }
+.domtl .clip { position:absolute; top:3px; bottom:3px; border-radius:7px; overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.12); }
+.domtl .clip .nm { position:absolute; left:6px; top:2px; font-size:11px; color:#fff; white-space:nowrap; text-shadow:0 1px 2px #000; z-index:2; }
+.domtl .clip canvas { position:absolute; inset:0; width:100%; height:100%; }
+.domtl .clip.v img { position:absolute; top:0; height:100%; object-fit:fill; }
+.domtl .clip.pick { box-shadow:0 0 0 2px #fbbf24; }
+.domtl .ph { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:#f0473c; pointer-events:none; z-index:5; }
+
+/* ---------- Mock B: one canvas ---------- */
+.cvtl { width:100%; height:100%; display:block; cursor:default; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Video edit টাইমলাইন — এখন বনাম DaVinci ধাঁচ</h1>
+  <p>একই ৫ মিনিটের প্রজেক্ট, একই ক্লিপ, দুইভাবে আঁকা। <b>Mock A</b> আজকের মতো: প্রতিটা ক্লিপ আলাদা বাক্স, প্রতিটার নিজের wave canvas, ছবি টেনে বড় করা JPEG। <b>Mock B</b> DaVinci-র মতো: পুরো টাইমলাইন <b>একটাই canvas</b>, wave আর ছবি আগে থেকে cache করা, প্রতি ফ্রেমে শুধু যা দেখা যাচ্ছে তা আঁকা। দুটোতেই জোরে জুম আর স্ক্রল করে দেখুন — ডানের মিটারে আঁকতে কত সময় লাগছে দেখাবে।</p>
+  <div class="toprow">
+    <div class="seg" id="seg">
+      <button data-m="a">Mock A · এখনকার মতো</button>
+      <button data-m="b" class="on">Mock B · DaVinci ধাঁচ (এক canvas)</button>
+    </div>
+    <div class="meter">
+      <span>ফ্রেম রেট <b id="fps" class="mono">–</b></span>
+      <span>শেষ আঁকা <b id="ms" class="mono">–</b></span>
+      <span>সবচেয়ে ধীর (১ সে) <b id="worst" class="mono">–</b></span>
+    </div>
+  </div>
+</div>
+<main>
+  <div class="ed">
+    <div class="viewer"><canvas id="viewer" width="800" height="450"></canvas></div>
+    <div class="transport">
+      <button id="home" title="শুরুতে (Home)">⏮</button>
+      <button id="play" title="চালাও / থামাও (Space)">▶</button>
+      <span class="tc" id="tc">00:00:00:00</span>
+      <span id="zoomlbl" class="mono" style="color:#8b8e98"></span>
+    </div>
+    <div class="stage" id="stage">
+      <div class="domtl" id="domtl" hidden></div>
+      <canvas class="cvtl" id="cvtl"></canvas>
+    </div>
+  </div>
+  <div class="keys">
+    <span><kbd>চাকা</kbd> আগে-পিছে</span>
+    <span><kbd>Ctrl</kbd>+<kbd>চাকা</kbd> মাউসের জায়গায় জুম</span>
+    <span><kbd>Space</kbd> চালাও</span>
+    <span>রুলারে ক্লিক/টানা = প্লেহেড</span>
+    <span>ক্লিপে ক্লিক = বাছাই</span>
+  </div>
+  <div class="notes">
+    <div class="card" id="noteA">
+      <h2>Mock A — এখন যা আছে</h2>
+      <ul>
+        <li>প্রতিটা ক্লিপ একটা HTML বাক্স; জুম করলে সব বাক্স নতুন করে মাপা হয়।</li>
+        <li>প্রতিটা অডিও ক্লিপের নিজের canvas, জুমে সবগুলো আবার আঁকা।</li>
+        <li>ভিডিও লেনে ১২০ px উঁচু JPEG ছবি টেনে বসানো — জুমে ঝাপসা, ফাঁক।</li>
+        <li>গোল কোণ, ছায়া, উজ্জ্বল রং — ভিড়ের মধ্যে চোখে লাগে।</li>
+      </ul>
+    </div>
+    <div class="card on" id="noteB">
+      <h2>Mock B — DaVinci ধাঁচ</h2>
+      <ul>
+        <li>পুরো টাইমলাইন একটা canvas; প্রতি ফ্রেমে শুধু দেখা অংশ, পিক্সেল-গ্রিডে বসানো।</li>
+        <li>wave-এর আগে থেকে তৈরি কয়েক স্তরের peak, জুম যাই হোক এক পিক্সেলে এক রেখা।</li>
+        <li>ছবি স্ক্রিনের মাপে একবার তৈরি করে রাখা — ঝকঝকে, টানা নয়; ছবির মাঝে সরু কালো দাগ।</li>
+        <li>চাপা রং, ১ px দাগ, নাম পাতলা ব্যান্ডে, কোনো ছায়া বা গোল কোণ নেই। বাছাই = কমলা ফ্রেম।</li>
+        <li>প্লেহেড, রুলার আর ঘড়ি একই ফ্রেমে আঁকা, তাই কখনো আলাদা হয়ে কাঁপে না।</li>
+      </ul>
+    </div>
+  </div>
+</main>
+
+<script>
+// ===================== Project data (same for both mocks) =====================
+const DUR = 300, FPS = 25, HEAD_W = 110, RULER_H = 26;
+let seed = 11;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+// Scenes the video cuts between.
+const SCENES = [
+  { sky:['#1f3550','#d8955e'], ground:'#2d2a26', shirt:'#c2410c', at:0 },
+  { sky:['#123a3a','#5fb3a1'], ground:'#1d2b22', shirt:'#1e40af', at:42 },
+  { sky:['#2a1f3d','#b56a8c'], ground:'#241d29', shirt:'#4d7c0f', at:97 },
+  { sky:['#3d3320','#e3c27a'], ground:'#332a1c', shirt:'#7e22ce', at:151 },
+  { sky:['#1b2433','#8fa8c9'], ground:'#1f242c', shirt:'#b91c1c', at:208 },
+  { sky:['#30201a','#e08a5a'], ground:'#2b211c', shirt:'#0f766e', at:259 },
+];
+const sceneAt = (t) => { let i = 0; for (let k = 0; k < SCENES.length; k++) if (t >= SCENES[k].at) i = k; return i; };
+function paintScene(ctx, w, h, i, t) {
+  const s = SCENES[i];
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, s.sky[0]); g.addColorStop(0.75, s.sky[1]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = s.ground; ctx.fillRect(0, h * 0.78, w, h * 0.22);
+  const sway = Math.sin(t * 1.7) * w * 0.01;
+  const cx = w * (0.38 + 0.08 * (i % 3)) + sway;
+  ctx.fillStyle = s.shirt;
+  ctx.beginPath(); ctx.ellipse(cx, h * 0.95, w * 0.16, h * 0.36, 0, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = '#d6a57c';
+  ctx.beginPath(); ctx.arc(cx, h * 0.42, h * 0.13, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1a1410';
+  ctx.beginPath(); ctx.arc(cx, h * 0.38, h * 0.13, Math.PI, 0); ctx.fill();
+}
+
+// Speech lines: original speaker lines and the dub fitted inside them.
+const lines = [];
+for (let t = 1.2; t < DUR - 3;) {
+  const len = 2 + rnd() * 4.5;
+  lines.push({ from: t, to: Math.min(DUR, t + len) });
+  t += len + 0.25 + rnd() * 1.6;
+}
+const dubClips = lines.map((l, i) => {
+  const pad = (l.to - l.from) * (0.03 + rnd() * 0.08);
+  return { from: l.from + pad, to: l.to - pad * 0.5, name: `Line ${i + 1}` };
+});
+const captions = lines.map((l, i) => ({ from: l.from, to: l.to, name: ['এই কথাটা মনে রাখবেন', 'আসল প্রশ্নটা হল', 'সবাই এভাবেই ভাবে', 'কিন্তু একটু থামুন', 'এখানেই মজা', 'ভেতরের দিকে তাকান'][i % 6] }));
+const texts = [
+  { from: 3, to: 9, name: 'Title · Dhvani' }, { from: 44, to: 50, name: 'Lower third · Name' },
+  { from: 120, to: 128, name: 'Quote' }, { from: 210, to: 216, name: 'Lower third · Place' }, { from: 288, to: 298, name: 'End card' },
+];
+const v1 = [{ from: 0, to: DUR, name: 'interview_final.mp4' }];
+
+// Peaks: min/max per 1/400 s, then halved levels (a mipmap of the wave).
+const RATE = 400;
+function speechPeaks(spans, loud) {
+  const n = DUR * RATE, mx = new Float32Array(n);
+  for (const sp of spans) {
+    const a = Math.floor(sp.from * RATE), b = Math.min(n, Math.floor(sp.to * RATE));
+    let syl = 0, sylLen = 1, phase = 0;
+    for (let k = a; k < b; k++) {
+      if (syl-- <= 0) { sylLen = Math.floor(RATE * (0.12 + rnd() * 0.2)); syl = sylLen; phase = 0.4 + rnd() * 0.6; }
+      const p = 1 - syl / sylLen;
+      const env = Math.sin(Math.PI * p) ** 0.6 * phase;
+      const edge = Math.min(1, (k - a) / (RATE * 0.06), (b - k) / (RATE * 0.08));
+      mx[k] = Math.min(1, loud * env * edge * (0.55 + rnd() * 0.45));
+    }
+  }
+  for (let k = 0; k < n; k++) if (mx[k] < 0.012) mx[k] = 0.004 + rnd() * 0.01; // room tone
+  const levels = [mx];
+  while (levels[levels.length - 1].length > 64) {
+    const src = levels[levels.length - 1], dst = new Float32Array(Math.ceil(src.length / 2));
+    for (let k = 0; k < dst.length; k++) dst[k] = Math.max(src[2 * k], src[2 * k + 1] || 0);
+    levels.push(dst);
+  }
+  return levels;
+}
+const origPeaks = speechPeaks(lines, 0.9);
+const dubPeaks = speechPeaks(dubClips, 0.8);
+// The loudest value in [t0, t1), from the level whose bins are no wider than the span.
+function peakAt(levels, t0, t1) {
+  const span = (t1 - t0) * RATE;
+  let L = 0; while (L + 1 < levels.length && (1 << (L + 1)) <= span) L++;
+  const arr = levels[L], bin = (1 << L) / RATE;
+  let a = Math.floor(t0 / bin), b = Math.max(a + 1, Math.ceil(t1 / bin));
+  if (a < 0) a = 0; if (b > arr.length) b = arr.length;
+  let m = 0; for (let k = a; k < b; k++) if (arr[k] > m) m = arr[k];
+  return m;
+}
+
+// ===================== Shared view state =====================
+const view = { start: 0, pps: 40, time: 12.0, playing: false, follow: true, pick: null };
+const MIN_PPS = 2, MAX_PPS = 2000;
+const tracks = [
+  { id:'T1', label:'T1  Text', h:34, kind:'text', clips:texts },
+  { id:'V1', label:'V1  Video', h:68, kind:'video', clips:v1 },
+  { id:'A1', label:'A1  Original', h:60, kind:'audio', clips:lines.map((l, i) => ({ ...l, name:`Speaker 1` })), peaks:origPeaks },
+  { id:'A2', label:'A2  Dub', h:60, kind:'dub', clips:dubClips, peaks:dubPeaks },
+  { id:'ST', label:'ST  Subtitles', h:28, kind:'sub', clips:captions },
+];
+const tc = (t) => {
+  const f = Math.floor(t * FPS + 1e-6), fr = f % FPS, s = Math.floor(f / FPS);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}:${p(fr)}`;
+};
+function tickStep(pps) {
+  const steps = [1/25, 2/25, 5/25, 10/25, 1, 2, 5, 10, 15, 30, 60, 120];
+  for (const s of steps) if (s * pps >= 90) return s;
+  return 300;
+}
+let mode = 'b';
+let stageW = 0, stageH = 0;
+const laneW = () => stageW - HEAD_W;
+const clampView = () => {
+  view.pps = Math.max(MIN_PPS, Math.min(MAX_PPS, view.pps));
+  const span = laneW() / view.pps;
+  view.start = Math.max(0, Math.min(Math.max(0, DUR + 10 - span), view.start));
+};
+
+// ===================== Mock B: one canvas =====================
+const cv = document.getElementById('cvtl');
+const cx = cv.getContext('2d', { alpha: false });
+let dpr = 1;
+const COL = {
+  bg:'#28282e', laneA:'#232328', laneB:'#26262b', head:'#1e1e22', headInk:'#b7b8bd', ruler:'#1d1d21', rulerInk:'#8d8e94', tick:'#4a4b52',
+  text:{ body:'#6a4a7e', band:'#563b67', edge:'#2a1d33', ink:'#eadcf3' },
+  video:{ body:'#3b5672', band:'#2f465e', edge:'#172433', ink:'#dce7f2' },
+  audio:{ body:'#36604a', band:'#2c4f3c', edge:'#14261c', ink:'#d6eadf', wave:'#9fd8b5' },
+  dub:{ body:'#2f5c66', band:'#264b54', edge:'#112a30', ink:'#d3eaef', wave:'#9cd6e3' },
+  sub:{ body:'#6d5a2f', band:'#5a4a26', edge:'#2e2512', ink:'#f3e7c8' },
+  pick:'#f5a623', playhead:'#f0473c',
+};
+// Thumbnails drawn once per (scene, height) at device pixels, then reused.
+const thumbCache = new Map();
+function thumb(i, h) {
+  const key = i + ':' + h;
+  let c = thumbCache.get(key);
+  if (!c) {
+    const w = Math.round(h * 16 / 9);
+    c = document.createElement('canvas'); c.width = w; c.height = h;
+    paintScene(c.getContext('2d'), w, h, i, 0);
+    thumbCache.set(key, c);
+  }
+  return c;
+}
+const snap = (v) => Math.round(v * dpr) / dpr;
+function drawB() {
+  const t0 = performance.now();
+  const W = stageW, H = stageH, lw = laneW();
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx.fillStyle = COL.bg; cx.fillRect(0, 0, W, H);
+  const xOf = (t) => HEAD_W + (t - view.start) * view.pps;
+  const tEnd = view.start + lw / view.pps;
+  // Lanes and heads
+  let y = RULER_H;
+  cx.font = '11px Inter, system-ui, sans-serif'; cx.textBaseline = 'middle';
+  tracks.forEach((tr, n) => {
+    tr.y = y;
+    cx.fillStyle = n % 2 ? COL.laneB : COL.laneA; cx.fillRect(HEAD_W, y, lw, tr.h);
+    cx.fillStyle = COL.head; cx.fillRect(0, y, HEAD_W, tr.h);
+    cx.fillStyle = '#141417'; cx.fillRect(0, snap(y + tr.h) - 1, W, 1);
+    cx.fillStyle = COL.headInk; cx.fillText(tr.label, 10, y + tr.h / 2);
+    y += tr.h;
+  });
+  cx.fillStyle = '#141417'; cx.fillRect(HEAD_W - 1, RULER_H, 1, H);
+  // Clips
+  cx.save(); cx.beginPath(); cx.rect(HEAD_W, RULER_H, lw, H); cx.clip();
+  for (const tr of tracks) {
+    const c = COL[tr.kind];
+    for (const clip of tr.clips) {
+      if (clip.to < view.start || clip.from > tEnd) continue;
+      let x0 = snap(xOf(clip.from)), x1 = snap(xOf(clip.to));
+      const yy = tr.y + 1, hh = tr.h - 2, w = Math.max(1, x1 - x0);
+      cx.fillStyle = c.body; cx.fillRect(x0, yy, w, hh);
+      const band = tr.kind === 'sub' || tr.kind === 'text' ? 0 : 14;
+      if (tr.kind === 'video' && w > 2) {
+        // Stills, each its own frame, crisp, with a hairline between.
+        const th = hh - band - 1, tw = Math.round(th * 16 / 9);
+        const ph = Math.round(th * dpr);
+        const first = Math.max(x0, HEAD_W - tw), last = Math.min(x1, W);
+        const startX = x0 + Math.floor((first - x0) / tw) * tw;
+        for (let x = startX; x < last; x += tw) {
+          const tt = view.start + (x - HEAD_W) / view.pps;
+          const img = thumb(sceneAt(Math.max(0, tt)), ph);
+          const dw = Math.min(tw, x1 - x);
+          cx.drawImage(img, 0, 0, img.width * (dw / tw), img.height, x, yy + band, dw, th);
+          cx.fillStyle = 'rgba(0,0,0,.55)'; cx.fillRect(x + dw - 1 / dpr, yy + band, 1 / dpr, th);
+        }
+      }
+      if ((tr.kind === 'audio' || tr.kind === 'dub') && w > 1) {
+        const top = yy + band, h2 = hh - band, mid = top + h2 / 2;
+        cx.fillStyle = 'rgba(0,0,0,.18)'; cx.fillRect(x0, snap(mid), w, 1 / dpr);
+        cx.fillStyle = c.wave;
+        const px = 1 / dpr, a = Math.max(x0, HEAD_W), b = Math.min(x1, W);
+        for (let x = a; x < b; x += px) {
+          const ta = view.start + (x - HEAD_W) / view.pps, tb = ta + px / view.pps;
+          const v = peakAt(tr.peaks, ta, tb) * (h2 / 2 - 1);
+          if (v > 0.2 / dpr) cx.fillRect(x, mid - v, px, v * 2);
+        }
+      }
+      // Name band and text
+      if (band) { cx.fillStyle = c.band; cx.fillRect(x0, yy, w, band); }
+      if (w > 24) {
+        cx.save(); cx.beginPath(); cx.rect(x0 + 1, yy, w - 2, hh); cx.clip();
+        cx.fillStyle = c.ink;
+        cx.fillText(clip.name, Math.max(x0, HEAD_W) + 5, band ? yy + band / 2 + 0.5 : yy + hh / 2 + 0.5);
+        cx.restore();
+      }
+      // 1 px edge, or the orange pick frame
+      const picked = view.pick && view.pick.clip === clip;
+      cx.strokeStyle = picked ? COL.pick : c.edge; cx.lineWidth = picked ? 2 : 1;
+      const o = picked ? 1 : 0.5 / dpr * dpr * 0.5;
+      cx.strokeRect(x0 + (picked ? 1 : 0.5), yy + (picked ? 1 : 0.5), w - (picked ? 2 : 1), hh - (picked ? 2 : 1));
+    }
+  }
+  cx.restore();
+  // Ruler
+  cx.fillStyle = COL.ruler; cx.fillRect(0, 0, W, RULER_H);
+  cx.fillStyle = '#141417'; cx.fillRect(0, RULER_H - 1, W, 1);
+  const step = tickStep(view.pps), minor = step / 5;
+  cx.save(); cx.beginPath(); cx.rect(HEAD_W, 0, lw, RULER_H); cx.clip();
+  cx.font = '10px "JetBrains Mono", Consolas, monospace'; cx.textBaseline = 'top';
+  for (let t = Math.floor(view.start / minor) * minor; t <= tEnd; t += minor) {
+    const x = snap(xOf(t)); const major = Math.abs(t / step - Math.round(t / step)) < 1e-6;
+    cx.fillStyle = major ? '#6a6b72' : COL.tick;
+    cx.fillRect(x, major ? 12 : 19, 1 / dpr, major ? RULER_H - 13 : RULER_H - 20);
+    if (major) { cx.fillStyle = COL.rulerInk; cx.fillText(tc(t), x + 4, 3); }
+  }
+  cx.restore();
+  cx.fillStyle = COL.head; cx.fillRect(0, 0, HEAD_W, RULER_H);
+  cx.fillStyle = '#f0a43a'; cx.font = '600 11px "JetBrains Mono", Consolas, monospace'; cx.textBaseline = 'middle';
+  cx.fillText(tc(view.time), 8, RULER_H / 2);
+  // Playhead: line + head, same frame as everything else
+  const px = snap(xOf(view.time));
+  if (px >= HEAD_W && px <= W) {
+    cx.fillStyle = COL.playhead; cx.fillRect(px - 0.5, RULER_H - 8, 1, H);
+    cx.beginPath(); cx.moveTo(px - 6, 2); cx.lineTo(px + 6, 2); cx.lineTo(px + 6, 10); cx.lineTo(px, 17); cx.lineTo(px - 6, 10); cx.closePath(); cx.fill();
+  }
+  return performance.now() - t0;
+}
+
+// ===================== Mock A: DOM boxes like today =====================
+const dom = document.getElementById('domtl');
+const DOMCOL = { text:'#a855f7', video:'#3b82f6', audio:'#22c55e', dub:'#14b8a6', sub:'#f59e0b' };
+let domBuilt = false, domClips = [], domRulerEl, domPh;
+// Today's stills: one small JPEG per few seconds, stretched to fill.
+const jpegs = SCENES.map((_, i) => { const c = document.createElement('canvas'); c.width = 213; c.height = 120; paintScene(c.getContext('2d'), 213, 120, i, 0); return c.toDataURL('image/jpeg', 0.6); });
+function buildDom() {
+  dom.innerHTML = '';
+  domRulerEl = document.createElement('div'); domRulerEl.className = 'ruler'; dom.appendChild(domRulerEl);
+  const heads = document.createElement('div'); heads.className = 'heads'; dom.appendChild(heads);
+  const lanes = document.createElement('div'); lanes.className = 'lanes'; dom.appendChild(lanes);
+  domClips = [];
+  for (const tr of tracks) {
+    const h = document.createElement('div'); h.className = 'head'; h.style.height = tr.h + 'px'; h.textContent = tr.label; heads.appendChild(h);
+    const lane = document.createElement('div'); lane.className = 'lane'; lane.style.height = tr.h + 'px'; lanes.appendChild(lane);
+    for (const clip of tr.clips) {
+      const el = document.createElement('div'); el.className = 'clip' + (tr.kind === 'video' ? ' v' : '');
+      el.style.background = `linear-gradient(180deg, ${DOMCOL[tr.kind]}cc, ${DOMCOL[tr.kind]}88)`;
+      const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = clip.name; el.appendChild(nm);
+      let canvas = null;
+      if (tr.peaks) { canvas = document.createElement('canvas'); el.appendChild(canvas); }
+      if (tr.kind === 'video') {
+        for (let t = 0; t < DUR; t += 5) {
+          const img = document.createElement('img'); img.src = jpegs[sceneAt(t)];
+          img.style.left = (t / DUR * 100) + '%'; img.style.width = (5 / DUR * 100 + 0.05) + '%'; el.appendChild(img);
+        }
+      }
+      el.addEventListener('pointerdown', (e) => { if (e.button === 0) { view.pick = { clip }; dirty = true; } });
+      lane.appendChild(el);
+      domClips.push({ el, clip, tr, canvas, shown: '' });
+    }
+  }
+  domPh = document.createElement('div'); domPh.className = 'ph'; lanes.appendChild(domPh);
+  domBuilt = true;
+}
+let lastDomPps = -1;
+function drawA() {
+  const t0 = performance.now();
+  if (!domBuilt) buildDom();
+  const lw = laneW(), tEnd = view.start + lw / view.pps, zoomed = view.pps !== lastDomPps;
+  lastDomPps = view.pps;
+  // Every box re-placed, as a React re-render does.
+  for (const d of domClips) {
+    const { el, clip, canvas, tr } = d;
+    el.style.left = (clip.from - view.start) * view.pps + 'px';
+    el.style.width = Math.max(1, (clip.to - clip.from) * view.pps) + 'px';
+    el.classList.toggle('pick', !!(view.pick && view.pick.clip === clip));
+    if (!canvas) continue;
+    const a = Math.max(clip.from, view.start), b = Math.min(clip.to, tEnd);
+    if (b <= a) continue;
+    const shown = zoomed ? '' : `${a.toFixed(3)}-${b.toFixed(3)}`;
+    if (shown && shown === d.shown) continue;
+    d.shown = `${a.toFixed(3)}-${b.toFixed(3)}`;
+    // The clip's canvas drawn again for its visible part.
+    const w = Math.max(1, (b - a) * view.pps), h = tr.h - 6, r = window.devicePixelRatio || 1;
+    canvas.style.left = (a - clip.from) * view.pps + 'px'; canvas.style.width = w + 'px';
+    canvas.width = Math.round(w * r); canvas.height = Math.round(h * r);
+    const g = canvas.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0);
+    g.fillStyle = 'rgba(255,255,255,.85)';
+    for (let x = 0; x < w; x += 1) {
+      const ta = a + x / view.pps;
+      const v = peakAt(tr.peaks, ta, ta + 1 / view.pps) * (h / 2 - 2);
+      g.fillRect(x, h / 2 - v, 1, v * 2);
+    }
+  }
+  // Ruler rebuilt
+  const step = tickStep(view.pps); let html = '';
+  for (let t = Math.ceil(view.start / step) * step; t <= tEnd; t += step) html += `<span style="left:${(t - view.start) * view.pps}px">${tc(t)}</span>`;
+  domRulerEl.innerHTML = html;
+  domPh.style.left = (view.time - view.start) * view.pps + 'px';
+  void dom.offsetHeight; // layout, as the browser must before it paints
+  return performance.now() - t0;
+}
+
+// ===================== Viewer =====================
+const vc = document.getElementById('viewer').getContext('2d');
+function drawViewer() {
+  paintScene(vc, 800, 450, sceneAt(view.time), view.time);
+  const cap = captions.find((c) => view.time >= c.from && view.time < c.to);
+  if (cap) {
+    vc.font = '600 30px "Noto Sans Bengali", "Nirmala UI", sans-serif'; vc.textAlign = 'center'; vc.textBaseline = 'alphabetic';
+    vc.lineWidth = 6; vc.strokeStyle = 'rgba(0,0,0,.75)'; vc.strokeText(cap.name, 400, 420);
+    vc.fillStyle = '#fff'; vc.fillText(cap.name, 400, 420); vc.textAlign = 'start';
+  }
+}
+
+// ===================== Loop, meter, input =====================
+const stage = document.getElementById('stage');
+function resize() {
+  const r = stage.getBoundingClientRect();
+  stageW = r.width; stageH = r.height; dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(stageW * dpr); cv.height = Math.round(stageH * dpr);
+  thumbCache.clear(); clampView(); dirty = true; lastDomPps = -1;
+}
+new ResizeObserver(resize).observe(stage);
+let dirty = true, lastT = performance.now(), frames = [], drawTimes = [];
+const fpsEl = document.getElementById('fps'), msEl = document.getElementById('ms'), worstEl = document.getElementById('worst');
+const tcEl = document.getElementById('tc'), zl = document.getElementById('zoomlbl');
+function loop(now) {
+  const dt = (now - lastT) / 1000; lastT = now;
+  if (view.playing) {
+    view.time = Math.min(DUR, view.time + dt);
+    if (view.time >= DUR) { view.playing = false; playBtn.textContent = '▶'; }
+    const span = laneW() / view.pps;
+    if (view.follow && view.time > view.start + span * 0.85) view.start = view.time - span * 0.15;
+    dirty = true;
+  }
+  if (dirty) {
+    dirty = false;
+    const ms = mode === 'b' ? drawB() : drawA();
+    drawViewer();
+    tcEl.textContent = tc(view.time);
+    zl.textContent = `${Math.round(view.pps)} px/s`;
+    frames.push(now); drawTimes.push({ now, ms });
+    msEl.textContent = ms.toFixed(1) + ' ms'; msEl.className = 'mono ' + (ms > 12 ? 'bad' : 'ok');
+  }
+  while (frames.length && frames[0] < now - 1000) frames.shift();
+  while (drawTimes.length && drawTimes[0].now < now - 1000) drawTimes.shift();
+  const worst = drawTimes.reduce((m, d) => Math.max(m, d.ms), 0);
+  fpsEl.textContent = frames.length ? String(frames.length) : '–';
+  worstEl.textContent = drawTimes.length ? worst.toFixed(1) + ' ms' : '–';
+  worstEl.className = 'mono ' + (worst > 16 ? 'bad' : 'ok');
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+stage.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const r = stage.getBoundingClientRect(), x = e.clientX - r.left - HEAD_W;
+  if (e.ctrlKey || e.metaKey) {
+    const at = view.start + x / view.pps;
+    view.pps *= Math.exp(-e.deltaY * 0.0022);
+    view.pps = Math.max(MIN_PPS, Math.min(MAX_PPS, view.pps));
+    view.start = at - x / view.pps;
+  } else {
+    view.start += (e.deltaY + e.deltaX) / view.pps;
+  }
+  view.follow = false; clampView(); dirty = true;
+}, { passive: false });
+let scrub = false;
+const seekTo = (e) => {
+  const r = stage.getBoundingClientRect();
+  view.time = Math.max(0, Math.min(DUR, view.start + (e.clientX - r.left - HEAD_W) / view.pps)); dirty = true;
+};
+stage.addEventListener('pointerdown', (e) => {
+  const r = stage.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (x < HEAD_W) return;
+  if (y < RULER_H) { scrub = true; stage.setPointerCapture(e.pointerId); seekTo(e); return; }
+  if (mode === 'b') {
+    const t = view.start + (x - HEAD_W) / view.pps;
+    const tr = tracks.find((k) => y >= k.y && y < k.y + k.h);
+    const clip = tr && tr.clips.find((c) => t >= c.from && t <= c.to);
+    view.pick = clip ? { clip } : null; dirty = true;
+  }
+});
+stage.addEventListener('pointermove', (e) => { if (scrub) seekTo(e); });
+stage.addEventListener('pointerup', () => { scrub = false; });
+const playBtn = document.getElementById('play');
+const togglePlay = () => { view.playing = !view.playing; view.follow = true; playBtn.textContent = view.playing ? '⏸' : '▶'; dirty = true; };
+playBtn.onclick = togglePlay;
+document.getElementById('home').onclick = () => { view.time = 0; view.start = 0; dirty = true; };
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if (e.code === 'Home') { view.time = 0; view.start = 0; dirty = true; }
+});
+document.getElementById('seg').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  mode = b.dataset.m;
+  for (const x of document.querySelectorAll('#seg button')) x.classList.toggle('on', x === b);
+  dom.hidden = mode !== 'a'; cv.hidden = mode !== 'b';
+  document.getElementById('noteA').classList.toggle('on', mode === 'a');
+  document.getElementById('noteB').classList.toggle('on', mode === 'b');
+  lastDomPps = -1; dirty = true;
+});
+</script>
+</body>
+</html>

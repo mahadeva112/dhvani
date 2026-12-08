@@ -53,7 +53,7 @@ import { MarkerFlags, MarkerLines, MarkerList, newMarker, sortMarkers } from './
 import type { TimelineNote } from '../types';
 import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
 import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, isStreamedAudio, wantsDetail, type WaveAudio } from '../services/waveform';
-import { hueOf, shadeOf, tintOf, withAlpha } from './lineColors';
+import { hueOf, mutedOf, shadeOf, tintOf, withAlpha } from './lineColors';
 import { readWaveAudio } from '../services/audioService';
 import { alignTakeWords } from '../services/syncTakesService';
 import { isVideoFile } from '../services/davinciExport';
@@ -453,7 +453,8 @@ const PartWave: React.FC<{
   const b = shown ? Math.min(length, shown.to) : length;
   /** Zoomed in past the finest blocks of a bank held as peaks: the samples it shows, read from the file. */
   const [detail, setDetail] = useState<PeakData | null>(null);
-  useEffect(() => {
+  // Before the frame is painted, so a part's canvas never shows its old stretch for a frame.
+  useLayoutEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
     const w = canvas.clientWidth;
@@ -497,7 +498,7 @@ const PartWave: React.FC<{
       h: height,
       from: start + a * rate,
       to: start + b * rate,
-      style: tintOf(hue, 0.82),
+      style: bandTop ? tintOf(hue, 0.62, 0.92) : tintOf(hue, 0.82),
       gain: (t) => {
         // t is in the bank; the fades are in the part's own (played) time.
         const at = (t - start) / rate;
@@ -609,15 +610,16 @@ const ClipBox = React.memo<ClipBoxProps>(
     return (
       <div
         data-part={part.id}
-        className={`absolute ${laneTop !== undefined ? '' : 'top-1.5 bottom-1.5'} rounded-[3px] border overflow-hidden ${chunk.original && !chunk.file ? 'border-dashed' : ''} ${part.muted || silenced ? 'opacity-35' : ''} ${
+        className={`absolute ${laneTop !== undefined ? '' : 'top-1.5 bottom-1.5'} ${pro ? 'rounded-[1px]' : 'rounded-[3px]'} border overflow-hidden ${chunk.original && !chunk.file ? 'border-dashed' : ''} ${part.muted || silenced ? 'opacity-35' : ''} ${
           pro ? (chosen || picked ? 'outline outline-2 -outline-offset-1 outline-amber-400 z-10' : '') : chosen ? 'ring-2 ring-slate-100 z-10' : picked ? 'ring-2 ring-indigo-300 z-10' : ''
         }`}
         style={{
           ...(laneTop !== undefined && { top: laneTop, height: laneHeight - 10 }),
           left: `${left}%`,
           width: `${width}%`,
-          background: shadeOf(hue, 0.5),
-          borderColor: shadeOf(hue, 0.3),
+          // Video edit: quiet colours and a near-black hairline, as DaVinci draws clips.
+          background: pro ? mutedOf(hue, 0.46) : shadeOf(hue, 0.5),
+          borderColor: pro ? 'rgba(0,0,0,0.7)' : shadeOf(hue, 0.3),
           backgroundImage: part.muted ? 'repeating-linear-gradient(135deg, rgba(148,163,184,0.18) 0 4px, transparent 4px 8px)' : undefined,
         }}
         title={
@@ -632,7 +634,7 @@ const ClipBox = React.memo<ClipBoxProps>(
         <span
           className={`absolute inset-x-0 ${pro ? 'top-0 text-[11px] px-1.5' : 'bottom-0 text-[10.5px] px-1'} flex items-center gap-1 overflow-hidden whitespace-nowrap font-medium leading-none pointer-events-none`}
           // Always white: the band is a dark shade of the line's colour in either theme (Light turns text-white black).
-          style={{ height: NAME_BAND_PX, background: shadeOf(hue, 0.38), color: 'rgba(255,255,255,0.92)' }}
+          style={{ height: NAME_BAND_PX, background: pro ? mutedOf(hue, 0.34) : shadeOf(hue, 0.38), color: 'rgba(255,255,255,0.92)' }}
         >
           <span className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />
           {chunk.label}
@@ -1538,8 +1540,10 @@ export interface LaneClock {
   pct: (t: number) => number;
   windowStart: number;
   windowSeconds: number;
-  /** Seconds drawn past the right edge, so a glide shows no gap. */
+  /** Seconds drawn past the right edge, so a glide or a wheel scroll shows no gap. */
   ahead: number;
+  /** Seconds drawn before the left edge, so a wheel scroll back shows no gap. */
+  behind: number;
   /** Whether any of `start`–`end` is drawn. */
   onScreen: (start: number, end: number) => boolean;
   /** The time under a pointer at `clientX`. */
@@ -2022,10 +2026,10 @@ export const SyncEditTimeline: React.FC<{
     if (!draft) settledMediaEnd.current = mediaEnd;
   }, [draft, mediaEnd]);
   const viewEnd = compactVideo && draft ? settledMediaEnd.current : mediaEnd;
-  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd) });
+  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: true, smoothScroll: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd) });
   const splitBoxRef = useRef<HTMLDivElement>(null);
   const videoPaneRef = useRef<HTMLDivElement>(null);
-  const { windowStart, windowSeconds, scrollEnd, ahead } = zoom;
+  const { windowStart, windowSeconds, scrollEnd, ahead, behind } = zoom;
   const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
   const playheadRef = useWindowPlayheads({
     reportedTime: currentTime,
@@ -4225,8 +4229,8 @@ export const SyncEditTimeline: React.FC<{
 
   // ---- Drawing ----
 
-  // Gliding, `ahead` more is drawn past the right edge, for the timeline to move into.
-  const onScreen = (start: number, end: number) => end >= windowStart - 1 && start <= windowStart + windowSeconds + ahead + 1;
+  // `ahead` more is drawn past the right edge and `behind` before the left, for a wheel scroll to move into.
+  const onScreen = (start: number, end: number) => end >= windowStart - behind - 1 && start <= windowStart + windowSeconds + ahead + 1;
   const visible = chunks.filter((c) => onScreen(c.part.start, partEnd(c.part)));
   /**
    * Zoomed in, the stretch of a long part worth drawing, in its own played
@@ -5474,6 +5478,7 @@ export const SyncEditTimeline: React.FC<{
                   windowStart={windowStart}
                   windowSeconds={windowSeconds}
                   ahead={ahead}
+                  behind={behind}
                   total={zoom.extent}
                   editingId={editingMarker}
                   onEditingChange={setEditingMarker}
@@ -5487,7 +5492,7 @@ export const SyncEditTimeline: React.FC<{
         );
         const markerLines = () => (
           <div ref={zoom.strip} className="absolute inset-0 z-10 pointer-events-none">
-            <MarkerLines markers={markers} windowStart={windowStart} windowSeconds={windowSeconds} ahead={ahead} />
+            <MarkerLines markers={markers} windowStart={windowStart} windowSeconds={windowSeconds} ahead={ahead} behind={behind} />
           </div>
         );
         const videoRows = (
@@ -5517,7 +5522,7 @@ export const SyncEditTimeline: React.FC<{
               }
             >
               <div ref={zoom.strip} className="absolute inset-0">
-                {lane.render({ pct, windowStart, windowSeconds, ahead, onScreen, timeAt })}
+                {lane.render({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt })}
                 {lane.fileDrop === 'video' && fileDrop?.video && (fileDrop.videoTrack === undefined || fileDrop.videoTrack === lane.videoTrack) && (
                   <>
                     <span aria-hidden="true" className="absolute inset-0 z-20 pointer-events-none border border-violet-400 bg-violet-400/15" />
@@ -5551,8 +5556,8 @@ export const SyncEditTimeline: React.FC<{
             onPointerCancel={onOriginalPointerCancel}
           >
             <div ref={zoom.strip} className="absolute inset-0">
-            <div className="absolute top-0 bottom-0 left-0" style={{ width: `${((windowSeconds + ahead) / windowSeconds) * 100}%` }}>
-              <WindowWaveform data={sourcePeaks} from={windowStart} span={windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" />
+            <div className="absolute top-0 bottom-0" style={{ left: `${(-behind / windowSeconds) * 100}%`, width: `${((behind + windowSeconds + ahead) / windowSeconds) * 100}%` }}>
+              <WindowWaveform data={sourcePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" muted={compactVideo} />
             </div>
             {pick && onScreen(pick.from, pick.to) && (
               <span
@@ -5721,7 +5726,7 @@ export const SyncEditTimeline: React.FC<{
           ref={zoom.lanesRef}
           className="relative min-w-0 select-none"
           style={{ overflowX: 'clip' }}
-          onWheel={wheelScroll(windowSeconds, (s) => zoom.scrollTo(zoom.viewStart() + s))}
+          onWheel={wheelScroll(windowSeconds, (s) => zoom.smoothScrollTo(zoom.viewStart() + s))}
         >
                 {ruler}
                 {markerLines()}
@@ -5771,7 +5776,7 @@ export const SyncEditTimeline: React.FC<{
           ref={zoom.lanesRef}
           className="relative min-w-0 select-none"
           style={{ overflowX: 'clip' }}
-          onWheel={wheelScroll(windowSeconds, (s) => zoom.scrollTo(zoom.viewStart() + s))}
+          onWheel={wheelScroll(windowSeconds, (s) => zoom.smoothScrollTo(zoom.viewStart() + s))}
         >
                 {ruler}
                 {markerLines()}
