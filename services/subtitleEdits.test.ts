@@ -134,6 +134,18 @@ test('with Keep punctuation off, marks typed by hand are left out of the file', 
   assert.equal(editedSrt(cuesForExport([{ start: 0, end: 1, text: '।' }], false)), '');
 });
 
+test('with Keep punctuation on, a Malayalam lone-dot subtitle is left out and pause dots go', () => {
+  const cues = [
+    { start: 0, end: 1, text: '..അങ്ങനെ നമ്മുടെ..' },
+    { start: 1, end: 1.5, text: '.' },
+    { start: 1.5, end: 3, text: 'അതായത്, ശരി?' },
+  ];
+  assert.equal(
+    editedSrt(cuesForExport(cues, true)),
+    '1\n00:00:00,000 --> 00:00:01,000\nഅങ്ങനെ നമ്മുടെ\n\n2\n00:00:01,500 --> 00:00:03,000\nഅതായത്, ശരി?'
+  );
+});
+
 test('with Keep punctuation on, edited exports still remove pause ellipses', () => {
   const cues = [
     { start: 0, end: 1, text: 'Wait...listen!\n…\n2.5 seconds, okay?' },

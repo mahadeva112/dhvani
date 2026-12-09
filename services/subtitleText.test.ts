@@ -28,6 +28,18 @@ test('pause ellipses leave word spacing, punctuation, and line breaks intact', (
   assert.equal(stripSubtitleEllipses('Hello...? "Yes..."'), 'Hello? "Yes"');
 });
 
+test('Malayalam pause dots: two dots, leading dots and a lone dot go; real marks stay', () => {
+  assert.equal(stripSubtitleEllipses('..അങ്ങനെ'), 'അങ്ങനെ');
+  assert.equal(stripSubtitleEllipses('അതായത്..'), 'അതായത്');
+  assert.equal(stripSubtitleEllipses('നമ്മുടെ..ജീവിതം'), 'നമ്മുടെ ജീവിതം');
+  assert.equal(stripSubtitleEllipses('. പരിമിതികളെ'), 'പരിമിതികളെ');
+  assert.equal(stripSubtitleEllipses('.'), '');
+  assert.equal(stripSubtitleEllipses('..'), '');
+  assert.equal(stripSubtitleEllipses('ശരി,\n.\nഅല്ലേ?'), 'ശരി,\n\nഅല്ലേ?');
+  assert.equal(stripSubtitleEllipses('ഇത് 2.5 സെക്കൻഡ്.'), 'ഇത് 2.5 സെക്കൻഡ്.');
+  assert.equal(stripSubtitleEllipses('എന്ത്?'), 'എന്ത്?');
+});
+
 test('a hyphenated pair becomes two words', () => {
   assert.equal(stripPunctuation('धीरे-धीरे'), 'धीरे धीरे');
 });

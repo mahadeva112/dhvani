@@ -19,14 +19,28 @@ const NUMBER_HOLD_RE = /\u0000(\d)/g;
 /** Every punctuation mark, kept % & @ # aside, and the ASCII marks typed in their place. */
 const PUNCTUATION = /(?![%&@#])[\p{P}|~^`<>¦]/gu;
 
-/** Removes pause ellipses while preserving word separation and subtitle lines. */
+/** Marks a pause leaves behind: dots, ellipses, commas, colons. */
+const STRAY_MARKS = '.…,;:';
+/** Stray marks at the start of a line ("..അങ്ങനെ", ". word"). */
+const LEADING_STRAY = new RegExp(`^[^\\S\\r\\n]*[${STRAY_MARKS}]+[^\\S\\r\\n]*`, 'gmu');
+/** A line, or a lone word, of nothing but stray marks ("." on its own). */
+const ONLY_STRAY = new RegExp(`^[^\\S\\r\\n]*[${STRAY_MARKS}][${STRAY_MARKS}\\t \\u00a0]*$`, 'gmu');
+
+/**
+ * Removes pause ellipses while preserving word separation and subtitle lines.
+ * Two dots count as a pause too ("അതായത്..", "..അങ്ങനെ"); a line left with
+ * only stray dots or commas, or starting with them, loses them.
+ */
 export const stripSubtitleEllipses = (text: string): string =>
-  text.replace(/[^\S\r\n]*(?:\.{3,}|…)[.…]*[^\S\r\n]*/g, (match, offset: number, source: string) => {
-    const before = source[offset - 1] ?? '';
-    const after = source[offset + match.length] ?? '';
-    const closes = /[,.;:!?।॥،。、，！？)\]}”’»]/u.test(after) || (/^["']$/.test(after) && !/\s$/.test(match));
-    return /\S/.test(before) && /\S/.test(after) && !closes ? ' ' : '';
-  });
+  text
+    .replace(/[^\S\r\n]*(?:\.{2,}|…)[.…]*[^\S\r\n]*/g, (match, offset: number, source: string) => {
+      const before = source[offset - 1] ?? '';
+      const after = source[offset + match.length] ?? '';
+      const closes = /[,.;:!?।॥،。、，！？)\]}”’»]/u.test(after) || (/^["']$/.test(after) && !/\s$/.test(match));
+      return /\S/.test(before) && /\S/.test(after) && !closes ? ' ' : '';
+    })
+    .replace(ONLY_STRAY, '')
+    .replace(LEADING_STRAY, '');
 
 /** One line without punctuation: marks become spaces, spaces collapse. */
 export const stripPunctuation = (text: string): string => {

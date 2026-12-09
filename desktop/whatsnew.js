@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.98',
+    changes: [
+      'Subtitles drop stray pause dots (.. at the start or end of a line) and subtitles that are only a dot, even when Keep punctuation is on.',
+    ],
+  },
+  {
     version: '1.5.97',
     changes: [
       'Subtitle downloads leave out pause ellipses (...) even when Keep punctuation is on.',
