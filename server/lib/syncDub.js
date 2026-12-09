@@ -1153,28 +1153,42 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       return best ? best.i : null;
     };
     /*
-     * Cuts at the original's pauses are kept only where no line comes out
-     * worse than it does with none: its first word no further off, its end no
-     * further into the next line. A part that would open more new silence
-     * before it than sourceCutMaxInsert is held back to that (autoCaps); a
-     * line that still comes out worse costs the nearest line with such cuts,
-     * itself or the one before it, its cuts (autoOff).
+     * Compare the timing with and without cuts at the original's pauses.
+     * Look at each line's first word and any overlap into the next line.
+     * A part that would open more new silence
+     * before it than sourceCutMaxInsert is held back to that (autoCaps).
+     * When a requested cut makes the timing worse, try a smaller gap before
+     * deferring it to a split that leaves the placement alone.
      */
     const settleSourceCuts = (lines, solved, base) => {
+      const tightened = new Set();
       for (let round = 0; round < SOURCE_CUT_ROUNDS; round++) {
         let changed = false;
-        solved.items.forEach((item, k) => {
+        const capGap = (item, k, maxGap) => {
           if (!item.block.auto || k === 0 || solved.items[k - 1].line !== item.line) return;
           const before = solved.at[k - 1] + solved.items[k - 1].length + item.block.pauseBefore;
-          if (solved.at[k] - before <= join.sourceCutMaxInsert + 1e-3) return;
-          autoCaps.set(`${item.line.i}:${item.block.auto}`, before + join.sourceCutMaxInsert);
+          if (solved.at[k] - before <= maxGap + 1e-3) return;
+          autoCaps.set(`${item.line.i}:${item.block.auto}`, before + maxGap);
           changed = true;
+        };
+        solved.items.forEach((item, k) => {
+          const maxGap = tightened.has(item.line.i) ? Math.min(SOURCE_CUT_SLACK, join.sourceCutMaxInsert) : join.sourceCutMaxInsert;
+          capGap(item, k, maxGap);
         });
         for (const [i, fit] of fitOf(solved)) {
           const was = base.get(i);
           if (!was || (fit.over <= was.over + SOURCE_CUT_SLACK && fit.start <= was.start + 2 * SOURCE_CUT_SLACK)) continue;
           const blamed = nearestCutLine(lines, i);
           if (blamed === null) continue;
+          const canKeepCut = timingProtection !== 'strict' && !holdLocked && autoCuts[blamed].some((cut) => cut.sure);
+          if (canKeepCut && !tightened.has(blamed)) {
+            tightened.add(blamed);
+            const maxGap = Math.min(SOURCE_CUT_SLACK, join.sourceCutMaxInsert);
+            solved.items.forEach((item, k) => {
+              if (item.line.i === blamed) capGap(item, k, maxGap);
+            });
+            continue;
+          }
           autoOff.add(blamed);
           changed = true;
         }
@@ -1217,6 +1231,31 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       const { i, n } = line;
       const clip = clips[i];
       const chunks = line.blocks.flatMap((block) => block.chunks.map(({ from, to, start }) => ({ from, to, start })));
+      // When opening a gap would displace nearby speech, keep the requested
+      // split at its word boundary without moving either of its parts.
+      const deferred = sourceCutsMade.get(i);
+      const requested = new Set(autoCuts[i].filter((cut) => cut.sure).map((cut) => cut.letters));
+      if (timingProtection !== 'strict' && !holdLocked && deferred?.skipped.some((cut) => cut.why === 'later' && requested.has(cut.letters))) {
+        const cutBlocks = chunkLineOf(i, new Set()).blocks;
+        const sampleOf = new Map(cutBlocks.filter((block) => block.auto).map((block) => [block.auto, block.from]));
+        const cutOf = new Map(sourceCutsMade.get(i).made.map((cut) => [cut.letters, cut]));
+        const made = [...deferred.made];
+        const skipped = [];
+        for (const cut of deferred.skipped) {
+          const at = cut.why === 'later' && requested.has(cut.letters) ? sampleOf.get(cut.letters) : undefined;
+          const k = at === undefined ? -1 : chunks.findIndex((chunk) => chunk.from <= at && at < chunk.to);
+          if (k < 0 || (k === 0 && at === chunks[0].from)) {
+            skipped.push(cut);
+            continue;
+          }
+          const chunk = chunks[k];
+          if (chunk.from !== at) {
+            chunks.splice(k, 1, { ...chunk, to: at }, { ...chunk, from: at, start: chunk.start + (at - chunk.from) / sampleRate });
+          }
+          made.push(cutOf.get(cut.letters));
+        }
+        sourceCutsMade.set(i, { made, skipped });
+      }
       chunkPlan.set(i, chunks);
       // The line's first sample, had it been placed whole: what its words are measured from.
       const origin = chunks[0].start - chunks[0].from / sampleRate;

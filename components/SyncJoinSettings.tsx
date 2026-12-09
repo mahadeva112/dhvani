@@ -1012,7 +1012,7 @@ export const SyncJoinSectionControls: React.FC<{
               disabled={disabled || !join.matchSourcePauses} def={D.unmatchedPause} onChange={(v) => set('unmatchedPause', v)} />
             <Toggle
               label="Cut at the original's pauses"
-              hint="Where the original speaker paused but the voice read on, the line is cut there and the part after it starts where the speaker starts again. At the voice's own pause, else only after a comma or full stop where the sound dips. A line is never cut so it runs later. Chunk sync only."
+              hint="Sync cuts the dub at the original speaker's pauses, between words if the voice reads on. The next part follows the original speaker as closely as the timing allows. Requires Chunk sync."
               checked={join.cutAtSourcePauses}
               disabled={disabled || !join.chunkSync}
               def={D.cutAtSourcePauses}

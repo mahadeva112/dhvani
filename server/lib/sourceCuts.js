@@ -41,7 +41,7 @@ const cueText = (cue) => String(cue?.textTarget || cue?.targetText || '').trim()
 
 /** The cue's line with the speaker's pauses its translation kept, while the cue still says that translation. */
 const pausedText = (cue) => {
-  const paused = String(cue?.pausedTarget || '').trim();
+  const paused = String(cue?.sourcePauseText || cue?.pausedTarget || '').trim();
   return paused && stripPauses(paused) === cueText(cue) ? paused : null;
 };
 

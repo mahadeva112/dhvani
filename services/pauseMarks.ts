@@ -85,7 +85,7 @@ const PUNCT_END = /[,.;:!?।॥–—…]$/u;
 const letterCount = (text: string) => text.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]/gu, '').length;
 
 /**
- * Cut at pauses, for the pauses a line's word order has no place for: a mark
+ * For the pauses a line's word order has no place for: a mark
  * put where the line is as far through as the speaker is through their
  * speech at the pause, between the marks it already has, at the nearest
  * comma or full stop within a quarter of that stretch, else between the
@@ -178,4 +178,31 @@ export const guessMissingMarks = (seg: AudioSegment): { pausedTarget: string; gu
   const pausedTarget = out.join(' ');
   if (withoutPauseTags(pausedTarget) !== line || !guessed.length) return null;
   return { pausedTarget, guessed };
+};
+
+/** Prepare the cue metadata Sync uses to cut both marked pauses and gaps between cues. */
+export const prepareSyncPauseCuts = async (
+  segments: AudioSegment[],
+  language: string,
+  { signal, lockedCueIds }: { signal?: AbortSignal; lockedCueIds: ReadonlySet<string> }
+): Promise<AudioSegment[]> => {
+  const eligible = (seg: AudioSegment) => !lockedCueIds.has(String(seg.id)) && Boolean(dubText(seg));
+  const { marked } = await requestPauseMarks(segments.filter(eligible), language, { signal }).catch((err) => {
+    if (signal?.aborted) throw err;
+    // Sync can still place the cuts from the timed words if the marking service is unavailable.
+    console.warn('Pause marking failed. Sync will estimate the missing cuts.', err);
+    return { marked: [] };
+  });
+  signal?.throwIfAborted();
+  const base = withPauseMarks(segments, marked) ?? segments;
+  return base.map((seg) => {
+    if (!eligible(seg)) return seg;
+    const guess = guessMissingMarks(seg);
+    if (!guess && seg.cutEveryPause) return seg;
+    return {
+      ...seg,
+      ...(guess && { pausedTarget: guess.pausedTarget, pauseGuess: { paused: guess.pausedTarget, marks: guess.guessed } }),
+      cutEveryPause: true,
+    };
+  });
 };

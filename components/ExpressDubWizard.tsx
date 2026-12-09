@@ -112,7 +112,7 @@ import { ReviewKeysHints, ReviewViewMenu, ShowLinesMenu, ToolCount, ToolDot, Too
 import { CenteredPanel } from './CenteredPanel';
 import { ReviewTranslationPanel } from './review/ReviewTranslationPanel';
 import { checkGrammar as checkGrammarLines, type GrammarFix, type GrammarState } from '../services/grammarCheck';
-import { guessMissingMarks, needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/pauseMarks';
+import { needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/pauseMarks';
 import { AnchoredPopover } from './AnchoredPopover';
 import { VoiceSelectorCard, SelectedVoiceSummary, POPULAR_ELEVENLABS_VOICES, VoiceEngine } from './VoiceSelectorCard';
 import { MediaStrip } from './MediaStrip';
@@ -2440,8 +2440,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   };
   /*
     Mark pauses: the original's pauses put into lines that have no marks for
-    them, words unchanged, so Sync cuts each line there. Only on a click (the
-    line's own button, or Mark pauses for every such line); one Undo step.
+    them, words unchanged, so the positions can be reviewed before Sync.
   */
   const [pauseMarking, setPauseMarking] = useState<ReadonlySet<string>>(() => new Set());
   const [noPlaceForMarks, setNoPlaceForMarks] = useState<ReadonlySet<string>>(() => new Set());
@@ -2487,67 +2486,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const stopPauseMarks = () => {
     pauseMarkAbort.current?.abort();
     setPauseMarking(new Set());
-  };
-  /** Lines Mark pauses can still try: no marks, and not already found to have no place for them. */
-  const markableLines = unmarkedLines.filter((u) => !noPlaceForMarks.has(u.key));
-  /**
-   * Lines Cut at pauses would cut further: Mark pauses can still put marks in
-   * them, or the voice may read on through a mark they have ('maybe').
-   */
-  const markableKeys = new Set(markableLines.map((u) => u.key));
-  /** Cues with pauses the word order had no place for, that an estimate can still place. */
-  const guessableIds = useMemo(() => new Set(segments.filter((seg) => guessMissingMarks(seg) !== null).map((seg) => String(seg.id))), [segments]);
-  const uncutLines = linePreview
-    ? linePreview.units.filter(
-        (u) => markableKeys.has(u.key) || u.cueIds.some((id) => guessableIds.has(String(id))) || (u.pauseMarks ?? []).some((m) => m.state === 'maybe')
-      )
-    : [];
-  /*
-    Cut at pauses, for the lines not cut at the original's pauses: marks put
-    in those with none (Mark pauses); where the word order has no place for
-    one, a mark placed by estimate (guessMissingMarks, shown in its own
-    colour); then each of their cues set to be cut at every mark
-    (cutEveryPause), so Sync cuts there even where the voice reads on. No word
-    changes; one Undo step.
-  */
-  const cutAtPauses = async (units: SyncPreviewUnit[]) => {
-    const keys = units.map((u) => u.key).filter((key) => !pauseMarking.has(key));
-    if (!keys.length) return;
-    const picked = units.filter((u) => keys.includes(u.key));
-    const ids = new Set(picked.flatMap((u) => u.cueIds.map(String)));
-    const toMark = segments.filter((seg) => ids.has(String(seg.id)) && needsPauseMarks(seg));
-    const abort = pauseMarkAbort.current && !pauseMarkAbort.current.signal.aborted ? pauseMarkAbort.current : new AbortController();
-    pauseMarkAbort.current = abort;
-    setPauseMarking((now) => new Set([...now, ...keys]));
-    try {
-      const { marked, missed } = toMark.length ? await requestPauseMarks(toMark, targetLanguage, { signal: abort.signal }) : { marked: [], missed: [] };
-      if (abort.signal.aborted) return;
-      const now = latestSegments.current;
-      const base = withPauseMarks(now, marked) ?? now;
-      let changed = base !== now;
-      const next = base.map((seg) => {
-        if (!ids.has(String(seg.id))) return seg;
-        const guess = guessMissingMarks(seg);
-        if (!guess && seg.cutEveryPause) return seg;
-        changed = true;
-        return {
-          ...seg,
-          ...(guess && { pausedTarget: guess.pausedTarget, pauseGuess: { paused: guess.pausedTarget, marks: guess.guessed } }),
-          cutEveryPause: true,
-        };
-      });
-      if (changed) onReplaceSegments(next);
-      // Lines still without a mark anywhere (too few words to cut between): Mark pauses had no place either.
-      const byId = new Map(next.map((seg) => [String(seg.id), seg]));
-      const missedIds = new Set(missed);
-      const none = picked.filter((u) => u.cueIds.some((id) => missedIds.has(String(id)) && needsPauseMarks(byId.get(String(id)) as AudioSegment)));
-      if (none.length) setNoPlaceForMarks((set) => new Set([...set, ...none.map((u) => u.key)]));
-    } catch (err) {
-      if (abort.signal.aborted) return;
-      reportError(err, { title: 'Cut at pauses failed', safe: 'No line was changed.' });
-    } finally {
-      setPauseMarking((now) => new Set([...now].filter((key) => !keys.includes(key))));
-    }
   };
   /*
     Spread a stuck passage: a cue holding the words of the empty cues next to
@@ -2604,7 +2542,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** Whether the cues still hold what was sent: the passage in its cue, the others empty. */
   const stillStuck = (now: AudioSegment[], ids: Set<string>, holderId: string, text: string) =>
     now.every((seg) => !ids.has(String(seg.id)) || (String(seg.id) === holderId ? getTargetText(seg).trim() === text : !getTargetText(seg).trim()));
-  /** New lines in; marks and cuts were for the old words, so Cut at pauses works them out again. */
+  /** New lines in; Sync works out their pause cuts from the new wording. */
   const withSpread = (now: AudioSegment[], textOf: Map<string, string>) =>
     now.map((seg) => {
       const next = textOf.get(String(seg.id));
@@ -4756,29 +4694,16 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   </div>
                 )}
 
-                {/* Cut at pauses for every line not cut at its original's pauses: shown only while there is one. */}
-                {reviewMode !== 'qa' && linePreview && (pauseMarking.size > 0 || uncutLines.length > 0) && (
-                  pauseMarking.size > 0 ? (
-                    <button
-                      type="button"
-                      onClick={stopPauseMarks}
-                      title="Stop marking. Lines already marked keep their marks; Undo takes them off."
-                      className="h-8 px-2.5 flex items-center gap-1.5 rounded-xl border border-indigo-600 bg-indigo-950 text-xs font-medium text-indigo-300 hover:bg-indigo-600 hover:text-white transition-colors cursor-default whitespace-nowrap"
-                    >
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Marking {pauseMarking.size} · Stop
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => cutAtPauses(uncutLines)}
-                      title={`${uncutLines.length} line${uncutLines.length === 1 ? ' is' : 's are'} not cut at every pause the original makes. Cut them there: marks go in where a line has none, by estimate (in pink) where its word order has no exact place, and Sync cuts at each mark even where the voice reads on. No word changes, one Undo step.`}
-                      className="h-8 px-2.5 flex items-center gap-1.5 rounded-xl border border-indigo-600 bg-indigo-950 text-xs font-medium text-indigo-300 hover:bg-indigo-600 hover:text-white transition-colors cursor-default whitespace-nowrap"
-                    >
-                      <span className="font-semibold">‖</span>
-                      Cut at pauses <span className="font-mono tabular-nums">{uncutLines.length}</span>
-                    </button>
-                  )
+                {reviewMode !== 'qa' && pauseMarking.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={stopPauseMarks}
+                    title="Stop marking. Lines already marked keep their marks; Undo takes them off."
+                    className="h-8 px-2.5 flex items-center gap-1.5 rounded-xl border border-indigo-600 bg-indigo-950 text-xs font-medium text-indigo-300 hover:bg-indigo-600 hover:text-white transition-colors cursor-default whitespace-nowrap"
+                  >
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Marking {pauseMarking.size} · Stop
+                  </button>
                 )}
 
                 {/* Icons only (Mock B, 2026-11-27): Find, Show, Speakers, Grammar, More, each named in its hover tip */}
