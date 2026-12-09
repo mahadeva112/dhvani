@@ -59,6 +59,8 @@ interface Progress {
 
 /** Characters per second above which a line is hard to say in its cue. */
 const FAST_CPS = 18;
+const CUE_GRID = 'grid-cols-[1.75rem_minmax(0,1fr)] @xl:grid-cols-[2.25rem_minmax(0,1fr)_minmax(0,1.3fr)_7rem] items-start gap-x-2.5 px-2.5';
+const MOVE_WORD_BUTTON = 'flex size-[22px] items-center justify-center rounded-md border border-edge text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-indigo-400 disabled:pointer-events-none disabled:opacity-25';
 
 const durationOf = (seg: AudioSegment) => Math.max(0.5, seg.duration || seg.endTime - seg.startTime || 1);
 
@@ -598,6 +600,7 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
   // A 2-hour project has thousands of cues: only those in view are drawn, so typing in one doesn't redraw them all.
   // The window's body scrolls them (the list grows with its cues).
   const rowsRef = useRef<HTMLDivElement>(null);
+  const reviewRef = useRef<HTMLElement>(null);
   const rows = useWindowRows({
     scroller: rowsRef,
     count: isOpen ? visible.length : 0,
@@ -606,6 +609,10 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
     data: visible.length,
     gap: 6,
   });
+
+  useEffect(() => {
+    if (isOpen && hasAligned) reviewRef.current?.scrollIntoView({ block: 'start' });
+  }, [isOpen, hasAligned]);
 
   if (!isOpen) return null;
 
@@ -618,7 +625,7 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center sm:p-6 bg-slate-950/80 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center sm:p-6 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={(e) => e.target === e.currentTarget && !isAligning && onClose()}
     >
       <PageScrollLock />
@@ -626,9 +633,9 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="align-title"
-        className="w-full max-w-[65rem] min-h-full sm:min-h-0 sm:my-auto sm:max-h-[calc(100vh-3rem)] flex flex-col sm:rounded-[18px] bg-slate-900 border border-slate-700/80 shadow-2xl text-slate-100 overflow-hidden"
+        className="flex h-dvh w-full max-w-[76rem] min-w-0 flex-col overflow-hidden border border-slate-700/80 bg-slate-900 text-slate-100 shadow-2xl sm:h-[min(49rem,calc(100dvh-3rem))] sm:rounded-[18px]"
       >
-        <div className="flex items-center gap-3.5 px-5 sm:px-6 py-4 border-b border-edge shrink-0">
+        <div className="flex shrink-0 items-center gap-3.5 border-b border-edge px-4 py-3 sm:px-6 sm:py-4">
           <div className="w-[38px] h-[38px] rounded-[10px] bg-slate-100 text-slate-950 flex items-center justify-center shrink-0" aria-hidden="true">
             <ClipboardPaste className="w-[18px] h-[18px]" />
           </div>
@@ -637,7 +644,7 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
               Paste your own script
             </h2>
             <p className="text-[12.5px] text-slate-400 mt-0.5">
-              Paste a {targetLanguage} script you already have. Each part is matched to the cue it translates, word for word as you wrote it. Nothing is translated and the timing doesn't change.
+              Match your {targetLanguage} script to the original cues, then check each line before applying it.
             </p>
           </div>
           <button
@@ -652,7 +659,7 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
         </div>
 
         {/* Where you are */}
-        <div className="flex flex-wrap gap-1.5 px-5 sm:px-6 py-2.5 border-b border-edge bg-slate-950/40 shrink-0" aria-hidden="true">
+        <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-edge bg-slate-950/40 px-4 py-2.5 sm:px-6" aria-hidden="true">
           {['Paste', 'Match to the English', 'Check the fit'].map((label, i) => {
             const n = i + 1;
             const done = n < step;
@@ -675,10 +682,10 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
           })}
         </div>
 
-        {/* Scrolls the whole window body, the cues with it */}
-        <div ref={rowsRef} className="flex-1 min-h-0 overflow-y-auto grid md:grid-cols-[20.5rem_minmax(0,1fr)]">
+        {/* The cue list and its windowing use the same scroll container. */}
+        <div ref={rowsRef} className="custom-scrollbar grid min-h-0 flex-1 auto-rows-max overflow-y-auto overscroll-contain [scrollbar-gutter:stable] lg:grid-cols-[20.5rem_minmax(0,1fr)]">
           {/* Paste and choose */}
-          <div className="px-5 py-4 border-b md:border-b-0 md:border-r border-edge flex flex-col gap-3.5 min-w-0">
+          <div className="flex min-w-0 flex-col gap-3.5 border-b border-edge px-5 py-4 lg:border-r lg:border-b-0">
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2 min-h-[20px]">
                 <label htmlFor="align-paste" className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">
@@ -759,6 +766,7 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
             ) : (
             <PhoneticTextarea
               id="align-paste"
+              dir="auto"
               language={targetLanguage}
               value={pastedText}
               readOnly={isAligning}
@@ -777,7 +785,7 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
               }}
               placeholder={`Paste your ${targetLanguage} script: paragraphs, one line per cue, or an .srt file. Then press the button below to match it to the English.`}
               rows={7}
-              className="w-full min-h-[10.5rem] resize-y bg-slate-950/60 border border-slate-700 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 rounded-xl px-3 py-2.5 text-[14px] leading-relaxed text-slate-100 placeholder-slate-500 focus:outline-none read-only:opacity-70"
+              className="w-full min-h-[10.5rem] resize-y bg-slate-950/60 border border-slate-700 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 rounded-xl px-3 py-2.5 text-start text-[14px] leading-relaxed text-slate-100 placeholder-slate-500 focus:outline-none read-only:opacity-70"
             />
             )}
             {cleaned.text && (
@@ -786,6 +794,11 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
                 {cleaned.subtitleBlocks !== null && ' · subtitle file'}
                 {dhvani && ' · Dhvani script'}
               </span>
+            )}
+            {errorMsg && !hasAligned && (
+              <p className="flex items-start gap-1.5 text-xs text-amber-300" role="alert">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" /> {errorMsg}
+              </p>
             )}
 
             {timed && !timedMismatch ? (
@@ -833,120 +846,90 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
             </div>
             </>
             )}
-
-            {isAligning ? (
-              <div className="flex flex-col gap-2" role="status" aria-live="polite">
-                <div className="flex items-center gap-2 text-[12.5px] text-slate-200">
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-                  <span className="min-w-0 flex-1 truncate">{progress?.message || 'Matching'}…</span>
-                  <span className="font-mono text-[11px] text-slate-400 tabular-nums">{percent}%</span>
-                </div>
-                <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                  <div className="h-full bg-indigo-500 transition-[width] duration-500" style={{ width: `${Math.max(4, percent)}%` }} />
-                </div>
-                <button
-                  type="button"
-                  onClick={cancelAlign}
-                  className="h-[34px] rounded-[10px] border border-slate-700 bg-slate-950/60 hover:bg-slate-800 text-[12.5px] font-medium text-slate-200 cursor-default"
-                >
-                  Stop
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void fit()}
-                disabled={!cleaned.text}
-                className="h-[38px] flex items-center justify-center gap-2 rounded-[10px] border border-slate-700 bg-slate-950/60 hover:bg-slate-800 text-[13px] font-semibold text-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-default"
-              >
-                {timed && !timedMismatch
-                  ? hasAligned
-                    ? 'Place it again'
-                    : 'Place it by time'
-                  : hasAligned
-                    ? 'Split it again'
-                    : strategy === 'ai'
-                      ? 'Match it to the English'
-                      : 'Split it into the cues'}
-              </button>
-            )}
-
-            {errorMsg && (
-              <p className="flex items-start gap-1.5 text-xs text-amber-300" role="alert">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" /> {errorMsg}
-              </p>
-            )}
-            {notice && !isAligning && (
-              <p className="flex items-start gap-1.5 text-xs text-slate-300" role="status">
-                <Info className="w-3.5 h-3.5 shrink-0 mt-px text-slate-400" /> {notice}
-              </p>
-            )}
-            {stuck.length > 0 && !leaveStuck && !isAligning && (
-              <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-amber-700/70 bg-amber-950/60 px-3 py-2 text-xs text-amber-300" role="status">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                <span className="flex-1 min-w-[12rem]">
-                  {stuck.length === 1
-                    ? `A passage still sits in one cue (cue ${stuck[0].cue + 1}), with ${stuckEmpty} empty ${stuckEmpty === 1 ? 'cue' : 'cues'} next to it.`
-                    : `${stuck.length} passages still sit in one cue each (cues ${stuck.map((run) => run.cue + 1).join(', ')}), with ${stuckEmpty} empty cues next to them.`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void spreadStuckPassages()}
-                  title="Place each passage over the cues it says, by meaning, each cue the words of its English. No word changes; one that can only be guessed stays as it is."
-                  className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[12px] font-semibold text-white cursor-default"
-                >
-                  <Rows3 className="w-3.5 h-3.5" />
-                  Spread {stuck.length === 1 ? 'it' : 'them'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLeaveStuck(true)}
-                  title="Keep them as they are. Review still shows them, with Spread all."
-                  className="h-7 px-2.5 rounded-lg border border-slate-600 text-[12px] font-medium text-slate-300 hover:bg-slate-700 hover:text-white cursor-default"
-                >
-                  Leave
-                </button>
-              </div>
-            )}
-            {coverage && !isAligning && (
-              <CoverageRange key={`${coverage.firstCue}-${coverage.lastCue}`} coverage={coverage} cueCount={segments.length} onApply={(range) => void fit(range)} />
-            )}
           </div>
 
-          {/* The fit */}
-          <div className="px-4 py-3.5 flex flex-col gap-2.5 min-w-0 bg-slate-950/40">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-              {hasAligned ? (
-                <>
-                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${filled === segments.length ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'}`}>
-                    {filled} of {segments.length} cues filled
-                  </span>
-                  {toCheck > 0 && <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300">{toCheck} to check</span>}
-                  {fast > 0 && <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-300">{fast} read too fast</span>}
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${whole ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}
-                    title={whole ? 'Read in order, the cues hold your script word for word.' : 'You have edited the words, so the cues no longer hold your paste word for word.'}
-                  >
-                    {whole ? 'Every word placed' : 'Words edited'}
-                  </span>
-                  {(toCheck > 0 || onlyToCheck) && (
-                    <label className="ml-auto flex items-center gap-1.5 cursor-default select-none text-slate-300">
-                      <input
-                        type="checkbox"
-                        checked={onlyToCheck}
-                        onChange={(e) => setOnlyToCheck(e.target.checked)}
-                        className="accent-indigo-500"
-                      />
-                      Only cues to check
-                    </label>
-                  )}
-                </>
-              ) : (
-                <span>These are the cues' current lines. Paste your script to see it matched here.</span>
-              )}
+          <section ref={reviewRef} aria-labelledby="align-review-title" className="@container min-w-0 bg-slate-950/40">
+            <div className="bg-slate-900 px-3 pt-4 pb-2 sm:px-4 lg:sticky lg:top-0 lg:z-10">
+              <h3 id="align-review-title" className="mb-2 text-sm font-semibold text-slate-100">Review cues</h3>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400" aria-live="polite">
+                {hasAligned ? (
+                  <>
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${filled === segments.length ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'}`}>
+                      {filled} of {segments.length} cues filled
+                    </span>
+                    {toCheck > 0 && <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300">{toCheck} to check</span>}
+                    {fast > 0 && <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-300">{fast} read too fast</span>}
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${whole ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}
+                      title={whole ? 'Read in order, the cues hold your script word for word.' : 'You have edited the words, so the cues no longer hold your paste word for word.'}
+                    >
+                      {whole ? 'Every word placed' : 'Words edited'}
+                    </span>
+                    {(toCheck > 0 || onlyToCheck) && (
+                      <label className="ml-auto flex items-center gap-1.5 cursor-default select-none text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={onlyToCheck}
+                          onChange={(e) => setOnlyToCheck(e.target.checked)}
+                          className="accent-indigo-500"
+                        />
+                        Only cues to check
+                      </label>
+                    )}
+                  </>
+                ) : (
+                  <span>Current cue text. Match your script to preview the result here.</span>
+                )}
+              </div>
             </div>
 
-            <div className="flex-1 min-h-[16rem] overflow-y-auto custom-scrollbar flex flex-col gap-1.5 pr-0.5">
+            <div className="flex min-h-[16rem] flex-col gap-1.5 px-3 pb-4 sm:px-4">
+              {errorMsg && hasAligned && (
+                <p className="flex items-start gap-1.5 text-xs text-amber-300" role="alert">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" /> {errorMsg}
+                </p>
+              )}
+              {notice && !isAligning && (
+                <p className="flex items-start gap-1.5 text-xs text-slate-300" role="status">
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-px text-slate-400" /> {notice}
+                </p>
+              )}
+              {stuck.length > 0 && !leaveStuck && !isAligning && (
+                <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-amber-700/70 bg-amber-950/60 px-3 py-2 text-xs text-amber-300" role="status">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span className="flex-1 min-w-[12rem]">
+                    {stuck.length === 1
+                      ? `A passage still sits in one cue (cue ${stuck[0].cue + 1}), with ${stuckEmpty} empty ${stuckEmpty === 1 ? 'cue' : 'cues'} next to it.`
+                      : `${stuck.length} passages still sit in one cue each (cues ${stuck.map((run) => run.cue + 1).join(', ')}), with ${stuckEmpty} empty cues next to them.`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void spreadStuckPassages()}
+                    title="Place each passage over the cues it says, by meaning, each cue the words of its English. No word changes; one that can only be guessed stays as it is."
+                    className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[12px] font-semibold text-white cursor-default"
+                  >
+                    <Rows3 className="w-3.5 h-3.5" />
+                    Spread {stuck.length === 1 ? 'it' : 'them'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLeaveStuck(true)}
+                    title="Keep them as they are. Review still shows them, with Spread all."
+                    className="h-7 px-2.5 rounded-lg border border-slate-600 text-[12px] font-medium text-slate-300 hover:bg-slate-700 hover:text-white cursor-default"
+                  >
+                    Leave
+                  </button>
+                </div>
+              )}
+              {coverage && !isAligning && (
+                <CoverageRange key={`${coverage.firstCue}-${coverage.lastCue}`} coverage={coverage} cueCount={segments.length} onApply={(range) => void fit(range)} />
+              )}
+              <div className={`${CUE_GRID} hidden border border-transparent py-1.5 text-[11px] font-medium text-slate-400 @xl:grid`}>
+                <span>Cue</span>
+                <span className="px-2.5">Original</span>
+                <span className="min-w-0 truncate px-2.5" title={`${targetLanguage} script`}>{targetLanguage} script</span>
+                <span className="text-right">Status</span>
+              </div>
               {onlyToCheck && visible.length === 0 && (
                 <p className="text-[12.5px] text-slate-400 p-3">All checked. Nothing else needs a look.</p>
               )}
@@ -977,25 +960,18 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
                   <div
                     key={item.id}
                     ref={rows.rowRef(rows.start + k)}
-                    className={`group grid grid-cols-[2rem_minmax(0,1fr)] sm:grid-cols-[2rem_minmax(0,1fr)_minmax(0,1.25fr)_auto] gap-x-2.5 gap-y-1.5 items-start p-2.5 rounded-[10px] border bg-slate-900 ${
+                    className={`${CUE_GRID} grid gap-y-1.5 rounded-[10px] border bg-slate-900 py-2.5 ${
                       flag?.tone === 'rose' || tooFast ? 'border-rose-500/40' : flag ? 'border-amber-500/40' : 'border-edge'
                     }`}
                   >
-                    <span className="font-mono text-[11px] text-slate-500 pt-1 tabular-nums">{String(index + 1).padStart(2, '0')}</span>
-                    <span className="text-[12.5px] text-slate-400 leading-snug pt-1">{item.englishText || <span className="italic text-slate-600">No English text</span>}</span>
-                    <span className="col-span-2 sm:col-span-1 flex items-start gap-1">
-                      <button
-                        type="button"
-                        onClick={() => moveWord(index, 'previous')}
-                        disabled={index === 0 || !item.targetText.trim()}
-                        className="mt-1.5 w-[22px] h-[22px] shrink-0 rounded-md border border-edge text-slate-500 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 disabled:!opacity-20 cursor-default"
-                        title="Move the first word to the cue before"
-                        aria-label={`Move the first word of cue ${index + 1} to the cue before`}
-                      >
-                        <ArrowUp className="w-3 h-3" />
-                      </button>
+                    <span className="col-start-1 row-start-1 pt-1 font-mono text-[11px] text-slate-400 tabular-nums @xl:pt-2">{String(index + 1).padStart(2, '0')}</span>
+                    <p dir="auto" className="col-start-2 row-start-2 min-w-0 whitespace-pre-wrap px-2.5 py-1.5 text-start text-[13px] leading-relaxed text-slate-300 [overflow-wrap:anywhere] @xl:row-start-1">
+                      {item.englishText || <span className="italic text-slate-500">No original text</span>}
+                    </p>
+                    <div className="col-start-2 row-start-3 flex min-w-0 items-start gap-1.5 @xl:col-start-3 @xl:row-start-1">
                       <PhoneticTextarea
                         language={targetLanguage}
+                        dir="auto"
                         value={item.targetText}
                         onChange={(text) => {
                           const texts = draft.map((r) => r.targetText);
@@ -1005,20 +981,32 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
                         rows={2}
                         aria-label={`${targetLanguage} for cue ${index + 1}`}
                         placeholder="Empty"
-                        className="flex-1 min-w-0 resize-none bg-transparent border border-transparent hover:border-edge focus:border-indigo-500 focus:bg-slate-950/60 rounded-lg px-2 py-1 text-[14px] leading-relaxed text-slate-100 placeholder-slate-600 focus:outline-none"
+                        className="min-h-14 max-h-48 min-w-0 flex-1 resize-none rounded-lg border border-edge bg-slate-950/50 px-2.5 py-1.5 text-start text-[14px] leading-relaxed text-slate-100 placeholder-slate-500 hover:border-slate-600 focus:border-indigo-500 focus:outline-none [field-sizing:content]"
                       />
-                      <button
-                        type="button"
-                        onClick={() => moveWord(index, 'next')}
-                        disabled={index === draft.length - 1 || !item.targetText.trim()}
-                        className="mt-1.5 w-[22px] h-[22px] shrink-0 rounded-md border border-edge text-slate-500 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 disabled:!opacity-20 cursor-default"
-                        title="Move the last word to the next cue"
-                        aria-label={`Move the last word of cue ${index + 1} to the next cue`}
-                      >
-                        <ArrowDown className="w-3 h-3" />
-                      </button>
-                    </span>
-                    <span className="hidden sm:flex flex-col items-end gap-1 pt-1.5">
+                      <div className="flex shrink-0 flex-col gap-1 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => moveWord(index, 'previous')}
+                          disabled={index === 0 || !item.targetText.trim()}
+                          className={MOVE_WORD_BUTTON}
+                          title="Move the first word to the cue before"
+                          aria-label={`Move the first word of cue ${index + 1} to the cue before`}
+                        >
+                          <ArrowUp className="size-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveWord(index, 'next')}
+                          disabled={index === draft.length - 1 || !item.targetText.trim()}
+                          className={MOVE_WORD_BUTTON}
+                          title="Move the last word to the next cue"
+                          aria-label={`Move the last word of cue ${index + 1} to the next cue`}
+                        >
+                          <ArrowDown className="size-3" />
+                        </button>
+                      </div>
+                    </div>
+                    <span className="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-1 @xl:col-start-4 @xl:flex-col @xl:items-end @xl:pt-1.5">
                       {flag && (
                         <span
                           title={flag.hint}
@@ -1040,8 +1028,8 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
                       )}
                     </span>
                     {flag && (
-                      <span className={`sm:hidden col-span-2 text-[11px] ${flag.tone === 'rose' ? 'text-rose-300' : 'text-amber-300'}`}>
-                        {flag.label}: {flag.hint}
+                      <span className={`col-start-2 row-start-4 px-2.5 text-[11px] @xl:hidden ${flag.tone === 'rose' ? 'text-rose-300' : 'text-amber-300'}`}>
+                        {flag.hint}
                       </span>
                     )}
                   </div>
@@ -1049,20 +1037,41 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
               })}
               <div aria-hidden="true" className="shrink-0" style={{ height: rows.padBottom }} />
             </div>
-          </div>
+          </section>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 px-5 sm:px-6 py-3.5 border-t border-edge shrink-0">
-          <span className="min-w-0 flex-1 text-[11.5px] text-slate-500">
-            Replaces the {targetLanguage} in all {segments.length} cues. The transcript and its timing stay as they are, and you can undo it.
-          </span>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-edge px-4 py-3 sm:px-6">
+          {isAligning ? (
+            <div className="w-full min-w-0 space-y-1.5 sm:w-auto sm:flex-1" role="status">
+              <div className="flex items-center gap-2 text-[12.5px] text-slate-200">
+                <RefreshCw className="size-3.5 shrink-0 animate-spin" />
+                <span className="min-w-0 flex-1 truncate">{progress?.message || 'Matching'}…</span>
+                <span className="font-mono text-[11px] text-slate-400 tabular-nums">{percent}%</span>
+              </div>
+              <div className="h-1 rounded-full bg-slate-800 overflow-hidden">
+                <div className="h-full bg-indigo-500 transition-[width] duration-500" style={{ width: `${Math.max(4, percent)}%` }} />
+              </div>
+            </div>
+          ) : (
+            <span className="w-full min-w-0 text-[11.5px] text-slate-400 sm:w-auto sm:flex-1">
+              Applying updates the {targetLanguage} script in all {segments.length} cues. You can undo it.
+            </span>
+          )}
           <button
             type="button"
             onClick={onClose}
             disabled={isAligning}
-            className="h-[38px] px-3.5 rounded-[10px] border border-edge bg-slate-950/60 hover:bg-slate-800 text-[13px] font-medium text-slate-200 disabled:opacity-40 cursor-default"
+            className="hidden h-[38px] rounded-[10px] border border-edge bg-slate-950/60 px-3.5 text-[13px] font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40 sm:block"
           >
             Cancel
+          </button>
+          <button
+            type="button"
+            onClick={isAligning ? cancelAlign : () => void fit()}
+            disabled={!isAligning && !cleaned.text}
+            className="h-[38px] rounded-[10px] border border-indigo-500/40 bg-indigo-500/15 px-3.5 text-[13px] font-semibold text-indigo-100 hover:bg-indigo-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {isAligning ? 'Stop' : hasAligned ? 'Rematch script' : timed && !timedMismatch ? 'Place by time' : strategy === 'ai' ? 'Match script' : 'Split into cues'}
           </button>
           <button
             type="button"

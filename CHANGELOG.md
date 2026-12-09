@@ -9,6 +9,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Review
 
+- **Paste script keeps cues aligned.** The original and the matched script stay in fixed columns, or stack on narrow screens. Longer lines expand for editing, and the match and apply buttons stay within reach.
 - **Play on the video.** With the video beside the lines, play, pause, skip and speed are on the picture itself, and the bottom play bar is gone. The picture is bigger, and under it shows only the line being said.
 - **Edit buttons in the lines toolbar.** Split, Undo, Redo, History and Back to the first translation sit as icons at the right of the lines toolbar, with the Timeline switch and ? after them; hover for names and keys. Undo names the edit it will undo. The ? lists the play keys too.
 - With the Timeline off, nothing sits under the lines; turning it on brings back the lanes only.
