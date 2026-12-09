@@ -9,7 +9,7 @@ import {
   presetIdFor,
   withLineCount,
   generateSrtContent,
-  generateVttContent,
+  srtToVtt,
   downloadFile,
   SubtitleExportChoice,
   SubtitleTiming,
@@ -24,7 +24,8 @@ import {
   frameTiming,
 } from '../services/srtService';
 import { Select } from './Select';
-import { DEFAULT_MAX_CPS, cuesForExport, editedSrt, editedVtt, fingerprint, subtitleEditKey, subtitlesAsScript } from '../services/subtitleEdits';
+import { FittedSubtitleLines } from './FittedSubtitleLines';
+import { DEFAULT_MAX_CPS, cuesForExport, editedSrt, fingerprint, subtitleEditKey, subtitlesAsScript } from '../services/subtitleEdits';
 import { hasPunctuation } from '../services/subtitleText';
 import { SubtitleEditor, loadMaxCps, saveMaxCps } from './SubtitleEditor';
 import { DUB_TIMING_LIMIT_MS, useDubWordTimings } from '../services/dubSubtitleTiming';
@@ -367,13 +368,6 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     return generateSrtContent(processedSegments, options);
   }, [processedSegments, options]);
 
-  const previewVtt = useMemo(() => {
-    if (!processedSegments || processedSegments.length === 0) return '';
-    return generateVttContent(processedSegments, options);
-  }, [processedSegments, options]);
-
-
-
   // Compute live statistics
   const previewStats = useMemo(() => {
     if (!previewSrt) return { cueCount: 0, totalWords: 0, avgWordsPerCue: 0 };
@@ -391,8 +385,8 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
 
   /*
    * Editing by hand: the subtitles on screen become a list of their own for
-   * this track and timing, and that list is what exports. The settings no
-   * longer cut them; Back to automatic drops the list.
+   * this track and timing. Exports format that list, and Back to automatic
+   * cuts a new one from the dub.
    */
   const editKey = subtitleEditKey(scriptTrack, syncMode);
   const edit = subtitleEdits?.[editKey] ?? null;
@@ -420,11 +414,23 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     return fingerprint(options.frameRate || options.minGapFrames ? generateSrtContent(processedSegments, unframed) : previewSrt);
   }, [edit, options, processedSegments, previewSrt]);
   const editedSince = Boolean(edit && edit.basis !== editBasis);
-  /** Punctuation off means none in the file, marks typed by hand included. */
   const keepPunctuation = options.includePunctuation !== false;
-  const exportCues = useMemo(() => (edit ? cuesForExport(edit.cues, keepPunctuation, frameTiming(options)) : null), [edit, keepPunctuation, options.frameRate, options.minGapFrames]);
-  const outSrt = exportCues ? editedSrt(exportCues) : previewSrt;
-  const outVtt = exportCues ? editedVtt(exportCues) : previewVtt;
+  const maxLines = Math.max(1, options.maxLinesPerCue || 1);
+  const maxChars = Math.max(10, options.maxCharsPerLine || 25);
+  /** What is being typed in a subtitle and shown live on the picture. */
+  const [typing, setTyping] = useState<{ key: string; index: number; text: string } | null>(null);
+  const exportCues = useMemo(() => {
+    if (!edit) return null;
+    const cues = typing?.key === editKey
+      ? edit.cues.map((cue, i) => i === typing.index ? { ...cue, text: typing.text } : cue)
+      : edit.cues;
+    return cuesForExport(cues, keepPunctuation, frameTiming(options), { maxChars, maxLines });
+  }, [edit, editKey, typing, keepPunctuation, maxChars, maxLines, options.frameRate, options.minGapFrames]);
+  const outSrt = useMemo(() => exportCues ? editedSrt(exportCues) : previewSrt, [exportCues, previewSrt]);
+  const outVtt = useMemo(() => srtToVtt(outSrt), [outSrt]);
+  const cues = useMemo(() => edit && exportCues
+    ? edit.cues.map((c, i) => ({ index: i + 1, start: c.start, end: c.end, lines: exportCues[i].text.split('\n') }))
+    : autoCues, [edit, exportCues, autoCues]);
   const editHasPunctuation = Boolean(edit && !keepPunctuation && edit.cues.some((c) => hasPunctuation(c.text)));
   /** Undo and redo for this session's hand edits, one list per track and timing. */
   const [undoStack, setUndoStack] = useState<{ key: string; cues: EditedSubtitle[] }[]>([]);
@@ -454,8 +460,6 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const subtitleWords = useMemo(() => (edit ? measuredSubtitleWords(processedSegments, options) : []), [edit, processedSegments, options]);
   /** The row to put the cursor in once editing starts (a double-clicked subtitle). */
   const [editFocus, setEditFocus] = useState<number | null>(null);
-  /** What is being typed in a subtitle and not saved yet, shown on the picture as it is typed. */
-  const [typing, setTyping] = useState<{ index: number; text: string } | null>(null);
   const startEditing = (focus: number | null = null) => {
     setEditFocus(focus);
     setUndoStack((stack) => stack.filter((u) => u.key !== editKey));
@@ -522,9 +526,6 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const playLabel = syncMode === 'synced' ? 'synced dub' : syncMode === 'dubbed' ? 'dub' : 'original';
 
   const setOpt = (patch: Partial<SrtOptions>) => handleUpdateOptions({ ...options, ...patch });
-  const cues = edit
-    ? edit.cues.map((c, i) => ({ index: i + 1, start: c.start, end: c.end, lines: (typing?.index === i ? typing.text : c.text).split('\n') }))
-    : autoCues;
   // While playing, the frame shows what is said now, and nothing between subtitles.
   const heardIndex = playing || playTime > 0 ? cues.findIndex((c) => playTime >= c.start && playTime < c.end) : -1;
   const following = playing || playTime > 0;
@@ -872,18 +873,12 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                 <span className="absolute top-1.5 left-2 font-mono text-[10px] text-white/75 [text-shadow:0_1px_2px_rgba(0,0,0,0.8)]">
                   {following ? srtStamp(playTime) : shown ? srtStamp(shown.start) : '00:00:00,000'}
                 </span>
-                {shown && (
-                  <span
-                    className="absolute left-1/2 bottom-[7%] -translate-x-1/2 w-max max-w-[90%] text-center leading-snug text-white bg-black/60 px-[0.5em] py-[0.15em] rounded"
-                    // Sized to the picture, a little under a broadcast subtitle: a reel by its width, a landscape by its height.
-                    style={{ fontSize: `max(10px, min(calc(0.036 * min(100cqh, 100cqw / ${pictureAspect})), calc(0.05 * min(100cqw, ${pictureAspect * 100}cqh))))` }}
-                  >
-                    {shown.lines.map((l, i) => (
-                      <span key={i} className="block">
-                        {l}
-                      </span>
-                    ))}
-                  </span>
+                {shown?.lines[0] && (
+                  <FittedSubtitleLines
+                    lines={shown.lines}
+                    pictureAspect={pictureAspect}
+                    className="absolute left-1/2 bottom-[7%] -translate-x-1/2 text-center leading-snug text-white bg-black/60 px-[0.5em] py-[0.15em] rounded"
+                  />
                 )}
               </div>
             </div>
@@ -1055,8 +1050,9 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
             {edit ? (
               <SubtitleEditor
                 cues={edit.cues}
-                maxChars={Math.max(10, options.maxCharsPerLine || 25)}
-                maxLines={Math.max(1, options.maxLinesPerCue || 1)}
+                previewCues={cues}
+                maxChars={maxChars}
+                maxLines={maxLines}
                 fillLines={options.fillLines !== false}
                 maxCps={maxCps}
                 language={targetLanguage}
@@ -1069,12 +1065,12 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                 onChange={saveEdit}
                 onUndo={undoEdit}
                 onRedo={redoEdit}
-                onTyping={(index, text) => setTyping(text === null ? null : { index, text })}
+                onTyping={(index, text) => setTyping(text === null ? null : { key: editKey, index, text })}
                 focusRow={editFocus}
                 listRef={listRef}
               />
             ) : (
-            <div ref={listRef} className="relative flex-1 min-h-[12rem] max-h-[18rem] md:max-h-none overflow-y-auto custom-scrollbar rounded-xl border border-edge bg-slate-900">
+            <div ref={listRef} className="@container relative flex-1 min-h-[12rem] max-h-[18rem] md:max-h-none overflow-y-auto custom-scrollbar rounded-xl border border-edge bg-slate-900">
               {cues.length === 0 ? (
                 <p className="p-6 text-center text-xs text-slate-500">No cues to show yet.</p>
               ) : (
@@ -1096,7 +1092,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                     // Double-click: edit this subtitle by hand (Shift+Enter breaks its line).
                     onDoubleClick={() => onSubtitleEditChange && !aligningDub && startEditing(i)}
                     title={onSubtitleEditChange ? 'Double-click to edit this subtitle' : undefined}
-                    className={`w-full text-left grid grid-cols-[2.25rem_minmax(0,1fr)] sm:grid-cols-[2.25rem_11.5rem_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 px-3 py-2 border-edge items-baseline cursor-default ${i === 0 ? '' : 'border-t'} ${
+                    className={`w-full text-left grid grid-cols-[2.25rem_minmax(0,1fr)] @min-[30rem]:grid-cols-[2.25rem_11.5rem_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 px-3 py-2 border-edge items-baseline cursor-default ${i === 0 ? '' : 'border-t'} ${
                       i === activeRow ? 'bg-indigo-500/15' : 'hover:bg-slate-800/40'
                     }`}
                   >
@@ -1104,12 +1100,8 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                     <span className="font-mono text-[11px] text-slate-400 tabular-nums">
                       {srtStamp(c.start)} → {srtStamp(c.end)}
                     </span>
-                    <span className="col-span-2 sm:col-span-1 text-[13px] text-slate-100 leading-snug">
-                      {c.lines.map((l, j) => (
-                        <span key={j} className="block">
-                          {l}
-                        </span>
-                      ))}
+                    <span className="col-span-2 @min-[30rem]:col-span-1 overflow-hidden text-[13px] text-slate-100 leading-snug">
+                      <FittedSubtitleLines lines={c.lines} />
                     </span>
                   </button>
                   );

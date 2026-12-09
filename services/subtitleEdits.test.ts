@@ -134,6 +134,24 @@ test('with Keep punctuation off, marks typed by hand are left out of the file', 
   assert.equal(editedSrt(cuesForExport([{ start: 0, end: 1, text: '।' }], false)), '');
 });
 
+test('export reflows edited cues to the selected line limit and keeps breaks that fit', () => {
+  const text = 'alpha beta,\r\ngamma delta\r\nepsilon zeta\r\neta theta';
+  const cues = [{ start: 0, end: 1, text }, { start: 2, end: 3, text: 'first\n\nsecond' }];
+  const expected = [
+    'alpha beta gamma delta epsilon zeta eta theta',
+    'alpha beta gamma delta\nepsilon zeta eta theta',
+    'alpha beta gamma\ndelta epsilon\nzeta eta theta',
+  ];
+
+  expected.forEach((body, i) => {
+    const laidOut = cuesForExport(cues, false, {}, { maxChars: 18, maxLines: i + 1 });
+    assert.equal(laidOut[0].text, body);
+    assert.equal(laidOut[1].text, i === 0 ? 'first second' : 'first\nsecond');
+    assert.ok(editedSrt(laidOut).includes(`\n${body}\n\n`));
+  });
+  assert.equal(cues[0].text, text);
+});
+
 test('wrap again without filling takes the fewest lines that fit', async () => {
   const { wrapBalanced } = await import('./subtitleCues.ts');
   assert.equal(wrapBalanced('हम घर गए', 32, 3, { fill: false }), 'हम घर गए');
