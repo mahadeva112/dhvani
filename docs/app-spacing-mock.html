@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Mock: app spacing (Roomy · Normal · Compact)</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 Inter, system-ui, sans-serif; background: #0b0c0e; color: #e2e8f0; height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-bottom: 1px solid #23252b; flex-wrap: wrap; }
+  h1 { font-size: 14px; margin: 0; font-weight: 600; }
+  .note { color: #94a3b8; font-size: 12px; }
+  .seg { display: inline-flex; padding: 2px; border-radius: 8px; background: #121317; border: 1px solid #2a2c33; }
+  .seg button { height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: #94a3b8; font: inherit; font-size: 12px; cursor: default; }
+  .seg button[aria-pressed="true"] { background: #334155; color: #fff; }
+  .label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: .06em; }
+  .spacer { flex: 1; }
+  main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 10px; }
+  .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 1px solid #23252b; border-radius: 10px; overflow: hidden; }
+  .pane .cap { padding: 6px 10px; font-size: 12px; color: #cbd5e1; border-bottom: 1px solid #23252b; background: #111216; display: flex; gap: 8px; }
+  .pane .cap b { color: #fff; }
+  .frameBox { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #000; }
+  .frameBox iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; background: #0b0c0e; }
+  footer { padding: 8px 16px; border-top: 1px solid #23252b; color: #94a3b8; font-size: 12px; display: flex; gap: 18px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>App spacing</h1>
+  <span class="note">The real app screens, only the gaps changed. Words stay the same size.</span>
+  <span class="spacer"></span>
+  <span class="label">Screen</span>
+  <div class="seg" id="screens"></div>
+  <span class="label">Spacing</span>
+  <div class="seg" id="spacings"></div>
+  <span class="label">Show</span>
+  <div class="seg" id="modes"></div>
+</header>
+<main id="main"></main>
+<footer>
+  <span><b>Roomy</b> gaps 20% bigger</span>
+  <span><b>Normal</b> the app today</span>
+  <span><b>Compact</b> gaps 20% smaller, more rows on screen</span>
+  <span>Keys 1 2 3 flick between them.</span>
+  <span>Setting would live in Tools → App size, beside the zoom, and be kept.</span>
+</footer>
+<script>
+  // Each screen is the app's own bench page, run with the real components.
+  const SCREENS = [
+    { id: 'turbo', label: 'Turbo editor', url: '/bench/video-edit.html?turbo' },
+    { id: 'video', label: 'Video edit', url: '/bench/video-edit.html' },
+    { id: 'review', label: 'Review', url: '/bench/long-review.html' },
+    { id: 'retake', label: 'Retake', url: '/bench/retake.html' },
+  ];
+  const SPACING = { roomy: 0.3, normal: 0.25, compact: 0.2 };
+  const SPACINGS = [
+    { id: 'roomy', label: 'Roomy' },
+    { id: 'normal', label: 'Normal' },
+    { id: 'compact', label: 'Compact' },
+  ];
+  const MODES = [
+    { id: 'one', label: 'One big' },
+    { id: 'compare', label: 'Normal vs Compact' },
+  ];
+  const WIDTH = 1440, HEIGHT = 860; // the app drawn at a laptop's size, then scaled to fit
+  let screen = SCREENS[0].id, mode = 'one', spacing = 'compact', shownKey = '';
+
+  const segment = (box, items, get, set) => {
+    box.innerHTML = '';
+    for (const it of items) {
+      const b = document.createElement('button');
+      b.textContent = it.label;
+      b.setAttribute('aria-pressed', String(get() === it.id));
+      b.onclick = () => { set(it.id); render(); };
+      b.title = it.key ? `Key ${it.key}` : '';
+      box.appendChild(b);
+    }
+  };
+  const applySpacing = (frame, rem) => {
+    try {
+      const root = frame.contentDocument.documentElement;
+      root.style.setProperty('--spacing', rem + 'rem');
+    } catch { /* another origin: nothing to change */ }
+  };
+  const fit = () => {
+    for (const box of document.querySelectorAll('.frameBox')) {
+      const f = box.querySelector('iframe');
+      const s = Math.min(box.clientWidth / WIDTH, box.clientHeight / HEIGHT);
+      f.style.transform = `scale(${s})`;
+    }
+  };
+  const captionOf = (p) => `<b>${p[0].toUpperCase() + p.slice(1)}</b><span>${p === 'normal' ? 'today' : p === 'compact' ? '20% tighter' : '20% looser'}</span>`;
+  function render() {
+    segment(document.getElementById('screens'), SCREENS, () => screen, (v) => (screen = v));
+    segment(document.getElementById('spacings'), SPACINGS, () => spacing, (v) => (spacing = v));
+    segment(document.getElementById('modes'), MODES, () => mode, (v) => (mode = v));
+    document.getElementById('spacings').style.opacity = mode === 'one' ? '1' : '.4';
+    const main = document.getElementById('main');
+    const panes = mode === 'one' ? [spacing] : ['normal', 'compact'];
+    // Only the spacing changed on one big screen: keep the page as it is, change its gaps.
+    const key = screen + '|' + mode;
+    if (key === shownKey && mode === 'one') {
+      const f = main.querySelector('iframe');
+      applySpacing(f, SPACING[spacing]);
+      main.querySelector('.cap').innerHTML = captionOf(spacing);
+      return;
+    }
+    shownKey = key;
+    main.innerHTML = '';
+    const sc = SCREENS.find((s) => s.id === screen);
+    for (const p of panes) {
+      const pane = document.createElement('div');
+      pane.className = 'pane';
+      pane.innerHTML = `<div class="cap">${captionOf(p)}</div><div class="frameBox"></div>`;
+      const f = document.createElement('iframe');
+      f.width = WIDTH; f.height = HEIGHT;
+      f.src = sc.url;
+      const now = () => SPACING[mode === 'one' ? spacing : p];
+      f.onload = () => { applySpacing(f, now()); setTimeout(() => applySpacing(f, now()), 400); };
+      pane.querySelector('.frameBox').appendChild(f);
+      main.appendChild(pane);
+    }
+    requestAnimationFrame(fit);
+  }
+  addEventListener('resize', fit);
+  // 1 2 3: Roomy, Normal, Compact on the big screen, to flick between them.
+  addEventListener('keydown', (e) => {
+    const pick = { 1: 'roomy', 2: 'normal', 3: 'compact' }[e.key];
+    if (!pick) return;
+    mode = 'one'; spacing = pick; render();
+  });
+  render();
+</script>
+</body>
+</html>
