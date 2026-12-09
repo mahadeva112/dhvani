@@ -454,12 +454,14 @@ export interface SyncProgress {
   suggestionsDone: number;
 }
 
+type SyncCue = AudioSegment & { sourcePauseText?: string };
+
 export interface SyncRequest {
   /** Fit to this video once the lines are voiced (SyncOptions.refit). */
   refit?: SyncOptions['refit'];
   verifyWords?: boolean;
   timingProtection?: 'warn' | 'strict';
-  segments: AudioSegment[];
+  segments: SyncCue[];
   sourceDuration: number;
   voiceId: string;
   modelId: string;
@@ -521,7 +523,7 @@ export interface SyncRequest {
 }
 
 /** Only what the server reads from each cue; source word timings only for word verification, legacy fields stay behind. */
-const slimSegment = (segment: AudioSegment, voiceTexts?: Record<string, string>, withWords = false) => ({
+const slimSegment = (segment: SyncCue, voiceTexts?: Record<string, string>, withWords = false) => ({
   id: segment.id,
   startTime: segment.startTime,
   endTime: segment.endTime,
@@ -533,6 +535,8 @@ const slimSegment = (segment: AudioSegment, voiceTexts?: Record<string, string>,
   ...(voiceTexts?.[segment.id] && { voiceText: voiceTexts[segment.id] }),
   // The speaker's pauses, kept by the translation: Sync voices them while the line is unedited.
   ...(segment.pausedTarget && { pausedTarget: segment.pausedTarget }),
+  // Cut positions for a line whose lock might be released. They don't affect voicing.
+  ...(segment.sourcePauseText && { sourcePauseText: segment.sourcePauseText }),
   // Cut at pauses: every marked pause cut, the voice paused there or not.
   ...(segment.cutEveryPause && { cutEveryPause: true }),
   // Where the user placed the line and cut it on Review's dub lane: Sync places it there.

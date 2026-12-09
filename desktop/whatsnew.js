@@ -5,6 +5,18 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.96',
+    changes: [
+      "Sync automatically cuts the dub audio at the original speaker's pauses. It keeps the script and cue timing intact.",
+    ],
+  },
+  {
+    version: '1.5.96',
+    changes: [
+      'Subtitle downloads leave out pause ellipses (...) even when Keep punctuation is on.',
+    ],
+  },
+  {
     version: '1.5.95',
     changes: [
       'The subtitle list wraps long text at its regular font size so it stays readable. The preview and downloads still use the selected line limit.',

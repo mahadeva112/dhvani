@@ -238,6 +238,7 @@ import {
   SyncUnitReport,
 } from './services/syncService';
 import { refittedOptions } from './services/syncAutoFit';
+import { guessMissingMarks, prepareSyncPauseCuts } from './services/pauseMarks';
 import {
   DEFAULT_DUB_AUDIO_QUALITY,
   dubAudioQualityLabel,
@@ -3837,13 +3838,27 @@ export default function App() {
     const locked = fresh ? {} : lockedLines(priorBank, priorEdits);
     // Takes picked in the takes panel are kept as they are, unless their words changed since.
     const picked = fresh ? undefined : pickedTakes(priorBank, activeJob.syncTakes, activeJob.syncPendingLines || []);
-    const syncSegments = fresh ? activeJob.segments.map(({ dubPlace: _place, ...seg }) => seg) : activeJob.segments;
     // An edit render in flight belongs to the dub this sync replaces.
     cancelSyncEditRender(activeJob.id);
 
     try {
       const several = isMultiSpeaker(activeJob.segments);
       const language = activeJob.language || voice.language;
+      const lockedCueIds = new Set((activeJob.syncBaseReport ?? activeJob.syncReport)?.units
+        .filter((unit) => Object.hasOwn(locked, unit.key))
+        .flatMap((unit) => unit.cueIds.map(String)));
+      const cutSourcePauses = join.chunkSync && join.cutAtSourcePauses;
+      const prepared = cutSourcePauses
+        ? await prepareSyncPauseCuts(activeJob.segments, language, { signal: controller.signal, lockedCueIds })
+        : activeJob.segments;
+      const syncSegments = fresh ? prepared.map(({ dubPlace: _place, ...seg }) => seg) : prepared;
+      // A lock is only valid if the new take still matches it. Prepare cut positions
+      // for released lines without changing the text used to voice a locked take.
+      const segmentsForRender = cutSourcePauses && lockedCueIds.size > 0
+        ? syncSegments.map((cue) => lockedCueIds.has(String(cue.id))
+          ? { ...cue, cutEveryPause: true, sourcePauseText: guessMissingMarks(cue)?.pausedTarget }
+          : cue)
+        : syncSegments;
       // Tags need every voice on a model that performs them; otherwise the dub is voiced as Neutral (or Off).
       const tags = expressionTakesTags(voice, several ? activeJob.cast : undefined);
       const expression: VoiceExpression = tags || voice.expression === 'off' ? voice.expression : 'neutral';
@@ -3907,7 +3922,7 @@ export default function App() {
         }
         return syncDub(
           {
-            segments: syncSegments,
+            segments: segmentsForRender,
             sourceDuration,
             voiceId: voice.voiceId,
             modelId: voice.modelId,
@@ -4014,22 +4029,12 @@ export default function App() {
       const bankBlob = withCopies?.bankBlob ?? carried?.bankBlob ?? placedBankBlob;
       // Lines kept as a voice-changed take stay so; a speaker dubbed in another voice since is no longer changed.
       const keptTakes = fresh ? null : carried ? carried.takes : keptVoiceTakes(bank, report, activeJob.syncTakes);
-      // From scratch, what was kept for the dub before goes: retakes, take choices, places on the dub lane.
       const projectNow = queueRef.current.find((job) => job.id === activeJob.id) || activeJob;
-      const scratch: Partial<BatchJob> = fresh
-        ? {
-            syncLineSeeds: null,
-            syncLineTakes: null,
-            syncTakeChoices: null,
-            syncDeclinedTakes: null,
-            segments: projectNow.segments.map(({ dubPlace: _place, ...seg }) => seg),
-          }
-        : {};
       const changedVoices = changedVoicesStill(activeJob, voice.voiceId);
       // Fit to this video after voicing swapped the settings: they are the project's settings for the next Sync too.
       const refitted = projectNow.syncOptions ? refittedOptions(projectNow.syncOptions, report) : null;
-      // A dub made before Dub and Sync were one step stays as it was, beside the synced dub.
-      updateJob(activeJob.id, {
+      const preparedByCue = new Map(activeJob.segments.map((seg, i) => [seg, prepared[i]] as const));
+      const synced: Partial<BatchJob> = {
         ...(refitted && { syncOptions: refitted }),
         syncedAudioUrl: url,
         syncedBlob: blob,
@@ -4037,23 +4042,31 @@ export default function App() {
         syncBaseReport: report,
         syncBank: bank,
         syncBankBlob: bankBlob,
-        // A new bank: the one before is kept apart, for Undo to go back past this Sync.
+        // Keep the previous bank for Undo.
         syncEpoch: newSyncId(),
         syncEdits: edited ? keptEdits : null,
-        // The takes were in the last bank; the picked ones are in this one now (a voice-changed one with its take).
         syncTakes: keptTakes,
         syncChangedVoices: changedVoices,
-        // A new sync is the dub now: the one from before a voice change can't come back over it.
         syncBeforeVoiceChange: null,
-        syncPendingLines: [],
-        syncPendingWords: [],
         syncHeldLines: null,
         syncedStems: several ? stems : null,
         syncMix: several ? report.mix || null : null,
-        // Until the synced dub decodes, no waveform rather than the previous sync's.
+        // Until the synced dub decodes, show no waveform rather than the previous sync's.
         syncedAudioBuffer: null,
         status: ProcessingStatus.COMPLETED,
-        ...scratch,
+        ...(fresh && { syncLineSeeds: null, syncLineTakes: null, syncTakeChoices: null, syncDeclinedTakes: null }),
+      };
+      updateJobWith(activeJob.id, (job) => {
+        // Keep the pause metadata with the result, while leaving cues edited during Sync as they are now.
+        let segments = job.segments.map((seg) => preparedByCue.get(seg) ?? seg);
+        if (fresh) segments = segments.map(({ dubPlace: _place, ...seg }) => seg);
+        const pending = syncPendingAfter({ segments: syncSegments, syncReport: report }, segments);
+        return {
+          ...synced,
+          syncPendingLines: pending.syncPendingLines ?? [],
+          syncPendingWords: pending.syncPendingWords ?? [],
+          ...(segments.some((seg, i) => seg !== job.segments[i]) && { segments }),
+        };
       }, fresh ? { label: 'Sync from scratch' } : undefined);
       const notices = [
         dropped.length > 0 &&
