@@ -24,6 +24,28 @@ export const useTurbo = () => useSyncExternalStore(subscribe, () => turboOn);
 /** The bottom bar's height; what sits over the whole window leaves this much room for it. */
 export const TURBO_BAR_HEIGHT = 50;
 
+/** The app's header, which stays on screen over Turbo's editor: it is Turbo's header too (project, Pro | Turbo, Projects, Tools). */
+export const APP_HEADER_ID = 'app-header';
+
+/** Where Turbo's editor starts: under the app's header, followed as the header grows or shrinks. */
+export const useTurboTop = (): number => {
+  const [top, setTop] = React.useState(() => document.getElementById(APP_HEADER_ID)?.getBoundingClientRect().bottom ?? 0);
+  React.useLayoutEffect(() => {
+    const el = document.getElementById(APP_HEADER_ID);
+    if (!el) return;
+    const measure = () => setTop(Math.max(0, Math.round(el.getBoundingClientRect().bottom)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
+  return top;
+};
+
 /** Pro | Turbo, in the header. */
 export const TurboModeSwitch: React.FC = () => {
   const on = useTurbo();

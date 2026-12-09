@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TURBO_PAGES, turboDot, turboInEditor, turboLockedWhy, turboNextPage, turboPageOf, turboStepOf, type TurboState } from './turboMode.ts';
+import { TURBO_PAGES, turboDot, turboLockedWhy, turboNextPage, turboPageOf, type TurboState } from './turboMode.ts';
 
 const state = (patch: Partial<TurboState>): TurboState => ({
   hasProject: true,
@@ -29,18 +29,6 @@ test('the page on screen follows the step and the windows open', () => {
   assert.equal(turboPageOf(3, true, true, null, 'script'), 'deliver');
   assert.equal(turboPageOf(3, true, false, null, 'voices'), 'voices');
   assert.equal(turboPageOf(3, true, false, null, 'dub'), 'dub');
-});
-
-test('every page moves into Video edit once the dub can be edited there', () => {
-  assert.equal(turboInEditor('script', false), false);
-  assert.equal(turboInEditor('voices', false), false);
-  assert.equal(turboInEditor('dub', false), false);
-  for (const page of ['media', 'script', 'voices', 'dub', 'edit', 'deliver'] as const) assert.equal(turboInEditor(page, true), true);
-  assert.equal(turboInEditor('edit', false), true);
-});
-
-test('every page lives on one of Pro steps', () => {
-  assert.deepEqual(TURBO_PAGES.map((p) => turboStepOf(p.page)), [1, 2, 1, 3, 3, 3]);
 });
 
 test('a page opens only once the work before it is done', () => {

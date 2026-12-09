@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Select } from './Select';
+import { SpeakerName } from './SpeakerName';
 import { createPortal } from 'react-dom';
 import {
   AlignStartVertical,
@@ -1332,7 +1333,7 @@ const SpeakerLaneHead: React.FC<{ name: string; lanes: SpeakerLanes; lines: numb
       <span className="flex items-center gap-1.5 text-[11.5px] text-slate-200 min-w-0">
         <span data-calm-dot className="w-2 h-2 rounded-sm shrink-0" style={{ background: lanes.colors[name] ?? '#818cf8' }} />
         <span className="truncate" title={`${name}: ${lines} ${lines === 1 ? 'line' : 'lines'}${lanes.captions[name] ? ` · ${lanes.captions[name]}` : ''}`}>
-          {name}
+          <SpeakerName name={name} />
         </span>
         <span data-calm-extra data-calm-count className="ml-auto shrink-0 text-[10px] text-slate-500 tabular-nums">
           {lines} {lines === 1 ? 'line' : 'lines'}
@@ -1623,6 +1624,12 @@ export interface PickedDubLine {
 /** What Video edit's keys and Inspector do to the picked dub line. */
 export interface DubLineActions {
   split: () => void;
+  /** Moves the line so its first word starts with the original's (A). */
+  align: () => void;
+  /** Plays from just before the line (/). */
+  playFrom: () => void;
+  /** The line back to how Sync placed it. */
+  reset: () => void;
   join: () => void;
   mute: () => void;
   lock: () => void;
@@ -1728,6 +1735,8 @@ export const SyncEditTimeline: React.FC<{
   trackView?: { value: TrackView; onChange: (view: TrackView) => void };
   /** Video edit: its Blade, its Inspector and its keys on the dub's lines. */
   videoBridge?: VideoTimelineBridge;
+  /** In Video edit, Edit timing's sync tools too: the lines out of sync to step through, overlaps, and zoom to the picked line (Turbo). */
+  syncTools?: boolean;
 }> = ({
   bank,
   bankBlob,
@@ -1772,9 +1781,12 @@ export const SyncEditTimeline: React.FC<{
   title = 'Edit timing',
   trackView,
   videoBridge,
+  syncTools,
 }) => {
   const [showHelp, setShowHelp] = useState(false);
   const compactVideo = extraLanes !== undefined;
+  /** Edit timing's sync tools in the toolbar: always there, and in Video edit when it is where the dub is worked on (Turbo). */
+  const fullTools = !compactVideo || Boolean(syncTools);
   const [timelineView, setTimelineView] = useState<Record<string, unknown>>(() => compactVideo ? readTimelineView() : {});
   useEffect(() => {
     if (!compactVideo) return;
@@ -4272,6 +4284,11 @@ export const SyncEditTimeline: React.FC<{
   if (videoBridge) {
     videoBridge.actions.current = {
       split: act.split,
+      align: act.align,
+      playFrom: () => {
+        if (current) onPlayFrom(Math.max(0, current.part.start - 0.3));
+      },
+      reset: act.reset,
       join: act.join,
       mute: act.mute,
       lock: act.lock,
@@ -4782,7 +4799,7 @@ export const SyncEditTimeline: React.FC<{
       <button type="button" onClick={zoom.fitAll} disabled={!zoom.zoomed} title="Fit: whole track (Shift + Z; again to zoom back)" aria-label="Fit" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default`}>
         <Maximize2 className="w-3.5 h-3.5" />{compactVideo ? null : ' Fit'}
       </button>
-      {!compactVideo && <button type="button" onClick={zoomToPicked} disabled={!current && group.length === 0} title="Zoom to the picked line" aria-label="Zoom to the picked line" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default`}>
+      {fullTools && <button type="button" onClick={zoomToPicked} disabled={!current && group.length === 0} title="Zoom to the picked line" aria-label="Zoom to the picked line" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default`}>
         <ScanSearch className="w-3.5 h-3.5" />{compactVideo ? null : ' Line'}
       </button>}
     </div>
@@ -5016,7 +5033,7 @@ export const SyncEditTimeline: React.FC<{
       {/* One row: the title, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover. */}
       <div className="relative z-30 flex shrink-0 flex-wrap items-center gap-2">
         {transport ? <h3 className="sr-only">{title}</h3> : <h3 className="text-[13.5px] font-semibold text-slate-100 mr-1">{title}</h3>}
-        {!compactVideo && dubOverlaps.length > 0 && (
+        {fullTools && dubOverlaps.length > 0 && (
           <span className="text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 whitespace-nowrap" title="Lines playing over each other, marked red on the lane. Both are heard there.">
             {dubOverlaps.length} overlap{dubOverlaps.length === 1 ? '' : 's'}
           </span>

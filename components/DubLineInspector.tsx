@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { AudioLines, Gauge, Lock, LockOpen, Merge, RotateCcw, Scissors, SunDim, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { AlignStartVertical, AudioLines, Gauge, Lock, LockOpen, Merge, Play, RotateCcw, Scissors, SunDim, Trash2, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { InspectorCard, InspectorTabs } from './InspectorCard';
+import { SpeakerName } from './SpeakerName';
 import { MAX_EDIT_RATE, MIN_EDIT_RATE } from '../services/syncEditModel';
 import type { DubLineActions, PickedDubLine } from './SyncEditTimeline';
 
@@ -75,6 +76,9 @@ export const DubLineInspector: React.FC<{ line: PickedDubLine; actions: { curren
   // Read when clicked: the timeline fills it in on each draw.
   const actions = {
     split: () => ref.current?.split(),
+    align: () => ref.current?.align(),
+    playFrom: () => ref.current?.playFrom(),
+    reset: () => ref.current?.reset(),
     join: () => ref.current?.join(),
     mute: () => ref.current?.mute(),
     lock: () => ref.current?.lock(),
@@ -148,7 +152,7 @@ export const DubLineInspector: React.FC<{ line: PickedDubLine; actions: { curren
           </InspectorCard>
         </>
       ) : (
-        <InspectorCard icon={AudioLines} title={line.clip ? 'Clip' : `Line ${line.label}`} value={line.speaker ?? undefined} foldable={false}>
+        <InspectorCard icon={AudioLines} title={line.clip ? 'Clip' : `Line ${line.label}`} value={line.speaker ? <SpeakerName name={line.speaker} /> : undefined} foldable={false}>
           {line.clip ? (
             <p className="text-[12px] text-slate-300">{line.clip === 'Original' ? 'A clip of the original voice.' : `A clip of ${line.clip}.`}</p>
           ) : (
@@ -172,6 +176,9 @@ export const DubLineInspector: React.FC<{ line: PickedDubLine; actions: { curren
       )}
 
       <div className="flex items-center gap-0.5 rounded-xl border border-edge bg-[#0f1013] px-1.5 py-1" role="group" aria-label="Line actions">
+        <ActionButton label="Play from here" keyName="/" onClick={() => actions.playFrom()}>
+          <Play className="w-4 h-4" />
+        </ActionButton>
         <ActionButton label="Split at the playhead" keyName="S" onClick={() => actions.split()}>
           <Scissors className="w-4 h-4" />
         </ActionButton>
@@ -187,11 +194,19 @@ export const DubLineInspector: React.FC<{ line: PickedDubLine; actions: { curren
           </ActionButton>
         )}
         {isLine && (
+          <ActionButton label="Align: its first word starts with the original's" keyName="A" onClick={() => actions.align()}>
+            <AlignStartVertical className="w-4 h-4" />
+          </ActionButton>
+        )}
+        {isLine && (
           <ActionButton label="Retake" keyName="T" onClick={() => actions.retake()}>
             <RotateCcw className="w-4 h-4" />
           </ActionButton>
         )}
         <span className="flex-1" />
+        <ActionButton label="Reset line: back to how Sync placed it" onClick={() => actions.reset()}>
+          <Undo2 className="w-4 h-4" />
+        </ActionButton>
         <ActionButton label="Remove (Undo brings it back)" keyName="Delete" danger onClick={() => actions.remove()}>
           <Trash2 className="w-4 h-4" />
         </ActionButton>

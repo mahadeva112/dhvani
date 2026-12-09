@@ -1,6 +1,6 @@
 import type { AudioSegment, EditedSubtitle } from '../types';
 import { GAP_CLOSE_SECONDS, frameCues, vlen, wrapBalanced } from './subtitleCues.ts';
-import { stripSubtitlePunctuation } from './subtitleText.ts';
+import { stripSubtitleEllipses, stripSubtitlePunctuation } from './subtitleText.ts';
 
 /*
  * Subtitles edited by hand in Export subtitles. Editing starts from the
@@ -43,16 +43,18 @@ export const parseStampInput = (input: string): number | null => {
   return parts.reduce((total, p) => total * 60 + Number(p), 0);
 };
 
-/** Subtitles with text, in time order: an emptied one is left out. */
-const kept = (cues: EditedSubtitle[]) =>
-  cues.filter((c) => c.text.trim() && c.end > c.start).sort((a, b) => a.start - b.start);
-
 const body = (text: string) =>
-  text
+  stripSubtitleEllipses(text)
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
     .join('\n');
+
+/** Subtitles with text, in time order: an emptied one is left out. */
+const kept = (cues: EditedSubtitle[]) =>
+  cues.map((cue) => ({ ...cue, text: body(cue.text) }))
+    .filter((cue) => cue.text && cue.end > cue.start)
+    .sort((a, b) => a.start - b.start);
 
 /** Applies punctuation, line limits, and frame timing to the exported cues. */
 export const cuesForExport = (
@@ -61,8 +63,6 @@ export const cuesForExport = (
   timing: { fps?: number; gapFrames?: number } = {},
   limits?: Pick<SubtitleLimits, 'maxChars' | 'maxLines'>
 ): EditedSubtitle[] => {
-  if (keepPunctuation && !limits) return frameCues(cues, timing);
-
   const formatted = cues.map((cue) => {
     const text = keepPunctuation ? body(cue.text) : stripSubtitlePunctuation(cue.text);
     const exceedsLimit = limits && text.split('\n').length > limits.maxLines;
@@ -73,18 +73,18 @@ export const cuesForExport = (
 
 export const editedSrt = (cues: EditedSubtitle[]): string =>
   kept(cues)
-    .map((c, i) => `${i + 1}\n${stamp(c.start)} --> ${stamp(c.end)}\n${body(c.text)}`)
+    .map((c, i) => `${i + 1}\n${stamp(c.start)} --> ${stamp(c.end)}\n${c.text}`)
     .join('\n\n');
 
 export const editedVtt = (cues: EditedSubtitle[]): string =>
   `WEBVTT\n\n${kept(cues)
-    .map((c, i) => `${i + 1}\n${stamp(c.start, '.')} --> ${stamp(c.end, '.')}\n${body(c.text)}`)
+    .map((c, i) => `${i + 1}\n${stamp(c.start, '.')} --> ${stamp(c.end, '.')}\n${c.text}`)
     .join('\n\n')}`;
 
 /** The subtitles as cues for the script formats: one line of text each, at its time. */
 export const subtitlesAsScript = (cues: EditedSubtitle[]): AudioSegment[] =>
   kept(cues).map((c, i) => {
-    const text = body(c.text).replace(/\n/g, ' ');
+    const text = c.text.replace(/\n/g, ' ');
     return {
       id: `subtitle-${i + 1}`,
       startTime: c.start,

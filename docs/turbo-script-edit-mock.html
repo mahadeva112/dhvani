@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Turbo Script mock</title>
+<style>
+:root {
+  --bg:#08090a; --panel:#111215; --panel2:#15161a; --raise:#1d1f24; --raise2:#262830; --edge:#23252b; --edge2:#33363e;
+  --ink:#ececef; --ink2:#c9cbd1; --ink3:#8b8e98; --ink4:#5d606a; --accent:#8b5cf6; --accent2:#a78bfa;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:13px/1.45 Inter, system-ui, "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Bengali", sans-serif; }
+button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:default; }
+svg { display:block; flex:none; }
+.mono { font-family:"JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric:tabular-nums; }
+.top { max-width:1400px; margin:0 auto; padding:16px 20px 0; }
+.top h1 { font-size:15px; margin:0; }
+.notes { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; margin:10px 0 12px; }
+@media (max-width:900px) { .notes { grid-template-columns:1fr; } }
+.note { border:1px solid var(--edge); background:var(--panel); border-radius:10px; padding:9px 12px; color:var(--ink3); font-size:12px; }
+.note b { color:var(--ink); display:block; font-size:12.5px; margin-bottom:2px; }
+.note kbd, .hint kbd { font:10px "JetBrains Mono", monospace; border:1px solid var(--edge2); border-radius:4px; padding:0 4px; color:var(--ink2); background:#0d0e11; }
+
+/* the Turbo editor around the panel */
+.editor { max-width:1400px; margin:0 auto 30px; padding:0 20px; }
+.frame { height:720px; border:1px solid var(--edge); border-radius:14px; overflow:hidden; display:flex; flex-direction:column; background:#0b0c0e; }
+.apphead { height:40px; flex:none; display:flex; align-items:center; gap:10px; padding:0 14px; border-bottom:1px solid var(--edge); font-size:12px; color:var(--ink3); }
+.apphead b { color:var(--ink); font-weight:600; }
+.seg { display:inline-flex; padding:2px; border-radius:8px; background:#16171b; border:1px solid var(--edge); }
+.seg button { height:22px; padding:0 9px; border-radius:6px; font-size:11.5px; color:var(--ink3); }
+.seg button.on { background:var(--raise2); color:#fff; }
+.work { flex:1; min-height:0; display:flex; gap:8px; padding:8px; }
+.pagebar { height:42px; flex:none; border-top:1px solid var(--edge); display:flex; justify-content:center; align-items:center; gap:4px; }
+.pagebar span { height:28px; padding:0 14px; border-radius:7px; display:grid; place-items:center; font-size:12px; color:var(--ink3); }
+.pagebar span.on { background:rgba(139,92,246,.18); color:#ede9fe; }
+
+.spanel { width:440px; flex:none; display:flex; flex-direction:column; border:1px solid var(--edge); border-radius:12px; background:var(--panel); overflow:hidden; }
+.viewer { flex:1; min-width:0; border:1px solid var(--edge); border-radius:12px; background:#000; position:relative; display:flex; flex-direction:column; }
+.pic { flex:1; position:relative; overflow:hidden; background:linear-gradient(160deg,#4a3a2c 0%,#2b2f3a 50%,#1a1d24 100%); }
+.pic::after { content:""; position:absolute; left:38%; bottom:0; width:24%; height:70%; border-radius:46% 46% 10% 10%; background:radial-gradient(ellipse at 50% 20%,#b48d6c 0 18%,transparent 19%), linear-gradient(#5c5f6a,#33363f); }
+.sub { position:absolute; left:10%; right:10%; bottom:24px; text-align:center; font-size:20px; font-weight:700; color:#fff; text-shadow:0 2px 4px #000; z-index:2; }
+.transport { height:44px; flex:none; display:flex; align-items:center; gap:10px; padding:0 12px; border-top:1px solid var(--edge); background:#111215; }
+.pbtn { width:30px; height:30px; border-radius:50%; background:#fff; color:#000; display:grid; place-items:center; }
+.bar { flex:1; height:4px; border-radius:2px; background:#2a2c33; position:relative; }
+.bar i { position:absolute; left:0; top:0; bottom:0; border-radius:2px; background:var(--accent2); }
+
+/* panel parts */
+.phead { height:40px; flex:none; display:flex; align-items:center; gap:8px; padding:0 8px 0 12px; border-bottom:1px solid var(--edge); }
+.phead .t { font-weight:600; font-size:13px; }
+.phead .sp { flex:1; }
+.saved { font-size:11px; color:#86efac; opacity:0; transition:opacity .2s; }
+.saved.show { opacity:1; }
+.ib { width:28px; height:28px; border-radius:7px; display:grid; place-items:center; color:var(--ink3); }
+.ib:hover { background:var(--raise2); color:var(--ink); }
+.tools { flex:none; display:flex; align-items:center; gap:6px; padding:8px 10px; border-bottom:1px solid var(--edge); flex-wrap:wrap; }
+.sel { height:28px; padding:0 8px 0 10px; border-radius:7px; border:1px solid var(--edge2); background:#0d0e11; display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--ink2); }
+.btn { height:28px; padding:0 11px; border-radius:7px; display:inline-flex; align-items:center; gap:6px; font-size:12px; border:1px solid var(--edge2); background:var(--raise); }
+.btn.pri { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+.find { margin:8px 10px; height:30px; flex:none; border:1px solid var(--edge2); background:#0b0c0e; border-radius:8px; display:flex; align-items:center; gap:7px; padding:0 9px; color:var(--ink4); }
+.find input { flex:1; min-width:0; background:transparent; border:0; outline:0; color:var(--ink); font:inherit; font-size:12.5px; }
+.list { flex:1; min-height:0; overflow-y:auto; }
+.list::-webkit-scrollbar, .wbody::-webkit-scrollbar { width:7px; } .list::-webkit-scrollbar-thumb, .wbody::-webkit-scrollbar-thumb { background:#2a2c33; border-radius:4px; }
+.hint { flex:none; padding:7px 12px; border-top:1px solid var(--edge); font-size:11px; color:var(--ink4); display:flex; gap:10px; flex-wrap:wrap; }
+
+/* a cue row */
+.row { position:relative; display:grid; grid-template-columns:54px minmax(0,1fr); gap:8px; padding:8px 12px 8px 12px; border-bottom:1px solid #1b1c20; }
+.row:hover { background:rgba(255,255,255,.025); }
+.row.on { background:rgba(139,92,246,.09); box-shadow:inset 2px 0 0 var(--accent); }
+.row.editing { background:rgba(255,255,255,.045); box-shadow:inset 2px 0 0 var(--accent2); }
+.time { font:10.5px "JetBrains Mono", monospace; color:var(--ink4); padding-top:2px; }
+.time:hover { color:var(--ink2); }
+.who { display:block; font-size:10.5px; color:var(--ink4); }
+.tx { display:block; font-size:13.5px; line-height:1.42; color:var(--ink2); outline:none; caret-color:var(--accent2); cursor:text; white-space:pre-wrap; word-break:break-word; border-radius:2px; }
+.row.on .tx { color:#fff; }
+.row.editing .tx { color:#fff; }
+.tx:empty::before { content:"No words"; color:var(--ink4); font-style:italic; font-size:12px; }
+.src { display:block; margin-top:2px; font-size:11.5px; line-height:1.4; color:var(--ink4); }
+.wd { display:none; gap:2px; margin-top:6px; }
+.row:hover .wd, .row.editing .wd { display:flex; }
+.wd button { width:22px; height:20px; border-radius:5px; display:grid; place-items:center; color:var(--ink3); border:1px solid var(--edge); background:#16171b; }
+.wd button:hover { color:#fff; border-color:var(--edge2); }
+
+/* paragraphs */
+.para { padding:12px 14px 14px; border-bottom:1px solid #1b1c20; }
+.parah { display:flex; align-items:center; gap:8px; font-size:10.5px; color:var(--ink4); margin-bottom:5px; }
+.parah .pl { width:20px; height:20px; border-radius:50%; display:grid; place-items:center; background:var(--raise2); color:var(--ink2); }
+.parah .pl:hover { background:var(--accent); color:#fff; }
+.pdub { margin:0; font-size:14px; line-height:1.62; color:var(--ink2); }
+.pdub .s { border-radius:3px; padding:1px 0; }
+.pdub .s .tx { display:inline; font-size:inherit; line-height:inherit; }
+.pdub .s:hover { background:rgba(255,255,255,.04); }
+.pdub .s.on { background:rgba(139,92,246,.18); color:#fff; }
+.pdub .s.editing { background:rgba(255,255,255,.07); box-shadow:0 1.5px 0 var(--accent2); }
+.pdub .s.on .tx, .pdub .s.editing .tx { color:#fff; }
+.porig { margin:6px 0 0; font-size:12px; line-height:1.55; color:var(--ink4); }
+.porig .s.on { color:var(--ink2); }
+
+/* the big window */
+.scrim { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; z-index:50; }
+.scrim.open { display:grid; place-items:center; }
+.win { width:min(1100px, 92vw); height:min(760px, 86vh); min-width:560px; min-height:380px; max-width:96vw; max-height:94vh; resize:both; overflow:hidden; display:flex; flex-direction:column;
+  background:#121317; border:1px solid var(--edge2); border-radius:14px; box-shadow:0 30px 80px -20px #000; }
+.whead { height:48px; flex:none; display:flex; align-items:center; gap:10px; padding:0 10px 0 16px; border-bottom:1px solid var(--edge); }
+.whead .t { font-weight:600; font-size:14px; }
+.whead .lang { font-size:11.5px; color:var(--ink3); }
+.whead .sp { flex:1; }
+.wtools { flex:none; display:flex; align-items:center; gap:6px; padding:8px 14px; border-bottom:1px solid var(--edge); }
+.wtools .find { margin:0 0 0 auto; width:240px; }
+.wbody { flex:1; min-height:0; overflow-y:auto; }
+.wcols { position:sticky; top:0; z-index:2; display:grid; grid-template-columns:64px minmax(0,1fr) minmax(0,1.15fr) 84px; gap:14px; padding:7px 16px; background:#16171b; border-bottom:1px solid var(--edge); font-size:10.5px; letter-spacing:.07em; text-transform:uppercase; color:var(--ink4); font-weight:600; }
+.wrow { position:relative; display:grid; grid-template-columns:64px minmax(0,1fr) minmax(0,1.15fr) 84px; gap:14px; padding:10px 16px; border-bottom:1px solid #1b1c20; align-items:start; }
+.wrow:hover { background:rgba(255,255,255,.025); }
+.wrow.on { background:rgba(139,92,246,.09); box-shadow:inset 2px 0 0 var(--accent); }
+.wrow.editing { background:rgba(255,255,255,.045); box-shadow:inset 2px 0 0 var(--accent2); }
+.wrow .src2 { font-size:13.5px; line-height:1.5; color:var(--ink3); }
+.wrow .tx { font-size:15.5px; line-height:1.5; }
+.wrow .wd { margin-top:0; justify-content:flex-end; }
+.wrow:hover .wd, .wrow.editing .wd { display:flex; }
+.wpara { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:22px; padding:16px 20px; border-bottom:1px solid #1b1c20; }
+.wpara .parah { grid-column:1 / -1; margin:0; }
+.wpara .porig { margin:0; font-size:14px; line-height:1.7; color:var(--ink3); }
+.wpara .pdub { font-size:16px; line-height:1.75; }
+.whint { flex:none; padding:8px 16px; border-top:1px solid var(--edge); font-size:11px; color:var(--ink4); display:flex; gap:12px; flex-wrap:wrap; }
+.toast { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); background:#1f2026; border:1px solid var(--edge2); padding:7px 13px; border-radius:9px; font-size:12px; opacity:0; transition:opacity .2s; z-index:80; pointer-events:none; }
+.toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Turbo Script: লাইনে সোজা লেখা, বড় window, Cue | Paragraph</h1>
+  <div class="notes">
+    <div class="note"><b>১. বাক্স ছাড়াই লেখা</b>যে কোনো লাইনের লেখায় click করুন: caret সেই অক্ষরেই বসে, লেখা একচুলও সরে না। বাইরে click করলে বা <kbd>Tab</kbd> দিলে লেখা থামে আর save হয়। <kbd>Esc</kbd> বদল ফেরায়। <kbd>Enter</kbd> caret-এ লাইন ভাগ করে। <kbd>↑</kbd> <kbd>↓</kbd> আগের/পরের লাইনে যায়।</div>
+    <div class="note"><b>২. বড় window</b>Script-এর মাথায় ⤢ (বা <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>E</kbd>)। বাঁদিকে original, ডানদিকে ডাব, অক্ষর বড়। কোণ ধরে টেনে বড়-ছোট করা যায়। ভেতরে লিখলে panel-এও সঙ্গে সঙ্গে বদলায়। ▶ চালালে window-তেও লাইন জ্বলে।</div>
+    <div class="note"><b>৩. Cue | Paragraph</b>Cue: এক লাইন এক সারি, সময়-সহ। Paragraph: এক speaker-এর টানা কথা এক অনুচ্ছেদে, ডাব উপরে, original নিচে ধূসর (window-তে পাশাপাশি)। অনুচ্ছেদেও যে কোনো বাক্যে click করে লেখা যায়, ▶ সেই অংশ শোনায়।</div>
+  </div>
+</div>
+<div class="editor">
+  <div class="frame">
+    <div class="apphead"><b>Why Do What You Hate?</b><span>English → Hindi</span><span style="flex:1"></span><span class="seg"><button>Pro</button><button class="on">Turbo</button></span></div>
+    <div class="work">
+      <section class="spanel" id="panel" data-root="panel"></section>
+      <div class="viewer">
+        <div class="pic"><div class="sub" id="sub"></div></div>
+        <div class="transport"><button class="pbtn" id="play"></button><span class="mono" id="clock" style="font-size:12px;color:var(--ink2)">00:00.0</span><div class="bar"><i id="prog"></i></div><span class="mono" style="font-size:12px;color:var(--ink4)">00:48.0</span></div>
+      </div>
+    </div>
+    <div class="pagebar"><span>Media</span><span class="on">Script</span><span>Voices</span><span>Dub</span><span>Edit</span><span>Deliver</span></div>
+  </div>
+</div>
+<div class="scrim" id="scrim"><div class="win" id="win" data-root="win" role="dialog" aria-label="Script"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const P = {
+  max:'<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  x:'<path d="M6 6l12 12M18 6L6 18"/>',
+  search:'<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  play:'<path d="M8 5l11 7-11 7z" fill="currentColor" stroke="none"/>',
+  pause:'<path d="M8 5v14M16 5v14" stroke-width="3.2"/>',
+  down:'<path d="M6 9l6 6 6-6"/>',
+  shorter:'<path d="M4 12h10M10 8l4 4-4 4M20 5v14"/>',
+  longer:'<path d="M20 12H10M14 8l-4 4 4 4M4 5v14"/>',
+  same:'<path d="M5 9h14M5 15h14"/>',
+  wand:'<path d="M4 7h16M4 12h10M4 17h7"/>',
+  paste:'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9z"/>',
+};
+const ic = (n, s = 14) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${P[n]}</svg>`;
+
+let uid = 100;
+const cues = [
+  [0.4, 3.2, 'Speaker 1', 'Why do people do what they hate?', 'लोग वो काम क्यों करते हैं जो उन्हें पसंद नहीं?'],
+  [3.4, 7.0, 'Speaker 1', 'Most people work only because they have to.', 'ज़्यादातर लोग सिर्फ़ मजबूरी में काम करते हैं।'],
+  [7.2, 10.1, 'Speaker 1', 'So what is the way out?', 'तो फिर रास्ता क्या है?'],
+  [10.8, 14.5, 'Speaker 2', 'Whatever you do, do it totally.', 'जो भी करो, पूरी तरह से करो।'],
+  [14.6, 18.0, 'Speaker 2', 'Then work is not a burden at all.', 'तब काम बिल्कुल बोझ नहीं लगता।'],
+  [18.2, 22.4, 'Speaker 2', 'It becomes an expression of who you are.', 'वो आपकी अपनी अभिव्यक्ति बन जाता है।'],
+  [23.0, 26.1, 'Speaker 1', 'And if the work is really bad?', 'और अगर काम सच में बुरा हो?'],
+  [26.3, 30.0, 'Speaker 2', "Then change it, don't complain about it.", 'तो उसे बदलो, शिकायत मत करो।'],
+  [30.2, 34.8, 'Speaker 2', 'Complaining only makes you miserable.', 'शिकायत करने से बस आप दुखी होते हैं।'],
+  [35.0, 39.5, 'Speaker 2', 'Involvement is the key to joy in any work.', 'किसी भी काम में आनंद की चाबी है पूरी तरह शामिल होना।'],
+  [40.0, 43.6, 'Speaker 1', 'That is simple, but not easy.', 'बात सीधी है, पर आसान नहीं।'],
+  [43.8, 47.9, 'Speaker 2', 'Simple things are the hardest to do.', 'सीधी चीज़ें करना ही सबसे मुश्किल होता है।'],
+].map(([start, end, who, src, tgt]) => ({ id: String(uid++), start, end, who, src, tgt }));
+
+const S = { view:'cue', winView:'cue', t:0, playing:false, query:'' };
+const LENGTH = 48;
+const clock = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const toast = (m) => { const el = document.getElementById('toast'); el.textContent = m; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 1600); };
+const savedFlash = () => document.querySelectorAll('.saved').forEach((el) => { el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 1300); });
+
+/** One speaker's run of lines is one paragraph. */
+function paragraphs() {
+  const out = [];
+  for (const c of cues) {
+    const last = out[out.length - 1];
+    if (last && last.who === c.who && c.start - last.cues[last.cues.length - 1].end < 1.2) last.cues.push(c);
+    else out.push({ who: c.who, cues: [c] });
+  }
+  return out;
+}
+const shownCues = () => (S.query ? cues.filter((c) => (c.tgt + ' ' + c.src).toLowerCase().includes(S.query.toLowerCase())) : cues);
+const ed = (c) => `<span class="tx" contenteditable="plaintext-only" spellcheck="false" data-edit="${c.id}">${esc(c.tgt)}</span>`;
+const wording = (c) => `<span class="wd"><button data-wd="Shorter" data-id="${c.id}" title="Shorter wording">${ic('shorter', 12)}</button><button data-wd="Longer" data-id="${c.id}" title="Longer wording">${ic('longer', 12)}</button><button data-wd="Same length" data-id="${c.id}" title="Same length, other words">${ic('same', 12)}</button></span>`;
+const viewSeg = (v, key) => `<span class="seg"><button class="${v === 'cue' ? 'on' : ''}" data-view="${key}:cue">Cue</button><button class="${v === 'para' ? 'on' : ''}" data-view="${key}:para">Paragraph</button></span>`;
+const toolbar = () => `<span class="sel">Natural ${ic('down', 12)}</span><button class="btn pri">Translate again</button><button class="btn">${ic('wand', 13)} Style</button><button class="btn">${ic('paste', 13)} Paste script</button>`;
+
+function renderPanel() {
+  const list = shownCues();
+  let body;
+  if (S.view === 'cue') {
+    body = list.map((c) => `<div class="row" data-row="${c.id}"><span><span class="time" data-seek="${c.start}">${clock(c.start)}</span>${wording(c)}</span><span><span class="who">${c.who}</span>${ed(c)}<span class="src">${esc(c.src)}</span></span></div>`).join('');
+  } else {
+    const ids = new Set(list.map((c) => c.id));
+    body = paragraphs().filter((p) => p.cues.some((c) => ids.has(c.id))).map((p, i) => `<div class="para">
+      <div class="parah"><button class="pl" data-seek="${p.cues[0].start}" title="Hear this paragraph">${ic('play', 9)}</button><span>¶ ${i + 1} · ${p.who}</span><span class="mono">${clock(p.cues[0].start)} – ${clock(p.cues[p.cues.length - 1].end)}</span></div>
+      <p class="pdub">${p.cues.map((c) => `<span class="s" data-row="${c.id}">${ed(c)}</span>`).join(' ')}</p>
+      <p class="porig">${p.cues.map((c) => `<span class="s" data-row="${c.id}">${esc(c.src)}</span>`).join(' ')}</p></div>`).join('');
+  }
+  document.getElementById('panel').innerHTML = `
+    <div class="phead"><span class="t">Script</span>${viewSeg(S.view, 'panel')}<span class="saved">Saved</span><span class="sp"></span><button class="ib" data-open-win title="Open the script in a big window (Ctrl Shift E)">${ic('max', 15)}</button></div>
+    <div class="tools">${toolbar()}</div>
+    <label class="find">${ic('search', 13)}<input data-find placeholder="Find in ${cues.length} lines" value="${esc(S.query)}"></label>
+    <div class="list">${body || '<p style="padding:14px;color:var(--ink4)">No line has that.</p>'}</div>
+    <div class="hint"><span>Click the words to type</span><span><kbd>Enter</kbd> cuts</span><span><kbd>Esc</kbd> undoes</span><span><kbd>↑</kbd><kbd>↓</kbd> lines</span><span>Click outside to finish</span></div>`;
+  markLit(true);
+}
+
+function renderWin() {
+  const list = shownCues();
+  let body;
+  if (S.winView === 'cue') {
+    body = `<div class="wcols"><span>Time</span><span>Original · English</span><span>Dub · Hindi</span><span></span></div>` +
+      list.map((c) => `<div class="wrow" data-row="${c.id}"><span><span class="time" data-seek="${c.start}">${clock(c.start)}</span><span class="who" style="margin-top:3px">${c.who}</span></span><span class="src2">${esc(c.src)}</span><span>${ed(c)}</span>${wording(c)}</div>`).join('');
+  } else {
+    const ids = new Set(list.map((c) => c.id));
+    body = paragraphs().filter((p) => p.cues.some((c) => ids.has(c.id))).map((p, i) => `<div class="wpara">
+      <div class="parah"><button class="pl" data-seek="${p.cues[0].start}" title="Hear this paragraph">${ic('play', 9)}</button><span>¶ ${i + 1} · ${p.who}</span><span class="mono">${clock(p.cues[0].start)} – ${clock(p.cues[p.cues.length - 1].end)}</span></div>
+      <p class="porig">${p.cues.map((c) => `<span class="s" data-row="${c.id}">${esc(c.src)}</span>`).join(' ')}</p>
+      <p class="pdub">${p.cues.map((c) => `<span class="s" data-row="${c.id}">${ed(c)}</span>`).join(' ')}</p></div>`).join('');
+  }
+  document.getElementById('win').innerHTML = `
+    <div class="whead"><span class="t">Script</span><span class="lang">English → Hindi · ${cues.length} lines</span>${viewSeg(S.winView, 'win')}<span class="saved">Saved</span><span class="sp"></span><button class="ib" data-close-win title="Close (Esc)">${ic('x', 16)}</button></div>
+    <div class="wtools">${toolbar()}<label class="find">${ic('search', 13)}<input data-find placeholder="Find" value="${esc(S.query)}"></label></div>
+    <div class="wbody">${body}</div>
+    <div class="whint"><span>Click the words to type</span><span><kbd>Enter</kbd> cuts the line at the caret</span><span><kbd>Esc</kbd> undoes, then closes</span><span><kbd>↑</kbd><kbd>↓</kbd> lines</span><span>Drag the bottom-right corner to resize</span></div>`;
+  markLit(true);
+}
+const winOpen = () => document.getElementById('scrim').classList.contains('open');
+function renderAll() { renderPanel(); if (winOpen()) renderWin(); }
+
+/* ---- playback ---- */
+function markLit(force) {
+  const c = cues.find((x) => S.t >= x.start && S.t < x.end + 0.15);
+  document.getElementById('sub').textContent = c ? c.tgt : '';
+  const id = c ? c.id : '';
+  if (!force && markLit.last === id) return;
+  markLit.last = id;
+  document.querySelectorAll('[data-row]').forEach((el) => el.classList.toggle('on', el.dataset.row === id));
+  if (!id || document.activeElement?.dataset?.edit) return;
+  for (const root of ['panel', 'win']) {
+    const el = document.querySelector(`[data-root="${root}"] [data-row="${id}"]`);
+    el?.scrollIntoView({ block: 'nearest' });
+  }
+}
+function paint() {
+  document.getElementById('clock').textContent = clock(S.t);
+  document.getElementById('prog').style.width = `${(S.t / LENGTH) * 100}%`;
+  document.getElementById('play').innerHTML = ic(S.playing ? 'pause' : 'play', 13);
+  markLit();
+}
+let lastTick = 0;
+function tick(now) {
+  if (S.playing) { S.t += (now - lastTick) / 1000; if (S.t >= LENGTH) { S.t = 0; S.playing = false; } paint(); }
+  lastTick = now; requestAnimationFrame(tick);
+}
+document.getElementById('play').onclick = () => { S.playing = !S.playing; paint(); };
+
+/* ---- editing in place ---- */
+const caretOffset = (el) => {
+  const sel = getSelection(); if (!sel.rangeCount) return el.textContent.length;
+  const r = sel.getRangeAt(0).cloneRange(); r.selectNodeContents(el); r.setEnd(sel.getRangeAt(0).startContainer, sel.getRangeAt(0).startOffset); return r.toString().length;
+};
+const placeCaret = (el, at) => {
+  el.focus();
+  const node = el.firstChild; const sel = getSelection(); const r = document.createRange();
+  if (!node) { r.setStart(el, 0); } else { r.setStart(node, Math.min(at, node.length)); }
+  r.collapse(true); sel.removeAllRanges(); sel.addRange(r);
+};
+let before = null;
+document.addEventListener('focusin', (e) => {
+  const el = e.target.closest?.('[data-edit]'); if (!el) return;
+  before = el.textContent;
+  el.closest('[data-row]').classList.add('editing');
+});
+document.addEventListener('focusout', (e) => {
+  const el = e.target.closest?.('[data-edit]'); if (!el) return;
+  el.closest('[data-row]')?.classList.remove('editing');
+  const c = cues.find((x) => x.id === el.dataset.edit); if (!c) return;
+  const text = el.textContent.replace(/\s+/g, ' ').trim();
+  if (text !== c.tgt) {
+    c.tgt = text;
+    document.querySelectorAll(`[data-edit="${c.id}"]`).forEach((o) => { if (o !== el) o.textContent = text; });
+    el.textContent = text;
+    savedFlash();
+    markLit(true);
+  }
+});
+document.addEventListener('keydown', (e) => {
+  const el = e.target.closest?.('[data-edit]');
+  if (!el) {
+    if (e.key === 'Escape' && winOpen()) { closeWin(); }
+    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'e') { e.preventDefault(); winOpen() ? closeWin() : openWin(); }
+    return;
+  }
+  const root = el.closest('[data-root]').dataset.root;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); el.textContent = cues.find((x) => x.id === el.dataset.edit)?.tgt ?? el.textContent; el.blur(); toast('Change undone'); return; }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const at = caretOffset(el); const text = el.textContent;
+    const left = text.slice(0, at).trim(), right = text.slice(at).trim();
+    const c = cues.find((x) => x.id === el.dataset.edit);
+    if (!left || !right) { el.blur(); return; }
+    const cut = c.start + (c.end - c.start) * (left.length / (left.length + right.length));
+    const next = { id: String(uid++), start: +cut.toFixed(2), end: c.end, who: c.who, src: '', tgt: right };
+    c.tgt = left; c.end = +cut.toFixed(2);
+    cues.splice(cues.indexOf(c) + 1, 0, next);
+    before = null;
+    renderAll(); savedFlash(); toast('Line cut in two');
+    placeCaret(document.querySelector(`[data-root="${root}"] [data-edit="${next.id}"]`), 0);
+    return;
+  }
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    const sel = getSelection(); if (!sel.rangeCount) return;
+    const rects = sel.getRangeAt(0).getClientRects(); const box = el.getBoundingClientRect();
+    const r = rects[0] || box; const lh = parseFloat(getComputedStyle(el).lineHeight) || 20;
+    const atTop = r.top - box.top < lh * 0.8, atBottom = box.bottom - r.bottom < lh * 0.8;
+    if ((e.key === 'ArrowUp' && !atTop) || (e.key === 'ArrowDown' && !atBottom)) return;
+    const all = [...document.querySelectorAll(`[data-root="${root}"] [data-edit]`)];
+    const to = all[all.indexOf(el) + (e.key === 'ArrowUp' ? -1 : 1)];
+    if (!to) return;
+    e.preventDefault();
+    placeCaret(to, e.key === 'ArrowUp' ? to.textContent.length : 0);
+    to.closest('[data-row]').scrollIntoView({ block: 'nearest' });
+  }
+});
+
+/* ---- clicks: views, window, seek, wording ---- */
+document.addEventListener('click', (e) => {
+  const v = e.target.closest('[data-view]');
+  if (v) { const [where, view] = v.dataset.view.split(':'); if (where === 'panel') { S.view = view; renderPanel(); } else { S.winView = view; renderWin(); } return; }
+  if (e.target.closest('[data-open-win]')) { openWin(); return; }
+  if (e.target.closest('[data-close-win]') || (e.target.id === 'scrim' && downOn === 'scrim')) { closeWin(); return; }
+  const s = e.target.closest('[data-seek]');
+  if (s) { S.t = +s.dataset.seek; S.playing = true; paint(); markLit(true); return; }
+  const w = e.target.closest('[data-wd]');
+  if (w) { toast(`${w.dataset.wd}: three new wordings come under the line, with a meaning check`); }
+});
+let downOn = null;
+document.addEventListener('pointerdown', (e) => { downOn = e.target.id; }, true);
+document.addEventListener('mousedown', (e) => { if (e.target.closest('[data-wd]')) e.preventDefault(); });
+document.addEventListener('input', (e) => {
+  if (!e.target.matches('[data-find]')) return;
+  S.query = e.target.value; const root = e.target.closest('[data-root]').dataset.root; const at = e.target.selectionStart;
+  renderAll();
+  const inp = document.querySelector(`[data-root="${root}"] [data-find]`); inp.focus(); inp.setSelectionRange(at, at);
+});
+function openWin() { document.getElementById('scrim').classList.add('open'); renderWin(); }
+function closeWin() { document.activeElement?.blur(); document.getElementById('scrim').classList.remove('open'); renderPanel(); }
+
+renderPanel(); paint(); requestAnimationFrame((t) => { lastTick = t; tick(t); });
+</script>
+</body>
+</html>

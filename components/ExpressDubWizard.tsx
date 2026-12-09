@@ -1,6 +1,7 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useStepHeaderSlot } from './stepHeaderSlot';
+import { splitCueAtDub } from '../services/cueEdit';
 import {
   Play,
   Pause,
@@ -58,10 +59,10 @@ import { projectFileStem, projectName } from '../services/projects';
 import { useVoiceMatches } from '../services/useVoiceMatches';
 import { listSpeakers, likelySlips, overlapsBefore, speakerOf, isMultiSpeaker, newSpeakerName, ownSettingsOf, speakerGenderMatters, SPEAKER_COLORS } from '../services/speakers';
 import type { SpeakerSlip } from '../services/speakers';
-import { SpeakerBar, SpeakerStrip, CueSelectionBar, SpeakerPicker, SpeakerCueNotes, SpeakerChip, CastCard, MixPeakChoice, StemDownloads, mixWarnings, speakerShortName } from './SpeakerPanel';
+import { SpeakerBar, SpeakerStrip, CueSelectionBar, SpeakerPicker, SpeakerCueNotes, SpeakerChip, CastCard, MixPeakChoice, StemDownloads, mixWarnings, speakerShortName, SpeakerName } from './SpeakerPanel';
 import { retranslateCues, translationFraction, type RetranslateProgress } from '../services/subtitleService';
 import { TargetScriptChoice } from './TargetScriptChoice';
-import type { TranslationMode } from './TranslationModeSelect';
+import { TranslationModeSelect, type TranslationMode } from './TranslationModeSelect';
 import { scrollWithin } from './scrollWithin';
 import type { TranscriptExportResult, TranscriptFormat } from './TranscriptExportMenu';
 import {
@@ -236,8 +237,8 @@ import { alignTakeWords, firstWordAt, readNeighbours, takesOf, type TakeAsk } fr
 import { TakesPanel } from './TakesPanel';
 import { PageScrollLock } from './usePageScrollLock';
 import { TURBO_BAR_HEIGHT, TurboPageBar, useTurbo } from './turbo/TurboMode';
-import { turboInEditor, turboPageOf, turboStepOf, type TurboPage, type TurboState } from '../services/turboMode';
-import type { TurboPane, TurboScriptLine } from './turbo/TurboScriptPanel';
+import { turboPageOf, type TurboPage, type TurboState } from '../services/turboMode';
+import type { TurboLineToolsPlace, TurboPane, TurboScriptLayout, TurboScriptLine } from './turbo/TurboScriptPanel';
 import { captionsReshaped, followDubEdits } from '../services/captionFollow';
 import { TurboPrepEditor, type TurboPrepLine, type TurboPrepPane } from './turbo/TurboPrepEditor';
 import { smallerVideoParts, type SmallerRun } from './SmallerVideoStatus';
@@ -716,7 +717,8 @@ interface ExpressDubWizardProps {
   promptPresetId?: string;
   onUpdateTranslationPrompt?: (prompt: string, presetId: string) => void;
   onRetranslateSegments?: (prompt: string, options?: { fast?: boolean; natural?: boolean }) => Promise<void>;
-  onRetranscribeAudio?: (prompt: string) => Promise<void>;
+  /** `listenCloser`: ask ElevenLabs to tell alike voices apart more readily (Find more speakers). */
+  onRetranscribeAudio?: (prompt: string, options?: { listenCloser?: boolean }) => Promise<void>;
   /** The transcript's explicit "Translate" choice; the only path that translates a waiting transcript. */
   onTranslateTranscript?: (options?: { fast?: boolean; natural?: boolean }) => Promise<void>;
   /** ElevenLabs' translation card for the script choice (Pro). */
@@ -1463,6 +1465,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const speakerByName = useMemo(() => new Map(speakers.map((s) => [s.name, s])), [speakers]);
   // What a speaker split off from another is called: the first free "Speaker N".
   const nextSpeakerName = useMemo(() => newSpeakerName(segments), [segments]);
+  // Who says a line can be changed when several speak, or when the user said several do (Automatic) and ElevenLabs heard one.
+  const speakersEditable = multiSpeaker || multiSpeakerInput;
 
   // Source & voice: whose voice the library picks, the main voice (null) or one speaker's.
   const [setupPickFor, setSetupPickFor] = useState<string | null>(null);
@@ -1708,7 +1712,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const dubRunning = isSyncing || autoFitting;
   const syncRun = useSyncRun(dubRunning, syncProgress, syncWaitingFor ?? null, syncExpressionNote);
   // Leaving the Dub step or the project drops the result: it is for the moment after.
-  const syncPage = useSyncPageView(dubRunning, activeJob?.id ?? null, hasSyncReport ? activeJob?.syncReport ?? null : null, activeStep === 3);
+  const turbo = useTurbo();
+  const syncPage = useSyncPageView(dubRunning, activeJob?.id ?? null, hasSyncReport ? activeJob?.syncReport ?? null : null, activeStep === 3 || turbo);
   // Before the first dub the Dub step shows only Dub & sync's progress. Left empty, as when a dub stops
   // before it is made, it hands back to Review; the pause covers the moment between the fit and the dub.
   const emptyDubStep = activeStep === 3 && !hasSyncReport && !syncPage.show;
@@ -1992,15 +1997,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
    * over it). Asked for from another step they open once the Dub step is on
    * screen, as leaving a step closes Video edit.
    */
-  const turbo = useTurbo();
   const [turboPick, setTurboPick] = useState<TurboPage | null>(null);
   const [turboWant, setTurboWant] = useState<'edit' | 'deliver' | null>(null);
   /** Inside Video edit: the left panel Turbo asks for, and the one on screen (Media Pool, Effects, Script, or none). */
   const [turboPaneAsk, setTurboPaneAsk] = useState<{ pane: TurboPane; at: number } | null>(null);
   const [editorPane, setEditorPane] = useState<TurboPane | null>(null);
-  /** Before the dub: Turbo's editor for Script, Voices and Dub, and the panel it shows. */
-  const [prepOpen, setPrepOpen] = useState(false);
-  const [prepPane, setPrepPane] = useState<TurboPrepPane | null>('script');
+  /** Turbo's own editor (until Video edit can open): the panel it shows. */
+  const [prepPane, setPrepPane] = useState<TurboPrepPane | null>('media');
   /** Dub & sync started from Turbo's editor: Video edit opens when the dub is made. */
   const [turboAfterDub, setTurboAfterDub] = useState(false);
   useEffect(() => {
@@ -2033,88 +2036,113 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     canEditVideo: Boolean(hasSyncReport && reviewVideo.video && activeJob?.syncBank && activeJob?.syncBaseReport && onSyncEditsChange),
     openUpTo,
   };
-  /** Turbo's editor before the dub: once there is a transcript, until the dub is made. */
-  const canPrep = turbo && Boolean(activeJob) && transcribed && segments.length > 0 && !hasSyncReport && !isSyncing;
-  const prepShown = canPrep && prepOpen;
+  /*
+   * Turbo is its own screen: Pro's pages never show in it. Until Video edit
+   * can open (a synced dub and its video), Turbo's own editor holds the
+   * Media, Script, Voices and Dub panels; after that every page opens inside
+   * Video edit. While Dub & sync runs, the Dub step's page hides Video edit,
+   * so Turbo's editor shows the progress on its Dub panel meanwhile.
+   */
+  const turboVeShown = Boolean(turbo && activeStep === 3 && videoEditOpen && editingTiming && turboState.canEditVideo && !syncPage.show);
+  const prepShown = turbo && !turboVeShown;
+  const turboTranslated = useMemo(() => segments.some((seg) => getTargetText(seg).trim()), [segments]);
   const prepLines = useMemo<TurboPrepLine[]>(
     () =>
-      canPrep
-        ? segments.map((seg) => ({
-            key: String(seg.id),
-            start: seg.startTime,
-            end: seg.endTime,
-            target: seg.targetText?.trim() ? seg.targetText : seg.originalText ?? '',
-            source: seg.targetText?.trim() ? seg.originalText ?? '' : '',
-            speaker: seg.speaker,
-            color: seg.speaker ? speakerByName.get(seg.speaker)?.color : undefined,
-          }))
+      prepShown
+        ? segments.map((seg) => {
+            const target = getTargetText(seg).trim();
+            return {
+              key: String(seg.id),
+              start: seg.startTime,
+              end: seg.endTime,
+              target: target ? target : getSourceText(seg),
+              source: target ? getSourceText(seg) : '',
+              speaker: seg.speaker,
+              color: seg.speaker ? speakerByName.get(seg.speaker)?.color : undefined,
+            };
+          })
         : [],
-    [canPrep, segments, speakerByName]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [prepShown, segments, speakerByName]
   );
   /** Turbo's Script panel in Video edit: the lines where Sync placed them. */
-  const turboScriptLines = useMemo<TurboScriptLine[]>(
-    () =>
-      turbo && videoEditOpen
-        ? (syncedCues ?? []).map((seg) => ({
-            key: String(seg.id),
-            start: seg.startTime,
-            end: seg.endTime,
-            target: seg.targetText ?? '',
-            source: seg.originalText ?? '',
-            speaker: seg.speaker,
-          }))
-        : [],
-    [turbo, videoEditOpen, syncedCues]
-  );
-  const turboPage = prepShown ? prepPane ?? turboPick ?? 'script' : turboPageOf(activeStep, videoEditOpen, videoExportOpen, turboPick, editorPane);
-  const turboGo = (page: TurboPage, inEditor = turboInEditor(page, turboState.canEditVideo)) => {
+  const turboScriptLines = useMemo<TurboScriptLine[]>(() => {
+    if (!turbo || !videoEditOpen) return [];
+    // The original's words come from the script line each dub line was voiced from.
+    const scriptLine = new Map(segments.map((seg) => [String(seg.id), seg]));
+    return (syncedCues ?? []).map((seg) => {
+      const line = scriptLine.get(String(seg.id));
+      return {
+        key: String(seg.id),
+        start: seg.startTime,
+        end: seg.endTime,
+        target: seg.targetText ?? '',
+        source: (line ? getSourceText(line) : '') || seg.originalText || '',
+        speaker: seg.speaker,
+      };
+    });
+  }, [turbo, videoEditOpen, syncedCues, segments]); // eslint-disable-line react-hooks/exhaustive-deps
+  const turboPage: TurboPage = prepShown ? prepPane ?? turboPick ?? 'media' : turboPageOf(activeStep, videoEditOpen, videoExportOpen, turboPick, editorPane);
+  const turboGo = (page: TurboPage) => {
     setTurboPick(page);
-    // Before the dub, Script, Voices and Dub open in Turbo's editor, with the original playing.
-    if (canPrep && (page === 'script' || page === 'voices' || page === 'dub')) {
+    // Until Video edit can open, every page is a panel of Turbo's own editor; Edit and Deliver wait for the dub and its video.
+    if (!turboState.canEditVideo) {
+      if (page === 'edit' || page === 'deliver') return;
       setPrepPane(page);
-      setPrepOpen(true);
-      if (trackMode !== 'source') switchTrack('source', { play: false });
+      if (!hasSyncReport && trackMode !== 'source') switchTrack('source', { play: false });
       return;
     }
-    setPrepOpen(false);
-    if (inEditor) {
-      const pane: TurboPane | null = page === 'edit' ? 'effects' : page === 'deliver' ? null : page;
-      if (pane) setTurboPaneAsk({ pane, at: Date.now() });
-      const want = page === 'deliver' ? 'deliver' : 'edit';
-      if (activeStep === 3 && videoEditOpen) setVideoExportOpen(want === 'deliver');
-      else {
-        setTurboWant(want);
-        if (activeStep !== 3) setStepOverride(3);
-      }
-      return;
-    }
-    if (videoEditOpen) {
-      setVideoExportOpen(false);
-      setVideoEditOpen(false);
-      setEditingTiming(false);
-    }
-    const step = turboStepOf(page);
-    if (step !== activeStep) setStepOverride(step);
-    setEditorPane(null);
-    // Voices shares the first step with Media: it brings the cast (or the voice row) into view.
-    if (page === 'voices' || page === 'media') {
-      window.setTimeout(() => {
-        const target = page === 'voices' ? document.querySelector('section[aria-label="Cast"]') : null;
-        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        else window.scrollTo({ top: 0, behavior: 'smooth' });
-      }, 120);
+    const pane: TurboPane | null = page === 'edit' ? 'effects' : page === 'deliver' ? null : page;
+    if (pane) setTurboPaneAsk({ pane, at: Date.now() });
+    const want = page === 'deliver' ? 'deliver' : 'edit';
+    if (activeStep === 3 && videoEditOpen) setVideoExportOpen(want === 'deliver');
+    else {
+      setTurboWant(want);
+      if (activeStep !== 3) setStepOverride(3);
     }
   };
-  /** From the Script panel in Video edit: Review, to change the wording (the next Sync voices the lines changed). */
-  const turboGoReview = () => {
-    setPrepOpen(false);
-    setVideoExportOpen(false);
-    setVideoEditOpen(false);
-    setEditingTiming(false);
-    setEditorPane(null);
-    setTurboPick('script');
-    setStepOverride(2);
-  };
+  // Turbo opens Video edit by itself once it can (a project opened with its dub, a dub just made), on the page last picked.
+  useEffect(() => {
+    if (!turbo || !turboState.canEditVideo || syncPage.show || turboWant) return;
+    if (activeStep === 3 && videoEditOpen && editingTiming) return;
+    turboGo(turboPick && turboPick !== 'deliver' ? turboPick : 'edit');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turbo, turboState.canEditVideo, syncPage.show, videoEditOpen, editingTiming, activeStep]);
+  // A sync that ends in Turbo goes straight on to Video edit when there is a video; without one its result shows on the Dub panel.
+  useEffect(() => {
+    if (turbo && syncPage.done && turboState.canEditVideo) syncPage.open();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turbo, syncPage.done, turboState.canEditVideo]);
+  // Dub & sync running: its progress is on the Dub panel.
+  useEffect(() => {
+    if (turbo && dubRunning) {
+      setPrepPane('dub');
+      setTurboPick('dub');
+    }
+  }, [turbo, dubRunning]);
+  // Transcribed: on to the Script panel, as Pro goes on to Review.
+  const wasTranscribing = useRef(isTranscribing);
+  useEffect(() => {
+    const ended = wasTranscribing.current && !isTranscribing;
+    wasTranscribing.current = isTranscribing;
+    if (turbo && ended && transcribed) {
+      setPrepPane('script');
+      setTurboPick('script');
+    }
+  }, [turbo, isTranscribing, transcribed]);
+  // With a dub made, the Dub step holds its tools (Sync again, Save): Turbo keeps it as the step under its editor.
+  useEffect(() => {
+    if (turbo && hasSyncReport && !dubRunning && activeStep !== 3) setStepOverride(3);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turbo, hasSyncReport, dubRunning, activeStep]);
+  // Turbo's editor sits under the app's header: the page goes back to its top.
+  useEffect(() => {
+    if (turbo) window.scrollTo(0, 0);
+  }, [turbo]);
+  /** How Turbo's Translate translates: Natural, Fast or Full, as on Review. */
+  const [turboTranslateMode, setTurboTranslateMode] = useState<TranslationMode>('natural');
+  /** The Dub step's tools once synced (Sync again, Save the dub), for Turbo's Dub panel when there is no video to open Video edit with. */
+  const turboDubTools = useRef<{ sync: React.ReactNode; save: React.ReactNode }>({ sync: null, save: null });
   /** Plays from a time on the original's clock on the track picked in Listen to. */
   const listenHere = useCallback(
     (t: number) => switchTrack(trackMode, { seek: toHeardClock(t), play: true }),
@@ -3294,6 +3322,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       </button>
     );
   };
+  // Speakers missed or merged: transcribe again with ElevenLabs listening closer, so alike voices are told apart.
+  const canFindSpeakers = Boolean(multiSpeakerInput && activeJob && segments.length > 0 && onRetranscribeAudio);
+  const findSpeakersLabel = multiSpeaker ? 'Find more speakers' : 'Transcribe again to find speakers';
+  const findSpeakersTitle = `${
+    multiSpeaker ? `ElevenLabs found ${speakers.length} speakers.` : 'ElevenLabs heard one speaker.'
+  } Transcribe again, listening closer, so voices that sound alike are told apart. This replaces the lines and clears their translation. A line's speaker can also be changed by hand.`;
+  const findMoreSpeakers = () => {
+    if (!activeJob || !onRetranscribeAudio) return;
+    if (segments.some((seg) => getTargetText(seg).trim()) && !window.confirm(`${findSpeakersLabel}? The new transcript replaces the lines and their translation.`)) return;
+    onRetranscribeAudio(activeJob.customPrompt ?? customPrompt ?? '', { listenCloser: true }).catch(() => {});
+  };
   // One small line under the setup row: what the speakers setting does, or that nothing is sent yet.
   const setupNote = [
     multiSpeakerInput && !multiSpeaker
@@ -4018,7 +4057,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           <span className="w-3 h-3 rounded-full shrink-0 ring-2 ring-black/30" style={{ backgroundColor: s.color }} />
                           <div className="min-w-0">
                             <div className="truncate text-[13.5px] font-semibold text-slate-100" title={s.name}>
-                              {s.name}
+                              <SpeakerName name={s.name} />
                             </div>
                             <div className="flex items-center gap-1.5" title={`${s.name} says ${Math.round(s.share * 100)}% of the speech`}>
                               <span className="w-14 h-1 rounded-full bg-slate-800 overflow-hidden">
@@ -4237,10 +4276,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             title={blocked ?? 'Voice every line and fit it to the original; Video edit opens here when the dub is made'}
             onClick={() => {
               startDub();
-              setPrepOpen(false);
               setTurboAfterDub(true);
               setTurboPick('dub');
-              setStepOverride(3);
             }}
             className="flex-1 h-9 rounded-xl bg-indigo-500 text-white text-[13px] font-semibold hover:bg-indigo-400 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
           >
@@ -4252,12 +4289,371 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       </>
     );
   };
+  /** Turbo's Media panel: the file (or a drop area), its picture, the languages and speakers, and Transcribe. */
+  const turboMediaPanel = () => {
+    const field = 'flex flex-col gap-1.5 min-w-0';
+    return (
+      <>
+        {activeJob ? (
+          <MediaStrip
+            file={activeJob.file ?? null}
+            audioBuffer={activeJob.audioBuffer ?? null}
+            onFileSelect={onFileSelect}
+            onLoadSample={onLoadSampleSession}
+            spans={setupWaveSpans}
+            reading={reading}
+          />
+        ) : (
+          <MediaStrip hero file={null} audioBuffer={null} onFileSelect={onFileSelect} onLoadSample={onLoadSampleSession} reading={reading} />
+        )}
+        {activeJob && !reviewVideo.video && (
+          <div className="rounded-xl border border-edge p-3 flex flex-col gap-2 min-w-0">
+            <span className="text-xs text-slate-400">Picture</span>
+            <p className="text-[11.5px] text-slate-500 leading-snug">
+              Sound only. Add the video to see it here and to edit the dub in Video edit; it stays silent and is kept with the project.
+            </p>
+            <button
+              type="button"
+              onClick={() => reviewVideo.pick()}
+              className="self-start h-8 px-3 rounded-lg border border-edge text-[12.5px] text-slate-200 hover:bg-white/5 hover:text-white flex items-center gap-1.5 cursor-default"
+            >
+              <Film className="w-3.5 h-3.5" /> Add the video
+            </button>
+          </div>
+        )}
+        <section aria-label="Languages and speakers" className="rounded-xl border border-edge p-3 flex flex-col gap-3 min-w-0">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
+            <div className={field}>
+              <label htmlFor="turbo-source-lang" className="text-xs text-slate-400" title="Auto detect works for most talks. Set the language when speakers mix languages.">
+                Spoken in
+              </label>
+              <Select
+                id="turbo-source-lang"
+                value={sourceLanguage}
+                onChange={(v) => onSourceLanguageChange?.(v)}
+                disabled={!onSourceLanguageChange}
+                className="w-full"
+                rememberAs="spoken-language"
+                options={[{ value: '', label: 'Auto detect' }, { value: 'English', label: 'English' }, ...languageOptions(languages)]}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const from = sourceLanguage;
+                onSourceLanguageChange?.(targetLanguage);
+                onTargetLanguageChange(from);
+              }}
+              disabled={!onSourceLanguageChange || !sourceLanguage || sourceLanguage === 'English'}
+              className="w-9 h-10 flex items-center justify-center rounded-xl border border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent transition-colors cursor-default"
+              title="Swap languages"
+              aria-label="Swap languages"
+            >
+              <ArrowLeftRight className="w-4 h-4" />
+            </button>
+            <div className={field}>
+              <label htmlFor="turbo-dub-lang" className="text-xs text-slate-400">
+                Dub into
+              </label>
+              <Select id="turbo-dub-lang" value={targetLanguage} onChange={onTargetLanguageChange} className="w-full" rememberAs="dub-language" options={languageOptions(languages)} />
+            </div>
+          </div>
+          {onMultiSpeakerInputChange && (
+            <div className={field}>
+              <span className="text-xs text-slate-400">Speakers</span>
+              <div role="radiogroup" aria-label="How many people speak" className="self-start h-9 flex items-center bg-slate-950 border border-edge rounded-xl p-0.5 gap-0.5">
+                {SPEAKER_CHOICES.map(({ id, label, title }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={speakerChoice === id}
+                    disabled={isTranscribing}
+                    title={title}
+                    onClick={() => {
+                      if (id === '1') {
+                        onMultiSpeakerInputChange(false);
+                        return;
+                      }
+                      if (!multiSpeakerInput) onMultiSpeakerInputChange(true);
+                      onSpeakerCountChange?.(0);
+                    }}
+                    className={`h-full px-2.5 rounded-lg text-[12.5px] font-medium transition-colors cursor-default disabled:opacity-50 ${
+                      speakerChoice === id ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {activeJob &&
+            (isTranscribing ? (
+              <div className="flex items-center gap-2">
+                <span role="status" className="flex-1 flex items-center gap-2 text-[13px] text-slate-300">
+                  <RefreshCw className="w-4 h-4 animate-spin text-indigo-300" />
+                  Transcribing…
+                </span>
+                {onCancelTranscription && (
+                  <button
+                    type="button"
+                    onClick={onCancelTranscription}
+                    className="h-9 px-3 flex items-center gap-1.5 rounded-xl border border-slate-700 text-[12.5px] font-medium text-slate-200 hover:text-white hover:bg-slate-800 cursor-default"
+                  >
+                    <X className="w-4 h-4" /> Cancel
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={async () => {
+                  // Transcribing again replaces the cues, and with them any script on them.
+                  if (
+                    transcribed &&
+                    !awaitingScript &&
+                    !window.confirm(
+                      scriptIsCustom
+                        ? 'Transcribe again? The new transcript replaces the current cues and your aligned script. You can paste the script again afterwards.'
+                        : 'Transcribe again? The new transcript replaces the current cues and their translation.'
+                    )
+                  ) {
+                    return;
+                  }
+                  await onAutoTranscribe();
+                }}
+                title={transcribed ? undefined : 'Nothing is sent to ElevenLabs until you press this: set the language and speakers first.'}
+                className={`h-10 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 cursor-default active:translate-y-px ${
+                  transcribed ? 'border border-edge text-slate-200 hover:bg-white/5' : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                }`}
+              >
+                <Mic className="w-4 h-4" />
+                {transcribed ? 'Transcribe again' : 'Transcribe'}
+              </button>
+            ))}
+          {transcribed && !isTranscribing && (
+            <p className="text-[11.5px] text-slate-500 leading-snug">
+              {segments.length} lines{multiSpeaker ? ` · ${speakers.length} speakers` : ''}. The Script panel has them.
+            </p>
+          )}
+          {transcriptionCancelled && !isTranscribing && (
+            <p className="text-[11.5px] text-amber-300" role="status">
+              Transcription cancelled. {transcribed ? 'The transcript you had is kept.' : 'Press Transcribe to start again.'}
+            </p>
+          )}
+          {setupNote && <p className="text-[11.5px] text-slate-500 leading-snug">{setupNote}</p>}
+          {canFindSpeakers && (
+            <button
+              type="button"
+              onClick={findMoreSpeakers}
+              disabled={isTranscribing}
+              title={findSpeakersTitle}
+              className="self-start h-8 px-3 rounded-lg border border-edge text-[12px] text-slate-200 hover:bg-white/5 disabled:opacity-40 flex items-center gap-1.5 cursor-default"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> {findSpeakersLabel}
+            </button>
+          )}
+        </section>
+      </>
+    );
+  };
+
+  const turboTranslate = async () => {
+    const options = { fast: turboTranslateMode === 'fast', natural: turboTranslateMode === 'natural' };
+    if (turboTranslated) {
+      retranslateFromReview(turboTranslateMode);
+      return;
+    }
+    try {
+      if (onTranslateTranscript) await onTranslateTranscript(options);
+      else if (onRetranslateSegments) await onRetranslateSegments(customPrompt || '', options);
+    } catch {
+      // The failure is shown in the job's warning banner.
+    }
+  };
+  /** Over Turbo's Script panel: how to translate and Translate (or Translate again), Style, and Paste script. */
+  const turboScriptToolbar = (
+    <>
+      <TranslationModeSelect id="turbo-translation-mode" value={turboTranslateMode} onChange={setTurboTranslateMode} disabled={Boolean(isTranslatingLanguage)} className="w-[7.5rem]" />
+      {isTranslatingLanguage ? (
+        <>
+          <span role="status" className="flex items-center gap-1.5 text-[12px] text-slate-300 min-w-0">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-300 shrink-0" />
+            <span className="truncate">
+              Translating{translationProgress && translationProgress.total > 0 ? ` · ${translationProgress.done} of ${translationProgress.total}` : '…'}
+            </span>
+          </span>
+          {onCancelTranslation && (
+            <button type="button" onClick={onCancelTranslation} className="h-8 px-2.5 rounded-lg border border-edge text-[12px] text-slate-200 hover:bg-white/5 flex items-center gap-1 cursor-default">
+              <X className="w-3.5 h-3.5" /> Stop
+            </button>
+          )}
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={() => void turboTranslate()}
+          disabled={segments.length === 0 || (!onTranslateTranscript && !onRetranslateSegments)}
+          title={
+            turboTranslated
+              ? `Translate every line again into ${targetLanguage}. This uses translation credits and replaces the wording here.`
+              : `Translate the lines into ${targetLanguage}. This uses translation credits.`
+          }
+          className={`h-8 px-3 rounded-lg text-[12.5px] font-semibold flex items-center gap-1.5 disabled:opacity-40 cursor-default ${
+            turboTranslated ? 'border border-edge text-slate-200 hover:bg-white/5' : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+          }`}
+        >
+          <Languages className="w-3.5 h-3.5" />
+          {turboTranslated ? 'Translate again' : 'Translate'}
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => {
+          if (onOpenPromptModal) onOpenPromptModal();
+          else setIsLocalPromptModalOpen(true);
+        }}
+        title={`Translation style: ${promptStyleName(promptPresetId || DEFAULT_PROMPT_PRESET_ID)}`}
+        className="h-8 px-2.5 rounded-lg border border-edge text-[12px] text-slate-300 hover:bg-white/5 hover:text-white flex items-center gap-1.5 cursor-default"
+      >
+        <SlidersHorizontal className="w-3.5 h-3.5" /> Style
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setAlignHandOff(null);
+          setIsAlignModalOpen(true);
+        }}
+        disabled={segments.length === 0}
+        title="Use your own script: paste it and it is placed on the lines"
+        className="h-8 px-2.5 rounded-lg border border-edge text-[12px] text-slate-300 hover:bg-white/5 hover:text-white disabled:opacity-40 flex items-center gap-1.5 cursor-default"
+      >
+        <FileText className="w-3.5 h-3.5" /> Paste script
+      </button>
+    </>
+  );
+  const segmentOf = (key: string) => latestSegments.current.find((seg) => String(seg.id) === key) ?? null;
+  /** A line's words typed in Turbo's Script panel: the dub's words, as Review's text box saves them. */
+  const turboLineText = (key: string, text: string) => {
+    const seg = segmentOf(key);
+    if (seg) onUpdateSegment(seg.id, { textTarget: text, targetText: text });
+  };
+  /** Enter in a line: cut at the caret, the original and its time cut at the matching word gap (as Review's Enter). */
+  const turboSplitLine = (key: string, value: string, caret: number): string | null => {
+    const seg = segmentOf(key);
+    if (!seg) return null;
+    const result = splitCueAtDub(seg, value.slice(0, caret), value.slice(caret), `${seg.id}-${Date.now().toString(36)}`);
+    if (!result) return null;
+    onReplaceSegments(latestSegments.current.flatMap((s) => (String(s.id) === key ? [result.first, result.second] : [s])));
+    return String(result.second.id);
+  };
+  /** Under the open line: Shorter, Longer, Same length, and the wordings they bring, as on Review. */
+  /** The line typed in on Script: Shorter, Longer and Same length as small icons beside it; the wordings asked for under it. */
+  const turboLineTools = (key: string, place: TurboLineToolsPlace) => {
+    const seg = segmentOf(key);
+    if (!seg) return null;
+    const { cps, ...line } = reviewLineOf(seg, getTargetText(seg), getSourceText(seg));
+    const fix = { ...reviewFixes.controlsFor(line), onEdit: () => document.querySelector<HTMLTextAreaElement>('[data-turbo-line-text]')?.focus() };
+    if (fix.state.kind === 'idle') return place === 'side' ? <WordingButtons unit={line} onSuggest={fix.onSuggest} icons tiny /> : null;
+    return place === 'below' ? <LineFixControls unit={line} cps={cps} {...fix} icons /> : null;
+  };
+  /** Turbo Script's Script view: Review's own, long paragraphs with the original beside the dub, narrowed by the panel's find words. */
+  const turboScriptView = (layout: TurboScriptLayout, query: string, fontPx: number) => {
+    const needle = query.trim().toLowerCase();
+    const ids = new Set(
+      segments
+        .filter((seg) => !needle || `${getTargetText(seg)} ${getSourceText(seg)} ${seg.speaker ?? ''}`.toLowerCase().includes(needle))
+        .map((seg) => String(seg.id))
+    );
+    if (ids.size === 0) return <p className="p-4 text-[12px] text-slate-500">No line has that.</p>;
+    return (
+      <ScriptTableView
+        segments={segments}
+        visibleIds={ids}
+        sourceLanguage={activeJob?.detectedLanguage || activeJob?.sourceLanguage || sourceLanguage}
+        targetLanguage={targetLanguage}
+        getSourceText={getSourceText}
+        getTargetText={getTargetText}
+        onUpdateLines={handleUpdateLines}
+        getPacing={(seg, text) => {
+          const pace = cuePace(seg, text);
+          return pace.lineKey ? { level: pace.level, cps: pace.cps, endsEarlyBy: pace.endsEarly ? pace.underflow : null, lineKey: pace.lineKey } : linePacingOf(seg, text);
+        }}
+        fastLabel={linePreview ? 'too long' : 'too fast'}
+        activeSegmentId={activeSegmentId}
+        isPlaying={isPlaying}
+        onSeek={seekSource}
+        onPlayPassage={handlePlayPassage}
+        onTogglePlay={onTogglePlay}
+        fontSize={fontPx}
+        narrow={layout === 'panel'}
+        onOpenKeyboard={onOpenPhoneticKeyboard}
+      />
+    );
+  };
+  /** Who says a line, changed right on Turbo's Script panel (Review's picker): the next Dub & sync voices it with that speaker's voice. */
+  const turboSpeaker = (key: string) => {
+    if (!speakersEditable) return null;
+    const seg = segmentOf(key);
+    if (!seg) return null;
+    return (
+      <SpeakerPicker
+        value={speakerOf(seg)}
+        speakers={speakers}
+        onChange={(speaker) => onUpdateSegment(seg.id, { speaker })}
+        newSpeaker={nextSpeakerName}
+        chip
+      />
+    );
+  };
+  const turboPrepScriptProps = {
+    toolbar: turboScriptToolbar,
+    renderSpeaker: turboSpeaker,
+    onEdit: undefined,
+    onLineText: turboTranslated ? turboLineText : undefined,
+    onSplitLine: turboTranslated ? turboSplitLine : undefined,
+    renderLineTools: turboTranslated ? turboLineTools : undefined,
+    renderScriptView: turboTranslated ? turboScriptView : undefined,
+  };
+  /** In Video edit the words can still be changed (the next Sync voices the lines changed); cutting a line waits for Sync again. */
+  const turboEditScriptProps = { onEdit: undefined, onLineText: turboLineText, renderSpeaker: turboSpeaker, renderScriptView: turboScriptView };
+  /** Turbo's Dub panel: Dub & sync's progress while it runs; once synced with no video, Sync again and Save; before, what it will use and starting it. */
+  const turboDubPanel = () => {
+    if (syncPage.show)
+      return (
+        <SyncProgressPage
+          run={syncRun}
+          progress={syncProgress}
+          reading={readProgress}
+          waitingFor={syncWaitingFor}
+          isCancelling={isCancellingSync}
+          onCancel={() => onCancelSync?.()}
+          done={syncPage.done}
+          onOpen={syncPage.open}
+          characters={dubCharacterCount}
+          about={[voiceShortName, ttsModelName, multiSpeaker && `${speakers.length} speakers`, syncOptions.voicing === 'continuous' ? 'one continuous read' : 'line by line']
+            .filter(Boolean)
+            .join(' · ')}
+          suggesting={syncOptions.suggest || syncOptions.suggestLonger}
+        />
+      );
+    if (hasSyncReport && (turboDubTools.current.sync || turboDubTools.current.save))
+      return (
+        <>
+          <div className="rounded-xl border border-edge p-3 flex flex-wrap items-center gap-2 min-w-0">{turboDubTools.current.sync}</div>
+          <div className="rounded-xl border border-edge p-3 flex flex-wrap items-center gap-2 min-w-0">{turboDubTools.current.save}</div>
+          {!reviewVideo.video && <p className="text-[11.5px] text-slate-500 leading-snug">Add the video on Media to edit the dub in Video edit: each line, captions, texts and the mix.</p>}
+        </>
+      );
+    return turboPrepDubPanel();
+  };
   return (
     <div className="w-full flex-1 flex flex-col space-y-4 sm:space-y-5">
       {/* ========================================================================= */}
       {/* STEP 1: MEDIA, LANGUAGES & VOICE */}
       {/* ========================================================================= */}
-      {activeStep === 1 && (
+      {activeStep === 1 && !turbo && (
         // One centred column from the top, the same before and after a file is added.
         <div className="w-full max-w-[68rem] mx-auto flex-1 flex flex-col gap-4 animate-in fade-in duration-200">
           <MediaStrip
@@ -4428,19 +4824,19 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               </div>
             </div>
 
-            {(setupNote || (multiSpeakerInput && activeJob && segments.length > 0 && !multiSpeaker && onRetranscribeAudio)) && (
+            {(setupNote || canFindSpeakers) && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 {setupNote && <p className="text-[11.5px] text-slate-500 leading-snug">{setupNote}</p>}
-                {multiSpeakerInput && activeJob && segments.length > 0 && !multiSpeaker && onRetranscribeAudio && (
+                {canFindSpeakers && (
                   <button
                     type="button"
-                    onClick={() => onRetranscribeAudio(activeJob.customPrompt ?? customPrompt ?? '').catch(() => {})}
+                    onClick={findMoreSpeakers}
                     disabled={isTranscribing}
-                    title="This file was transcribed as one speaker. Transcribing again clears its translated lines."
+                    title={findSpeakersTitle}
                     className={railButton}
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isTranscribing ? 'animate-spin' : ''}`} />
-                    {isTranscribing ? 'Transcribing…' : 'Transcribe again to find speakers'}
+                    {isTranscribing ? 'Transcribing…' : findSpeakersLabel}
                   </button>
                 )}
               </div>
@@ -4457,7 +4853,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       {/* ========================================================================= */}
       {/* STEP 2: PRO REVIEW & TRANSLATION POLISH */}
       {/* ========================================================================= */}
-      {activeStep === 2 && activeJob && (
+      {activeStep === 2 && activeJob && !turbo && (
         <div
           ref={reviewFitRef}
           className={`flex-1 flex flex-col gap-4 animate-in fade-in duration-200 ${reviewFitHeight ? 'min-h-0' : ''}`}
@@ -4762,7 +5158,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             </CenteredPanel>
           )}
 
-          {multiSpeaker && selectedCues.size > 0 && (
+          {speakersEditable && selectedCues.size > 0 && (
             <CueSelectionBar
               count={selectedCues.size}
               speakers={speakers}
@@ -5305,7 +5701,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     className={cuesStacked ? 'mt-0.5 text-slate-500 leading-snug' : 'col-span-2 md:col-span-1 text-slate-400 leading-relaxed'}
                     style={cuesStacked ? { fontSize: `${Math.max(REVIEW_FONT_MIN - 1, reviewFontPx - 3)}px` } : { ...reviewSourceStyle, paddingTop: 5 }}
                   >
-                    {cuesStacked ? null : multiSpeaker ? (
+                    {cuesStacked ? null : speakersEditable ? (
                       <span className="inline-flex align-middle -mt-0.5 mr-1.5">
                         <SpeakerPicker
                           value={speakerOf(seg)}
@@ -5383,7 +5779,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       className={cuesStacked ? 'col-start-1 row-start-1 row-span-3 self-center min-w-0 flex flex-col items-start gap-1.5' : 'contents'}
                     >
                     {cuesStacked &&
-                      (multiSpeaker ? (
+                      (speakersEditable ? (
                         <SpeakerPicker
                           value={speakerOf(seg)}
                           speakers={speakers}
@@ -5394,12 +5790,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       ) : (
                         seg.speaker && (
                           <span className="max-w-full truncate text-[13px] text-slate-300" title={seg.speaker}>
-                            {seg.speaker}
+                            <SpeakerName name={seg.speaker} />
                           </span>
                         )
                       ))}
                     <div className="flex items-center gap-2" style={cuesStacked ? undefined : { height: lineBox }}>
-                      {multiSpeaker && (
+                      {speakersEditable && (
                         <input
                           type="checkbox"
                           checked={selectedCues.has(String(seg.id))}
@@ -6116,6 +6512,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               ),
             })
           : null;
+        turboDubTools.current = { sync: syncActions, save: saveActions };
 
         // The review video floats over the page, so it stays in view wherever the page is scrolled.
         const reviewClock = { currentTime: sourceClockTime, isPlaying, getLiveTime: getSourceLiveTime, playbackRate };
@@ -6288,6 +6685,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   transport={transport}
                   trackView={trackView}
                   videoBridge={videoBridge}
+                  syncTools={turbo}
                   title={extraLanes ? 'Timeline' : undefined}
                   renderTrackHead={mixerLevels ? renderTrackHead : undefined}
                   speakerLanes={
@@ -6481,7 +6879,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               turboPane={turboPaneAsk}
               onTurboPaneChange={setEditorPane}
               scriptLines={turboScriptLines}
-              onEditScript={() => turboGoReview()}
+              scriptProps={turboEditScriptProps}
               renderTurboPanel={(pane) =>
                 pane === 'voices' ? (
                   turboVoicesPanel(true)
@@ -6490,15 +6888,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     {/* What the next Sync uses, and Sync again; then what the dub is saved as. */}
                     <div className="rounded-xl border border-edge p-3 flex flex-wrap items-center gap-2 min-w-0">{syncActions}</div>
                     <div className="rounded-xl border border-edge p-3 flex flex-wrap items-center gap-2 min-w-0">{saveActions}</div>
-                    <button
-                      type="button"
-                      onClick={() => turboGo('dub', false)}
-                      title="The Dub page: the player with each line's takes, Edit timing and the fit of every line"
-                      className="h-8 rounded-lg border border-edge text-[12.5px] text-slate-200 hover:bg-white/5 hover:text-white flex items-center justify-center gap-1.5 cursor-default"
-                    >
-                      <AudioLines className="w-3.5 h-3.5" />
-                      Open the Dub page
-                    </button>
                   </>
                 )
               }
@@ -7145,26 +7534,27 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         <>
           {/* Room at the foot of the page, so the bar never covers its last row. */}
           <div aria-hidden="true" className="shrink-0" style={{ height: TURBO_BAR_HEIGHT }} />
-          {prepShown && activeJob && (
+          {prepShown && (
             <TurboPrepEditor
               pane={prepPane}
               onPaneChange={(pane) => {
                 setPrepPane(pane);
                 if (pane) setTurboPick(pane);
               }}
-              projectName={projectName(activeJob)}
               targetLanguage={targetLanguage}
-              video={reviewVideo.video}
+              hasMedia={Boolean(activeJob)}
+              video={activeJob ? reviewVideo.video : null}
               currentTime={currentTime}
               isPlaying={isPlaying}
               getLiveTime={getLiveTime}
               onSeek={onSeek}
               onTogglePlay={onTogglePlay}
-              total={activeJob.audioBuffer?.duration || activeJob.audioMetadata?.duration || 0}
-              buffer={activeJob.audioBuffer ?? null}
+              total={activeJob?.audioBuffer?.duration || activeJob?.audioMetadata?.duration || 0}
+              buffer={activeJob?.audioBuffer ?? null}
+              dub={hasSyncReport && !turboState.canEditVideo ? dubBuffer ?? null : null}
               lines={prepLines}
-              renderPanel={(pane) => (pane === 'voices' ? turboVoicesPanel(false) : turboPrepDubPanel())}
-              onEditScript={turboGoReview}
+              renderPanel={(pane) => (pane === 'media' ? turboMediaPanel() : pane === 'voices' ? turboVoicesPanel(hasSyncReport) : turboDubPanel())}
+              scriptProps={turboPrepScriptProps}
             />
           )}
           <TurboPageBar page={turboPage} state={turboState} onPick={turboGo} />

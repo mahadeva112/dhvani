@@ -3,7 +3,8 @@
  * with six pages along the bottom (Media, Script, Voices, Dub, Edit, Deliver).
  * Pro stays as it is; Turbo is one setting, switched from the header's
  * Pro | Turbo, or from Tools and settings, and remembered across restarts.
- * Projects are the same in both: switching never changes a project.
+ * Turbo is its own screen: Pro's pages never show in it. Projects are the
+ * same in both: switching never changes a project.
  */
 
 export const TURBO_KEY = 'dhvani_turbo';
@@ -57,22 +58,15 @@ export const turboPageOf = (
   return picked === 'voices' ? 'voices' : 'media';
 };
 
-/** Whether a page shows inside Video edit: Edit and Deliver always, every other page once the dub can be edited there. */
-export const turboInEditor = (page: TurboPage, canEditVideo: boolean): boolean => page === 'edit' || page === 'deliver' || canEditVideo;
-
-/** The Pro step a page lives on. */
-export const turboStepOf = (page: TurboPage): number =>
-  page === 'media' || page === 'voices' ? 1 : page === 'script' ? 2 : 3;
-
 /** Why a page can't be opened yet, or null when it can. */
 export const turboLockedWhy = (page: TurboPage, state: TurboState): string | null => {
   if (page === 'media') return null;
   if (!state.hasProject) return 'Add a file on Media first';
   if (page === 'voices') return state.transcribed ? null : 'Transcribe on Media first';
   if (page === 'script') return state.openUpTo >= 2 ? null : 'Transcribe on Media first';
-  if (page === 'dub') return state.openUpTo >= 3 ? null : 'Translate or paste the script first';
+  if (page === 'dub') return state.openUpTo >= 3 ? null : 'Translate or paste the script on Script first';
   if (!state.synced) return 'Dub & sync on the Dub page first';
-  if (!state.canEditVideo) return 'Add the video on the Dub page first';
+  if (!state.canEditVideo) return 'Add the video on Media first';
   return null;
 };
 

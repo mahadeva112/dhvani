@@ -134,6 +134,30 @@ test('with Keep punctuation off, marks typed by hand are left out of the file', 
   assert.equal(editedSrt(cuesForExport([{ start: 0, end: 1, text: '।' }], false)), '');
 });
 
+test('with Keep punctuation on, a Malayalam lone-dot subtitle is left out and pause dots go', () => {
+  const cues = [
+    { start: 0, end: 1, text: '..അങ്ങനെ നമ്മുടെ..' },
+    { start: 1, end: 1.5, text: '.' },
+    { start: 1.5, end: 3, text: 'അതായത്, ശരി?' },
+  ];
+  assert.equal(
+    editedSrt(cuesForExport(cues, true)),
+    '1\n00:00:00,000 --> 00:00:01,000\nഅങ്ങനെ നമ്മുടെ\n\n2\n00:00:01,500 --> 00:00:03,000\nഅതായത്, ശരി?'
+  );
+});
+
+test('with Keep punctuation on, edited exports still remove pause ellipses', () => {
+  const cues = [
+    { start: 0, end: 1, text: 'Wait...listen!\n…\n2.5 seconds, okay?' },
+    { start: 2, end: 3, text: '...' },
+  ];
+  const text = 'Wait listen!\n2.5 seconds, okay?';
+  assert.equal(cuesForExport(cues, true)[0].text, text);
+  assert.equal(cuesForExport(cues, true, {}, { maxChars: 32, maxLines: 1 })[0].text, text.replace('\n', ' '));
+  assert.equal(editedSrt(cues), `1\n00:00:00,000 --> 00:00:01,000\n${text}`);
+  assert.equal(editedVtt(cues), `WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.000\n${text}`);
+});
+
 test('export reflows edited cues to the selected line limit and keeps breaks that fit', () => {
   const text = 'alpha beta,\r\ngamma delta\r\nepsilon zeta\r\neta theta';
   const cues = [{ start: 0, end: 1, text }, { start: 2, end: 3, text: 'first\n\nsecond' }];

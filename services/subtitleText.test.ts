@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hasPunctuation, stripPunctuation, stripSubtitlePunctuation } from './subtitleText.ts';
+import { hasPunctuation, stripPunctuation, stripSubtitleEllipses, stripSubtitlePunctuation } from './subtitleText.ts';
 
 test('takes every Indic mark off: danda, double danda, abbreviation sign', () => {
   assert.equal(stripPunctuation('यह सच है। और यह भी॥'), 'यह सच है और यह भी');
@@ -17,6 +17,27 @@ test('takes curly quotes, ellipsis, dashes and Arabic/CJK marks off', () => {
   assert.equal(stripPunctuation('کیا؟ ہاں، ٹھیک۔'), 'کیا ہاں ٹھیک');
   assert.equal(stripPunctuation('好。是、吗？'), '好 是 吗');
   assert.equal(stripPunctuation('¿Qué? ¡Sí!'), 'Qué Sí');
+});
+
+test('pause ellipses leave word spacing, punctuation, and line breaks intact', () => {
+  assert.equal(
+    stripSubtitleEllipses('Wait...listen, okay?…\n... “2.5 seconds…”\nReady … go!'),
+    'Wait listen, okay?\n“2.5 seconds”\nReady go!'
+  );
+  assert.equal(stripSubtitleEllipses('...\r\n … '), '\r\n');
+  assert.equal(stripSubtitleEllipses('Hello...? "Yes..."'), 'Hello? "Yes"');
+});
+
+test('Malayalam pause dots: two dots, leading dots and a lone dot go; real marks stay', () => {
+  assert.equal(stripSubtitleEllipses('..അങ്ങനെ'), 'അങ്ങനെ');
+  assert.equal(stripSubtitleEllipses('അതായത്..'), 'അതായത്');
+  assert.equal(stripSubtitleEllipses('നമ്മുടെ..ജീവിതം'), 'നമ്മുടെ ജീവിതം');
+  assert.equal(stripSubtitleEllipses('. പരിമിതികളെ'), 'പരിമിതികളെ');
+  assert.equal(stripSubtitleEllipses('.'), '');
+  assert.equal(stripSubtitleEllipses('..'), '');
+  assert.equal(stripSubtitleEllipses('ശരി,\n.\nഅല്ലേ?'), 'ശരി,\n\nഅല്ലേ?');
+  assert.equal(stripSubtitleEllipses('ഇത് 2.5 സെക്കൻഡ്.'), 'ഇത് 2.5 സെക്കൻഡ്.');
+  assert.equal(stripSubtitleEllipses('എന്ത്?'), 'എന്ത്?');
 });
 
 test('a hyphenated pair becomes two words', () => {

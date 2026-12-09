@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { TURBO_BAR_HEIGHT } from './turbo/TurboMode';
+import { TURBO_BAR_HEIGHT, useTurboTop } from './turbo/TurboMode';
 import { TurboScriptPanel, type TurboPane, type TurboScriptLine } from './turbo/TurboScriptPanel';
-import { ArrowDownToLine, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ChevronRight, ArrowLeft, ScrollText, SlidersVertical, Mic } from 'lucide-react';
+import { ArrowDownToLine, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, ScrollText, SlidersVertical, Mic } from 'lucide-react';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_KINDS, findTitles, type MakeText, type TitleKind } from './TitlesPanel';
 import { MotionInspector, MotionLibrary, MOTION_KINDS, findMotions, type MotionTarget } from './MotionPanel';
@@ -43,6 +43,8 @@ import { InspectorCard, InspectorRange, InspectorTabs } from './InspectorCard';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
 import { captionPresets, lookPatch, styleForCue, type CaptionStyle } from '../services/captionStyle';
 import type { SaidWord } from '../services/videoEdit';
+import { spacingRem, type AppSpacing } from '../services/appSpacing';
+import { useAppSpacing } from './AppSize';
 
 /*
  * Video edit: the dubbed video, its audio and its captions in one window over
@@ -321,8 +323,32 @@ const MARK_PAGES: [MarkKind, PanelId][] = [
   ['transition', 'transitions'],
   ['look', 'filters'],
 ];
-/** The list of kinds down the Library's left side; folded, the Library is only this. */
-const TREE_WIDTH = 168;
+/** The icon rail of kinds down the Library's left side; folded, the Library is only this. */
+const TREE_WIDTH = 68;
+/** The rail's width at the app's Spacing: it follows the gaps, but never below the room its longest name needs. */
+const railWidthAt = (spacing: AppSpacing) => Math.max(60, Math.round((TREE_WIDTH * spacingRem(spacing)) / 0.25));
+/** Each kind's name under its icon on the rail. */
+const RAIL_NAMES: Partial<Record<PanelId, string>> = {
+  fav: 'Favourites',
+  media: 'Media',
+  audio: 'Sound',
+  captions: 'Captions',
+  style: 'Styles',
+  titles: 'Titles',
+  text: 'Texts',
+  motion: 'Effects',
+  transitions: 'Transitions',
+  filters: 'Looks',
+};
+/** Each group's colour on the rail: the icon's tint, and its box when picked. */
+const RAIL_TINT: Record<string, { icon: string; box: string }> = {
+  fav: { icon: 'text-amber-300', box: 'bg-amber-300 shadow-amber-400/30' },
+  Media: { icon: 'text-sky-400', box: 'bg-sky-400 shadow-sky-400/30' },
+  Captions: { icon: 'text-amber-400', box: 'bg-amber-400 shadow-amber-400/30' },
+  Text: { icon: 'text-fuchsia-400', box: 'bg-fuchsia-400 shadow-fuchsia-400/30' },
+  Video: { icon: 'text-emerald-400', box: 'bg-emerald-400 shadow-emerald-400/30' },
+  Audio: { icon: 'text-cyan-400', box: 'bg-cyan-400 shadow-cyan-400/30' },
+};
 /** What the Inspector's tabs are for each kind of thing picked (and for the project, with nothing picked). */
 type InspectorTab = { id: string; label: string; icon: React.ComponentType<{ className?: string }>; hint: string };
 const INSPECTOR_TABS: Record<'clip' | 'text' | 'caption' | 'project', InspectorTab[]> = {
@@ -491,6 +517,8 @@ export const VideoEditWindow: React.FC<{
   onTurboPaneChange?: (pane: TurboPane | null) => void;
   /** Turbo's Script panel: the dub lines where Sync placed them. */
   scriptLines?: TurboScriptLine[];
+  /** Turbo: the Script panel's editing (the words typed in place), as before the dub. */
+  scriptProps?: Partial<React.ComponentProps<typeof TurboScriptPanel>>;
 }> = ({
   turbo = false,
   turboPane = null,
@@ -498,6 +526,7 @@ export const VideoEditWindow: React.FC<{
   onEditScript,
   renderTurboPanel,
   scriptLines = [],
+  scriptProps,
   video,
   clock,
   projectName,
@@ -548,6 +577,7 @@ export const VideoEditWindow: React.FC<{
   onMediaChange,
   onClose,
 }) => {
+  const turboTop = useTurboTop();
   /** The Frame dropdown under the shape chip on the picture. */
   const [frameOpen, setFrameOpen] = useState(false);
   /** The Media bin's file shown in the Source viewer, whether the viewer shows it, and each file's In and Out. */
@@ -1050,7 +1080,6 @@ export const VideoEditWindow: React.FC<{
   }, [turbo, turboPaneNow]);
   /** The kind picked under Titles and under Text effects in the tree (null: all of them), and which of the two are opened out. */
   const [librarySub, setLibrarySub] = useState<{ titles: TitleKind | null; motion: MotionKind | null }>({ titles: null, motion: null });
-  const [treeOpen, setTreeOpen] = useState<Record<TreeParent, boolean>>({ titles: true, motion: false });
   /** The Library's one search, and the kind it is narrowed to (null: every kind with a match). */
   const [libraryQuery, setLibraryQuery] = useState('');
   const [searchKind, setSearchKind] = useState<PanelId | null>(null);
@@ -1081,10 +1110,11 @@ export const VideoEditWindow: React.FC<{
     return () => watch.disconnect();
   }, []);
   /** Room the picture always keeps between the side columns. */
+  const railWidth = railWidthAt(useAppSpacing());
   const room = Math.max(0, bodyWidth - 24 - 24 - VIEWER_MIN);
   const inspectorShown = Math.round(Math.min(inspectorWidth, Math.max(INSPECTOR_NARROW, room * 0.5)));
   const rightShown = rightPane ? inspectorShown : 0;
-  const libraryShown = Math.round(Math.min(pageOpen || leftPane !== 'library' ? pageWidth : TREE_WIDTH, Math.max(TREE_WIDTH, room - rightShown)));
+  const libraryShown = Math.round(Math.min(pageOpen || leftPane !== 'library' ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
   /** Two viewers only when both get a viewer's least width beside the panels shown; else one, Source and Timeline taking turns. */
   const dualFits = bodyWidth - 24 - 24 - (leftHidden ? 0 : libraryShown) - rightShown >= 2 * 300 + 12;
   const dualOn = Boolean(turbo) && dual && dualFits;
@@ -2046,10 +2076,7 @@ export const VideoEditWindow: React.FC<{
     }
     setPanel(id);
     setPageOpen(true);
-    if (parent) {
-      setLibrarySub((was) => ({ ...was, [parent]: null }));
-      setTreeOpen((was) => ({ ...was, [parent]: true }));
-    }
+    if (parent) setLibrarySub((was) => ({ ...was, [parent]: null }));
   };
   const openSub = (parent: TreeParent, name: string) => {
     if (pageOpen && !searching && panel === parent && librarySub[parent] === name) {
@@ -2283,7 +2310,7 @@ export const VideoEditWindow: React.FC<{
       aria-modal="true"
       aria-label="Video edit"
       className={`fixed inset-0 z-[45] flex flex-col bg-[#08090a] text-slate-100 ${turbo ? 'turbo-ve' : ''}`}
-      style={turbo ? { bottom: TURBO_BAR_HEIGHT } : undefined}
+      style={turbo ? { top: turboTop, bottom: TURBO_BAR_HEIGHT } : undefined}
     >
       <PageScrollLock />
       <header className="h-14 shrink-0 flex items-center gap-3 px-4 border-b border-edge" style={{ background: 'linear-gradient(180deg,#121317,#0e0f12)' }}>
@@ -2340,16 +2367,21 @@ export const VideoEditWindow: React.FC<{
           {formatClock(length)}
         </span>
         <span className="flex items-center gap-2">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: cues })}</span>
-        <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
-        <button
-          type="button"
-          onClick={onClose}
-          title="Close Video edit and go back to the Dub step"
-          aria-label="Close"
-          className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        {/* Turbo has no Dub step to go back to: its pages along the bottom are the way out. */}
+        {!turbo && (
+          <>
+            <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
+            <button
+              type="button"
+              onClick={onClose}
+              title="Close Video edit and go back to the Dub step"
+              aria-label="Close"
+              className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </>
+        )}
       </header>
 
       {turbo && (
@@ -2431,7 +2463,14 @@ export const VideoEditWindow: React.FC<{
                   <span className="text-[13px] font-semibold">Script</span>
                   <span className="text-[11px] text-slate-500 truncate">{targetLanguage} dub · {scriptLines.length} lines</span>
                 </div>
-                <TurboScriptPanel lines={scriptLines} time={clock.currentTime} playing={clock.isPlaying} onSeek={onSeek} onEdit={onEditScript} />
+                <TurboScriptPanel
+                  lines={scriptLines}
+                  time={clock.currentTime}
+                  playing={clock.isPlaying}
+                  onSeek={onSeek}
+                  onEdit={onEditScript}
+                  {...scriptProps}
+                />
               </aside>
             )}
             {turbo && !leftHidden && (leftPane === 'voices' || leftPane === 'dub') && renderTurboPanel && (
@@ -2484,10 +2523,14 @@ export const VideoEditWindow: React.FC<{
                 className="absolute -right-[7px] top-3 bottom-3 z-20 w-2.5 cursor-col-resize rounded-full hover:bg-violet-400/40 focus-visible:bg-violet-400/60 focus:outline-none"
               />
               )}
-              <div className="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge min-w-0">
-                <LibraryBig className="w-4 h-4 text-violet-300 shrink-0" />
-                <span className="text-[13px] font-semibold shrink-0">{pageOpen ? 'Effects Library' : 'Library'}</span>
-                <span className="flex-1" />
+              <div className={`h-11 shrink-0 flex items-center gap-2 border-b border-edge min-w-0 ${pageOpen ? 'px-3' : 'justify-center'}`}>
+                {pageOpen && (
+                  <>
+                    <LibraryBig className="w-4 h-4 text-violet-300 shrink-0" />
+                    <span className="text-[13px] font-semibold shrink-0">Effects Library</span>
+                    <span className="flex-1" />
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => setPageOpen(!pageOpen)}
@@ -2538,79 +2581,42 @@ export const VideoEditWindow: React.FC<{
                   role="tablist"
                   aria-label="Effects Library"
                   aria-orientation="vertical"
-                  className={`shrink-0 flex flex-col p-1.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none] ${pageOpen ? 'border-r border-edge' : ''}`}
-                  style={{ width: TREE_WIDTH }}
+                  className={`shrink-0 flex flex-col gap-0.5 px-1 py-1.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none] ${pageOpen ? 'border-r border-edge' : ''}`}
+                  style={{ width: railWidth }}
                 >
                   {LIBRARY_TREE.map((group, g) => (
                     <React.Fragment key={g}>
-                      {group.heading && (
-                        <span className="mt-2.5 mb-0.5 px-2 shrink-0 text-[10px] uppercase tracking-wider text-slate-500 font-semibold select-none">{group.heading}</span>
-                      )}
+                      {g > 0 && <span aria-hidden="true" className="shrink-0 h-px mx-2 my-1 bg-edge" />}
                       {group.items.map((id) => {
                         const item = tabs.find((t) => t.id === id);
                         if (!item) return null;
                         const { label, icon: Icon, hint } = item;
-                        const parent = id === 'titles' || id === 'motion' ? id : null;
-                        const sub = parent ? librarySub[parent] : null;
+                        const tint = RAIL_TINT[group.heading ?? 'fav'];
                         const on = pageOpen && panel === id && (searching ? searchKind === id : true);
-                        const lit = on && !sub;
                         const count = libCount[id];
+                        // The count shows on the icon for Favourites, and while searching for every kind it finds.
+                        const badge = (searching || id === 'fav') && count ? count : undefined;
                         return (
-                          <React.Fragment key={id}>
-                            <button
-                              type="button"
-                              role="tab"
-                              aria-selected={on}
-                              title={lit && !searching ? `${label}: click again to fold the Library` : `${label}: ${hint}`}
-                              onClick={() => openKind(id)}
-                              className={`relative h-8 shrink-0 rounded-md flex items-center gap-1.5 pl-1 pr-2 text-[12px] text-left cursor-default transition-colors ${
-                                lit ? 'bg-violet-500/15 text-violet-100 font-medium' : on || panel === id ? 'text-slate-200 hover:bg-white/5' : 'text-slate-400 hover:text-white hover:bg-white/5'
-                              } ${searching && count === 0 ? 'opacity-40' : ''}`}
-                            >
-                              {parent ? (
-                                <span
-                                  role="button"
-                                  tabIndex={-1}
-                                  aria-label={treeOpen[parent] ? `Close ${label}` : `Open ${label}`}
-                                  aria-expanded={treeOpen[parent]}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setTreeOpen((was) => ({ ...was, [parent]: !was[parent] }));
-                                  }}
-                                  className="w-4 h-4 shrink-0 rounded grid place-items-center text-slate-500 hover:text-slate-200"
-                                >
-                                  <ChevronRight className={`w-3 h-3 transition-transform ${treeOpen[parent] ? 'rotate-90' : ''}`} />
-                                </span>
-                              ) : (
-                                <span aria-hidden="true" className="w-4 shrink-0" />
-                              )}
-                              <Icon className={`w-4 h-4 shrink-0 ${lit ? 'text-violet-300' : id === 'fav' && marks.favourites.length ? 'text-amber-300' : ''}`} />
-                              <span className="flex-1 min-w-0 truncate">{label}</span>
-                              {count !== undefined && <span className="shrink-0 text-[10.5px] tabular-nums text-slate-500">{count}</span>}
-                              {lit && <span aria-hidden="true" className="absolute -left-1.5 top-1.5 bottom-1.5 w-[3px] rounded-r bg-violet-400" />}
-                            </button>
-                            {parent &&
-                              treeOpen[parent] &&
-                              TREE_SUBS[parent].map((name) => {
-                                const subOn = pageOpen && !searching && panel === parent && sub === name;
-                                return (
-                                  <button
-                                    key={name}
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={subOn}
-                                    title={`${label}: ${name}`}
-                                    onClick={() => openSub(parent, name)}
-                                    className={`relative h-7 shrink-0 rounded-md flex items-center pl-[46px] pr-2 text-[11.5px] text-left cursor-default transition-colors ${
-                                      subOn ? 'bg-violet-500/15 text-violet-100 font-medium' : 'text-slate-400 hover:text-white hover:bg-white/5'
-                                    }`}
-                                  >
-                                    <span className="truncate">{name}</span>
-                                    {subOn && <span aria-hidden="true" className="absolute -left-1.5 top-1 bottom-1 w-[3px] rounded-r bg-violet-400" />}
-                                  </button>
-                                );
-                              })}
-                          </React.Fragment>
+                          <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={on}
+                            aria-label={label}
+                            title={on && !searching ? `${label}: click again to fold the Library` : `${label}${count !== undefined ? ` (${count})` : ''}: ${hint}`}
+                            onClick={() => openKind(id)}
+                            className={`relative h-13 shrink-0 rounded-[10px] flex flex-col items-center justify-center gap-0.5 cursor-default transition-colors ${
+                              on ? 'text-white' : 'text-slate-400 hover:text-white hover:bg-white/5'
+                            } ${searching && count === 0 ? 'opacity-40' : ''}`}
+                          >
+                            <span className={`w-7.5 h-6.5 rounded-lg grid place-items-center transition-colors ${on ? `${tint.box} text-slate-950 shadow-lg` : tint.icon}`}>
+                              <Icon className="w-4 h-4" />
+                            </span>
+                            <span className="max-w-full px-0.5 truncate text-[9.5px] leading-none tracking-tight">{RAIL_NAMES[id] ?? label}</span>
+                            {badge !== undefined && (
+                              <span className="absolute top-1 right-1 min-w-[15px] h-[14px] px-[3px] rounded-full bg-slate-700 text-[9px] leading-[14px] text-center tabular-nums text-slate-200">{badge}</span>
+                            )}
+                          </button>
                         );
                       })}
                     </React.Fragment>
@@ -2623,6 +2629,28 @@ export const VideoEditWindow: React.FC<{
                   searching || panel === 'captions' || panel === 'fav' || panel === 'titles' || panel === 'motion' ? 'overflow-y-auto custom-scrollbar [&>*]:shrink-0' : 'overflow-hidden'
                 }`}
               >
+                {!searching && (panel === 'titles' || panel === 'motion') && (
+                  <div role="tablist" aria-label={`Kinds of ${panel === 'titles' ? 'title' : 'text effect'}`} className="flex flex-wrap gap-1">
+                    {['All', ...TREE_SUBS[panel]].map((name) => {
+                      const sub = librarySub[panel];
+                      const subOn = name === 'All' ? !sub : sub === name;
+                      return (
+                        <button
+                          key={name}
+                          type="button"
+                          role="tab"
+                          aria-selected={subOn}
+                          onClick={() => (name === 'All' ? setLibrarySub((was) => ({ ...was, [panel]: null })) : openSub(panel, name))}
+                          className={`h-5 px-2 rounded-full border text-[10.5px] leading-none whitespace-nowrap cursor-default transition-colors ${
+                            subOn ? 'bg-violet-500/20 border-violet-400/50 text-violet-50' : 'bg-white/[0.04] border-transparent text-slate-400 hover:text-slate-100 hover:bg-white/[0.08]'
+                          }`}
+                        >
+                          {name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {searching ? (
                   librarySearchView()
                 ) : panel === 'fav' ? (

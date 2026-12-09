@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — end to end mocks</title>
+<style>
+:root {
+  --bg:#08090a; --panel:#111214; --panel2:#15161a; --raise:#1d1f23; --raise2:#26282d; --edge:#232529; --edge2:#34363c;
+  --ink:#ececef; --ink2:#c6c8ce; --ink3:#8b8e98; --ink4:#5a5d66; --accent:#8b5cf6; --accent2:#a78bfa;
+  --ok:#4ade80; --warn:#f0a43a; --bad:#f87171; --orig:#3f6f63; --sp1:#5b5fc7; --sp2:#3d7fa8; --cap:#8a6a2e; --txt:#9b4f86;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--bg); color:var(--ink); font:13px/1.45 Inter, system-ui, "Noto Sans Devanagari", "Noto Sans Bengali", "Nirmala UI", sans-serif; }
+.mono { font-family:"JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric:tabular-nums; }
+button { font:inherit; color:inherit; cursor:pointer; }
+.page { max-width:1440px; margin:0 auto; padding:20px 20px 0; }
+h1 { font-size:15px; font-weight:600; margin:0; }
+.page > p { color:var(--ink3); margin:4px 0 0; max-width:1040px; }
+.toprow { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:14px; flex-wrap:wrap; }
+.seg { display:inline-flex; padding:3px; gap:2px; border-radius:10px; background:var(--panel); border:1px solid var(--edge); }
+.seg button { border:0; background:none; padding:6px 12px; border-radius:7px; color:var(--ink3); }
+.seg button:hover { color:var(--ink); }
+.seg button.on { background:var(--raise2); color:var(--ink); box-shadow:inset 0 0 0 1px var(--edge2); }
+.ghost { border:1px solid var(--edge2); background:var(--panel); color:var(--ink2); padding:6px 12px; border-radius:8px; }
+.ghost:hover { color:var(--ink); background:var(--raise); }
+main { max-width:1440px; margin:14px auto 40px; padding:0 20px; }
+
+/* ---------- editor window ---------- */
+.win { background:#16171a; border:1px solid var(--edge); border-radius:12px; overflow:hidden; height:820px; display:flex; flex-direction:column; }
+.titlebar { height:40px; flex:none; display:flex; align-items:center; gap:10px; padding:0 12px; background:#111214; border-bottom:1px solid #000; }
+.titlebar .name { font-weight:600; }
+.titlebar .dim { color:var(--ink3); font-size:12px; }
+.titlebar .sp { flex:1; }
+.btn { border:1px solid var(--edge2); background:var(--raise); color:var(--ink); padding:5px 11px; border-radius:7px; font-size:12px; white-space:nowrap; }
+.btn:hover { background:var(--raise2); }
+.btn.pri { background:var(--accent); border-color:var(--accent); color:#fff; }
+.btn.pri:hover { background:#7c4dea; }
+.btn.sm { padding:3px 8px; font-size:11.5px; }
+.btn[disabled] { opacity:.4; cursor:default; }
+.icon { width:28px; height:28px; display:inline-grid; place-items:center; border:0; background:none; color:var(--ink2); border-radius:6px; }
+.icon:hover { background:var(--raise2); color:var(--ink); }
+
+/* steps strip */
+.steps { display:flex; align-items:center; gap:4px; }
+.step { display:flex; align-items:center; gap:6px; padding:4px 10px; border-radius:7px; color:var(--ink3); font-size:12px; border:1px solid transparent; background:none; }
+.step:hover { color:var(--ink); background:var(--raise); }
+.step .dot { width:16px; height:16px; border-radius:50%; display:grid; place-items:center; font-size:10px; border:1px solid var(--edge2); color:var(--ink3); }
+.step.done .dot { background:#173a26; border-color:#1f5a37; color:var(--ok); }
+.step.run .dot { border-color:var(--accent); color:var(--accent2); }
+.step.cur { color:var(--ink); background:var(--raise2); border-color:var(--edge2); }
+.step .pct { font-size:11px; color:var(--accent2); }
+.arrow { color:var(--ink4); font-size:11px; }
+
+.body { flex:1; min-height:0; display:flex; }
+.col { min-width:0; display:flex; flex-direction:column; }
+.pane { background:#141518; border-right:1px solid #000; }
+.pane.r { border-right:0; border-left:1px solid #000; }
+.phead { height:36px; flex:none; display:flex; align-items:center; gap:8px; padding:0 12px; border-bottom:1px solid #000; font-weight:600; font-size:12.5px; }
+.phead .sp { flex:1; }
+.phead .dim { font-weight:400; color:var(--ink3); font-size:12px; }
+.scroll { flex:1; min-height:0; overflow:auto; }
+.scroll::-webkit-scrollbar { width:8px; height:8px; } .scroll::-webkit-scrollbar-thumb { background:#2a2c31; border-radius:4px; }
+
+/* viewer */
+.viewer { flex:1; min-height:0; display:flex; flex-direction:column; background:#0e0f11; }
+.vstage { flex:1; min-height:0; display:grid; place-items:center; padding:10px; container-type:size; }
+.pic { position:relative; aspect-ratio:16/9; width:min(100cqw, 100cqh * 16 / 9); background:linear-gradient(160deg,#2b3340 0%,#1a1f28 45%,#3a2e24 100%); border-radius:2px; overflow:hidden; }
+.pic .person { position:absolute; left:38%; bottom:0; width:24%; height:78%; border-radius:46% 46% 8% 8%; background:radial-gradient(ellipse at 50% 22%,#6b5a4c 0 17%,transparent 18%), linear-gradient(#3a3f4a,#2a2e36); opacity:.9; }
+.pic .cap { position:absolute; left:8%; right:8%; bottom:7%; text-align:center; font-weight:700; font-size:clamp(10px,2.4cqw,20px); color:#fff; text-shadow:0 2px 4px #000, 0 0 2px #000; }
+.pic .ttl { position:absolute; left:5%; top:8%; padding:4px 10px; background:rgba(139,92,246,.85); color:#fff; font-weight:700; font-size:clamp(9px,1.7cqw,14px); border-radius:3px; }
+.pic .empty { position:absolute; inset:0; display:grid; place-items:center; color:var(--ink3); font-size:12px; }
+.transport { height:38px; flex:none; display:flex; align-items:center; justify-content:center; gap:12px; background:#1a1b1f; border-top:1px solid #000; }
+.tc { font:600 14px "JetBrains Mono", Consolas, monospace; color:#f0a43a; }
+.hear { display:inline-flex; padding:2px; gap:1px; border-radius:7px; background:#111214; border:1px solid var(--edge); font-size:11.5px; }
+.hear span { padding:2px 8px; border-radius:5px; color:var(--ink3); cursor:pointer; }
+.hear span.on { background:var(--raise2); color:var(--ink); }
+
+/* timeline */
+.tl { flex:none; background:#0d0e10; border-top:1px solid #000; display:flex; flex-direction:column; }
+.tlbar { height:30px; display:flex; align-items:center; gap:6px; padding:0 8px; background:#141518; border-bottom:1px solid #000; font-size:11.5px; color:var(--ink3); }
+.tlbar .sp { flex:1; }
+.tlwrap { position:relative; display:flex; }
+.heads { width:118px; flex:none; background:#111214; border-right:1px solid #000; }
+.ruler { height:20px; border-bottom:1px solid #1d1e22; }
+.head { display:flex; align-items:center; gap:6px; padding-left:10px; font-size:11.5px; color:var(--ink2); border-bottom:1px solid #1b1c20; }
+.head i { font-style:normal; font-size:10px; color:var(--ink4); }
+.lanes { position:relative; flex:1; overflow:hidden; }
+.rul { position:relative; height:20px; border-bottom:1px solid #1d1e22; background:#121316; }
+.rul span { position:absolute; top:3px; font:10px "JetBrains Mono", monospace; color:var(--ink4); padding-left:3px; border-left:1px solid #2a2c31; height:17px; }
+.lane { position:relative; border-bottom:1px solid #1b1c20; }
+.clip { position:absolute; top:2px; bottom:2px; overflow:hidden; border-radius:2px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.6); font-size:10.5px; color:rgba(255,255,255,.9); padding:1px 4px; white-space:nowrap; cursor:pointer; }
+.clip.v { background:linear-gradient(90deg,#2d3a52,#33425c); box-shadow:inset -1px 0 0 #000; }
+.clip.v::after { content:""; position:absolute; inset:3px 3px 3px auto; width:36%; background:linear-gradient(160deg,#4a5670,#3a3228); opacity:.7; }
+.clip.o { background:var(--orig); }
+.clip.s1 { background:var(--sp1); }
+.clip.s2 { background:var(--sp2); }
+.clip.long { background:repeating-linear-gradient(135deg,#8a5a1c 0 5px,#7a4e16 5px 10px); }
+.clip.c { background:var(--cap); }
+.clip.t { background:var(--txt); }
+.clip.m { background:linear-gradient(#2e4a3a,#24382d); }
+.clip.m::before { content:""; position:absolute; inset:5px 0; background:repeating-linear-gradient(90deg,#4f8a66 0 1px,transparent 1px 3px); opacity:.55; -webkit-mask:linear-gradient(#000,#000); }
+.clip.pick { box-shadow:inset 0 0 0 2px #fbbf24; }
+.wave { position:absolute; left:0; right:0; top:45%; height:1px; background:rgba(255,255,255,.25); }
+.ph { position:absolute; top:0; bottom:0; width:1px; background:#f0473c; z-index:5; pointer-events:none; }
+.ph::before { content:""; position:absolute; top:0; left:-5px; border:5px solid transparent; border-top-color:#f0473c; }
+.lane.empty::after { content:attr(data-empty); position:absolute; left:10px; top:50%; transform:translateY(-50%); font-size:11px; color:var(--ink4); }
+
+/* lists */
+.line { display:grid; grid-template-columns:46px 1fr auto; gap:8px; padding:7px 12px; border-bottom:1px solid #1b1c20; cursor:pointer; }
+.line:hover { background:#18191d; }
+.line.pick { background:#1e1b2b; box-shadow:inset 2px 0 0 var(--accent); }
+.line .t { color:var(--ink4); font-size:11px; padding-top:1px; }
+.line .en { color:var(--ink3); font-size:12px; }
+.line .hi { color:var(--ink); }
+.line .hi.wait { color:var(--ink4); font-style:italic; }
+.chip { display:inline-flex; align-items:center; gap:4px; font-size:10.5px; padding:1px 6px; border-radius:20px; border:1px solid var(--edge2); color:var(--ink3); white-space:nowrap; }
+.chip.ok { color:var(--ok); border-color:#1f4d33; }
+.chip.long { color:var(--warn); border-color:#5a3d12; }
+.chip.sp1 { color:#a5a8f5; border-color:#34366e; }
+.chip.sp2 { color:#8fc4e6; border-color:#24485e; }
+
+.card { background:var(--panel2); border:1px solid var(--edge); border-radius:10px; padding:12px; margin:10px 12px; }
+.card h3 { margin:0 0 4px; font-size:12.5px; font-weight:600; display:flex; align-items:center; gap:8px; }
+.card p { margin:0; color:var(--ink3); font-size:12px; }
+.row { display:flex; align-items:center; gap:8px; margin-top:8px; }
+.row .lab { width:96px; color:var(--ink3); font-size:12px; flex:none; }
+.sel { flex:1; display:flex; align-items:center; justify-content:space-between; padding:5px 9px; border-radius:7px; background:#0f1012; border:1px solid var(--edge2); font-size:12px; }
+.sel::after { content:"▾"; color:var(--ink4); }
+.segs { display:inline-flex; padding:2px; gap:1px; border-radius:7px; background:#0f1012; border:1px solid var(--edge2); font-size:11.5px; }
+.segs span { padding:3px 9px; border-radius:5px; color:var(--ink3); cursor:pointer; }
+.segs span.on { background:var(--raise2); color:var(--ink); }
+.bar { height:6px; border-radius:4px; background:#24262b; overflow:hidden; margin-top:8px; }
+.bar i { display:block; height:100%; background:var(--accent); transition:width .15s; }
+.done-note { color:var(--ok); font-size:12px; }
+.textarea { background:#0f1012; border:1px solid var(--edge2); border-radius:7px; padding:8px 9px; font-size:13px; min-height:54px; color:var(--ink); }
+.textarea.en { color:var(--ink3); font-size:12px; min-height:0; }
+.kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; font-size:12px; margin-top:6px; }
+.kv span:nth-child(odd) { color:var(--ink3); }
+
+/* rail (mock B) */
+.rail { width:52px; flex:none; overflow-y:auto; overflow-x:hidden; background:#101113; border-right:1px solid #000; display:flex; flex-direction:column; align-items:center; padding:6px 0; gap:2px; }
+.rail .grp { font-size:9px; color:var(--ink4); text-transform:uppercase; letter-spacing:.5px; margin:8px 0 2px; }
+.rail button { width:44px; border:0; background:none; border-radius:7px; padding:5px 0 4px; color:var(--ink3); font-size:9.5px; display:flex; flex-direction:column; align-items:center; gap:2px; position:relative; }
+.rail button b { font-size:15px; font-weight:400; line-height:1; }
+.rail button:hover { color:var(--ink); background:var(--raise); }
+.rail button.on { color:var(--ink); background:var(--raise2); }
+.rail button .st { position:absolute; top:3px; right:5px; width:6px; height:6px; border-radius:50%; background:var(--ok); }
+.rail button .st.todo { background:var(--ink4); }
+.rail button .st.run { background:var(--accent); }
+.rail hr { width:28px; border:0; border-top:1px solid var(--edge2); margin:6px 0; }
+
+/* page bar (mock A) */
+.pagebar { height:46px; flex:none; display:flex; align-items:center; justify-content:center; gap:4px; background:#101113; border-top:1px solid #000; }
+.pg { border:0; background:none; display:flex; flex-direction:column; align-items:center; gap:1px; padding:4px 14px; border-radius:7px; color:var(--ink3); font-size:11px; position:relative; }
+.pg b { font-size:16px; font-weight:400; line-height:1.1; }
+.pg:hover { color:var(--ink); background:var(--raise); }
+.pg.on { color:var(--ink); }
+.pg.on::after { content:""; position:absolute; left:14px; right:14px; bottom:-1px; height:2px; background:var(--accent); border-radius:2px; }
+.pg .st { position:absolute; top:4px; right:12px; width:6px; height:6px; border-radius:50%; background:var(--ok); }
+.pg .st.todo { background:var(--ink4); } .pg .st.run { background:var(--accent); }
+.pgsep { color:var(--ink4); }
+
+/* tiles */
+.tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:10px 12px; }
+.tile { aspect-ratio:16/10; border-radius:7px; background:#0c0d0f; border:1px solid var(--edge); display:grid; place-items:center; font-weight:700; font-size:12px; color:#fff; cursor:pointer; }
+.tile:hover { border-color:var(--edge2); }
+.tile small { display:block; font-weight:400; color:var(--ink3); font-size:10.5px; text-align:center; }
+
+.tabs { display:flex; gap:2px; padding:0 8px; height:36px; align-items:flex-end; border-bottom:1px solid #000; flex:none; }
+.tabs span { padding:6px 10px; border-radius:7px 7px 0 0; color:var(--ink3); font-size:12px; cursor:pointer; }
+.tabs span.on { background:#1a1b1f; color:var(--ink); box-shadow:inset 0 2px 0 var(--accent); }
+
+.notes { display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; margin-top:14px; }
+.note { background:var(--panel); border:1px solid var(--edge); border-radius:12px; padding:12px 14px; }
+.note h2 { font-size:13px; font-weight:600; margin:0 0 6px; }
+.note ul { margin:0; padding-left:18px; color:var(--ink2); }
+.note li { margin:3px 0; }
+.note.on { box-shadow:inset 0 0 0 1px var(--accent); }
+.note .minus { color:var(--ink3); }
+.drop { margin:12px; border:1px dashed var(--edge2); border-radius:10px; padding:18px; text-align:center; color:var(--ink3); }
+.file { display:flex; gap:10px; align-items:center; }
+.thumb { width:96px; aspect-ratio:16/9; border-radius:4px; background:linear-gradient(160deg,#2b3340,#3a2e24); flex:none; }
+.spk { display:flex; gap:10px; align-items:center; }
+.av { width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-weight:700; font-size:12px; flex:none; }
+.out { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:10px 12px; }
+.out .card { margin:0; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Video edit-এর ভেতরেই পুরো কাজ — শুরু থেকে শেষ</h1>
+  <p>ভিডিও আনা → শোনা (transcribe) → অনুবাদ → কণ্ঠ বাছা → Dub &amp; sync → লাইন ঠিক করা → caption / text / title → MP4 বা DaVinci — সবটা <b>একটাই editor window</b>-এ, একই টাইমলাইন আর একই picture সবসময় চোখের সামনে। তিনটে ভিন্ন সাজানো দেখুন। উপরের <b>“নতুন ভিডিও থেকে শুরু”</b> চাপলে খালি প্রজেক্ট থেকে নিজে হাতে Transcribe → Translate → Voices → Dub &amp; sync চালিয়ে দেখতে পারবেন (সব নকল, কোনো খরচ নেই)। টাইমলাইনের যেকোনো dub ব্লক বা লাইনে ক্লিক করলে সেটা বাছা হবে।</p>
+  <div class="toprow">
+    <div class="seg" id="seg">
+      <button data-m="a" class="on">Mock A · নিচে পাতা (DaVinci-র মতো)</button>
+      <button data-m="b">Mock B · বাঁদিকের rail-এ সব</button>
+      <button data-m="c">Mock C · স্ক্রিপ্ট বাঁয়ে, সবকিছু Inspector-এ</button>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="ghost" id="fresh">নতুন ভিডিও থেকে শুরু</button>
+      <button class="ghost" id="full">ডাব করা প্রজেক্ট দেখাও</button>
+    </div>
+  </div>
+</div>
+<main>
+  <div id="app"></div>
+  <div class="notes">
+    <div class="note" data-n="a"><h2>Mock A · নিচে পাতা</h2><ul>
+      <li>DaVinci-র Media · Cut · Edit · Deliver-এর মতো নিচে ছয়টা পাতা: <b>Media · Script · Voices · Dub · Edit · Deliver</b>।</li>
+      <li>প্রতিটা পাতা নিজের কাজের জন্য জায়গা সাজায়, কিন্তু picture আর টাইমলাইন একই থাকে।</li>
+      <li>পাতার মাথায় ছোট বিন্দু: সবুজ = হয়ে গেছে, বেগুনি = চলছে, ধূসর = বাকি। কোণে “Next →” পরের ধাপে নিয়ে যায়।</li>
+      <li class="minus">− পাতা বদলালে পুরো layout বদলায়; Script পাতায় থাকা অবস্থায় caption ছোঁয়া যায় না।</li>
+    </ul></div>
+    <div class="note" data-n="b"><h2>Mock B · rail-এ সব</h2><ul>
+      <li>আজকের Video edit-ই থাকে (rail + পাতা · picture · Inspector), rail-এর মাথায় নতুন দল <b>Make</b>: Source · Script · Voices · Dub।</li>
+      <li>উপরের সরু ধাপ-পট্টি সবসময় বলে কোথায় আছেন; ধাপে ক্লিক = সেই rail পাতা খোলে।</li>
+      <li>টাইমলাইনে dub লাইন বাছলে ডানের Inspector-এ লাইন: অনুবাদ, Shorter/Longer, Retake, Voice, Lock।</li>
+      <li class="minus">− rail লম্বা হয় (১৪টা বোতাম); নতুনদের কাছে একটু ভিড় লাগতে পারে।</li>
+    </ul></div>
+    <div class="note" data-n="c"><h2>Mock C · স্ক্রিপ্ট বাঁয়ে</h2><ul>
+      <li>বাঁদিকে স্ক্রিপ্ট সবসময় খোলা (Simple Check-এর মতো): সময়, হিন্দি, ধূসর ইংরেজি, fit চিহ্ন।</li>
+      <li>উপরে কাজের শিকল: প্রতিটা ধাপের বোতাম সেখানেই (Transcribe · Translate · Voices · Dub &amp; sync · Export)।</li>
+      <li>ডানের Inspector-এ ট্যাব: <b>Line · Caption · Text · Mix · Export</b> — যা বাছবেন সেই ট্যাব নিজে খোলে।</li>
+      <li class="minus">− caption style / titles / looks-এর বড় লাইব্রেরি Inspector-এর ছোট জায়গায় ঢোকাতে হয়।</li>
+    </ul></div>
+  </div>
+</main>
+
+<script>
+const LINES = [
+  { t:0.4, d:3.0, sp:1, en:"When you wake up in the morning, the first thing you do matters.", hi:"सुबह जब आप उठते हैं, तो सबसे पहला काम बहुत मायने रखता है।", dd:3.1 },
+  { t:3.8, d:2.6, sp:1, en:"Most people reach for the phone.", hi:"ज़्यादातर लोग सीधे फ़ोन उठा लेते हैं।", dd:2.4 },
+  { t:6.9, d:3.4, sp:2, en:"So what should one do instead?", hi:"तो उसकी जगह क्या करना चाहिए?", dd:2.2 },
+  { t:10.6, d:4.2, sp:1, en:"Sit for a few minutes, just breathe, and notice how you feel.", hi:"कुछ मिनट बैठिए, बस साँस लीजिए, और देखिए कि आप कैसा महसूस कर रहे हैं।", dd:4.9 },
+  { t:15.4, d:3.1, sp:1, en:"It sets the tone for the whole day.", hi:"इससे पूरे दिन का मिज़ाज तय होता है।", dd:2.9 },
+  { t:19.0, d:2.4, sp:2, en:"Even on a busy day?", hi:"भागदौड़ वाले दिन भी?", dd:1.6 },
+  { t:22.0, d:4.4, sp:1, en:"Especially on a busy day. That is when you need it the most.", hi:"ख़ासकर भागदौड़ वाले दिन। तभी तो इसकी सबसे ज़्यादा ज़रूरत होती है।", dd:4.6 },
+  { t:27.0, d:3.2, sp:1, en:"Five minutes is not too much to ask.", hi:"पाँच मिनट माँगना कोई बड़ी बात नहीं है।", dd:3.0 },
+  { t:30.8, d:3.8, sp:2, en:"I will try it tomorrow morning.", hi:"मैं कल सुबह इसे ज़रूर आज़माऊँगा।", dd:2.7 },
+  { t:35.2, d:3.4, sp:1, en:"Try it for a week, then tell me.", hi:"एक हफ़्ता करके देखिए, फिर मुझे बताइए।", dd:3.0 },
+];
+const DUR = 40;
+const SPK = { 1:{ name:'Speaker 1', voice:'Own voice (cloned)', col:'#5b5fc7' }, 2:{ name:'Speaker 2', voice:'Aarav · calm male', col:'#3d7fa8' } };
+const isLong = l => l.dd > l.d + 0.3;
+
+const S = {
+  mock:'a', pageA:'edit', railB:'captions', tabC:'line', pick:3, hear:'dub',
+  st:{ trans:true, tl:true, voices:true, dub:true }, run:null, pct:0,
+};
+const STEPS = [
+  { k:'src', name:'Source' }, { k:'trans', name:'Transcribe' }, { k:'tl', name:'Translate' },
+  { k:'voices', name:'Voices' }, { k:'dub', name:'Dub & sync' }, { k:'edit', name:'Edit' }, { k:'out', name:'Export' },
+];
+const stepDone = k => k === 'src' ? true : k === 'edit' ? S.st.dub : k === 'out' ? false : S.st[k];
+const nextStep = () => ['trans','tl','voices','dub'].find(k => !S.st[k]) || 'edit';
+
+function runJob(k) {
+  if (S.run) return;
+  S.run = k; S.pct = 0; render();
+  const ms = { trans:1300, tl:1600, voices:500, dub:2600 }[k];
+  const t0 = performance.now();
+  const tick = () => {
+    S.pct = Math.min(100, (performance.now() - t0) / ms * 100);
+    if (S.pct >= 100) { S.st[k] = true; S.run = null; render(); return; }
+    renderProgress(); setTimeout(tick, 30);
+  };
+  setTimeout(tick, 30);
+}
+function renderProgress() {
+  document.querySelectorAll('[data-pct]').forEach(el => { el.style.width = S.pct + '%'; });
+  document.querySelectorAll('[data-pcttxt]').forEach(el => { el.textContent = Math.round(S.pct) + '%'; });
+}
+
+/* ---------- shared pieces ---------- */
+const fmt = s => { const m = Math.floor(s / 60), x = (s % 60); return String(m).padStart(2,'0') + ':' + x.toFixed(1).padStart(4,'0'); };
+const tcOf = s => '01:00:' + String(Math.floor(s)).padStart(2,'0') + ':' + String(Math.round((s % 1) * 25)).padStart(2,'0');
+const pickT = () => LINES[S.pick] ? LINES[S.pick].t + 0.6 : 0;
+
+function stepsStrip(onClickAttr) {
+  return '<div class="steps">' + STEPS.map((s, i) => {
+    const done = stepDone(s.k), run = S.run === s.k;
+    const cur = !run && !done && s.k === nextStep();
+    const cls = ['step', done ? 'done' : '', run ? 'run' : '', cur ? 'cur' : ''].join(' ');
+    const dot = done ? '✓' : run ? '●' : (i + 1);
+    return (i ? '<span class="arrow">›</span>' : '') +
+      `<button class="${cls}" ${onClickAttr}="${s.k}"><span class="dot">${dot}</span>${s.name}${run ? ' <span class="pct" data-pcttxt>' + Math.round(S.pct) + '%</span>' : ''}</button>`;
+  }).join('') + '</div>';
+}
+
+function viewer(opts = {}) {
+  const l = LINES[S.pick];
+  let inner = '<div class="person"></div>';
+  if (S.st.dub && l && S.hear !== 'orig') inner += `<div class="cap">${l.hi}</div>`;
+  else if (S.st.trans && l) inner += `<div class="cap" style="opacity:.75">${l.en}</div>`;
+  if (S.st.dub && S.pick <= 1) inner += '<div class="ttl">Morning habits · Part 1</div>';
+  const hear = `<span class="hear">${['orig','both','dub'].map(h => `<span data-hear="${h}" class="${S.hear === h ? 'on' : ''}">${{orig:'Original',both:'Both',dub:'Dub'}[h]}</span>`).join('')}</span>`;
+  return `<div class="viewer">
+    ${opts.head || ''}
+    <div class="vstage"><div class="pic">${inner}</div></div>
+    <div class="transport"><button class="icon">⏮</button><button class="icon">▶</button><button class="icon">⏭</button>
+      <span class="tc">${tcOf(pickT())}</span>${S.st.dub ? hear : ''}</div>
+  </div>`;
+}
+
+function timeline(opts = {}) {
+  const px = s => (s / DUR * 100) + '%';
+  const H = opts.compact ? 22 : 26;
+  const lanes = [];
+  lanes.push({ name:'V1', sub:'video', h:H + 6, clips:[0,8,16,24,32].map(t => `<div class="clip v" style="left:${px(t)};width:${px(8)}"></div>`).join('') });
+  if (S.st.dub) lanes.push({ name:'T1', sub:'text', h:H - 4, clips:`<div class="clip t" style="left:${px(0.4)};width:${px(6.5)}">Morning habits · Part 1</div><div class="clip t" style="left:${px(22)};width:${px(4.4)}">Busy days</div>` });
+  if (S.st.dub) lanes.push({ name:'ST1', sub:'captions', h:H - 4, clips:LINES.map((l,i) => `<div class="clip c ${i === S.pick ? 'pick' : ''}" data-pick="${i}" style="left:${px(l.t)};width:${px(l.dd)}">${l.hi}</div>`).join('') });
+  lanes.push({ name:'Original', sub:'A1', h:H, empty:S.st.trans ? '' : 'Transcribe ছাড়া লাইন নেই — শুধু wave',
+    clips:S.st.trans ? LINES.map((l,i) => `<div class="clip o ${i === S.pick ? 'pick' : ''}" data-pick="${i}" style="left:${px(l.t)};width:${px(l.d)}"><div class="wave"></div>${l.en}</div>`).join('')
+      : `<div class="clip o" style="left:0;width:100%;opacity:.5"><div class="wave"></div></div>` });
+  for (const sp of [1,2]) lanes.push({ name:SPK[sp].name, sub:'dub', h:H, empty:S.st.dub ? '' : (S.run === 'dub' ? 'Dub হচ্ছে…' : 'Dub & sync চালালে এখানে আসবে'),
+    clips:S.st.dub ? LINES.map((l,i) => l.sp !== sp ? '' : `<div class="clip s${sp} ${isLong(l) ? 'long' : ''} ${i === S.pick ? 'pick' : ''}" data-pick="${i}" style="left:${px(l.t)};width:${px(l.dd)}"><div class="wave"></div>${l.hi}</div>`).join('') : '' });
+  if (S.st.dub) lanes.push({ name:'Music', sub:'A4', h:H - 4, clips:`<div class="clip m" style="left:0;width:100%"></div>` });
+  const ticks = []; for (let s = 0; s <= DUR; s += 5) ticks.push(`<span style="left:${px(s)}">00:${String(s).padStart(2,'0')}</span>`);
+  const total = 20 + lanes.reduce((a, l) => a + l.h + 1, 0);
+  return `<div class="tl">
+    <div class="tlbar">${opts.bar || ''}<span class="sp"></span><span class="mono">${LINES.length} lines · ${LINES.filter(isLong).length && S.st.dub ? LINES.filter(isLong).length + ' long' : 'fit ok'}</span><button class="icon">−</button><button class="icon">+</button></div>
+    <div class="tlwrap" style="height:${total}px">
+      <div class="heads"><div class="ruler"></div>${lanes.map(l => `<div class="head" style="height:${l.h + 1}px">${l.name} <i>${l.sub}</i></div>`).join('')}</div>
+      <div class="lanes"><div class="rul">${ticks.join('')}</div>
+        ${lanes.map(l => `<div class="lane ${l.empty ? 'empty' : ''}" data-empty="${l.empty || ''}" style="height:${l.h + 1}px">${l.clips}</div>`).join('')}
+        <div class="ph" style="left:${px(pickT())}"></div>
+      </div>
+    </div></div>`;
+}
+
+function scriptList(o = {}) {
+  if (!S.st.trans) return `<div class="drop">এখনও শোনা হয়নি।<br><br><button class="btn pri" data-run="trans" ${S.run ? 'disabled' : ''}>Transcribe</button>${S.run === 'trans' ? progress() : ''}</div>`;
+  return LINES.map((l, i) => `<div class="line ${i === S.pick ? 'pick' : ''}" data-pick="${i}">
+    <span class="t mono">${fmt(l.t)}</span>
+    <div>${S.st.tl ? `<div class="hi">${l.hi}</div>` : `<div class="hi wait">${S.run === 'tl' ? 'অনুবাদ হচ্ছে…' : 'Not translated yet'}</div>`}<div class="en">${l.en}</div></div>
+    <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">
+      ${o.speaker !== false ? `<span class="chip sp${l.sp}">S${l.sp}</span>` : ''}
+      ${S.st.tl ? (isLong(l) ? `<span class="chip long">+${(l.dd - l.d).toFixed(1)} s</span>` : `<span class="chip ok">fits</span>`) : ''}
+    </div></div>`).join('');
+}
+const progress = () => `<div class="bar"><i data-pct style="width:${S.pct}%"></i></div>`;
+
+function sourceCard() {
+  return `<div class="card"><h3>Source</h3>
+    <div class="file"><div class="thumb"></div><div><div>morning-talk.mp4</div><div style="color:var(--ink3);font-size:12px">00:40 · 1920×1080 · 25 fps · English</div></div></div>
+    <div class="row"><span class="lab">Transcribe</span>${S.st.trans ? '<span class="done-note">✓ 10 lines · 2 speakers</span>' : `<button class="btn pri sm" data-run="trans" ${S.run ? 'disabled' : ''}>Transcribe</button>`}</div>
+    ${S.run === 'trans' ? progress() : ''}</div>
+    <div class="card"><h3>More media</h3><p>Music, logo, other clips — drag onto the timeline.</p>
+    <div class="file" style="margin-top:8px"><div class="thumb" style="background:linear-gradient(#2e4a3a,#24382d)"></div><div>calm-piano.wav<div style="color:var(--ink3);font-size:12px">02:10 · music</div></div></div></div>`;
+}
+function translateCard() {
+  return `<div class="card"><h3>Translate</h3>
+    <div class="row"><span class="lab">Dub language</span><span class="sel">Hindi</span></div>
+    <div class="row"><span class="lab">How</span><span class="segs"><span>Fast</span><span class="on">Natural</span><span>Full</span></span></div>
+    <div class="row"><span class="lab"></span>${S.st.tl ? '<span class="done-note">✓ Translated · 1 line may be long</span>' :
+      `<button class="btn pri sm" data-run="tl" ${S.run || !S.st.trans ? 'disabled' : ''}>Translate</button><button class="btn sm" ${!S.st.trans ? 'disabled' : ''}>Paste script…</button>`}</div>
+    ${S.run === 'tl' ? progress() : ''}</div>`;
+}
+function voicesCards() {
+  return [1,2].map(sp => `<div class="card"><div class="spk"><div class="av" style="background:${SPK[sp].col}">S${sp}</div>
+    <div style="flex:1"><div>${SPK[sp].name}</div><div style="color:var(--ink3);font-size:12px">${LINES.filter(l => l.sp === sp).length} lines</div></div>
+    <button class="btn sm">▶ Original</button></div>
+    <div class="row"><span class="lab">Voice</span><span class="sel">${SPK[sp].voice}</span><button class="btn sm">▶ Hear</button></div></div>`).join('') +
+    `<div class="card"><div class="row" style="margin:0">${S.st.voices ? '<span class="done-note">✓ Voices set</span>' : `<button class="btn pri sm" data-run="voices" ${S.run || !S.st.tl ? 'disabled' : ''}>Use these voices</button>`}</div></div>`;
+}
+function dubCard() {
+  return `<div class="card"><h3>Dub &amp; sync</h3>
+    <div class="row"><span class="lab">Model</span><span class="sel">Eleven v3</span></div>
+    <div class="row"><span class="lab">Expression</span><span class="segs"><span>Off</span><span>Neutral</span><span class="on">Natural</span></span></div>
+    <div class="row"><span class="lab">Dub length</span><span class="sel">Auto</span></div>
+    <div class="row"><span class="lab">Keep background</span><span class="segs"><span>Off</span><span class="on">On</span></span></div>
+    <div class="row"><span class="lab"></span>${S.st.dub ? '<span class="done-note">✓ Dubbed · 9 fit · 1 long</span><button class="btn sm">Sync again</button>' :
+      `<button class="btn pri sm" data-run="dub" ${S.run || !S.st.voices ? 'disabled' : ''}>Dub &amp; sync</button>`}</div>
+    ${S.run === 'dub' ? progress() + '<p style="margin-top:6px">Voicing line ' + '<span data-pcttxt>' + Math.round(S.pct) + '%</span></p>' : ''}</div>`;
+}
+function lineInspector() {
+  const l = LINES[S.pick];
+  if (!l) return '<p style="padding:12px;color:var(--ink3)">Pick a line.</p>';
+  if (!S.st.tl) return `<div class="card"><h3>Line ${S.pick + 1}</h3><div class="textarea en">${l.en}</div><p style="margin-top:8px">Translate first to edit the dub wording.</p></div>`;
+  return `<div class="card"><h3>Line ${S.pick + 1} <span class="chip sp${l.sp}">${SPK[l.sp].name}</span>${isLong(l) ? `<span class="chip long">+${(l.dd - l.d).toFixed(1)} s long</span>` : '<span class="chip ok">fits</span>'}</h3>
+    <div class="textarea en" style="margin-top:6px">${l.en}</div>
+    <div class="textarea" style="margin-top:6px">${l.hi}</div>
+    <div class="row"><button class="btn sm">Shorter</button><button class="btn sm">Longer</button><span style="flex:1"></span><button class="btn sm">Lock</button></div>
+  </div>
+  <div class="card"><h3>Voice</h3>
+    <div class="kv"><span>Voice</span><span>${SPK[l.sp].voice}</span><span>Room</span><span class="mono">${l.d.toFixed(1)} s</span><span>Dub</span><span class="mono">${S.st.dub ? l.dd.toFixed(1) + ' s' : '—'}</span></div>
+    <div class="row"><button class="btn sm" ${S.st.dub ? '' : 'disabled'}>Retake (T)</button><button class="btn sm" ${S.st.dub ? '' : 'disabled'}>Takes · 2</button><button class="btn sm" ${S.st.dub ? '' : 'disabled'}>Split (S)</button></div>
+  </div>`;
+}
+function captionCard() {
+  const l = LINES[S.pick];
+  return `<div class="card"><h3>Caption ${S.pick + 1}</h3>
+    <div class="row"><span class="lab">Start</span><span class="sel mono">${fmt(l.t)}</span></div>
+    <div class="textarea" style="margin-top:8px">${l.hi}</div></div>
+    <div class="card"><h3>Style</h3>
+    <div class="row"><span class="lab">Look</span><span class="sel">Clean · white bold</span></div>
+    <div class="row"><span class="lab">Motion in</span><span class="segs"><span>None</span><span class="on">Pop</span><span>Words</span></span></div>
+    <div class="row"><span class="lab">Word light</span><span class="segs"><span class="on">Off</span><span>On</span></span></div></div>`;
+}
+function mixCard() {
+  return `<div class="card"><h3>Mix</h3>
+    ${[['Dub','0.0 dB'],['Video sound','−18 dB'],['Music','−14 dB'],['Dip under dub','6 dB']].map(([a,b]) => `<div class="row"><span class="lab">${a}</span><div class="bar" style="flex:1;margin:0"><i style="width:${a === 'Dub' ? 80 : a === 'Music' ? 45 : 30}%"></i></div><span class="mono" style="width:56px;text-align:right;color:var(--ink2)">${b}</span></div>`).join('')}
+    <div class="row"><span class="lab">Even out loudness</span><span class="segs"><span>Off</span><span class="on">On</span></span></div></div>`;
+}
+function exportCards() {
+  const ok = S.st.dub;
+  const c = (t, d, b) => `<div class="card"><h3>${t}</h3><p>${d}</p><div class="row"><button class="btn ${b ? 'pri' : ''} sm" ${ok ? '' : 'disabled'}>${b ? 'Export MP4' : 'Save'}</button></div></div>`;
+  return `${ok ? '' : '<p style="padding:10px 12px 0;color:var(--warn);font-size:12px">Dub & sync first — nothing to export yet.</p>'}<div class="out">
+    ${c('Video · MP4', 'Picture + dub + music + captions + texts. 1080p, GPU.', true)}
+    ${c('DaVinci Resolve', 'Timeline with every track, original clips, SRT.')}
+    ${c('Dub audio · WAV', '48 kHz, one file or one per speaker.')}
+    ${c('Subtitles · SRT', 'Hindi only, timed to the dub.')}
+    </div>`;
+}
+const titlesTiles = () => `<div class="tiles">${['Lower third','Bold title','Name tag','Gold','Neon','Box','Outline','Glow','Typewriter'].map((n,i) => `<div class="tile" style="background:${['#2a1f3d','#1d2a3d','#3d2a1d','#3a321a','#1a2f3a','#2f1a2a','#1f2226','#2a1f33','#1a2a22'][i]}">${n}<small>${['Text','Title','Text','Effect','Effect','Effect','Effect','Effect','Motion'][i]}</small></div>`).join('')}</div>`;
+
+/* ---------- Mock A ---------- */
+const PAGES_A = [
+  { k:'media', b:'▤', name:'Media', st:() => S.st.trans ? 'ok' : (S.run === 'trans' ? 'run' : 'todo') },
+  { k:'script', b:'≡', name:'Script', st:() => S.st.tl ? 'ok' : (S.run === 'tl' ? 'run' : 'todo') },
+  { k:'voices', b:'◉', name:'Voices', st:() => S.st.voices ? 'ok' : 'todo' },
+  { k:'dub', b:'♪', name:'Dub', st:() => S.st.dub ? 'ok' : (S.run === 'dub' ? 'run' : 'todo') },
+  { k:'edit', b:'✎', name:'Edit', st:() => S.st.dub ? 'ok' : 'todo' },
+  { k:'deliver', b:'⇪', name:'Deliver', st:() => 'todo' },
+];
+function mockA() {
+  const p = S.pageA;
+  const nx = { media:'script', script:'voices', voices:'dub', dub:'edit', edit:'deliver' }[p];
+  let left = '', leftW = 380, right = '', rightW = 0;
+  if (p === 'media') { left = `<div class="phead">Media<span class="sp"></span><button class="btn sm">Import…</button></div><div class="scroll">${sourceCard()}</div>`; }
+  if (p === 'script') { leftW = 560; left = `<div class="phead">Script<span class="dim">English → Hindi</span><span class="sp"></span><button class="btn sm">Grammar</button><button class="btn sm">Find</button></div><div class="scroll">${S.st.trans ? translateCard() : ''}${scriptList()}</div>`;
+    rightW = 300; right = `<div class="phead">Line</div><div class="scroll">${lineInspector()}</div>`; }
+  if (p === 'voices') { left = `<div class="phead">Who sounds like whom?</div><div class="scroll">${voicesCards()}</div>`; }
+  if (p === 'dub') { left = `<div class="phead">Dub</div><div class="scroll">${dubCard()}</div>`; rightW = 300; right = `<div class="phead">Line</div><div class="scroll">${lineInspector()}</div>`; }
+  if (p === 'edit') { leftW = 330; left = `<div class="phead">Effects library<span class="sp"></span><span class="dim">Titles</span></div><div class="scroll">${titlesTiles()}</div>`;
+    rightW = 300; right = `<div class="phead">Inspector<span class="sp"></span><span class="dim">Caption</span></div><div class="scroll">${captionCard()}${mixCard()}</div>`; }
+  if (p === 'deliver') { leftW = 560; left = `<div class="phead">Deliver</div><div class="scroll">${exportCards()}</div>`; }
+  return `<div class="win">
+    <div class="titlebar"><span class="name">morning-talk</span><span class="dim">English → Hindi · saved</span><span class="sp"></span>
+      <button class="icon">↶</button><button class="icon">↷</button>${nx ? `<button class="btn" data-pagea="${nx}">Next: ${PAGES_A.find(x => x.k === nx).name} →</button>` : ''}</div>
+    <div class="body">
+      <div class="col pane" style="width:${leftW}px;flex:none">${left}</div>
+      <div class="col" style="flex:1">${viewer()}</div>
+      ${rightW ? `<div class="col pane r" style="width:${rightW}px;flex:none">${right}</div>` : ''}
+    </div>
+    ${timeline({ compact:p !== 'edit', bar:p === 'edit' ? '<button class="btn sm">Blade</button><button class="btn sm">Snap</button>' : '<span>Same timeline on every page</span>' })}
+    <div class="pagebar">${PAGES_A.map((x, i) => `${i ? '<span class="pgsep">›</span>' : ''}<button class="pg ${p === x.k ? 'on' : ''}" data-pagea="${x.k}"><span class="st ${x.st() === 'ok' ? '' : x.st()}"></span><b>${x.b}</b>${x.name}</button>`).join('')}</div>
+  </div>`;
+}
+
+/* ---------- Mock B ---------- */
+const RAIL_B = [
+  { g:'Make' },
+  { k:'source', b:'▤', name:'Source', st:() => S.st.trans ? '' : S.run === 'trans' ? 'run' : 'todo' },
+  { k:'script', b:'≡', name:'Script', st:() => S.st.tl ? '' : S.run === 'tl' ? 'run' : 'todo' },
+  { k:'voices', b:'◉', name:'Voices', st:() => S.st.voices ? '' : 'todo' },
+  { k:'dub', b:'♪', name:'Dub', st:() => S.st.dub ? '' : S.run === 'dub' ? 'run' : 'todo' },
+  { hr:1 }, { g:'Edit' },
+  { k:'media', b:'▣', name:'Media' }, { k:'captions', b:'▭', name:'Captions' }, { k:'style', b:'◐', name:'Styles' },
+  { k:'texts', b:'T', name:'Texts' }, { k:'titles', b:'▦', name:'Titles' }, { k:'looks', b:'◑', name:'Looks' }, { k:'mix', b:'≋', name:'Mix' },
+  { hr:1 }, { k:'export', b:'⇪', name:'Export' },
+];
+function mockB() {
+  const r = S.railB;
+  const pages = {
+    source:['Source', sourceCard()],
+    script:['Script', (S.st.trans ? translateCard() : '') + scriptList()],
+    voices:['Voices', voicesCards()],
+    dub:['Dub & sync', dubCard()],
+    media:['Media', sourceCard()],
+    captions:['Captions', S.st.dub ? LINES.map((l,i) => `<div class="line ${i === S.pick ? 'pick' : ''}" data-pick="${i}"><span class="t mono">${fmt(l.t)}</span><div class="hi">${l.hi}</div><span></span></div>`).join('') : '<p style="padding:12px;color:var(--ink3)">Captions come from the dub — Dub &amp; sync first.</p>'],
+    style:['Caption styles', `<div class="tiles">${['Clean','Box','Yellow','Word pop','Karaoke','Strip'].map(n => `<div class="tile">${n}</div>`).join('')}</div>`],
+    texts:['Texts', titlesTiles()], titles:['Titles', titlesTiles()],
+    looks:['Looks', `<div class="tiles">${['Warm','Cool','Film','Mono','Fade','Teal'].map(n => `<div class="tile">${n}</div>`).join('')}</div>`],
+    mix:['Mix', mixCard()], export:['Export', exportCards()],
+  };
+  const [title, body] = pages[r];
+  const wide = r === 'script' || r === 'export';
+  const insp = ['captions','style'].includes(r) && S.st.dub ? ['Caption', captionCard()] : r === 'mix' ? ['Project', mixCard()] : ['Line', lineInspector()];
+  return `<div class="win">
+    <div class="titlebar"><span class="name">morning-talk</span><span class="dim">saved</span><span class="sp"></span>${stepsStrip('data-stepb')}<span class="sp"></span>
+      <button class="icon">↶</button><button class="icon">↷</button><button class="btn pri" data-railb="export">Export</button></div>
+    <div class="body">
+      <div class="rail">${RAIL_B.map(x => x.g ? `<span class="grp">${x.g}</span>` : x.hr ? '<hr>' :
+        `<button class="${r === x.k ? 'on' : ''}" data-railb="${x.k}" title="${x.name}">${x.st ? `<span class="st ${x.st()}"></span>` : ''}<b>${x.b}</b>${x.name}</button>`).join('')}</div>
+      <div class="col pane" style="width:${wide ? 520 : 340}px;flex:none"><div class="phead">${title}</div><div class="scroll">${body}</div></div>
+      <div class="col" style="flex:1">${viewer()}</div>
+      <div class="col pane r" style="width:300px;flex:none"><div class="phead">Inspector<span class="sp"></span><span class="dim">${insp[0]}</span></div><div class="scroll">${insp[1]}</div></div>
+    </div>
+    ${timeline({ bar:'<button class="btn sm">Blade</button><button class="btn sm">Snap</button><span>· click a dub line → Inspector shows the line</span>' })}
+  </div>`;
+}
+
+/* ---------- Mock C ---------- */
+function chainC() {
+  const item = (k, name, btn) => {
+    const done = stepDone(k), run = S.run === k;
+    return `<div class="step ${done ? 'done' : ''} ${run ? 'run' : ''} ${!done && !run && nextStep() === k ? 'cur' : ''}" style="cursor:default">
+      <span class="dot">${done ? '✓' : run ? '●' : '·'}</span>${name}${run ? ` <span class="pct" data-pcttxt>${Math.round(S.pct)}%</span>` :
+      (!done && btn ? ` <button class="btn pri sm" data-run="${k}" ${S.run || nextStep() !== k ? 'disabled' : ''}>${btn}</button>` : '')}</div>`;
+  };
+  return `<div class="steps">${item('trans','Transcribe','Run')}<span class="arrow">›</span>${item('tl','Translate · Natural','Run')}<span class="arrow">›</span>${item('voices','Voices','OK')}<span class="arrow">›</span>${item('dub','Dub & sync','Run')}</div>`;
+}
+function mockC() {
+  const tabs = [['line','Line'],['caption','Caption'],['text','Text'],['mix','Mix'],['export','Export']];
+  const t = S.tabC;
+  const body = { line:lineInspector() + (S.st.tl && !S.st.voices ? voicesCards() : ''), caption:S.st.dub ? captionCard() : '<p style="padding:12px;color:var(--ink3)">Captions come from the dub.</p>',
+    text:`<div class="card"><h3>Add text</h3><p>Click one: it lands on T1 at the playhead.</p></div>${titlesTiles()}`, mix:mixCard(), export:exportCards() }[t];
+  return `<div class="win">
+    <div class="titlebar"><span class="name">morning-talk</span><span class="dim">English → Hindi</span><span class="sp"></span>${chainC()}<span class="sp"></span>
+      <button class="icon">↶</button><button class="icon">↷</button><button class="btn" data-tabc="export">Export</button></div>
+    <div class="body">
+      <div class="col pane" style="width:470px;flex:none"><div class="phead">Script<span class="dim">${S.st.dub ? '9 fit · 1 long' : ''}</span><span class="sp"></span><button class="btn sm">Paste script…</button><button class="btn sm">Grammar</button></div><div class="scroll">${scriptList()}</div></div>
+      <div class="col" style="flex:1">${viewer()}</div>
+      <div class="col pane r" style="width:320px;flex:none"><div class="tabs">${tabs.map(([k,n]) => `<span class="${t === k ? 'on' : ''}" data-tabc="${k}">${n}</span>`).join('')}</div><div class="scroll">${body}</div></div>
+    </div>
+    ${timeline({ bar:'<button class="btn sm">Blade</button><button class="btn sm">Snap</button><button class="btn sm">+ Text</button>' })}
+  </div>`;
+}
+
+/* ---------- wiring ---------- */
+function render() {
+  document.getElementById('app').innerHTML = { a:mockA, b:mockB, c:mockC }[S.mock]();
+  document.querySelectorAll('#seg button').forEach(b => b.classList.toggle('on', b.dataset.m === S.mock));
+  document.querySelectorAll('.note').forEach(n => n.classList.toggle('on', n.dataset.n === S.mock));
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-m],[data-pick],[data-run],[data-pagea],[data-railb],[data-stepb],[data-tabc],[data-hear]');
+  if (!el) return;
+  const d = el.dataset;
+  if (d.m) S.mock = d.m;
+  else if (d.run) { if (!el.disabled) runJob(d.run); return; }
+  else if (d.pick != null) { S.pick = +d.pick; if (S.mock === 'c' && el.classList.contains('c')) S.tabC = 'caption'; else if (S.mock === 'c' && el.closest('.lane')) S.tabC = 'line'; }
+  else if (d.pagea) S.pageA = d.pagea;
+  else if (d.railb) S.railB = d.railb;
+  else if (d.stepb) S.railB = { src:'source', trans:'source', tl:'script', voices:'voices', dub:'dub', edit:'captions', out:'export' }[d.stepb];
+  else if (d.tabc) S.tabC = d.tabc;
+  else if (d.hear) S.hear = d.hear;
+  render();
+});
+document.getElementById('fresh').onclick = () => { S.st = { trans:false, tl:false, voices:false, dub:false }; S.run = null; S.pageA = 'media'; S.railB = 'source'; S.tabC = 'line'; S.pick = 0; render(); };
+document.getElementById('full').onclick = () => { S.st = { trans:true, tl:true, voices:true, dub:true }; S.run = null; S.pageA = 'edit'; S.railB = 'captions'; S.tabC = 'line'; S.pick = 3; render(); };
+render();
+</script>
+</body>
+</html>
