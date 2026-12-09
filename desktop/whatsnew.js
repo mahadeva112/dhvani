@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.94',
+    changes: [
+      'Export subtitles uses the same line breaks in the list, video preview, and downloaded SRT and VTT files. The selected one-, two-, or three-line limit also applies to subtitles you edited by hand.',
+    ],
+  },
+  {
     version: '1.5.92',
     changes: [
       'Export for DaVinci now brings the tracks you added in Edit timing (music, room tone, any audio): every clip, and every piece you cut from one, lands on its own track where it plays.',

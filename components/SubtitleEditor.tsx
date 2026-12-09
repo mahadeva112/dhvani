@@ -18,6 +18,7 @@ import {
   wrapSubtitle,
 } from '../services/subtitleEdits';
 import { vlen } from '../services/subtitleCues';
+import { FittedSubtitleLines } from './FittedSubtitleLines';
 import { useWindowRows } from './useWindowRows';
 
 /*
@@ -90,6 +91,8 @@ const StampField: React.FC<{ value: number; label: string; onCommit: (seconds: n
 
 /** The row's columns, shared by the header so they line up. */
 const ROW_GRID = 'grid grid-cols-[1.5rem_4.6rem_4.6rem_minmax(0,1fr)_2.6rem_2.2rem_6rem] gap-x-1.5';
+/** In a narrow export list the text gets its own row, below the times and tools. */
+const EXPORT_ROW_GRID = `${ROW_GRID} @max-[30rem]:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1fr)_6rem]`;
 /** The simple list (Video edit): when it starts, then the words; the tools float over the row. */
 const ROW_GRID_COMPACT = 'grid grid-cols-[3.2rem_minmax(0,1fr)] gap-x-1';
 /** 3.8 -> "0:03.8" */
@@ -100,6 +103,8 @@ const iconButton =
 
 interface CardProps {
   cue: EditedSubtitle;
+  /** The formatted lines shown in the export list while the source text is editable. */
+  previewLines?: readonly string[];
   index: number;
   last: boolean;
   active: boolean;
@@ -130,6 +135,7 @@ interface CardProps {
 
 function SubtitleCard({
   cue,
+  previewLines,
   index,
   last,
   active,
@@ -153,6 +159,7 @@ function SubtitleCard({
   compact = false,
 }: CardProps) {
   const [draft, setDraftState] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   // Read on blur: a box removed by its own split must not save its old text over the split.
   const draftRef = useRef<string | null>(null);
   const setDraft = (value: string | null) => {
@@ -168,14 +175,15 @@ function SubtitleCard({
   const stats = subtitleStats({ ...cue, text }, limits);
   const lines = text.split('\n');
   const n = String(index + 1).padStart(2, '0');
+  const hasPreview = previewLines !== undefined;
 
   // The box grows with its text, wrapped lines included, so every word stays in view.
   const fit = useCallback(() => {
     const el = ta.current;
-    if (!el) return;
+    if (!el || (hasPreview && !editing)) return;
     el.style.height = 'auto';
     el.style.height = `${Math.max(el.scrollHeight, LINE_PX + 8)}px`;
-  }, []);
+  }, [hasPreview, editing]);
   useLayoutEffect(fit, [text, fit]);
   useEffect(() => {
     const el = ta.current;
@@ -192,11 +200,12 @@ function SubtitleCard({
 
   useEffect(() => {
     if (!focusNow || !ta.current) return;
+    if (hasPreview) setEditing(true);
     ta.current.focus();
     ta.current.setSelectionRange(0, 0);
     caretSet.current = true;
     onFocused();
-  }, [focusNow, onFocused]);
+  }, [focusNow, hasPreview, onFocused]);
 
   const commit = () => {
     const typed = draftRef.current;
@@ -247,7 +256,7 @@ function SubtitleCard({
       data-start={cue.start}
       data-end={cue.end}
       onClick={() => onPick(true)}
-      className={`group ${compact ? `relative ${ROW_GRID_COMPACT}` : ROW_GRID} items-start px-1.5 py-[3px] border-b border-slate-800/80 cursor-default transition-[background-color,box-shadow] duration-700 ${
+      className={`group ${compact ? `relative ${ROW_GRID_COMPACT}` : hasPreview ? EXPORT_ROW_GRID : ROW_GRID} items-start px-1.5 py-[3px] border-b border-slate-800/80 cursor-default transition-[background-color,box-shadow] duration-700 ${
         fresh ? 'ring-2 ring-inset ring-indigo-400/70' : ''
       } ${active ? 'bg-indigo-500/[0.10] shadow-[inset_2px_0_0_#818cf8]' : 'hover:bg-slate-800/40'} ${text.trim() ? '' : 'opacity-50'}`}
     >
@@ -275,6 +284,23 @@ function SubtitleCard({
           <span className="pt-[3px]">{outField}</span>
         </>
       )}
+      {hasPreview && (
+        <button
+          type="button"
+          tabIndex={-1}
+          title={`Edit subtitle ${n}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            setEditing(true);
+            ta.current?.focus();
+          }}
+          className="min-w-0 min-h-8 overflow-hidden rounded-md border border-transparent px-2 py-[3px] text-left text-[13px] leading-6 text-slate-100 hover:border-slate-700 @max-[30rem]:col-span-full @max-[30rem]:row-start-2"
+        >
+          <span className="block overflow-hidden">
+            <FittedSubtitleLines lines={previewLines} />
+          </span>
+        </button>
+      )}
       <textarea
         ref={ta}
         aria-label={`Subtitle ${n} text`}
@@ -282,9 +308,13 @@ function SubtitleCard({
         rows={lines.length}
         value={text}
         onChange={(e) => setDraft(e.target.value)}
-        onFocus={() => onPick(false)}
+        onFocus={() => {
+          if (hasPreview) setEditing(true);
+          onPick(false);
+        }}
         onSelect={() => (caretSet.current = true)}
         onBlur={() => {
+          if (hasPreview) setEditing(false);
           phonetic.dismiss();
           commit();
         }}
@@ -345,12 +375,12 @@ function SubtitleCard({
             setDraft(null);
           }
         }}
-        className="w-full min-w-0 resize-none px-2 py-[3px] rounded-md bg-transparent border border-transparent hover:border-slate-700 text-[13px] leading-6 text-slate-100 whitespace-pre-wrap break-words overflow-hidden focus:outline-none focus:bg-slate-950 focus:border-indigo-500"
+        className={hasPreview && !editing ? 'sr-only' : `w-full min-w-0 resize-none px-2 py-[3px] rounded-md bg-transparent border border-transparent hover:border-slate-700 text-[13px] leading-6 text-slate-100 whitespace-pre-wrap break-words overflow-hidden focus:outline-none focus:bg-slate-950 focus:border-indigo-500 ${hasPreview ? 'col-span-full row-start-2 @max-[30rem]:row-start-3' : ''}`}
       />
       {compact ? null : (
         <>
-      <span className="pt-1 font-mono text-[10.5px] leading-6 tabular-nums text-right" aria-label="Characters on each line">
-        {lines.map((line, j) => {
+      <span className={`pt-1 font-mono text-[10.5px] leading-6 tabular-nums text-right ${hasPreview ? '@max-[30rem]:hidden' : ''}`} aria-label="Characters on each line">
+        {(previewLines ?? lines).map((line, j) => {
           const chars = vlen(line.trim());
           const over = chars > limits.maxChars || j >= limits.maxLines;
           return (
@@ -360,7 +390,7 @@ function SubtitleCard({
           );
         })}
       </span>
-      <span className={`pt-1 text-[11px] leading-6 tabular-nums text-right ${cpsColour}`} title={`${stats.cps.toFixed(1)} characters a second`}>
+      <span className={`pt-1 text-[11px] leading-6 tabular-nums text-right ${cpsColour} ${hasPreview ? '@max-[30rem]:hidden' : ''}`} title={`${stats.cps.toFixed(1)} characters a second`}>
         {Math.round(stats.cps)}
       </span>
         </>
@@ -427,6 +457,8 @@ const rowKey = (cue: EditedSubtitle | undefined, i: number) => `${i}:${cue?.star
 
 export interface SubtitleEditorProps {
   cues: EditedSubtitle[];
+  /** Cue lines as shown on the picture, indexed by the corresponding editable cue. */
+  previewCues?: readonly { lines: readonly string[] }[];
   maxChars: number;
   maxLines: number;
   /** False: Wrap again and merges use the fewest lines that fit, not every line allowed. */
@@ -454,7 +486,7 @@ export interface SubtitleEditorProps {
   focusRow?: number | null;
 }
 
-export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, maxCps, language = '', words, activeRow, onPick, onChange, onUndo, onRedo, listRef, compact = false, toolbar, onTyping, focusRow = null }: SubtitleEditorProps) {
+export function SubtitleEditor({ cues, previewCues, maxChars, maxLines, fillLines = true, maxCps, language = '', words, activeRow, onPick, onChange, onUndo, onRedo, listRef, compact = false, toolbar, onTyping, focusRow = null }: SubtitleEditorProps) {
   const [filter, setFilter] = useState<Filter>('all');
   const [notice, setNotice] = useState<string | null>(null);
   const [focusAt, setFocusAt] = useState<number | null>(focusRow);
@@ -495,7 +527,7 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
     scroller: scrollRef,
     count: shown.length,
     // A row is as tall as its text box: its lines, plus padding and the line under it.
-    estimate: (p) => Math.max(1, cues[shown[p]]?.text.split('\n').length ?? 1) * LINE_PX + 15,
+    estimate: (p) => Math.max(1, previewCues?.[shown[p]]?.lines.length ?? cues[shown[p]]?.text.split('\n').length ?? 1) * LINE_PX + 15,
     keyOf: (p) => rowKey(cues[shown[p]], shown[p]),
     data: shown,
   });
@@ -694,7 +726,7 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
         {notice}
       </p>
 
-      <div ref={setListEl} className="relative flex-1 min-h-[12rem] max-h-[22rem] md:max-h-none overflow-y-auto custom-scrollbar rounded-xl border border-edge bg-slate-950/50 flex flex-col">
+      <div ref={setListEl} className={`relative flex-1 min-h-[12rem] max-h-[22rem] md:max-h-none overflow-y-auto custom-scrollbar rounded-xl border border-edge bg-slate-950/50 flex flex-col ${previewCues ? '@container' : ''}`}>
         {cues.length === 0 ? (
           <p className="p-6 text-center text-xs text-slate-500">Every subtitle was removed. Back to automatic cuts them again.</p>
         ) : shown.length === 0 ? (
@@ -702,7 +734,7 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
         ) : (
           <>
           {!compact && (
-          <div className={`${ROW_GRID} sticky top-0 z-10 items-center px-1.5 py-0.5 border-b border-slate-800 bg-slate-950/95 text-[10px] uppercase tracking-wide text-slate-500`}>
+          <div className={`${previewCues ? EXPORT_ROW_GRID : ROW_GRID} sticky top-0 z-10 items-center px-1.5 py-0.5 border-b border-slate-800 bg-slate-950/95 text-[10px] uppercase tracking-wide text-slate-500`}>
             <span aria-hidden="true">#</span>
             {compact ? (
               <span className="px-1" aria-hidden="true">In · Out</span>
@@ -712,9 +744,9 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
                 <span className="px-1" aria-hidden="true">Out</span>
               </>
             )}
-            <span className="px-2" aria-hidden="true">Text</span>
-            {!compact && <span className="text-right" aria-hidden="true">Chars</span>}
-            {!compact && <span className="text-right" aria-hidden="true">cps</span>}
+            <span className={`px-2 ${previewCues ? '@max-[30rem]:hidden' : ''}`} aria-hidden="true">Text</span>
+            {!compact && <span className={`text-right ${previewCues ? '@max-[30rem]:hidden' : ''}`} aria-hidden="true">Chars</span>}
+            {!compact && <span className={`text-right ${previewCues ? '@max-[30rem]:hidden' : ''}`} aria-hidden="true">cps</span>}
             {!compact && help}
           </div>
           )}
@@ -724,6 +756,7 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
             <SubtitleCard
               rowRef={rows.rowRef(rows.start + k)}
               cue={cues[i]}
+              previewLines={previewCues?.[i]?.lines}
               index={i}
               last={i === cues.length - 1}
               active={i === activeRow}

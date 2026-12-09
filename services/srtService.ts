@@ -448,18 +448,12 @@ export const measuredSubtitleWords = (segments: AudioSegment[], options: Partial
   return out;
 };
 
-/**
- * Generates standard WebVTT content from audio segments.
- */
-export const generateVttContent = (
-  segments: AudioSegment[],
-  options: Partial<SrtOptions> = {}
-): string => {
-  const srt = generateSrtContent(segments, options);
-  // WebVTT requires WEBVTT header and uses '.' instead of ',' for millisecond delimiter
-  const vttTimes = srt.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
-  return `WEBVTT\n\n${vttTimes}`;
-};
+/** Converts the cue timestamps to WebVTT while preserving each cue's text. */
+export const srtToVtt = (srt: string): string =>
+  `WEBVTT\n\n${srt.replace(/(^|\n\n)(\d+\n)(\d{2,}:\d{2}:\d{2}),(\d{3}) --> (\d{2,}:\d{2}:\d{2}),(\d{3})(?=\n)/g, '$1$2$3.$4 --> $5.$6')}`;
+
+export const generateVttContent = (segments: AudioSegment[], options: Partial<SrtOptions> = {}): string =>
+  srtToVtt(generateSrtContent(segments, options));
 
 /**
  * Generates a clean timecoded transcript text.

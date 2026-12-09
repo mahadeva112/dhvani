@@ -54,17 +54,22 @@ const body = (text: string) =>
     .filter(Boolean)
     .join('\n');
 
-/**
- * The edited subtitles as they are written to a file. With "Keep punctuation"
- * off, marks typed by hand go too: off means none in the file.
- */
-/** What goes in the file: punctuation off takes every mark out; `timing` puts the times on frames with a gap (frameCues). */
+/** Applies punctuation, line limits, and frame timing to the exported cues. */
 export const cuesForExport = (
   cues: EditedSubtitle[],
   keepPunctuation: boolean,
-  timing: { fps?: number; gapFrames?: number } = {}
-): EditedSubtitle[] =>
-  frameCues(keepPunctuation ? cues : cues.map((c) => ({ ...c, text: stripSubtitlePunctuation(c.text) })), timing);
+  timing: { fps?: number; gapFrames?: number } = {},
+  limits?: Pick<SubtitleLimits, 'maxChars' | 'maxLines'>
+): EditedSubtitle[] => {
+  if (keepPunctuation && !limits) return frameCues(cues, timing);
+
+  const formatted = cues.map((cue) => {
+    const text = keepPunctuation ? body(cue.text) : stripSubtitlePunctuation(cue.text);
+    const exceedsLimit = limits && text.split('\n').length > limits.maxLines;
+    return { ...cue, text: exceedsLimit ? wrapBalanced(text, limits.maxChars, limits.maxLines) : text };
+  });
+  return frameCues(formatted, timing);
+};
 
 export const editedSrt = (cues: EditedSubtitle[]): string =>
   kept(cues)
