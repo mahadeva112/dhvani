@@ -52,6 +52,7 @@ const StandIn: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[]) => vo
 
 // ?real: the real Edit timing under the window, on a made-up dub, as the app draws it.
 const REAL = new URLSearchParams(location.search).has('real');
+const TURBO = new URLSearchParams(location.search).has('turbo');
 const ORIGINAL = REAL ? makeOriginal() : null;
 
 const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void }> = ({ lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek }) => {
@@ -124,9 +125,13 @@ const Bench = () => {
     { start: 3.6, end: 6.4, text: 'आज हम बात करेंगे' },
     { start: 7, end: 10.2, text: 'आवाज़ के बारे में' },
   ]);
-  (window as unknown as { benchState: unknown }).benchState = { setPlaying, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys };
+  (window as unknown as { benchState: unknown }).benchState = { setPlaying, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys };
   return (
     <VideoEditWindow
+      turbo={TURBO}
+      scriptLines={TURBO ? captions.map((c, i) => ({ key: String(i), start: c.start, end: c.end, target: c.text, source: ['Hello, I am Priya', 'Today we will talk', 'about the voice'][i] ?? '' })) : undefined}
+      onEditScript={TURBO ? () => {} : undefined}
+      renderTurboPanel={TURBO ? (pane) => <div className="rounded-xl border border-edge p-3 text-[12.5px] text-slate-300">{pane === 'voices' ? 'Cast rows go here' : 'Dub & sync goes here'}</div> : undefined}
       video={{ url: '/docs/mock-assets/review-video-demo.mp4', name: 'review-video-demo.mp4' }}
       clock={{ currentTime: t, isPlaying: playing, playbackRate: 1, getLiveTime }}
       projectName="Bench"

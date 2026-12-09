@@ -22,7 +22,11 @@ export const SourceViewer: React.FC<{
   track: number;
   busy?: boolean;
   onPlace: (mode: 'insert' | 'overwrite' | 'top', from: number, to: number) => void;
-}> = ({ file, marks, onMarks, track, busy, onPlace }) => {
+  /** Whether keys (Space, J K L, I, O, F9/F10/F12) go to this viewer; off while the Timeline viewer beside it is the one in use. */
+  active?: boolean;
+  /** The file's name is shown above the viewer already (Turbo's dual viewer), so not on the picture. */
+  named?: boolean;
+}> = ({ file, marks, onMarks, track, busy, onPlace, active = true, named = false }) => {
   const [url, setUrl] = useState<string | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -55,6 +59,7 @@ export const SourceViewer: React.FC<{
   const latest = useRef({ time, marks, duration, place, toggle, seek });
   latest.current = { time, marks, duration, place, toggle, seek };
   useEffect(() => {
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
@@ -78,7 +83,7 @@ export const SourceViewer: React.FC<{
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [onMarks]);
+  }, [onMarks, active]);
   const share = (t: number) => `${duration ? Math.min(100, Math.max(0, (t / duration) * 100)) : 0}%`;
   const scrub = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !bar.current) return;
@@ -114,9 +119,11 @@ export const SourceViewer: React.FC<{
             onClick={toggle}
           />
         )}
-        <span className="absolute left-2.5 top-2.5 max-w-[50%] truncate rounded-md bg-black/60 px-2 py-1 text-[11px] text-slate-200">
-          Source · {file.name}
-        </span>
+        {!named && (
+          <span className="absolute left-2.5 top-2.5 max-w-[50%] truncate rounded-md bg-black/60 px-2 py-1 text-[11px] text-slate-200">
+            Source · {file.name}
+          </span>
+        )}
       </div>
       <div className="shrink-0 px-2.5 pt-2 pb-2.5 bg-[#0d0e11] border-t border-white/10 flex flex-col gap-2">
         <div ref={bar} role="slider" aria-label="Source position" aria-valuenow={Math.round(time * 10) / 10} tabIndex={-1} onPointerDown={scrub} className="relative h-5 rounded bg-[#16171b] border border-[#2a2c32] cursor-pointer touch-none">

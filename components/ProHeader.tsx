@@ -21,7 +21,8 @@ import {
 import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize } from './AppSize';
-import { ALargeSmall, Columns2 } from 'lucide-react';
+import { ALargeSmall, Columns2, Clapperboard } from 'lucide-react';
+import { TurboModeSwitch, setTurbo, turboSummary, useTurbo } from './turbo/TurboMode';
 import { CenteredPanel } from './CenteredPanel';
 import { STEP_HEADER_SLOT_ID } from './stepHeaderSlot';
 import { ToolsHub, type ToolsHubItem } from './ToolsHub';
@@ -335,6 +336,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               ? `${updateState.currentVersion} · up to date`
               : `Version ${updateState.currentVersion}`;
   const appSize = useAppSize();
+  const turbo = useTurbo();
   const hubItems: ToolsHubItem[] = [
     onOpenPhoneticKeyboard && {
       id: 'keyboard',
@@ -425,6 +427,16 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       icon: AlignLeft,
       tone: 'emerald',
       onOpen: onOpenCustomPrompt,
+    },
+    {
+      id: 'turbo',
+      group: 'App',
+      label: turbo ? 'Turbo mode · turn off' : 'Turbo mode · turn on',
+      hint: 'Turbo: the whole job laid out like DaVinci, pages along the bottom. Off: Pro as always. Projects stay the same.',
+      summary: turboSummary(turbo),
+      icon: Clapperboard,
+      tone: 'violet',
+      onOpen: () => setTurbo(!turbo),
     },
     {
       id: 'app-size',
@@ -569,7 +581,10 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
         </div>
 
         {/* Centre: the three steps; Simple Mode puts its own six here instead */}
-        {uiMode === 'simple' ? (
+        {turbo ? (
+          /* Turbo: its pages run along the bottom instead. */
+          <span aria-hidden="true" />
+        ) : uiMode === 'simple' ? (
           <div id={SIMPLE_STEPS_SLOT_ID} className="col-span-2 lg:col-span-1 row-start-2 lg:row-start-auto justify-self-center flex items-center max-w-full min-w-0" />
         ) : (
         <nav
@@ -640,6 +655,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           {/* The step on screen puts its own buttons here (Review: Back, Translation, Tools), so they take no row of their own */}
           <div id={STEP_HEADER_SLOT_ID} className="contents" />
           {onUiModeChange && <UiModeSwitch mode={uiMode} onChange={onUiModeChange} />}
+          <TurboModeSwitch />
           {/* The update window and notices only, no button here (Tools → Check for updates). Desktop app only; a running dub or sync holds back the restart. */}
           <UpdateControl busy={Boolean(activity)} />
           <AppSizeWindow />

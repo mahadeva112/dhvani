@@ -5361,6 +5361,7 @@ export const SyncEditTimeline: React.FC<{
         // Video edit: the playhead's timecode, large, in the corner over the heads (as Resolve's).
         const timeCell = compactVideo ? (
           <div
+            data-timecell
             className="sticky top-0 z-30 h-8 px-3 bg-slate-950 flex flex-col justify-center font-mono tabular-nums leading-[1.15] whitespace-nowrap border-b border-edge"
             title={'Playhead (hours:minutes:seconds:frames, 25 fps)\nSpace: play or pause · [ ]: slower, faster · \\: back to 1×'}
           >

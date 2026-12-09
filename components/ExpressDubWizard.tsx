@@ -48,6 +48,7 @@ import {
   Rows3,
   Tag,
   Film,
+  AudioLines,
 } from 'lucide-react';
 import { AudioSegment, BatchJob, EditedSubtitle, MixPeakMode, ProcessingStatus, SpeakerProfile, SpeakerVoice, TargetSource, TrackSwitchOptions } from '../types';
 import { hasTranscript } from '../services/steps';
@@ -234,6 +235,10 @@ import { isClip, partLine, spokenSpan, type AudioTrack, type SyncEdits } from '.
 import { alignTakeWords, firstWordAt, readNeighbours, takesOf, type TakeAsk } from '../services/syncTakesService';
 import { TakesPanel } from './TakesPanel';
 import { PageScrollLock } from './usePageScrollLock';
+import { TURBO_BAR_HEIGHT, TurboPageBar, useTurbo } from './turbo/TurboMode';
+import { turboInEditor, turboPageOf, turboStepOf, type TurboPage, type TurboState } from '../services/turboMode';
+import type { TurboPane, TurboScriptLine } from './turbo/TurboScriptPanel';
+import { TurboPrepEditor, type TurboPrepLine, type TurboPrepPane } from './turbo/TurboPrepEditor';
 import { smallerVideoParts, type SmallerRun } from './SmallerVideoStatus';
 
 type ReviewMode = 'table' | 'script' | 'qa';
@@ -1955,6 +1960,135 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeStep]);
+  /*
+   * Turbo: its pages along the bottom drive the same steps and windows as Pro.
+   * Edit and Deliver are Video edit on the Dub step (Deliver with Export MP4
+   * over it). Asked for from another step they open once the Dub step is on
+   * screen, as leaving a step closes Video edit.
+   */
+  const turbo = useTurbo();
+  const [turboPick, setTurboPick] = useState<TurboPage | null>(null);
+  const [turboWant, setTurboWant] = useState<'edit' | 'deliver' | null>(null);
+  /** Inside Video edit: the left panel Turbo asks for, and the one on screen (Media Pool, Effects, Script, or none). */
+  const [turboPaneAsk, setTurboPaneAsk] = useState<{ pane: TurboPane; at: number } | null>(null);
+  const [editorPane, setEditorPane] = useState<TurboPane | null>(null);
+  /** Before the dub: Turbo's editor for Script, Voices and Dub, and the panel it shows. */
+  const [prepOpen, setPrepOpen] = useState(false);
+  const [prepPane, setPrepPane] = useState<TurboPrepPane | null>('script');
+  /** Dub & sync started from Turbo's editor: Video edit opens when the dub is made. */
+  const [turboAfterDub, setTurboAfterDub] = useState(false);
+  useEffect(() => {
+    if (!turboAfterDub || !hasSyncReport || isSyncing) return;
+    setTurboAfterDub(false);
+    if (turbo && reviewVideo.video) {
+      setTurboPick('edit');
+      setTurboWant('edit');
+      if (activeStep !== 3) setStepOverride(3);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turboAfterDub, hasSyncReport, isSyncing]);
+  useEffect(() => {
+    if (!turboWant || activeStep !== 3) return;
+    setTurboWant(null);
+    if (!hasSyncReport) return;
+    if (trackMode === 'source') switchTrack('synth');
+    setEditingTiming(true);
+    setVideoEditOpen(true);
+    setVideoExportOpen(turboWant === 'deliver');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turboWant, activeStep]);
+  const turboState: TurboState = {
+    hasProject: Boolean(activeJob),
+    transcribed,
+    transcribing: isTranscribing,
+    scriptReady: transcribed && !awaitingScript && openUpTo >= 3,
+    synced: hasSyncReport,
+    dubbing: dubRunning,
+    canEditVideo: Boolean(hasSyncReport && reviewVideo.video && activeJob?.syncBank && activeJob?.syncBaseReport && onSyncEditsChange),
+    openUpTo,
+  };
+  /** Turbo's editor before the dub: once there is a transcript, until the dub is made. */
+  const canPrep = turbo && Boolean(activeJob) && transcribed && segments.length > 0 && !hasSyncReport && !isSyncing;
+  const prepShown = canPrep && prepOpen;
+  const prepLines = useMemo<TurboPrepLine[]>(
+    () =>
+      canPrep
+        ? segments.map((seg) => ({
+            key: String(seg.id),
+            start: seg.startTime,
+            end: seg.endTime,
+            target: seg.targetText?.trim() ? seg.targetText : seg.originalText ?? '',
+            source: seg.targetText?.trim() ? seg.originalText ?? '' : '',
+            speaker: seg.speaker,
+            color: seg.speaker ? speakerByName.get(seg.speaker)?.color : undefined,
+          }))
+        : [],
+    [canPrep, segments, speakerByName]
+  );
+  /** Turbo's Script panel in Video edit: the lines where Sync placed them. */
+  const turboScriptLines = useMemo<TurboScriptLine[]>(
+    () =>
+      turbo && videoEditOpen
+        ? (syncedCues ?? []).map((seg) => ({
+            key: String(seg.id),
+            start: seg.startTime,
+            end: seg.endTime,
+            target: seg.targetText ?? '',
+            source: seg.originalText ?? '',
+            speaker: seg.speaker,
+          }))
+        : [],
+    [turbo, videoEditOpen, syncedCues]
+  );
+  const turboPage = prepShown ? prepPane ?? turboPick ?? 'script' : turboPageOf(activeStep, videoEditOpen, videoExportOpen, turboPick, editorPane);
+  const turboGo = (page: TurboPage, inEditor = turboInEditor(page, turboState.canEditVideo)) => {
+    setTurboPick(page);
+    // Before the dub, Script, Voices and Dub open in Turbo's editor, with the original playing.
+    if (canPrep && (page === 'script' || page === 'voices' || page === 'dub')) {
+      setPrepPane(page);
+      setPrepOpen(true);
+      if (trackMode !== 'source') switchTrack('source', { play: false });
+      return;
+    }
+    setPrepOpen(false);
+    if (inEditor) {
+      const pane: TurboPane | null = page === 'edit' ? 'effects' : page === 'deliver' ? null : page;
+      if (pane) setTurboPaneAsk({ pane, at: Date.now() });
+      const want = page === 'deliver' ? 'deliver' : 'edit';
+      if (activeStep === 3 && videoEditOpen) setVideoExportOpen(want === 'deliver');
+      else {
+        setTurboWant(want);
+        if (activeStep !== 3) setStepOverride(3);
+      }
+      return;
+    }
+    if (videoEditOpen) {
+      setVideoExportOpen(false);
+      setVideoEditOpen(false);
+      setEditingTiming(false);
+    }
+    const step = turboStepOf(page);
+    if (step !== activeStep) setStepOverride(step);
+    setEditorPane(null);
+    // Voices shares the first step with Media: it brings the cast (or the voice row) into view.
+    if (page === 'voices' || page === 'media') {
+      window.setTimeout(() => {
+        const target = page === 'voices' ? document.querySelector('section[aria-label="Cast"]') : null;
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        else window.scrollTo({ top: 0, behavior: 'smooth' });
+      }, 120);
+    }
+  };
+  /** From the Script panel in Video edit: Review, to change the wording (the next Sync voices the lines changed). */
+  const turboGoReview = () => {
+    setPrepOpen(false);
+    setVideoExportOpen(false);
+    setVideoEditOpen(false);
+    setEditingTiming(false);
+    setEditorPane(null);
+    setTurboPick('script');
+    setStepOverride(2);
+  };
   /** Plays from a time on the original's clock on the track picked in Listen to. */
   const listenHere = useCallback(
     (t: number) => switchTrack(trackMode, { seek: toHeardClock(t), play: true }),
@@ -3797,6 +3931,301 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     );
   }
 
+  /** The cast, one row per speaker: on Source & voice, and narrow (rows wrap) in Turbo's Voices panel in Video edit. */
+  const renderCast = (narrow: boolean) =>
+    multiSpeaker && activeJob ? (
+            <section aria-label="Cast" className="bg-slate-900/90 border border-edge rounded-2xl overflow-hidden">
+              <div className="px-4 py-2.5 flex flex-wrap items-center gap-2 border-b border-edge">
+                <span className="text-[13px] font-semibold text-slate-100">Cast</span>
+                <span className="text-[11.5px] text-slate-500">
+                  {setupSpeakers.length} speakers · anyone without their own voice uses the main voice
+                </span>
+                <span className="ml-auto flex items-center gap-1.5">
+                  {onApplySavedCast && listening > 0 ? (
+                    <span className="text-[11px] text-slate-400 flex items-center gap-1" role="status">
+                      <Ear className="w-3 h-3 animate-pulse" /> Listening to {listening} speaker{listening === 1 ? '' : 's'}…
+                    </span>
+                  ) : onApplySavedCast && heardToUse.length > 0 && genderMatters ? (
+                    <button
+                      type="button"
+                      onClick={useAllHeard}
+                      title={heardToUse.map((s) => `${s.name}: ${genderShort(heardGender(s.name)!)}`).join(', ')}
+                      className="h-7 px-2.5 rounded-lg bg-indigo-500 text-white text-[11.5px] font-medium hover:bg-indigo-400 flex items-center gap-1 cursor-default"
+                    >
+                      <Check className="w-3 h-3" /> Use what was heard ({heardToUse.length})
+                    </button>
+                  ) : null}
+                  {onApplySavedCast && unheard.length > 0 && listening === 0 && activeJob.audioBuffer && (
+                    <button
+                      type="button"
+                      onClick={() => listenToSpeakers(unheard)}
+                      title="Listen to each speaker in the original and suggest man or woman, and voices to match. Nothing changes until you accept."
+                      className="h-7 px-2.5 rounded-lg border border-edge text-[11.5px] text-slate-300 hover:bg-slate-800 flex items-center gap-1 cursor-default"
+                    >
+                      <Ear className="w-3 h-3" /> Man or woman?
+                    </button>
+                  )}
+                  {onApplySavedCast && (
+                    <SavedCastMenu
+                      speakers={setupSpeakers.map((s) => s.name)}
+                      cast={activeJob.cast}
+                      profiles={activeJob.speakerProfiles}
+                      onApply={onApplySavedCast}
+                    />
+                  )}
+                </span>
+              </div>
+
+              <div role="list">
+                {setupSpeakers.map((s, i) => {
+                  const own = activeJob.cast?.[s.name]?.voiceId;
+                  const on = pickFor === s.name;
+                  const profile = activeJob.speakerProfiles?.[s.name];
+                  const ownSettings = Boolean(ownSettingsOf(profile));
+                  const heard = heardGender(s.name);
+                  const alike = sharedVoices.find((g) => g.least.name === s.name);
+                  return (
+                    <div key={s.name} role="listitem" className={`${i > 0 ? 'border-t border-edge' : ''} ${on ? 'bg-indigo-500/[0.04]' : ''}`}>
+                      <div className={`px-4 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2 ${narrow ? '' : 'md:grid md:grid-cols-[minmax(9rem,1fr)_auto_minmax(14rem,1.4fr)_auto]'}`}>
+                        {/* Who: colour, name, how much they say */}
+                        <div className="min-w-0 flex items-center gap-2.5">
+                          <span className="w-3 h-3 rounded-full shrink-0 ring-2 ring-black/30" style={{ backgroundColor: s.color }} />
+                          <div className="min-w-0">
+                            <div className="truncate text-[13.5px] font-semibold text-slate-100" title={s.name}>
+                              {s.name}
+                            </div>
+                            <div className="flex items-center gap-1.5" title={`${s.name} says ${Math.round(s.share * 100)}% of the speech`}>
+                              <span className="w-14 h-1 rounded-full bg-slate-800 overflow-hidden">
+                                <span className="block h-full rounded-full" style={{ width: `${Math.round(s.share * 100)}%`, backgroundColor: s.color }} />
+                              </span>
+                              <span className="font-mono text-[10.5px] text-slate-500 tabular-nums">{Math.round(s.share * 100)}%</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Man or woman: only where the dub language shows it */}
+                        {genderMatters && onSpeakerProfileChange ? (
+                          <div role="radiogroup" aria-label={`${s.name} speaks as`} className="h-8 flex items-center bg-slate-950 border border-edge rounded-lg p-0.5 gap-0.5">
+                            {(['man', 'woman'] as const).map((g) => {
+                              const set = profile?.gender === g;
+                              const suggested = !profile?.gender && heard === g;
+                              return (
+                                <button
+                                  key={g}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={set}
+                                  onClick={() => onSpeakerProfileChange(s.name, { gender: set ? undefined : g })}
+                                  title={
+                                    set
+                                      ? 'Click again to clear'
+                                      : suggested
+                                        ? `Heard as ${genderShort(g).toLowerCase()} in the original. Click to set it.`
+                                        : `The ${targetLanguage} translation says ${s.name}'s words about themself as a ${genderShort(g).toLowerCase()}`
+                                  }
+                                  className={`h-full px-2.5 rounded-md text-[12px] font-medium cursor-default transition-colors ${
+                                    set
+                                      ? 'bg-slate-800 text-slate-100'
+                                      : suggested
+                                        ? 'text-indigo-200 outline-1 outline-dashed outline-indigo-400/60 -outline-offset-2'
+                                        : 'text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  {genderShort(g)}
+                                  {suggested && '?'}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : narrow ? null : (
+                          <span className="hidden md:block" />
+                        )}
+
+                        {/* Their voice: own, or the main voice */}
+                        <div className="min-w-0 flex items-center gap-1.5">
+                          {voiceButton(s.name)}
+                          {own && onCastChange && (
+                            <button
+                              type="button"
+                              onClick={() => onCastChange(s.name, null)}
+                              title="Voice this speaker with the main voice"
+                              aria-label={`Voice ${s.name} with the main voice`}
+                              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-default shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {alike && (
+                            <span
+                              className="shrink-0 flex items-center gap-1 text-[11px] text-amber-300"
+                              title={`${s.name} (${alike.least.cues} line${alike.least.cues === 1 ? '' : 's'}) shares a voice with ${alike.others.join(', ')}, so they will sound alike. Give ${s.name} their own voice.`}
+                            >
+                              <AlertTriangle className="w-3.5 h-3.5" /> Same as {alike.others[0]}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Hear: the original, the dub voice on a line; then the details */}
+                        <div className={`flex items-center gap-1.5 ${narrow ? '' : 'md:justify-end'}`}>
+                          <button
+                            type="button"
+                            onClick={() => hearSpeaker(s.name)}
+                            title={`Play ${s.name}'s longest line in the original`}
+                            className="h-8 px-2.5 rounded-lg border border-edge bg-slate-950/60 hover:bg-slate-800 text-[12px] font-medium text-slate-300 flex items-center gap-1.5 shrink-0 cursor-default"
+                          >
+                            <Ear className="w-3.5 h-3.5" /> Original
+                          </button>
+                          {tryControls(s.name)}
+                          <button
+                            type="button"
+                            onClick={() => setSetupPickFor(on ? null : s.name)}
+                            aria-expanded={on}
+                            title={on ? 'Close the details' : `${s.name}'s details: voices to match, own speed, stability and style`}
+                            aria-label={`${s.name}'s details`}
+                            className={`relative w-8 h-8 flex items-center justify-center rounded-lg border shrink-0 cursor-default transition-colors ${
+                              on ? 'border-indigo-500/70 bg-indigo-500/15 text-indigo-200' : 'border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800'
+                            }`}
+                          >
+                            <SlidersHorizontal className="w-3.5 h-3.5" />
+                            {ownSettings && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-500" title="Own voice settings" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {on && onSpeakerProfileChange && (
+                        <div className={`px-4 pb-3.5 pt-1 ${narrow ? '' : 'md:pl-[2.6rem]'}`}>
+                          <div className="rounded-xl border border-edge bg-slate-950/60 px-4 py-3">
+                            <SpeakerCastCard
+                              inRow
+                              speaker={s.name}
+                              profile={profile}
+                              showGender={genderMatters}
+                              targetLanguage={targetLanguage}
+                              controls={ownSettingControls}
+                              onHear={() => hearSpeaker(s.name)}
+                              onChange={(patch) => onSpeakerProfileChange(s.name, patch)}
+                              heard={heardOf(s.name)}
+                              onListen={activeJob.audioBuffer ? () => listenToSpeakers([s.name]) : undefined}
+                              voiceIdeas={onCastChange ? voiceIdeasFor(s.name) : undefined}
+                              currentVoiceId={own}
+                              onPickVoice={onCastChange ? (id) => onCastChange(s.name, id) : undefined}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+    ) : null;
+  /** The voice list, under the voice button that opened it (the main voice, or a speaker's). */
+  const voicePopover = voicePop ? (
+            <AnchoredPopover
+              anchor={voicePop.anchor}
+              onClose={() => setVoicePop(null)}
+              width={620}
+              height={560}
+              label={voicePop.speaker ? `Voice for ${voicePop.speaker}` : 'Voice'}
+            >
+              <VoiceSelectorCard
+                elVoiceId={voicePop.speaker ? activeJob?.cast?.[voicePop.speaker]?.voiceId || elVoiceId : elVoiceId}
+                // Picking the main voice for a speaker leaves them on it, so they follow it if it changes.
+                onElVoiceIdChange={(id) => {
+                  const who = voicePop.speaker;
+                  if (who && onCastChange) onCastChange(who, id === elVoiceId ? null : id);
+                  else onElVoiceIdChange(id);
+                  setVoicePop(null);
+                  voicePop.anchor.focus();
+                }}
+                heading={
+                  voicePop.speaker ? (
+                    <>
+                      Voice for <SpeakerChip speaker={speakerByName.get(voicePop.speaker)} name={voicePop.speaker} />
+                    </>
+                  ) : multiSpeaker || multiSpeakerInput ? (
+                    'Main voice'
+                  ) : undefined
+                }
+                shortlist
+                layout="list"
+                compact
+                pinnedVoiceIds={setupPinnedVoices}
+                availableVoices={availableVoices}
+                loading={voicesLoading}
+                targetLanguage={targetLanguage}
+                voiceEngine={voiceEngine}
+                onVoiceEngineChange={onVoiceEngineChange}
+                className="h-full"
+              />
+            </AnchoredPopover>
+  ) : null;
+
+  /** Turbo's Voices panel: the main voice, then the cast; before the dub, and in Video edit after it. */
+  const turboVoicesPanel = (afterDub: boolean) => (
+    <>
+      <div className="rounded-xl border border-edge p-3 flex flex-col gap-1.5 min-w-0">
+        <span className="text-xs text-slate-400">{multiSpeaker ? 'Main voice' : 'Voice'}</span>
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          {voiceButton(null)}
+          {tryControls(null)}
+        </div>
+      </div>
+      {renderCast(true)}
+      {voicePopover}
+      <p className="text-[11.5px] text-slate-500 leading-snug">
+        {afterDub
+          ? 'The dub made already keeps the voices it was made with. Dub & sync again, on the Dub panel, voices the lines with the ones here.'
+          : 'Dub & sync, on the Dub panel, voices each line with the voices here.'}
+      </p>
+    </>
+  );
+  /** Turbo's Dub panel before the dub: what Dub & sync will use, and starting it. Video edit opens when it is made. */
+  const turboPrepDubPanel = () => {
+    const blocked = openUpTo < 3 ? lockedWhy[3] ?? 'Translate or paste the script first' : dubBlockedReason;
+    return (
+      <>
+        <div className="rounded-xl border border-edge p-3 flex flex-col gap-2 min-w-0">
+          <span className="text-xs text-slate-400">Dub &amp; sync will use</span>
+          <div className="flex flex-wrap gap-1.5">
+            {dubChips.map(([name, value]) => (
+              <span key={name} className="px-2 h-6 rounded-md bg-white/5 border border-edge text-[11.5px] text-slate-300 flex items-center gap-1">
+                <span className="text-slate-500">{name}</span> {value}
+              </span>
+            ))}
+          </div>
+          {linePreview && (
+            <p className="text-[11.5px] text-slate-500 leading-snug">
+              {linePreview.summary.long > 0 || linePreview.summary.short > 0
+                ? `Estimated: ${linePreview.summary.long} line${linePreview.summary.long === 1 ? '' : 's'} may run long, ${linePreview.summary.short} short.`
+                : 'Estimated: every line fits its room.'}
+            </p>
+          )}
+          {voiceWarn && <p className="text-[11.5px] text-amber-300 leading-snug">{voiceWarn}</p>}
+        </div>
+        <div className="flex items-center gap-2">
+          {dubSettingsButton}
+          <button
+            type="button"
+            disabled={Boolean(blocked) || autoFitting}
+            title={blocked ?? 'Voice every line and fit it to the original; Video edit opens here when the dub is made'}
+            onClick={() => {
+              startDub();
+              setPrepOpen(false);
+              setTurboAfterDub(true);
+              setTurboPick('dub');
+              setStepOverride(3);
+            }}
+            className="flex-1 h-9 rounded-xl bg-indigo-500 text-white text-[13px] font-semibold hover:bg-indigo-400 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
+          >
+            <AudioLines className="w-4 h-4" />
+            {autoFitting ? 'Getting ready…' : 'Dub & sync'}
+          </button>
+        </div>
+        {blocked && <p className="text-[11.5px] text-slate-500 leading-snug">{blocked}</p>}
+      </>
+    );
+  };
   return (
     <div className="w-full flex-1 flex flex-col space-y-4 sm:space-y-5">
       {/* ========================================================================= */}
@@ -3993,233 +4422,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           </section>
 
           {/* The cast: one row per speaker (who, man or woman, their voice, hear it). Settings opens the speaker's details under the row. */}
-          {multiSpeaker && activeJob && (
-            <section aria-label="Cast" className="bg-slate-900/90 border border-edge rounded-2xl overflow-hidden">
-              <div className="px-4 py-2.5 flex flex-wrap items-center gap-2 border-b border-edge">
-                <span className="text-[13px] font-semibold text-slate-100">Cast</span>
-                <span className="text-[11.5px] text-slate-500">
-                  {setupSpeakers.length} speakers · anyone without their own voice uses the main voice
-                </span>
-                <span className="ml-auto flex items-center gap-1.5">
-                  {onApplySavedCast && listening > 0 ? (
-                    <span className="text-[11px] text-slate-400 flex items-center gap-1" role="status">
-                      <Ear className="w-3 h-3 animate-pulse" /> Listening to {listening} speaker{listening === 1 ? '' : 's'}…
-                    </span>
-                  ) : onApplySavedCast && heardToUse.length > 0 && genderMatters ? (
-                    <button
-                      type="button"
-                      onClick={useAllHeard}
-                      title={heardToUse.map((s) => `${s.name}: ${genderShort(heardGender(s.name)!)}`).join(', ')}
-                      className="h-7 px-2.5 rounded-lg bg-indigo-500 text-white text-[11.5px] font-medium hover:bg-indigo-400 flex items-center gap-1 cursor-default"
-                    >
-                      <Check className="w-3 h-3" /> Use what was heard ({heardToUse.length})
-                    </button>
-                  ) : null}
-                  {onApplySavedCast && unheard.length > 0 && listening === 0 && activeJob.audioBuffer && (
-                    <button
-                      type="button"
-                      onClick={() => listenToSpeakers(unheard)}
-                      title="Listen to each speaker in the original and suggest man or woman, and voices to match. Nothing changes until you accept."
-                      className="h-7 px-2.5 rounded-lg border border-edge text-[11.5px] text-slate-300 hover:bg-slate-800 flex items-center gap-1 cursor-default"
-                    >
-                      <Ear className="w-3 h-3" /> Man or woman?
-                    </button>
-                  )}
-                  {onApplySavedCast && (
-                    <SavedCastMenu
-                      speakers={setupSpeakers.map((s) => s.name)}
-                      cast={activeJob.cast}
-                      profiles={activeJob.speakerProfiles}
-                      onApply={onApplySavedCast}
-                    />
-                  )}
-                </span>
-              </div>
+          {renderCast(false)}
 
-              <div role="list">
-                {setupSpeakers.map((s, i) => {
-                  const own = activeJob.cast?.[s.name]?.voiceId;
-                  const on = pickFor === s.name;
-                  const profile = activeJob.speakerProfiles?.[s.name];
-                  const ownSettings = Boolean(ownSettingsOf(profile));
-                  const heard = heardGender(s.name);
-                  const alike = sharedVoices.find((g) => g.least.name === s.name);
-                  return (
-                    <div key={s.name} role="listitem" className={`${i > 0 ? 'border-t border-edge' : ''} ${on ? 'bg-indigo-500/[0.04]' : ''}`}>
-                      <div className="px-4 py-2.5 flex flex-wrap md:grid md:grid-cols-[minmax(9rem,1fr)_auto_minmax(14rem,1.4fr)_auto] items-center gap-x-4 gap-y-2">
-                        {/* Who: colour, name, how much they say */}
-                        <div className="min-w-0 flex items-center gap-2.5">
-                          <span className="w-3 h-3 rounded-full shrink-0 ring-2 ring-black/30" style={{ backgroundColor: s.color }} />
-                          <div className="min-w-0">
-                            <div className="truncate text-[13.5px] font-semibold text-slate-100" title={s.name}>
-                              {s.name}
-                            </div>
-                            <div className="flex items-center gap-1.5" title={`${s.name} says ${Math.round(s.share * 100)}% of the speech`}>
-                              <span className="w-14 h-1 rounded-full bg-slate-800 overflow-hidden">
-                                <span className="block h-full rounded-full" style={{ width: `${Math.round(s.share * 100)}%`, backgroundColor: s.color }} />
-                              </span>
-                              <span className="font-mono text-[10.5px] text-slate-500 tabular-nums">{Math.round(s.share * 100)}%</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Man or woman: only where the dub language shows it */}
-                        {genderMatters && onSpeakerProfileChange ? (
-                          <div role="radiogroup" aria-label={`${s.name} speaks as`} className="h-8 flex items-center bg-slate-950 border border-edge rounded-lg p-0.5 gap-0.5">
-                            {(['man', 'woman'] as const).map((g) => {
-                              const set = profile?.gender === g;
-                              const suggested = !profile?.gender && heard === g;
-                              return (
-                                <button
-                                  key={g}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={set}
-                                  onClick={() => onSpeakerProfileChange(s.name, { gender: set ? undefined : g })}
-                                  title={
-                                    set
-                                      ? 'Click again to clear'
-                                      : suggested
-                                        ? `Heard as ${genderShort(g).toLowerCase()} in the original. Click to set it.`
-                                        : `The ${targetLanguage} translation says ${s.name}'s words about themself as a ${genderShort(g).toLowerCase()}`
-                                  }
-                                  className={`h-full px-2.5 rounded-md text-[12px] font-medium cursor-default transition-colors ${
-                                    set
-                                      ? 'bg-slate-800 text-slate-100'
-                                      : suggested
-                                        ? 'text-indigo-200 outline-1 outline-dashed outline-indigo-400/60 -outline-offset-2'
-                                        : 'text-slate-400 hover:text-slate-200'
-                                  }`}
-                                >
-                                  {genderShort(g)}
-                                  {suggested && '?'}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <span className="hidden md:block" />
-                        )}
-
-                        {/* Their voice: own, or the main voice */}
-                        <div className="min-w-0 flex items-center gap-1.5">
-                          {voiceButton(s.name)}
-                          {own && onCastChange && (
-                            <button
-                              type="button"
-                              onClick={() => onCastChange(s.name, null)}
-                              title="Voice this speaker with the main voice"
-                              aria-label={`Voice ${s.name} with the main voice`}
-                              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-default shrink-0"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {alike && (
-                            <span
-                              className="shrink-0 flex items-center gap-1 text-[11px] text-amber-300"
-                              title={`${s.name} (${alike.least.cues} line${alike.least.cues === 1 ? '' : 's'}) shares a voice with ${alike.others.join(', ')}, so they will sound alike. Give ${s.name} their own voice.`}
-                            >
-                              <AlertTriangle className="w-3.5 h-3.5" /> Same as {alike.others[0]}
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Hear: the original, the dub voice on a line; then the details */}
-                        <div className="flex items-center gap-1.5 md:justify-end">
-                          <button
-                            type="button"
-                            onClick={() => hearSpeaker(s.name)}
-                            title={`Play ${s.name}'s longest line in the original`}
-                            className="h-8 px-2.5 rounded-lg border border-edge bg-slate-950/60 hover:bg-slate-800 text-[12px] font-medium text-slate-300 flex items-center gap-1.5 shrink-0 cursor-default"
-                          >
-                            <Ear className="w-3.5 h-3.5" /> Original
-                          </button>
-                          {tryControls(s.name)}
-                          <button
-                            type="button"
-                            onClick={() => setSetupPickFor(on ? null : s.name)}
-                            aria-expanded={on}
-                            title={on ? 'Close the details' : `${s.name}'s details: voices to match, own speed, stability and style`}
-                            aria-label={`${s.name}'s details`}
-                            className={`relative w-8 h-8 flex items-center justify-center rounded-lg border shrink-0 cursor-default transition-colors ${
-                              on ? 'border-indigo-500/70 bg-indigo-500/15 text-indigo-200' : 'border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800'
-                            }`}
-                          >
-                            <SlidersHorizontal className="w-3.5 h-3.5" />
-                            {ownSettings && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-500" title="Own voice settings" />}
-                          </button>
-                        </div>
-                      </div>
-
-                      {on && onSpeakerProfileChange && (
-                        <div className="px-4 pb-3.5 pt-1 md:pl-[2.6rem]">
-                          <div className="rounded-xl border border-edge bg-slate-950/60 px-4 py-3">
-                            <SpeakerCastCard
-                              inRow
-                              speaker={s.name}
-                              profile={profile}
-                              showGender={genderMatters}
-                              targetLanguage={targetLanguage}
-                              controls={ownSettingControls}
-                              onHear={() => hearSpeaker(s.name)}
-                              onChange={(patch) => onSpeakerProfileChange(s.name, patch)}
-                              heard={heardOf(s.name)}
-                              onListen={activeJob.audioBuffer ? () => listenToSpeakers([s.name]) : undefined}
-                              voiceIdeas={onCastChange ? voiceIdeasFor(s.name) : undefined}
-                              currentVoiceId={own}
-                              onPickVoice={onCastChange ? (id) => onCastChange(s.name, id) : undefined}
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
-          {voicePop && (
-            <AnchoredPopover
-              anchor={voicePop.anchor}
-              onClose={() => setVoicePop(null)}
-              width={620}
-              height={560}
-              label={voicePop.speaker ? `Voice for ${voicePop.speaker}` : 'Voice'}
-            >
-              <VoiceSelectorCard
-                elVoiceId={voicePop.speaker ? activeJob?.cast?.[voicePop.speaker]?.voiceId || elVoiceId : elVoiceId}
-                // Picking the main voice for a speaker leaves them on it, so they follow it if it changes.
-                onElVoiceIdChange={(id) => {
-                  const who = voicePop.speaker;
-                  if (who && onCastChange) onCastChange(who, id === elVoiceId ? null : id);
-                  else onElVoiceIdChange(id);
-                  setVoicePop(null);
-                  voicePop.anchor.focus();
-                }}
-                heading={
-                  voicePop.speaker ? (
-                    <>
-                      Voice for <SpeakerChip speaker={speakerByName.get(voicePop.speaker)} name={voicePop.speaker} />
-                    </>
-                  ) : multiSpeaker || multiSpeakerInput ? (
-                    'Main voice'
-                  ) : undefined
-                }
-                shortlist
-                layout="list"
-                compact
-                pinnedVoiceIds={setupPinnedVoices}
-                availableVoices={availableVoices}
-                loading={voicesLoading}
-                targetLanguage={targetLanguage}
-                voiceEngine={voiceEngine}
-                onVoiceEngineChange={onVoiceEngineChange}
-                className="h-full"
-              />
-            </AnchoredPopover>
-          )}
+          {voicePopover}
         </div>
       )}
 
@@ -6246,6 +6451,31 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           {videoEditOpen && timingOpen && reviewVideo.video && (
             <VideoEditWindow
               key={activeJob.id}
+              turbo={turbo}
+              turboPane={turboPaneAsk}
+              onTurboPaneChange={setEditorPane}
+              scriptLines={turboScriptLines}
+              onEditScript={() => turboGoReview()}
+              renderTurboPanel={(pane) =>
+                pane === 'voices' ? (
+                  turboVoicesPanel(true)
+                ) : (
+                  <>
+                    {/* What the next Sync uses, and Sync again; then what the dub is saved as. */}
+                    <div className="rounded-xl border border-edge p-3 flex flex-wrap items-center gap-2 min-w-0">{syncActions}</div>
+                    <div className="rounded-xl border border-edge p-3 flex flex-wrap items-center gap-2 min-w-0">{saveActions}</div>
+                    <button
+                      type="button"
+                      onClick={() => turboGo('dub', false)}
+                      title="The Dub page: the player with each line's takes, Edit timing and the fit of every line"
+                      className="h-8 rounded-lg border border-edge text-[12.5px] text-slate-200 hover:bg-white/5 hover:text-white flex items-center justify-center gap-1.5 cursor-default"
+                    >
+                      <AudioLines className="w-3.5 h-3.5" />
+                      Open the Dub page
+                    </button>
+                  </>
+                )
+              }
               video={reviewVideo.video}
               inserts={activeJob.videoInserts ?? []}
               onInsertsChange={onVideoInsertsChange}
@@ -6885,6 +7115,35 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         audioDuration={activeJob?.audioBuffer?.duration || 0}
       />
       {backgroundWindow}
+      {turbo && (
+        <>
+          {/* Room at the foot of the page, so the bar never covers its last row. */}
+          <div aria-hidden="true" className="shrink-0" style={{ height: TURBO_BAR_HEIGHT }} />
+          {prepShown && activeJob && (
+            <TurboPrepEditor
+              pane={prepPane}
+              onPaneChange={(pane) => {
+                setPrepPane(pane);
+                if (pane) setTurboPick(pane);
+              }}
+              projectName={projectName(activeJob)}
+              targetLanguage={targetLanguage}
+              video={reviewVideo.video}
+              currentTime={currentTime}
+              isPlaying={isPlaying}
+              getLiveTime={getLiveTime}
+              onSeek={onSeek}
+              onTogglePlay={onTogglePlay}
+              total={activeJob.audioBuffer?.duration || activeJob.audioMetadata?.duration || 0}
+              buffer={activeJob.audioBuffer ?? null}
+              lines={prepLines}
+              renderPanel={(pane) => (pane === 'voices' ? turboVoicesPanel(false) : turboPrepDubPanel())}
+              onEditScript={turboGoReview}
+            />
+          )}
+          <TurboPageBar page={turboPage} state={turboState} onPick={turboGo} />
+        </>
+      )}
     </div>
   );
 };
