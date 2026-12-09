@@ -1,7 +1,7 @@
 import { AudioSegment, SubtitleConfiguration, WordTimestamp } from "../types";
 import { buildScriptFile } from "./scriptShare";
 import { buildCues, frameCues, sanitizeCues, vlen, CueBudget, TimedCue, TimedWord } from "./subtitleCues";
-import { stripPunctuation } from "./subtitleText";
+import { stripPunctuation, stripSubtitleEllipses } from "./subtitleText";
 
 export { stripPunctuation };
 
@@ -221,7 +221,8 @@ export const cleanSpeakerLabels = (text: string): string => {
 };
 
 /**
- * Subtitle text as shown: speaker label and punctuation taken off when asked.
+ * Subtitle text as shown: pause ellipses removed, with speaker labels and
+ * other punctuation taken off according to the export settings.
  * Letters are never re-cased: the subtitles are in the dub's language.
  */
 export const normalizeSubtitleText = (
@@ -232,9 +233,7 @@ export const normalizeSubtitleText = (
   if (options.removeSpeakerLabel !== false) {
     cleaned = cleanSpeakerLabels(cleaned);
   }
-  if (options.includePunctuation === false) {
-    cleaned = stripPunctuation(cleaned);
-  }
+  cleaned = options.includePunctuation === false ? stripPunctuation(cleaned) : stripSubtitleEllipses(cleaned);
   return cleaned.replace(/\s+/g, ' ').trim();
 };
 

@@ -19,6 +19,15 @@ const NUMBER_HOLD_RE = /\u0000(\d)/g;
 /** Every punctuation mark, kept % & @ # aside, and the ASCII marks typed in their place. */
 const PUNCTUATION = /(?![%&@#])[\p{P}|~^`<>¦]/gu;
 
+/** Removes pause ellipses while preserving word separation and subtitle lines. */
+export const stripSubtitleEllipses = (text: string): string =>
+  text.replace(/[^\S\r\n]*(?:\.{3,}|…)[.…]*[^\S\r\n]*/g, (match, offset: number, source: string) => {
+    const before = source[offset - 1] ?? '';
+    const after = source[offset + match.length] ?? '';
+    const closes = /[,.;:!?।॥،。、，！？)\]}”’»]/u.test(after) || (/^["']$/.test(after) && !/\s$/.test(match));
+    return /\S/.test(before) && /\S/.test(after) && !closes ? ' ' : '';
+  });
+
 /** One line without punctuation: marks become spaces, spaces collapse. */
 export const stripPunctuation = (text: string): string => {
   const marks: string[] = [];

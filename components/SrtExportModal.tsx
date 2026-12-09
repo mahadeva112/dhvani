@@ -823,7 +823,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
             {[
               {
                 label: 'Keep punctuation',
-                hint: options.includePunctuation ? '। , ? ! and the rest stay in the subtitle' : 'Off: no mark at all, । ॥ , ? ! “ ” … — included',
+                hint: options.includePunctuation ? 'Keeps punctuation such as । , ? !. Pause ellipses are removed.' : 'Off: no mark at all, । ॥ , ? ! “ ” … — included',
                 on: options.includePunctuation,
                 toggle: () => setOpt({ includePunctuation: !options.includePunctuation }),
               },
