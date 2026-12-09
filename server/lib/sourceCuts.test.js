@@ -4,6 +4,7 @@ import { sourcePauseCuts, soundFirstCut, levelDb, nearestResume, pausesOfMarks }
 import { wordKinds } from './chunkSync.js';
 import { stripPauses } from './linePauses.js';
 import { runSync, clearClipCache } from './syncDub.js';
+import { prepareSyncPauseCuts } from '../../services/pauseMarks.ts';
 
 const RATE = 8000;
 const letters = (text) => text.normalize('NFC').replace(/[^\p{L}\p{N}]/gu, '').length;
@@ -142,9 +143,9 @@ const PAUSED = (text = 'aaaaaaa, bbbbbbb ccccccc', mark = 'aaaaaaa, [pause 0.8s]
     { text: 'B', start: 2.4, end: 3.2 },
     { text: 'C', start: 3.25, end: 4 },
   ], { pausedTarget: mark });
-const sync = async (segments, join = {}) => {
+const sync = async (segments, join = {}, locked = {}) => {
   clearClipCache();
-  return runSync({ segments, sourceDuration: 8, sampleRate: RATE, voice, join }, deps);
+  return runSync({ segments, sourceDuration: 8, sampleRate: RATE, voice, join, locked }, deps);
 };
 /** Seconds of silence the dub leaves between each two chunks of line `n`. */
 const gapsOf = (bank, n = 0) => {
@@ -192,6 +193,49 @@ test('with Cut at pauses on, a line the voice reads straight on is cut at the ma
   assert.equal(off.bank.lines[0].chunks.length, 1);
 });
 
+test('Sync prepares and cuts an unmarked cue without changing its script or cue timing', async (t) => {
+  const { pausedTarget: _mark, ...timed } = PAUSED('aaaaaaa bbbbbbb ccccccc');
+  const original = { ...timed, textSource: 'A B C' };
+  const locked = { ...original, id: 2 };
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ marked: [] }));
+  const options = { lockedCueIds: new Set(['2']) };
+  const prepared = await prepareSyncPauseCuts([original, locked], 'English', options);
+  assert.equal(fetch.mock.callCount(), 1);
+  const body = JSON.parse(fetch.mock.calls[0].arguments[1].body);
+  assert.deepEqual(body.cues.map(({ id }) => id), ['1']);
+  assert.strictEqual(prepared[1], locked);
+  const { cutEveryPause, pausedTarget, pauseGuess, ...cue } = prepared[0];
+  assert.deepEqual(cue, original);
+  assert.equal(cutEveryPause, true);
+  assert.equal(stripPauses(pausedTarget), original.textTarget);
+  assert.deepEqual(pauseGuess.marks, [0]);
+  const preparedAgain = await prepareSyncPauseCuts(prepared, 'English', options);
+  assert.equal(fetch.mock.callCount(), 1, 'keeps the marks already made');
+  assert.strictEqual(preparedAgain[0], prepared[0]);
+
+  const { bank, report } = await sync([prepared[0]], { sourceCutMaxInsert: 1 });
+  assert.equal(bank.lines[0].chunks.length, 2);
+  assert.deepEqual(report.units[0].cueIds, [original.id]);
+  assert.equal(report.units[0].text, original.textTarget);
+  assert.deepEqual(report.units[0].sourceCuts, { made: [{ letters: 7, how: 'sure' }], skipped: [] });
+});
+
+test('pause cuts survive a released lock and keep the voicing hash of a valid lock', async () => {
+  const { pausedTarget: sourcePauseText, ...original } = PAUSED('aaaaaaa bbbbbbb ccccccc', 'aaaaaaa [pause 0.8s] bbbbbbb ccccccc');
+  const before = await sync([original]);
+  const [line] = before.bank.lines;
+  const cue = { ...original, sourcePauseText, cutEveryPause: true };
+  const lock = { hash: line.hash, cuts: line.cuts, crossfade: line.crossfade, start: 1, end: 4 };
+
+  const kept = await sync([cue], {}, { [line.key]: lock });
+  assert.equal(kept.bank.lines[0].locked, true);
+  assert.equal(kept.report.units[0].sourceCuts, undefined);
+
+  const released = await sync([cue], {}, { [line.key]: { ...lock, hash: 'old-take' } });
+  assert.equal(released.bank.lines[0].hash, line.hash);
+  assert.deepEqual(released.report.units[0].sourceCuts, { made: [{ letters: 7, how: 'sure' }], skipped: [] });
+});
+
 test('a cue set to Cut at pauses makes its cuts sure, the one before it too', () => {
   const words = [{ text: 'A', start: 1, end: 1.6 }, { text: 'B', start: 2.4, end: 3.2 }];
   const one = cue(1, 1, 3.2, 'aaa bbb', words, { pausedTarget: 'aaa [pause 0.8s] bbb', cutEveryPause: true });
@@ -212,6 +256,10 @@ test('a cut that would run a line later into the next one is not made', async ()
   const { bank, report } = await sync([quick, next], { sourceCutMaxInsert: 1, unitGap: 0 });
   assert.equal(bank.lines[0].chunks.length, 1);
   assert.deepEqual(report.units[0].sourceCuts.skipped, [{ letters: 7, why: 'later' }]);
+  const forced = await sync([{ ...quick, cutEveryPause: true }, next], { sourceCutMaxInsert: 1, unitGap: 0 });
+  assert.equal(forced.bank.lines[0].chunks.length, 2);
+  assert.equal(forced.report.units[0].sourceCuts.made.length, 1);
+  assert.ok(gapsOf(forced.bank)[0] < 0.08, 'a crowded cut keeps a shorter gap');
 });
 
 test('a cut the user turned off on the dub lane is not made', async () => {
