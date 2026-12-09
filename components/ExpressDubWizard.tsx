@@ -50,7 +50,7 @@ import {
   Film,
   AudioLines,
 } from 'lucide-react';
-import { AudioSegment, BatchJob, EditedSubtitle, MixPeakMode, ProcessingStatus, SpeakerProfile, SpeakerVoice, TargetSource, TrackSwitchOptions } from '../types';
+import { AudioSegment, BatchJob, EditedSubtitle, MixPeakMode, ProcessingStatus, SpeakerProfile, SpeakerVoice, SubtitleEdit, TargetSource, TrackSwitchOptions } from '../types';
 import { hasTranscript } from '../services/steps';
 import { stuckPassages } from '../services/scriptShare';
 import { alignCustomScriptWithGemini } from '../services/geminiService';
@@ -238,6 +238,7 @@ import { PageScrollLock } from './usePageScrollLock';
 import { TURBO_BAR_HEIGHT, TurboPageBar, useTurbo } from './turbo/TurboMode';
 import { turboInEditor, turboPageOf, turboStepOf, type TurboPage, type TurboState } from '../services/turboMode';
 import type { TurboPane, TurboScriptLine } from './turbo/TurboScriptPanel';
+import { captionsReshaped, followDubEdits } from '../services/captionFollow';
 import { TurboPrepEditor, type TurboPrepLine, type TurboPrepPane } from './turbo/TurboPrepEditor';
 import { smallerVideoParts, type SmallerRun } from './SmallerVideoStatus';
 
@@ -618,7 +619,8 @@ interface ExpressDubWizardProps {
   /** Raised by Sync settings in the header's menu: each new value opens the Sync settings window. */
   syncSettingsRequest?: number;
   /** Edit timing: the synced dub's lines changed by hand, with a name for the change. Omitted hides Edit timing. */
-  onSyncEditsChange?: (edits: SyncEdits, label: string, tracks?: AudioTrack[]) => void;
+  /** With `captions`: the subtitles timed to the dub, moved, cut or joined with it, saved in the same step. */
+  onSyncEditsChange?: (edits: SyncEdits, label: string, tracks?: AudioTrack[], captions?: { subtitleEdits: Record<string, SubtitleEdit> | null }) => void;
   onVideoInsertsChange: ChangeVideoInserts;
   /** Edit timing's tracks of outside audio: their files, and mute and solo for listening. */
   syncAudio?: AudioTrackLanes;
@@ -1793,6 +1795,30 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     if (cues) next[captionEditKey] = captionEdit ? { ...captionEdit, cues } : { cues, basis: fingerprint(videoEditAuto.srt) };
     else delete next[captionEditKey];
     onUpdateJobFields({ subtitleEdits: Object.keys(next).length > 0 ? next : null });
+  };
+  /**
+   * Edit timing changed the dub: the captions go with it (services/captionFollow).
+   * A hand-edited list always follows; the automatic one follows by itself
+   * until a cut or a join changes its shape, which starts the edited list.
+   */
+  const onTimingEditsChange = (edits: SyncEdits, label: string, tracks?: AudioTrack[]) => {
+    if (!onSyncEditsChange) return;
+    const list = captionEdit ? captionEdit.cues : videoEditOpen ? videoEditCaptions : null;
+    const bank = activeJob?.syncBank;
+    let captions: { subtitleEdits: Record<string, SubtitleEdit> | null } | undefined;
+    if (list?.length && bank) {
+      const next = followDubEdits(list, bank, activeJob?.syncEdits, edits, {
+        maxChars: Math.max(10, srtOptions.maxCharsPerLine || 25),
+        maxLines: Math.max(1, srtOptions.maxLinesPerCue || 1),
+        fill: srtOptions.fillLines !== false,
+      });
+      if (next && (captionEdit || captionsReshaped(list, next))) {
+        const kept = { ...(activeJob?.subtitleEdits || {}) };
+        kept[captionEditKey] = captionEdit ? { ...captionEdit, cues: next } : { cues: next, basis: fingerprint(videoEditAuto.srt) };
+        captions = { subtitleEdits: kept };
+      }
+    }
+    onSyncEditsChange(edits, label, tracks, captions);
   };
   const scriptFollowsDub = scriptScope === 'heard' && Boolean(syncedCues);
   /** Each cue's start in the synced dub, for the script's times as heard. */
@@ -6236,7 +6262,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   bankBlob={activeJob.syncBankBlob}
                   baseReport={activeJob.syncBaseReport}
                   edits={activeJob.syncEdits}
-                  onChange={onSyncEditsChange}
+                  onChange={onTimingEditsChange}
                   audio={syncAudio}
                   projectHistory={projectHistory}
                   status={syncEditStatus}

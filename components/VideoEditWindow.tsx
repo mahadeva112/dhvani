@@ -39,7 +39,8 @@ import type { EditedSubtitle, TimelineNote } from '../types';
 import { mergeSubtitles, splitSubtitleAt, type WordTime } from '../services/subtitleEdits';
 import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState } from './CaptionLook';
 import { StylePanel, findCaptionLooks } from './StylePanel';
-import { InspectorCard, InspectorRange, InspectorTabs, InspectorToggle } from './InspectorCard';
+import { InspectorCard, InspectorRange, InspectorTabs } from './InspectorCard';
+import { PhoneticTextarea } from './review/PhoneticTextarea';
 import { captionPresets, lookPatch, styleForCue, type CaptionStyle } from '../services/captionStyle';
 import type { SaidWord } from '../services/videoEdit';
 
@@ -994,6 +995,8 @@ export const VideoEditWindow: React.FC<{
       } else if (k === 'j') seek(Math.max(0, at() - 5));
       else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') done = lane.stepCut(e.key === 'ArrowDown' ? 1 : -1);
       else done = false;
+      // A dub line picked: the rest of Edit timing's keys (D, Q, L, N, /, ← →, F2, ?…) reach it with the focus anywhere in the window.
+      if (!done && !inTimeline && !inSource && picking === 'audio' && !mod && !e.altKey && e.key !== 'Escape' && dubActions.current) done = dubActions.current.key(e);
       if (!done) return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -3253,8 +3256,11 @@ export const VideoEditWindow: React.FC<{
                     words={captionWordTimes(cues[selected], captionSaidWords)}
                     maxCps={maxCps}
                     hasNext={selected + 1 < cues.length}
+                    key={selected}
                     highlight={captionStyle.highlight}
+                    language={targetLanguage}
                     onHighlight={(highlight) => onCaptionStyleChange({ ...captionStyle, highlight })}
+                    onText={(text) => saveCaptions(captions.map((c, n) => (n === selected ? { ...c, text } : c)))}
                     onNudge={(edge, frames) => {
                       const next = dragCaption(captions, selected, edge, frames * FRAME_SECONDS, { total });
                       if (next !== captions) saveCaptions(next);
@@ -3267,7 +3273,7 @@ export const VideoEditWindow: React.FC<{
                       saveCaptions(captions.filter((_, n) => n !== selected));
                       setPicked(-1);
                     }}
-                    onGoTo={() => onSeek(cues[selected].start)}
+                    onGoTo={onSeek}
                   />
                   )}
                   {tabNow === 'words' && (
@@ -3610,7 +3616,12 @@ const ratioLabel = (width: number, height: number) => {
   return near ? near[1] : `${r.toFixed(2)}:1`;
 };
 
-/** The caption picked (or being said), close up: its words and their times, its edges a frame at a time. */
+/**
+ * The caption picked (or being said), laid out as the Inspector's other tabs:
+ * its words, typed phonetically (Roman letters become the dub's script as each
+ * word ends; Ctrl + G turns it off), its edges a frame at a time, the word
+ * highlight, and Merge next / Delete.
+ */
 const CaptionCard: React.FC<{
   cue: EditedSubtitle;
   index: number;
@@ -3619,85 +3630,116 @@ const CaptionCard: React.FC<{
   maxCps: number;
   hasNext: boolean;
   highlight: boolean;
+  language: string;
   onHighlight: (on: boolean) => void;
+  onText: (text: string) => void;
   onNudge: (edge: 'start' | 'end', frames: number) => void;
   onMerge: () => void;
   onDelete: () => void;
-  onGoTo: () => void;
-}> = ({ cue, index, count, maxCps, hasNext, highlight, onHighlight, onNudge, onMerge, onDelete, onGoTo }) => {
+  onGoTo: (time: number) => void;
+}> = ({ cue, maxCps, hasNext, highlight, language, onHighlight, onText, onNudge, onMerge, onDelete, onGoTo }) => {
+  /** What is typed and not saved yet; saved on Enter or leaving the box. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? cue.text;
+  const area = useRef<HTMLTextAreaElement>(null);
+  const save = (value = text) => {
+    if (value !== cue.text) onText(value);
+    setDraft(null);
+  };
+  // The box grows with its lines, wrapped ones too.
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [text]);
   const length = cue.end - cue.start;
-  const cps = length > 0 ? cue.text.replace(/\s+/g, '').length / length : 0;
-  const nudge = (edge: 'start' | 'end') => (
-    <div className="rounded-lg border border-edge bg-[#16171b] p-2 flex flex-col gap-1">
-      <span className="text-[10.5px] text-slate-500">{edge === 'start' ? 'In' : 'Out'} · a frame at a time</span>
-      <span className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => onNudge(edge, -1)}
-          title={`${edge === 'start' ? 'Start' : 'End'} one frame earlier`}
-          aria-label={`${edge === 'start' ? 'Start' : 'End'} one frame earlier`}
-          className="w-6 h-6 rounded-md bg-slate-800 hover:bg-slate-700 flex items-center justify-center cursor-default"
-        >
+  const cps = length > 0 ? text.replace(/\s+/g, '').length / length : 0;
+  const fastNow = cps > maxCps;
+  const edgeRow = (edge: 'start' | 'end') => {
+    const name = edge === 'start' ? 'Start' : 'End';
+    const at = edge === 'start' ? cue.start : cue.end;
+    const step = 'w-6 h-6 shrink-0 rounded-md bg-[#1d1f24] border border-[#2a2c32] text-slate-300 hover:text-white hover:border-slate-500 grid place-items-center cursor-default';
+    return (
+      <div className="flex items-center gap-2 text-[12px]">
+        <span className="w-8 shrink-0 text-slate-400">{edge === 'start' ? 'In' : 'Out'}</span>
+        <button type="button" onClick={() => onNudge(edge, -1)} title={`${name} one frame earlier`} aria-label={`${name} one frame earlier`} className={step}>
           <Minus className="w-3 h-3" />
         </button>
-        <span className="flex-1 text-center font-mono text-[12.5px] tabular-nums text-slate-100">{formatTimecode(edge === 'start' ? cue.start : cue.end).slice(3)}</span>
         <button
           type="button"
-          onClick={() => onNudge(edge, 1)}
-          title={`${edge === 'start' ? 'Start' : 'End'} one frame later`}
-          aria-label={`${edge === 'start' ? 'Start' : 'End'} one frame later`}
-          className="w-6 h-6 rounded-md bg-slate-800 hover:bg-slate-700 flex items-center justify-center cursor-default"
+          onClick={() => onGoTo(at)}
+          title={`Go to the caption's ${edge === 'start' ? 'start' : 'end'}`}
+          className="flex-1 min-w-0 h-6 rounded-md text-center font-mono text-[12.5px] tabular-nums text-slate-100 hover:bg-white/5 cursor-default"
         >
+          {formatTimecode(at).slice(3)}
+        </button>
+        <button type="button" onClick={() => onNudge(edge, 1)} title={`${name} one frame later`} aria-label={`${name} one frame later`} className={step}>
           <Plus className="w-3 h-3" />
         </button>
-      </span>
-    </div>
-  );
-  const fastNow = cps > maxCps;
-  return (
-    <div className="shrink-0 rounded-xl border border-violet-400/40 overflow-hidden bg-[linear-gradient(180deg,rgba(139,92,246,.10),#0f1013_55%)]">
-      <div className="flex items-center gap-2 px-3 h-9 border-b border-edge text-[11px]">
-        <span className="px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-100 font-semibold">Caption {index + 1}</span>
-        <span className="text-slate-400 font-mono tabular-nums">
-          {length.toFixed(2)} s · <span className={fastNow ? 'text-amber-300' : ''}>{Math.round(cps)} cps</span>
-        </span>
-        <span className="flex-1" />
-        <span className="text-slate-500 tabular-nums">
-          {index + 1} / {count}
-        </span>
-        <button type="button" onClick={onGoTo} title="Go to this caption" className="h-6 px-1.5 rounded-md text-slate-300 hover:bg-slate-800 cursor-default">
-          Go to
-        </button>
       </div>
-      <div className="p-3 flex flex-col gap-3">
-        <p className="rounded-lg bg-[#0b0c0e] border border-edge px-3 py-2.5 text-[15px] leading-snug text-white whitespace-pre-line">{cue.text}</p>
-        <div className="grid grid-cols-2 gap-2">
-          {nudge('start')}
-          {nudge('end')}
-        </div>
-        <div className="flex items-center gap-1.5 text-[11.5px]">
-          <span className="flex items-center gap-2 mr-auto text-slate-300" title="Light the word the dub is saying (its colour: Inspector, nothing picked, Captions)">
-            <InspectorToggle label="Word highlight" on={highlight} onChange={onHighlight} />
-            Word highlight
+    );
+  };
+  return (
+    <div className="flex flex-col gap-2.5">
+        <PhoneticTextarea
+          ref={area}
+          aria-label="Caption text"
+          lang={language || undefined}
+          language={language}
+          spellCheck={false}
+          rows={1}
+          value={text}
+          onChange={setDraft}
+          onEnter={(value) => {
+            save(value);
+            area.current?.blur();
+          }}
+          onBlur={() => save()}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              setDraft(null);
+              area.current?.blur();
+            }
+          }}
+          title="Type in English letters for the dub's script · Enter saves · Shift + Enter a new line · Esc puts it back · Ctrl + G phonetic on or off"
+          // Plain text until clicked: no box around it, a faint one on hover, the edit ring while typing.
+          className="w-full resize-none overflow-hidden rounded-md bg-transparent border border-transparent px-1.5 py-1 text-[15px] leading-snug text-white whitespace-pre-wrap break-words cursor-text hover:bg-white/[0.04] focus:outline-none focus:bg-[#0b0c0e] focus:border-violet-500"
+        />
+      <InspectorCard
+        icon={Clock}
+        title="Timing"
+        foldable={false}
+        value={
+          <span className="font-mono tabular-nums">
+            {length.toFixed(2)} s · <span className={fastNow ? 'text-amber-300' : ''}>{Math.round(cps)} cps</span>
           </span>
-          <button
-            type="button"
-            onClick={onMerge}
-            disabled={!hasNext}
-            title="Join with the next caption (Ctrl + M in the list)"
-            className="h-7 px-2.5 rounded-lg border border-[#2a2c32] bg-[#16171b] text-slate-200 hover:border-slate-500 flex items-center gap-1.5 disabled:opacity-40 cursor-default"
-          >
-            <Merge className="w-3.5 h-3.5" /> Merge next
-          </button>
-          <button
-            type="button"
-            onClick={onDelete}
-            title="Remove this caption (Ctrl + Del in the list)"
-            className="h-7 px-2.5 rounded-lg border border-[#2a2c32] bg-[#16171b] text-rose-300 hover:border-rose-400/60 hover:text-rose-200 flex items-center gap-1.5 cursor-default"
-          >
-            <Trash2 className="w-3.5 h-3.5" /> Delete
-          </button>
-        </div>
+        }
+      >
+        {edgeRow('start')}
+        {edgeRow('end')}
+      </InspectorCard>
+      <InspectorCard icon={WholeWord} title="Word highlight" foldable={false} on={highlight} onToggle={onHighlight} />
+      <div className="grid grid-cols-2 gap-2 px-1.5 text-[12px]">
+        <button
+          type="button"
+          onClick={onMerge}
+          disabled={!hasNext}
+          title="Join with the next caption (Ctrl + M in the list)"
+          className="h-8 rounded-lg border border-[#2a2c32] bg-[#16171b] text-slate-200 hover:border-slate-500 flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-40 cursor-default"
+        >
+          <Merge className="w-3.5 h-3.5" /> Merge next
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          title="Remove this caption (Ctrl + Del in the list)"
+          className="h-8 rounded-lg border border-[#2a2c32] bg-[#16171b] text-rose-300 hover:border-rose-400/60 hover:text-rose-200 flex items-center justify-center gap-1.5 whitespace-nowrap cursor-default"
+        >
+          <Trash2 className="w-3.5 h-3.5" /> Delete
+        </button>
       </div>
     </div>
   );

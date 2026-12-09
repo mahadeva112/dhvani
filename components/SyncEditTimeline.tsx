@@ -10,8 +10,6 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   CircleHelp,
   ClipboardPaste,
   Copy,
@@ -622,8 +620,11 @@ const ClipBox = React.memo<ClipBoxProps>(
           borderColor: pro ? 'rgba(0,0,0,0.7)' : shadeOf(hue, 0.3),
           backgroundImage: part.muted ? 'repeating-linear-gradient(135deg, rgba(148,163,184,0.18) 0 4px, transparent 4px 8px)' : undefined,
         }}
+        // Video edit names nothing on hover: the pointer's shape says what a drag does.
         title={
-          chunk.file
+          pro
+            ? undefined
+            : chunk.file
             ? `${chunk.file.name}: ${formatTime(part.from)} to ${formatTime(part.to)} of the file`
             : chunk.original
             ? `Clip ${chunk.label}: the original from ${formatTime(part.from)} to ${formatTime(part.to)}`
@@ -1629,6 +1630,8 @@ export interface DubLineActions {
   retake: () => void;
   set: (patch: Partial<Pick<SyncEditPart, 'rate' | 'gainDb' | 'fadeIn' | 'fadeOut'>>) => void;
   unpick: () => void;
+  /** The timeline's own keys (D, Q, L, N, /, ← →, F2, ?…), for a key pressed with the focus elsewhere in Video edit; true when one acted. */
+  key: (e: KeyboardEvent) => boolean;
 }
 
 /** Video edit's hold on the dub's lanes: one Blade for every track, and the picked line for its Inspector. */
@@ -2474,22 +2477,6 @@ export const SyncEditTimeline: React.FC<{
     fadeOut: { text: 'Drag to fade out', keys: [['Shift', 'both ends together'], ['Double-click', 'no fade']] },
     gain: { text: 'Drag up or down for gain' },
   };
-  /** Each zone's name, for the tip beside the pointer in Video edit. */
-  const ZONE_NAME: Record<Zone, string> = {
-    move: 'Move',
-    copy: 'Copy',
-    slip: 'Slip',
-    trimLeft: 'Trim start',
-    trimRight: 'Trim end',
-    stretchLeft: 'Stretch',
-    stretchRight: 'Stretch',
-    rollLeft: 'Roll',
-    rollRight: 'Roll',
-    fadeIn: 'Fade in',
-    fadeOut: 'Fade out',
-    gain: 'Gain',
-  };
-
   type Drag = {
     zone: Zone;
     chunk: Chunk;
@@ -2605,24 +2592,6 @@ export const SyncEditTimeline: React.FC<{
   const [fadeGuide, setFadeGuide] = useState<{ at: number; color: string } | null>(null);
   /** The line under the pointer and what a drag there would do; `at` is the time under it, for S. */
   const [hover, setHover] = useState<{ id: string; zone: Zone } | null>(null);
-  /**
-   * Video edit: what a drag does, named in a tip beside the pointer (Mock A).
-   * It is moved through its element, not state, so following the pointer
-   * draws nothing else again.
-   */
-  const zoneTipRef = useRef<HTMLSpanElement>(null);
-  const placeZoneTip = (at: { clientX: number; clientY: number } | null) => {
-    const el = zoneTipRef.current;
-    if (!el) return;
-    if (!at) {
-      el.style.display = 'none';
-      return;
-    }
-    el.style.display = '';
-    const flip = at.clientX + 16 + el.offsetWidth > window.innerWidth - 8;
-    el.style.left = `${flip ? at.clientX - 12 - el.offsetWidth : at.clientX + 16}px`;
-    el.style.top = `${at.clientY + 18}px`;
-  };
   const pointerTime = useRef<{ id: string; at: number } | null>(null);
 
   const partUnder = (target: EventTarget | null) => {
@@ -2760,10 +2729,8 @@ export const SyncEditTimeline: React.FC<{
       const zone = under && !blade ? zoneAt(under.el, under.chunk, e.clientX, e.clientY, e.altKey, e.shiftKey) : null;
       const next = under && zone ? { id: under.chunk.part.id, zone } : null;
       if (next?.id !== hover?.id || next?.zone !== hover?.zone) setHover(next);
-      if (compactVideo) placeZoneTip(next ? e : null);
       return;
     }
-    if (compactVideo) placeZoneTip(null);
     const t = timeAt(e.clientX);
     const dt = t - d.t0;
     const dy = e.clientY - d.y0;
@@ -4268,37 +4235,6 @@ export const SyncEditTimeline: React.FC<{
   const editedCount = Object.keys(committed).filter((key) => !isClip(key)).length;
   /** Overlaps between lines of the dub; clips on a track playing over each other are the user's to cross. */
   const dubOverlaps = overlaps.filter((o) => !o.a.file);
-  const inSync = measured.summary.inSync;
-  const lineCount = measured.units.filter((u) => !u.silent || isEdited(committed, u.key)).length;
-  /** The lines out of sync, in the order they play: the header steps through them. Each is its first part on the dub. */
-  const problems = useMemo(() => {
-    const out: Chunk[] = [];
-    measured.units.forEach((unit) => {
-      if (unit.silent || unit.offset === null || unit.inSync) return;
-      const chunk = chunks.find((c) => c.key === unit.key && !c.original && !c.file);
-      if (chunk) out.push(chunk);
-    });
-    return out.sort((a, b) => a.part.start - b.part.start);
-  }, [measured, chunks]);
-  /** Which of them is picked: any part of its line counts. */
-  const problemAt = current && !current.original ? problems.findIndex((c) => c.key === current.key) : -1;
-  /** Picks the next (or previous) line out of sync and puts the playhead on it; from no pick, the next one after the playhead. */
-  const stepProblem = (direction: 1 | -1) => {
-    const n = problems.length;
-    if (n === 0) return;
-    let next: Chunk;
-    if (problemAt >= 0) next = problems[(problemAt + direction + n) % n];
-    else {
-      const from = current ? current.part.start : currentTime;
-      next =
-        direction > 0
-          ? problems.find((c) => c.part.start > from + 0.01) ?? problems[0]
-          : [...problems].reverse().find((c) => c.part.start < from - 0.01) ?? problems[n - 1];
-    }
-    setSelected(next.part.id);
-    zoom.setFollow(true);
-    onSeek(next.part.start);
-  };
   /** Why a line is out of sync, said as the fix needs it: a start off the original's (Align), or an end running into the next line (Tighten). */
   const syncProblem = (unit: SyncUnitReport | undefined): { text: string; fix: 'align' | 'tighten' } | null => {
     if (!unit || unit.silent || unit.offset === null || unit.inSync) return null;
@@ -4362,6 +4298,11 @@ export const SyncEditTimeline: React.FC<{
           );
       },
       unpick: () => setSelected(null),
+      key: (e) => {
+        if (e.defaultPrevented) return false;
+        onKeyDown(e as unknown as React.KeyboardEvent<HTMLDivElement>);
+        return e.defaultPrevented;
+      },
     };
   }
   const originalSpans = useMemo(
@@ -4409,7 +4350,6 @@ export const SyncEditTimeline: React.FC<{
         pendingMove.current = null;
       }
       setHover(null);
-      placeZoneTip(null);
       pointerTime.current = null;
     },
     onPointerUp: endDrag,
@@ -5073,36 +5013,9 @@ export const SyncEditTimeline: React.FC<{
       aria-label="Edit timing"
       className={`flex flex-col rounded-xl border border-edge bg-slate-950/70 focus:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500/60 ${compactVideo ? 'flex-1 min-h-0 gap-2 p-2' : 'gap-3 p-3'}`}
     >
-      {/* One row: the title, the lines out of sync to step through, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover. */}
+      {/* One row: the title, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover. */}
       <div className="relative z-30 flex shrink-0 flex-wrap items-center gap-2">
         {transport ? <h3 className="sr-only">{title}</h3> : <h3 className="text-[13.5px] font-semibold text-slate-100 mr-1">{title}</h3>}
-        {/* Video edit leaves out the sync count: it is about pictures, the Dub page steps through the lines */}
-        {compactVideo ? null : problems.length > 0 ? (
-          <span
-            role="group"
-            aria-label="Lines out of sync"
-            title={`Lines that start more than ${tolerance.toFixed(2)} s off the original's, or run into the next line. Step through them with the arrows.`}
-            className="h-8 pl-2.5 pr-1 rounded-lg border border-amber-400/25 bg-amber-400/10 flex items-center gap-2 text-[12px] font-semibold text-amber-200 whitespace-nowrap"
-          >
-            <TriangleAlert className="w-3.5 h-3.5 text-amber-300" />
-            {compactVideo ? problems.length : `${problems.length} out of sync`}
-            <span className="flex items-center border-l border-amber-400/25 pl-1">
-              <button type="button" onClick={() => stepProblem(-1)} aria-label="Previous line out of sync" title="Previous line out of sync" className="h-6 w-6 rounded flex items-center justify-center hover:bg-amber-400/15 cursor-default">
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <span className="min-w-[2.25rem] text-center font-mono text-[11px] font-normal text-amber-300/80 tabular-nums">
-                {problemAt >= 0 ? problemAt + 1 : '–'}/{problems.length}
-              </span>
-              <button type="button" onClick={() => stepProblem(1)} aria-label="Next line out of sync" title="Next line out of sync" className="h-6 w-6 rounded flex items-center justify-center hover:bg-amber-400/15 cursor-default">
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </span>
-          </span>
-        ) : (
-          <span title={lineCount === 1 ? 'In sync' : `All ${lineCount} in sync`} className="h-8 px-2.5 rounded-lg bg-emerald-500/12 flex items-center gap-1.5 text-[12px] font-semibold text-emerald-300 whitespace-nowrap">
-            <Check className="w-3.5 h-3.5" />{compactVideo ? null : ` ${lineCount === 1 ? 'In sync' : `All ${lineCount} in sync`}`}
-          </span>
-        )}
         {!compactVideo && dubOverlaps.length > 0 && (
           <span className="text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 whitespace-nowrap" title="Lines playing over each other, marked red on the lane. Both are heard there.">
             {dubOverlaps.length} overlap{dubOverlaps.length === 1 ? '' : 's'}
@@ -5330,23 +5243,6 @@ export const SyncEditTimeline: React.FC<{
       {!compactVideo && pickedLineBar}
 
       {/* A track's height being dragged: which track, and how tall against its own size */}
-      {compactVideo && (
-        <span
-          ref={zoneTipRef}
-          aria-hidden="true"
-          className="fixed z-[80] pointer-events-none whitespace-nowrap rounded-lg bg-slate-100 px-2 py-1 text-[11px] leading-snug text-slate-900 shadow-lg shadow-black/40"
-          style={{ display: 'none' }}
-        >
-          {hover && (
-            <>
-              <span className="block text-[12px] font-semibold">{ZONE_NAME[hover.zone]}</span>
-              {ZONE_HINT[hover.zone].keys?.length ? (
-                <span className="block opacity-70">{ZONE_HINT[hover.zone].keys!.slice(0, 3).map(([key, what]) => `${key}: ${what}`).join(' · ')}</span>
-              ) : null}
-            </>
-          )}
-        </span>
-      )}
       {heightTip && (
         <span
           aria-live="polite"

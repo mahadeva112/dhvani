@@ -29,6 +29,8 @@ import { useWindowRows } from './useWindowRows';
 
 /** Pixel height of one subtitle line in a card's text box. */
 const LINE_PX = 24;
+/** Video edit's caption list: a line as tall as its text, so many captions fit in view. */
+const COMPACT_LINE_PX = 20;
 
 const MAX_CPS_KEY = 'dhvani_subtitle_max_cps';
 
@@ -174,8 +176,8 @@ function SubtitleCard({
     const el = ta.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.max(el.scrollHeight, LINE_PX + 8)}px`;
-  }, []);
+    el.style.height = `${Math.max(el.scrollHeight, compact ? COMPACT_LINE_PX + 6 : LINE_PX + 8)}px`;
+  }, [compact]);
   useLayoutEffect(fit, [text, fit]);
   useEffect(() => {
     const el = ta.current;
@@ -247,14 +249,14 @@ function SubtitleCard({
       data-start={cue.start}
       data-end={cue.end}
       onClick={() => onPick(true)}
-      className={`group ${compact ? `relative ${ROW_GRID_COMPACT}` : ROW_GRID} items-start px-1.5 py-[3px] border-b border-slate-800/80 cursor-default transition-[background-color,box-shadow] duration-700 ${
+      className={`group ${compact ? `relative ${ROW_GRID_COMPACT}` : ROW_GRID} items-start px-1.5 ${compact ? 'py-px' : 'py-[3px]'} border-b border-slate-800/80 cursor-default transition-[background-color,box-shadow] duration-700 ${
         fresh ? 'ring-2 ring-inset ring-indigo-400/70' : ''
       } ${active ? 'bg-indigo-500/[0.10] shadow-[inset_2px_0_0_#818cf8]' : 'hover:bg-slate-800/40'} ${text.trim() ? '' : 'opacity-50'}`}
     >
       {compact ? (
         // Simple: only when it starts; amber with a dot when something needs a look.
         <span
-          className={`pt-1 font-mono text-[11px] leading-6 tabular-nums flex items-center gap-1 ${stats.issue ? 'text-amber-300' : active ? 'text-indigo-300' : 'text-slate-500'}`}
+          className={`pt-0.5 font-mono text-[11px] leading-5 tabular-nums flex items-center gap-1 ${stats.issue ? 'text-amber-300' : active ? 'text-indigo-300' : 'text-slate-500'}`}
           title={flags.length ? `Needs attention: ${flags.join('; ')}` : `${stamp(cue.start)} – ${stamp(cue.end)}`}
         >
           {shortTime(cue.start)}
@@ -345,7 +347,7 @@ function SubtitleCard({
             setDraft(null);
           }
         }}
-        className="w-full min-w-0 resize-none px-2 py-[3px] rounded-md bg-transparent border border-transparent hover:border-slate-700 text-[13px] leading-6 text-slate-100 whitespace-pre-wrap break-words overflow-hidden focus:outline-none focus:bg-slate-950 focus:border-indigo-500"
+        className={`w-full min-w-0 resize-none px-2 ${compact ? 'py-0.5 leading-5' : 'py-[3px] leading-6'} rounded-md bg-transparent border border-transparent hover:border-slate-700 text-[13px] text-slate-100 whitespace-pre-wrap break-words overflow-hidden focus:outline-none focus:bg-slate-950 focus:border-indigo-500`}
       />
       {compact ? null : (
         <>
@@ -367,7 +369,7 @@ function SubtitleCard({
       )}
       {/* Tools keep their place, shown on the picked row or under the mouse, so nothing moves. */}
       <span
-        className={`${compact ? 'absolute right-1 bottom-0.5 z-10 rounded-md bg-[#14151a] border border-slate-700/80 shadow-lg shadow-black/50 px-0.5' : 'pt-[3px]'} flex items-center transition-opacity ${active && !compact ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}
+        className={`${compact ? 'absolute right-1 top-1/2 -translate-y-1/2 z-10 rounded-md bg-[#14151a] border border-slate-700/80 shadow-lg shadow-black/50 px-0.5' : 'pt-[3px]'} flex items-center transition-opacity ${active && !compact ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -495,7 +497,7 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
     scroller: scrollRef,
     count: shown.length,
     // A row is as tall as its text box: its lines, plus padding and the line under it.
-    estimate: (p) => Math.max(1, cues[shown[p]]?.text.split('\n').length ?? 1) * LINE_PX + 15,
+    estimate: (p) => Math.max(1, cues[shown[p]]?.text.split('\n').length ?? 1) * (compact ? COMPACT_LINE_PX : LINE_PX) + (compact ? 9 : 15),
     keyOf: (p) => rowKey(cues[shown[p]], shown[p]),
     data: shown,
   });

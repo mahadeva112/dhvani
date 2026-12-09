@@ -346,6 +346,7 @@ import {
   MixPeakMode,
   PauseGate,
   SmallerVideo,
+  SubtitleEdit,
 } from './types';
 
 /**
@@ -3314,7 +3315,7 @@ export default function App() {
    * user pauses. Clips on tracks are not in the synced dub's file, so a change
    * to them alone renders nothing.
    */
-  const handleSyncEditsChange = (edits: SyncEdits, label?: string, tracks?: AudioTrack[]) => {
+  const handleSyncEditsChange = (edits: SyncEdits, label?: string, tracks?: AudioTrack[], captions?: { subtitleEdits: Record<string, SubtitleEdit> | null }) => {
     if (!activeJob?.syncBank || !activeJob.syncBaseReport) return;
     const clean = hasEdits(edits) ? edits : null;
     const dubChanged = JSON.stringify(withoutAudioClips(clean)) !== JSON.stringify(withoutAudioClips(activeJob.syncEdits));
@@ -3324,6 +3325,8 @@ export default function App() {
         syncEdits: clean,
         syncReport: measureEdits(activeJob.syncBaseReport, activeJob.syncBank, clean),
         ...(tracks && { syncAudioTracks: tracks.length > 0 ? tracks : null }),
+        // The captions moved, cut or joined with the dub, in the same step.
+        ...(captions && { subtitleEdits: captions.subtitleEdits }),
       },
       label ? { label: `Edit timing: ${label}` } : undefined
     );
