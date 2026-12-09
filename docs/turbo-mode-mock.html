@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Turbo mode mock</title>
+<style>
+:root {
+  --bg:#08090a; --panel:#111214; --panel2:#15161a; --raise:#1d1f23; --raise2:#26282d; --edge:#232529; --edge2:#34363c;
+  --ink:#ececef; --ink2:#c6c8ce; --ink3:#8b8e98; --ink4:#5a5d66; --accent:#8b5cf6; --accent2:#a78bfa;
+  --ok:#4ade80; --warn:#f0a43a; --bad:#f87171; --red:#e5484d;
+  --orig:#3f6f63; --sp1:#5b5fc7; --sp2:#3d7fa8; --cap:#8a6a2e; --txt:#9b4f86; --vid:#34507e;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:13px/1.45 Inter, system-ui, "Noto Sans Devanagari", "Noto Sans Bengali", "Nirmala UI", sans-serif; }
+.mono { font-family:"JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric:tabular-nums; }
+button { font:inherit; color:inherit; cursor:pointer; }
+svg { display:block; flex:none; }
+.page { max-width:1480px; margin:0 auto; padding:20px 20px 0; }
+h1 { font-size:15px; font-weight:600; margin:0; }
+.page > p { color:var(--ink3); margin:4px 0 0; max-width:1100px; }
+.toprow { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+.ghost { border:1px solid var(--edge2); background:var(--panel); color:var(--ink2); padding:6px 12px; border-radius:8px; }
+.ghost:hover { color:var(--ink); background:var(--raise); }
+main { max-width:1480px; margin:14px auto 40px; padding:0 20px; }
+
+/* ---------- window ---------- */
+.win { background:#1a1b1e; border:1px solid var(--edge); border-radius:12px; overflow:hidden; height:860px; display:flex; flex-direction:column; }
+.appbar { height:34px; flex:none; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; padding:0 10px; background:#111214; border-bottom:1px solid #000; }
+.appbar .l, .appbar .r { display:flex; align-items:center; gap:8px; }
+.appbar .r { justify-content:flex-end; }
+.appbar .name { font-weight:600; }
+.appbar .dim { color:var(--ink3); font-size:12px; }
+.brand { font-weight:600; color:var(--ink2); }
+.seg { display:inline-flex; padding:2px; gap:1px; border-radius:7px; background:#0b0c0e; border:1px solid var(--edge); font-size:11.5px; }
+.seg span { padding:2px 10px; border-radius:5px; color:var(--ink3); cursor:pointer; }
+.seg span.on { background:var(--raise2); color:var(--ink); }
+.seg span.turbo.on { background:var(--accent); color:#fff; }
+.btn { border:1px solid var(--edge2); background:var(--raise); color:var(--ink); padding:4px 10px; border-radius:6px; font-size:12px; white-space:nowrap; }
+.btn:hover { background:var(--raise2); }
+.btn.pri { background:var(--accent); border-color:var(--accent); color:#fff; }
+.btn.sm { padding:3px 8px; font-size:11.5px; }
+.btn[disabled] { opacity:.4; cursor:default; }
+.icon { width:26px; height:26px; display:inline-grid; place-items:center; border:0; background:none; color:var(--ink3); border-radius:5px; }
+.icon:hover { background:var(--raise2); color:var(--ink); }
+.icon.on { color:var(--ink); background:var(--raise2); }
+.icon.hot { color:#f06a4a; }
+
+/* panel toggles row (DaVinci "interface toolbar") */
+.toggles { height:34px; flex:none; display:flex; align-items:center; gap:2px; padding:0 6px; background:#1f2023; border-bottom:1px solid #000; }
+.tg { display:flex; align-items:center; gap:6px; border:0; background:none; color:var(--ink3); padding:4px 10px; border-radius:5px; font-size:12px; }
+.tg:hover { color:var(--ink); background:var(--raise); }
+.tg.on { color:var(--ink); }
+.tg.on svg, .tg.on .fx { color:var(--accent2); }
+.tg .fx { font:italic 700 12px Georgia, serif; width:15px; text-align:center; }
+.tsep { width:1px; height:16px; background:var(--edge2); margin:0 4px; }
+.toggles .sp { flex:1; }
+
+.body { flex:1; min-height:0; display:flex; }
+.col { min-width:0; display:flex; flex-direction:column; }
+.pane { background:#17181b; border-right:1px solid #000; }
+.pane.r { border-right:0; border-left:1px solid #000; }
+.phead { height:30px; flex:none; display:flex; align-items:center; gap:8px; padding:0 10px; border-bottom:1px solid #000; font-size:12px; color:var(--ink2); background:#1c1d20; }
+.phead .sp { flex:1; }
+.phead .dim { color:var(--ink3); font-size:11.5px; }
+.scroll { flex:1; min-height:0; overflow:auto; }
+.scroll::-webkit-scrollbar { width:8px; height:8px; } .scroll::-webkit-scrollbar-thumb { background:#2a2c31; border-radius:4px; }
+
+/* viewers */
+.viewers { flex:1; min-width:0; display:flex; }
+.viewer { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; background:#141517; }
+.viewer + .viewer { border-left:1px solid #000; }
+.vhead { height:26px; flex:none; display:flex; align-items:center; gap:8px; padding:0 10px; font-size:11.5px; color:var(--ink3); background:#1a1b1e; }
+.vhead .nm { color:var(--ink2); }
+.vhead .nm.tl { color:#f06a4a; }
+.vhead .sp { flex:1; }
+.vhead .tcs { font:600 11.5px "JetBrains Mono", monospace; color:var(--ink2); }
+.vstage { flex:1; min-height:0; display:grid; place-items:center; padding:8px 12px; container-type:size; background:#101113; }
+.pic { position:relative; aspect-ratio:16/9; width:min(100cqw, 100cqh * 16 / 9); background:linear-gradient(160deg,#2b3340 0%,#1a1f28 45%,#3a2e24 100%); overflow:hidden; }
+.pic .person { position:absolute; left:38%; bottom:0; width:24%; height:78%; border-radius:46% 46% 8% 8%; background:radial-gradient(ellipse at 50% 22%,#6b5a4c 0 17%,transparent 18%), linear-gradient(#3a3f4a,#2a2e36); opacity:.9; }
+.pic .cap { position:absolute; left:8%; right:8%; bottom:7%; text-align:center; font-weight:700; font-size:clamp(9px,2.4cqw,20px); color:#fff; text-shadow:0 2px 4px #000, 0 0 2px #000; }
+.pic .ttl { position:absolute; left:5%; top:8%; padding:3px 9px; background:rgba(139,92,246,.85); color:#fff; font-weight:700; font-size:clamp(8px,1.7cqw,14px); border-radius:3px; }
+.scrub { height:14px; flex:none; position:relative; margin:0 14px; }
+.scrub::before { content:""; position:absolute; left:0; right:0; top:6px; height:2px; background:#2a2c31; }
+.scrub i { position:absolute; top:0; width:0; height:0; border:5px solid transparent; border-top:7px solid var(--red); transform:translateX(-5px); }
+.scrub i::after { content:""; position:absolute; left:-1px; top:-1px; width:2px; height:8px; }
+.transport { height:34px; flex:none; display:flex; align-items:center; justify-content:center; gap:6px; background:#1a1b1e; }
+.hear { display:inline-flex; padding:2px; gap:1px; border-radius:6px; background:#0f1012; border:1px solid var(--edge); font-size:11px; margin-left:8px; }
+.hear span { padding:1px 7px; border-radius:4px; color:var(--ink3); cursor:pointer; }
+.hear span.on { background:var(--raise2); color:var(--ink); }
+
+/* timeline */
+.tl { flex:none; background:#1c1d20; border-top:1px solid #000; display:flex; flex-direction:column; }
+.tltools { height:34px; flex:none; display:flex; align-items:center; gap:2px; padding:0 8px; background:#1f2023; border-bottom:1px solid #000; font-size:11.5px; color:var(--ink3); }
+.tltools .sp { flex:1; }
+.zoom { display:flex; align-items:center; gap:6px; }
+.zoom .track { width:110px; height:3px; border-radius:3px; background:#34363c; position:relative; }
+.zoom .track i { position:absolute; left:55%; top:-5px; width:12px; height:12px; border-radius:50%; background:#d6d7db; }
+.tlwrap { position:relative; display:flex; }
+.heads { width:200px; flex:none; background:#1a1b1e; border-right:1px solid #000; }
+.tcbig { height:32px; display:flex; align-items:center; justify-content:center; font:600 17px "JetBrains Mono", monospace; color:var(--ink); border-bottom:1px solid #000; }
+.head { display:flex; flex-direction:column; justify-content:center; gap:1px; padding:0 8px 0 10px; border-bottom:1px solid #111; position:relative; }
+.head::before { content:""; position:absolute; left:0; top:0; bottom:0; width:3px; }
+.head.k-v::before { background:#3d6fb5; } .head.k-a::before { background:#2f9a62; } .head.k-t::before { background:#9b4f86; } .head.k-c::before { background:#b88a30; }
+.hrow { display:flex; align-items:center; gap:5px; }
+.bd { font:600 9.5px "JetBrains Mono", monospace; padding:0 4px; border:1px solid #8a2f2f; color:#ff7b72; border-radius:2px; line-height:14px; }
+.hn { font-size:11.5px; color:var(--ink2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hrow .sp { flex:1; }
+.hsub { font-size:10px; color:var(--ink4); padding-left:1px; }
+.mini { width:16px; height:15px; display:inline-grid; place-items:center; font:600 9px Inter, sans-serif; color:var(--ink4); border:1px solid #2f3136; border-radius:2px; background:#141517; }
+.mini.on { color:#111; background:#e2b93b; border-color:#e2b93b; }
+.lk { color:var(--ink4); }
+.lanes { position:relative; flex:1; overflow:hidden; background:#202124; }
+.rul { position:relative; height:32px; border-bottom:1px solid #000; background:#1a1b1e; }
+.rul b { position:absolute; bottom:0; width:1px; height:6px; background:#4a4c52; }
+.rul b.big { height:12px; background:#6a6c72; }
+.rul span { position:absolute; top:4px; font:10px "JetBrains Mono", monospace; color:var(--ink3); transform:translateX(3px); }
+.lane { position:relative; border-bottom:1px solid #151618; }
+.clip { position:absolute; top:1px; bottom:1px; overflow:hidden; border-radius:2px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.55); font-size:10.5px; color:rgba(255,255,255,.92); cursor:pointer; }
+.clip .lbl { position:absolute; left:0; right:0; bottom:0; padding:0 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:13px; background:rgba(0,0,0,.25); }
+.clip.v { background:var(--vid); }
+.clip.v .thumbs { position:absolute; inset:2px 2px 14px 2px; background:repeating-linear-gradient(90deg,#4b5d7c 0 38px,#3d3a36 38px 40px); opacity:.85; }
+.clip.o { background:var(--orig); }
+.clip.s1 { background:var(--sp1); }
+.clip.s2 { background:var(--sp2); }
+.clip.long { background:repeating-linear-gradient(135deg,#8a5a1c 0 5px,#7a4e16 5px 10px); }
+.clip.c { background:var(--cap); }
+.clip.c .lbl, .clip.t .lbl { top:0; bottom:auto; height:100%; display:flex; align-items:center; background:none; }
+.clip.t { background:var(--txt); }
+.clip.m { background:#2c6b4c; }
+.clip svg.w { position:absolute; left:0; right:0; top:2px; bottom:14px; width:100%; height:calc(100% - 16px); }
+.clip.pick { box-shadow:inset 0 0 0 2px #f6c343; }
+.ph { position:absolute; top:0; bottom:0; width:1px; background:var(--red); z-index:5; pointer-events:none; }
+.ph::before { content:""; position:absolute; top:0; left:-6px; width:13px; height:12px; background:var(--red); clip-path:polygon(0 0,100% 0,100% 55%,50% 100%,0 55%); }
+.lane.empty::after { content:attr(data-empty); position:absolute; left:10px; top:50%; transform:translateY(-50%); font-size:11px; color:var(--ink4); }
+
+/* page bar */
+.pagebar { height:50px; flex:none; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; background:#131416; border-top:1px solid #000; padding:0 10px; }
+.pagebar .l { color:var(--ink2); font-weight:600; font-size:12px; display:flex; gap:8px; align-items:center; }
+.pagebar .l .badge { font-size:10px; font-weight:600; color:#fff; background:var(--accent); border-radius:4px; padding:1px 6px; }
+.pagebar .r { display:flex; justify-content:flex-end; gap:4px; }
+.pages { display:flex; align-items:stretch; height:50px; }
+.pg { border:0; background:none; width:86px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; color:var(--ink4); font-size:11px; position:relative; }
+.pg:hover { color:var(--ink2); }
+.pg.on { color:var(--ink); background:#1d1e21; }
+.pg.on::after { content:""; position:absolute; left:0; right:0; bottom:0; height:2px; background:var(--accent); }
+.pg .st { position:absolute; top:8px; left:calc(50% + 9px); width:6px; height:6px; border-radius:50%; background:var(--ok); }
+.pg .st.todo { background:#3a3c42; } .pg .st.run { background:var(--accent); }
+
+/* lists + cards */
+.line { display:grid; grid-template-columns:46px 1fr auto; gap:8px; padding:7px 12px; border-bottom:1px solid #1b1c20; cursor:pointer; }
+.line:hover { background:#1c1d21; }
+.line.pick { background:#221e30; box-shadow:inset 2px 0 0 var(--accent); }
+.line .t { color:var(--ink4); font-size:11px; padding-top:1px; }
+.line .en { color:var(--ink3); font-size:12px; }
+.line .hi.wait { color:var(--ink4); font-style:italic; }
+.chip { display:inline-flex; align-items:center; gap:4px; font-size:10.5px; padding:1px 6px; border-radius:20px; border:1px solid var(--edge2); color:var(--ink3); white-space:nowrap; }
+.chip.ok { color:var(--ok); border-color:#1f4d33; }
+.chip.long { color:var(--warn); border-color:#5a3d12; }
+.chip.sp1 { color:#a5a8f5; border-color:#34366e; }
+.chip.sp2 { color:#8fc4e6; border-color:#24485e; }
+.card { background:var(--panel2); border:1px solid var(--edge); border-radius:8px; padding:11px; margin:10px; }
+.card h3 { margin:0 0 4px; font-size:12.5px; font-weight:600; display:flex; align-items:center; gap:8px; }
+.card p { margin:0; color:var(--ink3); font-size:12px; }
+.row { display:flex; align-items:center; gap:8px; margin-top:8px; }
+.row .lab { width:96px; color:var(--ink3); font-size:12px; flex:none; }
+.sel { flex:1; display:flex; align-items:center; justify-content:space-between; padding:4px 9px; border-radius:6px; background:#0f1012; border:1px solid var(--edge2); font-size:12px; }
+.sel::after { content:"▾"; color:var(--ink4); }
+.segs { display:inline-flex; padding:2px; gap:1px; border-radius:6px; background:#0f1012; border:1px solid var(--edge2); font-size:11.5px; }
+.segs span { padding:2px 9px; border-radius:4px; color:var(--ink3); }
+.segs span.on { background:var(--raise2); color:var(--ink); }
+.bar { height:6px; border-radius:4px; background:#24262b; overflow:hidden; margin-top:8px; }
+.bar i { display:block; height:100%; background:var(--accent); }
+.done-note { color:var(--ok); font-size:12px; }
+.textarea { background:#0f1012; border:1px solid var(--edge2); border-radius:6px; padding:7px 9px; font-size:13px; min-height:50px; }
+.textarea.en { color:var(--ink3); font-size:12px; min-height:0; }
+.kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; font-size:12px; margin-top:6px; }
+.kv span:nth-child(odd) { color:var(--ink3); }
+.tabs { display:flex; gap:2px; padding:0 6px; height:30px; align-items:flex-end; border-bottom:1px solid #000; flex:none; background:#1c1d20; }
+.tabs span { padding:5px 10px; color:var(--ink3); font-size:12px; cursor:pointer; }
+.tabs span.on { color:var(--ink); box-shadow:inset 0 -2px 0 var(--accent); }
+.tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:10px; }
+.tile { aspect-ratio:16/10; border-radius:5px; border:1px solid var(--edge); display:grid; place-items:center; font-weight:700; font-size:12px; color:#fff; cursor:pointer; text-align:center; }
+.tile small { display:block; font-weight:400; color:var(--ink3); font-size:10.5px; }
+.split { display:flex; height:100%; }
+.tree { width:118px; flex:none; border-right:1px solid #000; padding:6px 0; background:#151619; }
+.tree div { padding:4px 10px; font-size:12px; color:var(--ink3); cursor:pointer; }
+.tree div.on { color:var(--ink); background:#24252a; }
+.tree .grp { font-size:10px; text-transform:uppercase; letter-spacing:.5px; color:var(--ink4); cursor:default; padding-top:8px; }
+.pool { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; padding:10px; align-content:start; }
+.clipcard { font-size:11px; color:var(--ink2); }
+.clipcard .th { aspect-ratio:16/9; border-radius:3px; border:2px solid transparent; }
+.clipcard.on .th { border-color:#f06a4a; }
+.clipcard small { color:var(--ink4); display:block; }
+.drop { margin:10px; border:1px dashed var(--edge2); border-radius:8px; padding:14px; text-align:center; color:var(--ink3); font-size:12px; }
+.spk { display:flex; gap:10px; align-items:center; }
+.av { width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-weight:700; font-size:12px; flex:none; }
+.out { display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:10px; }
+.out .card { margin:0; }
+.mixer { display:flex; gap:6px; padding:10px; height:100%; }
+.strip { flex:1; min-width:0; background:#131416; border:1px solid var(--edge); border-radius:5px; display:flex; flex-direction:column; align-items:center; padding:8px 3px; gap:6px; font-size:10.5px; color:var(--ink3); }
+.strip b { color:var(--ink2); font-weight:600; font-size:10.5px; white-space:nowrap; }
+.fader { flex:1; width:100%; display:flex; justify-content:center; gap:4px; position:relative; min-height:120px; }
+.meter { width:4px; background:#0b0c0d; border-radius:2px; position:relative; overflow:hidden; }
+.meter i { position:absolute; left:0; right:0; bottom:0; background:linear-gradient(to top,#2fbf6b 0 70%,#e2c23b 70% 88%,#e5484d 88%); }
+.rail { width:4px; background:#0b0c0d; border-radius:2px; position:relative; }
+.rail i { position:absolute; left:-7px; width:18px; height:9px; border-radius:2px; background:#c9cacf; box-shadow:0 1px 2px #000; }
+.queue .job { display:flex; justify-content:space-between; padding:8px 10px; border-bottom:1px solid #1b1c20; font-size:12px; }
+
+/* Pro placeholder */
+.pro { flex:1; display:grid; place-items:center; color:var(--ink3); text-align:center; background:#141517; }
+.pro b { display:block; color:var(--ink); font-size:15px; margin-bottom:6px; }
+
+/* notes */
+.notes { display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; margin-top:14px; }
+.note { background:var(--panel); border:1px solid var(--edge); border-radius:12px; padding:12px 14px; }
+.note h2 { font-size:13px; font-weight:600; margin:0 0 6px; }
+.note ul { margin:0; padding-left:18px; color:var(--ink2); }
+.note li { margin:3px 0; }
+.setrow { display:flex; align-items:center; gap:12px; padding:9px 10px; border:1px solid var(--edge); border-radius:8px; background:#0f1012; margin-top:8px; }
+.setrow div { flex:1; }
+.setrow small { display:block; color:var(--ink3); font-size:11.5px; }
+.setrow .where { font-size:10.5px; color:var(--ink4); text-transform:uppercase; letter-spacing:.4px; }
+.sw { width:34px; height:20px; border-radius:10px; border:0; background:#3a3c42; position:relative; flex:none; }
+.sw::after { content:""; position:absolute; top:3px; left:3px; width:14px; height:14px; border-radius:50%; background:#fff; transition:left .15s; }
+.sw.on { background:var(--accent); }
+.sw.on::after { left:17px; }
+.kbd { font:11px "JetBrains Mono", monospace; border:1px solid var(--edge2); border-radius:4px; padding:0 5px; color:var(--ink3); }
+@media (max-width:1100px) { .notes { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Turbo mode — Mock A, DaVinci-র চেহারায়</h1>
+  <p>নিচের ছয়টা পাতা (<b>Media · Script · Voices · Dub · Edit · Deliver</b>) দিয়ে শুরু থেকে শেষ, একটাই editor-এ। উপরের সারির বোতামে প্যানেল খোলা-বন্ধ হয় (DaVinci-র মতো), Edit পাতায় দুটো viewer, টাইমলাইনের পুরো টুলবার সব পাতায়। সব নকল — কোনো খরচ নেই। <b>“নতুন ভিডিও থেকে শুরু”</b> চাপলে খালি প্রজেক্ট থেকে নিজে চালিয়ে দেখা যায়; টাইমলাইনের যেকোনো ব্লকে ক্লিক করলে বাছা হয়।</p>
+  <div class="toprow">
+    <button class="ghost" id="fresh">নতুন ভিডিও থেকে শুরু</button>
+    <button class="ghost" id="full">ডাব করা প্রজেক্ট দেখাও</button>
+  </div>
+</div>
+<main>
+  <div id="app"></div>
+  <div class="notes">
+    <div class="note"><h2>DaVinci থেকে যা এল</h2><ul>
+      <li>উপরে প্যানেলের বোতাম: বাঁয়ে Media Pool · Effects · Script · Sound Library, ডানে Mixer · Inspector — ক্লিকে খোলে/বন্ধ হয়, প্রতিটা পাতা নিজের পছন্দ মনে রাখে।</li>
+      <li>Edit পাতায় দুটো viewer: বাঁয়ে Source, ডানে Timeline (লাল নাম)। মাঝের বোতামে এক/দুই viewer।</li>
+      <li>টাইমলাইনের টুলবার সব পাতায়: Select · Trim · Blade | Snap · Link · Lock | Flag · Marker | zoom slider।</li>
+      <li>ট্র্যাকের মাথায় ST1 · V2 · V1 · A1–A4 ব্যাজ, Lock, S / M, বাঁয়ে রঙের দাগ, উপরে বড় timecode।</li>
+      <li>নিচে মাঝখানে আইকন + নাম দিয়ে পাতা, ডান কোণে Home আর Settings।</li>
+    </ul></div>
+    <div class="note"><h2>আমাদের নিজের যা রইল</h2><ul>
+      <li>পাতার আইকনের পাশে বিন্দু: সবুজ = হয়ে গেছে, বেগুনি = চলছে, ধূসর = বাকি।</li>
+      <li>উপরে “Next →” পরের ধাপে নিয়ে যায় (DaVinci-তে নেই, নতুনদের জন্য)।</li>
+      <li>Timeline viewer-এ Original | Both | Dub শোনা।</li>
+      <li>dub লাইনে ক্লিক → Inspector-এ Line (অনুবাদ, Shorter/Longer, Retake, Lock); caption-এ ক্লিক → Caption।</li>
+      <li>Mixer-এ প্রতি স্পিকার আলাদা fader + Music।</li>
+    </ul></div>
+    <div class="note"><h2>চালু / বন্ধ — একটাই সেটিং, তিন জায়গায়</h2>
+      <div class="setrow"><div><span class="where">Settings</span><b>Turbo mode</b><small>পুরো কাজ একটাই DaVinci-ধাঁচের editor-এ</small></div><button class="sw" id="sw1" data-toggle-turbo></button></div>
+      <div class="setrow"><div><span class="where">Tools <span class="kbd">Ctrl K</span></span><b>Turbo mode</b><small id="toolsState"></small></div><button class="sw" id="sw2" data-toggle-turbo></button></div>
+      <p style="color:var(--ink3);font-size:12px;margin:8px 0 0">উপরের অ্যাপ-বারের <b>Pro | Turbo</b> একই সেটিং। বন্ধ করলে Pro যেমন আছে তেমন — প্রজেক্ট একই থাকে। Simple লুকানো।</p>
+    </div>
+  </div>
+</main>
+
+<script>
+const LINES = [
+  { t:0.4, d:3.0, sp:1, en:"When you wake up in the morning, the first thing you do matters.", hi:"सुबह जब आप उठते हैं, तो सबसे पहला काम बहुत मायने रखता है।", dd:3.1 },
+  { t:3.8, d:2.6, sp:1, en:"Most people reach for the phone.", hi:"ज़्यादातर लोग सीधे फ़ोन उठा लेते हैं।", dd:2.4 },
+  { t:6.9, d:3.4, sp:2, en:"So what should one do instead?", hi:"तो उसकी जगह क्या करना चाहिए?", dd:2.2 },
+  { t:10.6, d:4.2, sp:1, en:"Sit for a few minutes, just breathe, and notice how you feel.", hi:"कुछ मिनट बैठिए, बस साँस लीजिए, और देखिए कि आप कैसा महसूस कर रहे हैं।", dd:4.9 },
+  { t:15.4, d:3.1, sp:1, en:"It sets the tone for the whole day.", hi:"इससे पूरे दिन का मिज़ाज तय होता है।", dd:2.9 },
+  { t:19.0, d:2.4, sp:2, en:"Even on a busy day?", hi:"भागदौड़ वाले दिन भी?", dd:1.6 },
+  { t:22.0, d:4.4, sp:1, en:"Especially on a busy day. That is when you need it the most.", hi:"ख़ासकर भागदौड़ वाले दिन। तभी तो इसकी सबसे ज़्यादा ज़रूरत होती है।", dd:4.6 },
+  { t:27.0, d:3.2, sp:1, en:"Five minutes is not too much to ask.", hi:"पाँच मिनट माँगना कोई बड़ी बात नहीं है।", dd:3.0 },
+  { t:30.8, d:3.8, sp:2, en:"I will try it tomorrow morning.", hi:"मैं कल सुबह इसे ज़रूर आज़माऊँगा।", dd:2.7 },
+  { t:35.2, d:3.4, sp:1, en:"Try it for a week, then tell me.", hi:"एक हफ़्ता करके देखिए, फिर मुझे बताइए।", dd:3.0 },
+];
+const DUR = 40;
+const SPK = { 1:{ name:'Speaker 1', voice:'Own voice (cloned)', col:'#5b5fc7' }, 2:{ name:'Speaker 2', voice:'Aarav · calm male', col:'#3d7fa8' } };
+const isLong = l => l.dd > l.d + 0.3;
+
+/* ---------- icons ---------- */
+const svg = (p, fill) => `<svg viewBox="0 0 16 16" width="15" height="15" fill="${fill ? 'currentColor' : 'none'}" stroke="${fill ? 'none' : 'currentColor'}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const I = {
+  media: svg('<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M2 6h12M6 3v3M10 3v3"/>'),
+  script: svg('<path d="M3 4h10M3 7h10M3 10h7M3 13h5"/>'),
+  voices: svg('<rect x="6" y="2" width="4" height="7" rx="2"/><path d="M4 7.5a4 4 0 008 0M8 11.5V14"/>'),
+  dub: svg('<path d="M2.5 8v0M5 5.5v5M7.5 3v10M10 6v4M12.5 4.5v7"/>'),
+  edit: svg('<path d="M2 4.5h7M5 8h9M2 11.5h6"/>'),
+  deliver: svg('<path d="M8 10.5V2M4.5 5.5L8 2l3.5 3.5M3 10v4h10v-4"/>'),
+  sound: svg('<path d="M6 12V3.5l7-1.5v8.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="11.5" cy="10.5" r="1.5"/>'),
+  mixer: svg('<path d="M4 2v12M8 2v12M12 2v12"/><path d="M2.5 10h3M6.5 5h3M10.5 8h3" stroke-width="2.2"/>'),
+  inspector: svg('<path d="M2 4h6M11 4h3M2 8h2M7 8h7M2 12h8M13 12h1"/><circle cx="9.5" cy="4" r="1.5"/><circle cx="5.5" cy="8" r="1.5"/><circle cx="11.5" cy="12" r="1.5"/>'),
+  render: svg('<rect x="2" y="3" width="12" height="9" rx="1"/><path d="M6 14h4M7 6l3 1.5L7 9z"/>'),
+  queue: svg('<path d="M3 4h10M3 8h10M3 12h6"/>'),
+  one: svg('<rect x="2.5" y="4" width="11" height="8" rx="1"/>'),
+  two: svg('<rect x="1.5" y="4.5" width="6" height="7" rx="1"/><rect x="8.5" y="4.5" width="6" height="7" rx="1"/>'),
+  pointer: svg('<path d="M4 2l8.5 7.2-3.8.4 2.2 4.3-1.6.8-2.2-4.3L4 13z"/>', true),
+  trim: svg('<path d="M5.5 3v10M10.5 3v10M2 8h3.5M10.5 8H14M3.5 6.5L2 8l1.5 1.5M12.5 6.5L14 8l-1.5 1.5"/>'),
+  blade: svg('<path d="M3 13.5L11.5 5M9 2.5l4.5 4.5-2 2L7 4.5z"/>'),
+  snap: svg('<path d="M3.5 2.5v5.5a4.5 4.5 0 009 0V2.5h-3V8a1.5 1.5 0 01-3 0V2.5z"/>'),
+  link: svg('<path d="M7 9a2.8 2.8 0 004 0l2-2a2.8 2.8 0 00-4-4l-.8.8M9 7a2.8 2.8 0 00-4 0L3 9a2.8 2.8 0 004 4l.8-.8"/>'),
+  lock: svg('<rect x="3.5" y="7" width="9" height="7" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>'),
+  flag: svg('<path d="M4 14V2.5M4 3h8l-2 3 2 3H4"/>'),
+  marker: svg('<path d="M4.5 2h7v8.5L8 14l-3.5-3.5z"/>'),
+  home: svg('<path d="M2 8l6-5.5L14 8M4 7v7h8V7"/>'),
+  gear: svg('<circle cx="8" cy="8" r="2.3"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/>'),
+  play: svg('<path d="M5 3l8 5-8 5z"/>', true),
+  stop: svg('<rect x="4" y="4" width="8" height="8"/>', true),
+  prev: svg('<path d="M4 3v10M13 3L6 8l7 5z"/>'),
+  next: svg('<path d="M12 3v10M3 3l7 5-7 5z"/>'),
+  back: svg('<path d="M11 3L5 8l6 5z"/>', true),
+  loop: svg('<path d="M3 7a4 4 0 017-2.5L12 6M13 9a4 4 0 01-7 2.5L4 10M12 3v3H9M4 13v-3h3"/>'),
+};
+
+/* ---------- state ---------- */
+const PAGES = [
+  { k:'media', name:'Media', icon:I.media, st:() => S.st.trans ? 'ok' : (S.run === 'trans' ? 'run' : 'todo'),
+    lefts:['media','sound'], rights:['inspector'], left:'media', right:null, dual:false },
+  { k:'script', name:'Script', icon:I.script, st:() => S.st.tl ? 'ok' : (S.run === 'tl' ? 'run' : 'todo'),
+    lefts:['script','media'], rights:['mixer','inspector'], left:'script', right:'inspector', dual:false },
+  { k:'voices', name:'Voices', icon:I.voices, st:() => S.st.voices ? 'ok' : 'todo',
+    lefts:['voices','script'], rights:['mixer','inspector'], left:'voices', right:'inspector', dual:false },
+  { k:'dub', name:'Dub', icon:I.dub, st:() => S.st.dub ? 'ok' : (S.run === 'dub' ? 'run' : 'todo'),
+    lefts:['dub','script'], rights:['mixer','inspector'], left:'dub', right:'inspector', dual:false },
+  { k:'edit', name:'Edit', icon:I.edit, st:() => S.st.dub ? 'ok' : 'todo',
+    lefts:['media','effects','script','sound'], rights:['mixer','inspector'], left:'effects', right:'inspector', dual:true },
+  { k:'deliver', name:'Deliver', icon:I.deliver, st:() => 'todo',
+    lefts:['render'], rights:['queue'], left:'render', right:'queue', dual:false },
+];
+const PG = k => PAGES.find(p => p.k === k);
+const S = {
+  turbo:true, page:'edit', pick:3, hear:'dub', insp:'line', tool:'select', snap:true, link:true, fxCat:'Titles',
+  view:Object.fromEntries(PAGES.map(p => [p.k, { left:p.left, right:p.right, dual:p.dual }])),
+  st:{ trans:true, tl:true, voices:true, dub:true }, run:null, pct:0,
+};
+
+function runJob(k) {
+  if (S.run) return;
+  S.run = k; S.pct = 0; render();
+  const ms = { trans:1300, tl:1600, voices:500, dub:2600 }[k];
+  const t0 = performance.now();
+  const tick = () => {
+    S.pct = Math.min(100, (performance.now() - t0) / ms * 100);
+    if (S.pct >= 100) { S.st[k] = true; S.run = null; render(); return; }
+    document.querySelectorAll('[data-pct]').forEach(el => { el.style.width = S.pct + '%'; });
+    document.querySelectorAll('[data-pcttxt]').forEach(el => { el.textContent = Math.round(S.pct) + '%'; });
+    setTimeout(tick, 30);
+  };
+  setTimeout(tick, 30);
+}
+
+/* ---------- helpers ---------- */
+const fmt = s => { const m = Math.floor(s / 60), x = (s % 60); return String(m).padStart(2,'0') + ':' + x.toFixed(1).padStart(4,'0'); };
+const tcOf = s => '01:00:' + String(Math.floor(s)).padStart(2,'0') + ':' + String(Math.round((s % 1) * 24)).padStart(2,'0');
+const pickT = () => LINES[S.pick] ? LINES[S.pick].t + 0.6 : 0;
+const progress = () => `<div class="bar"><i data-pct style="width:${S.pct}%"></i></div>`;
+function waveSvg(seed, n = 48) {
+  let x = seed * 9301 + 49297, r = '';
+  for (let i = 0; i < n; i++) { x = (x * 9301 + 49297) % 233280; const h = 15 + (x / 233280) * 80; r += `<rect x="${i * 2}" y="${(100 - h) / 2}" width="1.2" height="${h}"/>`; }
+  return `<svg class="w" viewBox="0 0 ${n * 2} 100" preserveAspectRatio="none" fill="rgba(255,255,255,.45)">${r}</svg>`;
+}
+
+/* ---------- panels ---------- */
+function scriptList() {
+  if (!S.st.trans) return `<div class="drop">এখনও শোনা হয়নি।<br><br><button class="btn pri" data-run="trans" ${S.run ? 'disabled' : ''}>Transcribe</button>${S.run === 'trans' ? progress() : ''}</div>`;
+  return LINES.map((l, i) => `<div class="line ${i === S.pick ? 'pick' : ''}" data-pick="${i}" data-sel="line">
+    <span class="t mono">${fmt(l.t)}</span>
+    <div>${S.st.tl ? `<div>${l.hi}</div>` : `<div class="hi wait">${S.run === 'tl' ? 'অনুবাদ হচ্ছে…' : 'Not translated yet'}</div>`}<div class="en">${l.en}</div></div>
+    <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end"><span class="chip sp${l.sp}">S${l.sp}</span>
+      ${S.st.tl ? (isLong(l) ? `<span class="chip long">+${(l.dd - l.d).toFixed(1)} s</span>` : `<span class="chip ok">fits</span>`) : ''}</div></div>`).join('');
+}
+function translateCard() {
+  return `<div class="card"><h3>Translate</h3>
+    <div class="row"><span class="lab">Dub language</span><span class="sel">Hindi</span></div>
+    <div class="row"><span class="lab">How</span><span class="segs"><span>Fast</span><span class="on">Natural</span><span>Full</span></span></div>
+    <div class="row"><span class="lab"></span>${S.st.tl ? '<span class="done-note">✓ Translated · 1 line may be long</span>' :
+      `<button class="btn pri sm" data-run="tl" ${S.run || !S.st.trans ? 'disabled' : ''}>Translate</button><button class="btn sm" ${!S.st.trans ? 'disabled' : ''}>Paste script…</button>`}</div>
+    ${S.run === 'tl' ? progress() : ''}</div>`;
+}
+function mediaPool() {
+  const clips = [['morning-talk.mp4','00:40 · 1080p','linear-gradient(160deg,#2b3340,#3a2e24)',true],['calm-piano.wav','02:10 · music','linear-gradient(#2e4a3a,#24382d)'],['logo.png','still','linear-gradient(135deg,#3a2a52,#1e1b2b)']];
+  return `<div class="split"><div class="tree"><div class="on">Master</div><div>Dub audio</div><div>Music</div><div class="grp">Smart bins</div><div>Speakers</div></div>
+    <div class="scroll"><div class="pool">${clips.map(([n,s,bg,on]) => `<div class="clipcard ${on ? 'on' : ''}"><div class="th" style="background:${bg}"></div>${n}<small>${s}</small></div>`).join('')}</div>
+    <div class="card"><h3>Transcribe</h3><p>morning-talk.mp4 · English</p>
+      <div class="row">${S.st.trans ? '<span class="done-note">✓ 10 lines · 2 speakers</span>' : `<button class="btn pri sm" data-run="trans" ${S.run ? 'disabled' : ''}>Transcribe</button>`}</div>
+      ${S.run === 'trans' ? progress() : ''}</div></div></div>`;
+}
+function voicesBody() {
+  return [1,2].map(sp => `<div class="card"><div class="spk"><div class="av" style="background:${SPK[sp].col}">S${sp}</div>
+    <div style="flex:1"><div>${SPK[sp].name}</div><div style="color:var(--ink3);font-size:12px">${LINES.filter(l => l.sp === sp).length} lines</div></div>
+    <button class="btn sm">▶ Original</button></div>
+    <div class="row"><span class="lab">Voice</span><span class="sel">${SPK[sp].voice}</span><button class="btn sm">▶ Hear</button></div></div>`).join('') +
+    `<div class="card"><div class="row" style="margin:0">${S.st.voices ? '<span class="done-note">✓ Voices set</span>' : `<button class="btn pri sm" data-run="voices" ${S.run || !S.st.tl ? 'disabled' : ''}>Use these voices</button>`}</div></div>`;
+}
+function dubBody() {
+  return `<div class="card"><h3>Dub &amp; sync</h3>
+    <div class="row"><span class="lab">Model</span><span class="sel">Eleven v3</span></div>
+    <div class="row"><span class="lab">Expression</span><span class="segs"><span>Off</span><span>Neutral</span><span class="on">Natural</span></span></div>
+    <div class="row"><span class="lab">Dub length</span><span class="sel">Auto</span></div>
+    <div class="row"><span class="lab">Keep background</span><span class="segs"><span>Off</span><span class="on">On</span></span></div>
+    <div class="row"><span class="lab"></span>${S.st.dub ? '<span class="done-note">✓ Dubbed · 9 fit · 1 long</span><button class="btn sm">Sync again</button>' :
+      `<button class="btn pri sm" data-run="dub" ${S.run || !S.st.voices ? 'disabled' : ''}>Dub &amp; sync</button>`}</div>
+    ${S.run === 'dub' ? progress() + '<p style="margin-top:6px">Voicing <span data-pcttxt>' + Math.round(S.pct) + '%</span></p>' : ''}</div>`;
+}
+function effectsBody() {
+  const cats = ['Titles','Lower thirds','Captions','Text motion','Looks','Transitions'];
+  const bgs = ['#2a1f3d','#1d2a3d','#3d2a1d','#3a321a','#1a2f3a','#2f1a2a','#1f2226','#2a1f33','#1a2a22'];
+  const names = ['Bold title','Lower third','Name tag','Gold','Neon','Box','Outline','Glow','Typewriter'];
+  return `<div class="split"><div class="tree"><div class="grp">Toolbox</div>${cats.map(c => `<div class="${S.fxCat === c ? 'on' : ''}" data-fx="${c}">${c}</div>`).join('')}</div>
+    <div class="scroll"><div class="tiles" style="grid-template-columns:repeat(2,1fr)">${names.map((n,i) => `<div class="tile" style="background:${bgs[i]}">${n}<small>${S.fxCat}</small></div>`).join('')}</div></div></div>`;
+}
+function soundBody() {
+  return ['calm-piano.wav · 02:10','soft-strings.wav · 01:45','morning-birds.wav · 00:50','whoosh.wav · 00:01'].map(s => `<div class="line" style="grid-template-columns:20px 1fr"><span style="color:var(--ink3)">▶</span><span>${s}</span></div>`).join('');
+}
+function lineInsp() {
+  const l = LINES[S.pick];
+  if (!S.st.tl) return `<div class="card"><h3>Line ${S.pick + 1}</h3><div class="textarea en">${l.en}</div><p style="margin-top:8px">Translate first to edit the dub wording.</p></div>`;
+  return `<div class="card"><h3>Line ${S.pick + 1} <span class="chip sp${l.sp}">${SPK[l.sp].name}</span>${isLong(l) ? `<span class="chip long">+${(l.dd - l.d).toFixed(1)} s long</span>` : '<span class="chip ok">fits</span>'}</h3>
+    <div class="textarea en" style="margin-top:6px">${l.en}</div>
+    <div class="textarea" style="margin-top:6px">${l.hi}</div>
+    <div class="row"><button class="btn sm">Shorter</button><button class="btn sm">Longer</button><span style="flex:1"></span><button class="btn sm">Lock</button></div></div>
+  <div class="card"><h3>Voice</h3>
+    <div class="kv"><span>Voice</span><span>${SPK[l.sp].voice}</span><span>Room</span><span class="mono">${l.d.toFixed(1)} s</span><span>Dub</span><span class="mono">${S.st.dub ? l.dd.toFixed(1) + ' s' : '—'}</span></div>
+    <div class="row"><button class="btn sm" ${S.st.dub ? '' : 'disabled'}>Retake (T)</button><button class="btn sm" ${S.st.dub ? '' : 'disabled'}>Takes · 2</button><button class="btn sm" ${S.st.dub ? '' : 'disabled'}>Split (S)</button></div></div>`;
+}
+function captionInsp() {
+  const l = LINES[S.pick];
+  if (!S.st.dub) return '<p style="padding:12px;color:var(--ink3)">Captions come from the dub — Dub &amp; sync first.</p>';
+  return `<div class="card"><h3>Caption ${S.pick + 1}</h3>
+    <div class="row"><span class="lab">Start</span><span class="sel mono">${fmt(l.t)}</span></div>
+    <div class="textarea" style="margin-top:8px">${l.hi}</div></div>
+    <div class="card"><h3>Style</h3>
+    <div class="row"><span class="lab">Look</span><span class="sel">Clean · white bold</span></div>
+    <div class="row"><span class="lab">Motion in</span><span class="segs"><span>None</span><span class="on">Pop</span><span>Words</span></span></div></div>`;
+}
+function videoInsp() {
+  return `<div class="card"><h3>Transform</h3><div class="kv"><span>Zoom</span><span class="mono">1.000</span><span>Position X</span><span class="mono">0.0</span><span>Position Y</span><span class="mono">0.0</span><span>Rotation</span><span class="mono">0.0°</span><span>Opacity</span><span class="mono">100%</span></div></div>
+    <div class="card"><h3>Cropping</h3><div class="kv"><span>Left</span><span class="mono">0</span><span>Right</span><span class="mono">0</span></div></div>`;
+}
+function inspectorBody() {
+  const tabs = [['line','Line'],['caption','Caption'],['video','Video']];
+  return `<div class="tabs">${tabs.map(([k,n]) => `<span class="${S.insp === k ? 'on' : ''}" data-insp="${k}">${n}</span>`).join('')}</div>
+    <div class="scroll">${{ line:lineInsp, caption:captionInsp, video:videoInsp }[S.insp]()}</div>`;
+}
+function mixerBody() {
+  const strips = [['A1','Original',30,'−18'],['A2','Speaker 1',72,'0.0'],['A3','Speaker 2',64,'0.0'],['A4','Music',44,'−14'],['Bus','Main',78,'−1.0']];
+  return `<div class="mixer">${strips.map(([a,n,lv,db], i) => `<div class="strip"><b>${a}</b><span>${n}</span>
+    <div class="fader"><div class="meter"><i style="height:${lv}%"></i></div><div class="meter"><i style="height:${lv - 6}%"></i></div><div class="rail"><i style="top:${100 - lv}%"></i></div></div>
+    <span class="mono">${db}</span>${i < 4 ? '<div style="display:flex;gap:3px"><span class="mini">S</span><span class="mini">M</span></div>' : ''}</div>`).join('')}</div>`;
+}
+function renderBody() {
+  const ok = S.st.dub;
+  const c = (t, d, b) => `<div class="card"><h3>${t}</h3><p>${d}</p><div class="row"><button class="btn ${b ? 'pri' : ''} sm" ${ok ? '' : 'disabled'}>${b ? 'Add to queue' : 'Save'}</button></div></div>`;
+  return `${ok ? '' : '<p style="padding:10px 12px 0;color:var(--warn);font-size:12px">Dub & sync first — nothing to export yet.</p>'}<div class="out">
+    ${c('Video · MP4', 'Picture + dub + music + captions + texts. 1080p, GPU.', true)}
+    ${c('DaVinci Resolve', 'Timeline with every track, original clips, SRT.')}
+    ${c('Dub audio · WAV', '48 kHz, one file or one per speaker.')}
+    ${c('Subtitles · SRT', 'Hindi only, timed to the dub.')}</div>`;
+}
+function queueBody() {
+  return `<div class="queue"><div class="job"><span>Job 1 · MP4 1080p</span><span style="color:var(--ink3)">waiting</span></div></div>
+    <div style="padding:10px"><button class="btn pri" style="width:100%" ${S.st.dub ? '' : 'disabled'}>Render all</button></div>`;
+}
+const PANELS = {
+  media:{ name:'Media Pool', icon:I.media, w:360, body:mediaPool },
+  effects:{ name:'Effects', icon:'<span class="fx">fx</span>', w:340, body:effectsBody },
+  script:{ name:'Script', icon:I.script, w:520, body:() => (S.st.trans ? translateCard() : '') + scriptList(), head:'<span class="dim">English → Hindi</span><span class="sp"></span><button class="btn sm">Grammar</button><button class="btn sm">Find</button>' },
+  sound:{ name:'Sound Library', icon:I.sound, w:320, body:soundBody },
+  voices:{ name:'Voices', icon:I.voices, w:380, body:voicesBody, head:'<span class="dim">Who sounds like whom?</span>' },
+  dub:{ name:'Dub & sync', icon:I.dub, w:380, body:dubBody },
+  render:{ name:'Render settings', icon:I.render, w:560, body:renderBody },
+  inspector:{ name:'Inspector', icon:I.inspector, w:310, body:inspectorBody, raw:true },
+  mixer:{ name:'Mixer', icon:I.mixer, w:330, body:mixerBody },
+  queue:{ name:'Render queue', icon:I.queue, w:300, body:queueBody },
+};
+function panel(k, right) {
+  const p = PANELS[k];
+  return `<div class="col pane ${right ? 'r' : ''}" style="width:${p.w}px;flex:none"><div class="phead">${p.name}${p.head || ''}</div>
+    ${p.raw ? p.body() : `<div class="scroll">${p.body()}</div>`}</div>`;
+}
+
+/* ---------- viewers ---------- */
+function viewer(kind) {
+  const l = LINES[S.pick];
+  let inner = '<div class="person"></div>';
+  if (kind === 'tl') {
+    if (S.st.dub && l && S.hear !== 'orig') inner += `<div class="cap">${l.hi}</div>`;
+    else if (S.st.trans && l) inner += `<div class="cap" style="opacity:.75">${l.en}</div>`;
+    if (S.st.dub && S.pick <= 1) inner += '<div class="ttl">Morning habits · Part 1</div>';
+  }
+  const t = kind === 'tl' ? pickT() : 12.4;
+  const hear = kind === 'tl' && S.st.dub ? `<span class="hear">${['orig','both','dub'].map(h => `<span data-hear="${h}" class="${S.hear === h ? 'on' : ''}">${{orig:'Original',both:'Both',dub:'Dub'}[h]}</span>`).join('')}</span>` : '';
+  return `<div class="viewer">
+    <div class="vhead"><span class="nm ${kind}">${kind === 'tl' ? 'Timeline 1' : 'morning-talk.mp4'}</span><span class="sp"></span><span>Fit ▾</span><span class="tcs">${kind === 'tl' ? tcOf(t) : '00:00:' + tcOf(t).slice(6)}</span></div>
+    <div class="vstage"><div class="pic">${inner}</div></div>
+    <div class="scrub"><i style="left:${t / DUR * 100}%"></i></div>
+    <div class="transport"><button class="icon">${I.prev}</button><button class="icon">${I.back}</button><button class="icon">${I.stop}</button><button class="icon">${I.play}</button><button class="icon">${I.next}</button><button class="icon">${I.loop}</button>${hear}</div>
+  </div>`;
+}
+
+/* ---------- timeline ---------- */
+function timeline(compact) {
+  const px = s => (s / DUR * 100) + '%';
+  const k = compact ? 0.78 : 1;
+  const lanes = [];
+  if (S.st.dub) lanes.push({ bd:'ST1', kind:'c', name:'Subtitle 1', sub:'Hindi · 10', h:24 * k,
+    clips:LINES.map((l,i) => `<div class="clip c ${i === S.pick ? 'pick' : ''}" data-pick="${i}" data-sel="caption" style="left:${px(l.t)};width:${px(l.dd)}"><span class="lbl">${l.hi}</span></div>`).join('') });
+  if (S.st.dub) lanes.push({ bd:'V2', kind:'t', name:'Text', sub:'2 titles', h:24 * k,
+    clips:`<div class="clip t" style="left:${px(0.4)};width:${px(6.5)}"><span class="lbl">Morning habits · Part 1</span></div><div class="clip t" style="left:${px(22)};width:${px(4.4)}"><span class="lbl">Busy days</span></div>` });
+  lanes.push({ bd:'V1', kind:'v', name:'Video 1', sub:'1 clip', h:44 * k,
+    clips:`<div class="clip v" data-sel="video" style="left:0;width:100%"><div class="thumbs"></div><span class="lbl">morning-talk.mp4</span></div>` });
+  lanes.push({ bd:'A1', kind:'a', name:'Original', sub:'English', h:36 * k, empty:'',
+    clips:S.st.trans ? LINES.map((l,i) => `<div class="clip o ${i === S.pick ? 'pick' : ''}" data-pick="${i}" data-sel="line" style="left:${px(l.t)};width:${px(l.d)}">${waveSvg(i + 1, 24)}<span class="lbl">${l.en}</span></div>`).join('')
+      : `<div class="clip o" style="left:0;width:100%">${waveSvg(3, 200)}<span class="lbl">morning-talk.mp4</span></div>` });
+  for (const sp of [1,2]) lanes.push({ bd:'A' + (sp + 1), kind:'a', name:SPK[sp].name, sub:'dub · Hindi', h:36 * k,
+    empty:S.st.dub ? '' : (S.run === 'dub' ? 'Dub হচ্ছে…' : 'Dub & sync চালালে এখানে আসবে'),
+    clips:S.st.dub ? LINES.map((l,i) => l.sp !== sp ? '' : `<div class="clip s${sp} ${isLong(l) ? 'long' : ''} ${i === S.pick ? 'pick' : ''}" data-pick="${i}" data-sel="line" style="left:${px(l.t)};width:${px(l.dd)}">${waveSvg(i + 7, 24)}<span class="lbl">${l.hi}</span></div>`).join('') : '' });
+  if (S.st.dub) lanes.push({ bd:'A4', kind:'a', name:'Music', sub:'calm-piano', h:30 * k, clips:`<div class="clip m" style="left:0;width:100%">${waveSvg(42, 200)}<span class="lbl">calm-piano.wav</span></div>` });
+
+  const ticks = [];
+  for (let s = 0; s <= DUR; s += 1) ticks.push(`<b class="${s % 4 === 0 ? 'big' : ''}" style="left:${px(s)}"></b>`);
+  for (let s = 0; s < DUR; s += 8) ticks.push(`<span style="left:${px(s)}">01:00:${String(s).padStart(2,'0')}:00</span>`);
+  const total = 32 + lanes.reduce((a, l) => a + l.h + 1, 0);
+  const tb = (key, ico, tip, on) => `<button class="icon ${on ? 'on' : ''}" ${key} title="${tip}">${ico}</button>`;
+  const longN = LINES.filter(isLong).length;
+  return `<div class="tl">
+    <div class="tltools">
+      ${tb('data-tool="select"', I.pointer, 'Select (A)', S.tool === 'select')}${tb('data-tool="trim"', I.trim, 'Trim (T)', S.tool === 'trim')}${tb('data-tool="blade"', I.blade, 'Blade (B)', S.tool === 'blade')}
+      <span class="tsep"></span>${tb('data-snap', I.snap, 'Snap (N)', S.snap)}${tb('data-link', I.link, 'Linked selection', S.link)}${tb('', I.lock, 'Position lock', false)}
+      <span class="tsep"></span>${tb('', I.flag, 'Flag', false)}${tb('', I.marker, 'Marker (M)', false)}
+      <span class="sp"></span><span class="mono">${LINES.length} lines${S.st.dub ? ' · ' + (longN ? longN + ' long' : 'all fit') : ''}</span><span class="tsep"></span>
+      <span class="zoom"><button class="icon">−</button><span class="track"><i></i></span><button class="icon">+</button></span>
+    </div>
+    <div class="tlwrap" style="height:${total}px">
+      <div class="heads"><div class="tcbig">${tcOf(pickT())}</div>${lanes.map(l => `<div class="head k-${l.kind}" style="height:${l.h + 1}px">
+        <div class="hrow"><span class="bd">${l.bd}</span><span class="hn">${l.name}</span><span class="sp"></span><span class="lk">${I.lock.replace('width="15" height="15"','width="12" height="12"')}</span>${l.kind === 'a' ? '<span class="mini">S</span><span class="mini">M</span>' : ''}</div>
+        ${compact ? '' : `<div class="hsub">${l.sub}</div>`}</div>`).join('')}</div>
+      <div class="lanes"><div class="rul">${ticks.join('')}</div>
+        ${lanes.map(l => `<div class="lane ${l.empty ? 'empty' : ''}" data-empty="${l.empty || ''}" style="height:${l.h + 1}px">${l.clips}</div>`).join('')}
+        <div class="ph" style="left:${px(pickT())}"></div>
+      </div>
+    </div></div>`;
+}
+
+/* ---------- window ---------- */
+function appbar() {
+  const p = S.page, i = PAGES.findIndex(x => x.k === p), nx = S.turbo && PAGES[i + 1];
+  return `<div class="appbar">
+    <div class="l"><span class="brand">Dhvani</span><span class="seg"><span data-mode="pro" class="${S.turbo ? '' : 'on'}">Pro</span><span data-mode="turbo" class="turbo ${S.turbo ? 'on' : ''}">Turbo</span></span></div>
+    <div><span class="name">morning-talk</span> <span class="dim">· English → Hindi · saved</span></div>
+    <div class="r"><button class="icon">↶</button><button class="icon">↷</button>${nx ? `<button class="btn" data-page="${nx.k}">Next: ${nx.name} →</button>` : ''}</div>
+  </div>`;
+}
+function toggles(pg, v) {
+  const tg = (k, side) => `<button class="tg ${v[side] === k ? 'on' : ''}" data-${side}="${k}">${PANELS[k].icon}${PANELS[k].name}</button>`;
+  const viewBtns = pg.k === 'edit' ? `<button class="icon ${v.dual ? '' : 'on'}" data-dual="0" title="One viewer">${I.one}</button><button class="icon ${v.dual ? 'on' : ''}" data-dual="1" title="Source + Timeline">${I.two}</button>` : '';
+  return `<div class="toggles">${pg.lefts.map(k => tg(k, 'left')).join('')}<span class="sp"></span>${viewBtns}<span class="sp"></span>${pg.rights.map(k => tg(k, 'right')).join('')}</div>`;
+}
+function turboWin() {
+  const pg = PG(S.page), v = S.view[S.page];
+  return `<div class="win">${appbar()}${toggles(pg, v)}
+    <div class="body">
+      ${v.left ? panel(v.left) : ''}
+      <div class="viewers">${v.dual ? viewer('src') : ''}${viewer('tl')}</div>
+      ${v.right ? panel(v.right, true) : ''}
+    </div>
+    ${timeline(S.page !== 'edit')}
+    <div class="pagebar"><div class="l">Dhvani <span class="badge">Turbo</span></div>
+      <div class="pages">${PAGES.map(x => { const st = x.st(); return `<button class="pg ${S.page === x.k ? 'on' : ''}" data-page="${x.k}"><span class="st ${st === 'ok' ? '' : st}"></span>${x.icon}${x.name}</button>`; }).join('')}</div>
+      <div class="r"><button class="icon" title="Projects">${I.home}</button><button class="icon" title="Settings">${I.gear}</button></div></div>
+  </div>`;
+}
+function proWin() {
+  return `<div class="win">${appbar()}<div class="pro"><div><b>Pro — আজকের Dhvani, যেমন আছে তেমন</b>Source &amp; voice → Review → Dub → Edit timing → Video edit …<br>প্রজেক্ট একই; Turbo আবার চালু করলে এই প্রজেক্ট Turbo-তে খুলবে।</div></div></div>`;
+}
+
+/* ---------- wiring ---------- */
+function render() {
+  document.getElementById('app').innerHTML = S.turbo ? turboWin() : proWin();
+  for (const id of ['sw1','sw2']) document.getElementById(id).classList.toggle('on', S.turbo);
+  document.getElementById('toolsState').textContent = S.turbo ? 'চালু — Ctrl K → “Turbo” লিখে বন্ধ করা যায়' : 'বন্ধ — Ctrl K → “Turbo” লিখে চালু করা যায়';
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-page],[data-left],[data-right],[data-dual],[data-pick],[data-sel],[data-run],[data-hear],[data-insp],[data-tool],[data-snap],[data-link],[data-mode],[data-toggle-turbo],[data-fx]');
+  if (!el) return;
+  const d = el.dataset, v = S.view[S.page];
+  if (d.run) { if (!el.disabled) runJob(d.run); return; }
+  if (d.page) S.page = d.page;
+  else if (d.left) v.left = v.left === d.left ? null : d.left;
+  else if (d.right) v.right = v.right === d.right ? null : d.right;
+  else if (d.dual) v.dual = d.dual === '1';
+  else if (d.hear) S.hear = d.hear;
+  else if (d.insp) S.insp = d.insp;
+  else if (d.tool) S.tool = d.tool;
+  else if ('snap' in d) S.snap = !S.snap;
+  else if ('link' in d) S.link = !S.link;
+  else if (d.mode) S.turbo = d.mode === 'turbo';
+  else if ('toggleTurbo' in d) S.turbo = !S.turbo;
+  else if (d.fx) S.fxCat = d.fx;
+  else if (d.pick != null || d.sel) {
+    if (d.pick != null) S.pick = +d.pick;
+    if (d.sel) {
+      S.insp = d.sel;
+      const pg = PG(S.page);
+      if (pg.rights.includes('inspector') && v.right !== 'inspector') v.right = 'inspector';
+    }
+  }
+  render();
+});
+document.getElementById('fresh').onclick = () => { S.st = { trans:false, tl:false, voices:false, dub:false }; S.run = null; S.page = 'media'; S.pick = 0; S.insp = 'line'; render(); };
+document.getElementById('full').onclick = () => { S.st = { trans:true, tl:true, voices:true, dub:true }; S.run = null; S.page = 'edit'; S.pick = 3; render(); };
+render();
+</script>
+</body>
+</html>

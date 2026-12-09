@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.99',
+    changes: [
+      'New Turbo mode (Pro | Turbo in the header): the whole job in one editor laid out like DaVinci, with Media, Script, Voices, Dub, Edit and Deliver along the bottom.',
+      'In Video edit, captions follow the dub when a line is moved, trimmed, cut or joined. A line can be played from, aligned or reset from the Inspector.',
+      'Find more speakers listens closer, so voices that sound alike are told apart. On a small window speakers show as S1, S2.',
+      'Tools → App size now also sets the gaps: Roomy, Normal or Compact (the start), so more fits on one screen.',
+    ],
+  },
+  {
     version: '1.5.98',
     changes: [
       'Subtitles drop stray pause dots (.. at the start or end of a line) and subtitles that are only a dot, even when Keep punctuation is on.',

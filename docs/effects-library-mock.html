@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Effects Library mock</title>
+<style>
+:root {
+  --bg:#08090a; --panel:#141518; --panel2:#17181c; --raise:#1d1f24; --raise2:#262830; --edge:#24262c; --edge2:#33363e;
+  --ink:#ececef; --ink2:#c6c8ce; --ink3:#8b8e98; --ink4:#5d606a; --accent:#8b5cf6; --accent2:#a78bfa; --amber:#fbbf24;
+  --media:#60a5fa; --cap:#f59e0b; --text:#e879f9; --video:#34d399; --audio:#22d3ee; --fav:#fbbf24;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:13px/1.45 Inter, system-ui, "Noto Sans Devanagari", "Noto Sans Bengali", "Nirmala UI", sans-serif; }
+button { font:inherit; color:inherit; cursor:pointer; background:none; border:0; padding:0; }
+svg { display:block; flex:none; }
+.mono { font-family:"JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric:tabular-nums; }
+.top { max-width:1520px; margin:0 auto; padding:18px 20px 4px; }
+.top h1 { font-size:15px; font-weight:600; margin:0; }
+.top p { color:var(--ink3); margin:4px 0 0; max-width:1100px; }
+.grid { max-width:1520px; margin:14px auto 40px; padding:0 20px; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:18px; }
+@media (max-width:1200px) { .grid { grid-template-columns:minmax(0,1fr); max-width:560px; } }
+.col h2 { font-size:13.5px; margin:0 0 2px; display:flex; align-items:center; gap:8px; }
+.col h2 b { background:var(--accent); color:#fff; font-size:11px; padding:1px 7px; border-radius:5px; }
+.col .why { color:var(--ink3); font-size:12px; margin:0 0 10px; min-height:52px; }
+
+/* the panel frame, as in Video edit */
+.lib { height:680px; border:1px solid var(--edge); border-radius:14px; overflow:hidden; display:flex; flex-direction:column;
+  background:linear-gradient(180deg,#131418 0%,#101114 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,.035), 0 20px 50px -30px #000; }
+.lhead { height:44px; flex:none; display:flex; align-items:center; gap:8px; padding:0 12px; border-bottom:1px solid var(--edge); }
+.lhead .t { font-weight:600; font-size:13px; }
+.lhead .sp { flex:1; }
+.ib { width:28px; height:28px; border-radius:7px; display:grid; place-items:center; color:var(--ink3); }
+.ib:hover { background:var(--raise2); color:var(--ink); }
+.search { margin:10px 12px 0; height:34px; flex:none; border:1px solid var(--edge2); background:#0d0e11; border-radius:9px; display:flex; align-items:center; gap:8px; padding:0 10px; color:var(--ink4); }
+.search span { flex:1; font-size:12.5px; }
+.search kbd { font:10px "JetBrains Mono", monospace; border:1px solid var(--edge2); border-radius:4px; padding:0 4px; color:var(--ink3); }
+.body { flex:1; min-height:0; display:flex; }
+.content { flex:1; min-width:0; min-height:0; overflow:auto; padding:12px; }
+.content::-webkit-scrollbar, .tree::-webkit-scrollbar { width:6px; } .content::-webkit-scrollbar-thumb, .tree::-webkit-scrollbar-thumb { background:#2a2c33; border-radius:4px; }
+.chead { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+.chead .k { font-size:10.5px; letter-spacing:.07em; text-transform:uppercase; color:var(--ink3); font-weight:600; }
+.pill { min-width:20px; height:18px; padding:0 6px; border-radius:9px; background:var(--raise2); color:var(--ink2); font-size:10.5px; display:inline-grid; place-items:center; }
+.chead .sp { flex:1; }
+.btn { height:30px; padding:0 12px; border-radius:8px; display:inline-flex; align-items:center; gap:6px; font-size:12px; border:1px solid var(--edge2); background:var(--raise); }
+.btn.pri { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+.chips { display:flex; gap:5px; flex-wrap:wrap; margin-bottom:10px; }
+.chip { height:24px; padding:0 9px; border-radius:12px; border:1px solid var(--edge2); color:var(--ink3); font-size:11.5px; display:inline-flex; align-items:center; }
+.chip.on { background:rgba(139,92,246,.18); border-color:rgba(139,92,246,.5); color:#e9e3ff; }
+
+/* ---------- Mock A: refined tree ---------- */
+.tree { width:190px; flex:none; overflow:auto; padding:8px 6px 12px; border-right:1px solid var(--edge); }
+.grp { display:flex; align-items:center; gap:6px; margin:12px 6px 4px; font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink4); font-weight:700; }
+.grp::after { content:""; flex:1; height:1px; background:var(--edge); }
+.grp i { width:6px; height:6px; border-radius:2px; }
+.it { position:relative; width:100%; height:32px; display:flex; align-items:center; gap:7px; padding:0 6px 0 2px; border-radius:8px; color:var(--ink3); font-size:12.5px; text-align:left; }
+.it:hover { background:rgba(255,255,255,.04); color:var(--ink); }
+.it .ic { width:22px; height:22px; border-radius:6px; display:grid; place-items:center; background:rgba(255,255,255,.04); }
+.it .lb { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.it .n { font-size:10.5px; color:var(--ink4); }
+.it .car { width:14px; color:var(--ink4); }
+.it.on { background:linear-gradient(90deg, rgba(139,92,246,.22), rgba(139,92,246,.06)); color:#f1edff; font-weight:500; }
+.it.on::before { content:""; position:absolute; left:-6px; top:7px; bottom:7px; width:3px; border-radius:0 3px 3px 0; background:var(--accent2); }
+.it.on .n { color:#cfc3ff; }
+.sub { height:27px; width:100%; text-align:left; padding-left:42px; font-size:11.5px; color:var(--ink4); border-radius:7px; position:relative; }
+.sub::before { content:""; position:absolute; left:20px; top:0; bottom:0; width:1px; background:var(--edge2); }
+.sub:hover { color:var(--ink); background:rgba(255,255,255,.03); }
+.sub.on { color:#e9e3ff; background:rgba(139,92,246,.12); }
+.sub.on::after { content:""; position:absolute; left:18px; top:10px; width:5px; height:5px; border-radius:50%; background:var(--accent2); }
+
+/* ---------- Mock B: icon rail ---------- */
+.rail { width:64px; flex:none; border-right:1px solid var(--edge); padding:6px 5px; display:flex; flex-direction:column; gap:2px; overflow:auto; }
+.rb { height:54px; border-radius:10px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; color:var(--ink3); font-size:9.5px; position:relative; }
+.rb:hover { background:rgba(255,255,255,.04); color:var(--ink); }
+.rb .ic2 { width:30px; height:26px; border-radius:8px; display:grid; place-items:center; }
+.rb.on { color:#fff; }
+.rb.on .ic2 { background:var(--c); color:#0b0b0d; box-shadow:0 6px 16px -6px var(--c); }
+.rb .dot { position:absolute; top:6px; right:9px; min-width:15px; height:14px; border-radius:7px; background:var(--raise2); font-size:9px; display:grid; place-items:center; color:var(--ink2); padding:0 3px; }
+.rsep { height:1px; background:var(--edge); margin:4px 8px; }
+
+/* ---------- Mock C: home tiles ---------- */
+.crumbs { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--ink3); margin-bottom:10px; }
+.crumbs button:hover { color:var(--ink); }
+.crumbs b { color:var(--ink); font-weight:600; }
+.homesec { font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink4); font-weight:700; margin:14px 2px 7px; }
+.homesec:first-child { margin-top:0; }
+.tiles { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
+.tile { border:1px solid var(--edge); border-radius:12px; overflow:hidden; text-align:left; background:#15161a; transition:transform .12s, border-color .12s; }
+.tile:hover { border-color:var(--edge2); transform:translateY(-1px); }
+.tile .art { height:64px; position:relative; overflow:hidden; }
+.tile .meta { padding:7px 9px 8px; display:flex; align-items:center; gap:7px; }
+.tile .meta .ic { color:var(--c); }
+.tile .meta .lb { flex:1; font-size:12.5px; font-weight:500; }
+.tile .meta .n { font-size:10.5px; color:var(--ink4); }
+.wide { grid-column:span 2; }
+.recent { display:flex; gap:6px; overflow:auto; padding-bottom:2px; scrollbar-width:none; }
+.recent::-webkit-scrollbar { display:none; }
+.recent .r { flex:none; width:92px; height:56px; border-radius:9px; border:1px solid var(--edge); display:grid; place-items:center; font-size:11px; color:var(--ink2); text-align:center; padding:4px; }
+
+/* ---------- content cards (shared) ---------- */
+.cards { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
+.cards.one { grid-template-columns:minmax(0,1fr); }
+.card { border:1px solid var(--edge); border-radius:11px; overflow:hidden; background:#15161a; text-align:left; position:relative; transition:border-color .12s; }
+.card:hover { border-color:#4b4370; }
+.card .art { aspect-ratio:16/9; position:relative; overflow:hidden; display:grid; place-items:center; }
+.card .cap { padding:6px 9px 8px; }
+.card .cap .nm { font-size:12px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.card .cap .sub2 { font-size:10.5px; color:var(--ink4); }
+.badge { position:absolute; top:6px; left:6px; font:700 9.5px "JetBrains Mono", monospace; padding:1px 5px; border-radius:4px; background:#1e66c9; color:#fff; }
+.dur { position:absolute; right:6px; bottom:5px; font:600 10px "JetBrains Mono", monospace; color:#fff; background:rgba(0,0,0,.55); padding:0 4px; border-radius:3px; }
+.star { position:absolute; top:5px; right:5px; width:22px; height:22px; border-radius:6px; display:grid; place-items:center; color:#fff; background:rgba(0,0,0,.4); opacity:0; transition:opacity .12s; }
+.card:hover .star, .star.fav { opacity:1; }
+.star.fav { color:var(--fav); }
+.thumbp { position:absolute; inset:0; background:linear-gradient(160deg,#4a3a2c 0%,#2b2f3a 50%,#1a1d24 100%); }
+.thumbp::after { content:""; position:absolute; left:32%; bottom:0; width:36%; height:72%; border-radius:46% 46% 10% 10%; background:radial-gradient(ellipse at 50% 20%,#b48d6c 0 18%,transparent 19%), linear-gradient(#5c5f6a,#33363f); }
+.reel::after { left:30%; width:40%; }
+.drop { border:1.5px dashed var(--edge2); border-radius:11px; padding:14px; text-align:center; color:var(--ink3); font-size:12px; margin-top:8px; }
+.drop b { color:var(--ink2); display:block; }
+.row { display:flex; align-items:center; gap:9px; padding:7px 8px; border-radius:9px; border:1px solid transparent; }
+.row:hover { background:rgba(255,255,255,.03); border-color:var(--edge); }
+.row .t { font:11px "JetBrains Mono", monospace; color:var(--ink4); width:42px; flex:none; }
+.row .tx { flex:1; min-width:0; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row.on { background:rgba(139,92,246,.12); border-color:rgba(139,92,246,.35); }
+.wav { flex:1; height:26px; background:repeating-linear-gradient(90deg, rgba(34,211,238,.6) 0 2px, transparent 2px 4px); -webkit-mask:linear-gradient(transparent 15%, #000 40%, #000 60%, transparent 85%); mask:linear-gradient(transparent 15%, #000 40%, #000 60%, transparent 85%); border-radius:3px; }
+.play { width:26px; height:26px; border-radius:50%; background:var(--raise2); display:grid; place-items:center; flex:none; }
+.samp { font-weight:800; font-size:15px; color:#fff; text-align:center; padding:0 6px; }
+@keyframes rise { 0%,15% { transform:translateY(60%); opacity:0; } 35%,80% { transform:none; opacity:1; } 100% { opacity:0; } }
+@keyframes pop { 0%,15% { transform:scale(.4); opacity:0; } 35%,80% { transform:none; opacity:1; } 100% { opacity:0; } }
+@keyframes typ { 0%,10% { clip-path:inset(0 100% 0 0); } 50%,85% { clip-path:inset(0 0 0 0); } 100% { clip-path:inset(0 0 0 0); opacity:0; } }
+@keyframes blur { 0%,15% { filter:blur(8px); opacity:0; letter-spacing:.3em; } 40%,80% { filter:none; opacity:1; letter-spacing:0; } 100% { opacity:0; } }
+@keyframes wave2 { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-4px); } }
+.an { display:inline-block; animation:2.4s ease-in-out infinite; }
+.lt { position:absolute; left:8%; bottom:16%; padding:3px 8px; background:var(--accent); color:#fff; font-size:11px; font-weight:700; border-radius:3px; }
+.lt small { display:block; font-weight:500; font-size:9px; opacity:.85; }
+.tr { position:absolute; inset:0; }
+.empty { color:var(--ink4); font-size:12px; padding:30px 10px; text-align:center; }
+.note { border:1px solid var(--edge); background:#111215; border-radius:10px; padding:9px 11px; color:var(--ink3); font-size:11.5px; margin-top:10px; }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Effects Library: পুরো তালিকা নতুন করে সাজানো, তিনটে mock</h1>
+  <p>তিনটে panel-ই Video edit-এর বাঁদিকের Library-র মাপে (প্রায় 470 px)। প্রতিটায় click করে দেখুন: তালিকার প্রতিটা জিনিস খোলে, Titles আর Text effects-এর ভেতরের ভাগও। তালিকা একই আছে: Favourites · Media · Music & sound · Captions · Caption styles · Titles · Texts · Text effects · Transitions · Looks। শুধু চেহারা আর সাজানো বদলেছে।</p>
+</div>
+<div class="grid">
+  <div class="col">
+    <h2><b>A</b> গোছানো tree</h2>
+    <p class="why">এখনকার মতোই বাঁদিকে tree, কিন্তু প্রতিটা ভাগের নিজের রং, ছোট icon-বাক্স, ভাগের মাথায় পাতলা দাগ। বাছা জিনিস বেগুনি আভায় জ্বলে। Titles আর Text effects-এর ভেতরের ভাগ একটা দাগ ধরে ঝোলে।</p>
+    <div class="lib" id="libA"></div>
+  </div>
+  <div class="col">
+    <h2><b>B</b> icon-এর সরু রেল</h2>
+    <p class="why">বাঁদিকে 64 px-এর রেল, প্রতিটা জিনিস icon আর নিচে ছোট নাম। ডানদিকের জায়গা অনেক বেড়ে যায়, কার্ড বড় দেখায়। Titles আর Text effects-এর ভাগ উপরে chip হয়ে আসে।</p>
+    <div class="lib" id="libB"></div>
+  </div>
+  <div class="col">
+    <h2><b>C</b> টাইলের হোম পাতা</h2>
+    <p class="why">Library খুললে প্রথমে হোম: সাম্প্রতিক ব্যবহার করা জিনিস, তারপর প্রতিটা ভাগ একটা ছবিওয়ালা টাইল। টাইলে click করলে ভেতরে ঢোকে, উপরে "Library › Titles" লেখা থাকে, তাতে click করলে ফেরে।</p>
+    <div class="lib" id="libC"></div>
+  </div>
+</div>
+
+<script>
+const P = {
+  star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  music:'<path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  subs:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4M7 11h10"/>',
+  palette:'<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.3" fill="currentColor"/><circle cx="12" cy="7.5" r="1.3" fill="currentColor"/><circle cx="16" cy="10" r="1.3" fill="currentColor"/><path d="M12 21c-1.5 0-2-1.5-1-2.5s0-2.5 1.5-2.5H15"/>',
+  layout:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/>',
+  type:'<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
+  orbit:'<circle cx="12" cy="12" r="3"/><path d="M4.5 9a8 8 0 0 1 13-3.8M19.5 15a8 8 0 0 1-13 3.8"/><circle cx="19" cy="6" r="1.4" fill="currentColor"/><circle cx="5" cy="18" r="1.4" fill="currentColor"/>',
+  blend:'<circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/>',
+  contrast:'<circle cx="12" cy="12" r="9"/><path d="M12 3v18" /><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
+  search:'<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  chev:'<path d="M9 6l6 6-6 6"/>',
+  fold:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 10l-2 2 2 2"/>',
+  upload:'<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 17v3h16v-3"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  play:'<path d="M8 5l11 7-11 7z" fill="currentColor"/>',
+  grid:'<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  list:'<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/>',
+  home:'<path d="M4 11l8-7 8 7v9H4z"/>',
+};
+const ic = (n, s = 15) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[n]}</svg>`;
+
+const KINDS = {
+  fav:{ label:'Favourites', icon:'star', c:'var(--fav)', n:3, group:null },
+  media:{ label:'Media', icon:'folder', c:'var(--media)', n:1, group:'Media' },
+  audio:{ label:'Music & sound', icon:'music', c:'var(--audio)', n:2, group:'Media' },
+  captions:{ label:'Captions', icon:'subs', c:'var(--cap)', n:32, group:'Captions' },
+  style:{ label:'Caption styles', icon:'palette', c:'var(--cap)', n:24, group:'Captions' },
+  titles:{ label:'Titles', icon:'layout', c:'var(--text)', n:42, group:'Text', subs:['Titles','Names','Lower thirds','Social','Info','Quotes','News','Behind person'] },
+  text:{ label:'Texts', icon:'type', c:'var(--text)', n:2, group:'Text' },
+  motion:{ label:'Text effects', icon:'orbit', c:'var(--text)', n:156, group:'Text', subs:['Recent','Cinematic','Social','Elegant','Basic','Letters','Continuous'] },
+  transitions:{ label:'Transitions', icon:'blend', c:'var(--video)', n:6, group:'Video' },
+  filters:{ label:'Looks', icon:'contrast', c:'var(--video)', n:18, group:'Video' },
+};
+const GROUPS = [[null,['fav']],['Media',['media','audio']],['Captions',['captions','style']],['Text',['titles','text','motion']],['Video',['transitions','filters']]];
+const GC = { Media:'var(--media)', Captions:'var(--cap)', Text:'var(--text)', Video:'var(--video)' };
+
+const CAPS = ['क्यों करते हो वो जो तुम्हें पसंद नहीं?','ज़्यादातर लोग अपना काम मजबूरी में करते हैं।','तो फिर रास्ता क्या है, सद्गुरु?','जो भी करो, पूरी तरह से करो।','तब काम बोझ नहीं लगता।','और अगर काम सच में बुरा हो?','तो उसे बदलो, शिकायत मत करो।'];
+const STYLES = [
+  ['Clean white','#fff','none','0 2px 4px #000'], ['Yellow pop','#ffd84a','none','0 2px 0 #000'], ['Boxed black','#fff','rgba(0,0,0,.75)','none'],
+  ['Violet box','#fff','#7c3aed','none'], ['Outline','#fff','none','-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000'], ['Warm subtitle','#ffe8c2','rgba(40,20,0,.6)','none'],
+];
+const TITLES = {
+  Titles:[['Big title','Why Do What You Hate?'],['Chapter','Part 1 · Work']], Names:[['Name tag','Sadhguru'],['Two lines','Sadhguru · Mystic']],
+  'Lower thirds':[['Bar','Sadhguru'],['Line','Isha Foundation']], Social:[['Subscribe','Subscribe'],['Handle','@sadhguru']],
+  Info:[['Location','Coimbatore'],['Date','9 Dec 2026']], Quotes:[['Quote','“Do it totally.”'],['Pull quote','Work is not a burden']],
+  News:[['Breaking','Breaking'],['Ticker','Live · Q&A']], 'Behind person':[['Big word','WORK'],['Two words','DO IT']],
+};
+const MOTIONS = { Recent:['rise','pop'], Cinematic:['blur','rise'], Social:['pop','typ'], Elegant:['blur','typ'], Basic:['rise','pop'], Letters:['typ','blur'], Continuous:['wave','pop'] };
+const MNAMES = { rise:'Rise up', pop:'Pop in', typ:'Typewriter', blur:'Blur reveal', wave:'Float' };
+const TRANS = [['Cross dissolve','linear-gradient(90deg,#3a4a66,#6b4a3a)'],['Dip to black','linear-gradient(90deg,#3a4a66,#000 50%,#6b4a3a)'],['Dip to white','linear-gradient(90deg,#3a4a66,#fff 50%,#6b4a3a)'],['Slide left','linear-gradient(90deg,#3a4a66 50%,#6b4a3a 50%)'],['Wipe','linear-gradient(135deg,#3a4a66 50%,#6b4a3a 50%)'],['Zoom','radial-gradient(circle,#6b4a3a 30%,#3a4a66 31%)']];
+const LOOKS = [['Natural','none'],['Warm','sepia(.35) saturate(1.3)'],['Cool','hue-rotate(20deg) saturate(.9) brightness(1.05)'],['Film','contrast(1.15) saturate(.8)'],['Mono','grayscale(1)'],['Vivid','saturate(1.7)']];
+
+/* --------- content for a kind (shared by A, B and C) --------- */
+const favs = new Set(['Rise up','Big title','Warm']);
+const starBtn = (name) => `<span class="star ${favs.has(name) ? 'fav' : ''}" title="${favs.has(name) ? 'In Favourites' : 'Add to Favourites'}">${ic('star', 12)}</span>`;
+function content(kind, sub, wide) {
+  const cols = wide ? '' : '';
+  if (kind === 'media') return `
+    <div class="chead"><span class="k">In the bin</span><span class="pill">1</span><span class="sp"></span><button class="btn pri">${ic('upload', 13)} Import</button></div>
+    <div class="cards one"><div class="card"><div class="art" style="aspect-ratio:auto;height:${wide ? 170 : 150}px;background:#000"><div class="thumbp reel" style="left:30%;right:30%"></div><span class="badge">V1</span><span class="dur">0:54</span></div>
+      <div class="cap"><div class="nm">Why Do What You Hate? ｜ Sadhguru.mp4</div><div class="sub2">360 × 640 · the dub's video · on V1</div></div></div></div>
+    <div class="drop"><b>Drop videos, pictures or sound here</b>then drag them onto the timeline</div>`;
+  if (kind === 'audio') return `
+    <div class="chead"><span class="k">Music & sound</span><span class="pill">2</span><span class="sp"></span><button class="btn">${ic('upload', 13)} Import</button></div>
+    ${[['Calm flute bed.mp3','2:14'],['Soft whoosh.wav','0:01']].map(([n, d]) => `<div class="row"><span class="play">${ic('play', 11)}</span><div style="flex:1;min-width:0"><div class="tx" style="font-size:12.5px">${n}</div><div class="wav" style="margin-top:4px;height:16px"></div></div><span class="mono" style="font-size:10.5px;color:var(--ink4)">${d}</span></div>`).join('')}
+    <div class="drop"><b>Drop music or a sound</b>it goes on an audio lane</div>`;
+  if (kind === 'captions') return `
+    <div class="chead"><span class="k">Captions</span><span class="pill">32</span><span class="sp"></span><button class="btn">${ic('plus', 13)} Add at playhead</button></div>
+    ${CAPS.map((c, i) => `<div class="row ${i === 3 ? 'on' : ''}"><span class="t">00:${String(i * 4).padStart(2, '0')}.${i % 2 ? 5 : 0}</span><span class="tx">${c}</span></div>`).join('')}`;
+  if (kind === 'style') return `
+    <div class="chead"><span class="k">Caption styles</span><span class="pill">24</span><span class="sp"></span></div>
+    <div class="chips"><span class="chip on">All</span><span class="chip">Clean</span><span class="chip">Bold</span><span class="chip">Boxed</span><span class="chip">Karaoke</span></div>
+    <div class="cards">${STYLES.map(([n, col, bg, sh], i) => `<button class="card" ${i === 0 ? 'style="border-color:rgba(139,92,246,.6)"' : ''}><div class="art"><div class="thumbp"></div><span style="position:relative;margin-top:44%;font-weight:800;font-size:12px;color:${col};background:${bg};padding:${bg === 'none' ? 0 : '2px 6px'};border-radius:3px;text-shadow:${sh}">पूरी तरह से करो</span>${starBtn(n)}</div><div class="cap"><div class="nm">${n}</div></div></button>`).join('')}</div>`;
+  if (kind === 'titles') {
+    const groups = sub ? [sub] : Object.keys(TITLES);
+    return `<div class="chead"><span class="k">Titles${sub ? ' · ' + sub : ''}</span><span class="pill">${sub ? TITLES[sub].length : 42}</span><span class="sp"></span></div>
+      ${groups.map((g) => `${sub ? '' : `<div class="homesec">${g}</div>`}<div class="cards">${TITLES[g].map(([n, t], i) => `<button class="card"><div class="art"><div class="thumbp"></div>${g === 'Behind person' ? `<span style="position:absolute;top:14%;font-weight:900;font-size:24px;color:rgba(255,255,255,.85);letter-spacing:.06em">${t}</span>` : g === 'Lower thirds' || g === 'Names' ? `<span class="lt">${t}<small>${g}</small></span>` : `<span class="samp" style="position:relative">${t}</span>`}${starBtn(n)}</div><div class="cap"><div class="nm">${n}</div></div></button>`).join('')}</div>`).join('')}`;
+  }
+  if (kind === 'text') return `
+    <div class="chead"><span class="k">Texts</span><span class="pill">2</span><span class="sp"></span><button class="btn pri">${ic('plus', 13)} New text</button></div>
+    ${[['DO IT TOTALLY','00:11.2 – 00:14.0','Pop in'],['Isha Foundation','00:00.5 – 00:04.0','Rise up']].map(([t, w, m], i) => `<div class="row ${i === 0 ? 'on' : ''}"><span class="ic" style="width:26px;height:26px;border-radius:7px;background:rgba(232,121,249,.15);color:var(--text);display:grid;place-items:center">${ic('type', 13)}</span><div style="flex:1;min-width:0"><div class="tx">${t}</div><div style="font-size:10.5px;color:var(--ink4)" class="mono">${w} · ${m}</div></div></div>`).join('')}
+    <div class="note">A text is your own words over the picture. Titles has ready ones; Text effects moves them.</div>`;
+  if (kind === 'motion') {
+    const g = sub || 'Cinematic';
+    const list = [...(MOTIONS[g] || []), ...(MOTIONS[g] || []).reverse()];
+    return `<div class="chead"><span class="k">Text effects · ${g}</span><span class="pill">${sub ? 24 : 156}</span><span class="sp"></span></div>
+      <div class="chips"><span class="chip on">Captions</span><span class="chip">This caption</span><span class="chip">Text</span></div>
+      <div class="cards">${list.map((m, i) => {
+        const anim = m === 'wave' ? 'wave2 1.6s ease-in-out infinite' : `${m} 2.4s ease-in-out ${i * 0.25}s infinite`;
+        return `<button class="card"><div class="art" style="background:#0f1013"><span class="samp an" style="animation:${anim}">पूरी तरह</span>${starBtn(MNAMES[m])}</div><div class="cap"><div class="nm">${MNAMES[m]}</div><div class="sub2">In · ${g}</div></div></button>`;
+      }).join('')}</div>`;
+  }
+  if (kind === 'transitions') return `
+    <div class="chead"><span class="k">Transitions</span><span class="pill">6</span><span class="sp"></span></div>
+    <div class="cards">${TRANS.map(([n, bg]) => `<button class="card"><div class="art"><div class="tr" style="background:${bg}"></div>${starBtn(n)}</div><div class="cap"><div class="nm">${n}</div><div class="sub2">on a cut · Ctrl T</div></div></button>`).join('')}</div>`;
+  if (kind === 'filters') return `
+    <div class="chead"><span class="k">Looks</span><span class="pill">18</span><span class="sp"></span></div>
+    <div class="cards">${LOOKS.map(([n, f]) => `<button class="card"><div class="art"><div class="thumbp" style="filter:${f}"></div>${starBtn(n)}</div><div class="cap"><div class="nm">${n}</div></div></button>`).join('')}</div>`;
+  if (kind === 'fav') return `
+    <div class="chead"><span class="k">Favourites</span><span class="pill">3</span><span class="sp"></span></div>
+    <div class="cards">
+      <button class="card"><div class="art" style="background:#0f1013"><span class="samp an" style="animation:rise 2.4s ease-in-out infinite">पूरी तरह</span>${starBtn('Rise up')}</div><div class="cap"><div class="nm">Rise up</div><div class="sub2">Text effect</div></div></button>
+      <button class="card"><div class="art"><div class="thumbp"></div><span class="samp" style="position:relative">Why Do What You Hate?</span>${starBtn('Big title')}</div><div class="cap"><div class="nm">Big title</div><div class="sub2">Title</div></div></button>
+      <button class="card"><div class="art"><div class="thumbp" style="filter:sepia(.35) saturate(1.3)"></div>${starBtn('Warm')}</div><div class="cap"><div class="nm">Warm</div><div class="sub2">Look</div></div></button>
+    </div>
+    <div class="homesec">Recently used</div>
+    <div class="recent">${['Pop in','Clean white','Cross dissolve','Name tag'].map((n) => `<div class="r">${n}</div>`).join('')}</div>`;
+  return '<div class="empty">Nothing here yet</div>';
+}
+
+const head = (extra = '') => `<div class="lhead"><span style="color:var(--accent2)">${ic('grid', 16)}</span><span class="t">Effects Library</span><span class="sp"></span>${extra}<button class="ib" title="Fold the Library">${ic('fold', 15)}</button></div>
+  <div class="search">${ic('search', 14)}<span>Search titles, effects, looks, files</span><kbd>Ctrl F</kbd></div>`;
+
+/* --------- Mock A --------- */
+const A = { kind:'media', sub:null, open:{ titles:true, motion:false } };
+function renderA() {
+  const tree = GROUPS.map(([g, ids]) => `${g ? `<div class="grp"><i style="background:${GC[g]}"></i>${g}</div>` : ''}${ids.map((id) => {
+    const k = KINDS[id];
+    const on = A.kind === id && !A.sub;
+    const parent = !!k.subs;
+    return `<button class="it ${on ? 'on' : ''}" data-a="${id}"><span class="car">${parent ? `<span style="display:inline-block;transform:rotate(${A.open[id] ? 90 : 0}deg);transition:transform .15s" data-fold="${id}">${ic('chev', 12)}</span>` : ''}</span><span class="ic" style="color:${k.c};${on ? `background:color-mix(in srgb, ${k.c} 20%, transparent)` : ''}">${ic(k.icon, 13)}</span><span class="lb">${k.label}</span><span class="n">${k.n}</span></button>
+      ${parent && A.open[id] ? k.subs.map((s) => `<button class="sub ${A.kind === id && A.sub === s ? 'on' : ''}" data-a="${id}" data-s="${s}">${s}</button>`).join('') : ''}`;
+  }).join('')}`).join('');
+  document.getElementById('libA').innerHTML = `${head()}<div class="body" style="margin-top:10px;border-top:1px solid var(--edge)"><nav class="tree">${tree}</nav><div class="content">${content(A.kind, A.sub)}</div></div>`;
+}
+document.getElementById('libA').addEventListener('click', (e) => {
+  const f = e.target.closest('[data-fold]');
+  if (f) { A.open[f.dataset.fold] = !A.open[f.dataset.fold]; renderA(); return; }
+  const b = e.target.closest('[data-a]');
+  if (b) { A.kind = b.dataset.a; A.sub = b.dataset.s || null; if (KINDS[A.kind].subs && !b.dataset.s) A.open[A.kind] = true; renderA(); }
+});
+
+/* --------- Mock B --------- */
+const B = { kind:'titles', sub:null };
+const SHORT = { fav:'Favs', media:'Media', audio:'Sound', captions:'Captions', style:'Styles', titles:'Titles', text:'Texts', motion:'Effects', transitions:'Transit.', filters:'Looks' };
+function renderB() {
+  const rail = GROUPS.map(([g, ids], gi) => `${gi ? '<div class="rsep"></div>' : ''}${ids.map((id) => {
+    const k = KINDS[id];
+    return `<button class="rb ${B.kind === id ? 'on' : ''}" style="--c:${k.c}" data-b="${id}" title="${k.label}"><span class="ic2" style="${B.kind === id ? '' : `color:${k.c}`}">${ic(k.icon, 16)}</span>${SHORT[id]}${id === 'fav' ? `<span class="dot">${k.n}</span>` : ''}</button>`;
+  }).join('')}`).join('');
+  const k = KINDS[B.kind];
+  const chips = k.subs ? `<div class="chips"><span class="chip ${!B.sub ? 'on' : ''}" data-b="${B.kind}" data-s="">All</span>${k.subs.map((s) => `<span class="chip ${B.sub === s ? 'on' : ''}" data-b="${B.kind}" data-s="${s}">${s}</span>`).join('')}</div>` : '';
+  document.getElementById('libB').innerHTML = `${head(`<button class="ib" title="Cards">${ic('grid', 14)}</button><button class="ib" title="List">${ic('list', 14)}</button>`)}<div class="body" style="margin-top:10px;border-top:1px solid var(--edge)"><nav class="rail">${rail}</nav><div class="content">${chips}${content(B.kind, B.sub, true)}</div></div>`;
+}
+document.getElementById('libB').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-b]');
+  if (b) { B.kind = b.dataset.b; B.sub = b.dataset.s || null; renderB(); }
+});
+
+/* --------- Mock C --------- */
+const C = { kind:null, sub:null };
+const ART = {
+  media:`<div class="thumbp reel" style="left:0;right:0"></div><span class="dur">1 file</span>`,
+  audio:`<div style="position:absolute;inset:14px 10px" class="wav"></div>`,
+  captions:`<div class="thumbp"></div><span style="position:absolute;bottom:8px;left:0;right:0;text-align:center;font-weight:800;font-size:11px;color:#fff;text-shadow:0 2px 3px #000">जो भी करो</span>`,
+  style:`<div style="position:absolute;inset:0;display:flex;gap:4px;align-items:center;justify-content:center;background:#0f1013"><span style="font-weight:800;color:#fff;font-size:11px">Aa</span><span style="font-weight:800;color:#ffd84a;font-size:11px">Aa</span><span style="font-weight:800;color:#fff;background:#7c3aed;padding:0 4px;border-radius:3px;font-size:11px">Aa</span><span style="font-weight:800;color:#fff;background:#000;padding:0 4px;border-radius:3px;font-size:11px">Aa</span></div>`,
+  titles:`<div class="thumbp"></div><span class="lt" style="bottom:10px">Sadhguru<small>Lower third</small></span>`,
+  text:`<div style="position:absolute;inset:0;background:#0f1013;display:grid;place-items:center;font-weight:900;font-size:18px;color:#fff">DO IT</div>`,
+  motion:`<div style="position:absolute;inset:0;background:#0f1013;display:grid;place-items:center"><span class="samp an" style="animation:pop 2.4s ease-in-out infinite;font-size:14px">पूरी तरह</span></div>`,
+  transitions:`<div class="tr" style="background:linear-gradient(90deg,#3a4a66,#000 50%,#6b4a3a)"></div>`,
+  filters:`<div style="position:absolute;inset:0;display:flex">${['none','sepia(.4)','grayscale(1)','saturate(1.8)'].map((f) => `<div style="flex:1;position:relative;overflow:hidden"><div class="thumbp" style="filter:${f}"></div></div>`).join('')}</div>`,
+};
+function renderC() {
+  let inner;
+  if (!C.kind) {
+    inner = `<div class="homesec">Recently used</div><div class="recent">${['Pop in','Clean white','Cross dissolve','Name tag','Warm'].map((n) => `<div class="r">${n}</div>`).join('')}</div>
+      ${GROUPS.slice(1).map(([g, ids]) => `<div class="homesec" style="color:${GC[g]}">${g}</div><div class="tiles">${ids.map((id, i) => {
+        const k = KINDS[id];
+        return `<button class="tile ${ids.length === 3 && i === 0 ? 'wide' : ''}" style="--c:${k.c}" data-c="${id}"><div class="art">${ART[id]}</div><div class="meta"><span class="ic">${ic(k.icon, 14)}</span><span class="lb">${k.label}</span><span class="n">${k.n}</span></div></button>`;
+      }).join('')}</div>`).join('')}
+      <button class="tile" style="--c:var(--fav);width:100%;margin-top:12px" data-c="fav"><div class="meta"><span class="ic">${ic('star', 14)}</span><span class="lb">Favourites</span><span class="n">3</span></div></button>`;
+  } else {
+    const k = KINDS[C.kind];
+    const chips = k.subs ? `<div class="chips"><span class="chip ${!C.sub ? 'on' : ''}" data-c="${C.kind}" data-s="">All</span>${k.subs.map((s) => `<span class="chip ${C.sub === s ? 'on' : ''}" data-c="${C.kind}" data-s="${s}">${s}</span>`).join('')}</div>` : '';
+    inner = `<div class="crumbs"><button data-home>${ic('home', 13)}</button><button data-home>Library</button>›<b>${k.label}</b>${C.sub ? `›<b>${C.sub}</b>` : ''}</div>${chips}${content(C.kind, C.sub, true)}`;
+  }
+  document.getElementById('libC').innerHTML = `${head()}<div class="body" style="margin-top:10px;border-top:1px solid var(--edge)"><div class="content">${inner}</div></div>`;
+}
+document.getElementById('libC').addEventListener('click', (e) => {
+  if (e.target.closest('[data-home]')) { C.kind = null; C.sub = null; renderC(); return; }
+  const b = e.target.closest('[data-c]');
+  if (b) { C.kind = b.dataset.c; C.sub = b.dataset.s || null; renderC(); }
+});
+
+renderA(); renderB(); renderC();
+</script>
+</body>
+</html>

@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { GripHorizontal, X } from 'lucide-react';
 import { usePageScrollLock } from './usePageScrollLock';
 
@@ -154,8 +155,8 @@ export const FloatingWindow: React.FC<{
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // A modal dialog over the page takes its own Esc.
-      if (e.key !== 'Escape' || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      // A modal dialog over the page takes its own Esc; Video edit, under this window, does not.
+      if (e.key !== 'Escape' || document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-label="Video edit"])')) return;
       e.preventDefault();
       if (asking) setAsking(false);
       else requestClose();
@@ -242,7 +243,8 @@ export const FloatingWindow: React.FC<{
     save({ x: MARGIN, y: MARGIN }, full);
   };
 
-  return (
+  // Drawn on the page's body, so it stands over Video edit (itself on the body) and not only over the app's own page.
+  return createPortal(
     <div
       ref={ref}
       role="dialog"
@@ -303,6 +305,7 @@ export const FloatingWindow: React.FC<{
           <span aria-hidden="true" className="pointer-events-none absolute right-1.5 bottom-1.5 w-2.5 h-2.5 border-r-2 border-b-2 border-slate-600 rounded-br-[3px]" />
         </>
       )}
-    </div>
+    </div>,
+    document.body
   );
 };

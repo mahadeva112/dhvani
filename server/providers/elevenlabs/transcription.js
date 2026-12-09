@@ -45,6 +45,16 @@ const guessMime = (filename, fallback) =>
 /** Scribe tells apart at most this many speakers. */
 export const MAX_SPEAKERS = 32;
 
+/**
+ * How readily Scribe splits voices into speakers when it counts them itself:
+ * lower finds more speakers. Scribe picks about 0.22 when none is sent.
+ */
+export const CLOSER_DIARIZATION_THRESHOLD = 0.12;
+export const isDiarizationThreshold = (value) => {
+  const n = Number(value);
+  return value !== undefined && value !== null && value !== '' && Number.isFinite(n) && n >= 0.1 && n <= 0.4;
+};
+
 export const transcribeFile = async (
   file,
   {
@@ -52,6 +62,7 @@ export const transcribeFile = async (
     modelId,
     diarize = false,
     numSpeakers,
+    diarizationThreshold,
     tagAudioEvents = false,
     cueOptions = {},
     apiKey,
@@ -96,6 +107,9 @@ export const transcribeFile = async (
     const speakers = Number(numSpeakers);
     if (diarize && Number.isInteger(speakers) && speakers >= 1 && speakers <= MAX_SPEAKERS) {
       form.append('num_speakers', String(speakers));
+    } else if (diarize && isDiarizationThreshold(diarizationThreshold)) {
+      // Lower than Scribe's own (about 0.22): voices that sound alike are more likely told apart.
+      form.append('diarization_threshold', String(Number(diarizationThreshold)));
     }
     form.append('tag_audio_events', String(Boolean(tagAudioEvents)));
 
@@ -137,9 +151,14 @@ export const transcribeFile = async (
     const detectedIso = data.language_code || isoCode;
     const duration = (await probeDuration(uploadPath)) ?? cues.at(-1)?.endTime ?? 0;
 
+    const speakerCount = new Set(cues.map((cue) => cue.speaker)).size;
     logger.success(
       `Transcribed "${file.originalname}" — ${words.length} words, ${cues.length} cues, ` +
-        `language ${detectedIso || 'unknown'}`
+        `language ${detectedIso || 'unknown'}` +
+        (diarize
+          ? `, ${speakerCount} speaker${speakerCount === 1 ? '' : 's'} found` +
+            (isDiarizationThreshold(diarizationThreshold) && !numSpeakers ? ` (listening closer, ${diarizationThreshold})` : '')
+          : '')
     );
 
     return {

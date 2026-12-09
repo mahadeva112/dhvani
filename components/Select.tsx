@@ -11,7 +11,7 @@ export interface SelectOption {
   description?: string;
   /** A dot in this colour before the label, e.g. a speaker's colour. */
   color?: string;
-  /** What a `chip` button shows in place of the label, e.g. "S1" for Speaker 1. */
+  /** What a `chip` button shows in place of the label, e.g. "S1" for Speaker 1; also the label on a small screen (narrower than xl). */
   short?: string;
   disabled?: boolean;
   /** A heading the option is listed under (in the order the headings first come), while nothing is typed. */
@@ -345,9 +345,19 @@ export const Select: React.FC<SelectProps> = ({
                         {dot(o)}
                         <span className="flex-1 min-w-0">
                           <span className="block truncate">
-                            <Highlight text={o.label} query={query.trim()} />
+                            {o.short && o.short !== o.label ? (
+                              // A speaker's "S2" on a small screen, "Speaker 2" on a big one.
+                              <>
+                                <span className="xl:hidden">{o.short}</span>
+                                <span className="hidden xl:inline">
+                                  <Highlight text={o.label} query={query.trim()} />
+                                </span>
+                              </>
+                            ) : (
+                              <Highlight text={o.label} query={query.trim()} />
+                            )}
                             {o.hint && (
-                              <span className="ml-1.5 text-slate-500">
+                              <span className={`ml-1.5 text-slate-500 ${o.short && o.short !== o.label ? 'hidden xl:inline' : ''}`}>
                                 <Highlight text={o.hint} query={query.trim()} />
                               </span>
                             )}
@@ -425,8 +435,19 @@ export const Select: React.FC<SelectProps> = ({
           <>
             {dot(current)}
             <span className={`flex-1 min-w-0 truncate ${current ? 'text-slate-100 font-medium' : 'text-slate-500'}`}>
-              {current ? current.label : placeholder}
-              {current?.hint && <span className="ml-1.5 font-normal text-slate-500">{current.hint}</span>}
+              {current?.short && current.short !== current.label ? (
+                <>
+                  <span className="xl:hidden">{current.short}</span>
+                  <span className="hidden xl:inline">{current.label}</span>
+                </>
+              ) : current ? (
+                current.label
+              ) : (
+                placeholder
+              )}
+              {current?.hint && (
+                <span className={`ml-1.5 font-normal text-slate-500 ${current.short && current.short !== current.label ? 'hidden xl:inline' : ''}`}>{current.hint}</span>
+              )}
             </span>
             <ChevronDown
               className={`shrink-0 ${size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4'} transition-transform ${open ? 'rotate-180 text-indigo-300' : 'text-slate-500'}`}

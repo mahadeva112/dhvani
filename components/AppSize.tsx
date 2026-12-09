@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ALargeSmall } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton } from './ToolWindow';
+import { APP_SPACINGS, appSpacingLabel, loadAppSpacing, onAppSpacing, setAppSpacing, type AppSpacing } from '../services/appSpacing';
 
 /**
  * App size: the whole window zoomed, as a screen's scaling would do it, so
@@ -43,13 +44,22 @@ export const useAppSize = () => {
   return factor;
 };
 
-/** What Tools and settings shows under App size. */
-export const appSizeSummary = (factor: number | null) => (factor === null ? (desktopView() ? null : 'Ctrl − / Ctrl + in the browser') : percent(factor));
+/** The gaps the app uses now, kept up to date wherever they are picked. */
+export const useAppSpacing = () => {
+  const [spacing, setSpacing] = useState<AppSpacing>(loadAppSpacing);
+  useEffect(() => onAppSpacing(setSpacing), []);
+  return spacing;
+};
+
+/** What Tools and settings shows under App size: the zoom, then the gaps. */
+export const appSizeSummary = (factor: number | null, spacing: AppSpacing = loadAppSpacing()) =>
+  [factor === null ? (desktopView() ? null : 'Ctrl − / Ctrl +') : percent(factor), appSpacingLabel(spacing)].filter(Boolean).join(' · ');
 
 /** The App size window, opened from Tools and settings. */
 export const AppSizeWindow: React.FC = () => {
   const [open, setOpen] = useState(false);
   const factor = useAppSize();
+  const spacing = useAppSpacing();
   const view = desktopView();
   useEffect(() => {
     const onOpen = () => setOpen(true);
@@ -63,7 +73,7 @@ export const AppSizeWindow: React.FC = () => {
     <ToolWindow
       onClose={close}
       title="App size"
-      subtitle="Everything on screen, smaller or bigger together"
+      subtitle="Everything on screen, smaller or bigger together, and how much room the gaps take"
       icon={ALargeSmall}
       tone="slate"
       widthClassName="max-w-[30rem]"
@@ -73,6 +83,33 @@ export const AppSizeWindow: React.FC = () => {
         </button>
       }
     >
+      <div className="grid gap-2 mb-5">
+        <div className="text-[12px] font-semibold text-slate-300">Spacing</div>
+        <div role="radiogroup" aria-label="Spacing" className="grid grid-cols-3 rounded-xl border border-slate-700 overflow-hidden">
+          {APP_SPACINGS.map((s) => {
+            const on = spacing === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                title={s.hint}
+                onClick={() => setAppSpacing(s.id)}
+                className={`h-10 border-r border-slate-700 last:border-r-0 text-[13px] transition-colors cursor-default ${
+                  on ? 'bg-indigo-500/20 text-indigo-100' : 'text-slate-300 hover:bg-slate-800 hover:text-slate-100'
+                }`}
+              >
+                {s.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[12.5px] leading-relaxed text-slate-400">
+          Words stay the same size; only the gaps between things change. Compact fits more lines and bigger panels on one screen.
+        </p>
+      </div>
+      <div className="text-[12px] font-semibold text-slate-300 mb-2">Zoom</div>
       {view ? (
         <div className="grid gap-3">
           <div role="radiogroup" aria-label="App size" className="grid grid-cols-6 rounded-xl border border-slate-700 overflow-hidden">

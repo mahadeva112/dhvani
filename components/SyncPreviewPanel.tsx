@@ -737,13 +737,15 @@ export const WordingButtons: React.FC<{
   compact?: boolean;
   /** Icons only, named on hover; the marked one has a blue frame. */
   icons?: boolean;
+  /** With `icons`: the smallest buttons, to sit beside a line's time without moving its words (Turbo's Script). */
+  tiny?: boolean;
   className?: string;
-}> = ({ unit, onSuggest, compact = false, icons = false, className = '' }) => {
+}> = ({ unit, onSuggest, compact = false, icons = false, tiny = false, className = '' }) => {
   const natural = directionFor(unit);
   // As icons, a line that fits marks none: Same length is no fix, so it doesn't get the blue frame.
   const marked = deepCut(unit) || (icons && natural === 'same') ? null : natural;
   return (
-    <div role="group" aria-label="Ask for wordings of this line" className={`flex flex-wrap items-center ${icons ? 'gap-1' : 'gap-1.5'} ${className}`}>
+    <div role="group" aria-label="Ask for wordings of this line" className={`flex flex-wrap items-center ${icons && tiny ? 'gap-0.5' : icons ? 'gap-1' : 'gap-1.5'} ${className}`}>
       {WORDING_CHOICES.map(({ direction, label, title, Icon }) => {
         const isMarked = direction === marked;
         const iconOnly = icons;
@@ -754,13 +756,13 @@ export const WordingButtons: React.FC<{
             onClick={() => onSuggest(direction)}
             title={title}
             aria-label={iconOnly ? label : undefined}
-            className={`${iconOnly ? 'h-6 w-7 justify-center' : compact || icons ? 'h-6 px-2' : 'h-7 px-2.5'} inline-flex items-center gap-1 rounded-md border text-[11.5px] cursor-default transition-colors ${
+            className={`${iconOnly && tiny ? 'h-5 w-5 justify-center rounded' : iconOnly ? 'h-6 w-7 justify-center' : compact || icons ? 'h-6 px-2' : 'h-7 px-2.5'} inline-flex items-center gap-1 rounded-md border text-[11.5px] cursor-default transition-colors ${
               isMarked
                 ? 'border-indigo-500/60 bg-indigo-500/10 text-indigo-200 hover:bg-indigo-500/20'
                 : 'border-edge text-slate-300 hover:bg-slate-800'
             }`}
           >
-            {icons && <Icon className="w-3.5 h-3.5 shrink-0" />}
+            {icons && <Icon className={`${tiny ? 'w-3 h-3' : 'w-3.5 h-3.5'} shrink-0`} />}
             {!iconOnly && label}
           </button>
         );

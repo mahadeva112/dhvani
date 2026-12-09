@@ -58,6 +58,7 @@ pipelineRouter.post(
       translate = 'true',
       diarize = 'false',
       numSpeakers = '',
+      diarizationThreshold = '',
     } = req.body || {};
 
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
@@ -85,6 +86,7 @@ pipelineRouter.post(
         translate: translate !== 'false',
         diarize: diarize === 'true',
         numSpeakers: Number(numSpeakers) || undefined,
+        diarizationThreshold: Number(diarizationThreshold) || undefined,
         cueOptions: parseJsonField(req.body?.cueOptions, {}),
         ...keys(req),
         onProgress: (event) => send({ type: 'progress', ...event }),

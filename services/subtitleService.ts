@@ -85,6 +85,8 @@ export interface TranscribeAndTranslateOptions extends RequestOptions {
   /** Ask ElevenLabs to tell speakers apart, and optionally how many there are. */
   diarize?: boolean;
   numSpeakers?: number;
+  /** When ElevenLabs counts the speakers: lower tells alike voices apart more readily (Scribe's own is about 0.22). */
+  diarizationThreshold?: number;
   onProgress?: (progress: PipelineProgress) => void;
 }
 
@@ -103,6 +105,7 @@ export const transcribeAndTranslate = async (
     translate = true,
     diarize = false,
     numSpeakers,
+    diarizationThreshold,
     onProgress,
     keys,
     signal,
@@ -116,6 +119,7 @@ export const transcribeAndTranslate = async (
   formData.append('translate', String(translate));
   formData.append('diarize', String(diarize));
   if (diarize && numSpeakers) formData.append('numSpeakers', String(numSpeakers));
+  else if (diarize && diarizationThreshold) formData.append('diarizationThreshold', String(diarizationThreshold));
 
   return apiStream<PipelineResult>('/pipeline/subtitles', formData, {
     keys,

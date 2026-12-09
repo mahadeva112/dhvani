@@ -328,9 +328,6 @@ export const SyncStatusBar: React.FC<{
   ]
     .filter(Boolean)
     .join(' ');
-  // Lines to look at, each counted once, by what is wrong with it.
-  const offTiming = report.units.filter((u) => !u.silent && !u.exceeded && !u.short && !u.inSync);
-  const toCheck = report.units.filter((u) => u.silent || u.exceeded || u.short || !u.inSync).length;
   /** Moves the player to the next line of a kind, round and round. */
   const stepTo = (key: string, units: SyncUnitReport[]) =>
     onGoTo && units.length > 0
@@ -344,7 +341,6 @@ export const SyncStatusBar: React.FC<{
   const earlyLines = report.units.filter((u) => u.short && !u.exceeded);
   const goTitle = (what: string) => `${what} Click to go to ${onGoTo ? 'the next one' : 'them'}.`;
   const counts = [
-    { label: 'Off timing', n: offTiming.length, go: stepTo('off', offTiming), title: goTitle('Lines that start early or late.') },
     { label: 'No audio', n: silentLines.length, go: stepTo('silent', silentLines), title: goTitle('The voice returned no audio for these lines, so the dub is silent there.') },
   ].filter((c) => c.n > 0);
   const precision = SYNC_PRECISION_OPTIONS.find((o) => o.id === report.precision)?.label;
@@ -382,18 +378,7 @@ export const SyncStatusBar: React.FC<{
   // 'status': the badge, what the sync came to and its numbers, to sit on the row over the timeline.
   const status = (
     <>
-      {/* One badge, then only the kinds of line there are to check. The whole report is the badge's tooltip. */}
-      <span
-        title={[headline + '.', detail, `${inSync} of ${lines} lines in sync · 90% start within ${p90Error.toFixed(2)} s · worst line ${maxError.toFixed(2)} s`]
-          .filter(Boolean)
-          .join(' ')}
-        className={`shrink-0 flex items-center gap-1.5 h-7 px-3 rounded-full text-[12px] font-semibold ${
-          toCheck === 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-400/12 text-amber-300'
-        }`}
-      >
-        {toCheck === 0 ? <Check className="w-3.5 h-3.5" /> : <span className="w-2 h-2 rounded-full bg-amber-400" />}
-        {toCheck === 0 ? 'In sync' : `${toCheck} to check`}
-      </span>
+      {/* No count of lines to check, and no stepping through lines off their timing: only lines with no audio, which show nowhere else. */}
       {counts.length > 0 && (
         <span className="flex flex-wrap items-center gap-x-2 text-[12.5px] text-slate-300">
           {counts.map((c, i) => (

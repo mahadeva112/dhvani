@@ -65,6 +65,8 @@ const MAX_TICKS = 8;
 const GLIDE_ANCHOR = 0.4;
 /** Gliding, this many windows are drawn past the right edge, so the timeline moves that far before it is drawn again. */
 const GLIDE_AHEAD = 1;
+/** Shift + Z on a timeline that opened on the whole track: this many seconds around the playhead. */
+const FIRST_FIT_SECONDS = 20;
 /** A wheel scroll is drawn again where it stopped this long after the last turn of the wheel (ms). */
 const SETTLE_MS = 140;
 
@@ -196,7 +198,12 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
       return;
     }
     const back = beforeFit.current;
-    if (!back) return;
+    // Nothing to go back to yet (the timeline opened on the whole track): zoom in around the playhead, so the key always does something.
+    if (!back) {
+      const span = Math.min(FIRST_FIT_SECONDS, fullSpan / 4);
+      if (span < fullSpan - 1e-6) zoomTo(span, currentTime, glide ? GLIDE_ANCHOR : 0.5);
+      return;
+    }
     if (currentTime >= back.start && currentTime <= back.start + back.span) zoomTo(back.span, back.start, 0);
     else zoomTo(back.span, currentTime, glide ? GLIDE_ANCHOR : 0.5);
   };

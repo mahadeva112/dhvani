@@ -7,6 +7,7 @@ import type { Voice } from '../services/elevenLabsService';
 import type { VoiceRateState } from '../services/voiceRate';
 import { PLAYHEAD_RED } from './TimelineControls';
 import { Select } from './Select';
+import { SpeakerName, speakerShortName } from './SpeakerName';
 
 /**
  * The pieces of the wizard that deal with several speakers: who speaks when
@@ -32,7 +33,7 @@ export const SpeakerChip: React.FC<{ speaker: SpeakerSummary | undefined; name: 
     style={{ color: speaker?.color, borderColor: `${speaker?.color ?? '#64748b'}55`, backgroundColor: `${speaker?.color ?? '#64748b'}14` }}
   >
     <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: speaker?.color ?? '#64748b' }} />
-    {name}
+    <SpeakerName name={name} />
     {suffix && <span className="text-slate-400 font-normal">{suffix}</span>}
   </span>
 );
@@ -396,10 +397,7 @@ export const CueSelectionBar: React.FC<{
 );
 
 /** "Speaker 3" → "S3"; a real name stays (the chip truncates it). */
-export const speakerShortName = (name: string) => {
-  const numbered = name.match(/^Speaker\s+(\d+)$/i);
-  return numbered ? `S${numbered[1]}` : name;
-};
+export { speakerShortName, SpeakerName } from './SpeakerName';
 
 /** Who says a cue, with a menu to hand it to another speaker. */
 export const SpeakerPicker: React.FC<{
@@ -424,7 +422,7 @@ export const SpeakerPicker: React.FC<{
         chip={chip}
         options={[
           ...speakers.map((s) => ({ value: s.name, label: s.name, color: s.color, short: speakerShortName(s.name) })),
-          ...(newSpeaker ? [{ value: newSpeaker, label: '+ New speaker', hint: newSpeaker }] : []),
+          ...(newSpeaker ? [{ value: newSpeaker, label: '+ New speaker', hint: newSpeaker, short: `+ New ${speakerShortName(newSpeaker)}` }] : []),
         ]}
       />
     </span>
@@ -584,7 +582,9 @@ export const CastCard: React.FC<{
           <div key={s.name} className="flex items-center gap-2 py-1">
             <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
             <span className="w-28 shrink-0 min-w-0 flex items-baseline gap-1.5" title={`${s.name}: ${pct(s.share)} of the speech, ${linesWord(s.cues)}`}>
-              <span className="truncate text-[13px] text-slate-200">{s.name}</span>
+              <span className="truncate text-[13px] text-slate-200">
+                <SpeakerName name={s.name} />
+              </span>
               <span className="shrink-0 text-[10.5px] text-slate-500 font-mono tabular-nums">{pct(s.share)}</span>
             </span>
             <span className="flex-1 min-w-0 truncate text-[12.5px] text-slate-100" title={name}>

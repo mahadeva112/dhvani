@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Turbo on its own: mock</title>
+<style>
+:root {
+  --bg:#08090a; --panel:#17181b; --raise:#1d1f23; --raise2:#26282d; --edge:#232529; --edge2:#34363c;
+  --ink:#ececef; --ink2:#c6c8ce; --ink3:#8b8e98; --ink4:#5a5d66; --accent:#8b5cf6; --accent2:#a78bfa;
+  --ok:#4ade80; --warn:#f0a43a; --red:#e5484d;
+  --orig:#2f6b55; --sp1:#5b5fc7; --sp2:#3d7fa8; --vid:#34507e;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:13px/1.45 Inter, system-ui, "Noto Sans Devanagari", "Noto Sans Bengali", "Nirmala UI", sans-serif; }
+.mono { font-family:"JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric:tabular-nums; }
+button { font:inherit; color:inherit; cursor:pointer; }
+svg { display:block; flex:none; }
+.top { max-width:1480px; margin:0 auto; padding:18px 20px 0; }
+.top h1 { font-size:15px; font-weight:600; margin:0; }
+.top p { color:var(--ink3); margin:4px 0 0; max-width:1100px; }
+.pick { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; align-items:center; }
+.pick .lbl { color:var(--ink3); font-size:12px; margin-right:4px; }
+.chip { border:1px solid var(--edge2); background:#111214; color:var(--ink2); padding:6px 12px; border-radius:8px; }
+.chip.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+.note { max-width:1480px; margin:10px auto 0; padding:0 20px; }
+.note div { background:#121316; border:1px solid var(--edge); border-radius:10px; padding:10px 14px; color:var(--ink2); }
+.note b { color:var(--ink); }
+main { max-width:1480px; margin:12px auto 40px; padding:0 20px; }
+
+.win { background:#1a1b1e; border:1px solid var(--edge); border-radius:12px; overflow:hidden; height:840px; display:flex; flex-direction:column; }
+.appbar { height:40px; flex:none; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; padding:0 12px; background:#111214; border-bottom:1px solid #000; }
+.appbar .l, .appbar .r { display:flex; align-items:center; gap:10px; }
+.appbar .r { justify-content:flex-end; }
+.logo { width:24px; height:24px; border-radius:7px; background:rgba(139,92,246,.18); display:grid; place-items:center; color:var(--accent2); }
+.proj { font-weight:600; }
+.dim { color:var(--ink3); font-size:12px; }
+.seg { display:inline-flex; padding:2px; gap:1px; border-radius:7px; background:#0b0c0e; border:1px solid var(--edge); font-size:11.5px; }
+.seg span { padding:2px 10px; border-radius:5px; color:var(--ink3); }
+.seg span.on { background:var(--accent); color:#fff; }
+.saved { color:var(--ok); font-size:12px; display:flex; align-items:center; gap:5px; }
+.btn { border:1px solid var(--edge2); background:var(--raise); color:var(--ink); padding:5px 11px; border-radius:7px; font-size:12px; white-space:nowrap; display:inline-flex; align-items:center; gap:6px; }
+.btn:hover { background:var(--raise2); }
+.btn.pri { background:var(--accent); border-color:var(--accent); color:#fff; }
+.btn.sm { padding:3px 8px; font-size:11.5px; }
+.btn.wide { width:100%; justify-content:center; padding:8px; }
+.icon { width:26px; height:26px; display:inline-grid; place-items:center; border:0; background:none; color:var(--ink3); border-radius:5px; }
+.icon:hover { background:var(--raise2); color:var(--ink); }
+
+.toggles { height:34px; flex:none; display:flex; align-items:center; gap:2px; padding:0 6px; background:#1f2023; border-bottom:1px solid #000; }
+.tg { display:flex; align-items:center; gap:6px; border:0; background:none; color:var(--ink3); padding:4px 10px; border-radius:5px; font-size:12px; }
+.tg.on { color:var(--ink); }
+.tg.on svg { color:var(--accent2); }
+.sp { flex:1; }
+
+.body { flex:1; min-height:0; display:flex; }
+.pane { background:var(--panel); border-right:1px solid #000; display:flex; flex-direction:column; min-height:0; }
+.pane.r { border-right:0; border-left:1px solid #000; }
+.phead { height:32px; flex:none; display:flex; align-items:center; gap:8px; padding:0 10px; border-bottom:1px solid #000; font-size:12px; color:var(--ink2); background:#1c1d20; }
+.phead svg { color:var(--accent2); }
+.scroll { flex:1; min-height:0; overflow:auto; padding:10px; }
+.scroll::-webkit-scrollbar { width:8px; } .scroll::-webkit-scrollbar-thumb { background:#2a2c31; border-radius:4px; }
+.sec { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink4); margin:12px 0 6px; }
+.sec:first-child { margin-top:0; }
+.card { background:#121316; border:1px solid var(--edge); border-radius:10px; padding:10px; }
+.row { display:flex; align-items:center; gap:8px; }
+.field { display:flex; flex-direction:column; gap:4px; flex:1; min-width:0; }
+.field label { font-size:11px; color:var(--ink3); }
+.sel { height:30px; border:1px solid var(--edge2); background:#0f1012; border-radius:7px; padding:0 10px; display:flex; align-items:center; justify-content:space-between; color:var(--ink); font-size:12.5px; }
+.drop { border:1.5px dashed var(--edge2); border-radius:10px; padding:16px; text-align:center; color:var(--ink3); }
+.drop b { color:var(--ink); display:block; margin-bottom:2px; }
+.clip { display:flex; gap:10px; align-items:center; padding:8px; border-radius:8px; background:#1a1b1f; border:1px solid var(--edge); }
+.thumb { width:72px; height:40px; border-radius:5px; background:linear-gradient(160deg,#2b3340,#3a2e24); flex:none; position:relative; }
+.thumb i { position:absolute; right:3px; bottom:2px; font:600 9.5px "JetBrains Mono", monospace; font-style:normal; color:#fff; text-shadow:0 1px 2px #000; }
+.clip .nm { font-size:12.5px; color:var(--ink); }
+.clip .meta { font-size:11px; color:var(--ink3); }
+.recent { display:flex; flex-direction:column; gap:4px; }
+.recent div { display:flex; justify-content:space-between; padding:6px 8px; border-radius:6px; color:var(--ink2); font-size:12px; }
+.recent div:hover { background:var(--raise); }
+.steps { display:flex; flex-direction:column; gap:6px; font-size:12px; }
+.steps div { display:flex; gap:8px; align-items:center; color:var(--ink3); }
+.steps div.done { color:var(--ink2); }
+.steps div.done svg { color:var(--ok); }
+.steps div.now { color:var(--ink); }
+.steps div.now svg { color:var(--accent2); }
+.bar { height:6px; border-radius:6px; background:#26282d; overflow:hidden; }
+.bar i { display:block; height:100%; background:var(--accent); border-radius:6px; }
+
+/* script */
+.lines { display:flex; flex-direction:column; gap:2px; }
+.ln { display:grid; grid-template-columns:62px 1fr; gap:10px; padding:7px 8px; border-radius:7px; border-left:2px solid transparent; }
+.ln:hover { background:#1c1d21; }
+.ln.on { background:#1f1d2b; border-left-color:var(--accent); }
+.ln .t { font:11px "JetBrains Mono", monospace; color:var(--ink4); padding-top:2px; }
+.ln .who { font-size:10.5px; color:var(--ink3); display:flex; align-items:center; gap:5px; }
+.ln .who i { width:7px; height:7px; border-radius:50%; display:inline-block; }
+.ln .tg2 { color:var(--ink); font-size:14px; }
+.ln .src { color:var(--ink3); font-size:12px; }
+.ln .acts { display:none; gap:4px; margin-top:5px; }
+.ln.on .acts { display:flex; }
+.edit { outline:1px solid var(--accent); border-radius:4px; padding:1px 4px; background:#151320; }
+.grid2 .ln { grid-template-columns:62px 1fr 1fr; }
+.thead { display:grid; grid-template-columns:62px 1fr 1fr; gap:10px; padding:6px 8px; font-size:11px; color:var(--ink4); text-transform:uppercase; letter-spacing:.06em; border-bottom:1px solid var(--edge); }
+.toolbar { display:flex; gap:6px; align-items:center; padding:8px 10px; border-bottom:1px solid #000; background:#1a1b1e; flex-wrap:wrap; }
+.search { height:28px; flex:1; min-width:120px; border:1px solid var(--edge2); background:#0f1012; border-radius:7px; padding:0 10px; display:flex; align-items:center; gap:6px; color:var(--ink4); font-size:12px; }
+
+/* voices */
+.spk { display:flex; align-items:center; gap:10px; padding:9px; border-radius:9px; border:1px solid var(--edge); background:#121316; margin-bottom:6px; }
+.spk .dot { width:10px; height:10px; border-radius:50%; }
+.spk .nm { font-size:13px; }
+.spk .meta { font-size:11px; color:var(--ink3); }
+.voice { margin-left:auto; display:flex; align-items:center; gap:6px; }
+
+/* viewer */
+.viewer { flex:1; min-width:0; display:flex; flex-direction:column; background:#141517; }
+.vhead { height:28px; flex:none; display:flex; align-items:center; gap:8px; padding:0 10px; font-size:11.5px; color:var(--ink3); background:#1a1b1e; }
+.vhead .nm { color:#f06a4a; }
+.vstage { flex:1; min-height:0; display:grid; place-items:center; padding:10px 14px; container-type:size; background:#101113; }
+.pic { position:relative; aspect-ratio:16/9; width:min(100cqw, 100cqh * 16 / 9); background:linear-gradient(160deg,#2b3340 0%,#1a1f28 45%,#3a2e24 100%); overflow:hidden; border-radius:2px; }
+.pic .person { position:absolute; left:38%; bottom:0; width:24%; height:78%; border-radius:46% 46% 8% 8%; background:radial-gradient(ellipse at 50% 22%,#6b5a4c 0 17%,transparent 18%), linear-gradient(#3a3f4a,#2a2e36); opacity:.9; }
+.pic .cap { position:absolute; left:8%; right:8%; bottom:7%; text-align:center; font-weight:700; font-size:clamp(9px,2.4cqw,20px); color:#fff; text-shadow:0 2px 4px #000; }
+.pic .empty { position:absolute; inset:0; display:grid; place-items:center; color:var(--ink3); background:#0e0f11; font-size:12px; }
+.transport { height:36px; flex:none; display:flex; align-items:center; justify-content:center; gap:8px; background:#1a1b1e; border-top:1px solid #000; }
+.tc { font:600 12px "JetBrains Mono", monospace; color:var(--ink2); }
+
+/* timeline */
+.tl { flex:none; background:#1c1d20; border-top:1px solid #000; display:flex; flex-direction:column; }
+.tltools { height:32px; flex:none; display:flex; align-items:center; gap:6px; padding:0 10px; background:#1f2023; border-bottom:1px solid #000; font-size:11.5px; color:var(--ink3); }
+.tltools b { color:var(--ink2); font-weight:600; }
+.tlgrid { display:grid; grid-template-columns:170px 1fr; }
+.heads { background:#1a1b1e; border-right:1px solid #000; }
+.heads .tch { height:28px; display:grid; place-items:center; font:600 14px "JetBrains Mono", monospace; border-bottom:1px solid #000; }
+.hd { display:flex; align-items:center; gap:7px; padding:0 8px; border-bottom:1px solid #000; font-size:11.5px; color:var(--ink2); border-left:3px solid var(--c, #444); }
+.badge { font:700 10px "JetBrains Mono", monospace; color:#ff7b72; box-shadow:inset 0 0 0 1px #8a2f2f; padding:1px 5px; border-radius:3px; }
+.lanes { position:relative; overflow:hidden; background:#18191c; }
+.ruler { height:28px; border-bottom:1px solid #000; position:relative; background:#141517; }
+.ruler span { position:absolute; top:6px; font:10px "JetBrains Mono", monospace; color:var(--ink4); border-left:1px solid #2a2c31; padding-left:4px; height:22px; }
+.lane { position:relative; border-bottom:1px solid #000; }
+.blk { position:absolute; top:3px; bottom:3px; border-radius:3px; font-size:10.5px; color:#fff; padding:0 5px; overflow:hidden; white-space:nowrap; line-height:22px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.5); }
+.blk.ghost { background:repeating-linear-gradient(135deg,#2a2c31 0 6px,#222428 6px 12px) !important; color:var(--ink3); }
+.wave { position:absolute; inset:3px 0; border-radius:3px; background:var(--orig); overflow:hidden; }
+.wave::after { content:""; position:absolute; inset:0; background:repeating-linear-gradient(90deg, rgba(160,240,200,.55) 0 1px, transparent 1px 3px); mask:linear-gradient(transparent 20%, #000 35%, #000 65%, transparent 80%); }
+.head { position:absolute; top:0; bottom:0; width:1px; background:var(--red); z-index:3; }
+.head::before { content:""; position:absolute; top:0; left:-5px; border:5px solid transparent; border-top:7px solid var(--red); }
+
+/* page bar */
+.pages { height:50px; flex:none; display:flex; align-items:center; justify-content:center; gap:4px; background:#111214; border-top:1px solid #000; }
+.pg { border:0; background:none; color:var(--ink3); display:flex; flex-direction:column; align-items:center; gap:2px; padding:4px 14px; border-radius:7px; font-size:11px; }
+.pg:hover { color:var(--ink); background:var(--raise); }
+.pg.on { color:var(--ink); }
+.pg.on svg { color:var(--accent2); }
+.pg .k { font:9.5px "JetBrains Mono", monospace; color:var(--ink4); }
+.pg.locked { opacity:.4; }
+
+.ok { color:var(--ok); }
+.warn { color:var(--warn); }
+.kbd { font:10px "JetBrains Mono", monospace; border:1px solid var(--edge2); border-radius:4px; padding:0 4px; color:var(--ink3); }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Turbo নিজের পর্দায়: Pro-র কোনো পাতা আর দেখা যাবে না</h1>
+  <p>নিচের পাতা-বারে (Media · Script · Voices · Dub · Edit · Deliver) click করে প্রতিটা পাতা দেখুন। উপরে Pro | Turbo switch-টাই একমাত্র যোগ: Turbo চালু থাকলে পুরো app এই একটা editor। কাজের ভেতরের কল (transcribe, অনুবাদ, ডাব, save) Pro-র সঙ্গে এক, তাই একই project দুই mode-এই খোলে।</p>
+  <div class="pick">
+    <span class="lbl">লেআউট:</span>
+    <button class="chip on" data-mock="A">Mock A · এক editor, বাঁদিকের panel বদলায়</button>
+    <button class="chip" data-mock="B">Mock B · প্রতিটা পাতার নিজের workspace</button>
+  </div>
+</div>
+<div class="note"><div id="note"></div></div>
+<main><div class="win" id="win"></div></main>
+
+<script>
+const I = {
+  logo:'<path d="M4 5h16v14H4z"/><path d="M4 9h16M8 5v4M12 5v4M16 5v4"/>',
+  media:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  script:'<path d="M8 4h11v13a3 3 0 0 1-3 3H7"/><path d="M5 20a3 3 0 0 1-3-3V6h6v11a3 3 0 0 1-3 3z"/><path d="M12 8h4M12 12h4"/>',
+  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  dub:'<path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2"/>',
+  edit:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/>',
+  deliver:'<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 19h16"/>',
+  play:'<path d="M7 5l12 7-12 7z" fill="currentColor"/>',
+  check:'<path d="M5 12l5 5 9-10"/>',
+  dot:'<circle cx="12" cy="12" r="4" fill="currentColor"/>',
+  circle:'<circle cx="12" cy="12" r="7"/>',
+  upload:'<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3h16v-3"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  search:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/>',
+  pencil:'<path d="M4 20l4-1 11-11-3-3L5 16z"/>',
+  scissors:'<circle cx="6" cy="7" r="3"/><circle cx="6" cy="17" r="3"/><path d="M8.5 8.5L20 18M8.5 15.5L20 6"/>',
+  short:'<path d="M4 12h10M10 8l4 4-4 4M20 6v12"/>',
+  redo:'<path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 0-2.3 5.7"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+  stop:'<rect x="6" y="6" width="12" height="12" rx="1"/>',
+  mixer:'<path d="M6 4v16M12 4v16M18 4v16"/><rect x="4" y="13" width="4" height="3"/><rect x="10" y="7" width="4" height="3"/><rect x="16" y="11" width="4" height="3"/>',
+  insp:'<path d="M4 6h16M4 12h10M4 18h7"/>',
+  folder:'<path d="M3 7h6l2 2h10v10H3z"/>',
+};
+const ic = (n, s = 15) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
+
+let mock = 'A';
+let page = 'media';
+const PAGES = [
+  ['media', 'Media', 'media', '1'],
+  ['script', 'Script', 'script', '2'],
+  ['voices', 'Voices', 'mic', '3'],
+  ['dub', 'Dub', 'dub', '4'],
+  ['edit', 'Edit', 'edit', '5'],
+  ['deliver', 'Deliver', 'deliver', '6'],
+];
+const LINES = [
+  [0.0, 'Speaker 1', 'var(--sp1)', 'क्यों करते हो वो जो तुम्हें पसंद नहीं?', 'Why do what you hate?'],
+  [3.4, 'Speaker 1', 'var(--sp1)', 'ज़्यादातर लोग अपना काम मजबूरी में करते हैं।', 'Most people do their work under compulsion.'],
+  [7.9, 'Speaker 2', 'var(--sp2)', 'तो फिर रास्ता क्या है, सद्गुरु?', 'So what is the way, Sadhguru?'],
+  [11.2, 'Speaker 1', 'var(--sp1)', 'जो भी करो, पूरी तरह से करो।', 'Whatever you do, do it totally.'],
+  [15.0, 'Speaker 1', 'var(--sp1)', 'तब काम बोझ नहीं लगता।', 'Then work does not feel like a burden.'],
+  [18.6, 'Speaker 2', 'var(--sp2)', 'और अगर काम सच में बुरा हो?', 'And if the work really is bad?'],
+  [22.1, 'Speaker 1', 'var(--sp1)', 'तो उसे बदलो, शिकायत मत करो।', 'Then change it, don’t complain.'],
+];
+const TOTAL = 28;
+const pct = (t) => (t / TOTAL) * 100;
+
+const NOTES = {
+  A: {
+    media: '<b>Media:</b> বাঁদিকের Media Pool-এ ফাইল drop, ভাষা, কজন speaker আর <b>Transcribe</b>। আগের project-ও এখানেই খোলে। Pro-র step 1 পাতা আর আসে না।',
+    script: '<b>Script:</b> বাঁদিকের panel-এ প্রতিটা লাইন: উপরে অনুবাদ, নিচে মূল। <b>Translate</b> এখানেই, লাইনে click করে লেখা বদলানো, Enter দিয়ে ভাঙা, Shorter/Longer, একটা লাইন আবার অনুবাদ। Review পাতায় যেতে হয় না।',
+    voices: '<b>Voices:</b> মূল voice আর প্রতিটা speaker-এর voice, শুনে দেখা যায়। এটা এখনকার মতোই।',
+    dub: '<b>Dub:</b> Dub settings আর <b>Dub & sync</b>। চলার সময় progress এই panel-এই থাকে, timeline-এ লাইনগুলো একটা একটা করে ভরে ওঠে। Pro-র Dub পাতা আর খোলে না। শেষ হলে নিজে থেকেই Edit।',
+    edit: '<b>Edit:</b> এখনকার Video edit: Media Pool · Effects · Script · Voices · Dub panel, Inspector, Mixer, পুরো timeline।',
+    deliver: '<b>Deliver:</b> MP4, শুধু ডাবের audio, SRT আর DaVinci timeline, সব এক panel-এ। Pro-র export window আলাদা করে খোলে না।',
+  },
+  B: {
+    media: '<b>Media (Mock B):</b> পুরো পাতা জুড়ে Media workspace: বড় drop area, আগের project-এর তালিকা, ডানদিকে ছোট viewer। DaVinci-র Media page-এর মতো।',
+    script: '<b>Script (Mock B):</b> বড় দুই-কলামের script টেবিল (মূল | অনুবাদ), পাশে ছোট viewer। অনেক লেখা একসঙ্গে দেখা যায়, ঘষামাজার জন্য বেশি জায়গা।',
+    voices: '<b>Voices (Mock B):</b> speaker-এর বড় তালিকা, প্রতিজনের voice আর তাঁর প্রথম লাইন শোনার বোতাম।',
+    dub: '<b>Dub (Mock B):</b> মাঝখানে বড় progress, নিচে timeline-এ লাইন ভরে উঠছে।',
+    edit: '<b>Edit:</b> দুই Mock-এই একই: এখনকার Video edit।',
+    deliver: '<b>Deliver (Mock B):</b> বড় export পাতা: কী বেরোবে তার তালিকা, পাশে preview।',
+  },
+};
+
+const appbar = () => `
+  <div class="appbar">
+    <div class="l"><span class="logo">${ic('logo', 14)}</span><span class="proj">Why Do What You Hate? | Sadhguru</span><span class="dim">English → Hindi</span></div>
+    <div class="seg"><span>Pro</span><span class="on">Turbo</span></div>
+    <div class="r"><span class="saved">${ic('check', 13)} Saved</span><button class="btn sm">${ic('folder', 13)} Projects</button><button class="icon">${ic('gear')}</button></div>
+  </div>`;
+
+const pageBar = () => `
+  <div class="pages">${PAGES.map(([id, label, icon, k]) => `<button class="pg ${page === id ? 'on' : ''}" data-page="${id}">${ic(icon, 17)}<span>${label}</span><span class="k">Shift ${k}</span></button>`).join('')}</div>`;
+
+const viewer = (opts = {}) => `
+  <div class="viewer">
+    <div class="vhead"><span class="nm">Timeline</span><span>· Program</span><span class="sp"></span><span class="tc">00:00:11:05</span></div>
+    <div class="vstage"><div class="pic">${opts.empty ? '<div class="empty">Drop a video or a sound file to start</div>' : `<div class="person"></div><div class="cap">${opts.cap ?? (page === 'media' || page === 'script' && false ? '' : 'जो भी करो, पूरी तरह से करो।')}</div>`}</div></div>
+    <div class="transport"><button class="icon">${ic('play', 14)}</button><span class="tc">00:00:11:05</span><span class="dim">/ 00:00:28:00</span>${opts.hear ?? ''}</div>
+  </div>`;
+
+const lanesFor = () => {
+  const dubbed = page === 'edit' || page === 'deliver';
+  const running = page === 'dub';
+  const marks = [0, 5, 10, 15, 20, 25].map((t) => `<span style="left:${pct(t)}%">00:00:${String(t).padStart(2, '0')}:00</span>`).join('');
+  const st = LINES.map(([t, , c, hi], i) => `<div class="blk" style="left:${pct(t)}%;width:${pct(3.1)}%;background:color-mix(in srgb, ${c} 45%, transparent)">${hi}</div>`).join('');
+  const dub = LINES.map(([t, , c, hi], i) => {
+    const ghost = running && i >= 4;
+    return `<div class="blk ${ghost ? 'ghost' : ''}" style="left:${pct(t + 0.1)}%;width:${pct(2.9)}%;background:${c}">${ghost ? 'waiting' : i + 1}</div>`;
+  }).join('');
+  const rows = [
+    ['ST1', 'Script', 'var(--accent)', 30, st],
+    ['V1', 'Video', 'var(--vid)', 36, `<div class="blk" style="left:0;width:100%;background:var(--vid)">Why Do What You Hate？ ｜ Sadhguru.mp4</div>`],
+    ['A1', 'Original', 'var(--orig)', 44, `<div class="wave"></div>`],
+  ];
+  if (dubbed || running) rows.push(['A2', running ? 'Hindi dub · 4 of 7' : 'Hindi dub', 'var(--sp1)', 40, dub]);
+  return { rows, marks };
+};
+
+const timeline = () => {
+  const { rows, marks } = lanesFor();
+  return `
+  <div class="tl">
+    <div class="tltools"><b>Timeline</b><span>${page === 'edit' || page === 'deliver' ? 'Blade, snap, link, undo: as in Video edit today' : 'Before the dub: the lines sit where the original says them'}</span><span class="sp"></span><span class="kbd">Shift Z</span><span>whole track</span><span class="kbd">−</span><span class="kbd">=</span><span>zoom</span></div>
+    <div class="tlgrid">
+      <div class="heads"><div class="tch mono">00:00:11:05</div>${rows.map(([b, n, c, h]) => `<div class="hd" style="height:${h}px;--c:${c}"><span class="badge">${b}</span>${n}</div>`).join('')}</div>
+      <div class="lanes"><div class="ruler">${marks}</div>${rows.map(([, , , h, inner]) => `<div class="lane" style="height:${h}px">${inner}</div>`).join('')}<div class="head" style="left:${pct(11.2)}%"></div></div>
+    </div>
+  </div>`;
+};
+
+/* ---------- panels (Mock A: left column) ---------- */
+const mediaPanel = (big) => `
+  <div class="sec">Add</div>
+  <div class="drop">${ic('upload', 20).replace('<svg', '<svg style="margin:0 auto 6px"')}<b>Drop a video or sound file</b>or click to pick one · MP4, MOV, WAV, MP3</div>
+  <div class="sec">In this project</div>
+  <div class="clip"><div class="thumb"><i>0:28</i></div><div style="min-width:0"><div class="nm">Why Do What You Hate？ ｜ Sadhguru.mp4</div><div class="meta">1920 × 1080 · 25 fps · English</div></div></div>
+  <div class="sec">Languages and speakers</div>
+  <div class="card">
+    <div class="row"><div class="field"><label>Spoken in</label><div class="sel">English <span class="dim">▾</span></div></div><div class="field"><label>Dub into</label><div class="sel">Hindi <span class="dim">▾</span></div></div></div>
+    <div class="row" style="margin-top:8px"><div class="field"><label>Speakers</label><div class="sel">2 <span class="dim">▾</span></div></div><div class="field"><label>Transcript</label><div class="sel">ElevenLabs Scribe <span class="dim">▾</span></div></div></div>
+    <button class="btn pri wide" style="margin-top:10px">Transcribe</button>
+    <div class="dim" style="margin-top:6px;text-align:center">Done: 7 lines, 2 speakers · Transcribe again</div>
+  </div>
+  ${big ? '' : `<div class="sec">Recent projects</div><div class="recent"><div><span>Inner Engineering promo</span><span class="dim">Yesterday</span></div><div><span>Mahashivratri invite</span><span class="dim">Dec 6</span></div><div><span>Karma explained</span><span class="dim">Dec 2</span></div></div>`}`;
+
+const scriptLines = (two) => `
+  <div class="lines ${two ? 'grid2' : ''}">
+    ${two ? '<div class="thead"><span>Time</span><span>English (original)</span><span>Hindi</span></div>' : ''}
+    ${LINES.map(([t, who, c, hi, en], i) => {
+      const on = i === 3;
+      const target = on ? `<span class="edit">${hi}</span>` : hi;
+      const acts = `<div class="acts"><button class="btn sm">${ic('short', 12)} Shorter</button><button class="btn sm">Longer</button><button class="btn sm">${ic('redo', 12)} Translate again</button><button class="btn sm">${ic('scissors', 12)} Split <span class="kbd">Enter</span></button></div>`;
+      return two
+        ? `<div class="ln ${on ? 'on' : ''}"><span class="t">00:${String(Math.floor(t)).padStart(2, '0')}.${Math.round((t % 1) * 10)}</span><div><div class="who"><i style="background:${c}"></i>${who}</div><div class="src" style="font-size:13px;color:var(--ink2)">${en}</div></div><div><div class="tg2">${target}</div>${acts}</div></div>`
+        : `<div class="ln ${on ? 'on' : ''}"><span class="t">00:${String(Math.floor(t)).padStart(2, '0')}.${Math.round((t % 1) * 10)}</span><div><div class="who"><i style="background:${c}"></i>${who}</div><div class="tg2">${target}</div><div class="src">${en}</div>${acts}</div></div>`;
+    }).join('')}
+  </div>`;
+
+const scriptToolbar = () => `
+  <div class="toolbar">
+    <div class="search">${ic('search', 13)} Find in 7 lines</div>
+    <div class="sel" style="height:28px;gap:8px">Full <span class="dim">▾</span></div>
+    <button class="btn pri sm">${ic('globe', 13)} Translate</button>
+    <button class="btn sm">Paste script</button>
+    <button class="btn sm">Grammar</button>
+  </div>`;
+
+const voicesPanel = () => `
+  <div class="sec">Main voice</div>
+  <div class="spk"><span class="dot" style="background:var(--accent)"></span><div><div class="nm">Anand</div><div class="meta">Hindi · warm, calm · v3</div></div><div class="voice"><button class="icon">${ic('play', 12)}</button><button class="btn sm">Change</button></div></div>
+  <div class="sec">Cast</div>
+  <div class="spk"><span class="dot" style="background:var(--sp1)"></span><div><div class="nm">Speaker 1</div><div class="meta">5 lines · 0:19</div></div><div class="voice"><span class="dim">Anand</span><button class="icon">${ic('play', 12)}</button><button class="btn sm">Change</button></div></div>
+  <div class="spk"><span class="dot" style="background:var(--sp2)"></span><div><div class="nm">Speaker 2</div><div class="meta">2 lines · 0:06 · man or woman?</div></div><div class="voice"><span class="dim">Priya</span><button class="icon">${ic('play', 12)}</button><button class="btn sm">Change</button></div></div>
+  <div class="card" style="margin-top:8px"><div class="dim">Hear a line in its voice before the dub</div><div class="row" style="margin-top:6px"><button class="btn sm">${ic('play', 11)} Line 4 · Speaker 1</button><span class="dim">about 1 credit</span></div></div>`;
+
+const dubPanel = () => `
+  <div class="sec">Dub & sync</div>
+  <div class="card">
+    <div class="row" style="flex-wrap:wrap;gap:6px"><span class="btn sm">Expression: Natural</span><span class="btn sm">Chunk sync</span><span class="btn sm">WAV 48 kHz</span><span class="btn sm">${ic('gear', 12)} Dub settings</span></div>
+    <div class="dim" style="margin-top:8px">7 lines · about 0:24 of speech · about 420 credits</div>
+  </div>
+  <div class="sec">Running</div>
+  <div class="card">
+    <div class="row"><span>Voicing the lines</span><span class="sp"></span><span class="mono dim">4 of 7</span></div>
+    <div class="bar" style="margin:8px 0"><i style="width:57%"></i></div>
+    <div class="steps">
+      <div class="done">${ic('check', 13)} Read the script</div>
+      <div class="now">${ic('dot', 13)} Voicing the lines</div>
+      <div>${ic('circle', 13)} Fitting each line to its place</div>
+      <div>${ic('circle', 13)} Making the dub track</div>
+    </div>
+    <button class="btn sm" style="margin-top:10px">${ic('stop', 11)} Stop</button>
+  </div>
+  <div class="dim" style="margin-top:8px">When it is done, Edit opens by itself.</div>`;
+
+const deliverPanel = () => `
+  <div class="sec">Export</div>
+  <div class="card">
+    ${[['MP4 video', 'The picture with the dub, captions and texts', true], ['Dub audio', 'WAV 48 kHz, or MP3', false], ['Subtitles', 'SRT in Hindi', false], ['DaVinci timeline', 'FCPXML + WAV + SRT', false]].map(([a, b, on]) => `<div class="spk" style="margin:0 0 6px;${on ? 'border-color:var(--accent)' : ''}"><div><div class="nm">${a}</div><div class="meta">${b}</div></div><div class="voice"><button class="btn sm ${on ? 'pri' : ''}">Export</button></div></div>`).join('')}
+  </div>
+  <div class="sec">MP4 settings</div>
+  <div class="card"><div class="row"><div class="field"><label>Size</label><div class="sel">1080p <span class="dim">▾</span></div></div><div class="field"><label>Original under the dub</label><div class="sel">Background only <span class="dim">▾</span></div></div></div></div>`;
+
+const editPanel = () => `
+  <div class="sec">Inspector · Line 4</div>
+  <div class="card"><div class="tg2" style="font-size:14px">जो भी करो, पूरी तरह से करो।</div><div class="dim mono" style="margin-top:4px">00:11.3 – 00:14.1 · <span class="ok">In sync</span></div></div>
+  <div class="card" style="margin-top:8px"><div class="row" style="gap:4px;flex-wrap:wrap"><button class="btn sm">Play /</button><button class="btn sm">Split S</button><button class="btn sm">Join G</button><button class="btn sm">Mute M</button><button class="btn sm">Align A</button><button class="btn sm">Retake T</button><button class="btn sm">Reset line</button></div></div>
+  <div class="sec">Audio</div>
+  <div class="card"><div class="row"><span class="dim">Gain</span><span class="sp"></span><span class="mono">0.0 dB</span></div><div class="row" style="margin-top:4px"><span class="dim">Speed</span><span class="sp"></span><span class="mono">1.04×</span></div><div class="row" style="margin-top:4px"><span class="dim">Fades</span><span class="sp"></span><span class="mono">20 ms · 40 ms</span></div></div>`;
+
+const TITLES = { media: ['media', 'Media Pool'], script: ['script', 'Script'], voices: ['mic', 'Voices'], dub: ['dub', 'Dub'], edit: ['insp', 'Inspector'], deliver: ['deliver', 'Deliver'] };
+
+const panelBody = () => ({ media: mediaPanel(false), voices: voicesPanel(), dub: dubPanel(), deliver: deliverPanel(), edit: editPanel() })[page];
+
+const toggles = () => {
+  const items = [['media', 'Media Pool'], ['script', 'Script'], ['mic', 'Voices'], ['dub', 'Dub']];
+  const now = { media: 'Media Pool', script: 'Script', voices: 'Voices', dub: 'Dub' }[page];
+  return `<div class="toggles">${items.map(([i, l]) => `<button class="tg ${l === now ? 'on' : ''}">${ic(i, 14)}${l}</button>`).join('')}<span class="sp"></span>${page === 'edit' || page === 'deliver' ? `<button class="tg">${ic('mixer', 14)}Mixer</button><button class="tg on">${ic('insp', 14)}Inspector</button>` : `<span class="dim" style="padding-right:8px">Effects, Mixer and Inspector come once the dub is made</span>`}</div>`;
+};
+
+const mockA = () => {
+  const t = TITLES[page];
+  const left = page === 'script'
+    ? `<div class="pane" style="width:470px"><div class="phead">${ic('script', 14)}Script<span class="dim">Hindi · 7 lines</span></div>${scriptToolbar()}<div class="scroll">${scriptLines(false)}</div></div>`
+    : page === 'edit' || page === 'deliver'
+      ? ''
+      : `<div class="pane" style="width:400px"><div class="phead">${ic(t[0], 14)}${t[1]}</div><div class="scroll">${panelBody()}</div></div>`;
+  const right = page === 'edit' || page === 'deliver'
+    ? `<div class="pane r" style="width:340px"><div class="phead">${ic(t[0], 14)}${t[1]}</div><div class="scroll">${panelBody()}</div></div>`
+    : '';
+  return `${appbar()}${toggles()}<div class="body">${left}${viewer({ empty: false })}${right}</div>${timeline()}${pageBar()}`;
+};
+
+const mockB = () => {
+  let body;
+  const small = `<div style="width:420px;display:flex;flex-direction:column;border-left:1px solid #000">${viewer()}</div>`;
+  if (page === 'media') body = `<div class="pane" style="flex:1;border-right:0"><div class="phead">${ic('media', 14)}Media</div><div class="scroll" style="padding:16px;display:grid;grid-template-columns:1fr 300px;gap:16px;align-content:start"><div>${mediaPanel(true)}</div><div><div class="sec">Recent projects</div><div class="recent"><div><span>Inner Engineering promo</span><span class="dim">Yesterday</span></div><div><span>Mahashivratri invite</span><span class="dim">Dec 6</span></div><div><span>Karma explained</span><span class="dim">Dec 2</span></div><div><span>Isha Yoga Center tour</span><span class="dim">Nov 28</span></div></div></div></div></div>${small}`;
+  else if (page === 'script') body = `<div class="pane" style="flex:1;border-right:0"><div class="phead">${ic('script', 14)}Script<span class="dim">English → Hindi · 7 lines</span></div>${scriptToolbar()}<div class="scroll">${scriptLines(true)}</div></div>${small}`;
+  else if (page === 'voices') body = `<div class="pane" style="flex:1;border-right:0"><div class="phead">${ic('mic', 14)}Voices</div><div class="scroll" style="padding:16px;max-width:760px">${voicesPanel()}</div></div>${small}`;
+  else if (page === 'dub') body = `<div class="pane" style="flex:1;border-right:0"><div class="phead">${ic('dub', 14)}Dub</div><div class="scroll" style="padding:16px;max-width:620px">${dubPanel()}</div></div>${small}`;
+  else if (page === 'deliver') body = `<div class="pane" style="flex:1;border-right:0"><div class="phead">${ic('deliver', 14)}Deliver</div><div class="scroll" style="padding:16px;max-width:620px">${deliverPanel()}</div></div>${small}`;
+  else return mockA();
+  return `${appbar()}<div class="body">${body}</div>${timeline()}${pageBar()}`;
+};
+
+const render = () => {
+  document.getElementById('win').innerHTML = mock === 'A' ? mockA() : mockB();
+  document.getElementById('note').innerHTML = NOTES[mock][page];
+  document.querySelectorAll('[data-mock]').forEach((b) => b.classList.toggle('on', b.dataset.mock === mock));
+};
+document.addEventListener('click', (e) => {
+  const p = e.target.closest('[data-page]');
+  if (p) { page = p.dataset.page; render(); }
+  const m = e.target.closest('[data-mock]');
+  if (m) { mock = m.dataset.mock; render(); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.shiftKey && /^Digit[1-6]$/.test(e.code)) { page = PAGES[Number(e.code.slice(5)) - 1][0]; render(); }
+});
+render();
+</script>
+</body>
+</html>

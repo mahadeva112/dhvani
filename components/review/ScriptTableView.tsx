@@ -114,6 +114,8 @@ interface ScriptTableViewProps {
   fontSize?: number;
   /** Opens the on-screen phonetic keyboard on a line, as from a cue in the Cues table. */
   onOpenKeyboard?: (seg: AudioSegment) => void;
+  /** A narrow side panel (Turbo's Script): the Paragraph column keeps only its number and play button. */
+  narrow?: boolean;
 }
 
 /**
@@ -138,8 +140,10 @@ export function ScriptTableView({
   onPlayPassage,
   onTogglePlay,
   fontSize = 15,
+  narrow = false,
   onOpenKeyboard,
 }: ScriptTableViewProps) {
+  const cellText = narrow ? CELL_TEXT.replace('px-3', 'px-2') : CELL_TEXT;
   // The getter is a new function each render; the paragraphs only change with the cues.
   const sourceOf = useRef(getSourceText);
   sourceOf.current = getSourceText;
@@ -357,7 +361,7 @@ export function ScriptTableView({
 
   /** The original as running text: each cue's line flows on from the last, the one being heard washed. */
   const sourceParagraph = (cues: AudioSegment[]) => (
-    <div className={CELL_TEXT} lang={sourceLanguage || undefined}>
+    <div className={cellText} lang={sourceLanguage || undefined}>
       {cues.map((seg, i) => (
         <React.Fragment key={String(seg.id)}>
           {i > 0 && ' '}
@@ -389,7 +393,7 @@ export function ScriptTableView({
    * so typing never joins two cues or splits one.
    */
   const dubParagraph = (cues: AudioSegment[], paces: LinePacing[], passageNumber: number) => (
-    <div className={CELL_TEXT} lang={targetLanguage || undefined}>
+    <div className={cellText} lang={targetLanguage || undefined}>
       {cues.map((seg, i) => {
         const id = String(seg.id);
         const typing = edit?.id === id;
@@ -500,18 +504,18 @@ export function ScriptTableView({
 
   return (
     <div ref={rootRef}>
-      <div className="p-3 sm:p-4">
+      <div className={narrow ? 'p-2' : 'p-3 sm:p-4'}>
         <table className="w-full table-fixed border-collapse text-slate-200" style={{ fontSize: `${fontSize}px` }}>
           <colgroup>
-            <col className="w-[5.5rem]" />
+            <col className={narrow ? 'w-[2.6rem]' : 'w-[5.5rem]'} />
             <col />
             <col />
           </colgroup>
           <thead>
             <tr className="text-left text-[11px] font-semibold text-slate-400">
-              <th className="border border-slate-700/70 bg-slate-950/60 px-3 py-2 font-semibold">Paragraph</th>
-              <th className="border border-slate-700/70 bg-slate-950/60 px-3 py-2 font-semibold">{sourceLanguage || 'Original'}</th>
-              <th className="border border-slate-700/70 bg-slate-950/60 px-3 py-2 font-semibold">{targetLanguage || 'Dub script'}</th>
+              <th className={`border border-slate-700/70 bg-slate-950/60 py-2 font-semibold ${narrow ? 'px-1.5' : 'px-3'}`}>{narrow ? '¶' : 'Paragraph'}</th>
+              <th className={`border border-slate-700/70 bg-slate-950/60 py-2 font-semibold ${narrow ? 'px-2' : 'px-3'}`}>{sourceLanguage || 'Original'}</th>
+              <th className={`border border-slate-700/70 bg-slate-950/60 py-2 font-semibold ${narrow ? 'px-2' : 'px-3'}`}>{targetLanguage || 'Dub script'}</th>
             </tr>
           </thead>
           <tbody>
@@ -527,9 +531,9 @@ export function ScriptTableView({
               const playingHere = key === activeKey && isPlaying;
               return (
                 <tr key={key} data-passage={key} className={key === activeKey ? 'bg-indigo-500/[0.06]' : ''}>
-                  <td className="border border-slate-700/70 px-3 py-2.5 align-top text-[11px] text-slate-500">
+                  <td className={`border border-slate-700/70 py-2.5 align-top text-[11px] text-slate-500 ${narrow ? 'px-1' : 'px-3'}`}>
                     <div className="sticky top-2">
-                      <div className="flex items-center justify-between gap-1">
+                      <div className={`flex items-center gap-1 ${narrow ? 'flex-col' : 'justify-between'}`}>
                         <span className="text-[13px] font-semibold text-slate-200">{passage.index + 1}</span>
                         <button
                           type="button"
@@ -545,6 +549,8 @@ export function ScriptTableView({
                           {playingHere ? <Pause className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current ml-px" />}
                         </button>
                       </div>
+                      {!narrow && (
+                      <>
                       <button
                         type="button"
                         onClick={() => onSeek(start)}
@@ -561,6 +567,14 @@ export function ScriptTableView({
                       </div>
                       {fast > 0 && <div className="mt-1 text-rose-300">{fast} {fastLabel}</div>}
                       {tight > 0 && <div className="mt-0.5 text-amber-300/90">{tight} tight</div>}
+                      </>
+                      )}
+                      {narrow && (fast > 0 || tight > 0) && (
+                        <div className="mt-1 flex flex-col items-center gap-0.5" title={[fast > 0 && `${fast} ${fastLabel}`, tight > 0 && `${tight} tight`].filter(Boolean).join(' · ')}>
+                          {fast > 0 && <span className="text-rose-300">{fast}</span>}
+                          {tight > 0 && <span className="text-amber-300/90">{tight}</span>}
+                        </div>
+                      )}
                     </div>
                   </td>
                   <td className="border border-slate-700/70 align-top text-slate-400">{sourceParagraph(cues)}</td>

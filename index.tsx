@@ -1,6 +1,10 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { applyAppSpacing } from './services/appSpacing';
+
+// The gaps the app was left at (Compact to start), on before the first paint.
+applyAppSpacing();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

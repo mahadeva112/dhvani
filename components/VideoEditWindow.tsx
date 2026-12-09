@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownToLine, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ChevronRight, ArrowLeft } from 'lucide-react';
+import { TURBO_BAR_HEIGHT, useTurboTop } from './turbo/TurboMode';
+import { TurboScriptPanel, type TurboPane, type TurboScriptLine } from './turbo/TurboScriptPanel';
+import { ArrowDownToLine, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, ScrollText, SlidersVertical, Mic } from 'lucide-react';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_KINDS, findTitles, type MakeText, type TitleKind } from './TitlesPanel';
 import { MotionInspector, MotionLibrary, MOTION_KINDS, findMotions, type MotionTarget } from './MotionPanel';
@@ -37,9 +39,12 @@ import type { EditedSubtitle, TimelineNote } from '../types';
 import { mergeSubtitles, splitSubtitleAt, type WordTime } from '../services/subtitleEdits';
 import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState } from './CaptionLook';
 import { StylePanel, findCaptionLooks } from './StylePanel';
-import { InspectorCard, InspectorRange, InspectorTabs, InspectorToggle } from './InspectorCard';
+import { InspectorCard, InspectorRange, InspectorTabs } from './InspectorCard';
+import { PhoneticTextarea } from './review/PhoneticTextarea';
 import { captionPresets, lookPatch, styleForCue, type CaptionStyle } from '../services/captionStyle';
 import type { SaidWord } from '../services/videoEdit';
+import { spacingRem, type AppSpacing } from '../services/appSpacing';
+import { useAppSpacing } from './AppSize';
 
 /*
  * Video edit: the dubbed video, its audio and its captions in one window over
@@ -318,8 +323,32 @@ const MARK_PAGES: [MarkKind, PanelId][] = [
   ['transition', 'transitions'],
   ['look', 'filters'],
 ];
-/** The list of kinds down the Library's left side; folded, the Library is only this. */
-const TREE_WIDTH = 168;
+/** The icon rail of kinds down the Library's left side; folded, the Library is only this. */
+const TREE_WIDTH = 68;
+/** The rail's width at the app's Spacing: it follows the gaps, but never below the room its longest name needs. */
+const railWidthAt = (spacing: AppSpacing) => Math.max(60, Math.round((TREE_WIDTH * spacingRem(spacing)) / 0.25));
+/** Each kind's name under its icon on the rail. */
+const RAIL_NAMES: Partial<Record<PanelId, string>> = {
+  fav: 'Favourites',
+  media: 'Media',
+  audio: 'Sound',
+  captions: 'Captions',
+  style: 'Styles',
+  titles: 'Titles',
+  text: 'Texts',
+  motion: 'Effects',
+  transitions: 'Transitions',
+  filters: 'Looks',
+};
+/** Each group's colour on the rail: the icon's tint, and its box when picked. */
+const RAIL_TINT: Record<string, { icon: string; box: string }> = {
+  fav: { icon: 'text-amber-300', box: 'bg-amber-300 shadow-amber-400/30' },
+  Media: { icon: 'text-sky-400', box: 'bg-sky-400 shadow-sky-400/30' },
+  Captions: { icon: 'text-amber-400', box: 'bg-amber-400 shadow-amber-400/30' },
+  Text: { icon: 'text-fuchsia-400', box: 'bg-fuchsia-400 shadow-fuchsia-400/30' },
+  Video: { icon: 'text-emerald-400', box: 'bg-emerald-400 shadow-emerald-400/30' },
+  Audio: { icon: 'text-cyan-400', box: 'bg-cyan-400 shadow-cyan-400/30' },
+};
 /** What the Inspector's tabs are for each kind of thing picked (and for the project, with nothing picked). */
 type InspectorTab = { id: string; label: string; icon: React.ComponentType<{ className?: string }>; hint: string };
 const INSPECTOR_TABS: Record<'clip' | 'text' | 'caption' | 'project', InspectorTab[]> = {
@@ -476,7 +505,28 @@ export const VideoEditWindow: React.FC<{
   /** The export buttons, given what an export needs from here. */
   renderExport?: (info: { trim: VideoTrim | null; length: number; insertLimit: number; videoSize: { width: number; height: number } | null; captions: EditedSubtitle[] }) => React.ReactNode;
   onClose: () => void;
+  /** Turbo: its page bar runs along the bottom of the screen, so the window stops above it. */
+  turbo?: boolean;
+  /** Turbo: the left panel asked for by its pages (Media Pool, Effects or Script); `at` makes the same ask again show it again. */
+  turboPane?: { pane: TurboPane; at: number } | null;
+  /** Turbo's Script panel: change the wording, which happens on Review. */
+  onEditScript?: () => void;
+  /** Turbo's Voices and Dub panels: the cast, and Dub & sync with what the next Sync uses. */
+  renderTurboPanel?: (pane: 'voices' | 'dub') => React.ReactNode;
+  /** Turbo: the left panel now on screen, or null with it hidden. */
+  onTurboPaneChange?: (pane: TurboPane | null) => void;
+  /** Turbo's Script panel: the dub lines where Sync placed them. */
+  scriptLines?: TurboScriptLine[];
+  /** Turbo: the Script panel's editing (the words typed in place), as before the dub. */
+  scriptProps?: Partial<React.ComponentProps<typeof TurboScriptPanel>>;
 }> = ({
+  turbo = false,
+  turboPane = null,
+  onTurboPaneChange,
+  onEditScript,
+  renderTurboPanel,
+  scriptLines = [],
+  scriptProps,
   video,
   clock,
   projectName,
@@ -527,12 +577,32 @@ export const VideoEditWindow: React.FC<{
   onMediaChange,
   onClose,
 }) => {
+  const turboTop = useTurboTop();
   /** The Frame dropdown under the shape chip on the picture. */
   const [frameOpen, setFrameOpen] = useState(false);
   /** The Media bin's file shown in the Source viewer, whether the viewer shows it, and each file's In and Out. */
   const [source, setSource] = useState<MediaItem | null>(null);
   const [viewer, setViewer] = useState<'program' | 'source'>('program');
   const [sourceMarks, setSourceMarks] = useState<Record<string, SourceMarks>>({});
+  /** Turbo: Source and Timeline viewers side by side, as Resolve's Edit page (kept on this computer). */
+  const [dual, setDual] = useState(() => {
+    try {
+      return localStorage.getItem('dhvani_turbo_dual') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const flipDual = () => {
+    setDual((on) => {
+      try {
+        localStorage.setItem('dhvani_turbo_dual', on ? 'off' : 'on');
+      } catch {
+        /* private window: only this time */
+      }
+      return !on;
+    });
+  };
+  /** Keys go to the Source viewer: the one picked of the two, or the one on screen with a single viewer. */
   const sourceShown = viewer === 'source' && source !== null;
   const frameChipRef = useRef<HTMLButtonElement>(null);
   const framePopRef = useRef<HTMLDivElement>(null);
@@ -955,6 +1025,8 @@ export const VideoEditWindow: React.FC<{
       } else if (k === 'j') seek(Math.max(0, at() - 5));
       else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') done = lane.stepCut(e.key === 'ArrowDown' ? 1 : -1);
       else done = false;
+      // A dub line picked: the rest of Edit timing's keys (D, Q, L, N, /, ← →, F2, ?…) reach it with the focus anywhere in the window.
+      if (!done && !inTimeline && !inSource && picking === 'audio' && !mod && !e.altKey && e.key !== 'Escape' && dubActions.current) done = dubActions.current.key(e);
       if (!done) return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -980,9 +1052,34 @@ export const VideoEditWindow: React.FC<{
   /** The Effects Library kind open, and whether the Library is open (a click on the lit kind folds it to its list). */
   const [panel, setPanel] = useState<PanelId>('captions');
   const [pageOpen, setPageOpen] = useState(true);
+  /*
+   * Turbo's interface row, as DaVinci's: the left column shows the Library
+   * (Media Pool or Effects) or the Script, or nothing; the right one the
+   * Inspector, the Mixer, or nothing. Without Turbo both are as always.
+   */
+  const [leftPane, setLeftPane] = useState<'library' | 'script' | 'voices' | 'dub'>('library');
+  const [leftHidden, setLeftHidden] = useState(false);
+  const [rightPane, setRightPane] = useState<'inspector' | 'mixer' | null>('inspector');
+  const effectsPanel = useRef<PanelId>('captions');
+  if (panel !== 'media') effectsPanel.current = panel;
+  const turboPaneNow: TurboPane | null = leftHidden ? null : leftPane !== 'library' ? leftPane : panel === 'media' ? 'media' : 'effects';
+  const showLeft = (pane: TurboPane) => {
+    setLeftHidden(false);
+    if (pane === 'script' || pane === 'voices' || pane === 'dub') return setLeftPane(pane);
+    setLeftPane('library');
+    setPageOpen(true);
+    setPanel(pane === 'media' ? 'media' : effectsPanel.current);
+  };
+  useEffect(() => {
+    if (turbo && turboPane) showLeft(turboPane.pane);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turbo, turboPane]);
+  useEffect(() => {
+    if (turbo) onTurboPaneChange?.(turboPaneNow);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turbo, turboPaneNow]);
   /** The kind picked under Titles and under Text effects in the tree (null: all of them), and which of the two are opened out. */
   const [librarySub, setLibrarySub] = useState<{ titles: TitleKind | null; motion: MotionKind | null }>({ titles: null, motion: null });
-  const [treeOpen, setTreeOpen] = useState<Record<TreeParent, boolean>>({ titles: true, motion: false });
   /** The Library's one search, and the kind it is narrowed to (null: every kind with a match). */
   const [libraryQuery, setLibraryQuery] = useState('');
   const [searchKind, setSearchKind] = useState<PanelId | null>(null);
@@ -1013,9 +1110,14 @@ export const VideoEditWindow: React.FC<{
     return () => watch.disconnect();
   }, []);
   /** Room the picture always keeps between the side columns. */
+  const railWidth = railWidthAt(useAppSpacing());
   const room = Math.max(0, bodyWidth - 24 - 24 - VIEWER_MIN);
   const inspectorShown = Math.round(Math.min(inspectorWidth, Math.max(INSPECTOR_NARROW, room * 0.5)));
-  const libraryShown = Math.round(Math.min(pageOpen ? pageWidth : TREE_WIDTH, Math.max(TREE_WIDTH, room - inspectorShown)));
+  const rightShown = rightPane ? inspectorShown : 0;
+  const libraryShown = Math.round(Math.min(pageOpen || leftPane !== 'library' ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
+  /** Two viewers only when both get a viewer's least width beside the panels shown; else one, Source and Timeline taking turns. */
+  const dualFits = bodyWidth - 24 - 24 - (leftHidden ? 0 : libraryShown) - rightShown >= 2 * 300 + 12;
+  const dualOn = Boolean(turbo) && dual && dualFits;
   const keepInspectorWidth = (w: number | null) => {
     try {
       if (w === null) localStorage.removeItem(INSPECTOR_WIDTH_KEY);
@@ -1974,10 +2076,7 @@ export const VideoEditWindow: React.FC<{
     }
     setPanel(id);
     setPageOpen(true);
-    if (parent) {
-      setLibrarySub((was) => ({ ...was, [parent]: null }));
-      setTreeOpen((was) => ({ ...was, [parent]: true }));
-    }
+    if (parent) setLibrarySub((was) => ({ ...was, [parent]: null }));
   };
   const openSub = (parent: TreeParent, name: string) => {
     if (pageOpen && !searching && panel === parent && librarySub[parent] === name) {
@@ -2206,7 +2305,13 @@ export const VideoEditWindow: React.FC<{
   const outSize = framed ?? videoSize;
   const chip = 'h-6 rounded-md flex items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-40 cursor-default';
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Video edit" className="fixed inset-0 z-[45] flex flex-col bg-[#08090a] text-slate-100">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Video edit"
+      className={`fixed inset-0 z-[45] flex flex-col bg-[#08090a] text-slate-100 ${turbo ? 'turbo-ve' : ''}`}
+      style={turbo ? { top: turboTop, bottom: TURBO_BAR_HEIGHT } : undefined}
+    >
       <PageScrollLock />
       <header className="h-14 shrink-0 flex items-center gap-3 px-4 border-b border-edge" style={{ background: 'linear-gradient(180deg,#121317,#0e0f12)' }}>
         <span
@@ -2262,22 +2367,124 @@ export const VideoEditWindow: React.FC<{
           {formatClock(length)}
         </span>
         <span className="flex items-center gap-2">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: cues })}</span>
-        <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
-        <button
-          type="button"
-          onClick={onClose}
-          title="Close Video edit and go back to the Dub step"
-          aria-label="Close"
-          className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        {/* Turbo has no Dub step to go back to: its pages along the bottom are the way out. */}
+        {!turbo && (
+          <>
+            <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
+            <button
+              type="button"
+              onClick={onClose}
+              title="Close Video edit and go back to the Dub step"
+              aria-label="Close"
+              className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </>
+        )}
       </header>
+
+      {turbo && (
+        /* Turbo's interface row, as DaVinci's: each button shows its panel, a click on the lit one hides it. */
+        <div role="toolbar" aria-label="Panels" className="h-9 shrink-0 flex items-center gap-0.5 px-2 border-b border-black bg-[#17181b]">
+          {(
+            [
+              ['media', 'Media Pool', <FolderOpen key="i" className="w-3.5 h-3.5" />, 'The files brought in, to drag onto the timeline'],
+              ['effects', 'Effects', <span key="i" className="w-3.5 text-center font-serif italic font-bold text-[12px] leading-none">fx</span>, 'Captions, titles, text motion, looks and transitions'],
+              ['script', 'Script', <ScrollText key="i" className="w-3.5 h-3.5" />, 'Every dub line with the original under it; a click plays from it'],
+              ['voices', 'Voices', <Mic key="i" className="w-3.5 h-3.5" />, 'Who speaks, and the voice each one gets'],
+              ['dub', 'Dub', <AudioLines key="i" className="w-3.5 h-3.5" />, 'Dub & sync: Sync again, what it uses, and saving the dub'],
+            ] as const
+          ).filter(([pane]) => (pane !== 'voices' && pane !== 'dub') || renderTurboPanel).map(([pane, label, icon, hint]) => {
+            const on = turboPaneNow === pane;
+            return (
+              <button
+                key={pane}
+                type="button"
+                aria-pressed={on}
+                onClick={() => (on ? setLeftHidden(true) : showLeft(pane))}
+                title={on ? `Hide ${label}` : hint}
+                className={`h-7 px-2.5 rounded-md flex items-center gap-1.5 text-[12px] cursor-default ${on ? 'text-slate-100 [&>*:first-child]:text-violet-300' : 'text-slate-400 hover:text-slate-100 hover:bg-white/5'}`}
+              >
+                {icon}
+                {label}
+              </button>
+            );
+          })}
+          <span className="flex-1" />
+          <button
+            type="button"
+            aria-pressed={dual}
+            onClick={flipDual}
+            title={
+              dual
+                ? dualFits
+                  ? 'One viewer: Source and Timeline take turns (Q flips them)'
+                  : 'Two viewers are on, but there is no room for both beside the panels: hide a panel, or widen the window'
+                : 'Two viewers: Source beside the Timeline viewer'
+            }
+            className={`h-7 px-2.5 rounded-md flex items-center gap-1.5 text-[12px] cursor-default ${dual ? 'text-slate-100 [&>*:first-child]:text-violet-300' : 'text-slate-400 hover:text-slate-100 hover:bg-white/5'}`}
+          >
+            <Columns2 className="w-3.5 h-3.5" />
+            Dual viewer
+          </button>
+          <span className="w-px h-4 bg-white/10 mx-1" aria-hidden="true" />
+          {(
+            [
+              ['mixer', 'Mixer', <SlidersVertical key="i" className="w-3.5 h-3.5" />, 'The sound of the MP4: the dub, the music, the video’s own sound'],
+              ['inspector', 'Inspector', <SlidersHorizontal key="i" className="w-3.5 h-3.5" />, 'What is picked, or the project with nothing picked'],
+            ] as const
+          ).map(([pane, label, icon, hint]) => {
+            const on = rightPane === pane;
+            return (
+              <button
+                key={pane}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setRightPane(on ? null : pane)}
+                title={on ? `Hide ${label}` : hint}
+                className={`h-7 px-2.5 rounded-md flex items-center gap-1.5 text-[12px] cursor-default ${on ? 'text-slate-100 [&>*:first-child]:text-violet-300' : 'text-slate-400 hover:text-slate-100 hover:bg-white/5'}`}
+              >
+                {icon}
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="flex-1 min-h-0 flex">
         <div ref={bodyRef} className="flex-1 min-w-0 min-h-0 flex flex-col p-3 gap-0">
           <div className="flex-1 min-h-0 flex gap-3">
+            {turbo && !leftHidden && leftPane === 'script' && (
+              <aside aria-label="Script" className={`${PANEL} relative shrink-0 min-h-0 flex flex-col overflow-hidden`} style={{ width: libraryShown }}>
+                <div className="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge">
+                  <ScrollText className="w-4 h-4 text-violet-300" aria-hidden="true" />
+                  <span className="text-[13px] font-semibold">Script</span>
+                  <span className="text-[11px] text-slate-500 truncate">{targetLanguage} dub · {scriptLines.length} lines</span>
+                </div>
+                <TurboScriptPanel
+                  lines={scriptLines}
+                  time={clock.currentTime}
+                  playing={clock.isPlaying}
+                  onSeek={onSeek}
+                  onEdit={onEditScript}
+                  {...scriptProps}
+                />
+              </aside>
+            )}
+            {turbo && !leftHidden && (leftPane === 'voices' || leftPane === 'dub') && renderTurboPanel && (
+              <aside aria-label={leftPane === 'voices' ? 'Voices' : 'Dub'} className={`${PANEL} relative shrink-0 min-h-0 flex flex-col overflow-hidden`} style={{ width: libraryShown }}>
+                <div className="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge">
+                  {leftPane === 'voices' ? <Mic className="w-4 h-4 text-violet-300" aria-hidden="true" /> : <AudioLines className="w-4 h-4 text-violet-300" aria-hidden="true" />}
+                  <span className="text-[13px] font-semibold">{leftPane === 'voices' ? 'Voices' : 'Dub'}</span>
+                  <span className="text-[11px] text-slate-500 truncate">{leftPane === 'voices' ? 'Who speaks, and their voice' : `${targetLanguage} dub`}</span>
+                </div>
+                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3 flex flex-col gap-3 [&>*]:shrink-0">{renderTurboPanel(leftPane)}</div>
+              </aside>
+            )}
             {/* Effects Library, as Resolve's: the kinds down the left, what the picked one holds beside them; a click on the lit kind folds it to the list */}
+            {!leftHidden && leftPane === 'library' && (
             <aside
               aria-label="Effects Library"
               className={`${PANEL} relative shrink-0 min-h-0 flex flex-col`}
@@ -2316,10 +2523,14 @@ export const VideoEditWindow: React.FC<{
                 className="absolute -right-[7px] top-3 bottom-3 z-20 w-2.5 cursor-col-resize rounded-full hover:bg-violet-400/40 focus-visible:bg-violet-400/60 focus:outline-none"
               />
               )}
-              <div className="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge min-w-0">
-                <LibraryBig className="w-4 h-4 text-violet-300 shrink-0" />
-                <span className="text-[13px] font-semibold shrink-0">{pageOpen ? 'Effects Library' : 'Library'}</span>
-                <span className="flex-1" />
+              <div className={`h-11 shrink-0 flex items-center gap-2 border-b border-edge min-w-0 ${pageOpen ? 'px-3' : 'justify-center'}`}>
+                {pageOpen && (
+                  <>
+                    <LibraryBig className="w-4 h-4 text-violet-300 shrink-0" />
+                    <span className="text-[13px] font-semibold shrink-0">Effects Library</span>
+                    <span className="flex-1" />
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => setPageOpen(!pageOpen)}
@@ -2370,79 +2581,42 @@ export const VideoEditWindow: React.FC<{
                   role="tablist"
                   aria-label="Effects Library"
                   aria-orientation="vertical"
-                  className={`shrink-0 flex flex-col p-1.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none] ${pageOpen ? 'border-r border-edge' : ''}`}
-                  style={{ width: TREE_WIDTH }}
+                  className={`shrink-0 flex flex-col gap-0.5 px-1 py-1.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none] ${pageOpen ? 'border-r border-edge' : ''}`}
+                  style={{ width: railWidth }}
                 >
                   {LIBRARY_TREE.map((group, g) => (
                     <React.Fragment key={g}>
-                      {group.heading && (
-                        <span className="mt-2.5 mb-0.5 px-2 shrink-0 text-[10px] uppercase tracking-wider text-slate-500 font-semibold select-none">{group.heading}</span>
-                      )}
+                      {g > 0 && <span aria-hidden="true" className="shrink-0 h-px mx-2 my-1 bg-edge" />}
                       {group.items.map((id) => {
                         const item = tabs.find((t) => t.id === id);
                         if (!item) return null;
                         const { label, icon: Icon, hint } = item;
-                        const parent = id === 'titles' || id === 'motion' ? id : null;
-                        const sub = parent ? librarySub[parent] : null;
+                        const tint = RAIL_TINT[group.heading ?? 'fav'];
                         const on = pageOpen && panel === id && (searching ? searchKind === id : true);
-                        const lit = on && !sub;
                         const count = libCount[id];
+                        // The count shows on the icon for Favourites, and while searching for every kind it finds.
+                        const badge = (searching || id === 'fav') && count ? count : undefined;
                         return (
-                          <React.Fragment key={id}>
-                            <button
-                              type="button"
-                              role="tab"
-                              aria-selected={on}
-                              title={lit && !searching ? `${label}: click again to fold the Library` : `${label}: ${hint}`}
-                              onClick={() => openKind(id)}
-                              className={`relative h-8 shrink-0 rounded-md flex items-center gap-1.5 pl-1 pr-2 text-[12px] text-left cursor-default transition-colors ${
-                                lit ? 'bg-violet-500/15 text-violet-100 font-medium' : on || panel === id ? 'text-slate-200 hover:bg-white/5' : 'text-slate-400 hover:text-white hover:bg-white/5'
-                              } ${searching && count === 0 ? 'opacity-40' : ''}`}
-                            >
-                              {parent ? (
-                                <span
-                                  role="button"
-                                  tabIndex={-1}
-                                  aria-label={treeOpen[parent] ? `Close ${label}` : `Open ${label}`}
-                                  aria-expanded={treeOpen[parent]}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setTreeOpen((was) => ({ ...was, [parent]: !was[parent] }));
-                                  }}
-                                  className="w-4 h-4 shrink-0 rounded grid place-items-center text-slate-500 hover:text-slate-200"
-                                >
-                                  <ChevronRight className={`w-3 h-3 transition-transform ${treeOpen[parent] ? 'rotate-90' : ''}`} />
-                                </span>
-                              ) : (
-                                <span aria-hidden="true" className="w-4 shrink-0" />
-                              )}
-                              <Icon className={`w-4 h-4 shrink-0 ${lit ? 'text-violet-300' : id === 'fav' && marks.favourites.length ? 'text-amber-300' : ''}`} />
-                              <span className="flex-1 min-w-0 truncate">{label}</span>
-                              {count !== undefined && <span className="shrink-0 text-[10.5px] tabular-nums text-slate-500">{count}</span>}
-                              {lit && <span aria-hidden="true" className="absolute -left-1.5 top-1.5 bottom-1.5 w-[3px] rounded-r bg-violet-400" />}
-                            </button>
-                            {parent &&
-                              treeOpen[parent] &&
-                              TREE_SUBS[parent].map((name) => {
-                                const subOn = pageOpen && !searching && panel === parent && sub === name;
-                                return (
-                                  <button
-                                    key={name}
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={subOn}
-                                    title={`${label}: ${name}`}
-                                    onClick={() => openSub(parent, name)}
-                                    className={`relative h-7 shrink-0 rounded-md flex items-center pl-[46px] pr-2 text-[11.5px] text-left cursor-default transition-colors ${
-                                      subOn ? 'bg-violet-500/15 text-violet-100 font-medium' : 'text-slate-400 hover:text-white hover:bg-white/5'
-                                    }`}
-                                  >
-                                    <span className="truncate">{name}</span>
-                                    {subOn && <span aria-hidden="true" className="absolute -left-1.5 top-1 bottom-1 w-[3px] rounded-r bg-violet-400" />}
-                                  </button>
-                                );
-                              })}
-                          </React.Fragment>
+                          <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={on}
+                            aria-label={label}
+                            title={on && !searching ? `${label}: click again to fold the Library` : `${label}${count !== undefined ? ` (${count})` : ''}: ${hint}`}
+                            onClick={() => openKind(id)}
+                            className={`relative h-13 shrink-0 rounded-[10px] flex flex-col items-center justify-center gap-0.5 cursor-default transition-colors ${
+                              on ? 'text-white' : 'text-slate-400 hover:text-white hover:bg-white/5'
+                            } ${searching && count === 0 ? 'opacity-40' : ''}`}
+                          >
+                            <span className={`w-7.5 h-6.5 rounded-lg grid place-items-center transition-colors ${on ? `${tint.box} text-slate-950 shadow-lg` : tint.icon}`}>
+                              <Icon className="w-4 h-4" />
+                            </span>
+                            <span className="max-w-full px-0.5 truncate text-[9.5px] leading-none tracking-tight">{RAIL_NAMES[id] ?? label}</span>
+                            {badge !== undefined && (
+                              <span className="absolute top-1 right-1 min-w-[15px] h-[14px] px-[3px] rounded-full bg-slate-700 text-[9px] leading-[14px] text-center tabular-nums text-slate-200">{badge}</span>
+                            )}
+                          </button>
                         );
                       })}
                     </React.Fragment>
@@ -2455,6 +2629,28 @@ export const VideoEditWindow: React.FC<{
                   searching || panel === 'captions' || panel === 'fav' || panel === 'titles' || panel === 'motion' ? 'overflow-y-auto custom-scrollbar [&>*]:shrink-0' : 'overflow-hidden'
                 }`}
               >
+                {!searching && (panel === 'titles' || panel === 'motion') && (
+                  <div role="tablist" aria-label={`Kinds of ${panel === 'titles' ? 'title' : 'text effect'}`} className="flex flex-wrap gap-1">
+                    {['All', ...TREE_SUBS[panel]].map((name) => {
+                      const sub = librarySub[panel];
+                      const subOn = name === 'All' ? !sub : sub === name;
+                      return (
+                        <button
+                          key={name}
+                          type="button"
+                          role="tab"
+                          aria-selected={subOn}
+                          onClick={() => (name === 'All' ? setLibrarySub((was) => ({ ...was, [panel]: null })) : openSub(panel, name))}
+                          className={`h-5 px-2 rounded-full border text-[10.5px] leading-none whitespace-nowrap cursor-default transition-colors ${
+                            subOn ? 'bg-violet-500/20 border-violet-400/50 text-violet-50' : 'bg-white/[0.04] border-transparent text-slate-400 hover:text-slate-100 hover:bg-white/[0.08]'
+                          }`}
+                        >
+                          {name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {searching ? (
                   librarySearchView()
                 ) : panel === 'fav' ? (
@@ -2531,9 +2727,72 @@ export const VideoEditWindow: React.FC<{
               )}
               </div>
             </aside>
+            )}
 
+            {dualOn && (
+              // Source, as Resolve's dual viewer: the Media Pool file opened, to mark In and Out and place it. A click makes it the viewer keys go to.
+              <section
+                aria-label="Source"
+                onPointerDownCapture={() => source && setViewer('source')}
+                className={`${PANEL} relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden ${sourceShown ? 'ring-1 ring-violet-400/60' : ''}`}
+              >
+                <div className="h-9 shrink-0 flex items-center gap-2 px-3 border-b border-edge text-[11.5px]">
+                  <span className="font-semibold text-slate-200">Source</span>
+                  <span className="truncate text-slate-500" title={source?.file.name}>{source ? source.file.name : 'nothing open'}</span>
+                  {source && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSource(null);
+                        setViewer('program');
+                      }}
+                      aria-label="Close the file in the Source viewer"
+                      title="Close the file in the Source viewer"
+                      className="ml-auto h-6 w-6 rounded-md grid place-items-center text-slate-400 hover:text-white hover:bg-white/5 cursor-default"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+                <div className="relative flex-1 min-h-0">
+                  {source ? (
+                    <div className="absolute inset-0">
+                      <SourceViewer
+                        file={source.file}
+                        marks={sourceMarks[source.id] ?? { in: 0, out: null }}
+                        onMarks={(marks) => setSourceMarks((all) => ({ ...all, [source.id]: marks }))}
+                        track={insertLane.picked ? insertTrack(insertLane.picked) : 2}
+                        busy={insertLane.status === 'Reading video and audio…'}
+                        onPlace={(mode, from, to) => void insertLane.placeFromSource(source.file, from, to, mode)}
+                        active={sourceShown}
+                        named
+                      />
+                    </div>
+                  ) : (
+                    <div className="absolute inset-0 grid place-items-center p-6 text-center">
+                      <div className="max-w-[16rem] flex flex-col items-center gap-2">
+                        <FolderOpen className="w-6 h-6 text-slate-600" aria-hidden="true" />
+                        <p className="text-[12px] text-slate-400 leading-snug">Open a file from the Media Pool to see it here, mark In and Out, and place it on the timeline.</p>
+                        <button
+                          type="button"
+                          onClick={() => showLeft('media')}
+                          className="h-7 px-2.5 rounded-md border border-edge text-[11.5px] text-slate-200 hover:bg-white/5 cursor-default"
+                        >
+                          Show the Media Pool
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
             {/* Program: the picture as the MP4 will show it; its controls sit in a bar over it, never on the picture */}
-            <section aria-label="Program" className={`${PANEL} relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden`}>
+            <section
+              aria-label="Program"
+              onPointerDownCapture={dualOn ? () => setViewer('program') : undefined}
+              className={`${PANEL} relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden ${dualOn && source && !sourceShown ? 'ring-1 ring-violet-400/60' : ''}`}
+            >
               <div className="order-2 relative flex-1 min-h-0">
               <div
                 ref={stageRef}
@@ -2768,7 +3027,7 @@ export const VideoEditWindow: React.FC<{
                   )}
                 </div>
               </div>
-              {sourceShown && source && (
+              {sourceShown && source && !dualOn && (
                 <div className="absolute inset-0 z-[25]">
                   <SourceViewer
                     file={source.file}
@@ -2780,7 +3039,7 @@ export const VideoEditWindow: React.FC<{
                   />
                 </div>
               )}
-              {source && (
+              {source && !dualOn && (
                 // Source | Program, as Resolve's single viewer: Q flips between them.
                 <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 p-1 rounded-lg bg-black/70 backdrop-blur-sm border border-white/10 text-[11px]" role="group" aria-label="Viewer">
                   {(['source', 'program'] as const).map((v) => (
@@ -2800,7 +3059,7 @@ export const VideoEditWindow: React.FC<{
                   </button>
                 </div>
               )}
-              {frameOpen && !sourceShown && (
+              {frameOpen && (dualOn || !sourceShown) && (
                 // The Frame, dropped down from the shape chip over the picture; it scrolls when the picture is short.
                 <div
                   ref={framePopRef}
@@ -2814,7 +3073,20 @@ export const VideoEditWindow: React.FC<{
               )}
             </section>
 
+            {rightPane === 'mixer' && (
+              <aside aria-label="Mixer" className={`${PANEL} relative shrink-0 min-h-0 flex flex-col overflow-hidden`} style={{ width: inspectorShown }}>
+                <div className="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge">
+                  <SlidersVertical className="w-4 h-4 text-violet-300" aria-hidden="true" />
+                  <span className="text-[13px] font-semibold">Mixer</span>
+                  <span className="text-[11px] text-slate-500 truncate">The sound of the MP4</span>
+                </div>
+                <div className="flex-1 min-h-0 flex flex-col p-3">
+                  <MixPanel mix={mix} onChange={onMixChange} tracks={audioTracks} />
+                </div>
+              </aside>
+            )}
             {/* Inspector: what was picked last (a video clip, a text, a caption); with nothing picked, the project and what the MP4 will have */}
+            {rightPane === 'inspector' && (
             <aside
               aria-label="Inspector"
               className={`${PANEL} relative shrink-0 min-h-0 flex flex-col`}
@@ -3012,8 +3284,11 @@ export const VideoEditWindow: React.FC<{
                     words={captionWordTimes(cues[selected], captionSaidWords)}
                     maxCps={maxCps}
                     hasNext={selected + 1 < cues.length}
+                    key={selected}
                     highlight={captionStyle.highlight}
+                    language={targetLanguage}
                     onHighlight={(highlight) => onCaptionStyleChange({ ...captionStyle, highlight })}
+                    onText={(text) => saveCaptions(captions.map((c, n) => (n === selected ? { ...c, text } : c)))}
                     onNudge={(edge, frames) => {
                       const next = dragCaption(captions, selected, edge, frames * FRAME_SECONDS, { total });
                       if (next !== captions) saveCaptions(next);
@@ -3026,7 +3301,7 @@ export const VideoEditWindow: React.FC<{
                       saveCaptions(captions.filter((_, n) => n !== selected));
                       setPicked(-1);
                     }}
-                    onGoTo={() => onSeek(cues[selected].start)}
+                    onGoTo={onSeek}
                   />
                   )}
                   {tabNow === 'words' && (
@@ -3096,6 +3371,7 @@ export const VideoEditWindow: React.FC<{
                 />
               )}
             </aside>
+            )}
           </div>
 
           {/* The border between the top and the timeline: drag it to give either more room */}
@@ -3368,7 +3644,12 @@ const ratioLabel = (width: number, height: number) => {
   return near ? near[1] : `${r.toFixed(2)}:1`;
 };
 
-/** The caption picked (or being said), close up: its words and their times, its edges a frame at a time. */
+/**
+ * The caption picked (or being said), laid out as the Inspector's other tabs:
+ * its words, typed phonetically (Roman letters become the dub's script as each
+ * word ends; Ctrl + G turns it off), its edges a frame at a time, the word
+ * highlight, and Merge next / Delete.
+ */
 const CaptionCard: React.FC<{
   cue: EditedSubtitle;
   index: number;
@@ -3377,85 +3658,116 @@ const CaptionCard: React.FC<{
   maxCps: number;
   hasNext: boolean;
   highlight: boolean;
+  language: string;
   onHighlight: (on: boolean) => void;
+  onText: (text: string) => void;
   onNudge: (edge: 'start' | 'end', frames: number) => void;
   onMerge: () => void;
   onDelete: () => void;
-  onGoTo: () => void;
-}> = ({ cue, index, count, maxCps, hasNext, highlight, onHighlight, onNudge, onMerge, onDelete, onGoTo }) => {
+  onGoTo: (time: number) => void;
+}> = ({ cue, maxCps, hasNext, highlight, language, onHighlight, onText, onNudge, onMerge, onDelete, onGoTo }) => {
+  /** What is typed and not saved yet; saved on Enter or leaving the box. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? cue.text;
+  const area = useRef<HTMLTextAreaElement>(null);
+  const save = (value = text) => {
+    if (value !== cue.text) onText(value);
+    setDraft(null);
+  };
+  // The box grows with its lines, wrapped ones too.
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [text]);
   const length = cue.end - cue.start;
-  const cps = length > 0 ? cue.text.replace(/\s+/g, '').length / length : 0;
-  const nudge = (edge: 'start' | 'end') => (
-    <div className="rounded-lg border border-edge bg-[#16171b] p-2 flex flex-col gap-1">
-      <span className="text-[10.5px] text-slate-500">{edge === 'start' ? 'In' : 'Out'} · a frame at a time</span>
-      <span className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => onNudge(edge, -1)}
-          title={`${edge === 'start' ? 'Start' : 'End'} one frame earlier`}
-          aria-label={`${edge === 'start' ? 'Start' : 'End'} one frame earlier`}
-          className="w-6 h-6 rounded-md bg-slate-800 hover:bg-slate-700 flex items-center justify-center cursor-default"
-        >
+  const cps = length > 0 ? text.replace(/\s+/g, '').length / length : 0;
+  const fastNow = cps > maxCps;
+  const edgeRow = (edge: 'start' | 'end') => {
+    const name = edge === 'start' ? 'Start' : 'End';
+    const at = edge === 'start' ? cue.start : cue.end;
+    const step = 'w-6 h-6 shrink-0 rounded-md bg-[#1d1f24] border border-[#2a2c32] text-slate-300 hover:text-white hover:border-slate-500 grid place-items-center cursor-default';
+    return (
+      <div className="flex items-center gap-2 text-[12px]">
+        <span className="w-8 shrink-0 text-slate-400">{edge === 'start' ? 'In' : 'Out'}</span>
+        <button type="button" onClick={() => onNudge(edge, -1)} title={`${name} one frame earlier`} aria-label={`${name} one frame earlier`} className={step}>
           <Minus className="w-3 h-3" />
         </button>
-        <span className="flex-1 text-center font-mono text-[12.5px] tabular-nums text-slate-100">{formatTimecode(edge === 'start' ? cue.start : cue.end).slice(3)}</span>
         <button
           type="button"
-          onClick={() => onNudge(edge, 1)}
-          title={`${edge === 'start' ? 'Start' : 'End'} one frame later`}
-          aria-label={`${edge === 'start' ? 'Start' : 'End'} one frame later`}
-          className="w-6 h-6 rounded-md bg-slate-800 hover:bg-slate-700 flex items-center justify-center cursor-default"
+          onClick={() => onGoTo(at)}
+          title={`Go to the caption's ${edge === 'start' ? 'start' : 'end'}`}
+          className="flex-1 min-w-0 h-6 rounded-md text-center font-mono text-[12.5px] tabular-nums text-slate-100 hover:bg-white/5 cursor-default"
         >
+          {formatTimecode(at).slice(3)}
+        </button>
+        <button type="button" onClick={() => onNudge(edge, 1)} title={`${name} one frame later`} aria-label={`${name} one frame later`} className={step}>
           <Plus className="w-3 h-3" />
         </button>
-      </span>
-    </div>
-  );
-  const fastNow = cps > maxCps;
-  return (
-    <div className="shrink-0 rounded-xl border border-violet-400/40 overflow-hidden bg-[linear-gradient(180deg,rgba(139,92,246,.10),#0f1013_55%)]">
-      <div className="flex items-center gap-2 px-3 h-9 border-b border-edge text-[11px]">
-        <span className="px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-100 font-semibold">Caption {index + 1}</span>
-        <span className="text-slate-400 font-mono tabular-nums">
-          {length.toFixed(2)} s · <span className={fastNow ? 'text-amber-300' : ''}>{Math.round(cps)} cps</span>
-        </span>
-        <span className="flex-1" />
-        <span className="text-slate-500 tabular-nums">
-          {index + 1} / {count}
-        </span>
-        <button type="button" onClick={onGoTo} title="Go to this caption" className="h-6 px-1.5 rounded-md text-slate-300 hover:bg-slate-800 cursor-default">
-          Go to
-        </button>
       </div>
-      <div className="p-3 flex flex-col gap-3">
-        <p className="rounded-lg bg-[#0b0c0e] border border-edge px-3 py-2.5 text-[15px] leading-snug text-white whitespace-pre-line">{cue.text}</p>
-        <div className="grid grid-cols-2 gap-2">
-          {nudge('start')}
-          {nudge('end')}
-        </div>
-        <div className="flex items-center gap-1.5 text-[11.5px]">
-          <span className="flex items-center gap-2 mr-auto text-slate-300" title="Light the word the dub is saying (its colour: Inspector, nothing picked, Captions)">
-            <InspectorToggle label="Word highlight" on={highlight} onChange={onHighlight} />
-            Word highlight
+    );
+  };
+  return (
+    <div className="flex flex-col gap-2.5">
+        <PhoneticTextarea
+          ref={area}
+          aria-label="Caption text"
+          lang={language || undefined}
+          language={language}
+          spellCheck={false}
+          rows={1}
+          value={text}
+          onChange={setDraft}
+          onEnter={(value) => {
+            save(value);
+            area.current?.blur();
+          }}
+          onBlur={() => save()}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              setDraft(null);
+              area.current?.blur();
+            }
+          }}
+          title="Type in English letters for the dub's script · Enter saves · Shift + Enter a new line · Esc puts it back · Ctrl + G phonetic on or off"
+          // Plain text until clicked: no box around it, a faint one on hover, the edit ring while typing.
+          className="w-full resize-none overflow-hidden rounded-md bg-transparent border border-transparent px-1.5 py-1 text-[15px] leading-snug text-white whitespace-pre-wrap break-words cursor-text hover:bg-white/[0.04] focus:outline-none focus:bg-[#0b0c0e] focus:border-violet-500"
+        />
+      <InspectorCard
+        icon={Clock}
+        title="Timing"
+        foldable={false}
+        value={
+          <span className="font-mono tabular-nums">
+            {length.toFixed(2)} s · <span className={fastNow ? 'text-amber-300' : ''}>{Math.round(cps)} cps</span>
           </span>
-          <button
-            type="button"
-            onClick={onMerge}
-            disabled={!hasNext}
-            title="Join with the next caption (Ctrl + M in the list)"
-            className="h-7 px-2.5 rounded-lg border border-[#2a2c32] bg-[#16171b] text-slate-200 hover:border-slate-500 flex items-center gap-1.5 disabled:opacity-40 cursor-default"
-          >
-            <Merge className="w-3.5 h-3.5" /> Merge next
-          </button>
-          <button
-            type="button"
-            onClick={onDelete}
-            title="Remove this caption (Ctrl + Del in the list)"
-            className="h-7 px-2.5 rounded-lg border border-[#2a2c32] bg-[#16171b] text-rose-300 hover:border-rose-400/60 hover:text-rose-200 flex items-center gap-1.5 cursor-default"
-          >
-            <Trash2 className="w-3.5 h-3.5" /> Delete
-          </button>
-        </div>
+        }
+      >
+        {edgeRow('start')}
+        {edgeRow('end')}
+      </InspectorCard>
+      <InspectorCard icon={WholeWord} title="Word highlight" foldable={false} on={highlight} onToggle={onHighlight} />
+      <div className="grid grid-cols-2 gap-2 px-1.5 text-[12px]">
+        <button
+          type="button"
+          onClick={onMerge}
+          disabled={!hasNext}
+          title="Join with the next caption (Ctrl + M in the list)"
+          className="h-8 rounded-lg border border-[#2a2c32] bg-[#16171b] text-slate-200 hover:border-slate-500 flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-40 cursor-default"
+        >
+          <Merge className="w-3.5 h-3.5" /> Merge next
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          title="Remove this caption (Ctrl + Del in the list)"
+          className="h-8 rounded-lg border border-[#2a2c32] bg-[#16171b] text-rose-300 hover:border-rose-400/60 hover:text-rose-200 flex items-center justify-center gap-1.5 whitespace-nowrap cursor-default"
+        >
+          <Trash2 className="w-3.5 h-3.5" /> Delete
+        </button>
       </div>
     </div>
   );
