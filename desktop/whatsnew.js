@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.95',
+    changes: [
+      'The subtitle list wraps long text at its regular font size so it stays readable. The preview and downloads still use the selected line limit.',
+    ],
+  },
+  {
     version: '1.5.94',
     changes: [
       'Export subtitles uses the same line breaks in the list, video preview, and downloaded SRT and VTT files. The selected one-, two-, or three-line limit also applies to subtitles you edited by hand.',

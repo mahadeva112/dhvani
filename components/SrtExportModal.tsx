@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { X, Download, Copy, Check, Captions, Play, Pause, Pencil, RotateCcw, FileText, ChevronDown, Loader2, RefreshCw, AlertTriangle } from 'lucide-react';
 import { AudioSegment, EditedSubtitle, SubtitleEdit } from '../types';
 import {
@@ -24,7 +24,6 @@ import {
   frameTiming,
 } from '../services/srtService';
 import { Select } from './Select';
-import { FittedSubtitleLines } from './FittedSubtitleLines';
 import { DEFAULT_MAX_CPS, cuesForExport, editedSrt, fingerprint, subtitleEditKey, subtitlesAsScript } from '../services/subtitleEdits';
 import { hasPunctuation } from '../services/subtitleText';
 import { SubtitleEditor, loadMaxCps, saveMaxCps } from './SubtitleEditor';
@@ -123,6 +122,37 @@ const SCRIPT_FORMATS: { id: TargetScriptFormat; label: string; hint: string }[] 
   { id: 'timecoded', label: 'Timecoded (TXT)', hint: 'Each subtitle with its time' },
   { id: 'csv', label: 'Spreadsheet (CSV)', hint: 'For Excel or Google Sheets' },
 ];
+
+function PreviewCaption({ lines, pictureAspect }: { lines: string[]; pictureAspect: number }) {
+  const captionRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const caption = captionRef.current;
+    const picture = caption?.parentElement;
+    if (!caption || !picture) return;
+
+    const fit = () => {
+      const room = picture.clientWidth * 0.9;
+      const width = caption.offsetWidth;
+      caption.style.scale = width > room ? String(room / width) : '';
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(caption);
+    observer.observe(picture);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <span
+      ref={captionRef}
+      className="absolute left-1/2 bottom-[7%] -translate-x-1/2 w-max origin-bottom whitespace-nowrap text-center leading-snug text-white bg-black/60 px-[0.5em] py-[0.15em] rounded"
+      // Size to the picture: a reel by its width, a landscape by its height.
+      style={{ fontSize: `max(10px, min(calc(0.036 * min(100cqh, 100cqw / ${pictureAspect})), calc(0.05 * min(100cqw, ${pictureAspect * 100}cqh))))` }}
+    >
+      {lines.map((line, i) => <span key={i} className="block">{line}</span>)}
+    </span>
+  );
+}
 
 export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   isOpen,
@@ -874,11 +904,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                   {following ? srtStamp(playTime) : shown ? srtStamp(shown.start) : '00:00:00,000'}
                 </span>
                 {shown?.lines[0] && (
-                  <FittedSubtitleLines
-                    lines={shown.lines}
-                    pictureAspect={pictureAspect}
-                    className="absolute left-1/2 bottom-[7%] -translate-x-1/2 text-center leading-snug text-white bg-black/60 px-[0.5em] py-[0.15em] rounded"
-                  />
+                  <PreviewCaption lines={shown.lines} pictureAspect={pictureAspect} />
                 )}
               </div>
             </div>
@@ -1050,7 +1076,6 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
             {edit ? (
               <SubtitleEditor
                 cues={edit.cues}
-                previewCues={cues}
                 maxChars={maxChars}
                 maxLines={maxLines}
                 fillLines={options.fillLines !== false}
@@ -1070,7 +1095,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                 listRef={listRef}
               />
             ) : (
-            <div ref={listRef} className="@container relative flex-1 min-h-[12rem] max-h-[18rem] md:max-h-none overflow-y-auto custom-scrollbar rounded-xl border border-edge bg-slate-900">
+            <div ref={listRef} className="relative flex-1 min-h-[12rem] max-h-[18rem] md:max-h-none overflow-y-auto custom-scrollbar rounded-xl border border-edge bg-slate-900">
               {cues.length === 0 ? (
                 <p className="p-6 text-center text-xs text-slate-500">No cues to show yet.</p>
               ) : (
@@ -1092,7 +1117,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                     // Double-click: edit this subtitle by hand (Shift+Enter breaks its line).
                     onDoubleClick={() => onSubtitleEditChange && !aligningDub && startEditing(i)}
                     title={onSubtitleEditChange ? 'Double-click to edit this subtitle' : undefined}
-                    className={`w-full text-left grid grid-cols-[2.25rem_minmax(0,1fr)] @min-[30rem]:grid-cols-[2.25rem_11.5rem_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 px-3 py-2 border-edge items-baseline cursor-default ${i === 0 ? '' : 'border-t'} ${
+                    className={`w-full text-left grid grid-cols-[2.25rem_minmax(0,1fr)] sm:grid-cols-[2.25rem_11.5rem_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 px-3 py-2 border-edge items-baseline cursor-default ${i === 0 ? '' : 'border-t'} ${
                       i === activeRow ? 'bg-indigo-500/15' : 'hover:bg-slate-800/40'
                     }`}
                   >
@@ -1100,8 +1125,8 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                     <span className="font-mono text-[11px] text-slate-400 tabular-nums">
                       {srtStamp(c.start)} → {srtStamp(c.end)}
                     </span>
-                    <span className="col-span-2 @min-[30rem]:col-span-1 overflow-hidden text-[13px] text-slate-100 leading-snug">
-                      <FittedSubtitleLines lines={c.lines} />
+                    <span className="col-span-2 sm:col-span-1 text-[13px] text-slate-100 leading-snug">
+                      {c.lines.map((line, i) => <span key={i} className="block">{line}</span>)}
                     </span>
                   </button>
                   );
