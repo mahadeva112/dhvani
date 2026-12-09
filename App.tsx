@@ -1691,7 +1691,7 @@ export default function App() {
    * request is dropped, which stops the server too (ffmpeg, the upload to
    * ElevenLabs, any retry), and the project is left as it was.
    */
-  const runTranscription = async (jobId: string, file: File, language: string) => {
+  const runTranscription = async (jobId: string, file: File, language: string, { listenCloser = false }: { listenCloser?: boolean } = {}) => {
     // Transcribing a project again replaces its own transcription in flight; another project's runs on.
     transcribeRunsRef.current[jobId]?.abort();
     const controller = new AbortController();
@@ -1705,7 +1705,7 @@ export default function App() {
           if (transcribeRunsRef.current[jobId] === controller) setTranscriptions((all) => ({ ...all, [jobId]: status }));
         },
         language,
-        { ...speakerOptions, signal: controller.signal }
+        { ...speakerOptions, listenCloser, signal: controller.signal }
       );
     } catch (err) {
       if (controller.signal.aborted) {
@@ -1730,12 +1730,12 @@ export default function App() {
   // Transcribe the raw audio again. It stops at the transcript: the user
   // chooses translate or their own script afterwards. A cancel keeps the transcript there was.
   const handleRetranscribeAudio = useCallback(
-    async (overridePrompt?: string) => {
+    async (overridePrompt?: string, { listenCloser = false }: { listenCloser?: boolean } = {}) => {
       if (!activeJob || !activeJob.file) return;
       const promptToUse = overridePrompt !== undefined ? overridePrompt : (activeJob.customPrompt || customPrompt);
       try {
         const targetLang = activeJob.language || selectedLanguage;
-        const result = await runTranscription(activeJob.id, activeJob.file, sourceLanguage);
+        const result = await runTranscription(activeJob.id, activeJob.file, sourceLanguage, { listenCloser });
         if (!result) return;
 
         updateJob(activeJob.id, {

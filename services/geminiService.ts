@@ -106,6 +106,9 @@ export const transcribeMedia = async (
   };
 };
 
+/** "Find more speakers": lower than Scribe's own threshold (about 0.22), so alike voices are told apart. */
+export const CLOSER_DIARIZATION_THRESHOLD = 0.12;
+
 /**
  * Transcribes a media file and stops there: no translation model is called.
  *
@@ -118,10 +121,16 @@ export const transcribeOnly = async (
   sourceLanguage?: string,
   /**
    * `diarize` labels who says each cue; `numSpeakers`, when known, helps tell
-   * alike voices apart. Aborting `signal` cancels the transcription, on the
-   * server too.
+   * alike voices apart; `listenCloser` asks ElevenLabs to split alike voices
+   * more readily when it counts the speakers itself. Aborting `signal`
+   * cancels the transcription, on the server too.
    */
-  { diarize = false, numSpeakers, signal }: { diarize?: boolean; numSpeakers?: number; signal?: AbortSignal } = {}
+  {
+    diarize = false,
+    numSpeakers,
+    listenCloser = false,
+    signal,
+  }: { diarize?: boolean; numSpeakers?: number; listenCloser?: boolean; signal?: AbortSignal } = {}
 ): Promise<{
   segments: AudioSegment[];
   detectedLanguage: string;
@@ -132,6 +141,7 @@ export const transcribeOnly = async (
     translate: false,
     diarize,
     numSpeakers,
+    ...(listenCloser && diarize && !numSpeakers && { diarizationThreshold: CLOSER_DIARIZATION_THRESHOLD }),
     signal,
     onProgress: (progress) => onStatusUpdate?.(progress.message),
   });
