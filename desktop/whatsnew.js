@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.109',
+    changes: [
+      "Sync no longer chops the dub into small pieces at every breath of the original. It cuts at the speaker's pauses only where the voice itself pauses, or after a comma or full stop. Sync again to fix a project dubbed since 1.5.96.",
+    ],
+  },
+  {
     version: '1.5.108',
     changes: [
       'Turbo: Deliver opens a panel with every file you can make: the MP4, the dub as WAV or MP3, the dub with your tracks, each speaker, each line, music and effects, subtitles, the script and the DaVinci timeline.',

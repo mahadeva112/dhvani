@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { guessMissingMarks, markPausesAhead, needsPauseMarks, pausesLeftToMark, requestPauseMarks, withPauseMarks } from './pauseMarks.ts';
+import { guessMissingMarks, markPausesAhead, needsPauseMarks, pausesLeftToMark, requestPauseMarks, withoutForcedCuts, withPauseMarks } from './pauseMarks.ts';
 import type { AudioSegment } from '../types';
 
 const words = [
@@ -108,4 +108,18 @@ test('a Sync pressed while marks are being asked for waits for that answer', asy
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+test('Sync no longer cuts at every pause: forced cuts and estimated marks from 1.5.96 come off, the model marks stay', () => {
+  const line = 'एक दो, तीन चार पाँच छह';
+  const guessed = 'एक [pause 0.5s] दो, [pause 0.8s] तीन चार [pause 0.4s] पाँच छह';
+  const cleared = withoutForcedCuts(seg({ textTarget: line, pausedTarget: guessed, pauseGuess: { paused: guessed, marks: [0, 2] }, cutEveryPause: true }));
+  assert.equal(cleared.cutEveryPause, undefined);
+  assert.equal(cleared.pauseGuess, undefined);
+  assert.equal(cleared.pausedTarget, 'एक दो, [pause 0.8s] तीन चार पाँच छह');
+  // Every mark estimated: none left.
+  const allGuessed = withoutForcedCuts(seg({ pausedTarget: 'लेकिन ये विभूतियाँ, [pause 0.5s] यहाँ आकर', pauseGuess: { paused: 'लेकिन ये विभूतियाँ, [pause 0.5s] यहाँ आकर', marks: [0] }, cutEveryPause: true }));
+  assert.equal(allGuessed.pausedTarget, undefined);
+  // A cue Sync never touched is the same object.
+  const plain = seg();
+  assert.equal(withoutForcedCuts(plain), plain);
 });
