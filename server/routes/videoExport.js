@@ -6,11 +6,12 @@ import { Router } from 'express';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError, badRequest } from '../errors.js';
 import { dropJob, jobDir, jobFile, renderVideoExport, startJob, videosFolder } from '../lib/videoExport.js';
+import { safeFileName } from '../lib/davinciExport.js';
 
 /**
  * Video edit's MP4 export. The page starts a job, sends the video, the dub
- * and the caption pictures into it, then asks for the MP4, which lands in
- * Documents\DHVANI\Videos. Writing to the disk is for the machine running
+ * and the caption pictures into it, then asks for the MP4, which lands in the
+ * folder the user picked (Documents\DHVANI\Videos unless they pick another). Writing to the disk is for the machine running
  * DHVANI only, and never for a page from another site.
  */
 export const videoExportRouter = Router();
@@ -23,6 +24,93 @@ const localOnly = (req) => {
   if (!isLoopback(req)) throw new ApiError('Exporting a video works only on the machine running DHVANI.', { status: 403, code: 'remote_export_forbidden' });
   if (req.get('sec-fetch-site') === 'cross-site') throw new ApiError('Refused: the request came from another site.', { status: 403, code: 'cross_site' });
 };
+
+/** The folder asked for: a full path, made if it isn't there. Null means the Videos folder. */
+const folderOf = async (raw) => {
+  const folder = typeof raw === 'string' ? raw.trim() : '';
+  if (!folder) return null;
+  if (!path.isAbsolute(folder)) throw badRequest('Pick a full folder path, like D:\\Dubs\\Videos.');
+  try {
+    await fs.promises.mkdir(folder, { recursive: true });
+  } catch (err) {
+    throw badRequest(`DHVANI could not make or open that folder: ${err.code === 'EACCES' || err.code === 'EPERM' ? 'Windows does not allow writing there' : err.message}.`);
+  }
+  return path.resolve(folder);
+};
+
+/** MP4s made since DHVANI started: "Show in folder" opens only these. */
+const madeHere = new Set();
+
+/** GET /api/video-export/folder : where MP4s go unless the user picks another folder. */
+videoExportRouter.get(
+  '/video-export/folder',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    res.json({ folder: videosFolder() });
+  })
+);
+
+/** Runs the system's Save dialog on this machine; answers the path picked, or null. */
+const saveDialog = ({ folder, name }) =>
+  new Promise((resolve, reject) => {
+    const done = (err, stdout) => {
+      if (err && !stdout) return err.code === 1 && process.platform === 'darwin' ? resolve(null) : reject(err);
+      const picked = String(stdout || '').trim();
+      resolve(picked || null);
+    };
+    if (process.platform === 'win32') {
+      // Values go in through the environment, never into the script text.
+      const script = [
+        '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+        'Add-Type -AssemblyName System.Windows.Forms',
+        '$d = New-Object System.Windows.Forms.SaveFileDialog',
+        "$d.Title = 'Export MP4'",
+        "$d.Filter = 'MP4 video (*.mp4)|*.mp4'",
+        "$d.DefaultExt = 'mp4'",
+        '$d.AddExtension = $true',
+        '$d.OverwritePrompt = $true',
+        '$d.InitialDirectory = $env:DHVANI_SAVE_DIR',
+        '$d.FileName = $env:DHVANI_SAVE_NAME',
+        '$owner = New-Object System.Windows.Forms.Form',
+        '$owner.TopMost = $true',
+        '$owner.ShowInTaskbar = $false',
+        "if ($d.ShowDialog($owner) -eq 'OK') { [Console]::Out.Write($d.FileName) }",
+      ].join('; ');
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-Command', script],
+        { env: { ...process.env, DHVANI_SAVE_DIR: folder, DHVANI_SAVE_NAME: name }, windowsHide: false, timeout: 30 * 60_000 },
+        done
+      );
+    } else if (process.platform === 'darwin') {
+      const script = [
+        'on run argv',
+        'set f to choose file name with prompt "Export MP4" default name (item 2 of argv) default location (POSIX file (item 1 of argv))',
+        'return POSIX path of f',
+        'end run',
+      ];
+      execFile('osascript', [...script.flatMap((line) => ['-e', line]), folder, name], { timeout: 30 * 60_000 }, done);
+    } else {
+      reject(new ApiError('Browse works on Windows and macOS: type the folder instead.', { status: 501, code: 'no_save_dialog' }));
+    }
+  });
+
+/**
+ * POST /api/video-export/pick { folder, name } : the system's Save dialog, for
+ * pages that cannot open one themselves. Replies { path } or { path: null }.
+ */
+videoExportRouter.post(
+  '/video-export/pick',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    const folder = (typeof req.body?.folder === 'string' && path.isAbsolute(req.body.folder) && fs.existsSync(req.body.folder) ? req.body.folder : null) || videosFolder();
+    await fs.promises.mkdir(folder, { recursive: true }).catch(() => {});
+    const name = `${safeFileName(req.body?.name, 'DHVANI video')}.mp4`;
+    let picked = await saveDialog({ folder, name });
+    if (picked && !/\.mp4$/i.test(picked)) picked += '.mp4';
+    res.json({ path: picked });
+  })
+);
 
 /** POST /api/video-export : a new job; replies { id }. */
 videoExportRouter.post(
@@ -77,7 +165,9 @@ videoExportRouter.put(
     };
     let lastPct = -1;
     try {
+      const folder = await folderOf(req.body?.folder);
       const made = await renderVideoExport(id, req.body || {}, {
+        ...(folder ? { folder } : {}),
         signal: controller.signal,
         onEncoder: (encoder) => send({ encoder }),
         onProgress: (share) => {
@@ -87,6 +177,7 @@ videoExportRouter.put(
           send({ progress: share });
         },
       });
+      madeHere.add(path.resolve(made.path));
       send({ done: true, ...made });
     } catch (err) {
       if (!controller.signal.aborted) send({ error: { message: err.message, code: err.code || 'export_failed' } });
@@ -114,10 +205,11 @@ videoExportRouter.post(
     localOnly(req);
     const file = typeof req.body?.path === 'string' ? path.resolve(req.body.path) : '';
     const folder = path.resolve(videosFolder());
-    if (!file || !file.startsWith(folder + path.sep) || !fs.existsSync(file)) throw badRequest('That video is not there any more.');
+    const known = file && (file.startsWith(folder + path.sep) || madeHere.has(file));
+    if (!known || !fs.existsSync(file)) throw badRequest('That video is not there any more.');
     if (process.platform === 'win32') execFile('explorer.exe', [`/select,${file}`], () => {});
     else if (process.platform === 'darwin') execFile('open', ['-R', file], () => {});
-    else execFile('xdg-open', [folder], () => {});
+    else execFile('xdg-open', [path.dirname(file)], () => {});
     res.json({ ok: true });
   })
 );

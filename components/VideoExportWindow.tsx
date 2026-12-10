@@ -1,8 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Film, FolderOpen, Loader2, TriangleAlert } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 import { Select } from './Select';
-import { EXPORT_HEIGHTS, exportSize, exportVideoMp4, revealExportedVideo, type ExportQuality, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
+import { EXPORT_HEIGHTS, defaultVideoFolder, exportSize, exportVideoMp4, pickVideoSavePath, revealExportedVideo, splitVideoPath, type ExportQuality, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
 import type { CaptionCue, CaptionStyle } from '../services/captionStyle';
 import { type SaidWord, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import type { TextItem } from '../services/textOverlay';
@@ -13,8 +13,27 @@ import type { ClipKeys, ClipTransform } from '../services/videoEdit';
 /*
  * Export MP4, from Video edit: the video with the synced dub in place of its
  * sound and the captions drawn over it as the preview shows them, cut to the
- * kept stretch, into Documents\DHVANI\Videos.
+ * kept stretch, into the folder the user picks (Browse… opens the Save
+ * dialog); Documents\DHVANI\Videos until they pick one.
  */
+
+/** The folder the last MP4 was saved in, kept for the next export. */
+const FOLDER_KEY = 'dhvani.videoExportFolder';
+const readFolder = () => {
+  try {
+    return localStorage.getItem(FOLDER_KEY) || '';
+  } catch {
+    return '';
+  }
+};
+const keepFolder = (folder: string) => {
+  try {
+    localStorage.setItem(FOLDER_KEY, folder);
+  } catch {
+    /* Not kept: the next export starts in the Videos folder. */
+  }
+};
+const joinPath = (folder: string, name: string) => `${folder.replace(/[\\/]+$/, '')}${folder.includes('/') && !folder.includes('\\') ? '/' : '\\'}${name}.mp4`;
 
 /** 3725 -> "1:02:05", 65 -> "1:05" */
 const clock = (seconds: number) => {
@@ -75,6 +94,37 @@ export const VideoExportWindow: React.FC<{
   const [quality, setQuality] = useState<ExportQuality>('standard');
   const [burn, setBurn] = useState(captions.length > 0);
   const [name, setName] = useState(defaultName);
+  const [folder, setFolder] = useState(readFolder);
+  /** The file picked in the Save dialog; exporting to it writes over one already there. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const [browsing, setBrowsing] = useState(false);
+  useEffect(() => {
+    if (folder) return;
+    let live = true;
+    defaultVideoFolder()
+      .then((f) => live && setFolder((now) => now || f))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+    // Once, when the window opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const browse = async () => {
+    setBrowsing(true);
+    try {
+      const path = await pickVideoSavePath(folder.trim(), name.trim() || defaultName);
+      if (!path) return;
+      const parts = splitVideoPath(path);
+      setFolder(parts.folder);
+      setName(parts.name);
+      setPicked(path);
+    } catch (err) {
+      onError(err);
+    } finally {
+      setBrowsing(false);
+    }
+  };
   // The sound is set in the Mix tab; this window only says what it will be.
   const withTracks = mix.tracks;
   const duck = mix.duck;
@@ -125,6 +175,8 @@ export const VideoExportWindow: React.FC<{
         size,
         quality,
         name: name.trim() || defaultName,
+        folder: folder.trim() || null,
+        replace: Boolean(picked) && picked === joinPath(folder.trim(), name.trim() || defaultName),
         tracks,
         texts,
         looks,
@@ -138,6 +190,7 @@ export const VideoExportWindow: React.FC<{
         onProgress: setProgress,
       });
       setDone(result);
+      if (folder.trim()) keepFolder(folder.trim());
     } catch (err) {
       if (abort.signal.aborted) {
         setProgress(null);
@@ -187,7 +240,7 @@ export const VideoExportWindow: React.FC<{
             Stop
           </button>
         ) : (
-          <button type="button" onClick={start} disabled={Boolean(blocked)} title={blocked ?? 'Make the MP4 in Documents\\DHVANI\\Videos'} className={toolPrimaryButton}>
+          <button type="button" onClick={start} disabled={Boolean(blocked)} title={blocked ?? `Make the MP4 in ${folder || 'Documents\\DHVANI\\Videos'}`} className={toolPrimaryButton}>
             <Film className="w-4 h-4" /> Export MP4
           </button>
         )
@@ -289,8 +342,30 @@ export const VideoExportWindow: React.FC<{
                 />
                 <span className="text-[12px] text-slate-500">.mp4</span>
               </span>
+              <label htmlFor="video-export-folder" className={label}>
+                Save in
+              </label>
+              <span className="flex items-center gap-1.5">
+                <input
+                  id="video-export-folder"
+                  value={folder}
+                  onChange={(e) => {
+                    setFolder(e.target.value);
+                    setPicked(null);
+                  }}
+                  spellCheck={false}
+                  placeholder="Documents\DHVANI\Videos"
+                  className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-slate-950 border border-edge font-mono text-[11.5px] text-slate-200 focus:outline-none focus:border-indigo-500"
+                />
+                <button type="button" onClick={browse} disabled={browsing} title="Pick the folder and name in the Save dialog" className="shrink-0 h-8 px-3 rounded-lg border border-slate-700 text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-50 cursor-default inline-flex items-center gap-1.5">
+                  {browsing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderOpen className="w-3.5 h-3.5" />}
+                  Browse…
+                </button>
+              </span>
             </div>
-            <p className="text-[11.5px] text-slate-500">Saved in Documents\DHVANI\Videos. A name already there gets a number.</p>
+            <p className="text-[11.5px] text-slate-500">
+              {picked && picked === joinPath(folder.trim(), name.trim() || defaultName) ? 'Saved as you picked it; a file already there is replaced.' : 'A name already in that folder gets a number.'}
+            </p>
           </>
         )}
 

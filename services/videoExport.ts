@@ -85,6 +85,8 @@ export const exportVideoMp4 = async ({
   size,
   quality,
   name,
+  folder = null,
+  replace = false,
   tracks = [],
   duck = false,
   duckDb = -9,
@@ -128,6 +130,10 @@ export const exportVideoMp4 = async ({
   size: { width: number; height: number };
   quality: ExportQuality;
   name: string;
+  /** Where the MP4 goes; null = Documents\DHVANI\Videos. */
+  folder?: string | null;
+  /** The user picked this exact file in the Save dialog: write over one already there. */
+  replace?: boolean;
   signal?: AbortSignal;
   onProgress?: (progress: VideoExportProgress) => void;
 }): Promise<VideoExportResult> => {
@@ -255,6 +261,8 @@ export const exportVideoMp4 = async ({
     onProgress?.({ phase: 'encode', share: 0, encoder });
     const request = {
       name,
+      folder,
+      replace,
       start: trim.start,
       end: trim.end,
       width: size.width,
@@ -312,6 +320,39 @@ export const exportVideoMp4 = async ({
       URL.revokeObjectURL(cutter.url);
     }
   }
+};
+
+/** Where MP4s go unless the user picks another folder. */
+export const defaultVideoFolder = () => apiJson<{ folder: string }>('/video-export/folder', { method: 'GET' }).then((r) => r.folder);
+
+type DesktopSave = (options: { title?: string; defaultPath?: string; filters?: { name: string; extensions: string[] }[] }) => Promise<string | null>;
+
+/** Splits "D:\Dubs\talk.mp4" into its folder and its name without .mp4. */
+export const splitVideoPath = (full: string) => {
+  const cut = Math.max(full.lastIndexOf('\\'), full.lastIndexOf('/'));
+  const folder = cut > 0 ? full.slice(0, cut) : full;
+  // "D:\talk.mp4" keeps its drive's root, not a bare "D:".
+  return { folder: /^[A-Za-z]:$/.test(folder) ? `${folder}\\` : folder, name: full.slice(cut + 1).replace(/\.mp4$/i, '') };
+};
+
+/**
+ * The system's Save dialog for the MP4: the desktop app's own, else one the
+ * server opens on this machine. Answers the path picked, or null.
+ */
+export const pickVideoSavePath = async (folder: string, name: string): Promise<string | null> => {
+  const pickSave = (window as unknown as { dhvaniFiles?: { pickSave?: DesktopSave } }).dhvaniFiles?.pickSave;
+  const sep = folder.includes('/') && !folder.includes('\\') ? '/' : '\\';
+  if (pickSave) {
+    const picked = await pickSave({
+      title: 'Export MP4',
+      defaultPath: folder ? `${folder.replace(/[\\/]+$/, '')}${sep}${name}.mp4` : `${name}.mp4`,
+      filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
+    });
+    if (!picked) return null;
+    return /\.mp4$/i.test(picked) ? picked : `${picked}.mp4`;
+  }
+  const { path } = await apiJson<{ path: string | null }>('/video-export/pick', { body: { folder, name }, retry: false });
+  return path;
 };
 
 /** Shows a finished MP4 in Explorer or Finder. */

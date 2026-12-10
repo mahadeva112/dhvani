@@ -649,7 +649,9 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
 
   const finish = async (encoderLabel) => {
     await fs.promises.mkdir(folder, { recursive: true });
-    const target = freeName(folder, request.name);
+    // A name the user picked in the Save dialog (and agreed to replace) is kept; otherwise a free one.
+    const target = request.replace === true ? path.join(folder, `${safeFileName(request.name, 'DHVANI video')}.mp4`) : freeName(folder, request.name);
+    if (request.replace === true) await fs.promises.rm(target, { force: true });
     await moveFile(output, target);
     const { size } = await fs.promises.stat(target);
     onProgress?.(1);

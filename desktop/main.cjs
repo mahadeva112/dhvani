@@ -390,6 +390,17 @@ ipcMain.handle('files:pick-folder', async (_event, start) => {
   return result.canceled ? null : result.filePaths[0] || null;
 });
 
+/** Export MP4: the Save dialog. Answers the path picked, or null when the user cancels. */
+ipcMain.handle('files:pick-save', async (_event, options) => {
+  const result = await dialog.showSaveDialog(mainWindow ?? undefined, {
+    title: typeof options?.title === 'string' ? options.title : 'Save',
+    defaultPath: typeof options?.defaultPath === 'string' && options.defaultPath ? options.defaultPath : undefined,
+    filters: Array.isArray(options?.filters) ? options.filters : undefined,
+    properties: ['createDirectory', 'showOverwriteConfirmation'],
+  });
+  return result.canceled ? null : result.filePath || null;
+});
+
 const setupAutoUpdates = () => {
   ipcMain.handle('updates:get-state', () => updateState);
   ipcMain.handle('updates:check', () => checkForUpdates());

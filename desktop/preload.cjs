@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('dhvaniUpdates', {
 contextBridge.exposeInMainWorld('dhvaniFiles', {
   platform: process.platform,
   pickFolder: (start) => ipcRenderer.invoke('files:pick-folder', start),
+  /** Export MP4: the Save dialog. Returns the path picked, or null. */
+  pickSave: (options) => ipcRenderer.invoke('files:pick-save', options),
 });
 
 /** App size: the window's zoom, kept across restarts. Calls back when View → Zoom changes it. */
