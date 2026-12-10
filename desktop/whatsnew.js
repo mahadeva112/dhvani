@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.110',
+    changes: [
+      'Sync: a line no longer ends with a cut sound. When the voice starts a breath or a sound just as its take ends, Sync ends the line in the silence before it.',
+      'Dub & sync: the bar for reading the script in one take now moves from the start, instead of waiting at 0% until the read is done.',
+    ],
+  },
+  {
     version: '1.5.109',
     changes: [
       "Sync no longer chops the dub into small pieces at every breath of the original. It cuts at the speaker's pauses only where the voice itself pauses, or after a comma or full stop. Sync again to fix a project dubbed since 1.5.96.",
