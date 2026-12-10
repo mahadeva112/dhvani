@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.103',
+    changes: [
+      'In Video edit, a text behind the person stays behind them while playing: the cut-out no longer slips a frame or more behind the picture later in the video, in the preview and in the MP4.',
+    ],
+  },
+  {
     version: '1.5.102',
     changes: [
       'Tools → App size looks tidier: the Spacing and Zoom choices no longer touch the window edge.',
