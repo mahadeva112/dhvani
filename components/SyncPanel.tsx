@@ -563,7 +563,7 @@ export interface SyncSettingsPanelProps {
    * settings card, with `summary` (the fit and what is left to look at), the
    * tools in a menu, and the button. The settings themselves sit on the card.
    */
-  variant?: 'bar' | 'save' | 'sync';
+  variant?: 'bar' | 'save' | 'sync' | 'deliver';
   /** 'sync': opens the Voice and delivery window; `voiceWarn` is what there is to look at in it, if anything. */
   onOpenVoice?: () => void;
   voiceWarn?: string | null;
@@ -1349,42 +1349,11 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
     );
   }
 
-  if (variant === 'save') {
-    // Once synced, in the status bar: what the dub is saved as. Subtitles and the script come as buttons before it.
-    return (
-      <>
-        {subtitles}
-        {extras}
-        {(onDownloadWav || onDownloadMp3) && (
-          <button
-            type="button"
-            onClick={() => setSaveOpen(true)}
-            disabled={isSyncing}
-            aria-haspopup="dialog"
-            className="h-9 px-4 flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[13px] font-semibold whitespace-nowrap transition-colors disabled:bg-slate-800 disabled:text-slate-500 cursor-default active:translate-y-px"
-          >
-            <Download className="w-4 h-4" /> Save the dub
-          </button>
-        )}
-    <CenteredPanel open={saveOpen && !isSyncing} onClose={() => setSaveOpen(false)} label="Save the dub" className="max-w-[30rem]">
-      <header className="flex items-center gap-3 px-5 pt-4 pb-3 border-b border-edge">
-        <span className="w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 bg-indigo-500/15 text-indigo-300">
-          <Download className="w-[18px] h-[18px]" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-semibold text-slate-100">Save the dub</h2>
-          <p className="text-[12px] text-slate-400">Pick a file. Each one saves on its own.</p>
-        </span>
-        <button
-          type="button"
-          onClick={() => setSaveOpen(false)}
-          aria-label="Close"
-          className="w-8 h-8 rounded-full text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </header>
-      <div className="px-5 py-4 flex flex-col gap-4">
+  if (variant === 'save' || variant === 'deliver') {
+    // 'deliver' lists the same files in place on Turbo's Deliver panel, with no window around them.
+    const inline = variant === 'deliver';
+    const body = (
+      <div className={inline ? 'flex flex-col gap-4' : 'px-5 py-4 flex flex-col gap-4'}>
         <div className="flex flex-col gap-2">
           <span className={sectionLabel}>The dub</span>
           {onDownloadWav && (
@@ -1543,6 +1512,58 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
         )}
         {saveExtras && <div className="flex flex-col gap-2">{saveExtras}</div>}
       </div>
+    );
+    if (inline) {
+      return (
+        <div className="flex flex-col gap-4">
+          {body}
+          {(subtitles || extras) && (
+            <div className="flex flex-col gap-2">
+              <span className={sectionLabel}>Subtitles, script and editors</span>
+              <div className="flex flex-wrap items-center gap-2">
+                {subtitles}
+                {extras}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+    // Once synced, in the status bar: what the dub is saved as. Subtitles and the script come as buttons before it.
+    return (
+      <>
+        {subtitles}
+        {extras}
+        {(onDownloadWav || onDownloadMp3) && (
+          <button
+            type="button"
+            onClick={() => setSaveOpen(true)}
+            disabled={isSyncing}
+            aria-haspopup="dialog"
+            className="h-9 px-4 flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[13px] font-semibold whitespace-nowrap transition-colors disabled:bg-slate-800 disabled:text-slate-500 cursor-default active:translate-y-px"
+          >
+            <Download className="w-4 h-4" /> Save the dub
+          </button>
+        )}
+    <CenteredPanel open={saveOpen && !isSyncing} onClose={() => setSaveOpen(false)} label="Save the dub" className="max-w-[30rem]">
+      <header className="flex items-center gap-3 px-5 pt-4 pb-3 border-b border-edge">
+        <span className="w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 bg-indigo-500/15 text-indigo-300">
+          <Download className="w-[18px] h-[18px]" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <h2 className="text-[15px] font-semibold text-slate-100">Save the dub</h2>
+          <p className="text-[12px] text-slate-400">Pick a file. Each one saves on its own.</p>
+        </span>
+        <button
+          type="button"
+          onClick={() => setSaveOpen(false)}
+          aria-label="Close"
+          className="w-8 h-8 rounded-full text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </header>
+      {body}
     </CenteredPanel>
       </>
     );

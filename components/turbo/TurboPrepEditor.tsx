@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { AudioLines, AudioWaveform, FolderOpen, Maximize2, Mic, Pause, Play, ScrollText, Upload, ZoomIn, ZoomOut } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AudioLines, AudioWaveform, FolderOpen, Maximize, Maximize2, Mic, Minimize, Pause, Play, ScrollText, Upload, ZoomIn, ZoomOut } from 'lucide-react';
 import type { WaveAudio } from '../../services/waveform';
 import { Playhead, TimelineRuler, TimelineScrollbar, formatTimecode, useTimelineZoom, useWindowPlayheads, wheelScroll } from '../TimelineControls';
 import { WindowWaveform, usePeaks } from '../WindowWaveform';
@@ -72,6 +72,41 @@ export const TurboPrepEditor: React.FC<{
   }, [isPlaying]);
   const peaks = usePeaks(buffer);
   const dubPeaks = usePeaks(dub);
+
+  // Full screen for the picture, as in Video edit: Ctrl+F (or the button) opens it, Ctrl+F again or Esc leaves it.
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState(false);
+  const toggleFullscreen = useCallback(async () => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    setFullscreenError(false);
+    try {
+      if (document.fullscreenElement === stage) await document.exitFullscreen();
+      else await stage.requestFullscreen();
+    } catch {
+      setFullscreenError(true);
+    }
+  }, []);
+  useEffect(() => {
+    const changed = () => setFullscreen(document.fullscreenElement === stageRef.current);
+    document.addEventListener('fullscreenchange', changed);
+    return () => document.removeEventListener('fullscreenchange', changed);
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const escape = e.key === 'Escape' && document.fullscreenElement === stageRef.current;
+      const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f';
+      if (!escape && !shortcut) return;
+      // With a window open over the editor, Ctrl+F is left to it; without a picture there is nothing to show.
+      if (shortcut && (!stageRef.current || document.querySelector('[role="dialog"][aria-modal="true"]'))) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) void toggleFullscreen();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [toggleFullscreen]);
 
   // The picture follows the sound's clock: it plays and pauses with it, and jumps when it has drifted.
   useEffect(() => {
@@ -304,7 +339,23 @@ export const TurboPrepEditor: React.FC<{
           )}
 
           <section aria-label="Program" className={`${PANEL} relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden`}>
-            <div className="relative flex-1 min-h-0 bg-black rounded-t-[13px] overflow-hidden">
+            <div ref={video ? stageRef : undefined} className="relative flex-1 min-h-0 bg-black rounded-t-[13px] overflow-hidden fullscreen:rounded-none">
+              {fullscreen && (
+                <button
+                  type="button"
+                  title="Exit full screen (Ctrl+F or Esc)"
+                  aria-label="Exit full screen"
+                  onClick={() => void toggleFullscreen()}
+                  className="absolute top-3 right-3 z-30 w-9 h-9 grid place-items-center rounded-md bg-black/60 text-white hover:bg-slate-800 focus-visible:outline-white"
+                >
+                  <Minimize className="w-4 h-4" />
+                </button>
+              )}
+              {fullscreenError && (
+                <span role="status" className="absolute bottom-2 left-2 z-30 rounded bg-slate-900 px-2 py-1 text-xs text-amber-200">
+                  Full screen is unavailable in this window.
+                </span>
+              )}
               {!hasMedia ? (
                 <div className="absolute inset-0 grid place-items-center text-center p-6">
                   <div className="flex flex-col items-center gap-2 text-slate-500">
@@ -337,6 +388,18 @@ export const TurboPrepEditor: React.FC<{
                 {formatTimecode(currentTime)} <span className="text-slate-600">/ {formatTimecode(length)}</span>
               </span>
               <span className="ml-auto text-[11px] text-slate-500">{dub ? 'The dub plays as picked in the Dub panel' : 'The original plays until the dub is made'}</span>
+              {video && (
+                <button
+                  type="button"
+                  title="Full screen (Ctrl+F)"
+                  aria-label="Full screen"
+                  aria-keyshortcuts="Control+F Meta+F"
+                  onClick={() => void toggleFullscreen()}
+                  className="w-8 h-8 rounded-md grid place-items-center text-slate-300 hover:text-white hover:bg-white/5 cursor-default"
+                >
+                  <Maximize className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </section>
         </div>

@@ -1989,7 +1989,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
    * screen, as leaving a step closes Video edit.
    */
   const [turboPick, setTurboPick] = useState<TurboPage | null>(null);
-  const [turboWant, setTurboWant] = useState<'edit' | 'deliver' | null>(null);
+  const [turboWant, setTurboWant] = useState<'edit' | null>(null);
   /** Inside Video edit: the left panel Turbo asks for, and the one on screen (Media Pool, Effects, Script, or none). */
   const [turboPaneAsk, setTurboPaneAsk] = useState<{ pane: TurboPane; at: number } | null>(null);
   const [editorPane, setEditorPane] = useState<TurboPane | null>(null);
@@ -2014,7 +2014,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     if (trackMode === 'source') switchTrack('synth');
     setEditingTiming(true);
     setVideoEditOpen(true);
-    setVideoExportOpen(turboWant === 'deliver');
+    setVideoExportOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turboWant, activeStep]);
   const turboState: TurboState = {
@@ -2092,12 +2092,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       if (!hasSyncReport && trackMode !== 'source') switchTrack('source', { play: false });
       return;
     }
-    const pane: TurboPane | null = page === 'edit' ? 'effects' : page === 'deliver' ? null : page;
-    if (pane) setTurboPaneAsk({ pane, at: Date.now() });
-    const want = page === 'deliver' ? 'deliver' : 'edit';
-    if (activeStep === 3 && videoEditOpen) setVideoExportOpen(want === 'deliver');
+    // Deliver is a panel of Video edit listing every file to make; the MP4 window opens from its row.
+    const pane: TurboPane = page === 'edit' ? 'effects' : page;
+    setTurboPaneAsk({ pane, at: Date.now() });
+    if (activeStep === 3 && videoEditOpen) setVideoExportOpen(false);
     else {
-      setTurboWant(want);
+      setTurboWant('edit');
       if (activeStep !== 3) setStepOverride(3);
     }
   };
@@ -2105,7 +2105,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   useEffect(() => {
     if (!turbo || !turboState.canEditVideo || syncPage.show || turboWant) return;
     if (activeStep === 3 && videoEditOpen && editingTiming) return;
-    turboGo(turboPick && turboPick !== 'deliver' ? turboPick : 'edit');
+    turboGo(turboPick ?? 'edit');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turbo, turboState.canEditVideo, syncPage.show, videoEditOpen, editingTiming, activeStep]);
   // A sync that ends in Turbo goes straight on to Video edit when there is a video; without one its result shows on the Dub panel.
@@ -6376,6 +6376,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               ),
             })
           : null;
+        /** Turbo's Deliver panel: every file the dub can be made into, in place. */
+        const deliverActions = report
+          ? React.cloneElement(saveActions as React.ReactElement<Record<string, unknown>>, {
+              variant: 'deliver',
+              // The MP4 window opens over Video edit; the panel stays beside it.
+              onExportVideo: () => setVideoExportOpen(true),
+            })
+          : null;
         turboDubTools.current = { sync: syncActions, save: saveActions };
 
         // The review video floats over the page, so it stays in view wherever the page is scrolled.
@@ -6798,6 +6806,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               renderTurboPanel={(pane) =>
                 pane === 'voices' ? (
                   turboVoicesPanel(true)
+                ) : pane === 'deliver' ? (
+                  deliverActions
                 ) : (
                   <>
                     {/* What the next Sync uses, and Sync again; then what the dub is saved as. */}
