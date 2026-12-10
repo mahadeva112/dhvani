@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { TURBO_BAR_HEIGHT, useTurboTop } from './turbo/TurboMode';
 import { TurboScriptPanel, type TurboPane, type TurboScriptLine } from './turbo/TurboScriptPanel';
 import { TURBO_HEADER_END_ID, TURBO_HEADER_MID_ID } from './turbo/TurboMode';
-import { ArrowDownToLine, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, ScrollText, SlidersVertical, Mic, Play, Pause, SkipBack, SkipForward } from 'lucide-react';
+import { ArrowDownToLine, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, ScrollText, SlidersVertical, Mic, Play, Pause, SkipBack, SkipForward, Upload } from 'lucide-react';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_KINDS, findTitles, type MakeText, type TitleKind } from './TitlesPanel';
 import { MotionInspector, MotionLibrary, MOTION_KINDS, findMotions, type MotionTarget } from './MotionPanel';
@@ -524,7 +524,7 @@ export const VideoEditWindow: React.FC<{
   /** Turbo's Script panel: change the wording, which happens on Review. */
   onEditScript?: () => void;
   /** Turbo's Voices and Dub panels: the cast, and Dub & sync with what the next Sync uses. */
-  renderTurboPanel?: (pane: 'voices' | 'dub') => React.ReactNode;
+  renderTurboPanel?: (pane: 'voices' | 'dub' | 'deliver') => React.ReactNode;
   /** Turbo: the left panel now on screen, or null with it hidden. */
   onTurboPaneChange?: (pane: TurboPane | null) => void;
   /** Turbo's Script panel: the dub lines where Sync placed them. */
@@ -1069,7 +1069,7 @@ export const VideoEditWindow: React.FC<{
    * (Media Pool or Effects) or the Script, or nothing; the right one the
    * Inspector, the Mixer, or nothing. Without Turbo both are as always.
    */
-  const [leftPane, setLeftPane] = useState<'library' | 'script' | 'voices' | 'dub'>('library');
+  const [leftPane, setLeftPane] = useState<'library' | 'script' | 'voices' | 'dub' | 'deliver'>('library');
   const [leftHidden, setLeftHidden] = useState(false);
   const [rightPane, setRightPane] = useState<'inspector' | 'mixer' | null>('inspector');
   const effectsPanel = useRef<PanelId>('captions');
@@ -1077,7 +1077,7 @@ export const VideoEditWindow: React.FC<{
   const turboPaneNow: TurboPane | null = leftHidden ? null : leftPane !== 'library' ? leftPane : panel === 'media' ? 'media' : 'effects';
   const showLeft = (pane: TurboPane) => {
     setLeftHidden(false);
-    if (pane === 'script' || pane === 'voices' || pane === 'dub') return setLeftPane(pane);
+    if (pane === 'script' || pane === 'voices' || pane === 'dub' || pane === 'deliver') return setLeftPane(pane);
     setLeftPane('library');
     setPageOpen(true);
     setPanel(pane === 'media' ? 'media' : effectsPanel.current);
@@ -2377,8 +2377,9 @@ export const VideoEditWindow: React.FC<{
               ['script', 'Script', <ScrollText key="i" className="w-3.5 h-3.5" />, 'Every dub line with the original under it; a click plays from it'],
               ['voices', 'Voices', <Mic key="i" className="w-3.5 h-3.5" />, 'Who speaks, and the voice each one gets'],
               ['dub', 'Dub', <AudioLines key="i" className="w-3.5 h-3.5" />, 'Dub & sync: Sync again, what it uses, and saving the dub'],
+              ['deliver', 'Deliver', <Upload key="i" className="w-3.5 h-3.5" />, 'Every file to make: the MP4, the dub, subtitles, script, DaVinci'],
             ] as const
-          ).filter(([pane]) => (oneBar ? pane === 'media' || pane === 'effects' : (pane !== 'voices' && pane !== 'dub') || renderTurboPanel)).map(([pane, label, icon, hint]) => {
+          ).filter(([pane]) => (oneBar ? pane === 'media' || pane === 'effects' : (pane !== 'voices' && pane !== 'dub' && pane !== 'deliver') || renderTurboPanel)).map(([pane, label, icon, hint]) => {
             const on = turboPaneNow === pane;
             return (
               <button
@@ -2580,12 +2581,12 @@ export const VideoEditWindow: React.FC<{
                 />
               </aside>
             )}
-            {turbo && !leftHidden && (leftPane === 'voices' || leftPane === 'dub') && renderTurboPanel && (
-              <aside aria-label={leftPane === 'voices' ? 'Voices' : 'Dub'} className={`${PANEL} relative shrink-0 min-h-0 flex flex-col overflow-hidden`} style={{ width: libraryShown }}>
+            {turbo && !leftHidden && (leftPane === 'voices' || leftPane === 'dub' || leftPane === 'deliver') && renderTurboPanel && (
+              <aside aria-label={leftPane === 'voices' ? 'Voices' : leftPane === 'deliver' ? 'Deliver' : 'Dub'} className={`${PANEL} relative shrink-0 min-h-0 flex flex-col overflow-hidden`} style={{ width: libraryShown }}>
                 <div className="vphead h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge">
-                  {leftPane === 'voices' ? <Mic className="w-4 h-4 text-violet-300" aria-hidden="true" /> : <AudioLines className="w-4 h-4 text-violet-300" aria-hidden="true" />}
-                  <span className="text-[13px] font-semibold">{leftPane === 'voices' ? 'Voices' : 'Dub'}</span>
-                  <span className="text-[11px] text-slate-500 truncate">{leftPane === 'voices' ? 'Who speaks, and their voice' : `${targetLanguage} dub`}</span>
+                  {leftPane === 'voices' ? <Mic className="w-4 h-4 text-violet-300" aria-hidden="true" /> : leftPane === 'deliver' ? <Upload className="w-4 h-4 text-violet-300" aria-hidden="true" /> : <AudioLines className="w-4 h-4 text-violet-300" aria-hidden="true" />}
+                  <span className="text-[13px] font-semibold">{leftPane === 'voices' ? 'Voices' : leftPane === 'deliver' ? 'Deliver' : 'Dub'}</span>
+                  <span className="text-[11px] text-slate-500 truncate">{leftPane === 'voices' ? 'Who speaks, and their voice' : leftPane === 'deliver' ? 'Pick a file. Each one saves on its own' : `${targetLanguage} dub`}</span>
                   {oneBar && (
                     <>
                       <span className="flex-1" />

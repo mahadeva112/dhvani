@@ -17,7 +17,7 @@ export const TURBO_PAGES: { page: TurboPage; label: string; hint: string }[] = [
   { page: 'voices', label: 'Voices', hint: 'Who speaks, and the voice each one gets' },
   { page: 'dub', label: 'Dub', hint: 'Dub & sync, then each line in the player' },
   { page: 'edit', label: 'Edit', hint: 'Video edit: the picture, captions, texts and the mix' },
-  { page: 'deliver', label: 'Deliver', hint: 'Make the MP4' },
+  { page: 'deliver', label: 'Deliver', hint: 'Make the MP4, the dub, subtitles, script and the DaVinci timeline' },
 ];
 
 /** What the pages need to know about the open project. */
@@ -49,11 +49,11 @@ export const turboPageOf = (
   videoEditOpen: boolean,
   exportOpen: boolean,
   picked: TurboPage | null,
-  editorPane: 'media' | 'effects' | 'script' | 'voices' | 'dub' | null = null
+  editorPane: 'media' | 'effects' | 'script' | 'voices' | 'dub' | 'deliver' | null = null
 ): TurboPage => {
   if (step === 3 && videoEditOpen) {
     if (exportOpen) return 'deliver';
-    return editorPane === 'media' || editorPane === 'script' || editorPane === 'voices' || editorPane === 'dub' ? editorPane : 'edit';
+    return editorPane === 'media' || editorPane === 'script' || editorPane === 'voices' || editorPane === 'dub' || editorPane === 'deliver' ? editorPane : 'edit';
   }
   if (step === 3) return 'dub';
   if (step === 2) return 'script';

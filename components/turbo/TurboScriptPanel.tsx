@@ -18,7 +18,7 @@ export interface TurboScriptLine {
 }
 
 /** The panels Turbo's interface row opens on the left of Video edit. */
-export type TurboPane = 'media' | 'effects' | 'script' | 'voices' | 'dub';
+export type TurboPane = 'media' | 'effects' | 'script' | 'voices' | 'dub' | 'deliver';
 
 /** One line a row with its time, or the app's Script view: long paragraphs, the original beside the dub. */
 export type TurboScriptView = 'cue' | 'script';

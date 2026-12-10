@@ -27,6 +27,7 @@ test('the page on screen follows the step and the windows open', () => {
   assert.equal(turboPageOf(3, true, false, null, 'effects'), 'edit');
   assert.equal(turboPageOf(3, true, false, null, null), 'edit');
   assert.equal(turboPageOf(3, true, true, null, 'script'), 'deliver');
+  assert.equal(turboPageOf(3, true, false, null, 'deliver'), 'deliver');
   assert.equal(turboPageOf(3, true, false, null, 'voices'), 'voices');
   assert.equal(turboPageOf(3, true, false, null, 'dub'), 'dub');
 });
