@@ -427,13 +427,6 @@ const LiveClock: React.FC<LiveTimeProps> = ({ currentTime, isPlaying, getLiveTim
   <>{formatClock(useLiveTime(currentTime, isPlaying, getLiveTime, 1))}</>
 );
 
-/** Source & voice's Speakers row: one voice, or let ElevenLabs count the speakers (2, 3 and 4+ removed, 2026-12-06). */
-type SpeakerChoice = '1' | 'detect';
-const SPEAKER_CHOICES: { id: SpeakerChoice; label: string; title: string }[] = [
-  { id: '1', label: '1', title: 'One person speaks: one voice for the whole file' },
-  { id: 'detect', label: 'Automatic', title: 'ElevenLabs counts the speakers' },
-];
-
 const railButton =
   'flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-lg border border-edge bg-slate-950/60 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-default';
 
@@ -758,11 +751,6 @@ interface ExpressDubWizardProps {
   onOpenTextToSpeech?: () => void;
   analysisSensitivity?: number;
   onSensitivityChange?: (sensitivity: number) => void;
-  /** Whether uploads are transcribed with speakers told apart, and how many speakers (0: detect). */
-  multiSpeakerInput?: boolean;
-  onMultiSpeakerInputChange?: (enabled: boolean) => void;
-  speakerCount?: number;
-  onSpeakerCountChange?: (count: number) => void;
   /** Gives a speaker their own voice; null hands them back to the main voice. */
   onCastChange?: (speaker: string, voiceId: string | null) => void;
   /** One speaker's gender or own settings; null clears their own settings and keeps the gender. */
@@ -926,9 +914,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onOpenTextToSpeech,
   analysisSensitivity = 50,
   onSensitivityChange,
-  multiSpeakerInput = false,
-  onMultiSpeakerInputChange,
-  onSpeakerCountChange,
   onCastChange,
   onSpeakerProfileChange,
   onApplySavedCast,
@@ -1465,8 +1450,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const speakerByName = useMemo(() => new Map(speakers.map((s) => [s.name, s])), [speakers]);
   // What a speaker split off from another is called: the first free "Speaker N".
   const nextSpeakerName = useMemo(() => newSpeakerName(segments), [segments]);
-  // Who says a line can be changed when several speak, or when the user said several do (Automatic) and ElevenLabs heard one.
-  const speakersEditable = multiSpeaker || multiSpeakerInput;
+  // Who says a line can always be changed: ElevenLabs may hear alike voices as one (no Speakers setting since 2026-12-10).
+  const speakersEditable = true;
 
   // Source & voice: whose voice the library picks, the main voice (null) or one speaker's.
   const [setupPickFor, setSetupPickFor] = useState<string | null>(null);
@@ -3228,7 +3213,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   };
 
   // Source & voice's Speakers row, and its cast.
-  const speakerChoice: SpeakerChoice = multiSpeakerInput ? 'detect' : '1';
   const setupSpeakers = [...speakers].sort((a, b) => b.share - a.share);
   const voiceOfSpeaker = (name: string) => activeJob?.cast?.[name]?.voiceId || elVoiceId;
   const sharedVoices = [...new Set(setupSpeakers.map((s) => voiceOfSpeaker(s.name)))]
@@ -3323,7 +3307,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     );
   };
   // Speakers missed or merged: transcribe again with ElevenLabs listening closer, so alike voices are told apart.
-  const canFindSpeakers = Boolean(multiSpeakerInput && activeJob && segments.length > 0 && onRetranscribeAudio);
+  const canFindSpeakers = Boolean(activeJob && segments.length > 0 && onRetranscribeAudio);
   const findSpeakersLabel = multiSpeaker ? 'Find more speakers' : 'Transcribe again to find speakers';
   const findSpeakersTitle = `${
     multiSpeaker ? `ElevenLabs found ${speakers.length} speakers.` : 'ElevenLabs heard one speaker.'
@@ -3333,13 +3317,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     if (segments.some((seg) => getTargetText(seg).trim()) && !window.confirm(`${findSpeakersLabel}? The new transcript replaces the lines and their translation.`)) return;
     onRetranscribeAudio(activeJob.customPrompt ?? customPrompt ?? '', { listenCloser: true }).catch(() => {});
   };
-  // One small line under the setup row: what the speakers setting does, or that nothing is sent yet.
+  // One small line under the setup row: how speakers are found, or that nothing is sent yet.
   const setupNote = [
-    multiSpeakerInput && !multiSpeaker
-      ? 'ElevenLabs finds the speakers when the file is transcribed. Then each speaker gets a voice button.'
-      : !multiSpeakerInput && multiSpeaker
-        ? `This transcript has ${speakers.length} speakers. The Speakers setting is for the next transcription.`
-        : '',
+    !multiSpeaker ? 'ElevenLabs finds the speakers when the file is transcribed. Then each speaker gets a voice button.' : '',
     activeJob && !transcribed && !isTranscribing ? 'Nothing is sent to ElevenLabs until you press Transcribe audio.' : '',
   ]
     .filter(Boolean)
@@ -3669,9 +3649,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         targetLanguage={targetLanguage}
         onSourceLanguageChange={onSourceLanguageChange}
         onTargetLanguageChange={onTargetLanguageChange}
-        multiSpeakerInput={multiSpeakerInput}
-        onMultiSpeakerInputChange={onMultiSpeakerInputChange}
-        onSpeakerCountChange={onSpeakerCountChange}
+        multiSpeakerInput
         voiceName={voiceName}
         speakers={
           transcribed && multiSpeaker
@@ -4208,9 +4186,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     <>
                       Voice for <SpeakerChip speaker={speakerByName.get(voicePop.speaker)} name={voicePop.speaker} />
                     </>
-                  ) : multiSpeaker || multiSpeakerInput ? (
+                  ) : (
                     'Main voice'
-                  ) : undefined
+                  )
                 }
                 shortlist
                 layout="list"
@@ -4358,36 +4336,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               <Select id="turbo-dub-lang" value={targetLanguage} onChange={onTargetLanguageChange} className="w-full" rememberAs="dub-language" options={languageOptions(languages)} />
             </div>
           </div>
-          {onMultiSpeakerInputChange && (
-            <div className={field}>
-              <span className="text-xs text-slate-400">Speakers</span>
-              <div role="radiogroup" aria-label="How many people speak" className="self-start h-9 flex items-center bg-slate-950 border border-edge rounded-xl p-0.5 gap-0.5">
-                {SPEAKER_CHOICES.map(({ id, label, title }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={speakerChoice === id}
-                    disabled={isTranscribing}
-                    title={title}
-                    onClick={() => {
-                      if (id === '1') {
-                        onMultiSpeakerInputChange(false);
-                        return;
-                      }
-                      if (!multiSpeakerInput) onMultiSpeakerInputChange(true);
-                      onSpeakerCountChange?.(0);
-                    }}
-                    className={`h-full px-2.5 rounded-lg text-[12.5px] font-medium transition-colors cursor-default disabled:opacity-50 ${
-                      speakerChoice === id ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
           {activeJob &&
             (isTranscribing ? (
               <div className="flex items-center gap-2">
@@ -4777,46 +4725,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 </div>
               </div>
 
-              {onMultiSpeakerInputChange && (
-                <>
-                  <span aria-hidden="true" className="hidden md:block w-px h-10 bg-edge" />
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-xs text-slate-400">Speakers</span>
-                    <div className="flex items-center gap-2">
-                      {/* How many people speak: 1 is one voice for the file; more asks ElevenLabs who says each line. */}
-                      <div role="radiogroup" aria-label="How many people speak" className="h-10 flex items-center bg-slate-950 border border-edge rounded-xl p-0.5 gap-0.5">
-                        {SPEAKER_CHOICES.map(({ id, label, title }) => (
-                          <button
-                            key={id}
-                            type="button"
-                            role="radio"
-                            aria-checked={speakerChoice === id}
-                            disabled={isTranscribing}
-                            title={title}
-                            onClick={() => {
-                              if (id === '1') {
-                                onMultiSpeakerInputChange(false);
-                                return;
-                              }
-                              if (!multiSpeakerInput) onMultiSpeakerInputChange(true);
-                              onSpeakerCountChange?.(0);
-                            }}
-                            className={`h-full px-2.5 rounded-lg text-[12.5px] font-medium transition-colors cursor-default disabled:opacity-50 ${
-                              speakerChoice === id ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </>
-              )}
 
               {/* The main voice: its button opens the voice list under it. */}
               <div className="flex flex-col gap-1.5 min-w-0 md:ml-auto">
-                <span className="text-xs text-slate-400">{multiSpeaker || multiSpeakerInput ? 'Main voice' : 'Voice'}</span>
+                <span className="text-xs text-slate-400">Main voice</span>
                 <div className="flex items-center gap-1.5 min-w-0">
                   {voiceButton(null)}
                   {tryControls(null)}
