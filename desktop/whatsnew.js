@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.102',
+    changes: [
+      'Tools → App size looks tidier: the Spacing and Zoom choices no longer touch the window edge.',
+    ],
+  },
+  {
     version: '1.5.101',
     changes: [
       'Speakers are found every time a file is transcribed, so a second voice shows in the transcript without choosing anything first. The Speakers setting (1 | Automatic) is gone.',
