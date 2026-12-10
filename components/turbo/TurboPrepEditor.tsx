@@ -46,7 +46,9 @@ export const TurboPrepEditor: React.FC<{
   renderPanel: (pane: 'media' | 'voices' | 'dub') => React.ReactNode;
   /** The Script panel's editing: Translate and the like over it, the words typed in, Enter cutting a line. */
   scriptProps?: Partial<React.ComponentProps<typeof TurboScriptPanel>>;
-}> = ({ pane, onPaneChange, targetLanguage, hasMedia, video, currentTime, isPlaying, getLiveTime, onSeek, onTogglePlay, total, buffer, dub = null, lines, renderPanel, scriptProps }) => {
+  /** A sound-only project with a synced dub: the real Edit timing editor, in place of the read-only lanes. */
+  editTimeline?: React.ReactNode;
+}> = ({ pane, onPaneChange, targetLanguage, hasMedia, video, currentTime, isPlaying, getLiveTime, onSeek, onTogglePlay, total, buffer, dub = null, lines, renderPanel, scriptProps, editTimeline }) => {
   const top = useTurboTop();
   const videoRef = useRef<HTMLVideoElement>(null);
   const tcRef = useRef<HTMLSpanElement>(null);
@@ -129,6 +131,8 @@ export const TurboPrepEditor: React.FC<{
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    // The Edit timing editor has these keys itself.
+    if (editTimeline) return;
     const t = e.target as HTMLElement | null;
     if (t?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
@@ -337,6 +341,11 @@ export const TurboPrepEditor: React.FC<{
           </section>
         </div>
 
+        {editTimeline ? (
+          <section aria-label="Timeline" className={`${PANEL} shrink min-h-0 max-h-[68%] overflow-y-auto custom-scrollbar`}>
+            {editTimeline}
+          </section>
+        ) : (
         <section aria-label="Timeline" className={`${PANEL} shrink-0 overflow-hidden`}>
           {/* The zoom, as on Edit timing: out, in, the whole track (Shift + Z), and how much is on screen. */}
           <div className="h-9 flex items-center gap-1 px-2 border-b border-edge text-[11px] text-slate-400">
@@ -394,6 +403,7 @@ export const TurboPrepEditor: React.FC<{
             <TimelineScrollbar total={length} windowStart={windowStart} windowSeconds={windowSeconds} currentTime={currentTime} onScroll={(start) => zoom.scrollTo(start)} inset />
           </div>
         </section>
+        )}
       </div>
     </div>
   );

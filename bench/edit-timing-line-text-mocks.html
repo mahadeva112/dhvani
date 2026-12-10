@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Edit timing line text mocks</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+Devanagari:wght@400;500&family=Noto+Sans+Tamil:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #111214; --panel: #16171b; --panel2: #0d0e11; --edge: #2a2d35; --edge2: #343844;
+    --t1: #f1f5f9; --t2: #cbd5e1; --t3: #94a3b8; --t4: #64748b;
+    --indigo: #6366f1; --src: #22d3ee; --red: #e5484d;
+    --spk1: #8b7fd9; --spk2: #2aa89a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--t2); font: 13px/1.4 Inter, system-ui, sans-serif; }
+  .page { max-width: 1500px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 18px; color: var(--t1); margin: 0 0 4px; font-weight: 600; }
+  .lead { color: var(--t3); margin: 0 0 16px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+  .tab { border: 1px solid var(--edge); background: var(--panel); color: var(--t2); border-radius: 10px; padding: 8px 14px; font: inherit; cursor: pointer; text-align: left; }
+  .tab b { color: var(--t1); font-weight: 600; }
+  .tab span { display: block; font-size: 11.5px; color: var(--t4); }
+  .tab[aria-pressed="true"] { border-color: var(--indigo); background: #1c1d2e; }
+  .notes { background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; padding: 12px 16px; margin-bottom: 14px; font-family: 'Noto Sans Bengali', Inter, sans-serif; }
+  .notes ul { margin: 0; padding-left: 18px; }
+  .notes li { margin: 3px 0; }
+
+  /* The Edit timing panel */
+  .et { background: #131418; border: 1px solid var(--edge); border-radius: 16px; padding: 12px 14px 14px; }
+  .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .bar h3 { margin: 0 6px 0 0; font-size: 13.5px; color: var(--t1); font-weight: 600; }
+  .vgroup { display: flex; align-items: center; gap: 1px; border: 1px solid var(--edge); background: var(--panel2); border-radius: 9px; padding: 2px; }
+  .ib { height: 30px; min-width: 30px; padding: 0 8px; border: 0; background: transparent; color: var(--t2); border-radius: 7px; display: flex; align-items: center; justify-content: center; gap: 5px; font: 12px Inter; cursor: pointer; }
+  .ib:hover { background: #222631; color: #fff; }
+  .ib svg { width: 15px; height: 15px; }
+  .mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+  .clock { font-size: 12.5px; color: var(--t1); }
+  .clock i { color: var(--t4); font-style: normal; }
+  .done { background: var(--indigo); color: #fff; font-weight: 600; padding: 0 12px; }
+  .done:hover { background: #818cf8; }
+  .spacer { flex: 1; }
+  .hint { display: flex; align-items: center; gap: 8px; margin: 10px 2px 10px 10px; color: var(--t4); font-size: 12px; }
+
+  .grid { display: grid; grid-template-columns: 200px 1fr; border: 1px solid var(--edge); border-radius: 12px; overflow: hidden; background: #15161a; }
+  .heads { border-right: 1px solid var(--edge); background: #0f1013; }
+  .lanes { position: relative; min-width: 0; overflow: hidden; }
+  .row { position: relative; border-bottom: 1px solid var(--edge); }
+  .head { display: flex; align-items: center; gap: 7px; padding: 0 9px; border-bottom: 1px solid var(--edge); font-size: 11.5px; color: var(--t2); overflow: hidden; }
+  .head .sub { margin-left: auto; color: var(--t4); font-size: 10.5px; }
+  .badge { font: 600 10px 'JetBrains Mono', monospace; color: #fda4a4; border: 1px solid #7f1d1d; background: #3a1214; border-radius: 4px; padding: 1px 5px; }
+  .badge.txt { color: #a5b4fc; border-color: #3730a3; background: #1e1b4b; }
+  .timecell { height: 32px; display: flex; flex-direction: column; justify-content: center; padding: 0 12px; border-bottom: 1px solid var(--edge); }
+  .timecell b { font: 600 13px 'JetBrains Mono', monospace; color: var(--t1); }
+  .timecell small { font: 10px 'JetBrains Mono', monospace; color: var(--t4); }
+  .ruler { height: 32px; border-bottom: 1px solid var(--edge); background: var(--panel2); }
+  .tick { position: absolute; bottom: 0; width: 1px; background: #3b4150; }
+  .tick.big { height: 10px; } .tick.small { height: 5px; background: #2b303b; }
+  .tlabel { position: absolute; top: 8px; font: 500 10.5px 'JetBrains Mono', monospace; color: var(--t3); transform: translateX(3px); }
+  .clip { position: absolute; top: 4px; bottom: 4px; border-radius: 4px; overflow: hidden; cursor: pointer; }
+  .clip svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .clip .num { position: absolute; left: 3px; top: 2px; font: 600 9.5px 'JetBrains Mono', monospace; color: #0b0c0e; background: rgba(255,255,255,.85); border-radius: 3px; padding: 0 3px; }
+  .clip .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; padding: 0 4px; font: 500 9.5px 'JetBrains Mono', monospace; color: #e9e5ff; background: rgba(0,0,0,.35); white-space: nowrap; overflow: hidden; }
+  .clip.picked { outline: 2px solid #fbbf24; outline-offset: -2px; }
+  .playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--red); z-index: 20; pointer-events: none; }
+  .playhead::before { content: ''; position: absolute; top: 0; left: -6px; width: 13px; height: 12px; background: var(--red); clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); }
+  .scriptrow { height: 24px; font-size: 10.5px; }
+  .scriptrow span { position: absolute; top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--t3); padding-left: 2px; }
+  .scriptrow span.on { color: var(--t1); }
+
+  /* Mock A: the line card under the lanes */
+  .card { margin-top: 10px; border: 1px solid var(--edge); border-radius: 12px; background: #0f1013; display: grid; grid-template-columns: auto 1fr auto; align-items: stretch; min-height: 92px; overflow: hidden; }
+  .card .who { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 10px 14px; border-right: 1px solid var(--edge); min-width: 150px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font: 600 12px 'JetBrains Mono', monospace; color: #0b0c0e; border-radius: 6px; padding: 2px 8px; width: max-content; }
+  .who .spk { font-size: 11.5px; color: var(--t2); display: flex; align-items: center; gap: 6px; }
+  .who .spk i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .who .when { font: 500 10.5px 'JetBrains Mono', monospace; color: var(--t4); }
+  .state { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--t4); }
+  .state.live { color: #fca5a5; }
+  .texts { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 10px 16px; min-width: 0; }
+  .tline { display: grid; grid-template-columns: 62px 1fr; align-items: baseline; gap: 10px; min-width: 0; }
+  .tline .lab { font: 600 9.5px 'JetBrains Mono', monospace; letter-spacing: .05em; color: var(--t4); text-transform: uppercase; display: flex; align-items: center; gap: 5px; }
+  .tline .lab i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
+  .src { font: 400 12.5px/1.5 'Noto Sans Tamil', Inter, sans-serif; color: var(--t3); }
+  .dub { font: 500 16px/1.5 'Noto Sans Devanagari', Inter, sans-serif; color: #7c8597; }
+  .src .w { color: #5f6878; } .src .w.said, .src .w.now { color: var(--t2); }
+  .dub .w.said { color: var(--t1); }
+  .dub .w.now { color: #fff; text-decoration: underline; text-decoration-color: var(--hue); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+  .side { display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 10px 14px; border-left: 1px solid var(--edge); }
+  .fit { font: 500 11px 'JetBrains Mono', monospace; color: var(--t3); display: flex; gap: 10px; }
+  .fit b { color: #6ee7b7; font-weight: 600; }
+  .side .vgroup .ib { height: 26px; font-size: 11.5px; }
+  .ghost { color: var(--t4); font-size: 12px; padding: 0 16px; display: flex; align-items: center; }
+
+  /* Mock B: text lanes inside the timeline */
+  .txtlane { height: 40px; background: #121318; }
+  .tb { position: absolute; top: 4px; bottom: 4px; border-radius: 5px; padding: 2px 6px; overflow: hidden; cursor: pointer; border-left: 2px solid var(--hue); background: color-mix(in srgb, var(--hue) 14%, #0e0f12); opacity: .62; transition: opacity .15s, background .15s; }
+  .tb .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11px; line-height: 15px; color: var(--t2); }
+  .tb.srcb .t { font-family: 'Noto Sans Tamil', Inter, sans-serif; color: var(--t3); }
+  .tb.dubb .t { font-family: 'Noto Sans Devanagari', Inter, sans-serif; font-size: 11.5px; }
+  .tb.on { opacity: 1; background: color-mix(in srgb, var(--hue) 26%, #0e0f12); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 60%, transparent); }
+  .tb.on .t { color: var(--t1); }
+  .tb.picked { box-shadow: inset 0 0 0 2px #fbbf24; opacity: 1; }
+  .tb .w.said { color: #fff; }
+  .follow { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); }
+  .toggle { display: flex; align-items: center; gap: 6px; font: 11px Inter; color: var(--t3); cursor: pointer; background: transparent; border: 0; padding: 0; }
+  .sw { width: 26px; height: 15px; border-radius: 9px; background: #334155; position: relative; }
+  .sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #cbd5e1; transition: left .15s; }
+  .toggle[aria-pressed="true"] .sw { background: var(--indigo); }
+  .toggle[aria-pressed="true"] .sw::after { left: 13px; background: #fff; }
+
+  .dock { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--edge); }
+  .btn { height: 30px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--edge); background: var(--panel); color: var(--t1); font: 500 12px Inter; display: flex; align-items: center; gap: 6px; }
+  .btn.primary { background: var(--indigo); border-color: var(--indigo); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Edit timing: the line's two sentences</h1>
+  <p class="lead">Play, or click a clip. Both mocks follow the playhead; a picked line stays shown while stopped.</p>
+
+  <div class="tabs" role="group" aria-label="Mocks">
+    <button class="tab" data-mock="A" aria-pressed="true"><b>Mock A</b> · Line card<span>One card under the lanes, word by word</span></button>
+    <button class="tab" data-mock="B" aria-pressed="false"><b>Mock B</b> · Text lanes<span>Original text and Dub text as tracks, in time</span></button>
+  </div>
+
+  <div class="notes" id="notes"></div>
+
+  <section class="et" aria-label="Edit timing">
+    <div class="bar">
+      <h3>Edit timing</h3>
+      <div class="vgroup">
+        <button class="ib" title="Snap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3v7a6 6 0 0 0 12 0V3"/><path d="M4 3h4M16 3h4"/></svg></button>
+        <button class="ib" title="Go to end"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h12M13 6l6 6-6 6"/></svg></button>
+        <button class="ib" title="Marker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 21V4h11l-2 4 2 4H5"/></svg></button>
+      </div>
+      <div class="vgroup">
+        <button class="ib" title="Undo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+        <button class="ib">History <span class="mono" style="color:var(--t4)">147</span></button>
+      </div>
+      <span class="spacer"></span>
+      <div class="vgroup">
+        <button class="ib" id="prev" title="Previous line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/></svg></button>
+        <button class="ib" id="play" title="Play (Space)"><svg id="playIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg></button>
+        <button class="ib" id="next" title="Next line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m13 17 5-5-5-5M6 17l5-5-5-5"/></svg></button>
+      </div>
+      <span class="clock mono"><span id="clock">0:17</span> <i>/ 1:24</i></span>
+      <button class="ib vgroup" style="height:34px">1×</button>
+      <button class="ib vgroup" style="height:34px">Show video</button>
+      <span class="spacer"></span>
+      <button class="ib vgroup" style="height:34px">Fit</button>
+      <span class="mono" style="font-size:11.5px;color:#6ee7b7">✓ Saved</span>
+      <button class="ib done">Done</button>
+    </div>
+    <div class="hint">Click a line to move, cut or retake it · right-click it for everything
+      <span class="spacer"></span>
+      <button class="toggle" id="followToggle" aria-pressed="true" hidden><span class="sw"></span>Text lanes</button>
+    </div>
+
+    <div class="grid">
+      <div class="heads" id="heads"></div>
+      <div class="lanes" id="lanes"></div>
+    </div>
+
+    <div id="cardWrap"></div>
+
+    <div class="dock">
+      <span class="btn">Voice</span><span class="btn">Sync again</span><span class="spacer"></span>
+      <span class="btn">Subtitles</span><span class="btn">DaVinci</span><span class="btn">Script</span><span class="btn primary">Save the dub</span>
+    </div>
+  </section>
+</div>
+
+<script>
+const HUES = ['#7dd3fc', '#f9a8d4', '#c4b5fd', '#e9d5a8'];
+const VIEW = [12, 34];
+const LINES = [
+  { n: '4', spk: 1, src: [12.3, 14.3], dub: [12.3, 14.6], fit: '+0.04 s', pace: '110%',
+    srcText: 'இதை செஞ்சு பாருங்க.', dubText: 'आप ये प्रयोग करके देखिए।' },
+  { n: '5', spk: 1, src: [15.0, 19.4], dub: [14.9, 19.6], fit: '−0.15 s', pace: '110%',
+    srcText: 'எது சாப்பிட்டா உடல் ரொம்ப சுறுசுறுப்பா, கூர்மையா இருக்குதோ', dubText: 'जो भी आप खाते हैं, अगर उससे शरीर ऊर्जावान और चुस्त रहता है, तो क्या हमें सिर्फ वही नहीं खाना चाहिए?' },
+  { n: '6', spk: 2, src: [20.1, 21.0], dub: [20.4, 21.1], fit: '+0.00 s', pace: '110%',
+    srcText: 'ஆமா சார்.', dubText: 'हां सर।' },
+  { n: '7', spk: 1, src: [21.5, 26.3], dub: [21.6, 26.2], fit: '+0.15 s', pace: '110%',
+    srcText: 'சாப்பிட்டவுடனே வயித்துல சிமெண்ட் போட்ட மாதிரி தூக்கம் வந்தா…', dubText: 'अगर खाते ही ऐसा लगे जैसे पेट में सीमेंट भर दिया हो और नींद आने लगे…' },
+  { n: '8', spk: 1, src: [27.3, 28.6], dub: [27.3, 28.5], fit: '+0.00 s', pace: '110%',
+    srcText: 'அப்படி சாப்பிட்ட பிறகு', dubText: 'तो ऐसे खाने के बाद' },
+  { n: '9', spk: 1, src: [29.4, 33.8], dub: [29.0, 33.9], fit: '−1.14 s', pace: '110%',
+    srcText: 'நீங்க எப்படி ஆபீஸ் போக முடியும்? ஆபீஸ் போய் தூங்கணும்னா, அப்படி சாப்பிடலாம்.', dubText: 'आप ऑफिस कैसे जा सकते हैं? अगर ऑफिस जाकर सोना चाहते हैं, तो वैसा खा सकते हैं।' },
+];
+LINES.forEach((l, i) => (l.hue = HUES[(i + 3) % 4]));
+
+const NOTES = {
+  A: ['টাইমলাইনের ঠিক নিচে একটা কার্ড: বাঁদিকে লাইন নম্বর (লাইনের রঙে), স্পিকার, সময়; মাঝখানে Original ছোট করে, Dub বড় করে।',
+      'বাজানোর সময় Dub-এর যে শব্দ বলা হচ্ছে তার নিচে লাইনের রঙে দাগ, বলা শব্দগুলো উজ্জ্বল।',
+      'ডানদিকে fit (+0.04 s · 110%) আর Takes / Align — কার্ড থেকেই লাইনটা ঠিক করা যায়।',
+      'থামানো অবস্থায় ক্লিক করা লাইনটা কার্ডে থাকে ("Picked"), বাজালে playhead-এর লাইন ("Playing")।'],
+  B: ['টাইমলাইনের ভেতরে দুটো লেখার track: Original-এর নিচে "Original text" (মূল সময়ে), speaker-দের নিচে "Dub text" (ডাবের সময়ে)। আগের একটা Script সারির জায়গায়।',
+      'প্রতিটা বাক্য তার নিজের clip-এর ঠিক নিচে, লাইনের রঙের বাঁ-দাগ দিয়ে — কোন মূল বাক্য কোন ডাব বাক্য, রঙ দেখেই বোঝা যায়।',
+      'playhead যে লাইনে, তার দুটো বাক্যই উজ্জ্বল; বাকিগুলো আবছা। লম্বা বাক্য দুই সারিতে, বাকিটা … (hover-এ পুরো)।',
+      'ডানদিকের "Text lanes" সুইচ দিয়ে লেখার track দুটো লুকোনো যায়।'],
+};
+
+let mock = 'A', t = 17.1, playing = false, picked = 1, showText = true, last = 0;
+const pct = (s) => ((s - VIEW[0]) / (VIEW[1] - VIEW[0])) * 100;
+const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const fmtTc = (s) => `00:00:${String(Math.floor(s)).padStart(2, '0')}:${String(Math.floor((s % 1) * 25)).padStart(2, '0')}`;
+const fmtS = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+
+function rand(seed) { let x = seed * 9301 + 49297; return () => ((x = (x * 9301 + 49297) % 233280) / 233280); }
+function wave(seed, color, n = 140) {
+  const r = rand(seed); let d = '';
+  for (let i = 0; i < n; i++) {
+    const env = Math.sin((i / n) * Math.PI) ** 0.4 * (0.45 + 0.55 * Math.abs(Math.sin(i / 7 + seed)));
+    const h = Math.max(2, env * (12 + r() * 30));
+    d += `M${i + 0.5},${50 - h}L${i + 0.5},${50 + h}`;
+  }
+  return `<svg viewBox="0 0 ${n} 100" preserveAspectRatio="none"><path d="${d}" stroke="${color}" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function lineAt(s, key = 'dub') { return LINES.findIndex((l) => s >= l[key][0] && s <= l[key][1]); }
+function shownLine() { const i = lineAt(t); return i >= 0 ? i : playing ? -1 : picked; }
+
+function build() {
+  const heads = document.getElementById('heads');
+  const lanes = document.getElementById('lanes');
+  const B = mock === 'B' && showText;
+  const rows = [
+    { key: 'ruler', h: 32 },
+    { key: 'src', h: 58, head: `<span class="badge">SRC</span>Original<span class="sub">−7.0 dB</span>` },
+    B && { key: 'srcText', h: 40, head: `<span class="badge txt">T</span>Original text<span class="sub">Tamil</span>` },
+    { key: 'links', h: 22, head: `<span style="color:var(--t4);font-size:10.5px">Sync links</span>` },
+    { key: 'a1', h: 84, head: `<span class="badge">A1</span>Speaker 1<span class="sub">45 lines</span>` },
+    { key: 'a2', h: 50, head: `<span class="badge">A2</span>Speaker 2<span class="sub">2 lines</span>` },
+    B ? { key: 'dubText', h: 40, head: `<span class="badge txt">T</span>Dub text<span class="sub">Hindi</span>` }
+      : { key: 'script', h: 24, head: `<span style="color:var(--t4);font-size:10.5px">Script</span>` },
+  ].filter(Boolean);
+
+  heads.innerHTML = rows.map((r) => r.key === 'ruler'
+    ? `<div class="timecell"><b id="tc">${fmtTc(t)}</b><small>of 00:01:24:02</small></div>`
+    : `<div class="head" style="height:${r.h}px">${r.head}</div>`).join('');
+
+  let html = '';
+  for (const r of rows) {
+    let inner = '';
+    if (r.key === 'ruler') {
+      for (let s = Math.ceil(VIEW[0]); s <= VIEW[1]; s++) {
+        const big = s % 5 === 0;
+        inner += `<span class="tick ${big ? 'big' : 'small'}" style="left:${pct(s)}%"></span>`;
+        if (big) inner += `<span class="tlabel" style="left:${pct(s)}%">00:00:${s}:00</span>`;
+      }
+      html += `<div class="row ruler" style="height:32px">${inner}</div>`; continue;
+    }
+    if (r.key === 'src') LINES.forEach((l, i) => {
+      inner += `<div class="clip" data-i="${i}" style="left:${pct(l.src[0])}%;width:${pct(l.src[1]) - pct(l.src[0])}%;background:color-mix(in srgb, ${l.hue} 38%, #1a1b20)"><span class="num">${l.n}</span>${wave(i + 3, '#f8fafc')}</div>`;
+    });
+    if (r.key === 'links') inner = `<svg viewBox="0 0 100 22" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%">${LINES.map((l) => `<line x1="${pct(l.src[0])}" y1="0" x2="${pct(l.dub[0])}" y2="22" stroke="${Math.abs(l.src[0] - l.dub[0]) > 0.3 ? '#f87171' : '#fbbf24'}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`).join('')}</svg>`;
+    if (r.key === 'a1' || r.key === 'a2') LINES.forEach((l, i) => {
+      if ((r.key === 'a1') !== (l.spk === 1)) return;
+      const c = l.spk === 1 ? 'var(--spk1)' : 'var(--spk2)';
+      inner += `<div class="clip ${i === picked ? 'picked' : ''}" data-i="${i}" style="left:${pct(l.dub[0])}%;width:${pct(l.dub[1]) - pct(l.dub[0])}%;background:color-mix(in srgb, ${c} 55%, #15161a)">${wave(i + 11, '#f5f3ff')}<span class="foot">${l.n} ${l.fit} · ${l.pace}</span></div>`;
+    });
+    if (r.key === 'script') LINES.forEach((l, i) => {
+      inner += `<span data-i="${i}" style="left:${pct(l.dub[0])}%;width:${pct(l.dub[1]) - pct(l.dub[0])}%">${l.dubText}</span>`;
+    });
+    if (r.key === 'srcText' || r.key === 'dubText') LINES.forEach((l, i) => {
+      const k = r.key === 'srcText' ? 'src' : 'dub';
+      const words = l[k + 'Text'].split(' ').map((w, j) => `<span class="w" data-j="${j}">${w}</span>`).join(' ');
+      inner += `<div class="tb ${k}b" data-i="${i}" data-k="${k}" title="${l[k + 'Text']}" style="--hue:${l.hue};left:${pct(l[k][0])}%;width:${pct(l[k][1]) - pct(l[k][0])}%"><div class="t">${words}</div></div>`;
+    });
+    html += `<div class="row ${r.key === 'script' ? 'scriptrow' : ''} ${r.key.endsWith('Text') ? 'txtlane' : ''}" data-row="${r.key}" style="height:${r.h}px">${inner}</div>`;
+  }
+  lanes.innerHTML = html + `<div class="playhead" id="ph"></div>`;
+  lanes.querySelectorAll('[data-i]').forEach((el) => el.addEventListener('click', () => {
+    picked = +el.dataset.i; const l = LINES[picked];
+    t = el.dataset.k === 'src' || el.closest('[data-row="src"]') ? l.src[0] : l.dub[0];
+    build(); frame();
+  }));
+
+  document.getElementById('cardWrap').innerHTML = mock === 'A' ? `<div class="card" id="card"></div>` : '';
+  document.getElementById('followToggle').hidden = mock !== 'B';
+  document.getElementById('notes').innerHTML = `<ul>${NOTES[mock].map((x) => `<li>${x}</li>`).join('')}</ul>`;
+}
+
+function wordsHtml(text, frac, cls) {
+  const ws = text.split(' ');
+  const at = frac === null ? -1 : Math.min(ws.length - 1, Math.floor(frac * ws.length));
+  return ws.map((w, j) => `<span class="w ${frac === null ? 'said' : j < at ? 'said' : j === at ? 'now' : ''}">${w}</span>`).join(' ');
+}
+
+function renderCard() {
+  const card = document.getElementById('card'); if (!card) return;
+  const i = shownLine();
+  if (i < 0) { card.innerHTML = `<div class="ghost" style="grid-column:1/-1">No line here — a pause between lines.</div>`; return; }
+  const l = LINES[i];
+  const inside = t >= l.dub[0] && t <= l.dub[1];
+  const frac = playing && inside ? (t - l.dub[0]) / (l.dub[1] - l.dub[0]) : null;
+  const sfrac = playing && t >= l.src[0] && t <= l.src[1] ? (t - l.src[0]) / (l.src[1] - l.src[0]) : null;
+  const spkC = l.spk === 1 ? 'var(--spk1)' : 'var(--spk2)';
+  card.style.setProperty('--hue', l.hue);
+  card.innerHTML = `
+    <div class="who">
+      <span class="state ${playing ? 'live' : ''}">${playing ? '● Playing' : inside ? 'At the playhead' : 'Picked'}</span>
+      <span class="chip" style="background:${l.hue}">Line ${l.n}</span>
+      <span class="spk"><i style="background:${spkC}"></i>Speaker ${l.spk}</span>
+      <span class="when">${fmtS(l.dub[0])} – ${fmtS(l.dub[1])}</span>
+    </div>
+    <div class="texts">
+      <div class="tline"><span class="lab"><i style="background:var(--src)"></i>Original</span><span class="src">${sfrac === null ? l.srcText : wordsHtml(l.srcText, sfrac)}</span></div>
+      <div class="tline"><span class="lab"><i style="background:${spkC}"></i>Dub</span><span class="dub">${wordsHtml(l.dubText, frac)}</span></div>
+    </div>
+    <div class="side">
+      <span class="fit"><span>${l.fit}</span><b>${l.pace}</b></span>
+      <div class="vgroup"><button class="ib">Takes <span class="mono" style="color:var(--t4)">T</span></button><button class="ib">Align <span class="mono" style="color:var(--t4)">A</span></button></div>
+    </div>`;
+}
+
+function renderLanes() {
+  document.querySelectorAll('.scriptrow span').forEach((el) => el.classList.toggle('on', +el.dataset.i === lineAt(t)));
+  document.querySelectorAll('.tb').forEach((el) => {
+    const i = +el.dataset.i, k = el.dataset.k, l = LINES[i];
+    const on = i === lineAt(t, 'dub') || i === lineAt(t, 'src');
+    el.classList.toggle('on', on);
+    el.classList.toggle('picked', !playing && i === picked && !on);
+    const span = l[k][1] - l[k][0];
+    const frac = (t - l[k][0]) / span;
+    const ws = el.querySelectorAll('.w');
+    ws.forEach((w, j) => w.classList.toggle('said', frac >= 0 && frac <= 1 && j < Math.ceil(frac * ws.length)));
+  });
+}
+
+function frame() {
+  document.getElementById('ph').style.left = pct(t) + '%';
+  document.getElementById('clock').textContent = fmt(t);
+  const tc = document.getElementById('tc'); if (tc) tc.textContent = fmtTc(t);
+  renderCard(); renderLanes();
+}
+
+function tick(now) {
+  if (!playing) return;
+  if (last) t += (now - last) / 1000;
+  last = now;
+  if (t > VIEW[1]) t = VIEW[0];
+  frame(); requestAnimationFrame(tick);
+}
+function setPlaying(p) {
+  playing = p; last = 0;
+  document.getElementById('playIcon').innerHTML = p ? '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>' : '<path d="M7 4v16l13-8z"/>';
+  if (p) requestAnimationFrame(tick); else frame();
+}
+document.getElementById('play').onclick = () => setPlaying(!playing);
+document.addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); } });
+const jump = (d) => { const i = Math.max(0, Math.min(LINES.length - 1, (shownLine() < 0 ? LINES.findIndex((l) => l.dub[0] > t) - (d < 0 ? 1 : 0) - d : shownLine()) + d)); picked = i; t = LINES[i].dub[0]; build(); frame(); };
+document.getElementById('prev').onclick = () => jump(-1);
+document.getElementById('next').onclick = () => jump(1);
+document.getElementById('followToggle').onclick = (e) => { showText = !showText; e.currentTarget.setAttribute('aria-pressed', showText); build(); frame(); };
+document.querySelectorAll('.tab').forEach((b) => b.onclick = () => {
+  mock = b.dataset.mock; document.querySelectorAll('.tab').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  build(); frame();
+});
+build(); frame();
+</script>
+</body>
+</html>

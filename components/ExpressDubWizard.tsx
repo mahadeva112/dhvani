@@ -139,6 +139,7 @@ import { DubSettingsCard, dubSettingsChanges, dubSettingsChips } from './DubSett
 import { SyncProgressPage, useSyncPageView, useSyncRun } from './SyncProgressPage';
 import { SyncAlignmentView } from './SyncAlignmentView';
 import { LinePair } from './LinePair';
+import { TimingLineCard } from './TimingLineCard';
 import { describeChange, joinPresetLabel, pickLengthByHand, presetName } from './SyncJoinSettings';
 import { presetSuggestion, type SyncJoinPreset } from '../services/syncPresets';
 import { lineTextNow } from '../services/syncPending';
@@ -2024,6 +2025,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     synced: hasSyncReport,
     dubbing: dubRunning,
     canEditVideo: Boolean(hasSyncReport && reviewVideo.video && activeJob?.syncBank && activeJob?.syncBaseReport && onSyncEditsChange),
+    // Sound only: Edit is the timing editor, with no picture.
+    canEditSound: Boolean(turbo && hasSyncReport && !reviewVideo.video && activeJob?.syncBank && activeJob?.syncBaseReport && onSyncEditsChange),
     openUpTo,
   };
   /*
@@ -2077,6 +2080,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     setTurboPick(page);
     // Until Video edit can open, every page is a panel of Turbo's own editor; Edit and Deliver wait for the dub and its video.
     if (!turboState.canEditVideo) {
+      if (page === 'edit' && turboState.canEditSound) {
+        // No video: Edit is Edit timing in Turbo's own editor, the panels folded away.
+        setPrepPane(null);
+        setEditingTiming(true);
+        if (trackMode === 'source') switchTrack('synth');
+        return;
+      }
       if (page === 'edit' || page === 'deliver') return;
       setPrepPane(page);
       if (!hasSyncReport && trackMode !== 'source') switchTrack('source', { play: false });
@@ -2103,6 +2113,28 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     if (turbo && syncPage.done && turboState.canEditVideo) syncPage.open();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turbo, syncPage.done, turboState.canEditVideo]);
+  // Sound only: the dub just made opens Edit by itself, as Video edit does with a video.
+  useEffect(() => {
+    if (!turbo || !syncPage.done || !turboState.canEditSound) return;
+    syncPage.open();
+    setTurboAfterDub(false);
+    turboGo('edit');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turbo, syncPage.done, turboState.canEditSound]);
+  // A sound-only project opened with its dub already made goes to Edit once, too; after that the pages are the user's to pick.
+  const soundEditOpenedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!turbo || !turboState.canEditSound || syncPage.show || !activeJob) return;
+    if (soundEditOpenedFor.current === activeJob.id) return;
+    soundEditOpenedFor.current = activeJob.id;
+    turboGo('edit');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turbo, turboState.canEditSound, syncPage.show, activeJob?.id]);
+  // Edit timing stays open under Turbo's Edit timeline (its undo and takes follow it).
+  useEffect(() => {
+    if (turbo && turboState.canEditSound && !syncPage.show && !editingTiming) setEditingTiming(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turbo, turboState.canEditSound, syncPage.show, editingTiming]);
   // Dub & sync running: its progress is on the Dub panel.
   useEffect(() => {
     if (turbo && dubRunning) {
@@ -2133,6 +2165,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [turboTranslateMode, setTurboTranslateMode] = useState<TranslationMode>('natural');
   /** The Dub step's tools once synced (Sync again, Save the dub), for Turbo's Dub panel when there is no video to open Video edit with. */
   const turboDubTools = useRef<{ sync: React.ReactNode; save: React.ReactNode }>({ sync: null, save: null });
+  /** The Edit timing editor made on the Dub step, for Turbo's editor of a sound-only project (no video to open Video edit with). */
+  const turboSoundTimeline = useRef<React.ReactNode>(null);
   /** Plays from a time on the original's clock on the track picked in Listen to. */
   const listenHere = useCallback(
     (t: number) => switchTrack(trackMode, { seek: toHeardClock(t), play: true }),
@@ -6352,7 +6386,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           if (next) seekSource(next.startTime);
         };
         /** Edit timing is open in the player, in place of the synced lanes. */
-        const timingOpen = Boolean(report && editingTiming && activeJob.syncBank && activeJob.syncBaseReport && onSyncEditsChange);
+        // Turbo without a video edits in its own editor (turboSoundTimeline): the page under it doesn't make a second timeline.
+        const timingOpen = Boolean(report && editingTiming && activeJob.syncBank && activeJob.syncBaseReport && onSyncEditsChange && !(turbo && !reviewVideo.video));
         /** Once synced, the player is the zoomable sync timeline, with the mixer on its lanes and its own transport. */
         const syncedPlayer = Boolean(report) && !timingOpen;
         /** Speed and the review video, on whichever transport the player shows. */
@@ -6577,6 +6612,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           );
         };
 
+        turboSoundTimeline.current = turbo && !reviewVideo.video ? renderTimingEditor(undefined, undefined, undefined, timingTransport) : null;
+
         return (
         <div className="flex-1 flex flex-col gap-4 animate-in fade-in duration-200">
           {report && !isSyncing && (
@@ -6650,8 +6687,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   }}
                 />
               )}
-              {!syncedPlayer && !(timingOpen && !videoEditOpen) && (
+              {!syncedPlayer && (
               <div className="flex flex-wrap items-center gap-3">
+              {/* With Edit timing open, play and the clock sit in its own bar (Mock B); the line's two sentences stay here. */}
+              {!(timingOpen && !videoEditOpen) && (
+              <>
               <button
                 type="button"
                 onClick={prevCue}
@@ -6680,7 +6720,29 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 <LiveClock currentTime={currentTime} isPlaying={isPlaying} getLiveTime={getLiveTime} />{' '}
                 <span className="text-slate-500">/ {formatClock((trackMode === 'both' && laneSpan) || heardDuration || totalLength)}</span>
               </span>
-              {/* Always the same height, so the row (and the page under it) never jumps between lines. */}
+              </>
+              )}
+              {timingOpen && !videoEditOpen && report ? (
+                (() => {
+                  // Edit timing's line card (Mock A): the line under the playhead, else the picked cue's.
+                  const byTime = report.units.find((u) => u.placedStart !== null && u.placedEnd !== null && currentTime >= u.placedStart && currentTime <= u.placedEnd);
+                  const unit = byTime ?? (activeCue ? report.units.find((u) => u.cueIds.some((id) => String(id) === String(activeCue.id))) : undefined) ?? null;
+                  const cues = unit ? segments.filter((seg) => unit.cueIds.some((id) => String(id) === String(seg.id))) : [];
+                  return (
+                    <div className="flex-1 min-w-0">
+                      <TimingLineCard
+                        unit={unit}
+                        source={cues.length ? cues.map(getSourceText).join(' ') : unit?.sourceText ?? ''}
+                        dub={cues.length ? cues.map(getTargetText).join(' ') : unit?.text ?? ''}
+                        currentTime={currentTime}
+                        isPlaying={isPlaying}
+                        onTakes={renderTakes && unit ? () => { setTimingTakesKey(unit.key); setTimingTakesCopy(null); setTimingTakesPhrase(null); } : undefined}
+                      />
+                    </div>
+                  );
+                })()
+              ) : (
+              /* Always the same height, so the row (and the page under it) never jumps between lines. */
               <span aria-live="polite" className="flex-1 min-w-[12rem] h-[70px] flex items-center">
                 {activeCue ? (
                   <LinePair fixed source={getSourceText(activeCue)} dub={getTargetText(activeCue)} />
@@ -6688,6 +6750,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   <span className="text-xs text-slate-500">Press play.</span>
                 )}
               </span>
+              )}
               {!report && (
                 // Before the first sync there are no lanes, so no track strips: pick the track here.
                 <div role="group" aria-label="Listen to" className="flex bg-slate-950 border border-edge rounded-xl p-0.5 gap-0.5">
@@ -6711,7 +6774,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   ))}
                 </div>
               )}
-              {playerExtras}
+              {!(timingOpen && !videoEditOpen) && playerExtras}
               </div>
               )}
               {/* The dock, once synced: what the next Sync uses on the left, what the dub is saved as on the right. */}
@@ -7392,7 +7455,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onPaneChange={(pane) => {
                 setPrepPane(pane);
                 if (pane) setTurboPick(pane);
+                else if (turboState.canEditSound) setTurboPick('edit');
               }}
+              editTimeline={turboState.canEditSound && !syncPage.show ? turboSoundTimeline.current : null}
               targetLanguage={targetLanguage}
               hasMedia={Boolean(activeJob)}
               video={activeJob ? reviewVideo.video : null}

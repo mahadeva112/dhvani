@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>One dub track mocks</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+Devanagari:wght@400;500&family=Noto+Sans+Bengali:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #111214; --panel: #16171b; --panel2: #0d0e11; --edge: #2a2d35;
+    --t1: #f1f5f9; --t2: #cbd5e1; --t3: #94a3b8; --t4: #64748b;
+    --indigo: #6366f1; --red: #e5484d; --spk1: #8b7fd9; --spk2: #2aa89a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--t2); font: 13px/1.4 Inter, system-ui, sans-serif; }
+  .page { max-width: 1500px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 18px; color: var(--t1); margin: 0 0 4px; font-weight: 600; }
+  .lead { color: var(--t3); margin: 0 0 16px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+  .tab { border: 1px solid var(--edge); background: var(--panel); color: var(--t2); border-radius: 10px; padding: 8px 14px; font: inherit; cursor: pointer; text-align: left; }
+  .tab b { color: var(--t1); font-weight: 600; }
+  .tab span { display: block; font-size: 11.5px; color: var(--t4); }
+  .tab[aria-pressed="true"] { border-color: var(--indigo); background: #1c1d2e; }
+  .notes { background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; padding: 12px 16px; margin-bottom: 14px; font-family: 'Noto Sans Bengali', Inter, sans-serif; }
+  .notes ul { margin: 0; padding-left: 18px; } .notes li { margin: 3px 0; }
+
+  .et { background: #131418; border: 1px solid var(--edge); border-radius: 16px; padding: 12px 14px 14px; }
+  .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; position: relative; }
+  .bar h3 { margin: 0 6px 0 0; font-size: 13.5px; color: var(--t1); font-weight: 600; }
+  .vgroup { display: flex; align-items: center; gap: 1px; border: 1px solid var(--edge); background: var(--panel2); border-radius: 9px; padding: 2px; }
+  .ib { height: 30px; min-width: 30px; padding: 0 9px; border: 0; background: transparent; color: var(--t2); border-radius: 7px; display: flex; align-items: center; justify-content: center; gap: 5px; font: 12px Inter; cursor: pointer; }
+  .ib:hover { background: #222631; color: #fff; }
+  .ib[aria-pressed="true"] { background: #2a2f5a; color: #fff; }
+  .ib svg { width: 15px; height: 15px; }
+  .mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+  .done { background: var(--indigo); color: #fff; font-weight: 600; }
+  .spacer { flex: 1; }
+  .hint { display: flex; align-items: center; gap: 8px; margin: 10px 2px 10px 10px; color: var(--t4); font-size: 12px; }
+  .menu { position: absolute; right: 70px; top: 40px; z-index: 50; width: 270px; background: #17181d; border: 1px solid #3a3f4c; border-radius: 10px; padding: 6px; box-shadow: 0 14px 40px rgba(0,0,0,.55); }
+  .menu .h { padding: 4px 8px 3px; font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--t4); }
+  .menu button { width: 100%; display: flex; gap: 8px; align-items: flex-start; text-align: left; background: transparent; border: 0; color: var(--t2); padding: 6px 8px; border-radius: 6px; font: 12px Inter; cursor: pointer; }
+  .menu button:hover { background: #232733; }
+  .menu button small { display: block; color: var(--t4); font-size: 11px; }
+  .menu .ck { width: 14px; color: #a78bfa; }
+
+  .grid { display: grid; grid-template-columns: 200px 1fr; border: 1px solid var(--edge); border-radius: 12px; overflow: hidden; background: #15161a; }
+  .heads { border-right: 1px solid var(--edge); background: #0f1013; }
+  .lanes { position: relative; min-width: 0; overflow: hidden; }
+  .row { position: relative; border-bottom: 1px solid var(--edge); }
+  .head { display: flex; align-items: center; gap: 7px; padding: 0 9px; border-bottom: 1px solid var(--edge); font-size: 11.5px; color: var(--t2); overflow: hidden; }
+  .head .col { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+  .head .sub { margin-left: auto; color: var(--t4); font-size: 10.5px; }
+  .ctl { display: flex; align-items: center; gap: 4px; }
+  .ms { font: 600 9.5px 'JetBrains Mono', monospace; border: 1px solid #3a3f4c; border-radius: 3px; padding: 0 4px; color: var(--t3); }
+  .slider { width: 60px; height: 3px; background: #475569; border-radius: 2px; position: relative; }
+  .slider::after { content: ''; position: absolute; right: 8px; top: -4px; width: 11px; height: 11px; border-radius: 50%; background: #818cf8; }
+  .who { display: flex; gap: 8px; font-size: 10.5px; color: var(--t3); }
+  .who i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 4px; vertical-align: -1px; }
+  .badge { font: 600 10px 'JetBrains Mono', monospace; color: #fda4a4; border: 1px solid #7f1d1d; background: #3a1214; border-radius: 4px; padding: 1px 5px; }
+  .timecell { height: 32px; display: flex; flex-direction: column; justify-content: center; padding: 0 12px; border-bottom: 1px solid var(--edge); }
+  .timecell b { font: 600 13px 'JetBrains Mono', monospace; color: var(--t1); }
+  .timecell small { font: 10px 'JetBrains Mono', monospace; color: var(--t4); }
+  .ruler { height: 32px; background: var(--panel2); }
+  .tick { position: absolute; bottom: 0; width: 1px; background: #3b4150; }
+  .tick.big { height: 10px; } .tick.small { height: 5px; background: #2b303b; }
+  .tlabel { position: absolute; top: 8px; font: 500 10.5px 'JetBrains Mono', monospace; color: var(--t3); transform: translateX(3px); }
+
+  .clip { position: absolute; border-radius: 4px; overflow: hidden; cursor: grab; touch-action: none; }
+  .clip svg { position: absolute; inset: 0 0 14px; width: 100%; height: calc(100% - 14px); }
+  .clip .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; padding: 0 4px; font: 500 9.5px 'JetBrains Mono', monospace; color: #ece9ff; background: rgba(0,0,0,.35); white-space: nowrap; overflow: hidden; }
+  .clip .num { position: absolute; left: 3px; top: 2px; font: 600 9.5px 'JetBrains Mono', monospace; color: #0b0c0e; background: rgba(255,255,255,.85); border-radius: 3px; padding: 0 3px; z-index: 2; }
+  .clip .tag { position: absolute; right: 3px; top: 2px; font: 600 9px Inter; color: #fff; border-radius: 3px; padding: 0 4px; z-index: 2; }
+  .clip.picked { outline: 2px solid #fbbf24; outline-offset: -2px; z-index: 5 !important; }
+  .clip.dragging { cursor: grabbing; opacity: .9; }
+  .ov { position: absolute; pointer-events: none; z-index: 6; }
+  .ov.band { top: 0; height: 3px; background: var(--red); }
+  .ov.hatch { background: repeating-linear-gradient(135deg, rgba(229,72,77,.22) 0 4px, transparent 4px 8px); border-left: 1px solid rgba(229,72,77,.8); border-right: 1px solid rgba(229,72,77,.8); }
+  .ov.label { top: 4px; font: 600 9.5px Inter; color: #fecaca; background: rgba(60,12,14,.9); border: 1px solid #7f1d1d; border-radius: 4px; padding: 0 5px; white-space: nowrap; transform: translateX(-50%); }
+  .playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--red); z-index: 20; pointer-events: none; }
+  .playhead::before { content: ''; position: absolute; top: 0; left: -6px; width: 13px; height: 12px; background: var(--red); clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); }
+  .scriptrow span { position: absolute; top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--t3); font: 10.5px 'Noto Sans Devanagari', Inter; padding-left: 2px; }
+  .lab { color: var(--t4); font-size: 10.5px; }
+  .tip { margin-top: 10px; font-size: 12px; color: var(--t3); min-height: 18px; }
+  .tip b { color: #fecaca; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Several speakers on one dub track</h1>
+  <p class="lead">Drag a dub clip sideways. Snap (N) off lets it go over its neighbour; on, it stops at it. Line 6 (Speaker 2) already plays over line 7.</p>
+
+  <div class="tabs" role="group" aria-label="Mocks">
+    <button class="tab" data-mock="now" aria-pressed="false"><b>Now</b> · By speaker<span>A1 Speaker 1, A2 Speaker 2, All speakers row</span></button>
+    <button class="tab" data-mock="A" aria-pressed="true"><b>Mock A</b> · One track<span>Full-height clips, the later one on top</span></button>
+    <button class="tab" data-mock="B" aria-pressed="false"><b>Mock B</b> · One track, overlaps stacked<span>Where two play together, each takes half the height</span></button>
+  </div>
+  <div class="notes" id="notes"></div>
+
+  <section class="et">
+    <div class="bar">
+      <h3>Edit timing</h3>
+      <div class="vgroup">
+        <button class="ib" id="snap" aria-pressed="true" title="Snap (N)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3v7a6 6 0 0 0 12 0V3"/><path d="M4 3h4M16 3h4"/></svg>Snap</button>
+      </div>
+      <span class="spacer"></span>
+      <div class="vgroup"><button class="ib">«</button><button class="ib">▶</button><button class="ib">»</button></div>
+      <span class="mono" style="font-size:12.5px;color:var(--t1)">0:21 <span style="color:var(--t4)">/ 1:24</span></span>
+      <span class="spacer"></span>
+      <div class="vgroup"><button class="ib" id="more" title="More">⋯</button></div>
+      <button class="ib done">Done</button>
+      <div class="menu" id="menu" hidden></div>
+    </div>
+    <div class="hint">Click a line to move, cut or retake it · right-click it for everything</div>
+    <div class="grid"><div class="heads" id="heads"></div><div class="lanes" id="lanes"></div></div>
+    <div class="tip" id="tip"></div>
+  </section>
+</div>
+
+<script>
+const HUES = ['#7dd3fc', '#f9a8d4', '#c4b5fd', '#e9d5a8'];
+const SPK = { 1: { name: 'Speaker 1', c: '#8b7fd9' }, 2: { name: 'Speaker 2', c: '#2aa89a' } };
+const VIEW = [12, 34];
+const LINES = [
+  { n: '4', spk: 1, src: [12.3, 14.3], dub: [12.3, 14.6], text: 'आप ये प्रयोग करके देखिए।' },
+  { n: '5', spk: 1, src: [15.0, 19.4], dub: [14.9, 19.6], text: 'जो भी आप खाते हैं, अगर उससे शरीर ऊर्जावान और चुस्त रहता है, तो क्या हमें सिर्फ वही नहीं खाना चाहिए?' },
+  { n: '6', spk: 2, src: [20.1, 21.0], dub: [21.0, 22.0], text: 'हां सर।' },
+  { n: '7', spk: 1, src: [21.5, 26.3], dub: [21.5, 26.2], text: 'अगर खाते ही ऐसा लगे जैसे पेट में सीमेंट भर दिया हो और नींद आने लगे…' },
+  { n: '8', spk: 1, src: [27.3, 28.6], dub: [27.3, 28.5], text: 'तो ऐसे खाने के बाद' },
+  { n: '9', spk: 1, src: [29.4, 33.8], dub: [29.0, 33.9], text: 'आप ऑफिस कैसे जा सकते हैं? अगर ऑफिस जाकर सोना चाहते हैं, तो वैसा खा सकते हैं।' },
+];
+LINES.forEach((l, i) => (l.hue = HUES[(i + 3) % 4]));
+const NOTES = {
+  now: ['এখন যেমন: প্রতি speaker-এর নিজের track (A1, A2), প্রত্যেকের M / S / volume, উপরে "All speakers" সারি।',
+        'Speaker 2-এর একটা-দুটো লাইনের জন্যও পুরো একটা track জায়গা নেয়।'],
+  A: ['সব speaker এক "Dub" track-এ (A1)। কে বলছে তা clip-এর রঙে আর ডানদিকের ছোট ট্যাগে (S1 / S2)।',
+      'দুটো লাইন একসাথে বাজলে: পরে-শুরু-হওয়া clip উপরে, ওভারল্যাপের জায়গায় লাল দাগ + "Both play" লেবেল; নিচের clip-এর শুরু আর শেষটা দেখা যায়।',
+      'ক্লিক করা clip সবসময় উপরে আসে, তাই ঢাকা পড়া লাইনও ধরা যায়।',
+      'Track head-এ Dub-এর একটা M / S / volume; নিচে speaker-দের রঙের চাবি। ⋯ মেনু → Tracks: One | By speaker দিয়ে আগের মতো ফেরা যায়।'],
+  B: ['Mock A-র মতোই এক track, তবে যেখানে দুটো লাইন একসাথে বাজে শুধু সেই দুটো clip আধা-আধা উচ্চতায় — একটা উপরে, একটা নিচে।',
+      'কোনো clip ঢাকা পড়ে না: দুটোরই wave পুরো দেখা যায়, দুটোই সরাসরি ধরা যায়।',
+      'ওভারল্যাপ না থাকলে সব clip পুরো উচ্চতায় — DaVinci/REAPER-এর "overlapping items in lanes"-এর মতো।',
+      'Track head আর ⋯ মেনু Mock A-র মতো।'],
+};
+
+let mock = 'A', snap = true, picked = 2, menuOpen = false;
+const pct = (s) => ((s - VIEW[0]) / (VIEW[1] - VIEW[0])) * 100;
+function rand(seed) { let x = seed * 9301 + 49297; return () => ((x = (x * 9301 + 49297) % 233280) / 233280); }
+function wave(seed, n = 120) {
+  const r = rand(seed); let d = '';
+  for (let i = 0; i < n; i++) {
+    const env = Math.sin((i / n) * Math.PI) ** 0.4 * (0.45 + 0.55 * Math.abs(Math.sin(i / 7 + seed)));
+    const h = Math.max(2, env * (12 + r() * 32));
+    d += `M${i + 0.5},${50 - h}L${i + 0.5},${50 + h}`;
+  }
+  return `<svg viewBox="0 0 ${n} 100" preserveAspectRatio="none"><path d="${d}" stroke="#f5f3ff" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>`;
+}
+const overlaps = () => {
+  const out = []; const s = LINES.map((l, i) => ({ l, i })).sort((a, b) => a.l.dub[0] - b.l.dub[0]);
+  s.forEach((a, k) => { for (const b of s.slice(k + 1)) if (b.l.dub[0] < a.l.dub[1] - 1e-6) out.push({ a: a.i, b: b.i, from: b.l.dub[0], to: Math.min(a.l.dub[1], b.l.dub[1]) }); });
+  return out;
+};
+
+function clipHtml(l, i, top, h, z, one) {
+  const spk = SPK[l.spk];
+  return `<div class="clip ${i === picked ? 'picked' : ''}" data-i="${i}" style="left:${pct(l.dub[0])}%;width:${pct(l.dub[1]) - pct(l.dub[0])}%;top:${top}px;height:${h}px;z-index:${z};background:color-mix(in srgb, ${spk.c} 58%, #15161a);box-shadow:inset 0 0 0 1px color-mix(in srgb, ${spk.c} 80%, #000)">
+    <span class="num">${l.n}</span>${one ? `<span class="tag" style="background:${spk.c}">S${l.spk}</span>` : ''}${wave(+l.n + 7)}<span class="foot">${l.n} · ${spk.name}</span></div>`;
+}
+
+function build() {
+  const heads = document.getElementById('heads'), lanes = document.getElementById('lanes');
+  const one = mock !== 'now';
+  const H = 96;
+  const ovs = overlaps();
+  let hh = `<div class="timecell"><b>00:00:21:08</b><small>of 00:01:24:02</small></div>`;
+  let lh = '<div class="row ruler">';
+  for (let s = Math.ceil(VIEW[0]); s <= VIEW[1]; s++) {
+    const big = s % 5 === 0;
+    lh += `<span class="tick ${big ? 'big' : 'small'}" style="left:${pct(s)}%"></span>${big ? `<span class="tlabel" style="left:${pct(s)}%">00:00:${s}:00</span>` : ''}`;
+  }
+  lh += '</div>';
+  // Original
+  hh += `<div class="head" style="height:58px"><span class="badge">SRC</span>Original<span class="sub">−7.0 dB</span></div>`;
+  lh += `<div class="row" style="height:58px">${LINES.map((l, i) => `<div class="clip" style="left:${pct(l.src[0])}%;width:${pct(l.src[1]) - pct(l.src[0])}%;top:4px;height:50px;background:color-mix(in srgb, ${l.hue} 38%, #1a1b20);cursor:default"><span class="num">${l.n}</span>${wave(+l.n + 2)}</div>`).join('')}</div>`;
+  hh += `<div class="head lab" style="height:22px">Sync links</div>`;
+  lh += `<div class="row" style="height:22px"><svg viewBox="0 0 100 22" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%">${LINES.map((l) => `<line x1="${pct(l.src[0])}" y1="0" x2="${pct(l.dub[0])}" y2="22" stroke="${Math.abs(l.src[0] - l.dub[0]) > 0.3 ? '#f87171' : '#fbbf24'}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`).join('')}</svg></div>`;
+
+  if (!one) {
+    hh += `<div class="head" style="height:40px"><div class="col">All speakers<div class="ctl"><span class="ms">M</span><span class="ms">S</span><span class="slider"></span></div></div></div>`;
+    lh += `<div class="row" style="height:40px">${LINES.map((l) => `<span style="position:absolute;left:${pct(l.dub[0])}%;width:${pct(l.dub[1]) - pct(l.dub[0])}%;top:${l.spk === 1 ? 8 : 22}px;height:10px;border-radius:2px;background:${SPK[l.spk].c}"></span>`).join('')}</div>`;
+    for (const k of [1, 2]) {
+      const rows = LINES.map((l, i) => ({ l, i })).filter((x) => x.l.spk === k);
+      const h = k === 1 ? 84 : 56;
+      hh += `<div class="head" style="height:${h}px"><span class="badge">A${k}</span><div class="col">${SPK[k].name}<div class="ctl"><span class="ms">M</span><span class="ms">S</span><span class="slider"></span></div></div><span class="sub">${rows.length} lines</span></div>`;
+      lh += `<div class="row" style="height:${h}px" data-lane="${k}">${rows.map(({ l, i }) => clipHtml(l, i, 4, h - 8, 1, false)).join('')}</div>`;
+    }
+  } else {
+    hh += `<div class="head" style="height:${H}px"><span class="badge">A1</span><div class="col">Dub<div class="ctl"><span class="ms">M</span><span class="ms">S</span><span class="slider"></span></div><div class="who"><span><i style="background:${SPK[1].c}"></i>S1 · 5</span><span><i style="background:${SPK[2].c}"></i>S2 · 1</span></div></div><span class="sub">${LINES.length} lines</span></div>`;
+    let inner = '';
+    const inOv = new Map(); // line -> 'top' | 'bottom'
+    if (mock === 'B') ovs.forEach((o) => { if (!inOv.has(o.a)) inOv.set(o.a, 'top'); inOv.set(o.b, inOv.get(o.a) === 'top' ? 'bottom' : 'top'); });
+    LINES.forEach((l, i) => {
+      const z = i === picked ? 5 : Math.round(l.dub[0] * 10) % 4 + 1;
+      if (mock === 'B' && inOv.has(i)) {
+        const half = (H - 10) / 2;
+        inner += clipHtml(l, i, inOv.get(i) === 'top' ? 4 : 6 + half, half, 2, true);
+      } else {
+        const order = ovs.some((o) => o.b === i) ? 3 : 1;
+        inner += clipHtml(l, i, 4, H - 8, i === picked ? 5 : order, true);
+      }
+    });
+    ovs.forEach((o) => {
+      const w = pct(o.to) - pct(o.from);
+      if (mock === 'A') inner += `<span class="ov hatch" style="left:${pct(o.from)}%;width:${w}%;top:4px;bottom:4px"></span>`;
+      inner += `<span class="ov band" style="left:${pct(o.from)}%;width:${w}%"></span>`;
+      inner += `<span class="ov label" style="left:${pct((o.from + o.to) / 2)}%;top:${mock === 'B' ? H / 2 - 8 : 6}px">Both play · ${(o.to - o.from).toFixed(1)} s</span>`;
+    });
+    lh += `<div class="row" style="height:${H}px" data-lane="one">${inner}</div>`;
+  }
+  hh += `<div class="head lab" style="height:24px">Script</div>`;
+  lh += `<div class="row scriptrow" style="height:24px">${LINES.map((l) => `<span style="left:${pct(l.dub[0])}%;width:${pct(l.dub[1]) - pct(l.dub[0])}%">${l.text}</span>`).join('')}</div>`;
+  heads.innerHTML = hh;
+  lanes.innerHTML = lh + `<div class="playhead" style="left:${pct(21.3)}%"></div>`;
+  wire();
+  document.getElementById('notes').innerHTML = `<ul>${NOTES[mock].map((x) => `<li>${x}</li>`).join('')}</ul>`;
+  const ov = overlaps();
+  document.getElementById('tip').innerHTML = ov.length ? ov.map((o) => `<b>Line ${LINES[o.a].n} and line ${LINES[o.b].n} play together for ${(o.to - o.from).toFixed(1)} s</b> — both are heard in the dub.`).join(' · ') : 'No lines play together.';
+  renderMenu();
+}
+
+function wire() {
+  document.querySelectorAll('.clip[data-i]').forEach((el) => {
+    el.onpointerdown = (e) => {
+      const i = +el.dataset.i; picked = i;
+      const l = LINES[i], len = l.dub[1] - l.dub[0], x0 = e.clientX, s0 = l.dub[0];
+      const pxPerS = el.parentElement.getBoundingClientRect().width / (VIEW[1] - VIEW[0]);
+      el.setPointerCapture(e.pointerId); el.classList.add('dragging', 'picked'); el.style.zIndex = 9;
+      const others = LINES.filter((o, j) => j !== i && (mock !== 'now' || o.spk === l.spk));
+      el.onpointermove = (ev) => {
+        let s = s0 + (ev.clientX - x0) / pxPerS;
+        if (snap) for (const o of others) {
+          if (s0 >= o.dub[1] - 1e-6 && s < o.dub[1]) s = Math.max(s, o.dub[1]);
+          if (s0 + len <= o.dub[0] + 1e-6 && s + len > o.dub[0]) s = Math.min(s, o.dub[0] - len);
+        }
+        l.dub = [s, s + len];
+        el.style.left = pct(s) + '%';
+      };
+      el.onpointerup = () => { el.onpointermove = el.onpointerup = null; build(); };
+    };
+  });
+}
+
+function renderMenu() {
+  const m = document.getElementById('menu'); m.hidden = !menuOpen;
+  const one = mock !== 'now';
+  m.innerHTML = `<div class="h">Tracks</div>
+    <button data-v="one"><span class="ck">${one ? '✓' : ''}</span><span>One<small>Every speaker on one Dub track; lines can play together</small></span></button>
+    <button data-v="by"><span class="ck">${one ? '' : '✓'}</span><span>By speaker<small>A track each, with its own M, S and level</small></span></button>`;
+  m.querySelectorAll('button').forEach((b) => b.onclick = () => { setMock(b.dataset.v === 'by' ? 'now' : mock === 'now' ? 'A' : mock); menuOpen = false; renderMenu(); });
+}
+function setMock(v) { mock = v; document.querySelectorAll('.tab').forEach((x) => x.setAttribute('aria-pressed', x.dataset.mock === v)); build(); }
+document.querySelectorAll('.tab').forEach((b) => b.onclick = () => setMock(b.dataset.mock));
+document.getElementById('more').onclick = () => { menuOpen = !menuOpen; renderMenu(); };
+const snapBtn = document.getElementById('snap');
+const setSnap = (v) => { snap = v; snapBtn.setAttribute('aria-pressed', v); };
+snapBtn.onclick = () => setSnap(!snap);
+document.addEventListener('keydown', (e) => { if (e.key === 'n' || e.key === 'N') setSnap(!snap); });
+build();
+</script>
+</body>
+</html>

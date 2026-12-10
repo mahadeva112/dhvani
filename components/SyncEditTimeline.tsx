@@ -262,6 +262,10 @@ type Chunk = {
 const LANE_PX = 56;
 /** The one dub lane, with one speaker: taller, as the lane the editing happens on. */
 const DUB_LANE_PX = 72;
+/** Edit timing's one Dub track with several speakers: room for two lines stacked where they play together. */
+const ONE_DUB_LANE_PX = 96;
+/** Edit timing's speakers: on one Dub track (the start) or a track each; kept on this computer. */
+const SPEAKER_TRACKS_KEY = 'dhvani.editTiming.speakerTracks';
 /** The Original's row, at its own size. */
 const SOURCE_ROW_PX = 56;
 /** How short and how tall a track can be dragged (px). */
@@ -1835,7 +1839,28 @@ export const SyncEditTimeline: React.FC<{
   const groupIds = [...laneItems.flatMap((item) => ('group' in item ? [item.group] : [])), ...(compactVideo && !audioHidden ? [DUB_GROUP] : [])];
   // The Dub page's rows; Video edit leaves them out.
   const showSyncLinks = !compactVideo;
-  const showSpeakerOverview = Boolean(speakerLanes) && !compactVideo;
+  /*
+   * Several speakers in Edit timing (Mock B, 2026-12-10): one Dub track by default, its lines
+   * coloured by speaker; two lines that play together stack, each half the track's height.
+   * "By speaker" brings back a track each. Video edit keeps a track each.
+   */
+  const [speakerTracks, setSpeakerTracks] = useState<'one' | 'by'>(() => {
+    try {
+      return localStorage.getItem(SPEAKER_TRACKS_KEY) === 'by' ? 'by' : 'one';
+    } catch {
+      return 'one';
+    }
+  });
+  const pickSpeakerTracks = (value: 'one' | 'by') => {
+    setSpeakerTracks(value);
+    try {
+      localStorage.setItem(SPEAKER_TRACKS_KEY, value);
+    } catch {
+      // Still switches for the open editor.
+    }
+  };
+  const oneTrack = Boolean(speakerLanes) && !compactVideo && speakerTracks === 'one';
+  const showSpeakerOverview = Boolean(speakerLanes) && !compactVideo && !oneTrack;
   const showScript = !compactVideo;
   const showClipDetails = !compactVideo;
   const rate = bank.sampleRate;
@@ -1940,10 +1965,12 @@ export const SyncEditTimeline: React.FC<{
 
   // With several speakers: a lane for each, in the order they first speak, and one for clips of the original. Then a lane for each track.
   const multi = Boolean(speakerLanes);
-  const baseLanes = useMemo(
-    () => (multi ? [...new Set(bank.lines.filter((line) => !line.original).map((line) => line.speaker || 'Speaker')), ORIGINAL_SPEAKER] : ['']),
+  const speakerNames = useMemo(
+    () => (multi ? [...new Set(bank.lines.filter((line) => !line.original).map((line) => line.speaker || 'Speaker'))] : []),
     [multi, bank]
   );
+  // One Dub track: every speaker's lines in the lane named '', the clips of the original under it.
+  const baseLanes = useMemo(() => (multi ? [...(oneTrack ? [''] : speakerNames), ORIGINAL_SPEAKER] : ['']), [multi, oneTrack, speakerNames]);
   /*
    * Tracks go in one of three places: above the Original, above the dub, or
    * under it (the default). Each place is a group of lanes drawn in its own
@@ -1980,7 +2007,7 @@ export const SyncEditTimeline: React.FC<{
   const [heightTip, setHeightTip] = useState<{ x: number; y: number; text: string } | null>(null);
   const extraOwn = new Map((extraLanes ?? []).map((lane) => [extraHeightKey(lane.key), lane.height]));
   const ownHeight = (key: string) =>
-    extraOwn.get(key) ?? (compactVideo ? VIDEO_EDIT_AUDIO_PX : key === SOURCE_ROW_KEY ? SOURCE_ROW_PX : !multi && key === '' ? DUB_LANE_PX : LANE_PX);
+    extraOwn.get(key) ?? (compactVideo ? VIDEO_EDIT_AUDIO_PX : key === SOURCE_ROW_KEY ? SOURCE_ROW_PX : key === '' ? (oneTrack ? ONE_DUB_LANE_PX : !multi ? DUB_LANE_PX : LANE_PX) : LANE_PX);
   /** A drag keeps a track within its kind's limits: picture, caption and text tracks go thinner. */
   const clampHeight = (key: string, px: number) => (key.startsWith('x:') ? Math.round(clamp(px, MIN_EXTRA_PX, MAX_TRACK_PX)) : clampTrackHeight(px));
   const heightOf = (key: string) => clampHeight(key, heights[key] ?? ownHeight(key));
@@ -1998,7 +2025,12 @@ export const SyncEditTimeline: React.FC<{
   const lanesHeight = groupHeight('main');
   /** Whether a lane draws with lane geometry: always outside the dub's row, there only with several lanes. */
   const lanedAt = (n: number) => laneGroups[n] !== 'main' || laned;
-  const laneIndex = useMemo(() => new Map(laneNames.map((name, n) => [name, n])), [laneNames]);
+  const laneIndex = useMemo(() => {
+    const index = new Map(laneNames.map((name, n) => [name, n]));
+    // One Dub track: each speaker's lines go to it.
+    if (oneTrack) speakerNames.forEach((name) => index.set(name, index.get('') ?? 0));
+    return index;
+  }, [laneNames, oneTrack, speakerNames]);
   const laneOfChunk = (chunk: Chunk) => laneIndex.get(chunk.lane) ?? 0;
   const trackById = useMemo(() => new Map(tracks.map((track) => [track.id, track])), [tracks]);
 
@@ -2187,8 +2219,8 @@ export const SyncEditTimeline: React.FC<{
     let lo = 0;
     let hi = Math.max(total, end) + 600;
     for (const other of among) {
-      // Each speaker's lines make room only for their own: two speakers may talk at once.
-      if (other.part.id === id || other.part.muted || other.lane !== me.lane) continue;
+      // Each lane's lines make room only for their own: two speakers on their own tracks may talk at once.
+      if (other.part.id === id || other.part.muted || laneOfChunk(other) !== laneOfChunk(me)) continue;
       const oEnd = partEnd(other.part);
       if (oEnd <= start + 1e-6) lo = Math.max(lo, oEnd);
       else if (other.part.start >= end - 1e-6) hi = Math.min(hi, other.part.start);
@@ -2208,13 +2240,35 @@ export const SyncEditTimeline: React.FC<{
       const aEnd = partEnd(a.part);
       for (let j = i + 1; j < audible.length && audible[j].part.start < aEnd - 1e-6; j++) {
         const b = audible[j];
-        if (b.lane !== a.lane) continue;
+        if (laneOfChunk(b) !== laneOfChunk(a)) continue;
         out.push({ from: b.part.start, to: Math.min(aEnd, partEnd(b.part)), lane: laneOfChunk(a), a, b });
       }
     });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chunks, laneIndex]);
+  /**
+   * One Dub track: the lines that play over another line, each with its half of the
+   * track (0 the top, 1 the bottom), so both stay seen and can be picked. The rest
+   * take the whole height.
+   */
+  const stacked = useMemo(() => {
+    const out = new Map<string, 0 | 1>();
+    if (!oneTrack) return out;
+    const lane = laneIndex.get('') ?? -1;
+    let active: Chunk[] = [];
+    for (const c of chunks.filter((chunk) => laneOfChunk(chunk) === lane).sort((a, b) => a.part.start - b.part.start)) {
+      active = active.filter((p) => partEnd(p.part) > c.part.start + 1e-6);
+      const under = active[active.length - 1];
+      if (under) {
+        if (!out.has(under.part.id)) out.set(under.part.id, 0);
+        out.set(c.part.id, out.get(under.part.id) === 0 ? 1 : 0);
+      }
+      active.push(c);
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [oneTrack, chunks, laneIndex]);
   /** What `ids` play over now, for the drag's readout: "line 12 (0.40 s)". */
   const overlapsOf = (ids: Set<string>) =>
     overlaps
@@ -2311,7 +2365,7 @@ export const SyncEditTimeline: React.FC<{
   const unoverlapped = (movers: Chunk[], delta: number, among: Chunk[]) => {
     const ids = new Set(movers.map((c) => c.part.id));
     const blockers = (m: Chunk) =>
-      among.filter((o) => !ids.has(o.part.id) && !o.part.muted && o.lane === m.lane && !(o.part.start < partEnd(m.part) - 1e-6 && partEnd(o.part) > m.part.start + 1e-6));
+      among.filter((o) => !ids.has(o.part.id) && !o.part.muted && laneOfChunk(o) === laneOfChunk(m) && !(o.part.start < partEnd(m.part) - 1e-6 && partEnd(o.part) > m.part.start + 1e-6));
     if (movers.length === 1) {
       const m = movers[0];
       if (m.part.muted) return delta;
@@ -2798,7 +2852,7 @@ export const SyncEditTimeline: React.FC<{
       // Snap on: the line it stopped against, so a move that won't go further says why.
       const groupIds = new Set(d.group.map((c) => c.part.id));
       const against = result.blocked && snap && !d.rippled
-        ? d.among.find((o) => !groupIds.has(o.part.id) && !o.part.muted && o.lane === chunk.lane &&
+        ? d.among.find((o) => !groupIds.has(o.part.id) && !o.part.muted && laneOfChunk(o) === laneOfChunk(chunk) &&
             (Math.abs(partEnd(o.part) - newPart.start) < 1e-6 || Math.abs(o.part.start - partEnd(newPart)) < 1e-6))
         : undefined;
       const toName = overTrack && d.group.some((c) => trackOfLane(c.lane) !== overTrack) ? trackById.get(overTrack)?.name : undefined;
@@ -3247,7 +3301,7 @@ export const SyncEditTimeline: React.FC<{
       if (!later) return say('This line has no later part to join it to.');
       const joined: SyncEditPart = { ...current.part, to: Math.max(current.part.to, later.part.to), fadeOut: later.part.fadeOut };
       const end = joined.start + partLength(joined);
-      const others = chunks.filter((c) => c.part.id !== current.part.id && c.part.id !== later.part.id && !c.part.muted && c.lane === current.lane);
+      const others = chunks.filter((c) => c.part.id !== current.part.id && c.part.id !== later.part.id && !c.part.muted && laneOfChunk(c) === laneOfChunk(current));
       if (others.some((c) => c.part.start < end - 1e-6 && partEnd(c.part) > joined.start + 1e-6 && c.part.start >= current.part.start)) {
         return say('No room to join: the joined line would run into the next one.');
       }
@@ -4230,7 +4284,7 @@ export const SyncEditTimeline: React.FC<{
   const silencedLanes = useMemo(() => {
     // As in a DAW: a solo anywhere, on a speaker or a track, leaves out every lane that isn't soloed.
     const monitor = audio?.monitor ?? {};
-    const speakers = speakerLanes ? baseLanes.filter((name) => name !== ORIGINAL_SPEAKER) : [];
+    const speakers = speakerLanes ? speakerNames : [];
     const speakerSoloed = speakers.some((name) => speakerLanes?.monitor[name]?.solo);
     const trackSoloed = tracks.some((track) => monitor[track.id]?.solo);
     const out = new Set<string>();
@@ -4239,7 +4293,7 @@ export const SyncEditTimeline: React.FC<{
     if (speakerSoloed || trackSoloed) out.add(speakerLanes ? ORIGINAL_SPEAKER : '');
     silencedSpeakers(tracks.map((track) => track.id), monitor, speakerSoloed).forEach((id) => out.add(trackLane(id)));
     return out;
-  }, [speakerLanes, baseLanes, tracks, audio?.monitor]);
+  }, [speakerLanes, speakerNames, tracks, audio?.monitor]);
   const spoken = measured.units.filter((u) => u.placedStart !== null && onScreen(Math.min(u.srcStart, u.placedStart as number), Math.max(u.srcEnd, u.placedEnd as number)));
   const editedCount = Object.keys(committed).filter((key) => !isClip(key)).length;
   /** Overlaps between lines of the dub; clips on a track playing over each other are the user's to cross. */
@@ -4546,6 +4600,8 @@ export const SyncEditTimeline: React.FC<{
             .map((chunk) => {
               const { part } = chunk;
               const n = laneOfChunk(chunk);
+              const slot = stacked.get(part.id);
+              const half = slot === undefined ? null : (laneHeights[n] - 10) / 2;
               const zone =
                 hover?.id === part.id ? hover.zone : drag.current?.chunk.part.id === part.id ? drag.current.zone : seamLit?.id === part.id ? seamLit.zone : null;
               return (
@@ -4558,8 +4614,8 @@ export const SyncEditTimeline: React.FC<{
                   bankOffset={chunk.original ? 0 : lineOf(chunk).bankStart / rate}
                   left={pct(part.start)}
                   width={Math.max(0.15, (partLength(part) / windowSeconds) * 100)}
-                  laneTop={geometry ? laneTops[n] + 5 : undefined}
-                  laneHeight={laneHeights[n]}
+                  laneTop={geometry ? laneTops[n] + 5 + (half !== null && slot === 1 ? half + 1 : 0) : undefined}
+                  laneHeight={half !== null ? half - 1 + 10 : laneHeights[n]}
                   hue={laneHue(chunk)}
                   color={statusColor(chunk)}
                   chosen={part.id === selected}
@@ -4602,11 +4658,12 @@ export const SyncEditTimeline: React.FC<{
               <span
                 key={`${o.a.part.id}|${o.b.part.id}`}
                 title={`${o.a.original ? 'Clip' : 'Line'} ${o.a.label} and ${o.b.original ? 'clip' : 'line'} ${o.b.label} play over each other for ${(o.to - o.from).toFixed(2)} s`}
-                className={`absolute ${geometry ? '' : 'top-1 bottom-1'} border-x-2 border-rose-400 bg-rose-500/35 pointer-events-none z-20`}
+                className={`absolute ${geometry ? '' : 'top-1 bottom-1'} border-x-2 border-rose-400 ${oneTrack && laneNames[o.lane] === '' ? 'border-t-[3px] bg-rose-500/10' : 'bg-rose-500/35'} pointer-events-none z-20`}
                 style={{
                   left: `${pct(o.from)}%`,
                   width: `${Math.max(0.15, ((o.to - o.from) / windowSeconds) * 100)}%`,
-                  backgroundImage: 'repeating-linear-gradient(135deg, rgba(251,113,133,0.55) 0 4px, transparent 4px 8px)',
+                  // Stacked on one Dub track both lines stay in sight: a frame, not a hatch over them.
+                  ...(!(oneTrack && laneNames[o.lane] === '') && { backgroundImage: 'repeating-linear-gradient(135deg, rgba(251,113,133,0.55) 0 4px, transparent 4px 8px)' }),
                   ...(geometry && laneBox(o.lane, 4)),
                 }}
               />
@@ -4802,7 +4859,7 @@ export const SyncEditTimeline: React.FC<{
   const dubBars = () =>
     baseLanes.map((name) =>
       visible
-        .filter((chunk) => !chunk.file && chunk.lane === name)
+        .filter((chunk) => !chunk.file && laneNames[laneOfChunk(chunk)] === name)
         .map((chunk) => ({ start: chunk.part.start, end: chunk.part.start + partLength(chunk.part), color: withAlpha(laneHue(chunk), chunk.part.muted || silencedLanes.has(chunk.lane) ? 0.25 : 0.8) }))
     );
   const extraHead = (lane: ExtraLane, inGroup = false) => (
@@ -5427,7 +5484,7 @@ export const SyncEditTimeline: React.FC<{
           {showSyncLinks && !dubFolded && <div className="h-6 px-2 flex items-center text-[10.5px] text-slate-500 border-b border-edge">Sync links</div>}
           {showSyncLinks && !dubFolded && trackDivider('divider:dub')}
           {showSpeakerOverview && !dubFolded && (
-            <div className="calm-row h-14 px-2 flex items-center border-b border-edge">
+            <div className="calm-row relative h-14 px-2 flex items-center border-b border-edge">
               {renderTrackHead ? (
                 renderTrackHead('synth', 'All speakers', 'bg-indigo-400')
               ) : (
@@ -5435,6 +5492,14 @@ export const SyncEditTimeline: React.FC<{
                   <span data-calm-dot className="w-2 h-2 rounded-sm bg-indigo-400" /> All speakers
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => pickSpeakerTracks('one')}
+                title="Every speaker on one Dub track: lines that play together stack"
+                className="absolute right-1 top-0.5 rounded px-1 text-[10px] text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-default"
+              >
+                One track
+              </button>
             </div>
           )}
           {trackHeadRow('mid', midTracks)}
@@ -5442,7 +5507,56 @@ export const SyncEditTimeline: React.FC<{
           {trackDropLine?.group === 'main' && (
             <span aria-hidden="true" className="absolute left-0 right-0 z-30 h-0.5 -mt-px bg-indigo-400 pointer-events-none" style={{ top: trackDropLine.top }} />
           )}
-          {dubFolded ? null : speakerLanes ? (
+          {dubFolded ? null : speakerLanes && oneTrack ? (
+            <div className="flex flex-col" onContextMenu={audio ? (e) => (e.preventDefault(), setTrackMenu({ x: e.clientX, y: e.clientY, track: null })) : undefined}>
+              {/* One Dub track: the whole dub's level, mute and solo; who speaks, by colour; a track each on a click */}
+              <div data-badge="A1" className="calm-row px-2 py-1 flex flex-col justify-center gap-1 overflow-hidden" style={{ height: laneHeights[laneIndex.get('') ?? 0] }}>
+                {renderTrackHead ? (
+                  renderTrackHead('synth', `${targetLanguage} dub`, 'bg-indigo-400')
+                ) : (
+                  <span className="flex items-center gap-1.5">
+                    <span data-calm-dot className="w-2 h-2 rounded-sm bg-indigo-400" /> <span className="truncate">{targetLanguage} dub</span>
+                  </span>
+                )}
+                <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  {speakerNames.map((name) => {
+                    const muted = speakerLanes.monitor[name]?.muted ?? false;
+                    const count = chunks.filter((c) => c.lane === name && !c.part.muted).length;
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => speakerLanes.onMonitor(name, { muted: !muted })}
+                        title={`${name}: ${count} line${count === 1 ? '' : 's'}. ${muted ? 'Muted: click to hear them' : 'Click to mute their lines'}`}
+                        className={`flex items-center gap-1 rounded px-1 text-[10.5px] hover:bg-slate-800 cursor-default ${muted ? 'text-slate-600 line-through' : 'text-slate-400'}`}
+                      >
+                        <span className="w-2 h-2 rounded-sm shrink-0" style={{ background: speakerLanes.colors[name] ?? '#818cf8', opacity: muted ? 0.35 : 1 }} />
+                        <span className="truncate max-w-[80px]">{name}</span>
+                        <span className="font-mono text-slate-500">{count}</span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => pickSpeakerTracks('by')}
+                    title="A track for each speaker, each with its own level, mute and solo"
+                    className="ml-auto rounded px-1 text-[10.5px] text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-default"
+                  >
+                    By speaker
+                  </button>
+                </span>
+              </div>
+              <SpeakerLaneHead
+                badge="A2"
+                height={laneHeights[laneIndex.get(ORIGINAL_SPEAKER) ?? 0]}
+                name={ORIGINAL_SPEAKER}
+                lanes={speakerLanes}
+                lines={chunks.filter((c) => c.lane === ORIGINAL_SPEAKER && !c.part.muted).length}
+                heard={!silencedLanes.has(ORIGINAL_SPEAKER)}
+                live={live}
+              />
+            </div>
+          ) : speakerLanes ? (
             <div className="flex flex-col" onContextMenu={audio ? (e) => (e.preventDefault(), setTrackMenu({ x: e.clientX, y: e.clientY, track: null })) : undefined}>
               {baseLanes.map((name, k) => (
                 <SpeakerLaneHead

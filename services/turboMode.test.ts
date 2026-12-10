@@ -41,6 +41,9 @@ test('a page opens only once the work before it is done', () => {
   assert.match(turboLockedWhy('edit', state({ openUpTo: 3 }))!, /Dub & sync/);
   assert.match(turboLockedWhy('deliver', state({ openUpTo: 3, synced: true }))!, /video/);
   assert.equal(turboLockedWhy('edit', state({ openUpTo: 3, synced: true, canEditVideo: true })), null);
+  // A sound-only dub is edited on its timeline; only the MP4 waits for a video.
+  assert.equal(turboLockedWhy('edit', state({ openUpTo: 3, synced: true, canEditSound: true })), null);
+  assert.match(turboLockedWhy('deliver', state({ openUpTo: 3, synced: true, canEditSound: true }))!, /video/);
 });
 
 test('the dots say what is done and what runs', () => {

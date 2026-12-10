@@ -33,6 +33,8 @@ export interface TurboState {
   dubbing: boolean;
   /** The project has a video and its synced dub can be edited (Video edit can open). */
   canEditVideo: boolean;
+  /** A synced dub of a sound-only project: Edit opens the timing editor with no picture (Video edit needs a video). */
+  canEditSound?: boolean;
   /** The last of Pro's three steps that may be opened (1 Source & voice, 2 Review, 3 Dub). */
   openUpTo: number;
 }
@@ -66,6 +68,8 @@ export const turboLockedWhy = (page: TurboPage, state: TurboState): string | nul
   if (page === 'script') return state.openUpTo >= 2 ? null : 'Transcribe on Media first';
   if (page === 'dub') return state.openUpTo >= 3 ? null : 'Translate or paste the script on Script first';
   if (!state.synced) return 'Dub & sync on the Dub page first';
+  // A sound-only dub is edited on its timeline; the MP4 needs the video.
+  if (page === 'edit' && state.canEditSound) return null;
   if (!state.canEditVideo) return 'Add the video on Media first';
   return null;
 };
