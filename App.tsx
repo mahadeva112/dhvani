@@ -6253,6 +6253,8 @@ export default function App() {
           onTargetLanguageChange={handleLanguageChange}
           languageFamily={activeFamily}
           onOpenProject={handleSelectJob}
+          projects={queue}
+          onOpenProjects={() => setIsQueueModalOpen(true)}
           onAddLanguage={handleAddLanguage}
           sourceLanguage={activeJob?.sourceLanguage ?? sourceLanguage}
           onSourceLanguageChange={handleSourceLanguageChange}

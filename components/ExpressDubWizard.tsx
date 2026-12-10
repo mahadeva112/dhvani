@@ -116,6 +116,7 @@ import { checkGrammar as checkGrammarLines, type GrammarFix, type GrammarState }
 import { needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/pauseMarks';
 import { AnchoredPopover } from './AnchoredPopover';
 import { VoiceSelectorCard, SelectedVoiceSummary, POPULAR_ELEVENLABS_VOICES, VoiceEngine } from './VoiceSelectorCard';
+import { ProjectsStrip } from './ProjectsStrip';
 import { MediaStrip } from './MediaStrip';
 import { FloatingWindow } from './FloatingWindow';
 import { useProjectReviewVideo } from './ReviewVideoPanel';
@@ -521,6 +522,10 @@ interface ExpressDubWizardProps {
   /** The projects dubbing this one's video into other languages, itself included (Simple's language tabs). */
   languageFamily?: { id: string; language: string }[];
   onOpenProject?: (id: string) => void;
+  /** Every saved project, for the Projects strip under Pro's drop area (count, last one). */
+  projects?: BatchJob[];
+  /** Opens Your projects, the full window (rename, export, delete). */
+  onOpenProjects?: () => void;
   /** Simple's Add a language: this video dubbed into `language` as a project of its own, opened at once. */
   onAddLanguage?: (language: string) => Promise<void>;
   activeStep: number;
@@ -768,6 +773,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onUiModeChange,
   languageFamily,
   onOpenProject,
+  projects = [],
+  onOpenProjects,
   onAddLanguage,
   activeStep,
   onStepChange,
@@ -4581,6 +4588,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           <MediaStrip
             // Before a file: the drop area is the page's main thing (Mock A).
             hero={!activeJob}
+            heroLarge
             file={activeJob?.file ?? null}
             audioBuffer={activeJob?.audioBuffer ?? null}
             onFileSelect={onFileSelect}
@@ -4655,6 +4663,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             }
           />
           {smallerParts.below}
+          {/* No file yet: the header's Projects button sits here as a strip under the drop area, its width (Mock C). */}
+          {!activeJob && onOpenProjects && (
+            <ProjectsStrip projects={projects} onOpenProject={onOpenProject} onOpenAll={onOpenProjects} />
+          )}
           {transcriptionCancelled && !isTranscribing && (
             <p className="-mt-2 px-1 text-xs text-amber-300" role="status">
               Transcription cancelled. {transcribed ? 'The transcript you had is kept.' : 'Press Transcribe audio to start again.'}
