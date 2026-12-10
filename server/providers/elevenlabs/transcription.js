@@ -16,6 +16,7 @@ import {
   loudnessEnvelope,
 } from '../../lib/media.js';
 import { ENVELOPE_HOP, snapWordOnsets } from '../../lib/onsetSnap.js';
+import { foldStraySpeakers } from '../../lib/straySpeakers.js';
 
 const MIME_BY_EXTENSION = {
   '.mp3': 'audio/mpeg',
@@ -120,7 +121,12 @@ export const transcribeFile = async (
     const response = await elevenLabsMultipart('/speech-to-text', form, { apiKey, signal });
     const data = await response.json();
 
-    const scribeWords = Array.isArray(data.words) ? data.words : [];
+    // A speaker heard for only a moment is one voice given two ids: fold it back,
+    // unless the user asked to listen closer (Find more speakers) or gave a count.
+    const listenCloser = isDiarizationThreshold(diarizationThreshold) && !numSpeakers;
+    const heardWords = Array.isArray(data.words) ? data.words : [];
+    const stray = diarize && !listenCloser && !numSpeakers ? foldStraySpeakers(heardWords) : { words: heardWords, folded: [] };
+    const scribeWords = stray.words;
     if (scribeWords.length === 0 && !String(data.text || '').trim()) {
       throw new ApiError(
         'ElevenLabs returned an empty transcription. The file may contain no intelligible speech, ' +
@@ -157,7 +163,8 @@ export const transcribeFile = async (
         `language ${detectedIso || 'unknown'}` +
         (diarize
           ? `, ${speakerCount} speaker${speakerCount === 1 ? '' : 's'} found` +
-            (isDiarizationThreshold(diarizationThreshold) && !numSpeakers ? ` (listening closer, ${diarizationThreshold})` : '')
+            (listenCloser ? ` (listening closer, ${diarizationThreshold})` : '') +
+            (stray.folded.length ? ` (${stray.folded.length} heard only briefly, folded in)` : '')
           : '')
     );
 

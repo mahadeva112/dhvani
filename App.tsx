@@ -644,16 +644,6 @@ export default function App() {
   /** What the last dub or sync changed about the stability, shown in Voice Settings. */
   const [lastStabilityAdjustment, setLastStabilityAdjustment] = useState<StabilityAdjustment | null>(null);
 
-  // Whether uploads are transcribed with speakers told apart, and how many speakers (0: let ElevenLabs decide).
-  const [multiSpeakerInput, setMultiSpeakerInput] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('dhvani_multi_speaker') === 'true';
-    } catch {
-      return false;
-    }
-  });
-  // Speakers is 1 or Automatic only (2026-12-06): a count saved before then is not sent, so ElevenLabs counts them.
-  const [speakerCount, setSpeakerCount] = useState<number>(0);
   // How a mix of several voices that peaks above full scale is written: as summed in float, or turned down.
   const [mixPeak, setMixPeak] = useState<MixPeakMode>(() => {
     try {
@@ -663,20 +653,6 @@ export default function App() {
     }
   });
 
-  const handleMultiSpeakerInputChange = useCallback((enabled: boolean) => {
-    setMultiSpeakerInput(enabled);
-    try {
-      localStorage.setItem('dhvani_multi_speaker', String(enabled));
-    } catch {}
-  }, []);
-
-  const handleSpeakerCountChange = useCallback((count: number) => {
-    setSpeakerCount(count);
-    try {
-      localStorage.setItem('dhvani_speaker_count', String(count));
-    } catch {}
-  }, []);
-
   const handleMixPeakChange = useCallback((mode: MixPeakMode) => {
     setMixPeak(mode);
     try {
@@ -684,11 +660,11 @@ export default function App() {
     } catch {}
   }, []);
 
-  /** What a transcription is asked for: speakers told apart when the user said several people speak. */
-  const speakerOptions = useMemo(
-    () => ({ diarize: multiSpeakerInput, numSpeakers: multiSpeakerInput && speakerCount ? speakerCount : undefined }),
-    [multiSpeakerInput, speakerCount]
-  );
+  /**
+   * What a transcription is asked for: speakers are always told apart (2026-12-10), so a
+   * second voice shows in the transcript. There is no Speakers setting to pick first.
+   */
+  const speakerOptions = useMemo(() => ({ diarize: true }), []);
 
   const handleDubMatchLoudnessChange = useCallback((enabled: boolean) => {
     setDubMatchLoudness(enabled);
@@ -6381,10 +6357,6 @@ export default function App() {
           onResetSession={handleResetSession}
           onDownloadWav={handleDownloadMasterWav}
           onDownloadMp3={handleDownloadMasterMp3}
-          multiSpeakerInput={multiSpeakerInput}
-          onMultiSpeakerInputChange={handleMultiSpeakerInputChange}
-          speakerCount={speakerCount}
-          onSpeakerCountChange={handleSpeakerCountChange}
           onCastChange={handleCastChange}
           onSpeakerProfileChange={handleSpeakerProfileChange}
           onApplySavedCast={handleApplySavedCast}
