@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.107',
+    changes: [
+      'A dub of a sound-only project (no video) can be edited in Turbo now: when the dub is made, Edit opens by itself with the timing editor.',
+      'Edit timing: with several speakers, one Dub track holds every line, coloured by speaker (in Video edit too, with a Speakers switch), and a line card under the lanes shows the line at the playhead.',
+    ],
+  },
+  {
     version: '1.5.106',
     changes: [
       'Projects is on the first page now: under the drop area you see how many are saved and the one you worked on last, with Open last and All projects. The drop area is a little bigger too.',
