@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MaskStore, PERSON_SEEN, frameAt, frameTime, personShare, type PersonMask } from './personMasks.ts';
+import { MaskStore, PERSON_SEEN, fpsFromSteps, frameAt, frameTime, personShare, type PersonMask } from './personMasks.ts';
 
 const mask = (v: number, size = 4): PersonMask => ({ width: size, height: 1, data: new Uint8Array(size).fill(v) });
 
@@ -45,4 +45,14 @@ test('a person is seen when enough of the frame is them', () => {
   assert.equal(personShare(mask(255)), 1);
   assert.equal(personShare(mask(100)), 0);
   assert.ok(PERSON_SEEN > 0 && PERSON_SEEN < 0.1);
+});
+
+test('the frame rate is the nearest usual one, so 24 is not taken for 23.976', () => {
+  const steps = (fps: number, n = 13) => Array.from({ length: n }, () => Math.round(1e6 / fps) / 1e6);
+  for (const fps of [23.976, 24, 25, 29.97, 30, 50, 59.94, 60]) assert.equal(fpsFromSteps(steps(fps)), fps, `${fps}`);
+  // A dropped frame among them does not move it.
+  assert.equal(fpsFromSteps([...steps(24), 2 / 24]), 24);
+  // An odd rate stays as measured; too few frames give the fallback.
+  assert.equal(fpsFromSteps(steps(15)), 15);
+  assert.equal(fpsFromSteps(steps(24, 3), 30), 30);
 });
