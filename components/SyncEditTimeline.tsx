@@ -279,6 +279,8 @@ const SHOW_CAPTION_PX = LANE_PX;
 const clampTrackHeight = (px: number) => Math.round(clamp(px, MIN_TRACK_PX, MAX_TRACK_PX));
 /** Video edit's sound tracks at their own size, as Resolve's: taller than its picture tracks. */
 const VIDEO_EDIT_AUDIO_PX = 66;
+/** Video edit's one Dub track with several speakers: room for two lines stacked. */
+const VIDEO_EDIT_ONE_DUB_PX = 84;
 /** Video edit's picture, caption and text tracks can be dragged thinner than a sound track (one line of name). */
 const MIN_EXTRA_PX = 20;
 /** Where a picture, caption or text lane keeps its height among the tracks' heights. */
@@ -1842,7 +1844,8 @@ export const SyncEditTimeline: React.FC<{
   /*
    * Several speakers in Edit timing (Mock B, 2026-12-10): one Dub track by default, its lines
    * coloured by speaker; two lines that play together stack, each half the track's height.
-   * "By speaker" brings back a track each. Video edit keeps a track each.
+   * "By speaker" brings back a track each. Edit timing and Video edit share the choice
+   * (asked for in Video edit too, 2026-12-10).
    */
   const [speakerTracks, setSpeakerTracks] = useState<'one' | 'by'>(() => {
     try {
@@ -1859,7 +1862,7 @@ export const SyncEditTimeline: React.FC<{
       // Still switches for the open editor.
     }
   };
-  const oneTrack = Boolean(speakerLanes) && !compactVideo && speakerTracks === 'one';
+  const oneTrack = Boolean(speakerLanes) && speakerTracks === 'one';
   const showSpeakerOverview = Boolean(speakerLanes) && !compactVideo && !oneTrack;
   const showScript = !compactVideo;
   const showClipDetails = !compactVideo;
@@ -2007,7 +2010,7 @@ export const SyncEditTimeline: React.FC<{
   const [heightTip, setHeightTip] = useState<{ x: number; y: number; text: string } | null>(null);
   const extraOwn = new Map((extraLanes ?? []).map((lane) => [extraHeightKey(lane.key), lane.height]));
   const ownHeight = (key: string) =>
-    extraOwn.get(key) ?? (compactVideo ? VIDEO_EDIT_AUDIO_PX : key === SOURCE_ROW_KEY ? SOURCE_ROW_PX : key === '' ? (oneTrack ? ONE_DUB_LANE_PX : !multi ? DUB_LANE_PX : LANE_PX) : LANE_PX);
+    extraOwn.get(key) ?? (compactVideo ? (oneTrack && key === '' ? VIDEO_EDIT_ONE_DUB_PX : VIDEO_EDIT_AUDIO_PX) : key === SOURCE_ROW_KEY ? SOURCE_ROW_PX : key === '' ? (oneTrack ? ONE_DUB_LANE_PX : !multi ? DUB_LANE_PX : LANE_PX) : LANE_PX);
   /** A drag keeps a track within its kind's limits: picture, caption and text tracks go thinner. */
   const clampHeight = (key: string, px: number) => (key.startsWith('x:') ? Math.round(clamp(px, MIN_EXTRA_PX, MAX_TRACK_PX)) : clampTrackHeight(px));
   const heightOf = (key: string) => clampHeight(key, heights[key] ?? ownHeight(key));
@@ -5326,6 +5329,18 @@ export const SyncEditTimeline: React.FC<{
                         {clipsByLine === byLine && <Check className="w-3.5 h-3.5 text-violet-300" />}
                       </button>
                     ))}
+                    {speakerLanes && (
+                      <>
+                        <div aria-hidden="true" className="my-1 border-t border-edge" />
+                        <div className="px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Speakers</div>
+                        {([['one', 'One track', 'Every speaker on one Dub track; lines that play together stack'], ['by', 'A track each', 'Each speaker on a track of their own, with its own level, mute and solo']] as const).map(([value, label, hint]) => (
+                          <button key={value} type="button" role="menuitemradio" aria-checked={speakerTracks === value} title={hint} onClick={() => { close(); pickSpeakerTracks(value); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default">
+                            <span className="flex-1">{label}</span>
+                            {speakerTracks === value && <Check className="w-3.5 h-3.5 text-violet-300" />}
+                          </button>
+                        ))}
+                      </>
+                    )}
                     <div aria-hidden="true" className="my-1 border-t border-edge" />
                     <button type="button" onClick={() => { close(); setShowHelp(true); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent cursor-default">
                       <CircleHelp className="w-3.5 h-3.5 text-slate-400" /> <span className="flex-1">Shortcuts</span>
