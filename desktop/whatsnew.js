@@ -5,6 +5,38 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.104',
+    changes: [
+      'One Transcribe button for one or many speakers: it listens closer every time. If a second voice is still missed, give their lines to Speaker 2 in the transcript’s Edit.',
+      'The first page holds just the file, the spoken language and Transcribe. Voices are picked in the Cast after the transcript, and the dub language at Translate.',
+    ],
+  },
+  {
+    version: '1.5.103',
+    changes: [
+      'In Video edit, a text behind the person stays behind them while playing: the cut-out no longer slips a frame or more behind the picture later in the video, in the preview and in the MP4.',
+    ],
+  },
+  {
+    version: '1.5.102',
+    changes: [
+      'Tools → App size looks tidier: the Spacing and Zoom choices no longer touch the window edge.',
+    ],
+  },
+  {
+    version: '1.5.101',
+    changes: [
+      'Speakers are found every time a file is transcribed, so a second voice shows in the transcript without choosing anything first. The Speakers setting (1 | Automatic) is gone.',
+      'A voice heard for only a moment is kept with the speaker around it, so one person stays one speaker. Every line can still have its speaker changed by hand.',
+    ],
+  },
+  {
+    version: '1.5.100',
+    changes: [
+      'Eleven v4 reads pause marks as before 1.5.80 again, and the "v4 pause tags" switch is gone from Dub settings. Lines voiced the old way are reused, so Sync is quicker.',
+    ],
+  },
+  {
     version: '1.5.99',
     changes: [
       'New Turbo mode (Pro | Turbo in the header): the whole job in one editor laid out like DaVinci, with Media, Script, Voices, Dub, Edit and Deliver along the bottom.',
