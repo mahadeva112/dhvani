@@ -42,7 +42,6 @@ const LABELS: Record<keyof SyncJoinSettings, string> = {
   maxPauseTake: 'Most taken from one pause',
   matchSourcePauses: 'Match source pauses',
   unmatchedPause: 'Pause the original never made',
-  pauseTags: 'v4 pause tags',
   cutAtSourcePauses: "Cut at the original's pauses",
   sourceCutMinPause: 'Shortest source pause to cut at',
   sourceCutMaxInsert: 'Longest pause put in',

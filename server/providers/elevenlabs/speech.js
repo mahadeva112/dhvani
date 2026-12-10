@@ -40,7 +40,7 @@ export const DEFAULT_VOICE_SETTINGS = {
  * With `keepOwnTags`, so does any English tag the user typed in a retake
  * (`[speaking softly]`; see lineTags.js).
  * Pause marks (`[pause 0.4s]`, linePauses.js) become what `pauses` names:
- * 'break' or 'cartesia' for an SSML break, 'tags' for a v4 pause tag, 'ellipsis', or a space when unset.
+ * 'break' or 'cartesia' for an SSML break, 'ellipsis', or a space when unset.
  */
 // Holds a pause's place through the cleanup, which would strip a break tag.
 const PAUSE_HOLD = /\u0001([\d.]+)\u0001/g;
@@ -118,12 +118,6 @@ const isV4 = (modelId) => /^eleven_v4/.test(modelId);
 
 /** Models that perform audio tags ([sighs], [whispers]) and so take delivery cues. */
 export const performsTags = (modelId) => isV3(modelId) || isV4(modelId);
-
-/** A line's pause marks go to this model (or the default one) as v4's pause tags. */
-export const readsPauseTags = (modelId, pauseTags = true) => pauseTags !== false && isV4(modelId || config.elevenlabs.ttsModel);
-
-/** How a line's pause marks are written for this model (see spokenPause in linePauses.js). */
-const pausesFor = (modelId, pauseTags) => (readsPauseTags(modelId, pauseTags) ? 'tags' : performsTags(modelId) ? 'ellipsis' : 'break');
 
 /** eleven_v3 does not take previous_text / next_text. */
 const supportsContext = (modelId) => !isV3(modelId);
@@ -254,7 +248,7 @@ const resolveSettings = async (voiceId, voiceSettings, apiKey) => {
 
 /** The endpoint and body of one text-to-speech request. */
 const speechRequest = async (
-  { voiceId, text, modelId, outputFormat = 'mp3_44100_128', voiceSettings, previousText, nextText, previousRequestIds, seed, performanceTags = false, ownTags = false, pauseTags = true },
+  { voiceId, text, modelId, outputFormat = 'mp3_44100_128', voiceSettings, previousText, nextText, previousRequestIds, seed, performanceTags = false, ownTags = false },
   { apiKey, endpoint = '' }
 ) => {
   const cleanVoiceId = requireVoiceId(voiceId);
@@ -264,10 +258,8 @@ const speechRequest = async (
     keepAudioTags: performsTags(resolvedModel),
     keepPerformanceTags: performanceTags && performsTags(resolvedModel),
     keepOwnTags: ownTags && performsTags(resolvedModel),
-    // v3 and v4 read SSML aloud. v4 pauses on its pause tags (an ellipsis
-    // barely pauses there) unless they're turned off (Dub settings, "v4
-    // pause tags"); v3 keeps the ellipsis, never measured otherwise.
-    pauses: pausesFor(resolvedModel, pauseTags),
+    // v3 and v4 read SSML aloud; an ellipsis is their pause.
+    pauses: performsTags(resolvedModel) ? 'ellipsis' : 'break',
   });
   if (!cleanText) {
     throw new ApiError('There is no dialogue text to synthesize.', { status: 400, code: 'empty_text' });
@@ -581,7 +573,6 @@ export const synthesizeLines = async (
     seed,
     performanceTags = false,
     ownTags = false,
-    pauseTags = true,
     steady = false,
     tuneStability = true,
     readCount,
@@ -623,7 +614,6 @@ export const synthesizeLines = async (
       seed: Number.isInteger(line.seed) && line.seed >= 0 && line.seed < 2 ** 32 ? line.seed : takeSeed,
       performanceTags,
       ownTags,
-      pauseTags,
     };
     const withContext = () =>
       contextState.enabled

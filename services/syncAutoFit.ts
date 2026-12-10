@@ -35,12 +35,12 @@ export type LengthPreset = Exclude<SyncJoinPreset, 'custom'>;
 /** The join settings that decide which cues are voiced together as one line. */
 export const GROUPING_KEYS = ['unitGap', 'maxUnit', 'preserveLongPauses', 'protectedPause'] as const satisfies readonly (keyof SyncJoinSettings)[];
 /**
- * The settings that voice lines again (Read faster, Best of 3 takes, v4
- * pause tags): every take they ask for is new credit, so Sync's own fit leaves
- * them as the user has them, whatever the length preset says. Picking a preset
- * by hand still sets them.
+ * The settings that voice lines again (Read faster, Best of 3 takes): every
+ * take they ask for is new credit, so Sync's own fit leaves them as the user
+ * has them, whatever the length preset says. Picking a preset by hand still
+ * sets them.
  */
-export const REVOICE_KEYS = ['speedFit', 'maxVoiceSpeed', 'bestTakes', 'maxRevoice', 'pauseTags'] as const satisfies readonly (keyof SyncJoinSettings)[];
+export const REVOICE_KEYS = ['speedFit', 'maxVoiceSpeed', 'bestTakes', 'maxRevoice'] as const satisfies readonly (keyof SyncJoinSettings)[];
 
 /** One setting the fit moves: from, to, and what in the video says so. `preset` is the length preset itself. */
 export interface AutoFitChange {

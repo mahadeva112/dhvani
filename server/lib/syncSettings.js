@@ -94,12 +94,6 @@ export const DEFAULT_JOIN_SETTINGS = Object.freeze({
   /** What a pause the original doesn't have is cut to. */
   unmatchedPause: 0.15,
   /**
-   * Eleven v4: a pause mark in a line ([pause Xs]) is sent as v4's own pause
-   * tag ([short pause], [pause] or [long pause]), so the voice really stops
-   * there. Off sends an ellipsis, which v4 barely pauses on (see linePauses.js).
-   */
-  pauseTags: true,
-  /**
    * Chunk sync: a line is cut where the original speaker paused, so the part
    * after the pause starts where the speaker starts again, even where the
    * voice read on (see sourceCuts.js). Sound first: at the voice's own pause,
@@ -212,7 +206,7 @@ export const resolveJoinSettings = (requested) => {
     const value = Number(requested[key]);
     if (requested[key] !== undefined && requested[key] !== null && Number.isFinite(value)) settings[key] = clamp(value, range);
   }
-  for (const key of ['chunkSync', 'punctuationPriority', 'joinSpokenChunks', 'endByVideo', 'breathClear', 'removeBreaths', 'shortenPauses', 'matchSourcePauses', 'pauseTags', 'cutAtSourcePauses', 'tightenSilences', 'checkCutWords', 'preserveLongPauses']) {
+  for (const key of ['chunkSync', 'punctuationPriority', 'joinSpokenChunks', 'endByVideo', 'breathClear', 'removeBreaths', 'shortenPauses', 'matchSourcePauses', 'cutAtSourcePauses', 'tightenSilences', 'checkCutWords', 'preserveLongPauses']) {
     if (typeof requested[key] === 'boolean') settings[key] = requested[key];
   }
   // Off, ask or auto; a speedFit from before it had modes reads as it did: on is auto.
