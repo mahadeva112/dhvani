@@ -38,6 +38,7 @@ const FILE_TYPES = {
   ...Object.fromEntries(AUDIO.map((e) => [e, 'audio'])),
   '.srt': 'text',
   '.fcpxml': 'text',
+  '.png': 'image',
 };
 
 /** The request came from this machine. */
@@ -107,6 +108,18 @@ davinciRouter.post(
   })
 );
 
+/** A PNG's width and height, from its IHDR chunk; null if it is not a PNG. */
+const pngSize = async (file) => {
+  const handle = await fs.promises.open(file, 'r');
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(24), 0, 24, 0);
+    if (bytesRead < 24 || buffer.toString('ascii', 12, 16) !== 'IHDR') return null;
+    return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+  } finally {
+    await handle.close();
+  }
+};
+
 /** A WAV in the folder: its rate, channels, length, and where its bext says it starts, read from its header. */
 const readWav = async (file) => {
   const handle = await fs.promises.open(file, 'r');
@@ -162,7 +175,7 @@ davinciRouter.put(
     localOnly(req);
     const folder = await folderOf(req.query.folder);
     const file = fileIn(folder, req.query.name);
-    if (kindOf(file) !== 'audio' && kindOf(file) !== 'video') throw badRequest('Only media files are sent this way.');
+    if (kindOf(file) !== 'audio' && kindOf(file) !== 'video' && kindOf(file) !== 'image') throw badRequest('Only media files are sent this way.');
     const fps = String(req.query.fps || '25');
     rateOf(fps);
     const startFrames = timecodeFrames(req.query.tc, fps);
@@ -184,7 +197,7 @@ davinciRouter.put(
       await fs.promises.rm(part, { force: true });
       throw writeError(err, file);
     }
-    const media = layout ? null : await describe(file);
+    const media = layout || kindOf(file) === 'image' ? null : await describe(file);
     res.json({ path: file, wav: Boolean(layout), sampleRate: layout?.format?.sampleRate ?? null, duration: wavDuration(layout) ?? media?.duration ?? null, media });
   })
 );
@@ -213,7 +226,8 @@ davinciRouter.get(
  * tracks: [{ name, file, duration, lines: [{ start, end, name, note? }] }],
  * video?: { file }, guide?: { file }, srt?: { name, text },
  * inserts?: [{ file, track, start, from, length, enabled, speed?, freeze?, opacity?, transform?, crop?, fadeIn?, fadeOut?, dissolve? }],
- * insertSounds?: [{ file, lane, name, start, from, to, speed?, gainDb, enabled }] }. A WAV's own
+ * insertSounds?: [{ file, lane, name, start, from, to, speed?, gainDb, enabled }],
+ * stills?: [{ file (a PNG), name, start, length, fadeIn, fadeOut }] }. A WAV's own
  * header gives its length and rate; the duration sent is used only for an
  * MP3. The video and the guide are read with ffmpeg.
  */
@@ -322,9 +336,26 @@ davinciRouter.post(
         if (!info.hasAudio) continue;
         insertSounds.push({ file, info, lane: Math.max(0, Math.round(num(part.lane))), name: String(part.name || ''), start: Math.max(0, num(part.start)), from: Math.max(0, num(part.from)), to: Math.max(0, num(part.to)), speed: Math.min(4, Math.max(0.25, num(part.speed, 1))), gainDb: num(part.gainDb), enabled: part.enabled !== false });
       }
+      // The Screen page's replacements: PNGs, their size from their own header.
+      const stills = [];
+      for (const still of Array.isArray(req.body?.stills) ? req.body.stills.slice(0, 2000) : []) {
+        const file = fileIn(folder, still?.file);
+        if (kindOf(file) !== 'image' || !fs.existsSync(file)) throw badRequest(`${path.basename(file)} is not in the folder: export again.`);
+        const size = await pngSize(file);
+        stills.push({
+          file,
+          name: String(still.name || '').slice(0, 120),
+          width: size?.width ?? null,
+          height: size?.height ?? null,
+          start: Math.max(0, num(still.start)),
+          length: Math.max(0, num(still.length)),
+          fadeIn: Math.min(10, Math.max(0, num(still.fadeIn))),
+          fadeOut: Math.min(10, Math.max(0, num(still.fadeOut))),
+        });
+      }
       let xml;
       try {
-        xml = buildFcpxml({ title: String(title || 'DHVANI dub'), fps: String(fps), startTimecode, tracks: placed, video, guide, inserts, insertSounds, onNote: (note) => { if (!notes.includes(note)) notes.push(note); } });
+        xml = buildFcpxml({ title: String(title || 'DHVANI dub'), fps: String(fps), startTimecode, tracks: placed, video, guide, inserts, insertSounds, stills, onNote: (note) => { if (!notes.includes(note)) notes.push(note); } });
       } catch (err) {
         throw badRequest(err.message);
       }

@@ -3,6 +3,7 @@ import type { SyncReport, SyncUnitReport } from './syncService';
 import { AUDIO_CLIP_PREFIX, ORIGINAL_SPEAKER, isOriginalClip, type AudioFileRecord, type AudioTrack, type SyncEdits } from './syncEditModel.ts';
 import { clipBefore, clipCrop, cleanKeys, hasKeys, keyBase, shiftKeys, transitionKind, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, videoInsertEnd, type ClipCrop, type ClipKeys, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
 import { videoInsertClipKey } from './videoInsertAudio.ts';
+import { renderScreenStill, type ScreenStill } from './screenTextStills.ts';
 
 /**
  * Export for DaVinci Resolve: the dub as files Resolve's free version
@@ -138,6 +139,8 @@ export interface DavinciPrefs {
   guide: boolean;
   /** Video edit's clips on V2 and up, with their sound. */
   inserts: boolean;
+  /** The Screen page's replacements, as stills on a track over the clips. */
+  screenText: boolean;
   /** The audio tracks added in Edit timing (music, room tone…), every clip where it plays. */
   addedTracks: boolean;
   /** Start Resolve when the export is done. */
@@ -151,7 +154,7 @@ export interface DavinciPrefs {
 }
 
 const PREFS_KEY = 'dhvani_davinci_export';
-export const DEFAULT_DAVINCI_PREFS: DavinciPrefs = { fps: '25', timecode: '01:00:00:00', perSpeaker: true, timeline: true, fullDub: true, subtitles: true, markers: true, video: true, fpsAuto: true, guide: true, inserts: true, addedTracks: true, openResolve: true, oneClick: true, copyPath: true, sameFiles: true };
+export const DEFAULT_DAVINCI_PREFS: DavinciPrefs = { fps: '25', timecode: '01:00:00:00', perSpeaker: true, timeline: true, fullDub: true, subtitles: true, markers: true, video: true, fpsAuto: true, guide: true, inserts: true, screenText: true, addedTracks: true, openResolve: true, oneClick: true, copyPath: true, sameFiles: true };
 
 export const loadDavinciPrefs = (): DavinciPrefs => {
   try {
@@ -455,6 +458,7 @@ export const exportForDavinci = async ({
   video = null,
   guide = null,
   inserts = null,
+  stills = [],
   onStep = () => {},
   signal,
 }: {
@@ -477,6 +481,8 @@ export const exportForDavinci = async ({
   guide?: { fileName: string; blob: Blob } | null;
   /** Video edit's clips on V2 and up, and their sound. */
   inserts?: DavinciInserts | null;
+  /** The Screen page's replacements: drawn at the video's size, each a PNG on a track over the clips. */
+  stills?: ScreenStill[];
   onStep?: (text: string) => void;
   signal?: AbortSignal;
 }): Promise<DavinciExportResult> => {
@@ -512,6 +518,14 @@ export const exportForDavinci = async ({
     fpsNote = videoInfo?.fps ? `The video runs at ${Math.round(videoInfo.fps * 1000) / 1000} fps, which Resolve has no timeline for: used ${fps} fps.` : `DHVANI could not read the video's frame rate: used ${fps} fps.`;
   if (timeline && guide && guide.fileName !== video?.fileName) await copyOriginal(guide.fileName, guide.blob, rate);
   if (timeline && inserts) for (const file of inserts.files) await copyOriginal(file.fileName, file.blob, rate);
+  // The Screen page's replacements, drawn at the video's own size (the words sit where they did on it).
+  const stillSize = videoInfo?.width && videoInfo?.height ? { width: videoInfo.width, height: videoInfo.height } : { width: 1920, height: 1080 };
+  if (timeline)
+    for (const [i, still] of stills.entries()) {
+      onStep(`Drawing screen text ${i + 1} of ${stills.length}…`);
+      const res = await put(still.fileName, await renderScreenStill(still, stillSize.width, stillSize.height), rate);
+      written.push(res.path);
+    }
 
   const files = new Map<string, Blob>();
   if (timeline) for (const t of tracks) files.set(t.fileName, t.blob);
@@ -542,6 +556,7 @@ export const exportForDavinci = async ({
       guide: timeline && guide ? { file: guide.fileName } : undefined,
       inserts: timeline && inserts ? inserts.clips : undefined,
       insertSounds: timeline && inserts ? inserts.sounds : undefined,
+      stills: timeline && stills.length ? stills.map((st) => ({ file: st.fileName, name: st.name, start: st.start, length: st.length, fadeIn: st.fadeIn, fadeOut: st.fadeOut })) : undefined,
       srt: srt && { name: srt.fileName, text: srt.text },
     },
   });

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lettersIn, fillFromScript, findState, gatherFinds, likeness, matchScript, motionFrom, replacementText, sameAs, textColours, type ScreenSample, type ScriptPair } from './screenText.ts';
+import { screenStills } from './screenTextStills.ts';
+import { lettersIn, fillFromScript, findState, gatherFinds, likeness, matchScript, motionOf, replacementText, textInFor, textOutFor, type Presence, sameAs, textColours, type ScreenSample, type ScriptPair } from './screenText.ts';
 
 const box = { x: 0.05, y: 0.8, w: 0.4, h: 0.08 };
 const at = (t: number, ...texts: string[]): ScreenSample => ({ t, items: texts.map((text) => ({ text, kind: 'title' as const, box })) });
@@ -70,9 +71,41 @@ test('white letters on a dark band: text white, band dark', () => {
   assert.equal(c.band, '#141414');
 });
 
-test('a slow change at the edge is a fade, a jump is a cut', () => {
-  assert.deepEqual(motionFrom([0, 0.3, 0.5, 0.7, 1], 0.1).kind, 'fade');
-  assert.deepEqual(motionFrom([0, 0, 1, 1], 0.1).kind, 'cut');
+// The text all there: 200 px wide, 40 high, its middle at (200, 100).
+const FULL: Presence = { n: 4000, x0: 100, x1: 299, y0: 80, y1: 119, cx: 200, cy: 100 };
+const spot = (x0: number, x1: number, y0: number, y1: number, n = 2000): Presence => ({ n, x0, x1, y0, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 });
+const NONE: Presence = { n: 0, x0: 0, x1: -1, y0: 0, y1: -1, cx: 0, cy: 0 };
+const SHARES = [0, 0.3, 0.5, 0.7, 1];
+
+test('how a text came in: cut, fade, slide, pop, punch, typewriter', () => {
+  assert.equal(motionOf([0, 0, 1, 1], [NONE, NONE, FULL, FULL], FULL, 0.1).kind, 'cut');
+  // In place, all of it, fainter.
+  assert.equal(motionOf(SHARES, [NONE, spot(100, 299, 80, 119), spot(100, 299, 80, 119), spot(100, 299, 80, 119), FULL], FULL, 0.1).kind, 'fade');
+  // From the left, its size kept.
+  assert.deepEqual(motionOf(SHARES, [NONE, spot(20, 219, 80, 119), spot(60, 259, 80, 119), spot(90, 289, 80, 119), FULL], FULL, 0.1), { kind: 'slide', seconds: 0.4, side: 'left' });
+  // From below.
+  const up = motionOf(SHARES, [NONE, spot(100, 299, 110, 149), spot(100, 299, 95, 134), spot(100, 299, 85, 124), FULL], FULL, 0.1);
+  assert.equal(up.kind, 'slide');
+  assert.equal(up.side, 'down');
+  // Growing round its middle.
+  assert.equal(motionOf(SHARES, [NONE, spot(160, 239, 92, 107), spot(140, 259, 88, 111), spot(120, 279, 84, 115), FULL], FULL, 0.1).kind, 'pop');
+  // Shrinking from big.
+  assert.equal(motionOf(SHARES, [NONE, spot(0, 399, 40, 159), spot(50, 349, 60, 139), spot(80, 319, 70, 129), FULL], FULL, 0.1).kind, 'punch');
+  // Its left edge in place, the right one growing.
+  assert.equal(motionOf(SHARES, [NONE, spot(100, 159, 80, 119), spot(100, 209, 80, 119), spot(100, 259, 80, 119), FULL], FULL, 0.1).kind, 'typewriter');
+  // Going off to the right, cut off at the edge of the spot looked at: a slide, not letters going.
+  assert.deepEqual(motionOf(SHARES, [NONE, spot(250, 299, 80, 119, 800), spot(200, 299, 80, 119, 1200), spot(150, 299, 80, 119, 1500), FULL], FULL, 0.1), { kind: 'slide', seconds: 0.4, side: 'right' });
+});
+
+test('what was found becomes Video edit\'s animation, coming in and going', () => {
+  assert.equal(textInFor({ kind: 'slide', seconds: 0.4, side: 'right' }), 'slideright');
+  assert.equal(textInFor({ kind: 'slide', seconds: 0.4, side: 'down' }), 'slide');
+  assert.equal(textInFor({ kind: 'typewriter', seconds: 0.4 }), 'typewriter');
+  assert.equal(textInFor({ kind: 'cut', seconds: 0.1 }), 'none');
+  assert.equal(textOutFor({ kind: 'slide', seconds: 0.4, side: 'left' }), 'slideoutleft');
+  assert.equal(textOutFor({ kind: 'slide', seconds: 0.4, side: 'up' }), 'riseout');
+  assert.equal(textOutFor({ kind: 'pop', seconds: 0.4 }), 'zoomout');
+  assert.equal(textOutFor({ kind: 'typewriter', seconds: 0.4 }), 'untype');
 });
 
 test('the replacement sits in the old text\'s box over a cover, said from the script', () => {
@@ -114,4 +147,33 @@ test('in a plate of two lines, only the line asked for is boxed', () => {
   // Where the model put it is a little off (it starts in the gap above): still line two.
   const low = lettersIn(data, w, h, 13, 23)!;
   assert.deepEqual([low.y0, low.y1], [18, 22]);
+});
+
+test('for DaVinci, each replacement is a still in time order, its moves as fades', () => {
+  const find = { id: 'f1', text: 'Breathe in slowly', kind: 'title' as const, start: 2, end: 7, box: { x: 0.1, y: 0.8, w: 0.3, h: 0.06 }, replace: 'धीरे-धीरे साँस लें।' };
+  const late = replacementText({ ...find, start: 10, end: 12, look: { box: find.box, textColor: '#ffffff', bandColor: '#000000', in: { kind: 'slide', seconds: 0.4, side: 'left' }, out: { kind: 'cut', seconds: 0.1 } } }, { id: 't2', aspect: 16 / 9, cover: 'band' });
+  const early = replacementText(find, { id: 't1', aspect: 16 / 9, cover: 'band' });
+  const plain = { ...early, id: 't3', screen: undefined };
+  const stills = screenStills([late, plain, early], 'Talk');
+  assert.deepEqual(stills.map((s) => s.fileName), ['Talk - screen text 1.png', 'Talk - screen text 2.png']);
+  assert.equal(stills[0].item.id, 't1');
+  assert.equal(stills[1].start, 10);
+  assert.equal(stills[1].fadeIn, 0.4);
+  assert.equal(stills[1].fadeOut, 0);
+  assert.match(stills[1].name, /^Screen text 2 · धीरे/);
+});
+
+test('a text typed in letter by letter is one find from its first letter', () => {
+  const at = { x: 0.06, y: 0.78, w: 0.3, h: 0.07 };
+  const samples: ScreenSample[] = [
+    { t: 14, items: [] },
+    { t: 15, items: [{ text: 'T', kind: 'title', box: { ...at, w: 0.03 } }] },
+    { t: 16, items: [{ text: 'Type it out', kind: 'title', box: at }] },
+    { t: 17, items: [{ text: 'Type it out', kind: 'title', box: at }] },
+    { t: 18, items: [] },
+  ];
+  const finds = gatherFinds(samples, 1, 20);
+  assert.equal(finds.length, 1);
+  assert.equal(finds[0].text, 'Type it out');
+  assert.equal(finds[0].start, 14.5);
 });

@@ -230,6 +230,7 @@ import {
 import { captionsFromSrt, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
 import type { ScriptPair } from '../services/screenText';
+import { screenStills } from '../services/screenTextStills';
 import { normalizeFrame } from '../services/videoFrame';
 import { normalizeLooks } from '../services/videoLooks';
 import { needsSaying, normalizeCaptionStyle } from '../services/captionStyle';
@@ -1343,6 +1344,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       })),
     [segments]
   );
+  /** The Screen page's replacements, for DaVinci: a still each on a track over the clips. */
+  const davinciStills = useMemo(() => (activeJob ? screenStills(activeJob.videoTexts, projectFileStem(activeJob)) : []), [activeJob]);
 
   // Several speakers: who they are, labels that look like slips, and where two talk at once.
   const speakers = useMemo(() => listSpeakers(segments), [segments]);
@@ -7401,6 +7404,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             audioTracks: activeJob.syncAudioTracks,
             audioFiles: activeJob.syncAudioFiles,
           })}
+          screenStills={davinciStills}
           edits={activeJob.syncEdits}
           buildSrt={buildDavinciSrt}
           onError={(err) => reportError(err, { title: 'Export for DaVinci failed', safe: 'The dub and its files are unchanged.' })}

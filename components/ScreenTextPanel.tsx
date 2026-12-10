@@ -469,7 +469,32 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
   );
 };
 
-const motionValue = (m: FoundMotion | undefined) => (m?.kind === 'fade' ? 'fade' : 'cut');
+const motionValue = (m: FoundMotion | undefined) => (m ? `${m.kind}${m.side ? `:${m.side}` : ''}` : 'cut');
+/** The ways a text can come in or go, as the Inspector lists them. */
+const MOTION_CHOICES: Record<'in' | 'out', { value: string; label: string }[]> = {
+  in: [
+    { value: 'cut', label: 'At once (cut)' },
+    { value: 'fade', label: 'Fade' },
+    { value: 'slide:left', label: 'Slide from left' },
+    { value: 'slide:right', label: 'Slide from right' },
+    { value: 'slide:down', label: 'Rise from below' },
+    { value: 'slide:up', label: 'Drop from above' },
+    { value: 'pop', label: 'Pop (grows)' },
+    { value: 'punch', label: 'Punch (shrinks in)' },
+    { value: 'typewriter', label: 'Typewriter' },
+  ],
+  out: [
+    { value: 'cut', label: 'At once (cut)' },
+    { value: 'fade', label: 'Fade' },
+    { value: 'slide:left', label: 'Slide out left' },
+    { value: 'slide:right', label: 'Slide out right' },
+    { value: 'slide:down', label: 'Drop away' },
+    { value: 'slide:up', label: 'Rise away' },
+    { value: 'pop', label: 'Zoom out (shrinks)' },
+    { value: 'punch', label: 'Punch out (grows)' },
+    { value: 'typewriter', label: 'Typewriter back' },
+  ],
+};
 
 /** The Inspector for the find picked on the Screen page. */
 export const ScreenTextInspector: React.FC<{ screen: ScreenText; find: ScreenFind; onEditText: (id: string) => void }> = ({ screen, find, onEditText }) => {
@@ -486,8 +511,10 @@ export const ScreenTextInspector: React.FC<{ screen: ScreenText; find: ScreenFin
   const cover = coverFor(find, screen.state);
   const setMotion = (side: 'in' | 'out', v: string) => {
     if (!look) return;
-    const m: FoundMotion = v === 'fade' ? { kind: 'fade', seconds: look[side].kind === 'fade' ? look[side].seconds : 0.4 } : { kind: 'cut', seconds: 0.1 };
-    screen.patchFind(find.id, { look: { ...look, [side]: m } });
+    const [kind, where] = v.split(':') as [FoundMotion['kind'], FoundMotion['side'] | undefined];
+    const was = look[side];
+    const m: FoundMotion = kind === 'cut' ? { kind, seconds: 0.1 } : { kind, seconds: was.kind !== 'cut' ? was.seconds : 0.4, ...(where ? { side: where } : {}) };
+    screen.patchFind(find.id, { look: { ...look, [side]: m }, motionSet: { ...find.motionSet, [side]: true } });
   };
   const setColor = (key: 'textColor' | 'bandColor', v: string) => look && screen.patchFind(find.id, { look: { ...look, [key]: v } });
 
@@ -546,13 +573,22 @@ export const ScreenTextInspector: React.FC<{ screen: ScreenText; find: ScreenFin
       <InspectorCard icon={Orbit} title={look ? 'Animation (found)' : 'Animation'}>
         {look ? (
           <>
-            <InspectorRow label="In">
-              <Segmented value={motionValue(look.in)} options={[['cut', 'Cut'], ['fade', `Fade${look.in.kind === 'fade' ? ` ${look.in.seconds.toFixed(1)} s` : ''}`]]} onChange={(v) => setMotion('in', v)} label="How it comes in" />
-            </InspectorRow>
-            <InspectorRow label="Out">
-              <Segmented value={motionValue(look.out)} options={[['cut', 'Cut'], ['fade', `Fade${look.out.kind === 'fade' ? ` ${look.out.seconds.toFixed(1)} s` : ''}`]]} onChange={(v) => setMotion('out', v)} label="How it goes" />
-            </InspectorRow>
-            <p className="text-[11px] text-slate-500">Slides and other moves: pick one on the text after Apply (Edit as text).</p>
+            {(['in', 'out'] as const).map((side) => (
+              <InspectorRow key={side} label={side === 'in' ? 'In' : 'Out'}>
+                <div className="flex items-center gap-2 min-w-0 flex-1 justify-end">
+                  <Select
+                    size="sm"
+                    value={motionValue(look[side])}
+                    onChange={(v) => setMotion(side, v)}
+                    options={MOTION_CHOICES[side].map((o) => ({ ...o, label: !find.motionSet?.[side] && o.value === motionValue(look[side]) ? `${o.label} · found` : o.label }))}
+                    ariaLabel={side === 'in' ? 'How it comes in' : 'How it goes'}
+                    className="min-w-0 flex-1"
+                  />
+                  {look[side].kind !== 'cut' && <span className="text-[11px] text-slate-500 tabular-nums shrink-0">{look[side].seconds.toFixed(1)} s</span>}
+                </div>
+              </InspectorRow>
+            ))}
+            {s === 'applied' && find.motionSet && <p className="text-[11px] text-slate-500">Press Apply again to use it.</p>}
           </>
         ) : (
           <p className="text-[11.5px] text-slate-500 flex items-center gap-1.5">

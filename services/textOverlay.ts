@@ -18,6 +18,7 @@ export type TextIn =
   | 'pop'
   | 'slide'
   | 'slideleft'
+  | 'slideright'
   | 'drop'
   | 'typewriter'
   | 'punch'
@@ -39,7 +40,7 @@ export type TextIn =
   | 'swing'
   | 'drift'
   | 'mask';
-export type TextOut = 'none' | 'fade' | 'dropout' | 'slideout' | 'zoomout' | 'blurout' | 'punchout' | 'lettersout' | 'wordsout';
+export type TextOut = 'none' | 'fade' | 'dropout' | 'riseout' | 'slideout' | 'slideoutleft' | 'zoomout' | 'blurout' | 'punchout' | 'lettersout' | 'wordsout' | 'untype';
 export type TextLoop = 'none' | 'pulse' | 'float' | 'glow' | 'breathe' | 'shake' | 'wave' | 'flicker' | 'wiggle';
 export type TextTitle =
   | 'none'
@@ -260,6 +261,7 @@ export const TEXT_INS: TextMotionDef<TextIn>[] = [
   { id: 'pop', label: 'Pop', family: 'Basic' },
   { id: 'slide', label: 'Rise', family: 'Basic' },
   { id: 'slideleft', label: 'Slide in', family: 'Basic' },
+  { id: 'slideright', label: 'Slide from right', family: 'Basic' },
   { id: 'drop', label: 'Drop in', family: 'Basic' },
   { id: 'punch', label: 'Punch in', family: 'Cinematic' },
   { id: 'slam', label: 'Trailer slam', family: 'Cinematic' },
@@ -287,12 +289,15 @@ export const TEXT_OUTS: TextMotionDef<TextOut>[] = [
   { id: 'none', label: 'At once', family: 'Basic' },
   { id: 'fade', label: 'Fade', family: 'Basic' },
   { id: 'dropout', label: 'Drop away', family: 'Basic' },
+  { id: 'riseout', label: 'Rise away', family: 'Basic' },
   { id: 'slideout', label: 'Slide out', family: 'Basic' },
+  { id: 'slideoutleft', label: 'Slide out left', family: 'Basic' },
   { id: 'zoomout', label: 'Zoom out', family: 'Basic' },
   { id: 'blurout', label: 'Blur out', family: 'Cinematic' },
   { id: 'punchout', label: 'Punch out', family: 'Cinematic' },
   { id: 'lettersout', label: 'Letters away', family: 'Letters', by: 'letters' },
   { id: 'wordsout', label: 'Word by word', family: 'Letters', by: 'words' },
+  { id: 'untype', label: 'Typewriter back', family: 'Letters', by: 'letters' },
 ];
 
 export const TEXT_LOOPS: TextMotionDef<TextLoop>[] = [
@@ -677,6 +682,8 @@ export const inPose = (id: TextIn, p: number): Partial<Pose> => {
       return { dy: (1 - e) * 0.9, alpha: e };
     case 'slideleft':
       return { dx: -(1 - e) * 1.6, alpha: e };
+    case 'slideright':
+      return { dx: (1 - e) * 1.6, alpha: e };
     case 'drop':
       return { dy: -(1 - easeOutBack(p)) * 1.4, alpha: Math.min(1, p * 3) };
     case 'punch':
@@ -725,8 +732,12 @@ export const outPose = (id: TextOut, q: number): Partial<Pose> => {
       return { alpha: 1 - q };
     case 'dropout':
       return { dy: e * 0.9, alpha: 1 - q };
+    case 'riseout':
+      return { dy: -e * 0.9, alpha: 1 - q };
     case 'slideout':
       return { dx: e * 1.6, alpha: 1 - q };
+    case 'slideoutleft':
+      return { dx: -e * 1.6, alpha: 1 - q };
     case 'zoomout':
       return { scale: 1 - 0.8 * e, alpha: 1 - q };
     case 'blurout':
@@ -777,6 +788,8 @@ const unitIn = (id: TextIn, p: number, k: number, n: number): Partial<Pose> => {
 /** Letter (or word) `k` of `n` going, at `q` of the whole going. */
 const unitOut = (id: TextOut, q: number, k: number, n: number): Partial<Pose> => {
   if (id === 'wordsout') return { alpha: k < Math.round(clamp01(q) * n) ? 0 : 1 };
+  // Typed away from the end: the last letters go first.
+  if (id === 'untype') return { alpha: k < n - Math.round(clamp01(q) * n) ? 1 : 0 };
   if (id === 'lettersout') {
     const local = n <= 1 ? q : clamp01((q - (k / n) * 0.5) / 0.5);
     return { dy: -easeIn(local), alpha: 1 - local };

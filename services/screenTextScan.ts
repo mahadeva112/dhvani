@@ -1,6 +1,6 @@
 import { apiJson } from './apiClient';
 import { openHiddenVideo, seekVideo } from './personCutout';
-import { grow, lettersIn, motionFrom, textColours, type FoundLook, type ReadText, type ScreenFind, type ScreenSample, type ShareBox } from './screenText';
+import { grow, lettersIn, motionSpan, presenceOf, textColours, type Presence, type FoundLook, type ReadText, type ScreenFind, type ScreenSample, type ShareBox } from './screenText';
 
 /*
  * Video edit's Screen page, on the page: frames sampled across the video off
@@ -286,16 +286,42 @@ export const openMeasurer = async (url: string) => {
     };
     const start = await edge(Math.max(0, find.start - step / 2), Math.min(mid, find.start + step / 2), before);
     const end = await edge(Math.min(duration, find.end + step / 2), Math.max(mid, find.end - step / 2), after);
-    const ramp = async (from: number, dir: 1 | -1, away: Uint8ClampedArray) => {
-      const shares: number[] = [];
-      for (let k = 0; k <= 6; k++) shares.push(share(await at(from + dir * k * 0.1), away));
-      return motionFrom(shares, 0.1);
+    // Frames a tenth of a second apart across the edge, from without it to with it: how alike each is, and where its pixels are.
+    // Only its own line's rows (and half a line round them): a line above or below fading on its own is another find.
+    const lineTop = ((tight.y - area.y) / area.h) * ph;
+    const lineBottom = ((tight.y + tight.h - area.y) / area.h) * ph;
+    const pad = (lineBottom - lineTop) * 0.5;
+    const r0 = Math.max(0, Math.floor(lineTop - pad));
+    const r1 = Math.min(ph - 1, Math.ceil(lineBottom + pad));
+    const band = (pix: Uint8ClampedArray) => pix.subarray(r0 * pw * 4, (r1 + 1) * pw * 4);
+    const bandShare = (pix: Uint8ClampedArray, away: Uint8ClampedArray) => {
+      const full = meanDiff(band(there), band(away));
+      if (full < 4) return 1;
+      return Math.min(1, Math.max(0, 1 - meanDiff(band(pix), band(there)) / full));
     };
-    const comeIn = await ramp(start - 0.3, 1, before);
-    const goOut = await ramp(end + 0.3, -1, after);
+    const ramp = async (from: number, dir: 1 | -1, away: Uint8ClampedArray) => {
+      const full = presenceOf(band(there), band(away), pw, r1 - r0 + 1);
+      const shares: number[] = [];
+      const frames: Presence[] = [];
+      // A second before the edge to a little past it; on while it is still coming (typed letters, a long move), up to a second more.
+      for (let k = 0; k <= 24; k++) {
+        if (k > 14 && !(shares[k - 1] < 0.8 && frames[k - 1].n > 0)) break;
+        const pix = await at(from + dir * k * 0.1);
+        shares.push(bandShare(pix, away));
+        frames.push(presenceOf(band(pix), band(away), pw, r1 - r0 + 1));
+      }
+      const { motion, first } = motionSpan(shares, frames, full, 0.1);
+      // Where the move began (coming in) or ended (going): a frame before the first in between, from where it is all gone.
+      return { motion, edge: first < 0 ? null : from + dir * (first - 1) * 0.1 };
+    };
+    // From a second before the edge to just past it: a move is mostly before its halfway point.
+    const into = await ramp(start - 1, 1, before);
+    const away = await ramp(end + 1, -1, after);
+    const comeIn = into.motion;
+    const goOut = away.motion;
     return {
-      start: Math.max(0, start - (comeIn.kind === 'fade' ? comeIn.seconds / 2 : 0)),
-      end: Math.min(duration, end + (goOut.kind === 'fade' ? goOut.seconds / 2 : 0)),
+      start: Math.max(0, into.edge !== null ? Math.min(start, into.edge + 0.05) : start),
+      end: Math.min(duration, away.edge !== null ? Math.max(end, away.edge - 0.05) : end),
       look: { box: tight, textColor: colours.text, bandColor: colours.band, in: comeIn, out: goOut, cover: ownBox ? 'band' : 'plate' },
     };
   };

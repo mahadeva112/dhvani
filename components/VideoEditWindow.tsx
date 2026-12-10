@@ -735,7 +735,8 @@ export const VideoEditWindow: React.FC<{
   /** Texts on T2 cut round the person (the Person lane's eye), and the person tinted where the cut falls (the Program's Person chip). */
   const [personOn, setPersonOn] = useState(true);
   const [showCut, setShowCut] = useState(false);
-  const anyBehind = textsNow.some((t) => t.behind);
+  const anyBehind = textsNow.some((t) => t.behind && !t.screen);
+  const anyScreen = textsNow.some((t) => t.screen);
   /** Captions over the preview (CC), and the safe area guides; the guides' choice is kept. */
   const [showCaptions, setShowCaptions] = useState(true);
   const [safe, setSafeState] = useState(() => localStorage.getItem('dhvani.videoEdit.safeArea') === '1');
@@ -1520,11 +1521,17 @@ export const VideoEditWindow: React.FC<{
         </div>
       );
     };
-    /** T1 (in front of everything) or T2 (behind the person): drag a text down or up past its lane to move it to the other. */
-    const textLane = (behindLane: boolean) => ({ pct, windowSeconds, onScreen, timeAt }: LaneClock) => (
+    /**
+     * T1 (in front of everything) or T2 (behind the person): drag a text down or up past its lane to move it to the other.
+     * SC: the Screen page's replacements of words on the video, moved only in time.
+     */
+    const textLane = (which: 'front' | 'behind' | 'screen') => ({ pct, windowSeconds, onScreen, timeAt }: LaneClock) => {
+      const behindLane = which === 'behind';
+      const screenLane = which === 'screen';
+      return (
       <div className="absolute inset-0">
         {textsNow.map((item) => {
-          if (item.behind !== behindLane || !onScreen(item.start, item.end)) return null;
+          if ((screenLane ? !item.screen : Boolean(item.screen) || item.behind !== behindLane) || !onScreen(item.start, item.end)) return null;
           const lift = textLift?.id === item.id ? textLift : null;
           return (
             <div
@@ -1532,7 +1539,7 @@ export const VideoEditWindow: React.FC<{
               role="button"
               tabIndex={-1}
               title={`${formatCaptionTime(item.start)} – ${formatCaptionTime(item.end)}\n${item.text}\n\nDrag to move it · drag an edge to change when it shows · click to edit it\n${
-                behindLane ? 'Drag it up to T1 to bring it in front of the person' : 'Drag it down to T2 to put it behind the person'
+                screenLane ? 'Replaces words on the video (Screen page)' : behindLane ? 'Drag it up to T1 to bring it in front of the person' : 'Drag it down to T2 to put it behind the person'
               }`}
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
@@ -1553,8 +1560,8 @@ export const VideoEditWindow: React.FC<{
                 const dy = e.clientY - d.y0;
                 if (!d.moved && Math.abs(e.clientX - d.x0) < DRAG_PX && Math.abs(dy) < DRAG_PX) return;
                 d.moved = true;
-                // Past most of a lane's height down from T1 (or up from T2), it lands on the other lane when let go.
-                if (d.zone === 'move') {
+                // Past most of a lane's height down from T1 (or up from T2), it lands on the other lane when let go. Screen text stays on its own lane.
+                if (d.zone === 'move' && !screenLane) {
                   const flip = d.behind ? dy < -TEXT_LANE_HEIGHT * 0.8 : dy > TEXT_LANE_HEIGHT * 0.8;
                   setTextLift(Math.abs(dy) >= DRAG_PX ? { id: d.id, dy, behind: flip ? !d.behind : d.behind } : null);
                 }
@@ -1593,8 +1600,12 @@ export const VideoEditWindow: React.FC<{
                 lift && lift.behind !== item.behind
                   ? 'bg-violet-500/45 border-violet-200 text-white z-20 shadow-lg shadow-black/50'
                   : item.id === selectedTextId || groupIds.texts.has(item.id)
-                    ? 'bg-fuchsia-400/35 border-fuchsia-200 text-white'
-                    : 'bg-fuchsia-500/15 border-fuchsia-400/40 text-fuchsia-100 hover:bg-fuchsia-500/25'
+                    ? screenLane
+                      ? 'bg-teal-400/35 border-teal-200 text-white'
+                      : 'bg-fuchsia-400/35 border-fuchsia-200 text-white'
+                    : screenLane
+                      ? 'bg-teal-500/15 border-teal-400/40 text-teal-100 hover:bg-teal-500/25'
+                      : 'bg-fuchsia-500/15 border-fuchsia-400/40 text-fuchsia-100 hover:bg-fuchsia-500/25'
               }`}
               style={{ left: `${pct(item.start)}%`, width: `${((item.end - item.start) / windowSeconds) * 100}%`, transform: lift ? `translateY(${lift.dy}px)` : undefined }}
             >
@@ -1607,7 +1618,8 @@ export const VideoEditWindow: React.FC<{
           );
         })}
       </div>
-    );
+      );
+    };
     return [
       {
         key: 'video',
@@ -1691,14 +1703,39 @@ export const VideoEditWindow: React.FC<{
             },
           ]
         : []),
+      // SC: the Screen page's replacements of words on the video, only while there are some.
+      ...(anyScreen
+        ? [
+            {
+              key: 'screenText',
+              label: 'SC',
+              kind: 'text' as const,
+              height: TEXT_LANE_HEIGHT,
+              group: TEXT_GROUP,
+              bars: textsNow.filter((t) => t.screen).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+              pick: 't',
+              color: '#2dd4bf',
+              onPickBar: pickTextBar,
+              head: (
+                <>
+                  <span className="font-mono text-[10.5px] font-semibold text-teal-300">SC</span>
+                  <span className="truncate" title="Screen text: your words over the video's own words (the Screen page made them)">
+                    Screen text
+                  </span>
+                </>
+              ),
+              render: textLane('screen'),
+            },
+          ]
+        : []),
       {
         key: 'texts',
         label: 'T1',
         kind: 'text' as const,
-        visibility: { label: 'Text overlays', shownByDefault: textsNow.length > 0 },
+        visibility: { label: 'Text overlays', shownByDefault: textsNow.some((t) => !t.screen) },
         height: TEXT_LANE_HEIGHT,
         group: TEXT_GROUP,
-        bars: textsNow.filter((t) => !t.behind).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+        bars: textsNow.filter((t) => !t.behind && !t.screen).map((t) => ({ start: t.start, end: t.end, id: t.id })),
         pick: 't',
         color: '#e879f9',
         onPickBar: pickTextBar,
@@ -1708,7 +1745,7 @@ export const VideoEditWindow: React.FC<{
             <span className="truncate">Text</span>
           </>
         ),
-        render: textLane(false),
+        render: textLane('front'),
       },
       // Behind the person: only while some text is there (a text dragged down from T1 lands on T2).
       ...(anyBehind
@@ -1730,7 +1767,7 @@ export const VideoEditWindow: React.FC<{
               kind: 'text' as const,
               height: TEXT_LANE_HEIGHT,
               group: TEXT_GROUP,
-              bars: textsNow.filter((t) => t.behind).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+              bars: textsNow.filter((t) => t.behind && !t.screen).map((t) => ({ start: t.start, end: t.end, id: t.id })),
               pick: 't',
               color: '#a78bfa',
               onPickBar: pickTextBar,
@@ -1742,7 +1779,7 @@ export const VideoEditWindow: React.FC<{
                   </span>
                 </>
               ),
-              render: textLane(true),
+              render: textLane('behind'),
             },
           ]
         : []),
@@ -1765,7 +1802,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift]);
+  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [

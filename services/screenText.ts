@@ -41,9 +41,114 @@ export interface ScreenSample {
 
 /** How a found text comes in or goes, measured from the video. */
 export interface FoundMotion {
-  kind: 'cut' | 'fade';
+  kind: MotionKind;
   seconds: number;
+  /** A slide's side: where it came from (coming in) or went to (going). */
+  side?: MotionSide;
 }
+
+/** How a text comes in or goes: at once, fading, sliding, growing from small (pop) or shrinking from big (punch), letter by letter. */
+export type MotionKind = 'cut' | 'fade' | 'slide' | 'pop' | 'punch' | 'typewriter';
+export type MotionSide = 'left' | 'right' | 'up' | 'down';
+
+/** Where the text's pixels are in one frame: how many, their box and middle (pixels of the measured spot). */
+export interface Presence {
+  n: number;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  cx: number;
+  cy: number;
+}
+
+/** The pixels of `pix` unlike `away` (the frame without the text): where the text is in it. */
+export const presenceOf = (pix: Uint8ClampedArray, away: Uint8ClampedArray, width: number, height: number, limit = 60): Presence => {
+  let n = 0;
+  let sx = 0;
+  let sy = 0;
+  const cols = new Array(width).fill(0);
+  const rows = new Array(height).fill(0);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      if (Math.abs(pix[i] - away[i]) + Math.abs(pix[i + 1] - away[i + 1]) + Math.abs(pix[i + 2] - away[i + 2]) <= limit) continue;
+      n++;
+      sx += x;
+      sy += y;
+      cols[x]++;
+      rows[y]++;
+    }
+  if (n === 0) return { n, x0: width, x1: -1, y0: height, y1: -1, cx: 0, cy: 0 };
+  // Its box without the odd pixel that moved elsewhere in the shot (a hand, a head): the middle 96% of its pixels each way.
+  const edge = (counts: number[], share: number) => {
+    let sum = 0;
+    for (let k = 0; k < counts.length; k++) if ((sum += counts[k]) > n * share) return k;
+    return counts.length - 1;
+  };
+  return { n, x0: edge(cols, 0.02), x1: edge(cols, 0.98), y0: edge(rows, 0.02), y1: edge(rows, 0.98), cx: sx / n, cy: sy / n };
+};
+
+/**
+ * How a text came in (or went), from frames `stepSeconds` apart: `shares`
+ * says how like the frame with the text each one is (0 without it, 1 with
+ * it), `frames` where its pixels are in each, `full` where they are with it
+ * all there. Frames run from without it to with it (for going, read back
+ * from the end). In between: moved off its place = a slide, smaller and
+ * growing = pop, bigger and shrinking = punch, its left edge in place and
+ * its right one growing = typewriter, else a fade. None in between = a cut.
+ */
+export const motionOf = (shares: number[], frames: Presence[], full: Presence, stepSeconds: number): FoundMotion => motionSpan(shares, frames, full, stepSeconds).motion;
+
+/** As motionOf, and which frames were in between (`first`, `last`: indexes; -1 for a cut). */
+export const motionSpan = (shares: number[], frames: Presence[], full: Presence, stepSeconds: number): { motion: FoundMotion; first: number; last: number } => {
+  const found = (motion: FoundMotion) => ({ motion, first: firstIn, last: lastIn });
+  const fw = Math.max(1, full.x1 - full.x0 + 1);
+  const fh = Math.max(1, full.y1 - full.y0 + 1);
+  // Alike-ness against the frames with it all there (never quite 1: the shot moves on).
+  const top = Math.max(0.05, ...shares);
+  // In between: some of it there, and either not yet in its place and size, or still faint.
+  const settled = (f: Presence) =>
+    f.n >= full.n * 0.8 && Math.abs(f.x0 - full.x0) < fw * 0.06 && Math.abs(f.x1 - full.x1) < fw * 0.06 && Math.abs(f.y0 - full.y0) < fh * 0.25 && Math.abs(f.y1 - full.y1) < fh * 0.25;
+  const marked = shares.map((sh, k) => ({ k, rel: sh / top, f: frames[k] })).filter(({ rel, f }) => f && f.n >= Math.max(3, full.n * 0.15) && (!settled(f) || rel < 0.8));
+  // One run of them, the one that ends nearest where it is all there (a stray frame further off is the shot moving).
+  let firstIn = -1;
+  let lastIn = -1;
+  for (let i = marked.length - 1; i >= 0; i--) {
+    if (lastIn < 0) firstIn = lastIn = marked[i].k;
+    else if (marked[i].k >= firstIn - 2) firstIn = marked[i].k;
+    else break;
+  }
+  const between = marked.filter(({ k }) => k >= firstIn && k <= lastIn);
+  const seconds = Math.min(1.5, Math.max(0.1, (lastIn - firstIn + 2) * stepSeconds));
+  if (between.length === 0) return { motion: { kind: 'cut', seconds: 0.1 }, first: -1, last: -1 };
+  const seen = between.map(({ f }) => ({
+    dx: (f.cx - full.cx) / fw,
+    dy: (f.cy - full.cy) / fh,
+    wr: (f.x1 - f.x0 + 1) / fw,
+    hr: (f.y1 - f.y0 + 1) / fh,
+    left: (f.x0 - full.x0) / fw,
+    right: (full.x1 - f.x1) / fw,
+    top: (f.y0 - full.y0) / fh,
+    bottom: (full.y1 - f.y1) / fh,
+  }));
+  const most = (pick: (v: (typeof seen)[number]) => number) => seen.reduce((a, v) => (Math.abs(pick(v)) > Math.abs(a) ? pick(v) : a), 0);
+  const dx = most((v) => v.dx);
+  const dy = most((v) => v.dy);
+  // Letter by letter: its left edge where it ends up, its right edge short of it.
+  if (seen.every((v) => Math.abs(v.left) < 0.06) && seen.some((v) => v.right > 0.15) && seen.every((v) => v.hr > 0.6) && Math.abs(dy) < 0.2) return found({ kind: 'typewriter', seconds });
+  // Moved: up or down by a quarter of its height, or across by a tenth of its width, with its size kept.
+  const vertical = Math.abs(dy) > 0.25 && seen.some((v) => (dy > 0 ? v.top > 0.15 : v.bottom > 0.15));
+  const across = Math.abs(dx) > 0.1 && seen.some((v) => (dx > 0 ? v.left > 0.08 : v.right > 0.08));
+  if (vertical && (!across || Math.abs(dy) * fh >= Math.abs(dx) * fw)) return found({ kind: 'slide', seconds, side: dy > 0 ? 'down' : 'up' });
+  if (across) return found({ kind: 'slide', seconds, side: dx > 0 ? 'right' : 'left' });
+  // Smaller, or bigger, round the same middle.
+  const wr = most((v) => v.wr - 1) + 1;
+  const hr = most((v) => v.hr - 1) + 1;
+  if (wr < 0.85 && hr < 0.9) return found({ kind: 'pop', seconds });
+  if (wr > 1.15 && hr > 1.1) return found({ kind: 'punch', seconds });
+  return found({ kind: 'fade', seconds });
+};
 
 /** What the video's pixels said about a find (measured after it is found). */
 export interface FoundLook {
@@ -85,6 +190,8 @@ export interface ScreenFind {
   measured?: boolean;
   /** How it is hidden, picked by hand (else as the page's setting says). */
   cover?: CoverKind;
+  /** Its coming in (or going) picked by hand, not as found. */
+  motionSet?: { in?: boolean; out?: boolean };
 }
 
 /** The Screen page's state, saved with the project. */
@@ -209,8 +316,29 @@ export const gatherFinds = (samples: ScreenSample[], step: number, duration: num
     open = next;
   }
   done.push(...open);
+  // Typed in: the first letters read on their own ("T", "Typ") are the start of the text they grow into, in the same place.
+  const typed = new Set<Open>();
+  for (const a of done) {
+    const keys = a.reads.map((r) => textKey(r.text));
+    const into = done.find(
+      (b) =>
+        b !== a &&
+        !typed.has(b) &&
+        b.first >= a.first &&
+        b.first - a.last <= step * 1.5 + 0.01 &&
+        Math.abs(b.item.box.x - a.item.box.x) < 0.03 &&
+        b.item.box.y < a.item.box.y + a.item.box.h &&
+        a.item.box.y < b.item.box.y + b.item.box.h &&
+        keys.every((k) => k.length > 0 && textKey(b.item.text).startsWith(k) && k.length < textKey(b.item.text).length)
+    );
+    if (into) {
+      into.first = Math.min(into.first, a.first);
+      typed.add(a);
+    }
+  }
   const half = step / 2;
   return done
+    .filter((o) => !typed.has(o))
     .filter((o) => o.last - o.first + step < Math.max(60, duration * 0.5))
     .sort((a, b) => a.first - b.first)
     .map((o, n) => {
@@ -233,10 +361,12 @@ export const gatherFinds = (samples: ScreenSample[], step: number, duration: num
             return { k: same[0].k, n: same[0].n, box: { x: sx0, y: sy0, w: Math.max(...same.map((x) => x.box.x + x.box.w)) - sx0, h: Math.max(...same.map((x) => x.box.y + x.box.h)) - sy0 } };
           })()
         : undefined;
-      const x0 = Math.min(...o.reads.map((r) => r.box.x));
-      const y0 = Math.min(...o.reads.map((r) => r.box.y));
-      const x1 = Math.max(...o.reads.map((r) => r.box.x + r.box.w));
-      const y1 = Math.max(...o.reads.map((r) => r.box.y + r.box.h));
+      // Where it sits most of the time: each edge the middle of its readings (a text read while sliding in or out is somewhere else for a frame or two).
+      const mid = (values: number[]) => [...values].sort((p, q) => p - q)[Math.floor((values.length - 1) / 2)];
+      const x0 = mid(o.reads.map((r) => r.box.x));
+      const y0 = mid(o.reads.map((r) => r.box.y));
+      const x1 = mid(o.reads.map((r) => r.box.x + r.box.w));
+      const y1 = mid(o.reads.map((r) => r.box.y + r.box.h));
       return {
         id: makeId(n),
         text,
@@ -468,17 +598,6 @@ export const lettersIn = (data: Uint8ClampedArray, width: number, height: number
   };
 };
 
-/**
- * How a text came in (or went), from how alike each frame near its edge is to
- * the text fully there: 0 not there, 1 there. A run of in-between frames
- * longer than a frame or two is a fade of that length; else a cut.
- */
-export const motionFrom = (shares: number[], stepSeconds: number): FoundMotion => {
-  const between = shares.filter((s) => s > 0.2 && s < 0.8).length;
-  if (between >= 2) return { kind: 'fade', seconds: Math.min(1.5, Math.max(0.1, (between + 1) * stepSeconds)) };
-  return { kind: 'cut', seconds: 0.1 };
-};
-
 /** The box `box` grown by `pad` (shares of the picture's height) all round, inside the picture. */
 export const grow = (box: ShareBox, pad: number, aspect: number): ShareBox => {
   const px = pad / aspect;
@@ -487,11 +606,47 @@ export const grow = (box: ShareBox, pad: number, aspect: number): ShareBox => {
   return { x, y, w: Math.min(1, box.x + box.w + px) - x, h: Math.min(1, box.y + box.h + pad) - y };
 };
 
+/** Video edit's animation for a text coming in as `m` found. */
+export const textInFor = (m: FoundMotion | undefined): TextIn => {
+  switch (m?.kind) {
+    case 'fade':
+      return 'fade';
+    case 'slide':
+      return m.side === 'right' ? 'slideright' : m.side === 'down' ? 'slide' : m.side === 'up' ? 'drop' : 'slideleft';
+    case 'pop':
+      return 'pop';
+    case 'punch':
+      return 'punch';
+    case 'typewriter':
+      return 'typewriter';
+    default:
+      return 'none';
+  }
+};
+
+/** Video edit's animation for a text going as `m` found. */
+export const textOutFor = (m: FoundMotion | undefined): TextOut => {
+  switch (m?.kind) {
+    case 'fade':
+      return 'fade';
+    case 'slide':
+      return m.side === 'left' ? 'slideoutleft' : m.side === 'down' ? 'dropout' : m.side === 'up' ? 'riseout' : 'slideout';
+    case 'pop':
+      return 'zoomout';
+    case 'punch':
+      return 'punchout';
+    case 'typewriter':
+      return 'untype';
+    default:
+      return 'none';
+  }
+};
+
 /** What the replacement comes in and goes as, from what the old text did. */
 const motionIn = (m: FoundMotion | undefined): { animIn: TextIn; animSeconds: number } =>
-  m?.kind === 'fade' ? { animIn: 'fade', animSeconds: Math.min(1.5, Math.max(0.1, m.seconds)) } : { animIn: 'none', animSeconds: 0.1 };
+  m && m.kind !== 'cut' ? { animIn: textInFor(m), animSeconds: Math.min(1.5, Math.max(0.1, m.seconds)) } : { animIn: 'none', animSeconds: 0.1 };
 const motionOut = (m: FoundMotion | undefined): { animOut: TextOut; outSeconds: number } =>
-  m?.kind === 'fade' ? { animOut: 'fade', outSeconds: Math.min(1.5, Math.max(0.1, m.seconds)) } : { animOut: 'none', outSeconds: 0.1 };
+  m && m.kind !== 'cut' ? { animOut: textOutFor(m), outSeconds: Math.min(1.5, Math.max(0.1, m.seconds)) } : { animOut: 'none', outSeconds: 0.1 };
 
 /** How the old words are hidden. */
 export type CoverKind = 'band' | 'plate';

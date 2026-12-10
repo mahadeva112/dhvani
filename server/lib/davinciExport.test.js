@@ -404,3 +404,25 @@ test("an added track's clips go under the dub, a sped-up one with the timeMap Re
   assert.match(out, /lane="-2" name="Music" offset="90300\/25s" start="63\/25s" duration="50\/25s" audioRole="dialogue">\s*<timeMap>\s*<timept time="0s" value="90000\/25s" interp="linear"\/>\s*<timept time="113\/25s" value="90226\/25s" interp="linear"\/>\s*<\/timeMap>\s*<adjust-volume amount="-3.0dB"\/>/);
   assert.match(out, /<sequence format="r1" duration="350\/25s"/, 'the timeline runs to the end of the sped-up clip');
 });
+
+test('the Screen page replacements go in as stills on a track over the clips, fading as shown', () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    startTimecode: '01:00:00:00',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - Dub.wav'), duration: 10, sampleRate: 48000, channels: 1, lines: [] }],
+    stills: [
+      { file: path.join(dir, 'Talk - screen text 1.png'), name: 'Screen text 1', width: 1280, height: 720, start: 2, length: 5, fadeIn: 0.4, fadeOut: 0 },
+      { file: path.join(dir, 'Talk - screen text 2.png'), name: 'Screen text 2', width: 1280, height: 720, start: 18, length: 4, fadeIn: 0, fadeOut: 0 },
+    ],
+  });
+  assert.match(out, /<format id="rs1" name="FFVideoFormatRateUndefined" width="1280" height="720"\/>/);
+  assert.match(out, /<asset id="p1" name="Talk - screen text 1\.png" start="0s" duration="0s" hasVideo="1" format="rs1">/);
+  // Over V1 on its own lane, 2 s in, 5 s long, fading in over 10 frames; the second a plain still.
+  assert.match(out, /<asset-clip ref="p1" lane="1" name="Screen text 1" offset="90050\/25s" start="0s" duration="125\/25s">/);
+  assert.match(out, /<keyframe time="0s" value="0"\/>\s*<keyframe time="10\/25s" value="1"\/>/);
+  assert.match(out, /<asset-clip ref="p2" lane="1" name="Screen text 2" offset="90450\/25s" start="0s" duration="100\/25s"\/>/);
+  // The timeline runs to the last still's end (22 s), past the 10 s dub.
+  assert.match(out, /<sequence format="r1" duration="550\/25s"/);
+});
