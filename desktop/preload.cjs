@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 /**
  * The page's doors into the desktop shell: app updates, and a folder picker.
  *
- * The window stays sandboxed with no Node. These five calls are all the page
+ * The window stays sandboxed with no Node. These calls are all the page
  * can reach, and each one only asks the main process to act on the updater it
  * already owns. Browser and Docker builds have no preload, so
  * `window.dhvaniUpdates` is simply absent there and the UI hides itself.
@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('dhvaniUpdates', {
   check: () => ipcRenderer.invoke('updates:check'),
   download: () => ipcRenderer.invoke('updates:download'),
   install: () => ipcRenderer.invoke('updates:install'),
+  /** Windows: back to the version before the last update, while it is kept. */
+  goBack: () => ipcRenderer.invoke('updates:go-back'),
   /** Builds that cannot install: show the downloaded new version in its folder. */
   showDownload: () => ipcRenderer.invoke('updates:show-download'),
   /** Calls back with every state change; returns the unsubscribe. */

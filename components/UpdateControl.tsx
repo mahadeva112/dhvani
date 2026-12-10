@@ -18,16 +18,23 @@ import {
   PackageCheck,
   CircleArrowUp,
   Clock,
+  Undo2,
 } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 
 /** The updater's state as desktop/main.cjs pushes it. */
 export interface AppUpdateState {
-  status: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'installing' | 'error';
+  status: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'unpacking' | 'downloaded' | 'installing' | 'error';
   /** False for portable copies: they can learn about an update but not install it. */
   canInstall: boolean;
+  /** Windows: the update is readied beside this copy on its own, and a restart of a few seconds opens it. */
+  sideBySide?: boolean;
   /** This launch is the installer reopening the app after a self-update. */
   justUpdated: boolean;
+  /** This launch is "Go back" reopening the version before an update. */
+  wentBack?: boolean;
+  /** The version "Go back" returns to, while it is kept. */
+  goBackVersion?: string | null;
   currentVersion: string;
   version: string | null;
   releaseNotes: string;
@@ -45,6 +52,7 @@ interface DesktopUpdates {
   check: () => Promise<void>;
   download: () => Promise<void>;
   install: () => Promise<void>;
+  goBack?: () => Promise<void>;
   showDownload: () => Promise<void>;
   onState: (cb: (state: AppUpdateState) => void) => () => void;
   onOpenRequest: (cb: () => void) => () => void;
@@ -344,12 +352,13 @@ const VersionChip: React.FC<{ label: string; value: string; tone?: 'muted' | 'ne
 /**
  * The update window and its notices, opened from Tools → Check for updates.
  *
- * Renders nothing outside the desktop app, and nothing in the header: the user
- * asked for no Update button up there (2026-11-09), so a newer version shows in
- * the Tools list's Check for updates item. Each new version also announces
- * itself once with a corner notice; dismissing it or opening the window retires
- * it. The user picks when to download and when to restart; `busy` holds the
- * restart back while a dub or sync is running.
+ * Renders nothing outside the desktop app. There is no Update button in the
+ * header (2026-11-09): a newer version shows in the Tools list's Check for
+ * updates item and announces itself once with a corner notice. The Windows
+ * install is the exception (2026-12-10, side-by-side updates): a small chip
+ * shows while the update gets ready on its own, then "Restart for X" with a
+ * Later / Restart now menu. `busy` holds the restart back while a dub or sync
+ * is running.
  */
 export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) => {
   const api = typeof window !== 'undefined' ? window.dhvaniUpdates : undefined;
@@ -358,6 +367,23 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
   const [noticeSeen, setNoticeSeen] = React.useState(readNoticeSeen);
   const [updatedSeen, setUpdatedSeen] = React.useState(() => readKey(UPDATED_KEY));
   const [showNewNotes, setShowNewNotes] = React.useState(false);
+  const [readyOpen, setReadyOpen] = React.useState(false);
+  const readyRef = React.useRef<HTMLDivElement>(null);
+
+  // The ready menu under the header chip closes on a click elsewhere or Escape.
+  React.useEffect(() => {
+    if (!readyOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!readyRef.current?.contains(e.target as Node)) setReadyOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setReadyOpen(false);
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [readyOpen]);
 
   React.useEffect(() => {
     if (!api) return;
@@ -436,13 +462,17 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
   const { status, canInstall, version, currentVersion } = state;
   const nativeBuild = state.nativeBuild === true;
   const percent = Math.round(state.percent || 0);
-  const offered = status === 'available' || status === 'downloading' || status === 'downloaded';
+  const offered = status === 'available' || status === 'downloading' || status === 'unpacking' || status === 'downloaded';
+  const sideBySide = state.sideBySide === true;
+  const unpacking = status === 'unpacking';
 
   const installing = status === 'installing';
 
   // The installer passes --updated; a version change since the last run also
   // covers an update installed by hand.
-  const updated = state.justUpdated || (previousVersion !== null && previousVersion !== currentVersion);
+  const updated = state.justUpdated || state.wentBack === true || (previousVersion !== null && previousVersion !== currentVersion);
+  const wentBack = state.wentBack === true;
+  const goBackVersion = sideBySide && !wentBack ? state.goBackVersion || null : null;
   const showUpdated = updated && !installing && updatedSeen !== currentVersion;
   const newNotes = showUpdated ? readSavedNotes(currentVersion) : '';
 
@@ -464,9 +494,13 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
         ? 'Couldn’t reach the update server'
         : status === 'downloading'
           ? `Downloading DHVANI ${version}`
+          : unpacking
+            ? `Getting DHVANI ${version} ready`
           : status === 'downloaded'
             ? canInstall
-              ? 'Ready to install'
+              ? sideBySide
+                ? `DHVANI ${version} is installed`
+                : 'Ready to install'
               : 'Download complete'
             : offered
               ? nativeBuild
@@ -484,9 +518,13 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
           : 'No answer from the release server.'
         : status === 'downloading'
           ? 'Keep working, it downloads in the background.'
+          : unpacking
+            ? 'Keep working, it installs beside this version.'
           : status === 'downloaded'
             ? canInstall
-              ? 'Restart DHVANI to finish updating.'
+              ? sideBySide
+                ? 'Restart to open it. It takes a few seconds.'
+                : 'Restart DHVANI to finish updating.'
               : `DHVANI ${version} is saved on this computer.`
             : offered
               ? `DHVANI ${version}${released ? ` · Released ${released}` : ''}`
@@ -498,12 +536,12 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
       ? ShieldCheck
       : failed
         ? WifiOff
-        : status === 'downloading'
+        : status === 'downloading' || unpacking
           ? ArrowDownToLine
           : status === 'downloaded'
             ? PackageCheck
             : CircleArrowUp;
-  const headerTone = checking ? 'blue' : upToDate || status === 'downloaded' ? 'emerald' : failed ? 'rose' : status === 'downloading' ? 'blue' : 'indigo';
+  const headerTone = checking ? 'blue' : upToDate || status === 'downloaded' ? 'emerald' : failed ? 'rose' : status === 'downloading' || unpacking ? 'blue' : 'indigo';
 
   // The status chip on the version strip.
   const chip = checking
@@ -514,8 +552,10 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
         ? { text: 'Not checked', cls: 'bg-rose-500/10 text-rose-300 ring-rose-400/20' }
         : status === 'downloading'
           ? { text: `${percent}%`, cls: 'bg-blue-500/10 text-blue-300 ring-blue-400/20' }
+          : unpacking
+            ? { text: 'Installing', cls: 'bg-blue-500/10 text-blue-300 ring-blue-400/20' }
           : status === 'downloaded'
-            ? { text: 'Downloaded', cls: 'bg-emerald-500/10 text-emerald-300 ring-emerald-400/20' }
+            ? { text: sideBySide ? 'Installed' : 'Downloaded', cls: 'bg-emerald-500/10 text-emerald-300 ring-emerald-400/20' }
             : { text: 'New', cls: 'bg-indigo-500/15 text-indigo-200 ring-indigo-400/25' };
 
   /** A quiet text action at the left of the footer, with the last-checked time under it. */
@@ -536,9 +576,108 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
     </div>
   );
 
+  const restartNow = () => {
+    if (busy) return;
+    setReadyOpen(false);
+    api.install();
+  };
+
+  // Windows side by side: a small chip in the header while the update gets
+  // ready, then "Restart for X" with a menu (Later / Restart now).
+  const showChip = sideBySide && Boolean(version) && (status === 'downloading' || unpacking || status === 'downloaded');
+  const headerChip = showChip && (
+    <div ref={readyRef} className="relative shrink-0">
+      {status === 'downloaded' ? (
+        <button
+          type="button"
+          onClick={() => setReadyOpen((o) => !o)}
+          aria-haspopup="dialog"
+          aria-expanded={readyOpen}
+          className="h-[30px] inline-flex items-center gap-1.5 px-3 rounded-full bg-emerald-500/10 hover:bg-emerald-500/20 ring-1 ring-inset ring-emerald-400/25 text-[12px] font-medium text-emerald-300 whitespace-nowrap transition-colors cursor-default"
+          title={`DHVANI ${version} is installed. Restart to open it.`}
+        >
+          <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+          Restart for {version}
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="h-[30px] inline-flex items-center gap-2 px-3 rounded-full bg-blue-500/10 hover:bg-blue-500/15 ring-1 ring-inset ring-blue-400/20 text-[12px] font-medium text-blue-300 whitespace-nowrap transition-colors cursor-default"
+          title={unpacking ? `Installing ${version} beside this version. Keep working.` : `Downloading ${version} · ${percent}%. Keep working.`}
+        >
+          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+          Getting {version} ready
+          <span className="w-14 h-1 rounded-full bg-slate-700/80 overflow-hidden" aria-hidden="true">
+            {unpacking ? (
+              <span className="block h-full w-1/3 rounded-full bg-blue-400 animate-[dubsweep_1.4s_ease-in-out_infinite]" />
+            ) : (
+              <span className="block h-full rounded-full bg-blue-400 transition-[width] duration-300" style={{ width: `${Math.max(4, percent)}%` }} />
+            )}
+          </span>
+        </button>
+      )}
+      {readyOpen && status === 'downloaded' && (
+        <div
+          role="dialog"
+          aria-label={`DHVANI ${version} is installed`}
+          className="absolute right-0 top-[calc(100%+8px)] z-50 w-[19rem] rounded-[12px] bg-slate-900 border border-slate-700/80 shadow-2xl shadow-black/40 p-3.5 text-slate-100"
+        >
+          <p className="text-[13.5px] font-semibold">{version} is installed</p>
+          <p className="text-[12px] leading-relaxed text-slate-400 mt-1">
+            {busy
+              ? 'A dub or sync is running. Restart once it finishes.'
+              : 'Restarting takes a few seconds. Your open project is saved first.'}
+          </p>
+          <div className="flex justify-end gap-2 mt-3">
+            <button type="button" onClick={() => setReadyOpen(false)} className={toolSecondaryButton}>
+              Later
+            </button>
+            <button
+              type="button"
+              onClick={restartNow}
+              aria-disabled={busy}
+              title={busy ? 'A dub or sync is running' : undefined}
+              className={`${toolPrimaryButton} aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-indigo-600`}
+            >
+              <RotateCw className="w-3.5 h-3.5" /> Restart now
+            </button>
+          </div>
+          <p className="text-[11.5px] text-slate-500 mt-2.5">Not now? DHVANI opens on {version} next time anyway.</p>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <>
-      {installing &&
+      {headerChip}
+      {installing && sideBySide &&
+        createPortal(
+          <ToolWindow
+            // Nothing closes this window: the app is about to close itself and open the new version.
+            onClose={() => {}}
+            closeDisabled
+            showClose={false}
+            role="alertdialog"
+            title={state.goBackVersion && !version ? 'Going back' : `Opening DHVANI ${version ?? ''}`.trim()}
+            subtitle="Saving your projects first"
+            icon={RotateCw}
+            tone="slate"
+            widthClassName="max-w-[22rem]"
+            layerClassName="z-[60]"
+            titleId="installing-title"
+          >
+            <div className="px-5 py-4" aria-live="polite">
+              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
+                <div className="h-full w-1/3 rounded-full bg-blue-500 animate-[dubsweep_1.4s_ease-in-out_infinite]" />
+              </div>
+              <p className="text-[12px] text-slate-400 mt-3">DHVANI opens again in a few seconds.</p>
+            </div>
+          </ToolWindow>,
+          document.body
+        )}
+      {installing && !sideBySide &&
         createPortal(
           <ToolWindow
             // Nothing closes this window: the app is about to close itself to install.
@@ -593,15 +732,21 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
               <CheckCircle2 className="w-4 h-4" strokeWidth={2.5} />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[13.5px] font-semibold leading-snug">Updated to DHVANI {currentVersion}</p>
-              <p className="text-[12px] text-slate-400 mt-0.5">Your keys, settings and projects are where you left them.</p>
+              <p className="text-[13.5px] font-semibold leading-snug">
+                {wentBack ? `Back on DHVANI ${currentVersion}` : `Updated to DHVANI ${currentVersion}`}
+              </p>
+              <p className="text-[12px] text-slate-400 mt-0.5">
+                {wentBack
+                  ? 'The version you left won’t be offered again. The next new one will.'
+                  : 'Your keys, settings and projects are where you left them.'}
+              </p>
               {showNewNotes && newNotes && (
                 <div className="mt-2.5 max-h-48 overflow-y-auto custom-scrollbar whitespace-pre-line text-[12.5px] leading-relaxed text-slate-300 rounded-[10px] bg-slate-950/60 border border-edge px-3 py-2.5 select-text">
                   {newNotes}
                 </div>
               )}
               <div className="flex gap-2 mt-3">
-                {newNotes && !showNewNotes && (
+                {!wentBack && newNotes && !showNewNotes && (
                   <button
                     type="button"
                     onClick={() => setShowNewNotes(true)}
@@ -610,6 +755,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                     See what’s new
                   </button>
                 )}
+
                 <button
                   type="button"
                   onClick={dismiss}
@@ -618,6 +764,18 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                   Close
                 </button>
               </div>
+              {goBackVersion && api.goBack && (
+                <button
+                  type="button"
+                  onClick={() => !busy && api.goBack?.()}
+                  aria-disabled={busy}
+                  title={busy ? 'A dub or sync is running' : `Close DHVANI and open ${goBackVersion} again`}
+                  className="mt-2 -ml-1 px-1 inline-flex items-center gap-1.5 rounded text-[12px] text-slate-400 hover:text-slate-100 cursor-default aria-disabled:opacity-50"
+                >
+                  <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  Go back to {goBackVersion}
+                </button>
+              )}
             </div>
             <button
               type="button"
@@ -714,7 +872,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                       {downloadFailed ? 'Retry download' : canInstall ? 'Download and install' : 'Download'}
                     </button>
                   </>
-                ) : status === 'downloading' ? (
+                ) : status === 'downloading' || unpacking ? (
                   <>
                     <span className="flex-1 text-[11.5px] text-slate-500">You can close this window, the download carries on.</span>
                     <button type="button" onClick={() => setOpen(false)} className={toolSecondaryButton}>
@@ -735,7 +893,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                   <>
                     <span className="flex-1" />
                     <button type="button" onClick={() => setOpen(false)} className={toolSecondaryButton}>
-                      Install when I quit
+                      {sideBySide ? 'Later' : 'Install when I quit'}
                     </button>
                     <button
                       type="button"
@@ -744,7 +902,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                       title={busy ? 'A dub or sync is running' : undefined}
                       className={`${toolPrimaryButton} aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-indigo-600`}
                     >
-                      <RotateCw className="w-3.5 h-3.5" /> Restart and install
+                      <RotateCw className="w-3.5 h-3.5" /> {sideBySide ? 'Restart now' : 'Restart and install'}
                     </button>
                   </>
                 ) : (
@@ -817,6 +975,30 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                 </p>
               )}
 
+              {unpacking && (
+                <div>
+                  <p className="text-[12.5px] leading-relaxed text-slate-300">Installing beside this version. DHVANI keeps working; nothing closes.</p>
+                  <div className="mt-2.5 h-2 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
+                    <div className="h-full w-1/3 rounded-full bg-blue-500 animate-[dubsweep_1.4s_ease-in-out_infinite]" />
+                  </div>
+                </div>
+              )}
+
+              {upToDate && goBackVersion && api.goBack && (
+                <p className="flex items-center gap-2 text-[12px] text-slate-400">
+                  <Undo2 className="w-3.5 h-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+                  Something wrong since the update?
+                  <button
+                    type="button"
+                    onClick={() => !busy && api.goBack?.()}
+                    aria-disabled={busy}
+                    className="text-slate-200 underline-offset-2 hover:underline cursor-default aria-disabled:opacity-50"
+                  >
+                    Go back to {goBackVersion}
+                  </button>
+                </p>
+              )}
+
               {status === 'downloading' && (
                 <div>
                   <div className="flex items-baseline justify-between gap-3">
@@ -843,9 +1025,13 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                 <div className="flex items-start gap-3 rounded-[12px] border border-emerald-500/20 bg-emerald-500/[0.06] px-3.5 py-3 text-[12.5px] leading-relaxed">
                   <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-300" aria-hidden="true" />
                   <p className="text-slate-300">
-                    {busy
-                      ? 'A dub or sync is running. Restart once it finishes, or DHVANI installs the update when you quit.'
-                      : 'DHVANI closes for about a minute, installs the update and opens again. Your keys, settings and projects are kept.'}
+                    {sideBySide
+                      ? busy
+                        ? `A dub or sync is running. Restart once it finishes, or DHVANI opens on ${version} next time.`
+                        : `It is already installed beside this version, so a restart takes a few seconds. Not now? DHVANI opens on ${version} next time anyway.`
+                      : busy
+                        ? 'A dub or sync is running. Restart once it finishes, or DHVANI installs the update when you quit.'
+                        : 'DHVANI closes for about a minute, installs the update and opens again. Your keys, settings and projects are kept.'}
                   </p>
                 </div>
               )}
@@ -874,7 +1060,9 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                       ? 'The new version is saved. Close DHVANI and open the new one; for the zip, unpack it over your DHVANI folder so your keys come along.'
                       : !canInstall
                         ? 'This copy can’t replace itself, so DHVANI downloads the new version for you to open.'
-                        : 'Your keys, settings and projects are kept. You choose when to restart.'}
+                        : sideBySide
+                          ? 'It downloads and installs beside this version while you work. You choose when to restart.'
+                          : 'Your keys, settings and projects are kept. You choose when to restart.'}
                 </p>
               )}
             </div>

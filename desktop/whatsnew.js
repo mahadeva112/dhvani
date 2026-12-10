@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.113',
+    changes: [
+      'Windows updates no longer close DHVANI for a minute. The next version downloads and installs beside this one while you keep working; "Restart for…" in the header then opens it in a few seconds, or it simply opens the next time you start DHVANI.',
+      'Something wrong after an update? "Go back to…" in the Updated message (or in Check for updates) returns to the version before it, for a week after the update.',
+    ],
+  },
+  {
     version: '1.5.112',
     changes: ['Export MP4: choose where it is saved. Browse… opens the Save dialog to pick the folder and name, and the folder is remembered for next time.'],
   },

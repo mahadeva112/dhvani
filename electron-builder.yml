@@ -18,6 +18,7 @@ directories:
 files:
   - desktop/main.cjs
   - desktop/freezeTrace.cjs
+  - desktop/sideBySide.cjs
   - desktop/preload.cjs
   - desktop/loading.html
   - desktop/about.html

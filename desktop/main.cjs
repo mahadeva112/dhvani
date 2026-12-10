@@ -1,9 +1,12 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const net = require('node:net');
-const { fork, execFile } = require('node:child_process');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { fork, execFile, spawn } = require('node:child_process');
 const { app, BrowserWindow, shell, dialog, Menu, ipcMain, session, net: electronNet, contentTracing } = require('electron');
 const { summarizeFreezeTrace, describeFreezeMemory, FREEZE_TRACE_CATEGORIES } = require('./freezeTrace.cjs');
+const sbs = require('./sideBySide.cjs');
 
 /**
  * DHVANI desktop shell.
@@ -24,7 +27,18 @@ const { summarizeFreezeTrace, describeFreezeMemory, FREEZE_TRACE_CATEGORIES } = 
 const APP_PORT = Number(process.env.PORT) || 8788; // Offset from the dev default.
 const APP_URL = `http://127.0.0.1:${APP_PORT}`;
 let enginePort = APP_PORT;
-const RELEASES_API = 'https://api.github.com/repos/mahadeva112/dhvani/releases/latest';
+// DHVANI_RELEASES_API points a test copy at a local file in the same shape.
+const RELEASES_API = process.env.DHVANI_RELEASES_API || 'https://api.github.com/repos/mahadeva112/dhvani/releases/latest';
+
+/**
+ * Where Windows updates are unpacked side by side (desktop/sideBySide.cjs).
+ * DHVANI_VERSIONS_DIR moves it for testing, so a test copy never touches the
+ * real install's.
+ */
+const VERSIONS_ROOT =
+  process.env.DHVANI_VERSIONS_DIR || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'DHVANI', 'versions') : null);
+/** This copy was unpacked by an update, not put here by the installer. */
+const runningFromVersions = () => process.platform === 'win32' && sbs.isInside(process.execPath, VERSIONS_ROOT);
 
 /**
  * The app root, holding `server/`, `dist/` and `node_modules/`.
@@ -54,6 +68,9 @@ const resolvePortableDataDir = () => {
   const beside = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(app.getPath('exe'));
   if (!beside) return null;
 
+  // An update unpacked beside the install is the installed app, keys in AppData.
+  if (runningFromVersions()) return null;
+
   // The NSIS build ships the same `dhvani-data` folder, but an installed copy
   // must keep using AppData so an uninstall/reinstall cannot lose the keys.
   // Only the installer leaves an uninstaller beside the executable.
@@ -78,6 +95,12 @@ if (app.isPackaged) {
   const portableDataDir = resolvePortableDataDir();
   if (portableDataDir) app.setPath('userData', portableDataDir);
 }
+// A test copy keeps its own keys, projects and single-instance lock.
+if (process.env.DHVANI_TEST_USER_DATA) app.setPath('userData', process.env.DHVANI_TEST_USER_DATA);
+
+// Every copy (the installed one and each one an update unpacked) shows as the
+// same app on the taskbar, so a pinned DHVANI stays one button.
+if (process.platform === 'win32') app.setAppUserModelId('studio.dhvani.app');
 
 const logFile = path.join(app.getPath('userData'), 'backend.log');
 
@@ -89,12 +112,60 @@ const appendLog = (line) => {
   }
 };
 
+/** The Windows install that came from the installer (it has the uninstaller beside it). */
+const isInstalledCopy = () =>
+  fs.existsSync(path.join(path.dirname(app.getPath('exe')), `Uninstall ${app.getName()}.exe`));
+
+/**
+ * Windows updates go side by side: unpacked into their own folder while the
+ * app runs, then opened by a restart (desktop/sideBySide.cjs). The installed
+ * copy and every copy an update unpacked take part; the portable builds don't.
+ */
+const sideBySide = (() => {
+  if (process.platform !== 'win32' || !VERSIONS_ROOT) return false;
+  if (process.env.DHVANI_RELEASES_API) return true; // A local test of the whole flow.
+  if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_DIR) return false;
+  return runningFromVersions() || isInstalledCopy();
+})();
+const selfCopy = { version: app.getVersion(), exe: process.execPath };
+
+/**
+ * First thing on every launch: when an update has been unpacked, the installed
+ * copy opens it and steps aside, before taking the single-instance lock. Every
+ * shortcut keeps pointing at the installed copy.
+ */
+const handOffToCurrent = () => {
+  if (!sideBySide || process.argv.includes('--dhvani-stay')) return false;
+  try {
+    const state = sbs.readState(VERSIONS_ROOT);
+    const plan = sbs.planLaunch(state, selfCopy);
+    if (!plan.handoff) {
+      if (state.current && !sbs.samePath(state.current.exe, selfCopy.exe)) appendLog(`[update] staying on ${selfCopy.version}: ${plan.reason}\n`);
+      return false;
+    }
+    sbs.noteHandoff(VERSIONS_ROOT, state);
+    const child = spawn(plan.handoff.exe, process.argv.slice(1), {
+      cwd: path.dirname(plan.handoff.exe),
+      detached: true,
+      stdio: 'ignore',
+    });
+    child.unref();
+    return true;
+  } catch (err) {
+    appendLog(`[update] could not open the updated copy: ${err?.stack || err}\n`);
+    return false;
+  }
+};
+const handedOff = handOffToCurrent();
+if (handedOff) app.exit(0);
+
 /**
  * App updates from GitHub Releases, driven from the page.
  *
- * The page shows an Update button when a newer published release exists; the
- * user chooses when to download it and when to restart into it. Nothing
- * downloads on its own.
+ * The Windows install updates side by side (see prepareSideBySide): a newer
+ * release is downloaded and unpacked beside the running copy on its own, and
+ * the user picks when to restart into it, which takes seconds. Everywhere else
+ * the user chooses when to download and when to restart into it.
  *
  * Only the Windows installer and the Linux AppImage can replace themselves.
  * The zip and the single-file portable cannot be swapped in place (the updater
@@ -104,6 +175,7 @@ const appendLog = (line) => {
  * app. Nothing the user sees names or links to where releases are hosted.
  */
 const canSelfUpdate = () => {
+  if (sideBySide) return false; // Windows updates itself without the installer; see prepareSideBySide.
   if (process.env.DHVANI_UPDATE_FEED_URL) return true; // Local update testing; see setupAutoUpdates.
   if (!app.isPackaged) return false;
   if (process.platform === 'linux') return Boolean(process.env.APPIMAGE);
@@ -154,10 +226,16 @@ let autoUpdater = null;
 
 /** What the page renders. Every change is pushed to it whole. */
 let updateState = {
-  status: 'idle', // idle | checking | available | not-available | downloading | downloaded | installing | error
+  status: 'idle', // idle | checking | available | not-available | downloading | unpacking | downloaded | installing | error
   canInstall: false,
-  // The installer relaunches the app with --updated after a self-update.
+  // Windows: the update is unpacked beside this copy while it runs, and a restart opens it.
+  sideBySide,
+  // The installer (or the restart into an unpacked update) relaunches the app with --updated.
   justUpdated: process.argv.includes('--updated'),
+  // This launch is "Go back" reopening the version before an update.
+  wentBack: process.argv.includes('--went-back'),
+  // The version "Go back" returns to, while it is kept (Windows side-by-side only).
+  goBackVersion: null,
   currentVersion: app.getVersion(),
   version: null,
   releaseNotes: '',
@@ -174,7 +252,7 @@ const setUpdateState = (patch) => {
   updateState = { ...updateState, ...patch };
   mainWindow?.webContents.send('updates:state', updateState);
   if (updateState.status === 'downloading') mainWindow?.setProgressBar(updateState.percent / 100);
-  else if (updateState.status === 'installing') mainWindow?.setProgressBar(2, { mode: 'indeterminate' });
+  else if (updateState.status === 'installing' || updateState.status === 'unpacking') mainWindow?.setProgressBar(2, { mode: 'indeterminate' });
   else mainWindow?.setProgressBar(-1);
 };
 
@@ -262,9 +340,14 @@ const checkReleasesApi = async () => {
     const release = await response.json();
     // On Rosetta the Apple Silicon build is offered even at the same version.
     const nativeBuild = translatedOnMac();
-    if (isNewer(release.tag_name, app.getVersion()) || nativeBuild) {
+    const offered = String(release.tag_name).replace(/^v/, '');
+    const skipped = sideBySide && sbs.readState(VERSIONS_ROOT).skipped.includes(offered);
+    if (skipped) appendLog(`[update] ${offered} is not offered again: DHVANI went back from it\n`);
+    if ((isNewer(release.tag_name, app.getVersion()) && !skipped) || nativeBuild) {
       const asset = pickAsset(release.assets);
-      releaseAsset = asset ? { name: asset.name, url: asset.browser_download_url, size: asset.size || 0 } : null;
+      releaseAsset = asset
+        ? { name: asset.name, url: asset.browser_download_url, size: asset.size || 0, digest: asset.digest || null }
+        : null;
       setUpdateState({
         status: 'available',
         version: String(release.tag_name).replace(/^v/, ''),
@@ -272,12 +355,191 @@ const checkReleasesApi = async () => {
         releaseDate: release.published_at || null,
         nativeBuild,
       });
+      if (sideBySide) prepareSideBySide();
     } else {
       setUpdateState({ status: 'not-available' });
     }
   } catch (err) {
     setUpdateState({ status: 'error', error: plainError(err) });
   }
+};
+
+/**
+ * Downloads `asset` to `target` with progress on the update state, through a
+ * .part file. Checks the size and, when the release lists one, the SHA-256.
+ */
+const downloadAsset = async (asset, target) => {
+  const partial = `${target}.part`;
+  try {
+    const response = await fetch(asset.url);
+    if (!response.ok || !response.body) throw new Error(`The download answered ${response.status}`);
+    const total = Number(response.headers.get('content-length')) || asset.size || 0;
+    const hash = crypto.createHash('sha256');
+    const out = fs.createWriteStream(partial);
+    let transferred = 0;
+    let lastPush = 0;
+    for await (const chunk of response.body) {
+      hash.update(chunk);
+      if (!out.write(chunk)) await new Promise((resolve) => out.once('drain', resolve));
+      transferred += chunk.length;
+      if (Date.now() - lastPush > 200) {
+        lastPush = Date.now();
+        setUpdateState({ transferred, total, percent: total ? (transferred / total) * 100 : 0 });
+      }
+    }
+    await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+    if (asset.size && transferred !== asset.size) throw new Error('The download was cut short. Try again.');
+    const [kind, expected] = String(asset.digest || '').split(':');
+    if (kind === 'sha256' && expected && hash.digest('hex') !== expected.toLowerCase()) {
+      throw new Error('The download was damaged on the way. Try again.');
+    }
+    fs.renameSync(partial, target);
+    return { transferred, total };
+  } catch (err) {
+    try {
+      fs.rmSync(partial, { force: true });
+    } catch {
+      // A stray .part file is harmless; the next cleanup takes it.
+    }
+    throw err;
+  }
+};
+
+/** Retries a rename a few times: a virus scan can hold a fresh folder for a moment. */
+const renameWithRetry = async (from, to) => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (err) {
+      if (attempt >= 20) throw err;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+};
+
+/** The unpacking in progress, stopped if the app quits halfway (the next start tidies up). */
+let unzipChild = null;
+
+/** Unpacks a zip with Windows' own tar, at low priority so the app stays smooth. */
+const unzip = (zip, dir) =>
+  new Promise((resolve, reject) => {
+    const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    const child = fs.existsSync(tar)
+      ? spawn(tar, ['-xf', zip, '-C', dir], { windowsHide: true, stdio: 'ignore' })
+      : spawn(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', `Expand-Archive -LiteralPath '${zip.replace(/'/g, "''")}' -DestinationPath '${dir.replace(/'/g, "''")}' -Force`],
+          { windowsHide: true, stdio: 'ignore' }
+        );
+    unzipChild = child;
+    try {
+      os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+    } catch {
+      // Normal priority works too, a little less smoothly.
+    }
+    child.on('error', reject);
+    child.on('exit', () => {
+      if (unzipChild === child) unzipChild = null;
+    });
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`Unpacking the update failed (code ${code}).`))));
+  });
+
+/** Names in the versions folder an update is writing right now, so cleanup leaves them. */
+let unpackingNames = [];
+let preparing = false;
+
+/**
+ * Windows: gets the offered version ready beside this copy while the app keeps
+ * running. Downloads the release's zip, unpacks it into versions\<version>,
+ * checks it, and makes it current, so the next launch (or Restart now) opens
+ * it at once. Nothing on this copy is touched.
+ */
+const prepareSideBySide = async () => {
+  if (preparing || !releaseAsset || !updateState.version) return;
+  preparing = true;
+  const version = updateState.version;
+  const exeName = path.basename(process.execPath);
+  const dir = sbs.versionDir(VERSIONS_ROOT, version);
+  const zip = path.join(VERSIONS_ROOT, `${version}.zip`);
+  const temp = path.join(VERSIONS_ROOT, `${version}.tmp`);
+  unpackingNames = [`${version}.zip`, `${version}.zip.part`, `${version}.tmp`];
+  const started = Date.now();
+  try {
+    if (!sbs.isReady(VERSIONS_ROOT, version, exeName)) {
+      fs.mkdirSync(VERSIONS_ROOT, { recursive: true });
+      setUpdateState({ status: 'downloading', percent: 0, transferred: 0, total: releaseAsset.size, error: null });
+      if (!fs.existsSync(zip)) await downloadAsset(releaseAsset, zip);
+      const downloaded = Date.now();
+      setUpdateState({ status: 'unpacking', percent: 100 });
+      fs.rmSync(temp, { recursive: true, force: true });
+      fs.mkdirSync(temp, { recursive: true });
+      await unzip(zip, temp);
+      // The zip opts into portable mode with this folder; an installed copy keeps its data in AppData.
+      fs.rmSync(path.join(temp, 'dhvani-data'), { recursive: true, force: true });
+      const pkg = JSON.parse(fs.readFileSync(path.join(temp, 'resources', 'app', 'package.json'), 'utf8'));
+      if (!fs.existsSync(path.join(temp, exeName)) || pkg.version !== version) {
+        throw new Error(`The update's files are not DHVANI ${version}.`);
+      }
+      fs.writeFileSync(path.join(temp, sbs.READY_MARK), `${version}\n`);
+      fs.rmSync(dir, { recursive: true, force: true });
+      await renameWithRetry(temp, dir);
+      fs.rmSync(zip, { force: true });
+      appendLog(
+        `[update] ${version} is ready beside ${selfCopy.version}: download ${Math.round((downloaded - started) / 1000)} s, unpack ${Math.round((Date.now() - downloaded) / 1000)} s\n`
+      );
+    }
+    sbs.noteInstalled(VERSIONS_ROOT, selfCopy, version, path.join(dir, exeName));
+    setUpdateState({ status: 'downloaded', percent: 100, error: null, goBackVersion: null });
+  } catch (err) {
+    fs.rmSync(temp, { recursive: true, force: true });
+    // A damaged download is not kept for the next try.
+    if (/damaged|cut short|not DHVANI|Unpacking/.test(String(err?.message))) fs.rmSync(zip, { force: true });
+    setUpdateState({ status: 'available', error: plainError(err) });
+  } finally {
+    preparing = false;
+    unpackingNames = [];
+  }
+};
+
+/**
+ * Closes this copy and opens `exe` in its place, once every project has
+ * finished saving. `flag` tells the new copy why it opened.
+ */
+const restartInto = async (exe, flag) => {
+  isQuitting = true;
+  setUpdateState({ status: 'installing' });
+  await waitForPageSaves();
+  savesFlushed = true;
+  const args = process.argv.slice(1).filter((a) => !['--updated', '--went-back', '--dhvani-stay'].includes(a));
+  app.relaunch({ execPath: exe, args: [...args, flag] });
+  app.quit();
+};
+
+/** Startup, once the engine answers: this copy started properly, and old copies can go. */
+const settleSideBySide = () => {
+  if (!sideBySide) return;
+  try {
+    let state = sbs.noteStarted(VERSIONS_ROOT, selfCopy);
+    state = sbs.expirePrevious(VERSIONS_ROOT, state);
+    setUpdateState({ goBackVersion: sbs.goBackTarget(state, selfCopy)?.version || null });
+  } catch (err) {
+    appendLog(`[update] could not record this start: ${err?.message || err}\n`);
+  }
+  // Later, so removing a few hundred MB never slows the start.
+  setTimeout(() => {
+    try {
+      const state = sbs.readState(VERSIONS_ROOT);
+      const names = fs.existsSync(VERSIONS_ROOT) ? fs.readdirSync(VERSIONS_ROOT) : [];
+      for (const name of sbs.planCleanup(names, VERSIONS_ROOT, state, selfCopy, Date.now(), unpackingNames)) {
+        fs.rm(path.join(VERSIONS_ROOT, name), { recursive: true, force: true, maxRetries: 3 }, (err) => {
+          appendLog(err ? `[update] could not remove old ${name}: ${err.message}\n` : `[update] removed old ${name}\n`);
+        });
+      }
+    } catch (err) {
+      appendLog(`[update] cleanup failed: ${err?.message || err}\n`);
+    }
+  }, 60_000).unref();
 };
 
 /** Saves the newer release's file into Downloads, with progress, for builds that cannot install. */
@@ -300,38 +562,17 @@ const downloadReleaseAsset = async () => {
     // Read-only location: Downloads it is.
   }
   const target = path.join(folder, releaseAsset.name);
-  const partial = `${target}.part`;
   try {
-    const response = await fetch(releaseAsset.url);
-    if (!response.ok || !response.body) throw new Error(`The download answered ${response.status}`);
-    const total = Number(response.headers.get('content-length')) || releaseAsset.size || 0;
-    const out = fs.createWriteStream(partial);
-    let transferred = 0;
-    let lastPush = 0;
-    for await (const chunk of response.body) {
-      if (!out.write(chunk)) await new Promise((resolve) => out.once('drain', resolve));
-      transferred += chunk.length;
-      if (Date.now() - lastPush > 200) {
-        lastPush = Date.now();
-        setUpdateState({ transferred, total, percent: total ? (transferred / total) * 100 : 0 });
-      }
-    }
-    await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
-    fs.renameSync(partial, target);
+    const { transferred, total } = await downloadAsset(releaseAsset, target);
     downloadedFile = target;
     setUpdateState({ status: 'downloaded', percent: 100, transferred, total });
   } catch (err) {
-    try {
-      fs.rmSync(partial, { force: true });
-    } catch {
-      // A stray .part file is harmless.
-    }
     setUpdateState({ status: 'available', error: plainError(err) });
   }
 };
 
 const checkForUpdates = () => {
-  if (['checking', 'downloading', 'downloaded', 'installing'].includes(updateState.status)) return;
+  if (['checking', 'downloading', 'unpacking', 'downloaded', 'installing'].includes(updateState.status)) return;
   if (!autoUpdater) {
     checkReleasesApi();
     return;
@@ -406,6 +647,10 @@ const setupAutoUpdates = () => {
   ipcMain.handle('updates:check', () => checkForUpdates());
   ipcMain.handle('updates:download', () => {
     if (updateState.status !== 'available') return;
+    if (sideBySide) {
+      prepareSideBySide();
+      return;
+    }
     if (!autoUpdater) {
       downloadReleaseAsset();
       return;
@@ -414,6 +659,18 @@ const setupAutoUpdates = () => {
     autoUpdater.downloadUpdate().catch(() => {}); // Reported through 'error'.
   });
   ipcMain.handle('updates:install', () => {
+    if (sideBySide) {
+      if (updateState.status !== 'downloaded') return;
+      const state = sbs.readState(VERSIONS_ROOT);
+      const target = state.current;
+      if (!target || sbs.samePath(target.exe, selfCopy.exe) || !fs.existsSync(target.exe)) {
+        setUpdateState({ status: 'available', error: 'The update is not on this computer any more. Download it again.' });
+        return;
+      }
+      sbs.noteHandoff(VERSIONS_ROOT, state);
+      restartInto(target.exe, '--updated');
+      return;
+    }
     if (!autoUpdater || updateState.status !== 'downloaded') return;
     isQuitting = true;
     setUpdateState({ status: 'installing' });
@@ -428,6 +685,17 @@ const setupAutoUpdates = () => {
     }, INSTALL_NOTICE_MS);
   });
   ipcMain.handle('updates:show-download', () => downloadedFile && shell.showItemInFolder(downloadedFile));
+  // Windows: back to the version before the last update, which is kept for a week.
+  ipcMain.handle('updates:go-back', () => {
+    if (!sideBySide || isQuitting) return;
+    const target = sbs.goBackTarget(sbs.readState(VERSIONS_ROOT), selfCopy);
+    if (!target) return;
+    sbs.noteGoBack(VERSIONS_ROOT);
+    appendLog(`[update] going back from ${selfCopy.version} to ${target.version}\n`);
+    restartInto(target.exe, '--went-back');
+  });
+
+  if (sideBySide) setUpdateState({ canInstall: true });
 
   if (canSelfUpdate()) {
     try {
@@ -654,8 +922,12 @@ const pickEnginePort = async () => {
     `[startup] port ${APP_PORT} is in use by ${owner ? `${owner.name} (PID ${owner.pid}) ${owner.command || owner.path || ''}` : 'no program (reserved by Windows, or unknown)'}\n`
   );
 
-  const leftover =
-    owner && isDhvani && owner.path && path.resolve(owner.path) === path.resolve(process.execPath);
+  // This copy, or another copy of the same install (the one before an update, or one an update unpacked).
+  const state = sideBySide ? sbs.readState(VERSIONS_ROOT) : { current: null, previous: null };
+  const ownCopy = (p) =>
+    sbs.samePath(p, process.execPath) ||
+    (sideBySide && (sbs.isInside(p, VERSIONS_ROOT) || sbs.samePath(p, state.current?.exe) || sbs.samePath(p, state.previous?.exe)));
+  const leftover = owner && isDhvani && owner.path && ownCopy(owner.path);
   if (leftover) {
     appendLog(`[startup] stopping an engine left behind by an earlier run\n`);
     if (await stopProcess(owner.pid, APP_PORT)) return APP_PORT;
@@ -1340,7 +1612,9 @@ const buildMenu = () => {
 
 // A second launch should focus the running window rather than start a second
 // backend on the same port.
-if (!app.requestSingleInstanceLock()) {
+if (handedOff) {
+  // The updated copy is opening; this one has already exited.
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
@@ -1365,6 +1639,7 @@ if (!app.requestSingleInstanceLock()) {
       await startBackend();
       backendReady = true;
       mainWindow?.loadURL(APP_URL);
+      settleSideBySide();
     } catch (err) {
       if (err.silent) {
         app.quit();
@@ -1390,6 +1665,7 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   isQuitting = true;
   quitRequested = true;
+  unzipChild?.kill();
   if (backend) {
     backend.kill('SIGTERM');
     // If it has not gone in two seconds, stop waiting.

@@ -81,3 +81,15 @@
 !macro customInstall
   !insertmacro dhvaniSplashStage "reopening"
 !macroend
+
+# Updates are unpacked beside the install, in %LOCALAPPDATA%\DHVANI\versions
+# (desktop/sideBySide.cjs). A real uninstall takes them too; the uninstall a
+# newer installer runs first (--updated) leaves them, and the new version tidies
+# up the copies it no longer needs. Keys and projects live elsewhere (AppData
+# Roaming) and are never touched.
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    RMDir /r "$LOCALAPPDATA\DHVANI\versions"
+    RMDir "$LOCALAPPDATA\DHVANI"
+  ${endIf}
+!macroend

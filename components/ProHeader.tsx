@@ -316,12 +316,14 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   const engineName = voiceEngine === 'cartesia' ? 'Cartesia' : 'ElevenLabs';
   const lineCount = activeJob?.segments.length ?? 0;
   const updateState = useUpdateState();
-  const updateOffered = Boolean(updateState?.version) && ['available', 'downloading', 'downloaded'].includes(updateState!.status);
+  const updateOffered = Boolean(updateState?.version) && ['available', 'downloading', 'unpacking', 'downloaded'].includes(updateState!.status);
   /** Where a newer version shows, now that the header has no Update button. */
   const updateSummary = !updateState
     ? null
     : updateState.status === 'downloading'
       ? `Downloading ${updateState.version} · ${Math.round(updateState.percent || 0)}%`
+      : updateState.status === 'unpacking'
+        ? `Getting ${updateState.version} ready`
       : updateState.status === 'downloaded'
         ? updateState.canInstall
           ? `${updateState.version} ready · restart to update`
@@ -658,7 +660,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           {turbo && <div id={TURBO_HEADER_END_ID} className="contents" />}
           {onUiModeChange && <UiModeSwitch mode={uiMode} onChange={onUiModeChange} />}
           <TurboModeSwitch />
-          {/* The update window and notices only, no button here (Tools → Check for updates). Desktop app only; a running dub or sync holds back the restart. */}
+          {/* The update window and notices; on Windows also a small chip while an update gets ready, then "Restart for X" (Tools → Check for updates otherwise). Desktop app only; a running dub or sync holds back the restart. */}
           <UpdateControl busy={Boolean(activity)} />
           <AppSizeWindow />
 
