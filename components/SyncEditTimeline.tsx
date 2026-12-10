@@ -1126,10 +1126,6 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
 ];
 
 /**
- * The whole dub at a glance, and the stretch of it on screen, which can be
- * dragged: a thin scroll bar along the foot of the lanes, as in REAPER.
- */
-/**
  * Video edit's scrollbar, as Resolve's and REAPER's: a thumb as wide as the
  * stretch on screen. Drag it to scroll, drag either end to zoom, click the
  * track to jump there.
@@ -1205,84 +1201,6 @@ const TimelineScrollbar: React.FC<{
         <span onPointerDown={(e) => drag(e, 'left')} className="absolute left-0 inset-y-0 w-2 rounded-l-full cursor-ew-resize group-hover:bg-slate-300/50" />
         <span onPointerDown={(e) => drag(e, 'right')} className="absolute right-0 inset-y-0 w-2 rounded-r-full cursor-ew-resize group-hover:bg-slate-300/50" />
       </div>
-    </div>
-  );
-};
-
-const Overview: React.FC<{
-  total: number;
-  chunks: Chunk[];
-  statusOf: (chunk: Chunk) => string;
-  windowStart: number;
-  windowSeconds: number;
-  currentTime: number;
-  onScroll: (start: number) => void;
-  /** Video edit's navigator: other tracks' clips, a thin row each, over the dub's. */
-  rows?: { start: number; end: number; color: string }[][];
-  label?: string;
-}> = ({ total, chunks, statusOf, windowStart, windowSeconds, currentTime, onScroll, rows = [], label = 'Whole dub' }) => {
-  const ref = useRef<HTMLDivElement>(null);
-  const grab = useRef<number | null>(null);
-  const pct = (t: number) => (t / total) * 100;
-  const timeAt = (clientX: number) => {
-    const r = ref.current!.getBoundingClientRect();
-    return clamp((clientX - r.left) / r.width, 0, 1) * total;
-  };
-  return (
-    <div
-      ref={ref}
-      role="scrollbar"
-      aria-label={label}
-      aria-orientation="horizontal"
-      aria-valuemin={0}
-      aria-valuemax={Math.round(Math.max(0, total - windowSeconds))}
-      aria-valuenow={Math.round(windowStart)}
-      tabIndex={-1}
-      title={rows.length > 0 ? 'The whole video: drag the window to move along it, click to jump there' : undefined}
-      className={`relative ${rows.length > 0 ? 'h-full' : 'h-3.5'} rounded-sm bg-slate-900 overflow-hidden cursor-default select-none touch-none`}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        const t = timeAt(e.clientX);
-        const onFrame = t >= windowStart && t <= windowStart + windowSeconds;
-        grab.current = onFrame ? t - windowStart : windowSeconds / 2;
-        if (!onFrame) onScroll(t - windowSeconds / 2);
-        capture(e);
-      }}
-      onPointerMove={(e) => {
-        if (grab.current !== null) onScroll(timeAt(e.clientX) - grab.current);
-      }}
-      onPointerUp={() => (grab.current = null)}
-      onPointerCancel={() => (grab.current = null)}
-    >
-      {rows.map((bars, row) =>
-        bars.map((b, k) => (
-          <span
-            key={`${row}:${k}`}
-            aria-hidden="true"
-            className="absolute h-[2px] rounded-[1px] pointer-events-none"
-            style={{ left: `${pct(b.start)}%`, width: `${Math.max(0.15, pct(b.end - b.start))}%`, top: 2 + row * 3, background: b.color }}
-          />
-        ))
-      )}
-      {chunks.map((chunk) => (
-        <span
-          key={chunk.part.id}
-          aria-hidden="true"
-          className={`absolute ${rows.length > 0 ? 'bottom-[2px] h-[3px]' : 'top-[3px] bottom-[3px]'} rounded-[1px] pointer-events-none`}
-          style={{
-            left: `${pct(chunk.part.start)}%`,
-            width: `${Math.max(0.15, pct(partLength(chunk.part)))}%`,
-            background: statusOf(chunk),
-            opacity: chunk.part.muted ? 0.25 : 0.75,
-          }}
-        />
-      ))}
-      <span aria-hidden="true" className="absolute top-0 bottom-0 w-px pointer-events-none" style={{ left: `${pct(clamp(currentTime, 0, total))}%`, background: PLAYHEAD_RED }} />
-      <span
-        aria-hidden="true"
-        className="absolute top-0 bottom-0 rounded-sm border border-indigo-200/80 bg-indigo-200/15"
-        style={{ left: `${pct(windowStart)}%`, width: `${Math.max(1, pct(windowSeconds))}%` }}
-      />
     </div>
   );
 };
@@ -1870,7 +1788,6 @@ export const SyncEditTimeline: React.FC<{
   };
   const oneTrack = Boolean(speakerLanes) && speakerTracks === 'one';
   const showSpeakerOverview = Boolean(speakerLanes) && !compactVideo && !oneTrack;
-  const showScript = !compactVideo;
   const showClipDetails = !compactVideo;
   const rate = bank.sampleRate;
   const committed = useMemo(() => edits ?? {}, [edits]);
@@ -5620,7 +5537,6 @@ export const SyncEditTimeline: React.FC<{
           {bottomTracks.map(trackHeadFor)}
           {laneGrips('main')}
           </div>
-          {showScript && <div className="h-6 px-2 flex items-center text-[10.5px] text-slate-500 border-b border-edge">Script</div>}
           </>
         );
         const ruler = (
@@ -5810,22 +5726,6 @@ export const SyncEditTimeline: React.FC<{
           {/* The dub, editable, with the tracks under it */}
           {laneRow('main')}
 
-          {/* Script */}
-          {showScript && <div className="relative h-6 border-b border-edge overflow-hidden">
-            <div ref={zoom.strip} className="absolute inset-0">
-            {spoken.map((unit) => (
-              <span
-                key={unit.key}
-                className={`absolute top-1 truncate text-[10.5px] pointer-events-none ${current?.key === unit.key ? 'text-slate-100' : 'text-slate-400'}`}
-                style={{ left: `calc(${pct(unit.placedStart as number)}% + 2px)`, width: `${(((unit.placedEnd as number) - (unit.placedStart as number)) / windowSeconds) * 100}%` }}
-                title={unit.text}
-              >
-                {unit.text}
-              </span>
-            ))}
-            </div>
-          </div>}
-
           {fadeGuide && (drag.current?.zone === 'fadeIn' || drag.current?.zone === 'fadeOut') && (
             <div ref={zoom.strip} className="absolute inset-0 z-20 pointer-events-none">
               <span
@@ -5895,19 +5795,6 @@ export const SyncEditTimeline: React.FC<{
                 {audioRows}
                 <Playhead ref={playheadRef(0)} cap={!compactVideo} className="z-[25]" />
               </div>
-        {/* Along the foot of the lanes, where a scrollbar sits: the whole dub, and the stretch of it on screen (Video edit has its own just under the lanes) */}
-        {!compactVideo && <div className="h-5 px-2 flex items-center border-t border-r border-edge text-[10.5px] text-slate-500">Whole dub</div>}
-        {!compactVideo && <div className="h-5 px-1 flex flex-col justify-center border-t border-edge bg-slate-950/50">
-          <Overview
-            total={zoom.extent}
-            chunks={chunks}
-            statusOf={statusColor}
-            windowStart={windowStart}
-            windowSeconds={windowSeconds}
-            currentTime={currentTime}
-            onScroll={(start) => zoom.scrollTo(start)}
-          />
-        </div>}
             </div>
           );
         }
@@ -5958,9 +5845,9 @@ export const SyncEditTimeline: React.FC<{
         );
       })()}
 
-      {/* Video edit: a plain scrollbar under the lanes, as in Resolve and REAPER: drag it to scroll, drag an end to zoom */}
-      {compactVideo && (
-        <div className={`grid ${headCols} -mt-1 shrink-0`}>
+      {/* A plain scrollbar under the lanes, as in Resolve and REAPER: drag it to scroll, drag an end to zoom (Edit timing and Video edit alike) */}
+      {(
+        <div className={`grid ${headCols} ${compactVideo ? '-mt-1' : '-mt-2'} shrink-0`}>
           <span aria-hidden="true" />
           <div className="px-1">
             <TimelineScrollbar
