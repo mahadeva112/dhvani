@@ -8,6 +8,8 @@ import { hueOf } from './lineColors';
  * (or the picked one while stopped): its number in the line's colour, who says it and when,
  * the original's sentence small above and the dub's large below. While playing, the dub's
  * words light up as they go by (spread evenly over the line, a guide rather than a measure).
+ * Always one height, so the buttons under it never jump between short and long lines:
+ * each sentence shows at most two lines, all of it in the tooltip.
  */
 export const TimingLineCard: React.FC<{
   unit: SyncUnit | null;
@@ -19,7 +21,7 @@ export const TimingLineCard: React.FC<{
 }> = ({ unit, source, dub, currentTime, isPlaying, onTakes }) => {
   if (!unit) {
     return (
-      <div className="h-[92px] rounded-xl border border-edge bg-slate-950 flex items-center px-4 text-xs text-slate-500">
+      <div className="h-[112px] rounded-xl border border-edge bg-slate-950 flex items-center px-4 text-xs text-slate-500">
         Press play, or click a line.
       </div>
     );
@@ -54,7 +56,7 @@ export const TimingLineCard: React.FC<{
   return (
     <div
       aria-live="polite"
-      className="min-h-[92px] rounded-xl border border-edge bg-slate-950 grid grid-cols-[auto_minmax(0,1fr)_auto] overflow-hidden"
+      className="h-[112px] rounded-xl border border-edge bg-slate-950 grid grid-cols-[auto_minmax(0,1fr)_auto] overflow-hidden"
       title={[source, dub].filter(Boolean).join('\n')}
     >
       <div className="flex flex-col justify-center gap-1.5 px-3.5 py-2.5 border-r border-edge min-w-[140px]">
@@ -76,7 +78,7 @@ export const TimingLineCard: React.FC<{
           <span className="flex items-center gap-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">
             <span className="w-[7px] h-[7px] rounded-sm bg-cyan-400" /> Original
           </span>
-          <span className="text-[12.5px] leading-normal break-words">
+          <span className="text-[12.5px] leading-normal break-words line-clamp-2">
             {words(source, srcFrac, 'text-slate-300', 'text-slate-300', 'text-slate-500')}
           </span>
         </div>
@@ -84,7 +86,7 @@ export const TimingLineCard: React.FC<{
           <span className="flex items-center gap-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">
             <span className="w-[7px] h-[7px] rounded-sm" style={{ background: hue }} /> Dub
           </span>
-          <span className="text-[16px] font-medium leading-normal break-words">
+          <span className="text-[16px] font-medium leading-normal break-words line-clamp-2">
             {words(dub, frac, 'text-slate-100', 'text-white underline decoration-2 underline-offset-[5px]', 'text-slate-500')}
           </span>
         </div>
