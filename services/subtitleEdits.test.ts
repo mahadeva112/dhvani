@@ -127,11 +127,21 @@ test('stats flag fast, tall and wide subtitles', () => {
   assert.equal(isEditedSubtitle({ start: 0, end: 1, text: 'a', auto: 'a' }), false);
 });
 
-test('with Keep punctuation off, marks typed by hand are left out of the file', () => {
-  const cues = [{ start: 0, end: 1, text: 'पहली पंक्ति,\nदूसरी पंक्ति।' }];
+test('with Keep punctuation off, the automatic marks go and the ones typed by hand stay', () => {
+  const auto = 'पहली पंक्ति,\nदूसरी पंक्ति।';
+  const cues = [{ start: 0, end: 1, text: auto, auto }];
   assert.deepEqual(cuesForExport(cues, true), cues);
   assert.equal(cuesForExport(cues, false)[0].text, 'पहली पंक्ति\nदूसरी पंक्ति');
-  assert.equal(editedSrt(cuesForExport([{ start: 0, end: 1, text: '।' }], false)), '');
+  assert.equal(editedSrt(cuesForExport([{ start: 0, end: 1, text: '।', auto: '।' }], false)), '');
+  // Edited with Keep punctuation already off: the automatic text had no marks, so every typed one stays.
+  const typed = [{ start: 0, end: 1, text: 'हाँ, ठीक है।\nचलो!', auto: 'हाँ ठीक है\nचलो' }];
+  assert.equal(cuesForExport(typed, false)[0].text, 'हाँ, ठीक है।\nचलो!');
+  // A mark added to an automatic word is typed; the automatic one beside it goes; a split half keeps the rule.
+  const mixed = [
+    { start: 0, end: 1, text: 'one, two? three', auto: 'one, two three' },
+    { start: 1, end: 2, text: 'one, four!' },
+  ];
+  assert.deepEqual(cuesForExport(mixed, false).map((c) => c.text), ['one two? three', 'one four!']);
 });
 
 test('with Keep punctuation on, a Malayalam lone-dot subtitle is left out and pause dots go', () => {
@@ -160,7 +170,7 @@ test('with Keep punctuation on, edited exports still remove pause ellipses', () 
 
 test('export reflows edited cues to the selected line limit and keeps breaks that fit', () => {
   const text = 'alpha beta,\r\ngamma delta\r\nepsilon zeta\r\neta theta';
-  const cues = [{ start: 0, end: 1, text }, { start: 2, end: 3, text: 'first\n\nsecond' }];
+  const cues = [{ start: 0, end: 1, text, auto: text }, { start: 2, end: 3, text: 'first\n\nsecond' }];
   const expected = [
     'alpha beta gamma delta epsilon zeta eta theta',
     'alpha beta gamma delta\nepsilon zeta eta theta',

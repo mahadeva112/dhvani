@@ -25,7 +25,6 @@ import {
 } from '../services/srtService';
 import { Select } from './Select';
 import { DEFAULT_MAX_CPS, cuesForExport, editedSrt, fingerprint, subtitleEditKey, subtitlesAsScript } from '../services/subtitleEdits';
-import { hasPunctuation } from '../services/subtitleText';
 import { SubtitleEditor, loadMaxCps, saveMaxCps } from './SubtitleEditor';
 import { DUB_TIMING_LIMIT_MS, useDubWordTimings } from '../services/dubSubtitleTiming';
 import { PageScrollLock } from './usePageScrollLock';
@@ -461,7 +460,6 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const cues = useMemo(() => edit && exportCues
     ? edit.cues.map((c, i) => ({ index: i + 1, start: c.start, end: c.end, lines: exportCues[i].text.split('\n') }))
     : autoCues, [edit, exportCues, autoCues]);
-  const editHasPunctuation = Boolean(edit && !keepPunctuation && edit.cues.some((c) => hasPunctuation(c.text)));
   /** Undo and redo for this session's hand edits, one list per track and timing. */
   const [undoStack, setUndoStack] = useState<{ key: string; cues: EditedSubtitle[] }[]>([]);
   const [redoStack, setRedoStack] = useState<{ key: string; cues: EditedSubtitle[] }[]>([]);
@@ -823,7 +821,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
             {[
               {
                 label: 'Keep punctuation',
-                hint: options.includePunctuation ? 'Keeps punctuation such as । , ? !. Pause ellipses are removed.' : 'Off: no mark at all, । ॥ , ? ! “ ” … — included',
+                hint: options.includePunctuation ? 'Keeps punctuation such as । , ? !. Pause ellipses are removed.' : 'Off: no mark at all, । ॥ , ? ! “ ” … — included. Marks you type by hand stay.',
                 on: options.includePunctuation,
                 toggle: () => setOpt({ includePunctuation: !options.includePunctuation }),
               },
@@ -1064,12 +1062,6 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
             {edit && editedSince && (
               <p className="text-[11.5px] text-amber-300">
                 The dub or the settings changed since you edited these. Your edits are kept; Back to automatic cuts them again.
-              </p>
-            )}
-
-            {editHasPunctuation && (
-              <p className="text-[11.5px] text-amber-300">
-                Keep punctuation is off: the marks typed here are left out of the file.
               </p>
             )}
 
