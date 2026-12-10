@@ -5,6 +5,10 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.115',
+    changes: ['Turbo: Projects now opens over Video edit, so clicking a project opens it again.'],
+  },
+  {
     version: '1.5.114',
     changes: ['Edit timing: the Script row and the Whole dub strip are gone, since the lines show right above. A plain scroll bar sits under the lanes instead, as in DaVinci: drag it to move along, drag an end to zoom.'],
   },
