@@ -115,7 +115,89 @@ export interface TextItem {
   rotation?: number;
   /** A box of its own (plain texts only): the lines wrap at its width and, with a height, get smaller until they fit. Absent: the box is the text's own size, as before. */
   frame?: TextFrame;
+  /** What hides the video's own text under this one (the Screen page's replacements); drawn still, under the captions, while the text shows. */
+  cover?: TextCover;
+  /** Set on a text that replaces words found in the video (the Screen page): what they said, and the script line its words came from. */
+  screen?: { from: string; line?: number };
 }
+
+/** How the video's own text is hidden: a band of the colour behind it, or the picture from just before it showed (a clean plate). */
+export interface TextCover {
+  kind: 'band' | 'plate';
+  /** The hidden spot, in shares of the picture. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The band's colour (also under a plate still loading). */
+  color: string;
+  /** The clean plate: a JPEG of that spot, as a data URL. */
+  plate?: string;
+}
+
+/** A saved cover made safe; undefined when there is none. */
+export const normalizeCover = (raw: unknown): TextCover | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : NaN);
+  const [x, y, w, h] = [n(r.x), n(r.y), n(r.w), n(r.h)];
+  if ([x, y, w, h].some(Number.isNaN) || w <= 0 || h <= 0) return undefined;
+  const plate = typeof r.plate === 'string' && r.plate.startsWith('data:image/') ? r.plate : undefined;
+  return {
+    kind: r.kind === 'plate' && plate ? 'plate' : 'band',
+    x,
+    y,
+    w,
+    h,
+    color: typeof r.color === 'string' && HEX.test(r.color) ? r.color : '#000000',
+    ...(plate ? { plate } : {}),
+  };
+};
+
+/** Clean plates as pictures, by their data URL: drawing must not wait for one. */
+const plates = new Map<string, HTMLImageElement>();
+/** Sent on the window when a clean plate has loaded, so a paused preview draws it. */
+export const PLATE_LOADED = 'dhvani:plate-loaded';
+const plateOf = (src: string): HTMLImageElement | null => {
+  if (typeof Image === 'undefined') return null;
+  let img = plates.get(src);
+  if (!img) {
+    img = new Image();
+    img.onload = () => window.dispatchEvent(new Event(PLATE_LOADED));
+    img.src = src;
+    plates.set(src, img);
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+};
+/** Whether every clean plate these texts draw can be drawn now (the preview draws again once they can). */
+export const coversReady = (items: Pick<TextItem, 'cover'>[]) => items.every((t) => t.cover?.kind !== 'plate' || !t.cover.plate || plateOf(t.cover.plate) !== null);
+/** Waits until the clean plates these texts draw are loaded (before an MP4 is drawn). */
+export const loadCovers = (items: Pick<TextItem, 'cover'>[]) =>
+  Promise.all(
+    items.map((t) => {
+      const src = t.cover?.kind === 'plate' ? t.cover.plate : undefined;
+      if (!src || plateOf(src)) return Promise.resolve();
+      const img = plates.get(src)!;
+      return img.decode().catch(() => undefined);
+    })
+  ).then(() => undefined);
+
+/** Hides the video's own text under `item`: its band, or its clean plate (the band while the plate loads). Drawn still, whatever the text's motion. */
+export const drawTextCover = (ctx: CanvasRenderingContext2D, item: Pick<TextItem, 'cover'>, width: number, height: number) => {
+  const c = item.cover;
+  if (!c) return;
+  const box = { x: c.x * width, y: c.y * height, w: c.w * width, h: c.h * height };
+  const img = c.kind === 'plate' && c.plate ? plateOf(c.plate) : null;
+  ctx.save();
+  if (img) {
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, box.x, box.y, box.w, box.h);
+  } else {
+    ctx.fillStyle = c.color;
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+  }
+  ctx.restore();
+};
 
 /** A text's own box, as Resolve's Text+ layout or a paragraph text in After Effects. */
 export interface TextFrame {
@@ -449,6 +531,15 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         ...(normalizeShade(r.shade) ? { shade: normalizeShade(r.shade) } : {}),
         ...(typeof r.rotation === 'number' && Number.isFinite(r.rotation) && r.rotation !== 0 ? { rotation: Math.max(-180, Math.min(180, r.rotation)) } : {}),
         ...(normalizeFrame(r.frame) ? { frame: normalizeFrame(r.frame) } : {}),
+        ...(normalizeCover(r.cover) ? { cover: normalizeCover(r.cover) } : {}),
+        ...(r.screen && typeof r.screen === 'object' && typeof (r.screen as { from?: unknown }).from === 'string'
+          ? {
+              screen: {
+                from: (r.screen as { from: string }).from,
+                ...(Number.isInteger((r.screen as { line?: unknown }).line) ? { line: (r.screen as { line: number }).line } : {}),
+              },
+            }
+          : {}),
       };
     })
     .sort((a, b) => a.start - b.start);

@@ -2,7 +2,7 @@ import { DhvaniApiError, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithPro
 import { captionFont, drawCaption, styleForCue, type CaptionCue, type CaptionStyle } from './captionStyle';
 import { DEFAULT_TRANSFORM, hasKeys, insertLayers, isMoved, shiftKeys, transformAt, type ClipKeys, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
 import { overlayRun, type ExportQuality } from './videoExportPlan';
-import { drawTextItem, type TextItem } from './textOverlay';
+import { drawTextCover, drawTextItem, loadCovers, type TextItem } from './textOverlay';
 import { looksForExport, type VideoLook } from './videoLooks';
 import { MaskStore, cutFrameInto, drawBehindTexts, frameAt, framePlace, loadPersonCutout, openHiddenVideo, readFps, type PersonMask } from './personCutout';
 export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQuality } from './videoExportPlan';
@@ -176,6 +176,7 @@ export const exportVideoMp4 = async ({
       if (!ctx) throw new DhvaniApiError('The captions could not be drawn here.', { code: 'no_canvas' });
       // Draw with the font itself, not a stand-in while it loads.
       await document.fonts?.load(captionFont(style, 32), [...run.frames.slice(1, 40).map((f) => f.caption?.text ?? ''), ...texts.map((t) => t.text)].join(' ') || 'Aa').catch(() => undefined);
+      await loadCovers(texts);
       let drawn = 0;
       onProgress?.({ phase: 'captions', share: 0, encoder: null });
       // Drawing is quick; sending is the slow part, so a few go at once.
@@ -184,6 +185,11 @@ export const exportVideoMp4 = async ({
         const mask = frame.person !== null ? await maskAt(frame.person) : null;
         const blob = await new Promise<Blob>((resolve, reject) => {
           ctx.clearRect(0, 0, canvas.width, canvas.height);
+          // What hides the video's own words (the Screen page's replacements) first: it is part of the picture.
+          for (const shown of frame.texts) {
+            const item = textById.get(shown.id);
+            if (item?.cover) drawTextCover(ctx, item, canvas.width, canvas.height);
+          }
           // Behind the person first (T2, cut round them in this very frame), then the captions, then T1.
           const behind = frame.texts.flatMap((shown) => {
             const item = textById.get(shown.id);

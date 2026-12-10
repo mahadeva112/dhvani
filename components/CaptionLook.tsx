@@ -20,7 +20,7 @@ import {
   type CaptionStyle,
 } from '../services/captionStyle';
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord } from '../services/videoEdit';
-import { drawTextItem, textFrameKey, textMotion, type TextItem, type TextMotion } from '../services/textOverlay';
+import { PLATE_LOADED, coversReady, drawTextCover, drawTextItem, textFrameKey, textMotion, type TextItem, type TextMotion } from '../services/textOverlay';
 import { cutPerson, drawBehindTexts, drawCutOut, frameAt, framePlace, loadPersonCutout, maskStoreFor, personCutoutNow, type PersonMask } from '../services/personCutout';
 import { transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
@@ -274,7 +274,7 @@ export const CaptionOverlay: React.FC<{
       onScreen
         .map(({ item, motion: m }) => `|${item.id}:${Math.round(m.inShare * 40)}:${Math.round(m.outShare * 40)}:${Math.round(m.loopPhase * 60)}:${m.ms === undefined ? 's' : textFrameKey(item, m.ms)}`)
         .join('') +
-      `|p${cutKey}`;
+      `|p${cutKey}|c${coversReady(onScreen.map((o) => o.item)) ? 1 : 0}`;
     if (!force && key === drawn.current) return;
     drawn.current = key;
     const ctx = canvas.getContext('2d');
@@ -287,6 +287,8 @@ export const CaptionOverlay: React.FC<{
     const win = vs && crop && person ? { ...cropOrigin(vs, crop, centreAt(person.frame, t)), width: crop.width, height: crop.height } : null;
     const place = framePlace(canvas.width, canvas.height, vs, win, person?.move || person?.moveKeys ? transformAt(person.move ?? NO_MOVE, person.moveKeys, t) : null);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // What hides the video's own words (the Screen page's replacements) is part of the picture: under everything else.
+    for (const { item } of onScreen) drawTextCover(ctx, item, canvas.width, canvas.height);
     let picked: { x: number; y: number; w: number; h: number } | null = null;
     const ratio = canvas.width / Math.max(1, canvas.clientWidth || canvas.width);
     // Under the person (T2), the person's tint when asked, then the captions and T1 over everything.
@@ -352,6 +354,12 @@ export const CaptionOverlay: React.FC<{
     time.current = t;
     draw(t);
   });
+  // A clean plate (a replaced screen text's cover) that has just loaded: drawn now, not at the next frame.
+  useEffect(() => {
+    const again = () => drawRef.current(time.current);
+    window.addEventListener(PLATE_LOADED, again);
+    return () => window.removeEventListener(PLATE_LOADED, again);
+  }, []);
 
   return (
     <div ref={boxRef} className="pointer-events-none absolute inset-0">

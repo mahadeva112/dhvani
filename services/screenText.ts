@@ -1,0 +1,551 @@
+import type { TextIn, TextItem, TextOut } from './textOverlay';
+
+/*
+ * Video edit's Screen page, the sums: words burned into the video (titles,
+ * lower thirds, subtitles) read from frames sampled across it, gathered into
+ * one find per text for as long as it shows, paired with the user's own
+ * script line, and turned into a text of Video edit's that covers the old
+ * words and says the translation. Nothing here translates: a find whose words
+ * are not in the script stays empty until the user types or asks.
+ */
+
+/** A box in shares (0–1) of the picture. */
+export interface ShareBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** One text the model read in one sampled frame. */
+export interface ReadText {
+  text: string;
+  kind: 'title' | 'caption' | 'logo' | 'scene';
+  box: ShareBox;
+  /** Read as line `k` of `n` stacked lines, all in `box`. */
+  stack?: Stack;
+}
+
+/** A line's place among lines read together: line `k` (from 0) of `n`, the lines' box. */
+export interface Stack {
+  k: number;
+  n: number;
+  box: ShareBox;
+}
+
+/** One sampled moment and what was read there. */
+export interface ScreenSample {
+  t: number;
+  items: ReadText[];
+}
+
+/** How a found text comes in or goes, measured from the video. */
+export interface FoundMotion {
+  kind: 'cut' | 'fade';
+  seconds: number;
+}
+
+/** What the video's pixels said about a find (measured after it is found). */
+export interface FoundLook {
+  /** The letters' own tight box. */
+  box: ShareBox;
+  textColor: string;
+  /** The colour around the letters: a band of it covers them. */
+  bandColor: string;
+  in: FoundMotion;
+  out: FoundMotion;
+  /** How to hide it, as measured: a band where the text sits on a flat colour (its own plate, a plain wall), a clean plate where it sits on a textured shot. */
+  cover?: CoverKind;
+}
+
+/** One text found in the video, for as long as it shows. */
+export interface ScreenFind {
+  id: string;
+  /** As read, lines split by "\n". */
+  text: string;
+  kind: ReadText['kind'];
+  start: number;
+  end: number;
+  /** Where the model put it (coarse); `look.box` once measured. */
+  box: ShareBox;
+  look?: FoundLook;
+  /** What replaces it: the script line's translation, typed, or translated on the user's ask. */
+  replace: string;
+  /** The script line (1-based) the replacement came from, while it is that line's words. */
+  line?: number;
+  /** The text of Video edit's that replaces it, once applied. */
+  textId?: string;
+  /** Left as it is (not replaced, not listed as to do). */
+  skipped?: boolean;
+  /** A small picture of it (JPEG data URL), once measured. */
+  thumb?: string;
+  /** Read with lines above or below it: which line it is (measuring picks that line). */
+  stack?: Stack;
+  /** Times and box measured from the video's pixels. */
+  measured?: boolean;
+  /** How it is hidden, picked by hand (else as the page's setting says). */
+  cover?: CoverKind;
+}
+
+/** The Screen page's state, saved with the project. */
+export interface ScreenTextState {
+  /** Seconds between the frames looked at. */
+  step: number;
+  /** How far the looking got (the whole video once it ends). */
+  scannedTo: number;
+  /** Looked at all of it. */
+  done: boolean;
+  finds: ScreenFind[];
+  /** How the old words are hidden on Apply: as measured for each (auto), or one way for all. */
+  cover: CoverKind | 'auto';
+}
+
+/** How one find's old words are hidden: its own pick, else the page's, else what was measured (a band until it is). */
+export const coverFor = (find: ScreenFind, state: Pick<ScreenTextState, 'cover'>): CoverKind =>
+  find.cover ?? (state.cover === 'auto' ? (find.look?.cover ?? 'band') : state.cover);
+
+/** A saved state made safe, or null. */
+export const normalizeScreenText = (raw: unknown): ScreenTextState | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<ScreenTextState>;
+  const finds = Array.isArray(r.finds) ? r.finds.filter((f): f is ScreenFind => Boolean(f) && typeof f.id === 'string' && typeof f.text === 'string' && Number.isFinite(f.start) && Number.isFinite(f.end) && Boolean(f.box)) : [];
+  return {
+    step: r.step === 0.5 ? 0.5 : 1,
+    scannedTo: Number.isFinite(r.scannedTo) ? Math.max(0, r.scannedTo as number) : 0,
+    done: r.done === true,
+    finds: finds.map((f) => ({ ...f, replace: typeof f.replace === 'string' ? f.replace : '' })),
+    cover: r.cover === 'plate' || r.cover === 'band' ? r.cover : 'auto',
+  };
+};
+
+/** A line of the user's script: what was said and its translation. */
+export interface ScriptPair {
+  line: number;
+  source: string;
+  target: string;
+  start: number;
+  end: number;
+}
+
+/** Text with case, marks and spacing gone: the same words read twice compare equal. */
+export const textKey = (text: string) =>
+  text
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+const words = (text: string) => textKey(text).split(' ').filter(Boolean);
+
+/** How alike two readings are, 0–1, by letters (a misread letter or two still counts as the same text). */
+export const likeness = (a: string, b: string): number => {
+  const x = textKey(a).replace(/ /g, '');
+  const y = textKey(b).replace(/ /g, '');
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  // Pairs of letters shared (Dice): cheap and forgiving of one misread letter.
+  const pairs = (s: string) => {
+    const m = new Map<string, number>();
+    for (let i = 0; i < s.length - 1; i++) m.set(s.slice(i, i + 2), (m.get(s.slice(i, i + 2)) ?? 0) + 1);
+    return m;
+  };
+  if (x.length < 2 || y.length < 2) return 0;
+  const px = pairs(x);
+  const py = pairs(y);
+  let shared = 0;
+  for (const [k, n] of px) shared += Math.min(n, py.get(k) ?? 0);
+  return (2 * shared) / (x.length - 1 + (y.length - 1));
+};
+
+const overlap = (a: ShareBox, b: ShareBox) => {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  if (w <= 0 || h <= 0) return 0;
+  return (w * h) / Math.min(a.w * a.h, b.w * b.h);
+};
+
+const digits = (text: string) => text.replace(/\D+/g, '');
+/** The same text in the same place: one find goes on. A different number is a different text (Chapter 2, Chapter 3). */
+const sameText = (a: ReadText, b: ReadText) => digits(a.text) === digits(b.text) && likeness(a.text, b.text) >= 0.8 && (overlap(a.box, b.box) > 0.3 || Math.abs(a.box.y + a.box.h / 2 - (b.box.y + b.box.h / 2)) < 0.06);
+
+/**
+ * A reading of stacked lines as one reading per line, the box shared out
+ * down them: each line is its own find (read together in one frame and
+ * apart in the next, they still go on as the same finds), with its own size
+ * and colour, and each says its own script line.
+ */
+export const byLine = (item: ReadText): ReadText[] => {
+  const lines = item.text.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return [item];
+  const h = item.box.h / lines.length;
+  return lines.map((text, k) => ({ ...item, text, box: { ...item.box, y: item.box.y + k * h, h }, stack: { k, n: lines.length, box: item.box } }));
+};
+
+/**
+ * Samples (in time order, `step` s apart) gathered into finds: a text read in
+ * one sample and again in the next is one find; a sample without it ends it.
+ * Its times are half a step either side until measured. Logos and text on
+ * filmed things are left out, as is anything that shows for most of the video
+ * (a watermark the model did not call a logo).
+ */
+export const gatherFinds = (samples: ScreenSample[], step: number, duration: number, makeId: (n: number) => string = (n) => `s${n}`): ScreenFind[] => {
+  type Open = { item: ReadText; first: number; last: number; reads: ReadText[] };
+  const done: Open[] = [];
+  let open: Open[] = [];
+  for (const sample of samples) {
+    const next: Open[] = [];
+    const used = new Set<Open>();
+    for (const item of sample.items.flatMap(byLine)) {
+      if (item.kind === 'logo' || item.kind === 'scene') continue;
+      const goes = open.find((o) => !used.has(o) && sameText(o.item, item));
+      if (goes) {
+        used.add(goes);
+        goes.last = sample.t;
+        goes.reads.push(item);
+        next.push(goes);
+      } else next.push({ item, first: sample.t, last: sample.t, reads: [item] });
+    }
+    for (const o of open) if (!used.has(o)) done.push(o);
+    open = next;
+  }
+  done.push(...open);
+  const half = step / 2;
+  return done
+    .filter((o) => o.last - o.first + step < Math.max(60, duration * 0.5))
+    .sort((a, b) => a.first - b.first)
+    .map((o, n) => {
+      // The reading seen most often, and the box around all of its readings.
+      const counts = new Map<string, { text: string; n: number }>();
+      for (const r of o.reads) {
+        const k = textKey(r.text);
+        counts.set(k, { text: r.text, n: (counts.get(k)?.n ?? 0) + 1 });
+      }
+      const text = [...counts.values()].sort((a, b) => b.n - a.n)[0].text;
+      // Its place among lines read together, as read most often.
+      const stacks = o.reads.flatMap((r) => (r.stack ? [r.stack] : []));
+      const stackKey = (st: Stack) => `${st.k}/${st.n}`;
+      const usual = stacks.length ? [...new Set(stacks.map(stackKey))].sort((a, b) => stacks.filter((x) => stackKey(x) === b).length - stacks.filter((x) => stackKey(x) === a).length)[0] : null;
+      const same = stacks.filter((x) => stackKey(x) === usual);
+      const stack: Stack | undefined = same.length
+        ? (() => {
+            const sx0 = Math.min(...same.map((x) => x.box.x));
+            const sy0 = Math.min(...same.map((x) => x.box.y));
+            return { k: same[0].k, n: same[0].n, box: { x: sx0, y: sy0, w: Math.max(...same.map((x) => x.box.x + x.box.w)) - sx0, h: Math.max(...same.map((x) => x.box.y + x.box.h)) - sy0 } };
+          })()
+        : undefined;
+      const x0 = Math.min(...o.reads.map((r) => r.box.x));
+      const y0 = Math.min(...o.reads.map((r) => r.box.y));
+      const x1 = Math.max(...o.reads.map((r) => r.box.x + r.box.w));
+      const y1 = Math.max(...o.reads.map((r) => r.box.y + r.box.h));
+      return {
+        id: makeId(n),
+        text,
+        kind: o.item.kind,
+        start: Math.max(0, o.first - half),
+        end: Math.min(duration, o.last + half),
+        box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },
+        replace: '',
+        ...(stack ? { stack } : {}),
+      };
+    });
+};
+
+/**
+ * The script line whose words the found text says, or null. The words must
+ * be most of both (a short title inside a long sentence is not that line);
+ * the line said nearest the text wins a tie.
+ */
+export const matchScript = (text: string, at: number, pairs: ScriptPair[]): ScriptPair | null => {
+  const mine = words(text);
+  if (mine.length === 0) return null;
+  const have = new Map<string, number>();
+  for (const w of mine) have.set(w, (have.get(w) ?? 0) + 1);
+  let best: { pair: ScriptPair; score: number; far: number } | null = null;
+  for (const pair of pairs) {
+    if (!pair.target.trim()) continue;
+    const theirs = words(pair.source);
+    if (theirs.length === 0) continue;
+    const left = new Map(have);
+    let shared = 0;
+    for (const w of theirs) {
+      const n = left.get(w) ?? 0;
+      if (n > 0) {
+        shared++;
+        left.set(w, n - 1);
+      }
+    }
+    const score = (2 * shared) / (mine.length + theirs.length);
+    const far = at < pair.start ? pair.start - at : at > pair.end ? at - pair.end : 0;
+    if (score >= 0.75 && (!best || score > best.score + 1e-9 || (Math.abs(score - best.score) < 1e-9 && far < best.far))) best = { pair, score, far };
+  }
+  return best?.pair ?? null;
+};
+
+/** The finds with the same words as `find` (Apply to all same). */
+export const sameAs = (find: ScreenFind, finds: ScreenFind[]) => finds.filter((f) => textKey(f.text) === textKey(find.text));
+
+/** Each find's replacement from the script, where it has none of its own yet. */
+export const fillFromScript = (finds: ScreenFind[], pairs: ScriptPair[]): ScreenFind[] =>
+  finds.map((f) => {
+    if (f.replace.trim()) return f;
+    const pair = matchScript(f.text, (f.start + f.end) / 2, pairs);
+    return pair ? { ...f, replace: pair.target.trim(), line: pair.line } : f;
+  });
+
+/** Ready: has words to say and is not applied yet. Empty: nothing to say it with. */
+export const findState = (f: ScreenFind): 'applied' | 'ready' | 'empty' | 'skipped' =>
+  f.skipped ? 'skipped' : f.textId ? 'applied' : f.replace.trim() ? 'ready' : 'empty';
+
+const hex2 = (v: number) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0');
+export const rgbHex = (r: number, g: number, b: number) => `#${hex2(r)}${hex2(g)}${hex2(b)}`;
+const luma = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
+const median = (list: number[]) => {
+  if (!list.length) return 0;
+  const s = [...list].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+};
+
+/** Otsu's threshold of a 256-bin histogram of `n` values: where light and dark split best. */
+const otsu = (hist: number[], n: number) => {
+  let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sumB = 0;
+  let wB = 0;
+  let best = 0;
+  let cut = 128;
+  for (let i = 0; i < 256; i++) {
+    wB += hist[i];
+    if (!wB) continue;
+    const wF = n - wB;
+    if (!wF) break;
+    sumB += i * hist[i];
+    const between = wB * wF * (sumB / wB - (sum - sumB) / wF) ** 2;
+    if (between > best) {
+      best = between;
+      cut = i;
+    }
+  }
+  return cut;
+};
+
+/**
+ * The letters' colour and the colour around them, from RGBA pixels of the
+ * text's box: the pixels split into light and dark (Otsu), and the side that
+ * fills more of the box's edge is the background.
+ */
+export const textColours = (data: Uint8ClampedArray, width: number, height: number): { text: string; band: string } => {
+  const n = width * height;
+  const lum = new Float32Array(n);
+  const hist = new Array(256).fill(0);
+  for (let i = 0; i < n; i++) {
+    const l = luma(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
+    lum[i] = l;
+    hist[Math.min(255, Math.round(l))]++;
+  }
+  const cut = otsu(hist, n);
+  let edgeLight = 0;
+  let edge = 0;
+  for (let x = 0; x < width; x++)
+    for (const y of [0, height - 1]) {
+      edge++;
+      if (lum[y * width + x] > cut) edgeLight++;
+    }
+  for (let y = 0; y < height; y++)
+    for (const x of [0, width - 1]) {
+      edge++;
+      if (lum[y * width + x] > cut) edgeLight++;
+    }
+  const lightBack = edgeLight * 2 > edge;
+  const pick = (light: boolean) => {
+    const r: number[] = [];
+    const g: number[] = [];
+    const b: number[] = [];
+    for (let i = 0; i < n; i++)
+      if (lum[i] > cut === light) {
+        r.push(data[i * 4]);
+        g.push(data[i * 4 + 1]);
+        b.push(data[i * 4 + 2]);
+      }
+    return r.length ? rgbHex(median(r), median(g), median(b)) : light ? '#ffffff' : '#000000';
+  };
+  return { text: pick(!lightBack), band: pick(lightBack) };
+};
+
+/**
+ * The letters of one line inside a box of their own (a lower third's plate,
+ * a coloured label): its pixels split into light and dark, the side that
+ * fills the box's edge is the plate, and the line is the run of rows with
+ * letters that shares the most rows with `rowTop`–`rowBottom` (where the
+ * model put it; the line above or below is another find), or line `pick.k`
+ * when there are `pick.n` lines. Pixel box,
+ * colours and how flat the plate is; null when there are no letters there.
+ */
+export const lettersIn = (data: Uint8ClampedArray, width: number, height: number, rowTop: number, rowBottom: number, pick?: { k: number; n: number }) => {
+  const n = width * height;
+  const lum = new Float32Array(n);
+  const hist = new Array(256).fill(0);
+  for (let i = 0; i < n; i++) {
+    lum[i] = luma(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
+    hist[Math.min(255, Math.round(lum[i]))]++;
+  }
+  const cut = otsu(hist, n);
+  let edgeLight = 0;
+  let edge = 0;
+  const count = (x: number, y: number) => {
+    edge++;
+    if (lum[y * width + x] > cut) edgeLight++;
+  };
+  for (let x = 0; x < width; x++) {
+    count(x, 0);
+    count(x, height - 1);
+  }
+  for (let y = 0; y < height; y++) {
+    count(0, y);
+    count(width - 1, y);
+  }
+  const lightBack = edgeLight * 2 > edge;
+  const letter = (i: number) => lum[i] > cut !== lightBack;
+  const rows = new Array(height).fill(0);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (letter(y * width + x)) rows[y]++;
+  const min = Math.max(1, Math.round(width * 0.004));
+  // The lines: runs of rows with letters, a gap of a few rows ending one (a dot, a gap inside a letter, does not).
+  const gap = Math.max(1, Math.round((rowBottom - rowTop) * 0.1));
+  const runs: [number, number][] = [];
+  for (let y = 0, empty = 0; y < height; y++) {
+    if (rows[y] >= min) {
+      const last = runs[runs.length - 1];
+      if (last && empty <= gap && y - last[1] <= gap + 1) last[1] = y;
+      else runs.push([y, y]);
+      empty = 0;
+    } else empty++;
+  }
+  // The line asked for: the one that shares the most rows with where the model put it, the nearest on a tie.
+  const mid = (rowTop + rowBottom) / 2;
+  const shared = (r: [number, number]) => Math.max(0, Math.min(r[1], rowBottom) - Math.max(r[0], rowTop) + 1);
+  // Read as line k of n and there are n lines: that one, whatever the model's box says.
+  const best = pick && runs.length === pick.n ? runs[pick.k] : [...runs].sort((a, b) => shared(b) - shared(a) || Math.abs((a[0] + a[1]) / 2 - mid) - Math.abs((b[0] + b[1]) / 2 - mid))[0];
+  if (!best || (shared(best) === 0 && Math.abs((best[0] + best[1]) / 2 - mid) > rowBottom - rowTop)) return null;
+  const [y0, y1] = best;
+  let x0 = width;
+  let x1 = -1;
+  const tr: number[] = [];
+  const tg: number[] = [];
+  const tb: number[] = [];
+  const br: number[] = [];
+  const bg: number[] = [];
+  const bb: number[] = [];
+  for (let y = y0; y <= y1; y++)
+    for (let x = 0; x < width; x++)
+      if (letter(y * width + x)) {
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x);
+      }
+  if (x1 < x0) return null;
+  // Colours from the line's own box (a little round it): the plate's colour is the one right by the letters, not the shot beyond it.
+  const pad = Math.max(1, Math.round((y1 - y0 + 1) * 0.25));
+  for (let y = y0; y <= y1; y++)
+    for (let x = Math.max(0, x0 - pad); x <= Math.min(width - 1, x1 + pad); x++) {
+      const i = y * width + x;
+      const out = letter(i) ? [tr, tg, tb] : [br, bg, bb];
+      out[0].push(data[i * 4]);
+      out[1].push(data[i * 4 + 1]);
+      out[2].push(data[i * 4 + 2]);
+    }
+  // How even the plate is: the mean distance of its pixels from their middle colour (a plate is flat, a shot is not).
+  const mr = median(br);
+  const mg = median(bg);
+  const mb = median(bb);
+  let spread = 0;
+  for (let k = 0; k < br.length; k++) spread += (Math.abs(br[k] - mr) + Math.abs(bg[k] - mg) + Math.abs(bb[k] - mb)) / 3;
+  return {
+    x0,
+    y0,
+    x1,
+    y1,
+    text: rgbHex(median(tr), median(tg), median(tb)),
+    band: br.length ? rgbHex(mr, mg, mb) : lightBack ? '#ffffff' : '#000000',
+    spread: br.length ? spread / br.length : 0,
+  };
+};
+
+/**
+ * How a text came in (or went), from how alike each frame near its edge is to
+ * the text fully there: 0 not there, 1 there. A run of in-between frames
+ * longer than a frame or two is a fade of that length; else a cut.
+ */
+export const motionFrom = (shares: number[], stepSeconds: number): FoundMotion => {
+  const between = shares.filter((s) => s > 0.2 && s < 0.8).length;
+  if (between >= 2) return { kind: 'fade', seconds: Math.min(1.5, Math.max(0.1, (between + 1) * stepSeconds)) };
+  return { kind: 'cut', seconds: 0.1 };
+};
+
+/** The box `box` grown by `pad` (shares of the picture's height) all round, inside the picture. */
+export const grow = (box: ShareBox, pad: number, aspect: number): ShareBox => {
+  const px = pad / aspect;
+  const x = Math.max(0, box.x - px);
+  const y = Math.max(0, box.y - pad);
+  return { x, y, w: Math.min(1, box.x + box.w + px) - x, h: Math.min(1, box.y + box.h + pad) - y };
+};
+
+/** What the replacement comes in and goes as, from what the old text did. */
+const motionIn = (m: FoundMotion | undefined): { animIn: TextIn; animSeconds: number } =>
+  m?.kind === 'fade' ? { animIn: 'fade', animSeconds: Math.min(1.5, Math.max(0.1, m.seconds)) } : { animIn: 'none', animSeconds: 0.1 };
+const motionOut = (m: FoundMotion | undefined): { animOut: TextOut; outSeconds: number } =>
+  m?.kind === 'fade' ? { animOut: 'fade', outSeconds: Math.min(1.5, Math.max(0.1, m.seconds)) } : { animOut: 'none', outSeconds: 0.1 };
+
+/** How the old words are hidden. */
+export type CoverKind = 'band' | 'plate';
+
+/**
+ * Video edit's text that replaces a find: in the old text's box (the lines
+ * wrap at its width and get smaller until they fit its height), its colour,
+ * coming in and going as the old one did, over a cover that hides the old
+ * words. `aspect` is the picture's width over its height.
+ */
+export const replacementText = (
+  find: ScreenFind,
+  opts: { id: string; aspect: number; cover: CoverKind; plate?: string; font?: string; was?: TextItem | null }
+): TextItem => {
+  const box = find.look?.box ?? find.box;
+  const lines = Math.max(1, find.replace.split('\n').length, find.text.split('\n').length);
+  const lineH = box.h / lines;
+  const coverBox = grow(box, Math.max(0.006, lineH * 0.3), opts.aspect);
+  const was = opts.was;
+  return {
+    id: opts.id,
+    text: find.replace.trim(),
+    sub: '',
+    title: 'none',
+    start: find.start,
+    end: Math.max(find.start + 0.2, find.end),
+    x: box.x + box.w / 2,
+    y: box.y + box.h / 2,
+    size: Math.min(30, Math.max(2, lineH * 100 * 0.85)),
+    font: was?.font ?? opts.font ?? 'Nirmala UI',
+    bold: was?.bold ?? true,
+    color: find.look?.textColor ?? '#ffffff',
+    accent: '#000000',
+    effect: 'plain',
+    ...motionIn(find.look?.in),
+    ...motionOut(find.look?.out),
+    loop: 'none',
+    loopSpeed: 1,
+    behind: false,
+    edge: 0.3,
+    grow: 0,
+    frame: { w: Math.min(1, Math.max(0.08, coverBox.w)), h: Math.min(1, Math.max(0.03, coverBox.h)), valign: 'middle' },
+    cover: {
+      kind: opts.cover === 'plate' && opts.plate ? 'plate' : 'band',
+      ...coverBox,
+      color: find.look?.bandColor ?? '#000000',
+      ...(opts.cover === 'plate' && opts.plate ? { plate: opts.plate } : {}),
+    },
+    screen: { from: find.text, ...(find.line ? { line: find.line } : {}) },
+  };
+};
+
+/** Seconds as 00:01:12. */
+export const clockText = (s: number) => {
+  const t = Math.max(0, Math.floor(s));
+  return `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+};
