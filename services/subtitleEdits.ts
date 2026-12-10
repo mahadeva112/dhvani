@@ -1,6 +1,6 @@
 import type { AudioSegment, EditedSubtitle } from '../types';
 import { GAP_CLOSE_SECONDS, frameCues, vlen, wrapBalanced } from './subtitleCues.ts';
-import { stripSubtitleEllipses, stripSubtitlePunctuation } from './subtitleText.ts';
+import { stripPunctuation, stripSubtitleEllipses } from './subtitleText.ts';
 
 /*
  * Subtitles edited by hand in Export subtitles. Editing starts from the
@@ -56,6 +56,28 @@ const kept = (cues: EditedSubtitle[]) =>
     .filter((cue) => cue.text && cue.end > cue.start)
     .sort((a, b) => a.start - b.start);
 
+/** Every word the automatic subtitles carried with a mark on it ("ঠিক," "हाँ।"). */
+const autoMarkedWords = (cues: EditedSubtitle[]): Set<string> => {
+  const marked = new Set<string>();
+  for (const cue of cues) {
+    for (const word of (cue.auto ?? '').split(/\s+/)) if (word && stripPunctuation(word) !== word) marked.add(word);
+  }
+  return marked;
+};
+
+/**
+ * Keep punctuation off, on hand-edited subtitles: the marks the automatic
+ * cut brought go, the ones typed by hand stay. A word just as the automatic
+ * subtitles had it loses its marks; a word typed or changed keeps them.
+ */
+const withoutAutoMarks = (text: string, marked: Set<string>): string =>
+  body(
+    text
+      .split(/\r?\n/)
+      .map((line) => line.split(/\s+/).filter(Boolean).map((w) => (marked.has(w) ? stripPunctuation(w) : w)).filter(Boolean).join(' '))
+      .join('\n')
+  );
+
 /** Applies punctuation, line limits, and frame timing to the exported cues. */
 export const cuesForExport = (
   cues: EditedSubtitle[],
@@ -63,8 +85,9 @@ export const cuesForExport = (
   timing: { fps?: number; gapFrames?: number } = {},
   limits?: Pick<SubtitleLimits, 'maxChars' | 'maxLines'>
 ): EditedSubtitle[] => {
+  const marked = keepPunctuation ? null : autoMarkedWords(cues);
   const formatted = cues.map((cue) => {
-    const text = keepPunctuation ? body(cue.text) : stripSubtitlePunctuation(cue.text);
+    const text = marked ? withoutAutoMarks(cue.text, marked) : body(cue.text);
     const exceedsLimit = limits && text.split('\n').length > limits.maxLines;
     return { ...cue, text: exceedsLimit ? wrapBalanced(text, limits.maxChars, limits.maxLines) : text };
   });
