@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.100',
+    changes: [
+      'Eleven v4 reads pause marks as before 1.5.80 again, and the "v4 pause tags" switch is gone from Dub settings. Lines voiced the old way are reused, so Sync is quicker.',
+    ],
+  },
+  {
     version: '1.5.99',
     changes: [
       'New Turbo mode (Pro | Turbo in the header): the whole job in one editor laid out like DaVinci, with Media, Script, Voices, Dub, Edit and Deliver along the bottom.',
