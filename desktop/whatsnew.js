@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.111',
+    changes: [
+      'Subtitles you edited now stay on the voice whatever changes the dub: moving or cutting lines, a new take, or Sync again. In Video edit they move with a line while you drag it.',
+      'Dub player: Home goes to the start, End to the end, Shift+Z shows the whole track, as in Edit timing. The line card under Edit timing keeps one height, so the buttons below it stay put.',
+    ],
+  },
+  {
     version: '1.5.110',
     changes: [
       'Sync: a line no longer ends with a cut sound. When the voice starts a breath or a sound just as its take ends, Sync ends the line in the silence before it.',
