@@ -20,6 +20,25 @@ export const personShare = (mask: PersonMask) => {
 /** A person is in the frame when at least this much of it is them. */
 export const PERSON_SEEN = 0.015;
 
+/** The usual frame rates a measured one is snapped to. */
+const USUAL_FPS = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60];
+
+/**
+ * A video's frames per second from the times between frames it showed (s):
+ * their median, snapped to the nearest usual rate when within 0.5 %. The
+ * nearest, not the first close one: 24 is not 23.976, and that 0.1 % puts
+ * the cut a frame behind the picture every 40 s of video. `fallback` when
+ * there are too few steps to tell.
+ */
+export const fpsFromSteps = (steps: number[], fallback = 30): number => {
+  const ok = steps.filter((d) => d > 0.004 && d < 0.2).sort((a, b) => a - b);
+  if (ok.length < 4) return fallback;
+  const fps = 1 / ok[Math.floor(ok.length / 2)];
+  let best = USUAL_FPS[0];
+  for (const r of USUAL_FPS) if (Math.abs(r - fps) < Math.abs(best - fps)) best = r;
+  return Math.abs(best - fps) / best < 0.005 ? best : Math.round(fps * 1000) / 1000;
+};
+
 /** Which frame of a video at `fps` shows at `t` (a seek's time, or a shown frame's own time). */
 export const frameAt = (t: number, fps: number) => Math.max(0, Math.floor(t * fps + 0.27));
 /** The time to seek to for frame `n`: its middle, so that frame shows. */

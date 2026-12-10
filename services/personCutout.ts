@@ -4,7 +4,7 @@ import wasmBinaryPath from '@mediapipe/tasks-vision/vision_wasm_internal.wasm?ur
 import modelPath from '../assets/models/selfie_segmenter.tflite?url';
 import { drawTextItem, type TextItem, type TextMotion } from './textOverlay';
 import type { ClipTransform } from './videoEdit';
-import { MaskStore, frameTime, type PersonMask } from './personMasks';
+import { MaskStore, fpsFromSteps, frameTime, type PersonMask } from './personMasks';
 
 export { MaskStore, PERSON_SEEN, frameAt, frameTime, personShare, type PersonMask } from './personMasks';
 
@@ -290,35 +290,67 @@ export const openHiddenVideo = (url: string) =>
     v.src = url;
   });
 
-/**
- * The video's frames per second, read from the frames it shows while it
- * plays a moment (muted, off screen); `fallback` when that cannot be told.
- */
-export const readFps = (video: HTMLVideoElement, fallback = 30): Promise<number> =>
+type FrameVideo = HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number }) => void) => number };
+
+/** The own time of the frame `video` shows once put at `t` (null when it does not say within a moment). */
+const frameShownAt = (video: FrameVideo, t: number) =>
+  new Promise<number | null>((resolve) => {
+    let settled = false;
+    const finish = (v: number | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(v);
+    };
+    video.requestVideoFrameCallback!((_now, meta) => finish(meta.mediaTime));
+    setTimeout(() => finish(null), 1500);
+    seekVideo(video, t).catch(() => finish(null));
+  });
+
+/** From frames shown while playing a moment: off screen, a video may show only every other frame, so this is the fallback. */
+const fpsFromPlaying = (v: FrameVideo, fallback: number): Promise<number> =>
   new Promise((resolve) => {
-    type Frames = HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number }) => void) => number };
-    const v = video as Frames;
-    if (typeof v.requestVideoFrameCallback !== 'function') return resolve(fallback);
     const times: number[] = [];
     let settled = false;
     const finish = () => {
       if (settled) return;
       settled = true;
       v.pause();
-      const steps = times.slice(1).map((t, n) => t - times[n]).filter((d) => d > 0.004 && d < 0.2).sort((a, b) => a - b);
-      if (steps.length < 4) return resolve(fallback);
-      const step = steps[Math.floor(steps.length / 2)];
-      // Snap to the usual rates (23.976, 25, 29.97, 30, 50, 59.94, 60) when close.
-      const fps = 1 / step;
-      const usual = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60].find((r) => Math.abs(r - fps) < 0.6);
-      resolve(usual ?? Math.round(fps * 100) / 100);
+      resolve(fpsFromSteps(times.slice(1).map((t, n) => t - times[n]), fallback));
     };
     const tick = (_now: number, meta: { mediaTime: number }) => {
       times.push(meta.mediaTime);
       if (times.length >= 14) finish();
       else v.requestVideoFrameCallback!(tick);
     };
-    v.requestVideoFrameCallback(tick);
+    v.requestVideoFrameCallback!(tick);
     v.play().catch(finish);
     setTimeout(finish, 2000);
   });
+
+/**
+ * The video's frames per second (`fallback` when it cannot be told). Read
+ * from two frames side by side: put at a moment, then just before the frame
+ * found there, each frame says its own time, and the gap between them is
+ * one frame, whatever the screen shows. The cut-out finds its frames by
+ * this rate, so a wrong one puts the cut behind the picture as it plays.
+ */
+export const readFps = async (video: HTMLVideoElement, fallback = 30): Promise<number> => {
+  const v = video as FrameVideo;
+  if (typeof v.requestVideoFrameCallback !== 'function') return fallback;
+  const length = Number.isFinite(v.duration) ? v.duration : 0;
+  const steps: number[] = [];
+  for (const at of [0.37, 0.71]) {
+    const t = length > 0.5 ? length * at : 0;
+    if (!(t > 0.2)) break;
+    const later = await frameShownAt(v, t);
+    if (later === null || later < 0.05) continue;
+    const before = await frameShownAt(v, later - 0.002);
+    if (before === null || !(later - before > 0.004 && later - before < 0.2)) continue;
+    steps.push(later - before);
+  }
+  if (steps.length > 0) {
+    const step = Math.min(...steps);
+    return fpsFromSteps([step, step, step, step], fallback);
+  }
+  return fpsFromPlaying(v, fallback);
+};
