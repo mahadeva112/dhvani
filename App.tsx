@@ -87,6 +87,7 @@ import { useElevenTranslationEnabled } from './services/elevenTranslationPref';
 import { ElevenCompareWindow } from './components/ElevenCompareWindow';
 import type { ElevenPlacement } from './services/elevenTranslation';
 import { buildSpeechScript } from './services/speechScript';
+import { readShare, spokenSeconds } from './services/readProgress';
 import { joinReads, speakerReadPlan } from './services/speakerReads';
 import { voicingWith } from './services/castService';
 import { expressionLineKey, expressionOf, hearExpression, keepCurrent, planExpression, taggedSegments, type ExpressionTags } from './services/expressionPrep';
@@ -3606,6 +3607,8 @@ export default function App() {
     const plan = several ? speakerReadPlan(job.segments) : [{ speaker: '', segments: job.segments }];
     // Each take's share of the whole, by its script's length, so the progress bar runs once across all of them.
     let lengths: number[] = [];
+    // How long the original speaks each take's lines: about how long each read will be.
+    const expectedSeconds = plan.map((part) => spokenSeconds(part.segments));
     let take = 0;
     let readJobId = '';
     setReadProgress({ phase: 'preparing', passageCount: 0, passagesDone: 0, totalChars: 0, charsDone: 0, secondsGenerated: 0, streaming: true });
@@ -3615,10 +3618,11 @@ export default function App() {
       getDubProgress(polled)
         .then((progress) => {
           if (syncRunRef.current?.readJobId !== polled) return;
-          if (!several) return setReadProgress(progress);
+          // By audio streamed in as well as passages finished, so a one-passage read moves from the start.
+          const share = readShare(progress, expectedSeconds[take] || 0);
+          if (!several) return setReadProgress({ ...progress, charsDone: Math.round(share * progress.totalChars) });
           const total = lengths.reduce((a, b) => a + b, 0);
           const before = lengths.slice(0, take).reduce((a, b) => a + b, 0);
-          const share = progress.totalChars > 0 ? Math.min(1, progress.charsDone / progress.totalChars) : 0;
           setReadProgress({ ...progress, totalChars: total, charsDone: Math.round(before + share * (lengths[take] || 0)) });
         })
         // The job is only registered once the request reaches the server; until then, keep waiting.
