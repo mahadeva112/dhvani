@@ -250,6 +250,59 @@ export const prepareClip = (samples, sampleRate, { tailQuiet = QUIET, tailHold =
   };
 };
 
+/** A sound at the very end of a take no longer than this, after END_BURST_GAP_SECONDS of silence, is a cut-off burst: shorter than any syllable. */
+export const END_BURST_MAX_SECONDS = 0.12;
+/** ...and the silence before it must last at least this long. */
+export const END_BURST_GAP_SECONDS = 0.15;
+/** About -55 dBFS: the silence before a burst stays under this, room tone included. */
+const END_BURST_QUIET = 0.0018;
+const END_BURST_FRAME_SECONDS = 0.005;
+
+/**
+ * Drops the sound a voice starts just as its take ends. ElevenLabs often
+ * finishes a line, falls silent, then begins a breath or a new sound and stops
+ * the file inside it: kept, it plays as a cut at the line's end (measured on
+ * 2026-12-10 in 206 of 3491 stored takes). When the take ends on sound
+ * (above END_BURST_QUIET) and that sound is at most END_BURST_MAX_SECONDS long, after
+ * at least END_BURST_GAP_SECONDS of silence with speech before it, the take
+ * ends inside that silence instead. Every sample kept is as voiced, and
+ * nothing moves: the cut is only at the end. A take with no such burst comes
+ * back as it was.
+ *
+ * Returns `{ samples, dropped }`, `dropped` the seconds taken off the end.
+ */
+export const dropEndBurst = (samples, sampleRate) => {
+  const unchanged = { samples, dropped: 0 };
+  const frame = Math.max(1, Math.round(END_BURST_FRAME_SECONDS * sampleRate));
+  const frames = Math.floor(samples.length / frame);
+  if (frames < 4) return unchanged;
+
+  // Frames counted from the end: the last one may be short and still belongs to the burst.
+  const rmsOf = (f) => {
+    const to = Math.min(samples.length, samples.length - f * frame);
+    const from = Math.max(0, to - frame);
+    let sum = 0;
+    for (let i = from; i < to; i++) sum += samples[i] * samples[i];
+    return Math.sqrt(sum / Math.max(1, to - from));
+  };
+  const burstFrames = Math.round(END_BURST_MAX_SECONDS / END_BURST_FRAME_SECONDS);
+  const gapFrames = Math.round(END_BURST_GAP_SECONDS / END_BURST_FRAME_SECONDS);
+  let f = 0;
+  while (f < frames && rmsOf(f) >= END_BURST_QUIET) f++;
+  if (f === 0 || f > burstFrames) return unchanged;
+  const burstStart = samples.length - f * frame;
+  let quiet = 0;
+  while (f + quiet < frames && rmsOf(f + quiet) < END_BURST_QUIET) quiet++;
+  if (quiet < gapFrames || f + quiet >= frames) return unchanged;
+  // Speech before the silence (past the decay of its last word): a take that is only the burst is left alone.
+  let spoken = false;
+  for (let k = f + quiet; k < frames && !spoken; k++) spoken = rmsOf(k) >= SPEECH_THRESHOLD;
+  if (!spoken) return unchanged;
+  // End a frame before the burst, inside the silence, so its first rise is gone too.
+  const end = Math.max(0, burstStart - frame);
+  return { samples: samples.slice(0, end), dropped: (samples.length - end) / sampleRate };
+};
+
 /** Silence is read in windows this long... */
 export const QUIET_WINDOW_SECONDS = 0.02;
 /** ...one every this often. */

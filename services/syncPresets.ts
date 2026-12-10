@@ -38,6 +38,7 @@ const NATURAL_JOIN: SyncJoinSettings = {
     breathClear: true,
     removeBreaths: true,
     breathReduction: 1,
+    dropEndBursts: true,
     shortenPauses: true,
     minInnerPause: 0.25,
     maxPauseTake: 0.4,

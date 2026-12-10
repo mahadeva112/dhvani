@@ -83,6 +83,8 @@ export interface SyncJoinSettings {
   /** Silence the breaths the voice makes before, between and after its words. Changes the audio. */
   removeBreaths: boolean;
   breathReduction: number;
+  /** End a take in its last silence when the voice starts a short sound there and the file stops mid-way. Changes the audio. */
+  dropEndBursts: boolean;
   /** Take silence out of the pauses inside a line that runs long. */
   shortenPauses: boolean;
   /** A pause inside a line is never shortened below this. */
