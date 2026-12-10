@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { SyncReport, SyncUnitReport } from '../services/syncService';
 import { hueOf, withAlpha } from './lineColors';
 import { WindowWaveform, usePeaks } from './WindowWaveform';
@@ -148,6 +148,33 @@ export const SyncAlignmentView: React.FC<{
     if (u.short) parts.push(`ends ${formatMs(u.shortBy)} early`);
     return parts.length ? parts.join(', ') : 'in sync';
   };
+
+  /**
+   * Home and End put the playhead at the start and the end, and Shift + Z shows
+   * the whole track and, pressed again, the zoom it left: the keys Edit timing
+   * has, wherever focus is, but not while typing or with a window open over the page.
+   */
+  const globalKeys = useRef<(e: KeyboardEvent) => void>(() => {});
+  globalKeys.current = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+    const jumpTo = (time: number) => {
+      setFollow(true);
+      onSeek(time);
+    };
+    if (e.key === 'Home') jumpTo(0);
+    else if (e.key === 'End') jumpTo(total);
+    else if (e.shiftKey && e.key.toLowerCase() === 'z') zoom.toggleFit();
+    else return;
+    e.preventDefault();
+  };
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => globalKeys.current(e);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
 
   const onWheel = wheelScroll(WINDOW_SECONDS, (seconds) => scrollTo(zoom.viewStart() + seconds));
   const seekAt = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -324,7 +351,7 @@ export const SyncAlignmentView: React.FC<{
             {focus ? (
               <LinePair large fixed source={focus.sourceText} dub={focus.text} />
             ) : (
-              <span className="text-slate-500">Hover a line to see how it landed, or press play.</span>
+              <span className="text-slate-500" title="Space play · Home start · End end · Shift+Z whole track · ← → 5 s">Hover a line to see how it landed, or press play.</span>
             )}
           </span>
         }
