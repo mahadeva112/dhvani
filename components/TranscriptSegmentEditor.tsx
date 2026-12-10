@@ -127,6 +127,16 @@ export const TranscriptSegmentEditor: React.FC<TranscriptSegmentEditorProps> = (
     }
     return names;
   }, [draft]);
+  // ElevenLabs can miss a second voice entirely, so a line can always go to a new speaker.
+  const newSpeaker = useMemo(() => {
+    let n = speakers.length + 1;
+    while (speakers.includes(`Speaker ${n}`)) n += 1;
+    return `Speaker ${n}`;
+  }, [speakers]);
+  const speakerOptions = useMemo(
+    () => [...speakers.map((name) => ({ value: name, label: name })), { value: newSpeaker, label: `${newSpeaker} (new)` }],
+    [speakers, newSpeaker]
+  );
 
   const commit = (next: AudioSegment[], touched: (string | number)[], message: string | null, wordsChange = false) => {
     if (wordsChange && wordsChangedAt === null) setWordsChangedAt(past.length);
@@ -435,19 +445,17 @@ export const TranscriptSegmentEditor: React.FC<TranscriptSegmentEditorProps> = (
                         setTyping({ id: String(seg.id), text: sourceOf(seg) });
                       }}
                     >
-                      {speakers.length > 1 && (
-                        <span className="inline-block align-middle mr-2 w-[7.5rem]">
-                          <Select
-                            value={(seg.speaker || '').trim()}
-                            onChange={(v) => changeSpeaker(i, v)}
-                            ariaLabel={`Who speaks ${n}`}
-                            size="sm"
-                            className="w-full"
-                            placeholder="No speaker"
-                            options={speakers.map((name) => ({ value: name, label: name }))}
-                          />
-                        </span>
-                      )}
+                      <span className="inline-block align-middle mr-2 w-[7.5rem]">
+                        <Select
+                          value={(seg.speaker || '').trim()}
+                          onChange={(v) => changeSpeaker(i, v)}
+                          ariaLabel={`Who speaks ${n}`}
+                          size="sm"
+                          className="w-full"
+                          placeholder="No speaker"
+                          options={speakerOptions}
+                        />
+                      </span>
                       {words.length === 0 ? (
                         <span className="italic text-slate-600">No speech</span>
                       ) : (

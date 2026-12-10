@@ -37,7 +37,6 @@ import {
   
   AudioWaveform,
   ShieldCheck,
-  ArrowLeftRight,
   X,
   ChevronDown,
   Pencil,
@@ -710,8 +709,7 @@ interface ExpressDubWizardProps {
   promptPresetId?: string;
   onUpdateTranslationPrompt?: (prompt: string, presetId: string) => void;
   onRetranslateSegments?: (prompt: string, options?: { fast?: boolean; natural?: boolean }) => Promise<void>;
-  /** `listenCloser`: ask ElevenLabs to tell alike voices apart more readily (Find more speakers). */
-  onRetranscribeAudio?: (prompt: string, options?: { listenCloser?: boolean }) => Promise<void>;
+  onRetranscribeAudio?: (prompt: string) => Promise<void>;
   /** The transcript's explicit "Translate" choice; the only path that translates a waiting transcript. */
   onTranslateTranscript?: (options?: { fast?: boolean; natural?: boolean }) => Promise<void>;
   /** ElevenLabs' translation card for the script choice (Pro). */
@@ -3214,6 +3212,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
   // Source & voice's Speakers row, and its cast.
   const setupSpeakers = [...speakers].sort((a, b) => b.share - a.share);
+  // The one who speaks most carries the main voice in the Cast; anyone without a voice of their own speaks like them.
+  const leadSpeaker = setupSpeakers[0]?.name ?? null;
+  // An older project may have given the lead a voice of their own: then the others still borrow the main voice.
+  const leadOwnVoice = Boolean(multiSpeaker && leadSpeaker && activeJob?.cast?.[leadSpeaker]?.voiceId);
+  const borrowedFrom = leadSpeaker && !leadOwnVoice ? leadSpeaker : null;
   const voiceOfSpeaker = (name: string) => activeJob?.cast?.[name]?.voiceId || elVoiceId;
   const sharedVoices = [...new Set(setupSpeakers.map((s) => voiceOfSpeaker(s.name)))]
     .map((voiceId) => setupSpeakers.filter((s) => voiceOfSpeaker(s.name) === voiceId))
@@ -3296,9 +3299,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             <SelectedVoiceSummary voiceId={voiceId} availableVoices={availableVoices} compact />
           </span>
         ) : (
-          // No voice of their own: the main voice, dimmed, so it reads as borrowed.
+          // No voice of their own: the lead speaker's (the main voice), dimmed, so it reads as borrowed.
           <span className="min-w-0 flex-1 flex items-center gap-1.5 opacity-60">
-            <span className="shrink-0 text-[11px] text-slate-400">Main ·</span>
+            <span className="shrink-0 text-[11px] text-slate-400" title={borrowedFrom ? `Speaks like ${borrowedFrom}` : undefined}>
+              {borrowedFrom ? <SpeakerName name={borrowedFrom} /> : 'Main'} ·
+            </span>
             <SelectedVoiceSummary voiceId={elVoiceId} availableVoices={availableVoices} compact />
           </span>
         )}
@@ -3306,24 +3311,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       </button>
     );
   };
-  // Speakers missed or merged: transcribe again with ElevenLabs listening closer, so alike voices are told apart.
-  const canFindSpeakers = Boolean(activeJob && segments.length > 0 && onRetranscribeAudio);
-  const findSpeakersLabel = multiSpeaker ? 'Find more speakers' : 'Transcribe again to find speakers';
-  const findSpeakersTitle = `${
-    multiSpeaker ? `ElevenLabs found ${speakers.length} speakers.` : 'ElevenLabs heard one speaker.'
-  } Transcribe again, listening closer, so voices that sound alike are told apart. This replaces the lines and clears their translation. A line's speaker can also be changed by hand.`;
-  const findMoreSpeakers = () => {
-    if (!activeJob || !onRetranscribeAudio) return;
-    if (segments.some((seg) => getTargetText(seg).trim()) && !window.confirm(`${findSpeakersLabel}? The new transcript replaces the lines and their translation.`)) return;
-    onRetranscribeAudio(activeJob.customPrompt ?? customPrompt ?? '', { listenCloser: true }).catch(() => {});
-  };
-  // One small line under the setup row: how speakers are found, or that nothing is sent yet.
-  const setupNote = [
-    !multiSpeaker ? 'ElevenLabs finds the speakers when the file is transcribed. Then each speaker gets a voice button.' : '',
-    activeJob && !transcribed && !isTranscribing ? 'Nothing is sent to ElevenLabs until you press Transcribe audio.' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
 
   // Ctrl+F on Review opens Find, unless a window is open over the page.
   useEffect(() => {
@@ -3975,13 +3962,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   }
 
   /** The cast, one row per speaker: on Source & voice, and narrow (rows wrap) in Turbo's Voices panel in Video edit. */
+  // After the transcript, even with one speaker: the Cast is where every voice is picked.
   const renderCast = (narrow: boolean) =>
-    multiSpeaker && activeJob ? (
+    transcribed && activeJob && setupSpeakers.length > 0 ? (
             <section aria-label="Cast" className="bg-slate-900/90 border border-edge rounded-2xl overflow-hidden">
               <div className="px-4 py-2.5 flex flex-wrap items-center gap-2 border-b border-edge">
                 <span className="text-[13px] font-semibold text-slate-100">Cast</span>
                 <span className="text-[11.5px] text-slate-500">
-                  {setupSpeakers.length} speakers · anyone without their own voice uses the main voice
+                  {multiSpeaker
+                    ? `${setupSpeakers.length} speakers · anyone without their own voice speaks like ${borrowedFrom ?? 'the main voice'}`
+                    : // Transcribe always listens closer; a voice it still missed is given by hand.
+                      '1 speaker heard · someone else speaks too? Give their lines to Speaker 2 in the transcript’s Edit'}
                 </span>
                 <span className="ml-auto flex items-center gap-1.5">
                   {onApplySavedCast && listening > 0 ? (
@@ -4021,7 +4012,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
               <div role="list">
                 {setupSpeakers.map((s, i) => {
-                  const own = activeJob.cast?.[s.name]?.voiceId;
+                  // The lead's row is the main voice itself (unless an older project gave them their own).
+                  const isMain = s.name === leadSpeaker && !leadOwnVoice;
+                  const own = isMain ? undefined : activeJob.cast?.[s.name]?.voiceId;
                   const on = pickFor === s.name;
                   const profile = activeJob.speakerProfiles?.[s.name];
                   const ownSettings = Boolean(ownSettingsOf(profile));
@@ -4084,15 +4077,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           <span className="hidden md:block" />
                         )}
 
-                        {/* Their voice: own, or the main voice */}
+                        {/* Their voice: the main voice (the lead), their own, or borrowed from the lead */}
                         <div className="min-w-0 flex items-center gap-1.5">
-                          {voiceButton(s.name)}
+                          {voiceButton(isMain ? null : s.name)}
                           {own && onCastChange && (
                             <button
                               type="button"
                               onClick={() => onCastChange(s.name, null)}
-                              title="Voice this speaker with the main voice"
-                              aria-label={`Voice ${s.name} with the main voice`}
+                              title={borrowedFrom ? `Voice this speaker like ${borrowedFrom}` : 'Voice this speaker with the main voice'}
+                              aria-label={borrowedFrom ? `Voice ${s.name} like ${borrowedFrom}` : `Voice ${s.name} with the main voice`}
                               className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-default shrink-0"
                             >
                               <X className="w-3.5 h-3.5" />
@@ -4118,7 +4111,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           >
                             <Ear className="w-3.5 h-3.5" /> Original
                           </button>
-                          {tryControls(s.name)}
+                          {tryControls(isMain ? null : s.name)}
                           <button
                             type="button"
                             onClick={() => setSetupPickFor(on ? null : s.name)}
@@ -4149,9 +4142,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                               onChange={(patch) => onSpeakerProfileChange(s.name, patch)}
                               heard={heardOf(s.name)}
                               onListen={activeJob.audioBuffer ? () => listenToSpeakers([s.name]) : undefined}
-                              voiceIdeas={onCastChange ? voiceIdeasFor(s.name) : undefined}
-                              currentVoiceId={own}
-                              onPickVoice={onCastChange ? (id) => onCastChange(s.name, id) : undefined}
+                              voiceIdeas={isMain || onCastChange ? voiceIdeasFor(s.name) : undefined}
+                              currentVoiceId={isMain ? elVoiceId : own}
+                              onPickVoice={isMain ? onElVoiceIdChange : onCastChange ? (id) => onCastChange(s.name, id) : undefined}
                             />
                           </div>
                         </div>
@@ -4182,9 +4175,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   voicePop.anchor.focus();
                 }}
                 heading={
-                  voicePop.speaker ? (
+                  voicePop.speaker || borrowedFrom ? (
+                    // The main voice is the lead speaker's row in the Cast.
                     <>
-                      Voice for <SpeakerChip speaker={speakerByName.get(voicePop.speaker)} name={voicePop.speaker} />
+                      Voice for{' '}
+                      <SpeakerChip
+                        speaker={speakerByName.get((voicePop.speaker || borrowedFrom)!)}
+                        name={(voicePop.speaker || borrowedFrom)!}
+                      />
                     </>
                   ) : (
                     'Main voice'
@@ -4204,22 +4202,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             </AnchoredPopover>
   ) : null;
 
-  /** Turbo's Voices panel: the main voice, then the cast; before the dub, and in Video edit after it. */
+  /** Turbo's Voices panel: the cast (the lead's row is the main voice); before the dub, and in Video edit after it. */
   const turboVoicesPanel = (afterDub: boolean) => (
     <>
-      <div className="rounded-xl border border-edge p-3 flex flex-col gap-1.5 min-w-0">
-        <span className="text-xs text-slate-400">{multiSpeaker ? 'Main voice' : 'Voice'}</span>
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-          {voiceButton(null)}
-          {tryControls(null)}
-        </div>
-      </div>
       {renderCast(true)}
       {voicePopover}
       <p className="text-[11.5px] text-slate-500 leading-snug">
-        {afterDub
-          ? 'The dub made already keeps the voices it was made with. Dub & sync again, on the Dub panel, voices the lines with the ones here.'
-          : 'Dub & sync, on the Dub panel, voices each line with the voices here.'}
+        {!transcribed
+          ? 'Voices are picked after the transcript: each speaker found gets a row here. Transcribe on the Media panel.'
+          : afterDub
+            ? 'The dub made already keeps the voices it was made with. Dub & sync again, on the Dub panel, voices the lines with the ones here.'
+            : 'Dub & sync, on the Dub panel, voices each line with the voices here.'}
       </p>
     </>
   );
@@ -4299,9 +4292,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             </button>
           </div>
         )}
-        <section aria-label="Languages and speakers" className="rounded-xl border border-edge p-3 flex flex-col gap-3 min-w-0">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
-            <div className={field}>
+        <section aria-label="Spoken language and Transcribe" className="rounded-xl border border-edge p-3 flex flex-col gap-3 min-w-0">
+          {/* Only what Transcribe needs: the dub language is picked at Translate, on the Script panel. */}
+          <div className={field}>
               <label htmlFor="turbo-source-lang" className="text-xs text-slate-400" title="Auto detect works for most talks. Set the language when speakers mix languages.">
                 Spoken in
               </label>
@@ -4314,27 +4307,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 rememberAs="spoken-language"
                 options={[{ value: '', label: 'Auto detect' }, { value: 'English', label: 'English' }, ...languageOptions(languages)]}
               />
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const from = sourceLanguage;
-                onSourceLanguageChange?.(targetLanguage);
-                onTargetLanguageChange(from);
-              }}
-              disabled={!onSourceLanguageChange || !sourceLanguage || sourceLanguage === 'English'}
-              className="w-9 h-10 flex items-center justify-center rounded-xl border border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent transition-colors cursor-default"
-              title="Swap languages"
-              aria-label="Swap languages"
-            >
-              <ArrowLeftRight className="w-4 h-4" />
-            </button>
-            <div className={field}>
-              <label htmlFor="turbo-dub-lang" className="text-xs text-slate-400">
-                Dub into
-              </label>
-              <Select id="turbo-dub-lang" value={targetLanguage} onChange={onTargetLanguageChange} className="w-full" rememberAs="dub-language" options={languageOptions(languages)} />
-            </div>
           </div>
           {activeJob &&
             (isTranscribing ? (
@@ -4371,7 +4343,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   }
                   await onAutoTranscribe();
                 }}
-                title={transcribed ? undefined : 'Nothing is sent to ElevenLabs until you press this: set the language and speakers first.'}
+                title={transcribed ? undefined : 'Nothing is sent to ElevenLabs until you press this.'}
                 className={`h-10 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 cursor-default active:translate-y-px ${
                   transcribed ? 'border border-edge text-slate-200 hover:bg-white/5' : 'bg-indigo-600 hover:bg-indigo-500 text-white'
                 }`}
@@ -4389,18 +4361,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             <p className="text-[11.5px] text-amber-300" role="status">
               Transcription cancelled. {transcribed ? 'The transcript you had is kept.' : 'Press Transcribe to start again.'}
             </p>
-          )}
-          {setupNote && <p className="text-[11.5px] text-slate-500 leading-snug">{setupNote}</p>}
-          {canFindSpeakers && (
-            <button
-              type="button"
-              onClick={findMoreSpeakers}
-              disabled={isTranscribing}
-              title={findSpeakersTitle}
-              className="self-start h-8 px-3 rounded-lg border border-edge text-[12px] text-slate-200 hover:bg-white/5 disabled:opacity-40 flex items-center gap-1.5 cursor-default"
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> {findSpeakersLabel}
-            </button>
           )}
         </section>
       </>
@@ -4423,6 +4383,20 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** Over Turbo's Script panel: how to translate and Translate (or Translate again), Style, and Paste script. */
   const turboScriptToolbar = (
     <>
+      {/* The dub language lives with Translate: Transcribe doesn't need it. */}
+      <span className="w-[8.5rem] shrink-0" title="Dub into">
+        <Select
+          id="turbo-dub-lang"
+          value={targetLanguage}
+          onChange={onTargetLanguageChange}
+          disabled={Boolean(isTranslatingLanguage)}
+          ariaLabel="Dub into"
+          size="sm"
+          className="w-full"
+          rememberAs="dub-language"
+          options={languageOptions(languages)}
+        />
+      </span>
       <TranslationModeSelect id="turbo-translation-mode" value={turboTranslateMode} onChange={setTurboTranslateMode} disabled={Boolean(isTranslatingLanguage)} className="w-[7.5rem]" />
       {isTranslatingLanguage ? (
         <>
@@ -4636,31 +4610,46 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     )}
                   </>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      // Transcribing again replaces the cues, and with them any script on them.
-                      if (
-                        transcribed &&
-                        !awaitingScript &&
-                        !window.confirm(
-                          scriptIsCustom
-                            ? 'Transcribe again? The new transcript replaces the current cues and your aligned script. You can paste the script again afterwards.'
-                            : 'Transcribe again? The new transcript replaces the current cues and their translation.'
-                        )
-                      ) {
-                        return;
-                      }
-                      // Once transcribed, the app opens Review itself.
-                      await onAutoTranscribe();
-                    }}
-                    title={transcribed ? undefined : 'Nothing is sent to ElevenLabs until you press this: set the language and speakers first.'}
-                    className="h-10 px-5 flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors cursor-default active:translate-y-px"
-                  >
-                    <Mic className="w-4 h-4" />
-                    <span>{transcribed ? 'Transcribe again' : 'Transcribe audio'}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
+                  <>
+                    {/* The language ElevenLabs listens for: the one thing Transcribe needs. The dub language is picked at Translate. */}
+                    <span className="w-36 shrink-0" title="Spoken in. Auto detect works for most talks. Set the language when speakers mix languages.">
+                      <Select
+                        id="express-wizard-source-lang-select"
+                        value={sourceLanguage}
+                        onChange={(v) => onSourceLanguageChange?.(v)}
+                        disabled={!onSourceLanguageChange}
+                        ariaLabel="Spoken in"
+                        className="w-full"
+                        rememberAs="spoken-language"
+                        options={[{ value: '', label: 'Auto detect' }, { value: 'English', label: 'English' }, ...languageOptions(languages)]}
+                      />
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        // Transcribing again replaces the cues, and with them any script on them.
+                        if (
+                          transcribed &&
+                          !awaitingScript &&
+                          !window.confirm(
+                            scriptIsCustom
+                              ? 'Transcribe again? The new transcript replaces the current cues and your aligned script. You can paste the script again afterwards.'
+                              : 'Transcribe again? The new transcript replaces the current cues and their translation.'
+                          )
+                        ) {
+                          return;
+                        }
+                        // Once transcribed, the app opens Review itself.
+                        await onAutoTranscribe();
+                      }}
+                      title={transcribed ? undefined : 'Nothing is sent to ElevenLabs until you press this.'}
+                      className="h-10 px-5 flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors cursor-default active:translate-y-px"
+                    >
+                      <Mic className="w-4 h-4" />
+                      <span>{transcribed ? 'Transcribe again' : 'Transcribe audio'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </>
                 )
               ) : undefined
             }
@@ -4671,89 +4660,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               Transcription cancelled. {transcribed ? 'The transcript you had is kept.' : 'Press Transcribe audio to start again.'}
             </p>
           )}
-
-          {/* Dub setup (Mock A): languages, speakers and the voice in one row. The voice list opens from its button. */}
-          <section aria-label="Dub setup" className="bg-slate-900/90 border border-edge rounded-2xl px-4 py-3.5 flex flex-col gap-2.5">
-            <div className="flex flex-wrap items-end gap-x-3.5 gap-y-3">
-              <div className="grid grid-cols-[10rem_auto_10rem] items-end gap-2">
-                <div className="flex flex-col gap-1.5 min-w-0">
-                  <label
-                    htmlFor="express-wizard-source-lang-select"
-                    className="text-xs text-slate-400"
-                    title="Auto detect works for most talks. Set the language when speakers mix languages."
-                  >
-                    Spoken in
-                  </label>
-                  <Select
-                    id="express-wizard-source-lang-select"
-                    value={sourceLanguage}
-                    onChange={(v) => onSourceLanguageChange?.(v)}
-                    disabled={!onSourceLanguageChange}
-                    className="w-full"
-                    rememberAs="spoken-language"
-                    options={[{ value: '', label: 'Auto detect' }, { value: 'English', label: 'English' }, ...languageOptions(languages)]}
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const from = sourceLanguage;
-                    onSourceLanguageChange?.(targetLanguage);
-                    onTargetLanguageChange(from);
-                  }}
-                  disabled={!onSourceLanguageChange || !sourceLanguage || sourceLanguage === 'English'}
-                  className="w-9 h-10 flex items-center justify-center rounded-xl border border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors cursor-default"
-                  title="Swap languages"
-                  aria-label="Swap languages"
-                >
-                  <ArrowLeftRight className="w-4 h-4" />
-                </button>
-
-                <div className="flex flex-col gap-1.5 min-w-0">
-                  <label htmlFor="express-wizard-lang-select" className="text-xs text-slate-400">
-                    Dub into
-                  </label>
-                  <Select
-                    id="express-wizard-lang-select"
-                    value={targetLanguage}
-                    onChange={onTargetLanguageChange}
-                    className="w-full"
-                    rememberAs="dub-language"
-                    options={languageOptions(languages)}
-                  />
-                </div>
-              </div>
-
-
-              {/* The main voice: its button opens the voice list under it. */}
-              <div className="flex flex-col gap-1.5 min-w-0 md:ml-auto">
-                <span className="text-xs text-slate-400">Main voice</span>
-                <div className="flex items-center gap-1.5 min-w-0">
-                  {voiceButton(null)}
-                  {tryControls(null)}
-                </div>
-              </div>
-            </div>
-
-            {(setupNote || canFindSpeakers) && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                {setupNote && <p className="text-[11.5px] text-slate-500 leading-snug">{setupNote}</p>}
-                {canFindSpeakers && (
-                  <button
-                    type="button"
-                    onClick={findMoreSpeakers}
-                    disabled={isTranscribing}
-                    title={findSpeakersTitle}
-                    className={railButton}
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isTranscribing ? 'animate-spin' : ''}`} />
-                    {isTranscribing ? 'Transcribing…' : findSpeakersLabel}
-                  </button>
-                )}
-              </div>
-            )}
-          </section>
 
           {/* The cast: one row per speaker (who, man or woman, their voice, hear it). Settings opens the speaker's details under the row. */}
           {renderCast(false)}

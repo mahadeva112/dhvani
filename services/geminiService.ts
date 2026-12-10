@@ -121,16 +121,15 @@ export const transcribeOnly = async (
   sourceLanguage?: string,
   /**
    * `diarize` labels who says each cue; `numSpeakers`, when known, helps tell
-   * alike voices apart; `listenCloser` asks ElevenLabs to split alike voices
-   * more readily when it counts the speakers itself. Aborting `signal`
-   * cancels the transcription, on the server too.
+   * alike voices apart. Without a count ElevenLabs always listens closer, so
+   * alike voices are split more readily (the server folds back a voice heard
+   * only for a moment). Aborting `signal` cancels the transcription, on the server too.
    */
   {
     diarize = false,
     numSpeakers,
-    listenCloser = false,
     signal,
-  }: { diarize?: boolean; numSpeakers?: number; listenCloser?: boolean; signal?: AbortSignal } = {}
+  }: { diarize?: boolean; numSpeakers?: number; signal?: AbortSignal } = {}
 ): Promise<{
   segments: AudioSegment[];
   detectedLanguage: string;
@@ -141,7 +140,7 @@ export const transcribeOnly = async (
     translate: false,
     diarize,
     numSpeakers,
-    ...(listenCloser && diarize && !numSpeakers && { diarizationThreshold: CLOSER_DIARIZATION_THRESHOLD }),
+    ...(diarize && !numSpeakers && { diarizationThreshold: CLOSER_DIARIZATION_THRESHOLD }),
     signal,
     onProgress: (progress) => onStatusUpdate?.(progress.message),
   });
