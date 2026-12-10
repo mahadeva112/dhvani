@@ -453,7 +453,7 @@ const SECTION_KEYS: Record<SyncJoinSection, (keyof SyncJoinSettings)[]> = {
   long: ['bestTakes', 'speedFit', 'maxVoiceSpeed', 'maxRevoice'],
   chunks: ['chunkSync', 'gateOpenDb', 'gateHysteresisDb', 'minSliceLength', 'minSilenceLength', 'leadPad', 'trailPad', 'chunkGapShare', 'wordGap', 'commaGap', 'stopGap', 'maxChunkGap', 'punctuationPriority', 'joinSpokenChunks'],
   gaps: ['preserveLongPauses', 'protectedPause', 'minGap', 'speakerGap', 'gapShare', 'breathClear', 'removeBreaths', 'breathReduction'],
-  pauses: ['pauseTags', 'matchSourcePauses', 'unmatchedPause', 'cutAtSourcePauses', 'sourceCutMinPause', 'sourceCutMaxInsert', 'shortenPauses', 'minInnerPause', 'maxPauseTake', 'tightenSilences', 'tightMinPause', 'tightMargin', 'checkCutWords', 'spliceCrossfade'],
+  pauses: ['matchSourcePauses', 'unmatchedPause', 'cutAtSourcePauses', 'sourceCutMinPause', 'sourceCutMaxInsert', 'shortenPauses', 'minInnerPause', 'maxPauseTake', 'tightenSilences', 'tightMinPause', 'tightMargin', 'checkCutWords', 'spliceCrossfade'],
   edges: ['tailFloorDb', 'tailHold', 'edgeFade'],
   fit: ['maxLateStart', 'anchorWeight', 'endByVideo', 'endSlack'],
   grouping: ['unitGap', 'maxUnit'],

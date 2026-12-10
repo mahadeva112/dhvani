@@ -27,7 +27,7 @@ import { placeClips, measureSync } from './syncPlace.js';
 import { prepareClip, removeBreaths, shortenPauses, tightenSilences, composeCuts, applyCuts, renderTimeline, startAfterCut, TIGHT_BLEND_SECONDS } from './syncRender.js';
 import { matchingGains } from './loudness.js';
 import { TTS_CONTEXT_CHARS, withSentenceEnd } from './ttsText.js';
-import { pauseSeconds, stripPauses } from './linePauses.js';
+import { stripPauses } from './linePauses.js';
 import { mixSpeakers, speakerGains } from './speakerMix.js';
 import { tooDeepCut } from './syncRewrite.js';
 import { validateAlignedWords, measureWordTiming } from './syncWordTiming.js';
@@ -179,7 +179,7 @@ export const SYNC_STEPS = ['units', 'voicing', 'fitting', 'placing', 'rendering'
 const CLIP_CACHE_LIMIT = 2000;
 const clipCache = new Map();
 
-export const cacheKey = (voice, text) =>
+const cacheKey = (voice, text) =>
   createHash('sha256')
     .update(
       JSON.stringify([
@@ -193,8 +193,6 @@ export const cacheKey = (voice, text) =>
         text,
         // A line read faster to fit (speedScale) is a take of its own; one read as voiced keeps its old key.
         ...(Number.isFinite(voice.speedScale) && voice.speedScale !== 1 ? [voice.speedScale] : []),
-        // Pause marks read as v4's pause tags sound different; read as an ellipsis (as before the tags) the key is as it was.
-        ...(voice.pauseTags === true && pauseSeconds(text) > 0 ? ['pauseTags'] : []),
       ])
     )
     .digest('hex');
