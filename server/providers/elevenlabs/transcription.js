@@ -122,10 +122,11 @@ export const transcribeFile = async (
     const data = await response.json();
 
     // A speaker heard for only a moment is one voice given two ids: fold it back,
-    // unless the user asked to listen closer (Find more speakers) or gave a count.
+    // unless a speaker count was given. Listening closer splits alike voices more
+    // readily, and this folding keeps it from splitting one voice for a moment.
     const listenCloser = isDiarizationThreshold(diarizationThreshold) && !numSpeakers;
     const heardWords = Array.isArray(data.words) ? data.words : [];
-    const stray = diarize && !listenCloser && !numSpeakers ? foldStraySpeakers(heardWords) : { words: heardWords, folded: [] };
+    const stray = diarize && !numSpeakers ? foldStraySpeakers(heardWords) : { words: heardWords, folded: [] };
     const scribeWords = stray.words;
     if (scribeWords.length === 0 && !String(data.text || '').trim()) {
       throw new ApiError(
