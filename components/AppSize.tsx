@@ -77,15 +77,16 @@ export const AppSizeWindow: React.FC = () => {
       icon={ALargeSmall}
       tone="slate"
       widthClassName="max-w-[30rem]"
+      bodyClassName="px-5 py-4"
       footer={
         <button type="button" onClick={close} className={toolPrimaryButton}>
           Done
         </button>
       }
     >
-      <div className="grid gap-2 mb-5">
+      <div className="grid gap-2 pb-4 mb-4 border-b border-edge">
         <div className="text-[12px] font-semibold text-slate-300">Spacing</div>
-        <div role="radiogroup" aria-label="Spacing" className="grid grid-cols-3 rounded-xl border border-slate-700 overflow-hidden">
+        <div role="radiogroup" aria-label="Spacing" className="grid grid-cols-3 gap-1 p-1 rounded-xl border border-slate-700/70 bg-slate-950/50">
           {APP_SPACINGS.map((s) => {
             const on = spacing === s.id;
             return (
@@ -96,8 +97,8 @@ export const AppSizeWindow: React.FC = () => {
                 aria-checked={on}
                 title={s.hint}
                 onClick={() => setAppSpacing(s.id)}
-                className={`h-10 border-r border-slate-700 last:border-r-0 text-[13px] transition-colors cursor-default ${
-                  on ? 'bg-indigo-500/20 text-indigo-100' : 'text-slate-300 hover:bg-slate-800 hover:text-slate-100'
+                className={`h-8 rounded-lg text-[13px] transition-colors cursor-default ${
+                  on ? 'bg-indigo-500/25 text-indigo-50 font-medium ring-1 ring-inset ring-indigo-400/40' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
                 }`}
               >
                 {s.label}
@@ -112,7 +113,7 @@ export const AppSizeWindow: React.FC = () => {
       <div className="text-[12px] font-semibold text-slate-300 mb-2">Zoom</div>
       {view ? (
         <div className="grid gap-3">
-          <div role="radiogroup" aria-label="App size" className="grid grid-cols-6 rounded-xl border border-slate-700 overflow-hidden">
+          <div role="radiogroup" aria-label="App size" className="grid grid-cols-6 gap-1 p-1 rounded-xl border border-slate-700/70 bg-slate-950/50">
             {SIZES.map((size) => {
               const on = factor !== null && Math.abs(factor - size) < 0.005;
               return (
@@ -122,8 +123,8 @@ export const AppSizeWindow: React.FC = () => {
                   role="radio"
                   aria-checked={on}
                   onClick={() => view.setZoom(size).catch(() => {})}
-                  className={`h-10 border-r border-slate-700 last:border-r-0 font-mono text-[13px] tabular-nums transition-colors cursor-default ${
-                    on ? 'bg-indigo-500/20 text-indigo-100' : 'text-slate-300 hover:bg-slate-800 hover:text-slate-100'
+                  className={`h-8 rounded-lg font-mono text-[13px] tabular-nums transition-colors cursor-default ${
+                    on ? 'bg-indigo-500/25 text-indigo-50 font-medium ring-1 ring-inset ring-indigo-400/40' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
                   }`}
                 >
                   {percent(size)}
