@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.104',
+    changes: [
+      'One Transcribe button for one or many speakers: it listens closer every time. If a second voice is still missed, give their lines to Speaker 2 in the transcript’s Edit.',
+      'The first page holds just the file, the spoken language and Transcribe. Voices are picked in the Cast after the transcript, and the dub language at Translate.',
+    ],
+  },
+  {
     version: '1.5.103',
     changes: [
       'In Video edit, a text behind the person stays behind them while playing: the cut-out no longer slips a frame or more behind the picture later in the video, in the preview and in the MP4.',
