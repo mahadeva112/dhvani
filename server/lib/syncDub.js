@@ -24,7 +24,7 @@ import { cancelledError } from './http.js';
 import { buildSyncUnits, unitGapAfter } from './syncUnits.js';
 import { resolveJoinSettings, dbToAmplitude } from './syncSettings.js';
 import { placeClips, measureSync } from './syncPlace.js';
-import { prepareClip, removeBreaths, shortenPauses, tightenSilences, composeCuts, applyCuts, renderTimeline, startAfterCut, TIGHT_BLEND_SECONDS } from './syncRender.js';
+import { prepareClip, removeBreaths, dropEndBurst, shortenPauses, tightenSilences, composeCuts, applyCuts, renderTimeline, startAfterCut, TIGHT_BLEND_SECONDS } from './syncRender.js';
 import { matchingGains } from './loudness.js';
 import { TTS_CONTEXT_CHARS, withSentenceEnd } from './ttsText.js';
 import { stripPauses } from './linePauses.js';
@@ -443,6 +443,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   const clips = new Array(units.length);
   const voicedLength = new Array(units.length);
   const breathsRemoved = units.map(() => 0);
+  const endBurstDropped = units.map(() => 0);
   const fit = async (i) => {
     if (picked[i]) {
       const { samples, lead, speech, cutOff } = picked[i];
@@ -450,8 +451,12 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       clips[i] = { samples, lead, speech, start: 0, end: samples.length, cutOff: Boolean(cutOff) };
       return;
     }
-    const decoded = taken[i] || (await deps.decode(buffers[i]));
-    voicedLength[i] = decoded.length;
+    const voicedTake = taken[i] || (await deps.decode(buffers[i]));
+    voicedLength[i] = voicedTake.length;
+    // A sound the voice began just as the take ended would play as a cut: the take ends in the silence before it.
+    const ended = join.dropEndBursts ? dropEndBurst(voicedTake, sampleRate) : { samples: voicedTake, dropped: 0 };
+    endBurstDropped[i] = ended.dropped;
+    const decoded = ended.samples;
     const { samples: kept, removed } = join.removeBreaths ? removeBreaths(decoded, sampleRate, { reduction: join.breathReduction }) : { samples: decoded, removed: 0 };
     breathsRemoved[i] = removed;
     const samples = !taken[i] && stretchOf[i] !== 1 ? await deps.stretch(kept, stretchOf[i]) : kept;
@@ -532,7 +537,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   };
   const takesCompared = units.map((_, i) => (askedRetake.includes(i) ? 1 : 0));
   if (askedRetake.length > 0) {
-    const best = new Map(askedRetake.map((i) => [i, { buffer: buffers[i], clip: clips[i], length: voicedLength[i], breaths: breathsRemoved[i] }]));
+    const best = new Map(askedRetake.map((i) => [i, { buffer: buffers[i], clip: clips[i], length: voicedLength[i], breaths: breathsRemoved[i], endBurst: endBurstDropped[i] }]));
     for (let take = 1; take < MAX_RETAKE_TAKES; take++) {
       const more = askedRetake.filter((i) => take < takesAsked(i));
       if (more.length === 0) break;
@@ -540,7 +545,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       for (const i of more) {
         takesCompared[i]++;
         if (takeScore(clips[i], units[i]) < takeScore(best.get(i).clip, units[i])) {
-          best.set(i, { buffer: buffers[i], clip: clips[i], length: voicedLength[i], breaths: breathsRemoved[i] });
+          best.set(i, { buffer: buffers[i], clip: clips[i], length: voicedLength[i], breaths: breathsRemoved[i], endBurst: endBurstDropped[i] });
         }
       }
     }
@@ -549,6 +554,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       clips[i] = kept.clip;
       voicedLength[i] = kept.length;
       breathsRemoved[i] = kept.breaths;
+      endBurstDropped[i] = kept.endBurst;
     }
   }
 
@@ -916,12 +922,13 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
           } else speedUnfollowed.add(i);
         }
         if (tries.length === 0) return;
-        const before = { buffer: buffers[i], clip: clips[i], length: voicedLength[i], breaths: breathsRemoved[i], words: chunkWords.get(i) };
+        const before = { buffer: buffers[i], clip: clips[i], length: voicedLength[i], breaths: breathsRemoved[i], endBurst: endBurstDropped[i], words: chunkWords.get(i) };
         const restore = () => {
           buffers[i] = before.buffer;
           clips[i] = before.clip;
           voicedLength[i] = before.length;
           breathsRemoved[i] = before.breaths;
+          endBurstDropped[i] = before.endBurst;
           if (before.words) chunkWords.set(i, before.words);
         };
         let best = null;
@@ -958,7 +965,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
             const after = chunkLineOverflow(chunkLineOf(i)).over;
             if (after > over - SPEED_FIT_MIN_OVER) throw new Error('It came out no shorter.');
             if (!best || after < best.after) {
-              best = { ...attempt, after, buffer, clip: clips[i], length: voicedLength[i], breaths: breathsRemoved[i], words };
+              best = { ...attempt, after, buffer, clip: clips[i], length: voicedLength[i], breaths: breathsRemoved[i], endBurst: endBurstDropped[i], words };
             }
           } catch (error) {
             checkCancelled();
@@ -982,6 +989,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
           clips[i] = best.clip;
           voicedLength[i] = best.length;
           breathsRemoved[i] = best.breaths;
+          endBurstDropped[i] = best.endBurst;
           if (best.words) chunkWords.set(i, best.words);
           hashes[i] = clipHash(clips[i].samples);
           // A new take: the pauses cut from the old one say nothing of it.
@@ -1677,6 +1685,8 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       picked: Boolean(picked[i]),
       cutOff: Boolean(clips[i]?.cutOff),
       breathsRemoved: breathsRemoved[i],
+      // Seconds of a cut-off sound taken off the end of its take (dropEndBurst), 0 when none.
+      endBurstDropped: endBurstDropped[i],
       // Why the line could not meet its timing limits (Strict, a protected pause or a lock), or null.
       timingConflict: timingConflicts.get(i) || null,
       // Its words as the voice read them, seconds into its take before any placing: the app learns the voice's pace from them.
@@ -1745,6 +1755,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
         picked: picked.filter(Boolean).length,
         cutOff: clips.filter((clip) => clip?.cutOff).length,
         breathsRemoved: breathsRemoved.reduce((sum, n) => sum + n, 0),
+        endBurstsDropped: endBurstDropped.filter((s) => s > 0).length,
         timingConflicts: timingConflicts.size,
         ...(verifyWords && { wordTimingMeasured: verifiedTiming.size, wordTimingUnavailable: units.length - verifiedTiming.size,
           boundaryMismatches: unitReports.filter((unit) => unit.wordTiming?.boundaryMismatch).length,

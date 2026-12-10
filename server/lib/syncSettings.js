@@ -79,6 +79,8 @@ export const DEFAULT_JOIN_SETTINGS = Object.freeze({
   /** Silence the breaths the voice makes before, between and after its words. Changes the audio. */
   removeBreaths: true,
   breathReduction: 1,
+  /** End a take inside its last silence when the voice starts a short sound there and stops the file mid-way (dropEndBurst). */
+  dropEndBursts: true,
   /** Take silence out of the pauses inside a line that runs long. */
   shortenPauses: true,
   /** A pause inside a line is never shortened below this. */
@@ -206,7 +208,7 @@ export const resolveJoinSettings = (requested) => {
     const value = Number(requested[key]);
     if (requested[key] !== undefined && requested[key] !== null && Number.isFinite(value)) settings[key] = clamp(value, range);
   }
-  for (const key of ['chunkSync', 'punctuationPriority', 'joinSpokenChunks', 'endByVideo', 'breathClear', 'removeBreaths', 'shortenPauses', 'matchSourcePauses', 'cutAtSourcePauses', 'tightenSilences', 'checkCutWords', 'preserveLongPauses']) {
+  for (const key of ['chunkSync', 'punctuationPriority', 'joinSpokenChunks', 'endByVideo', 'breathClear', 'removeBreaths', 'dropEndBursts','shortenPauses', 'matchSourcePauses', 'cutAtSourcePauses', 'tightenSilences', 'checkCutWords', 'preserveLongPauses']) {
     if (typeof requested[key] === 'boolean') settings[key] = requested[key];
   }
   // Off, ask or auto; a speedFit from before it had modes reads as it did: on is auto.
