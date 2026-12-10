@@ -5,6 +5,10 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.114',
+    changes: ['Edit timing: the Script row and the Whole dub strip are gone, since the lines show right above. A plain scroll bar sits under the lanes instead, as in DaVinci: drag it to move along, drag an end to zoom.'],
+  },
+  {
     version: '1.5.113',
     changes: [
       'Windows updates no longer close DHVANI for a minute. The next version downloads and installs beside this one while you keep working; "Restart for…" in the header then opens it in a few seconds, or it simply opens the next time you start DHVANI.',
