@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.101',
+    changes: [
+      'Speakers are found every time a file is transcribed, so a second voice shows in the transcript without choosing anything first. The Speakers setting (1 | Automatic) is gone.',
+      'A voice heard for only a moment is kept with the speaker around it, so one person stays one speaker. Every line can still have its speaker changed by hand.',
+    ],
+  },
+  {
     version: '1.5.100',
     changes: [
       'Eleven v4 reads pause marks as before 1.5.80 again, and the "v4 pause tags" switch is gone from Dub settings. Lines voiced the old way are reused, so Sync is quicker.',
