@@ -5,6 +5,10 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.112',
+    changes: ['Export MP4: choose where it is saved. Browse… opens the Save dialog to pick the folder and name, and the folder is remembered for next time.'],
+  },
+  {
     version: '1.5.111',
     changes: [
       'Subtitles you edited now stay on the voice whatever changes the dub: moving or cutting lines, a new take, or Sync again. In Video edit they move with a line while you drag it.',
