@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.108',
+    changes: [
+      'Turbo: Deliver opens a panel with every file you can make: the MP4, the dub as WAV or MP3, the dub with your tracks, each speaker, each line, music and effects, subtitles, the script and the DaVinci timeline.',
+      'Turbo: before the dub, press Ctrl+F (or the Full screen button) to see the picture full screen. Press Ctrl+F again or Esc to exit.',
+    ],
+  },
+  {
     version: '1.5.107',
     changes: [
       'A dub of a sound-only project (no video) can be edited in Turbo now: when the dub is made, Edit opens by itself with the timing editor.',
