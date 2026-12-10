@@ -258,29 +258,46 @@ export const guessMissingMarks = (seg: AudioSegment): { pausedTarget: string; gu
   return { pausedTarget, guessed };
 };
 
-/** Prepare the cue metadata Sync uses to cut both marked pauses and gaps between cues. */
+/**
+ * The cue as it was before Sync cut it at every pause (1.5.96 to 1.5.108): no
+ * cutEveryPause, and no marks Sync placed there by estimate. The marks the
+ * translation or Mark pauses gave stay.
+ */
+export const withoutForcedCuts = (seg: AudioSegment): AudioSegment => {
+  if (!seg.cutEveryPause && !seg.pauseGuess) return seg;
+  const { cutEveryPause: _cut, pauseGuess: guess, ...rest } = seg;
+  const paused = String(seg.pausedTarget || '').trim();
+  if (!guess || paused !== guess.paused) return rest;
+  const drop = new Set(guess.marks);
+  let n = -1;
+  const kept = paused.replace(/\s*\[pause\s+\d+(?:\.\d+)?\s*s\]/gi, (mark) => (drop.has(++n) ? '' : mark)).trim();
+  return { ...rest, pausedTarget: /\[pause\s+\d/i.test(kept) ? kept : undefined };
+};
+
+/**
+ * Prepare the cues for Sync's cuts at the original's pauses: the marks the
+ * model gives. Sync cuts there only where the voice pauses, or after a comma
+ * or full stop where the sound dips (sound first); elsewhere the line runs on.
+ */
 export const prepareSyncPauseCuts = async (
   segments: AudioSegment[],
   language: string,
   { signal, lockedCueIds }: { signal?: AbortSignal; lockedCueIds: ReadonlySet<string> }
 ): Promise<AudioSegment[]> => {
   const eligible = (seg: AudioSegment) => !lockedCueIds.has(String(seg.id)) && Boolean(dubText(seg));
-  const { marked } = await requestPauseMarks(segments.filter(eligible), language, { signal }).catch((err) => {
+  // A locked take keeps the text it was voiced from; only its forced cuts go.
+  const cleared = segments.map((seg) => {
+    if (eligible(seg)) return withoutForcedCuts(seg);
+    if (!seg.cutEveryPause) return seg;
+    const { cutEveryPause: _cut, ...rest } = seg;
+    return rest;
+  });
+  const { marked } = await requestPauseMarks(cleared.filter(eligible), language, { signal }).catch((err) => {
     if (signal?.aborted) throw err;
-    // Sync can still place the cuts from the timed words if the marking service is unavailable.
-    console.warn('Pause marking failed. Sync will estimate the missing cuts.', err);
+    // Sync still cuts between cues where the speaker paused if the marking service is unavailable.
+    console.warn('Pause marking failed. Sync cuts only between cues.', err);
     return { marked: [] };
   });
   signal?.throwIfAborted();
-  const base = withPauseMarks(segments, marked) ?? segments;
-  return base.map((seg) => {
-    if (!eligible(seg)) return seg;
-    const guess = guessMissingMarks(seg);
-    if (!guess && seg.cutEveryPause) return seg;
-    return {
-      ...seg,
-      ...(guess && { pausedTarget: guess.pausedTarget, pauseGuess: { paused: guess.pausedTarget, marks: guess.guessed } }),
-      cutEveryPause: true,
-    };
-  });
+  return withPauseMarks(cleared, marked) ?? cleared;
 };

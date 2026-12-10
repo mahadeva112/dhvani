@@ -193,31 +193,22 @@ test('with Cut at pauses on, a line the voice reads straight on is cut at the ma
   assert.equal(off.bank.lines[0].chunks.length, 1);
 });
 
-test('Sync prepares and cuts an unmarked cue without changing its script or cue timing', async (t) => {
+test('Sync asks for marks but no longer forces a cut at every pause of an unmarked cue', async (t) => {
   const { pausedTarget: _mark, ...timed } = PAUSED('aaaaaaa bbbbbbb ccccccc');
   const original = { ...timed, textSource: 'A B C' };
-  const locked = { ...original, id: 2 };
+  const locked = { ...original, id: 2, cutEveryPause: true };
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ marked: [] }));
   const options = { lockedCueIds: new Set(['2']) };
   const prepared = await prepareSyncPauseCuts([original, locked], 'English', options);
   assert.equal(fetch.mock.callCount(), 1);
   const body = JSON.parse(fetch.mock.calls[0].arguments[1].body);
   assert.deepEqual(body.cues.map(({ id }) => id), ['1']);
-  assert.strictEqual(prepared[1], locked);
-  const { cutEveryPause, pausedTarget, pauseGuess, ...cue } = prepared[0];
-  assert.deepEqual(cue, original);
-  assert.equal(cutEveryPause, true);
-  assert.equal(stripPauses(pausedTarget), original.textTarget);
-  assert.deepEqual(pauseGuess.marks, [0]);
+  // No guessed marks, no forced cut; a locked cue only loses its forced cut.
+  assert.strictEqual(prepared[0], original);
+  assert.deepEqual(prepared[1], { ...original, id: 2 });
   const preparedAgain = await prepareSyncPauseCuts(prepared, 'English', options);
-  assert.equal(fetch.mock.callCount(), 1, 'keeps the marks already made');
+  assert.equal(fetch.mock.callCount(), 1, 'does not ask again for the same line');
   assert.strictEqual(preparedAgain[0], prepared[0]);
-
-  const { bank, report } = await sync([prepared[0]], { sourceCutMaxInsert: 1 });
-  assert.equal(bank.lines[0].chunks.length, 2);
-  assert.deepEqual(report.units[0].cueIds, [original.id]);
-  assert.equal(report.units[0].text, original.textTarget);
-  assert.deepEqual(report.units[0].sourceCuts, { made: [{ letters: 7, how: 'sure' }], skipped: [] });
 });
 
 test('pause cuts survive a released lock and keep the voicing hash of a valid lock', async () => {

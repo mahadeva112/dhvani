@@ -238,7 +238,7 @@ import {
   SyncUnitReport,
 } from './services/syncService';
 import { refittedOptions } from './services/syncAutoFit';
-import { guessMissingMarks, markPausesAhead, pausesLeftToMark, prepareSyncPauseCuts } from './services/pauseMarks';
+import { markPausesAhead, pausesLeftToMark, prepareSyncPauseCuts } from './services/pauseMarks';
 import {
   DEFAULT_DUB_AUDIO_QUALITY,
   dubAudioQualityLabel,
@@ -3858,13 +3858,6 @@ export default function App() {
         ? await prepareSyncPauseCuts(activeJob.segments, language, { signal: controller.signal, lockedCueIds })
         : activeJob.segments;
       const syncSegments = fresh ? prepared.map(({ dubPlace: _place, ...seg }) => seg) : prepared;
-      // A lock is only valid if the new take still matches it. Prepare cut positions
-      // for released lines without changing the text used to voice a locked take.
-      const segmentsForRender = cutSourcePauses && lockedCueIds.size > 0
-        ? syncSegments.map((cue) => lockedCueIds.has(String(cue.id))
-          ? { ...cue, cutEveryPause: true, sourcePauseText: guessMissingMarks(cue)?.pausedTarget }
-          : cue)
-        : syncSegments;
       // Tags need every voice on a model that performs them; otherwise the dub is voiced as Neutral (or Off).
       const tags = expressionTakesTags(voice, several ? activeJob.cast : undefined);
       const expression: VoiceExpression = tags || voice.expression === 'off' ? voice.expression : 'neutral';
@@ -3928,7 +3921,7 @@ export default function App() {
         }
         return syncDub(
           {
-            segments: segmentsForRender,
+            segments: syncSegments,
             sourceDuration,
             voiceId: voice.voiceId,
             modelId: voice.modelId,
