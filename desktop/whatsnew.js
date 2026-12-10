@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.106',
+    changes: [
+      'Projects is on the first page now: under the drop area you see how many are saved and the one you worked on last, with Open last and All projects. The drop area is a little bigger too.',
+    ],
+  },
+  {
     version: '1.5.105',
     changes: [
       'Turbo takes one slim top bar, so the picture gets more room. Each side panel hides from its own head.',

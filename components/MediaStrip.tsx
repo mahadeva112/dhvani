@@ -19,6 +19,8 @@ interface MediaStripProps {
   reading?: { sent: number; total: number; startedAt: number } | null;
   /** Before a file is loaded: a big drop area that fills the room it is given, the page's main thing. */
   hero?: boolean;
+  /** The hero bigger, for a page that has only it (Pro's first page). */
+  heroLarge?: boolean;
   className?: string;
 }
 
@@ -137,6 +139,7 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
   extra,
   reading,
   hero = false,
+  heroLarge = false,
   className = '',
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -236,16 +239,18 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
         {...dropHandlers}
         aria-label="Add media"
         onClick={() => inputRef.current?.click()}
-        className={`relative flex flex-col items-center justify-center gap-2.5 px-6 py-9 rounded-2xl border-[1.5px] border-dashed text-center cursor-default transition-colors ${
+        className={`relative flex flex-col items-center justify-center ${heroLarge ? 'gap-3 px-8 py-12' : 'gap-2.5 px-6 py-9'} rounded-2xl border-[1.5px] border-dashed text-center cursor-default transition-colors ${
           isDragOver
             ? 'border-indigo-400 bg-indigo-950/30'
             : 'border-slate-700 hover:border-indigo-500/70 bg-[radial-gradient(ellipse_at_top,rgba(99,102,241,0.07),transparent_70%)] bg-slate-900/60'
         } ${className}`}
       >
-        <span className="w-11 h-11 rounded-xl bg-indigo-500/15 border border-indigo-500/20 text-indigo-300 flex items-center justify-center">
-          <Upload className="w-5 h-5" />
+        <span
+          className={`${heroLarge ? 'w-14 h-14 rounded-2xl' : 'w-11 h-11 rounded-xl'} bg-indigo-500/15 border border-indigo-500/20 text-indigo-300 flex items-center justify-center`}
+        >
+          <Upload className={heroLarge ? 'w-6 h-6' : 'w-5 h-5'} />
         </span>
-        <span className="text-base font-semibold text-slate-100">
+        <span className={`${heroLarge ? 'text-lg' : 'text-base'} font-semibold text-slate-100`}>
           {isDragOver ? (
             'Drop to add it'
           ) : (
@@ -264,7 +269,7 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
             </>
           )}
         </span>
-        <span className="text-xs text-slate-500">
+        <span className={`${heroLarge ? 'text-[13px]' : 'text-xs'} text-slate-500`}>
           WAV · MP3 · M4A · FLAC · MP4 · MOV · MKV. For video, only the sound is uploaded.
         </span>
         <button
@@ -274,7 +279,7 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
             onLoadSample();
           }}
           title="Load a 30-second sample read by two voices"
-          className="mt-1 flex items-center gap-1.5 h-8 px-3 rounded-lg border border-edge bg-slate-950/70 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-default"
+          className={`mt-1 flex items-center gap-1.5 ${heroLarge ? 'h-9 px-3.5 rounded-lg text-[13px]' : 'h-8 px-3 rounded-lg text-xs'} border border-edge bg-slate-950/70 hover:bg-slate-800 font-medium text-slate-200 transition-colors cursor-default`}
         >
           <Play className="w-3.5 h-3.5 text-slate-400" /> Try sample
         </button>

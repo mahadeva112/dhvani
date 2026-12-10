@@ -810,7 +810,8 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
             </CenteredPanel>
           </div>
 
-          {onOpenQueue && (
+          {/* On Pro's first page with no file the Projects button sits under the drop area instead. */}
+          {onOpenQueue && !(activeJob === null && activeStep === 1 && !turbo && uiMode !== 'simple') && (
             <button
               type="button"
               onClick={() => {
