@@ -10,6 +10,8 @@ import { wrapBalanced } from './subtitleCues.ts';
  *
  *   moved or trimmed   the caption keeps its words and takes the new times
  *   cut (a new part)   the caption is cut there, its words shared by length
+ *   moved apart        a caption over two pieces pulled apart is cut at the new gap;
+ *                      a bit of it that only grazed the other piece is let go
  *   joined             two captions meeting at the cut that went are one again
  *   removed            a caption whose audio is gone goes too
  *
@@ -30,6 +32,11 @@ type Placed = { cue: EditedSubtitle; key: string | null; l0: number; l1: number 
 const EPS = 1e-4;
 /** Line seconds within which two captions are taken to meet at the same cut. */
 const MEET = 0.02;
+/** Timeline seconds a gap between two of a caption's pieces must grow by to count as pulled apart. */
+const APART = 0.05;
+/** A piece of a caption pulled apart this short (seconds, and share of the caption) only grazed that part: it is let go. */
+const GRAZE_S = 0.4;
+const GRAZE_SHARE = 0.25;
 
 const tokens = (text: string) => text.split(/\s+/).filter(Boolean);
 const wrap = (text: string, limits: CaptionLimits) => wrapBalanced(text, limits.maxChars, limits.maxLines, { fill: limits.fill !== false });
@@ -89,8 +96,8 @@ export const followDubEdits = (
       l1 = Math.max(l1, lineTime(p, Math.min(cue.end, partEnd(p))));
     }
     // Time the caption shows before its first part starts or after its last ends goes with it.
-    const lead = Math.max(0, over[0].start - cue.start);
-    const tail = Math.max(0, cue.end - Math.max(...over.map(partEnd)));
+    let lead = Math.max(0, over[0].start - cue.start);
+    let tail = Math.max(0, cue.end - Math.max(...over.map(partEnd)));
 
     // Its stretch of the line in the new parts. A part that plays the same line time again (a duplicate) is skipped.
     const taken: SyncEditPart[] = [];
@@ -108,14 +115,40 @@ export const followDubEdits = (
     if (pieces.length === 0) continue;
 
     // A part that was not under it before starts a caption of its own: the line was cut there.
-    const groups: Piece[][] = [];
+    // So does a gap that opened between two of its pieces: one of them was moved away from the other.
+    const oldTime = (l: number) => {
+      const p = over.find((q) => q.from - EPS <= l && l <= q.to + EPS);
+      return p ? partTime(p, l) : null;
+    };
+    let groups: Piece[][] = [];
     for (const piece of pieces) {
-      if (groups.length === 0 || piece.fresh) groups.push([piece]);
+      const prev = groups[groups.length - 1]?.[groups[groups.length - 1].length - 1];
+      const wasAt = prev ? [oldTime(prev.l1), oldTime(piece.l0)] : null;
+      const pulled = Boolean(prev && wasAt && wasAt[0] !== null && wasAt[1] !== null && piece.t0 - prev.t1 > wasAt[1] - wasAt[0] + APART);
+      if (groups.length === 0 || piece.fresh || pulled) groups.push([piece]);
       else groups[groups.length - 1].push(piece);
+    }
+    // A bit that only grazed the other piece (a caption starting a moment before a cut) does not keep it: it goes with the rest.
+    if (groups.length > 1) {
+      const weightOf = (g: Piece[]) => g.reduce((sum, piece) => sum + (piece.l1 - piece.l0), 0);
+      const whole = groups.reduce((sum, g) => sum + weightOf(g), 0);
+      const kept = groups.filter((g) => !(weightOf(g) < GRAZE_S && weightOf(g) < GRAZE_SHARE * whole));
+      if (kept.length > 0 && kept.length < groups.length) {
+        // The time it showed before or after its audio belonged to the bit let go.
+        if (kept[0] !== groups[0]) lead = 0;
+        if (kept[kept.length - 1] !== groups[groups.length - 1]) tail = 0;
+        groups = kept;
+      }
     }
     const words = tokens(cue.text);
     const cut = groups.length > 1 && words.length >= groups.length;
-    const parts = cut ? groups : [pieces];
+    // Too few words to share out: it goes whole with its biggest piece, never stretched over a gap.
+    const biggest = groups.reduce((best, g) => (g.reduce((s, p) => s + p.l1 - p.l0, 0) > best.reduce((s, p) => s + p.l1 - p.l0, 0) ? g : best), groups[0]);
+    if (!cut && groups.length > 1) {
+      if (biggest !== groups[0]) lead = 0;
+      if (biggest !== groups[groups.length - 1]) tail = 0;
+    }
+    const parts = cut ? groups : groups.length > 1 ? [biggest] : [groups.flat()];
     const weights = parts.map((g) => g.reduce((sum, piece) => sum + (piece.l1 - piece.l0), 0));
     const total = weights.reduce((a, b) => a + b, 0) || 1;
     let used = 0;

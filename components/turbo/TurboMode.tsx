@@ -26,6 +26,9 @@ export const TURBO_BAR_HEIGHT = 50;
 
 /** The app's header, which stays on screen over Turbo's editor: it is Turbo's header too (project, Pro | Turbo, Projects, Tools). */
 export const APP_HEADER_ID = 'app-header';
+/** Turbo's one top bar (Mock A, 2026-12-10): the open page puts its panel buttons in the header's middle, and its Export by the header's own buttons. */
+export const TURBO_HEADER_MID_ID = 'turbo-header-mid';
+export const TURBO_HEADER_END_ID = 'turbo-header-end';
 
 /** Where Turbo's editor starts: under the app's header, followed as the header grows or shrinks. */
 export const useTurboTop = (): number => {

@@ -29,5 +29,14 @@ export const ROLL_CURSOR = trimCursor(
   false,
   'col-resize'
 );
-/** On a fade knob: ◂ ▸ with the fade's ramp through it, drawn like the trim cursors. */
-export const FADE_CURSOR = trimCursor('M7.5 16H24.5 M11.5 26L20.5 6', 'M1.5 16L7.5 11V21Z M30.5 16L24.5 11V21Z', 16, false, 'ew-resize');
+/**
+ * On a clip's top corner, where a fade is dragged: REAPER's plain fade cursor,
+ * ↔ alone (user, 2026-12-10: just the arrow), for a sideways drag; outlined dark, 20 px.
+ */
+const FADE_CURSOR_PX = 20;
+const fadeSvg =
+  `<svg xmlns='http://www.w3.org/2000/svg' width='${FADE_CURSOR_PX}' height='${FADE_CURSOR_PX}' viewBox='0 0 20 20'>` +
+  `<path d='M2 10H18M4.5 7.5L2 10L4.5 12.5M15.5 7.5L18 10L15.5 12.5' fill='none' stroke='#111827' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'/>` +
+  `<path d='M2 10H18M4.5 7.5L2 10L4.5 12.5M15.5 7.5L18 10L15.5 12.5' fill='none' stroke='#ffffff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/>` +
+  `</svg>`;
+export const FADE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(fadeSvg)}") 10 10, ew-resize`;
