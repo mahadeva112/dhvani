@@ -106,3 +106,31 @@ test('a one-word caption over pieces pulled apart goes with the bigger one', () 
   const next = followDubEdits([{ start: 0, end: 4, text: 'hello' }, captions[1]], bank, cut, moved, limits)!;
   assert.deepEqual([next[0].start, next[0].end, next[0].text], [2, 5, 'hello']);
 });
+
+test('a retake with longer audio carries its captions by where they sat in the speech', () => {
+  // Line 2 is retaken: 3 s of speech becomes 4.5 s, placed at the same start.
+  const longer = { ...bank, lines: [bank.lines[0], { ...bank.lines[1], hash: 'new', bankStart: 9000, length: 4.5 * RATE, speech: 4.5 }] } as unknown as SyncBank;
+  const split = [captions[0], { start: 6, end: 7.5, text: 'five' }, { start: 7.5, end: 9, text: 'six' }];
+  const next = followDubEdits(split, bank, null, null, limits, longer)!;
+  assert.deepEqual(next.map((c) => [c.start, c.end, c.text]), [
+    [0, 4, 'one two three four'],
+    [6, 8.25, 'five'],
+    [8.25, 10.5, 'six'],
+  ]);
+});
+
+test('a retake placed in two parts keeps each caption whole, not cut at the new parts', () => {
+  const longer = { ...bank, lines: [bank.lines[0], { ...bank.lines[1], hash: 'new', bankStart: 9000, length: 4 * RATE, speech: 4 }] } as unknown as SyncBank;
+  const after: SyncEdits = { '2': { parts: [part('2#x', 6, 0, 1), part('2#y', 7, 1, 4)], locked: false } };
+  const next = followDubEdits(captions, bank, null, after, limits, longer)!;
+  assert.deepEqual(next[1], { start: 6, end: 10, text: 'five six' });
+});
+
+test('another Sync on a new bank keeps captions of a line it no longer has', () => {
+  const fresh = { ...bank, bankId: 'c', lines: [{ ...bank.lines[0], hash: 'n', startSample: 1 * RATE }] } as unknown as SyncBank;
+  const next = followDubEdits(captions, bank, null, null, limits, fresh)!;
+  assert.deepEqual(next.map((c) => [c.start, c.end, c.text]), [
+    [1, 5, 'one two three four'],
+    [6, 9, 'five six'],
+  ]);
+});

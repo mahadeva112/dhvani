@@ -16,6 +16,10 @@ import { wrapBalanced } from './subtitleCues.ts';
  *   removed            a caption whose audio is gone goes too
  *
  * Copies (Alt + drag) are left out: the line is measured where its own parts are.
+ *
+ * A line with new audio (a retake, or another Sync's bank) has other line
+ * seconds: a caption's stretch is carried over by where it sat in the line's
+ * speech, and it is neither cut nor joined, only put where its words are now.
  */
 
 export interface CaptionLimits {
@@ -63,13 +67,37 @@ export const followDubEdits = (
   bank: SyncBank,
   before: SyncEdits | null | undefined,
   after: SyncEdits | null | undefined,
-  limits: CaptionLimits
+  limits: CaptionLimits,
+  /** The bank `after` is on, when it is not `bank` (Sync again, a retake). */
+  afterBank: SyncBank = bank
 ): EditedSubtitle[] | null => {
   if (captions.length === 0) return null;
   const was = layoutOf(bank, before);
-  const now = layoutOf(bank, after);
-  const linesByKey = new Map<string, Line>(bank.lines.map((line) => [line.key, line]));
-  if ([...was].every(([key, parts]) => JSON.stringify(parts) === JSON.stringify(now.get(key)))) return null;
+  const now = layoutOf(afterBank, after);
+  const oldLines = new Map<string, Line>(bank.lines.map((line) => [line.key, line]));
+  const linesByKey = new Map<string, Line>(afterBank.lines.map((line) => [line.key, line]));
+  if (
+    was.size === now.size &&
+    [...was].every(([key, parts]) => JSON.stringify(parts) === JSON.stringify(now.get(key)) && JSON.stringify(oldLines.get(key)) === JSON.stringify(linesByKey.get(key)))
+  )
+    return null;
+  /** Lines whose audio is not what it was: another bank, or a new take on the line. */
+  const remapped = new Set<string>();
+  for (const [key, line] of linesByKey) {
+    const old = oldLines.get(key);
+    if (old && (old.hash !== line.hash || old.length !== line.length || old.bankStart !== line.bankStart)) remapped.add(key);
+  }
+  /** Old line seconds as new ones: the same share of the speech. */
+  const carry = (key: string, l: number) => {
+    const old = oldLines.get(key)!;
+    const line = linesByKey.get(key)!;
+    if (old.hash === line.hash && old.length === line.length) return l;
+    const oldSpeech = old.speech > 0 ? old.speech : old.length / bank.sampleRate;
+    const newSpeech = line.speech > 0 ? line.speech : line.length / afterBank.sampleRate;
+    const oldLead = old.speech > 0 ? old.lead : 0;
+    const newLead = line.speech > 0 ? line.lead : 0;
+    return Math.max(0, newLead + ((l - oldLead) / oldSpeech) * newSpeech);
+  };
 
   const placed: Placed[] = [];
   for (const cue of captions) {
@@ -98,6 +126,11 @@ export const followDubEdits = (
     // Time the caption shows before its first part starts or after its last ends goes with it.
     let lead = Math.max(0, over[0].start - cue.start);
     let tail = Math.max(0, cue.end - Math.max(...over.map(partEnd)));
+    const remap = remapped.has(key);
+    if (remap) {
+      l0 = carry(key, l0);
+      l1 = carry(key, l1);
+    }
 
     // Its stretch of the line in the new parts. A part that plays the same line time again (a duplicate) is skipped.
     const taken: SyncEditPart[] = [];
@@ -107,7 +140,7 @@ export const followDubEdits = (
       .map((p) => {
         const lo = Math.max(l0, p.from);
         const hi = Math.min(l1, p.to);
-        return hi - lo > EPS ? { id: p.id, t0: partTime(p, lo), t1: partTime(p, hi), l0: lo, l1: hi, fresh: !oldIds.has(p.id) } : null;
+        return hi - lo > EPS ? { id: p.id, t0: partTime(p, lo), t1: partTime(p, hi), l0: lo, l1: hi, fresh: !remap && !oldIds.has(p.id) } : null;
       })
       .filter((piece): piece is Piece => piece !== null)
       .sort((a, b) => a.l0 - b.l0);
@@ -124,7 +157,7 @@ export const followDubEdits = (
     for (const piece of pieces) {
       const prev = groups[groups.length - 1]?.[groups[groups.length - 1].length - 1];
       const wasAt = prev ? [oldTime(prev.l1), oldTime(piece.l0)] : null;
-      const pulled = Boolean(prev && wasAt && wasAt[0] !== null && wasAt[1] !== null && piece.t0 - prev.t1 > wasAt[1] - wasAt[0] + APART);
+      const pulled = Boolean(!remap && prev && wasAt && wasAt[0] !== null && wasAt[1] !== null && piece.t0 - prev.t1 > wasAt[1] - wasAt[0] + APART);
       if (groups.length === 0 || piece.fresh || pulled) groups.push([piece]);
       else groups[groups.length - 1].push(piece);
     }
@@ -180,7 +213,7 @@ export const followDubEdits = (
   const out: Placed[] = [];
   for (const item of placed) {
     const prev = out[out.length - 1];
-    if (prev && item.key !== null && prev.key === item.key && Math.abs(prev.l1 - item.l0) < MEET) {
+    if (prev && item.key !== null && !remapped.has(item.key) && prev.key === item.key && Math.abs(prev.l1 - item.l0) < MEET) {
       const at = (prev.l1 + item.l0) / 2;
       if (!playsThrough(was.get(item.key) ?? [], at) && playsThrough(now.get(item.key) ?? [], at)) {
         const a = prev.cue;
@@ -211,3 +244,21 @@ export const followDubEdits = (
 /** True when the captions differ in more than their times: a cut, a join, or one gone. */
 export const captionsReshaped = (a: EditedSubtitle[], b: EditedSubtitle[]) =>
   a.length !== b.length || a.some((cue, n) => cue.text !== b[n].text);
+
+/**
+ * The hand-edited synced subtitles moved with a change to the dub: the
+ * `subtitleEdits` to save with it, or null when they stay as they are (no
+ * hand-edited list, no dub before or after, or nothing about them changed).
+ */
+export const followCaptionEdits = <E extends { cues: EditedSubtitle[] }>(
+  subtitleEdits: Record<string, E> | null | undefined,
+  key: string,
+  before: { bank: SyncBank | null | undefined; edits: SyncEdits | null | undefined },
+  after: { bank: SyncBank | null | undefined; edits: SyncEdits | null | undefined },
+  limits: CaptionLimits
+) => {
+  const edit = subtitleEdits?.[key];
+  if (!edit?.cues?.length || !before.bank || !after.bank) return null;
+  const cues = followDubEdits(edit.cues, before.bank, before.edits, after.edits, limits, after.bank);
+  return cues ? ({ ...subtitleEdits, [key]: { ...edit, cues } } as Record<string, E>) : null;
+};

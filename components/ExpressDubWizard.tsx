@@ -1784,6 +1784,24 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     () => (!videoEditOpen ? [] : captionEdit ? captionEdit.cues : captionsFromSrt(videoEditAuto.srt).map((cue) => ({ ...cue, auto: cue.text }))),
     [videoEditOpen, captionEdit, videoEditAuto.srt]
   );
+  /** The dub as a drag in Edit timing has it, while it lasts: the captions go with it frame by frame. */
+  const [dragEdits, setDragEdits] = useState<SyncEdits | null>(null);
+  const captionLimits = {
+    maxChars: Math.max(10, srtOptions.maxCharsPerLine || 25),
+    maxLines: Math.max(1, srtOptions.maxLinesPerCue || 1),
+    fill: srtOptions.fillLines !== false,
+  };
+  /** Video edit's captions as shown: where the drag is taking them, else as saved. */
+  const shownVideoEditCaptions = useMemo(() => {
+    const bank = activeJob?.syncBank;
+    if (!dragEdits || !bank || videoEditCaptions.length === 0) return videoEditCaptions;
+    try {
+      return followDubEdits(videoEditCaptions, bank, activeJob?.syncEdits, dragEdits, captionLimits) ?? videoEditCaptions;
+    } catch {
+      return videoEditCaptions;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragEdits, videoEditCaptions, activeJob?.syncBank, activeJob?.syncEdits, srtOptions.maxCharsPerLine, srtOptions.maxLinesPerCue, srtOptions.fillLines]);
   /** Saves Video edit's captions as the edited list, or drops it (null) for the automatic cuts again. */
   const saveVideoEditCaptions = (cues: EditedSubtitle[] | null) => {
     if (!onUpdateJobFields) return;
@@ -6561,6 +6579,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   live={syncEditLive}
                   onBankAudio={onEditTimingAudio}
                   onDraft={onSyncEditDraft}
+                  onDragEdits={setDragEdits}
                   onRetry={() => onRetrySyncEditRender?.()}
                   sourceBuffer={activeJob.audioBuffer}
                   total={sourceLength || syncedLength}
@@ -6825,7 +6844,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               clock={reviewClock}
               projectName={projectName(activeJob)}
               targetLanguage={targetLanguage}
-              captions={videoEditCaptions}
+              captions={shownVideoEditCaptions}
               captionsEdited={Boolean(captionEdit)}
               onCaptionsChange={saveVideoEditCaptions}
               onCaptionsReset={() => saveVideoEditCaptions(null)}

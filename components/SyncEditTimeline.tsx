@@ -1680,6 +1680,11 @@ export const SyncEditTimeline: React.FC<{
    * as the line moves; null when a drag ends without changing anything.
    */
   onDraft?: (edits: SyncEdits | null) => void;
+  /**
+   * The edits as a drag has them, on every frame it draws (stretches too), for
+   * what follows the dub on screen, such as the captions; null once it ends.
+   */
+  onDragEdits?: (edits: SyncEdits | null) => void;
   onRetry: () => void;
   sourceBuffer: WaveAudio | null | undefined;
   /** The source's length, which the dub is as long as. */
@@ -1750,6 +1755,7 @@ export const SyncEditTimeline: React.FC<{
   live = false,
   onBankAudio,
   onDraft,
+  onDragEdits,
   onRetry,
   sourceBuffer,
   total: sourceTotal,
@@ -2632,6 +2638,8 @@ export const SyncEditTimeline: React.FC<{
    */
   const onDraftRef = useRef(onDraft);
   onDraftRef.current = onDraft;
+  const onDragEditsRef = useRef(onDragEdits);
+  onDragEditsRef.current = onDragEdits;
   const draftTimer = useRef<number | null>(null);
   const pendingDraft = useRef<SyncEdits | null>(null);
   const flushDraft = () => {
@@ -2934,6 +2942,7 @@ export const SyncEditTimeline: React.FC<{
 
     d.next = next;
     setDraft(next);
+    onDragEditsRef.current?.(next);
     lastMove.current = e;
     if ((zone === 'move' || zone === 'copy') && edgeFrame.current === null) edgeFrame.current = requestAnimationFrame(() => edgeStepRef.current());
     // A stretch is heard once dropped: working out a new speed on every move would hold up the drag.
@@ -2983,6 +2992,7 @@ export const SyncEditTimeline: React.FC<{
     setHud(null);
     setSnapLine(null);
     setDraft(null);
+    onDragEditsRef.current?.(null);
     if (d.moved) onDraftRef.current?.(null);
     say('Put back where it was.');
     return true;
@@ -3045,6 +3055,7 @@ export const SyncEditTimeline: React.FC<{
     // Committed edits reach the live dub with the job's; a drag that changed nothing puts it back.
     else if (d?.moved) onDraftRef.current?.(null);
     setDraft(null);
+    onDragEditsRef.current?.(null);
   };
 
   // ---- Split at pauses (D) and Tighten silences (Q) ----

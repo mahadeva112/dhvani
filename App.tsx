@@ -207,6 +207,30 @@ const withHistoryStep = (
   const { history, dropped } = keepRecentSyncs(recorded, epoch);
   return { job: { ...withEpoch, projectHistory: history }, dropped };
 };
+/**
+ * Any change to the dub (Edit timing, a retake, Sync again, Simple's timeline)
+ * takes the hand-edited synced subtitles with it, in the same step: each
+ * caption stays on the words it shows. A change that sets the subtitles itself,
+ * or the history (undo, redo), is left as it is.
+ */
+const withCaptionsFollowing = (job: BatchJob, updates: Partial<BatchJob>): Partial<BatchJob> => {
+  if (!('syncEdits' in updates || 'syncBank' in updates) || 'subtitleEdits' in updates || 'projectHistory' in updates) return updates;
+  const srt = loadSrtOptions();
+  try {
+    const subtitleEdits = followCaptionEdits(
+      job.subtitleEdits,
+      subtitleEditKey('target', 'synced'),
+      { bank: job.syncBank, edits: job.syncEdits },
+      { bank: 'syncBank' in updates ? updates.syncBank : job.syncBank, edits: 'syncEdits' in updates ? updates.syncEdits : job.syncEdits },
+      { maxChars: Math.max(10, srt.maxCharsPerLine || 25), maxLines: Math.max(1, srt.maxLinesPerCue || 1), fill: srt.fillLines !== false }
+    );
+    return subtitleEdits ? { ...updates, subtitleEdits } : updates;
+  } catch (err) {
+    // The dub's change goes ahead whatever happens to the captions.
+    console.warn('The subtitles could not follow the dub:', err);
+    return updates;
+  }
+};
 const DEFAULT_ELEVENLABS_VOICE_ID = '21m00Tcm4TlvDq8ikWAM'; // Rachel
 
 const engineOfVoice = (voiceId?: string | null): VoiceEngine =>
@@ -227,6 +251,8 @@ import {
   loadSrtOptions,
   SrtOptions,
 } from './services/srtService';
+import { followCaptionEdits } from './services/captionFollow';
+import { subtitleEditKey } from './services/subtitleEdits';
 import {
   syncDub,
   getSyncProgress,
@@ -1305,7 +1331,7 @@ export default function App() {
     setQueue((prev) =>
       prev.map((job) => {
         if (job.id === id) {
-          const updates = change(job);
+          const updates = withCaptionsFollowing(job, change(job));
           if (Object.keys(updates).length === 0) return job;
           // Opening a project or moving between its steps isn't working on it.
           const worksOnIt = Object.keys(updates).some((k) => !VIEW_FIELDS.has(k));
