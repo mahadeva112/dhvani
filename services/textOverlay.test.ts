@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BEHIND_PRESETS, drawTextItem, normalizeFrame, TEXT_INS, TEXT_LOOPS, TEXT_OUTS, TEXT_TITLES, graphemes, inPose, loopPhaseAt, newTextItem, newBehindItem, newTitleItem, normalizeTextItems, outPose, textMotion, shiftColor, typedText } from './textOverlay.ts';
+import { BEHIND_PRESETS, drawTextItem, freeTextRow, normalizeFrame, TEXT_INS, TEXT_LOOPS, TEXT_OUTS, TEXT_TITLES, graphemes, inPose, loopPhaseAt, newTextItem, newBehindItem, newTitleItem, normalizeTextItems, outPose, textMotion, shiftColor, typedText } from './textOverlay.ts';
 
 test('newTextItem starts at the playhead, three seconds, inside the video', () => {
   const item = newTextItem(5, 60, 'a');
@@ -176,4 +176,16 @@ test('normalizeFrame keeps a box in range and drops a broken one', () => {
   const [kept] = normalizeTextItems([{ id: 'a', text: 'x', frame: { w: 0.5, h: 0.3 } }, { id: 'b', text: 'y' }]);
   assert.deepEqual(kept.frame, { w: 0.5, h: 0.3 });
   assert.equal(normalizeTextItems([{ id: 'b', text: 'y' }])[0].frame, undefined);
+});
+
+test('a new text goes below the texts shown with it, not on top of them', () => {
+  const at = (y: number, start = 0, end = 3, behind = false) => ({ y, start, end, behind });
+  assert.equal(freeTextRow([], 0, 3), 0.2);
+  assert.equal(freeTextRow([at(0.2)], 0, 3), 0.32);
+  assert.equal(freeTextRow([at(0.2), at(0.32)], 0, 3), 0.44);
+  // Shown at another time, or behind the person: no matter.
+  assert.equal(freeTextRow([at(0.2, 5, 8)], 0, 3), 0.2);
+  assert.equal(freeTextRow([at(0.2, 0, 3, true)], 0, 3), 0.2);
+  // Every row taken: the top one.
+  assert.equal(freeTextRow([0.08, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8].map((y) => at(y)), 0, 3), 0.2);
 });

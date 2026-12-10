@@ -22,7 +22,7 @@ import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize, useAppSpacing } from './AppSize';
 import { ALargeSmall, Columns2, Clapperboard } from 'lucide-react';
-import { APP_HEADER_ID, TurboModeSwitch, setTurbo, turboSummary, useTurbo } from './turbo/TurboMode';
+import { APP_HEADER_ID, TURBO_HEADER_END_ID, TURBO_HEADER_MID_ID, TurboModeSwitch, setTurbo, turboSummary, useTurbo } from './turbo/TurboMode';
 import { CenteredPanel } from './CenteredPanel';
 import { STEP_HEADER_SLOT_ID } from './stepHeaderSlot';
 import { ToolsHub, type ToolsHubItem } from './ToolsHub';
@@ -543,8 +543,8 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
     <header id={APP_HEADER_ID} className={`relative ${turbo ? 'z-[47]' : 'z-20'} w-full bg-slate-950/95 border-b border-edge/80 backdrop-blur-md select-none`}>
       {/* Simple's six steps take more room: they share the row only from large windows up, below them they get a row of their own. */}
       <div
-        className={`min-h-[60px] px-4 sm:px-6 lg:px-8 py-2.5 grid grid-cols-[minmax(0,1fr)_auto] ${
-          uiMode === 'simple' ? 'lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]' : 'md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
+        className={`${turbo ? 'min-h-[50px] py-1.5' : 'min-h-[60px] py-2.5'} px-4 sm:px-6 lg:px-8 grid grid-cols-[minmax(0,1fr)_auto] ${
+          turbo ? 'md:grid-cols-[auto_minmax(0,1fr)_auto]' : uiMode === 'simple' ? 'lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]' : 'md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
         } items-center gap-x-4 gap-y-2.5`}
       >
         {/* Left: brand and the project in hand */}
@@ -583,8 +583,8 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
 
         {/* Centre: the three steps; Simple Mode puts its own six here instead */}
         {turbo ? (
-          /* Turbo: its pages run along the bottom instead. */
-          <span aria-hidden="true" />
+          /* Turbo: its pages run along the bottom instead; the page open puts its panel buttons here, so it needs no row of its own. */
+          <div id={TURBO_HEADER_MID_ID} className="justify-self-center flex items-center gap-0.5 min-w-0 max-w-full overflow-hidden" />
         ) : uiMode === 'simple' ? (
           <div id={SIMPLE_STEPS_SLOT_ID} className="col-span-2 lg:col-span-1 row-start-2 lg:row-start-auto justify-self-center flex items-center max-w-full min-w-0" />
         ) : (
@@ -655,6 +655,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
         <div className="flex items-center justify-end gap-2 min-w-0">
           {/* The step on screen puts its own buttons here (Review: Back, Translation, Tools), so they take no row of their own */}
           <div id={STEP_HEADER_SLOT_ID} className="contents" />
+          {turbo && <div id={TURBO_HEADER_END_ID} className="contents" />}
           {onUiModeChange && <UiModeSwitch mode={uiMode} onChange={onUiModeChange} />}
           <TurboModeSwitch />
           {/* The update window and notices only, no button here (Tools → Check for updates). Desktop app only; a running dub or sync holds back the restart. */}

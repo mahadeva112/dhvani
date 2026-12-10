@@ -42,30 +42,108 @@ export const needsPauseMarks = (seg: AudioSegment): boolean => {
   return !(paused && withoutPauseTags(paused) === line && [...paused.matchAll(PAUSE_TAG)].length > 0);
 };
 
+type PauseCue = { id: string; text: string; line: string; words: NonNullable<AudioSegment['words']> };
+
+/**
+ * Answers already had, by cue, original, line and language: the marked line,
+ * or null when the line took none. Marked ahead (markPausesAhead) while the
+ * script is worked on, Dub & sync finds them here and starts voicing at once.
+ * Held for this run of the app only; nothing in the project changes.
+ */
+const answered = new Map<string, string | null>();
+/** Questions still on their way, so a Sync pressed meanwhile waits for them instead of asking again. */
+const asking = new Map<string, Promise<string | null>>();
+const MAX_ANSWERS = 5000;
+
+const answerKey = (cue: PauseCue, language: string) =>
+  JSON.stringify([language, cue.id, cue.text, cue.line, cue.words.map((w) => [w.start, w.end])]);
+
+/** Waits for `promise`, or stops at once when `signal` is aborted. */
+const unlessAborted = <T,>(promise: Promise<T>, signal?: AbortSignal): Promise<T> => {
+  if (!signal) return promise;
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+    signal.addEventListener('abort', stop, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+};
+
+/** Asks the server for these cues, all in one request, keeping each answer. */
+const askServer = (cues: PauseCue[], language: string): Map<string, Promise<string | null>> => {
+  const keys = cues.map((cue) => answerKey(cue, language));
+  const request = apiJson<{ marked?: { id: string; pausedTarget: string }[]; missed?: string[] }>('/translation/pause-marks', {
+    body: { cues, targetLanguage: language },
+  }).then((result) => {
+    const byId = new Map((Array.isArray(result.marked) ? result.marked : []).map((m) => [String(m.id), String(m.pausedTarget ?? '')]));
+    if (answered.size > MAX_ANSWERS) answered.clear();
+    return cues.map((cue, i) => {
+      const paused = byId.get(cue.id);
+      // The same words, letter for letter: the marks never change the script.
+      const answer = paused !== undefined && withoutPauseTags(paused) === cue.line ? paused : null;
+      answered.set(keys[i], answer);
+      return answer;
+    });
+  });
+  request.catch(() => {}).finally(() => keys.forEach((key) => asking.delete(key)));
+  const out = new Map<string, Promise<string | null>>();
+  keys.forEach((key, i) => {
+    const one = request.then((answers) => answers[i]);
+    asking.set(key, one);
+    out.set(key, one);
+  });
+  return out;
+};
+
 /**
  * Asks the server where the marks go in these cues' lines. `marked` holds
  * each cue that took them, with the line it was sent, so a line edited while
- * waiting keeps the edit (withPauseMarks).
+ * waiting keeps the edit (withPauseMarks). A line asked about before, or
+ * being asked about now, is not asked again.
  */
 export const requestPauseMarks = async (
   cues: AudioSegment[],
   language: string,
-  { signal }: { signal?: AbortSignal } = {}
+  { signal, retryMissed = false }: { signal?: AbortSignal; retryMissed?: boolean } = {}
 ): Promise<{ marked: { id: string; line: string; pausedTarget: string }[]; missed: string[] }> => {
-  const sent = cues.filter(needsPauseMarks).map((seg) => ({ id: String(seg.id), text: sourceText(seg), line: dubText(seg), words: seg.words || [] }));
+  const sent: PauseCue[] = cues
+    .filter(needsPauseMarks)
+    .map((seg) => ({ id: String(seg.id), text: sourceText(seg), line: dubText(seg), words: seg.words || [] }));
   if (!sent.length) return { marked: [], missed: [] };
-  const result = await apiJson<{ marked?: { id: string; pausedTarget: string }[]; missed?: string[] }>('/translation/pause-marks', {
-    body: { cues: sent, targetLanguage: language },
-    signal,
-  });
-  const lineOf = new Map(sent.map((c) => [c.id, c.line]));
-  const marked = (Array.isArray(result.marked) ? result.marked : [])
-    .map((m) => ({ id: String(m.id), line: lineOf.get(String(m.id)) ?? '', pausedTarget: String(m.pausedTarget ?? '') }))
-    // The same words, letter for letter: the marks never change the script.
-    .filter((m) => m.line && withoutPauseTags(m.pausedTarget) === m.line);
+  const keys = sent.map((cue) => answerKey(cue, language));
+  // Asked by hand (Mark pauses), a line that took no marks before is asked again.
+  if (retryMissed) keys.forEach((key) => answered.get(key) === null && answered.delete(key));
+  const fresh = sent.filter((_, i) => !answered.has(keys[i]) && !asking.has(keys[i]));
+  const asked = fresh.length ? askServer(fresh, language) : new Map<string, Promise<string | null>>();
+  const answers = await unlessAborted(
+    Promise.all(keys.map((key) => (answered.has(key) ? answered.get(key) ?? null : (asked.get(key) ?? asking.get(key) ?? Promise.resolve(null))))),
+    signal
+  );
+  const marked = sent
+    .map((cue, i) => ({ id: cue.id, line: cue.line, pausedTarget: answers[i] ?? '' }))
+    .filter((m) => m.pausedTarget);
   const got = new Set(marked.map((m) => m.id));
   return { marked, missed: sent.map((c) => c.id).filter((id) => !got.has(id)) };
 };
+
+/**
+ * Marks ahead: asks for the marks of every line that needs them, while the
+ * script is worked on, so Dub & sync has them waiting. Changes nothing in the
+ * project; a failure is left for Sync to ask again.
+ */
+export const markPausesAhead = (segments: AudioSegment[], language: string): Promise<void> =>
+  requestPauseMarks(segments.filter((seg) => Boolean(dubText(seg))), language).then(
+    () => {},
+    () => {}
+  );
+
+/** Lines still to be asked about: none means Dub & sync needs no wait for marks. */
+export const pausesLeftToMark = (segments: AudioSegment[], language: string): number =>
+  segments.filter((seg) => {
+    if (!dubText(seg) || !needsPauseMarks(seg)) return false;
+    const key = answerKey({ id: String(seg.id), text: sourceText(seg), line: dubText(seg), words: seg.words || [] }, language);
+    return !answered.has(key) && !asking.has(key);
+  }).length;
 
 /** `segments` with the marks on each cue that still says the line it was marked on; null when none still does. */
 export const withPauseMarks = (segments: AudioSegment[], marked: { id: string; line: string; pausedTarget: string }[]): AudioSegment[] | null => {

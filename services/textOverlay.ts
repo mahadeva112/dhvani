@@ -315,6 +315,19 @@ export const newTextItem = (at: number, total: number, id = makeId()): TextItem 
   };
 };
 
+/** Heights a new text may take, from the top: the first one no text shown with it is near. */
+const NEW_TEXT_ROWS = [0.2, 0.32, 0.44, 0.56, 0.68, 0.8, 0.08];
+
+/**
+ * Where a new text shown from `start` to `end` goes, so it doesn't sit on a
+ * text already shown then (which hid it: every new text came at the same
+ * place). The first free row from the top; all taken, the top one.
+ */
+export const freeTextRow = (texts: Pick<TextItem, 'start' | 'end' | 'y' | 'behind'>[], start: number, end: number): number => {
+  const shownWith = texts.filter((t) => !t.behind && t.start < end && start < t.end);
+  return NEW_TEXT_ROWS.find((y) => shownWith.every((t) => Math.abs(t.y - y) >= 0.1)) ?? NEW_TEXT_ROWS[0];
+};
+
 /** A ready-made title at `at`, four seconds long, as the title starts. */
 export const newTitleItem = (def: TextTitleDef, at: number, total: number, id = makeId()): TextItem => {
   const base = newTextItem(at, total, id);

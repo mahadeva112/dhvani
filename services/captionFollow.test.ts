@@ -77,3 +77,32 @@ test('a trimmed start moves the caption start with the audio', () => {
   const next = followDubEdits(captions, bank, null, trimmed, limits)!;
   assert.deepEqual([next[1].start, next[1].end], [7, 9]);
 });
+
+test('a piece moved away from its line takes its caption with it, not stretched over the gap', () => {
+  const cut: SyncEdits = { '1': { parts: [part('1#a', 0, 0, 2), part('1#b', 2, 2, 4)], locked: false } };
+  const moved: SyncEdits = { '1': { parts: [part('1#a', 0, 0, 2), part('1#b', 3.5, 2, 4)], locked: false } };
+  // The caption starts a little before the cut: it just touches the end of the first piece.
+  const split = [{ start: 0, end: 1.9, text: 'one two' }, { start: 1.9, end: 4, text: 'three four' }, captions[1]];
+  const next = followDubEdits(split, bank, cut, moved, limits)!;
+  assert.deepEqual(next.slice(0, 2).map((c) => [c.start, c.end, c.text]), [
+    [0, 1.9, 'one two'],
+    [3.5, 5.5, 'three four'],
+  ]);
+});
+
+test('one caption over both pieces is shared out when they move apart', () => {
+  const cut: SyncEdits = { '1': { parts: [part('1#a', 0, 0, 2), part('1#b', 2, 2, 4)], locked: false } };
+  const moved: SyncEdits = { '1': { parts: [part('1#a', 0, 0, 2), part('1#b', 3, 2, 4)], locked: false } };
+  const next = followDubEdits(captions, bank, cut, moved, limits)!;
+  assert.deepEqual(next.slice(0, 2).map((c) => [c.start, c.end, c.text]), [
+    [0, 2, 'one two'],
+    [3, 5, 'three four'],
+  ]);
+});
+
+test('a one-word caption over pieces pulled apart goes with the bigger one', () => {
+  const cut: SyncEdits = { '1': { parts: [part('1#a', 0, 0, 1), part('1#b', 1, 1, 4)], locked: false } };
+  const moved: SyncEdits = { '1': { parts: [part('1#a', 0, 0, 1), part('1#b', 2, 1, 4)], locked: false } };
+  const next = followDubEdits([{ start: 0, end: 4, text: 'hello' }, captions[1]], bank, cut, moved, limits)!;
+  assert.deepEqual([next[0].start, next[0].end, next[0].text], [2, 5, 'hello']);
+});

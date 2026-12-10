@@ -15,6 +15,7 @@ import {
   textLayers,
   textWeight,
   newTextItem,
+  freeTextRow,
   newTitleItem,
   type TextIn,
   type TextItem,
@@ -278,7 +279,9 @@ export const TextPanel: React.FC<{
   });
   const update = (patch: Partial<TextItem>) => item && onChange(texts.map((t) => (t.id === item.id ? { ...t, ...patch } : t)));
   const add = () => {
-    const made = newTextItem(playhead, total);
+    const fresh = newTextItem(playhead, total);
+    // Below the texts already shown then, not on top of them.
+    const made = { ...fresh, x: 0.5, y: freeTextRow(texts, fresh.start, fresh.end) };
     onChange([...texts, made].sort((a, b) => a.start - b.start));
     onSelect(made.id);
   };

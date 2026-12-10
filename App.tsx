@@ -238,7 +238,7 @@ import {
   SyncUnitReport,
 } from './services/syncService';
 import { refittedOptions } from './services/syncAutoFit';
-import { guessMissingMarks, prepareSyncPauseCuts } from './services/pauseMarks';
+import { guessMissingMarks, markPausesAhead, pausesLeftToMark, prepareSyncPauseCuts } from './services/pauseMarks';
 import {
   DEFAULT_DUB_AUDIO_QUALITY,
   dubAudioQualityLabel,
@@ -3491,6 +3491,33 @@ export default function App() {
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expressionWanted, expressionRunning, activeJob?.id, activeJob?.audioBuffer, expressionPlan, expressionRun, expressionHeld, syncingJobId, expressionLanguage]);
+
+  /*
+   * Pauses marked ahead: with Cut at the original's pauses on, the marks Sync
+   * would ask for first are asked for a few seconds after the script last
+   * changed, so Dub & sync starts voicing at once. Nothing in the project
+   * changes; Sync puts the marks in as before.
+   */
+  const pauseJoin = activeJob?.syncOptions?.join;
+  const pausesAheadWanted = Boolean(
+    activeJob &&
+      !awaitingScript &&
+      activeStep >= 2 &&
+      activeJob.segments.length > 0 &&
+      activeJob.targetSource !== 'pending' &&
+      (!pauseJoin || (pauseJoin.chunkSync && pauseJoin.cutAtSourcePauses))
+  );
+  useEffect(() => {
+    if (!pausesAheadWanted || !activeJob || syncingJobId) return;
+    const jobId = activeJob.id;
+    const timer = window.setTimeout(() => {
+      const job = queueRef.current.find((j) => j.id === jobId);
+      const language = job ? job.language || selectedLanguage : '';
+      if (job && language && pausesLeftToMark(job.segments, language) > 0) void markPausesAhead(job.segments, language);
+    }, EXPRESSION_WAIT_MS);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pausesAheadWanted, activeJob?.id, activeJob?.segments, activeJob?.language, selectedLanguage, syncingJobId]);
 
   const expressionPrep: ExpressionPrepView | null =
     activeJob && expressionPlan

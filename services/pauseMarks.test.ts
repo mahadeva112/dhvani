@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { guessMissingMarks, needsPauseMarks, withPauseMarks } from './pauseMarks.ts';
+import { guessMissingMarks, markPausesAhead, needsPauseMarks, pausesLeftToMark, requestPauseMarks, withPauseMarks } from './pauseMarks.ts';
 import type { AudioSegment } from '../types';
 
 const words = [
@@ -54,4 +54,58 @@ test('marks the line has stay as they are; only the missing ones are guessed, in
   assert.deepEqual(guess.guessed, [0, 2]);
   assert.equal(guess.pausedTarget.replace(/ \[pause [\d.]+s\]/g, ''), line);
   assert.ok(guess.pausedTarget.includes('दो, [pause 0.8s] तीन'), 'the mark it had stays where it was');
+});
+
+test('pauses marked ahead are not asked for again when Sync asks', async () => {
+  const line = 'Lekin ye vibhutiyan, yahan aakar';
+  const paused = 'Lekin ye vibhutiyan, [pause 0.5s] yahan aakar';
+  const cues = [seg({ id: 'ahead1', textTarget: line }), seg({ id: 'ahead2', textTarget: 'Kuch aur, yahan bhi' })];
+  const sent: string[][] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: string, init: { body: string }) => {
+    const ids = JSON.parse(init.body).cues.map((c: { id: string }) => c.id);
+    sent.push(ids);
+    // Only the first line takes marks; the second has no place for them.
+    return new Response(JSON.stringify({ marked: ids.includes('ahead1') ? [{ id: 'ahead1', pausedTarget: paused }] : [], missed: ['ahead2'] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    assert.equal(pausesLeftToMark(cues, 'hi'), 2);
+    await markPausesAhead(cues, 'hi');
+    assert.deepEqual(sent, [['ahead1', 'ahead2']]);
+    assert.equal(pausesLeftToMark(cues, 'hi'), 0);
+    // Sync asks: both answers are already here, nothing goes to the server.
+    const got = await requestPauseMarks(cues, 'hi');
+    assert.equal(sent.length, 1);
+    assert.deepEqual(got.marked, [{ id: 'ahead1', line, pausedTarget: paused }]);
+    assert.deepEqual(got.missed, ['ahead2']);
+    // Mark pauses by hand asks again for the line that took none.
+    await requestPauseMarks(cues, 'hi', { retryMissed: true });
+    assert.deepEqual(sent[1], ['ahead2']);
+    // A changed line is a new question.
+    await requestPauseMarks([seg({ id: 'ahead1', textTarget: 'Lekin ye log, yahan aakar' })], 'hi');
+    assert.deepEqual(sent[2], ['ahead1']);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('a Sync pressed while marks are being asked for waits for that answer', async () => {
+  const cue = seg({ id: 'wait1', textTarget: 'Lekin ye vibhutiyan, yahan aakar' });
+  let calls = 0;
+  let answer: (r: Response) => void = () => {};
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (() => {
+    calls += 1;
+    return new Promise<Response>((resolve) => (answer = resolve));
+  }) as typeof fetch;
+  try {
+    const ahead = markPausesAhead([cue], 'hi');
+    const sync = requestPauseMarks([cue], 'hi');
+    answer(new Response(JSON.stringify({ marked: [{ id: 'wait1', pausedTarget: 'Lekin ye vibhutiyan, [pause 0.5s] yahan aakar' }] }), { status: 200 }));
+    await ahead;
+    assert.equal((await sync).marked.length, 1);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

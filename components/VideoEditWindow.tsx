@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { TURBO_BAR_HEIGHT, useTurboTop } from './turbo/TurboMode';
 import { TurboScriptPanel, type TurboPane, type TurboScriptLine } from './turbo/TurboScriptPanel';
-import { ArrowDownToLine, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, ScrollText, SlidersVertical, Mic } from 'lucide-react';
+import { TURBO_HEADER_END_ID, TURBO_HEADER_MID_ID } from './turbo/TurboMode';
+import { ArrowDownToLine, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, ScrollText, SlidersVertical, Mic, Play, Pause, SkipBack, SkipForward } from 'lucide-react';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_KINDS, findTitles, type MakeText, type TitleKind } from './TitlesPanel';
 import { MotionInspector, MotionLibrary, MOTION_KINDS, findMotions, type MotionTarget } from './MotionPanel';
@@ -84,7 +85,7 @@ const once = (el: HTMLElement, event: string, ms = 4000) =>
 type Thumb = { t: number; src: string };
 
 /** Each lane's own height (px), as Resolve's Edit page: thin picture tracks, captions a little taller. Dragging a track's bottom edge changes it. */
-const VIDEO_LANE_HEIGHT = 36;
+const VIDEO_LANE_HEIGHT = 54;
 const CAPTION_LANE_HEIGHT = 48;
 const TEXT_LANE_HEIGHT = 26;
 /** The speeds [ and ] step through, as the speed list had them. */
@@ -193,7 +194,7 @@ const FilmStrip: React.FC<{
   // The clip's box: from 0 to the video's end, cut by the lane's edges.
   const left = pct(0);
   const right = pct(duration);
-  const tileHeight = Math.max(8, laneHeight - 4);
+  const tileHeight = Math.max(8, laneHeight - 19);
   const tileWidth = Math.max(16, tileHeight * (aspect || 16 / 9));
   const nearest = (t: number) => {
     let best = thumbs[0];
@@ -218,19 +219,19 @@ const FilmStrip: React.FC<{
           {tiles.map((tile) => (
             <span
               key={tile.t}
-              className="absolute top-[15px] bottom-0 bg-cover bg-center border-r border-black/60"
+              className="absolute top-0 bottom-[15px] bg-cover bg-center border-r border-black/60"
               style={{ left: `${((tile.t / duration) * 100).toFixed(4)}%`, width: tileWidth, backgroundImage: `url(${tile.src})` }}
             />
           ))}
           {view === 'ends' && thumbs.length > 0 && (
             <>
-              <span className="absolute left-0 top-[15px] bottom-0 bg-cover bg-center border-r border-black/60" style={{ width: tileWidth, backgroundImage: `url(${thumbs[0].src})` }} />
-              <span className="absolute right-0 top-[15px] bottom-0 bg-cover bg-center border-l border-black/60" style={{ width: tileWidth, backgroundImage: `url(${thumbs[thumbs.length - 1].src})` }} />
+              <span className="absolute left-0 top-0 bottom-[15px] bg-cover bg-center border-r border-black/60" style={{ width: tileWidth, backgroundImage: `url(${thumbs[0].src})` }} />
+              <span className="absolute right-0 top-0 bottom-[15px] bg-cover bg-center border-l border-black/60" style={{ width: tileWidth, backgroundImage: `url(${thumbs[thumbs.length - 1].src})` }} />
             </>
           )}
           <span
-            // The clip's name on a band over its pictures, as Resolve's timeline shows it.
-            className={`absolute left-0 right-0 top-0 px-1.5 text-[11px] leading-[15px] truncate text-[#dce7f2] bg-[#2f465e] ${view === 'name' ? 'bottom-0 flex items-center' : 'h-[15px]'}`}
+            // The clip's name on a blue band under its pictures, as Resolve's Edit page shows it (Mock A, 2026-12-10).
+            className={`absolute left-0 right-0 bottom-0 px-1.5 text-[11px] leading-[15px] truncate text-[#e3edff] bg-[#2f62b3] ${view === 'name' ? 'top-0 flex items-center' : 'h-[15px]'}`}
           >
             {name}
           </span>
@@ -295,6 +296,17 @@ const VIEW_FOR_PANEL: Record<PanelId, TrackView> = {
   titles: 'text',
   transitions: 'video',
   filters: 'video',
+};
+/** Turbo's Edit page keeps its Tracks shown on this computer: every track, the video's too, until narrowed by hand. */
+const TURBO_TRACK_VIEW_KEY = 'dhvani.turbo.trackView';
+const TRACK_VIEWS: TrackView[] = ['all', 'captions', 'text', 'video', 'audio'];
+const readTurboTrackView = (): TrackView => {
+  try {
+    const saved = localStorage.getItem(TURBO_TRACK_VIEW_KEY) as TrackView | null;
+    return saved && TRACK_VIEWS.includes(saved) ? saved : 'all';
+  } catch {
+    return 'all';
+  }
 };
 /** Top to bottom on the timeline: captions, then texts, then the video tracks, as titles sit over pictures in Resolve. */
 const KIND_RANK: Record<string, number> = { captions: 0, text: 1, video: 2 };
@@ -1089,11 +1101,35 @@ export const VideoEditWindow: React.FC<{
   const [inspectorTab, setInspectorTab] = useState<Partial<Record<keyof typeof INSPECTOR_TABS, string>>>({});
   /** Copy attributes in the Clip inspector: what Paste puts on another clip, while the window is open. */
   const [copiedAttributes, setCopiedAttributes] = useState<ClipAttributes | null>(null);
-  // Tracks shown: the page picks it when it opens; the timeline's dropdown changes it until the next page.
-  const [trackView, setTrackView] = useState<TrackView>(() => VIEW_FOR_PANEL.captions);
+  /** Turbo's one top bar: the app header's middle and end, where this window's buttons go (null: they keep their own rows). */
+  const [headerSlots, setHeaderSlots] = useState<{ mid: HTMLElement; end: HTMLElement } | null>(null);
+  useLayoutEffect(() => {
+    const mid = turbo ? document.getElementById(TURBO_HEADER_MID_ID) : null;
+    const end = turbo ? document.getElementById(TURBO_HEADER_END_ID) : null;
+    setHeaderSlots(mid && end ? { mid, end } : null);
+  }, [turbo]);
+  const oneBar = Boolean(turbo && headerSlots);
+  // One top bar has no Mixer button: its sound is the Inspector's Mix tab, so a Mixer left open from before turns into that.
   useEffect(() => {
-    setTrackView(VIEW_FOR_PANEL[panel]);
-  }, [panel]);
+    if (!oneBar || rightPane !== 'mixer') return;
+    setRightPane('inspector');
+    setInspectorTab((was) => ({ ...was, project: 'mix' }));
+  }, [oneBar, rightPane]);
+  // Tracks shown: the page picks it when it opens; the timeline's dropdown changes it until the next page.
+  // Turbo's Edit page is an editor, as Resolve's: every track stays on (the video's too, to be cut and trimmed) whatever the Library shows.
+  const [trackView, setTrackView] = useState<TrackView>(() => (turbo ? readTurboTrackView() : VIEW_FOR_PANEL.captions));
+  useEffect(() => {
+    if (!turbo) setTrackView(VIEW_FOR_PANEL[panel]);
+  }, [panel, turbo]);
+  const pickTrackView = (view: TrackView) => {
+    setTrackView(view);
+    if (!turbo) return;
+    try {
+      localStorage.setItem(TURBO_TRACK_VIEW_KEY, view);
+    } catch {
+      // Not kept: the next open starts on every track.
+    }
+  };
   /** Where a click on a Motion card puts its animation. */
   const [motionTarget, setMotionTarget] = useState<MotionTarget>('all');
   const [pageWidth, setPageWidth] = useState(readPageWidth);
@@ -2304,6 +2340,101 @@ export const VideoEditWindow: React.FC<{
   const keptLength = trimmed ? trimNow.end - trimNow.start : length;
   const outSize = framed ?? videoSize;
   const chip = 'h-6 rounded-md flex items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-40 cursor-default';
+  /*
+   * Turbo's one top bar keeps the header empty: each panel's hide button sits in that panel's own head,
+   * and while a panel is hidden its show button sits at that side of the picture's bar.
+   */
+  const sideToggle = (side: 'left' | 'right') => {
+    const left = side === 'left';
+    const open = left ? !leftHidden : rightPane !== null;
+    return (
+      <button
+        type="button"
+        onClick={() => (left ? setLeftHidden((hidden) => !hidden) : setRightPane((pane) => (pane ? null : 'inspector')))}
+        title={
+          left
+            ? open
+              ? 'Hide this panel: more room for the picture'
+              : 'Show the left panel (Effects Library, Media Pool or Script)'
+            : open
+              ? 'Hide the Inspector: more room for the picture'
+              : 'Show the Inspector: what is picked, or the project (its Mix tab is the sound)'
+        }
+        aria-label={left ? (open ? 'Hide the left panel' : 'Show the left panel') : open ? 'Hide the Inspector' : 'Show the Inspector'}
+        className="w-7 h-7 shrink-0 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
+      >
+        {left ? open ? <PanelLeftClose className="w-3.5 h-3.5" /> : <PanelLeftOpen className="w-3.5 h-3.5" /> : open ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
+      </button>
+    );
+  };
+  /** Turbo's panel buttons in their own row (not in the one top bar). */
+  const turboPanelButtons = (oneBar: boolean) => oneBar ? null : (
+    <>
+          {(
+            [
+              ['media', 'Media Pool', <FolderOpen key="i" className="w-3.5 h-3.5" />, 'The files brought in, to drag onto the timeline'],
+              ['effects', 'Effects', <span key="i" className="w-3.5 text-center font-serif italic font-bold text-[12px] leading-none">fx</span>, 'Captions, titles, text motion, looks and transitions'],
+              ['script', 'Script', <ScrollText key="i" className="w-3.5 h-3.5" />, 'Every dub line with the original under it; a click plays from it'],
+              ['voices', 'Voices', <Mic key="i" className="w-3.5 h-3.5" />, 'Who speaks, and the voice each one gets'],
+              ['dub', 'Dub', <AudioLines key="i" className="w-3.5 h-3.5" />, 'Dub & sync: Sync again, what it uses, and saving the dub'],
+            ] as const
+          ).filter(([pane]) => (oneBar ? pane === 'media' || pane === 'effects' : (pane !== 'voices' && pane !== 'dub') || renderTurboPanel)).map(([pane, label, icon, hint]) => {
+            const on = turboPaneNow === pane;
+            return (
+              <button
+                key={pane}
+                type="button"
+                aria-pressed={on}
+                onClick={() => (on ? setLeftHidden(true) : showLeft(pane))}
+                title={on ? `Hide ${label}` : hint}
+                className={`h-7 px-2.5 rounded-md flex items-center gap-1.5 text-[12px] cursor-default ${on ? 'text-slate-100 [&>*:first-child]:text-violet-300' : 'text-slate-400 hover:text-slate-100 hover:bg-white/5'}`}
+              >
+                {icon}
+                {oneBar ? <span className="max-[1450px]:hidden">{label}</span> : label}
+              </button>
+            );
+          })}
+          {oneBar ? <span aria-hidden="true" className="w-px h-4 bg-white/10 mx-1" /> : <span className="flex-1" />}
+          <button
+            type="button"
+            aria-pressed={dual}
+            onClick={flipDual}
+            title={
+              dual
+                ? dualFits
+                  ? 'One viewer: Source and Timeline take turns (Q flips them)'
+                  : 'Two viewers are on, but there is no room for both beside the panels: hide a panel, or widen the window'
+                : 'Two viewers: Source beside the Timeline viewer'
+            }
+            className={`h-7 px-2.5 rounded-md flex items-center gap-1.5 text-[12px] cursor-default ${dual ? 'text-slate-100 [&>*:first-child]:text-violet-300' : 'text-slate-400 hover:text-slate-100 hover:bg-white/5'}`}
+          >
+            <Columns2 className="w-3.5 h-3.5" />
+            {oneBar ? <span className="max-[1450px]:hidden">Dual viewer</span> : 'Dual viewer'}
+          </button>
+          <span className="w-px h-4 bg-white/10 mx-1" aria-hidden="true" />
+          {(
+            [
+              ['mixer', 'Mixer', <SlidersVertical key="i" className="w-3.5 h-3.5" />, 'The sound of the MP4: the dub, the music, the video’s own sound'],
+              ['inspector', 'Inspector', <SlidersHorizontal key="i" className="w-3.5 h-3.5" />, 'What is picked, or the project with nothing picked'],
+            ] as const
+          ).map(([pane, label, icon, hint]) => {
+            const on = rightPane === pane;
+            return (
+              <button
+                key={pane}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setRightPane(on ? null : pane)}
+                title={on ? `Hide ${label}` : hint}
+                className={`h-7 px-2.5 rounded-md flex items-center gap-1.5 text-[12px] cursor-default ${on ? 'text-slate-100 [&>*:first-child]:text-violet-300' : 'text-slate-400 hover:text-slate-100 hover:bg-white/5'}`}
+              >
+                {icon}
+                {oneBar ? <span className="max-[1450px]:hidden">{label}</span> : label}
+              </button>
+            );
+          })}
+    </>
+  );
   return createPortal(
     <div
       role="dialog"
@@ -2313,7 +2444,8 @@ export const VideoEditWindow: React.FC<{
       style={turbo ? { top: turboTop, bottom: TURBO_BAR_HEIGHT } : undefined}
     >
       <PageScrollLock />
-      <header className="h-14 shrink-0 flex items-center gap-3 px-4 border-b border-edge" style={{ background: 'linear-gradient(180deg,#121317,#0e0f12)' }}>
+      {/* Turbo puts what this header holds into the app's own header (one top bar, Mock A) */}
+      {!oneBar && <header className="h-14 shrink-0 flex items-center gap-3 px-4 border-b border-edge" style={{ background: 'linear-gradient(180deg,#121317,#0e0f12)' }}>
         <span
           className="w-9 h-9 rounded-xl flex items-center justify-center text-violet-200"
           style={{ background: 'linear-gradient(135deg,rgba(139,92,246,.35),rgba(99,102,241,.15))', boxShadow: 'inset 0 0 0 1px rgba(167,139,250,.35)' }}
@@ -2382,74 +2514,43 @@ export const VideoEditWindow: React.FC<{
             </button>
           </>
         )}
-      </header>
-
-      {turbo && (
+      </header>}
+      {oneBar &&
+        createPortal(
+          <>
+            {/* Saving is quiet while it works: the mark shows only while it saves, or when it could not. */}
+            <span
+              aria-live="polite"
+              hidden={saveState !== 'saving' && saveState !== 'error'}
+              title={saveState === 'saving' ? 'Saving the dub…' : saveState === 'error' ? 'The dub did not save' : 'Saved'}
+              className={`ml-1.5 w-6 h-6 flex items-center justify-center ${saveState === 'error' ? 'text-rose-300' : saveState === 'saving' ? 'text-slate-400' : 'text-emerald-300/90'}`}
+            >
+              {saveState === 'saving' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : saveState === 'error' ? <TriangleAlert className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
+            </span>
+            {trimmed && (
+              <button
+                type="button"
+                onClick={() => onTrimChange(null)}
+                title={`Only ${formatCaptionTime(trimNow.start)} – ${formatCaptionTime(trimNow.end)} goes in the MP4: click to keep the whole video`}
+                className="ml-1 h-7 px-2 rounded-lg border border-amber-400/30 bg-amber-400/10 text-[11.5px] text-amber-100 flex items-center gap-1.5 whitespace-nowrap cursor-default"
+              >
+                <Scissors className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                <span className="font-mono tabular-nums">{formatCaptionTime(trimNow.start)} – {formatCaptionTime(trimNow.end)}</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </>,
+          headerSlots!.mid
+        )}
+      {oneBar &&
+        createPortal(
+          <span className="flex items-center gap-2 whitespace-nowrap [&_button]:whitespace-nowrap [&_button]:shrink-0">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: cues })}</span>,
+          headerSlots!.end
+        )}
+      {turbo && !oneBar && (
         /* Turbo's interface row, as DaVinci's: each button shows its panel, a click on the lit one hides it. */
         <div role="toolbar" aria-label="Panels" className="h-9 shrink-0 flex items-center gap-0.5 px-2 border-b border-black bg-[#17181b]">
-          {(
-            [
-              ['media', 'Media Pool', <FolderOpen key="i" className="w-3.5 h-3.5" />, 'The files brought in, to drag onto the timeline'],
-              ['effects', 'Effects', <span key="i" className="w-3.5 text-center font-serif italic font-bold text-[12px] leading-none">fx</span>, 'Captions, titles, text motion, looks and transitions'],
-              ['script', 'Script', <ScrollText key="i" className="w-3.5 h-3.5" />, 'Every dub line with the original under it; a click plays from it'],
-              ['voices', 'Voices', <Mic key="i" className="w-3.5 h-3.5" />, 'Who speaks, and the voice each one gets'],
-              ['dub', 'Dub', <AudioLines key="i" className="w-3.5 h-3.5" />, 'Dub & sync: Sync again, what it uses, and saving the dub'],
-            ] as const
-          ).filter(([pane]) => (pane !== 'voices' && pane !== 'dub') || renderTurboPanel).map(([pane, label, icon, hint]) => {
-            const on = turboPaneNow === pane;
-            return (
-              <button
-                key={pane}
-                type="button"
-                aria-pressed={on}
-                onClick={() => (on ? setLeftHidden(true) : showLeft(pane))}
-                title={on ? `Hide ${label}` : hint}
-                className={`h-7 px-2.5 rounded-md flex items-center gap-1.5 text-[12px] cursor-default ${on ? 'text-slate-100 [&>*:first-child]:text-violet-300' : 'text-slate-400 hover:text-slate-100 hover:bg-white/5'}`}
-              >
-                {icon}
-                {label}
-              </button>
-            );
-          })}
-          <span className="flex-1" />
-          <button
-            type="button"
-            aria-pressed={dual}
-            onClick={flipDual}
-            title={
-              dual
-                ? dualFits
-                  ? 'One viewer: Source and Timeline take turns (Q flips them)'
-                  : 'Two viewers are on, but there is no room for both beside the panels: hide a panel, or widen the window'
-                : 'Two viewers: Source beside the Timeline viewer'
-            }
-            className={`h-7 px-2.5 rounded-md flex items-center gap-1.5 text-[12px] cursor-default ${dual ? 'text-slate-100 [&>*:first-child]:text-violet-300' : 'text-slate-400 hover:text-slate-100 hover:bg-white/5'}`}
-          >
-            <Columns2 className="w-3.5 h-3.5" />
-            Dual viewer
-          </button>
-          <span className="w-px h-4 bg-white/10 mx-1" aria-hidden="true" />
-          {(
-            [
-              ['mixer', 'Mixer', <SlidersVertical key="i" className="w-3.5 h-3.5" />, 'The sound of the MP4: the dub, the music, the video’s own sound'],
-              ['inspector', 'Inspector', <SlidersHorizontal key="i" className="w-3.5 h-3.5" />, 'What is picked, or the project with nothing picked'],
-            ] as const
-          ).map(([pane, label, icon, hint]) => {
-            const on = rightPane === pane;
-            return (
-              <button
-                key={pane}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setRightPane(on ? null : pane)}
-                title={on ? `Hide ${label}` : hint}
-                className={`h-7 px-2.5 rounded-md flex items-center gap-1.5 text-[12px] cursor-default ${on ? 'text-slate-100 [&>*:first-child]:text-violet-300' : 'text-slate-400 hover:text-slate-100 hover:bg-white/5'}`}
-              >
-                {icon}
-                {label}
-              </button>
-            );
-          })}
+          {turboPanelButtons(false)}
         </div>
       )}
 
@@ -2458,10 +2559,16 @@ export const VideoEditWindow: React.FC<{
           <div className="flex-1 min-h-0 flex gap-3">
             {turbo && !leftHidden && leftPane === 'script' && (
               <aside aria-label="Script" className={`${PANEL} relative shrink-0 min-h-0 flex flex-col overflow-hidden`} style={{ width: libraryShown }}>
-                <div className="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge">
+                <div className="vphead h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge">
                   <ScrollText className="w-4 h-4 text-violet-300" aria-hidden="true" />
                   <span className="text-[13px] font-semibold">Script</span>
                   <span className="text-[11px] text-slate-500 truncate">{targetLanguage} dub · {scriptLines.length} lines</span>
+                  {oneBar && (
+                    <>
+                      <span className="flex-1" />
+                      {sideToggle('left')}
+                    </>
+                  )}
                 </div>
                 <TurboScriptPanel
                   lines={scriptLines}
@@ -2475,10 +2582,16 @@ export const VideoEditWindow: React.FC<{
             )}
             {turbo && !leftHidden && (leftPane === 'voices' || leftPane === 'dub') && renderTurboPanel && (
               <aside aria-label={leftPane === 'voices' ? 'Voices' : 'Dub'} className={`${PANEL} relative shrink-0 min-h-0 flex flex-col overflow-hidden`} style={{ width: libraryShown }}>
-                <div className="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge">
+                <div className="vphead h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge">
                   {leftPane === 'voices' ? <Mic className="w-4 h-4 text-violet-300" aria-hidden="true" /> : <AudioLines className="w-4 h-4 text-violet-300" aria-hidden="true" />}
                   <span className="text-[13px] font-semibold">{leftPane === 'voices' ? 'Voices' : 'Dub'}</span>
                   <span className="text-[11px] text-slate-500 truncate">{leftPane === 'voices' ? 'Who speaks, and their voice' : `${targetLanguage} dub`}</span>
+                  {oneBar && (
+                    <>
+                      <span className="flex-1" />
+                      {sideToggle('left')}
+                    </>
+                  )}
                 </div>
                 <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3 flex flex-col gap-3 [&>*]:shrink-0">{renderTurboPanel(leftPane)}</div>
               </aside>
@@ -2523,7 +2636,7 @@ export const VideoEditWindow: React.FC<{
                 className="absolute -right-[7px] top-3 bottom-3 z-20 w-2.5 cursor-col-resize rounded-full hover:bg-violet-400/40 focus-visible:bg-violet-400/60 focus:outline-none"
               />
               )}
-              <div className={`h-11 shrink-0 flex items-center gap-2 border-b border-edge min-w-0 ${pageOpen ? 'px-3' : 'justify-center'}`}>
+              <div className={`vphead h-11 shrink-0 flex items-center gap-2 border-b border-edge min-w-0 ${pageOpen ? 'px-3' : 'justify-center'}`}>
                 {pageOpen && (
                   <>
                     <LibraryBig className="w-4 h-4 text-violet-300 shrink-0" />
@@ -2540,6 +2653,7 @@ export const VideoEditWindow: React.FC<{
                 >
                   {pageOpen ? <PanelLeftClose className="w-3.5 h-3.5" /> : <PanelLeftOpen className="w-3.5 h-3.5" />}
                 </button>
+                {oneBar && pageOpen && sideToggle('left')}
               </div>
               {pageOpen && (
                 <div className="shrink-0 p-2 border-b border-edge">
@@ -2736,7 +2850,7 @@ export const VideoEditWindow: React.FC<{
                 onPointerDownCapture={() => source && setViewer('source')}
                 className={`${PANEL} relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden ${sourceShown ? 'ring-1 ring-violet-400/60' : ''}`}
               >
-                <div className="h-9 shrink-0 flex items-center gap-2 px-3 border-b border-edge text-[11.5px]">
+                <div className="vphead h-9 shrink-0 flex items-center gap-2 px-3 border-b border-edge text-[11.5px]">
                   <span className="font-semibold text-slate-200">Source</span>
                   <span className="truncate text-slate-500" title={source?.file.name}>{source ? source.file.name : 'nothing open'}</span>
                   {source && (
@@ -2797,7 +2911,11 @@ export const VideoEditWindow: React.FC<{
               <div
                 ref={stageRef}
                 className={`absolute inset-0 overflow-hidden rounded-b-[13px] fullscreen:rounded-none fullscreen:bg-black ${view.z !== 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
-                onPointerDown={startPan}
+                onPointerDown={(e) => {
+                  // A click on the picture off every text lets go of the picked one (a text or its handles keep the click).
+                  if (e.button === 0 && !e.defaultPrevented && shown === 'text' && selectedTextId) unpick();
+                  startPan(e);
+                }}
                 onPointerEnter={() => {
                   overStage.current = true;
                 }}
@@ -2904,9 +3022,30 @@ export const VideoEditWindow: React.FC<{
               </div>
               </div>
               <div
-                className="order-1 shrink-0 h-9 px-1.5 relative z-20 flex items-center gap-0.5 min-w-0 border-b border-edge text-[11px] [&>:first-child]:ml-auto"
+                className="vphead order-1 shrink-0 h-9 px-1.5 relative z-20 flex items-center gap-0.5 min-w-0 border-b border-edge text-[11px] [&>:first-child]:ml-auto"
                 onDoubleClick={(e) => e.stopPropagation()}
               >
+                {/* A hidden left panel's show button, at the bar's left end (the rest stay right). */}
+                {oneBar && leftHidden && <span className="!ml-0 mr-auto flex">{sideToggle('left')}</span>}
+                {oneBar && (
+                  // Dual viewer, on the picture's own bar in Turbo's one top bar.
+                  <button
+                    type="button"
+                    aria-pressed={dual}
+                    aria-label="Dual viewer"
+                    onClick={flipDual}
+                    title={
+                      dual
+                        ? dualFits
+                          ? 'One viewer: Source and Timeline take turns (Q flips them)'
+                          : 'Two viewers are on, but there is no room for both beside the panels: hide a panel, or widen the window'
+                        : 'Two viewers: Source beside the Timeline viewer'
+                    }
+                    className={`${chip} w-6 ${dual ? 'text-violet-100 bg-violet-500/25' : ''}`}
+                  >
+                    <Columns2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   ref={frameChipRef}
                   type="button"
@@ -3026,6 +3165,8 @@ export const VideoEditWindow: React.FC<{
                     </div>
                   )}
                 </div>
+                {/* A hidden Inspector's show button, at the bar's right end. */}
+                {oneBar && !rightPane && <span className="ml-1 flex">{sideToggle('right')}</span>}
               </div>
               {sourceShown && source && !dualOn && (
                 <div className="absolute inset-0 z-[25]">
@@ -3037,6 +3178,21 @@ export const VideoEditWindow: React.FC<{
                     busy={insertLane.status === 'Reading video and audio…'}
                     onPlace={(mode, from, to) => void insertLane.placeFromSource(source.file, from, to, mode)}
                   />
+                </div>
+              )}
+              {turbo && (dualOn || !sourceShown) && (
+                // Under the picture, as Resolve's viewer (Mock A): to the start, play, to the end, and where the playhead is.
+                <div role="group" aria-label="Play" className="order-3 shrink-0 h-[34px] flex items-center justify-center gap-1 border-t border-edge text-slate-400">
+                  <button type="button" onClick={() => onSeek(0)} title="To the start" aria-label="To the start" className="w-7 h-7 rounded-md grid place-items-center hover:bg-slate-800 hover:text-slate-100 cursor-default">
+                    <SkipBack className="w-3.5 h-3.5" />
+                  </button>
+                  <button type="button" onClick={onTogglePlay} title="Play or pause (Space)" aria-label={clock.isPlaying ? 'Pause' : 'Play'} className="w-8 h-7 rounded-md grid place-items-center text-slate-100 hover:bg-slate-800 cursor-default">
+                    {clock.isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                  </button>
+                  <button type="button" onClick={() => onSeek(total)} title="To the end" aria-label="To the end" className="w-7 h-7 rounded-md grid place-items-center hover:bg-slate-800 hover:text-slate-100 cursor-default">
+                    <SkipForward className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="ml-2 font-mono text-[11.5px] tabular-nums text-slate-300">{formatTimecode(clock.currentTime)}</span>
                 </div>
               )}
               {source && !dualOn && (
@@ -3075,7 +3231,7 @@ export const VideoEditWindow: React.FC<{
 
             {rightPane === 'mixer' && (
               <aside aria-label="Mixer" className={`${PANEL} relative shrink-0 min-h-0 flex flex-col overflow-hidden`} style={{ width: inspectorShown }}>
-                <div className="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge">
+                <div className="vphead h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge">
                   <SlidersVertical className="w-4 h-4 text-violet-300" aria-hidden="true" />
                   <span className="text-[13px] font-semibold">Mixer</span>
                   <span className="text-[11px] text-slate-500 truncate">The sound of the MP4</span>
@@ -3115,7 +3271,7 @@ export const VideoEditWindow: React.FC<{
                 }}
                 className="absolute -left-[7px] top-3 bottom-3 z-20 w-2.5 cursor-col-resize rounded-full hover:bg-violet-400/40 focus-visible:bg-violet-400/60 focus:outline-none"
               />
-              <div className="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge min-w-0">
+              <div className="vphead h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge min-w-0">
                 {motionOpen ? <Orbit className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'clip' ? <Clapperboard className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'text' ? <Type className="w-4 h-4 text-fuchsia-300 shrink-0" /> : shown === 'caption' ? <Subtitles className="w-4 h-4 text-amber-300 shrink-0" /> : shown === 'look' ? <Contrast className="w-4 h-4 text-orange-300 shrink-0" /> : shown === 'main' ? <Move className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'audio' ? <AudioLines className="w-4 h-4 text-indigo-300 shrink-0" /> : <Film className="w-4 h-4 text-slate-400 shrink-0" />}
                 <span className="text-[13px] font-semibold shrink-0">{motionOpen ? 'Motion' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
                 <span className="text-[11px] text-slate-500 truncate">
@@ -3143,6 +3299,7 @@ export const VideoEditWindow: React.FC<{
                     <X className="w-3.5 h-3.5" />
                   </button>
                 )}
+                {oneBar && sideToggle('right')}
               </div>
               {multi.length > 1 && !motionOpen && (
                 <div role="status" className="shrink-0 flex items-center gap-2 px-3 py-1.5 border-b border-edge bg-sky-500/10 text-[11.5px] text-sky-100">
@@ -3429,7 +3586,7 @@ export const VideoEditWindow: React.FC<{
                 {insertLane.tools}
               </>,
               undefined, // No transport row: Space plays, [ ] set the speed, the corner shows where and how fast
-              { value: trackView, onChange: setTrackView },
+              { value: trackView, onChange: pickTrackView },
               { blade, setBlade, onPicked: onDubPicked, actions: dubActions, corner: { length: total, rate: playbackRate }, onMarquee: (keys, additive) => groupApi.current.marquee(keys, additive) }
             )}
             {insertLane.contextMenu}

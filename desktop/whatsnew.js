@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.105',
+    changes: [
+      'Turbo takes one slim top bar, so the picture gets more room. Each side panel hides from its own head.',
+      'Edit timing looks like Video edit: track badges, a timecode with the length, and play buttons in its own bar. Fades are plain: a small ↔ pointer at a clip’s top corner and its length while you drag.',
+      'A caption follows its dub line when you move or cut it, and no longer stretches back over silence. A new text lands below texts already on screen, and Dub & sync starts sooner: pauses are marked while you edit the script.',
+    ],
+  },  {
     version: '1.5.104',
     changes: [
       'One Transcribe button for one or many speakers: it listens closer every time. If a second voice is still missed, give their lines to Speaker 2 in the transcript’s Edit.',

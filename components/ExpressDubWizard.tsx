@@ -2639,7 +2639,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     pauseMarkAbort.current = abort;
     setPauseMarking((now) => new Set([...now, ...keys]));
     try {
-      const { marked, missed } = await requestPauseMarks(cues, targetLanguage, { signal: abort.signal });
+      const { marked, missed } = await requestPauseMarks(cues, targetLanguage, { signal: abort.signal, retryMissed: true });
       if (abort.signal.aborted) return;
       const next = withPauseMarks(latestSegments.current, marked);
       if (next) onReplaceSegments(next);
@@ -6384,6 +6384,28 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           </>
         );
 
+        /** Edit timing's play row, in its own bar (Mock B, 2026-12-10): the row under the lanes goes, the waves get its height. */
+        const timingTransport = (
+          <span className="flex flex-wrap items-center gap-2">
+            <span role="group" aria-label="Play" className="vgroup flex items-center gap-px rounded-[9px] border border-edge bg-slate-950 p-[2px]">
+              <button type="button" onClick={prevCue} title="Previous line" aria-label="Previous cue" className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 cursor-default">
+                <ChevronsLeft className="w-4 h-4" />
+              </button>
+              <button type="button" onClick={onTogglePlay} title={isPlaying ? 'Pause (Space)' : 'Play (Space)'} aria-label={isPlaying ? 'Pause' : 'Play'} className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-100 hover:text-white hover:bg-slate-800 cursor-default">
+                {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+              </button>
+              <button type="button" onClick={nextCue} title="Next line" aria-label="Next cue" className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 cursor-default">
+                <ChevronsRight className="w-4 h-4" />
+              </button>
+            </span>
+            <span className="font-mono text-[12.5px] text-slate-100 tabular-nums whitespace-nowrap">
+              <LiveClock currentTime={currentTime} isPlaying={isPlaying} getLiveTime={getLiveTime} />{' '}
+              <span className="text-slate-500">/ {formatClock((trackMode === 'both' && laneSpan) || heardDuration || totalLength)}</span>
+            </span>
+            {playerExtras}
+          </span>
+        );
+
         // While Dub & sync runs, and right after it finishes: what it is doing, with no settings.
         if (syncPage.show) {
           return (
@@ -6562,7 +6584,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           {/* Transport: the lines worth a listen play through it; once synced, the original over the synced dub */}
           {hasDub && (
             <section aria-label="Player" data-menu-bounds="" className="bg-slate-900/90 border border-edge rounded-2xl px-4 py-3 flex flex-col gap-3">
-              {timingOpen && !videoEditOpen && renderTimingEditor()}
+              {timingOpen && !videoEditOpen && renderTimingEditor(undefined, undefined, undefined, timingTransport)}
               {report && renderTakes && timingTakesUnit && (
                 <FloatingWindow
                   title={
@@ -6616,7 +6638,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   }}
                 />
               )}
-              {!syncedPlayer && (
+              {!syncedPlayer && !(timingOpen && !videoEditOpen) && (
               <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
