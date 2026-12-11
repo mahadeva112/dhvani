@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.120',
+    changes: [
+      "Edit timing looks like DaVinci's Fairlight: a big timecode, one flat panel, and the Original and dub tracks grow into the window up to a set size.",
+      "Fewer buttons: Split at pauses and Tighten sit under one Whole dub button, and a picked line shows only its speed, gain and fades. Everything else is in the line's right-click menu, Takes first. The card under the lanes shows the line you pick.",
+      'Video edit: a picked line keeps just Play, Takes and Lock by the Inspector title; the rest is in its right-click menu.',
+    ],
+  },
+  {
     version: '1.5.119',
     changes: ['Edit timing: dragging a line no longer freezes the window. The line now follows the mouse smoothly.'],
   },
