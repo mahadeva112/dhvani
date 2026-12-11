@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.124',
+    changes: [
+      'Video edit: Save this look works again. Click the + tile, name the look and press Enter; your looks show in the Inspector and under Yours in Caption styles, and a deleted one can be brought back with Undo.',
+      "Picking a colour opens the app's own colour picker everywhere, with a shade square, hue strip, hex box, a dropper and the colours you used lately.",
+      'Caption Position: Place, From edge and Left · right sit in matching rows, each with its own reset.',
+    ],
+  },
+  {
     version: '1.5.123',
     changes: [
       "Export for DaVinci: pick which folder in Resolve's Project Manager the new project goes in. Your own Resolve folders are listed, even with Resolve closed, and New folder makes one.",
