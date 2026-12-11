@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.117',
+    changes: [
+      'Video edit: new Screen page. Find screen text looks through the video for English text burned into the picture and puts your translation in its place, in the same spot, colour and animation (slide, pop, typewriter, fade). The old text is hidden under a matching band or the picture from just before it.',
+      'Replaced texts sit on their own SC lane, and Export for DaVinci brings them along as pictures on a track over the video.',
+    ],
+  },
+  {
     version: '1.5.116',
     changes: ['Export subtitles: with Keep punctuation off, the marks you type by hand now stay in the file. Only the marks the automatic subtitles brought are left out.'],
   },
