@@ -14,6 +14,7 @@ import { CONFIG_DIR } from '../env.js';
 import {
   buildFcpxml,
   framesToSeconds,
+  keepOneStartTimecode,
   parseMediaInfo,
   rateOf,
   safeFileName,
@@ -192,6 +193,8 @@ davinciRouter.put(
         }),
         fs.createWriteStream(part)
       );
+      // One start timecode only: a bext, iXML or XMP left in from another app (Adobe's sit after the audio) made Resolve show the clips offline.
+      if (layout) await keepOneStartTimecode(part);
       await fs.promises.rename(part, file);
     } catch (err) {
       await fs.promises.rm(part, { force: true });

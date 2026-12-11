@@ -10,7 +10,9 @@ import {
   buildFcpxml,
   insertChains,
   fcpTime,
+  keepOneStartTimecode,
   parseMediaInfo,
+  readWavChunks,
   partitionClips,
   rateFromFps,
   safeFileName,
@@ -263,6 +265,81 @@ test('a WAV that already has a bext keeps its own', async () => {
   const once = (await through(wavOf([1, 2, 3, 4]), { timeReferenceSeconds: 10 })).out;
   const twice = (await through(once, { timeReferenceSeconds: 99 })).out;
   assert.ok(twice.equals(once));
+});
+
+/** A chunk: its id, size and body, padded to an even length. */
+const chunkOf = (id, body) => {
+  const head = Buffer.alloc(8);
+  head.write(id, 0, 4, 'latin1');
+  head.writeUInt32LE(body.length, 4);
+  return Buffer.concat([head, body, body.length % 2 ? Buffer.alloc(1) : Buffer.alloc(0)]);
+};
+
+/** A WAV as Adobe Media Encoder writes it: its LIST, bext (00:00:00:00), iXML and XMP after the audio. */
+const adobeWav = (samples) => {
+  const wav = wavOf(samples);
+  const tail = Buffer.concat([
+    chunkOf('LIST', Buffer.from('INFOISFT\u0006\u0000\u0000\u0000Adobe\u0000', 'latin1')),
+    chunkOf('bext', Buffer.alloc(602)),
+    chunkOf('iXML', Buffer.from('<BWFXML><SPEED><TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_LO>0</TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_LO></SPEED></BWFXML>', 'latin1')),
+    chunkOf('_PMX', Buffer.from('<x:xmpmeta><xmpDM:startTimecode/></x:xmpmeta>', 'latin1')),
+  ]);
+  const out = Buffer.concat([wav, tail]);
+  out.writeUInt32LE(out.length - 8, 4);
+  return out;
+};
+
+const onDisk = async (bytes) => {
+  const fs = await import('node:fs');
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dhvani-wav-'));
+  const file = path.join(dir, 'track.wav');
+  await fs.promises.writeFile(file, bytes);
+  return { file, read: () => fs.promises.readFile(file), done: () => fs.promises.rm(dir, { recursive: true, force: true }) };
+};
+
+test("a WAV with another app's start timecode after its audio keeps only DHVANI's, every sample as it was", async () => {
+  const samples = Array.from({ length: 4800 }, (_, i) => ((i * 53) % 3000) - 1500);
+  const src = adobeWav(samples);
+  const { out } = await through(src, { timeReferenceSeconds: 3600, description: 'All Music' });
+  const disk = await onDisk(out);
+  try {
+    assert.deepEqual(await keepOneStartTimecode(disk.file), ['bext', 'iXML', '_PMX']);
+    const fixed = await disk.read();
+    assert.equal(fixed.length, out.length, 'same size: only chunk names change');
+    const fs = await import('node:fs');
+    const handle = await fs.promises.open(disk.file, 'r');
+    const chunks = await readWavChunks(handle).finally(() => handle.close());
+    assert.deepEqual(chunks.map((c) => c.id), ['fmt ', 'bext', 'data', 'LIST', 'JUNK', 'JUNK', 'JUNK']);
+    const layout = wavLayout(fixed);
+    assert.equal(fixed.readUInt32LE(fixed.indexOf('bext') + 8 + 338), 3600 * 48000, 'the one bext left says 01:00:00:00');
+    assert.ok(fixed.subarray(layout.dataAt, layout.dataAt + 8 + layout.dataSize).equals(src.subarray(wavLayout(src).dataAt, wavLayout(src).dataAt + 8 + layout.dataSize)), 'audio bytes identical');
+    // Run again: nothing left to change.
+    assert.deepEqual(await keepOneStartTimecode(disk.file), []);
+  } finally {
+    await disk.done();
+  }
+});
+
+test("a WAV's own bext before its audio stays; a later one doesn't, and a plain WAV or an MP3 is left alone", async () => {
+  const own = (await through(wavOf([1, 2, 3, 4]), { timeReferenceSeconds: 10 })).out;
+  const withLater = Buffer.concat([own, chunkOf('bext', Buffer.alloc(602))]);
+  withLater.writeUInt32LE(withLater.length - 8, 4);
+  for (const [bytes, renamed] of [
+    [withLater, ['bext']],
+    [own, []],
+    [wavOf([5, 6, 7]), []],
+    [Buffer.from('ID3\u0004 fake mp3', 'latin1'), []],
+  ]) {
+    const disk = await onDisk(bytes);
+    try {
+      assert.deepEqual(await keepOneStartTimecode(disk.file), renamed);
+      const after = await disk.read();
+      assert.equal(after.length, bytes.length);
+      if (renamed.length === 0) assert.ok(after.equals(bytes));
+    } finally {
+      await disk.done();
+    }
+  }
 });
 
 test("Studio one-click finds Resolve's own Python and scripting files", async () => {

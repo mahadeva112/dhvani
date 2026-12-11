@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pathToFileURL } from 'node:url';
@@ -749,4 +750,60 @@ export const withBextTimecode = ({ timeReferenceSeconds, description, onLayout =
       callback();
     },
   });
+};
+
+/**
+ * Chunks besides a `bext` that can say where a WAV starts: `iXML` (its
+ * TIMESTAMP) and the XMP Adobe writes (`_PMX`, its startTimecode).
+ */
+const START_CHUNKS = new Set(['bext', 'iXML', '_PMX']);
+
+/**
+ * Every chunk of a WAV on disk, the ones after its audio too: { id, at (its
+ * header's byte), size }. Null for anything that isn't a RIFF WAV. Stops at a
+ * chunk that runs past the end (a cut-short file, or RF64's 0xFFFFFFFF size).
+ */
+export const readWavChunks = async (handle) => {
+  const { size: fileSize } = await handle.stat();
+  const h = Buffer.alloc(12);
+  const { bytesRead } = await handle.read(h, 0, 12, 0);
+  if (bytesRead < 12 || h.toString('latin1', 0, 4) !== 'RIFF' || h.toString('latin1', 8, 12) !== 'WAVE') return null;
+  const chunks = [];
+  for (let at = 12; at + 8 <= fileSize && chunks.length < 10000; ) {
+    if ((await handle.read(h, 0, 8, at)).bytesRead < 8) break;
+    const size = h.readUInt32LE(4);
+    chunks.push({ id: h.toString('latin1', 0, 4), at, size });
+    if (at + 8 + size > fileSize) break;
+    at += 8 + size + (size % 2);
+  }
+  return chunks;
+};
+
+/**
+ * Leaves a WAV on disk with one place that says where it starts: its first
+ * `bext`, the one before its audio (DHVANI's, or the file's own). Any other
+ * bext, iXML or XMP is renamed JUNK, which every reader skips: only those 4
+ * bytes change, never the file's size or a sample. Adobe Media Encoder puts
+ * its own bext (00:00:00:00), iXML and XMP after the audio; Resolve took that
+ * start over DHVANI's 01:00:00:00, so the clips asked for a part of the file
+ * it "didn't have" and showed red as Media Offline (2026-12-11). Returns the
+ * ids renamed, in file order.
+ */
+export const keepOneStartTimecode = async (file) => {
+  const handle = await fs.promises.open(file, 'r+');
+  try {
+    const chunks = await readWavChunks(handle);
+    if (!chunks) return [];
+    const dataAt = chunks.find((c) => c.id === 'data')?.at ?? Infinity;
+    const kept = chunks.find((c) => c.id === 'bext' && c.at < dataAt);
+    const renamed = [];
+    for (const chunk of chunks) {
+      if (!START_CHUNKS.has(chunk.id) || chunk === kept) continue;
+      await handle.write(Buffer.from('JUNK', 'latin1'), 0, 4, chunk.at);
+      renamed.push(chunk.id);
+    }
+    return renamed;
+  } finally {
+    await handle.close();
+  }
 };
