@@ -5,6 +5,10 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.119',
+    changes: ['Edit timing: dragging a line no longer freezes the window. The line now follows the mouse smoothly.'],
+  },
+  {
     version: '1.5.118',
     changes: ["Export for DaVinci: audio tracks you dragged into Edit timing no longer show red as Media Offline in Resolve. Some apps (Adobe Media Encoder, for one) hide their own start time at the end of a WAV; the exported copy now keeps only DHVANI's, so the clips play where they belong. Your own files and their sound are not changed."],
   },

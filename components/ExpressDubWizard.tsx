@@ -6595,7 +6595,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   live={syncEditLive}
                   onBankAudio={onEditTimingAudio}
                   onDraft={onSyncEditDraft}
-                  onDragEdits={setDragEdits}
+                  // Only Video edit shows captions that follow a drag: in Edit timing this state drew the whole Dub page again on every frame of a drag, which froze it (2026-12-11).
+                  onDragEdits={videoEditOpen ? setDragEdits : undefined}
                   onRetry={() => onRetrySyncEditRender?.()}
                   sourceBuffer={activeJob.audioBuffer}
                   total={sourceLength || syncedLength}
