@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Eye, EyeOff, Languages, Loader2, Palette, Play, Replace, ReplaceAll, ScanText, Square, Undo2, X, Orbit, Type, Eraser } from 'lucide-react';
 import { InspectorCard, InspectorRow, Segmented } from './InspectorCard';
 import { Select } from './Select';
+import { ColorPicker } from './ColorPicker';
 import {
   clockText,
   coverFor,
@@ -600,10 +601,10 @@ export const ScreenTextInspector: React.FC<{ screen: ScreenText; find: ScreenFin
       {look && (
         <InspectorCard icon={Palette} title="Look (matched)">
           <InspectorRow label="Text">
-            <input type="color" value={look.textColor} onChange={(e) => setColor('textColor', e.target.value)} aria-label="Text colour" className="w-8 h-6 rounded border border-edge bg-transparent cursor-default" />
+            <ColorPicker value={look.textColor} onChange={(c) => setColor('textColor', c)} label="Text colour" />
           </InspectorRow>
           <InspectorRow label="Band">
-            <input type="color" value={look.bandColor} onChange={(e) => setColor('bandColor', e.target.value)} aria-label="Band colour" className="w-8 h-6 rounded border border-edge bg-transparent cursor-default" />
+            <ColorPicker value={look.bandColor} onChange={(c) => setColor('bandColor', c)} label="Band colour" />
           </InspectorRow>
         </InspectorCard>
       )}

@@ -34,6 +34,96 @@ const loadSaved = (): Saved[] => {
   }
 };
 
+/*
+ * The saved looks, shared: the Inspector and the Effects Library each show
+ * them, so a look saved in one shows in the other at once.
+ */
+const SAVED_EVENT = 'dhvani-caption-looks';
+const storeSaved = (next: Saved[]) => {
+  localStorage.setItem(SAVED_KEY, JSON.stringify(next));
+  window.dispatchEvent(new Event(SAVED_EVENT));
+};
+const useSavedLooks = () => {
+  const [saved, setSaved] = useState<Saved[]>(loadSaved);
+  useEffect(() => {
+    const reload = () => setSaved(loadSaved());
+    window.addEventListener(SAVED_EVENT, reload);
+    window.addEventListener('storage', reload);
+    return () => {
+      window.removeEventListener(SAVED_EVENT, reload);
+      window.removeEventListener('storage', reload);
+    };
+  }, []);
+  return saved;
+};
+
+/**
+ * The Save tile: a click turns it into a name box in place (Enter saves, Esc
+ * lets go). The app draws the box itself: the desktop app never opens the
+ * browser's own window.prompt, so asking with that saved nothing.
+ */
+const SaveLookTile: React.FC<{ small: boolean; taken: (name: string) => boolean; onSave: (name: string) => void }> = ({ small, taken, onSave }) => {
+  const [name, setName] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (name !== null) input.current?.select();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name !== null]);
+  const height = small ? 'min-h-[62px]' : 'min-h-[84px]';
+  if (name === null)
+    return (
+      <button
+        type="button"
+        onClick={() => setName('My look')}
+        title="Save this look: keep it as it is now (font too), to pick again in any project"
+        aria-label="Save this look"
+        className={`${height} rounded-xl border border-dashed border-slate-600 hover:border-violet-400 text-slate-400 hover:text-violet-200 flex items-center justify-center cursor-default`}
+      >
+        <Plus className={small ? 'w-4 h-4' : 'w-5 h-5'} />
+      </button>
+    );
+  const clean = name.trim().slice(0, 40);
+  const clash = clean !== '' && taken(clean);
+  const save = () => {
+    if (!clean || clash) return;
+    onSave(clean);
+    setName(null);
+  };
+  return (
+    <div className={`${height} col-span-2 rounded-xl border border-violet-400 bg-[#121316] p-1.5 flex flex-col justify-center gap-1.5`}>
+      <input
+        ref={input}
+        autoFocus
+        value={name}
+        maxLength={40}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') save();
+          if (e.key === 'Escape') setName(null);
+        }}
+        aria-label="Name for this look"
+        placeholder="Name this look"
+        className={`w-full rounded-md bg-slate-950 border ${clash ? 'border-amber-400/70' : 'border-slate-600 focus:border-violet-400'} px-1.5 py-1 text-[11.5px] text-slate-100 outline-none`}
+      />
+      <div className="flex items-center gap-1.5">
+        {clash ? <span className="flex-1 min-w-0 truncate text-[10.5px] text-amber-300" title="A saved look already has this name">Name taken</span> : <span className="flex-1" />}
+        <button type="button" onClick={() => setName(null)} className="px-2 py-0.5 rounded-md border border-slate-600 text-[10.5px] text-slate-300 hover:text-white cursor-default">
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={save}
+          disabled={!clean || clash}
+          className="px-2 py-0.5 rounded-md bg-violet-500 hover:bg-violet-400 disabled:opacity-40 text-[10.5px] text-white cursor-default"
+        >
+          Save
+        </button>
+      </div>
+    </div>
+  );
+};
+
 /** Draws a caption over a still (or a dark frame) on a canvas sized to its box. */
 const useStillCanvas = (
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
@@ -140,7 +230,16 @@ export const StylePanel: React.FC<{
   );
   const set = (patch: Partial<CaptionStyle>) => onChange({ ...style, ...patch });
   const text = (sample || SAMPLE).replace(/\s*\n\s*/g, ' ');
-  const [saved, setSaved] = useState<Saved[]>(loadSaved);
+  const saved = useSavedLooks();
+  /** The Effects Library's Styles page: every look, or only yours. */
+  const [onlyYours, setOnlyYours] = useState(false);
+  /** A look just deleted, with where it was, for "Undo" a few seconds. */
+  const [deleted, setDeleted] = useState<{ look: Saved; at: number } | null>(null);
+  useEffect(() => {
+    if (!deleted) return;
+    const t = window.setTimeout(() => setDeleted(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [deleted]);
   // The font itself, before drawing with it.
   useEffect(() => {
     document.fonts?.load(captionFont(style, 24), text).catch(() => {});
@@ -148,18 +247,24 @@ export const StylePanel: React.FC<{
 
   const isSaved = (p: CaptionStyle) => JSON.stringify(p) === JSON.stringify(style);
   const isPreset = (p: Partial<CaptionStyle>) => Object.entries(p).every(([k, v]) => (style as unknown as Record<string, unknown>)[k] === v);
-  const savePreset = () => {
-    const label = window.prompt('A name for this look:', 'My look');
-    if (!label) return;
-    const next = [...saved, { id: `my${Date.now().toString(36)}`, label: label.slice(0, 40), style }];
-    setSaved(next);
-    localStorage.setItem(SAVED_KEY, JSON.stringify(next));
-  };
+  const nameTaken = (name: string) => saved.some((p) => p.label.trim().toLowerCase() === name.toLowerCase());
+  const savePreset = (label: string) => storeSaved([...loadSaved(), { id: `my${Date.now().toString(36)}`, label, style }]);
   const removePreset = (id: string) => {
-    const next = saved.filter((p) => p.id !== id);
-    setSaved(next);
-    localStorage.setItem(SAVED_KEY, JSON.stringify(next));
+    const now = loadSaved();
+    const at = now.findIndex((p) => p.id === id);
+    if (at < 0) return;
+    setDeleted({ look: now[at], at });
+    storeSaved(now.filter((p) => p.id !== id));
   };
+  const undoDelete = () => {
+    if (!deleted) return;
+    const now = loadSaved().filter((p) => p.id !== deleted.look.id);
+    storeSaved([...now.slice(0, deleted.at), deleted.look, ...now.slice(deleted.at)]);
+    setDeleted(null);
+  };
+  /** The Library's own Styles page (not the Inspector, not a search or Favourites). */
+  const libraryPage = part === 'looks' && !bare;
+  const yoursOnly = libraryPage && onlyYours;
   const timingNote =
     (style.highlight || style.animIn === 'words') &&
     (wordTiming.status === 'timing' ? (
@@ -224,8 +329,33 @@ export const StylePanel: React.FC<{
       ) : (
         forAll !== undefined && <p className="px-0.5 -mt-1 text-[11px] text-slate-500">The look is the same for all {forAll} captions.</p>
       )}
+      {libraryPage && (
+        <div role="tablist" aria-label="Which looks" className="flex flex-wrap gap-1 -mt-1">
+          {([
+            [false, 'All'],
+            [true, `Yours${saved.length ? ` ${saved.length}` : ''}`],
+          ] as const).map(([yours, name]) => (
+            <button
+              key={name}
+              type="button"
+              role="tab"
+              aria-selected={onlyYours === yours}
+              onClick={() => setOnlyYours(yours)}
+              title={yours ? 'Only the looks you saved' : undefined}
+              className={`h-5 px-2 rounded-full border text-[10.5px] leading-none whitespace-nowrap cursor-default transition-colors ${
+                onlyYours === yours ? 'bg-violet-500/20 border-violet-400/50 text-violet-50' : 'bg-white/[0.04] border-transparent text-slate-400 hover:text-slate-100 hover:bg-white/[0.08]'
+              }`}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+      {yoursOnly && saved.length === 0 && (
+        <p className="px-0.5 text-[11px] text-slate-500">No saved looks yet. Set a look in the Inspector, then Save this look: it shows here for every project.</p>
+      )}
       <div className={`grid ${compactLooks ? 'grid-cols-4 gap-1.5' : 'grid-cols-3 gap-2'}`}>
-        {presets.map((p) => (
+        {!yoursOnly && presets.map((p) => (
           <PresetTile
             key={p.id}
             small={compactLooks}
@@ -242,17 +372,16 @@ export const StylePanel: React.FC<{
         {!bare && saved.map((p) => (
           <PresetTile key={p.id} small={compactLooks} label={p.label} style={p.style} on={isSaved(p.style)} onPick={() => onChange(p.style)} onRemove={() => removePreset(p.id)} />
         ))}
-        {!bare && (
-        <button
-          type="button"
-          onClick={savePreset}
-          title="Keep the look as it is now (font too), to pick again in any project"
-          className={`${compactLooks ? 'min-h-[62px] text-[10.5px]' : 'min-h-[84px] text-[11px]'} rounded-xl border border-dashed border-slate-600 hover:border-violet-400 text-slate-400 hover:text-violet-200 flex flex-col items-center justify-center gap-1 cursor-default`}
-        >
-          <Plus className="w-4 h-4" /> Save this look
-        </button>
-        )}
+        {!bare && <SaveLookTile small={compactLooks} taken={nameTaken} onSave={savePreset} />}
       </div>
+      {!bare && deleted && (
+        <p className="px-0.5 -mt-1 text-[11px] text-slate-400 flex items-center gap-2">
+          <span className="flex-1 min-w-0 truncate">Deleted "{deleted.look.label}"</span>
+          <button type="button" onClick={undoDelete} className="shrink-0 underline underline-offset-2 text-slate-200 hover:text-white cursor-default">
+            Undo
+          </button>
+        </p>
+      )}
       </>
       )}
       {part !== 'looks' && (
@@ -279,28 +408,32 @@ export const StylePanel: React.FC<{
       />
 
       <Card icon={MapPin} title="Position" value={`${style.place}${style.place === 'middle' ? '' : ` · ${style.margin.toFixed(1)} %`}`} {...resetOf(['place', 'margin', 'offsetX'])}>
-        <div className="flex gap-3 items-center pt-2">
-          <div className="relative w-[120px] h-[68px] rounded-md overflow-hidden border border-edge shrink-0 bg-[#1b1c20]" aria-hidden="true">
-            <span className="absolute inset-[6%] border border-dashed border-amber-300/50 rounded-sm" />
-            <span
-              className="absolute inset-x-4 h-2.5 rounded-sm bg-violet-400/90"
-              style={style.place === 'top' ? { top: `${style.margin}%` } : style.place === 'middle' ? { top: 'calc(50% - 5px)' } : { bottom: `${style.margin}%` }}
-            />
-          </div>
-          <div className="flex-1 flex flex-col gap-2">
-            <Segmented
-              label="Place"
-              value={style.place}
-              options={[
-                ['top', 'Top'],
-                ['middle', 'Middle'],
-                ['bottom', 'Bottom'],
-              ]}
-              onChange={(place) => set({ place })}
-            />
-            {style.place !== 'middle' && <Range label="From the edge" value={style.margin} min={0} max={30} step={0.5} shown={`${style.margin.toFixed(1)} %`} onChange={(margin) => set({ margin })} />}
-          </div>
-        </div>
+        <LookChoice
+          label="Place"
+          value={style.place}
+          options={[
+            ['top', 'Top'],
+            ['middle', 'Middle'],
+            ['bottom', 'Bottom'],
+          ]}
+          onChange={(place) => set({ place })}
+          dirty={style.place !== DEFAULT_CAPTION_STYLE.place}
+          onReset={() => set({ place: DEFAULT_CAPTION_STYLE.place })}
+        />
+        {style.place !== 'middle' && (
+          <LookSlider
+            label="From edge"
+            value={style.margin}
+            min={0}
+            max={30}
+            step={0.5}
+            digits={1}
+            unit=" %"
+            onChange={(margin) => set({ margin })}
+            dirty={style.margin !== DEFAULT_CAPTION_STYLE.margin}
+            onReset={() => set({ margin: DEFAULT_CAPTION_STYLE.margin })}
+          />
+        )}
         <LookSlider
           label="Left · right"
           value={style.offsetX ?? 0}

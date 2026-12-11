@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CaseSensitive, Droplet, Layers, PenLine, Ratio, Square, SunMedium, WrapText } from 'lucide-react';
 import { Select } from './Select';
+import { ColorPicker } from './ColorPicker';
 import { FontScriptNote, FontSelect } from './FontSelect';
 import { InspectorCard, InspectorToggle } from './InspectorCard';
 import { WEIGHTS, type ShadeLayers, type TextShade } from '../services/textShade';
@@ -209,9 +210,7 @@ export const LookColor: React.FC<{ label: string; value: string; colors: string[
             style={{ background: c }}
           />
         ))}
-        <label className="relative w-[17px] h-[17px] rounded-full border border-white/15 overflow-hidden cursor-default" title="Any colour" style={{ background: 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' }}>
-          <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label={`${label}: any colour`} className="absolute inset-0 opacity-0" />
-        </label>
+        <ColorPicker look="more" value={value} onChange={onChange} label={label} rowColors={colors} size={17} />
         <input
           value={txt}
           maxLength={7}

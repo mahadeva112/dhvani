@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Loader2, RotateCcw, TriangleAlert } from 'lucide-react';
 import { Select } from './Select';
+import { ColorPicker } from './ColorPicker';
 import { FontSelect } from './FontSelect';
 import { useLiveFrame } from './useLiveTime';
 import type { ReviewClock } from './ReviewVideoPanel';
@@ -683,7 +684,6 @@ export type WordTimingState = { status: 'idle' | 'timing' | 'done' | 'failed'; r
 
 const label = 'text-[11.5px] text-slate-400';
 const row = 'flex items-center justify-between gap-3';
-const swatch = 'w-8 h-7 rounded-md border border-edge bg-transparent cursor-default p-0.5';
 
 const Toggle: React.FC<{ on: boolean; onChange: (on: boolean) => void; label: string; hint?: string }> = ({ on, onChange, label: text, hint }) => (
   <label className={`${row} cursor-default`} title={hint}>
@@ -763,13 +763,13 @@ export const CaptionLookPanel: React.FC<{
         <Toggle label="Bold" on={style.bold} onChange={(bold) => set({ bold })} />
         <div className={row}>
           <span className={label}>Colour</span>
-          <input type="color" value={style.color} onChange={(e) => set({ color: e.target.value })} aria-label="Text colour" className={swatch} />
+          <ColorPicker value={style.color} onChange={(color) => set({ color })} label="Text colour" />
         </div>
         <Range label="Outline" value={style.outline} min={0} max={12} step={0.5} onChange={(outline) => set({ outline })} shown={style.outline > 0 ? `${style.outline}` : 'none'} />
         {style.outline > 0 && (
           <div className={row}>
             <span className={label}>Outline colour</span>
-            <input type="color" value={style.outlineColor} onChange={(e) => set({ outlineColor: e.target.value })} aria-label="Outline colour" className={swatch} />
+            <ColorPicker value={style.outlineColor} onChange={(outlineColor) => set({ outlineColor })} label="Outline colour" />
           </div>
         )}
       </div>
@@ -781,7 +781,7 @@ export const CaptionLookPanel: React.FC<{
           <>
             <div className={row}>
               <span className={label}>Box colour</span>
-              <input type="color" value={style.boxColor} onChange={(e) => set({ boxColor: e.target.value })} aria-label="Box colour" className={swatch} />
+              <ColorPicker value={style.boxColor} onChange={(boxColor) => set({ boxColor })} label="Box colour" />
             </div>
             <Range label="See-through" value={1 - style.boxOpacity} min={0} max={1} step={0.05} onChange={(v) => set({ boxOpacity: Math.round((1 - v) * 100) / 100 })} shown={`${Math.round((1 - style.boxOpacity) * 100)} %`} />
           </>
@@ -820,7 +820,7 @@ export const CaptionLookPanel: React.FC<{
           <>
             <div className={row}>
               <span className={label}>Its colour</span>
-              <input type="color" value={style.highlightColor} onChange={(e) => set({ highlightColor: e.target.value })} aria-label="Colour of the word being said" className={swatch} />
+              <ColorPicker value={style.highlightColor} onChange={(highlightColor) => set({ highlightColor })} label="Colour of the word being said" />
             </div>
             <Toggle label="A little bigger" on={style.highlightPop} onChange={(highlightPop) => set({ highlightPop })} />
             <p aria-live="polite" className="text-[11px] leading-snug text-slate-500 flex items-start gap-1.5">

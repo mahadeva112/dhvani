@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronDown, RotateCcw } from 'lucide-react';
+import { ColorPicker } from './ColorPicker';
 
 /*
  * The Video edit inspector's building blocks, so every tab (Mix, Captions,
@@ -146,9 +147,7 @@ export const Swatches: React.FC<{ value: string; colors: string[]; onChange: (c:
         style={{ background: c }}
       />
     ))}
-    <label className="relative w-[22px] h-[22px] rounded-full border border-white/15 overflow-hidden cursor-default" title="Any colour" style={{ background: 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' }}>
-      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label={`${label}: any colour`} className="absolute inset-0 opacity-0" />
-    </label>
+    <ColorPicker look="more" value={value} onChange={onChange} label={label} rowColors={colors} size={22} />
   </span>
 );
 
