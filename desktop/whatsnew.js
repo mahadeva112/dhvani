@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.125',
+    changes: [
+      'Video edit → Screen: the texts found show as boxes on the picture. Drag a box to move it, or its edges to size it. Draw a box reads just the words you draw round.',
+      'Pick several texts with Ctrl or Shift and delete or translate them together, with one Undo. Replace with types in your dub language from English letters.',
+      'The Library icons are plain grey, and the Effects previews are smaller.',
+    ],
+  },
+  {
     version: '1.5.124',
     changes: [
       'Video edit: Save this look works again. Click the + tile, name the look and press Enter; your looks show in the Inspector and under Yours in Caption styles, and a deleted one can be brought back with Undo.',
