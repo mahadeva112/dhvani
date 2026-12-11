@@ -192,7 +192,37 @@ export interface ScreenFind {
   cover?: CoverKind;
   /** Its coming in (or going) picked by hand, not as found. */
   motionSet?: { in?: boolean; out?: boolean };
+  /** Found from a box the user drew on the picture (never listed as unsure). */
+  drawn?: boolean;
+  /** Its box set by hand on the picture: kept as it is. */
+  placed?: boolean;
 }
+
+/** Where a find sits on the picture, in words: "Top left", "Bottom", "Centre". */
+export const placeOf = (box: ShareBox): string => {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const v = cy < 0.34 ? 'Top' : cy > 0.66 ? 'Bottom' : 'Middle';
+  const h = box.w > 0.6 ? '' : cx < 0.34 ? 'left' : cx > 0.66 ? 'right' : '';
+  if (v === 'Middle' && !h) return 'Centre';
+  return h ? `${v} ${h}` : v;
+};
+
+/** The box a find is placed in now: as measured (or set by hand), else where the model put it. */
+export const boxOf = (find: ScreenFind): ShareBox => find.look?.box ?? find.box;
+
+/**
+ * A find that is likely not words put on the video: one short word (2–4
+ * letters, like "no" or "such" read off a shawl or a sign), or one that
+ * shows for less than half a second. Listed faded, for the user to drop.
+ */
+export const unsureFind = (find: ScreenFind): boolean => {
+  if (find.drawn || find.placed) return false;
+  const w = words(find.text);
+  const letters = w.join('').replace(/\p{N}/gu, '');
+  if (w.length === 1 && letters.length > 0 && letters.length <= 4 && !/\d/.test(find.text)) return true;
+  return find.measured === true && find.end - find.start < 0.5;
+};
 
 /** The Screen page's state, saved with the project. */
 export interface ScreenTextState {

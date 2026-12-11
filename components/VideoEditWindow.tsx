@@ -41,7 +41,7 @@ import { SubtitleEditor, loadMaxCps } from './SubtitleEditor';
 import type { EditedSubtitle, TimelineNote } from '../types';
 import { mergeSubtitles, splitSubtitleAt, type WordTime } from '../services/subtitleEdits';
 import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState } from './CaptionLook';
-import { ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
+import { ScreenBoxes, ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
 import type { ScreenTextState, ScriptPair } from '../services/screenText';
 import { StylePanel, findCaptionLooks } from './StylePanel';
 import { InspectorCard, InspectorRange, InspectorTabs } from './InspectorCard';
@@ -359,15 +359,6 @@ const RAIL_NAMES: Partial<Record<PanelId, string>> = {
   screen: 'Screen',
   transitions: 'Transitions',
   filters: 'Looks',
-};
-/** Each group's colour on the rail: the icon's tint, and its box when picked. */
-const RAIL_TINT: Record<string, { icon: string; box: string }> = {
-  fav: { icon: 'text-amber-300', box: 'bg-amber-300 shadow-amber-400/30' },
-  Media: { icon: 'text-sky-400', box: 'bg-sky-400 shadow-sky-400/30' },
-  Captions: { icon: 'text-amber-400', box: 'bg-amber-400 shadow-amber-400/30' },
-  Text: { icon: 'text-fuchsia-400', box: 'bg-fuchsia-400 shadow-fuchsia-400/30' },
-  Video: { icon: 'text-emerald-400', box: 'bg-emerald-400 shadow-emerald-400/30' },
-  Audio: { icon: 'text-cyan-400', box: 'bg-cyan-400 shadow-cyan-400/30' },
 };
 /** What the Inspector's tabs are for each kind of thing picked (and for the project, with nothing picked). */
 type InspectorTab = { id: string; label: string; icon: React.ComponentType<{ className?: string }>; hint: string };
@@ -2126,7 +2117,13 @@ export const VideoEditWindow: React.FC<{
   // The Motion page: where a click lands, and what is there now.
   const motionOpen = pageOpen && panel === 'motion';
   // The Screen page with a find picked: the Inspector sets that find.
-  const screenFind = pageOpen && panel === 'screen' ? screen.picked : null;
+  const screenOpen = pageOpen && panel === 'screen';
+  const screenFind = screenOpen ? screen.picked : null;
+  // Drawing on the picture ends when the Screen page is put away.
+  const { drawing: screenDrawing, setDrawing: setScreenDrawing } = screen;
+  useEffect(() => {
+    if (!screenOpen && screenDrawing) setScreenDrawing(false);
+  }, [screenOpen, screenDrawing, setScreenDrawing]);
   // The Inspector's tabs: by what is picked (the project with nothing picked); the Motion page and a dub line have their own.
   const tabKind: keyof typeof INSPECTOR_TABS | null = motionOpen || screenFind ? null : shown === null ? 'project' : shown === 'clip' || shown === 'text' || shown === 'caption' ? shown : null;
   const tabNow = tabKind ? (inspectorTab[tabKind] ?? INSPECTOR_TABS[tabKind][0].id) : '';
@@ -2783,7 +2780,6 @@ export const VideoEditWindow: React.FC<{
                         const item = tabs.find((t) => t.id === id);
                         if (!item) return null;
                         const { label, icon: Icon, hint } = item;
-                        const tint = RAIL_TINT[group.heading ?? 'fav'];
                         const on = pageOpen && panel === id && (searching ? searchKind === id : true);
                         const count = libCount[id];
                         // The count shows on the icon for Favourites, and while searching for every kind it finds.
@@ -2798,10 +2794,10 @@ export const VideoEditWindow: React.FC<{
                             title={on && !searching ? `${label}: click again to fold the Library` : `${label}${count !== undefined ? ` (${count})` : ''}: ${hint}`}
                             onClick={() => openKind(id)}
                             className={`relative h-13 shrink-0 rounded-[10px] flex flex-col items-center justify-center gap-0.5 cursor-default transition-colors ${
-                              on ? 'text-white' : 'text-slate-400 hover:text-white hover:bg-white/5'
+                              on ? 'text-white bg-white/[0.08]' : 'text-slate-400 hover:text-white hover:bg-white/5'
                             } ${searching && count === 0 ? 'opacity-40' : ''}`}
                           >
-                            <span className={`w-7.5 h-6.5 rounded-lg grid place-items-center transition-colors ${on ? `${tint.box} text-slate-950 shadow-lg` : tint.icon}`}>
+                            <span className="w-7.5 h-6.5 rounded-lg grid place-items-center">
                               <Icon className="w-4 h-4" />
                             </span>
                             <span className="max-w-full px-0.5 truncate text-[9.5px] leading-none tracking-tight">{RAIL_NAMES[id] ?? label}</span>
@@ -3040,6 +3036,7 @@ export const VideoEditWindow: React.FC<{
                     zoom={view.z}
                     person={personCut}
                   />
+                  {screenOpen && !framed && <ScreenBoxes screen={screen} clock={clock} aspect={videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9} />}
                 </FramedPicture>
                 </div>
                 {fullscreen && (

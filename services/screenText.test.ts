@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { screenStills } from './screenTextStills.ts';
-import { lettersIn, fillFromScript, findState, gatherFinds, likeness, matchScript, motionOf, replacementText, textInFor, textOutFor, type Presence, sameAs, textColours, type ScreenSample, type ScriptPair } from './screenText.ts';
+import { boxOf, lettersIn, fillFromScript, placeOf, unsureFind, type ScreenFind, findState, gatherFinds, likeness, matchScript, motionOf, replacementText, textInFor, textOutFor, type Presence, sameAs, textColours, type ScreenSample, type ScriptPair } from './screenText.ts';
 
 const box = { x: 0.05, y: 0.8, w: 0.4, h: 0.08 };
 const at = (t: number, ...texts: string[]): ScreenSample => ({ t, items: texts.map((text) => ({ text, kind: 'title' as const, box })) });
@@ -176,4 +176,30 @@ test('a text typed in letter by letter is one find from its first letter', () =>
   assert.equal(finds.length, 1);
   assert.equal(finds[0].text, 'Type it out');
   assert.equal(finds[0].start, 14.5);
+});
+
+const findOf = (text: string, more: Partial<ScreenFind> = {}): ScreenFind => ({ id: 'f', text, kind: 'title', start: 0, end: 3, box, replace: '', ...more });
+
+test('a find says where it sits on the picture in words', () => {
+  assert.equal(placeOf({ x: 0.05, y: 0.05, w: 0.4, h: 0.1 }), 'Top left');
+  assert.equal(placeOf({ x: 0.25, y: 0.8, w: 0.5, h: 0.08 }), 'Bottom');
+  assert.equal(placeOf({ x: 0.1, y: 0.85, w: 0.8, h: 0.08 }), 'Bottom');
+  assert.equal(placeOf({ x: 0.4, y: 0.45, w: 0.2, h: 0.1 }), 'Centre');
+  assert.equal(placeOf({ x: 0.75, y: 0.45, w: 0.2, h: 0.1 }), 'Middle right');
+});
+
+test('one short word, or a flash under half a second, is listed as unsure; drawn or placed ones never', () => {
+  assert.equal(unsureFind(findOf('such')), true);
+  assert.equal(unsureFind(findOf('no')), true);
+  assert.equal(unsureFind(findOf('Introvert or Extrovert?')), false);
+  assert.equal(unsureFind(findOf('2024')), false);
+  assert.equal(unsureFind(findOf('Breathe in', { measured: true, start: 1, end: 1.3 })), true);
+  assert.equal(unsureFind(findOf('such', { drawn: true })), false);
+  assert.equal(unsureFind(findOf('such', { placed: true })), false);
+});
+
+test('the box a find is placed in is the measured one once measured', () => {
+  const look = { box: { x: 0.1, y: 0.1, w: 0.2, h: 0.05 }, textColor: '#fff', bandColor: '#000', in: { kind: 'cut' as const, seconds: 0.1 }, out: { kind: 'cut' as const, seconds: 0.1 } };
+  assert.deepEqual(boxOf(findOf('Hi there')), box);
+  assert.deepEqual(boxOf(findOf('Hi there', { look })), look.box);
 });

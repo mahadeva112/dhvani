@@ -1,25 +1,31 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Eye, EyeOff, Languages, Loader2, Palette, Play, Replace, ReplaceAll, ScanText, Square, Undo2, X, Orbit, Type, Eraser } from 'lucide-react';
+import { Check, Eye, EyeOff, Languages, Loader2, Palette, Play, Replace, ReplaceAll, ScanText, Square, SquareDashed, SquareDashedMousePointer, Trash2, Undo2, X, Orbit, Type, Eraser } from 'lucide-react';
 import { InspectorCard, InspectorRow, Segmented } from './InspectorCard';
 import { Select } from './Select';
 import { ColorPicker } from './ColorPicker';
 import {
+  boxOf,
   clockText,
   coverFor,
   fillFromScript,
   gatherFinds,
   normalizeScreenText,
+  placeOf,
+  unsureFind,
   replacementText,
   sameAs,
   textKey,
   type CoverKind,
+  type ShareBox,
   type FoundMotion,
   type ScreenFind,
   type ScreenTextState,
   type ScriptPair,
 } from '../services/screenText';
-import { openMeasurer, scanScreenText, translateScreenTexts, type Measurer } from '../services/screenTextScan';
+import { openMeasurer, readScreenSpot, scanScreenText, translateScreenTexts, type Measurer } from '../services/screenTextScan';
 import { loadCovers, type TextItem } from '../services/textOverlay';
+import type { ReviewClock } from './ReviewVideoPanel';
+import { PhoneticTextarea } from './review/PhoneticTextarea';
 
 /*
  * Video edit's Screen page (Mock A): words burned into the video found while
@@ -33,6 +39,7 @@ const EMPTY: ScreenTextState = { step: 1, scannedTo: 0, done: false, finds: [], 
 const newId = (p: string) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const isStop = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
+const BOXES_KEY = 'dhvani.screenText.boxes';
 
 export type ScreenText = ReturnType<typeof useScreenText>;
 
@@ -79,6 +86,22 @@ export const useScreenText = ({
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [before, setBefore] = useState(false);
+  /** The finds drawn as boxes on the picture while the page is open (kept on this computer). */
+  const [boxes, setBoxesState] = useState(() => localStorage.getItem(BOXES_KEY) !== 'off');
+  const setBoxes = (on: boolean) => {
+    setBoxesState(on);
+    localStorage.setItem(BOXES_KEY, on ? 'on' : 'off');
+  };
+  /** Drawing a box on the picture to read the words in it. */
+  const [drawing, setDrawing] = useState(false);
+  /** The spot being read, drawn on the picture until it is read. */
+  const [reading, setReading] = useState<ShareBox | null>(null);
+  /** The last find dropped, for its Undo. */
+  const [droppedSome, setDropped] = useState<{ finds: ScreenFind[]; texts: TextItem[] } | null>(null);
+  /** Finds picked together (Ctrl or Shift click, Ctrl+A): what Delete drops. The one picked alone is in it too. */
+  const [chosen, setChosen] = useState<string[]>([]);
+  const spotter = useRef<Promise<Measurer> | null>(null);
+  const spotStop = useRef<AbortController | null>(null);
   const scanStop = useRef<AbortController | null>(null);
   const measureStop = useRef<AbortController | null>(null);
   const measurer = useRef<Promise<Measurer> | null>(null);
@@ -90,7 +113,9 @@ export const useScreenText = ({
     () => () => {
       scanStop.current?.abort();
       measureStop.current?.abort();
+      spotStop.current?.abort();
       measurer.current?.then((m) => m.close()).catch(() => undefined);
+      spotter.current?.then((m) => m.close()).catch(() => undefined);
     },
     []
   );
@@ -110,7 +135,11 @@ export const useScreenText = ({
         try {
           const got = await m.measure(find, stateRef.current.step, stop.signal);
           const thumb = await m.plate({ x: 0, y: 0, w: 1, h: 1 }, (got.start + got.end) / 2, stop.signal, 128);
-          patchFind(id, { start: got.start, end: got.end, look: got.look, thumb, measured: true });
+          // A box set by hand while it was being measured stays where it was put; so does one drawn round several lines (measuring finds one line).
+          const now = stateRef.current.finds.find((f) => f.id === id);
+          const keep = now && (now.placed || (now.drawn && now.text.includes('\n')));
+          const look = keep ? { ...got.look, box: boxOf(now) } : got.look;
+          patchFind(id, { start: got.start, end: got.end, look, thumb, measured: true });
         } catch (err) {
           if (isStop(err)) break;
           patchFind(id, { measured: true });
@@ -188,7 +217,7 @@ export const useScreenText = ({
     f.skipped ? 'skipped' : f.textId && textIds.has(f.textId) ? 'applied' : f.replace.trim() ? 'ready' : 'empty';
 
   /** Builds the texts that replace `finds` (fetching clean plates), then puts them all in at once: one Undo takes them back. */
-  const apply = async (list: ScreenFind[]) => {
+  const apply = async (list: ScreenFind[], opts: { moved?: boolean } = {}) => {
     const ready = list.filter((f) => f.replace.trim());
     if (!ready.length) return;
     setBusy(ready.length > 1 ? `Replacing ${ready.length}…` : 'Replacing…');
@@ -207,7 +236,7 @@ export const useScreenText = ({
           item = { ...item, cover: { ...item.cover, kind: 'plate', plate } };
         }
         // A replacement already there keeps what was changed on it in the Texts Inspector; only its words and cover follow.
-        if (was) item = { ...was, text: item.text, cover: item.cover, screen: item.screen };
+        if (was) item = opts.moved ? { ...was, text: item.text, cover: item.cover, screen: item.screen, x: item.x, y: item.y, size: item.size, frame: item.frame } : { ...was, text: item.text, cover: item.cover, screen: item.screen };
         made.push(item);
         ids[f.id] = item.id;
       }
@@ -217,7 +246,7 @@ export const useScreenText = ({
       const added = made.filter((t) => !textsRef.current.some((x) => x.id === t.id));
       onTextsChange([...kept, ...added].sort((a, b) => a.start - b.start));
       save((s) => ({ ...s, finds: s.finds.map((f) => (ids[f.id] ? { ...f, textId: ids[f.id], skipped: false } : f)) }));
-      setNote({ ok: true, text: ready.length > 1 ? `Replaced ${ready.length} texts.` : 'Replaced.' });
+      if (!opts.moved) setNote({ ok: true, text: ready.length > 1 ? `Replaced ${ready.length} texts.` : 'Replaced.' });
     } catch (err) {
       setNote({ ok: false, text: `Could not replace: ${errorText(err)}` });
     } finally {
@@ -247,9 +276,113 @@ export const useScreenText = ({
     }
   };
 
-  const pick = (f: ScreenFind | null) => {
+  const pick = (f: ScreenFind | null, opts: { seek?: boolean } = {}) => {
     setPickedId(f?.id ?? null);
-    if (f) onSeek(f.start + Math.min(0.6, (f.end - f.start) / 2));
+    setChosen(f ? [f.id] : []);
+    if (f && opts.seek !== false) onSeek(f.start + Math.min(0.6, (f.end - f.start) / 2));
+  };
+
+  /** Sets where a find sits (dragged on the picture): its replacement, if put in, moves with it. */
+  const place = (f: ScreenFind, box: ShareBox) => {
+    const b = { x: Math.max(0, box.x), y: Math.max(0, box.y), w: Math.min(1 - Math.max(0, box.x), box.w), h: Math.min(1 - Math.max(0, box.y), box.h) };
+    patchFind(f.id, f.look ? { look: { ...f.look, box: b }, placed: true } : { box: b, placed: true });
+    const now = stateRef.current.finds.find((x) => x.id === f.id);
+    if (now && stateOf(now) === 'applied') void apply([now], { moved: true });
+  };
+
+  /** Drops finds from the list (their replacements too): one Undo in the note brings them all back. */
+  const drop = (list: ScreenFind[]) => {
+    if (!list.length) return;
+    const ids = new Set(list.map((f) => f.id));
+    const textIds = new Set(list.map((f) => f.textId).filter((id): id is string => Boolean(id)));
+    const texts = textsRef.current.filter((t) => textIds.has(t.id));
+    if (texts.length) onTextsChange(textsRef.current.filter((t) => !textIds.has(t.id)));
+    save((st) => ({ ...st, finds: st.finds.map((f) => (ids.has(f.id) ? { ...f, skipped: true, textId: undefined } : f)) }));
+    if (pickedId && ids.has(pickedId)) setPickedId(null);
+    setChosen((c) => c.filter((id) => !ids.has(id)));
+    setDropped({ finds: list, texts });
+    setNote(null);
+  };
+  const undrop = () => {
+    if (!droppedSome) return;
+    const { finds, texts } = droppedSome;
+    const back = texts.filter((t) => !textsRef.current.some((x) => x.id === t.id));
+    if (back.length) onTextsChange([...textsRef.current, ...back].sort((a, b) => a.start - b.start));
+    const byId = new Map(finds.map((f) => [f.id, f]));
+    save((st) => ({ ...st, finds: st.finds.map((f) => (byId.has(f.id) ? { ...f, skipped: false, textId: byId.get(f.id)!.textId } : f)) }));
+    setChosen(finds.map((f) => f.id));
+    setDropped(null);
+  };
+
+  /** Picks finds in the list: alone (a click), one more or one less (Ctrl), or every one from the last picked (Shift, in `order`). */
+  const choose = (f: ScreenFind, how: 'one' | 'toggle' | 'range', order: ScreenFind[]) => {
+    if (how === 'one') {
+      setChosen([f.id]);
+      pick(f);
+      return;
+    }
+    if (how === 'toggle') {
+      const on = chosen.includes(f.id);
+      setChosen(on ? chosen.filter((id) => id !== f.id) : [...chosen, f.id]);
+      if (!on) setPickedId(f.id);
+      else if (pickedId === f.id) setPickedId(null);
+      return;
+    }
+    const from = order.findIndex((x) => x.id === (pickedId ?? chosen[chosen.length - 1]));
+    const to = order.findIndex((x) => x.id === f.id);
+    if (from < 0 || to < 0) return choose(f, 'one', order);
+    const [a, b] = from < to ? [from, to] : [to, from];
+    setChosen(Array.from(new Set([...chosen, ...order.slice(a, b + 1).map((x) => x.id)])));
+  };
+
+  /**
+   * Reads the words in the spot `box` the user drew at `t`, follows them back
+   * and forward to when they come and go, and lists them as one find,
+   * measured like the others.
+   */
+  const readSpot = async (box: ShareBox, t: number) => {
+    if (!videoUrl || box.w < 0.01 || box.h < 0.01) return;
+    spotStop.current?.abort();
+    const stop = (spotStop.current = new AbortController());
+    setDrawing(false);
+    setReading(box);
+    setNote(null);
+    try {
+      const m = await (spotter.current ??= openMeasurer(videoUrl));
+      const items = await readScreenSpot(await m.spot(box, t, stop.signal), stop.signal);
+      if (!items.length) {
+        setNote({ ok: false, text: 'No words were read in that box. Draw it a little bigger round them.' });
+        return;
+      }
+      const sorted = [...items].sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
+      const x0 = Math.min(...sorted.map((i) => i.box.x));
+      const y0 = Math.min(...sorted.map((i) => i.box.y));
+      const x1 = Math.max(...sorted.map((i) => i.box.x + i.box.w));
+      const y1 = Math.max(...sorted.map((i) => i.box.y + i.box.h));
+      const found: ShareBox = { x: box.x + x0 * box.w, y: box.y + y0 * box.h, w: (x1 - x0) * box.w, h: (y1 - y0) * box.h };
+      const text = sorted.map((i) => i.text).join('\n');
+      const { start, end } = await m.follow(found, t, stop.signal);
+      const same = stateRef.current.finds.find((f) => !f.skipped && textKey(f.text) === textKey(text) && f.start <= t + 0.5 && t - 0.5 <= f.end);
+      if (same) {
+        pick(same, { seek: false });
+        setNote({ ok: true, text: 'Already in the list: picked it.' });
+        return;
+      }
+      const kind = sorted.some((i) => i.kind === 'caption') ? 'caption' : 'title';
+      const [made] = fillFromScript([{ id: newId('sf'), text, kind, start, end, box: found, replace: '', drawn: true }], pairs);
+      save((s) => ({ ...s, finds: [...s.finds, made].sort((a, b) => a.start - b.start) }));
+      setPickedId(made.id);
+      queue.current.push(made.id);
+      void measureQueued();
+      setNote({ ok: true, text: `Found "${text.replace(/\n/g, ' / ')}", ${clockText(start)}–${clockText(end)}.` });
+    } catch (err) {
+      if (!isStop(err)) setNote({ ok: false, text: `Could not read that box: ${errorText(err)}` });
+    } finally {
+      if (spotStop.current === stop) {
+        spotStop.current = null;
+        setReading(null);
+      }
+    }
   };
 
   return {
@@ -269,6 +402,21 @@ export const useScreenText = ({
     unapply,
     translate,
     patchFind,
+    boxes,
+    setBoxes,
+    drawing,
+    setDrawing,
+    reading,
+    readSpot,
+    place,
+    drop,
+    dropped: droppedSome?.finds ?? null,
+    undrop,
+    chosen,
+    setChosen,
+    choose,
+    setDropped,
+    boxOf,
     setStep: (step: number) => save((s) => ({ ...s, step })),
     setCover: (cover: CoverKind | 'auto') => save((s) => ({ ...s, cover })),
     /** The same words, all of them, said with this find's replacement. */
@@ -279,6 +427,8 @@ export const useScreenText = ({
     },
     pairs,
     duration,
+    aspect,
+    language,
   };
 };
 
@@ -286,6 +436,40 @@ type Filter = 'all' | 'ready' | 'empty' | 'applied';
 
 const Thumb: React.FC<{ src?: string; className?: string }> = ({ src, className = '' }) =>
   src ? <img src={src} alt="" className={`w-16 h-9 rounded object-cover bg-black shrink-0 ${className}`} /> : <span className={`w-16 h-9 rounded bg-slate-800/80 shrink-0 grid place-items-center ${className}`}><Loader2 className="w-3.5 h-3.5 text-slate-500 animate-spin" /></span>;
+
+const MINI_BOX: Record<'applied' | 'ready' | 'empty' | 'unsure', string> = {
+  applied: 'border-indigo-300 bg-indigo-300/20',
+  ready: 'border-emerald-300 bg-emerald-300/20',
+  empty: 'border-amber-300 bg-amber-300/20',
+  unsure: 'border-slate-300 border-dashed bg-slate-300/15',
+};
+
+/** A small picture of the whole frame in its own shape, with where the find sits drawn on it. */
+const MiniFrame: React.FC<{ src?: string; box: ShareBox; aspect: number; kind: keyof typeof MINI_BOX }> = ({ src, box, aspect, kind }) => (
+  <span className="w-[72px] h-[40.5px] rounded bg-black shrink-0 grid place-items-center overflow-hidden">
+    <span className="relative block max-w-full max-h-full" style={aspect >= 16 / 9 ? { width: '100%', aspectRatio: String(aspect) } : { height: '100%', aspectRatio: String(aspect) }}>
+      {src ? <img src={src} alt="" className="absolute inset-0 w-full h-full object-cover" /> : <span className="absolute inset-0 bg-slate-800/80" />}
+      <span className={`absolute border-[1.5px] rounded-[1px] ${MINI_BOX[kind]}`} style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${Math.max(3, box.w * 100)}%`, height: `${Math.max(5, box.h * 100)}%` }} />
+    </span>
+  </span>
+);
+
+/** Draw a box on the picture to read the words in it (on the frame at the playhead). */
+const DrawButton: React.FC<{ screen: ScreenText; big?: boolean }> = ({ screen, big = false }) => (
+  <button
+    type="button"
+    onClick={() => screen.setDrawing(!screen.drawing)}
+    aria-pressed={screen.drawing}
+    disabled={Boolean(screen.reading)}
+    title={screen.drawing ? 'Drawing: drag a box round words on the picture (Esc stops)' : 'Draw a box round words on the picture: only that spot is read, then followed to when it comes and goes'}
+    className={`${big ? 'h-8 px-3 rounded-lg text-[12.5px] border' : 'h-6 px-2 rounded-md text-[11.5px]'} flex items-center gap-1.5 cursor-default disabled:opacity-50 ${
+      screen.drawing ? 'bg-violet-500/20 border-violet-400/60 text-violet-100' : big ? 'border-edge text-slate-200 hover:text-white hover:bg-white/5' : 'text-slate-300 hover:text-white hover:bg-white/5'
+    }`}
+  >
+    {screen.reading ? <Loader2 className="w-3 h-3 animate-spin" /> : <SquareDashedMousePointer className={big ? 'w-3.5 h-3.5' : 'w-3 h-3'} />}
+    {screen.reading ? 'Reading…' : 'Draw a box'}
+  </button>
+);
 
 /** The Screen page's list: looking, what was found, and its replacement. */
 export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) => {
@@ -301,6 +485,8 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
     const s = screen.stateOf(f);
     return filter === 'all' ? s !== 'skipped' : s === filter;
   });
+  const chosenShown = shown.filter((f) => screen.chosen.includes(f.id));
+  const unsureShown = shown.filter((f) => screen.stateOf(f) !== 'applied' && unsureFind(f));
   const ready = state.finds.filter((f) => screen.stateOf(f) === 'ready');
   const empty = state.finds.filter((f) => screen.stateOf(f) === 'empty');
   const share = screen.duration ? Math.min(1, state.scannedTo / screen.duration) : 0;
@@ -315,6 +501,17 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
         <span className="text-[13px] font-semibold">Screen text</span>
         {state.finds.length > 0 && <span className="h-5 px-2 rounded-full bg-indigo-500/15 text-indigo-200 text-[11px] leading-5 tabular-nums">{counts.all} found</span>}
         <span className="flex-1" />
+        {state.finds.length > 0 && (
+          <button
+            type="button"
+            onClick={() => screen.setBoxes(!screen.boxes)}
+            aria-pressed={screen.boxes}
+            title={screen.boxes ? 'Boxes on the picture show where each text is: click to hide them' : 'Show where each text is as a box on the picture'}
+            className={`h-6 px-2 rounded-md text-[11.5px] flex items-center gap-1.5 cursor-default ${screen.boxes ? 'text-slate-200 bg-white/[0.06]' : 'text-slate-500 hover:text-white hover:bg-white/5'}`}
+          >
+            <SquareDashed className="w-3.5 h-3.5" /> Boxes
+          </button>
+        )}
         {counts.applied > 0 && (
           <button
             type="button"
@@ -342,9 +539,12 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
             <br />
             {clockText(screen.duration)} video: about {minutes} min. You can keep working; what is found shows as it is found.
           </p>
-          <button type="button" onClick={() => void screen.find()} className="self-start h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-[12.5px] font-semibold text-white flex items-center gap-1.5 cursor-default">
-            <ScanText className="w-3.5 h-3.5" /> Find screen text
-          </button>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button type="button" onClick={() => void screen.find()} className="h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-[12.5px] font-semibold text-white flex items-center gap-1.5 cursor-default">
+              <ScanText className="w-3.5 h-3.5" /> Find in whole video
+            </button>
+            <DrawButton screen={screen} big />
+          </div>
         </div>
       ) : (
         <div className="flex flex-col gap-1.5 text-[11.5px] text-slate-400">
@@ -362,17 +562,18 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
               </>
             ) : (
               <>
-                <span>{state.done ? 'Looked at the whole video.' : `Looked up to ${clockText(state.scannedTo)}.`}</span>
+                <span>{state.done ? 'Looked at the whole video.' : state.scannedTo > 0 ? `Looked up to ${clockText(state.scannedTo)}.` : 'Only boxes you drew.'}</span>
                 {measuring > 0 && <span className="text-slate-500">Measuring {measuring}…</span>}
                 <span className="flex-1" />
                 <button
                   type="button"
                   onClick={() => void screen.find()}
-                  title={state.done ? 'Look across the whole video again: texts found already stay as they are' : 'Carry on from where it stopped'}
+                  title={state.done ? 'Look across the whole video again: texts found already stay as they are' : state.scannedTo > 0 ? 'Carry on from where it stopped' : 'Look across the whole video for words burned in'}
                   className="h-6 px-2 rounded-md text-slate-300 hover:text-white hover:bg-white/5 flex items-center gap-1 cursor-default"
                 >
-                  <ScanText className="w-3 h-3" /> {state.done ? 'Look again' : 'Carry on'}
+                  <ScanText className="w-3 h-3" /> {state.done ? 'Look again' : state.scannedTo > 0 ? 'Carry on' : 'Whole video'}
                 </button>
+                <DrawButton screen={screen} />
               </>
             )}
           </div>
@@ -385,6 +586,18 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
       )}
 
       {note && <p className={`text-[11.5px] ${note.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{note.text}</p>}
+      {screen.dropped && (
+        <div className="flex items-center gap-2 text-[11.5px] text-slate-400">
+          <span className="truncate">{screen.dropped.length > 1 ? `Deleted ${screen.dropped.length} texts.` : `Deleted "${screen.dropped[0].text.replace(/\n/g, ' / ')}".`}</span>
+          <button type="button" onClick={screen.undrop} className="h-6 px-2 rounded-md text-slate-200 hover:text-white hover:bg-white/5 flex items-center gap-1 cursor-default">
+            <Undo2 className="w-3 h-3" /> Undo
+          </button>
+          <span className="flex-1" />
+          <button type="button" onClick={() => screen.setDropped(null)} aria-label="Close" className="h-6 w-6 rounded-md text-slate-500 hover:text-white hover:bg-white/5 grid place-items-center cursor-default">
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
 
       {state.finds.length > 0 && (
         <>
@@ -428,37 +641,119 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
               </span>
             )}
           </div>
-          <div role="listbox" aria-label="Screen text found" className="flex-1 min-h-0 overflow-y-auto custom-scrollbar -mx-3 border-t border-edge">
+          {(chosenShown.length > 1 || unsureShown.length > 0) && (
+            <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400 min-h-7">
+              {chosenShown.length > 1 ? (
+                <>
+                  <span className="text-slate-200 tabular-nums">{chosenShown.length} picked</span>
+                  <button
+                    type="button"
+                    onClick={() => screen.drop(chosenShown)}
+                    title="Delete the picked texts from the list, and their replacements (Delete key; one Undo brings them back)"
+                    className="h-6 px-2 rounded-md text-rose-200 hover:text-white hover:bg-rose-500/20 flex items-center gap-1 cursor-default"
+                  >
+                    <Trash2 className="w-3 h-3" /> Delete
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(busy)}
+                    onClick={() => void screen.translate(chosenShown)}
+                    title={`Translate the picked texts into ${screen.language} (only these, only now; what they say now is replaced)`}
+                    className="h-6 px-2 rounded-md text-slate-200 hover:text-white hover:bg-white/5 disabled:opacity-40 flex items-center gap-1 cursor-default"
+                  >
+                    <Languages className="w-3 h-3" /> Translate
+                  </button>
+                  <button type="button" onClick={() => screen.setChosen(screen.picked ? [screen.picked.id] : [])} className="h-6 px-2 rounded-md text-slate-400 hover:text-white hover:bg-white/5 cursor-default">
+                    Clear
+                  </button>
+                </>
+              ) : (
+                <span className="text-slate-500">Ctrl or Shift click to pick several</span>
+              )}
+              <span className="flex-1" />
+              {unsureShown.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => screen.setChosen(unsureShown.map((f) => f.id))}
+                  title="Pick every text that may not be screen text (one short word, or a flash): then Delete drops them all"
+                  className="h-6 px-2 rounded-md text-slate-300 hover:text-white hover:bg-white/5 flex items-center gap-1 cursor-default"
+                >
+                  <SquareDashed className="w-3 h-3" /> Pick unsure ({unsureShown.length})
+                </button>
+              )}
+            </div>
+          )}
+          <div
+            role="listbox"
+            aria-label="Screen text found"
+            aria-multiselectable="true"
+            onKeyDown={(e) => {
+              if ((e.key === 'Delete' || e.key === 'Backspace') && chosenShown.length) {
+                e.preventDefault();
+                e.stopPropagation();
+                screen.drop(chosenShown);
+              } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+                e.preventDefault();
+                e.stopPropagation();
+                screen.setChosen(shown.map((f) => f.id));
+              } else if (e.key === 'Escape' && chosenShown.length > 1) {
+                e.stopPropagation();
+                screen.setChosen(screen.picked ? [screen.picked.id] : []);
+              }
+            }}
+            className="flex-1 min-h-0 overflow-y-auto custom-scrollbar -mx-3 border-t border-edge"
+          >
             {shown.map((f) => {
               const s = screen.stateOf(f);
-              const on = screen.picked?.id === f.id;
+              const on = screen.chosen.includes(f.id);
               const same = sameAs(f, state.finds).length;
+              const unsure = s !== 'applied' && unsureFind(f);
+              const box = boxOf(f);
               return (
                 <div
                   key={f.id}
                   role="option"
                   aria-selected={on}
                   tabIndex={0}
-                  onClick={() => screen.pick(f)}
+                  onClick={(e) => screen.choose(f, e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'one', shown)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') screen.pick(f);
+                    if (e.key === 'Enter') screen.choose(f, 'one', shown);
+                    else if (e.key === ' ') {
+                      e.preventDefault();
+                      screen.choose(f, 'toggle', shown);
+                    }
                   }}
-                  className={`grid grid-cols-[64px_1fr] gap-2.5 px-3 py-2 border-b border-white/[0.04] cursor-default ${on ? 'bg-indigo-500/10 shadow-[inset_2px_0_0_#6366f1]' : 'hover:bg-white/[0.03]'}`}
+                  className={`group grid grid-cols-[72px_1fr_auto] gap-2.5 px-3 py-2 select-none border-b border-white/[0.04] cursor-default ${on ? 'bg-indigo-500/10 shadow-[inset_2px_0_0_#6366f1]' : 'hover:bg-white/[0.03]'} ${unsure && !on ? 'opacity-55' : ''}`}
                 >
-                  <Thumb src={f.thumb} />
+                  <MiniFrame src={f.thumb} box={box} aspect={screen.aspect} kind={unsure ? 'unsure' : s === 'skipped' ? 'empty' : s} />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 font-mono tabular-nums">
                       {clockText(f.start)} – {clockText(f.end)}
+                      <span className="font-sans px-1 rounded bg-white/[0.05] text-slate-400" title="Where it is on the picture">{placeOf(box)}</span>
                       {same > 1 && <span className="font-sans px-1.5 rounded-full bg-indigo-500/15 text-indigo-200">×{same} same</span>}
                       {s === 'applied' && <Check className="w-3 h-3 text-emerald-400" aria-label="Replaced" />}
                     </div>
                     <div className="text-[12px] text-slate-300 truncate" title={f.text}>{f.text.replace(/\n/g, ' / ')}</div>
                     {f.replace.trim() ? (
                       <div className="text-[12.5px] text-slate-50 truncate" title={f.replace}>{f.replace.replace(/\n/g, ' / ')}</div>
+                    ) : unsure ? (
+                      <div className="text-[11.5px] text-slate-400">Not screen text? ✕ deletes it</div>
                     ) : (
                       <div className="text-[11.5px] text-amber-300">Not in your script · type or translate</div>
                     )}
                   </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      screen.drop([f]);
+                    }}
+                    title={s === 'applied' ? 'Drop it and take its replacement away' : 'Drop it from the list'}
+                    aria-label={`Drop ${f.text}`}
+                    className={`h-6 w-6 -mr-1 rounded-md grid place-items-center text-slate-500 hover:text-white hover:bg-white/10 cursor-default ${unsure || on ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               );
             })}
@@ -537,11 +832,15 @@ export const ScreenTextInspector: React.FC<{ screen: ScreenText; find: ScreenFin
       </InspectorCard>
 
       <InspectorCard icon={Replace} title="Replace with">
-        <textarea
+        <PhoneticTextarea
           value={find.replace}
-          onChange={(e) => screen.patchFind(find.id, { replace: e.target.value, line: undefined })}
+          onChange={(v) => screen.patchFind(find.id, { replace: v, line: undefined })}
+          language={screen.language}
+          lang={screen.language || undefined}
+          spellCheck={false}
           rows={Math.max(2, find.replace.split('\n').length)}
-          placeholder="Type what it should say, or pick a script line"
+          title={`Type in English letters for ${screen.language || 'the dub language'}: each word turns into its script at Space · 1–5 picks another spelling · Ctrl + G phonetic on or off`}
+          placeholder="Type in English letters, or pick a script line"
           className="w-full rounded-lg border border-violet-500/60 bg-black/30 px-2.5 py-2 text-[14px] text-slate-50 leading-snug resize-y outline-none focus:border-violet-400"
           style={{ fontFamily: '"Nirmala UI", "Noto Sans Devanagari", Inter, sans-serif' }}
         />
@@ -659,6 +958,213 @@ export const ScreenTextInspector: React.FC<{ screen: ScreenText; find: ScreenFin
         </button>
       </div>
       {screen.note && <p className={`text-[11.5px] ${screen.note.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{screen.note.text}</p>}
+    </div>
+  );
+};
+
+/** The picture's place in a box it is fitted into whole (object-contain), in px. */
+const fittedIn = (boxW: number, boxH: number, aspect: number) => {
+  if (!(boxW > 0 && boxH > 0 && aspect > 0)) return { x: 0, y: 0, w: boxW, h: boxH };
+  const w = Math.min(boxW, boxH * aspect);
+  const h = w / aspect;
+  return { x: (boxW - w) / 2, y: (boxH - h) / 2, w, h };
+};
+
+type Side = 'move' | 'l' | 'r' | 't' | 'b' | 'tl' | 'tr' | 'bl' | 'br';
+const HANDLES: { side: Side; cls: string; cursor: string }[] = [
+  { side: 'tl', cls: '-left-[5px] -top-[5px]', cursor: 'nwse-resize' },
+  { side: 'tr', cls: '-right-[5px] -top-[5px]', cursor: 'nesw-resize' },
+  { side: 'bl', cls: '-left-[5px] -bottom-[5px]', cursor: 'nesw-resize' },
+  { side: 'br', cls: '-right-[5px] -bottom-[5px]', cursor: 'nwse-resize' },
+  { side: 'l', cls: '-left-[5px] top-[calc(50%-4px)]', cursor: 'ew-resize' },
+  { side: 'r', cls: '-right-[5px] top-[calc(50%-4px)]', cursor: 'ew-resize' },
+  { side: 't', cls: 'left-[calc(50%-4px)] -top-[5px]', cursor: 'ns-resize' },
+  { side: 'b', cls: 'left-[calc(50%-4px)] -bottom-[5px]', cursor: 'ns-resize' },
+];
+const pct = (b: ShareBox): React.CSSProperties => ({ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` });
+const BOX_LOOK: Record<'applied' | 'ready' | 'empty' | 'unsure', { box: string; label: string; word: string }> = {
+  applied: { box: 'border-indigo-300 bg-indigo-400/[0.06]', label: 'bg-indigo-950 text-indigo-200', word: 'replaced' },
+  ready: { box: 'border-emerald-300 bg-emerald-400/[0.06]', label: 'bg-emerald-950 text-emerald-200', word: 'ready' },
+  empty: { box: 'border-amber-300 bg-amber-300/[0.06]', label: 'bg-amber-950 text-amber-200', word: 'empty' },
+  unsure: { box: 'border-slate-400 border-dashed', label: 'bg-slate-800 text-slate-300', word: 'not screen text?' },
+};
+
+/**
+ * The Screen page on the picture: every find on screen at the playhead as a
+ * box (green ready, amber empty, dashed when it may not be screen text at
+ * all). A click picks it; the picked one's box and edges drag to set where
+ * the new words go. While drawing, a box drawn on the picture is read.
+ * Laid over the picture in its own shape (`aspect`), shares of the video.
+ */
+export const ScreenBoxes: React.FC<{ screen: ScreenText; clock: ReviewClock; aspect: number }> = ({ screen, clock, aspect }) => {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const picRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  /** A box being dragged (the picked one moved or sized, or a new one drawn), in shares, shown until let go. */
+  const [drag, setDrag] = useState<{ id: string | null; box: ShareBox } | null>(null);
+  const { drawing, setDrawing } = screen;
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const read = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  // Esc puts the drawing away (before the window's own keys see it).
+  useEffect(() => {
+    if (!drawing) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDrawing(false);
+      setDrag(null);
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [drawing, setDrawing]);
+
+  const t = clock.currentTime;
+  const pic = fittedIn(size.w, size.h, aspect);
+  const at = (e: { clientX: number; clientY: number }) => {
+    const r = picRef.current!.getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+  };
+  const onScreen = screen.boxes && !clock.isPlaying ? screen.state.finds.filter((f) => !f.skipped && f.start <= t && t <= f.end) : [];
+  const picked = screen.picked;
+
+  /** Follows the pointer from `e` until let go: `next` makes the box from how far it went (shares). */
+  const follow = (e: React.PointerEvent, id: string | null, next: (dx: number, dy: number, p: { x: number; y: number }) => ShareBox, done: (box: ShareBox) => void) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const from = at(e);
+    let box: ShareBox | null = null;
+    const move = (ev: PointerEvent) => {
+      const p = at(ev);
+      box = next(p.x - from.x, p.y - from.y, p);
+      setDrag({ id, box });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      setDrag(null);
+      if (box) done(box);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+
+  const startEdit = (e: React.PointerEvent, f: ScreenFind, side: Side) => {
+    if (e.button !== 0) return;
+    const b0 = boxOf(f);
+    const min = 0.01;
+    follow(
+      e,
+      f.id,
+      (dx, dy) => {
+        if (side === 'move') return { ...b0, x: Math.min(1 - b0.w, Math.max(0, b0.x + dx)), y: Math.min(1 - b0.h, Math.max(0, b0.y + dy)) };
+        let x0 = b0.x;
+        let y0 = b0.y;
+        let x1 = b0.x + b0.w;
+        let y1 = b0.y + b0.h;
+        if (side.includes('l')) x0 = Math.min(x1 - min, Math.max(0, x0 + dx));
+        if (side.includes('r')) x1 = Math.max(x0 + min, Math.min(1, x1 + dx));
+        if (side.includes('t')) y0 = Math.min(y1 - min, Math.max(0, y0 + dy));
+        if (side.includes('b')) y1 = Math.max(y0 + min, Math.min(1, y1 + dy));
+        return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      },
+      (box) => {
+        // A click without a move is only a pick.
+        if (Math.abs(box.x - b0.x) + Math.abs(box.y - b0.y) + Math.abs(box.w - b0.w) + Math.abs(box.h - b0.h) > 0.002) screen.place(f, box);
+      }
+    );
+  };
+
+  const startDraw = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const p0 = at(e);
+    follow(
+      e,
+      null,
+      (_dx, _dy, p) => ({ x: Math.min(p0.x, p.x), y: Math.min(p0.y, p.y), w: Math.abs(p.x - p0.x), h: Math.abs(p.y - p0.y) }),
+      (box) => void screen.readSpot(box, clock.currentTime)
+    );
+  };
+
+  if (!onScreen.length && !drawing && !screen.reading && !drag) return <div ref={rootRef} className="absolute inset-0 pointer-events-none" />;
+  return (
+    <div ref={rootRef} className="absolute inset-0 pointer-events-none z-10">
+      <div ref={picRef} className="absolute" style={{ left: pic.x, top: pic.y, width: pic.w, height: pic.h }}>
+        {onScreen.map((f) => {
+          const on = picked?.id === f.id;
+          const also = !on && screen.chosen.includes(f.id);
+          const s = screen.stateOf(f);
+          const kind = unsureFind(f) && s !== 'applied' ? 'unsure' : s === 'skipped' ? 'empty' : s;
+          const look = BOX_LOOK[kind];
+          const b = drag && drag.id === f.id ? drag.box : boxOf(f);
+          return (
+            <div
+              key={f.id}
+              role="button"
+              aria-label={`Screen text: ${f.text}`}
+              title={on ? 'Drag to move where the new words go; drag an edge to size it' : 'Click to pick it; Ctrl click to pick several'}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  screen.choose(f, 'toggle', onScreen);
+                  return;
+                }
+                if (!on) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  screen.pick(f, { seek: false });
+                  return;
+                }
+                startEdit(e, f, 'move');
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              className={`group/box absolute border-[1.5px] rounded-[2px] pointer-events-auto ${look.box} ${on ? 'z-20 border-2 cursor-move shadow-[0_0_0_9999px_rgba(0,0,0,0.25)]' : also ? 'border-2 cursor-pointer ring-2 ring-white/40' : 'cursor-pointer hover:border-2 hover:z-10'} ${drawing ? 'pointer-events-none' : ''}`}
+              style={pct(b)}
+            >
+              <span className={`absolute left-[-1.5px] bottom-[calc(100%+3px)] max-w-[260px] truncate rounded px-1.5 py-px text-[10.5px] font-semibold leading-4 pointer-events-none ${look.label} ${on || !picked ? '' : 'hidden group-hover/box:block'}`}>
+                {on ? `${f.text.replace(/\n/g, ' / ')} · ` : ''}
+                {look.word}
+              </span>
+              {on &&
+                HANDLES.map((h) => (
+                  <span
+                    key={h.side}
+                    onPointerDown={(e) => startEdit(e, f, h.side)}
+                    className={`absolute w-2 h-2 rounded-[2px] bg-white border border-slate-900 ${h.cls}`}
+                    style={{ cursor: h.cursor }}
+                  />
+                ))}
+            </div>
+          );
+        })}
+        {screen.reading && (
+          <div className="absolute border-[1.5px] border-dashed border-violet-300 bg-violet-400/10" style={pct(screen.reading)}>
+            <span className="absolute left-[-1.5px] top-[calc(100%+4px)] rounded px-1.5 py-px text-[10.5px] font-semibold bg-violet-950 text-violet-200 flex items-center gap-1 whitespace-nowrap">
+              <Loader2 className="w-3 h-3 animate-spin" /> Reading…
+            </span>
+          </div>
+        )}
+        {drawing && (
+          <div onPointerDown={startDraw} onDoubleClick={(e) => e.stopPropagation()} className="absolute inset-0 pointer-events-auto cursor-crosshair">
+            {drag && drag.id === null && <div className="absolute border-[1.5px] border-dashed border-violet-300 bg-violet-400/10" style={pct(drag.box)} />}
+            <span className="absolute left-1/2 top-2 -translate-x-1/2 rounded-md bg-black/70 px-2 py-1 text-[11.5px] text-violet-100 whitespace-nowrap pointer-events-none">
+              Draw a box round the words · Esc stops
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

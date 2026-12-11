@@ -338,14 +338,71 @@ export const openMeasurer = async (url: string) => {
     return canvas.toDataURL('image/jpeg', 0.85);
   };
 
+  /** The spot `box` (shares) at `t` as base64 JPEG for reading: at least 640 px across (small words drawn larger), at most 1280. */
+  const spot = async (box: ShareBox, t: number, signal: AbortSignal) => {
+    const own = box.w * video.videoWidth;
+    const w = Math.round(Math.min(1280, Math.max(640, own)));
+    const h = Math.max(8, Math.round((w * box.h * video.videoHeight) / Math.max(1, own)));
+    canvas.width = w;
+    canvas.height = h;
+    if (signal.aborted) throw stopped();
+    await seekVideo(video, Math.max(0, t), signal);
+    ctx.imageSmoothingQuality = 'high';
+    grab(ctx, video, box, w, h);
+    return jpegBase64(canvas, 0.9);
+  };
+
+  /**
+   * How long the words in `box` stay from `t`: the spot is looked at every
+   * half second back and forward until two looks running are unlike it (the
+   * words gone), up to `limit` seconds each way. Rough: the measuring sets the
+   * edges to a tenth of a second after.
+   */
+  const follow = async (box: ShareBox, t: number, signal: AbortSignal, limit = 120) => {
+    const duration = video.duration || t + 1;
+    const w = Math.max(8, Math.min(240, Math.round(box.w * video.videoWidth)));
+    const h = Math.max(4, Math.round((w * box.h * video.videoHeight) / Math.max(1, box.w * video.videoWidth)));
+    canvas.width = w;
+    canvas.height = h;
+    const at = async (u: number) => {
+      if (signal.aborted) throw stopped();
+      await seekVideo(video, Math.min(Math.max(0, u), duration - 0.01), signal);
+      return grab(ctx, video, box, w, h);
+    };
+    const there = new Uint8ClampedArray(await at(t));
+    const edge = async (dir: 1 | -1) => {
+      let last = t;
+      let misses = 0;
+      for (let k = 1; k <= limit * 2; k++) {
+        const u = t + dir * k * 0.5;
+        if (u < 0 || u > duration) return dir < 0 ? 0 : duration;
+        if (meanDiff(await at(u), there) > 22) {
+          if (++misses >= 2) break;
+        } else {
+          misses = 0;
+          last = u;
+        }
+      }
+      // Half way to the first look without it.
+      return Math.min(duration, Math.max(0, last + dir * 0.25));
+    };
+    const start = await edge(-1);
+    const end = await edge(1);
+    return { start, end: Math.max(end, start + 0.2) };
+  };
+
   const close = () => {
     video.removeAttribute('src');
     video.load();
   };
-  return { measure, plate, aspect, close };
+  return { measure, plate, spot, follow, aspect, close };
 };
 
 export type Measurer = Awaited<ReturnType<typeof openMeasurer>>;
+
+/** The words in one spot the user drew round, as read: boxes in shares of the spot. */
+export const readScreenSpot = (image: string, signal?: AbortSignal) =>
+  apiJson<{ frames: ReadText[][] }>('/screen-text/read', { body: { image, cols: 1, rows: 1, count: 1, spot: true }, signal }).then((r) => r.frames?.[0] ?? []);
 
 /** Short on-screen texts translated, only on the user's Translate. */
 export const translateScreenTexts = (texts: string[], language: string, signal?: AbortSignal) =>

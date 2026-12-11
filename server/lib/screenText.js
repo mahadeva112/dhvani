@@ -29,6 +29,22 @@ The same text in several frames is listed once per frame it is in. Text too smal
 Respond with ONLY this JSON:
 {"items":[{"frame":1,"text":"...","box":[0,0,0,0],"kind":"title"}]}`;
 
+/** The prompt for one spot of one frame that the user drew a box round on the picture. */
+export const screenSpotPrompt = () => `This picture is one spot of a video frame: the user drew a box round words on the picture to have them read.
+
+Read every piece of text in it, in any script.
+
+For each one give:
+- "frame": 1.
+- "text": exactly what it says, keeping the case; "\\n" between lines that are stacked one above the other. Never translate or correct it.
+- "box": [ymin, xmin, ymax, xmax] around just the letters, in thousandths of this picture (0 to 1000).
+- "kind": "title" for text added in editing (titles, names, lower thirds, labels, numbers); "caption" for subtitles of what is said; "logo" for a logo or watermark; "scene" for text on something filmed (a sign, a shirt, a screen).
+
+Text too blurred to read is left out. No text at all is an empty list.
+
+Respond with ONLY this JSON:
+{"items":[{"frame":1,"text":"...","box":[0,0,0,0],"kind":"title"}]}`;
+
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 /**

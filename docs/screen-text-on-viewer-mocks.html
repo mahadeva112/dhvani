@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Screen text: find and place on the picture</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", "Noto Sans Devanagari", sans-serif; padding:28px 16px; }
+  main { max-width:1400px; margin:0 auto; display:grid; gap:26px; }
+  h1 { font-size:22px; font-weight:600; } h2 { font-size:16px; font-weight:600; }
+  .lead { font-size:13.5px; color:#94a3b8; line-height:1.7; max-width:72rem; }
+  .lead b, .note b { color:#e2e8f0; font-weight:600; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:16px; display:grid; gap:14px; }
+  .card.pick { border-color:rgba(110,231,183,.45); }
+  .note { font-size:12.5px; color:#94a3b8; line-height:1.7; }
+  .note ul { margin:4px 0 0; padding-left:18px; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-right:6px; vertical-align:2px; }
+  .tag.rec { background:#13322a; color:#6ee7b7; } .tag.alt { background:#1e293b; color:#94a3b8; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .dim { color:#64748b; }
+  .two { display:grid; grid-template-columns: minmax(0,1fr) 330px; gap:18px; align-items:start; }
+  @media (max-width:1100px) { .two { grid-template-columns:1fr; } }
+
+  .btn { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 9px; border:1px solid #2c303a; border-radius:8px; font-size:11.5px; color:#e2e8f0; background:#181b22; white-space:nowrap; }
+  .btn.pri { background:#7c3aed; border-color:#7c3aed; color:#fff; font-weight:600; }
+  .btn.ghost { background:none; border-color:transparent; color:#94a3b8; }
+  .btn.on { background:#2a2345; border-color:#7c3aed; color:#ddd6fe; }
+  .seg { display:inline-flex; border:1px solid #2c303a; border-radius:8px; overflow:hidden; }
+  .seg span { padding:3px 8px; font-size:11px; color:#cbd5e1; border-right:1px solid #2c303a; white-space:nowrap; }
+  .seg span:last-child { border-right:0; } .seg .on { background:#f1f5f9; color:#0b0c10; font-weight:600; }
+  .kbd { font-family: ui-monospace, Consolas, monospace; font-size:10px; color:#8b95a7; border:1px solid #333845; border-radius:4px; padding:0 4px; }
+
+  .win { border:1px solid #2a2d35; border-radius:12px; overflow:hidden; background:#0b0c10; font-size:12px; }
+  .body { display:grid; grid-template-columns:52px 330px minmax(0,1fr); height:560px; }
+  .rail { border-right:1px solid #1f2229; background:#0e0f13; display:flex; flex-direction:column; align-items:center; gap:6px; padding:8px 0; }
+  .rail .ri { width:40px; height:40px; border-radius:9px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; color:#7c8798; font-size:8.5px; }
+  .rail .ri i { width:16px; height:16px; border-radius:4px; border:1.5px solid currentColor; display:block; }
+  .rail .ri.on { background:#a21caf; color:#fff; }
+  .pane { border-right:1px solid #1f2229; background:#101116; display:flex; flex-direction:column; min-width:0; min-height:0; }
+  .ph { display:flex; align-items:center; gap:8px; padding:9px 10px; font-weight:600; font-size:13px; }
+  .ph .n { font-size:10.5px; font-weight:600; padding:1px 7px; border-radius:99px; background:#1e2330; color:#a5b4fc; }
+  .sp { flex:1; }
+  .sub { padding:0 10px 8px; display:flex; align-items:center; gap:8px; color:#94a3b8; font-size:11.5px; }
+  .acts { padding:0 10px 8px; display:flex; gap:6px; flex-wrap:wrap; }
+  .list { overflow:auto; flex:1; border-top:1px solid #1f2229; }
+  .item { display:grid; grid-template-columns:72px 1fr auto; gap:9px; padding:7px 10px; border-bottom:1px solid #191b21; align-items:start; }
+  .item.on { background:#171b26; box-shadow: inset 2px 0 0 #6366f1; }
+  .item.hov { background:#14171f; }
+  .item.junk { opacity:.5; }
+  .item .tm { font-size:10.5px; color:#64748b; display:flex; gap:6px; align-items:center; }
+  .item .en { font-size:12px; color:#cbd5e1; margin-top:2px; }
+  .item .tr { font-size:12px; color:#f1f5f9; margin-top:1px; font-family:"Noto Sans Devanagari", Inter, sans-serif; }
+  .item .tr.empty { color:#fcd34d; font-size:11px; font-family:inherit; }
+  .where { font-size:10px; color:#94a3b8; background:#1a1d25; border-radius:4px; padding:0 5px; }
+  .x { color:#64748b; font-size:13px; line-height:1; padding:2px 4px; border-radius:4px; }
+
+  /* mini-frame thumbnail with box */
+  .mini { width:72px; aspect-ratio:16/9; border-radius:4px; position:relative; overflow:hidden;
+          background: radial-gradient(ellipse at 40% 35%, #5d6a74 0%, #2d363e 55%, #1a2026 100%); }
+  .mini::before { content:""; position:absolute; left:32%; top:10%; width:30%; height:90%; border-radius:40% 40% 0 0; background:#d9d3c6; opacity:.55; }
+  .mini b { position:absolute; border:1.5px solid #fcd34d; background:rgba(252,211,77,.18); border-radius:1px; }
+  .mini b.g { border-color:#6ee7b7; background:rgba(110,231,183,.18); }
+  .mini b.d { border-color:#94a3b8; background:rgba(148,163,184,.18); }
+
+  /* viewer */
+  .viewer { display:flex; flex-direction:column; min-width:0; background:#08090c; }
+  .vh { display:flex; align-items:center; gap:8px; padding:6px 10px; border-bottom:1px solid #1f2229; color:#94a3b8; }
+  .stage { flex:1; display:flex; align-items:center; justify-content:center; padding:14px; min-height:0; }
+  .frame { position:relative; width:100%; max-width:620px; aspect-ratio:16/9; border-radius:3px; overflow:hidden;
+           background: radial-gradient(ellipse at 45% 35%, #6b7680 0%, #39434c 45%, #1a2026 85%); }
+  .frame .person { position:absolute; left:30%; bottom:0; width:34%; height:92%; }
+  .frame .person::before { content:""; position:absolute; left:30%; top:4%; width:40%; aspect-ratio:1; border-radius:50%; background:#c9a585; }
+  .frame .person::after { content:""; position:absolute; left:0; right:0; bottom:0; height:60%; border-radius:42% 42% 0 0; background:#ece6da; }
+  .frame .beard { position:absolute; left:41%; top:30%; width:12%; height:20%; border-radius:0 0 50% 50%; background:#e8e4de; }
+  .burn { position:absolute; color:#fff; font-weight:700; text-shadow:0 2px 4px rgba(0,0,0,.6); white-space:nowrap; font-size:clamp(11px,1.9vw,22px); }
+  .burn.top { left:6%; top:8%; }
+  .burn.lo { left:50%; bottom:9%; transform:translateX(-50%); font-weight:600; font-size:clamp(9px,1.4vw,16px); background:rgba(0,0,0,.45); padding:2px 8px; }
+  .burn.logo { right:3%; top:5%; font-size:clamp(7px,.9vw,10px); letter-spacing:.12em; opacity:.8; }
+  .hb { position:absolute; border:1.5px solid; border-radius:2px; }
+  .hb .lb { position:absolute; left:-1.5px; bottom:calc(100% + 3px); font-size:10px; font-weight:600; padding:1px 6px; border-radius:4px; white-space:nowrap; display:flex; gap:6px; align-items:center; }
+  .hb.g { border-color:#6ee7b7; background:rgba(110,231,183,.08); } .hb.g .lb { background:#13322a; color:#6ee7b7; }
+  .hb.y { border-color:#fcd34d; background:rgba(252,211,77,.08); } .hb.y .lb { background:#3b2a12; color:#fcd34d; }
+  .hb.d { border-color:#64748b; border-style:dashed; } .hb.d .lb { background:#1e2330; color:#94a3b8; }
+  .hb.pk { border-width:2px; box-shadow:0 0 0 9999px rgba(0,0,0,.28); }
+  .hb .h { position:absolute; width:8px; height:8px; background:#fff; border:1px solid #0b0c10; border-radius:2px; }
+  .hb .h.tl { left:-5px; top:-5px; } .hb .h.tr { right:-5px; top:-5px; } .hb .h.bl { left:-5px; bottom:-5px; } .hb .h.br { right:-5px; bottom:-5px; }
+  .hb .h.ml { left:-5px; top:calc(50% - 4px); } .hb .h.mr { right:-5px; top:calc(50% - 4px); }
+  .draw { position:absolute; border:1.5px dashed #c4b5fd; background:rgba(167,139,250,.10); }
+  .draw .lb { position:absolute; left:-1.5px; top:calc(100% + 4px); font-size:10px; font-weight:600; padding:2px 7px; border-radius:4px; background:#2a2345; color:#ddd6fe; white-space:nowrap; }
+  .cur { position:absolute; width:14px; height:14px; }
+  .cur::before, .cur::after { content:""; position:absolute; background:#ddd6fe; }
+  .cur::before { left:6px; top:0; width:2px; height:14px; } .cur::after { top:6px; left:0; height:2px; width:14px; }
+  .pop { position:absolute; width:250px; background:#14161b; border:1px solid #2e323b; border-radius:10px; box-shadow:0 14px 30px rgba(0,0,0,.6); padding:9px; display:grid; gap:7px; font-size:11.5px; z-index:3; }
+  .pop .rd { padding:6px 8px; border-radius:7px; background:#0d0f13; border:1px solid #23262d; color:#f1f5f9; }
+  .transport { display:flex; align-items:center; gap:10px; padding:6px 10px; border-top:1px solid #1f2229; color:#94a3b8; }
+  .tlmini { height:34px; border-top:1px solid #1f2229; position:relative; background:#0d0e12; }
+  .tlmini .c { position:absolute; top:8px; height:18px; border-radius:3px; font-size:9.5px; padding:0 5px; display:flex; align-items:center; overflow:hidden; white-space:nowrap; }
+  .tlmini .c.y { background:repeating-linear-gradient(135deg,#f59e0b33 0 6px,#f59e0b14 6px 12px); color:#fcd34d; border:1px dashed #f59e0b; }
+  .tlmini .c.g { background:#0f3a2e; color:#6ee7b7; border:1px solid #10b981; }
+  .tlmini .ph2 { position:absolute; top:0; bottom:0; width:1px; background:#ef4444; }
+  .tlmini .hd { position:absolute; left:6px; top:10px; font-size:10px; color:#94a3b8; }
+  .ins { padding:10px; display:grid; gap:9px; border-top:1px solid #1f2229; font-size:11.5px; color:#94a3b8; }
+  .ins .r { display:grid; grid-template-columns:62px 1fr; gap:8px; align-items:center; }
+  .num { display:inline-flex; gap:4px; } .num span { min-width:46px; padding:2px 6px; border:1px solid #2c303a; border-radius:6px; background:#0d0f13; color:#e2e8f0; font-size:11px; }
+  .num span i { color:#64748b; font-style:normal; margin-right:3px; }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid; gap:6px">
+    <h1>Screen text: ছবির উপরেই খোঁজা, ছবির উপরেই জায়গা দেখা</h1>
+    <p class="lead">
+      এখন তালিকায় শুধু সময় আর লেখা থাকে। লেখাটা ছবির <b>কোথায়</b> আছে তা বোঝা যায় না। তাছাড়া <b>"such"</b> বা <b>"no"</b>-এর মতো ভুল খোঁজও ঢুকে পড়ে, আর সেগুলো ছবিতে দেখে বাদ দেওয়ার উপায় নেই।
+      নিচের তিনটে মকে লেখা খোঁজা আর তার জায়গা দেখা, দুটোই <b>ভিউয়ারের উপরেই</b> হয়।
+      <b>A</b>: পাওয়া প্রতিটা লেখা ছবিতে বাক্স হয়ে দেখায়, আর বাক্স টেনে জায়গা ঠিক করা যায়।
+      <b>B</b>: ছবিতে নিজে একটা বাক্স আঁকলে শুধু সেখানকার লেখা পড়া হয়।
+      <b>C</b>: তালিকার ছোট ছবিতেই লেখার জায়গা আঁকা থাকে, আর বাক্সের মাপ Inspector-এ সংখ্যায় দেখা যায়।
+      A আর B একসাথেও বানানো যায়।
+    </p>
+  </header>
+
+  <!-- MOCK A -->
+  <section class="card pick">
+    <h2><span class="tag rec">Mock A · প্রস্তাব</span>পাওয়া লেখা ছবির উপর বাক্স হয়ে দেখায়</h2>
+    <div class="two">
+      <div class="win">
+        <div class="body">
+          <div class="rail"><div class="ri"><i></i>Texts</div><div class="ri"><i></i>Effects</div><div class="ri on"><i></i>Screen</div><div class="ri"><i></i>Looks</div></div>
+          <div class="pane">
+            <div class="ph">Screen text <span class="n">31 found</span><span class="sp"></span><span class="btn ghost">Look again</span></div>
+            <div class="sub">Looked at the whole video.<span class="sp"></span><span class="seg"><span class="on">Boxes on</span><span>Off</span></span></div>
+            <div class="acts"><span class="btn pri">Apply all ready (3)</span><span class="btn">Translate empty (28)</span></div>
+            <div class="list">
+              <div class="item on"><div class="mini"><b class="y" style="left:6%;top:8%;width:46%;height:16%"></b></div>
+                <div><div class="tm mono">00:00:00 – 00:00:05 <span class="where">Top left</span></div><div class="en">Introvert or Extrovert?</div><div class="tr empty">Not in your script · type or translate</div></div><span class="x">✕</span></div>
+              <div class="item"><div class="mini"><b class="g" style="left:28%;top:80%;width:44%;height:12%"></b></div>
+                <div><div class="tm mono">00:00:02 – 00:00:04 <span class="where">Bottom</span></div><div class="en">Are you shy around people?</div><div class="tr">क्या आप लोगों के बीच शर्माते हैं?</div></div><span class="x">✕</span></div>
+              <div class="item junk"><div class="mini"><b class="d" style="left:62%;top:44%;width:10%;height:8%"></b></div>
+                <div><div class="tm mono">00:00:00 – 00:00:01 <span class="where">On the shawl</span></div><div class="en">such</div><div class="tr empty">Not screen text? Press ✕ to drop it</div></div><span class="x">✕</span></div>
+              <div class="item junk"><div class="mini"><b class="d" style="left:70%;top:60%;width:6%;height:8%"></b></div>
+                <div><div class="tm mono">00:00:00 – 00:00:01 <span class="where">On the shawl</span></div><div class="en">no</div><div class="tr empty">Not screen text? Press ✕ to drop it</div></div><span class="x">✕</span></div>
+            </div>
+          </div>
+          <div class="viewer">
+            <div class="vh">Timeline<span class="sp"></span><span class="mono">00:00:03:12</span></div>
+            <div class="stage">
+              <div class="frame">
+                <div class="person"></div><div class="beard"></div>
+                <div class="burn top">Introvert or Extrovert?</div>
+                <div class="burn lo">Are you shy around people?</div>
+                <div class="burn logo">ISHA</div>
+                <div class="hb y pk" style="left:4.5%;top:6%;width:48%;height:13%"><span class="lb">Introvert or Extrovert? · empty</span>
+                  <i class="h tl"></i><i class="h tr"></i><i class="h bl"></i><i class="h br"></i><i class="h ml"></i><i class="h mr"></i></div>
+                <div class="hb g" style="left:27%;top:80%;width:46%;height:11%"><span class="lb">ready</span></div>
+                <div class="hb d" style="left:58%;top:46%;width:9%;height:7%"><span class="lb">such ?</span></div>
+              </div>
+            </div>
+            <div class="tlmini"><span class="hd">SC</span>
+              <div class="c y" style="left:8%;width:30%;top:2px;height:14px">Introvert or Extrovert?</div>
+              <div class="c g" style="left:22%;width:14%;top:18px;height:14px">Are you shy…</div>
+              <div class="ph2" style="left:30%"></div></div>
+            <div class="transport"><span>◀ ▶</span><span class="mono">00:00:03:12 / 00:01:02:15</span><span class="sp"></span><span class="dim">Drag a box or its edges to set where the new words go</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="note">
+        <b>কী বদলায়:</b>
+        <ul>
+          <li>Screen পাতা খোলা থাকলে প্লেহেডের ফ্রেমে যত লেখা পাওয়া গেছে, সব ছবির উপর <b>বাক্স</b> হয়ে দেখায়। সবুজ মানে তৈরি, হলুদ মানে খালি, ছাই রঙের ডটেড মানে সন্দেহজনক।</li>
+          <li>ছবিতে বাক্সে ক্লিক করলে তালিকায় সেই সারিটা বাছা হয়। উল্টোটাও হয়: সারিতে ক্লিক করলে প্লেহেড সেখানে যায় আর বাক্সটা উজ্জ্বল হয়।</li>
+          <li>বাছা বাক্সের ধার আর কোণ <b>টেনে</b> জায়গা ঠিক করা যায়। নতুন লেখা আর পুরোনো লেখা ঢাকার জিনিস (cover) দুটোই সেই বাক্সে যায়।</li>
+          <li>তালিকার প্রতিটা সারিতে একটা ছোট জায়গার নাম থাকে (<b>Top left</b>, <b>Bottom</b>…)।</li>
+          <li><b>"such" / "no"</b>-এর মতো ছোট, মুখ বা কাপড়ের উপরে থাকা লেখা <b>সন্দেহজনক</b> হিসেবে ফিকে দেখায়। ✕ দিলে বাদ যায়। এক Undo-তে ফেরত আসে।</li>
+          <li>উপরের <b>Boxes on / Off</b> দিয়ে বাক্সগুলো লুকানো যায়।</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- MOCK B -->
+  <section class="card">
+    <h2><span class="tag alt">Mock B</span>ছবিতে বাক্স আঁকলে শুধু সেখানকার লেখা পড়ে</h2>
+    <div class="two">
+      <div class="win">
+        <div class="body">
+          <div class="rail"><div class="ri"><i></i>Texts</div><div class="ri"><i></i>Effects</div><div class="ri on"><i></i>Screen</div><div class="ri"><i></i>Looks</div></div>
+          <div class="pane">
+            <div class="ph">Screen text <span class="n">2 found</span><span class="sp"></span></div>
+            <div class="sub">Find on</div>
+            <div class="acts"><span class="btn on">▭ This frame · draw a box <span class="kbd">R</span></span><span class="btn">Whole video</span></div>
+            <div class="acts" style="padding-top:0"><span class="dim" style="font-size:11px;line-height:1.5">Draw around words on the picture. Only that spot is read, then followed back and forward to find when it comes and goes.</span></div>
+            <div class="list">
+              <div class="item on"><div class="mini"><b class="y" style="left:6%;top:8%;width:46%;height:16%"></b></div>
+                <div><div class="tm mono">00:00:00 – 00:00:05 <span class="where">Top left</span></div><div class="en">Introvert or Extrovert?</div><div class="tr empty">Not in your script · type or translate</div></div><span class="x">✕</span></div>
+              <div class="item"><div class="mini"><b class="g" style="left:28%;top:80%;width:44%;height:12%"></b></div>
+                <div><div class="tm mono">00:00:02 – 00:00:04 <span class="where">Bottom</span></div><div class="en">Are you shy around people?</div><div class="tr">क्या आप लोगों के बीच शर्माते हैं?</div></div><span class="x">✕</span></div>
+            </div>
+          </div>
+          <div class="viewer">
+            <div class="vh">Timeline<span class="sp"></span><span class="btn on" style="height:22px">▭ Draw to find</span><span class="mono">00:00:03:12</span></div>
+            <div class="stage">
+              <div class="frame">
+                <div class="person"></div><div class="beard"></div>
+                <div class="burn top">Introvert or Extrovert?</div>
+                <div class="burn lo">Are you shy around people?</div>
+                <div class="burn logo">ISHA</div>
+                <div class="hb g" style="left:27%;top:80%;width:46%;height:11%"><span class="lb">found</span></div>
+                <div class="draw" style="left:4%;top:5%;width:50%;height:15%"><span class="lb">Reading…</span></div>
+                <div class="cur" style="left:53%;top:18%"></div>
+                <div class="pop" style="left:4%;top:28%">
+                  <div style="display:flex;align-items:center;gap:6px"><b style="color:#e2e8f0">Found here</b><span class="sp"></span><span class="dim mono">0:00 – 0:05</span></div>
+                  <div class="rd">Introvert or Extrovert?</div>
+                  <div style="display:flex;gap:6px"><span class="btn pri" style="height:24px">Add to list</span><span class="btn ghost" style="height:24px">Draw again</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="transport"><span>◀ ▶</span><span class="mono">00:00:03:12 / 00:01:02:15</span><span class="sp"></span><span class="dim">Esc stops drawing</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="note">
+        <b>কী বদলায়:</b>
+        <ul>
+          <li>পুরো ভিডিও খোঁজার বদলে ভিউয়ারে <b>Draw to find</b> (<span class="kbd">R</span>) চেপে লেখার চারপাশে একটা বাক্স টানলে শুধু সেই জায়গাটা পড়া হয়।</li>
+          <li>এরপর ওই জায়গাটা আগে-পরে মেপে দেখা হয় লেখাটা কখন আসে আর কখন যায়। এই মাপার কাজ এখনকার মতোই পিক্সেল দেখে হয়।</li>
+          <li>ফলে ভুল খোঁজ একটাও আসে না, আর বাক্সটা ঠিক আপনার আঁকা জায়গাতেই থাকে।</li>
+          <li><b>Whole video</b> বোতামে এখনকার পুরো-ভিডিও খোঁজা থেকেই যায়। B আলাদাও হতে পারে, আবার A-এর সাথে যোগও করা যায়: পুরো খোঁজায় যা বাদ পড়ল, সেটা আঁকলেই হলো।</li>
+          <li>এক জায়গা পড়তে খরচ ১টা ছোট Gemini ডাক। কাজটা প্রায় ১–২ সেকেন্ডের।</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- MOCK C -->
+  <section class="card">
+    <h2><span class="tag alt">Mock C</span>জায়গা তালিকায় আর Inspector-এ, ছবিতে শুধু hover করলে</h2>
+    <div class="two">
+      <div class="win">
+        <div class="body" style="grid-template-columns:52px 330px minmax(0,1fr)">
+          <div class="rail"><div class="ri"><i></i>Texts</div><div class="ri"><i></i>Effects</div><div class="ri on"><i></i>Screen</div><div class="ri"><i></i>Looks</div></div>
+          <div class="pane">
+            <div class="ph">Screen text <span class="n">31 found</span></div>
+            <div class="acts"><span class="btn pri">Apply all ready (3)</span><span class="btn">Translate empty (28)</span></div>
+            <div class="list">
+              <div class="item"><div class="mini"><b class="y" style="left:6%;top:8%;width:46%;height:16%"></b></div>
+                <div><div class="tm mono">00:00:00 – 00:00:05</div><div class="en">Introvert or Extrovert?</div><div class="tr empty">Not in your script · type or translate</div></div><span></span></div>
+              <div class="item hov on"><div class="mini"><b class="g" style="left:28%;top:80%;width:44%;height:12%"></b></div>
+                <div><div class="tm mono">00:00:02 – 00:00:04</div><div class="en">Are you shy around people?</div><div class="tr">क्या आप लोगों के बीच शर्माते हैं?</div></div><span></span></div>
+              <div class="item"><div class="mini"><b class="d" style="left:62%;top:44%;width:10%;height:8%"></b></div>
+                <div><div class="tm mono">00:00:00 – 00:00:01</div><div class="en">such</div><div class="tr empty">Not in your script · type or translate</div></div><span></span></div>
+            </div>
+            <div class="ins">
+              <b style="color:#e2e8f0;font-size:12px">Place</b>
+              <div class="r"><span>Where</span><span class="num"><span><i>X</i>27%</span><span><i>Y</i>80%</span></span></div>
+              <div class="r"><span>Size</span><span class="num"><span><i>W</i>46%</span><span><i>H</i>11%</span></span></div>
+              <div class="r"><span></span><span style="display:flex;gap:6px"><span class="btn" style="height:22px">Fit to letters</span><span class="btn ghost" style="height:22px">Reset</span></span></div>
+            </div>
+          </div>
+          <div class="viewer">
+            <div class="vh">Timeline<span class="sp"></span><span class="mono">00:00:03:00</span></div>
+            <div class="stage">
+              <div class="frame">
+                <div class="person"></div><div class="beard"></div>
+                <div class="burn top">Introvert or Extrovert?</div>
+                <div class="burn lo">Are you shy around people?</div>
+                <div class="burn logo">ISHA</div>
+                <div class="hb g pk" style="left:27%;top:80%;width:46%;height:11%"><span class="lb">Are you shy around people?</span></div>
+              </div>
+            </div>
+            <div class="transport"><span>◀ ▶</span><span class="mono">00:00:03:00 / 00:01:02:15</span><span class="sp"></span><span class="dim">Hover a row to see its place</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="note">
+        <b>কী বদলায়:</b>
+        <ul>
+          <li>সারির ছোট ছবিটাই একটা <b>মিনি-ফ্রেম</b> হয়, যার উপর লেখার জায়গা রঙিন বাক্সে আঁকা থাকে। তালিকা দেখেই বোঝা যায় কোন লেখা উপরে আর কোনটা নিচে।</li>
+          <li>সারির উপর <b>hover</b> করলে প্লেহেড না সরিয়েই ছবিতে বাক্সটা জ্বলে ওঠে। ক্লিক করলে প্লেহেড সেখানে যায়।</li>
+          <li>জায়গা ঠিক করা হয় Inspector-এর <b>X / Y / W / H</b> দিয়ে (টেনে বা টাইপ করে)। <b>Fit to letters</b> বাক্সটাকে আবার পিক্সেল মেপে লেখার গায়ে বসিয়ে দেয়।</li>
+          <li>ছবি সবচেয়ে পরিষ্কার থাকে, কিন্তু ছবিতে সরাসরি টেনে ঠিক করা যায় না।</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

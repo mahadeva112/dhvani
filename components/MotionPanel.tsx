@@ -80,7 +80,7 @@ const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean
         <FavouriteStar marks={marks} kind="motion" id={id} label={name} className="left-1 top-1" />
         {turn > 0 && <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-sky-500 text-[10.5px] font-semibold text-white flex items-center justify-center">{turn}</span>}
       </span>
-      <span className={`block mt-1 px-0.5 text-[11px] truncate ${on ? 'text-violet-100' : 'text-slate-400'}`}>{name}</span>
+      <span className={`block mt-0.5 px-0.5 text-[10.5px] truncate ${on ? 'text-violet-100' : 'text-slate-400'}`}>{name}</span>
     </button>
   );
 };
@@ -210,7 +210,7 @@ export const MotionLibrary: React.FC<{
         {list.length === 0 ? (
           <p className="text-[12px] text-slate-500 px-1 py-4">{family === 'recent' && !q ? 'Animations you use show here.' : 'No animation by that name.'}</p>
         ) : (
-          <div className="grid grid-cols-2 gap-x-2.5 gap-y-2">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
             {!q && !only && family === 'all' && <MotionCard id="" name="None" desc="" on={current === ''} turn={0} onPick={() => pick('', false)} />}
             {list.map((p) => (
               <MotionCard key={p.id} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} marks={marks} />
