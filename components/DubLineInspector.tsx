@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlignStartVertical, AudioLines, Gauge, Lock, LockOpen, Merge, Play, RotateCcw, Scissors, SunDim, Trash2, Undo2, Volume2, VolumeX } from 'lucide-react';
+import { AudioLines, Gauge, Lock, LockOpen, Mic, Play, RotateCcw, SunDim, Volume2 } from 'lucide-react';
 import { InspectorCard, InspectorTabs } from './InspectorCard';
 import { SpeakerName } from './SpeakerName';
 import { MAX_EDIT_RATE, MIN_EDIT_RATE } from '../services/syncEditModel';
@@ -8,8 +8,9 @@ import type { DubLineActions, PickedDubLine } from './SyncEditTimeline';
 /*
  * Video edit's Inspector for a line of the dub picked on the timeline, as
  * Resolve's Inspector has an audio clip: Audio (volume, speed, fades) and
- * Line (its words, whether it is in sync, a new take). The actions under it
- * are the keys S, G, M, L, T and Delete.
+ * Line (its words, whether it is in sync, a new take). Mock B (2026-12-11): no row of
+ * actions under it; Play, Takes and Lock sit by the Inspector's title (DubLineHeadActions),
+ * the rest is the line's right-click menu and its keys (S, G, M, A, Delete).
  */
 
 const GAIN_MIN = -24;
@@ -64,7 +65,7 @@ const ActionButton: React.FC<{ label: string; keyName?: string; onClick: () => v
     title={keyName ? `${label} (${keyName})` : label}
     aria-label={label}
     aria-pressed={pressed}
-    className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-default ${
+    className={`w-7 h-7 rounded-md flex items-center justify-center cursor-default ${
       pressed ? 'bg-violet-500/20 text-violet-200 ring-1 ring-violet-400/60' : danger ? 'text-slate-400 hover:text-rose-300 hover:bg-slate-800' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'
     }`}
   >
@@ -175,42 +176,29 @@ export const DubLineInspector: React.FC<{ line: PickedDubLine; actions: { curren
         </InspectorCard>
       )}
 
-      <div className="flex items-center gap-0.5 rounded-xl border border-edge bg-[#0f1013] px-1.5 py-1" role="group" aria-label="Line actions">
-        <ActionButton label="Play from here" keyName="/" onClick={() => actions.playFrom()}>
-          <Play className="w-4 h-4" />
-        </ActionButton>
-        <ActionButton label="Split at the playhead" keyName="S" onClick={() => actions.split()}>
-          <Scissors className="w-4 h-4" />
-        </ActionButton>
-        <ActionButton label="Join with its other part" keyName="G" onClick={() => actions.join()}>
-          <Merge className="w-4 h-4" />
-        </ActionButton>
-        <ActionButton label={line.muted ? 'Unmute' : 'Mute'} keyName="M" pressed={line.muted} onClick={() => actions.mute()}>
-          {line.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-        </ActionButton>
-        {isLine && (
-          <ActionButton label={line.locked ? 'Unlock: Sync may move it again' : 'Lock: Sync again leaves it where it is'} keyName="L in the timeline" pressed={line.locked} onClick={() => actions.lock()}>
-            {line.locked ? <Lock className="w-4 h-4" /> : <LockOpen className="w-4 h-4" />}
-          </ActionButton>
-        )}
-        {isLine && (
-          <ActionButton label="Align: its first word starts with the original's" keyName="A" onClick={() => actions.align()}>
-            <AlignStartVertical className="w-4 h-4" />
-          </ActionButton>
-        )}
-        {isLine && (
-          <ActionButton label="Retake" keyName="T" onClick={() => actions.retake()}>
-            <RotateCcw className="w-4 h-4" />
-          </ActionButton>
-        )}
-        <span className="flex-1" />
-        <ActionButton label="Reset line: back to how Sync placed it" onClick={() => actions.reset()}>
-          <Undo2 className="w-4 h-4" />
-        </ActionButton>
-        <ActionButton label="Remove (Undo brings it back)" keyName="Delete" danger onClick={() => actions.remove()}>
-          <Trash2 className="w-4 h-4" />
-        </ActionButton>
-      </div>
+      <p className="text-[11px] text-slate-500">More: right-click the line on the timeline.</p>
     </>
+  );
+};
+
+/** Play, Takes and Lock for the picked line of the dub, by the Inspector's title (Mock B, 2026-12-11). */
+export const DubLineHeadActions: React.FC<{ line: PickedDubLine; actions: { current: DubLineActions | null } }> = ({ line, actions }) => {
+  const isLine = line.clip === null;
+  return (
+    <span className="flex items-center gap-0.5 shrink-0" role="group" aria-label="Line actions">
+      <ActionButton label="Play from here" keyName="/" onClick={() => actions.current?.playFrom()}>
+        <Play className="w-3.5 h-3.5" />
+      </ActionButton>
+      {isLine && (
+        <ActionButton label="Takes" keyName="T" onClick={() => actions.current?.retake()}>
+          <Mic className="w-3.5 h-3.5" />
+        </ActionButton>
+      )}
+      {isLine && (
+        <ActionButton label={line.locked ? 'Unlock: Sync may move it again' : 'Lock: Sync again leaves it where it is'} keyName="L" pressed={line.locked} onClick={() => actions.current?.lock()}>
+          {line.locked ? <Lock className="w-3.5 h-3.5" /> : <LockOpen className="w-3.5 h-3.5" />}
+        </ActionButton>
+      )}
+    </span>
   );
 };

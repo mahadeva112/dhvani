@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Edit timing — fewer buttons mocks</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #0b0c0e; color: #d6d9df; font: 12px/1.35 Inter, "Segoe UI", system-ui, sans-serif; }
+  .mono { font-family: "JetBrains Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+  svg.i { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .page { padding: 14px 18px 30px; max-width: 1640px; margin: 0 auto; }
+  .tabs { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .tabs button { background: #17191d; border: 1px solid #262a31; color: #aab0ba; padding: 6px 14px; border-radius: 6px; cursor: pointer; font: inherit; }
+  .tabs button.on { background: #2b3550; border-color: #4a5c8f; color: #fff; }
+  .tabs .hint { margin-left: auto; color: #6d7480; }
+  .about { color: #9aa1ad; margin: 0 0 10px; max-width: 1150px; }
+  .about b { color: #e6e8ec; }
+  .about ul { margin: 4px 0 0; padding-left: 18px; }
+  .cnt { display: inline-block; background: #1f2a1f; color: #8fd19e; border: 1px solid #2f4a33; border-radius: 4px; padding: 0 6px; margin-left: 6px; font-size: 11px; }
+
+  .app { position: relative; display: flex; flex-direction: column; height: 600px; background: #0f172a00; border: 1px solid #000; border-radius: 8px; overflow: hidden; background: #111318; }
+  .bar { min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: #161a22; border-bottom: 1px solid #000; }
+  .tc { font-size: 19px; color: #f6f7f9; letter-spacing: .5px; padding-left: 4px; }
+  .ttl { color: #9aa1ad; padding: 0 6px; }
+  .vg { display: flex; align-items: center; gap: 1px; background: #0b0e14; border: 1px solid #000; border-radius: 5px; padding: 2px; position: relative; }
+  .b { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 4px; color: #c9cdd4; white-space: nowrap; cursor: default; user-select: none; }
+  .b:hover { background: #1f2633; color: #fff; }
+  .b.ic { width: 28px; padding: 0; justify-content: center; }
+  .b.on { background: rgba(99,102,241,.2); color: #e0e7ff; box-shadow: inset 0 0 0 1px rgba(129,140,248,.6); }
+  .b.dim { color: #8a919c; }
+  .b.done { border: 1px solid #475569; background: #1e293b; color: #f1f5f9; font-weight: 600; }
+  .b.pri { background: #4f63d9; color: #fff; font-weight: 600; }
+  .b.out { border: 1px solid #2a3140; }
+  .b.amber { background: rgba(251,191,36,.15); color: #fde68a; font-weight: 600; height: 24px; }
+  .grow { flex: 1; }
+  kbd { font: 10px "JetBrains Mono", Consolas, monospace; color: #7d8490; }
+
+  /* The tracks share whatever height is left, as DaVinci's do: no empty band under the lanes. */
+  .tl { flex: 1; min-height: 0; display: grid; grid-template-columns: 200px 1fr; grid-template-rows: 30px minmax(98px, 1fr) minmax(98px, 1fr) 12px; background: #0d1017; }
+  .tl.ins { grid-template-columns: 200px 1fr; }
+  .corner { background: #161a22; border-right: 1px solid #000; border-bottom: 1px solid #000; color: #6b7280; font-size: 10px; display: flex; align-items: center; padding: 0 10px; }
+  .head { background: #161a22; border-right: 1px solid #000; border-bottom: 1px solid #000; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 0; position: relative; }
+  .head .edge { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; }
+  .badge { margin-left: 12px; width: 32px; height: 18px; border-radius: 4px; display: grid; place-items: center; font: 600 10px "JetBrains Mono", Consolas, monospace; }
+  .head .nm { color: #e5e7eb; font-weight: 500; }
+  .head .ms { display: flex; gap: 3px; margin-top: 6px; }
+  .head .ms span { width: 20px; height: 18px; border-radius: 3px; background: #232a36; color: #a3aab5; font-size: 10px; display: grid; place-items: center; font-weight: 700; }
+  .lane { position: relative; border-bottom: 1px solid #000; min-width: 0; }
+  .scroll { background: #161a22; position: relative; }
+  .scroll i { position: absolute; left: 3px; width: 22%; top: 3px; bottom: 3px; border-radius: 3px; background: #2c3442; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* below the lanes */
+  .row { display: flex; align-items: center; gap: 10px; padding: 0 12px; min-height: 40px; background: #161a22; border-top: 1px solid #000; }
+  .chip { padding: 1px 7px; border-radius: 4px; font: 700 11.5px "JetBrains Mono", Consolas, monospace; color: #101318; }
+  .warn { color: #fcd34d; display: inline-flex; align-items: center; gap: 5px; }
+  .fld { display: inline-flex; align-items: center; gap: 5px; color: #8a919c; }
+  .fld input { width: 46px; height: 24px; border-radius: 4px; border: 1px solid #2a3140; background: #0b0e14; color: #e5e7eb; font: 11.5px "JetBrains Mono", Consolas, monospace; padding: 0 6px; }
+  .fld u { text-decoration: none; color: #6b7280; font-size: 10.5px; }
+  .muted { color: #6b7280; }
+  .card { display: grid; grid-template-columns: 200px minmax(0,1fr) auto; min-height: 96px; background: #161a22; border-top: 1px solid #000; }
+  .card > div { padding: 10px 14px; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+  .card .l { border-right: 1px solid #000; }
+  .card .r { border-left: 1px solid #000; align-items: flex-end; }
+  .card .o { color: #a3aab5; }
+  .card .d { color: #f8fafc; font-size: 17px; }
+  .k { font: 600 9.5px "JetBrains Mono", Consolas, monospace; letter-spacing: .08em; color: #6b7280; text-transform: uppercase; }
+  .dock { display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: #161a22; border-top: 1px solid #000; }
+
+  /* inspector (Mock C) */
+  .split { display: flex; min-height: 0; }
+  .split > .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .insp { width: 250px; background: #161a22; border-left: 1px solid #000; display: flex; flex-direction: column; }
+  .insp h5 { margin: 0; padding: 9px 12px; font-size: 11px; color: #9aa1ad; border-bottom: 1px solid #000; display: flex; align-items: center; gap: 8px; }
+  .insp .sec { padding: 10px 12px; border-bottom: 1px solid #0a0c10; display: flex; flex-direction: column; gap: 8px; }
+  .insp .pr { display: flex; align-items: center; justify-content: space-between; color: #9aa1ad; }
+  .insp .pr input { width: 64px; height: 24px; border-radius: 4px; border: 1px solid #2a3140; background: #0b0e14; color: #e5e7eb; font: 11.5px "JetBrains Mono", Consolas, monospace; padding: 0 6px; text-align: right; }
+
+  /* menus */
+  .menu { position: absolute; z-index: 50; width: 252px; background: #161b24; border: 1px solid #2d3545; border-radius: 8px; box-shadow: 0 14px 40px rgba(0,0,0,.55); padding: 4px; font-size: 12.5px; }
+  .menu .hd { padding: 6px 8px 5px; color: #8a919c; font-size: 11px; display: flex; gap: 6px; border-bottom: 1px solid #232a36; margin-bottom: 4px; }
+  .menu .hd b { color: #e5e7eb; }
+  .menu .hd span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mi { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 8px; border-radius: 5px; color: #dfe3ea; position: relative; cursor: default; white-space: nowrap; }
+  .mi svg.i { width: 14px; height: 14px; color: #8a919c; }
+  .mi:hover { background: #2a3550; }
+  .mi .sc { margin-left: auto; font: 10.5px "JetBrains Mono", Consolas, monospace; color: #6b7280; }
+  .mi.red { color: #fda4af; }
+  .mi.red svg.i { color: #fb7185; }
+  .rule { height: 1px; background: #232a36; margin: 4px 6px; }
+  .sub { display: none; position: absolute; left: 100%; top: -4px; margin-left: 4px; }
+  .mi:hover > .sub, .mi.open > .sub { display: block; }
+  .quick { display: flex; gap: 2px; padding: 2px 2px 4px; border-bottom: 1px solid #232a36; margin-bottom: 4px; }
+  .quick span { flex: 1; height: 44px; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #c9cdd4; font-size: 10px; }
+  .quick span:hover { background: #2a3550; }
+  .quick svg.i { width: 15px; height: 15px; }
+  .dd { position: absolute; top: calc(100% + 4px); left: 0; z-index: 50; width: 300px; }
+  .dd .mi { height: auto; padding: 7px 8px; white-space: normal; align-items: flex-start; }
+  .dd .mi small { display: block; color: #8a919c; font-size: 11px; margin-top: 2px; }
+  .ann { color: #6d7480; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="tabs">
+    <button data-m="a" class="on">Mock A · Into the line card</button>
+    <button data-m="b">Mock B · One slim row</button>
+    <button data-m="c">Mock C · Inspector</button>
+    <span class="hint">1 / 2 / 3 to switch · right-click a dub clip for its menu · click "Whole dub"</span>
+  </div>
+  <div class="about" id="about"></div>
+  <div id="stage"></div>
+  <div class="ann">Line 3b is picked. Its menu is shown open at first; Esc or a click elsewhere closes it. Every key (S, G, A, T, M, L, D, Q, F2…) stays as it is in all three.</div>
+</div>
+
+<script>
+const IC = {
+  undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  history:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+  prev:'<path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/>',
+  next:'<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>',
+  play:'<path d="M7 4v16l13-8z" fill="currentColor"/>',
+  playO:'<path d="M7 4v16l13-8z"/>',
+  zoomout:'<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/>',
+  zoomin:'<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/>',
+  fit:'<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  scissors:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>',
+  split:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/>',
+  join:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  align:'<path d="M4 3v18"/><rect x="8" y="6" width="12" height="4" rx="1"/><rect x="8" y="14" width="7" height="4" rx="1"/>',
+  tighten:'<path d="M3 12h6M15 12h6M6 8l4 4-4 4M18 8l-4 4 4 4"/>',
+  help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/>',
+  check:'<path d="M20 6 9 17l-5-5"/>',
+  video:'<rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3"/>',
+  mic:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>',
+  mute:'<path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6M16 9l6 6"/>',
+  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  unlock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
+  copy:'<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  dup:'<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10M15 13v4M13 15h4"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  sliders:'<path d="M4 6h10M18 6h2M4 18h4M12 18h8"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="18" r="2"/>',
+  download:'<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>',
+  reset:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  trash:'<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+  left:'<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  right:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+  chevR:'<path d="m9 6 6 6-6 6"/>',
+  chev:'<path d="m6 9 6 6 6-6"/>',
+  magnet:'<path d="M6 3v8a6 6 0 0 0 12 0V3M6 7h4M14 7h4"/>',
+  toLine:'<path d="M4 12h12M12 7l5 5-5 5M20 5v14"/>',
+  flag:'<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>',
+  spline:'<circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M5 17A12 12 0 0 1 17 5"/>',
+  warn:'<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  wave:'<path d="M2 12h2M6 8v8M10 5v14M14 8v8M18 10v4M22 12h-2"/>',
+  dots:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',
+  refresh:'<path d="M21 12a9 9 0 0 1-15.5 6.3L3 16M3 12a9 9 0 0 1 15.5-6.3L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+  captions:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4M7 11h10"/>',
+  export:'<path d="M14 3h7v7M21 3l-9 9"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
+  file:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+};
+const i = (n, st = '') => `<svg class="i" viewBox="0 0 24 24" style="${st}">${IC[n]}</svg>`;
+
+// ── the shared bar, lanes and dock ──
+const wholeDub = `
+  <div class="vg" id="wd">
+    <span class="b" data-act="wd">${i('wave')}Whole dub${i('chev', 'width:12px;color:#7d8490')}</span>
+    <div class="menu dd" id="wdMenu" style="display:none">
+      <div class="mi">${i('scissors')}<span>Split at pauses<small>Cut every line where it pauses. Nothing moves, nothing is taken out.</small></span><span class="sc">D</span></div>
+      <div class="mi">${i('tighten')}<span>Tighten silences<small>Take long silences out of every line and close the parts up. See, listen, then apply.</small></span><span class="sc">Q</span></div>
+    </div>
+  </div>`;
+const bar = `
+  <div class="bar">
+    <span class="tc mono">00:00:06:07</span><span class="ttl">Edit timing</span>
+    <div class="vg"><span class="b ic on">${i('magnet')}</span><span class="b ic">${i('toLine')}</span><span class="b ic">${i('flag')}</span></div>
+    <div class="vg"><span class="b ic">${i('undo')}</span><span class="b dim">${i('history')}History 68</span></div>
+    ${wholeDub}
+    <span class="grow"></span>
+    <div class="vg"><span class="b ic">${i('prev')}</span><span class="b ic">${i('play')}</span><span class="b ic">${i('next')}</span><span class="b dim">1×</span></div>
+    <span class="b dim">${i('video')}Show video</span>
+    <span class="grow"></span>
+    <div class="vg"><span class="b ic">${i('zoomout')}</span><span class="b dim mono">20 s</span><span class="b ic">${i('zoomin')}</span><span class="b">${i('fit')}Fit</span></div>
+    <div class="vg"><span class="b ic">${i('spline')}</span><span class="b ic">${i('help')}</span></div>
+    <span class="b dim">${i('check', 'color:#34d399')}Saved</span>
+    <span class="b done">${i('check')}Done</span>
+  </div>`;
+const lanes = `
+  <div class="tl">
+    <div class="corner mono">of 00:01:26:20</div>
+    <div class="lane"><canvas data-k="ruler"></canvas></div>
+    <div class="head"><span class="edge" style="background:#22d3ee"></span><span class="badge" style="background:rgba(34,211,238,.1);box-shadow:inset 0 0 0 1px rgba(34,211,238,.45);color:#a5f3fc">SRC</span><div><div class="nm">Original</div><div class="ms"><span>M</span><span>S</span></div></div></div>
+    <div class="lane"><canvas data-k="orig"></canvas></div>
+    <div class="head"><span class="edge" style="background:#818cf8"></span><span class="badge" style="background:rgba(239,68,68,.12);box-shadow:inset 0 0 0 1px rgba(239,68,68,.5);color:#fca5a5">A1</span><div><div class="nm">Hindi dub</div><div class="ms"><span>M</span><span>S</span></div></div></div>
+    <div class="lane" data-dub><canvas data-k="dub"></canvas></div>
+    <div class="corner" style="border-bottom:0"></div>
+    <div class="scroll"><i></i></div>
+  </div>`;
+const dock = `
+  <div class="dock">
+    <span class="b out">${i('mic')}Voice</span><span class="b out">${i('sliders')}<span style="width:6px;height:6px;border-radius:50%;background:#f59e0b"></span></span>
+    <span class="b out">${i('refresh')}Sync again${i('chev', 'width:12px')}</span>
+    <span class="grow"></span>
+    <span class="b out">${i('captions')}Subtitles</span><span class="b out">${i('export')}DaVinci</span><span class="b out">${i('file')}Script</span>
+    <span class="b pri">${i('download')}Save the dub</span>
+  </div>`;
+const fields = (cls = 'fld') => `
+  <span class="${cls}">Speed <input class="mono" value="110"><u>%</u></span>
+  <span class="${cls}">Gain <input class="mono" value="0.0"><u>dB</u></span>
+  <span class="${cls}">Fade in <input class="mono" value="0"><u>ms</u></span>
+  <span class="${cls}">Fade out <input class="mono" value="0"><u>ms</u></span>`;
+const status = `<span class="muted">${i('lock', 'width:12px;vertical-align:-2px')} Locked</span><span class="warn">${i('warn', 'width:13px')} Starts 0.15 s late</span><span class="b amber">${i('align', 'width:13px')}Align <kbd style="color:#fcd34d99">A</kbd></span>`;
+
+// ── the menus ──
+// One menu in all three mocks (2026-12-11): the everyday one-key actions as an icon row,
+// then the list by how often it is wanted: Takes first, then timing, then the clip, then undoing it.
+const timingSub = `
+  <div class="mi">${i('clock')}Timing${i('chevR', 'margin-left:auto;width:12px')}
+    <div class="menu sub">
+      <div class="mi">${i('scissors')}Split at pauses…<span class="sc">D</span></div>
+      <div class="mi">${i('tighten')}Tighten silences…<span class="sc">Q</span></div>
+      <div class="rule"></div>
+      <div class="mi">${i('left')}Nudge 10 ms earlier<span class="sc">,</span></div>
+      <div class="mi">${i('right')}Nudge 10 ms later<span class="sc">.</span></div>
+    </div>
+  </div>`;
+const head = `<div class="hd"><b>Line 3b</b><span>इस सारे एक्शन में, राम के…</span></div>`;
+const quick = `
+  <div class="quick">
+    <span title="Play from here (/)">${i('playO')}Play</span>
+    <span title="Split here (S)">${i('split')}Split</span>
+    <span title="Align to original (A)">${i('align')}Align</span>
+    <span title="Join with next part (G)">${i('join')}Join</span>
+    <span title="Mute (M)">${i('mute')}Mute</span>
+    <span title="Unlock (L)">${i('unlock')}Unlock</span>
+  </div>`;
+const menu = (settings = true) => `${head}${quick}
+  <div class="mi">${i('mic')}Takes…<span class="sc">T</span></div>
+  ${timingSub}
+  ${settings ? `<div class="mi">${i('sliders')}Line settings…<span class="sc">F2</span></div>` : ''}
+  <div class="rule"></div>
+  <div class="mi">${i('copy')}Copy<span class="sc">Ctrl C</span></div>
+  <div class="mi">${i('dup')}Duplicate<span class="sc">Ctrl D</span></div>
+  <div class="mi">${i('download')}Download line (WAV)</div>
+  <div class="rule"></div>
+  <div class="mi">${i('reset')}Reset line</div>
+  <div class="mi red">${i('trash')}Remove<span class="sc">Del</span></div>`;
+// Mock C has no "Line settings…": its Inspector is always open.
+const MENUS = { a: menu(), b: menu(), c: menu(false) };
+
+// ── what sits under the lanes ──
+const UNDER = {
+  a: `
+    <div class="card">
+      <div class="l">
+        <span class="k" style="color:#fda4af">Picked</span>
+        <span><span class="chip" style="background:#c4b5fd">Line 3b</span></span>
+        <span style="color:#cbd5e1">Speaker 1</span>
+        <span class="mono muted" style="font-size:10.5px">0:07.6 – 0:09.1</span>
+      </div>
+      <div>
+        <div class="o"><span class="k">Original</span>&nbsp;&nbsp; In all this action, what Rama did…</div>
+        <div class="d"><span class="k" style="font-size:9.5px">Dub</span>&nbsp;&nbsp; इस सारे एक्शन में, राम के…</div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${status}</div>
+      </div>
+      <div class="r">
+        ${fields().replace(/<span class="fld">/g, '<span class="fld" style="justify-content:flex-end;width:150px">')}
+      </div>
+    </div>`,
+  b: `
+    <div class="row">
+      <span class="chip" style="background:#c4b5fd">3b</span>
+      ${status}
+      <span style="width:1px;height:18px;background:#2a3140"></span>
+      ${fields()}
+      <span class="grow"></span>
+      <span class="muted">right-click for more</span>
+    </div>
+    <div class="card" style="grid-template-columns:200px minmax(0,1fr) auto">
+      <div class="l"><span class="k">At the playhead</span><span><span class="chip" style="background:#f9a8d4">Line 2</span></span><span style="color:#cbd5e1">Speaker 1</span></div>
+      <div><div class="o">means… Bhava means sensation.</div><div class="d">यानी…भाव यानी एहसास।</div></div>
+      <div class="r"><span class="mono" style="color:#6ee7b7">−0.03 s</span><span class="b out">${i('mic')}Takes</span></div>
+    </div>`,
+  c: `
+    <div class="card">
+      <div class="l"><span class="k">At the playhead</span><span><span class="chip" style="background:#f9a8d4">Line 2</span></span><span style="color:#cbd5e1">Speaker 1</span></div>
+      <div><div class="o">means… Bhava means sensation.</div><div class="d">यानी…भाव यानी एहसास।</div></div>
+      <div class="r"><span class="mono" style="color:#6ee7b7">−0.03 s</span><span class="b out">${i('mic')}Takes</span></div>
+    </div>`,
+};
+const INSPECTOR = `
+  <aside class="insp">
+    <h5>Inspector<span class="grow"></span><span class="chip" style="background:#c4b5fd">Line 3b</span></h5>
+    <div class="sec">
+      <span class="muted">${i('lock', 'width:12px;vertical-align:-2px')} Locked</span>
+      <span class="warn">${i('warn', 'width:13px')} Starts 0.15 s late</span>
+      <span class="b amber" style="align-self:flex-start">${i('align', 'width:13px')}Align <kbd style="color:#fcd34d99">A</kbd></span>
+    </div>
+    <div class="sec">
+      <span class="k">Clip</span>
+      <div class="pr">Speed <span><input class="mono" value="110"> %</span></div>
+      <div class="pr">Gain <span><input class="mono" value="0.0"> dB</span></div>
+    </div>
+    <div class="sec">
+      <span class="k">Fades</span>
+      <div class="pr">Fade in <span><input class="mono" value="0"> ms</span></div>
+      <div class="pr">Fade out <span><input class="mono" value="0"> ms</span></div>
+    </div>
+    <div class="grow"></div>
+    <div class="sec muted" style="font-size:11px;border:0">Nothing picked: the Inspector shows the line at the playhead.</div>
+  </aside>`;
+
+const ABOUT = {
+  a: `<b>Mock A · Into the line card.</b> No button row at all.<span class="cnt">10 buttons → 0 · menu 18 → 6 icons + 8</span><ul>
+    <li>Picking a line turns the line card into that line: its words, why it is out of sync with <b>Align</b>, and Speed / Gain / Fades on the right. Nothing picked, it follows the playhead as now.</li>
+    <li>Split at pauses and Tighten for the whole dub go into one <b>Whole dub ▾</b> button, each with a line on what it does.</li>
+    <li>Menu (same in all three): six one-key actions as icons on top, then the list by priority: <b>Takes</b>, <b>Timing ▸</b> (Split at pauses, Tighten, Nudge), Line settings, then Copy / Duplicate / Download, then Reset / Remove.</li></ul>`,
+  b: `<b>Mock B · One slim row.</b> Closest to now, half the height.<span class="cnt">10 buttons → 0 · menu 18 → 6 icons + 8</span><ul>
+    <li>Under the lanes, while a line is picked: one 40 px row with its number, Locked, the problem and Align, then Speed / Gain / Fades. No action buttons.</li>
+    <li>The line card stays as it is (the line at the playhead).</li>
+    <li>Menu: as in A, the same in all three.</li></ul>`,
+  c: `<b>Mock C · Inspector</b>, as DaVinci's right-hand panel.<span class="cnt">10 buttons → 0 · menu 18 → 6 icons + 7</span><ul>
+    <li>A 250 px Inspector on the right holds the picked line: Locked, the problem and Align, Clip (Speed, Gain) and Fades. The lanes get a little less width.</li>
+    <li>Nothing under the lanes changes when you pick: the line card stays put.</li>
+    <li>Menu: as in A, without "Line settings…" (the Inspector is always there).</li></ul>`,
+};
+
+// ── fake project ──
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const HUES = ['#7dd3fc', '#f9a8d4', '#c4b5fd', '#e9d5a8'];
+const TOTAL = 20, PLAY = 6.27;
+const ORIG = [[0.2, 2.4, '1'], [2.6, 6.3, '2'], [7.1, 9.6, '3'], [10.5, 13.2, '4'], [15.0, 19.6, '5']];
+const DUB = [[0.15, 1.05, '1a', 0], [1.15, 2.4, '1b', 0], [2.6, 6.35, '2', 1], [7.25, 8.4, '3a', 2, 1], [8.6, 10.1, '3b', 2, 1], [10.9, 13.3, '4', 3, 1], [15.2, 19.9, '5a', 0]];
+const PICK = '3b';
+const hx = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16));
+const mix = (a, b, f) => { const A = hx(a), B = hx(b); return `rgb(${A.map((v, k) => Math.round(v * f + B[k] * (1 - f))).join(',')})`; };
+function wave(ctx, x0, x1, top, h, sd, color) {
+  const mid = top + h / 2; ctx.fillStyle = color; let s = sd * 9973 + 17; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let x = Math.ceil(x0) + 2; x < x1 - 2; x++) {
+    const p = (x - x0) / Math.max(1, x1 - x0); const env = Math.min(1, p * 8, (1 - p) * 8);
+    const a = Math.max(.05, env * Math.abs(Math.sin(p * Math.PI * (4 + sd % 4) + sd)) * (0.35 + .65 * r())) * h * .46;
+    ctx.fillRect(x, mid - a, 1, a * 2);
+  }
+}
+function draw(cv) {
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr; const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+  const X = t => t / TOTAL * W, k = cv.dataset.k;
+  if (k === 'ruler') {
+    ctx.fillStyle = '#0d1017'; ctx.fillRect(0, 0, W, H); ctx.font = '10px Consolas, monospace'; ctx.fillStyle = '#8d939e';
+    for (let t = 0; t <= TOTAL; t++) { const x = Math.round(X(t)) + .5; ctx.fillStyle = t % 5 ? '#3a4250' : '#69717e'; ctx.fillRect(x, H - (t % 5 ? 5 : 10), 1, t % 5 ? 5 : 10); if (t % 5 === 0) { ctx.fillStyle = '#8d939e'; ctx.fillText(`00:00:${String(t).padStart(2, '0')}:00`, x + 4, 12); } }
+  } else {
+    ctx.fillStyle = '#0d1017'; ctx.fillRect(0, 0, W, H);
+    const items = k === 'orig' ? ORIG.map(([s, e, l], n) => [s, e, l, n % 4, 0]) : DUB;
+    items.forEach(([s, e, l, h, warn], n) => {
+      const x = X(s), w = X(e) - x, c = HUES[h], top = 4, hh = H - 8, band = 16, sel = l === PICK && k === 'dub';
+      ctx.fillStyle = mix(c, '#000000', .42); ctx.fillRect(x, top, w, hh);
+      ctx.fillStyle = mix(c, '#000000', .3); ctx.fillRect(x, top, w, band);
+      wave(ctx, x, x + w, top + band + 2, hh - band - 4, n * 5 + (k === 'dub' ? 3 : 0), mix(c, '#ffffff', .75));
+      ctx.strokeStyle = sel ? '#fbbf24' : 'rgba(0,0,0,.7)'; ctx.lineWidth = sel ? 2 : 1; ctx.strokeRect(x + .5, top + .5, w - 1, hh - 1);
+      ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.font = '600 11px Inter, Segoe UI, sans-serif'; ctx.textBaseline = 'middle';
+      ctx.fillText(sel ? `${l} · 110%` : l, x + 6, top + band / 2 + 1);
+      if (warn) { ctx.fillStyle = '#fcd34d'; ctx.beginPath(); ctx.moveTo(x + w - 13, top + band - 3); ctx.lineTo(x + w - 8, top + 3); ctx.lineTo(x + w - 3, top + band - 3); ctx.fill(); }
+    });
+  }
+  ctx.fillStyle = '#ef4444'; ctx.fillRect(Math.round(X(PLAY)), 0, 1, H);
+}
+
+let mock = 'a';
+function render() {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.m === mock));
+  document.getElementById('about').innerHTML = ABOUT[mock];
+  const main = `${lanes}${UNDER[mock]}`;
+  document.getElementById('stage').innerHTML = `
+    <div class="app" id="app">
+      ${bar}
+      ${mock === 'c' ? `<div class="split" style="flex:1"><div class="main">${main}</div>${INSPECTOR}</div>` : main}
+      ${dock}
+      <div class="menu" id="ctx">${MENUS[mock]}</div>
+    </div>`;
+  document.querySelectorAll('#stage canvas').forEach(draw);
+  placeMenu(null);
+}
+function placeMenu(e) {
+  const app = document.getElementById('app'), m = document.getElementById('ctx'), lane = app.querySelector('[data-dub]');
+  const ar = app.getBoundingClientRect(), lr = lane.getBoundingClientRect();
+  let x = e ? e.clientX - ar.left : lr.left - ar.left + lr.width * (9.4 / TOTAL);
+  let y = e ? e.clientY - ar.top : lr.top - ar.top + 40;
+  m.style.display = 'block';
+  x = Math.min(x, ar.width - m.offsetWidth - 8); y = Math.min(y, ar.height - m.offsetHeight - 8);
+  m.style.left = x + 'px'; m.style.top = Math.max(8, y) + 'px';
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-m]'); if (t) { mock = t.dataset.m; render(); return; }
+  const wd = e.target.closest('[data-act="wd"]'); const dd = document.getElementById('wdMenu');
+  if (wd) { dd.style.display = dd.style.display === 'none' ? 'block' : 'none'; document.getElementById('ctx').style.display = 'none'; return; }
+  if (!e.target.closest('.menu')) { dd.style.display = 'none'; document.getElementById('ctx').style.display = 'none'; }
+});
+document.addEventListener('contextmenu', e => { if (e.target.closest('[data-dub]')) { e.preventDefault(); document.getElementById('wdMenu').style.display = 'none'; placeMenu(e); } });
+addEventListener('keydown', e => {
+  const m = { '1': 'a', '2': 'b', '3': 'c' }[e.key]; if (m) { mock = m; render(); }
+  if (e.key === 'Escape') document.querySelectorAll('#ctx, #wdMenu').forEach(x => x.style.display = 'none');
+});
+addEventListener('resize', render);
+render();
+</script>
+</body>
+</html>

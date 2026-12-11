@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Video edit — fewer buttons mocks</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #0b0c0e; color: #d6d9df; font: 12px/1.35 Inter, "Segoe UI", system-ui, sans-serif; }
+  .mono { font-family: "JetBrains Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+  svg.i { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .page { padding: 14px 18px 30px; max-width: 1640px; margin: 0 auto; }
+  .tabs { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .tabs button { background: #17191d; border: 1px solid #262a31; color: #aab0ba; padding: 6px 14px; border-radius: 6px; cursor: pointer; font: inherit; }
+  .tabs button.on { background: #2b3550; border-color: #4a5c8f; color: #fff; }
+  .tabs .hint { margin-left: auto; color: #6d7480; }
+  .about { color: #9aa1ad; margin: 0 0 10px; max-width: 1150px; min-height: 72px; }
+  .about b { color: #e6e8ec; }
+  .about ul { margin: 4px 0 0; padding-left: 18px; }
+  .cnt { display: inline-block; background: #1f2a1f; color: #8fd19e; border: 1px solid #2f4a33; border-radius: 4px; padding: 0 6px; margin-left: 6px; font-size: 11px; }
+  .cnt.bad { background: #2a1f1f; color: #e7a0a0; border-color: #4a2f2f; }
+
+  .app { display: flex; flex-direction: column; height: 640px; border: 1px solid #000; border-radius: 8px; overflow: hidden; background: #0f1116; }
+  .top { height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 10px; background: #161a22; border-bottom: 1px solid #000; }
+  .top .t { font-weight: 600; color: #f1f2f4; }
+  .top .s { color: #7d8490; font-size: 11px; }
+  .pill { height: 24px; padding: 0 9px; border-radius: 5px; display: inline-flex; align-items: center; gap: 5px; border: 1px solid #2a3140; color: #c9cdd4; font-size: 11px; }
+  .pill.pri { background: #7c3aed; border-color: #7c3aed; color: #fff; font-weight: 600; }
+  .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px 1fr 330px; gap: 6px; padding: 6px; }
+  .pane { background: #161a22; border: 1px solid #000; border-radius: 7px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+  .ph { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border-bottom: 1px solid #000; color: #e5e7eb; font-weight: 600; }
+  .ph .sub { font-weight: 400; color: #7d8490; }
+  .lib { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; color: #8a919c; }
+  .lib div { height: 18px; border-radius: 3px; background: #1d222c; }
+  .pic { flex: 1; display: grid; place-items: center; background: #0b0d12; }
+  .pic div { width: 120px; height: 210px; border-radius: 4px; background: linear-gradient(160deg, #3a3f4a, #1a1d24); display: grid; place-items: center; color: #6b7280; font-size: 11px; }
+
+  /* Inspector */
+  .itabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid #000; }
+  .itabs span { height: 30px; display: grid; place-items: center; color: #8a919c; font-size: 11px; }
+  .itabs span.on { color: #e9e5ff; box-shadow: inset 0 -2px 0 #8b5cf6; }
+  .sec { padding: 8px 10px 4px; border-bottom: 1px solid #0b0d12; }
+  .sec h4 { margin: 0 0 6px; font-size: 11.5px; color: #e5e7eb; display: flex; justify-content: space-between; }
+  .sec h4 i { font-style: normal; color: #6b7280; font-weight: 400; }
+  .sl { display: grid; grid-template-columns: 44px 1fr 50px; align-items: center; gap: 8px; height: 22px; color: #9aa1ad; }
+  .sl .tr { height: 4px; border-radius: 2px; background: #2a3140; position: relative; }
+  .sl .tr b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: #8b5cf6; }
+  .sl .tr b::after { content: ""; position: absolute; right: -6px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #c4b5fd; }
+  .sl .v { text-align: right; color: #e5e7eb; }
+  .note { color: #6b7280; font-size: 10.5px; margin: 2px 0 4px; }
+  .irow { display: flex; align-items: center; gap: 2px; padding: 7px 8px; border-top: 1px solid #0b0d12; margin-top: auto; }
+  .ib { width: 26px; height: 26px; border-radius: 4px; display: grid; place-items: center; color: #aab0ba; }
+  .ib:hover { background: #222938; color: #fff; }
+  .ib.on { background: rgba(139,92,246,.2); color: #ddd6fe; box-shadow: inset 0 0 0 1px rgba(139,92,246,.6); }
+  .ib.red { color: #f9a8a8; }
+  .hdr-ic { margin-left: auto; display: flex; gap: 1px; }
+  .lock { margin-left: 6px; font-size: 10.5px; font-weight: 500; color: #a5b4fc; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 4px; background: rgba(99,102,241,.14); }
+  .hint { padding: 9px 10px; color: #6b7280; font-size: 11px; margin-top: auto; border-top: 1px solid #0b0d12; }
+  .ldd { margin-left: auto; height: 22px; padding: 0 7px; border-radius: 4px; border: 1px solid #2a3140; display: inline-flex; align-items: center; gap: 4px; color: #d6d9df; font-weight: 500; font-size: 11px; cursor: default; position: relative; }
+  .ldd:hover, .ldd.open { background: #222938; }
+
+  /* Timeline */
+  .tl { height: 230px; margin: 0 6px 6px; border: 1px solid #000; border-radius: 7px; overflow: hidden; display: flex; flex-direction: column; background: #161a22; }
+  .tbar { height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid #000; color: #e5e7eb; font-weight: 600; }
+  .grid { flex: 1; display: grid; grid-template-columns: 170px 1fr; grid-template-rows: 22px 30px 66px 66px; }
+  .corner { border-right: 1px solid #000; border-bottom: 1px solid #000; color: #6b7280; font-size: 10px; display: flex; align-items: center; padding: 0 8px; }
+  .ruler { border-bottom: 1px solid #000; position: relative; color: #8a919c; font-size: 10px; }
+  .head { border-right: 1px solid #000; border-bottom: 1px solid #000; display: flex; align-items: center; gap: 8px; padding-left: 8px; }
+  .badge { width: 30px; height: 17px; border-radius: 4px; display: grid; place-items: center; font: 600 10px "JetBrains Mono", Consolas, monospace; }
+  .lane { position: relative; border-bottom: 1px solid #000; background: #0d1017; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .play { position: absolute; top: 0; bottom: 0; width: 1px; background: #ef4444; left: 0; }
+
+  /* menu */
+  .menu { position: fixed; z-index: 50; width: 288px; background: #161a22; border: 1px solid #334155; border-radius: 12px; padding: 4px; box-shadow: 0 16px 40px rgba(0,0,0,.6); display: none; }
+  .menu .mh { padding: 4px 10px 6px; font-size: 11px; color: #6b7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .menu .mh b { color: #e5e7eb; }
+  .quick { display: flex; gap: 2px; padding: 0 2px 4px; margin-bottom: 4px; border-bottom: 1px solid #1f2633; }
+  .quick span { flex: 1; height: 44px; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 10.5px; color: #c9cdd4; }
+  .quick span:hover { background: #1f2633; color: #fff; }
+  .mi { height: 28px; padding: 0 10px; border-radius: 6px; display: flex; align-items: center; gap: 10px; color: #e2e5ea; font-size: 12.5px; }
+  .mi:hover { background: #1f2633; }
+  .mi svg { color: #8a919c; }
+  .mi kbd { margin-left: auto; font: 10.5px "JetBrains Mono", Consolas, monospace; color: #6b7280; }
+  .mi.red { color: #fda4af; } .mi.red svg { color: #fb7185; }
+  .rule { height: 1px; background: #1f2633; margin: 4px 6px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="tabs">
+    <button data-m="now">Now</button>
+    <button data-m="a">Mock A · sliders only</button>
+    <button data-m="b">Mock B · three in the head</button>
+    <button data-m="c">Mock C · one Line ▾ button</button>
+    <span class="hint">0 1 2 3 switch · right-click line 3b on the dub for its menu</span>
+  </div>
+  <div class="about" id="about"></div>
+  <div class="app">
+    <div class="top">
+      <span class="t">Video edit</span><span class="s">Why Ramayana Matters | Sadhguru · Hindi dub</span>
+      <span style="flex:1"></span>
+      <span class="pill mono">1920p</span><span class="pill">DaVinci</span><span class="pill pri">Export MP4</span>
+    </div>
+    <div class="cols">
+      <div class="pane"><div class="ph">Effects Library</div><div class="lib"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div></div>
+      <div class="pane"><div class="pic"><div>picture</div></div></div>
+      <div class="pane" id="insp"></div>
+    </div>
+    <div class="tl">
+      <div class="tbar">Timeline</div>
+      <div class="grid">
+        <div class="corner mono">00:00:06:07</div>
+        <div class="ruler" id="ruler"></div>
+        <div class="head"><span class="badge" style="background:rgba(56,189,248,.12);color:#7dd3fc">ST1</span>Captions</div>
+        <div class="lane" id="cap"></div>
+        <div class="head"><span class="badge" style="background:rgba(34,211,238,.1);color:#a5f3fc;box-shadow:inset 0 0 0 1px rgba(34,211,238,.45)">SRC</span>Original</div>
+        <div class="lane"><canvas id="src"></canvas><span class="play" id="p1"></span></div>
+        <div class="head"><span class="badge" style="background:rgba(239,68,68,.12);color:#fca5a5">A1</span>Hindi dub</div>
+        <div class="lane" id="dubLane"><canvas id="dub"></canvas><span class="play" id="p2"></span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="menu" id="menu"></div>
+
+<script>
+const I = {
+  play: '<path d="M7 5l12 7-12 7z"/>',
+  split: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1L20 20M14.5 9.5L20 4M8.1 15.9l3-3"/>',
+  join: '<path d="M8 6v12M16 6v12M8 12h8"/>',
+  align: '<path d="M4 4v16M8 8h10M8 16h6"/>',
+  mute: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>',
+  takes: '<path d="M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3z"/><path d="M19 11a7 7 0 01-14 0M12 18v3"/>',
+  reset: '<path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8"/><path d="M3 3v5h5"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 012-2h8"/>',
+  dup: '<rect x="3" y="7" width="11" height="11" rx="2"/><rect x="10" y="3" width="11" height="11" rx="2"/>',
+  down: '<path d="M12 4v12M6 11l6 6 6-6M5 20h14"/>',
+  right: '<path d="M9 6l6 6-6 6"/>',
+  caret: '<path d="M6 9l6 6 6-6"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+};
+const ic = (n, s = 15) => `<svg class="i" viewBox="0 0 24 24" style="width:${s}px;height:${s}px">${I[n]}</svg>`;
+
+const ABOUT = {
+  now: `<b>Now.</b> Pick a dub line in Video edit and the Inspector shows its Volume, Speed and Fades, then a row of
+        <b>9 icons</b> under them (Play, Split, Join, Mute, Lock, Align, Retake, Reset, Remove). The same nine are in the right-click menu and on keys.
+        <span class="cnt bad">9 icons in the Inspector</span>`,
+  a: `<b>Mock A: sliders only</b> (as Edit timing's Mock B). The icon row goes; the Inspector keeps Volume, Speed, Fades.
+      "Locked" shows as a small tag by the title. Everything else: right-click the line, or its key.
+      <ul><li>Most room and the calmest look; the Inspector reads like DaVinci's (settings, no buttons).</li>
+      <li>Cost: nothing to click for Play / Takes without knowing right-click or the keys.</li></ul>
+      <span class="cnt">9 → 0</span>`,
+  b: `<b>Mock B: three in the head.</b> The three a line needs most stay as small icons by the title:
+      <b>Play, Takes, Lock</b>. The other six are in the right-click menu and on keys.
+      <ul><li>A middle way: no row of nine, but the everyday three are one click away.</li></ul>
+      <span class="cnt">9 → 3</span>`,
+  c: `<b>Mock C: one Line ▾ button.</b> By the title, one <b>Line ▾</b> button opens the very menu right-click opens
+      (icon row, then Takes…, Timing ▸, Copy…, Remove). Click it to see.
+      <ul><li>One button, nothing hidden: the same menu in two places.</li></ul>
+      <span class="cnt">9 → 1</span>`,
+};
+
+const sliders = () => `
+  <div class="sec"><h4>Volume <i>0.0 dB</i></h4><div class="sl"><span>Gain</span><span class="tr"><b style="width:62%"></b></span><span class="v mono">0.0 dB</span></div></div>
+  <div class="sec"><h4>Speed <i>110 %</i></h4><div class="sl"><span>Speed</span><span class="tr"><b style="width:55%"></b></span><span class="v mono">110 %</span></div>
+    <div class="note">Pitch stays the same. It keeps its start; slower stops at the next line.</div></div>
+  <div class="sec"><h4>Fades <i>0 · 0 ms</i></h4>
+    <div class="sl"><span>In</span><span class="tr"><b style="width:2%"></b></span><span class="v mono">0 ms</span></div>
+    <div class="sl"><span>Out</span><span class="tr"><b style="width:2%"></b></span><span class="v mono">0 ms</span></div></div>`;
+const tabsRow = `<div class="itabs"><span class="on">Audio</span><span>Line</span></div>`;
+
+function inspector(m) {
+  const close = `<span class="ib" title="Unpick" style="margin-left:${m === 'now' || m === 'a' ? 'auto' : '2px'}">${ic('x', 13)}</span>`;
+  if (m === 'now') return `<div class="ph">Audio <span class="sub">Line 3b</span>${close}</div>${tabsRow}${sliders()}
+    <div class="irow">${['play', 'split', 'join', 'mute'].map((n) => `<span class="ib">${ic(n)}</span>`).join('')}<span class="ib on">${ic('lock')}</span>${['align', 'takes', 'reset'].map((n) => `<span class="ib">${ic(n)}</span>`).join('')}<span style="flex:1"></span><span class="ib">${ic('reset')}</span><span class="ib red">${ic('trash')}</span></div>`;
+  if (m === 'a') return `<div class="ph">Audio <span class="sub">Line 3b</span><span class="lock">${ic('lock', 11)} Locked</span>${close}</div>${tabsRow}${sliders()}
+    <div class="hint">Right-click the line for Play, Split, Takes and the rest.</div>`;
+  if (m === 'b') return `<div class="ph">Audio <span class="sub">Line 3b</span>
+    <span class="hdr-ic"><span class="ib" title="Play from here (/)">${ic('play', 14)}</span><span class="ib" title="Takes (T)">${ic('takes', 14)}</span><span class="ib on" title="Unlock (L)">${ic('lock', 14)}</span></span>${close}</div>${tabsRow}${sliders()}
+    <div class="hint">More: right-click the line.</div>`;
+  return `<div class="ph">Audio <span class="sub">Line 3b</span><span class="lock">${ic('lock', 11)} Locked</span>
+    <span class="ldd" id="ldd">Line ${ic('caret', 12)}</span>${close}</div>${tabsRow}${sliders()}`;
+}
+
+function menuHtml() {
+  const q = [['play', 'Play', '/'], ['split', 'Split', 'S'], ['align', 'Align', 'A'], ['join', 'Join', 'G'], ['mute', 'Mute', 'M'], ['lock', 'Unlock', 'L']];
+  const mi = (n, t, k, red) => `<div class="mi${red ? ' red' : ''}">${ic(n)}${t}${k ? `<kbd>${k}</kbd>` : ''}</div>`;
+  return `<div class="mh"><b>Line 3b</b> इस सारे एक्शन में, राम के गुणों को मत भूलिए।</div>
+    <div class="quick">${q.map(([n, t, k]) => `<span title="${t} (${k})">${ic(n, 16)}${t}</span>`).join('')}</div>
+    ${mi('takes', 'Takes…', 'T')}
+    <div class="mi">${ic('clock')}Timing<span style="margin-left:auto;color:#6b7280">${ic('right', 13)}</span></div>
+    ${mi('sliders', 'Line settings…', 'F2')}
+    <div class="rule"></div>
+    ${mi('copy', 'Copy', 'Ctrl C')}${mi('dup', 'Duplicate', 'Ctrl D')}${mi('down', 'Download line (WAV)')}
+    <div class="rule"></div>
+    ${mi('reset', 'Reset line')}${mi('trash', 'Remove', 'Del', true)}`;
+}
+
+// waves
+const CLIPS = [[0.0, 0.08, '#86b6c6'], [0.11, 0.3, '#c99aa8'], [0.33, 0.47, '#a99ac9'], [0.5, 0.62, '#c9bf9a'], [0.73, 0.86, '#86b6c6'], [0.89, 1, '#c99aa8']];
+const DUB = [[0.0, 0.035, '#86b6c6'], [0.04, 0.08, '#86b6c6'], [0.11, 0.3, '#c99aa8'], [0.33, 0.39, '#a99ac9'], [0.41, 0.48, '#a99ac9', true], [0.52, 0.63, '#c9bf9a'], [0.73, 0.86, '#86b6c6'], [0.89, 1, '#c99aa8']];
+function wave(cv, clips, seed) {
+  const r = cv.getBoundingClientRect(); const d = devicePixelRatio || 1;
+  cv.width = r.width * d; cv.height = r.height * d; const g = cv.getContext('2d'); g.scale(d, d);
+  const W = r.width, H = r.height; let s = seed;
+  const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
+  for (const [a, b, col, picked] of clips) {
+    const x0 = a * W + 1, x1 = b * W - 1;
+    g.fillStyle = col + '55'; g.fillRect(x0, 0, x1 - x0, H);
+    g.fillStyle = col + 'cc'; g.fillRect(x0, 0, x1 - x0, 12);
+    g.fillStyle = '#eef2f7';
+    for (let x = x0 + 2; x < x1 - 2; x += 1.5) { const h = (0.25 + rnd() * 0.75) * (H - 18) * 0.45; g.fillRect(x, 12 + (H - 12) / 2 - h, 1, h * 2); }
+    if (picked) { g.strokeStyle = '#f59e0b'; g.lineWidth = 2; g.strokeRect(x0 + 1, 1, x1 - x0 - 2, H - 2); }
+  }
+}
+function caps() {
+  const el = document.getElementById('cap');
+  el.innerHTML = CLIPS.map(([a, b]) => `<span style="position:absolute;left:${a * 100}%;width:${(b - a) * 100 - 0.3}%;top:3px;bottom:3px;border-radius:3px;background:#1e3a4a;border:1px solid #2b5468;color:#cfe8f3;font-size:10px;padding:0 4px;overflow:hidden;white-space:nowrap;line-height:22px">कैप्शन</span>`).join('');
+  document.getElementById('ruler').innerHTML = [0, 5, 10, 15].map((t, k) => `<span class="mono" style="position:absolute;left:${k * 25}%;top:5px;padding-left:4px;border-left:1px solid #2a3140">00:00:${String(t).padStart(2, '0')}:00</span>`).join('');
+}
+
+let mock = 'b';
+function render() {
+  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.m === mock));
+  document.getElementById('about').innerHTML = ABOUT[mock];
+  document.getElementById('insp').innerHTML = inspector(mock);
+  hideMenu();
+  const ldd = document.getElementById('ldd');
+  if (ldd) ldd.onclick = (e) => { e.stopPropagation(); const r = ldd.getBoundingClientRect(); showMenu(r.right - 288, r.bottom + 4); ldd.classList.add('open'); };
+}
+const menu = document.getElementById('menu');
+function showMenu(x, y) { menu.innerHTML = menuHtml(); menu.style.display = 'block'; menu.style.left = Math.max(8, Math.min(x, innerWidth - 296)) + 'px'; menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px'; }
+function hideMenu() { menu.style.display = 'none'; document.getElementById('ldd')?.classList.remove('open'); }
+document.addEventListener('click', (e) => { if (!menu.contains(e.target)) hideMenu(); });
+document.getElementById('dubLane').addEventListener('contextmenu', (e) => { e.preventDefault(); showMenu(e.clientX, e.clientY); });
+document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => { mock = b.dataset.m; render(); }));
+addEventListener('keydown', (e) => { const m = { 0: 'now', 1: 'a', 2: 'b', 3: 'c' }[e.key]; if (m) { mock = m; render(); } if (e.key === 'Escape') hideMenu(); });
+function draw() { wave(document.getElementById('src'), CLIPS, 7); wave(document.getElementById('dub'), DUB, 11); for (const p of ['p1', 'p2']) document.getElementById(p).style.left = '24%'; }
+caps(); render(); draw(); addEventListener('resize', draw);
+</script>
+</body>
+</html>

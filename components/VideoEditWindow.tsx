@@ -29,7 +29,7 @@ import { useLiveFrame } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
 import { formatTimecode } from './TimelineControls';
-import { DubLineInspector } from './DubLineInspector';
+import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
 import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
 import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonPrepare } from './PersonLane';
@@ -3365,6 +3365,7 @@ export const VideoEditWindow: React.FC<{
                               : 'Nothing picked: what the MP4 will have'}
                 </span>
                 <span className="flex-1" />
+                {shown === 'audio' && dubLine && !motionOpen && !screenFind && <DubLineHeadActions line={dubLine} actions={dubActions} />}
                 {shown && !motionOpen && !screenFind && (
                   <button type="button" onClick={unpick} title="Unpick, and see the project" aria-label="Unpick" className="w-7 h-7 shrink-0 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default">
                     <X className="w-3.5 h-3.5" />

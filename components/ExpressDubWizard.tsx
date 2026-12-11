@@ -1032,6 +1032,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [alignHandOff, setAlignHandOff] = useState<ScriptHandOff | null>(null);
   /** Dub step: the player's lanes are the Edit timing timeline. */
   const [editingTiming, setEditingTiming] = useState(false);
+  /** The dub line picked on Edit timing's lanes, shown in the line card under them. */
+  const [timingPickedKey, setTimingPickedKey] = useState<string | null>(null);
   /** Video edit: the video, Edit timing and the captions in one window. It holds Edit timing open while it is. */
   const [videoEditOpen, setVideoEditOpen] = useState(false);
   /** Export MP4, over Video edit. */
@@ -6473,7 +6475,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           </>
         );
 
-        /** Edit timing's play row, in its own bar (Mock B, 2026-12-10): the row under the lanes goes, the waves get its height. */
+        /**
+         * Edit timing's play row, in its own bar (Mock B, 2026-12-10): the row under the lanes goes, the waves get its height.
+         * No clock here since Mock C (2026-12-11): the playhead's timecode stands large at the bar's left.
+         */
         const timingTransport = (
           <span className="flex flex-wrap items-center gap-2">
             <span role="group" aria-label="Play" className="vgroup flex items-center gap-px rounded-[9px] border border-edge bg-slate-950 p-[2px]">
@@ -6486,10 +6491,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               <button type="button" onClick={nextCue} title="Next line" aria-label="Next cue" className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 cursor-default">
                 <ChevronsRight className="w-4 h-4" />
               </button>
-            </span>
-            <span className="font-mono text-[12.5px] text-slate-100 tabular-nums whitespace-nowrap">
-              <LiveClock currentTime={currentTime} isPlaying={isPlaying} getLiveTime={getLiveTime} />{' '}
-              <span className="text-slate-500">/ {formatClock((trackMode === 'both' && laneSpan) || heardDuration || totalLength)}</span>
             </span>
             {playerExtras}
           </span>
@@ -6610,6 +6611,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     if (!isPlaying) onTogglePlay();
                   }}
                   onClose={() => setEditingTiming(false)}
+                  onPickLine={extraLanes ? undefined : setTimingPickedKey}
                   extraLanes={extraLanes}
                   onDropVideo={onDropVideo}
                   extraTools={extraTools}
@@ -6676,7 +6678,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           {report && !isSyncing && autoFitPanel}
           {/* Transport: the lines worth a listen play through it; once synced, the original over the synced dub */}
           {hasDub && (
-            <section aria-label="Player" data-menu-bounds="" className="bg-slate-900/90 border border-edge rounded-2xl px-4 py-3 flex flex-col gap-3">
+            <section
+              aria-label="Player"
+              data-menu-bounds=""
+              // Edit timing (Mock C): the timeline, the line card and the dock as one DaVinci panel, split by dark lines, not cards.
+              className={timingOpen && !videoEditOpen ? 'flex-1 bg-slate-900 border border-black/50 rounded-lg flex flex-col overflow-hidden' : 'bg-slate-900/90 border border-edge rounded-2xl px-4 py-3 flex flex-col gap-3'}
+            >
               {timingOpen && !videoEditOpen && renderTimingEditor(undefined, undefined, undefined, timingTransport)}
               {report && renderTakes && timingTakesUnit && (
                 <FloatingWindow
@@ -6732,7 +6739,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 />
               )}
               {!syncedPlayer && (
-              <div className="flex flex-wrap items-center gap-3">
+              <div className={timingOpen && !videoEditOpen ? 'flex flex-wrap items-center border-t border-black/50' : 'flex flex-wrap items-center gap-3'}>
               {/* With Edit timing open, play and the clock sit in its own bar (Mock B); the line's two sentences stay here. */}
               {!(timingOpen && !videoEditOpen) && (
               <>
@@ -6768,14 +6775,26 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               )}
               {timingOpen && !videoEditOpen && report ? (
                 (() => {
-                  // Edit timing's line card (Mock A): the line under the playhead, else the picked cue's.
+                  // Edit timing's line card: while playing, the line under the playhead; else the line picked on the lanes;
+                  // else the one at or after the playhead, so the card is never empty (2026-12-11).
                   const byTime = report.units.find((u) => u.placedStart !== null && u.placedEnd !== null && currentTime >= u.placedStart && currentTime <= u.placedEnd);
-                  const unit = byTime ?? (activeCue ? report.units.find((u) => u.cueIds.some((id) => String(id) === String(activeCue.id))) : undefined) ?? null;
+                  const picked = timingPickedKey ? report.units.find((u) => u.key === timingPickedKey) : undefined;
+                  const placed = report.units.filter((u) => u.placedStart !== null && u.placedEnd !== null);
+                  const near = placed.find((u) => u.placedEnd! >= currentTime) ?? placed[placed.length - 1];
+                  const unit =
+                    (isPlaying ? byTime : undefined) ??
+                    picked ??
+                    byTime ??
+                    (activeCue ? report.units.find((u) => u.cueIds.some((id) => String(id) === String(activeCue.id))) : undefined) ??
+                    near ??
+                    null;
                   const cues = unit ? segments.filter((seg) => unit.cueIds.some((id) => String(id) === String(seg.id))) : [];
                   return (
                     <div className="flex-1 min-w-0">
                       <TimingLineCard
+                        flat
                         unit={unit}
+                        picked={Boolean(picked) && unit === picked && !isPlaying}
                         source={cues.length ? cues.map(getSourceText).join(' ') : unit?.sourceText ?? ''}
                         dub={cues.length ? cues.map(getTargetText).join(' ') : unit?.text ?? ''}
                         currentTime={currentTime}
@@ -6823,7 +6842,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               )}
               {/* The dock, once synced: what the next Sync uses on the left, what the dub is saved as on the right. */}
               {report && !isSyncing && (
-                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-edge">
+                <div className={timingOpen && !videoEditOpen ? 'flex flex-wrap items-center gap-2 px-3 py-2 border-t border-black/50 bg-slate-900' : 'flex flex-wrap items-center gap-2 pt-3 border-t border-edge'}>
                   {syncActions}
                   <span className="flex-1 min-w-[1rem]" />
                   {saveActions}

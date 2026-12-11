@@ -270,3 +270,14 @@
 .turbo-ve .vphead .text-\[13px\] { font-size: 12.5px; }
 /* Video edit's timeline buttons sit in small groups (Mock A): a bit smaller inside them. */
 .vgroup > button, .vgroup > * > button { height: 1.75rem; min-width: 1.75rem; border-radius: 7px; }
+/* Edit timing as DaVinci's Fairlight (Mock C, 2026-12-11): one flat panel, the tools in small square-cornered strips,
+   the Original's badge in its own cyan so SRC and A1 never read as the same thing, the corner only the dub's length. */
+.et-bar .vgroup { border-radius: 5px; border-color: rgba(0, 0, 0, 0.45); background: var(--color-slate-950); }
+.et-bar .vgroup > button, .et-bar .vgroup > * > button { border-radius: 4px; }
+.et-heads.pro-heads .calm-row[data-badge="SRC"]::before { background: rgba(34, 211, 238, 0.1); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.45); color: #a5f3fc; }
+.et-heads [data-timecell] > span[data-total]:first-child { font-size: 10px; font-weight: 400; letter-spacing: 0.02em; color: var(--color-slate-500); }
+/* A line's right-click menu (Mock B, 2026-12-11): the Timing side menu opens on hover or focus, to the right,
+   or to the left near the window's edge. Padding, not margin, bridges the gap so the pointer never drops it. */
+.line-menu-sub { position: absolute; top: -5px; left: 100%; padding-left: 6px; display: none; }
+.line-menu-subwrap:hover > .line-menu-sub, .line-menu-subwrap:focus-within > .line-menu-sub { display: block; }
+.line-menu[data-sub-left] .line-menu-sub { left: auto; right: 100%; padding-left: 0; padding-right: 6px; }

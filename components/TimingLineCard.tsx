@@ -4,12 +4,14 @@ import type { SyncUnitReport as SyncUnit } from '../services/syncService';
 import { hueOf } from './lineColors';
 
 /**
- * Edit timing's line card (Mock A, 2026-12-10): under the lanes, the line at the playhead
- * (or the picked one while stopped): its number in the line's colour, who says it and when,
+ * Edit timing's line card (Mock A, 2026-12-10): under the lanes, the line at the playhead while
+ * playing, else the one picked on the lanes, else the next one along (so it is never empty): its number in the line's colour, who says it and when,
  * the original's sentence small above and the dub's large below. While playing, the dub's
  * words light up as they go by (spread evenly over the line, a guide rather than a measure).
  * Always one height, so the buttons under it never jump between short and long lines:
  * each sentence shows at most two lines, all of it in the tooltip.
+ * `flat` (Mock C, 2026-12-11): no card of its own, a band of the Edit timing panel whose left
+ * column lines up with the track heads.
  */
 export const TimingLineCard: React.FC<{
   unit: SyncUnit | null;
@@ -18,10 +20,15 @@ export const TimingLineCard: React.FC<{
   currentTime: number;
   isPlaying: boolean;
   onTakes?: () => void;
-}> = ({ unit, source, dub, currentTime, isPlaying, onTakes }) => {
+  flat?: boolean;
+  /** The line was picked on the lanes (not just the one at or after the playhead). */
+  picked?: boolean;
+}> = ({ unit, source, dub, currentTime, isPlaying, onTakes, flat = false, picked = false }) => {
+  const box = flat ? 'h-[96px] bg-slate-900' : 'h-[112px] rounded-xl border border-edge bg-slate-950';
+  const edge = flat ? 'border-black/50' : 'border-edge';
   if (!unit) {
     return (
-      <div className="h-[112px] rounded-xl border border-edge bg-slate-950 flex items-center px-4 text-xs text-slate-500">
+      <div className={`${box} flex items-center px-4 text-xs text-slate-500`}>
         Press play, or click a line.
       </div>
     );
@@ -56,12 +63,12 @@ export const TimingLineCard: React.FC<{
   return (
     <div
       aria-live="polite"
-      className="h-[112px] rounded-xl border border-edge bg-slate-950 grid grid-cols-[auto_minmax(0,1fr)_auto] overflow-hidden"
+      className={`${box} grid ${flat ? 'grid-cols-[12.5rem_minmax(0,1fr)_auto]' : 'grid-cols-[auto_minmax(0,1fr)_auto]'} overflow-hidden`}
       title={[source, dub].filter(Boolean).join('\n')}
     >
-      <div className="flex flex-col justify-center gap-1.5 px-3.5 py-2.5 border-r border-edge min-w-[140px]">
+      <div className={`flex flex-col justify-center gap-1.5 px-3.5 py-2.5 border-r ${edge} min-w-[140px]`}>
         <span className={`text-[10px] uppercase tracking-wider ${isPlaying ? 'text-rose-300' : 'text-slate-500'}`}>
-          {isPlaying ? '● Playing' : inside ? 'At the playhead' : 'Picked'}
+          {isPlaying ? '● Playing' : picked ? 'Picked' : inside ? 'At the playhead' : start !== null && start > currentTime ? 'Next' : 'Line'}
         </span>
         <span className="w-max rounded-md px-2 py-0.5 font-mono text-[12px] font-semibold text-slate-950" style={{ background: hue }}>
           Line {unit.index + 1}
@@ -91,7 +98,7 @@ export const TimingLineCard: React.FC<{
           </span>
         </div>
       </div>
-      <div className="flex flex-col justify-center items-end gap-2 px-3.5 py-2.5 border-l border-edge">
+      <div className={`flex flex-col justify-center items-end gap-2 px-3.5 py-2.5 border-l ${edge}`}>
         {fit && (
           <span
             className={`font-mono text-[11px] tabular-nums ${unit.inSync ? 'text-emerald-300' : 'text-amber-300'}`}

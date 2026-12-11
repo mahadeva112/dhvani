@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Edit timing — pro look mocks</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #0b0c0e; color: #d6d9df; font: 12px/1.35 Inter, "Segoe UI", system-ui, sans-serif; }
+  .mono { font-family: "JetBrains Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+  svg.i { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .page { padding: 14px 18px 30px; max-width: 1640px; margin: 0 auto; }
+  .tabs { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .tabs button { background: #17191d; border: 1px solid #262a31; color: #aab0ba; padding: 6px 14px; border-radius: 6px; cursor: pointer; font: inherit; }
+  .tabs button.on { background: #2b3550; border-color: #4a5c8f; color: #fff; }
+  .tabs .hint { margin-left: auto; color: #6d7480; }
+  .about { color: #9aa1ad; margin: 0 0 10px; max-width: 1100px; }
+  .about b { color: #e6e8ec; }
+  .about ul { margin: 4px 0 0; padding-left: 18px; }
+  .mock { display: none; height: 640px; border: 1px solid #000; overflow: hidden; }
+  .mock.on { display: flex; flex-direction: column; }
+
+  /* shared bits */
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 4px; color: #c9cdd4; cursor: default; white-space: nowrap; }
+  .btn:hover { background: rgba(255,255,255,.06); }
+  .btn.ic { width: 26px; padding: 0; justify-content: center; }
+  .btn.dim { color: #7d8490; }
+  .btn.pri { background: #4f63d9; color: #fff; }
+  .btn.pri:hover { background: #5b70e6; }
+  .btn.out { border: 1px solid #343944; }
+  .sep { width: 1px; height: 18px; background: #2c3038; margin: 0 4px; flex: none; }
+  .grow { flex: 1; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: #e7a33c; display: inline-block; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* ───────── Mock A: one bar + inspector ───────── */
+  .a { background: #141518; }
+  .a .bar { height: 38px; display: flex; align-items: center; gap: 2px; padding: 0 8px; background: #1b1d21; border-bottom: 1px solid #08090a; }
+  .a .title { font-weight: 600; color: #eef0f3; padding: 0 8px 0 4px; }
+  .a .tc { font-size: 14px; color: #f2f3f5; padding: 0 6px; letter-spacing: .3px; }
+  .a .tc small { color: #6f7682; font-size: 11px; }
+  .a .main { flex: 1; display: flex; min-height: 0; }
+  .a .tl { flex: 1; display: grid; grid-template-columns: 178px 1fr; grid-template-rows: 26px 104px 18px 104px 1fr 12px; min-width: 0; }
+  .a .corner { background: #1b1d21; border-bottom: 1px solid #08090a; border-right: 1px solid #08090a; }
+  .a .head { background: #1a1c20; border-right: 1px solid #08090a; border-bottom: 1px solid #08090a; padding: 10px 10px 0 0; display: flex; gap: 8px; }
+  .a .head .strip { width: 3px; align-self: stretch; margin-top: -10px; }
+  .a .head .nm { font-weight: 600; color: #e7e9ed; display: flex; align-items: center; gap: 6px; }
+  .a .tag { font-size: 10px; color: #8e95a1; border: 1px solid #353a44; border-radius: 3px; padding: 0 4px; font-weight: 500; }
+  .a .ms { display: flex; gap: 3px; margin-top: 8px; align-items: center; }
+  .a .ms span { width: 20px; height: 18px; border-radius: 3px; background: #262930; color: #9aa1ad; font-size: 10px; display: grid; place-items: center; font-weight: 600; }
+  .a .fader { flex: 1; height: 3px; background: #30343c; border-radius: 2px; position: relative; margin-left: 6px; }
+  .a .fader i { position: absolute; top: -4px; width: 11px; height: 11px; border-radius: 50%; background: #cfd3da; }
+  .a .db { color: #7d8490; font-size: 10px; margin-top: 6px; }
+  .a .gap { background: #141518; border-bottom: 1px solid #08090a; border-right: 1px solid #08090a; color: #5b616c; font-size: 10px; padding: 3px 8px; display: flex; align-items: center; }
+  .a .lane { position: relative; border-bottom: 1px solid #08090a; min-width: 0; }
+  .a .fill { background: #111215; }
+  .a .scroll { background: #141518; border-top: 1px solid #08090a; position: relative; }
+  .a .scroll i { position: absolute; left: 4px; right: 40%; top: 3px; bottom: 3px; border-radius: 3px; background: #2d313a; }
+  .a .insp { width: 300px; background: #1a1c20; border-left: 1px solid #08090a; display: flex; flex-direction: column; }
+  .a .insp h4 { margin: 0; font-size: 11px; font-weight: 600; color: #8b929e; padding: 10px 12px; border-bottom: 1px solid #08090a; display: flex; align-items: center; }
+  .a .insp .sec { padding: 12px; border-bottom: 1px solid #0d0e10; }
+  .a .chip { display: inline-block; background: #c0607e; color: #15161a; font-weight: 700; padding: 1px 8px; border-radius: 3px; }
+  .a .k { color: #6f7682; font-size: 10px; text-transform: uppercase; letter-spacing: .6px; margin-bottom: 4px; }
+  .a .orig { color: #aeb4bf; }
+  .a .dub { color: #f4f5f7; font-size: 17px; line-height: 1.45; }
+  .a .row { display: flex; align-items: center; gap: 8px; }
+  .a .fit { color: #5fcf8a; }
+  .a .status { height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 8px; background: #1b1d21; border-top: 1px solid #08090a; }
+
+  /* ───────── Mock B: REAPER dense ───────── */
+  .b { background: #232427; font-size: 11.5px; }
+  .b .bar { height: 30px; display: flex; align-items: center; gap: 1px; padding: 0 4px; background: #2c2d31; border-bottom: 1px solid #111; }
+  .b .btn { height: 24px; border-radius: 2px; }
+  .b .btn.ic { width: 24px; }
+  .b .lbl { color: #8b8f97; padding: 0 6px; }
+  .b .tl { flex: 1; display: grid; grid-template-columns: 150px 1fr; grid-template-rows: 22px 112px 112px 1fr 12px; min-height: 0; }
+  .b .corner { background: #2c2d31; border-right: 1px solid #111; border-bottom: 1px solid #111; }
+  .b .head { background: #2f3034; border-right: 1px solid #111; border-bottom: 1px solid #111; padding: 6px 6px; }
+  .b .head .top { display: flex; align-items: center; gap: 5px; }
+  .b .num { width: 18px; color: #8b8f97; text-align: right; }
+  .b .name { flex: 1; background: #1e1f22; border: 1px solid #18191b; padding: 1px 5px; color: #dfe1e5; border-radius: 2px; }
+  .b .msr { display: flex; gap: 2px; margin: 6px 0 0 23px; }
+  .b .msr span { width: 18px; height: 16px; background: #3a3b40; border: 1px solid #1c1d20; color: #b9bcc3; font-size: 9.5px; display: grid; place-items: center; border-radius: 2px; font-weight: 600; }
+  .b .msr span.rec { color: #c76a6a; }
+  .b .vol { margin: 7px 0 0 23px; height: 4px; background: #1b1c1f; position: relative; border-radius: 2px; }
+  .b .vol i { position: absolute; left: 0; top: 0; bottom: 0; background: #6d8f6a; border-radius: 2px; }
+  .b .db { color: #8b8f97; margin: 5px 0 0 23px; font-size: 10px; }
+  .b .lane { position: relative; border-bottom: 1px solid #111; min-width: 0; }
+  .b .fill { background: #1c1d20; }
+  .b .scroll { background: #2c2d31; border-top: 1px solid #111; position: relative; }
+  .b .scroll i { position: absolute; left: 2px; right: 38%; top: 2px; bottom: 2px; background: #4a4c52; border-radius: 1px; }
+  .b .transport { height: 46px; display: flex; align-items: center; gap: 4px; padding: 0 6px; background: #2c2d31; border-top: 1px solid #111; }
+  .b .tc { background: #141517; border: 1px solid #0c0c0d; color: #e9eaec; font-size: 17px; padding: 3px 10px; border-radius: 2px; }
+  .b .tc small { color: #6c7078; font-size: 11px; }
+  .b .linebox { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: #1f2023; border: 1px solid #161719; height: 34px; padding: 0 10px; border-radius: 2px; }
+  .b .linebox .n { color: #c0607e; font-weight: 700; }
+  .b .linebox .o { color: #92969e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 34%; }
+  .b .linebox .d { color: #f2f3f5; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b .btn.pri { border-radius: 2px; }
+
+  /* ───────── Mock C: DaVinci Fairlight ───────── */
+  .c { background: #1f2023; }
+  .c .bar { height: 40px; display: flex; align-items: center; gap: 2px; padding: 0 8px; background: #28292d; border-bottom: 1px solid #101113; }
+  .c .tcbig { font-size: 20px; color: #f0f1f3; padding: 0 12px 0 4px; letter-spacing: .5px; }
+  .c .title { color: #9a9ea7; padding-right: 10px; }
+  .c .vg { display: flex; align-items: center; gap: 1px; background: #1e1f22; border: 1px solid #141517; border-radius: 4px; padding: 1px; }
+  .c .tl { flex: 1; display: grid; grid-template-columns: 200px 1fr 34px; grid-template-rows: 28px 116px 116px 1fr 12px; min-height: 0; }
+  .c .corner { background: #28292d; border-right: 1px solid #101113; border-bottom: 1px solid #101113; display: flex; align-items: center; padding: 0 10px; color: #7b808a; font-size: 10.5px; }
+  .c .head { background: #2a2b2f; border-right: 1px solid #101113; border-bottom: 1px solid #101113; display: flex; }
+  .c .head .clr { width: 4px; }
+  .c .head .in { flex: 1; padding: 9px 10px; }
+  .c .badge { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 3px; color: #fff; }
+  .c .head .nm { color: #eceef1; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+  .c .head .sub { color: #7b808a; font-size: 10.5px; margin-top: 2px; }
+  .c .ms { display: flex; gap: 3px; margin-top: 10px; align-items: center; }
+  .c .ms span { width: 22px; height: 18px; border-radius: 3px; background: #35363b; color: #a7abb3; font-size: 10px; display: grid; place-items: center; font-weight: 700; }
+  .c .ms .db { margin-left: auto; color: #9a9ea7; font-size: 10.5px; }
+  .c .meter { background: #232427; border-left: 1px solid #101113; border-bottom: 1px solid #101113; display: flex; gap: 3px; justify-content: center; padding: 8px 0; }
+  .c .meter i { width: 5px; background: linear-gradient(to top, #3aa55d 0 60%, #d8c23d 60% 82%, #d4553f 82%); border-radius: 1px; position: relative; overflow: hidden; }
+  .c .meter i::after { content: ""; position: absolute; left: 0; right: 0; top: 0; background: #161719; height: var(--h); }
+  .c .lane { position: relative; border-bottom: 1px solid #101113; min-width: 0; }
+  .c .fill { background: #1a1b1e; }
+  .c .scroll { background: #232427; border-top: 1px solid #101113; position: relative; }
+  .c .scroll i { position: absolute; left: 3px; right: 42%; top: 3px; bottom: 3px; background: #3c3e44; border-radius: 3px; }
+  .c .card { height: 84px; display: flex; background: #232427; border-top: 1px solid #101113; }
+  .c .card .who { width: 200px; padding: 12px; border-right: 1px solid #101113; }
+  .c .card .who b { display: inline-block; background: #c0607e; color: #15161a; padding: 1px 8px; border-radius: 3px; }
+  .c .card .who div { color: #8b909a; margin-top: 6px; }
+  .c .card .txt { flex: 1; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+  .c .card .txt .o { color: #9a9ea7; }
+  .c .card .txt .d { color: #f4f5f7; font-size: 18px; }
+  .c .card .txt .d em { font-style: normal; color: #f6c4d4; }
+  .c .card .side { width: 170px; padding: 12px; border-left: 1px solid #101113; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; justify-content: center; }
+  .c .pages { height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 8px; background: #28292d; border-top: 1px solid #101113; }
+
+  .note { position: relative; }
+  .ann { color: #6d7480; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="tabs">
+    <button data-m="a" class="on">Mock A · One bar + Inspector</button>
+    <button data-m="b">Mock B · REAPER dense</button>
+    <button data-m="c">Mock C · DaVinci Fairlight</button>
+    <span class="hint">1 / 2 / 3 to switch · every button you have today is still on the page</span>
+  </div>
+
+  <div class="about" id="about"></div>
+
+  <!-- ═════════════ MOCK A ═════════════ -->
+  <section class="mock a on" id="m-a">
+    <div class="bar">
+      <span class="title">Edit timing</span>
+      <span class="sep"></span>
+      <span class="btn ic" title="Snap" data-i="magnet"></span>
+      <span class="btn ic" title="Jump to line" data-i="toLine"></span>
+      <span class="btn ic" title="Markers" data-i="flag"></span>
+      <span class="sep"></span>
+      <span class="btn ic" title="Undo" data-i="undo"></span>
+      <span class="btn dim" title="History"><svg class="i" data-i="history"></svg>414<svg class="i" data-i="chev" style="width:12px"></svg></span>
+      <span class="sep"></span>
+      <span class="btn" title="Split at pauses (whole dub)"><svg class="i" data-i="scissors"></svg>Split at pauses</span>
+      <span class="btn" title="Tighten (whole dub)"><svg class="i" data-i="tighten"></svg>Tighten</span>
+      <span class="grow"></span>
+      <span class="btn ic" data-i="prev"></span>
+      <span class="btn ic" data-i="play"></span>
+      <span class="btn ic" data-i="next"></span>
+      <span class="tc mono">00:00:06:07 <small>/ 00:02:55:16</small></span>
+      <span class="btn dim">1×<svg class="i" data-i="chev" style="width:12px"></svg></span>
+      <span class="btn ic" title="Show video" data-i="video"></span>
+      <span class="grow"></span>
+      <span class="btn ic" data-i="zoomout"></span>
+      <span class="btn dim mono">3.0 min</span>
+      <span class="btn ic" data-i="zoomin"></span>
+      <span class="btn ic" title="Fit" data-i="fit"></span>
+      <span class="sep"></span>
+      <span class="btn ic" title="Shortcuts" data-i="help"></span>
+      <span class="btn dim"><svg class="i" data-i="check" style="color:#5fcf8a"></svg>Saved</span>
+      <span class="btn out">Done</span>
+    </div>
+    <div class="main">
+      <div class="tl">
+        <div class="corner"></div>
+        <div class="lane"><canvas data-lane="ruler"></canvas></div>
+
+        <div class="head"><span class="strip" style="background:#4aa3b5"></span><div style="flex:1">
+          <div class="nm">Original <span class="tag">SRC</span><span class="grow"></span><svg class="i" data-i="lock" style="width:12px;color:#5b616c"></svg></div>
+          <div class="ms"><span>M</span><span>S</span><div class="fader"><i style="left:58%"></i></div></div>
+          <div class="db mono">−7.0 dB</div></div></div>
+        <div class="lane"><canvas data-lane="orig"></canvas></div>
+
+        <div class="gap">Sync links</div>
+        <div class="lane" style="background:#141518"><canvas data-lane="links"></canvas></div>
+
+        <div class="head"><span class="strip" style="background:#8a7bd8"></span><div style="flex:1">
+          <div class="nm">Hindi dub <span class="tag">A1</span></div>
+          <div class="ms"><span>M</span><span>S</span><div class="fader"><i style="left:72%"></i></div></div>
+          <div class="db mono">0.0 dB</div></div></div>
+        <div class="lane"><canvas data-lane="dub"></canvas></div>
+
+        <div class="fill" style="border-right:1px solid #08090a"></div>
+        <div class="fill"></div>
+        <div class="scroll" style="border-right:1px solid #08090a"></div>
+        <div class="scroll"><i></i></div>
+      </div>
+      <aside class="insp">
+        <h4>LINE<span class="grow"></span><span class="btn ic" data-i="dots"></span></h4>
+        <div class="sec">
+          <div class="row"><span class="chip">Line 2</span><span style="color:#aeb4bf">Speaker 1</span><span class="grow"></span><span class="mono" style="color:#6f7682;font-size:11px">0:02.6 – 0:06.3</span></div>
+        </div>
+        <div class="sec"><div class="k">Original</div><div class="orig">means… Bhava means sensation.</div></div>
+        <div class="sec"><div class="k">Dub</div><div class="dub">यानी…भाव यानी एहसास।</div></div>
+        <div class="sec">
+          <div class="row"><span class="k" style="margin:0">Fit</span><span class="grow"></span><span class="mono fit">−0.03 s</span></div>
+          <div class="row" style="margin-top:10px;gap:6px"><span class="btn out"><svg class="i" data-i="mic"></svg>Takes</span><span class="btn out"><svg class="i" data-i="scissors"></svg>Split</span></div>
+        </div>
+        <div class="grow"></div>
+        <div class="sec" style="color:#5b616c;font-size:11px;border:0">Click a line to move, cut or retake it · right-click for everything</div>
+      </aside>
+    </div>
+    <div class="status">
+      <span class="btn"><svg class="i" data-i="mic"></svg>Voice</span>
+      <span class="btn"><svg class="i" data-i="sliders"></svg>Dub settings<span class="dot"></span></span>
+      <span class="btn"><svg class="i" data-i="refresh"></svg>Sync again<svg class="i" data-i="chev" style="width:12px"></svg></span>
+      <span class="grow"></span>
+      <span class="btn"><svg class="i" data-i="captions"></svg>Subtitles</span>
+      <span class="btn"><svg class="i" data-i="export"></svg>DaVinci</span>
+      <span class="btn"><svg class="i" data-i="file"></svg>Script</span>
+      <span class="sep"></span>
+      <span class="btn pri"><svg class="i" data-i="download"></svg>Save the dub</span>
+    </div>
+  </section>
+
+  <!-- ═════════════ MOCK B ═════════════ -->
+  <section class="mock b" id="m-b">
+    <div class="bar">
+      <span class="lbl" style="color:#dfe1e5;font-weight:600">Edit timing</span>
+      <span class="sep"></span>
+      <span class="btn ic" title="Undo" data-i="undo"></span>
+      <span class="btn ic" title="History (414)" data-i="history"></span>
+      <span class="sep"></span>
+      <span class="btn ic" title="Snap" data-i="magnet"></span>
+      <span class="btn ic" title="Jump to line" data-i="toLine"></span>
+      <span class="btn ic" title="Markers" data-i="flag"></span>
+      <span class="btn ic" title="Sync links" data-i="link"></span>
+      <span class="sep"></span>
+      <span class="btn ic" title="Split at pauses (whole dub)" data-i="scissors"></span>
+      <span class="btn ic" title="Tighten (whole dub)" data-i="tighten"></span>
+      <span class="sep"></span>
+      <span class="btn ic" title="Voice" data-i="mic"></span>
+      <span class="btn ic" title="Dub settings" data-i="sliders"></span>
+      <span class="btn ic" title="Sync again" data-i="refresh"></span>
+      <span class="grow"></span>
+      <span class="btn ic" data-i="zoomout"></span><span class="lbl mono">3.0 min</span><span class="btn ic" data-i="zoomin"></span><span class="btn ic" data-i="fit"></span>
+      <span class="sep"></span>
+      <span class="btn ic" title="Show video" data-i="video"></span>
+      <span class="btn ic" title="Shortcuts" data-i="help"></span>
+      <span class="lbl"><svg class="i" data-i="check" style="color:#7fbf7a;width:12px;vertical-align:-2px"></svg> Saved</span>
+      <span class="btn out">Done</span>
+    </div>
+    <div class="tl">
+      <div class="corner"></div>
+      <div class="lane"><canvas data-lane="ruler"></canvas></div>
+      <div class="head">
+        <div class="top"><span class="num">1</span><span class="name">Original</span></div>
+        <div class="msr"><span>M</span><span>S</span><span title="Locked"><svg class="i" data-i="lock" style="width:10px"></svg></span></div>
+        <div class="vol"><i style="width:58%"></i></div>
+        <div class="db mono">−7.0 dB</div>
+      </div>
+      <div class="lane"><canvas data-lane="orig"></canvas></div>
+      <div class="head">
+        <div class="top"><span class="num">2</span><span class="name">Hindi dub</span></div>
+        <div class="msr"><span>M</span><span>S</span><span class="rec">T</span></div>
+        <div class="vol"><i style="width:72%"></i></div>
+        <div class="db mono">0.0 dB</div>
+      </div>
+      <div class="lane"><canvas data-lane="dub"></canvas></div>
+      <div class="fill" style="border-right:1px solid #111"></div>
+      <div class="fill"></div>
+      <div class="scroll" style="border-right:1px solid #111"></div>
+      <div class="scroll"><i></i></div>
+    </div>
+    <div class="transport">
+      <span class="btn ic" data-i="prev"></span>
+      <span class="btn ic" data-i="play"></span>
+      <span class="btn ic" data-i="next"></span>
+      <span class="tc mono">0:06.270 <small>/ 2:55.53</small></span>
+      <span class="btn dim">1×</span>
+      <div class="linebox">
+        <span class="n">2</span>
+        <span class="o">means… Bhava means sensation.</span>
+        <span class="d">यानी…भाव यानी एहसास।</span>
+        <span class="grow"></span>
+        <span class="mono" style="color:#7fbf7a">−0.03 s</span>
+        <span class="btn out" style="height:22px"><svg class="i" data-i="mic" style="width:13px"></svg>Takes</span>
+      </div>
+      <span class="btn ic" title="Subtitles" data-i="captions"></span>
+      <span class="btn ic" title="DaVinci" data-i="export"></span>
+      <span class="btn ic" title="Script" data-i="file"></span>
+      <span class="btn pri"><svg class="i" data-i="download"></svg>Save the dub</span>
+    </div>
+  </section>
+
+  <!-- ═════════════ MOCK C ═════════════ -->
+  <section class="mock c" id="m-c">
+    <div class="bar">
+      <span class="tcbig mono">00:00:06:07</span>
+      <span class="title">Edit timing</span>
+      <div class="vg"><span class="btn ic" data-i="undo"></span><span class="btn dim"><svg class="i" data-i="history"></svg>414</span></div>
+      <span style="width:6px"></span>
+      <div class="vg"><span class="btn ic" data-i="magnet"></span><span class="btn ic" data-i="toLine"></span><span class="btn ic" data-i="flag"></span></div>
+      <span style="width:6px"></span>
+      <div class="vg"><span class="btn" title="Whole dub"><svg class="i" data-i="scissors"></svg>Split at pauses</span><span class="btn"><svg class="i" data-i="tighten"></svg>Tighten</span></div>
+      <span class="grow"></span>
+      <div class="vg"><span class="btn ic" data-i="prev"></span><span class="btn ic" data-i="play"></span><span class="btn ic" data-i="next"></span><span class="btn dim">1×</span></div>
+      <span class="grow"></span>
+      <div class="vg"><span class="btn ic" data-i="zoomout"></span><span class="btn dim mono">3.0 min</span><span class="btn ic" data-i="zoomin"></span><span class="btn ic" data-i="fit"></span></div>
+      <span style="width:6px"></span>
+      <div class="vg"><span class="btn ic" title="Show video" data-i="video"></span><span class="btn ic" title="View: sync links, clip colours" data-i="eye"></span><span class="btn ic" data-i="help"></span></div>
+      <span style="width:8px"></span>
+      <span class="btn dim"><svg class="i" data-i="check" style="color:#4fc07f"></svg>Saved</span>
+      <span class="btn out">Done</span>
+    </div>
+    <div class="tl">
+      <div class="corner mono">of 00:02:55:16</div>
+      <div class="lane"><canvas data-lane="ruler"></canvas></div>
+      <div class="corner" style="background:#28292d;border-left:1px solid #101113"></div>
+
+      <div class="head"><span class="clr" style="background:#3f8f9c"></span><div class="in">
+        <div class="nm"><span class="badge" style="background:#3f6f7a">SRC</span>Original<span class="grow"></span><svg class="i" data-i="lock" style="width:12px;color:#6b707a"></svg></div>
+        <div class="sub">English · locked</div>
+        <div class="ms"><span>M</span><span>S</span><span class="db mono">−7.0 dB</span></div></div></div>
+      <div class="lane"><canvas data-lane="orig"></canvas></div>
+      <div class="meter"><i style="--h:44%"></i><i style="--h:40%"></i></div>
+
+      <div class="head"><span class="clr" style="background:#c94a4a"></span><div class="in">
+        <div class="nm"><span class="badge" style="background:#b8403f">A1</span>Hindi dub</div>
+        <div class="sub">Speaker 1 · 32 lines</div>
+        <div class="ms"><span>M</span><span>S</span><span class="db mono">0.0 dB</span></div></div></div>
+      <div class="lane"><canvas data-lane="dub"></canvas></div>
+      <div class="meter"><i style="--h:22%"></i><i style="--h:26%"></i></div>
+
+      <div class="fill" style="border-right:1px solid #101113"></div>
+      <div class="fill"></div>
+      <div class="fill" style="background:#232427;border-left:1px solid #101113"></div>
+      <div class="scroll" style="border-right:1px solid #101113"></div>
+      <div class="scroll"><i></i></div>
+      <div class="scroll" style="border-left:1px solid #101113"></div>
+    </div>
+    <div class="card">
+      <div class="who"><b>Line 2</b><div>Speaker 1</div><div class="mono" style="font-size:11px">0:02.6 – 0:06.3</div></div>
+      <div class="txt">
+        <div class="o">means… Bhava means sensation.</div>
+        <div class="d"><em>यानी…भाव</em> यानी एहसास।</div>
+      </div>
+      <div class="side"><span class="mono" style="color:#4fc07f">−0.03 s</span><span class="btn out"><svg class="i" data-i="mic"></svg>Takes</span></div>
+    </div>
+    <div class="pages">
+      <span class="btn"><svg class="i" data-i="mic"></svg>Voice</span>
+      <span class="btn"><svg class="i" data-i="sliders"></svg><span class="dot"></span></span>
+      <span class="btn"><svg class="i" data-i="refresh"></svg>Sync again<svg class="i" data-i="chev" style="width:12px"></svg></span>
+      <span class="grow"></span>
+      <span class="btn"><svg class="i" data-i="captions"></svg>Subtitles</span>
+      <span class="btn"><svg class="i" data-i="export"></svg>DaVinci</span>
+      <span class="btn"><svg class="i" data-i="file"></svg>Script</span>
+      <span class="sep"></span>
+      <span class="btn pri"><svg class="i" data-i="download"></svg>Save the dub</span>
+    </div>
+  </section>
+
+  <div class="ann">Same project as your screenshot: 32 lines, 2:55, playhead on line 2. Waves are made up for the mock.</div>
+</div>
+
+<script>
+// ── icons ──
+const IC = {
+  undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  history:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+  prev:'<path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/>',
+  next:'<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>',
+  play:'<path d="M7 4v16l13-8z" fill="currentColor"/>',
+  zoomout:'<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/>',
+  zoomin:'<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/>',
+  fit:'<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  scissors:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>',
+  tighten:'<path d="M3 12h6M15 12h6M6 8l4 4-4 4M18 8l-4 4 4 4"/>',
+  help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/>',
+  check:'<path d="M20 6 9 17l-5-5"/>',
+  video:'<rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3"/>',
+  mic:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>',
+  sliders:'<path d="M4 6h10M18 6h2M4 18h4M12 18h8"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="18" r="2"/>',
+  refresh:'<path d="M21 12a9 9 0 0 1-15.5 6.3L3 16M3 12a9 9 0 0 1 15.5-6.3L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+  captions:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4M7 11h10"/>',
+  export:'<path d="M14 3h7v7M21 3l-9 9"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
+  download:'<path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/>',
+  file:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  magnet:'<path d="M6 3v8a6 6 0 0 0 12 0V3M6 7h4M14 7h4"/>',
+  flag:'<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>',
+  toLine:'<path d="M4 12h12M12 7l5 5-5 5M20 5v14"/>',
+  chev:'<path d="m6 9 6 6 6-6"/>',
+  lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  dots:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',
+  link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+};
+document.querySelectorAll('[data-i]').forEach(el => {
+  const p = IC[el.dataset.i]; if (!p) return;
+  if (el.tagName.toLowerCase() === 'svg') { el.innerHTML = p; el.setAttribute('viewBox','0 0 24 24'); }
+  else el.innerHTML = `<svg class="i" viewBox="0 0 24 24">${p}</svg>`;
+});
+document.querySelectorAll('svg.i:not([viewBox])').forEach(s => s.setAttribute('viewBox','0 0 24 24'));
+
+// ── fake project ──
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const PAL = ['#c0607e', '#7d6bc4', '#a8935a', '#3f8f9c', '#5b7fc4'];
+const TOTAL = 182, PLAY = 6.27, PICK = 2;
+const lines = []; let t = 0.4;
+for (let i = 1; i <= 32 && t < 168; i++) {
+  const long = rnd() < .14; const d = long ? 6 + rnd() * 5 : 1.1 + rnd() * 3.6;
+  const ln = { n: i, s: t, e: t + d, c: PAL[(i * 3 + (i >> 2)) % 5], parts: [] };
+  // dub parts
+  const k = d > 5 ? 3 : d > 2.6 ? 2 : 1; let ds = t + (rnd() - .5) * .5; const dd = d * (0.85 + rnd() * .3);
+  for (let j = 0; j < k; j++) { const ps = ds + dd * j / k, pe = ds + dd * (j + 1) / k - (j < k - 1 ? .25 : 0);
+    ln.parts.push({ s: ps, e: pe, label: k > 1 && j ? i + 'abcde'[j] : String(i), warn: rnd() < .16 }); }
+  ln.off = ln.parts[0].s - ln.s;
+  lines.push(ln); t = ln.e + 0.3 + rnd() * 2.4;
+}
+lines[1].s = 2.6; lines[1].e = 6.3;
+
+// ── colour helpers ──
+const hx = h => [1,3,5].map(k => parseInt(h.slice(k, k + 2), 16));
+const mix = (a, b, f) => { const A = hx(a), B = hx(b); return `rgb(${A.map((v, k) => Math.round(v * f + B[k] * (1 - f))).join(',')})`; };
+const rgba = (h, a) => `rgba(${hx(h).join(',')},${a})`;
+
+function wave(ctx, x0, x1, top, h, seedN, color, alpha = 1, min = .15) {
+  const mid = top + h / 2; ctx.fillStyle = color; ctx.globalAlpha = alpha;
+  let s = seedN * 9973 + 17;
+  const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let x = Math.ceil(x0) + 1; x < x1 - 1; x++) {
+    const p = (x - x0) / Math.max(1, x1 - x0);
+    const word = Math.abs(Math.sin(p * Math.PI * (3 + seedN % 5) + seedN));
+    const env = Math.min(1, p * 8, (1 - p) * 8);
+    const a = Math.max(min * env, env * word * (0.35 + 0.65 * r())) * h * .46;
+    ctx.fillRect(x, mid - a, 1, a * 2);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+
+const STY = { a: {}, b: {}, c: {} };
+
+function draw(cv, mock, kind) {
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+  const X = s => s / TOTAL * W;
+  const bg = { a: '#16181c', b: '#26272b', c: '#1e1f22' }[mock];
+
+  if (kind === 'ruler') {
+    ctx.fillStyle = { a: '#1b1d21', b: '#2c2d31', c: '#28292d' }[mock]; ctx.fillRect(0, 0, W, H);
+    ctx.font = '10px Consolas, monospace'; ctx.textBaseline = 'top';
+    for (let s = 0; s <= TOTAL; s += 5) {
+      const x = Math.round(X(s)) + .5, major = s % 30 === 0;
+      ctx.strokeStyle = major ? '#5d636e' : '#3a3e46'; ctx.beginPath(); ctx.moveTo(x, H); ctx.lineTo(x, H - (major ? 10 : 5)); ctx.stroke();
+      if (major) { ctx.fillStyle = '#8d939e'; const m = Math.floor(s / 60), ss = s % 60;
+        const lab = mock === 'b' ? `${m}:${String(ss).padStart(2, '0')}` : `00:0${m}:${String(ss).padStart(2, '0')}:00`;
+        ctx.fillText(lab, x + 4, mock === 'b' ? 3 : 5); }
+    }
+    playhead(ctx, X(PLAY), H, true, mock); return;
+  }
+
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  // faint grid
+  ctx.fillStyle = mock === 'b' ? 'rgba(255,255,255,.035)' : 'rgba(255,255,255,.025)';
+  for (let s = 0; s <= TOTAL; s += 30) ctx.fillRect(Math.round(X(s)), 0, 1, H);
+
+  if (kind === 'links') {
+    lines.forEach(l => {
+      const a = X(l.s), b = X(l.parts[0].s), o = Math.abs(l.off);
+      const col = o < .15 ? '#4fbf7d' : o < .35 ? '#e0a23a' : '#e0584f';
+      ctx.strokeStyle = col; ctx.globalAlpha = l.n === PICK ? 1 : .22; ctx.lineWidth = l.n === PICK ? 1.6 : 1;
+      ctx.beginPath(); ctx.moveTo(a, 0); ctx.lineTo(b, H); ctx.stroke();
+    });
+    ctx.globalAlpha = 1; playhead(ctx, X(PLAY), H, false, mock); return;
+  }
+
+  const items = kind === 'orig'
+    ? lines.map(l => ({ s: l.s, e: l.e, label: String(l.n), c: l.c, n: l.n, warn: false }))
+    : lines.flatMap(l => l.parts.map(p => ({ ...p, c: l.c, n: l.n })));
+
+  // REAPER: room tone under original
+  if (mock === 'b' && kind === 'orig') wave(ctx, 0, X(lines[lines.length - 1].e + 2), 6, H - 12, 999, '#4a4d54', .6, .05);
+
+  items.forEach((it, idx) => {
+    const x = X(it.s), w = Math.max(2, X(it.e) - x), sel = it.n === PICK;
+    if (mock === 'a') {
+      const top = 4, h = H - 8, band = 14;
+      rr(ctx, x + .5, top, w - 1, h, 3); ctx.fillStyle = mix(it.c, '#16181c', sel ? .42 : .26); ctx.fill();
+      ctx.save(); ctx.clip();
+      ctx.fillStyle = mix(it.c, '#16181c', .85); ctx.fillRect(x, top, w, band);
+      wave(ctx, x, x + w, top + band + 2, h - band - 4, it.n * 7 + idx, mix(it.c, '#ffffff', .55), .95);
+      if (w > 16) { ctx.fillStyle = '#121317'; ctx.font = '600 10px Inter, Segoe UI, sans-serif'; ctx.textBaseline = 'middle'; ctx.fillText(it.label, x + 4, top + band / 2 + .5); }
+      if (it.warn) { ctx.fillStyle = '#e7a33c'; ctx.beginPath(); ctx.arc(x + w - 6, top + band / 2, 2.6, 0, 7); ctx.fill(); }
+      ctx.restore();
+      if (sel) { rr(ctx, x + .5, top + .5, w - 1, h - 1, 3); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke(); }
+    } else if (mock === 'b') {
+      const top = 3, h = H - 6;
+      ctx.fillStyle = sel ? '#4a4c53' : '#38393e'; ctx.fillRect(x, top, w, h);
+      ctx.fillStyle = it.c; ctx.fillRect(x, top, w, 3);
+      ctx.strokeStyle = '#18191b'; ctx.lineWidth = 1; ctx.strokeRect(x + .5, top + .5, w - 1, h - 1);
+      wave(ctx, x, x + w, top + 12, h - 16, it.n * 7 + idx, sel ? '#e6e8ec' : '#b6bac2', .9);
+      if (w > 14) { ctx.fillStyle = '#9da1a9'; ctx.font = '10px Segoe UI, sans-serif'; ctx.textBaseline = 'top'; ctx.fillText(it.label, x + 3, top + 4); }
+      if (it.warn) { ctx.fillStyle = '#e7a33c'; ctx.fillRect(x + w - 6, top + 5, 3, 3); }
+      if (kind === 'orig') { // sync tick on clip foot
+        const o = Math.abs(lines[it.n - 1].off); ctx.fillStyle = o < .15 ? '#6fb36a' : o < .35 ? '#d49a3a' : '#d0574e';
+        ctx.fillRect(x, top + h - 2, Math.min(w, 10), 2); }
+    } else {
+      const top = 2, h = H - 4, band = 15;
+      ctx.fillStyle = mix(it.c, '#000000', sel ? .55 : .38); ctx.fillRect(x, top, w, h);
+      ctx.fillStyle = mix(it.c, '#000000', .9); ctx.fillRect(x, top, w, band);
+      wave(ctx, x, x + w, top + band + 3, h - band - 6, it.n * 7 + idx, mix(it.c, '#ffffff', .4), .9);
+      ctx.strokeStyle = sel ? '#ff9a3c' : '#0f1012'; ctx.lineWidth = sel ? 2 : 1; ctx.strokeRect(x + .5, top + .5, w - 1, h - 1);
+      if (w > 18) { ctx.save(); ctx.beginPath(); ctx.rect(x, top, w - 2, band); ctx.clip();
+        ctx.fillStyle = '#fff'; ctx.font = '600 10px Inter, Segoe UI, sans-serif'; ctx.textBaseline = 'middle';
+        ctx.fillText(w > 70 ? `${it.label}  Speaker 1` : it.label, x + 4, top + band / 2 + .5); ctx.restore(); }
+      if (it.warn) { ctx.fillStyle = '#ffb648'; ctx.beginPath(); ctx.moveTo(x + w - 9, top + band - 3); ctx.lineTo(x + w - 5, top + 3); ctx.lineTo(x + w - 1, top + band - 3); ctx.fill(); }
+    }
+  });
+  playhead(ctx, X(PLAY), H, false, mock);
+}
+
+function playhead(ctx, x, H, head, mock) {
+  const col = mock === 'b' ? '#e04848' : '#e5484d';
+  ctx.fillStyle = col; ctx.fillRect(Math.round(x), 0, 1, H);
+  if (head) { ctx.beginPath(); ctx.moveTo(x - 5, H - 9); ctx.lineTo(x + 6, H - 9); ctx.lineTo(x + .5, H - 2); ctx.fill(); }
+}
+
+const ABOUT = {
+  a: `<b>Mock A · One bar + Inspector.</b> Calm and modern, closest to today.<ul>
+    <li>One 38 px bar holds everything that was in the top bar and the "Whole dub" row. Buttons are flat, no boxes around groups.</li>
+    <li>The line card moves into a right-hand <b>Inspector</b>, so the timeline gets the full height. The hint text sits at its foot.</li>
+    <li>Clips keep By line colours, but darker with a thin name band holding the number. Waves are tinted, not white. Number shows once per clip.</li>
+    <li>Sync links: only the picked line is bright, the rest fade. One blue button (Save the dub); Done is plain.</li></ul>`,
+  b: `<b>Mock B · REAPER dense.</b> Most room for the timeline, for heavy editing.<ul>
+    <li>Top bar is icons only (names on hover). Voice, Dub settings and Sync again join it.</li>
+    <li>Clips are grey with a 3 px line colour on top, like REAPER items. Grey room tone shows under the original.</li>
+    <li>No Sync links lane: a small green / orange / red tick at the foot of each original clip says how close the dub starts.</li>
+    <li>One bottom transport row: play, big clock, the picked line (original → dub, fit, Takes) and the exports with Save the dub.</li></ul>`,
+  c: `<b>Mock C · DaVinci Fairlight.</b> Matches the Video edit page you picked.<ul>
+    <li>Big timecode top left, buttons in DaVinci-style grouped strips.</li>
+    <li>Track heads with a colour edge, SRC / A1 badges in different colours, and a level meter on the right of each lane.</li>
+    <li>Clips: dark By line colour with a name band ("2 Speaker 1"), picked clip gets the orange DaVinci outline. Warnings are a small triangle only on lines with a problem.</li>
+    <li>Sync links hidden behind the eye (View) button. Line card stays under the lanes, flat and full width; Voice / Sync again / exports in a slim bottom strip.</li></ul>`,
+};
+
+function show(m) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  document.querySelectorAll('.mock').forEach(s => s.classList.toggle('on', s.id === 'm-' + m));
+  document.getElementById('about').innerHTML = ABOUT[m];
+  requestAnimationFrame(() => document.querySelectorAll(`#m-${m} canvas`).forEach(cv => draw(cv, m, cv.dataset.lane)));
+  try { if (location.protocol !== 'data:') history.replaceState(null, '', '#' + m); } catch {}
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => show(b.dataset.m));
+addEventListener('keydown', e => { const m = { '1': 'a', '2': 'b', '3': 'c' }[e.key]; if (m) show(m); });
+addEventListener('resize', () => show(document.querySelector('.tabs .on').dataset.m));
+show(['a', 'b', 'c'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'a');
+</script>
+</body>
+</html>
