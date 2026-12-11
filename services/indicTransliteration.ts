@@ -30,7 +30,7 @@ export const INDIC_LANGUAGES: Record<string, IndicLanguageConfig> = {
     itcCode: 'bn-t-i0-und',
     script: 'Bengali',
     purnaViram: '।',
-    om: 'ੴ',
+    om: 'ওঁ',
   },
   Tamil: {
     code: 'ta',
@@ -335,6 +335,20 @@ interface ScriptRule {
   chillu?: Record<string, string>;
   /** Tamil: medial and final n is ன, except before t/d where it stays ந ("vandhu" வந்து). */
   tamilN?: string;
+  /** Word-final "i" after a consonant is the long ī ("ki" की, "pani" पानी). */
+  finalIIsLong?: boolean;
+  /** Bengali: "o" after a consonant is the inherent vowel ("mon" মন) except at the end of a word, where it is this sign ("bhalo" ভালো). */
+  finalOMatra?: string;
+  /** "y" after a vowel is this letter ("shomoy" সময়, "samaya" ସମୟ). */
+  yAfterVowel?: string;
+  /** A single "d" after a vowel is this retroflex letter ("veedu" വീട്, "kadal" கடல்). */
+  medialD?: string;
+  /** Malayalam: a word-final "u" after a consonant is the half-u virama ("veedu" വീട്), except after "nn" ("vannu" വന്നു). */
+  finalUVirama?: boolean;
+  /** Malayalam: n in a word-final "anu" is this letter ("aanu" ആണ്). */
+  finalAnuLetter?: string;
+  /** Gurmukhi: consonants in a cluster stand side by side with no halant ("matlab" ਮਤਲਬ), a doubled one takes this sign ("patta" ਪੱਤਾ). */
+  adhak?: string;
 }
 
 const INDO_ARYAN_VOWEL_KEYS = (v: {
@@ -360,7 +374,7 @@ const DEVANAGARI_RULE: ScriptRule = {
     'ksh': 'क्ष', 'gy': 'ज्ञ', 'dny': 'ज्ञ', 'jny': 'ज्ञ',
     'kh': 'ख', 'gh': 'घ', 'chh': 'छ', 'Ch': 'छ', 'ch': 'च', 'jh': 'झ', 'th': 'थ', 'dh': 'ध',
     'ph': 'फ', 'bh': 'भ', 'shh': 'ष', 'Sh': 'ष', 'sh': 'श', 'Rh': 'ढ़', 'Dh': 'ढ', 'Th': 'ठ',
-    'k': 'क', 'g': 'ग', 'c': 'च', 'j': 'ज', 'ny': 'ञ',
+    'k': 'क', 'g': 'ग', 'c': 'च', 'j': 'ज',
     'T': 'ट', 'D': 'ड', 'N': 'ण', 'R': 'ड़',
     't': 'त', 'd': 'द', 'n': 'न', 'p': 'प', 'f': 'फ़', 'b': 'ब', 'm': 'म',
     'y': 'य', 'r': 'र', 'l': 'ल', 'L': 'ळ', 'v': 'व', 'w': 'व', 's': 'स', 'h': 'ह',
@@ -375,20 +389,29 @@ const DEVANAGARI_RULE: ScriptRule = {
   finalHalant: false,
   nasalBeforeStop: 'ं',
   finalNasalAfterLong: true,
+  finalIIsLong: true,
 };
 
+// Bengali is typed as Bengali typists type it (Avro style): "a" is আ / া ("ami" আমি),
+// "o" is the inherent vowel ("mon" মন, "erokom" এরকম) and "O" the written ো.
 const BENGALI_RULE: ScriptRule = {
-  vowels: INDO_ARYAN_VOWEL_KEYS({
-    a: 'অ', aa: 'আ', i: 'ই', ee: 'ঈ', u: 'উ', oo: 'ঊ', Ri: 'ঋ', e: 'এ', ai: 'ঐ', o: 'ও', au: 'ঔ',
-  }),
-  matras: INDO_ARYAN_VOWEL_KEYS({
-    a: '', aa: 'া', i: 'ি', ee: 'ী', u: 'ু', oo: 'ূ', Ri: 'ৃ', e: 'ে', ai: 'ৈ', o: 'ো', au: 'ৌ',
-  }),
+  vowels: {
+    ...INDO_ARYAN_VOWEL_KEYS({
+      a: 'আ', aa: 'আ', i: 'ই', ee: 'ঈ', u: 'উ', oo: 'ঊ', Ri: 'ঋ', e: 'এ', ai: 'ঐ', o: 'অ', au: 'ঔ',
+    }),
+    O: 'ও', oi: 'ঐ',
+  },
+  matras: {
+    ...INDO_ARYAN_VOWEL_KEYS({
+      a: 'া', aa: 'া', i: 'ি', ee: 'ী', u: 'ু', oo: 'ূ', Ri: 'ৃ', e: 'ে', ai: 'ৈ', o: '', au: 'ৌ',
+    }),
+    O: 'ো', oi: 'ৈ',
+  },
   consonants: {
     'ksh': 'ক্ষ', 'gy': 'জ্ঞ',
     'kh': 'খ', 'gh': 'ঘ', 'chh': 'ছ', 'Ch': 'ছ', 'ch': 'চ', 'jh': 'ঝ', 'th': 'থ', 'dh': 'ধ',
     'ph': 'ফ', 'bh': 'ভ', 'shh': 'ষ', 'Sh': 'ষ', 'sh': 'শ', 'Rh': 'ঢ়', 'Dh': 'ঢ', 'Th': 'ঠ',
-    'k': 'ক', 'g': 'গ', 'ng': 'ঙ', 'c': 'চ', 'j': 'জ', 'ny': 'ঞ',
+    'k': 'ক', 'g': 'গ', 'ng': 'ঙ', 'c': 'চ', 'j': 'জ',
     'T': 'ট', 'D': 'ড', 'N': 'ণ', 'R': 'ড়',
     't': 'ত', 'd': 'দ', 'n': 'ন', 'p': 'প', 'f': 'ফ', 'b': 'ব', 'm': 'ম',
     'y': 'য', 'r': 'র', 'l': 'ল', 'v': 'ভ', 'w': 'ওয়', 's': 'স', 'h': 'হ', 'z': 'য'
@@ -401,6 +424,8 @@ const BENGALI_RULE: ScriptRule = {
   finalAIsLong: true,
   finalHalant: false,
   ngIsAnusvara: true,
+  finalOMatra: 'ো',
+  yAfterVowel: 'য়',
 };
 
 // Assamese shares the Bengali script but has its own r (ৰ) and w (ৱ).
@@ -422,9 +447,11 @@ const TAMIL_RULE: ScriptRule = {
     'ksh': 'க்ஷ',
     'kh': 'க', 'gh': 'க', 'chh': 'ச', 'ch': 'ச', 'jh': 'ஜ', 'th': 'த', 'dh': 'த',
     'ph': 'ப', 'bh': 'ப', 'shh': 'ஷ', 'Sh': 'ஷ', 'sh': 'ஷ',
-    'k': 'க', 'g': 'க', 'ng': 'ங', 'c': 'ச', 'j': 'ஜ', 'ny': 'ஞ',
+    'k': 'க', 'g': 'க', 'c': 'ச', 'j': 'ஜ',
     'T': 'ட', 'Th': 'ட', 'D': 'ட', 'Dh': 'ட', 'N': 'ண',
-    't': 'த', 'd': 'த', 'nn': 'ன', 'n': 'ந', 'p': 'ப', 'f': 'ஃப', 'b': 'ப', 'm': 'ம',
+    // Tamil typists write ட as t ("ettu" எட்டு) and த as th; ng before a vowel is ங்க ("neenga" நீங்க).
+    'nth': 'ந்த', 'ndh': 'ந்த', 'nd': 'ண்ட', 'ng': 'ங்க', 'nj': 'ஞ்ச',
+    't': 'ட', 'd': 'த', 'nn': 'ன', 'n': 'ந', 'p': 'ப', 'f': 'ஃப', 'b': 'ப', 'm': 'ம',
     'y': 'ய', 'r': 'ர', 'R': 'ற', 'l': 'ல', 'L': 'ள', 'zh': 'ழ', 'v': 'வ', 'w': 'வ', 's': 'ஸ', 'h': 'ஹ'
   },
   halant: '்',
@@ -435,6 +462,7 @@ const TAMIL_RULE: ScriptRule = {
   finalAIsLong: false,
   finalHalant: true,
   tamilN: 'ன',
+  medialD: 'ட',
 };
 
 const dravidianVowels = (v: {
@@ -456,7 +484,7 @@ const TELUGU_RULE: ScriptRule = {
     'ksh': 'క్ష', 'gy': 'జ్ఞ',
     'kh': 'ఖ', 'gh': 'ఘ', 'chh': 'ఛ', 'ch': 'చ', 'jh': 'ఝ', 'th': 'థ', 'dh': 'ధ',
     'ph': 'ఫ', 'bh': 'భ', 'shh': 'ష', 'Sh': 'ష', 'sh': 'శ', 'Th': 'ఠ', 'Dh': 'ఢ',
-    'k': 'క', 'g': 'గ', 'c': 'చ', 'j': 'జ', 'ny': 'ఞ',
+    'k': 'క', 'g': 'గ', 'c': 'చ', 'j': 'జ',
     'T': 'ట', 'D': 'డ', 'N': 'ణ',
     't': 'త', 'd': 'ద', 'n': 'న', 'p': 'ప', 'f': 'ఫ', 'b': 'బ', 'm': 'మ',
     'y': 'య', 'r': 'ర', 'R': 'ఱ', 'l': 'ల', 'L': 'ళ', 'v': 'వ', 'w': 'వ', 's': 'స', 'h': 'హ', 'z': 'జ'
@@ -483,7 +511,7 @@ const GUJARATI_RULE: ScriptRule = {
     'ksh': 'ક્ષ', 'gy': 'જ્ઞ',
     'kh': 'ખ', 'gh': 'ઘ', 'chh': 'છ', 'Ch': 'છ', 'ch': 'ચ', 'jh': 'ઝ', 'th': 'થ', 'dh': 'ધ',
     'ph': 'ફ', 'bh': 'ભ', 'shh': 'ષ', 'Sh': 'ષ', 'sh': 'શ', 'Th': 'ઠ', 'Dh': 'ઢ',
-    'k': 'ક', 'g': 'ગ', 'c': 'ચ', 'j': 'જ', 'ny': 'ઞ',
+    'k': 'ક', 'g': 'ગ', 'c': 'ચ', 'j': 'જ',
     'T': 'ટ', 'D': 'ડ', 'N': 'ણ',
     't': 'ત', 'd': 'દ', 'n': 'ન', 'p': 'પ', 'f': 'ફ', 'b': 'બ', 'm': 'મ',
     'y': 'ય', 'r': 'ર', 'l': 'લ', 'L': 'ળ', 'v': 'વ', 'w': 'વ', 's': 'સ', 'h': 'હ', 'z': 'ઝ'
@@ -497,6 +525,7 @@ const GUJARATI_RULE: ScriptRule = {
   finalHalant: false,
   nasalBeforeStop: 'ં',
   finalNasalAfterLong: true,
+  finalIIsLong: true,
 };
 
 const KANNADA_RULE: ScriptRule = {
@@ -510,7 +539,7 @@ const KANNADA_RULE: ScriptRule = {
     'ksh': 'ಕ್ಷ', 'gy': 'ಜ್ಞ',
     'kh': 'ಖ', 'gh': 'ಘ', 'chh': 'ಛ', 'ch': 'ಚ', 'jh': 'ಝ', 'th': 'ಥ', 'dh': 'ಧ',
     'ph': 'ಫ', 'bh': 'ಭ', 'shh': 'ಷ', 'Sh': 'ಷ', 'sh': 'ಶ', 'Th': 'ಠ', 'Dh': 'ಢ',
-    'k': 'ಕ', 'g': 'ಗ', 'c': 'ಚ', 'j': 'ಜ', 'ny': 'ಞ',
+    'k': 'ಕ', 'g': 'ಗ', 'c': 'ಚ', 'j': 'ಜ',
     'T': 'ಟ', 'D': 'ಡ', 'N': 'ಣ',
     't': 'ತ', 'd': 'ದ', 'n': 'ನ', 'p': 'ಪ', 'f': 'ಫ', 'b': 'ಬ', 'm': 'ಮ',
     'y': 'ಯ', 'r': 'ರ', 'l': 'ಲ', 'L': 'ಳ', 'v': 'ವ', 'w': 'ವ', 's': 'ಸ', 'h': 'ಹ', 'z': 'ಜ'
@@ -537,9 +566,12 @@ const MALAYALAM_RULE: ScriptRule = {
     'ksh': 'ക്ഷ', 'gy': 'ജ്ഞ',
     'kh': 'ഖ', 'gh': 'ഘ', 'chh': 'ഛ', 'ch': 'ച', 'jh': 'ഝ', 'th': 'ത', 'dh': 'ധ',
     'ph': 'ഫ', 'bh': 'ഭ', 'shh': 'ഷ', 'Sh': 'ഷ', 'sh': 'ശ', 'Th': 'ഠ', 'Dh': 'ഢ', 'zh': 'ഴ',
-    'k': 'ക', 'g': 'ഗ', 'ng': 'ങ', 'c': 'ച', 'j': 'ജ', 'ny': 'ഞ',
+    'k': 'ക', 'g': 'ഗ', 'c': 'ച', 'j': 'ജ',
     'T': 'ട', 'D': 'ഡ', 'N': 'ണ',
-    't': 'ത', 'd': 'ദ', 'n': 'ന', 'p': 'പ', 'f': 'ഫ', 'b': 'ബ', 'm': 'മ',
+    // As Malayalam typists write it: t is ട ("kutti" കുട്ടി) and th is ത, nt is ന്റ ("ente" എന്റെ),
+    // nd is ണ്ട ("undu" ഉണ്ട്), ng is ങ്ങ ("ningal" നിങ്ങൾ), nj is ഞ ("njan" ഞാൻ).
+    'nth': 'ന്ത', 'ndh': 'ന്ധ', 'nt': 'ന്റ', 'nd': 'ണ്ട', 'ng': 'ങ്ങ', 'nk': 'ങ്ക', 'nj': 'ഞ',
+    't': 'ട', 'd': 'ദ', 'n': 'ന', 'p': 'പ', 'f': 'ഫ', 'b': 'ബ', 'm': 'മ',
     'y': 'യ', 'r': 'ര', 'R': 'റ', 'l': 'ല', 'L': 'ള', 'v': 'വ', 'w': 'വ', 's': 'സ', 'h': 'ഹ', 'z': 'സ'
   },
   halant: '്',
@@ -551,6 +583,9 @@ const MALAYALAM_RULE: ScriptRule = {
   finalHalant: true,
   finalMIsAnusvara: true,
   chillu: { 'n': 'ൻ', 'N': 'ൺ', 'r': 'ർ', 'l': 'ൽ', 'L': 'ൾ' },
+  medialD: 'ട',
+  finalUVirama: true,
+  finalAnuLetter: 'ണ',
 };
 
 const GURMUKHI_RULE: ScriptRule = {
@@ -563,7 +598,7 @@ const GURMUKHI_RULE: ScriptRule = {
   consonants: {
     'kh': 'ਖ', 'gh': 'ਘ', 'chh': 'ਛ', 'Ch': 'ਛ', 'ch': 'ਚ', 'jh': 'ਝ', 'th': 'ਥ', 'dh': 'ਧ',
     'ph': 'ਫ', 'bh': 'ਭ', 'sh': 'ਸ਼', 'Th': 'ਠ', 'Dh': 'ਢ', 'Rh': 'ੜ',
-    'k': 'ਕ', 'g': 'ਗ', 'c': 'ਚ', 'j': 'ਜ', 'ny': 'ਞ',
+    'k': 'ਕ', 'g': 'ਗ', 'c': 'ਚ', 'j': 'ਜ',
     'T': 'ਟ', 'D': 'ਡ', 'N': 'ਣ', 'R': 'ੜ',
     't': 'ਤ', 'd': 'ਦ', 'n': 'ਨ', 'p': 'ਪ', 'f': 'ਫ਼', 'b': 'ਬ', 'm': 'ਮ',
     'y': 'ਯ', 'r': 'ਰ', 'l': 'ਲ', 'L': 'ਲ਼', 'v': 'ਵ', 'w': 'ਵ', 's': 'ਸ', 'h': 'ਹ',
@@ -579,6 +614,8 @@ const GURMUKHI_RULE: ScriptRule = {
   // Gurmukhi writes a nasal before a stop with tippi ("punjab" ਪੰਜਾਬ).
   nasalBeforeStop: 'ੰ',
   finalNasalAfterLong: true,
+  finalIIsLong: true,
+  adhak: 'ੱ',
 };
 
 const ODIA_RULE: ScriptRule = {
@@ -592,10 +629,10 @@ const ODIA_RULE: ScriptRule = {
     'ksh': 'କ୍ଷ', 'gy': 'ଜ୍ଞ',
     'kh': 'ଖ', 'gh': 'ଘ', 'chh': 'ଛ', 'Ch': 'ଛ', 'ch': 'ଚ', 'jh': 'ଝ', 'th': 'ଥ', 'dh': 'ଧ',
     'ph': 'ଫ', 'bh': 'ଭ', 'shh': 'ଷ', 'Sh': 'ଷ', 'sh': 'ଶ', 'Th': 'ଠ', 'Dh': 'ଢ', 'Rh': 'ଢ଼',
-    'k': 'କ', 'g': 'ଗ', 'ng': 'ଙ', 'c': 'ଚ', 'j': 'ଜ', 'ny': 'ଞ',
+    'k': 'କ', 'g': 'ଗ', 'ng': 'ଙ', 'c': 'ଚ', 'j': 'ଜ',
     'T': 'ଟ', 'D': 'ଡ', 'N': 'ଣ', 'R': 'ଡ଼',
     't': 'ତ', 'd': 'ଦ', 'n': 'ନ', 'p': 'ପ', 'f': 'ଫ', 'b': 'ବ', 'm': 'ମ',
-    'y': 'ଯ', 'r': 'ର', 'l': 'ଲ', 'L': 'ଳ', 'v': 'ୱ', 'w': 'ୱ', 's': 'ସ', 'h': 'ହ', 'z': 'ଜ'
+    'y': 'ୟ', 'r': 'ର', 'l': 'ଲ', 'L': 'ଳ', 'v': 'ୱ', 'w': 'ୱ', 's': 'ସ', 'h': 'ହ', 'z': 'ଜ'
   },
   halant: '୍',
   anusvara: 'ଂ',
@@ -776,6 +813,11 @@ export const CURATED_INDIC_DICTIONARY: Record<string, Record<string, string>> = 
     keno: 'কেন',
     kothay: 'কোথায়',
     kobe: 'কবে',
+    kono: 'কোনো',
+    shono: 'শোনো',
+    tomake: 'তোমাকে',
+    kothao: 'কোথাও',
+    toh: 'তো',
     kintu: 'কিন্তু',
     ebong: 'এবং',
     ar: 'আর',
@@ -922,6 +964,14 @@ export const CURATED_INDIC_DICTIONARY: Record<string, Record<string, string>> = 
     enthu: 'എന്ത്',
     nalla: 'നല്ല',
     sahodara: 'സഹോദരാ',
+    malayalam: 'മലയാളം',
+    ariyilla: 'അറിയില്ല',
+    ariyam: 'അറിയാം',
+    enthanu: 'എന്താണ്',
+    evideyanu: 'എവിടെയാണ്',
+    ningalude: 'നിങ്ങളുടെ',
+    manassilayi: 'മനസ്സിലായി',
+    parayoo: 'പറയൂ',
   },
   Punjabi: {
     satshriakal: 'ਸਤਿ ਸ਼੍ਰੀ ਅਕਾਲ',
@@ -1101,6 +1151,11 @@ export function transliterateWordOffline(word: string, language: string): string
     if (consKey) {
       const start = i;
       i += consKey.length;
+      // Gurmukhi doubles a consonant with adhak ("patta" ਪੱਤਾ); the second one is written next.
+      if (rule.adhak && start > 0 && lower.startsWith(consKey.toLowerCase(), i)) {
+        result += rule.adhak;
+        continue;
+      }
       const atEnd = !isLetter(cleanWord[i]);
       const matraKey = atEnd ? null : matchKey(rule.matras, cleanWord, lower, i);
       const nextConsKey = atEnd || matraKey !== null ? null : matchKey(rule.consonants, cleanWord, lower, i);
@@ -1140,15 +1195,26 @@ export function transliterateWordOffline(word: string, language: string): string
       if (rule.tamilN && consKey === 'n' && start > 0 && !(nextConsKey && /^[tdTD]/.test(nextConsKey))) {
         letter = rule.tamilN;
       }
+      if (rule.medialD && consKey === 'd' && afterVowel) letter = rule.medialD;
+      if (rule.yAfterVowel && consKey === 'y' && afterVowel) letter = rule.yAfterVowel;
+
+      const matraEnds = matraKey !== null && !isLetter(cleanWord[i + matraKey.length]);
+      if (rule.finalAnuLetter && consKey === 'n' && matraKey === 'u' && matraEnds && /a$/.test(before)) {
+        letter = rule.finalAnuLetter;
+      }
 
       result += letter;
 
       if (matraKey !== null) {
-        const wordFinalA = matraKey === 'a' && !isLetter(cleanWord[i + 1]);
-        result += wordFinalA && rule.finalAIsLong ? rule.matras['aa'] : rule.matras[matraKey];
+        if (matraEnds && matraKey === 'a' && rule.finalAIsLong) result += rule.matras['aa'];
+        else if (matraEnds && matraKey === 'i' && rule.finalIIsLong) result += rule.matras['ee'];
+        else if (matraEnds && matraKey === 'o' && rule.finalOMatra) result += rule.finalOMatra;
+        else if (matraEnds && matraKey === 'u' && rule.finalUVirama && !lower.slice(0, i).endsWith('nn')) result += rule.halant;
+        else result += rule.matras[matraKey];
         i += matraKey.length;
-      } else if (!atEnd || rule.finalHalant) {
-        // Consonant cluster (क्य, त्र) or a Dravidian word-final consonant (ಬಸ್).
+      } else if ((!atEnd || rule.finalHalant) && !(rule.adhak && !atEnd && nextConsKey !== 'r')) {
+        // Consonant cluster (क्य, त्र) or a Dravidian word-final consonant (ಬಸ್);
+        // Gurmukhi joins only r below (ਪ੍ਰ), other clusters stand side by side.
         result += rule.halant;
       }
       continue;
@@ -1166,7 +1232,8 @@ export function transliterateWordOffline(word: string, language: string): string
     i += 1;
   }
 
-  return result;
+  // NFC, as typed text has it: ਸ਼ and ज़ are a letter plus nukta, so the same word always matches.
+  return result.normalize('NFC');
 }
 
 /**
@@ -1256,6 +1323,29 @@ export async function getPhoneticSuggestions(
   // An offline-only answer is not cached, so the word is looked up again once the network is back.
   if (reachedOnline) suggestionCache.set(cacheKey, finalCandidates);
   return finalCandidates;
+}
+
+/**
+ * A word ended before its suggestions landed is put in with the offline
+ * spelling; once they land, it becomes the first suggestion, as it would have
+ * been had the typist waited. `start` is where the placed word begins in
+ * `text`. Null when nothing should change: the same spelling, or the word was
+ * edited or moved since (a letter typed onto its end, text put before it).
+ */
+export function swapPlacedWord(text: string, start: number, placed: string, best: string): string | null {
+  if (!best || best === placed || !placed) return null;
+  if (text.substring(start, start + placed.length) !== placed) return null;
+  const after = text[start + placed.length];
+  if (after !== undefined && /[\p{L}\p{M}\p{N}]/u.test(after)) return null;
+  const before = text[start - 1];
+  if (before !== undefined && /[\p{L}\p{M}\p{N}]/u.test(before)) return null;
+  return text.slice(0, start) + best + text.slice(start + placed.length);
+}
+
+/** The spelling a typist who waited for the suggestions would get: the first of them. */
+export async function bestPhoneticSpelling(word: string, language: string): Promise<string> {
+  const list = await getPhoneticSuggestions(word, language, 5);
+  return list[0] || '';
 }
 
 /**

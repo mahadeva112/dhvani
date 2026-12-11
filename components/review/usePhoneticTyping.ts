@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { findIndicLanguageConfig, getPhoneticSuggestions, transliterateWordOffline } from '../../services/indicTransliteration';
+import {
+  bestPhoneticSpelling,
+  findIndicLanguageConfig,
+  getPhoneticSuggestions,
+  swapPlacedWord,
+  transliterateWordOffline,
+} from '../../services/indicTransliteration';
 
 const PHONETIC_KEY = 'dhvani_script_phonetic';
 /** Keys that end a Roman word and turn it into the script. */
@@ -117,6 +123,9 @@ export function usePhoneticTyping(language: string) {
   const [popup, setPopup] = useState<PhoneticPopup | null>(null);
   const latestLookup = useRef('');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Keys pressed so far: a caret move put off until after a re-render is skipped when a key
+  // came in between (fast typing), which has already put the caret where it belongs.
+  const keyCount = useRef(0);
   // A word once in the script stays there, as with Google Input Tools: Backspace takes off one
   // letter (first the space after it), never the whole word back to Roman letters.
 
@@ -166,10 +175,33 @@ export function usePhoneticTyping(language: string) {
     const before = value.substring(0, start) + converted + sep;
     setValue(before + value.substring(pos));
     dismiss();
+    const keys = keyCount.current;
     setTimeout(() => {
+      if (keyCount.current !== keys) return;
       ta.focus();
       ta.setSelectionRange(before.length, before.length);
     }, 0);
+  };
+
+  /**
+   * A word ended before its suggestions landed went in with the offline spelling; when they
+   * land it becomes their first choice, if it is still there as it was put in.
+   */
+  const upgradeLater = (ta: PhoneticField, setValue: (text: string) => void, roman: string, placed: string, start: number) => {
+    void bestPhoneticSpelling(roman, language)
+      .then((best) => {
+        const swapped = swapPlacedWord(ta.value, start, placed, best);
+        if (swapped === null) return;
+        const focused = document.activeElement === elementOf(ta);
+        const caret = ta.selectionStart;
+        const shift = caret > start ? best.length - placed.length : 0;
+        setValue(swapped);
+        const keys = keyCount.current;
+        if (focused) setTimeout(() => keyCount.current === keys && ta.setSelectionRange(caret + shift, caret + shift), 0);
+      })
+      .catch(() => {
+        /* offline: the offline spelling stays */
+      });
   };
 
   const pick = (ta: PhoneticField, setValue: (text: string) => void, index: number) => {
@@ -183,6 +215,7 @@ export function usePhoneticTyping(language: string) {
     setValue: (text: string) => void,
     ta: PhoneticField = e.currentTarget as HTMLTextAreaElement
   ): boolean => {
+    keyCount.current += 1;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g') {
       e.preventDefault();
       toggle();
@@ -219,9 +252,11 @@ export function usePhoneticTyping(language: string) {
     if (ENDS_WORD.includes(e.key) && roman) {
       e.preventDefault();
       const sep = e.key === 'Enter' ? '\n' : (nativeMark(e.key, language, ta.value.substring(0, ta.selectionStart))?.put ?? e.key);
-      // Before the suggestions land, the offline spelling stands in.
+      // Before the suggestions land, the offline spelling stands in until they do.
       const converted = current ? current.suggestions[current.selected] : transliterateWordOffline(roman, language) || roman;
+      const start = ta.selectionStart - roman.length;
       replaceWord(ta, setValue, converted, sep);
+      if (!current) upgradeLater(ta, setValue, roman, converted, start);
       return true;
     }
 

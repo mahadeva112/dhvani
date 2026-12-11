@@ -14,6 +14,8 @@ import {
 import {
   getIndicLanguageConfig,
   getPhoneticSuggestions,
+  bestPhoneticSpelling,
+  swapPlacedWord,
   transliterateWordOffline,
   transliterateTextSmart,
   SCRIPT_PALETTES,
@@ -105,6 +107,12 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
 
   // Debounce ref
   const debounceTimeoutRef = useRef<any>(null);
+  // The latest onChange, for a word swapped once its suggestions land after a re-render.
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  // Keys pressed so far: a caret move put off until after a re-render is skipped when a key
+  // came in between (fast typing), which has already put the caret where it belongs.
+  const keyCountRef = useRef(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // Grown to its text: measured on every change of words, size or width (a wrap can add a row).
   useLayoutEffect(() => {
@@ -186,8 +194,9 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
       setSuggestions([]);
       setCurrentWord('');
 
+      const keys = keyCountRef.current;
       setTimeout(() => {
-        if (textareaRef.current) {
+        if (textareaRef.current && keyCountRef.current === keys) {
           const newPos = replacedBefore.length;
           textareaRef.current.focus();
           textareaRef.current.setSelectionRange(newPos, newPos);
@@ -198,6 +207,7 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
 
   // Handle Key Down
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    keyCountRef.current += 1;
     // 1. Keyboard shortcut Ctrl+G or Cmd+G to toggle Indic Phonetic
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g') {
       e.preventDefault();
@@ -302,9 +312,32 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
           const chosen = suggestions[selectedCandidateIdx] || suggestions[0];
           commitSuggestion(chosen, sep);
         } else {
-          // Fallback to offline rule if suggestions haven't landed yet
-          const offlineCandidate = transliterateWordOffline(match[1], language);
-          commitSuggestion(offlineCandidate || match[1], sep);
+          // Fallback to offline rule if suggestions haven't landed yet; their first choice
+          // takes its place when they do, if the word is still there as it was put in.
+          const roman = match[1];
+          const placed = transliterateWordOffline(roman, language) || roman;
+          const start = pos - roman.length;
+          commitSuggestion(placed, sep);
+          void bestPhoneticSpelling(roman, language)
+            .then((best) => {
+              const ta = textareaRef.current;
+              if (!ta) return;
+              const swapped = swapPlacedWord(ta.value, start, placed, best);
+              if (swapped === null) return;
+              const focused = document.activeElement === ta;
+              const caret = ta.selectionStart;
+              const shift = caret > start ? best.length - placed.length : 0;
+              onChangeRef.current(swapped);
+              const keys = keyCountRef.current;
+              if (focused) {
+                setTimeout(() => {
+                  if (keyCountRef.current === keys) textareaRef.current?.setSelectionRange(caret + shift, caret + shift);
+                }, 0);
+              }
+            })
+            .catch(() => {
+              /* offline: the offline spelling stays */
+            });
         }
         return;
       }
