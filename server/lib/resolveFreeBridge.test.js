@@ -10,6 +10,9 @@ import {
   luaString,
   parseResult,
   parseTriggerOutput,
+  readResolveFolders,
+  resolveFolderParts,
+  resolveLibraryRoots,
   resolveScriptsFolder,
   stampedName,
   waitForResult,
@@ -114,4 +117,50 @@ test('waitForResult waits for this job to finish, and gives up when the script n
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true });
   }
+});
+
+test('resolveFolderParts reads a Project Manager folder path, any separator, top first', () => {
+  assert.deepEqual(resolveFolderParts('Dubs / Hindi'), ['Dubs', 'Hindi']);
+  assert.deepEqual(resolveFolderParts('Dubs\\Hindi › Isha'), ['Dubs', 'Hindi', 'Isha']);
+  assert.deepEqual(resolveFolderParts(['DHVANI', 'বাংলা']), ['DHVANI', 'বাংলা']);
+  assert.deepEqual(resolveFolderParts('  /  '), []);
+  assert.deepEqual(resolveFolderParts(undefined), []);
+  assert.deepEqual(resolveFolderParts([5, null]), []);
+  assert.deepEqual(resolveFolderParts('a\nb/c'), ['ab', 'c']);
+  assert.equal(resolveFolderParts('1/2/3/4/5/6/7/8/9/10').length, 8);
+  assert.equal(resolveFolderParts('x'.repeat(200))[0].length, 80);
+});
+
+test('the job carries the folder as A/B, and the script opens or makes it', () => {
+  const job = buildJob({ id: 'abc', timeline: 'C:\\t.fcpxml', project: 'x', folder: resolveFolderParts('Dubs / Hindi').join('/') });
+  assert.match(job, /folder = "Dubs\/Hindi",/);
+  const script = buildScript({ jobPath: 'j', resultPath: 'r' });
+  for (const call of ['GotoRootFolder', 'OpenFolder', 'CreateFolder', 'GotoParentFolder', 'DeleteProject']) assert.match(script, new RegExp(`pm:${call}\\(`));
+  assert.match(script, /"newFolder"/);
+  // Only the empty project the Project Manager made is ever deleted.
+  assert.match(script, /pm:DeleteProject\(job\.madeProject\)/);
+});
+
+test("readResolveFolders lists the Project Manager's folders from the library on disk, never its projects", async () => {
+  const users = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dhvani-pm-'));
+  try {
+    const top = path.join(users, 'guest', 'Projects');
+    for (const dir of ['Hindi/Reel/Dec', 'Hindi/Ex', 'MOM', 'Creative']) await fs.promises.mkdir(path.join(top, ...dir.split('/')), { recursive: true });
+    // A project: a directory with a Project.db, and its own Batch Renders inside.
+    for (const project of ['OCD dub', 'Hindi/Ex/Ep 7']) {
+      await fs.promises.mkdir(path.join(top, ...project.split('/'), 'Batch Renders'), { recursive: true });
+      await fs.promises.writeFile(path.join(top, ...project.split('/'), 'Project.db'), '');
+    }
+    const read = await readResolveFolders([path.join(users, 'missing'), users]);
+    assert.equal(read.library, top);
+    assert.deepEqual(read.folders, ['Creative', 'Hindi', 'Hindi/Ex', 'Hindi/Reel', 'Hindi/Reel/Dec', 'MOM']);
+    assert.equal(await readResolveFolders([path.join(users, 'missing')]), null);
+  } finally {
+    await fs.promises.rm(users, { recursive: true, force: true });
+  }
+});
+
+test("resolveLibraryRoots looks in the user's own library first", () => {
+  const [first] = resolveLibraryRoots('win32', { APPDATA: 'C:\\Users\\a\\AppData\\Roaming' }, 'C:\\Users\\a');
+  assert.match(first, /Roaming[\\/]Blackmagic Design[\\/]DaVinci Resolve[\\/]Support[\\/]Resolve Project Library[\\/]Resolve Projects[\\/]Users$/);
 });

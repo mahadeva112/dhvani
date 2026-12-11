@@ -8,7 +8,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError, badRequest } from '../errors.js';
 import { mediaReport } from '../lib/media.js';
 import { STUDIO_ERRORS, fcpxmlFormat, openInResolveStudio } from '../lib/resolveStudio.js';
-import { openInResolveFree } from '../lib/resolveFreeBridge.js';
+import { openInResolveFree, readResolveFolders, resolveFolderParts } from '../lib/resolveFreeBridge.js';
 import { clipLook } from '../lib/clipPlacement.js';
 import { CONFIG_DIR } from '../env.js';
 import {
@@ -441,6 +441,20 @@ const isRunning = async () => {
   return Boolean(out && out.trim());
 };
 
+/**
+ * GET /api/davinci/resolve-folders : the folders of Resolve's Project Manager,
+ * read from its project library on disk (Resolve may be closed); found false
+ * when there is none here, such as a library on another drive or a network one.
+ */
+davinciRouter.get(
+  '/davinci/resolve-folders',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    const read = await readResolveFolders();
+    res.json(read ? { found: true, folders: read.folders } : { found: false, folders: [] });
+  })
+);
+
 /** GET /api/davinci/resolve : whether Resolve is on this machine, which version, and whether it is open. */
 davinciRouter.get(
   '/davinci/resolve',
@@ -472,7 +486,7 @@ davinciRouter.post(
 );
 
 /**
- * POST /api/davinci/open-in-studio { timeline, srt?, name, fps } : Open in
+ * POST /api/davinci/open-in-studio { timeline, srt?, name, fps, folder? } : Open in
  * DaVinci, one click (beta). Starts Resolve if it is closed, then has it
  * make a new project at the timeline's rate and size, import the exported
  * timeline and subtitles, and open the Edit page. Resolve Studio only.
@@ -503,17 +517,17 @@ davinciRouter.post(
       // Resolve takes a while to start and open its project library.
       wait = 150;
     }
-    const result = await openInResolveStudio({ app, timeline, srt, name, timelineName: name, fps, width, height, wait });
+    const result = await openInResolveStudio({ app, timeline, srt, name, timelineName: name, fps, width, height, folder: resolveFolderParts(req.body?.folder), wait });
     if (!result.ok) {
       if (result.code === 'busy') throw new ApiError('Resolve is already being opened: wait for it to finish.', { status: 409, code: 'resolve_busy' });
       throw new ApiError(STUDIO_ERRORS[result.code] || STUDIO_ERRORS.failed, { status: 424, code: `resolve_${result.code || 'failed'}` });
     }
-    res.json({ project: result.project, subtitles: result.subtitles });
+    res.json({ project: result.project, subtitles: result.subtitles, folder: result.folder || '', newFolder: result.newFolder || '' });
   })
 );
 
 /**
- * POST /davinci/open-in-free { timeline, srt?, name, fps }: Open in DaVinci,
+ * POST /davinci/open-in-free { timeline, srt?, name, fps, folder? }: Open in DaVinci,
  * one click, for the free Resolve. Puts the DHVANI script in Resolve's
  * Workspace › Scripts menu and its job beside DHVANI's settings, then on
  * Windows runs it there: a new project at the timeline's rate and size, the
@@ -546,11 +560,11 @@ davinciRouter.post(
       // Resolve takes a while to start and open its project library.
       wait = 150;
     }
-    const result = await openInResolveFree({ configDir: CONFIG_DIR, timeline, srt, name, timelineName: name, fps, width, height, wait });
+    const result = await openInResolveFree({ configDir: CONFIG_DIR, timeline, srt, name, timelineName: name, fps, width, height, folder: resolveFolderParts(req.body?.folder), wait });
     if (!result.ok) {
       if (result.code === 'busy') throw new ApiError(result.message, { status: 409, code: 'resolve_busy' });
       throw new ApiError(result.message || 'The DHVANI script in Resolve stopped.', { status: 424, code: `resolve_free_${result.code || 'failed'}` });
     }
-    res.json({ project: result.project, subtitles: result.subtitles, saved: result.saved });
+    res.json({ project: result.project, subtitles: result.subtitles, saved: result.saved, folder: result.folder, newFolder: result.newFolder });
   })
 );

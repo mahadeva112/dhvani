@@ -48,6 +48,19 @@ if not resolve:
 
 pm = resolve.GetProjectManager()
 name = args['name']
+
+# The Project Manager folder the project goes in, opened from the top and made where missing.
+folder = [p for p in (args.get('folder') or []) if p]
+new_folders = []
+if folder:
+    if not pm.GotoRootFolder():
+        out(False, code='no_folder', folder='/'.join(folder))
+    for part in folder:
+        if not pm.OpenFolder(part):
+            if not (pm.CreateFolder(part) and pm.OpenFolder(part)):
+                out(False, code='no_folder', folder='/'.join(folder))
+            new_folders.append(part)
+
 project = None
 for i in range(1, 100):
     candidate = name if i == 1 else '%s %d' % (name, i)
@@ -98,7 +111,7 @@ if args.get('srt'):
 
 pm.SaveProject()
 resolve.OpenPage('edit')
-out(True, project=name, subtitles=subtitles)
+out(True, project=name, subtitles=subtitles, folder='/'.join(folder), newFolder='/'.join(new_folders))
 `;
 
 /** Where Resolve keeps its own Python and its scripting files, for the app at `app` (Resolve.exe or the .app). */
@@ -134,6 +147,7 @@ export const STUDIO_ERRORS = {
   no_module: "Resolve's scripting files aren't where they should be. Reinstall DaVinci Resolve Studio and try again.",
   not_reachable:
     "Resolve didn't answer. In Resolve Studio, turn on Preferences › System › General › External scripting using: Local, restart Resolve and try again. The free version can't do this: use File › Import › Timeline.",
+  no_folder: "Resolve would not open or make that folder in its Project Manager. Pick another folder, or choose \"Where Resolve is\".",
   no_project: 'Resolve would not make a new project. Check that a project library is open in the Project Manager and try again.',
   import_failed: 'Resolve made the project but could not import the timeline. Import it by hand with File › Import › Timeline.',
   failed: 'Opening in Resolve stopped unexpectedly. Use File › Import › Timeline instead.',
@@ -186,7 +200,7 @@ let busy = false;
  * Runs the open script; resolves with { ok, project?, subtitles?, code? }.
  * `wait` is how long it waits for Resolve to answer (it may still be starting).
  */
-export const openInResolveStudio = async ({ app, timeline, srt, name, timelineName, fps, width, height, wait = 90 }) => {
+export const openInResolveStudio = async ({ app, timeline, srt, name, timelineName, fps, width, height, folder = [], wait = 90 }) => {
   if (busy) return { ok: false, code: 'busy' };
   busy = true;
   const script = path.join(os.tmpdir(), `dhvani-resolve-open-${process.pid}.py`);
@@ -194,7 +208,7 @@ export const openInResolveStudio = async ({ app, timeline, srt, name, timelineNa
     await fs.promises.writeFile(script, OPEN_SCRIPT, 'utf8');
     const scripting = resolveScripting(app);
     for (const interpreter of interpreters(scripting)) {
-      const input = { timeline, srt: srt || null, name, timelineName, fps, width, height, wait, ...(interpreter.own ? {} : { api: scripting.api, lib: scripting.lib }) };
+      const input = { timeline, srt: srt || null, name, timelineName, fps, width, height, folder, wait, ...(interpreter.own ? {} : { api: scripting.api, lib: scripting.lib }) };
       const run = await runOnce(interpreter, script, input, (wait + 60) * 1000);
       if (!run.started) continue;
       if (run.result) return run.result;

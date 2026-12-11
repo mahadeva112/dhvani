@@ -1,6 +1,6 @@
 import type { ScreenStill } from '../services/screenTextStills';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioWaveform, Captions, Check, Film, Flag, FolderOpen, FolderOutput, Loader2, X } from 'lucide-react';
+import { AudioWaveform, Captions, Check, Film, Flag, FolderOpen, FolderOutput, Loader2, RefreshCw, X } from 'lucide-react';
 import { CenteredPanel } from './CenteredPanel';
 import { DhvaniApiError } from '../services/apiClient';
 import { Select } from './Select';
@@ -27,6 +27,8 @@ import {
   originalFileName,
   pickDavinciInserts,
   resolveStatus,
+  resolveFolderParts,
+  resolveFolders,
   revealDavinciFolder,
   saveDavinciPrefs,
 } from '../services/davinciExport';
@@ -114,10 +116,20 @@ export const DavinciExportWindow: React.FC<{
   /** Where a one-click export is: writing the files, then Resolve making the project. */
   const [phase, setPhase] = useState<'idle' | 'files' | 'resolve'>('idle');
   /** What Resolve made, once a one-click export is done. */
-  const [opened, setOpened] = useState<{ project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; saved?: boolean } | null>(null);
+  const [opened, setOpened] = useState<{ project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; saved?: boolean; folder?: string; newFolder?: string } | null>(null);
   /** After a one-click export, the settings come back instead of its steps. */
   const [showSettings, setShowSettings] = useState(false);
   const [resolve, setResolve] = useState<ResolveStatus | null>(null);
+  /** Resolve's Project Manager folders, read from its library on disk; null while they are read. */
+  const [pmFolders, setPmFolders] = useState<{ found: boolean; folders: string[] } | null>(null);
+  /** The folder being typed for "New folder…" (or with no library to read); null when not typing. */
+  const [typedFolder, setTypedFolder] = useState<string | null>(null);
+  const readFolders = () => {
+    setPmFolders(null);
+    return resolveFolders()
+      .then(setPmFolders)
+      .catch(() => setPmFolders({ found: false, folders: [] }));
+  };
   const abort = useRef<AbortController | null>(null);
   /** True once the look for Resolve came back, found or not; false while it runs. */
   const [resolveChecked, setResolveChecked] = useState(false);
@@ -138,7 +150,9 @@ export const DavinciExportWindow: React.FC<{
     setPhase('idle');
     setOpened(null);
     setShowSettings(false);
+    setTypedFolder(null);
     checkResolve();
+    readFolders();
     let live = true;
     defaultDavinciFolder(fileStem)
       .then((f) => live && setFolder((now) => now || f))
@@ -193,6 +207,8 @@ export const DavinciExportWindow: React.FC<{
   /** Studio, or a Resolve that can't be told apart (macOS): the one-click open is offered, as beta. */
   const studioOffered = Boolean(resolve?.installed && resolve.studio !== false);
   /** "Open DaVinci Resolve" on, with a timeline: Resolve also makes the project and imports it (Studio by outside script, free by the DHVANI script in Workspace › Scripts). Off = files only. */
+  /** The Project Manager folder Resolve puts the new project in; [] = the folder open there. */
+  const resolveFolder = useMemo(() => resolveFolderParts(prefs.resolveFolder), [prefs.resolveFolder]);
   const oneClickMode: 'studio' | 'free' | null = !prefs.timeline || !prefs.openResolve || !prefs.oneClick ? null : freeBridgeOffered ? 'free' : studioOffered ? 'studio' : null;
   const files = [
     ...(videoFileName ? [videoFileName] : []),
@@ -271,10 +287,11 @@ export const DavinciExportWindow: React.FC<{
             srt: result.files.find((f) => /\.srt$/i.test(f)) || null,
             name: `${title} dub`,
             fps: result.fps,
+            folder: resolveFolder,
           });
           setOpened(opened);
           notes.push(
-            `Opened in Resolve as "${opened.project}"`,
+            `Opened in Resolve as "${opened.project}"${opened.folder ? ` in ${opened.folder.split('/').join(' › ')}` : ''}`,
             opened.subtitles === 'timeline' ? 'subtitles on ST1' : opened.subtitles === 'pool' ? 'subtitles in the Media Pool: drag them to the start' : opened.subtitles === 'failed' ? 'subtitles not imported' : ''
           );
         } catch (err) {
@@ -294,10 +311,11 @@ export const DavinciExportWindow: React.FC<{
             srt: result.files.find((f) => /\.srt$/i.test(f)) || null,
             name: `${title} dub`,
             fps: result.fps,
+            folder: resolveFolder,
           });
           setOpened(opened);
           notes.push(
-            `Opened in Resolve as "${opened.project}"`,
+            `Opened in Resolve as "${opened.project}"${opened.folder ? ` in ${opened.folder.split('/').join(' › ')}` : ''}`,
             opened.subtitles === 'timeline' ? 'subtitles on ST1' : opened.subtitles === 'pool' ? 'subtitles in the Media Pool: drag them to the start' : opened.subtitles === 'failed' ? 'subtitles not imported' : '',
             opened.saved ? '' : 'save the project in Resolve'
           );
@@ -631,6 +649,71 @@ export const DavinciExportWindow: React.FC<{
         )}
         <span className="text-[11.5px] text-slate-500 min-w-0">{afterNote}</span>
       </div>
+      {afterMode === 'project' && (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className={sectionLabel}>Folder in Resolve</span>
+          {typedFolder !== null || (pmFolders && !pmFolders.found) ? (
+            <>
+              <input
+                autoFocus={typedFolder !== null}
+                value={typedFolder ?? prefs.resolveFolder.split('/').join(' / ')}
+                onChange={(e) => setTypedFolder(e.target.value)}
+                onBlur={() => {
+                  if (typedFolder === null) return;
+                  set({ resolveFolder: resolveFolderParts(typedFolder).join('/') });
+                  setTypedFolder(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setTypedFolder(null);
+                  }
+                }}
+                placeholder="Hindi / Reel"
+                spellCheck={false}
+                aria-label="Folder in Resolve"
+                title="Use / for a folder inside a folder. Made in Resolve's Project Manager if it isn't there."
+                className="h-7 flex-1 min-w-[12rem] max-w-[24rem] px-2.5 rounded-md bg-slate-950/70 border border-edge text-[12px] text-slate-100 focus:outline-none focus:border-violet-500"
+              />
+              <span className="text-[11.5px] text-slate-500 min-w-0">
+                {pmFolders && !pmFolders.found ? "DHVANI can't read this Resolve's folders: type one. Empty = the folder open in Resolve." : 'Use / for a folder inside a folder. Enter to keep it.'}
+              </span>
+            </>
+          ) : (
+            <>
+              <Select
+                value={prefs.resolveFolder}
+                onChange={(v) => (v === '\u0000new' ? setTypedFolder(prefs.resolveFolder ? `${prefs.resolveFolder.split('/').join(' / ')} / ` : '') : set({ resolveFolder: v }))}
+                options={[
+                  { value: '', label: 'Where Resolve is', description: "The folder open in Resolve's Project Manager" },
+                  ...(prefs.resolveFolder && !pmFolders?.folders.includes(prefs.resolveFolder) ? [{ value: prefs.resolveFolder, label: prefs.resolveFolder.split('/').join(' › '), hint: 'new' }] : []),
+                  ...(pmFolders?.folders ?? []).map((f) => ({ value: f, label: f.split('/').join(' › ') })),
+                  { value: '\u0000new', label: 'New folder…', description: prefs.resolveFolder ? `Inside ${prefs.resolveFolder.split('/').join(' › ')}, or anywhere` : 'Made in Resolve when the export runs' },
+                ]}
+                disabled={!pmFolders}
+                placeholder="Reading Resolve's folders…"
+                ariaLabel="Folder in Resolve"
+                size="sm"
+                className="w-72"
+                menuWidth={340}
+              />
+              <button
+                type="button"
+                onClick={() => readFolders()}
+                title="Read Resolve's folders again"
+                aria-label="Read Resolve's folders again"
+                className="h-7 w-7 grid place-items-center rounded-md border border-edge text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-default"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${pmFolders ? '' : 'animate-spin'}`} />
+              </button>
+              <span className="text-[11.5px] text-slate-500 min-w-0">
+                {!prefs.resolveFolder ? 'Open the folder you want in Resolve first' : pmFolders?.folders.includes(prefs.resolveFolder) ? 'From Resolve\'s Project Manager' : "New: made in Resolve's Project Manager"}
+              </span>
+            </>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-slate-400">
         <label className="flex items-center gap-2 cursor-default" title={prefs.sameFiles ? 'Same names, so Resolve keeps its links.' : 'Each export gets a new folder beside this one.'}>
           <input type="checkbox" checked={prefs.sameFiles} onChange={() => set({ sameFiles: !prefs.sameFiles })} className="accent-violet-500 w-3.5 h-3.5" />
@@ -650,6 +733,15 @@ export const DavinciExportWindow: React.FC<{
   type StepState = 'done' | 'run' | 'wait' | 'off';
   const stepRows: { name: string; detail?: string; state: StepState }[] = [
     { name: 'Files written', detail: done ? `${done.files.length} files${done.kept.length ? `, ${done.kept.length} unchanged` : ''}` : busy || undefined, state: done ? 'done' : 'run' },
+    ...(resolveFolder.length > 0
+      ? [
+          {
+            name: 'Folder in Resolve',
+            detail: `${(opened?.folder ? opened.folder.split('/') : resolveFolder).join(' › ')}${opened?.newFolder ? ` · ${opened.newFolder.split('/').join(' › ')} made new` : ''}`,
+            state: (opened ? 'done' : phase === 'resolve' ? 'run' : 'wait') as StepState,
+          },
+        ]
+      : []),
     {
       name: oneClickMode === 'free' ? 'DHVANI script in Resolve: new project, timeline and media' : 'Resolve Studio: new project, timeline and media',
       detail: opened ? `"${opened.project}"` : phase === 'resolve' ? 'Leave Resolve alone until this finishes' : undefined,

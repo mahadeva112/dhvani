@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Resolve folder mocks</title>
+<script src="https://cdn.tailwindcss.com/3.4.10"></script>
+<script>
+  tailwind.config = {
+    theme: { extend: { colors: {
+      slate: { 50:'#f6f6f7',100:'#ececef',200:'#dcdde1',300:'#c6c8ce',400:'#abadb5',500:'#8b8e98',600:'#5a5d66',700:'#34363c',800:'#232529',900:'#18191c',950:'#111214' },
+      violet: { 200:'#ddd6fe',300:'#c4b5fd',400:'#a78bfa',500:'#8b5cf6',600:'#7c3aed' },
+      edge: '#27292d',
+    } } },
+  };
+</script>
+<style>
+  html, body { overflow-x: clip; }
+  body { background:#111214; font-family: Inter, system-ui, "Noto Sans Bengali", sans-serif; }
+  .mono { font-family: ui-monospace, Consolas, monospace; }
+  .pop { box-shadow: 0 24px 60px -12px rgba(0,0,0,.75); }
+  button, label { cursor:default; }
+</style>
+</head>
+<body class="text-slate-100 min-h-screen p-4 sm:p-6">
+
+<div class="max-w-[56rem] mx-auto mb-2 flex flex-wrap items-center gap-2 text-[12.5px] text-slate-400">
+  <span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 font-medium">Mock</span>
+  <span id="mockSeg" class="inline-flex rounded-lg border border-edge overflow-hidden"></span>
+</div>
+<div class="max-w-[56rem] mx-auto mb-2 flex flex-wrap items-center gap-2 text-[12.5px] text-slate-400">
+  <span class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-medium">অবস্থা</span>
+  <span id="stateSeg" class="inline-flex rounded-lg border border-edge overflow-hidden"></span>
+</div>
+<p id="note" class="max-w-[56rem] mx-auto mb-4 text-[13.5px] text-slate-300 leading-relaxed"></p>
+
+<div class="max-w-[56rem] mx-auto">
+  <div id="win" class="bg-slate-900 border border-edge rounded-2xl pop flex flex-col"></div>
+</div>
+
+<script>
+const I = (d, cls = 'w-4 h-4') => `<svg viewBox="0 0 24 24" class="${cls}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICON = {
+  out: '<path d="M2 9V5a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/><path d="M14 20H4a2 2 0 0 1-2-2v-2"/>',
+  folder: '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  chev: '<path d="m9 18 6-6-6-6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  film: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 7h4M3 17h4M17 7h4M17 17h4M3 12h18"/>',
+};
+
+const MOCKS = {
+  A: 'Mock A — একটা লেখার ঘর। "After export"-এ New project in Resolve বাছা থাকলে তার ঠিক নিচে "Folder in Resolve" ঘর আসে। Dubs / Hindi লিখলে DHVANI Resolve-এর Project Manager-এ সেই ফোল্ডারে ঢুকে project বানায়; না থাকলে বানিয়ে নেয়। ফাঁকা রাখলে আজকের মতো (Resolve-এ যেটা খোলা)। শেষ লেখাটা মনে থাকে। Free ও Studio দুটোতেই চলে, Resolve আগে খোলা না থাকলেও।',
+  B: 'Mock B — Resolve-এর ফোল্ডারগুলো দেখে বাছা। ঘরে ক্লিক করলে Project Manager-এর ফোল্ডার-গাছ খোলে (Resolve থেকে পড়া), পাশে "New folder"। ভুল নাম লেখার ভয় নেই। কিন্তু: ফোল্ডার পড়তে Resolve খোলা থাকতে হয়, আর Free version-এ পড়ার জন্য DHVANI-র script একবার চালাতে হয় — তাই ⟳ চাপলে Resolve-এ ছোট একটা কাজ চলে। Resolve বন্ধ থাকলে Mock A-র মতো লেখার ঘর।',
+  C: 'Mock C — নিয়ম বেছে নেওয়া, লিখতে হয় না। তিনটে বোতাম: "Where Resolve is" (আজকের মতো) | "DHVANI / language" (যেমন DHVANI › Hindi, ভাষা অনুযায়ী নিজে থেকে) | "Custom" (তখন Mock A-র লেখার ঘর)। প্রতিটা dub নিজে থেকেই গোছানো থাকে।',
+};
+const STATES = { before: 'Export-এর আগে', open: 'ফোল্ডার বাছা (B-তে তালিকা খোলা)', after: 'Export হয়ে গেছে' };
+let mock = 'A', state = 'before', ruleC = 'lang';
+
+const seg = (opts, cur, onPick, id) => {
+  document.getElementById(id).innerHTML = Object.entries(opts).map(([k, v]) =>
+    `<button data-k="${k}" class="px-3 py-1 ${k === cur ? 'bg-violet-500 text-white' : 'text-slate-300 hover:bg-slate-800'}">${id === 'mockSeg' ? 'Mock ' + k : v}</button>`).join('');
+  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => { onPick(b.dataset.k); draw(); });
+};
+
+const segment = (items, cur) => `<span class="inline-flex rounded-lg border border-edge overflow-hidden text-[12px]">${items.map(([k, l]) =>
+  `<button data-rule="${k}" class="px-2.5 h-7 ${k === cur ? 'bg-slate-700 text-white' : 'text-slate-400 hover:bg-slate-800'}">${l}</button>`).join('')}</span>`;
+
+const crumbs = parts => parts.map((p, i) => `<span class="${i === parts.length - 1 ? 'text-slate-100' : 'text-slate-400'}">${p}</span>`).join(I(ICON.chev, 'w-3 h-3 text-slate-600 inline mx-0.5'));
+
+function folderRow() {
+  const label = '<span class="text-[11px] uppercase tracking-wide text-slate-500 w-36 shrink-0">Folder in Resolve</span>';
+  if (mock === 'A') return `
+    <div class="flex items-center gap-3">
+      ${label}
+      <div class="flex-1 flex items-center gap-2 h-9 px-2.5 rounded-lg bg-slate-950/60 border ${state === 'open' ? 'border-violet-500' : 'border-edge'}">
+        ${I(ICON.folder, 'w-4 h-4 text-slate-500')}
+        <input value="Dubs / Hindi" class="flex-1 bg-transparent text-[12.5px] text-slate-200 focus:outline-none" />
+        <button class="text-slate-500 hover:text-slate-300" title="Clear: use the folder open in Resolve">${I(ICON.x, 'w-3.5 h-3.5')}</button>
+      </div>
+    </div>
+    <p class="ml-[9.75rem] text-[11.5px] text-slate-500">Made in Resolve's Project Manager if it isn't there. Empty = the folder open in Resolve. Use / for a folder inside a folder.</p>`;
+  if (mock === 'B') {
+    const tree = [
+      [0, 'Master', false], [1, 'Dubs', false], [2, 'Hindi', true], [2, 'Tamil', false], [2, 'Bengali', false], [1, 'Isha Clips', false], [1, 'Old', false],
+    ];
+    return `
+    <div class="flex items-center gap-3 relative">
+      ${label}
+      <button class="flex-1 flex items-center gap-2 h-9 px-2.5 rounded-lg bg-slate-950/60 border ${state === 'open' ? 'border-violet-500' : 'border-edge'} text-left">
+        ${I(ICON.folder, 'w-4 h-4 text-slate-500')}
+        <span class="flex-1 text-[12.5px]">${crumbs(['Master', 'Dubs', 'Hindi'])}</span>
+        ${I(ICON.down, 'w-4 h-4 text-slate-500')}
+      </button>
+      <button class="h-9 w-9 grid place-items-center rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800" title="Read the folders from Resolve again">${I(ICON.refresh)}</button>
+      ${state === 'open' ? `
+      <div class="absolute left-[9.75rem] right-12 top-11 z-10 rounded-xl border border-edge bg-slate-900 pop p-1.5">
+        ${tree.map(([d, n, on]) => `<div class="flex items-center gap-2 h-8 rounded-md px-2 ${on ? 'bg-violet-500/20 text-violet-200' : 'text-slate-300 hover:bg-slate-800'}" style="padding-left:${0.5 + d * 1.1}rem">${I(ICON.folder, 'w-3.5 h-3.5 ' + (on ? 'text-violet-300' : 'text-slate-500'))}<span class="text-[12.5px] flex-1">${n}</span>${on ? I(ICON.check, 'w-3.5 h-3.5') : ''}</div>`).join('')}
+        <div class="border-t border-edge mt-1.5 pt-1.5 flex items-center gap-2 h-8 px-2 text-[12.5px] text-violet-300 hover:bg-slate-800 rounded-md">${I(ICON.plus, 'w-3.5 h-3.5')} New folder in Hindi…</div>
+        <p class="px-2 pt-1 text-[11px] text-slate-500">Read from Resolve · 12:41</p>
+      </div>` : ''}
+    </div>
+    <p class="ml-[9.75rem] text-[11.5px] text-slate-500">Folders read from Resolve's Project Manager. Resolve closed: type the folder instead.</p>`;
+  }
+  const path = ruleC === 'here' ? null : ruleC === 'lang' ? ['DHVANI', 'Hindi'] : ['Dubs', 'Hindi', 'Isha'];
+  return `
+    <div class="flex items-center gap-3 flex-wrap">
+      ${label}
+      ${segment([['here', 'Where Resolve is'], ['lang', 'DHVANI / language'], ['custom', 'Custom']], ruleC)}
+      ${ruleC === 'custom'
+        ? `<div class="flex-1 min-w-[12rem] flex items-center gap-2 h-8 px-2.5 rounded-lg bg-slate-950/60 border border-violet-500">${I(ICON.folder, 'w-4 h-4 text-slate-500')}<input value="Dubs / Hindi / Isha" class="flex-1 bg-transparent text-[12.5px] text-slate-200 focus:outline-none" /></div>`
+        : `<span class="text-[12px] text-slate-400">${path ? crumbs(path) : 'the folder open in Resolve now'}</span>`}
+    </div>
+    <p class="ml-[9.75rem] text-[11.5px] text-slate-500">${ruleC === 'lang' ? 'Each dub language gets its own folder: DHVANI › Tamil, DHVANI › Bengali…' : ruleC === 'here' ? 'As today: open the folder in Resolve first.' : 'Made in Resolve if it isn\'t there.'}</p>`;
+}
+
+function after() {
+  const path = mock === 'C' && ruleC === 'here' ? ['(open folder)'] : mock === 'C' && ruleC === 'lang' ? ['DHVANI', 'Hindi'] : mock === 'B' ? ['Master', 'Dubs', 'Hindi'] : ['Dubs', 'Hindi'];
+  const rows = [['Files written', '23 files, 1 unchanged'], ['Folder in Resolve', crumbs(path) + (mock !== 'B' ? ' <span class="text-[11px] text-slate-500">· Hindi made new</span>' : '')], ['New project, timeline and media', '"Tamannaah Asks Sadhguru dub"'], ['Subtitles on ST1', ''], ['Edit page open, project saved', '']];
+  return `
+    <div class="rounded-xl border border-edge bg-slate-950/40 p-3 flex flex-col gap-1">
+      ${rows.map(([n, d]) => `<div class="flex items-start gap-2.5 py-1">${I(ICON.check, 'w-4 h-4 text-emerald-400 mt-0.5 shrink-0')}<span><span class="block text-[12.5px] text-slate-200">${n}</span>${d ? `<span class="block text-[11.5px] text-slate-400">${d}</span>` : ''}</span></div>`).join('')}
+    </div>`;
+}
+
+function draw() {
+  seg(Object.fromEntries(Object.keys(MOCKS).map(k => [k, k])), mock, k => mock = k, 'mockSeg');
+  seg(STATES, state, k => state = k, 'stateSeg');
+  document.getElementById('note').textContent = MOCKS[mock];
+  const body = state === 'after' ? after() : `
+    <div class="flex flex-col gap-2 opacity-60">
+      <div class="flex items-center gap-3 text-[12px] text-slate-400"><span class="text-[11px] uppercase tracking-wide text-slate-500 w-36 shrink-0">Timeline</span>25 fps · 01:00:00:00 · A1–A2 per speaker · V1 video · ST1 subtitles</div>
+      <div class="h-16 rounded-lg border border-edge bg-slate-950/40 grid place-items-center text-[11.5px] text-slate-600">(timeline preview, as today)</div>
+    </div>
+    <div class="flex flex-col gap-2 border-t border-edge pt-3">
+      <div class="flex items-center gap-3 flex-wrap">
+        <span class="text-[11px] uppercase tracking-wide text-slate-500 w-36 shrink-0">After export</span>
+        ${segment([['f', 'Files only'], ['o', 'Open Resolve'], ['p', 'New project in Resolve']], 'p')}
+        <span class="text-[11.5px] text-slate-500">Free Resolve: DHVANI runs its script from Workspace › Scripts. Beta.</span>
+      </div>
+      ${folderRow()}
+      <label class="flex items-center gap-2 text-[12px] text-slate-400 ml-[9.75rem]"><input type="checkbox" checked class="accent-violet-500 w-3.5 h-3.5" /> Export again writes over the same files</label>
+    </div>`;
+  document.getElementById('win').innerHTML = `
+    <header class="flex items-center gap-2.5 px-5 py-3 border-b border-edge">
+      ${I(ICON.out, 'w-5 h-5 text-violet-300')}
+      <span class="text-[14px] font-semibold">Export for DaVinci Resolve</span>
+      <span class="text-[12px] text-slate-500">Tamannaah Asks Sadhguru · Hindi</span>
+      <button class="ml-auto text-slate-500 hover:text-slate-300">${I(ICON.x)}</button>
+    </header>
+    <div class="px-5 py-4 flex flex-col gap-4">${body}</div>
+    <footer class="flex items-center gap-3 px-5 py-3 border-t border-edge">
+      ${I(ICON.folder, 'w-4 h-4 text-slate-500 shrink-0')}
+      <span class="flex-1 min-w-0 h-9 px-2.5 grid items-center rounded-lg bg-slate-950/60 border border-edge mono text-[11.5px] text-slate-300 truncate">D:\\Dubs\\For DaVinci\\Tamannaah Asks Sadhguru</span>
+      <button class="h-9 px-3 rounded-lg border border-slate-700 text-[12px] text-slate-200 hover:bg-slate-800">Change</button>
+      <span class="text-[11.5px] text-slate-500">24 files</span>
+      <button class="h-9 px-4 rounded-lg border border-slate-700 text-[13px] text-slate-200 hover:bg-slate-800">${state === 'after' ? 'Close' : 'Cancel'}</button>
+      <button class="h-9 px-5 rounded-lg bg-violet-500 hover:bg-violet-400 text-white text-[13px] font-semibold">Export and open in Resolve</button>
+    </footer>`;
+  document.querySelectorAll('#win [data-rule]').forEach(b => { if (['here', 'lang', 'custom'].includes(b.dataset.rule)) b.onclick = () => { ruleC = b.dataset.rule; draw(); }; });
+}
+draw();
+</script>
+</body>
+</html>

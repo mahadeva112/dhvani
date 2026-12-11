@@ -21,7 +21,7 @@ import { spawn } from 'node:child_process';
  */
 
 export const SCRIPT_NAME = 'DHVANI';
-export const SCRIPT_VERSION = 2;
+export const SCRIPT_VERSION = 3;
 
 /**
  * A Lua string literal for any text: printable ASCII as is, every other byte as
@@ -34,6 +34,74 @@ export const luaString = (value) => {
     out += byte >= 0x20 && byte < 0x7f && byte !== 0x22 && byte !== 0x5c ? String.fromCharCode(byte) : `\\${String(byte).padStart(3, '0')}`;
   }
   return `${out}"`;
+};
+
+/**
+ * A folder in Resolve's Project Manager as names, top first, from an array or
+ * a path like "Dubs / Hindi" (/, \\, › or > between names). At most 8 deep, 80
+ * characters a name; no control characters. [] = the folder open in Resolve.
+ */
+export const resolveFolderParts = (raw) =>
+  (Array.isArray(raw) ? raw : [raw])
+    .flatMap((part) => (typeof part === 'string' ? part.split(/[\\/›>]/) : []))
+    .map((part) => part.replace(/[\u0000-\u001f]/g, '').trim())
+    .filter(Boolean)
+    .slice(0, 8)
+    .map((part) => part.slice(0, 80));
+
+/**
+ * Where Resolve keeps its local project library's folders on disk: the
+ * Projects folder of the library's user (guest first). Resolve 19 and later
+ * keep it per user; older ones in a shared "Resolve Disk Database".
+ */
+export const resolveLibraryRoots = (platform = process.platform, env = process.env, home = os.homedir()) => {
+  const libs =
+    platform === 'win32'
+      ? [
+          path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Blackmagic Design', 'DaVinci Resolve', 'Support', 'Resolve Project Library'),
+          path.join(env.PROGRAMDATA || env.ProgramData || 'C:\\ProgramData', 'Blackmagic Design', 'DaVinci Resolve', 'Support', 'Resolve Disk Database'),
+        ]
+      : platform === 'darwin'
+        ? [
+            path.join(home, 'Library', 'Application Support', 'Blackmagic Design', 'DaVinci Resolve', 'Resolve Project Library'),
+            path.join('/Library', 'Application Support', 'Blackmagic Design', 'DaVinci Resolve', 'Resolve Disk Database'),
+          ]
+        : [path.join(home, '.local', 'share', 'DaVinciResolve', 'Resolve Project Library'), path.join('/opt', 'resolve', 'Resolve Disk Database')];
+  return libs.map((lib) => path.join(lib, 'Resolve Projects', 'Users'));
+};
+
+/**
+ * The Project Manager's folders, read from the library on disk: a folder
+ * there is a directory without a Project.db (a directory with one is a
+ * project). Paths as "Hindi/Reel", top first, sorted; null when no library
+ * is found. At most 8 deep and 2000 folders.
+ */
+export const readResolveFolders = async (roots = resolveLibraryRoots()) => {
+  for (const users of roots) {
+    const names = await fs.promises.readdir(users).catch(() => null);
+    if (!names) continue;
+    const ordered = [...names.filter((n) => n.toLowerCase() === 'guest'), ...names.filter((n) => n.toLowerCase() !== 'guest')];
+    for (const user of ordered) {
+      const top = path.join(users, user, 'Projects');
+      if (!fs.existsSync(top)) continue;
+      const folders = [];
+      const walk = async (dir, parts) => {
+        if (parts.length >= 8 || folders.length >= 2000) return;
+        const entries = await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => []);
+        for (const entry of entries) {
+          if (!entry.isDirectory() || folders.length >= 2000) continue;
+          const full = path.join(dir, entry.name);
+          if (fs.existsSync(path.join(full, 'Project.db'))) continue;
+          const here = [...parts, entry.name];
+          folders.push(here.join('/'));
+          await walk(full, here);
+        }
+      };
+      await walk(top, []);
+      return { library: top, folders: folders.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })) };
+    }
+  }
+  return null;
 };
 
 /** The job the script reads: a Lua table literal with strings and numbers only. */
@@ -145,14 +213,52 @@ local ok, err = pcall(function()
   local current = try(function() return pm:GetCurrentProject() end)
   local project
   -- DHVANI makes the project itself when Resolve showed the Project Manager; it is empty then.
-  if current and job.madeProject and current:GetName() == job.madeProject and (try(function() return current:GetTimelineCount() end) or 0) == 0 then
+  local made = current and job.madeProject and current:GetName() == job.madeProject and (try(function() return current:GetTimelineCount() end) or 0) == 0
+
+  -- The Project Manager folder the project goes in (job.folder, "A/B"): opened from the top, each
+  -- folder made if it isn't there. With none, the project goes in the folder open in Resolve.
+  local folder = job.folder or ""
+  local newFolders = {}
+  local madeIn = nil
+  local function open_path(path, make)
+    if not try(function() return pm:GotoRootFolder() end) then return false end
+    for part in string.gmatch(path, "[^/]+") do
+      if not try(function() return pm:OpenFolder(part) end) then
+        if not make then return false end
+        if not try(function() return pm:CreateFolder(part) end) or not try(function() return pm:OpenFolder(part) end) then return false end
+        newFolders[#newFolders + 1] = part
+      end
+    end
+    return true
+  end
+  if folder ~= "" and made then
+    -- Where the Project Manager made it: walked up to the top, so it can be found again.
+    local up = {}
+    for _ = 1, 50 do
+      local here = try(function() return pm:GetCurrentFolder() end)
+      if not try(function() return pm:GotoParentFolder() end) then break end
+      table.insert(up, 1, tostring(here or ""))
+    end
+    madeIn = table.concat(up, "/")
+    if madeIn == folder then made = false; project = current end
+  end
+  if folder ~= "" and not project and not open_path(folder, true) then
+    return fail("no_folder", "Resolve would not open or make the folder " .. folder .. " in the Project Manager.")
+  end
+
+  if made and folder == "" then
     project = current
-  else
+  elseif not project then
     if current then try(function() return pm:SaveProject() end) end
     for i = 1, 99 do
       local name = i == 1 and job.project or (job.project .. " " .. i)
       project = try(function() return pm:CreateProject(name) end)
       if project then break end
+    end
+    -- The empty project the Project Manager made elsewhere is taken away again; only that one, only empty.
+    if project and made and madeIn and open_path(madeIn, false) then
+      try(function() return pm:DeleteProject(job.madeProject) end)
+      open_path(folder, false)
     end
   end
   if not project then return fail("no_project", "Resolve would not make a new project. Open a project library in the Project Manager and try again.") end
@@ -205,6 +311,7 @@ local ok, err = pcall(function()
     { "fps", try(function() return timeline:GetSetting("timelineFrameRate") end) },
     { "video", try(function() return timeline:GetTrackCount("video") end) }, { "audio", try(function() return timeline:GetTrackCount("audio") end) },
     { "subtitles", subtitles }, { "subtitleOffset", subtitleOffset }, { "saved", saved and "yes" or "no" },
+    { "folder", folder }, { "newFolder", table.concat(newFolders, "/") },
   })
   print("DHVANI: imported into the project " .. name .. ".")
 end)
@@ -509,7 +616,7 @@ let busy = false;
  * Writes the job, installs the script and (on Windows) runs it in Resolve.
  * Resolves with { ok, project?, subtitles?, ... } or { ok: false, code, message }.
  */
-export const openInResolveFree = async ({ configDir, timeline, srt, name, timelineName, fps, width, height, wait = 30 }) => {
+export const openInResolveFree = async ({ configDir, timeline, srt, name, timelineName, fps, width, height, folder = [], wait = 30 }) => {
   if (busy) return { ok: false, code: 'busy', message: 'DHVANI is already bringing an export into Resolve.' };
   busy = true;
   try {
@@ -519,15 +626,16 @@ export const openInResolveFree = async ({ configDir, timeline, srt, name, timeli
     const resultPath = path.join(dir, 'result.txt');
     const id = randomUUID();
     const projectName = stampedName(name);
+    const folderPath = resolveFolderParts(folder).join('/') || null;
     await fs.promises.rm(resultPath, { force: true });
     await installScript({ jobPath, resultPath });
 
     if (process.platform !== 'win32') {
-      await fs.promises.writeFile(jobPath, buildJob({ id, timeline, srt, project: name, timelineName, fps, width, height }), 'utf8');
+      await fs.promises.writeFile(jobPath, buildJob({ id, timeline, srt, project: name, timelineName, fps, width, height, folder: folderPath }), 'utf8');
       return { ok: false, code: 'windows_only', message: FREE_MESSAGES.windows_only };
     }
     // The job names the project DHVANI may make in the Project Manager, so the script uses that one.
-    await fs.promises.writeFile(jobPath, buildJob({ id, timeline, srt, project: name, madeProject: projectName, timelineName, fps, width, height }), 'utf8');
+    await fs.promises.writeFile(jobPath, buildJob({ id, timeline, srt, project: name, madeProject: projectName, timelineName, fps, width, height, folder: folderPath }), 'utf8');
     const pressed = await runPowerShell(TRIGGER_SCRIPT, { projectName, scriptName: SCRIPT_NAME, wait, resultPath, jobId: id }, (wait + 120) * 1000);
     if (!pressed.ok) return { ok: false, code: 'click_needed', message: `${FREE_MESSAGES.click_needed} (${pressed.message || pressed.code})` };
 
@@ -541,6 +649,8 @@ export const openInResolveFree = async ({ configDir, timeline, srt, name, timeli
       timeline: result.timeline,
       subtitles: result.subtitles || 'none',
       saved: result.saved === 'yes',
+      folder: result.folder || '',
+      newFolder: result.newFolder || '',
     };
   } finally {
     busy = false;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipName, davinciInserts, davinciTracks, isTimecode, lineNote, pickDavinciInserts } from './davinciExport.ts';
+import { clipName, davinciInserts, davinciTracks, isTimecode, lineNote, pickDavinciInserts, resolveFolderParts } from './davinciExport.ts';
 
 const unit = (over: Record<string, unknown>) =>
   ({
@@ -168,4 +168,10 @@ test("the original's clips put on the dub are clips of their own, on the origina
   assert.deepEqual(per.tracks.map((t) => [t.name, t.lines.map((l) => [l.start, l.end])]), [['Asha', [[1, 2]]], ['Ravi', [[4, 5]]], ['Original audio', [[7, 9]]]]);
   const one = davinciTracks({ report, dub: wav, stems, fileStem: 'Talk', perSpeaker: false, edits });
   assert.deepEqual(one.tracks[0].lines.map((l) => l.name), ['1 नमस्ते', '2 नमस्ते', 'Original audio']);
+});
+
+test('resolveFolderParts reads a Project Manager folder path, any separator', () => {
+  assert.deepEqual(resolveFolderParts(' Hindi / Reel › Dec '), ['Hindi', 'Reel', 'Dec']);
+  assert.deepEqual(resolveFolderParts('a\\b'), ['a', 'b']);
+  assert.deepEqual(resolveFolderParts(' / '), []);
 });

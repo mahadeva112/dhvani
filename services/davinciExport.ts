@@ -151,10 +151,24 @@ export interface DavinciPrefs {
   copyPath: boolean;
   /** Export again writes over the same files; off, each export gets a new folder. */
   sameFiles: boolean;
+  /** The Project Manager folder a new project goes in, like "Hindi/Reel"; empty = the folder open in Resolve. */
+  resolveFolder: string;
 }
 
+/** A folder path in Resolve's Project Manager as folder names, top first: "Dubs / Hindi", "Dubs\\Hindi" and "Dubs › Hindi" all give ["Dubs", "Hindi"]. */
+export const resolveFolderParts = (text: string) =>
+  String(text || '')
+    .split(/[\\/›>]/)
+    .map((part) => part.replace(/[\u0000-\u001f]/g, '').trim())
+    .filter(Boolean)
+    .slice(0, 8)
+    .map((part) => part.slice(0, 80));
+
+/** Resolve's Project Manager folders, read from its library on disk ("Hindi/Reel", top first); found false when there is none here. */
+export const resolveFolders = () => apiGet<{ found: boolean; folders: string[] }>('/davinci/resolve-folders');
+
 const PREFS_KEY = 'dhvani_davinci_export';
-export const DEFAULT_DAVINCI_PREFS: DavinciPrefs = { fps: '25', timecode: '01:00:00:00', perSpeaker: true, timeline: true, fullDub: true, subtitles: true, markers: true, video: true, fpsAuto: true, guide: true, inserts: true, screenText: true, addedTracks: true, openResolve: true, oneClick: true, copyPath: true, sameFiles: true };
+export const DEFAULT_DAVINCI_PREFS: DavinciPrefs = { fps: '25', timecode: '01:00:00:00', perSpeaker: true, timeline: true, fullDub: true, subtitles: true, markers: true, video: true, fpsAuto: true, guide: true, inserts: true, screenText: true, addedTracks: true, openResolve: true, oneClick: true, copyPath: true, sameFiles: true, resolveFolder: '' };
 
 export const loadDavinciPrefs = (): DavinciPrefs => {
   try {
@@ -162,6 +176,7 @@ export const loadDavinciPrefs = (): DavinciPrefs => {
     if (!saved || typeof saved !== 'object') return DEFAULT_DAVINCI_PREFS;
     const prefs = { ...DEFAULT_DAVINCI_PREFS, ...saved };
     if (!DAVINCI_FPS.includes(prefs.fps)) prefs.fps = DEFAULT_DAVINCI_PREFS.fps;
+    prefs.resolveFolder = typeof prefs.resolveFolder === 'string' ? resolveFolderParts(prefs.resolveFolder).join('/') : '';
     return prefs;
   } catch {
     return DEFAULT_DAVINCI_PREFS;
@@ -199,12 +214,12 @@ export const openResolve = () => apiJson<{ opened: boolean; running: boolean }>(
  * project, imports the exported timeline and subtitles, and opens the Edit
  * page. `subtitles` says where the subtitles ended up.
  */
-export const openInResolveStudio = (body: { timeline: string; srt?: string | null; name: string; fps: DavinciFps }) =>
-  apiJson<{ project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none' }>('/davinci/open-in-studio', { body });
+export const openInResolveStudio = (body: { timeline: string; srt?: string | null; name: string; fps: DavinciFps; folder?: string[] }) =>
+  apiJson<{ project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; folder?: string; newFolder?: string }>('/davinci/open-in-studio', { body });
 
 /** Free Resolve: the DHVANI script in Workspace › Scripts makes a new project and imports the timeline and subtitles. */
-export const openInResolveFree = (body: { timeline: string; srt?: string | null; name: string; fps: DavinciFps }) =>
-  apiJson<{ project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; saved: boolean }>('/davinci/open-in-free', { body });
+export const openInResolveFree = (body: { timeline: string; srt?: string | null; name: string; fps: DavinciFps; folder?: string[] }) =>
+  apiJson<{ project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; saved: boolean; folder?: string; newFolder?: string }>('/davinci/open-in-free', { body });
 
 const VIDEO_EXT = /\.(mp4|mov|mkv|m4v|mxf|avi|webm|mts|m2ts|mpe?g|ts|wmv|3gp|flv)$/i;
 
