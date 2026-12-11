@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { TURBO_BAR_HEIGHT, useTurboTop } from './turbo/TurboMode';
 import { TurboScriptPanel, type TurboPane, type TurboScriptLine } from './turbo/TurboScriptPanel';
 import { TURBO_HEADER_END_ID, TURBO_HEADER_MID_ID } from './turbo/TurboMode';
-import { ArrowDownToLine, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, ScrollText, SlidersVertical, Mic, Play, Pause, SkipBack, SkipForward, Upload } from 'lucide-react';
+import { ArrowDownToLine, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, ScrollText, SlidersVertical, Mic, Play, Pause, SkipBack, SkipForward, Upload } from 'lucide-react';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_KINDS, findTitles, type MakeText, type TitleKind } from './TitlesPanel';
 import { MotionInspector, MotionLibrary, MOTION_KINDS, findMotions, type MotionTarget } from './MotionPanel';
@@ -39,6 +39,8 @@ import { SubtitleEditor, loadMaxCps } from './SubtitleEditor';
 import type { EditedSubtitle, TimelineNote } from '../types';
 import { mergeSubtitles, splitSubtitleAt, type WordTime } from '../services/subtitleEdits';
 import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState } from './CaptionLook';
+import { ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
+import type { ScreenTextState, ScriptPair } from '../services/screenText';
 import { StylePanel, findCaptionLooks } from './StylePanel';
 import { InspectorCard, InspectorRange, InspectorTabs } from './InspectorCard';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
@@ -283,7 +285,7 @@ const useCaptionAt = (captions: EditedSubtitle[], clock: ReviewClock) => {
 /** A caption being dragged on its lane. */
 type CaptionDrag = { index: number; zone: CaptionZone; t0: number; x0: number; moved: boolean; snapWithin: number };
 
-type PanelId = 'fav' | 'media' | 'captions' | 'style' | 'text' | 'motion' | 'titles' | 'filters' | 'transitions' | 'audio';
+type PanelId = 'fav' | 'media' | 'captions' | 'style' | 'text' | 'motion' | 'titles' | 'filters' | 'transitions' | 'audio' | 'screen';
 /** The tracks each page opens the timeline on: its own kind open, the rest in a row each. */
 const VIEW_FOR_PANEL: Record<PanelId, TrackView> = {
   fav: 'all',
@@ -294,6 +296,7 @@ const VIEW_FOR_PANEL: Record<PanelId, TrackView> = {
   motion: 'captions',
   text: 'text',
   titles: 'text',
+  screen: 'text',
   transitions: 'video',
   filters: 'video',
 };
@@ -317,7 +320,7 @@ const LIBRARY_TREE: { heading: string | null; items: PanelId[] }[] = [
   { heading: null, items: ['fav'] },
   { heading: 'Media', items: ['media'] },
   { heading: 'Captions', items: ['captions', 'style'] },
-  { heading: 'Text', items: ['titles', 'text', 'motion'] },
+  { heading: 'Text', items: ['titles', 'text', 'motion', 'screen'] },
   { heading: 'Video', items: ['transitions', 'filters'] },
   { heading: 'Audio', items: ['audio'] },
 ];
@@ -335,6 +338,8 @@ const MARK_PAGES: [MarkKind, PanelId][] = [
   ['transition', 'transitions'],
   ['look', 'filters'],
 ];
+/** No script lines given (a project without a translation). */
+const NO_PAIRS: ScriptPair[] = [];
 /** The icon rail of kinds down the Library's left side; folded, the Library is only this. */
 const TREE_WIDTH = 68;
 /** The rail's width at the app's Spacing: it follows the gaps, but never below the room its longest name needs. */
@@ -349,6 +354,7 @@ const RAIL_NAMES: Partial<Record<PanelId, string>> = {
   titles: 'Titles',
   text: 'Texts',
   motion: 'Effects',
+  screen: 'Screen',
   transitions: 'Transitions',
   filters: 'Looks',
 };
@@ -517,6 +523,11 @@ export const VideoEditWindow: React.FC<{
   /** The export buttons, given what an export needs from here. */
   renderExport?: (info: { trim: VideoTrim | null; length: number; insertLimit: number; videoSize: { width: number; height: number } | null; captions: EditedSubtitle[] }) => React.ReactNode;
   onClose: () => void;
+  /** The Screen page's saved state (words found in the video, what replaces each). */
+  screenText?: unknown;
+  onScreenTextChange?: (state: ScreenTextState | null) => void;
+  /** The script, line by line (what was said and its translation): where the Screen page's replacements come from. */
+  scriptPairs?: ScriptPair[];
   /** Turbo: its page bar runs along the bottom of the screen, so the window stops above it. */
   turbo?: boolean;
   /** Turbo: the left panel asked for by its pages (Media Pool, Effects or Script); `at` makes the same ask again show it again. */
@@ -532,6 +543,9 @@ export const VideoEditWindow: React.FC<{
   /** Turbo: the Script panel's editing (the words typed in place), as before the dub. */
   scriptProps?: Partial<React.ComponentProps<typeof TurboScriptPanel>>;
 }> = ({
+  screenText,
+  onScreenTextChange,
+  scriptPairs = NO_PAIRS,
   turbo = false,
   turboPane = null,
   onTurboPaneChange,
@@ -721,7 +735,8 @@ export const VideoEditWindow: React.FC<{
   /** Texts on T2 cut round the person (the Person lane's eye), and the person tinted where the cut falls (the Program's Person chip). */
   const [personOn, setPersonOn] = useState(true);
   const [showCut, setShowCut] = useState(false);
-  const anyBehind = textsNow.some((t) => t.behind);
+  const anyBehind = textsNow.some((t) => t.behind && !t.screen);
+  const anyScreen = textsNow.some((t) => t.screen);
   /** Captions over the preview (CC), and the safe area guides; the guides' choice is kept. */
   const [showCaptions, setShowCaptions] = useState(true);
   const [safe, setSafeState] = useState(() => localStorage.getItem('dhvani.videoEdit.safeArea') === '1');
@@ -933,6 +948,18 @@ export const VideoEditWindow: React.FC<{
   /** The video's own length once read, else the dub's: what the trim is kept inside. */
   const length = duration || total;
   const insertLimit = Math.min(length, total || length);
+  const screen = useScreenText({
+    videoUrl: video.url,
+    duration: length,
+    aspect: videoSize ? videoSize.width / videoSize.height : 16 / 9,
+    pairs: scriptPairs,
+    language: targetLanguage,
+    saved: screenText,
+    onSave: (state) => onScreenTextChange?.(state),
+    texts,
+    onTextsChange,
+    onSeek,
+  });
   /** Blade (B): a click on any clip, line or caption cuts it there; Select (A) is the usual pointer. One for every track. */
   const [blade, setBlade] = useState(false);
   /** What a cut, join or blade click could not do, said under the toolbar for a moment. */
@@ -1494,11 +1521,17 @@ export const VideoEditWindow: React.FC<{
         </div>
       );
     };
-    /** T1 (in front of everything) or T2 (behind the person): drag a text down or up past its lane to move it to the other. */
-    const textLane = (behindLane: boolean) => ({ pct, windowSeconds, onScreen, timeAt }: LaneClock) => (
+    /**
+     * T1 (in front of everything) or T2 (behind the person): drag a text down or up past its lane to move it to the other.
+     * SC: the Screen page's replacements of words on the video, moved only in time.
+     */
+    const textLane = (which: 'front' | 'behind' | 'screen') => ({ pct, windowSeconds, onScreen, timeAt }: LaneClock) => {
+      const behindLane = which === 'behind';
+      const screenLane = which === 'screen';
+      return (
       <div className="absolute inset-0">
         {textsNow.map((item) => {
-          if (item.behind !== behindLane || !onScreen(item.start, item.end)) return null;
+          if ((screenLane ? !item.screen : Boolean(item.screen) || item.behind !== behindLane) || !onScreen(item.start, item.end)) return null;
           const lift = textLift?.id === item.id ? textLift : null;
           return (
             <div
@@ -1506,7 +1539,7 @@ export const VideoEditWindow: React.FC<{
               role="button"
               tabIndex={-1}
               title={`${formatCaptionTime(item.start)} – ${formatCaptionTime(item.end)}\n${item.text}\n\nDrag to move it · drag an edge to change when it shows · click to edit it\n${
-                behindLane ? 'Drag it up to T1 to bring it in front of the person' : 'Drag it down to T2 to put it behind the person'
+                screenLane ? 'Replaces words on the video (Screen page)' : behindLane ? 'Drag it up to T1 to bring it in front of the person' : 'Drag it down to T2 to put it behind the person'
               }`}
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
@@ -1527,8 +1560,8 @@ export const VideoEditWindow: React.FC<{
                 const dy = e.clientY - d.y0;
                 if (!d.moved && Math.abs(e.clientX - d.x0) < DRAG_PX && Math.abs(dy) < DRAG_PX) return;
                 d.moved = true;
-                // Past most of a lane's height down from T1 (or up from T2), it lands on the other lane when let go.
-                if (d.zone === 'move') {
+                // Past most of a lane's height down from T1 (or up from T2), it lands on the other lane when let go. Screen text stays on its own lane.
+                if (d.zone === 'move' && !screenLane) {
                   const flip = d.behind ? dy < -TEXT_LANE_HEIGHT * 0.8 : dy > TEXT_LANE_HEIGHT * 0.8;
                   setTextLift(Math.abs(dy) >= DRAG_PX ? { id: d.id, dy, behind: flip ? !d.behind : d.behind } : null);
                 }
@@ -1567,8 +1600,12 @@ export const VideoEditWindow: React.FC<{
                 lift && lift.behind !== item.behind
                   ? 'bg-violet-500/45 border-violet-200 text-white z-20 shadow-lg shadow-black/50'
                   : item.id === selectedTextId || groupIds.texts.has(item.id)
-                    ? 'bg-fuchsia-400/35 border-fuchsia-200 text-white'
-                    : 'bg-fuchsia-500/15 border-fuchsia-400/40 text-fuchsia-100 hover:bg-fuchsia-500/25'
+                    ? screenLane
+                      ? 'bg-teal-400/35 border-teal-200 text-white'
+                      : 'bg-fuchsia-400/35 border-fuchsia-200 text-white'
+                    : screenLane
+                      ? 'bg-teal-500/15 border-teal-400/40 text-teal-100 hover:bg-teal-500/25'
+                      : 'bg-fuchsia-500/15 border-fuchsia-400/40 text-fuchsia-100 hover:bg-fuchsia-500/25'
               }`}
               style={{ left: `${pct(item.start)}%`, width: `${((item.end - item.start) / windowSeconds) * 100}%`, transform: lift ? `translateY(${lift.dy}px)` : undefined }}
             >
@@ -1581,7 +1618,8 @@ export const VideoEditWindow: React.FC<{
           );
         })}
       </div>
-    );
+      );
+    };
     return [
       {
         key: 'video',
@@ -1665,14 +1703,39 @@ export const VideoEditWindow: React.FC<{
             },
           ]
         : []),
+      // SC: the Screen page's replacements of words on the video, only while there are some.
+      ...(anyScreen
+        ? [
+            {
+              key: 'screenText',
+              label: 'SC',
+              kind: 'text' as const,
+              height: TEXT_LANE_HEIGHT,
+              group: TEXT_GROUP,
+              bars: textsNow.filter((t) => t.screen).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+              pick: 't',
+              color: '#2dd4bf',
+              onPickBar: pickTextBar,
+              head: (
+                <>
+                  <span className="font-mono text-[10.5px] font-semibold text-teal-300">SC</span>
+                  <span className="truncate" title="Screen text: your words over the video's own words (the Screen page made them)">
+                    Screen text
+                  </span>
+                </>
+              ),
+              render: textLane('screen'),
+            },
+          ]
+        : []),
       {
         key: 'texts',
         label: 'T1',
         kind: 'text' as const,
-        visibility: { label: 'Text overlays', shownByDefault: textsNow.length > 0 },
+        visibility: { label: 'Text overlays', shownByDefault: textsNow.some((t) => !t.screen) },
         height: TEXT_LANE_HEIGHT,
         group: TEXT_GROUP,
-        bars: textsNow.filter((t) => !t.behind).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+        bars: textsNow.filter((t) => !t.behind && !t.screen).map((t) => ({ start: t.start, end: t.end, id: t.id })),
         pick: 't',
         color: '#e879f9',
         onPickBar: pickTextBar,
@@ -1682,7 +1745,7 @@ export const VideoEditWindow: React.FC<{
             <span className="truncate">Text</span>
           </>
         ),
-        render: textLane(false),
+        render: textLane('front'),
       },
       // Behind the person: only while some text is there (a text dragged down from T1 lands on T2).
       ...(anyBehind
@@ -1704,7 +1767,7 @@ export const VideoEditWindow: React.FC<{
               kind: 'text' as const,
               height: TEXT_LANE_HEIGHT,
               group: TEXT_GROUP,
-              bars: textsNow.filter((t) => t.behind).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+              bars: textsNow.filter((t) => t.behind && !t.screen).map((t) => ({ start: t.start, end: t.end, id: t.id })),
               pick: 't',
               color: '#a78bfa',
               onPickBar: pickTextBar,
@@ -1716,7 +1779,7 @@ export const VideoEditWindow: React.FC<{
                   </span>
                 </>
               ),
-              render: textLane(true),
+              render: textLane('behind'),
             },
           ]
         : []),
@@ -1739,7 +1802,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift]);
+  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
@@ -1751,6 +1814,7 @@ export const VideoEditWindow: React.FC<{
     { id: 'text', label: 'Texts', icon: Type, hint: 'Words of your own over the picture: effects, and how each comes in, moves and goes' },
     { id: 'motion', label: 'Text effects', icon: Orbit, hint: 'Animations for captions and texts: click one to use it, Ctrl + click to take turns' },
     { id: 'titles', label: 'Titles', icon: LayoutTemplate, hint: 'Ready-made titles, names and labels: click one to add it at the playhead' },
+    { id: 'screen', label: 'Screen text', icon: ScanText, hint: 'Find English words burned into the video and put your translation in their place' },
     { id: 'transitions', label: 'Transitions', icon: Blend, hint: 'Cross dissolve, dip to black or white: on a cut between two clips' },
     { id: 'filters', label: 'Looks', icon: Contrast, hint: 'Looks: colour the video from the playhead; each lands on the Look lane' },
   ];
@@ -2050,8 +2114,10 @@ export const VideoEditWindow: React.FC<{
   };
   // The Motion page: where a click lands, and what is there now.
   const motionOpen = pageOpen && panel === 'motion';
+  // The Screen page with a find picked: the Inspector sets that find.
+  const screenFind = pageOpen && panel === 'screen' ? screen.picked : null;
   // The Inspector's tabs: by what is picked (the project with nothing picked); the Motion page and a dub line have their own.
-  const tabKind: keyof typeof INSPECTOR_TABS | null = motionOpen ? null : shown === null ? 'project' : shown === 'clip' || shown === 'text' || shown === 'caption' ? shown : null;
+  const tabKind: keyof typeof INSPECTOR_TABS | null = motionOpen || screenFind ? null : shown === null ? 'project' : shown === 'clip' || shown === 'text' || shown === 'caption' ? shown : null;
   const tabNow = tabKind ? (inspectorTab[tabKind] ?? INSPECTOR_TABS[tabKind][0].id) : '';
   const motionCaption = cues[selected] ?? null;
   // The caption the style's fonts are tried on: the picked one, else the first few (their script decides the font list).
@@ -2770,6 +2836,8 @@ export const VideoEditWindow: React.FC<{
                   librarySearchView()
                 ) : panel === 'fav' ? (
                   libraryFavourites()
+                ) : panel === 'screen' ? (
+                  <ScreenTextPanel screen={screen} />
                 ) : panel === 'text' ? (
                   <TextPanel
                     part="list"
@@ -2949,7 +3017,7 @@ export const VideoEditWindow: React.FC<{
                     guides={safe}
                     platform={platform}
                     thirds={thirds}
-                    texts={textsNow}
+                    texts={screen.before ? textsNow.filter((t) => !t.screen) : textsNow}
                     selectedTextId={shown === 'text' ? selectedTextId : null}
                     onTextDrag={onTextDrag}
                     onTextPick={(id) => {
@@ -3273,10 +3341,12 @@ export const VideoEditWindow: React.FC<{
                 className="absolute -left-[7px] top-3 bottom-3 z-20 w-2.5 cursor-col-resize rounded-full hover:bg-violet-400/40 focus-visible:bg-violet-400/60 focus:outline-none"
               />
               <div className="vphead h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge min-w-0">
-                {motionOpen ? <Orbit className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'clip' ? <Clapperboard className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'text' ? <Type className="w-4 h-4 text-fuchsia-300 shrink-0" /> : shown === 'caption' ? <Subtitles className="w-4 h-4 text-amber-300 shrink-0" /> : shown === 'look' ? <Contrast className="w-4 h-4 text-orange-300 shrink-0" /> : shown === 'main' ? <Move className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'audio' ? <AudioLines className="w-4 h-4 text-indigo-300 shrink-0" /> : <Film className="w-4 h-4 text-slate-400 shrink-0" />}
-                <span className="text-[13px] font-semibold shrink-0">{motionOpen ? 'Motion' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
+                {screenFind ? <ScanText className="w-4 h-4 text-fuchsia-300 shrink-0" /> : motionOpen ? <Orbit className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'clip' ? <Clapperboard className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'text' ? <Type className="w-4 h-4 text-fuchsia-300 shrink-0" /> : shown === 'caption' ? <Subtitles className="w-4 h-4 text-amber-300 shrink-0" /> : shown === 'look' ? <Contrast className="w-4 h-4 text-orange-300 shrink-0" /> : shown === 'main' ? <Move className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'audio' ? <AudioLines className="w-4 h-4 text-indigo-300 shrink-0" /> : <Film className="w-4 h-4 text-slate-400 shrink-0" />}
+                <span className="text-[13px] font-semibold shrink-0">{screenFind ? 'Screen text' : motionOpen ? 'Motion' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
                 <span className="text-[11px] text-slate-500 truncate">
-                  {motionOpen
+                  {screenFind
+                    ? `${screen.state.finds.indexOf(screenFind) + 1} of ${screen.state.finds.length}`
+                    : motionOpen
                     ? 'How the animations run'
                     : shown === 'clip'
                     ? `${insertLane.picked?.file.name ?? ''} · V${insertLane.picked ? insertTrack(insertLane.picked) : 2}`
@@ -3295,7 +3365,7 @@ export const VideoEditWindow: React.FC<{
                               : 'Nothing picked: what the MP4 will have'}
                 </span>
                 <span className="flex-1" />
-                {shown && !motionOpen && (
+                {shown && !motionOpen && !screenFind && (
                   <button type="button" onClick={unpick} title="Unpick, and see the project" aria-label="Unpick" className="w-7 h-7 shrink-0 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default">
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -3325,8 +3395,18 @@ export const VideoEditWindow: React.FC<{
                   className="px-1"
                 />
               )}
-              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${(shown === 'text' || (tabKind === 'project' && tabNow === 'captions') || (tabKind === 'caption' && tabNow === 'style')) && !motionOpen ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar'}`}>
-                {motionOpen ? (
+              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${(shown === 'text' || (tabKind === 'project' && tabNow === 'captions') || (tabKind === 'caption' && tabNow === 'style')) && !motionOpen && !screenFind ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar'}`}>
+                {screenFind ? (
+                  <ScreenTextInspector
+                    screen={screen}
+                    find={screenFind}
+                    onEditText={(id) => {
+                      setPanel('text');
+                      setSelectedTextId(id);
+                      setFocus('text');
+                    }}
+                  />
+                ) : motionOpen ? (
                   <MotionInspector
                     style={captionStyle}
                     onStyleChange={onCaptionStyleChange}

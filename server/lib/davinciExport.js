@@ -411,7 +411,7 @@ export const insertChains = (pictures, { near, frames }) => {
  * room tone…), WAVs starting at the timeline's start as their bext says. Each file
  * is one picture asset and one sound asset, however many clips use it.
  */
-export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], onNote = null }) => {
+export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], onNote = null }) => {
   const startFrames = timecodeFrames(startTimecode, fps);
   if (startFrames === null) throw new Error(`"${startTimecode}" is not a timecode at ${fps} fps.`);
   const t = (frames) => fcpTime(frames, fps);
@@ -424,7 +424,8 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     videoLen,
     guide ? frames(guide.duration) : 0,
     ...inserts.map((clip) => near(clip.start) + Math.max(1, near(clip.length))),
-    ...insertSounds.map((part) => near(part.start) + Math.max(1, near((part.to - part.from) / soundSpeed(part))))
+    ...insertSounds.map((part) => near(part.start) + Math.max(1, near((part.to - part.from) / soundSpeed(part)))),
+    ...stills.map((still) => near(still.start) + Math.max(1, near(still.length)))
   );
   const picture = video ? { width: video.width || width, height: video.height || height } : { width, height };
 
@@ -466,12 +467,23 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   const pictures = inserts.filter((clip) => clip.info?.hasVideo && near(clip.length) > 0).map((clip) => ({ ...clip, ref: insertAsset(clip.file, clip.info, 'picture') }));
   const sounds = insertSounds.filter((part) => part.info?.hasAudio && near(part.to - part.from) > 0).map((part) => ({ ...part, ref: insertAsset(part.file, part.info, 'sound') }));
 
+  // The Screen page's replacements: one picture each (PNG, clear round them), a still with no rate of its own.
+  const stillPictures = stills.filter((still) => near(still.length) > 0).map((still, i) => ({ ...still, ref: `p${i + 1}`, format: `rs${i + 1}` }));
+  for (const still of stillPictures)
+    formats.push(`    <format id="${still.format}" name="FFVideoFormatRateUndefined" width="${still.width || picture.width}" height="${still.height || picture.height}"/>`);
+
   const assets = tracks.map(
     (track, i) =>
       `    <asset id="a${i + 1}" name="${xml(path.basename(track.file))}" start="${t(startFrames)}" duration="${t(frames(track.duration))}" hasAudio="1" audioSources="1" audioChannels="${track.channels || 1}" audioRate="${track.sampleRate || 48000}">\n` +
       `      <media-rep kind="original-media" src="${xml(pathToFileURL(track.file).href)}"/>\n` +
       `    </asset>`
   );
+  for (const still of stillPictures)
+    assets.push(
+      `    <asset id="${still.ref}" name="${xml(path.basename(still.file))}" start="0s" duration="0s" hasVideo="1" format="${still.format}">\n` +
+        `      <media-rep kind="original-media" src="${xml(pathToFileURL(still.file).href)}"/>\n` +
+        `    </asset>`
+    );
   for (const m of media) {
     const pic = m.part === 'picture' && m.hasVideo ? ` hasVideo="1" format="${m.format || (ownRate ? 'r2' : 'r1')}" hasAudio="0"` : '';
     const sound = m.part === 'sound' && m.hasAudio ? ` hasAudio="1" audioSources="1" audioChannels="${m.channels || 2}" audioRate="${m.sampleRate || 48000}"` : '';
@@ -544,6 +556,34 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     });
     if (last.fadeOut > 0) body.push(dissolve(last.at + last.len, last.fadeOut), gap(last.at + last.len, last.fadeOut));
     el.children.push([`<spine lane="${lane}" offset="${t(toLocal(opensAt))}">`, ...body, '</spine>'].join('\n'));
+  }
+  // The replacements on a track over every video clip, fading in and out as Dhvani shows them.
+  const stillLane = pictures.reduce((top, clip) => Math.max(top, clip.track - 1), 0) + 1;
+  for (const still of stillPictures) {
+    const at = near(still.start);
+    const len = Math.max(1, near(still.length));
+    const { el, local } = anchor(at);
+    const fadeIn = Math.min(Math.floor(len / 2), near(still.fadeIn || 0));
+    const fadeOut = Math.min(Math.floor(len / 2), near(still.fadeOut || 0));
+    const keys = [];
+    if (fadeIn > 0) keys.push([0, 0], [fadeIn, 1]);
+    if (fadeOut > 0) keys.push([len - fadeOut, 1], [len, 0]);
+    const attrs = `ref="${still.ref}" lane="${stillLane}" name="${xml(still.name || path.basename(still.file))}" offset="${t(local)}" start="0s" duration="${t(len)}"`;
+    el.children.push(
+      keys.length === 0
+        ? `<asset-clip ${attrs}/>`
+        : [
+            `<asset-clip ${attrs}>`,
+            '  <adjust-blend amount="1">',
+            '    <param name="amount">',
+            '      <keyframeAnimation>',
+            ...keys.map(([f, v]) => `        <keyframe time="${t(f)}" value="${v}"/>`),
+            '      </keyframeAnimation>',
+            '    </param>',
+            '  </adjust-blend>',
+            '</asset-clip>',
+          ].join('\n')
+    );
   }
   // Their sound where Dhvani plays it, on tracks under the dub's, at its level; muted parts are there, turned off.
   const soundLanes = sounds.reduce((most, part) => Math.max(most, part.lane + 1), 0);

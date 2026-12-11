@@ -229,6 +229,8 @@ import {
 } from '../services/backgroundStems';
 import { captionsFromSrt, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
+import type { ScriptPair } from '../services/screenText';
+import { screenStills } from '../services/screenTextStills';
 import { normalizeFrame } from '../services/videoFrame';
 import { normalizeLooks } from '../services/videoLooks';
 import { needsSaying, normalizeCaptionStyle } from '../services/captionStyle';
@@ -709,7 +711,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'simpleRun' | 'cast' | 'dubPart'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'simpleRun' | 'cast' | 'dubPart'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -1330,6 +1332,20 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   };
 
   const segments = activeJob?.segments || [];
+  // Video edit's Screen page: each script line as said and as translated, for its replacements.
+  const scriptPairs = useMemo<ScriptPair[]>(
+    () =>
+      segments.map((seg, n) => ({
+        line: n + 1,
+        source: seg.textSource ?? '',
+        target: seg.textTarget ?? '',
+        start: seg.startTime,
+        end: seg.endTime,
+      })),
+    [segments]
+  );
+  /** The Screen page's replacements, for DaVinci: a still each on a track over the clips. */
+  const davinciStills = useMemo(() => (activeJob ? screenStills(activeJob.videoTexts, projectFileStem(activeJob)) : []), [activeJob]);
 
   // Several speakers: who they are, labels that look like slips, and where two talk at once.
   const speakers = useMemo(() => listSpeakers(segments), [segments]);
@@ -6868,6 +6884,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onMixChange={(mix) => onUpdateJobFields?.({ videoMix: mix })}
               texts={videoTexts}
               onTextsChange={(texts) => onUpdateJobFields?.({ videoTexts: texts.length > 0 ? texts : null })}
+              screenText={activeJob.screenText}
+              onScreenTextChange={(screenText) => onUpdateJobFields?.({ screenText })}
+              scriptPairs={scriptPairs}
               frame={videoFrame}
               onFrameChange={(frame) => onUpdateJobFields?.({ videoFrame: frame })}
               looks={videoLooks}
@@ -7385,6 +7404,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             audioTracks: activeJob.syncAudioTracks,
             audioFiles: activeJob.syncAudioFiles,
           })}
+          screenStills={davinciStills}
           edits={activeJob.syncEdits}
           buildSrt={buildDavinciSrt}
           onError={(err) => reportError(err, { title: 'Export for DaVinci failed', safe: 'The dub and its files are unchanged.' })}

@@ -54,6 +54,8 @@ const StandIn: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[]) => vo
 // ?real: the real Edit timing under the window, on a made-up dub, as the app draws it.
 const REAL = new URLSearchParams(location.search).has('real');
 const TURBO = new URLSearchParams(location.search).has('turbo');
+// ?video=/tmp/screen-text/demo.mp4: another video under the window (the Screen page's test video has English words burned in).
+const BENCH_VIDEO = new URLSearchParams(location.search).get('video') || '/docs/mock-assets/review-video-demo.mp4';
 const ORIGINAL = REAL ? makeOriginal() : null;
 
 const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void }> = ({ lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek }) => {
@@ -118,6 +120,8 @@ const Bench = () => {
   }, [playing]);
   const [drops, setDrops] = useState<string[]>([]);
   const [texts, setTexts] = useState<TextItem[]>([]);
+  // The Screen page: its saved state, kept here as the app keeps it on the project.
+  const [screenText, setScreenText] = useState<unknown>(null);
   const [looks, setLooks] = useState<VideoLook[]>([]);
   const [captionStyle, setCaptionStyle] = useState(DEFAULT_CAPTION_STYLE);
   const [mainMove, setMainMove] = useState<ClipTransform>({ zoom: 1, x: 0, y: 0, rotation: 0 });
@@ -168,7 +172,14 @@ const Bench = () => {
       }
       onEditScript={TURBO ? () => {} : undefined}
       renderTurboPanel={TURBO ? (pane) => <div className="rounded-xl border border-edge p-3 text-[12.5px] text-slate-300">{pane === 'voices' ? 'Cast rows go here' : 'Dub & sync goes here'}</div> : undefined}
-      video={{ url: '/docs/mock-assets/review-video-demo.mp4', name: 'review-video-demo.mp4' }}
+      video={{ url: BENCH_VIDEO, name: BENCH_VIDEO.split('/').pop() ?? 'video.mp4' }}
+      screenText={screenText}
+      onScreenTextChange={setScreenText}
+      scriptPairs={[
+        { line: 1, source: 'Breathe in slowly.', target: 'धीरे-धीरे साँस लें।', start: 1, end: 4 },
+        { line: 2, source: 'Chapter 2 - The Pause', target: 'अध्याय 2 - ठहराव', start: 9, end: 12 },
+        { line: 3, source: 'Today we will talk about the voice.', target: 'आज हम आवाज़ के बारे में बात करेंगे।', start: 14, end: 17 },
+      ]}
       clock={{ currentTime: t, isPlaying: playing, playbackRate: 1, getLiveTime }}
       projectName="Bench"
       targetLanguage="Hindi"

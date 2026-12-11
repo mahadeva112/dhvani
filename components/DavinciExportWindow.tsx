@@ -1,3 +1,4 @@
+import type { ScreenStill } from '../services/screenTextStills';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AudioWaveform, Captions, Check, Film, Flag, FolderOpen, FolderOutput, Loader2, X } from 'lucide-react';
 import { CenteredPanel } from './CenteredPanel';
@@ -31,6 +32,7 @@ import {
 } from '../services/davinciExport';
 
 /** The desktop shell's folder picker; absent in a browser, where the path is typed. */
+const NO_STILLS: ScreenStill[] = [];
 const desktopFiles = (window as unknown as { dhvaniFiles?: { platform?: string; pickFolder: (start?: string) => Promise<string | null> } }).dhvaniFiles;
 const pickFolder = desktopFiles?.pickFolder;
 
@@ -89,10 +91,12 @@ export const DavinciExportWindow: React.FC<{
   loadReviewVideo?: () => Promise<File | null>;
   /** Video edit's clips on V2 and up and their sound, and the audio tracks added in Edit timing. */
   inserts?: DavinciInserts | null;
+  /** The Screen page's replacements in Video edit. */
+  screenStills?: ScreenStill[];
   /** Edit timing's edits: the clips of the original put on the dub get clips of their own. */
   edits?: SyncEdits | null;
   onError: (err: unknown) => void;
-}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, edits = null, onError }) => {
+}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, screenStills: stillsGiven = NO_STILLS, edits = null, onError }) => {
   const [prefs, setPrefs] = useState<DavinciPrefs>(loadDavinciPrefs);
   const set = (patch: Partial<DavinciPrefs>) =>
     setPrefs((p) => {
@@ -173,6 +177,10 @@ export const DavinciExportWindow: React.FC<{
   const addedTrackCount = new Set(addedSounds.map((s) => s.lane)).size;
   const addedOn = prefs.timeline && prefs.addedTracks && addedSounds.length > 0;
   const picked = useMemo(() => pickDavinciInserts(inserts, { video: insertsOn, tracks: addedOn }), [inserts, insertsOn, addedOn]);
+  /** The Screen page's replacements: a PNG each on a track over the clips. */
+  const stillsOn = prefs.timeline && prefs.screenText && stillsGiven.length > 0;
+  const stills = stillsOn ? stillsGiven : NO_STILLS;
+  const stillTrack = 1 + Math.max(1, ...(insertsOn && picked ? picked.clips.map((c) => c.track) : [1]));
   const insertTracks = picked ? [...new Set(picked.clips.map((c) => c.track))].sort((a, b) => b - a) : [];
   const soundLanes = picked ? [...new Set(picked.sounds.map((p) => p.lane))].sort((a, b) => a - b) : [];
   /** The name the video is saved under (and shown on its row), not the imported file's name. */
@@ -189,7 +197,7 @@ export const DavinciExportWindow: React.FC<{
   const files = [
     ...(videoFileName ? [videoFileName] : []),
     ...(guideFileName ? [guideFileName] : []),
-    ...(prefs.timeline ? [timelineName, ...tracks.map((t) => t.fileName), ...(picked?.files.map((f) => f.fileName) ?? [])] : []),
+    ...(prefs.timeline ? [timelineName, ...tracks.map((t) => t.fileName), ...(picked?.files.map((f) => f.fileName) ?? []), ...stills.map((st) => st.fileName)] : []),
     ...(fullDub ? [dubFileName] : []),
     ...(subtitlesOn ? [srtFileName] : []),
   ].filter((f, i, all) => f && all.indexOf(f) === i);
@@ -229,6 +237,7 @@ export const DavinciExportWindow: React.FC<{
         video: videoBlob && videoFileName ? { fileName: videoFileName, blob: videoBlob } : null,
         guide: guideOn && source && guideFileName ? { fileName: guideFileName, blob: source } : null,
         inserts: picked,
+        stills,
         timecode: prefs.timecode.trim(),
         tracks,
         timeline: prefs.timeline,
@@ -508,6 +517,14 @@ export const DavinciExportWindow: React.FC<{
                 prefs.timeline ? () => set({ inserts: !prefs.inserts }) : null,
                 `Video clips on V2${Math.max(...inserts.clips.map((c) => c.track)) > 2 ? `–V${Math.max(...inserts.clips.map((c) => c.track))}` : ''}`,
                 `${inserts.clips.length} clip${inserts.clips.length === 1 ? '' : 's'} from ${inserts.files.filter((f) => f.kind === 'video').length} file${inserts.files.filter((f) => f.kind === 'video').length === 1 ? '' : 's'}, copied as is, with their in points${inserts.sounds.some((s) => s.kind === 'video') ? '; their sound on tracks under the dub' : ''}`
+              )
+            : null}
+          {stillsGiven.length > 0
+            ? sw(
+                stillsOn,
+                prefs.timeline ? () => set({ screenText: !prefs.screenText }) : null,
+                `Screen text on V${stillTrack}`,
+                `${stillsGiven.length} replacement${stillsGiven.length === 1 ? '' : 's'} from the Screen page, each a still picture (what hides the old words, and your words) that fades in and out`
               )
             : null}
           <div className="grid grid-cols-2 gap-2 pt-1">

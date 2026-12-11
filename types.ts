@@ -511,6 +511,8 @@ export interface BatchJob {
   videoMix?: Partial<import('./services/videoEdit').VideoMix> | null;
   /** Video edit's own text over the picture (titles, names), drawn in its preview and MP4. */
   videoTexts?: import('./services/textOverlay').TextItem[] | null;
+  /** Video edit's Screen page: words found burned into the video, what replaces each, and how far the looking got. */
+  screenText?: import('./services/screenText').ScreenTextState | null;
   /** Video edit's Frame: the MP4's shape (9:16, 1:1, 4:5) and where its window sits over time. */
   videoFrame?: Partial<import('./services/videoFrame').VideoFrame> | null;
   /** Video edit's Looks: colour grades over stretches of the video, drawn in its preview and MP4. */
