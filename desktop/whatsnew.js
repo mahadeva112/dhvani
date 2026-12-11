@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.126',
+    changes: [
+      'Phonetic typing: a word you finish before the spellings appear now switches to the best spelling as soon as they arrive.',
+      'Malayalam, Bengali, Tamil and Punjabi are typed the way people type them (ente → എന്റെ, kutti → കുട്ടി, kharap → খারাপ, ettu → எட்டு), and fast typing no longer jumbles letters.',
+    ],
+  },
+  {
     version: '1.5.125',
     changes: [
       'Video edit → Screen: the texts found show as boxes on the picture. Drag a box to move it, or its edges to size it. Draw a box reads just the words you draw round.',
