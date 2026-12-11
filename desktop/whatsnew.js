@@ -5,6 +5,10 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.122',
+    changes: ['Edit timing: clicking empty space, the Original track or the Sync links row now lets go of the picked lines, as in DaVinci and REAPER. Hold Ctrl to keep them.'],
+  },
+  {
     version: '1.5.121',
     changes: ['Video edit: dragging a dub line no longer holds up the window. The captions still follow the line as you drag.'],
   },

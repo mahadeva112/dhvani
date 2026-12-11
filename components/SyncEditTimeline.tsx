@@ -4201,8 +4201,9 @@ export const SyncEditTimeline: React.FC<{
     setSnapLine(null);
     if (!d) return;
     if (!d.moved) {
-      // A click seeks, and lets go of a stretch picked elsewhere.
+      // A click seeks, and lets go of a stretch picked elsewhere and of the picked lines (Ctrl keeps them), as in Resolve and REAPER.
       if (d.kind === 'pick') setPick(null);
+      if (!e.ctrlKey && !e.metaKey) setSelectedIds([]);
       zoom.setFollow(true);
       onSeek(clamp(d.at, 0, zoom.extent));
       return;
@@ -4212,6 +4213,18 @@ export const SyncEditTimeline: React.FC<{
     // `d`, not originalDrag.current: that is already let go of here, and without the grab the stretch landed where the pointer was, not where it was held.
     const place = placeOriginal(carryAt(e.clientX, length, d.grab).start, length);
     putOriginal(pick.from, place.length, place.start, place.over);
+  };
+  /**
+   * A click on blank space round the tracks (under the last track, the Sync links row) lets go of the
+   * picked lines, as in Resolve and REAPER; Ctrl keeps them. `own` = only a click on the element itself.
+   */
+  const unpickOnBlank = (own: boolean) => (e: React.PointerEvent) => {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || (own && e.target !== e.currentTarget)) return;
+    // A press on the element's own scroll bar is a scroll, not a click on blank space.
+    const el = e.currentTarget as HTMLElement;
+    const box = el.getBoundingClientRect();
+    if (e.clientX - box.left > el.clientLeft + el.clientWidth || e.clientY - box.top > el.clientTop + el.clientHeight) return;
+    setSelectedIds([]);
   };
   const onOriginalPointerCancel = () => {
     originalDrag.current = null;
@@ -5830,7 +5843,7 @@ export const SyncEditTimeline: React.FC<{
           </div>}
 
           {/* Sync links */}
-          {showSyncLinks && !dubFolded && <div className="relative h-6 border-b border-edge overflow-hidden">
+          {showSyncLinks && !dubFolded && <div className="relative h-6 border-b border-edge overflow-hidden" onPointerDown={unpickOnBlank(false)}>
             <svg ref={zoom.strip} viewBox="0 0 100 24" preserveAspectRatio="none" overflow="visible" className="absolute inset-0 w-full h-full" aria-hidden="true">
               {spoken.map((unit) => {
                 const { color } = landing(unit, tolerance);
@@ -5951,8 +5964,9 @@ export const SyncEditTimeline: React.FC<{
               className="flex-1 overflow-hidden bg-slate-900/50"
               // Sized by the window, not by the tracks in it: else the height they took would keep the panel from shrinking.
               style={{ minHeight: fill.base || undefined, contain: fill.base ? 'size' : undefined }}
+              onPointerDown={unpickOnBlank(true)}
             >
-            <div ref={fillGridRef} className={`grid ${headCols} pro-heads et-heads overflow-hidden`}>
+            <div ref={fillGridRef} className={`grid ${headCols} pro-heads et-heads overflow-hidden`} onPointerDown={unpickOnBlank(true)}>
               <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge">
                 {timeCell}
                 {videoHeads}
@@ -5978,6 +5992,7 @@ export const SyncEditTimeline: React.FC<{
           <div
             ref={splitBoxRef}
             className="min-h-0 flex flex-col rounded-xl border border-edge bg-slate-900/50 overflow-hidden"
+            onPointerDown={unpickOnBlank(true)}
             onPointerMove={blade ? (e) => {
               const box = zoom.lanesRef.current?.getBoundingClientRect();
               if (!box || e.clientX < box.left || e.clientX > box.right) return setBladeAt(null);
@@ -5990,6 +6005,7 @@ export const SyncEditTimeline: React.FC<{
             <div
               ref={videoPaneRef}
               className={`grid ${headCols} pro-heads content-start min-h-0 overflow-x-hidden overflow-y-auto custom-scrollbar [scrollbar-gutter:stable]`}
+              onPointerDown={unpickOnBlank(true)}
             >
               <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge" onWheel={wheelHeight}>
                 {timeCell}
