@@ -52,7 +52,7 @@ import {
   UnfoldVertical,
   Spline,
 } from 'lucide-react';
-import { PLAYHEAD_RED, Playhead, TimelineRuler, formatTimecode, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
+import { LiveTimecode, PLAYHEAD_RED, Playhead, TimelineRuler, formatTimecode, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
 import { MarkerFlags, MarkerLines, MarkerList, newMarker, sortMarkers } from './TimelineMarkers';
 import type { TimelineNote } from '../types';
 import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
@@ -5210,7 +5210,7 @@ export const SyncEditTimeline: React.FC<{
               className="pl-1 font-mono text-[19px] font-medium leading-none tracking-[0.04em] text-slate-50 tabular-nums whitespace-nowrap"
               title={'Playhead (hours:minutes:seconds:frames, 25 fps)\nSpace: play or pause · [ ]: slower, faster · \\: back to 1×'}
             >
-              {formatTimecode(currentTime)}
+              <LiveTimecode time={currentTime} isPlaying={isPlaying} getLiveTime={getLiveTime} />
             </span>
             <h3 className="px-1.5 text-[12px] font-medium text-slate-400 whitespace-nowrap">{title}</h3>
           </>
@@ -5552,7 +5552,7 @@ export const SyncEditTimeline: React.FC<{
             title={'Playhead (hours:minutes:seconds:frames, 25 fps)\nSpace: play or pause · [ ]: slower, faster · \\: back to 1×'}
           >
             {/* Edit timing has its timecode large in the bar (Mock C): the corner says only how long the dub is */}
-            {compactVideo && <span className="text-[11.5px] font-medium text-slate-100 tracking-[0.03em]">{formatTimecode(currentTime)}</span>}
+            {compactVideo && <span className="text-[11.5px] font-medium text-slate-100 tracking-[0.03em]"><LiveTimecode time={currentTime} isPlaying={isPlaying} getLiveTime={getLiveTime} /></span>}
             {videoBridge?.corner && (
               <span className="flex items-center gap-1.5 text-[9.5px] text-slate-500">
                 of {formatTimecode(videoBridge.corner.length)}

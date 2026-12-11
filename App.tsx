@@ -2510,10 +2510,20 @@ export default function App() {
         return;
       }
     }
-    if (!isPlayingRef.current) return;
-    const at = past ?? sourceAudioRef.current?.currentTime ?? currentTimeRef.current;
+    // Where the player heard until now is: the original while the live dub was on, else the track the mode plays.
+    // With the dub soloed the original sat still at its old place, so it is not the clock to carry on from (2026-12-11).
+    const source = sourceAudioRef.current;
+    const synth = synthAudioRef.current;
+    const mode = playModeRef.current;
+    const wasHeard = !liveDub || !synth?.src ? source : mode === 'synth' || (mode === 'both' && source?.ended && !synth.ended) ? synth : source;
+    if (!isPlayingRef.current) {
+      // Paused: every element goes where the playhead shows, so Play starts there and not where the other player last stopped.
+      seekAll(past ?? currentTimeRef.current);
+      return;
+    }
+    const at = past ?? wasHeard?.currentTime ?? currentTimeRef.current;
     pauseAll();
-    startPlayback(playModeRef.current, at);
+    startPlayback(mode, at);
   }, [liveDub, soloing, mixer.setLive, pauseAll, startPlayback, overrunTime, seekAll]);
 
   useEffect(() => {

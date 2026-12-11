@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronsLeft, ChevronsRight, Maximize2, Pause, Play, ZoomIn, ZoomOut } from 'lucide-react';
 import { withAlpha } from './lineColors';
-import { useLiveFrame } from './useLiveTime';
+import { useLiveFrame, useLiveTime } from './useLiveTime';
 
 /**
  * Controls for the sync timelines (the preview's and the report's): zoom and
@@ -27,6 +27,16 @@ export const formatTimecode = (seconds: number) => {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${pad(Math.floor(whole / 3600))}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}:${pad(frames)}`;
 };
+
+/**
+ * The playhead's timecode, frame by frame while playing (read from the audio
+ * through `getLiveTime`), as DaVinci counts it. Only this text draws again on
+ * each frame, not the timeline round it; the reported time alone moved it
+ * about four times a second, six frames at a jump (2026-12-11).
+ */
+export const LiveTimecode: React.FC<{ time: number; isPlaying: boolean; getLiveTime?: () => number | null }> = ({ time, isPlaying, getLiveTime }) => (
+  <>{formatTimecode(useLiveTime(time, isPlaying, getLiveTime, 1 / TIMECODE_FPS))}</>
+);
 
 /** A timecode ruler's steps, in seconds: whole frames up close, then seconds and minutes. */
 const TIMECODE_STEPS = [0.04, 0.08, 0.2, 0.4, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800];
