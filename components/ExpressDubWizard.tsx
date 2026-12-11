@@ -125,6 +125,7 @@ import { getReviewVideo } from '../services/storageService';
 import { ReviewVideoFloat, reserveReviewWindow } from './ReviewVideoFloat';
 import { ReviewVideoDock, type ReviewDockLine } from './review/ReviewVideoDock';
 import { useLiveTime } from './useLiveTime';
+import { makeDubDragFeed } from './useDubDrag';
 import { TrackStrip } from './TrackStrip';
 import type { MixerLevels, MixerTrack, TrackLevel } from './useTrackMixer';
 import { useFavoriteVoices } from '../services/favoriteVoicesService';
@@ -1802,24 +1803,22 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     () => (!videoEditOpen ? [] : captionEdit ? captionEdit.cues : captionsFromSrt(videoEditAuto.srt).map((cue) => ({ ...cue, auto: cue.text }))),
     [videoEditOpen, captionEdit, videoEditAuto.srt]
   );
-  /** The dub as a drag in Edit timing has it, while it lasts: the captions go with it frame by frame. */
-  const [dragEdits, setDragEdits] = useState<SyncEdits | null>(null);
-  const captionLimits = {
-    maxChars: Math.max(10, srtOptions.maxCharsPerLine || 25),
-    maxLines: Math.max(1, srtOptions.maxLinesPerCue || 1),
-    fill: srtOptions.fillLines !== false,
-  };
-  /** Video edit's captions as shown: where the drag is taking them, else as saved. */
-  const shownVideoEditCaptions = useMemo(() => {
+  /** A drag of the dub in Video edit, frame by frame: Video edit alone reads it, so the Dub page is not drawn again on every frame. */
+  const dubDrag = useMemo(makeDubDragFeed, []);
+  /** Video edit's captions where a drag of the dub is taking them; null when they stay as they are. */
+  const followDubDrag = (cues: EditedSubtitle[], edits: SyncEdits): EditedSubtitle[] | null => {
     const bank = activeJob?.syncBank;
-    if (!dragEdits || !bank || videoEditCaptions.length === 0) return videoEditCaptions;
+    if (!bank || cues.length === 0) return null;
     try {
-      return followDubEdits(videoEditCaptions, bank, activeJob?.syncEdits, dragEdits, captionLimits) ?? videoEditCaptions;
+      return followDubEdits(cues, bank, activeJob?.syncEdits, edits, {
+        maxChars: Math.max(10, srtOptions.maxCharsPerLine || 25),
+        maxLines: Math.max(1, srtOptions.maxLinesPerCue || 1),
+        fill: srtOptions.fillLines !== false,
+      });
     } catch {
-      return videoEditCaptions;
+      return null;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dragEdits, videoEditCaptions, activeJob?.syncBank, activeJob?.syncEdits, srtOptions.maxCharsPerLine, srtOptions.maxLinesPerCue, srtOptions.fillLines]);
+  };
   /** Saves Video edit's captions as the edited list, or drops it (null) for the automatic cuts again. */
   const saveVideoEditCaptions = (cues: EditedSubtitle[] | null) => {
     if (!onUpdateJobFields) return;
@@ -6596,8 +6595,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   live={syncEditLive}
                   onBankAudio={onEditTimingAudio}
                   onDraft={onSyncEditDraft}
-                  // Only Video edit shows captions that follow a drag: in Edit timing this state drew the whole Dub page again on every frame of a drag, which froze it (2026-12-11).
-                  onDragEdits={videoEditOpen ? setDragEdits : undefined}
+                  // Only Video edit shows captions that follow a drag; the feed is not the Dub page's state, so a drag draws only Video edit again (2026-12-11).
+                  onDragEdits={videoEditOpen ? dubDrag.set : undefined}
                   onRetry={() => onRetrySyncEditRender?.()}
                   sourceBuffer={activeJob.audioBuffer}
                   total={sourceLength || syncedLength}
@@ -6880,7 +6879,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               clock={reviewClock}
               projectName={projectName(activeJob)}
               targetLanguage={targetLanguage}
-              captions={shownVideoEditCaptions}
+              captions={videoEditCaptions}
+              dubDrag={dubDrag}
+              followDubDrag={followDubDrag}
               captionsEdited={Boolean(captionEdit)}
               onCaptionsChange={saveVideoEditCaptions}
               onCaptionsReset={() => saveVideoEditCaptions(null)}

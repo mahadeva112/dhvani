@@ -27,6 +27,8 @@ import { TEXT_TITLES, type TextItem } from '../services/textOverlay';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
 import { useLiveFrame } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
+import { useDubDrag, type DubDragFeed } from './useDubDrag';
+import type { SyncEdits } from '../services/syncEditModel';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
 import { formatTimecode } from './TimelineControls';
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
@@ -445,6 +447,10 @@ export const VideoEditWindow: React.FC<{
   targetLanguage: string;
   /** The captions timed to the dub: the edited list, or the automatic cuts until the first edit. */
   captions: EditedSubtitle[];
+  /** A drag of the dub on the timeline, frame by frame: the captions go with it while it lasts. */
+  dubDrag?: DubDragFeed;
+  /** The captions where that drag is taking them; null when they stay as they are. */
+  followDubDrag?: (captions: EditedSubtitle[], edits: SyncEdits) => EditedSubtitle[] | null;
   /** The captions were edited by hand: they no longer follow the automatic cuts. */
   captionsEdited: boolean;
   /** Saves a new list of captions (the first save starts the edited list). */
@@ -558,6 +564,8 @@ export const VideoEditWindow: React.FC<{
   projectName,
   targetLanguage,
   captions,
+  dubDrag,
+  followDubDrag,
   captionsEdited,
   onCaptionsChange,
   onCaptionsReset,
@@ -1083,7 +1091,10 @@ export const VideoEditWindow: React.FC<{
   };
   /** The captions as a drag on their lane has them, while it lasts. */
   const [draft, setDraft] = useState<EditedSubtitle[] | null>(null);
-  const cues = draft ?? captions;
+  /** The captions as a drag of the dub has them, while it lasts: only this window draws again on each frame, not the Dub page. */
+  const dubDragEdits = useDubDrag(dubDrag);
+  const followed = useMemo(() => (dubDragEdits && followDubDrag ? followDubDrag(captions, dubDragEdits) : null), [dubDragEdits, captions, followDubDrag]);
+  const cues = draft ?? followed ?? captions;
   const active = useCaptionAt(cues, clock);
   const [picked, setPicked] = useState(-1);
   const [maxCps] = useState(loadMaxCps);

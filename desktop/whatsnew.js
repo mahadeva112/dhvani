@@ -5,6 +5,10 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.121',
+    changes: ['Video edit: dragging a dub line no longer holds up the window. The captions still follow the line as you drag.'],
+  },
+  {
     version: '1.5.120',
     changes: [
       "Edit timing looks like DaVinci's Fairlight: a big timecode, one flat panel, and the Original and dub tracks grow into the window up to a set size.",

@@ -78,7 +78,12 @@ export const followDubEdits = (
   const linesByKey = new Map<string, Line>(afterBank.lines.map((line) => [line.key, line]));
   if (
     was.size === now.size &&
-    [...was].every(([key, parts]) => JSON.stringify(parts) === JSON.stringify(now.get(key)) && JSON.stringify(oldLines.get(key)) === JSON.stringify(linesByKey.get(key)))
+    [...was].every(([key, parts]) => {
+      const oldLine = oldLines.get(key);
+      const newLine = linesByKey.get(key);
+      // The same line object (one bank, as in every frame of a drag) needs no JSON to compare.
+      return JSON.stringify(parts) === JSON.stringify(now.get(key)) && (oldLine === newLine || JSON.stringify(oldLine) === JSON.stringify(newLine));
+    })
   )
     return null;
   /** Lines whose audio is not what it was: another bank, or a new take on the line. */
