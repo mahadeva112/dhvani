@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.123',
+    changes: [
+      "Export for DaVinci: pick which folder in Resolve's Project Manager the new project goes in. Your own Resolve folders are listed, even with Resolve closed, and New folder makes one.",
+    ],
+  },
+  {
     version: '1.5.122',
     changes: ['Edit timing: clicking empty space, the Original track or the Sync links row now lets go of the picked lines, as in DaVinci and REAPER. Hold Ctrl to keep them.'],
   },
