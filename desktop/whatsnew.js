@@ -5,6 +5,10 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.116',
+    changes: ['Export subtitles: with Keep punctuation off, the marks you type by hand now stay in the file. Only the marks the automatic subtitles brought are left out.'],
+  },
+  {
     version: '1.5.115',
     changes: ['Turbo: Projects now opens over Video edit, so clicking a project opens it again.'],
   },
