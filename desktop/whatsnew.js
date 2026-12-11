@@ -5,6 +5,10 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.118',
+    changes: ["Export for DaVinci: audio tracks you dragged into Edit timing no longer show red as Media Offline in Resolve. Some apps (Adobe Media Encoder, for one) hide their own start time at the end of a WAV; the exported copy now keeps only DHVANI's, so the clips play where they belong. Your own files and their sound are not changed."],
+  },
+  {
     version: '1.5.117',
     changes: [
       'Video edit: new Screen page. Find screen text looks through the video for English text burned into the picture and puts your translation in its place, in the same spot, colour and animation (slide, pop, typewriter, fade). The old text is hidden under a matching band or the picture from just before it.',
