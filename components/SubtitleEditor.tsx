@@ -176,7 +176,7 @@ function SubtitleCard({
     const el = ta.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.max(el.scrollHeight, compact ? COMPACT_LINE_PX + 6 : LINE_PX + 8)}px`;
+    el.style.height = `${Math.max(el.scrollHeight, compact ? COMPACT_LINE_PX : LINE_PX + 8)}px`;
   }, [compact]);
   useLayoutEffect(fit, [text, fit]);
   useEffect(() => {
@@ -199,6 +199,21 @@ function SubtitleCard({
     caretSet.current = true;
     onFocused();
   }, [focusNow, onFocused]);
+
+  // Video edit's list: the text is plain until clicked, as in a caption list of Premiere, Resolve or CapCut.
+  // A click anywhere else ends the typing and saves it, even where a timeline holds the mouse for a drag.
+  const [editing, setEditing] = useState(false);
+  const rowEl = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!compact || !editing) return;
+    const away = (e: PointerEvent) => {
+      const at = e.target as Element | null;
+      if (at && (rowEl.current?.contains(at) || at.closest?.('[role="listbox"]'))) return;
+      ta.current?.blur();
+    };
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [compact, editing]);
 
   const commit = () => {
     const typed = draftRef.current;
@@ -245,18 +260,21 @@ function SubtitleCard({
   // One row a subtitle, like a subtitle editor's table: # · In · Out · text · characters · cps · tools.
   return (
     <div
-      ref={rowRef}
+      ref={(el) => {
+        rowEl.current = el;
+        rowRef?.(el);
+      }}
       data-start={cue.start}
       data-end={cue.end}
       onClick={() => onPick(true)}
-      className={`group ${compact ? `relative ${ROW_GRID_COMPACT}` : ROW_GRID} items-start px-1.5 ${compact ? 'py-px' : 'py-[3px]'} border-b border-slate-800/80 cursor-default transition-[background-color,box-shadow] duration-700 ${
+      className={`group ${compact ? `relative ${ROW_GRID_COMPACT} py-[3px]` : `${ROW_GRID} py-[3px] border-b border-slate-800/80`} items-start px-1.5 cursor-default transition-[background-color,box-shadow] duration-700 ${
         fresh ? 'ring-2 ring-inset ring-indigo-400/70' : ''
       } ${active ? 'bg-indigo-500/[0.10] shadow-[inset_2px_0_0_#818cf8]' : 'hover:bg-slate-800/40'} ${text.trim() ? '' : 'opacity-50'}`}
     >
       {compact ? (
         // Simple: only when it starts; amber with a dot when something needs a look.
         <span
-          className={`pt-0.5 font-mono text-[11px] leading-5 tabular-nums flex items-center gap-1 ${stats.issue ? 'text-amber-300' : active ? 'text-indigo-300' : 'text-slate-500'}`}
+          className={`font-mono text-[11px] leading-5 tabular-nums flex items-center gap-1 ${stats.issue ? 'text-amber-300' : active ? 'text-indigo-300' : 'text-slate-500'}`}
           title={flags.length ? `Needs attention: ${flags.join('; ')}` : `${stamp(cue.start)} – ${stamp(cue.end)}`}
         >
           {shortTime(cue.start)}
@@ -284,9 +302,13 @@ function SubtitleCard({
         rows={lines.length}
         value={text}
         onChange={(e) => setDraft(e.target.value)}
-        onFocus={() => onPick(false)}
+        onFocus={() => {
+          setEditing(true);
+          onPick(false);
+        }}
         onSelect={() => (caretSet.current = true)}
         onBlur={() => {
+          setEditing(false);
           phonetic.dismiss();
           commit();
         }}
@@ -297,6 +319,9 @@ function SubtitleCard({
           const key = e.key.toLowerCase();
           const plainEnter = e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing;
           const shiftEnter = e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing;
+          // Video edit's list: Enter is done (saved, typing ended) and Ctrl+Enter splits, as caption lists do.
+          const ctrlEnter = e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing;
+          const splitKey = compact ? ctrlEnter : plainEnter;
           if (shiftEnter) {
             // A line break inside this subtitle where the cursor is: saved at once (one undo step), the cursor kept after it.
             e.preventDefault();
@@ -317,13 +342,22 @@ function SubtitleCard({
             return;
           }
           // Enter splits here, so the word before it is put in the script first, not ended with a new line.
-          if (!plainEnter && phonetic.onKeyDown(e, setDraft)) {
+          if (compact && plainEnter) {
+            e.preventDefault();
+            e.stopPropagation();
+            const done = phonetic.finishWord(el);
+            if (done) setDraft(done.value);
+            el.blur();
+            return;
+          }
+          if (!splitKey && phonetic.onKeyDown(e, setDraft)) {
             // Esc closes the spellings, not the window.
             if (e.key === 'Escape') e.stopPropagation();
             return;
           }
-          if (plainEnter) {
+          if (splitKey) {
             e.preventDefault();
+            e.stopPropagation();
             const done = phonetic.finishWord(el);
             if (done) {
               setDraft(null);
@@ -342,12 +376,20 @@ function SubtitleCard({
           } else if ((e.ctrlKey || e.metaKey) && (key === 'y' || (key === 'z' && e.shiftKey)) && draft === null) {
             e.preventDefault();
             onRedo();
-          } else if (e.key === 'Escape' && draft !== null) {
+          } else if (e.key === 'Escape' && (compact || draft !== null)) {
+            // Esc drops what was typed; in Video edit's list it also ends the typing, saving nothing.
             e.stopPropagation();
+            e.preventDefault();
             setDraft(null);
+            if (compact) el.blur();
           }
         }}
-        className={`w-full min-w-0 resize-none px-2 ${compact ? 'py-0.5 leading-5' : 'py-[3px] leading-6'} rounded-md bg-transparent border border-transparent hover:border-slate-700 text-[13px] text-slate-100 whitespace-pre-wrap break-words overflow-hidden focus:outline-none focus:bg-slate-950 focus:border-indigo-500`}
+        className={`w-full min-w-0 resize-none text-[13px] text-slate-100 whitespace-pre-wrap break-words overflow-hidden focus:outline-none ${
+          compact
+            ? // No box: the text as it reads, an I-beam on hover, and only a thin ring while typing.
+              'block px-1 py-0 leading-5 rounded-[3px] bg-transparent border-0 cursor-text focus:bg-white/[0.04] focus:ring-1 focus:ring-indigo-400/60'
+            : 'px-2 py-[3px] leading-6 rounded-md bg-transparent border border-transparent hover:border-slate-700 focus:bg-slate-950 focus:border-indigo-500'
+        }`}
       />
       {compact ? null : (
         <>
@@ -367,9 +409,14 @@ function SubtitleCard({
       </span>
         </>
       )}
-      {/* Tools keep their place, shown on the picked row or under the mouse, so nothing moves. */}
+      {/* Tools keep their place, shown on the picked row or under the mouse, so nothing moves.
+          Video edit's list: only on the caption being typed in, just under it, so they never cover a text to click. */}
       <span
-        className={`${compact ? 'absolute right-1 top-1/2 -translate-y-1/2 z-10 rounded-md bg-[#14151a] border border-slate-700/80 shadow-lg shadow-black/50 px-0.5' : 'pt-[3px]'} flex items-center transition-opacity ${active && !compact ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}
+        className={
+          compact
+            ? `absolute right-1 ${last ? 'bottom-full mb-0.5' : 'top-full mt-0.5'} z-20 rounded-md bg-[#14151a] border border-slate-700/80 shadow-lg shadow-black/50 px-0.5 items-center ${editing ? 'flex' : 'hidden'}`
+            : `pt-[3px] flex items-center transition-opacity ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`
+        }
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -390,7 +437,7 @@ function SubtitleCard({
             onSplit(take(), caret);
           }}
           className={iconButton}
-          title="New subtitle from where the cursor is (Enter)"
+          title={`New subtitle from where the cursor is (${compact ? 'Ctrl+Enter' : 'Enter'})`}
           aria-label={`Split subtitle ${n}`}
         >
           <Scissors className="w-3.5 h-3.5" />
@@ -497,7 +544,7 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
     scroller: scrollRef,
     count: shown.length,
     // A row is as tall as its text box: its lines, plus padding and the line under it.
-    estimate: (p) => Math.max(1, cues[shown[p]]?.text.split('\n').length ?? 1) * (compact ? COMPACT_LINE_PX : LINE_PX) + (compact ? 9 : 15),
+    estimate: (p) => Math.max(1, cues[shown[p]]?.text.split('\n').length ?? 1) * (compact ? COMPACT_LINE_PX : LINE_PX) + (compact ? 6 : 15),
     keyOf: (p) => rowKey(cues[shown[p]], shown[p]),
     data: shown,
   });
@@ -635,7 +682,13 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
                 >
                   {(
                     [
-                      [['Enter'], 'Split at the cursor'],
+                      ...((compact
+                        ? [
+                            [['Enter'], 'Save and finish'],
+                            [['Esc'], 'Cancel the typing'],
+                            [['Ctrl', 'Enter'], 'Split at the cursor'],
+                          ]
+                        : [[['Enter'], 'Split at the cursor']]) as [string[], string][]),
                       [['Shift', 'Enter'], 'New line'],
                       [['Ctrl', 'M'], 'Merge the one below'],
                       [['Ctrl', 'Del'], 'Remove the subtitle'],

@@ -1823,7 +1823,7 @@ export const VideoEditWindow: React.FC<{
   }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
-  const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
+  const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number; absoluteStrokeWidth?: boolean }>; hint: string }[] = [
     { id: 'fav', label: 'Favourites', icon: Star, hint: 'What you starred, and what you used last' },
     { id: 'media', label: 'Media', icon: FolderOpen, hint: 'Videos and sound brought in: drag one onto the timeline' },
     { id: 'audio', label: 'Music & sound', icon: Music, hint: 'Music and sounds brought in: drag one onto an audio lane' },
@@ -2813,12 +2813,12 @@ export const VideoEditWindow: React.FC<{
                   role="tablist"
                   aria-label="Effects Library"
                   aria-orientation="vertical"
-                  className={`shrink-0 flex flex-col gap-0.5 px-1 py-1.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none] ${pageOpen ? 'border-r border-edge' : ''}`}
+                  className={`shrink-0 flex flex-col gap-1 px-1 py-2 overflow-y-auto overflow-x-hidden [scrollbar-width:none] ${pageOpen ? 'border-r border-edge' : ''}`}
                   style={{ width: railWidth }}
                 >
                   {LIBRARY_TREE.map((group, g) => (
                     <React.Fragment key={g}>
-                      {g > 0 && <span aria-hidden="true" className="shrink-0 h-px mx-2 my-1 bg-edge" />}
+                      {g > 0 && <span aria-hidden="true" className="shrink-0 h-px mx-3 my-0.5 bg-edge" />}
                       {group.items.map((id) => {
                         const item = tabs.find((t) => t.id === id);
                         if (!item) return null;
@@ -2836,17 +2836,22 @@ export const VideoEditWindow: React.FC<{
                             aria-label={label}
                             title={on && !searching ? `${label}: click again to fold the Library` : `${label}${count !== undefined ? ` (${count})` : ''}: ${hint}`}
                             onClick={() => openKind(id)}
-                            className={`relative h-13 shrink-0 rounded-[10px] flex flex-col items-center justify-center gap-0.5 cursor-default transition-colors ${
-                              on ? 'text-white bg-white/[0.08]' : 'text-slate-400 hover:text-white hover:bg-white/5'
+                            // One hit area for every kind; a pill behind the icon shows the page open, as a navigation rail does.
+                            className={`group/rail relative h-12 shrink-0 flex flex-col items-center justify-center gap-1 cursor-default outline-none ${
+                              on ? 'text-white' : 'text-slate-400 hover:text-slate-100'
                             } ${searching && count === 0 ? 'opacity-40' : ''}`}
                           >
-                            <span className="w-7.5 h-6.5 rounded-lg grid place-items-center">
-                              <Icon className="w-4 h-4" />
+                            <span
+                              className={`relative w-9 h-7 rounded-lg grid place-items-center transition-colors group-focus-visible/rail:ring-1 group-focus-visible/rail:ring-slate-400/70 ${
+                                on ? 'bg-white/[0.12]' : 'group-hover/rail:bg-white/[0.06]'
+                              }`}
+                            >
+                              <Icon className="w-[18px] h-[18px]" strokeWidth={1.75} absoluteStrokeWidth />
+                              {badge !== undefined && (
+                                <span className="absolute -top-1 -right-1.5 min-w-[15px] h-[14px] px-[3px] rounded-full bg-slate-600 ring-2 ring-[#131418] text-[9px] leading-[14px] text-center tabular-nums text-white">{badge}</span>
+                              )}
                             </span>
-                            <span className="max-w-full px-0.5 truncate text-[9.5px] leading-none tracking-tight">{RAIL_NAMES[id] ?? label}</span>
-                            {badge !== undefined && (
-                              <span className="absolute top-1 right-1 min-w-[15px] h-[14px] px-[3px] rounded-full bg-slate-700 text-[9px] leading-[14px] text-center tabular-nums text-slate-200">{badge}</span>
-                            )}
+                            <span className={`max-w-full px-0.5 truncate text-[10px] leading-none tracking-tight ${on ? 'font-medium' : ''}`}>{RAIL_NAMES[id] ?? label}</span>
                           </button>
                         );
                       })}
