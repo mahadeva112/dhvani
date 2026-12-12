@@ -417,16 +417,22 @@ export const insertChains = (pictures, { near, frames }) => {
  * laid over the video: what lies outside it is left out, what crosses its
  * edges is shortened there (its in point moved on as far, at its speed), and
  * everything is moved to start where the cut does. Each kept item is a copy.
+ * With `frame` (seconds per frame) the cut and every kept clip's edges fall on
+ * whole frames, so nothing kept runs a frame past the cut's end.
  */
-export const cutClips = ({ inserts = [], insertSounds = [], stills = [] }, cut) => {
+export const cutClips = ({ inserts = [], insertSounds = [], stills = [] }, cut, frame = 0) => {
   if (!cut) return { inserts, insertSounds, stills };
-  const from = Math.max(0, Number(cut.start) || 0);
-  const to = Number.isFinite(Number(cut.end)) && Number(cut.end) > from ? Number(cut.end) : Infinity;
+  const snap = frame > 0 ? (x) => Math.round(x / frame) * frame : (x) => x;
+  const from = snap(Math.max(0, Number(cut.start) || 0));
+  const to = Number.isFinite(Number(cut.end)) && Number(cut.end) > from ? snap(Number(cut.end)) : Infinity;
   const near0 = (x) => Math.round(x * 1e6) / 1e6;
   const span = (start, length) => {
-    const a = Math.max(start, from);
-    const b = Math.min(start + length, to);
-    return b - a > 1e-6 ? { head: a - start, start: near0(a - from), length: near0(b - a) } : null;
+    const a = Math.max(snap(start), from);
+    const b = Math.min(snap(start + length), to);
+    if (b - a <= Math.max(1e-6, frame / 2)) return null;
+    // How far into the clip the cut starts it; under half a frame is only rounding.
+    const head = a - start > Math.max(1e-6, frame / 2) ? a - start : 0;
+    return { head, start: near0(a - from), length: near0(b - a) };
   };
   const shiftKeys = (keys, by) =>
     keys ? Object.fromEntries(Object.entries(keys).map(([p, list]) => [p, list.map((k) => ({ ...k, t: near0(k.t - by) }))])) : keys;
@@ -441,7 +447,7 @@ export const cutClips = ({ inserts = [], insertSounds = [], stills = [] }, cut) 
         length: kept.length,
         from: near0(clip.from + kept.head * speed),
         ...(kept.head > 0 && { fadeIn: 0, dissolve: 0 }),
-        ...(clip.start + clip.length > to && { fadeOut: 0 }),
+        ...(snap(clip.start + clip.length) > to && { fadeOut: 0 }),
         ...(clip.keys && kept.head > 0 && { keys: shiftKeys(clip.keys, kept.head) }),
       }];
     }),
@@ -455,7 +461,7 @@ export const cutClips = ({ inserts = [], insertSounds = [], stills = [] }, cut) 
     stills: stills.flatMap((still) => {
       const kept = span(still.start, still.length);
       if (!kept) return [];
-      return [{ ...still, start: kept.start, length: kept.length, ...(kept.head > 0 && { fadeIn: 0 }), ...(still.start + still.length > to && { fadeOut: 0 }) }];
+      return [{ ...still, start: kept.start, length: kept.length, ...(kept.head > 0 && { fadeIn: 0 }), ...(snap(still.start + still.length) > to && { fadeOut: 0 }) }];
     }),
   };
 };
@@ -463,7 +469,7 @@ export const cutClips = ({ inserts = [], insertSounds = [], stills = [] }, cut) 
 export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], lead = 0, cut = null, onNote = null }) => {
   const startFrames = timecodeFrames(startTimecode, fps);
   // Video edit's cut: only that stretch of the original, from its own first frame.
-  ({ inserts, insertSounds, stills } = cutClips({ inserts, insertSounds, stills }, cut));
+  ({ inserts, insertSounds, stills } = cutClips({ inserts, insertSounds, stills }, cut, rateOf(fps).num / rateOf(fps).den));
   if (startFrames === null) throw new Error(`"${startTimecode}" is not a timecode at ${fps} fps.`);
   const t = (frames) => fcpTime(frames, fps);
   const frames = (seconds) => toFrames(seconds || 0, fps, Math.floor);
@@ -475,7 +481,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   const videoLen = video ? Math.max(1, kept(frames(video.duration))) : 0;
   // The project's lead-in: this many frames of nothing before the video, every clip as much later.
   const leadF = Math.max(0, near(lead));
-  // With a cut nothing runs past its end (a clip rounded a frame long included).
+  // With a cut nothing runs past its end.
   const length = leadF + Math.min(cutE - cutS, Math.max(
     1,
     ...tracks.map((tr) => kept(frames(tr.duration))),

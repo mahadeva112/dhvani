@@ -203,6 +203,27 @@ test("Video edit's cut keeps only that stretch: the video, the dub and the clips
   assert.match(out, /name="Original \(guide\)" offset="75\/25s" start="75\/25s" duration="100\/25s" enabled="0"/);
 });
 
+test('a cut off whole frames still ends every clip on its last frame, not one past it', () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 60, start: 0, hasVideo: true, hasAudio: true, width: 1280, height: 720, rate: '25', sampleRate: 48000, channels: 2 };
+  const shot = { duration: 30, start: 0, hasVideo: true, hasAudio: true, width: 1280, height: 720, rate: '25', sampleRate: 48000, channels: 2 };
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    startTimecode: '01:00:00:00',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 60, sampleRate: 48000, channels: 1, lines: [{ start: 13, end: 14, name: '1 a' }] }],
+    video,
+    inserts: [{ file: path.join(dir, 'shot.mp4'), info: shot, track: 2, start: 40, from: 0, length: 5, enabled: true }],
+    insertSounds: [{ file: path.join(dir, 'shot.mp4'), info: shot, lane: 0, name: 'shot audio', start: 40, from: 0, to: 5, enabled: true }],
+    cut: { start: 12.3, end: 41.7 },
+  });
+  // The cut is frames 308 to 1043: the clip from frame 1000 is 43 frames, ending with the video.
+  assert.match(out, /<asset-clip ref="s1" name="Talk - original.mp4" offset="90000\/25s" start="308\/25s" duration="735\/25s">/);
+  assert.match(out, /name="shot.mp4" offset="1000\/25s" start="0s" duration="43\/25s"/);
+  assert.match(out, /name="shot audio" offset="1000\/25s" start="0s" duration="43\/25s"/);
+  assert.match(out, /<sequence format="r1" duration="735\/25s"/);
+});
+
 test('cutClips shortens clips across the cut, leaves out those outside it and moves the rest', () => {
   const { inserts, insertSounds, stills } = cutClips(
     {
