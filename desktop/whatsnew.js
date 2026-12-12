@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.132',
+    changes: [
+      'DaVinci export: when Video edit cuts the start or end of the video, Resolve gets only the kept part too, with the dub, clips and subtitles moved to match.',
+    ],
+  },
+  {
     version: '1.5.131',
     changes: [
       'Video edit: after Ctrl+A, dragging left past the start now cuts off the start of the video (left out of the MP4); dragging right gives it back before adding black at the start.',
