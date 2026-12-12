@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.136',
+    changes: [
+      'Video edit: captions now start and end with the words in the dub. Hold till next (on the caption lane) keeps each one on screen until the next.',
+      'Looks: a new Colour look with Lift, Gamma, Gain and Offset, hex colours, Contrast, Saturation, Hue, Temp and Tint. New wipe, slide and iris transitions.',
+      'Edit a dub line’s words in the Inspector, and drag or double-click its numbers to change them. Sound is gone from the Library (music is in Media).',
+    ],
+  },
+  {
     version: '1.5.135',
     changes: [
       'Video edit: captions now sit end to end, each one staying until the next starts. Drag the edge between two to move it for both.',
