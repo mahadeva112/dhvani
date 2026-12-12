@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.133',
+    changes: [
+      'Video edit: drag the video (V1) to move the whole timeline, its sound, the dub and the captions together.',
+      'A click anywhere else now lets go of a stretch picked on the Original; DaVinci timelines of a cut video end exactly on its last frame.',
+    ],
+  },
+  {
     version: '1.5.132',
     changes: [
       'DaVinci export: when Video edit cuts the start or end of the video, Resolve gets only the kept part too, with the dub, clips and subtitles moved to match.',
