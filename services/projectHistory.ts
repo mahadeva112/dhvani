@@ -361,23 +361,6 @@ const push = (history: ProjectHistory, state: HistoryState, { label, key, now }:
 export const moveTo = (history: ProjectHistory, index: number): ProjectHistory | null =>
   index < 0 || index >= history.steps.length || index === history.at ? null : { ...history, at: index };
 
-const hasScript = (value: unknown) => {
-  const seg = value as { textTarget?: string; targetText?: string } | null;
-  return Boolean((seg?.textTarget || seg?.targetText || '').trim());
-};
-
-/**
- * The lowest step Simple Mode's Undo goes to, so Undo never takes its page
- * away: with a dub, the first step that has one; before the dub, the first
- * step with a script (the first translation, or the script pasted). Steps
- * below it, the transcript alone or nothing at all, are Pro's to go back to.
- * When no step qualifies, the step the project is at.
- */
-export const simpleUndoFloor = (history: ProjectHistory, hasDub: boolean): number => {
-  const first = history.steps.findIndex((step) => (hasDub ? Boolean(step.dub?.epoch) : step.segments.some((ref) => hasScript(history.pool[ref]))));
-  return first < 0 ? history.at : Math.min(first, history.at);
-};
-
 /** What Undo and Redo would do, by the steps' names; null where there is nothing to do. `floor`: the lowest step Undo goes to. */
 export const historyLabels = (history: ProjectHistory | null | undefined, floor = 0) => ({
   undo: history && history.at > floor ? history.steps[history.at].label : null,

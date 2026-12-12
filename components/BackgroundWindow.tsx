@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, Loader2, Music, Trash2, X } from 'lucide-react';
-import { savedStemCost } from '../../services/backgroundStems';
+import { savedStemCost } from '../services/backgroundStems';
 
-/** What Simple knows of the background kept under the dub. */
-export interface SimpleBackgroundState {
+/** What the app knows of the background kept under the dub. */
+export interface BackgroundState {
   /** The background's sound (the stems that are not the voice, summed). */
   blob: Blob;
   gainDb: number;
@@ -19,8 +19,8 @@ export const BACKGROUND_GAIN_MAX = 6;
  * costs (measured on the last run; not known before the first). On, the
  * background's volume, mute, its M&E download and Remove.
  */
-export const SimpleBackgroundWindow: React.FC<{
-  background: SimpleBackgroundState | null;
+export const BackgroundWindow: React.FC<{
+  background: BackgroundState | null;
   /** Seconds of sound that would be separated. */
   seconds: number;
   credits: { used: number; limit: number } | null;
@@ -179,86 +179,4 @@ export const SimpleBackgroundWindow: React.FC<{
       </div>
     </div>
   );
-};
-
-/** One context for the background's sound: decoding it and playing it under the dub. */
-let shared: AudioContext | null = null;
-const context = () => (shared ??= new AudioContext());
-
-/** The background's sound decoded, for its lane's wave and for playing; null while it is read or when there is none. */
-export const useDecodedBackground = (blob: Blob | null | undefined) => {
-  const [buffer, setBuffer] = useState<AudioBuffer | null>(null);
-  useEffect(() => {
-    setBuffer(null);
-    if (!blob) return;
-    let live = true;
-    void blob
-      .arrayBuffer()
-      .then((data) => context().decodeAudioData(data))
-      .then((decoded) => live && setBuffer(decoded))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [blob]);
-  return buffer;
-};
-
-/**
- * Plays the background under the dub while the player plays the dub alone
- * (with the original, its own music is already there), following the
- * player's clock: started where the playhead is, at its speed, and started
- * again there when they drift apart by more than 0.12 s (a seek does that
- * too). Its level is the one set; muted, it stays silent.
- */
-export const useBackgroundPlayback = (
-  buffer: AudioBuffer | null,
-  { on, gainDb, isPlaying, playbackRate, getTime }: { on: boolean; gainDb: number; isPlaying: boolean; playbackRate: number; getTime: () => number }
-) => {
-  const getTimeRef = useRef(getTime);
-  getTimeRef.current = getTime;
-  const gainRef = useRef<GainNode | null>(null);
-  useEffect(() => {
-    if (gainRef.current) gainRef.current.gain.value = 10 ** (gainDb / 20);
-  }, [gainDb]);
-  useEffect(() => {
-    if (!buffer || !on || !isPlaying) return;
-    const ctx = context();
-    void ctx.resume().catch(() => {});
-    const gain = ctx.createGain();
-    gain.gain.value = 10 ** (gainDb / 20);
-    gain.connect(ctx.destination);
-    gainRef.current = gain;
-    let source: AudioBufferSourceNode | null = null;
-    let startedAt = 0;
-    let offset = 0;
-    const start = () => {
-      source?.stop();
-      source?.disconnect();
-      source = null;
-      offset = Math.max(0, getTimeRef.current());
-      if (offset >= buffer.duration) return;
-      source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.playbackRate.value = playbackRate;
-      source.connect(gain);
-      startedAt = ctx.currentTime;
-      source.start(0, offset);
-    };
-    start();
-    const timer = window.setInterval(() => {
-      const expected = offset + (ctx.currentTime - startedAt) * playbackRate;
-      const now = getTimeRef.current();
-      if (!source ? now < buffer.duration : Math.abs(expected - now) > 0.12) start();
-    }, 200);
-    return () => {
-      window.clearInterval(timer);
-      source?.stop();
-      source?.disconnect();
-      gain.disconnect();
-      if (gainRef.current === gain) gainRef.current = null;
-    };
-    // gainDb is followed by its own effect, without starting again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [buffer, on, isPlaying, playbackRate]);
 };

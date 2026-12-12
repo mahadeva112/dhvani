@@ -31,7 +31,6 @@ import { readOptions } from './SyncPanel';
 import { SYNC_JOIN_PRESET_OPTIONS, SYNC_SCREEN_OPTIONS, type SyncJoinPreset, type SyncScreen } from '../services/syncService';
 import { projectName } from '../services/projects';
 import type { CartesiaUsage, GatewayUsage } from '../services/usageService';
-import { SIMPLE_STEPS_SLOT_ID, UiModeSwitch, type UiMode } from './simple/simpleRun';
 
 /** The dub language a new install starts on. */
 export const DEFAULT_TARGET_LANGUAGE = 'Hindi';
@@ -117,9 +116,6 @@ export interface ProHeaderProps {
   onOpenSyncSettings?: () => void;
   pauseSensitivity?: number;
   onResetSession?: () => void;
-  /** Simple or Pro: Simple shows its own steps in the header's centre and hides Pro's. */
-  uiMode?: UiMode;
-  onUiModeChange?: (mode: UiMode) => void;
   /** Opens Your projects, the full list (the header's Projects button). */
   onOpenQueue?: () => void;
   /** Every saved project, for the count on the Projects button. */
@@ -253,8 +249,6 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   onOpenSyncSettings,
   pauseSensitivity = 50,
   onResetSession,
-  uiMode = 'pro',
-  onUiModeChange,
   onOpenQueue,
   projects = [],
 }) => {
@@ -543,10 +537,9 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
 
   return (
     <header id={APP_HEADER_ID} className={`relative ${turbo ? 'z-[47]' : 'z-20'} w-full bg-slate-950/95 border-b border-edge/80 backdrop-blur-md select-none`}>
-      {/* Simple's six steps take more room: they share the row only from large windows up, below them they get a row of their own. */}
       <div
         className={`${turbo ? 'min-h-[50px] py-1.5' : 'min-h-[60px] py-2.5'} px-4 sm:px-6 lg:px-8 grid grid-cols-[minmax(0,1fr)_auto] ${
-          turbo ? 'md:grid-cols-[auto_minmax(0,1fr)_auto]' : uiMode === 'simple' ? 'lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]' : 'md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
+          turbo ? 'md:grid-cols-[auto_minmax(0,1fr)_auto]' : 'md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
         } items-center gap-x-4 gap-y-2.5`}
       >
         {/* Left: brand and the project in hand */}
@@ -583,12 +576,10 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           )}
         </div>
 
-        {/* Centre: the three steps; Simple Mode puts its own six here instead */}
+        {/* Centre: the three steps */}
         {turbo ? (
           /* Turbo: its pages run along the bottom instead; the page open puts its panel buttons here, so it needs no row of its own. */
           <div id={TURBO_HEADER_MID_ID} className="justify-self-center flex items-center gap-0.5 min-w-0 max-w-full overflow-hidden" />
-        ) : uiMode === 'simple' ? (
-          <div id={SIMPLE_STEPS_SLOT_ID} className="col-span-2 lg:col-span-1 row-start-2 lg:row-start-auto justify-self-center flex items-center max-w-full min-w-0" />
         ) : (
         <nav
           aria-label="Dubbing steps"
@@ -658,7 +649,6 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           {/* The step on screen puts its own buttons here (Review: Back, Translation, Tools), so they take no row of their own */}
           <div id={STEP_HEADER_SLOT_ID} className="contents" />
           {turbo && <div id={TURBO_HEADER_END_ID} className="contents" />}
-          {onUiModeChange && <UiModeSwitch mode={uiMode} onChange={onUiModeChange} />}
           <TurboModeSwitch />
           {/* The update window and notices; on Windows also a small chip while an update gets ready, then "Restart for X" (Tools → Check for updates otherwise). Desktop app only; a running dub or sync holds back the restart. */}
           <UpdateControl busy={Boolean(activity)} />
@@ -813,7 +803,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           </div>
 
           {/* On Pro's first page with no file the Projects button sits under the drop area instead. */}
-          {onOpenQueue && !(activeJob === null && activeStep === 1 && !turbo && uiMode !== 'simple') && (
+          {onOpenQueue && !(activeJob === null && activeStep === 1 && !turbo) && (
             <button
               type="button"
               onClick={() => {

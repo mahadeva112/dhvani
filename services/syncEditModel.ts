@@ -101,7 +101,7 @@ export interface SyncLineEdit {
   /** An audio clip (see AUDIO_CLIP_PREFIX): the file its parts are cut from, and the track it is on. */
   audio?: { file: string; track: string };
   /**
-   * Simple Mode: the box the user trimmed the line to on its timeline (where
+   * The box the line was trimmed to on its timeline (where
    * its first and last words go, timeline seconds). The take is stretched into
    * it at once; Regenerate voices the line again and fits the new take to it,
    * then the box is let go (services/lineTrim.ts).

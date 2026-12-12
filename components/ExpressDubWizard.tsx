@@ -80,11 +80,11 @@ import {
 } from '../services/elevenLabsService';
 import { cartesiaTakesControls, isCartesiaVoice, MIN_CARTESIA_SPEED, MAX_CARTESIA_SPEED, type CartesiaVoicePrefs } from '../services/cartesiaService';
 import { SpeakerCastCard, SavedCastMenu, genderShort, type OwnSettingControl, type HeardState } from './SpeakerCastCard';
-import { hearSpeakerVoice, pickDistinctVoices, suggestSpeakerVoices } from '../services/speakerVoice';
+import { hearSpeakerVoice, suggestSpeakerVoices } from '../services/speakerVoice';
 import { samplePassage } from '../services/samplePassages';
 import { VoiceTryLine } from './VoiceTryLine';
 import { ResetDefaultsButton } from './ResetDefaultsButton';
-import { audioBufferToWav, audioFileExtension, decodeAudioBlobUrl } from '../services/audioService';
+import { audioBufferToWav, decodeAudioBlobUrl } from '../services/audioService';
 import {
   generateTargetLanguageScript,
   downloadFile,
@@ -206,17 +206,9 @@ import { SyncEditTimeline, type AudioTrackLanes, type ExtraLane, type SyncEditSt
 import { VideoEditWindow } from './VideoEditWindow';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { VideoExportWindow } from './VideoExportWindow';
-import { SimpleMode } from './simple/SimpleMode';
-import { SimpleVideoExport } from './simple/SimpleVideoExport';
 import { ProBackgroundWindow } from './ProBackgroundWindow';
-import type { UiMode } from './simple/simpleRun';
-import { lockLines, moveLine, releaseLines } from '../services/syncAgainGuard';
-import { trimLineTo, trimmedKeys } from '../services/lineTrim';
-import { lineGainDb, mutedLineKeys, setLineGain, setLineMuted } from '../services/simpleLineEdits';
-import { joinAt, lineClips, moveClip, splitLine } from '../services/simpleLineParts';
-import { fileSafe, sliceSeconds, zipFiles } from '../services/simpleDownloads';
+import { fileSafe, sliceSeconds, zipFiles } from '../services/audioDownloads';
 import { partSpan } from '../services/dubPart';
-import { apiPostBlobAudio } from '../services/apiClient';
 import {
   backgroundOf,
   bufferChannels,
@@ -224,7 +216,6 @@ import {
   dropBackground,
   floatWav,
   keepBackground,
-  mixBackground,
   saveStemCost,
   separateBackground,
 } from '../services/backgroundStems';
@@ -520,18 +511,11 @@ const VoiceSwitch: React.FC<{ label: string; on: boolean; onChange: (on: boolean
 
 interface ExpressDubWizardProps {
   /** The step on screen, owned by App so the header can show and change it. */
-  /** Simple shows Simple Mode's five pages on this project instead of Pro's steps. */
-  uiMode?: UiMode;
-  onUiModeChange?: (mode: UiMode) => void;
-  /** The projects dubbing this one's video into other languages, itself included (Simple's language tabs). */
-  languageFamily?: { id: string; language: string }[];
   onOpenProject?: (id: string) => void;
   /** Every saved project, for the Projects strip under Pro's drop area (count, last one). */
   projects?: BatchJob[];
   /** Opens Your projects, the full window (rename, export, delete). */
   onOpenProjects?: () => void;
-  /** Simple's Add a language: this video dubbed into `language` as a project of its own, opened at once. */
-  onAddLanguage?: (language: string) => Promise<void>;
   activeStep: number;
   onStepChange: (step: number) => void;
   activeJob: BatchJob | null;
@@ -660,8 +644,6 @@ interface ExpressDubWizardProps {
   onApplySyncLine?: (unit: SyncUnitReport, text: string) => void | Promise<void>;
   /** The ElevenLabs credits used this period and the plan's limit; null when they cannot be read. */
   loadElevenCredits?: () => Promise<{ used: number; limit: number } | null>;
-  /** Simple Mode's Regenerate for a trimmed line: voices it again and fits the take to its trim box. */
-  onRegenerateTrim?: (unit: SyncUnitReport, text?: string) => Promise<void>;
   /** Asks for a new take of each of these synced lines. */
   onRetakeSyncLines?: (units: SyncUnitReport[], takes: number) => void;
   /** Uses, or turns down, the take Sync offered for a line that ran long. */
@@ -712,7 +694,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'simpleRun' | 'cast' | 'dubPart'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -723,10 +705,6 @@ interface ExpressDubWizardProps {
   onTranslateTranscript?: (options?: { fast?: boolean; natural?: boolean }) => Promise<void>;
   /** ElevenLabs' translation card for the script choice (Pro). */
   elevenTranslationCard?: React.ReactNode;
-  /** Simple: credits ElevenLabs' translation is thought to take (null hides the choice), and its start and stop. */
-  elevenEstimate?: number | null;
-  onElevenTranslate?: () => void;
-  onCancelEleven?: () => void;
   /** Saves the transcript as Dhvani JSON, paragraph text or subtitles; never transcribes or translates. */
   onExportTranscript?: (format: TranscriptFormat) => Promise<TranscriptExportResult>;
   /** Puts a cut made on the transcript screen on the project, keeping the cut as transcribed for Reset. */
@@ -773,13 +751,9 @@ interface ExpressDubWizardProps {
 }
 
 export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
-  uiMode = 'pro',
-  onUiModeChange,
-  languageFamily,
   onOpenProject,
   projects = [],
   onOpenProjects,
-  onAddLanguage,
   activeStep,
   onStepChange,
   activeJob,
@@ -859,7 +833,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   syncPendingWords = [],
   onApplySyncLine,
   loadElevenCredits,
-  onRegenerateTrim,
   onRetakeSyncLines,
   onUseOfferedTake,
   onKeepOfferedTake,
@@ -901,9 +874,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onRetranscribeAudio,
   onTranslateTranscript,
   elevenTranslationCard,
-  elevenEstimate = null,
-  onElevenTranslate,
-  onCancelEleven,
   voiceRate,
   speakerVoiceRates,
   fitTranslationToVoice = true,
@@ -1942,14 +1912,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     backToBase: () => onReviewHistory?.('base'),
   };
   // Ctrl+Z on the Dub step too; Edit timing, while open, has its own keys for the same history.
-  // Simple Mode's Check page has the same keys (Mock C).
-  const simpleChecking = uiMode === 'simple' && hasSyncReport && Boolean(activeJob) && Boolean(projectHistory);
   // Keep background takes minutes: what it adds goes on the project as it is when it ends.
-  const latestSimple = useRef({ job: activeJob, onSyncEditsChange, syncAudio });
-  latestSimple.current = { job: activeJob, onSyncEditsChange, syncAudio };
-  // And on its Script page, where Enter splits lines.
-  const simpleScriptUndo = uiMode === 'simple' && Boolean(activeJob?.simpleRun && !activeJob.simpleRun.scriptOk) && Boolean(projectHistory);
-  useReviewUndoKeys(reviewEditing || simpleChecking || simpleScriptUndo || (activeStep === 3 && Boolean(activeJob) && !editingTiming && Boolean(projectHistory)), reviewUndo);
+  const latestJob = useRef({ job: activeJob, onSyncEditsChange, syncAudio });
+  latestJob.current = { job: activeJob, onSyncEditsChange, syncAudio };
+  useReviewUndoKeys(reviewEditing || (activeStep === 3 && Boolean(activeJob) && !editingTiming && Boolean(projectHistory)), reviewUndo);
   /**
    * Puts the caret in a cue's dub line once its row is on screen: at its start after an Enter split,
    * at its end when the line is opened to edit it in place.
@@ -2209,11 +2175,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   );
   const listenOriginal = useCallback((t: number) => switchTrack('source', { seek: t, play: true }), [switchTrack]);
 
-  /** Simple's Script step: the script is made and waits to be read, so each line's fit is worked out for it. */
-  const simpleReading = uiMode === 'simple' && Boolean(activeJob?.simpleRun && !activeJob.simpleRun.scriptOk) && !awaitingScript && !hasSyncReport;
   const syncPreview = useSyncPreview({
     enabled:
-      ((activeStep === 2 && !awaitingScript) || (activeStep === 3 && !hasSyncReport) || simpleReading) && !isSyncing && segments.length > 0,
+      ((activeStep === 2 && !awaitingScript) || (activeStep === 3 && !hasSyncReport)) && !isSyncing && segments.length > 0,
     segments,
     precision: syncOptions.precision,
     join: syncOptions.join,
@@ -3533,7 +3497,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     onAskAgain: onSmallerAskAgain,
   });
 
-  // Keep background and the line downloads: Simple's Check and Pro's Save the dub / Edit timing use the same handlers.
+  // Keep background and the line downloads: Save the dub and Edit timing use these handlers.
   const background = backgroundOf(activeJob ?? null);
   const decodeBlob = async (blob: Blob) => {
     const url = URL.createObjectURL(blob);
@@ -3544,7 +3508,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     }
   };
   const changeKeptBackground = (next: { edits: SyncEdits; tracks: AudioTrack[] } | null, label: string) => {
-    const { onSyncEditsChange: change } = latestSimple.current;
+    const { onSyncEditsChange: change } = latestJob.current;
     if (next && change) change(next.edits, label, next.tracks);
   };
   /** Keep background: ElevenLabs Stem Separation on the original, its voices left out, kept as the track `background`. Paid: only on the user's click. */
@@ -3562,24 +3526,24 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           const after = loadElevenCredits ? await loadElevenCredits().catch(() => null) : null;
           const credits = before && after ? Math.max(0, after.used - before.used) : null;
           if (credits) saveStemCost(credits, sound.duration);
-          const latest = latestSimple.current;
+          const latest = latestJob.current;
           const [info] = (await latest.syncAudio?.onImport([new File([floatWav(bufferChannels(sound), sound.sampleRate)], 'Background.wav', { type: 'audio/wav' })])) ?? [];
           if (!info) throw new Error('The background came back but could not be kept.');
-          const now = latestSimple.current;
+          const now = latestJob.current;
           const kept = keepBackground(now.job?.syncEdits, now.job?.syncAudioTracks, info);
           now.onSyncEditsChange?.(kept.edits, 'Keep background', kept.tracks);
           return { credits, format };
         }
       : undefined;
   const setKeptBackground = (patch: { gainDb?: number; muted?: boolean }) => {
-    const now = latestSimple.current.job;
+    const now = latestJob.current.job;
     changeKeptBackground(
       changeBackground(now?.syncEdits, now?.syncAudioTracks, patch),
       patch.muted !== undefined ? (patch.muted ? 'Mute background' : 'Unmute background') : 'Background volume'
     );
   };
   const removeKeptBackground = () => {
-    const now = latestSimple.current.job;
+    const now = latestJob.current.job;
     changeKeptBackground(dropBackground(now?.syncEdits, now?.syncAudioTracks), 'Remove background');
   };
   /** Music & effects: the background as separated, at its own rate (the user's volume is for the mix, not for M&E). */
@@ -3665,377 +3629,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         onClose={() => setBackgroundOpen(false)}
       />
     ) : null;
-
-  // Simple Mode: the same project through five pages, run by the same handlers Pro's buttons use.
-  if (uiMode === 'simple') {
-    const job = activeJob ?? null;
-    const units = hasSyncReport ? job?.syncReport?.units ?? [] : [];
-    const bank = job?.syncBank ?? null;
-    const lockedKeys = new Set(Object.entries(job?.syncEdits ?? {}).filter(([, edit]) => edit?.locked).map(([key]) => key));
-    /** The dub as it plays now with the background under it at its level, cut to the part dubbed; 32-bit float WAV. */
-    const dubWithBackground = async (): Promise<Blob> => {
-      const now = latestSimple.current.job;
-      const kept = backgroundOf(now);
-      if (!now?.syncedBlob || !kept) throw new Error('There is no dub or no background to mix.');
-      let mixed = await mixBackground(await decodeBlob(now.syncedBlob), await decodeBlob(kept.blob), kept.gainDb);
-      if (now.dubPart) {
-        const span = partSpan(now.segments, now.dubPart);
-        mixed = sliceSeconds(mixed, span.start, span.end);
-      }
-      return floatWav(bufferChannels(mixed), mixed.sampleRate);
-    };
-    const backgroundAudible = Boolean(background && !background.muted && job?.syncedBlob);
-    const saveWithBackground = async (mp3: boolean) => {
-      if (!job) return;
-      try {
-        await saveFileAs(
-          async () => {
-            const wav = await dubWithBackground();
-            return mp3 ? apiPostBlobAudio('/audio/mp3', wav) : wav;
-          },
-          `${projectFileStem(job)} - ${targetLanguage} - with background.${mp3 ? 'mp3' : 'wav'}`,
-          mp3 ? { description: 'MP3 audio', mime: 'audio/mpeg', extension: '.mp3' } : { description: 'WAV audio', mime: 'audio/wav', extension: '.wav' }
-        );
-      } catch (err) {
-        reportError(err, { title: 'Saving the dub with its background failed', safe: 'The dub and the background are unchanged; Dub only still saves the dub alone.' });
-      }
-    };
-    const voiceName =
-      availableVoices.find((voice) => voice.voice_id === elVoiceId)?.name ?? POPULAR_ELEVENLABS_VOICES.find((voice) => voice.id === elVoiceId)?.name ?? null;
-    return (
-      <SimpleMode
-        job={job}
-        segments={segments}
-        uploadArea={<MediaStrip hero file={null} audioBuffer={null} onFileSelect={onFileSelect} onLoadSample={onLoadSampleSession} reading={reading} />}
-        languages={languages}
-        sourceLanguage={sourceLanguage}
-        targetLanguage={targetLanguage}
-        onSourceLanguageChange={onSourceLanguageChange}
-        onTargetLanguageChange={onTargetLanguageChange}
-        multiSpeakerInput
-        voiceName={voiceName}
-        speakers={
-          transcribed && multiSpeaker
-            ? setupSpeakers.map((sp) => {
-                const first = segments.filter((seg) => speakerOf(seg) === sp.name).sort((a, b) => a.startTime - b.startTime)[0];
-                const voiceId = voiceOfSpeaker(sp.name);
-                const full = (availableVoices.find((v) => v.voice_id === voiceId)?.name || POPULAR_ELEVENLABS_VOICES.find((v) => v.id === voiceId)?.name || 'Voice').trim();
-                return {
-                  name: sp.name,
-                  color: sp.color,
-                  cues: sp.cues,
-                  seconds: sp.seconds,
-                  voiceName: full.split(/\s+[-–—|]\s+/)[0] || full,
-                  firstLine: first ? { start: first.startTime, end: first.endTime, text: (first.textSource || first.originalText || '').trim() } : null,
-                };
-              })
-            : []
-        }
-        renderSpeakerVoicePicker={(speaker, anchor, close) => (
-          <AnchoredPopover anchor={anchor} onClose={close} width={620} height={560} label={`Voice for ${speaker}`}>
-            <VoiceSelectorCard
-              elVoiceId={voiceOfSpeaker(speaker)}
-              // The main voice picked for a speaker leaves them on it, as the Cast does.
-              onElVoiceIdChange={(id) => {
-                onCastChange?.(speaker, id === elVoiceId ? null : id);
-                close();
-              }}
-              heading={`Voice for ${speaker}`}
-              shortlist
-              layout="list"
-              compact
-              pinnedVoiceIds={setupPinnedVoices}
-              availableVoices={availableVoices}
-              loading={voicesLoading}
-              targetLanguage={targetLanguage}
-              voiceEngine={voiceEngine}
-              onVoiceEngineChange={onVoiceEngineChange}
-              className="h-full"
-            />
-          </AnchoredPopover>
-        )}
-        renderSpeakerVoiceTry={(speaker) => tryControls(speaker)}
-        scriptUnits={simpleReading ? linePreview?.units ?? null : null}
-        onShorter={async (unit, avoid) => (await suggestLine(unit, avoid, 'shorter', 1))[0]?.text ?? null}
-        onCheckWording={(unit, text) => checkLine(unit, { text }, 'shorter')}
-        onUseWording={(unit, text) => useLine(unit, text)}
-        onRestoreTexts={restoreCueTexts}
-        onAutoCast={
-          availableVoices.length > 0 && onUpdateJobFields
-            ? (run) => {
-                // The speaker heard most keeps the main voice; everyone else without one of their own gets a different voice.
-                const cast = { ...(activeJob?.cast || {}) };
-                const need = setupSpeakers.slice(1).filter((sp) => !cast[sp.name]?.voiceId);
-                const picked = pickDistinctVoices(availableVoices, need.length, {
-                  language: targetLanguage,
-                  engine: voiceEngine,
-                  taken: [elVoiceId, ...Object.values(cast).map((c) => c.voiceId)],
-                });
-                need.forEach((sp, i) => {
-                  if (picked[i]) cast[sp.name] = { voiceId: picked[i].voice_id };
-                });
-                onUpdateJobFields({ cast, simpleRun: { ...run, voicesAuto: true } });
-              }
-            : undefined
-        }
-        renderVoicePicker={(anchor, close) => (
-          <AnchoredPopover anchor={anchor} onClose={close} width={620} height={560} label="Voice">
-            <VoiceSelectorCard
-              elVoiceId={elVoiceId}
-              onElVoiceIdChange={(id) => {
-                onElVoiceIdChange(id);
-                close();
-              }}
-              shortlist
-              layout="list"
-              compact
-              pinnedVoiceIds={setupPinnedVoices}
-              availableVoices={availableVoices}
-              loading={voicesLoading}
-              targetLanguage={targetLanguage}
-              voiceEngine={voiceEngine}
-              onVoiceEngineChange={onVoiceEngineChange}
-              className="h-full"
-            />
-          </AnchoredPopover>
-        )}
-        transcribed={transcribed}
-        scriptPending={awaitingScript}
-        hasDub={hasSyncReport}
-        isTranscribing={isTranscribing}
-        isTranslating={Boolean(isTranslatingLanguage)}
-        dubRunning={dubRunning}
-        transcribeStatus={pipelineStatus}
-        translationProgress={translationProgress}
-        syncProgress={syncProgress}
-        onSetRun={(run) => onUpdateJobFields?.({ simpleRun: run })}
-        onSetDubPart={(part) => onUpdateJobFields?.({ dubPart: part })}
-        onRetranslateCues={(cues, signal) =>
-          retranslateCues(cues, {
-            sourceLanguage: job?.detectedLanguage || sourceLanguage || '',
-            targetLanguage,
-            customPrompt: job?.customPrompt || customPrompt || '',
-            signal,
-          }).then((result) => result.segments)
-        }
-        onHearOriginal={(start, end) => onPlaySegmentSolo({ id: 'listen-again', startTime: start, endTime: end, duration: end - start })}
-        onTranscribe={onAutoTranscribe}
-        // Simple translates with Natural: whole sentences in spoken language, checked lightly; about half Full's time.
-        onTranslate={() => (onTranslateTranscript ? onTranslateTranscript({ natural: true }) : Promise.reject(new Error('Translation is not available.')))}
-        elevenEstimate={elevenEstimate}
-        onElevenTranslate={onElevenTranslate}
-        onCancelEleven={onCancelEleven}
-        onStartDub={startDub}
-        onCancelTranscription={onCancelTranscription}
-        onCancelTranslation={onCancelTranslation}
-        onCancelSync={onCancelSync}
-        renderScriptPaste={(open, onClose) => (
-          <CustomScriptAlignModal
-            isOpen={open}
-            onClose={onClose}
-            segments={segments}
-            targetLanguage={targetLanguage}
-            audioDuration={job?.audioBuffer?.duration}
-            onApplyAlignedScript={(items) => {
-              handleApplyAlignedSegments(items);
-              onClose();
-            }}
-          />
-        )}
-        units={units}
-        player={{
-          currentTime,
-          isPlaying,
-          getLiveTime,
-          playbackRate,
-          duration: duration || job?.audioBuffer?.duration || 0,
-          onSeek,
-          onTogglePlay,
-          onPlaybackRateChange,
-          trackMode,
-          onTrackModeChange,
-          levels: mixerLevels,
-          onLevelChange: onMixerLevelChange,
-        }}
-        video={reviewVideo.video}
-        onUpdateSegment={onUpdateSegment}
-        onSplitSegment={(id, halves) =>
-          onReplaceSegments(latestSegments.current.flatMap((seg) => (String(seg.id) === String(id) ? halves : [seg])))
-        }
-        onRedoLine={onApplySyncLine}
-        busyLineKey={syncTakesBusy}
-        lockedKeys={lockedKeys}
-        onToggleLock={
-          bank && onSyncEditsChange
-            ? (key) => {
-                const edits = job?.syncEdits ?? null;
-                const number = segments.findIndex((seg) => String(seg.id) === key) + 1;
-                if (lockedKeys.has(key)) onSyncEditsChange(releaseLines(edits, [key], bank) ?? {}, `Unlock line ${number}`);
-                else onSyncEditsChange(lockLines(edits, [key], bank), `Lock line ${number}`);
-              }
-            : undefined
-        }
-        onMoveLine={
-          bank && onSyncEditsChange
-            ? (key, delta) => {
-                const next = Math.abs(delta) >= 0.005 ? moveLine(job?.syncEdits, key, delta, bank) : null;
-                const number = segments.findIndex((seg) => String(seg.id) === key) + 1;
-                if (next) onSyncEditsChange(next, `Move line ${number}`);
-              }
-            : undefined
-        }
-        onTrimLine={
-          bank && onSyncEditsChange
-            ? (key, box) => {
-                const next = trimLineTo(job?.syncEdits, key, box, bank);
-                const number = segments.findIndex((seg) => String(seg.id) === key) + 1;
-                if (next) onSyncEditsChange(next, `Trim line ${number}`);
-              }
-            : undefined
-        }
-        onEditLines={
-          bank && onSyncEditsChange
-            ? (changes, label) => {
-                // As Edit timing writes them: the lines' parts replaced, each line's lock as it was.
-                const edits = job?.syncEdits ?? {};
-                const next = { ...edits };
-                for (const [key, parts] of Object.entries(changes)) next[key] = { ...edits[key], parts, locked: edits[key]?.locked ?? false };
-                onSyncEditsChange(next, label);
-              }
-            : undefined
-        }
-        snap={onUpdateJobFields ? !job?.syncSnapOff : undefined}
-        onSnapChange={onUpdateJobFields && ((on) => onUpdateJobFields({ syncSnapOff: on ? null : true }))}
-        speakerLevels={
-          job?.syncBaseReport?.mix && onSpeakerLevelChange && onSpeakerMonitorChange
-            ? { levels: job.syncSpeakerLevels || {}, monitor: speakerMonitor || {}, onLevel: onSpeakerLevelChange, onMonitor: onSpeakerMonitorChange }
-            : undefined
-        }
-        trimmedKeys={new Set(trimmedKeys(job?.syncEdits))}
-        lineClips={
-          bank
-            ? Object.fromEntries(
-                Object.keys(job?.syncEdits ?? {})
-                  .map((key) => [key, lineClips(job?.syncEdits, key, bank)] as const)
-                  .filter(([, clips]) => clips.length > 1)
-              )
-            : undefined
-        }
-        onSplitLine={
-          bank && onSyncEditsChange
-            ? (key, t) => {
-                const next = splitLine(job?.syncEdits, key, t, bank);
-                const number = segments.findIndex((seg) => String(seg.id) === key) + 1;
-                if (next) onSyncEditsChange(next, `Cut line ${number}`);
-              }
-            : undefined
-        }
-        onJoinClips={
-          bank && onSyncEditsChange
-            ? (key, clipId) => {
-                const next = joinAt(job?.syncEdits, key, clipId, bank);
-                const number = segments.findIndex((seg) => String(seg.id) === key) + 1;
-                if (next) onSyncEditsChange(next, `Join line ${number}`);
-              }
-            : undefined
-        }
-        onMoveClip={
-          bank && onSyncEditsChange
-            ? (key, clipId, delta) => {
-                const next = moveClip(job?.syncEdits, key, clipId, delta, bank);
-                const number = segments.findIndex((seg) => String(seg.id) === key) + 1;
-                if (next) onSyncEditsChange(next, `Move part of line ${number}`);
-              }
-            : undefined
-        }
-        onRegenerateTrim={onRegenerateTrim}
-        history={onReviewHistory ? { undoLabel: reviewUndo.undoLabel, redoLabel: reviewUndo.redoLabel, onUndo: reviewUndo.undo, onRedo: reviewUndo.redo } : undefined}
-        pendingWordKeys={new Set(syncPendingWords)}
-        lineGains={Object.fromEntries(units.map((unit) => [unit.key, lineGainDb(job?.syncEdits, unit.key)]))}
-        mutedKeys={new Set(mutedLineKeys(job?.syncEdits))}
-        onSetLineGain={
-          bank && onSyncEditsChange
-            ? (key, db) => {
-                const next = setLineGain(job?.syncEdits, key, db, bank);
-                const number = segments.findIndex((seg) => String(seg.id) === key) + 1;
-                if (next) onSyncEditsChange(next, `Line ${number} volume`);
-              }
-            : undefined
-        }
-        onSetLineMuted={
-          bank && onSyncEditsChange
-            ? (key, muted) => {
-                const next = setLineMuted(job?.syncEdits, key, muted, bank);
-                const number = segments.findIndex((seg) => String(seg.id) === key) + 1;
-                if (next) onSyncEditsChange(next, muted ? `Take out line ${number}` : `Put back line ${number}`);
-              }
-            : undefined
-        }
-        onDownloadLine={downloadLine}
-        loadCredits={loadElevenCredits}
-        onDownloadMp3={hasSyncReport ? (backgroundAudible ? () => saveWithBackground(true) : onDownloadMp3) : undefined}
-        onDownloadSpeakers={
-          job && (job.syncedStems?.length ?? 0) > 1
-            ? async () => {
-                const stems = job.syncedStems ?? [];
-                try {
-                  await saveFileAs(
-                    () =>
-                      zipFiles(
-                        stems.map((stem) => ({
-                          name: `${projectFileStem(job)} - ${targetLanguage} - ${fileSafe(stem.speaker)}.${audioFileExtension(stem.blob)}`,
-                          blob: stem.blob,
-                        }))
-                      ),
-                    `${projectFileStem(job)} - ${targetLanguage} - speakers.zip`,
-                    { description: 'Zip file', mime: 'application/zip', extension: '.zip' }
-                  );
-                } catch (err) {
-                  reportError(err, { title: 'Download speakers failed', safe: 'The dub is unchanged.' });
-                }
-              }
-            : undefined
-        }
-        onDownloadLines={downloadLines}
-        onDownloadScriptCsv={() => handleExportTargetScript('csv')}
-        background={background}
-        onKeepBackground={runKeepBackground}
-        onSetBackground={setKeptBackground}
-        onRemoveBackground={removeKeptBackground}
-        onDownloadBackground={downloadKeptBackground}
-        onDownloadDubOnly={onDownloadWav}
-        languageFamily={languageFamily}
-        onOpenProject={onOpenProject}
-        onAddLanguage={onAddLanguage}
-        onOpenPro={() => {
-          onUiModeChange?.('pro');
-          if (hasSyncReport) setStepOverride(3);
-        }}
-        onDownloadWav={backgroundAudible ? () => void saveWithBackground(false) : onDownloadWav}
-        onDownloadSrt={onDownloadSrt}
-        renderVideoExport={
-          reviewVideo.video && job
-            ? (onClose) => (
-                <SimpleVideoExport
-                  video={reviewVideo.video!}
-                  dub={job.syncedBlob ?? null}
-                  mixDub={backgroundAudible ? dubWithBackground : undefined}
-                  audioReady={!syncEditStatus || syncEditStatus.state === 'ready'}
-                  length={duration || job.audioBuffer?.duration || 0}
-                  style={captionStyle}
-                  mix={videoMix}
-                  name={`${projectFileStem(job)} - ${targetLanguage}`}
-                  trim={job.dubPart ? partSpan(job.segments, job.dubPart) : null}
-                  onClose={onClose}
-                  onError={(err) => reportError(err, { title: 'Export MP4 failed', safe: 'The dub and the video are unchanged.' })}
-                />
-              )
-            : null
-        }
-        onNewDub={onResetSession}
-      />
-    );
-  }
 
   /** The cast, one row per speaker: on Source & voice, and narrow (rows wrap) in Turbo's Voices panel in Video edit. */
   // After the transcript, even with one speaker: the Cast is where every voice is picked.
@@ -6579,7 +6172,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   onDownloadLine={
                     downloadLine &&
                     ((key) => {
-                      const unit = latestSimple.current.job?.syncReport?.units.find((u) => u.key === key);
+                      const unit = latestJob.current.job?.syncReport?.units.find((u) => u.key === key);
                       if (unit) void downloadLine(unit);
                     })
                   }

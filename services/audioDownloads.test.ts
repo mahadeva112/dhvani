@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import JSZip from 'jszip';
-import { fileSafe, sampleRange, uniqueNames, zipFiles } from './simpleDownloads.ts';
+import { fileSafe, sampleRange, uniqueNames, zipFiles } from './audioDownloads.ts';
 
 test('file names keep letters of any script and lose the rest', () => {
   assert.equal(fileSafe('Speaker 1'), 'Speaker_1');

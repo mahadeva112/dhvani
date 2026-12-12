@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, startTransition } from 'react';
 import { RefreshCw, AlertTriangle, Languages, X } from 'lucide-react';
 import { ProHeader, DEFAULT_LANGUAGES, DEFAULT_TARGET_LANGUAGE, HeaderQuota } from './components/ProHeader';
-import type { UiMode } from './components/simple/simpleRun';
 import { ExpressDubWizard, stepForJob } from './components/ExpressDubWizard';
 import { useTrackMixer } from './components/useTrackMixer';
 import { syncFraction } from './components/SyncPanel';
@@ -208,7 +207,7 @@ const withHistoryStep = (
   return { job: { ...withEpoch, projectHistory: history }, dropped };
 };
 /**
- * Any change to the dub (Edit timing, a retake, Sync again, Simple's timeline)
+ * Any change to the dub (Edit timing, a retake, Sync again, Video edit)
  * takes the hand-edited synced subtitles with it, in the same step: each
  * caption stays on the words it shows. A change that sets the subtitles itself,
  * or the history (undo, redo), is left as it is.
@@ -286,14 +285,12 @@ import {
   keepRecentSyncs,
   moveTo,
   recordProjectStep,
-  simpleUndoFloor,
   stateAt,
   type HistoryState,
   type ProjectHistory,
 } from './services/projectHistory';
 import { audioParts, hasEdits, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine } from './services/syncEditService';
 import { isTrackLane } from './services/syncEditModel';
-import { fitTakeToTrim, trimDirection } from './services/lineTrim';
 import { alignTakeWords, carryCopyAudio, carryTakes, fitTakeToParts, knownWords, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
 import { readRetakePlacement } from './services/retakePlacement';
 import { dotsToPauses, normalizePauses, stripPauses } from './server/lib/linePauses.js';
@@ -332,7 +329,6 @@ import {
   clearAllJobsFromStorage,
 } from './services/storageService';
 import { byNewest, projectFileStem, projectName } from './services/projects';
-import { languageFamily, sisterJob } from './services/languageFamily';
 import { cuesInPart, partSpan, shiftToPart } from './services/dubPart';
 import {
   exportProject,
@@ -613,14 +609,6 @@ export default function App() {
       /* Storage off: the mode lasts until the app closes. */
     }
   }, [trackMode]);
-  /*
-   * Simple Mode is hidden (user's choice, 2026-12-06): Dhvani always opens in
-   * Pro and the header has no Simple | Pro switch, whatever mode was saved
-   * before. The Simple code stays in components/simple; Pro's Keep background
-   * window and line downloads still use parts of it. Projects are the same in
-   * both modes, so one made in Simple opens in Pro as it is.
-   */
-  const uiMode = 'pro' as UiMode;
 
   // Modals & Settings
   const [isVoiceSettingsOpen, setIsVoiceSettingsOpen] = useState<boolean>(false);
@@ -1804,9 +1792,9 @@ export default function App() {
   const synthBufferField = playsSynced ? 'syncedAudioBuffer' : 'synthAudioBuffer';
   // Until there is a dub the original is the only thing to hear, whatever mode was last picked.
   const playMode: AudioTrackMode = synthAudioUrl ? trackMode : 'source';
-  // The listening faders of the Dub step and of Simple's Check page (the same levels); every other step hears both tracks at full level.
+  // The listening faders of the Dub step; every other step hears both tracks at full level.
   const mixerElements = useMemo(() => ({ source: sourceAudioRef, synth: synthAudioRef }), []);
-  const mixer = useTrackMixer(mixerElements, activeStep === 3 || (uiMode === 'simple' && dubMade));
+  const mixer = useTrackMixer(mixerElements, activeStep === 3);
 
   /*
    * While Edit timing is open, the dub is played live from the sync's lines
@@ -4192,42 +4180,6 @@ export default function App() {
   };
 
   /**
-   * Simple Mode's Regenerate for a trimmed line (ElevenLabs-like): voices the
-   * line again, read a bit faster or slower toward its trim box, puts the take
-   * in, then stretches it to fill the box exactly (lineTrim). Words as written
-   * now; nothing else moves. A take that doesn't go in leaves the box marked.
-   */
-  const handleRegenerateTrim = async (unit: SyncUnitReport, text?: string) => {
-    const job = activeJob;
-    const box = job?.syncEdits?.[unit.key]?.trim;
-    if (!job || !box) return;
-    const before = job.syncTakes?.[unit.key]?.active ?? null;
-    const spoken = Math.max(0.01, (unit.placedEnd ?? 0) - (unit.placedStart ?? 0));
-    const words = text?.trim() && text.trim() !== unit.text ? dotsToPauses(text.trim()) : undefined;
-    await handleVoiceSyncTakes(unit, { direction: trimDirection(spoken, box), text: words, count: 1 }, { use: true });
-    // The take goes in through the queue: wait (up to 3 s) until the project has it.
-    const now = await new Promise<BatchJob | null>((resolve) => {
-      const t0 = Date.now();
-      const look = () => {
-        const fresh = queueRef.current.find((j) => j.id === job.id);
-        if (fresh && (fresh.syncTakes?.[unit.key]?.active ?? null) !== before) return resolve(fresh);
-        if (Date.now() - t0 > 3000) return resolve(null);
-        window.setTimeout(look, 40);
-      };
-      look();
-    });
-    if (!now?.syncBank || !now.syncBaseReport) return;
-    const edits = fitTakeToTrim(now.syncEdits, unit.key, now.syncBank, box);
-    if (!edits) return;
-    updateJob(now.id, { syncEdits: edits, syncReport: measureEdits(now.syncBaseReport, now.syncBank, edits) }, { label: 'Regenerate: new take fitted to its length' });
-    scheduleSyncEditRender(
-      now.id,
-      { bank: now.syncBank, bankBlob: now.syncBankBlob, baseReport: now.syncBaseReport, edits, sourceDuration: sourceDurationOf(now), source: now.audioBuffer },
-      0
-    );
-  };
-
-  /**
    * Asks for a new take of synced lines: the next Sync voices each again with
    * its own seed, `takes` times, and keeps the take that fits best. A line
    * locked in Edit timing keeps its take and is skipped.
@@ -4845,8 +4797,6 @@ export default function App() {
     if (!start) return;
     const history = catchUpProject(start, { ...current, syncEpoch: syncIdOf(job) });
     const want = index === -1 ? history.at - 1 : index === -2 ? history.at + 1 : index;
-    // Simple Mode's Undo stops at the first translation (or the first dub, once there is one): the page stays.
-    if (uiMode === 'simple' && want < history.at && want < simpleUndoFloor(history, Boolean(syncIdOf(job)))) return;
     const target = moveTo(history, want);
     if (!target) return;
     const { state, scriptOnly } = stateAt(target);
@@ -4924,12 +4874,11 @@ export default function App() {
         ? {
             entries: historyEntries(activeHistory),
             at: activeHistory.at,
-            labels: historyLabels(activeHistory, uiMode === 'simple' && activeJob ? simpleUndoFloor(activeHistory, Boolean(syncIdOf(activeJob))) : 0),
+            labels: historyLabels(activeHistory, 0),
             goTo: (index: number) => void goToHistoryStepRef.current(activeJobIdForHistory, index),
           }
         : undefined,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeHistory, activeJobIdForHistory, uiMode, activeJob && Boolean(syncIdOf(activeJob))]
+    [activeHistory, activeJobIdForHistory]
   );
 
   // Undo from a callback made earlier still runs with what the app has now.
@@ -5300,33 +5249,6 @@ export default function App() {
   );
 
   const handleRenameJob = useCallback((id: string, name: string) => updateJob(id, { name }), [updateJob]);
-
-  /** The projects dubbing the active one's video, itself included, each with its language (Simple's language tabs). */
-  const activeFamily = useMemo(() => (activeJob ? languageFamily(queue, activeJob) : []), [queue, activeJob]);
-
-  /**
-   * Simple's Add a language: the active project's video dubbed into
-   * `language` as a project of its own beside it, opened at once; its Simple
-   * run translates it, stops for the script to be read, then dubs it. A
-   * language the video already has opens that project instead.
-   */
-  const handleAddLanguage = useCallback(
-    async (language: string) => {
-      if (!activeJob) return;
-      const there = languageFamily(queue, activeJob).find((j) => j.language === language);
-      if (there) {
-        handleSelectJob(there.id);
-        return;
-      }
-      const job = sisterJob(activeJob, language, Math.random().toString(36).substring(2, 9));
-      await saveJobToStorage(job);
-      pauseAll();
-      seekAll(0);
-      setQueue((prev) => [job, ...prev]);
-      setActiveJobId(job.id);
-    },
-    [activeJob, queue, handleSelectJob, pauseAll, seekAll]
-  );
 
   /**
    * Saves a project, with its media, edits and takes, as one .dhvani file to
@@ -6111,7 +6033,6 @@ export default function App() {
         pauseSensitivity={activeJob?.analysisSensitivity ?? 50}
         projects={queue}
         onResetSession={handleResetSession}
-        uiMode={uiMode}
       />
 
       {/* First-run setup: keys straight into the machine's config, no terminal. */}
@@ -6274,7 +6195,6 @@ export default function App() {
       {/* Main Express Dubbing Studio */}
       <main className="flex-1 flex flex-col px-4 py-4 sm:px-6 sm:py-6 lg:px-8 2xl:px-10 w-full mx-auto min-w-0">
         <ExpressDubWizard
-          uiMode={uiMode}
           activeStep={activeStep}
           onStepChange={handleStepChange}
           activeJob={activeJob}
@@ -6284,11 +6204,9 @@ export default function App() {
           onLoadSampleSession={handleLoadSampleSession}
           targetLanguage={activeJob?.language || selectedLanguage}
           onTargetLanguageChange={handleLanguageChange}
-          languageFamily={activeFamily}
           onOpenProject={handleSelectJob}
           projects={queue}
           onOpenProjects={() => setIsQueueModalOpen(true)}
-          onAddLanguage={handleAddLanguage}
           sourceLanguage={activeJob?.sourceLanguage ?? sourceLanguage}
           onSourceLanguageChange={handleSourceLanguageChange}
           languages={DEFAULT_LANGUAGES}
@@ -6372,7 +6290,6 @@ export default function App() {
           syncPendingWords={activeJob?.syncPendingWords || []}
           onApplySyncLine={handleApplySyncLine}
           loadElevenCredits={loadElevenCredits}
-          onRegenerateTrim={handleRegenerateTrim}
           onRetakeSyncLines={handleRetakeSyncLines}
           onUseOfferedTake={handleUseOfferedTake}
           onKeepOfferedTake={handleKeepOfferedTake}
@@ -6435,9 +6352,6 @@ export default function App() {
           onRetranslateSegments={handleRetranslateWithPrompt}
           onRetranscribeAudio={handleRetranscribeAudio}
           onTranslateTranscript={handleTranslateTranscript}
-          elevenEstimate={elevenTranslationOn && activeJob?.file ? elevenEstimate(activeJob) : null}
-          onElevenTranslate={() => activeJob && void eleven.start({ ...activeJob, language: activeJob.language || selectedLanguage }, 'apply')}
-          onCancelEleven={() => activeJob && eleven.cancel(activeJob.id)}
           elevenTranslationCard={
             // Off in API settings → the card stays hidden, unless a run on this job already started.
             activeJob && (elevenTranslationOn || activeJob.elevenTranslation) && (activeJob.detectedLanguage || activeJob.sourceLanguage || '').toLowerCase() !== (activeJob.language || '').toLowerCase() ? (
@@ -6478,8 +6392,7 @@ export default function App() {
       </main>
 
       {/* ElevenLabs still dubbing after the script page was left (Compare: Dhvani's lines came first). */}
-      {uiMode === 'pro' &&
-        activeJob?.elevenTranslation &&
+      {activeJob?.elevenTranslation &&
         (activeJob.elevenTranslation.status === 'sending' || activeJob.elevenTranslation.status === 'dubbing') &&
         activeJob.segments.some((s) => s.textTarget || s.targetText) && (
           <div role="status" className="fixed bottom-4 right-4 z-40 flex items-center gap-2.5 pl-3 pr-1.5 py-1.5 rounded-full bg-slate-900/95 border border-indigo-500/50 shadow-xl shadow-black/40 text-[12px] text-slate-200">

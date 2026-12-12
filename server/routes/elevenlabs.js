@@ -198,7 +198,7 @@ elevenLabsRouter.post(
 );
 
 /**
- * POST /api/elevenlabs/stem-separation — Simple's Keep background: the
+ * POST /api/elevenlabs/stem-separation — Keep background: the
  * project's sound split by ElevenLabs into stems, replied as their zip, the
  * format in X-Dhvani-Stem-Format. A video's sound is taken out first (FLAC,
  * full band). Paid in ElevenLabs credits: the app sends it only when the

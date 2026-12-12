@@ -1,7 +1,7 @@
 import { MAX_EDIT_RATE, MIN_EDIT_RATE, partsOf, spokenSpan, type SyncBank, type SyncEditPart, type SyncEdits } from './syncEditModel.ts';
 
 /**
- * Simple Mode's trim, as ElevenLabs Dubbing does it: drag a dub line's edge
+ * Trim to a box, as ElevenLabs Dubbing does it: drag a dub line's edge
  * and the line fills the new length. The line's words are stretched into the
  * box at once (speed, pitch kept), so it is heard straight away; Regenerate
  * then voices it again, read a bit faster or slower toward the box, and the

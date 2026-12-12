@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 
 /**
- * Simple Mode's extra downloads, as ElevenLabs Dubbing Studio offers them:
+ * Extra downloads, as ElevenLabs Dubbing Studio offers them:
  * each speaker's track and every line of the dub, each as its own file in
  * one zip. The audio is the dub as it plays now; nothing is rendered again.
  */

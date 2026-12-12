@@ -145,7 +145,7 @@ test('Sync changed lines only holds every other line, then lets them go as they 
   assert.equal(releaseLines({ a: locked.a }, ['a'], b), null);
 });
 
-test('Simple Mode moves a whole dub line: its chunks together, copies stay, never before 0:00', () => {
+test('Moving a whole dub line: its chunks together, copies stay, never before 0:00', () => {
   const chunked = line('1', 3, { chunks: [{ from: 0, to: 800, startSample: 3000 }, { from: 800, to: 2000, startSample: 4200 }] });
   const b = bank([chunked, line('2', 8)]);
   const moved = moveLine(null, '1', 0.5, b)!;

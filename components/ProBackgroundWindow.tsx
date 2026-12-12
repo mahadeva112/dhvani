@@ -1,15 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { SimpleBackgroundWindow, type SimpleBackgroundState } from './simple/SimpleBackground';
+import { BackgroundWindow, type BackgroundState } from './BackgroundWindow';
 
 /**
- * Pro's Keep background: Simple's Background window, opened from Save the
+ * Pro's Keep background: the Background window, opened from Save the
  * dub or a track's menu in Edit timing. It reads the ElevenLabs credits
  * left when it opens and again after a run, so the cost line is current.
  * Once kept, the background is the Pro track `background`: Edit timing's
  * lanes and Dub + tracks already have it.
  */
 export const ProBackgroundWindow: React.FC<{
-  background: SimpleBackgroundState | null;
+  background: BackgroundState | null;
   seconds: number;
   loadCredits?: () => Promise<{ used: number; limit: number } | null>;
   onKeep: (signal: AbortSignal) => Promise<{ credits: number | null; format: string }>;
@@ -30,7 +30,7 @@ export const ProBackgroundWindow: React.FC<{
     };
   }, [loadCredits]);
   return (
-    <SimpleBackgroundWindow
+    <BackgroundWindow
       {...rest}
       credits={credits}
       onKeep={async (signal) => {

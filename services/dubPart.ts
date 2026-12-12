@@ -2,7 +2,7 @@ import type { AudioSegment } from '../types.ts';
 
 /**
  * Dub only part of the video, as ElevenLabs Dubbing Studio offers it: the
- * user picks a stretch in Simple's Setup, and only the lines said in it are
+ * project has a stretch picked (old Simple Mode projects), and only the lines said in it are
  * translated and voiced; the transcript outside it is kept, untranslated,
  * so nothing is lost. The downloads (MP4, audio, subtitles) are cut to the
  * stretch, its edges moved out to the lines it holds so no line is cut off.

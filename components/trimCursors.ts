@@ -1,4 +1,4 @@
-// The trim, roll and fade cursors Edit timing (Pro) and Simple Mode's timeline share.
+// The trim, roll and fade cursors of Edit timing and Video edit.
 
 /**
  * DaVinci Resolve's trim cursors, 28 px: ◂] trims a part's end, [▸ its start,

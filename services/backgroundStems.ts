@@ -3,7 +3,7 @@ import { apiAudioUpload } from './apiClient.ts';
 import { AUDIO_CLIP_PREFIX, type AudioFileRecord, type AudioTrack, type SyncEdits } from './syncEditModel.ts';
 
 /**
- * Simple's Keep background, as ElevenLabs Dubbing keeps a video's music:
+ * Keep background, as ElevenLabs Dubbing keeps a video's music:
  * ElevenLabs Stem Separation splits the original's sound into stems; the
  * voice stem is left out and the rest (music, sounds) summed into one
  * Background, which goes under the dub as a track. Paid in ElevenLabs

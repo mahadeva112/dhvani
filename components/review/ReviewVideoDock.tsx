@@ -80,11 +80,11 @@ export const ReviewVideoDock: React.FC<
     onPlaybackRateChange?: (rate: number) => void;
     /** Original or the dub, once there is a dub to hear. */
     track?: { dub: boolean; onChange: (dub: boolean) => void } | null;
-    /** Puts it away; Show video in the player brings it back. Omitted (Simple Mode): no Hide button. */
+    /** Puts it away; Show video in the player brings it back. Omitted: no Hide button. */
     onHide?: () => void;
     /** Picks another video file in its place. Omitted: no Replace button. */
     onReplace?: () => void;
-    /** The line being said, under the picture. Off (Simple Mode), where the list beside it already shows that line: the picture takes the room. */
+    /** The line being said, under the picture. Off where the list beside it already shows that line: the picture takes the room. */
     lineUnder?: boolean;
     className?: string;
   }
