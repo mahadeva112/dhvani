@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.129',
+    changes: [
+      'Video edit: press Ctrl+A, then drag anything on the timeline to move it all at once, picture and sound together. Dragging right adds black and silence before the video; the Lead-in box in the Project panel sets it too.',
+      'The MP4, the DaVinci timeline, the dub-timed subtitles and the saved dub all start after that lead-in, so they stay in step.',
+    ],
+  },
+  {
     version: '1.5.128',
     changes: [
       'Video edit captions list: plain text, click a caption to change it, click anywhere else or press Enter to keep it. Ctrl+Enter splits it there.',
