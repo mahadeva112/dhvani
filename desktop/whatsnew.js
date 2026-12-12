@@ -11,6 +11,7 @@ window.WHATS_NEW = [
       'Holding a clip at the right edge carries the timeline on with no end; zoom goes further out and in, and clips show their line colour again.',
       'Captions join the group pick in Video edit, and Ctrl+A picks everything.',
       'The Retake window numbers a line as the line card does, and the Export subtitles preview keeps the picture with the dub.',
+      'Simple mode, already put away, is now removed from the app; projects made in it open in Pro as before.',
     ],
   },
   {
