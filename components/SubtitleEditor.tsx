@@ -93,10 +93,12 @@ const StampField: React.FC<{ value: number; label: string; onCommit: (seconds: n
 /** The row's columns, shared by the header so they line up. */
 const ROW_GRID = 'grid grid-cols-[1.5rem_4.6rem_4.6rem_minmax(0,1fr)_2.6rem_2.2rem_6rem] gap-x-1.5';
 /** The simple list (Video edit): when it starts, then the words; the tools float over the row. */
-const ROW_GRID_COMPACT = 'grid grid-cols-[3.2rem_minmax(0,1fr)] gap-x-1';
+const ROW_GRID_COMPACT = 'grid grid-cols-[3.2rem_minmax(0,1fr)_auto] gap-x-1';
 /** 3.8 -> "0:03.8" */
 const shortTime = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(1).padStart(4, '0')}`;
 
+/** Video edit's list: as tall as a line of text, so the row keeps its height while its buttons show. */
+const rowButton = 'w-6 h-5 inline-flex items-center justify-center rounded-[5px] text-slate-400 hover:text-slate-100 hover:bg-white/[0.08] cursor-default';
 const iconButton =
   'w-6 h-6 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default';
 
@@ -269,7 +271,7 @@ function SubtitleCard({
       onClick={() => onPick(true)}
       className={`group ${compact ? `relative ${ROW_GRID_COMPACT} py-[3px]` : `${ROW_GRID} py-[3px] border-b border-slate-800/80`} items-start px-1.5 cursor-default transition-[background-color,box-shadow] duration-700 ${
         fresh ? 'ring-2 ring-inset ring-indigo-400/70' : ''
-      } ${active ? 'bg-indigo-500/[0.10] shadow-[inset_2px_0_0_#818cf8]' : 'hover:bg-slate-800/40'} ${text.trim() ? '' : 'opacity-50'}`}
+      } ${active ? `${editing ? 'bg-indigo-500/[0.16]' : 'bg-indigo-500/[0.10]'} shadow-[inset_2px_0_0_#818cf8]` : 'hover:bg-slate-800/40'} ${text.trim() ? '' : 'opacity-50'}`}
     >
       {compact ? (
         // Simple: only when it starts; amber with a dot when something needs a look.
@@ -386,8 +388,8 @@ function SubtitleCard({
         }}
         className={`w-full min-w-0 resize-none text-[13px] text-slate-100 whitespace-pre-wrap break-words overflow-hidden focus:outline-none ${
           compact
-            ? // No box: the text as it reads, an I-beam on hover, and only a thin ring while typing.
-              'block px-1 py-0 leading-5 rounded-[3px] bg-transparent border-0 cursor-text focus:bg-white/[0.04] focus:ring-1 focus:ring-indigo-400/60'
+            ? // No box: the text as it reads, an I-beam on hover; while typing the row lights up, not the text.
+              'block px-1 py-0 leading-5 bg-transparent border-0 cursor-text'
             : 'px-2 py-[3px] leading-6 rounded-md bg-transparent border border-transparent hover:border-slate-700 focus:bg-slate-950 focus:border-indigo-500'
         }`}
       />
@@ -410,11 +412,11 @@ function SubtitleCard({
         </>
       )}
       {/* Tools keep their place, shown on the picked row or under the mouse, so nothing moves.
-          Video edit's list: only on the caption being typed in, just under it, so they never cover a text to click. */}
+          Video edit's list: only on the caption being typed in, at the end of its own row, the text making room for them. */}
       <span
         className={
           compact
-            ? `absolute right-1 ${last ? 'bottom-full mb-0.5' : 'top-full mt-0.5'} z-20 rounded-md bg-[#14151a] border border-slate-700/80 shadow-lg shadow-black/50 px-0.5 items-center ${editing ? 'flex' : 'hidden'}`
+            ? `items-center ${editing ? 'flex' : 'hidden'}`
             : `pt-[3px] flex items-center transition-opacity ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`
         }
         onClick={(e) => e.stopPropagation()}
@@ -423,7 +425,7 @@ function SubtitleCard({
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onWrap(take())}
-          className={iconButton}
+          className={compact ? rowButton : iconButton}
           title={`Wrap again to ${limits.maxChars} characters × ${limits.maxLines} ${limits.maxLines === 1 ? 'line' : 'lines'}`}
           aria-label={`Wrap subtitle ${n} again`}
         >
@@ -436,7 +438,7 @@ function SubtitleCard({
             const caret = caretSet.current && ta.current ? ta.current.selectionStart : null;
             onSplit(take(), caret);
           }}
-          className={iconButton}
+          className={compact ? rowButton : iconButton}
           title={`New subtitle from where the cursor is (${compact ? 'Ctrl+Enter' : 'Enter'})`}
           aria-label={`Split subtitle ${n}`}
         >
@@ -447,7 +449,7 @@ function SubtitleCard({
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onMerge(take())}
           disabled={last}
-          className={`${iconButton} text-indigo-300 disabled:opacity-30 disabled:pointer-events-none`}
+          className={`${compact ? rowButton : `${iconButton} text-indigo-300`} disabled:opacity-30 disabled:pointer-events-none`}
           title={`Merge ${String(index + 2).padStart(2, '0')} into ${n} (Ctrl+M)`}
           aria-label={`Merge subtitle ${String(index + 2).padStart(2, '0')} into ${n}`}
         >
@@ -457,7 +459,7 @@ function SubtitleCard({
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={onDelete}
-          className={`${iconButton} hover:text-rose-300`}
+          className={`${compact ? rowButton : iconButton} hover:text-rose-300`}
           title="Remove this subtitle (Ctrl+Delete)"
           aria-label={`Remove subtitle ${n}`}
         >
