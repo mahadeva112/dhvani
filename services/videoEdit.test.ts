@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, freeVideoTrack, insertAt, insertFrom, insertLength, isTrimmed, joinVideoInserts, MIN_CAPTION_SECONDS, pasteVideoInserts, placeVideoInsert, shiftVideoInserts, splitVideoInsert, thumbCount, thumbTimes, topVideoTrack, trimVideoInsert, videoInsertEnd, visibleInserts } from './videoEdit.ts';
+import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, closeCaptionGaps, dragCaption, freeVideoTrack, insertAt, insertFrom, insertLength, isTrimmed, joinVideoInserts, MIN_CAPTION_SECONDS, pasteVideoInserts, placeVideoInsert, shiftVideoInserts, splitVideoInsert, thumbCount, thumbTimes, topVideoTrack, trimVideoInsert, videoInsertEnd, visibleInserts } from './videoEdit.ts';
 
 test('V2 accepts adjacent clips, rejects overlaps, and recovers a clip when moved away from the timeline end', () => {
   const file = new File([], 'clip.mp4');
@@ -355,4 +355,35 @@ test('pasted clips land at the playhead with their gaps; a full track sends a co
   assert.deepEqual(copies.map(({ clip, from }) => [clip.start, clip.track, from]), [[10, 2, 'a'], [13, 2, 'b']]);
   const onTop = pasteVideoInserts([a], 1.5, [a, b], 30, () => 'x');
   assert.deepEqual(onTop.map(({ clip }) => [clip.id, clip.start, clip.track]), [['x', 1.5, 3]]);
+});
+
+const JOINED = [
+  { start: 1, end: 3, text: 'a' },
+  { start: 3, end: 5, text: 'b' },
+  { start: 5, end: 7, text: 'c' },
+];
+
+test('closeCaptionGaps runs each caption on until the next starts', () => {
+  const gaps = [
+    { start: 1, end: 2, text: 'a' },
+    { start: 3, end: 5.5, text: 'b' },
+    { start: 5, end: 6, text: 'c' },
+  ];
+  assert.deepEqual(closeCaptionGaps(gaps).map((c) => [c.start, c.end]), [[1, 3], [3, 5], [5, 6]]);
+  assert.equal(closeCaptionGaps(JOINED), JOINED);
+});
+
+test('dragCaption rolls an edge two captions share, for both', () => {
+  const later = dragCaption(JOINED, 0, 'end', 0.5);
+  assert.deepEqual(later.map((c) => [c.start, c.end]), [[1, 3.5], [3.5, 5], [5, 7]]);
+  const earlier = dragCaption(JOINED, 1, 'start', -0.5);
+  assert.deepEqual(earlier.map((c) => [c.start, c.end]), [[1, 2.5], [2.5, 5], [5, 7]]);
+  // The neighbour keeps its least length.
+  assert.equal(dragCaption(JOINED, 0, 'end', 9)[1].start, 5 - MIN_CAPTION_SECONDS);
+});
+
+test('dragCaption slides a caption between touching neighbours, leaving no gap', () => {
+  const moved = dragCaption(JOINED, 1, 'move', 0.5);
+  assert.deepEqual(moved.map((c) => [c.start, c.end]), [[1, 3.5], [3.5, 5.5], [5.5, 7]]);
+  assert.equal(dragCaption(JOINED, 1, 'move', 9)[1].end, 7 - MIN_CAPTION_SECONDS);
 });

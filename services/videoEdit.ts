@@ -780,11 +780,35 @@ export const captionZoneAt = (x: number, width: number, edgePx = 6): CaptionZone
 const ms = (t: number) => Math.round(t * 1000) / 1000;
 
 /**
- * Caption `index` dragged `dt` seconds by `zone`. It stays between its
- * neighbours (never over them), at least MIN_CAPTION_SECONDS long, and inside
- * 0–`total`. An edge that comes within `snapWithin` seconds of a time in
- * `snaps` (the playhead) lands on it. Returns the list unchanged when nothing
- * moved, so a drag back to where it began is no change.
+ * Captions with no gap between them: each one stays on screen until the next
+ * one starts (an overlap is cut there too). The last keeps its own end. Times
+ * are in order. Returns the list unchanged when there was nothing to close.
+ */
+export const closeCaptionGaps = <T extends { start: number; end: number }>(cues: T[]): T[] => {
+  let next: T[] | null = null;
+  for (let i = 0; i < cues.length - 1; i++) {
+    const cue = cues[i];
+    const after = cues[i + 1].start;
+    if (after > cue.start && Math.abs(after - cue.end) > 0.0005) {
+      next ??= [...cues];
+      next[i] = { ...cue, end: after };
+    }
+  }
+  return next ?? cues;
+};
+
+/** Two captions touch when one ends where the next starts. */
+const touching = (a: { end: number }, b: { start: number }) => Math.abs(a.end - b.start) < 0.0005;
+
+/**
+ * Caption `index` dragged `dt` seconds by `zone`, as a clip on an audio
+ * track. An edge it shares with a neighbour moves for both (a roll), and a
+ * caption moved whole takes its touching neighbours' edges along (a slide), so
+ * no gap opens between them. A free edge stops at its neighbour. Every caption
+ * stays at least MIN_CAPTION_SECONDS long, and inside 0–`total`. An edge that
+ * comes within `snapWithin` seconds of a time in `snaps` (the playhead) lands
+ * on it. Returns the list unchanged when nothing moved, so a drag back to where
+ * it began is no change.
  */
 export const dragCaption = <T extends { start: number; end: number }>(
   cues: T[],
@@ -795,8 +819,13 @@ export const dragCaption = <T extends { start: number; end: number }>(
 ): T[] => {
   const cue = cues[index];
   if (!cue || !Number.isFinite(dt)) return cues;
-  const lo = index > 0 ? cues[index - 1].end : 0;
-  const hi = index < cues.length - 1 ? cues[index + 1].start : total;
+  const prev = index > 0 ? cues[index - 1] : null;
+  const after = index < cues.length - 1 ? cues[index + 1] : null;
+  const joinedBefore = Boolean(prev && touching(prev, cue));
+  const joinedAfter = Boolean(after && touching(cue, after));
+  // A shared edge can go as far as leaves the neighbour its least; a free one only up to the neighbour.
+  const lo = prev ? (joinedBefore ? prev.start + MIN_CAPTION_SECONDS : prev.end) : 0;
+  const hi = after ? (joinedAfter ? after.end - MIN_CAPTION_SECONDS : after.start) : total;
   const snap = (t: number) => {
     let best = t;
     let gap = snapWithin;
@@ -829,6 +858,8 @@ export const dragCaption = <T extends { start: number; end: number }>(
   if (start === cue.start && end === cue.end) return cues;
   const next = [...cues];
   next[index] = { ...cue, start, end };
+  if (prev && joinedBefore && start !== cue.start) next[index - 1] = { ...prev, end: start };
+  if (after && joinedAfter && end !== cue.end) next[index + 1] = { ...after, start: end };
   return next;
 };
 

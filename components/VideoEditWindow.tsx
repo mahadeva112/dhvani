@@ -32,7 +32,7 @@ import type { SyncEdits } from '../services/syncEditModel';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
 import { LiveTimecode, formatTimecode } from './TimelineControls';
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
-import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, closeCaptionGaps, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
 import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonPrepare } from './PersonLane';
 import type { PersonCut } from './CaptionLook';
@@ -560,7 +560,7 @@ export const VideoEditWindow: React.FC<{
   clock,
   projectName,
   targetLanguage,
-  captions,
+  captions: captionsGiven,
   dubDrag,
   followDubDrag,
   captionsEdited,
@@ -1092,19 +1092,20 @@ export const VideoEditWindow: React.FC<{
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
-  /** The trim as a drag on its handles has it, while it lasts. */
+  /** The trim as a drag of the whole timeline past its start has it, while it lasts. */
   const [trimDraft, setTrimDraft] = useState<VideoTrim | null>(null);
   const trimNow = clampTrim(trimDraft ?? trim, length);
   const trimmed = length > 0 && isTrimmed(trimNow, length);
-  const saveTrim = (next: VideoTrim) => {
-    const kept = clampTrim(next, length);
-    onTrimChange(isTrimmed(kept, length) ? kept : null);
-  };
+  // Captions run on until the next one starts, as clips laid end to end on an audio track: no gap between two.
+  const captions = useMemo(() => closeCaptionGaps(captionsGiven), [captionsGiven]);
   /** The captions as a drag on their lane has them, while it lasts. */
   const [draft, setDraft] = useState<EditedSubtitle[] | null>(null);
   /** The captions as a drag of the dub has them, while it lasts: only this window draws again on each frame, not the Dub page. */
   const dubDragEdits = useDubDrag(dubDrag);
-  const followed = useMemo(() => (dubDragEdits && followDubDrag ? followDubDrag(captions, dubDragEdits) : null), [dubDragEdits, captions, followDubDrag]);
+  const followed = useMemo(() => {
+    const moved = dubDragEdits && followDubDrag ? followDubDrag(captions, dubDragEdits) : null;
+    return moved ? closeCaptionGaps(moved) : null;
+  }, [dubDragEdits, captions, followDubDrag]);
   const cues = draft ?? followed ?? captions;
   const active = useCaptionAt(cues, clock);
   const [picked, setPicked] = useState(-1);
@@ -1312,33 +1313,11 @@ export const VideoEditWindow: React.FC<{
   playheadRef.current = clock.currentTime;
   /** Splitting and joining captions, for the Blade and the keys: always with the newest captions and limits. */
   const captionOps = useRef({ split: (_index: number, _at: number): boolean => false, join: (_index: number): boolean => false });
-  const actions = useRef({ saveCaptions, moveCaptionsWithDub, onSeek, saveTrim });
-  actions.current = { saveCaptions, moveCaptionsWithDub, onSeek, saveTrim };
-  const trimRef = useRef(trimNow);
-  trimRef.current = trimNow;
-  const trimDrag = useRef<{ edge: 'start' | 'end'; snapWithin: number } | null>(null);
+  const actions = useRef({ saveCaptions, moveCaptionsWithDub, onSeek });
+  actions.current = { saveCaptions, moveCaptionsWithDub, onSeek };
   // Read at a press, which may come from an older render's handler.
   const snapRef = useRef(snap);
   snapRef.current = snap;
-
-  // I and O put the video's start and end at the playhead, as in most editors; never while typing.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
-      const k = e.key.toLowerCase();
-      if (k !== 'i' && k !== 'o') return;
-      e.preventDefault();
-      const at = playheadRef.current;
-      const kept = trimRef.current;
-      // A start past the end (or an end before the start) would leave less than the least: nothing happens.
-      if (k === 'i' ? at > kept.end - MIN_TRIM_SECONDS : at < kept.start + MIN_TRIM_SECONDS) return;
-      actions.current.saveTrim(k === 'i' ? { ...kept, start: at } : { ...kept, end: at });
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   // The speed, from the keyboard (there is no speed button): [ slower, ] faster, \ back to 1×; never while typing.
   const rateKeys = useRef({ rate: playbackRate, set: onPlaybackRateChange });
@@ -1400,33 +1379,6 @@ export const VideoEditWindow: React.FC<{
   const lanes = useMemo<ExtraLane[]>(() => {
     const videoLane = (laneClock: LaneClock) => {
       const { pct, windowSeconds, onScreen, timeAt } = laneClock;
-      const handle = (edge: 'start' | 'end') => ({
-        onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
-          if (e.button !== 0) return;
-          e.stopPropagation();
-          const laneWidth = e.currentTarget.parentElement?.getBoundingClientRect().width || 1;
-          trimDrag.current = { edge, snapWithin: snapRef.current ? (SNAP_PX / laneWidth) * windowSeconds : 0 };
-          e.currentTarget.setPointerCapture(e.pointerId);
-        },
-        onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
-          const d = trimDrag.current;
-          if (!d) return;
-          let t = timeAt(e.clientX);
-          if (Math.abs(t - playheadRef.current) <= d.snapWithin) t = playheadRef.current;
-          setTrimDraft(clampTrim({ ...trimRef.current, [d.edge]: t }, length));
-        },
-        onPointerUp: () => {
-          if (!trimDrag.current) return;
-          trimDrag.current = null;
-          const next = trimRef.current;
-          setTrimDraft(null);
-          actions.current.saveTrim(next);
-        },
-        onPointerCancel: () => {
-          trimDrag.current = null;
-          setTrimDraft(null);
-        },
-      });
       const cutLook = { background: 'repeating-linear-gradient(135deg, rgba(10,11,13,0.82) 0 6px, rgba(10,11,13,0.6) 6px 12px)' };
       return (
       <>
@@ -1457,7 +1409,7 @@ export const VideoEditWindow: React.FC<{
             className="absolute inset-0 z-[6] cursor-crosshair"
             onPointerDown={(e) => {
               e.stopPropagation();
-              setEditNote("The main video (V1) can't be cut yet: trim its start and end, or cut clips on V2 and above.");
+              setEditNote("The main video (V1) can't be cut yet: cut clips on V2 and above.");
             }}
           />
         )}
@@ -1489,21 +1441,6 @@ export const VideoEditWindow: React.FC<{
             {trimNow.end < length && (
               <span className="absolute top-0 bottom-0" style={{ ...cutLook, left: `${pct(trimNow.end)}%`, width: `${pct(length) - pct(trimNow.end)}%` }} title="Cut off: left out of the MP4" />
             )}
-            {(['start', 'end'] as const).map((edge) => (
-              <div
-                key={edge}
-                role="slider"
-                aria-label={edge === 'start' ? 'Where the video starts' : 'Where the video ends'}
-                aria-valuenow={Math.round(trimNow[edge] * 10) / 10}
-                tabIndex={-1}
-                {...handle(edge)}
-                title={edge === 'start' ? 'Drag to cut off the start · I sets it at the playhead' : 'Drag to cut off the end · O sets it at the playhead'}
-                className="absolute top-0 bottom-0 z-10 w-3 -ml-1.5 flex items-center justify-center cursor-ew-resize touch-none group"
-                style={{ left: `${pct(trimNow[edge])}%` }}
-              >
-                <span className={`h-full w-1 rounded-sm ${trimmed ? 'bg-amber-400' : 'bg-amber-400/40 group-hover:bg-amber-400'}`} />
-              </div>
-            ))}
           </>
         )}
       </>
@@ -1579,7 +1516,7 @@ export const VideoEditWindow: React.FC<{
                   drag.current = null;
                   setDraft(null);
                 }}
-                title={`${formatCaptionTime(cue.start)} – ${formatCaptionTime(cue.end)}\n${cue.text}\n\nDrag to move it · drag an edge to change when it starts or ends · click to go there`}
+                title={`${formatCaptionTime(cue.start)} – ${formatCaptionTime(cue.end)}\n${cue.text}\n\nDrag to move it (its neighbours give way) · drag an edge between two to move it for both · click to go there`}
                 className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] ${moving ? 'leading-[15px] pt-0.5' : 'leading-[20px]'} truncate cursor-default touch-none select-none ${
                   n === active || n === picked || groupIds.captions.has(String(n)) ? 'bg-sky-400/35 border-sky-200 text-white' : 'bg-sky-500/15 border-sky-400/40 text-sky-100 hover:bg-sky-500/25'
                 }`}
