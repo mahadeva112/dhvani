@@ -91,6 +91,10 @@ export type TimelineZoom = ReturnType<typeof useTimelineZoom>;
  * `endGutter` reserves a fraction of the visible window after the content at the far right.
  * `runway` is time after the content that a zoomed-in window can scroll on into, as
  * DaVinci Resolve's timeline goes on past its last clip; `extent` is where it ends.
+ * `reach` stretches it further, to that time, even when zoomed all the way out:
+ * a clip held at the right edge while dragged carries the timeline on with it.
+ * `zoomOutPast` lets zooming out go on past the whole timeline, to that many
+ * times it, as DaVinci Resolve's does: the timeline then sits small at the left.
  *
  * With `glide`, following playback moves the timeline smoothly under a
  * playhead that stops at GLIDE_ANCHOR, as a DAW does, instead of paging.
@@ -98,14 +102,19 @@ export type TimelineZoom = ReturnType<typeof useTimelineZoom>;
  * given the `strip` ref, and only those are moved, on the GPU, each frame;
  * the timeline is drawn again only once it has moved that far.
  */
-export const useTimelineZoom = (total: number, currentTime: number, { wheelScrollsTime = true, glide = false, endGutter = 0, runway = 0, smoothScroll = false } = {}) => {
+export const useTimelineZoom = (total: number, currentTime: number, { wheelScrollsTime = true, glide = false, endGutter = 0, runway = 0, reach = 0, smoothScroll = false, zoomOutPast = 1 } = {}) => {
   const contentShare = 1 - endGutter;
   const fullSpan = Math.max(MIN_FULL_SECONDS, total / contentShare);
-  const extent = Math.max(fullSpan, total + runway);
-  const lastStart = (span: number) => span >= fullSpan ? 0 : Math.max(0, total - span * contentShare, runway > 0 ? extent - span : 0);
+  /** The farthest zoom out: the whole timeline, or with `zoomOutPast` more than it. */
+  const maxSpan = fullSpan * Math.max(1, zoomOutPast);
   // Seconds on screen; null is the whole timeline.
   const [zoomSpan, setZoomSpan] = useState<number | null>(null);
-  const windowSeconds = zoomSpan === null ? fullSpan : Math.min(zoomSpan, fullSpan);
+  const windowSeconds = zoomSpan === null ? fullSpan : Math.min(zoomSpan, maxSpan);
+  const extent = Math.max(fullSpan, total + runway, reach, windowSeconds);
+  const lastStart = (span: number) => {
+    const reached = Math.max(0, reach - span);
+    return span >= fullSpan ? reached : Math.max(0, total - span * contentShare, runway > 0 ? extent - span : 0, reached);
+  };
   const maxStart = lastStart(windowSeconds);
   const [rawStart, setRawStart] = useState(0);
   // Where the drawn window starts; while gliding, what is on screen may have moved on from it.
@@ -174,8 +183,8 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
   /** Shows `span` seconds, keeping `anchor` (a time) at `at` (0-1 across the lanes). */
   const zoomTo = (span: number, anchor: number, at: number) => {
     endSettle();
-    const next = clamp(span, MIN_WINDOW_SECONDS, fullSpan);
-    if (next >= fullSpan - 1e-6) {
+    const next = clamp(span, MIN_WINDOW_SECONDS, maxSpan);
+    if (Math.abs(next - fullSpan) < 1e-6 * fullSpan) {
       setZoomSpan(null);
       setRawStart(0);
       return;
@@ -202,7 +211,7 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
    * whole track, goes back to the zoom it left, with the playhead on screen.
    */
   const toggleFit = () => {
-    if (zoomSpan !== null && windowSeconds < fullSpan) {
+    if (zoomSpan !== null && Math.abs(windowSeconds - fullSpan) > 1e-6) {
       beforeFit.current = { span: windowSeconds, start: view.current };
       fitAll();
       return;
@@ -314,10 +323,14 @@ export const useTimelineZoom = (total: number, currentTime: number, { wheelScrol
     viewStart,
     strip,
     glideTo: glide ? glideTo : undefined,
-    zoomed: zoomSpan !== null && windowSeconds < fullSpan,
-    /** Seconds shown when zoomed all the way out. */
+    /** Zoomed in or out from the whole timeline: Fit has something to do. */
+    zoomed: zoomSpan !== null && Math.abs(windowSeconds - fullSpan) > 1e-6,
+    /** Seconds shown when the whole timeline fits. */
     fullSpan,
+    /** Seconds shown zoomed all the way out. */
+    maxSpan,
     canZoomIn: windowSeconds > MIN_WINDOW_SECONDS + 1e-6,
+    canZoomOut: windowSeconds < maxSpan - 1e-6,
     follow,
     setFollow,
     scrollTo,

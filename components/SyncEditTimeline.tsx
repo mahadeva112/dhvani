@@ -57,7 +57,7 @@ import { MarkerFlags, MarkerLines, MarkerList, newMarker, sortMarkers } from './
 import type { TimelineNote } from '../types';
 import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
 import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, isStreamedAudio, wantsDetail, type WaveAudio } from '../services/waveform';
-import { LINE_HUES, hueOf, mutedOf, shadeOf, tintOf, withAlpha } from './lineColors';
+import { LINE_HUES, hueOf, shadeOf, tintOf, withAlpha } from './lineColors';
 import { readWaveAudio } from '../services/audioService';
 import { alignTakeWords } from '../services/syncTakesService';
 import { isVideoFile } from '../services/davinciExport';
@@ -220,8 +220,10 @@ const landing = (unit: SyncUnitReport | undefined, tolerance: number) => {
 
 /** Pixels within which an edge snaps. */
 const SNAP_PX = 8;
-/** Video edit's zoom slider, all the way in: about five frames on screen. */
-const SLIDER_MIN_SECONDS = 0.2;
+/** Video edit's zoom slider, all the way in: two or three frames on screen, the ruler still marking each (Ctrl + wheel goes closer). */
+const SLIDER_MIN_SECONDS = 0.1;
+/** Zooming out goes on past the whole timeline to this many times it, as DaVinci Resolve's does. */
+const ZOOM_OUT_PAST = 4;
 
 /** What an edge can snap to: an original line's start or end, another line's edge, or the playhead. */
 type SnapKind = 'start' | 'end' | 'edge' | 'playhead';
@@ -524,7 +526,8 @@ const PartWave: React.FC<{
       h: height,
       from: start + a * rate,
       to: start + b * rate,
-      style: bandTop ? tintOf(hue, 0.62, 0.92) : tintOf(hue, 0.82),
+      // The line's own colour, as bright as the Dub player draws it (user, 2026-12-12: the muted look read as faded).
+      style: bandTop ? hue : tintOf(hue, 0.82),
       gain: (t) => {
         // t is in the bank; the fades are in the part's own (played) time.
         const at = (t - start) / rate;
@@ -641,8 +644,8 @@ const ClipBox = React.memo<ClipBoxProps>(
           ...(laneTop !== undefined && { top: laneTop, height: laneHeight - 10 }),
           left: `${left}%`,
           width: `${width}%`,
-          // Video edit: quiet colours and a near-black hairline, as DaVinci draws clips.
-          background: pro ? mutedOf(hue, 0.46) : shadeOf(hue, 0.5),
+          // Video edit and Edit timing: a dark ground in the line's colour under its bright wave, as the Dub player has it, and a near-black hairline.
+          background: pro ? shadeOf(hue, 0.26) : shadeOf(hue, 0.5),
           borderColor: pro ? 'rgba(0,0,0,0.7)' : shadeOf(hue, 0.3),
           backgroundImage: part.muted ? 'repeating-linear-gradient(135deg, rgba(148,163,184,0.18) 0 4px, transparent 4px 8px)' : undefined,
         }}
@@ -661,7 +664,7 @@ const ClipBox = React.memo<ClipBoxProps>(
         <span
           className={`absolute inset-x-0 ${pro ? 'top-0 text-[11px] px-1.5' : 'bottom-0 text-[10.5px] px-1'} flex items-center gap-1 overflow-hidden whitespace-nowrap font-medium leading-none pointer-events-none`}
           // Always white: the band is a dark shade of the line's colour in either theme (Light turns text-white black).
-          style={{ height: NAME_BAND_PX, background: pro ? mutedOf(hue, 0.34) : shadeOf(hue, 0.38), color: 'rgba(255,255,255,0.92)' }}
+          style={{ height: NAME_BAND_PX, background: shadeOf(hue, 0.38), color: 'rgba(255,255,255,0.92)' }}
         >
           <span className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />
           {chunk.label}
@@ -1584,6 +1587,8 @@ export interface DubLineActions {
   retake: () => void;
   set: (patch: Partial<Pick<SyncEditPart, 'rate' | 'gainDb' | 'fadeIn' | 'fadeOut'>>) => void;
   unpick: () => void;
+  /** Ctrl + A: every line of the dub. */
+  selectAll: () => void;
   /** The timeline's own keys (D, Q, L, N, /, ← →, F2, ?…), for a key pressed with the focus elsewhere in Video edit; true when one acted. */
   key: (e: KeyboardEvent) => boolean;
 }
@@ -2108,7 +2113,9 @@ export const SyncEditTimeline: React.FC<{
     if (!draft) settledMediaEnd.current = mediaEnd;
   }, [draft, mediaEnd]);
   const viewEnd = compactVideo && draft ? settledMediaEnd.current : mediaEnd;
-  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: true, smoothScroll: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd) });
+  // How far a clip held at the right edge has carried the timeline on, while it is dragged (DaVinci: no end to it).
+  const [dragReach, setDragReach] = useState(0);
+  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: true, smoothScroll: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd), reach: draft ? dragReach : 0, zoomOutPast: ZOOM_OUT_PAST });
   const splitBoxRef = useRef<HTMLDivElement>(null);
   const videoPaneRef = useRef<HTMLDivElement>(null);
   const { windowStart, windowSeconds, scrollEnd, ahead, behind } = zoom;
@@ -2706,6 +2713,8 @@ export const SyncEditTimeline: React.FC<{
   const onLanePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     rootRef.current?.focus({ preventScroll: true });
+    // A press on the dub lets go of a stretch picked on the original, as a click anywhere else does in Resolve.
+    setPick(null);
     const t = timeAt(e.clientX);
     const under = partUnder(e.target);
     if (rangeTool) {
@@ -2993,6 +3002,7 @@ export const SyncEditTimeline: React.FC<{
   const stopEdgeScroll = () => {
     if (edgeFrame.current !== null) cancelAnimationFrame(edgeFrame.current);
     edgeFrame.current = null;
+    setDragReach(0);
   };
   edgeStepRef.current = () => {
     const d = drag.current;
@@ -3004,7 +3014,12 @@ export const SyncEditTimeline: React.FC<{
       edgeFrame.current = null;
       return;
     }
-    zoom.scrollTo(zoom.viewStart() + clamp(push, -1.5, 1.5) * windowSeconds * 0.015);
+    const step = clamp(push, -1.5, 1.5) * windowSeconds * 0.015;
+    // Held at the right edge where the timeline can scroll no further (zoomed out, or at its end):
+    // it grows to make room, as in DaVinci Resolve.
+    const wanted = zoom.viewStart() + windowSeconds + step;
+    if (step > 0 && wanted > zoom.scrollEnd - 1e-6) setDragReach((r) => Math.max(r, wanted));
+    zoom.scrollTo(zoom.viewStart() + step);
     // Still marked running, so the move below doesn't start a second loop.
     moveOnLaneRef.current(m);
     edgeFrame.current = requestAnimationFrame(() => edgeStepRef.current());
@@ -4225,6 +4240,7 @@ export const SyncEditTimeline: React.FC<{
     const box = el.getBoundingClientRect();
     if (e.clientX - box.left > el.clientLeft + el.clientWidth || e.clientY - box.top > el.clientTop + el.clientHeight) return;
     setSelectedIds([]);
+    setPick(null);
   };
   const onOriginalPointerCancel = () => {
     originalDrag.current = null;
@@ -4440,6 +4456,7 @@ export const SyncEditTimeline: React.FC<{
           );
       },
       unpick: () => setSelected(null),
+      selectAll: () => act.selectAll(),
       key: (e) => {
         if (e.defaultPrevented) return false;
         onKeyDown(e as unknown as React.KeyboardEvent<HTMLDivElement>);
@@ -4954,19 +4971,19 @@ export const SyncEditTimeline: React.FC<{
   const secondsOnScreen = windowSeconds < 1 ? `${Math.round(windowSeconds * 1000)} ms` : windowSeconds < 60 ? `${Math.round(windowSeconds)} s` : `${(windowSeconds / 60).toFixed(1)} min`;
   const zoomGroup = (
     <div className={'vgroup flex items-center gap-px rounded-[9px] border border-edge bg-slate-950 p-[2px]'} role="group" aria-label="Zoom">
-      <button type="button" onClick={() => zoom.zoomBy(2)} disabled={!zoom.zoomed} title="Zoom out (−)" aria-label="Zoom out" className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default">
+      <button type="button" onClick={() => zoom.zoomBy(2)} disabled={!zoom.canZoomOut} title="Zoom out (−)" aria-label="Zoom out" className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default">
         <ZoomOut className="w-4 h-4" />
       </button>
       {compactVideo ? (
-        // Video edit (Mock A): a slider, as Resolve's, from the whole video to a few frames; the playhead stays put.
+        // Video edit (Mock A): a slider, as Resolve's, from past the whole video to a few frames; the playhead stays put.
         <input
           type="range"
           min={0}
           max={100}
-          step={1}
-          value={Math.round(clamp(Math.log(zoom.fullSpan / windowSeconds) / Math.log(zoom.fullSpan / SLIDER_MIN_SECONDS), 0, 1) * 100)}
+          step={0.5}
+          value={Math.round(clamp(Math.log(zoom.maxSpan / windowSeconds) / Math.log(zoom.maxSpan / SLIDER_MIN_SECONDS), 0, 1) * 200) / 2}
           onChange={(e) => {
-            const span = zoom.fullSpan * (SLIDER_MIN_SECONDS / zoom.fullSpan) ** (Number(e.currentTarget.value) / 100);
+            const span = zoom.maxSpan * (SLIDER_MIN_SECONDS / zoom.maxSpan) ** (Number(e.currentTarget.value) / 100);
             const at = clamp((currentTime - windowStart) / windowSeconds, 0, 1);
             zoom.setFollow(false);
             zoom.zoomTo(span, currentTime, at);

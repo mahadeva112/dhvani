@@ -686,7 +686,7 @@ export const VideoEditWindow: React.FC<{
   const [groupShift, setGroupShift] = useState(0);
   const groupIds = useMemo(() => {
     const of = (kind: string) => new Set(multi.filter((k) => k.startsWith(`${kind}:`)).map((k) => k.slice(2)));
-    return { clips: of('c'), texts: of('t'), looks: of('l') };
+    return { clips: of('c'), texts: of('t'), looks: of('l'), captions: of('s') };
   }, [multi]);
   /** Ctrl + click and a press on a picked thing, read by the lanes through this ref (they are drawn once per change). */
   const groupApi = useRef({
@@ -1030,11 +1030,18 @@ export const VideoEditWindow: React.FC<{
       // Clips, texts and looks: picked together or one at a time (a dub line keeps the timeline's own keys).
       const group = groupKeys.current;
       const onVideoThings = picking === 'clip' || picking === 'text' || picking === 'look';
+      // Captions picked together move and nudge as the others do.
+      const onGroup = onVideoThings || (picking === 'caption' && group.count() > 1);
       let done = true;
-      if (onVideoThings && mod && !e.shiftKey && !e.altKey && k === 'a') group.selectAll();
+      // Ctrl + A, as in Resolve: everything on the timeline, whatever was picked before.
+      if (mod && !e.shiftKey && !e.altKey && k === 'a') {
+        // The dub's lines first: picking them puts the Inspector on Audio, which would let a group picked before it go.
+        dubActions.current?.selectAll();
+        group.selectAll();
+      }
       else if (onVideoThings && mod && !e.shiftKey && !e.altKey && k === 'c') group.copy();
       else if (group.canPaste() && picking !== 'audio' && picking !== 'caption' && mod && !e.shiftKey && !e.altKey && k === 'v') group.paste();
-      else if (onVideoThings && !mod && !e.altKey && (e.key === ',' || e.key === '.' || e.key === '<' || e.key === '>')) group.nudge((e.key === ',' || e.key === '<' ? -1 : 1) * (e.shiftKey ? 10 : 1));
+      else if (onGroup && !mod && !e.altKey && (e.key === ',' || e.key === '.' || e.key === '<' || e.key === '>')) group.nudge((e.key === ',' || e.key === '<' ? -1 : 1) * (e.shiftKey ? 10 : 1));
       else if (group.count() > 1 && !mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) group.remove();
       else if (group.count() > 1 && e.key === 'Escape') group.clear();
       else if (mod && !e.shiftKey && !e.altKey && k === 'b') lane.cutAtPlayhead();
@@ -1461,7 +1468,13 @@ export const VideoEditWindow: React.FC<{
           captionOps.current.split(index, timeAt(e.clientX));
           return;
         }
+        // Ctrl + click adds a caption to what is picked, or takes it out, as for clips and texts.
+        if (e.ctrlKey || e.metaKey) {
+          groupApi.current.toggle(`s:${index}`);
+          return;
+        }
         const box = e.currentTarget.getBoundingClientRect();
+        if (captionZoneAt(e.clientX - box.left, box.width) === 'move' && !e.altKey && !e.shiftKey && groupApi.current.grab(`s:${index}`, e, { timeAt, windowSeconds })) return;
         const laneWidth = e.currentTarget.parentElement?.getBoundingClientRect().width || box.width || 1;
         drag.current = {
           index,
@@ -1492,9 +1505,11 @@ export const VideoEditWindow: React.FC<{
         else if (next && next !== captionsRef.current) actions.current.saveCaptions(next);
       };
       const names = captionPresets(captionStyle, cues);
+      // While the picked things are dragged together, the picked captions go with them.
+      const shown = groupShift && groupIds.captions.size > 0 ? cues.map((c, n) => (groupIds.captions.has(String(n)) ? { ...c, start: c.start + groupShift, end: c.end + groupShift } : c)) : cues;
       return (
         <div className="absolute inset-0">
-          {cues.map((cue, n) =>
+          {shown.map((cue, n) =>
             onScreen(cue.start, cue.end) ? (
               <div
                 key={n}
@@ -1509,7 +1524,7 @@ export const VideoEditWindow: React.FC<{
                 }}
                 title={`${formatCaptionTime(cue.start)} – ${formatCaptionTime(cue.end)}\n${cue.text}\n\nDrag to move it · drag an edge to change when it starts or ends · click to go there`}
                 className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] ${moving ? 'leading-[15px] pt-0.5' : 'leading-[20px]'} truncate cursor-default touch-none select-none ${
-                  n === active || n === picked ? 'bg-sky-400/35 border-sky-200 text-white' : 'bg-sky-500/15 border-sky-400/40 text-sky-100 hover:bg-sky-500/25'
+                  n === active || n === picked || groupIds.captions.has(String(n)) ? 'bg-sky-400/35 border-sky-200 text-white' : 'bg-sky-500/15 border-sky-400/40 text-sky-100 hover:bg-sky-500/25'
                 }`}
                 style={{ left: `${pct(cue.start)}%`, width: `${((cue.end - cue.start) / windowSeconds) * 100}%` }}
               >
@@ -1792,6 +1807,7 @@ export const VideoEditWindow: React.FC<{
         visibility: { label: 'Captions', shownByDefault: true },
         height: moving ? CAPTION_LANE_HEIGHT + 10 : CAPTION_LANE_HEIGHT,
         bars: cues.map((c, n) => ({ start: c.start, end: c.end, id: String(n) })),
+        pick: 's',
         color: '#38bdf8',
         head: (
           <>
@@ -1919,7 +1935,7 @@ export const VideoEditWindow: React.FC<{
     focus === 'audio' && dubLine ? 'audio' :
     focus === 'clip' && insertLane.picked ? 'clip' : focus === 'text' && pickedText ? 'text' : focus === 'caption' && picked >= 0 && picked < cues.length ? 'caption' : focus === 'look' && pickedLook ? 'look' : focus === 'main' ? 'main' : null;
   /** What is picked as a key (`c:` / `t:` / `l:`), when it is one clip, text or look. */
-  const primaryKey = focus === 'clip' && insertLane.picked ? `c:${insertLane.picked.id}` : focus === 'text' && pickedText ? `t:${pickedText.id}` : focus === 'look' && pickedLook ? `l:${pickedLook.id}` : null;
+  const primaryKey = focus === 'clip' && insertLane.picked ? `c:${insertLane.picked.id}` : focus === 'text' && pickedText ? `t:${pickedText.id}` : focus === 'look' && pickedLook ? `l:${pickedLook.id}` : focus === 'caption' && picked >= 0 ? `s:${picked}` : null;
   // One thing picked some other way (a click, the picture, a list) lets the group go.
   useEffect(() => {
     if (multiRef.current.length > 0 && (!primaryKey || !multiRef.current.includes(primaryKey))) setMulti([]);
@@ -1931,13 +1947,16 @@ export const VideoEditWindow: React.FC<{
     else if (key.startsWith('t:')) {
       setSelectedTextId(id);
       setFocus('text');
+    } else if (key.startsWith('s:')) {
+      setPicked(Number(id));
+      setFocus('caption');
     } else pickLook(id);
   };
   /** What is picked now, as keys: the group, else the one thing picked. */
   const pickedKeys = () => (multiRef.current.length > 1 ? multiRef.current : primaryKey ? [primaryKey] : []);
   /** Sets what is picked: two or more go together; the last is the one the Inspector shows. */
   const setPickedKeys = (keys: string[]) => {
-    const known = new Set([...inserts.map((c) => `c:${c.id}`), ...texts.map((t) => `t:${t.id}`), ...looks.map((l) => `l:${l.id}`)]);
+    const known = new Set([...inserts.map((c) => `c:${c.id}`), ...texts.map((t) => `t:${t.id}`), ...looks.map((l) => `l:${l.id}`), ...captionsRef.current.map((_, n) => `s:${n}`)]);
     const kept = [...new Set(keys)].filter((k) => known.has(k) || k.startsWith('c:') || k.startsWith('t:') || k.startsWith('l:'));
     setMulti(kept.length > 1 ? kept : []);
     if (kept.length > 0) pickKey(kept[kept.length - 1]);
@@ -1949,14 +1968,28 @@ export const VideoEditWindow: React.FC<{
       clips: inserts.filter((c) => ids.has(`c:${c.id}`)),
       texts: textsRef.current.filter((t) => ids.has(`t:${t.id}`)),
       looks: looks.filter((l) => ids.has(`l:${l.id}`)),
+      /** Captions, by their place in the list (a caption has no id of its own). */
+      captions: captionsRef.current.map((_, n) => n).filter((n) => ids.has(`s:${n}`)),
     };
   };
   /** How far `keys` can move together: none starts before 0 or ends past the video (or, for clips, past where clips may go). */
   const shiftRange = (keys: string[]) => {
     const m = membersOf(keys);
-    const starts = [...m.clips.map((c) => c.start), ...m.texts.map((t) => t.start), ...m.looks.map((l) => l.start)];
+    const caps = captionsRef.current;
+    const capsIn = new Set(m.captions);
+    const starts = [...m.clips.map((c) => c.start), ...m.texts.map((t) => t.start), ...m.looks.map((l) => l.start), ...m.captions.map((n) => caps[n].start)];
     const room = [...m.clips.map((c) => insertLimit - videoInsertEnd(c, insertLimit)), ...m.texts.map((t) => length - t.end), ...m.looks.map((l) => length - l.end)];
-    return { lo: starts.length ? -Math.min(...starts) : 0, hi: room.length ? Math.max(0, Math.min(...room)) : 0, edges: [...starts, ...m.clips.map((c) => videoInsertEnd(c, insertLimit)), ...m.texts.map((t) => t.end), ...m.looks.map((l) => l.end)] };
+    // A caption stops at the next caption not moving with it, and at the end, so the captions keep their order and never overlap.
+    let lo = starts.length ? -Math.min(...starts) : 0;
+    for (const n of m.captions) {
+      let before = n - 1;
+      while (before >= 0 && capsIn.has(before)) before--;
+      if (before >= 0) lo = Math.max(lo, caps[before].end - caps[n].start);
+      let after = n + 1;
+      while (after < caps.length && capsIn.has(after)) after++;
+      room.push((after < caps.length ? caps[after].start : Math.max(total, caps[n].end)) - caps[n].end);
+    }
+    return { lo: Math.min(0, lo), hi: room.length ? Math.max(0, Math.min(...room)) : 0, edges: [...starts, ...m.clips.map((c) => videoInsertEnd(c, insertLimit)), ...m.texts.map((t) => t.end), ...m.looks.map((l) => l.end), ...m.captions.map((n) => caps[n].end)] };
   };
   const msOf = (t: number) => Math.round(t * 1000) / 1000;
   /** Moves `keys` together by `by` seconds (held inside shiftRange); clips that cannot go keep everything where it was. */
@@ -1974,11 +2007,16 @@ export const VideoEditWindow: React.FC<{
       const ids = new Set(m.looks.map((l) => l.id));
       changeLooks(looks.map((l) => (ids.has(l.id) ? { ...l, start: msOf(l.start + d), end: msOf(l.end + d) } : l)));
     }
+    if (m.captions.length > 0) {
+      const ids = new Set(m.captions);
+      saveCaptions(captionsRef.current.map((c, n) => (ids.has(n) ? { ...c, start: msOf(c.start + d), end: msOf(c.end + d) } : c)));
+    }
   };
   /** Copied clips, texts and looks, for Ctrl + V at the playhead. */
   const copiedThings = useRef<{ clips: VideoInsert[]; texts: TextItem[]; looks: VideoLook[] } | null>(null);
   const copyKeys = (keys: string[]) => {
-    const m = membersOf(keys);
+    const { clips, texts: copiedTexts, looks: copiedLooks } = membersOf(keys);
+    const m = { clips, texts: copiedTexts, looks: copiedLooks };
     if (m.clips.length + m.texts.length + m.looks.length === 0) return;
     copiedThings.current = m;
     const n = m.clips.length + m.texts.length + m.looks.length;
@@ -2027,6 +2065,11 @@ export const VideoEditWindow: React.FC<{
       const ids = new Set(m.looks.map((l) => l.id));
       changeLooks(looks.filter((l) => !ids.has(l.id)));
       if (selectedLookId && ids.has(selectedLookId)) setSelectedLookId(null);
+    }
+    if (m.captions.length > 0) {
+      const ids = new Set(m.captions);
+      saveCaptions(captionsRef.current.filter((_, n) => !ids.has(n)));
+      setPicked(-1);
     }
     setMulti([]);
     setFocus(null);
@@ -2094,7 +2137,7 @@ export const VideoEditWindow: React.FC<{
     },
   };
   groupKeys.current = {
-    selectAll: () => setPickedKeys([...inserts.map((c) => `c:${c.id}`), ...texts.map((t) => `t:${t.id}`), ...looks.map((l) => `l:${l.id}`)]),
+    selectAll: () => setPickedKeys([...inserts.map((c) => `c:${c.id}`), ...texts.map((t) => `t:${t.id}`), ...looks.map((l) => `l:${l.id}`), ...captionsRef.current.map((_, n) => `s:${n}`)]),
     copy: () => copyKeys(pickedKeys()),
     paste: pasteCopied,
     canPaste: () => copiedThings.current !== null,
@@ -3385,7 +3428,7 @@ export const VideoEditWindow: React.FC<{
                 <div role="status" className="shrink-0 flex items-center gap-2 px-3 py-1.5 border-b border-edge bg-sky-500/10 text-[11.5px] text-sky-100">
                   <span className="font-semibold whitespace-nowrap shrink-0">{multi.length} picked</span>
                   <span className="text-sky-200/70 truncate min-w-0" title="Drag one to move them all · , and . nudge a frame (Shift: 10) · Ctrl + C, Ctrl + V at the playhead · Delete removes them · Ctrl + click adds or takes one out">
-                    {[groupIds.clips.size && `${groupIds.clips.size} clip${groupIds.clips.size > 1 ? 's' : ''}`, groupIds.texts.size && `${groupIds.texts.size} text${groupIds.texts.size > 1 ? 's' : ''}`, groupIds.looks.size && `${groupIds.looks.size} look${groupIds.looks.size > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}
+                    {[groupIds.clips.size && `${groupIds.clips.size} clip${groupIds.clips.size > 1 ? 's' : ''}`, groupIds.texts.size && `${groupIds.texts.size} text${groupIds.texts.size > 1 ? 's' : ''}`, groupIds.looks.size && `${groupIds.looks.size} look${groupIds.looks.size > 1 ? 's' : ''}`, groupIds.captions.size && `${groupIds.captions.size} caption${groupIds.captions.size > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}
                     {' · drag one to move all'}
                   </span>
                   <span className="flex-1" />
