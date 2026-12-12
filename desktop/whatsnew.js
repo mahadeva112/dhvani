@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.128',
+    changes: [
+      'Video edit captions list: plain text, click a caption to change it, click anywhere else or press Enter to keep it. Ctrl+Enter splits it there.',
+      'Holding a clip at the right edge carries the timeline on with no end; zoom goes further out and in, and clips show their line colour again.',
+      'Captions join the group pick in Video edit, and Ctrl+A picks everything.',
+      'The Retake window numbers a line as the line card does, and the Export subtitles preview keeps the picture with the dub.',
+    ],
+  },
+  {
     version: '1.5.127',
     changes: [
       'Opening Edit timing or Video edit while the dub plays carries on from the same place, and Play after coming back starts where the playhead is, also with the dub soloed.',
