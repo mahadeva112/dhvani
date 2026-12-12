@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.130',
+    changes: [
+      'Video edit captions list: no box round the caption you are typing in; its row lights up instead, and its Wrap, Split, Merge and Remove buttons sit at the end of that row, no longer over the caption below.',
+    ],
+  },
+  {
     version: '1.5.129',
     changes: [
       'Video edit: press Ctrl+A, then drag anything on the timeline to move it all at once, picture and sound together. Dragging right adds black and silence before the video; the Lead-in box in the Project panel sets it too.',
