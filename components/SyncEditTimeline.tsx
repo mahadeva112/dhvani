@@ -52,7 +52,7 @@ import {
   UnfoldVertical,
   Spline,
 } from 'lucide-react';
-import { LiveTimecode, PLAYHEAD_RED, Playhead, TimelineRuler, formatTimecode, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
+import { LiveTimecode, PLAYHEAD_RED, Playhead, TIMECODE_FPS, TimelineRuler, formatTimecode, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
 import { MarkerFlags, MarkerLines, MarkerList, newMarker, sortMarkers } from './TimelineMarkers';
 import type { TimelineNote } from '../types';
 import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
@@ -1589,6 +1589,10 @@ export interface DubLineActions {
   unpick: () => void;
   /** Ctrl + A: every line of the dub. */
   selectAll: () => void;
+  /** Every line of the dub picked (after Ctrl + A). */
+  allPicked: () => boolean;
+  /** Everything picked and dragged from `clientX`: the whole timeline moves, by the project's lead-in. */
+  leadDrag: (clientX: number) => void;
   /** The timeline's own keys (D, Q, L, N, /, ← →, F2, ?…), for a key pressed with the focus elsewhere in Video edit; true when one acted. */
   key: (e: KeyboardEvent) => boolean;
 }
@@ -1604,6 +1608,8 @@ export interface VideoTimelineBridge {
   corner?: { length: number; rate: number };
   /** A box dragged over empty lanes with `pick` (see the timeline's onVideoMarquee). */
   onMarquee?: (keys: string[], additive: boolean) => void;
+  /** Every clip, text, look and caption of Video edit picked: with every dub line too, a drag moves the whole timeline. */
+  wholePicked?: () => boolean;
 }
 
 export const SyncEditTimeline: React.FC<{
@@ -1670,6 +1676,10 @@ export const SyncEditTimeline: React.FC<{
   onMarkersChange?: (markers: TimelineNote[]) => void;
   /** Each track's height (px) where it was dragged from its own, by lane name; kept with the project. */
   trackHeights?: Record<string, number> | null;
+  /** The project's lead-in: seconds of black and silence before the original's 0; the timeline starts that far before it. */
+  leadIn?: number;
+  /** A new lead-in, from a drag of everything (Video edit, after Ctrl + A). */
+  onLeadInChange?: (seconds: number) => void;
   onTrackHeightsChange?: (heights: Record<string, number>) => void;
   /** Snap (the magnet), when the project keeps it: on unless turned off. Without it the timeline keeps its own, on at first. */
   snap?: boolean;
@@ -1731,6 +1741,8 @@ export const SyncEditTimeline: React.FC<{
   markers = [],
   onMarkersChange,
   trackHeights,
+  leadIn = 0,
+  onLeadInChange,
   onTrackHeightsChange,
   snap: snapKept,
   onSnapChange,
@@ -2115,7 +2127,9 @@ export const SyncEditTimeline: React.FC<{
   const viewEnd = compactVideo && draft ? settledMediaEnd.current : mediaEnd;
   // How far a clip held at the right edge has carried the timeline on, while it is dragged (DaVinci: no end to it).
   const [dragReach, setDragReach] = useState(0);
-  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: true, smoothScroll: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd), reach: draft ? dragReach : 0, zoomOutPast: ZOOM_OUT_PAST });
+  // The lead-in while everything is dragged: shown at once, saved on the drop.
+  const [leadDraft, setLeadDraft] = useState<number | null>(null);
+  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: true, smoothScroll: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd), reach: draft ? dragReach : 0, zoomOutPast: ZOOM_OUT_PAST, lead: leadDraft ?? leadIn });
   const splitBoxRef = useRef<HTMLDivElement>(null);
   const videoPaneRef = useRef<HTMLDivElement>(null);
   const { windowStart, windowSeconds, scrollEnd, ahead, behind } = zoom;
@@ -2710,6 +2724,43 @@ export const SyncEditTimeline: React.FC<{
     return el && chunk ? { el, chunk } : null;
   };
 
+  const allLinesPicked = () => chunks.length > 0 && chunks.every((c) => selectedSet.has(c.part.id));
+  /**
+   * Everything dragged together (Video edit, Ctrl + A): no time on the
+   * timeline changes, only how much black and silence comes before the
+   * original's 0, so the dub stays in sync with the picture. Right adds
+   * it, left takes it away down to none; it lands on whole frames.
+   */
+  const startLeadDrag = (clientX: number) => {
+    if (!onLeadInChange) return;
+    const width = zoom.lanesRef.current?.getBoundingClientRect().width || 1;
+    const perPx = zoom.windowSeconds / width;
+    const lead0 = leadIn;
+    let lead = lead0;
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientX - clientX) < 3) return;
+      moved = true;
+      lead = Math.max(0, Math.round((lead0 + (ev.clientX - clientX) * perPx) * TIMECODE_FPS) / TIMECODE_FPS);
+      setLeadDraft(lead);
+    };
+    const end = (keep: boolean) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      if (keep && moved && Math.abs(lead - lead0) > 1e-6) {
+        onLeadInChange(lead);
+        say(lead > 0 ? `Everything starts ${Math.round(lead * 100) / 100} s in: black and silence before it.` : 'Everything starts at the beginning again.');
+      }
+      setLeadDraft(null);
+    };
+    const up = () => end(true);
+    const cancel = () => end(false);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+  };
+
   const onLanePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     rootRef.current?.focus({ preventScroll: true });
@@ -2757,6 +2808,11 @@ export const SyncEditTimeline: React.FC<{
       return;
     }
     const zone = zoneAt(el, chunk, e.clientX, e.clientY, e.altKey, e.shiftKey);
+    // Everything picked in Video edit (Ctrl + A): the whole timeline moves, as in DaVinci Resolve, by the lead-in.
+    if (zone === 'move' && keepGroup && allLinesPicked() && videoBridge?.wholePicked?.() && onLeadInChange) {
+      startLeadDrag(e.clientX);
+      return;
+    }
     let seam: Drag['seam'];
     if (zone === 'rollLeft' || zone === 'rollRight') {
       const partner = seamPartner(chunk, zone === 'rollLeft' ? 'left' : 'right')!;
@@ -3080,7 +3136,7 @@ export const SyncEditTimeline: React.FC<{
         // A click on empty lane: the playhead goes there, and nothing stays picked unless Ctrl was held.
         if (m.keep.length === 0) setSelectedIds([]);
         zoom.setFollow(true);
-        onSeek(clamp(m.t0, 0, zoom.extent));
+        onSeek(clamp(m.t0, zoom.start, zoom.extent));
       }
       return;
     }
@@ -4220,7 +4276,7 @@ export const SyncEditTimeline: React.FC<{
       if (d.kind === 'pick') setPick(null);
       if (!e.ctrlKey && !e.metaKey) setSelectedIds([]);
       zoom.setFollow(true);
-      onSeek(clamp(d.at, 0, zoom.extent));
+      onSeek(clamp(d.at, zoom.start, zoom.extent));
       return;
     }
     if (d.kind !== 'carry' || !pick || !overDub(e.clientY)) return;
@@ -4269,7 +4325,7 @@ export const SyncEditTimeline: React.FC<{
       zoom.setFollow(true);
       onSeek(time);
     };
-    if (e.key === 'Home') jumpTo(0);
+    if (e.key === 'Home') jumpTo(zoom.start);
     else if (e.key === 'End') jumpTo(mediaEnd);
     else if (e.shiftKey && e.key.toLowerCase() === 'z') zoom.toggleFit();
     else return;
@@ -4457,6 +4513,8 @@ export const SyncEditTimeline: React.FC<{
       },
       unpick: () => setSelected(null),
       selectAll: () => act.selectAll(),
+      allPicked: allLinesPicked,
+      leadDrag: startLeadDrag,
       key: (e) => {
         if (e.defaultPrevented) return false;
         onKeyDown(e as unknown as React.KeyboardEvent<HTMLDivElement>);
@@ -5227,7 +5285,7 @@ export const SyncEditTimeline: React.FC<{
               className="pl-1 font-mono text-[19px] font-medium leading-none tracking-[0.04em] text-slate-50 tabular-nums whitespace-nowrap"
               title={'Playhead (hours:minutes:seconds:frames, 25 fps)\nSpace: play or pause · [ ]: slower, faster · \\: back to 1×'}
             >
-              <LiveTimecode time={currentTime} isPlaying={isPlaying} getLiveTime={getLiveTime} />
+              <LiveTimecode time={currentTime} isPlaying={isPlaying} getLiveTime={getLiveTime} offset={zoom.lead} />
             </span>
             <h3 className="px-1.5 text-[12px] font-medium text-slate-400 whitespace-nowrap">{title}</h3>
           </>
@@ -5569,14 +5627,14 @@ export const SyncEditTimeline: React.FC<{
             title={'Playhead (hours:minutes:seconds:frames, 25 fps)\nSpace: play or pause · [ ]: slower, faster · \\: back to 1×'}
           >
             {/* Edit timing has its timecode large in the bar (Mock C): the corner says only how long the dub is */}
-            {compactVideo && <span className="text-[11.5px] font-medium text-slate-100 tracking-[0.03em]"><LiveTimecode time={currentTime} isPlaying={isPlaying} getLiveTime={getLiveTime} /></span>}
+            {compactVideo && <span className="text-[11.5px] font-medium text-slate-100 tracking-[0.03em]"><LiveTimecode time={currentTime} isPlaying={isPlaying} getLiveTime={getLiveTime} offset={zoom.lead} /></span>}
             {videoBridge?.corner && (
               <span className="flex items-center gap-1.5 text-[9.5px] text-slate-500">
-                of {formatTimecode(videoBridge.corner.length)}
+                of {formatTimecode(videoBridge.corner.length + zoom.lead)}
                 {videoBridge.corner.rate !== 1 && <span className="rounded px-1 font-semibold bg-violet-500/20 text-violet-200">{videoBridge.corner.rate}×</span>}
               </span>
             )}
-            {!videoBridge?.corner && !compactVideo && <span data-total className="text-[9.5px] text-slate-500">of {formatTimecode(total)}</span>}
+            {!videoBridge?.corner && !compactVideo && <span data-total className="text-[9.5px] text-slate-500">of {formatTimecode(total + zoom.lead)}</span>}
           </div>
         );
         /*
@@ -5741,10 +5799,10 @@ export const SyncEditTimeline: React.FC<{
         const ruler = (
           <div
             className={`${compactVideo ? 'sticky top-0 z-30 h-[32px] bg-slate-950' : 'relative z-20 h-[32px] bg-slate-950/40'} px-0 border-b border-edge`}
-            onContextMenu={onMarkersChange ? (e) => (e.preventDefault(), addMarker(clamp(timeAt(e.clientX), 0, zoom.extent))) : undefined}
+            onContextMenu={onMarkersChange ? (e) => (e.preventDefault(), addMarker(clamp(timeAt(e.clientX), zoom.start, zoom.extent))) : undefined}
             title={onMarkersChange ? 'Click to move the playhead · right-click to put a marker here' : undefined}
           >
-            <TimelineRuler zoom={zoom} marks timecode onSeek={(t) => onSeek(clamp(t, 0, zoom.extent))} />
+            <TimelineRuler zoom={zoom} marks timecode onSeek={(t) => onSeek(clamp(t, zoom.start, zoom.extent))} />
             {onMarkersChange && (
               <div ref={zoom.strip} className="absolute inset-0 pointer-events-none">
                 <MarkerFlags

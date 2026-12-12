@@ -70,6 +70,8 @@ export const VideoExportWindow: React.FC<{
   style: CaptionStyle;
   /** The kept stretch, or null for the whole video. */
   trim: VideoTrim | null;
+  /** Seconds of black and silence before it all (the project's lead-in). */
+  leadIn?: number;
   /** The video's length, for the whole of it. */
   length: number;
   videoSize: { width: number; height: number } | null;
@@ -89,7 +91,7 @@ export const VideoExportWindow: React.FC<{
   /** Each track alone at its level, rendered when the export starts. */
   loadTracks?: () => Promise<Blob[]>;
   onError: (err: unknown) => void;
-}> = ({ onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, audioReady, captions, words, style, trim, length, videoSize, defaultName, mix, texts = [], looks = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
+}> = ({ onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, audioReady, captions, words, style, trim, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
   const [height, setHeight] = useState<string>('same');
   const [quality, setQuality] = useState<ExportQuality>('standard');
   const [burn, setBurn] = useState(captions.length > 0);
@@ -172,6 +174,7 @@ export const VideoExportWindow: React.FC<{
         style,
         burn,
         trim: kept,
+        leadIn,
         size,
         quality,
         name: name.trim() || defaultName,
@@ -250,7 +253,7 @@ export const VideoExportWindow: React.FC<{
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-slate-300">
           <span>
             <span className="text-slate-500">Length </span>
-            <span className="font-mono tabular-nums">{clock(kept.end - kept.start)}</span>
+            <span className="font-mono tabular-nums">{clock(kept.end - kept.start + leadIn)}</span>
             {trim && <span className="text-amber-300"> · trimmed</span>}
           </span>
           {size && (

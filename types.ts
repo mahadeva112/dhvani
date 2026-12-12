@@ -525,6 +525,8 @@ export interface BatchJob {
   syncTrackHeights?: Record<string, number> | null;
   /** Snap (the magnet) turned off: kept with the project and shared by Edit timing and Video edit. Unset = on. A view setting: not in the undo history. */
   syncSnapOff?: boolean | null;
+  /** Seconds of black and silence before the original's 0 (Ctrl + A and drag in Video edit, or the Inspector): every track starts that much later in the timeline and the exports. Unset = none. */
+  leadIn?: number | null;
   /** Each speaker's level in dB, set on their lane in Edit timing; the synced dub is rendered with it (services/speakerLevels.ts). */
   syncSpeakerLevels?: Record<string, number> | null;
   /** Set when the dub was voiced by several speakers: one track per speaker, and what the mix did. */

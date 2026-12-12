@@ -95,6 +95,7 @@ export const exportVideoMp4 = async ({
   looks = [],
   transform = null,
   transformKeys = null,
+  leadIn = 0,
   signal,
   onProgress,
 }: {
@@ -118,6 +119,8 @@ export const exportVideoMp4 = async ({
   looks?: VideoLook[];
   /** V1 Transform: the main video zoomed, moved and turned in the frame. */
   transform?: ClipTransform | null;
+  /** Seconds of black and silence before it all (the project's lead-in). */
+  leadIn?: number;
   /** V1's keyframes (the dub's clock): the move changes over time. */
   transformKeys?: ClipKeys | null;
   captions: CaptionCue[];
@@ -271,6 +274,7 @@ export const exportVideoMp4 = async ({
       replace,
       start: trim.start,
       end: trim.end,
+      leadIn: leadIn > 0 ? leadIn : undefined,
       width: size.width,
       height: size.height,
       quality,

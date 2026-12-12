@@ -44,3 +44,44 @@ export const zipFiles = async (files: { name: string; blob: Blob }[]): Promise<B
   files.forEach((file, i) => zip.file(names[i], file.blob));
   return zip.generateAsync({ type: 'blob', compression: 'STORE', mimeType: 'application/zip' });
 };
+
+/**
+ * A WAV with `seconds` of silence before its first sample (the project's
+ * lead-in): its samples copied as they are, never decoded or converted, so the
+ * rest stays bit for bit the same. Null when it is not a WAV this can read.
+ */
+export const wavWithSilenceBefore = async (file: Blob, seconds: number): Promise<Blob | null> => {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tag = (at: number) => String.fromCharCode(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);
+  if (bytes.length < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null;
+  let blockAlign = 0;
+  let sampleRate = 0;
+  let bits = 0;
+  let at = 12;
+  while (at + 8 <= bytes.length) {
+    const id = tag(at);
+    const size = view.getUint32(at + 4, true);
+    if (id === 'fmt ') {
+      sampleRate = view.getUint32(at + 12, true);
+      blockAlign = view.getUint16(at + 20, true);
+      bits = view.getUint16(at + 22, true);
+    } else if (id === 'data') {
+      if (!blockAlign || !sampleRate) return null;
+      const frames = Math.round(Math.max(0, seconds) * sampleRate);
+      const pad = new Uint8Array(frames * blockAlign);
+      // 8-bit WAV is unsigned: its silence is the middle value.
+      if (bits === 8) pad.fill(128);
+      const dataStart = at + 8;
+      const dataSize = Math.min(size, bytes.length - dataStart);
+      const head = bytes.slice(0, dataStart);
+      const headView = new DataView(head.buffer);
+      headView.setUint32(at + 4, dataSize + pad.length, true);
+      const rest = bytes.subarray(dataStart);
+      headView.setUint32(4, head.length + pad.length + rest.length - 8, true);
+      return new Blob([head, pad, rest], { type: 'audio/wav' });
+    }
+    at += 8 + size + (size % 2);
+  }
+  return null;
+};

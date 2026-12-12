@@ -472,6 +472,9 @@ export const VideoEditWindow: React.FC<{
   onPlaybackRateChange?: (rate: number) => void;
   /** Snap (the magnet), the project's: off, captions and the trimmed ends no longer jump to the playhead, nor clips to their neighbours. */
   snap?: boolean;
+  /** The project's lead-in: seconds of black and silence before the original's 0. */
+  leadIn?: number;
+  onLeadInChange?: (seconds: number) => void;
   /** Edit timing, built with `lanes` as its extra lanes. */
   renderTimeline: (
     lanes: ExtraLane[],
@@ -574,6 +577,8 @@ export const VideoEditWindow: React.FC<{
   playbackRate = 1,
   onPlaybackRateChange,
   snap = true,
+  leadIn = 0,
+  onLeadInChange,
   renderTimeline,
   inserts,
   onInsertsChange,
@@ -977,7 +982,11 @@ export const VideoEditWindow: React.FC<{
     lastDubId.current = line?.id ?? null;
     setDubLine(line);
     // A new pick opens its Inspector; a change to the same line (gain, a move) leaves the Inspector as it is.
-    if (line && line.id !== was) setFocus('audio');
+    if (line && line.id !== was) {
+      setFocus('audio');
+      // Some of the dub picked lets a group of clips, texts and captions go; all of it (Ctrl + A) keeps it.
+      if (multiRef.current.length > 0 && !dubActions.current?.allPicked()) setMulti([]);
+    }
   }, []);
   const clipGroup = useMemo(
     () => ({
@@ -1936,8 +1945,10 @@ export const VideoEditWindow: React.FC<{
     focus === 'clip' && insertLane.picked ? 'clip' : focus === 'text' && pickedText ? 'text' : focus === 'caption' && picked >= 0 && picked < cues.length ? 'caption' : focus === 'look' && pickedLook ? 'look' : focus === 'main' ? 'main' : null;
   /** What is picked as a key (`c:` / `t:` / `l:`), when it is one clip, text or look. */
   const primaryKey = focus === 'clip' && insertLane.picked ? `c:${insertLane.picked.id}` : focus === 'text' && pickedText ? `t:${pickedText.id}` : focus === 'look' && pickedLook ? `l:${pickedLook.id}` : focus === 'caption' && picked >= 0 ? `s:${picked}` : null;
-  // One thing picked some other way (a click, the picture, a list) lets the group go.
+  // One thing picked some other way (a click, the picture, a list) lets the group go;
+  // every dub line picked with it (Ctrl + A) keeps it, though the Inspector goes to Audio.
   useEffect(() => {
+    if (focus === 'audio' && dubActions.current?.allPicked()) return;
     if (multiRef.current.length > 0 && (!primaryKey || !multiRef.current.includes(primaryKey))) setMulti([]);
   }, [primaryKey]);
   /** Picks the thing a key names, as a click on it would. */
@@ -2074,10 +2085,21 @@ export const VideoEditWindow: React.FC<{
     setMulti([]);
     setFocus(null);
   };
+  /** Every clip, text, look and caption picked (Ctrl + A). */
+  const wholePicked = () => {
+    const all = [...inserts.map((c) => `c:${c.id}`), ...texts.map((t) => `t:${t.id}`), ...looks.map((l) => `l:${l.id}`), ...captionsRef.current.map((_, n) => `s:${n}`)];
+    const have = new Set(multiRef.current);
+    return all.length > 0 && all.every((k) => have.has(k));
+  };
   /** A drag of everything picked, started on one of them. */
   const startGroupDrag = (key: string, e: React.PointerEvent<HTMLElement>, lane: { timeAt: (x: number) => number; windowSeconds: number }) => {
     const keys = multiRef.current;
     if (keys.length < 2 || !keys.includes(key) || blade) return false;
+    // Everything picked, the dub too: the whole timeline moves, by the lead-in (see the timeline's startLeadDrag).
+    if (onLeadInChange && wholePicked() && dubActions.current?.allPicked()) {
+      dubActions.current.leadDrag(e.clientX);
+      return true;
+    }
     const { lo, hi, edges } = shiftRange(keys);
     const laneWidth = (e.currentTarget.closest('[data-lane-key]') as HTMLElement | null)?.getBoundingClientRect().width || 1;
     const snapWithin = snapRef.current ? (SNAP_PX / laneWidth) * lane.windowSeconds : 0;
@@ -3087,6 +3109,8 @@ export const VideoEditWindow: React.FC<{
                   {screenOpen && !framed && <ScreenBoxes screen={screen} clock={clock} aspect={videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9} />}
                 </FramedPicture>
                 </div>
+                {/* Before the original's 0, in the lead-in: black, as the MP4 starts */}
+                {clock.currentTime < -0.001 && <div aria-hidden="true" className="absolute inset-0 bg-black pointer-events-none" />}
                 {fullscreen && (
                   <button
                     type="button"
@@ -3308,7 +3332,7 @@ export const VideoEditWindow: React.FC<{
               {turbo && (dualOn || !sourceShown) && (
                 // Under the picture, as Resolve's viewer (Mock A): to the start, play, to the end, and where the playhead is.
                 <div role="group" aria-label="Play" className="order-3 shrink-0 h-[34px] flex items-center justify-center gap-1 border-t border-edge text-slate-400">
-                  <button type="button" onClick={() => onSeek(0)} title="To the start" aria-label="To the start" className="w-7 h-7 rounded-md grid place-items-center hover:bg-slate-800 hover:text-slate-100 cursor-default">
+                  <button type="button" onClick={() => onSeek(-leadIn)} title="To the start" aria-label="To the start" className="w-7 h-7 rounded-md grid place-items-center hover:bg-slate-800 hover:text-slate-100 cursor-default">
                     <SkipBack className="w-3.5 h-3.5" />
                   </button>
                   <button type="button" onClick={onTogglePlay} title="Play or pause (Space)" aria-label={clock.isPlaying ? 'Pause' : 'Play'} className="w-8 h-7 rounded-md grid place-items-center text-slate-100 hover:bg-slate-800 cursor-default">
@@ -3636,6 +3660,8 @@ export const VideoEditWindow: React.FC<{
                 ) : (
                   <ProjectPanel
                     length={keptLength}
+                    leadIn={leadIn}
+                    onLeadInChange={onLeadInChange}
                     trim={trimmed ? trimNow : null}
                     size={outSize}
                     shape={shape}
@@ -3725,7 +3751,7 @@ export const VideoEditWindow: React.FC<{
               </>,
               undefined, // No transport row: Space plays, [ ] set the speed, the corner shows where and how fast
               { value: trackView, onChange: pickTrackView },
-              { blade, setBlade, onPicked: onDubPicked, actions: dubActions, corner: { length: total, rate: playbackRate }, onMarquee: (keys, additive) => groupApi.current.marquee(keys, additive) }
+              { blade, setBlade, onPicked: onDubPicked, actions: dubActions, corner: { length: total, rate: playbackRate }, onMarquee: (keys, additive) => groupApi.current.marquee(keys, additive), wholePicked }
             )}
             {insertLane.contextMenu}
           </section>
@@ -3780,6 +3806,8 @@ const ClipActions: React.FC<{
 
 const ProjectPanel: React.FC<{
   length: number;
+  leadIn: number;
+  onLeadInChange?: (seconds: number) => void;
   trim: VideoTrim | null;
   size: { width: number; height: number } | null;
   shape: string;
@@ -3797,7 +3825,7 @@ const ProjectPanel: React.FC<{
   onSeek: (t: number) => void;
   onFrame: () => void;
   onMix: () => void;
-}> = ({ length, trim, size, shape, mix, tracks, clips, texts, captions, captionsShown, looks, transitions, markers, onMarkersChange, playhead, onSeek, onFrame, onMix }) => {
+}> = ({ length, leadIn, onLeadInChange, trim, size, shape, mix, tracks, clips, texts, captions, captionsShown, looks, transitions, markers, onMarkersChange, playhead, onSeek, onFrame, onMix }) => {
   const music = mix.tracks && tracks.length > 0;
   const parts: { label: string; color: string; on: boolean; hint: string }[] = [
     { label: 'Dubbed voice', color: '#8b5cf6', on: true, hint: 'Always in' },
@@ -3823,7 +3851,7 @@ const ProjectPanel: React.FC<{
         {row(
           'Length',
           <>
-            <span className="font-mono tabular-nums">{formatClock(length)}</span>
+            <span className="font-mono tabular-nums">{formatClock(length + leadIn)}</span>
             {trim && (
               <span className="text-slate-500 font-mono tabular-nums">
                 {' '}
@@ -3832,6 +3860,29 @@ const ProjectPanel: React.FC<{
             )}
           </>
         )}
+        {onLeadInChange &&
+          row(
+            'Lead-in',
+            <span className="flex items-center gap-2" title="Black and silence before the video starts. Ctrl + A, then drag anything on the timeline, sets it too.">
+              <input
+                key={leadIn}
+                type="number"
+                min={0}
+                step={0.5}
+                defaultValue={Number(leadIn.toFixed(2))}
+                aria-label="Lead-in in seconds"
+                onBlur={(e) => {
+                  const v = Number(e.currentTarget.value);
+                  if (isFinite(v) && Math.abs(Math.max(0, v) - leadIn) > 1e-6) onLeadInChange(Math.max(0, Math.round(v * 25) / 25));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                }}
+                className="w-16 h-6 px-1.5 rounded-md bg-slate-950/60 border border-edge font-mono tabular-nums text-[12px] text-slate-100 focus:outline-none focus:border-violet-400"
+              />
+              <span className="text-slate-500">s of black before it starts</span>
+            </span>
+          )}
         {row(
           'Picture',
           <span className="flex items-center gap-2">

@@ -61,6 +61,12 @@ test('buildExportArgs lays the captions over the picture and cuts both inputs', 
   assert.match(s, /-map \[v\] -map 1:a:0 -c:v libx264 -crf 21 -c:a aac -b:a 256k -t 10\.000 -movflags \+faststart -y o\.mp4$/);
 });
 
+test('buildExportArgs puts the lead-in of black and silence before everything', () => {
+  const s = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', concat: 'c.txt', duration: 10, lead: 2.5, width: 1280, height: 720, encoder: X264, encoderArgs: [], output: 'o.mp4' }).join(' ');
+  assert.match(s, /\[v\]tpad=start_duration=2\.500:start_mode=add:color=black\[vl\];\[1:a:0\]adelay=2500:all=1\[al\]/);
+  assert.match(s, /-map \[vl\] -map \[al\] .* -t 12\.500 /);
+});
+
 test('buildExportArgs keeps the picture packets when nothing is drawn, cut or resized', () => {
   const s = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', duration: 60, width: 1920, height: 1080, copyVideo: true, output: 'o.mp4' }).join(' ');
   assert.match(s, /-i v\.mp4 -i d\.wav -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac/);

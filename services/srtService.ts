@@ -447,6 +447,17 @@ export const measuredSubtitleWords = (segments: AudioSegment[], options: Partial
   return out;
 };
 
+/** Every cue of an SRT `by` seconds later (the project's lead-in): its text untouched. */
+export const shiftSrt = (srt: string, by: number): string => {
+  if (!(by > 0)) return srt;
+  const stamp = (h: string, m: string, s: string, ms: string) => {
+    const total = Math.round((Number(h) * 3600 + Number(m) * 60 + Number(s)) * 1000 + Number(ms) + by * 1000);
+    const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+    return `${pad(Math.floor(total / 3600000))}:${pad(Math.floor(total / 60000) % 60)}:${pad(Math.floor(total / 1000) % 60)},${pad(total % 1000, 3)}`;
+  };
+  return srt.replace(/(\d{2,}):(\d{2}):(\d{2}),(\d{3}) --> (\d{2,}):(\d{2}):(\d{2}),(\d{3})/g, (_, a, b, c, d, e, f, g, h) => `${stamp(a, b, c, d)} --> ${stamp(e, f, g, h)}`);
+};
+
 /** Converts the cue timestamps to WebVTT while preserving each cue's text. */
 export const srtToVtt = (srt: string): string =>
   `WEBVTT\n\n${srt.replace(/(^|\n\n)(\d+\n)(\d{2,}:\d{2}:\d{2}),(\d{3}) --> (\d{2,}:\d{2}:\d{2}),(\d{3})(?=\n)/g, '$1$2$3.$4 --> $5.$6')}`;

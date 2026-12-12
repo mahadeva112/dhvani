@@ -150,6 +150,26 @@ test('with the video, it is the storyline on V1 and the dub hangs from it; the o
   assert.match(out, /<sequence format="r1" duration="250\/25s"/);
 });
 
+test('a lead-in puts a gap before the video, and everything hangs from it as much later', () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 8, start: 0, hasVideo: true, hasAudio: true, width: 1280, height: 720, rate: '25', sampleRate: 48000, channels: 2 };
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    startTimecode: '01:00:00:00',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 10, sampleRate: 48000, channels: 1, lines: [{ start: 1, end: 3, name: '1 a' }, { start: 8.5, end: 9.5, name: '2 b' }] }],
+    video,
+    guide: video,
+    lead: 2,
+  });
+  assert.match(out, /<gap name="Gap" offset="90000\/25s" start="90000\/25s" duration="50\/25s">/);
+  assert.match(out, /<asset-clip ref="s1" name="Talk - original.mp4" offset="90050\/25s" start="0s" duration="200\/25s">/);
+  // The dub still starts with the video's first frame, and the file still at the timeline's start timecode.
+  assert.match(out, /<asset-clip ref="a1" lane="-1" name="1 a" offset="0s" start="90000\/25s" duration="144\/25s"/);
+  assert.match(out, /<gap name="Gap" offset="90250\/25s" start="90250\/25s" duration="50\/25s">/);
+  assert.match(out, /<sequence format="r1" duration="300\/25s"/);
+});
+
 test('video clips go on V2 and up from their in points, their sound under the dub at its level, before the guide', () => {
   const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
   const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 20, start: 0, hasVideo: true, hasAudio: true, width: 1920, height: 1080, rate: '25', sampleRate: 48000, channels: 2 };

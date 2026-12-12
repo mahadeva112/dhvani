@@ -474,6 +474,7 @@ export const exportForDavinci = async ({
   guide = null,
   inserts = null,
   stills = [],
+  leadIn = 0,
   onStep = () => {},
   signal,
 }: {
@@ -498,6 +499,8 @@ export const exportForDavinci = async ({
   inserts?: DavinciInserts | null;
   /** The Screen page's replacements: drawn at the video's size, each a PNG on a track over the clips. */
   stills?: ScreenStill[];
+  /** Seconds of nothing before the video on the timeline (the project's lead-in). */
+  leadIn?: number;
   onStep?: (text: string) => void;
   signal?: AbortSignal;
 }): Promise<DavinciExportResult> => {
@@ -573,6 +576,7 @@ export const exportForDavinci = async ({
       insertSounds: timeline && inserts ? inserts.sounds : undefined,
       stills: timeline && stills.length ? stills.map((st) => ({ file: st.fileName, name: st.name, start: st.start, length: st.length, fadeIn: st.fadeIn, fadeOut: st.fadeOut })) : undefined,
       srt: srt && { name: srt.fileName, text: srt.text },
+      leadIn: timeline && leadIn > 0 ? leadIn : undefined,
     },
   });
   return { folder: res.folder, timeline: res.timeline, files: [...written, ...res.written], fps: rate, fpsFromVideo, fpsNote, notes: res.notes || [], kept };

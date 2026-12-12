@@ -46,6 +46,7 @@ export const HISTORY_FIELDS = [
   'subtitleEdits',
   'captionStyle',
   'videoTrim',
+  'leadIn',
   'videoMedia',
   'videoTracks',
   'videoMix',
@@ -86,6 +87,7 @@ const EXTRA_FIELDS = [
   'subtitleEdits',
   'captionStyle',
   'videoTrim',
+  'leadIn',
   'videoMedia',
   'videoTracks',
   'videoMix',
@@ -651,6 +653,7 @@ export const describeProjectChange = (before: HistoryState, after: HistoryState)
   if (changed.includes('videoFrame')) return { label: 'Frame', key: 'videoFrame' };
   if (changed.includes('videoMix')) return { label: 'Video sound mix', key: 'videoMix' };
   if (changed.includes('videoTrim')) return { label: 'Video trim', key: 'videoTrim' };
+  if (changed.includes('leadIn')) return { label: 'Lead-in', key: 'leadIn' };
   if (changed.includes('videoTracks')) return { label: 'Video tracks' };
   if (changed.includes('cast') || changed.includes('speakerProfiles')) return { label: 'Cast', key: 'cast' };
   if (changed.includes('paceEdits')) return { label: 'Pace and pauses', key: 'pace' };

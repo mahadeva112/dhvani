@@ -452,7 +452,7 @@ export const lookSettings = (raw, start, end) => {
   return out;
 };
 
-export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], transform = null, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, width, height, copyVideo = false, encoder = null, encoderArgs = [], output }) => {
+export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], transform = null, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', ...seek, '-i', video, ...seek, '-i', dub];
   for (const track of tracks) args.push(...seek, '-i', track);
@@ -516,11 +516,18 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
     }
     audioOut = '[a]';
   }
+  // The lead-in: black and silence before everything, added last so all above keeps the trim's clock.
+  if (lead > 0 && !copyVideo) {
+    filters.push(`${videoOut === '[v]' ? '[v]' : `[${videoOut}]`}tpad=start_duration=${lead.toFixed(3)}:start_mode=add:color=black[vl]`);
+    filters.push(`${audioOut === '[a]' ? '[a]' : `[${audioOut}]`}adelay=${Math.round(lead * 1000)}:all=1[al]`);
+    videoOut = '[vl]';
+    audioOut = '[al]';
+  }
   if (filters.length > 0) args.push('-filter_complex', filters.join(';'));
   args.push('-map', videoOut, '-map', audioOut);
   if (copyVideo) args.push('-c:v', 'copy');
   else args.push('-c:v', encoder.name, ...encoderArgs);
-  args.push('-c:a', 'aac', '-b:a', '256k', '-t', duration.toFixed(3), '-movflags', '+faststart', '-y', output);
+  args.push('-c:a', 'aac', '-b:a', '256k', '-t', (duration + (copyVideo ? 0 : lead)).toFixed(3), '-movflags', '+faststart', '-y', output);
   return args;
 };
 
@@ -592,6 +599,8 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const start = Math.max(0, Number(request.start) || 0);
   const end = Number(request.end) > start ? Number(request.end) : streams.duration || start + 1;
   const duration = Math.max(0.1, end - start);
+  // Seconds of black and silence before the video (the project's lead-in).
+  const lead = Math.min(3600, Math.max(0, Number(request.leadIn) || 0));
   const inserts = [];
   if (Array.isArray(request.inserts)) {
     for (const clip of request.inserts) {
@@ -643,9 +652,9 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   }
   const transformKeys = keySettings(request.transformKeys, ['zoom', 'x', 'y', 'rotation']);
   const transform = mainMoveFilters(request.transform, 2, 2, '', '', transformKeys) ? clipLook({ transform: request.transform ?? {} }).transform : null;
-  const copyVideo = !concat && !crop && inserts.length === 0 && looks.length === 0 && !transform && start === 0 && width === even(streams.width) && height === even(streams.height);
+  const copyVideo = !concat && !crop && inserts.length === 0 && looks.length === 0 && !transform && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, 'out.mp4');
-  const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / duration));
+  const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / (duration + lead)));
 
   const finish = async (encoderLabel) => {
     await fs.promises.mkdir(folder, { recursive: true });
@@ -655,7 +664,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     await moveFile(output, target);
     const { size } = await fs.promises.stat(target);
     onProgress?.(1);
-    return { path: target, bytes: size, encoder: encoderLabel, width, height, duration };
+    return { path: target, bytes: size, encoder: encoderLabel, width, height, duration: duration + lead };
   };
 
   if (copyVideo) {
@@ -674,7 +683,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        buildExportArgs({ video, dub, tracks, inserts, looks, transform, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality), output }),
+        buildExportArgs({ video, dub, tracks, inserts, looks, transform, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality), output }),
         { signal, onTime }
       );
       return await finish(encoder.label);

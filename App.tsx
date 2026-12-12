@@ -47,6 +47,8 @@ import {
 } from './services/audioService';
 import { decodedBuffer, isStreamedAudio, type StreamedAudio, type WaveAudio } from './services/waveform';
 import { closeOriginal, loadOriginal } from './services/originalAudio';
+import { wavWithSilenceBefore } from './services/audioDownloads';
+import { floatWav } from './services/backgroundStems';
 import { updateVideoInserts, type ChangeVideoInserts } from './services/videoInsertAudio';
 import { transcribeOnly } from './services/geminiService';
 import { retranslateCues, RetranslateProgress, translationFraction } from './services/subtitleService';
@@ -1917,6 +1919,9 @@ export default function App() {
   );
   const liveEndRef = useRef(liveEnd);
   liveEndRef.current = liveEnd;
+  /** The project's lead-in: seconds of black and silence before the original's 0, played on the page clock. */
+  const leadInRef = useRef(0);
+  leadInRef.current = Math.max(0, activeJob?.leadIn ?? 0);
   const liveEngineRef = useRef<LiveDubEngine | null>(null);
   const liveDubInputRef = useRef<{
     bank: NonNullable<BatchJob['syncBank']>;
@@ -2111,7 +2116,8 @@ export default function App() {
   }, []);
   const startOverrun = useCallback((t: number) => {
     const end = liveEndRef.current;
-    overrunRef.current = { t0: t, at: performance.now(), stopAt: t < end - 0.01 ? end : null };
+    // In the lead-in the page clock runs to 0, where the original takes over (see the tick).
+    overrunRef.current = { t0: t, at: performance.now(), stopAt: t < 0 ? 0 : t < end - 0.01 ? end : null };
   }, []);
   /** Where the original's element ends, the furthest its clock can go. */
   const sourceEnd = () => {
@@ -2160,11 +2166,12 @@ export default function App() {
   /** Puts every element on the same position, so whichever track plays next starts where the playhead is. */
   const seekAll = useCallback((time: number) => {
     if (!isFinite(time)) return;
-    const t = Math.max(0, time);
+    // The lead-in is before 0, only on Edit timing's and Video edit's timeline (the live dub).
+    const t = Math.max(liveDubRef.current ? -leadInRef.current : 0, time);
     // Edit timing's timeline goes on past the original: the elements stop at their end, the playhead doesn't.
-    overrunRef.current = liveDubRef.current && t > sourceEnd() + 0.001 ? { t0: t, at: null, stopAt: null } : null;
+    overrunRef.current = liveDubRef.current && (t > sourceEnd() + 0.001 || t < 0) ? { t0: t, at: null, stopAt: null } : null;
     [sourceAudioRef.current, synthAudioRef.current].forEach((el) => {
-      if (el) el.currentTime = t;
+      if (el) el.currentTime = Math.max(0, t);
     });
     setCurrentTime(t);
   }, []);
@@ -2201,7 +2208,7 @@ export default function App() {
         if (seekTime === undefined) return;
         stopAtRef.current = null;
         // Playing, a seek across the end of the original changes which clock runs: start again there.
-        if (isPlayingRef.current && liveDubRef.current && (overrunRef.current || seekTime > sourceEnd() + 0.001)) {
+        if (isPlayingRef.current && liveDubRef.current && (overrunRef.current || seekTime > sourceEnd() + 0.001 || seekTime < 0)) {
           startPlayback(playModeRef.current, seekTime);
           return;
         }
@@ -2434,6 +2441,13 @@ export default function App() {
         // Past the end of the original: the page clock moves the playhead, and stops at the last clip.
         const t = overrunTime() as number;
         if (run.stopAt !== null && t >= run.stopAt) {
+          if (run.t0 < 0 && run.stopAt === 0) {
+            // The lead-in played through: the original's element is the clock again, from its start.
+            overrunRef.current = null;
+            startPlayback(playModeRef.current, 0);
+            frame = requestAnimationFrame(tick);
+            return;
+          }
           overrunRef.current = { t0: run.stopAt, at: null, stopAt: null };
           pauseAll();
           return;
@@ -2476,7 +2490,7 @@ export default function App() {
       cancelAnimationFrame(frame);
       if (synthAudioRef.current) synthAudioRef.current.playbackRate = playbackRateRef.current;
     };
-  }, [isPlaying, heardElement, pauseAll, overrunTime]);
+  }, [isPlaying, heardElement, pauseAll, overrunTime, startPlayback]);
 
   /*
    * The live dub: turned on or off while playing, playback carries on from
@@ -5021,11 +5035,35 @@ export default function App() {
     return file && { file, name: projectFileStem(activeJob) };
   }, [activeJob, playsSynced]);
 
-  /** Dub only part: the dub cut to the part's stretch, as a WAV; the dub as it is otherwise. */
+  /** The project's lead-in before a saved sound: its samples kept as they are when it is a WAV, else decoded and written as a float WAV. */
+  const withLeadIn = useCallback(
+    async (file: Blob): Promise<Blob> => {
+      const lead = activeJob?.leadIn ?? 0;
+      if (!(lead > 0)) return file;
+      const exact = await wavWithSilenceBefore(file, lead);
+      if (exact) return exact;
+      const url = URL.createObjectURL(file);
+      try {
+        const whole = await decodeAudioBlobUrl(url);
+        const pad = Math.round(lead * whole.sampleRate);
+        const channels = Array.from({ length: whole.numberOfChannels }, (_, c) => {
+          const out = new Float32Array(pad + whole.length);
+          out.set(whole.getChannelData(c), pad);
+          return out;
+        });
+        return floatWav(channels, whole.sampleRate);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    },
+    [activeJob?.leadIn]
+  );
+
+  /** Dub only part: the dub cut to the part's stretch, as a WAV; the dub as it is otherwise. Either after the lead-in. */
   const dubForDownload = useCallback(
     async (file: Blob): Promise<Blob> => {
       const part = activeJob?.dubPart;
-      if (!part) return file;
+      if (!part) return withLeadIn(file);
       const span = partSpan(activeJob.segments, part);
       const url = URL.createObjectURL(file);
       try {
@@ -5034,24 +5072,24 @@ export default function App() {
         const b = Math.min(whole.length, Math.max(a + 1, Math.ceil(span.end * whole.sampleRate)));
         const cut = new AudioBuffer({ length: b - a, numberOfChannels: whole.numberOfChannels, sampleRate: whole.sampleRate });
         for (let c = 0; c < whole.numberOfChannels; c++) cut.copyToChannel(whole.getChannelData(c).subarray(a, b), c);
-        return audioBufferToWav(cut);
+        return withLeadIn(audioBufferToWav(cut));
       } finally {
         URL.revokeObjectURL(url);
       }
     },
-    [activeJob]
+    [activeJob, withLeadIn]
   );
 
   // Download Master Lossless WAV
   const handleDownloadMasterWav = useCallback(() => {
     const dub = masterDubFile();
     if (!dub) return;
-    if (!activeJob?.dubPart) {
+    if (!activeJob?.dubPart && !(activeJob?.leadIn && activeJob.leadIn > 0)) {
       saveAudioFile(dub.file, `${dub.name}.${audioFileExtension(dub.file)}`);
       return;
     }
     dubForDownload(dub.file)
-      .then((file) => saveAudioFile(file, `${dub.name}.wav`))
+      .then((file) => saveAudioFile(file, `${dub.name}.${audioFileExtension(file)}`))
       .catch((err) => reportError(err, { title: 'Saving the dub failed', safe: 'The dub is unchanged.' }));
   }, [masterDubFile, dubForDownload, activeJob]);
 
@@ -5075,7 +5113,8 @@ export default function App() {
         source: job.audioBuffer,
         tracks: { tracks: job.syncAudioTracks, files: trackFiles, buffers: trackBuffersRef.current },
       });
-      const file = mp3 && audioFileExtension(blob) !== 'mp3' ? await apiPostBlobAudio('/audio/mp3', blob) : blob;
+      const led = await withLeadIn(blob);
+      const file = mp3 && audioFileExtension(led) !== 'mp3' ? await apiPostBlobAudio('/audio/mp3', led) : led;
       saveAudioFile(file, `${projectFileStem(job)} - dub and tracks.${mp3 ? 'mp3' : audioFileExtension(file)}`);
     } catch (err) {
       reportError(err, {
@@ -5085,7 +5124,7 @@ export default function App() {
           : 'The dub and the tracks are unchanged; Download WAV still saves the dub alone.',
       });
     }
-  }, [activeJob, trackFiles]);
+  }, [activeJob, trackFiles, withLeadIn]);
 
   /**
    * Each track of outside audio alone (music, sounds), as long as the dub and
@@ -5180,16 +5219,21 @@ export default function App() {
       const stems = playsSynced ? activeJob?.syncedStems : activeJob?.dubStems;
       const stem = stems?.find((s) => s.speaker === speaker);
       if (!stem) return;
-      const url = URL.createObjectURL(stem.blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${activeJob ? projectFileStem(activeJob) : 'Untitled dub'} - ${speaker.replace(/[^\p{L}\p{N}]+/gu, '_')}.${audioFileExtension(stem.blob)}`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      // After the lead-in, so every stem lines up with the dub and the MP4.
+      withLeadIn(stem.blob)
+        .then((blob) => {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${activeJob ? projectFileStem(activeJob) : 'Untitled dub'} - ${speaker.replace(/[^\p{L}\p{N}]+/gu, '_')}.${audioFileExtension(blob)}`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        })
+        .catch((err) => reportError(err, { title: 'Saving the stem failed', safe: 'The dub is unchanged.' }));
     },
-    [activeJob, playsSynced]
+    [activeJob, playsSynced, withLeadIn]
   );
 
   // Download SubRip (.SRT) Subtitles

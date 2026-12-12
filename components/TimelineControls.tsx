@@ -34,8 +34,8 @@ export const formatTimecode = (seconds: number) => {
  * each frame, not the timeline round it; the reported time alone moved it
  * about four times a second, six frames at a jump (2026-12-11).
  */
-export const LiveTimecode: React.FC<{ time: number; isPlaying: boolean; getLiveTime?: () => number | null }> = ({ time, isPlaying, getLiveTime }) => (
-  <>{formatTimecode(useLiveTime(time, isPlaying, getLiveTime, 1 / TIMECODE_FPS))}</>
+export const LiveTimecode: React.FC<{ time: number; isPlaying: boolean; getLiveTime?: () => number | null; /** The lead-in: the clock counts from its start. */ offset?: number }> = ({ time, isPlaying, getLiveTime, offset = 0 }) => (
+  <>{formatTimecode(useLiveTime(time, isPlaying, getLiveTime, 1 / TIMECODE_FPS) + offset)}</>
 );
 
 /** A timecode ruler's steps, in seconds: whole frames up close, then seconds and minutes. */
@@ -102,7 +102,37 @@ export type TimelineZoom = ReturnType<typeof useTimelineZoom>;
  * given the `strip` ref, and only those are moved, on the GPU, each frame;
  * the timeline is drawn again only once it has moved that far.
  */
-export const useTimelineZoom = (total: number, currentTime: number, { wheelScrollsTime = true, glide = false, endGutter = 0, runway = 0, reach = 0, smoothScroll = false, zoomOutPast = 1 } = {}) => {
+type ZoomOptions = { wheelScrollsTime?: boolean; glide?: boolean; endGutter?: number; runway?: number; reach?: number; smoothScroll?: boolean; zoomOutPast?: number };
+
+/**
+ * `lead` is the project's lead-in: seconds of black and silence before the
+ * original's 0. The timeline then starts at -lead, so every time on it stays
+ * the original's own (a line at 3 s is still at 3 s) and only where 0 sits moves;
+ * the ruler and clocks show time from the start of the lead-in.
+ */
+export const useTimelineZoom = (total: number, currentTime: number, { lead = 0, reach = 0, ...rest }: ZoomOptions & { lead?: number } = {}) => {
+  const shift = Math.max(0, lead);
+  // Worked out from the start of the lead-in, then handed back in the original's time.
+  const z = useZoomFromZero(total + shift, currentTime + shift, { ...rest, reach: reach > 0 ? reach + shift : 0 });
+  const { glideTo } = z;
+  return {
+    ...z,
+    /** Where the timeline starts: 0, or before it by the lead-in. */
+    start: -shift,
+    lead: shift,
+    windowStart: z.windowStart - shift,
+    scrollEnd: z.scrollEnd - shift,
+    extent: z.extent - shift,
+    viewStart: () => z.viewStart() - shift,
+    glideTo: glideTo ? (time: number, on: boolean) => glideTo(time + shift, on) - shift : undefined,
+    scrollTo: (start: number) => z.scrollTo(start + shift),
+    smoothScrollTo: (start: number) => z.smoothScrollTo(start + shift),
+    followTo: (time: number) => z.followTo(time + shift),
+    zoomTo: (span: number, anchor: number, at: number) => z.zoomTo(span, anchor + shift, at),
+  };
+};
+
+const useZoomFromZero = (total: number, currentTime: number, { wheelScrollsTime = true, glide = false, endGutter = 0, runway = 0, reach = 0, smoothScroll = false, zoomOutPast = 1 }: ZoomOptions = {}) => {
   const contentShare = 1 - endGutter;
   const fullSpan = Math.max(MIN_FULL_SECONDS, total / contentShare);
   /** The farthest zoom out: the whole timeline, or with `zoomOutPast` more than it. */
@@ -381,6 +411,8 @@ export const TimelineRuler: React.FC<{
   timecode?: boolean;
 }> = ({ zoom, onSeek, marks = false, timecode = false }) => {
   const { windowStart, windowSeconds, ahead, behind, rulerRef } = zoom;
+  // With a lead-in the ruler counts from its start, so ticks fall on round times of the programme, not of the original.
+  const lead = zoom.lead;
   const scrubbing = useRef(false);
   const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
   const timeAt = (clientX: number) => {
@@ -408,12 +440,12 @@ export const TimelineRuler: React.FC<{
     ? TIMECODE_STEPS.find((s) => windowSeconds / s <= TIMECODE_MAX_TICKS) ?? TIMECODE_STEPS[TIMECODE_STEPS.length - 1]
     : RULER_STEPS.find((s) => windowSeconds / s <= MAX_TICKS) ?? RULER_STEPS[RULER_STEPS.length - 1];
   const decimals = tickDecimals(step);
-  const label = (t: number) => (tc ? formatTimecode(t) : decimals === 1 ? formatClock(t).replace(/\.0$/, '') : formatClock(t, decimals));
-  const ticks = ticksBetween(Math.max(0, windowStart - behind), windowStart + windowSeconds + ahead, step);
+  const label = (t: number) => (tc ? formatTimecode(t + lead) : decimals === 1 ? formatClock(t + lead).replace(/\.0$/, '') : formatClock(t + lead, decimals));
+  const ticks = ticksBetween(Math.max(0, windowStart + lead - behind), windowStart + lead + windowSeconds + ahead, step).map((t) => t - lead);
   // Smaller ticks between times: four of them, or (timecode) frames and round parts of a second.
   const minorStep = tc ? timecodeMinor(step) : step / 5;
   const minor = marks && minorStep > 0
-    ? ticksBetween(Math.max(0, windowStart - behind), windowStart + windowSeconds + ahead, minorStep).filter((t) => Math.abs(t / step - Math.round(t / step)) > 1e-6)
+    ? ticksBetween(Math.max(0, windowStart + lead - behind), windowStart + lead + windowSeconds + ahead, minorStep).filter((t) => Math.abs(t / step - Math.round(t / step)) > 1e-6).map((t) => t - lead)
     : [];
 
   return (

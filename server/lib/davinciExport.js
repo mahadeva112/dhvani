@@ -412,14 +412,16 @@ export const insertChains = (pictures, { near, frames }) => {
  * room tone…), WAVs starting at the timeline's start as their bext says. Each file
  * is one picture asset and one sound asset, however many clips use it.
  */
-export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], onNote = null }) => {
+export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], lead = 0, onNote = null }) => {
   const startFrames = timecodeFrames(startTimecode, fps);
   if (startFrames === null) throw new Error(`"${startTimecode}" is not a timecode at ${fps} fps.`);
   const t = (frames) => fcpTime(frames, fps);
   const frames = (seconds) => toFrames(seconds || 0, fps, Math.floor);
   const videoLen = video ? Math.max(1, frames(video.duration)) : 0;
   const near = (seconds) => toFrames(seconds || 0, fps, Math.round);
-  const length = Math.max(
+  // The project's lead-in: this many frames of nothing before the video, every clip as much later.
+  const leadF = Math.max(0, near(lead));
+  const length = leadF + Math.max(
     1,
     ...tracks.map((tr) => frames(tr.duration)),
     videoLen,
@@ -496,12 +498,14 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   }
 
   // The primary storyline: the video when there is one (then a gap if the dub runs longer), else one gap.
+  // With a lead-in, a gap that long comes first and the video after it.
   const spine = video
-    ? [{ kind: 'video', at: 0, len: videoLen, start: video.start || 0, children: [] }]
+    ? [...(leadF > 0 ? [{ kind: 'gap', at: 0, len: leadF, start: startFrames, children: [] }] : []), { kind: 'video', at: leadF, len: videoLen, start: video.start || 0, children: [] }]
     : [{ kind: 'gap', at: 0, len: length, start: startFrames, children: [] }];
-  if (video && length > videoLen) spine.push({ kind: 'gap', at: videoLen, len: length - videoLen, start: startFrames + videoLen, children: [] });
-  /** The spine element a clip starting `frame` frames into the timeline hangs from, and that frame in its own time. */
-  const anchor = (frame) => {
+  if (video && length > leadF + videoLen) spine.push({ kind: 'gap', at: leadF + videoLen, len: length - leadF - videoLen, start: startFrames + leadF + videoLen, children: [] });
+  /** The spine element a clip starting `frame` frames into the project (after the lead-in) hangs from, and that frame in its own time. */
+  const anchor = (at) => {
+    const frame = at + leadF;
     const el = spine.find((e) => frame < e.at + e.len) || spine[spine.length - 1];
     return { el, local: el.start + (frame - el.at) };
   };

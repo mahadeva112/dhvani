@@ -98,6 +98,7 @@ import {
   resolveSubtitleTiming,
   buildSubtitleSegments,
   generateSrtContent,
+  shiftSrt,
   measuredSubtitleWords,
   frameTiming,
 } from '../services/srtService';
@@ -694,7 +695,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -1728,11 +1729,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** The subtitles timed to the synced dub, for the DaVinci export: the hand-edited list if there is one. */
   const buildDavinciSrt = useCallback((): string | null => {
     const edit = activeJob?.subtitleEdits?.[subtitleEditKey('target', 'synced')];
-    if (edit) return editedSrt(cuesForExport(edit.cues, srtOptions.includePunctuation !== false, frameTiming(srtOptions))) || null;
+    // After the lead-in, as the timeline's video and dub are.
+    const lead = activeJob?.leadIn ?? 0;
+    if (edit) return shiftSrt(editedSrt(cuesForExport(edit.cues, srtOptions.includePunctuation !== false, frameTiming(srtOptions))), lead) || null;
     if (!syncedCues?.length) return null;
     const cues = buildSubtitleSegments({ segments, syncedSegments: syncedCues, timing: 'synced', options: srtOptions });
-    return cues.length ? generateSrtContent(cues, srtOptions) : null;
-  }, [activeJob?.subtitleEdits, syncedCues, segments, srtOptions]);
+    return cues.length ? shiftSrt(generateSrtContent(cues, srtOptions), lead) : null;
+  }, [activeJob?.subtitleEdits, activeJob?.leadIn, syncedCues, segments, srtOptions]);
   /*
    * Video edit's captions: the subtitles timed to the synced dub, the same
    * list Export subtitles edits and the DaVinci export reads. Until the first
@@ -3559,7 +3562,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   const span = partSpan(job.segments, job.dubPart);
                   sound = sliceSeconds(sound, span.start, span.end);
                 }
-                return floatWav(bufferChannels(sound), sound.sampleRate);
+                // After the lead-in, lined up with the dub.
+                const pad = Math.round(Math.max(0, job.leadIn ?? 0) * sound.sampleRate);
+                const channels = bufferChannels(sound).map((ch) => {
+                  if (pad === 0) return ch;
+                  const out = new Float32Array(pad + ch.length);
+                  out.set(ch, pad);
+                  return out;
+                });
+                return floatWav(channels, sound.sampleRate);
               },
               `${projectFileStem(job)} - music and effects.wav`,
               { description: 'WAV audio', mime: 'audio/wav', extension: '.wav' }
@@ -6233,6 +6244,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   trackHeights={activeJob.syncTrackHeights}
                   onTrackHeightsChange={onUpdateJobFields && ((heights) => onUpdateJobFields({ syncTrackHeights: Object.keys(heights).length > 0 ? heights : null }))}
                   snap={onUpdateJobFields ? !activeJob.syncSnapOff : undefined}
+                  leadIn={activeJob.leadIn ?? 0}
+                  onLeadInChange={onUpdateJobFields && ((seconds) => onUpdateJobFields({ leadIn: seconds > 0.0005 ? Math.round(seconds * 1000) / 1000 : null }))}
                   onSnapChange={onUpdateJobFields && ((on) => onUpdateJobFields({ syncSnapOff: on ? null : true }))}
                   onOpenTakes={
                     renderTakes
@@ -6491,6 +6504,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onTogglePlay={onTogglePlay}
               total={sourceLength || syncedLength}
               snap={!activeJob.syncSnapOff}
+              leadIn={activeJob.leadIn ?? 0}
+              onLeadInChange={(seconds) => onUpdateJobFields?.({ leadIn: seconds > 0.0005 ? Math.round(seconds * 1000) / 1000 : null })}
               playbackRate={playbackRate}
               onPlaybackRateChange={onPlaybackRateChange}
               renderTimeline={renderTimingEditor}
@@ -6548,6 +6563,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       words={videoEditSaidWords}
                       style={captionStyle}
                       trim={info.trim}
+                      leadIn={activeJob.leadIn ?? 0}
                       length={info.length}
                       videoSize={info.videoSize}
                       defaultName={`${projectFileStem(activeJob)} - ${targetLanguage}`}
@@ -7020,12 +7036,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             audioFiles: activeJob.syncAudioFiles,
           })}
           screenStills={davinciStills}
+          leadIn={activeJob.leadIn ?? 0}
           edits={activeJob.syncEdits}
           buildSrt={buildDavinciSrt}
           onError={(err) => reportError(err, { title: 'Export for DaVinci failed', safe: 'The dub and its files are unchanged.' })}
         />
       )}
       <SrtExportModal
+        leadIn={activeJob?.leadIn ?? 0}
         isOpen={isSrtModalOpen}
         onClose={() => setIsSrtModalOpen(false)}
         segments={segments}

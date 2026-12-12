@@ -58,7 +58,7 @@ const TURBO = new URLSearchParams(location.search).has('turbo');
 const BENCH_VIDEO = new URLSearchParams(location.search).get('video') || '/docs/mock-assets/review-video-demo.mp4';
 const ORIGINAL = REAL ? makeOriginal() : null;
 
-const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void }> = ({ lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek }) => {
+const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void; leadIn: number; onLeadInChange: (s: number) => void }> = ({ lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek, leadIn, onLeadInChange }) => {
   const [edits, setEdits] = useState<SyncEdits | null>(null);
   const [snapOff, setSnapOff] = useState(false);
   const [heights, setHeights] = useState<Record<string, number> | null>(null);
@@ -89,6 +89,8 @@ const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], 
       syncTools={TURBO}
       snap={!snapOff}
       onSnapChange={(on) => setSnapOff(!on)}
+      leadIn={leadIn}
+      onLeadInChange={onLeadInChange}
       trackHeights={heights}
       onTrackHeightsChange={setHeights}
       title="Video edit"
@@ -103,6 +105,7 @@ const Bench = () => {
   const [tracks, setTracks] = useState<VideoTracks | null>(null);
   const [t, setT] = useState(0);
   const [rate, setRate] = useState(1);
+  const [leadIn, setLeadIn] = useState(0);
   // A playing clock like the app's: the live time from a ref, the shown time a few times a second.
   const [playing, setPlaying] = useState(false);
   const live = useRef<{ from: number; at: number } | null>(null);
@@ -198,8 +201,10 @@ const Bench = () => {
       total={30}
       playbackRate={rate}
       onPlaybackRateChange={setRate}
+      leadIn={leadIn}
+      onLeadInChange={setLeadIn}
       renderTimeline={(lanes, onDropVideo, tools, transport, trackView, videoBridge) => REAL ? (
-        <RealTimeline lanes={lanes} onDropVideo={onDropVideo} tools={tools} transport={transport} trackView={trackView} videoBridge={videoBridge} t={t} onSeek={setT} />
+        <RealTimeline lanes={lanes} onDropVideo={onDropVideo} tools={tools} transport={transport} trackView={trackView} videoBridge={videoBridge} t={t} onSeek={setT} leadIn={leadIn} onLeadInChange={setLeadIn} />
       ) : (
         <StandIn lanes={lanes} onDropVideo={(files) => { setDrops((d) => [...d, ...files.map((f) => f.name)]); onDropVideo(files, t); }} tools={tools} transport={transport} t={t} onSeek={setT} />
       )}
