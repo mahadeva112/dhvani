@@ -446,6 +446,8 @@ export const VideoEditWindow: React.FC<{
   captionsEdited: boolean;
   /** Saves a new list of captions (the first save starts the edited list). */
   onCaptionsChange: (cues: EditedSubtitle[]) => void;
+  /** Captions moved with the dub lines under them: saved with the dub's change that follows at once, in one step. */
+  onCaptionsWithDub?: (cues: EditedSubtitle[]) => void;
   /** Drops the edited list: the captions are cut automatically again. */
   onCaptionsReset: () => void;
   /** The project's Undo and Redo: one history for the captions, the texts and everything else here. */
@@ -563,6 +565,7 @@ export const VideoEditWindow: React.FC<{
   followDubDrag,
   captionsEdited,
   onCaptionsChange,
+  onCaptionsWithDub,
   onCaptionsReset,
   onUndo,
   onRedo,
@@ -1280,6 +1283,24 @@ export const VideoEditWindow: React.FC<{
 
   // Captions are a step of the project's one history, like everything else here: Ctrl + Z anywhere undoes the last change.
   const saveCaptions = (next: EditedSubtitle[]) => onCaptionsChange(next);
+  /**
+   * Captions `moved` (by place in the list) went `by` seconds, giving `next`: the dub lines under them go too,
+   * as moving the dub takes its captions. When Snap stops the dub short, the captions stop with it.
+   */
+  const moveCaptionsWithDub = (next: EditedSubtitle[], moved: number[], by: number) => {
+    const dub = dubActions.current;
+    const before = captionsRef.current;
+    if (dub && onCaptionsWithDub && moved.length > 0) {
+      const ids = new Set(moved);
+      const spans = moved.filter((n) => before[n]).map((n) => ({ from: before[n].start, to: before[n].end }));
+      const went = dub.shiftUnder(spans, by, (got) => {
+        const round = (t: number) => Math.round(t * 1000) / 1000;
+        onCaptionsWithDub(Math.abs(got - by) < 0.0005 ? next : before.map((c, n) => (ids.has(n) ? { ...c, start: round(c.start + got), end: round(c.end + got) } : c)));
+      });
+      if (went) return;
+    }
+    saveCaptions(next);
+  };
 
   // A drag on the caption lane: kept in refs, since the lane is drawn again on every move.
   const drag = useRef<CaptionDrag | null>(null);
@@ -1291,8 +1312,8 @@ export const VideoEditWindow: React.FC<{
   playheadRef.current = clock.currentTime;
   /** Splitting and joining captions, for the Blade and the keys: always with the newest captions and limits. */
   const captionOps = useRef({ split: (_index: number, _at: number): boolean => false, join: (_index: number): boolean => false });
-  const actions = useRef({ saveCaptions, onSeek, saveTrim });
-  actions.current = { saveCaptions, onSeek, saveTrim };
+  const actions = useRef({ saveCaptions, moveCaptionsWithDub, onSeek, saveTrim });
+  actions.current = { saveCaptions, moveCaptionsWithDub, onSeek, saveTrim };
   const trimRef = useRef(trimNow);
   trimRef.current = trimNow;
   const trimDrag = useRef<{ edge: 'start' | 'end'; snapWithin: number } | null>(null);
@@ -1419,6 +1440,13 @@ export const VideoEditWindow: React.FC<{
             title="Drag to move the whole timeline: the video, its sound, the dub and the captions together"
             onPointerDown={(e) => {
               if (e.button !== 0 || blade) return;
+              // A click (no drag) lets go of whatever is picked, as a click off it anywhere does.
+              const x0 = e.clientX;
+              const up = (ev: PointerEvent) => {
+                window.removeEventListener('pointerup', up);
+                if (Math.abs(ev.clientX - x0) < DRAG_PX) groupApi.current.marquee([], false);
+              };
+              window.addEventListener('pointerup', up);
               dubActions.current?.leadDrag(e.clientX);
             }}
           />
@@ -1525,7 +1553,13 @@ export const VideoEditWindow: React.FC<{
         setPicked(d.index);
         setFocus('caption');
         if (!d.moved) actions.current.onSeek(captionsRef.current[d.index]?.start ?? 0);
-        else if (next && next !== captionsRef.current) actions.current.saveCaptions(next);
+        else if (next && next !== captionsRef.current) {
+          // A caption moved whole takes the dub under it along; a trimmed edge moves only the caption.
+          const was = captionsRef.current[d.index];
+          const now = next[d.index];
+          if (d.zone === 'move' && was && now) actions.current.moveCaptionsWithDub(next, [d.index], now.start - was.start);
+          else actions.current.saveCaptions(next);
+        }
       };
       const names = captionPresets(captionStyle, cues);
       // While the picked things are dragged together, the picked captions go with them.
@@ -2034,7 +2068,8 @@ export const VideoEditWindow: React.FC<{
     }
     if (m.captions.length > 0) {
       const ids = new Set(m.captions);
-      saveCaptions(captionsRef.current.map((c, n) => (ids.has(n) ? { ...c, start: msOf(c.start + d), end: msOf(c.end + d) } : c)));
+      // The dub under them goes too, as the dub takes its captions when it moves.
+      moveCaptionsWithDub(captionsRef.current.map((c, n) => (ids.has(n) ? { ...c, start: msOf(c.start + d), end: msOf(c.end + d) } : c)), m.captions, d);
     }
   };
   /** Copied clips, texts and looks, for Ctrl + V at the playhead. */
@@ -2169,7 +2204,7 @@ export const VideoEditWindow: React.FC<{
       const base = additive ? pickedKeys() : [];
       const next = [...base, ...keys.filter((k) => !base.includes(k))];
       if (next.length > 0) setPickedKeys(next);
-      else if (!additive && (shown === 'clip' || shown === 'text' || shown === 'look')) unpick();
+      else if (!additive) letGoOfAll();
     },
   };
   groupKeys.current = {
@@ -2184,6 +2219,12 @@ export const VideoEditWindow: React.FC<{
       unpick();
     },
     count: () => multiRef.current.length,
+  };
+  /** A click on empty lane: nothing stays picked, the group (Ctrl + A), the captions and the dub lines included. */
+  const letGoOfAll = () => {
+    setMulti([]);
+    dubActions.current?.unpick();
+    if (shown && shown !== 'main') unpick();
   };
   const unpick = () => {
     if (shown === 'audio') dubActions.current?.unpick();

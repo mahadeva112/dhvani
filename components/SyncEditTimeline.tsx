@@ -1593,6 +1593,12 @@ export interface DubLineActions {
   allPicked: () => boolean;
   /** Everything picked and dragged from `clientX`: the whole timeline moves, by the project's lead-in. */
   leadDrag: (clientX: number) => void;
+  /**
+   * Moves the dub lines under `spans` (captions moved in Video edit) by `by` seconds, as one step.
+   * `before` hears how far they can go (Snap may stop them short) just before the step is sent.
+   * False when no line is under them or none can move.
+   */
+  shiftUnder: (spans: { from: number; to: number }[], by: number, before: (moved: number) => void) => boolean;
   /** The timeline's own keys (D, Q, L, N, /, ← →, F2, ?…), for a key pressed with the focus elsewhere in Video edit; true when one acted. */
   key: (e: KeyboardEvent) => boolean;
 }
@@ -3160,7 +3166,11 @@ export const SyncEditTimeline: React.FC<{
       setBand(null);
       if (!m.moved) {
         // A click on empty lane: the playhead goes there, and nothing stays picked unless Ctrl was held.
-        if (m.keep.length === 0) setSelectedIds([]);
+        if (m.keep.length === 0) {
+          setSelectedIds([]);
+          // Video edit: the clips, texts and captions picked go too, so a click off them always lets go.
+          videoMarquee?.([], false);
+        }
         zoom.setFollow(true);
         onSeek(clamp(m.t0, zoom.start, zoom.extent));
       }
@@ -4552,6 +4562,24 @@ export const SyncEditTimeline: React.FC<{
       selectAll: () => act.selectAll(),
       allPicked: allLinesPicked,
       leadDrag: startLeadDrag,
+      shiftUnder: (spans, by, before) => {
+        // A line goes when a caption sits on it (more than a graze), as linked clips move together in Resolve.
+        const under = chunks.filter(
+          (c) =>
+            !c.original &&
+            !c.file &&
+            spans.some((s) => {
+              const overlap = Math.min(s.to, partEnd(c.part)) - Math.max(s.from, c.part.start);
+              return overlap > Math.min(0.05, (s.to - s.from) / 2);
+            })
+        );
+        if (under.length === 0 || Math.abs(by) < 0.0005) return false;
+        const result = shiftedMany(committed, under, by, false, chunks);
+        if (Math.abs(result.moved) < 0.0005) return false;
+        before(result.moved);
+        commit(result.edits, `Move ${groupName(under)} ${formatShift(result.moved)} with ${spans.length === 1 ? 'its caption' : 'their captions'}`);
+        return true;
+      },
       key: (e) => {
         if (e.defaultPrevented) return false;
         onKeyDown(e as unknown as React.KeyboardEvent<HTMLDivElement>);

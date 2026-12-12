@@ -1793,6 +1793,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       return null;
     }
   };
+  /** Captions Video edit moved with their dub lines, for the dub's next change (onTimingEditsChange) to save with it. */
+  const captionsWithDub = useRef<EditedSubtitle[] | null>(null);
   /** Saves Video edit's captions as the edited list, or drops it (null) for the automatic cuts again. */
   const saveVideoEditCaptions = (cues: EditedSubtitle[] | null) => {
     if (!onUpdateJobFields) return;
@@ -1811,7 +1813,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     const list = captionEdit ? captionEdit.cues : videoEditOpen ? videoEditCaptions : null;
     const bank = activeJob?.syncBank;
     let captions: { subtitleEdits: Record<string, SubtitleEdit> | null } | undefined;
-    if (list?.length && bank) {
+    // Captions moved in Video edit took their dub with them: the captions are where they were put, in the same step.
+    const placed = captionsWithDub.current;
+    captionsWithDub.current = null;
+    if (placed) {
+      const kept = { ...(activeJob?.subtitleEdits || {}) };
+      kept[captionEditKey] = captionEdit ? { ...captionEdit, cues: placed } : { cues: placed, basis: fingerprint(videoEditAuto.srt) };
+      captions = { subtitleEdits: kept };
+    } else if (list?.length && bank) {
       const next = followDubEdits(list, bank, activeJob?.syncEdits, edits, {
         maxChars: Math.max(10, srtOptions.maxCharsPerLine || 25),
         maxLines: Math.max(1, srtOptions.maxLinesPerCue || 1),
@@ -6492,6 +6501,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               followDubDrag={followDubDrag}
               captionsEdited={Boolean(captionEdit)}
               onCaptionsChange={saveVideoEditCaptions}
+              onCaptionsWithDub={(cues) => {
+                captionsWithDub.current = cues;
+              }}
               onCaptionsReset={() => saveVideoEditCaptions(null)}
               onUndo={reviewUndo.undo}
               onRedo={reviewUndo.redo}
