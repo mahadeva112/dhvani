@@ -5,6 +5,25 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.131',
+    changes: [
+      'Video edit: after Ctrl+A, dragging left past the start now cuts off the start of the video (left out of the MP4); dragging right gives it back before adding black at the start.',
+    ],
+  },
+  {
+    version: '1.5.130',
+    changes: [
+      'Video edit captions list: no box round the caption you are typing in; its row lights up instead, and its Wrap, Split, Merge and Remove buttons sit at the end of that row, no longer over the caption below.',
+    ],
+  },
+  {
+    version: '1.5.129',
+    changes: [
+      'Video edit: press Ctrl+A, then drag anything on the timeline to move it all at once, picture and sound together. Dragging right adds black and silence before the video; the Lead-in box in the Project panel sets it too.',
+      'The MP4, the DaVinci timeline, the dub-timed subtitles and the saved dub all start after that lead-in, so they stay in step.',
+    ],
+  },
+  {
     version: '1.5.128',
     changes: [
       'Video edit captions list: plain text, click a caption to change it, click anywhere else or press Enter to keep it. Ctrl+Enter splits it there.',
