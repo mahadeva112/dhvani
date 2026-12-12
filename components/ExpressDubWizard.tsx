@@ -6505,7 +6505,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               total={sourceLength || syncedLength}
               snap={!activeJob.syncSnapOff}
               leadIn={activeJob.leadIn ?? 0}
-              onLeadInChange={(seconds) => onUpdateJobFields?.({ leadIn: seconds > 0.0005 ? Math.round(seconds * 1000) / 1000 : null })}
+              onLeadInChange={(seconds, trim) => onUpdateJobFields?.({ leadIn: seconds > 0.0005 ? Math.round(seconds * 1000) / 1000 : null, ...(trim !== undefined && { videoTrim: trim }) })}
               playbackRate={playbackRate}
               onPlaybackRateChange={onPlaybackRateChange}
               renderTimeline={renderTimingEditor}
