@@ -12,7 +12,7 @@ import { createRoot } from 'react-dom/client';
 import '../index.css';
 import { VideoEditWindow } from '../components/VideoEditWindow';
 import { DEFAULT_CAPTION_STYLE } from '../services/captionStyle';
-import { DEFAULT_VIDEO_MIX, type MediaItem, type VideoInsert, type VideoTracks } from '../services/videoEdit';
+import { DEFAULT_VIDEO_MIX, type MediaItem, type VideoInsert, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { DEFAULT_FRAME } from '../services/videoFrame';
 import type { TextItem } from '../services/textOverlay';
 import type { AudioSegment, EditedSubtitle } from '../types';
@@ -106,6 +106,7 @@ const Bench = () => {
   const [t, setT] = useState(0);
   const [rate, setRate] = useState(1);
   const [leadIn, setLeadIn] = useState(0);
+  const [trim, setTrim] = useState<VideoTrim | null>(null);
   // A playing clock like the app's: the live time from a ref, the shown time a few times a second.
   const [playing, setPlaying] = useState(false);
   const live = useRef<{ from: number; at: number } | null>(null);
@@ -202,7 +203,10 @@ const Bench = () => {
       playbackRate={rate}
       onPlaybackRateChange={setRate}
       leadIn={leadIn}
-      onLeadInChange={setLeadIn}
+      onLeadInChange={(seconds, cut) => {
+        setLeadIn(seconds);
+        if (cut !== undefined) setTrim(cut);
+      }}
       renderTimeline={(lanes, onDropVideo, tools, transport, trackView, videoBridge) => REAL ? (
         <RealTimeline lanes={lanes} onDropVideo={onDropVideo} tools={tools} transport={transport} trackView={trackView} videoBridge={videoBridge} t={t} onSeek={setT} leadIn={leadIn} onLeadInChange={setLeadIn} />
       ) : (
@@ -212,8 +216,8 @@ const Bench = () => {
       onInsertsChange={(clips) => setInserts(clips)}
       videoTracks={tracks}
       onVideoTracksChange={setTracks}
-      trim={null}
-      onTrimChange={() => {}}
+      trim={trim}
+      onTrimChange={setTrim}
       mix={DEFAULT_VIDEO_MIX}
       onMixChange={() => {}}
       texts={texts}

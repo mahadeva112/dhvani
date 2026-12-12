@@ -474,7 +474,8 @@ export const VideoEditWindow: React.FC<{
   snap?: boolean;
   /** The project's lead-in: seconds of black and silence before the original's 0. */
   leadIn?: number;
-  onLeadInChange?: (seconds: number) => void;
+  /** A new lead-in; with `trim`, V1's cut changed in the same drag and is saved in the same step. */
+  onLeadInChange?: (seconds: number, trim?: VideoTrim | null) => void;
   /** Edit timing, built with `lanes` as its extra lanes. */
   renderTimeline: (
     lanes: ExtraLane[],
@@ -3751,7 +3752,18 @@ export const VideoEditWindow: React.FC<{
               </>,
               undefined, // No transport row: Space plays, [ ] set the speed, the corner shows where and how fast
               { value: trackView, onChange: pickTrackView },
-              { blade, setBlade, onPicked: onDubPicked, actions: dubActions, corner: { length: total, rate: playbackRate }, onMarquee: (keys, additive) => groupApi.current.marquee(keys, additive), wholePicked }
+              { blade, setBlade, onPicked: onDubPicked, actions: dubActions, corner: { length: total, rate: playbackRate }, onMarquee: (keys, additive) => groupApi.current.marquee(keys, additive),
+                wholePicked,
+                cutStart: {
+                  at: () => clampTrim(trim, length).start,
+                  most: () => Math.max(0, clampTrim(trim, length).end - MIN_TRIM_SECONDS),
+                  preview: (start) => setTrimDraft(start === null ? null : clampTrim({ ...clampTrim(trim, length), start }, length)),
+                  commit: (lead, start) => {
+                    const kept = clampTrim({ ...clampTrim(trim, length), start }, length);
+                    onLeadInChange?.(lead, isTrimmed(kept, length) ? kept : null);
+                  },
+                },
+              }
             )}
             {insertLane.contextMenu}
           </section>

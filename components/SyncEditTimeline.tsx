@@ -1610,6 +1610,12 @@ export interface VideoTimelineBridge {
   onMarquee?: (keys: string[], additive: boolean) => void;
   /** Every clip, text, look and caption of Video edit picked: with every dub line too, a drag moves the whole timeline. */
   wholePicked?: () => boolean;
+  /**
+   * V1's cut-off start, for that drag: past no lead-in, left goes on to cut
+   * the start of the video. `most`: as far as it may go; `preview` while
+   * dragging (null when done); `commit` saves the lead-in and the cut together.
+   */
+  cutStart?: { at: () => number; most: () => number; preview: (start: number | null) => void; commit: (lead: number, start: number) => void };
 }
 
 export const SyncEditTimeline: React.FC<{
@@ -2729,30 +2735,50 @@ export const SyncEditTimeline: React.FC<{
    * Everything dragged together (Video edit, Ctrl + A): no time on the
    * timeline changes, only how much black and silence comes before the
    * original's 0, so the dub stays in sync with the picture. Right adds
-   * it, left takes it away down to none; it lands on whole frames.
+   * it, left takes it away; with none left, left goes on to cut off the
+   * start of the video (V1's trim), and right gives that back first.
+   * It lands on whole frames.
    */
   const startLeadDrag = (clientX: number) => {
     if (!onLeadInChange) return;
+    const cut = videoBridge?.cutStart;
     const width = zoom.lanesRef.current?.getBoundingClientRect().width || 1;
     const perPx = zoom.windowSeconds / width;
     const lead0 = leadIn;
+    const cut0 = cut?.at() ?? 0;
+    const most = cut ? Math.max(cut0, cut.most()) : 0;
     let lead = lead0;
+    let cutAt = cut0;
     let moved = false;
+    const frame = (s: number) => Math.round(s * TIMECODE_FPS) / TIMECODE_FPS;
     const move = (ev: PointerEvent) => {
       if (!moved && Math.abs(ev.clientX - clientX) < 3) return;
       moved = true;
-      lead = Math.max(0, Math.round((lead0 + (ev.clientX - clientX) * perPx) * TIMECODE_FPS) / TIMECODE_FPS);
+      // One line from the cut (below 0) through none to the lead-in (above 0).
+      const at = frame(lead0 - cut0 + (ev.clientX - clientX) * perPx);
+      lead = Math.max(0, at);
+      cutAt = Math.min(most, Math.max(0, -at));
       setLeadDraft(lead);
+      if (cut) cut.preview(cutAt);
     };
     const end = (keep: boolean) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
-      if (keep && moved && Math.abs(lead - lead0) > 1e-6) {
-        onLeadInChange(lead);
-        say(lead > 0 ? `Everything starts ${Math.round(lead * 100) / 100} s in: black and silence before it.` : 'Everything starts at the beginning again.');
+      const changed = Math.abs(lead - lead0) > 1e-6 || Math.abs(cutAt - cut0) > 1e-6;
+      if (keep && moved && changed) {
+        if (cut) cut.commit(lead, cutAt);
+        else onLeadInChange(lead);
+        say(
+          lead > 0
+            ? `Everything starts ${Math.round(lead * 100) / 100} s in: black and silence before it.`
+            : cutAt > 0
+              ? `The first ${Math.round(cutAt * 100) / 100} s of the video are cut off: left out of the MP4.`
+              : 'Everything starts at the beginning again.'
+        );
       }
       setLeadDraft(null);
+      cut?.preview(null);
     };
     const up = () => end(true);
     const cancel = () => end(false);
