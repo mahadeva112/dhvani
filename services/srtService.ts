@@ -458,6 +458,8 @@ export const shiftSrt = (srt: string, by: number): string => {
   return srt.replace(/(\d{2,}):(\d{2}):(\d{2}),(\d{3}) --> (\d{2,}):(\d{2}):(\d{2}),(\d{3})/g, (_, a, b, c, d, e, f, g, h) => `${stamp(a, b, c, d)} --> ${stamp(e, f, g, h)}`);
 };
 
+export { retimeSrt } from './srtRetime';
+
 /** Converts the cue timestamps to WebVTT while preserving each cue's text. */
 export const srtToVtt = (srt: string): string =>
   `WEBVTT\n\n${srt.replace(/(^|\n\n)(\d+\n)(\d{2,}:\d{2}:\d{2}),(\d{3}) --> (\d{2,}:\d{2}:\d{2}),(\d{3})(?=\n)/g, '$1$2$3.$4 --> $5.$6')}`;

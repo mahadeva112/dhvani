@@ -8,6 +8,7 @@ import { buffer } from 'node:stream/consumers';
 import { pcmToWav } from './wav.js';
 import {
   buildFcpxml,
+  cutClips,
   insertChains,
   fcpTime,
   keepOneStartTimecode,
@@ -168,6 +169,54 @@ test('a lead-in puts a gap before the video, and everything hangs from it as muc
   assert.match(out, /<asset-clip ref="a1" lane="-1" name="1 a" offset="0s" start="90000\/25s" duration="144\/25s"/);
   assert.match(out, /<gap name="Gap" offset="90250\/25s" start="90250\/25s" duration="50\/25s">/);
   assert.match(out, /<sequence format="r1" duration="300\/25s"/);
+});
+
+test("Video edit's cut keeps only that stretch: the video, the dub and the clips over it start where it does", () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 10, start: 0, hasVideo: true, hasAudio: true, width: 1280, height: 720, rate: '25', sampleRate: 48000, channels: 2 };
+  const shot = { duration: 30, start: 0, hasVideo: true, hasAudio: true, width: 1280, height: 720, rate: '25', sampleRate: 48000, channels: 2 };
+  const shotFile = path.join(dir, 'Talk - insert 1 - shot.mp4');
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    startTimecode: '01:00:00:00',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 10, sampleRate: 48000, channels: 1, lines: [{ start: 1, end: 3, name: '1 a' }, { start: 8.5, end: 9.5, name: '2 b' }] }],
+    video,
+    guide: video,
+    inserts: [
+      { file: shotFile, info: shot, track: 2, start: 2, from: 4, length: 3, enabled: true },
+      { file: shotFile, info: shot, track: 2, start: 8, from: 0, length: 1, enabled: true },
+    ],
+    cut: { start: 3, end: 7 },
+  });
+  // V1 from the cut's first frame, four seconds of it, and nothing after.
+  assert.match(out, /<asset-clip ref="s1" name="Talk - original.mp4" offset="90000\/25s" start="75\/25s" duration="100\/25s">/);
+  assert.match(out, /<sequence format="r1" duration="100\/25s"/);
+  assert.doesNotMatch(out, /<gap /);
+  // The dub's clips read the same place in their file, cut at the edges.
+  assert.match(out, /name="1 a" offset="75\/25s" start="90075\/25s" duration="69\/25s"/);
+  assert.match(out, /name="2 b" offset="144\/25s" start="90144\/25s" duration="31\/25s"/);
+  // A clip across the cut's start begins at 0, a second further into its file; one after the cut is left out.
+  assert.match(out, /name="Talk - insert 1 - shot.mp4" offset="75\/25s" start="125\/25s" duration="50\/25s"/);
+  assert.equal((out.match(/name="Talk - insert 1 - shot.mp4" offset=/g) || []).length, 1);
+  // The guide too.
+  assert.match(out, /name="Original \(guide\)" offset="75\/25s" start="75\/25s" duration="100\/25s" enabled="0"/);
+});
+
+test('cutClips shortens clips across the cut, leaves out those outside it and moves the rest', () => {
+  const { inserts, insertSounds, stills } = cutClips(
+    {
+      inserts: [{ start: 1, length: 4, from: 2, speed: 2, fadeIn: 1, dissolve: 1, keys: { zoom: [{ t: 1.5, v: 2 }] } }, { start: 9, length: 2, from: 0 }],
+      insertSounds: [{ start: 4, from: 0, to: 6, speed: 1 }],
+      stills: [{ start: 6, length: 3, fadeIn: 0.5, fadeOut: 0.5 }],
+    },
+    { start: 2, end: 7 }
+  );
+  assert.deepEqual(inserts, [{ start: 0, length: 3, from: 4, speed: 2, fadeIn: 0, dissolve: 0, keys: { zoom: [{ t: 0.5, v: 2 }] } }]);
+  assert.deepEqual(insertSounds, [{ start: 2, from: 0, to: 3, speed: 1 }]);
+  assert.deepEqual(stills, [{ start: 4, length: 1, fadeIn: 0.5, fadeOut: 0 }]);
+  const all = { inserts: [{ start: 1, length: 1, from: 0 }] };
+  assert.equal(cutClips(all, null).inserts, all.inserts);
 });
 
 test('video clips go on V2 and up from their in points, their sound under the dub at its level, before the guide', () => {

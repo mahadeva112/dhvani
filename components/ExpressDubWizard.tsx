@@ -98,7 +98,7 @@ import {
   resolveSubtitleTiming,
   buildSubtitleSegments,
   generateSrtContent,
-  shiftSrt,
+  retimeSrt,
   measuredSubtitleWords,
   frameTiming,
 } from '../services/srtService';
@@ -1729,13 +1729,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** The subtitles timed to the synced dub, for the DaVinci export: the hand-edited list if there is one. */
   const buildDavinciSrt = useCallback((): string | null => {
     const edit = activeJob?.subtitleEdits?.[subtitleEditKey('target', 'synced')];
-    // After the lead-in, as the timeline's video and dub are.
+    // Only Video edit's cut of the video, after the lead-in, as the timeline's video and dub are.
     const lead = activeJob?.leadIn ?? 0;
-    if (edit) return shiftSrt(editedSrt(cuesForExport(edit.cues, srtOptions.includePunctuation !== false, frameTiming(srtOptions))), lead) || null;
+    const cut = activeJob?.videoTrim ?? null;
+    if (edit) return retimeSrt(editedSrt(cuesForExport(edit.cues, srtOptions.includePunctuation !== false, frameTiming(srtOptions))), cut, lead) || null;
     if (!syncedCues?.length) return null;
     const cues = buildSubtitleSegments({ segments, syncedSegments: syncedCues, timing: 'synced', options: srtOptions });
-    return cues.length ? shiftSrt(generateSrtContent(cues, srtOptions), lead) : null;
-  }, [activeJob?.subtitleEdits, activeJob?.leadIn, syncedCues, segments, srtOptions]);
+    return cues.length ? retimeSrt(generateSrtContent(cues, srtOptions), cut, lead) || null : null;
+  }, [activeJob?.subtitleEdits, activeJob?.leadIn, activeJob?.videoTrim, syncedCues, segments, srtOptions]);
   /*
    * Video edit's captions: the subtitles timed to the synced dub, the same
    * list Export subtitles edits and the DaVinci export reads. Until the first
@@ -7037,6 +7038,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           })}
           screenStills={davinciStills}
           leadIn={activeJob.leadIn ?? 0}
+          cut={activeJob.videoTrim ?? null}
           edits={activeJob.syncEdits}
           buildSrt={buildDavinciSrt}
           onError={(err) => reportError(err, { title: 'Export for DaVinci failed', safe: 'The dub and its files are unchanged.' })}
@@ -7044,6 +7046,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       )}
       <SrtExportModal
         leadIn={activeJob?.leadIn ?? 0}
+        cut={activeJob?.videoTrim ?? null}
         isOpen={isSrtModalOpen}
         onClose={() => setIsSrtModalOpen(false)}
         segments={segments}

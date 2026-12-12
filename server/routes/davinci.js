@@ -297,6 +297,13 @@ davinciRouter.post(
         return { file, info: infos.get(file) };
       };
       const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+      /** Video edit's cut of the original, seconds: null when it keeps all of it. */
+      const videoCut = (raw) => {
+        const start = Math.max(0, num(raw?.start));
+        const end = num(raw?.end, Infinity);
+        if (!raw || !(end > start + 0.04) || (start < 0.0005 && end === Infinity)) return null;
+        return { start, end };
+      };
       /** An object's finite numbers only, for the clip's look (clipLook fills in the rest). */
       const numbers = (raw) => (raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : {});
       /** A clip's keyframes: finite numbers, in time order, at most 200 per setting. */
@@ -358,7 +365,7 @@ davinciRouter.post(
       }
       let xml;
       try {
-        xml = buildFcpxml({ title: String(title || 'DHVANI dub'), fps: String(fps), startTimecode, tracks: placed, video, guide, inserts, insertSounds, stills, lead: Math.min(3600, Math.max(0, Number(req.body?.leadIn) || 0)), onNote: (note) => { if (!notes.includes(note)) notes.push(note); } });
+        xml = buildFcpxml({ title: String(title || 'DHVANI dub'), fps: String(fps), startTimecode, tracks: placed, video, guide, inserts, insertSounds, stills, lead: Math.min(3600, Math.max(0, Number(req.body?.leadIn) || 0)), cut: videoCut(req.body?.cut), onNote: (note) => { if (!notes.includes(note)) notes.push(note); } });
       } catch (err) {
         throw badRequest(err.message);
       }

@@ -97,10 +97,12 @@ export const DavinciExportWindow: React.FC<{
   screenStills?: ScreenStill[];
   /** Seconds of nothing before the video (the project's lead-in): on the timeline, and before the subtitles. */
   leadIn?: number;
+  /** Video edit's cut of the original (V1 trim): only that stretch goes on the timeline. */
+  cut?: { start: number; end: number } | null;
   /** Edit timing's edits: the clips of the original put on the dub get clips of their own. */
   edits?: SyncEdits | null;
   onError: (err: unknown) => void;
-}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, screenStills: stillsGiven = NO_STILLS, leadIn = 0, edits = null, onError }) => {
+}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, screenStills: stillsGiven = NO_STILLS, leadIn = 0, cut = null, edits = null, onError }) => {
   const [prefs, setPrefs] = useState<DavinciPrefs>(loadDavinciPrefs);
   const set = (patch: Partial<DavinciPrefs>) =>
     setPrefs((p) => {
@@ -257,6 +259,7 @@ export const DavinciExportWindow: React.FC<{
         inserts: picked,
         stills,
         leadIn,
+        cut,
         timecode: prefs.timecode.trim(),
         tracks,
         timeline: prefs.timeline,

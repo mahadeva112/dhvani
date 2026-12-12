@@ -22,7 +22,7 @@ import {
   TargetScriptFormat,
   SUBTITLE_FRAME_RATES,
   frameTiming,
-  shiftSrt,
+  retimeSrt,
 } from '../services/srtService';
 import { Select } from './Select';
 import { DEFAULT_MAX_CPS, cuesForExport, editedSrt, fingerprint, subtitleEditKey, subtitlesAsScript } from '../services/subtitleEdits';
@@ -76,6 +76,8 @@ interface SrtExportModalProps {
   isOpen: boolean;
   /** The project's lead-in: subtitles timed to the dub come out this many seconds later, as the MP4 does. */
   leadIn?: number;
+  /** Video edit's cut of the original: a synced file keeps only that stretch, like the MP4. */
+  cut?: { start: number; end: number } | null;
   onClose: () => void;
   segments: AudioSegment[];
   targetLanguage: string;
@@ -160,6 +162,7 @@ function PreviewCaption({ lines, pictureAspect }: { lines: string[]; pictureAspe
 export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   isOpen,
   leadIn = 0,
+  cut = null,
   onClose,
   segments,
   targetLanguage,
@@ -467,7 +470,10 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     return cuesForExport(cues, keepPunctuation, frameTiming(options), { maxChars, maxLines });
   }, [edit, editKey, typing, keepPunctuation, maxChars, maxLines, options.frameRate, options.minGapFrames]);
   // Timed to the dub, they start after the lead-in as the MP4 and the DaVinci timeline do.
-  const outSrt = useMemo(() => shiftSrt(exportCues ? editedSrt(exportCues) : previewSrt, syncMode === 'synced' ? leadIn : 0), [exportCues, previewSrt, syncMode, leadIn]);
+  const outSrt = useMemo(() => {
+    const text = exportCues ? editedSrt(exportCues) : previewSrt;
+    return syncMode === 'synced' ? retimeSrt(text, cut, leadIn) : text;
+  }, [exportCues, previewSrt, syncMode, leadIn, cut]);
   const outVtt = useMemo(() => srtToVtt(outSrt), [outSrt]);
   const cues = useMemo(() => edit && exportCues
     ? edit.cues.map((c, i) => ({ index: i + 1, start: c.start, end: c.end, lines: exportCues[i].text.split('\n') }))

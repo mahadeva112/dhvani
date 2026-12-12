@@ -475,6 +475,7 @@ export const exportForDavinci = async ({
   inserts = null,
   stills = [],
   leadIn = 0,
+  cut = null,
   onStep = () => {},
   signal,
 }: {
@@ -501,6 +502,8 @@ export const exportForDavinci = async ({
   stills?: ScreenStill[];
   /** Seconds of nothing before the video on the timeline (the project's lead-in). */
   leadIn?: number;
+  /** Video edit's cut of the original, in its seconds: only that stretch, from its own start. */
+  cut?: { start: number; end: number } | null;
   onStep?: (text: string) => void;
   signal?: AbortSignal;
 }): Promise<DavinciExportResult> => {
@@ -577,6 +580,7 @@ export const exportForDavinci = async ({
       stills: timeline && stills.length ? stills.map((st) => ({ file: st.fileName, name: st.name, start: st.start, length: st.length, fadeIn: st.fadeIn, fadeOut: st.fadeOut })) : undefined,
       srt: srt && { name: srt.fileName, text: srt.text },
       leadIn: timeline && leadIn > 0 ? leadIn : undefined,
+      cut: timeline && cut ? { start: cut.start, end: cut.end } : undefined,
     },
   });
   return { folder: res.folder, timeline: res.timeline, files: [...written, ...res.written], fps: rate, fpsFromVideo, fpsNote, notes: res.notes || [], kept };

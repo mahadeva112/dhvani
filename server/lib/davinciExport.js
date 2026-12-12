@@ -412,24 +412,79 @@ export const insertChains = (pictures, { near, frames }) => {
  * room tone…), WAVs starting at the timeline's start as their bext says. Each file
  * is one picture asset and one sound asset, however many clips use it.
  */
-export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], lead = 0, onNote = null }) => {
+/**
+ * Video edit's cut (V1 trim, seconds of the original) applied to the clips
+ * laid over the video: what lies outside it is left out, what crosses its
+ * edges is shortened there (its in point moved on as far, at its speed), and
+ * everything is moved to start where the cut does. Each kept item is a copy.
+ */
+export const cutClips = ({ inserts = [], insertSounds = [], stills = [] }, cut) => {
+  if (!cut) return { inserts, insertSounds, stills };
+  const from = Math.max(0, Number(cut.start) || 0);
+  const to = Number.isFinite(Number(cut.end)) && Number(cut.end) > from ? Number(cut.end) : Infinity;
+  const near0 = (x) => Math.round(x * 1e6) / 1e6;
+  const span = (start, length) => {
+    const a = Math.max(start, from);
+    const b = Math.min(start + length, to);
+    return b - a > 1e-6 ? { head: a - start, start: near0(a - from), length: near0(b - a) } : null;
+  };
+  const shiftKeys = (keys, by) =>
+    keys ? Object.fromEntries(Object.entries(keys).map(([p, list]) => [p, list.map((k) => ({ ...k, t: near0(k.t - by) }))])) : keys;
+  return {
+    inserts: inserts.flatMap((clip) => {
+      const kept = span(clip.start, clip.length);
+      if (!kept) return [];
+      const speed = clip.freeze ? 0 : Math.min(4, Math.max(0.25, Number(clip.speed) || 1));
+      return [{
+        ...clip,
+        start: kept.start,
+        length: kept.length,
+        from: near0(clip.from + kept.head * speed),
+        ...(kept.head > 0 && { fadeIn: 0, dissolve: 0 }),
+        ...(clip.start + clip.length > to && { fadeOut: 0 }),
+        ...(clip.keys && kept.head > 0 && { keys: shiftKeys(clip.keys, kept.head) }),
+      }];
+    }),
+    insertSounds: insertSounds.flatMap((part) => {
+      const speed = soundSpeed(part);
+      const kept = span(part.start, (part.to - part.from) / speed);
+      if (!kept) return [];
+      const inAt = part.from + kept.head * speed;
+      return [{ ...part, start: kept.start, from: near0(inAt), to: near0(inAt + kept.length * speed) }];
+    }),
+    stills: stills.flatMap((still) => {
+      const kept = span(still.start, still.length);
+      if (!kept) return [];
+      return [{ ...still, start: kept.start, length: kept.length, ...(kept.head > 0 && { fadeIn: 0 }), ...(still.start + still.length > to && { fadeOut: 0 }) }];
+    }),
+  };
+};
+
+export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], lead = 0, cut = null, onNote = null }) => {
   const startFrames = timecodeFrames(startTimecode, fps);
+  // Video edit's cut: only that stretch of the original, from its own first frame.
+  ({ inserts, insertSounds, stills } = cutClips({ inserts, insertSounds, stills }, cut));
   if (startFrames === null) throw new Error(`"${startTimecode}" is not a timecode at ${fps} fps.`);
   const t = (frames) => fcpTime(frames, fps);
   const frames = (seconds) => toFrames(seconds || 0, fps, Math.floor);
-  const videoLen = video ? Math.max(1, frames(video.duration)) : 0;
   const near = (seconds) => toFrames(seconds || 0, fps, Math.round);
+  // The cut in frames of the original: the video, the guide and the dub's files are read from cutS to cutE.
+  const cutS = cut ? Math.max(0, near(cut.start)) : 0;
+  const cutE = cut && Number(cut.end) > Number(cut.start) ? near(cut.end) : Infinity;
+  const kept = (len) => Math.max(0, Math.min(len, cutE) - cutS);
+  const videoLen = video ? Math.max(1, kept(frames(video.duration))) : 0;
   // The project's lead-in: this many frames of nothing before the video, every clip as much later.
   const leadF = Math.max(0, near(lead));
-  const length = leadF + Math.max(
+  // With a cut nothing runs past its end (a clip rounded a frame long included).
+  const length = leadF + Math.min(cutE - cutS, Math.max(
     1,
-    ...tracks.map((tr) => frames(tr.duration)),
+    ...tracks.map((tr) => kept(frames(tr.duration))),
     videoLen,
-    guide ? frames(guide.duration) : 0,
+    guide ? kept(frames(guide.duration)) : 0,
     ...inserts.map((clip) => near(clip.start) + Math.max(1, near(clip.length))),
     ...insertSounds.map((part) => near(part.start) + Math.max(1, near((part.to - part.from) / soundSpeed(part)))),
     ...stills.map((still) => near(still.start) + Math.max(1, near(still.length)))
-  );
+  ));
   const picture = video ? { width: video.width || width, height: video.height || height } : { width, height };
 
   // The original's picture and its sound are separate assets, even from one file: Resolve
@@ -500,7 +555,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   // The primary storyline: the video when there is one (then a gap if the dub runs longer), else one gap.
   // With a lead-in, a gap that long comes first and the video after it.
   const spine = video
-    ? [...(leadF > 0 ? [{ kind: 'gap', at: 0, len: leadF, start: startFrames, children: [] }] : []), { kind: 'video', at: leadF, len: videoLen, start: video.start || 0, children: [] }]
+    ? [...(leadF > 0 ? [{ kind: 'gap', at: 0, len: leadF, start: startFrames, children: [] }] : []), { kind: 'video', at: leadF, len: videoLen, start: (video.start || 0) + cutS, children: [] }]
     : [{ kind: 'gap', at: 0, len: length, start: startFrames, children: [] }];
   if (video && length > leadF + videoLen) spine.push({ kind: 'gap', at: leadF + videoLen, len: length - leadF - videoLen, start: startFrames + leadF + videoLen, children: [] });
   /** The spine element a clip starting `frame` frames into the project (after the lead-in) hangs from, and that frame in its own time. */
@@ -511,9 +566,12 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   };
 
   tracks.forEach((track, i) => {
-    for (const clip of partitionClips(track.lines, track.duration, fps)) {
+    for (const whole of partitionClips(track.lines, track.duration, fps)) {
+      // Only the part inside the cut, read from the same place in the file.
+      const clip = { ...whole, from: Math.max(whole.from, cutS), to: Math.min(whole.to, cutE) };
+      if (clip.to <= clip.from) continue;
       const at = startFrames + clip.from;
-      const { el, local } = anchor(clip.from);
+      const { el, local } = anchor(clip.from - cutS);
       const attrs = `ref="a${i + 1}" lane="${-(i + 1)}" name="${xml(clip.name)}" offset="${t(local)}" start="${t(at)}" duration="${t(clip.to - clip.from)}" audioRole="dialogue"`;
       if (clip.notes.length === 0) {
         el.children.push(`<asset-clip ${attrs}/>`);
@@ -614,7 +672,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   if (guide) {
     const { el, local } = anchor(0);
     el.children.push(
-      `<asset-clip ref="${guideId}" lane="${-(tracks.length + soundLanes + 1)}" name="Original (guide)" offset="${t(local)}" start="${t(guide.start || 0)}" duration="${t(Math.max(1, frames(guide.duration)))}" enabled="0" audioRole="dialogue"/>`
+      `<asset-clip ref="${guideId}" lane="${-(tracks.length + soundLanes + 1)}" name="Original (guide)" offset="${t(local)}" start="${t((guide.start || 0) + cutS)}" duration="${t(Math.max(1, kept(frames(guide.duration))))}" enabled="0" audioRole="dialogue"/>`
     );
   }
 
