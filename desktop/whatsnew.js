@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.134',
+    changes: [
+      'Video edit: moving a caption now moves the dub under it too, in one undo step.',
+      'A click on any empty lane lets go of everything picked, captions and Ctrl+A included.',
+    ],
+  },
+  {
     version: '1.5.133',
     changes: [
       'Video edit: drag the video (V1) to move the whole timeline, its sound, the dub and the captions together.',
