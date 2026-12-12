@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.127',
+    changes: [
+      'Opening Edit timing or Video edit while the dub plays carries on from the same place, and Play after coming back starts where the playhead is, also with the dub soloed.',
+      'The large timecode in Edit timing counts every frame as the dub plays.',
+    ],
+  },
+  {
     version: '1.5.126',
     changes: [
       'Phonetic typing: a word you finish before the spellings appear now switches to the best spelling as soon as they arrive.',
