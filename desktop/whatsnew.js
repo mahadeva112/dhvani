@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.135',
+    changes: [
+      'Video edit: captions now sit end to end, each one staying until the next starts. Drag the edge between two to move it for both.',
+      'The orange start and end handles on the main video (V1) are gone.',
+    ],
+  },
+  {
     version: '1.5.134',
     changes: [
       'Video edit: moving a caption now moves the dub under it too, in one undo step.',
