@@ -30,6 +30,7 @@ import { DUB_TIMING_LIMIT_MS, useDubWordTimings } from '../services/dubSubtitleT
 import { PageScrollLock } from './usePageScrollLock';
 import type { ReviewVideo } from './ReviewVideoPanel';
 import { useWindowRows, type WindowRows } from './useWindowRows';
+import { createFollowState, followClock, seekLanded } from '../services/videoFollow';
 
 /** Short names for the presets, which carry long ones for elsewhere. */
 const PRESET_LABELS: Record<string, string> = {
@@ -215,6 +216,8 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
    * own clock (The dub) doesn't match the video's, so that shows a plain frame.
    */
   const videoRef = useRef<HTMLVideoElement>(null);
+  /** How the picture keeps to the sound: a touch faster or slower for small drift, a seek for a jump, as the Review player does. */
+  const followState = useRef(createFollowState());
   const [pictureShape, setPictureShapeState] = useState<PictureShape>(loadPictureShape);
   const setPictureShape = (shape: PictureShape) => {
     setPictureShapeState(shape);
@@ -227,11 +230,15 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const showVideo = Boolean(video?.url) && syncMode !== 'dubbed';
   const pictureAspect = pictureShape === 'own' ? (videoAspect ?? 16 / 9) : SHAPE_ASPECT[pictureShape];
   useEffect(() => {
+    followState.current = createFollowState();
+  }, [video?.url]);
+  useEffect(() => {
     const v = videoRef.current;
     if (!v || v.readyState < 1) return;
-    if (Math.abs(v.currentTime - playTime) > (playing ? 0.25 : 0.04)) v.currentTime = Math.min(playTime, v.duration || playTime);
     if (playing && v.paused) v.play().catch(() => {});
     if (!playing && !v.paused) v.pause();
+    // Up to a quarter second off was let be before (2026-12-07): the lips now stay on the sound, within a frame or so.
+    followClock(v, Math.min(playTime, v.duration || playTime), playing, audioRef.current?.playbackRate || 1, followState.current, performance.now(), v.duration || Number.POSITIVE_INFINITY);
   }, [playTime, playing, showVideo]);
   useEffect(() => {
     setPlaying(false);
@@ -885,6 +892,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                     disablePictureInPicture
                     aria-hidden="true"
                     className={`absolute inset-0 w-full h-full bg-black ${pictureShape === 'own' ? 'object-contain' : 'object-cover'}`}
+                    onSeeked={() => seekLanded(followState.current)}
                     onLoadedMetadata={(e) => {
                       const v = e.currentTarget;
                       v.muted = true;

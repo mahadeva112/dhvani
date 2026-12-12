@@ -6207,14 +6207,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 // The lines a continuous retake reads with this one, as the retake window shows them.
                 const near = readNeighbours(takesBase.units, n, multiSpeaker);
                 const aroundLine = (j: number | null) =>
-                  j === null ? null : { number: segments.findIndex((seg) => String(seg.id) === takesBase.units[j].key) + 1, text: takesBase.units[j].text };
+                  j === null ? null : { number: takesBase.units[j].index + 1, text: takesBase.units[j].text };
                 return (
                   <TakesPanel
                     key={`${activeJob.id}:${unit.key}:${copyPart?.id ?? ''}`}
                     unit={unit}
                     initialPhrase={initialPhrase}
                     locked={Boolean(activeJob.syncEdits?.[unit.key]?.locked ?? line.locked)}
-                    lineNumber={segments.findIndex((seg) => String(seg.id) === unit.key) + 1}
+                    // The line's number as the line card, the dub lane and the Dub player show it, not its first cue's (2026-12-12).
+                    lineNumber={unit.index + 1}
                     lineTakes={lineTakes}
                     around={{ before: aroundLine(near.before), after: aroundLine(near.after) }}
                     firstWord={
@@ -6689,7 +6690,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   title={
                     <>
                       <Mic className="w-3.5 h-3.5 text-indigo-300" aria-hidden="true" />
-                      Retake · line {String(segments.findIndex((seg) => String(seg.id) === timingTakesUnit.key) + 1).padStart(2, '0')}
+                      Retake · line {String(timingTakesUnit.index + 1).padStart(2, '0')}
                       {timingTakesCopy && <span className="text-slate-400 font-normal">· the copy only</span>}
                     </>
                   }

@@ -30,7 +30,7 @@ import { PageScrollLock } from './usePageScrollLock';
 import { useDubDrag, type DubDragFeed } from './useDubDrag';
 import type { SyncEdits } from '../services/syncEditModel';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
-import { formatTimecode } from './TimelineControls';
+import { LiveTimecode, formatTimecode } from './TimelineControls';
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
 import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
@@ -3269,7 +3269,7 @@ export const VideoEditWindow: React.FC<{
                   <button type="button" onClick={() => onSeek(total)} title="To the end" aria-label="To the end" className="w-7 h-7 rounded-md grid place-items-center hover:bg-slate-800 hover:text-slate-100 cursor-default">
                     <SkipForward className="w-3.5 h-3.5" />
                   </button>
-                  <span className="ml-2 font-mono text-[11.5px] tabular-nums text-slate-300">{formatTimecode(clock.currentTime)}</span>
+                  <span className="ml-2 font-mono text-[11.5px] tabular-nums text-slate-300"><LiveTimecode time={clock.currentTime} isPlaying={clock.isPlaying} getLiveTime={clock.getLiveTime} /></span>
                 </div>
               )}
               {source && !dualOn && (
