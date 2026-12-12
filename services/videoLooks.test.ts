@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lookAt, lookMath, looksForExport, newLook, normalizeLooks, svgMatrixValues, type VideoLook } from './videoLooks.ts';
+import { NEUTRAL_GRADE, colorLean, lookAt, lookMath, normalizeGrade, looksForExport, newLook, normalizeLooks, svgMatrixValues, type VideoLook } from './videoLooks.ts';
 
 test('a look at no strength changes nothing, at full strength is the look itself', () => {
-  assert.deepEqual(lookMath({ look: 'mono', strength: 0 }), { matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 0] });
+  assert.deepEqual(lookMath({ look: 'mono', strength: 0 }), { matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 0], gamma: [1, 1, 1] });
   const full = lookMath({ look: 'faded', strength: 1 });
   assert.deepEqual(full.slope, [0.85, 0.85, 0.85]);
   assert.deepEqual(full.intercept, [0.08, 0.08, 0.08]);
@@ -60,4 +60,33 @@ test('the SVG matrix leaves alpha alone', () => {
   const values = svgMatrixValues(lookMath({ look: 'warm', strength: 0 })).split(' ').map(Number);
   assert.equal(values.length, 20);
   assert.deepEqual(values.slice(15), [0, 0, 0, 1, 0]);
+});
+
+test('Colour at its neutral settings changes nothing', () => {
+  const m = lookMath({ look: 'grade', strength: 1, grade: NEUTRAL_GRADE });
+  assert.deepEqual(m.slope, [1, 1, 1]);
+  assert.deepEqual(m.intercept, [0, 0, 0]);
+  assert.deepEqual(m.gamma, [1, 1, 1]);
+  assert.deepEqual(m.matrix, [1, 0, 0, 0, 1, 0, 0, 0, 1]);
+});
+
+test('Colour: lift raises the blacks, gain the whites, gamma bends the middle, a colour leans one channel', () => {
+  const lift = lookMath({ look: 'grade', strength: 1, grade: { ...NEUTRAL_GRADE, lift: { master: 0.1, color: '#ffffff' } } });
+  assert.deepEqual(lift.intercept, [0.1, 0.1, 0.1]);
+  assert.deepEqual(lift.slope, [0.9, 0.9, 0.9]);
+  const gain = lookMath({ look: 'grade', strength: 1, grade: { ...NEUTRAL_GRADE, gain: { master: 1.2, color: '#ffffff' } } });
+  assert.deepEqual(gain.slope, [1.2, 1.2, 1.2]);
+  const mids = lookMath({ look: 'grade', strength: 1, grade: { ...NEUTRAL_GRADE, gamma: { master: 0.5, color: '#ffffff' } } });
+  assert.ok(mids.gamma.every((g) => g < 1));
+  const warm = lookMath({ look: 'grade', strength: 1, grade: { ...NEUTRAL_GRADE, gain: { master: 1, color: '#ff0000' } } });
+  assert.ok(warm.slope[0] > 1 && warm.slope[1] < 1 && warm.slope[2] < 1);
+});
+
+test('a saved Colour is made safe', () => {
+  const g = normalizeGrade({ lift: { master: 9, color: 'red' }, contrast: -3, hue: 400 });
+  assert.equal(g.lift.master, 0.5);
+  assert.equal(g.lift.color, '#ffffff');
+  assert.equal(g.contrast, 0);
+  assert.equal(g.hue, 180);
+  assert.equal(colorLean('#808080').every((v) => Math.abs(v) < 1e-9), true);
 });

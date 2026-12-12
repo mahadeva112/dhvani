@@ -215,6 +215,43 @@ export const clipPictureSize = (report = '') => {
 };
 
 /** A clip's look and timing settings from the request: checked to be numbers, held in range; anything unset is as an old clip has it. */
+/** The wipes, slides and iris a clip can come in with (services/videoEdit.ts WipeKind). */
+const REVEALS = new Set(['wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'iris']);
+
+/**
+ * A wipe or iris as a mask on a layer's alpha (geq), in frame pixels: the
+ * piece sits at `x0`,`y0` in a `w`×`h` frame, and `P` is how far in it is.
+ * Left, Right, Up (top), Down (bottom): the edge it comes from.
+ */
+export const revealMask = (kind, x0, y0, w, h, P) => {
+  const X = `(X+${num(x0, 2)})`;
+  const Y = `(Y+${num(y0, 2)})`;
+  switch (kind) {
+    case 'wipeLeft':
+      return `lt(${X},${w}*${P})`;
+    case 'wipeRight':
+      return `gt(${X},${w}*(1-${P}))`;
+    case 'wipeUp':
+      return `lt(${Y},${h}*${P})`;
+    case 'wipeDown':
+      return `gt(${Y},${h}*(1-${P}))`;
+    case 'iris':
+      return `lt(hypot(${X}-${num(w / 2, 2)},${Y}-${num(h / 2, 2)}),${P}*${num(Math.hypot(w, h) / 2, 2)})`;
+    default:
+      return null;
+  }
+};
+
+/** A slide as a move of the layer, in frame pixels: how far it is off at `P` of the way in. */
+const slideShift = (kind, w, h, P) => {
+  const rest = `(1-${P})`;
+  if (kind === 'slideLeft') return { x: `-${w}*${rest}`, y: '0' };
+  if (kind === 'slideRight') return { x: `${w}*${rest}`, y: '0' };
+  if (kind === 'slideUp') return { x: '0', y: `-${h}*${rest}` };
+  if (kind === 'slideDown') return { x: '0', y: `${h}*${rest}` };
+  return null;
+};
+
 export const insertSettings = (clip) => {
   const bad = () => new ApiError('A video clip has invalid settings: export again.', { status: 400, code: 'export_bad_insert' });
   const value = (v, fallback) => {
@@ -243,8 +280,15 @@ export const insertSettings = (clip) => {
   };
   const dipIn = dip(clip.dipIn);
   const dipOut = dip(clip.dipOut);
+  // A wipe, slide or iris bringing it in (services/videoEdit.ts insertLayers).
+  let reveal;
+  if (clip.reveal !== undefined && clip.reveal !== null) {
+    const seconds = value(clip.reveal?.seconds, 0);
+    if (typeof clip.reveal !== 'object' || seconds < 0 || !REVEALS.has(clip.reveal.kind)) throw bad();
+    if (seconds > 0) reveal = { seconds, kind: clip.reveal.kind };
+  }
   const keys = keySettings(clip.keys);
-  return { speed: Math.min(4, Math.max(0.25, speed)), freeze: clip.freeze === true, fadeIn, fadeOut, ...(dipIn && { dipIn }), ...(dipOut && { dipOut }), ...look, ...(keys && { keys }) };
+  return { speed: Math.min(4, Math.max(0.25, speed)), freeze: clip.freeze === true, fadeIn, fadeOut, ...(dipIn && { dipIn }), ...(dipOut && { dipOut }), ...(reveal && { reveal }), ...look, ...(keys && { keys }) };
 };
 
 const num = (v, places = 3) => {
@@ -288,9 +332,11 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   const dipIn = clip.dipIn ? Math.min(length, Math.max(0, Number(clip.dipIn.seconds) || 0)) : 0;
   const dipOut = clip.dipOut ? Math.min(length, Math.max(0, Number(clip.dipOut.seconds) || 0)) : 0;
   const tail = Math.max(fadeOut, dipOut);
+  const reveal = clip.reveal && REVEALS.has(clip.reveal.kind) ? { kind: clip.reveal.kind, seconds: Math.min(length, Math.max(0, Number(clip.reveal.seconds) || 0)) } : null;
+  const revealIn = reveal?.seconds ?? 0;
   // Where its own filters start, seconds after the layer's start: at the trim when no fade is cut by it, else early enough to draw the fade whole.
   let from0 = Math.min(lead, tail > 0 ? length - tail : Infinity);
-  if (from0 < Math.max(fadeIn, dipIn)) from0 = 0;
+  if (from0 < Math.max(fadeIn, dipIn, revealIn)) from0 = 0;
   from0 = Math.max(0, from0);
   const inPoint = Math.max(0, Number(clip.from) || 0);
   let seek = freeze ? inPoint : inPoint + from0 * speed;
@@ -359,13 +405,29 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   if (dipOut > 0) filters.push(`fade=t=out:st=${(length - dipOut - from0).toFixed(3)}:d=${dipOut.toFixed(3)}:c=${dipColor(clip.dipOut.color)}`);
   if (fadeIn > 0 && from0 === 0) filters.push(`fade=t=in:st=0:d=${fadeIn.toFixed(3)}:alpha=1`);
   if (fadeOut > 0) filters.push(`fade=t=out:st=${(length - fadeOut - from0).toFixed(3)}:d=${fadeOut.toFixed(3)}:alpha=1`);
+  // A wipe or iris: its alpha masked while it comes in, in frame pixels (filter time is 0 at from0 here).
+  const pieceW = moving ? frame.width : Math.max(2, Math.round(part.u1 - part.u0));
+  const pieceH = moving ? frame.height : Math.max(2, Math.round(part.v1 - part.v0));
+  const pieceAt = moving ? { x: -2, y: -2 } : (() => {
+    const r0 = (look.transform.rotation * Math.PI) / 180;
+    const uc0 = (part.u0 + part.u1) / 2;
+    const vc0 = (part.v0 + part.v1) / 2;
+    return { x: place.centerX + uc0 * Math.cos(r0) - vc0 * Math.sin(r0) - pieceW / 2, y: place.centerY + uc0 * Math.sin(r0) + vc0 * Math.cos(r0) - pieceH / 2 };
+  })();
+  if (reveal && revealIn > 0 && from0 === 0) {
+    const mask = revealMask(reveal.kind, pieceAt.x, pieceAt.y, frame.width, frame.height, `clip(T/${num(revealIn, 4)},0,1)`);
+    if (mask) filters.push(`geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${mask}':enable='lt(t,${num(revealIn, 4)})'`);
+  }
   if (lead - from0 > 0.0005) filters.push(`trim=start=${(lead - from0).toFixed(3)}`);
   const shown = Math.max(0, clip.start + lead - start);
   const hidden = clip.start + until - start;
   filters.push(`setpts=PTS-STARTPTS+${shown.toFixed(3)}/TB`);
 
   const enable = `enable='gte(t,${shown.toFixed(3)})*lt(t,${hidden.toFixed(3)})'`;
-  if (moving) return { seek, filters, overlay: `overlay=x=-2:y=-2:format=auto:${enable}` };
+  // A slide: the layer laid off to one side, coming in over its first seconds (output time).
+  const slide = reveal && revealIn > 0 ? slideShift(reveal.kind, frame.width, frame.height, `clip((t-${num(clip.start - start, 4)})/${num(revealIn, 4)},0,1)`) : null;
+  const at = (base, shift) => (shift && shift !== '0' ? `'${base}+${shift}'` : base);
+  if (moving) return { seek, filters, overlay: `overlay=x=${at('-2', slide?.x)}:y=${at('-2', slide?.y)}:format=auto:${enable}` };
   // The piece's middle, turned with the picture about the kept part's middle.
   const r = (look.transform.rotation * Math.PI) / 180;
   const uc = (part.u0 + part.u1) / 2;
@@ -375,7 +437,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   return {
     seek,
     filters,
-    overlay: `overlay=x=${num(x, 2)}-w/2:y=${num(y, 2)}-h/2:format=auto:${enable}`,
+    overlay: `overlay=x=${at(`${num(x, 2)}-w/2`, slide?.x)}:y=${at(`${num(y, 2)}-h/2`, slide?.y)}:format=auto:${enable}`,
   };
 };
 
@@ -390,9 +452,12 @@ export const lookFilter = (look, start = 0) => {
   const m = look.matrix;
   const names = ['rr', 'rg', 'rb', 'gr', 'gg', 'gb', 'br', 'bg', 'bb'];
   const mix = `colorchannelmixer=${names.map((n, i) => `${n}=${num(m[i], 4)}`).join(':')}:${on}`;
+  const gamma = Array.isArray(look.gamma) ? look.gamma : [1, 1, 1];
   const line = (c) => {
     const add = look.intercept[c] * 255;
-    return `clip(val*${num(look.slope[c], 4)}${add < 0 ? '-' : '+'}${num(Math.abs(add), 2)},0,255)`;
+    const straight = `clip(val*${num(look.slope[c], 4)}${add < 0 ? '-' : '+'}${num(Math.abs(add), 2)},0,255)`;
+    // Colour's Gamma: each channel raised to its power after the line, as the preview's feFuncX type gamma.
+    return Math.abs(gamma[c] - 1) > 0.0001 ? `clip(255*pow(${straight}/255,${num(gamma[c], 4)}),0,255)` : straight;
   };
   return `${mix},lutrgb=r='${line(0)}':g='${line(1)}':b='${line(2)}':${on}`;
 };
@@ -447,7 +512,8 @@ export const lookSettings = (raw, start, end) => {
     const matrix = list(look.matrix, 9, -4, 4);
     const slope = list(look.slope, 3, 0, 4);
     const intercept = list(look.intercept, 3, -1, 1);
-    if (e > start && s < end) out.push({ start: Math.max(s, start), end: Math.min(e, end), matrix, slope, intercept });
+    const gamma = look.gamma === undefined ? [1, 1, 1] : list(look.gamma, 3, 0.1, 10);
+    if (e > start && s < end) out.push({ start: Math.max(s, start), end: Math.min(e, end), matrix, slope, intercept, gamma });
   }
   return out;
 };

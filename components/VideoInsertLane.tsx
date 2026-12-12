@@ -21,6 +21,7 @@ import {
   TRANSFORM_KEYS,
   layerDip,
   dipCss,
+  revealCss,
   transitionKind,
   withTransition,
   type TransitionKind,
@@ -533,7 +534,7 @@ export const useVideoInsertLanes = (
   const duplicate = (id: string) => {
     const clip = clips.find((c) => c.id === id);
     if (!clip) return;
-    const copy: VideoInsert = { ...clip, id: crypto.randomUUID(), dissolve: undefined, dip: undefined };
+    const copy: VideoInsert = { ...clip, id: crypto.randomUUID(), dissolve: undefined, dip: undefined, wipe: undefined };
     const after = videoInsertEnd(clip, limit);
     const placed =
       (!isLocked(clip) && after < limit - 0.05 ? placeVideoInsert(copy, after, clips, limit) : null) ??
@@ -1481,6 +1482,10 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     b.style.visibility = alpha > 0 ? 'visible' : 'hidden';
     const dip = dipCss(layerDip(layer, t));
     if (b.style.filter !== dip) b.style.filter = dip;
+    // A wipe, slide or iris coming in: what of the frame it shows, and where it is.
+    const shownPart = revealCss(layer, t);
+    if (b.style.clipPath !== shownPart.clipPath) b.style.clipPath = shownPart.clipPath;
+    if (b.style.transform !== shownPart.transform) b.style.transform = shownPart.transform;
     if (moving) {
       // Keyframed: its size and place at this frame.
       const { zoom, x, y, rotation } = transformAt(layer.transform, layer.keys, t);

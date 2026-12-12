@@ -9,13 +9,24 @@ import { clipBefore, transitionKind, type TransitionKind, type VideoInsert } fro
  * timeline has, to go to one.
  */
 
+const A = '#6d5ce8';
+const B = '#14b8a6';
 const TILES: { kind: TransitionKind; label: string; hint: string; swatch: string }[] = [
-  { kind: 'dissolve', label: 'Cross dissolve', hint: 'The clip before fades into the next (Ctrl + T)', swatch: 'linear-gradient(90deg,#6d5ce8,#14b8a6)' },
-  { kind: 'black', label: 'Dip to black', hint: 'The clip before goes to black, the next comes up from it', swatch: 'linear-gradient(90deg,#6d5ce8,#000 50%,#14b8a6)' },
-  { kind: 'white', label: 'Dip to white', hint: 'The clip before goes to white, the next comes up from it', swatch: 'linear-gradient(90deg,#6d5ce8,#fff 50%,#14b8a6)' },
+  { kind: 'dissolve', label: 'Cross dissolve', hint: 'The clip before fades into the next (Ctrl + T)', swatch: `linear-gradient(90deg,${A},${B})` },
+  { kind: 'black', label: 'Dip to black', hint: 'The clip before goes to black, the next comes up from it', swatch: `linear-gradient(90deg,${A},#000 50%,${B})` },
+  { kind: 'white', label: 'Dip to white', hint: 'The clip before goes to white, the next comes up from it', swatch: `linear-gradient(90deg,${A},#fff 50%,${B})` },
+  { kind: 'wipeLeft', label: 'Wipe from left', hint: 'The next clip is uncovered from the left edge', swatch: `linear-gradient(90deg,${B} 45%,#fff 45% 48%,${A} 48%)` },
+  { kind: 'wipeRight', label: 'Wipe from right', hint: 'The next clip is uncovered from the right edge', swatch: `linear-gradient(90deg,${A} 52%,#fff 52% 55%,${B} 55%)` },
+  { kind: 'wipeUp', label: 'Wipe from top', hint: 'The next clip is uncovered from the top', swatch: `linear-gradient(180deg,${B} 45%,#fff 45% 49%,${A} 49%)` },
+  { kind: 'wipeDown', label: 'Wipe from bottom', hint: 'The next clip is uncovered from the bottom', swatch: `linear-gradient(180deg,${A} 51%,#fff 51% 55%,${B} 55%)` },
+  { kind: 'slideLeft', label: 'Slide from left', hint: 'The next clip slides in from the left, over the one before', swatch: `linear-gradient(90deg,${B} 50%,#000 50% 53%,${A} 53%)` },
+  { kind: 'slideRight', label: 'Slide from right', hint: 'The next clip slides in from the right, over the one before', swatch: `linear-gradient(90deg,${A} 47%,#000 47% 50%,${B} 50%)` },
+  { kind: 'slideUp', label: 'Slide from top', hint: 'The next clip slides down from the top, over the one before', swatch: `linear-gradient(180deg,${B} 50%,#000 50% 54%,${A} 54%)` },
+  { kind: 'slideDown', label: 'Slide from bottom', hint: 'The next clip slides up from the bottom, over the one before', swatch: `linear-gradient(180deg,${A} 46%,#000 46% 50%,${B} 50%)` },
+  { kind: 'iris', label: 'Iris', hint: 'The next clip opens in a circle from the middle', swatch: `radial-gradient(circle at 50% 50%,${B} 30%,#fff 30% 33%,${A} 33%)` },
 ];
 
-const NAMES: Record<TransitionKind, string> = { dissolve: 'Cross dissolve', black: 'Dip to black', white: 'Dip to white' };
+const NAMES = Object.fromEntries(TILES.map((t) => [t.kind, t.label])) as Record<TransitionKind, string>;
 
 const fmt = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(1).padStart(4, '0')}`;
 
@@ -85,7 +96,7 @@ export const TransitionsPage: React.FC<{
           ))
         )}
       </div>
-      <p className="text-[11.5px] text-slate-500 leading-snug">The MP4 has every transition. DaVinci exports take cross dissolves; a dip goes there as a straight cut.</p>
+      <p className="text-[11.5px] text-slate-500 leading-snug">The MP4 has every transition. DaVinci exports take cross dissolves; a dip, wipe, slide or iris goes there as a straight cut.</p>
       </>
       )}
     </div>

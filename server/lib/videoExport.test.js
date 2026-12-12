@@ -317,3 +317,30 @@ test('keyframes: a moving clip is drawn whole by perspective, opacity keys step 
   assert.equal(moved.length, 4);
   assert.match(moved[2], /fps=25,pad=644:364/);
 });
+
+test("lookFilter raises each channel to Colour's gamma after its line; lookSettings keeps gamma, 1 when absent", () => {
+  const f = lookFilter({ start: 0, end: 2, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 0], gamma: [0.8, 1, 1] }, 0);
+  assert.match(f, /r='clip\(255\*pow\(clip\(val\*1\+0,0,255\)\/255,0\.8\),0,255\)'/);
+  assert.match(f, /g='clip\(val\*1\+0,0,255\)'/);
+  const base = { start: 0, end: 2, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 0] };
+  assert.deepEqual(lookSettings([base], 0, 5)[0].gamma, [1, 1, 1]);
+  assert.deepEqual(lookSettings([{ ...base, gamma: [0.5, 1, 20] }], 0, 5)[0].gamma, [0.5, 1, 10]);
+});
+
+test('insertPlan brings a clip in with a wipe or iris on its alpha, and a slide in its overlay place', () => {
+  const frame = { width: 1920, height: 1080 };
+  const base = { file: 'i.media', start: 4, end: 9, from: 0, width: 1920, height: 1080 };
+  const wipe = insertPlan({ ...base, reveal: { seconds: 0.5, kind: 'wipeLeft' } }, { start: 0, end: 20, frame });
+  const geq = wipe.filters.find((f) => f.startsWith('geq='));
+  assert.ok(geq, 'a wipe masks the alpha');
+  assert.match(geq, /lt\(\(X\+0\),1920\*clip\(T\/0\.5,0,1\)\)/);
+  assert.match(geq, /enable='lt\(t,0\.5\)'/);
+  const iris = insertPlan({ ...base, reveal: { seconds: 1, kind: 'iris' } }, { start: 0, end: 20, frame });
+  assert.ok(iris.filters.some((f) => f.includes('hypot(')));
+  const slide = insertPlan({ ...base, reveal: { seconds: 1, kind: 'slideRight' } }, { start: 0, end: 20, frame });
+  assert.ok(!slide.filters.some((f) => f.startsWith('geq=')));
+  assert.match(slide.overlay, /overlay=x='960-w\/2\+1920\*\(1-clip\(\(t-4\)\/1,0,1\)\)'/);
+  const plain = insertPlan(base, { start: 0, end: 20, frame });
+  assert.match(plain.overlay, /^overlay=x=960-w\/2:y=540-h\/2/);
+  assert.throws(() => insertSettings({ file: 'a', start: 0, end: 1, from: 0, reveal: { seconds: 1, kind: 'spin' } }));
+});

@@ -49,6 +49,20 @@ const TRANSITIONS: { kind: TransitionKind | null; label: string; hint: string }[
   { kind: 'dissolve', label: 'Dissolve', hint: 'Cross dissolve: the clip before fades into this one (Ctrl + T)' },
   { kind: 'black', label: 'Black', hint: 'Dip to black: the clip before goes to black, this one comes up from it' },
   { kind: 'white', label: 'White', hint: 'Dip to white: the clip before goes to white, this one comes up from it' },
+  { kind: 'wipeLeft', label: 'Wipe', hint: 'Wipe: this clip is uncovered from one edge, over the clip before' },
+  { kind: 'slideLeft', label: 'Slide', hint: 'Slide: this clip slides in from one edge, over the clip before' },
+  { kind: 'iris', label: 'Iris', hint: 'Iris: this clip opens in a circle from the middle' },
+];
+
+/** Which button a transition lights: a wipe or a slide from any side lights its own. */
+const transitionGroup = (kind: TransitionKind | null): TransitionKind | null =>
+  kind && kind.startsWith('wipe') ? 'wipeLeft' : kind && kind.startsWith('slide') ? 'slideLeft' : kind;
+/** The four sides a wipe or slide comes from. */
+const SIDES: { side: 'Left' | 'Right' | 'Up' | 'Down'; label: string }[] = [
+  { side: 'Left', label: 'Left' },
+  { side: 'Right', label: 'Right' },
+  { side: 'Up', label: 'Top' },
+  { side: 'Down', label: 'Bottom' },
 ];
 
 export const ClipPanel: React.FC<{
@@ -245,16 +259,41 @@ export const ClipPanel: React.FC<{
                     key={t.label}
                     type="button"
                     role="radio"
-                    aria-checked={transitionKind(clip) === t.kind}
+                    aria-checked={transitionGroup(transitionKind(clip)) === t.kind}
                     onClick={() => onChange(withTransition(clip, t.kind))}
                     title={t.hint}
-                    className={`h-7 rounded-md text-[11px] cursor-default ${transitionKind(clip) === t.kind ? 'bg-violet-500/30 text-white ring-1 ring-violet-300/70' : 'bg-white/5 text-slate-300 hover:bg-white/10'}`}
+                    className={`h-7 rounded-md text-[11px] cursor-default ${transitionGroup(transitionKind(clip)) === t.kind ? 'bg-violet-500/30 text-white ring-1 ring-violet-300/70' : 'bg-white/5 text-slate-300 hover:bg-white/10'}`}
                   >
                     {t.label}
                   </button>
                 ))}
               </div>
             </div>
+            {(() => {
+              const kind = transitionKind(clip);
+              const group = kind?.startsWith('wipe') ? 'wipe' : kind?.startsWith('slide') ? 'slide' : null;
+              if (!group) return null;
+              return (
+                <div role="radiogroup" aria-label={group === 'wipe' ? 'Wipe from' : 'Slide from'} className="flex items-center gap-1">
+                  <span className="w-[84px] shrink-0 text-[12px] text-slate-400">From</span>
+                  {SIDES.map(({ side, label }) => {
+                    const id = `${group}${side}` as TransitionKind;
+                    return (
+                      <button
+                        key={side}
+                        type="button"
+                        role="radio"
+                        aria-checked={kind === id}
+                        onClick={() => onChange(withTransition(clip, id))}
+                        className={`flex-1 h-7 rounded-md text-[11px] cursor-default ${kind === id ? 'bg-violet-500/30 text-white ring-1 ring-violet-300/70' : 'bg-white/5 text-slate-300 hover:bg-white/10'}`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
             {transitionKind(clip) && (
               <InspectorRange
                 label="Transition length"

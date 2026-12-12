@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AudioLines, Gauge, Lock, LockOpen, Mic, Play, RotateCcw, SunDim, Volume2 } from 'lucide-react';
 import { InspectorCard, InspectorTabs } from './InspectorCard';
 import { SpeakerName } from './SpeakerName';
+import { PhoneticSmartTextarea } from './PhoneticSmartTextarea';
 import { MAX_EDIT_RATE, MIN_EDIT_RATE } from '../services/syncEditModel';
 import type { DubLineActions, PickedDubLine } from './SyncEditTimeline';
 
@@ -18,26 +19,40 @@ const GAIN_MAX = 12;
 /** 62.5 -> "1:02.50" */
 const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(2).padStart(5, '0')}`;
 
-/** A slider that saves once, when let go: each save is a step in the project's history and renders the dub. */
-const SaveOnRelease: React.FC<{ label: string; value: number; min: number; max: number; step: number; show: (v: number) => string; onSave: (v: number) => void; disabled?: boolean }> = ({
-  label,
-  value,
-  min,
-  max,
-  step,
-  show,
-  onSave,
-  disabled,
-}) => {
+/**
+ * A slider that saves once, when let go: each save is a step in the project's history and renders the dub.
+ * Its number works as Resolve's: drag it left or right to change it (Shift: finer), double-click it to type
+ * one (in what it shows: dB, %, ms; `scale` turns that into the value), Enter keeps it, Esc puts it back.
+ */
+const SaveOnRelease: React.FC<{
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  show: (v: number) => string;
+  onSave: (v: number) => void;
+  disabled?: boolean;
+  /** What the number shows is the value times this (100 for %, 1000 for ms). */
+  scale?: number;
+}> = ({ label, value, min, max, step, show, onSave, disabled, scale = 1 }) => {
   const [draft, setDraft] = useState<number | null>(null);
+  const [typing, setTyping] = useState<string | null>(null);
+  const drag = useRef<{ x: number; v: number; moved: boolean } | null>(null);
   useEffect(() => setDraft(null), [value]);
   const now = draft ?? value;
-  const save = () => {
-    if (draft !== null && Math.abs(draft - value) > 1e-9) onSave(draft);
+  const fix = (v: number) => Math.min(max, Math.max(min, Math.round(v / step) * step));
+  const keep = (v: number | null) => {
+    if (v !== null && Math.abs(v - value) > 1e-9) onSave(v);
     else setDraft(null);
   };
+  const save = () => keep(draft);
+  const typed = (t: string) => {
+    const n = Number(t.replace(/[^\d.+-]/g, ''));
+    return t.trim() !== '' && Number.isFinite(n) ? fix(n / scale) : null;
+  };
   return (
-    <label className="flex items-center gap-2 min-w-0 text-[12px]">
+    <div className="flex items-center gap-2 min-w-0 text-[12px]">
       <span className="w-[84px] shrink-0 text-slate-400 truncate">{label}</span>
       <input
         type="range"
@@ -53,8 +68,79 @@ const SaveOnRelease: React.FC<{ label: string; value: number; min: number; max: 
         aria-label={label}
         className="flex-1 min-w-0 accent-violet-500 disabled:opacity-40"
       />
-      <span className="w-[58px] shrink-0 text-right font-mono text-slate-100 tabular-nums truncate">{show(now)}</span>
-    </label>
+      {typing !== null ? (
+        <input
+          autoFocus
+          aria-label={`${label}, typed`}
+          inputMode="decimal"
+          spellCheck={false}
+          value={typing}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => setTyping(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              const v = typed(typing);
+              setTyping(null);
+              keep(v);
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              setTyping(null);
+            }
+          }}
+          onBlur={() => {
+            const v = typed(typing);
+            setTyping(null);
+            keep(v);
+          }}
+          className="w-[58px] shrink-0 h-6 rounded-md border border-violet-400/70 bg-[#0b0c0e] px-1.5 text-right font-mono text-[11.5px] tabular-nums text-slate-100 focus:outline-none"
+        />
+      ) : (
+        <span
+          role="spinbutton"
+          aria-label={label}
+          aria-valuenow={now}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-disabled={disabled}
+          title={disabled ? undefined : 'Drag left or right to change (Shift: finer) · double-click to type'}
+          onPointerDown={(e) => {
+            if (disabled || e.button !== 0) return;
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            drag.current = { x: e.clientX, v: now, moved: false };
+          }}
+          onPointerMove={(e) => {
+            const d = drag.current;
+            if (!d) return;
+            const dx = e.clientX - d.x;
+            if (!d.moved && Math.abs(dx) < 3) return;
+            d.moved = true;
+            setDraft(fix(d.v + dx * ((max - min) / 250) * (e.shiftKey ? 0.1 : 1)));
+          }}
+          onPointerUp={(e) => {
+            const d = drag.current;
+            drag.current = null;
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+            if (d?.moved) save();
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+            setDraft(null);
+          }}
+          onDoubleClick={() => {
+            if (disabled) return;
+            setTyping(String(Number((now * scale).toFixed(scale === 1 ? 1 : 0))));
+          }}
+          className={`w-[58px] shrink-0 h-6 rounded-md border border-transparent px-1.5 flex items-center justify-end font-mono text-slate-100 tabular-nums truncate select-none ${
+            disabled ? 'opacity-40' : 'cursor-ew-resize hover:border-[#2a2c32] hover:bg-[#0b0c0e]'
+          }`}
+        >
+          {show(now)}
+        </span>
+      )}
+    </div>
   );
 };
 
@@ -73,7 +159,17 @@ const ActionButton: React.FC<{ label: string; keyName?: string; onClick: () => v
   </button>
 );
 
-export const DubLineInspector: React.FC<{ line: PickedDubLine; actions: { current: DubLineActions | null }; onSeek: (t: number) => void }> = ({ line, actions: ref, onSeek }) => {
+export const DubLineInspector: React.FC<{
+  line: PickedDubLine;
+  actions: { current: DubLineActions | null };
+  onSeek: (t: number) => void;
+  /** The dub language, typed in as on Review (phonetic typing). */
+  language: string;
+  /** The script's words of each cue the line was voiced from. */
+  texts: { id: string; text: string }[];
+  /** A cue's words typed here, saved as Review saves them; the line then waits for a retake in its new words. */
+  onTextChange?: (id: string, text: string) => void;
+}> = ({ line, actions: ref, onSeek, language, texts, onTextChange }) => {
   // Read when clicked: the timeline fills it in on each draw.
   const actions = {
     split: () => ref.current?.split(),
@@ -134,6 +230,7 @@ export const DubLineInspector: React.FC<{ line: PickedDubLine; actions: { curren
               max={MAX_EDIT_RATE}
               step={0.01}
               show={(v) => `${Math.round(v * 100)} %`}
+              scale={100}
               onSave={(rate) => set({ rate })}
               disabled={!isLine && !many}
             />
@@ -148,8 +245,8 @@ export const DubLineInspector: React.FC<{ line: PickedDubLine; actions: { curren
             resetDisabled={line.fadeIn === 0 && line.fadeOut === 0}
             resetTip="No fades"
           >
-            <SaveOnRelease label="In" value={line.fadeIn} min={0} max={1} step={0.01} show={(v) => `${Math.round(v * 1000)} ms`} onSave={(fadeIn) => set({ fadeIn })} />
-            <SaveOnRelease label="Out" value={line.fadeOut} min={0} max={1} step={0.01} show={(v) => `${Math.round(v * 1000)} ms`} onSave={(fadeOut) => set({ fadeOut })} />
+            <SaveOnRelease label="In" value={line.fadeIn} min={0} max={1} step={0.01} show={(v) => `${Math.round(v * 1000)} ms`} scale={1000} onSave={(fadeIn) => set({ fadeIn })} />
+            <SaveOnRelease label="Out" value={line.fadeOut} min={0} max={1} step={0.01} show={(v) => `${Math.round(v * 1000)} ms`} scale={1000} onSave={(fadeOut) => set({ fadeOut })} />
           </InspectorCard>
         </>
       ) : (
@@ -157,7 +254,27 @@ export const DubLineInspector: React.FC<{ line: PickedDubLine; actions: { curren
           {line.clip ? (
             <p className="text-[12px] text-slate-300">{line.clip === 'Original' ? 'A clip of the original voice.' : `A clip of ${line.clip}.`}</p>
           ) : (
-            <p className="text-[15px] leading-6 text-slate-100">{line.text || <span className="text-slate-500">No words</span>}</p>
+            texts.length > 0 && onTextChange ? (
+              <div className="flex flex-col gap-1.5" title={`Type to change the ${language} words: the line then waits for a retake in them`}>
+                {texts.map((cue) => (
+                  <PhoneticSmartTextarea
+                    key={cue.id}
+                    showQuickSymbols={false}
+                    value={cue.text}
+                    language={language}
+                    onChange={(text) => onTextChange(cue.id, text)}
+                    rows={1}
+                    autoGrow
+                    placeholder={`${language} line`}
+                    bare
+                    quiet="line"
+                    fontSize={15}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="text-[15px] leading-6 text-slate-100">{line.text || <span className="text-slate-500">No words</span>}</p>
+            )
           )}
           <button type="button" onClick={() => onSeek(line.start)} className="self-start font-mono text-[11px] text-slate-400 hover:text-slate-100 tabular-nums cursor-default" title="Go there">
             {clock(line.start)} – {clock(line.end)}

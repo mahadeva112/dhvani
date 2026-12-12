@@ -3,7 +3,78 @@ import { ArrowLeftToLine, ArrowRightToLine, Contrast, Plus, Trash2 } from 'lucid
 import type { LaneClock } from './SyncEditTimeline';
 import { InspectorCard, InspectorRange } from './InspectorCard';
 import { FavouriteStar, type LibraryMarks } from './LibraryMarks';
-import { LOOKS, MIN_LOOK_SECONDS, lookDef, lookMath, svgMatrixValues, type LookId, type LookMath, type VideoLook } from '../services/videoLooks';
+import { LOOKS, MIN_LOOK_SECONDS, NEUTRAL_GRADE, lookDef, lookMath, normalizeGrade, svgMatrixValues, type GradeWheel, type LookGrade, type LookId, type LookMath, type VideoLook } from '../services/videoLooks';
+import { LookColor, LookSlider } from './TextLookSections';
+
+/** Colours to lean a Primaries wheel towards, as Resolve's wheels: none (white), then warm to cool. */
+const LEANS = ['#ffffff', '#ff8a3d', '#ffd166', '#7bd88f', '#4cc9f0', '#5b7cfa', '#c77dff', '#ff5d8f'];
+const WHEELS: { key: 'lift' | 'gamma' | 'gain' | 'offset'; label: string; min: number; max: number; none: number; hint: string }[] = [
+  { key: 'lift', label: 'Lift', min: -0.5, max: 0.5, none: 0, hint: 'Shadows' },
+  { key: 'gamma', label: 'Gamma', min: -1, max: 1, none: 0, hint: 'Mid-tones' },
+  { key: 'gain', label: 'Gain', min: 0, max: 2, none: 1, hint: 'Highlights' },
+  { key: 'offset', label: 'Offset', min: -0.5, max: 0.5, none: 0, hint: 'Everything' },
+];
+
+/** Colour's own settings in the Look inspector: Primaries (Lift, Gamma, Gain, Offset), then Adjust. */
+const GradeCards: React.FC<{ grade: LookGrade; onChange: (grade: LookGrade) => void }> = ({ grade, onChange }) => {
+  const wheel = (key: (typeof WHEELS)[number]['key'], patch: Partial<GradeWheel>) => onChange({ ...grade, [key]: { ...grade[key], ...patch } });
+  const wheelsChanged = WHEELS.some((w) => grade[w.key].master !== w.none || grade[w.key].color !== '#ffffff');
+  const adjustChanged = grade.contrast !== 1 || grade.saturation !== 1 || grade.hue !== 0 || grade.temperature !== 0 || grade.tint !== 0;
+  return (
+    <>
+      <InspectorCard
+        icon={Contrast}
+        title="Primaries"
+        value="Lift · Gamma · Gain · Offset"
+        foldable={false}
+        onReset={() => onChange({ ...grade, lift: NEUTRAL_GRADE.lift, gamma: NEUTRAL_GRADE.gamma, gain: NEUTRAL_GRADE.gain, offset: NEUTRAL_GRADE.offset })}
+        resetDisabled={!wheelsChanged}
+        resetTip="All four back to none"
+      >
+        {WHEELS.map((w) => (
+          <div key={w.key} className="flex flex-col gap-1.5 pb-2 border-b border-[#1f2126] last:border-b-0 last:pb-0">
+            <span className="text-[11px] text-slate-500">
+              <span className="font-semibold text-slate-300">{w.label}</span> · {w.hint}
+            </span>
+            <LookSlider
+              label="Master"
+              value={grade[w.key].master}
+              min={w.min}
+              max={w.max}
+              step={0.01}
+              digits={2}
+              onChange={(master) => wheel(w.key, { master })}
+              dirty={grade[w.key].master !== w.none}
+              onReset={() => wheel(w.key, { master: w.none })}
+            />
+            <LookColor
+              label="Colour"
+              value={grade[w.key].color}
+              colors={LEANS}
+              onChange={(color) => wheel(w.key, { color })}
+              dirty={grade[w.key].color !== '#ffffff'}
+              onReset={() => wheel(w.key, { color: '#ffffff' })}
+            />
+          </div>
+        ))}
+      </InspectorCard>
+      <InspectorCard
+        icon={Contrast}
+        title="Adjust"
+        foldable={false}
+        onReset={() => onChange({ ...grade, contrast: 1, saturation: 1, hue: 0, temperature: 0, tint: 0 })}
+        resetDisabled={!adjustChanged}
+        resetTip="All back to none"
+      >
+        <LookSlider label="Contrast" value={grade.contrast} min={0} max={200} step={1} scale={100} unit="%" onChange={(contrast) => onChange({ ...grade, contrast })} dirty={grade.contrast !== 1} onReset={() => onChange({ ...grade, contrast: 1 })} />
+        <LookSlider label="Saturation" value={grade.saturation} min={0} max={200} step={1} scale={100} unit="%" onChange={(saturation) => onChange({ ...grade, saturation })} dirty={grade.saturation !== 1} onReset={() => onChange({ ...grade, saturation: 1 })} />
+        <LookSlider label="Hue" value={grade.hue} min={-180} max={180} step={1} unit="°" onChange={(hue) => onChange({ ...grade, hue })} dirty={grade.hue !== 0} onReset={() => onChange({ ...grade, hue: 0 })} />
+        <LookSlider label="Temp" value={grade.temperature} min={-100} max={100} step={1} onChange={(temperature) => onChange({ ...grade, temperature })} dirty={grade.temperature !== 0} onReset={() => onChange({ ...grade, temperature: 0 })} />
+        <LookSlider label="Tint" value={grade.tint} min={-100} max={100} step={1} onChange={(tint) => onChange({ ...grade, tint })} dirty={grade.tint !== 0} onReset={() => onChange({ ...grade, tint: 0 })} />
+      </InspectorCard>
+    </>
+  );
+};
 
 /*
  * Video edit's Looks: the Filters page (a tile per look on the still at the
@@ -25,6 +96,13 @@ export const LookFilters: React.FC<{ defs: { id: string; math: LookMath }[] }> =
             <feFuncG type="linear" slope={math.slope[1]} intercept={math.intercept[1]} />
             <feFuncB type="linear" slope={math.slope[2]} intercept={math.intercept[2]} />
           </feComponentTransfer>
+          {math.gamma.some((g) => Math.abs(g - 1) > 0.0001) && (
+            <feComponentTransfer>
+              <feFuncR type="gamma" amplitude={1} exponent={math.gamma[0]} offset={0} />
+              <feFuncG type="gamma" amplitude={1} exponent={math.gamma[1]} offset={0} />
+              <feFuncB type="gamma" amplitude={1} exponent={math.gamma[2]} offset={0} />
+            </feComponentTransfer>
+          )}
         </filter>
       ))}
     </defs>
@@ -198,7 +276,7 @@ export const LookInspector: React.FC<{
   const canEnd = playhead > look.start + MIN_LOOK_SECONDS && playhead <= length;
   return (
     <>
-      <LookFilters defs={LOOKS.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath({ look: l.id, strength: look.strength }) }))} />
+      <LookFilters defs={LOOKS.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath({ look: l.id, strength: look.strength, grade: look.grade }) }))} />
       <InspectorCard
         icon={Contrast}
         title="Look"
@@ -215,7 +293,7 @@ export const LookInspector: React.FC<{
               type="button"
               role="radio"
               aria-checked={l.id === look.look}
-              onClick={() => onChange({ ...look, look: l.id })}
+              onClick={() => onChange({ ...look, look: l.id, ...(l.id === 'grade' && !look.grade && { grade: NEUTRAL_GRADE }) })}
               title={l.label}
               className={`flex flex-col gap-0.5 rounded-md p-0.5 cursor-default ${l.id === look.look ? 'ring-2 ring-orange-300 bg-slate-800' : 'hover:bg-slate-800/70'}`}
             >
@@ -232,6 +310,7 @@ export const LookInspector: React.FC<{
         </div>
         <InspectorRange label="Strength" value={look.strength} min={0} max={1} step={0.05} shown={`${Math.round(look.strength * 100)} %`} onChange={(strength) => onChange({ ...look, strength })} />
       </InspectorCard>
+      {look.look === 'grade' && <GradeCards grade={normalizeGrade(look.grade)} onChange={(grade) => onChange({ ...look, grade })} />}
       <InspectorCard icon={ArrowLeftToLine} title="Where" value={`${fmt(look.start)} – ${fmt(look.end)}`} foldable={false}>
         <div className="flex gap-2">
           <button

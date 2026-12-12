@@ -5,9 +5,54 @@
  * it with an SVG filter (feColorMatrix, then feComponentTransfer, in sRGB) and
  * the MP4 with ffmpeg's colorchannelmixer, then lutrgb: the same sums, so what
  * is seen is what is exported. Strength mixes the look with no change.
+ *
+ * Colour ('grade') is a look you set yourself, as Resolve's Primaries: Lift,
+ * Gamma, Gain and Offset, each a master value and a colour (hex) to lean
+ * towards, then Contrast, Saturation, Hue, Temperature and Tint. Gamma adds a
+ * power per channel after the straight line (feFuncX type gamma; pow in lutrgb).
  */
 
-export type LookId = 'warm' | 'cool' | 'mono' | 'sepia' | 'vivid' | 'faded' | 'tealOrange' | 'golden' | 'night';
+export type LookId = 'grade' | 'warm' | 'cool' | 'mono' | 'sepia' | 'vivid' | 'faded' | 'tealOrange' | 'golden' | 'night';
+
+/** One of the four Primaries wheels: how much (master) and which colour it leans to (white or grey: none). */
+export interface GradeWheel {
+  master: number;
+  color: string;
+}
+
+/** Colour's own settings, as Resolve's Primaries page. */
+export interface LookGrade {
+  /** Shadows: -0.5..0.5, 0 none. */
+  lift: GradeWheel;
+  /** Mid-tones: -1..1, 0 none; up is brighter. */
+  gamma: GradeWheel;
+  /** Highlights: 0..2, 1 none. */
+  gain: GradeWheel;
+  /** Everything: -0.5..0.5, 0 none. */
+  offset: GradeWheel;
+  /** 0..2, 1 none, about a mid-grey pivot. */
+  contrast: number;
+  /** 0..2, 1 none. */
+  saturation: number;
+  /** Degrees, -180..180. */
+  hue: number;
+  /** -100 (cooler) .. 100 (warmer). */
+  temperature: number;
+  /** -100 (green) .. 100 (magenta). */
+  tint: number;
+}
+
+export const NEUTRAL_GRADE: LookGrade = {
+  lift: { master: 0, color: '#ffffff' },
+  gamma: { master: 0, color: '#ffffff' },
+  gain: { master: 1, color: '#ffffff' },
+  offset: { master: 0, color: '#ffffff' },
+  contrast: 1,
+  saturation: 1,
+  hue: 0,
+  temperature: 0,
+  tint: 0,
+};
 
 export interface LookDef {
   id: LookId;
@@ -25,6 +70,8 @@ export interface VideoLook {
   end: number;
   look: LookId;
   strength: number;
+  /** Colour's settings (look 'grade'). */
+  grade?: LookGrade;
 }
 
 /** A look's sums at its strength: what the preview and the MP4 both apply. */
@@ -32,6 +79,8 @@ export interface LookMath {
   matrix: number[];
   slope: number[];
   intercept: number[];
+  /** The power each channel is raised to last (1: none). */
+  gamma: number[];
 }
 
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -44,6 +93,7 @@ const saturate = (s: number) => [
 ];
 
 export const LOOKS: LookDef[] = [
+  { id: 'grade', label: 'Colour', matrix: IDENTITY, slope: [1, 1, 1], intercept: [0, 0, 0] },
   { id: 'warm', label: 'Warm', matrix: [1.06, 0.02, 0, 0, 1, 0, 0, -0.02, 0.9], slope: [1, 1, 1], intercept: [0.02, 0.01, -0.01] },
   { id: 'cool', label: 'Cool', matrix: [0.92, 0, 0.02, 0, 1, 0.02, 0.02, 0.04, 1.08], slope: [1, 1, 1], intercept: [-0.01, 0, 0.02] },
   { id: 'tealOrange', label: 'Teal & orange', matrix: [1.1, 0.05, -0.1, -0.05, 1, 0.05, -0.1, 0.1, 1.05], slope: [1.05, 1.05, 1.05], intercept: [-0.02, -0.02, 0] },
@@ -65,14 +115,92 @@ export const MIN_LOOK_SECONDS = 0.2;
 
 const round = (v: number) => Math.round(v * 10000) / 10000 || 0;
 
+const clampTo = (v: unknown, lo: number, hi: number, fallback: number) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+};
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** A saved grade made safe: every setting known and in range. */
+export const normalizeGrade = (raw: unknown): LookGrade => {
+  const g = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof LookGrade, unknown>>;
+  const wheel = (w: unknown, lo: number, hi: number, none: number): GradeWheel => {
+    const o = (w && typeof w === 'object' ? w : {}) as Partial<GradeWheel>;
+    return { master: clampTo(o.master, lo, hi, none), color: typeof o.color === 'string' && HEX.test(o.color) ? o.color.toLowerCase() : '#ffffff' };
+  };
+  return {
+    lift: wheel(g.lift, -0.5, 0.5, 0),
+    gamma: wheel(g.gamma, -1, 1, 0),
+    gain: wheel(g.gain, 0, 2, 1),
+    offset: wheel(g.offset, -0.5, 0.5, 0),
+    contrast: clampTo(g.contrast, 0, 2, 1),
+    saturation: clampTo(g.saturation, 0, 2, 1),
+    hue: clampTo(g.hue, -180, 180, 0),
+    temperature: clampTo(g.temperature, -100, 100, 0),
+    tint: clampTo(g.tint, -100, 100, 0),
+  };
+};
+
+/** How far a colour leans from grey, per channel (-2/3..2/3; white or any grey: none). */
+export const colorLean = (hex: string): [number, number, number] => {
+  if (!HEX.test(hex)) return [0, 0, 0];
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const mean = (c[0] + c[1] + c[2]) / 3;
+  return [c[0] - mean, c[1] - mean, c[2] - mean];
+};
+
+const times3 = (a: number[], b: number[]) => [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c]));
+
+/** CSS's hue-rotate(deg) as a matrix. */
+const hueRotate = (deg: number) => {
+  const a = (deg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return [
+    0.213 + c * 0.787 - s * 0.213, 0.715 - c * 0.715 - s * 0.715, 0.072 - c * 0.072 + s * 0.928,
+    0.213 - c * 0.213 + s * 0.143, 0.715 + c * 0.285 + s * 0.14, 0.072 - c * 0.072 - s * 0.283,
+    0.213 - c * 0.213 - s * 0.787, 0.715 - c * 0.715 + s * 0.715, 0.072 + c * 0.928 + s * 0.072,
+  ];
+};
+
+/** The pivot contrast turns about: a mid-grey, as Resolve's 0.435. */
+const PIVOT = 0.435;
+
+/** Colour's sums at full strength. */
+export const gradeMath = (raw: LookGrade): LookMath => {
+  const g = normalizeGrade(raw);
+  const t = g.temperature / 100;
+  const u = g.tint / 100;
+  const balance = [1 + 0.12 * t + 0.05 * u, 1 - 0.1 * u, 1 - 0.12 * t + 0.05 * u];
+  const tone = [balance[0], 0, 0, 0, balance[1], 0, 0, 0, balance[2]];
+  const matrix = times3(tone, times3(hueRotate(g.hue), saturate(g.saturation)));
+  const lean = (w: GradeWheel) => colorLean(w.color);
+  const [liftLean, gammaLean, gainLean, offsetLean] = [lean(g.lift), lean(g.gamma), lean(g.gain), lean(g.offset)];
+  const slope: number[] = [];
+  const intercept: number[] = [];
+  const gamma: number[] = [];
+  for (let c = 0; c < 3; c++) {
+    const lift = g.lift.master + 0.3 * liftLean[c];
+    const gain = g.gain.master * (1 + 0.6 * gainLean[c]);
+    const offset = g.offset.master + 0.3 * offsetLean[c];
+    // y = contrast · (lift + x·(gain − lift) − pivot) + pivot + offset
+    slope.push(g.contrast * (gain - lift));
+    intercept.push(g.contrast * (lift - PIVOT) + PIVOT + offset);
+    gamma.push(Math.pow(2, -(g.gamma.master + 0.6 * gammaLean[c])));
+  }
+  return { matrix, slope, intercept, gamma };
+};
+
 /** The look at its strength: its sums mixed with no change. */
-export const lookMath = ({ look, strength }: Pick<VideoLook, 'look' | 'strength'>): LookMath => {
+export const lookMath = ({ look, strength, grade }: Pick<VideoLook, 'look' | 'strength'> & { grade?: LookGrade }): LookMath => {
   const def = lookDef(look);
+  const full: LookMath = look === 'grade' ? gradeMath(grade ?? NEUTRAL_GRADE) : { matrix: def.matrix, slope: def.slope, intercept: def.intercept, gamma: [1, 1, 1] };
   const s = Math.min(1, Math.max(0, strength));
   return {
-    matrix: def.matrix.map((v, n) => round(IDENTITY[n] + s * (v - IDENTITY[n]))),
-    slope: def.slope.map((v) => round(1 + s * (v - 1))),
-    intercept: def.intercept.map((v) => round(s * v)),
+    matrix: full.matrix.map((v, n) => round(IDENTITY[n] + s * (v - IDENTITY[n]))),
+    slope: full.slope.map((v) => round(1 + s * (v - 1))),
+    intercept: full.intercept.map((v) => round(s * v)),
+    gamma: full.gamma.map((v) => round(1 + s * (v - 1))),
   };
 };
 
@@ -93,7 +221,7 @@ export const normalizeLooks = (raw: unknown): VideoLook[] => {
     const end = Number(l.end);
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end - start < MIN_LOOK_SECONDS) continue;
     const strength = Number.isFinite(Number(l.strength)) ? Math.min(1, Math.max(0, Number(l.strength))) : 1;
-    out.push({ id: l.id, start, end, look: l.look as LookId, strength });
+    out.push({ id: l.id, start, end, look: l.look as LookId, strength, ...(l.look === 'grade' && { grade: normalizeGrade(l.grade) }) });
   }
   return out.sort((a, b) => a.start - b.start);
 };
@@ -104,7 +232,7 @@ export const newLook = (look: LookId, at: number, total: number): VideoLook => {
   const end = Math.min(total > 0 ? total : at + NEW_LOOK_SECONDS, at + NEW_LOOK_SECONDS);
   const start = Math.max(0, Math.min(at, end - MIN_LOOK_SECONDS));
   made += 1;
-  return { id: `look_${Date.now().toString(36)}_${made}`, start, end, look, strength: 1 };
+  return { id: `look_${Date.now().toString(36)}_${made}`, start, end, look, strength: 1, ...(look === 'grade' && { grade: NEUTRAL_GRADE }) };
 };
 
 /** feColorMatrix's 4 × 5 values for the sums (alpha left alone). */

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { TURBO_BAR_HEIGHT, useTurboTop } from './turbo/TurboMode';
 import { TurboScriptPanel, type TurboPane, type TurboScriptLine } from './turbo/TurboScriptPanel';
 import { TURBO_HEADER_END_ID, TURBO_HEADER_MID_ID } from './turbo/TurboMode';
-import { ArrowDownToLine, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, ScrollText, SlidersVertical, Mic, Play, Pause, SkipBack, SkipForward, Upload } from 'lucide-react';
+import { ArrowDownToLine, ArrowRightToLine, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, ScrollText, SlidersVertical, Mic, Play, Pause, SkipBack, SkipForward, Upload } from 'lucide-react';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_KINDS, findTitles, type MakeText, type TitleKind } from './TitlesPanel';
 import { MotionInspector, MotionLibrary, MOTION_KINDS, findMotions, type MotionTarget } from './MotionPanel';
@@ -32,7 +32,7 @@ import type { SyncEdits } from '../services/syncEditModel';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
 import { LiveTimecode, formatTimecode } from './TimelineControls';
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
-import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, closeCaptionGaps, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, closeCaptionGaps, fitCaptionsToVoice, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
 import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonPrepare } from './PersonLane';
 import type { PersonCut } from './CaptionLook';
@@ -324,7 +324,6 @@ const LIBRARY_TREE: { heading: string | null; items: PanelId[] }[] = [
   { heading: 'Captions', items: ['captions', 'style'] },
   { heading: 'Text', items: ['titles', 'text', 'motion', 'screen'] },
   { heading: 'Video', items: ['transitions', 'filters'] },
-  { heading: 'Audio', items: ['audio'] },
 ];
 type MotionKind = (typeof MOTION_KINDS)[number];
 /** The kinds that open out into sub-groups in the tree. */
@@ -392,6 +391,22 @@ const PAGE_WIDTH = 480;
 const PAGE_MIN = 400;
 const PAGE_MAX = 720;
 const PAGE_WIDTH_KEY = 'dhvani.videoEdit.libraryWidth';
+/** Hold till next for captions, kept on this computer; on unless turned off. */
+const HOLD_CAPTIONS_KEY = 'dhvani.videoEdit.holdCaptions';
+const readHoldCaptions = () => {
+  try {
+    return localStorage.getItem(HOLD_CAPTIONS_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+};
+const writeHoldCaptions = (on: boolean) => {
+  try {
+    localStorage.setItem(HOLD_CAPTIONS_KEY, on ? 'on' : 'off');
+  } catch {
+    // Kept for this session only.
+  }
+};
 const readPageWidth = () => {
   try {
     const n = Number(localStorage.getItem(PAGE_WIDTH_KEY));
@@ -537,6 +552,10 @@ export const VideoEditWindow: React.FC<{
   turboPane?: { pane: TurboPane; at: number } | null;
   /** Turbo's Script panel: change the wording, which happens on Review. */
   onEditScript?: () => void;
+  /** The script's dub words of these cues, for the picked dub line's Inspector to edit. */
+  lineTexts?: (cueIds: string[]) => { id: string; text: string }[];
+  /** A cue's dub words typed in the Inspector, as Review saves them. */
+  onLineTextChange?: (id: string, text: string) => void;
   /** Turbo's Voices and Dub panels: the cast, and Dub & sync with what the next Sync uses. */
   renderTurboPanel?: (pane: 'voices' | 'dub' | 'deliver') => React.ReactNode;
   /** Turbo: the left panel now on screen, or null with it hidden. */
@@ -553,6 +572,8 @@ export const VideoEditWindow: React.FC<{
   turboPane = null,
   onTurboPaneChange,
   onEditScript,
+  lineTexts,
+  onLineTextChange,
   renderTurboPanel,
   scriptLines = [],
   scriptProps,
@@ -1096,18 +1117,21 @@ export const VideoEditWindow: React.FC<{
   const [trimDraft, setTrimDraft] = useState<VideoTrim | null>(null);
   const trimNow = clampTrim(trimDraft ?? trim, length);
   const trimmed = length > 0 && isTrimmed(trimNow, length);
-  // Captions run on until the next one starts, as clips laid end to end on an audio track: no gap between two.
-  const captions = useMemo(() => closeCaptionGaps(captionsGiven), [captionsGiven]);
+  // Captions take their times from the voice (Mock A, 2026-12-12): each starts on its first said word and ends on its last.
+  const captions = useMemo(() => fitCaptionsToVoice(captionsGiven, captionWords), [captionsGiven, captionWords]);
+  /** Hold till next: on screen (and in the exports) a caption stays until the next one starts, unless its end was trimmed by hand. */
+  const [holdCaptions, setHoldCaptions] = useState(readHoldCaptions);
   /** The captions as a drag on their lane has them, while it lasts. */
   const [draft, setDraft] = useState<EditedSubtitle[] | null>(null);
   /** The captions as a drag of the dub has them, while it lasts: only this window draws again on each frame, not the Dub page. */
   const dubDragEdits = useDubDrag(dubDrag);
   const followed = useMemo(() => {
-    const moved = dubDragEdits && followDubDrag ? followDubDrag(captions, dubDragEdits) : null;
-    return moved ? closeCaptionGaps(moved) : null;
+    return dubDragEdits && followDubDrag ? followDubDrag(captions, dubDragEdits) : null;
   }, [dubDragEdits, captions, followDubDrag]);
   const cues = draft ?? followed ?? captions;
-  const active = useCaptionAt(cues, clock);
+  /** The captions as the picture and the exports show them: held until the next one when Hold is on. */
+  const heldCues = useMemo(() => (holdCaptions ? closeCaptionGaps(cues) : cues), [holdCaptions, cues]);
+  const active = useCaptionAt(heldCues, clock);
   const [picked, setPicked] = useState(-1);
   const [maxCps] = useState(loadMaxCps);
   const editorListRef = useRef<HTMLDivElement | null>(null);
@@ -1307,6 +1331,8 @@ export const VideoEditWindow: React.FC<{
   const drag = useRef<CaptionDrag | null>(null);
   const captionsRef = useRef(captions);
   captionsRef.current = captions;
+  const captionWordsRef = useRef(captionWords);
+  captionWordsRef.current = captionWords;
   const draftRef = useRef<EditedSubtitle[] | null>(null);
   draftRef.current = draft;
   const playheadRef = useRef(clock.currentTime);
@@ -1479,7 +1505,7 @@ export const VideoEditWindow: React.FC<{
         if (!d) return;
         if (!d.moved && Math.abs(e.clientX - d.x0) < DRAG_PX) return;
         d.moved = true;
-        setDraft(dragCaption(captionsRef.current, d.index, d.zone, timeAt(e.clientX) - d.t0, { snaps: [playheadRef.current], snapWithin: d.snapWithin, total }));
+        setDraft(dragCaption(captionsRef.current, d.index, d.zone, timeAt(e.clientX) - d.t0, { snaps: [playheadRef.current], snapWithin: d.snapWithin, total, words: captionWordsRef.current }));
       };
       const release = () => {
         const d = drag.current;
@@ -1501,8 +1527,24 @@ export const VideoEditWindow: React.FC<{
       const names = captionPresets(captionStyle, cues);
       // While the picked things are dragged together, the picked captions go with them.
       const shown = groupShift && groupIds.captions.size > 0 ? cues.map((c, n) => (groupIds.captions.has(String(n)) ? { ...c, start: c.start + groupShift, end: c.end + groupShift } : c)) : cues;
+      const held = holdCaptions ? closeCaptionGaps(shown) : shown;
       return (
         <div className="absolute inset-0">
+          {/* Held on screen until the next caption, with no voice under it: drawn hatched, behind the captions. */}
+          {held.map((h, n) =>
+            h.end > shown[n].end + 0.01 && onScreen(shown[n].end, h.end) ? (
+              <span
+                key={`hold-${n}`}
+                aria-hidden="true"
+                className="absolute top-1 bottom-1 rounded-r-[4px] border border-l-0 border-dashed border-sky-400/35 pointer-events-none"
+                style={{
+                  left: `${pct(shown[n].end)}%`,
+                  width: `${((h.end - shown[n].end) / windowSeconds) * 100}%`,
+                  background: 'repeating-linear-gradient(135deg, rgba(56,189,248,0.16) 0 5px, rgba(56,189,248,0.05) 5px 10px)',
+                }}
+              />
+            ) : null
+          )}
           {shown.map((cue, n) =>
             onScreen(cue.start, cue.end) ? (
               <div
@@ -1516,7 +1558,7 @@ export const VideoEditWindow: React.FC<{
                   drag.current = null;
                   setDraft(null);
                 }}
-                title={`${formatCaptionTime(cue.start)} – ${formatCaptionTime(cue.end)}\n${cue.text}\n\nDrag to move it (its neighbours give way) · drag an edge between two to move it for both · click to go there`}
+                title={`${formatCaptionTime(cue.start)} – ${formatCaptionTime(cue.end)}\n${cue.text}\n\nOn the voice: starts on its first word, ends on its last\n\nDrag to move it with its voice · drag an edge to go word by word · click to go there`}
                 className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] ${moving ? 'leading-[15px] pt-0.5' : 'leading-[20px]'} truncate cursor-default touch-none select-none ${
                   n === active || n === picked || groupIds.captions.has(String(n)) ? 'bg-sky-400/35 border-sky-200 text-white' : 'bg-sky-500/15 border-sky-400/40 text-sky-100 hover:bg-sky-500/25'
                 }`}
@@ -1807,6 +1849,23 @@ export const VideoEditWindow: React.FC<{
           <>
             <span className="font-mono text-[10.5px] font-semibold text-sky-300">ST1</span>
             <span className="truncate">Captions</span>
+            <button
+              type="button"
+              aria-pressed={holdCaptions}
+              aria-label="Hold till next"
+              title={holdCaptions ? 'Hold till next: on. Each caption stays until the next starts (hatched). Click to end them with the voice' : 'Hold till next: off. Each caption ends with its last word. Click to keep it until the next starts'}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setHoldCaptions((on) => {
+                  writeHoldCaptions(!on);
+                  return !on;
+                });
+              }}
+              className={`ml-auto shrink-0 w-5 h-5 rounded flex items-center justify-center cursor-default ${holdCaptions ? 'text-sky-300 bg-sky-400/15' : 'text-slate-500 hover:text-slate-200'}`}
+            >
+              <ArrowRightToLine className="w-3 h-3" />
+            </button>
           </>
         ),
         render: captionLane,
@@ -1814,20 +1873,19 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift]);
+  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdCaptions]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number; absoluteStrokeWidth?: boolean }>; hint: string }[] = [
     { id: 'fav', label: 'Favourites', icon: Star, hint: 'What you starred, and what you used last' },
     { id: 'media', label: 'Media', icon: FolderOpen, hint: 'Videos and sound brought in: drag one onto the timeline' },
-    { id: 'audio', label: 'Music & sound', icon: Music, hint: 'Music and sounds brought in: drag one onto an audio lane' },
     { id: 'captions', label: 'Captions', icon: Subtitles, hint: 'Fine-tune a caption, or retype, retime, split and merge them all' },
     { id: 'style', label: 'Caption styles', icon: Palette, hint: 'Ready looks for every caption: click one to use it; fine-tune it in the Inspector' },
     { id: 'text', label: 'Texts', icon: Type, hint: 'Words of your own over the picture: effects, and how each comes in, moves and goes' },
     { id: 'motion', label: 'Text effects', icon: Orbit, hint: 'Animations for captions and texts: click one to use it, Ctrl + click to take turns' },
     { id: 'titles', label: 'Titles', icon: LayoutTemplate, hint: 'Ready-made titles, names and labels: click one to add it at the playhead' },
     { id: 'screen', label: 'Screen text', icon: ScanText, hint: 'Find English words burned into the video and put your translation in their place' },
-    { id: 'transitions', label: 'Transitions', icon: Blend, hint: 'Cross dissolve, dip to black or white: on a cut between two clips' },
+    { id: 'transitions', label: 'Transitions', icon: Blend, hint: 'Dissolves, dips, wipes, slides and an iris: on a cut between two clips' },
     { id: 'filters', label: 'Looks', icon: Contrast, hint: 'Looks: colour the video from the playhead; each lands on the Look lane' },
   ];
   // The caption picked; else the one being said; else the next one after the playhead (or the last).
@@ -2613,7 +2671,7 @@ export const VideoEditWindow: React.FC<{
         )}
         {trimmed &&
           (() => {
-            const { out, cut } = captionsOutsideTrim(cues, trimNow);
+            const { out, cut } = captionsOutsideTrim(heldCues, trimNow);
             if (out === 0 && cut === 0) return null;
             return (
               <span className="flex items-center gap-1.5 text-[11.5px] text-amber-300 whitespace-nowrap" title="Captions outside the kept stretch are left out of the MP4; ones across its edge are cut there.">
@@ -2630,7 +2688,7 @@ export const VideoEditWindow: React.FC<{
           <span className="text-slate-600">·</span>
           {formatClock(length)}
         </span>
-        <span className="flex items-center gap-2">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: cues })}</span>
+        <span className="flex items-center gap-2">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: heldCues })}</span>
         {/* Turbo has no Dub step to go back to: its pages along the bottom are the way out. */}
         {!turbo && (
           <>
@@ -2676,7 +2734,7 @@ export const VideoEditWindow: React.FC<{
         )}
       {oneBar &&
         createPortal(
-          <span className="flex items-center gap-2 whitespace-nowrap [&_button]:whitespace-nowrap [&_button]:shrink-0">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: cues })}</span>,
+          <span className="flex items-center gap-2 whitespace-nowrap [&_button]:whitespace-nowrap [&_button]:shrink-0">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: heldCues })}</span>,
           headerSlots!.end
         )}
       {turbo && !oneBar && (
@@ -3078,7 +3136,7 @@ export const VideoEditWindow: React.FC<{
                   moveKeys={v1Keys}
                 >
                   <CaptionOverlay
-                    captions={showCaptions ? cues : []}
+                    captions={showCaptions ? heldCues : []}
                     words={captionSaidWords}
                     style={styleDraft ?? captionStyle}
                     clock={clock}
@@ -3629,7 +3687,7 @@ export const VideoEditWindow: React.FC<{
                   </>
                 )
                 ) : shown === 'audio' && dubLine ? (
-                  <DubLineInspector line={dubLine} actions={dubActions} onSeek={onSeek} />
+                  <DubLineInspector line={dubLine} actions={dubActions} onSeek={onSeek} language={targetLanguage} texts={lineTexts?.(dubLine.cueIds) ?? []} onTextChange={onLineTextChange} />
                 ) : shown === 'main' ? (
                   <MainTransformPanel transform={v1} keys={v1Keys} playhead={clock.currentTime} onChange={(t, keys) => onMainTransformChange?.(t, keys)} onSeek={onSeek} />
                 ) : shown === 'look' && pickedLook ? (

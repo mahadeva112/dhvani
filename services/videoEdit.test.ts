@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, closeCaptionGaps, dragCaption, freeVideoTrack, insertAt, insertFrom, insertLength, isTrimmed, joinVideoInserts, MIN_CAPTION_SECONDS, pasteVideoInserts, placeVideoInsert, shiftVideoInserts, splitVideoInsert, thumbCount, thumbTimes, topVideoTrack, trimVideoInsert, videoInsertEnd, visibleInserts } from './videoEdit.ts';
+import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, closeCaptionGaps, dragCaption, fitCaptionsToVoice, freeVideoTrack, insertAt, insertFrom, insertLength, isTrimmed, joinVideoInserts, MIN_CAPTION_SECONDS, pasteVideoInserts, placeVideoInsert, shiftVideoInserts, splitVideoInsert, thumbCount, thumbTimes, topVideoTrack, trimVideoInsert, videoInsertEnd, visibleInserts } from './videoEdit.ts';
 
 test('V2 accepts adjacent clips, rejects overlaps, and recovers a clip when moved away from the timeline end', () => {
   const file = new File([], 'clip.mp4');
@@ -357,7 +357,7 @@ test('pasted clips land at the playhead with their gaps; a full track sends a co
   assert.deepEqual(onTop.map(({ clip }) => [clip.id, clip.start, clip.track]), [['x', 1.5, 3]]);
 });
 
-const JOINED = [
+const JOINED: { start: number; end: number; text: string; endHeld?: boolean }[] = [
   { start: 1, end: 3, text: 'a' },
   { start: 3, end: 5, text: 'b' },
   { start: 5, end: 7, text: 'c' },
@@ -373,13 +373,40 @@ test('closeCaptionGaps runs each caption on until the next starts', () => {
   assert.equal(closeCaptionGaps(JOINED), JOINED);
 });
 
-test('dragCaption rolls an edge two captions share, for both', () => {
-  const later = dragCaption(JOINED, 0, 'end', 0.5);
-  assert.deepEqual(later.map((c) => [c.start, c.end]), [[1, 3.5], [3.5, 5], [5, 7]]);
-  const earlier = dragCaption(JOINED, 1, 'start', -0.5);
-  assert.deepEqual(earlier.map((c) => [c.start, c.end]), [[1, 2.5], [2.5, 5], [5, 7]]);
-  // The neighbour keeps its least length.
-  assert.equal(dragCaption(JOINED, 0, 'end', 9)[1].start, 5 - MIN_CAPTION_SECONDS);
+test('dragCaption trims an end alone; trimmed shorter it keeps its gap, drawn out it holds again', () => {
+  const shorter = dragCaption(JOINED, 1, 'end', -1);
+  assert.deepEqual(shorter.map((c) => [c.start, c.end]), [[1, 3], [3, 4], [5, 7]]);
+  assert.equal(shorter[1].endHeld, true);
+  assert.deepEqual(closeCaptionGaps(shorter).map((c) => [c.start, c.end]), [[1, 3], [3, 4], [5, 7]]);
+  assert.equal(dragCaption(shorter, 1, 'end', 0.5)[1].endHeld, undefined);
+  // An edge stops at its neighbour.
+  assert.equal(dragCaption(JOINED, 0, 'end', 9)[0].end, 3);
+});
+
+const SAID = [
+  { start: 1.1, end: 1.5 },
+  { start: 1.6, end: 2.4 },
+  { start: 3.2, end: 3.6 },
+  { start: 5.2, end: 5.9 },
+];
+
+test('fitCaptionsToVoice starts each caption on its first word and ends it on its last', () => {
+  const cues = [
+    { start: 1, end: 3, text: 'a b' },
+    { start: 3, end: 5, text: 'c' },
+    { start: 5, end: 7, text: 'd' },
+  ];
+  assert.deepEqual(fitCaptionsToVoice(cues, SAID).map((c) => [c.start, c.end]), [[1.1, 2.4], [3.2, 3.6], [5.2, 5.9]]);
+  // Words that don't match one for one leave the caption as it is.
+  const retyped = [{ start: 1, end: 3, text: 'a b extra' }];
+  assert.equal(fitCaptionsToVoice(retyped, SAID), retyped);
+  assert.equal(fitCaptionsToVoice(cues, []), cues);
+});
+
+test('dragCaption with the voice moves an edge from word to word', () => {
+  const cues = [{ start: 1.1, end: 3.6, text: 'a b c' }];
+  assert.equal(dragCaption(cues, 0, 'end', -1, { words: SAID })[0].end, 2.4);
+  assert.equal(dragCaption(cues, 0, 'start', 0.3, { words: SAID })[0].start, 1.6);
 });
 
 test('dragCaption slides a caption between touching neighbours, leaving no gap', () => {

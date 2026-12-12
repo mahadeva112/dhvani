@@ -1557,6 +1557,8 @@ export interface PickedDubLine {
   speaker: string | null;
   /** The line's words; empty for a clip. */
   text: string;
+  /** The script lines (cues) it was voiced from; empty for a clip. */
+  cueIds: string[];
   /** A clip rather than a line of the dub: of the original, or a file on a track. */
   clip: string | null;
   start: number;
@@ -4502,6 +4504,7 @@ export const SyncEditTimeline: React.FC<{
         count: group.length,
         speaker: speakerLanes && !current.original ? current.lane || null : null,
         text: current.original ? '' : current.unit?.text ?? '',
+        cueIds: current.original || current.file ? [] : (current.unit?.cueIds ?? []).map(String),
         clip: current.file ? current.file.name : current.original ? 'Original' : null,
         start: current.part.start,
         end: partEnd(current.part),

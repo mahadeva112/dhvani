@@ -303,6 +303,7 @@ export const exportVideoMp4 = async ({
         keys: layer.keys ? shiftKeys(layer.keys, -layer.start) : null,
         dipIn: layer.dipIn,
         dipOut: layer.dipOut,
+        reveal: layer.reveal,
       })),
     };
     await apiPutBlobLines(

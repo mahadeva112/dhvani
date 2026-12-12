@@ -39,6 +39,8 @@ export interface VideoInsert {
   dissolve?: number;
   /** With `dissolve`: a dip instead of a cross dissolve, the clip before going to this colour and this clip coming up from it. */
   dip?: DipColor;
+  /** With `dissolve`: a wipe, slide or iris instead of a cross dissolve, this clip coming in over the one before. */
+  wipe?: WipeKind;
   /** Its own sound no longer moves, trims or goes with it (Detach sound); it stays where it is, even when the clip is removed. */
   detached?: boolean;
   /**
@@ -138,13 +140,29 @@ export const keyTimes = (keys: ClipKeys | null | undefined, params: KeyParam[] =
 
 /** The colour a dip goes through. */
 export type DipColor = 'black' | 'white';
-/** The transition into a clip from the one before it: what `dissolve` and `dip` say. */
-export type TransitionKind = 'dissolve' | DipColor;
-export const transitionKind = (clip: Pick<VideoInsert, 'dissolve' | 'dip'>): TransitionKind | null =>
-  clip.dissolve && clip.dissolve > 0 ? (clip.dip === 'black' || clip.dip === 'white' ? clip.dip : 'dissolve') : null;
+/**
+ * A clip coming in over the one before: a wipe from one side (it is revealed
+ * from that edge), a slide from one side (it moves in from beyond that edge),
+ * or an iris (a circle opening from the middle). Left and Right are those
+ * edges, Up the top and Down the bottom.
+ */
+export type WipeKind = 'wipeLeft' | 'wipeRight' | 'wipeUp' | 'wipeDown' | 'slideLeft' | 'slideRight' | 'slideUp' | 'slideDown' | 'iris';
+export const WIPE_KINDS: readonly WipeKind[] = ['wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'iris'];
+export const isWipeKind = (v: unknown): v is WipeKind => typeof v === 'string' && (WIPE_KINDS as readonly string[]).includes(v);
+/** The transition into a clip from the one before it: what `dissolve`, `dip` and `wipe` say. */
+export type TransitionKind = 'dissolve' | DipColor | WipeKind;
+export const transitionKind = (clip: Pick<VideoInsert, 'dissolve' | 'dip' | 'wipe'>): TransitionKind | null =>
+  clip.dissolve && clip.dissolve > 0 ? (clip.dip === 'black' || clip.dip === 'white' ? clip.dip : isWipeKind(clip.wipe) ? clip.wipe : 'dissolve') : null;
 /** The clip with that transition (`null` takes it off), `seconds` long when it had none. */
 export const withTransition = <T extends VideoInsert>(clip: T, kind: TransitionKind | null, seconds = DISSOLVE_SECONDS): T =>
-  kind === null ? { ...clip, dissolve: undefined, dip: undefined } : { ...clip, dissolve: clip.dissolve && clip.dissolve > 0 ? clip.dissolve : seconds, dip: kind === 'dissolve' ? undefined : kind };
+  kind === null
+    ? { ...clip, dissolve: undefined, dip: undefined, wipe: undefined }
+    : {
+        ...clip,
+        dissolve: clip.dissolve && clip.dissolve > 0 ? clip.dissolve : seconds,
+        dip: kind === 'black' || kind === 'white' ? kind : undefined,
+        wipe: isWipeKind(kind) ? kind : undefined,
+      };
 
 /**
  * A clip's picture in the frame (the MP4's frame, after Frame): fitted inside
@@ -304,7 +322,7 @@ export const pasteVideoInserts = (sources: VideoInsert[], at: number, clips: Vid
   const placed: VideoInsert[] = [];
   const out: { clip: VideoInsert; from: string }[] = [];
   for (const source of [...sources].sort((a, b) => a.start - b.start)) {
-    const copy: VideoInsert = { ...source, id: makeId(), dissolve: undefined, dip: undefined };
+    const copy: VideoInsert = { ...source, id: makeId(), dissolve: undefined, dip: undefined, wipe: undefined };
     const start = ms(Math.max(0, at + source.start - first));
     const taken = [...clips, ...placed];
     const here = placeVideoInsert(copy, start, taken, limit);
@@ -606,6 +624,8 @@ export interface InsertLayer {
   /** A dip: seconds after `start` it comes up from the colour over, and before `end` it goes to the colour over. */
   dipIn?: { seconds: number; color: DipColor };
   dipOut?: { seconds: number; color: DipColor };
+  /** A wipe, slide or iris: seconds after `start` it comes in over, and how. */
+  reveal?: { seconds: number; kind: WipeKind };
   /** Its keyframes, on the timeline's clock (seconds); its transform and opacity are then where they start. */
   keys?: ClipKeys;
 }
@@ -626,7 +646,9 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
     const before = clipBefore(clip, shown, limit);
     const dissolve = within(finite(clip.dissolve, 0), 0, length);
     const dip = clip.dip === 'black' || clip.dip === 'white' ? clip.dip : null;
+    const wipe = !dip && isWipeKind(clip.wipe) ? clip.wipe : null;
     let dipIn: InsertLayer['dipIn'];
+    let reveal: InsertLayer['reveal'];
     if (before && dissolve > 0 && dip) {
       // A dip: no overlap; the clip before goes to the colour by the cut, this one comes up from it.
       dipIn = { seconds: ms(dissolve / 2), color: dip };
@@ -637,7 +659,9 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
       const lead = Math.min(dissolve / 2, clip.freeze ? dissolve / 2 : from / speed, before.start < clip.start ? clip.start - before.start : 0);
       start = clip.start - lead;
       if (!clip.freeze) from -= lead * speed;
-      fadeIn = Math.max(fadeIn, lead + dissolve / 2);
+      // A wipe, slide or iris brings it in over the same stretch a cross dissolve would fade it in over.
+      if (wipe) reveal = { seconds: ms(lead + dissolve / 2), kind: wipe };
+      else fadeIn = Math.max(fadeIn, lead + dissolve / 2);
       tail.set(before.id, Math.max(tail.get(before.id) ?? 0, dissolve / 2));
     }
     return {
@@ -655,6 +679,7 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
       transform: clipTransform(clip),
       crop: clipCrop(clip),
       ...(dipIn && { dipIn }),
+      ...(reveal && { reveal }),
       ...(keys && { keys }),
     };
   });
@@ -672,6 +697,38 @@ export const layerDip = (layer: Pick<InsertLayer, 'start' | 'end' | 'dipIn' | 'd
   if (layer.dipIn && layer.dipIn.seconds > 0 && t < layer.start + layer.dipIn.seconds) return { color: layer.dipIn.color, amount: 1 - (t - layer.start) / layer.dipIn.seconds };
   if (layer.dipOut && layer.dipOut.seconds > 0 && t > layer.end - layer.dipOut.seconds) return { color: layer.dipOut.color, amount: 1 - (layer.end - t) / layer.dipOut.seconds };
   return null;
+};
+
+/**
+ * A wipe, slide or iris at `t` as CSS on the layer's frame-sized box: what
+ * it shows (clip-path) and where it is (transform). Empty outside it.
+ */
+export const revealCss = (layer: Pick<InsertLayer, 'start' | 'reveal'>, t: number): { clipPath: string; transform: string } => {
+  const r = layer.reveal;
+  if (!r || r.seconds <= 0 || t >= layer.start + r.seconds) return { clipPath: '', transform: '' };
+  const p = Math.min(1, Math.max(0, (t - layer.start) / r.seconds));
+  const rest = ((1 - p) * 100).toFixed(3);
+  switch (r.kind) {
+    // Each comes from the side it is named for: Left, Right, Up (the top) or Down (the bottom).
+    case 'wipeLeft':
+      return { clipPath: `inset(0 ${rest}% 0 0)`, transform: '' };
+    case 'wipeRight':
+      return { clipPath: `inset(0 0 0 ${rest}%)`, transform: '' };
+    case 'wipeUp':
+      return { clipPath: `inset(0 0 ${rest}% 0)`, transform: '' };
+    case 'wipeDown':
+      return { clipPath: `inset(${rest}% 0 0 0)`, transform: '' };
+    case 'iris':
+      return { clipPath: `circle(${(p * 70.72).toFixed(3)}% at 50% 50%)`, transform: '' };
+    case 'slideLeft':
+      return { clipPath: '', transform: `translateX(-${rest}%)` };
+    case 'slideRight':
+      return { clipPath: '', transform: `translateX(${rest}%)` };
+    case 'slideUp':
+      return { clipPath: '', transform: `translateY(-${rest}%)` };
+    case 'slideDown':
+      return { clipPath: '', transform: `translateY(${rest}%)` };
+  }
 };
 
 /** The CSS filter that takes a picture `amount` of the way to black or white. */
@@ -779,20 +836,69 @@ export const captionZoneAt = (x: number, width: number, edgePx = 6): CaptionZone
 
 const ms = (t: number) => Math.round(t * 1000) / 1000;
 
+type TimedCue = { start: number; end: number; endHeld?: boolean };
+
+/**
+ * Captions put on the voice: each one starts on its first said word and ends
+ * on its last, read from the dub's measured `words` (in time order). A caption
+ * whose words can't be matched one for one (retyped, or cut by hand mid-word)
+ * keeps its own times. Returns the list unchanged when nothing moved.
+ */
+export const fitCaptionsToVoice = <T extends TimedCue & { text: string }>(cues: T[], words: { start: number; end: number }[]): T[] => {
+  if (words.length === 0) return cues;
+  let next: T[] | null = null;
+  let from = 0;
+  let before = -Infinity;
+  for (let i = 0; i < cues.length; i++) {
+    const cue = cues[i];
+    const tokens = cue.text.split(/\s+/).filter(Boolean).length;
+    while (from < words.length && (words[from].start + words[from].end) / 2 < cue.start - 0.05) from++;
+    let to = from;
+    while (to < words.length && (words[to].start + words[to].end) / 2 <= cue.end + 0.05) to++;
+    if (tokens > 0 && to - from === tokens) {
+      const start = ms(Math.max(words[from].start, before));
+      const end = ms(words[to - 1].end);
+      if (end > start && (Math.abs(start - cue.start) > 0.0005 || Math.abs(end - cue.end) > 0.0005)) {
+        next ??= [...cues];
+        next[i] = { ...cue, start, end };
+      }
+    }
+    before = (next ?? cues)[i].end;
+    from = to;
+  }
+  return next ?? cues;
+};
+
+/** The nearest of `times` to `t` inside `lo`–`hi`, or `t` when none is there. */
+const nearestIn = (t: number, times: number[], lo: number, hi: number) => {
+  let best = t;
+  let gap = Infinity;
+  for (const x of times) {
+    if (x < lo - 0.0005 || x > hi + 0.0005) continue;
+    const d = Math.abs(x - t);
+    if (d < gap) {
+      best = x;
+      gap = d;
+    }
+  }
+  return best;
+};
+
 /**
  * Captions with no gap between them: each one stays on screen until the next
- * one starts (an overlap is cut there too). The last keeps its own end. Times
- * are in order. Returns the list unchanged when there was nothing to close.
+ * one starts (an overlap is cut there too), unless its end was trimmed by hand
+ * (`endHeld`). The last keeps its own end. Times are in order. Returns the list
+ * unchanged when there was nothing to close.
  */
-export const closeCaptionGaps = <T extends { start: number; end: number }>(cues: T[]): T[] => {
+export const closeCaptionGaps = <T extends TimedCue>(cues: T[]): T[] => {
   let next: T[] | null = null;
   for (let i = 0; i < cues.length - 1; i++) {
     const cue = cues[i];
     const after = cues[i + 1].start;
-    if (after > cue.start && Math.abs(after - cue.end) > 0.0005) {
-      next ??= [...cues];
-      next[i] = { ...cue, end: after };
-    }
+    if (!(after > cue.start) || Math.abs(after - cue.end) <= 0.0005) continue;
+    if (cue.endHeld && after > cue.end) continue;
+    next ??= [...cues];
+    next[i] = { ...cue, end: after };
   }
   return next ?? cues;
 };
@@ -800,30 +906,46 @@ export const closeCaptionGaps = <T extends { start: number; end: number }>(cues:
 /** Two captions touch when one ends where the next starts. */
 const touching = (a: { end: number }, b: { start: number }) => Math.abs(a.end - b.start) < 0.0005;
 
+/** `cue` with its end held (a gap after it, left there by hand) or let go (it runs on to the next again). */
+const holdEnd = <T extends TimedCue>(cue: T, held: boolean): T => {
+  if (Boolean(cue.endHeld) === held) return cue;
+  const next = { ...cue };
+  if (held) next.endHeld = true;
+  else delete next.endHeld;
+  return next;
+};
+
 /**
  * Caption `index` dragged `dt` seconds by `zone`, as a clip on an audio
- * track. An edge it shares with a neighbour moves for both (a roll), and a
- * caption moved whole takes its touching neighbours' edges along (a slide), so
- * no gap opens between them. A free edge stops at its neighbour. Every caption
- * stays at least MIN_CAPTION_SECONDS long, and inside 0–`total`. An edge that
- * comes within `snapWithin` seconds of a time in `snaps` (the playhead) lands
- * on it. Returns the list unchanged when nothing moved, so a drag back to where
- * it began is no change.
+ * track. An edge trims this caption only, up to its neighbour, and with the
+ * dub's `words` it lands on a word's edge. An end trimmed shorter keeps its gap
+ * (`endHeld`: it no longer holds until the next one). A caption moved whole
+ * takes the edges of the neighbours it touches along (a slide), so no gap opens
+ * there. Every caption stays at least MIN_CAPTION_SECONDS long, and inside
+ * 0–`total`. An edge that comes within `snapWithin` seconds of a time in
+ * `snaps` (the playhead) lands on it. Returns the list unchanged when nothing
+ * moved, so a drag back to where it began is no change.
  */
-export const dragCaption = <T extends { start: number; end: number }>(
+export const dragCaption = <T extends TimedCue>(
   cues: T[],
   index: number,
   zone: CaptionZone,
   dt: number,
-  { snaps = [], snapWithin = 0, total = Infinity }: { snaps?: number[]; snapWithin?: number; total?: number } = {}
+  {
+    snaps = [],
+    snapWithin = 0,
+    total = Infinity,
+    words = [],
+  }: { snaps?: number[]; snapWithin?: number; total?: number; words?: { start: number; end: number }[] } = {}
 ): T[] => {
   const cue = cues[index];
   if (!cue || !Number.isFinite(dt)) return cues;
   const prev = index > 0 ? cues[index - 1] : null;
   const after = index < cues.length - 1 ? cues[index + 1] : null;
-  const joinedBefore = Boolean(prev && touching(prev, cue));
-  const joinedAfter = Boolean(after && touching(cue, after));
-  // A shared edge can go as far as leaves the neighbour its least; a free one only up to the neighbour.
+  const sliding = zone === 'move';
+  const joinedBefore = sliding && Boolean(prev && touching(prev, cue));
+  const joinedAfter = sliding && Boolean(after && touching(cue, after));
+  // A slid caption can push a touching neighbour's edge as far as leaves it its least; otherwise it stops at the neighbour.
   const lo = prev ? (joinedBefore ? prev.start + MIN_CAPTION_SECONDS : prev.end) : 0;
   const hi = after ? (joinedAfter ? after.end - MIN_CAPTION_SECONDS : after.start) : total;
   const snap = (t: number) => {
@@ -841,10 +963,13 @@ export const dragCaption = <T extends { start: number; end: number }>(
   const clamp = (t: number, a: number, b: number) => Math.min(Math.max(t, a), Math.max(a, b));
   let start = cue.start;
   let end = cue.end;
+  // With the dub's words, an edge goes from word to word: a start onto a word's start, an end onto a word's end.
   if (zone === 'start') {
     start = clamp(snap(cue.start + dt), lo, cue.end - MIN_CAPTION_SECONDS);
+    if (words.length) start = nearestIn(start, words.map((w) => w.start), lo, cue.end - MIN_CAPTION_SECONDS);
   } else if (zone === 'end') {
     end = clamp(snap(cue.end + dt), cue.start + MIN_CAPTION_SECONDS, hi);
+    if (words.length) end = nearestIn(end, words.map((w) => w.end), cue.start + MIN_CAPTION_SECONDS, hi);
   } else {
     const length = cue.end - cue.start;
     let s = cue.start + dt;
@@ -858,8 +983,10 @@ export const dragCaption = <T extends { start: number; end: number }>(
   if (start === cue.start && end === cue.end) return cues;
   const next = [...cues];
   next[index] = { ...cue, start, end };
-  if (prev && joinedBefore && start !== cue.start) next[index - 1] = { ...prev, end: start };
-  if (after && joinedAfter && end !== cue.end) next[index + 1] = { ...after, start: end };
+  // An end trimmed shorter by hand stays there; drawn out again, the caption holds until the next one once more.
+  if (zone === 'end' && end !== cue.end) next[index] = holdEnd(next[index], end < cue.end);
+  if (prev && joinedBefore) next[index - 1] = { ...prev, end: start };
+  if (after && joinedAfter) next[index + 1] = { ...after, start: end };
   return next;
 };
 

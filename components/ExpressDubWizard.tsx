@@ -6473,6 +6473,16 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               turboPane={turboPaneAsk}
               onTurboPaneChange={setEditorPane}
               scriptLines={turboScriptLines}
+              lineTexts={(ids) =>
+                ids.flatMap((id) => {
+                  const seg = segments.find((s) => String(s.id) === id);
+                  return seg ? [{ id, text: getTargetText(seg) }] : [];
+                })
+              }
+              onLineTextChange={(id, text) => {
+                const seg = segments.find((s) => String(s.id) === id);
+                if (seg) onUpdateSegment(seg.id, { textTarget: text, targetText: text });
+              }}
               scriptProps={turboEditScriptProps}
               renderTurboPanel={(pane) =>
                 pane === 'voices' ? (

@@ -7,17 +7,19 @@ import { isMoved, type ClipTransform } from './videoEdit.ts';
  * is applied to the pixels with the same sums as the preview and the MP4.
  */
 
-/** The look on RGBA pixels in place: the channel mix, then each channel's line, held to 0..255. */
-export const applyLookToPixels = (data: Uint8ClampedArray, { matrix: m, slope, intercept }: LookMath) => {
+/** The look on RGBA pixels in place: the channel mix, then each channel's line, then its power (Colour's Gamma), held to 0..255. */
+export const applyLookToPixels = (data: Uint8ClampedArray, { matrix: m, slope, intercept, gamma = [1, 1, 1] }: LookMath) => {
   const add = intercept.map((v) => v * 255);
+  const curved = gamma.some((g) => Math.abs(g - 1) > 0.0001);
+  const curve = (v: number, c: number) => (curved ? 255 * Math.pow(Math.min(1, Math.max(0, v / 255)), gamma[c]) : v);
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i];
     const g = data[i + 1];
     const b = data[i + 2];
     // Uint8ClampedArray rounds and holds each value to 0..255 on write.
-    data[i] = Math.min(255, Math.max(0, m[0] * r + m[1] * g + m[2] * b)) * slope[0] + add[0];
-    data[i + 1] = Math.min(255, Math.max(0, m[3] * r + m[4] * g + m[5] * b)) * slope[1] + add[1];
-    data[i + 2] = Math.min(255, Math.max(0, m[6] * r + m[7] * g + m[8] * b)) * slope[2] + add[2];
+    data[i] = curve(Math.min(255, Math.max(0, m[0] * r + m[1] * g + m[2] * b)) * slope[0] + add[0], 0);
+    data[i + 1] = curve(Math.min(255, Math.max(0, m[3] * r + m[4] * g + m[5] * b)) * slope[1] + add[1], 1);
+    data[i + 2] = curve(Math.min(255, Math.max(0, m[6] * r + m[7] * g + m[8] * b)) * slope[2] + add[2], 2);
   }
 };
 
