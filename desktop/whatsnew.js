@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.131',
+    changes: [
+      'Video edit: after Ctrl+A, dragging left past the start now cuts off the start of the video (left out of the MP4); dragging right gives it back before adding black at the start.',
+    ],
+  },
+  {
     version: '1.5.130',
     changes: [
       'Video edit captions list: no box round the caption you are typing in; its row lights up instead, and its Wrap, Split, Merge and Remove buttons sit at the end of that row, no longer over the caption below.',
