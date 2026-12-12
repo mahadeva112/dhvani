@@ -4119,6 +4119,17 @@ export const SyncEditTimeline: React.FC<{
    * the picked stretch and Ctrl + V puts it at the playhead.
    */
   const [pick, setPick] = useState<{ from: number; to: number } | null>(null);
+  // A press anywhere else on the timeline (V1, the clips, the ruler, the headers) lets go of the picked stretch, as in Resolve.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!pick || !root) return;
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || originalRowRef.current?.contains(e.target as Node)) return;
+      setPick(null);
+    };
+    root.addEventListener('pointerdown', down, true);
+    return () => root.removeEventListener('pointerdown', down, true);
+  }, [pick]);
   /** What Ctrl + C copied: a stretch of the original, or picked lines and clips (each part as it was, with its line's key). */
   const clipboard = useRef<{ kind: 'original'; from: number; to: number } | { kind: 'parts'; items: { key: string; part: SyncEditPart }[] } | null>(null);
   /** Which was picked last, a stretch of the original or lines: what Ctrl + C copies when both are. */
@@ -4298,8 +4309,8 @@ export const SyncEditTimeline: React.FC<{
     setSnapLine(null);
     if (!d) return;
     if (!d.moved) {
-      // A click seeks, and lets go of a stretch picked elsewhere and of the picked lines (Ctrl keeps them), as in Resolve and REAPER.
-      if (d.kind === 'pick') setPick(null);
+      // A click seeks, and lets go of the picked stretch (inside it too: carrying it needs a drag) and of the picked lines (Ctrl keeps them), as in Resolve and REAPER.
+      setPick(null);
       if (!e.ctrlKey && !e.metaKey) setSelectedIds([]);
       zoom.setFollow(true);
       onSeek(clamp(d.at, zoom.start, zoom.extent));

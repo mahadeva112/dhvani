@@ -1410,6 +1410,19 @@ export const VideoEditWindow: React.FC<{
       return (
       <>
         <FilmStrip clock={laneClock} thumbs={thumbs} duration={duration} aspect={videoSize ? videoSize.width / videoSize.height : 16 / 9} name={video.name} view={laneView} />
+        {duration > 0 && (
+          // V1 is the original, with its sound, the dub and the captions lined up on it: dragging it moves all of them, as
+          // linked clips move in Resolve (the lead-in to the right; past none to the left cuts its start). A click does nothing more.
+          <div
+            className="absolute top-0 bottom-0 z-[5] touch-none"
+            style={{ left: `${pct(0)}%`, width: `${pct(duration) - pct(0)}%` }}
+            title="Drag to move the whole timeline: the video, its sound, the dub and the captions together"
+            onPointerDown={(e) => {
+              if (e.button !== 0 || blade) return;
+              dubActions.current?.leadDrag(e.clientX);
+            }}
+          />
+        )}
         {blade && (
           // V1 is one clip for now: the Blade says so instead of doing nothing.
           <div
