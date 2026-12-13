@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.143',
+    changes: [
+      'Translation keeps the meaning first: a line that lost a "not" or a word is sent back, a fix that loses meaning is never kept, and a long line is said shorter in other words instead of being cut. Fast checks the lines most likely to have lost a word.',
+      'Review marks a line the meaning check still doubts with "Check meaning"; read it and press ✓ if it is right. The Sadhguru style now puts meaning before time, and a project reuses its key terms.',
+    ],
+  },
+  {
     version: '1.5.142',
     changes: [
       'Use DHVANI from AI apps: Tools → Use from AI apps connects Claude Desktop, Antigravity, Codex or Cursor with one click. They can then transcribe, translate an SRT, speak a line and time dub subtitles through the DHVANI that is open.',
