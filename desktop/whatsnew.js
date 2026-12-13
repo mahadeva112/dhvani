@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.140',
+    changes: [
+      'Dubbing is calmer: the top bar shows just a spinner and one word, and the dub progress is one small card with a bar (Details shows the steps). When the dub is made, its page opens straight away.',
+      'Archive: the date now opens the app’s own dark calendar.',
+    ],
+  },
+  {
     version: '1.5.139',
     changes: [
       'Archive and ClickUp are two small buttons again, now on the right beside Projects. Archive shows how many files are in the folder; ClickUp shows the task’s status colour.',
