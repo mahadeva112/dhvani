@@ -1,0 +1,122 @@
+import { apiJson } from './apiClient';
+import { docxText } from './docxText';
+
+/*
+ * ClickUp (Mock A + B + C, 2026-12-13): the team's Monthly Calendar as dub
+ * jobs. Upload's From ClickUp tab lists the tasks (A); opening one fetches its
+ * original video and fills the archive name (B); inside the project a ClickUp
+ * chip shows the task and logs the dub back to it (C).
+ */
+
+/** A task as server/lib/clickupTask.js reads it. */
+export interface ClickupTask {
+  id: string;
+  name: string;
+  url: string;
+  status: string;
+  statusColor: string;
+  due: string;
+  listId: string;
+  kind: string;
+  link: string;
+  video: { id: string; platform: string; channel: string };
+  scriptLink: string;
+  language: string;
+  englishTitle: string;
+  localTitle: string;
+  thumbnailText: string;
+  logsFieldId: string;
+  logs: string;
+  archive: { category: string; fields: Record<string, string> };
+}
+
+export interface ClickupStatus {
+  status: string;
+  color: string;
+  type: string;
+}
+
+/** Kept with the project (BatchJob.clickup): which task it came from. */
+export interface ProjectClickup {
+  taskId: string;
+  name: string;
+  url: string;
+  status: string;
+  statusColor?: string;
+  scriptLink?: string;
+  link?: string;
+  /** When the dub was last logged to the task. */
+  loggedAt?: number;
+}
+
+export const clickupSetup = () => apiJson<{ connected: boolean; viewId: string }>('/clickup/setup', { method: 'GET' });
+export const connectClickup = (token: string, viewId?: string) =>
+  apiJson<{ connected: boolean; viewId: string; user: string | null }>('/clickup/setup', { body: { token, viewId } });
+export const disconnectClickup = () => apiJson<{ connected: boolean }>('/clickup/setup', { method: 'DELETE' });
+export const listClickupTasks = () => apiJson<{ tasks: ClickupTask[]; statuses: ClickupStatus[]; viewId: string }>('/clickup/tasks', { method: 'GET' });
+export const readClickupTask = (id: string) => apiJson<{ task: ClickupTask; statuses: ClickupStatus[] }>(`/clickup/task/${encodeURIComponent(id)}`, { method: 'GET' });
+export const logToClickup = (id: string, text: string, status?: string) =>
+  apiJson<{ task: ClickupTask }>(`/clickup/task/${encodeURIComponent(id)}/log`, { body: { text, status: status || undefined } });
+
+export const videoToolReady = () => apiJson<{ ytDlp: boolean }>('/clickup/video-tool', { method: 'GET' });
+export const startVideoFetch = (url: string) => apiJson<{ id: string }>('/clickup/video', { body: { url } });
+export const videoFetchState = (id: string) =>
+  apiJson<{ state: 'running' | 'done' | 'error' | 'cancelled'; share: number; error: string | null; name: string | null; bytes: number }>(`/clickup/video/${id}`, {
+    method: 'GET',
+  });
+export const cancelVideoFetch = (id: string) => apiJson(`/clickup/video/${id}`, { method: 'DELETE' }).catch(() => {});
+
+/** The fetched video as a File, ready to open like a dropped one. */
+export const takeFetchedVideo = async (id: string, name: string): Promise<File> => {
+  const res = await fetch(`/api/clickup/video/${id}/file`);
+  if (!res.ok) throw new Error('The fetched video could not be read.');
+  const blob = await res.blob();
+  return new File([blob], name, { type: 'video/mp4' });
+};
+
+/** The project's link to its task. */
+export const projectClickup = (task: ClickupTask): ProjectClickup => ({
+  taskId: task.id,
+  name: task.name,
+  url: task.url,
+  status: task.status,
+  statusColor: task.statusColor,
+  scriptLink: task.scriptLink || undefined,
+  link: task.link || undefined,
+});
+
+/** "Hindi script ready" in a task's own words: a Drive folder for the script. */
+export const hasScript = (task: ClickupTask) => /drive\.google\.com|docs\.google\.com/.test(task.scriptLink);
+
+/** Statuses after which a task has nothing left to dub. */
+export const isDoneStatus = (status: string) => /deliver|final|complete|closed|done$/i.test(status) && !/translation done|proofing done/i.test(status);
+
+/** The file name a task's video is opened under: its title, readable. */
+export const videoFileName = (task: ClickupTask) =>
+  `${(task.englishTitle || task.name).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || task.video.id}.mp4`;
+
+/** Opens a page in the system browser (Electron) or a new tab. */
+export const openOutside = (url: string) => {
+  window.open(url, '_blank', 'noopener');
+};
+
+/*
+ * The script a task brings: dropped (or picked) in the ClickUp window and
+ * handed to Paste script once the transcript is in. Kept for this session
+ * only; a project opened again later takes the file again.
+ */
+const pendingScripts = new Map<string, File>();
+export const keepTaskScript = (jobId: string, file: File) => pendingScripts.set(jobId, file);
+export const taskScriptFor = (jobId: string | undefined | null) => (jobId ? pendingScripts.get(jobId) ?? null : null);
+export const dropTaskScript = (jobId: string) => pendingScripts.delete(jobId);
+
+/** A script file as Paste script takes it: Word files read to plain text first. */
+export const scriptForPaste = async (file: File): Promise<File> =>
+  /\.docx$/i.test(file.name) ? new File([await docxText(file)], file.name.replace(/\.docx$/i, '.txt'), { type: 'text/plain' }) : file;
+
+/** Opens Paste script with a file or text: ExpressDubWizard listens. */
+export const PASTE_SCRIPT_EVENT = 'dhvani:paste-script';
+export const pasteScript = (detail: { file?: File; text?: string }) => window.dispatchEvent(new CustomEvent(PASTE_SCRIPT_EVENT, { detail }));
+
+/** A project's ClickUp link changed (status, logged): App keeps it on the job. */
+export const CLICKUP_CHANGED_EVENT = 'dhvani:clickup-changed';

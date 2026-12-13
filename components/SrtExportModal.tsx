@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
+import { ArchiveSaveTo } from './ArchiveSaveTo';
+import { saveToArchive } from '../services/archive';
 import { X, Download, Copy, Check, Captions, Play, Pause, Pencil, RotateCcw, FileText, ChevronDown, Loader2, RefreshCw, AlertTriangle } from 'lucide-react';
 import { AudioSegment, EditedSubtitle, SubtitleEdit } from '../types';
 import {
@@ -555,8 +557,18 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   /** "talk - hindi_synced": the project's name, then the track; "dhvani_hindi_synced_subtitles" when there is no project. */
   const filePrefix = fileStem ? `${fileStem} - ${exportLabel}` : `dhvani_${exportLabel}_subtitles`;
 
-  const handleDownloadSrt = () => {
+  const handleDownloadSrt = async () => {
     if (!outSrt) return;
+    // While the project's archive is on, the SRT goes into its SRT_Transcript folder, named for Archives.
+    try {
+      if (await saveToArchive('subtitles', new Blob([outSrt], { type: 'text/srt;charset=utf-8' }))) {
+        onClose();
+        return;
+      }
+    } catch (err) {
+      console.warn('Saving the subtitles to the archive failed:', err);
+      return;
+    }
     downloadFile(outSrt, `${filePrefix}.srt`, 'text/srt;charset=utf-8');
     onClose();
   };
@@ -1151,6 +1163,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 px-5 sm:px-6 py-3.5 border-t border-edge shrink-0">
+          <ArchiveSaveTo role="subtitles" className="basis-full" />
           <button type="button" onClick={handleResetDefaults} className="text-[12.5px] text-slate-400 hover:text-slate-200 px-1 cursor-default">
             Reset to defaults
           </button>

@@ -5,7 +5,21 @@
  * nothing is written.
  */
 
-export type SaveOutcome = { status: 'saved'; name: string; downloaded: boolean } | { status: 'cancelled' };
+/** What a file is in a project's archive (services/archive.ts): a voice, the script, the subtitles, the MP4, the project. */
+export type ArchiveRole = `voice${number}` | 'script' | 'subtitles' | 'output' | 'project';
+
+/**
+ * Writes into the open project's archive when it is on; null when it isn't.
+ * Set by services/archive.ts, so this file needs nothing of it.
+ */
+type ArchiveSaver = (role: ArchiveRole | undefined, data: Blob | (() => Promise<Blob>)) => Promise<{ status: 'saved'; saved: { name: string } } | { status: 'exists' } | null>;
+let archiveSaver: ArchiveSaver | null = null;
+export const setArchiveSaver = (saver: ArchiveSaver | null) => {
+  archiveSaver = saver;
+};
+
+/** `archived`: written into the project's archive folder (services/archive.ts), with no dialog. */
+export type SaveOutcome = { status: 'saved'; name: string; downloaded: boolean; archived?: boolean } | { status: 'cancelled' };
 
 export interface SaveAs {
   /** "Subtitles", shown in the dialog's type list. */
@@ -13,6 +27,8 @@ export interface SaveAs {
   mime: string;
   /** ".srt" */
   extension: string;
+  /** What the file is in the archive: while the project's archive is on, it goes there instead of asking. */
+  archive?: ArchiveRole;
 }
 
 type SavePicker = (options: {
@@ -48,6 +64,8 @@ const download = (data: Blob, name: string) => {
  */
 export const saveFileAs = async (data: Blob | (() => Promise<Blob>), suggestedName: string, as: SaveAs): Promise<SaveOutcome> => {
   const contents = () => (data instanceof Blob ? Promise.resolve(data) : data());
+  const archived = as.archive && archiveSaver ? await archiveSaver(as.archive, data) : null;
+  if (archived) return archived.status === 'saved' ? { status: 'saved', name: archived.saved.name, downloaded: false, archived: true } : { status: 'cancelled' };
   const picker = (globalThis as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   if (typeof picker === 'function' && pickerWrites()) {
     let handle: Awaited<ReturnType<SavePicker>>;

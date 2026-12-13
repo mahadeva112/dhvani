@@ -118,6 +118,8 @@ import { needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/
 import { AnchoredPopover } from './AnchoredPopover';
 import { VoiceSelectorCard, SelectedVoiceSummary, POPULAR_ELEVENLABS_VOICES, VoiceEngine } from './VoiceSelectorCard';
 import { ProjectsStrip } from './ProjectsStrip';
+import { ClickupTasks } from './ClickupTasks';
+import type { ClickupTask } from '../services/clickup';
 import { MediaStrip } from './MediaStrip';
 import { FloatingWindow } from './FloatingWindow';
 import { useProjectReviewVideo } from './ReviewVideoPanel';
@@ -133,6 +135,7 @@ import { useFavoriteVoices } from '../services/favoriteVoicesService';
 import { PhoneticSmartTextarea } from './PhoneticSmartTextarea';
 import { SrtExportModal } from './SrtExportModal';
 import { CustomScriptAlignModal, type ScriptHandOff } from './CustomScriptAlignModal';
+import { PASTE_SCRIPT_EVENT } from '../services/clickup';
 import { TranslationPromptModal } from './TranslationPromptModal';
 import { FastTranslationPreview } from './FastTranslationPreview';
 import { QaCockpit } from './QaCockpit';
@@ -517,6 +520,8 @@ interface ExpressDubWizardProps {
   projects?: BatchJob[];
   /** Opens Your projects, the full window (rename, export, delete). */
   onOpenProjects?: () => void;
+  /** Opens a ClickUp task (Upload's From ClickUp list). */
+  onOpenClickupTask?: (task: ClickupTask) => void;
   activeStep: number;
   onStepChange: (step: number) => void;
   activeJob: BatchJob | null;
@@ -755,6 +760,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onOpenProject,
   projects = [],
   onOpenProjects,
+  onOpenClickupTask,
   activeStep,
   onStepChange,
   activeJob,
@@ -1002,6 +1008,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [isAlignModalOpen, setIsAlignModalOpen] = useState<boolean>(false);
   /** A script pasted or dropped on the script choice, for the paste window to start from. */
   const [alignHandOff, setAlignHandOff] = useState<ScriptHandOff | null>(null);
+  // A script from elsewhere (a ClickUp task's) opens Paste script with it.
+  useEffect(() => {
+    const open = (e: Event) => {
+      const file = (e as CustomEvent<{ file?: File; text?: string }>).detail;
+      if (!file?.file && !file?.text) return;
+      setAlignHandOff({ n: Date.now(), file: file.file, text: file.text });
+      setIsAlignModalOpen(true);
+    };
+    window.addEventListener(PASTE_SCRIPT_EVENT, open);
+    return () => window.removeEventListener(PASTE_SCRIPT_EVENT, open);
+  }, []);
   /** Dub step: the player's lanes are the Edit timing timeline. */
   const [editingTiming, setEditingTiming] = useState(false);
   /** The dub line picked on Edit timing's lanes, shown in the line card under them. */
@@ -3170,9 +3187,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         let message: string;
         try {
           // The dialog opens first, while the click still counts; the file is built after.
-          const outcome = await saveFileAs(build, scriptDocxFileName(activeJob ? projectFileStem(activeJob) : 'Untitled dub'), { description: 'Word document', mime: DOCX_MIME, extension: '.docx' });
+          const outcome = await saveFileAs(build, scriptDocxFileName(activeJob ? projectFileStem(activeJob) : 'Untitled dub'), { description: 'Word document', mime: DOCX_MIME, extension: '.docx', archive: 'script' });
           if (outcome.status === 'cancelled') return;
-          message = outcome.downloaded ? `Saved ${outcome.name} to your Downloads folder` : `Saved the ${targetLanguage} script as Word`;
+          message = outcome.archived ? `Saved ${outcome.name} to the archive` : outcome.downloaded ? `Saved ${outcome.name} to your Downloads folder` : `Saved the ${targetLanguage} script as Word`;
         } catch (err) {
           console.warn('Saving the Word script failed:', err);
           message = `Couldn't save the Word file: ${err instanceof Error ? err.message : String(err)}`;
@@ -4350,6 +4367,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           {!activeJob && onOpenProjects && (
             <ProjectsStrip projects={projects} onOpenProject={onOpenProject} onOpenAll={onOpenProjects} />
           )}
+          {/* The team's ClickUp tasks still to dub (Mock A): Open brings in the video and the archive name. */}
+          {!activeJob && onOpenClickupTask && <ClickupTasks onOpenTask={onOpenClickupTask} />}
           {transcriptionCancelled && !isTranscribing && (
             <p className="-mt-2 px-1 text-xs text-amber-300" role="status">
               Transcription cancelled. {transcribed ? 'The transcript you had is kept.' : 'Press Transcribe audio to start again.'}

@@ -88,7 +88,7 @@ export async function saveScriptWord(args: {
       ],
       { type: DOCX_MIME }
     );
-  await saveFileAs(build, scriptDocxFileName(fileStem), { description: 'Word document', mime: DOCX_MIME, extension: '.docx' });
+  await saveFileAs(build, scriptDocxFileName(fileStem), { description: 'Word document', mime: DOCX_MIME, extension: '.docx', archive: 'script' });
 }
 
 interface ScriptTableViewProps {

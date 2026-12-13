@@ -140,7 +140,7 @@ const OPEN_PROJECT_STORAGE_KEY = 'dhvani_open_project';
 /** Milliseconds after the last edit before Natural is heard in the background. */
 const EXPRESSION_WAIT_MS = 3000;
 
-const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'syncSnapOff', 'expressionTags', 'translationRun']);
+const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'syncSnapOff', 'expressionTags', 'translationRun', 'archive', 'clickup']);
 
 /** A new id for a Sync's bank (syncEpoch), or a bank the server is to be sent. */
 const newSyncId = () =>
@@ -350,6 +350,12 @@ import { describeLineEdit, linesToHold, lockLines, pickedTakeName, releaseLines,
 import { transcriptFileName, transcriptParagraphs, transcriptSrt } from './services/transcriptExport';
 import { sameCuts } from './services/transcriptSegments';
 import { saveFileAs } from './services/saveFile';
+import { lastRoot as lastArchiveRoot, newArchive, saveToArchive, setArchiveProject, voiceCount, withCategory, type ArchiveRole, type ProjectArchive } from './services/archive';
+import { CLICKUP_CHANGED_EVENT, keepTaskScript, projectClickup, type ClickupTask, type ProjectClickup } from './services/clickup';
+import { ClickupImportWindow } from './components/ClickupImportWindow';
+import { ArchiveWindow, OPEN_ARCHIVE_EVENT, type ArchiveActions } from './components/ArchiveWindow';
+import { saveScriptWord } from './components/review/ScriptTableView';
+import { ArchiveNotice } from './components/ArchiveNotice';
 import { loadPassagePause } from './components/review/passages';
 import type { TranscriptExportResult, TranscriptFormat } from './components/TranscriptExportMenu';
 import { OpenProjectJsonPanel, type PendingProjectJson } from './components/OpenProjectJsonPanel';
@@ -2779,6 +2785,28 @@ export default function App() {
   };
 
   /**
+   * A ClickUp task opened as a project (Mock B's Start): its video, the task
+   * it came from, its archive name filled in (on when an archive folder is
+   * known), the dub language from the task's list, and its script kept for
+   * Paste script once the transcript is in.
+   */
+  const handleOpenFromClickup = async (file: File, task: ClickupTask, script: File | null) => {
+    const root = lastArchiveRoot();
+    const base = newArchive(null, root);
+    const archive: ProjectArchive = {
+      ...withCategory(base, task.archive.category),
+      on: Boolean(root),
+      link: task.link || undefined,
+    };
+    archive.fields = { ...archive.fields, ...task.archive.fields };
+    const language = DEFAULT_LANGUAGES.find((l) => l.code.toLowerCase() === task.language.toLowerCase())?.code;
+    const before = new Set(queueRef.current.map((j) => j.id));
+    await addProject(file, { extra: { clickup: projectClickup(task), archive, ...(language ? { language } : {}) } });
+    const added = queueRef.current.find((j) => !before.has(j.id));
+    if (added && script) keepTaskScript(added.id, script);
+  };
+
+  /**
    * Adds `file` as a new project (or to `attachTo`), as a smaller copy at
    * `height` when one is asked for. The project shows at once with its name
    * and size; its sound is read in the background, with how much of the file
@@ -2787,7 +2815,13 @@ export default function App() {
    */
   const addProject = async (
     file: File,
-    { attachTo, height, auto = false, kept }: { attachTo?: string; height?: SmallerHeight; auto?: boolean; kept?: { auto: boolean } } = {}
+    {
+      attachTo,
+      height,
+      auto = false,
+      kept,
+      extra,
+    }: { attachTo?: string; height?: SmallerHeight; auto?: boolean; kept?: { auto: boolean }; extra?: Partial<BatchJob> } = {}
   ) => {
     const smallerVideo: SmallerVideo | undefined = height
       ? { mode: 'adding', state: 'running', height, fromBytes: file.size, auto }
@@ -2838,6 +2872,7 @@ export default function App() {
         // Nothing is translated on upload; the user chooses once the transcript is in.
         targetSource: 'pending',
         ...(smallerVideo ? { smallerVideo } : {}),
+        ...(extra ?? {}),
       };
       // While a smaller copy is made, this saves the project without its video (storageService isAddingSmaller).
       await saveJobToStorage(newJob);
@@ -5084,13 +5119,14 @@ export default function App() {
   const handleDownloadMasterWav = useCallback(() => {
     const dub = masterDubFile();
     if (!dub) return;
-    if (!activeJob?.dubPart && !(activeJob?.leadIn && activeJob.leadIn > 0)) {
-      saveAudioFile(dub.file, `${dub.name}.${audioFileExtension(dub.file)}`);
-      return;
-    }
-    dubForDownload(dub.file)
-      .then((file) => saveAudioFile(file, `${dub.name}.${audioFileExtension(file)}`))
-      .catch((err) => reportError(err, { title: 'Saving the dub failed', safe: 'The dub is unchanged.' }));
+    const plain = !activeJob?.dubPart && !(activeJob?.leadIn && activeJob.leadIn > 0);
+    // One voice: the dub is the archive's Voice1 (a dub of several voices is their mix, which the archive has no place for).
+    const role: ArchiveRole | null = voiceCount(activeJob) === 1 && audioFileExtension(dub.file) === 'wav' ? 'voice1' : null;
+    (async () => {
+      const file = plain ? dub.file : await dubForDownload(dub.file);
+      if (await saveToArchive(role, file)) return;
+      saveAudioFile(file, `${dub.name}.${audioFileExtension(file)}`);
+    })().catch((err) => reportError(err, { title: 'Saving the dub failed', safe: 'The dub is unchanged.' }));
   }, [masterDubFile, dubForDownload, activeJob]);
 
   /**
@@ -5220,8 +5256,11 @@ export default function App() {
       const stem = stems?.find((s) => s.speaker === speaker);
       if (!stem) return;
       // After the lead-in, so every stem lines up with the dub and the MP4.
+      const n = (stems?.findIndex((s) => s.speaker === speaker) ?? 0) + 1;
       withLeadIn(stem.blob)
-        .then((blob) => {
+        .then(async (blob) => {
+          // Each speaker's track is a voice of the archive, in the dub's order.
+          if (audioFileExtension(blob) === 'wav' && (await saveToArchive(`voice${n}`, blob))) return;
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
@@ -5244,14 +5283,19 @@ export default function App() {
     const part = activeJob.dubPart;
     const srtContent = generateSrtContent(part ? shiftToPart(activeJob.segments, partSpan(activeJob.segments, part)) : activeJob.segments, srtOpts);
     const blob = new Blob([srtContent], { type: 'text/srt' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${projectFileStem(activeJob)}.srt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    saveToArchive('subtitles', blob)
+      .then((archived) => {
+        if (archived) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${projectFileStem(activeJob)}.srt`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      })
+      .catch((err) => reportError(err, { title: 'Saving the subtitles failed', safe: 'The project is unchanged.' }));
   }, [activeJob]);
 
   // Download Targeted Language Script
@@ -5308,6 +5352,8 @@ export default function App() {
       // The review video goes with a full project, not a light one.
       const reviewVideo = light ? null : await getReviewVideo(id).catch(() => null);
       const blob = await exportProject(job, signoffsForJob(id), { light, historyBanks, reviewVideo });
+      // The open project, whole: into its archive's Audio Project folder while the archive is on.
+      if (!light && id === activeJobIdRef.current && (await saveToArchive('project', blob))) return;
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -5321,6 +5367,55 @@ export default function App() {
       reportError(err, { title: 'Exporting the project failed', safe: 'The project is unchanged.' });
     }
   }, []);
+
+  /* Archive (Mock A + C): the open project's archive for the exports, the window and its checklist. */
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  /** The ClickUp task being opened (Mock B), from Upload's From ClickUp list. */
+  const [clickupTask, setClickupTask] = useState<ClickupTask | null>(null);
+  useEffect(() => {
+    const changed = (e: Event) => {
+      const { jobId, clickup } = (e as CustomEvent<{ jobId: string; clickup: ProjectClickup }>).detail;
+      if (jobId) updateJob(jobId, { clickup });
+    };
+    window.addEventListener(CLICKUP_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(CLICKUP_CHANGED_EVENT, changed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const open = () => setArchiveOpen(true);
+    window.addEventListener(OPEN_ARCHIVE_EVENT, open);
+    return () => window.removeEventListener(OPEN_ARCHIVE_EVENT, open);
+  }, []);
+  useEffect(() => {
+    const id = activeJob?.id ?? null;
+    setArchiveProject(id, activeJob?.archive, voiceCount(activeJob), (next) => {
+      if (id) updateJob(id, { archive: next });
+    });
+  }, [activeJob, updateJob]);
+  const archiveActions = useMemo((): ArchiveActions => {
+    const job = activeJob;
+    const stems = (playsSynced ? job?.syncedStems : job?.dubStems) ?? [];
+    const hasDub = Boolean(masterDubFile());
+    return {
+      voice: (n: number) =>
+        stems.length > 1 ? (stems[n - 1] ? () => handleDownloadStem(stems[n - 1].speaker) : null) : n === 1 && hasDub ? () => handleDownloadMasterWav() : null,
+      voiceName: (n: number) => (stems.length > 1 ? stems[n - 1]?.speaker ?? null : null),
+      subtitles: job?.segments?.length ? () => handleDownloadMasterSrt() : null,
+      script: job?.segments?.length
+        ? () =>
+            saveScriptWord({
+              segments: job.segments,
+              sourceLanguage: job.detectedLanguage || job.sourceLanguage || '',
+              targetLanguage: job.language || selectedLanguage,
+              getSourceText: (seg) => seg.textSource || seg.originalText || '',
+              getTargetText: (seg) => seg.textTarget || seg.targetText || '',
+              title: job.file?.name,
+              fileStem: projectFileStem(job),
+            }).catch((err) => reportError(err, { title: 'Saving the script failed', safe: 'The project is unchanged.' }))
+        : null,
+      project: job ? () => handleExportProject(job.id) : null,
+    };
+  }, [activeJob, playsSynced, masterDubFile, handleDownloadStem, handleDownloadMasterWav, handleDownloadMasterSrt, handleExportProject, selectedLanguage]);
 
   /** Reads the media picked for a Dhvani JSON: its length, and the buffer the project plays. */
   const measureProjectMedia = useCallback(async (file: File) => {
@@ -5988,6 +6083,24 @@ export default function App() {
       {synthAudioUrl && <audio key={synthAudioUrl} ref={synthAudioRef} src={synthAudioUrl} preload="auto" />}
 
       <ErrorPopup />
+      <ArchiveNotice />
+      {clickupTask && (
+        <ClickupImportWindow
+          task={clickupTask}
+          onClose={() => setClickupTask(null)}
+          onStart={(file, task, script) => {
+            setClickupTask(null);
+            void handleOpenFromClickup(file, task, script);
+          }}
+        />
+      )}
+      {archiveOpen && (
+        <ArchiveWindow
+          job={activeJob}
+          onClose={() => setArchiveOpen(false)}
+          actions={archiveActions}
+        />
+      )}
 
       <OpenProjectJsonPanel
         pending={pendingProjectJson}
@@ -6251,6 +6364,7 @@ export default function App() {
           onOpenProject={handleSelectJob}
           projects={queue}
           onOpenProjects={() => setIsQueueModalOpen(true)}
+          onOpenClickupTask={setClickupTask}
           sourceLanguage={activeJob?.sourceLanguage ?? sourceLanguage}
           onSourceLanguageChange={handleSourceLanguageChange}
           languages={DEFAULT_LANGUAGES}

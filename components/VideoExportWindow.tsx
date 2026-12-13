@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Film, FolderOpen, Loader2, TriangleAlert } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 import { Select } from './Select';
+import { ArchiveSaveTo } from './ArchiveSaveTo';
+import { joinPath as archiveJoin, loggedToArchive, prepareArchive, readArchiveStatus, useArchive } from '../services/archive';
 import { EXPORT_HEIGHTS, defaultVideoFolder, exportSize, exportVideoMp4, pickVideoSavePath, revealExportedVideo, splitVideoPath, type ExportQuality, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
 import type { CaptionCue, CaptionStyle } from '../services/captionStyle';
 import { type SaidWord, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
@@ -96,6 +98,10 @@ export const VideoExportWindow: React.FC<{
   const [quality, setQuality] = useState<ExportQuality>('standard');
   const [burn, setBurn] = useState(captions.length > 0);
   const [name, setName] = useState(defaultName);
+  // While the project's archive is on, the MP4's name and folder are the archive's.
+  const { plan: archivePlan } = useArchive();
+  const archiveOutput = archivePlan.active && archivePlan.target ? archivePlan.files.find((f) => f.role === 'output') : undefined;
+  const archived = archiveOutput && archivePlan.target ? { ...archiveOutput, target: archivePlan.target, folderPath: archiveJoin(archivePlan.target, archiveOutput.folder) } : null;
   const [folder, setFolder] = useState(readFolder);
   /** The file picked in the Save dialog; exporting to it writes over one already there. */
   const [picked, setPicked] = useState<string | null>(null);
@@ -161,6 +167,19 @@ export const VideoExportWindow: React.FC<{
         tracks = await loadTracks();
         setMixing(false);
       }
+      // Archive on: the MP4 is the archive's Output, in its Video Output folder; one already there is replaced only when asked.
+      let replaceArchived = false;
+      if (archived) {
+        const there = await readArchiveStatus(archived.target, [archived]).catch(() => null);
+        if (there?.files[0]?.exists) {
+          if (!window.confirm(`${archived.name} is already in Video Output. Replace it?`)) {
+            setProgress(null);
+            return;
+          }
+          replaceArchived = true;
+        }
+        await prepareArchive();
+      }
       const video = await loadVideo();
       const result = await exportVideoMp4({
         video,
@@ -177,9 +196,9 @@ export const VideoExportWindow: React.FC<{
         leadIn,
         size,
         quality,
-        name: name.trim() || defaultName,
-        folder: folder.trim() || null,
-        replace: Boolean(picked) && picked === joinPath(folder.trim(), name.trim() || defaultName),
+        name: archived ? archived.name.replace(/\.mp4$/i, '') : name.trim() || defaultName,
+        folder: archived ? archived.folderPath : folder.trim() || null,
+        replace: archived ? replaceArchived : Boolean(picked) && picked === joinPath(folder.trim(), name.trim() || defaultName),
         tracks,
         texts,
         looks,
@@ -193,7 +212,8 @@ export const VideoExportWindow: React.FC<{
         onProgress: setProgress,
       });
       setDone(result);
-      if (folder.trim()) keepFolder(folder.trim());
+      if (archived) await loggedToArchive('output', result.path, result.bytes);
+      else if (folder.trim()) keepFolder(folder.trim());
     } catch (err) {
       if (abort.signal.aborted) {
         setProgress(null);
@@ -295,6 +315,7 @@ export const VideoExportWindow: React.FC<{
           </div>
         ) : (
           <>
+            <ArchiveSaveTo role="output" />
             <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-3">
               <span className={label}>Size</span>
               <Select
@@ -333,6 +354,8 @@ export const VideoExportWindow: React.FC<{
                 {duck && ((withTracks && trackCount > 0) || mix.original) ? `, dipping ${mix.duckDb} dB under speech` : ''}
                 <span className="text-slate-500"> · set in Mix</span>
               </span>
+              {!archived && (
+              <>
               <label htmlFor="video-export-name" className={label}>
                 File name
               </label>
@@ -365,10 +388,14 @@ export const VideoExportWindow: React.FC<{
                   Browse…
                 </button>
               </span>
+              </>
+              )}
             </div>
+            {!archived && (
             <p className="text-[11.5px] text-slate-500">
               {picked && picked === joinPath(folder.trim(), name.trim() || defaultName) ? 'Saved as you picked it; a file already there is replaced.' : 'A name already in that folder gets a number.'}
             </p>
+            )}
           </>
         )}
 

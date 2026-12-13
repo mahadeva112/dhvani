@@ -1,0 +1,251 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ExternalLink, FileText, Link2, ListChecks, Loader2, RefreshCw } from 'lucide-react';
+import {
+  clickupSetup,
+  connectClickup,
+  hasScript,
+  isDoneStatus,
+  listClickupTasks,
+  openOutside,
+  type ClickupStatus,
+  type ClickupTask,
+} from '../services/clickup';
+
+/*
+ * From ClickUp (Mock A, 2026-12-13): under the drop area, the team's Monthly
+ * Calendar tasks that still need a dub. Status chips filter; Open starts the
+ * ClickUp window (Mock B) for that task. Not connected: a token box.
+ */
+
+const pill = 'shrink-0 inline-flex items-center h-5 px-2 rounded-full text-[10.5px] font-semibold whitespace-nowrap';
+
+/** The video's kind, as the task says it: LAU (long), Reel, Short… */
+const KindPill: React.FC<{ kind: string; platform: string }> = ({ kind, platform }) => {
+  const reel = /reel/i.test(kind) || platform === 'IG';
+  return <span className={`${pill} ${reel ? 'bg-pink-500/15 text-pink-300' : 'bg-violet-500/15 text-violet-300'}`}>{kind || (reel ? 'Reel' : 'Video')}</span>;
+};
+
+export const StatusPill: React.FC<{ status: string; color?: string }> = ({ status, color }) => (
+  <span className={`${pill} border capitalize`} style={{ borderColor: `${color || '#64748b'}66`, color: color && color !== '#87909e' ? color : '#cbd5e1', background: `${color || '#64748b'}1f` }}>
+    {status}
+  </span>
+);
+
+const dueLabel = (iso: string) => {
+  if (!iso) return '';
+  const d = new Date(`${iso}T00:00:00`);
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+};
+
+export const ClickupTasks: React.FC<{ onOpenTask: (task: ClickupTask) => void }> = ({ onOpenTask }) => {
+  const [connected, setConnected] = useState<boolean | null>(null);
+  const [tasks, setTasks] = useState<ClickupTask[] | null>(null);
+  const [statuses, setStatuses] = useState<ClickupStatus[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<string | null>(null);
+  const [open, setOpen] = useState(() => localStorage.getItem('dhvani.clickupOpen') !== '0');
+  const [token, setToken] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await listClickupTasks();
+      setTasks(data.tasks);
+      setStatuses(data.statuses);
+    } catch (e: any) {
+      setError(e?.message || 'ClickUp could not be read.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    clickupSetup()
+      .then((s) => {
+        setConnected(s.connected);
+        if (s.connected) void load();
+      })
+      .catch(() => setConnected(false));
+  }, [load]);
+
+  useEffect(() => localStorage.setItem('dhvani.clickupOpen', open ? '1' : '0'), [open]);
+
+  /** Tasks still to dub, in the list's status order. */
+  const todo = useMemo(() => (tasks ?? []).filter((t) => !isDoneStatus(t.status)), [tasks]);
+  const counts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const t of todo) m.set(t.status, (m.get(t.status) ?? 0) + 1);
+    return m;
+  }, [todo]);
+  const chips = useMemo(() => {
+    const ordered = statuses.map((s) => s.status).filter((s) => counts.has(s));
+    for (const s of counts.keys()) if (!ordered.includes(s)) ordered.push(s);
+    // Furthest along first: those are ready to dub.
+    return ordered.reverse();
+  }, [statuses, counts]);
+  const picked = filter && counts.has(filter) ? filter : chips[0] ?? null;
+  const shown = useMemo(
+    () => todo.filter((t) => !picked || t.status === picked).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999')),
+    [todo, picked]
+  );
+
+  const connect = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await connectClickup(token.trim());
+      setConnected(r.connected);
+      setToken('');
+      if (r.connected) void load();
+    } catch (e: any) {
+      setError(e?.message || 'ClickUp did not accept the token.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (connected === null) return null;
+
+  return (
+    <section aria-label="From ClickUp" className="rounded-2xl border border-edge bg-slate-900 min-w-0 overflow-hidden">
+      <div className="flex items-center gap-3 px-3.5 py-3">
+        <span className="w-10 h-10 shrink-0 rounded-xl bg-violet-500/10 border border-violet-500/25 text-violet-300 flex items-center justify-center">
+          <ListChecks className="w-[18px] h-[18px]" />
+        </span>
+        <button type="button" onClick={() => setOpen((o) => !o)} className="min-w-0 flex-1 text-left cursor-default" aria-expanded={open}>
+          <span className="text-[14px] font-semibold text-slate-100">From ClickUp</span>
+          <span className="text-[12.5px] text-slate-400">
+            {' '}
+            · {!connected ? 'not connected' : tasks === null ? 'reading…' : `${todo.length} to dub`}
+          </span>
+        </button>
+        {connected && (
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading}
+            title="Read ClickUp again"
+            aria-label="Read ClickUp again"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 disabled:opacity-50 cursor-default"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-label={open ? 'Hide' : 'Show'}
+          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 cursor-default"
+        >
+          <ChevronDown className={`w-4 h-4 transition-transform ${open ? '' : '-rotate-90'}`} />
+        </button>
+      </div>
+
+      {open && !connected && (
+        <div className="px-3.5 pb-3.5 border-t border-edge pt-3">
+          <p className="text-[12.5px] text-slate-300">Paste your ClickUp token to list the Monthly Calendar's tasks here.</p>
+          <p className="text-[11.5px] text-slate-500 mt-0.5">ClickUp → your avatar → Settings → Apps → API Token. It stays on this computer.</p>
+          <div className="flex gap-2 mt-2.5">
+            <input
+              type="password"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && token.trim() && void connect()}
+              placeholder="pk_…"
+              spellCheck={false}
+              autoComplete="off"
+              className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-slate-950/60 border border-edge text-[13px] font-mono text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-violet-500/60"
+            />
+            <button
+              type="button"
+              onClick={() => void connect()}
+              disabled={!token.trim() || saving}
+              className="h-9 px-4 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-[12.5px] font-semibold flex items-center gap-1.5 cursor-default"
+            >
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Connect
+            </button>
+          </div>
+          {error && <p className="mt-2 text-[12px] text-rose-300">{error}</p>}
+        </div>
+      )}
+
+      {open && connected && (
+        <div className="border-t border-edge">
+          {chips.length > 0 && (
+            <div className="flex items-center gap-1.5 px-3.5 py-2.5 overflow-x-auto">
+              {chips.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setFilter(s)}
+                  className={`shrink-0 h-7 px-2.5 rounded-full text-[11.5px] capitalize border cursor-default transition-colors ${
+                    picked === s ? 'border-violet-500/60 bg-violet-500/15 text-violet-100' : 'border-edge text-slate-400 hover:text-slate-200 hover:bg-white/5'
+                  }`}
+                >
+                  {s} <span className="tabular-nums opacity-70">{counts.get(s)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {error && <p className="px-3.5 pb-2.5 text-[12px] text-rose-300">{error}</p>}
+          {tasks === null && !error && (
+            <p className="px-3.5 pb-3 text-[12.5px] text-slate-500 flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading ClickUp…
+            </p>
+          )}
+          {tasks !== null && shown.length === 0 && !error && <p className="px-3.5 pb-3 text-[12.5px] text-slate-500">Nothing left to dub here.</p>}
+          {shown.length > 0 && (
+            <ul className="max-h-[17rem] overflow-y-auto divide-y divide-edge/70 border-t border-edge/70">
+              {shown.map((t) => (
+                <li key={t.id} className="group flex items-center gap-3 px-3.5 py-2 hover:bg-white/[0.03]">
+                  <KindPill kind={t.kind} platform={t.video.platform} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] text-slate-100 truncate" title={t.name}>
+                      {t.englishTitle || t.name}
+                    </span>
+                    <span className="block text-[11.5px] text-slate-500 truncate">
+                      {t.localTitle || t.thumbnailText || (t.link ? t.link.replace(/^https?:\/\/(www\.)?/, '') : 'No video link')}
+                      {t.due && ` · due ${dueLabel(t.due)}`}
+                    </span>
+                  </span>
+                  {hasScript(t) ? (
+                    <span className={`${pill} bg-emerald-500/12 text-emerald-300`} title="The task has a script folder">
+                      <FileText className="w-3 h-3 mr-1" /> Script
+                    </span>
+                  ) : (
+                    <span className={`${pill} border border-edge text-slate-500`}>No script</span>
+                  )}
+                  {!t.video.id && (
+                    <span className={`${pill} bg-amber-500/12 text-amber-300`} title="The task has no video link">
+                      <Link2 className="w-3 h-3 mr-1" /> No link
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openOutside(t.url)}
+                    title="Open the task in ClickUp"
+                    aria-label="Open the task in ClickUp"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-white hover:bg-white/5 opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-default"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenTask(t)}
+                    className="h-7 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[12px] font-semibold cursor-default"
+                  >
+                    Open
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
+  );
+};

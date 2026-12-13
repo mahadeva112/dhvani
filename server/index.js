@@ -18,6 +18,8 @@ import { translationRouter } from './routes/translation.js';
 import { elevenLabsRouter } from './routes/elevenlabs.js';
 import { geminiRouter } from './routes/gemini.js';
 import { screenTextRouter } from './routes/screenText.js';
+import { archiveRouter } from './routes/archive.js';
+import { clickupRouter } from './routes/clickup.js';
 import { cartesiaRouter } from './routes/cartesia.js';
 import { transliterateRouter } from './routes/transliterate.js';
 import { syncRouter } from './routes/sync.js';
@@ -219,6 +221,8 @@ app.use('/api', smallerVideoRouter);
 app.use('/api', davinciRouter);
 app.use('/api', videoExportRouter);
 app.use('/api', screenTextRouter);
+app.use('/api', archiveRouter);
+app.use('/api', clickupRouter);
 // Originals left by an app that quit with a project open: deleted in a minute unless a page still open holds them again.
 void sweepOriginals().catch(() => {});
 void sweepSmaller().catch(() => {});

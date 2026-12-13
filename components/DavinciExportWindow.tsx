@@ -1,4 +1,5 @@
 import type { ScreenStill } from '../services/screenTextStills';
+import { archiveFolderFor, prepareArchive } from '../services/archive';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AudioWaveform, Captions, Check, Film, Flag, FolderOpen, FolderOutput, Loader2, RefreshCw, X } from 'lucide-react';
 import { CenteredPanel } from './CenteredPanel';
@@ -158,9 +159,13 @@ export const DavinciExportWindow: React.FC<{
     checkResolve();
     readFolders();
     let live = true;
-    defaultDavinciFolder(fileStem)
-      .then((f) => live && setFolder((now) => now || f))
-      .catch(() => {});
+    // Archive on: into the archive's Video Project folder.
+    const archived = archiveFolderFor('Video Project');
+    if (archived) setFolder(`${archived}${archived.includes('/') && !archived.includes('\\') ? '/' : '\\'}DaVinci`);
+    else
+      defaultDavinciFolder(fileStem)
+        .then((f) => live && setFolder((now) => now || f))
+        .catch(() => {});
     return () => {
       live = false;
     };
@@ -244,6 +249,9 @@ export const DavinciExportWindow: React.FC<{
     try {
       const videoBlob = videoOn ? (sourceIsVideo ? source : await (loadReviewVideo?.() ?? Promise.resolve(null))) : null;
       if (videoOn && !videoBlob) throw new Error('The review video could not be read. Add it again on the Dub page, or export without the video.');
+      // Into the archive: its folder and template are made first, as every archive save does.
+      const archived = archiveFolderFor('Video Project');
+      if (archived && folder.trim().startsWith(archived)) await prepareArchive();
       // Off: this export gets a folder of its own, and the files of the one before stay as they were.
       const target = prefs.sameFiles ? folder.trim() : await freshDavinciFolder(folder.trim());
       if (target !== folder.trim()) setFolder(target);

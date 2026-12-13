@@ -362,6 +362,13 @@ export const keySource = () => ({
   cartesiaAdmin: savedStr('cartesiaAdminKey') ? 'saved' : str('CARTESIA_ADMIN_KEY') ? 'env' : 'none',
 });
 
+/** The team's ClickUp: a personal token and the view whose tasks are dub work. The token never leaves the server. */
+export const DEFAULT_CLICKUP_VIEW = '13ph72-747836';
+export const clickupConfig = () => ({
+  token: savedStr('clickupToken') || str('CLICKUP_API_TOKEN'),
+  viewId: savedStr('clickupViewId') || str('CLICKUP_VIEW_ID', DEFAULT_CLICKUP_VIEW),
+});
+
 /**
  * The endpoints and model names in force, with where each one came from.
  *
@@ -426,7 +433,7 @@ export const translationSetup = () => ({
  * wiped the token. Every other field is shown pre-filled with its live value,
  * so emptying one is a deliberate reset and does clear it.
  */
-const SECRET_FIELDS = new Set(['elevenLabsApiKey', 'geminiApiKey', 'llmGatewayKey', 'cartesiaApiKey', 'cartesiaAdminKey']);
+const SECRET_FIELDS = new Set(['elevenLabsApiKey', 'geminiApiKey', 'llmGatewayKey', 'cartesiaApiKey', 'cartesiaAdminKey', 'clickupToken']);
 
 const TEXT_FIELDS = [
   'elevenLabsApiKey',
@@ -447,6 +454,8 @@ const TEXT_FIELDS = [
   'cartesiaTtsModel',
   'translationEffort',
   'translationParallel',
+  'clickupToken',
+  'clickupViewId',
 ];
 
 const LIST_FIELDS = ['geminiTranslationModels', 'llmGatewayModels'];

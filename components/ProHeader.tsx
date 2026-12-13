@@ -24,6 +24,8 @@ import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize, useAppSpacing }
 import { ALargeSmall, Columns2, Clapperboard } from 'lucide-react';
 import { APP_HEADER_ID, TURBO_HEADER_END_ID, TURBO_HEADER_MID_ID, TurboModeSwitch, setTurbo, turboSummary, useTurbo } from './turbo/TurboMode';
 import { CenteredPanel } from './CenteredPanel';
+import { ArchiveChip } from './ArchiveChip';
+import { ClickupChip } from './ClickupChip';
 import { STEP_HEADER_SLOT_ID } from './stepHeaderSlot';
 import { ToolsHub, type ToolsHubItem } from './ToolsHub';
 import { OPEN_TOOLS_EVENT } from './toolsReturn';
@@ -574,6 +576,8 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           ) : (
             <span className="hidden sm:block text-[12.5px] text-slate-500 truncate">No media yet. Drop a file to start.</span>
           )}
+          {activeJob?.file && <ArchiveChip />}
+          {activeJob?.clickup && <ClickupChip job={activeJob} />}
         </div>
 
         {/* Centre: the three steps */}
