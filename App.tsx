@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, startTransition } from 'react';
 import { RefreshCw, AlertTriangle, Languages, X } from 'lucide-react';
 import { ProHeader, DEFAULT_LANGUAGES, DEFAULT_TARGET_LANGUAGE, HeaderQuota } from './components/ProHeader';
+import { AgentJobsChip } from './components/AgentJobsChip';
+import { fetchAgentProject, markAgentImported, saveAgentProjectFile } from './services/agentJobs';
 import { ExpressDubWizard, stepForJob } from './components/ExpressDubWizard';
 import { useTrackMixer } from './components/useTrackMixer';
 import { syncFraction } from './components/SyncPanel';
@@ -5522,6 +5524,36 @@ export default function App() {
     [pendingProjectJson, selectedLanguage, pauseAll, seekAll]
   );
 
+  /**
+   * A dub an AI app finished through DHVANI's MCP server becomes a project
+   * here, beside the others (the one open stays open). Its .dhvani file is
+   * written into the dub's folder too, for the AI app to hand over.
+   */
+  const handleAgentDubDone = useCallback(async (jobId: string): Promise<string | null> => {
+    const id =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).substring(2, 9);
+    const imported = await fetchAgentProject(jobId, id);
+    if (!imported) return null;
+    const job = reviveSavedJob(imported);
+    await saveJobToStorage(job);
+    setQueue((prev) => [job, ...prev.filter((j) => j.id !== id)].sort(byNewest));
+    await markAgentImported(jobId, id).catch(console.warn);
+    void exportProject(job, [], {})
+      .then((blob) => saveAgentProjectFile(jobId, blob))
+      .catch((err) => console.warn('The AI dub\'s project file could not be written beside its files:', err));
+    return id;
+  }, []);
+
+  const handleOpenAgentProject = useCallback(
+    (id: string) => {
+      if (!queueRef.current.some((j) => j.id === id)) return;
+      pauseAll();
+      seekAll(0);
+      setActiveJobId(id);
+    },
+    [pauseAll, seekAll]
+  );
+
   /** Opens a .dhvani file as a new project, beside the ones here, and switches to it. */
   const handleImportProject = useCallback(
     async (file: File) => {
@@ -6180,6 +6212,7 @@ export default function App() {
 
       {/* Streamlined Clean Header */}
       <ProHeader
+        agentChip={<AgentJobsChip onImport={handleAgentDubDone} onOpen={handleOpenAgentProject} />}
         activeJob={activeJob}
         activeStep={activeStep}
         onStepChange={handleStepChange}

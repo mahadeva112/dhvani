@@ -143,7 +143,35 @@ const tool = (handler) => async (args) => {
 
 /* ---------------------------------------------------------------- tools -- */
 
-const server = new McpServer({ name: 'dhvani', version: '0.1.0' });
+const INSTRUCTIONS = [
+  'DHVANI dubs video and audio into Indian and other languages, using the DHVANI app open on this computer and the keys saved in it.',
+  'To dub a whole file, follow these steps in order:',
+  '1. dhvani_dub_plan with the absolute file path and the dub language. It transcribes the file and finds the speakers. Call it again with the planId until state is "ready".',
+  "2. Show the user the plan: length, speakers (with how long each speaks and a sample line), the estimated ElevenLabs credits against what is left, and the time it will take.",
+  '3. Ask the user which voice each speaker should have (dhvani_voices lists them). Never guess a speaker\'s gender or pick voices yourself.',
+  '4. Only after the user agrees, dhvani_dub_start with the planId and a voice for every speaker. It returns a jobId at once.',
+  '5. dhvani_dub_status with the jobId every 20-60 seconds until state is done, failed or cancelled. dhvani_dub_cancel stops it.',
+  '6. dhvani_dub_result gives the files: the dub audio, its subtitles (.srt), the video with the dub (.mp4) and the project (.dhvani). The dub also opens in the DHVANI app as a project, for review and fixes.',
+  'The dub uses the app\'s default settings and never changes the translated words during sync. Files go in a new DHVANI folder beside the source; nothing is ever replaced.',
+].join('\n');
+
+const server = new McpServer({ name: 'dhvani', version: '0.2.0' }, { instructions: INSTRUCTIONS });
+
+/** The AI app calling, by the name its MCP client gives, for DHVANI's header chip. */
+const clientLabel = () => {
+  const raw = server.server.getClientVersion?.()?.name || '';
+  const known = [
+    [/claude/i, 'Claude'],
+    [/antigravity|gemini/i, 'Antigravity'],
+    [/codex|openai|chatgpt/i, 'Codex'],
+    [/cursor/i, 'Cursor'],
+  ].find(([re]) => re.test(raw));
+  return known ? known[1] : raw.slice(0, 40) || 'AI app';
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** How long a plan call waits for the transcription before handing back a planId to ask again. */
+const PLAN_WAIT_MS = 40_000;
 
 const FREE = { readOnlyHint: true, openWorldHint: false };
 // Calls a paid provider (ElevenLabs, Gemini or the gateway): each run spends credits.
@@ -197,32 +225,63 @@ server.registerTool(
   })
 );
 
+/*
+ * The voice list: an account can have thousands of voices and ElevenLabs takes
+ * close to a minute to list them, longer than an AI app waits for one tool
+ * call. So it is read once in the background when this server starts, kept for
+ * a while, and each call returns a short list matched to its search.
+ */
+const VOICES_TTL_MS = 15 * 60 * 1000;
+const VOICES_WAIT_MS = 45_000;
+const voiceLists = new Map();
+const loadVoices = (provider) => {
+  const kept = voiceLists.get(provider);
+  if (kept && (kept.pending || Date.now() - kept.at < VOICES_TTL_MS)) return kept.promise;
+  const entry = { at: Date.now(), pending: true, promise: null };
+  entry.promise = api(provider === 'cartesia' ? '/cartesia/voices' : '/elevenlabs/voices')
+    .then(({ voices = [] }) => {
+      entry.pending = false;
+      entry.at = Date.now();
+      return voices.map((voice) => ({
+        id: voice.voice_id || voice.id,
+        name: String(voice.name || '').trim(),
+        category: voice.category,
+        language: voice.language || voice.labels?.language,
+        labels: voice.labels,
+      }));
+    })
+    .catch((err) => {
+      voiceLists.delete(provider);
+      throw err;
+    });
+  voiceLists.set(provider, entry);
+  return entry.promise;
+};
+
 server.registerTool(
   'dhvani_voices',
   {
     title: 'List voices',
     description:
-      'The voices the dub can use: ElevenLabs voices on the account, and Cartesia voices when Cartesia is set up. ' +
-      'Returns id, name and labels; pass an id to dhvani_speak.',
+      'Voices the dub can use: ElevenLabs voices on the account (or Cartesia). Returns id, name and labels of up to `limit` voices ' +
+      'whose name or labels contain `search` (e.g. "hindi", "female", a name). Pass an id to dhvani_speak or dhvani_dub_start. ' +
+      'A large account takes up to a minute to list the first time; if it says so, call again.',
     inputSchema: {
       provider: z.enum(['elevenlabs', 'cartesia']).default('elevenlabs'),
       search: z.string().optional().describe('Only voices whose name or labels contain this text.'),
+      limit: z.number().int().min(1).max(200).default(40),
     },
     annotations: { ...FREE, openWorldHint: true },
   },
-  tool(async ({ provider, search }) => {
-    const { voices = [] } = await api(provider === 'cartesia' ? '/cartesia/voices' : '/elevenlabs/voices');
-    const needle = search?.toLowerCase();
-    const list = voices
-      .map((voice) => ({
-        id: voice.voice_id || voice.id,
-        name: voice.name,
-        category: voice.category,
-        language: voice.language,
-        labels: voice.labels,
-      }))
-      .filter((voice) => !needle || JSON.stringify(voice).toLowerCase().includes(needle));
-    return text({ count: list.length, voices: list });
+  tool(async ({ provider, search, limit }) => {
+    const list = await Promise.race([loadVoices(provider), sleep(VOICES_WAIT_MS).then(() => null)]);
+    if (!list) return text({ loading: true, next: 'The voice list is still being read from the provider. Call dhvani_voices again in a moment.' });
+    const words = (search || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const found = list.filter((voice) => {
+      const hay = JSON.stringify(voice).toLowerCase();
+      return words.every((word) => hay.includes(word));
+    });
+    return text({ total: list.length, matched: found.length, voices: found.slice(0, limit) });
   })
 );
 
@@ -383,6 +442,98 @@ server.registerTool(
 );
 
 server.registerTool(
+  'dhvani_dub_plan',
+  {
+    title: 'Plan a dub',
+    description:
+      'Step 1 of a whole dub. Transcribes a video or audio file with speakers and says what dubbing it would take: ' +
+      'length, speakers (seconds, lines, a sample line each), estimated ElevenLabs credits against what is left, minutes. ' +
+      'Spends only the transcription. Returns state "transcribing" with a planId for a long file: call again with that planId ' +
+      'until state is "ready". Show the plan to the user and ask for a voice per speaker before dhvani_dub_start.',
+    inputSchema: {
+      filePath: z.string().optional().describe('Absolute path of the video or audio to dub (first call).'),
+      targetLanguage: z.string().optional().describe('Dub language, by name as dhvani_status lists it, e.g. Hindi (first call).'),
+      sourceLanguage: z.string().optional().describe('Language spoken in the file; leave out to detect it.'),
+      planId: z.string().optional().describe('From an earlier call, to see whether the plan is ready.'),
+    },
+    annotations: PAID,
+  },
+  tool(async ({ filePath, targetLanguage, sourceLanguage, planId }) => {
+    let plan = planId
+      ? await api(`/agent/plans/${encodeURIComponent(planId)}`)
+      : await api('/agent/dub/plan', { method: 'POST', json: { filePath, targetLanguage, sourceLanguage: sourceLanguage || '' } });
+    const until = Date.now() + PLAN_WAIT_MS;
+    while (plan.state === 'transcribing' && Date.now() < until) {
+      await sleep(2000);
+      plan = await api(`/agent/plans/${encodeURIComponent(plan.planId)}`);
+    }
+    if (plan.state === 'failed') throw new Error(`The plan failed: ${plan.error}`);
+    if (plan.state === 'transcribing') return text({ ...plan, next: 'Still transcribing. Call dhvani_dub_plan again with this planId.' });
+    return text({ ...plan, next: 'Show this to the user and ask which voice each speaker should have, then call dhvani_dub_start.' });
+  })
+);
+
+server.registerTool(
+  'dhvani_dub_start',
+  {
+    title: 'Start the dub',
+    description:
+      'Step 2: starts the whole dub of a ready plan: Full translation, then Dub & sync with a voice for each speaker, then the files. ' +
+      'Returns a jobId at once; follow it with dhvani_dub_status. Spends ElevenLabs credits (about the plan\'s estimate) and ' +
+      'translation. Only after the user has seen the plan and picked every voice.',
+    inputSchema: {
+      planId: z.string(),
+      voices: z.record(z.string(), z.string()).describe('A voice id for every speaker in the plan, by speaker name: {"Speaker 1": "<voice id>"}.'),
+      modelId: z.string().optional().describe('ElevenLabs model; leave out for the app\'s.'),
+    },
+    annotations: PAID,
+  },
+  tool(async ({ planId, voices, modelId }) =>
+    text(await api('/agent/dub/start', { method: 'POST', json: { planId, voices, modelId, client: clientLabel() } }))
+  )
+);
+
+server.registerTool(
+  'dhvani_dub_status',
+  {
+    title: 'Dub progress',
+    description: 'Where a dub is: state (running, done, failed, cancelled), percent, the step and a message. Without jobId, every dub this session of DHVANI knows. Free.',
+    inputSchema: { jobId: z.string().optional() },
+    annotations: FREE,
+  },
+  tool(async ({ jobId }) => text(await api(jobId ? `/agent/jobs/${encodeURIComponent(jobId)}` : '/agent/jobs')))
+);
+
+server.registerTool(
+  'dhvani_dub_cancel',
+  {
+    title: 'Stop a dub',
+    description: 'Stops a running dub. What was voiced so far is not kept as a dub. Free.',
+    inputSchema: { jobId: z.string() },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  },
+  tool(async ({ jobId }) => text(await api(`/agent/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', json: {} })))
+);
+
+server.registerTool(
+  'dhvani_dub_result',
+  {
+    title: 'Dub files',
+    description:
+      'The files of a finished dub: audio, subtitles (.srt), video with the dub (.mp4, for a video) and the project (.dhvani, ' +
+      'written once the DHVANI app has opened the dub), plus how many lines are in sync. Free.',
+    inputSchema: { jobId: z.string() },
+    annotations: FREE,
+  },
+  tool(async ({ jobId }) => {
+    const job = await api(`/agent/jobs/${encodeURIComponent(jobId)}`);
+    if (job.state === 'running') return text({ state: 'running', percent: job.percent, message: job.message, next: 'Not finished; ask dhvani_dub_status later.' });
+    if (job.state !== 'done') throw new Error(job.error || `The dub ${job.state}.`);
+    return text({ outputFolder: job.outputFolder, files: job.files, summary: job.summary, openInDhvani: job.imported ? 'Opened in DHVANI as a project.' : 'Opens in DHVANI as a project when the app is open.' });
+  })
+);
+
+server.registerTool(
   'dhvani_backend_log',
   {
     title: 'Backend log',
@@ -455,4 +606,6 @@ const toSrt = (cues) =>
 /* ---------------------------------------------------------------- start -- */
 
 await server.connect(new StdioServerTransport());
+// Read the voice list now, while the AI app is still planning.
+void loadVoices('elevenlabs').catch(() => {});
 console.error(`DHVANI MCP server ready; looking for the backend at ${CANDIDATE_URLS.join(' or ')}.`);

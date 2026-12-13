@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.145',
+    changes: [
+      'Ask Claude, Codex, Antigravity or Cursor to dub a file and it makes the whole dub: it shows the cost, asks which voice each speaker gets, then puts the dub, subtitles and video in a folder beside the file.',
+      'While an AI app dubs, a chip in the header shows how far it has got, with Stop. When it is done, the dub opens here as a project, ready to review and fix.',
+    ],
+  },
+  {
     version: '1.5.144',
     changes: [
       'The timeline playhead moves with the lanes again while you scroll with the wheel, as in DaVinci and REAPER, instead of lagging and then jumping.',

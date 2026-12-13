@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI অ্যাপ থেকে পুরো ডাব: মক</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", sans-serif; padding:28px 16px; }
+  main { max-width:1400px; margin:0 auto; display:grid; gap:26px; }
+  h1 { font-size:22px; font-weight:600; } h2 { font-size:16px; font-weight:600; }
+  .lead { font-size:13.5px; color:#94a3b8; line-height:1.7; max-width:72rem; }
+  .lead b, .note b { color:#e2e8f0; font-weight:600; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:16px; display:grid; gap:14px; }
+  .card.pick { border-color:rgba(110,231,183,.45); }
+  .note { font-size:12.5px; color:#94a3b8; line-height:1.7; }
+  .note ul { margin:4px 0 0; padding-left:18px; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-right:6px; vertical-align:2px; }
+  .tag.rec { background:#13322a; color:#6ee7b7; } .tag.alt { background:#1e293b; color:#94a3b8; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .dim { color:#64748b; }
+  .two { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:18px; align-items:start; }
+  @media (max-width:1100px) { .two { grid-template-columns:1fr; } }
+  .btn { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border:1px solid #2c303a; border-radius:8px; font-size:11.5px; color:#e2e8f0; background:#181b22; white-space:nowrap; }
+  .btn.pri { background:#4f46e5; border-color:#4f46e5; color:#fff; font-weight:600; }
+  .btn.ghost { background:none; border-color:transparent; color:#94a3b8; }
+
+  /* generic AI chat window (no brand) */
+  .chat { border:1px solid #2a2d35; border-radius:12px; background:#0f1014; overflow:hidden; font-size:12.5px; }
+  .chat .top { padding:8px 12px; border-bottom:1px solid #1f2229; color:#94a3b8; font-size:11.5px; display:flex; gap:8px; align-items:center; }
+  .chat .top .dot { width:8px; height:8px; border-radius:50%; background:#334155; }
+  .msgs { padding:14px; display:grid; gap:10px; }
+  .u { justify-self:end; max-width:80%; background:#1e2230; border-radius:12px 12px 2px 12px; padding:8px 11px; color:#f1f5f9; }
+  .a { max-width:92%; color:#cbd5e1; line-height:1.6; }
+  .tool { border:1px solid #262a33; border-radius:9px; background:#12141a; font-size:11.5px; }
+  .tool .th { display:flex; gap:8px; align-items:center; padding:6px 9px; color:#94a3b8; }
+  .tool .th b { color:#a5b4fc; font-weight:600; font-family: ui-monospace, Consolas, monospace; font-size:11px; }
+  .tool .tb { border-top:1px solid #1f2229; padding:8px 10px; display:grid; gap:4px; color:#cbd5e1; }
+  .row { display:flex; justify-content:space-between; gap:12px; } .row span:first-child { color:#64748b; }
+  .bar { height:5px; border-radius:99px; background:#1f2430; overflow:hidden; } .bar i { display:block; height:100%; background:#6366f1; }
+  .files { display:grid; gap:3px; } .files div { display:flex; gap:8px; font-family: ui-monospace, Consolas, monospace; font-size:11px; color:#e2e8f0; }
+  .files div span { color:#64748b; }
+  .ask { border:1px dashed #3b4252; border-radius:9px; padding:8px 10px; display:grid; gap:6px; }
+  .sel { display:inline-flex; gap:6px; align-items:center; border:1px solid #2c303a; border-radius:7px; padding:2px 8px; background:#181b22; font-size:11.5px; }
+
+  /* DHVANI window bits */
+  .win { border:1px solid #2a2d35; border-radius:12px; overflow:hidden; background:#0b0c10; font-size:12px; }
+  .hdr { display:flex; align-items:center; gap:10px; padding:8px 12px; border-bottom:1px solid #1f2229; background:#0e0f13; }
+  .logo { font-weight:700; color:#c7d2fe; } .steps { display:flex; gap:4px; } .steps span { padding:3px 9px; border-radius:99px; color:#94a3b8; font-size:11px; }
+  .steps .on { background:#1e2230; color:#e2e8f0; }
+  .sp { flex:1; }
+  .chip { display:inline-flex; align-items:center; gap:7px; height:26px; padding:0 10px; border-radius:99px; border:1px solid #33384a; font-size:11px; color:#cbd5e1; background:#141722; }
+  .spin { width:10px; height:10px; border-radius:50%; border:2px solid #475569; border-top-color:#a5b4fc; }
+  .pbody { padding:16px; display:grid; gap:12px; }
+  .projects { display:flex; gap:10px; }
+  .pc { width:200px; border:1px solid #262a33; border-radius:10px; background:#111318; overflow:hidden; }
+  .pc .th { height:70px; background:linear-gradient(135deg,#334155,#1e293b); position:relative; }
+  .pc .th em { position:absolute; left:6px; top:6px; font-style:normal; font-size:10px; padding:1px 6px; border-radius:99px; background:#0b0c10cc; color:#c7d2fe; }
+  .pc .meta { padding:7px 9px; display:grid; gap:2px; } .pc .meta b { font-size:12px; font-weight:600; } .pc .meta span { font-size:10.5px; color:#64748b; }
+  .prog { border:1px solid #2a2d35; border-radius:12px; background:#111318; padding:12px; display:grid; gap:8px; width:360px; }
+  .prog .t { display:flex; justify-content:space-between; font-size:12.5px; font-weight:600; }
+  .stp { font-size:11.5px; color:#94a3b8; display:grid; gap:3px; } .stp .ok { color:#6ee7b7; } .stp .now { color:#e2e8f0; }
+  .toast { border:1px solid #2f3a35; background:#11201b; color:#bbf7d0; border-radius:10px; padding:8px 11px; font-size:11.5px; display:flex; gap:10px; align-items:center; width:fit-content; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>AI অ্যাপ থেকে পুরো ডাব: তিনটে মক</h1>
+    <p class="lead" style="margin-top:8px">
+      ইউজার Claude, Antigravity, Codex বা Cursor-এ লেখেন <b>"interview.mp4 হিন্দিতে ডাব করে দাও"</b>। এখন কী কী টুল লাগবে, কাজ চলার সময় Dhvani-তে কী দেখা যাবে,
+      আর শেষে কী হাতে আসবে, সেটাই নিচে তিনভাবে দেখানো হলো। চ্যাটের জানালাটা কোনো নির্দিষ্ট অ্যাপের নয়, যেকোনো AI অ্যাপ এমনই দেখাবে।
+    </p>
+  </div>
+
+  <!-- MOCK A -->
+  <section class="card pick">
+    <h2><span class="tag rec">প্রস্তাবিত</span>Mock A · চ্যাটে পরিকল্পনা → জিজ্ঞাসা → পুরো ডাব</h2>
+    <div class="two">
+      <div class="chat">
+        <div class="top"><span class="dot"></span>AI অ্যাপ · dhvani সংযুক্ত</div>
+        <div class="msgs">
+          <div class="u">D:\Shoot\interview.mp4 হিন্দিতে ডাব করে দাও</div>
+          <div class="tool">
+            <div class="th">টুল <b>dhvani_dub_plan</b> <span class="sp"></span><span class="dim">40 সে</span></div>
+            <div class="tb">
+              <div class="row"><span>ফাইল</span><span>interview.mp4 · 12:40</span></div>
+              <div class="row"><span>ভাষা</span><span>English → Hindi</span></div>
+              <div class="row"><span>স্পিকার</span><span>2 জন (শুনে পাওয়া)</span></div>
+              <div class="row"><span>আনুমানিক খরচ</span><span>≈ 21,000 ElevenLabs ক্রেডিট · বাকি 412,300</span></div>
+              <div class="row"><span>সময়</span><span>≈ 9–12 মিনিট</span></div>
+            </div>
+          </div>
+          <div class="a">দুজন স্পিকার পেয়েছি। কে কোন ভয়েসে বলবেন বলে দিন, তারপর শুরু করব।</div>
+          <div class="ask">
+            <div class="row"><span>Speaker 1 · 7:55 বলেছেন</span><span class="sel">Aditya (Hindi, male) ▾</span></div>
+            <div class="row"><span>Speaker 2 · 4:10 বলেছেন</span><span class="sel">বেছে নিন ▾</span></div>
+            <div class="dim" style="font-size:11px">Dhvani কারো লিঙ্গ আন্দাজ করে না। AI জিজ্ঞেস করে নেবে।</div>
+          </div>
+          <div class="u">Speaker 2 = Meera। শুরু করো</div>
+          <div class="tool">
+            <div class="th">টুল <b>dhvani_dub_start</b> → job <span class="mono">d7f2</span></div>
+          </div>
+          <div class="tool">
+            <div class="th">টুল <b>dhvani_dub_status</b> <span class="sp"></span><span class="mono">58%</span></div>
+            <div class="tb"><div class="bar"><i style="width:58%"></i></div><div class="dim">Voicing 61 / 104 lines</div></div>
+          </div>
+          <div class="tool">
+            <div class="th">টুল <b>dhvani_dub_result</b> <span class="sp"></span><span style="color:#6ee7b7">শেষ</span></div>
+            <div class="tb files">
+              <div>interview.hi.mp4 <span>ছবি + হিন্দি ডাব</span></div>
+              <div>interview.hi.wav <span>48 kHz</span></div>
+              <div>interview.hi.srt <span>ডাবের সাবটাইটেল</span></div>
+              <div>interview.hi.dhvani <span>Dhvani-তে খুলে ঠিক করার প্রজেক্ট</span></div>
+            </div>
+          </div>
+          <div class="a">হয়ে গেছে। ফাইলগুলো D:\Shoot\DHVANI\interview-hi\ ফোল্ডারে। প্রজেক্টটা Dhvani-র Projects-এও আছে, Review-তে লাইন ঠিক করতে পারবেন।</div>
+        </div>
+      </div>
+      <div class="note">
+        <b>নতুন টুল (৪টা):</b>
+        <ul>
+          <li><b>dhvani_dub_plan</b>: ভয়েসের খরচ ছাড়াই ফাইলের দৈর্ঘ্য, স্পিকার, আনুমানিক ক্রেডিট আর সময় জানায়। স্পিকার খুঁজতে শুধু ট্রান্সক্রাইবের খরচ লাগে, আর সেই ট্রান্সক্রিপ্ট পরে start-এ আবার কাজে লাগে।</li>
+          <li><b>dhvani_dub_start</b>: ফাইল, ভাষা আর স্পিকার অনুযায়ী ভয়েস দিলে সঙ্গে সঙ্গে job id ফেরত দেয়। কাজটা ব্যাকএন্ডে চলতে থাকে, তাই টাইমআউট হয় না।</li>
+          <li><b>dhvani_dub_status</b>: কোন ধাপে আছে, কত শতাংশ হলো। <b>dhvani_dub_cancel</b> দিয়ে থামানো যায়।</li>
+          <li><b>dhvani_dub_result</b>: শেষ ফাইলগুলোর পাথ দেয়।</li>
+        </ul>
+        <b style="display:block;margin-top:10px">নিয়ম:</b>
+        <ul>
+          <li>অ্যাপের মতোই ধাপ চলে: Transcribe → Translate (Natural) → Dub & sync। Sync-এর সময় লেখা কখনো বদলায় না।</li>
+          <li>প্রথমে plan না দেখিয়ে start চলবে না। খরচ বাকি ক্রেডিটের চেয়ে বেশি হলে start আটকে যাবে।</li>
+          <li>ভয়েস বলা না থাকলে প্রধান ভয়েস দিয়ে চলবে না। AI-কে আগে জিজ্ঞেস করতে হবে।</li>
+          <li>ফাইলগুলো মূল ফাইলের পাশে <span class="mono">DHVANI\&lt;নাম&gt;-&lt;ভাষা&gt;\</span> ফোল্ডারে যায়। আগের কোনো ফাইল মুছে বা ওপরে লেখা হয় না।</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- MOCK B -->
+  <section class="card pick">
+    <h2><span class="tag rec">A-র সঙ্গে</span>Mock B · কাজ চলার সময় Dhvani-তেও দেখা যায়</h2>
+    <div class="win">
+      <div class="hdr">
+        <span class="logo">Dhvani</span>
+        <div class="steps"><span class="on">Source &amp; voice</span><span>Review</span><span>Dub</span></div>
+        <span class="sp"></span>
+        <span class="chip"><span class="spin"></span>Codex · interview · Hindi · 58%</span>
+        <span class="btn ghost">Tools</span>
+      </div>
+      <div class="pbody">
+        <div class="dim" style="font-size:11px">Projects</div>
+        <div class="projects">
+          <div class="pc"><div class="th"><em>Codex · চলছে 58%</em></div><div class="meta"><b>interview · Hindi</b><span>12:40 · 2 speakers</span></div></div>
+          <div class="pc"><div class="th"></div><div class="meta"><b>Isha Yoga promo · Tamil</b><span>3:05 · গতকাল</span></div></div>
+          <div class="pc"><div class="th"></div><div class="meta"><b>Satsang clip · Bengali</b><span>8:22 · 11 Dec</span></div></div>
+        </div>
+        <div style="display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap">
+          <div class="prog">
+            <div class="t"><span>interview · Hindi</span><span class="mono">58%</span></div>
+            <div class="bar"><i style="width:58%"></i></div>
+            <div class="stp">
+              <span class="ok">✓ Transcribed · 104 lines · 2 speakers</span>
+              <span class="ok">✓ Translated (Natural)</span>
+              <span class="now">● Voicing 61 / 104</span>
+              <span>○ Sync and export</span>
+            </div>
+            <div style="display:flex; gap:6px"><span class="btn">Stop</span><span class="sp"></span><span class="dim" style="font-size:11px">Codex থেকে শুরু</span></div>
+          </div>
+          <div class="toast">interview · Hindi তৈরি · Codex <span class="btn">Open</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="note">
+      <ul>
+        <li>হেডারের চিপে দেখা যায় কোন অ্যাপ কোন কাজ চালাচ্ছে। ক্লিক করলে ছোট progress কার্ড খোলে, যেমন এখন Sync চলার সময় খোলে। এখান থেকে <b>Stop</b> করা যায়।</li>
+          <li>কাজ শুরু হলেই Projects সারিতে একটা কার্ড আসে। শেষ হলে টোস্ট দেখায়, <b>Open</b> চাপলে Dub পাতায় খোলে, সব টেক সহ, অ্যাপে হাতে বানানো প্রজেক্টের মতোই।</li>
+        <li>Dhvani বন্ধ থাকলে AI-কে জানানো হয় "Dhvani খুলুন"। কাজ চলার সময় অ্যাপ বন্ধ করলে আগের মতোই সেভ শেষ হওয়া পর্যন্ত অপেক্ষা করে।</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- MOCK C -->
+  <section class="card">
+    <h2><span class="tag alt">বিকল্প</span>Mock C · AI শুধু প্রস্তুত করে, ডাব ইউজার নিজে চালান</h2>
+    <div class="two">
+      <div class="chat">
+        <div class="top"><span class="dot"></span>AI অ্যাপ · dhvani সংযুক্ত</div>
+        <div class="msgs">
+          <div class="u">interview.mp4 হিন্দিতে ডাবের জন্য রেডি করে দাও</div>
+          <div class="tool">
+            <div class="th">টুল <b>dhvani_prepare_project</b> <span class="sp"></span><span class="dim">2 মি</span></div>
+            <div class="tb">
+              <div class="row"><span>Transcribe</span><span>104 lines · 2 speakers</span></div>
+              <div class="row"><span>Translate</span><span>Hindi (Natural)</span></div>
+              <div class="row"><span>খরচ</span><span>শুধু ট্রান্সক্রাইব + অনুবাদ</span></div>
+            </div>
+          </div>
+          <div class="a">Dhvani-তে "interview · Hindi" প্রজেক্ট খুলে দিয়েছি, Review পাতায়। ভয়েস বেছে Dub &amp; sync চাপলেই হবে।</div>
+        </div>
+      </div>
+      <div class="note">
+        <ul>
+          <li>একটাই টুল, ভয়েসের খরচ নেই। ইউজার Dhvani-তে অনুবাদ দেখে নিজে ডাব চালান।</li>
+          <li>সুবিধা: ভুল অনুবাদে ভয়েসের ক্রেডিট নষ্ট হয় না। অসুবিধা: "শুধু নির্দেশ দিয়ে শেষ ফল" হয় না, শেষ ধাপটা হাতে করতে হয়।</li>
+          <li>A-র মধ্যে এটা থাকতে পারে: plan-এ "শুধু প্রস্তুত করো" বেছে নেওয়ার উপায়।</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <p class="note">আমার পরামর্শ: <b>A + B</b> একসঙ্গে, আর C-কে A-র ভেতরে "শুধু প্রস্তুত করো" বিকল্প হিসেবে রাখা।</p>
+</main>
+</body>
+</html>

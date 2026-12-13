@@ -111,6 +111,8 @@ export interface ProHeaderProps {
   onOpenApiSettings?: () => void;
   onOpenCustomPrompt?: () => void;
   onOpenPhoneticKeyboard?: () => void;
+  /** Dubs AI apps are making through DHVANI: the chip, shown left of the update control. */
+  agentChip?: React.ReactNode;
   /** Opens Compare translations (Dhvani's and ElevenLabs' side by side); left out when there is nothing to compare. */
   onOpenCompareTranslations?: () => void;
   onOpenVoiceChanger?: () => void;
@@ -219,6 +221,7 @@ const Balance: React.FC<{ value: string; unit: string; share: number; left: stri
 );
 
 export const ProHeader: React.FC<ProHeaderProps> = ({
+  agentChip,
   activeJob,
   activeStep,
   onStepChange,
@@ -667,6 +670,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           {/* The step on screen puts its own buttons here (Review: Back, Translation, Tools), so they take no row of their own */}
           <div id={STEP_HEADER_SLOT_ID} className="contents" />
           {turbo && <div id={TURBO_HEADER_END_ID} className="contents" />}
+          {agentChip}
           <TurboModeSwitch />
           {/* The update window and notices; on Windows also a small chip while an update gets ready, then "Restart for X" (Tools → Check for updates otherwise). Desktop app only; a running dub or sync holds back the restart. */}
           <UpdateControl busy={Boolean(activity)} />

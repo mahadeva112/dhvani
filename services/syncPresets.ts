@@ -1,6 +1,7 @@
 import type { SyncJoinSettings } from './syncService';
 // One table of length bands for the presets, the suggestion after a sync and Fit to this video.
 import { lengthBandFor } from '../server/lib/lengthBands.js';
+import * as JOIN_TABLES from '../server/lib/joinPresets.js';
 
 /**
  * Line-join presets, by how long the dub runs against the original: Short
@@ -13,113 +14,10 @@ export type SyncJoinPreset = 'short' | 'natural' | 'long' | 'vlong' | 'custom';
 /** What is on screen, on top of the length preset: anything, a voice-over, or faces. */
 export type SyncScreen = 'any' | 'narration' | 'camera';
 
-const NATURAL_JOIN: SyncJoinSettings = {
-    chunkSync: true,
-    gateOpenDb: -40,
-    gateHysteresisDb: -15,
-    minSliceLength: 0.1,
-    minSilenceLength: 0.15,
-    leadPad: 0.01,
-    trailPad: 0.02,
-    chunkGapShare: 0.5,
-    wordGap: 0.12,
-    commaGap: 0.18,
-    stopGap: 0.25,
-    maxChunkGap: 1,
-    punctuationPriority: true,
-    joinSpokenChunks: true,
-    speedFit: 'off',
-    maxVoiceSpeed: 1.15,
-    bestTakes: 'off',
-    maxRevoice: 20,
-    minGap: 0.18,
-    speakerGap: 0.25,
-    gapShare: 0.3,
-    breathClear: true,
-    removeBreaths: true,
-    breathReduction: 1,
-    dropEndBursts: true,
-    shortenPauses: true,
-    minInnerPause: 0.25,
-    maxPauseTake: 0.4,
-    matchSourcePauses: true,
-    unmatchedPause: 0.15,
-    cutAtSourcePauses: true,
-    sourceCutMinPause: 0.3,
-    sourceCutMaxInsert: 0.4,
-    tightenSilences: true,
-    tightMinPause: 0.15,
-    tightMargin: 0.08,
-    checkCutWords: true,
-    spliceCrossfade: 0,
-    tailFloorDb: -70,
-    tailHold: 0.04,
-    edgeFade: 0,
-    maxLateStart: 0.25,
-    anchorWeight: 3,
-    endByVideo: false,
-    endSlack: 0.5,
-    unitGap: 0.4,
-    maxUnit: 12,
-    flagJoin: 0.15,
-    preserveLongPauses: false,
-    protectedPause: 1.2,
-};
-
-const LENGTH_CHANGES: Record<Exclude<SyncJoinPreset, 'custom'>, Partial<SyncJoinSettings>> = {
-  // Shorter than the original: pauses keep all they have and may grow, nothing is read faster.
-  short: { chunkGapShare: 1, wordGap: 0.15, commaGap: 0.25, stopGap: 0.4, maxChunkGap: 2, speedFit: 'off', bestTakes: 'off', minGap: 0.25, gapShare: 0.5 },
-  natural: {},
-  // 5-15% longer: pauses shrink further, and the dub must end with the original.
-  long: {
-    chunkGapShare: 0.35,
-    wordGap: 0.09,
-    commaGap: 0.14,
-    stopGap: 0.2,
-    maxChunkGap: 0.7,
-    minSilenceLength: 0.12,
-    trailPad: 0.015,
-    endByVideo: true,
-    minGap: 0.12,
-    speakerGap: 0.22,
-    gapShare: 0.35,
-    minInnerPause: 0.2,
-    maxPauseTake: 0.6,
-    tightMinPause: 0.12,
-    tailHold: 0.025,
-    unitGap: 0.3,
-    flagJoin: 0.11,
-  },
-  // Over 15% longer: the tightest pauses, and a long line may be read up to 1.2x.
-  vlong: {
-    chunkGapShare: 0.25,
-    wordGap: 0.07,
-    commaGap: 0.11,
-    stopGap: 0.16,
-    maxChunkGap: 0.5,
-    minSilenceLength: 0.1,
-    trailPad: 0.015,
-    maxVoiceSpeed: 1.2,
-    endByVideo: true,
-    minGap: 0.09,
-    speakerGap: 0.18,
-    minInnerPause: 0.18,
-    maxPauseTake: 0.7,
-    unmatchedPause: 0.12,
-    tightMinPause: 0.1,
-    tailHold: 0.015,
-    unitGap: 0.25,
-    flagJoin: 0.09,
-  },
-};
-
-const SCREEN_CHANGES: Record<SyncScreen, Partial<SyncJoinSettings>> = {
-  any: {},
-  // A voice-over: every paragraph starts on time after a long pause, the lines between take the slack.
-  narration: { preserveLongPauses: true, anchorWeight: 6 },
-  // Faces on screen: lines start close to the original's, and joins are tight.
-  camera: { anchorWeight: 6, maxLateStart: 0.2, flagJoin: 0.1 },
-};
+// The tables live in plain JavaScript, so the server reads the same ones (server/lib/joinPresets.js).
+const NATURAL_JOIN = JOIN_TABLES.NATURAL_JOIN as SyncJoinSettings;
+const LENGTH_CHANGES = JOIN_TABLES.LENGTH_CHANGES as Record<Exclude<SyncJoinPreset, 'custom'>, Partial<SyncJoinSettings>>;
+const SCREEN_CHANGES = JOIN_TABLES.SCREEN_CHANGES as Record<SyncScreen, Partial<SyncJoinSettings>>;
 
 /** The join settings of a length preset with what is on screen. */
 export const syncJoinPreset = (preset: Exclude<SyncJoinPreset, 'custom'>, screen: SyncScreen = 'any'): SyncJoinSettings => ({
