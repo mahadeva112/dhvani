@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.139',
+    changes: [
+      'Archive and ClickUp are two small buttons again, now on the right beside Projects. Archive shows how many files are in the folder; ClickUp shows the task’s status colour.',
+    ],
+  },
+  {
     version: '1.5.138',
     changes: [
       'Task: ClickUp and Archive now sit in one Task button beside Projects. The ClickUp panel shows the whole task, and Use Hindi fixes a project set to the wrong language.',
