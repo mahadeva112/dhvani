@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.137',
+    changes: [
+      'Archive: name a project’s archive folder with the ILP naming rules (the Archive chip at the top). While it is on, the dub, script, subtitles, MP4 and project save straight into that folder, and nothing is written over.',
+      'From ClickUp: under the drop area, the team calendar’s tasks still to dub. Open one to fetch its video and fill the archive name, then log the dub back to the task from the ClickUp chip.',
+    ],
+  },
+  {
     version: '1.5.136',
     changes: [
       'Video edit: captions now start and end with the words in the dub. Hold till next (on the caption lane) keeps each one on screen until the next.',
