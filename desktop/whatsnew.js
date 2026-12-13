@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.138',
+    changes: [
+      'Task: ClickUp and Archive now sit in one Task button beside Projects. The ClickUp panel shows the whole task, and Use Hindi fixes a project set to the wrong language.',
+      'Tasks from ClickUp now take the language they are written in, so a Hindi task no longer opens as Marathi. The Archive lists only Dhvani’s languages and English.',
+    ],
+  },
+  {
     version: '1.5.137',
     changes: [
       'Archive: name a project’s archive folder with the ILP naming rules (the Archive chip at the top). While it is on, the dub, script, subtitles, MP4 and project save straight into that folder, and nothing is written over.',
