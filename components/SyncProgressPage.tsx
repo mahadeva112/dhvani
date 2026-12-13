@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, Timer, X } from 'lucide-react';
+import { ArrowRight, Check, X } from 'lucide-react';
 import { SYNC_STEPS, type SyncProgress, type SyncReport } from '../services/syncService';
 import type { DubProgress } from '../services/elevenLabsService';
-import { syncFraction, SyncVerdictBadge } from './SyncPanel';
+import { syncFraction } from './SyncPanel';
 
 /**
  * The Dub step while Dub & sync runs: what Sync is doing, how far it is, and
@@ -235,15 +235,6 @@ export const SyncProgressPage: React.FC<SyncProgressPageProps> = ({
   const continuous = Boolean(reading && reading.phase !== 'done' && reading.totalChars > 0);
   const readShare = continuous ? Math.min(1, reading!.charsDone / reading!.totalChars) : 0;
 
-  /** How far one step is, 0–1, for its bar and its share of the long bar. */
-  const partOf = (n: number) => {
-    if (n < step) return 1;
-    if (n > step || !progress) return 0;
-    if (n === 2) return continuous ? readShare : toVoice > 0 ? voiced / toVoice : 0;
-    if (n === 4 && progress.wordChecksTotal) return (progress.wordChecksDone ?? 0) / progress.wordChecksTotal;
-    if (n === 7 && progress.suggestionsTotal > 0) return progress.suggestionsDone / progress.suggestionsTotal;
-    return 0;
-  };
   const tookOf = (n: number) => {
     const s = run?.steps[n];
     if (!s) return null;
@@ -281,275 +272,152 @@ export const SyncProgressPage: React.FC<SyncProgressPageProps> = ({
     !done && step === 2 && vf && voiced > vf.voiced && toVoice > voiced ? ((now - vf.at) / 1000 / (voiced - vf.voiced)) * (toVoice - voiced) : null;
   const elapsed = run ? ((done && run.endedAt ? run.endedAt : now) - run.startedAt) / 1000 : 0;
 
+  /** Short words for each step, for the one status line. */
+  const SHORT: Record<Phase, string> = {
+    units: 'Reading timings',
+    voicing: 'Voicing',
+    fitting: 'Fitting',
+    placing: 'Placing',
+    rendering: 'Rendering',
+    checking: 'Checking',
+    suggesting: 'Suggesting',
+  };
+  const phaseNow = SYNC_STEPS[step - 1]?.phase as Phase | undefined;
   const nowLine = waiting
-    ? `“${waitingFor}” is dubbing first. This dub starts on its own when it finishes.`
+    ? `Starts when “${waitingFor}” finishes`
     : done
       ? null
-      : !progress
+      : !progress || !phaseNow
         ? 'Starting…'
-        : step === 2
-          ? continuous
-            ? `${stepLabel(2)} · reading the script in one take, ${Math.round(readShare * 100)}%`
-            : toVoice > 0
-              ? `${stepLabel(2)} · ${voiced} of ${toVoice} voiced`
-              : stepLabel(2)
-          : step === 4 && progress.wordChecksTotal
-            ? `${stepLabel(4)} · word timing ${progress.wordChecksDone ?? 0} of ${progress.wordChecksTotal}`
-            : stepLabel(step);
-
-  // One box per line: by count while it runs (kept takes, then the lines voiced), each line's fit once done.
-  const cells: { cls: string; label: string; sub: string; title?: string }[] = done
-    ? done.units.map((u, i) => {
-        const cls = u.exceeded ? 'long' : u.short ? 'early' : 'ok';
-        return { cls, label: String(i + 1), sub: cls === 'long' ? 'too long' : cls === 'early' ? 'ends early' : 'in sync', title: u.text };
-      })
-    : Array.from({ length: unitCount }, (_, i) => {
-        if (i < kept) return { cls: 'kept', label: '·', sub: 'kept' };
-        const n = i - kept;
-        if (n < voiced || step > 2) return { cls: 'voiced', label: String(n + 1), sub: 'voiced' };
-        if (n === voiced && step === 2) return { cls: 'now', label: String(n + 1), sub: 'voicing' };
-        return { cls: '', label: String(n + 1), sub: 'to voice' };
-      });
-  const roomy = cells.length <= 32;
-  const CELL: Record<string, string> = {
-    '': 'border-edge bg-slate-950 text-slate-600',
-    kept: 'border-slate-700 text-slate-400 bg-[repeating-linear-gradient(135deg,rgba(148,163,184,.13)_0_5px,rgba(148,163,184,.04)_5px_10px)]',
-    voiced: 'border-indigo-400/60 bg-indigo-500/25 text-indigo-100',
-    now: 'border-cyan-400 bg-slate-950 text-cyan-200 animate-pulse',
-    ok: 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200',
-    long: 'border-rose-400/60 bg-rose-500/15 text-rose-200',
-    early: 'border-sky-400/50 bg-sky-500/15 text-sky-200',
-  };
-
-  const facts: [string, string][] = done
-    ? [
-        [`${done.summary.inSync} / ${done.summary.lines}`, 'in sync'],
-        [String(done.summary.exceeded), 'run long'],
-        [String(done.summary.short), 'end early'],
-        [clock(elapsed), 'took'],
-      ]
-    : [
-        [toVoice > 0 ? `${voiced} / ${toVoice}` : '—', 'voiced'],
-        [toVoice > 0 ? String(toVoice - voiced) : '—', 'still to voice'],
-        [step >= 2 ? String(kept) : '—', 'kept from before'],
-        [characters.toLocaleString(), 'characters in the script'],
-      ];
+        : step === 2 && continuous
+          ? `${SHORT.voicing} · one take`
+          : step === 2 && toVoice > 0
+            ? `${SHORT.voicing} ${voiced} of ${toVoice}`
+            : SHORT[phaseNow];
+  const stepNo = phaseNow ? steps.findIndex((s) => s.phase === phaseNow) + 1 : 0;
+  const [showDetails, setShowDetails] = useState(false);
 
   const log = [...(run?.log ?? [])];
   if (done && run) log.push({ at: run.endedAt ?? now, text: `Done: ${done.summary.inSync} of ${done.summary.lines} lines in sync`, took: elapsed, strong: true });
 
+  const offCount = done ? done.summary.exceeded + done.summary.short : 0;
+
   return (
-    <div className="flex-1 w-full max-w-[1280px] mx-auto flex flex-col gap-[18px] py-2 animate-in fade-in duration-200">
-      {waiting && (
-        <div role="status" className="flex items-center gap-2.5 rounded-xl border border-amber-400/30 bg-amber-400/[.07] px-3.5 py-2.5 text-[12.5px] text-amber-100">
-          <Timer className="w-4 h-4 text-amber-300 shrink-0" />
-          <span>
-            In line: <b>“{waitingFor}”</b> is dubbing. This dub starts on its own when that one finishes; you can keep working meanwhile.
-          </span>
-        </div>
-      )}
-
-      <section className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-1.5 items-end" aria-live="polite">
-        <div className="min-w-0">
-          <h1 className="flex flex-wrap items-center gap-2.5 text-[22px] font-semibold text-slate-50">
-            {waiting ? 'Waiting in line' : done ? 'Dubbed' : 'Dubbing your script'}
-            {done && <SyncVerdictBadge report={done} />}
-          </h1>
-          {nowLine && <p className="mt-1 text-[13.5px] text-slate-300">{nowLine}</p>}
-          {done && (
-            <p className="mt-1 text-[13.5px] text-slate-300">
-              {done.summary.inSync} of {done.summary.lines} lines in sync
-              {done.summary.exceeded > 0 && `; ${done.summary.exceeded} run long`}
-              {done.summary.short > 0 && `; ${done.summary.short} end early`}.{' '}
-              {done.summary.exceeded + done.summary.short > 0 ? 'They are marked on the dub lane.' : ''}
+    <div className="flex-1 w-full flex justify-center px-4 py-10 animate-in fade-in duration-200">
+      <div className="w-full max-w-[520px] flex flex-col gap-4" aria-live="polite">
+        <div className="flex items-end justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-[17px] font-semibold text-slate-50">
+              {waiting ? 'Waiting in line' : done ? 'Dubbed' : isCancelling ? 'Cancelling' : 'Dubbing'}
+            </h1>
+            <p className="mt-0.5 text-[12.5px] text-slate-400 truncate">
+              {done
+                ? `${done.summary.inSync} of ${done.summary.lines} lines in sync${done.summary.exceeded ? ` · ${done.summary.exceeded} long` : ''}${done.summary.short ? ` · ${done.summary.short} early` : ''}`
+                : nowLine}
             </p>
+          </div>
+          <span className="text-[26px] leading-none font-semibold text-slate-100 tabular-nums">{pct === null ? '' : `${pct}%`}</span>
+        </div>
+
+        {/* One bar */}
+        <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden" aria-hidden>
+          {pct === null ? (
+            <div className="h-full w-1/3 bg-gradient-to-r from-indigo-500 to-cyan-400 animate-[dubsweep_1.4s_ease-in-out_infinite]" />
+          ) : (
+            <div
+              className={`h-full rounded-full transition-[width] duration-500 ${done ? 'bg-emerald-400' : 'bg-gradient-to-r from-indigo-500 to-cyan-400'}`}
+              style={{ width: `${Math.max(2, pct)}%` }}
+            />
           )}
         </div>
-        <span className="text-[42px] leading-none font-semibold text-slate-50 tabular-nums text-right">{pct === null ? '—' : `${pct}%`}</span>
-        <p className="col-span-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-500">
-          {run && (
-            <>
-              <span>
-                {done ? 'Took' : 'Running'} <b className="font-mono font-semibold text-slate-300 tabular-nums">{clock(elapsed)}</b>
-              </span>
-              {leftToVoice !== null && (
-                <span>
-                  About <b className="font-mono font-semibold text-slate-300 tabular-nums">{clock(leftToVoice)}</b> left to voice, est.
-                </span>
-              )}
-              <span>
-                Started <b className="font-mono font-semibold text-slate-300 tabular-nums">{timeOfDay(run.startedAt).slice(0, 5)}</b>
-              </span>
-            </>
-          )}
-          <span>{about}</span>
-        </p>
-      </section>
 
-      {fitNote}
-
-      {/* The long bar, in the steps' own segments */}
-      <div className="flex gap-[3px] h-2.5" aria-hidden>
-        {steps.map((s) => {
-          const n = SYNC_STEPS.indexOf(s) + 1;
-          return (
-            <div key={s.phase} title={s.label} className="relative flex-1 h-full rounded-[5px] bg-slate-800 overflow-hidden">
-              <i
-                className={`absolute inset-y-0 left-0 rounded-[5px] transition-[width] duration-500 ${n < step ? 'bg-indigo-500' : 'bg-gradient-to-r from-indigo-500 to-cyan-400'}`}
-                style={{ width: `${partOf(n) * 100}%` }}
-              />
-            </div>
-          );
-        })}
-      </div>
-
-      <ol className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }} aria-label="Steps">
-        {steps.map((s) => {
-          const n = SYNC_STEPS.indexOf(s) + 1;
-          const state = waiting ? 'next' : n < step ? 'done' : n === step ? 'now' : 'next';
-          const took = tookOf(n);
-          const sub = partOf(n);
-          const counted = state === 'now' && sub > 0;
-          return (
-            <li
-              key={s.phase}
-              aria-current={state === 'now' ? 'step' : undefined}
-              className={`flex flex-col min-h-[118px] rounded-[14px] border px-3 py-3 transition-colors ${
-                state === 'done' ? 'border-emerald-400/25 bg-slate-900/90' : state === 'now' ? 'border-cyan-400/55 bg-cyan-400/[.06]' : 'border-edge bg-slate-900/90'
-              }`}
-            >
-              <span
-                className={`flex items-center gap-1.5 text-[11px] font-semibold ${state === 'done' ? 'text-emerald-300' : state === 'now' ? 'text-cyan-300' : 'text-slate-600'}`}
-              >
-                {state === 'done' ? (
-                  <Check className="w-3 h-3" />
-                ) : (
-                  <span className={`w-2 h-2 rounded-full ${state === 'now' ? 'bg-cyan-400 shadow-[0_0_0_4px_rgba(34,211,238,.18)]' : 'bg-slate-700'}`} />
-                )}
-                Step {steps.indexOf(s) + 1}
-                {took !== null && state !== 'next' && <span className="ml-auto font-mono font-normal tabular-nums">{clock(took)}</span>}
-              </span>
-              <span className={`mt-1.5 text-[13px] font-semibold leading-snug ${state === 'next' ? 'text-slate-600' : state === 'now' ? 'text-white' : 'text-slate-200'}`}>{s.label}</span>
-              <span className={`mt-1 text-xs ${state === 'now' ? 'text-cyan-200' : state === 'done' ? 'text-slate-400' : 'text-slate-600'}`}>{detailOf(n, s.phase)}</span>
-              {counted && (
-                <span className="mt-2 h-1 rounded-full bg-slate-800 overflow-hidden">
-                  <i className="block h-full bg-cyan-400 transition-[width] duration-500" style={{ width: `${sub * 100}%` }} />
-                </span>
-              )}
-              <span className={`mt-auto pt-1.5 text-[11px] leading-snug ${state === 'next' ? 'text-slate-600' : 'text-slate-500'}`}>{STEP_WHY[s.phase]}</span>
-            </li>
-          );
-        })}
-      </ol>
-
-      <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <section aria-label="Lines" className="flex flex-col rounded-[18px] border border-edge bg-slate-900/90 px-5 py-4">
-          <p className="flex items-center gap-2 text-[10.5px] uppercase tracking-[.09em] font-semibold text-slate-500">
-            Lines in the dub
-            <span className="ml-auto normal-case tracking-normal font-normal">{done ? "each line's fit" : 'by count: Sync says how many, not which'}</span>
-          </p>
-          {cells.length > 0 ? (
-            <div className={`mt-3 grid gap-1.5 ${roomy ? 'grid-cols-[repeat(auto-fill,minmax(3.6rem,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(.9rem,1fr))]'}`}>
-              {cells.map((c, i) => (
-                <span
-                  key={i}
-                  title={c.title ? `${c.label}. ${c.title}` : `${c.label === '·' ? 'Kept' : `Line ${c.label}`}: ${c.sub}`}
-                  className={`flex flex-col items-center justify-center rounded-[9px] border text-[11px] leading-tight transition-colors ${roomy ? 'h-[38px]' : 'h-3.5 rounded-[3px]'} ${CELL[c.cls]}`}
-                >
-                  {roomy && (
-                    <>
-                      <b className="text-xs">{c.label}</b>
-                      {c.sub}
-                    </>
-                  )}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-3 text-xs text-slate-500">The lines show here once the source timings are read.</p>
-          )}
-          <p className="mt-2.5 flex flex-wrap gap-x-3.5 gap-y-1 text-[11.5px] text-slate-400">
-            {(done
-              ? [
-                  ['bg-emerald-500/40', 'In sync'],
-                  ['bg-rose-500/45', 'Too long'],
-                  ['bg-sky-500/40', 'Ends early'],
-                ]
-              : [
-                  ['bg-indigo-500/50', 'Voiced'],
-                  ['border border-cyan-400', 'Voicing'],
-                  ['bg-slate-500/30', 'Kept from before (unchanged)'],
-                  ['border border-slate-700', 'To voice'],
-                ]
-            ).map(([dot, label]) => (
-              <span key={label} className="flex items-center gap-1.5">
-                <span className={`w-2.5 h-2.5 rounded-[3px] ${dot}`} />
-                {label}
-              </span>
-            ))}
-          </p>
-          <div className="grid grid-cols-4 gap-2.5 mt-3.5 pt-3.5 border-t border-edge">
-            {facts.map(([value, label]) => (
-              <div key={label}>
-                <b className="block text-[19px] font-semibold font-mono tabular-nums text-slate-100">{value}</b>
-                <span className="text-[11.5px] text-slate-500">{label}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section aria-label="Activity" className="flex flex-col rounded-[18px] border border-edge bg-slate-900/90 px-5 py-4 min-h-0">
-          <p className="flex items-center gap-2 text-[10.5px] uppercase tracking-[.09em] font-semibold text-slate-500">
-            Activity <span className="ml-auto normal-case tracking-normal font-normal">newest first</span>
-          </p>
-          <ol className="mt-2.5 max-h-[13.5rem] overflow-hidden flex flex-col">
-            {log
-              .slice()
-              .reverse()
-              .map((e, i) => (
-                <li
-                  key={`${e.at}-${i}`}
-                  className={`grid grid-cols-[4.6rem_minmax(0,1fr)_auto] gap-2.5 py-[5px] border-b border-edge/70 text-xs ${e.strong ? 'text-slate-100' : 'text-slate-400'}`}
-                >
-                  <span className="font-mono tabular-nums text-slate-600">{timeOfDay(e.at)}</span>
-                  <span className="truncate" title={e.text}>
-                    {e.text}
-                  </span>
-                  <span className="font-mono tabular-nums text-slate-500">{e.took !== undefined ? clock(e.took) : ''}</span>
-                </li>
-              ))}
-          </ol>
-        </section>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3.5">
-        {done ? (
-          <>
-            <span className="flex-1 text-[12.5px] text-slate-300">
-              Took {clock(elapsed)}.{' '}
-              {done.summary.exceeded + done.summary.short > 0 ? 'Open the dub to listen to the lines worth a listen.' : 'Open the dub to listen.'}
+        <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] text-slate-500 tabular-nums">
+          {!done && stepNo > 0 && (
+            <span>
+              Step {stepNo} of {steps.length}
             </span>
+          )}
+          {run && <span>{clock(elapsed)}</span>}
+          {leftToVoice !== null && <span>~{clock(leftToVoice)} left</span>}
+        </p>
+
+        {fitNote}
+
+        <div className="flex items-center gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => setShowDetails((v) => !v)}
+            aria-expanded={showDetails}
+            className="h-8 px-2 -ml-2 rounded-lg text-[12px] text-slate-500 hover:text-slate-300 hover:bg-white/[0.04] cursor-default"
+          >
+            {showDetails ? 'Hide details' : 'Details'}
+          </button>
+          <span className="flex-1" />
+          {done ? (
             <button
               type="button"
               onClick={onOpen}
               autoFocus
-              className="h-10 px-[18px] inline-flex items-center gap-2 rounded-[11px] bg-indigo-600 hover:bg-indigo-500 text-white text-[13px] font-semibold cursor-default"
+              title={offCount > 0 ? 'The lines worth a listen are marked on the dub lane.' : undefined}
+              className="h-9 px-4 inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[13px] font-semibold cursor-default"
             >
               Open the dub <ArrowRight className="w-3.5 h-3.5" />
             </button>
-          </>
-        ) : (
-          <>
-            <span className="flex-1 text-xs text-slate-500">Keeps running if you leave this step or open another project; the header shows how far it is.</span>
+          ) : (
             <button
               type="button"
               onClick={onCancel}
               disabled={isCancelling}
-              className="h-10 px-[18px] inline-flex items-center gap-2 rounded-[11px] border border-slate-700 text-[13px] font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-50 cursor-default"
+              title="Keeps running if you leave this page; the header shows it."
+              className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-700 text-[12.5px] font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50 cursor-default"
             >
-              <X className="w-3.5 h-3.5" /> {waiting ? 'Take out of the line' : isCancelling ? 'Cancelling…' : 'Cancel'}
+              <X className="w-3.5 h-3.5" /> {waiting ? 'Take out of line' : isCancelling ? 'Cancelling…' : 'Cancel'}
             </button>
-          </>
+          )}
+        </div>
+
+        {showDetails && (
+          <div className="rounded-xl border border-edge bg-slate-900/60 px-3.5 py-3 flex flex-col gap-3 text-[12px]">
+            <ol className="flex flex-col gap-1" aria-label="Steps">
+              {steps.map((s) => {
+                const n = SYNC_STEPS.indexOf(s) + 1;
+                const state = waiting ? 'next' : n < step ? 'done' : n === step ? 'now' : 'next';
+                const took = tookOf(n);
+                return (
+                  <li key={s.phase} className={`flex items-center gap-2 ${state === 'next' ? 'text-slate-600' : state === 'now' ? 'text-slate-100' : 'text-slate-400'}`}>
+                    {state === 'done' ? (
+                      <Check className="w-3 h-3 text-emerald-400 shrink-0" />
+                    ) : (
+                      <span className={`w-1.5 h-1.5 mx-[3px] rounded-full shrink-0 ${state === 'now' ? 'bg-cyan-400' : 'bg-slate-700'}`} />
+                    )}
+                    <span className="flex-1 truncate" title={STEP_WHY[s.phase]}>
+                      {s.label}
+                      {state !== 'next' && <span className="text-slate-500"> · {detailOf(n, s.phase)}</span>}
+                    </span>
+                    {took !== null && state !== 'next' && <span className="font-mono tabular-nums text-slate-500">{clock(took)}</span>}
+                  </li>
+                );
+              })}
+            </ol>
+            {log.length > 0 && (
+              <ol className="max-h-40 overflow-y-auto custom-scrollbar border-t border-edge pt-2 flex flex-col gap-0.5" aria-label="Activity">
+                {log
+                  .slice()
+                  .reverse()
+                  .map((e, i) => (
+                    <li key={`${e.at}-${i}`} className={`grid grid-cols-[3.6rem_minmax(0,1fr)] gap-2 ${e.strong ? 'text-slate-300' : 'text-slate-500'}`}>
+                      <span className="font-mono tabular-nums text-slate-600">{timeOfDay(e.at).slice(0, 5)}</span>
+                      <span className="truncate" title={e.text}>
+                        {e.text}
+                      </span>
+                    </li>
+                  ))}
+              </ol>
+            )}
+            <p className="text-[11px] text-slate-600">
+              {about} · {characters.toLocaleString()} characters
+            </p>
+          </div>
         )}
       </div>
     </div>

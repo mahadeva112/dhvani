@@ -2152,6 +2152,24 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     turboGo('edit');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turbo, syncPage.done, turboState.canEditSound]);
+  /*
+   * The dub page opens the moment a sync ends (2026-12-13): no "Dubbed" result
+   * page in between, as the dub page's badge says the same. A short toast says
+   * how it went. A sync that ends while the user is elsewhere leaves them there
+   * (useSyncPageView only reports it done on the Dub step).
+   */
+  useEffect(() => {
+    const report = syncPage.done;
+    if (!report) return;
+    const { inSync, lines, exceeded, short } = report.summary;
+    const off = [exceeded && `${exceeded} long`, short && `${short} early`].filter(Boolean).join(' · ');
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToastUndo(null);
+    setExportSuccessMessage(`Dubbed · ${inSync} of ${lines} lines in sync${off ? ` · ${off}` : ''}`);
+    toastTimer.current = setTimeout(() => setExportSuccessMessage(null), 3500);
+    syncPage.open();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncPage.done]);
   // A sound-only project opened with its dub already made goes to Edit once, too; after that the pages are the user's to pick.
   const soundEditOpenedFor = useRef<string | null>(null);
   useEffect(() => {
@@ -4249,7 +4267,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const turboEditScriptProps = { onEdit: undefined, onLineText: turboLineText, renderSpeaker: turboSpeaker, renderScriptView: turboScriptView };
   /** Turbo's Dub panel: Dub & sync's progress while it runs; once synced with no video, Sync again and Save; before, what it will use and starting it. */
   const turboDubPanel = () => {
-    if (syncPage.show)
+    if (syncPage.show && !syncPage.done)
       return (
         <SyncProgressPage
           run={syncRun}
@@ -4627,14 +4645,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           {!awaitingScript && isTranslatingLanguage && (
             <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-slate-900/90 border border-indigo-500/40 rounded-2xl px-3 py-2 text-[13px]">
               <RefreshCw className="w-4 h-4 text-indigo-300 animate-spin shrink-0" />
-              <span className="text-slate-100">
-                {translationProgress?.step === 'check' ? 'Checking meaning and length' : `Translating to ${targetLanguage}`}
+              <span className="text-slate-100 flex-1" title="Your lines stay as they are until it finishes.">
+                {translationProgress?.step === 'check' ? 'Checking' : 'Translating'}
                 {(() => {
                   const fraction = translationFraction(translationProgress);
-                  return fraction === null ? '…' : ` · ${Math.round(fraction * 100)}%`;
+                  return fraction ? <span className="text-slate-400 tabular-nums"> {Math.round(fraction * 100)}%</span> : '…';
                 })()}
               </span>
-              <span className="text-slate-400 flex-1 min-w-[12rem]">Your lines stay as they are until it finishes.</span>
               {onCancelTranslation && (
                 <button
                   type="button"
@@ -6130,7 +6147,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         );
 
         // While Dub & sync runs, and right after it finishes: what it is doing, with no settings.
-        if (syncPage.show) {
+        if (syncPage.show && !syncPage.done) {
           return (
             <SyncProgressPage
               run={syncRun}

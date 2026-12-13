@@ -53,7 +53,10 @@ export const DEFAULT_LANGUAGES = [
 
 /** Something running on the active job, for the status pill and the progress line. */
 export interface HeaderActivity {
+  /** One short word for the pill ("Dubbing"). */
   label: string;
+  /** The longer story, shown on hover. */
+  detail?: string;
   /** 0 to 1, or null when the work can't say how far it has got. */
   fraction: number | null;
 }
@@ -501,12 +504,14 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
     if (!activeJob) return null;
     if (activity) {
       return (
-        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 text-[11px] font-semibold whitespace-nowrap">
+        // Just a spinner and one word; how far it is runs along the header's bottom edge, the rest is in the tip.
+        <span
+          role="status"
+          title={[activity.detail ?? activity.label, activity.fraction !== null && activity.fraction > 0 ? `${Math.round(activity.fraction * 100)}%` : null].filter(Boolean).join(' · ')}
+          className="inline-flex items-center gap-1.5 text-indigo-300/90 text-[11px] font-medium whitespace-nowrap"
+        >
           <span className="w-2.5 h-2.5 rounded-full border-[1.5px] border-current border-r-transparent animate-spin" />
-          <span className="tabular-nums">
-            {activity.label}
-            {activity.fraction !== null && ` ${Math.round(activity.fraction * 100)}%`}
-          </span>
+          {activity.label}
         </span>
       );
     }

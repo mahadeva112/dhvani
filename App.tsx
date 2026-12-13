@@ -1259,15 +1259,16 @@ export default function App() {
   const headerActivity = useMemo(() => {
     // Sync runs in the Dub step but keeps going on any step, so the header follows it.
     const dubFraction = syncProgress ? Math.min(0.98, syncFraction(syncProgress)) : null;
-    if (dubbingHere) return { label: isCancellingSync ? 'Cancelling dub' : 'Dubbing', fraction: dubFraction };
-    if (isTranscribing) return { label: pipelineStatus.replace(/\.+$/, '') || 'Transcribing', fraction: null };
+    // The pill says one short word; the longer story is its hover tip.
+    if (dubbingHere) return { label: isCancellingSync ? 'Cancelling' : 'Dubbing', fraction: dubFraction };
+    if (isTranscribing) return { label: 'Transcribing', detail: pipelineStatus.replace(/\.+$/, '') || undefined, fraction: null };
     if (isTranslatingLanguage) {
       const checking = translationProgress?.step === 'check';
-      return { label: checking ? 'Checking translation' : 'Translating', fraction: translationFraction(translationProgress) };
+      return { label: checking ? 'Checking' : 'Translating', detail: checking ? 'Checking meaning and length' : undefined, fraction: translationFraction(translationProgress) };
     }
-    if (dubWaitingHere) return { label: 'Waiting to dub', fraction: null };
-    // Another project's dub, named so it isn't taken for this one's.
-    if (syncingJobId) return { label: dubbingProjectName ? `Dubbing “${dubbingProjectName}”` : 'Dubbing another project', fraction: dubFraction };
+    if (dubWaitingHere) return { label: 'Waiting', detail: 'Waiting for another dub to finish', fraction: null };
+    // Another project's dub, named in the tip so it isn't taken for this one's.
+    if (syncingJobId) return { label: 'Dubbing', detail: dubbingProjectName ? `Dubbing “${dubbingProjectName}”` : 'Dubbing another project', fraction: dubFraction };
     return null;
   }, [dubbingHere, dubWaitingHere, syncingJobId, dubbingProjectName, isCancellingSync, syncProgress, isTranscribing, pipelineStatus, isTranslatingLanguage, translationProgress]);
 
