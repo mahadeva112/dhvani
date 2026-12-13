@@ -21,7 +21,8 @@ import {
 import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize, useAppSpacing } from './AppSize';
-import { ALargeSmall, Columns2, Clapperboard } from 'lucide-react';
+import { ALargeSmall, Columns2, Clapperboard, Plug } from 'lucide-react';
+import { AiAppsWindow, aiAppsSummary, aiAppsSupported, openAiApps, useAiApps } from './AiAppsWindow';
 import { APP_HEADER_ID, TURBO_HEADER_END_ID, TURBO_HEADER_MID_ID, TurboModeSwitch, setTurbo, turboSummary, useTurbo } from './turbo/TurboMode';
 import { CenteredPanel } from './CenteredPanel';
 import { TaskIcons } from './TaskIcons';
@@ -336,6 +337,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               ? `${updateState.currentVersion} · up to date`
               : `Version ${updateState.currentVersion}`;
   const appSize = useAppSize();
+  const { apps: aiApps } = useAiApps();
   const appSpacing = useAppSpacing();
   const turbo = useTurbo();
   const hubItems: ToolsHubItem[] = [
@@ -448,6 +450,16 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       icon: ALargeSmall,
       tone: 'slate',
       onOpen: openAppSize,
+    },
+    aiAppsSupported() && {
+      id: 'ai-apps',
+      group: 'App',
+      label: 'Use from AI apps',
+      hint: "Connect DHVANI's tools to Claude Desktop, Antigravity, Codex or Cursor (MCP)",
+      summary: aiAppsSummary(aiApps),
+      icon: Plug,
+      tone: 'slate',
+      onOpen: openAiApps,
     },
     updatesSupported() && {
       id: 'updates',
@@ -659,6 +671,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           {/* The update window and notices; on Windows also a small chip while an update gets ready, then "Restart for X" (Tools → Check for updates otherwise). Desktop app only; a running dub or sync holds back the restart. */}
           <UpdateControl busy={Boolean(activity)} />
           <AppSizeWindow />
+          <AiAppsWindow />
 
           <div className="relative">
             <button

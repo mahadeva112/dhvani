@@ -49,3 +49,11 @@ contextBridge.exposeInMainWorld('dhvaniView', {
     return () => ipcRenderer.removeListener('view:zoom', listener);
   },
 });
+
+/** Use from AI apps: the dhvani MCP server in Claude Desktop, Antigravity, Codex and Cursor. */
+contextBridge.exposeInMainWorld('dhvaniAiApps', {
+  list: () => ipcRenderer.invoke('ai-apps:list'),
+  connect: (id) => ipcRenderer.invoke('ai-apps:connect', id),
+  disconnect: (id) => ipcRenderer.invoke('ai-apps:disconnect', id),
+  showFile: (file) => ipcRenderer.invoke('ai-apps:show-file', file),
+});

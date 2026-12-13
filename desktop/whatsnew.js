@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.142',
+    changes: [
+      'Use DHVANI from AI apps: Tools → Use from AI apps connects Claude Desktop, Antigravity, Codex or Cursor with one click. They can then transcribe, translate an SRT, speak a line and time dub subtitles through the DHVANI that is open.',
+    ],
+  },
+  {
     version: '1.5.141',
     changes: [
       'The dub progress no longer sits at 2% while the script is read in one take: the bar now moves with the read, and Sync fills the rest.',

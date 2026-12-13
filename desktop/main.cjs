@@ -7,6 +7,7 @@ const { fork, execFile, spawn } = require('node:child_process');
 const { app, BrowserWindow, shell, dialog, Menu, ipcMain, session, net: electronNet, contentTracing } = require('electron');
 const { summarizeFreezeTrace, describeFreezeMemory, FREEZE_TRACE_CATEGORIES } = require('./freezeTrace.cjs');
 const sbs = require('./sideBySide.cjs');
+const aiApps = require('./aiApps.cjs');
 
 /**
  * DHVANI desktop shell.
@@ -641,6 +642,37 @@ ipcMain.handle('files:pick-save', async (_event, options) => {
   });
   return result.canceled ? null : result.filePath || null;
 });
+
+/**
+ * Use from AI apps: the `dhvani` MCP server in Claude Desktop, Antigravity,
+ * Codex and Cursor, started by this executable as plain Node.
+ */
+const aiAppPaths = () => ({ execPath: process.execPath, serverPath: path.join(APP_ROOT, 'mcp', 'server.js') });
+const aiAppsAnswer = (run) => {
+  try {
+    run();
+    return { ok: true, apps: aiApps.listConnections(aiAppPaths()) };
+  } catch (err) {
+    return { ok: false, error: err.message, apps: aiApps.listConnections(aiAppPaths()) };
+  }
+};
+ipcMain.handle('ai-apps:list', () => aiAppsAnswer(() => {}));
+ipcMain.handle('ai-apps:connect', (_event, id) => aiAppsAnswer(() => aiApps.connect(String(id), aiAppPaths())));
+ipcMain.handle('ai-apps:disconnect', (_event, id) => aiAppsAnswer(() => aiApps.disconnect(String(id))));
+ipcMain.handle('ai-apps:show-file', (_event, file) => {
+  const known = aiApps.listConnections(aiAppPaths()).some((app) => app.file === file);
+  if (known && typeof file === 'string' && fs.existsSync(file)) shell.showItemInFolder(file);
+});
+/** An update or a move puts DHVANI somewhere else: the entries it wrote follow it. */
+const refreshAiApps = () => {
+  if (!app.isPackaged) return; // A dev run must not take over the installed app's entries.
+  try {
+    const changed = aiApps.refreshConnections(aiAppPaths());
+    if (changed.length) appendLog(`[ai-apps] pointed ${changed.join(', ')} at ${process.execPath}\n`);
+  } catch (err) {
+    appendLog(`[ai-apps] could not refresh: ${err.message}\n`);
+  }
+};
 
 const setupAutoUpdates = () => {
   ipcMain.handle('updates:get-state', () => updateState);
@@ -1640,6 +1672,7 @@ if (handedOff) {
       backendReady = true;
       mainWindow?.loadURL(APP_URL);
       settleSideBySide();
+      refreshAiApps();
     } catch (err) {
       if (err.silent) {
         app.quit();
