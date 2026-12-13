@@ -24,8 +24,7 @@ import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize, useAppSpacing }
 import { ALargeSmall, Columns2, Clapperboard } from 'lucide-react';
 import { APP_HEADER_ID, TURBO_HEADER_END_ID, TURBO_HEADER_MID_ID, TurboModeSwitch, setTurbo, turboSummary, useTurbo } from './turbo/TurboMode';
 import { CenteredPanel } from './CenteredPanel';
-import { ArchiveChip } from './ArchiveChip';
-import { ClickupChip } from './ClickupChip';
+import { TaskMenu } from './TaskMenu';
 import { STEP_HEADER_SLOT_ID } from './stepHeaderSlot';
 import { ToolsHub, type ToolsHubItem } from './ToolsHub';
 import { OPEN_TOOLS_EVENT } from './toolsReturn';
@@ -576,8 +575,6 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           ) : (
             <span className="hidden sm:block text-[12.5px] text-slate-500 truncate">No media yet. Drop a file to start.</span>
           )}
-          {activeJob?.file && <ArchiveChip />}
-          {activeJob?.clickup && <ClickupChip job={activeJob} />}
         </div>
 
         {/* Centre: the three steps */}
@@ -805,6 +802,9 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               </div>
             </CenteredPanel>
           </div>
+
+          {/* Task: the project's ClickUp task and Archive in one menu (Mock C). */}
+          {activeJob?.file && <TaskMenu job={activeJob} />}
 
           {/* On Pro's first page with no file the Projects button sits under the drop area instead. */}
           {onOpenQueue && !(activeJob === null && activeStep === 1 && !turbo) && (

@@ -77,3 +77,27 @@ test('log lines go on top in the team style', () => {
   assert.equal(withLogLine('[12 Dec 12:25] ✅ Metadata done', line), '[13 Dec 16:05] 🎙 Dub done\n[12 Dec 12:25] ✅ Metadata done');
   assert.equal(withLogLine('', line), line);
 });
+
+test('empty fields of other languages do not decide the language or where logs go', () => {
+  const t = readTask({
+    id: '14zqtjnv0qn',
+    name: 'A Tip To Improve Sleep',
+    status: 'proofing done',
+    custom_fields: [
+      { id: 'mt', name: 'Translator (Marathi)', type: 'drop_down' },
+      { id: 'ml', name: 'Logs (Marathi)', type: 'text' },
+      { id: 'mti', name: 'Video title (Marathi)', type: 'text' },
+      { id: 'vt', name: 'Video type', type: 'drop_down', value: { name: 'Reel' } },
+      { id: 'ht', name: 'Translator (Hindi)', type: 'drop_down', value: { name: 'AI' } },
+      { id: 'hti', name: 'Video title (Hindi)', type: 'text', value: 'A Tip To Improve Sleep\n━━━━━━\nHindi:\n1. रात भर जागते रहते हो?' },
+      { id: 'hl', name: 'Logs (Hindi)', type: 'text', value: '[7 Dec 12:55] ✅ Metadata done' },
+      { id: 'en', name: 'Eng Link', type: 'url', value: 'https://www.instagram.com/reels/DS95fWUkwqj/' },
+    ],
+  });
+  assert.equal(t.language, 'Hindi');
+  assert.equal(t.archive.fields.lang, 'hin');
+  assert.equal(t.logsFieldId, 'hl');
+  assert.equal(t.localTitle, 'रात भर जागते रहते हो?');
+  assert.equal(t.archive.category, 'instagram');
+  assert.equal(t.video.id, 'DS95fWUkwqj');
+});

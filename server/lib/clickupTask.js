@@ -26,13 +26,41 @@ export const fieldText = (field) => {
   return String(v);
 };
 
-/** The language a list is for, from its "(Hindi)"-style field names. */
+/** The language in a field's name: "Logs (Hindi)" → Hindi; "(ILP)", "(Description)" are not languages. */
+const nameLanguage = (field) => {
+  const m = /\(([A-Za-z]+)\)\s*$/.exec(String(field?.name || ''));
+  return m && languageCode(m[1]) ? m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() : '';
+};
+
+/**
+ * The language a task is dubbed into, from its "(Hindi)"-style field names.
+ *
+ * A view can carry every language's fields on every task ("Logs (Marathi)"
+ * left empty on a Hindi task), so the fields that hold something decide: the
+ * language most of them name. Empty ones count only when nothing is filled.
+ */
 export const taskLanguage = (task) => {
-  for (const f of task.custom_fields || []) {
-    const m = /\(([A-Za-z]+)\)\s*$/.exec(String(f.name || ''));
-    if (m && !/^ILP$/i.test(m[1]) && languageCode(m[1])) return m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
-  }
-  return '';
+  const count = (fields) => {
+    const tally = new Map();
+    for (const f of fields) {
+      const lang = nameLanguage(f);
+      if (lang) tally.set(lang, (tally.get(lang) ?? 0) + 1);
+    }
+    return [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+  };
+  const all = task.custom_fields || [];
+  return count(all.filter((f) => fieldText(f).trim())) || count(all);
+};
+
+/** A field by name, the task's own language first: "Logs (Hindi)" over an empty "Logs (Marathi)". */
+const fieldFor = (task, language, test) => {
+  const matches = (task.custom_fields || []).filter((f) => test(String(f.name || '').trim()));
+  return (
+    matches.find((f) => language && nameLanguage(f) === language) ??
+    matches.find((f) => fieldText(f).trim()) ??
+    matches.find((f) => !nameLanguage(f)) ??
+    matches[0]
+  );
 };
 
 /** "2026 ko apna..." titles come after a ━━ line; the English title is before it. */
@@ -73,10 +101,10 @@ export const readTask = (task) => {
   const link = fieldText(fieldByName(task, (n) => /^eng(lish)?\s*link$/i.test(n)));
   const kind = fieldText(fieldByName(task, (n) => /^video\s*type$/i.test(n)));
   const scriptLink = fieldText(fieldByName(task, (n) => /^script\s*link/i.test(n)));
-  const logsField = fieldByName(task, (n) => /^logs\b/i.test(n));
-  const titleField = fieldByName(task, (n) => /^video\s*title\s*\((?!description)/i.test(n));
-  const thumbField = fieldByName(task, (n) => /^thumb?n?ail\s*text/i.test(n));
   const language = taskLanguage(task);
+  const logsField = fieldFor(task, language, (n) => /^logs\b/i.test(n));
+  const titleField = fieldFor(task, language, (n) => /^video\s*title\s*\((?!description)/i.test(n));
+  const thumbField = fieldFor(task, language, (n) => /^thumb?n?ail\s*text/i.test(n));
   const video = extractVideoId(link);
   const title = cleanTitle(englishTitle(task.name));
   const localTitle = (() => {

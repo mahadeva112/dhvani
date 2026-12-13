@@ -5374,8 +5374,8 @@ export default function App() {
   const [clickupTask, setClickupTask] = useState<ClickupTask | null>(null);
   useEffect(() => {
     const changed = (e: Event) => {
-      const { jobId, clickup } = (e as CustomEvent<{ jobId: string; clickup: ProjectClickup }>).detail;
-      if (jobId) updateJob(jobId, { clickup });
+      const { jobId, clickup, patch } = (e as CustomEvent<{ jobId: string; clickup?: ProjectClickup; patch?: Partial<BatchJob> }>).detail;
+      if (jobId) updateJob(jobId, { ...(clickup ? { clickup } : {}), ...(patch ?? {}) });
     };
     window.addEventListener(CLICKUP_CHANGED_EVENT, changed);
     return () => window.removeEventListener(CLICKUP_CHANGED_EVENT, changed);

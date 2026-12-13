@@ -122,6 +122,8 @@ const DHVANI_LANGUAGE_CODES = {
   telugu: 'tel',
   english: 'eng',
 };
+/** The archive languages Dhvani works in: its 12 dub languages and English, in the app's order. */
+export const APP_LANGUAGE_CODES = [...new Set(Object.values(DHVANI_LANGUAGE_CODES))];
 /** The archive's three-letter code for a dub language as Dhvani names it; '' when it has none. */
 export const languageCode = (name) => {
   const key = String(name || '').trim().toLowerCase();

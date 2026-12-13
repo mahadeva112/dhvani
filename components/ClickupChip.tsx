@@ -1,11 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ExternalLink, FileText, ListChecks, Loader2, TriangleAlert, X } from 'lucide-react';
+import { Check, ExternalLink, FileText, Film, FolderOpen, ListChecks, Loader2, TriangleAlert, X } from 'lucide-react';
 import { Select } from './Select';
 import { StatusPill } from './ClickupTasks';
+import { AnchoredPopover } from './AnchoredPopover';
+import { openArchive } from './ArchiveWindow';
 import { useArchive } from '../services/archive';
+import { categoryById } from '../server/lib/archiveNamer.js';
 import {
   CLICKUP_CHANGED_EVENT,
   dropTaskScript,
+  hasScript,
   logToClickup,
   openOutside,
   pasteScript,
@@ -18,18 +22,37 @@ import {
 import type { BatchJob } from '../types';
 
 /*
- * The header's ClickUp chip (Mock C, 2026-12-13), beside Archive, on projects
- * opened from a ClickUp task: the task's status; a panel with its Logs, the
- * script waiting to be placed, and Log to ClickUp, which puts a line on top of
- * the task's Logs and moves its status only to the one picked.
+ * The ClickUp task panel (Mock C, 2026-12-13), opened from the header's
+ * Task menu on projects opened from a ClickUp task. It shows the
+ * task in full (titles, type, language, due, links), the script waiting to be
+ * placed, the Logs, and Log to ClickUp, which puts a line on top of the task's
+ * Logs and moves its status only to the one picked.
  */
 
 const KEEP = '__keep__';
 
-export const ClickupChip: React.FC<{ job: BatchJob }> = ({ job }) => {
+const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <div className="flex items-start gap-3 py-1.5 border-b border-dashed border-slate-800 last:border-0 text-[12.5px]">
+    <span className="w-24 shrink-0 text-slate-500">{label}</span>
+    <span className="min-w-0 flex-1 text-slate-100 break-words">{children}</span>
+  </div>
+);
+
+const LinkButton: React.FC<{ icon: React.ComponentType<{ className?: string }>; label: string; url: string }> = ({ icon: Icon, label, url }) => (
+  <button
+    type="button"
+    onClick={() => openOutside(url)}
+    className="h-7 px-2.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-[11.5px] text-slate-200 inline-flex items-center gap-1.5 cursor-default"
+  >
+    <Icon className="w-3.5 h-3.5" /> {label}
+  </button>
+);
+
+/** The ClickUp task's panel, opened from the header's Task menu. */
+export const ClickupPanel: React.FC<{ job: BatchJob; anchor: HTMLElement | null; onClose: () => void }> = ({ job, anchor, onClose }) => {
   const link = job.clickup as ProjectClickup;
   const { plan } = useArchive();
-  const [open, setOpen] = useState(false);
+  const open = true;
   const [task, setTask] = useState<ClickupTask | null>(null);
   const [statuses, setStatuses] = useState<ClickupStatus[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -57,8 +80,8 @@ export const ClickupChip: React.FC<{ job: BatchJob }> = ({ job }) => {
 
   const status = task?.status ?? link.status;
   const color = task?.statusColor ?? link.statusColor;
-  const changed = (next: Partial<ProjectClickup>) =>
-    window.dispatchEvent(new CustomEvent(CLICKUP_CHANGED_EVENT, { detail: { jobId: job.id, clickup: { ...link, ...next } } }));
+  const send = (detail: { clickup?: ProjectClickup; patch?: Partial<BatchJob> }) =>
+    window.dispatchEvent(new CustomEvent(CLICKUP_CHANGED_EVENT, { detail: { jobId: job.id, ...detail } }));
 
   const log = async () => {
     setBusy(true);
@@ -68,7 +91,7 @@ export const ClickupChip: React.FC<{ job: BatchJob }> = ({ job }) => {
       setTask(r.task);
       setLogged(true);
       setMoveTo(KEEP);
-      changed({ status: r.task.status, statusColor: r.task.statusColor, loggedAt: Date.now() });
+      send({ clickup: { ...link, status: r.task.status, statusColor: r.task.statusColor, loggedAt: Date.now() } });
     } catch (e: any) {
       setError(e?.message || 'ClickUp did not take the log.');
     } finally {
@@ -76,49 +99,95 @@ export const ClickupChip: React.FC<{ job: BatchJob }> = ({ job }) => {
     }
   };
 
-  const logs = (task?.logs ?? '').split('\n').filter(Boolean).slice(0, 6);
+  // The task's language and the project's, when an older Dhvani read them wrong.
+  const taskLang = task?.language || '';
+  const taskCode = task?.archive.fields.lang || '';
+  const archiveLang = job.archive?.fields?.lang || '';
+  const wrongLanguage = Boolean(task && taskLang && (job.language !== taskLang || (archiveLang && archiveLang !== taskCode)));
+  const useTaskLanguage = () =>
+    send({
+      patch: {
+        language: taskLang,
+        ...(job.archive ? { archive: { ...job.archive, fields: { ...job.archive.fields, lang: taskCode } } } : {}),
+      },
+    });
+
+  const logs = (task?.logs ?? '').split('\n').filter(Boolean);
+  const cat = task ? categoryById(task.archive.category) : null;
 
   return (
-    <span className="relative hidden md:inline-flex shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        title={`ClickUp task: ${link.name}`}
-        aria-expanded={open}
-        className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-violet-500/40 bg-violet-500/[0.08] text-violet-200 hover:bg-violet-500/15 text-[11.5px] whitespace-nowrap cursor-default"
-      >
-        <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
-        ClickUp
-        <span className="text-violet-300/80 capitalize">· {status}</span>
-        {script && transcribed && <span className="w-1.5 h-1.5 rounded-full bg-amber-400" aria-label="A script is waiting" />}
-      </button>
-
+    <>
       {open && (
-        <>
-          <span className="fixed inset-0 z-[60]" onClick={() => setOpen(false)} aria-hidden="true" />
-          <div
-            role="dialog"
-            aria-label="ClickUp task"
-            className="absolute left-0 top-9 z-[61] w-[26rem] rounded-2xl border border-slate-700 bg-slate-900/[0.98] backdrop-blur shadow-2xl shadow-black/60 p-3.5"
-          >
-            <div className="flex items-start gap-2">
-              <span className="min-w-0 flex-1">
-                <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">ClickUp task</span>
-                <span className="block text-[13.5px] font-semibold text-slate-100 leading-snug mt-0.5">{link.name}</span>
+        <AnchoredPopover anchor={anchor} onClose={onClose} width={460} height={640} label="ClickUp task">
+          <div className="flex items-start gap-2 px-4 pt-3.5 pb-3 border-b border-slate-800">
+            <span className="w-9 h-9 rounded-xl bg-violet-500/15 text-violet-300 flex items-center justify-center shrink-0">
+              <ListChecks className="w-[18px] h-[18px]" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] font-semibold text-slate-100 leading-snug">{task?.englishTitle || link.name}</span>
+              <span className="mt-1 flex items-center gap-2">
+                <StatusPill status={status} color={color} />
+                {task?.due && (
+                  <span className="text-[11.5px] text-slate-400">
+                    due {new Date(`${task.due}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                  </span>
+                )}
               </span>
-              <button type="button" onClick={() => openOutside(link.url)} title="Open in ClickUp" aria-label="Open in ClickUp" className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 cursor-default">
-                <ExternalLink className="w-3.5 h-3.5" />
-              </button>
-              <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 cursor-default">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <div className="mt-2">
-              <StatusPill status={status} color={color} />
+            </span>
+            <button type="button" onClick={() => onClose()} aria-label="Close" className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 cursor-default">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3.5">
+            {task === null && !error && (
+              <p className="flex items-center gap-2 text-[12.5px] text-slate-400">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading the task…
+              </p>
+            )}
+
+            {wrongLanguage && (
+              <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/[0.07] px-3 py-2.5">
+                <TriangleAlert className="w-4 h-4 text-amber-300 shrink-0" />
+                <span className="min-w-0 flex-1 text-[12px] text-amber-100">
+                  The task is in {taskLang}; this project is set to {job.language || 'another language'}
+                  {archiveLang && archiveLang !== taskCode ? ` (archive: ${archiveLang})` : ''}.
+                </span>
+                <button type="button" onClick={useTaskLanguage} className="h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-amber-950 text-[11.5px] font-semibold cursor-default shrink-0">
+                  Use {taskLang}
+                </button>
+              </div>
+            )}
+
+            {task && (
+              <div>
+                <Row label="Title">{task.localTitle || '—'}</Row>
+                {task.thumbnailText && <Row label="Thumbnail">{task.thumbnailText}</Row>}
+                <Row label="Type">
+                  {task.kind || '—'}
+                  {cat && <span className="text-slate-500"> · archive {cat.ref} {cat.id === 'instagram' ? 'Instagram' : 'Dubbed YouTube'}</span>}
+                </Row>
+                <Row label="Dub language">{taskLang || '—'}</Row>
+                <Row label="Video">
+                  <span className="font-mono text-[12px]">{task.video.id || '—'}</span>
+                  {task.video.platform && <span className="text-slate-500"> · {task.video.platform === 'IG' ? 'Instagram' : 'YouTube'}</span>}
+                </Row>
+                <Row label="Archive">
+                  <button type="button" onClick={openArchive} className="font-mono text-[11.5px] text-emerald-300 hover:underline text-left break-all cursor-default">
+                    {plan.folder ?? 'Not named yet'}
+                  </button>
+                </Row>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <LinkButton icon={ExternalLink} label="Open in ClickUp" url={link.url} />
+              {(task?.link || link.link) && <LinkButton icon={Film} label="Original video" url={(task?.link || link.link)!} />}
+              {task && hasScript(task) && <LinkButton icon={FolderOpen} label="Script folder" url={task.scriptLink} />}
             </div>
 
             {script && (
-              <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-3 py-2">
+              <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-3 py-2.5">
                 <FileText className="w-4 h-4 text-amber-300 shrink-0" />
                 <span className="min-w-0 flex-1 text-[12px] text-amber-100">
                   <span className="block truncate">{script.name}</span>
@@ -130,47 +199,46 @@ export const ClickupChip: React.FC<{ job: BatchJob }> = ({ job }) => {
                   onClick={() => {
                     pasteScript({ file: script });
                     dropTaskScript(job.id);
-                    setOpen(false);
+                    onClose();
                   }}
-                  className="h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-amber-950 text-[11.5px] font-semibold cursor-default"
+                  className="h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-amber-950 text-[11.5px] font-semibold cursor-default shrink-0"
                 >
                   Place script
                 </button>
               </div>
             )}
 
-            <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Logs</p>
-            <div className="mt-1 rounded-lg bg-slate-950/70 border border-slate-800 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-slate-400 min-h-[3rem]">
-              {task === null && !error ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <Loader2 className="w-3 h-3 animate-spin" /> Reading…
-                </span>
-              ) : logs.length ? (
-                logs.map((l, i) => (
-                  <div key={i} className={`truncate ${i === 0 && logged ? 'text-emerald-300' : ''}`} title={l}>
-                    {l}
-                  </div>
-                ))
-              ) : (
-                <span className="text-slate-600">Nothing logged yet.</span>
-              )}
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Logs</p>
+              <div className="rounded-lg bg-slate-950/70 border border-slate-800 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-slate-300 max-h-40 overflow-y-auto">
+                {logs.length ? (
+                  logs.map((l, i) => (
+                    <div key={i} className={`whitespace-pre-wrap break-words ${i === 0 && logged ? 'text-emerald-300' : ''}`}>
+                      {l}
+                    </div>
+                  ))
+                ) : (
+                  <span className="text-slate-600">{task ? 'Nothing logged yet.' : '…'}</span>
+                )}
+              </div>
             </div>
+          </div>
 
-            <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Log to ClickUp</p>
+          <div className="px-4 py-3 border-t border-slate-800 bg-slate-950/40">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Log to ClickUp</p>
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
               spellCheck={false}
-              className="mt-1 w-full h-9 px-3 rounded-lg bg-slate-950/60 border border-slate-700 text-[12.5px] text-slate-100 focus:outline-none focus:border-violet-500/60"
+              className="w-full h-9 px-3 rounded-lg bg-slate-950/60 border border-slate-700 text-[12.5px] text-slate-100 focus:outline-none focus:border-violet-500/60"
             />
             <div className="mt-2 flex items-center gap-2">
-              <span className="text-[12px] text-slate-400 shrink-0">Status</span>
               <Select
                 value={moveTo}
                 onChange={setMoveTo}
                 ariaLabel="Move the task to"
                 className="flex-1 min-w-0"
-                options={[{ value: KEEP, label: `Keep: ${status}` }, ...statuses.filter((s) => s.status !== status).map((s) => ({ value: s.status, label: `Move to ${s.status}` }))]}
+                options={[{ value: KEEP, label: `Status stays: ${status}` }, ...statuses.filter((s) => s.status !== status).map((s) => ({ value: s.status, label: `Move to ${s.status}` }))]}
               />
               <button
                 type="button"
@@ -188,8 +256,8 @@ export const ClickupChip: React.FC<{ job: BatchJob }> = ({ job }) => {
               </p>
             )}
           </div>
-        </>
+        </AnchoredPopover>
       )}
-    </span>
+    </>
   );
 };

@@ -19,7 +19,7 @@ import {
   type ArchiveStatus,
   type ProjectArchive,
 } from '../services/archive';
-import { CATEGORIES, categoryById, channels, cleanTitle, departments, extractVideoId, languages } from '../server/lib/archiveNamer.js';
+import { APP_LANGUAGE_CODES, CATEGORIES, categoryById, channels, cleanTitle, departments, extractVideoId, languages } from '../server/lib/archiveNamer.js';
 
 /*
  * Archive (Mock A, 2026-12-12): the project's ILP archive name built from a
@@ -60,7 +60,17 @@ const Switch: React.FC<{ label: string; on: boolean; onChange: (on: boolean) => 
 );
 
 const CATEGORY_OPTIONS: SelectOption[] = CATEGORIES.filter((c) => c.files).map((c) => ({ value: c.id, label: `${c.ref} ${c.label}` }));
-const LANGUAGE_OPTIONS: SelectOption[] = languages.map((l) => ({ value: l.code, label: l.name, hint: l.code }));
+// Only the languages Dhvani dubs into, and English; the archive's other 29 never come up here.
+const languageOption = (l: { code: string; name: string }): SelectOption => ({ value: l.code, label: l.name.replace(/\s*\(.*\)$/, ''), hint: l.code });
+const LANGUAGE_OPTIONS: SelectOption[] = APP_LANGUAGE_CODES.map((code) => languages.find((l) => l.code === code))
+  .filter(Boolean)
+  .map((l) => languageOption(l!));
+/** The list, plus a project's own code when an older archive set one outside it, so it still shows. */
+const languageOptions = (value: string): SelectOption[] => {
+  if (!value || LANGUAGE_OPTIONS.some((o) => o.value === value)) return LANGUAGE_OPTIONS;
+  const old = languages.find((l) => l.code === value);
+  return old ? [...LANGUAGE_OPTIONS, languageOption(old)] : LANGUAGE_OPTIONS;
+};
 const DEPARTMENT_OPTIONS: SelectOption[] = departments.map((d: { code: string; name?: string }) => ({ value: d.code, label: d.name ? `${d.code} · ${d.name}` : d.code }));
 const channelOptions = (platforms?: string[]): SelectOption[] =>
   channels.filter((c) => !platforms || platforms.includes(c.platform)).map((c) => ({ value: c.code, label: `${c.code} · ${c.name}` }));
@@ -162,7 +172,7 @@ export const ArchiveWindow: React.FC<{ job: BatchJob | null; onClose: () => void
       case 'channel':
         return <Select value={value} onChange={(v) => setField(f.key, v)} options={channelOptions(f.platforms)} ariaLabel={f.label} className="w-full" />;
       case 'lang':
-        return <Select value={value} onChange={(v) => setField(f.key, v)} options={LANGUAGE_OPTIONS} ariaLabel={f.label} placeholder="Pick the language" className="w-full" />;
+        return <Select value={value} onChange={(v) => setField(f.key, v)} options={languageOptions(value)} ariaLabel={f.label} placeholder="Pick the language" className="w-full" />;
       case 'department':
         return <Select value={value} onChange={(v) => setField(f.key, v)} options={DEPARTMENT_OPTIONS} ariaLabel={f.label} placeholder="Pick the department" className="w-full" />;
       case 'select':
