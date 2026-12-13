@@ -226,14 +226,36 @@ export const SyncProgressPage: React.FC<SyncProgressPageProps> = ({
   const steps = SYNC_STEPS.filter((s) => s.phase !== 'suggesting' || suggesting || (progress?.step ?? 0) === 7 || (done?.summary.suggestionsAsked ?? 0) > 0);
   const step = done ? SYNC_STEPS.length + 1 : progress?.step ?? 0;
   const waiting = Boolean(waitingFor) && !done;
-  const pct = done ? 100 : waiting ? null : Math.round(Math.min(0.98, syncFraction(progress)) * 100);
-
   const unitCount = progress?.unitCount ?? 0;
   const toVoice = progress?.unitsToVoice ?? 0;
   const voiced = Math.min(progress?.unitsVoiced ?? 0, toVoice);
   const kept = step >= 2 && unitCount > 0 ? Math.max(0, unitCount - toVoice) : 0;
   const continuous = Boolean(reading && reading.phase !== 'done' && reading.totalChars > 0);
   const readShare = continuous ? Math.min(1, reading!.charsDone / reading!.totalChars) : 0;
+  /*
+   * A continuous read runs in the app before Sync itself starts, so Sync has
+   * no progress yet: the read is what moves the bar. It is most of the time
+   * (about 25 s of 32 on a 31-line dub), so it takes the bar to 70%; Sync's
+   * own steps fill the rest.
+   */
+  const readingFirst = !progress && !done && Boolean(reading && reading.phase !== 'done');
+  const READ_SHARE_OF_BAR = 0.7;
+  // Whether this run read in one take first, so Sync's own steps go on from where the read left the bar.
+  const readThisRun = useRef<{ startedAt: number | null; read: boolean }>({ startedAt: null, read: false });
+  if (readThisRun.current.startedAt !== (run?.startedAt ?? null)) readThisRun.current = { startedAt: run?.startedAt ?? null, read: false };
+  if (readingFirst && continuous) readThisRun.current.read = true;
+  const fraction = readingFirst
+    ? 0.02 + readShare * (READ_SHARE_OF_BAR - 0.02)
+    : readThisRun.current.read && !done
+      ? READ_SHARE_OF_BAR + syncFraction(progress) * (1 - READ_SHARE_OF_BAR)
+      : syncFraction(progress);
+  // Never backwards within one run: Sync starts at its first step once the read is in.
+  const highest = useRef<{ startedAt: number | null; pct: number }>({ startedAt: null, pct: 0 });
+  const runStart = run?.startedAt ?? null;
+  if (highest.current.startedAt !== runStart) highest.current = { startedAt: runStart, pct: 0 };
+  const rawPct = done ? 100 : waiting ? null : Math.round(Math.min(0.98, fraction) * 100);
+  if (rawPct !== null) highest.current.pct = Math.max(highest.current.pct, rawPct);
+  const pct = rawPct === null ? null : highest.current.pct;
 
   const tookOf = (n: number) => {
     const s = run?.steps[n];
@@ -287,6 +309,12 @@ export const SyncProgressPage: React.FC<SyncProgressPageProps> = ({
     ? `Starts when “${waitingFor}” finishes`
     : done
       ? null
+      : readingFirst
+        ? reading!.phase === 'listening'
+          ? `Hearing the original${reading!.passageCount ? ` ${reading!.passagesDone} of ${reading!.passageCount}` : ''}`
+          : continuous
+            ? `${SHORT.voicing} · one take`
+            : 'Starting…'
       : !progress || !phaseNow
         ? 'Starting…'
         : step === 2 && continuous

@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.141',
+    changes: [
+      'The dub progress no longer sits at 2% while the script is read in one take: the bar now moves with the read, and Sync fills the rest.',
+    ],
+  },
+  {
     version: '1.5.140',
     changes: [
       'Dubbing is calmer: the top bar shows just a spinner and one word, and the dub progress is one small card with a bar (Details shows the steps). When the dub is made, its page opens straight away.',
