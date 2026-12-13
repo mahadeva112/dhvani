@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.144',
+    changes: [
+      'The timeline playhead moves with the lanes again while you scroll with the wheel, as in DaVinci and REAPER, instead of lagging and then jumping.',
+    ],
+  },
+  {
     version: '1.5.143',
     changes: [
       'Translation keeps the meaning first: a line that lost a "not" or a word is sent back, a fix that loses meaning is never kept, and a long line is said shorter in other words instead of being cut. Fast checks the lines most likely to have lost a word.',
