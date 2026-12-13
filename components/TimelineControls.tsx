@@ -149,7 +149,13 @@ const useZoomFromZero = (total: number, currentTime: number, { wheelScrollsTime 
   const [rawStart, setRawStart] = useState(0);
   // Where the drawn window starts; while gliding, what is on screen may have moved on from it.
   const windowStart = clamp(rawStart, 0, maxStart);
-  const [follow, setFollow] = useState(true);
+  const [follow, setFollowState] = useState(true);
+  // Read at once by the playheads: a wheel scroll stops following before React draws again.
+  const followRef = useRef(true);
+  const setFollow = (on: boolean) => {
+    followRef.current = on;
+    setFollowState(on);
+  };
   const zoomedIn = windowSeconds < fullSpan;
   const ahead = (glide || smoothScroll) && zoomedIn ? windowSeconds * GLIDE_AHEAD : 0;
   /** With `smoothScroll`, as much again is drawn before the left edge, for a scroll back to move into. */
@@ -158,12 +164,22 @@ const useZoomFromZero = (total: number, currentTime: number, { wheelScrollsTime 
   // What is on screen starts here: windowStart, or further on while gliding.
   const view = useRef(windowStart);
   const strips = useRef(new Set<HTMLElement | SVGElement>());
+  /** Told each time what is on screen moves, so the playheads move with the lanes in the same frame. */
+  const viewers = useRef(new Set<() => void>());
+  const painting = useRef(false);
   const paint = () => {
     const moved = ((view.current - windowStart) / windowSeconds) * 100;
     const transform = Math.abs(moved) < 1e-4 ? '' : `translate3d(${-moved}%, 0, 0)`;
     strips.current.forEach((el) => {
       if (el.style.transform !== transform) el.style.transform = transform;
     });
+    if (painting.current) return;
+    painting.current = true;
+    try {
+      viewers.current.forEach((fn) => fn());
+    } finally {
+      painting.current = false;
+    }
   };
   /** For each element drawn in window time that moves while gliding: it must be as wide as the window. */
   const strip = useCallback((el: HTMLElement | SVGElement | null) => {
@@ -342,6 +358,14 @@ const useZoomFromZero = (total: number, currentTime: number, { wheelScrollsTime 
     };
   }, []);
 
+  const followNow = useCallback(() => followRef.current, []);
+  const watchView = useCallback((fn: () => void) => {
+    viewers.current.add(fn);
+    return () => {
+      viewers.current.delete(fn);
+    };
+  }, []);
+
   return {
     windowStart,
     windowSeconds,
@@ -362,6 +386,10 @@ const useZoomFromZero = (total: number, currentTime: number, { wheelScrollsTime 
     canZoomIn: windowSeconds > MIN_WINDOW_SECONDS + 1e-6,
     canZoomOut: windowSeconds < maxSpan - 1e-6,
     follow,
+    /** `follow` as it is now, before React draws again. */
+    followNow,
+    /** Calls `fn` whenever what is on screen moves (a wheel scroll slides it without drawing again); returns the stop. */
+    watchView,
     setFollow,
     scrollTo,
     smoothScrollTo,
@@ -540,6 +568,7 @@ export const useWindowPlayheads = ({
   follow,
   onFollow,
   glideTo,
+  view,
   hidden = false,
 }: {
   reportedTime: number;
@@ -552,6 +581,12 @@ export const useWindowPlayheads = ({
   onFollow: (time: number) => void;
   /** The zoom's `glideTo`: following playback, the timeline moves under the playhead instead of paging. */
   glideTo?: (time: number, on: boolean) => number;
+  /**
+   * The zoom, for a timeline that scrolls smoothly: the playheads are placed
+   * against what is on screen (not what was last drawn) and move with each
+   * wheel step, so they never lag the lanes and then jump.
+   */
+  view?: Pick<TimelineZoom, 'viewStart' | 'followNow' | 'watchView'>;
   /** Hides the playheads: the position being heard is not on this timeline's clock. */
   hidden?: boolean;
 }) => {
@@ -559,13 +594,19 @@ export const useWindowPlayheads = ({
   const live = useRef(reportedTime);
   const apply = (t: number) => {
     live.current = t;
-    const gliding = !hidden && follow && isPlaying;
-    const start = glideTo ? glideTo(t, gliding) : windowStart;
+    const following = view ? view.followNow() : follow;
+    const gliding = !hidden && following && isPlaying;
+    const start = glideTo ? glideTo(t, gliding) : view ? view.viewStart() : windowStart;
     const f = (t - start) / windowSeconds;
     heads.current.forEach((el) => placePlayheadAt(el, f, hidden));
-    if (!hidden && follow && !(glideTo && gliding) && (t < start || t > start + windowSeconds)) onFollow(t);
+    if (!hidden && following && !(glideTo && gliding) && (t < start || t > start + windowSeconds)) onFollow(t);
   };
   useLiveFrame(reportedTime, isPlaying, getLiveTime, apply);
+  // A wheel scroll slides the lanes without a new render: the playheads go with them.
+  const applyNow = useRef(apply);
+  applyNow.current = apply;
+  const watchView = view?.watchView;
+  useEffect(() => watchView?.(() => applyNow.current(live.current)), [watchView]);
   // Scrolling the window moves where the position falls in it.
   useLayoutEffect(() => {
     apply(live.current);

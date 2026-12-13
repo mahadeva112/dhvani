@@ -2157,6 +2157,7 @@ export const SyncEditTimeline: React.FC<{
     follow: zoom.follow,
     onFollow: zoom.followTo,
     glideTo: zoom.glideTo,
+    view: zoom,
   });
   // Play follows the playhead again, after a scroll or zoom by hand stopped it.
   useEffect(() => {
