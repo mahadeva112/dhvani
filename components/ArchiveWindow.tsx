@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Captions, Check, CircleDashed, FileText, Film, FolderOpen, Loader2, Mic, Package, TriangleAlert } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 import { Select, type SelectOption } from './Select';
+import { DatePicker } from './DatePicker';
 import type { BatchJob } from '../types';
 import {
   ARCHIVE_CHANGED_EVENT,
@@ -190,9 +191,9 @@ export const ArchiveWindow: React.FC<{ job: BatchJob | null; onClose: () => void
           />
         );
       case 'date':
-        return <input type="date" className={`${input} [color-scheme:dark]`} value={value} onChange={(e) => setField(f.key, e.target.value)} />;
+        return <DatePicker value={value} onChange={(v) => setField(f.key, v)} ariaLabel={f.label} />;
       case 'month':
-        return <input type="month" className={`${input} [color-scheme:dark]`} value={value} onChange={(e) => setField(f.key, e.target.value)} />;
+        return <DatePicker mode="month" value={value} onChange={(v) => setField(f.key, v)} ariaLabel={f.label} />;
       default:
         return (
           <div className="relative">
