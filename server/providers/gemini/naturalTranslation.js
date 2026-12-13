@@ -2,6 +2,7 @@ import { ApiError } from '../../errors.js';
 import { logger } from '../../logger.js';
 import { parseJsonResponse } from './client.js';
 import { generateText } from '../textModel.js';
+import { lineSyllables } from '../../lib/syllables.js';
 import { scriptOf, toIsoCode } from '../../lib/languages.js';
 import { examplesBlock } from '../../lib/translationExamples.js';
 import {
@@ -17,6 +18,12 @@ import {
   readRegisterIssues,
   readOfflineIssues,
   readFix,
+  readFixOptions,
+  negationIssues,
+  lostNegation,
+  addsNegation,
+  meaningLosses,
+  losesMeaning,
   sentenceEnding,
   briefBlock,
   dubSyllables,
@@ -197,6 +204,39 @@ export const buildNaturalUnits = (cues, { hardPause = TRANSLATION_PAUSE_SECONDS,
         pausedText: shaped.map((part) => part.text).join(` ${PAUSE_SPLIT} `),
         ...(syllables && { partSyllables: shaped.map((part) => Math.max(1, Math.round(syllables * (talk > 0 ? part.talk / talk : 1 / shaped.length)))) }),
       }),
+    };
+  });
+};
+
+/**
+ * Seconds a sentence's dub may run into the silence after it before the next
+ * line starts: the overflow Sync's "phrase" fit lets a line have without
+ * calling it long (services/fitThresholds.ts ALLOWED_OVERFLOW.phrase). The
+ * translation sizes for the same room Sync gives, so a sentence that fits in
+ * the dub is never sent back as "too long" and shortened for nothing.
+ */
+export const ROOM_AFTER_SECONDS = 0.3;
+
+/**
+ * Units with the room after them added to their syllable budget: the
+ * silence after the sentence's last cue, up to ROOM_AFTER_SECONDS, at the
+ * voice's pace. The last piece between stops gets it.
+ */
+export const withRoomAfter = (units, cues, rateOf) => {
+  const starts = cues.map((c) => Number(c.startTime)).sort((a, b) => a - b);
+  return units.map((unit) => {
+    const last = unit.cues.at(-1);
+    const rate = rateOf(last);
+    if (!unit.syllables || !rate) return unit;
+    const end = Number(last.endTime);
+    const next = starts.find((t) => t >= end - 1e-6 && t > Number(last.startTime));
+    const gap = next === undefined ? ROOM_AFTER_SECONDS : Math.max(0, next - end);
+    const extra = Math.round(Math.min(gap, ROOM_AFTER_SECONDS) * rate);
+    if (!extra) return unit;
+    return {
+      ...unit,
+      syllables: unit.syllables + extra,
+      ...(unit.partSyllables && { partSyllables: unit.partSyllables.map((n, i, all) => (i === all.length - 1 ? n + extra : n)) }),
     };
   });
 };
@@ -489,7 +529,7 @@ const FAST_MEANING_CHECKS = {
   ],
 };
 
-const buildFastPrompt = ({ ids, sourceLanguage, targetLanguage, customPrompt, transcript, context, nearby, names, repairs }) => {
+const buildFastPrompt = ({ ids, sourceLanguage, targetLanguage, customPrompt, transcript, context, nearby, names, repairs, terms = [] }) => {
   const script = scriptOf(targetLanguage);
   const guidance = FAST_LANGUAGE_GUIDANCE[toIsoCode(targetLanguage)];
   return `Translate this transcript into natural, spoken ${targetLanguage} for a dub.${script ? ` Use ${script} script.` : ''}
@@ -499,7 +539,7 @@ Translate each complete sentence as a native speaker would say it. Rebuild it in
 When an image or metaphor is figurative, say what the speaker means in this talk. Keep jokes and meaningful examples intact. When a joke hinges on two similar-sounding words, keep both in a form the audience can say if a natural equivalent would lose the punchline.
 Before returning each sentence, silently compare it with the source. Resolve unclear pronouns from the surrounding sentences and name what they refer to when needed. Preserve cause versus concession, the strength of the claim and the type of each concept (a path, a period, a practice and a place are distinct). Compare unfamiliar names sound by sound and preserve their syllables. Rewrite any phrase that sounds like translated prose, then confirm what it says is still the same. Return the final wording only.${guidance ? `\n${guidance}` : ''}
 Write the whole sentence before placing the source markers ${PAUSE_SPLIT} (a breath or pause) and ${SOFT_SPLIT} (a subtitle boundary) in order at the closest natural phrase breaks. Keep expressions, names and grammatical phrases together. The markers guide timing, never the word order.
-${names.length ? `\nSOURCE NAMES FOR THESE SENTENCES (use the given spoken forms): ${JSON.stringify(names)}\n` : ''}${repairs.size ? `\nFIX THESE SENTENCES (keep the accurate wording and timing markers): ${JSON.stringify(Object.fromEntries(repairs))}\n` : ''}
+${names.length ? `\nSOURCE NAMES FOR THESE SENTENCES (use the given spoken forms): ${JSON.stringify(names)}\n` : ''}${termsBlock(terms)}${repairs.size ? `\nFIX THESE SENTENCES (keep the accurate wording and timing markers): ${JSON.stringify(Object.fromEntries(repairs))}\n` : ''}
 
 ${transcript ? `FULL SOURCE TRANSCRIPT (JSON):\n${transcript}` : `WHOLE-TALK CONTEXT (ordered source sections, JSON):\n${JSON.stringify(context)}\n\nSOURCE SENTENCES AND NEIGHBORS (JSON):\n${JSON.stringify(nearby)}`}
 
@@ -544,7 +584,7 @@ LENGTH FOR THE VOICE
 ${spokenFirst
     ? `- Stay close to it, but the meaning comes first and spoken words second: a sentence in everyday words that runs a syllable or two over is better than a shorter one with a bookish, written or classical word in it. Far under leaves the voice silent while the speaker talks.
 - Reach it by word choice: everyday words, a leaner sentence, dropping a filler or a repeat the speaker did not stress. Never by dropping meaning, never by swapping a word for one that means something else, never by a shorter bookish word, never by padding.`
-    : `- Stay close to it: a little under is better than over; far under leaves the voice silent while the speaker talks.
+    : `- Stay close to it, but the meaning comes first: a sentence that keeps every idea and runs a syllable or two over is better than a shorter one that lost a word. Far under leaves the voice silent while the speaker talks.
 - Reach it by word choice: shorter everyday words, a leaner sentence, dropping a filler the speaker did not stress. Never by dropping meaning, never by swapping a word for one that means something else, never by padding.`}
 - Never clip a phrase below what a speaker would say: keep the noun a phrase needs ("one way is" keeps "way"), even when that runs a syllable or two over.
 ` : ''}
@@ -594,6 +634,30 @@ const writeBatch = async (generate, prompt, ids, options) => {
   }
 };
 
+/** A saved term list (`{ terms, brief }`) as the translation can use it, or null when it holds nothing. */
+export const cleanSavedTerms = (value) => {
+  if (!value || typeof value !== 'object') return null;
+  const terms = mergeTerms([], Array.isArray(value.terms) ? value.terms : []);
+  const brief = value.brief && typeof value.brief === 'object' ? value.brief : null;
+  return terms.length || brief ? { terms, brief } : null;
+};
+
+/**
+ * What a check still doubts after every fix, one entry per sentence: the
+ * meaning problem it found that no kept fix cleared. `problems`: id → text.
+ */
+const doubtsOf = (ids, problems, cleared, finalLines, batch, targetLanguage) => {
+  const out = [];
+  for (const id of ids) {
+    const unit = batch.find((u) => u.id === id);
+    const line = finalLines.get(id);
+    if (!unit || !line) continue;
+    if (lostNegation(unit.text, line, targetLanguage)) out.push({ id, problem: 'the English says "not" and this line may not' });
+    else if (problems.has(id) && !cleared.has(id)) out.push({ id, problem: problems.get(id) });
+  }
+  return out;
+};
+
 const stopsTranslation = (err) => ['invalid_api_key', 'translation_cancelled', 'cancelled'].includes(err?.code) || err?.status === 401 || err?.status === 403;
 
 const nameKey = (text) => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
@@ -604,6 +668,7 @@ const writeFastBatch = async (batch, { generate, apiKey, models, names, ...promp
   const checksById = new Map(batch.map(({ id, text }) => {
     const source = ` ${nameWords(text)} `;
     return [id, {
+      text,
       names: names.filter((name) => source.includes(` ${nameWords(name.english)} `)),
       meaning: meaningChecks.filter((check) => check.source.test(text)),
     }];
@@ -633,6 +698,8 @@ const writeFastBatch = async (batch, { generate, apiKey, models, names, ...promp
         const missingNames = checks.names.filter(({ english, translated }) =>
           !normalized.includes(nameKey(translated)) && !writtenWords.includes(` ${nameWords(english)} `));
         const meaning = checks.meaning.filter((check) => check.fails(line)).map((check) => check.instruction);
+        // A "not" the line lost is caught in code, at no cost.
+        if (lostNegation(checks.text, line, promptOptions.targetLanguage)) meaning.push(NEGATION_REPAIR);
         const needsRepair = missingNames.length > 0 || meaning.length > 0;
         if (!needsRepair) {
           pending.delete(item.id);
@@ -654,7 +721,80 @@ const writeFastBatch = async (batch, { generate, apiKey, models, names, ...promp
     }
   }
   if (!lines.size) throw new ApiError('The fast translation came back without any sentences.', { status: 502, code: 'bad_model_output', retryable: true });
-  return { lines, modelUsed, found, fixed };
+  const checked = await checkFastMeaning(batch, lines, { generate, apiKey, models, names, promptOptions });
+  const unsure = doubtsOf(batch.map((u) => u.id), checked.problems ?? new Map(), checked.cleared ?? new Set(), checked.lines, batch, promptOptions.targetLanguage);
+  return { lines: checked.lines, modelUsed, found: found + checked.found, fixed: fixed + checked.fixed, reverted: checked.reverted, unsure };
+};
+
+const NEGATION_REPAIR = 'The English says "not" / "never" / "no" and this line lost it, so it says the opposite. Keep the negation.';
+
+/**
+ * A Fast line said in fewer syllables than its English: Indian languages take
+ * more syllables than English for the same words, so such a line has most
+ * likely left a word out (the "god" in "some god you believe in"). Only these
+ * are read by a meaning review, so Fast stays fast for every other sentence.
+ */
+export const FAST_AT_RISK_SHARE = 1;
+const atRisk = (unit, line) => {
+  const english = lineSyllables(unit.text);
+  return english >= 4 && dubSyllables(withoutSoft(String(line).split(PAUSE_SPLIT).join(' '))) < english * FAST_AT_RISK_SHARE;
+};
+
+/**
+ * Fast's meaning check: the at-risk lines get one low-effort review; a line
+ * it finds wrong is written once more with what was found, and the new line
+ * is kept only when a second read finds less missing and nothing new missing.
+ */
+const checkFastMeaning = async (batch, lines, { generate, apiKey, models, names, promptOptions }) => {
+  const risky = batch.filter((unit) => lines.has(unit.id) && atRisk(unit, lines.get(unit.id)));
+  if (!risky.length) return { lines, found: 0, fixed: 0, reverted: 0 };
+  const ids = risky.map((u) => u.id);
+  const reviewOptions = { targetLanguage: promptOptions.targetLanguage, apiKey, models, effort: CHECK_EFFORT };
+  const first = await reviewMeaning(generate, risky, lines, reviewOptions);
+  if (!first) return { lines, found: 0, fixed: 0, reverted: 0 };
+  const found = readMeaningIssues(first, ids, { shape: false });
+  if (!found.length) return { lines, found: 0, fixed: 0, reverted: 0 };
+  const problems = new Map(found.flatMap((p) => p.ids.map((id) => [id, p.problem])));
+  const cleared = new Set();
+  const repairs = new Map();
+  for (const p of found) for (const id of p.ids) repairs.set(id, { previous: lines.get(id), meaning: [`A reviewer found: ${p.problem}. Say exactly what the English says, every idea kept, in natural spoken words.`] });
+  const next = new Map(lines);
+  let fixed = 0;
+  let reverted = 0;
+  try {
+    const prompt = buildFastPrompt({ ...promptOptions, ids: [...repairs.keys()], repairs, names: names.filter((name) => risky.some((u) => ` ${nameWords(u.text)} `.includes(` ${nameWords(name.english)} `))) });
+    const answer = await askJson(generate, prompt, { apiKey, models, temperature: 0.25 });
+    for (const item of Array.isArray(answer.parsed?.translations) ? answer.parsed.translations : []) {
+      const line = typeof item?.translatedText === 'string' ? item.translatedText.trim() : '';
+      const unit = risky.find((u) => u.id === item?.id);
+      if (!unit || !repairs.has(unit.id) || !line.replace(/[‖¦]/gu, '').trim()) continue;
+      if (lostNegation(unit.text, line, promptOptions.targetLanguage) && !lostNegation(unit.text, lines.get(unit.id), promptOptions.targetLanguage)) continue;
+      if (addsNegation(unit.text, line, lines.get(unit.id), promptOptions.targetLanguage)) continue;
+      next.set(unit.id, line);
+    }
+    const changed = ids.filter((id) => next.get(id) !== lines.get(id));
+    if (changed.length) {
+      const again = await reviewMeaning(generate, risky, next, reviewOptions);
+      const before = meaningLosses(first, ids);
+      const after = again ? meaningLosses(again, ids) : null;
+      for (const id of changed) {
+        const better = after && !losesMeaning(before, after, id) && (after.get(id)?.size ?? 0) < (before.get(id)?.size ?? 0);
+        if (better) {
+          fixed += 1;
+          if (!after.get(id)?.size) cleared.add(id);
+        }
+        else {
+          next.set(id, lines.get(id));
+          reverted += 1;
+        }
+      }
+    }
+  } catch (err) {
+    if (stopsTranslation(err)) throw err;
+    logger.warn(`Fast translation meaning fix skipped: ${err?.message || err}`);
+    return { lines, found: repairs.size, fixed: 0, reverted: 0, problems, cleared };
+  }
+  return { lines: next, found: repairs.size, fixed, reverted, problems, cleared };
 };
 
 /**
@@ -671,9 +811,14 @@ const translateUnitBatch = async (batch, { generate, sourceLanguage, targetLangu
 
   const review = reviewMeaning(generate, batch, lines, { ...reviewOptions, register: thorough, marked: thorough });
   const listed = bookishIssues(batch, lines, targetLanguage, known);
+  // A "not" the line lost is found in code, before any model reads it.
+  const negations = negationIssues(batch, lines, targetLanguage);
   const counted = [...naturalIssues(batch, lines), ...termIssues(batch, lines, known), ...listed];
   const reviewed = await review;
-  const meaning = (reviewed ? readMeaningIssues(reviewed, ids) : []).flatMap((p) => p.ids.map((id) => ({ id, kind: 'meaning', problem: p.problem })));
+  const meaning = [
+    ...negations,
+    ...(reviewed ? readMeaningIssues(reviewed, ids) : []).flatMap((p) => p.ids.map((id) => ({ id, kind: 'meaning', problem: p.problem }))),
+  ];
   // Full: bookish words the reviewer heard that the fixed lists don't know.
   const heard = thorough && reviewed
     ? readRegisterIssues(reviewed, batch, new Map([...lines].map(([id, line]) => [id, withoutSoft(line)])), targetLanguage, {
@@ -686,22 +831,38 @@ const translateUnitBatch = async (batch, { generate, sourceLanguage, targetLangu
   const issues = [...meaning, ...counted, ...heard, ...offline];
   let fixed = 0;
   let reverted = 0;
+  const problems = new Map(meaning.map((m) => [m.id, m.problem]));
+  /** Sentences a kept fix was read again for and found whole. */
+  const cleared = new Set();
   if (issues.length) {
     try {
       // Each sentence stands alone, so the fix call reads only the sentences it has to change.
       const flagged = new Set(issues.map((issue) => issue.id));
       const toFix = batch.filter((u) => flagged.has(u.id));
-      const { parsed } = await askJson(generate, buildFixPrompt({ cues: toFix, translations: lines, issues, targetLanguage, customPrompt, brief, spoken: true }), { apiKey, models, temperature: 0.3, effort: thorough ? writeEffort() : CHECK_EFFORT });
+      const { parsed } = await askJson(generate, buildFixPrompt({ cues: toFix, translations: lines, issues, targetLanguage, customPrompt, brief, spoken: true, options: true }), { apiKey, models, temperature: 0.3, effort: thorough ? writeEffort() : CHECK_EFFORT });
       const changes = readFix(parsed, ids);
+      // A line that ran long may come back with other wordings: the shortest that keeps everything is taken.
+      const options = readFixOptions(parsed, ids);
       // A meaning fix may run a few syllables longer, and so may a bookish word said the spoken way.
       const roomy = new Set([...meaning, ...listed, ...heard, ...offline].map((m) => m.id));
       const next = new Map(lines);
-      for (const [id, line] of changes) {
+      for (const [id, answer] of changes) {
         const unit = batch.find((u) => u.id === id);
         const was = lines.get(id) ?? '';
-        if (unit.pauses.length && marks(line) !== unit.pauses.length && marks(was) === unit.pauses.length) continue;
-        // A fix never brings in a listed bookish word the line did not have.
-        if (bookishCount(unit, line, targetLanguage, known) > bookishCount(unit, was, targetLanguage, known)) continue;
+        const usable = (line) =>
+          // The speaker's stops stay.
+          !(unit.pauses.length && marks(line) !== unit.pauses.length && marks(was) === unit.pauses.length) &&
+          // A fix never brings in a listed bookish word the line did not have.
+          bookishCount(unit, line, targetLanguage, known) <= bookishCount(unit, was, targetLanguage, known) &&
+          // ...and never loses a "not" the line had, or adds one the English does not have.
+          !(lostNegation(unit.text, line, targetLanguage) && !lostNegation(unit.text, was, targetLanguage)) &&
+          !addsNegation(unit.text, line, was, targetLanguage);
+        const candidates = [answer, ...(options.get(id) || [])].filter(usable);
+        if (!candidates.length) continue;
+        const line = candidates.reduce((best, c) => {
+          const diff = unitScore(unit, c) - unitScore(unit, best);
+          return diff < 0 || (diff === 0 && dubSyllables(c) < dubSyllables(best)) ? c : best;
+        });
         if (unitScore(unit, line) <= unitScore(unit, was) + (roomy.has(id) ? 3 : 0)) {
           next.set(id, line);
           fixed += 1;
@@ -709,21 +870,32 @@ const translateUnitBatch = async (batch, { generate, sourceLanguage, targetLangu
       }
       // A fix is read again before it is kept: fixes for length or for one
       // word cut "god" or "say" out of short sentences, and put a dargah
-      // where the English has a shrine. A fixed sentence the review finds
-      // more wrong than before goes back to how it was written.
+      // where the English has a shrine. A fixed sentence that loses any word
+      // the first read found in it, or reads more wrong, goes back to how it
+      // was written. With no first read to compare, a fix made only for length
+      // is kept only when the second read finds nothing missing, and when no
+      // read can be made at all it is not kept: meaning never gives way to time.
       const changed = ids.filter((id) => next.get(id) !== lines.get(id));
-      if (changed.length && reviewed) {
+      if (changed.length) {
+        const forMeaning = new Set(meaning.map((m) => m.id));
         const again = await reviewMeaning(generate, batch, next, reviewOptions);
-        if (again) {
-          const was = meaningWeights(reviewed, ids);
-          const now = meaningWeights(again, ids);
-          for (const id of changed) {
-            if ((now.get(id) ?? 0) > (was.get(id) ?? 0)) {
-              next.set(id, lines.get(id));
-              fixed -= 1;
-              reverted += 1;
-            }
-          }
+        const before = reviewed ? meaningLosses(reviewed, ids) : null;
+        const after = again ? meaningLosses(again, ids) : null;
+        const wasW = reviewed ? meaningWeights(reviewed, ids) : new Map();
+        const nowW = again ? meaningWeights(again, ids) : new Map();
+        for (const id of changed) {
+          const back =
+            after && before
+              ? losesMeaning(before, after, id) || (nowW.get(id) ?? 0) > (wasW.get(id) ?? 0)
+              : after
+                ? !forMeaning.has(id) && (after.get(id)?.size ?? 0) > 0
+                : !forMeaning.has(id);
+          if (back) {
+            next.set(id, lines.get(id));
+            fixed -= 1;
+            reverted += 1;
+          } else if (after && !(after.get(id)?.size)) cleared.add(id);
+          else if (after) problems.set(id, readMeaningIssues(again, [id], { shape: false })[0]?.problem || problems.get(id) || 'a check found part of the meaning missing');
         }
       }
       lines = next;
@@ -731,7 +903,8 @@ const translateUnitBatch = async (batch, { generate, sourceLanguage, targetLangu
       logger.warn(`Natural translation fix skipped: ${err?.message || err}`);
     }
   }
-  return { lines, modelUsed: written.modelUsed, terms: written.terms, fixed, reverted, found: issues.length, meaning: meaning.length, heard: heard.length, offline: offline.length };
+  const unsure = doubtsOf(ids, problems, cleared, lines, batch, targetLanguage);
+  return { lines, modelUsed: written.modelUsed, terms: written.terms, fixed, reverted, found: issues.length, meaning: meaning.length, heard: heard.length, offline: offline.length, unsure };
 };
 
 /** How many listed bookish words (spokenWords.js) a unit's line says. */
@@ -760,7 +933,7 @@ const reviewMeaning = (generate, batch, lines, { targetLanguage, apiKey, models,
  */
 export const translateNatural = async (
   cues,
-  { sourceLanguage = '', targetLanguage, customPrompt = '', apiKey, models, onProgress, voiceRate, speakerRates, speakerGenders, generate = generateText, quick = false, batchSize = quick ? FAST_BATCH : NATURAL_BATCH, thorough = false, resumeFrom = null, onBatchDone } = {}
+  { sourceLanguage = '', targetLanguage, customPrompt = '', apiKey, models, onProgress, voiceRate, speakerRates, speakerGenders, generate = generateText, quick = false, batchSize = quick ? FAST_BATCH : NATURAL_BATCH, thorough = false, resumeFrom = null, onBatchDone, savedTerms = null } = {}
 ) => {
   if (!targetLanguage) throw new ApiError('No target language was selected for translation.', { status: 400, code: 'missing_target_language' });
   customPrompt = withoutThreeStepNotes(customPrompt);
@@ -781,7 +954,7 @@ export const translateNatural = async (
   if (!sized.length) return { translations: new Map(), pausedTexts: new Map(), modelUsed: null, translatedCount: 0, missingIds: [], failedBatches: 0, units: [] };
 
   // In Fast mode a long pause can be part of a complete sentence from one speaker.
-  const units = buildNaturalUnits(sized, quick ? { maxJoinGap: MAX_UNIT_SECONDS } : undefined);
+  const units = withRoomAfter(buildNaturalUnits(sized, quick ? { maxJoinGap: MAX_UNIT_SECONDS } : undefined), sized, (cue) => rateForCue(cue, rate, ownRates));
   const batches = sentenceBatches(units, Math.max(5, batchSize));
   let preview = '';
   const say = (message, extra = {}) => onProgress?.({ stage: 'translating', batchCount: batches.length, step: 'translate', ...extra, message, ...(preview && { preview }) });
@@ -789,8 +962,11 @@ export const translateNatural = async (
   // Sentence lines kept from before a restart: only ids this run has too.
   const unitIds = new Set(units.map((u) => u.id));
   const lines = new Map(Object.entries(resumeFrom?.translations || {}).filter(([id, line]) => unitIds.has(id) && typeof line === 'string' && line.trim()));
-  let terms = lines.size && Array.isArray(resumeFrom?.terms) ? resumeFrom.terms : [];
-  let brief = lines.size ? resumeFrom?.brief ?? null : null;
+  // The project's term list from its last translation into this language with this style
+  // (savedTerms): the same words come back, and the glossary call is not made again.
+  const saved = cleanSavedTerms(savedTerms);
+  let terms = lines.size && Array.isArray(resumeFrom?.terms) ? resumeFrom.terms : saved?.terms ?? [];
+  let brief = lines.size ? resumeFrom?.brief ?? null : saved?.brief ?? null;
   const modelOptions = { generate, sourceLanguage, targetLanguage, customPrompt, apiKey, models };
   const fastSource = quick ? units.map(fastPromptUnit) : [];
   const fastTranscript = quick ? JSON.stringify(fastSource) : '';
@@ -810,7 +986,7 @@ export const translateNatural = async (
     });
     names = [...namesBySource.values()];
   }
-  if (batches.length > 1 && !quick && !lines.size) {
+  if (batches.length > 1 && !quick && !lines.size && !saved) {
     say('Reading the whole talk for its key terms and tone...', { batch: 1 });
     ({ terms, brief } = await readGlossary(sized, { ...modelOptions, effort: thorough ? writeEffort() : CHECK_EFFORT }));
   }
@@ -825,6 +1001,8 @@ export const translateNatural = async (
   let offline = 0;
   let stopped = false;
   let nextUnit = 0;
+  /** Sentences whose meaning a check still doubts after every fix: Review marks their lines. */
+  const flagged = [];
   const queue = batches.map((batch) => {
     const at = nextUnit;
     nextUnit += batch.length;
@@ -840,7 +1018,7 @@ export const translateNatural = async (
       try {
         const out = quick
           ? await writeFastBatch(batch.filter((unit) => !lines.has(unit.id)), {
-              ...modelOptions, transcript, context, names, nearby: transcript ? [] : fastSource.slice(start, end + CONTEXT_UNITS),
+              ...modelOptions, transcript, context, names, terms, nearby: transcript ? [] : fastSource.slice(start, end + CONTEXT_UNITS),
             })
           : await translateUnitBatch(batch, {
               ...modelOptions, terms, brief, thorough,
@@ -859,6 +1037,7 @@ export const translateNatural = async (
         fixed += out.fixed ?? 0;
         found += out.found ?? 0;
         reverted += out.reverted ?? 0;
+        flagged.push(...(out.unsure ?? []));
       } catch (err) {
         failedBatches += 1;
         firstError ??= err;
@@ -887,6 +1066,11 @@ export const translateNatural = async (
     unitLines.push({ id: unit.id, cueIds: unit.cues.map((c) => c.id), english: unit.text, line, syllables: unit.syllables, said: dubSyllables(line) });
   }
   const missingIds = sized.filter((cue) => !translations.has(cue.id)).map((cue) => cue.id);
+  // Lines a meaning check still doubts, by their cues, for Review to mark (the user decides).
+  const doubts = flagged
+    .map(({ id, problem }) => ({ unit: units.find((u) => u.id === id), problem }))
+    .filter(({ unit }) => unit && lines.has(unit.id))
+    .map(({ unit, problem }) => ({ cueIds: unit.cues.map((c) => c.id), english: unit.text, problem }));
   logger.info(`${thorough ? 'Full' : quick ? 'Fast' : 'Natural'} translation: ${units.length} sentences over ${sized.length} cues; ${found} issue(s) found${thorough ? ` (${heard} bookish word(s) heard by the review, ${offline} sentence(s) with an idea in another line)` : ''}, ${fixed} line(s) fixed, ${reverted} fix(es) undone after a second read.`);
-  return { translations, pausedTexts, modelUsed, translatedCount: translations.size, missingIds, failedBatches, terms, brief, units: unitLines, fixed, found, reverted, heard, offline };
+  return { translations, pausedTexts, modelUsed, translatedCount: translations.size, missingIds, failedBatches, terms, brief, units: unitLines, fixed, found, reverted, heard, offline, doubts };
 };

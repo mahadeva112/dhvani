@@ -557,6 +557,14 @@ export interface BatchJob {
    */
   translationRun?: { id: string; mode: 'fast' | 'natural' | 'full'; targetLanguage: string; cueCount: number; promptKey: string; startedAt: number } | null;
   /**
+   * The key terms and talk brief of the last translation, for its language and
+   * style (promptKey): the next translation says the same terms the same way
+   * and skips reading the whole talk for them again.
+   */
+  translationTerms?: { targetLanguage: string; promptKey: string; terms: { english: string; translated: string }[]; brief: Record<string, unknown> | null } | null;
+  /** Lines the last translation's meaning check still doubts (Review marks them; the user decides). */
+  translationDoubts?: TranslationDoubt[] | null;
+  /**
    * ElevenLabs' translation (borrowed from their Dubbing): one ElevenLabs dub
    * whose translated transcript is placed on these cues. `use` says what the
    * user asked for: 'apply' fills the script; 'compare' keeps it beside
@@ -622,4 +630,11 @@ export interface TimelineNote {
   id: string;
   time: number;
   note: string;
+}
+
+/** A line the translation's meaning check still doubts after every fix. */
+export interface TranslationDoubt {
+  cueIds: string[];
+  english: string;
+  problem: string;
 }

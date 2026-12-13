@@ -248,6 +248,8 @@ test('each Fast Translate batch can see the other end of the talk and previews t
   const events = [];
   const generate = async ({ contents }) => {
     const prompt = contents.parts[0].text;
+    // A short line is read by Fast's meaning check: here it finds nothing.
+    if (prompt.includes('strict reviewer')) return { response: { text: JSON.stringify({ sentences: [] }) }, modelUsed: 'fake' };
     prompts.push(prompt);
     return answerFast(requestedFastIds(prompt).map((id) => ({ id, translatedText: 'তার কথা।' })));
   };
@@ -276,6 +278,7 @@ test('Fast Translate gives every batch context from the beginning through the en
       const about = contextPrompts.length === 1 ? 'The host introduces a story.' : 'The guest explains the ending.';
       return { response: { text: JSON.stringify({ brief: { about } }) }, modelUsed: 'fake' };
     }
+    if (prompt.includes('strict reviewer')) return { response: { text: JSON.stringify({ sentences: [] }) }, modelUsed: 'fake' };
     translationPrompts.push(prompt);
     return answerFast(requestedFastIds(prompt).map((id) => ({ id, translatedText: 'তার কথা।' })));
   };
@@ -546,4 +549,138 @@ test('every sentence-first mode keeps one respect form per person', async () => 
   const prompt = buildNaturalPrompt({ batch: buildNaturalUnits(talk), targetLanguage: 'Bengali' });
   assert.ok(prompt.includes('A person keeps one respect form'));
   assert.ok(!prompt.includes('keeps each idea in its own piece'), 'the line-order rule is Full only');
+});
+
+test('a line that lost its "not" is sent back from code, and a fix that loses one is never kept', async () => {
+  const neg = [cue('c1', 'You do not need a mantra.', 0, 2)];
+  let fixes = 0;
+  const generate = async ({ contents }) => {
+    const prompt = contents.parts[0].text;
+    let body;
+    if (prompt.includes('INPUT SENTENCES')) body = { sentences: [{ id: 'n-1', natural: 'आपको एक मंत्र चाहिए।', split: 'आपको एक मंत्र चाहिए।' }], terms: [] };
+    else if (prompt.includes('strict reviewer')) body = { sentences: [{ ids: ['n-1'], problem: '' }] };
+    else {
+      fixes += 1;
+      assert.ok(prompt.includes('lost it, so it now says the opposite'), 'the fix hears what code found');
+      body = { translations: [{ id: 'n-1', translatedText: 'आपको मंत्र की ज़रूरत नहीं है।' }] };
+    }
+    return { response: { text: JSON.stringify(body) }, modelUsed: 'test-model' };
+  };
+  const out = await translateNatural(neg, { targetLanguage: 'Hindi', generate });
+  assert.equal(fixes, 1);
+  assert.equal(out.translations.get('c1'), 'आपको मंत्र की ज़रूरत नहीं है।');
+});
+
+test('a line that runs long takes the shortest offered wording that keeps everything', async () => {
+  const long = [cue('c1', 'Some god you believe in.', 0, 1.2)];
+  let fixPrompt = '';
+  const generate = async ({ contents }) => {
+    const prompt = contents.parts[0].text;
+    let body;
+    if (prompt.includes('INPUT SENTENCES')) body = { sentences: [{ id: 'n-1', natural: 'कोई ऐसा भगवान जिस पर आप पूरी तरह से भरोसा करते हैं।', split: 'कोई ऐसा भगवान जिस पर आप पूरी तरह से भरोसा करते हैं।' }], terms: [] };
+    else if (prompt.includes('strict reviewer')) body = { sentences: [{ ids: ['n-1'], problem: '' }] };
+    else {
+      fixPrompt = prompt;
+      body = { translations: [{ id: 'n-1', translatedText: 'कोई भगवान जिस पर आप भरोसा करते हैं।', options: ['कोई भगवान जिसे आप मानते हैं।', 'भगवान, मानते नहीं।'] }] };
+    }
+    return { response: { text: JSON.stringify(body) }, modelUsed: 'test-model' };
+  };
+  const out = await translateNatural(long, { targetLanguage: 'Hindi', voiceRate: 5.8, generate });
+  assert.ok(fixPrompt.includes('"options"'), 'a long line is asked for other wordings');
+  assert.equal(out.translations.get('c1'), 'कोई भगवान जिसे आप मानते हैं।', 'the wording that added a "not" is never taken');
+});
+
+test('a fix made only for length is not kept when no second read can check it', async () => {
+  const long = [cue('c1', 'Some god you believe in.', 0, 1.2)];
+  let reviews = 0;
+  const generate = async ({ contents }) => {
+    const prompt = contents.parts[0].text;
+    if (prompt.includes('strict reviewer')) {
+      reviews += 1;
+      if (reviews > 1) throw new Error('model down');
+      return { response: { text: JSON.stringify({ sentences: [{ ids: ['n-1'], problem: '' }] }) }, modelUsed: 'test-model' };
+    }
+    const body = prompt.includes('INPUT SENTENCES')
+      ? { sentences: [{ id: 'n-1', natural: 'कोई ऐसा भगवान जिस पर आप पूरी तरह से भरोसा करते हैं।', split: 'कोई ऐसा भगवान जिस पर आप पूरी तरह से भरोसा करते हैं।' }], terms: [] }
+      : { translations: [{ id: 'n-1', translatedText: 'कोई भगवान।' }] };
+    return { response: { text: JSON.stringify(body) }, modelUsed: 'test-model' };
+  };
+  const out = await translateNatural(long, { targetLanguage: 'Hindi', voiceRate: 5.8, generate });
+  assert.equal(out.reverted, 1);
+  assert.equal(out.translations.get('c1'), 'कोई ऐसा भगवान जिस पर आप पूरी तरह से भरोसा करते हैं।');
+});
+
+test('Fast reads only lines shorter than their English, and keeps a rewrite only when it lost less', async () => {
+  const cues = [cue('q1', 'Some god you believe in deeply.', 0, 2), cue('q2', 'Most people run every single day.', 3, 5)];
+  const reviewed = [];
+  let reviews = 0;
+  const generate = async ({ contents }) => {
+    const prompt = contents.parts[0].text;
+    if (prompt.includes('strict reviewer')) {
+      reviews += 1;
+      reviewed.push(prompt);
+      const body = reviews === 1
+        ? { sentences: [{ ids: ['n-1'], problem: '', words: [{ english: 'believe', translatedAs: '', same: false }] }] }
+        : { sentences: [{ ids: ['n-1'], problem: '' }] };
+      return { response: { text: JSON.stringify(body) }, modelUsed: 'fake' };
+    }
+    const ids = requestedFastIds(prompt);
+    if (prompt.includes('FIX THESE SENTENCES')) return answerFast([{ id: 'n-1', translatedText: 'कोई भगवान जिसे आप दिल से मानते हैं।' }]);
+    return answerFast(ids.map((id) => ({ id, translatedText: id === 'n-1' ? 'कोई भगवान।' : 'ज़्यादातर लोग हर एक दिन बस भागते रहते हैं।' })));
+  };
+  const out = await translateNatural(cues, { targetLanguage: 'Hindi', generate, quick: true });
+  assert.equal(reviews, 2);
+  assert.ok(!reviewed[0].includes('Most people'), 'a line longer than its English is not read');
+  assert.equal(out.translations.get('q1'), 'कोई भगवान जिसे आप दिल से मानते हैं।');
+});
+
+test('a saved term list is used as it is and the talk is not read for terms again', async () => {
+  const many = Array.from({ length: 12 }, (_, i) => cue(`s${i + 1}`, `Sadhana is the way number ${i + 1}.`, i * 3, i * 3 + 2));
+  const prompts = [];
+  const generate = async ({ contents }) => {
+    const prompt = contents.parts[0].text;
+    prompts.push(prompt);
+    let body;
+    if (prompt.includes('INPUT SENTENCES')) {
+      const ids = [...prompt.matchAll(/"id": "(n-\d+)"/g)].map((m) => m[1]);
+      body = { sentences: ids.map((id) => ({ id, natural: 'साधना ही रास्ता है, बिल्कुल यही रास्ता है।', split: 'साधना ही रास्ता है, बिल्कुल यही रास्ता है।' })), terms: [] };
+    } else if (prompt.includes('strict reviewer')) body = { sentences: [] };
+    else body = { translations: [] };
+    return { response: { text: JSON.stringify(body) }, modelUsed: 'test-model' };
+  };
+  const out = await translateNatural(many, { targetLanguage: 'Hindi', generate, savedTerms: { terms: [{ english: 'sadhana', translated: 'साधना' }], brief: { about: 'A talk on sadhana.' } } });
+  assert.ok(!prompts.some((p) => p.includes('preparing the glossary')), 'no glossary call');
+  assert.ok(prompts.filter((p) => p.includes('INPUT SENTENCES')).every((p) => p.includes('साधना')), 'every batch gets the saved terms');
+  assert.equal(out.terms[0].translated, 'साधना');
+});
+
+test('a meaning problem no kept fix cleared comes back as a doubt on its cues', async () => {
+  const generate = async ({ contents }) => {
+    const prompt = contents.parts[0].text;
+    let body;
+    if (prompt.includes('INPUT SENTENCES')) {
+      body = {
+        sentences: [
+          { id: 'n-1', natural: 'यह उस डर और हिचक से निपटने का एक तरीका है जो आपको होती है।', split: 'यह उस डर और हिचक से ¦ निपटने का ‖ एक तरीका है जो आपको होती है।' },
+          { id: 'n-2', natural: 'दूसरा तरीका, कोई मंत्र आता हो।', split: 'दूसरा तरीका, ¦ कोई मंत्र आता हो।' },
+        ],
+        terms: [],
+      };
+    } else if (prompt.includes('strict reviewer')) body = { sentences: [{ ids: ['n-2'], problem: '"some" is missing', words: [{ english: 'some', translatedAs: '', same: false }] }] };
+    else body = { translations: [] };
+    return { response: { text: JSON.stringify(body) }, modelUsed: 'test-model' };
+  };
+  const out = await translateNatural(talk, { targetLanguage: 'Hindi', voiceRate: 5.8, generate });
+  assert.equal(out.doubts.length, 1);
+  assert.deepEqual(out.doubts[0].cueIds, ['c4', 'c5']);
+  assert.match(out.doubts[0].problem, /some/);
+});
+
+test('a sentence is sized for the silence after it that Sync lets a line run into, up to 0.3 s', async () => {
+  const { withRoomAfter, ROOM_AFTER_SECONDS } = await import('./naturalTranslation.js');
+  assert.equal(ROOM_AFTER_SECONDS, 0.3);
+  const cues = [{ id: 'a', startTime: 0, endTime: 2, syllables: 10 }, { id: 'b', startTime: 2.08, endTime: 4, syllables: 10 }, { id: 'c', startTime: 6, endTime: 7, syllables: 5 }];
+  const units = cues.map((c, i) => ({ id: `n-${i + 1}`, cues: [c], syllables: c.syllables }));
+  const out = withRoomAfter(units, cues, () => 5);
+  assert.deepEqual(out.map((u) => u.syllables), [10, 12, 7], 'a 0.08 s gap adds nothing at 5/s, a long gap and the end add 0.3 s');
 });

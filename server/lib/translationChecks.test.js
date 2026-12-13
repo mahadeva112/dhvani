@@ -202,3 +202,21 @@ test('the bookish words a review hears are kept only when the line has them and 
   // A key term the talk chose is left alone.
   assert.equal(readRegisterIssues(parsed, cues, lines, 'Bengali', { terms: [{ english: 'need', translated: 'আবশ্যক' }], skip: new Set(['b|তাহার']) }).length, 0);
 });
+
+test('a "not" the line lost is found in code, and only in languages the check knows', async () => {
+  const { lostNegation, lineNegates, meaningLosses, losesMeaning, readFixOptions } = await import('./translationChecks.js');
+  assert.equal(lostNegation('I do not know this.', 'मुझे यह पता है।', 'Hindi'), true);
+  assert.equal(lostNegation('I do not know this.', 'मुझे यह नहीं पता।', 'Hindi'), false);
+  assert.equal(lostNegation('He never came back.', 'সে আর ফিরে আসেনি।', 'Bengali'), false, 'Bengali -নি on the verb counts');
+  assert.equal(lostNegation('It does not move.', 'അത് അനങ്ങുന്നില്ല.', 'Malayalam'), false, 'Malayalam -ില്ല counts');
+  assert.equal(lostNegation('No matter what, go on.', 'যা-ই হোক, এগিয়ে যাও।', 'Bengali'), false, '"no matter" is no negation');
+  assert.equal(lostNegation('It is nothing but fear.', 'यह बस डर है।', 'Hindi'), false, '"nothing but" means "only"');
+  assert.equal(lineNegates('అది కదలదు.', 'Telugu'), null, 'a language the check does not know is never flagged');
+  assert.equal(lostNegation('It does not move.', 'అది కదులుతుంది.', 'Telugu'), false);
+
+  const first = { sentences: [{ ids: ['n-1'], words: [{ english: 'have', translatedAs: 'feel', same: false }] }] };
+  const second = { sentences: [{ ids: ['n-1'], words: [{ english: 'fear', translatedAs: '', same: false }] }] };
+  assert.equal(losesMeaning(meaningLosses(first, ['n-1']), meaningLosses(second, ['n-1']), 'n-1'), true, 'losing "fear" while "have" came back still counts');
+  assert.equal(losesMeaning(meaningLosses(second, ['n-1']), meaningLosses({ sentences: [] }, ['n-1']), 'n-1'), false);
+  assert.deepEqual(readFixOptions({ translations: [{ id: 'n-1', options: ['a', ' ', 'b'] }, { id: 'x', options: ['c'] }] }, ['n-1']).get('n-1'), ['a', 'b']);
+});

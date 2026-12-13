@@ -329,6 +329,8 @@ const JSON_KEPT = [
   'transcriptCuts',
   'cast',
   'untranslatedCueIds',
+  'translationTerms',
+  'translationDoubts',
 ] as const satisfies readonly (keyof BatchJob)[];
 
 export type ProjectJsonData = Pick<BatchJob, (typeof JSON_KEPT)[number]>;

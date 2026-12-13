@@ -120,12 +120,15 @@ pipelineRouter.post(
  * the dub voice's speaking rate in syllables a second, sizes each cue for it;
  * `speakerRates` does the same for the speakers who have a voice of their own.
  * `speakerGenders` (`{ name: 'woman' | 'man' }`) says who speaks each cue, so
- * a speaker's words about themself agree with them.
+ * a speaker's words about themself agree with them. `savedTerms` (`{ terms,
+ * brief }`, from the project's last translation into this language with this
+ * style) keeps the same words and skips the glossary call; the result sends
+ * the term list back, and `doubts`: lines a meaning check still doubts.
  */
 pipelineRouter.post(
   '/pipeline/retranslate',
   asyncHandler(async (req, res) => {
-    const { cues, sourceLanguage = '', targetLanguage, customPrompt = '', voiceRate = null, speakerRates = null, speakerGenders = null, fast = false, natural = false, jobId } = req.body || {};
+    const { cues, sourceLanguage = '', targetLanguage, customPrompt = '', voiceRate = null, speakerRates = null, speakerGenders = null, fast = false, natural = false, jobId, savedTerms = null } = req.body || {};
 
     if (!Array.isArray(cues) || cues.length === 0) {
       throw new ApiError('No cues were supplied to translate.', { status: 400, code: 'no_cues' });
@@ -204,6 +207,7 @@ pipelineRouter.post(
         speakerRates,
         // Who is a woman and who a man, as the user set it in the Cast (speakerGender.js).
         speakerGenders,
+        savedTerms,
         quick,
         // Full translate: glossary, review and fix at full effort, bookish words outside the lists found too.
         thorough: full,
@@ -243,6 +247,8 @@ pipelineRouter.post(
         translationModel: outcome.modelUsed,
         untranslatedCueIds: outcome.missingIds,
         targetLanguage,
+        ...((outcome.terms?.length || outcome.brief) && { terms: { terms: outcome.terms || [], brief: outcome.brief || null } }),
+        doubts: outcome.doubts || [],
       };
       if (job) finishTranslationJob(jobId, { result });
       send(result);

@@ -47,3 +47,6 @@ desktop/icons/*.icns
 
 # Pages hosted from their own repository (Codex sites), not part of the app
 sites/
+
+# Translation bench clips are the user's own projects
+bench/translation-bench/clips/*.json

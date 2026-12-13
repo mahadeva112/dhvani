@@ -361,6 +361,7 @@ import type { TranscriptExportResult, TranscriptFormat } from './components/Tran
 import { OpenProjectJsonPanel, type PendingProjectJson } from './components/OpenProjectJsonPanel';
 import { addSignoffs, signoffsForJob } from './services/signoffService';
 import { speakerSyllableRates, useVoiceRates, type VoiceRateVoice } from './services/voiceRate';
+import { learnedPace, voicePaceKey } from './services/voicePace';
 import { currentStep, hasTranscript, openSteps } from './services/steps';
 import { setDubLanguage } from './services/dubLanguage';
 import {
@@ -378,6 +379,7 @@ import {
   PauseGate,
   SmallerVideo,
   SubtitleEdit,
+  type TranslationDoubt,
 } from './types';
 
 /**
@@ -414,6 +416,12 @@ const untranslatedWarning = (count: number) =>
 
 const SYNC_EDIT_RENDER_DELAY_MS = 600;
 
+/** The doubts kept from before plus a translation's new ones; null when there are none. */
+const keepDoubts = (kept: TranslationDoubt[], fresh: TranslationDoubt[]) => {
+  const all = [...kept, ...fresh];
+  return all.length ? all : null;
+};
+
 /** A new script from a translation: every dub made from the old one is dropped. */
 const NEW_SCRIPT_RESET: Partial<BatchJob> = {
   synthesizedAudioUrl: null,
@@ -435,6 +443,8 @@ const NEW_SCRIPT_RESET: Partial<BatchJob> = {
   dubMix: null,
   syncedStems: null,
   syncMix: null,
+  // Doubts were about the old script's lines.
+  translationDoubts: null,
 };
 
 /** Why a project could not be saved to this computer, in words a user can act on. */
@@ -1039,6 +1049,27 @@ export default function App() {
   );
   const voiceRates = useVoiceRates(rateVoice, castRateVoices, activeJob?.language || selectedLanguage, { apiKey: elApiKey });
   const voiceRate = voiceRates.main;
+  /*
+   * The pace a translation sizes its lines for: each voice's pace as learned
+   * from every Sync of it (services/voicePace.ts) once it has said enough,
+   * else the sample read. A line sized for the voice's real pace is not sent
+   * back as "too long" when it fits, so nothing is shortened for no reason.
+   */
+  const translationRates = useCallback(
+    (language: string, cast: BatchJob['cast'] | undefined, segments: AudioSegment[] | undefined) => {
+      const paceOf = (voiceId: string) => learnedPace(voicePaceKey(voiceId, isCartesiaVoice(voiceId) ? cartesiaVoice.modelId : elModelId, language))?.syllablesPerSecond;
+      const main = (elVoiceId && paceOf(elVoiceId)) || voiceRate.rate?.syllablesPerSecond;
+      const speakers: Record<string, number> = { ...speakerSyllableRates(voiceRates.speakers) };
+      if (segments && isMultiSpeaker(segments)) {
+        for (const [name, voice] of Object.entries(cast || {})) {
+          const learned = voice?.voiceId ? paceOf(voice.voiceId) : undefined;
+          if (learned) speakers[name] = learned;
+        }
+      }
+      return { main, speakers };
+    },
+    [elVoiceId, elModelId, cartesiaVoice.modelId, voiceRate.rate, voiceRates.speakers]
+  );
   const [fitTranslationToVoice, setFitTranslationToVoice] = useState<boolean>(() => {
     try {
       return localStorage.getItem(FIT_TRANSLATION_STORAGE_KEY) !== 'off';
@@ -1461,15 +1492,20 @@ export default function App() {
             Date.now() - lost.startedAt < LOST_TRANSLATION_MS
         );
 
+        const rates = translationRates(targetLang, activeJob.cast, activeJob.segments);
+        // The term list of the last translation into this language with this style: the same words again.
+        const kept = activeJob.translationTerms;
+        const savedTerms = kept && kept.targetLanguage === targetLang && kept.promptKey === promptKey ? { terms: kept.terms, brief: kept.brief } : null;
         // Text-only retranslation against the existing ElevenLabs timestamps.
-        const { segments: translatedPart, translatedSrt, untranslatedCueIds } =
+        const { segments: translatedPart, translatedSrt, untranslatedCueIds, terms, doubts } =
           await retranslateCues(toTranslate, {
             sourceLanguage: activeJob.detectedLanguage || sourceLanguage,
             targetLanguage: targetLang,
             customPrompt: promptToUse,
-            ...(fitTranslationToVoice && voiceRate.rate && { voiceRate: voiceRate.rate.syllablesPerSecond }),
-            ...(fitTranslationToVoice && { speakerRates: speakerSyllableRates(voiceRates.speakers) }),
+            ...(fitTranslationToVoice && rates.main && { voiceRate: rates.main }),
+            ...(fitTranslationToVoice && { speakerRates: rates.speakers }),
             speakerGenders: speakerGendersOf(activeJob.speakerProfiles),
+            savedTerms,
             fast,
             natural,
             ...(rejoin && lost && { jobId: lost.id, rejoin: true }),
@@ -1501,6 +1537,9 @@ export default function App() {
           translationWarning: untranslatedWarning(untranslatedCueIds.length),
           untranslatedCueIds: untranslatedCueIds.length ? untranslatedCueIds : null,
           ...NEW_SCRIPT_RESET,
+          ...(terms && { translationTerms: { targetLanguage: targetLang, promptKey, ...terms } }),
+          // Dub only part: the doubts about lines outside it stay.
+          translationDoubts: keepDoubts(activeJob.dubPart ? (activeJob.translationDoubts || []).filter((d) => !d.cueIds.some((id) => translatedById.has(String(id)))) : [], doubts),
         });
       } catch (err: any) {
         // Cancelled by the user: no error, the lines stay as they were.
@@ -1519,7 +1558,7 @@ export default function App() {
         stopTranslating(activeJob.id, signal);
       }
     },
-    [activeJob, customPrompt, selectedLanguage, updateJob, updateJobWith, fitTranslationToVoice, voiceRate.rate, voiceRates.speakers]
+    [activeJob, customPrompt, selectedLanguage, updateJob, updateJobWith, fitTranslationToVoice, translationRates]
   );
 
   /**
@@ -1538,13 +1577,18 @@ export default function App() {
     }
     const signal = startTranslating(activeJob.id);
     try {
-      const { segments: done, untranslatedCueIds } = await retranslateCues(missing, {
+      const targetLang = activeJob.language || selectedLanguage;
+      const promptKey = textKey(activeJob.customPrompt || customPrompt);
+      const rates = translationRates(targetLang, activeJob.cast, activeJob.segments);
+      const kept = activeJob.translationTerms;
+      const { segments: done, untranslatedCueIds, doubts } = await retranslateCues(missing, {
         sourceLanguage: activeJob.detectedLanguage || sourceLanguage,
-        targetLanguage: activeJob.language || selectedLanguage,
+        targetLanguage: targetLang,
         customPrompt: activeJob.customPrompt || customPrompt,
-        ...(fitTranslationToVoice && voiceRate.rate && { voiceRate: voiceRate.rate.syllablesPerSecond }),
-        ...(fitTranslationToVoice && { speakerRates: speakerSyllableRates(voiceRates.speakers) }),
+        ...(fitTranslationToVoice && rates.main && { voiceRate: rates.main }),
+        ...(fitTranslationToVoice && { speakerRates: rates.speakers }),
         speakerGenders: speakerGendersOf(activeJob.speakerProfiles),
+        savedTerms: kept && kept.targetLanguage === targetLang && kept.promptKey === promptKey ? { terms: kept.terms, brief: kept.brief } : null,
         signal,
         onProgress: translationProgressOf(activeJob.id),
       });
@@ -1567,6 +1611,7 @@ export default function App() {
         script: segments.map((s) => s.textTarget || (s as any).targetText || '').filter(Boolean).join(' '),
         translationWarning: untranslatedWarning(stillMissing.size),
         untranslatedCueIds: stillMissing.size ? [...stillMissing] : null,
+        translationDoubts: keepDoubts(job.translationDoubts || [], doubts),
         ...syncPendingAfter(job, segments),
       });
     } catch (err: any) {

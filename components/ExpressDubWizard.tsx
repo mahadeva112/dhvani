@@ -50,7 +50,8 @@ import {
   Film,
   AudioLines,
 } from 'lucide-react';
-import { AudioSegment, BatchJob, EditedSubtitle, MixPeakMode, ProcessingStatus, SpeakerProfile, SpeakerVoice, SubtitleEdit, TargetSource, TrackSwitchOptions } from '../types';
+import { AudioSegment, BatchJob, EditedSubtitle, MixPeakMode, ProcessingStatus, SpeakerProfile, SpeakerVoice, SubtitleEdit, TargetSource, TrackSwitchOptions, type TranslationDoubt } from '../types';
+import { MeaningDoubt } from './review/MeaningDoubt';
 import { hasTranscript } from '../services/steps';
 import { stuckPassages } from '../services/scriptShare';
 import { alignCustomScriptWithGemini } from '../services/geminiService';
@@ -700,7 +701,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -1485,6 +1486,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     () => [...new Set([elVoiceId, ...Object.values(activeJob?.cast || {}).map((c) => c.voiceId)].filter(Boolean))],
     [elVoiceId, activeJob?.cast],
   );
+  /** Lines the translation's meaning check still doubts (App: translationDoubts), by each of their cues. */
+  const doubtByCue = useMemo(() => {
+    const map = new Map<string, TranslationDoubt>();
+    for (const doubt of activeJob?.translationDoubts || []) for (const id of doubt.cueIds) map.set(String(id), doubt);
+    return map;
+  }, [activeJob?.translationDoubts]);
+  /** "Looks right": the user read the line and the doubt goes. */
+  const dismissDoubt = (doubt: TranslationDoubt) => {
+    const rest = (activeJob?.translationDoubts || []).filter((d) => d !== doubt);
+    onUpdateJobFields?.({ translationDoubts: rest.length ? rest : null });
+  };
   const cueIndexById = useMemo(() => new Map(segments.map((seg, i) => [String(seg.id), i])), [segments]);
   // A filter on a speaker who was renamed or merged away no longer applies.
   useEffect(() => {
@@ -5282,6 +5294,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     )}
                     {/* After the words, never on a line of its own, so picking the row doesn't make it taller. */}
                     {srcText && <CueCounts text={srcText} show={isOpen} className="ml-2" />}
+                    {doubtByCue.get(String(seg.id)) && (
+                      <MeaningDoubt
+                        doubt={doubtByCue.get(String(seg.id))!}
+                        onDismiss={onUpdateJobFields ? () => dismissDoubt(doubtByCue.get(String(seg.id))!) : undefined}
+                      />
+                    )}
                     {multiSpeaker && (
                       <SpeakerCueNotes
                         current={speakerOf(seg)}

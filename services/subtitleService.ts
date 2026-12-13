@@ -1,4 +1,4 @@
-import { AudioSegment, WordTimestamp } from '../types';
+import { AudioSegment, WordTimestamp, type TranslationDoubt } from '../types';
 import { apiStream, apiJson, apiGet, apiUpload, DhvaniApiError, StreamEvent, RequestOptions } from './apiClient';
 
 /**
@@ -158,10 +158,18 @@ export const translationFraction = (progress: RetranslateProgress | null): numbe
     ? Math.min(0.98, (progress.done + (progress.step === 'check' ? 0.5 : 0)) / progress.total)
     : null;
 
+/** The key terms and talk brief a translation used, to send with the next one. */
+export interface SavedTranslationTerms {
+  terms: { english: string; translated: string }[];
+  brief: Record<string, unknown> | null;
+}
+
 interface RetranslateResult {
   cues: PipelineCue[];
   translatedSrt: string;
   untranslatedCueIds: string[];
+  terms?: SavedTranslationTerms;
+  doubts?: TranslationDoubt[];
 }
 
 /** How long the backend may stay out of reach (a watchdog restart takes about a minute). */
@@ -245,6 +253,7 @@ export const retranslateCues = async (
     speakerGenders,
     fast = false,
     natural = false,
+    savedTerms,
     jobId: givenJobId,
     rejoin = false,
     onStart,
@@ -265,6 +274,8 @@ export const retranslateCues = async (
     fast?: boolean;
     /** Natural: each sentence written whole in spoken language, then cut back onto its cues. */
     natural?: boolean;
+    /** The term list of the project's last translation into this language with this style. */
+    savedTerms?: SavedTranslationTerms | null;
     /** The backend's id for this translation; a new one when absent. */
     jobId?: string;
     /**
@@ -278,7 +289,7 @@ export const retranslateCues = async (
     onStart?: (jobId: string) => void;
     onProgress?: (progress: RetranslateProgress) => void;
   }
-): Promise<{ segments: AudioSegment[]; translatedSrt: string; untranslatedCueIds: string[] }> => {
+): Promise<{ segments: AudioSegment[]; translatedSrt: string; untranslatedCueIds: string[]; terms: SavedTranslationTerms | null; doubts: TranslationDoubt[] }> => {
   const report = (event: StreamEvent) => {
     const total = Number(event.batchCount) || 0;
     onProgress?.({
@@ -304,7 +315,7 @@ export const retranslateCues = async (
         pausedText: segments[index].pausedTarget,
       }))
     : sourceCues;
-  const body = { cues, sourceLanguage, targetLanguage, customPrompt, ...(voiceRate && { voiceRate }), ...(speakerRates && Object.keys(speakerRates).length > 0 && { speakerRates }), ...(speakerGenders && { speakerGenders }), ...(fast && { fast }), ...(natural && { natural }), jobId };
+  const body = { cues, sourceLanguage, targetLanguage, customPrompt, ...(voiceRate && { voiceRate }), ...(speakerRates && Object.keys(speakerRates).length > 0 && { speakerRates }), ...(speakerGenders && { speakerGenders }), ...(fast && { fast }), ...(natural && { natural }), ...(savedTerms && { savedTerms }), jobId };
 
   // Cancel stops the backend too: it outlives the request on purpose, so it is told to send no more batches.
   const stopBackend = () => {
@@ -361,6 +372,8 @@ export const retranslateCues = async (
     }),
     translatedSrt: response.translatedSrt,
     untranslatedCueIds: response.untranslatedCueIds || [],
+    terms: response.terms ?? null,
+    doubts: Array.isArray(response.doubts) ? response.doubts : [],
   };
 };
 

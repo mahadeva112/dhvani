@@ -261,7 +261,10 @@ const spokenFixRules = () => `
 - To shorten, first drop what only repeats or stresses what is already said (a pronoun said twice, "out" after "came", an "even" or "any" added for stress), then pick shorter everyday words. Never drop "all", "not", a number, a name, or a noun or verb the English has, and keep the joining words the language needs ("that", "who", "where").
 - Never shorten by swapping an everyday word or phrase for a bookish, written or classical one: an everyday line a syllable or two long is better.`;
 
-export const buildFixPrompt = ({ cues, translations, issues, targetLanguage, customPrompt = '', brief = null, spoken = false }) => {
+export const buildFixPrompt = ({ cues, translations, issues, targetLanguage, customPrompt = '', brief = null, spoken = false, options = false }) => {
+  // `options`: a line that runs long comes back with up to three wordings, so code can take the
+  // shortest one that keeps every idea instead of the model cutting meaning to reach one length.
+  const offersOptions = options && issues.some((issue) => issue.kind === 'long');
   const rows = cues.map((cue) => ({
     id: cue.id,
     ...speakerField(cue),
@@ -283,13 +286,14 @@ RULES
 - Never fill a cue with a word the speaker did not say. Copy sound notes in square brackets ([laughs]) exactly as they are.
 - Natural spoken ${targetLanguage}, never word for word from the English.
 - A word may move only to the next or previous cue of the same sentence, and only into a cue that has room.${keepPausesRule(cues)}${keepLineSplitsRule(cues, translations)}
-- Return only the cues you change, each with its id copied verbatim. Never return an empty cue.
+- Return only the cues you change, each with its id copied verbatim. Never return an empty cue.${offersOptions ? `
+- For a cue listed as too long, also give "options": up to three other ways to say the same line, each keeping every idea, noun, verb, negation, number and name of the English, each in everyday spoken words and with the same marks. Say it differently (another sentence shape, shorter everyday words, a repeat or filler dropped), never by leaving meaning out. If the line cannot be said shorter without losing meaning, give no options and return the line as it is.` : ''}
 ${speakerGenderRule(cues, targetLanguage)}
 CUES (JSON):
 ${JSON.stringify(rows, null, 2)}
 
 Respond with ONLY this JSON:
-{"translations":[{"id":"<the same id>","translatedText":"<revised ${targetLanguage} line>"}]}`;
+{"translations":[{"id":"<the same id>","translatedText":"<revised ${targetLanguage} line>"${offersOptions ? ',"options":["<another wording with the same meaning>"]' : ''}}]}`;
 };
 
 /**
@@ -630,4 +634,117 @@ export const termIssues = (cues, translations, terms = []) => {
     }
   }
   return issues;
+};
+
+/*
+ * Meaning checks code can make without asking a model (2026-12-13, "meaning
+ * never gives way"): a "not" / "never" in the English that the line lost is
+ * the commonest meaning slip a length fix makes, and the cheapest to see.
+ */
+
+/** English words that make a sentence negative. */
+const ENGLISH_NEGATION = /\b(?:not|no|never|nothing|nobody|none|neither|nor|nowhere|cannot|no one|without)\b|n['’]t\b/iu;
+/** English phrases whose "no" / "not" carries no negation into the translation. */
+const NOT_A_NEGATION = /\b(?:nothing but|no matter|no wonder|no doubt|not only|not just|no sooner|cannot but|can['’]t help but|without doubt)\b|\b(?:is|are|was|were|do|does|did|has|have|had|can|could|will|would|should|is)n['’]t (?:it|he|she|they|we|you|that|there)\s*\?/iu;
+/** Phrases that leave no negation in the English once the ones above are taken out. */
+const englishNegates = (text) => ENGLISH_NEGATION.test(String(text ?? '').replace(new RegExp(NOT_A_NEGATION.source, 'giu'), ' '));
+
+/**
+ * How each dub language says "not", as whole words and as pieces a word may
+ * contain or end with (Bengali যাইনি, Malayalam വരില്ല). Only languages where
+ * these find every negation: a language left out is never checked, so the
+ * check can miss a lost "not" but never flags a line that has one. The pieces
+ * are broad on purpose for the same reason.
+ */
+const NEGATION_MARKERS = {
+  hin: { words: ['नहीं', 'नही', 'न', 'ना', 'मत', 'बिना', 'बग़ैर', 'बगैर', 'कभी'], parts: ['नहीं'] },
+  urd: { words: ['نہیں', 'نہ', 'مت', 'بغیر', 'بنا', 'کبھی'], parts: ['نہیں'] },
+  ben: { words: ['না', 'নয়', 'নয়', 'নেই', 'নাই', 'নি', 'নহে', 'ছাড়া', 'ছাড়া', 'বিনা', 'কখনো', 'কখনও', 'কেউ'], parts: ['নি', 'না', 'নেই', 'নয়', 'নয়'] },
+  asm: { words: ['নহয়', 'নহয়', 'নাই', 'নাছিল', 'বিনা', 'নহ'], parts: ['নাই', 'নহ'], prefixes: ['ন', 'না', 'নু', 'নো'] },
+  mar: { words: ['नाही', 'न', 'नको', 'नये', 'नका', 'ना', 'विना', 'शिवाय', 'कधीच', 'कधी'], parts: ['नाही', 'नको', 'नये', 'नका'], prefixes: ['नस', 'नव्ह'] },
+  guj: { words: ['નહીં', 'નહિ', 'ન', 'ના', 'નથી', 'મત', 'વગર', 'વિના', 'કદી', 'ક્યારેય'], parts: ['નથી', 'નહીં', 'નહોત'] },
+  pan: { words: ['ਨਹੀਂ', 'ਨਹੀ', 'ਨਾ', 'ਨ', 'ਮਤ', 'ਬਿਨਾਂ', 'ਬਿਨਾ', 'ਬਗੈਰ', 'ਕਦੇ'], parts: ['ਨਹੀਂ'] },
+  nep: { words: ['न', 'नै', 'छैन', 'होइन', 'थिएन', 'नत्र', 'बिना', 'कहिल्यै', 'नि'], parts: ['छैन', 'होइन', 'थिएन', 'दैन', 'एन', 'ैन', 'न्न', 'नँ'], prefixes: ['न'] },
+  ori: { words: ['ନାହିଁ', 'ନା', 'ନୁହେଁ', 'ନ', 'ବିନା', 'କେବେ'], parts: ['ନାହିଁ', 'ନୁହ'], prefixes: ['ନ'] },
+  tam: { words: ['இல்லை', 'அல்ல', 'வேண்டாம்', 'கூடாது', 'முடியாது', 'ஒருபோதும்', 'இல்லாமல்'], parts: ['ல்லை', 'ல்ல', 'மாட்ட', 'ாது', 'ாமல்', 'ாத', 'வேண்டாம்', 'கூடாது'] },
+  mal: { words: ['ഇല്ല', 'അല്ല', 'വേണ്ട', 'ഒരിക്കലും'], parts: ['ല്ല', 'ാതെ', 'രുത്', 'വേണ്ട', 'ാത്ത'] },
+};
+
+const LANGUAGE_CODES = {
+  hindi: 'hin', urdu: 'urd', bengali: 'ben', bangla: 'ben', assamese: 'asm', marathi: 'mar', gujarati: 'guj',
+  punjabi: 'pan', nepali: 'nep', odia: 'ori', oriya: 'ori', tamil: 'tam', malayalam: 'mal',
+};
+const markersFor = (targetLanguage) => NEGATION_MARKERS[LANGUAGE_CODES[String(targetLanguage ?? '').trim().toLowerCase().split(/[\s(]/)[0]]] ?? null;
+
+/** True when the line says "not" some way, by the language's markers; null for a language the check does not know. */
+export const lineNegates = (line, targetLanguage) => {
+  const markers = markersFor(targetLanguage);
+  if (!markers) return null;
+  const tokens = spoken(withoutSplits(line)).normalize('NFC').split(/[\s,.;:!?।॥"'“”‘’()\-–—…]+/u).filter(Boolean);
+  return tokens.some(
+    (token) =>
+      markers.words.includes(token) ||
+      (markers.parts || []).some((part) => token.includes(part)) ||
+      (markers.prefixes || []).some((prefix) => token.startsWith(prefix) && token.length > prefix.length + 1)
+  );
+};
+
+/** True when the English says "not" and the line, in a language the check knows, has no way of saying it. */
+export const lostNegation = (english, line, targetLanguage) => englishNegates(english) && lineNegates(line, targetLanguage) === false;
+
+/** True when a new line says "not" where the English does not and the old line did not either: a fix that flips the meaning. */
+export const addsNegation = (english, line, was, targetLanguage) =>
+  !englishNegates(english) && lineNegates(line, targetLanguage) === true && lineNegates(was, targetLanguage) === false;
+
+/**
+ * Lines that lost the English sentence's "not" / "never", as `meaning` issues
+ * for the fix call. `units`: `{ id, text }` (the English), `lines`: id → line.
+ */
+export const negationIssues = (units, lines, targetLanguage) =>
+  units
+    .filter((unit) => lines.get(unit.id) && lostNegation(unit.text, lines.get(unit.id), targetLanguage))
+    .map((unit) => ({ id: unit.id, kind: 'meaning', problem: 'the English says "not" / "never" / "no", and the translation lost it, so it now says the opposite' }));
+
+/**
+ * The English words a meaning review found missing or changed, by sentence
+ * id: `id → Set` of lower-case words. Two reviews compare word by word, so a
+ * fix that loses one word while it restores another is still seen.
+ */
+export const meaningLosses = (parsed, ids) => {
+  const known = new Set(ids);
+  const losses = new Map();
+  for (const sentence of Array.isArray(parsed?.sentences) ? parsed.sentences : []) {
+    const lost = (Array.isArray(sentence?.words) ? sentence.words : [])
+      .filter((w) => w && w.same === false && String(w.english ?? '').trim())
+      .map((w) => String(w.english).trim().toLowerCase());
+    const problem = String(sentence?.problem ?? '').trim();
+    for (const id of (Array.isArray(sentence?.ids) ? sentence.ids : []).map(String)) {
+      if (!known.has(id)) continue;
+      const set = losses.get(id) ?? new Set();
+      for (const word of lost) set.add(word);
+      if (problem && !NO_PROBLEM.test(problem) && !lost.length) set.add(`problem:${problem.toLowerCase()}`);
+      losses.set(id, set);
+    }
+  }
+  return losses;
+};
+
+/** True when the second review finds a word missing or changed that the first did not. */
+export const losesMeaning = (before, after, id) => {
+  const was = before.get(id) ?? new Set();
+  const now = after.get(id) ?? new Set();
+  return [...now].some((word) => !was.has(word) && !(word.startsWith('problem:') && [...was].some((w) => w.startsWith('problem:'))));
+};
+
+/** Other wordings a fix offered for a line that runs long (`options`), by id. */
+export const readFixOptions = (parsed, ids) => {
+  const known = new Set(ids);
+  const list = Array.isArray(parsed?.translations) ? parsed.translations : [];
+  const options = new Map();
+  for (const item of list) {
+    const id = String(item?.id ?? '');
+    const more = (Array.isArray(item?.options) ? item.options : []).map((text) => String(text ?? '').trim()).filter(Boolean);
+    if (known.has(id) && more.length) options.set(id, more.slice(0, 3));
+  }
+  return options;
 };
