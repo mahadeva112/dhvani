@@ -395,9 +395,12 @@ export const mendLineSplits = (line) => {
 const marks = (line) => String(line ?? '').split(PAUSE_SPLIT).length - 1;
 
 /** The line kept from a model answer: `split` when it has the same words as `natural`, else `natural`. */
+// A plain "|" or "||" between words is the model's own break mark (seen in Odia), never part of the line.
+const plainBars = (text) => String(text ?? '').replace(/\s*\|\|\s*/g, ' ‖ ').replace(/\s*\|\s*/g, ' ¦ ').trim();
+
 export const readNaturalLine = (item) => {
-  const natural = String(item?.natural ?? item?.translatedText ?? '').trim();
-  const split = String(item?.split ?? '').trim();
+  const natural = plainBars(item?.natural ?? item?.translatedText ?? '');
+  const split = plainBars(item?.split ?? '');
   if (split && (!natural || bare(split.split(PAUSE_SPLIT).join(' ')) === bare(natural))) return split;
   return natural || split;
 };

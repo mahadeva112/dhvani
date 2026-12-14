@@ -121,6 +121,9 @@ test('a short breath inside a cue (0.3 s or more) is a stop too, so Sync can cut
 test('split is kept only when it has the same words as natural', () => {
   assert.equal(readNaturalLine({ natural: 'एक दो तीन', split: 'एक ‖ दो तीन' }), 'एक ‖ दो तीन');
   assert.equal(readNaturalLine({ natural: 'एक दो तीन', split: 'एक ‖ चार तीन' }), 'एक दो तीन');
+  // A plain bar between words is the model's mark, never part of the line (seen in Odia).
+  assert.equal(readNaturalLine({ natural: 'ଆପଣ ବସନ୍ତି, | ମନ ଶାନ୍ତ ହୁଏ।' }), 'ଆପଣ ବସନ୍ତି, ¦ ମନ ଶାନ୍ତ ହୁଏ।');
+  assert.equal(readNaturalLine({ natural: 'ଏକ || ଦୁଇ' }), 'ଏକ ‖ ଦୁଇ');
   assert.equal(readNaturalLine({ natural: '', split: 'एक ‖ दो' }), 'एक ‖ दो');
 });
 

@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.152',
+    changes: [
+      'Odia translation sounds spoken, not bookish: everyday words like ଏମିତି, ଏଇଟା and ବି instead of ଏପରି, ଏହା and ମଧ୍ୟ.',
+    ],
+  },
+  {
     version: '1.5.151',
     changes: [
       'With two DHVANI windows open, an AI app now works in the window you used last, instead of splitting its steps between them.',

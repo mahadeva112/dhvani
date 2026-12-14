@@ -213,7 +213,7 @@ const LANGUAGE_EXAMPLES = {
     ],
   },
   Odia: {
-    note: 'Use everyday spoken Odia, as people say it aloud (ଲୋକେ, ଦରକାର, ପୁଣି), not formal written Odia or heavy Sanskrit words (ଆବଶ୍ୟକତା, ପୁନର୍ବାର, ଅତଏବ), unless the style above asks for them.',
+    note: 'Use everyday spoken Odia, as people in Odisha say it aloud at home (ଲୋକେ, ଦରକାର, ପୁଣି, ଏମିତି, ସେମିତି, ଏଇଟା, ବି, ଆଉ, ଖାଲି, ପୂରା), not formal written or newspaper Odia, and no heavy Sanskrit words (ଆବଶ୍ୟକତା, ପୁନର୍ବାର, ଅତଏବ, ଏପରି, ଏହା, ମଧ୍ୟ, ଏବଂ, କେବଳ, ସମ୍ପୂର୍ଣ୍ଣ), unless the style above asks for them. Use the short spoken verb forms people say, not the long written ones.',
     pairs: [
       [
         ['ଆଜି, ଯଦି ଆପଣ କୁହନ୍ତି ଯେ ଆପଣ ଜଣେ ଆଧ୍ୟାତ୍ମିକ ବ୍ୟକ୍ତି, ଲୋକମାନେ ଚିନ୍ତା କରନ୍ତି ଯେ ଆପଣଙ୍କୁ ଗୋଟିଏ ତଦନ୍ତର ଆବଶ୍ୟକତା ଅଛି।'],
@@ -221,11 +221,11 @@ const LANGUAGE_EXAMPLES = {
       ],
       [
         ['ଯଦି ଆପଣ ଚୁପଚାପ୍ ବସନ୍ତି କେବଳ ଦଶ ମିନିଟ୍ ପାଇଁ', 'ପ୍ରତିଦିନ, ଆପଣଙ୍କ ଜୀବନ ବଦଳିଯିବ।'],
-        ['ଆପଣ ଯଦି ପ୍ରତିଦିନ କେବଳ ଦଶ ମିନିଟ୍ ଚୁପଚାପ୍ ବସନ୍ତି,', 'ତେବେ ଆପଣଙ୍କ ଜୀବନ ବଦଳିଯିବ!'],
+        ['ଆପଣ ଯଦି ସବୁଦିନ ଖାଲି ଦଶ ମିନିଟ୍ ଚୁପଚାପ୍ ବସନ୍ତି,', 'ତେବେ ଆପଣଙ୍କ ଜୀବନ ବଦଳିଯିବ!'],
       ],
       [
         ['ଅଧିକାଂଶ ଲୋକ ସେମାନଙ୍କ ପୂରା ଜୀବନ ବିତାନ୍ତି ଜିନିଷ ପଛରେ ଦୌଡ଼ି', 'ଯାହା ସେମାନଙ୍କୁ ଏପରିକି ଦରକାର ନାହିଁ।'],
-        ['ଅଧିକାଂଶ ଲୋକ ସାରା ଜୀବନ ଏମିତି ଜିନିଷ ପଛରେ ଦୌଡ଼ି ବିତାଇ ଦିଅନ୍ତି,', 'ଯାହା ସେମାନଙ୍କର ଦରକାର ହିଁ ନାହିଁ!'],
+        ['ବେଶୀଭାଗ ଲୋକ ସାରା ଜୀବନ ଏମିତି ଜିନିଷ ପଛରେ ଦୌଡ଼ି ବିତାଇ ଦିଅନ୍ତି,', 'ଯାହା ସେମାନଙ୍କର ଦରକାର ହିଁ ନାହିଁ!'],
       ],
     ],
   },
