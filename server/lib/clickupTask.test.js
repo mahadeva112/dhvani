@@ -68,6 +68,9 @@ test('titles lose the pasted YouTube tails; language comes from field names', ()
   assert.equal(englishTitle("An Astronaut's Experience Meets Yogic Wisdom | Sunita Williams & Sadhguru"), "An Astronaut's Experience Meets Yogic Wisdom");
   assert.equal(taskLanguage({ custom_fields: [{ name: 'Script link (ILP)' }, { name: 'Logs (Tamil)' }] }), 'Tamil');
   assert.equal(taskLanguage({ custom_fields: [{ name: 'Eng Link' }] }), '');
+  assert.equal(taskLanguage({ custom_fields: [{ name: 'Logs (Oriya)' }] }), 'Odia');
+  assert.equal(taskLanguage({ custom_fields: [{ name: 'Logs (ODIA)' }] }), 'Odia');
+  assert.equal(taskLanguage({ custom_fields: [{ name: 'Logs (Bangla)' }] }), 'Bengali');
   assert.equal(fieldText(undefined), '');
 });
 
