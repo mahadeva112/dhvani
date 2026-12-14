@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
@@ -160,6 +161,36 @@ export const mediaFile = (token) => {
   const entry = media.get(token);
   if (!entry || Date.now() - entry.at > MEDIA_MS) throw err('That file is no longer offered.', 404, 'app_media_gone');
   return entry.file;
+};
+
+const PROJECT_DIR = () => path.join(os.homedir(), 'Documents', 'DHVANI', 'Projects');
+
+/**
+ * Where a .dhvani project file an AI app asked for goes: the folder given
+ * (absolute, there already) or Documents\DHVANI\Projects, under a name no
+ * file there has yet — nothing is ever written over.
+ */
+export const projectFileTarget = (folder, name) => {
+  const given = typeof folder === 'string' && folder.trim() ? folder.trim() : '';
+  if (given && !path.isAbsolute(given)) throw err(`Give an absolute folder; got ${given}.`, 400, 'app_folder');
+  const dir = given ? path.resolve(given) : PROJECT_DIR();
+  if (given) {
+    let stat;
+    try {
+      stat = fs.statSync(dir);
+    } catch {
+      throw err(`No folder at ${dir}.`, 404, 'app_folder');
+    }
+    if (!stat.isDirectory()) throw err(`${dir} is not a folder.`, 400, 'app_folder');
+  } else {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const base = String(name || 'Project').replace(/\.dhvani$/i, '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim().slice(0, 120) || 'Project';
+  for (let n = 1; n < 1000; n += 1) {
+    const file = path.join(dir, `${base}${n === 1 ? '' : ` ${n}`}.dhvani`);
+    if (!fs.existsSync(file)) return file;
+  }
+  throw err('Too many projects of that name in that folder.', 409, 'app_folder');
 };
 
 /** For tests. */

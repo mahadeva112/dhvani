@@ -392,7 +392,7 @@ const checkCancelled = (job) => {
 };
 
 /** Starts the dub of a plan. Returns at once; the work goes on here. */
-export const startDub = ({ planId, voices, modelId, client }, { api, defaults = {} }) => {
+export const startDub = ({ planId, voices, modelId, client, targetScript }, { api, defaults = {} }) => {
   sweep();
   const plan = plans.get(planId);
   if (!plan) throw Object.assign(new Error('That plan is not here any more. Run dhvani_dub_plan again.'), { status: 404 });
@@ -416,6 +416,8 @@ export const startDub = ({ planId, voices, modelId, client }, { api, defaults = 
     targetLanguage: plan.targetLanguage,
     voices: Object.fromEntries(plan.speakers.map((s) => [s.name, voices[s.name].trim()])),
     modelId: typeof modelId === 'string' && modelId.trim() ? modelId.trim() : defaults.modelId,
+    // A proofread dub script, placed on the lines instead of a translation (its words are never changed).
+    targetScript: typeof targetScript === 'string' && targetScript.trim() ? targetScript.replace(/\r\n?/g, '\n').trim() : null,
     state: 'running',
     phase: 'translating',
     percent: 2,
@@ -506,9 +508,29 @@ const runDub = async (job, { api }) => {
     );
     job.rates = rates;
     checkCancelled(job);
-    job.message = 'Translating…';
+    if (job.targetScript) {
+      // The user's own script: placed on the lines as Paste script does, word for word.
+      job.message = 'Placing your script on the lines…';
+      const aligned = await api.stream(
+        '/translation/align',
+        { method: 'POST', json: { segments: plan.cues, pastedScript: job.targetScript, targetLanguage: plan.targetLanguage } },
+        (event) => {
+          if (event.type !== 'progress') return;
+          const share = event.total ? event.done / event.total : 0;
+          job.percent = Math.max(job.percent, 3 + share * 27);
+          if (event.message) job.message = event.message;
+        }
+      );
+      checkCancelled(job);
+      const byId = new Map((aligned.alignedCues || []).map((cue) => [String(cue.id), cue.targetText]));
+      if (!byId.size) throw new Error('The script could not be placed on the lines.');
+      job.translated = plan.cues.map((cue) => ({ ...cue, translatedText: byId.get(String(cue.id)) ?? '' }));
+      job.translatedSrt = serializeSrt(job.translated, { field: 'translatedText' });
+      job.scriptFlags = (aligned.alignedCues || []).filter((cue) => cue.flag || cue.fit === 'none').length;
+    }
+    job.message = job.targetScript ? job.message : 'Translating…';
     const sized = translationRates({ rates, voices: job.voices, mainVoice, several });
-    const translated = await api.stream(
+    const translated = job.targetScript ? null : await api.stream(
       '/pipeline/retranslate',
       {
         method: 'POST',
@@ -529,8 +551,10 @@ const runDub = async (job, { api }) => {
       }
     );
     checkCancelled(job);
-    job.translated = translated.cues;
-    job.translatedSrt = translated.translatedSrt || '';
+    if (translated) {
+      job.translated = translated.cues;
+      job.translatedSrt = translated.translatedSrt || '';
+    }
 
     // 2. Dub & sync, the app's default settings.
     setStep(job, 'voicing', 30, 'Voicing each line…');

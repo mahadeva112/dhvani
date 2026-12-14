@@ -3,11 +3,16 @@ import { RefreshCw, AlertTriangle, Languages, X } from 'lucide-react';
 import { ProHeader, DEFAULT_LANGUAGES, DEFAULT_TARGET_LANGUAGE, HeaderQuota } from './components/ProHeader';
 import { AgentJobsChip } from './components/AgentJobsChip';
 import { AiEditChip, AiMarksContext, type AiMarks } from './components/AiEditChip';
-import { applyLineEdits, busyCueIds, linesOf, projectSummary, type BridgeCommand, type LineEdit } from './services/appBridge';
+import { applyLineEdits, busyCueIds, linesOf, projectSummary, settleAiExport, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
+import { alignCustomScriptWithGemini } from './services/geminiService';
+import { cleanPastedScript } from './services/scriptAlignService';
+import { CAPTION_FONTS, DEFAULT_CAPTION_STYLE, normalizeCaptionStyle } from './services/captionStyle';
+import { fontInstalled } from './services/fontScript';
+import { TEXT_TITLES, newTextItem, newTitleItem, normalizeTextItems } from './services/textOverlay';
 import { fetchAgentProject, markAgentImported, saveAgentProjectFile } from './services/agentJobs';
 import { ExpressDubWizard, stepForJob } from './components/ExpressDubWizard';
 import { useTrackMixer } from './components/useTrackMixer';
-import { syncFraction } from './components/SyncPanel';
+import { readOptions, syncFraction } from './components/SyncPanel';
 import { VoiceSettingsModal } from './components/VoiceSettingsModal';
 import { BatchQueueModal } from './components/BatchQueueModal';
 import { AddVideoWindow, type AddVideoChoice } from './components/AddVideoWindow';
@@ -52,7 +57,7 @@ import {
 import { decodedBuffer, isStreamedAudio, type StreamedAudio, type WaveAudio } from './services/waveform';
 import { closeOriginal, loadOriginal } from './services/originalAudio';
 import { wavWithSilenceBefore } from './services/audioDownloads';
-import { floatWav } from './services/backgroundStems';
+import { backgroundOf, floatWav, keepBackground } from './services/backgroundStems';
 import { updateVideoInserts, type ChangeVideoInserts } from './services/videoInsertAudio';
 import { transcribeOnly } from './services/geminiService';
 import { retranslateCues, RetranslateProgress, translationFraction } from './services/subtitleService';
@@ -65,7 +70,7 @@ import {
   DhvaniApiError,
   apiPostBlobAudio,
 } from './services/apiClient';
-import { apiGetAudio } from './services/apiClient';
+import { apiGetAudio, apiPutBlob } from './services/apiClient';
 import { SetupWizard } from './components/SetupWizard';
 import { ErrorPopup } from './components/ErrorPopup';
 import { isStorageFullError, reportError } from './services/errorPopup';
@@ -271,7 +276,7 @@ import {
   SyncUnitReport,
 } from './services/syncService';
 import { refittedOptions } from './services/syncAutoFit';
-import { markPausesAhead, pausesLeftToMark, prepareSyncPauseCuts } from './services/pauseMarks';
+import { markPausesAhead, needsPauseMarks, pausesLeftToMark, prepareSyncPauseCuts, requestPauseMarks, withPauseMarks } from './services/pauseMarks';
 import {
   DEFAULT_DUB_AUDIO_QUALITY,
   dubAudioQualityLabel,
@@ -5779,6 +5784,45 @@ export default function App() {
     return shown;
   }, [aiMarks, activeJob]);
 
+  /*
+   * A command can outlive the render it started in (it opens a project, then
+   * acts on it): what it calls and reads after waiting comes from here, set
+   * afresh on every render, so it always works on the project now open.
+   */
+  const aiLive = {
+    activeId: activeJob?.id ?? null,
+    transcriptions,
+    syncGuard,
+    dubQueue,
+    syncTakesBusy,
+    dubMatchLoudness,
+    handleSyncDub,
+    handleVoiceSyncTakes,
+    handleImportTrackAudio,
+    handleSyncEditsChange,
+    handleTargetSourceChange,
+  };
+  const aiLiveRef = useRef(aiLive);
+  aiLiveRef.current = aiLive;
+  /** Long work an AI app started (dub, retake, script, MP4), by project: how it went, for project_status. */
+  const aiTasksRef = useRef<Record<string, { kind: string; state: 'running' | 'done' | 'failed'; startedAt: number; result?: unknown; error?: string }>>({});
+  /** Music an AI app brought with a file, kept until the project has a dub to lay it under. */
+  const aiPendingMusicRef = useRef<Record<string, File>>({});
+  const runAiTask = (jobId: string, kind: string, work: () => Promise<unknown>) => {
+    const now = aiTasksRef.current[jobId];
+    if (now?.state === 'running') throw new Error(`This project is still busy with ${now.kind}. Ask dhvani_app_project_status until it is done.`);
+    const task = { kind, state: 'running' as const, startedAt: Date.now() };
+    aiTasksRef.current[jobId] = task;
+    void work().then(
+      (result) => {
+        if (aiTasksRef.current[jobId] === task) aiTasksRef.current[jobId] = { ...task, state: 'done', result };
+      },
+      (err) => {
+        if (aiTasksRef.current[jobId] === task) aiTasksRef.current[jobId] = { ...task, state: 'failed', error: err instanceof Error ? err.message : String(err) };
+      }
+    );
+  };
+
   const waitFor = async (ready: () => boolean, ms = 3000) => {
     const until = Date.now() + ms;
     while (!ready() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
@@ -5792,8 +5836,37 @@ export default function App() {
     return job;
   };
 
-  const summaryOf = (job: BatchJob) =>
-    projectSummary(job, { open: job.id === activeJobIdRef.current, transcribing: job.id in transcriptions ? transcriptions[job.id] || 'working' : null });
+  const summaryOf = (given: BatchJob) => {
+    const job = queueRef.current.find((j) => j.id === given.id) ?? given;
+    const live = aiLiveRef.current;
+    const dubbing = syncRunRef.current?.projectId === job.id || live.dubQueue.some((d) => d.jobId === job.id) || job.status === ProcessingStatus.SYNTHESIZING_AUDIO;
+    const task = aiTasksRef.current[job.id];
+    return {
+      ...projectSummary(job, { open: job.id === activeJobIdRef.current, transcribing: job.id in live.transcriptions ? live.transcriptions[job.id] || 'working' : null }),
+      dubbing,
+      dubVersion: job.syncEpoch ?? null,
+      waitingForUser: live.syncGuard?.jobId === job.id ? 'DHVANI asks the user in the app whether to keep their hand edits before Sync again.' : null,
+      retaking: live.syncTakesBusy?.jobId === job.id,
+      voices: Object.fromEntries(Object.entries(job.cast || {}).map(([speaker, v]) => [speaker, v.voiceId])),
+      hasVideo: Boolean(job.file?.type?.startsWith('video/')) || aiHasVideoRef.current.has(job.id),
+      music: backgroundOf(job) ? 'on the background track' : aiPendingMusicRef.current[job.id] ? 'waiting for the dub (dhvani_app_add_music)' : null,
+      texts: (job.videoTexts || []).map((t) => ({ id: t.id, text: t.text, start: t.start, end: t.end })),
+      captionFont: job.captionStyle?.font ?? DEFAULT_CAPTION_STYLE.font,
+      ...(task ? { task: { kind: task.kind, state: task.state, ...(task.error ? { error: task.error } : {}), ...(task.result !== undefined ? { result: task.result } : {}) } } : {}),
+    };
+  };
+  /** Projects given a picture-only video by an AI app (kept apart from the project, in its own store). */
+  const aiHasVideoRef = useRef(new Set<string>());
+
+  /** The units of the last Sync holding these line numbers. */
+  const unitsForLines = (job: BatchJob, lines: unknown) => {
+    const base = job.syncBaseReport;
+    if (!job.syncBank || !base) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
+    const wanted = (Array.isArray(lines) ? lines : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= job.segments.length);
+    if (!wanted.length) throw new Error('Give the line numbers to retake, as dhvani_app_read_lines numbers them.');
+    const ids = new Set(wanted.map((n) => String(job.segments[n - 1].id)));
+    return base.units.filter((u) => u.cueIds.some((id) => ids.has(String(id))));
+  };
 
   /** Opens a project on screen, as a click on it in Your projects does, and waits until it is. */
   const openForAi = async (job: BatchJob) => {
@@ -5852,12 +5925,31 @@ export default function App() {
         if (!media?.token) throw new Error('No file was offered to open.');
         const blob = await apiGetAudio(`/agent/app/media/${encodeURIComponent(media.token)}`);
         const file = new File([blob], media.name, { type: blob.type || '' });
+        const fetchOffered = async (offer: { token: string; name: string }) => {
+          const data = await apiGetAudio(`/agent/app/media/${encodeURIComponent(offer.token)}`);
+          return new File([data], offer.name, { type: data.type || '' });
+        };
+        // A picture-only video and a music bed may come with the sound to dub (separate stems).
+        const video = args.video ? await fetchOffered(args.video as { token: string; name: string }) : null;
+        const music = args.music ? await fetchOffered(args.music as { token: string; name: string }) : null;
+        const wasOpen = activeJobIdRef.current;
         const [job] = (await handleAddFilesToQueue([file])) || [];
         if (!job) throw new Error('DHVANI could not open that file.');
         const language = typeof args.dubLanguage === 'string' ? args.dubLanguage.trim() : '';
         updateJob(job.id, { agent: { client, jobId: 'import' }, ...(language ? { language } : {}) });
+        if (video) {
+          await saveReviewVideo(job.id, video);
+          aiHasVideoRef.current.add(job.id);
+          // The video box reads its store when a project opens: open it after the video is in.
+          if (!wasOpen) setActiveJobId(null);
+          await waitFor(() => activeJobIdRef.current !== job.id, 1000);
+        }
+        if (music) aiPendingMusicRef.current[job.id] = music;
         await openForAi(job);
-        return { ...summaryOf(job), next: 'Opened in DHVANI. dhvani_app_transcribe makes its transcript.' };
+        return {
+          ...summaryOf(job),
+          next: 'Opened in DHVANI. dhvani_app_transcribe makes its transcript.' + (music ? ' The music goes under the dub with dhvani_app_add_music once it is dubbed.' : ''),
+        };
       }
       case 'transcribe': {
         const job = projectFor(args.projectId);
@@ -5870,6 +5962,210 @@ export default function App() {
         await new Promise((resolve) => setTimeout(resolve, 100));
         void handleAutoTranscribeRef.current();
         return { ...summaryOf(job), transcribing: true, next: 'Started. Ask dhvani_app_project_status until transcribing is false, then read the lines.' };
+      }
+      case 'set_voices': {
+        const job = projectFor(args.projectId);
+        const given = (args.voices && typeof args.voices === 'object' ? args.voices : {}) as Record<string, unknown>;
+        const speakers = new Set(job.segments.map((s) => s.speaker).filter(Boolean));
+        const unknown = Object.keys(given).filter((s) => !speakers.has(s));
+        if (unknown.length) throw new Error(`No speaker ${unknown.join(', ')} in this project. Its speakers: ${[...speakers].join(', ') || 'none yet'}.`);
+        const cast = Object.fromEntries(Object.entries(given).filter(([, id]) => typeof id === 'string' && id.trim()).map(([speaker, id]) => [speaker, { voiceId: String(id).trim() }]));
+        if (!Object.keys(cast).length) throw new Error('Give a voice id for at least one speaker.');
+        updateJobWith(job.id, (j) => ({ cast: { ...(j.cast || {}), ...cast } }), { label: `${client}: voices`, key: `ai-voices-${Date.now()}` });
+        return { ...summaryOf(job), note: 'Voices set. dhvani_app_dub_sync voices the lines with them.' };
+      }
+      case 'mark_pauses': {
+        const job = projectFor(args.projectId);
+        if (!hasTranscript(job.segments || [])) throw new Error('This project has no transcript yet. Run dhvani_app_transcribe first.');
+        if (job.targetSource === 'pending' || !job.segments.some((seg) => (seg.textTarget ?? seg.targetText ?? '').trim()))
+          throw new Error('This project has no dub script yet: translate it in the app or use dhvani_app_paste_script first.');
+        const asked = job.segments.filter(needsPauseMarks);
+        if (!asked.length) return { ...summaryOf(job), marked: 0, note: 'No line has a pause to mark.' };
+        runAiTask(job.id, 'marking pauses', async () => {
+          const { marked, missed } = await requestPauseMarks(asked, job.language || selectedLanguage, { retryMissed: true });
+          updateJobWith(
+            job.id,
+            (j) => {
+              const next = withPauseMarks(j.segments, marked);
+              return next ? withReviewStep(j, next) : {};
+            },
+            { label: `${client}: pause marks`, key: `ai-pauses-${Date.now()}` }
+          );
+          return { marked: marked.length, missed: missed.length, note: 'Pause marks (‖) are on the dub lines; Sync cuts the dub there.' };
+        });
+        return { ...summaryOf(job), next: `Marking pauses in ${asked.length} line(s). Ask dhvani_app_project_status until task.state is done.` };
+      }
+      case 'paste_script': {
+        const job = projectFor(args.projectId);
+        const raw = typeof args.script === 'string' ? args.script : '';
+        if (!raw.trim()) throw new Error('Give the proofread script text.');
+        if (!job.segments?.length || !hasTranscript(job.segments)) throw new Error('This project has no transcript to place the script on. Transcribe it first.');
+        if (syncRunRef.current?.projectId === job.id) throw new Error('A dub is running on this project; wait until it is done.');
+        const { text } = cleanPastedScript(raw);
+        runAiTask(job.id, 'placing the script', async () => {
+          const { cues, unresolved, coverage } = await alignCustomScriptWithGemini(job.segments, text, job.language || selectedLanguage);
+          if (!cues.length) throw new Error('The script could not be placed on the lines.');
+          const byId = new Map(cues.map((c) => [String(c.id), c.targetText]));
+          await openForAi(job);
+          await waitFor(() => aiLiveRef.current.activeId === job.id);
+          updateJobWith(job.id, (j) =>
+            withReviewStep(j, j.segments.map((seg) => (byId.has(String(seg.id)) ? { ...seg, textTarget: byId.get(String(seg.id)) as string, targetText: byId.get(String(seg.id)) as string } : seg)))
+          );
+          aiLiveRef.current.handleTargetSourceChange('custom');
+          const flagged = cues.filter((c) => c.flag || c.fit === 'none').map((c) => job.segments.findIndex((s) => String(s.id) === String(c.id)) + 1);
+          return { placed: cues.length, flaggedLines: flagged, unresolved: unresolved.length, coverage };
+        });
+        return { ...summaryOf(job), next: 'Placing the script on the lines. Ask dhvani_app_project_status until task.state is done, then read the lines.' };
+      }
+      case 'dub_sync': {
+        const job = projectFor(args.projectId);
+        if (!hasTranscript(job.segments || [])) throw new Error('This project has no transcript yet. Run dhvani_app_transcribe first.');
+        if (job.targetSource === 'pending' || !job.segments.some((seg) => (seg.textTarget ?? seg.targetText ?? '').trim()))
+          throw new Error('This project has no dub script yet: translate it in the app or use dhvani_app_paste_script first.');
+        if (syncRunRef.current?.projectId === job.id || aiLiveRef.current.dubQueue.some((d) => d.jobId === job.id)) return { ...summaryOf(job), note: 'Already dubbing.' };
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const live = aiLiveRef.current;
+        const before = job.syncEpoch ?? null;
+        live.handleSyncDub({ ...readOptions(job.syncOptions), matchLoudness: live.dubMatchLoudness });
+        await waitFor(() => syncRunRef.current?.projectId === job.id || aiLiveRef.current.dubQueue.some((d) => d.jobId === job.id) || aiLiveRef.current.syncGuard?.jobId === job.id, 2000);
+        const now = summaryOf(job);
+        if (now.waitingForUser) return { ...now, dubVersionBefore: before, note: 'The user has hand edits; DHVANI asks them in the app first. Tell the user, then follow dhvani_app_project_status.' };
+        if (!now.dubbing) throw new Error('Dub & sync did not start. Check the voices (dhvani_app_set_voices) and the keys in DHVANI.');
+        return { ...now, dubVersionBefore: before, next: 'Dubbing. Ask dhvani_app_project_status every 20-60 s until dubbing is false; a new dubVersion means it worked, the same one means it failed (the app shows why).' };
+      }
+      case 'retake_lines': {
+        const job = projectFor(args.projectId);
+        const units = unitsForLines(job, args.lines);
+        if (!units.length) throw new Error('Those lines are not in the dub.');
+        const direction = (['same', 'faster', 'slower', 'calmer', 'energy'] as const).find((d) => d === args.direction) ?? 'same';
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        runAiTask(job.id, 'retaking lines', async () => {
+          const done: string[] = [];
+          for (const unit of units) {
+            const takesBefore = queueRef.current.find((j) => j.id === job.id)?.syncTakes?.[unit.key]?.takes.length ?? 0;
+            await aiLiveRef.current.handleVoiceSyncTakes(unit, { direction, count: 1 }, { use: true });
+            const takesAfter = queueRef.current.find((j) => j.id === job.id)?.syncTakes?.[unit.key]?.takes.length ?? 0;
+            if (takesAfter > takesBefore) done.push(unit.key);
+          }
+          return { retaken: done.length, of: units.length, note: done.length < units.length ? 'Some lines were not retaken: a line changed since the dub waits for Dub & sync.' : 'Each new take is in the dub.' };
+        });
+        return { ...summaryOf(job), next: `Retaking ${units.length} line(s). Ask dhvani_app_project_status until task.state is done.` };
+      }
+      case 'add_video': {
+        const job = projectFor(args.projectId);
+        const offered = args.video as { token: string; name: string } | undefined;
+        if (!offered) throw new Error('Give the video file (filePath).');
+        const data = await apiGetAudio(`/agent/app/media/${encodeURIComponent(offered.token)}`);
+        await saveReviewVideo(job.id, new File([data], offered.name, { type: data.type || 'video/mp4' }));
+        aiHasVideoRef.current.add(job.id);
+        // The video box reads its store when a project opens: open it again.
+        setActiveJobId(null);
+        await waitFor(() => activeJobIdRef.current === null, 1000);
+        await openForAi(job);
+        return { ...summaryOf(job), note: 'The video is the project\'s picture: shown in Review and Video edit, and used by the MP4. Its own sound is not used.' };
+      }
+      case 'add_music': {
+        const job = projectFor(args.projectId);
+        if (!job.syncBank || !job.syncBaseReport) throw new Error('Music goes under the dub: run dhvani_app_dub_sync first.');
+        if (backgroundOf(job)) throw new Error('This project already has a background track. The user can change it in Edit timing.');
+        const offered = args.music as { token: string; name: string } | undefined;
+        let music = aiPendingMusicRef.current[job.id] ?? null;
+        if (offered) {
+          const data = await apiGetAudio(`/agent/app/media/${encodeURIComponent(offered.token)}`);
+          music = new File([data], offered.name, { type: data.type || '' });
+        }
+        if (!music) throw new Error('Give the music file (filePath).');
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const [info] = await aiLiveRef.current.handleImportTrackAudio([music]);
+        if (!info) throw new Error('DHVANI could not read that music file.');
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+        const kept = keepBackground(now.syncEdits, now.syncAudioTracks, info);
+        aiLiveRef.current.handleSyncEditsChange(kept.edits, `${client}: music`, kept.tracks);
+        delete aiPendingMusicRef.current[job.id];
+        return { ...summaryOf(job), note: 'The music is on the background track under the dub, from the start at 0 dB. Its level is set in Edit timing.' };
+      }
+      case 'set_caption_style': {
+        const job = projectFor(args.projectId);
+        const patch = (args.style && typeof args.style === 'object' ? args.style : {}) as Record<string, unknown>;
+        const style = normalizeCaptionStyle({ ...(job.captionStyle ?? DEFAULT_CAPTION_STYLE), ...patch });
+        updateJobWith(job.id, () => ({ captionStyle: style }), { label: `${client}: caption look`, key: `ai-captions-${Date.now()}` });
+        return {
+          captionStyle: style,
+          ...(style.font && !fontInstalled(style.font) ? { warning: `${style.font} is not installed on this computer, so captions fall back to Nirmala UI or Noto until it is.` } : {}),
+          fonts: CAPTION_FONTS,
+        };
+      }
+      case 'add_text': {
+        const job = projectFor(args.projectId);
+        const total = job.audioMetadata?.duration ?? job.segments.at(-1)?.endTime ?? 60;
+        const start = Math.max(0, Number(args.start) || 0);
+        const title = typeof args.preset === 'string' ? TEXT_TITLES.find((t) => t.id === args.preset || t.label.toLowerCase() === String(args.preset).toLowerCase()) : undefined;
+        if (args.preset && !title) throw new Error(`No text preset ${args.preset}. Presets: ${TEXT_TITLES.map((t) => t.id).join(', ')}.`);
+        const base = title ? newTitleItem(title, start, total) : newTextItem(start, total);
+        const pick = <K extends string>(k: K) => (args[k] !== undefined && args[k] !== null ? { [k]: args[k] } : {});
+        const item = {
+          ...base,
+          ...(typeof args.text === 'string' ? { text: args.text } : {}),
+          // A preset's sample second line ("What you do") never stays: only the one given.
+          ...(title ? { sub: typeof args.sub === 'string' ? args.sub : '' } : pick('sub')),
+          ...(args.end !== undefined ? { end: Math.max(start + 0.2, Number(args.end)) } : {}),
+          ...pick('x'),
+          ...pick('y'),
+          ...pick('size'),
+          ...pick('font'),
+          ...pick('color'),
+          ...pick('bold'),
+        };
+        const [clean] = normalizeTextItems([item]);
+        if (!clean) throw new Error('That text could not be made.');
+        updateJobWith(job.id, (j) => ({ videoTexts: [...(j.videoTexts || []), clean] }), { label: `${client}: text`, key: `ai-text-${Date.now()}` });
+        return { added: clean, note: 'On the picture in Video edit and in the MP4.' };
+      }
+      case 'remove_text': {
+        const job = projectFor(args.projectId);
+        const id = String(args.textId || '');
+        if (!(job.videoTexts || []).some((t) => t.id === id)) throw new Error(`No text ${id}; dhvani_app_project_status lists them.`);
+        updateJobWith(job.id, (j) => ({ videoTexts: (j.videoTexts || []).filter((t) => t.id !== id) }), { label: `${client}: text removed`, key: `ai-text-${Date.now()}` });
+        return { removed: id };
+      }
+      case 'export_project': {
+        const job = projectFor(args.projectId);
+        const folder = typeof args.folder === 'string' && args.folder ? args.folder : '';
+        runAiTask(job.id, 'saving the project file', async () => {
+          const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+          const reviewVideo = await getReviewVideo(now.id).catch(() => null);
+          const blob = await exportProject(now, signoffsForJob(now.id), { reviewVideo });
+          const query = new URLSearchParams({ name: projectFileStem(now), ...(folder ? { folder } : {}) });
+          const saved = await apiPutBlob(`/agent/app/project?${query}`, blob);
+          return { ...(saved as object), note: 'A copy of the whole project; it opens in DHVANI with Open project.' };
+        });
+        return { ...summaryOf(job), next: 'Saving the .dhvani file. Ask dhvani_app_project_status until task.state is done; task.result.path is the file.' };
+      }
+      case 'export_video': {
+        const job = projectFor(args.projectId);
+        if (!job.syncedBlob || !job.syncBank) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
+        const hasPicture = Boolean(job.file?.type?.startsWith('video/')) || Boolean(await getReviewVideo(job.id).catch(() => null));
+        if (!hasPicture) throw new Error('This project has no video, so there is no MP4 to make. Import a video with it (videoPath).');
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        handleStepChange(3);
+        const requestId = `x${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        const quality = (['high', 'standard', 'small'] as const).find((q) => q === args.quality) ?? 'standard';
+        runAiTask(job.id, 'making the MP4', async () => {
+          const result = waitAiExport(requestId);
+          window.setTimeout(
+            () => window.dispatchEvent(new CustomEvent('dhvani:ai-export-mp4', { detail: { requestId, jobId: job.id, name: typeof args.name === 'string' ? args.name : '', folder: typeof args.folder === 'string' ? args.folder : '', quality } })),
+            400
+          );
+          return result;
+        });
+        return { ...summaryOf(job), next: 'Making the MP4 in Video edit, as Export MP4 does. Ask dhvani_app_project_status until task.state is done; task.result.path is the file.' };
       }
       default:
         throw new Error(`DHVANI does not know the command ${tool}. Update the DHVANI app.`);

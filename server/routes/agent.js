@@ -19,7 +19,7 @@ import {
   setProjectFile,
   loopback,
 } from '../lib/agentDub.js';
-import { callWindow, nextCommand, replyTo, offerMedia, mediaFile, windowOpen } from '../lib/appBridge.js';
+import { callWindow, nextCommand, replyTo, offerMedia, mediaFile, windowOpen, projectFileTarget as appProjectTarget } from '../lib/appBridge.js';
 
 /**
  * Whole dubs for AI apps (the dhvani MCP server) and the window that picks
@@ -163,7 +163,16 @@ agentRouter.post(
     if (typeof tool !== 'string' || !tool) throw new ApiError('Name the tool to run.', { status: 400, code: 'app_tool' });
     let given = args && typeof args === 'object' ? { ...args } : {};
     // A file to open is checked here and handed to the window by token, never by path.
-    if (tool === 'import_media') given = { ...given, media: offerMedia(given.filePath) };
+    if (tool === 'import_media') {
+      given = {
+        ...given,
+        media: offerMedia(given.filePath),
+        ...(given.videoPath ? { video: offerMedia(given.videoPath) } : {}),
+        ...(given.musicPath ? { music: offerMedia(given.musicPath) } : {}),
+      };
+    }
+    if (tool === 'add_music' && given.filePath) given = { ...given, music: offerMedia(given.filePath) };
+    if (tool === 'add_video' && given.filePath) given = { ...given, video: offerMedia(given.filePath) };
     res.json({ result: await callWindow(tool, given, { client }) });
   })
 );
@@ -192,5 +201,22 @@ agentRouter.get(
   '/agent/app/media/:token',
   wrap(async (req, res) => {
     res.sendFile(mediaFile(req.params.token));
+  })
+);
+
+/** PUT /api/agent/app/project?folder=&name=: a .dhvani the window made for an AI app, under a name not taken. */
+agentRouter.put(
+  '/agent/app/project',
+  wrap(async (req, res) => {
+    const target = appProjectTarget(req.query.folder, req.query.name);
+    const part = `${target}.part`;
+    try {
+      await pipeline(req, fs.createWriteStream(part, { flags: 'wx' }));
+      await fs.promises.rename(part, target);
+    } catch (err) {
+      await fs.promises.rm(part, { force: true });
+      throw err;
+    }
+    res.json({ path: target, bytes: (await fs.promises.stat(target)).size });
   })
 );

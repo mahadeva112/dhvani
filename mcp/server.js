@@ -155,6 +155,7 @@ const INSTRUCTIONS = [
   '6. dhvani_dub_result gives the files: the dub audio, its subtitles (.srt), the video with the dub (.mp4) and the project (.dhvani). The dub also opens in the DHVANI app as a project, for review and fixes.',
   'The dub uses the app\'s default settings and never changes the translated words during sync. Files go in a new DHVANI folder beside the source; nothing is ever replaced.',
   'To work inside the open DHVANI app instead (no files to upload by hand): dhvani_app_projects lists its projects, dhvani_app_import opens a file as a new project, dhvani_app_transcribe transcribes it, dhvani_app_read_lines reads a project\'s lines and dhvani_app_edit_lines changes them. Every change shows in the app at once and the user can undo it there. The app must be open.',
+  'The whole job in the app: dhvani_app_import (separate stems: dialogue, blank video, music) → dhvani_app_transcribe → dhvani_app_paste_script (a proofread script) → dhvani_app_mark_pauses → dhvani_app_set_voices (the user picks) → dhvani_app_dub_sync (credits: ask first) → dhvani_app_retake_lines for lines whose words changed → dhvani_app_add_music → dhvani_app_caption_style / dhvani_app_add_text → dhvani_app_export_video and dhvani_app_export_project. Long steps return at once: follow dhvani_app_project_status.',
 ].join('\n');
 
 const server = new McpServer({ name: 'dhvani', version: '0.2.0' }, { instructions: INSTRUCTIONS });
@@ -487,11 +488,15 @@ server.registerTool(
       planId: z.string(),
       voices: z.record(z.string(), z.string()).describe('A voice id for every speaker in the plan, by speaker name: {"Speaker 1": "<voice id>"}.'),
       modelId: z.string().optional().describe('ElevenLabs model; leave out for the app\'s.'),
+      targetScript: z
+        .string()
+        .optional()
+        .describe('A proofread script in the dub language to use instead of translating: placed on the lines word for word (Paste script), never reworded.'),
     },
     annotations: PAID,
   },
-  tool(async ({ planId, voices, modelId }) =>
-    text(await api('/agent/dub/start', { method: 'POST', json: { planId, voices, modelId, client: clientLabel() } }))
+  tool(async ({ planId, voices, modelId, targetScript }) =>
+    text(await api('/agent/dub/start', { method: 'POST', json: { planId, voices, modelId, targetScript, client: clientLabel() } }))
   )
 );
 
@@ -632,14 +637,17 @@ server.registerTool(
     title: 'Open a file in DHVANI',
     description:
       'Opens a video or audio file on this computer as a new project in the DHVANI app, as dropping it on the app does, and shows it. ' +
-      'No upload by hand. The file itself is never changed. Free; follow with dhvani_app_transcribe.',
+      'No upload by hand. The file itself is never changed. Free; follow with dhvani_app_transcribe. ' +
+      'Separate stems: the dialogue as filePath, the blank (no-sound) video as videoPath, the music/BGM as musicPath.',
     inputSchema: {
-      filePath: z.string().describe('Absolute path of the video or audio file.'),
+      filePath: z.string().describe('Absolute path of the video or audio to transcribe and dub (with separate stems: the dialogue track).'),
+      videoPath: z.string().optional().describe('Separate stems: a picture-only video, shown and exported with the dub.'),
+      musicPath: z.string().optional().describe('Separate stems: the music/BGM, laid under the dub with dhvani_app_add_music once it is dubbed.'),
       dubLanguage: z.string().optional().describe('The language to dub into, by name, e.g. Hindi; leave out for the app\'s.'),
     },
     annotations: IN_APP_CHANGE,
   },
-  tool(async ({ filePath, dubLanguage }) => text(await inApp('import_media', { filePath, dubLanguage })))
+  tool(async ({ filePath, videoPath, musicPath, dubLanguage }) => text(await inApp('import_media', { filePath, videoPath, musicPath, dubLanguage })))
 );
 
 server.registerTool(
@@ -654,6 +662,194 @@ server.registerTool(
     annotations: PAID,
   },
   tool(async ({ projectId }) => text(await inApp('transcribe', { projectId })))
+);
+
+server.registerTool(
+  'dhvani_app_set_voices',
+  {
+    title: 'Set voices in DHVANI',
+    description:
+      'Sets the voice of each speaker of a project in DHVANI (dhvani_voices lists voice ids). Only voices the user picked: ' +
+      'never guess a speaker\'s gender or choose for them. Free.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      voices: z.record(z.string(), z.string()).describe('{"Speaker 1": "<voice id>"} by the speaker names the project has.'),
+    },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ projectId, voices }) => text(await inApp('set_voices', { projectId, voices })))
+);
+
+server.registerTool(
+  'dhvani_app_mark_pauses',
+  {
+    title: 'Mark pauses in DHVANI',
+    description:
+      'Puts pause marks (‖) in the dub lines where the speaker paused in the original, as Mark pauses in Review does, so Dub & sync ' +
+      'cuts the dub there. The words stay. Spends a little of the translation model.',
+    inputSchema: { projectId: z.string().optional() },
+    annotations: PAID,
+  },
+  tool(async ({ projectId }) => text(await inApp('mark_pauses', { projectId })))
+);
+
+server.registerTool(
+  'dhvani_app_paste_script',
+  {
+    title: 'Place a proofread script in DHVANI',
+    description:
+      'Places a proofread script in the dub language on the project\'s lines, as Paste script does: word for word, never reworded. ' +
+      'Returns at once; follow dhvani_app_project_status until task.state is done, then check task.result.flaggedLines with the user. ' +
+      'Replaces the dub words of the lines (one undo step). Spends the translation model.',
+    inputSchema: { projectId: z.string().optional(), script: z.string().describe('The whole proofread script, line breaks kept.') },
+    annotations: PAID,
+  },
+  tool(async ({ projectId, script }) => text(await inApp('paste_script', { projectId, script })))
+);
+
+server.registerTool(
+  'dhvani_app_dub_sync',
+  {
+    title: 'Dub & sync in DHVANI',
+    description:
+      'Voices every line of a project with its voices and places each on the original, as Dub & sync in Review does, with the project\'s ' +
+      'sync settings. Spends ElevenLabs credits (about the characters of the dub): tell the user first and go ahead only when they agree. ' +
+      'Returns at once; follow dhvani_app_project_status every 20-60 s until dubbing is false. If the user has hand edits, DHVANI asks them in the app first.',
+    inputSchema: { projectId: z.string().optional() },
+    annotations: PAID,
+  },
+  tool(async ({ projectId }) => text(await inApp('dub_sync', { projectId })))
+);
+
+server.registerTool(
+  'dhvani_app_retake_lines',
+  {
+    title: 'Retake lines in DHVANI',
+    description:
+      'Voices chosen lines of a dubbed project again and puts each new take in the dub, as Retake does. Use after dhvani_app_edit_lines ' +
+      'changed the words of dubbed lines, or when the user asks. Spends ElevenLabs credits for those lines: ask first. Returns at once; ' +
+      'follow dhvani_app_project_status until task.state is done.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      lines: z.array(z.number().int().min(1)).min(1).max(200).describe('Line numbers as dhvani_app_read_lines gives them.'),
+      direction: z.enum(['same', 'faster', 'slower', 'calmer', 'energy']).optional().describe('How to read them; same by default.'),
+    },
+    annotations: PAID,
+  },
+  tool(async ({ projectId, lines, direction }) => text(await inApp('retake_lines', { projectId, lines, direction })))
+);
+
+server.registerTool(
+  'dhvani_app_add_video',
+  {
+    title: 'Give a project its video',
+    description:
+      'Makes a video file the picture of a project (a blank, no-sound video with separate stems, or the video of an audio project): ' +
+      'shown in Review and Video edit and used by dhvani_app_export_video. Its sound is not used. Free.',
+    inputSchema: { projectId: z.string().optional(), filePath: z.string().describe('Absolute path of the video file.') },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ projectId, filePath }) => text(await inApp('add_video', { projectId, filePath })))
+);
+
+server.registerTool(
+  'dhvani_app_add_music',
+  {
+    title: 'Add music under the dub',
+    description:
+      'Lays a music/BGM file under a dubbed project on its background track (Edit timing), from the start at 0 dB. Leave filePath out to use ' +
+      'the music given to dhvani_app_import. Needs a dub first. Free.',
+    inputSchema: { projectId: z.string().optional(), filePath: z.string().optional().describe('Absolute path of the music file.') },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ projectId, filePath }) => text(await inApp('add_music', { projectId, filePath })))
+);
+
+server.registerTool(
+  'dhvani_app_caption_style',
+  {
+    title: 'Caption look in DHVANI',
+    description:
+      'Changes how the captions look in Video edit and the MP4: font (any installed font, e.g. Rasa; a missing one falls back), size ' +
+      '(% of picture height), bold, color, outline, outlineColor, box, boxColor, boxOpacity, place (bottom/top), margin, highlight, ' +
+      'highlightColor. Only the keys given change. Free.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      style: z.record(z.string(), z.any()).describe('e.g. {"font": "Rasa", "size": 6, "color": "#ffffff", "box": true}'),
+    },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ projectId, style }) => text(await inApp('set_caption_style', { projectId, style })))
+);
+
+server.registerTool(
+  'dhvani_app_add_text',
+  {
+    title: 'Add text on the video',
+    description:
+      'Adds a text on the picture (a super, title, lower third or a dubbing note) in Video edit and the MP4, from start to end seconds on ' +
+      'the dub\'s clock. preset picks a ready look: bigTitle, chapter, lowerThird and others (an error lists them). x and y are 0-1 across ' +
+      'and down. Free.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      text: z.string(),
+      sub: z.string().optional().describe('A second line, for presets that have one (lower third: the role).'),
+      start: z.number().min(0),
+      end: z.number().optional(),
+      preset: z.string().optional(),
+      x: z.number().min(0).max(1).optional(),
+      y: z.number().min(0).max(1).optional(),
+      size: z.number().optional(),
+      font: z.string().optional(),
+      color: z.string().optional(),
+      bold: z.boolean().optional(),
+    },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async (args) => text(await inApp('add_text', args)))
+);
+
+server.registerTool(
+  'dhvani_app_remove_text',
+  {
+    title: 'Remove a text from the video',
+    description: 'Removes one text from the picture by its id (dhvani_app_project_status lists texts). The user can undo it. Free.',
+    inputSchema: { projectId: z.string().optional(), textId: z.string() },
+    annotations: { ...IN_APP_CHANGE, destructiveHint: true },
+  },
+  tool(async ({ projectId, textId }) => text(await inApp('remove_text', { projectId, textId })))
+);
+
+server.registerTool(
+  'dhvani_app_export_project',
+  {
+    title: 'Save the project file',
+    description:
+      'Saves the whole project (media, script, dub, takes, video) as a .dhvani file, into folder or Documents\\DHVANI\\Projects. ' +
+      'Never writes over a file: a name in use gets a number. Returns the path. Free.',
+    inputSchema: { projectId: z.string().optional(), folder: z.string().optional().describe('Absolute folder; leave out for the default.') },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ projectId, folder }) => text(await inApp('export_project', { projectId, folder })))
+);
+
+server.registerTool(
+  'dhvani_app_export_video',
+  {
+    title: 'Export the MP4',
+    description:
+      'Makes the MP4 of a dubbed video project as Video edit\'s Export MP4 does: the video, the dub, music tracks, captions in their look ' +
+      'and the texts. Into folder (or the last one used, else Documents\\DHVANI\\Videos); a name in use gets a number. Returns at once; ' +
+      'follow dhvani_app_project_status until task.state is done; task.result.path is the file. Free (made on this computer).',
+    inputSchema: {
+      projectId: z.string().optional(),
+      name: z.string().optional(),
+      folder: z.string().optional(),
+      quality: z.enum(['high', 'standard', 'small']).optional(),
+    },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ projectId, name, folder, quality }) => text(await inApp('export_video', { projectId, name, folder, quality })))
 );
 
 server.registerTool(

@@ -30,6 +30,18 @@ const DOING: Record<string, string> = {
   edit_lines: 'editing lines',
   import_media: 'opening a file',
   transcribe: 'starting a transcription',
+  set_voices: 'setting voices',
+  mark_pauses: 'marking pauses',
+  paste_script: 'placing a script',
+  dub_sync: 'starting Dub & sync',
+  retake_lines: 'retaking lines',
+  add_music: 'adding music',
+  add_video: 'adding the video',
+  set_caption_style: 'styling captions',
+  add_text: 'adding text',
+  remove_text: 'removing text',
+  export_project: 'saving the project',
+  export_video: 'making the MP4',
 };
 
 /** The chip stays this long after the last call, so a run of calls reads as one. */

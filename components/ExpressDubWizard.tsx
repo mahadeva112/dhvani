@@ -1,5 +1,6 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback, useContext } from 'react';
 import { AiMarksContext } from './AiEditChip';
+import { settleAiExport } from '../services/appBridge';
 import { createPortal } from 'react-dom';
 import { useStepHeaderSlot } from './stepHeaderSlot';
 import { splitCueAtDub } from '../services/cueEdit';
@@ -1032,6 +1033,35 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [videoExportOpen, setVideoExportOpen] = useState(false);
   /** A local video to watch the dub against; it is only looked at, never part of the project. */
   const reviewVideo = useProjectReviewVideo(activeJob?.id, activeJob?.file);
+  /** An MP4 an AI app asked for (dhvani_app_export_video): Video edit opens and its Export window runs by itself. */
+  const [aiExport, setAiExport] = useState<{ requestId: string; jobId: string; name: string; folder: string; quality: 'high' | 'standard' | 'small' } | null>(null);
+  useEffect(() => {
+    const onAsk = (event: Event) => {
+      const ask = (event as CustomEvent).detail;
+      if (!ask?.requestId) return;
+      if (!activeJob || ask.jobId !== activeJob.id) {
+        settleAiExport(ask.requestId, { error: 'The project was not open when the MP4 was to start.' });
+        return;
+      }
+      setAiExport(ask);
+      if (trackMode === 'source') switchTrack('synth');
+      setEditingTiming(true);
+      setVideoEditOpen(true);
+      setVideoExportOpen(true);
+    };
+    window.addEventListener('dhvani:ai-export-mp4', onAsk);
+    return () => window.removeEventListener('dhvani:ai-export-mp4', onAsk);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeJob, trackMode]);
+  // An AI export with no video to make it from never starts: say so.
+  useEffect(() => {
+    if (!aiExport || reviewVideo.video) return;
+    const timer = window.setTimeout(() => {
+      settleAiExport(aiExport.requestId, { error: 'Video edit has no video to make the MP4 from.' });
+      setAiExport(null);
+    }, 15000);
+    return () => window.clearTimeout(timer);
+  }, [aiExport, reviewVideo.video]);
   // After the transcript's Edit is saved, a short notice with Undo: the transcript screens have no Undo of their own.
   const [transcriptSaved, setTranscriptSaved] = useState(0);
   useEffect(() => {
@@ -6642,7 +6672,24 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   </button>
                   {videoExportOpen && reviewVideo.video && (
                     <VideoExportWindow
-                      onClose={() => setVideoExportOpen(false)}
+                      auto={
+                        aiExport && aiExport.jobId === activeJob.id
+                          ? {
+                              name: aiExport.name,
+                              folder: aiExport.folder,
+                              quality: aiExport.quality,
+                              onDone: (outcome) => {
+                                settleAiExport(aiExport.requestId, outcome);
+                                setAiExport(null);
+                              },
+                            }
+                          : null
+                      }
+                      onClose={() => {
+                        if (aiExport) settleAiExport(aiExport.requestId, { error: 'The user closed the Export window.' });
+                        setAiExport(null);
+                        setVideoExportOpen(false);
+                      }}
                       loadVideo={async () => (await fetch(reviewVideo.video!.url)).blob()}
                       videoName={reviewVideo.video.name}
                       inserts={activeJob.videoInserts}

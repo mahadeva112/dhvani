@@ -81,3 +81,14 @@ test('a command handed to a request that was dropped on the way comes back when 
   replyTo(again.id, { ok: true, result: 'ok' });
   assert.equal(await call, 'ok');
 });
+
+test('a project file never writes over one there: the next free name', async () => {
+  const { projectFileTarget } = await import('./appBridge.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-proj-'));
+  assert.equal(projectFileTarget(dir, 'Talk: Hindi'), path.join(dir, 'Talk_ Hindi.dhvani'));
+  fs.writeFileSync(path.join(dir, 'Talk.dhvani'), 'x');
+  assert.equal(projectFileTarget(dir, 'Talk.dhvani'), path.join(dir, 'Talk 2.dhvani'));
+  assert.throws(() => projectFileTarget('relative/dir', 'x'), (e) => e.status === 400);
+  assert.throws(() => projectFileTarget(path.join(dir, 'nope'), 'x'), (e) => e.status === 404);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

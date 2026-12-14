@@ -93,16 +93,21 @@ export const VideoExportWindow: React.FC<{
   /** Each track alone at its level, rendered when the export starts. */
   loadTracks?: () => Promise<Blob[]>;
   onError: (err: unknown) => void;
-}> = ({ onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, audioReady, captions, words, style, trim, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
+  /**
+   * An AI app asked for this MP4: it starts by itself once it can, with this
+   * name, folder and quality, and says how it went (never asking anything).
+   */
+  auto?: { name?: string; folder?: string; quality?: ExportQuality; onDone: (outcome: { result?: unknown; error?: string }) => void } | null;
+}> = ({ auto = null, onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, audioReady, captions, words, style, trim, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
   const [height, setHeight] = useState<string>('same');
-  const [quality, setQuality] = useState<ExportQuality>('standard');
+  const [quality, setQuality] = useState<ExportQuality>(auto?.quality ?? 'standard');
   const [burn, setBurn] = useState(captions.length > 0);
-  const [name, setName] = useState(defaultName);
+  const [name, setName] = useState(auto?.name?.trim() || defaultName);
   // While the project's archive is on, the MP4's name and folder are the archive's.
   const { plan: archivePlan } = useArchive();
   const archiveOutput = archivePlan.active && archivePlan.target ? archivePlan.files.find((f) => f.role === 'output') : undefined;
   const archived = archiveOutput && archivePlan.target ? { ...archiveOutput, target: archivePlan.target, folderPath: archiveJoin(archivePlan.target, archiveOutput.folder) } : null;
-  const [folder, setFolder] = useState(readFolder);
+  const [folder, setFolder] = useState(() => auto?.folder?.trim() || readFolder());
   /** The file picked in the Save dialog; exporting to it writes over one already there. */
   const [picked, setPicked] = useState<string | null>(null);
   const [browsing, setBrowsing] = useState(false);
@@ -172,6 +177,7 @@ export const VideoExportWindow: React.FC<{
       if (archived) {
         const there = await readArchiveStatus(archived.target, [archived]).catch(() => null);
         if (there?.files[0]?.exists) {
+          if (auto) throw new Error(`${archived.name} is already in the archive's Video Output; it is not replaced without the user.`);
           if (!window.confirm(`${archived.name} is already in Video Output. Replace it?`)) {
             setProgress(null);
             return;
@@ -212,20 +218,32 @@ export const VideoExportWindow: React.FC<{
         onProgress: setProgress,
       });
       setDone(result);
+      auto?.onDone({ result });
       if (archived) await loggedToArchive('output', result.path, result.bytes);
       else if (folder.trim()) keepFolder(folder.trim());
     } catch (err) {
       if (abort.signal.aborted) {
         setProgress(null);
+        auto?.onDone({ error: 'The user stopped the MP4.' });
         return;
       }
       setFailed(err instanceof Error ? err.message : String(err));
-      onError(err);
+      if (auto) auto.onDone({ error: err instanceof Error ? err.message : String(err) });
+      else onError(err);
     } finally {
       controller.current = null;
       setMixing(false);
     }
   };
+
+  // An AI app's export starts once the dub and the video are ready, once.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!auto || autoStarted.current || blocked) return;
+    autoStarted.current = true;
+    void start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auto, blocked]);
 
   const stop = () => {
     controller.current?.abort();

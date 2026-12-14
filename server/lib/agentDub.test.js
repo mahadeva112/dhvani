@@ -79,6 +79,11 @@ const fakeApi = ({ refuseWav = false, failSync = null, slowSync = null } = {}) =
         onEvent?.({ type: 'progress', batch: 1, batchCount: 2 });
         return { type: 'result', cues: options.json.cues.map((c) => ({ ...c, translatedText: `हिंदी ${c.id}` })), translatedSrt: 'TSRT' };
       }
+      if (route === '/translation/align') {
+        calls.push(`align:${options.json.pastedScript}`);
+        onEvent?.({ type: 'progress', done: 1, total: 2 });
+        return { type: 'result', alignedCues: options.json.segments.map((c) => ({ id: c.id, targetText: `लिखा ${c.id}`, fit: 'full' })) };
+      }
       throw new Error(`unexpected ${route}`);
     },
     json: async (route, options) => {
@@ -226,4 +231,19 @@ test('plan refuses a missing file and a non-media file', async () => {
   const txt = path.join(dir, 'notes.txt');
   fs.writeFileSync(txt, 'x');
   await assert.rejects(planDub({ filePath: txt, targetLanguage: 'Hindi' }, { api: fakeApi() }), /not a video or audio/);
+});
+
+test('a proofread script is placed on the lines instead of a translation', async () => {
+  _reset();
+  const { file } = tmpSource();
+  const api = fakeApi();
+  const plan = await readyPlan({ filePath: file, targetLanguage: 'Hindi' }, { api });
+  const started = startDub({ planId: plan.planId, voices: { 'Speaker 1': 'v1', 'Speaker 2': 'v2' }, targetScript: 'मेरी लिखी स्क्रिप्ट\r\nदूसरी पंक्ति' }, { api, defaults: { modelId: 'eleven_v4' } });
+  await waitFor(() => jobStatus(started.jobId).state !== 'running');
+  const done = jobStatus(started.jobId);
+  assert.equal(done.state, 'done', done.error);
+  assert.ok(api.calls.includes('align:मेरी लिखी स्क्रिप्ट\nदूसरी पंक्ति'));
+  assert.ok(!api.calls.includes('/pipeline/retranslate'));
+  assert.match(fs.readFileSync(done.files.subtitles, 'utf8'), /लिखा 1/);
+  assert.equal(importData(started.jobId).cues[2].translatedText, 'लिखा 3');
 });

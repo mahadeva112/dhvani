@@ -32,7 +32,36 @@ export const saveAiAccess = (access: AiAccess) => {
 };
 
 /** Tools that change a project or add one; the rest only look. */
-export const CHANGING_TOOLS = new Set(['edit_lines', 'import_media', 'transcribe', 'open_project']);
+export const CHANGING_TOOLS = new Set([
+  'edit_lines', 'import_media', 'transcribe', 'open_project', 'set_voices', 'mark_pauses', 'paste_script', 'dub_sync',
+  'retake_lines', 'add_music', 'add_video', 'set_caption_style', 'add_text', 'remove_text', 'export_project', 'export_video',
+]);
+
+/*
+ * An MP4 an AI app asked for is made by the Video edit page's own Export
+ * window (it has the captions, trim and size worked out); its answer comes
+ * back here by the ask's id.
+ */
+const exportWaiters = new Map<string, { resolve: (value: unknown) => void; reject: (err: Error) => void; timer: number }>();
+const EXPORT_WAIT_MS = 3 * 60 * 60 * 1000;
+
+export const waitAiExport = (requestId: string): Promise<unknown> =>
+  new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      exportWaiters.delete(requestId);
+      reject(new Error('The MP4 export did not finish.'));
+    }, EXPORT_WAIT_MS);
+    exportWaiters.set(requestId, { resolve, reject, timer });
+  });
+
+export const settleAiExport = (requestId: string, outcome: { result?: unknown; error?: string }) => {
+  const waiter = exportWaiters.get(requestId);
+  if (!waiter) return;
+  exportWaiters.delete(requestId);
+  window.clearTimeout(waiter.timer);
+  if (outcome.error) waiter.reject(new Error(outcome.error));
+  else waiter.resolve(outcome.result ?? null);
+};
 
 /** Why this access refuses the tool, or null when it may run. */
 export const accessRefusal = (access: AiAccess, tool: string): string | null => {
