@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../errors.js';
 import { logger } from '../logger.js';
@@ -19,6 +20,7 @@ import { checkKey as checkCartesiaKey } from '../providers/cartesia/speech.js';
 import { getCreditsUsed } from '../providers/cartesia/client.js';
 import { generateContent } from '../providers/gemini/client.js';
 import { discoverGateway, listGatewayModels } from '../providers/llmGateway/client.js';
+import { checkVideoGatewayModels, mediaGatewayUrl, videoGatewayUrl } from '../providers/mediaGateway.js';
 import { detectAll } from '../lib/detect.js';
 
 export const settingsRouter = Router();
@@ -56,6 +58,87 @@ const requireLocalSetup = (req) => {
     );
   }
 };
+
+const mediaSettings = () => {
+  const { url, apiKey, imageModel, videoModel, animationModel } = config.mediaGeneration;
+  return { url, hasKey: Boolean(apiKey), imageModel, videoModel, animationModel };
+};
+
+const videoSettingsBody = z.object({
+  url: z.string().trim().max(2048),
+  apiKey: z.string().trim().max(4096).regex(/^[\x21-\x7e]*$/).nullable().optional(),
+  videoModel: z.string().trim().max(256),
+  animationModel: z.string().trim().max(256),
+});
+
+const mediaSettingsBody = videoSettingsBody.partial({ videoModel: true, animationModel: true }).extend({
+  imageModel: z.string().trim().max(256),
+});
+
+const readMediaSettingsBody = (req, schema) => {
+  requireLocalSetup(req);
+  if (!req.is('application/json')) {
+    throw new ApiError('Send the gateway settings as JSON.', { status: 415, code: 'unsupported_media_type' });
+  }
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new ApiError('Check the gateway address, key and model fields.', { status: 400, code: 'invalid_media_settings' });
+  }
+  return parsed.data;
+};
+
+settingsRouter.get('/settings/media-generation', (req, res) => {
+  res.set('Cache-Control', 'no-store').json(mediaSettings());
+});
+
+settingsRouter.post('/settings/media-generation', asyncHandler(async (req, res) => {
+  const { url, apiKey, imageModel, videoModel, animationModel } = readMediaSettingsBody(req, mediaSettingsBody);
+  await saveStoredKeys({
+    mediaGatewayUrl: url ? mediaGatewayUrl(url) : '',
+    mediaGatewayKey: apiKey,
+    mediaImageModel: imageModel,
+    mediaVideoModel: videoModel,
+    mediaAnimationModel: animationModel,
+  });
+  res.set('Cache-Control', 'no-store').json(mediaSettings());
+}));
+
+const videoSettings = () => {
+  const { apiKey, ...settings } = config.videoGeneration;
+  return { ...settings, hasKey: Boolean(apiKey) };
+};
+
+const readVideoDraft = (req) => {
+  const { url, apiKey, ...models } = readMediaSettingsBody(req, videoSettingsBody);
+  const address = url ? videoGatewayUrl(url) : '';
+  const current = config.videoGeneration;
+  const sameAddress = address && [address, `${address}/videos`].includes(current.url.replace(/\/+$/, ''));
+  // A blank field reuses a saved key only at the address it was configured for.
+  return { ...models, url: address, apiKey: apiKey === null ? '' : apiKey || (sameAddress ? current.apiKey : '') };
+};
+
+settingsRouter.get('/settings/video-generation', (_req, res) => {
+  res.set('Cache-Control', 'no-store').json(videoSettings());
+});
+
+settingsRouter.post('/settings/video-generation', asyncHandler(async (req, res) => {
+  const { url, apiKey, videoModel, animationModel } = readVideoDraft(req);
+  await saveStoredKeys({
+    videoGatewayUrl: url,
+    videoGatewayKey: apiKey || null,
+    videoGatewaySeparate: 'yes',
+    mediaVideoModel: videoModel,
+    mediaAnimationModel: animationModel,
+  });
+  res.set('Cache-Control', 'no-store').json(videoSettings());
+}));
+
+settingsRouter.post('/settings/video-generation/test', asyncHandler(async (req, res) => {
+  const { url, apiKey, videoModel, animationModel } = readVideoDraft(req);
+  if (!url) throw new ApiError('Enter the video server address.', { status: 400, code: 'missing_gateway_url' });
+  const result = await checkVideoGatewayModels({ url, apiKey }, videoModel, animationModel);
+  res.set('Cache-Control', 'no-store').json(result);
+}));
 
 /**
  * GET /api/settings

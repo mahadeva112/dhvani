@@ -289,8 +289,8 @@ export const apiUpload = async <T = any>(
     return response.json() as Promise<T>;
   }, { signal, retry, label: `POST ${API_BASE}${path}` });
 
-/** POST returning binary audio as a Blob. */
-export const apiAudio = async (
+/** POST returning binary data as a Blob. */
+export const apiBlob = async (
   path: string,
   body: unknown,
   { keys, signal, retry, onHeaders }: RequestOptions & { onHeaders?: (headers: Headers) => void } = {}
@@ -308,6 +308,8 @@ export const apiAudio = async (
     return response.blob();
   }, { signal, retry, download: true, label: `POST ${API_BASE}${path}` });
 
+export const apiAudio = apiBlob;
+
 /** POST of a file returning binary audio as a Blob. */
 export const apiPostBlobAudio = async (path: string, blob: Blob, { keys, signal, retry }: RequestOptions = {}): Promise<Blob> =>
   withNetworkGuard(async () => {
@@ -322,14 +324,16 @@ export const apiPostBlobAudio = async (path: string, blob: Blob, { keys, signal,
     return response.blob();
   }, { signal, retry, download: true, label: `POST ${API_BASE}${path}` });
 
-/** GET returning binary audio as a Blob. */
-export const apiGetAudio = async (path: string, { keys, signal, retry }: RequestOptions = {}): Promise<Blob> =>
+/** GET returning binary data as a Blob. */
+export const apiGetBlob = async (path: string, { keys, signal, retry }: RequestOptions = {}): Promise<Blob> =>
   withNetworkGuard(async () => {
     const response = await fetch(`${API_BASE}${path}`, { headers: keyHeaders(keys), signal });
 
     if (!response.ok) throw await toApiError(response);
     return response.blob();
   }, { signal, retry, download: true, label: `GET ${API_BASE}${path}` });
+
+export const apiGetAudio = apiGetBlob;
 
 /**
  * PUT of one file as the raw body, returning parsed JSON, with `onProgress`

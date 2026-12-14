@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { isLocalGateway } from './providers/llmGateway/url.js';
@@ -273,6 +274,38 @@ export const config = {
     },
   },
 
+  mediaGeneration: {
+    get url() {
+      return setting('mediaGatewayUrl', 'MEDIA_GATEWAY_URL');
+    },
+    get apiKey() {
+      return setting('mediaGatewayKey', 'MEDIA_GATEWAY_KEY');
+    },
+    get imageModel() {
+      return setting('mediaImageModel', 'MEDIA_IMAGE_MODEL');
+    },
+    get videoModel() {
+      return setting('mediaVideoModel', 'MEDIA_VIDEO_MODEL');
+    },
+    get animationModel() {
+      return setting('mediaAnimationModel', 'MEDIA_ANIMATION_MODEL');
+    },
+  },
+
+  get videoGeneration() {
+    const { url: mediaUrl, apiKey: mediaKey, videoModel, animationModel } = config.mediaGeneration;
+    const savedUrl = savedStr('videoGatewayUrl');
+    const envUrl = str('VIDEO_GATEWAY_URL');
+    const savedKey = savedStr('videoGatewayKey');
+    const envKey = str('VIDEO_GATEWAY_KEY');
+    const independent = savedStr('videoGatewaySeparate') || savedUrl || envUrl || savedKey || envKey;
+    if (!independent && (videoModel || animationModel)) {
+      return { url: mediaUrl, apiKey: mediaKey, videoModel, animationModel };
+    }
+    const apiKey = savedKey || (!savedUrl || normalizeBaseUrl(savedUrl) === normalizeBaseUrl(envUrl) ? envKey : '');
+    return { url: savedUrl || envUrl, apiKey, videoModel, animationModel };
+  },
+
   /**
    * A self-hosted LLM gateway used for translation instead of calling Google
    * directly. Once configured it takes over the translation provider slot;
@@ -433,7 +466,7 @@ export const translationSetup = () => ({
  * wiped the token. Every other field is shown pre-filled with its live value,
  * so emptying one is a deliberate reset and does clear it.
  */
-const SECRET_FIELDS = new Set(['elevenLabsApiKey', 'geminiApiKey', 'llmGatewayKey', 'cartesiaApiKey', 'cartesiaAdminKey', 'clickupToken']);
+const SECRET_FIELDS = new Set(['elevenLabsApiKey', 'geminiApiKey', 'llmGatewayKey', 'mediaGatewayKey', 'videoGatewayKey', 'cartesiaApiKey', 'cartesiaAdminKey', 'clickupToken']);
 
 const TEXT_FIELDS = [
   'elevenLabsApiKey',
@@ -447,6 +480,14 @@ const TEXT_FIELDS = [
   'llmGatewayKey',
   'llmGatewayUrl',
   'llmGatewayProtocol',
+  'mediaGatewayUrl',
+  'mediaGatewayKey',
+  'mediaImageModel',
+  'mediaVideoModel',
+  'mediaAnimationModel',
+  'videoGatewayUrl',
+  'videoGatewayKey',
+  'videoGatewaySeparate',
   'cartesiaApiKey',
   'cartesiaAdminKey',
   'cartesiaBaseUrl',
@@ -468,7 +509,7 @@ const LIST_FIELDS = ['geminiTranslationModels', 'llmGatewayModels'];
  * removes it from the file, so the value falls back to the environment or the
  * built-in default rather than being pinned to an empty string.
  */
-export const saveStoredKeys = async (updates) => {
+const writeStoredKeys = async (updates) => {
   const next = { ...stored };
 
   for (const field of TEXT_FIELDS) {
@@ -502,14 +543,26 @@ export const saveStoredKeys = async (updates) => {
     else delete next[field];
   }
 
+  const temporaryFile = path.join(CONFIG_DIR, `.config-${randomUUID()}.tmp`);
   await fs.promises.mkdir(CONFIG_DIR, { recursive: true });
-  await fs.promises.writeFile(CONFIG_FILE, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
-
-  // Re-apply the mode explicitly: writeFile only honours `mode` when creating.
-  await fs.promises.chmod(CONFIG_FILE, 0o600).catch(() => {});
+  try {
+    await fs.promises.writeFile(temporaryFile, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+    await fs.promises.rename(temporaryFile, CONFIG_FILE);
+  } catch (error) {
+    await fs.promises.unlink(temporaryFile).catch(() => {});
+    throw error;
+  }
 
   stored = next;
   return keySource();
+};
+
+// Independent settings requests can arrive together, so merge each update after the last write.
+let pendingSettingsWrite = Promise.resolve();
+export const saveStoredKeys = (updates) => {
+  const write = pendingSettingsWrite.then(() => writeStoredKeys(updates));
+  pendingSettingsWrite = write.catch(() => {});
+  return write;
 };
 
 /** Every field the settings screen owns, for the "forget everything" route. */
