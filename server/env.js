@@ -306,7 +306,10 @@ export const config = {
       return setting('mediaGatewayUrl', 'MEDIA_GATEWAY_URL');
     },
     get apiKey() {
-      return setting('mediaGatewayKey', 'MEDIA_GATEWAY_KEY');
+      const savedUrl = savedStr('mediaGatewayUrl');
+      const envUrl = str('MEDIA_GATEWAY_URL');
+      const envKey = str('MEDIA_GATEWAY_KEY');
+      return savedStr('mediaGatewayKey') || (!savedUrl || normalizeBaseUrl(savedUrl) === normalizeBaseUrl(envUrl) ? envKey : '');
     },
     get imageModel() {
       return setting('mediaImageModel', 'MEDIA_IMAGE_MODEL');

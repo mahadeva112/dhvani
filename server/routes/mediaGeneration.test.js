@@ -65,8 +65,10 @@ test('image, video and translation use separate gateway settings', async (t) => 
       if (endpoint === '/v1/images/generations') {
         const image = body.prompt === 'image URL' ? { url: `${gateway}/image-file` } : { b64_json: png.toString('base64') };
         res.end(JSON.stringify({ data: [image] }));
-      } else if (endpoint === '/v1/models') {
-        res.end(JSON.stringify({ data: [{ id: 'video-alias' }, { id: 'animation-alias' }] }));
+      } else if (endpoint === '/v1/models' || endpoint === '/other/v1/models') {
+        if (req.headers.authorization === 'Bearer rejected-key') return res.writeHead(401).end('{}');
+        const ids = req.url.startsWith('/video-api/') ? ['video-alias', 'animation-alias'] : ['image-alias', 'image-alias'];
+        res.end(JSON.stringify({ data: ids.map((id) => ({ id })) }));
       } else if (endpoint === '/v1/videos') {
         res.end(JSON.stringify({ id: 'provider-id', status: 'queued' }));
       } else if (endpoint === '/v1/videos/provider-id') {
@@ -97,10 +99,29 @@ test('image, video and translation use separate gateway settings', async (t) => 
   assert.equal(config.llmGateway.apiKey, 'translation-only-key');
   assert.equal(providerRequests.length, 0, 'saving settings does not submit a paid job');
 
+  const imageCheck = await post(`${settingsUrl}/test`, { url: `${gateway}/v1/`, imageModel: 'image-alias' });
+  assert.equal(imageCheck.status, 200);
+  const { latencyMs: imageLatency, ...imageCatalog } = await imageCheck.json();
+  assert.ok(Number.isFinite(imageLatency) && imageLatency >= 0);
+  assert.deepEqual(imageCatalog, { models: ['image-alias'], modelsFound: 1, imageModelListed: true });
+  assert.equal(providerRequests.at(-1).auth, 'Bearer media-only-key');
+  const otherImageServer = await post(`${settingsUrl}/test`, { url: `${gateway}/other/v1` });
+  assert.equal(otherImageServer.status, 200);
+  assert.equal(providerRequests.at(-1).auth, undefined, 'checking another address does not send the saved image key');
+  const rejectedImage = await post(`${settingsUrl}/test`, { url: `${gateway}/v1`, apiKey: 'rejected-key' });
+  assert.equal(rejectedImage.status, 401);
+  assert.equal(providerRequests.at(-1).auth, 'Bearer rejected-key');
+  assert.equal(config.mediaGeneration.apiKey, 'media-only-key', 'checking an entered image key does not persist it');
+  assert.ok(providerRequests.every(({ path }) => path.endsWith('/models')), 'checking settings only reads the model list');
+
   assert.equal(config.videoGeneration.apiKey, 'media-only-key', 'legacy video workloads keep the media key until a video gateway is saved');
   const videoDraft = { url: `${gateway}/video-api/v1/videos/`, videoModel: models.videoModel, animationModel: models.animationModel };
   const checked = await post(`${videoSettingsUrl}/test`, { ...videoDraft, apiKey: 'video-only-key' });
-  assert.deepEqual(await checked.json(), { modelsFound: 2, videoModelListed: true, animationModelListed: true });
+  const { latencyMs: videoLatency, ...videoCatalog } = await checked.json();
+  assert.ok(Number.isFinite(videoLatency) && videoLatency >= 0);
+  assert.deepEqual(videoCatalog, {
+    models: ['video-alias', 'animation-alias'], modelsFound: 2, videoModelListed: true, animationModelListed: true,
+  });
   assert.equal(providerRequests.at(-1).path, '/video-api/v1/models');
   assert.equal(providerRequests.at(-1).auth, 'Bearer video-only-key');
   assert.equal(config.videoGeneration.apiKey, 'media-only-key', 'testing does not persist credentials');
@@ -108,7 +129,8 @@ test('image, video and translation use separate gateway settings', async (t) => 
   const videoSaved = await post(videoSettingsUrl, { ...videoDraft, apiKey: 'video-only-key' });
   assert.deepEqual(await videoSaved.json(), { url: `${gateway}/video-api/v1`, hasKey: true, videoModel: models.videoModel, animationModel: models.animationModel });
   const checkWithSavedKey = await post(`${videoSettingsUrl}/test`, { ...videoDraft, animationModel: 'missing-model' });
-  assert.deepEqual(await checkWithSavedKey.json(), { modelsFound: 2, videoModelListed: true, animationModelListed: false });
+  assert.equal(checkWithSavedKey.status, 200);
+  assert.equal((await checkWithSavedKey.json()).animationModelListed, false);
   assert.equal(providerRequests.at(-1).auth, 'Bearer video-only-key');
 
   for (const prompt of ['image bytes', 'image URL']) {
@@ -159,4 +181,7 @@ test('image, video and translation use separate gateway settings', async (t) => 
   const changedServer = await post(videoSettingsUrl, { ...videoDraft, url: `${gateway}/other/v1` });
   assert.equal((await changedServer.json()).hasKey, false, 'changing the video API address does not carry over a saved key');
   assert.equal(config.mediaGeneration.apiKey, 'new-media-key');
+  const changedImageServer = await post(settingsUrl, { url: `${gateway}/other/v1`, imageModel: models.imageModel });
+  assert.equal((await changedImageServer.json()).hasKey, false, 'changing the image API address does not carry over a saved key');
+  assert.equal(config.llmGateway.apiKey, 'translation-only-key');
 });

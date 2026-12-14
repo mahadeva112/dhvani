@@ -20,7 +20,7 @@ import { checkKey as checkCartesiaKey } from '../providers/cartesia/speech.js';
 import { getCreditsUsed } from '../providers/cartesia/client.js';
 import { generateContent } from '../providers/gemini/client.js';
 import { discoverGateway, listGatewayModels } from '../providers/llmGateway/client.js';
-import { checkVideoGatewayModels, mediaGatewayUrl, videoGatewayUrl } from '../providers/mediaGateway.js';
+import { checkMediaGatewayModels, mediaGatewayUrl, videoGatewayUrl } from '../providers/mediaGateway.js';
 import { detectAll } from '../lib/detect.js';
 
 export const settingsRouter = Router();
@@ -93,9 +93,11 @@ settingsRouter.get('/settings/media-generation', (req, res) => {
 
 settingsRouter.post('/settings/media-generation', asyncHandler(async (req, res) => {
   const { url, apiKey, imageModel, videoModel, animationModel } = readMediaSettingsBody(req, mediaSettingsBody);
+  const address = url ? mediaGatewayUrl(url) : '';
+  const sameAddress = address === config.mediaGeneration.url.replace(/\/+$/, '');
   await saveStoredKeys({
-    mediaGatewayUrl: url ? mediaGatewayUrl(url) : '',
-    mediaGatewayKey: apiKey,
+    mediaGatewayUrl: address,
+    mediaGatewayKey: apiKey || (sameAddress && apiKey !== null ? undefined : null),
     mediaImageModel: imageModel,
     mediaVideoModel: videoModel,
     mediaAnimationModel: animationModel,
@@ -103,13 +105,25 @@ settingsRouter.post('/settings/media-generation', asyncHandler(async (req, res) 
   res.set('Cache-Control', 'no-store').json(mediaSettings());
 }));
 
+settingsRouter.post('/settings/media-generation/test', asyncHandler(async (req, res) => {
+  const { url, apiKey, imageModel } = readMediaSettingsBody(req, mediaSettingsBody.partial({ imageModel: true }));
+  if (!url) throw new ApiError('Enter the image server address.', { status: 400, code: 'missing_gateway_url' });
+  const address = mediaGatewayUrl(url);
+  const current = config.mediaGeneration;
+  const savedKey = address === current.url.replace(/\/+$/, '') ? current.apiKey : '';
+  const result = await checkMediaGatewayModels({ url: address, apiKey: apiKey === null ? '' : apiKey || savedKey });
+  res.set('Cache-Control', 'no-store').json({
+    ...result, imageModelListed: imageModel ? result.models.includes(imageModel) : null,
+  });
+}));
+
 const videoSettings = () => {
   const { apiKey, ...settings } = config.videoGeneration;
   return { ...settings, hasKey: Boolean(apiKey) };
 };
 
-const readVideoDraft = (req) => {
-  const { url, apiKey, ...models } = readMediaSettingsBody(req, videoSettingsBody);
+const readVideoDraft = (req, schema = videoSettingsBody) => {
+  const { url, apiKey, ...models } = readMediaSettingsBody(req, schema);
   const address = url ? videoGatewayUrl(url) : '';
   const current = config.videoGeneration;
   const sameAddress = address && [address, `${address}/videos`].includes(current.url.replace(/\/+$/, ''));
@@ -134,10 +148,14 @@ settingsRouter.post('/settings/video-generation', asyncHandler(async (req, res) 
 }));
 
 settingsRouter.post('/settings/video-generation/test', asyncHandler(async (req, res) => {
-  const { url, apiKey, videoModel, animationModel } = readVideoDraft(req);
+  const { url, apiKey, videoModel, animationModel } = readVideoDraft(req, videoSettingsBody.partial({ videoModel: true, animationModel: true }));
   if (!url) throw new ApiError('Enter the video server address.', { status: 400, code: 'missing_gateway_url' });
-  const result = await checkVideoGatewayModels({ url, apiKey }, videoModel, animationModel);
-  res.set('Cache-Control', 'no-store').json(result);
+  const result = await checkMediaGatewayModels({ url, apiKey });
+  res.set('Cache-Control', 'no-store').json({
+    ...result,
+    videoModelListed: videoModel ? result.models.includes(videoModel) : null,
+    animationModelListed: animationModel ? result.models.includes(animationModel) : null,
+  });
 }));
 
 /**
