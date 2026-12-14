@@ -24,6 +24,48 @@ export const geminiClient = (overrideKey, overrideBaseUrl) => {
 };
 
 /**
+ * A pasted Vertex AI credential: a whole service-account JSON (an "account")
+ * or else a Vertex API key. Throws a plain sentence when the JSON is not one.
+ */
+export const parseVertexCredential = (raw) => {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  if (!text.startsWith('{')) return { kind: 'key', apiKey: text };
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new ApiError('The Vertex credential looks like JSON but is not complete. Paste the whole service-account file.', { status: 400, code: 'bad_setting', provider: 'vertex' });
+  }
+  if (!json?.client_email || !json?.private_key) {
+    throw new ApiError('This JSON is not a service-account key: it has no client_email or private_key.', { status: 400, code: 'bad_setting', provider: 'vertex' });
+  }
+  return { kind: 'account', credentials: { client_email: json.client_email, private_key: json.private_key }, project: String(json.project_id || '') };
+};
+
+/**
+ * A client for Gemini on Vertex AI. A key talks to Vertex's global endpoint
+ * (no project needed); a service account signs in and uses its project in
+ * `location`. Overrides are for checking what is typed before it is saved.
+ */
+export const vertexClient = ({ credential, project, location } = {}) => {
+  const parsed = parseVertexCredential(credential ?? config.vertex.credential);
+  if (!parsed) throw missingKey('vertex');
+  if (parsed.kind === 'key') return new GoogleGenAI({ vertexai: true, apiKey: parsed.apiKey });
+  const proj = String(project ?? config.vertex.project ?? '').trim() || parsed.project;
+  if (!proj) throw new ApiError('Vertex AI needs a project: set one in API settings.', { status: 400, code: 'bad_setting', provider: 'vertex' });
+  return new GoogleGenAI({
+    vertexai: true,
+    project: proj,
+    location: String(location ?? config.vertex.location ?? '').trim() || 'global',
+    googleAuthOptions: { credentials: parsed.credentials, scopes: ['https://www.googleapis.com/auth/cloud-platform'] },
+  });
+};
+
+/** A model name as Vertex takes it: a gateway's "vertex_ai/" or a "models/" in front is dropped. */
+const vertexModel = (model) => String(model || '').replace(/^(vertex_ai|google|models)\//, '');
+
+/**
  * Gemini models that think in levels (Gemini 3 and later) take `thinkingLevel`;
  * an earlier one rejects it, so it is only sent to these.
  */
@@ -70,10 +112,13 @@ const readableGeminiError = (message) => {
  * candidate; an invalid key stops immediately rather than retrying four times.
  */
 export const generateContent = async (
-  { contents, generationConfig = {}, effort, models, apiKey, baseUrl, retriesPerModel = 1 } = {}
+  { contents, generationConfig = {}, effort, models, apiKey, baseUrl, retriesPerModel = 1, vertex = false, vertexOverride } = {}
 ) => {
-  const client = geminiClient(apiKey, baseUrl);
-  const candidates = models?.length ? models : config.gemini.translationModels;
+  const client = vertex ? vertexClient(vertexOverride) : geminiClient(apiKey, baseUrl);
+  const label = vertex ? 'Vertex AI' : 'Gemini';
+  // Models named for the gateway (not Gemini) are not Vertex's: then the saved Vertex ones.
+  const asked = vertex ? (models || []).map(vertexModel).filter((m) => /gemini/i.test(m)) : [];
+  const candidates = vertex ? (asked.length ? asked : config.vertex.models.map(vertexModel)) : models?.length ? models : config.gemini.translationModels;
   let lastError = null;
 
   for (const model of candidates) {
@@ -91,10 +136,12 @@ export const generateContent = async (
         lastError = err;
 
         if (FATAL_KEY.test(message)) {
-          throw new ApiError(`Gemini rejected this API key: ${readableGeminiError(message)}`, {
+          const said = readableGeminiError(message);
+          const hint = vertex && /API keys are not supported/i.test(said) ? ' This is not a Vertex AI key. Paste a Vertex key (Vertex AI → API keys) or the whole service-account JSON.' : '';
+          throw new ApiError(`${label} rejected this ${vertex ? 'credential' : 'API key'}: ${said}${hint}`, {
             status: 401,
             code: 'invalid_api_key',
-            provider: 'gemini',
+            provider: vertex ? 'vertex' : 'gemini',
           });
         }
 
@@ -130,8 +177,8 @@ export const generateContent = async (
   }
 
   throw new ApiError(
-    `All Gemini models failed (${candidates.join(', ')}). Last error: ${message}`,
-    { status: 502, code: 'provider_unavailable', provider: 'gemini', retryable: true }
+    `All ${label} models failed (${candidates.join(', ')}). Last error: ${message}`,
+    { status: 502, code: 'provider_unavailable', provider: vertex ? 'vertex' : 'gemini', retryable: true }
   );
 };
 

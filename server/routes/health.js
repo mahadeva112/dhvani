@@ -4,7 +4,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ffmpegAvailable } from '../lib/media.js';
 import { listProviders, activeProviders } from '../providers/index.js';
 import { LANGUAGES } from '../lib/languages.js';
-import { keySource, translationSetup, gatewayEnabled } from '../env.js';
+import { keySource, translationSetup, gatewayEnabled, vertexEnabled } from '../env.js';
 import { logger } from '../logger.js';
 import { CONFIG_DIR } from '../env.js';
 import { diskSpace } from '../lib/diskSpace.js';
@@ -40,7 +40,7 @@ healthRouter.get(
       cartesiaConfigured: Boolean(config.cartesia.apiKey),
       transcriptionProvider: activeProviders.transcription,
       // True when translation can run at all, whether via Google or a gateway.
-      geminiConfigured: Boolean(config.gemini.apiKey) || gatewayEnabled(),
+      geminiConfigured: Boolean(config.gemini.apiKey) || gatewayEnabled() || vertexEnabled(),
       keySource: keySource(),
       translation: translationSetup(),
       ffmpegAvailable: await ffmpegAvailable(),

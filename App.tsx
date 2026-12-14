@@ -1179,6 +1179,9 @@ export default function App() {
     const translation = backendSettings?.translation;
     if (!translation) return null;
 
+    if (translation.mode === 'vertex') {
+      return `Google Vertex AI — ${translation.models?.[0] || ''}`;
+    }
     if (translation.mode === 'gateway') {
       return `Your gateway — ${translation.models?.[0] || 'model not set'}`;
     }

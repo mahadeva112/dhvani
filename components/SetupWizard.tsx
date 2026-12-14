@@ -9,6 +9,7 @@ import {
   Terminal,
   Server,
   Cloud,
+  CloudCog,
   Info,
   Eye,
   EyeOff,
@@ -114,12 +115,15 @@ const seedServerValues = (server?: ServerSettings | null): ServerValues => ({
   cartesiaTtsModel: server?.values.cartesiaTtsModel || '',
   translationEffort: server?.values.translationEffort || '',
   translationParallel: server?.values.translationParallel || '',
+  vertexProject: server?.values.vertexProject || '',
+  vertexLocation: server?.values.vertexLocation || '',
+  vertexModels: (server?.values.vertexModels || []).join(', '),
 });
 
 type FieldState = { valid: boolean; message: string } | null;
 
 /** Which backend handles translation. Transcription is always ElevenLabs. */
-type TranslationMode = 'google' | 'gateway';
+type TranslationMode = 'google' | 'gateway' | 'vertex';
 
 /**
  * Credential setup, used both on first run and from Advanced Settings.
@@ -188,8 +192,11 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 
   // Self-hosted gateway settings, validated live by GatewayFields.
   const [mode, setMode] = useState<TranslationMode>(
-    translation?.mode === 'gateway' || keySource.gateway !== 'none' ? 'gateway' : 'google'
+    translation?.mode === 'vertex' ? 'vertex' : translation?.mode === 'gateway' || keySource.gateway !== 'none' ? 'gateway' : 'google'
   );
+  /** A Vertex AI key or a whole service-account JSON, pasted (never sent back once saved). */
+  const [vertexCred, setVertexCred] = useState('');
+  const [vertexState, setVertexState] = useState<FieldState>(null);
   const [gateway, setGateway] = useState<GatewayValues>({
     // Reopened from settings, start from the live configuration so the user
     // edits what is running rather than a blank form. The key is never sent
@@ -262,7 +269,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
    * connection rather than just a filled-in URL means a typo cannot be saved.
    */
   const translationReady =
-    mode === 'google'
+    mode === 'vertex'
+      ? (keySource.vertex ?? 'none') !== 'none' || vertexCred.trim().length > 0
+      : mode === 'google'
       ? keySource.gemini !== 'none' || geminiKey.trim().length > 0
       : keySource.gateway !== 'none' || gatewayStatus?.valid === true;
 
@@ -304,6 +313,15 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
             serverValues.geminiTranslationModels.split(',')[0]?.trim() || undefined,
           cartesiaApiKey: cartesiaKey.trim() || undefined,
           cartesiaBaseUrl: serverValues.cartesiaBaseUrl.trim() || undefined,
+          vertex:
+            mode === 'vertex'
+              ? {
+                  credential: vertexCred.trim() || undefined,
+                  project: serverValues.vertexProject.trim() || undefined,
+                  location: serverValues.vertexLocation.trim() || undefined,
+                  model: serverValues.vertexModels.split(',')[0]?.trim() || undefined,
+                }
+              : undefined,
           gateway:
             mode === 'gateway' && gateway.url.trim()
               ? {
@@ -326,7 +344,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     } finally {
       if (!controller.signal.aborted) setIsDetecting(false);
     }
-  }, [mode, elevenLabsKey, geminiKey, cartesiaKey, gateway, serverValues]);
+  }, [mode, elevenLabsKey, geminiKey, cartesiaKey, gateway, serverValues, vertexCred]);
 
   // Check once on open, then whenever a field settles.
   useEffect(() => {
@@ -346,6 +364,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     gateway.protocol,
     gateway.model,
     serverValues,
+    vertexCred,
   ]);
 
   useEffect(
@@ -363,6 +382,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     setTranslationState(null);
     setCartesiaState(null);
     setCartesiaAdminState(null);
+    setVertexState(null);
 
     try {
       const payload: SaveKeysPayload = {};
@@ -371,6 +391,10 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       if (geminiKey.trim()) payload.geminiApiKey = geminiKey.trim();
       if (cartesiaKey.trim()) payload.cartesiaApiKey = cartesiaKey.trim();
       if (cartesiaAdminKey.trim()) payload.cartesiaAdminKey = cartesiaAdminKey.trim();
+      if (vertexCred.trim()) payload.vertexCredential = vertexCred.trim();
+      // Vertex takes over the text work only when picked; picking another engine hands it back.
+      if (mode === 'vertex' && translation?.mode !== 'vertex') payload.textEngine = 'vertex';
+      if (mode !== 'vertex' && translation?.mode === 'vertex') payload.textEngine = '';
 
       /*
        * Endpoints and models go up only when edited. An empty field is a
@@ -450,6 +474,17 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
         });
       }
 
+      if (result.validation.vertex) {
+        const check = result.validation.vertex;
+        setVertexState({
+          valid: check.valid,
+          message: check.valid ? `Connected${check.model ? ` — ${check.model}` : ''}` : check.error || 'Vertex AI did not accept this.',
+        });
+        if (check.valid) setVertexCred('');
+      } else if (mode === 'vertex' && result.translation.mode !== 'vertex') {
+        setVertexState({ valid: false, message: 'Paste a Vertex API key or a service-account JSON first.' });
+      }
+
       if (result.validation.cartesia) {
         const check = result.validation.cartesia;
         setCartesiaState({
@@ -493,7 +528,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 
       const elevenLabsReady = result.keys.elevenLabs !== 'none';
       const translatorReady =
-        result.translation.mode === 'google' || result.translation.mode === 'gateway';
+        result.translation.mode === 'google' || result.translation.mode === 'gateway' || result.translation.mode === 'vertex';
 
       if (elevenLabsReady && translatorReady) {
         // Let the success state land before the dialog closes.
@@ -604,6 +639,30 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     },
   ];
 
+  const vertexServerFields: ServerField[] = [
+    {
+      key: 'vertexModels',
+      label: 'Models',
+      placeholder: 'gemini-2.5-flash',
+      hint: 'Comma-separated, tried in order until one answers.',
+      origin: server?.origins.vertexModels,
+    },
+    {
+      key: 'vertexLocation',
+      label: 'Location',
+      placeholder: 'global',
+      hint: 'global reaches the newest Gemini models. Only for a service account.',
+      origin: server?.origins.vertexLocation,
+    },
+    {
+      key: 'vertexProject',
+      label: 'Project ID',
+      placeholder: 'read from the JSON',
+      hint: "Only for a service account, and only when it is not the JSON's own project.",
+      origin: server?.origins.vertexProject,
+    },
+  ];
+
   // How translation runs on either backend: the same two settings for Google and a gateway.
   const speedServerFields: ServerField[] = [
     {
@@ -657,12 +716,13 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   const geminiFieldsChanged = serverFieldsChanged(geminiServerFields);
   const cartesiaFieldsChanged = serverFieldsChanged(cartesiaServerFields);
   const speedFieldsChanged = serverFieldsChanged(speedServerFields);
+  const vertexFieldsChanged = serverFieldsChanged(vertexServerFields);
 
   /*
    * What each step has that is not saved yet. A step with changes can't be
    * tried, because a try runs on the saved settings, and its card says so.
    */
-  const savedMode: TranslationMode | null = translation?.mode === 'gateway' || translation?.mode === 'google' ? translation.mode : null;
+  const savedMode: TranslationMode | null = translation?.mode === 'gateway' || translation?.mode === 'google' || translation?.mode === 'vertex' ? translation.mode : null;
   const gatewayChanged =
     bareUrl(gateway.url) !== bareUrl(translation?.gatewayUrl) ||
     gateway.apiKey.trim().length > 0 ||
@@ -671,7 +731,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   const dirty: Record<StepId, boolean> = {
     transcribe: elevenLabsKey.trim().length > 0 || elevenLabsFieldsChanged || uploadFormatChanged,
     translate:
-      mode !== savedMode || speedFieldsChanged || (mode === 'google' ? geminiKey.trim().length > 0 || geminiFieldsChanged : gatewayChanged),
+      mode !== savedMode ||
+      speedFieldsChanged ||
+      (mode === 'vertex' ? vertexCred.trim().length > 0 || vertexFieldsChanged : mode === 'google' ? geminiKey.trim().length > 0 || geminiFieldsChanged : gatewayChanged),
     voice: engineChanged || (engine === 'cartesia' ? cartesiaKey.trim().length > 0 || cartesiaFieldsChanged : elevenLabsKey.trim().length > 0 || elevenLabsFieldsChanged),
   };
   const unsaved = dirty.transcribe || dirty.translate || dirty.voice || cartesiaAdminKey.trim().length > 0;
@@ -703,19 +765,23 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       title: 'Translate',
       what: 'Each cue into the dub language',
       carries: 'Words + times',
-      engine: mode === 'gateway' ? 'Your gateway' : 'Google Gemini',
-      Icon: mode === 'gateway' ? Server : Cloud,
-      tile: mode === 'gateway' ? 'from-indigo-400 to-indigo-600 text-white' : 'from-sky-400 to-blue-600 text-white',
+      engine: mode === 'vertex' ? 'Vertex AI' : mode === 'gateway' ? 'Your gateway' : 'Google Gemini',
+      Icon: mode === 'vertex' ? CloudCog : mode === 'gateway' ? Server : Cloud,
+      tile: mode === 'vertex' ? 'from-emerald-400 to-teal-600 text-white' : mode === 'gateway' ? 'from-indigo-400 to-indigo-600 text-white' : 'from-sky-400 to-blue-600 text-white',
       model:
-        mode === 'gateway'
+        mode === 'vertex'
+          ? serverValues.vertexModels.split(',')[0]?.trim() || detection?.translation.model || ''
+          : mode === 'gateway'
           ? gateway.model || detection?.translation.model || ''
           : serverValues.geminiTranslationModels.split(',')[0]?.trim() || detection?.translation.model || '',
       row: detection && detection.mode === mode ? detection.translation : undefined,
       times: history.translation || [],
       sends: 'Cue text only',
-      host: mode === 'gateway' ? hostOf(gateway.url, 'your gateway') : hostOf(serverValues.geminiBaseUrl, 'generativelanguage.googleapis.com'),
+      host: mode === 'vertex' ? 'aiplatform.googleapis.com' : mode === 'gateway' ? hostOf(gateway.url, 'your gateway') : hostOf(serverValues.geminiBaseUrl, 'generativelanguage.googleapis.com'),
       credential:
-        mode === 'gateway'
+        mode === 'vertex'
+          ? vertexCred.trim() ? (vertexCred.trim().startsWith('{') ? 'Service account (pasted)' : `Key ${maskKey(vertexCred)}`) : (keySource.vertex ?? 'none') !== 'none' ? 'Saved on this computer' : 'No key yet'
+          : mode === 'gateway'
           ? gateway.apiKey ? `Key ${maskKey(gateway.apiKey)}` : translation?.gatewayHasKey ? 'Key saved on this computer' : 'No key; fine for a local gateway'
           : geminiKey ? `Key ${maskKey(geminiKey)}` : keySource.gemini !== 'none' ? 'Key saved on this computer' : 'No key yet',
     },
@@ -1075,6 +1141,14 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
           warn: keySource.gemini === 'none' && !geminiKey.trim() ? 'Needs a key' : undefined,
         },
         {
+          id: 'vertex',
+          title: 'Google Vertex AI',
+          blurb: 'Gemini through your Google Cloud project: a Vertex key or a service-account JSON.',
+          Icon: CloudCog,
+          tile: 'from-emerald-400 to-teal-600 text-white',
+          warn: (keySource.vertex ?? 'none') === 'none' && !vertexCred.trim() ? 'Needs a key' : undefined,
+        },
+        {
           id: 'gateway',
           title: 'Your own gateway',
           blurb: 'LiteLLM, vLLM or any OpenAI-compatible server on your network.',
@@ -1083,7 +1157,35 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
           badge: mode === 'gateway' && translateView.row?.latencyMs ? formatLatency(translateView.row.latencyMs) : undefined,
         },
       ])}
-      {mode === 'google' ? (
+      {mode === 'vertex' ? (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="setup-vertex-key" className="flex justify-between gap-2 text-xs text-slate-400">
+            <span>Vertex API key or service-account JSON</span>
+            {getKey('https://console.cloud.google.com/vertex-ai')}
+          </label>
+          <input
+            id="setup-vertex-key"
+            type="password"
+            value={vertexCred}
+            onChange={(e) => setVertexCred(e.target.value)}
+            placeholder={(keySource.vertex ?? 'none') === 'saved' ? 'Saved. Paste a new one to replace it' : 'Paste your Vertex API key, or the whole JSON file'}
+            autoComplete="off"
+            spellCheck={false}
+            className={fieldClasses(vertexState)}
+          />
+          {renderState(vertexState)}
+          <p className="text-[11.5px] text-slate-500 leading-relaxed mb-1.5">
+            Translation, screen text and every other text job go to Vertex AI while this is picked. Kept only on this computer.
+          </p>
+          <ServerSettingsFields
+            title="Models and project"
+            fields={vertexServerFields}
+            values={serverValues}
+            onChange={setServerValue}
+            onReset={() => resetServerGroup(vertexServerFields.map((field) => field.key))}
+          />
+        </div>
+      ) : mode === 'google' ? (
         <div className="flex flex-col gap-1.5">
           <label htmlFor="setup-gemini-key" className="flex justify-between gap-2 text-xs text-slate-400">
             <span>Gemini API key</span>

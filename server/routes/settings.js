@@ -201,6 +201,11 @@ settingsRouter.post(
       cartesiaTtsModel,
       translationEffort,
       translationParallel,
+      vertexCredential,
+      vertexProject,
+      vertexLocation,
+      vertexModels,
+      textEngine,
       validate = true,
     } = req.body || {};
 
@@ -239,17 +244,19 @@ settingsRouter.post(
     ].some((value) => value !== undefined);
 
     const cartesiaAdminTouched = cartesiaAdminKey !== undefined;
+    const vertexTouched = [vertexCredential, vertexProject, vertexLocation, vertexModels].some((value) => value !== undefined);
+    const engineTouched = textEngine !== undefined;
 
     // How translation runs, whichever backend does it: nothing to check against a provider.
     const speedTouched = translationEffort !== undefined || translationParallel !== undefined;
     // How a video's sound is sent: nothing to check with ElevenLabs, so it saves without a key check.
     const uploadFormatTouched = elevenLabsUploadFormat !== undefined;
 
-    if (!elevenLabsTouched && !geminiTouched && !gatewayTouched && !cartesiaTouched && !cartesiaAdminTouched && !speedTouched && !uploadFormatTouched) {
+    if (!elevenLabsTouched && !geminiTouched && !gatewayTouched && !cartesiaTouched && !cartesiaAdminTouched && !speedTouched && !uploadFormatTouched && !vertexTouched && !engineTouched) {
       throw new ApiError('No settings were supplied.', { status: 400, code: 'no_keys' });
     }
 
-    const results = { elevenLabs: null, gemini: null, gateway: null, cartesia: null, cartesiaAdmin: null };
+    const results = { elevenLabs: null, gemini: null, gateway: null, cartesia: null, cartesiaAdmin: null, vertex: null };
 
     /*
      * A blank key field means "keep the stored one", so checks run against the
@@ -327,6 +334,31 @@ settingsRouter.post(
         results.gemini = { valid: true, model: modelUsed };
       } catch (err) {
         results.gemini = { valid: false, error: err?.message || 'Validation failed.' };
+      }
+    }
+
+    // Vertex: one short answer with what is typed (a blank credential = the saved one).
+    const candidateVertexModels = (Array.isArray(vertexModels) ? vertexModels : String(vertexModels || '').split(','))
+      .map((model) => String(model).trim())
+      .filter(Boolean);
+    const effectiveVertexCredential = String(vertexCredential || '').trim() || config.vertex.credential || '';
+    if (validate && vertexTouched && effectiveVertexCredential) {
+      try {
+        const { modelUsed } = await generateContent({
+          contents: { role: 'user', parts: [{ text: 'Reply with the single word OK.' }] },
+          generationConfig: { maxOutputTokens: 16 },
+          vertex: true,
+          vertexOverride: {
+            credential: effectiveVertexCredential,
+            ...(vertexProject !== undefined && { project: vertexProject }),
+            ...(vertexLocation !== undefined && { location: vertexLocation }),
+          },
+          models: candidateVertexModels.length > 0 ? candidateVertexModels : undefined,
+          retriesPerModel: 0,
+        });
+        results.vertex = { valid: true, model: modelUsed };
+      } catch (err) {
+        results.vertex = { valid: false, error: err?.message || 'Validation failed.' };
       }
     }
 
@@ -420,6 +452,23 @@ settingsRouter.post(
             ? gatewayModels
             : [];
       }
+    }
+
+    if (results.vertex?.valid !== false) {
+      if (vertexCredential !== undefined) toSave.vertexCredential = vertexCredential;
+      if (vertexProject !== undefined) toSave.vertexProject = vertexProject;
+      if (vertexLocation !== undefined) toSave.vertexLocation = vertexLocation;
+      if (vertexModels !== undefined) {
+        const working = results.vertex?.model;
+        toSave.vertexModels = working && candidateVertexModels.includes(working) ? [working, ...candidateVertexModels.filter((m) => m !== working)] : candidateVertexModels;
+      }
+    }
+    // Vertex takes over text work only with a working credential; anything else hands it back.
+    if (engineTouched) {
+      const wantVertex = textEngine === 'vertex';
+      if (wantVertex && (!effectiveVertexCredential || results.vertex?.valid === false)) {
+        // Not switched: the check above says why.
+      } else toSave.textEngine = wantVertex ? 'vertex' : null;
     }
 
     if (translationEffort !== undefined) {

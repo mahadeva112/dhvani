@@ -246,6 +246,33 @@ export const config = {
   },
 
   /**
+   * Google Vertex AI: Gemini through a Google Cloud project instead of an AI
+   * Studio key. The credential is either a Vertex API key or a whole
+   * service-account JSON (its project_id is used when no project is set).
+   * Used for every text task only while the text engine is 'vertex'.
+   */
+  vertex: {
+    get credential() {
+      return setting('vertexCredential', 'VERTEX_CREDENTIAL');
+    },
+    get project() {
+      return setting('vertexProject', 'VERTEX_PROJECT');
+    },
+    /** 'global' reaches the newest Gemini models; a region (us-central1) is for a project that must stay in one. */
+    get location() {
+      return setting('vertexLocation', 'VERTEX_LOCATION', 'global');
+    },
+    get models() {
+      return settingList('vertexModels', 'VERTEX_MODELS', ['gemini-2.5-flash']);
+    },
+  },
+
+  /** Which backend does text work: 'vertex' when picked in API settings; blank = gateway if set up, else Gemini. */
+  get textEngine() {
+    return setting('textEngine', 'TEXT_ENGINE') === 'vertex' ? 'vertex' : '';
+  },
+
+  /**
    * Cartesia: a second voice engine (Sonic text-to-speech and voice
    * cloning) and, when chosen, a second transcription engine (Ink).
    * ElevenLabs stays the default for everything; Cartesia is used for a dub
@@ -356,6 +383,9 @@ export const isGatewayUsable = (url, apiKey) => {
 };
 
 /** True when translation should go through the gateway rather than Google. */
+/** Vertex AI does the text work: picked in API settings and a credential saved. */
+export const vertexEnabled = () => config.textEngine === 'vertex' && Boolean(config.vertex.credential);
+
 export const gatewayEnabled = () =>
   isGatewayUsable(config.llmGateway.url, config.llmGateway.apiKey);
 
@@ -393,6 +423,7 @@ export const keySource = () => ({
   gateway: !gatewayEnabled() ? 'none' : savedStr('llmGatewayUrl') ? 'saved' : 'env',
   cartesia: savedStr('cartesiaApiKey') ? 'saved' : str('CARTESIA_API_KEY') ? 'env' : 'none',
   cartesiaAdmin: savedStr('cartesiaAdminKey') ? 'saved' : str('CARTESIA_ADMIN_KEY') ? 'env' : 'none',
+  vertex: savedStr('vertexCredential') ? 'saved' : str('VERTEX_CREDENTIAL') ? 'env' : 'none',
 });
 
 /** The team's ClickUp: a personal token and the view whose tasks are dub work. The token never leaves the server. */
@@ -422,6 +453,9 @@ export const serverSettings = () => ({
     cartesiaTtsModel: config.cartesia.ttsModel,
     translationEffort: config.translationEffort,
     translationParallel: String(config.translationParallel),
+    vertexProject: config.vertex.project,
+    vertexLocation: config.vertex.location,
+    vertexModels: config.vertex.models,
   },
   origins: {
     elevenLabsBaseUrl: originOf('elevenLabsBaseUrl', 'ELEVENLABS_BASE_URL'),
@@ -441,12 +475,15 @@ export const serverSettings = () => ({
     cartesiaTtsModel: originOf('cartesiaTtsModel', 'CARTESIA_TTS_MODEL'),
     translationEffort: originOf('translationEffort', 'TRANSLATION_EFFORT'),
     translationParallel: originOf('translationParallel', 'TRANSLATION_PARALLEL'),
+    vertexProject: originOf('vertexProject', 'VERTEX_PROJECT'),
+    vertexLocation: originOf('vertexLocation', 'VERTEX_LOCATION'),
+    vertexModels: savedList('vertexModels').length > 0 ? 'saved' : str('VERTEX_MODELS') ? 'env' : 'default',
   },
 });
 
 /** What the translation side is currently set up to use. */
 export const translationSetup = () => ({
-  mode: gatewayEnabled() ? 'gateway' : config.gemini.apiKey ? 'google' : 'none',
+  mode: vertexEnabled() ? 'vertex' : gatewayEnabled() ? 'gateway' : config.gemini.apiKey ? 'google' : 'none',
   gatewayUrl: config.llmGateway.url || null,
   gatewayProtocol: config.llmGateway.protocol,
   /*
@@ -455,7 +492,8 @@ export const translationSetup = () => ({
    * settings screen must not claim a key is saved when none is.
    */
   gatewayHasKey: Boolean(config.llmGateway.apiKey),
-  models: gatewayEnabled() ? config.llmGateway.models : config.gemini.translationModels,
+  models: vertexEnabled() ? config.vertex.models : gatewayEnabled() ? config.llmGateway.models : config.gemini.translationModels,
+  vertexLocation: config.vertex.location,
 });
 
 /**
@@ -466,7 +504,7 @@ export const translationSetup = () => ({
  * wiped the token. Every other field is shown pre-filled with its live value,
  * so emptying one is a deliberate reset and does clear it.
  */
-const SECRET_FIELDS = new Set(['elevenLabsApiKey', 'geminiApiKey', 'llmGatewayKey', 'mediaGatewayKey', 'videoGatewayKey', 'cartesiaApiKey', 'cartesiaAdminKey', 'clickupToken']);
+const SECRET_FIELDS = new Set(['elevenLabsApiKey', 'geminiApiKey', 'llmGatewayKey', 'mediaGatewayKey', 'videoGatewayKey', 'cartesiaApiKey', 'cartesiaAdminKey', 'clickupToken', 'vertexCredential']);
 
 const TEXT_FIELDS = [
   'elevenLabsApiKey',
@@ -497,9 +535,13 @@ const TEXT_FIELDS = [
   'translationParallel',
   'clickupToken',
   'clickupViewId',
+  'vertexCredential',
+  'vertexProject',
+  'vertexLocation',
+  'textEngine',
 ];
 
-const LIST_FIELDS = ['geminiTranslationModels', 'llmGatewayModels'];
+const LIST_FIELDS = ['geminiTranslationModels', 'llmGatewayModels', 'vertexModels'];
 
 /**
  * Persists settings supplied through the setup screen, with owner-only file

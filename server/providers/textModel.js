@@ -1,4 +1,4 @@
-import { gatewayEnabled } from '../env.js';
+import { gatewayEnabled, vertexEnabled } from '../env.js';
 import { generateContent as geminiGenerate } from './gemini/client.js';
 import { generateContent as gatewayGenerate } from './llmGateway/client.js';
 
@@ -13,7 +13,7 @@ import { generateContent as gatewayGenerate } from './llmGateway/client.js';
  * of subtitle timing regardless of where translation runs.
  */
 export const generateText = (options = {}) =>
-  (gatewayEnabled() ? gatewayGenerate : geminiGenerate)(options);
+  vertexEnabled() ? geminiGenerate({ ...options, vertex: true }) : (gatewayEnabled() ? gatewayGenerate : geminiGenerate)(options);
 
 /** Name of the active backend, for logs and /api/health. */
-export const activeTextBackend = () => (gatewayEnabled() ? 'gateway' : 'google');
+export const activeTextBackend = () => (vertexEnabled() ? 'vertex' : gatewayEnabled() ? 'gateway' : 'google');

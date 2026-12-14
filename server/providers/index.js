@@ -3,7 +3,7 @@ import { hasGeminiKey } from './gemini/client.js';
 import { hasGatewayConfigured } from './llmGateway/client.js';
 import { transcribeFile } from './elevenlabs/transcription.js';
 import { translateCueTexts } from './gemini/translation.js';
-import { config, gatewayEnabled } from '../env.js';
+import { config, gatewayEnabled, vertexEnabled } from '../env.js';
 
 /**
  * Provider registry.
@@ -60,6 +60,13 @@ registerProvider('translation', 'gemini', {
  * `providers/textModel.js` picks that — so this entry only changes the label
  * and the "configured" test that /api/health reports.
  */
+// Gemini through a Google Cloud project (picked in API settings); textModel.js routes the prompts.
+registerProvider('translation', 'vertex', {
+  label: 'Google Vertex AI',
+  isConfigured: vertexEnabled,
+  translate: translateCueTexts,
+});
+
 registerProvider('translation', 'gateway', {
   label: 'Self-hosted LLM gateway',
   isConfigured: hasGatewayConfigured,
@@ -76,6 +83,6 @@ export const activeProviders = {
   // ElevenLabs always transcribes: its word timings set every subtitle edge.
   transcription: 'elevenlabs',
   get translation() {
-    return gatewayEnabled() ? 'gateway' : 'gemini';
+    return vertexEnabled() ? 'vertex' : gatewayEnabled() ? 'gateway' : 'gemini';
   },
 };

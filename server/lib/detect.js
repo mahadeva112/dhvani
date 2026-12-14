@@ -1,4 +1,4 @@
-import { config, gatewayEnabled } from '../env.js';
+import { config, gatewayEnabled, vertexEnabled } from '../env.js';
 import { ApiError } from '../errors.js';
 import { requestWithRetry } from './http.js';
 import { discoverGateway } from '../providers/llmGateway/client.js';
@@ -173,6 +173,30 @@ export const checkGoogle = async ({ apiKey, model, baseUrl } = {}) => {
   };
 };
 
+/** Checks Gemini on Vertex AI with one short answer (Vertex has no cheap model list for a key). */
+export const checkVertex = async ({ credential, project, location, model } = {}) => {
+  const cred = String(credential || '').trim() || config.vertex.credential || '';
+  if (!cred) return { id: 'translation', label: 'Vertex AI', status: 'missing', message: 'No Vertex key or service account set.', models: [] };
+  const want = String(model || config.vertex.models[0] || '').trim();
+  const started = Date.now();
+  try {
+    const { generateContent } = await import('../providers/gemini/client.js');
+    const { modelUsed } = await generateContent({
+      contents: { role: 'user', parts: [{ text: 'Reply with the single word OK.' }] },
+      generationConfig: { maxOutputTokens: 16 },
+      vertex: true,
+      vertexOverride: { credential: cred, ...(project !== undefined && { project }), ...(location !== undefined && { location }) },
+      models: want ? [want] : undefined,
+      retriesPerModel: 0,
+    });
+    return { id: 'translation', label: 'Vertex AI', status: 'ok', message: `${modelUsed} is live on Vertex AI.`, models: [modelUsed], model: modelUsed, latencyMs: Date.now() - started };
+  } catch (err) {
+    const text = err?.message || String(err);
+    const status = err?.code === 'invalid_api_key' ? 'invalid_key' : /not found|404|does not have access/i.test(text) ? 'model_missing' : err?.code === 'bad_setting' ? 'invalid_key' : 'unverified';
+    return { id: 'translation', label: 'Vertex AI', status, message: text, models: [], model: want };
+  }
+};
+
 /** Checks a self-hosted gateway, reusing the URL/model discovery. */
 export const checkGateway = async ({ url, apiKey, protocol, model } = {}) => {
   const base = url ?? config.llmGateway.url;
@@ -243,17 +267,21 @@ export const checkGateway = async ({ url, apiKey, protocol, model } = {}) => {
  * picture, not one answer at a time.
  */
 export const detectAll = async (overrides = {}) => {
+  const useVertex = overrides.mode === 'vertex' || (overrides.mode === undefined && vertexEnabled());
   const useGateway =
-    overrides.mode === 'gateway' ||
-    (overrides.mode === undefined && gatewayEnabled()) ||
-    Boolean(overrides.gateway?.url);
+    !useVertex &&
+    (overrides.mode === 'gateway' ||
+      (overrides.mode === undefined && gatewayEnabled()) ||
+      Boolean(overrides.gateway?.url));
 
   const [elevenlabs, translation, cartesia] = await Promise.all([
     checkElevenLabs({
       apiKey: overrides.elevenLabsApiKey,
       baseUrl: overrides.elevenLabsBaseUrl,
     }),
-    useGateway
+    useVertex
+      ? checkVertex(overrides.vertex || {})
+      : useGateway
       ? checkGateway(overrides.gateway || {})
       : checkGoogle({
           apiKey: overrides.geminiApiKey,
@@ -267,7 +295,7 @@ export const detectAll = async (overrides = {}) => {
     elevenlabs,
     translation,
     cartesia,
-    mode: useGateway ? 'gateway' : 'google',
+    mode: useVertex ? 'vertex' : useGateway ? 'gateway' : 'google',
     checkedAt: new Date().toISOString(),
   };
 };

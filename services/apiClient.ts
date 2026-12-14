@@ -570,11 +570,13 @@ export interface KeyOrigins {
   cartesia?: KeyOrigin;
   /** The optional Cartesia admin key, used only to read credits used. */
   cartesiaAdmin?: KeyOrigin;
+  /** A Vertex AI key or service account. Absent on an older backend. */
+  vertex?: KeyOrigin;
 }
 
 /** Where translation runs, and through which models. */
 export interface TranslationSetup {
-  mode: 'gateway' | 'google' | 'none';
+  mode: 'gateway' | 'google' | 'vertex' | 'none';
   gatewayUrl: string | null;
   gatewayProtocol: 'openai' | 'gemini';
   /** True when a bearer token is stored; a local gateway may legitimately have none. */
@@ -603,6 +605,9 @@ export interface ServerSettings {
     translationEffort?: string;
     /** Batches a translation sends at once, as a string. */
     translationParallel?: string;
+    vertexProject?: string;
+    vertexLocation?: string;
+    vertexModels?: string[];
   };
   origins: Record<keyof ServerSettings['values'], SettingOrigin>;
 }
@@ -626,6 +631,7 @@ export interface SaveKeysResult {
     gateway: { valid: boolean; model?: string; latencyMs?: number; error?: string } | null;
     cartesia?: { valid: boolean; voiceCount?: number | null; error?: string } | null;
     cartesiaAdmin?: { valid: boolean; error?: string } | null;
+    vertex?: { valid: boolean; model?: string; error?: string } | null;
   };
   saved: boolean;
   translation: TranslationSetup;
@@ -652,7 +658,8 @@ export interface GatewayTestResult {
 }
 
 export interface DetectionRequest {
-  mode?: 'gateway' | 'google';
+  mode?: 'gateway' | 'google' | 'vertex';
+  vertex?: { credential?: string; project?: string; location?: string; model?: string };
   elevenLabsApiKey?: string;
   elevenLabsBaseUrl?: string;
   geminiApiKey?: string;
@@ -723,6 +730,13 @@ export interface SaveKeysPayload {
   cartesiaTtsModel?: string;
   translationEffort?: string;
   translationParallel?: string;
+  /** A Vertex AI key, or a whole service-account JSON. */
+  vertexCredential?: string;
+  vertexProject?: string;
+  vertexLocation?: string;
+  vertexModels?: string;
+  /** 'vertex' hands all text work to Vertex AI; '' gives it back. */
+  textEngine?: string;
 }
 
 export const saveBackendKeys = (keys: SaveKeysPayload): Promise<SaveKeysResult> =>

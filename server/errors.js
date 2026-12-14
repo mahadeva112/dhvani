@@ -31,8 +31,8 @@ export class ApiError extends Error {
 export const badRequest = (message, options = {}) =>
   new ApiError(message, { status: 400, code: 'bad_request', ...options });
 
-const PROVIDER_LABELS = { elevenlabs: 'ElevenLabs', gemini: 'Gemini', cartesia: 'Cartesia' };
-const PROVIDER_ENV_VARS = { elevenlabs: 'ELEVENLABS_API_KEY', gemini: 'GEMINI_API_KEY', cartesia: 'CARTESIA_API_KEY' };
+const PROVIDER_LABELS = { elevenlabs: 'ElevenLabs', gemini: 'Gemini', cartesia: 'Cartesia', vertex: 'Vertex AI' };
+const PROVIDER_ENV_VARS = { elevenlabs: 'ELEVENLABS_API_KEY', gemini: 'GEMINI_API_KEY', cartesia: 'CARTESIA_API_KEY', vertex: 'VERTEX_CREDENTIAL' };
 
 export const missingKey = (provider) =>
   new ApiError(
