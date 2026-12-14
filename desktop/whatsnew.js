@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.155',
+    changes: [
+      'A ClickUp task with “Oriya” or “ODIA” in its field names now opens as an Odia dub, and “Bangla” as Bengali.',
+    ],
+  },
+  {
     version: '1.5.154',
     changes: [
       'Screen text sorts what it finds into Text animation and SRT. B-roll turns your replaced text into see-through clips that DaVinci gets as animated clips.',
