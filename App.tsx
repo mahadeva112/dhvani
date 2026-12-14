@@ -11,6 +11,8 @@ import { fontInstalled } from './services/fontScript';
 import { TEXT_TITLES, newTextItem, newTitleItem, normalizeTextItems } from './services/textOverlay';
 import { fetchAgentProject, markAgentImported, saveAgentProjectFile } from './services/agentJobs';
 import { ExpressDubWizard, stepForJob } from './components/ExpressDubWizard';
+import type { TranslationModeOptions } from './components/TranslationModeSelect';
+import { notesToSend, stepModelsToSend } from './services/threeStep';
 import { useTrackMixer } from './components/useTrackMixer';
 import { readOptions, syncFraction } from './components/SyncPanel';
 import { VoiceSettingsModal } from './components/VoiceSettingsModal';
@@ -1479,7 +1481,7 @@ export default function App() {
 
   // Re-translate all existing dialogue segments with custom prompt
   const handleRetranslateWithPrompt = useCallback(
-    async (overridePrompt?: string, { fast = false, natural = false }: { fast?: boolean; natural?: boolean } = {}) => {
+    async (overridePrompt?: string, { fast = false, natural = false, threeStep = false }: TranslationModeOptions = {}) => {
       if (!activeJob || !activeJob.segments || activeJob.segments.length === 0) return;
       const promptToUse = overridePrompt !== undefined ? overridePrompt : (activeJob.customPrompt || customPrompt);
       const signal = startTranslating(activeJob.id);
@@ -1490,7 +1492,7 @@ export default function App() {
         // A translation the page lost (reloaded or closed while it ran) with these same settings:
         // its result is asked for instead of paying for it again. Never one started by this page:
         // that one was replaced or stopped. The backend keeps a finished one for 30 minutes.
-        const mode = natural ? 'natural' : fast ? 'fast' : 'full';
+        const mode = natural ? 'natural' : fast ? 'fast' : threeStep ? 'threeStep' : 'full';
         const promptKey = textKey(promptToUse);
         // Dub only part: only its cues are translated; the rest keep their words as they are.
         const toTranslate = cuesInPart(activeJob.segments, activeJob.dubPart);
@@ -1510,7 +1512,7 @@ export default function App() {
         const kept = activeJob.translationTerms;
         const savedTerms = kept && kept.targetLanguage === targetLang && kept.promptKey === promptKey ? { terms: kept.terms, brief: kept.brief } : null;
         // Text-only retranslation against the existing ElevenLabs timestamps.
-        const { segments: translatedPart, translatedSrt, untranslatedCueIds, terms, doubts } =
+        const { segments: translatedPart, translatedSrt, untranslatedCueIds, terms, doubts, threeStep: threeStepSteps } =
           await retranslateCues(toTranslate, {
             sourceLanguage: activeJob.detectedLanguage || sourceLanguage,
             targetLanguage: targetLang,
@@ -1521,6 +1523,8 @@ export default function App() {
             savedTerms,
             fast,
             natural,
+            threeStep,
+            ...(threeStep && { languageNotes: notesToSend(targetLang), stepModels: stepModelsToSend() }),
             ...(rejoin && lost && { jobId: lost.id, rejoin: true }),
             onStart: (id) => {
               runId = id;
@@ -1552,6 +1556,8 @@ export default function App() {
           ...NEW_SCRIPT_RESET,
           ...(terms && { translationTerms: { targetLanguage: targetLang, promptKey, ...terms } }),
           // Dub only part: the doubts about lines outside it stay.
+          // The Steps window reads these; another mode's translation leaves none.
+          threeStepRun: threeStep && threeStepSteps ? { targetLanguage: targetLang, talkRate: threeStepSteps.talkRate, parts: threeStepSteps.steps, at: Date.now() } : null,
           translationDoubts: keepDoubts(activeJob.dubPart ? (activeJob.translationDoubts || []).filter((d) => !d.cueIds.some((id) => translatedById.has(String(id)))) : [], doubts),
         });
       } catch (err: any) {
@@ -1561,7 +1567,7 @@ export default function App() {
         reportError(err, {
           title: `Translation to ${activeJob.language || selectedLanguage} failed`,
           safe: 'Your transcription and timestamps are intact. You can also use your own script instead.',
-          retry: () => void handleRetranslateWithPrompt(overridePrompt, { fast, natural }).catch(() => {}),
+          retry: () => void handleRetranslateWithPrompt(overridePrompt, { fast, natural, threeStep }).catch(() => {}),
         });
         throw err;
       } finally {
@@ -1644,7 +1650,7 @@ export default function App() {
    * `fast` is Fast translate: whole sentences with transcript context; `natural` is
    * Natural: whole sentences first, cut back onto the cues.
    */
-  const handleTranslateTranscript = useCallback(async ({ fast = false, natural = false }: { fast?: boolean; natural?: boolean } = {}) => {
+  const handleTranslateTranscript = useCallback(async ({ fast = false, natural = false, threeStep = false }: TranslationModeOptions = {}) => {
     if (!activeJob || activeJob.segments.length === 0) return;
     const targetLang = activeJob.language || selectedLanguage;
     const spoken = activeJob.detectedLanguage || activeJob.sourceLanguage || '';
@@ -1663,7 +1669,7 @@ export default function App() {
       });
       return;
     }
-    await handleRetranslateWithPrompt(undefined, { fast, natural });
+    await handleRetranslateWithPrompt(undefined, { fast, natural, threeStep });
   }, [activeJob, selectedLanguage, updateJob, handleRetranslateWithPrompt]);
 
   /** ElevenLabs' lines become the script, as a fresh translation; cues it left empty are listed to translate with Dhvani. */

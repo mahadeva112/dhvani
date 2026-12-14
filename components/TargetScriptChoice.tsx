@@ -41,6 +41,8 @@ interface TargetScriptChoiceProps {
   fitToVoice?: boolean;
   onFitToVoiceChange?: (on: boolean) => void;
   /** Runs the selected mode when the user presses Translate. */
+  /** Opens the 3-Step Script window on its language notes. */
+  onOpenThreeStepNotes?: () => void;
   onTranslate: (mode: TranslationMode) => Promise<void>;
   /** Opens the paste-and-align dialog, with any text pasted or file dropped here. Never translates. */
   onUseOwnScript: (script?: { text?: string; file?: File }) => void;
@@ -88,6 +90,7 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
   fitToVoice = true,
   onFitToVoiceChange,
   onTranslate,
+  onOpenThreeStepNotes,
   onUseOwnScript,
   onSeek,
   activeSegmentId = null,
@@ -332,6 +335,11 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
                         disabled={translateDisabled}
                         className="h-10! w-full"
                       />
+                      {translationMode === 'threeStep' && onOpenThreeStepNotes && (
+                        <button type="button" onClick={onOpenThreeStepNotes} className="self-start text-[11.5px] text-indigo-300 hover:text-indigo-200 cursor-default">
+                          {targetLanguage} notes
+                        </button>
+                      )}
                     </div>
                   )}
                   <button

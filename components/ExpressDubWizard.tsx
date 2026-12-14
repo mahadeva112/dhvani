@@ -64,7 +64,8 @@ import type { SpeakerSlip } from '../services/speakers';
 import { SpeakerBar, SpeakerStrip, CueSelectionBar, SpeakerPicker, SpeakerCueNotes, SpeakerChip, CastCard, MixPeakChoice, StemDownloads, mixWarnings, speakerShortName, SpeakerName } from './SpeakerPanel';
 import { retranslateCues, translationFraction, type RetranslateProgress } from '../services/subtitleService';
 import { TargetScriptChoice } from './TargetScriptChoice';
-import { TranslationModeSelect, type TranslationMode } from './TranslationModeSelect';
+import { TranslationModeSelect, translationModeOptions, type TranslationMode, type TranslationModeOptions } from './TranslationModeSelect';
+import { ThreeStepWindow, type ThreeStepTab } from './ThreeStepWindow';
 import { scrollWithin } from './scrollWithin';
 import type { TranscriptExportResult, TranscriptFormat } from './TranscriptExportMenu';
 import {
@@ -703,15 +704,15 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'threeStepRun'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
   onUpdateTranslationPrompt?: (prompt: string, presetId: string) => void;
-  onRetranslateSegments?: (prompt: string, options?: { fast?: boolean; natural?: boolean }) => Promise<void>;
+  onRetranslateSegments?: (prompt: string, options?: TranslationModeOptions) => Promise<void>;
   onRetranscribeAudio?: (prompt: string) => Promise<void>;
   /** The transcript's explicit "Translate" choice; the only path that translates a waiting transcript. */
-  onTranslateTranscript?: (options?: { fast?: boolean; natural?: boolean }) => Promise<void>;
+  onTranslateTranscript?: (options?: TranslationModeOptions) => Promise<void>;
   /** ElevenLabs' translation card for the script choice (Pro). */
   elevenTranslationCard?: React.ReactNode;
   /** Saves the transcript as Dhvani JSON, paragraph text or subtitles; never transcribes or translates. */
@@ -1602,6 +1603,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   }, [activeStep, awaitingScript]);
   const scriptIsCustom = activeJob?.targetSource === 'custom';
 
+  // 3-Step Script window: the team's three prompts' steps, or their language notes.
+  const [threeStepWindow, setThreeStepWindow] = useState<ThreeStepTab | null>(null);
+  const openThreeStep = (tab: ThreeStepTab) => {
+    setReviewWindow(null);
+    setThreeStepWindow(tab);
+  };
+
   const retranslateFromReview = (mode: TranslationMode) => {
     if (!onRetranslateSegments || isTranslatingLanguage || segments.length === 0) return;
     if (
@@ -1613,7 +1621,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       return;
     }
     setReviewWindow(null);
-    void onRetranslateSegments(customPrompt || '', { fast: mode === 'fast', natural: mode === 'natural' }).catch(() => {
+    void onRetranslateSegments(customPrompt || '', translationModeOptions(mode)).catch(() => {
       // The failure is shown in the job's warning banner.
     });
   };
@@ -4137,7 +4145,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   };
 
   const turboTranslate = async () => {
-    const options = { fast: turboTranslateMode === 'fast', natural: turboTranslateMode === 'natural' };
+    const options = translationModeOptions(turboTranslateMode);
     if (turboTranslated) {
       retranslateFromReview(turboTranslateMode);
       return;
@@ -4526,6 +4534,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               setReviewWindow(null);
               setIsAlignModalOpen(true);
             }}
+            onOpenThreeStep={openThreeStep}
+            hasThreeStepRun={Boolean(activeJob?.threeStepRun?.parts.length)}
           />
 
 
@@ -4796,8 +4806,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               ownVoiceRates={multiSpeaker ? Object.values(speakerVoiceRates || {}).filter((state) => state.rate).length : 0}
               fitToVoice={fitTranslationToVoice}
               onFitToVoiceChange={onFitTranslationToVoiceChange}
+              onOpenThreeStepNotes={() => setThreeStepWindow('notes')}
               onTranslate={async (mode) => {
-                const options = { fast: mode === 'fast', natural: mode === 'natural' };
+                const options = translationModeOptions(mode);
                 if (onTranslateTranscript) await onTranslateTranscript(options);
                 else if (onRetranslateSegments) await onRetranslateSegments(customPrompt || '', options);
               }}
@@ -7266,6 +7277,21 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         segmentCount={segments.length}
         audioDuration={activeJob?.audioBuffer?.duration || 0}
       />
+      {/* 3-Step Script: the team's three prompts' steps and language notes (Review and the Translate card open it). */}
+      {threeStepWindow && (
+        <ThreeStepWindow
+          initialTab={threeStepWindow}
+          onClose={() => setThreeStepWindow(null)}
+          run={activeJob?.threeStepRun ?? null}
+          segments={segments}
+          targetLanguage={targetLanguage}
+          languages={languages}
+          onApply={(lines, run) => {
+            handleUpdateLines(lines);
+            onUpdateJobFields?.({ threeStepRun: run });
+          }}
+        />
+      )}
       {backgroundWindow}
       {turbo && (
         <>

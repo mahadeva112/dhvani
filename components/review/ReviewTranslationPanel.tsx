@@ -19,6 +19,10 @@ interface ReviewTranslationPanelProps {
   onCancelTranslation?: () => void;
   onRetranslate?: (mode: TranslationMode) => void;
   onPasteScript: () => void;
+  /** Opens the 3-Step Script window (its steps, or the language notes). */
+  onOpenThreeStep?: (tab: 'steps' | 'notes' | 'models') => void;
+  /** The project's last translation was 3-Step Script: its steps can be seen. */
+  hasThreeStepRun?: boolean;
 }
 
 export function ReviewTranslationPanel({
@@ -35,6 +39,8 @@ export function ReviewTranslationPanel({
   onCancelTranslation,
   onRetranslate,
   onPasteScript,
+  onOpenThreeStep,
+  hasThreeStepRun = false,
 }: ReviewTranslationPanelProps) {
   const languageId = useId();
   const modeId = useId();
@@ -88,6 +94,21 @@ export function ReviewTranslationPanel({
           </div>
         )}
       </div>
+      {onOpenThreeStep && (mode === 'threeStep' || hasThreeStepRun) && (
+        <div className="-mt-1.5 flex items-center gap-3 text-[12px]">
+          {hasThreeStepRun && (
+            <button type="button" onClick={() => onOpenThreeStep('steps')} className="text-indigo-300 hover:text-indigo-200 cursor-default">
+              See the 3 steps
+            </button>
+          )}
+          <button type="button" onClick={() => onOpenThreeStep('notes')} className="text-indigo-300 hover:text-indigo-200 cursor-default">
+            {targetLanguage} notes
+          </button>
+          <button type="button" onClick={() => onOpenThreeStep('models')} className="text-indigo-300 hover:text-indigo-200 cursor-default">
+            Models
+          </button>
+        </div>
+      )}
 
       {isTranslating && onCancelTranslation && (
         <button type="button" onClick={onCancelTranslation} className={toolSecondaryButton}>

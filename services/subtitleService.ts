@@ -1,4 +1,5 @@
-import { AudioSegment, WordTimestamp, type TranslationDoubt } from '../types';
+import { AudioSegment, WordTimestamp, type ThreeStepPart, type TranslationDoubt } from '../types';
+import type { ThreeStepNotes, StepModels } from './threeStep';
 import { apiStream, apiJson, apiGet, apiUpload, DhvaniApiError, StreamEvent, RequestOptions } from './apiClient';
 
 /**
@@ -170,6 +171,8 @@ interface RetranslateResult {
   untranslatedCueIds: string[];
   terms?: SavedTranslationTerms;
   doubts?: TranslationDoubt[];
+  /** 3-Step Script only: each part's steps. */
+  threeStep?: { steps: ThreeStepPart[]; talkRate: number | null };
 }
 
 /** How long the backend may stay out of reach (a watchdog restart takes about a minute). */
@@ -253,6 +256,9 @@ export const retranslateCues = async (
     speakerGenders,
     fast = false,
     natural = false,
+    threeStep = false,
+    languageNotes,
+    stepModels,
     savedTerms,
     jobId: givenJobId,
     rejoin = false,
@@ -274,6 +280,12 @@ export const retranslateCues = async (
     fast?: boolean;
     /** Natural: each sentence written whole in spoken language, then cut back onto its cues. */
     natural?: boolean;
+    /** 3-Step Script: the team's own three prompts in order, then placed on the lines. */
+    threeStep?: boolean;
+    /** 3-Step Script: the team's notes for this language, written into the prompts' LANGUAGE NOTES. */
+    languageNotes?: ThreeStepNotes | null;
+    /** 3-Step Script: the model picked for each step; a step without one uses the app's. */
+    stepModels?: StepModels | null;
     /** The term list of the project's last translation into this language with this style. */
     savedTerms?: SavedTranslationTerms | null;
     /** The backend's id for this translation; a new one when absent. */
@@ -289,7 +301,7 @@ export const retranslateCues = async (
     onStart?: (jobId: string) => void;
     onProgress?: (progress: RetranslateProgress) => void;
   }
-): Promise<{ segments: AudioSegment[]; translatedSrt: string; untranslatedCueIds: string[]; terms: SavedTranslationTerms | null; doubts: TranslationDoubt[] }> => {
+): Promise<{ segments: AudioSegment[]; translatedSrt: string; untranslatedCueIds: string[]; terms: SavedTranslationTerms | null; doubts: TranslationDoubt[]; threeStep: { steps: ThreeStepPart[]; talkRate: number | null } | null }> => {
   const report = (event: StreamEvent) => {
     const total = Number(event.batchCount) || 0;
     onProgress?.({
@@ -315,7 +327,7 @@ export const retranslateCues = async (
         pausedText: segments[index].pausedTarget,
       }))
     : sourceCues;
-  const body = { cues, sourceLanguage, targetLanguage, customPrompt, ...(voiceRate && { voiceRate }), ...(speakerRates && Object.keys(speakerRates).length > 0 && { speakerRates }), ...(speakerGenders && { speakerGenders }), ...(fast && { fast }), ...(natural && { natural }), ...(savedTerms && { savedTerms }), jobId };
+  const body = { cues, sourceLanguage, targetLanguage, customPrompt, ...(voiceRate && { voiceRate }), ...(speakerRates && Object.keys(speakerRates).length > 0 && { speakerRates }), ...(speakerGenders && { speakerGenders }), ...(fast && { fast }), ...(natural && { natural }), ...(threeStep && { threeStep }), ...(threeStep && languageNotes && { languageNotes }), ...(threeStep && stepModels && { stepModels }), ...(savedTerms && { savedTerms }), jobId };
 
   // Cancel stops the backend too: it outlives the request on purpose, so it is told to send no more batches.
   const stopBackend = () => {
@@ -374,6 +386,7 @@ export const retranslateCues = async (
     untranslatedCueIds: response.untranslatedCueIds || [],
     terms: response.terms ?? null,
     doubts: Array.isArray(response.doubts) ? response.doubts : [],
+    threeStep: response.threeStep && Array.isArray(response.threeStep.steps) ? response.threeStep : null,
   };
 };
 
