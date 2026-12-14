@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.156',
+    changes: [
+      'Image and Video generation now use the Dubbing settings layout, with live gateway checks, response times and searchable models.',
+      'Try it previews images, videos and animations from their saved gateways. The Generate buttons use plain text.',
+    ],
+  },
+  {
     version: '1.5.155',
     changes: [
       'A ClickUp task with “Oriya” or “ODIA” in its field names now opens as an Odia dub, and “Bangla” as Bengali.',
