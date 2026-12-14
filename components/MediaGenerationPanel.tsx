@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertCircle, ArrowRight, CheckCircle2, Download, Eye, EyeOff, FileText, Film, FlaskConical, Image,
   KeyRound, LoaderCircle, Server, Shield,
@@ -9,7 +9,7 @@ import {
 } from '../services/mediaGeneration';
 import { saveFileAs } from '../services/saveFile';
 import { agoLabel, FlowEnd, FlowLink, formatLatency, hostOf, ModelPicker, RecheckButton, StepCard } from './ApiSettingsParts';
-import { toolSecondaryButton, toolTextButton } from './ToolWindow';
+import { toolPrimaryButton, toolSecondaryButton, toolTextButton } from './ToolWindow';
 import { mediaErrorMessage, type MediaGatewaySettings } from './useMediaGatewaySettings';
 
 const fieldClass = 'w-full min-w-0 rounded-lg border bg-slate-950/50 px-3 py-2 text-[13px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-400 disabled:opacity-60';
@@ -22,7 +22,12 @@ const modelFields = {
   video: [{ id: 'videoModel', label: 'Video model ID' }, { id: 'animationModel', label: 'Animation model ID' }],
 } as const;
 
-type Result = { blob: Blob; url: string; kind: GenerationKind };
+type Result = { file: File; url: string; kind: GenerationKind };
+type TimelineTarget = {
+  check: () => void;
+  place: (file: File, hasAudio: boolean, signal: AbortSignal) => Promise<void>;
+  onBusyChange: (busy: boolean) => void;
+};
 
 export const MediaGatewayHeader = ({ gateway, now }: { gateway: MediaGatewaySettings; now: number }) => {
   const { check, saved, url, saving } = gateway;
@@ -46,13 +51,20 @@ export const MediaGatewayHeader = ({ gateway, now }: { gateway: MediaGatewaySett
   );
 };
 
-export const MediaGenerationPanel = ({ gateway, translationUrl }: { gateway: MediaGatewaySettings; translationUrl?: string | null }) => {
+export const MediaGenerationPanel = ({ gateway, translationUrl, timeline }: {
+  gateway: MediaGatewaySettings;
+  translationUrl?: string | null;
+  timeline?: TimelineTarget;
+}) => {
   const { profile, saved, draft, url, key, clearKey, changed, saving, check, settingsError, savedKeyAvailable } = gateway;
   const videoProfile = profile === 'video';
   const profileName = videoProfile ? 'Video' : 'Image';
   const OutputIcon = videoProfile ? Film : Image;
   const [showKey, setShowKey] = useState(false);
   const [kind, setKind] = useState<GenerationKind>(profile);
+  const [showGateway, setShowGateway] = useState(false);
+  const [clipSeconds, setClipSeconds] = useState('4');
+  const fieldPrefix = useId();
   const [prompt, setPrompt] = useState('');
   const [reference, setReference] = useState<File | null>(null);
   const [referenceError, setReferenceError] = useState('');
@@ -69,6 +81,10 @@ export const MediaGenerationPanel = ({ gateway, translationUrl }: { gateway: Med
   useEffect(() => () => { if (result) URL.revokeObjectURL(result.url); }, [result]);
 
   const activeModel = kind === 'image' ? saved?.imageModel : kind === 'video' ? saved?.videoModel : saved?.animationModel || saved?.videoModel;
+  const ready = Boolean(saved?.url && activeModel);
+  const imageClip = Boolean(timeline && kind === 'image');
+  const seconds = Number(clipSeconds);
+  const invalidDuration = imageClip && !(seconds >= 0.5 && seconds <= 30);
   const draftModel = kind === 'image' ? draft.imageModel : kind === 'video' ? draft.videoModel : draft.animationModel || draft.videoModel;
   const connected = check?.state === 'connected' ? check.result : null;
   const models = connected?.models ?? NO_MODELS;
@@ -79,20 +95,33 @@ export const MediaGenerationPanel = ({ gateway, translationUrl }: { gateway: Med
   const host = hostOf(url, 'Gateway address pending');
 
 
-  const run = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (generation.current || (!pendingJob && (!prompt.trim() || changed || !saved?.url || !activeModel))) return;
+  const run = async (retryPlacement: Result | null = null) => {
+    if (generation.current || (!retryPlacement && !pendingJob && (!prompt.trim() || changed || !ready || invalidDuration))) return;
+    try {
+      timeline?.check();
+    } catch (error) {
+      setGenerationError(mediaErrorMessage(error));
+      return;
+    }
     const controller = new AbortController();
     generation.current = controller;
     const { signal } = controller;
     const resultKind = pendingJob?.kind ?? kind;
     setRunning(true);
+    timeline?.onBusyChange(true);
     setGenerationError('');
-    setProgress(pendingJob ? 'Checking the video job…' : `Generating ${kind === 'image' ? 'an image' : kind === 'video' ? 'a video' : 'an animation'}…`);
+    if (!retryPlacement && timeline) setResult(null);
+    let generated: File | null = null;
     try {
+      if (timeline && retryPlacement) {
+        setProgress('Adding the clip to V2…');
+        await timeline.place(retryPlacement.file, videoProfile, signal);
+        return;
+      }
+      setProgress(pendingJob ? 'Checking the video job…' : `Generating ${kind === 'image' ? 'an image' : kind === 'video' ? 'a video' : 'an animation'}…`);
       let blob: Blob;
       if (resultKind === 'image') {
-        blob = await generateMediaImage(prompt.trim(), signal);
+        blob = await generateMediaImage(prompt.trim(), signal, imageClip ? seconds : undefined);
       } else {
         let job = pendingJob
           ? await getMediaVideo(pendingJob.id, signal)
@@ -114,26 +143,39 @@ export const MediaGenerationPanel = ({ gateway, translationUrl }: { gateway: Med
         blob = await downloadMediaVideo(job.id, signal);
         setPendingJob(null);
       }
-      if (!signal.aborted) setResult({ blob, url: URL.createObjectURL(blob), kind: resultKind });
+      signal.throwIfAborted();
+      const extension = blob.type === 'image/jpeg' ? 'jpg' : blob.type.split('/')[1];
+      generated = new File([blob], `generated-${resultKind}.${extension}`, { type: blob.type });
+      if (timeline) {
+        setProgress('Adding the clip to V2…');
+        await timeline.place(generated, resultKind !== 'image', signal);
+      } else {
+        setResult({ file: generated, url: URL.createObjectURL(generated), kind: resultKind });
+      }
     } catch (error) {
       if (!signal.aborted) {
         if (error instanceof DhvaniApiError && error.code === 'media_job_missing') setPendingJob(null);
+        if (generated) setResult({ file: generated, url: URL.createObjectURL(generated), kind: resultKind });
         setGenerationError(mediaErrorMessage(error));
       }
     } finally {
       generation.current = null;
-      setProgress('');
-      setRunning(false);
+      if (!signal.aborted) {
+        setProgress('');
+        setRunning(false);
+        timeline?.onBusyChange(false);
+      }
     }
   };
 
   const download = async () => {
     if (!result) return;
-    const mime = result.blob.type;
-    const extension = mime === 'image/jpeg' ? 'jpg' : mime.split('/')[1];
+    const { file } = result;
     try {
-      await saveFileAs(result.blob, `generated-${result.kind}.${extension}`, {
-        description: `Generated ${result.kind}`, mime, extension: `.${extension}`,
+      await saveFileAs(file, file.name, {
+        description: timeline ? 'Generated clip' : `Generated ${result.kind}`,
+        mime: file.type,
+        extension: file.name.slice(file.name.lastIndexOf('.')),
       });
     } catch (error) {
       setGenerationError(mediaErrorMessage(error));
@@ -153,7 +195,7 @@ export const MediaGenerationPanel = ({ gateway, translationUrl }: { gateway: Med
 
   return (
     <>
-      <div aria-label={`${profileName} generation flow`} className="shrink-0 flex items-stretch justify-center px-4 @xl:px-6 py-4 border-b border-edge">
+      {!timeline && <div aria-label={`${profileName} generation flow`} className="shrink-0 flex items-stretch justify-center px-4 @xl:px-6 py-4 border-b border-edge">
         <FlowEnd Icon={FileText} label="Prompt" />
         <FlowLink label={videoProfile ? 'Prompt + image' : 'Prompt text'} first />
         <div className="min-w-0 flex-1 max-w-[23rem]">
@@ -174,12 +216,17 @@ export const MediaGenerationPanel = ({ gateway, translationUrl }: { gateway: Med
         </div>
         <FlowLink label={videoProfile ? 'Video file' : 'Image file'} last />
         <FlowEnd Icon={OutputIcon} label={profileName} />
-      </div>
+      </div>}
 
-      <div className="min-w-0 grid content-start @3xl:flex-1 @3xl:min-h-0 @3xl:grid-cols-[18rem_minmax(0,1fr)] @3xl:grid-rows-[minmax(0,1fr)]">
-        <aside aria-label={`Try ${profile} generation`} className="min-w-0 p-4 grid content-start gap-3 @xl:@max-3xl:grid-cols-2 bg-slate-950/40 border-b @3xl:border-b-0 @3xl:border-r border-edge @3xl:overflow-y-auto overscroll-contain [scrollbar-width:thin]">
-          <form onSubmit={run} className="grid min-w-0 content-start gap-2.5 rounded-xl border border-edge bg-gradient-to-b from-slate-800/40 to-slate-800/10 p-3.5">
-            <h3 className={cardTitle}><FlaskConical className="w-3.5 h-3.5" /> Try it</h3>
+      <div className={timeline ? 'min-w-0' : 'min-w-0 grid content-start @3xl:flex-1 @3xl:min-h-0 @3xl:grid-cols-[18rem_minmax(0,1fr)] @3xl:grid-rows-[minmax(0,1fr)]'}>
+        <aside aria-label={timeline ? `Generate ${profile} on V2` : `Try ${profile} generation`}
+          className={timeline ? 'min-w-0 grid gap-3 p-5' : 'min-w-0 p-4 grid content-start gap-3 @xl:@max-3xl:grid-cols-2 bg-slate-950/40 border-b @3xl:border-b-0 @3xl:border-r border-edge @3xl:overflow-y-auto overscroll-contain [scrollbar-width:thin]'}>
+          {timeline && ready && <button type="button" className={`${toolTextButton} h-auto justify-self-end`} aria-expanded={showGateway} onClick={() => setShowGateway(!showGateway)}>
+            {showGateway ? 'Hide gateway settings' : 'Gateway settings'}
+          </button>}
+          <form onSubmit={(event) => { event.preventDefault(); void run(); }}
+            className={`grid min-w-0 content-start gap-2.5 ${timeline ? '' : 'rounded-xl border border-edge bg-gradient-to-b from-slate-800/40 to-slate-800/10 p-3.5'}`}>
+            {!timeline && <h3 className={cardTitle}><FlaskConical className="w-3.5 h-3.5" /> Try it</h3>}
             {videoProfile && <label className={labelClass}>Output
               <select className={neutralField} value={kind} disabled={running || Boolean(pendingJob)} onChange={(event) => setKind(event.target.value as GenerationKind)}>
                 <option value="video">Video</option>
@@ -190,6 +237,10 @@ export const MediaGenerationPanel = ({ gateway, translationUrl }: { gateway: Med
               <textarea className={`${neutralField} min-h-[4.5rem] resize-y`} value={prompt} maxLength={8000} disabled={running || Boolean(pendingJob)}
                 placeholder={`Describe the ${kind} to generate`} onChange={(event) => setPrompt(event.target.value)} />
             </label>
+            {imageClip && <label className={`${labelClass} w-40`}>Still duration (seconds)
+              <input className={neutralField} type="number" min={0.5} max={30} step={0.1} required value={clipSeconds}
+                disabled={running} onChange={(event) => setClipSeconds(event.target.value)} />
+            </label>}
             {videoProfile && (
               <label className={labelClass}>Reference image (optional)
                 <input className={`${neutralField} text-xs`} type="file" accept="image/png,image/jpeg,image/webp" disabled={running || Boolean(pendingJob)}
@@ -209,24 +260,27 @@ export const MediaGenerationPanel = ({ gateway, translationUrl }: { gateway: Med
             <button
               className="w-full h-8 rounded-lg bg-slate-100 text-slate-900 hover:bg-white disabled:bg-slate-800 disabled:text-slate-500 text-[12.5px] font-semibold flex items-center justify-center gap-2 cursor-default"
               type="submit"
-              disabled={running || saving || (!pendingJob && (!prompt.trim() || changed || !saved.url || !activeModel || Boolean(referenceError)))}
+              disabled={running || saving || (!pendingJob && (!prompt.trim() || changed || !ready || invalidDuration || Boolean(referenceError)))}
             >
               {running && <LoaderCircle aria-hidden="true" className="w-3.5 h-3.5 animate-spin" />}
-              {running ? 'Working…' : pendingJob ? 'Check video job' : `Generate ${kind}`}
+              {running ? 'Working…' : pendingJob ? 'Check video job' : timeline ? 'Generate and add to V2' : `Generate ${kind}`}
             </button>
             {pendingJob && !running && <button type="button" className={toolTextButton} onClick={() => { setPendingJob(null); setGenerationError(''); }}>Dismiss job</button>}
             <p className="text-[10.5px] text-slate-500">Uses saved settings and may use provider credits.</p>
             {progress && <p role="status" className="text-[12px] text-slate-300">{progress}</p>}
             {generationError && <p role="alert" className="break-words text-[12px] text-rose-300">{generationError}</p>}
-            {result && <div className="grid min-w-0 overflow-hidden rounded-lg border border-edge bg-black/30">
-              {result.kind === 'image'
+            {result && (!timeline || !running) && <div className="grid min-w-0 overflow-hidden rounded-lg border border-edge bg-black/30">
+              {result.file.type.startsWith('image/')
                 ? <img className="max-h-60 w-full object-contain" src={result.url} alt="Generated image" />
                 : <video className="max-h-60 w-full" src={result.url} controls playsInline aria-label={`Generated ${result.kind}`} />}
-              <button type="button" onClick={download} className={`${toolTextButton} justify-self-end mx-3`}><Download className="w-4 h-4" /> Save {result.kind}</button>
+              <div className="flex flex-wrap justify-end gap-3 px-3">
+                {timeline && <button type="button" onClick={() => void run(result)} className={toolTextButton}>Retry adding to V2</button>}
+                <button type="button" onClick={download} className={toolTextButton}><Download className="w-4 h-4" /> Save {timeline ? 'clip' : result.kind}</button>
+              </div>
             </div>}
           </form>
 
-          <div className="rounded-xl border border-edge p-3.5 min-w-0">
+          {!timeline && <div className="rounded-xl border border-edge p-3.5 min-w-0">
             <h3 className={cardTitle}><Shield className="w-3.5 h-3.5 shrink-0" /> What leaves this computer</h3>
             <div className="mt-2.5 flex items-center gap-2 text-[12px] min-w-0">
               <span className="shrink-0 px-2 py-0.5 rounded-md bg-slate-800 text-slate-200">{videoProfile ? 'Prompt + image*' : 'Prompt text'}</span>
@@ -249,10 +303,10 @@ export const MediaGenerationPanel = ({ gateway, translationUrl }: { gateway: Med
                 </span>
               </li>
             </ul>
-          </div>
+          </div>}
         </aside>
 
-        <form
+        {(!timeline || showGateway || !ready) && <form
           onSubmit={(event) => { event.preventDefault(); void gateway.save(); }}
           className="@container/stage min-w-0 grid content-start gap-3 p-5 @3xl:overflow-y-auto overscroll-contain [scrollbar-width:thin]"
         >
@@ -284,13 +338,13 @@ export const MediaGenerationPanel = ({ gateway, translationUrl }: { gateway: Med
               )}
             </div>
             <div className={`${labelClass} content-start`}>
-              <label htmlFor={`${profile}-gateway-key`} className="flex justify-between gap-2">
+              <label htmlFor={`${fieldPrefix}-gateway-key`} className="flex justify-between gap-2">
                 <span>{profileName} API key</span>
                 <span className="text-slate-500">optional</span>
               </label>
               <div className="relative">
                 <input
-                  id={`${profile}-gateway-key`} className={`${neutralField} pr-10`} type={showKey ? 'text' : 'password'} autoComplete="new-password"
+                  id={`${fieldPrefix}-gateway-key`} className={`${neutralField} pr-10`} type={showKey ? 'text' : 'password'} autoComplete="new-password"
                   value={key} maxLength={4096} disabled={saving || clearKey}
                   placeholder={savedKeyAvailable ? 'Saved. Paste a new key to replace it' : `Paste your ${profile} API key`}
                   onChange={(event) => gateway.editKey(event.target.value)}
@@ -311,7 +365,7 @@ export const MediaGenerationPanel = ({ gateway, translationUrl }: { gateway: Med
               )}
             </div>
             {modelFields[profile].map(({ id, label }, index) => {
-              const fieldId = `${profile}-${id}`;
+              const fieldId = `${fieldPrefix}-${id}`;
               const value = draft[id].trim();
               const listed = connected && value ? models.includes(value) : null;
               return (
@@ -338,7 +392,10 @@ export const MediaGenerationPanel = ({ gateway, translationUrl }: { gateway: Med
             <span className="basis-full text-slate-500">Re-check reads the model list. Try it sends a generation request.</span>
           </div>
           {settingsError && <p role="alert" className="break-words text-[12px] text-rose-300">{settingsError}</p>}
-        </form>
+          {timeline && <button type="submit" className={`${toolPrimaryButton} justify-self-start`} disabled={!changed || saving || running}>
+            {saving ? 'Saving…' : `Save ${profile} settings`}
+          </button>}
+        </form>}
       </div>
     </>
   );

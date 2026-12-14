@@ -4,6 +4,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { config } from '../env.js';
 import { ApiError, badRequest } from '../errors.js';
+import { ffmpegBinary, stillToMp4 } from '../lib/media.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import {
   createGatewayVideo,
@@ -18,7 +19,7 @@ import {
 export const mediaGenerationRouter = Router();
 
 const prompt = z.string().trim().min(1).max(8000);
-const imageRequest = z.object({ prompt });
+const imageRequest = z.object({ prompt, clipSeconds: z.number().min(0.5).max(30).optional() });
 const videoRequest = z.object({
   kind: z.enum(['video', 'animation']),
   prompt,
@@ -63,10 +64,22 @@ const findVideoJob = (id) => {
 };
 
 mediaGenerationRouter.post('/media-generation/image', asyncHandler(async (req, res) => {
-  const { prompt } = requestBody(req, imageRequest);
+  const { prompt, clipSeconds } = requestBody(req, imageRequest);
   const { gateway, model } = generationConfig('image');
-  const { bytes, type } = await generateGatewayImage(gateway, model, prompt);
-  res.set('Cache-Control', 'no-store').type(type).send(bytes);
+  const binary = clipSeconds === undefined ? null : await ffmpegBinary();
+  if (clipSeconds !== undefined && !binary) {
+    throw new ApiError('Making a timeline clip from an image needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
+  }
+  const controller = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) controller.abort(); });
+  const image = await generateGatewayImage(gateway, model, prompt, controller.signal);
+  if (controller.signal.aborted) return;
+  if (binary) {
+    const clip = await stillToMp4(image, clipSeconds, { binary, signal: controller.signal });
+    res.set('Cache-Control', 'no-store').type('video/mp4').send(clip);
+  } else {
+    res.set('Cache-Control', 'no-store').type(image.type).send(image.bytes);
+  }
 }));
 
 mediaGenerationRouter.post('/media-generation/video', asyncHandler(async (req, res) => {

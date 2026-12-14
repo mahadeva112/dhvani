@@ -301,6 +301,17 @@ export const placeVideoInsert = (clip: VideoInsert, at: number, clips: VideoInse
   return fits(next, clips, limit) ? next : null;
 };
 
+/** How much of a clip can play from this point without touching a clip on the same track. */
+export const videoInsertRoomAt = (clips: VideoInsert[], at: number, limit: number, track: number) => {
+  let end = limit;
+  for (const clip of clips) {
+    if (insertTrack(clip) !== track) continue;
+    if (clip.start <= at && videoInsertEnd(clip, limit) > at) return 0;
+    if (clip.start > at) end = Math.min(end, clip.start);
+  }
+  return Math.max(0, ms(end - at));
+};
+
 /**
  * The clips `ids` moved together by `by` seconds, each on its own track, the
  * gaps between them kept. Null when one would start before 0, reach no time

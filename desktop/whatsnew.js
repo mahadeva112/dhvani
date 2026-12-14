@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.158',
+    changes: [
+      'Generate an image or video from the Video edit timeline or the V2 track menu. DHVANI places the finished clip on V2 at the playhead.',
+      'Set how long a still should play. A clip that is longer than the available gap is trimmed to fit.',
+    ],
+  },
+  {
     version: '1.5.157',
     changes: [
       'New translation mode, 3-Step Script: your team\'s three prompts run in order (translate, review, proof and shorten), then the script is placed on the lines.',
