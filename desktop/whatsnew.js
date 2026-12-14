@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.149',
+    changes: [
+      'Turbo opens Settings, Voice and the other project dialogs over Video edit. The full Export MP4 window opens from the header or Deliver.',
+      'Ctrl+K opens Tools and settings while you are in Turbo’s Video edit.',
+    ],
+  },
+  {
     version: '1.5.147',
     changes: [
       'AI apps work right inside DHVANI: Claude, Antigravity, Codex or Cursor can open a file as a project, transcribe it, and read and change its lines. No upload by hand.',
