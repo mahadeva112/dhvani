@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ExternalLink,
@@ -37,6 +38,7 @@ import {
 } from '../services/apiClient';
 import { detectCredentials } from '../services/apiClient';
 import { GatewayFields, GatewayValues } from './GatewayFields';
+import { MediaGenerationPanel } from './MediaGenerationPanel';
 import { ServerSettingsFields, ServerField } from './ServerSettingsFields';
 import {
   agoLabel,
@@ -142,6 +144,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   elevenLabsQuota = null,
 }) => {
   const isSettings = variant === 'settings';
+  const [settingsSection, setSettingsSection] = useState<'dubbing' | 'image' | 'video' | null>(null);
+  const mediaOpen = settingsSection === 'image' || settingsSection === 'video';
   const elevenTranslationOn = useElevenTranslationEnabled();
   // ElevenLabs is the default; Cartesia takes over the dub only when chosen here or in the voice picker.
   const [engine, setEngine] = useState<'elevenlabs' | 'cartesia'>(initialEngine ?? voiceEngine);
@@ -791,6 +795,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   canSubmitRef.current = canSubmit;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (mediaOpen) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (canSubmitRef.current) saveRef.current();
@@ -803,7 +808,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [mediaOpen]);
 
   /* --------------------------- Try it --------------------------- */
 
@@ -1440,14 +1445,15 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
      * Reopened from the app: the shared tool window, with the steps in a list on
      * the left and the picked step's fields on the right. On a narrow window the
      * list sits above the fields and the whole body scrolls as one.
+     * The video editor also renders in document.body, above the app root.
      */
-    return (
+    return createPortal(
       <ToolWindow
         onClose={onSkip}
         // Keys being typed are not saved yet; only Cancel or the close button leaves them.
         closeOnBackdrop={false}
         title="API settings"
-        subtitle="The services your dub goes through. Pick a step to change who does it."
+        subtitle={settingsSection === 'video' ? 'Use a separate gateway for video and animation.' : settingsSection === 'image' ? 'Generate images through your own gateway.' : 'The services your dub goes through. Pick a step to change who does it.'}
         icon={KeyRound}
         tone="slate"
         widthClassName="max-w-[62rem]"
@@ -1455,7 +1461,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
         titleId="setup-title"
         bodyScrolls={false}
         bodyClassName="@container"
-        headerExtra={
+        headerExtra={!mediaOpen && (
           <>
             <span
               className={`shrink-0 flex items-center gap-1.5 h-7 pl-1.5 pr-2.5 rounded-full border text-[11.5px] whitespace-nowrap ${
@@ -1485,7 +1491,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               Re-check
             </button>
           </>
-        }
+        )}
         footer={
           <>
             <div className="min-w-0 flex-1 basis-56 leading-tight">
@@ -1497,6 +1503,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               )}
             </div>
             <div className="ml-auto flex items-center gap-3">
+              {mediaOpen ? <button type="button" onClick={onSkip} className={toolTextButton}>Done</button> : <>
               {unsaved && (
                 <span className="hidden sm:flex items-center gap-1.5 text-[12px] text-amber-300 whitespace-nowrap">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
@@ -1519,11 +1526,28 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                   </>
                 )}
               </button>
+              </>}
             </div>
           </>
         }
       >
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin] flex flex-col @3xl:overflow-hidden">
+        <nav aria-label="API settings sections" className="shrink-0 flex flex-wrap gap-2 px-5 py-2 border-b border-edge">
+          {(['dubbing', 'image', 'video'] as const).map((section) => {
+            const active = section === (settingsSection ?? 'dubbing');
+            return <button key={section} type="button" aria-pressed={active} onClick={() => {
+              if (!active) setSettingsSection(section);
+            }}
+              className={`h-8 px-3 rounded-lg text-[12px] font-medium transition-colors ${active ? 'bg-indigo-500/20 text-indigo-100' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}>
+              {section === 'dubbing' ? 'Dubbing' : section === 'image' ? 'Image generation' : 'Video generation'}
+            </button>;
+          })}
+        </nav>
+        {settingsSection && (['image', 'video'] as const).map((profile) => (
+          <div key={profile} className={settingsSection === profile ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin]' : 'hidden'}>
+            <MediaGenerationPanel profile={profile} translationUrl={translation?.gatewayUrl} />
+          </div>
+        ))}
+        <div className={mediaOpen ? 'hidden' : 'flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin] flex flex-col @3xl:overflow-hidden'}>
           {/* The pipeline: Media, the three steps with a dot running between them, the dub */}
           <div role="tablist" aria-label="Steps" className="shrink-0 flex items-stretch px-4 @xl:px-6 py-4 border-b border-edge">
             <FlowEnd Icon={FileAudio} label="Media" />
@@ -1547,7 +1571,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
             <div className="@container/stage min-w-0 grid content-start p-5 @3xl:overflow-y-auto overscroll-contain [scrollbar-width:thin]">{stepPanels}</div>
           </div>
         </div>
-      </ToolWindow>
+      </ToolWindow>,
+      document.body,
     );
   }
 

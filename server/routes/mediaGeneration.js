@@ -1,0 +1,93 @@
+import { randomUUID } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
+import { Router } from 'express';
+import { z } from 'zod';
+import { config } from '../env.js';
+import { ApiError, badRequest } from '../errors.js';
+import { asyncHandler } from '../middleware/asyncHandler.js';
+import {
+  createGatewayVideo,
+  downloadGatewayVideo,
+  generateGatewayImage,
+  getGatewayVideo,
+  imageMime,
+  mediaGatewayUrl,
+  videoGatewayUrl,
+} from '../providers/mediaGateway.js';
+
+export const mediaGenerationRouter = Router();
+
+const prompt = z.string().trim().min(1).max(8000);
+const imageRequest = z.object({ prompt });
+const videoRequest = z.object({
+  kind: z.enum(['video', 'animation']),
+  prompt,
+  reference: z.string().max(4 * Math.ceil(8 * 1024 * 1024 / 3)).optional(),
+});
+
+const requestBody = (req, schema) => {
+  if (!req.is('application/json')) {
+    throw new ApiError('Send the generation request as JSON.', { status: 415, code: 'unsupported_media_type' });
+  }
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw badRequest('Enter a prompt of up to 8,000 characters and a valid generation type.');
+  return parsed.data;
+};
+
+const generationConfig = (kind) => {
+  const image = kind === 'image';
+  const { url, apiKey, imageModel, videoModel, animationModel } = image ? config.mediaGeneration : config.videoGeneration;
+  const section = image ? 'Image generation' : 'Video generation';
+  if (!url) throw badRequest(`Set a gateway address in API settings → ${section}.`);
+  const model = { image: imageModel, video: videoModel, animation: animationModel || videoModel }[kind];
+  if (!model) throw badRequest(`Set a model for ${kind} in API settings → ${section}.`);
+  return { gateway: { url: image ? mediaGatewayUrl(url) : videoGatewayUrl(url), apiKey }, model };
+};
+
+const referenceImage = (reference) => {
+  if (!reference) return undefined;
+  const bytes = Buffer.from(reference, 'base64');
+  const type = imageMime(bytes);
+  if (!type || bytes.length > 8 * 1024 * 1024) {
+    throw badRequest('Use a PNG, JPEG, or WebP reference image up to 8 MB.');
+  }
+  return { bytes, type };
+};
+
+// Keep the gateway used at submission, so settings edits cannot send in-flight jobs to a different upstream.
+const videoJobs = new Map();
+const findVideoJob = (id) => {
+  const job = videoJobs.get(id);
+  if (!job) throw new ApiError('This video job has expired or the DHVANI server was restarted.', { status: 404, code: 'media_job_missing' });
+  return job;
+};
+
+mediaGenerationRouter.post('/media-generation/image', asyncHandler(async (req, res) => {
+  const { prompt } = requestBody(req, imageRequest);
+  const { gateway, model } = generationConfig('image');
+  const { bytes, type } = await generateGatewayImage(gateway, model, prompt);
+  res.set('Cache-Control', 'no-store').type(type).send(bytes);
+}));
+
+mediaGenerationRouter.post('/media-generation/video', asyncHandler(async (req, res) => {
+  const { kind, prompt, reference } = requestBody(req, videoRequest);
+  const { gateway, model } = generationConfig(kind);
+  const { id: upstreamId, ...status } = await createGatewayVideo(gateway, model, prompt, referenceImage(reference));
+  const id = randomUUID();
+  videoJobs.set(id, { gateway, upstreamId });
+  setTimeout(() => videoJobs.delete(id), 60 * 60_000).unref();
+  res.status(202).set('Cache-Control', 'no-store').json({ ...status, id });
+}));
+
+mediaGenerationRouter.get('/media-generation/video/:id', asyncHandler(async (req, res) => {
+  const { gateway, upstreamId } = findVideoJob(req.params.id);
+  const status = await getGatewayVideo(gateway, upstreamId);
+  res.set('Cache-Control', 'no-store').json({ ...status, id: req.params.id });
+}));
+
+mediaGenerationRouter.get('/media-generation/video/:id/content', asyncHandler(async (req, res) => {
+  const { gateway, upstreamId } = findVideoJob(req.params.id);
+  const { body, type } = await downloadGatewayVideo(gateway, upstreamId);
+  res.set('Cache-Control', 'no-store').type(type);
+  await pipeline(body, res);
+}));
