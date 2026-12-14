@@ -467,7 +467,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       summary: presetShareSummary(),
       icon: Package,
       tone: 'indigo',
-      onOpen: openPresetShare,
+      onOpen: () => openPresetShare(),
     },
     aiAppsSupported() && {
       id: 'ai-apps',

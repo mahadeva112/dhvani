@@ -27,6 +27,7 @@ import {
   retimeSrt,
 } from '../services/srtService';
 import { Select } from './Select';
+import { SrtPresetLibrary } from './SrtPresetLibrary';
 import { DEFAULT_MAX_CPS, cuesForExport, editedSrt, fingerprint, subtitleEditKey, subtitlesAsScript } from '../services/subtitleEdits';
 import { SubtitleEditor, loadMaxCps, saveMaxCps } from './SubtitleEditor';
 import { DUB_TIMING_LIMIT_MS, useDubWordTimings } from '../services/dubSubtitleTiming';
@@ -315,7 +316,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (t && (t.closest('button, input, textarea, select') || t.isContentEditable)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       toggleRef.current();
@@ -664,6 +665,16 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                 ))}
               </div>
             </div>
+
+            <SrtPresetLibrary
+              options={options}
+              maxCps={maxCps}
+              onApply={(preset) => {
+                const next = { ...DEFAULT_SRT_OPTIONS, ...preset.options };
+                handleUpdateOptions(next, presetIdFor(next));
+                if (preset.maxCps !== undefined) setMaxCps(saveMaxCps(preset.maxCps));
+              }}
+            />
 
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1.5">

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Eye, EyeOff, Languages, Loader2, Palette, Play, Replace, ReplaceAll, ScanText, Square, SquareDashed, SquareDashedMousePointer, Trash2, Undo2, X, Orbit, Type, Eraser } from 'lucide-react';
+import { ArrowRightLeft, Check, Clapperboard, Eye, FolderOpen, EyeOff, Languages, Loader2, Palette, Play, Replace, ReplaceAll, ScanText, Square, SquareDashed, SquareDashedMousePointer, Trash2, Undo2, X, Orbit, Type, Eraser } from 'lucide-react';
 import { InspectorCard, InspectorRow, Segmented } from './InspectorCard';
 import { Select } from './Select';
 import { ColorPicker } from './ColorPicker';
@@ -9,6 +9,7 @@ import {
   coverFor,
   fillFromScript,
   gatherFinds,
+  groupFinds,
   normalizeScreenText,
   placeOf,
   unsureFind,
@@ -18,12 +19,16 @@ import {
   type CoverKind,
   type ShareBox,
   type FoundMotion,
+  type FindGroup,
   type ScreenFind,
   type ScreenTextState,
   type ScriptPair,
 } from '../services/screenText';
 import { openMeasurer, readScreenSpot, scanScreenText, translateScreenTexts, type Measurer } from '../services/screenTextScan';
 import { loadCovers, type TextItem } from '../services/textOverlay';
+import { CLIP_RATES, clipName, makeScreenClip, type MadeClip } from '../services/screenTextClips';
+import { revealExportedVideo } from '../services/videoExport';
+import { openHiddenVideo, readFps } from '../services/personCutout';
 import type { ReviewClock } from './ReviewVideoPanel';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
 
@@ -48,6 +53,8 @@ export const useScreenText = ({
   videoUrl,
   duration,
   aspect,
+  videoSize = null,
+  projectName = 'DHVANI',
   pairs,
   language,
   saved,
@@ -59,6 +66,9 @@ export const useScreenText = ({
   videoUrl: string;
   duration: number;
   aspect: number;
+  /** The video's own size: B-roll clips are made this size. */
+  videoSize?: { width: number; height: number } | null;
+  projectName?: string;
   pairs: ScriptPair[];
   language: string;
   saved: unknown;
@@ -212,6 +222,14 @@ export const useScreenText = ({
   const stopFinding = () => scanStop.current?.abort();
 
   const textIds = useMemo(() => new Set(texts.map((t) => t.id)), [texts]);
+  /** SRT (burned-in subtitles) or text animation, for every find. */
+  const groups = useMemo(() => groupFinds(state.finds), [state.finds]);
+  const groupOf = (f: ScreenFind): FindGroup => groups.get(f.id) ?? 'motion';
+  /** Moves finds to the other group by hand (kept with the project). */
+  const setGroup = (list: ScreenFind[], group: FindGroup) => {
+    const ids = new Set(list.map((f) => f.id));
+    save((s) => ({ ...s, finds: s.finds.map((f) => (ids.has(f.id) ? { ...f, group } : f)) }));
+  };
   /** Applied only while its text is still there (an Undo takes it away). */
   const stateOf = (f: ScreenFind): 'applied' | 'ready' | 'empty' | 'skipped' =>
     f.skipped ? 'skipped' : f.textId && textIds.has(f.textId) ? 'applied' : f.replace.trim() ? 'ready' : 'empty';
@@ -251,6 +269,67 @@ export const useScreenText = ({
       setNote({ ok: false, text: `Could not replace: ${errorText(err)}` });
     } finally {
       setBusy(null);
+    }
+  };
+
+  /** B-roll being made: which clip of how many and how far, or the clips made last. */
+  const [broll, setBroll] = useState<{ n: number; of: number; share: number } | null>(null);
+  const [brollMade, setBrollMade] = useState<MadeClip[] | null>(null);
+  const brollStop = useRef<AbortController | null>(null);
+  /** The replacements a find list has put in (those can be made into clips). */
+  const replacedIn = (list: ScreenFind[]) => list.flatMap((f) => (f.textId ? textsRef.current.filter((t) => t.id === f.textId) : []));
+  /**
+   * Makes each replacement of `list` a clip with a clear background and the
+   * same animation (ProRes 4444 .mov), to lay over the video as B-roll.
+   * `fps` 0 = read from the video.
+   */
+  const makeBroll = async (list: ScreenFind[], { fps, cover }: { fps: number; cover: boolean }) => {
+    const items = replacedIn(list);
+    if (!items.length || broll) return;
+    const stop = (brollStop.current = new AbortController());
+    setNote(null);
+    setBrollMade(null);
+    setBroll({ n: 1, of: items.length, share: 0 });
+    const made: MadeClip[] = [];
+    try {
+      let rate = fps;
+      if (!rate) {
+        const hidden = await openHiddenVideo(videoUrl);
+        try {
+          const read = await readFps(hidden, 25);
+          rate = CLIP_RATES.reduce((best, r) => (Math.abs(r - read) < Math.abs(best - read) ? r : best), 25 as number);
+        } finally {
+          hidden.removeAttribute('src');
+          hidden.load();
+        }
+      }
+      const width = videoSize?.width ?? Math.round(1080 * aspect);
+      const height = videoSize?.height ?? 1080;
+      // Numbered as DaVinci's screen text is: every replacement in time order.
+      const order = textsRef.current.filter((t) => t.screen).sort((a, b) => a.start - b.start);
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        made.push(
+          await makeScreenClip({
+            item,
+            name: clipName(projectName, order.indexOf(item) + 1 || i + 1, item),
+            fps: rate,
+            width: width - (width % 2),
+            height: height - (height % 2),
+            cover,
+            signal: stop.signal,
+            onProgress: (share) => setBroll({ n: i + 1, of: items.length, share }),
+          })
+        );
+      }
+      setBrollMade(made);
+      setNote({ ok: true, text: made.length > 1 ? `Made ${made.length} B-roll clips (${rate} fps, clear background).` : `Made the B-roll clip (${rate} fps, clear background).` });
+    } catch (err) {
+      if (made.length) setBrollMade(made);
+      setNote(isStop(err) ? { ok: true, text: made.length ? `Stopped after ${made.length} clips.` : 'Stopped.' } : { ok: false, text: `Could not make the B-roll: ${errorText(err)}` });
+    } finally {
+      brollStop.current = null;
+      setBroll(null);
     }
   };
 
@@ -398,6 +477,13 @@ export const useScreenText = ({
     find,
     stopFinding,
     stateOf,
+    broll,
+    brollMade,
+    setBrollMade,
+    makeBroll,
+    stopBroll: () => brollStop.current?.abort(),
+    groupOf,
+    setGroup,
     apply,
     unapply,
     translate,
@@ -475,20 +561,46 @@ const DrawButton: React.FC<{ screen: ScreenText; big?: boolean }> = ({ screen, b
 export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) => {
   const { state, running, measuring, busy, note } = screen;
   const [filter, setFilter] = useState<Filter>('all');
+  const [group, setGroupView] = useState<FindGroup>('motion');
+  const inGroup = state.finds.filter((f) => screen.groupOf(f) === group);
+  const perGroup = { motion: 0, srt: 0 };
+  for (const f of state.finds) if (screen.stateOf(f) !== 'skipped') perGroup[screen.groupOf(f)]++;
   const counts = { all: 0, ready: 0, empty: 0, applied: 0 };
-  for (const f of state.finds) {
+  for (const f of inGroup) {
     const s = screen.stateOf(f);
     if (s !== 'skipped') counts.all++;
     if (s === 'ready' || s === 'empty' || s === 'applied') counts[s]++;
   }
-  const shown = state.finds.filter((f) => {
+  const shown = inGroup.filter((f) => {
     const s = screen.stateOf(f);
     return filter === 'all' ? s !== 'skipped' : s === filter;
   });
   const chosenShown = shown.filter((f) => screen.chosen.includes(f.id));
   const unsureShown = shown.filter((f) => screen.stateOf(f) !== 'applied' && unsureFind(f));
-  const ready = state.finds.filter((f) => screen.stateOf(f) === 'ready');
-  const empty = state.finds.filter((f) => screen.stateOf(f) === 'empty');
+  const ready = inGroup.filter((f) => screen.stateOf(f) === 'ready');
+  const empty = inGroup.filter((f) => screen.stateOf(f) === 'empty');
+  // B-roll: the picked replacements, else every one put in on this list.
+  const [brollOpen, setBrollOpen] = useState(false);
+  const [brollFps, setBrollFpsState] = useState(() => {
+    try {
+      return localStorage.getItem('dhvani.screenText.brollFps') || '0';
+    } catch {
+      return '0';
+    }
+  });
+  const setBrollFps = (v: string) => {
+    setBrollFpsState(v);
+    try {
+      localStorage.setItem('dhvani.screenText.brollFps', v);
+    } catch {
+      /* kept for this window only */
+    }
+  };
+  const [brollCover, setBrollCover] = useState<'on' | 'off'>('on');
+  const pickedDone = chosenShown.filter((f) => screen.stateOf(f) === 'applied');
+  const brollList = pickedDone.length ? pickedDone : inGroup.filter((f) => screen.stateOf(f) === 'applied');
+  const otherGroup: FindGroup = group === 'srt' ? 'motion' : 'srt';
+  const otherName = otherGroup === 'srt' ? 'SRT' : 'Text animation';
   const share = screen.duration ? Math.min(1, state.scannedTo / screen.duration) : 0;
   const neverLooked = !state.finds.length && !state.scannedTo && !running;
   // About a second of looking per 15 s of video at one frame a second, as measured on a laptop.
@@ -499,7 +611,7 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
       <div className="flex items-center gap-2">
         <ScanText className="w-4 h-4 text-fuchsia-300 shrink-0" />
         <span className="text-[13px] font-semibold">Screen text</span>
-        {state.finds.length > 0 && <span className="h-5 px-2 rounded-full bg-indigo-500/15 text-indigo-200 text-[11px] leading-5 tabular-nums">{counts.all} found</span>}
+        {state.finds.length > 0 && <span className="h-5 px-2 rounded-full bg-indigo-500/15 text-indigo-200 text-[11px] leading-5 tabular-nums">{perGroup.motion + perGroup.srt} found</span>}
         <span className="flex-1" />
         {state.finds.length > 0 && (
           <button
@@ -601,6 +713,23 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
 
       {state.finds.length > 0 && (
         <>
+          <Segmented<FindGroup>
+            value={group}
+            options={[
+              ['motion', `Text animation ${perGroup.motion}`],
+              ['srt', `SRT ${perGroup.srt}`],
+            ]}
+            onChange={(g) => {
+              setGroupView(g);
+              screen.setChosen([]);
+            }}
+            label="Which group to list"
+          />
+          <p className="text-[11.5px] text-slate-500 leading-relaxed -mt-1">
+            {group === 'srt'
+              ? 'Subtitles burned into the video: centred low down, one after another. Replace them like any text, or pick them all (Ctrl+A) and Delete to leave them as they are.'
+              : 'Titles, names, lower thirds and call-outs. Each is replaced with the same animation it came in and went out with.'}
+          </p>
           <div className="flex items-center gap-2 flex-wrap">
             <Segmented<Filter>
               value={filter}
@@ -635,17 +764,100 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
                 <Languages className="w-3.5 h-3.5" /> Translate empty ({empty.length})
               </button>
             )}
+            <button
+              type="button"
+              disabled={!brollList.length || Boolean(screen.broll)}
+              onClick={() => setBrollOpen(!brollOpen)}
+              aria-expanded={brollOpen}
+              title={brollList.length ? 'Make each replacement a clip with a clear background and the same animation, to lay over the video as B-roll' : 'Apply a replacement first: its words and animation make the clip'}
+              className={`h-7 px-2.5 rounded-lg border text-[12px] disabled:opacity-40 flex items-center gap-1.5 cursor-default ${brollOpen ? 'border-violet-400/60 bg-violet-500/15 text-violet-100' : 'border-edge text-slate-200 hover:text-white hover:bg-white/5'}`}
+            >
+              <Clapperboard className="w-3.5 h-3.5" /> B-roll ({brollList.length})
+            </button>
             {busy && (
               <span className="text-[11.5px] text-slate-400 flex items-center gap-1">
                 <Loader2 className="w-3 h-3 animate-spin" /> {busy}
               </span>
             )}
           </div>
-          {(chosenShown.length > 1 || unsureShown.length > 0) && (
+          {(brollOpen || screen.broll) && (
+            <div className="rounded-xl border border-edge p-3 flex flex-col gap-2.5 text-[12px]">
+              <p className="text-slate-400 leading-relaxed">
+                {pickedDone.length ? `The ${pickedDone.length} picked` : `All ${brollList.length}`} replacement{brollList.length === 1 ? '' : 's'} as clips with a clear background (.mov, ProRes 4444), with the same animation, timed to lay over the video in DaVinci, Premiere or Final Cut.
+              </p>
+              <InspectorRow label="Frame rate">
+                <Select
+                  value={brollFps}
+                  onChange={setBrollFps}
+                  size="sm"
+                  ariaLabel="Frame rate of the clips"
+                  options={[{ value: '0', label: 'As the video' }, ...CLIP_RATES.map((r) => ({ value: String(r), label: `${r} fps` }))]}
+                />
+              </InspectorRow>
+              <InspectorRow label="Old words">
+                <Segmented value={brollCover} options={[['on', 'Hidden'], ['off', 'Not in clip']]} onChange={(v) => setBrollCover(v === 'off' ? 'off' : 'on')} label="Whether the clip hides the old words" />
+              </InspectorRow>
+              {screen.broll ? (
+                <div className="flex items-center gap-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-300" />
+                  <span className="text-slate-300 tabular-nums">
+                    Clip {screen.broll.n} of {screen.broll.of} · {Math.round(screen.broll.share * 100)}%
+                  </span>
+                  <span className="flex-1" />
+                  <button type="button" onClick={screen.stopBroll} className="h-6 px-2 rounded-md text-slate-300 hover:text-white hover:bg-white/5 flex items-center gap-1 cursor-default">
+                    <Square className="w-3 h-3" /> Stop
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => void screen.makeBroll(brollList, { fps: Number(brollFps) || 0, cover: brollCover === 'on' })}
+                    className="h-7 px-2.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-[12px] font-semibold text-white flex items-center gap-1.5 cursor-default"
+                  >
+                    <Clapperboard className="w-3.5 h-3.5" /> Make {brollList.length} clip{brollList.length === 1 ? '' : 's'}
+                  </button>
+                  {screen.brollMade?.length ? (
+                    <button
+                      type="button"
+                      onClick={() => void revealExportedVideo(screen.brollMade![0].path).catch(() => undefined)}
+                      title={screen.brollMade[0].path}
+                      className="h-7 px-2.5 rounded-lg border border-edge text-[12px] text-slate-200 hover:text-white hover:bg-white/5 flex items-center gap-1.5 cursor-default"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" /> Show in folder
+                    </button>
+                  ) : null}
+                  <span className="flex-1" />
+                  <button type="button" onClick={() => setBrollOpen(false)} className="h-7 px-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 cursor-default">
+                    Close
+                  </button>
+                </div>
+              )}
+              <p className="text-[11px] text-slate-500">Saved in Documents\DHVANI\Screen text clips. A file there is never replaced.</p>
+            </div>
+          )}
+          {(chosenShown.length > 0 || unsureShown.length > 0) && (
             <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400 min-h-7">
-              {chosenShown.length > 1 ? (
+              {chosenShown.length === 1 ? (
+                <button
+                  type="button"
+                  onClick={() => screen.setGroup(chosenShown, otherGroup)}
+                  title={`This is in the wrong group: move it to ${otherName}`}
+                  className="h-6 px-2 rounded-md text-slate-200 hover:text-white hover:bg-white/5 flex items-center gap-1 cursor-default"
+                >
+                  <ArrowRightLeft className="w-3 h-3" /> Move to {otherName}
+                </button>
+              ) : chosenShown.length > 1 ? (
                 <>
                   <span className="text-slate-200 tabular-nums">{chosenShown.length} picked</span>
+                  <button
+                    type="button"
+                    onClick={() => screen.setGroup(chosenShown, otherGroup)}
+                    title={`These are in the wrong group: move them to ${otherName}`}
+                    className="h-6 px-2 rounded-md text-slate-200 hover:text-white hover:bg-white/5 flex items-center gap-1 cursor-default"
+                  >
+                    <ArrowRightLeft className="w-3 h-3" /> Move to {otherName}
+                  </button>
                   <button
                     type="button"
                     onClick={() => screen.drop(chosenShown)}

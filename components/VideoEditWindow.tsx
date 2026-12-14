@@ -981,6 +981,8 @@ export const VideoEditWindow: React.FC<{
     videoUrl: video.url,
     duration: length,
     aspect: videoSize ? videoSize.width / videoSize.height : 16 / 9,
+    videoSize,
+    projectName,
     pairs: scriptPairs,
     language: targetLanguage,
     saved: screenText,

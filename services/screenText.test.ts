@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { screenStills } from './screenTextStills.ts';
-import { boxOf, lettersIn, fillFromScript, placeOf, unsureFind, type ScreenFind, findState, gatherFinds, likeness, matchScript, motionOf, replacementText, textInFor, textOutFor, type Presence, sameAs, textColours, type ScreenSample, type ScriptPair } from './screenText.ts';
+import { boxOf, groupFinds, lettersIn, fillFromScript, placeOf, unsureFind, type ScreenFind, findState, gatherFinds, likeness, matchScript, motionOf, replacementText, textInFor, textOutFor, type Presence, sameAs, textColours, type ScreenSample, type ScriptPair } from './screenText.ts';
 
 const box = { x: 0.05, y: 0.8, w: 0.4, h: 0.08 };
 const at = (t: number, ...texts: string[]): ScreenSample => ({ t, items: texts.map((text) => ({ text, kind: 'title' as const, box })) });
@@ -202,4 +202,28 @@ test('the box a find is placed in is the measured one once measured', () => {
   const look = { box: { x: 0.1, y: 0.1, w: 0.2, h: 0.05 }, textColor: '#fff', bandColor: '#000', in: { kind: 'cut' as const, seconds: 0.1 }, out: { kind: 'cut' as const, seconds: 0.1 } };
   assert.deepEqual(boxOf(findOf('Hi there')), box);
   assert.deepEqual(boxOf(findOf('Hi there', { look })), look.box);
+});
+
+test('subtitles go in the SRT group, titles and lower thirds in text animation; a hand pick wins', () => {
+  const f = (id: string, text: string, kind: ScreenFind['kind'], b: ScreenFind['box'], extra: Partial<ScreenFind> = {}): ScreenFind => ({ id, text, kind, start: 0, end: 1, box: b, replace: '', ...extra });
+  const low = (y: number) => ({ x: 0.3, y, w: 0.4, h: 0.05 });
+  const finds = [
+    f('a', 'Breathe in slowly now', 'title', low(0.84)),
+    f('b', 'and let it all go', 'title', low(0.85)),
+    f('c', 'one more time with me', 'title', low(0.83)),
+    f('d', 'Sadhguru', 'title', { x: 0.05, y: 0.8, w: 0.2, h: 0.06 }),
+    f('e', 'Chapter 2', 'title', { x: 0.35, y: 0.45, w: 0.3, h: 0.1 }),
+    f('g', 'said by the model', 'caption', { x: 0.05, y: 0.1, w: 0.3, h: 0.05 }),
+    f('h', 'moved by hand', 'caption', low(0.85), { group: 'motion' }),
+  ];
+  const g = groupFinds(finds);
+  assert.deepEqual(['a', 'b', 'c', 'd', 'e', 'g', 'h'].map((id) => g.get(id)), ['srt', 'srt', 'srt', 'motion', 'motion', 'srt', 'motion']);
+  // One centred low text on its own is a title, not subtitles.
+  assert.equal(groupFinds([finds[0], finds[3]]).get('a'), 'motion');
+});
+
+test('a find read mostly as a subtitle is a subtitle', () => {
+  const read = (t: number, kind: 'title' | 'caption'): ScreenSample => ({ t, items: [{ text: 'we sat down together', kind, box }] });
+  const [found] = gatherFinds([read(0, 'title'), read(1, 'caption'), read(2, 'caption')], 1, 600);
+  assert.equal(found.kind, 'caption');
 });

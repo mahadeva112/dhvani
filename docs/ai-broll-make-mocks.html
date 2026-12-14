@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI B-roll আর ছবি: মক</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", sans-serif; padding:28px 16px; }
+  main { max-width:1400px; margin:0 auto; display:grid; gap:26px; }
+  h1 { font-size:22px; font-weight:600; } h2 { font-size:16px; font-weight:600; }
+  .lead { font-size:13.5px; color:#94a3b8; line-height:1.7; max-width:72rem; }
+  .lead b, .note b { color:#e2e8f0; font-weight:600; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:16px; display:grid; gap:14px; }
+  .note { font-size:12.5px; color:#94a3b8; line-height:1.7; }
+  .note ul { margin:4px 0 0; padding-left:18px; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-right:6px; vertical-align:2px; }
+  .tag.rec { background:#13322a; color:#6ee7b7; } .tag.alt { background:#1e293b; color:#94a3b8; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .dim { color:#64748b; }
+  .btn { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border:1px solid #2c303a; border-radius:8px; font-size:11.5px; color:#e2e8f0; background:#181b22; white-space:nowrap; }
+  .btn.pri { background:#7c3aed; border-color:#7c3aed; color:#fff; font-weight:600; }
+  .btn.ghost { background:none; border-color:transparent; color:#94a3b8; }
+  .btn.sm { height:22px; padding:0 8px; font-size:11px; }
+
+  /* app frame */
+  .app { border:1px solid #23262d; border-radius:12px; overflow:hidden; background:#0d0e12; font-size:12px; }
+  .bar { height:34px; display:flex; align-items:center; gap:10px; padding:0 12px; border-bottom:1px solid #1d2026; color:#cbd5e1; }
+  .bar b { font-weight:600; }
+  .cols { display:grid; grid-template-columns: 300px minmax(0,1fr) 250px; min-height:330px; }
+  .cols > div { border-right:1px solid #1d2026; }
+  .cols > div:last-child { border-right:0; }
+  .lib { display:grid; grid-template-columns: 58px 1fr; }
+  .rail { border-right:1px solid #1d2026; padding:8px 0; display:grid; gap:2px; align-content:start; }
+  .rail span { display:grid; justify-items:center; gap:2px; font-size:9.5px; color:#64748b; padding:6px 0; }
+  .rail span i { width:18px; height:18px; border-radius:5px; background:#22252d; display:block; }
+  .rail span.on { color:#e2e8f0; background:#1a1c22; box-shadow: inset 2px 0 0 #8b5cf6; }
+  .rail span.on i { background:#8b5cf6; }
+  .pane { padding:10px; display:grid; gap:9px; align-content:start; }
+  .hd { font-size:12.5px; font-weight:600; display:flex; align-items:center; gap:6px; }
+  .seg { display:inline-flex; border:1px solid #2c303a; border-radius:8px; overflow:hidden; }
+  .seg span { padding:3px 9px; font-size:11px; color:#94a3b8; }
+  .seg span.on { background:#2a2540; color:#ede9fe; }
+  .ta { border:1px solid #2c303a; border-radius:9px; background:#0b0c10; padding:8px; min-height:58px; color:#e2e8f0; line-height:1.5; font-size:11.5px; }
+  .row { display:flex; align-items:center; gap:8px; font-size:11.5px; color:#94a3b8; }
+  .row .k { width:58px; flex:none; }
+  .chip { display:inline-flex; align-items:center; gap:4px; height:20px; padding:0 7px; border-radius:999px; background:#1c1f27; color:#cbd5e1; font-size:10.5px; }
+  .cost { font-size:10.5px; color:#64748b; }
+  .grid { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:7px; }
+  .thumb { aspect-ratio:16/9; border-radius:7px; position:relative; overflow:hidden; border:1px solid #23262d; }
+  .thumb .lbl { position:absolute; left:5px; bottom:4px; font-size:9.5px; color:#fff; text-shadow:0 1px 2px #000; }
+  .thumb .len { position:absolute; right:5px; top:4px; font-size:9px; background:rgba(0,0,0,.55); color:#fff; padding:0 4px; border-radius:3px; }
+  .thumb.busy { background: repeating-linear-gradient(45deg,#17181d 0 8px,#1b1c22 8px 16px); display:grid; place-items:center; color:#a78bfa; font-size:10px; }
+  .g1 { background: linear-gradient(160deg,#f59e0b 0%,#be123c 45%,#1e1b4b 100%); }
+  .g2 { background: linear-gradient(200deg,#0ea5e9 0%,#065f46 60%,#022c22 100%); }
+  .g3 { background: linear-gradient(170deg,#fde68a 0%,#a16207 50%,#292524 100%); }
+  .g4 { background: radial-gradient(circle at 30% 40%,#fef3c7,#7c2d12 60%,#1c1917); }
+
+  .stage { display:grid; place-items:center; padding:14px; background:#08090c; }
+  .pic { width:100%; max-width:430px; aspect-ratio:16/9; border-radius:4px; position:relative; overflow:hidden; background: linear-gradient(180deg,#3b2f2a,#1a1412); }
+  .pic .person { position:absolute; left:38%; bottom:0; width:24%; height:70%; border-radius:40% 40% 0 0; background:#5b4636; }
+  .pic .lt { position:absolute; left:6%; bottom:12%; padding:5px 10px; border-radius:4px; font-size:12px; color:#fff; font-weight:600; }
+  .insp { padding:10px; display:grid; gap:8px; align-content:start; }
+  .sec { border:1px solid #23262d; border-radius:9px; padding:8px; display:grid; gap:7px; }
+  .sec .t { font-size:11px; font-weight:600; color:#cbd5e1; display:flex; justify-content:space-between; }
+
+  .tl { border-top:1px solid #1d2026; padding:8px 0 10px; position:relative; }
+  .ruler { margin-left:74px; height:14px; font-size:9px; color:#475569; display:flex; justify-content:space-between; padding-right:10px; }
+  .lane { display:flex; align-items:center; height:26px; }
+  .lane .nm { width:74px; padding-left:10px; font-size:10.5px; color:#94a3b8; flex:none; }
+  .lane .trk { flex:1; position:relative; height:20px; margin-right:10px; }
+  .clip { position:absolute; top:0; height:20px; border-radius:4px; font-size:9.5px; color:#fff; padding:0 6px; display:flex; align-items:center; overflow:hidden; white-space:nowrap; }
+  .c-v1 { background:#2563eb; } .c-dub { background:#0f766e; } .c-txt { background:#7c3aed; }
+  .c-ai { background:#a855f7; } .c-make { background: repeating-linear-gradient(45deg,#3b2a5e 0 6px,#2e2147 6px 12px); border:1px dashed #a78bfa; color:#ddd6fe; }
+  .sel { position:absolute; top:-2px; bottom:-2px; border:1px solid #a78bfa; background:rgba(167,139,250,.12); border-radius:4px; }
+  .pop { position:absolute; width:300px; background:#16171c; border:1px solid #33313f; border-radius:11px; padding:10px; display:grid; gap:8px; box-shadow:0 12px 32px rgba(0,0,0,.6); z-index:2; font-size:11.5px; }
+  .ph { position:absolute; top:12px; bottom:4px; width:1px; background:#ef4444; }
+  .menu { position:absolute; width:190px; background:#16171c; border:1px solid #2c303a; border-radius:9px; padding:4px; z-index:3; box-shadow:0 10px 28px rgba(0,0,0,.6); }
+  .menu div { padding:5px 8px; border-radius:6px; font-size:11px; color:#cbd5e1; }
+  .menu div.on { background:#2a2540; color:#ede9fe; }
+  .menu hr { border:0; border-top:1px solid #23262d; margin:3px 0; }
+
+  .settings { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:14px; }
+  @media (max-width:1000px) { .cols, .settings { grid-template-columns:1fr; } }
+  .field { border:1px solid #2c303a; border-radius:9px; background:#0b0c10; height:32px; display:flex; align-items:center; padding:0 9px; color:#64748b; font-size:11.5px; }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid;gap:8px">
+    <h1>AI দিয়ে ভিডিও আর ছবি বানানো (Vertex AI: Veo + Imagen)</h1>
+    <p class="lead">লিখে দিলে <b>Veo</b> একটা ছোট ভিডিও আর <b>Imagen</b> একটা ছবি বানাবে। এর জন্য আপনার <b>আলাদা Vertex key</b> লাগবে, অনুবাদের key থেকে আলাদা। বানানো সবকিছু <b>Media</b>-তে জমা থাকবে। সেখান থেকে <b>V2-তে B-roll</b> হিসেবে বা <b>লেখার পেছনের ছবি</b> হিসেবে বসানো যাবে। ভিডিওর আকার (16:9 বা 9:16) আপনার ভিডিও থেকে নিজে নেবে। আপনি "Make" না চাপলে কিছুই বানাবে না, তাই খরচও হবে না।</p>
+  </header>
+
+  <!-- MOCK A -->
+  <section class="card">
+    <h2><span class="tag rec">Mock A</span>Library-তে "Make" পেজ: সব এক জায়গায়</h2>
+    <div class="app">
+      <div class="bar"><b>Video edit</b><span class="dim">Inner Engineering · Hindi dub</span></div>
+      <div class="cols">
+        <div class="lib">
+          <div class="rail">
+            <span><i></i>Media</span><span><i></i>Titles</span><span><i></i>Texts</span><span><i></i>Screen</span><span class="on"><i></i>Make</span><span><i></i>Looks</span>
+          </div>
+          <div class="pane">
+            <div class="hd">Make with Vertex AI</div>
+            <div class="seg"><span class="on">Video · Veo</span><span>Picture · Imagen</span></div>
+            <div class="ta">Sunrise over Himalayan peaks, slow drone push-in, warm light, calm</div>
+            <div class="row"><span class="btn sm">⟲ From the line said here</span><span class="dim">ইংরেজি থেকে লেখে, আপনি বদলাতে পারবেন</span></div>
+            <div class="row"><span class="k">Shape</span><span class="chip">16:9 · as the video</span></div>
+            <div class="row"><span class="k">Length</span><div class="seg"><span>4 s</span><span class="on">6 s</span><span>8 s</span></div></div>
+            <div class="row"><span class="k">Versions</span><div class="seg"><span class="on">1</span><span>2</span><span>4</span></div></div>
+            <div class="row" style="justify-content:space-between"><span class="cost">একটা ভিডিও প্রায় 1–2 মিনিট লাগে · প্রতি সেকেন্ডে Google-এর দাম লাগে</span><span class="btn pri">Make</span></div>
+            <div class="hd" style="margin-top:4px">Made <span class="dim" style="font-weight:400">· Media-তেও আছে</span></div>
+            <div class="grid">
+              <div class="thumb busy">Making… 40 s</div>
+              <div class="thumb g1"><span class="len">6 s</span><span class="lbl">Sunrise peaks</span></div>
+              <div class="thumb g2"><span class="len">8 s</span><span class="lbl">River in forest</span></div>
+              <div class="thumb g3"><span class="len">ছবি</span><span class="lbl">Temple lamps</span></div>
+            </div>
+            <div class="row"><span class="dim">টেনে টাইমলাইনে ছাড়ুন, বা:</span></div>
+            <div class="row" style="flex-wrap:wrap"><span class="btn sm">Put on V2 at playhead</span><span class="btn sm">Behind picked text</span></div>
+          </div>
+        </div>
+        <div class="stage"><div class="pic g1" style="background:linear-gradient(160deg,#f59e0b 0%,#be123c 45%,#1e1b4b 100%)"></div></div>
+        <div class="insp">
+          <div class="hd">Clip <span class="dim" style="font-weight:400">· made with Veo</span></div>
+          <div class="sec"><div class="t">What was asked</div><div class="dim" style="font-size:11px;line-height:1.5">Sunrise over Himalayan peaks, slow drone push-in…</div><div class="row"><span class="btn sm">Make again</span><span class="btn sm">Change words</span></div></div>
+          <div class="sec"><div class="t">Opacity <span class="mono">100%</span></div><div class="t">Speed <span class="mono">1×</span></div></div>
+        </div>
+      </div>
+      <div class="tl">
+        <div class="ruler mono"><span>0:00</span><span>0:10</span><span>0:20</span><span>0:30</span></div>
+        <div class="lane"><span class="nm">V2</span><div class="trk"><div class="clip c-ai" style="left:28%;width:20%">Sunrise peaks</div></div></div>
+        <div class="lane"><span class="nm">T1</span><div class="trk"><div class="clip c-txt" style="left:8%;width:16%">Sadhguru</div></div></div>
+        <div class="lane"><span class="nm">V1</span><div class="trk"><div class="clip c-v1" style="left:0;width:100%">talk.mp4</div></div></div>
+        <div class="lane"><span class="nm">Dub</span><div class="trk"><div class="clip c-dub" style="left:3%;width:30%">नमस्ते…</div><div class="clip c-dub" style="left:35%;width:40%">आज हम…</div></div></div>
+      </div>
+    </div>
+    <div class="note"><b>যেভাবে চলে:</b> Library-তে নতুন পেজ <b>Make</b>। লিখুন, Video বা Picture বাছুন, Make চাপুন। বানানো জিনিস নিচে আর <b>Media</b>-তে জমা হয়। তারপর টেনে টাইমলাইনে ছাড়ুন, বা "Put on V2" বা "Behind picked text" চাপুন।
+      <ul><li>সুবিধা: সব এক জায়গায়, আগে কী বানিয়েছেন সেটা দেখা যায়, একসাথে কয়েকটা version বানানো যায়।</li><li>অসুবিধা: টাইমলাইনের কোন জায়গায় বসবে সেটা আলাদা করে ঠিক করতে হয়।</li></ul></div>
+  </section>
+
+  <!-- MOCK B -->
+  <section class="card">
+    <h2><span class="tag alt">Mock B</span>যেখানে দরকার, সেখানেই: টাইমলাইন আর লেখার Inspector থেকে</h2>
+    <div class="app">
+      <div class="bar"><b>Video edit</b><span class="dim">Inner Engineering · Hindi dub</span></div>
+      <div class="cols" style="grid-template-columns:minmax(0,1fr) 270px">
+        <div class="stage">
+          <div class="pic"><div class="person"></div><div class="lt g3" style="background:linear-gradient(90deg,#a16207,#292524)">सद्गुरु</div></div>
+        </div>
+        <div class="insp">
+          <div class="hd">Text <span class="dim" style="font-weight:400">· lower third</span></div>
+          <div class="sec"><div class="t">Look <span class="dim">Gold</span></div></div>
+          <div class="sec">
+            <div class="t">Background <span class="dim">On</span></div>
+            <div class="seg"><span>None</span><span>Colour</span><span class="on">Made picture</span></div>
+            <div class="ta" style="min-height:40px">Soft golden temple lamps, blurred bokeh</div>
+            <div class="row"><span class="btn sm pri" style="background:#7c3aed;border-color:#7c3aed;color:#fff">Make picture</span><span class="cost">Imagen · ~10 s</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="tl" style="padding-bottom:120px">
+        <div class="ruler mono"><span>0:00</span><span>0:10</span><span>0:20</span><span>0:30</span></div>
+        <div class="lane"><span class="nm">V2</span><div class="trk"><div class="sel" style="left:30%;width:18%"></div><div class="clip c-make" style="left:30%;width:18%">Making… 1:10 left</div><div class="clip c-ai" style="left:62%;width:14%">River</div></div></div>
+        <div class="lane"><span class="nm">T1</span><div class="trk"><div class="clip c-txt" style="left:8%;width:16%">सद्गुरु</div></div></div>
+        <div class="lane"><span class="nm">V1</span><div class="trk"><div class="clip c-v1" style="left:0;width:100%">talk.mp4</div></div></div>
+        <div class="lane"><span class="nm">Dub</span><div class="trk"><div class="clip c-dub" style="left:3%;width:26%">नमस्ते…</div><div class="clip c-dub" style="left:31%;width:40%">आज हम पहाड़ों की बात…</div></div></div>
+        <div class="pop" style="left:calc(74px + 30% - 40px);top:92px">
+          <div class="hd">Make B-roll here · <span class="mono">0:09–0:15 (6 s)</span></div>
+          <div class="ta" style="min-height:40px">Snow mountains at sunrise, slow aerial</div>
+          <div class="row"><span class="dim">"आज हम पहाड़ों की बात…" লাইন থেকে লেখা</span></div>
+          <div class="row" style="justify-content:space-between"><span class="cost">Veo · 16:9 · 6 s</span><span class="btn pri">Make</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="note"><b>যেভাবে চলে:</b> V2-তে টেনে একটা জায়গা বাছুন (বা ডান-ক্লিক করে <b>Make B-roll here</b>)। ওই সময়ে যে লাইন বলা হচ্ছে, সেখান থেকে লেখা আগে থেকে বসে থাকে। Make চাপলে ক্লিপটা ঠিক ওই জায়গায় দাগকাটা হয়ে দেখায়, তৈরি হলে ভরে যায়। লেখার পেছনের ছবি বানানো যায় Text Inspector-এর <b>Background → Made picture</b> থেকে। সব জিনিস Media-তেও জমা থাকে।
+      <ul><li>সুবিধা: সময় আর দৈর্ঘ্য নিজে থেকে মেলে, ক্লিপ সোজা নিজের জায়গায় বসে।</li><li>অসুবিধা: আগে বানানো জিনিস দেখতে Media খুলতে হয়, একসাথে কয়েকটা version তুলনা করা কঠিন।</li></ul></div>
+  </section>
+
+  <!-- MOCK C -->
+  <section class="card">
+    <h2><span class="tag rec">Mock C</span>A + B একসাথে: Make পেজ, আর টাইমলাইনে শর্টকাট</h2>
+    <div class="app">
+      <div class="bar"><b>Video edit</b><span class="dim">· টাইমলাইনে ডান-ক্লিক</span></div>
+      <div class="tl" style="padding-bottom:110px">
+        <div class="ruler mono"><span>0:00</span><span>0:10</span><span>0:20</span><span>0:30</span></div>
+        <div class="lane"><span class="nm">V2</span><div class="trk"><div class="sel" style="left:30%;width:18%"></div></div></div>
+        <div class="lane"><span class="nm">T1</span><div class="trk"><div class="clip c-txt" style="left:8%;width:16%">सद्गुरु</div></div></div>
+        <div class="lane"><span class="nm">V1</span><div class="trk"><div class="clip c-v1" style="left:0;width:100%">talk.mp4</div></div></div>
+        <div class="menu" style="left:calc(74px + 40%);top:30px">
+          <div>Paste</div><div>Add text here</div><hr><div class="on">Make B-roll here (6 s)…</div><div>Make a picture here…</div>
+        </div>
+      </div>
+    </div>
+    <div class="note">Mock A-র <b>Make</b> পেজ থাকবে। আর টাইমলাইনে ডান-ক্লিক করলে <b>Make B-roll here</b> আসবে, যেটা Make পেজটাই খুলবে: সময়, দৈর্ঘ্য আর ওই লাইনের লেখা আগে থেকে ভরা থাকবে। তৈরি হলে ক্লিপ ওই জায়গাতেই বসবে। লেখার পেছনের ছবির জন্য Text Inspector-এ <b>Make picture</b> বাটন থাকবে, সেটাও একই Make পেজ ব্যবহার করবে।
+      <ul><li>বানানো জিনিস একটাই তালিকায় থাকবে (Make পেজ আর Media দুই জায়গাতেই দেখা যাবে)।</li><li>সবচেয়ে বেশি কাজ লাগবে, তবে A আর B দুটোর সুবিধাই পাবেন।</li></ul></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="card">
+    <h2>সব মকের জন্য: API settings-এ আলাদা key</h2>
+    <div class="settings">
+      <div class="app" style="padding:12px;display:grid;gap:9px">
+        <div class="hd">API settings</div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <span class="chip">1 Transcribe · ElevenLabs</span><span class="chip">2 Translate · Vertex (লেখা)</span><span class="chip">3 Voice · ElevenLabs</span><span class="chip" style="background:#2a2540;color:#ede9fe;box-shadow:inset 0 0 0 1px #8b5cf6">4 Video &amp; pictures · নতুন</span>
+        </div>
+        <div class="hd">Video &amp; pictures <span class="chip">optional</span></div>
+        <div class="dim" style="font-size:11.5px">Veo আর Imagen-এর জন্য Vertex AI। অনুবাদের key থেকে আলাদা।</div>
+        <div class="field">Paste a Vertex API key, or the whole service-account JSON</div>
+        <div class="row"><span class="k">Project</span><div class="field" style="flex:1">read from the JSON</div></div>
+        <div class="row"><span class="k">Location</span><div class="field" style="flex:1">us-central1</div></div>
+        <div class="row"><span class="k">Video</span><div class="field" style="flex:1">veo model (checked on Save)</div></div>
+        <div class="row"><span class="k">Picture</span><div class="field" style="flex:1">imagen model (checked on Save)</div></div>
+        <div class="row" style="justify-content:flex-end"><span class="btn pri">Save</span></div>
+      </div>
+      <div class="note">
+        <b>যা জানা দরকার:</b>
+        <ul>
+          <li>Save করার সময় অ্যাপ দেখে নেবে key দিয়ে Veo আর Imagen চলছে কিনা, তারপর সেভ করবে। শুধু express key দিয়ে Veo না-ও চলতে পারে, তখন service-account JSON লাগবে।</li>
+          <li>Model-এর নাম বদলানো যাবে। Google নতুন Veo বা Imagen আনলে নামটা বদলে দিলেই হবে।</li>
+          <li>বানানো ফাইল থাকবে <span class="mono">Documents\DHVANI\Made</span>-এ, আর প্রজেক্টের সাথে সেভ হবে। কোনো ফাইল কখনো মুছে বা বদলে যাবে না।</li>
+          <li>MP4 আর DaVinci export-এ V2-তে বসানো ক্লিপ বাকি ক্লিপের মতোই যাবে।</li>
+          <li>বানানো ভিডিওর পেছনটা স্বচ্ছ হয় না, পুরো ছবিটাই তৈরি হয়। স্বচ্ছ লেখার ক্লিপ আগের মতোই থাকবে।</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

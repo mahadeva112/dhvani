@@ -6,11 +6,13 @@
  * "Name (2)", unless it is the very same preset, which is skipped.
  */
 
+import type { SrtOptions } from './srtService';
+
 export const PRESET_FILE_FORMAT = 'dhvani-presets';
 export const PRESET_FILE_EXTENSION = '.dhvanipreset';
 export const PRESETS_IMPORTED_EVENT = 'dhvani:presets-imported';
 
-export type PresetKind = 'captionLooks' | 'textLooks' | 'syncPresets' | 'translationPrompts' | 'glossary';
+export type PresetKind = 'captionLooks' | 'textLooks' | 'srtPresets' | 'syncPresets' | 'translationPrompts' | 'glossary';
 
 type Item = Record<string, unknown>;
 
@@ -34,6 +36,25 @@ const isObj = (v: unknown): v is Item => !!v && typeof v === 'object' && !Array.
 const str = (v: unknown) => typeof v === 'string' && v.trim() !== '';
 const stamp = () => Date.now().toString(36);
 
+export type SavedSrtPreset = { name: string; options: SrtOptions; maxCps?: number };
+
+const inRange = (value: unknown, min: number, max: number): value is number =>
+  typeof value === 'number' && value >= min && value <= max;
+
+const isSrtPreset = (preset: Item): preset is SavedSrtPreset => {
+  const opts = preset.options;
+  return typeof preset.name === 'string' && str(preset.name) && preset.name.trim().length <= 60 && isObj(opts) &&
+    inRange(opts.maxWordsPerLine, 1, 15) && Number.isInteger(opts.maxWordsPerLine) &&
+    inRange(opts.maxLinesPerCue, 1, 3) && Number.isInteger(opts.maxLinesPerCue) &&
+    inRange(opts.maxCharsPerLine, 15, 50) && Number.isInteger(opts.maxCharsPerLine) &&
+    inRange(opts.maxDurationSeconds, 1, 10) && typeof opts.includePunctuation === 'boolean' &&
+    (opts.fillLines === undefined || typeof opts.fillLines === 'boolean') &&
+    (opts.removeSpeakerLabel === undefined || typeof opts.removeSpeakerLabel === 'boolean') &&
+    (opts.frameRate === undefined || opts.frameRate === 0 || inRange(opts.frameRate, 1, 120)) &&
+    (opts.minGapFrames === undefined || (inRange(opts.minGapFrames, 0, 2) && Number.isInteger(opts.minGapFrames))) &&
+    (preset.maxCps === undefined || inRange(preset.maxCps, 5, 40));
+};
+
 export const PRESET_KINDS: KindSpec[] = [
   {
     kind: 'captionLooks',
@@ -53,6 +74,14 @@ export const PRESET_KINDS: KindSpec[] = [
     nameField: 'label',
     valid: (p) => str(p.id) && str(p.label) && isObj(p.look),
     newId: (n) => `tl${stamp()}${n}`,
+  },
+  {
+    kind: 'srtPresets',
+    label: 'SRT presets',
+    hint: 'Subtitle cutting and timing settings',
+    storageKey: 'dhvani.srtPresets.v1',
+    nameField: 'name',
+    valid: isSrtPreset,
   },
   {
     kind: 'syncPresets',
@@ -204,8 +233,12 @@ export const mergePresets = (kind: PresetKind, here: Item[], incoming: Item[], n
     }
     if (same) {
       let i = 2;
-      while (list.some((p) => sameName(String(p[spec.nameField]), `${name} (${i})`))) i += 1;
-      item[spec.nameField] = `${name} (${i})`.slice(0, 60);
+      const withSuffix = (index: number) => {
+        const suffix = ` (${index})`;
+        return `${name.slice(0, 60 - suffix.length).trimEnd()}${suffix}`;
+      };
+      while (list.some((p) => sameName(String(p[spec.nameField]), withSuffix(i)))) i += 1;
+      item[spec.nameField] = withSuffix(i);
       renamed += 1;
     }
     if (spec.newId) item.id = spec.newId(n);
@@ -233,6 +266,8 @@ export const loadPresetLists = (): Record<PresetKind, Item[]> => {
 };
 
 export type ImportSummary = Partial<Record<PresetKind, MergeResult>>;
+
+export const loadSrtPresets = (): SavedSrtPreset[] => loadPresetLists().srtPresets.filter(isSrtPreset);
 
 /** Writes the picked imported presets into this computer's lists, and tells open panels. */
 export const importPresets = (picked: PresetLists): ImportSummary => {

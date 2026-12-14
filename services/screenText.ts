@@ -196,7 +196,45 @@ export interface ScreenFind {
   drawn?: boolean;
   /** Its box set by hand on the picture: kept as it is. */
   placed?: boolean;
+  /** Put in a group by hand: 'srt' (burned-in subtitles) or 'motion' (a text animation). Else the app decides ({@link groupFinds}). */
+  group?: FindGroup;
 }
+
+/** The Screen page's two groups: burned-in subtitles (SRT) and real text animations (titles, lower thirds, call-outs). */
+export type FindGroup = 'srt' | 'motion';
+
+const middleOf = (box: ShareBox) => ({ cx: box.x + box.w / 2, cy: box.y + box.h / 2 });
+/** Centred across the picture, in its lower part: where subtitles sit. */
+const subtitlePlace = (box: ShareBox) => {
+  const { cx, cy } = middleOf(box);
+  return Math.abs(cx - 0.5) < 0.1 && cy > 0.58;
+};
+
+/**
+ * Which group each find is in, by id. Put by hand wins. Else a find is SRT
+ * when the model read it as a subtitle, or when it sits where subtitles sit
+ * (centred, low down) as one of a run of at least three such texts at about
+ * the same height — subtitles follow one another in one place, a title does
+ * not. Everything else is a text animation.
+ */
+export const groupFinds = (finds: ScreenFind[]): Map<string, FindGroup> => {
+  const out = new Map<string, FindGroup>();
+  const low = finds.filter((f) => !f.group && subtitlePlace(boxOf(f)) && words(f.text).length >= 2);
+  for (const f of finds) {
+    if (f.group) {
+      out.set(f.id, f.group);
+      continue;
+    }
+    if (f.kind === 'caption') {
+      out.set(f.id, 'srt');
+      continue;
+    }
+    const cy = middleOf(boxOf(f)).cy;
+    const run = low.includes(f) ? low.filter((o) => o.id !== f.id && Math.abs(middleOf(boxOf(o)).cy - cy) < 0.07 && textKey(o.text) !== textKey(f.text)).length : 0;
+    out.set(f.id, run >= 2 ? 'srt' : 'motion');
+  }
+  return out;
+};
 
 /** Where a find sits on the picture, in words: "Top left", "Bottom", "Centre". */
 export const placeOf = (box: ShareBox): string => {
@@ -250,7 +288,10 @@ export const normalizeScreenText = (raw: unknown): ScreenTextState | null => {
     step: r.step === 0.5 ? 0.5 : 1,
     scannedTo: Number.isFinite(r.scannedTo) ? Math.max(0, r.scannedTo as number) : 0,
     done: r.done === true,
-    finds: finds.map((f) => ({ ...f, replace: typeof f.replace === 'string' ? f.replace : '' })),
+    finds: finds.map((f) => {
+      const { group, ...rest } = f;
+      return { ...rest, replace: typeof f.replace === 'string' ? f.replace : '', ...(group === 'srt' || group === 'motion' ? { group } : {}) };
+    }),
     cover: r.cover === 'plate' || r.cover === 'band' ? r.cover : 'auto',
   };
 };
@@ -400,7 +441,8 @@ export const gatherFinds = (samples: ScreenSample[], step: number, duration: num
       return {
         id: makeId(n),
         text,
-        kind: o.item.kind,
+        // As read most often: one frame read as a title among subtitle readings is still a subtitle.
+        kind: o.reads.filter((r) => r.kind === 'caption').length * 2 >= o.reads.length ? 'caption' : o.item.kind === 'caption' ? 'title' : o.item.kind,
         start: Math.max(0, o.first - half),
         end: Math.min(duration, o.last + half),
         box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },

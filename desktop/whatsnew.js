@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.154',
+    changes: [
+      'Screen text sorts what it finds into Text animation and SRT. B-roll turns your replaced text into see-through clips that DaVinci gets as animated clips.',
+      'Export subtitles can save its settings as SRT presets and share them from Tools → Presets.',
+    ],
+  },
+  {
     version: '1.5.153',
     changes: [
       'API settings → Translate has a new engine, Google Vertex AI. Paste a Vertex API key or a whole service-account JSON, and DHVANI checks it before saving.',

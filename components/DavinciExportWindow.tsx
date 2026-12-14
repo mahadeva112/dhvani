@@ -222,7 +222,7 @@ export const DavinciExportWindow: React.FC<{
   const files = [
     ...(videoFileName ? [videoFileName] : []),
     ...(guideFileName ? [guideFileName] : []),
-    ...(prefs.timeline ? [timelineName, ...tracks.map((t) => t.fileName), ...(picked?.files.map((f) => f.fileName) ?? []), ...stills.map((st) => st.fileName)] : []),
+    ...(prefs.timeline ? [timelineName, ...tracks.map((t) => t.fileName), ...(picked?.files.map((f) => f.fileName) ?? []), ...stills.map((st) => (prefs.screenTextAs === 'clip' ? st.fileName.replace(/\.png$/i, '.mov') : st.fileName))] : []),
     ...(fullDub ? [dubFileName] : []),
     ...(subtitlesOn ? [srtFileName] : []),
   ].filter((f, i, all) => f && all.indexOf(f) === i);
@@ -266,6 +266,7 @@ export const DavinciExportWindow: React.FC<{
         guide: guideOn && source && guideFileName ? { fileName: guideFileName, blob: source } : null,
         inserts: picked,
         stills,
+        stillsAs: prefs.screenTextAs,
         leadIn,
         cut,
         timecode: prefs.timecode.trim(),
@@ -556,9 +557,27 @@ export const DavinciExportWindow: React.FC<{
                 stillsOn,
                 prefs.timeline ? () => set({ screenText: !prefs.screenText }) : null,
                 `Screen text on V${stillTrack}`,
-                `${stillsGiven.length} replacement${stillsGiven.length === 1 ? '' : 's'} from the Screen page, each a still picture (what hides the old words, and your words) that fades in and out`
+                prefs.screenTextAs === 'clip'
+                  ? `${stillsGiven.length} replacement${stillsGiven.length === 1 ? '' : 's'} from the Screen page, each a clip with a clear background and its own animation (B-roll, ProRes 4444 .mov)`
+                  : `${stillsGiven.length} replacement${stillsGiven.length === 1 ? '' : 's'} from the Screen page, each a still picture (what hides the old words, and your words) that fades in and out`
               )
             : null}
+          {stillsOn ? (
+            <div className="flex items-center gap-2 pl-1">
+              <span className={sectionLabel}>Screen text as</span>
+              <Select
+                value={prefs.screenTextAs}
+                onChange={(v) => set({ screenTextAs: v === 'still' ? 'still' : 'clip' })}
+                segmented
+                size="sm"
+                ariaLabel="How screen text goes to Resolve"
+                options={[
+                  { value: 'clip', label: 'Animated clips', description: 'The same motion as in DHVANI, each a .mov with a clear background' },
+                  { value: 'still', label: 'Stills', description: 'One picture each that fades in and out: quicker to export' },
+                ]}
+              />
+            </div>
+          ) : null}
           <div className="grid grid-cols-2 gap-2 pt-1">
             <label className="flex flex-col gap-1">
               <span className={sectionLabel}>Start</span>

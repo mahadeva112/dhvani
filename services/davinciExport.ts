@@ -4,6 +4,7 @@ import { AUDIO_CLIP_PREFIX, ORIGINAL_SPEAKER, isOriginalClip, type AudioFileReco
 import { clipBefore, clipCrop, cleanKeys, hasKeys, keyBase, shiftKeys, transitionKind, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, videoInsertEnd, type ClipCrop, type ClipKeys, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
 import { videoInsertClipKey } from './videoInsertAudio.ts';
 import { renderScreenStill, type ScreenStill } from './screenTextStills.ts';
+import { makeScreenClip } from './screenTextClips.ts';
 
 /**
  * Export for DaVinci Resolve: the dub as files Resolve's free version
@@ -141,6 +142,8 @@ export interface DavinciPrefs {
   inserts: boolean;
   /** The Screen page's replacements, as stills on a track over the clips. */
   screenText: boolean;
+  /** How the replacements go: 'clip' = animated B-roll with a clear background (.mov); 'still' = a PNG that fades. */
+  screenTextAs: 'clip' | 'still';
   /** The audio tracks added in Edit timing (music, room tone…), every clip where it plays. */
   addedTracks: boolean;
   /** Start Resolve when the export is done. */
@@ -168,7 +171,7 @@ export const resolveFolderParts = (text: string) =>
 export const resolveFolders = () => apiGet<{ found: boolean; folders: string[] }>('/davinci/resolve-folders');
 
 const PREFS_KEY = 'dhvani_davinci_export';
-export const DEFAULT_DAVINCI_PREFS: DavinciPrefs = { fps: '25', timecode: '01:00:00:00', perSpeaker: true, timeline: true, fullDub: true, subtitles: true, markers: true, video: true, fpsAuto: true, guide: true, inserts: true, screenText: true, addedTracks: true, openResolve: true, oneClick: true, copyPath: true, sameFiles: true, resolveFolder: '' };
+export const DEFAULT_DAVINCI_PREFS: DavinciPrefs = { fps: '25', timecode: '01:00:00:00', perSpeaker: true, timeline: true, fullDub: true, subtitles: true, markers: true, video: true, fpsAuto: true, guide: true, inserts: true, screenText: true, screenTextAs: 'clip', addedTracks: true, openResolve: true, oneClick: true, copyPath: true, sameFiles: true, resolveFolder: '' };
 
 export const loadDavinciPrefs = (): DavinciPrefs => {
   try {
@@ -176,6 +179,7 @@ export const loadDavinciPrefs = (): DavinciPrefs => {
     if (!saved || typeof saved !== 'object') return DEFAULT_DAVINCI_PREFS;
     const prefs = { ...DEFAULT_DAVINCI_PREFS, ...saved };
     if (!DAVINCI_FPS.includes(prefs.fps)) prefs.fps = DEFAULT_DAVINCI_PREFS.fps;
+    if (prefs.screenTextAs !== 'still') prefs.screenTextAs = 'clip';
     prefs.resolveFolder = typeof prefs.resolveFolder === 'string' ? resolveFolderParts(prefs.resolveFolder).join('/') : '';
     return prefs;
   } catch {
@@ -474,6 +478,7 @@ export const exportForDavinci = async ({
   guide = null,
   inserts = null,
   stills = [],
+  stillsAs = 'still',
   leadIn = 0,
   cut = null,
   onStep = () => {},
@@ -500,6 +505,8 @@ export const exportForDavinci = async ({
   inserts?: DavinciInserts | null;
   /** The Screen page's replacements: drawn at the video's size, each a PNG on a track over the clips. */
   stills?: ScreenStill[];
+  /** 'clip': each replacement a clip with a clear background and its own animation (B-roll, ProRes 4444 .mov); 'still': a PNG that fades. */
+  stillsAs?: 'still' | 'clip';
   /** Seconds of nothing before the video on the timeline (the project's lead-in). */
   leadIn?: number;
   /** Video edit's cut of the original, in its seconds: only that stretch, from its own start. */
@@ -541,7 +548,29 @@ export const exportForDavinci = async ({
   if (timeline && inserts) for (const file of inserts.files) await copyOriginal(file.fileName, file.blob, rate);
   // The Screen page's replacements, drawn at the video's own size (the words sit where they did on it).
   const stillSize = videoInfo?.width && videoInfo?.height ? { width: videoInfo.width, height: videoInfo.height } : { width: 1920, height: 1080 };
-  if (timeline)
+  // As animated clips: each made into the folder and laid on a track over Video edit's clips.
+  const screenClips: DavinciInserts['clips'] = [];
+  if (timeline && stillsAs === 'clip') {
+    const top = Math.max(1, ...(inserts?.clips.map((c) => c.track) ?? [1])) + 1;
+    for (const [i, still] of stills.entries()) {
+      const made = await makeScreenClip({
+        item: still.item,
+        name: still.fileName.replace(/\.png$/i, ''),
+        fps: Number(rate),
+        width: stillSize.width - (stillSize.width % 2),
+        height: stillSize.height - (stillSize.height % 2),
+        cover: true,
+        folder,
+        replace: true,
+        signal,
+        onProgress: (share) => onStep(`Making screen text clip ${i + 1} of ${stills.length}… ${Math.round(share * 100)}%`),
+      });
+      written.push(made.path);
+      const file = made.path.split(/[\\/]/).pop() || made.path;
+      screenClips.push({ file, track: top, start: still.start, from: 0, length: still.length, enabled: true, speed: 1, freeze: false, opacity: 1, transform: { zoom: 1, x: 0, y: 0, rotation: 0 }, crop: { left: 0, right: 0, top: 0, bottom: 0 }, fadeIn: 0, fadeOut: 0, dissolve: 0 });
+    }
+  }
+  if (timeline && stillsAs !== 'clip')
     for (const [i, still] of stills.entries()) {
       onStep(`Drawing screen text ${i + 1} of ${stills.length}…`);
       const res = await put(still.fileName, await renderScreenStill(still, stillSize.width, stillSize.height), rate);
@@ -575,9 +604,9 @@ export const exportForDavinci = async ({
         : [],
       video: timeline && video ? { file: video.fileName } : undefined,
       guide: timeline && guide ? { file: guide.fileName } : undefined,
-      inserts: timeline && inserts ? inserts.clips : undefined,
+      inserts: timeline && (inserts || screenClips.length) ? [...(inserts?.clips ?? []), ...screenClips] : undefined,
       insertSounds: timeline && inserts ? inserts.sounds : undefined,
-      stills: timeline && stills.length ? stills.map((st) => ({ file: st.fileName, name: st.name, start: st.start, length: st.length, fadeIn: st.fadeIn, fadeOut: st.fadeOut })) : undefined,
+      stills: timeline && stills.length && stillsAs !== 'clip' ? stills.map((st) => ({ file: st.fileName, name: st.name, start: st.start, length: st.length, fadeIn: st.fadeIn, fadeOut: st.fadeOut })) : undefined,
       srt: srt && { name: srt.fileName, text: srt.text },
       leadIn: timeline && leadIn > 0 ? leadIn : undefined,
       cut: timeline && cut ? { start: cut.start, end: cut.end } : undefined,

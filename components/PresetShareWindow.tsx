@@ -25,7 +25,12 @@ import {
  */
 
 const OPEN_PRESETS_EVENT = 'dhvani:open-presets';
-export const openPresetShare = () => window.dispatchEvent(new CustomEvent(OPEN_PRESETS_EVENT));
+type ShareTab = 'export' | 'import';
+type ShareScope = { kind: PresetKind; tab: ShareTab };
+export const openPresetShare = (scope?: ShareScope) => window.dispatchEvent(new CustomEvent(OPEN_PRESETS_EVENT, { detail: scope }));
+
+const withinScope = (lists: PresetLists, scope: ShareScope | null): PresetLists =>
+  scope ? { [scope.kind]: lists[scope.kind] } : lists;
 
 export const presetShareSummary = () => {
   const lists = loadPresetLists();
@@ -126,7 +131,7 @@ const summaryText = (summary: ImportSummary) => {
   }
   return [
     `Added ${plural(added, 'preset')}`,
-    renamed ? `${renamed} renamed with (2) as the name was taken` : '',
+    renamed ? `${renamed} renamed to avoid name conflicts` : '',
     skipped ? `${skipped} already here, skipped` : '',
     full ? `${full} left out: Sync presets keep 30` : '',
   ]
@@ -136,22 +141,27 @@ const summaryText = (summary: ImportSummary) => {
 
 export const PresetShareWindow: React.FC = () => {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<'export' | 'import'>('export');
+  const [tab, setTab] = useState<ShareTab>('export');
+  const [scope, setScope] = useState<ShareScope | null>(null);
   const [mine, setMine] = useState<PresetLists>({});
   const [exportPicks, setExportPicks] = useState<Picks>({});
   const [incoming, setIncoming] = useState<{ name: string; lists: PresetLists } | null>(null);
   const [importPicks, setImportPicks] = useState<Picks>({});
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const fileRead = useRef(0);
 
   useEffect(() => {
-    const onOpen = () => {
-      const lists = loadPresetLists();
+    const onOpen = (event: Event) => {
+      fileRead.current += 1;
+      const nextScope = (event as CustomEvent<ShareScope | null>).detail;
+      const lists = withinScope(loadPresetLists(), nextScope);
+      setScope(nextScope);
       setMine(lists);
       setExportPicks(allPicked(lists));
       setIncoming(null);
       setMessage(null);
-      setTab(count(lists) ? 'export' : 'import');
+      setTab(nextScope?.tab ?? (count(lists) ? 'export' : 'import'));
       setOpen(true);
     };
     window.addEventListener(OPEN_PRESETS_EVENT, onOpen);
@@ -172,7 +182,11 @@ export const PresetShareWindow: React.FC = () => {
   }, [incoming, mine]);
 
   if (!open) return null;
-  const close = () => setOpen(false);
+  const scopedLabel = PRESET_KINDS.find((spec) => spec.kind === scope?.kind)?.label;
+  const close = () => {
+    fileRead.current += 1;
+    setOpen(false);
+  };
   const toExport = pickedLists(mine, exportPicks);
   const toImport = incoming ? pickedLists(incoming.lists, importPicks) : {};
 
@@ -182,18 +196,22 @@ export const PresetShareWindow: React.FC = () => {
     const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
     try {
       const out = await saveFileAs(blob, presetFileName(toExport), { description: 'DHVANI presets', mime: 'application/json', extension: PRESET_FILE_EXTENSION });
-      if (out.status === 'saved') setMessage({ tone: 'ok', text: `Saved ${plural(count(toExport), 'preset')} to ${out.name}. Send this file; they open Tools → Presets → Import.` });
+      if (out.status === 'saved') setMessage({ tone: 'ok', text: `Saved ${plural(count(toExport), 'preset')} to ${out.name}.` });
     } catch (e) {
       setMessage({ tone: 'error', text: e instanceof Error ? e.message : 'The file could not be saved.' });
     }
   };
 
   const readFile = async (file: File) => {
+    const request = ++fileRead.current;
     setMessage(null);
     try {
-      const lists = parsePresetFile(await file.text());
+      const text = await file.text();
+      if (request !== fileRead.current) return;
+      const lists = withinScope(parsePresetFile(text), scope);
+      if (!count(lists)) throw new Error(`This file has no ${scopedLabel} to import.`);
       const here = loadPresetLists();
-      setMine(here);
+      setMine(withinScope(here, scope));
       setIncoming({ name: file.name, lists });
       // Presets already here start unticked: importing them would do nothing.
       const picks = allPicked(lists);
@@ -204,6 +222,7 @@ export const PresetShareWindow: React.FC = () => {
       setImportPicks(picks);
       setTab('import');
     } catch (e) {
+      if (request !== fileRead.current) return;
       setIncoming(null);
       setMessage({ tone: 'error', text: e instanceof Error ? e.message : 'This file could not be read.' });
     }
@@ -212,7 +231,7 @@ export const PresetShareWindow: React.FC = () => {
   const doImport = () => {
     try {
       const summary = importPresets(toImport);
-      const lists = loadPresetLists();
+      const lists = withinScope(loadPresetLists(), scope);
       setMine(lists);
       setExportPicks(allPicked(lists));
       setIncoming(null);
@@ -222,7 +241,7 @@ export const PresetShareWindow: React.FC = () => {
     }
   };
 
-  const tabButton = (id: 'export' | 'import', label: string, Icon: React.ComponentType<{ className?: string }>) => (
+  const tabButton = (id: ShareTab, label: string, Icon: React.ComponentType<{ className?: string }>) => (
     <button
       type="button"
       role="tab"
@@ -268,12 +287,13 @@ export const PresetShareWindow: React.FC = () => {
   return createPortal(
     <ToolWindow
       onClose={close}
-      title="Presets"
-      subtitle="Share your caption looks, text looks and settings with other DHVANI users"
+      title={scopedLabel ?? 'Presets'}
+      subtitle={scope ? undefined : 'Share your caption looks, text looks and settings with other DHVANI users'}
       icon={Package}
       tone="indigo"
       widthClassName="max-w-[40rem]"
       heightClassName="h-[min(36rem,85vh)]"
+      layerClassName={scope ? 'z-[60]' : undefined}
       bodyClassName="px-5 py-4"
       footer={footer}
     >
@@ -309,7 +329,7 @@ export const PresetShareWindow: React.FC = () => {
             </>
           ) : (
             <p className="text-[12.5px] text-slate-400 leading-relaxed">
-              Nothing saved yet. Save a caption look (Video edit → Style → +), a text look, a sync preset or your own translation prompt, and it shows here to export.
+              {scope ? `Save one of your ${scopedLabel} before exporting.` : 'Save a caption look, text look, SRT preset, sync preset or translation prompt to export it here.'}
             </p>
           )
         ) : incoming ? (
@@ -330,7 +350,7 @@ export const PresetShareWindow: React.FC = () => {
           >
             <ArrowDownToLine className="w-6 h-6" />
             <span className="text-[13px]">Drop a {PRESET_FILE_EXTENSION} file here, or click to choose one</span>
-            <span className="text-[11.5px] text-slate-500">Sync preset files exported before also work</span>
+            {!scope && <span className="text-[11.5px] text-slate-500">Sync preset files exported before also work</span>}
           </button>
         )}
       </div>

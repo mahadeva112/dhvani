@@ -7,6 +7,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError, badRequest } from '../errors.js';
 import { dropJob, jobDir, jobFile, renderVideoExport, startJob, videosFolder } from '../lib/videoExport.js';
 import { safeFileName } from '../lib/davinciExport.js';
+import { clipsFolder, renderTransparentClip } from '../lib/transparentClip.js';
 
 /**
  * Video edit's MP4 export. The page starts a job, sends the video, the dub
@@ -185,6 +186,42 @@ videoExportRouter.put(
       await dropJob(id);
       if (!res.writableEnded) res.end();
     }
+  })
+);
+
+/**
+ * PUT /api/video-export/:id/clip { name, fps, width, height, frames: [{ file, seconds }], folder? } :
+ * the job's pictures as one clip with a clear background (ProRes 4444 .mov),
+ * for laying over a video as B-roll. Replies { path, bytes, frames, seconds }.
+ * The job's files are cleared either way.
+ */
+videoExportRouter.put(
+  '/video-export/:id/clip',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    const id = req.params.id;
+    if (!jobDir(id)) throw badRequest('That is not a clip being made.');
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) controller.abort();
+    });
+    try {
+      const folder = await folderOf(req.body?.folder);
+      const made = await renderTransparentClip(id, { ...(req.body || {}), folder }, { signal: controller.signal });
+      madeHere.add(path.resolve(made.path));
+      res.json(made);
+    } finally {
+      await dropJob(id);
+    }
+  })
+);
+
+/** GET /api/video-export/clips-folder : where clips go unless another folder is picked. */
+videoExportRouter.get(
+  '/video-export/clips-folder',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    res.json({ folder: clipsFolder() });
   })
 );
 
