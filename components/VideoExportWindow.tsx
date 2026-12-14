@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Film, FolderOpen, Loader2, TriangleAlert } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 import { Select } from './Select';
@@ -254,7 +255,9 @@ export const VideoExportWindow: React.FC<{
   const segment = (on: boolean) =>
     `flex-1 px-2.5 py-1 rounded-md text-[12px] font-medium cursor-default disabled:opacity-40 ${on ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`;
 
-  return (
+  // The header's backdrop filter bounds fixed descendants to the header.
+  // Place export above the editor and below the Archive dialog it can open.
+  return createPortal(
     <ToolWindow
       onClose={() => {
         if (running && !window.confirm('Stop making the MP4?')) return;
@@ -266,6 +269,7 @@ export const VideoExportWindow: React.FC<{
       icon={Film}
       tone="violet"
       widthClassName="max-w-[34rem]"
+      layerClassName="z-[49]"
       footer={
         done ? (
           <>
@@ -424,6 +428,7 @@ export const VideoExportWindow: React.FC<{
           </p>
         )}
       </div>
-    </ToolWindow>
+    </ToolWindow>,
+    document.getElementById('root') ?? document.body
   );
 };

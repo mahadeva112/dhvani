@@ -274,8 +274,7 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({
       </button>
     );
 
-  // On document.body, as every other window: #root is its own layer (z-10), so inside it this went under
-  // Turbo's Video edit and page bar (portalled to the body), seen but not clickable.
+  // Use the same overlay layer as the other windows opened from the header.
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-start sm:items-center justify-center sm:p-6 bg-slate-950/80 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"

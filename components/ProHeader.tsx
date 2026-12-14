@@ -304,18 +304,20 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
     gatewayShare !== null && { key: 'gateway', share: gatewayShare },
   ].filter(Boolean) as { key: string; share: number }[];
 
-  // Ctrl K opens Tools and settings from anywhere, unless another window is open over the page.
+  const turbo = useTurbo();
+  // In Turbo, Video edit is the workspace. Only a dialog over it blocks Ctrl+K.
   React.useEffect(() => {
+    const blockingDialog = turbo ? '[aria-modal="true"]:not([aria-label="Video edit"])' : '[aria-modal="true"]';
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
-      if (!toolsOpen && document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (!toolsOpen && document.querySelector(blockingDialog)) return;
       e.preventDefault();
       setServicesOpen(false);
       setToolsOpen((o) => !o);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toolsOpen]);
+  }, [toolsOpen, turbo]);
 
   /** The sync settings this project will use, read the way the Dub step reads them. */
   const sync = readOptions(activeJob?.syncOptions);
@@ -346,7 +348,6 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   const appSize = useAppSize();
   const { apps: aiApps } = useAiApps();
   const appSpacing = useAppSpacing();
-  const turbo = useTurbo();
   const hubItems: ToolsHubItem[] = [
     onOpenPhoneticKeyboard && {
       id: 'keyboard',

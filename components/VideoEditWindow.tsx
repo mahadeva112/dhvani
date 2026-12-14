@@ -2625,6 +2625,7 @@ export const VideoEditWindow: React.FC<{
           })}
     </>
   );
+  // Share the app's stacking context so project dialogs can cover the editor.
   return createPortal(
     <div
       role="dialog"
@@ -3819,7 +3820,7 @@ export const VideoEditWindow: React.FC<{
         </div>
       </div>
     </div>,
-    document.body
+    document.getElementById('root') ?? document.body
   );
 };
 

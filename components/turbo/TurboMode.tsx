@@ -152,7 +152,7 @@ export const TurboPageBar: React.FC<{
         )}
       </div>
     </nav>,
-    document.body
+    document.getElementById('root') ?? document.body
   );
 };
 
