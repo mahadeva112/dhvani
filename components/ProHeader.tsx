@@ -21,7 +21,8 @@ import {
 import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize, useAppSpacing } from './AppSize';
-import { ALargeSmall, Columns2, Clapperboard, Plug } from 'lucide-react';
+import { ALargeSmall, Columns2, Clapperboard, Package, Plug } from 'lucide-react';
+import { PresetShareWindow, openPresetShare, presetShareSummary } from './PresetShareWindow';
 import { AiAppsWindow, aiAppsSummary, aiAppsSupported, openAiApps, useAiApps } from './AiAppsWindow';
 import { APP_HEADER_ID, TURBO_HEADER_END_ID, TURBO_HEADER_MID_ID, TurboModeSwitch, setTurbo, turboSummary, useTurbo } from './turbo/TurboMode';
 import { CenteredPanel } from './CenteredPanel';
@@ -454,6 +455,16 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       tone: 'slate',
       onOpen: openAppSize,
     },
+    {
+      id: 'presets',
+      group: 'App',
+      label: 'Presets',
+      hint: 'Export your caption looks, text looks and settings to a file, or import a file someone sent you',
+      summary: presetShareSummary(),
+      icon: Package,
+      tone: 'indigo',
+      onOpen: openPresetShare,
+    },
     aiAppsSupported() && {
       id: 'ai-apps',
       group: 'App',
@@ -675,6 +686,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           {/* The update window and notices; on Windows also a small chip while an update gets ready, then "Restart for X" (Tools → Check for updates otherwise). Desktop app only; a running dub or sync holds back the restart. */}
           <UpdateControl busy={Boolean(activity)} />
           <AppSizeWindow />
+          <PresetShareWindow />
           <AiAppsWindow />
 
           <div className="relative">

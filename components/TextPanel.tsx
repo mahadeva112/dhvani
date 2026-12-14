@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Ban, CaseSensitive, Clock, Copy, Layers, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves, X } from 'lucide-react';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented, Swatches } from './InspectorCard';
 import { Select } from './Select';
+import { PRESETS_IMPORTED_EVENT } from '../services/presetShare';
 import { FontSelect } from './FontSelect';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { LookChoice, LookSlider, TextLookSections } from './TextLookSections';
@@ -172,6 +173,11 @@ const loadTextLooks = (): SavedTextLook[] => {
 /** Your own text looks, kept on this computer for any project: click one to use it, Save keeps the picked text's look. */
 const MyTextLooks: React.FC<{ item: TextItem; onPick: (look: Partial<TextItem>) => void }> = ({ item, onPick }) => {
   const [saved, setSaved] = useState<SavedTextLook[]>(loadTextLooks);
+  useEffect(() => {
+    const reload = () => setSaved(loadTextLooks());
+    window.addEventListener(PRESETS_IMPORTED_EVENT, reload);
+    return () => window.removeEventListener(PRESETS_IMPORTED_EVENT, reload);
+  }, []);
   const [naming, setNaming] = useState<string | null>(null);
   const keep = (next: SavedTextLook[]) => {
     setSaved(next);

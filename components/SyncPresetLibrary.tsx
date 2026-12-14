@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { PRESETS_IMPORTED_EVENT } from '../services/presetShare';
 import type { SyncOptions } from '../services/syncService';
 import { Select } from './Select';
 
@@ -21,6 +22,11 @@ export const SyncPresetLibrary: React.FC<{
   const [presets, setPresets] = useState<SavedPreset[]>(() => {
     try { return readLibrary(JSON.parse(localStorage.getItem(KEY) || '[]'), normalize); } catch { return []; }
   });
+  useEffect(() => {
+    const reload = () => { try { setPresets(readLibrary(JSON.parse(localStorage.getItem(KEY) || '[]'), normalize)); } catch { /* keep the list */ } };
+    window.addEventListener(PRESETS_IMPORTED_EVENT, reload);
+    return () => window.removeEventListener(PRESETS_IMPORTED_EVENT, reload);
+  }, [normalize]);
   const [name, setName] = useState('');
   const [selected, setSelected] = useState('');
   const [message, setMessage] = useState('');

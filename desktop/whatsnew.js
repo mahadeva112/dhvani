@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.146',
+    changes: [
+      'Share presets: Tools → Presets exports your caption looks, text looks, sync presets, translation prompts and glossary to one .dhvanipreset file. Whoever gets it imports it there and ticks what to add.',
+      'Import only adds: nothing you have changes, a preset you already have is skipped, and a different one with a name you use comes in as "Name (2)".',
+    ],
+  },
+  {
     version: '1.5.145',
     changes: [
       'Ask Claude, Codex, Antigravity or Cursor to dub a file and it makes the whole dub: it shows the cost, asks which voice each speaker gets, then puts the dub, subtitles and video in a folder beside the file.',
