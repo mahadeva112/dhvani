@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.157',
+    changes: [
+      'New translation mode, 3-Step Script: your team\'s three prompts run in order (translate, review, proof and shorten), then the script is placed on the lines.',
+      'Its window shows the three steps side by side, lets you edit any step and run again from there, keeps language notes per language, and picks a model for each step.',
+    ],
+  },
+  {
     version: '1.5.156',
     changes: [
       'Image and Video generation now use the Dubbing settings layout, with live gateway checks, response times and searchable models.',
