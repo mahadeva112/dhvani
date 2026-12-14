@@ -557,7 +557,7 @@ export interface BatchJob {
    * away mid-translation; translating again with the same settings asks the
    * backend for that one instead of starting (and paying for) another.
    */
-  translationRun?: { id: string; mode: 'fast' | 'natural' | 'full'; targetLanguage: string; cueCount: number; promptKey: string; startedAt: number } | null;
+  translationRun?: { id: string; mode: 'fast' | 'natural' | 'full' | 'threeStep'; targetLanguage: string; cueCount: number; promptKey: string; startedAt: number } | null;
   /**
    * The key terms and talk brief of the last translation, for its language and
    * style (promptKey): the next translation says the same terms the same way
@@ -566,6 +566,8 @@ export interface BatchJob {
   translationTerms?: { targetLanguage: string; promptKey: string; terms: { english: string; translated: string }[]; brief: Record<string, unknown> | null } | null;
   /** Lines the last translation's meaning check still doubts (Review marks them; the user decides). */
   translationDoubts?: TranslationDoubt[] | null;
+  /** The last 3-Step Script translation's steps (Steps window); cleared when another mode translates. */
+  threeStepRun?: ThreeStepRun | null;
   /**
    * ElevenLabs' translation (borrowed from their Dubbing): one ElevenLabs dub
    * whose translated transcript is placed on these cues. `use` says what the
@@ -639,4 +641,30 @@ export interface TranslationDoubt {
   cueIds: string[];
   english: string;
   problem: string;
+}
+
+/** One part of a 3-Step Script translation: its cues and what each of the team's three prompts answered. */
+export interface ThreeStepPart {
+  cueIds: string[];
+  /** Silence after the part's last cue, as its table said. */
+  gapAfter?: number;
+  /** Step 1's whole reply (English, then the script for tuning). */
+  step1: string;
+  /** Step 2's whole reply (English transcript, then the dubbing script). */
+  step2: string;
+  /** Step 3's script, as placed on the lines. */
+  step3: string;
+  /** The script was cut onto the lines by time share (the model's cut changed words). */
+  placedByTime?: boolean;
+  /** The model that wrote each step. */
+  models?: { step1: string | null; step2: string | null; step3: string | null };
+}
+
+/** The last 3-Step Script translation of a project, for the Steps window. */
+export interface ThreeStepRun {
+  targetLanguage: string;
+  /** The talk's speed in syllables a second, so a part run again reads its table the same way. */
+  talkRate: number | null;
+  parts: ThreeStepPart[];
+  at: number;
 }

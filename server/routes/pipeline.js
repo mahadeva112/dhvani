@@ -128,7 +128,7 @@ pipelineRouter.post(
 pipelineRouter.post(
   '/pipeline/retranslate',
   asyncHandler(async (req, res) => {
-    const { cues, sourceLanguage = '', targetLanguage, customPrompt = '', voiceRate = null, speakerRates = null, speakerGenders = null, fast = false, natural = false, jobId, savedTerms = null } = req.body || {};
+    const { cues, sourceLanguage = '', targetLanguage, customPrompt = '', voiceRate = null, speakerRates = null, speakerGenders = null, fast = false, natural = false, threeStep = false, languageNotes = null, stepModels = null, jobId, savedTerms = null } = req.body || {};
 
     if (!Array.isArray(cues) || cues.length === 0) {
       throw new ApiError('No cues were supplied to translate.', { status: 400, code: 'no_cues' });
@@ -142,7 +142,9 @@ pipelineRouter.post(
 
     const { translateNatural } = await import('../providers/gemini/naturalTranslation.js');
     const quick = natural !== true && fast === true;
-    const full = natural !== true && !quick;
+    // 3-Step Script: the team's own three prompts (threeStepTranslation.js), apart from the other three modes.
+    const scripted = threeStep === true && natural !== true && fast !== true;
+    const full = natural !== true && !quick && !scripted;
     const { generateText } = await import('../providers/textModel.js');
     const { serializeSrt, retextCues, assertTimingsPreserved } = await import('../lib/srt.js');
 
@@ -182,7 +184,7 @@ pipelineRouter.post(
     // The same translation sent again under the same id, after a backend
     // restart, carries on from the batches it had finished.
     const fingerprint = job
-      ? translationFingerprint({ cues: sourceCues.map(({ id, text, startTime, endTime, speaker }) => ({ id, text, startTime, endTime, speaker })), sourceLanguage, targetLanguage, customPrompt, voiceRate, speakerRates, ...(speakerGenders && { speakerGenders }), fast: fast === true, ...(natural === true && { natural: true }), ...(full && { sentenceFirst: 1 }) })
+      ? translationFingerprint({ cues: sourceCues.map(({ id, text, startTime, endTime, speaker }) => ({ id, text, startTime, endTime, speaker })), sourceLanguage, targetLanguage, customPrompt, voiceRate, speakerRates, ...(speakerGenders && { speakerGenders }), fast: fast === true, ...(natural === true && { natural: true }), ...(full && { sentenceFirst: 1 }), ...(scripted && { threeStep: 1 }) })
       : null;
     if (job) pruneCheckpoints();
     // All three write whole sentences first (naturalTranslation.js). Full
@@ -199,7 +201,22 @@ pipelineRouter.post(
       // Full ran cue by cue until 2026-11-23 (translateCueTexts), which kept the
       // English order and bookish words; it now writes like Natural, checked
       // at the app's full effort (`thorough`).
-      const outcome = await translateNatural(sourceCues, {
+      const generate = job
+        ? (request) => {
+            if (isTranslationCancelled(jobId)) throw cancelledError();
+            return generateText(request);
+          }
+        : undefined;
+      const outcome = scripted
+        ? await (await import('../providers/gemini/threeStepTranslation.js')).translateThreeStep(sourceCues, {
+            targetLanguage,
+            languageNotes,
+            stepModels,
+            apiKey: req.get('x-gemini-key') || undefined,
+            onProgress: (event) => send({ type: 'progress', cueCount, ...event }),
+            ...(generate && { generate }),
+          })
+        : await translateNatural(sourceCues, {
         sourceLanguage,
         targetLanguage,
         customPrompt,
@@ -249,6 +266,8 @@ pipelineRouter.post(
         targetLanguage,
         ...((outcome.terms?.length || outcome.brief) && { terms: { terms: outcome.terms || [], brief: outcome.brief || null } }),
         doubts: outcome.doubts || [],
+        // 3-Step Script: each part's Step 1, 2 and 3, for the Steps window.
+        ...(scripted && { threeStep: { steps: outcome.steps || [], talkRate: outcome.talkRate ?? null } }),
       };
       if (job) finishTranslationJob(jobId, { result });
       send(result);
