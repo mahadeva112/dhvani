@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### API settings
+
+- Image generation and Video generation show live gateway status, response times and searchable models. Use **Try it** to generate and preview an image, video or animation with its saved settings.
+
 ### Review
 
 - **Paste script keeps cues aligned.** The original and the matched script stay in fixed columns, or stack on narrow screens. Longer lines expand for editing, and the match and apply buttons stay within reach.
