@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.150',
+    changes: [
+      'API settings now has separate Image generation and Video generation tabs. Video and animation can use their own server address and API key, separate from translation.',
+      'Test the video gateway and check its model list before generating. Add an optional reference image to guide a video or animation.',
+    ],
+  },
+  {
     version: '1.5.149',
     changes: [
       'Turbo opens Settings, Voice and the other project dialogs over Video edit. The full Export MP4 window opens from the header or Deliver.',
