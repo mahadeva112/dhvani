@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.153',
+    changes: [
+      'API settings → Translate has a new engine, Google Vertex AI. Paste a Vertex API key or a whole service-account JSON, and DHVANI checks it before saving.',
+      'While Vertex AI is on, all translation and other text work goes through it. Pick another engine to switch back.',
+    ],
+  },
+  {
     version: '1.5.152',
     changes: [
       'Odia translation sounds spoken, not bookish: everyday words like ଏମିତି, ଏଇଟା and ବି instead of ଏପରି, ଏହା and ମଧ୍ୟ.',
