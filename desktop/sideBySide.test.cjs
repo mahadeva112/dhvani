@@ -76,10 +76,10 @@ test('a newer full install in the base folder takes over from the versions folde
 });
 
 test('cleanup keeps current, previous, the running copy and busy downloads', () => {
-  const root = 'C:\\L\\versions';
+  const root = path.join(os.tmpdir(), 'dhvani-versions');
   const state = {
-    current: { version: '1.5.115', exe: `${root}\\1.5.115\\DHVANI.exe` },
-    previous: { version: '1.5.114', exe: `${root}\\1.5.114\\DHVANI.exe`, since: 1000 },
+    current: { version: '1.5.115', exe: sbs.versionExe(root, '1.5.115') },
+    previous: { version: '1.5.114', exe: sbs.versionExe(root, '1.5.114'), since: 1000 },
   };
   const names = ['state.json', '1.5.112', '1.5.113.tmp', '1.5.114', '1.5.115', '1.5.116.zip.part', 'notes.txt'];
   assert.deepEqual(sbs.planCleanup(names, root, state, { exe: base.exe }, 2000, ['1.5.116.zip.part']), ['1.5.112', '1.5.113.tmp']);
