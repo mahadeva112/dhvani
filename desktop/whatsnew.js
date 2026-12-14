@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.151',
+    changes: [
+      'With two DHVANI windows open, an AI app now works in the window you used last, instead of splitting its steps between them.',
+    ],
+  },
+  {
     version: '1.5.150',
     changes: [
       'API settings now has separate Image generation and Video generation tabs. Video and animation can use their own server address and API key, separate from translation.',
