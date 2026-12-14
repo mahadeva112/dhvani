@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -121,6 +122,27 @@ test('image, video and translation use separate gateway settings', async (t) => 
   const imageRequest = providerRequests.find((item) => item.path === '/v1/images/generations');
   assert.equal(imageRequest.body.model, 'image-alias');
   assert.equal(imageRequest.auth, 'Bearer media-only-key');
+
+  await t.test('an image can be generated directly as a silent timeline clip', async (t) => {
+    const before = providerRequests.length;
+    const invalid = await post(`${mediaUrl}/image`, { prompt: 'invalid duration', clipSeconds: 31 });
+    assert.equal(invalid.status, 400);
+    assert.equal(providerRequests.length, before);
+    const { ffmpegBinary } = await import('../lib/media.js');
+    const binary = await ffmpegBinary();
+    if (!binary) return t.skip('ffmpeg is unavailable');
+
+    const clip = await post(`${mediaUrl}/image`, { prompt: 'image bytes', clipSeconds: 2.5 });
+    if (!clip.ok) assert.fail(`Timeline image failed (${clip.status}): ${await clip.text()}`);
+    assert.equal(clip.headers.get('content-type'), 'video/mp4');
+    const result = spawnSync(binary, ['-hide_banner', '-i', 'pipe:0', '-f', 'null', '-'], {
+      input: Buffer.from(await clip.arrayBuffer()), encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /Duration: 00:00:02\.50/);
+    assert.match(result.stderr, /Video: h264/);
+    assert.doesNotMatch(result.stderr, /Audio:/);
+  });
 
   const videoResponse = await post(`${mediaUrl}/video`, { kind: 'video', prompt: 'move the camera' });
   assert.equal(videoResponse.status, 202);

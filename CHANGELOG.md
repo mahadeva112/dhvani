@@ -25,6 +25,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Video edit
 
+- **Generate with AI.** Generate an image or video from the timeline toolbar or the V2 track menu. DHVANI places the result on V2 at the playhead. Choose how long a still should play.
 - **Pictures on added clips.** Clips on V2, V3 and up show stills along them like V1, each the frame that plays there; trimming the start slides them along. They follow View (Filmstrip, Head and tail, Name only).
 - **DaVinci export with Resolve open.** When Resolve holds a file of the last export, the export goes to a new folder beside it and says so, instead of failing with "open in another app".
 - **Video tracks like DaVinci.** Add as many videos as you like on V2, V3 and up; a higher track covers a lower one. Drag a clip up or down to change track (above the top one makes a new track), drag its edges to trim its in and out points, and cut every clip under the playhead with the scissors. Each track can be turned off (eye). **Linked** keeps a clip's own sound moving, trimming and cutting with it.

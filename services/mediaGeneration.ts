@@ -35,8 +35,8 @@ export const testVideoGenerationSettings = (settings: { url: string; videoModel:
     '/settings/video-generation/test', { body: { ...settings, apiKey }, signal, retry: false },
   );
 
-export const generateMediaImage = (prompt: string, signal: AbortSignal) =>
-  apiBlob('/media-generation/image', { prompt }, { signal, retry: false });
+export const generateMediaImage = (prompt: string, signal: AbortSignal, clipSeconds?: number) =>
+  apiBlob('/media-generation/image', { prompt, clipSeconds }, { signal, retry: false });
 
 const readReference = (file: File) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader();

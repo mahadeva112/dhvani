@@ -50,6 +50,7 @@ import { captionPresets, lookPatch, styleForCue, type CaptionStyle } from '../se
 import type { SaidWord } from '../services/videoEdit';
 import { spacingRem, type AppSpacing } from '../services/appSpacing';
 import { useAppSpacing } from './AppSize';
+import { TimelineGenerationWindow } from './TimelineGenerationWindow';
 
 /*
  * Video edit: the dubbed video, its audio and its captions in one window over
@@ -1024,7 +1025,14 @@ export const VideoEditWindow: React.FC<{
     }),
     [groupIds, groupShift]
   );
-  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap, clipGroup);
+  const [generateAt, setGenerateAt] = useState<number | null>(null);
+  const closeGeneration = useCallback(() => setGenerateAt(null), []);
+  const openGeneration = (at: number) => {
+    if (clock.isPlaying) onTogglePlay();
+    setEditNote('');
+    setGenerateAt(at);
+  };
+  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, openGeneration, laneView, () => setFocus('clip'), blade, snap, clipGroup);
   /*
    * Resolve's keys for the video clips, never while typing: Ctrl + B cuts,
    * Ctrl + T dissolves, Shift + R freezes, Ctrl + R puts the picked clip back
@@ -3821,6 +3829,10 @@ export const VideoEditWindow: React.FC<{
           </section>
         </div>
       </div>
+      {generateAt !== null && (
+        <TimelineGenerationWindow at={generateAt} check={() => insertLane.generatedClipRoom(generateAt)}
+          onPlace={(file, hasAudio, signal) => insertLane.placeGenerated(file, generateAt, hasAudio, signal)} onClose={closeGeneration} />
+      )}
     </div>,
     document.getElementById('root') ?? document.body
   );

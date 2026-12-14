@@ -163,6 +163,10 @@ use the same ruler and zoom. At the far right, the viewport reserves eight perce
 after the media. The ruler and overview use this display space, while playback and export use the
 project's media durations.
 
+**Generate with AI** uses the saved media gateways. The server encodes generated images as
+silent MP4 clips. The editor places the finished clip in the V2 gap at the captured playhead
+and saves it through the same project history as other video inserts.
+
 ---
 
 ## Failure handling

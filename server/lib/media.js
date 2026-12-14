@@ -86,6 +86,25 @@ const run = (binary, args, { signal } = {}) =>
     });
   });
 
+/** Encode a still as a silent, seekable clip that the editor and exports can use directly. */
+export const stillToMp4 = async ({ bytes, type }, seconds, { binary, signal }) => {
+  const id = randomUUID();
+  const input = path.join(os.tmpdir(), `dhvani-${id}.${type.split('/')[1]}`);
+  const output = path.join(os.tmpdir(), `dhvani-${id}.mp4`);
+  try {
+    await fs.promises.writeFile(input, bytes, { signal });
+    await run(binary, [
+      '-hide_banner', '-loglevel', 'error', '-i', input,
+      '-vf', `trim=end_frame=1,pad=ceil(iw/2)*2:ceil(ih/2)*2,setsar=1,tpad=stop_mode=clone:stop_duration=${seconds}`,
+      '-t', String(seconds), '-r', '30', '-an', '-c:v', 'libx264', '-preset', 'veryfast',
+      '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output,
+    ], { signal });
+    return await fs.promises.readFile(output, { signal });
+  } finally {
+    await Promise.all([input, output].map((file) => fs.promises.rm(file, { force: true }).catch(() => {})));
+  }
+};
+
 /** Runs ffmpeg with `input` on stdin and resolves with everything it wrote to stdout. */
 const pipe = (binary, args, input) =>
   new Promise((resolve, reject) => {

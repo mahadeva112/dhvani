@@ -24,7 +24,7 @@ export const videoGatewayUrl = (value) => {
 const invalidReply = (message) => new ApiError(message, { status: 502, code: 'media_gateway_response', provider });
 const redactKey = (message, key) => key ? message.replaceAll(key, '[redacted]') : message;
 
-const ask = async (gateway, endpoint, init = {}, timeoutMs = 30_000) => {
+const ask = async (gateway, endpoint, init = {}, timeoutMs = 30_000, signal) => {
   const headers = new Headers(init.headers);
   if (gateway.apiKey) {
     if (!/^[\x21-\x7e]+$/.test(gateway.apiKey)) throw badRequest('Enter a valid bearer token for the media gateway.');
@@ -35,6 +35,7 @@ const ask = async (gateway, endpoint, init = {}, timeoutMs = 30_000) => {
       provider,
       retries: 0,
       timeoutMs,
+      signal,
     });
   } catch (error) {
     if (!(error instanceof ApiError) || !gateway.apiKey) throw error;
@@ -72,8 +73,8 @@ export const imageMime = (bytes) => {
   return null;
 };
 
-export const generateGatewayImage = async (gateway, model, prompt) => {
-  const result = await readJson(await ask(gateway, '/images/generations', jsonPost({ model, prompt, n: 1 }), 300_000));
+export const generateGatewayImage = async (gateway, model, prompt, signal) => {
+  const result = await readJson(await ask(gateway, '/images/generations', jsonPost({ model, prompt, n: 1 }), 300_000, signal));
   const image = result?.data?.[0];
   if (typeof image?.b64_json === 'string') {
     const bytes = Buffer.from(image.b64_json, 'base64');
@@ -85,7 +86,7 @@ export const generateGatewayImage = async (gateway, model, prompt) => {
     // The gateway supplies the asset URL. Fetch it without the API key, even on the same host.
     const localAsset = url.protocol === 'http:' && url.origin === new URL(gateway.url).origin;
     if ((url.protocol === 'https:' || localAsset) && !url.username && !url.password) {
-      const response = await requestWithRetry(url, { redirect: 'error' }, { provider, retries: 0, timeoutMs: 30_000 });
+      const response = await requestWithRetry(url, { redirect: 'error' }, { provider, retries: 0, timeoutMs: 30_000, signal });
       const bytes = Buffer.from(await response.arrayBuffer());
       const type = imageMime(bytes);
       if (type) return { bytes, type };

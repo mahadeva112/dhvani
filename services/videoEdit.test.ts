@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, closeCaptionGaps, dragCaption, fitCaptionsToVoice, freeVideoTrack, insertAt, insertFrom, insertLength, isTrimmed, joinVideoInserts, MIN_CAPTION_SECONDS, pasteVideoInserts, placeVideoInsert, shiftVideoInserts, splitVideoInsert, thumbCount, thumbTimes, topVideoTrack, trimVideoInsert, videoInsertEnd, visibleInserts } from './videoEdit.ts';
+import { videoInsertRoomAt } from './videoEdit.ts';
 
 test('V2 accepts adjacent clips, rejects overlaps, and recovers a clip when moved away from the timeline end', () => {
   const file = new File([], 'clip.mp4');
@@ -28,6 +29,19 @@ test('video tracks: clips overlap only on different tracks, the top one shows, a
   assert.equal(freeVideoTrack({ id: 'n', file, start: 3, duration: 1 }, [low, high], 10), 4);
   assert.equal(topVideoTrack([low, high]), 3);
   assert.equal(topVideoTrack([low], { count: 3 }), 4, 'empty tracks the user added count');
+});
+
+test('generated clips on V2 use the gap at the playhead and respect the end of the video', () => {
+  const file = new File([], 'clip.mp4');
+  const clips = [
+    { id: 'first', file, start: 1, duration: 2 },
+    { id: 'second', file, start: 5, duration: 2, track: 2 },
+    { id: 'higher', file, start: 3, duration: 6, track: 3 },
+  ];
+  assert.equal(videoInsertRoomAt(clips, 1, 10, 2), 0);
+  assert.equal(videoInsertRoomAt(clips, 3, 10, 2), 2);
+  assert.equal(videoInsertRoomAt(clips, 7, 10, 2), 3);
+  assert.equal(videoInsertRoomAt(clips, 10, 10, 2), 0);
 });
 
 test('trimming the head moves the in point; the tail stops at the file end and the next clip; a cut keeps the picture in place', () => {
