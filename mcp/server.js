@@ -8,8 +8,9 @@
  * already running (the desktop app, or `npm run server`), so no key is ever
  * read or held here — the backend uses the keys it already has.
  *
- * Projects are not reachable: the app keeps them in the window's IndexedDB,
- * which no outside process can open.
+ * Projects live in the window's IndexedDB, which no outside process can open,
+ * so the dhvani_app_* tools ask the open window to do the work (via the
+ * backend's /agent/app routes) and the change happens there, undoable.
  *
  * Talks MCP over stdio, so nothing may be written to stdout except protocol
  * messages; diagnostics go to stderr.
@@ -153,6 +154,7 @@ const INSTRUCTIONS = [
   '5. dhvani_dub_status with the jobId every 20-60 seconds until state is done, failed or cancelled. dhvani_dub_cancel stops it.',
   '6. dhvani_dub_result gives the files: the dub audio, its subtitles (.srt), the video with the dub (.mp4) and the project (.dhvani). The dub also opens in the DHVANI app as a project, for review and fixes.',
   'The dub uses the app\'s default settings and never changes the translated words during sync. Files go in a new DHVANI folder beside the source; nothing is ever replaced.',
+  'To work inside the open DHVANI app instead (no files to upload by hand): dhvani_app_projects lists its projects, dhvani_app_import opens a file as a new project, dhvani_app_transcribe transcribes it, dhvani_app_read_lines reads a project\'s lines and dhvani_app_edit_lines changes them. Every change shows in the app at once and the user can undo it there. The app must be open.',
 ].join('\n');
 
 const server = new McpServer({ name: 'dhvani', version: '0.2.0' }, { instructions: INSTRUCTIONS });
@@ -531,6 +533,127 @@ server.registerTool(
     if (job.state !== 'done') throw new Error(job.error || `The dub ${job.state}.`);
     return text({ outputFolder: job.outputFolder, files: job.files, summary: job.summary, openInDhvani: job.imported ? 'Opened in DHVANI as a project.' : 'Opens in DHVANI as a project when the app is open.' });
   })
+);
+
+/* ------------------------------------------------- inside the DHVANI app -- */
+/*
+ * These work on the projects in the open DHVANI window, through the backend
+ * (server/lib/appBridge.js): the window does each one with its own code, so
+ * every change shows on screen at once and is one undo step there.
+ */
+
+const inApp = (toolName, args = {}) =>
+  api('/agent/app/call', { method: 'POST', json: { tool: toolName, args, client: clientLabel() } }).then((body) => body.result);
+
+// Changes a project in the window; the user can undo each call there.
+const IN_APP_CHANGE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+
+server.registerTool(
+  'dhvani_app_projects',
+  {
+    title: 'Projects in DHVANI',
+    description:
+      'The projects in the open DHVANI app: id, name, file, which one is open, dub language, number of lines, speakers, ' +
+      'whether it has a transcript or a dub, and whether it is transcribing. Free; call it first to work inside the app.',
+    annotations: FREE,
+  },
+  tool(async () => text(await inApp('list_projects')))
+);
+
+server.registerTool(
+  'dhvani_app_project_status',
+  {
+    title: 'One project in DHVANI',
+    description: 'The same as dhvani_app_projects for one project (the open one when projectId is left out). Use it to follow a transcription. Free.',
+    inputSchema: { projectId: z.string().optional() },
+    annotations: FREE,
+  },
+  tool(async ({ projectId }) => text(await inApp('project_status', { projectId })))
+);
+
+server.registerTool(
+  'dhvani_app_open_project',
+  {
+    title: 'Open a project in DHVANI',
+    description: 'Opens a project on screen in the DHVANI app, as clicking it in Your projects does. Changes nothing in it. Free.',
+    inputSchema: { projectId: z.string() },
+    annotations: { ...IN_APP_CHANGE, idempotentHint: true },
+  },
+  tool(async ({ projectId }) => text(await inApp('open_project', { projectId })))
+);
+
+server.registerTool(
+  'dhvani_app_read_lines',
+  {
+    title: 'Read a project\'s lines',
+    description:
+      'The lines of a project in DHVANI, numbered from 1 as the app numbers them: start and end (seconds), speaker, the original ' +
+      'words and the dub words. At most 400 lines a call; use from/to for more. The open project when projectId is left out. Free.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      from: z.number().int().min(1).optional().describe('First line, 1-based.'),
+      to: z.number().int().min(1).optional().describe('Last line, kept.'),
+    },
+    annotations: FREE,
+  },
+  tool(async ({ projectId, from, to }) => text(await inApp('read_lines', { projectId, from, to })))
+);
+
+server.registerTool(
+  'dhvani_app_edit_lines',
+  {
+    title: 'Change lines in DHVANI',
+    description:
+      'Changes the dub words (and/or the speaker) of lines in a project open in DHVANI. The change shows in the app at once, ' +
+      'marked AI, and is one undo step the user can take back. Times and the original words stay. A line the user is typing in is ' +
+      'left alone and reported as skipped. The dub audio is not voiced again: tell the user a dubbed line needs a Retake or Dub & sync. ' +
+      'Read the lines first and change only what the user asked for; never change meaning without being asked. Free.',
+    inputSchema: {
+      projectId: z.string().optional().describe('Leave out for the open project.'),
+      edits: z
+        .array(
+          z.object({
+            line: z.number().int().min(1).describe('Line number as dhvani_app_read_lines gives it.'),
+            text: z.string().optional().describe('The new dub words for the line.'),
+            speaker: z.string().optional().describe('A speaker name already in the project.'),
+          })
+        )
+        .min(1)
+        .max(500),
+    },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ projectId, edits }) => text(await inApp('edit_lines', { projectId, edits })))
+);
+
+server.registerTool(
+  'dhvani_app_import',
+  {
+    title: 'Open a file in DHVANI',
+    description:
+      'Opens a video or audio file on this computer as a new project in the DHVANI app, as dropping it on the app does, and shows it. ' +
+      'No upload by hand. The file itself is never changed. Free; follow with dhvani_app_transcribe.',
+    inputSchema: {
+      filePath: z.string().describe('Absolute path of the video or audio file.'),
+      dubLanguage: z.string().optional().describe('The language to dub into, by name, e.g. Hindi; leave out for the app\'s.'),
+    },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ filePath, dubLanguage }) => text(await inApp('import_media', { filePath, dubLanguage })))
+);
+
+server.registerTool(
+  'dhvani_app_transcribe',
+  {
+    title: 'Transcribe a project in DHVANI',
+    description:
+      'Transcribes a project in the DHVANI app (with speakers), as Transcribe in Source & voice does. Only a project with no transcript ' +
+      'yet; one that has one is left alone. Returns at once; follow it with dhvani_app_project_status until transcribing is false. ' +
+      'Then show the user the speakers and let them pick the voices; never guess a speaker\'s gender. Spends ElevenLabs transcription.',
+    inputSchema: { projectId: z.string().optional().describe('Leave out for the open project.') },
+    annotations: PAID,
+  },
+  tool(async ({ projectId }) => text(await inApp('transcribe', { projectId })))
 );
 
 server.registerTool(

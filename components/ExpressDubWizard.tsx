@@ -1,4 +1,5 @@
-import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useCallback, useContext } from 'react';
+import { AiMarksContext } from './AiEditChip';
 import { createPortal } from 'react-dom';
 import { useStepHeaderSlot } from './stepHeaderSlot';
 import { splitCueAtDub } from '../services/cueEdit';
@@ -909,6 +910,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onMixPeakChange,
   onDownloadStem,
 }) => {
+  const aiMarks = useContext(AiMarksContext);
   const [playingSegmentId, setPlayingSegmentId] = useState<string | number | null>(null);
   const [showApiKeyInput, setShowApiKeyInput] = useState(false);
   const [isLocalPromptModalOpen, setIsLocalPromptModalOpen] = useState(false);
@@ -5189,6 +5191,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 // The row being worked on shows its counts, fit and wording buttons; the rest stay quiet.
                 const isOpen = openCueId === String(seg.id);
                 const showDetail = isOpen || reviewDetailed;
+                // Changed by an AI app and not undone (Mock A): a blue edge and an AI mark with the old words.
+                const aiMark = aiMarks.get(String(seg.id));
                 // A line to fix gets a coloured edge on every cue it spans: red too long, blue ends early.
                 const unitHere = linePreview ? unitOfCue.get(String(seg.id)) : undefined;
                 const fixEdge = unitHere
@@ -5334,7 +5338,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       isCueActive ? 'bg-indigo-950/40' : isOpen ? 'bg-slate-800/40' : 'hover:bg-slate-800/30'
                     }`}
                   >
-                    {fixEdge ? (
+                    {aiMark && !fixEdge && !isCueActive && !isOpen ? (
+                      <span className="absolute left-0 top-0 bottom-0 w-[3px] bg-indigo-400" />
+                    ) : fixEdge ? (
                       <span className={`absolute left-0 top-2 bottom-2 w-[3px] rounded-r ${fixEdge}`} />
                     ) : (
                       (isCueActive || isOpen) && <span className={`absolute left-0 top-0 bottom-0 w-0.5 ${isCueActive ? 'bg-indigo-400' : 'bg-slate-500'}`} />
@@ -5407,6 +5413,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       </button>
                       <span className="font-mono text-[12px] text-slate-400 tabular-nums">
                         {String(cueNumber).padStart(2, '0')}
+                        {aiMark && (
+                          <span
+                            className="ml-1 inline-block rounded-full bg-indigo-500/25 px-1.5 text-[9.5px] font-bold leading-[15px] text-indigo-200 align-middle"
+                            title={`Changed by ${aiMark.client}. Before: ${aiMark.before || '(empty)'}`}
+                          >
+                            AI
+                          </span>
+                        )}
                         {grammarOpenIds.has(String(seg.id)) && (
                           <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-amber-400 align-middle" title="Grammar fix waiting in the Grammar panel" />
                         )}

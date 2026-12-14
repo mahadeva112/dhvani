@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI অ্যাপের ভেতরে কাজ: মক</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", sans-serif; padding:28px 16px; }
+  main { max-width:1400px; margin:0 auto; display:grid; gap:26px; }
+  h1 { font-size:22px; font-weight:600; } h2 { font-size:16px; font-weight:600; }
+  .lead { font-size:13.5px; color:#94a3b8; line-height:1.7; max-width:72rem; }
+  .lead b, .note b { color:#e2e8f0; font-weight:600; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:16px; display:grid; gap:14px; }
+  .card.pick { border-color:rgba(110,231,183,.45); }
+  .note { font-size:12.5px; color:#94a3b8; line-height:1.7; }
+  .note ul { margin:4px 0 0; padding-left:18px; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-right:6px; vertical-align:2px; }
+  .tag.rec { background:#13322a; color:#6ee7b7; } .tag.alt { background:#1e293b; color:#94a3b8; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .dim { color:#64748b; }
+  .two { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:18px; align-items:start; }
+  @media (max-width:1100px) { .two { grid-template-columns:1fr; } }
+  .btn { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border:1px solid #2c303a; border-radius:8px; font-size:11.5px; color:#e2e8f0; background:#181b22; white-space:nowrap; }
+  .btn.pri { background:#4f46e5; border-color:#4f46e5; color:#fff; font-weight:600; }
+  .btn.ghost { background:none; border-color:transparent; color:#94a3b8; }
+
+  /* generic AI chat window (no brand) */
+  .chat { border:1px solid #2a2d35; border-radius:12px; background:#0f1014; overflow:hidden; font-size:12.5px; }
+  .chat .top { padding:8px 12px; border-bottom:1px solid #1f2229; color:#94a3b8; font-size:11.5px; display:flex; gap:8px; align-items:center; }
+  .chat .top .dot { width:8px; height:8px; border-radius:50%; background:#334155; }
+  .msgs { padding:14px; display:grid; gap:10px; }
+  .u { justify-self:end; max-width:80%; background:#1e2230; border-radius:12px 12px 2px 12px; padding:8px 11px; color:#f1f5f9; }
+  .a { max-width:92%; color:#cbd5e1; line-height:1.6; }
+  .tool { border:1px solid #262a33; border-radius:9px; background:#12141a; font-size:11.5px; }
+  .tool .th { display:flex; gap:8px; align-items:center; padding:6px 9px; color:#94a3b8; }
+  .tool .th b { color:#a5b4fc; font-weight:600; font-family: ui-monospace, Consolas, monospace; font-size:11px; }
+  .tool .tb { border-top:1px solid #1f2229; padding:8px 10px; display:grid; gap:4px; color:#cbd5e1; }
+  .row { display:flex; justify-content:space-between; gap:12px; } .row span:first-child { color:#64748b; }
+  .bar { height:5px; border-radius:99px; background:#1f2430; overflow:hidden; } .bar i { display:block; height:100%; background:#6366f1; }
+  .files { display:grid; gap:3px; } .files div { display:flex; gap:8px; font-family: ui-monospace, Consolas, monospace; font-size:11px; color:#e2e8f0; }
+  .files div span { color:#64748b; }
+  .ask { border:1px dashed #3b4252; border-radius:9px; padding:8px 10px; display:grid; gap:6px; }
+  .sel { display:inline-flex; gap:6px; align-items:center; border:1px solid #2c303a; border-radius:7px; padding:2px 8px; background:#181b22; font-size:11.5px; }
+
+  /* DHVANI window bits */
+  .win { border:1px solid #2a2d35; border-radius:12px; overflow:hidden; background:#0b0c10; font-size:12px; }
+  .hdr { display:flex; align-items:center; gap:10px; padding:8px 12px; border-bottom:1px solid #1f2229; background:#0e0f13; }
+  .logo { font-weight:700; color:#c7d2fe; } .steps { display:flex; gap:4px; } .steps span { padding:3px 9px; border-radius:99px; color:#94a3b8; font-size:11px; }
+  .steps .on { background:#1e2230; color:#e2e8f0; }
+  .sp { flex:1; }
+  .chip { display:inline-flex; align-items:center; gap:7px; height:26px; padding:0 10px; border-radius:99px; border:1px solid #33384a; font-size:11px; color:#cbd5e1; background:#141722; }
+  .spin { width:10px; height:10px; border-radius:50%; border:2px solid #475569; border-top-color:#a5b4fc; }
+  .pbody { padding:16px; display:grid; gap:12px; }
+  .projects { display:flex; gap:10px; }
+  .pc { width:200px; border:1px solid #262a33; border-radius:10px; background:#111318; overflow:hidden; }
+  .pc .th { height:70px; background:linear-gradient(135deg,#334155,#1e293b); position:relative; }
+  .pc .th em { position:absolute; left:6px; top:6px; font-style:normal; font-size:10px; padding:1px 6px; border-radius:99px; background:#0b0c10cc; color:#c7d2fe; }
+  .pc .meta { padding:7px 9px; display:grid; gap:2px; } .pc .meta b { font-size:12px; font-weight:600; } .pc .meta span { font-size:10.5px; color:#64748b; }
+  .prog { border:1px solid #2a2d35; border-radius:12px; background:#111318; padding:12px; display:grid; gap:8px; width:360px; }
+  .prog .t { display:flex; justify-content:space-between; font-size:12.5px; font-weight:600; }
+  .stp { font-size:11.5px; color:#94a3b8; display:grid; gap:3px; } .stp .ok { color:#6ee7b7; } .stp .now { color:#e2e8f0; }
+  .toast { border:1px solid #2f3a35; background:#11201b; color:#bbf7d0; border-radius:10px; padding:8px 11px; font-size:11.5px; display:flex; gap:10px; align-items:center; width:fit-content; }
+</style>
+</head>
+<body>
+<style>
+  /* review rows */
+  .rv { display:grid; gap:0; border-top:1px solid #1f2229; }
+  .ln { display:grid; grid-template-columns: 34px 92px 64px minmax(0,1fr) auto; gap:10px; align-items:center; padding:7px 12px; border-bottom:1px solid #1a1c22; font-size:12px; }
+  .ln .n { color:#64748b; } .ln .tc { color:#64748b; font-family:ui-monospace,Consolas,monospace; font-size:11px; }
+  .ln .spk { font-size:10.5px; color:#a5b4fc; }
+  .ln.ai { background:#141a2b; box-shadow: inset 3px 0 0 #818cf8; }
+  .ln.live { background:#16203a; box-shadow: inset 3px 0 0 #a5b4fc; }
+  .old { color:#64748b; text-decoration:line-through; margin-right:6px; }
+  .aib { font-size:10px; font-weight:700; color:#c7d2fe; background:#252b4a; border-radius:99px; padding:1px 7px; }
+  .caret { display:inline-block; width:1.5px; height:13px; background:#a5b4fc; vertical-align:-2px; margin-left:1px; }
+  .panel { border-left:1px solid #1f2229; background:#0e0f13; padding:12px; display:grid; gap:10px; align-content:start; }
+  .sug { border:1px solid #262a33; border-radius:10px; background:#111318; padding:9px 10px; display:grid; gap:6px; font-size:11.5px; }
+  .sug .why { color:#64748b; font-size:11px; }
+  .new { color:#bbf7d0; }
+  .split { display:grid; grid-template-columns: minmax(0,1fr) 300px; }
+  .perm { display:grid; gap:8px; font-size:12px; }
+  .opt { display:flex; gap:10px; align-items:flex-start; border:1px solid #262a33; border-radius:10px; padding:9px 11px; background:#111318; }
+  .opt.on { border-color:#6366f1; background:#161a2e; }
+  .opt .r { width:14px; height:14px; border-radius:50%; border:2px solid #475569; margin-top:2px; flex:none; }
+  .opt.on .r { border-color:#818cf8; box-shadow: inset 0 0 0 3px #161a2e; background:#818cf8; }
+  .opt small { display:block; color:#64748b; font-size:11px; margin-top:2px; }
+  .drop { border:1px dashed #334155; border-radius:12px; padding:18px; display:grid; gap:8px; justify-items:center; color:#94a3b8; font-size:12px; }
+</style>
+
+<main>
+  <div>
+    <h1>AI সরাসরি Dhvani অ্যাপের ভেতরে কাজ করবে: তিনটে মক</h1>
+    <p class="lead" style="margin-top:8px">
+      এখন AI শুধু <b>ফাইল বানিয়ে পাশের ফোল্ডারে রাখে</b>, তারপর আপনাদের হাতে upload করতে হয়। নতুন ব্যবস্থায় AI Claude, Antigravity বা অন্য কোনো অ্যাপ থেকে
+      <b>খোলা Dhvani অ্যাপের project</b>-এই কাজ করবে: ফাইল আনবে, project বানাবে, লাইন এডিট করবে, retake বা export করবে। সব বদল সঙ্গে সঙ্গে অ্যাপে দেখা যাবে
+      আর <b>Ctrl+Z</b> দিয়ে ফেরানো যাবে। তিনভাবে দেখানো হলো, তার সঙ্গে AI-কে কতটা অনুমতি দেওয়া হবে তার একটা সেটিং।
+    </p>
+  </div>
+
+  <!-- MOCK A -->
+  <section class="card pick">
+    <h2><span class="tag rec">প্রস্তাবিত</span>Mock A · AI সরাসরি বদলায়, অ্যাপে দেখা যায় কী বদলাল</h2>
+    <div class="two">
+      <div class="chat">
+        <div class="top"><span class="dot"></span>AI অ্যাপ (যেকোনো)</div>
+        <div class="msgs">
+          <div class="u">Dhvani-তে "Satsang-Hindi" খোলো। ১২ থেকে ১৮ নম্বর লাইনগুলো একটু ছোট করো, যাতে মুখের সঙ্গে মেলে।</div>
+          <div class="tool"><div class="th"><b>dhvani_open_project</b> Satsang-Hindi</div><div class="tb"><div class="row"><span>লাইন</span><span>142 · 2 জন বক্তা</span></div></div></div>
+          <div class="tool"><div class="th"><b>dhvani_read_lines</b> 12–18</div><div class="tb"><div class="row"><span>বেশি লম্বা</span><span>12, 14, 17 (fit লাল)</span></div></div></div>
+          <div class="tool"><div class="th"><b>dhvani_edit_line</b> ×3</div><div class="tb">
+            <div class="row"><span>12</span><span>বদলানো হলো · অর্থ একই</span></div>
+            <div class="row"><span>14</span><span>বদলানো হলো · অর্থ একই</span></div>
+            <div class="row"><span>17</span><span class="dim">লিখছে…</span></div>
+          </div></div>
+          <div class="a">তিনটে লাইন ছোট করেছি। অ্যাপে নীল দাগ দেওয়া আছে। পছন্দ না হলে অ্যাপে Ctrl+Z চাপুন।</div>
+        </div>
+      </div>
+
+      <div class="win">
+        <div class="hdr"><span class="logo">DHVANI</span><div class="steps"><span>Source</span><span class="on">Review</span><span>Dub</span></div><span class="sp"></span>
+          <span class="chip"><span class="spin"></span>AI এডিট করছে · 2/3</span><span class="btn ghost">থামাও</span></div>
+        <div class="rv">
+          <div class="ln"><span class="n">11</span><span class="tc">00:01:12.40</span><span class="spk">Sadhguru</span><span>तो सवाल ये है कि आप कौन हैं।</span><span></span></div>
+          <div class="ln ai"><span class="n">12</span><span class="tc">00:01:15.10</span><span class="spk">Sadhguru</span><span><span class="old">जब आप इस बात को गहराई से समझ लेते हैं</span>जब ये समझ आ जाए</span><span class="aib">AI</span></div>
+          <div class="ln"><span class="n">13</span><span class="tc">00:01:17.80</span><span class="spk">Sadhguru</span><span>तब जीवन बदलता है।</span><span></span></div>
+          <div class="ln ai"><span class="n">14</span><span class="tc">00:01:19.20</span><span class="spk">Sadhguru</span><span><span class="old">और ये बदलाव किसी और से नहीं आता</span>ये बदलाव भीतर से आता है</span><span class="aib">AI</span></div>
+          <div class="ln"><span class="n">15</span><span class="tc">00:01:22.05</span><span class="spk">प्रश्नकर्ता</span><span>सद्गुरु, मेरा एक सवाल है।</span><span></span></div>
+          <div class="ln"><span class="n">16</span><span class="tc">00:01:24.60</span><span class="spk">प्रश्नकर्ता</span><span>ध्यान कैसे शुरू करें?</span><span></span></div>
+          <div class="ln live"><span class="n">17</span><span class="tc">00:01:27.30</span><span class="spk">Sadhguru</span><span>सबसे पहले बस बैठिए<span class="caret"></span></span><span class="aib">AI</span></div>
+        </div>
+        <div class="pbody"><div class="toast">AI 2টো লাইন বদলাল · <span class="btn">Undo</span><span class="btn ghost">শুধু AI-র বদল দেখাও</span></div></div>
+      </div>
+    </div>
+    <div class="note">
+      <ul>
+        <li>AI যে লাইনে লিখছে, অ্যাপে সেটা ঠিক তখনই বদলায়। বদলানো লাইনের বাঁ পাশে নীল দাগ আর <b>AI</b> ব্যাজ থাকে, আগের লেখা কাটা দাগে দেখা যায়।</li>
+        <li>header-এ chip থাকে <b>"AI এডিট করছে"</b>, আর <b>থামাও</b> চাপলে সঙ্গে সঙ্গে থেমে যায়।</li>
+        <li>প্রতিটা বদল project history-তে একটা করে ধাপ, তাই Ctrl+Z দিয়ে একটা একটা করে ফেরানো যায়। কিছু মোছে না, কোনো ফাইলের ওপর লেখে না।</li>
+        <li>আপনি যে লাইনে এখন টাইপ করছেন, AI সেটায় হাত দেবে না, অপেক্ষা করবে।</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- MOCK B -->
+  <section class="card">
+    <h2><span class="tag alt">বিকল্প</span>Mock B · AI প্রস্তাব দেয়, আপনি Accept/Skip করেন</h2>
+    <div class="win">
+      <div class="hdr"><span class="logo">DHVANI</span><div class="steps"><span>Source</span><span class="on">Review</span><span>Dub</span></div><span class="sp"></span>
+        <span class="chip">AI-র প্রস্তাব · 3</span></div>
+      <div class="split">
+        <div class="rv">
+          <div class="ln"><span class="n">11</span><span class="tc">00:01:12.40</span><span class="spk">Sadhguru</span><span>तो सवाल ये है कि आप कौन हैं।</span><span></span></div>
+          <div class="ln ai"><span class="n">12</span><span class="tc">00:01:15.10</span><span class="spk">Sadhguru</span><span>जब आप इस बात को गहराई से समझ लेते हैं</span><span class="aib">প্রস্তাব</span></div>
+          <div class="ln"><span class="n">13</span><span class="tc">00:01:17.80</span><span class="spk">Sadhguru</span><span>तब जीवन बदलता है।</span><span></span></div>
+          <div class="ln ai"><span class="n">14</span><span class="tc">00:01:19.20</span><span class="spk">Sadhguru</span><span>और ये बदलाव किसी और से नहीं आता</span><span class="aib">প্রস্তাব</span></div>
+          <div class="ln"><span class="n">15</span><span class="tc">00:01:22.05</span><span class="spk">प्रश्नकर्ता</span><span>सद्गुरु, मेरा एक सवाल है।</span><span></span></div>
+        </div>
+        <div class="panel">
+          <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:12.5px">AI-র প্রস্তাব</b><span class="btn">সব Accept</span></div>
+          <div class="sug"><div class="row"><span>লাইন 12</span><span class="why">fit লাল → সবুজ</span></div>
+            <div><span class="old">जब आप इस बात को गहराई से समझ लेते हैं</span></div><div class="new">जब ये समझ आ जाए</div>
+            <div style="display:flex;gap:6px"><span class="btn pri">Accept</span><span class="btn">Skip</span><span class="btn ghost">▶ শোনো</span></div></div>
+          <div class="sug"><div class="row"><span>লাইন 14</span><span class="why">fit লাল → সবুজ</span></div>
+            <div><span class="old">और ये बदलाव किसी और से नहीं आता</span></div><div class="new">ये बदलाव भीतर से आता है</div>
+            <div style="display:flex;gap:6px"><span class="btn pri">Accept</span><span class="btn">Skip</span><span class="btn ghost">▶ শোনো</span></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="note">
+      <ul>
+        <li>Grammar check-এর মতোই একটা পাশের প্যানেল। AI-র বদল project-এ ঢোকে <b>শুধু আপনি Accept করলে</b>।</li>
+        <li>সবচেয়ে নিরাপদ, কিন্তু অনেক লাইন হলে প্রতিটা নিজে দেখতে হয়, তাই পুরোপুরি স্বয়ংক্রিয় নয়।</li>
+        <li>import, project বানানো, export-এর মতো কাজ প্রস্তাব ছাড়াই সরাসরি হয়। শুধু লেখা বা timing বদলের সময় প্রস্তাব আসে।</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- MOCK C -->
+  <section class="card">
+    <h2><span class="tag alt">সঙ্গে লাগবে</span>Mock C · হাতে upload ছাড়াই ফাইল আনা ও project বানানো</h2>
+    <div class="two">
+      <div class="chat">
+        <div class="top"><span class="dot"></span>AI অ্যাপ (যেকোনো)</div>
+        <div class="msgs">
+          <div class="u">D:\Videos\talk.mp4 Dhvani-তে আনো, transcribe করো, তারপর বক্তাদের দেখাও।</div>
+          <div class="tool"><div class="th"><b>dhvani_import_media</b> talk.mp4</div><div class="tb"><div class="row"><span>project</span><span>talk · নতুন</span></div><div class="row"><span>দৈর্ঘ্য</span><span class="mono">18:42</span></div></div></div>
+          <div class="tool"><div class="th"><b>dhvani_transcribe_project</b></div><div class="tb"><div class="bar"><i style="width:64%"></i></div><div class="row"><span>চলছে</span><span>64%</span></div></div></div>
+          <div class="a">transcribe শেষ হলে বক্তাদের তালিকা দেখাব। কার কোন voice হবে, সেটা আপনিই বলবেন।</div>
+        </div>
+      </div>
+      <div class="win">
+        <div class="hdr"><span class="logo">DHVANI</span><div class="steps"><span class="on">Source</span><span>Review</span><span>Dub</span></div><span class="sp"></span>
+          <span class="chip"><span class="spin"></span>AI · transcribe 64%</span></div>
+        <div class="pbody">
+          <div class="drop"><b style="color:#e2e8f0">talk.mp4</b><span>AI এনেছে · 18:42 · 1080×1920</span><div class="bar" style="width:260px"><i style="width:64%"></i></div></div>
+          <div class="projects">
+            <div class="pc"><div class="th"><em>AI · নতুন</em></div><div class="meta"><b>talk</b><span>এইমাত্র · transcribe চলছে</span></div></div>
+            <div class="pc"><div class="th"></div><div class="meta"><b>Satsang-Hindi</b><span>গতকাল</span></div></div>
+            <div class="pc"><div class="th"></div><div class="meta"><b>Interview-Tamil</b><span>3 দিন আগে</span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note">
+      <ul>
+        <li>AI শুধু ফাইলের path দেয়, ফাইলটা অ্যাপ নিজেই খোলে। ঠিক যেন আপনি drop area-তে ফেলেছেন। নতুন project-এর ওপর <b>"AI · নতুন"</b> লেখা থাকে।</li>
+        <li>বক্তার gender বা voice AI নিজে বাছবে না। এখনকার নিয়ম মেনে আপনাকেই জিজ্ঞাসা করবে।</li>
+        <li>Export-ও এভাবে হবে: <span class="mono">dhvani_export</span> দিয়ে SRT, mp4 বা DaVinci, অ্যাপের export-এর মতোই, নতুন ফোল্ডারে, কিছুর ওপর লিখবে না।</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- PERMISSION -->
+  <section class="card">
+    <h2><span class="tag alt">সেটিং</span>API settings → AI অ্যাপ: AI কতটা করতে পারবে</h2>
+    <div class="perm" style="max-width:620px">
+      <div class="opt"><span class="r"></span><div>শুধু পড়তে পারবে<small>project, লাইন, timing দেখতে পারবে, কিছু বদলাতে পারবে না।</small></div></div>
+      <div class="opt"><span class="r"></span><div>বদলানোর আগে জিজ্ঞাসা করবে (Mock B)<small>লেখা বা timing বদল প্রস্তাব হিসেবে আসবে, আপনি Accept করলে ঢুকবে।</small></div></div>
+      <div class="opt on"><span class="r"></span><div>সরাসরি বদলাবে, Undo করা যাবে (Mock A)<small>সব বদল সঙ্গে সঙ্গে হবে, নীল দাগে দেখা যাবে, Ctrl+Z দিয়ে ফেরানো যাবে।</small></div></div>
+    </div>
+    <div class="note">যেকোনো অবস্থায় AI কোনো project মুছতে পারবে না, কোনো ফাইলের ওপর লিখতে পারবে না, আর credit খরচের কাজ (dub, retake) শুরুর আগে খরচ দেখিয়ে জিজ্ঞাসা করবে। কাজ করার সময় Dhvani অ্যাপ খোলা থাকতে হবে।</div>
+  </section>
+</main>
+</body>
+</html>

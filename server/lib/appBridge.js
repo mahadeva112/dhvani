@@ -1,0 +1,174 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+
+/*
+ * AI apps working inside the open DHVANI window (Mock A + C, 2026-12-14).
+ *
+ * Projects live in the window's IndexedDB, which no outside process can open,
+ * so the MCP server cannot change one itself. Instead it asks here: each call
+ * becomes a command the window takes (it keeps one request waiting on
+ * /agent/app/next), carries out with its own code — the same undo history,
+ * saving and screens as a change made by hand — and answers. A call waits for
+ * that answer, and fails plainly when no window is there to take it.
+ */
+
+/** How long one waiting request from the window is held before it asks again. */
+export const WAIT_MS = 25_000;
+/** A window that asked this recently counts as open even between its requests. */
+const SEEN_MS = 10_000;
+/** How long a call waits for the window to answer; long enough to open a large file. */
+export const CALL_MS = 120_000;
+/** A media file handed to the window stays readable this long. */
+const MEDIA_MS = 30 * 60_000;
+
+const MEDIA_EXTENSIONS = new Set([
+  '.mp4', '.mov', '.mkv', '.webm', '.m4v', '.avi', '.mxf',
+  '.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.aif', '.aiff', '.wma',
+]);
+
+const queue = [];
+/** Requests from windows waiting for a command: { take, windowId }. */
+const takers = [];
+/** Commands handed out and not answered yet, by id: which window has each. */
+const handedOut = new Map();
+const waiting = new Map();
+const media = new Map();
+let seenAt = 0;
+
+const err = (message, status, code) => Object.assign(new Error(message), { status, code });
+
+export const windowOpen = (now = Date.now()) => takers.length > 0 || now - seenAt < SEEN_MS;
+
+/** Hands the oldest command to a waiting window, while there are both. */
+const deliver = () => {
+  while (queue.length && takers.length) {
+    const command = queue.shift();
+    if (!waiting.has(command.id)) continue;
+    const taker = takers.shift();
+    handedOut.set(command.id, { command, windowId: taker.windowId });
+    taker.take(command);
+  }
+};
+
+/**
+ * Sends a command to the window and waits for its answer.
+ * `tool` names what to do; `args` are the AI app's arguments as given.
+ */
+export const callWindow = (tool, args = {}, { client = 'AI app', timeoutMs = CALL_MS } = {}) => {
+  if (!windowOpen()) {
+    return Promise.reject(
+      err('The DHVANI window is not open, so nothing can be done inside it. Open the DHVANI app and try again.', 503, 'app_window_closed')
+    );
+  }
+  const id = randomUUID();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      waiting.delete(id);
+      handedOut.delete(id);
+      reject(err('The DHVANI window did not answer in time. It may be busy; try again in a moment.', 504, 'app_window_timeout'));
+    }, timeoutMs);
+    waiting.set(id, { resolve, reject, timer });
+    queue.push({ id, tool: String(tool), args: args && typeof args === 'object' ? args : {}, client: String(client).slice(0, 40), at: Date.now() });
+    deliver();
+  });
+};
+
+/**
+ * The window asks for its next command; null when none came in `waitMs`.
+ * A window takes one command at a time and answers it before asking again,
+ * so a command it was handed and has not answered never reached it (the
+ * request was dropped on the way): it goes back to the front of the line.
+ */
+export const nextCommand = (waitMs = WAIT_MS, onClose, windowId = '') => {
+  seenAt = Date.now();
+  if (windowId) {
+    const lost = [...handedOut.values()].filter((h) => h.windowId === windowId && waiting.has(h.command.id));
+    for (const h of lost.reverse()) {
+      handedOut.delete(h.command.id);
+      queue.unshift(h.command);
+    }
+  }
+  return new Promise((resolve) => {
+    let done = false;
+    const take = (command) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      seenAt = Date.now();
+      resolve(command);
+    };
+    const entry = { take, windowId };
+    const leave = () => {
+      const at = takers.indexOf(entry);
+      if (at >= 0) takers.splice(at, 1);
+    };
+    const timer = setTimeout(() => {
+      leave();
+      take(null);
+    }, Math.max(0, Math.min(waitMs, WAIT_MS)));
+    takers.push(entry);
+    // A request the window gave up on must not swallow a command.
+    onClose?.(() => {
+      leave();
+      done = true;
+      clearTimeout(timer);
+    });
+    deliver();
+  });
+};
+
+/** The window's answer to a command. */
+export const replyTo = (id, { ok, result, error } = {}) => {
+  const entry = waiting.get(id);
+  if (!entry) return false;
+  waiting.delete(id);
+  handedOut.delete(id);
+  clearTimeout(entry.timer);
+  if (ok) entry.resolve(result ?? null);
+  else entry.reject(err(String(error || 'The DHVANI window could not do that.'), 422, 'app_window_refused'));
+  return true;
+};
+
+/**
+ * A file on this computer the window is to open as a project: checked here
+ * (it exists, it is audio or video), then readable by the window for a while
+ * by token, never by path.
+ */
+export const offerMedia = (filePath) => {
+  if (typeof filePath !== 'string' || !filePath.trim()) throw err('Give the absolute path of a video or audio file.', 400, 'app_media_path');
+  const file = path.resolve(filePath.trim());
+  if (!path.isAbsolute(filePath.trim())) throw err(`Give an absolute path; got ${filePath}.`, 400, 'app_media_path');
+  let stat;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    throw err(`No file at ${file}.`, 404, 'app_media_missing');
+  }
+  if (!stat.isFile()) throw err(`${file} is not a file.`, 400, 'app_media_path');
+  if (!MEDIA_EXTENSIONS.has(path.extname(file).toLowerCase())) {
+    throw err(`${path.basename(file)} is not a video or audio file DHVANI opens.`, 415, 'app_media_type');
+  }
+  const now = Date.now();
+  for (const [token, entry] of media) if (now - entry.at > MEDIA_MS) media.delete(token);
+  const token = randomUUID();
+  media.set(token, { file, at: now });
+  return { token, name: path.basename(file), size: stat.size, path: file };
+};
+
+export const mediaFile = (token) => {
+  const entry = media.get(token);
+  if (!entry || Date.now() - entry.at > MEDIA_MS) throw err('That file is no longer offered.', 404, 'app_media_gone');
+  return entry.file;
+};
+
+/** For tests. */
+export const _reset = () => {
+  for (const entry of waiting.values()) clearTimeout(entry.timer);
+  queue.length = 0;
+  takers.length = 0;
+  handedOut.clear();
+  waiting.clear();
+  media.clear();
+  seenAt = 0;
+};

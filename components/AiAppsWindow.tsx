@@ -2,6 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plug } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
+import { loadAiAccess, saveAiAccess, type AiAccess } from '../services/appBridge';
+
+const ACCESS_CHOICES: { value: AiAccess; label: string; hint: string }[] = [
+  { value: 'edit', label: 'Change projects', hint: 'They open files, transcribe and change lines here. Each change is marked AI and can be undone.' },
+  { value: 'read', label: 'Look only', hint: 'They can read projects and lines, but change nothing.' },
+  { value: 'off', label: 'Off', hint: 'They cannot reach projects in this app.' },
+];
 
 /**
  * Use from AI apps: puts DHVANI's MCP server into Claude Desktop, Antigravity,
@@ -88,6 +95,7 @@ export const AiAppsWindow: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const { apps, reload } = useAiApps();
   const bridge = desktopAiApps();
+  const [access, setAccess] = useState<AiAccess>(loadAiAccess);
 
   useEffect(() => {
     const onOpen = () => {
@@ -166,13 +174,43 @@ export const AiAppsWindow: React.FC = () => {
         {apps === null && <p className="text-[13px] text-slate-400">Looking for AI apps…</p>}
       </div>
       {error && <p className="mt-3 text-[12.5px] text-rose-300">{error}</p>}
+      <div className="mt-4 pt-4 border-t border-edge grid gap-2">
+        <div className="text-[13px] font-medium text-slate-100">Projects in this app</div>
+        <div role="radiogroup" aria-label="What AI apps may do with projects here" className="grid gap-1.5">
+          {ACCESS_CHOICES.map((choice) => {
+            const on = access === choice.value;
+            return (
+              <button
+                key={choice.value}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => {
+                  setAccess(choice.value);
+                  saveAiAccess(choice.value);
+                }}
+                className={`flex items-start gap-2.5 rounded-xl border px-3 py-2 text-left cursor-default transition-colors ${
+                  on ? 'border-indigo-500/70 bg-indigo-950/30' : 'border-edge bg-slate-950/40 hover:bg-slate-900/60'
+                }`}
+              >
+                <span className={`mt-[3px] w-3.5 h-3.5 shrink-0 rounded-full border-2 ${on ? 'border-indigo-400 bg-indigo-400 shadow-[inset_0_0_0_2px_#0b0c10]' : 'border-slate-600'}`} />
+                <span className="min-w-0">
+                  <span className="block text-[12.5px] text-slate-100">{choice.label}</span>
+                  <span className="block text-[11.5px] leading-snug text-slate-500">{choice.hint}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
       <div className="mt-4 pt-4 border-t border-edge grid gap-1.5 text-[12.5px] leading-relaxed text-slate-400">
         <p>
           After connecting, restart that app. Keep DHVANI open while it works: the tools use this app and the keys saved in it.
         </p>
         <p>
-          What they can do: check the setup, list voices, transcribe a file, translate an SRT, speak a line, time a dub&apos;s subtitles
-          and read the log. Projects stay in DHVANI.
+          What they can do: check the setup, list voices, transcribe a file, translate an SRT, speak a line, time a dub&apos;s subtitles,
+          make a whole dub and read the log. With Change projects they also work right here: open a file as a project, transcribe it, and
+          read and change its lines, with no upload by hand. Nothing is deleted or written over.
         </p>
         <p className="text-slate-500">ChatGPT in the browser cannot reach apps on this computer; use Codex instead.</p>
       </div>

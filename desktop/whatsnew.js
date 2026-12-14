@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.147',
+    changes: [
+      'AI apps work right inside DHVANI: Claude, Antigravity, Codex or Cursor can open a file as a project, transcribe it, and read and change its lines. No upload by hand.',
+      'Lines an AI app changed are marked AI with a blue edge. A notice offers Undo, and Stop beside the project name halts it at once.',
+      'Tools → Use from AI apps → Projects in this app: Change projects, Look only or Off.',
+    ],
+  },
+  {
     version: '1.5.146',
     changes: [
       'Share presets: Tools → Presets exports your caption looks, text looks, sync presets, translation prompts and glossary to one .dhvanipreset file. Whoever gets it imports it there and ticks what to add.',

@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect, useCallback, useMemo, startTransiti
 import { RefreshCw, AlertTriangle, Languages, X } from 'lucide-react';
 import { ProHeader, DEFAULT_LANGUAGES, DEFAULT_TARGET_LANGUAGE, HeaderQuota } from './components/ProHeader';
 import { AgentJobsChip } from './components/AgentJobsChip';
+import { AiEditChip, AiMarksContext, type AiMarks } from './components/AiEditChip';
+import { applyLineEdits, busyCueIds, linesOf, projectSummary, type BridgeCommand, type LineEdit } from './services/appBridge';
 import { fetchAgentProject, markAgentImported, saveAgentProjectFile } from './services/agentJobs';
 import { ExpressDubWizard, stepForJob } from './components/ExpressDubWizard';
 import { useTrackMixer } from './components/useTrackMixer';
@@ -63,6 +65,7 @@ import {
   DhvaniApiError,
   apiPostBlobAudio,
 } from './services/apiClient';
+import { apiGetAudio } from './services/apiClient';
 import { SetupWizard } from './components/SetupWizard';
 import { ErrorPopup } from './components/ErrorPopup';
 import { isStorageFullError, reportError } from './services/errorPopup';
@@ -3202,6 +3205,8 @@ export default function App() {
    * automatic translation or their own script; neither runs from here.
    */
   /** Transcribe, as pressed in Source & voice. True once there is a transcript; false when it failed or was cancelled. */
+  // An AI app's transcribe runs the one Source & voice runs, on the project open by then.
+  const handleAutoTranscribeRef = useRef<() => Promise<boolean>>(async () => false);
   const handleAutoTranscribe = async (): Promise<boolean> => {
     if (!activeJob) return false;
     try {
@@ -3255,6 +3260,7 @@ export default function App() {
       return false;
     }
   };
+  handleAutoTranscribeRef.current = handleAutoTranscribe;
 
   /** A project's Natural tags: those saved with it and those heard since. */
   const expressionTagsOf = (job: BatchJob): ExpressionTags => ({ ...job.expressionTags, ...expressionLiveRef.current[job.id] });
@@ -5750,9 +5756,125 @@ export default function App() {
       if (!activeJobId && newJobs.length > 0) {
         setActiveJobId(newJobs[0].id);
       }
+      return newJobs;
     },
     [selectedLanguage, activeJobId]
   );
+
+  /*
+   * AI apps working inside this window (Mock A + C, 2026-12-14): each command
+   * the MCP server sends is done here with the app's own code, so a change is
+   * one undo step, saved and on screen like a change made by hand. Lines an AI
+   * app changed are marked in Review until they are undone.
+   */
+  const [aiMarks, setAiMarks] = useState<Record<string, Record<string, { before: string; client: string }>>>({});
+  const activeAiMarks = useMemo<AiMarks>(() => {
+    const marks = activeJob ? aiMarks[activeJob.id] : undefined;
+    const shown: AiMarks = new Map();
+    if (!marks || !activeJob) return shown;
+    for (const seg of activeJob.segments || []) {
+      const mark = marks[String(seg.id)];
+      if (mark && (seg.textTarget ?? seg.targetText ?? '') !== mark.before) shown.set(String(seg.id), mark);
+    }
+    return shown;
+  }, [aiMarks, activeJob]);
+
+  const waitFor = async (ready: () => boolean, ms = 3000) => {
+    const until = Date.now() + ms;
+    while (!ready() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
+    return ready();
+  };
+
+  const projectFor = (projectId: unknown): BatchJob => {
+    const id = typeof projectId === 'string' && projectId ? projectId : activeJobIdRef.current;
+    const job = id ? queueRef.current.find((j) => j.id === id) : undefined;
+    if (!job) throw new Error(id ? `There is no project ${id} in DHVANI. dhvani_app_projects lists them.` : 'No project is open in DHVANI. Open one with dhvani_app_open_project.');
+    return job;
+  };
+
+  const summaryOf = (job: BatchJob) =>
+    projectSummary(job, { open: job.id === activeJobIdRef.current, transcribing: job.id in transcriptions ? transcriptions[job.id] || 'working' : null });
+
+  /** Opens a project on screen, as a click on it in Your projects does, and waits until it is. */
+  const openForAi = async (job: BatchJob) => {
+    if (activeJobIdRef.current !== job.id) handleSelectJob(job.id);
+    await waitFor(() => activeJobIdRef.current === job.id);
+  };
+
+  const runAiCommand = async ({ tool, args, client }: BridgeCommand): Promise<unknown> => {
+    switch (tool) {
+      case 'list_projects':
+        return { projects: queueRef.current.map(summaryOf) };
+      case 'project_status':
+        return summaryOf(projectFor(args.projectId));
+      case 'open_project': {
+        const job = projectFor(args.projectId);
+        await openForAi(job);
+        return summaryOf(job);
+      }
+      case 'read_lines': {
+        const job = projectFor(args.projectId);
+        return linesOf(job, Number(args.from) || 1, Number(args.to) || undefined);
+      }
+      case 'edit_lines': {
+        const job = projectFor(args.projectId);
+        if (WORKING.has(job.status) || job.id in transcriptions) throw new Error(`${job.name || job.file?.name} is busy (a transcription or dub is running). Try again when it is done.`);
+        if (!job.segments?.length) throw new Error('This project has no lines yet. Transcribe it first.');
+        let undoKey: string | null = null;
+        const { segments, changes, skipped } = applyLineEdits(job.segments, (Array.isArray(args.edits) ? args.edits : []) as LineEdit[], busyCueIds());
+        if (changes.length) {
+          const label = `${client}: ${changes.length === 1 ? `line ${changes[0].line}` : `${changes.length} lines`}`;
+          undoKey = `ai-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+          // One call is one undo step, whatever else is happening.
+          updateJobWith(job.id, (current) => withReviewStep(current, current.segments === job.segments ? segments : applyLineEdits(current.segments, args.edits as LineEdit[], busyCueIds()).segments), {
+            label,
+            key: undoKey,
+          });
+          setAiMarks((all) => {
+            const marks = { ...all[job.id] };
+            for (const change of changes) if (change.before !== change.after) marks[change.id] = marks[change.id] ?? { before: change.before, client };
+            return { ...all, [job.id]: marks };
+          });
+        }
+        return {
+          projectId: job.id,
+          projectName: job.name || job.file?.name || 'the project',
+          undoKey,
+          changed: changes.map(({ line, id, before, after, speakerBefore, speakerAfter }) => ({ line, id, before, after, ...(speakerAfter ? { speakerBefore, speakerAfter } : {}) })),
+          skipped,
+          note: changes.length
+            ? 'Changed in DHVANI; the user can undo it there. The dub audio of these lines is not voiced again: a line already dubbed needs a Retake or Dub & sync in the app.'
+            : 'Nothing was changed.',
+        };
+      }
+      case 'import_media': {
+        const media = args.media as { token: string; name: string; size: number } | undefined;
+        if (!media?.token) throw new Error('No file was offered to open.');
+        const blob = await apiGetAudio(`/agent/app/media/${encodeURIComponent(media.token)}`);
+        const file = new File([blob], media.name, { type: blob.type || '' });
+        const [job] = (await handleAddFilesToQueue([file])) || [];
+        if (!job) throw new Error('DHVANI could not open that file.');
+        const language = typeof args.dubLanguage === 'string' ? args.dubLanguage.trim() : '';
+        updateJob(job.id, { agent: { client, jobId: 'import' }, ...(language ? { language } : {}) });
+        await openForAi(job);
+        return { ...summaryOf(job), next: 'Opened in DHVANI. dhvani_app_transcribe makes its transcript.' };
+      }
+      case 'transcribe': {
+        const job = projectFor(args.projectId);
+        if (job.id in transcriptions) return { ...summaryOf(job), note: 'Already transcribing.' };
+        if (hasTranscript(job.segments || [])) throw new Error('This project already has a transcript; transcribing again would replace it, so it is left alone. The user can do it in the app.');
+        if (!job.file) throw new Error('This project has no media to transcribe.');
+        await openForAi(job);
+        await waitFor(() => activeJobIdRef.current === job.id);
+        // The next render hands the transcribe its project.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        void handleAutoTranscribeRef.current();
+        return { ...summaryOf(job), transcribing: true, next: 'Started. Ask dhvani_app_project_status until transcribing is false, then read the lines.' };
+      }
+      default:
+        throw new Error(`DHVANI does not know the command ${tool}. Update the DHVANI app.`);
+    }
+  };
 
   // New dub: back to an empty start, with every project kept in Your projects.
   const handleResetSession = useCallback(() => {
@@ -6213,6 +6335,28 @@ export default function App() {
       {/* Streamlined Clean Header */}
       <ProHeader
         agentChip={<AgentJobsChip onImport={handleAgentDubDone} onOpen={handleOpenAgentProject} />}
+        aiChip={
+          <AiEditChip
+            run={runAiCommand}
+            onUndo={(projectId, undoKey) => {
+              const job = queueRef.current.find((j) => j.id === projectId);
+              const history = job ? projectHistoryOf(job) : null;
+              if (!job || !history || history.steps[history.at]?.key !== undoKey) {
+                reportError(new Error('The project was changed after the AI app changed it, so Undo here would take back that later change. Use the undo history to go back.'), {
+                  title: 'Not undone',
+                  safe: 'Nothing was changed.',
+                });
+                return;
+              }
+              void goToHistoryStepRef.current(projectId, -1);
+            }}
+            onShow={(projectId, cueId) => {
+              handleOpenAgentProject(projectId);
+              handleStepChange(2);
+              window.setTimeout(() => document.getElementById(`cue-card-${cueId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 150);
+            }}
+          />
+        }
         activeJob={activeJob}
         activeStep={activeStep}
         onStepChange={handleStepChange}
@@ -6430,6 +6574,7 @@ export default function App() {
 
       {/* Main Express Dubbing Studio */}
       <main className="flex-1 flex flex-col px-4 py-4 sm:px-6 sm:py-6 lg:px-8 2xl:px-10 w-full mx-auto min-w-0">
+        <AiMarksContext.Provider value={activeAiMarks}>
         <ExpressDubWizard
           activeStep={activeStep}
           onStepChange={handleStepChange}
@@ -6626,6 +6771,7 @@ export default function App() {
           analysisSensitivity={activeJob?.analysisSensitivity ?? 50}
           onSensitivityChange={activeJobHasTranscript ? undefined : handleSensitivityChange}
         />
+        </AiMarksContext.Provider>
       </main>
 
       {/* ElevenLabs still dubbing after the script page was left (Compare: Dhvani's lines came first). */}

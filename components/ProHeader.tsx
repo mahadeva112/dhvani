@@ -114,6 +114,8 @@ export interface ProHeaderProps {
   onOpenPhoneticKeyboard?: () => void;
   /** Dubs AI apps are making through DHVANI: the chip, shown left of the update control. */
   agentChip?: React.ReactNode;
+  /** An AI app working inside this window: beside the project, where the header has room. */
+  aiChip?: React.ReactNode;
   /** Opens Compare translations (Dhvani's and ElevenLabs' side by side); left out when there is nothing to compare. */
   onOpenCompareTranslations?: () => void;
   onOpenVoiceChanger?: () => void;
@@ -223,6 +225,7 @@ const Balance: React.FC<{ value: string; unit: string; share: number; left: stri
 
 export const ProHeader: React.FC<ProHeaderProps> = ({
   agentChip,
+  aiChip,
   activeJob,
   activeStep,
   onStepChange,
@@ -606,6 +609,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           ) : (
             <span className="hidden sm:block text-[12.5px] text-slate-500 truncate">No media yet. Drop a file to start.</span>
           )}
+          {aiChip}
         </div>
 
         {/* Centre: the three steps */}

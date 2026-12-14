@@ -19,6 +19,7 @@ import {
   setProjectFile,
   loopback,
 } from '../lib/agentDub.js';
+import { callWindow, nextCommand, replyTo, offerMedia, mediaFile, windowOpen } from '../lib/appBridge.js';
 
 /**
  * Whole dubs for AI apps (the dhvani MCP server) and the window that picks
@@ -143,5 +144,53 @@ agentRouter.put(
     }
     setProjectFile(req.params.id, target);
     res.json({ saved: true, file: target });
+  })
+);
+
+/*
+ * AI apps working inside the open window (server/lib/appBridge.js): the MCP
+ * server calls, the window takes each call as a command and answers.
+ */
+
+/** GET /api/agent/app: whether a DHVANI window is there to take calls. */
+agentRouter.get('/agent/app', (_req, res) => res.json({ windowOpen: windowOpen() }));
+
+/** POST /api/agent/app/call { tool, args, client }: waits for the window's answer. */
+agentRouter.post(
+  '/agent/app/call',
+  wrap(async (req, res) => {
+    const { tool, args = {}, client } = req.body || {};
+    if (typeof tool !== 'string' || !tool) throw new ApiError('Name the tool to run.', { status: 400, code: 'app_tool' });
+    let given = args && typeof args === 'object' ? { ...args } : {};
+    // A file to open is checked here and handed to the window by token, never by path.
+    if (tool === 'import_media') given = { ...given, media: offerMedia(given.filePath) };
+    res.json({ result: await callWindow(tool, given, { client }) });
+  })
+);
+
+/** GET /api/agent/app/next?wait=ms: the window's next command, or null when none came. */
+agentRouter.get(
+  '/agent/app/next',
+  wrap(async (req, res) => {
+    const wait = Number(req.query.wait);
+    const command = await nextCommand(Number.isFinite(wait) ? wait : undefined, (stop) => res.on('close', stop), String(req.query.window || '').slice(0, 64));
+    if (res.headersSent || req.destroyed) return;
+    res.json(command);
+  })
+);
+
+/** POST /api/agent/app/reply/:id { ok, result?, error? } */
+agentRouter.post(
+  '/agent/app/reply/:id',
+  wrap(async (req, res) => {
+    res.json({ taken: replyTo(req.params.id, req.body || {}) });
+  })
+);
+
+/** GET /api/agent/app/media/:token: a file an import_media call offered. */
+agentRouter.get(
+  '/agent/app/media/:token',
+  wrap(async (req, res) => {
+    res.sendFile(mediaFile(req.params.token));
   })
 );
