@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { callWindow, nextCommand, replyTo, offerMedia, mediaFile, windowOpen, _reset } from './appBridge.js';
+import { callWindow, nextCommand, windowUsed, chosenWindow, replyTo, offerMedia, mediaFile, windowOpen, _reset } from './appBridge.js';
 
 beforeEach(() => _reset());
 
@@ -91,4 +91,62 @@ test('a project file never writes over one there: the next free name', async () 
   assert.throws(() => projectFileTarget('relative/dir', 'x'), (e) => e.status === 400);
   assert.throws(() => projectFileTarget(path.join(dir, 'nope'), 'x'), (e) => e.status === 404);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('two windows: every command goes to the one used last, never shared out between them', async () => {
+  // Both wait; w2 was opened second but is the one in front.
+  const a = nextCommand(5000, undefined, 'w1');
+  const b = nextCommand(5000, undefined, 'w2', { used: true });
+  assert.equal(chosenWindow(), 'w2');
+  const first = callWindow('open_project', { id: 'p1' });
+  const got = await b;
+  assert.equal(got.tool, 'open_project');
+  replyTo(got.id, { ok: true, result: 'opened' });
+  assert.equal(await first, 'opened');
+  // The next call waits for w2 to ask again, even with w1 waiting all along.
+  const second = callWindow('edit_lines', { lines: [] });
+  const again = await nextCommand(5000, undefined, 'w2');
+  assert.equal(again.tool, 'edit_lines');
+  replyTo(again.id, { ok: true, result: 'edited' });
+  assert.equal(await second, 'edited');
+  // w1 got nothing.
+  let w1Got = 'nothing yet';
+  void a.then((c) => (w1Got = c));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(w1Got, 'nothing yet');
+});
+
+test('two windows never used: the first one open takes the commands', async () => {
+  void nextCommand(5000, undefined, 'first');
+  void nextCommand(5000, undefined, 'second');
+  assert.equal(chosenWindow(), 'first');
+});
+
+test('the user brings the other window to the front: commands follow it', async () => {
+  const a = nextCommand(5000, undefined, 'w1', { used: true });
+  const b = nextCommand(5000, undefined, 'w2');
+  assert.equal(chosenWindow(), 'w1');
+  windowUsed('w2');
+  const call = callWindow('list_projects');
+  const got = await b;
+  assert.equal(got.tool, 'list_projects');
+  replyTo(got.id, { ok: true, result: 2 });
+  assert.equal(await call, 2);
+  void a;
+});
+
+test('a window busy with a long command keeps the next one; it is not handed to the other window', async () => {
+  const w1 = nextCommand(5000, undefined, 'w1', { used: true });
+  const slow = callWindow('export_video');
+  const busy = await w1;
+  // w1 is exporting; w2 asks.
+  const w2 = nextCommand(30, undefined, 'w2');
+  const next = callWindow('project_status');
+  assert.equal(await w2, null);
+  replyTo(busy.id, { ok: true, result: 'mp4' });
+  assert.equal(await slow, 'mp4');
+  const got = await nextCommand(5000, undefined, 'w1');
+  assert.equal(got.tool, 'project_status');
+  replyTo(got.id, { ok: true, result: 'ok' });
+  assert.equal(await next, 'ok');
 });

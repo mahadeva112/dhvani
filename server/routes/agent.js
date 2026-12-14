@@ -19,7 +19,7 @@ import {
   setProjectFile,
   loopback,
 } from '../lib/agentDub.js';
-import { callWindow, nextCommand, replyTo, offerMedia, mediaFile, windowOpen, projectFileTarget as appProjectTarget } from '../lib/appBridge.js';
+import { callWindow, nextCommand, windowUsed, replyTo, offerMedia, mediaFile, windowOpen, projectFileTarget as appProjectTarget } from '../lib/appBridge.js';
 
 /**
  * Whole dubs for AI apps (the dhvani MCP server) and the window that picks
@@ -182,9 +182,20 @@ agentRouter.get(
   '/agent/app/next',
   wrap(async (req, res) => {
     const wait = Number(req.query.wait);
-    const command = await nextCommand(Number.isFinite(wait) ? wait : undefined, (stop) => res.on('close', stop), String(req.query.window || '').slice(0, 64));
+    const command = await nextCommand(Number.isFinite(wait) ? wait : undefined, (stop) => res.on('close', stop), String(req.query.window || '').slice(0, 64), {
+      used: req.query.used === '1',
+    });
     if (res.headersSent || req.destroyed) return;
     res.json(command);
+  })
+);
+
+/** POST /api/agent/app/used?window=id: the user brought this window to the front, so AI apps work in it. */
+agentRouter.post(
+  '/agent/app/used',
+  wrap(async (req, res) => {
+    windowUsed(String(req.query.window || '').slice(0, 64));
+    res.json({ ok: true });
   })
 );
 

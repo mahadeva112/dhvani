@@ -216,10 +216,23 @@ export const runBridgeLoop = async (
   let quietFor = 0;
   // Names this window to the backend, so a command lost on the way comes back to it.
   const windowId = Math.random().toString(36).slice(2, 12);
+  // With two windows open on one backend, commands go only to the one the
+  // user used last: say so whenever this one comes to the front.
+  const used = () => {
+    if (document.visibilityState === 'hidden') return;
+    void apiJson(`/agent/app/used?window=${windowId}`, { retry: false }).catch(() => {});
+  };
+  window.addEventListener('focus', used);
+  document.addEventListener('visibilitychange', used);
+  signal.addEventListener('abort', () => {
+    window.removeEventListener('focus', used);
+    document.removeEventListener('visibilitychange', used);
+  });
   while (live() && !signal.aborted) {
     let command: BridgeCommand | null = null;
+    const front = document.hasFocus() ? '&used=1' : '';
     try {
-      command = await apiGet<BridgeCommand | null>(`/agent/app/next?wait=${WAIT_MS}&window=${windowId}`, { retry: false, signal });
+      command = await apiGet<BridgeCommand | null>(`/agent/app/next?wait=${WAIT_MS}&window=${windowId}${front}`, { retry: false, signal });
       quietFor = 0;
     } catch {
       if (signal.aborted) return;

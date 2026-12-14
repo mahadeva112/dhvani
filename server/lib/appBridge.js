@@ -12,6 +12,11 @@ import { randomUUID } from 'node:crypto';
  * /agent/app/next), carries out with its own code — the same undo history,
  * saving and screens as a change made by hand — and answers. A call waits for
  * that answer, and fails plainly when no window is there to take it.
+ *
+ * Two windows on one backend (the app and a browser tab, say) each hold their
+ * own open project, so commands must not be shared out between them: every
+ * command goes to one window, the one the user used last, and it keeps them
+ * for as long as it stays open. The others take nothing meanwhile.
  */
 
 /** How long one waiting request from the window is held before it asks again. */
@@ -35,21 +40,80 @@ const takers = [];
 const handedOut = new Map();
 const waiting = new Map();
 const media = new Map();
+/** Windows that ask for commands, by id: when each first and last asked, and its turn in the order the user used them. */
+const windows = new Map();
 let seenAt = 0;
+let retryTimer = null;
+/** Counts uses, so the latest one always wins even within one millisecond. */
+let uses = 0;
 
 const err = (message, status, code) => Object.assign(new Error(message), { status, code });
 
 export const windowOpen = (now = Date.now()) => takers.length > 0 || now - seenAt < SEEN_MS;
 
-/** Hands the oldest command to a waiting window, while there are both. */
+const noteWindow = (windowId, used, now = Date.now()) => {
+  const entry = windows.get(windowId) || { since: now, seenAt: now, usedAt: 0 };
+  entry.seenAt = now;
+  if (used) entry.usedAt = ++uses;
+  windows.set(windowId, entry);
+};
+
+/**
+ * A window is still there while it waits for a command, is busy with one it
+ * was handed (a long export asks nothing for a while), or asked recently.
+ */
+const windowAlive = (windowId, now) =>
+  takers.some((t) => t.windowId === windowId) ||
+  [...handedOut.values()].some((h) => h.windowId === windowId && waiting.has(h.command.id)) ||
+  now - (windows.get(windowId)?.seenAt ?? 0) < SEEN_MS;
+
+/** The window that takes commands: the one used last; of never-used ones, the first open. */
+export const chosenWindow = (now = Date.now()) => {
+  let best = null;
+  for (const [windowId, entry] of windows) {
+    if (!windowAlive(windowId, now)) {
+      windows.delete(windowId);
+      continue;
+    }
+    if (!best || entry.usedAt > best.entry.usedAt || (entry.usedAt === best.entry.usedAt && entry.since < best.entry.since)) {
+      best = { windowId, entry };
+    }
+  }
+  return best ? best.windowId : null;
+};
+
+/**
+ * Hands the oldest command to the chosen window when it is waiting. When it
+ * is not (busy, or gone without a word), the command waits; a look again
+ * once a quiet window counts as gone lets another take over.
+ */
 const deliver = () => {
-  while (queue.length && takers.length) {
+  while (queue.length) {
+    if (!waiting.has(queue[0].id)) {
+      queue.shift();
+      continue;
+    }
+    const chosen = chosenWindow();
+    const at = takers.findIndex((t) => t.windowId === chosen);
+    if (at < 0) break;
     const command = queue.shift();
-    if (!waiting.has(command.id)) continue;
-    const taker = takers.shift();
+    const [taker] = takers.splice(at, 1);
     handedOut.set(command.id, { command, windowId: taker.windowId });
     taker.take(command);
   }
+  if (queue.length && !retryTimer) {
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      deliver();
+    }, SEEN_MS + 100);
+    retryTimer.unref?.();
+  }
+};
+
+/** The user used this window (it came to the front): commands go to it from now on. */
+export const windowUsed = (windowId = '') => {
+  noteWindow(String(windowId), true);
+  deliver();
 };
 
 /**
@@ -81,8 +145,9 @@ export const callWindow = (tool, args = {}, { client = 'AI app', timeoutMs = CAL
  * so a command it was handed and has not answered never reached it (the
  * request was dropped on the way): it goes back to the front of the line.
  */
-export const nextCommand = (waitMs = WAIT_MS, onClose, windowId = '') => {
+export const nextCommand = (waitMs = WAIT_MS, onClose, windowId = '', { used = false } = {}) => {
   seenAt = Date.now();
+  noteWindow(windowId, used, seenAt);
   if (windowId) {
     const lost = [...handedOut.values()].filter((h) => h.windowId === windowId && waiting.has(h.command.id));
     for (const h of lost.reverse()) {
@@ -201,5 +266,9 @@ export const _reset = () => {
   handedOut.clear();
   waiting.clear();
   media.clear();
+  windows.clear();
+  uses = 0;
+  clearTimeout(retryTimer);
+  retryTimer = null;
   seenAt = 0;
 };
