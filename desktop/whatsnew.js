@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.161',
+    changes: [
+      'Generate on the timeline: double-click an empty spot on a video track (or press Shift + G) and a box holds that spot. Drag it or its edges for the exact place and length, write what to show, and keep editing while it is made.',
+      'Stills fill the picture\'s shape and play exactly the box\'s length. On a generated clip, ↻ makes a new take in its place and the take number flips between them.',
+    ],
+  },
+  {
     version: '1.5.160',
     changes: [
       'API settings: Dubbing, Image generation and Video generation keep one layout, so nothing jumps when you switch tabs or while a check runs.',
