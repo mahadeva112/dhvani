@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.164',
+    changes: [
+      'Video edit: Suggest visuals reads what is said and puts suggested pictures and videos on the timeline, each with why. Accept or Skip each one, then Generate them all. Refs holds your screenshots: their look, the things in them, or the very screen used as it is.',
+      'The Captions page has presets like Resolve: pick, save, import and export them there. Between captions: end with the voice, bridge only short gaps, or hold till the next, with gap frames.',
+      'V1 has an eye: turn the original picture off (black under your clips) here, in the MP4 and in Resolve; the dub plays on.',
+    ],
+  },
+  {
     version: '1.5.163',
     changes: [
       'Video edit no longer freezes and replays the same moment over and over: when your headphones or speakers drop out for a moment, playback picks up again by itself, and the picture holds still meanwhile.',
