@@ -91,6 +91,7 @@ import {
   getModels,
   performsAudioTags,
   VoiceExpression,
+  savedVoiceExpression,
   type StabilityAdjustment,
   creditsUsedNow,
 } from './services/elevenLabsService';
@@ -103,7 +104,7 @@ import { buildSpeechScript } from './services/speechScript';
 import { readShare, spokenSeconds } from './services/readProgress';
 import { joinReads, speakerReadPlan } from './services/speakerReads';
 import { voicingWith } from './services/castService';
-import { expressionLineKey, expressionOf, hearExpression, keepCurrent, planExpression, taggedSegments, type ExpressionTags } from './services/expressionPrep';
+import { expressionLineKey, expressionOf, fetchTagRules, hearExpression, keepCurrent, oldExpressionOf, planExpression, taggedSegments, type ExpressionTags } from './services/expressionPrep';
 import { keepCurrentEdits, measureLines, pacedVoiceTexts, voiceTextsKey, withPaceEdit, type PaceEdit } from './services/linePace';
 import type { PaceView } from './components/review/PaceTags';
 import type { ExpressionPrepView } from './components/ExpressionPrep';
@@ -648,17 +649,14 @@ export default function App() {
 
   /*
    * How much expression a dub is voiced with: Off (as written, the voice's own settings), Neutral (calm and
-   * even, no tags), Natural (tagged from the source audio) or Expressive (tags guessed from the script).
-   * Off by default. A choice saved before this was one setting carries over: Enhance emotion on was
-   * Natural with Match source audio and Expressive without.
+   * even, no tags) or Natural (tagged from the source audio). Off by default. Expressive, saved before it
+   * was removed, opens as Natural; so does Enhance emotion from before Expression was one setting.
    */
   const [voiceExpression, setVoiceExpression] = useState<VoiceExpression>(() => {
     try {
-      const saved = localStorage.getItem('dhvani_voice_expression');
-      if (saved === 'off' || saved === 'neutral' || saved === 'natural' || saved === 'expressive') return saved;
-      if (localStorage.getItem('dhvani_emotion_enhance') === 'true') {
-        return localStorage.getItem('dhvani_emotion_match_source') === 'false' ? 'expressive' : 'natural';
-      }
+      const saved = savedVoiceExpression(localStorage.getItem('dhvani_voice_expression'));
+      if (saved) return saved;
+      if (localStorage.getItem('dhvani_emotion_enhance') === 'true') return 'natural';
     } catch {}
     return 'off';
   });
@@ -735,6 +733,19 @@ export default function App() {
   const expressionRunRef = useRef<{ jobId: string; controller: AbortController; done: Promise<void> } | null>(null);
   const [expressionRun, setExpressionRun] = useState<{ jobId: string; heard: number; total: number; startedAt: number } | null>(null);
   const [expressionHeld, setExpressionHeld] = useState<Record<string, string>>({});
+  /** The tag rules the server hears Natural with now; lines heard with older rules are heard again. Undefined until asked. */
+  const [expressionRules, setExpressionRules] = useState<string | undefined>(undefined);
+  const expressionRulesRef = useRef<string | undefined>(undefined);
+  const noteExpressionRules = (rules: string | undefined) => {
+    if (!rules || rules === expressionRulesRef.current) return;
+    expressionRulesRef.current = rules;
+    setExpressionRules(rules);
+  };
+  /** Asks the server for its tag rules once it is needed; undefined if it can't say. */
+  const loadExpressionRules = async () => {
+    if (!expressionRulesRef.current) noteExpressionRules(await fetchTagRules());
+    return expressionRulesRef.current;
+  };
   // The project whose background run just finished, shown as "Tags ready" for a moment.
   const [expressionDone, setExpressionDone] = useState<string | null>(null);
   const expressionLiveRef = useRef<Record<string, ExpressionTags>>({});
@@ -3298,15 +3309,18 @@ export default function App() {
     if (expressionRunRef.current || !job.audioBuffer) return;
     const controller = new AbortController();
     const tags = expressionTagsOf(job);
-    const plan = planExpression(job.segments, language, tags);
+    const rules = expressionRulesRef.current;
+    const plan = planExpression(job.segments, language, tags, rules);
     if (plan.toHear.length === 0) return;
     const startedAt = Date.now();
     setExpressionDone(null);
     setExpressionRun({ jobId: job.id, heard: plan.sections.length - plan.toHear.length, total: plan.sections.length, startedAt });
     const done = hearExpression(job.audioBuffer, job.segments, language, tags, {
       signal: controller.signal,
-      onSection: (entries, heard, total) => {
+      rules,
+      onSection: (entries, heard, total, heardWith) => {
         saveExpressionTags(job.id, entries, language);
+        noteExpressionRules(heardWith);
         if (expressionRunRef.current?.controller === controller) setExpressionRun({ jobId: job.id, heard, total, startedAt });
       },
     })
@@ -3334,7 +3348,9 @@ export default function App() {
     // A run in the background stops; what it heard is kept and not heard again.
     await stopExpressionRun();
     let tags = expressionTagsOf(job);
-    const plan = planExpression(job.segments, language, tags);
+    // Lines heard with older tag rules are heard again first.
+    let rules = await loadExpressionRules();
+    const plan = planExpression(job.segments, language, tags, rules);
     if (plan.toHear.length > 0) {
       if (!job.audioBuffer) {
         throw new Error('The source audio is not loaded, so it cannot be matched. Reopen the project, or set Expression to Neutral.');
@@ -3343,14 +3359,16 @@ export default function App() {
       onListen?.(0, plan.toHear.length);
       await hearExpression(job.audioBuffer, job.segments, language, tags, {
         signal,
-        onSection: (entries, heard) => {
+        rules,
+        onSection: (entries, heard, _total, heardWith) => {
           saveExpressionTags(job.id, entries, language);
           tags = { ...tags, ...entries };
+          if (heardWith) rules = heardWith;
           onListen?.(heard - before, plan.toHear.length);
         },
       });
     }
-    return taggedSegments(job.segments, language, tags);
+    return taggedSegments(job.segments, language, tags, rules);
   };
 
   /**
@@ -3614,10 +3632,15 @@ export default function App() {
       activeJob.segments.length > 0
   );
   const expressionPlan = useMemo(
-    () => (expressionWanted && activeJob ? planExpression(activeJob.segments, expressionLanguage, activeJob.expressionTags) : null),
+    () => (expressionWanted && activeJob ? planExpression(activeJob.segments, expressionLanguage, activeJob.expressionTags, expressionRules) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [expressionWanted, activeJob?.segments, activeJob?.expressionTags, expressionLanguage]
+    [expressionWanted, activeJob?.segments, activeJob?.expressionTags, expressionLanguage, expressionRules]
   );
+  // The server's tag rules, asked once Natural is in use.
+  useEffect(() => {
+    if (expressionWanted && !expressionRules) void loadExpressionRules();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expressionWanted, expressionRules]);
   const expressionRunning = Boolean(activeJob && expressionRun?.jobId === activeJob.id);
 
   useEffect(() => {
@@ -3669,7 +3692,8 @@ export default function App() {
           const held = expressionHeld[activeJob.id];
           const jobId = activeJob.id;
           const lineCount = expressionPlan.sections.reduce((n, section) => n + section.indexes.length, 0);
-          const linesLeft = expressionPlan.toHear.reduce((n, section) => n + section.indexes.filter((i) => !expressionOf(activeJob.expressionTags, expressionLanguage, activeJob.segments[i])).length, 0);
+          const linesLeft = expressionPlan.toHear.reduce((n, section) => n + section.indexes.filter((i) => !expressionOf(activeJob.expressionTags, expressionLanguage, activeJob.segments[i], expressionRules)).length, 0);
+          const updating = expressionPlan.toHear.reduce((n, section) => n + section.indexes.filter((i) => oldExpressionOf(activeJob.expressionTags, expressionLanguage, activeJob.segments[i], expressionRules)).length, 0);
           return {
             state: expressionRunning ? 'listening' : toHear === 0 ? 'ready' : held === 'cancelled' ? 'stopped' : held ? 'failed' : !activeJob.audioBuffer ? 'no-audio' : 'waiting',
             heard: expressionRunning && expressionRun ? expressionRun.heard : total - toHear,
@@ -3677,6 +3701,7 @@ export default function App() {
             toHear,
             lines: lineCount,
             linesLeft,
+            updating,
             startedAt: expressionRunning && expressionRun ? expressionRun.startedAt : undefined,
             justDone: expressionDone === jobId && toHear === 0,
             onDoneSeen: () => setExpressionDone((id) => (id === jobId ? null : id)),
@@ -3800,7 +3825,6 @@ export default function App() {
         const voicing = voicingWith({ modelId: voice.modelId, voiceSettings: voice.voiceSettings, cartesia: voice.cartesia }, own?.own);
         takes.push(
           await synthesizeSpeech(voice.apiKey, voiceId, scripts[take], voicing.modelId, outputFormat, voicing.voiceSettings, {
-            expressive: expression === 'expressive',
             audioTags: matchSource,
             performanceTags: matchSource || paced,
             steady: expression === 'neutral',
@@ -4091,7 +4115,6 @@ export default function App() {
             debug: audioDebugEnabled(),
             cartesia: cartesiaDub,
             ...(voiceTexts && { voiceTexts }),
-            ...(expression === 'expressive' && { expressive: true }),
             ...(expression === 'neutral' && { steady: true }),
             ...(dub && { dub }),
             ...(several && { multiSpeaker: true, cast: castForVoicing(activeJob.cast, activeJob.speakerProfiles, voice.voiceId), peak: voice.mixPeak }),
@@ -4452,7 +4475,6 @@ export default function App() {
           language,
           tuneStability,
           steady: expression === 'neutral',
-          expressive: expression === 'expressive',
           ownTags: typedTags,
           stability,
           multiSpeaker: several,
@@ -7007,7 +7029,8 @@ export default function App() {
           voiceExpression={voiceExpression}
           onVoiceExpressionChange={handleVoiceExpressionChange}
           expressionPrep={expressionPrep}
-          expressionOfLine={expressionPrep && activeJob ? (segment: AudioSegment) => expressionOf(expressionTagsOf(activeJob), expressionLanguage, segment) : undefined}
+          expressionOfLine={expressionPrep && activeJob ? (segment: AudioSegment) => expressionOf(expressionTagsOf(activeJob), expressionLanguage, segment, expressionRules) : undefined}
+          oldExpressionOfLine={expressionPrep && activeJob ? (segment: AudioSegment) => oldExpressionOf(expressionTagsOf(activeJob), expressionLanguage, segment, expressionRules) : undefined}
           onExpressionLineChange={handleExpressionLineChange}
           pace={paceView}
           syncExpressionNote={dubbingHere ? syncExpressionNote : null}
@@ -7141,8 +7164,6 @@ export default function App() {
         dubVoiceSettings={elVoiceSettings}
         onDubVoiceSettingsChange={handleElVoiceSettingsChange}
         onDubModelIdChange={handleElModelIdChange}
-        dubExpressive={voiceExpression === 'expressive'}
-        onDubExpressiveChange={(on) => handleVoiceExpressionChange(on ? 'expressive' : 'off')}
         tuneStability={tuneStability}
         cartesiaAvailable={cartesiaConfigured}
         cartesiaPrefs={cartesiaVoice}

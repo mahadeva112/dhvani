@@ -1,5 +1,5 @@
 import type { AudioSegment } from '../types';
-import { apiUpload } from './apiClient';
+import { apiGet, apiUpload } from './apiClient';
 import { audioBufferToWav, readRange } from './audioService';
 import type { WaveAudio } from './waveform';
 import { speakerOf } from './speakers';
@@ -13,6 +13,19 @@ import { expressionOf, lineText, planExpression, wordsOf, type ExpressionSection
  */
 
 export * from './expressionTags';
+
+/**
+ * The tag rules the server hears lines with now, or undefined when it can't
+ * say (an older server): then no saved tags count as old.
+ */
+export const fetchTagRules = async (): Promise<string | undefined> => {
+  try {
+    const { rules } = await apiGet<{ rules?: string }>('/delivery/source-cues/rules');
+    return typeof rules === 'string' && rules ? rules : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 /** Rate the source is sent at: speech only needs to be heard, not played. */
 const LISTEN_SAMPLE_RATE = 16000;
@@ -36,16 +49,22 @@ const CONCURRENCY = 3;
 /**
  * Hears every section with a line not heard yet. `onSection` gets each
  * section's lines as soon as it is back (to save them), with how many of the
- * script's sections are heard by then. A line already heard keeps its tags.
+ * script's sections are heard by then. A line already heard with `rules`, or
+ * tagged by hand, keeps its tags; one heard with older rules is heard again.
  */
 export const hearExpression = async (
   audio: WaveAudio,
   segments: AudioSegment[],
   language: string,
   tags: ExpressionTags | undefined,
-  { signal, onSection }: { signal: AbortSignal; onSection: (entries: ExpressionTags, heard: number, total: number) => void }
+  { signal, onSection, rules }: {
+    signal: AbortSignal;
+    /** `heardWith` is the rules the server tagged this section with (it may have changed since `rules` was asked). */
+    onSection: (entries: ExpressionTags, heard: number, total: number, heardWith: string | undefined) => void;
+    rules?: string;
+  }
 ) => {
-  const plan = planExpression(segments, language, tags);
+  const plan = planExpression(segments, language, tags, rules);
   const total = plan.sections.length;
   let heard = total - plan.toHear.length;
   let next = 0;
@@ -61,15 +80,17 @@ export const hearExpression = async (
     const speakers = section.indexes.map((i) => speakerOf(segments[i]));
     if (new Set(speakers).size > 1) form.append('speakers', JSON.stringify(speakers));
     if (language) form.append('language', language);
-    const result = await apiUpload<{ lines: string[] }>('/delivery/source-cues/section', form, { signal });
+    const result = await apiUpload<{ lines: string[]; rules?: string }>('/delivery/source-cues/section', form, { signal });
+    // Saved with the rules it was heard with; an older server says none, so it counts as heard now.
+    const heardWith = typeof result?.rules === 'string' && result.rules ? result.rules : rules;
     const entries: ExpressionTags = {};
     section.indexes.forEach((i, k) => {
-      if (expressionOf(tags, language, segments[i])) return;
+      if (expressionOf(tags, language, segments[i], rules)) return;
       const said = result?.lines?.[k];
-      entries[plan.keys[i]] = { text: typeof said === 'string' && wordsOf(said) === wordsOf(lines[k]) ? said : lines[k] };
+      entries[plan.keys[i]] = { text: typeof said === 'string' && wordsOf(said) === wordsOf(lines[k]) ? said : lines[k], ...(heardWith ? { rules: heardWith } : {}) };
     });
     heard += 1;
-    onSection(entries, heard, total);
+    onSection(entries, heard, total, heardWith);
   };
 
   const worker = async () => {

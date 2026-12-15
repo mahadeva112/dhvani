@@ -575,20 +575,22 @@ interface ExpressDubWizardProps {
   elModelId?: string;
   onElModelIdChange?: (modelId: string) => void;
   elModels?: ElevenLabsModel[];
-  /** How much expression the dub is voiced with: Neutral, Natural (from the source audio) or Expressive. */
+  /** How much expression the dub is voiced with: Off, Neutral or Natural (from the source audio). */
   voiceExpression?: VoiceExpression;
   onVoiceExpressionChange?: (expression: VoiceExpression) => void;
   /** Natural heard ahead of Dub: the chip on Review and the note under Expression; null when Natural isn't in use. */
   expressionPrep?: ExpressionPrepView | null;
   /** A line's Natural tags, if heard for it as it is now. */
   expressionOfLine?: (segment: AudioSegment) => ExpressionLine | null;
+  /** A line's tags heard with older tag rules, shown faded while it is heard again. */
+  oldExpressionOfLine?: (segment: AudioSegment) => ExpressionLine | null;
   /** A line's tags changed by hand on Review. */
   onExpressionLineChange?: (segment: AudioSegment, tagged: string) => void;
   /** Match the original's pace and pauses: the Tags window, and the chips on Review's open line while it is on. */
   pace?: PaceView | null;
   /** What Expression did for the Dub & sync running now, for its progress page. */
   syncExpressionNote?: string | null;
-  /** The Cartesia model a Cartesia dub is voiced with: Natural and Expressive need a sonic-3 one. */
+  /** The Cartesia model a Cartesia dub is voiced with: Natural needs a sonic-3 one. */
   cartesiaModelId?: string;
   /** How a Cartesia voice is voiced (model, speed, emotion), for the voice's read of a line on Source & voice. */
   cartesiaVoice?: CartesiaVoicePrefs;
@@ -800,6 +802,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onVoiceExpressionChange,
   expressionPrep = null,
   expressionOfLine,
+  oldExpressionOfLine,
   onExpressionLineChange,
   pace: paceView = null,
   syncExpressionNote = null,
@@ -1385,10 +1388,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const castVoiceIds = multiSpeaker ? Object.values(activeJob?.cast || {}).map((each) => each?.voiceId).filter((id): id is string => Boolean(id)) : [];
   const takesCues = takesTagsOn(voiceEngine === 'cartesia') && castVoiceIds.every((id) => takesTagsOn(isCartesiaVoice(id)));
   const notTagged = multiSpeaker
-    ? "Natural and Expressive need every speaker's voice on Eleven v3 or v4 (or Sonic 3 for a Cartesia voice)."
+    ? "Natural needs every speaker's voice on Eleven v3 or v4 (or Sonic 3 for a Cartesia voice)."
     : voiceEngine === 'cartesia'
-      ? 'Natural and Expressive need a Sonic 3 model.'
-      : 'Natural and Expressive need Eleven v3 or v4.';
+      ? 'Natural needs a Sonic 3 model.'
+      : 'Natural needs Eleven v3 or v4.';
   const speakerColorOf = useMemo(() => new Map(speakers.map((sp) => [sp.name, sp.color])), [speakers]);
   // Sync settings from the header's menu: the Dub step's rail opens its own window, with Fit and Sync; any other step opens it on its own.
   const onDubStep = activeStep === 3 && Boolean(activeJob);
@@ -5581,6 +5584,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         <ExpressionTagChips
                           text={tgtText}
                           entry={expressionOfLine(seg)}
+                          old={oldExpressionOfLine?.(seg) ?? null}
                           listening={expressionPrep.state === 'listening'}
                           onChange={(tagged) => onExpressionLineChange(seg, tagged)}
                         />
@@ -5588,7 +5592,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       {/* Every other line still being heard says so while its tags come. */}
                       {!isOpen && expressionPrep?.state === 'listening' && expressionOfLine && tgtText.trim() && !expressionOfLine(seg) && (
                         <div className="mt-1">
-                          <ExpressionLineHearing />
+                          <ExpressionLineHearing updating={Boolean(oldExpressionOfLine?.(seg))} />
                         </div>
                       )}
                       {(() => {
@@ -5761,14 +5765,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               />
             )}
 
-            {/* Tags: each line's pace, delivery and pause, to look over; they change on the open line. */}
+            {/* Tags: the script as the voice reads it, and each line's pace and pause; they change on the open line. */}
             {paceView && tagsOpen && (
               <FloatingWindow
                 title={
                   <>
                     <Tag className="w-3.5 h-3.5 text-indigo-300" aria-hidden="true" />
                     Tags
-                    <span className="text-slate-500 font-normal">· {paceView.on ? 'matched to the original' : 'off'}</span>
+                    <span className="text-slate-500 font-normal">· {voiceExpression === 'natural' ? 'Natural' : 'no Natural'}{paceView.on ? ' · pace on' : ''}</span>
                   </>
                 }
                 width={448}
@@ -5779,6 +5783,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   pace={paceView}
                   segments={segments}
                   deliveryOf={expressionOfLine ? (seg) => expressionOfLine(seg)?.text ?? null : undefined}
+                  oldDeliveryOf={oldExpressionOfLine ? (seg) => oldExpressionOfLine(seg)?.text ?? null : undefined}
+                  natural={voiceExpression === 'natural' && Boolean(expressionPrep)}
+                  onNatural={takesCues && onVoiceExpressionChange && !isSyncing ? () => onVoiceExpressionChange('natural') : undefined}
                   openId={openCueId}
                   onPick={(seg) => {
                     setOpenCueId(String(seg.id));
@@ -6921,11 +6928,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                               ? cartesia
                                 ? 'Follows how the original speaker spoke: each line gets one mild emotion, like calm or curious.'
                                 : 'Follows how the original speaker spoke: their pace and pauses, with calm tags only.'
-                              : current === 'expressive'
-                                ? cartesia
-                                  ? 'The voice takes its emotion from the words. Can sound dramatic.'
-                                  : 'Adds emotion tags guessed from the script. Can sound dramatic.'
-                                : takesCues
+                              : takesCues
                                   ? "Calm and steady in the speaker's own voice. No tags, one tone throughout."
                                   : `Calm and steady in the speaker's own voice. ${notTagged}`
                         }
@@ -6939,7 +6942,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                             { id: 'off', label: 'Off' },
                             { id: 'neutral', label: 'Neutral' },
                             { id: 'natural', label: 'Natural', off: !takesCues, title: takesCues ? undefined : notTagged },
-                            { id: 'expressive', label: 'Expressive', off: !takesCues, title: takesCues ? undefined : notTagged },
                           ]}
                         />
                       </VoiceRow>

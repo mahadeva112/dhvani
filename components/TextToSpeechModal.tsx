@@ -97,7 +97,7 @@ interface StudioPrefs {
   outputFormat: string;
   voices: Partial<Record<VoiceEngine, string>>;
   el: {
-    /** Use the dub's model, voice settings and delivery cues, so a take sounds like the dub. */
+    /** Use the dub's model and voice settings, so a take sounds like the dub. */
     followDub: boolean;
     modelId: string;
     useOwnSettings: boolean;
@@ -199,14 +199,12 @@ interface TextToSpeechModalProps {
   /** The dub's ElevenLabs model, used until the studio has its own. */
   elModelId: string;
   /**
-   * The dub's ElevenLabs settings (null: the voice's own) and delivery cues.
+   * The dub's ElevenLabs settings (null: the voice's own).
    * With the setters given, the studio can share them ("Same as the dub").
    */
   dubVoiceSettings?: ElevenLabsVoiceSettings | null;
   onDubVoiceSettingsChange?: (settings: ElevenLabsVoiceSettings | null) => void;
   onDubModelIdChange?: (modelId: string) => void;
-  dubExpressive?: boolean;
-  onDubExpressiveChange?: (enabled: boolean) => void;
   /** The dub's auto-tune stability switch, so a long take is voiced the way a dub is. */
   tuneStability?: boolean;
   /** True when a Cartesia key is set up. */
@@ -233,8 +231,6 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
   dubVoiceSettings = null,
   onDubVoiceSettingsChange,
   onDubModelIdChange,
-  dubExpressive = false,
-  onDubExpressiveChange,
   tuneStability = true,
   cartesiaAvailable = false,
   cartesiaPrefs,
@@ -302,8 +298,8 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
     [persist]
   );
   const setOwnEl = (patch: Partial<StudioPrefs['el']>) => updatePrefs((p) => ({ ...p, el: { ...p.el, ...patch } }));
-  // "Same as the dub": the model, settings and delivery cues are the dub's own, read and written there.
-  const canFollowDub = Boolean(onDubVoiceSettingsChange && onDubModelIdChange && onDubExpressiveChange);
+  // "Same as the dub": the model and settings are the dub's own, read and written there. Auto delivery cues stay the studio's.
+  const canFollowDub = Boolean(onDubVoiceSettingsChange && onDubModelIdChange);
   const followDub = prefs.el.followDub && canFollowDub;
   const el: StudioPrefs['el'] = followDub
     ? {
@@ -311,14 +307,12 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
         modelId: elModelId || prefs.el.modelId,
         useOwnSettings: !dubVoiceSettings,
         settings: dubVoiceSettings || prefs.el.settings,
-        expressive: dubExpressive,
       }
     : prefs.el;
   const setEl = (patch: Partial<StudioPrefs['el']>) => {
     if (!followDub) return setOwnEl(patch);
-    const { modelId, useOwnSettings, settings, expressive, ...rest } = patch;
+    const { modelId, useOwnSettings, settings, ...rest } = patch;
     if (modelId !== undefined) onDubModelIdChange?.(modelId);
-    if (expressive !== undefined) onDubExpressiveChange?.(expressive);
     if (useOwnSettings === true) onDubVoiceSettingsChange?.(null);
     else if (settings !== undefined || useOwnSettings === false) onDubVoiceSettingsChange?.({ ...(settings ?? el.settings) });
     if (Object.keys(rest).length) setOwnEl(rest);
@@ -328,7 +322,7 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
     setOwnEl(
       on
         ? { followDub: true }
-        : { followDub: false, modelId: el.modelId, useOwnSettings: el.useOwnSettings, settings: el.settings, expressive: el.expressive }
+        : { followDub: false, modelId: el.modelId, useOwnSettings: el.useOwnSettings, settings: el.settings }
     );
   const cartesia = cartesiaPrefs || { ...DEFAULT_CARTESIA_PREFS, modelId: CARTESIA_MODELS[0].id };
   const setCartesia = (patch: Partial<CartesiaVoicePrefs>) => onCartesiaPrefsChange?.({ ...cartesia, ...patch });
@@ -919,7 +913,7 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
                       toggle(
                         'Same as the dub',
                         followDub
-                          ? 'Model, settings and delivery cues are shared with the dub; changes here apply to it too'
+                          ? 'Model and settings are shared with the dub; changes here apply to it too'
                           : 'This studio keeps its own model and settings',
                         followDub,
                         setFollowDub

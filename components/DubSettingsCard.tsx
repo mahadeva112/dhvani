@@ -257,7 +257,7 @@ const FIT_CHOICES: Choice<SyncFitMode>[] = [
 ];
 
 const QUALITY_SHORT: Record<DubAudioQuality, string> = { pcm_48000: 'WAV 48 kHz', mp3_44100_192: 'MP3 192', mp3_44100_128: 'MP3 128' };
-const EXPRESSION_LABEL: Record<VoiceExpression, string> = { off: 'Off', neutral: 'Neutral', natural: 'Natural', expressive: 'Expressive' };
+const EXPRESSION_LABEL: Record<VoiceExpression, string> = { off: 'Off', neutral: 'Neutral', natural: 'Natural' };
 
 const ms = (v: number) => `${Math.round(v * 1000)} ms`;
 const percent = (v: number) => `${Math.round(v * 100)}%`;
@@ -285,11 +285,7 @@ const expressionNote = (value: VoiceExpression, takesCues: boolean, cartesia: bo
       ? cartesia
         ? 'Follows how the original speaker spoke: each line gets one mild emotion.'
         : 'Follows how the original speaker spoke: their pace and pauses, with calm tags only.'
-      : value === 'expressive'
-        ? cartesia
-          ? 'The voice takes its emotion from the words. Can sound dramatic.'
-          : 'Adds emotion tags guessed from the script. Can sound dramatic.'
-        : takesCues
+      : takesCues
           ? 'Calm and steady in the speaker\'s own voice. No tags, one tone throughout.'
           : `Calm and steady in the speaker's own voice. ${notTagged}`;
 
@@ -410,10 +406,10 @@ export interface DubSettingsCardProps {
   expression?: {
     value: VoiceExpression;
     onChange: (value: VoiceExpression) => void;
-    /** Natural and Expressive can be picked: a model that performs tags, one voice. */
+    /** Natural can be picked: every voice on a model that performs tags. */
     takesCues: boolean;
     cartesia: boolean;
-    /** Why Natural and Expressive can't be picked. */
+    /** Why Natural can't be picked. */
     notTagged: string;
     /** With Natural: how far it is heard ahead of Dub (see ExpressionPrep.tsx). */
     prep?: React.ReactNode;
@@ -751,7 +747,6 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
                   { id: 'off', label: 'Off' },
                   { id: 'neutral', label: 'Neutral' },
                   { id: 'natural', label: 'Natural', disabled: !expression.takesCues, hint: expression.takesCues ? undefined : expression.notTagged },
-                  { id: 'expressive', label: 'Expressive', disabled: !expression.takesCues, hint: expression.takesCues ? undefined : expression.notTagged },
                 ]}
                 onPick={expression.onChange}
                 disabled={disabled}

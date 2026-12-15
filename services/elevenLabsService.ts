@@ -109,11 +109,15 @@ export const performsAudioTags = (modelId: string) => /^eleven_v[34]/.test(model
 /**
  * How much expression a dub is voiced with. Off: the script as written, in the voice's own settings,
  * nothing added. Neutral: no tags, the voice held calm and even. Natural: tagged from how the original
- * speaker spoke. Expressive: tags guessed from the script. Natural and Expressive need one voice on a
- * model that performs tags (on Cartesia, a sonic-3 model; see cartesiaForExpression); anything else is
- * voiced as Neutral.
+ * speaker spoke. Natural needs every voice on a model that performs tags (on Cartesia, a sonic-3 model;
+ * see cartesiaForExpression); anything else is voiced as Neutral. (Expressive, tags guessed from the
+ * script alone, was removed on 2026-12-15: it added drama the speaker never had.)
  */
-export type VoiceExpression = 'off' | 'neutral' | 'natural' | 'expressive';
+export type VoiceExpression = 'off' | 'neutral' | 'natural';
+
+/** A saved choice read back: Expressive, removed, becomes Natural (it hears the original instead of guessing). */
+export const savedVoiceExpression = (saved: string | null | undefined): VoiceExpression | null =>
+  saved === 'off' || saved === 'neutral' || saved === 'natural' ? saved : saved === 'expressive' ? 'natural' : null;
 
 /** v3 ignores speed and v4 sets its pace from audio tags; the v1 models reject it. */
 export const modelTakesSpeed = (modelId: string) => !performsAudioTags(modelId) && !/_v1$/.test(modelId);

@@ -26,6 +26,8 @@ export interface ExpressionPrepView {
   /** Lines of the script, and how many of them are not heard yet. */
   lines: number;
   linesLeft: number;
+  /** Of those, lines heard before with older tag rules: heard again, their old tags shown faded meanwhile. */
+  updating?: number;
   /** When the run hearing now began (listening only), for its seconds. */
   startedAt?: number;
   /** A run just finished: "Tags ready" shows for a moment, then `onDoneSeen`. */
@@ -84,14 +86,20 @@ export const ExpressionPrepChip: React.FC<{ view: ExpressionPrepView }> = ({ vie
   }
   if (view.state === 'listening') {
     const linesHeard = view.lines - view.linesLeft;
+    // Only lines heard before with older rules left: the run updates them.
+    const updatingOnly = Boolean(view.updating) && view.updating === view.linesLeft;
     return (
       <span
         className="h-7 pl-2 pr-0.5 shrink-0 rounded-full border border-indigo-500/40 bg-indigo-500/10 text-indigo-100 text-[12px] flex items-center gap-1.5 whitespace-nowrap"
         role="status"
-        title={`Expression: hearing the original speaker to tag ${view.linesLeft} ${view.linesLeft === 1 ? 'line' : 'lines'} (${view.heard} of ${view.total} parts done, ${seconds} s so far). Words never change; Dub can voice at once after.`}
+        title={
+          updatingOnly
+            ? `Expression: the tag rules were updated, so ${view.linesLeft} ${view.linesLeft === 1 ? 'line is' : 'lines are'} heard again with them (${view.heard} of ${view.total} parts done, ${seconds} s so far). Tags you changed by hand stay. Words never change.`
+            : `Expression: hearing the original speaker to tag ${view.linesLeft} ${view.linesLeft === 1 ? 'line' : 'lines'} (${view.heard} of ${view.total} parts done, ${seconds} s so far). Words never change; Dub can voice at once after.`
+        }
       >
         <span className="w-3.5 h-3.5 rounded-full border-2 border-indigo-400/30 border-t-indigo-300 animate-spin" aria-hidden="true" />
-        <span>Hearing tags</span>
+        <span>{updatingOnly ? 'Updating tags' : 'Hearing tags'}</span>
         <span className="font-mono tabular-nums text-[11px] text-indigo-200/80">
           {linesHeard}/{view.lines} lines
         </span>
@@ -109,6 +117,14 @@ export const ExpressionPrepChip: React.FC<{ view: ExpressionPrepView }> = ({ vie
     );
   }
   if (view.state === 'waiting') {
+    if (view.updating && view.updating === view.linesLeft) {
+      return (
+        <span className={`${dot} text-indigo-300`} role="status" title={`The tag rules were updated: ${view.updating} ${view.updating === 1 ? 'line is' : 'lines are'} heard again with them in a moment. Tags you changed by hand stay.`} aria-label="Tags update in a moment">
+          <Ear className="w-3.5 h-3.5" />
+          <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-indigo-400" aria-hidden="true" />
+        </span>
+      );
+    }
     return view.someHeard ? (
       <span className={`${dot} text-amber-300`} role="status" title={`${parts(view.toHear)} changed since heard: only those parts of the original are heard again, in a moment.`} aria-label={`${parts(view.toHear)} changed`}>
         <Ear className="w-3.5 h-3.5" />
@@ -185,10 +201,13 @@ export const ExpressionPrepNote: React.FC<{ view: ExpressionPrepView; onSeeTags?
 };
 
 /** On a Review line not heard yet while its tags are being heard. */
-export const ExpressionLineHearing: React.FC = () => (
-  <span className="inline-flex items-center gap-1.5 text-[11px] text-indigo-300" title="The original speaker is being heard for this line's tags. Words never change.">
+export const ExpressionLineHearing: React.FC<{ updating?: boolean }> = ({ updating = false }) => (
+  <span
+    className="inline-flex items-center gap-1.5 text-[11px] text-indigo-300"
+    title={updating ? "The tag rules were updated: this line's tags are being heard again. Words never change." : "The original speaker is being heard for this line's tags. Words never change."}
+  >
     <span className="w-3 h-3 rounded-full border-2 border-indigo-400/30 border-t-indigo-300 animate-spin" aria-hidden="true" />
-    Hearing tags…
+    {updating ? 'Updating tags…' : 'Hearing tags…'}
   </span>
 );
 
@@ -197,9 +216,11 @@ export const ExpressionTagChips: React.FC<{
   /** The line as written. */
   text: string;
   entry: ExpressionLine | null;
+  /** Tags heard with older rules, shown faded until the line is heard again (changing one keeps them as yours). */
+  old?: ExpressionLine | null;
   listening: boolean;
   onChange: (tagged: string) => void;
-}> = ({ text, entry, listening, onChange }) => {
+}> = ({ text, entry, old = null, listening, onChange }) => {
   const [picking, setPicking] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -211,8 +232,10 @@ export const ExpressionTagChips: React.FC<{
     return () => window.removeEventListener('pointerdown', close);
   }, [picking]);
   if (!text.trim()) return null;
-  const tagged = entry?.text ?? text;
-  const tags = entry ? tagsInLine(entry.text) : [];
+  const shown = entry ?? old;
+  const fading = !entry && Boolean(old);
+  const tagged = shown?.text ?? text;
+  const tags = shown ? tagsInLine(shown.text) : [];
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -221,9 +244,10 @@ export const ExpressionTagChips: React.FC<{
           key={`${i}-${t.tag}`}
           className={`inline-flex items-center gap-1.5 h-6 pl-2 pr-1 rounded-md border ${
             entry?.mine ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30' : 'bg-indigo-500/10 text-indigo-200 border-indigo-500/25'
-          }`}
+          } ${fading ? 'opacity-50' : ''}`}
+          title={fading ? 'Heard with the old tag rules: replaced when this line is heard again. Changing it keeps it as yours.' : undefined}
         >
-          <span className="font-mono">[{t.tag}]</span>
+          <span className={`font-mono ${fading ? 'line-through decoration-slate-500' : ''}`}>[{t.tag}]</span>
           {t.before && <span className="text-slate-500">before “{t.before}”</span>}
           <button
             type="button"
@@ -238,7 +262,11 @@ export const ExpressionTagChips: React.FC<{
       ))}
       {!entry &&
         (listening ? (
-          <ExpressionLineHearing />
+          <ExpressionLineHearing updating={fading} />
+        ) : fading ? (
+          <span className="text-slate-500" title="The tag rules were updated: this line is heard again with them in a moment.">
+            Old tags · updated in a moment
+          </span>
         ) : (
           <span className="text-slate-500">Expression: not heard yet</span>
         ))}

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { upload, cleanupUploads } from '../middleware/upload.js';
 import { ApiError } from '../errors.js';
-import { matchSourceDelivery, tagClip } from '../lib/sourceCues.js';
+import { matchSourceDelivery, tagClip, tagRulesVersion } from '../lib/sourceCues.js';
 import { cutAudioClip } from '../lib/media.js';
 import { cancelledError } from '../lib/http.js';
 
@@ -53,6 +53,17 @@ deliveryRouter.post(
   })
 );
 
+/**
+ * GET /api/delivery/source-cues/rules — the tag rules lines are heard with
+ * now, `{ rules }`. Lines heard ahead of Dub with other rules are heard again.
+ */
+deliveryRouter.get(
+  '/delivery/source-cues/rules',
+  asyncHandler(async (_req, res) => {
+    res.json({ rules: tagRulesVersion() });
+  })
+);
+
 /** Longest clip one section request takes: a section is 90 s, with room for its padding. */
 const SECTION_CLIP_SECONDS = 120;
 
@@ -64,7 +75,8 @@ const SECTION_CLIP_SECONDS = 120;
  * it, see groupSections in sourceSections.js), `lines` a JSON list of the
  * section's dub lines in spoken order, `language` their language and
  * `speakers` (optional) a JSON list of who says each line, sent when more
- * than one person speaks. Responds `{ lines, tagged }`, each line with tags or as written.
+ * than one person speaks. Responds `{ lines, tagged, rules }`, each line with tags or
+ * as written, and the tag rules it was heard with.
  */
 deliveryRouter.post(
   '/delivery/source-cues/section',

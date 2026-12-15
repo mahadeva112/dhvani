@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acceptSourceCues, performanceTag, groupSections, buildSourceCuePrompt, SECTION_SECONDS, speakerLabels, dropSpeakerLabel } from './sourceCues.js';
+import { acceptSourceCues, performanceTag, groupSections, buildSourceCuePrompt, SECTION_SECONDS, speakerLabels, dropSpeakerLabel, tagRulesVersion } from './sourceCues.js';
 import { cleanTextForNaturalSpeech, readSettings, NEUTRAL_VOICE } from '../providers/elevenlabs/speech.js';
 import { splitPassages } from './ttsText.js';
 
@@ -115,4 +115,10 @@ test('voice expression Neutral holds every read calm and even, without slowing i
   assert.equal(even.similarity_boost, 0.95);
   // Without Neutral, settings the user chose are kept.
   assert.deepEqual(readSettings(lively, 'eleven_v3', { explicit: true, count: 3 }).settings, lively);
+});
+
+test('tag rules version is a short steady mark of the whole prompt', () => {
+  const version = tagRulesVersion();
+  assert.match(version, /^[0-9a-z]{1,8}$/);
+  assert.equal(tagRulesVersion(), version);
 });

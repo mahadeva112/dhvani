@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Tag } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Tag } from 'lucide-react';
 import type { AudioSegment } from '../../types';
 import { Select, type SelectOption } from '../Select';
 import { ToolTip, toolIcon } from './ReviewMenus';
 import { LONG_PAUSE, PACE_LABEL, paceCounts, type LinePace, type LinePaceInfo, type PaceEdit } from '../../services/linePace';
 import { tagsInLine } from '../../services/expressionTags';
+import { scriptPieces, taggedScript, taggedScriptText, type TaggedLine } from '../../services/taggedScript';
 
 /**
  * Match the original's pace and pauses on Review (final mock, 2026-11-30):
@@ -111,7 +112,7 @@ export const TagsButton: React.FC<{ on: boolean; open: boolean; onOpen: () => vo
     <button type="button" onClick={onOpen} aria-label="Tags" className={toolIcon(open)}>
       <Tag className="w-4 h-4" />
     </button>
-    <ToolTip title="Tags" detail={on ? 'Pace, delivery and pauses of every line' : "Off · match the original's pace and pauses"} />
+    <ToolTip title="Tags" detail={on ? 'The script as the voice reads it, and each line\'s pace and pause' : 'The script as the voice reads it, with its tags'} />
   </div>
 );
 
@@ -129,7 +130,7 @@ const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padSta
  * line with its pace, delivery tags and pause. It follows the open line; a
  * click on a line opens it in Review.
  */
-export const TagsWindowBody: React.FC<{
+const PaceBody: React.FC<{
   pace: PaceView;
   segments: AudioSegment[];
   /** A line's Natural delivery text with its tags, when Natural is on and the line was heard. */
@@ -166,7 +167,7 @@ export const TagsWindowBody: React.FC<{
 
   if (!pace.on) {
     return (
-      <div className="w-[26rem] max-w-full p-4 grid gap-3.5 text-[12.5px] text-slate-400 leading-relaxed">
+      <div className="w-full p-4 grid gap-3.5 text-[12.5px] text-slate-400 leading-relaxed">
         <div className="flex items-start gap-3">
           <div className="flex-1">
             <div className="text-[13.5px] font-semibold text-slate-100">Match the original's pace and pauses</div>
@@ -211,7 +212,7 @@ export const TagsWindowBody: React.FC<{
   );
 
   return (
-    <div className="w-[28rem] max-w-full flex flex-col" style={{ maxHeight: 'min(70vh, 640px)' }}>
+    <div className="flex flex-col min-h-0 flex-1">
       <div className="px-4 pt-3 pb-2.5 grid gap-2.5 border-b border-edge">
         <div className="flex items-center gap-2.5 text-[12.5px] text-slate-300">
           <PaceSwitch on onChange={pace.onSwitch} />
@@ -304,6 +305,268 @@ export const TagsWindowBody: React.FC<{
         })}
       </div>
       <div className="px-4 py-2 border-t border-edge text-[11.5px] text-slate-500">Click a line to open it in Review. Its pace and pause change there.</div>
+    </div>
+  );
+};
+
+/* ---------- Script: the whole dub as the voice reads it (Mock A, docs/tagged-script-view-mocks.html) ---------- */
+
+type ScriptLayout = 'lines' | 'paragraph';
+type TagsTab = 'script' | 'pace';
+
+const readStored = <T extends string>(key: string, allowed: T[], fallback: T): T => {
+  try {
+    const saved = localStorage.getItem(key) as T | null;
+    return saved && allowed.includes(saved) ? saved : fallback;
+  } catch {
+    return fallback;
+  }
+};
+const store = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+};
+
+/** One line's words with its tags as small chips where the voice gets them. */
+const ScriptText: React.FC<{ text: string }> = ({ text }) => (
+  <>
+    {scriptPieces(text).map((piece, i) =>
+      piece.kind === 'words' ? (
+        <React.Fragment key={i}>{piece.text}</React.Fragment>
+      ) : piece.kind === 'dots' ? (
+        <span key={i} className="text-slate-500">
+          {piece.text}
+        </span>
+      ) : (
+        <span
+          key={i}
+          className={`inline-block align-[2px] mx-0.5 px-1 rounded-[5px] border font-mono text-[10.5px] leading-[16px] whitespace-nowrap ${
+            piece.kind === 'pause' ? 'bg-amber-500/10 text-amber-200 border-amber-500/30' : 'bg-indigo-500/15 text-indigo-200 border-indigo-500/30'
+          }`}
+        >
+          {piece.text}
+        </span>
+      )
+    )}
+  </>
+);
+
+const ScriptBody: React.FC<{
+  pace: PaceView;
+  segments: AudioSegment[];
+  deliveryOf?: (segment: AudioSegment) => string | null;
+  oldDeliveryOf?: (segment: AudioSegment) => string | null;
+  /** Expression is Natural; else `onNatural`, when given, turns it on. */
+  natural: boolean;
+  onNatural?: () => void;
+  openId: string | null;
+  onPick: (segment: AudioSegment) => void;
+}> = ({ pace, segments, deliveryOf, oldDeliveryOf, natural, onNatural, openId, onPick }) => {
+  const [layout, setLayout] = useState<ScriptLayout>(() => readStored('dhvani.tagsWindow.layout', ['lines', 'paragraph'], 'lines'));
+  const [copied, setCopied] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  // Worked out each time: the tags come from functions the parent makes anew, and it is quick.
+  const lines: TaggedLine[] = taggedScript(segments, { deliveryOf, oldDeliveryOf, pace: pace.on ? pace.lines : null });
+  const tagCount = lines.reduce((n, line) => n + line.tags, 0);
+  const most = Math.max(1, ...lines.map((line) => line.tags));
+  const end = Math.max(1, ...segments.map((s) => s.endTime || 0));
+
+  useEffect(() => {
+    if (!openId) return;
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-script-line="${CSS.escape(openId)}"]`);
+    if (row && listRef.current) {
+      const box = listRef.current.getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      if (r.top < box.top || r.bottom > box.bottom) listRef.current.scrollTop += r.top - box.top - box.height / 2 + r.height / 2;
+    }
+  }, [openId, layout]);
+
+  if (!natural && !pace.on && tagCount === 0) {
+    return (
+      <div className="p-4 grid gap-3 text-[12.5px] text-slate-400 leading-relaxed">
+        <div className="text-[13.5px] font-semibold text-slate-100">No tags yet</div>
+        <p>
+          Expression is not Natural, so the lines are read as written. Natural hears the original speaker and tags each line with how it was said; the words never
+          change, and the script and subtitles get no tags.
+        </p>
+        {onNatural && (
+          <button
+            type="button"
+            onClick={onNatural}
+            className="justify-self-start h-8 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[12.5px] font-semibold cursor-default"
+          >
+            Use Natural
+          </button>
+        )}
+        <p className="text-slate-500">Pace and pauses has its own tab here.</p>
+      </div>
+    );
+  }
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(taggedScriptText(lines));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {}
+  };
+  const pickLayout = (next: ScriptLayout) => {
+    setLayout(next);
+    store('dhvani.tagsWindow.layout', next);
+  };
+  const oldTip = 'Heard with the old tag rules: replaced when this line is heard again.';
+
+  return (
+    <div className="flex flex-col min-h-0 flex-1">
+      <div className="px-3 py-2 flex items-center gap-2 border-b border-edge">
+        <div className="inline-flex rounded-lg border border-edge overflow-hidden text-[11.5px]" role="radiogroup" aria-label="Script layout">
+          {(['lines', 'paragraph'] as ScriptLayout[]).map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={layout === id}
+              onClick={() => pickLayout(id)}
+              className={`px-2.5 h-6 cursor-default ${layout === id ? 'bg-slate-800 text-slate-100 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+            >
+              {id === 'lines' ? 'Lines' : 'Paragraph'}
+            </button>
+          ))}
+        </div>
+        <span className="flex-1" />
+        <span className="text-[11px] text-slate-500 tabular-nums">
+          {tagCount} {tagCount === 1 ? 'tag' : 'tags'} · {lines.length} lines
+        </span>
+        <button
+          type="button"
+          onClick={copy}
+          className="h-6 px-2 inline-flex items-center gap-1 rounded-md border border-edge text-[11.5px] text-slate-300 hover:text-slate-100 hover:border-slate-500 cursor-default"
+          title="Copy the script as the voice reads it: one line each, tags in brackets, ready to paste into ElevenLabs."
+        >
+          {copied ? <Check className="w-3 h-3 text-emerald-300" /> : <Copy className="w-3 h-3" />}
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      {/* Tags per line along the whole video: where they gather. A click opens the line. */}
+      <div className="relative h-[22px] mx-3 mt-2 mb-1" title="Tags per line along the video. Click to open the line there.">
+        {lines.map((line) => (
+          <button
+            key={String(line.segment.id)}
+            type="button"
+            onClick={() => onPick(line.segment)}
+            aria-label={`Line ${line.index + 1}: ${line.tags} tags`}
+            className="absolute bottom-0 rounded-[2px] cursor-default"
+            style={{
+              left: `${(line.segment.startTime / end) * 100}%`,
+              width: `max(2px, calc(${((line.segment.endTime - line.segment.startTime) / end) * 100}% - 1px))`,
+              height: `${Math.max(12, (line.tags / most) * 100)}%`,
+              backgroundColor: String(line.segment.id) === openId ? '#f43f5e' : line.tags ? '#818cf8' : '#334155',
+              opacity: line.old ? 0.5 : 1,
+            }}
+          />
+        ))}
+      </div>
+      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar text-[13.5px] text-slate-200 leading-[1.95]">
+        {layout === 'lines' ? (
+          lines.map((line) => {
+            const open = String(line.segment.id) === openId;
+            return (
+              <button
+                key={String(line.segment.id)}
+                type="button"
+                data-script-line={String(line.segment.id)}
+                onClick={() => onPick(line.segment)}
+                title={line.old ? oldTip : undefined}
+                className={`w-full text-left px-3 py-1 flex gap-2 border-b border-edge/60 cursor-default ${open ? 'bg-slate-800/60 shadow-[inset_2px_0_0_#f43f5e]' : 'hover:bg-slate-800/30'} ${line.old ? 'opacity-50' : ''}`}
+              >
+                <span className="w-[3.25rem] shrink-0 pt-[3px] font-mono text-[10.5px] leading-[1.6] text-slate-500 tabular-nums">
+                  {line.index + 1} {clock(line.segment.startTime)}
+                </span>
+                <span className="min-w-0">
+                  <ScriptText text={line.text} />
+                </span>
+              </button>
+            );
+          })
+        ) : (
+          <p className="px-4 py-2">
+            {lines.map((line) => {
+              const open = String(line.segment.id) === openId;
+              return (
+                <span
+                  key={String(line.segment.id)}
+                  data-script-line={String(line.segment.id)}
+                  onClick={() => onPick(line.segment)}
+                  title={line.old ? oldTip : undefined}
+                  className={`rounded cursor-default ${open ? 'bg-slate-700/60 shadow-[0_0_0_2px_rgba(51,65,85,0.6)]' : 'hover:bg-slate-800/50'} ${line.old ? 'opacity-50' : ''}`}
+                >
+                  <ScriptText text={line.text} />{' '}
+                </span>
+              );
+            })}
+          </p>
+        )}
+      </div>
+      <div className="px-4 py-2 border-t border-edge text-[11.5px] text-slate-500">
+        What the voice reads{pace.on ? ', pace and pauses included' : ''}. Click a line to open it in Review; its tags change there.
+      </div>
+    </div>
+  );
+};
+
+/**
+ * The Tags window: Script (the whole dub as the voice reads it, to look over
+ * and copy) and Pace (Match the original's pace and pauses). The tab picked
+ * is kept.
+ */
+export const TagsWindowBody: React.FC<{
+  pace: PaceView;
+  segments: AudioSegment[];
+  /** A line's Natural delivery text with its tags, when Natural is on and the line was heard. */
+  deliveryOf?: (segment: AudioSegment) => string | null;
+  /** A line's Natural text heard with older tag rules (heard again soon). */
+  oldDeliveryOf?: (segment: AudioSegment) => string | null;
+  natural?: boolean;
+  onNatural?: () => void;
+  openId: string | null;
+  onPick: (segment: AudioSegment) => void;
+}> = ({ pace, segments, deliveryOf, oldDeliveryOf, natural = false, onNatural, openId, onPick }) => {
+  const [tab, setTab] = useState<TagsTab>(() => readStored('dhvani.tagsWindow.tab', ['script', 'pace'], 'script'));
+  const pick = (next: TagsTab) => {
+    setTab(next);
+    store('dhvani.tagsWindow.tab', next);
+  };
+  return (
+    <div className="w-[28rem] max-w-full flex flex-col" style={{ maxHeight: 'min(70vh, 640px)' }}>
+      <div className="flex gap-1 px-2 border-b border-edge text-[12px]" role="tablist" aria-label="Tags">
+        {(['script', 'pace'] as TagsTab[]).map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => pick(id)}
+            className={`px-2.5 py-1.5 -mb-px border-b-2 cursor-default ${tab === id ? 'border-indigo-500 text-slate-100' : 'border-transparent text-slate-400 hover:text-slate-200'}`}
+          >
+            {id === 'script' ? 'Script' : 'Pace'}
+          </button>
+        ))}
+      </div>
+      {tab === 'script' ? (
+        <ScriptBody
+          pace={pace}
+          segments={segments}
+          deliveryOf={deliveryOf}
+          oldDeliveryOf={oldDeliveryOf}
+          natural={natural}
+          onNatural={onNatural}
+          openId={openId}
+          onPick={onPick}
+        />
+      ) : (
+        <PaceBody pace={pace} segments={segments} deliveryOf={deliveryOf} openId={openId} onPick={onPick} />
+      )}
     </div>
   );
 };

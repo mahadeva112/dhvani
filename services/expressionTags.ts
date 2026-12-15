@@ -16,10 +16,15 @@ import { groupSections, PERFORMANCE_TAGS, wordsOf } from '../server/lib/sourceSe
 
 export { PERFORMANCE_TAGS, wordsOf };
 
-/** A line's dub text with its tags, and whether the user changed them by hand (kept when its section is heard again). */
+/**
+ * A line's dub text with its tags, whether the user changed them by hand
+ * (kept when its section is heard again), and the tag rules they were heard
+ * with (see tagRulesVersion in server/lib/sourceCues.js).
+ */
 export interface ExpressionLine {
   text: string;
   mine?: boolean;
+  rules?: string;
 }
 
 /** Each line's tags, by expressionLineKey. */
@@ -41,11 +46,29 @@ const hashOf = (text: string) => {
 export const expressionLineKey = (language: string, segment: AudioSegment) =>
   `${language}|${segment.startTime.toFixed(2)}|${segment.endTime.toFixed(2)}|${hashOf(lineText(segment))}`;
 
-/** A line's saved tags, if they were made for it as it is now. */
-export const expressionOf = (tags: ExpressionTags | undefined, language: string, segment: AudioSegment): ExpressionLine | null => {
+/** A line's saved tags for it as it is now, under any rules. */
+const savedFor = (tags: ExpressionTags | undefined, language: string, segment: AudioSegment): ExpressionLine | null => {
   const entry = tags?.[expressionLineKey(language, segment)];
   // The words must still be the line's own; anything else is voiced as written.
   return entry && wordsOf(entry.text) === wordsOf(lineText(segment)) ? entry : null;
+};
+
+/**
+ * Tags heard with other rules than `rules` (the ones the server tags with now).
+ * The user's own are never old; with `rules` unknown nothing is.
+ */
+export const isOldRules = (entry: ExpressionLine, rules: string | undefined) => Boolean(rules && !entry.mine && entry.rules !== rules);
+
+/** A line's saved tags, if they were made for it as it is now, with the rules of now. */
+export const expressionOf = (tags: ExpressionTags | undefined, language: string, segment: AudioSegment, rules?: string): ExpressionLine | null => {
+  const entry = savedFor(tags, language, segment);
+  return entry && !isOldRules(entry, rules) ? entry : null;
+};
+
+/** A line's tags heard with older rules, shown faded on Review while it is heard again. */
+export const oldExpressionOf = (tags: ExpressionTags | undefined, language: string, segment: AudioSegment, rules?: string): ExpressionLine | null => {
+  const entry = savedFor(tags, language, segment);
+  return entry && isOldRules(entry, rules) ? entry : null;
 };
 
 export interface ExpressionSection {
@@ -61,10 +84,10 @@ export interface ExpressionPlan {
   keys: string[];
 }
 
-export const planExpression = (segments: AudioSegment[], language: string, tags: ExpressionTags | undefined): ExpressionPlan => {
+export const planExpression = (segments: AudioSegment[], language: string, tags: ExpressionTags | undefined, rules?: string): ExpressionPlan => {
   const sections: ExpressionSection[] = groupSections(segments.map((s) => ({ start: s.startTime, end: s.endTime, text: lineText(s) })));
   const keys = segments.map((s) => expressionLineKey(language, s));
-  const heard = (i: number) => Boolean(expressionOf(tags, language, segments[i]));
+  const heard = (i: number) => Boolean(expressionOf(tags, language, segments[i], rules));
   return { sections, toHear: sections.filter((section) => !section.indexes.every(heard)), keys };
 };
 
@@ -79,9 +102,9 @@ export const keepCurrent = (tags: ExpressionTags, segments: AudioSegment[], lang
 };
 
 /** The segments as the voice reads them: each heard line's text with its tags. */
-export const taggedSegments = (segments: AudioSegment[], language: string, tags: ExpressionTags | undefined): AudioSegment[] =>
+export const taggedSegments = (segments: AudioSegment[], language: string, tags: ExpressionTags | undefined, rules?: string): AudioSegment[] =>
   segments.map((segment) => {
-    const entry = lineText(segment) ? expressionOf(tags, language, segment) : null;
+    const entry = lineText(segment) ? expressionOf(tags, language, segment, rules) : null;
     return entry ? { ...segment, textTarget: entry.text, targetText: undefined } : segment;
   });
 

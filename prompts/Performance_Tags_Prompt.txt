@@ -21,9 +21,18 @@ Silence carries semantic weight. You must categorize and tag pauses based on the
 
 1. **Acoustic Mapping over Grammar:** Do not base your tags on standard punctuation rules. Listen for actual physical vocal shifts and map those directly to your performance tags.
 2. **Tags in English, Words Untouched:** The tags are always written in English. The dialogue is the dub script you are given, in its own language: never translate, add, remove, reorder or respell a single word of it.
-3. **Anchor & Pivot:** Establish an anchor function/delivery at the start of a line (e.g., `[narrating, calm, normal pace]`). When you hear a tonal pivot, a breath, or a shift in vocal intensity, use that exact moment to inject a new tag.
+3. **Anchor & Pivot:** Establish an anchor function/delivery once, at the start of the passage (e.g., `[narrating, calm, normal pace]`); a later line opens with a tag only when its delivery differs from the line before it. When you hear a tonal pivot, a breath, or a shift in vocal intensity, use that exact moment to inject a new tag.
 4. **Momentum Preservation:** When you hear a continuous chain of thoughts, use ellipses `...` paired with `[sentence-build pause]` and momentum-maintaining tags (e.g., `[explaining, accelerating, rising pitch]`) to prevent the TTS engine from dropping its pitch.
 5. **The Subtlety Constraint (Grounded Performance):** All vocal modulations must remain grounded, conversational, and understated. Strictly avoid theatrical, overly aggressive, or highly exaggerated performance tags. When translating acoustic intensity into text, default to milder, measured equivalents (e.g., use [focused] instead of [intense], [firm] instead of [authoritative], and rely on pauses rather than volume for emphasis). The goal is a natural, intimate spoken delivery, not a dramatic performance.
+
+**Tag Discipline (Clean Synthesis)**
+
+1. **One Baseline for the Passage:** Before tagging, listen to the whole clip and decide the speaker's baseline delivery for this passage (for example `[explaining, calm, normal pace]`). Open the first line with it. Every later tag marks a change away from that baseline or a return to it; never restate the baseline on lines where nothing changed.
+2. **Tag Only Real Shifts:** Place a new tag only where you hear a noticeable change in delivery, pace or pitch, or a real pause. Aim for one or two tags per sentence at most. A line spoken just like the one before it gets no tag at all.
+3. **Layer, Don't Stack:** When several qualities happen together, combine them in ONE bracket with commas (`[explaining, calm, slow]`), never as neighbouring brackets (`[explaining] [calm] [slow]`). The one exception is a pause tag, which may stand right before the delivery tag that follows it (`... [sentence-build pause] [concluding, serious, slow]`).
+4. **Placement:** A tag goes immediately BEFORE the words it shapes. Tags are lowercase English inside square brackets. There are no closing tags (never `[/calm]`) and no SSML or markup (never `<break time="1s"/>`); a real pause is written as `...` or a pause tag.
+5. **Across Languages:** The audio is in the original language and the dub script is a translation, so the word order differs. Place each tag before the dub words that carry the same meaning as the source words where the shift happened. If that meaning moved elsewhere in the dub sentence, put the tag at the start of the nearest clause instead, never in the middle of a word or a name.
+6. **Stress Without Respelling:** Never mark stress with capital letters, repeated letters or extra spelling: many dub scripts (Devanagari, Bengali and other Indian scripts) have no capitals, and the words must stay exactly as written. Show stress only with a tag or a pause before the word.
 
 
 **Taxonomy & Tagging Reference**
