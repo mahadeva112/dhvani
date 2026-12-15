@@ -1,9 +1,13 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertCircle, Check, ChevronRight, Clapperboard, Copy, Film, Image as ImageIcon, LoaderCircle, RotateCw, ScanEye, Trash2, X } from 'lucide-react';
+import { Check, Clapperboard, Film, Image as ImageIcon, LoaderCircle, RotateCw, ScanEye, Trash2, X } from 'lucide-react';
 import { generateTimelineClip, getMediaGenerationSettings, type ClipProgress, type GenerationProfile } from '../services/mediaGeneration';
 import { boxAtPlayhead, boxInGap, cleanGenerations, dragBox, insertTrack, MIN_BOX_SECONDS, openStretchAt, videoInsertEnd, BOX_SECONDS, type HeldSpan, type SavedTakes, type VideoGenerations, type VideoInsert } from '../services/videoEdit';
 import { explainGenerationError } from '../services/generationErrors';
+import { ProblemNote, RegenForm, RegenPage, type ShotStatus } from './RegenerateClip';
+import { cleanRegens, MAX_REGEN_SECONDS, regenText, shotPrompt, wordsToWrite, type RegenGroup, type RegenShot } from '../services/regenerate';
+import { readStretch, type StretchSource } from '../services/regenerateRead';
+import type { TextItem } from '../services/textOverlay';
 import type { LaneClock } from './SyncEditTimeline';
 import { formatTimecode } from './TimelineControls';
 import {
@@ -47,6 +51,10 @@ export interface GenerateBox extends HeldSpan {
   accepted?: boolean;
   /** Set when it lands: the clip is the user's own picture as it is (a slow push in). */
   asIs?: boolean;
+  /** Regenerate in the dub language: the group and shot it makes (-1: the box holding a group not made yet). */
+  regen?: { group: string; shot: number };
+  /** Made as soon as it is on the timeline (a regenerated shot). */
+  go?: boolean;
 }
 
 /** What is said on the timeline, for the Visual Director. */
@@ -66,10 +74,10 @@ type Takes = SavedTakes;
 const STOPPED = 'Stopped when Video edit closed: nothing was placed.';
 
 /** What the project keeps: boxes (none running) and every take. */
-const toSaved = (boxes: GenerateBox[], takes: Record<string, Takes>): VideoGenerations | null => {
-  if (boxes.length === 0 && Object.keys(takes).length === 0) return null;
+const toSaved = (boxes: GenerateBox[], takes: Record<string, Takes>, regens: RegenGroup[]): VideoGenerations | null => {
+  if (boxes.length === 0 && Object.keys(takes).length === 0 && regens.length === 0) return null;
   return {
-    boxes: boxes.map(({ id, track, start, end, kind, prompt, useFrame, reference, model, error, retake, state, reason, placement, refId, accepted }) => ({
+    boxes: boxes.map(({ id, track, start, end, kind, prompt, useFrame, reference, model, error, retake, state, reason, placement, refId, accepted, regen }) => ({
       id, track, start, end, kind, prompt, useFrame, reference,
       ...(model && { model }),
       error: state === 'running' ? STOPPED : error,
@@ -79,15 +87,18 @@ const toSaved = (boxes: GenerateBox[], takes: Record<string, Takes>): VideoGener
       ...(placement && { placement }),
       ...(refId && { refId }),
       ...(accepted && { accepted }),
+      ...(regen && { regen }),
     })),
     takes,
+    ...(regens.length > 0 && { regens }),
   };
 };
 /** What the project keeps, in short, so a save happens only on a real change (not on each progress tick). */
-const fingerprint = (boxes: GenerateBox[], takes: Record<string, Takes>) =>
+const fingerprint = (boxes: GenerateBox[], takes: Record<string, Takes>, regens: RegenGroup[]) =>
   JSON.stringify([
+    regens.map(({ shots, ...g }) => [g, shots.map(({ thumb, ...shot }) => [shot, thumb?.length ?? 0])]),
     boxes.map((b) => [b.id, b.track, b.start, b.end, b.kind, b.prompt, b.useFrame, b.reference?.name ?? '', b.reference?.size ?? 0, b.model ?? '',
-      b.state === 'running' ? STOPPED : b.error, b.state === 'suggested', b.retake ?? '', b.reason ?? '', b.placement ?? '', b.refId ?? '', Boolean(b.accepted)]),
+      b.state === 'running' ? STOPPED : b.error, b.state === 'suggested', b.retake ?? '', b.reason ?? '', b.placement ?? '', b.refId ?? '', Boolean(b.accepted), b.regen ?? null]),
     Object.entries(takes).map(([id, t]) => [id, t.prompt, t.kind, t.files.length, t.shown, t.models ?? []]),
   ]);
 
@@ -155,6 +166,7 @@ export const useGenerateBoxes = ({
   director,
   saved,
   onSave,
+  regenerate = null,
 }: {
   clips: VideoInsert[];
   limit: number;
@@ -169,17 +181,30 @@ export const useGenerateBoxes = ({
   /** Puts a finished file where the box is (or on a free track over it); its new clip id. */
   land: (file: File, box: GenerateBox, hasAudio: boolean, signal: AbortSignal) => Promise<string>;
   /** Plays a new take in a clip's place; the clip's new id. */
-  retake: (clipId: string, file: File) => Promise<string | null>;
+  retake: (clipId: string, file: File, silent?: boolean) => Promise<string | null>;
   /** Shows another take in a clip's place, without a message; the clip's new id. */
-  flip: (clipId: string, file: File) => Promise<string | null>;
+  flip: (clipId: string, file: File, silent?: boolean) => Promise<string | null>;
   onMessage: (text: string) => void;
   director?: DirectorSource | null;
   /** What the project kept (job.videoGenerations), read once when Video edit opens. */
   saved?: unknown;
   /** Keeps the boxes and takes with the project; null when there are none. */
   onSave?: (generations: VideoGenerations | null) => void;
+  /** Regenerate in the dub language; null when there is no dub language. */
+  regenerate?: RegenerateHost | null;
 }) => {
-  const [first] = useState(() => cleanGenerations(saved, new Set(clips.map((clip) => clip.id))));
+  const [first] = useState(() => {
+    const ids = new Set(clips.map((clip) => clip.id));
+    const kept = cleanGenerations(saved, ids);
+    const regens = cleanRegens(kept.regens, ids);
+    // A box of a group that is gone goes with it.
+    return { ...kept, regens, boxes: kept.boxes.filter((box) => !box.regen || regens.some((g) => g.id === box.regen?.group)) };
+  });
+  const [regens, setRegens] = useState<RegenGroup[]>(first.regens);
+  const [regenSteps, setRegenSteps] = useState<Record<string, string>>({});
+  const [regenPage, setRegenPage] = useState<string | null>(null);
+  const [videoGateway, setVideoGateway] = useState<GatewayInfo | null>(null);
+  const readTasks = useRef(new Map<string, AbortController>());
   const [boxes, setBoxes] = useState<GenerateBox[]>(() =>
     first.boxes.map(({ suggested, placement, ...box }) => ({
       ...box,
@@ -203,20 +228,21 @@ export const useGenerateBoxes = ({
   const [open, setOpen] = useState<string | null>(null);
   const [takes, setTakes] = useState<Record<string, Takes>>(first.takes);
   // Kept with the project on every real change; a box being made is kept as stopped, so reopening offers Try again.
-  const savedPrint = useRef(fingerprint(boxes, takes));
+  const savedPrint = useRef(fingerprint(boxes, takes, regens));
   const save = useRef(onSave);
   save.current = onSave;
   useEffect(() => {
-    const print = fingerprint(boxes, takes);
+    const print = fingerprint(boxes, takes, regens);
     if (print === savedPrint.current) return;
     savedPrint.current = print;
-    save.current?.(toSaved(boxes, takes));
-  }, [boxes, takes]);
+    save.current?.(toSaved(boxes, takes, regens));
+  }, [boxes, takes, regens]);
   const work = useRef(new Map<string, AbortController>());
-  const latest = useRef({ boxes, land, retake, flip, takes, board });
-  latest.current = { boxes, land, retake, flip, takes, board };
+  const latest = useRef({ boxes, land, retake, flip, takes, board, regens, regenerate, clips });
+  latest.current = { boxes, land, retake, flip, takes, board, regens, regenerate, clips };
   useEffect(() => () => {
     work.current.forEach((task) => task.abort());
+    readTasks.current.forEach((task) => task.abort());
     planTask.current?.abort();
   }, []);
 
@@ -226,6 +252,13 @@ export const useGenerateBoxes = ({
   const drop = (id: string) => {
     work.current.get(id)?.abort();
     work.current.delete(id);
+    // The box holding a group not made yet takes the group with it.
+    const holder = boxes.find((box) => box.id === id && box.regen?.shot === -1)?.regen?.group;
+    if (holder && regens.find((g) => g.id === holder)?.state !== 'made') {
+      readTasks.current.get(holder)?.abort();
+      setRegens((list) => list.filter((g) => g.id !== holder));
+      setRegenPage((was) => (was === holder ? null : was));
+    }
     setBoxes((list) => list.filter((box) => box.id !== id));
     setOpen((was) => (was === id ? null : was));
   };
@@ -270,9 +303,214 @@ export const useGenerateBoxes = ({
     if (existing) return setOpen(existing.id);
     add(
       { track: insertTrack(clip), start: clip.start, end: videoInsertEnd(clip, limit) },
-      { retake: clip.id, kind: info?.kind ?? 'image', prompt: info?.prompt ?? '', useFrame: info?.useFrame ?? false, reference: info?.reference ?? null }
+      { retake: clip.id, kind: info?.kind ?? 'image', prompt: info?.prompt ?? '', useFrame: info?.useFrame ?? false, reference: info?.reference ?? null, ...regenMarkOf(clip.id) }
     );
   };
+
+  /* ---- Regenerate in the dub language (Mock A: on the clip; Mock B: shot by shot) ---- */
+
+  const updateGroup = (id: string, patch: Partial<RegenGroup>) => setRegens((list) => list.map((g) => (g.id === id ? { ...g, ...patch } : g)));
+  const updateShot = (id: string, n: number, patch: Partial<RegenShot>) =>
+    setRegens((list) => list.map((g) => (g.id === id ? { ...g, shots: g.shots.map((shot, i) => (i === n ? { ...shot, ...patch } : shot)) } : g)));
+  /** The regenerated shot a clip is, so a new take of it still belongs to its shot. */
+  const regenMarkOf = (clipId: string): Partial<GenerateBox> => {
+    for (const g of latest.current.regens) {
+      const shot = g.shots.findIndex((s) => s.clipId === clipId);
+      if (shot >= 0) return { regen: { group: g.id, shot } };
+    }
+    return {};
+  };
+  /** A clip took another id (a new take, another take shown): its shot follows. */
+  const renameRegenClip = (from: string, to: string) =>
+    setRegens((list) => list.map((g) => (g.shots.some((s) => s.clipId === from) ? { ...g, shots: g.shots.map((s) => (s.clipId === from ? { ...s, clipId: to } : s)) } : g)));
+  const setStep = (id: string, text: string) =>
+    setRegenSteps(({ [id]: _, ...rest }) => (text ? { ...rest, [id]: text } : rest));
+  /** The lowest unlocked track from `from` up with `start`–`end` free of clips and boxes. */
+  const freeTrackFrom = (from: number, start: number, end: number) => {
+    const taken = [
+      ...clips.map((clip) => ({ track: insertTrack(clip), start: clip.start, end: videoInsertEnd(clip, limit) })),
+      ...held(),
+    ];
+    for (let track = Math.max(2, from); ; track++) {
+      if (locked.has(track)) continue;
+      if (!taken.some((span) => span.track === track && span.start < end - 1e-3 && span.end > start + 1e-3) || track > 64) return track;
+    }
+  };
+
+  /** Right-click → Regenerate in <language>: a box over the clip (or, for V1, at the playhead) and its form. */
+  const startRegen = (from: 'v1' | VideoInsert) => {
+    const host = regenerate;
+    if (!host) return;
+    const source = from === 'v1' ? 'v1' : from.id;
+    const waiting = source !== 'v1' && regens.find((g) => g.source === source && g.state !== 'made');
+    const waitingBox = waiting && boxes.find((box) => box.regen?.group === waiting.id && box.regen.shot === -1);
+    if (waitingBox) return setOpen(waitingBox.id);
+    let start: number;
+    let end: number;
+    let track: number;
+    if (from === 'v1') {
+      start = Math.max(0, Math.min(now(), limit - 0.5));
+      end = Math.min(limit, start + 8);
+      track = freeTrackFrom(2, start, start + 0.5);
+      const open = openStretchAt(clips, held(), start, limit, track);
+      if (open) end = Math.min(end, open.end);
+    } else {
+      start = from.start;
+      end = videoInsertEnd(from, limit);
+      track = freeTrackFrom(insertTrack(from) + 1, start, end);
+    }
+    end = Math.min(end, start + MAX_REGEN_SECONDS);
+    if (end - start < 0.5) return onMessage('Too short to regenerate: pick a stretch of at least half a second.');
+    const group: RegenGroup = {
+      id: crypto.randomUUID(),
+      source,
+      name: from === 'v1' ? 'V1' : from.file.name,
+      track,
+      start,
+      end,
+      language: host.language,
+      note: '',
+      how: 'frame',
+      textBy: 'dhvani',
+      state: 'draft',
+      shots: [],
+    };
+    setRegens((list) => [...list, group]);
+    add({ track, start, end }, { kind: 'video', regen: { group: group.id, shot: -1 } });
+    if (from === 'v1') onMessage('Drag the box over the part of the video to make again, then Read the clip.');
+    // A clip is read at once: its words show in the form.
+    else void readGroup(group, { start, end });
+  };
+
+  /** Reads the group's stretch: its shots, what each shows, its words in the language. */
+  const readGroup = async (group: RegenGroup, span?: { start: number; end: number }) => {
+    const host = latest.current.regenerate;
+    if (!host) return;
+    const holder = latest.current.boxes.find((box) => box.regen?.group === group.id && box.regen.shot === -1);
+    let { start, end } = span ?? holder ?? group;
+    if (group.source !== 'v1') {
+      const clip = latest.current.clips.find((c) => c.id === group.source);
+      if (clip) {
+        start = Math.max(start, clip.start);
+        end = Math.min(end, videoInsertEnd(clip, limit));
+      }
+    }
+    const source = host.source(group.source);
+    if (!source || !(end - start >= 0.5)) {
+      updateGroup(group.id, { error: source ? 'The box is too short: drag it over at least half a second.' : 'The video to read is gone from the timeline.' });
+      return;
+    }
+    readTasks.current.get(group.id)?.abort();
+    const task = new AbortController();
+    readTasks.current.set(group.id, task);
+    setStep(group.id, 'Opening the video');
+    updateGroup(group.id, { error: undefined });
+    try {
+      const shots = await readStretch(source, { start, end, language: group.language, note: group.note }, task.signal, (text) => setStep(group.id, text));
+      updateGroup(group.id, { shots, start, end, state: 'read', error: undefined });
+    } catch (error) {
+      if (task.signal.aborted || aborted(error)) return;
+      updateGroup(group.id, { error: errorText(error) });
+      onMessage(`Reading the clip didn't work: ${errorText(error)}`);
+    } finally {
+      if (readTasks.current.get(group.id) === task) {
+        readTasks.current.delete(group.id);
+        setStep(group.id, '');
+      }
+    }
+  };
+
+  /** A box that makes shot `n` of a group, made as soon as it is on the timeline. */
+  const shotBox = (group: RegenGroup, n: number): GenerateBox => {
+    const shot = group.shots[n];
+    const clip = shot.clipId ? latest.current.clips.find((c) => c.id === shot.clipId) : undefined;
+    return {
+      id: crypto.randomUUID(),
+      ...(clip ? { track: insertTrack(clip), start: clip.start, end: videoInsertEnd(clip, limit), retake: clip.id } : { track: group.track, start: shot.start, end: shot.end }),
+      kind: 'video',
+      prompt: shotPrompt(shot, group),
+      useFrame: group.how === 'frame',
+      reference: null,
+      state: 'draft',
+      progress: null,
+      error: '',
+      regen: { group: group.id, shot: n },
+      go: true,
+    };
+  };
+  /** Regenerate: every shot not kept and not made yet goes to the video model. */
+  const makeGroup = (id: string) => {
+    const group = latest.current.regens.find((g) => g.id === id);
+    if (!group || group.shots.length === 0) return;
+    const busy = new Set(latest.current.boxes.filter((box) => box.regen?.group === id && box.state === 'running').map((box) => box.regen?.shot));
+    const made = group.shots.flatMap((shot, n) => (shot.keep || shot.clipId || busy.has(n) ? [] : [shotBox(group, n)]));
+    setBoxes((list) => [...list.filter((box) => !(box.regen?.group === id && (box.regen.shot === -1 || (box.state !== 'running' && made.some((m) => m.regen?.shot === box.regen?.shot))))), ...made]);
+    updateGroup(id, { state: 'made' });
+    setOpen(null);
+    onMessage(made.length ? `Making ${made.length} shot${made.length === 1 ? '' : 's'} in ${group.language} on V${group.track}. Keep editing; each lands when it is ready.` : '');
+  };
+  /** One shot again: a new take over its clip, or made for the first time. */
+  const redoShot = (id: string, n: number) => {
+    const group = latest.current.regens.find((g) => g.id === id);
+    if (!group?.shots[n]) return;
+    const box = shotBox(group, n);
+    setBoxes((list) => [...list.filter((b) => !(b.regen?.group === id && b.regen.shot === n && b.state !== 'running')), box]);
+    updateShot(id, n, { keep: undefined });
+  };
+  /** Use the original: the shot's new clip and its words go; the old video shows again. */
+  const useOriginal = (id: string, n: number) => {
+    const group = latest.current.regens.find((g) => g.id === id);
+    const shot = group?.shots[n];
+    if (!shot) return;
+    if (shot.clipId) regenerate?.removeClip(shot.clipId);
+    if (shot.textIds?.length) regenerate?.onTexts([], shot.textIds);
+    setBoxes((list) => list.filter((b) => !(b.regen?.group === id && b.regen.shot === n && b.state !== 'running')));
+    updateShot(id, n, { clipId: undefined, textIds: undefined, keep: true });
+  };
+  /** A shot's clip landed: it is the shot's now, and DHVANI writes its words over it (once). */
+  const regenLanded = (mark: { group: string; shot: number }, clipId: string) => {
+    const group = latest.current.regens.find((g) => g.id === mark.group);
+    const shot = group?.shots[mark.shot];
+    const host = latest.current.regenerate;
+    if (!group || !shot) return;
+    let textIds = shot.textIds;
+    const words = wordsToWrite(shot.texts).filter((t) => t.replace.trim() !== t.text.trim());
+    if (group.textBy === 'dhvani' && !textIds?.length && words.length && host) {
+      const items = words.map((t) => regenText(t, shot, crypto.randomUUID(), host.aspect));
+      host.onTexts(items, []);
+      textIds = items.map((item) => item.id);
+    }
+    updateShot(group.id, mark.shot, { clipId, keep: undefined, ...(textIds && { textIds }) });
+  };
+  const shotStatus = (group: RegenGroup, n: number): ShotStatus => {
+    const box = boxes.find((b) => b.regen?.group === group.id && b.regen.shot === n);
+    if (box?.state === 'running') {
+      const p = box.progress;
+      return { state: 'running', progress: p ? `${p.text}${p.percent != null ? ` ${Math.round(p.percent)}%` : ''}` : 'Making' };
+    }
+    if (box?.state === 'failed') return { state: 'failed', error: box.error };
+    if (box?.go) return { state: 'running', progress: 'Starting' };
+    const shot = group.shots[n];
+    return { state: shot?.clipId ? 'done' : shot?.keep ? 'kept' : 'waiting' };
+  };
+  // Shots to make start as soon as they are on the timeline.
+  useEffect(() => {
+    for (const box of boxes) {
+      if (!box.go || box.state !== 'draft') continue;
+      update(box.id, { go: false });
+      void run(box.id);
+    }
+  });
+  // The video model's name for the form and the page.
+  const regenShown = Boolean(regenPage) || boxes.some((box) => box.id === open && box.regen?.shot === -1);
+  useEffect(() => {
+    if (!regenShown) return;
+    let live = true;
+    void gatewayInfo('video').then((info) => live && setVideoGateway(info));
+    return () => {
+      live = false;
+    };
+  }, [regenShown]);
 
   /* ---- Visual Director ---- */
 
@@ -419,8 +657,16 @@ export const useGenerateBoxes = ({
       } else {
         let reference: File | null = null;
         if (box.kind === 'video') {
+          const group = box.regen ? latest.current.regens.find((g) => g.id === box.regen?.group) : undefined;
+          const source = group && box.useFrame ? latest.current.regenerate?.source(group.source) : null;
           if (box.reference) reference = box.reference;
-          else if (ref) reference = ref.file;
+          else if (source && group) {
+            // A regenerated shot starts from its own first frame, in the old video.
+            update(id, { progress: { text: 'Taking the frame', percent: null } });
+            const shot = group.shots[box.regen?.shot ?? -1];
+            const at = shot ? shot.start : box.start;
+            reference = await frameFromVideo(source.url, source.fileTime(Math.min(at + 0.04, (shot?.end ?? box.end) - 0.01)));
+          } else if (ref) reference = ref.file;
           else if (box.useFrame && frameAt) {
             update(id, { progress: { text: 'Taking the frame', percent: null } });
             reference = await frameAt(box.start);
@@ -437,16 +683,20 @@ export const useGenerateBoxes = ({
       const keep = { prompt: box.prompt.trim(), kind: box.kind, useFrame: box.useFrame, reference: box.reference };
       if (box.retake) {
         const before = now.takes[box.retake];
-        const placed = await now.retake(box.retake, file);
+        const placed = await now.retake(box.retake, file, Boolean(box.regen));
         if (!placed) throw new Error('The clip is gone or busy: the new take could not go in its place.');
         const files = [...(before?.files ?? []), file];
         const models = [...(before?.models ?? before?.files.map(() => '') ?? []), model ?? ''];
         setTakes(({ [box.retake]: _, ...rest }) => ({ ...rest, [placed]: { ...keep, files, models, shown: files.length - 1 } }));
+        renameRegenClip(box.retake, placed);
+        if (box.regen) regenLanded(box.regen, placed);
         onMessage(`Take ${files.length} of ${files.length} is in the clip's place. Click the take number to go back to another.`);
       } else {
         const asIs = ref?.role === 'asis';
-        const placed = await now.land(file, { ...box, asIs }, box.kind === 'video' && !asIs, task.signal);
+        // A regenerated shot is silent: the old video's own sound plays on under it.
+        const placed = await now.land(file, { ...box, asIs }, box.kind === 'video' && !asIs && !box.regen, task.signal);
         setTakes((all) => ({ ...all, [placed]: { ...keep, files: [file], models: [asIs ? 'your picture' : model ?? ''], shown: 0 } }));
+        if (box.regen) regenLanded(box.regen, placed);
       }
       work.current.delete(id);
       setBoxes((list) => list.filter((b) => b.id !== id));
@@ -462,9 +712,10 @@ export const useGenerateBoxes = ({
     const info = takes[clipId];
     if (!info || info.files.length < 2) return;
     const shown = (info.shown + 1) % info.files.length;
-    const placed = await latest.current.flip(clipId, info.files[shown]);
+    const placed = await latest.current.flip(clipId, info.files[shown], Boolean(regenMarkOf(clipId).regen));
     if (!placed) return;
     setTakes(({ [clipId]: _, ...rest }) => ({ ...rest, [placed]: { ...info, shown } }));
+    renameRegenClip(clipId, placed);
   };
 
   /* ---- dragging a box along or by an edge ---- */
@@ -500,6 +751,8 @@ export const useGenerateBoxes = ({
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       const from = drag.current;
       if (!from || from.id !== box.id || from.edge !== edge || box.retake) return;
+      // A group read already keeps its stretch (its shots are known); Read again after moving it.
+      if (box.regen?.shot === -1 && latest.current.regens.find((g) => g.id === box.regen?.group)?.state !== 'draft') return;
       if (!from.moved && Math.abs(e.clientX - from.x) < 3) return;
       from.moved = true;
       const dt = lane.timeAt(e.clientX) - lane.timeAt(from.x);
@@ -526,7 +779,18 @@ export const useGenerateBoxes = ({
         const failed = box.state === 'failed';
         const suggested = box.state === 'suggested';
         const percent = box.progress?.percent;
-        const label = running
+        const group = box.regen ? regens.find((g) => g.id === box.regen?.group) : undefined;
+        const step = group ? regenSteps[group.id] : '';
+        const shotOf = group && box.regen && box.regen.shot >= 0 ? `Shot ${box.regen.shot + 1}/${group.shots.length} · ` : '';
+        const label = group && box.regen?.shot === -1 && !running
+          ? step
+            ? `${step}…`
+            : group.state === 'read'
+              ? `Regenerate in ${group.language} · ${group.shots.length} shot${group.shots.length === 1 ? '' : 's'}`
+              : group.error
+                ? `Reading didn't work · click for more`
+                : `Regenerate in ${group.language} · ${length.toFixed(1)} s`
+          : shotOf + (running
           ? `${box.progress?.text ?? 'Working'}${percent != null ? ` ${Math.round(percent)}%` : ''}`
           : failed
             ? `${explainGenerationError(box.error, box.kind, box.model).title} · click for more`
@@ -536,7 +800,7 @@ export const useGenerateBoxes = ({
                 ? 'Generate again'
                 : box.accepted
                   ? `Accepted · ${length.toFixed(1)} s`
-                  : `Generate · ${length.toFixed(1)} s`;
+                  : `Generate · ${length.toFixed(1)} s`);
         return (
           <div
             key={box.id}
@@ -631,7 +895,57 @@ export const useGenerateBoxes = ({
   };
 
   const openBox = boxes.find((box) => box.id === open && box.state !== 'running') ?? null;
-  const popover = openBox
+  const openGroup = openBox?.regen?.shot === -1 ? regens.find((g) => g.id === openBox.regen?.group) : undefined;
+  const pageGroup = regenPage ? regens.find((g) => g.id === regenPage) : undefined;
+  const regenWindows = (
+    <>
+      {openBox && openGroup &&
+        createPortal(
+          <RegenForm
+            key={openBox.id}
+            boxId={openBox.id}
+            group={openGroup.state === 'draft' ? { ...openGroup, start: openBox.start, end: openBox.end } : openGroup}
+            step={regenSteps[openGroup.id] ?? ''}
+            videoModel={videoGateway ? videoGateway.model : null}
+            gap={videoGateway ? videoGateway.gap : null}
+            onChange={(patch) => updateGroup(openGroup.id, patch)}
+            onShot={(n, patch) => updateShot(openGroup.id, n, patch)}
+            onRead={() => void readGroup(openGroup)}
+            onMake={() => makeGroup(openGroup.id)}
+            onOpenPage={() => {
+              setOpen(null);
+              setRegenPage(openGroup.id);
+            }}
+            onRemove={() => drop(openBox.id)}
+            onClose={() => setOpen(null)}
+          />,
+          document.body
+        )}
+      {pageGroup &&
+        createPortal(
+          <RegenPage
+            group={pageGroup}
+            step={regenSteps[pageGroup.id] ?? ''}
+            videoModel={videoGateway ? videoGateway.model : null}
+            gap={videoGateway ? videoGateway.gap : null}
+            status={(n) => shotStatus(pageGroup, n)}
+            source={regenerate?.source(pageGroup.source) ?? null}
+            clipFile={(id) => regenerate?.clipFile(id)}
+            onChange={(patch) => updateGroup(pageGroup.id, patch)}
+            onShot={(n, patch) => updateShot(pageGroup.id, n, patch)}
+            onRead={() => void readGroup(pageGroup)}
+            onMake={() => makeGroup(pageGroup.id)}
+            onRedo={(n) => redoShot(pageGroup.id, n)}
+            onUseOriginal={(n) => useOriginal(pageGroup.id, n)}
+            onClose={() => setRegenPage(null)}
+          />,
+          document.body
+        )}
+    </>
+  );
+  const popover = openGroup
+    ? regenWindows
+    : openBox
     ? createPortal(
         <GenerateForm
           key={openBox.id}
@@ -652,7 +966,7 @@ export const useGenerateBoxes = ({
         />,
         document.body
       )
-    : null;
+    : regenWindows;
 
   const runningCount = boxes.filter((box) => box.state === 'running').length;
   const boardPanel = boardOpen
@@ -685,6 +999,14 @@ export const useGenerateBoxes = ({
       toggleBoard: () => setBoardOpen((was) => !was),
       boardPanel,
     },
+    /** Regenerate in the dub language. */
+    regen: {
+      language: regenerate?.language ?? '',
+      start: startRegen,
+      /** The page of the group a regenerated clip belongs to, if it does. */
+      pageFor: (clipId: string) => regens.find((g) => g.source === clipId || g.shots.some((s) => s.clipId === clipId))?.id ?? null,
+      openPage: (groupId: string) => setRegenPage(groupId),
+    },
     boxes,
     /** Room the boxes hold on their tracks. */
     held: held(),
@@ -698,6 +1020,20 @@ export const useGenerateBoxes = ({
     hasBoxes: (track: number) => boxes.some((box) => box.track === track),
   };
 };
+
+/** What Regenerate needs from Video edit. */
+export interface RegenerateHost {
+  /** The dub language. */
+  language: string;
+  /** The picture's width over its height, for placing words. */
+  aspect: number;
+  /** Where V1 ('v1') or a clip (its id) plays from; null when it is gone. */
+  source: (from: string) => StretchSource | null;
+  /** Adds texts and takes texts away (by id) in one change. */
+  onTexts: (add: TextItem[], remove: string[]) => void;
+  removeClip: (id: string) => void;
+  clipFile: (id: string) => File | undefined;
+}
 
 /* ---------- the small form on a box ---------- */
 
@@ -1166,48 +1502,3 @@ const ReferenceBoardPanel: React.FC<{
   );
 };
 
-/** A failed generation, explained: what went wrong, what to do, and the gateway's own words under Details. */
-const ProblemNote: React.FC<{ raw: string; kind: GenerationProfile; model?: string }> = ({ raw, kind, model }) => {
-  const problem = explainGenerationError(raw, kind, model);
-  const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  return (
-    <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/[.07] px-2.5 py-2 text-[11.5px]">
-      <p className="flex items-start gap-1.5 font-semibold text-rose-200">
-        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden="true" />
-        <span className="min-w-0">{problem.title}</span>
-      </p>
-      <p className="mt-1 pl-5 leading-snug text-slate-300">{problem.fix}</p>
-      {model && <p className="mt-1 pl-5 text-[10.5px] text-slate-500">{kind === 'image' ? 'Image' : 'Video'} model: <span className="font-mono text-slate-400">{model}</span></p>}
-      {problem.details !== problem.fix && (
-        <div className="mt-1.5 pl-5">
-          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex items-center gap-1 text-[10.5px] text-slate-400 hover:text-slate-200">
-            <ChevronRight className={`w-3 h-3 transition-transform ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
-            Details
-          </button>
-          {open && (
-            <div className="mt-1 relative">
-              <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md bg-black/40 p-2 pr-7 font-mono text-[10px] leading-snug text-slate-400 [scrollbar-width:thin]">
-                {problem.details}
-              </pre>
-              <button
-                type="button"
-                aria-label="Copy the details"
-                title="Copy the details"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(problem.details).then(() => {
-                    setCopied(true);
-                    window.setTimeout(() => setCopied(false), 1500);
-                  });
-                }}
-                className="absolute top-1 right-1 grid place-items-center w-5 h-5 rounded text-slate-500 hover:text-slate-200 hover:bg-white/10"
-              >
-                {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-};

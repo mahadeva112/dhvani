@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Video edit
+
+- **Regenerate in the dub language.** Right-click a clip and choose **Regenerate in <language>…** (for the main video, right-click V1's name and choose **…at the playhead**, then drag the box over the part). DHVANI cuts it into shots, reads what each one shows and the words written in it, with those words in the dub language. **Regenerate** makes each shot again with the video model from its own first frame, on the track above; the old video stays under it. **Shots…** opens a window with the old and new shot side by side, **Again** and **Use the original** per shot, how to make it, and who writes the words (DHVANI over the shot, or the model). Subtitles burned into the video are found apart and left out, since the dub has its own captions; one click marks a word as a subtitle or as part of the picture. New shots are silent, so the old sound plays on. Everything is saved with the project.
+- The track height panel shows whole: wide enough for its text, and above the time ruler.
+
 ### API settings
 
 - Image generation and Video generation show live gateway status, response times and searchable models. Use **Try it** to generate and preview an image, video or animation with its saved settings.

@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>পুরনো ক্লিপ আপনার ভাষায় আবার বানানো: মক</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", sans-serif; padding:28px 16px; }
+  main { max-width:1400px; margin:0 auto; display:grid; gap:26px; }
+  h1 { font-size:22px; font-weight:600; } h2 { font-size:16px; font-weight:600; } h3 { font-size:13px; font-weight:600; color:#cbd5e1; }
+  .lead { font-size:13.5px; color:#94a3b8; line-height:1.7; max-width:72rem; }
+  .lead b, .note b { color:#e2e8f0; font-weight:600; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:16px; display:grid; gap:14px; }
+  .card.pick { border-color:rgba(110,231,183,.45); }
+  .note { font-size:12.5px; color:#94a3b8; line-height:1.7; }
+  .note ul { margin:4px 0 0; padding-left:18px; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-right:6px; vertical-align:2px; }
+  .tag.rec { background:#13322a; color:#6ee7b7; } .tag.alt { background:#1e293b; color:#94a3b8; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .dim { color:#64748b; }
+  .two { display:grid; grid-template-columns: minmax(0,1fr) 330px; gap:14px; align-items:start; }
+  @media (max-width:1100px) { .two { grid-template-columns:1fr; } }
+  .btn { display:inline-flex; align-items:center; gap:6px; height:24px; padding:0 9px; border:1px solid #2c303a; border-radius:7px; font-size:11.5px; color:#e2e8f0; background:#181b22; white-space:nowrap; }
+  .btn.pri { background:#4f46e5; border-color:#4f46e5; color:#fff; font-weight:600; }
+  .btn.ghost { background:none; border-color:transparent; color:#94a3b8; }
+  .btn.on { background:#1e2540; border-color:#4f5bd5; color:#c7d2fe; }
+  kbd { font-family: ui-monospace, Consolas, monospace; font-size:10px; border:1px solid #3a3f4b; border-bottom-width:2px; border-radius:4px; padding:0 4px; color:#cbd5e1; background:#151821; }
+
+  /* ---------- timeline ---------- */
+  .ed { border:1px solid #2a2d35; border-radius:12px; overflow:hidden; background:#0b0c10; font-size:11px; }
+  .tbar { display:flex; align-items:center; gap:6px; padding:6px 10px; border-bottom:1px solid #1f2229; background:#0e0f13; }
+  .tc { font-family: ui-monospace, Consolas, monospace; color:#fbbf24; font-size:13px; letter-spacing:.5px; margin-right:6px; }
+  .sp { flex:1; }
+  .tl { display:grid; grid-template-columns:56px minmax(0,1fr); }
+  .hd { border-right:1px solid #1f2229; background:#0e0f13; }
+  .hd div { height:34px; display:flex; align-items:center; padding-left:9px; color:#94a3b8; font-weight:600; border-bottom:1px solid #16181d; }
+  .hd div.r { height:22px; } .hd div.a { height:38px; }
+  .lanes { position:relative; }
+  .lane { position:relative; height:34px; border-bottom:1px solid #16181d; }
+  .lane.a { height:38px; background:#0d1013; }
+  .ruler { position:relative; height:22px; border-bottom:1px solid #1f2229; background:#0e0f13; }
+  .ruler span { position:absolute; top:5px; font-size:9.5px; color:#64748b; font-family: ui-monospace, Consolas, monospace; transform:translateX(-50%); }
+  .ruler i { position:absolute; bottom:0; width:1px; height:5px; background:#334155; }
+  .clip { position:absolute; top:3px; bottom:3px; border-radius:4px; overflow:hidden; border:1px solid #3b6d5a; background:#1d3b31; color:#d1fae5; font-size:10px; padding:2px 6px; white-space:nowrap; }
+  .clip.v1 { background:repeating-linear-gradient(90deg,#283447 0 44px,#1f2a3a 44px 46px); border-color:#2f3d52; color:#cbd5e1; }
+  .clip.v1 b { background:#2b4a8a; padding:0 5px; border-radius:2px; font-weight:600; }
+  .clip.ai { border-color:#4a5a8f; background:linear-gradient(180deg,#26304f,#1d2540); color:#dbe3ff; }
+  .clip .take { position:absolute; right:4px; top:2px; font-size:9px; background:#0b0c10cc; color:#a5b4fc; padding:0 4px; border-radius:3px; }
+  .line { position:absolute; top:4px; bottom:4px; border-radius:4px; background:#2a2440; border:1px solid #4a3f72; color:#ddd6fe; font-size:10px; padding:3px 6px; overflow:hidden; white-space:nowrap; }
+  .line.pick { background:#3b2f63; border-color:#a78bfa; box-shadow:0 0 0 1px #a78bfa inset; }
+  .ph { position:absolute; top:0; bottom:0; width:1px; background:#ef4444; z-index:5; }
+  .ph::before { content:""; position:absolute; top:0; left:-5px; border:5px solid transparent; border-top:7px solid #ef4444; }
+
+  .ghost { position:absolute; top:3px; bottom:3px; border-radius:4px; border:1.5px dashed #818cf8; background:rgba(99,102,241,.12); color:#c7d2fe; font-size:10px; padding:2px 6px; white-space:nowrap; overflow:hidden; z-index:3; }
+  .ghost .h { position:absolute; top:-1px; bottom:-1px; width:5px; background:#818cf8; }
+  .ghost .h.l { left:-2px; border-radius:3px 0 0 3px; } .ghost .h.r { right:-2px; border-radius:0 3px 3px 0; }
+  .ghost.run { border-style:solid; border-color:#5b63b5; background:repeating-linear-gradient(135deg,rgba(99,102,241,.22) 0 8px,rgba(99,102,241,.08) 8px 16px); }
+  .ghost .pbar { position:absolute; left:0; bottom:0; height:3px; background:#818cf8; }
+  .ghost .x { position:absolute; right:4px; top:2px; color:#94a3b8; }
+  .gaphint { position:absolute; top:3px; bottom:3px; border-radius:4px; border:1px dashed #3a4256; background:rgba(148,163,184,.05); color:#94a3b8; font-size:10px; display:flex; align-items:center; justify-content:center; gap:6px; }
+  .range { position:absolute; top:0; bottom:0; background:rgba(56,189,248,.08); border-left:1px solid #38bdf8; border-right:1px solid #38bdf8; z-index:1; pointer-events:none; }
+  .range .io { position:absolute; top:3px; font-size:9px; font-weight:700; color:#0b0c10; background:#38bdf8; padding:0 3px; border-radius:2px; }
+
+  /* popover anchored to a ghost */
+  .pop { position:absolute; z-index:10; width:360px; background:#15171d; border:1px solid #343947; border-radius:11px; box-shadow:0 14px 40px rgba(0,0,0,.55); font-size:11.5px; }
+  .pop::after { content:""; position:absolute; left:var(--arrow,40px); bottom:-7px; width:12px; height:12px; background:#15171d; border-right:1px solid #343947; border-bottom:1px solid #343947; transform:rotate(45deg); }
+  .pop .ph2 { display:flex; align-items:center; gap:8px; padding:8px 11px; border-bottom:1px solid #22252d; color:#94a3b8; }
+  .pop .ph2 b { color:#e2e8f0; font-weight:600; }
+  .pop .pb { padding:10px 11px; display:grid; gap:8px; }
+  .pop .pf { display:flex; align-items:center; gap:6px; padding:8px 11px; border-top:1px solid #22252d; }
+  .seg { display:inline-flex; border:1px solid #2c303a; border-radius:7px; overflow:hidden; }
+  .seg span { padding:3px 10px; color:#94a3b8; } .seg span.on { background:#1e2540; color:#c7d2fe; }
+  .ta { border:1px solid #2c303a; border-radius:8px; background:#0e1015; padding:7px 9px; color:#e2e8f0; min-height:46px; line-height:1.5; }
+  .ta .caret { display:inline-block; width:1px; height:12px; background:#c7d2fe; vertical-align:-2px; }
+  .refs { display:flex; gap:6px; flex-wrap:wrap; }
+  .ref { display:inline-flex; align-items:center; gap:6px; border:1px solid #2c303a; border-radius:7px; padding:3px 7px 3px 3px; color:#cbd5e1; background:#11131a; }
+  .ref.on { border-color:#4f5bd5; background:#1a1f36; }
+  .thumb { width:30px; height:18px; border-radius:3px; background:linear-gradient(135deg,#475569,#1e293b); }
+  .thumb.b { background:linear-gradient(135deg,#365a4b,#1d3b31); }
+  .info { color:#94a3b8; font-size:11px; line-height:1.5; }
+
+  /* step strip */
+  .steps4 { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+  @media (max-width:900px) { .steps4 { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  .st { border:1px solid #23262e; border-radius:10px; background:#0f1014; padding:8px; display:grid; gap:7px; font-size:11px; color:#94a3b8; }
+  .st b { color:#e2e8f0; font-weight:600; }
+  .mini { position:relative; height:30px; border:1px solid #1d2027; border-radius:6px; background:#0b0c10; }
+  .mini .clip, .mini .ghost, .mini .gaphint { top:4px; bottom:4px; }
+
+  /* inspector */
+  .insp { border:1px solid #2a2d35; border-radius:12px; background:#0e0f13; font-size:11.5px; overflow:hidden; }
+  .insp .tabs { display:flex; gap:2px; padding:6px; border-bottom:1px solid #1f2229; }
+  .insp .tabs span { padding:3px 10px; border-radius:6px; color:#94a3b8; } .insp .tabs span.on { background:#1e2230; color:#e2e8f0; }
+  .insp .sec { padding:10px 12px; border-bottom:1px solid #1a1c22; display:grid; gap:7px; }
+  .insp .sec h3 { font-size:11px; color:#94a3b8; text-transform:uppercase; letter-spacing:.6px; }
+  .kv { display:grid; grid-template-columns:70px minmax(0,1fr); gap:6px 8px; align-items:center; }
+  .kv span { color:#64748b; }
+  .field { border:1px solid #2c303a; border-radius:6px; background:#0b0c10; padding:3px 7px; color:#e2e8f0; }
+  .field.tcf { font-family: ui-monospace, Consolas, monospace; color:#fbbf24; }
+  .q { display:grid; gap:5px; }
+  .q div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; align-items:center; border:1px solid #20232b; border-radius:7px; padding:5px 7px; background:#101218; }
+  .q .bar { grid-column:1 / -1; height:3px; border-radius:99px; background:#1f2430; overflow:hidden; } .q .bar i { display:block; height:100%; background:#818cf8; }
+
+  /* batch list (Mock C) */
+  .batch { border:1px solid #2a2d35; border-radius:12px; background:#0e0f13; font-size:11.5px; overflow:hidden; }
+  .batch .bh { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid #1f2229; }
+  .batch .br { display:grid; grid-template-columns:150px minmax(0,1fr) 70px; gap:10px; align-items:start; padding:8px 12px; border-bottom:1px solid #17191f; }
+  .batch .br .say { color:#ddd6fe; } .batch .br .say small { display:block; color:#64748b; font-family: ui-monospace, Consolas, monospace; font-size:10px; margin-top:2px; }
+  .batch .bf { display:flex; align-items:center; gap:8px; padding:8px 12px; }
+
+  .common { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+  @media (max-width:1000px) { .common { grid-template-columns:1fr; } }
+  .common div { border:1px solid #23262e; border-radius:10px; padding:10px 12px; background:#0f1014; font-size:12.5px; color:#94a3b8; line-height:1.65; }
+  .common div b { display:block; color:#e2e8f0; font-weight:600; margin-bottom:3px; }
+
+  /* ---------- this page ---------- */
+  .btn.tool { background:none; border-color:transparent; color:#94a3b8; }
+  .viewer { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .scr { position:relative; aspect-ratio:16/9; border-radius:8px; overflow:hidden; border:1px solid #23262e; background:linear-gradient(160deg,#1e3a5f,#0f1b2d 60%,#2b1d3f); }
+  .scr .sun { position:absolute; width:22%; aspect-ratio:1; border-radius:50%; right:14%; top:16%; background:radial-gradient(circle,#fcd34d,#f59e0b 60%,transparent 62%); }
+  .scr .hill { position:absolute; left:-10%; right:-10%; bottom:-30%; height:70%; border-radius:50% 50% 0 0; background:#14532d; }
+  .scr .temple { position:absolute; left:42%; bottom:34%; width:14%; height:24%; background:linear-gradient(#b45309,#78350f); clip-path:polygon(50% 0,100% 45%,88% 45%,88% 100%,12% 100%,12% 45%,0 45%); }
+  .scr .txt { position:absolute; left:6%; top:8%; font-weight:800; font-size:15px; color:#fff; text-shadow:0 2px 0 #0008; letter-spacing:.3px; }
+  .scr .txt.hi { font-family:"Noto Sans Devanagari", system-ui, sans-serif; }
+  .scr .lbl { position:absolute; left:6px; bottom:6px; font-size:9.5px; font-weight:700; padding:1px 6px; border-radius:4px; background:#0b0c10cc; color:#cbd5e1; }
+  .scr .lbl.new { color:#a5b4fc; }
+  .scr.warm { background:linear-gradient(160deg,#7c2d12,#3b1d0f 55%,#1f2937); }
+  .scr.night { background:linear-gradient(160deg,#111827,#1e1b4b 60%,#0f172a); }
+  .scr.night .sun { background:radial-gradient(circle,#e5e7eb,#9ca3af 60%,transparent 62%); }
+  .scr .split { position:absolute; top:0; bottom:0; left:50%; width:2px; background:#fff; box-shadow:0 0 0 1px #0006; }
+  .scr .split::after { content:"⇆"; position:absolute; top:50%; left:-10px; width:22px; height:22px; margin-top:-11px; border-radius:50%; background:#fff; color:#111; font-size:12px; display:grid; place-items:center; }
+  .scr .half { position:absolute; inset:0; clip-path:inset(0 0 0 50%); }
+
+  .shots { display:grid; gap:6px; }
+  .shot { display:grid; grid-template-columns:64px 64px minmax(0,1fr) auto; gap:8px; align-items:center; border:1px solid #20232b; border-radius:8px; padding:6px; background:#101218; }
+  .shot .scr { border-radius:4px; }
+  .shot .scr .txt { font-size:7px; left:5%; top:6%; }
+  .shot .d { font-size:11px; color:#cbd5e1; line-height:1.45; }
+  .shot .d small { display:block; color:#64748b; font-family: ui-monospace, Consolas, monospace; font-size:10px; }
+  .st-ok { color:#6ee7b7; font-size:10.5px; } .st-run { color:#a5b4fc; font-size:10.5px; } .st-wait { color:#64748b; font-size:10.5px; } .st-bad { color:#fda4af; font-size:10.5px; }
+
+  .kvs { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 10px; font-size:11px; background:#0b0d12; border-radius:7px; padding:6px 8px; }
+  .kvs dt { color:#64748b; } .kvs dd { margin:0; color:#c7d2fe; font-family: ui-monospace, Consolas, monospace; }
+  .opt { display:grid; gap:4px; }
+  .opt label { display:grid; grid-template-columns:14px minmax(0,1fr); gap:7px; align-items:start; padding:5px 7px; border:1px solid #23262e; border-radius:7px; color:#cbd5e1; }
+  .opt label.on { border-color:#4f5bd5; background:#161b31; }
+  .opt label i { width:12px; height:12px; margin-top:2px; border-radius:50%; border:1.5px solid #475569; }
+  .opt label.on i { border-color:#818cf8; background:radial-gradient(circle,#818cf8 45%,transparent 50%); }
+  .opt label small { display:block; color:#64748b; font-size:10.5px; margin-top:1px; }
+  .opt label.off { opacity:.5; }
+  .words { display:grid; grid-template-columns:minmax(0,1fr) 14px minmax(0,1fr); gap:4px 6px; align-items:center; font-size:11px; }
+  .words .o { color:#94a3b8; } .words .n { color:#e2e8f0; font-family:"Noto Sans Devanagari", system-ui, sans-serif; border:1px solid #2c303a; border-radius:5px; padding:2px 6px; background:#0e1015; }
+  .words .ar { color:#475569; text-align:center; }
+
+  .menu { position:absolute; z-index:12; width:230px; background:#16181e; border:1px solid #343947; border-radius:9px; box-shadow:0 14px 40px rgba(0,0,0,.55); padding:4px; font-size:11.5px; }
+  .menu div { display:flex; align-items:center; gap:8px; padding:5px 8px; border-radius:6px; color:#cbd5e1; }
+  .menu div.on { background:#2b3360; color:#fff; } .menu div kbd { margin-left:auto; }
+  .menu hr { border:0; border-top:1px solid #262a33; margin:3px 0; }
+
+  .clip.anim { border-color:#7c5a2d; background:linear-gradient(180deg,#4a3418,#33240f); color:#fde68a; }
+  .clip.anim.sel { box-shadow:0 0 0 1.5px #fbbf24 inset; }
+  .clip.re { border-color:#4a5a8f; background:linear-gradient(180deg,#26304f,#1d2540); color:#dbe3ff; }
+  .sugg { position:absolute; top:3px; bottom:3px; border-radius:4px; border:1.5px dashed #f59e0b; background:rgba(245,158,11,.10); color:#fde68a; font-size:10px; padding:2px 6px; white-space:nowrap; overflow:hidden; }
+  .flow { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
+  @media (max-width:1000px) { .flow { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  .flow div { border:1px solid #23262e; border-radius:10px; padding:8px 10px; background:#0f1014; font-size:11.5px; color:#94a3b8; line-height:1.55; }
+  .flow div b { display:block; color:#e2e8f0; font-weight:600; margin-bottom:2px; }
+  .flow div em { font-style:normal; color:#fbbf24; font-family: ui-monospace, Consolas, monospace; font-size:10.5px; }
+  .warnbox { border:1px solid rgba(245,158,11,.35); background:rgba(245,158,11,.07); color:#fcd34d; border-radius:8px; padding:7px 9px; font-size:11px; line-height:1.5; }
+  .win { border:1px solid #2a2d35; border-radius:12px; background:#0e0f13; overflow:hidden; font-size:11.5px; }
+  .win .wh { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid #1f2229; background:#111318; }
+  .win .wb { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:0; }
+  @media (max-width:1100px) { .win .wb { grid-template-columns:1fr; } }
+  .win .wl { padding:12px; display:grid; gap:10px; border-right:1px solid #1f2229; }
+  .win .wr { padding:12px; display:grid; gap:10px; align-content:start; }
+  .win .wf { display:flex; align-items:center; gap:8px; padding:8px 12px; border-top:1px solid #1f2229; }
+  .strip { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+  .strip .c { display:grid; gap:3px; font-size:10px; color:#94a3b8; }
+  .strip .c .scr { border-radius:4px; } .strip .c .scr .txt { font-size:7px; }
+  .strip .c.on .scr { outline:2px solid #818cf8; outline-offset:1px; }
+</style>
+</head>
+<body>
+<main>
+  <div style="display:grid;gap:8px">
+    <h1>পুরনো animation / ভিডিও ক্লিপ আপনার ভাষায় আবার বানানো</h1>
+    <p class="lead">ধরুন ভিডিওর মধ্যে একটা animated অংশ আছে: ইংরেজি লেখা, ইংরেজি সাইনবোর্ড, ইংরেজি ধাঁচের দৃশ্য। ডাব হিন্দিতে, তাই ওই অংশটাও <b>হিন্দিতে, একই নড়াচড়ায়</b> আবার বানাতে চান। নিচের সব মকে কাজটা একই পাঁচ ধাপে চলে; তফাত শুধু কোথা থেকে শুরু করেন আর ফল কোথায় দেখেন।</p>
+  </div>
+
+  <div class="flow">
+    <div><b>১. ক্লিপটা পড়া</b>কোথায় কোথায় দৃশ্য কেটেছে (shot), প্রতিটা shot-এ কী দেখা যাচ্ছে, কীভাবে নড়ছে, কী লেখা আছে, কী বলা হচ্ছে।</div>
+    <div><b>২. প্রতিটা shot-এর বিবরণ</b>এক লাইনে: "পাহাড়ের ওপর মন্দির, সূর্য ওঠে, ক্যামেরা ধীরে কাছে যায়"। আপনি বদলাতে পারেন।</div>
+    <div><b>৩. আবার বানানো</b>ভিডিও মডেল দিয়ে। মডেল ভিডিও নিতে পারলে <em>নড়াচড়া একই</em> থাকে; না পারলে প্রথম frame + বিবরণ থেকে।</div>
+    <div><b>৪. লেখা আপনার ভাষায়</b>ছবির ভেতরের লেখা মডেল প্রায়ই ভুল আঁকে, তাই হিন্দি লেখা DHVANI নিজে বসায় (Screen পাতার মতো), একই animation-এ।</div>
+    <div><b>৫. পুরনোর ওপরে take হয়ে বসে</b>পুরনো ক্লিপ মোছে না। নতুনটা take ১/২ হয়ে বসে; এক ক্লিকে পুরনো আর নতুনে পাল্টাপাল্টি, পাশাপাশি তুলনা।</div>
+  </div>
+
+  <!-- ================= MOCK A ================= -->
+  <section class="card pick">
+    <h2><span class="tag rec">Mock A</span>ক্লিপে ডান-ক্লিক → "Regenerate in Hindi…": ক্লিপের ওপরেই ছোট ফর্ম, ফল সেখানেই take হয়ে</h2>
+    <div class="two">
+      <div style="display:grid;gap:12px">
+        <div class="ed" style="overflow:visible;margin-top:300px">
+          <div class="tbar" style="border-radius:12px 12px 0 0">
+            <span class="tc">00:00:21:12</span>
+            <span class="btn tool">⟲</span><span class="btn tool">✂</span><span class="btn tool">⧉ Snap</span>
+            <span class="sp"></span><span class="dim">Regenerating 1 clip · shot 2 of 4</span>
+          </div>
+          <div class="tl">
+            <div class="hd"><div class="r"></div><div>V2</div><div>V1</div><div class="a">A1</div></div>
+            <div class="lanes">
+              <div class="ruler">
+                <span style="left:2%">00:15</span><span style="left:27%">00:20</span><span style="left:52%">00:25</span><span style="left:77%">00:30</span>
+                <i style="left:2%"></i><i style="left:27%"></i><i style="left:52%"></i><i style="left:77%"></i>
+              </div>
+              <div class="lane">
+                <div class="ghost run" style="left:18%;width:44%">Regenerating in Hindi · shot 2/4 · 38%<span class="x">✕</span><span class="pbar" style="width:38%"></span></div>
+              </div>
+              <div class="lane">
+                <div class="clip v1" style="left:0;width:18%"><b>V1</b> interview.mp4</div>
+                <div class="clip anim sel" style="left:18%;width:44%">temple-intro.mp4 · animation</div>
+                <div class="clip v1" style="left:62%;width:38%"><b>V1</b> interview.mp4</div>
+              </div>
+              <div class="lane a"></div>
+              <div class="ph" style="left:30%"></div>
+
+              <div class="pop" style="left:18%;bottom:calc(100% + 10px);width:400px;--arrow:60px">
+                <div class="ph2"><b>Regenerate in Hindi</b><span class="mono">V1 · 00:17:06 → 00:26:00</span><span class="sp"></span><span class="mono">8.8 s · 4 shots</span></div>
+                <div class="pb">
+                  <dl class="kvs"><dt>Video model</dt><dd>veo-3.1 · takes a video: keeps the motion</dd><dt>Text</dt><dd>3 words found → drawn by DHVANI</dd></dl>
+                  <div class="words">
+                    <span class="o">WHY RAMAYANA MATTERS</span><span class="ar">→</span><span class="n">रामायण क्यों ज़रूरी है</span>
+                    <span class="o">Chapter 1</span><span class="ar">→</span><span class="n">अध्याय 1</span>
+                  </div>
+                  <div class="ta" style="min-height:34px">Same scenes and colours; signboards in Hindi; the people in Indian dress<span class="caret"></span></div>
+                  <div class="info">Each shot is made again from the original's motion. The old clip stays; the new one comes in as take 2.</div>
+                </div>
+                <div class="pf"><span class="btn tool">Shots ▸</span><span class="sp"></span><span class="dim">Esc closes</span><span class="btn pri">Regenerate <kbd>Enter</kbd></span></div>
+              </div>
+              <div class="menu" style="left:52%;top:-4px;display:none"></div>
+            </div>
+          </div>
+        </div>
+        <div class="steps4">
+          <div class="st"><b>১. ক্লিপে ডান-ক্লিক</b>
+            <div class="mini"><div class="clip anim sel" style="left:20%;width:50%">temple-intro</div></div>
+            "Regenerate in Hindi…" (Hindi = ডাবের ভাষা)। V1-এর একটা অংশ হলে আগে <kbd>B</kbd>-তে কেটে নিন।</div>
+          <div class="st"><b>২. ফর্ম দেখায় কী হবে</b>
+            কটা shot, কোন মডেল, কোন লেখা কী হবে। লেখা আর বিবরণ বদলাতে পারেন। <kbd>Enter</kbd>।</div>
+          <div class="st"><b>৩. এডিট চলতেই থাকে</b>
+            <div class="mini"><div class="ghost run" style="left:20%;width:50%">shot 2/4 · 38%<span class="pbar" style="width:38%"></span></div></div>
+            ক্লিপের ওপরে ডোরাকাটা বাক্স, shot ধরে এগোয়।</div>
+          <div class="st"><b>৪. take ২ বসে</b>
+            <div class="mini"><div class="clip re" style="left:20%;width:50%">temple-intro · hi<span class="take">2/2</span></div></div>
+            <span class="mono">2/2</span>-তে ক্লিক = পুরনো আর নতুন পাল্টাপাল্টি। ↻ = আবার বানাও।</div>
+        </div>
+      </div>
+
+      <div style="display:grid;gap:10px">
+        <div class="menu" style="position:relative;width:auto">
+          <div>Split at playhead<kbd>B</kbd></div>
+          <div>Freeze frame<kbd>⇧ R</kbd></div>
+          <hr>
+          <div class="on">Regenerate in Hindi…</div>
+          <div>Replace the text only (Screen)</div>
+          <hr>
+          <div>Remove<kbd>Del</kbd></div>
+        </div>
+        <div class="viewer">
+          <div class="scr"><div class="sun"></div><div class="hill"></div><div class="temple"></div><div class="txt">WHY RAMAYANA MATTERS</div><span class="lbl">Take 1 · original</span></div>
+          <div class="scr"><div class="sun"></div><div class="hill"></div><div class="temple"></div><div class="txt hi">रामायण क्यों ज़रूरी है</div><span class="lbl new">Take 2 · Hindi</span></div>
+        </div>
+        <p class="note"><b>কেন এটা:</b> Generate বাক্সের মতোই চলে, তাই নতুন কিছু শিখতে হয় না। বাক্স, take, ↻ সব এক। কাজটা ক্লিপের জায়গাতেই হয়, আলাদা window নেই।</p>
+        <p class="note"><b>খারাপ দিক:</b> shot ধরে ধরে মিলিয়ে দেখার জায়গা ছোট। কোনো একটা shot খারাপ হলে "Shots ▸" খুলে শুধু সেটা আবার বানাতে হয়।</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= MOCK B ================= -->
+  <section class="card">
+    <h2><span class="tag alt">Mock B</span>Inspector-এ "Regenerate" পাতা: আগে আর পরে পাশাপাশি, shot ধরে ধরে</h2>
+    <div class="win">
+      <div class="wh"><b style="color:#e2e8f0">Regenerate in Hindi</b><span class="dim">temple-intro.mp4 · V1 · 8.8 s</span><span class="sp"></span><span class="btn on">Side by side</span><span class="btn">Wipe</span><span class="btn">Take 1 | 2</span></div>
+      <div class="wb">
+        <div class="wl">
+          <div class="viewer">
+            <div class="scr"><div class="sun"></div><div class="hill"></div><div class="temple"></div><div class="txt">WHY RAMAYANA MATTERS</div><span class="lbl">Original · 00:19:02</span></div>
+            <div class="scr"><div class="sun"></div><div class="hill"></div><div class="temple"></div><div class="txt hi">रामायण क्यों ज़रूरी है</div><span class="lbl new">Hindi · 00:19:02</span></div>
+          </div>
+          <div class="shots">
+            <div class="shot">
+              <div class="scr"><div class="sun"></div><div class="hill"></div><div class="temple"></div><div class="txt">WHY…</div></div>
+              <div class="scr"><div class="sun"></div><div class="hill"></div><div class="temple"></div><div class="txt hi">रामायण…</div></div>
+              <div class="d">Temple on a green hill, sun rising behind it, slow push in. Title comes in from the left.<small>Shot 1 · 00:17:06 – 00:19:20 · text: WHY RAMAYANA MATTERS → रामायण क्यों ज़रूरी है</small></div>
+              <span class="st-ok">✓ Done · ↻</span>
+            </div>
+            <div class="shot">
+              <div class="scr warm"><div class="sun"></div><div class="hill"></div></div>
+              <div class="scr warm" style="opacity:.45"><div class="sun"></div><div class="hill"></div></div>
+              <div class="d">Rama with a bow at a river bank, warm evening light, camera pans right.<small>Shot 2 · 00:19:20 – 00:22:10 · no text</small></div>
+              <span class="st-run">Rendering 38%</span>
+            </div>
+            <div class="shot">
+              <div class="scr night"><div class="sun"></div><div class="hill"></div><div class="txt" style="font-size:6px">Chapter 1</div></div>
+              <div class="scr night" style="opacity:.25"></div>
+              <div class="d">Night sky over the hill, the moon, a signboard "Chapter 1".<small>Shot 3 · 00:22:10 – 00:24:02 · text: Chapter 1 → अध्याय 1</small></div>
+              <span class="st-wait">Waiting</span>
+            </div>
+            <div class="shot">
+              <div class="scr"><div class="hill"></div></div>
+              <div class="scr" style="opacity:.25"></div>
+              <div class="d">Wide shot of the hill, birds fly across.<small>Shot 4 · 00:24:02 – 00:26:00 · keep as it is</small></div>
+              <span class="st-wait">Kept: original</span>
+            </div>
+          </div>
+        </div>
+        <div class="wr">
+          <dl class="kvs"><dt>Video model</dt><dd>veo-3.1</dd><dt>Image model</dt><dd>imagen-4.0-fast (frames)</dd></dl>
+          <div class="opt">
+            <span class="dim" style="font-size:10.5px;text-transform:uppercase;letter-spacing:.6px">How to make it</span>
+            <label class="on"><i></i><span>Keep the motion<small>The model gets the original shot and changes only what you ask. Needs a model that takes a video.</small></span></label>
+            <label><i></i><span>From the first frame<small>A picture of the shot + its description. Moves differently from the original.</small></span></label>
+          </div>
+          <div class="opt">
+            <span class="dim" style="font-size:10.5px;text-transform:uppercase;letter-spacing:.6px">Text in the picture</span>
+            <label class="on"><i></i><span>DHVANI draws it in Hindi<small>Clean letters, same slide / pop / typewriter as the original.</small></span></label>
+            <label><i></i><span>The model draws it<small>Often comes out with wrong letters in Indic scripts.</small></span></label>
+          </div>
+          <div class="ta" style="min-height:40px">For all shots: same colours and style, people in Indian dress<span class="caret"></span></div>
+          <div class="info">4 shots · about 3 min · uses gateway credits for 3 shots (shot 4 kept).</div>
+        </div>
+      </div>
+      <div class="wf"><span class="btn">Use the original for a shot</span><span class="sp"></span><span class="btn">Close</span><span class="btn pri">Regenerate 3 shots</span></div>
+    </div>
+    <p class="note"><b>ভালো দিক:</b> প্রতিটা shot আলাদা: কোনটা বানাবেন, কোনটা যেমন আছে রাখবেন, কোনটা আবার বানাবেন, নিজে ঠিক করেন। আগে আর পরে একসঙ্গে চলে, wipe দিয়ে মিলিয়ে দেখা যায়। <b>খারাপ দিক:</b> বড় পাতা, টাইমলাইন থেকে চোখ সরে। Mock A-র "Shots ▸" এই পাতাটাই খুলতে পারে, তাই A + B একসঙ্গে ভালো চলে।</p>
+  </section>
+
+  <!-- ================= MOCK C ================= -->
+  <section class="card">
+    <h2><span class="tag alt">Mock C</span>পুরো ভিডিওতে খোঁজা: কোথায় কোথায় animation আছে, সবকটা একসঙ্গে হিন্দিতে</h2>
+    <div class="two">
+      <div class="ed">
+        <div class="tbar"><span class="tc">00:00:00:00</span><span class="btn">Find animated parts</span><span class="sp"></span><span class="dim">3 found · 2 picked</span><span class="btn pri">Regenerate 2 in Hindi</span></div>
+        <div class="tl">
+          <div class="hd"><div class="r"></div><div>V2</div><div>V1</div></div>
+          <div class="lanes">
+            <div class="ruler"><span style="left:2%">00:00</span><span style="left:27%">00:20</span><span style="left:52%">00:40</span><span style="left:77%">01:00</span></div>
+            <div class="lane">
+              <div class="sugg" style="left:8%;width:14%">✓ Title animation</div>
+              <div class="sugg" style="left:41%;width:18%">✓ Map with English names</div>
+              <div class="sugg" style="left:80%;width:10%;opacity:.55">End card (logo only)</div>
+            </div>
+            <div class="lane">
+              <div class="clip v1" style="left:0;width:8%"><b>V1</b></div>
+              <div class="clip anim" style="left:8%;width:14%">title</div>
+              <div class="clip v1" style="left:22%;width:19%"><b>V1</b> interview</div>
+              <div class="clip anim" style="left:41%;width:18%">map</div>
+              <div class="clip v1" style="left:59%;width:21%"><b>V1</b> interview</div>
+              <div class="clip anim" style="left:80%;width:10%">end</div>
+              <div class="clip v1" style="left:90%;width:10%"><b>V1</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="batch">
+        <div class="bh"><b style="color:#e2e8f0">Animated parts</b><span class="sp"></span><span class="dim">Hindi</span></div>
+        <div class="br"><span class="mono dim">00:05 – 00:14</span><span class="say">Title animation<small>text: WHY RAMAYANA MATTERS · 2 shots</small></span><span class="st-ok">Picked</span></div>
+        <div class="br"><span class="mono dim">00:33 – 00:47</span><span class="say">Map with English place names<small>text: 6 names · 1 shot · keep motion</small></span><span class="st-ok">Picked</span></div>
+        <div class="br"><span class="mono dim">01:04 – 01:12</span><span class="say">End card, logo only<small>no words to change</small></span><span class="st-wait">Skipped</span></div>
+        <div class="bf"><span class="dim">Text-only parts can go to the Screen page instead (cheaper, no model).</span></div>
+      </div>
+    </div>
+    <p class="note"><b>ভালো দিক:</b> লম্বা ভিডিওতে নিজে খুঁজতে হয় না। কোনটায় শুধু লেখা বদলালেই চলে, সেটাও বলে দেয় (তখন মডেল লাগে না, খরচ কম)। <b>খারাপ দিক:</b> খোঁজাটা ভুল করতে পারে, তাই প্রতিটা হলুদ বাক্স Accept / Skip করতে হয়, Visual Director-এর মতো।</p>
+  </section>
+
+  <section class="card">
+    <h2>সব মকে যা একই</h2>
+    <div class="common">
+      <div><b>পুরনো ক্লিপ কখনো মোছে না</b>নতুনটা take হয়ে বসে। পছন্দ না হলে take ১-এ ফেরত, বা ✕।</div>
+      <div><b>কোন মডেল, কত খরচ, আগে দেখায়</b>Video model আর Image model আলাদা লাইনে; কটা shot বানানো হবে, কোনটা যেমন আছে থাকবে।</div>
+      <div><b>লেখা DHVANI-ই বসায় (চাইলে বদলান)</b>হিন্দি / বাংলা লেখা মডেল প্রায়ই ভুল আঁকে, তাই লেখা Screen পাতার মতো ওপরে বসে, একই animation-এ।</div>
+    </div>
+    <div class="warnbox"><b>একটা শর্ত:</b> "নড়াচড়া একই রাখা" তখনই হয়, যখন আপনার gateway-র ভিডিও মডেল ভিডিও নিতে পারে (video-to-video)। না পারলে DHVANI নিজে থেকে "প্রথম frame + বিবরণ"-এ চলে যায় আর সেটা আগেই বলে দেয়। বানানোর আগে আপনার gateway-তে কোন মডেল এটা পারে, দেখে নিতে হবে।</div>
+  </section>
+</main>
+</body>
+</html>
