@@ -529,9 +529,12 @@ export const TagsWindowBody: React.FC<{
   oldDeliveryOf?: (segment: AudioSegment) => string | null;
   natural?: boolean;
   onNatural?: () => void;
+  /** Tags off: no tag reaches the voice (Natural's, the user's own, pace and pauses); they are kept. */
+  tagsOff?: boolean;
+  onTagsOff?: (off: boolean) => void;
   openId: string | null;
   onPick: (segment: AudioSegment) => void;
-}> = ({ pace, segments, deliveryOf, oldDeliveryOf, natural = false, onNatural, openId, onPick }) => {
+}> = ({ pace, segments, deliveryOf, oldDeliveryOf, natural = false, onNatural, tagsOff = false, onTagsOff, openId, onPick }) => {
   const [tab, setTab] = useState<TagsTab>(() => readStored('dhvani.tagsWindow.tab', ['script', 'pace'], 'script'));
   const pick = (next: TagsTab) => {
     setTab(next);
@@ -539,6 +542,33 @@ export const TagsWindowBody: React.FC<{
   };
   return (
     <div className="w-[28rem] max-w-full flex flex-col" style={{ maxHeight: 'min(70vh, 640px)' }}>
+      {onTagsOff && (
+        <div className={`flex items-center gap-2 px-3 py-1.5 border-b border-edge text-[11.5px] ${tagsOff ? 'bg-amber-500/[0.06]' : ''}`}>
+          <span className="text-slate-300 font-semibold">Tags</span>
+          <span className="inline-flex rounded-md border border-edge overflow-hidden" role="radiogroup" aria-label="Tags on or off">
+            {[false, true].map((off) => (
+              <button
+                key={String(off)}
+                type="button"
+                role="radio"
+                aria-checked={tagsOff === off}
+                onClick={() => onTagsOff(off)}
+                className={`px-2.5 h-6 cursor-default ${tagsOff === off ? (off ? 'bg-amber-500/20 text-amber-200 font-semibold' : 'bg-slate-800 text-slate-100 font-semibold') : 'text-slate-400 hover:text-slate-200'}`}
+                title={
+                  off
+                    ? 'Off: the voice reads the plain script. No tag is voiced, not Natural, yours or pace and pauses; all are kept for when you turn them on.'
+                    : 'On: the tags below are voiced (on Eleven v3/v4 or Sonic 3).'
+                }
+              >
+                {off ? 'Off' : 'On'}
+              </button>
+            ))}
+          </span>
+          <span className={tagsOff ? 'text-amber-200/90' : 'text-slate-500'}>
+            {tagsOff ? 'Tags off: the voice reads the plain script' : 'The voice reads these tags'}
+          </span>
+        </div>
+      )}
       <div className="flex gap-1 px-2 border-b border-edge text-[12px]" role="tablist" aria-label="Tags">
         {(['script', 'pace'] as TagsTab[]).map((id) => (
           <button
@@ -553,6 +583,7 @@ export const TagsWindowBody: React.FC<{
           </button>
         ))}
       </div>
+      <div className={`flex flex-col min-h-0 flex-1 ${tagsOff ? 'opacity-50' : ''}`}>
       {tab === 'script' ? (
         <ScriptBody
           pace={pace}
@@ -567,6 +598,7 @@ export const TagsWindowBody: React.FC<{
       ) : (
         <PaceBody pace={pace} segments={segments} deliveryOf={deliveryOf} openId={openId} onPick={onPick} />
       )}
+      </div>
     </div>
   );
 };

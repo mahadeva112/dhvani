@@ -321,6 +321,8 @@ export interface BatchJob {
    * they left after it, measured from the original's timing. See services/linePace.ts.
    */
   paceMatch?: boolean;
+  /** Tags off (Review's Tags window): no tag reaches the voice, not Natural's, the user's own or pace and pauses; all are kept for when they are on again. */
+  tagsOff?: boolean;
   /** Lines whose pace or pause was changed by hand, by paceLineKey (their times). Kept while the match is off. */
   paceEdits?: Record<string, { pace?: 'slow' | 'natural' | 'brisk'; pause?: number }>;
   pronunciations: PronunciationPair[];

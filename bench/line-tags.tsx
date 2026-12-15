@@ -5,6 +5,8 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
 import { LineTagEditor } from '../components/review/LineTagEditor';
+import { TagsWindowBody } from '../components/review/PaceTags';
+import { measureLines } from '../services/linePace';
 import type { VoiceExpression } from '../services/elevenLabsService';
 import type { AudioSegment } from '../types';
 
@@ -23,6 +25,7 @@ const Bench = () => {
   const [expression, setExpression] = useState<VoiceExpression>('neutral');
   const [heard, setHeard] = useState<string | null>(null);
   const [hearing, setHearing] = useState(false);
+  const [tagsOff, setTagsOff] = useState(false);
   return (
     <div className="min-h-screen bg-[#06080d] p-6">
       <div className="max-w-3xl rounded-lg border border-edge bg-panel p-3 text-slate-100">
@@ -44,6 +47,19 @@ const Bench = () => {
           onPlayOriginal={() => {}}
           expression={expression}
           onExpressionChange={setExpression}
+          tagsOff={tagsOff}
+        />
+      </div>
+      <div className="mt-4 w-[28rem] rounded-lg border border-edge bg-panel">
+        <TagsWindowBody
+          pace={{ on: true, voiced: true, lines: measureLines([SEGMENT]), onSwitch: () => {}, onEdit: () => {} }}
+          segments={[SEGMENT]}
+          deliveryOf={() => mine ?? (expression === 'natural' ? heard : null)}
+          natural={expression === 'natural'}
+          tagsOff={tagsOff}
+          onTagsOff={setTagsOff}
+          openId={null}
+          onPick={() => {}}
         />
       </div>
       <pre id="out" className="mt-4 text-[11px] text-slate-400">{mine ?? '(no own tags)'}</pre>
