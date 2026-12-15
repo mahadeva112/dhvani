@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { catchUpRate, createFollowState, followClock, seekLanded, JUMP, ON_CLOCK, START } from './videoFollow.ts';
+import { catchUpRate, clockStalled, createFollowState, followClock, seekLanded, JUMP, ON_CLOCK, STALL, START } from './videoFollow.ts';
 
 const fakeVideo = (currentTime: number, playbackRate = 1) => ({ currentTime, playbackRate, seeking: false, readyState: 4 });
 
@@ -106,4 +106,21 @@ test('rates follow a faster clock in coarse steps of it', () => {
   assert.ok(rate > 2 && rate <= 2 * 1.08 + 1e-9);
   const share = rate / 2 - 1;
   assert.ok(Math.abs(share / 0.01 - Math.round(share / 0.01)) < 1e-6);
+});
+
+test('a clock that stops while playing holds the picture instead of replaying it', () => {
+  const state = createFollowState();
+  // Playing on: the clock moves every frame, never a stall.
+  for (let i = 0; i < 60; i++) assert.equal(clockStalled(state, 2 + i / 60, true, i * (1000 / 60)), false);
+  // The audio waits for data: its time stands at 3 s.
+  const stopAt = 60 * (1000 / 60);
+  assert.equal(clockStalled(state, 3, true, stopAt), false);
+  assert.equal(clockStalled(state, 3, true, stopAt + STALL / 2), false);
+  assert.equal(clockStalled(state, 3, true, stopAt + STALL + 1), true);
+  assert.equal(clockStalled(state, 3, true, stopAt + 2000), true);
+  // It moves again: the picture follows at once.
+  assert.equal(clockStalled(state, 3.01, true, stopAt + 2016), false);
+  // Paused is never a stall.
+  assert.equal(clockStalled(state, 3.01, false, stopAt + 5000), false);
+  assert.equal(clockStalled(state, 3.01, true, stopAt + 5000), false);
 });

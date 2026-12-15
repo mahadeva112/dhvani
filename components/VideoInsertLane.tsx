@@ -49,7 +49,7 @@ import type { ReviewClock } from './ReviewVideoPanel';
 import { VideoInsertFilmStrip } from './VideoInsertFilmStrip';
 import { ToolButton, type ExtraLane, type LaneClock } from './SyncEditTimeline';
 import { useLiveFrame } from './useLiveTime';
-import { createFollowState, followClock, seekLanded } from '../services/videoFollow';
+import { clockStalled, createFollowState, followClock, seekLanded } from '../services/videoFollow';
 
 const readDuration = (file: File, signal: AbortSignal) =>
   new Promise<number>((resolve) => {
@@ -1562,6 +1562,11 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     const raw = layer.freeze ? layer.from : layer.from + Math.max(0, t - layer.start) * layer.speed;
     // Past its file's end (a dissolve's tail) it holds the last frame.
     const target = Math.max(0, Math.min(raw, duration > 0 ? duration - 0.04 : raw));
+    // The clock stopped while playing (its audio is waiting): hold this frame, no seek, until it moves.
+    if (clockStalled(followState.current, t, clock.isPlaying && inside)) {
+      if (!v.paused) v.pause();
+      return;
+    }
     const playing = clock.isPlaying && inside && !layer.freeze && raw < duration - 0.05;
     if (playing && v.paused) v.play().catch(() => {});
     if (!playing && !v.paused) v.pause();

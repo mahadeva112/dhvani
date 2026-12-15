@@ -1879,6 +1879,7 @@ export default function App() {
   // The listening faders of the Dub step; every other step hears both tracks at full level.
   const mixerElements = useMemo(() => ({ source: sourceAudioRef, synth: synthAudioRef }), []);
   const mixer = useTrackMixer(mixerElements, activeStep === 3);
+  const wakeMixer = mixer.wake;
 
   /*
    * While Edit timing is open, the dub is played live from the sync's lines
@@ -2517,7 +2518,13 @@ export default function App() {
     let frame = 0;
     let lastLock = 0;
     let lastShown = 0;
+    let lastWake = 0;
     const tick = (now: number) => {
+      // The audio context stopped under a playing element freezes its time: start it again (useTrackMixer).
+      if (now - lastWake > 250) {
+        lastWake = now;
+        wakeMixer();
+      }
       const run = liveDubRef.current ? overrunRef.current : null;
       if (run && run.at !== null) {
         // Past the end of the original: the page clock moves the playhead, and stops at the last clip.
@@ -2572,7 +2579,7 @@ export default function App() {
       cancelAnimationFrame(frame);
       if (synthAudioRef.current) synthAudioRef.current.playbackRate = playbackRateRef.current;
     };
-  }, [isPlaying, heardElement, pauseAll, overrunTime, startPlayback]);
+  }, [isPlaying, heardElement, pauseAll, overrunTime, startPlayback, wakeMixer]);
 
   /*
    * The live dub: turned on or off while playing, playback carries on from
