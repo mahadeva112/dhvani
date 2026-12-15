@@ -37,6 +37,9 @@ export interface FollowState {
   catching: boolean;
   /** When a catch-up rate was last set (performance.now()). */
   rateAt: number;
+  /** The clock's last reading while playing, and when it last moved (performance.now()); null when not playing. */
+  clockTime: number | null;
+  clockMovedAt: number;
 }
 
 export const createFollowState = (): FollowState => ({
@@ -46,6 +49,8 @@ export const createFollowState = (): FollowState => ({
   driftAt: 0,
   catching: false,
   rateAt: Number.NEGATIVE_INFINITY,
+  clockTime: null,
+  clockMovedAt: 0,
 });
 
 /** Drift this small is the picture on the clock: a correction ends here. */
@@ -64,6 +69,8 @@ const RATE_STEP = 0.01;
 const SMOOTH = 0.25;
 /** A catch-up rate is held at least this long, ms, before another is set. */
 const RATE_HOLD = 300;
+/** A clock that has not moved for this long, ms, while playing has stalled (its audio is waiting for data). */
+export const STALL = 150;
 /** A paused picture is put on the exact frame. */
 const PAUSED_TOLERANCE = 1 / 60;
 
@@ -132,6 +139,31 @@ export const followClock = (
     }
   }
   return 'rate';
+};
+
+/**
+ * Whether the clock has stopped while it says it is playing: the audio that
+ * drives it is waiting for data, so its time stands still. The picture must
+ * hold its frame then. Played on, it ran half a second ahead, was seeked back
+ * as a jump, ran ahead again, and so replayed the same half second over and
+ * over (user report, 2026-12-15); each of those seeks also read the file
+ * again and kept the audio waiting longer. `clock` is the clock's own time,
+ * not the picture's target (a frozen clip's target never moves).
+ */
+export const clockStalled = (state: FollowState, clock: number, playing: boolean, now: number = performance.now()): boolean => {
+  if (!playing) {
+    state.clockTime = null;
+    return false;
+  }
+  if (state.clockTime === null || Math.abs(clock - state.clockTime) > 1e-4) {
+    state.clockTime = clock;
+    state.clockMovedAt = now;
+    return false;
+  }
+  if (now - state.clockMovedAt <= STALL) return false;
+  // Held, the picture is off the clock by design: start the smoothing afresh when it moves again.
+  forget(state);
+  return true;
 };
 
 /** Call on the video's `seeked`: learns how long seeks on this file take. */

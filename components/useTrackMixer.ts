@@ -96,8 +96,29 @@ export const useTrackMixer = (
 
   useEffect(apply, [levels, active, apply]);
 
+  /*
+   * Routed through the context, an element plays only while the context runs:
+   * suspended (an output device changed or slept, the system took the audio),
+   * the element still says it is playing with all its data, but its time
+   * stands still. The playhead stopped there and the picture replayed the
+   * same half second over and over (user report, 2026-12-15). So while
+   * anything routed is playing, a context that stops is started again.
+   */
+  const playingThrough = () => [...routes.current.keys()].some((el) => el.isConnected && !el.paused) || live.current.active;
+  /** Starts the context again if something should be heard through it. Cheap: call it as often as needed. */
+  const wake = useCallback(() => {
+    const ctx = ctxRef.current;
+    if (!ctx || ctx.state === 'running' || ctx.state === 'closed' || !playingThrough()) return;
+    console.warn(`Player audio was ${ctx.state}: starting it again`);
+    ctx.resume().catch(() => {});
+  }, []);
+
   const contextOf = () => {
-    if (!ctxRef.current) ctxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+    if (!ctxRef.current) {
+      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      ctx.addEventListener('statechange', wake);
+      ctxRef.current = ctx;
+    }
     return ctxRef.current;
   };
 
@@ -186,5 +207,5 @@ export const useTrackMixer = (
     setLevels((prev) => ({ ...prev, [track]: { ...prev[track], ...patch } }));
   }, []);
 
-  return { levels, setLevel, prepare, peakOf, setLive, liveOutput };
+  return { levels, setLevel, prepare, peakOf, setLive, liveOutput, wake };
 };

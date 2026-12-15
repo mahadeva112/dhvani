@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useLiveFrame } from './useLiveTime';
-import { createFollowState, followClock, seekLanded } from '../services/videoFollow';
+import { clockStalled, createFollowState, followClock, seekLanded } from '../services/videoFollow';
 import { deleteReviewVideo, getReviewVideo, saveReviewVideo } from '../services/storageService';
 import { reportError } from '../services/errorPopup';
 import { isVideoFile } from '../services/davinciExport';
@@ -172,6 +172,11 @@ export const ReviewPicture: React.FC<
     const target = Math.min(Math.max(0, t), v.duration || t);
     // Past the picture's end it holds the last frame; back inside, it plays again.
     const past = Boolean(v.duration) && t >= v.duration;
+    // The clock stopped while playing (its audio is waiting): hold this frame, no seek, until it moves.
+    if (clockStalled(followState.current, t, isPlaying && !past)) {
+      if (!v.paused) v.pause();
+      return;
+    }
     const playing = isPlaying && !past;
     if (playing && v.paused) v.play().catch(() => {});
     if (!playing && !v.paused) v.pause();
