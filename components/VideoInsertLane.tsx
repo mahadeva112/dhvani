@@ -42,6 +42,7 @@ import {
   videoInsertEnd,
   videoInsertRoomAt,
   type InsertLayer,
+  type VideoGenerations,
   type VideoInsert,
   type VideoTracks, joinVideoInserts
 } from '../services/videoEdit';
@@ -151,7 +152,14 @@ export const useVideoInsertLanes = (
   /** Video edit's one selection over clips, texts and looks. */
   group?: LaneGroup,
   /** Generate boxes: the timeline's picture size, and V1's frame at a time to start a video from. */
-  generation?: { pictureSize: { width: number; height: number } | null; frameAt: ((t: number) => Promise<File>) | null; director?: DirectorSource | null },
+  generation?: {
+    pictureSize: { width: number; height: number } | null;
+    frameAt: ((t: number) => Promise<File>) | null;
+    director?: DirectorSource | null;
+    /** The boxes and takes the project kept, read when Video edit opens; and where to keep them. */
+    saved?: unknown;
+    onSave?: (generations: VideoGenerations | null) => void;
+  },
 ) => {
   const picker = useRef<HTMLInputElement>(null);
   const pickFor = useRef<number | undefined>(undefined);
@@ -668,6 +676,8 @@ export const useVideoInsertLanes = (
     flip: (id, file) => replaceWith(id, file, true),
     onMessage: setMessage,
     director: generation?.director ?? null,
+    saved: generation?.saved,
+    onSave: generation?.onSave,
   });
 
   /** ↑ / ↓: the playhead to the previous or next video cut. */

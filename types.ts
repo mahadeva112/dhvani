@@ -488,6 +488,8 @@ export interface BatchJob {
   videoTrim?: import('./services/videoEdit').VideoTrim | null;
   /** Video clips placed on V2, V3, … in Video edit; each brings its own sound on a track of its own. */
   videoInserts?: import('./services/videoEdit').VideoInsert[] | null;
+  /** Video edit's Generate boxes and the takes of generated clips (every file made for a spot). */
+  videoGenerations?: import('./services/videoEdit').VideoGenerations | null;
   /** Video edit's Media bin: videos and sound brought in, to drag onto the timeline. */
   videoMedia?: import('./services/videoEdit').MediaItem[] | null;
   /** Projects dubbing the same video into other languages (Simple's Add a language) share this: the first one's id. */

@@ -472,3 +472,46 @@ test('Generate boxes: a short gap is filled whole, a long one gets 4 s, boxes ne
   assert.deepEqual(dragBox(box, 'start', -5, clips, [], 30), { track: 2, start: 6, end: 10 }, 'the head stops at the clip before');
   assert.deepEqual(dragBox(box, 'end', -9, clips, [], 30), { track: 2, start: 7, end: 7.5 }, 'never under half a second');
 });
+
+test('Generate errors: a missing model, a bad key, a quota and an unknown error read plainly', async () => {
+  const { explainGenerationError } = await import('./generationErrors.ts');
+  const vertex = 'Media gateway request failed (404): litellm.NotFoundError: Vertex_aiException - { "error": { "code": 404, "message": "Publisher model `projects/x/locations/global/publishers/google/models/gemini-nano-banana-2.1` was not found or your project does not have access to it. Ensure you are using a valid model name and that the model is available in the specified region.", "status": "NOT_FOUND" } }';
+  const missing = explainGenerationError(vertex, 'image', 'gemini-nano-banana-2.1');
+  assert.equal(missing.title, "The image model isn't available");
+  assert.match(missing.fix, /“gemini-nano-banana-2\.1”/);
+  assert.match(missing.fix, /API settings → Image generation/);
+  assert.match(missing.fix, /region/);
+  assert.match(missing.said, /^Publisher model/);
+  assert.equal(missing.details, vertex);
+  assert.equal(explainGenerationError('Media gateway request failed (401): Unauthorized', 'video', 'veo-3').title, 'The gateway refused the key');
+  assert.match(explainGenerationError('Media gateway request failed (401): Unauthorized', 'video').fix, /Video generation/);
+  assert.equal(explainGenerationError('Media gateway request failed (429): RESOURCE_EXHAUSTED', 'image').title, 'Quota or rate limit reached');
+  assert.equal(explainGenerationError('The prompt was blocked by safety filters', 'image').title, "The prompt was refused by the model's safety check");
+  assert.equal(explainGenerationError('Failed to fetch', 'image').title, "Can't reach the gateway");
+  assert.equal(explainGenerationError('Media gateway request failed (503): upstream down', 'image').title, 'The gateway had a problem on its side');
+  const odd = explainGenerationError('Something odd', 'image');
+  assert.equal(odd.title, "It didn't work");
+  assert.equal(odd.fix, 'Something odd');
+});
+
+test('Generate boxes: saved boxes and takes come back clean, takes only for clips still there', async () => {
+  const { cleanGenerations } = await import('./videoEdit.ts');
+  const file = new File(['x'], 'a.mp4', { type: 'video/mp4' });
+  const saved = cleanGenerations(
+    {
+      boxes: [
+        { id: 'b1', track: 2, start: 1, end: 5, kind: 'video', prompt: 'sea', useFrame: true, reference: null, model: 'veo', error: '' },
+        { id: 'bad', track: 2, start: 5, end: 4, kind: 'image', prompt: '', error: '' },
+        { id: 'r1', track: 2, start: 0, end: 2, kind: 'image', prompt: 'x', error: '', retake: 'gone' },
+      ],
+      takes: { c1: { prompt: 'sea', kind: 'image', useFrame: false, reference: null, files: [file, 'nope', file], models: ['m1', 'm2'], shown: 9 }, gone: { files: [file] } },
+    },
+    new Set(['c1'])
+  );
+  assert.deepEqual(saved.boxes.map((b) => b.id), ['b1']);
+  assert.equal(saved.boxes[0].model, 'veo');
+  assert.deepEqual(Object.keys(saved.takes), ['c1']);
+  assert.equal(saved.takes.c1.files.length, 2);
+  assert.equal(saved.takes.c1.shown, 1);
+  assert.deepEqual(cleanGenerations(null, new Set()), { boxes: [], takes: {} });
+});

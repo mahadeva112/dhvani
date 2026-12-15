@@ -49,7 +49,7 @@ import { StylePanel, findCaptionLooks } from './StylePanel';
 import { InspectorCard, InspectorRange, InspectorTabs } from './InspectorCard';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
 import { captionPresets, lookPatch, styleForCue, type CaptionStyle } from '../services/captionStyle';
-import type { SaidWord } from '../services/videoEdit';
+import type { SaidWord, VideoGenerations } from '../services/videoEdit';
 import { spacingRem, type AppSpacing } from '../services/appSpacing';
 import { useAppSpacing } from './AppSize';
 import { frameFromVideo } from './GenerateBoxes';
@@ -553,6 +553,9 @@ export const VideoEditWindow: React.FC<{
   /** The Screen page's saved state (words found in the video, what replaces each). */
   screenText?: unknown;
   onScreenTextChange?: (state: ScreenTextState | null) => void;
+  /** Generate boxes and the takes of generated clips, kept with the project. */
+  generations?: unknown;
+  onGenerationsChange?: (generations: VideoGenerations | null) => void;
   /** The script, line by line (what was said and its translation): where the Screen page's replacements come from. */
   scriptPairs?: ScriptPair[];
   /** Turbo: its page bar runs along the bottom of the screen, so the window stops above it. */
@@ -576,6 +579,8 @@ export const VideoEditWindow: React.FC<{
 }> = ({
   screenText,
   onScreenTextChange,
+  generations,
+  onGenerationsChange,
   scriptPairs = NO_PAIRS,
   turbo = false,
   turboPane = null,
@@ -1038,8 +1043,14 @@ export const VideoEditWindow: React.FC<{
   // Generate boxes: a still fills the picture as framed; a video can start from V1's frame there.
   const generatePicture = videoSize ? (frame.ratio !== 'source' ? cropSize(videoSize, frame.ratio) : videoSize) : null;
   // Visual Director reads the captions (what is said, on the timeline) when asked, never before.
+  // Read once when the window opens (it opens again for another project); saved through a ref, so a save never rebuilds the lanes.
+  const generationsAtOpen = useRef(generations).current;
+  const saveGenerations = useRef(onGenerationsChange);
+  saveGenerations.current = onGenerationsChange;
   const generation = useMemo(
     () => ({
+      saved: generationsAtOpen,
+      onSave: (value: VideoGenerations | null) => saveGenerations.current?.(value),
       pictureSize: generatePicture,
       frameAt: video.url ? (t: number) => frameFromVideo(video.url, t) : null,
       director: {

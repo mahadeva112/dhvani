@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Clapperboard, Film, Image as ImageIcon, LoaderCircle, RotateCw, ScanEye, Trash2, X } from 'lucide-react';
+import { AlertCircle, Check, ChevronRight, Clapperboard, Copy, Film, Image as ImageIcon, LoaderCircle, RotateCw, ScanEye, Trash2, X } from 'lucide-react';
 import { generateTimelineClip, getMediaGenerationSettings, type ClipProgress, type GenerationProfile } from '../services/mediaGeneration';
-import { boxAtPlayhead, boxInGap, dragBox, insertTrack, MIN_BOX_SECONDS, openStretchAt, videoInsertEnd, BOX_SECONDS, type HeldSpan, type VideoInsert } from '../services/videoEdit';
+import { boxAtPlayhead, boxInGap, cleanGenerations, dragBox, insertTrack, MIN_BOX_SECONDS, openStretchAt, videoInsertEnd, BOX_SECONDS, type HeldSpan, type SavedTakes, type VideoGenerations, type VideoInsert } from '../services/videoEdit';
+import { explainGenerationError } from '../services/generationErrors';
 import type { LaneClock } from './SyncEditTimeline';
 import { formatTimecode } from './TimelineControls';
 import {
@@ -30,7 +31,10 @@ export interface GenerateBox extends HeldSpan {
   /** suggested: the Visual Director put it there; it waits for Accept or Skip. */
   state: 'suggested' | 'draft' | 'running' | 'failed';
   progress: ClipProgress | null;
+  /** The gateway's own words when it failed (shown explained, with these under Details). */
   error: string;
+  /** The model it was sent to. */
+  model?: string;
   /** Generate again on a clip: the clip whose next take this is. The box sits over it. */
   retake?: string;
   /** Visual Director: why this spot (shown on the box). */
@@ -55,18 +59,45 @@ export interface DirectorSource {
 
 const boards = new Map<string, ReferenceBoard>();
 
-/** A generated clip's takes, by its clip id (this window only). */
-interface Takes {
-  prompt: string;
-  kind: GenerationProfile;
-  useFrame: boolean;
-  reference: File | null;
-  files: File[];
-  shown: number;
-}
+/** A generated clip's takes, by its clip id; kept with the project. */
+type Takes = SavedTakes;
+
+/** Why a box that was being made is kept as failed when the project saves or Video edit closes. */
+const STOPPED = 'Stopped when Video edit closed: nothing was placed.';
+
+/** What the project keeps: boxes (none running) and every take. */
+const toSaved = (boxes: GenerateBox[], takes: Record<string, Takes>): VideoGenerations | null => {
+  if (boxes.length === 0 && Object.keys(takes).length === 0) return null;
+  return {
+    boxes: boxes.map(({ id, track, start, end, kind, prompt, useFrame, reference, model, error, retake, state, reason, placement, refId, accepted }) => ({
+      id, track, start, end, kind, prompt, useFrame, reference,
+      ...(model && { model }),
+      error: state === 'running' ? STOPPED : error,
+      ...(retake && { retake }),
+      ...(state === 'suggested' && { suggested: true }),
+      ...(reason && { reason }),
+      ...(placement && { placement }),
+      ...(refId && { refId }),
+      ...(accepted && { accepted }),
+    })),
+    takes,
+  };
+};
+/** What the project keeps, in short, so a save happens only on a real change (not on each progress tick). */
+const fingerprint = (boxes: GenerateBox[], takes: Record<string, Takes>) =>
+  JSON.stringify([
+    boxes.map((b) => [b.id, b.track, b.start, b.end, b.kind, b.prompt, b.useFrame, b.reference?.name ?? '', b.reference?.size ?? 0, b.model ?? '',
+      b.state === 'running' ? STOPPED : b.error, b.state === 'suggested', b.retake ?? '', b.reason ?? '', b.placement ?? '', b.refId ?? '', Boolean(b.accepted)]),
+    Object.entries(takes).map(([id, t]) => [id, t.prompt, t.kind, t.files.length, t.shown, t.models ?? []]),
+  ]);
 
 const SNAP_PX = 8;
-const errorText = (error: unknown) => (error instanceof Error ? error.message : 'The request failed.');
+const errorText = (error: unknown) => {
+  if (!(error instanceof Error)) return 'The request failed.';
+  const status = (error as { status?: number }).status;
+  // The status goes in front when the words don't carry it, so the explanation can use it.
+  return status && status >= 400 && !/\(\d{3}\)/.test(error.message) ? `(${status}) ${error.message}` : error.message;
+};
 const aborted = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
 
 /** One frame of a video file at `t` seconds, as a JPEG no wider or taller than `maxSide`. */
@@ -122,6 +153,8 @@ export const useGenerateBoxes = ({
   flip,
   onMessage,
   director,
+  saved,
+  onSave,
 }: {
   clips: VideoInsert[];
   limit: number;
@@ -141,8 +174,20 @@ export const useGenerateBoxes = ({
   flip: (clipId: string, file: File) => Promise<string | null>;
   onMessage: (text: string) => void;
   director?: DirectorSource | null;
+  /** What the project kept (job.videoGenerations), read once when Video edit opens. */
+  saved?: unknown;
+  /** Keeps the boxes and takes with the project; null when there are none. */
+  onSave?: (generations: VideoGenerations | null) => void;
 }) => {
-  const [boxes, setBoxes] = useState<GenerateBox[]>([]);
+  const [first] = useState(() => cleanGenerations(saved, new Set(clips.map((clip) => clip.id))));
+  const [boxes, setBoxes] = useState<GenerateBox[]>(() =>
+    first.boxes.map(({ suggested, placement, ...box }) => ({
+      ...box,
+      ...(placement && { placement: placement as Placement }),
+      state: suggested ? 'suggested' : box.error ? 'failed' : 'draft',
+      progress: null,
+    }))
+  );
   const boardKey = director?.projectKey ?? '';
   const [board, setBoardState] = useState<ReferenceBoard>(() => boards.get(boardKey) ?? EMPTY_BOARD);
   const setBoard = (next: ReferenceBoard | ((was: ReferenceBoard) => ReferenceBoard)) =>
@@ -156,7 +201,17 @@ export const useGenerateBoxes = ({
   const [boardOpen, setBoardOpen] = useState(false);
   const planTask = useRef<AbortController | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [takes, setTakes] = useState<Record<string, Takes>>({});
+  const [takes, setTakes] = useState<Record<string, Takes>>(first.takes);
+  // Kept with the project on every real change; a box being made is kept as stopped, so reopening offers Try again.
+  const savedPrint = useRef(fingerprint(boxes, takes));
+  const save = useRef(onSave);
+  save.current = onSave;
+  useEffect(() => {
+    const print = fingerprint(boxes, takes);
+    if (print === savedPrint.current) return;
+    savedPrint.current = print;
+    save.current?.(toSaved(boxes, takes));
+  }, [boxes, takes]);
   const work = useRef(new Map<string, AbortController>());
   const latest = useRef({ boxes, land, retake, flip, takes, board });
   latest.current = { boxes, land, retake, flip, takes, board };
@@ -347,10 +402,17 @@ export const useGenerateBoxes = ({
     work.current.set(id, task);
     update(id, { state: 'running', progress: { text: 'Starting', percent: null }, error: '' });
     setOpen((was) => (was === id ? null : was));
+    let model = box.model;
     try {
       const { board: shownBoard } = latest.current;
       const ref = shownBoard.refs.find((r) => r.id === box.refId) ?? null;
       let file: File;
+      if (ref?.role !== 'asis') {
+        const info = await gatewayInfo(box.kind);
+        if (info.gap) throw new Error(info.gap);
+        model = info.model;
+        update(id, { model });
+      }
       if (ref?.role === 'asis') {
         update(id, { progress: { text: 'Placing your picture', percent: null } });
         file = await stillFromPicture(ref.file, box.end - box.start, stillSize(pictureSize), task.signal);
@@ -378,19 +440,20 @@ export const useGenerateBoxes = ({
         const placed = await now.retake(box.retake, file);
         if (!placed) throw new Error('The clip is gone or busy: the new take could not go in its place.');
         const files = [...(before?.files ?? []), file];
-        setTakes(({ [box.retake]: _, ...rest }) => ({ ...rest, [placed]: { ...keep, files, shown: files.length - 1 } }));
+        const models = [...(before?.models ?? before?.files.map(() => '') ?? []), model ?? ''];
+        setTakes(({ [box.retake]: _, ...rest }) => ({ ...rest, [placed]: { ...keep, files, models, shown: files.length - 1 } }));
         onMessage(`Take ${files.length} of ${files.length} is in the clip's place. Click the take number to go back to another.`);
       } else {
         const asIs = ref?.role === 'asis';
         const placed = await now.land(file, { ...box, asIs }, box.kind === 'video' && !asIs, task.signal);
-        setTakes((all) => ({ ...all, [placed]: { ...keep, files: [file], shown: 0 } }));
+        setTakes((all) => ({ ...all, [placed]: { ...keep, files: [file], models: [asIs ? 'your picture' : model ?? ''], shown: 0 } }));
       }
       work.current.delete(id);
       setBoxes((list) => list.filter((b) => b.id !== id));
     } catch (error) {
       work.current.delete(id);
       if (task.signal.aborted || aborted(error)) return;
-      update(id, { state: 'failed', progress: null, error: errorText(error) });
+      update(id, { state: 'failed', progress: null, error: errorText(error), ...(model && { model }) });
     }
   };
 
@@ -466,7 +529,7 @@ export const useGenerateBoxes = ({
         const label = running
           ? `${box.progress?.text ?? 'Working'}${percent != null ? ` ${Math.round(percent)}%` : ''}`
           : failed
-            ? 'Failed: click to see why'
+            ? `${explainGenerationError(box.error, box.kind, box.model).title} · click for more`
             : suggested
               ? box.reason || 'Suggested'
               : box.retake
@@ -497,9 +560,12 @@ export const useGenerateBoxes = ({
             }}
             title={
               running
-                ? `${box.kind === 'image' ? 'Image' : 'Video'}: ${box.prompt}. Keep editing; the clip lands here when it is ready.`
+                ? `${box.kind === 'image' ? 'Image' : 'Video'}${box.model ? ` with ${box.model}` : ''}: ${box.prompt}. Keep editing; the clip lands here when it is ready.`
                 : failed
-                  ? box.error
+                  ? (() => {
+                      const problem = explainGenerationError(box.error, box.kind, box.model);
+                      return `${problem.title}. ${problem.fix}`;
+                    })()
                   : suggested
                     ? `Visual Director: ${box.reason || 'a picture would help here'}. Click to see the prompt, then Accept or Skip.`
                     : 'Click to write what to make · drag to move · drag an edge to change the length'
@@ -543,7 +609,7 @@ export const useGenerateBoxes = ({
         {info.files.length > 1 && (
           <button
             type="button"
-            title={`Take ${info.shown + 1} of ${info.files.length}: click for the next`}
+            title={`Take ${info.shown + 1} of ${info.files.length}${info.models?.[info.shown] ? ` · made with ${info.models[info.shown]}` : ''}: click for the next`}
             onClick={() => void nextTake(clip.id)}
             className="rounded px-1 text-[9.5px] font-semibold leading-[14px] bg-black/50 text-indigo-200 hover:bg-black/70 cursor-default"
           >
@@ -553,7 +619,7 @@ export const useGenerateBoxes = ({
         <button
           type="button"
           aria-label="Generate again"
-          title={busy ? 'A new take is being made' : 'Generate again: a new take in this place, the old ones kept'}
+          title={busy ? 'A new take is being made' : `Generate again: a new take in this place, the old ones kept${info.models?.[info.shown] ? ` · this one was made with ${info.models[info.shown]}` : ''}`}
           disabled={busy}
           onClick={() => generateAgain(clip)}
           className="grid place-items-center w-4 h-[14px] rounded bg-black/50 text-indigo-200 hover:bg-black/70 disabled:opacity-50 cursor-default"
@@ -635,25 +701,30 @@ export const useGenerateBoxes = ({
 
 /* ---------- the small form on a box ---------- */
 
-const readiness = new Map<GenerationProfile, Promise<string>>();
-/** '' when the gateway for `kind` is set, else what to set. Asked once per window. */
-const settingsGap = (kind: GenerationProfile) => {
-  let ask = readiness.get(kind);
-  if (!ask) {
-    ask = getMediaGenerationSettings(kind, new AbortController().signal).then(
-      (s) => {
-        const model = kind === 'image' ? s.imageModel : s.videoModel;
-        if (s.url && model) return '';
-        readiness.delete(kind);
-        return `Set ${s.url ? `a ${kind} model` : `the ${kind} gateway address and model`} in API settings → ${kind === 'image' ? 'Image' : 'Video'} generation.`;
-      },
-      (error) => {
-        readiness.delete(kind);
-        return errorText(error);
-      }
-    );
-    readiness.set(kind, ask);
-  }
+interface GatewayInfo {
+  /** '' when the gateway for this kind is set, else what to set. */
+  gap: string;
+  /** The model it uses; '' when none is set. */
+  model: string;
+}
+const readiness = new Map<GenerationProfile, { at: number; ask: Promise<GatewayInfo> }>();
+/** The gateway's model for `kind`, and what is missing. Asked again after 20 s, so a model changed in API settings shows. */
+const gatewayInfo = (kind: GenerationProfile): Promise<GatewayInfo> => {
+  const known = readiness.get(kind);
+  if (known && Date.now() - known.at < 20_000) return known.ask;
+  const ask = getMediaGenerationSettings(kind, new AbortController().signal).then(
+    (s) => {
+      const model = (kind === 'image' ? s.imageModel : s.videoModel)?.trim() ?? '';
+      if (s.url && model) return { gap: '', model };
+      readiness.delete(kind);
+      return { gap: `Set ${s.url ? `a ${kind} model` : `the ${kind} gateway address and model`} in API settings → ${kind === 'image' ? 'Image' : 'Video'} generation.`, model };
+    },
+    (error) => {
+      readiness.delete(kind);
+      return { gap: errorText(error), model: '' };
+    }
+  );
+  readiness.set(kind, { at: Date.now(), ask });
   return ask;
 };
 
@@ -677,6 +748,7 @@ const GenerateForm: React.FC<{
   const prompt = useRef<HTMLTextAreaElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   const [gap, setGap] = useState<string | null>(null);
+  const [models, setModels] = useState<Partial<Record<GenerationProfile, GatewayInfo>>>({});
   const length = box.end - box.start;
 
   // Into the prompt once open: after the click that opened it, which the timeline answers by taking the focus.
@@ -693,11 +765,19 @@ const GenerateForm: React.FC<{
   useEffect(() => {
     let live = true;
     setGap(null);
-    settingsGap(box.kind).then((text) => live && setGap(text));
+    gatewayInfo(box.kind).then((info) => live && setGap(info.gap));
     return () => {
       live = false;
     };
   }, [box.kind]);
+  // Both models, each on its own line, so it is plain which one makes what.
+  useEffect(() => {
+    let live = true;
+    (['image', 'video'] as const).forEach((kind) => gatewayInfo(kind).then((info) => live && setModels((was) => ({ ...was, [kind]: info }))));
+    return () => {
+      live = false;
+    };
+  }, []);
 
   // Kept over its box while the timeline scrolls and zooms: above it, or under it near the top of the screen.
   useLayoutEffect(() => {
@@ -784,6 +864,25 @@ const GenerateForm: React.FC<{
             </span>
           )}
         </div>
+        {!asIs && (
+          <dl aria-label="Models" className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 rounded-md bg-black/20 px-2 py-1.5 text-[11px]">
+            {(['image', 'video'] as const).map((kind) => {
+              const info = models[kind];
+              const on = box.kind === kind;
+              return (
+                <React.Fragment key={kind}>
+                  <dt className={on ? 'text-slate-300' : 'text-slate-500'}>{kind === 'image' ? 'Image model' : 'Video model'}</dt>
+                  <dd
+                    className={`truncate font-mono ${!info ? 'text-slate-600' : !info.model ? 'text-amber-300/80' : on ? 'text-indigo-200' : 'text-slate-500'}`}
+                    title={info?.model ? `${kind === 'image' ? 'Images' : 'Videos'} are made with ${info.model} · change it in API settings → ${kind === 'image' ? 'Image' : 'Video'} generation` : undefined}
+                  >
+                    {!info ? '…' : info.model || 'not set'}
+                  </dd>
+                </React.Fragment>
+              );
+            })}
+          </dl>
+        )}
         {box.reason && (
           <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200">Why here: {box.reason}</p>
         )}
@@ -893,7 +992,7 @@ const GenerateForm: React.FC<{
           {box.retake ? ' The clip keeps its old takes.' : ' Keep editing while it is made.'}
         </p>
         {gap && !asIs && <p className="text-[11px] text-amber-300">{gap}</p>}
-        {box.error && <p role="alert" className="text-[11px] text-rose-300">{box.error}</p>}
+        {box.error && <ProblemNote raw={box.error} kind={box.kind} model={box.model} />}
         <div className="flex items-center gap-2 pt-0.5">
           {suggested ? (
             <>
@@ -1063,6 +1162,52 @@ const ReferenceBoardPanel: React.FC<{
           {reading ? 'Reading…' : 'Read screens'}
         </button>
       </div>
+    </div>
+  );
+};
+
+/** A failed generation, explained: what went wrong, what to do, and the gateway's own words under Details. */
+const ProblemNote: React.FC<{ raw: string; kind: GenerationProfile; model?: string }> = ({ raw, kind, model }) => {
+  const problem = explainGenerationError(raw, kind, model);
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  return (
+    <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/[.07] px-2.5 py-2 text-[11.5px]">
+      <p className="flex items-start gap-1.5 font-semibold text-rose-200">
+        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden="true" />
+        <span className="min-w-0">{problem.title}</span>
+      </p>
+      <p className="mt-1 pl-5 leading-snug text-slate-300">{problem.fix}</p>
+      {model && <p className="mt-1 pl-5 text-[10.5px] text-slate-500">{kind === 'image' ? 'Image' : 'Video'} model: <span className="font-mono text-slate-400">{model}</span></p>}
+      {problem.details !== problem.fix && (
+        <div className="mt-1.5 pl-5">
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex items-center gap-1 text-[10.5px] text-slate-400 hover:text-slate-200">
+            <ChevronRight className={`w-3 h-3 transition-transform ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
+            Details
+          </button>
+          {open && (
+            <div className="mt-1 relative">
+              <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md bg-black/40 p-2 pr-7 font-mono text-[10px] leading-snug text-slate-400 [scrollbar-width:thin]">
+                {problem.details}
+              </pre>
+              <button
+                type="button"
+                aria-label="Copy the details"
+                title="Copy the details"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(problem.details).then(() => {
+                    setCopied(true);
+                    window.setTimeout(() => setCopied(false), 1500);
+                  });
+                }}
+                className="absolute top-1 right-1 grid place-items-center w-5 h-5 rounded text-slate-500 hover:text-slate-200 hover:bg-white/10"
+              >
+                {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
