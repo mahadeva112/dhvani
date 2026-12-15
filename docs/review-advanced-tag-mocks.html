@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Review advanced tagging mocks</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,p { margin:0; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", sans-serif; padding:24px 16px 56px; }
+  .page { max-width:1560px; margin:0 auto; display:grid; gap:18px; }
+  h1 { font-size:22px; font-weight:600; }
+  .note { font-size:14px; color:#94a3b8; line-height:1.8; max-width:1150px; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .opts { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:16px; align-items:start; }
+  @media (max-width:1250px){ .opts { grid-template-columns:1fr; } }
+  .opt { border:1px solid #1c212b; border-radius:14px; background:#0a0c11; }
+  .ohead { padding:14px 16px 10px; border-bottom:1px solid #1c212b; }
+  .ohead h2 { font-size:16px; font-weight:600; display:flex; gap:8px; align-items:center; }
+  .badge { font-size:11px; padding:2px 8px; border-radius:999px; background:#312e81; color:#c7d2fe; font-weight:500; }
+  .ohead p { font-size:13px; color:#94a3b8; margin-top:6px; line-height:1.7; }
+  .ohead ul { font-size:12.5px; color:#94a3b8; margin:8px 0 0; padding-left:18px; line-height:1.7; }
+
+  .win { margin:12px; border:1px solid #2a3140; border-radius:12px; background:#0f131b; box-shadow:0 12px 30px rgba(0,0,0,.45); font-size:12.5px; }
+  .wtitle { height:36px; display:flex; align-items:center; gap:8px; padding:0 12px; border-bottom:1px solid #232a36; font-weight:600; }
+  .dim { color:#64748b; font-weight:400; }
+  .grow { flex:1; }
+  .bar { display:flex; align-items:center; gap:6px; padding:8px 12px; border-bottom:1px solid #1c212b; flex-wrap:wrap; }
+  .seg { display:inline-flex; border:1px solid #232a36; border-radius:8px; overflow:hidden; }
+  .seg span { padding:3px 10px; color:#94a3b8; font-size:11.5px; }
+  .seg .on { background:#1e293b; color:#f1f5f9; font-weight:600; }
+  .btn { height:24px; padding:0 9px; border:1px solid #232a36; border-radius:7px; background:#151922; color:#cbd5e1; font-size:11.5px; display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
+  .btn.pri { background:#4338ca; border-color:#4f46e5; color:#fff; }
+  .muted { color:#64748b; font-size:11px; }
+  .t { display:inline-block; font-family: ui-monospace, Consolas, monospace; font-size:10.5px; line-height:17px; padding:0 5px; border-radius:5px; background:rgba(99,102,241,.16); color:#c7d2fe; border:1px solid rgba(99,102,241,.28); vertical-align:2px; margin:0 2px; white-space:nowrap; }
+  .t.p { background:rgba(245,158,11,.12); color:#fcd34d; border-color:rgba(245,158,11,.3); }
+  .t.mine { background:rgba(16,185,129,.12); color:#a7f3d0; border-color:rgba(16,185,129,.32); }
+  .t.ghost { background:transparent; border-style:dashed; color:#818cf8; }
+  .x { color:#64748b; margin-left:3px; }
+  .row { padding:8px 12px; border-bottom:1px solid #161b24; display:grid; grid-template-columns:44px 1fr; gap:8px; line-height:1.9; }
+  .row .tc { color:#64748b; font-size:11px; font-family:ui-monospace,Consolas,monospace; padding-top:3px; }
+  .row.open { background:#111827; box-shadow:inset 2px 0 0 #6366f1; }
+  .src { color:#94a3b8; font-size:12px; }
+  .dub { font-size:14px; }
+  .wave { height:34px; border-radius:6px; background:repeating-linear-gradient(90deg,#334155 0 2px,transparent 2px 4px); mask:linear-gradient(90deg,#000 0 100%); opacity:.7; position:relative; margin:4px 0; }
+  .wave i { position:absolute; top:-2px; bottom:-2px; width:2px; background:#f59e0b; }
+  .wave b { position:absolute; top:-15px; font-size:9.5px; color:#fcd34d; font-weight:500; font-family:ui-monospace,Consolas,monospace; }
+  .gap { display:inline-block; width:10px; height:16px; vertical-align:-3px; border-left:2px solid #6366f1; margin:0 1px; }
+  .pal { display:grid; gap:6px; padding:8px 12px; border-top:1px solid #1c212b; }
+  .pal .g { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+  .pal .g span.l { width:62px; color:#64748b; font-size:10.5px; }
+  .menu { position:relative; display:inline-block; }
+  .pop { position:absolute; left:0; top:22px; width:210px; background:#0b0f17; border:1px solid #2a3140; border-radius:8px; padding:4px; box-shadow:0 10px 24px rgba(0,0,0,.5); z-index:2; font-size:11.5px; }
+  .pop div { padding:3px 6px; border-radius:5px; font-family:ui-monospace,Consolas,monospace; color:#cbd5e1; }
+  .pop div.hi { background:#1e293b; }
+  .pop .h { font-family:inherit; color:#64748b; font-size:10px; padding-top:5px; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; }
+  .cols > div { padding:8px 12px; }
+  .cols > div + div { border-left:1px solid #1c212b; }
+  .lbl { color:#64748b; font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; margin-bottom:4px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Review-এ নিজে ট্যাগ বসানো — মূল অডিও শুনে</h1>
+  <p class="note">লক্ষ্য: Review-এর স্ক্রিপ্টে ইউজার <b>মূল অডিও শুনে</b> নিজের স্ক্রিপ্টে ট্যাগ বসাবে — লাইনের <b>যে কোনো শব্দের আগে</b>, শুধু শুরুতে নয়। Natural চালু থাকুক বা না থাকুক, হাতে বসানো ট্যাগ (সবুজ) ডাবে যাবে। মূল অডিওর বক্তা কোথায় থেমেছে / সুর বদলেছে — সেটা wave-এর ওপরে দাগ হয়ে দেখায়। শব্দ কখনো বদলায় না।</p>
+  <div class="opts">
+
+    <!-- A -->
+    <div class="opt">
+      <div class="ohead">
+        <h2>Mock A <span class="badge">লাইনের ভেতরেই</span></h2>
+        <p>Review-এ লাইন খুললে: ওপরে মূল অডিওর wave + মূল কথা, নিচে ডাবের লাইন। দুটো শব্দের মাঝে ক্লিক → ট্যাগ মেনু।</p>
+        <ul><li>সবচেয়ে কম নতুন জিনিস, চেনা জায়গায়</li><li>▶ Original শুনে পাশাপাশি বসানো যায়</li><li>এক লাইনে একবারে কাজ</li></ul>
+      </div>
+      <div class="win">
+        <div class="wtitle">Review <span class="dim">· Hindi</span><span class="grow"></span><span class="seg"><span>Off</span><span>Neutral</span><span class="on">Natural</span></span></div>
+        <div class="row"><span class="tc">0:04</span><span class="dub"><span class="t">serious</span> राम केवल एक राजा नहीं थे।</span></div>
+        <div class="row open"><span class="tc">0:07</span><div>
+          <div class="src">▶ Original &nbsp; He was an idea, <span style="color:#fcd34d">‖</span> an idea of what a man could be.</div>
+          <div class="wave"><i style="left:38%"></i><b style="left:33%">0.6s pause</b><i style="left:70%;background:#818cf8"></i><b style="left:64%;color:#c7d2fe">pitch rises</b></div>
+          <div class="dub"><span class="t mine">explaining<span class="x">✕</span></span> वे एक विचार थे, <span class="menu"><span class="gap"></span><span class="pop">
+            <div class="h">মূল অডিও থেকে</div><div class="hi">[sentence-build pause] 0.6s</div><div>[rising pitch]</div>
+            <div class="h">Delivery</div><div>[calm]</div><div>[firm]</div><div>[serious]</div><div class="h">… সব 31টা</div></span></span> इस बात का विचार कि इंसान क्या बन सकता है।</div>
+          <div style="display:flex;gap:6px;margin-top:6px"><span class="btn">▶ Original</span><span class="btn">▶ Dub</span><span class="btn">Use heard tags</span><span class="grow"></span><span class="muted">শব্দের মাঝে ক্লিক = ট্যাগ</span></div>
+        </div></div>
+        <div class="row"><span class="tc">0:12</span><span class="dub">और यही बात रामायण को अमर बनाती है।</span></div>
+      </div>
+    </div>
+
+    <!-- B -->
+    <div class="opt">
+      <div class="ohead">
+        <h2>Mock B <span class="badge">Tag script উইন্ডো</span></h2>
+        <p>Tags উইন্ডোর Script ট্যাব এডিট করা যায়: বাঁয়ে মূল কথা + শোনা ট্যাগ, ডানে তোমার স্ক্রিপ্ট। নিচে ট্যাগ প্যালেট — টেনে শব্দের মাঝে ফেলো।</p>
+        <ul><li>পুরো স্ক্রিপ্ট এক জায়গায়, Pro কাজের জন্য</li><li>মূল আর ডাব পাশাপাশি — মিলিয়ে বসানো সহজ</li><li>Copy সহ পুরো ট্যাগ করা স্ক্রিপ্ট</li></ul>
+      </div>
+      <div class="win">
+        <div class="wtitle">Tags <span class="dim">· Natural · pace on</span><span class="grow"></span><span class="seg"><span>Off</span><span>Neutral</span><span class="on">Natural</span></span></div>
+        <div class="bar"><span class="seg"><span class="on">Script</span><span>Pace</span></span><span class="seg"><span class="on">Edit</span><span>Read</span></span><span class="grow"></span><span class="btn">Use heard tags · all</span><span class="btn">Clear mine</span><span class="btn">Copy</span></div>
+        <div class="cols">
+          <div><div class="lbl">Original · ▶</div>
+            <div class="src" style="line-height:2">[serious] Rama was not just a king.<br>[explaining] He was an idea, <span class="t p">0.6s</span> an idea of what a man could be.<br>And that is why the Ramayana lives.</div></div>
+          <div><div class="lbl">Your script · ▶ dub</div>
+            <div style="line-height:2;font-size:13.5px"><span class="t">serious</span> राम केवल एक राजा नहीं थे।<br><span class="t mine">explaining</span> वे एक विचार थे, <span class="t p mine">pause 0.6s</span> इस बात का विचार कि इंसान क्या बन सकता है।<br><span class="t ghost">+ drop here</span> और यही बात रामायण को अमर बनाती है।</div></div>
+        </div>
+        <div class="pal">
+          <div class="g"><span class="l">Thought</span><span class="t">reasoning</span><span class="t">explaining</span><span class="t">questioning</span><span class="t">concluding</span></div>
+          <div class="g"><span class="l">Delivery</span><span class="t">calm</span><span class="t">serious</span><span class="t">firm</span><span class="t">meditative</span></div>
+          <div class="g"><span class="l">Pace</span><span class="t">slow</span><span class="t">fast</span><span class="t">rising pitch</span><span class="t">falling pitch</span></div>
+          <div class="g"><span class="l">Pauses</span><span class="t p">sentence-build pause</span><span class="t p">sharp pause</span><span class="t p">pause 0.5s</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- C -->
+    <div class="opt">
+      <div class="ohead">
+        <h2>Mock C <span class="badge">টাইপ করে</span></h2>
+        <p>Review-এর লেখার বাক্সেই <b>[</b> টাইপ করলে ট্যাগের তালিকা খোলে — মূল অডিওতে যা শোনা গেছে সেগুলো ওপরে। ট্যাগ chip হয়ে দেখায়, শব্দ গোনায় আসে না।</p>
+        <ul><li>দ্রুততম — কিবোর্ড ছাড়তে হয় না</li><li>নতুন প্যানেল নেই</li><li>নতুন ইউজারের জন্য তালিকা চোখে পড়ে কম</li></ul>
+      </div>
+      <div class="win">
+        <div class="wtitle">Review <span class="dim">· Hindi</span><span class="grow"></span><span class="seg"><span>Off</span><span>Neutral</span><span class="on">Natural</span></span></div>
+        <div class="row open"><span class="tc">0:07</span><div>
+          <div class="src">▶ Original &nbsp; He was an idea, ‖ an idea of what a man could be. <span class="muted">· heard: explaining, 0.6s pause</span></div>
+          <div class="dub" style="border:1px solid #334155;border-radius:7px;padding:4px 8px;margin-top:4px;background:#0b0f17"><span class="t mine">explaining</span> वे एक विचार थे, <span style="color:#a5b4fc">[sen</span><span class="menu"><span class="gap" style="border-color:#e2e8f0"></span><span class="pop">
+            <div class="h">মূল অডিওতে শোনা</div><div class="hi">[sentence-build pause]</div>
+            <div class="h">মিলছে</div><div>[serious]</div><div class="h">Tab = বসাও · Esc = বাদ</div></span></span></div>
+          <div style="display:flex;gap:6px;margin-top:6px"><span class="btn">▶ Original</span><span class="btn">▶ Dub</span><span class="grow"></span><span class="muted">[ = ট্যাগ · Ctrl+Shift+[ = শোনা ট্যাগ বসাও</span></div>
+        </div></div>
+        <div class="row"><span class="tc">0:12</span><span class="dub">और यही बात रामायण को अमर बनाती है।</span></div>
+      </div>
+    </div>
+
+  </div>
+  <p class="note">তিনটেতেই: মাথায় <b>Off · Neutral · Natural</b> সুইচ (⚙-এর একই setting)। Natural বন্ধ থাকলেও হাতে বসানো ট্যাগ v3/v4-এ ডাবে যায়। হাতে বসানো = সবুজ, আবার শোনার সময় হাত দেয় না।</p>
+</div>
+</body>
+</html>

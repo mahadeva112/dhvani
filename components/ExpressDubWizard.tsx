@@ -185,7 +185,8 @@ import { syllableFit, syllableRate, timeLine } from '../services/speechTiming';
 import { learnedPace, learnPaceFromSync, voicePaceKey, type LearnedPace } from '../services/voicePace';
 import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort, EstimateSwitch, estimateBasis, directionFor, RATE_BASIS_NOTE, LINE_OPTIONS, DubEstimateLane, SourceLineLane, LaneViewSwitch, useLaneView, PauseTicksLane, LineFitRow, LineFitWordings, type PlaceDrag, type StretchDraft } from './SyncPreviewPanel';
 import { SyncFitPills, SyncFitStrip, hasSyncFitPills } from './SyncFitStrip';
-import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, ExpressionTagChips, type ExpressionPrepView } from './ExpressionPrep';
+import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, type ExpressionPrepView } from './ExpressionPrep';
+import { LineTagEditor } from './review/LineTagEditor';
 import { tagsInLine, type ExpressionLine } from '../services/expressionPrep';
 import { placeOf, withCut, withLinePlaces, withLineRate, withLineRates, withPartStart, withPauseSkip } from '../services/linePlaces';
 import type { WordingRequest } from './TakesPanel';
@@ -587,6 +588,14 @@ interface ExpressDubWizardProps {
   oldExpressionOfLine?: (segment: AudioSegment) => ExpressionLine | null;
   /** A line's tags changed by hand on Review. */
   onExpressionLineChange?: (segment: AudioSegment, tagged: string) => void;
+  /** Drops a line's own tags. */
+  onExpressionLineReset?: (segment: AudioSegment) => void;
+  /** The line as heard from the original, offered where the speaker did it. */
+  heardOfLine?: (segment: AudioSegment) => string | null;
+  /** Hears one line's part of the original now (Review's Hear the original); absent without the source audio. */
+  onHearLine?: (segment: AudioSegment) => void;
+  /** The line being heard that way, or its error. */
+  hearingLine?: { id: string; error?: string } | null;
   /** Match the original's pace and pauses: the Tags window, and the chips on Review's open line while it is on. */
   pace?: PaceView | null;
   /** What Expression did for the Dub & sync running now, for its progress page. */
@@ -805,6 +814,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   expressionOfLine,
   oldExpressionOfLine,
   onExpressionLineChange,
+  onExpressionLineReset,
+  heardOfLine,
+  onHearLine,
+  hearingLine,
   pace: paceView = null,
   syncExpressionNote = null,
   cartesiaModelId,
@@ -5581,13 +5594,28 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           </div>
                         );
                       })()}
-                      {isOpen && expressionPrep && expressionOfLine && onExpressionLineChange && (
-                        <ExpressionTagChips
+                      {isOpen && expressionOfLine && onExpressionLineChange && tgtText.trim() && (
+                        <LineTagEditor
+                          segment={seg}
                           text={tgtText}
                           entry={expressionOfLine(seg)}
                           old={oldExpressionOfLine?.(seg) ?? null}
-                          listening={expressionPrep.state === 'listening'}
+                          heard={heardOfLine?.(seg) ?? null}
+                          listening={expressionPrep?.state === 'listening'}
+                          takesTags={takesCues}
                           onChange={(tagged) => onExpressionLineChange(seg, tagged)}
+                          onReset={onExpressionLineReset ? () => onExpressionLineReset(seg) : undefined}
+                          onHear={onHearLine ? () => onHearLine(seg) : undefined}
+                          hearing={hearingLine?.id === String(seg.id) && !hearingLine.error}
+                          hearError={hearingLine?.id === String(seg.id) ? hearingLine.error ?? null : null}
+                          playing={isCuePlaying}
+                          onPlayOriginal={() => {
+                            setPlayingSegmentId(seg.id);
+                            onPlaySegmentSolo(seg);
+                            setTimeout(() => setPlayingSegmentId(null), seg.duration * 1000 + 500);
+                          }}
+                          expression={voiceExpression}
+                          onExpressionChange={takesCues && onVoiceExpressionChange && !isSyncing ? onVoiceExpressionChange : undefined}
                         />
                       )}
                       {/* Every other line still being heard says so while its tags come. */}

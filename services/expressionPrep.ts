@@ -57,14 +57,17 @@ export const hearExpression = async (
   segments: AudioSegment[],
   language: string,
   tags: ExpressionTags | undefined,
-  { signal, onSection, rules }: {
+  { signal, onSection, rules, only }: {
     signal: AbortSignal;
+    /** Hear only the section with this line (by index), even when it is all heard: Review's Hear the original. */
+    only?: number;
     /** `heardWith` is the rules the server tagged this section with (it may have changed since `rules` was asked). */
     onSection: (entries: ExpressionTags, heard: number, total: number, heardWith: string | undefined) => void;
     rules?: string;
   }
 ) => {
-  const plan = planExpression(segments, language, tags, rules);
+  const planned = planExpression(segments, language, tags, rules);
+  const plan = only === undefined ? planned : { ...planned, toHear: planned.sections.filter((section) => section.indexes.includes(only)) };
   const total = plan.sections.length;
   let heard = total - plan.toHear.length;
   let next = 0;
@@ -85,9 +88,16 @@ export const hearExpression = async (
     const heardWith = typeof result?.rules === 'string' && result.rules ? result.rules : rules;
     const entries: ExpressionTags = {};
     section.indexes.forEach((i, k) => {
-      if (expressionOf(tags, language, segments[i], rules)) return;
       const said = result?.lines?.[k];
-      entries[plan.keys[i]] = { text: typeof said === 'string' && wordsOf(said) === wordsOf(lines[k]) ? said : lines[k], ...(heardWith ? { rules: heardWith } : {}) };
+      const text = typeof said === 'string' && wordsOf(said) === wordsOf(lines[k]) ? said : lines[k];
+      const own = tags?.[plan.keys[i]];
+      // Tags placed by hand stay; what was heard is kept beside them, to offer on Review.
+      if (own?.mine && wordsOf(own.text) === wordsOf(lines[k])) {
+        entries[plan.keys[i]] = { ...own, heard: text, ...(heardWith ? { rules: heardWith } : {}) };
+        return;
+      }
+      if (only === undefined && expressionOf(tags, language, segments[i], rules)) return;
+      entries[plan.keys[i]] = { text, ...(heardWith ? { rules: heardWith } : {}) };
     });
     heard += 1;
     onSection(entries, heard, total, heardWith);

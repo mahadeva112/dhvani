@@ -104,7 +104,7 @@ import { buildSpeechScript } from './services/speechScript';
 import { readShare, spokenSeconds } from './services/readProgress';
 import { joinReads, speakerReadPlan } from './services/speakerReads';
 import { voicingWith } from './services/castService';
-import { expressionLineKey, expressionOf, fetchTagRules, hearExpression, keepCurrent, oldExpressionOf, planExpression, taggedSegments, type ExpressionTags } from './services/expressionPrep';
+import { expressionLineKey, expressionOf, fetchTagRules, handTaggedSegments, handTagsOf, hasHandTags, hearExpression, heardOf, keepCurrent, oldExpressionOf, planExpression, taggedSegments, type ExpressionTags } from './services/expressionPrep';
 import { keepCurrentEdits, measureLines, pacedVoiceTexts, voiceTextsKey, withPaceEdit, type PaceEdit } from './services/linePace';
 import type { PaceView } from './components/review/PaceTags';
 import type { ExpressionPrepView } from './components/ExpressionPrep';
@@ -3751,7 +3751,60 @@ export default function App() {
 
   const handleExpressionLineChange = (segment: AudioSegment, text: string) => {
     if (!activeJob) return;
-    saveExpressionTags(activeJob.id, { [expressionLineKey(expressionLanguage, segment)]: { text, mine: true } }, expressionLanguage);
+    // What was heard from the original stays beside the user's tags, to offer again.
+    const heard = heardOf(expressionTagsOf(activeJob), expressionLanguage, segment);
+    saveExpressionTags(activeJob.id, { [expressionLineKey(expressionLanguage, segment)]: { text, mine: true, ...(heard ? { heard } : {}) } }, expressionLanguage);
+  };
+
+  /** Drops a line's own tags: back to what was heard from the original, or to none. */
+  const handleExpressionLineReset = (segment: AudioSegment) => {
+    if (!activeJob) return;
+    const jobId = activeJob.id;
+    const key = expressionLineKey(expressionLanguage, segment);
+    const entry = expressionTagsOf(activeJob)[key];
+    const heard = heardOf(expressionTagsOf(activeJob), expressionLanguage, segment);
+    if (heard) {
+      saveExpressionTags(jobId, { [key]: { text: heard, ...(entry?.rules ? { rules: entry.rules } : {}) } }, expressionLanguage);
+      return;
+    }
+    const live = { ...expressionLiveRef.current[jobId] };
+    delete live[key];
+    expressionLiveRef.current[jobId] = live;
+    updateJobWith(jobId, (job) => {
+      const next = { ...job.expressionTags };
+      delete next[key];
+      return { expressionTags: next };
+    });
+  };
+
+  /*
+   * Hear the original for one line on Review: its section is heard now, even
+   * with Expression not on Natural, so what the speaker did can be offered
+   * where they did it. The user's own tags stay.
+   */
+  const [hearingLine, setHearingLine] = useState<{ jobId: string; id: string; error?: string } | null>(null);
+  const handleHearLine = async (segment: AudioSegment) => {
+    if (!activeJob?.audioBuffer || (hearingLine?.jobId === activeJob.id && !hearingLine.error)) return;
+    const job = activeJob;
+    const language = expressionLanguage;
+    const index = job.segments.findIndex((s) => s.id === segment.id);
+    if (index < 0) return;
+    setHearingLine({ jobId: job.id, id: String(segment.id) });
+    try {
+      const rules = await loadExpressionRules();
+      await hearExpression(job.audioBuffer!, job.segments, language, expressionTagsOf(job), {
+        signal: new AbortController().signal,
+        rules,
+        only: index,
+        onSection: (entries, _heard, _total, heardWith) => {
+          saveExpressionTags(job.id, entries, language);
+          noteExpressionRules(heardWith);
+        },
+      });
+      setHearingLine(null);
+    } catch (err) {
+      setHearingLine({ jobId: job.id, id: String(segment.id), error: err instanceof Error ? err.message : String(err) });
+    }
   };
 
   /**
@@ -3817,7 +3870,10 @@ export default function App() {
       }
       if (paced) {
         const base = Object.fromEntries([...spoken].map(([id, segment]) => [id, (segment.textTarget || segment.targetText || '').trim()]));
-        const texts = pacedVoiceTexts(job.segments, job.paceEdits, matchSource ? base : undefined, { pauses: false });
+      // Tags placed by hand on Review are voiced whatever the Expression.
+      const handTagged = !matchSource && tags && hasHandTags(job.segments, language, expressionTagsOf(job));
+      if (handTagged) spoken = new Map(handTaggedSegments(job.segments, language, expressionTagsOf(job)).map((segment) => [String(segment.id), segment]));
+        const texts = pacedVoiceTexts(job.segments, job.paceEdits, matchSource || handTagged ? base : undefined, { pauses: false });
         spoken = new Map([...spoken].map(([id, segment]) => [id, texts[id] ? { ...segment, textTarget: texts[id], targetText: undefined } : segment]));
       }
       const scripts = plan.map((part) => buildSpeechScript(part.segments.map((segment) => spoken.get(String(segment.id)) || segment)));
@@ -4049,6 +4105,10 @@ export default function App() {
         voiceTexts = Object.fromEntries(tagged.map((segment) => [String(segment.id), segment.textTarget || segment.targetText || '']));
       }
       // Match the original's pace and pauses: each line's pace tag and the pause after it, over its Natural tags.
+      } else if (tags && hasHandTags(activeJob.segments, language, expressionTagsOf(activeJob))) {
+        // Tags placed by hand on Review are voiced whatever the Expression.
+        const tagged = handTaggedSegments(activeJob.segments, language, expressionTagsOf(activeJob));
+        voiceTexts = Object.fromEntries(tagged.map((segment) => [String(segment.id), segment.textTarget || segment.targetText || '']));
       const paced = pacedFor(activeJob, voice, several ? activeJob.cast : undefined);
       if (paced) voiceTexts = pacedVoiceTexts(activeJob.segments, activeJob.paceEdits, voiceTexts);
       /*
@@ -4434,6 +4494,13 @@ export default function App() {
         voiceText = unit.cueIds.map((id) => (naturalTexts?.[String(id)] || '').trim()).filter(Boolean).join(' ');
       }
       // Match the original's pace and pauses, as Sync voiced it: the pace tag, and the pauses between the line's cues (none after its end).
+      } else if (tags && !phrase && !spoken && hasHandTags(job.segments, language, expressionTagsOf(job))) {
+        // Tags placed by hand on Review are voiced whatever the Expression.
+        const tagged = handTaggedSegments(job.segments, language, expressionTagsOf(job));
+        naturalTexts = Object.fromEntries(tagged.map((segment) => [String(segment.id), segment.textTarget || segment.targetText || '']));
+        const handText = unit.cueIds.map((id) => (naturalTexts?.[String(id)] || '').trim()).filter(Boolean).join(' ');
+        // Only a line with tags of its own is read from them; the rest read as Sync read them.
+        if (unit.cueIds.some((id) => job.segments.some((seg) => String(seg.id) === String(id) && handTagsOf(expressionTagsOf(job), language, seg)))) voiceText = handText;
       if (!phrase && !spoken && pacedFor(job, undefined, several ? job.cast : undefined)) {
         const texts = pacedVoiceTexts(job.segments, job.paceEdits, naturalTexts);
         voiceText = normalizePauses(unit.cueIds.map((id) => (texts[String(id)] || '').trim()).filter(Boolean).join(' ')) || voiceText;
@@ -7036,7 +7103,16 @@ export default function App() {
           voiceExpression={voiceExpression}
           onVoiceExpressionChange={handleVoiceExpressionChange}
           expressionPrep={expressionPrep}
-          expressionOfLine={expressionPrep && activeJob ? (segment: AudioSegment) => expressionOf(expressionTagsOf(activeJob), expressionLanguage, segment, expressionRules) : undefined}
+          expressionOfLine={
+            activeJob
+              ? (segment: AudioSegment) =>
+                  expressionPrep ? expressionOf(expressionTagsOf(activeJob), expressionLanguage, segment, expressionRules) : handTagsOf(expressionTagsOf(activeJob), expressionLanguage, segment)
+              : undefined
+          }
+          heardOfLine={activeJob ? (segment: AudioSegment) => heardOf(expressionTagsOf(activeJob), expressionLanguage, segment) : undefined}
+          onExpressionLineReset={handleExpressionLineReset}
+          onHearLine={activeJob?.audioBuffer ? (segment: AudioSegment) => void handleHearLine(segment) : undefined}
+          hearingLine={hearingLine && activeJob && hearingLine.jobId === activeJob.id ? hearingLine : null}
           oldExpressionOfLine={expressionPrep && activeJob ? (segment: AudioSegment) => oldExpressionOf(expressionTagsOf(activeJob), expressionLanguage, segment, expressionRules) : undefined}
           onExpressionLineChange={handleExpressionLineChange}
           pace={paceView}
