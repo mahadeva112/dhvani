@@ -39,7 +39,8 @@ import {
 } from '../services/apiClient';
 import { detectCredentials } from '../services/apiClient';
 import { GatewayFields, GatewayValues } from './GatewayFields';
-import { MediaGenerationPanel } from './MediaGenerationPanel';
+import { MediaGatewayHeader, MediaGenerationPanel } from './MediaGenerationPanel';
+import { useMediaGatewaySettings } from './useMediaGatewaySettings';
 import { ServerSettingsFields, ServerField } from './ServerSettingsFields';
 import {
   agoLabel,
@@ -47,7 +48,10 @@ import {
   hostOf,
   readCheckHistory,
   recordCheckTimes,
-  Sparkline,
+  FlowEnd,
+  FlowLink,
+  RecheckButton,
+  StepCard,
   type CheckHistory,
   type DetectionResult,
   type DetectionRow,
@@ -56,7 +60,7 @@ import { reportError } from '../services/errorPopup';
 import { maskKey, PROBE_WORDS, type ProbeStatus } from '../services/providerDetect';
 import { synthesizeSamplePreview } from '../services/elevenLabsService';
 import { PageScrollLock } from './usePageScrollLock';
-import { ToolWindow, toolPrimaryButton, toolTextButton } from './ToolWindow';
+import { ToolWindow, toolPrimaryButton, toolSecondaryButton, toolTextButton } from './ToolWindow';
 import { setElevenTranslationEnabled, useElevenTranslationEnabled } from '../services/elevenTranslationPref';
 
 interface SetupWizardProps {
@@ -149,7 +153,13 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 }) => {
   const isSettings = variant === 'settings';
   const [settingsSection, setSettingsSection] = useState<'dubbing' | 'image' | 'video' | null>(null);
-  const mediaOpen = settingsSection === 'image' || settingsSection === 'video';
+  /** Closing was asked for while some tab still has unsaved changes. */
+  const [confirmClose, setConfirmClose] = useState(false);
+  // Both read their saved settings as the window opens, so their tabs open complete.
+  const imageGateway = useMediaGatewaySettings('image', settingsSection === 'image', isSettings);
+  const videoGateway = useMediaGatewaySettings('video', settingsSection === 'video', isSettings);
+  const mediaGateway = settingsSection === 'image' ? imageGateway : settingsSection === 'video' ? videoGateway : null;
+  const mediaOpen = Boolean(mediaGateway);
   const elevenTranslationOn = useElevenTranslationEnabled();
   // ElevenLabs is the default; Cartesia takes over the dub only when chosen here or in the voice picker.
   const [engine, setEngine] = useState<'elevenlabs' | 'cartesia'>(initialEngine ?? voiceEngine);
@@ -855,18 +865,36 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   }, [keepTallest]);
 
   // 1, 2 and 3 pick a step, and Ctrl S saves, unless a field has the keys.
-  const saveRef = useRef(handleSave);
-  saveRef.current = handleSave;
+  /*
+   * Save writes every tab with changes, not only the one showing: Image and Video
+   * first, since a working Dubbing save closes the window. A media save that fails
+   * opens its tab so its error shows.
+   */
+  const anySaving = isSaving || imageGateway.saving || videoGateway.saving;
+  // On its own tab Dubbing saves as it always did; from another tab only when it has edits.
+  const dubbingSaves = canSubmit && (!mediaOpen || unsaved);
+  const saveAll = async () => {
+    for (const media of [imageGateway, videoGateway]) {
+      if (!media.changed) continue;
+      if (!(await media.save())) {
+        setSettingsSection(media.profile);
+        return;
+      }
+    }
+    if (dubbingSaves) await handleSave();
+  };
+  const saveRef = useRef(saveAll);
+  saveRef.current = saveAll;
   const canSubmitRef = useRef(canSubmit);
-  canSubmitRef.current = canSubmit;
+  canSubmitRef.current = !anySaving && (dubbingSaves || imageGateway.changed || videoGateway.changed);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (mediaOpen) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (canSubmitRef.current) saveRef.current();
         return;
       }
+      if (mediaOpen) return;
       const target = e.target as HTMLElement | null;
       if (e.ctrlKey || e.metaKey || e.altKey || target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       const picked = STEP_KEYS[e.key];
@@ -1542,6 +1570,50 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       );
     });
 
+  const SECTIONS = [
+    { id: 'dubbing', label: 'Dubbing', dirty: unsaved },
+    { id: 'image', label: 'Image generation', dirty: imageGateway.changed },
+    { id: 'video', label: 'Video generation', dirty: videoGateway.changed },
+  ] as const;
+  const openSection = settingsSection ?? 'dubbing';
+  const dirtySections = SECTIONS.filter((section) => section.dirty);
+  const dirtyNames = dirtySections.map((section) => section.label).join(', ');
+  const currentDirty = SECTIONS.find((section) => section.id === openSection)?.dirty ?? false;
+  /*
+   * Done, Back and the close button ask first when a tab still has unsaved
+   * changes. Cancel on the only changed tab discards it without asking, as it says.
+   * Asked twice (close button again), it goes back to editing.
+   * False means the window stays open.
+   */
+  const requestClose = (cancelling = false): boolean => {
+    if (confirmClose) {
+      setConfirmClose(false);
+      return false;
+    }
+    const others = dirtySections.filter((section) => !(cancelling && section.id === openSection));
+    if (others.length === 0) {
+      onSkip();
+      return true;
+    }
+    setConfirmClose(true);
+    return false;
+  };
+  const pickSection = (id: (typeof SECTIONS)[number]['id']) => {
+    setConfirmClose(false);
+    if (id !== openSection) setSettingsSection(id);
+  };
+  const onTabKey = (event: React.KeyboardEvent) => {
+    const order = SECTIONS.map((section) => section.id);
+    const at = order.indexOf(openSection);
+    const next = event.key === 'ArrowRight' ? order[(at + 1) % order.length]
+      : event.key === 'ArrowLeft' ? order[(at + order.length - 1) % order.length]
+      : event.key === 'Home' ? order[0] : event.key === 'End' ? order[order.length - 1] : null;
+    if (!next) return;
+    event.preventDefault();
+    pickSection(next);
+    document.getElementById(`api-settings-tab-${next}`)?.focus();
+  };
+
   if (isSettings) {
     /*
      * Reopened from the app: the shared tool window, with the steps in a list on
@@ -1551,7 +1623,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
      */
     return createPortal(
       <ToolWindow
-        onClose={onSkip}
+        onClose={() => requestClose()}
         // Keys being typed are not saved yet; only Cancel or the close button leaves them.
         closeOnBackdrop={false}
         title="API settings"
@@ -1563,7 +1635,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
         titleId="setup-title"
         bodyScrolls={false}
         bodyClassName="@container"
-        headerExtra={!mediaOpen && (
+        headerExtra={mediaGateway ? <MediaGatewayHeader gateway={mediaGateway} now={now} /> : (
           <>
             <span
               className={`shrink-0 flex items-center gap-1.5 h-7 pl-1.5 pr-2.5 rounded-full border text-[11.5px] whitespace-nowrap ${
@@ -1582,16 +1654,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               )}
               {detection && !isDetecting && <span className="hidden sm:inline text-slate-500">· checked {agoLabel(detection.checkedAt, now)}</span>}
             </span>
-            <button
-              type="button"
-              onClick={runDetection}
-              disabled={isDetecting}
-              aria-label="Check every service again"
-              className="shrink-0 h-7 px-2.5 rounded-lg border border-slate-700 bg-slate-950/60 hover:bg-slate-800 text-[11.5px] font-medium text-slate-200 inline-flex items-center gap-1.5 transition-colors disabled:opacity-60 cursor-default"
-            >
-              <RefreshCw className={`w-3 h-3 ${isDetecting ? 'animate-spin' : ''}`} />
-              Re-check
-            </button>
+            <RecheckButton onCheck={runDetection} checking={isDetecting} label="Check every service again" />
           </>
         )}
         footer={
@@ -1605,25 +1668,35 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               )}
             </div>
             <div className="ml-auto flex items-center gap-3">
-              {mediaOpen ? <button type="button" onClick={onSkip} className={toolTextButton}>Done</button> : <>
-              {unsaved && (
-                <span className="hidden sm:flex items-center gap-1.5 text-[12px] text-amber-300 whitespace-nowrap">
+              {confirmClose ? <>
+                <span role="alert" className="text-[12px] text-amber-300">Discard unsaved changes in {dirtyNames}?</span>
+                <button type="button" onClick={() => setConfirmClose(false)} className={toolTextButton}>Keep editing</button>
+                <button type="button" onClick={onSkip} className={toolSecondaryButton}>Discard and close</button>
+              </> : <>
+              {dirtySections.length > 0 && (
+                <span className="hidden sm:flex items-center gap-1.5 text-[12px] text-amber-300 whitespace-nowrap" title={`Unsaved: ${dirtyNames}`}>
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                  Unsaved changes
+                  {dirtySections.length === 1 && currentDirty ? 'Unsaved changes' : `Unsaved: ${dirtyNames}`}
                 </span>
               )}
-              <button type="button" onClick={onSkip} className={toolTextButton}>
-                Cancel
+              <button type="button" onClick={() => (currentDirty ? requestClose(true) : requestClose())} className={toolTextButton}>
+                {/* One rule on every tab: Done when nothing here is waiting to be saved. */}
+                {currentDirty ? 'Cancel' : 'Done'}
               </button>
-              <button type="button" onClick={handleSave} disabled={!canSubmit} className={toolPrimaryButton}>
-                {isSaving ? (
+              <button
+                type="button"
+                onClick={() => saveRef.current()}
+                disabled={!canSubmitRef.current}
+                className={toolPrimaryButton}
+              >
+                {anySaving ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Checking…</span>
+                    <span>{isSaving ? 'Checking…' : 'Saving…'}</span>
                   </>
                 ) : (
                   <>
-                    <span>Save changes</span>
+                    <span>{dirtySections.length > 1 ? 'Save all changes' : 'Save changes'}</span>
                     <kbd className="hidden sm:inline text-[10.5px] px-1 rounded bg-indigo-500/60 font-sans">Ctrl S</kbd>
                   </>
                 )}
@@ -1633,23 +1706,27 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
           </>
         }
       >
-        <nav aria-label="API settings sections" className="shrink-0 flex flex-wrap gap-2 px-5 py-2 border-b border-edge">
-          {(['dubbing', 'image', 'video'] as const).map((section) => {
-            const active = section === (settingsSection ?? 'dubbing');
-            return <button key={section} type="button" aria-pressed={active} onClick={() => {
-              if (!active) setSettingsSection(section);
-            }}
-              className={`h-8 px-3 rounded-lg text-[12px] font-medium transition-colors ${active ? 'bg-indigo-500/20 text-indigo-100' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}>
-              {section === 'dubbing' ? 'Dubbing' : section === 'image' ? 'Image generation' : 'Video generation'}
+        <div role="tablist" aria-label="API settings sections" onKeyDown={onTabKey} className="shrink-0 flex flex-wrap gap-2 px-5 py-2 border-b border-edge">
+          {SECTIONS.map((section) => {
+            const active = section.id === openSection;
+            return <button key={section.id} id={`api-settings-tab-${section.id}`} type="button" role="tab" aria-selected={active}
+              aria-controls={`api-settings-panel-${section.id}`} tabIndex={active ? 0 : -1} onClick={() => pickSection(section.id)}
+              className={`h-8 px-3 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors ${active ? 'bg-indigo-500/20 text-indigo-100' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}>
+              {section.label}
+              {section.dirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="Unsaved changes" aria-label="unsaved changes" />}
             </button>;
           })}
-        </nav>
-        {settingsSection && (['image', 'video'] as const).map((profile) => (
-          <div key={profile} className={settingsSection === profile ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin]' : 'hidden'}>
-            <MediaGenerationPanel profile={profile} translationUrl={translation?.gatewayUrl} />
+        </div>
+        {settingsSection && [imageGateway, videoGateway].map((gateway) => (
+          <div key={gateway.profile} role="tabpanel" id={`api-settings-panel-${gateway.profile}`} aria-labelledby={`api-settings-tab-${gateway.profile}`}
+            className={settingsSection === gateway.profile
+            ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin] flex flex-col @3xl:overflow-hidden'
+            : 'hidden'}>
+            <MediaGenerationPanel gateway={gateway} translationUrl={translation?.gatewayUrl} />
           </div>
         ))}
-        <div className={mediaOpen ? 'hidden' : 'flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin] flex flex-col @3xl:overflow-hidden'}>
+        <div role="tabpanel" id="api-settings-panel-dubbing" aria-labelledby="api-settings-tab-dubbing"
+          className={mediaOpen ? 'hidden' : 'flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin] flex flex-col @3xl:overflow-hidden'}>
           {/* The pipeline: Media, the three steps with a dot running between them, the dub */}
           <div role="tablist" aria-label="Steps" className="shrink-0 flex items-stretch px-4 @xl:px-6 py-4 border-b border-edge">
             <FlowEnd Icon={FileAudio} label="Media" />
@@ -1862,88 +1939,6 @@ const HealthRing: React.FC<{ ready: number; checking: boolean; className?: strin
     />
   </svg>
 );
-
-/** The ends of the pipeline, shown only when the window is wide enough for them. */
-const FlowEnd: React.FC<{ Icon: React.ComponentType<{ className?: string }>; label: string }> = ({ Icon, label }) => (
-  <div className="hidden @3xl:flex shrink-0 self-center flex-col items-center gap-1 text-[10.5px] text-slate-500">
-    <span className="w-10 h-10 rounded-xl border border-dashed border-slate-700 bg-slate-900 flex items-center justify-center">
-      <Icon className="w-4 h-4" />
-    </span>
-    {label}
-  </div>
-);
-
-/** An arrow between two steps with a dot running along it, and what it carries when there is room to say. */
-const FlowLink: React.FC<{ label: string; first?: boolean; last?: boolean }> = ({ label, first, last }) => (
-  <div className={`${first || last ? 'hidden @3xl:flex' : 'flex'} shrink-0 w-3 @xl:w-8 @3xl:w-[4.5rem] self-center flex-col items-center gap-1`}>
-    <div className="relative w-full h-3">
-      <span className="absolute inset-x-0.5 top-1/2 h-px bg-gradient-to-r from-indigo-500/20 via-indigo-400/70 to-indigo-500/20" />
-      <span className="api-flow-dot hidden @xl:block" />
-    </div>
-    <span className="hidden @3xl:block text-[9.5px] text-slate-500 whitespace-nowrap">{label}</span>
-  </div>
-);
-
-/** One step of the pipeline: who does it, its model, its answer times and whether it works. */
-const StepCard: React.FC<{ view: StepView; status: ProbeStatus; active: boolean; changed: boolean; onPick: () => void }> = ({
-  view,
-  status,
-  active,
-  changed,
-  onPick,
-}) => {
-  const word = PROBE_WORDS[status] || PROBE_WORDS.unverified;
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onPick}
-      className={`min-w-0 flex-1 text-left rounded-2xl border p-2.5 @xl:p-3.5 transition-all cursor-default ${
-        active
-          ? 'border-indigo-400/70 bg-gradient-to-b from-indigo-500/15 to-indigo-500/5 shadow-[0_0_0_1px_rgba(129,140,248,.35),0_16px_40px_-18px_rgba(99,102,241,.8)]'
-          : 'border-edge bg-slate-800/25 hover:bg-slate-800/50 hover:border-slate-700'
-      }`}
-    >
-      <span className={`flex items-center gap-1.5 text-[10.5px] uppercase tracking-wider font-semibold min-w-0 ${active ? 'text-indigo-300' : 'text-slate-500'}`}>
-        <kbd className={`w-4 h-4 shrink-0 rounded flex items-center justify-center text-[9.5px] font-sans ${active ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-400'}`}>
-          {view.key}
-        </kbd>
-        <span className="truncate">{view.title}</span>
-        {changed && (
-          <span className="hidden @2xl:inline ml-auto shrink-0 normal-case tracking-normal text-[10px] px-1.5 rounded bg-amber-500/15 text-amber-300">Changed</span>
-        )}
-      </span>
-      <span className="mt-2 @xl:mt-2.5 flex items-center gap-2.5 min-w-0">
-        <span className={`hidden @md:flex w-8 h-8 @xl:w-9 @xl:h-9 shrink-0 rounded-xl bg-gradient-to-b ${view.tile} items-center justify-center shadow-md shadow-black/30`}>
-          <view.Icon className="w-4 h-4 @xl:w-[18px] @xl:h-[18px]" />
-        </span>
-        <span className="min-w-0 flex-1 leading-tight">
-          <span className="block text-[12.5px] @xl:text-[14px] font-semibold text-slate-100 truncate">{view.engine}</span>
-          <span className="hidden @xl:block mt-0.5 font-mono text-[10.5px] text-slate-500 truncate">{view.model || 'model not set'}</span>
-        </span>
-      </span>
-      <span className="mt-2 @xl:mt-2.5 flex items-end gap-2 min-w-0">
-        <span className="hidden @2xl:block flex-1 min-w-0">
-          <Sparkline values={view.times} active={active} />
-        </span>
-        <span className="min-w-0 @2xl:shrink-0 @2xl:text-right leading-tight">
-          <span className={`flex items-center @2xl:justify-end gap-1.5 text-[11px] min-w-0 ${TONE_TEXT[word.tone]}`}>
-            <span
-              className={`w-1.5 h-1.5 shrink-0 rounded-full ${
-                status === 'ok' ? 'bg-emerald-400 api-live-dot' : word.tone === 'warn' ? 'bg-amber-400' : word.tone === 'error' ? 'bg-rose-400' : 'bg-slate-500'
-              }`}
-            />
-            <span className="truncate">{status === 'ok' ? 'Live' : word.word}</span>
-          </span>
-          {status === 'ok' && view.row?.latencyMs ? (
-            <span className="hidden @xl:block font-mono text-[11px] text-slate-400">{formatLatency(view.row.latencyMs)}</span>
-          ) : null}
-        </span>
-      </span>
-    </button>
-  );
-};
 
 /** A plan's allowance on one line: name, bar, what is left, when it resets. */
 const UsageMeter: React.FC<{ label: string; share: number; value: string; unit: string; note?: string }> = ({ label, share, value, unit, note }) => (

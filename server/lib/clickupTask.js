@@ -1,4 +1,5 @@
 import { cleanTitle, extractVideoId, languageCode } from './archiveNamer.js';
+import { toDisplayName, toIsoCode } from './languages.js';
 
 /**
  * A ClickUp task from the team's Monthly Calendar, read into what Dhvani
@@ -26,10 +27,17 @@ export const fieldText = (field) => {
   return String(v);
 };
 
-/** The language in a field's name: "Logs (Hindi)" → Hindi; "(ILP)", "(Description)" are not languages. */
+/**
+ * The language in a field's name: "Logs (Hindi)" → Hindi; "(ILP)", "(Description)" are not languages.
+ * Other spellings come back under DHVANI's own name ("Oriya" or "ODIA" → Odia, "Bangla" → Bengali),
+ * so the dub language is one the app knows.
+ */
 const nameLanguage = (field) => {
   const m = /\(([A-Za-z]+)\)\s*$/.exec(String(field?.name || ''));
-  return m && languageCode(m[1]) ? m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() : '';
+  const code = m && languageCode(m[1]);
+  if (!code) return '';
+  const written = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
+  return toIsoCode(written) ? written : toDisplayName(code, written);
 };
 
 /**

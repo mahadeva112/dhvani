@@ -5,6 +5,54 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.161',
+    changes: [
+      'Generate on the timeline: double-click an empty spot on a video track (or press Shift + G) and a box holds that spot. Drag it or its edges for the exact place and length, write what to show, and keep editing while it is made.',
+      'Stills fill the picture\'s shape and play exactly the box\'s length. On a generated clip, ↻ makes a new take in its place and the take number flips between them.',
+    ],
+  },
+  {
+    version: '1.5.160',
+    changes: [
+      'API settings: Dubbing, Image generation and Video generation keep one layout, so nothing jumps when you switch tabs or while a check runs.',
+      'A tab with unsaved changes shows a dot, Save stores every changed tab, and closing asks before it drops unsaved changes.',
+    ],
+  },
+  {
+    version: '1.5.159',
+    changes: [
+      '3-Step Script has a Prompts tab: make your own copy of the team\'s prompts, edit any step, and go back to the team\'s in one click. Warnings show if an edit removes a line the app needs.',
+      'Share your 3-Step prompts with the team from Tools → Presets.',
+    ],
+  },
+  {
+    version: '1.5.158',
+    changes: [
+      'Generate an image or video from the Video edit timeline or the V2 track menu. DHVANI places the finished clip on V2 at the playhead.',
+      'Set how long a still should play. A clip that is longer than the available gap is trimmed to fit.',
+    ],
+  },
+  {
+    version: '1.5.157',
+    changes: [
+      'New translation mode, 3-Step Script: your team\'s three prompts run in order (translate, review, proof and shorten), then the script is placed on the lines.',
+      'Its window shows the three steps side by side, lets you edit any step and run again from there, keeps language notes per language, and picks a model for each step.',
+    ],
+  },
+  {
+    version: '1.5.156',
+    changes: [
+      'Image and Video generation now use the Dubbing settings layout, with live gateway checks, response times and searchable models.',
+      'Try it previews images, videos and animations from their saved gateways. The Generate buttons use plain text.',
+    ],
+  },
+  {
+    version: '1.5.155',
+    changes: [
+      'A ClickUp task with “Oriya” or “ODIA” in its field names now opens as an Odia dub, and “Bangla” as Bengali.',
+    ],
+  },
+  {
     version: '1.5.154',
     changes: [
       'Screen text sorts what it finds into Text animation and SRT. B-roll turns your replaced text into see-through clips that DaVinci gets as animated clips.',

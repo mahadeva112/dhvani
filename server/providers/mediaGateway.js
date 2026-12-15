@@ -49,15 +49,12 @@ const readJson = (response) => response.json().catch(() => {
   throw invalidReply('The media gateway returned an invalid JSON response. Check its API address and endpoint support.');
 });
 
-export const checkVideoGatewayModels = async (gateway, videoModel, animationModel) => {
+export const checkMediaGatewayModels = async (gateway) => {
+  const started = performance.now();
   const result = await readJson(await ask(gateway, '/models', {}, 15_000));
   if (!Array.isArray(result?.data)) throw invalidReply('The gateway did not return a model list.');
-  const models = new Set(result.data.map((model) => model?.id).filter((id) => typeof id === 'string' && id));
-  return {
-    modelsFound: models.size,
-    videoModelListed: videoModel ? models.has(videoModel) : null,
-    animationModelListed: animationModel ? models.has(animationModel) : null,
-  };
+  const models = [...new Set(result.data.map((model) => model?.id).filter((id) => typeof id === 'string' && id))];
+  return { models, modelsFound: models.length, latencyMs: Math.round(performance.now() - started) };
 };
 
 const jsonPost = (body) => ({

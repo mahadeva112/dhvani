@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronsUpDown, Search } from 'lucide-react';
-import type { ProbeStatus } from '../services/providerDetect';
+import { Check, ChevronsUpDown, RefreshCw, Search } from 'lucide-react';
+import { PROBE_WORDS, type ProbeStatus } from '../services/providerDetect';
 
 /**
  * The pieces API settings is built from: the check results, the step cards of
@@ -80,6 +80,119 @@ export const agoLabel = (iso: string | undefined, now: number) => {
 };
 
 /* ------------------------------------------------------------------ */
+
+const TONE_TEXT = { ok: 'text-emerald-300', warn: 'text-amber-300', error: 'text-rose-300', muted: 'text-slate-400' } as const;
+
+export const RecheckButton = ({ onCheck, checking, disabled, label }: {
+  onCheck: () => void;
+  checking: boolean;
+  disabled?: boolean;
+  label: string;
+}) => (
+  <button
+    type="button"
+    onClick={onCheck}
+    disabled={checking || disabled}
+    aria-label={label}
+    className="shrink-0 h-7 px-2.5 rounded-lg border border-slate-700 bg-slate-950/60 hover:bg-slate-800 text-[11.5px] font-medium text-slate-200 inline-flex items-center gap-1.5 transition-colors disabled:opacity-60 cursor-default"
+  >
+    <RefreshCw className={`w-3 h-3 ${checking ? 'animate-spin' : ''}`} />
+    Re-check
+  </button>
+);
+
+/** The ends of the pipeline, shown only when the window is wide enough for them. */
+export const FlowEnd: React.FC<{ Icon: React.ComponentType<{ className?: string }>; label: string }> = ({ Icon, label }) => (
+  <div className="hidden @3xl:flex shrink-0 self-center flex-col items-center gap-1 text-[10.5px] text-slate-500">
+    <span className="w-10 h-10 rounded-xl border border-dashed border-slate-700 bg-slate-900 flex items-center justify-center">
+      <Icon className="w-4 h-4" />
+    </span>
+    {label}
+  </div>
+);
+
+/** An arrow between two steps with a dot running along it, and what it carries when there is room to say. */
+export const FlowLink: React.FC<{ label: string; first?: boolean; last?: boolean }> = ({ label, first, last }) => (
+  <div className={`${first || last ? 'hidden @3xl:flex' : 'flex'} shrink-0 w-3 @xl:w-8 @3xl:w-[4.5rem] self-center flex-col items-center gap-1`}>
+    <div className="relative w-full h-3">
+      <span className="absolute inset-x-0.5 top-1/2 h-px bg-gradient-to-r from-indigo-500/20 via-indigo-400/70 to-indigo-500/20" />
+      <span className="api-flow-dot hidden @xl:block" />
+    </div>
+    <span className="hidden @3xl:block text-[9.5px] text-slate-500 whitespace-nowrap">{label}</span>
+  </div>
+);
+
+/** One step of the pipeline: who does it, its model, its answer times and whether it works. */
+interface PipelineView {
+  key?: string;
+  title: string;
+  engine: string;
+  Icon: React.ComponentType<{ className?: string }>;
+  tile: string;
+  model: string;
+  row?: { latencyMs?: number };
+  times: number[];
+}
+
+export const StepCard: React.FC<{ view: PipelineView; status: ProbeStatus; active: boolean; changed: boolean; onPick?: () => void }> = ({
+  view,
+  status,
+  active,
+  changed,
+  onPick,
+}) => {
+  const word = PROBE_WORDS[status] || PROBE_WORDS.unverified;
+  const Element = onPick ? 'button' : 'div';
+  return (
+    <Element
+      {...(onPick && { type: 'button', role: 'tab', 'aria-selected': active, onClick: onPick })}
+      className={`min-w-0 flex-1 text-left rounded-2xl border p-2.5 @xl:p-3.5 transition-all cursor-default ${
+        active
+          ? 'border-indigo-400/70 bg-gradient-to-b from-indigo-500/15 to-indigo-500/5 shadow-[0_0_0_1px_rgba(129,140,248,.35),0_16px_40px_-18px_rgba(99,102,241,.8)]'
+          : 'border-edge bg-slate-800/25 hover:bg-slate-800/50 hover:border-slate-700'
+      }`}
+    >
+      <span className={`flex items-center gap-1.5 text-[10.5px] uppercase tracking-wider font-semibold min-w-0 ${active ? 'text-indigo-300' : 'text-slate-500'}`}>
+        {view.key && <kbd className={`w-4 h-4 shrink-0 rounded flex items-center justify-center text-[9.5px] font-sans ${active ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-400'}`}>
+          {view.key}
+        </kbd>}
+        <span className="truncate">{view.title}</span>
+        {changed && (
+          <span className="hidden @2xl:inline ml-auto shrink-0 normal-case tracking-normal text-[10px] px-1.5 rounded bg-amber-500/15 text-amber-300">Changed</span>
+        )}
+      </span>
+      <span className="mt-2 @xl:mt-2.5 flex items-center gap-2.5 min-w-0">
+        <span className={`hidden @md:flex w-8 h-8 @xl:w-9 @xl:h-9 shrink-0 rounded-xl bg-gradient-to-b ${view.tile} items-center justify-center shadow-md shadow-black/30`}>
+          <view.Icon className="w-4 h-4 @xl:w-[18px] @xl:h-[18px]" />
+        </span>
+        <span className="min-w-0 flex-1 leading-tight">
+          <span className="block text-[12.5px] @xl:text-[14px] font-semibold text-slate-100 truncate">{view.engine}</span>
+          <span className="hidden @xl:block mt-0.5 font-mono text-[10.5px] text-slate-500 truncate">{view.model || 'model not set'}</span>
+        </span>
+      </span>
+      <span className="mt-2 @xl:mt-2.5 flex items-end gap-2 min-w-0">
+        <span className="hidden @2xl:block flex-1 min-w-0">
+          <Sparkline values={view.times} active={active} />
+        </span>
+        <span className="min-w-0 @2xl:shrink-0 @2xl:text-right leading-tight">
+          <span className={`flex items-center @2xl:justify-end gap-1.5 text-[11px] min-w-0 ${TONE_TEXT[word.tone]}`}>
+            <span
+              className={`w-1.5 h-1.5 shrink-0 rounded-full ${
+                status === 'ok' ? 'bg-emerald-400 api-live-dot' : word.tone === 'warn' ? 'bg-amber-400' : word.tone === 'error' ? 'bg-rose-400' : 'bg-slate-500'
+              }`}
+            />
+            <span className="truncate">{status === 'ok' ? 'Live' : word.word}</span>
+          </span>
+          {/* The time's line is always there, empty while checking, so the card keeps one height. */}
+          <span className="hidden @xl:block font-mono text-[11px] text-slate-400">
+            {status === 'ok' && view.row?.latencyMs ? formatLatency(view.row.latencyMs) : ' '}
+          </span>
+        </span>
+      </span>
+    </Element>
+  );
+};
+
 
 /** A small line of the last answer times, newest on the right. Nothing for fewer than two. */
 export const Sparkline: React.FC<{ values: number[]; active?: boolean }> = ({ values, active }) => {

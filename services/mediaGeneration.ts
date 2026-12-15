@@ -30,10 +30,18 @@ export const saveMediaGenerationSettings = (profile: GenerationProfile, settings
   return apiJson<MediaGenerationSettings>(settingsPath(profile), { body: { url, apiKey, ...models }, retry: false });
 };
 
-export const testVideoGenerationSettings = (settings: { url: string; videoModel: string; animationModel: string }, apiKey: string | null, signal: AbortSignal) =>
-  apiJson<{ modelsFound: number; videoModelListed: boolean | null; animationModelListed: boolean | null }>(
-    '/settings/video-generation/test', { body: { ...settings, apiKey }, signal, retry: false },
-  );
+export interface MediaGatewayCheck {
+  models: string[];
+  modelsFound: number;
+  latencyMs: number;
+}
+
+export const checkMediaGenerationSettings = (profile: GenerationProfile, url: string, apiKey: string | null, signal: AbortSignal) =>
+  apiJson<MediaGatewayCheck>(`${settingsPath(profile)}/test`, {
+    body: { url, apiKey },
+    signal,
+    retry: false,
+  });
 
 export const generateMediaImage = (prompt: string, signal: AbortSignal, clipSeconds?: number, size?: { width: number; height: number }) =>
   apiBlob('/media-generation/image', { prompt, clipSeconds, ...size }, { signal, retry: false });
