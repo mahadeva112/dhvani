@@ -13,17 +13,17 @@
  * [emphasize], [word-stretch], [dramatic pause]) are not in it, so they never
  * reach the voice.
  */
-export const PERFORMANCE_TAGS = [
-  // Thought function
-  'reasoning', 'explaining', 'narrating', 'questioning', 'concluding', 'contrasting', 'illustrating',
-  // Delivery
-  'calm', 'serious', 'meditative', 'focused', 'matter of fact', 'firm', 'clear',
-  // Pacing and prosody
-  'slow', 'fast', 'normal pace', 'accelerating', 'decelerating', 'rising pitch', 'falling pitch',
-  'clipped', 'rhythmic', 'flowing',
-  // Pauses
-  'sentence-build pause', 'audience-think pause', 'sharp pause',
+export const PERFORMANCE_TAG_GROUPS = [
+  { name: 'Thought', tags: ['reasoning', 'explaining', 'narrating', 'questioning', 'concluding', 'contrasting', 'illustrating'] },
+  { name: 'Delivery', tags: ['calm', 'serious', 'meditative', 'focused', 'matter of fact', 'firm', 'clear'] },
+  {
+    name: 'Pace',
+    tags: ['slow', 'fast', 'normal pace', 'accelerating', 'decelerating', 'rising pitch', 'falling pitch', 'clipped', 'rhythmic', 'flowing'],
+  },
+  { name: 'Pauses', tags: ['sentence-build pause', 'audience-think pause', 'sharp pause'] },
 ];
+
+export const PERFORMANCE_TAGS = PERFORMANCE_TAG_GROUPS.flatMap((group) => group.tags);
 
 const TAG = /\[([^\]\n]{1,120})\]/g;
 

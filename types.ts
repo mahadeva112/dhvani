@@ -314,7 +314,7 @@ export interface BatchJob {
    * and words), so only edited lines are heard again. Never part of the
    * script or subtitles, and not an undo step. See services/expressionPrep.ts.
    */
-  expressionTags?: Record<string, { text: string; mine?: boolean; rules?: string }>;
+  expressionTags?: Record<string, { text: string; mine?: boolean; rules?: string; heard?: string }>;
   /**
    * Match the original's pace and pauses, for this project (off unless turned
    * on): each line voiced at the pace the speaker said it, with the pause

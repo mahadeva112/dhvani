@@ -25,6 +25,8 @@ export interface ExpressionLine {
   text: string;
   mine?: boolean;
   rules?: string;
+  /** The line as heard from the original, kept when the user tags it by hand: offered on Review where the original did it. */
+  heard?: string;
 }
 
 /** Each line's tags, by expressionLineKey. */
@@ -107,6 +109,33 @@ export const taggedSegments = (segments: AudioSegment[], language: string, tags:
     const entry = lineText(segment) ? expressionOf(tags, language, segment, rules) : null;
     return entry ? { ...segment, textTarget: entry.text, targetText: undefined } : segment;
   });
+
+/**
+ * The segments with only the user's own tags: tags placed by hand on Review
+ * are voiced whatever the Expression, when the voice takes tags.
+ */
+export const handTaggedSegments = (segments: AudioSegment[], language: string, tags: ExpressionTags | undefined): AudioSegment[] =>
+  segments.map((segment) => {
+    const entry = lineText(segment) ? savedFor(tags, language, segment) : null;
+    return entry?.mine ? { ...segment, textTarget: entry.text, targetText: undefined } : segment;
+  });
+
+/** Whether any line has tags placed by hand. */
+export const hasHandTags = (segments: AudioSegment[], language: string, tags: ExpressionTags | undefined) =>
+  Boolean(tags) && segments.some((segment) => Boolean(savedFor(tags, language, segment)?.mine));
+
+/** A line's tags placed by hand, if any. */
+export const handTagsOf = (tags: ExpressionTags | undefined, language: string, segment: AudioSegment): ExpressionLine | null => {
+  const entry = savedFor(tags, language, segment);
+  return entry?.mine ? entry : null;
+};
+
+/** The line as heard from the original, whether or not the user has tagged it since. */
+export const heardOf = (tags: ExpressionTags | undefined, language: string, segment: AudioSegment): string | null => {
+  const entry = savedFor(tags, language, segment);
+  const heard = entry ? (entry.mine ? entry.heard : entry.text) : null;
+  return heard && wordsOf(heard) === wordsOf(lineText(segment)) ? heard : null;
+};
 
 /* ---------- Tags of one line, for the chips on Review's open line ---------- */
 
