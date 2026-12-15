@@ -40,7 +40,8 @@ export const toolTextButton =
   'h-9 px-1 inline-flex items-center gap-1.5 text-[12.5px] text-slate-400 hover:text-slate-100 transition-colors cursor-default disabled:opacity-40 disabled:pointer-events-none';
 
 export const ToolWindow: React.FC<{
-  onClose: () => void;
+  /** Return false to keep the window open (it asked something first); Back then stays too. */
+  onClose: () => void | boolean;
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   icon: React.ComponentType<{ className?: string }>;
@@ -94,7 +95,7 @@ export const ToolWindow: React.FC<{
   const canGoBack = fromTools && showClose;
   const goBack = React.useCallback(() => {
     if (closeDisabled) return;
-    onClose();
+    if (onClose() === false) return;
     reopenTools();
   }, [closeDisabled, onClose]);
 
@@ -143,7 +144,7 @@ export const ToolWindow: React.FC<{
         {showClose && (
         <button
           type="button"
-          onClick={onClose}
+          onClick={() => onClose()}
           disabled={closeDisabled}
           aria-label="Close"
           className="w-8 h-8 shrink-0 rounded-full text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center transition-colors cursor-default disabled:opacity-40 disabled:pointer-events-none"

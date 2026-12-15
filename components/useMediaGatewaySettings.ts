@@ -132,15 +132,19 @@ export const useMediaGatewaySettings = (profile: GenerationProfile, active: bool
     setDraft((previous) => ({ ...previous, [field]: value }));
   };
 
-  const save = async () => {
-    if (!changed || saving) return;
+  /** Saves the draft; true when nothing is left unsaved. */
+  const save = async (): Promise<boolean> => {
+    if (!changed) return true;
+    if (saving) return false;
     setSaving(true);
     setSettingsError('');
     try {
       applySaved(await saveMediaGenerationSettings(profile, draft, apiKey));
       setCheck(null);
+      return true;
     } catch (error) {
       setSettingsError(mediaErrorMessage(error));
+      return false;
     } finally {
       setSaving(false);
     }

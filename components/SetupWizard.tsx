@@ -60,7 +60,7 @@ import { reportError } from '../services/errorPopup';
 import { maskKey, PROBE_WORDS, type ProbeStatus } from '../services/providerDetect';
 import { synthesizeSamplePreview } from '../services/elevenLabsService';
 import { PageScrollLock } from './usePageScrollLock';
-import { ToolWindow, toolPrimaryButton, toolTextButton } from './ToolWindow';
+import { ToolWindow, toolPrimaryButton, toolSecondaryButton, toolTextButton } from './ToolWindow';
 import { setElevenTranslationEnabled, useElevenTranslationEnabled } from '../services/elevenTranslationPref';
 
 interface SetupWizardProps {
@@ -153,6 +153,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 }) => {
   const isSettings = variant === 'settings';
   const [settingsSection, setSettingsSection] = useState<'dubbing' | 'image' | 'video' | null>(null);
+  /** Closing was asked for while some tab still has unsaved changes. */
+  const [confirmClose, setConfirmClose] = useState(false);
   // Both read their saved settings as the window opens, so their tabs open complete.
   const imageGateway = useMediaGatewaySettings('image', settingsSection === 'image', isSettings);
   const videoGateway = useMediaGatewaySettings('video', settingsSection === 'video', isSettings);
@@ -863,10 +865,28 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   }, [keepTallest]);
 
   // 1, 2 and 3 pick a step, and Ctrl S saves, unless a field has the keys.
-  const saveRef = useRef(handleSave);
-  saveRef.current = mediaGateway?.save ?? handleSave;
+  /*
+   * Save writes every tab with changes, not only the one showing: Image and Video
+   * first, since a working Dubbing save closes the window. A media save that fails
+   * opens its tab so its error shows.
+   */
+  const anySaving = isSaving || imageGateway.saving || videoGateway.saving;
+  // On its own tab Dubbing saves as it always did; from another tab only when it has edits.
+  const dubbingSaves = canSubmit && (!mediaOpen || unsaved);
+  const saveAll = async () => {
+    for (const media of [imageGateway, videoGateway]) {
+      if (!media.changed) continue;
+      if (!(await media.save())) {
+        setSettingsSection(media.profile);
+        return;
+      }
+    }
+    if (dubbingSaves) await handleSave();
+  };
+  const saveRef = useRef(saveAll);
+  saveRef.current = saveAll;
   const canSubmitRef = useRef(canSubmit);
-  canSubmitRef.current = mediaGateway ? mediaGateway.changed && !mediaGateway.saving : canSubmit;
+  canSubmitRef.current = !anySaving && (dubbingSaves || imageGateway.changed || videoGateway.changed);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
@@ -1550,6 +1570,50 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
       );
     });
 
+  const SECTIONS = [
+    { id: 'dubbing', label: 'Dubbing', dirty: unsaved },
+    { id: 'image', label: 'Image generation', dirty: imageGateway.changed },
+    { id: 'video', label: 'Video generation', dirty: videoGateway.changed },
+  ] as const;
+  const openSection = settingsSection ?? 'dubbing';
+  const dirtySections = SECTIONS.filter((section) => section.dirty);
+  const dirtyNames = dirtySections.map((section) => section.label).join(', ');
+  const currentDirty = SECTIONS.find((section) => section.id === openSection)?.dirty ?? false;
+  /*
+   * Done, Back and the close button ask first when a tab still has unsaved
+   * changes. Cancel on the only changed tab discards it without asking, as it says.
+   * Asked twice (close button again), it goes back to editing.
+   * False means the window stays open.
+   */
+  const requestClose = (cancelling = false): boolean => {
+    if (confirmClose) {
+      setConfirmClose(false);
+      return false;
+    }
+    const others = dirtySections.filter((section) => !(cancelling && section.id === openSection));
+    if (others.length === 0) {
+      onSkip();
+      return true;
+    }
+    setConfirmClose(true);
+    return false;
+  };
+  const pickSection = (id: (typeof SECTIONS)[number]['id']) => {
+    setConfirmClose(false);
+    if (id !== openSection) setSettingsSection(id);
+  };
+  const onTabKey = (event: React.KeyboardEvent) => {
+    const order = SECTIONS.map((section) => section.id);
+    const at = order.indexOf(openSection);
+    const next = event.key === 'ArrowRight' ? order[(at + 1) % order.length]
+      : event.key === 'ArrowLeft' ? order[(at + order.length - 1) % order.length]
+      : event.key === 'Home' ? order[0] : event.key === 'End' ? order[order.length - 1] : null;
+    if (!next) return;
+    event.preventDefault();
+    pickSection(next);
+    document.getElementById(`api-settings-tab-${next}`)?.focus();
+  };
+
   if (isSettings) {
     /*
      * Reopened from the app: the shared tool window, with the steps in a list on
@@ -1559,7 +1623,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
      */
     return createPortal(
       <ToolWindow
-        onClose={onSkip}
+        onClose={() => requestClose()}
         // Keys being typed are not saved yet; only Cancel or the close button leaves them.
         closeOnBackdrop={false}
         title="API settings"
@@ -1604,15 +1668,20 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               )}
             </div>
             <div className="ml-auto flex items-center gap-3">
-              {(mediaGateway ? mediaGateway.changed : unsaved) && (
-                <span className="hidden sm:flex items-center gap-1.5 text-[12px] text-amber-300 whitespace-nowrap">
+              {confirmClose ? <>
+                <span role="alert" className="text-[12px] text-amber-300">Discard unsaved changes in {dirtyNames}?</span>
+                <button type="button" onClick={() => setConfirmClose(false)} className={toolTextButton}>Keep editing</button>
+                <button type="button" onClick={onSkip} className={toolSecondaryButton}>Discard and close</button>
+              </> : <>
+              {dirtySections.length > 0 && (
+                <span className="hidden sm:flex items-center gap-1.5 text-[12px] text-amber-300 whitespace-nowrap" title={`Unsaved: ${dirtyNames}`}>
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                  Unsaved changes
+                  {dirtySections.length === 1 && currentDirty ? 'Unsaved changes' : `Unsaved: ${dirtyNames}`}
                 </span>
               )}
-              <button type="button" onClick={onSkip} className={toolTextButton}>
-                {/* One rule on every tab: Done when nothing is waiting to be saved. */}
-                {(mediaGateway ? mediaGateway.changed : unsaved) ? 'Cancel' : 'Done'}
+              <button type="button" onClick={() => (currentDirty ? requestClose(true) : requestClose())} className={toolTextButton}>
+                {/* One rule on every tab: Done when nothing here is waiting to be saved. */}
+                {currentDirty ? 'Cancel' : 'Done'}
               </button>
               <button
                 type="button"
@@ -1620,41 +1689,44 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                 disabled={!canSubmitRef.current}
                 className={toolPrimaryButton}
               >
-                {(mediaGateway ? mediaGateway.saving : isSaving) ? (
+                {anySaving ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>{mediaGateway ? 'Saving…' : 'Checking…'}</span>
+                    <span>{isSaving ? 'Checking…' : 'Saving…'}</span>
                   </>
                 ) : (
                   <>
-                    <span>Save changes</span>
+                    <span>{dirtySections.length > 1 ? 'Save all changes' : 'Save changes'}</span>
                     <kbd className="hidden sm:inline text-[10.5px] px-1 rounded bg-indigo-500/60 font-sans">Ctrl S</kbd>
                   </>
                 )}
               </button>
+              </>}
             </div>
           </>
         }
       >
-        <nav aria-label="API settings sections" className="shrink-0 flex flex-wrap gap-2 px-5 py-2 border-b border-edge">
-          {(['dubbing', 'image', 'video'] as const).map((section) => {
-            const active = section === (settingsSection ?? 'dubbing');
-            return <button key={section} type="button" aria-pressed={active} onClick={() => {
-              if (!active) setSettingsSection(section);
-            }}
-              className={`h-8 px-3 rounded-lg text-[12px] font-medium transition-colors ${active ? 'bg-indigo-500/20 text-indigo-100' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}>
-              {section === 'dubbing' ? 'Dubbing' : section === 'image' ? 'Image generation' : 'Video generation'}
+        <div role="tablist" aria-label="API settings sections" onKeyDown={onTabKey} className="shrink-0 flex flex-wrap gap-2 px-5 py-2 border-b border-edge">
+          {SECTIONS.map((section) => {
+            const active = section.id === openSection;
+            return <button key={section.id} id={`api-settings-tab-${section.id}`} type="button" role="tab" aria-selected={active}
+              aria-controls={`api-settings-panel-${section.id}`} tabIndex={active ? 0 : -1} onClick={() => pickSection(section.id)}
+              className={`h-8 px-3 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors ${active ? 'bg-indigo-500/20 text-indigo-100' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}>
+              {section.label}
+              {section.dirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="Unsaved changes" aria-label="unsaved changes" />}
             </button>;
           })}
-        </nav>
+        </div>
         {settingsSection && [imageGateway, videoGateway].map((gateway) => (
-          <div key={gateway.profile} className={settingsSection === gateway.profile
+          <div key={gateway.profile} role="tabpanel" id={`api-settings-panel-${gateway.profile}`} aria-labelledby={`api-settings-tab-${gateway.profile}`}
+            className={settingsSection === gateway.profile
             ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin] flex flex-col @3xl:overflow-hidden'
             : 'hidden'}>
             <MediaGenerationPanel gateway={gateway} translationUrl={translation?.gatewayUrl} />
           </div>
         ))}
-        <div className={mediaOpen ? 'hidden' : 'flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin] flex flex-col @3xl:overflow-hidden'}>
+        <div role="tabpanel" id="api-settings-panel-dubbing" aria-labelledby="api-settings-tab-dubbing"
+          className={mediaOpen ? 'hidden' : 'flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin] flex flex-col @3xl:overflow-hidden'}>
           {/* The pipeline: Media, the three steps with a dot running between them, the dub */}
           <div role="tablist" aria-label="Steps" className="shrink-0 flex items-stretch px-4 @xl:px-6 py-4 border-b border-edge">
             <FlowEnd Icon={FileAudio} label="Media" />

@@ -1,13 +1,14 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertCircle, ArrowRight, CheckCircle2, Download, Eye, EyeOff, FileText, Film, FlaskConical, Image,
-  KeyRound, LoaderCircle, Server, Shield,
+  KeyRound, LoaderCircle, Paperclip, Server, Shield, X,
 } from 'lucide-react';
 import { DhvaniApiError } from '../services/apiClient';
 import {
   downloadMediaVideo, generateMediaImage, getMediaVideo, startMediaVideo, type GenerationKind,
 } from '../services/mediaGeneration';
 import { saveFileAs } from '../services/saveFile';
+import { Select } from './Select';
 import { agoLabel, FlowEnd, FlowLink, formatLatency, hostOf, ModelPicker, RecheckButton, StepCard } from './ApiSettingsParts';
 import { toolPrimaryButton, toolSecondaryButton, toolTextButton } from './ToolWindow';
 import { mediaErrorMessage, type MediaGatewaySettings } from './useMediaGatewaySettings';
@@ -17,6 +18,7 @@ const neutralField = `${fieldClass} border-edge`;
 const labelClass = 'grid min-w-0 gap-1.5 text-xs text-slate-400';
 const cardTitle = 'flex items-center gap-2 text-[10.5px] uppercase tracking-wider font-semibold text-slate-400';
 const NO_MODELS: string[] = [];
+const OUTPUT_OPTIONS = [{ value: 'video', label: 'Video' }, { value: 'animation', label: 'Animation' }];
 const modelFields = {
   image: [{ id: 'imageModel', label: 'Image model ID' }],
   video: [{ id: 'videoModel', label: 'Video model ID' }, { id: 'animationModel', label: 'Animation model ID' }],
@@ -74,6 +76,7 @@ export const MediaGenerationPanel = ({ gateway, translationUrl, timeline }: {
   const [pendingJob, setPendingJob] = useState<{ id: string; kind: 'video' | 'animation' } | null>(null);
   const [running, setRunning] = useState(false);
   const generation = useRef<AbortController | null>(null);
+  const referenceInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => { if (!key) setShowKey(false); }, [key]);
 
@@ -182,20 +185,9 @@ export const MediaGenerationPanel = ({ gateway, translationUrl, timeline }: {
     }
   };
 
-  if (!saved) {
-    return (
-      <div className="p-5 text-[13px] text-slate-400">
-        {settingsError ? <>
-          <p className="text-rose-300" role="alert">{settingsError}</p>
-          <button type="button" className={`${toolSecondaryButton} mt-3`} onClick={gateway.reload}>Reload settings</button>
-        </> : <p role="status">Loading {profile} settings…</p>}
-      </div>
-    );
-  }
-
-  return (
-    <>
-      {!timeline && <div aria-label={`${profileName} generation flow`} className="shrink-0 flex items-stretch justify-center px-4 @xl:px-6 py-4 border-b border-edge">
+  /* The flow row is drawn while the settings load or fail too, so the page keeps the same layout as the other tabs. */
+  const flowRow = !timeline && (
+    <div aria-label={`${profileName} generation flow`} className="shrink-0 flex items-stretch justify-center px-4 @xl:px-6 py-4 border-b border-edge">
         <FlowEnd Icon={FileText} label="Prompt" />
         <FlowLink label={videoProfile ? 'Prompt + image' : 'Prompt text'} first />
         <div className="min-w-0 flex-1 max-w-[23rem]">
@@ -209,14 +201,33 @@ export const MediaGenerationPanel = ({ gateway, translationUrl, timeline }: {
               row: connected ?? undefined,
               times: gateway.times,
             }}
-            status={status}
+            status={saved ? status : settingsError ? 'server_issue' : 'checking'}
             active
             changed={changed}
           />
         </div>
         <FlowLink label={videoProfile ? 'Video file' : 'Image file'} last />
         <FlowEnd Icon={OutputIcon} label={profileName} />
-      </div>}
+    </div>
+  );
+
+  if (!saved) {
+    return (
+      <>
+        {flowRow}
+        <div className="p-5 text-[13px] text-slate-400">
+          {settingsError ? <>
+            <p className="text-rose-300" role="alert">{settingsError}</p>
+            <button type="button" className={`${toolSecondaryButton} mt-3`} onClick={gateway.reload}>Reload settings</button>
+          </> : <p role="status">Loading {profile} settings…</p>}
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {flowRow}
 
       <div className={timeline ? 'min-w-0' : 'min-w-0 grid content-start @3xl:flex-1 @3xl:min-h-0 @3xl:grid-cols-[18rem_minmax(0,1fr)] @3xl:grid-rows-[minmax(0,1fr)]'}>
         <aside aria-label={timeline ? `Generate ${profile} on V2` : `Try ${profile} generation`}
@@ -227,12 +238,11 @@ export const MediaGenerationPanel = ({ gateway, translationUrl, timeline }: {
           <form onSubmit={(event) => { event.preventDefault(); void run(); }}
             className={`grid min-w-0 content-start gap-2.5 ${timeline ? '' : 'rounded-xl border border-edge bg-gradient-to-b from-slate-800/40 to-slate-800/10 p-3.5'}`}>
             {!timeline && <h3 className={cardTitle}><FlaskConical className="w-3.5 h-3.5" /> Try it</h3>}
-            {videoProfile && <label className={labelClass}>Output
-              <select className={neutralField} value={kind} disabled={running || Boolean(pendingJob)} onChange={(event) => setKind(event.target.value as GenerationKind)}>
-                <option value="video">Video</option>
-                <option value="animation">Animation</option>
-              </select>
-            </label>}
+            {videoProfile && <div className={labelClass}>
+              <span>Output</span>
+              <Select value={kind} onChange={(value) => setKind(value as GenerationKind)} options={OUTPUT_OPTIONS}
+                ariaLabel="Output" disabled={running || Boolean(pendingJob)} className="w-full" />
+            </div>}
             <label className={labelClass}>Prompt
               <textarea className={`${neutralField} min-h-[4.5rem] resize-y`} value={prompt} maxLength={8000} disabled={running || Boolean(pendingJob)}
                 placeholder={`Describe the ${kind} to generate`} onChange={(event) => setPrompt(event.target.value)} />
@@ -242,16 +252,35 @@ export const MediaGenerationPanel = ({ gateway, translationUrl, timeline }: {
                 disabled={running} onChange={(event) => setClipSeconds(event.target.value)} />
             </label>}
             {videoProfile && (
-              <label className={labelClass}>Reference image (optional)
-                <input className={`${neutralField} text-xs`} type="file" accept="image/png,image/jpeg,image/webp" disabled={running || Boolean(pendingJob)}
+              <div className={labelClass}>
+                <span>Reference image (optional)</span>
+                {/* The browser's own file button does not match the app, so a plain button opens a hidden picker. */}
+                <input ref={referenceInput} className="hidden" type="file" accept="image/png,image/jpeg,image/webp" tabIndex={-1} aria-hidden="true"
                   onChange={(event) => {
                     const file = event.target.files?.[0] ?? null;
                     const tooLarge = file !== null && file.size > 8 * 1024 * 1024;
-                    if (tooLarge) event.target.value = '';
+                    event.target.value = '';
+                    if (!file) return;
                     setReference(tooLarge ? null : file);
                     setReferenceError(tooLarge ? 'Choose a reference image up to 8 MB.' : '');
                   }} />
-              </label>
+                {reference ? (
+                  <div className="flex items-center gap-2 min-w-0 h-9 rounded-lg border border-edge bg-slate-950/50 pl-3 pr-1">
+                    <Paperclip className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+                    <span className="min-w-0 flex-1 truncate text-[12px] text-slate-200" title={reference.name}>{reference.name}</span>
+                    <button type="button" aria-label="Remove the reference image" disabled={running || Boolean(pendingJob)}
+                      onClick={() => setReference(null)}
+                      className="shrink-0 w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:text-slate-200 hover:bg-white/5 disabled:opacity-40 cursor-default">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" className={`${toolSecondaryButton} w-full h-9 text-[12.5px]`} disabled={running || Boolean(pendingJob)}
+                    onClick={() => referenceInput.current?.click()}>
+                    <Image className="w-3.5 h-3.5" /> Choose an image
+                  </button>
+                )}
+              </div>
             )}
             {referenceError && <p role="alert" className="text-[12px] text-rose-300">{referenceError}</p>}
             {!pendingJob && (changed || !saved.url || !activeModel) && (
