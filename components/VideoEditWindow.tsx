@@ -1147,7 +1147,12 @@ export const VideoEditWindow: React.FC<{
       else if (k === 't') done = editKeys.current.retake();
       else if (k === 'q' && !inTimeline) flipViewer();
       else if (inSource) done = false;
-      else if (k === 'k') {
+      // Space plays or pauses the timeline wherever the focus is, as in Resolve: a button or a dropdown
+      // the mouse last used (Tracks shown, Snap…) never takes it (2026-12-15: after picking Audio in
+      // Tracks shown, Space opened that list again and the open list ate every Space after it).
+      else if (e.key === ' ') {
+        if (!e.repeat) toggle();
+      } else if (k === 'k') {
         if (isPlaying) toggle();
       } else if (k === 'l' && !inTimeline) {
         if (!isPlaying) toggle();
