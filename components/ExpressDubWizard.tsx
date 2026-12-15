@@ -716,7 +716,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'threeStepRun'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'threeStepRun'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -6689,6 +6689,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onTextsChange={(texts) => onUpdateJobFields?.({ videoTexts: texts.length > 0 ? texts : null })}
               screenText={activeJob.screenText}
               onScreenTextChange={(screenText) => onUpdateJobFields?.({ screenText })}
+              generations={activeJob.videoGenerations}
+              onGenerationsChange={(videoGenerations) => onUpdateJobFields?.({ videoGenerations })}
               scriptPairs={scriptPairs}
               frame={videoFrame}
               onFrameChange={(frame) => onUpdateJobFields?.({ videoFrame: frame })}

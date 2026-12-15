@@ -321,6 +321,91 @@ export interface HeldSpan {
   end: number;
 }
 
+/** A Generate box as the project keeps it: never running (one that was is kept with why it stopped). */
+export interface SavedGenerateBox extends HeldSpan {
+  id: string;
+  kind: 'image' | 'video';
+  prompt: string;
+  useFrame: boolean;
+  reference: File | null;
+  /** The model it was last sent to. */
+  model?: string;
+  /** The gateway's own words when it failed; '' for a box not yet sent. */
+  error: string;
+  retake?: string;
+  /** Visual Director: put there by it and not yet accepted or skipped. */
+  suggested?: boolean;
+  /** Visual Director: why this spot, where the clip sits, the board picture used, accepted for "Generate accepted". */
+  reason?: string;
+  placement?: string;
+  refId?: string;
+  accepted?: boolean;
+}
+
+/** A generated clip's takes: every file made for that spot, and which one plays. */
+export interface SavedTakes {
+  prompt: string;
+  kind: 'image' | 'video';
+  useFrame: boolean;
+  reference: File | null;
+  files: File[];
+  /** The model each take was made with, in the order of `files`. */
+  models?: string[];
+  shown: number;
+}
+
+/** Video edit's Generate boxes and takes, kept with the project. Takes are by clip id. */
+export interface VideoGenerations {
+  boxes: SavedGenerateBox[];
+  takes: Record<string, SavedTakes>;
+}
+
+/** Saved generations made safe on open: only clips still there keep their takes, bad entries go. */
+export const cleanGenerations = (raw: unknown, clipIds: ReadonlySet<string>): VideoGenerations => {
+  const out: VideoGenerations = { boxes: [], takes: {} };
+  if (!raw || typeof raw !== 'object') return out;
+  const { boxes, takes } = raw as Partial<VideoGenerations>;
+  const kindOf = (k: unknown): 'image' | 'video' => (k === 'video' ? 'video' : 'image');
+  const fileOrNull = (f: unknown) => (f instanceof Blob ? (f as File) : null);
+  for (const b of Array.isArray(boxes) ? boxes : []) {
+    if (!b || typeof b.id !== 'string' || !Number.isFinite(b.start) || !Number.isFinite(b.end) || !(b.end > b.start) || !(b.track >= 2)) continue;
+    if (b.retake && !clipIds.has(b.retake)) continue;
+    out.boxes.push({
+      id: b.id,
+      track: Math.round(b.track),
+      start: b.start,
+      end: b.end,
+      kind: kindOf(b.kind),
+      prompt: typeof b.prompt === 'string' ? b.prompt : '',
+      useFrame: Boolean(b.useFrame),
+      reference: fileOrNull(b.reference),
+      ...(typeof b.model === 'string' && b.model && { model: b.model }),
+      error: typeof b.error === 'string' ? b.error : '',
+      ...(typeof b.retake === 'string' && { retake: b.retake }),
+      ...(b.suggested === true && { suggested: true }),
+      ...(typeof b.reason === 'string' && b.reason && { reason: b.reason }),
+      ...(typeof b.placement === 'string' && b.placement && { placement: b.placement }),
+      ...(typeof b.refId === 'string' && b.refId && { refId: b.refId }),
+      ...(b.accepted === true && { accepted: true }),
+    });
+  }
+  for (const [id, t] of Object.entries(takes && typeof takes === 'object' ? takes : {})) {
+    if (!clipIds.has(id) || !t || !Array.isArray(t.files)) continue;
+    const files = t.files.filter((f): f is File => f instanceof Blob);
+    if (files.length === 0) continue;
+    out.takes[id] = {
+      prompt: typeof t.prompt === 'string' ? t.prompt : '',
+      kind: kindOf(t.kind),
+      useFrame: Boolean(t.useFrame),
+      reference: fileOrNull(t.reference),
+      files,
+      ...(Array.isArray(t.models) && { models: t.models.map((m) => (typeof m === 'string' ? m : '')) }),
+      shown: Number.isInteger(t.shown) && t.shown >= 0 && t.shown < files.length ? t.shown : files.length - 1,
+    };
+  }
+  return out;
+};
+
 /** The shortest a Generate box can be, seconds. */
 export const MIN_BOX_SECONDS = 0.5;
 /** A box at the playhead, or in a long gap, is this long (it can be dragged longer). */
