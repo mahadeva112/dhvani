@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.166',
+    changes: [
+      'Generate boxes and every take of a generated clip are now saved with the project, and come back when you open it again.',
+      'A failed generation says in plain words what went wrong and what to do, with the gateway\'s own message under Details. The form shows the image model and the video model on separate lines.',
+    ],
+  },
+  {
     version: '1.5.165',
     changes: [
       'Tag your own script on Review: open a line to see the original with its pauses and play it, then click between any two words to put a tag there. What the original speaker did at that spot comes first; Hear the original hears just that line.',
