@@ -190,3 +190,20 @@ test('running again from Step 3 keeps which model wrote Steps 1 and 2', async ()
   });
   assert.deepEqual(out.steps.models, { step1: 'pro', step2: 'flash', step3: 'gemini-2.5-pro' });
 });
+
+test('own prompts take the place of the team\'s, step by step; an empty one keeps the team\'s', async () => {
+  const { continueThreeStep, stepPrompt, TEAM_PROMPTS } = await import('./threeStepTranslation.js');
+  assert.equal(stepPrompt(null, 'step2'), TEAM_PROMPTS.step2);
+  assert.equal(stepPrompt({ step2: '   ' }, 'step2'), TEAM_PROMPTS.step2);
+  assert.equal(stepPrompt({ step2: ' Mine \n' }, 'step2'), 'Mine');
+  const sent = [];
+  const generate = async ({ contents }) => {
+    sent.push(contents.parts[0].text);
+    if (sent.length < 3) return { response: { text: 'एक... दो' } };
+    return { response: { text: JSON.stringify({ pieces: [{ id: '1', text: 'एक...' }, { id: '2', text: 'दो' }] }) } };
+  };
+  const prompts = { step2: 'TARGET LANGUAGE: Hindi\nMy own review prompt.', step3: '' };
+  await continueThreeStep([cue('1', 0, 1, 'One.'), cue('2', 1.5, 3, 'Two.')], { targetLanguage: 'Tamil', from: 2, step1: 'step one', prompts, generate });
+  assert.equal(sent[0], 'TARGET LANGUAGE: Tamil\nMy own review prompt.\nstep one');
+  assert.ok(sent[1].startsWith(withLanguage(STEP3_PROMPT, 'Tamil')));
+});

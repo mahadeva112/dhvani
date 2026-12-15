@@ -76,6 +76,21 @@ export const withNotes = (prompt, notes) => {
 /** A prompt ready to send: its language set and the team's notes for that language in. */
 const promptFor = (prompt, targetLanguage, notes) => withNotes(withLanguage(prompt, targetLanguage), notes);
 
+/** The team's three prompts as they ship, for the Prompts tab to show and go back to. */
+export const TEAM_PROMPTS = { step1: STEP1_PROMPT, step2: STEP2_PROMPT, step3: STEP3_PROMPT };
+
+/** The longest prompt a step takes (the team's are about 10 000 letters). */
+export const PROMPT_MAX = 60000;
+
+/**
+ * A step's prompt: the user's own (Prompts tab) when they wrote one, else the
+ * team's. `prompts` is `{ step1, step2, step3 }`; an empty one means the team's.
+ */
+export const stepPrompt = (prompts, step) => {
+  const own = prompts && typeof prompts[step] === 'string' ? prompts[step].trim() : '';
+  return own ? own.slice(0, PROMPT_MAX) : TEAM_PROMPTS[step];
+};
+
 const wordsOf = (text) => String(text ?? '').trim().split(/\s+/).filter(Boolean);
 
 /**
@@ -280,24 +295,24 @@ const truncated = (reply) => /\[TRUNCATED\b/i.test(reply);
  * reply was cut short runs again as two halves.
  */
 const runBatch = async (batch, context) => {
-  const { generate, targetLanguage, gapAfter, average, say, number, options, notes, from = 1, given = {} } = context;
+  const { generate, targetLanguage, gapAfter, average, say, number, options, notes, prompts = null, from = 1, given = {} } = context;
   const table = segmentTable(batch, { gapAfter, average });
   // Run again from a step (Steps window): the steps before it are the user's text, as given.
   let one = { text: given.step1 ?? '' };
   if (from <= 1) {
     say(`Batch ${number}: Step 1 of 3, translating...`);
-    one = await ask(generate, `${promptFor(STEP1_PROMPT, targetLanguage, notes)}\n${table}`, { ...options, models: modelsFor(options, 'step1') });
+    one = await ask(generate, `${promptFor(stepPrompt(prompts, 'step1'), targetLanguage, notes)}\n${table}`, { ...options, models: modelsFor(options, 'step1') });
     if (truncated(one.text) && batch.length > 8) return splitAndRun(batch, context);
   }
   let two = { text: given.step2 ?? '' };
   if (from <= 2) {
     say(`Batch ${number}: Step 2 of 3, reviewing...`);
-    two = await ask(generate, `${promptFor(STEP2_PROMPT, targetLanguage, notes)}\n${one.text}`, { ...options, models: modelsFor(options, 'step2') });
+    two = await ask(generate, `${promptFor(stepPrompt(prompts, 'step2'), targetLanguage, notes)}\n${one.text}`, { ...options, models: modelsFor(options, 'step2') });
   }
   let three = { text: given.step3 ?? '' };
   if (from <= 3) {
     say(`Batch ${number}: Step 3 of 3, proofing and shortening...`);
-    three = await ask(generate, `${promptFor(STEP3_PROMPT, targetLanguage, notes)}\n${two.text}`, { ...options, models: modelsFor(options, 'step3') });
+    three = await ask(generate, `${promptFor(stepPrompt(prompts, 'step3'), targetLanguage, notes)}\n${two.text}`, { ...options, models: modelsFor(options, 'step3') });
     if (truncated(three.text) && batch.length > 8 && from <= 1) return splitAndRun(batch, context);
   }
   const script = cleanScript(three.text, [...new Set(batch.map((c) => c.speaker))]);
@@ -354,7 +369,7 @@ const usableCues = (cues) =>
     .filter((cue) => cue.text)
     .sort((a, b) => a.startTime - b.startTime);
 
-export const translateThreeStep = async (cues, { targetLanguage, apiKey, models, stepModels = null, onProgress, languageNotes = null, generate = generateText } = {}) => {
+export const translateThreeStep = async (cues, { targetLanguage, apiKey, models, stepModels = null, onProgress, languageNotes = null, prompts = null, generate = generateText } = {}) => {
   const sorted = usableCues(cues);
   if (!sorted.length) return { translations: new Map(), pausedTexts: new Map(), modelUsed: null, translatedCount: 0, missingIds: [], doubts: [], steps: [] };
 
@@ -380,6 +395,7 @@ export const translateThreeStep = async (cues, { targetLanguage, apiKey, models,
         number: index + 1,
         options: { apiKey, models, stepModels },
         notes: languageNotes,
+        prompts,
       });
       done += 1;
     }
@@ -408,7 +424,7 @@ export const translateThreeStep = async (cues, { targetLanguage, apiKey, models,
  * only places `step3` on the lines. `cues` are that part's cues with
  * `gapAfter` the silence after its last one. Returns its lines and steps.
  */
-export const continueThreeStep = async (cues, { targetLanguage, from, step1 = '', step2 = '', step3 = '', stepModelsUsed = null, gapAfter = 0, average, languageNotes = null, apiKey, models, stepModels = null, generate = generateText } = {}) => {
+export const continueThreeStep = async (cues, { targetLanguage, from, step1 = '', step2 = '', step3 = '', stepModelsUsed = null, gapAfter = 0, average, languageNotes = null, prompts = null, apiKey, models, stepModels = null, generate = generateText } = {}) => {
   const batch = usableCues(cues);
   const start = Number(from);
   if (!batch.length) throw new ApiError('This part has no lines.', { status: 400, code: 'no_cues' });
@@ -425,6 +441,7 @@ export const continueThreeStep = async (cues, { targetLanguage, from, step1 = ''
     number: 1,
     options: { apiKey, models, stepModels },
     notes: languageNotes,
+    prompts,
     from: start,
     given,
   });

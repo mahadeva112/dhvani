@@ -667,4 +667,6 @@ export interface ThreeStepRun {
   talkRate: number | null;
   parts: ThreeStepPart[];
   at: number;
+  /** The name of the user's own prompts the run used (Prompts tab); none = the team's. */
+  promptSet?: string | null;
 }

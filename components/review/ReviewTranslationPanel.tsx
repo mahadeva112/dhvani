@@ -20,7 +20,7 @@ interface ReviewTranslationPanelProps {
   onRetranslate?: (mode: TranslationMode) => void;
   onPasteScript: () => void;
   /** Opens the 3-Step Script window (its steps, or the language notes). */
-  onOpenThreeStep?: (tab: 'steps' | 'notes' | 'models') => void;
+  onOpenThreeStep?: (tab: 'steps' | 'notes' | 'models' | 'prompts') => void;
   /** The project's last translation was 3-Step Script: its steps can be seen. */
   hasThreeStepRun?: boolean;
 }
@@ -106,6 +106,9 @@ export function ReviewTranslationPanel({
           </button>
           <button type="button" onClick={() => onOpenThreeStep('models')} className="text-indigo-300 hover:text-indigo-200 cursor-default">
             Models
+          </button>
+          <button type="button" onClick={() => onOpenThreeStep('prompts')} className="text-indigo-300 hover:text-indigo-200 cursor-default">
+            Prompts
           </button>
         </div>
       )}
