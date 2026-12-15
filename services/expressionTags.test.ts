@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addTag, expressionLineKey, expressionOf, keepCurrent, planExpression, removeTag, taggedSegments, tagsInLine } from './expressionTags.ts';
+import { addTag, expressionLineKey, expressionOf, keepCurrent, oldExpressionOf, planExpression, removeTag, taggedSegments, tagsInLine } from './expressionTags.ts';
 import type { AudioSegment } from '../types';
 
 const cue = (id: number, start: number, end: number, text: string) =>
@@ -64,4 +64,26 @@ test('a line\'s tags as chips, removed and added', () => {
   ]);
   assert.equal(removeTag(text, 1), '[explaining, calm] तो पहले आपको उसे ... ध्यान से देखना होगा');
   assert.equal(addTag('तो पहले', 'slow'), '[slow] तो पहले');
+});
+
+test('tags heard with older rules are heard again; the user\'s own and unknown rules are kept', () => {
+  const key = (i: number) => expressionLineKey('hi', script[i]);
+  const tags = {
+    [key(0)]: { text: `[calm] ${script[0].textTarget}`, rules: 'r1' },
+    [key(1)]: { text: `[calm] ${script[1].textTarget}`, rules: 'r2' },
+    [key(2)]: { text: `[slow] ${script[2].textTarget}`, mine: true },
+    [key(3)]: { text: `[calm] ${script[3].textTarget}` },
+  };
+  // Rules not known yet (an older server): nothing is old.
+  assert.equal(planExpression(script, 'hi', tags).toHear.length, 0);
+  // With rules r2: line 1 (r1) and line 4 (no rules) are old; line 3 is the user's and stays.
+  const plan = planExpression(script, 'hi', tags, 'r2');
+  assert.deepEqual(plan.toHear.map((s) => s.indexes), [[0, 1], [3]]);
+  assert.equal(expressionOf(tags, 'hi', script[0], 'r2'), null);
+  assert.equal(oldExpressionOf(tags, 'hi', script[0], 'r2')?.text, `[calm] ${script[0].textTarget}`);
+  assert.equal(oldExpressionOf(tags, 'hi', script[1], 'r2'), null);
+  assert.equal(expressionOf(tags, 'hi', script[2], 'r2')?.mine, true);
+  // Dub never voices old tags: the line is read as written until heard again.
+  assert.equal(taggedSegments(script, 'hi', tags, 'r2')[0].textTarget, script[0].textTarget);
+  assert.equal(taggedSegments(script, 'hi', tags, 'r2')[2].textTarget, `[slow] ${script[2].textTarget}`);
 });

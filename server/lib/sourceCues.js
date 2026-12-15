@@ -60,13 +60,33 @@ export const buildSourceCuePrompt = (lines, language, speakers) => {
 
 **Output Instructions:**
 ${who} The text below is the ${language ? `${language} ` : ''}dub script of the same passage, already translated, one line per subtitle cue in spoken order. Align each line with the matching moment in the audio and insert the performance tags exactly where the speaker's real delivery shifts.
-Tag only what you actually hear. If the speaker is even and calm, use few tags. Never add intensity, emotion or pauses that are not in the audio.
+Tag only what you actually hear. If the speaker is even and calm, use few tags: a line delivered just like the one before it gets no tag, and a pause inside a line gets a pause tag only when the speaker really stops there. Never add intensity, emotion or pauses that are not in the audio.
 The dub must sound calm, grounded and consistent, in the speaker's own natural voice: no dramatic expression, exaggerated emotion, theatrical intonation or sudden changes in pitch, loudness or energy. Use only these tags: ${PERFORMANCE_TAGS.map((t) => `[${t}]`).join(' ')}.
 You may add "..." where the speaker actually pauses. You must NOT add, remove, reorder, translate or respell any word.
 Return exactly ${lines.length} line${lines.length === 1 ? '' : 's'}, one for each line below, in the same order. Output ONLY the tagged lines, with no numbering or commentary.
 
 DUB SCRIPT:
 ${(labels ? lines.map((line, i) => `${labels[i]}: ${line}`) : lines).join('\n')}`;
+};
+
+/**
+ * Which tag rules a line's tags were heard with: a short hash of the whole
+ * prompt (the framework, these instructions and the allowed tags). Lines
+ * heard ahead of Dub keep it, so when the rules change their tags are heard
+ * again (see services/expressionTags.ts).
+ */
+let rulesVersion = null;
+export const tagRulesVersion = () => {
+  if (rulesVersion === null) {
+    const text = buildSourceCuePrompt(['-'], '');
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    rulesVersion = (h >>> 0).toString(36);
+  }
+  return rulesVersion;
 };
 
 /** Sections tagged at once. */
@@ -92,10 +112,10 @@ export const tagClip = async (clip, lines, { language, apiKey, speakers }) => {
     .filter(Boolean);
   if (reply.length !== lines.length) {
     logger.info(`Source cues returned ${reply.length} lines for ${lines.length}; this section is voiced as written.`);
-    return { lines, tagged: false };
+    return { lines, tagged: false, rules: tagRulesVersion() };
   }
   const accepted = lines.map((line, i) => acceptSourceCues(line, dropSpeakerLabel(reply[i], line)));
-  return { lines: accepted, tagged: accepted.some((line, i) => line !== lines[i]) };
+  return { lines: accepted, tagged: accepted.some((line, i) => line !== lines[i]), rules: tagRulesVersion() };
 };
 
 /** The tagged lines for one section of the source audio at `audioPath`. */

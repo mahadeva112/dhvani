@@ -64,8 +64,8 @@ export const cartesiaTakesControls = (modelId?: string) => /^sonic-3/.test(model
 
 /**
  * The prefs a dub is voiced with under a voice expression (sonic-3 only). Off keeps the chosen emotion;
- * Neutral holds it at neutral; Natural and Expressive clear it, Natural for the server to set each line's
- * emotion from the source audio, Expressive for the model to take it from the words.
+ * Neutral holds it at neutral; Natural clears it for the server to set each line's emotion from the
+ * source audio.
  */
 export const cartesiaForExpression = (prefs: CartesiaVoicePrefs, expression: VoiceExpression): CartesiaVoicePrefs =>
   expression === 'off' ? prefs : { ...prefs, emotion: expression === 'neutral' ? 'neutral' : '' };

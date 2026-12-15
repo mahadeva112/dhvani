@@ -18,6 +18,7 @@ const MODELS = [
 const Bench = () => {
   const [options, setOptions] = useState(defaultSyncOptions);
   const [modelId, setModelId] = useState('eleven_v4');
+  const [expression, setExpression] = useState<'off' | 'neutral' | 'natural'>('off');
   return (
     <div className="h-screen p-6 flex">
       <DubSettingsCard
@@ -27,6 +28,7 @@ const Bench = () => {
         modelId={modelId}
         models={MODELS}
         onModelChange={setModelId}
+        expression={{ value: expression, onChange: setExpression, takesCues: true, cartesia: false, notTagged: 'Natural needs Eleven v3 or v4.' }}
         modelName={MODELS.find((m) => m.model_id === modelId)?.name ?? modelId}
         options={options}
         onOptionsChange={setOptions}
