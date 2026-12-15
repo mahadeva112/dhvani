@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.160',
+    changes: [
+      'API settings: Dubbing, Image generation and Video generation keep one layout, so nothing jumps when you switch tabs or while a check runs.',
+      'A tab with unsaved changes shows a dot, Save stores every changed tab, and closing asks before it drops unsaved changes.',
+    ],
+  },
+  {
     version: '1.5.159',
     changes: [
       '3-Step Script has a Prompts tab: make your own copy of the team\'s prompts, edit any step, and go back to the team\'s in one click. Warnings show if an edit removes a line the app needs.',
