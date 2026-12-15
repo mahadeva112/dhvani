@@ -1,10 +1,15 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Film, Image as ImageIcon, LoaderCircle, RotateCw, Trash2, X } from 'lucide-react';
+import { Check, Clapperboard, Film, Image as ImageIcon, LoaderCircle, RotateCw, ScanEye, Trash2, X } from 'lucide-react';
 import { generateTimelineClip, getMediaGenerationSettings, type ClipProgress, type GenerationProfile } from '../services/mediaGeneration';
 import { boxAtPlayhead, boxInGap, dragBox, insertTrack, MIN_BOX_SECONDS, openStretchAt, videoInsertEnd, BOX_SECONDS, type HeldSpan, type VideoInsert } from '../services/videoEdit';
 import type { LaneClock } from './SyncEditTimeline';
 import { formatTimecode } from './TimelineControls';
+import {
+  aspectOf, EMPTY_BOARD, fullPrompt, MAX_REF_BYTES, MAX_REFS, placeSpots, PLACEMENT_LABEL, ROLE_HINT, ROLE_LABEL,
+  type Density, type Placement, type ReferenceBoard, type ReferenceScreen,
+} from '../services/visualDirector';
+import { describeRefs, planVisuals, stillFromPicture } from '../services/visualDirectorApi';
 
 /*
  * Generate boxes (Mock A): a picture or video made right on the video tracks.
@@ -22,12 +27,33 @@ export interface GenerateBox extends HeldSpan {
   useFrame: boolean;
   /** Video: a picture of the user's own to start from (instead of the frame). */
   reference: File | null;
-  state: 'draft' | 'running' | 'failed';
+  /** suggested: the Visual Director put it there; it waits for Accept or Skip. */
+  state: 'suggested' | 'draft' | 'running' | 'failed';
   progress: ClipProgress | null;
   error: string;
   /** Generate again on a clip: the clip whose next take this is. The box sits over it. */
   retake?: string;
+  /** Visual Director: why this spot (shown on the box). */
+  reason?: string;
+  /** Where the clip sits in the picture; full when unset. */
+  placement?: Placement;
+  /** A reference board picture this spot uses (its role says how). */
+  refId?: string;
+  /** Accepted from the Visual Director: made with "Generate accepted". */
+  accepted?: boolean;
+  /** Set when it lands: the clip is the user's own picture as it is (a slow push in). */
+  asIs?: boolean;
 }
+
+/** What is said on the timeline, for the Visual Director. */
+export interface DirectorSource {
+  lines: () => { start: number; end: number; text: string }[];
+  language?: string;
+  /** The board is kept per project while the app is open. */
+  projectKey: string;
+}
+
+const boards = new Map<string, ReferenceBoard>();
 
 /** A generated clip's takes, by its clip id (this window only). */
 interface Takes {
@@ -95,6 +121,7 @@ export const useGenerateBoxes = ({
   retake,
   flip,
   onMessage,
+  director,
 }: {
   clips: VideoInsert[];
   limit: number;
@@ -113,14 +140,30 @@ export const useGenerateBoxes = ({
   /** Shows another take in a clip's place, without a message; the clip's new id. */
   flip: (clipId: string, file: File) => Promise<string | null>;
   onMessage: (text: string) => void;
+  director?: DirectorSource | null;
 }) => {
   const [boxes, setBoxes] = useState<GenerateBox[]>([]);
+  const boardKey = director?.projectKey ?? '';
+  const [board, setBoardState] = useState<ReferenceBoard>(() => boards.get(boardKey) ?? EMPTY_BOARD);
+  const setBoard = (next: ReferenceBoard | ((was: ReferenceBoard) => ReferenceBoard)) =>
+    setBoardState((was) => {
+      const value = typeof next === 'function' ? next(was) : next;
+      boards.set(boardKey, value);
+      return value;
+    });
+  const [planning, setPlanning] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const planTask = useRef<AbortController | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [takes, setTakes] = useState<Record<string, Takes>>({});
   const work = useRef(new Map<string, AbortController>());
-  const latest = useRef({ boxes, land, retake, flip, takes });
-  latest.current = { boxes, land, retake, flip, takes };
-  useEffect(() => () => work.current.forEach((task) => task.abort()), []);
+  const latest = useRef({ boxes, land, retake, flip, takes, board });
+  latest.current = { boxes, land, retake, flip, takes, board };
+  useEffect(() => () => {
+    work.current.forEach((task) => task.abort());
+    planTask.current?.abort();
+  }, []);
 
   /** Boxes that hold room on a track: a retake box sits over its clip and holds nothing. */
   const held = (except?: string): HeldSpan[] => boxes.filter((box) => !box.retake && box.id !== except);
@@ -176,27 +219,157 @@ export const useGenerateBoxes = ({
     );
   };
 
+  /* ---- Visual Director ---- */
+
+  /** Suggest visuals: spots from what is said, as suggested boxes; earlier suggestions nobody took are replaced. */
+  const suggest = async (density: Density = 'medium') => {
+    if (!director) return onMessage('Open a project with a dub or captions to suggest visuals.');
+    const lines = director.lines().filter((l) => l.text.trim() && l.end > l.start && l.start < limit);
+    if (!lines.length) return onMessage('Nothing is said on the timeline yet: Visual Director reads the captions.');
+    planTask.current?.abort();
+    const task = new AbortController();
+    planTask.current = task;
+    setPlanning(true);
+    onMessage('Visual Director is reading what is said…');
+    try {
+      const { board: now } = latest.current;
+      const { spots } = await planVisuals(
+        {
+          lines: lines.map(({ start, end, text }) => ({ start, end, text })),
+          language: director.language,
+          density,
+          aspect: aspectOf(pictureSize),
+          bible: now.bible,
+          refs: now.refs.map(({ id, role, note }) => ({ id, role, note })),
+          limit,
+        },
+        task.signal
+      );
+      if (task.signal.aborted) return;
+      const kept = latest.current.boxes.filter((box) => box.state !== 'suggested');
+      const placed = placeSpots(spots, { clips, held: kept.filter((box) => !box.retake), limit, top, locked });
+      const fresh: GenerateBox[] = placed.map((spot) => ({
+        id: crypto.randomUUID(),
+        track: spot.track,
+        start: spot.start,
+        end: spot.end,
+        kind: spot.kind,
+        prompt: spot.prompt,
+        useFrame: false,
+        reference: null,
+        state: 'suggested',
+        progress: null,
+        error: '',
+        reason: spot.reason,
+        placement: spot.placement,
+        ...(spot.ref && { refId: spot.ref }),
+      }));
+      setBoxes([...kept, ...fresh]);
+      const lost = spots.length - placed.length;
+      onMessage(
+        fresh.length
+          ? `${fresh.length} suggestion${fresh.length === 1 ? '' : 's'} on the timeline${lost ? ` (${lost} had no room)` : ''}: click one to read why, then Accept or Skip.`
+          : 'Visual Director found no spot that needs a picture.'
+      );
+    } catch (error) {
+      if (task.signal.aborted || aborted(error)) return;
+      onMessage(errorText(error));
+    } finally {
+      if (planTask.current === task) {
+        planTask.current = null;
+        setPlanning(false);
+      }
+    }
+  };
+
+  const accept = (id: string) => {
+    update(id, { state: 'draft', accepted: true });
+    setOpen(null);
+  };
+  /** Skip: a suggestion goes. */
+  const skip = (id: string) => drop(id);
+  const acceptedBoxes = boxes.filter((box) => box.accepted && (box.state === 'draft' || box.state === 'failed'));
+  const generateAccepted = () => acceptedBoxes.forEach((box) => void run(box.id));
+  const clearSuggestions = () => setBoxes((list) => list.filter((box) => box.state !== 'suggested'));
+
+  /* ---- reference board ---- */
+
+  const addRefs = (files: File[]) => {
+    const pictures = files.filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type));
+    if (pictures.length < files.length) onMessage('Reference screens must be PNG, JPEG, or WebP pictures.');
+    const big = pictures.filter((f) => f.size > MAX_REF_BYTES);
+    if (big.length) onMessage(`${big[0].name} is over 4 MB: use a smaller picture.`);
+    setBoard((was) => {
+      const room = MAX_REFS - was.refs.length;
+      const added: ReferenceScreen[] = pictures
+        .filter((f) => f.size <= MAX_REF_BYTES)
+        .slice(0, Math.max(0, room))
+        .map((file) => ({ id: `ref${Math.random().toString(36).slice(2, 7)}`, file, url: URL.createObjectURL(file), role: 'style', note: '' }));
+      return { ...was, refs: [...was.refs, ...added] };
+    });
+  };
+  const setRefRole = (id: string, role: ReferenceScreen['role']) =>
+    setBoard((was) => ({ ...was, refs: was.refs.map((r) => (r.id === id ? { ...r, role, note: r.role === role ? r.note : '' } : r)) }));
+  const removeRef = (id: string) => {
+    setBoard((was) => {
+      const gone = was.refs.find((r) => r.id === id);
+      if (gone) URL.revokeObjectURL(gone.url);
+      return { ...was, refs: was.refs.filter((r) => r.id !== id) };
+    });
+    setBoxes((list) => list.map((box) => (box.refId === id ? { ...box, refId: undefined } : box)));
+  };
+  const setBible = (bible: string) => setBoard((was) => ({ ...was, bible }));
+  /** Read the pictures: a note for each and the style bible. */
+  const readRefs = async () => {
+    const { refs } = latest.current.board;
+    if (!refs.length || reading) return;
+    setReading(true);
+    try {
+      const result = await describeRefs(refs, new AbortController().signal);
+      setBoard((was) => ({
+        refs: was.refs.map((r) => ({ ...r, note: result.refs.find((n) => n.id === r.id)?.note || r.note })),
+        bible: result.bible || was.bible,
+        palette: result.palette.length ? result.palette : was.palette,
+      }));
+      onMessage('Reference screens read: the style bible goes into every prompt.');
+    } catch (error) {
+      onMessage(errorText(error));
+    } finally {
+      setReading(false);
+    }
+  };
+
   const run = async (id: string) => {
     const box = latest.current.boxes.find((b) => b.id === id);
-    if (!box || box.state === 'running' || !box.prompt.trim()) return;
+    const asIs = latest.current.board.refs.some((r) => r.id === box?.refId && r.role === 'asis');
+    if (!box || box.state === 'running' || (!box.prompt.trim() && !asIs)) return;
     const task = new AbortController();
     work.current.set(id, task);
     update(id, { state: 'running', progress: { text: 'Starting', percent: null }, error: '' });
     setOpen((was) => (was === id ? null : was));
     try {
-      let reference: File | null = null;
-      if (box.kind === 'video') {
-        if (box.reference) reference = box.reference;
-        else if (box.useFrame && frameAt) {
-          update(id, { progress: { text: 'Taking the frame', percent: null } });
-          reference = await frameAt(box.start);
+      const { board: shownBoard } = latest.current;
+      const ref = shownBoard.refs.find((r) => r.id === box.refId) ?? null;
+      let file: File;
+      if (ref?.role === 'asis') {
+        update(id, { progress: { text: 'Placing your picture', percent: null } });
+        file = await stillFromPicture(ref.file, box.end - box.start, stillSize(pictureSize), task.signal);
+      } else {
+        let reference: File | null = null;
+        if (box.kind === 'video') {
+          if (box.reference) reference = box.reference;
+          else if (ref) reference = ref.file;
+          else if (box.useFrame && frameAt) {
+            update(id, { progress: { text: 'Taking the frame', percent: null } });
+            reference = await frameAt(box.start);
+          }
         }
+        file = await generateTimelineClip(
+          { kind: box.kind, prompt: fullPrompt(box.prompt, shownBoard, ref), seconds: box.end - box.start, size: stillSize(pictureSize), reference },
+          task.signal,
+          (progress) => update(id, { progress })
+        );
       }
-      const file = await generateTimelineClip(
-        { kind: box.kind, prompt: box.prompt.trim(), seconds: box.end - box.start, size: stillSize(pictureSize), reference },
-        task.signal,
-        (progress) => update(id, { progress })
-      );
       update(id, { progress: { text: 'Placing', percent: 100 } });
       const now = latest.current;
       const keep = { prompt: box.prompt.trim(), kind: box.kind, useFrame: box.useFrame, reference: box.reference };
@@ -208,7 +381,8 @@ export const useGenerateBoxes = ({
         setTakes(({ [box.retake]: _, ...rest }) => ({ ...rest, [placed]: { ...keep, files, shown: files.length - 1 } }));
         onMessage(`Take ${files.length} of ${files.length} is in the clip's place. Click the take number to go back to another.`);
       } else {
-        const placed = await now.land(file, box, box.kind === 'video', task.signal);
+        const asIs = ref?.role === 'asis';
+        const placed = await now.land(file, { ...box, asIs }, box.kind === 'video' && !asIs, task.signal);
         setTakes((all) => ({ ...all, [placed]: { ...keep, files: [file], shown: 0 } }));
       }
       work.current.delete(id);
@@ -287,14 +461,19 @@ export const useGenerateBoxes = ({
         const length = box.end - box.start;
         const running = box.state === 'running';
         const failed = box.state === 'failed';
+        const suggested = box.state === 'suggested';
         const percent = box.progress?.percent;
         const label = running
           ? `${box.progress?.text ?? 'Working'}${percent != null ? ` ${Math.round(percent)}%` : ''}`
           : failed
             ? 'Failed: click to see why'
-            : box.retake
-              ? 'Generate again'
-              : `Generate · ${length.toFixed(1)} s`;
+            : suggested
+              ? box.reason || 'Suggested'
+              : box.retake
+                ? 'Generate again'
+                : box.accepted
+                  ? `Accepted · ${length.toFixed(1)} s`
+                  : `Generate · ${length.toFixed(1)} s`;
         return (
           <div
             key={box.id}
@@ -306,7 +485,9 @@ export const useGenerateBoxes = ({
                 ? 'border border-indigo-400/70 text-indigo-100 cursor-default'
                 : failed
                   ? 'border border-dashed border-rose-400 bg-rose-500/15 text-rose-200 cursor-pointer'
-                  : `border-[1.5px] border-dashed text-indigo-100 cursor-pointer ${open === box.id ? 'border-indigo-300 bg-indigo-500/25' : 'border-indigo-400/80 bg-indigo-500/12 hover:bg-indigo-500/20'}`
+                  : suggested
+                    ? `border-[1.5px] border-dashed text-amber-100 cursor-pointer ${open === box.id ? 'border-amber-300 bg-amber-500/25' : 'border-amber-400/70 bg-amber-500/10 hover:bg-amber-500/20'}`
+                    : `border-[1.5px] border-dashed text-indigo-100 cursor-pointer ${open === box.id ? 'border-indigo-300 bg-indigo-500/25' : 'border-indigo-400/80 bg-indigo-500/12 hover:bg-indigo-500/20'}`
             } ${box.retake && !running ? 'bg-[#1c2040]' : ''}`}
             style={{
               left: `${lane.pct(box.start)}%`,
@@ -319,7 +500,9 @@ export const useGenerateBoxes = ({
                 ? `${box.kind === 'image' ? 'Image' : 'Video'}: ${box.prompt}. Keep editing; the clip lands here when it is ready.`
                 : failed
                   ? box.error
-                  : 'Click to write what to make · drag to move · drag an edge to change the length'
+                  : suggested
+                    ? `Visual Director: ${box.reason || 'a picture would help here'}. Click to see the prompt, then Accept or Skip.`
+                    : 'Click to write what to make · drag to move · drag an edge to change the length'
             }
             {...handlers(box, null, lane)}
           >
@@ -327,7 +510,7 @@ export const useGenerateBoxes = ({
               <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize bg-indigo-400/70 hover:bg-indigo-300" {...handlers(box, 'start', lane)} />
             )}
             <span className="flex-1 min-w-0 flex items-center gap-1.5 px-2.5 truncate">
-              {running ? <LoaderCircle className="shrink-0 w-3 h-3 animate-spin" aria-hidden="true" /> : box.kind === 'video' ? <Film className="shrink-0 w-3 h-3" aria-hidden="true" /> : <ImageIcon className="shrink-0 w-3 h-3" aria-hidden="true" />}
+              {running ? <LoaderCircle className="shrink-0 w-3 h-3 animate-spin" aria-hidden="true" /> : suggested ? <Clapperboard className="shrink-0 w-3 h-3" aria-hidden="true" /> : box.accepted ? <Check className="shrink-0 w-3 h-3" aria-hidden="true" /> : box.kind === 'video' ? <Film className="shrink-0 w-3 h-3" aria-hidden="true" /> : <ImageIcon className="shrink-0 w-3 h-3" aria-hidden="true" />}
               <span className="truncate">{label}</span>
             </span>
             {(running || failed) && (
@@ -389,6 +572,9 @@ export const useGenerateBoxes = ({
           box={openBox}
           canUseFrame={Boolean(frameAt)}
           pictureSize={stillSize(pictureSize) ?? null}
+          board={board}
+          onAccept={() => accept(openBox.id)}
+          onSkip={() => skip(openBox.id)}
           onChange={(patch) => update(openBox.id, patch)}
           onGenerate={() => void run(openBox.id)}
           onRemove={() => drop(openBox.id)}
@@ -403,7 +589,36 @@ export const useGenerateBoxes = ({
     : null;
 
   const runningCount = boxes.filter((box) => box.state === 'running').length;
+  const boardPanel = boardOpen
+    ? createPortal(
+        <ReferenceBoardPanel
+          board={board}
+          reading={reading}
+          onAdd={addRefs}
+          onRole={setRefRole}
+          onRemove={removeRef}
+          onBible={setBible}
+          onRead={() => void readRefs()}
+          onClose={() => setBoardOpen(false)}
+        />,
+        document.body
+      )
+    : null;
   return {
+    /** Visual Director. */
+    director: {
+      available: Boolean(director),
+      planning,
+      suggest: (density?: Density) => void suggest(density),
+      suggestedCount: boxes.filter((box) => box.state === 'suggested').length,
+      acceptedCount: acceptedBoxes.length,
+      generateAccepted,
+      clearSuggestions,
+      board,
+      boardOpen,
+      toggleBoard: () => setBoardOpen((was) => !was),
+      boardPanel,
+    },
     boxes,
     /** Room the boxes hold on their tracks. */
     held: held(),
@@ -446,11 +661,17 @@ const GenerateForm: React.FC<{
   box: GenerateBox;
   canUseFrame: boolean;
   pictureSize: { width: number; height: number } | null;
+  board: ReferenceBoard;
+  onAccept: () => void;
+  onSkip: () => void;
   onChange: (patch: Partial<GenerateBox>) => void;
   onGenerate: () => void;
   onRemove: () => void;
   onClose: () => void;
-}> = ({ box, canUseFrame, pictureSize, onChange, onGenerate, onRemove, onClose }) => {
+}> = ({ box, canUseFrame, pictureSize, board, onAccept, onSkip, onChange, onGenerate, onRemove, onClose }) => {
+  const suggested = box.state === 'suggested';
+  const ref = board.refs.find((r) => r.id === box.refId) ?? null;
+  const asIs = ref?.role === 'asis';
   const panel = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const prompt = useRef<HTMLTextAreaElement>(null);
@@ -508,7 +729,8 @@ const GenerateForm: React.FC<{
     return () => window.removeEventListener('pointerdown', away, true);
   }, [box.id, onClose]);
 
-  const ready = gap === '' && box.prompt.trim().length > 0;
+  // A picture used as it is needs no gateway and no prompt.
+  const ready = asIs || (gap === '' && box.prompt.trim().length > 0);
   return (
     <div
       ref={panel}
@@ -525,7 +747,10 @@ const GenerateForm: React.FC<{
       }}
     >
       <div className="flex items-center gap-2 px-3 py-2 border-b border-slate-800 text-slate-400">
-        <span className="font-semibold text-slate-100">{box.retake ? 'Generate again' : 'Generate'}</span>
+        <span className={`font-semibold ${suggested ? 'text-amber-200 inline-flex items-center gap-1' : 'text-slate-100'}`}>
+          {suggested && <Clapperboard className="w-3 h-3" aria-hidden="true" />}
+          {suggested ? 'Suggested' : box.retake ? 'Generate again' : 'Generate'}
+        </span>
         <span className="font-mono text-[11px] tabular-nums truncate">
           V{box.track} · {formatTimecode(box.start)} → {formatTimecode(box.end)}
         </span>
@@ -559,6 +784,9 @@ const GenerateForm: React.FC<{
             </span>
           )}
         </div>
+        {box.reason && (
+          <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200">Why here: {box.reason}</p>
+        )}
         <textarea
           ref={prompt}
           value={box.prompt}
@@ -574,7 +802,53 @@ const GenerateForm: React.FC<{
           }}
           className="w-full resize-none rounded-lg border border-slate-700 bg-[#0e1015] px-2.5 py-2 text-[12.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
         />
-        {box.kind === 'video' && (
+        {!box.retake && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-slate-500">Placement</span>
+            <div role="group" aria-label="Where it sits" className="inline-flex rounded-md border border-slate-700 overflow-hidden">
+              {(['full', 'pip', 'overlay'] as const).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  aria-pressed={(box.placement ?? 'full') === p}
+                  onClick={() => onChange({ placement: p })}
+                  title={p === 'full' ? 'Covers the picture' : p === 'pip' ? 'A small window top right; the face stays' : 'A card over the middle'}
+                  className={`h-6 px-2.5 ${(box.placement ?? 'full') === p ? 'bg-indigo-500/25 text-indigo-100' : 'text-slate-400 hover:bg-slate-800'}`}
+                >
+                  {PLACEMENT_LABEL[p]}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {board.refs.length > 0 && !box.retake && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-slate-500">Reference</span>
+            <button
+              type="button"
+              aria-pressed={!ref}
+              onClick={() => onChange({ refId: undefined })}
+              className={`h-7 px-2 rounded-md border text-[11px] ${!ref ? 'border-indigo-400/70 bg-indigo-500/20 text-indigo-100' : 'border-slate-700 text-slate-400 hover:bg-slate-800'}`}
+            >
+              None
+            </button>
+            {board.refs.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                aria-pressed={ref?.id === r.id}
+                onClick={() => onChange({ refId: r.id })}
+                title={`${ROLE_LABEL[r.role]}${r.note ? `: ${r.note}` : ''}`}
+                className={`relative h-7 w-11 rounded-md border overflow-hidden ${ref?.id === r.id ? 'border-indigo-300 ring-2 ring-indigo-400/40' : 'border-slate-700 opacity-80 hover:opacity-100'}`}
+              >
+                <img src={r.url} alt="" className="w-full h-full object-cover" />
+                <span className="absolute inset-x-0 bottom-0 bg-black/70 text-[8.5px] leading-[11px] text-slate-200">{r.role === 'asis' ? 'as is' : r.role}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {asIs && <p className="text-[11px] text-emerald-300">Your picture goes on screen as it is, the whole of it, with a slow push in. Nothing is generated.</p>}
+        {box.kind === 'video' && !asIs && (
           <div className="flex flex-wrap items-center gap-1.5">
             {canUseFrame && !box.reference && (
               <button
@@ -618,13 +892,24 @@ const GenerateForm: React.FC<{
             : `Trimmed to ${length.toFixed(1)} s if it comes back longer; the rest stays as handle to drag out.`}
           {box.retake ? ' The clip keeps its old takes.' : ' Keep editing while it is made.'}
         </p>
-        {gap && <p className="text-[11px] text-amber-300">{gap}</p>}
+        {gap && !asIs && <p className="text-[11px] text-amber-300">{gap}</p>}
         {box.error && <p role="alert" className="text-[11px] text-rose-300">{box.error}</p>}
         <div className="flex items-center gap-2 pt-0.5">
-          {!box.retake && (
-            <button type="button" onClick={onRemove} title="Remove the box" aria-label="Remove the box" className="grid place-items-center w-7 h-7 rounded-md text-slate-400 hover:text-rose-300 hover:bg-slate-800">
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+          {suggested ? (
+            <>
+              <button type="button" onClick={onSkip} className="h-7 px-2.5 rounded-md border border-slate-700 text-slate-300 hover:bg-slate-800">
+                Skip
+              </button>
+              <button type="button" onClick={onAccept} className="h-7 px-2.5 inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25">
+                <Check className="w-3.5 h-3.5" aria-hidden="true" /> Accept
+              </button>
+            </>
+          ) : (
+            !box.retake && (
+              <button type="button" onClick={onRemove} title="Remove the box" aria-label="Remove the box" className="grid place-items-center w-7 h-7 rounded-md text-slate-400 hover:text-rose-300 hover:bg-slate-800">
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )
           )}
           <span className="ml-auto text-[11px] text-slate-500">Esc closes</span>
           <button
@@ -632,12 +917,152 @@ const GenerateForm: React.FC<{
             disabled={!ready}
             className="h-7 px-3 inline-flex items-center gap-1.5 rounded-md bg-indigo-600 text-white font-semibold hover:bg-indigo-500 disabled:opacity-50 disabled:hover:bg-indigo-600"
           >
-            {gap === null ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : null}
-            {box.state === 'failed' ? 'Try again' : 'Generate'}
+            {gap === null && !asIs ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : null}
+            {box.state === 'failed' ? 'Try again' : asIs ? 'Place it' : suggested ? 'Generate now' : 'Generate'}
             <kbd className="font-mono text-[10px] opacity-75">Enter</kbd>
           </button>
         </div>
       </form>
+    </div>
+  );
+};
+
+/* ---------- the reference board (Visual Director) ---------- */
+
+const ReferenceBoardPanel: React.FC<{
+  board: ReferenceBoard;
+  reading: boolean;
+  onAdd: (files: File[]) => void;
+  onRole: (id: string, role: ReferenceScreen['role']) => void;
+  onRemove: (id: string) => void;
+  onBible: (bible: string) => void;
+  onRead: () => void;
+  onClose: () => void;
+}> = ({ board, reading, onAdd, onRole, onRemove, onBible, onRead, onClose }) => {
+  const picker = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+  const unread = board.refs.some((r) => !r.note);
+
+  // Ctrl + V: a picture on the clipboard joins the board.
+  useEffect(() => {
+    const paste = (e: ClipboardEvent) => {
+      const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+      if (!files.length) return;
+      e.preventDefault();
+      onAdd(files.map((f, n) => (f.name && f.name !== 'image.png' ? f : new File([f], `pasted-${Date.now()}-${n}.png`, { type: f.type }))));
+    };
+    window.addEventListener('paste', paste);
+    return () => window.removeEventListener('paste', paste);
+  }, [onAdd]);
+
+  return (
+    <div
+      role="dialog"
+      aria-label="Reference screens"
+      className="fixed z-[90] right-4 top-16 w-[380px] max-h-[calc(100vh-6rem)] flex flex-col rounded-xl border border-slate-700 bg-[#15171d] shadow-2xl shadow-black/60 text-[12px] text-slate-200"
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') onClose();
+      }}
+    >
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-slate-800">
+        <span className="font-semibold text-slate-100">Reference screens</span>
+        <span className="text-[11px] text-slate-500">{board.refs.length} / {MAX_REFS} · this project</span>
+        <button type="button" aria-label="Close" onClick={onClose} className="ml-auto grid place-items-center w-6 h-6 rounded-md text-slate-400 hover:bg-slate-800">
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto grid gap-2 p-3 content-start">
+        {board.refs.map((r) => (
+          <div key={r.id} className="grid grid-cols-[86px_1fr] gap-2.5 p-2 rounded-lg border border-slate-800 bg-[#0e1015]">
+            <img src={r.url} alt={r.file.name} className="w-[86px] h-[54px] object-cover rounded-md border border-slate-700" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1">
+                <div role="group" aria-label="What it is for" className="inline-flex rounded-md border border-slate-700 overflow-hidden">
+                  {(['style', 'content', 'asis'] as const).map((role) => (
+                    <button
+                      key={role}
+                      type="button"
+                      aria-pressed={r.role === role}
+                      title={ROLE_HINT[role]}
+                      onClick={() => onRole(r.id, role)}
+                      className={`h-6 px-2 text-[11px] ${r.role === role ? 'bg-indigo-500/25 text-indigo-100 font-semibold' : 'text-slate-400 hover:bg-slate-800'}`}
+                    >
+                      {ROLE_LABEL[role]}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" aria-label={`Remove ${r.file.name}`} onClick={() => onRemove(r.id)} className="ml-auto grid place-items-center w-6 h-6 rounded-md text-slate-500 hover:text-rose-300 hover:bg-slate-800">
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+              <p className="mt-1 text-[11px] leading-snug text-slate-400 line-clamp-3">{r.note ? `AI saw: ${r.note}` : <span className="text-slate-500">{r.file.name} · not read yet</span>}</p>
+            </div>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={() => picker.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setOver(false);
+            onAdd([...e.dataTransfer.files]);
+          }}
+          className={`rounded-lg border-[1.5px] border-dashed px-3 py-3 text-[11.5px] ${over ? 'border-indigo-400 bg-indigo-500/10 text-indigo-200' : 'border-slate-700 text-slate-500 hover:text-slate-300'}`}
+        >
+          Drop screenshots here · Ctrl + V · or click to pick
+        </button>
+        <input
+          ref={picker}
+          type="file"
+          hidden
+          multiple
+          accept="image/png,image/jpeg,image/webp"
+          onChange={(e) => {
+            const files = [...(e.currentTarget.files ?? [])];
+            e.currentTarget.value = '';
+            if (files.length) onAdd(files);
+          }}
+        />
+        <div className="rounded-lg border border-slate-800 bg-[#0e1015] p-2.5 grid gap-1.5">
+          <div className="flex items-center gap-2">
+            <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">Style bible</span>
+            <span className="ml-auto text-[10.5px] text-slate-500">goes into every prompt</span>
+          </div>
+          <textarea
+            value={board.bible}
+            rows={4}
+            maxLength={800}
+            onChange={(e) => onBible(e.target.value)}
+            placeholder="The look all pictures share: light, colour, mood, texture. Read the screens to have it written for you."
+            className="w-full resize-none rounded-md border border-slate-700 bg-[#0b0d12] px-2 py-1.5 text-[12px] leading-relaxed text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+          />
+          {board.palette.length > 0 && (
+            <div className="flex gap-1" aria-label="Palette">
+              {board.palette.map((c) => (
+                <span key={c} title={c} className="w-4 h-4 rounded border border-white/15" style={{ background: c }} />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="flex items-center gap-2 px-3 py-2 border-t border-slate-800">
+        <span className="text-[11px] text-slate-500">{unread ? 'New screens: read them to update the notes.' : ' '}</span>
+        <button
+          type="button"
+          disabled={!board.refs.length || reading}
+          onClick={onRead}
+          className="ml-auto h-7 px-3 inline-flex items-center gap-1.5 rounded-md bg-indigo-600 text-white font-semibold hover:bg-indigo-500 disabled:opacity-50"
+        >
+          {reading ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <ScanEye className="w-3.5 h-3.5" aria-hidden="true" />}
+          {reading ? 'Reading…' : 'Read screens'}
+        </button>
+      </div>
     </div>
   );
 };

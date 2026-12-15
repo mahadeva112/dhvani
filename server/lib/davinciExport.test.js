@@ -151,6 +151,20 @@ test('with the video, it is the storyline on V1 and the dub hangs from it; the o
   assert.match(out, /<sequence format="r1" duration="250\/25s"/);
 });
 
+test('V1 turned off in Video edit goes in as a clip turned off; what hangs from it stays on', () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 8, start: 0, hasVideo: true, hasAudio: true, width: 1280, height: 720, rate: '25', sampleRate: 48000, channels: 2 };
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 6, sampleRate: 48000, channels: 1, lines: [{ start: 1, end: 3, name: '1 a' }] }],
+    video: { ...video, off: true },
+  });
+  assert.match(out, /<asset-clip ref="s1" name="Talk - original.mp4" offset="90000\/25s" start="0s" duration="200\/25s" enabled="0">/);
+  assert.match(out, /<asset-clip ref="a1" lane="-1" name="1 a"[^>]*\/>/);
+  assert.doesNotMatch(out, /name="1 a"[^>]*enabled="0"/);
+});
+
 test('a lead-in puts a gap before the video, and everything hangs from it as much later', () => {
   const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
   const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 8, start: 0, hasVideo: true, hasAudio: true, width: 1280, height: 720, rate: '25', sampleRate: 48000, channels: 2 };

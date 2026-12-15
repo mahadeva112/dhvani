@@ -33,6 +33,13 @@ const videoRequest = z.object({
   reference: z.string().max(4 * Math.ceil(8 * 1024 * 1024 / 3)).optional(),
 });
 
+const stillRequest = z.object({
+  image: z.string().min(100).max(4 * Math.ceil(8 * 1024 * 1024 / 3)),
+  clipSeconds: z.number().min(0.5).max(30),
+  width: side.optional(),
+  height: side.optional(),
+});
+
 const requestBody = (req, schema) => {
   if (!req.is('application/json')) {
     throw new ApiError('Send the generation request as JSON.', { status: 415, code: 'unsupported_media_type' });
@@ -111,4 +118,19 @@ mediaGenerationRouter.get('/media-generation/video/:id/content', asyncHandler(as
   const { body, type } = await downloadGatewayVideo(gateway, upstreamId);
   res.set('Cache-Control', 'no-store').type(type);
   await pipeline(body, res);
+}));
+
+/** The user's own picture as a still clip (Visual Director's "Use as is"): no gateway, only ffmpeg. */
+mediaGenerationRouter.post('/media-generation/still', asyncHandler(async (req, res) => {
+  if (!req.is('application/json')) throw new ApiError('Send the picture as JSON.', { status: 415, code: 'unsupported_media_type' });
+  const parsed = stillRequest.safeParse(req.body);
+  if (!parsed.success) throw badRequest('Send a PNG, JPEG, or WebP picture up to 8 MB and a length of 0.5 to 30 seconds.');
+  const { image, clipSeconds, width, height } = parsed.data;
+  const picture = referenceImage(image);
+  const binary = await ffmpegBinary();
+  if (!binary) throw new ApiError('Making a timeline clip from a picture needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
+  const controller = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) controller.abort(); });
+  const clip = await stillToMp4(picture, clipSeconds, { binary, signal: controller.signal, size: width && height ? { width, height } : undefined, contain: true });
+  res.set('Cache-Control', 'no-store').type('video/mp4').send(clip);
 }));

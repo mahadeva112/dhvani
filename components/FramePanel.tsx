@@ -32,7 +32,10 @@ export const FramedPicture: React.FC<{
   /** V1's keyframes (the dub's clock): the move then changes as the video plays. */
   moveKeys?: ClipKeys | null;
   children?: React.ReactNode;
-}> = ({ video, clock, frame, videoSize, onAspect, insert, looks = [], move = null, moveKeys = null, children }) => {
+  /** V1 turned off: the video keeps its time but is not drawn (black under the clips). */
+  pictureOff?: boolean;
+}> = ({ video, clock, frame, videoSize, onAspect, insert, looks = [], move = null, moveKeys = null, children, pictureOff = false }) => {
+  const off = pictureOff ? ' invisible' : '';
   const keyed = hasKeys(moveKeys);
   const moveAt = (t: number) => moveCss(transformAt(move ?? { zoom: 1, x: 0, y: 0, rotation: 0 }, moveKeys, t));
   const moved = keyed ? moveAt(clock.currentTime) : move && isMoved(move) ? moveCss(move) : null;
@@ -69,12 +72,12 @@ export const FramedPicture: React.FC<{
             <div className="absolute inset-0 grid place-items-center [container-type:size]">
               <div className="relative overflow-hidden rounded-md bg-black" style={{ width: `min(100cqw, ${(videoSize.width / videoSize.height) * 100}cqh)`, aspectRatio: `${videoSize.width} / ${videoSize.height}` }}>
                 <div ref={mover} className="absolute inset-0" style={keyed ? undefined : { transform: moved }}>
-                  <ReviewPicture video={video} {...clock} onAspect={onAspect} className="w-full h-full" />
+                  <ReviewPicture video={video} {...clock} onAspect={onAspect} className={`w-full h-full${off}`} />
                 </div>
               </div>
             </div>
           ) : (
-            <ReviewPicture video={video} {...clock} onAspect={onAspect} className="w-full h-full rounded-md" />
+            <ReviewPicture video={video} {...clock} onAspect={onAspect} className={`w-full h-full rounded-md${off}`} />
           )}
           {insert && videoSize && (
             <div className="absolute inset-0 grid place-items-center [container-type:size]">
@@ -99,7 +102,7 @@ export const FramedPicture: React.FC<{
               className="absolute left-0 top-0"
               style={{ width: `${(videoSize.width / crop.width) * 100}%`, height: `${(videoSize.height / crop.height) * 100}%` }}
             >
-              <ReviewPicture video={video} {...clock} onAspect={onAspect} className="w-full h-full" />
+              <ReviewPicture video={video} {...clock} onAspect={onAspect} className={`w-full h-full${off}`} />
             </div>
           </div>
           {insert}

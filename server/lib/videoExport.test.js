@@ -61,6 +61,14 @@ test('buildExportArgs lays the captions over the picture and cuts both inputs', 
   assert.match(s, /-map \[v\] -map 1:a:0 -c:v libx264 -crf 21 -c:a aac -b:a 256k -t 10\.000 -movflags \+faststart -y o\.mp4$/);
 });
 
+test('buildExportArgs blacks out V1 when it is off, under the captions, keeping its sound', () => {
+  const s = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', concat: 'c.txt', blank: true, original: -12, duration: 10, width: 1280, height: 720, encoder: X264, encoderArgs: [], output: 'o.mp4' }).join(' ');
+  assert.match(s, /\[0:v\]scale=1280:720:flags=lanczos,setsar=1,drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill\[base\]/);
+  assert.match(s, /\[0:a\]volume=-12\.0dB\[orig\]/);
+  const on = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', concat: 'c.txt', duration: 10, width: 1280, height: 720, encoder: X264, encoderArgs: [], output: 'o.mp4' }).join(' ');
+  assert.doesNotMatch(on, /drawbox/);
+});
+
 test('buildExportArgs puts the lead-in of black and silence before everything', () => {
   const s = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', concat: 'c.txt', duration: 10, lead: 2.5, width: 1280, height: 720, encoder: X264, encoderArgs: [], output: 'o.mp4' }).join(' ');
   assert.match(s, /\[v\]tpad=start_duration=2\.500:start_mode=add:color=black\[vl\];\[1:a:0\]adelay=2500:all=1\[al\]/);

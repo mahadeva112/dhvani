@@ -95,6 +95,7 @@ import {
   TargetScriptFormat,
   SrtOptions,
   loadSrtOptions,
+  saveSrtOptions,
   adjustSegmentsForDubbedTimeline,
   SubtitleExportChoice,
   loadSubtitleExportChoice,
@@ -6634,6 +6635,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onUndo={reviewUndo.undo}
               onRedo={reviewUndo.redo}
               captionLimits={{ maxChars: srtOptions.maxCharsPerLine, maxLines: srtOptions.maxLinesPerCue }}
+              srtOptions={srtOptions}
+              onSrtOptionsChange={(options) => {
+                setSrtOptions(options);
+                saveSrtOptions(options);
+              }}
               captionWords={videoEditSaidWords}
               captionStyle={captionStyle}
               onCaptionStyleChange={(style) => onUpdateJobFields?.({ captionStyle: style })}
@@ -7186,6 +7192,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             audioTracks: activeJob.syncAudioTracks,
             audioFiles: activeJob.syncAudioFiles,
           })}
+          videoOff={Boolean(activeJob.videoTracks?.v1Off)}
           screenStills={davinciStills}
           leadIn={activeJob.leadIn ?? 0}
           cut={activeJob.videoTrim ?? null}

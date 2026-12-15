@@ -94,6 +94,8 @@ export const DavinciExportWindow: React.FC<{
   loadReviewVideo?: () => Promise<File | null>;
   /** Video edit's clips on V2 and up and their sound, and the audio tracks added in Edit timing. */
   inserts?: DavinciInserts | null;
+  /** V1's picture is off in Video edit: it goes to Resolve turned off. */
+  videoOff?: boolean;
   /** The Screen page's replacements in Video edit. */
   screenStills?: ScreenStill[];
   /** Seconds of nothing before the video (the project's lead-in): on the timeline, and before the subtitles. */
@@ -103,7 +105,7 @@ export const DavinciExportWindow: React.FC<{
   /** Edit timing's edits: the clips of the original put on the dub get clips of their own. */
   edits?: SyncEdits | null;
   onError: (err: unknown) => void;
-}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, screenStills: stillsGiven = NO_STILLS, leadIn = 0, cut = null, edits = null, onError }) => {
+}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, cut = null, edits = null, onError }) => {
   const [prefs, setPrefs] = useState<DavinciPrefs>(loadDavinciPrefs);
   const set = (patch: Partial<DavinciPrefs>) =>
     setPrefs((p) => {
@@ -263,6 +265,7 @@ export const DavinciExportWindow: React.FC<{
         fps: prefs.fps,
         fpsAuto,
         video: videoBlob && videoFileName ? { fileName: videoFileName, blob: videoBlob } : null,
+        videoOff,
         guide: guideOn && source && guideFileName ? { fileName: guideFileName, blob: source } : null,
         inserts: picked,
         stills,

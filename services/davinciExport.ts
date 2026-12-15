@@ -475,6 +475,7 @@ export const exportForDavinci = async ({
   audio,
   srt,
   video = null,
+  videoOff = false,
   guide = null,
   inserts = null,
   stills = [],
@@ -499,6 +500,8 @@ export const exportForDavinci = async ({
   srt: { fileName: string; text: string } | null;
   /** The original's picture, for V1. */
   video?: { fileName: string; blob: Blob } | null;
+  /** V1's picture is off in Video edit: its clip goes in turned off. */
+  videoOff?: boolean;
   /** The original's sound, for the guide track; may be the same file as the video. */
   guide?: { fileName: string; blob: Blob } | null;
   /** Video edit's clips on V2 and up, and their sound. */
@@ -602,7 +605,7 @@ export const exportForDavinci = async ({
             lines: t.lines.map((l) => (markers ? l : { start: l.start, end: l.end, name: l.name })),
           }))
         : [],
-      video: timeline && video ? { file: video.fileName } : undefined,
+      video: timeline && video ? { file: video.fileName, ...(videoOff && { off: true }) } : undefined,
       guide: timeline && guide ? { file: guide.fileName } : undefined,
       inserts: timeline && (inserts || screenClips.length) ? [...(inserts?.clips ?? []), ...screenClips] : undefined,
       insertSounds: timeline && inserts ? inserts.sounds : undefined,

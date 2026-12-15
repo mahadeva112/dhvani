@@ -249,6 +249,8 @@ export interface VideoTracks {
   hidden?: number[];
   /** Track numbers that are locked: nothing on them moves, trims or cuts. */
   locked?: number[];
+  /** V1's picture turned off: black under the clips, here, in the MP4 and in Resolve; its sound and the dub stay. */
+  v1Off?: boolean;
   /** Names given to tracks, by number (V1 is 1). */
   names?: Record<number, string>;
 }
@@ -958,24 +960,49 @@ const nearestIn = (t: number, times: number[], lo: number, hi: number) => {
   return best;
 };
 
+/** How captions fill the time between them: end with the voice, bridge short gaps only, or hold till the next. */
+export type CaptionHold = 'voice' | 'bridge' | 'hold';
+export const CAPTION_HOLDS: CaptionHold[] = ['voice', 'bridge', 'hold'];
+/** Bridge: gaps up to this many seconds are closed by default; longer ones stay empty. */
+export const DEFAULT_BRIDGE_SECONDS = 1;
+
 /**
- * Captions with no gap between them: each one stays on screen until the next
- * one starts (an overlap is cut there too), unless its end was trimmed by hand
- * (`endHeld`). The last keeps its own end. Times are in order. Returns the list
- * unchanged when there was nothing to close.
+ * Captions run on over the gaps after them. `hold`: each stays on screen
+ * until the next one starts (an overlap is cut there too). `bridge`: only a
+ * gap of up to `bridgeSeconds` is closed; a longer pause stays empty.
+ * `gapSeconds` is left clear before the next caption (Resolve's gap frames);
+ * a caption is never made shorter than it was, except to end an overlap.
+ * A caption whose end was trimmed by hand (`endHeld`) keeps it. The last
+ * keeps its own end. Times are in order. Returns the list unchanged when
+ * there was nothing to close.
  */
-export const closeCaptionGaps = <T extends TimedCue>(cues: T[]): T[] => {
+export const holdCaptionGaps = <T extends TimedCue>(
+  cues: T[],
+  { mode, bridgeSeconds = DEFAULT_BRIDGE_SECONDS, gapSeconds = 0 }: { mode: CaptionHold; bridgeSeconds?: number; gapSeconds?: number }
+): T[] => {
+  if (mode === 'voice') return cues;
+  const clear = Math.max(0, gapSeconds);
   let next: T[] | null = null;
   for (let i = 0; i < cues.length - 1; i++) {
     const cue = cues[i];
     const after = cues[i + 1].start;
-    if (!(after > cue.start) || Math.abs(after - cue.end) <= 0.0005) continue;
-    if (cue.endHeld && after > cue.end) continue;
+    if (!(after > cue.start)) continue;
+    const gap = after - cue.end;
+    if (cue.endHeld && gap > 0) continue;
+    if (mode === 'bridge' && gap > bridgeSeconds + 0.0005) continue;
+    let end = ms(Math.max(cue.start + 0.04, after - clear));
+    // Already closer than the clear gap (and not overlapping): left as it is.
+    if (gap >= 0 && end < cue.end) continue;
+    if (gap < 0) end = Math.min(end, after);
+    if (Math.abs(end - cue.end) <= 0.0005) continue;
     next ??= [...cues];
-    next[i] = { ...cue, end: after };
+    next[i] = { ...cue, end };
   }
   return next ?? cues;
 };
+
+/** Hold till next with no gap: each caption stays until the next starts. */
+export const closeCaptionGaps = <T extends TimedCue>(cues: T[]): T[] => holdCaptionGaps(cues, { mode: 'hold' });
 
 /** Two captions touch when one ends where the next starts. */
 const touching = (a: { end: number }, b: { start: number }) => Math.abs(a.end - b.start) < 0.0005;

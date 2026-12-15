@@ -285,6 +285,8 @@ export const exportVideoMp4 = async ({
       crop,
       looks: looksForExport(looks, trim.start, trim.end),
       transform: transform && (isMoved(transform) || hasKeys(transformKeys)) ? transform : null,
+      // V1 off (the eye on its head): its picture black under the clips.
+      ...(videoTracks?.v1Off && { pictureOff: true }),
       // On the MP4's own clock (0 at the trim's start).
       transformKeys: hasKeys(transformKeys) ? shiftKeys(transformKeys, -trim.start) : null,
       inserts: videoClips.map(({ file, layer }) => ({
