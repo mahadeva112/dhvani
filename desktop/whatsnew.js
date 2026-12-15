@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.163',
+    changes: [
+      'Video edit no longer freezes and replays the same moment over and over: when your headphones or speakers drop out for a moment, playback picks up again by itself, and the picture holds still meanwhile.',
+    ],
+  },
+  {
     version: '1.5.162',
     changes: [
       'Natural tags are calmer: fewer tags, only where the speaker\'s delivery really changes, and no made-up pauses. Lines tagged earlier are heard again with the new rules on their own; tags you set by hand stay.',
