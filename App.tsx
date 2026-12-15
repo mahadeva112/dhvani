@@ -3868,11 +3868,11 @@ export default function App() {
         );
         spoken = new Map(tagged.map((segment) => [String(segment.id), segment]));
       }
-      if (paced) {
-        const base = Object.fromEntries([...spoken].map(([id, segment]) => [id, (segment.textTarget || segment.targetText || '').trim()]));
       // Tags placed by hand on Review are voiced whatever the Expression.
       const handTagged = !matchSource && tags && hasHandTags(job.segments, language, expressionTagsOf(job));
       if (handTagged) spoken = new Map(handTaggedSegments(job.segments, language, expressionTagsOf(job)).map((segment) => [String(segment.id), segment]));
+      if (paced) {
+        const base = Object.fromEntries([...spoken].map(([id, segment]) => [id, (segment.textTarget || segment.targetText || '').trim()]));
         const texts = pacedVoiceTexts(job.segments, job.paceEdits, matchSource || handTagged ? base : undefined, { pauses: false });
         spoken = new Map([...spoken].map(([id, segment]) => [id, texts[id] ? { ...segment, textTarget: texts[id], targetText: undefined } : segment]));
       }
@@ -4103,12 +4103,12 @@ export default function App() {
         });
         setSyncExpressionNote(listened ? 'Expression heard the parts that were left' : 'Expression was ready before Dub: no listening');
         voiceTexts = Object.fromEntries(tagged.map((segment) => [String(segment.id), segment.textTarget || segment.targetText || '']));
-      }
-      // Match the original's pace and pauses: each line's pace tag and the pause after it, over its Natural tags.
       } else if (tags && hasHandTags(activeJob.segments, language, expressionTagsOf(activeJob))) {
         // Tags placed by hand on Review are voiced whatever the Expression.
         const tagged = handTaggedSegments(activeJob.segments, language, expressionTagsOf(activeJob));
         voiceTexts = Object.fromEntries(tagged.map((segment) => [String(segment.id), segment.textTarget || segment.targetText || '']));
+      }
+      // Match the original's pace and pauses: each line's pace tag and the pause after it, over its Natural tags.
       const paced = pacedFor(activeJob, voice, several ? activeJob.cast : undefined);
       if (paced) voiceTexts = pacedVoiceTexts(activeJob.segments, activeJob.paceEdits, voiceTexts);
       /*
@@ -4492,8 +4492,6 @@ export default function App() {
         const tagged = await sourceTaggedSegments(job, language, controller.signal);
         naturalTexts = Object.fromEntries(tagged.map((segment) => [String(segment.id), segment.textTarget || segment.targetText || '']));
         voiceText = unit.cueIds.map((id) => (naturalTexts?.[String(id)] || '').trim()).filter(Boolean).join(' ');
-      }
-      // Match the original's pace and pauses, as Sync voiced it: the pace tag, and the pauses between the line's cues (none after its end).
       } else if (tags && !phrase && !spoken && hasHandTags(job.segments, language, expressionTagsOf(job))) {
         // Tags placed by hand on Review are voiced whatever the Expression.
         const tagged = handTaggedSegments(job.segments, language, expressionTagsOf(job));
@@ -4501,6 +4499,8 @@ export default function App() {
         const handText = unit.cueIds.map((id) => (naturalTexts?.[String(id)] || '').trim()).filter(Boolean).join(' ');
         // Only a line with tags of its own is read from them; the rest read as Sync read them.
         if (unit.cueIds.some((id) => job.segments.some((seg) => String(seg.id) === String(id) && handTagsOf(expressionTagsOf(job), language, seg)))) voiceText = handText;
+      }
+      // Match the original's pace and pauses, as Sync voiced it: the pace tag, and the pauses between the line's cues (none after its end).
       if (!phrase && !spoken && pacedFor(job, undefined, several ? job.cast : undefined)) {
         const texts = pacedVoiceTexts(job.segments, job.paceEdits, naturalTexts);
         voiceText = normalizePauses(unit.cueIds.map((id) => (texts[String(id)] || '').trim()).filter(Boolean).join(' ')) || voiceText;
