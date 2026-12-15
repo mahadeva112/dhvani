@@ -183,9 +183,10 @@ export const StepCard: React.FC<{ view: PipelineView; status: ProbeStatus; activ
             />
             <span className="truncate">{status === 'ok' ? 'Live' : word.word}</span>
           </span>
-          {status === 'ok' && view.row?.latencyMs ? (
-            <span className="hidden @xl:block font-mono text-[11px] text-slate-400">{formatLatency(view.row.latencyMs)}</span>
-          ) : null}
+          {/* The time's line is always there, empty while checking, so the card keeps one height. */}
+          <span className="hidden @xl:block font-mono text-[11px] text-slate-400">
+            {status === 'ok' && view.row?.latencyMs ? formatLatency(view.row.latencyMs) : ' '}
+          </span>
         </span>
       </span>
     </Element>

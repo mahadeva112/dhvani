@@ -153,8 +153,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 }) => {
   const isSettings = variant === 'settings';
   const [settingsSection, setSettingsSection] = useState<'dubbing' | 'image' | 'video' | null>(null);
-  const imageGateway = useMediaGatewaySettings('image', settingsSection === 'image');
-  const videoGateway = useMediaGatewaySettings('video', settingsSection === 'video');
+  // Both read their saved settings as the window opens, so their tabs open complete.
+  const imageGateway = useMediaGatewaySettings('image', settingsSection === 'image', isSettings);
+  const videoGateway = useMediaGatewaySettings('video', settingsSection === 'video', isSettings);
   const mediaGateway = settingsSection === 'image' ? imageGateway : settingsSection === 'video' ? videoGateway : null;
   const mediaOpen = Boolean(mediaGateway);
   const elevenTranslationOn = useElevenTranslationEnabled();
@@ -1610,7 +1611,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                 </span>
               )}
               <button type="button" onClick={onSkip} className={toolTextButton}>
-                {mediaGateway && !mediaGateway.changed ? 'Done' : 'Cancel'}
+                {/* One rule on every tab: Done when nothing is waiting to be saved. */}
+                {(mediaGateway ? mediaGateway.changed : unsaved) ? 'Cancel' : 'Done'}
               </button>
               <button
                 type="button"

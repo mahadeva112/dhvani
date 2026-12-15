@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   checkMediaGenerationSettings,
   getMediaGenerationSettings,
@@ -27,7 +27,12 @@ type ConnectionCheck =
   | { state: 'connected'; result: MediaGatewayCheck; checkedAt: string }
   | { state: 'error'; message: string; checkedAt: string };
 
-export const useMediaGatewaySettings = (profile: GenerationProfile, active: boolean) => {
+/**
+ * `active`: this gateway's page is showing, so it checks the connection.
+ * `preload`: read the saved settings already, so the page opens complete instead of
+ * "Loading…" and then the full layout a moment later.
+ */
+export const useMediaGatewaySettings = (profile: GenerationProfile, active: boolean, preload = false) => {
   const [saved, setSaved] = useState<MediaGenerationSettings | null>(null);
   const [draft, setDraft] = useState(draftFrom);
   const [key, setKey] = useState('');
@@ -38,6 +43,8 @@ export const useMediaGatewaySettings = (profile: GenerationProfile, active: bool
   const [check, setCheck] = useState<ConnectionCheck | null>(null);
   const [checkAttempt, setCheckAttempt] = useState(0);
   const [times, setTimes] = useState<number[]>([]);
+  /** What the last finished check was for; coming back to the page does not check the same thing again. */
+  const checkedFor = useRef<{ saved: MediaGenerationSettings; url: string; apiKey: string | null; attempt: number } | null>(null);
   const url = gatewayAddress(profile, draft.url);
   const savedKeyAvailable = Boolean(saved?.hasKey && gatewayAddress(profile, saved.url) === url);
   const apiKey = clearKey ? null : key.trim();
@@ -50,16 +57,22 @@ export const useMediaGatewaySettings = (profile: GenerationProfile, active: bool
   };
 
   useEffect(() => {
-    if (!active || saved) return;
+    if (!(active || preload) || saved) return;
     const controller = new AbortController();
-    getMediaGenerationSettings(profile, controller.signal).then(applySaved, (error) => {
+    getMediaGenerationSettings(profile, controller.signal).then((settings) => {
+      // A load that failed before and works now leaves no old error behind.
+      setSettingsError('');
+      applySaved(settings);
+    }, (error) => {
       if (!controller.signal.aborted) setSettingsError(mediaErrorMessage(error));
     });
     return () => controller.abort();
-  }, [active, loadAttempt, profile, saved]);
+  }, [active, preload, loadAttempt, profile, saved]);
 
   useEffect(() => {
     if (!active || !saved || !url) return;
+    const last = checkedFor.current;
+    if (last && last.saved === saved && last.url === url && last.apiKey === apiKey && last.attempt === checkAttempt) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       const { signal } = controller;
@@ -67,10 +80,13 @@ export const useMediaGatewaySettings = (profile: GenerationProfile, active: bool
       try {
         const result = await checkMediaGenerationSettings(profile, url, apiKey, signal);
         if (signal.aborted) return;
+        checkedFor.current = { saved, url, apiKey, attempt: checkAttempt };
         setCheck({ state: 'connected', result, checkedAt: new Date().toISOString() });
         setTimes((previous) => [...previous, result.latencyMs].slice(-12));
       } catch (error) {
-        if (!signal.aborted) setCheck({ state: 'error', message: mediaErrorMessage(error), checkedAt: new Date().toISOString() });
+        // A failed check is not remembered: coming back to the page tries again.
+        if (signal.aborted) return;
+        setCheck({ state: 'error', message: mediaErrorMessage(error), checkedAt: new Date().toISOString() });
       }
     }, 650);
     return () => {
