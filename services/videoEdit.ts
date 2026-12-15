@@ -340,6 +340,8 @@ export interface SavedGenerateBox extends HeldSpan {
   placement?: string;
   refId?: string;
   accepted?: boolean;
+  /** Regenerate in the dub language: the group and shot it makes (-1: the box that holds a group not made yet). */
+  regen?: { group: string; shot: number };
 }
 
 /** A generated clip's takes: every file made for that spot, and which one plays. */
@@ -358,13 +360,16 @@ export interface SavedTakes {
 export interface VideoGenerations {
   boxes: SavedGenerateBox[];
   takes: Record<string, SavedTakes>;
+  /** Regenerate in the dub language: its groups (services/regenerate.ts RegenGroup), made safe by cleanRegens. */
+  regens?: unknown[];
 }
 
 /** Saved generations made safe on open: only clips still there keep their takes, bad entries go. */
 export const cleanGenerations = (raw: unknown, clipIds: ReadonlySet<string>): VideoGenerations => {
   const out: VideoGenerations = { boxes: [], takes: {} };
   if (!raw || typeof raw !== 'object') return out;
-  const { boxes, takes } = raw as Partial<VideoGenerations>;
+  const { boxes, takes, regens } = raw as Partial<VideoGenerations>;
+  if (Array.isArray(regens) && regens.length) out.regens = regens;
   const kindOf = (k: unknown): 'image' | 'video' => (k === 'video' ? 'video' : 'image');
   const fileOrNull = (f: unknown) => (f instanceof Blob ? (f as File) : null);
   for (const b of Array.isArray(boxes) ? boxes : []) {
@@ -387,6 +392,7 @@ export const cleanGenerations = (raw: unknown, clipIds: ReadonlySet<string>): Vi
       ...(typeof b.placement === 'string' && b.placement && { placement: b.placement }),
       ...(typeof b.refId === 'string' && b.refId && { refId: b.refId }),
       ...(b.accepted === true && { accepted: true }),
+      ...(b.regen && typeof b.regen.group === 'string' && Number.isInteger(b.regen.shot) && { regen: { group: b.regen.group, shot: b.regen.shot } }),
     });
   }
   for (const [id, t] of Object.entries(takes && typeof takes === 'object' ? takes : {})) {

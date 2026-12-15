@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, Clapperboard, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Images, Link2, Loader2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
-import { useGenerateBoxes, type DirectorSource, type GenerateBox } from './GenerateBoxes';
+import { ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, Clapperboard, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Images, Languages, Link2, Loader2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
+import { useGenerateBoxes, type DirectorSource, type GenerateBox, type RegenerateHost } from './GenerateBoxes';
+import type { TextItem } from '../services/textOverlay';
 import { boxLook } from '../services/visualDirector';
 import { loadTimelineAudio } from '../services/originalAudio';
 import {
@@ -10,6 +11,7 @@ import {
   clipBefore,
   freeVideoTrack,
   freezeAt,
+  insertFileTime,
   insertFrom,
   insertLayers,
   insertVideoInsertRipple,
@@ -159,6 +161,8 @@ export const useVideoInsertLanes = (
     /** The boxes and takes the project kept, read when Video edit opens; and where to keep them. */
     saved?: unknown;
     onSave?: (generations: VideoGenerations | null) => void;
+    /** Regenerate in the dub language: the language, V1's video, the picture's shape, and where new words go. */
+    regenerate?: { language: string; videoUrl: string | null; aspect: number; onTexts: (add: TextItem[], remove: string[]) => void } | null;
   },
 ) => {
   const picker = useRef<HTMLInputElement>(null);
@@ -603,7 +607,7 @@ export const useVideoInsertLanes = (
   };
 
   /** Replace: another file plays in the clip's place, keeping its place, length, look and fades. The clip's new id. */
-  const replaceWith = async (id: string, file: File, quiet = false): Promise<string | null> => {
+  const replaceWith = async (id: string, file: File, quiet = false, silent = false): Promise<string | null> => {
     if (importTask.current) return null;
     const task = new AbortController();
     importTask.current = task;
@@ -633,7 +637,8 @@ export const useVideoInsertLanes = (
       };
       let audio: VideoInsertAudio[] = [];
       try {
-        const extracted = await loadTimelineAudio(file, Math.min(duration, MAX_SOUND_SECONDS), task.signal);
+        // A silent clip (a regenerated shot) keeps no sound of its own.
+        const extracted = silent ? null : await loadTimelineAudio(file, Math.min(duration, MAX_SOUND_SECONDS), task.signal);
         if (extracted) {
           const { buffer, blob } = extracted;
           audio = [{ buffer, record: { id: fresh.id, name: file.name, blob, duration: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels } }];
@@ -661,6 +666,36 @@ export const useVideoInsertLanes = (
     replacer.current?.click();
   };
 
+  /** Regenerate: each clip's file opened once to read its frames. */
+  const fileUrls = useRef(new Map<File, string>());
+  useEffect(() => () => fileUrls.current.forEach((url) => URL.revokeObjectURL(url)), []);
+  const urlOf = (file: File) => {
+    let url = fileUrls.current.get(file);
+    if (!url) {
+      url = URL.createObjectURL(file);
+      fileUrls.current.set(file, url);
+    }
+    return url;
+  };
+  const regenHost = generation?.regenerate;
+  const regenerate: RegenerateHost | null = regenHost?.language
+    ? {
+        language: regenHost.language,
+        aspect: regenHost.aspect,
+        source: (from) => {
+          if (from === 'v1') return regenHost.videoUrl ? { url: regenHost.videoUrl, fileTime: (t) => t } : null;
+          const clip = latest.current.clips.find((c) => c.id === from);
+          return clip ? { url: urlOf(clip.file), fileTime: (t) => insertFileTime(clip, t) } : null;
+        },
+        onTexts: regenHost.onTexts,
+        removeClip: (id) => {
+          const live = latest.current;
+          if (live.clips.some((c) => c.id === id)) live.onChange(live.clips.filter((c) => c.id !== id), live.limit, undefined, { linked: true });
+        },
+        clipFile: (id) => latest.current.clips.find((c) => c.id === id)?.file,
+      }
+    : null;
+
   /** Generate boxes: a picture or video made right where a box holds the spot. */
   const gen = useGenerateBoxes({
     clips,
@@ -672,12 +707,13 @@ export const useVideoInsertLanes = (
     now,
     snapOn,
     land: landGenerated,
-    retake: (id, file) => replaceWith(id, file),
-    flip: (id, file) => replaceWith(id, file, true),
+    retake: (id, file, silent) => replaceWith(id, file, false, silent),
+    flip: (id, file, silent) => replaceWith(id, file, true, silent),
     onMessage: setMessage,
     director: generation?.director ?? null,
     saved: generation?.saved,
     onSave: generation?.onSave,
+    regenerate,
   });
 
   /** ↑ / ↓: the playhead to the previous or next video cut. */
@@ -1355,6 +1391,13 @@ export const useVideoInsertLanes = (
             onDuplicate={() => duplicate(menuClip.id)}
             onDetach={() => toggleDetach(menuClip.id)}
             onReplace={() => replace(menuClip.id)}
+            regenLanguage={gen.regen.language}
+            onRegenerate={() => {
+              const page = gen.regen.pageFor(menuClip.id);
+              if (page) gen.regen.openPage(page);
+              else gen.regen.start(menuClip);
+            }}
+            regenMade={Boolean(gen.regen.pageFor(menuClip.id))}
             onFreeze={freezeAtPlayhead}
             onSpeedReset={() => setSpeed(menuClip.id, 1)}
             onTransition={(kind) => {
@@ -1385,6 +1428,9 @@ export const useVideoInsertLanes = (
               { label: 'Add track on top', icon: ArrowUpToLine, on: () => addTrackAt(top + 1), disabled: menuTrack === top },
               ...(menuTrack >= 2 ? [{ label: 'Add video here…', icon: Plus, on: () => choose(menuTrack), disabled: importing || limit <= 0 || locked.has(menuTrack) }] : []),
               ...(menuTrack >= 2 ? [{ label: 'Generate at the playhead…', icon: ImagePlus, shortcut: 'Shift G', on: () => gen.addAtPlayhead(menuTrack), disabled: locked.has(menuTrack) }] : []),
+              ...(menuTrack === 1 && gen.regen.language
+                ? [{ label: `Regenerate in ${gen.regen.language} at the playhead…`, icon: Languages, on: () => gen.regen.start('v1'), disabled: !regenHost?.videoUrl }]
+                : []),
             ],
             ...(menuTrack >= 2
               ? [
@@ -1463,11 +1509,15 @@ const ClipMenu: React.FC<{
   onDuplicate: () => void;
   onDetach: () => void;
   onReplace: () => void;
+  regenLanguage: string;
+  onRegenerate: () => void;
+  /** Made again already (or being): the item opens its shots. */
+  regenMade: boolean;
   onFreeze: () => void;
   onSpeedReset: () => void;
   onTransition: (kind: TransitionKind | null) => void;
   onDelete: (ripple: boolean) => void;
-}> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onDetach, onReplace, onFreeze, onSpeedReset, onTransition, onDelete }) => {
+}> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onDetach, onReplace, regenLanguage, onRegenerate, regenMade, onFreeze, onSpeedReset, onTransition, onDelete }) => {
   const kind = transitionKind(clip);
   const groups: MenuItem[][] = [
     [
@@ -1475,6 +1525,7 @@ const ClipMenu: React.FC<{
       { label: 'Duplicate', icon: Copy, on: onDuplicate },
       { label: clip.detached ? 'Link sound' : 'Detach sound', icon: clip.detached ? Link2 : Unlink2, on: onDetach, disabled: locked || clip.freeze || (!linked && !clip.detached) },
       { label: 'Replace…', icon: FileVideo, on: onReplace, disabled: locked },
+      ...(regenLanguage ? [{ label: regenMade ? `Regenerate in ${regenLanguage}: shots…` : `Regenerate in ${regenLanguage}…`, icon: Languages, on: onRegenerate }] : []),
     ],
     [
       { label: 'Freeze frame', icon: Snowflake, shortcut: 'Shift R', on: onFreeze, disabled: locked || clip.freeze || !playheadOn },

@@ -1050,7 +1050,7 @@ const TimelineDisclosure: React.FC<{
         {caret && <ChevronDown className="w-3.5 h-3.5 text-slate-500" />}
       </button>
       {open && (
-        <div ref={panel} id={panelId} className={`fixed z-40 ${wide ? 'w-80' : 'w-52'} overflow-y-auto overscroll-contain rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl shadow-black/50`}>
+        <div ref={panel} id={panelId} className={`fixed z-40 ${wide ? 'w-80' : 'w-52'} overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl shadow-black/50`}>
           {children(close)}
         </div>
       )}
@@ -5347,7 +5347,7 @@ export const SyncEditTimeline: React.FC<{
     >
       {/* One row: the title, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover.
           Edit timing (Mock C, 2026-12-11): a DaVinci bar, the playhead's timecode large at its left, the tools in small strips. */}
-      <div className={`relative z-30 flex shrink-0 flex-wrap items-center ${compactVideo ? 'gap-2' : 'et-bar gap-1.5 min-h-[44px] px-2 py-1.5 bg-slate-900 border-b border-black/50'}`}>
+      <div className={`relative z-40 flex shrink-0 flex-wrap items-center ${compactVideo ? 'gap-2' : 'et-bar gap-1.5 min-h-[44px] px-2 py-1.5 bg-slate-900 border-b border-black/50'}`}>
         {compactVideo ? (
           transport ? <h3 className="sr-only">{title}</h3> : <h3 className="text-[13.5px] font-semibold text-slate-100 mr-1">{title}</h3>
         ) : (
@@ -5500,9 +5500,9 @@ export const SyncEditTimeline: React.FC<{
                   <>
                     <Select value={tv.value} onChange={(v) => pickView(v as TrackView)} options={options} ariaLabel="Tracks shown" title="Tracks on the timeline: each page picks its own; change it here" size="sm" searchable={false} className="w-[118px]" menuWidth={300} />
                     {/* Timeline View Options, as DaVinci's: every video track's or every audio track's height at once */}
-                    <TimelineDisclosure label="View options: track heights" iconOnly icon={<Rows3 className="w-4 h-4" />}>
+                    <TimelineDisclosure label="View options: track heights" iconOnly wide icon={<Rows3 className="w-4 h-4" />}>
                       {() => (
-                        <div className="w-[250px] p-2 flex flex-col gap-3">
+                        <div className="w-full min-w-0 p-2 flex flex-col gap-3">
                           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Track height</div>
                           {([['Video tracks', videoHeightKeys], ['Audio tracks', audioHeightKeys]] as const).map(([label, keys]) =>
                             keys.length > 0 ? (

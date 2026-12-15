@@ -1045,6 +1045,9 @@ export const VideoEditWindow: React.FC<{
   // Visual Director reads the captions (what is said, on the timeline) when asked, never before.
   // Read once when the window opens (it opens again for another project); saved through a ref, so a save never rebuilds the lanes.
   const generationsAtOpen = useRef(generations).current;
+  // Regenerate puts its words in as texts; read through a ref so a new handler never rebuilds the lanes.
+  const textsChange = useRef(onTextsChange);
+  textsChange.current = onTextsChange;
   const saveGenerations = useRef(onGenerationsChange);
   saveGenerations.current = onGenerationsChange;
   const generation = useMemo(
@@ -1057,6 +1060,15 @@ export const VideoEditWindow: React.FC<{
         lines: () => captionsRef.current.map(({ start, end, text }) => ({ start, end, text })),
         language: targetLanguage,
         projectKey: projectName || 'project',
+      },
+      regenerate: {
+        language: targetLanguage,
+        videoUrl: video.url || null,
+        aspect: generatePicture ? generatePicture.width / generatePicture.height : 16 / 9,
+        onTexts: (add: TextItem[], remove: string[]) => {
+          const gone = new Set(remove);
+          textsChange.current([...textsRef.current.filter((t) => !gone.has(t.id)), ...add]);
+        },
       },
     }),
     [generatePicture?.width, generatePicture?.height, video.url, targetLanguage, projectName]
