@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.168',
+    changes: [
+      'The Tags window has one switch, Tags On | Off. Off, the voice reads the plain script: no Natural tags, none of yours, no pace or pauses. Nothing is deleted; turn them on and they are all back.',
+      'Video edit: Space always plays and pauses, even after you pick a view in Tracks shown or click another button.',
+    ],
+  },
+  {
     version: '1.5.167',
     changes: [
       'AI apps like Claude can now check their own dub: which lines run long or short, are late, silent or cut off, and what the QA page finds. They suggest fixes, change only what you agree to, and can undo their own last change.',
