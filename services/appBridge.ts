@@ -1,5 +1,9 @@
 import { apiGet, apiJson } from './apiClient.ts';
 import type { AudioSegment, BatchJob } from '../types';
+import type { QaReport } from './qaService.ts';
+import type { GlossaryTerm } from './glossaryService.ts';
+import { expressionLineKey, handTagsOf, heardOf, lineText, PERFORMANCE_TAGS, wordsOf, type ExpressionTags } from './expressionTags.ts';
+import { firstWordAt, takeFit, takesOf } from './syncTakes.ts';
 
 /**
  * AI apps working inside this window (Mock A + C, 2026-12-14). The MCP server
@@ -35,6 +39,7 @@ export const saveAiAccess = (access: AiAccess) => {
 export const CHANGING_TOOLS = new Set([
   'edit_lines', 'import_media', 'transcribe', 'open_project', 'set_voices', 'mark_pauses', 'paste_script', 'dub_sync',
   'retake_lines', 'add_music', 'add_video', 'set_caption_style', 'add_text', 'remove_text', 'export_project', 'export_video',
+  'undo', 'translate', 'glossary_add', 'glossary_remove', 'set_line_tags', 'use_take',
 ]);
 
 /*
@@ -183,6 +188,229 @@ export const applyLineEdits = (segments: AudioSegment[], edits: LineEdit[], busy
     });
   }
   return { segments: next, changes, skipped };
+};
+
+/* ------------------------------------------------- self-review reports -- */
+
+/** The QA report as an AI app reads it: rules, then findings by line, at most `limit`. */
+export const qaForAi = (job: BatchJob, report: QaReport, limit = 200) => {
+  const findings = report.findings.slice(0, limit).map((f) => ({
+    line: f.cueNumber,
+    rule: f.ruleId,
+    severity: f.severity,
+    title: f.title,
+    detail: f.detail,
+    ...(f.match ? { match: f.match } : {}),
+    ...(f.fix ? { fix: f.fix.nextTarget } : {}),
+  }));
+  return {
+    projectId: job.id,
+    language: report.language,
+    lines: report.cueCount,
+    blocking: report.blockingCount,
+    warnings: report.warningCount,
+    rules: report.rules.map((r) => ({ rule: r.id, status: r.status, findings: r.findingCount, detail: r.detail })),
+    findings,
+    ...(report.findings.length > limit ? { more: report.findings.length - limit } : {}),
+    note: report.blockingCount
+      ? 'Blocking findings stand between this dub and sign-off. A fix is offered only where the rule can make one safely: show it to the user, then dhvani_app_edit_lines.'
+      : 'Nothing blocks sign-off.',
+  };
+};
+
+export type SyncProblem = 'silent' | 'cut_off' | 'too_long' | 'too_short' | 'late' | 'off_sync' | 'tight_join' | 'timing_conflict' | 'changed_since_dub';
+
+/**
+ * Every dubbed line that needs a look, with the line numbers Review uses and
+ * what to do about it. Worked from the dub as it is now (edits included).
+ */
+export const syncForAi = (job: BatchJob, { only = 'problems' as 'problems' | 'all', limit = 200 } = {}) => {
+  const report = job.syncReport ?? job.syncBaseReport;
+  if (!report || !job.syncBank) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
+  const lineOf = new Map((job.segments || []).map((seg, i) => [String(seg.id), i + 1]));
+  const pending = new Set((job.syncPendingLines || []).map(String));
+  const pendingWords = new Set((job.syncPendingWords || []).map(String));
+  const lines = report.units.map((u) => {
+    const numbers = u.cueIds.map((id) => lineOf.get(String(id))).filter((n): n is number => n !== undefined);
+    const problems: SyncProblem[] = [];
+    if (u.silent) problems.push('silent');
+    if (u.cutOff) problems.push('cut_off');
+    if (u.exceeded) problems.push('too_long');
+    if (u.short) problems.push('too_short');
+    if (u.late) problems.push('late');
+    if (!u.inSync && !u.silent && !u.exceeded && !u.short && !u.late) problems.push('off_sync');
+    if (u.tightJoin) problems.push('tight_join');
+    if (u.timingConflict) problems.push('timing_conflict');
+    if (pending.has(String(u.key))) problems.push('changed_since_dub');
+    const action = u.silent || u.cutOff
+      ? 'retake'
+      : pending.has(String(u.key))
+        ? pendingWords.has(String(u.key)) ? 'retake (words changed)' : 'dub & sync (line changed)'
+        : u.exceeded
+          ? u.deepCut ? 'too long to reword: change its timing in the app' : u.suggestion ? 'reword shorter (suggestion), then retake' : 'reword shorter, then retake, or retake faster'
+          : u.short
+            ? u.suggestion ? 'reword fuller (suggestion), then retake' : 'reword fuller, then retake, or retake slower'
+            : u.late || !u.inSync ? 'look in Review' : null;
+    return {
+      lines: numbers,
+      key: u.key,
+      speaker: u.speaker ?? null,
+      dub: u.text,
+      source: u.sourceText,
+      sourceStart: round(u.srcStart),
+      sourceEnd: round(u.srcEnd),
+      placedStart: u.placedStart === null ? null : round(u.placedStart),
+      placedEnd: u.placedEnd === null ? null : round(u.placedEnd),
+      ...(u.offset !== null && Number.isFinite(u.offset) ? { offset: round(u.offset) } : {}),
+      ...(u.exceeded ? { tooLongBy: round(u.exceededBy) } : {}),
+      ...(u.short ? { tooShortBy: round(u.shortBy) } : {}),
+      ...(u.targetChars ? { targetChars: u.targetChars } : {}),
+      ...(u.suggestion ? { suggestion: u.suggestion } : {}),
+      ...(u.timingConflict ? { timingConflict: u.timingConflict } : {}),
+      problems,
+      action,
+    };
+  });
+  const shown = only === 'all' ? lines : lines.filter((l) => l.problems.length);
+  const s = report.summary;
+  return {
+    projectId: job.id,
+    duration: round(report.duration),
+    summary: {
+      lines: s.lines,
+      inSync: s.inSync,
+      tooLong: s.exceeded,
+      tooShort: s.short,
+      late: s.late,
+      silent: s.silent,
+      cutOff: s.cutOff ?? 0,
+      tightJoins: s.tightJoins,
+      changedSinceDub: pending.size,
+      medianError: round(s.medianError),
+      maxError: round(s.maxError),
+    },
+    lines: shown.slice(0, limit),
+    ...(shown.length > limit ? { more: shown.length - limit } : {}),
+    note:
+      'Words are never changed by Sync: a suggestion is only offered. Show the user what you would change; dhvani_app_edit_lines changes the words, ' +
+      'then dhvani_app_retake_lines voices those lines again (credits: ask first).',
+  };
+};
+
+/* --------------------------------------------- glossary, tags and takes -- */
+
+/** A glossary term as an AI app gives it; null with the reason when it is not usable. */
+export const glossaryTermFrom = (raw: unknown): { term: Omit<GlossaryTerm, 'id'> } | { error: string } => {
+  const given = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const source = typeof given.source === 'string' ? given.source.trim() : '';
+  if (!source) return { error: 'A term needs its source (the word as the transcript has it).' };
+  const policy = given.policy === 'prefer' ? 'prefer' : given.policy === 'keep' || given.policy === undefined ? 'keep' : null;
+  if (!policy) return { error: 'policy is keep (do not translate) or prefer (a house rendering).' };
+  const target = typeof given.target === 'string' ? given.target.trim() : '';
+  const forbidden = Array.isArray(given.forbidden) ? given.forbidden.map((f) => String(f).trim()).filter(Boolean) : [];
+  if (policy === 'prefer' && !target) return { error: 'A prefer term needs its target: the rendering to use.' };
+  return {
+    term: {
+      source,
+      policy,
+      ...(target ? { target } : {}),
+      ...(policy === 'prefer' && forbidden.length ? { forbidden } : {}),
+      ...(typeof given.language === 'string' && given.language.trim() ? { language: given.language.trim() } : {}),
+      ...(typeof given.note === 'string' && given.note.trim() ? { note: given.note.trim() } : {}),
+    },
+  };
+};
+
+/** Lines `from`..`to` with their expression tags: the user's own, else those heard from the original. */
+export const lineTagsForAi = (job: BatchJob, language: string, tags: ExpressionTags | undefined, from = 1, to?: number) => {
+  const read = linesOf(job, from, to);
+  return {
+    projectId: job.id,
+    language,
+    total: read.total,
+    from: read.from,
+    to: read.to,
+    lines: read.lines.map((l) => {
+      const seg = job.segments[l.line - 1];
+      const mine = handTagsOf(tags, language, seg);
+      const heard = heardOf(tags, language, seg);
+      return { line: l.line, dub: l.dub, tagged: mine?.text ?? heard ?? null, byHand: Boolean(mine), ...(heard && mine ? { heard } : {}) };
+    }),
+    allowedTags: PERFORMANCE_TAGS,
+    note: 'Tags are [in brackets] before a word, e.g. "[calm] यह [sentence-build pause] सच है". Pauses are [pause 0.4s]. The words stay the line\'s own.',
+  };
+};
+
+/**
+ * The tag edits checked against the lines: each tagged text must have exactly
+ * the line's words. Returns the entries to save, by expressionLineKey.
+ */
+export const tagEdits = (job: BatchJob, language: string, tags: ExpressionTags | undefined, edits: unknown) => {
+  const entries: ExpressionTags = {};
+  const changed: { line: number; tagged: string }[] = [];
+  const skipped: { line: number; reason: string }[] = [];
+  for (const edit of Array.isArray(edits) ? edits : []) {
+    const line = Number((edit as { line?: unknown })?.line);
+    const tagged = String((edit as { tagged?: unknown })?.tagged ?? '').replace(/[^\S\n]+/g, ' ').trim();
+    const seg = Number.isInteger(line) ? job.segments[line - 1] : undefined;
+    if (!seg) {
+      skipped.push({ line, reason: `There is no line ${line}.` });
+      continue;
+    }
+    if (!lineText(seg)) {
+      skipped.push({ line, reason: 'The line has no dub words to tag.' });
+      continue;
+    }
+    if (wordsOf(tagged) !== wordsOf(lineText(seg))) {
+      skipped.push({ line, reason: 'The words must stay exactly the line\'s own; only [tags] may be added or removed. Use dhvani_app_edit_lines to change words.' });
+      continue;
+    }
+    const heard = heardOf(tags, language, seg);
+    entries[expressionLineKey(language, seg)] = { text: tagged, mine: true, ...(heard ? { heard } : {}) };
+    changed.push({ line, tagged });
+  }
+  return { entries, changed, skipped };
+};
+
+/** A line's takes with how each would fit, by the line numbers Review shows. */
+export const takesForAi = (job: BatchJob, lines: unknown) => {
+  const base = job.syncBaseReport;
+  const bank = job.syncBank;
+  if (!base || !bank) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
+  const lineOf = new Map((job.segments || []).map((seg, i) => [String(seg.id), i + 1]));
+  const wanted = new Set((Array.isArray(lines) ? lines : []).map(Number));
+  if (!wanted.size) throw new Error('Give the line numbers, as dhvani_app_read_lines numbers them.');
+  return base.units.flatMap((unit, n) => {
+    const numbers = unit.cueIds.map((id) => lineOf.get(String(id))).filter((x): x is number => x !== undefined);
+    if (!numbers.some((x) => wanted.has(x))) return [];
+    const line = bank.lines.find((l) => l.key === unit.key);
+    if (!line) return [];
+    const lineTakes = takesOf(job.syncTakes, line, unit, bank.sampleRate);
+    const firstWord = firstWordAt(line, job.syncEdits, bank.sampleRate);
+    const nextStart = base.units[n + 1]?.srcStart ?? null;
+    return [
+      {
+        lines: numbers,
+        key: unit.key,
+        playing: lineTakes.active,
+        takes: lineTakes.takes.map((take, i) => {
+          const fit = takeFit(take, unit, firstWord, nextStart, base.tolerance);
+          return {
+            takeId: take.id,
+            number: i + 1,
+            kind: take.kind,
+            ...(take.direction ? { direction: take.direction } : {}),
+            text: take.text,
+            ...(take.phrase ? { phrase: take.phrase } : {}),
+            seconds: round(take.speech),
+            fit: fit.tone,
+            fitLabel: fit.label,
+            playing: take.id === lineTakes.active,
+          };
+        }),
+      },
+    ];
+  });
 };
 
 /** The cue the user is typing in now, by the Review card that holds the caret. */

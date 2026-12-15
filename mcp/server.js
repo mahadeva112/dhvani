@@ -134,9 +134,9 @@ const text = (value) => ({
 });
 
 /** Every handler reports a failure as a tool error the model can read, rather than crashing the server. */
-const tool = (handler) => async (args) => {
+const tool = (handler) => async (args, extra) => {
   try {
-    return await handler(args);
+    return await handler(args, extra);
   } catch (err) {
     return { isError: true, content: [{ type: 'text', text: err?.message || String(err) }] };
   }
@@ -156,9 +156,12 @@ const INSTRUCTIONS = [
   'The dub uses the app\'s default settings and never changes the translated words during sync. Files go in a new DHVANI folder beside the source; nothing is ever replaced.',
   'To work inside the open DHVANI app instead (no files to upload by hand): dhvani_app_projects lists its projects, dhvani_app_import opens a file as a new project, dhvani_app_transcribe transcribes it, dhvani_app_read_lines reads a project\'s lines and dhvani_app_edit_lines changes them. Every change shows in the app at once and the user can undo it there. The app must be open.',
   'The whole job in the app: dhvani_app_import (separate stems: dialogue, blank video, music) → dhvani_app_transcribe → dhvani_app_paste_script (a proofread script) → dhvani_app_mark_pauses → dhvani_app_set_voices (the user picks) → dhvani_app_dub_sync (credits: ask first) → dhvani_app_retake_lines for lines whose words changed → dhvani_app_add_music → dhvani_app_caption_style / dhvani_app_add_text → dhvani_app_export_video and dhvani_app_export_project. Long steps return at once: follow dhvani_app_project_status.',
+  'Review your own work after each dub: dhvani_app_sync_report lists the lines that do not fit (too long, short, late, silent, cut off) and dhvani_app_qa_report the delivery problems (untranslated, reading speed, glossary, script). Propose the fixes to the user; after they agree, dhvani_app_edit_lines, then dhvani_app_retake_lines for those lines (credits: ask first), then check the report again. dhvani_app_undo takes back the last AI change.',
+  'Before a translation, look at dhvani_glossary and add the names and terms the user wants kept (dhvani_glossary_add). dhvani_app_translate translates in the app. For delivery, dhvani_app_read_line_tags / dhvani_app_set_line_tags place expression tags on lines (the words never change). After a retake, dhvani_app_list_takes shows every take of a line and how it fits; dhvani_app_use_take plays the one that fits best.',
+  'To wait for long work, use dhvani_app_wait (a project) or dhvani_dub_wait (a whole dub) instead of asking for the status again and again: each waits up to 50 s and reports progress. If the user gives a credit ceiling, set it with dhvani_credit_limit; the voicing tools then refuse a call that would go over it.',
 ].join('\n');
 
-const server = new McpServer({ name: 'dhvani', version: '0.2.0' }, { instructions: INSTRUCTIONS });
+const server = new McpServer({ name: 'dhvani', version: '0.5.0' }, { instructions: INSTRUCTIONS });
 
 /** The AI app calling, by the name its MCP client gives, for DHVANI's header chip. */
 const clientLabel = () => {
@@ -175,6 +178,69 @@ const clientLabel = () => {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** How long a plan call waits for the transcription before handing back a planId to ask again. */
 const PLAN_WAIT_MS = 40_000;
+
+/*
+ * Progress: an AI app that sends a progressToken with a call gets
+ * notifications/progress while a wait tool waits, so it shows the work
+ * moving instead of asking again and again. Progress only ever goes up.
+ */
+const progressFor = (extra) => {
+  const token = extra?._meta?.progressToken;
+  let last = 0;
+  return async (message, percent) => {
+    if (token === undefined || !extra?.sendNotification) return;
+    last = Number.isFinite(percent) && percent > last ? percent : last + 0.01;
+    await extra
+      .sendNotification({ method: 'notifications/progress', params: { progressToken: token, progress: last, ...(Number.isFinite(percent) ? { total: 100 } : {}), message } })
+      .catch(() => {});
+  };
+};
+
+/** How long a wait tool waits by default, and at most: under the minute most AI apps give one call. */
+const WAIT_DEFAULT_S = 50;
+const WAIT_MAX_S = 600;
+const WAIT_STEP_MS = 3000;
+
+/*
+ * Credit limit: a ceiling on the ElevenLabs credits the voicing tools may
+ * spend while this server runs, set by the user (DHVANI_CREDIT_LIMIT, or
+ * dhvani_credit_limit when they ask). Each voicing call is estimated before
+ * it starts and refused when it would go over; a call that fails gives its
+ * estimate back. Estimates are rough (characters, as ElevenLabs counts them).
+ */
+const budget = {
+  limit: Number(process.env.DHVANI_CREDIT_LIMIT) > 0 ? Math.floor(Number(process.env.DHVANI_CREDIT_LIMIT)) : null,
+  spent: 0,
+  log: [],
+};
+const budgetState = () => ({
+  limit: budget.limit,
+  spent: budget.spent,
+  remaining: budget.limit === null ? null : Math.max(0, budget.limit - budget.spent),
+  recent: budget.log.slice(-10),
+});
+/** Runs `work` charged `estimate` credits against the limit; refused when over it, given back when it fails. */
+const charged = async (estimate, what, work) => {
+  const cost = Math.max(0, Math.ceil(estimate));
+  if (budget.limit !== null && budget.spent + cost > budget.limit) {
+    throw new Error(
+      `Over the credit limit the user set: ${what} needs about ${cost} ElevenLabs credits and ${Math.max(0, budget.limit - budget.spent)} of ` +
+        `${budget.limit} are left. Nothing was spent. Ask the user whether to raise the limit (dhvani_credit_limit).`
+    );
+  }
+  budget.spent += cost;
+  const entry = { what, estimate: cost, at: new Date().toISOString() };
+  budget.log.push(entry);
+  try {
+    return await work(cost);
+  } catch (err) {
+    budget.spent -= cost;
+    entry.refunded = true;
+    throw err;
+  }
+};
+/** Rough ElevenLabs credits to voice these dub lines: their characters, with room for retakes of lines cut off. */
+const voicingCredits = (texts) => Math.ceil((texts.reduce((sum, t) => sum + String(t || '').length, 0) * 1.2) / 10) * 10;
 
 const FREE = { readOnlyHint: true, openWorldHint: false };
 // Calls a paid provider (ElevenLabs, Gemini or the gateway): each run spends credits.
@@ -390,11 +456,13 @@ server.registerTool(
     if (fs.existsSync(target) && !overwrite) {
       throw new Error(`${target} already exists. Pass overwrite: true to replace it.`);
     }
-    const { buffer, contentType } = await api('/elevenlabs/tts', {
-      method: 'POST',
-      json: { text: line, voiceId, modelId, language, seed },
-      parse: 'buffer',
-    });
+    const { buffer, contentType } = await charged(line.length, 'speaking a line', () =>
+      api('/elevenlabs/tts', {
+        method: 'POST',
+        json: { text: line, voiceId, modelId, language, seed },
+        parse: 'buffer',
+      })
+    );
     // The backend decides the format (WAV for a dub), so the file is named for what it holds.
     const extension = AUDIO_EXTENSIONS[contentType.split(';')[0].trim()];
     const named = extension ? path.join(path.dirname(target), `${path.parse(target).name}${extension}`) : target;
@@ -495,9 +563,17 @@ server.registerTool(
     },
     annotations: PAID,
   },
-  tool(async ({ planId, voices, modelId, targetScript }) =>
-    text(await api('/agent/dub/start', { method: 'POST', json: { planId, voices, modelId, targetScript, client: clientLabel() } }))
-  )
+  tool(async ({ planId, voices, modelId, targetScript }) => {
+    const plan = await api(`/agent/plans/${encodeURIComponent(planId)}`);
+    const estimate = targetScript ? voicingCredits([targetScript]) : Number(plan?.estimate?.elevenLabsCredits) || 0;
+    return text(
+      await charged(estimate, 'the whole dub', async (cost) => ({
+        ...(await api('/agent/dub/start', { method: 'POST', json: { planId, voices, modelId, targetScript, client: clientLabel() } })),
+        creditsCharged: cost,
+        creditLimit: budgetState(),
+      }))
+    );
+  })
 );
 
 server.registerTool(
@@ -540,6 +616,52 @@ server.registerTool(
   })
 );
 
+server.registerTool(
+  'dhvani_dub_wait',
+  {
+    title: 'Wait for a dub',
+    description:
+      'Waits for a dub started with dhvani_dub_start to finish, up to maxSeconds (default 50), sending progress as it goes, and returns ' +
+      'its state. Use it instead of asking dhvani_dub_status again and again; call it again while state is running. Free.',
+    inputSchema: {
+      jobId: z.string(),
+      maxSeconds: z.number().int().min(5).max(WAIT_MAX_S).default(WAIT_DEFAULT_S),
+    },
+    annotations: FREE,
+  },
+  tool(async ({ jobId, maxSeconds }, extra) => {
+    const progress = progressFor(extra);
+    const until = Date.now() + maxSeconds * 1000;
+    let job = await api(`/agent/jobs/${encodeURIComponent(jobId)}`);
+    while (job.state === 'running' && Date.now() < until && !extra?.signal?.aborted) {
+      await progress(job.message || job.step || 'Dubbing', Number(job.percent));
+      await sleep(WAIT_STEP_MS);
+      job = await api(`/agent/jobs/${encodeURIComponent(jobId)}`);
+    }
+    return text({
+      ...job,
+      next: job.state === 'running' ? 'Still running. Call dhvani_dub_wait again.' : job.state === 'done' ? 'Done. dhvani_dub_result gives the files.' : `The dub ${job.state}.`,
+    });
+  })
+);
+
+server.registerTool(
+  'dhvani_credit_limit',
+  {
+    title: 'Credit limit',
+    description:
+      'Shows, or sets, a ceiling on the ElevenLabs credits the voicing tools (dhvani_dub_start, dhvani_app_dub_sync, dhvani_app_retake_lines, ' +
+      'dhvani_speak) may spend while this server runs: each is estimated first and refused when it would go over. Set limit only when the user ' +
+      'gives a number; 0 removes it. Without limit, shows what was spent. Free.',
+    inputSchema: { limit: z.number().int().min(0).optional().describe('Credits; 0 removes the limit.') },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  tool(async ({ limit }) => {
+    if (limit !== undefined) budget.limit = limit > 0 ? limit : null;
+    return text({ ...budgetState(), note: 'Estimates are rough; dhvani_credits shows what ElevenLabs itself has left.' });
+  })
+);
+
 /* ------------------------------------------------- inside the DHVANI app -- */
 /*
  * These work on the projects in the open DHVANI window, through the backend
@@ -549,6 +671,31 @@ server.registerTool(
 
 const inApp = (toolName, args = {}) =>
   api('/agent/app/call', { method: 'POST', json: { tool: toolName, args, client: clientLabel() } }).then((body) => body.result);
+
+/** Every line of a project, read 400 at a time. */
+const allLines = async (projectId) => {
+  const lines = [];
+  for (let from = 1; ; ) {
+    const read = await inApp('read_lines', { projectId, from });
+    lines.push(...read.lines);
+    if (!read.lines.length || read.to >= read.total) return lines;
+    from = read.to + 1;
+  }
+};
+
+/** What a project is busy with, from its status, or null when it is idle. */
+const busyWith = (status) =>
+  status.waitingForUser
+    ? null
+    : status.transcribing
+      ? `transcribing${status.transcribeStatus ? ` (${status.transcribeStatus})` : ''}`
+      : status.dubbing
+        ? 'Dub & sync'
+        : status.retaking
+          ? 'retaking'
+          : status.task?.state === 'running'
+            ? status.task.kind
+            : null;
 
 // Changes a project in the window; the user can undo each call there.
 const IN_APP_CHANGE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
@@ -574,6 +721,44 @@ server.registerTool(
     annotations: FREE,
   },
   tool(async ({ projectId }) => text(await inApp('project_status', { projectId })))
+);
+
+server.registerTool(
+  'dhvani_app_wait',
+  {
+    title: 'Wait for a project',
+    description:
+      'Waits while a project in DHVANI is busy (transcribing, Dub & sync, retaking, translating, placing a script, saving or making the MP4), ' +
+      'up to maxSeconds (default 50), sending progress as it goes, then returns its status: task.result or task.error say how it went. ' +
+      'Use it instead of asking dhvani_app_project_status again and again; call it again while busy is set. Returns at once when DHVANI ' +
+      'waits for the user. Free.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      maxSeconds: z.number().int().min(5).max(WAIT_MAX_S).default(WAIT_DEFAULT_S),
+    },
+    annotations: FREE,
+  },
+  tool(async ({ projectId, maxSeconds }, extra) => {
+    const progress = progressFor(extra);
+    const until = Date.now() + maxSeconds * 1000;
+    let status = await inApp('project_status', { projectId });
+    let busy = busyWith(status);
+    while (busy && Date.now() < until && !extra?.signal?.aborted) {
+      await progress(`${status.name}: ${busy}`);
+      await sleep(WAIT_STEP_MS);
+      status = await inApp('project_status', { projectId });
+      busy = busyWith(status);
+    }
+    return text({
+      ...status,
+      busy,
+      next: status.waitingForUser
+        ? 'DHVANI is asking the user in the app. Tell them, then wait again.'
+        : busy
+          ? 'Still busy. Call dhvani_app_wait again.'
+          : 'Done. Check task (result or error), then dhvani_app_sync_report after a dub.',
+    });
+  })
 );
 
 server.registerTool(
@@ -718,7 +903,20 @@ server.registerTool(
     inputSchema: { projectId: z.string().optional() },
     annotations: PAID,
   },
-  tool(async ({ projectId }) => text(await inApp('dub_sync', { projectId })))
+  tool(async ({ projectId }) => {
+    const before = await inApp('project_status', { projectId });
+    // Already dubbing: nothing new is voiced, so nothing is charged.
+    if (before.dubbing) return text({ ...before, note: 'Already dubbing.' });
+    const texts = (await allLines(projectId)).map((l) => l.dub);
+    return text(
+      await charged(voicingCredits(texts), 'Dub & sync', async (cost) => ({
+        ...(await inApp('dub_sync', { projectId })),
+        creditsCharged: cost,
+        creditNote: 'The estimate is for every line; a Sync again voices only lines that changed, so it often costs less.',
+        creditLimit: budgetState(),
+      }))
+    );
+  })
 );
 
 server.registerTool(
@@ -736,7 +934,210 @@ server.registerTool(
     },
     annotations: PAID,
   },
-  tool(async ({ projectId, lines, direction }) => text(await inApp('retake_lines', { projectId, lines, direction })))
+  tool(async ({ projectId, lines, direction }) => {
+    const wanted = new Set(lines);
+    const read = await inApp('read_lines', { projectId, from: Math.min(...lines), to: Math.max(...lines) });
+    const texts = read.lines.filter((l) => wanted.has(l.line)).map((l) => l.dub);
+    return text(
+      await charged(voicingCredits(texts), `retaking ${lines.length} line(s)`, async (cost) => ({
+        ...(await inApp('retake_lines', { projectId, lines, direction })),
+        creditsCharged: cost,
+        creditLimit: budgetState(),
+      }))
+    );
+  })
+);
+
+server.registerTool(
+  'dhvani_app_sync_report',
+  {
+    title: 'How the dub fits',
+    description:
+      'Checks a dubbed project line by line, as Review shows it: lines too long or too short for their slot (by how many seconds, with a ' +
+      'target length and a suggested wording when Sync made one), late, off sync, silent, cut off by the voice, tight joins, and lines changed ' +
+      'since the dub. Each has the line numbers and what to do (reword, retake, Dub & sync). Use it after every dub to review your own work. ' +
+      'only: "problems" (default) or "all". Free.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      only: z.enum(['problems', 'all']).default('problems'),
+      limit: z.number().int().min(1).max(1000).default(200),
+    },
+    annotations: FREE,
+  },
+  tool(async ({ projectId, only, limit }) => text(await inApp('sync_report', { projectId, only, limit })))
+);
+
+server.registerTool(
+  'dhvani_app_qa_report',
+  {
+    title: 'QA check',
+    description:
+      "Runs DHVANI's pre-delivery QA on a project's lines, as the QA page does: untranslated lines, reading speed, line length, " +
+      'timing, do-not-translate and house glossary terms, wrong script, speaker coverage. Returns each rule (pass, warn, block, skipped) and ' +
+      'the findings by line, with a safe fix where the rule has one. Blocking findings stop sign-off. Free; changes nothing.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      limit: z.number().int().min(1).max(1000).default(200),
+    },
+    annotations: FREE,
+  },
+  tool(async ({ projectId, limit }) => text(await inApp('qa_report', { projectId, limit })))
+);
+
+server.registerTool(
+  'dhvani_app_undo',
+  {
+    title: 'Undo an AI change',
+    description:
+      'Takes back the last change an AI app made to a project, as Undo in the app does (the user can Redo it). Only when that change is ' +
+      'still the latest one: a change the user made by hand, or one made after it, is never undone from here. Pass the undoKey ' +
+      'dhvani_app_edit_lines returned to be sure it is that change. Free.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      undoKey: z.string().optional().describe('The undoKey of the change to take back, from dhvani_app_edit_lines.'),
+    },
+    annotations: { ...IN_APP_CHANGE, destructiveHint: true },
+  },
+  tool(async ({ projectId, undoKey }) => text(await inApp('undo', { projectId, undoKey })))
+);
+
+server.registerTool(
+  'dhvani_app_translate',
+  {
+    title: 'Translate a project in DHVANI',
+    description:
+      "Translates a transcribed project's lines into its dub language with the app's own translation, as the Translation panel does. " +
+      'mode: full (default), fast, natural or threeStep. prompt: extra instructions for this run (tone, audience); the glossary is always used. ' +
+      'A project that already has dub words is only translated again with replace: true, after the user agrees (every line is replaced). ' +
+      'Returns at once; follow dhvani_app_project_status until task.state is done, then check with dhvani_app_qa_report. Spends the translation model.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      mode: z.enum(['full', 'fast', 'natural', 'threeStep']).default('full'),
+      prompt: z.string().optional().describe('Extra instructions for the translator, for this run.'),
+      replace: z.boolean().default(false).describe('Replace dub words the project already has. Only when the user said so.'),
+    },
+    annotations: PAID,
+  },
+  tool(async ({ projectId, mode, prompt, replace }) => text(await inApp('translate', { projectId, mode, prompt, replace })))
+);
+
+server.registerTool(
+  'dhvani_glossary',
+  {
+    title: 'DHVANI glossary',
+    description:
+      "The house glossary DHVANI's translation and QA use, for every project: terms kept untranslated (keep) and house renderings " +
+      '(prefer, with renderings that must not appear). language: only the terms for that dub language (and those for all). Free.',
+    inputSchema: { language: z.string().optional() },
+    annotations: FREE,
+  },
+  tool(async ({ language }) => text(await inApp('glossary', { language })))
+);
+
+server.registerTool(
+  'dhvani_glossary_add',
+  {
+    title: 'Add glossary terms',
+    description:
+      'Adds terms to the house glossary (every project, every later translation and QA). keep: the term is not translated; target is what ' +
+      'must appear (blank: the source as is). prefer: target is the house rendering, forbidden the renderings to reject. language: blank for all. ' +
+      'A term already there is skipped. Only terms the user asked for or agreed to. Free.',
+    inputSchema: {
+      terms: z
+        .array(
+          z.object({
+            source: z.string().describe('The term as the transcript has it.'),
+            policy: z.enum(['keep', 'prefer']).default('keep'),
+            target: z.string().optional(),
+            forbidden: z.array(z.string()).optional(),
+            language: z.string().optional(),
+            note: z.string().optional(),
+          })
+        )
+        .min(1)
+        .max(200),
+    },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ terms }) => text(await inApp('glossary_add', { terms })))
+);
+
+server.registerTool(
+  'dhvani_glossary_remove',
+  {
+    title: 'Remove glossary terms',
+    description: 'Removes terms from the house glossary by id (dhvani_glossary lists them). Not undoable from here: only when the user asked. Free.',
+    inputSchema: { ids: z.array(z.string()).min(1).max(200) },
+    annotations: { ...IN_APP_CHANGE, destructiveHint: true },
+  },
+  tool(async ({ ids }) => text(await inApp('glossary_remove', { ids })))
+);
+
+server.registerTool(
+  'dhvani_app_read_line_tags',
+  {
+    title: "Read lines' expression tags",
+    description:
+      'The expression tags of lines in a project, as Review shows them: each line with its tags in [brackets] before words, whether the ' +
+      'user placed them by hand, what was heard from the original speaker, and the tags DHVANI knows. At most 400 lines a call. Free.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      from: z.number().int().min(1).optional(),
+      to: z.number().int().min(1).optional(),
+    },
+    annotations: FREE,
+  },
+  tool(async ({ projectId, from, to }) => text(await inApp('read_line_tags', { projectId, from, to })))
+);
+
+server.registerTool(
+  'dhvani_app_set_line_tags',
+  {
+    title: 'Tag lines in DHVANI',
+    description:
+      'Sets the expression tags of lines, as tagging by hand on Review does: tagged is the line\'s own dub words with [tags] before words, ' +
+      'e.g. "[calm] यह [sentence-build pause] सच है", or [pause 0.4s]. The words must stay exactly the line\'s; a line whose words differ is ' +
+      'skipped. Tags are voiced at the next Dub & sync or Retake of the line, by voices that take tags. Free.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      edits: z.array(z.object({ line: z.number().int().min(1), tagged: z.string().min(1) })).min(1).max(500),
+    },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ projectId, edits }) => text(await inApp('set_line_tags', { projectId, edits })))
+);
+
+server.registerTool(
+  'dhvani_app_list_takes',
+  {
+    title: "A line's takes",
+    description:
+      'The takes of dubbed lines, as the takes panel shows them: each take\'s id, kind (sync, line, phrase), direction, words, seconds and ' +
+      'how it fits its slot (fits, over, short, cut), and which one plays. Retakes add takes (dhvani_app_retake_lines). Free.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      lines: z.array(z.number().int().min(1)).min(1).max(200).describe('Line numbers as dhvani_app_read_lines gives them.'),
+    },
+    annotations: FREE,
+  },
+  tool(async ({ projectId, lines }) => text(await inApp('list_takes', { projectId, lines })))
+);
+
+server.registerTool(
+  'dhvani_app_use_take',
+  {
+    title: 'Play another take',
+    description:
+      'Puts one of a line\'s takes in the dub in place of the one playing, as picking it in the takes panel does: its first word lands where ' +
+      "the line's does now. Use a take that fits, or the one the user chose. The user can undo it. Free.",
+    inputSchema: {
+      projectId: z.string().optional(),
+      line: z.number().int().min(1),
+      takeId: z.string().describe('From dhvani_app_list_takes.'),
+    },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ projectId, line, takeId }) => text(await inApp('use_take', { projectId, line, takeId })))
 );
 
 server.registerTool(
@@ -883,6 +1284,78 @@ server.registerTool(
       .filter((line) => line && keep(line) && (!contains || line.includes(contains)));
     return text(`${logPath} — last ${Math.min(lines, matched.length)} matching lines\n\n${matched.slice(-lines).join('\n')}`);
   })
+);
+
+/* -------------------------------------------------------------- prompts -- */
+/* Ready-made jobs an AI app can offer as commands (in Claude: /dhvani-dub and the others). */
+
+const say = (body) => ({ messages: [{ role: 'user', content: { type: 'text', text: body } }] });
+
+server.registerPrompt(
+  'dhvani-dub',
+  {
+    title: 'Dub a file with DHVANI',
+    description: 'Dubs a video or audio file into a language in the DHVANI app, then reviews the dub.',
+    argsSchema: {
+      filePath: z.string().describe('Absolute path of the video or audio.'),
+      language: z.string().describe('Dub language, e.g. Hindi.'),
+      musicPath: z.string().optional().describe('Music/BGM stem, if the sound comes in separate stems.'),
+      videoPath: z.string().optional().describe('Picture-only video, if the sound comes in separate stems.'),
+    },
+  },
+  ({ filePath, language, musicPath, videoPath }) =>
+    say(
+      [
+        `Dub ${filePath} into ${language} in the DHVANI app.`,
+        `1. dhvani_app_import (filePath${videoPath ? `, videoPath ${videoPath}` : ''}${musicPath ? `, musicPath ${musicPath}` : ''}, dubLanguage ${language}), then dhvani_app_transcribe and dhvani_app_wait until it is done.`,
+        '2. Show me the speakers with a sample line each. Ask me for a voice per speaker (dhvani_voices); never guess a gender. Then dhvani_app_set_voices.',
+        '3. dhvani_glossary: ask me whether names or terms in the transcript should be kept; add only the ones I agree to. Then dhvani_app_translate and dhvani_app_wait.',
+        '4. dhvani_app_qa_report: show me the blocking findings and fix only what I agree to (dhvani_app_edit_lines). Then dhvani_app_mark_pauses.',
+        '5. Tell me the credit estimate and what dhvani_credits says is left; dhvani_app_dub_sync only after I agree. dhvani_app_wait until done.',
+        '6. Review: dhvani_app_sync_report, then the dhvani-review steps.',
+      ].join('\n')
+    )
+);
+
+server.registerPrompt(
+  'dhvani-review',
+  {
+    title: 'Review a DHVANI dub',
+    description: 'Checks a dubbed project line by line, proposes fixes, and applies the ones you agree to.',
+    argsSchema: { projectId: z.string().optional().describe('Leave out for the open project.') },
+  },
+  ({ projectId }) =>
+    say(
+      [
+        `Review the dub of ${projectId ? `project ${projectId}` : 'the project open in DHVANI'}.`,
+        '1. dhvani_app_sync_report and dhvani_app_qa_report. Give me a short table of the lines that need work: line, problem, and the fix you propose (a shorter or fuller wording, a take, a retake).',
+        '2. For lines with several takes, dhvani_app_list_takes; propose dhvani_app_use_take where another take fits better (free).',
+        '3. Wait for my answer. Apply only the fixes I agree to: dhvani_app_edit_lines for words (meaning never changes), then dhvani_app_retake_lines for those lines, telling me the credits first.',
+        '4. dhvani_app_wait, then dhvani_app_sync_report again, and tell me what is still open.',
+        'If a change goes wrong, dhvani_app_undo takes back your last change.',
+      ].join('\n')
+    )
+);
+
+server.registerPrompt(
+  'dhvani-deliver',
+  {
+    title: 'Deliver a DHVANI dub',
+    description: 'Finishes a dubbed project: music, captions, texts, the MP4 and the project file.',
+    argsSchema: {
+      projectId: z.string().optional().describe('Leave out for the open project.'),
+      folder: z.string().optional().describe('Where the files go.'),
+    },
+  },
+  ({ projectId, folder }) =>
+    say(
+      [
+        `Finish ${projectId ? `project ${projectId}` : 'the project open in DHVANI'} for delivery${folder ? `, into ${folder}` : ''}.`,
+        '1. dhvani_app_qa_report: if anything blocks, stop and show me.',
+        '2. dhvani_app_add_music if the project has music waiting. Ask me how the captions should look; dhvani_app_caption_style, and any titles or lower thirds I ask for with dhvani_app_add_text.',
+        `3. dhvani_app_export_video${folder ? ` and dhvani_app_export_project into ${folder}` : ' and dhvani_app_export_project'}, dhvani_app_wait for each, then give me the paths.`,
+      ].join('\n')
+    )
 );
 
 /* -------------------------------------------------------------- helpers -- */

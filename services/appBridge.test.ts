@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accessRefusal, applyLineEdits, linesOf, projectSummary } from './appBridge.ts';
+import { accessRefusal, applyLineEdits, glossaryTermFrom, lineTagsForAi, linesOf, projectSummary, qaForAi, syncForAi, tagEdits, takesForAi } from './appBridge.ts';
+import { expressionLineKey } from './expressionTags.ts';
+import type { QaReport } from './qaService.ts';
 import type { AudioSegment, BatchJob } from '../types';
 
 const seg = (n: number, dub: string, speaker = 'Speaker 1'): AudioSegment =>
@@ -57,4 +59,116 @@ test('a missing line, an empty text, a repeat, no change and the line being type
   );
   assert.match(skipped[1].reason, /typing/);
   assert.match(skipped[4].reason, /twice/);
+});
+
+test('look only refuses undo', () => {
+  assert.match(accessRefusal('read', 'undo') || '', /only look/);
+  assert.equal(accessRefusal('read', 'sync_report'), null);
+  assert.equal(accessRefusal('read', 'qa_report'), null);
+});
+
+const unit = (key: string, cueIds: string[], extra: Record<string, unknown> = {}) => ({
+  key, index: 0, cueIds, text: `dub ${key}`, sourceText: `src ${key}`, srcStart: 1, srcEnd: 2, placedStart: 1, placedEnd: 2,
+  offset: 0, overrun: null, inSync: true, silent: false, exceeded: false, exceededBy: 0, short: false, shortBy: 0, speech: 1,
+  targetChars: null, suggestion: null, pauseTrimmed: 0, late: false, joinAfter: null, tightJoin: false, ...extra,
+});
+const summary = { lines: 3, inSync: 1, exceeded: 1, short: 0, late: 0, silent: 1, tightJoins: 0, medianError: 0.1, p90Error: 0.2, maxError: 0.4 };
+
+test('the sync report names the lines that do not fit, by Review line number, and what to do', () => {
+  const dubbed = {
+    ...job,
+    syncBank: { lines: [] },
+    syncPendingLines: ['c1'],
+    syncReport: {
+      duration: 10, summary,
+      units: [
+        unit('c1', ['c1']),
+        unit('c2', ['c2', 'c3'], { inSync: false, exceeded: true, exceededBy: 0.734, targetChars: 20, suggestion: 'छोटा' }),
+        unit('c9', ['c9'], { silent: true, inSync: false, placedStart: null, placedEnd: null, offset: null }),
+      ],
+    },
+  } as unknown as BatchJob;
+  const report = syncForAi(dubbed);
+  assert.deepEqual(report.lines.map((l) => l.lines), [[1], [2, 3], []]);
+  assert.deepEqual(report.lines[0].problems, ['changed_since_dub']);
+  assert.match(report.lines[0].action || '', /dub & sync/);
+  assert.deepEqual(report.lines[1].problems, ['too_long']);
+  assert.equal(report.lines[1].tooLongBy, 0.73);
+  assert.equal(report.lines[1].suggestion, 'छोटा');
+  assert.deepEqual(report.lines[2].problems, ['silent']);
+  assert.equal(report.lines[2].action, 'retake');
+  assert.equal(report.summary.changedSinceDub, 1);
+  assert.equal(syncForAi(dubbed, { only: 'all', limit: 1 }).more, 2);
+});
+
+test('the sync report needs a dub', () => {
+  assert.throws(() => syncForAi(job), /no dub yet/);
+});
+
+test('the QA report gives findings by line', () => {
+  const finding = (line: number, ruleId: string, severity: string) => ({ id: `${ruleId}:c${line}`, ruleId, severity, segmentId: `c${line}`, cueNumber: line, startTime: 0, endTime: 1, title: 't', detail: 'd' });
+  const qa = {
+    generatedAt: 0, language: 'Hindi', cueCount: 3,
+    rules: [{ id: 'translation-coverage', label: 'l', description: 'd', severity: 'block', status: 'block', findingCount: 1, detail: '1 line' }],
+    findings: [finding(2, 'translation-coverage', 'block'), { ...finding(3, 'script-purity', 'warn'), match: 'hello', fix: { label: 'f', nextTarget: 'हेलो' } }],
+    counts: { pass: 0, warn: 1, block: 1, skipped: 0 }, blockingCount: 1, warningCount: 1,
+  } as unknown as QaReport;
+  const report = qaForAi(job, qa);
+  assert.deepEqual(report.findings.map((f) => [f.line, f.rule]), [[2, 'translation-coverage'], [3, 'script-purity']]);
+  assert.equal(report.findings[1].fix, 'हेलो');
+  assert.equal(report.blocking, 1);
+  assert.match(report.note, /Blocking/);
+  assert.equal(qaForAi(job, qa, 1).more, 1);
+});
+
+test('glossary terms are checked before they are added', () => {
+  assert.deepEqual(glossaryTermFrom({ source: ' Dhvani ' }), { term: { source: 'Dhvani', policy: 'keep' } });
+  assert.match((glossaryTermFrom({ source: '' }) as { error: string }).error, /source/);
+  assert.match((glossaryTermFrom({ source: 'x', policy: 'prefer' }) as { error: string }).error, /target/);
+  assert.match((glossaryTermFrom({ source: 'x', policy: 'odd' }) as { error: string }).error, /policy/);
+  assert.deepEqual(glossaryTermFrom({ source: 'app', policy: 'prefer', target: 'ऐप', forbidden: ['अनुप्रयोग', ' '], language: 'Hindi' }), {
+    term: { source: 'app', policy: 'prefer', target: 'ऐप', forbidden: ['अनुप्रयोग'], language: 'Hindi' },
+  });
+});
+
+test('line tags keep the words and are saved as the user\'s own', () => {
+  const { entries, changed, skipped } = tagEdits(job, 'Hindi', undefined, [
+    { line: 1, tagged: '[calm] एक' },
+    { line: 2, tagged: '[calm] दो तीन' },
+    { line: 7, tagged: 'x' },
+  ]);
+  assert.deepEqual(changed, [{ line: 1, tagged: '[calm] एक' }]);
+  assert.deepEqual(skipped.map((s) => s.line), [2, 7]);
+  assert.match(skipped[0].reason, /words must stay/);
+  const key = expressionLineKey('Hindi', segments[0]);
+  assert.deepEqual(entries[key], { text: '[calm] एक', mine: true });
+  const read = lineTagsForAi(job, 'Hindi', entries);
+  assert.deepEqual(read.lines.map((l) => [l.line, l.tagged, l.byHand]), [[1, '[calm] एक', true], [2, null, false], [3, null, false]]);
+  assert.ok(read.allowedTags.includes('calm'));
+});
+
+test('takes are listed by Review line number with how each fits', () => {
+  const lineOf = (key: string, startSample: number) => ({ key, bankStart: 0, length: 48000, lead: 0, speech: 1, gain: 1, startSample, cuts: [], crossfade: 0, dropped: 0 });
+  const dubbed = {
+    ...job,
+    syncBank: { sampleRate: 48000, lines: [lineOf('c1', 96000), lineOf('c2', 192000)] },
+    syncBaseReport: { tolerance: 0.2, units: [unit('c1', ['c1'], { srcStart: 2, srcEnd: 3.5 }), unit('c2', ['c2', 'c3'], { srcStart: 4, srcEnd: 7.5 })] },
+    syncTakes: {
+      c2: {
+        active: 'sync',
+        takes: [
+          { id: 'sync', kind: 'sync', speech: 3.4, cutOff: false, text: 'दो' },
+          { id: 't2', kind: 'line', direction: 'faster', speech: 3.3, cutOff: true, text: 'दो' },
+        ],
+      },
+    },
+  } as unknown as BatchJob;
+  const [found] = takesForAi(dubbed, [3]);
+  assert.deepEqual(found.lines, [2, 3]);
+  assert.equal(found.playing, 'sync');
+  assert.deepEqual(found.takes.map((t) => [t.takeId, t.fit, t.playing]), [['sync', 'fits', true], ['t2', 'cut', false]]);
+  assert.equal(found.takes[1].direction, 'faster');
+  assert.equal(takesForAi(dubbed, [1])[0].takes.length, 1);
+  assert.throws(() => takesForAi(dubbed, []), /line numbers/);
+  assert.throws(() => takesForAi(job, [1]), /no dub yet/);
 });

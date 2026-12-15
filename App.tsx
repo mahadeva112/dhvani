@@ -3,7 +3,9 @@ import { RefreshCw, AlertTriangle, Languages, X } from 'lucide-react';
 import { ProHeader, DEFAULT_LANGUAGES, DEFAULT_TARGET_LANGUAGE, HeaderQuota } from './components/ProHeader';
 import { AgentJobsChip } from './components/AgentJobsChip';
 import { AiEditChip, AiMarksContext, type AiMarks } from './components/AiEditChip';
-import { applyLineEdits, busyCueIds, linesOf, projectSummary, settleAiExport, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
+import { applyLineEdits, busyCueIds, glossaryTermFrom, linesOf, projectSummary, qaForAi, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
+import { loadQaConfig, runQa } from './services/qaService';
+import { addGlossaryTerm, getGlossaryTerms, removeGlossaryTerm } from './services/glossaryService';
 import { alignCustomScriptWithGemini } from './services/geminiService';
 import { cleanPastedScript } from './services/scriptAlignService';
 import { CAPTION_FONTS, DEFAULT_CAPTION_STYLE, normalizeCaptionStyle } from './services/captionStyle';
@@ -5906,6 +5908,9 @@ export default function App() {
     handleImportTrackAudio,
     handleSyncEditsChange,
     handleTargetSourceChange,
+    handleTranslateTranscript,
+    handleRetranslateWithPrompt,
+    handleUseSyncTake,
   };
   const aiLiveRef = useRef(aiLive);
   aiLiveRef.current = aiLive;
@@ -6114,7 +6119,8 @@ export default function App() {
           await openForAi(job);
           await waitFor(() => aiLiveRef.current.activeId === job.id);
           updateJobWith(job.id, (j) =>
-            withReviewStep(j, j.segments.map((seg) => (byId.has(String(seg.id)) ? { ...seg, textTarget: byId.get(String(seg.id)) as string, targetText: byId.get(String(seg.id)) as string } : seg)))
+            withReviewStep(j, j.segments.map((seg) => (byId.has(String(seg.id)) ? { ...seg, textTarget: byId.get(String(seg.id)) as string, targetText: byId.get(String(seg.id)) as string } : seg))),
+            { label: `${client}: script`, key: `ai-script-${Date.now()}` }
           );
           aiLiveRef.current.handleTargetSourceChange('custom');
           const flagged = cues.filter((c) => c.flag || c.fit === 'none').map((c) => job.segments.findIndex((s) => String(s.id) === String(c.id)) + 1);
@@ -6271,6 +6277,146 @@ export default function App() {
           return result;
         });
         return { ...summaryOf(job), next: 'Making the MP4 in Video edit, as Export MP4 does. Ask dhvani_app_project_status until task.state is done; task.result.path is the file.' };
+      }
+      case 'qa_report': {
+        const job = projectFor(args.projectId);
+        if (!job.segments?.length) throw new Error('This project has no lines yet. Transcribe it first.');
+        const report = runQa(job.segments, { language: job.language || selectedLanguage, glossary: getGlossaryTerms(), config: loadQaConfig() });
+        return qaForAi(job, report, Number(args.limit) || undefined);
+      }
+      case 'sync_report': {
+        const job = projectFor(args.projectId);
+        return syncForAi(job, { only: args.only === 'all' ? 'all' : 'problems', limit: Number(args.limit) || undefined });
+      }
+      case 'undo': {
+        const job = projectFor(args.projectId);
+        const history = projectHistoryOf(job);
+        const step = history?.steps[history.at];
+        if (!history || !step || history.at <= 0) throw new Error('There is nothing to undo in this project.');
+        const wanted = typeof args.undoKey === 'string' && args.undoKey ? args.undoKey : null;
+        if (wanted ? step.key !== wanted : !String(step.key || '').startsWith('ai-')) {
+          throw new Error(
+            wanted
+              ? `The project was changed after that AI change (its last change is "${step.label}"), so undoing now would take back that later change. The user can go back in the app's undo history.`
+              : `The last change in this project ("${step.label}") was not made by an AI app, so it is not undone from here. The user can undo it in the app.`
+          );
+        }
+        const live = aiLiveRef.current;
+        if (syncRunRef.current?.projectId === job.id || live.dubQueue.some((d) => d.jobId === job.id) || live.syncTakesBusy?.jobId === job.id || WORKING.has(job.status)) {
+          throw new Error('A dub or retake is running on this project. Undo when it is done.');
+        }
+        await goToHistoryStepRef.current(job.id, -1);
+        const moved = await waitFor(() => {
+          const now = queueRef.current.find((j) => j.id === job.id);
+          return Boolean(now && projectHistoryOf(now)?.at !== history.at);
+        });
+        if (!moved) throw new Error('DHVANI did not undo it; the app may show why.');
+        return { ...summaryOf(job), undone: step.label, note: 'Undone in DHVANI, as the user\'s Undo does. The user can Redo it there.' };
+      }
+      case 'translate': {
+        const job = projectFor(args.projectId);
+        if (!hasTranscript(job.segments || [])) throw new Error('This project has no transcript yet. Run dhvani_app_transcribe first.');
+        if (job.translationRun) return { ...summaryOf(job), note: 'Already translating.' };
+        if (syncRunRef.current?.projectId === job.id || aiLiveRef.current.dubQueue.some((d) => d.jobId === job.id)) throw new Error('A dub is running on this project; wait until it is done.');
+        const hasWords = job.segments.some((seg) => (seg.textTarget ?? seg.targetText ?? '').trim());
+        if (hasWords && args.replace !== true) {
+          throw new Error('This project already has dub words. Translating again replaces every line. Ask the user, then call again with replace: true.');
+        }
+        const mode = (['full', 'fast', 'natural', 'threeStep'] as const).find((m) => m === args.mode) ?? 'full';
+        const options = { fast: mode === 'fast', natural: mode === 'natural', threeStep: mode === 'threeStep' };
+        const prompt = typeof args.prompt === 'string' && args.prompt.trim() ? args.prompt.trim() : undefined;
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        runAiTask(job.id, 'translating', async () => {
+          const live = aiLiveRef.current;
+          if (prompt) await live.handleRetranslateWithPrompt(prompt, options);
+          else await live.handleTranslateTranscript(options);
+          const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+          const translated = now.segments.filter((seg) => (seg.textTarget ?? seg.targetText ?? '').trim()).length;
+          if (!translated) throw new Error('The translation did not finish; DHVANI shows why.');
+          return {
+            mode,
+            translated,
+            of: now.segments.length,
+            untranslatedLines: (now.untranslatedCueIds || []).map((id) => now.segments.findIndex((seg) => String(seg.id) === String(id)) + 1).filter((n) => n > 0),
+            ...(now.translationWarning ? { warning: now.translationWarning } : {}),
+            note: 'Read the lines, then dhvani_app_qa_report. The user undoes a translation in the app.',
+          };
+        });
+        return { ...summaryOf(job), next: `Translating (${mode}). Ask dhvani_app_project_status until task.state is done.` };
+      }
+      case 'glossary': {
+        const language = typeof args.language === 'string' ? args.language.trim().toLowerCase() : '';
+        const terms = getGlossaryTerms().filter((t) => !language || !t.language || t.language.toLowerCase() === language);
+        return { terms, note: 'keep: never translated (target is what must appear, blank = the source as is). prefer: the house rendering (target) instead of the forbidden ones. Used by translation and QA.' };
+      }
+      case 'glossary_add': {
+        const given = Array.isArray(args.terms) ? args.terms : [];
+        if (!given.length) throw new Error('Give at least one term.');
+        const added: unknown[] = [];
+        const skipped: { source: unknown; reason: string }[] = [];
+        const have = getGlossaryTerms();
+        for (const raw of given) {
+          const made = glossaryTermFrom(raw);
+          if ('error' in made) {
+            skipped.push({ source: (raw as { source?: unknown })?.source ?? null, reason: made.error });
+            continue;
+          }
+          const same = have.find((t) => t.source.toLowerCase() === made.term.source.toLowerCase() && (t.language || '') === (made.term.language || ''));
+          if (same) {
+            skipped.push({ source: made.term.source, reason: `Already in the glossary (id ${same.id}); remove it first to change it.` });
+            continue;
+          }
+          added.push(addGlossaryTerm(made.term));
+        }
+        return { added, skipped };
+      }
+      case 'glossary_remove': {
+        const ids = (Array.isArray(args.ids) ? args.ids : []).map(String);
+        const have = new Set(getGlossaryTerms().map((t) => t.id));
+        const missing = ids.filter((id) => !have.has(id));
+        ids.filter((id) => have.has(id)).forEach(removeGlossaryTerm);
+        return { removed: ids.length - missing.length, ...(missing.length ? { notFound: missing } : {}) };
+      }
+      case 'read_line_tags': {
+        const job = projectFor(args.projectId);
+        const language = job.language || selectedLanguage;
+        return lineTagsForAi(job, language, expressionTagsOf(job), Number(args.from) || 1, Number(args.to) || undefined);
+      }
+      case 'set_line_tags': {
+        const job = projectFor(args.projectId);
+        if (!job.segments?.length) throw new Error('This project has no lines yet.');
+        const language = job.language || selectedLanguage;
+        const { entries, changed, skipped } = tagEdits(job, language, expressionTagsOf(job), args.edits);
+        if (changed.length) saveExpressionTags(job.id, entries, language);
+        return {
+          changed,
+          skipped,
+          note: changed.length
+            ? 'Saved as the user\'s own tags; they are voiced at the next Dub & sync or Retake of those lines, when the voice takes tags. The user can reset them in Review.'
+            : 'Nothing was changed.',
+        };
+      }
+      case 'list_takes': {
+        const job = projectFor(args.projectId);
+        return { projectId: job.id, lines: takesForAi(job, args.lines) };
+      }
+      case 'use_take': {
+        const job = projectFor(args.projectId);
+        const [found] = takesForAi(job, [Number(args.line)]);
+        if (!found) throw new Error(`Line ${args.line} is not in the dub.`);
+        const takeId = String(args.takeId || '');
+        if (!found.takes.some((t) => t.takeId === takeId)) throw new Error(`Line ${args.line} has no take ${takeId}; dhvani_app_list_takes lists them.`);
+        if (found.playing === takeId) return { ...found, note: 'That take is already playing.' };
+        if (aiLiveRef.current.syncTakesBusy?.jobId === job.id) throw new Error('A retake is running on this project; wait until it is done.');
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        aiLiveRef.current.handleUseSyncTake(found.key, takeId);
+        const placed = await waitFor(() => queueRef.current.find((j) => j.id === job.id)?.syncTakes?.[found.key]?.active === takeId);
+        if (!placed) throw new Error('DHVANI did not put that take in the dub; the app may show why.');
+        return { ...takesForAi(queueRef.current.find((j) => j.id === job.id) ?? job, [Number(args.line)])[0], note: 'That take plays in the dub now. The user can undo it in the app.' };
       }
       default:
         throw new Error(`DHVANI does not know the command ${tool}. Update the DHVANI app.`);

@@ -42,6 +42,17 @@ const DOING: Record<string, string> = {
   remove_text: 'removing text',
   export_project: 'saving the project',
   export_video: 'making the MP4',
+  sync_report: 'checking the dub',
+  qa_report: 'running QA',
+  undo: 'undoing its change',
+  translate: 'translating',
+  glossary: 'reading the glossary',
+  glossary_add: 'adding glossary terms',
+  glossary_remove: 'removing glossary terms',
+  read_line_tags: 'reading tags',
+  set_line_tags: 'tagging lines',
+  list_takes: 'looking at takes',
+  use_take: 'choosing a take',
 };
 
 /** The chip stays this long after the last call, so a run of calls reads as one. */
