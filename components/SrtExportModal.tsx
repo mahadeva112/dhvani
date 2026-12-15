@@ -25,6 +25,7 @@ import {
   SUBTITLE_FRAME_RATES,
   frameTiming,
   retimeSrt,
+  saveSrtOptions,
 } from '../services/srtService';
 import { Select } from './Select';
 import { SrtPresetLibrary } from './SrtPresetLibrary';
@@ -336,9 +337,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const handleUpdateOptions = (newOptions: SrtOptions, presetId: string = 'custom') => {
     setOptions(newOptions);
     setActivePresetId(presetId);
-    try {
-      localStorage.setItem('dhvani_srt_options', JSON.stringify(newOptions));
-    } catch {}
+    saveSrtOptions(newOptions);
     if (onOptionsChange) {
       onOptionsChange(newOptions);
     }

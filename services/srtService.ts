@@ -27,6 +27,14 @@ export interface SrtOptions {
   /** Off means none: every mark in any script goes (subtitleText.ts). */
   includePunctuation: boolean;
   removeSpeakerLabel?: boolean;
+  /**
+   * Between captions (Video edit and its exports): 'voice' ends each with its
+   * last word, 'bridge' closes only gaps up to `bridgeSeconds`, 'hold' keeps
+   * each on until the next starts. Unset: what Video edit had before.
+   */
+  captionHold?: 'voice' | 'bridge' | 'hold';
+  /** With 'bridge': the longest gap that is closed, seconds (0.2–5). */
+  bridgeSeconds?: number;
 }
 
 /**
@@ -78,6 +86,15 @@ export const withLineCount = (options: SrtOptions, lines: number): SrtOptions =>
 const OLD_DEFAULT_LIMITS = { maxWordsPerLine: 3, maxLinesPerCue: 1, maxCharsPerLine: 25, maxDurationSeconds: 2.5 };
 
 const SRT_OPTIONS_KEY = 'dhvani_srt_options';
+
+/** Keeps the subtitle options for next time (on this computer). */
+export const saveSrtOptions = (options: SrtOptions) => {
+  try {
+    localStorage.setItem(SRT_OPTIONS_KEY, JSON.stringify(options));
+  } catch {
+    // Kept for this session only.
+  }
+};
 
 /** The subtitle options last saved, else the default. An untouched old default becomes the new one. */
 export const loadSrtOptions = (fallback: SrtOptions = DEFAULT_SRT_OPTIONS): SrtOptions => {

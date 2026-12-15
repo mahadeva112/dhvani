@@ -87,10 +87,12 @@ const run = (binary, args, { signal } = {}) =>
   });
 
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
-const stillFit = (size) => {
+const stillFit = (size, contain = false) => {
   if (!size) return 'pad=ceil(iw/2)*2:ceil(ih/2)*2';
   const width = even(size.width);
   const height = even(size.height);
+  // Contain: the whole picture shows (a screen shot keeps its edges), on black.
+  if (contain) return `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black`;
   return `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`;
 };
 
@@ -98,7 +100,7 @@ const stillFit = (size) => {
  * Encode a still as a silent, seekable clip that the editor and exports can use directly.
  * With `size`, the still is scaled and cropped to fill exactly that picture (the timeline's shape).
  */
-export const stillToMp4 = async ({ bytes, type }, seconds, { binary, signal, size }) => {
+export const stillToMp4 = async ({ bytes, type }, seconds, { binary, signal, size, contain = false }) => {
   const id = randomUUID();
   const input = path.join(os.tmpdir(), `dhvani-${id}.${type.split('/')[1]}`);
   const output = path.join(os.tmpdir(), `dhvani-${id}.mp4`);
@@ -106,7 +108,7 @@ export const stillToMp4 = async ({ bytes, type }, seconds, { binary, signal, siz
     await fs.promises.writeFile(input, bytes, { signal });
     await run(binary, [
       '-hide_banner', '-loglevel', 'error', '-i', input,
-      '-vf', `trim=end_frame=1,${stillFit(size)},setsar=1,tpad=stop_mode=clone:stop_duration=${seconds}`,
+      '-vf', `trim=end_frame=1,${stillFit(size, contain)},setsar=1,tpad=stop_mode=clone:stop_duration=${seconds}`,
       '-t', String(seconds), '-r', '30', '-an', '-c:v', 'libx264', '-preset', 'veryfast',
       '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output,
     ], { signal });

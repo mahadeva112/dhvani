@@ -685,7 +685,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   const spineXml = spine.map((el) => {
     const open =
       el.kind === 'video'
-        ? `            <asset-clip ref="${videoId}" name="${xml(path.basename(video.file))}" offset="${t(startFrames + el.at)}" start="${t(el.start)}" duration="${t(el.len)}">`
+        ? `            <asset-clip ref="${videoId}" name="${xml(path.basename(video.file))}" offset="${t(startFrames + el.at)}" start="${t(el.start)}" duration="${t(el.len)}"${video.off ? ' enabled="0"' : ''}>`
         : `            <gap name="Gap" offset="${t(startFrames + el.at)}" start="${t(el.start)}" duration="${t(el.len)}">`;
     return [open, ...el.children.map((c) => indent(c, '              ')), el.kind === 'video' ? '            </asset-clip>' : '            </gap>'].join('\n');
   });

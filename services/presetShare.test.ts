@@ -54,10 +54,12 @@ test('SRT presets round trip with their subtitle options and reject invalid sett
   const options = {
     maxWordsPerLine: 6, maxLinesPerCue: 2, maxCharsPerLine: 36, maxDurationSeconds: 5.5,
     includePunctuation: true, removeSpeakerLabel: true, fillLines: false, frameRate: 23.976, minGapFrames: 2,
+    captionHold: 'bridge', bridgeSeconds: 1.5,
   };
   const preset = { name: 'Resolve subtitles', options, maxCps: 18 };
   const invalid = { name: 'Broken', options: { ...options, maxDurationSeconds: '5.5' } };
-  const file = buildPresetFile({ srtPresets: [preset, invalid], captionLooks: [look('a', 'Gold')] });
+  const badHold = { name: 'Bad hold', options: { ...options, captionHold: 'forever' } };
+  const file = buildPresetFile({ srtPresets: [preset, invalid, badHold], captionLooks: [look('a', 'Gold')] });
   const lists = parsePresetFile(JSON.stringify(file));
   assert.deepEqual(lists.srtPresets, [preset]);
   assert.deepEqual(lists.captionLooks, [look('a', 'Gold')]);

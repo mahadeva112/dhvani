@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, closeCaptionGaps, dragCaption, fitCaptionsToVoice, freeVideoTrack, insertAt, insertFrom, insertLength, isTrimmed, joinVideoInserts, MIN_CAPTION_SECONDS, pasteVideoInserts, placeVideoInsert, shiftVideoInserts, splitVideoInsert, thumbCount, thumbTimes, topVideoTrack, trimVideoInsert, videoInsertEnd, visibleInserts } from './videoEdit.ts';
+import { captionIndexAt, captionsFromSrt, captionsOutsideTrim, captionZoneAt, clampTrim, closeCaptionGaps, dragCaption, holdCaptionGaps, fitCaptionsToVoice, freeVideoTrack, insertAt, insertFrom, insertLength, isTrimmed, joinVideoInserts, MIN_CAPTION_SECONDS, pasteVideoInserts, placeVideoInsert, shiftVideoInserts, splitVideoInsert, thumbCount, thumbTimes, topVideoTrack, trimVideoInsert, videoInsertEnd, visibleInserts } from './videoEdit.ts';
 import { videoInsertRoomAt } from './videoEdit.ts';
 
 test('V2 accepts adjacent clips, rejects overlaps, and recovers a clip when moved away from the timeline end', () => {
@@ -385,6 +385,26 @@ test('closeCaptionGaps runs each caption on until the next starts', () => {
   ];
   assert.deepEqual(closeCaptionGaps(gaps).map((c) => [c.start, c.end]), [[1, 3], [3, 5], [5, 6]]);
   assert.equal(closeCaptionGaps(JOINED), JOINED);
+});
+
+test('holdCaptionGaps: voice leaves gaps, bridge closes only short ones, gap frames stay clear', () => {
+  const cues = [
+    { start: 0, end: 2, text: 'a' },
+    { start: 2.6, end: 4, text: 'b' },
+    { start: 7, end: 8, text: 'c' },
+    { start: 8.02, end: 9, text: 'd' },
+  ];
+  assert.equal(holdCaptionGaps(cues, { mode: 'voice' }), cues);
+  const at = (list: typeof cues) => list.map((c) => [c.start, c.end]);
+  assert.deepEqual(at(holdCaptionGaps(cues, { mode: 'bridge', bridgeSeconds: 1 })), [[0, 2.6], [2.6, 4], [7, 8.02], [8.02, 9]]);
+  assert.deepEqual(at(holdCaptionGaps(cues, { mode: 'hold' })), [[0, 2.6], [2.6, 7], [7, 8.02], [8.02, 9]]);
+  // Two frames at 25 fps clear before the next: a gap already smaller is left alone, never shortened.
+  assert.deepEqual(at(holdCaptionGaps(cues, { mode: 'hold', gapSeconds: 0.08 })), [[0, 2.52], [2.6, 6.92], [7, 8], [8.02, 9]]);
+  // A hand-trimmed end keeps its gap even when bridging.
+  const trimmed = cues.map((c, n) => (n === 0 ? { ...c, endHeld: true } : c));
+  assert.deepEqual(at(holdCaptionGaps(trimmed, { mode: 'bridge' })).slice(0, 1), [[0, 2]]);
+  // An overlap is cut at the next start, with the clear gap.
+  assert.deepEqual(at(holdCaptionGaps([{ start: 0, end: 3, text: 'x' }, { start: 2, end: 4, text: 'y' }], { mode: 'bridge', gapSeconds: 0.1 })), [[0, 1.9], [2, 4]]);
 });
 
 test('dragCaption trims an end alone; trimmed shorter it keeps its gap, drawn out it holds again', () => {

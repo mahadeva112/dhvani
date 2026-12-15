@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
-import { useGenerateBoxes, type GenerateBox } from './GenerateBoxes';
+import { ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, Clapperboard, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Images, Link2, Loader2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
+import { useGenerateBoxes, type DirectorSource, type GenerateBox } from './GenerateBoxes';
+import { boxLook } from '../services/visualDirector';
 import { loadTimelineAudio } from '../services/originalAudio';
 import {
   DISSOLVE_SECONDS,
@@ -150,7 +151,7 @@ export const useVideoInsertLanes = (
   /** Video edit's one selection over clips, texts and looks. */
   group?: LaneGroup,
   /** Generate boxes: the timeline's picture size, and V1's frame at a time to start a video from. */
-  generation?: { pictureSize: { width: number; height: number } | null; frameAt: ((t: number) => Promise<File>) | null },
+  generation?: { pictureSize: { width: number; height: number } | null; frameAt: ((t: number) => Promise<File>) | null; director?: DirectorSource | null },
 ) => {
   const picker = useRef<HTMLInputElement>(null);
   const pickFor = useRef<number | undefined>(undefined);
@@ -288,7 +289,10 @@ export const useVideoInsertLanes = (
     signal.throwIfAborted();
     if (!(duration > 0)) throw new Error('The generated clip could not be played. Try an H.264 MP4 or WebM.');
     const length = ms(box.end - box.start);
-    const fresh: VideoInsert = { id: crypto.randomUUID(), file, duration, start: box.start, track: box.track, ...(duration > length + 0.001 && { length }) };
+    const fresh: VideoInsert = {
+      id: crypto.randomUUID(), file, duration, start: box.start, track: box.track, ...(duration > length + 0.001 && { length }),
+      ...boxLook(box.placement, box.asIs === true, Math.min(duration, length)),
+    };
     let audio: VideoInsertAudio | null = null;
     if (hasAudio) {
       try {
@@ -663,6 +667,7 @@ export const useVideoInsertLanes = (
     retake: (id, file) => replaceWith(id, file),
     flip: (id, file) => replaceWith(id, file, true),
     onMessage: setMessage,
+    director: generation?.director ?? null,
   });
 
   /** ↑ / ↓: the playhead to the previous or next video cut. */
@@ -1246,6 +1251,39 @@ export const useVideoInsertLanes = (
         className="h-7 px-2 inline-flex items-center gap-1.5 rounded-md text-[12px] text-violet-200 hover:bg-violet-500/15 cursor-default">
         <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" /> Generate{gen.runningCount > 0 ? ` · ${gen.runningCount} making` : ''}
       </button>
+      {gen.director.available && (
+        <>
+          <button
+            type="button"
+            disabled={gen.director.planning}
+            onClick={() => gen.director.suggest()}
+            title={gen.director.suggestedCount ? 'Suggest again: the suggestions you have not accepted are replaced' : 'Visual Director: reads what is said and suggests where a picture or video would help'}
+            className="h-7 px-2 inline-flex items-center gap-1.5 rounded-md text-[12px] text-violet-200 hover:bg-violet-500/15 disabled:opacity-60 cursor-default"
+          >
+            {gen.director.planning ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />}
+            {gen.director.planning ? 'Suggesting…' : 'Suggest visuals'}
+          </button>
+          {gen.director.suggestedCount > 0 && (
+            <button type="button" onClick={gen.director.clearSuggestions} title="Remove the suggestions you have not accepted" className="h-7 px-1.5 rounded-md text-[11.5px] text-slate-400 hover:bg-slate-700/40 cursor-default">
+              Clear {gen.director.suggestedCount}
+            </button>
+          )}
+          <button
+            type="button"
+            aria-pressed={gen.director.boardOpen}
+            onClick={gen.director.toggleBoard}
+            title="Reference screens: their look, the things in them, or the very screen, for the pictures"
+            className={`h-7 px-2 inline-flex items-center gap-1.5 rounded-md text-[12px] cursor-default ${gen.director.boardOpen ? 'bg-slate-700/60 text-slate-100' : 'text-slate-300 hover:bg-slate-700/40'}`}
+          >
+            <Images className="w-3.5 h-3.5" aria-hidden="true" /> Refs{gen.director.board.refs.length ? ` · ${gen.director.board.refs.length}` : ''}
+          </button>
+          {gen.director.acceptedCount > 0 && (
+            <button type="button" onClick={gen.director.generateAccepted} className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md text-[12px] font-semibold bg-indigo-600 text-white hover:bg-indigo-500 cursor-default">
+              Generate {gen.director.acceptedCount} accepted
+            </button>
+          )}
+        </>
+      )}
       <input
         ref={replacer}
         type="file"
@@ -1366,6 +1404,7 @@ export const useVideoInsertLanes = (
         {contextMenu}
         {trackContextMenu}
         {gen.popover}
+        {gen.director.boardPanel}
       </>
     ),
     /** Opens a track's right-click menu (1 = V1, which only adds tracks above it). */

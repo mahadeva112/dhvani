@@ -11,7 +11,9 @@ import { bank, makeOriginal, report, speakerLanes, TOTAL } from './fake-dub';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
 import { VideoEditWindow } from '../components/VideoEditWindow';
+import { PresetShareWindow } from '../components/PresetShareWindow';
 import { DEFAULT_CAPTION_STYLE } from '../services/captionStyle';
+import { DEFAULT_SRT_OPTIONS, type SrtOptions } from '../services/srtService';
 import { DEFAULT_VIDEO_MIX, type MediaItem, type VideoInsert, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { DEFAULT_FRAME } from '../services/videoFrame';
 import type { TextItem } from '../services/textOverlay';
@@ -134,9 +136,10 @@ const Bench = () => {
   const [captions, setCaptions] = useState<EditedSubtitle[]>([
     { start: 0.8, end: 3.2, text: 'नमस्ते, मैं प्रिया हूँ' },
     { start: 3.6, end: 6.4, text: 'आज हम बात करेंगे' },
-    { start: 7, end: 10.2, text: 'आवाज़ के बारे में' },
+    { start: 9, end: 12, text: 'आवाज़ के बारे में' },
   ]);
   // The bench's script as the app's lines: the captions are the dub, with an original beside each.
+  const [srtOptions, setSrtOptions] = useState<SrtOptions>(DEFAULT_SRT_OPTIONS);
   const benchSegments = captions.map((c, i) => ({
     id: i,
     startTime: c.start,
@@ -193,6 +196,8 @@ const Bench = () => {
       onCaptionsChange={setCaptions}
       onCaptionsReset={() => {}}
       captionLimits={{ maxChars: 25, maxLines: 1 }}
+      srtOptions={srtOptions}
+      onSrtOptionsChange={setSrtOptions}
       captionWords={[]}
       captionStyle={captionStyle}
       onCaptionStyleChange={setCaptionStyle}
@@ -240,4 +245,9 @@ const Bench = () => {
   );
 };
 
-createRoot(document.getElementById('root')!).render(<Bench />);
+createRoot(document.getElementById('root')!).render(
+  <>
+    <Bench />
+    <PresetShareWindow />
+  </>
+);

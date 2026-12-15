@@ -53,6 +53,8 @@ const isSrtPreset = (preset: Item): preset is SavedSrtPreset => {
     (opts.removeSpeakerLabel === undefined || typeof opts.removeSpeakerLabel === 'boolean') &&
     (opts.frameRate === undefined || opts.frameRate === 0 || inRange(opts.frameRate, 1, 120)) &&
     (opts.minGapFrames === undefined || (inRange(opts.minGapFrames, 0, 2) && Number.isInteger(opts.minGapFrames))) &&
+    (opts.captionHold === undefined || ['voice', 'bridge', 'hold'].includes(opts.captionHold as string)) &&
+    (opts.bridgeSeconds === undefined || inRange(opts.bridgeSeconds, 0.2, 5)) &&
     (preset.maxCps === undefined || inRange(preset.maxCps, 5, 40));
 };
 

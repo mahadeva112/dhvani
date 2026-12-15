@@ -284,6 +284,8 @@ davinciRouter.post(
         notes.push(`${path.basename(video.file)} has no picture, so V1 is empty`);
         video = null;
       }
+      // V1 turned off in Video edit: its clip goes in off, the clips over it on.
+      if (video && req.body?.video?.off === true) video = { ...video, off: true };
       let guide = await original(req.body?.guide, 'the original audio');
       if (guide && !guide.hasAudio) {
         notes.push('The original has no sound, so there is no guide track');

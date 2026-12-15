@@ -518,7 +518,7 @@ export const lookSettings = (raw, start, end) => {
   return out;
 };
 
-export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], transform = null, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], output }) => {
+export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], transform = null, blank = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', ...seek, '-i', video, ...seek, '-i', dub];
   for (const track of tracks) args.push(...seek, '-i', track);
@@ -536,7 +536,8 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
   // A window of the picture first (Frame), then the size of the MP4.
   const cut = crop ? `${cropFilter(crop)},` : '';
   if (!copyVideo) {
-    const scaled = `[0:v]${cut}scale=${width}:${height}:flags=lanczos,setsar=1`;
+    // V1 off: its picture black (the clips, looks and captions still go over it); its frames keep the clock.
+    const scaled = `[0:v]${cut}scale=${width}:${height}:flags=lanczos,setsar=1${blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
     // V1 Transform: the main picture moved on black, before the clips go over it.
     const moved = mainMoveFilters(transform, width, height, '[main]', '[base]', transformKeys, fps);
     const labelled = Boolean(moved) || Boolean(concat) || plans.length > 0;
@@ -718,7 +719,8 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   }
   const transformKeys = keySettings(request.transformKeys, ['zoom', 'x', 'y', 'rotation']);
   const transform = mainMoveFilters(request.transform, 2, 2, '', '', transformKeys) ? clipLook({ transform: request.transform ?? {} }).transform : null;
-  const copyVideo = !concat && !crop && inserts.length === 0 && looks.length === 0 && !transform && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
+  const blank = request.pictureOff === true;
+  const copyVideo = !blank && !concat && !crop && inserts.length === 0 && looks.length === 0 && !transform && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, 'out.mp4');
   const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / (duration + lead)));
 
@@ -749,7 +751,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        buildExportArgs({ video, dub, tracks, inserts, looks, transform, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality), output }),
+        buildExportArgs({ video, dub, tracks, inserts, looks, transform, blank, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality), output }),
         { signal, onTime }
       );
       return await finish(encoder.label);

@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom';
 import { TURBO_BAR_HEIGHT, useTurboTop } from './turbo/TurboMode';
 import { TurboScriptPanel, type TurboPane, type TurboScriptLine } from './turbo/TurboScriptPanel';
 import { TURBO_HEADER_END_ID, TURBO_HEADER_MID_ID } from './turbo/TurboMode';
-import { ArrowDownToLine, ArrowRightToLine, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, ScrollText, SlidersVertical, Mic, Play, Pause, SkipBack, SkipForward, Upload } from 'lucide-react';
+import { ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, ScrollText, SlidersVertical, Mic, Play, Pause, SkipBack, SkipForward, Upload } from 'lucide-react';
+import type { SrtOptions } from '../services/srtService';
+import { CaptionPresetBar } from './CaptionPresetBar';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_KINDS, findTitles, type MakeText, type TitleKind } from './TitlesPanel';
 import { MotionInspector, MotionLibrary, MOTION_KINDS, findMotions, type MotionTarget } from './MotionPanel';
@@ -32,7 +34,7 @@ import type { SyncEdits } from '../services/syncEditModel';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
 import { LiveTimecode, formatTimecode } from './TimelineControls';
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
-import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, closeCaptionGaps, fitCaptionsToVoice, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
 import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonPrepare } from './PersonLane';
 import type { PersonCut } from './CaptionLook';
@@ -392,22 +394,25 @@ const PAGE_WIDTH = 480;
 const PAGE_MIN = 400;
 const PAGE_MAX = 720;
 const PAGE_WIDTH_KEY = 'dhvani.videoEdit.libraryWidth';
-/** Hold till next for captions, kept on this computer; on unless turned off. */
+/** How captions hold between them, kept on this computer when there are no subtitle settings to keep it in; hold unless changed. */
 const HOLD_CAPTIONS_KEY = 'dhvani.videoEdit.holdCaptions';
-const readHoldCaptions = () => {
+const readHoldCaptions = (): CaptionHold => {
   try {
-    return localStorage.getItem(HOLD_CAPTIONS_KEY) !== 'off';
+    const saved = localStorage.getItem(HOLD_CAPTIONS_KEY);
+    return saved === 'off' || saved === 'voice' ? 'voice' : saved === 'bridge' ? 'bridge' : 'hold';
   } catch {
-    return true;
+    return 'hold';
   }
 };
-const writeHoldCaptions = (on: boolean) => {
+const writeHoldCaptions = (mode: CaptionHold) => {
   try {
-    localStorage.setItem(HOLD_CAPTIONS_KEY, on ? 'on' : 'off');
+    localStorage.setItem(HOLD_CAPTIONS_KEY, mode === 'voice' ? 'off' : mode);
   } catch {
     // Kept for this session only.
   }
 };
+const HOLD_NEXT: Record<CaptionHold, CaptionHold> = { voice: 'bridge', bridge: 'hold', hold: 'voice' };
+export const HOLD_LABEL: Record<CaptionHold, string> = { voice: 'End with voice', bridge: 'Bridge short gaps', hold: 'Hold till next' };
 const readPageWidth = () => {
   try {
     const n = Number(localStorage.getItem(PAGE_WIDTH_KEY));
@@ -471,6 +476,9 @@ export const VideoEditWindow: React.FC<{
   onRedo: () => void;
   /** How long a caption's lines may be, from the subtitle settings. */
   captionLimits: { maxChars: number; maxLines: number };
+  /** The subtitle settings (how captions are cut, and how they hold between them): the Captions page's preset bar changes them. */
+  srtOptions?: SrtOptions;
+  onSrtOptionsChange?: (options: SrtOptions) => void;
   /** Measured word times, so a split by hand lands on a said word. */
   captionWords: WordTime[];
   /** How the captions look over the picture (and in the MP4). */
@@ -592,6 +600,8 @@ export const VideoEditWindow: React.FC<{
   onUndo,
   onRedo,
   captionLimits,
+  srtOptions,
+  onSrtOptionsChange,
   captionWords,
   captionStyle,
   onCaptionStyleChange,
@@ -1027,10 +1037,29 @@ export const VideoEditWindow: React.FC<{
   );
   // Generate boxes: a still fills the picture as framed; a video can start from V1's frame there.
   const generatePicture = videoSize ? (frame.ratio !== 'source' ? cropSize(videoSize, frame.ratio) : videoSize) : null;
+  // Visual Director reads the captions (what is said, on the timeline) when asked, never before.
   const generation = useMemo(
-    () => ({ pictureSize: generatePicture, frameAt: video.url ? (t: number) => frameFromVideo(video.url, t) : null }),
-    [generatePicture?.width, generatePicture?.height, video.url]
+    () => ({
+      pictureSize: generatePicture,
+      frameAt: video.url ? (t: number) => frameFromVideo(video.url, t) : null,
+      director: {
+        lines: () => captionsRef.current.map(({ start, end, text }) => ({ start, end, text })),
+        language: targetLanguage,
+        projectKey: projectName || 'project',
+      },
+    }),
+    [generatePicture?.width, generatePicture?.height, video.url, targetLanguage, projectName]
   );
+  /** V1's picture off (the eye on its head): black under the clips; read through a ref so the lane's button never writes old tracks back. */
+  const v1Off = Boolean(videoTracks?.v1Off);
+  const tracksNow = useRef({ videoTracks, onVideoTracksChange });
+  tracksNow.current = { videoTracks, onVideoTracksChange };
+  const toggleV1 = useCallback(() => {
+    const { videoTracks: was, onVideoTracksChange: change } = tracksNow.current;
+    const { v1Off: off, ...rest } = was ?? {};
+    const next = off ? rest : { ...rest, v1Off: true };
+    change(Object.keys(next).length > 0 ? next : null);
+  }, []);
   const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap, clipGroup, generation);
   /*
    * Resolve's keys for the video clips, never while typing: Ctrl + B cuts,
@@ -1129,8 +1158,29 @@ export const VideoEditWindow: React.FC<{
   const trimmed = length > 0 && isTrimmed(trimNow, length);
   // Captions take their times from the voice (Mock A, 2026-12-12): each starts on its first said word and ends on its last.
   const captions = useMemo(() => fitCaptionsToVoice(captionsGiven, captionWords), [captionsGiven, captionWords]);
-  /** Hold till next: on screen (and in the exports) a caption stays until the next one starts, unless its end was trimmed by hand. */
-  const [holdCaptions, setHoldCaptions] = useState(readHoldCaptions);
+  /**
+   * Between captions, on screen and in the exports: end with the voice, bridge short gaps, or hold till the next
+   * (a caption trimmed by hand keeps its end). Kept in the subtitle settings (and so in SRT presets) when given.
+   */
+  const [localHold, setLocalHold] = useState(readHoldCaptions);
+  const holdMode: CaptionHold = srtOptions?.captionHold ?? localHold;
+  const holdCaptions = holdMode !== 'voice';
+  const bridgeSeconds = srtOptions?.bridgeSeconds ?? DEFAULT_BRIDGE_SECONDS;
+  const gapSeconds = srtOptions && srtOptions.frameRate ? Math.max(0, Math.round(srtOptions.minGapFrames || 0)) / srtOptions.frameRate : 0;
+  const holdWith = useMemo(() => ({ mode: holdMode, bridgeSeconds, gapSeconds }), [holdMode, bridgeSeconds, gapSeconds]);
+  // Read through a ref: the lane's button is drawn in a memo that does not follow every settings change.
+  const holdState = useRef({ srtOptions, onSrtOptionsChange, holdMode });
+  holdState.current = { srtOptions, onSrtOptionsChange, holdMode };
+  const setHold = useCallback((patch: { mode?: CaptionHold; bridgeSeconds?: number }) => {
+    const { srtOptions: options, onSrtOptionsChange: change, holdMode: was } = holdState.current;
+    const mode = patch.mode ?? was;
+    if (options && change) {
+      change({ ...options, captionHold: mode, ...(patch.bridgeSeconds !== undefined && { bridgeSeconds: patch.bridgeSeconds }) });
+    } else {
+      setLocalHold(mode);
+    }
+    writeHoldCaptions(mode);
+  }, []);
   /** The captions as a drag on their lane has them, while it lasts. */
   const [draft, setDraft] = useState<EditedSubtitle[] | null>(null);
   /** The captions as a drag of the dub has them, while it lasts: only this window draws again on each frame, not the Dub page. */
@@ -1140,7 +1190,7 @@ export const VideoEditWindow: React.FC<{
   }, [dubDragEdits, captions, followDubDrag]);
   const cues = draft ?? followed ?? captions;
   /** The captions as the picture and the exports show them: held until the next one when Hold is on. */
-  const heldCues = useMemo(() => (holdCaptions ? closeCaptionGaps(cues) : cues), [holdCaptions, cues]);
+  const heldCues = useMemo(() => holdCaptionGaps(cues, holdWith), [holdWith, cues]);
   const active = useCaptionAt(heldCues, clock);
   const [picked, setPicked] = useState(-1);
   const [maxCps] = useState(loadMaxCps);
@@ -1537,7 +1587,7 @@ export const VideoEditWindow: React.FC<{
       const names = captionPresets(captionStyle, cues);
       // While the picked things are dragged together, the picked captions go with them.
       const shown = groupShift && groupIds.captions.size > 0 ? cues.map((c, n) => (groupIds.captions.has(String(n)) ? { ...c, start: c.start + groupShift, end: c.end + groupShift } : c)) : cues;
-      const held = holdCaptions ? closeCaptionGaps(shown) : shown;
+      const held = holdCaptionGaps(shown, holdWith);
       return (
         <div className="absolute inset-0">
           {/* Held on screen until the next caption, with no voice under it: drawn hatched, behind the captions. */}
@@ -1699,7 +1749,7 @@ export const VideoEditWindow: React.FC<{
         head: (
           <>
             <span className="font-mono text-[10.5px] font-semibold text-slate-200">V1</span>
-            <span className="truncate flex-1" title={video.name}>Video</span>
+            <span className={`truncate flex-1 ${v1Off ? 'text-slate-500' : ''}`} title={video.name}>Video</span>
             <button
               type="button"
               onClick={() => setFocus('main')}
@@ -1727,9 +1777,19 @@ export const VideoEditWindow: React.FC<{
                 </button>
               );
             })()}
+            <button
+              type="button"
+              data-on={v1Off || undefined}
+              aria-label={v1Off ? 'Show V1' : 'Hide V1'}
+              title={v1Off ? "V1 is off: black under the clips, here, in the MP4 and in Resolve; its sound and the dub play on. Click to turn it on" : "Turn V1's picture off: black under the clips, here, in the MP4 and in Resolve; its sound and the dub play on"}
+              onClick={() => toggleV1()}
+              className={`shrink-0 w-6 h-6 rounded-md flex items-center justify-center hover:bg-slate-800 cursor-default ${v1Off ? 'text-slate-600' : 'text-slate-400 hover:text-slate-100'}`}
+            >
+              {v1Off ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            </button>
           </>
         ),
-        render: videoLane,
+        render: (lane: LaneClock) => <div className={`absolute inset-0 ${v1Off ? 'opacity-35' : ''}`}>{videoLane(lane)}</div>,
       },
       // FX: only while a look is on it (Filters adds one).
       ...(looks.length > 0
@@ -1862,19 +1922,23 @@ export const VideoEditWindow: React.FC<{
             <button
               type="button"
               aria-pressed={holdCaptions}
-              aria-label="Hold till next"
-              title={holdCaptions ? 'Hold till next: on. Each caption stays until the next starts (hatched). Click to end them with the voice' : 'Hold till next: off. Each caption ends with its last word. Click to keep it until the next starts'}
+              aria-label={`Between captions: ${HOLD_LABEL[holdMode]}`}
+              title={
+                holdMode === 'hold'
+                  ? 'Hold till next: each caption stays until the next starts (hatched). Click: end with the voice'
+                  : holdMode === 'bridge'
+                    ? `Bridge short gaps: gaps up to ${bridgeSeconds} s are held over (hatched), longer pauses stay empty. Click: hold till next`
+                    : 'End with voice: each caption ends with its last word. Click: bridge short gaps'
+              }
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                setHoldCaptions((on) => {
-                  writeHoldCaptions(!on);
-                  return !on;
-                });
+                setHold({ mode: HOLD_NEXT[holdMode] });
               }}
-              className={`ml-auto shrink-0 w-5 h-5 rounded flex items-center justify-center cursor-default ${holdCaptions ? 'text-sky-300 bg-sky-400/15' : 'text-slate-500 hover:text-slate-200'}`}
+              className={`ml-auto shrink-0 h-5 px-1 rounded flex items-center justify-center gap-0.5 cursor-default ${holdCaptions ? 'text-sky-300 bg-sky-400/15' : 'text-slate-500 hover:text-slate-200'}`}
             >
               <ArrowRightToLine className="w-3 h-3" />
+              {holdMode === 'bridge' && <span className="text-[9px] font-semibold leading-none">{bridgeSeconds}s</span>}
             </button>
           </>
         ),
@@ -1883,7 +1947,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdCaptions]);
+  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number; absoluteStrokeWidth?: boolean }>; hint: string }[] = [
@@ -3000,6 +3064,16 @@ export const VideoEditWindow: React.FC<{
                   <p className="text-[12px] text-slate-500">No captions yet: the dub has no lines to show.</p>
                 ) : (
                   <>
+                    {srtOptions && onSrtOptionsChange && (
+                      <CaptionPresetBar
+                        options={srtOptions}
+                        hold={holdMode}
+                        maxCps={maxCps}
+                        edited={captionsEdited}
+                        onChange={onSrtOptionsChange}
+                        onRecut={onCaptionsReset}
+                      />
+                    )}
                     <SubtitleEditor
                       cues={cues}
                       maxChars={Math.max(10, captionLimits.maxChars || 25)}
@@ -3145,6 +3219,7 @@ export const VideoEditWindow: React.FC<{
                   looks={looks}
                   move={v1}
                   moveKeys={v1Keys}
+                  pictureOff={v1Off}
                 >
                   <CaptionOverlay
                     captions={showCaptions ? heldCues : []}
