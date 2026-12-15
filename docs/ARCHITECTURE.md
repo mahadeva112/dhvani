@@ -163,9 +163,12 @@ use the same ruler and zoom. At the far right, the viewport reserves eight perce
 after the media. The ruler and overview use this display space, while playback and export use the
 project's media durations.
 
-**Generate with AI** uses the saved media gateways. The server encodes generated images as
-silent MP4 clips. The editor places the finished clip in the V2 gap at the captured playhead
-and saves it through the same project history as other video inserts.
+**Generate boxes** (`components/GenerateBoxes.tsx`) use the saved media gateways. A box is a
+held span on a video track (`HeldSpan` in `services/videoEdit.ts`): it is kept in the window's
+state, not in the project, and only blocks other boxes. The server encodes a generated image as
+a silent MP4 cropped to the timeline's picture size. The finished clip lands at the box's place
+(or on the next free track if a clip moved in) through the same project history as other video
+inserts. Takes of a generated clip are kept for the open window only.
 
 ---
 

@@ -312,6 +312,69 @@ export const videoInsertRoomAt = (clips: VideoInsert[], at: number, limit: numbe
   return Math.max(0, ms(end - at));
 };
 
+/** A stretch held on a video track: a Generate box waiting for its clip. */
+export interface HeldSpan {
+  track: number;
+  start: number;
+  end: number;
+}
+
+/** The shortest a Generate box can be, seconds. */
+export const MIN_BOX_SECONDS = 0.5;
+/** A box at the playhead, or in a long gap, is this long (it can be dragged longer). */
+export const BOX_SECONDS = 4;
+/** A gap up to this long is filled whole by a double-click; a longer one gets a BOX_SECONDS box. */
+export const WHOLE_GAP_SECONDS = 8;
+
+/** The open stretch around `at` on `track`, between its clips and held boxes; null on a clip or box, or under MIN_BOX_SECONDS. */
+export const openStretchAt = (clips: VideoInsert[], held: HeldSpan[], at: number, limit: number, track: number): { start: number; end: number } | null => {
+  if (at < 0 || at >= limit) return null;
+  let start = 0;
+  let end = limit;
+  const spans = [
+    ...clips.filter((clip) => insertTrack(clip) === track).map((clip) => ({ start: clip.start, end: videoInsertEnd(clip, limit) })),
+    ...held.filter((span) => span.track === track),
+  ];
+  for (const span of spans) {
+    if (span.end <= span.start) continue;
+    if (span.start <= at && span.end > at) return null;
+    if (span.end <= at) start = Math.max(start, span.end);
+    else end = Math.min(end, span.start);
+  }
+  return end - start >= MIN_BOX_SECONDS - 1e-6 ? { start: ms(start), end: ms(end) } : null;
+};
+
+/** A double-click in a gap: the whole gap when it is short, else BOX_SECONDS from the click, kept inside the gap. */
+export const boxInGap = (clips: VideoInsert[], held: HeldSpan[], at: number, limit: number, track: number): HeldSpan | null => {
+  const open = openStretchAt(clips, held, at, limit, track);
+  if (!open) return null;
+  if (open.end - open.start <= WHOLE_GAP_SECONDS + 1e-6) return { track, ...open };
+  const start = Math.max(open.start, Math.min(at, open.end - BOX_SECONDS));
+  return { track, start: ms(start), end: ms(start + BOX_SECONDS) };
+};
+
+/** A box at the playhead: BOX_SECONDS or up to the next thing, on the lowest unlocked track from V2 with room (a new track above the top one if none). */
+export const boxAtPlayhead = (clips: VideoInsert[], held: HeldSpan[], at: number, limit: number, top: number, locked: ReadonlySet<number> = new Set()): HeldSpan | null => {
+  for (let track = 2; track <= top + 1; track++) {
+    if (locked.has(track)) continue;
+    const open = openStretchAt(clips, held, at, limit, track);
+    if (!open) continue;
+    const end = Math.min(open.end, at + BOX_SECONDS);
+    if (end - at >= MIN_BOX_SECONDS - 1e-6) return { track, start: ms(at), end: ms(end) };
+  }
+  return null;
+};
+
+/** A box dragged along (`edge` unset) or by one edge, by `dt`, kept inside the gap it sits in and at least MIN_BOX_SECONDS long. */
+export const dragBox = <T extends HeldSpan>(box: T, edge: 'start' | 'end' | null, dt: number, clips: VideoInsert[], others: HeldSpan[], limit: number): T => {
+  const open = openStretchAt(clips, others, box.start, limit, box.track) ?? { start: box.start, end: box.end };
+  if (edge === 'start') return { ...box, start: ms(Math.max(open.start, Math.min(box.end - MIN_BOX_SECONDS, box.start + dt))) };
+  if (edge === 'end') return { ...box, end: ms(Math.min(open.end, Math.max(box.start + MIN_BOX_SECONDS, box.end + dt))) };
+  const length = box.end - box.start;
+  const start = ms(Math.max(open.start, Math.min(open.end - length, box.start + dt)));
+  return { ...box, start, end: ms(start + length) };
+};
+
 /**
  * The clips `ids` moved together by `by` seconds, each on its own track, the
  * gaps between them kept. Null when one would start before 0, reach no time

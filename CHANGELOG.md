@@ -29,7 +29,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Video edit
 
-- **Generate with AI.** Generate an image or video from the timeline toolbar or the V2 track menu. DHVANI places the result on V2 at the playhead. Choose how long a still should play.
+- **Generate on the timeline.** Double-click an empty spot on any video track (or press Shift + G, or click Generate) and a dashed box holds that spot. Drag the box or its edges to set the exact place and length, then write what to show in the small form on it: an image or a video, a video optionally starting from V1's frame there or from a picture of yours. Keep editing while it is made, several at once; the clip lands in its box. A still fills the picture's shape (reel or landscape) and plays exactly the box's length; a longer video is trimmed to it. On a generated clip, ↻ makes a new take in its place and the take number flips between them.
 - **Pictures on added clips.** Clips on V2, V3 and up show stills along them like V1, each the frame that plays there; trimming the start slides them along. They follow View (Filmstrip, Head and tail, Name only).
 - **DaVinci export with Resolve open.** When Resolve holds a file of the last export, the export goes to a new folder beside it and says so, instead of failing with "open in another app".
 - **Video tracks like DaVinci.** Add as many videos as you like on V2, V3 and up; a higher track covers a lower one. Drag a clip up or down to change track (above the top one makes a new track), drag its edges to trim its in and out points, and cut every clip under the playhead with the scissors. Each track can be turned off (eye). **Linked** keeps a clip's own sound moving, trimming and cutting with it.

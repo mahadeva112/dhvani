@@ -19,7 +19,14 @@ import {
 export const mediaGenerationRouter = Router();
 
 const prompt = z.string().trim().min(1).max(8000);
-const imageRequest = z.object({ prompt, clipSeconds: z.number().min(0.5).max(30).optional() });
+const side = z.number().int().min(16).max(4096);
+const imageRequest = z.object({
+  prompt,
+  clipSeconds: z.number().min(0.5).max(30).optional(),
+  // The timeline's picture size: the still is cropped to fill it (with clipSeconds only).
+  width: side.optional(),
+  height: side.optional(),
+});
 const videoRequest = z.object({
   kind: z.enum(['video', 'animation']),
   prompt,
@@ -64,7 +71,7 @@ const findVideoJob = (id) => {
 };
 
 mediaGenerationRouter.post('/media-generation/image', asyncHandler(async (req, res) => {
-  const { prompt, clipSeconds } = requestBody(req, imageRequest);
+  const { prompt, clipSeconds, width, height } = requestBody(req, imageRequest);
   const { gateway, model } = generationConfig('image');
   const binary = clipSeconds === undefined ? null : await ffmpegBinary();
   if (clipSeconds !== undefined && !binary) {
@@ -75,7 +82,8 @@ mediaGenerationRouter.post('/media-generation/image', asyncHandler(async (req, r
   const image = await generateGatewayImage(gateway, model, prompt, controller.signal);
   if (controller.signal.aborted) return;
   if (binary) {
-    const clip = await stillToMp4(image, clipSeconds, { binary, signal: controller.signal });
+    const size = width && height ? { width, height } : undefined;
+    const clip = await stillToMp4(image, clipSeconds, { binary, signal: controller.signal, size });
     res.set('Cache-Control', 'no-store').type('video/mp4').send(clip);
   } else {
     res.set('Cache-Control', 'no-store').type(image.type).send(image.bytes);

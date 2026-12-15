@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>টাইমলাইনেই ছবি / ভিডিও বানানো: মক</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", sans-serif; padding:28px 16px; }
+  main { max-width:1400px; margin:0 auto; display:grid; gap:26px; }
+  h1 { font-size:22px; font-weight:600; } h2 { font-size:16px; font-weight:600; } h3 { font-size:13px; font-weight:600; color:#cbd5e1; }
+  .lead { font-size:13.5px; color:#94a3b8; line-height:1.7; max-width:72rem; }
+  .lead b, .note b { color:#e2e8f0; font-weight:600; }
+  .card { background:#131418; border:1px solid #26282e; border-radius:16px; padding:16px; display:grid; gap:14px; }
+  .card.pick { border-color:rgba(110,231,183,.45); }
+  .note { font-size:12.5px; color:#94a3b8; line-height:1.7; }
+  .note ul { margin:4px 0 0; padding-left:18px; }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px; margin-right:6px; vertical-align:2px; }
+  .tag.rec { background:#13322a; color:#6ee7b7; } .tag.alt { background:#1e293b; color:#94a3b8; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .dim { color:#64748b; }
+  .two { display:grid; grid-template-columns: minmax(0,1fr) 330px; gap:14px; align-items:start; }
+  @media (max-width:1100px) { .two { grid-template-columns:1fr; } }
+  .btn { display:inline-flex; align-items:center; gap:6px; height:24px; padding:0 9px; border:1px solid #2c303a; border-radius:7px; font-size:11.5px; color:#e2e8f0; background:#181b22; white-space:nowrap; }
+  .btn.pri { background:#4f46e5; border-color:#4f46e5; color:#fff; font-weight:600; }
+  .btn.ghost { background:none; border-color:transparent; color:#94a3b8; }
+  .btn.on { background:#1e2540; border-color:#4f5bd5; color:#c7d2fe; }
+  kbd { font-family: ui-monospace, Consolas, monospace; font-size:10px; border:1px solid #3a3f4b; border-bottom-width:2px; border-radius:4px; padding:0 4px; color:#cbd5e1; background:#151821; }
+
+  /* ---------- timeline ---------- */
+  .ed { border:1px solid #2a2d35; border-radius:12px; overflow:hidden; background:#0b0c10; font-size:11px; }
+  .tbar { display:flex; align-items:center; gap:6px; padding:6px 10px; border-bottom:1px solid #1f2229; background:#0e0f13; }
+  .tc { font-family: ui-monospace, Consolas, monospace; color:#fbbf24; font-size:13px; letter-spacing:.5px; margin-right:6px; }
+  .sp { flex:1; }
+  .tl { display:grid; grid-template-columns:56px minmax(0,1fr); }
+  .hd { border-right:1px solid #1f2229; background:#0e0f13; }
+  .hd div { height:34px; display:flex; align-items:center; padding-left:9px; color:#94a3b8; font-weight:600; border-bottom:1px solid #16181d; }
+  .hd div.r { height:22px; } .hd div.a { height:38px; }
+  .lanes { position:relative; }
+  .lane { position:relative; height:34px; border-bottom:1px solid #16181d; }
+  .lane.a { height:38px; background:#0d1013; }
+  .ruler { position:relative; height:22px; border-bottom:1px solid #1f2229; background:#0e0f13; }
+  .ruler span { position:absolute; top:5px; font-size:9.5px; color:#64748b; font-family: ui-monospace, Consolas, monospace; transform:translateX(-50%); }
+  .ruler i { position:absolute; bottom:0; width:1px; height:5px; background:#334155; }
+  .clip { position:absolute; top:3px; bottom:3px; border-radius:4px; overflow:hidden; border:1px solid #3b6d5a; background:#1d3b31; color:#d1fae5; font-size:10px; padding:2px 6px; white-space:nowrap; }
+  .clip.v1 { background:repeating-linear-gradient(90deg,#283447 0 44px,#1f2a3a 44px 46px); border-color:#2f3d52; color:#cbd5e1; }
+  .clip.v1 b { background:#2b4a8a; padding:0 5px; border-radius:2px; font-weight:600; }
+  .clip.ai { border-color:#4a5a8f; background:linear-gradient(180deg,#26304f,#1d2540); color:#dbe3ff; }
+  .clip .take { position:absolute; right:4px; top:2px; font-size:9px; background:#0b0c10cc; color:#a5b4fc; padding:0 4px; border-radius:3px; }
+  .line { position:absolute; top:4px; bottom:4px; border-radius:4px; background:#2a2440; border:1px solid #4a3f72; color:#ddd6fe; font-size:10px; padding:3px 6px; overflow:hidden; white-space:nowrap; }
+  .line.pick { background:#3b2f63; border-color:#a78bfa; box-shadow:0 0 0 1px #a78bfa inset; }
+  .ph { position:absolute; top:0; bottom:0; width:1px; background:#ef4444; z-index:5; }
+  .ph::before { content:""; position:absolute; top:0; left:-5px; border:5px solid transparent; border-top:7px solid #ef4444; }
+
+  .ghost { position:absolute; top:3px; bottom:3px; border-radius:4px; border:1.5px dashed #818cf8; background:rgba(99,102,241,.12); color:#c7d2fe; font-size:10px; padding:2px 6px; white-space:nowrap; overflow:hidden; z-index:3; }
+  .ghost .h { position:absolute; top:-1px; bottom:-1px; width:5px; background:#818cf8; }
+  .ghost .h.l { left:-2px; border-radius:3px 0 0 3px; } .ghost .h.r { right:-2px; border-radius:0 3px 3px 0; }
+  .ghost.run { border-style:solid; border-color:#5b63b5; background:repeating-linear-gradient(135deg,rgba(99,102,241,.22) 0 8px,rgba(99,102,241,.08) 8px 16px); }
+  .ghost .pbar { position:absolute; left:0; bottom:0; height:3px; background:#818cf8; }
+  .ghost .x { position:absolute; right:4px; top:2px; color:#94a3b8; }
+  .gaphint { position:absolute; top:3px; bottom:3px; border-radius:4px; border:1px dashed #3a4256; background:rgba(148,163,184,.05); color:#94a3b8; font-size:10px; display:flex; align-items:center; justify-content:center; gap:6px; }
+  .range { position:absolute; top:0; bottom:0; background:rgba(56,189,248,.08); border-left:1px solid #38bdf8; border-right:1px solid #38bdf8; z-index:1; pointer-events:none; }
+  .range .io { position:absolute; top:3px; font-size:9px; font-weight:700; color:#0b0c10; background:#38bdf8; padding:0 3px; border-radius:2px; }
+
+  /* popover anchored to a ghost */
+  .pop { position:absolute; z-index:10; width:360px; background:#15171d; border:1px solid #343947; border-radius:11px; box-shadow:0 14px 40px rgba(0,0,0,.55); font-size:11.5px; }
+  .pop::after { content:""; position:absolute; left:var(--arrow,40px); bottom:-7px; width:12px; height:12px; background:#15171d; border-right:1px solid #343947; border-bottom:1px solid #343947; transform:rotate(45deg); }
+  .pop .ph2 { display:flex; align-items:center; gap:8px; padding:8px 11px; border-bottom:1px solid #22252d; color:#94a3b8; }
+  .pop .ph2 b { color:#e2e8f0; font-weight:600; }
+  .pop .pb { padding:10px 11px; display:grid; gap:8px; }
+  .pop .pf { display:flex; align-items:center; gap:6px; padding:8px 11px; border-top:1px solid #22252d; }
+  .seg { display:inline-flex; border:1px solid #2c303a; border-radius:7px; overflow:hidden; }
+  .seg span { padding:3px 10px; color:#94a3b8; } .seg span.on { background:#1e2540; color:#c7d2fe; }
+  .ta { border:1px solid #2c303a; border-radius:8px; background:#0e1015; padding:7px 9px; color:#e2e8f0; min-height:46px; line-height:1.5; }
+  .ta .caret { display:inline-block; width:1px; height:12px; background:#c7d2fe; vertical-align:-2px; }
+  .refs { display:flex; gap:6px; flex-wrap:wrap; }
+  .ref { display:inline-flex; align-items:center; gap:6px; border:1px solid #2c303a; border-radius:7px; padding:3px 7px 3px 3px; color:#cbd5e1; background:#11131a; }
+  .ref.on { border-color:#4f5bd5; background:#1a1f36; }
+  .thumb { width:30px; height:18px; border-radius:3px; background:linear-gradient(135deg,#475569,#1e293b); }
+  .thumb.b { background:linear-gradient(135deg,#365a4b,#1d3b31); }
+  .info { color:#94a3b8; font-size:11px; line-height:1.5; }
+
+  /* step strip */
+  .steps4 { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+  @media (max-width:900px) { .steps4 { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  .st { border:1px solid #23262e; border-radius:10px; background:#0f1014; padding:8px; display:grid; gap:7px; font-size:11px; color:#94a3b8; }
+  .st b { color:#e2e8f0; font-weight:600; }
+  .mini { position:relative; height:30px; border:1px solid #1d2027; border-radius:6px; background:#0b0c10; }
+  .mini .clip, .mini .ghost, .mini .gaphint { top:4px; bottom:4px; }
+
+  /* inspector */
+  .insp { border:1px solid #2a2d35; border-radius:12px; background:#0e0f13; font-size:11.5px; overflow:hidden; }
+  .insp .tabs { display:flex; gap:2px; padding:6px; border-bottom:1px solid #1f2229; }
+  .insp .tabs span { padding:3px 10px; border-radius:6px; color:#94a3b8; } .insp .tabs span.on { background:#1e2230; color:#e2e8f0; }
+  .insp .sec { padding:10px 12px; border-bottom:1px solid #1a1c22; display:grid; gap:7px; }
+  .insp .sec h3 { font-size:11px; color:#94a3b8; text-transform:uppercase; letter-spacing:.6px; }
+  .kv { display:grid; grid-template-columns:70px minmax(0,1fr); gap:6px 8px; align-items:center; }
+  .kv span { color:#64748b; }
+  .field { border:1px solid #2c303a; border-radius:6px; background:#0b0c10; padding:3px 7px; color:#e2e8f0; }
+  .field.tcf { font-family: ui-monospace, Consolas, monospace; color:#fbbf24; }
+  .q { display:grid; gap:5px; }
+  .q div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; align-items:center; border:1px solid #20232b; border-radius:7px; padding:5px 7px; background:#101218; }
+  .q .bar { grid-column:1 / -1; height:3px; border-radius:99px; background:#1f2430; overflow:hidden; } .q .bar i { display:block; height:100%; background:#818cf8; }
+
+  /* batch list (Mock C) */
+  .batch { border:1px solid #2a2d35; border-radius:12px; background:#0e0f13; font-size:11.5px; overflow:hidden; }
+  .batch .bh { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid #1f2229; }
+  .batch .br { display:grid; grid-template-columns:150px minmax(0,1fr) 70px; gap:10px; align-items:start; padding:8px 12px; border-bottom:1px solid #17191f; }
+  .batch .br .say { color:#ddd6fe; } .batch .br .say small { display:block; color:#64748b; font-family: ui-monospace, Consolas, monospace; font-size:10px; margin-top:2px; }
+  .batch .bf { display:flex; align-items:center; gap:8px; padding:8px 12px; }
+
+  .common { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+  @media (max-width:1000px) { .common { grid-template-columns:1fr; } }
+  .common div { border:1px solid #23262e; border-radius:10px; padding:10px 12px; background:#0f1014; font-size:12.5px; color:#94a3b8; line-height:1.65; }
+  .common div b { display:block; color:#e2e8f0; font-weight:600; margin-bottom:3px; }
+</style>
+</head>
+<body>
+<main>
+  <div style="display:grid;gap:8px">
+    <h1>এডিট করতে করতে টাইমলাইনেই ছবি / ভিডিও বানানো, ঠিক জায়গায়</h1>
+    <p class="lead">এখন <b>Generate with AI</b> শুধু V2-তে, শুধু playhead-এর জায়গায়, আর একটা আলাদা window খোলে। বানানো শেষ না হওয়া পর্যন্ত window আটকে থাকে। নিচের তিনটে মকে <b>জায়গাটা আগে টাইমলাইনে ধরা হয়</b>: একটা ফাঁপা বাক্স (ghost) ঠিক যেখানে ক্লিপ বসবে সেখানে বসে যায়, ফ্রেম ধরে। বানানো চলার সময় আপনি এডিট চালিয়ে যান, শেষ হলে ক্লিপ ওই বাক্সেই এসে বসে।</p>
+  </div>
+
+  <!-- ================= MOCK A ================= -->
+  <section class="card pick">
+    <h2><span class="tag rec">Mock A</span>ফাঁকা জায়গায় ডাবল-ক্লিক: বাক্স বসে, তার ওপরেই ছোট লেখার ঘর</h2>
+
+    <div class="ed" style="overflow:visible;margin-top:200px">
+      <div class="tbar" style="border-radius:12px 12px 0 0">
+        <span class="tc">01:00:09:00</span>
+        <span class="btn ghost">⟲</span><span class="btn ghost">✂</span><span class="btn ghost">⧉ Snap</span>
+        <span class="sp"></span>
+        <span class="dim">2টো বানানো চলছে</span>
+      </div>
+      <div class="tl">
+        <div class="hd"><div class="r"></div><div>V3</div><div>V2</div><div>V1</div><div class="a">A1</div></div>
+        <div class="lanes">
+          <div class="ruler">
+            <span style="left:0%">01:00:00</span><span style="left:25%">01:00:05</span><span style="left:50%">01:00:10</span><span style="left:75%">01:00:15</span>
+            <i style="left:25%"></i><i style="left:50%"></i><i style="left:75%"></i>
+          </div>
+          <div class="lane">
+            <div class="ghost run" style="left:70%;width:20%">▣ Video · morning river <span class="dim">46%</span><span class="x">✕</span><div class="pbar" style="width:46%"></div></div>
+          </div>
+          <div class="lane">
+            <div class="clip" style="left:10%;width:20%">flower.mp4</div>
+            <div class="ghost" style="left:37.5%;width:18.5%"><span class="h l"></span>▢ 3.7 s<span class="h r"></span></div>
+            <div class="clip" style="left:65%;width:20%">temple.jpg</div>
+          </div>
+          <div class="lane"><div class="clip v1" style="left:0;width:100%"><b>V1 interview.mp4</b></div></div>
+          <div class="lane a">
+            <div class="line" style="left:2%;width:15%">আজ আমরা পাহাড়ে যাব</div>
+            <div class="line" style="left:21.5%;width:23%">ভোরের আলোয় মন্দিরটা দেখা যায়</div>
+            <div class="line" style="left:47%;width:16%">চারদিকে শুধু কুয়াশা</div>
+            <div class="line" style="left:66%;width:18%">তারপর নদীর ধারে বসি</div>
+            <div class="line" style="left:86%;width:12%">জল খুব ঠান্ডা</div>
+          </div>
+          <div class="ph" style="left:45%"></div>
+
+          <!-- popover over the ghost -->
+          <div class="pop" style="left:calc(37.5% - 30px);bottom:122px;--arrow:60px">
+            <div class="ph2"><b>Generate</b><span class="mono">V2 · 01:00:07:12 → 01:00:11:05</span><span class="sp"></span><span class="mono">3.7 s</span></div>
+            <div class="pb">
+              <div style="display:flex;gap:8px;align-items:center"><span class="seg"><span>Image</span><span class="on">Video</span></span><span class="sp"></span><span class="dim">Reel 9:16 (প্রজেক্টের মাপ)</span></div>
+              <div class="ta">Misty mountain temple at dawn, slow push in<span class="caret"></span></div>
+              <div class="refs">
+                <span class="ref on"><span class="thumb"></span>শুরু: V1-এর ফ্রেম 07:12</span>
+                <span class="ref"><span class="thumb b"></span>শেষ: পরের ক্লিপ</span>
+                <span class="ref">＋ ছবি দিন</span>
+              </div>
+              <div class="info">মডেল 4 s বানায় → 3.7 s বসবে, বাকি 0.3 s handle হয়ে থাকবে (পরে টেনে লম্বা করা যাবে)।</div>
+            </div>
+            <div class="pf"><span class="dim">~ 1 ক্লিপের খরচ</span><span class="sp"></span><span class="btn ghost">Esc</span><span class="btn pri">Generate <kbd style="background:none;border-color:#8b8ff0;color:#fff">Enter</kbd></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="steps4">
+      <div class="st"><b>১. ফাঁকা জায়গায় মাউস</b>
+        <div class="mini"><div class="clip" style="left:4%;width:24%">flower</div><div class="gaphint" style="left:30%;width:42%">ডাবল-ক্লিক · <kbd>G</kbd></div><div class="clip" style="left:74%;width:22%">temple</div></div>
+        ফাঁকা অংশটা হালকা দাগে দেখায়, শর্টকাট শুধু hover-এ।</div>
+      <div class="st"><b>২. বাক্স বসে</b>
+        <div class="mini"><div class="clip" style="left:4%;width:24%">flower</div><div class="ghost" style="left:30%;width:42%"><span class="h l"></span>▢ 7.0 s<span class="h r"></span></div><div class="clip" style="left:74%;width:22%">temple</div></div>
+        পুরো ফাঁকটা জুড়ে বসে। কিনারা টেনে ছোট করুন: playhead, লাইনের শুরু-শেষ, ক্লিপের কিনারায় snap করে।</div>
+      <div class="st"><b>৩. বানানো চলছে, আপনি এডিট করুন</b>
+        <div class="mini"><div class="clip" style="left:4%;width:24%">flower</div><div class="ghost run" style="left:38%;width:30%">▣ 46%<span class="x">✕</span><div class="pbar" style="width:46%"></div></div><div class="clip" style="left:74%;width:22%">temple</div></div>
+        বাক্সটা জায়গা ধরে রাখে। ripple-এ সরলে বাক্সও সরে, ক্লিপ সেখানেই নামে।</div>
+      <div class="st"><b>৪. হয়ে গেল</b>
+        <div class="mini"><div class="clip" style="left:4%;width:24%">flower</div><div class="clip ai" style="left:38%;width:30%">temple-dawn<span class="take">1/2 ↻</span></div><div class="clip" style="left:74%;width:22%">temple</div></div>
+        ↻ আবার বানালে নতুন take, আগেরটা থাকে। Retake-এর মতো 1/2 বদলানো যায়।</div>
+    </div>
+
+    <div class="note"><b>কীভাবে চলে</b>
+      <ul>
+        <li>যেকোনো V ট্র্যাকের (V2, V3 …) ফাঁকা জায়গায় <b>ডাবল-ক্লিক</b> = ফাঁকটা জুড়ে বাক্স। <kbd>G</kbd> = playhead থেকে 4 s-এর বাক্স, In/Out দেওয়া থাকলে ঠিক In থেকে Out। একদম ওপরের খালি সারিতে ডাবল-ক্লিক করলে নতুন ট্র্যাকে বসে।</li>
+        <li>বাক্সের ওপরেই ছোট লেখার ঘর, কোনো বড় window নেই। টাইমলাইনে ক্লিক করলে ঘর বন্ধ হয়, বাক্স থেকে যায়; বাক্সে আবার ক্লিক করলে লেখা ফেরে।</li>
+        <li>একসাথে কয়েকটা বানানো চলতে পারে (ওপরে V3-তে একটা 46%)। ✕ দিলে থামে, বাক্স মুছে যায়।</li>
+        <li>কোনো ক্লিপের ওপর কখনো বসে না: বাক্স শুধু ফাঁকে বা নতুন ট্র্যাকে।</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ================= MOCK B ================= -->
+  <section class="card">
+    <h2><span class="tag alt">Mock B</span>In / Out দিয়ে মাপ, ডানদিকে Inspector-এ Generate পাতা</h2>
+    <div class="two">
+      <div class="ed">
+        <div class="tbar"><span class="tc">01:00:07:12</span><span class="dim">In <kbd>I</kbd> · Out <kbd>O</kbd> · রুলারে টেনেও</span><span class="sp"></span></div>
+        <div class="tl">
+          <div class="hd"><div class="r"></div><div>V3</div><div>V2</div><div>V1</div><div class="a">A1</div></div>
+          <div class="lanes">
+            <div class="ruler">
+              <span style="left:0%">01:00:00</span><span style="left:25%">01:00:05</span><span style="left:50%">01:00:10</span><span style="left:75%">01:00:15</span>
+              <i style="left:25%"></i><i style="left:50%"></i><i style="left:75%"></i>
+            </div>
+            <div class="lane"></div>
+            <div class="lane">
+              <div class="clip" style="left:10%;width:20%">flower.mp4</div>
+              <div class="ghost" style="left:37.5%;width:26%">▢ বসবে এখানে · 5.2 s</div>
+              <div class="clip" style="left:65%;width:20%">temple.jpg</div>
+            </div>
+            <div class="lane"><div class="clip v1" style="left:0;width:100%"><b>V1 interview.mp4</b></div></div>
+            <div class="lane a">
+              <div class="line" style="left:2%;width:15%">আজ আমরা পাহাড়ে যাব</div>
+              <div class="line" style="left:21.5%;width:23%">ভোরের আলোয় মন্দিরটা দেখা যায়</div>
+              <div class="line" style="left:47%;width:16%">চারদিকে শুধু কুয়াশা</div>
+              <div class="line" style="left:66%;width:18%">তারপর নদীর ধারে বসি</div>
+            </div>
+            <div class="range" style="left:37.5%;width:26%"><span class="io" style="left:2px">I</span><span class="io" style="right:2px">O</span></div>
+            <div class="ph" style="left:37.5%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="insp">
+        <div class="tabs"><span>Video</span><span>Audio</span><span class="on">Generate</span></div>
+        <div class="sec"><h3>Where</h3>
+          <div class="kv">
+            <span>In</span><span class="field tcf">01:00:07:12</span>
+            <span>Out</span><span class="field tcf">01:00:12:17</span>
+            <span>Track</span><span class="field">V2 (ফাঁকা) ▾</span>
+          </div>
+        </div>
+        <div class="sec"><h3>What</h3>
+          <span class="seg"><span>Image</span><span class="on">Video</span></span>
+          <div class="ta">Misty mountain temple at dawn, slow push in</div>
+          <div class="refs"><span class="ref on"><span class="thumb"></span>আগের ফ্রেম</span><span class="ref on"><span class="thumb b"></span>পরের ফ্রেম</span></div>
+          <div class="info">আগের আর পরের ফ্রেম দিলে ক্লিপ দুপাশের সঙ্গে মিলিয়ে শুরু আর শেষ হয়।<br>মডেল 6 s বানায় → 5.2 s বসবে, 0.8 s handle।</div>
+          <div style="display:flex;gap:6px"><span class="sp"></span><span class="btn pri">Generate</span></div>
+        </div>
+        <div class="sec"><h3>Running</h3>
+          <div class="q">
+            <div><span>morning river <span class="dim mono">V3 · 01:00:14:00</span></span><span class="btn ghost">✕</span><span class="bar"><i style="width:46%"></i></span></div>
+            <div><span>temple-dawn <span class="dim mono">V2 · 01:00:07:12</span></span><span class="dim">queued</span></div>
+          </div>
+          <span class="info">সারিতে ক্লিক = playhead ওখানে যায়।</span>
+        </div>
+      </div>
+    </div>
+    <div class="note"><b>কীভাবে চলে</b>
+      <ul>
+        <li>DaVinci-র মতো <kbd>I</kbd> আর <kbd>O</kbd> দিয়ে, বা রুলারে টেনে মাপ ঠিক হয়। In/Out ঘরে টাইমকোড টাইপ করে ফ্রেম ধরে বদলানো যায়।</li>
+        <li>Track নিজে থেকে প্রথম ফাঁকা V ট্র্যাক বাছে; জায়গা না থাকলে "নতুন ট্র্যাক"।</li>
+        <li>সব কিছু Inspector-এ, টাইমলাইনের ওপর কিছু ভাসে না। কিন্তু টাইমলাইন থেকে চোখ সরাতে হয়, আর ধাপ একটা বেশি।</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ================= MOCK C ================= -->
+  <section class="card">
+    <h2><span class="tag alt">Mock C</span>ডাব লাইন বেছে: যতক্ষণ লাইন, ঠিক ততক্ষণের ক্লিপ, একসাথে অনেকগুলো</h2>
+    <div class="ed">
+      <div class="tbar"><span class="tc">01:00:04:08</span><span class="dim">৩টে লাইন বাছা</span><span class="sp"></span><span class="btn">▣ Generate for 3 lines…</span></div>
+      <div class="tl">
+        <div class="hd"><div class="r"></div><div>V3</div><div>V2</div><div>V1</div><div class="a">A1</div></div>
+        <div class="lanes">
+          <div class="ruler">
+            <span style="left:0%">01:00:00</span><span style="left:25%">01:00:05</span><span style="left:50%">01:00:10</span><span style="left:75%">01:00:15</span>
+            <i style="left:25%"></i><i style="left:50%"></i><i style="left:75%"></i>
+          </div>
+          <div class="lane">
+            <div class="ghost" style="left:21.5%;width:23%">▢ 1 · 4.6 s</div>
+            <div class="ghost" style="left:66%;width:18%">▢ 3 · 3.6 s</div>
+          </div>
+          <div class="lane">
+            <div class="clip" style="left:10%;width:20%">flower.mp4</div>
+            <div class="ghost" style="left:47%;width:16%">▢ 2 · 3.2 s</div>
+            <div class="clip" style="left:65%;width:20%">temple.jpg</div>
+          </div>
+          <div class="lane"><div class="clip v1" style="left:0;width:100%"><b>V1 interview.mp4</b></div></div>
+          <div class="lane a">
+            <div class="line" style="left:2%;width:15%">আজ আমরা পাহাড়ে যাব</div>
+            <div class="line pick" style="left:21.5%;width:23%">ভোরের আলোয় মন্দিরটা দেখা যায়</div>
+            <div class="line pick" style="left:47%;width:16%">চারদিকে শুধু কুয়াশা</div>
+            <div class="line pick" style="left:66%;width:18%">তারপর নদীর ধারে বসি</div>
+            <div class="line" style="left:86%;width:12%">জল খুব ঠান্ডা</div>
+          </div>
+          <div class="ph" style="left:21.5%"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="batch">
+      <div class="bh"><b>Generate for 3 lines</b><span class="seg"><span class="on">Image</span><span>Video</span></span><span class="sp"></span><span class="dim">প্রতি লাইনে একটা ক্লিপ, লাইনের ঠিক মাপে</span></div>
+      <div class="br"><div class="say">ভোরের আলোয় মন্দিরটা দেখা যায়<small>V3 · 01:00:04:07 · 4.6 s</small></div><div class="ta" style="min-height:0">Temple on a hill in soft dawn light</div><span class="dim">V2 ভরা → V3</span></div>
+      <div class="br"><div class="say">চারদিকে শুধু কুয়াশা<small>V2 · 01:00:09:10 · 3.2 s</small></div><div class="ta" style="min-height:0">Thick fog over green valley</div><span class="dim">V2</span></div>
+      <div class="br"><div class="say">তারপর নদীর ধারে বসি<small>V3 · 01:00:13:05 · 3.6 s</small></div><div class="ta" style="min-height:0">Two people sitting by a mountain river</div><span class="dim">V2 ভরা → V3</span></div>
+      <div class="bf"><span class="info">লেখাগুলো লাইনের মানে থেকে প্রস্তাব, আপনি বদলাবেন। একই চেহারা রাখতে: <span class="ref on" style="vertical-align:middle"><span class="thumb"></span>প্রথমটার ছবি বাকিগুলোয়</span></span><span class="sp"></span><span class="dim">~ 3 ক্লিপের খরচ</span><span class="btn pri">Generate 3</span></div>
+    </div>
+
+    <div class="note"><b>কীভাবে চলে</b>
+      <ul>
+        <li>A1-এ এক বা কয়েকটা লাইন বাছুন (Shift / Ctrl-ক্লিক), ডান-ক্লিক → <b>Generate for lines…</b>। প্রতিটা লাইনের ঠিক শুরু-শেষ জুড়ে একটা বাক্স।</li>
+        <li>V2-তে জায়গা না থাকলে ওপরের প্রথম ফাঁকা ট্র্যাকে বসে, কোনো ক্লিপ ঢাকে না।</li>
+        <li>লাইন পরে সরালে (Sync again, টানা) বাক্স/ক্লিপ লাইনের সঙ্গে যাবে কিনা, তা একটা প্রশ্ন: captions-এর মতো সঙ্গে নেওয়া যায়, তবে তাতে কাজ বাড়ে।</li>
+        <li>প্রস্তাবিত লেখা শুধু বোতাম টিপলে, আর প্রতিটা আপনি দেখে নেন।</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ================= COMMON ================= -->
+  <section class="card">
+    <h2>যেটাই বাছুন, সবেতে এক</h2>
+    <div class="common">
+      <div><b>জায়গা আগে ধরা</b>বাক্স একটা আসল জিনিস টাইমলাইনে: Undo-তে যায়, ripple-এ সরে, প্রজেক্টে সেভ হয়। অ্যাপ বন্ধ করে খুললে চলতি কাজ "আবার শুরু করুন / মুছুন" দেখায়।</div>
+      <div><b>মাপ ফ্রেম ধরে</b>ছবি = বাক্সের মাপেই still। ভিডিও মডেল 4 / 6 / 8 s বানায়: সবচেয়ে কাছের বড়টা বানিয়ে কেটে বসানো, বাকিটা handle। কখনো ধীর বা জোরে চালিয়ে মেলানো নয়।</div>
+      <div><b>ছবির মাপ প্রজেক্টের</b>Reel হলে 9:16, landscape হলে 16:9, ভিডিওর ফাইল থেকে পড়া। আলাদা করে বাছতে হয় না।</div>
+      <div><b>কিছু ঢাকে না</b>কোনো ক্লিপের ওপর বাক্স বসে না, লক করা ট্র্যাকে না। জায়গা না থাকলে নতুন ট্র্যাক।</div>
+      <div><b>খরচ আগে</b>Generate বোতামের পাশে আন্দাজ। একসাথে অনেক হলে মোট দেখায়।</div>
+      <div><b>আইকন</b>ঝিকমিক / "AI magic" আইকন নয়: ▢ ফাঁপা বাক্স, ▣ চলছে, ছবি/ফিল্মের সাধারণ আইকন আর লেখা "Generate"। (এখনকার বোতামে Sparkles আছে, ওটা বদলাবে।)</div>
+    </div>
+  </section>
+</main>
+</body>
+</html>
