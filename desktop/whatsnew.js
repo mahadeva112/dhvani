@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.165',
+    changes: [
+      'Tag your own script on Review: open a line to see the original with its pauses and play it, then click between any two words to put a tag there. What the original speaker did at that spot comes first; Hear the original hears just that line.',
+      'Tags you place by hand are voiced whatever the Expression (Off, Neutral or Natural), on Eleven v3/v4 or Sonic 3. The words never change.',
+    ],
+  },
+  {
     version: '1.5.164',
     changes: [
       'Video edit: Suggest visuals reads what is said and puts suggested pictures and videos on the timeline, each with why. Accept or Skip each one, then Generate them all. Refs holds your screenshots: their look, the things in them, or the very screen used as it is.',
