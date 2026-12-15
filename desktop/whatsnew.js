@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.167',
+    changes: [
+      'AI apps like Claude can now check their own dub: which lines run long or short, are late, silent or cut off, and what the QA page finds. They suggest fixes, change only what you agree to, and can undo their own last change.',
+      'AI apps can also translate in the app, keep your glossary terms, place expression tags on lines and pick the take that fits best. They wait for long work with progress, and keep to a credit limit if you set one.',
+    ],
+  },
+  {
     version: '1.5.166',
     changes: [
       'Generate boxes and every take of a generated clip are now saved with the project, and come back when you open it again.',
