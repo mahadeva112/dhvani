@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.159',
+    changes: [
+      '3-Step Script has a Prompts tab: make your own copy of the team\'s prompts, edit any step, and go back to the team\'s in one click. Warnings show if an edit removes a line the app needs.',
+      'Share your 3-Step prompts with the team from Tools → Presets.',
+    ],
+  },
+  {
     version: '1.5.158',
     changes: [
       'Generate an image or video from the Video edit timeline or the V2 track menu. DHVANI places the finished clip on V2 at the playhead.',
