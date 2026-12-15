@@ -142,6 +142,13 @@ test('image, video and translation use separate gateway settings', async (t) => 
     assert.match(result.stderr, /Duration: 00:00:02\.50/);
     assert.match(result.stderr, /Video: h264/);
     assert.doesNotMatch(result.stderr, /Audio:/);
+
+    const reel = await post(`${mediaUrl}/image`, { prompt: 'image bytes', clipSeconds: 1, width: 360, height: 640 });
+    if (!reel.ok) assert.fail(`Timeline image in a reel's shape failed (${reel.status}): ${await reel.text()}`);
+    const probe = spawnSync(binary, ['-hide_banner', '-i', 'pipe:0', '-f', 'null', '-'], {
+      input: Buffer.from(await reel.arrayBuffer()), encoding: 'utf8',
+    });
+    assert.match(probe.stderr, /360x640/, 'cropped to fill the timeline picture');
   });
 
   const videoResponse = await post(`${mediaUrl}/video`, { kind: 'video', prompt: 'move the camera' });

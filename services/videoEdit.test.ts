@@ -428,3 +428,27 @@ test('dragCaption slides a caption between touching neighbours, leaving no gap',
   assert.deepEqual(moved.map((c) => [c.start, c.end]), [[1, 3.5], [3.5, 5.5], [5.5, 7]]);
   assert.equal(dragCaption(JOINED, 1, 'move', 9)[1].end, 7 - MIN_CAPTION_SECONDS);
 });
+
+test('Generate boxes: a short gap is filled whole, a long one gets 4 s, boxes never cover clips or each other', async () => {
+  const { boxInGap, boxAtPlayhead, dragBox, openStretchAt } = await import('./videoEdit.ts');
+  const file = new File([], 'clip.mp4');
+  const clips = [
+    { id: 'a', file, start: 2, duration: 4 },
+    { id: 'b', file, start: 13, duration: 4 },
+  ];
+  assert.deepEqual(boxInGap(clips, [], 9, 30, 2), { track: 2, start: 6, end: 13 }, 'a 7 s gap is filled whole');
+  assert.deepEqual(boxInGap(clips, [], 20, 30, 2), { track: 2, start: 20, end: 24 }, 'a long gap: 4 s from the click');
+  assert.deepEqual(boxInGap(clips, [], 29, 30, 2), { track: 2, start: 26, end: 30 }, 'kept inside the gap');
+  assert.equal(boxInGap(clips, [], 3, 30, 2), null, 'not on a clip');
+  const held = [{ track: 2, start: 7, end: 9 }];
+  assert.equal(boxInGap(clips, held, 8, 30, 2), null, 'not on another box');
+  assert.deepEqual(openStretchAt(clips, held, 10, 30, 2), { start: 9, end: 13 });
+  assert.deepEqual(boxAtPlayhead(clips, [], 11, 30, 2), { track: 2, start: 11, end: 13 }, 'up to the next clip');
+  assert.deepEqual(boxAtPlayhead(clips, [], 3, 30, 2), { track: 3, start: 3, end: 7 }, 'V2 is full there: V3');
+  assert.deepEqual(boxAtPlayhead(clips, [], 3, 30, 3, new Set([3])), { track: 4, start: 3, end: 7 }, 'a locked track is skipped');
+  assert.equal(boxAtPlayhead(clips, [], 30, 30, 2), null, 'not past the end');
+  const box = { track: 2, start: 7, end: 10 };
+  assert.deepEqual(dragBox(box, null, 5, clips, [], 30), { track: 2, start: 10, end: 13 }, 'moves up to the next clip');
+  assert.deepEqual(dragBox(box, 'start', -5, clips, [], 30), { track: 2, start: 6, end: 10 }, 'the head stops at the clip before');
+  assert.deepEqual(dragBox(box, 'end', -9, clips, [], 30), { track: 2, start: 7, end: 7.5 }, 'never under half a second');
+});

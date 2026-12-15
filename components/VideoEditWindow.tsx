@@ -50,7 +50,7 @@ import { captionPresets, lookPatch, styleForCue, type CaptionStyle } from '../se
 import type { SaidWord } from '../services/videoEdit';
 import { spacingRem, type AppSpacing } from '../services/appSpacing';
 import { useAppSpacing } from './AppSize';
-import { TimelineGenerationWindow } from './TimelineGenerationWindow';
+import { frameFromVideo } from './GenerateBoxes';
 
 /*
  * Video edit: the dubbed video, its audio and its captions in one window over
@@ -1025,14 +1025,13 @@ export const VideoEditWindow: React.FC<{
     }),
     [groupIds, groupShift]
   );
-  const [generateAt, setGenerateAt] = useState<number | null>(null);
-  const closeGeneration = useCallback(() => setGenerateAt(null), []);
-  const openGeneration = (at: number) => {
-    if (clock.isPlaying) onTogglePlay();
-    setEditNote('');
-    setGenerateAt(at);
-  };
-  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, openGeneration, laneView, () => setFocus('clip'), blade, snap, clipGroup);
+  // Generate boxes: a still fills the picture as framed; a video can start from V1's frame there.
+  const generatePicture = videoSize ? (frame.ratio !== 'source' ? cropSize(videoSize, frame.ratio) : videoSize) : null;
+  const generation = useMemo(
+    () => ({ pictureSize: generatePicture, frameAt: video.url ? (t: number) => frameFromVideo(video.url, t) : null }),
+    [generatePicture?.width, generatePicture?.height, video.url]
+  );
+  const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap, clipGroup, generation);
   /*
    * Resolve's keys for the video clips, never while typing: Ctrl + B cuts,
    * Ctrl + T dissolves, Shift + R freezes, Ctrl + R puts the picked clip back
@@ -1093,6 +1092,7 @@ export const VideoEditWindow: React.FC<{
       else if (mod && !e.shiftKey && !e.altKey && k === 'r') {
         if (lane.picked && !lane.picked.freeze) lane.setSpeed(lane.picked.id, 1);
       } else if (!mod && !e.altKey && e.shiftKey && k === 'r') lane.freezeAtPlayhead();
+      else if (!mod && !e.altKey && e.shiftKey && k === 'g') lane.generateAtPlayhead();
       else if (mod || e.altKey) done = false;
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'clip' && lane.picked) done = lane.deletePicked(e.shiftKey);
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'look') done = dropLook();
@@ -3829,10 +3829,6 @@ export const VideoEditWindow: React.FC<{
           </section>
         </div>
       </div>
-      {generateAt !== null && (
-        <TimelineGenerationWindow at={generateAt} check={() => insertLane.generatedClipRoom(generateAt)}
-          onPlace={(file, hasAudio, signal) => insertLane.placeGenerated(file, generateAt, hasAudio, signal)} onClose={closeGeneration} />
-      )}
     </div>,
     document.getElementById('root') ?? document.body
   );

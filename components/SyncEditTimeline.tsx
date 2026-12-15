@@ -1517,6 +1517,8 @@ export interface ExtraLane {
   fileDrop?: 'video';
   /** The video track (2 = V2, …) a file dropped on this lane goes on. */
   videoTrack?: number;
+  /** A double-click on the lane (not on a box): the time under the pointer. */
+  onEmptyDoubleClick?: (time: number) => void;
   /** A right-click on its header: the track's menu (add tracks, move, delete). */
   onHeadMenu?: (e: React.MouseEvent) => void;
   /** Video edit can toggle this lane from View. Other extra lanes are always shown. */
@@ -5911,7 +5913,19 @@ export const SyncEditTimeline: React.FC<{
               data-video-track={lane.videoTrack}
               className="relative border-b border-edge bg-slate-950/40 overflow-hidden"
               style={{ height: extraHeight(lane) }}
-              title={lane.pick && videoMarquee ? 'Drag over empty lane to pick what the box covers (Ctrl adds to what is picked)' : undefined}
+              title={
+                [lane.pick && videoMarquee ? 'Drag over empty lane to pick what the box covers (Ctrl adds to what is picked)' : '', lane.onEmptyDoubleClick ? 'Double-click an empty spot to generate a picture or video there (Shift + G at the playhead)' : '']
+                  .filter(Boolean)
+                  .join(' · ') || undefined
+              }
+              onDoubleClick={
+                lane.onEmptyDoubleClick
+                  ? (e) => {
+                      if ((e.target as Element).closest?.('[data-no-gap], button')) return;
+                      lane.onEmptyDoubleClick?.(timeAt(e.clientX));
+                    }
+                  : undefined
+              }
               onPointerDown={lane.pick ? startVideoBox : undefined}
               onPointerMove={lane.pick ? moveVideoBox : undefined}
               onPointerUp={lane.pick ? endVideoBox : undefined}

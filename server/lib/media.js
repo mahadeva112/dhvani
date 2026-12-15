@@ -86,8 +86,19 @@ const run = (binary, args, { signal } = {}) =>
     });
   });
 
-/** Encode a still as a silent, seekable clip that the editor and exports can use directly. */
-export const stillToMp4 = async ({ bytes, type }, seconds, { binary, signal }) => {
+const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+const stillFit = (size) => {
+  if (!size) return 'pad=ceil(iw/2)*2:ceil(ih/2)*2';
+  const width = even(size.width);
+  const height = even(size.height);
+  return `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`;
+};
+
+/**
+ * Encode a still as a silent, seekable clip that the editor and exports can use directly.
+ * With `size`, the still is scaled and cropped to fill exactly that picture (the timeline's shape).
+ */
+export const stillToMp4 = async ({ bytes, type }, seconds, { binary, signal, size }) => {
   const id = randomUUID();
   const input = path.join(os.tmpdir(), `dhvani-${id}.${type.split('/')[1]}`);
   const output = path.join(os.tmpdir(), `dhvani-${id}.mp4`);
@@ -95,7 +106,7 @@ export const stillToMp4 = async ({ bytes, type }, seconds, { binary, signal }) =
     await fs.promises.writeFile(input, bytes, { signal });
     await run(binary, [
       '-hide_banner', '-loglevel', 'error', '-i', input,
-      '-vf', `trim=end_frame=1,pad=ceil(iw/2)*2:ceil(ih/2)*2,setsar=1,tpad=stop_mode=clone:stop_duration=${seconds}`,
+      '-vf', `trim=end_frame=1,${stillFit(size)},setsar=1,tpad=stop_mode=clone:stop_duration=${seconds}`,
       '-t', String(seconds), '-r', '30', '-an', '-c:v', 'libx264', '-preset', 'veryfast',
       '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output,
     ], { signal });

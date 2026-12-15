@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Sparkles, Trash2, Unlink2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
+import { useGenerateBoxes, type GenerateBox } from './GenerateBoxes';
 import { loadTimelineAudio } from '../services/originalAudio';
 import {
   DISSOLVE_SECONDS,
@@ -138,7 +139,6 @@ export const useVideoInsertLanes = (
   onSeek: (time: number) => void,
   tracks: VideoTracks | null | undefined,
   onTracksChange: (tracks: VideoTracks | null) => void,
-  onGenerateMedia: (at: number) => void,
   /** How V1 draws its picture (Filmstrip, Head and tail, Name only): the added clips follow it. */
   view: 'film' | 'ends' | 'name' = 'film',
   /** A clip was picked on its lane (the Clip page opens). */
@@ -149,6 +149,8 @@ export const useVideoInsertLanes = (
   snapOn = true,
   /** Video edit's one selection over clips, texts and looks. */
   group?: LaneGroup,
+  /** Generate boxes: the timeline's picture size, and V1's frame at a time to start a video from. */
+  generation?: { pictureSize: { width: number; height: number } | null; frameAt: ((t: number) => Promise<File>) | null },
 ) => {
   const picker = useRef<HTMLInputElement>(null);
   const pickFor = useRef<number | undefined>(undefined);
@@ -280,65 +282,38 @@ export const useVideoInsertLanes = (
     }
   };
 
-  const generatedClipRoom = (at: number) => {
-    const current = latest.current;
-    if (current.tracks?.locked?.includes(2)) throw new Error('Unlock V2 before adding an AI clip.');
-    if (at < 0) throw new Error('Move the playhead past the lead-in to generate a clip on V2.');
-    if (at >= current.limit) throw new Error('Move the playhead before the end of the video.');
-    const room = videoInsertRoomAt(current.clips, at, current.limit, 2);
-    if (!room) throw new Error('V2 has a clip at the playhead. Move the playhead to a gap on V2.');
-    return room;
-  };
-
-  const openGeneration = () => {
-    const at = ms(now());
-    try {
-      generatedClipRoom(at);
-      setMessage('');
-      onGenerateMedia(at);
-    } catch (error) {
-      setMessage((error as Error).message);
-    }
-  };
-
-  const placeGenerated = async (file: File, at: number, hasAudio: boolean, signal: AbortSignal) => {
+  /** A generated clip into its box: at the box's place, or on a free track over it when something moved in meanwhile. */
+  const landGenerated = async (file: File, box: GenerateBox, hasAudio: boolean, signal: AbortSignal): Promise<string> => {
+    const duration = await readDuration(file, signal);
     signal.throwIfAborted();
-    if (importTask.current) throw new Error('Wait for the current video import to finish, then try adding the clip again.');
-    generatedClipRoom(at);
-    const task = new AbortController();
-    importTask.current = task;
-    setImporting(true);
-    const workSignal = AbortSignal.any([signal, task.signal]);
-    try {
-      const duration = await readDuration(file, workSignal);
-      workSignal.throwIfAborted();
-      if (!(duration > 0)) throw new Error('The generated clip could not be played. Try an H.264 MP4 or WebM.');
-      const clip: VideoInsert = { id: crypto.randomUUID(), file, duration, start: at, track: 2 };
-      let audio: VideoInsertAudio | null = null;
-      let audioNote = '';
-      if (hasAudio) {
-        try {
-          audio = await readInsertAudio(clip, workSignal);
-        } catch (error) {
-          workSignal.throwIfAborted();
-          console.warn(`Could not read the audio of ${file.name}:`, error);
-          audioNote = ' Could not read the clip’s audio.';
-        }
+    if (!(duration > 0)) throw new Error('The generated clip could not be played. Try an H.264 MP4 or WebM.');
+    const length = ms(box.end - box.start);
+    const fresh: VideoInsert = { id: crypto.randomUUID(), file, duration, start: box.start, track: box.track, ...(duration > length + 0.001 && { length }) };
+    let audio: VideoInsertAudio | null = null;
+    if (hasAudio) {
+      try {
+        audio = await readInsertAudio(fresh, signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        console.warn(`Could not read the audio of ${file.name}:`, error);
       }
-      workSignal.throwIfAborted();
-      const room = generatedClipRoom(at);
-      const current = latest.current;
-      const trimmed = room < ms(duration);
-      const placed = placeVideoInsert(trimmed ? { ...clip, length: room } : clip, at, current.clips, current.limit, 2);
-      if (!placed) throw new Error('The generated clip could not fit at the playhead on V2.');
-      current.onChange([...current.clips, placed], current.limit, audio ? [audio] : [], { linked: true });
-      pick(placed.id);
-      onSeek(placed.start);
-      setMessage(`Added ${file.name} to V2${trimmed ? ' and trimmed it to fit the gap' : ''}.${audioNote}`);
-    } finally {
-      importTask.current = null;
-      if (!task.signal.aborted) setImporting(false);
     }
+    signal.throwIfAborted();
+    const current = latest.current;
+    const lockedNow = new Set(current.tracks?.locked ?? []);
+    let placed = lockedNow.has(box.track) ? null : placeVideoInsert(fresh, box.start, current.clips, current.limit, box.track);
+    if (!placed) {
+      let track = freeVideoTrack(fresh, current.clips, current.limit, box.track + 1);
+      while (lockedNow.has(track)) track = freeVideoTrack(fresh, current.clips, current.limit, track + 1);
+      placed = placeVideoInsert(fresh, box.start, current.clips, current.limit, track);
+    }
+    if (!placed) throw new Error('No room for the generated clip on any video track.');
+    current.onChange([...current.clips, placed], current.limit, audio ? [audio] : [], { linked: true });
+    const short = duration < length - 0.05;
+    setMessage(
+      `${file.name} is on V${insertTrack(placed)}${insertTrack(placed) !== box.track ? ` (V${box.track} had a clip there by then)` : ''}${short ? `; it came back ${duration.toFixed(1)} s long, shorter than the box` : ''}.`
+    );
+    return placed.id;
   };
 
   /**
@@ -615,22 +590,22 @@ export const useVideoInsertLanes = (
     change(clips.map((c) => (c.id === id ? (clip.detached ? rest : { ...clip, detached: true }) : c)));
   };
 
-  /** Replace: another file plays in the clip's place, keeping its place, length, look and fades. */
-  const replaceWith = async (id: string, file: File) => {
-    if (importTask.current) return;
+  /** Replace: another file plays in the clip's place, keeping its place, length, look and fades. The clip's new id. */
+  const replaceWith = async (id: string, file: File, quiet = false): Promise<string | null> => {
+    if (importTask.current) return null;
     const task = new AbortController();
     importTask.current = task;
     setImporting(true);
     setMessage('');
     try {
       const duration = await readDuration(file, task.signal);
-      if (task.signal.aborted) return;
+      if (task.signal.aborted) return null;
       const { clips: current, limit: end } = latest.current;
       const old = current.find((c) => c.id === id);
-      if (!old) return;
+      if (!old) return null;
       if (!(duration > 0)) {
         setMessage(`${file.name} cannot play here. Try an H.264 MP4 or WebM.`);
-        return;
+        return null;
       }
       const length = videoInsertEnd(old, end) - old.start;
       const speed = old.freeze ? 1 : insertSpeed(old);
@@ -652,16 +627,17 @@ export const useVideoInsertLanes = (
           audio = [{ buffer, record: { id: fresh.id, name: file.name, blob, duration: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels } }];
         }
       } catch (err) {
-        if (task.signal.aborted) return;
+        if (task.signal.aborted) return null;
         console.warn(`Could not read the audio of ${file.name}:`, err);
       }
-      if (task.signal.aborted) return;
+      if (task.signal.aborted) return null;
       const live = latest.current;
-      if (!live.clips.some((c) => c.id === id)) return;
+      if (!live.clips.some((c) => c.id === id)) return null;
       live.onChange(live.clips.map((c) => (c.id === id ? fresh : c)), live.limit, audio, { linked: true });
       const short = ms(length) - (fresh.length ?? 0) > 0.05;
-      setMessage(short ? `${file.name} is shorter than the clip it replaced: the clip ends with it.` : '');
+      if (!quiet || short) setMessage(short ? `${file.name} is shorter than the clip it replaced: the clip ends with it.` : '');
       pick(fresh.id);
+      return fresh.id;
     } finally {
       importTask.current = null;
       if (!task.signal.aborted) setImporting(false);
@@ -672,6 +648,22 @@ export const useVideoInsertLanes = (
     replaceFor.current = id;
     replacer.current?.click();
   };
+
+  /** Generate boxes: a picture or video made right where a box holds the spot. */
+  const gen = useGenerateBoxes({
+    clips,
+    limit,
+    top,
+    locked,
+    pictureSize: generation?.pictureSize ?? null,
+    frameAt: generation?.frameAt ?? null,
+    now,
+    snapOn,
+    land: landGenerated,
+    retake: (id, file) => replaceWith(id, file),
+    flip: (id, file) => replaceWith(id, file, true),
+    onMessage: setMessage,
+  });
 
   /** ↑ / ↓: the playhead to the previous or next video cut. */
   const cutTimes = () => [...new Set(clips.flatMap((c) => [c.start, videoInsertEnd(c, limit)]))].sort((a, b) => a - b);
@@ -1044,6 +1036,8 @@ export const useVideoInsertLanes = (
                 </span>
               )}
             </button>
+            {/* A generated clip: its take number and Generate again, at the end of the name band */}
+            {gen.badge(clip)}
             {!lock && (
               // The lower half slips: the clip stays put, what it plays moves.
               <span
@@ -1119,6 +1113,7 @@ export const useVideoInsertLanes = (
       color: '#a78bfa',
       fileDrop: 'video',
       videoTrack: track,
+      onEmptyDoubleClick: (at) => gen.addInGap(track, at),
       onHeadMenu: (e) => openTrackMenu(e, track),
       head: (
         <>
@@ -1186,9 +1181,9 @@ export const useVideoInsertLanes = (
           className={`absolute inset-0 pointer-events-none ${isHidden ? 'opacity-35' : ''}`}
           style={isLockedTrack ? { background: 'repeating-linear-gradient(135deg, rgba(251,191,36,.06) 0 6px, transparent 6px 12px)' } : undefined}
         >
-          {onTrack.length === 0 && !ghostHere && !ghostAbove && (
+          {onTrack.length === 0 && !ghostHere && !ghostAbove && !gen.hasBoxes(track) && (
             <span className="absolute inset-y-0 left-2 flex items-center text-[11px] text-slate-500">
-              {track === 2 && clips.length === 0 ? 'Drop videos here, as many as you like' : 'Drop a video here'}
+              {track === 2 && clips.length === 0 ? 'Drop videos here, as many as you like · double-click to generate one' : 'Drop a video here · double-click to generate one'}
             </span>
           )}
           {onTrack.map((clip) =>
@@ -1224,6 +1219,7 @@ export const useVideoInsertLanes = (
               </button>
             );
           })}
+          {gen.render(track, lane)}
           {ghostHere && renderClip(ghostHere, lane, moving?.ok ? 'ok' : 'bad')}
           {ghostAbove && (
             <>
@@ -1238,15 +1234,17 @@ export const useVideoInsertLanes = (
 
   // No V2 lane while it is bare: dropping or putting a video brings it, and a file
   // dragged over the window shows it as somewhere to drop.
-  const bare = v2Hidden && !draggingFile;
+  // A Generate box shows its track too, even a new one above the top.
+  const bare = v2Hidden && !draggingFile && gen.boxes.length === 0;
+  const highest = Math.max(top, ...gen.boxes.map((box) => box.track));
   const lanes: ExtraLane[] = [];
-  if (!bare) for (let track = top; track >= 2; track--) lanes.push(trackLane(track));
+  if (!bare) for (let track = highest; track >= 2; track--) lanes.push(trackLane(track));
 
   const tools = (
     <>
-      <button type="button" onClick={openGeneration} title="Generate an image or video at the playhead on V2"
+      <button type="button" onClick={() => gen.addAtPlayhead()} title="Generate a picture or video at the playhead (Shift + G) · or double-click an empty spot on a video track"
         className="h-7 px-2 inline-flex items-center gap-1.5 rounded-md text-[12px] text-violet-200 hover:bg-violet-500/15 cursor-default">
-        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Generate with AI
+        <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" /> Generate{gen.runningCount > 0 ? ` · ${gen.runningCount} making` : ''}
       </button>
       <input
         ref={replacer}
@@ -1338,7 +1336,7 @@ export const useVideoInsertLanes = (
               ...(menuTrack >= 2 ? [{ label: 'Add track below', icon: ArrowDown, on: () => addTrackAt(menuTrack) }] : []),
               { label: 'Add track on top', icon: ArrowUpToLine, on: () => addTrackAt(top + 1), disabled: menuTrack === top },
               ...(menuTrack >= 2 ? [{ label: 'Add video here…', icon: Plus, on: () => choose(menuTrack), disabled: importing || limit <= 0 || locked.has(menuTrack) }] : []),
-              ...(menuTrack === 2 ? [{ label: 'Generate with AI…', icon: Sparkles, on: openGeneration }] : []),
+              ...(menuTrack >= 2 ? [{ label: 'Generate at the playhead…', icon: ImagePlus, shortcut: 'Shift G', on: () => gen.addAtPlayhead(menuTrack), disabled: locked.has(menuTrack) }] : []),
             ],
             ...(menuTrack >= 2
               ? [
@@ -1367,6 +1365,7 @@ export const useVideoInsertLanes = (
       <>
         {contextMenu}
         {trackContextMenu}
+        {gen.popover}
       </>
     ),
     /** Opens a track's right-click menu (1 = V1, which only adds tracks above it). */
@@ -1375,8 +1374,8 @@ export const useVideoInsertLanes = (
     toggleDetach,
     replace,
     importFiles,
-    placeGenerated,
-    generatedClipRoom,
+    /** Shift + G: a Generate box at the playhead. */
+    generateAtPlayhead: () => gen.addAtPlayhead(),
     placeFromSource,
     status: importing ? 'Reading video and audio…' : message,
     picked: clips.find((c) => c.id === picked) ?? null,
