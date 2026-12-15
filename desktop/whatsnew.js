@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.162',
+    changes: [
+      'Natural tags are calmer: fewer tags, only where the speaker\'s delivery really changes, and no made-up pauses. Lines tagged earlier are heard again with the new rules on their own; tags you set by hand stay.',
+      'The Tags window has a Script tab: the whole dub as the voice reads it, with every tag where it goes, as lines or one paragraph, ready to copy.',
+      'Expression is now Off, Neutral or Natural. Expressive, which guessed emotion from the script, is gone; a project that used it opens with Natural.',
+    ],
+  },
+  {
     version: '1.5.161',
     changes: [
       'Generate on the timeline: double-click an empty spot on a video track (or press Shift + G) and a box holds that spot. Drag it or its edges for the exact place and length, write what to show, and keep editing while it is made.',
