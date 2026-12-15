@@ -107,6 +107,112 @@ export const shortModel = (name: string | null | undefined) => String(name ?? ''
 export const fetchStepModelChoices = (options: RequestOptions = {}) =>
   apiGet<{ backend: string; defaults: string[]; available: string[] }>('/translation/three-step/models', options);
 
+/* ---- Own prompts (Prompts tab) ---- */
+
+/**
+ * A set of the user's own three prompts, under a name. The team's prompts
+ * ship with the app and are never changed; a set is a copy the user edits.
+ * Sets are shared through Tools → Presets (.dhvanipreset).
+ */
+export interface ThreeStepPromptSet {
+  id: string;
+  name: string;
+  step1: string;
+  step2: string;
+  step3: string;
+  savedAt?: number;
+}
+
+export type PromptStep = 'step1' | 'step2' | 'step3';
+export const PROMPT_STEPS: { key: PromptStep; label: string }[] = [
+  { key: 'step1', label: 'Step 1 · Translate' },
+  { key: 'step2', label: 'Step 2 · Review' },
+  { key: 'step3', label: 'Step 3 · Proof & shorten' },
+];
+
+export const PROMPT_SETS_KEY = 'dhvani_three_step_prompt_sets';
+const ACTIVE_SET_KEY = 'dhvani_three_step_prompt_active';
+export const PROMPT_SETS_EVENT = 'dhvani:three-step-prompts-changed';
+
+export const isPromptSet = (value: unknown): value is ThreeStepPromptSet => {
+  const v = value as ThreeStepPromptSet;
+  return !!v && typeof v === 'object' && typeof v.id === 'string' && !!v.id.trim() && typeof v.name === 'string' && !!v.name.trim() &&
+    typeof v.step1 === 'string' && typeof v.step2 === 'string' && typeof v.step3 === 'string';
+};
+
+export const loadPromptSets = (): ThreeStepPromptSet[] => {
+  try {
+    const list = JSON.parse(localStorage.getItem(PROMPT_SETS_KEY) || '[]');
+    return Array.isArray(list) ? list.filter(isPromptSet) : [];
+  } catch {
+    return [];
+  }
+};
+
+export const savePromptSets = (sets: ThreeStepPromptSet[]) => {
+  localStorage.setItem(PROMPT_SETS_KEY, JSON.stringify(sets));
+  try {
+    window.dispatchEvent(new Event(PROMPT_SETS_EVENT));
+  } catch {
+    /* no window in tests */
+  }
+};
+
+/** The set 3-Step Script runs with, or null for the team's prompts. */
+export const activePromptSet = (): ThreeStepPromptSet | null => {
+  let id = '';
+  try {
+    id = localStorage.getItem(ACTIVE_SET_KEY) || '';
+  } catch {
+    return null;
+  }
+  return id ? loadPromptSets().find((set) => set.id === id) ?? null : null;
+};
+
+/** '' goes back to the team's prompts; own sets stay kept. */
+export const setActivePromptSet = (id: string) => {
+  if (id) localStorage.setItem(ACTIVE_SET_KEY, id);
+  else localStorage.removeItem(ACTIVE_SET_KEY);
+};
+
+export const newPromptSetId = () => `tsp_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/** The prompts to send: none while the team's are in use. An empty step means the team's. */
+export const promptsToSend = (): Record<PromptStep, string> | null => {
+  const set = activePromptSet();
+  return set ? { step1: set.step1, step2: set.step2, step3: set.step3 } : null;
+};
+
+export interface TeamPrompts extends Record<PromptStep, string> {
+  /** The LANGUAGE NOTES headings the app writes notes under, by kind of note. */
+  noteHeadings: Record<keyof ThreeStepNotes, string[]>;
+}
+
+export const fetchTeamPrompts = (options: RequestOptions = {}) => apiGet<TeamPrompts>('/translation/three-step/prompts', options);
+
+/**
+ * What an edited prompt lost that the app relies on: the "TARGET LANGUAGE:"
+ * line (where the dub language is written in), the LANGUAGE NOTES lists the
+ * notes go into, and in Steps 1 and 2 the heading before the script, which the
+ * Steps tab shows on its own. An empty prompt uses the team's, so it lost nothing.
+ */
+export const promptWarnings = (text: string, step: PromptStep, team: TeamPrompts | null): string[] => {
+  if (!text.trim() || !team) return [];
+  const out: string[] = [];
+  if (!/^TARGET LANGUAGE:/m.test(text)) out.push('No "TARGET LANGUAGE:" line, so the language you dub into is never written into this prompt.');
+  for (const kind of NOTE_KINDS) {
+    const gone = (team.noteHeadings[kind.key] || []).filter((heading) => team[step].includes(heading) && !text.includes(heading));
+    for (const heading of gone) out.push(`The list "${heading}" is gone, so "${kind.label}" notes no longer go into this step.`);
+  }
+  if (step === 'step1' && /Script for Tuning/.test(team.step1) && !/Script for Tuning/.test(text)) {
+    out.push('No "Script for Tuning" heading, so the Steps tab shows Step 1\'s whole reply, English included.');
+  }
+  if (step === 'step2' && /dubbing script/i.test(team.step2) && !/dubbing script/i.test(text)) {
+    out.push('No "=== … dubbing script ===" heading, so the Steps tab shows Step 2\'s whole reply.');
+  }
+  return out;
+};
+
 /*
  * Step 1 and Step 2 answer with the English first and the script after a
  * heading ("Hindi Script for Tuning", "=== Hindi dubbing script ==="). The
@@ -171,6 +277,7 @@ export const continueThreeStep = (
       ...(talkRate && { talkRate }),
       languageNotes: notesToSend(targetLanguage),
       stepModels: stepModelsToSend(),
+      prompts: promptsToSend(),
     },
     keys,
     signal,

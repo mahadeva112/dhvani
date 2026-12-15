@@ -1,5 +1,5 @@
 import { AudioSegment, WordTimestamp, type ThreeStepPart, type TranslationDoubt } from '../types';
-import type { ThreeStepNotes, StepModels } from './threeStep';
+import type { ThreeStepNotes, StepModels, PromptStep } from './threeStep';
 import { apiStream, apiJson, apiGet, apiUpload, DhvaniApiError, StreamEvent, RequestOptions } from './apiClient';
 
 /**
@@ -259,6 +259,7 @@ export const retranslateCues = async (
     threeStep = false,
     languageNotes,
     stepModels,
+    threeStepPrompts,
     savedTerms,
     jobId: givenJobId,
     rejoin = false,
@@ -286,6 +287,8 @@ export const retranslateCues = async (
     languageNotes?: ThreeStepNotes | null;
     /** 3-Step Script: the model picked for each step; a step without one uses the app's. */
     stepModels?: StepModels | null;
+    /** 3-Step Script: the user's own prompts (Prompts tab); none = the team's. */
+    threeStepPrompts?: Record<PromptStep, string> | null;
     /** The term list of the project's last translation into this language with this style. */
     savedTerms?: SavedTranslationTerms | null;
     /** The backend's id for this translation; a new one when absent. */
@@ -327,7 +330,7 @@ export const retranslateCues = async (
         pausedText: segments[index].pausedTarget,
       }))
     : sourceCues;
-  const body = { cues, sourceLanguage, targetLanguage, customPrompt, ...(voiceRate && { voiceRate }), ...(speakerRates && Object.keys(speakerRates).length > 0 && { speakerRates }), ...(speakerGenders && { speakerGenders }), ...(fast && { fast }), ...(natural && { natural }), ...(threeStep && { threeStep }), ...(threeStep && languageNotes && { languageNotes }), ...(threeStep && stepModels && { stepModels }), ...(savedTerms && { savedTerms }), jobId };
+  const body = { cues, sourceLanguage, targetLanguage, customPrompt, ...(voiceRate && { voiceRate }), ...(speakerRates && Object.keys(speakerRates).length > 0 && { speakerRates }), ...(speakerGenders && { speakerGenders }), ...(fast && { fast }), ...(natural && { natural }), ...(threeStep && { threeStep }), ...(threeStep && languageNotes && { languageNotes }), ...(threeStep && stepModels && { stepModels }), ...(threeStep && threeStepPrompts && { threeStepPrompts }), ...(savedTerms && { savedTerms }), jobId };
 
   // Cancel stops the backend too: it outlives the request on purpose, so it is told to send no more batches.
   const stopBackend = () => {

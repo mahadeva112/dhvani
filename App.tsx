@@ -12,7 +12,7 @@ import { TEXT_TITLES, newTextItem, newTitleItem, normalizeTextItems } from './se
 import { fetchAgentProject, markAgentImported, saveAgentProjectFile } from './services/agentJobs';
 import { ExpressDubWizard, stepForJob } from './components/ExpressDubWizard';
 import type { TranslationModeOptions } from './components/TranslationModeSelect';
-import { notesToSend, stepModelsToSend } from './services/threeStep';
+import { activePromptSet, notesToSend, promptsToSend, stepModelsToSend } from './services/threeStep';
 import { useTrackMixer } from './components/useTrackMixer';
 import { readOptions, syncFraction } from './components/SyncPanel';
 import { VoiceSettingsModal } from './components/VoiceSettingsModal';
@@ -1524,7 +1524,7 @@ export default function App() {
             fast,
             natural,
             threeStep,
-            ...(threeStep && { languageNotes: notesToSend(targetLang), stepModels: stepModelsToSend() }),
+            ...(threeStep && { languageNotes: notesToSend(targetLang), stepModels: stepModelsToSend(), threeStepPrompts: promptsToSend() }),
             ...(rejoin && lost && { jobId: lost.id, rejoin: true }),
             onStart: (id) => {
               runId = id;
@@ -1557,7 +1557,7 @@ export default function App() {
           ...(terms && { translationTerms: { targetLanguage: targetLang, promptKey, ...terms } }),
           // Dub only part: the doubts about lines outside it stay.
           // The Steps window reads these; another mode's translation leaves none.
-          threeStepRun: threeStep && threeStepSteps ? { targetLanguage: targetLang, talkRate: threeStepSteps.talkRate, parts: threeStepSteps.steps, at: Date.now() } : null,
+          threeStepRun: threeStep && threeStepSteps ? { targetLanguage: targetLang, talkRate: threeStepSteps.talkRate, parts: threeStepSteps.steps, at: Date.now(), promptSet: activePromptSet()?.name ?? null } : null,
           translationDoubts: keepDoubts(activeJob.dubPart ? (activeJob.translationDoubts || []).filter((d) => !d.cueIds.some((id) => translatedById.has(String(id)))) : [], doubts),
         });
       } catch (err: any) {

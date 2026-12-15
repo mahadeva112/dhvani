@@ -5,7 +5,16 @@ import { Select, languageOptions } from './Select';
 import { diffWords } from '../services/wordDiff';
 import {
   NOTE_KINDS,
+  PROMPT_SETS_EVENT,
+  PROMPT_STEPS,
   STEP_MODEL_ROWS,
+  activePromptSet,
+  fetchTeamPrompts,
+  loadPromptSets,
+  newPromptSetId,
+  promptWarnings,
+  savePromptSets,
+  setActivePromptSet,
   continueThreeStep,
   fetchStepModelChoices,
   loadStepModels,
@@ -17,7 +26,10 @@ import {
   saveNotes,
   stepText,
   withScriptPart,
+  type PromptStep,
   type StepModels,
+  type TeamPrompts,
+  type ThreeStepPromptSet,
   type ThreeStepNotes,
 } from '../services/threeStep';
 import type { AudioSegment, ThreeStepPart, ThreeStepRun } from '../types';
@@ -29,9 +41,11 @@ import type { AudioSegment, ThreeStepPart, ThreeStepRun } from '../types';
  * that part change as one Undo step in Review). Language notes: the team's
  * settled words per language, written into the prompts' LANGUAGE NOTES.
  * Models: the model each step runs on (the app's own unless one is picked).
+ * Prompts: the user's own copies of the three prompts, under a name; the
+ * team's stay as they ship and are one pick away.
  */
 
-export type ThreeStepTab = 'steps' | 'notes' | 'models';
+export type ThreeStepTab = 'steps' | 'notes' | 'models' | 'prompts';
 
 const STEP_NAMES: Record<1 | 2 | 3, string> = { 1: 'Step 1 · Translate', 2: 'Step 2 · Review', 3: 'Step 3 · Proof & shorten' };
 const RUN_LABEL: Record<1 | 2 | 3, string> = { 1: 'Run Steps 2–3 from here', 2: 'Run Step 3 from here', 3: 'Place on the lines' };
@@ -111,6 +125,78 @@ export const ThreeStepWindow: React.FC<{
     saveStepModels(next);
   };
   const pickedCount = Object.values(stepModels).filter(Boolean).length;
+
+  // Prompts: the team's (from the app) or one of the user's own sets, edited here.
+  const [team, setTeam] = useState<TeamPrompts | null>(null);
+  const [teamError, setTeamError] = useState('');
+  useEffect(() => {
+    if (tab !== 'prompts' || team) return;
+    const controller = new AbortController();
+    fetchTeamPrompts({ signal: controller.signal })
+      .then(setTeam)
+      .catch((err) => !controller.signal.aborted && setTeamError(err instanceof Error ? err.message : "The team's prompts did not load."));
+    return () => controller.abort();
+  }, [tab, team]);
+  const [sets, setSets] = useState<ThreeStepPromptSet[]>(loadPromptSets);
+  const [activeId, setActiveId] = useState(() => activePromptSet()?.id ?? '');
+  const savedSet = sets.find((set) => set.id === activeId) ?? null;
+  const [promptDraft, setPromptDraft] = useState<ThreeStepPromptSet | null>(savedSet);
+  const [promptStep, setPromptStep] = useState<PromptStep>('step1');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const promptsDirty = !!promptDraft && !!savedSet && (['name', 'step1', 'step2', 'step3'] as const).some((key) => promptDraft[key] !== savedSet[key]);
+  useEffect(() => {
+    // Presets imported in Tools → Presets show here at once.
+    const reload = () => setSets(loadPromptSets());
+    window.addEventListener(PROMPT_SETS_EVENT, reload);
+    return () => window.removeEventListener(PROMPT_SETS_EVENT, reload);
+  }, []);
+  const writeSets = (next: ThreeStepPromptSet[]) => {
+    setSets(next);
+    savePromptSets(next);
+  };
+  const savePromptDraft = () => {
+    if (!promptDraft || !promptsDirty) return;
+    const name = promptDraft.name.trim() || savedSet?.name || 'My prompts';
+    const kept = { ...promptDraft, name, savedAt: Date.now() };
+    writeSets(sets.map((set) => (set.id === kept.id ? kept : set)));
+    setPromptDraft(kept);
+  };
+  const usePromptSet = (id: string, list = sets) => {
+    savePromptDraft();
+    setActivePromptSet(id);
+    setActiveId(id);
+    setPromptDraft(list.find((set) => set.id === id) ?? null);
+    setConfirmDelete(false);
+  };
+  const freeName = (base: string) => {
+    let name = base;
+    for (let i = 2; sets.some((set) => set.name.trim().toLowerCase() === name.toLowerCase()); i += 1) name = `${base} (${i})`;
+    return name;
+  };
+  const copyPrompts = () => {
+    const from = promptDraft ?? team;
+    if (!from) return;
+    const copy: ThreeStepPromptSet = {
+      id: newPromptSetId(),
+      name: freeName(promptDraft ? `${promptDraft.name.trim() || 'My prompts'} copy` : 'My prompts'),
+      step1: from.step1,
+      step2: from.step2,
+      step3: from.step3,
+      savedAt: Date.now(),
+    };
+    const next = [...sets, copy];
+    writeSets(next);
+    usePromptSet(copy.id, next);
+  };
+  const deletePrompts = () => {
+    if (!savedSet) return;
+    const next = sets.filter((set) => set.id !== savedSet.id);
+    writeSets(next);
+    setActivePromptSet('');
+    setActiveId('');
+    setPromptDraft(null);
+    setConfirmDelete(false);
+  };
 
   const texts = useMemo(() => (part ? { 1: stepText(part, 1), 2: stepText(part, 2), 3: stepText(part, 3) } : null), [part]);
   const range = part ? partRange(part, segments) : null;
@@ -329,6 +415,97 @@ export const ThreeStepWindow: React.FC<{
     </div>
   );
 
+  const shownPrompt = promptDraft ? promptDraft[promptStep] : team?.[promptStep] ?? '';
+  const stepChanged = (step: PromptStep) => !!promptDraft && !!team && promptDraft[step].trim() !== '' && promptDraft[step].trim() !== team[step].trim();
+  const warnings = promptDraft ? promptWarnings(promptDraft[promptStep], promptStep, team) : [];
+  const setOptions = [
+    { value: '', label: "Team's prompts", hint: 'built in' },
+    ...sets.map((set) => ({ value: set.id, label: set.id === promptDraft?.id ? promptDraft.name || set.name : set.name })),
+  ];
+
+  const promptsBody = (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Select ariaLabel="Prompts 3-Step Script uses" value={activeId} onChange={(id) => usePromptSet(id)} options={setOptions} size="sm" className="w-56" />
+        {promptDraft ? (
+          <>
+            <input
+              aria-label="Name of these prompts"
+              value={promptDraft.name}
+              onChange={(e) => setPromptDraft({ ...promptDraft, name: e.target.value.slice(0, 60) })}
+              className="h-8 w-52 rounded-md border border-slate-700 bg-slate-950/60 px-2.5 text-[12.5px] text-slate-100 outline-none focus:border-indigo-500"
+            />
+            <button type="button" onClick={copyPrompts} className={toolSecondaryButton}>Copy</button>
+            <button
+              type="button"
+              onClick={() => (confirmDelete ? deletePrompts() : setConfirmDelete(true))}
+              onBlur={() => setConfirmDelete(false)}
+              className={confirmDelete ? `${toolSecondaryButton} border-rose-500/60 text-rose-200` : toolSecondaryButton}
+            >
+              {confirmDelete ? 'Delete these prompts?' : 'Delete'}
+            </button>
+            <button type="button" onClick={() => usePromptSet('')} className={`${toolTextButton} ml-auto`}>Use the team's prompts</button>
+          </>
+        ) : (
+          <>
+            <button type="button" onClick={copyPrompts} disabled={!team} className={toolSecondaryButton}>Make my own copy</button>
+            <span className="text-[12.5px] text-slate-400">The team's prompts as the app ships them. Make your own copy to change them; the team's stay as they are.</span>
+          </>
+        )}
+      </div>
+      <div className="flex items-center gap-1 border-b border-slate-700/60">
+        {PROMPT_STEPS.map(({ key, label }) => {
+          const flagged = promptDraft ? promptWarnings(promptDraft[key], key, team).length : 0;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setPromptStep(key)}
+              className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-1.5 text-[12.5px] font-medium cursor-default ${promptStep === key ? 'border-indigo-400 text-slate-100' : 'border-transparent text-slate-400 hover:text-slate-200'}`}
+            >
+              {label}
+              {flagged > 0 ? (
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" title={`${flagged} thing${flagged === 1 ? '' : 's'} to look at`} />
+              ) : stepChanged(key) ? (
+                <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" title="Changed from the team's" />
+              ) : null}
+            </button>
+          );
+        })}
+        {promptDraft && (
+          <span className="ml-auto flex items-center gap-3 pb-1 text-[11.5px] text-slate-500">
+            {!promptDraft[promptStep].trim() ? 'Empty: this step uses the team\'s prompt.' : stepChanged(promptStep) ? 'Changed from the team\'s' : 'Same as the team\'s'}
+            {stepChanged(promptStep) && team && (
+              <button type="button" onClick={() => setPromptDraft({ ...promptDraft, [promptStep]: team[promptStep] })} className={toolTextButton}>
+                Put back the team's
+              </button>
+            )}
+          </span>
+        )}
+      </div>
+      {teamError && !team ? (
+        <p className="text-[12.5px] text-rose-300">{teamError}</p>
+      ) : (
+        <textarea
+          aria-label={`${PROMPT_STEPS.find((s) => s.key === promptStep)?.label} prompt`}
+          value={shownPrompt}
+          readOnly={!promptDraft}
+          onChange={(e) => promptDraft && setPromptDraft({ ...promptDraft, [promptStep]: e.target.value })}
+          placeholder={promptDraft ? "Empty: this step uses the team's prompt." : 'Loading the team\'s prompts…'}
+          spellCheck={false}
+          className={`min-h-0 flex-1 resize-none rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 font-mono text-[12.5px] leading-5 text-slate-100 outline-none focus:border-indigo-500 ${promptDraft ? '' : 'text-slate-300'}`}
+        />
+      )}
+      {warnings.length > 0 && (
+        <ul className="flex flex-col gap-1 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[12px] text-amber-200">
+          {warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+
   return (
     <ToolWindow
       onClose={() => {
@@ -336,25 +513,41 @@ export const ThreeStepWindow: React.FC<{
         onClose();
       }}
       title="3-Step Script"
-      subtitle={run ? `${run.targetLanguage} · ${parts.length} part${parts.length === 1 ? '' : 's'} · the team's three prompts` : "The team's three prompts: translate, review, proof and shorten"}
+      subtitle={run ? `${run.targetLanguage} · ${parts.length} part${parts.length === 1 ? '' : 's'} · ${run.promptSet ? `prompts: ${run.promptSet}` : "the team's three prompts"}` : "The team's three prompts: translate, review, proof and shorten"}
       icon={ListOrdered}
       tone="indigo"
       widthClassName="max-w-[78rem]"
       heightClassName="h-[min(46rem,88vh)]"
       bodyScrolls={false}
-      closeOnBackdrop={!notesDirty && editing === null}
+      closeOnBackdrop={!notesDirty && !promptsDirty && editing === null}
       headerExtra={
         <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/60 p-0.5" role="tablist">
           {tabButton('steps', 'Steps')}
           {tabButton('notes', <>Language notes{count ? <span className="ml-1.5 text-slate-400">{count}</span> : null}</>)}
           {tabButton('models', <>Models{pickedCount ? <span className="ml-1.5 text-slate-400">{pickedCount}</span> : null}</>)}
+          {tabButton('prompts', <>Prompts{savedSet ? <span className="ml-1.5 h-1.5 w-1.5 rounded-full bg-indigo-400 inline-block align-middle" title={`Using ${savedSet.name}`} /> : null}</>)}
         </div>
       }
       footer={
         <>
           <span className="mr-auto text-[12px] text-slate-500">
-            {tab === 'steps' ? 'Running a step again uses translation credits for that part only.' : tab === 'models' ? 'Saved as you pick. The next 3-Step translation, and any step run again, uses them.' : notesDirty ? 'Not saved yet.' : ''}
+            {tab === 'steps'
+              ? 'Running a step again uses translation credits for that part only.'
+              : tab === 'models'
+                ? 'Saved as you pick. The next 3-Step translation, and any step run again, uses them.'
+                : tab === 'prompts'
+                  ? promptsDirty
+                    ? 'Not saved yet.'
+                    : `The next 3-Step translation, and any step run again, uses ${savedSet ? `“${savedSet.name}”` : "the team's prompts"}. Share them from Tools → Presets.`
+                  : notesDirty
+                    ? 'Not saved yet.'
+                    : ''}
           </span>
+          {tab === 'prompts' && promptDraft && (
+            <button type="button" onClick={savePromptDraft} disabled={!promptsDirty} className={toolSecondaryButton}>
+              Save prompts
+            </button>
+          )}
           {tab === 'notes' && (
             <button
               type="button"
@@ -372,6 +565,7 @@ export const ThreeStepWindow: React.FC<{
             type="button"
             onClick={() => {
               if (notesDirty) saveNotes(notesLanguage, notes);
+              savePromptDraft();
               onClose();
             }}
             disabled={running !== null}
@@ -382,7 +576,7 @@ export const ThreeStepWindow: React.FC<{
         </>
       }
     >
-      {tab === 'steps' ? stepsBody : tab === 'notes' ? notesBody : modelsBody}
+      {tab === 'steps' ? stepsBody : tab === 'notes' ? notesBody : tab === 'models' ? modelsBody : promptsBody}
     </ToolWindow>
   );
 };

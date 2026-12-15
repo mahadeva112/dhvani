@@ -32,3 +32,35 @@ test('short model names drop the provider', async () => {
   assert.equal(shortModel('gemini-3.1-pro-preview'), 'gemini-3.1-pro-preview');
   assert.equal(shortModel(null), '');
 });
+
+test('own prompts: warnings for lines the app needs, nothing for an empty step', async () => {
+  const { promptWarnings } = await import('./threeStep.ts');
+  const team = {
+    step1: 'TARGET LANGUAGE: Hindi\nTerms:\n-\n-\nHindi Script for Tuning',
+    step2: 'TARGET LANGUAGE: Hindi\n=== Hindi dubbing script ===',
+    step3: 'TARGET LANGUAGE: Hindi',
+    noteHeadings: { terms: ['Terms:'], spoken: [], heavy: [], wrongSense: [] },
+  };
+  assert.deepEqual(promptWarnings('', 'step1', team), []);
+  assert.deepEqual(promptWarnings(team.step1, 'step1', team), []);
+  const lost = promptWarnings('Translate this.', 'step1', team);
+  assert.equal(lost.length, 3);
+  assert.match(lost[0], /TARGET LANGUAGE/);
+  assert.match(lost[1], /"Terms:" is gone/);
+  assert.match(lost[2], /Script for Tuning/);
+  assert.equal(promptWarnings('TARGET LANGUAGE: x\nno heading', 'step2', team).length, 1);
+});
+
+test('own prompt sets go through a preset file and come back under a free name', async () => {
+  const { buildPresetFile, parsePresetFile, mergePresets } = await import('./presetShare.ts');
+  const set = { id: 'tsp_a', name: 'Sharper review', step1: 'one', step2: 'two', step3: '' };
+  const file = parsePresetFile(JSON.stringify(buildPresetFile({ threeStepPrompts: [set] })));
+  assert.deepEqual(file.threeStepPrompts, [set]);
+  const same = mergePresets('threeStepPrompts', [set], file.threeStepPrompts!);
+  assert.equal(same.skipped, 1);
+  const other = mergePresets('threeStepPrompts', [{ ...set, step2: 'mine' }], file.threeStepPrompts!);
+  assert.equal(other.added, 1);
+  assert.equal(other.list[1].name, 'Sharper review (2)');
+  assert.notEqual(other.list[1].id, 'tsp_a');
+  assert.deepEqual(parsePresetFile(JSON.stringify(buildPresetFile({ threeStepPrompts: [{ id: 'x', name: 'bad' } as any], syncPresets: [{ name: 's', options: {} }] }))).threeStepPrompts, undefined);
+});

@@ -7,12 +7,13 @@
  */
 
 import type { SrtOptions } from './srtService';
+import { PROMPT_SETS_EVENT, PROMPT_SETS_KEY, isPromptSet } from './threeStep.ts';
 
 export const PRESET_FILE_FORMAT = 'dhvani-presets';
 export const PRESET_FILE_EXTENSION = '.dhvanipreset';
 export const PRESETS_IMPORTED_EVENT = 'dhvani:presets-imported';
 
-export type PresetKind = 'captionLooks' | 'textLooks' | 'srtPresets' | 'syncPresets' | 'translationPrompts' | 'glossary';
+export type PresetKind = 'captionLooks' | 'textLooks' | 'srtPresets' | 'syncPresets' | 'translationPrompts' | 'threeStepPrompts' | 'glossary';
 
 type Item = Record<string, unknown>;
 
@@ -100,6 +101,16 @@ export const PRESET_KINDS: KindSpec[] = [
     nameField: 'name',
     valid: (p) => str(p.id) && String(p.id).startsWith('my_') && str(p.name) && typeof p.prompt === 'string',
     newId: (n) => `my_${stamp()}${n}`,
+  },
+  {
+    kind: 'threeStepPrompts',
+    label: '3-Step prompts',
+    hint: 'Your own 3-Step Script prompts (3-Step Script → Prompts)',
+    storageKey: PROMPT_SETS_KEY,
+    nameField: 'name',
+    valid: (p) => isPromptSet(p) && String(p.name).trim().length <= 60 && [p.step1, p.step2, p.step3].every((t) => String(t).length <= 60000),
+    newId: (n) => `tsp_${stamp()}${n}`,
+    events: [PROMPT_SETS_EVENT],
   },
   {
     kind: 'glossary',
@@ -242,7 +253,7 @@ export const mergePresets = (kind: PresetKind, here: Item[], incoming: Item[], n
       renamed += 1;
     }
     if (spec.newId) item.id = spec.newId(n);
-    if (kind === 'translationPrompts') item.savedAt = now;
+    if (kind === 'translationPrompts' || kind === 'threeStepPrompts') item.savedAt = now;
     list.push(item);
     added += 1;
   });

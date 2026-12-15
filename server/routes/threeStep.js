@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../errors.js';
-import { continueThreeStep } from '../providers/gemini/threeStepTranslation.js';
+import { continueThreeStep, NOTE_LISTS, TEAM_PROMPTS } from '../providers/gemini/threeStepTranslation.js';
 import { activeTextBackend } from '../providers/textModel.js';
 import { listGatewayModels } from '../providers/llmGateway/client.js';
 import { translationSetup } from '../env.js';
@@ -15,14 +15,15 @@ export const threeStepRouter = Router();
  * user edited the step before it in the Steps window. Body: `cues` (that
  * part's cues), `targetLanguage`, `from` (2, 3, or 4 = only place the
  * script), `step1` / `step2` / `step3` (the texts so far), `gapAfter`,
- * `talkRate`, `languageNotes`. Answers `{ translations: { cueId: line },
+ * `talkRate`, `languageNotes`, `stepModels`, `prompts` (the user's own
+ * prompts, Prompts tab; an empty step uses the team's). Answers `{ translations: { cueId: line },
  * steps: { cueIds, step1, step2, step3 }, modelUsed, doubts }`. Nothing is
  * applied here: the app puts the lines in, so Undo takes them out.
  */
 threeStepRouter.post(
   '/translation/three-step/continue',
   asyncHandler(async (req, res) => {
-    const { cues, targetLanguage, from, step1, step2, step3, stepModelsUsed = null, gapAfter = 0, talkRate, languageNotes = null, stepModels = null } = req.body || {};
+    const { cues, targetLanguage, from, step1, step2, step3, stepModelsUsed = null, gapAfter = 0, talkRate, languageNotes = null, stepModels = null, prompts = null } = req.body || {};
     if (!Array.isArray(cues) || !cues.length) throw new ApiError('No lines were sent.', { status: 400, code: 'no_cues' });
     if (!targetLanguage) throw new ApiError('No target language was given.', { status: 400, code: 'missing_target_language' });
     const result = await continueThreeStep(
@@ -44,6 +45,7 @@ threeStepRouter.post(
         gapAfter: Number(gapAfter) || 0,
         average: Number(talkRate) || undefined,
         languageNotes,
+        prompts,
         apiKey: req.get('x-gemini-key') || undefined,
       }
     );
@@ -75,5 +77,20 @@ threeStepRouter.get(
       }
     }
     res.json({ backend: activeTextBackend(), defaults, available });
+  })
+);
+
+/**
+ * GET /api/translation/three-step/prompts
+ *
+ * The team's three prompts as the app ships them (`step1`, `step2`, `step3`),
+ * and the LANGUAGE NOTES headings the app writes notes under (`noteHeadings`),
+ * so the Prompts tab can show them, go back to them and warn when an edit
+ * takes out a line the app needs.
+ */
+threeStepRouter.get(
+  '/translation/three-step/prompts',
+  asyncHandler(async (_req, res) => {
+    res.json({ ...TEAM_PROMPTS, noteHeadings: NOTE_LISTS });
   })
 );
