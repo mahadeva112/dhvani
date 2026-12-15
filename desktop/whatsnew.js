@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.169',
+    changes: [
+      'Video edit: right-click a clip (or V1 at the playhead) and choose Regenerate in your dub language. DHVANI cuts it into shots, reads each one, and makes it again with the video model, with its words in your language. Shots… shows old and new side by side; keep any shot as it was.',
+      'Subtitles burned into the video are found apart and left out of the new shots, since your dub has its own captions. One click marks a word as a subtitle or as part of the picture.',
+      'The track height panel in Video edit now shows whole.',
+    ],
+  },
+  {
     version: '1.5.168',
     changes: [
       'The Tags window has one switch, Tags On | Off. Off, the voice reads the plain script: no Natural tags, none of yours, no pace or pauses. Nothing is deleted; turn them on and they are all back.',
