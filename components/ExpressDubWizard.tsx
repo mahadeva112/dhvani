@@ -590,6 +590,9 @@ interface ExpressDubWizardProps {
   onExpressionLineChange?: (segment: AudioSegment, tagged: string) => void;
   /** Drops a line's own tags. */
   onExpressionLineReset?: (segment: AudioSegment) => void;
+  /** Tags off for this project: no tag reaches the voice; they are kept. */
+  tagsOff?: boolean;
+  onTagsOffChange?: (off: boolean) => void;
   /** The line as heard from the original, offered where the speaker did it. */
   heardOfLine?: (segment: AudioSegment) => string | null;
   /** Hears one line's part of the original now (Review's Hear the original); absent without the source audio. */
@@ -815,6 +818,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   oldExpressionOfLine,
   onExpressionLineChange,
   onExpressionLineReset,
+  tagsOff = false,
+  onTagsOffChange,
   heardOfLine,
   onHearLine,
   hearingLine,
@@ -5616,6 +5621,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           }}
                           expression={voiceExpression}
                           onExpressionChange={takesCues && onVoiceExpressionChange && !isSyncing ? onVoiceExpressionChange : undefined}
+                          tagsOff={tagsOff}
                         />
                       )}
                       {/* Every other line still being heard says so while its tags come. */}
@@ -5801,7 +5807,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   <>
                     <Tag className="w-3.5 h-3.5 text-indigo-300" aria-hidden="true" />
                     Tags
-                    <span className="text-slate-500 font-normal">· {voiceExpression === 'natural' ? 'Natural' : 'no Natural'}{paceView.on ? ' · pace on' : ''}</span>
+                    <span className="text-slate-500 font-normal">{tagsOff ? <span className="text-amber-300/90">· off</span> : <>· {voiceExpression === 'natural' ? 'Natural' : 'no Natural'}{paceView.on ? ' · pace on' : ''}</>}</span>
                   </>
                 }
                 width={448}
@@ -5815,6 +5821,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   oldDeliveryOf={oldExpressionOfLine ? (seg) => oldExpressionOfLine(seg)?.text ?? null : undefined}
                   natural={voiceExpression === 'natural' && Boolean(expressionPrep)}
                   onNatural={takesCues && onVoiceExpressionChange && !isSyncing ? () => onVoiceExpressionChange('natural') : undefined}
+                  tagsOff={tagsOff}
+                  onTagsOff={onTagsOffChange && !isSyncing ? onTagsOffChange : undefined}
                   openId={openCueId}
                   onPick={(seg) => {
                     setOpenCueId(String(seg.id));

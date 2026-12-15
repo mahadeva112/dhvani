@@ -50,6 +50,8 @@ export interface LineTagEditorProps {
   playing?: boolean;
   expression?: VoiceExpression;
   onExpressionChange?: (expression: VoiceExpression) => void;
+  /** Tags off (Tags window): nothing here is voiced until they are on. */
+  tagsOff?: boolean;
 }
 
 export const LineTagEditor: React.FC<LineTagEditorProps> = ({
@@ -69,6 +71,7 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
   playing = false,
   expression,
   onExpressionChange,
+  tagsOff = false,
 }) => {
   const [menuAt, setMenuAt] = useState<number | null>(null);
   const [custom, setCustom] = useState('');
@@ -316,7 +319,8 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
             <Lock className="h-3 w-3" /> Your tags
           </span>
         )}
-        {!takesTags && <span className="text-amber-300/80">Tags are voiced only on Eleven v3/v4 or Sonic 3</span>}
+        {tagsOff && <span className="text-amber-300/80" title="Turn tags on in the Tags window to voice them.">Tags are off: not voiced</span>}
+        {!tagsOff && !takesTags && <span className="text-amber-300/80">Tags are voiced only on Eleven v3/v4 or Sonic 3</span>}
         {takesTags && !mine && !entry && !listening && !fading && <span className="text-slate-500">Click between two words to add a tag</span>}
       </div>
     </div>
