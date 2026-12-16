@@ -483,7 +483,8 @@ export const extractVideoId = (raw) => {
   if (!text) return { id: '', platform: '', channel: '' };
   const yt = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(text);
   if (yt) return { id: yt[1], platform: 'YT', channel: 'SGYT' };
-  const ig = /instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/.exec(text);
+  // The account name may sit before reel/: instagram.com/sadhgurutamil/reel/<code>/.
+  const ig = /instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/.exec(text);
   if (ig) return { id: ig[1], platform: 'IG', channel: 'SGIG' };
   const fb = /facebook\.com\/.+?\/videos\/(\d+)/.exec(text);
   if (fb) return { id: fb[1], platform: 'FB', channel: 'SGFB' };

@@ -88,6 +88,7 @@ test('links and languages', () => {
   assert.deepEqual(extractVideoId('https://www.youtube.com/watch?v=xVbcVQApKig&t=4'), { id: 'xVbcVQApKig', platform: 'YT', channel: 'SGYT' });
   assert.equal(extractVideoId('https://youtu.be/xVbcVQApKig').id, 'xVbcVQApKig');
   assert.equal(extractVideoId('https://www.instagram.com/reel/CgTjVwqFBTQ/').platform, 'IG');
+  assert.deepEqual(extractVideoId('https://www.instagram.com/sadhgurutamil/reel/DUYENjnEgIm/'), { id: 'DUYENjnEgIm', platform: 'IG', channel: 'SGIG' });
   for (const [name, code] of [['Hindi', 'hin'], ['Bengali', 'ben'], ['Odia', 'ori'], ['Punjabi', 'pan'], ['Telugu', 'tel'], ['Nepali', 'nep'], ['Assamese', 'asm']]) {
     assert.equal(languageCode(name), code, name);
     assert.ok(languageName(code), code);
