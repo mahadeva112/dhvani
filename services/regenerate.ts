@@ -38,13 +38,13 @@ export interface RegenShot {
   keep?: boolean;
   /** The clip made for it, once it landed (its id changes with each new take). */
   clipId?: string;
-  /** The texts put over it (DHVANI draws the words). */
+  /** The texts put over it (Dhvani draws the words). */
   textIds?: string[];
 }
 
 /** How a shot is made: from its first frame and description, or from the description alone. ('motion' needs a model that takes a video.) */
 export type RegenHow = 'frame' | 'prompt';
-/** Who writes the words: DHVANI over the new shot, or the video model in it. */
+/** Who writes the words: Dhvani over the new shot, or the video model in it. */
 export type RegenTextBy = 'dhvani' | 'model';
 
 export interface RegenGroup {

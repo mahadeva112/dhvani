@@ -87,7 +87,7 @@ export const isInsecureRemote = (raw) => {
 /**
  * Ranks discovered models so the best default floats to the top.
  *
- * DHVANI's job here is translation, so a fast, current, instruction-following
+ * Dhvani's job here is translation, so a fast, current, instruction-following
  * model beats a large reasoning one. Anything embedding- or image-shaped is
  * excluded outright.
  */

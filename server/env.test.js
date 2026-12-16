@@ -57,7 +57,7 @@ const withEnv = async (vars, run) => {
 
 test('a setting saved in the app wins over the environment', async () => {
   /*
-   * DHVANI is installed per person. If `.env` won, the build someone was handed
+   * Dhvani is installed per person. If `.env` won, the build someone was handed
    * would keep running on whatever keys shipped inside it and the settings
    * screen could only say so — not fix it.
    */

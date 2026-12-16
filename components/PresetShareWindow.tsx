@@ -195,7 +195,7 @@ export const PresetShareWindow: React.FC = () => {
     const file = buildPresetFile(toExport);
     const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
     try {
-      const out = await saveFileAs(blob, presetFileName(toExport), { description: 'DHVANI presets', mime: 'application/json', extension: PRESET_FILE_EXTENSION });
+      const out = await saveFileAs(blob, presetFileName(toExport), { description: 'Dhvani presets', mime: 'application/json', extension: PRESET_FILE_EXTENSION });
       if (out.status === 'saved') setMessage({ tone: 'ok', text: `Saved ${plural(count(toExport), 'preset')} to ${out.name}.` });
     } catch (e) {
       setMessage({ tone: 'error', text: e instanceof Error ? e.message : 'The file could not be saved.' });
@@ -288,7 +288,7 @@ export const PresetShareWindow: React.FC = () => {
     <ToolWindow
       onClose={close}
       title={scopedLabel ?? 'Presets'}
-      subtitle={scope ? undefined : 'Share your caption looks, text looks and settings with other DHVANI users'}
+      subtitle={scope ? undefined : 'Share your caption looks, text looks and settings with other Dhvani users'}
       icon={Package}
       tone="indigo"
       widthClassName="max-w-[40rem]"

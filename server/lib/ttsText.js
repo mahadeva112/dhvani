@@ -13,7 +13,7 @@ export const MAX_TTS_CHUNK_CHARS = 1000;
 /** Context passed as previous_text / next_text so intonation carries across passages. */
 export const TTS_CONTEXT_CHARS = 300;
 
-/** Sentence-ending punctuation across the scripts DHVANI dubs into, plus trailing quotes. */
+/** Sentence-ending punctuation across the scripts Dhvani dubs into, plus trailing quotes. */
 const SENTENCE_END = /[.!?…।॥。！？؟]+["'”’)\]]*(?=\s)/gu;
 
 /** The same at the very end of a text. */

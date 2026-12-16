@@ -533,7 +533,7 @@ export interface BatchJob {
   archive?: import('./services/archive').ProjectArchive | null;
   /** The ClickUp task this project was opened from (services/clickup). */
   clickup?: import('./services/clickup').ProjectClickup | null;
-  /** Made by an AI app through DHVANI's MCP server (services/agentJobs.ts): which app, and its dub job. */
+  /** Made by an AI app through Dhvani's MCP server (services/agentJobs.ts): which app, and its dub job. */
   agent?: { client: string; jobId: string } | null;
   /** Seconds of black and silence before the original's 0 (Ctrl + A and drag in Video edit, or the Inspector): every track starts that much later in the timeline and the exports. Unset = none. */
   leadIn?: number | null;

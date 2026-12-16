@@ -1,7 +1,7 @@
 import { apiBlob, apiJson } from './apiClient';
 import type { Density, ReferenceScreen, RefRole, VisualSpot } from './visualDirector';
 
-/* Visual Director's calls to the DHVANI server. */
+/* Visual Director's calls to the Dhvani server. */
 
 export const toBase64 = (file: Blob) =>
   new Promise<string>((resolve, reject) => {

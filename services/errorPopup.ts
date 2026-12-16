@@ -164,7 +164,7 @@ export const isStorageFullError = (err: unknown): boolean => {
   return name === 'QuotaExceededError' || /Failed to write blobs|QuotaExceeded|ENOSPC|not enough space on the disk/i.test(String(message || err || ''));
 };
 
-const STORAGE_FULL = "DHVANI could not save to this computer's drive. This usually means the drive is full.";
+const STORAGE_FULL = "Dhvani could not save to this computer's drive. This usually means the drive is full.";
 
 /** Builds the popup's wording for an error, without showing it. */
 export const explainError = (err: unknown, options: ReportOptions = {}): ErrorReport => {

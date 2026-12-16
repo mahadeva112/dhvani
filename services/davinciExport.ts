@@ -148,7 +148,7 @@ export interface DavinciPrefs {
   addedTracks: boolean;
   /** Start Resolve when the export is done. */
   openResolve: boolean;
-  /** With openResolve: Resolve also makes a new project and imports the export (Studio by script, free by the DHVANI menu script). */
+  /** With openResolve: Resolve also makes a new project and imports the export (Studio by script, free by the Dhvani menu script). */
   oneClick: boolean;
   /** Put the timeline's path on the clipboard, for File › Import › Timeline. */
   copyPath: boolean;
@@ -221,7 +221,7 @@ export const openResolve = () => apiJson<{ opened: boolean; running: boolean }>(
 export const openInResolveStudio = (body: { timeline: string; srt?: string | null; name: string; fps: DavinciFps; folder?: string[] }) =>
   apiJson<{ project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; folder?: string; newFolder?: string }>('/davinci/open-in-studio', { body });
 
-/** Free Resolve: the DHVANI script in Workspace › Scripts makes a new project and imports the timeline and subtitles. */
+/** Free Resolve: the Dhvani script in Workspace › Scripts makes a new project and imports the timeline and subtitles. */
 export const openInResolveFree = (body: { timeline: string; srt?: string | null; name: string; fps: DavinciFps; folder?: string[] }) =>
   apiJson<{ project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; saved: boolean; folder?: string; newFolder?: string }>('/davinci/open-in-free', { body });
 
@@ -546,7 +546,7 @@ export const exportForDavinci = async ({
   const fpsFromVideo = Boolean(timeline && video && fpsAuto && videoInfo?.rate);
   if (fpsFromVideo) rate = videoInfo!.rate as DavinciFps;
   else if (timeline && video && fpsAuto)
-    fpsNote = videoInfo?.fps ? `The video runs at ${Math.round(videoInfo.fps * 1000) / 1000} fps, which Resolve has no timeline for: used ${fps} fps.` : `DHVANI could not read the video's frame rate: used ${fps} fps.`;
+    fpsNote = videoInfo?.fps ? `The video runs at ${Math.round(videoInfo.fps * 1000) / 1000} fps, which Resolve has no timeline for: used ${fps} fps.` : `Dhvani could not read the video's frame rate: used ${fps} fps.`;
   if (timeline && guide && guide.fileName !== video?.fileName) await copyOriginal(guide.fileName, guide.blob, rate);
   if (timeline && inserts) for (const file of inserts.files) await copyOriginal(file.fileName, file.blob, rate);
   // The Screen page's replacements, drawn at the video's own size (the words sit where they did on it).

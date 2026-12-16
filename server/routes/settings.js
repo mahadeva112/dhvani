@@ -37,7 +37,7 @@ const isLoopback = (req) => {
 /**
  * Saving credentials is a local-machine affair only.
  *
- * DHVANI is built to be self-hosted by one person, but somebody will eventually
+ * Dhvani is built to be self-hosted by one person, but somebody will eventually
  * put it behind a reverse proxy. This makes sure that when they do, a stranger
  * cannot rewrite the operator's API keys.
  */
@@ -52,7 +52,7 @@ const requireLocalSetup = (req) => {
 
   if (!isLoopback(req)) {
     throw new ApiError(
-      'API keys can only be changed from the machine running DHVANI. Set them with ' +
+      'API keys can only be changed from the machine running Dhvani. Set them with ' +
         'environment variables on the host instead.',
       { status: 403, code: 'remote_setup_forbidden' }
     );

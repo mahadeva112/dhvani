@@ -26,7 +26,7 @@ const isLoopback = (req) => {
   return address === '127.0.0.1' || address === '::1' || address.startsWith('127.');
 };
 const localOnly = (req) => {
-  if (!isLoopback(req)) throw new ApiError('ClickUp works only on the machine running DHVANI.', { status: 403, code: 'remote_clickup_forbidden' });
+  if (!isLoopback(req)) throw new ApiError('ClickUp works only on the machine running Dhvani.', { status: 403, code: 'remote_clickup_forbidden' });
   if (req.get('sec-fetch-site') === 'cross-site') throw new ApiError('Refused: the request came from another site.', { status: 403, code: 'cross_site' });
 };
 

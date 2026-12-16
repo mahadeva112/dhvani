@@ -1,4 +1,4 @@
-// The "Updating DHVANI" box shown during an in-app update.
+// The "Updating Dhvani" box shown during an in-app update.
 //
 // desktop/installer.nsh compiles this at build time (with the C# compiler that
 // ships with Windows, so nothing extra is needed), and starts it when a silent
@@ -12,7 +12,7 @@
 //
 // Like the installer's old banner it sits still in the middle of the main
 // screen, on top of other windows, with no taskbar button, and can't be
-// dragged. Colours follow the app's own "Installing DHVANI" dialog
+// dragged. Colours follow the app's own "Installing Dhvani" dialog
 // (components/UpdateControl.tsx).
 //
 // Written for the C# 5 compiler in .NET Framework 4: no string interpolation,
@@ -79,9 +79,9 @@ class SplashForm : Form
     static readonly string[][] Steps =
     {
         new[] { "Update downloaded", "Update downloaded" },
-        new[] { "Closing DHVANI", "Closed DHVANI" },
+        new[] { "Closing Dhvani", "Closed Dhvani" },
         new[] { "Installing the new version", "Installed the new version" },
-        new[] { "Opening DHVANI", "Opened DHVANI" },
+        new[] { "Opening Dhvani", "Opened Dhvani" },
     };
 
     readonly string statusFile, appExe, appName, version, fromVersion;
@@ -93,7 +93,7 @@ class SplashForm : Form
     readonly DateTime started = DateTime.UtcNow;
     DateTime? reopeningSince;
     int current = 1;          // the running step; 0 is the download the app already finished
-    string detail = "Waiting for DHVANI to close";
+    string detail = "Waiting for Dhvani to close";
     int frame;
 
     public SplashForm(string statusFile, string appExe, string version, string fromVersion, int installerPid)
@@ -105,7 +105,7 @@ class SplashForm : Form
         this.fromVersion = fromVersion;
         this.installerPid = installerPid;
 
-        Text = "Updating DHVANI";
+        Text = "Updating Dhvani";
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -226,7 +226,7 @@ class SplashForm : Form
     void DrawHeader(Graphics g)
     {
         float x = 76;
-        DrawText(g, "Updating DHVANI", titleFont, Slate100, x, 19);
+        DrawText(g, "Updating Dhvani", titleFont, Slate100, x, 19);
         if (!string.IsNullOrEmpty(fromVersion) && fromVersion != version)
         {
             x = DrawText(g, fromVersion, smallFont, Slate400, x, 44);
@@ -395,7 +395,7 @@ class SplashForm : Form
             if (step == 1 && AppProcesses().Length == 0) step = 2;
 
             if (step > current) current = step;
-            detail = current == 1 ? "Waiting for DHVANI to close"
+            detail = current == 1 ? "Waiting for Dhvani to close"
                 : current == 2 ? (stage == "finishing" ? "Adding shortcuts and settings" : "Replacing the app files")
                 : "Starting the new version";
 

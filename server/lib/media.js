@@ -141,7 +141,7 @@ const pipe = (binary, args, input) =>
 
 /**
  * Reads an ElevenLabs `output_format` such as `mp3_44100_128`, `pcm_24000`
- * or `ulaw_8000`. Returns null for formats DHVANI cannot decode and re-encode.
+ * or `ulaw_8000`. Returns null for formats Dhvani cannot decode and re-encode.
  */
 export const parseOutputFormat = (outputFormat = '') => {
   const match = /^(mp3|pcm|ulaw|alaw)_(\d+)(?:_(\d+))?$/.exec(String(outputFormat));

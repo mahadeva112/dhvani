@@ -233,7 +233,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   /*
    * A value still coming from the environment is a starting point, not a lock.
    *
-   * DHVANI is installed per person, and the copy someone is handed may carry
+   * Dhvani is installed per person, and the copy someone is handed may carry
    * whatever `.env` shipped with it. Saving here writes to this computer's own
    * config and takes over, so these flags drive a hint rather than a read-only
    * state — the environment is only what seeds a fresh install.

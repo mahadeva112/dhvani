@@ -47,7 +47,7 @@ test('the old JSON export is read too', () => {
 test('a pasted timecoded export keeps its times and drops the scaffolding', () => {
   const pasted = [
     '====================================================',
-    'DHVANI DUB - TALK.MP4 - BROADCAST CUE SCRIPT',
+    'Dhvani DUB - TALK.MP4 - BROADCAST CUE SCRIPT',
     'Language: Bengali',
     'Total Cues: 2 | Duration: 0m 5s',
     '====================================================',
@@ -95,7 +95,7 @@ test('a pasted bilingual export gives the target line, not the original', () => 
 test('a pasted dialogue export gives one line per cue without speaker tags', () => {
   const pasted = [
     '====================================================',
-    'DHVANI AI DUBBING STUDIO',
+    'Dhvani AI DUBBING STUDIO',
     'Target Language: Bengali',
     'Total Cues: 2 | Duration: 0m 5s',
     '====================================================',

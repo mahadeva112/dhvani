@@ -48,7 +48,7 @@ async function needTools() {
   if (status.state === 'ready' || status.state === 'unmanaged') return;
   const mb = Math.round((status.size || 0) / 1e6);
   if (status.state === 'failed') throw Error('The video tools download failed: ' + status.error + ' Call this tool again to retry.');
-  throw Error(`DHVANI is downloading its video tools, once (${mb} MB, ${Math.round((status.progress || 0) * 100)}% done` +
+  throw Error(`Dhvani is downloading its video tools, once (${mb} MB, ${Math.round((status.progress || 0) * 100)}% done` +
     `${status.state === 'installing' ? ', setting up' : ''}). Call this tool again in a minute.`);
 }
 

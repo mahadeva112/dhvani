@@ -69,7 +69,7 @@ const toApiError = async (response: Response): Promise<DhvaniApiError> => {
 
   if (response.status === 502 || response.status === 504) {
     return new DhvaniApiError(
-      'The local DHVANI backend is not responding. Make sure it is running (npm run dev) and try again.',
+      'The local Dhvani backend is not responding. Make sure it is running (npm run dev) and try again.',
       { code: 'backend_unreachable', status: response.status }
     );
   }
@@ -139,7 +139,7 @@ const GB = 1024 ** 3;
 export const diskFullError = (disk: DiskSpace): DhvaniApiError =>
   new DhvaniApiError(
     `This computer's drive${disk.drive && disk.drive !== '/' ? ` (${disk.drive})` : ''} is almost full ` +
-      `(${(disk.freeBytes / GB).toFixed(1)} GB free), so DHVANI could not save the audio.`,
+      `(${(disk.freeBytes / GB).toFixed(1)} GB free), so Dhvani could not save the audio.`,
     { code: 'disk_full', details: disk }
   );
 
@@ -219,7 +219,7 @@ const withNetworkGuard = async <T>(
         err instanceof DhvaniApiError
           ? err
           : new DhvaniApiError(
-              `Could not reach the local DHVANI backend: ${err?.message || 'network error'}. ` +
+              `Could not reach the local Dhvani backend: ${err?.message || 'network error'}. ` +
                 'Check that the server is running on the configured port.',
               { code: 'backend_unreachable' }
             );
@@ -236,7 +236,7 @@ const withNetworkGuard = async <T>(
       throw disk ? diskFullError(disk) : failure;
     }
     logToBackend(`${label} lost its connection after ${seconds} s (${cause}); the engine had restarted, so it was sent again.`);
-    console.info('The DHVANI backend restarted; sending the request again.');
+    console.info('The Dhvani backend restarted; sending the request again.');
   }
 };
 

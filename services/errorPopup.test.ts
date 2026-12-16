@@ -61,7 +61,7 @@ test('the page failing to save to a full drive says so, and keeps what the brows
 });
 
 test('a disk_full error from the app names the drive in its steps', () => {
-  const err = Object.assign(new Error("This computer's drive (C:) is almost full (0.4 GB free), so DHVANI could not save the audio."), {
+  const err = Object.assign(new Error("This computer's drive (C:) is almost full (0.4 GB free), so Dhvani could not save the audio."), {
     name: 'DhvaniApiError',
     code: 'disk_full',
     details: { drive: 'C:' },

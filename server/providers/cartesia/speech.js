@@ -33,7 +33,7 @@ const nearest = (value, options) =>
 
 /**
  * The app names formats the ElevenLabs way (`mp3_44100_128`, `pcm_24000`).
- * Returns the Cartesia `output_format` for one, plus the DHVANI format string
+ * Returns the Cartesia `output_format` for one, plus the Dhvani format string
  * that describes what actually comes back (a rate Cartesia lacks is rounded).
  */
 export const toCartesiaOutputFormat = (outputFormat = 'mp3_44100_128') => {

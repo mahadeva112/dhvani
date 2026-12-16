@@ -3,7 +3,7 @@ import type { PipelineCue } from './subtitleService';
 import type { AudioSegment, BatchJob, DubStem, ProcessingStatus, SpeakerVoice } from '../types';
 
 /**
- * Dubs an AI app started through DHVANI's MCP server (server/lib/agentDub.js).
+ * Dubs an AI app started through Dhvani's MCP server (server/lib/agentDub.js).
  * The window follows them for the header chip, and makes each finished one a
  * project here, the same as one made by hand, so it can be reviewed and fixed.
  */

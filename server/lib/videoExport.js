@@ -600,7 +600,7 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
 
 /** "talk - Hindi.mp4", or "talk - Hindi 2.mp4" when that is taken, in `folder`. */
 export const freeName = (folder, name) => {
-  const base = safeFileName(name, 'DHVANI video');
+  const base = safeFileName(name, 'Dhvani video');
   for (let n = 1; n < 1000; n++) {
     const file = path.join(folder, `${base}${n === 1 ? '' : ` ${n}`}.mp4`);
     if (!fs.existsSync(file)) return file;
@@ -730,7 +730,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const finish = async (encoderLabel) => {
     await fs.promises.mkdir(folder, { recursive: true });
     // A name the user picked in the Save dialog (and agreed to replace) is kept; otherwise a free one.
-    const target = request.replace === true ? path.join(folder, `${safeFileName(request.name, 'DHVANI video')}.mp4`) : freeName(folder, request.name);
+    const target = request.replace === true ? path.join(folder, `${safeFileName(request.name, 'Dhvani video')}.mp4`) : freeName(folder, request.name);
     if (request.replace === true) await fs.promises.rm(target, { force: true });
     await moveFile(output, target);
     const { size } = await fs.promises.stat(target);

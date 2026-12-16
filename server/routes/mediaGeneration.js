@@ -73,7 +73,7 @@ const referenceImage = (reference) => {
 const videoJobs = new Map();
 const findVideoJob = (id) => {
   const job = videoJobs.get(id);
-  if (!job) throw new ApiError('This video job has expired or the DHVANI server was restarted.', { status: 404, code: 'media_job_missing' });
+  if (!job) throw new ApiError('This video job has expired or the Dhvani server was restarted.', { status: 404, code: 'media_job_missing' });
   return job;
 };
 

@@ -15,8 +15,8 @@ test('broken entries are dropped; a file with none, or not ours, is refused', ()
   const text = JSON.stringify({ format: 'dhvani-presets', version: 1, presets: { captionLooks: [look('a', 'Gold'), { id: 'b' }] } });
   assert.equal(parsePresetFile(text).captionLooks?.length, 1);
   assert.throws(() => parsePresetFile('{"format":"dhvani-presets","version":1,"presets":{}}'), /no presets/);
-  assert.throws(() => parsePresetFile('hello'), /not a DHVANI preset/);
-  assert.throws(() => parsePresetFile('{"format":"dhvani-presets","version":2,"presets":{}}'), /newer DHVANI/);
+  assert.throws(() => parsePresetFile('hello'), /not a Dhvani preset/);
+  assert.throws(() => parsePresetFile('{"format":"dhvani-presets","version":2,"presets":{}}'), /newer Dhvani/);
 });
 
 test('the old Sync settings export still imports', () => {

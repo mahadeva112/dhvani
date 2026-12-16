@@ -29,7 +29,7 @@ export const fieldText = (field) => {
 
 /**
  * The language in a field's name: "Logs (Hindi)" → Hindi; "(ILP)", "(Description)" are not languages.
- * Other spellings come back under DHVANI's own name ("Oriya" or "ODIA" → Odia, "Bangla" → Bengali),
+ * Other spellings come back under Dhvani's own name ("Oriya" or "ODIA" → Odia, "Bangla" → Bengali),
  * so the dub language is one the app knows.
  */
 const nameLanguage = (field) => {

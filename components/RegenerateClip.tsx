@@ -176,7 +176,7 @@ export const RegenForm: React.FC<{
           <dd className="truncate text-slate-300">
             {group.state === 'draft'
               ? '…'
-              : `${words} ${words === 1 ? 'word' : 'words'} in the picture → ${group.textBy === 'dhvani' ? 'drawn by DHVANI' : 'drawn by the model'}${subtitles ? ` · ${subtitles} subtitle${subtitles === 1 ? '' : 's'} left out` : ''}`}
+              : `${words} ${words === 1 ? 'word' : 'words'} in the picture → ${group.textBy === 'dhvani' ? 'drawn by Dhvani' : 'drawn by the model'}${subtitles ? ` · ${subtitles} subtitle${subtitles === 1 ? '' : 's'} left out` : ''}`}
           </dd>
         </dl>
         {step ? (
@@ -437,7 +437,7 @@ export const RegenPage: React.FC<{
           <div className="grid gap-1.5">
             <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">Words in the picture</span>
             <p className="text-[10.5px] leading-snug text-slate-500">Subtitles burned into the video are found apart and left out: the dub's own captions show the words.</p>
-            {radio<RegenTextBy>('dhvani', group.textBy, (textBy) => onChange({ textBy }), `DHVANI writes them in ${group.language}`, 'Clean letters over the old ones, as texts you can move and restyle.', group.state === 'made')}
+            {radio<RegenTextBy>('dhvani', group.textBy, (textBy) => onChange({ textBy }), `Dhvani writes them in ${group.language}`, 'Clean letters over the old ones, as texts you can move and restyle.', group.state === 'made')}
             {radio<RegenTextBy>('model', group.textBy, (textBy) => onChange({ textBy }), 'The model draws them', 'Often comes out with wrong letters in Indian scripts.', group.state === 'made')}
           </div>
           <label className="grid gap-1 text-[11px] text-slate-400">

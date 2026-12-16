@@ -3,12 +3,12 @@ const os = require('node:os');
 const path = require('node:path');
 
 /**
- * Use DHVANI from AI apps: writes the `dhvani` MCP server into the config file
+ * Use Dhvani from AI apps: writes the `dhvani` MCP server into the config file
  * of Claude Desktop, Antigravity, Codex and Cursor, or takes it out again.
  *
- * The server is mcp/server.js shipped inside the app, started by DHVANI's own
+ * The server is mcp/server.js shipped inside the app, started by Dhvani's own
  * executable as plain Node (ELECTRON_RUN_AS_NODE), so nobody needs Node
- * installed. Its tools call the backend of the DHVANI that is open.
+ * installed. Its tools call the backend of the Dhvani that is open.
  *
  * Only the `dhvani` entry is ever touched; everything else in the file stays as
  * it was. A file that cannot be read is left alone and reported. The first time
@@ -202,7 +202,7 @@ const writeEntry = (file, format, entry) => {
 
 const clientFiles = (client, ctx) => client.files(ctx);
 
-/** Each app: installed, connected, and whether the entry runs this DHVANI. */
+/** Each app: installed, connected, and whether the entry runs this Dhvani. */
 const listConnections = (paths, ctx = defaultContext()) => {
   const wanted = entryFor(paths);
   return CLIENTS.map((client) => {
@@ -230,7 +230,7 @@ const findClient = (id) => {
   return client;
 };
 
-/** Writes DHVANI into every config file the app has here (or its usual one). */
+/** Writes Dhvani into every config file the app has here (or its usual one). */
 const connect = (id, paths, ctx = defaultContext()) => {
   const client = findClient(id);
   const files = clientFiles(client, ctx);
@@ -245,7 +245,7 @@ const disconnect = (id, ctx = defaultContext()) => {
   }
 };
 
-/** At start: points every entry this app wrote at where DHVANI is now. Returns the apps changed. */
+/** At start: points every entry this app wrote at where Dhvani is now. Returns the apps changed. */
 const refreshConnections = (paths, ctx = defaultContext()) => {
   const wanted = entryFor(paths);
   const changed = [];

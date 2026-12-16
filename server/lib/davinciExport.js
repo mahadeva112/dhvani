@@ -505,8 +505,8 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   const videoId = video ? addMedia(video, 'picture') : null;
   const guideId = guide ? addMedia(guide, 'sound') : null;
   const ownRate = video?.rate && video.rate !== String(fps) && FRAME_RATES[video.rate] ? video.rate : null;
-  const formats = [`    <format id="r1" name="${xml(`DHVANI ${picture.height}p${fps}`)}" frameDuration="${t(1)}" width="${picture.width}" height="${picture.height}"/>`];
-  if (ownRate) formats.push(`    <format id="r2" name="${xml(`DHVANI ${picture.height}p${ownRate}`)}" frameDuration="${fcpTime(1, ownRate)}" width="${picture.width}" height="${picture.height}"/>`);
+  const formats = [`    <format id="r1" name="${xml(`Dhvani ${picture.height}p${fps}`)}" frameDuration="${t(1)}" width="${picture.width}" height="${picture.height}"/>`];
+  if (ownRate) formats.push(`    <format id="r2" name="${xml(`Dhvani ${picture.height}p${ownRate}`)}" frameDuration="${fcpTime(1, ownRate)}" width="${picture.width}" height="${picture.height}"/>`);
   // Inserted videos: one format for each size and rate that isn't the timeline's, one asset per file and part.
   const formatIds = new Map();
   const formatFor = (info) => {
@@ -518,7 +518,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     if (!formatIds.has(key)) {
       const id = `r${formats.length + 1}`;
       formatIds.set(key, id);
-      formats.push(`    <format id="${id}" name="${xml(`DHVANI ${h}p${rate}`)}" frameDuration="${fcpTime(1, rate)}" width="${w}" height="${h}"/>`);
+      formats.push(`    <format id="${id}" name="${xml(`Dhvani ${h}p${rate}`)}" frameDuration="${fcpTime(1, rate)}" width="${w}" height="${h}"/>`);
     }
     return formatIds.get(key);
   };
@@ -716,7 +716,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
 };
 
 /** A file name Windows, macOS and Resolve all take: the name kept, only what they refuse swapped. */
-export const safeFileName = (name, fallback = 'DHVANI dub') => {
+export const safeFileName = (name, fallback = 'Dhvani dub') => {
   const clean = String(name || '')
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
     .replace(/[. ]+$/, '')
@@ -726,7 +726,7 @@ export const safeFileName = (name, fallback = 'DHVANI dub') => {
 };
 
 /**
- * A BWF `bext` chunk (version 1): the description, DHVANI as originator, and
+ * A BWF `bext` chunk (version 1): the description, Dhvani as originator, and
  * the time reference, samples from midnight, which is where Resolve puts the
  * file's start timecode.
  */
@@ -849,11 +849,11 @@ export const readWavChunks = async (handle) => {
 
 /**
  * Leaves a WAV on disk with one place that says where it starts: its first
- * `bext`, the one before its audio (DHVANI's, or the file's own). Any other
+ * `bext`, the one before its audio (Dhvani's, or the file's own). Any other
  * bext, iXML or XMP is renamed JUNK, which every reader skips: only those 4
  * bytes change, never the file's size or a sample. Adobe Media Encoder puts
  * its own bext (00:00:00:00), iXML and XMP after the audio; Resolve took that
- * start over DHVANI's 01:00:00:00, so the clips asked for a part of the file
+ * start over Dhvani's 01:00:00:00, so the clips asked for a part of the file
  * it "didn't have" and showed red as Media Offline (2026-12-11). Returns the
  * ids renamed, in file order.
  */

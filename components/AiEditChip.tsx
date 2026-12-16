@@ -80,7 +80,7 @@ export const AiEditChip: React.FC<{
     const take = async (command: BridgeCommand) => {
       const refusal = accessRefusal(loadAiAccess(), command.tool);
       if (refusal) throw new Error(refusal);
-      if (stoppedRef.current) throw new Error('The user pressed Stop on AI edits in DHVANI. Ask them to allow AI edits again before going on.');
+      if (stoppedRef.current) throw new Error('The user pressed Stop on AI edits in Dhvani. Ask them to allow AI edits again before going on.');
       const doing = DOING[command.tool] || 'working';
       setWorking((w) => ({ client: command.client, doing, at: Date.now(), count: w?.count ?? 0 }));
       try {
@@ -122,7 +122,7 @@ export const AiEditChip: React.FC<{
       ) : (
         working && (
           <div
-            title={`${working.client} is ${working.doing} in DHVANI${working.count ? ` · ${working.count} lines changed` : ''}`}
+            title={`${working.client} is ${working.doing} in Dhvani${working.count ? ` · ${working.count} lines changed` : ''}`}
             className="flex items-center gap-1 h-[34px] pl-3 pr-1 rounded-full border border-indigo-900/70 bg-indigo-950/30 text-xs text-indigo-100 whitespace-nowrap max-w-[13rem] shrink-0"
           >
             <span className="w-3 h-3 rounded-full border-2 border-slate-600 border-t-indigo-300 animate-spin shrink-0" />

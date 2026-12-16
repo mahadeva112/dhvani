@@ -35,7 +35,7 @@ const isLoopback = (req) => {
 
 agentRouter.use('/agent', (req, _res, next) => {
   if (!isLoopback(req)) {
-    next(new ApiError('Dubs for AI apps run only on the computer DHVANI runs on.', { status: 403, code: 'agent_local_only' }));
+    next(new ApiError('Dubs for AI apps run only on the computer Dhvani runs on.', { status: 403, code: 'agent_local_only' }));
     return;
   }
   next();
@@ -152,7 +152,7 @@ agentRouter.put(
  * server calls, the window takes each call as a command and answers.
  */
 
-/** GET /api/agent/app: whether a DHVANI window is there to take calls. */
+/** GET /api/agent/app: whether a Dhvani window is there to take calls. */
 agentRouter.get('/agent/app', (_req, res) => res.json({ windowOpen: windowOpen() }));
 
 /** POST /api/agent/app/call { tool, args, client }: waits for the window's answer. */

@@ -30,8 +30,8 @@ test('a call made between the window asking goes to its next ask', async () => {
   assert.equal(windowOpen(), true);
   const call = callWindow('list_projects');
   const command = await nextCommand(5000);
-  replyTo(command.id, { ok: false, error: 'Turned off in DHVANI.' });
-  await assert.rejects(call, (err) => err.status === 422 && err.message === 'Turned off in DHVANI.');
+  replyTo(command.id, { ok: false, error: 'Turned off in Dhvani.' });
+  await assert.rejects(call, (err) => err.status === 422 && err.message === 'Turned off in Dhvani.');
 });
 
 test('a window that gave up does not swallow a call', async () => {

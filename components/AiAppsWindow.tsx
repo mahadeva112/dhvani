@@ -11,11 +11,11 @@ const ACCESS_CHOICES: { value: AiAccess; label: string; hint: string }[] = [
 ];
 
 /**
- * Use from AI apps: puts DHVANI's MCP server into Claude Desktop, Antigravity,
+ * Use from AI apps: puts Dhvani's MCP server into Claude Desktop, Antigravity,
  * Codex or Cursor with one click, so those apps can transcribe, translate an
- * SRT, speak a line and time dub subtitles through the DHVANI that is open.
+ * SRT, speak a line and time dub subtitles through the Dhvani that is open.
  * Desktop app only: the main process writes each app's config file
- * (desktop/aiApps.cjs) and keeps it pointed at DHVANI after every update.
+ * (desktop/aiApps.cjs) and keeps it pointed at Dhvani after every update.
  */
 
 export interface AiAppConnection {
@@ -24,7 +24,7 @@ export interface AiAppConnection {
   installed: boolean;
   file: string;
   connected: boolean;
-  /** The entry runs this DHVANI (not an older copy). */
+  /** The entry runs this Dhvani (not an older copy). */
   current: boolean;
   /** A dhvani entry written by hand (e.g. to a source folder); left alone. */
   ownedByHand: boolean;
@@ -81,8 +81,8 @@ export const aiAppsSummary = (apps: AiAppConnection[] | null) => {
 
 const statusOf = (app: AiAppConnection): { text: string; tone: string } => {
   if (app.error) return { text: app.error, tone: 'text-rose-300' };
-  if (app.ownedByHand) return { text: 'Set up by hand for another copy of DHVANI. Connect to use this one.', tone: 'text-amber-300' };
-  if (app.connected && !app.current) return { text: 'Points at an older DHVANI. Connect again to fix.', tone: 'text-amber-300' };
+  if (app.ownedByHand) return { text: 'Set up by hand for another copy of Dhvani. Connect to use this one.', tone: 'text-amber-300' };
+  if (app.connected && !app.current) return { text: 'Points at an older Dhvani. Connect again to fix.', tone: 'text-amber-300' };
   if (app.connected) return { text: 'Connected. Restart the app if it was open.', tone: 'text-emerald-300' };
   if (!app.installed) return { text: 'Not found on this computer.', tone: 'text-slate-500' };
   return { text: 'Not connected.', tone: 'text-slate-400' };
@@ -128,7 +128,7 @@ export const AiAppsWindow: React.FC = () => {
     <ToolWindow
       onClose={close}
       title="Use from AI apps"
-      subtitle="Let Claude, Antigravity, Codex or Cursor use DHVANI's tools"
+      subtitle="Let Claude, Antigravity, Codex or Cursor use Dhvani's tools"
       icon={Plug}
       tone="slate"
       widthClassName="max-w-[34rem]"
@@ -205,7 +205,7 @@ export const AiAppsWindow: React.FC = () => {
       </div>
       <div className="mt-4 pt-4 border-t border-edge grid gap-1.5 text-[12.5px] leading-relaxed text-slate-400">
         <p>
-          After connecting, restart that app. Keep DHVANI open while it works: the tools use this app and the keys saved in it.
+          After connecting, restart that app. Keep Dhvani open while it works: the tools use this app and the keys saved in it.
         </p>
         <p>
           What they can do: check the setup, list voices, transcribe a file, translate an SRT, speak a line, time a dub&apos;s subtitles,

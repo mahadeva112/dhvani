@@ -1,5 +1,5 @@
 /**
- * DHVANI's own phrase rules for Hindi and Bengali subtitles, on top of the
+ * Dhvani's own phrase rules for Hindi and Bengali subtitles, on top of the
  * Srutilekha tables (subtitleGrammarData.ts, which stay generated and
  * untouched).
  *

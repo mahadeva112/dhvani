@@ -72,11 +72,11 @@ test('the script carries the job and result paths and no JavaScript leftovers', 
   assert.match(script, /CreateProject/);
 });
 
-test('installScript writes DHVANI.lua once and leaves an unchanged one alone', async () => {
+test('installScript writes Dhvani.lua once and leaves an unchanged one alone', async () => {
   const folder = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dhvani-scripts-'));
   try {
     const file = await installScript({ folder: path.join(folder, 'Utility'), jobPath: 'j', resultPath: 'r' });
-    assert.equal(path.basename(file), 'DHVANI.lua');
+    assert.equal(path.basename(file), 'Dhvani.lua');
     const first = (await fs.promises.stat(file)).mtimeMs;
     await new Promise((r) => setTimeout(r, 20));
     await installScript({ folder: path.join(folder, 'Utility'), jobPath: 'j', resultPath: 'r' });

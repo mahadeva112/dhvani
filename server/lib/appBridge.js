@@ -4,7 +4,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 /*
- * AI apps working inside the open DHVANI window (Mock A + C, 2026-12-14).
+ * AI apps working inside the open Dhvani window (Mock A + C, 2026-12-14).
  *
  * Projects live in the window's IndexedDB, which no outside process can open,
  * so the MCP server cannot change one itself. Instead it asks here: each call
@@ -123,7 +123,7 @@ export const windowUsed = (windowId = '') => {
 export const callWindow = (tool, args = {}, { client = 'AI app', timeoutMs = CALL_MS } = {}) => {
   if (!windowOpen()) {
     return Promise.reject(
-      err('The DHVANI window is not open, so nothing can be done inside it. Open the DHVANI app and try again.', 503, 'app_window_closed')
+      err('The Dhvani window is not open, so nothing can be done inside it. Open the Dhvani app and try again.', 503, 'app_window_closed')
     );
   }
   const id = randomUUID();
@@ -131,7 +131,7 @@ export const callWindow = (tool, args = {}, { client = 'AI app', timeoutMs = CAL
     const timer = setTimeout(() => {
       waiting.delete(id);
       handedOut.delete(id);
-      reject(err('The DHVANI window did not answer in time. It may be busy; try again in a moment.', 504, 'app_window_timeout'));
+      reject(err('The Dhvani window did not answer in time. It may be busy; try again in a moment.', 504, 'app_window_timeout'));
     }, timeoutMs);
     waiting.set(id, { resolve, reject, timer });
     queue.push({ id, tool: String(tool), args: args && typeof args === 'object' ? args : {}, client: String(client).slice(0, 40), at: Date.now() });
@@ -192,7 +192,7 @@ export const replyTo = (id, { ok, result, error } = {}) => {
   handedOut.delete(id);
   clearTimeout(entry.timer);
   if (ok) entry.resolve(result ?? null);
-  else entry.reject(err(String(error || 'The DHVANI window could not do that.'), 422, 'app_window_refused'));
+  else entry.reject(err(String(error || 'The Dhvani window could not do that.'), 422, 'app_window_refused'));
   return true;
 };
 
@@ -213,7 +213,7 @@ export const offerMedia = (filePath) => {
   }
   if (!stat.isFile()) throw err(`${file} is not a file.`, 400, 'app_media_path');
   if (!MEDIA_EXTENSIONS.has(path.extname(file).toLowerCase())) {
-    throw err(`${path.basename(file)} is not a video or audio file DHVANI opens.`, 415, 'app_media_type');
+    throw err(`${path.basename(file)} is not a video or audio file Dhvani opens.`, 415, 'app_media_type');
   }
   const now = Date.now();
   for (const [token, entry] of media) if (now - entry.at > MEDIA_MS) media.delete(token);

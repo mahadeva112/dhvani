@@ -7,7 +7,7 @@ export const PROVIDER_LABEL = 'Cartesia';
 
 /**
  * Voice IDs Cartesia hands out are bare UUIDs, which could collide with an
- * ElevenLabs ID in the shared voice list. DHVANI prefixes them everywhere
+ * ElevenLabs ID in the shared voice list. Dhvani prefixes them everywhere
  * outside this provider, so a voice always says which engine speaks it.
  */
 export const VOICE_PREFIX = 'cartesia:';
@@ -24,7 +24,7 @@ export const cartesiaKey = (overrideKey) => {
 
 export const hasCartesiaKey = () => Boolean(config.cartesia.apiKey);
 
-/** Cartesia wants ISO 639-1 codes ("hi"); DHVANI's names map to them through their BCP-47 tag. */
+/** Cartesia wants ISO 639-1 codes ("hi"); Dhvani's names map to them through their BCP-47 tag. */
 export const toCartesiaLanguage = (displayName) => {
   const entry = LANGUAGES.find((language) => language.name.toLowerCase() === String(displayName || '').trim().toLowerCase());
   return entry?.bcp47 ? entry.bcp47.split('-')[0].toLowerCase() : '';

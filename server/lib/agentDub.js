@@ -18,7 +18,7 @@ import { logger } from '../logger.js';
  * Full translation, Dub & sync one line at a time (phrase precision, Natural
  * joins, Neutral expression, WAV 48 kHz or the best the plan allows). Sync
  * never changes a word. The files go in a new folder beside the source; no
- * file is ever replaced. The open DHVANI window picks the finished dub up as
+ * file is ever replaced. The open Dhvani window picks the finished dub up as
  * a project (GET .../import), so it can be reviewed and fixed there.
  *
  * Plans and jobs live in memory: a backend restart forgets them.
@@ -245,7 +245,7 @@ export const planDub = async ({ filePath, targetLanguage, sourceLanguage = '' },
   const file = path.resolve(filePath);
   const stat = await fs.promises.stat(file).catch(() => null);
   if (!stat?.isFile()) throw Object.assign(new Error(`No file at ${file}.`), { status: 400 });
-  if (!isSupportedMedia(path.basename(file))) throw Object.assign(new Error(`${path.basename(file)} is not a video or audio file DHVANI reads.`), { status: 400 });
+  if (!isSupportedMedia(path.basename(file))) throw Object.assign(new Error(`${path.basename(file)} is not a video or audio file Dhvani reads.`), { status: 400 });
 
   const id = randomUUID();
   const plan = {
@@ -364,7 +364,7 @@ export const listJobs = () => {
 
 export const getJob = (id) => {
   const job = jobs.get(id);
-  if (!job) throw Object.assign(new Error('No such dub job. Jobs are forgotten when DHVANI restarts.'), { status: 404 });
+  if (!job) throw Object.assign(new Error('No such dub job. Jobs are forgotten when Dhvani restarts.'), { status: 404 });
   return job;
 };
 

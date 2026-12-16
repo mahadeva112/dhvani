@@ -143,7 +143,7 @@ export const fcpxmlFormat = (text) => {
 
 /** What each failure means for the person, and what to do about it. */
 export const STUDIO_ERRORS = {
-  no_python: "DHVANI couldn't find Resolve's Python. Reinstall DaVinci Resolve Studio, or install Python 3 (64-bit) from python.org, and try again.",
+  no_python: "Dhvani couldn't find Resolve's Python. Reinstall DaVinci Resolve Studio, or install Python 3 (64-bit) from python.org, and try again.",
   no_module: "Resolve's scripting files aren't where they should be. Reinstall DaVinci Resolve Studio and try again.",
   not_reachable:
     "Resolve didn't answer. In Resolve Studio, turn on Preferences › System › General › External scripting using: Local, restart Resolve and try again. The free version can't do this: use File › Import › Timeline.",

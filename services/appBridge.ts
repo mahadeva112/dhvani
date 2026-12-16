@@ -71,9 +71,9 @@ export const settleAiExport = (requestId: string, outcome: { result?: unknown; e
 
 /** Why this access refuses the tool, or null when it may run. */
 export const accessRefusal = (access: AiAccess, tool: string): string | null => {
-  if (access === 'off') return 'AI apps are turned off in DHVANI (Tools → Use from AI apps). Ask the user to allow them there.';
+  if (access === 'off') return 'AI apps are turned off in Dhvani (Tools → Use from AI apps). Ask the user to allow them there.';
   if (access === 'read' && CHANGING_TOOLS.has(tool)) {
-    return 'DHVANI lets AI apps only look at projects (Tools → Use from AI apps → Look only). Ask the user to allow changes there.';
+    return 'Dhvani lets AI apps only look at projects (Tools → Use from AI apps → Look only). Ask the user to allow changes there.';
   }
   return null;
 };

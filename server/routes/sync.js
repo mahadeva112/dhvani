@@ -169,7 +169,7 @@ const castVoices = (cast, main, { requested, seed, steady, tuneStability }) => {
   const rates = new Set([main, ...voices.values()].map((voice) => parseOutputFormat(voice.outputFormat)?.sampleRate));
   if (rates.size > 1) {
     throw new ApiError(
-      'These voices come back at different sample rates, and DHVANI never resamples a voice. Pick voices from one engine, or a PCM output format both engines produce.',
+      'These voices come back at different sample rates, and Dhvani never resamples a voice. Pick voices from one engine, or a PCM output format both engines produce.',
       { status: 400, code: 'cast_sample_rates' }
     );
   }
@@ -932,7 +932,7 @@ syncRouter.post(
     }
     if (sampleRate !== entry.sampleRate) {
       throw new ApiError(
-        `This voice now comes back at ${sampleRate} Hz and the dub was synced at ${entry.sampleRate} Hz, and DHVANI never resamples a voice. Pick the voice and output format the dub was synced with, or Sync again.`,
+        `This voice now comes back at ${sampleRate} Hz and the dub was synced at ${entry.sampleRate} Hz, and Dhvani never resamples a voice. Pick the voice and output format the dub was synced with, or Sync again.`,
         { status: 400, code: 'take_sample_rate' }
       );
     }
@@ -1196,7 +1196,7 @@ syncRouter.post(
     }
     const { sampleRate } = entry;
     if (!STS_PCM_RATES.includes(sampleRate)) {
-      throw new ApiError(`The voice changer can't give a voice back at ${sampleRate} Hz, the rate this dub was synced at, and DHVANI never resamples a voice.`, {
+      throw new ApiError(`The voice changer can't give a voice back at ${sampleRate} Hz, the rate this dub was synced at, and Dhvani never resamples a voice.`, {
         status: 400,
         code: 'sts_sample_rate',
       });

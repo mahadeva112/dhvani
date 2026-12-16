@@ -10,17 +10,17 @@ import { spawn } from 'node:child_process';
  * Free Resolve takes no outside scripting, but a script run from its own
  * Workspace › Scripts menu gets the full scripting API (checked on Resolve
  * 21.2.0.6, 2026-11-26: CreateProject, SetSetting, ImportTimelineFromFile,
- * ImportMedia, AppendToTimeline, SaveProject all work). So DHVANI puts a
- * "DHVANI" script in Resolve's Scripts folder and a job file beside its own
+ * ImportMedia, AppendToTimeline, SaveProject all work). So Dhvani puts a
+ * "Dhvani" script in Resolve's Scripts folder and a job file beside its own
  * settings; the script reads the job, does the import and writes a result
- * file DHVANI reads back. On Windows DHVANI also presses Workspace › Scripts ›
- * DHVANI itself; anywhere it can't, the person chooses it in Resolve.
+ * file Dhvani reads back. On Windows Dhvani also presses Workspace › Scripts ›
+ * Dhvani itself; anywhere it can't, the person chooses it in Resolve.
  *
  * Since 21.1 menu scripts run sandboxed (no io, loadfile, os.remove), so files
  * go through Fusion's own OpenFile, and the job is a data-only Lua table.
  */
 
-export const SCRIPT_NAME = 'DHVANI';
+export const SCRIPT_NAME = 'Dhvani';
 export const SCRIPT_VERSION = 3;
 
 /**
@@ -133,9 +133,9 @@ export const resolveScriptsFolder = (platform = process.platform, env = process.
 };
 
 /** The script Resolve runs. The job and result paths are written into it. */
-export const buildScript = ({ jobPath, resultPath }) => String.raw`-- DHVANI for DaVinci Resolve (Workspace > Scripts > DHVANI), script version ${SCRIPT_VERSION}.
--- Written by the DHVANI app, which rewrites it: changes made here are lost.
--- Brings the timeline DHVANI last exported into a new project: the open project is saved first,
+export const buildScript = ({ jobPath, resultPath }) => String.raw`-- Dhvani for DaVinci Resolve (Workspace > Scripts > Dhvani), script version ${SCRIPT_VERSION}.
+-- Written by the Dhvani app, which rewrites it: changes made here are lost.
+-- Brings the timeline Dhvani last exported into a new project: the open project is saved first,
 -- a new one is made at the timeline's frame rate and size, the timeline and its media come in,
 -- the subtitles go on a subtitle track, the Edit page opens and the project is saved.
 local JOB = ${luaString(jobPath)}
@@ -179,23 +179,23 @@ local function objects(t)
   return out
 end
 
-if not fu_ or not rv then print("DHVANI: this Resolve did not give the script its scripting API."); return end
+if not fu_ or not rv then print("Dhvani: this Resolve did not give the script its scripting API."); return end
 local lines = bmd.fileexists(JOB) and read_lines(JOB)
 if not lines or #lines == 0 then
-  print("DHVANI: nothing to import. In DHVANI, use Export for DaVinci first.")
+  print("Dhvani: nothing to import. In Dhvani, use Export for DaVinci first.")
   return
 end
 local compile = loadstring or load
 local chunk = compile(table.concat(lines, "\n"), "=job")
 if chunk and setfenv then setfenv(chunk, {}) end
 local job = chunk and try(chunk)
-if type(job) ~= "table" or not job.id or not job.timeline then print("DHVANI: the job file could not be read."); return end
+if type(job) ~= "table" or not job.id or not job.timeline then print("Dhvani: the job file could not be read."); return end
 
 local last = read_lines(RESULT) or {}
 for _, l in ipairs(last) do
   if l == "id=" .. job.id then
     for _, m in ipairs(last) do
-      if m == "status=ok" then print("DHVANI: this export is already in Resolve. Export again in DHVANI to bring it in once more."); return end
+      if m == "status=ok" then print("Dhvani: this export is already in Resolve. Export again in Dhvani to bring it in once more."); return end
     end
   end
 end
@@ -205,14 +205,14 @@ local function fail(code, message, extra)
   local fields = { { "id", job.id }, { "status", "failed" }, { "code", code }, { "message", message } }
   for _, kv in ipairs(extra or {}) do fields[#fields + 1] = kv end
   write(fields)
-  print("DHVANI: " .. message)
+  print("Dhvani: " .. message)
 end
 
 local ok, err = pcall(function()
   local pm = rv:GetProjectManager()
   local current = try(function() return pm:GetCurrentProject() end)
   local project
-  -- DHVANI makes the project itself when Resolve showed the Project Manager; it is empty then.
+  -- Dhvani makes the project itself when Resolve showed the Project Manager; it is empty then.
   local made = current and job.madeProject and current:GetName() == job.madeProject and (try(function() return current:GetTimelineCount() end) or 0) == 0
 
   -- The Project Manager folder the project goes in (job.folder, "A/B"): opened from the top, each
@@ -313,9 +313,9 @@ local ok, err = pcall(function()
     { "subtitles", subtitles }, { "subtitleOffset", subtitleOffset }, { "saved", saved and "yes" or "no" },
     { "folder", folder }, { "newFolder", table.concat(newFolders, "/") },
   })
-  print("DHVANI: imported into the project " .. name .. ".")
+  print("Dhvani: imported into the project " .. name .. ".")
 end)
-if not ok then fail("script_error", "The DHVANI script stopped: " .. tostring(err)) end
+if not ok then fail("script_error", "The Dhvani script stopped: " .. tostring(err)) end
 `;
 
 /** Puts the script where Workspace › Scripts lists it; rewrites it only when it changed. */
@@ -331,7 +331,7 @@ export const installScript = async ({ folder = resolveScriptsFolder(), jobPath, 
 };
 
 /**
- * Presses Workspace › Scripts › DHVANI in Resolve on Windows, through UI
+ * Presses Workspace › Scripts › Dhvani in Resolve on Windows, through UI
  * Automation. Resolve showing the Project Manager has no menus, so a new
  * project is made there first (its name comes in as madeProject). Presses run
  * on their own runspace: a UIA Invoke that opens something modal in Resolve
@@ -492,7 +492,7 @@ try {
     Start-Sleep -Seconds 2
   }
 
-  # Workspace > Scripts > DHVANI. Resolve opens a menu only for the window in front, and
+  # Workspace > Scripts > Dhvani. Resolve opens a menu only for the window in front, and
   # sometimes not on the first try, so it is brought forward and asked up to three times.
   $workspace = Find-Control $main.Handle ([System.Windows.Automation.ControlType]::MenuItem) '^Workspace$'
   if (-not $workspace) { Emit $false 'menu' 'Resolve showed no Workspace menu.' }
@@ -517,7 +517,7 @@ try {
     $until = [DateTime]::UtcNow.AddMilliseconds(1500)
     do { Start-Sleep -Milliseconds 250; $item = Find-MenuItem $target } while (-not $item -and [DateTime]::UtcNow -lt $until)
   }
-  if (-not $item) { [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}{ESC}'); Emit $false 'menu' 'Resolve did not list the DHVANI script.' }
+  if (-not $item) { [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}{ESC}'); Emit $false 'menu' 'Resolve did not list the Dhvani script.' }
   Press-NoWait $item
   # Stay until the script has written this job's id, so the press is not dropped with this process.
   $until = [DateTime]::UtcNow.AddSeconds(20)
@@ -526,7 +526,7 @@ try {
     Start-Sleep -Milliseconds 300
     $seen = (Test-Path -LiteralPath $inputData.resultPath) -and ((Get-Content -LiteralPath $inputData.resultPath -ErrorAction SilentlyContinue) -contains $marker)
   } while (-not $seen -and [DateTime]::UtcNow -lt $until)
-  if (-not $seen) { Emit $false 'not_started' 'Resolve listed the DHVANI script but did not start it.' }
+  if (-not $seen) { Emit $false 'not_started' 'Resolve listed the Dhvani script but did not start it.' }
   Emit $true 'started' ''
 } catch {
   Emit $false 'trigger_error' $_.Exception.Message
@@ -605,9 +605,9 @@ export const waitForResult = async (resultPath, id, { ms, startMs, every = 500 }
 
 /** What each outcome means for the person. */
 export const FREE_MESSAGES = {
-  click_needed: 'DHVANI could not start its script in Resolve. In Resolve, choose Workspace › Scripts › DHVANI: the export is waiting there.',
+  click_needed: 'Dhvani could not start its script in Resolve. In Resolve, choose Workspace › Scripts › Dhvani: the export is waiting there.',
   slow: 'Resolve is still importing. Leave it to finish; the project saves itself at the end.',
-  windows_only: 'In Resolve, choose Workspace › Scripts › DHVANI to bring this export in.',
+  windows_only: 'In Resolve, choose Workspace › Scripts › Dhvani to bring this export in.',
 };
 
 let busy = false;
@@ -617,7 +617,7 @@ let busy = false;
  * Resolves with { ok, project?, subtitles?, ... } or { ok: false, code, message }.
  */
 export const openInResolveFree = async ({ configDir, timeline, srt, name, timelineName, fps, width, height, folder = [], wait = 30 }) => {
-  if (busy) return { ok: false, code: 'busy', message: 'DHVANI is already bringing an export into Resolve.' };
+  if (busy) return { ok: false, code: 'busy', message: 'Dhvani is already bringing an export into Resolve.' };
   busy = true;
   try {
     const dir = path.join(configDir, 'resolve');
@@ -634,7 +634,7 @@ export const openInResolveFree = async ({ configDir, timeline, srt, name, timeli
       await fs.promises.writeFile(jobPath, buildJob({ id, timeline, srt, project: name, timelineName, fps, width, height, folder: folderPath }), 'utf8');
       return { ok: false, code: 'windows_only', message: FREE_MESSAGES.windows_only };
     }
-    // The job names the project DHVANI may make in the Project Manager, so the script uses that one.
+    // The job names the project Dhvani may make in the Project Manager, so the script uses that one.
     await fs.promises.writeFile(jobPath, buildJob({ id, timeline, srt, project: name, madeProject: projectName, timelineName, fps, width, height, folder: folderPath }), 'utf8');
     const pressed = await runPowerShell(TRIGGER_SCRIPT, { projectName, scriptName: SCRIPT_NAME, wait, resultPath, jobId: id }, (wait + 120) * 1000);
     if (!pressed.ok) return { ok: false, code: 'click_needed', message: `${FREE_MESSAGES.click_needed} (${pressed.message || pressed.code})` };
@@ -642,7 +642,7 @@ export const openInResolveFree = async ({ configDir, timeline, srt, name, timeli
     const result = await waitForResult(resultPath, id, { ms: 240_000, startMs: 20_000 });
     if (!result.started) return { ok: false, code: 'click_needed', message: FREE_MESSAGES.click_needed };
     if (result.status === 'slow') return { ok: false, code: 'slow', message: FREE_MESSAGES.slow };
-    if (result.status !== 'ok') return { ok: false, code: result.code || 'failed', message: result.message || 'The DHVANI script in Resolve stopped.' };
+    if (result.status !== 'ok') return { ok: false, code: result.code || 'failed', message: result.message || 'The Dhvani script in Resolve stopped.' };
     return {
       ok: true,
       project: result.project,

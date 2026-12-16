@@ -577,14 +577,14 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
 
       const result = cloneOnCartesia
         ? await cloneCartesiaVoice(cloneName, samples, {
-            description: cloneDescription || 'Cloned in DHVANI Voice Studio',
+            description: cloneDescription || 'Cloned in Dhvani Voice Studio',
             language: targetLanguage,
           })
         : await cloneVoiceFromAudio(
             elApiKey,
             cloneName,
             samples,
-            cloneDescription || 'Cloned in DHVANI Voice Studio',
+            cloneDescription || 'Cloned in Dhvani Voice Studio',
             labels
           );
 

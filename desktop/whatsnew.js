@@ -41,7 +41,7 @@ window.WHATS_NEW = [
   {
     version: '1.5.169',
     changes: [
-      'Video edit: right-click a clip (or V1 at the playhead) and choose Regenerate in your dub language. DHVANI cuts it into shots, reads each one, and makes it again with the video model, with its words in your language. Shots… shows old and new side by side; keep any shot as it was.',
+      'Video edit: right-click a clip (or V1 at the playhead) and choose Regenerate in your dub language. Dhvani cuts it into shots, reads each one, and makes it again with the video model, with its words in your language. Shots… shows old and new side by side; keep any shot as it was.',
       'Subtitles burned into the video are found apart and left out of the new shots, since your dub has its own captions. One click marks a word as a subtitle or as part of the picture.',
       'The track height panel in Video edit now shows whole.',
     ],
@@ -120,7 +120,7 @@ window.WHATS_NEW = [
   {
     version: '1.5.158',
     changes: [
-      'Generate an image or video from the Video edit timeline or the V2 track menu. DHVANI places the finished clip on V2 at the playhead.',
+      'Generate an image or video from the Video edit timeline or the V2 track menu. Dhvani places the finished clip on V2 at the playhead.',
       'Set how long a still should play. A clip that is longer than the available gap is trimmed to fit.',
     ],
   },
@@ -154,7 +154,7 @@ window.WHATS_NEW = [
   {
     version: '1.5.153',
     changes: [
-      'API settings → Translate has a new engine, Google Vertex AI. Paste a Vertex API key or a whole service-account JSON, and DHVANI checks it before saving.',
+      'API settings → Translate has a new engine, Google Vertex AI. Paste a Vertex API key or a whole service-account JSON, and Dhvani checks it before saving.',
       'While Vertex AI is on, all translation and other text work goes through it. Pick another engine to switch back.',
     ],
   },
@@ -167,7 +167,7 @@ window.WHATS_NEW = [
   {
     version: '1.5.151',
     changes: [
-      'With two DHVANI windows open, an AI app now works in the window you used last, instead of splitting its steps between them.',
+      'With two Dhvani windows open, an AI app now works in the window you used last, instead of splitting its steps between them.',
     ],
   },
   {
@@ -187,7 +187,7 @@ window.WHATS_NEW = [
   {
     version: '1.5.147',
     changes: [
-      'AI apps work right inside DHVANI: Claude, Antigravity, Codex or Cursor can open a file as a project, transcribe it, and read and change its lines. No upload by hand.',
+      'AI apps work right inside Dhvani: Claude, Antigravity, Codex or Cursor can open a file as a project, transcribe it, and read and change its lines. No upload by hand.',
       'Lines an AI app changed are marked AI with a blue edge. A notice offers Undo, and Stop beside the project name halts it at once.',
       'Tools → Use from AI apps → Projects in this app: Change projects, Look only or Off.',
     ],
@@ -222,7 +222,7 @@ window.WHATS_NEW = [
   {
     version: '1.5.142',
     changes: [
-      'Use DHVANI from AI apps: Tools → Use from AI apps connects Claude Desktop, Antigravity, Codex or Cursor with one click. They can then transcribe, translate an SRT, speak a line and time dub subtitles through the DHVANI that is open.',
+      'Use Dhvani from AI apps: Tools → Use from AI apps connects Claude Desktop, Antigravity, Codex or Cursor with one click. They can then transcribe, translate an SRT, speak a line and time dub subtitles through the Dhvani that is open.',
     ],
   },
   {
@@ -380,7 +380,7 @@ window.WHATS_NEW = [
   },
   {
     version: '1.5.118',
-    changes: ["Export for DaVinci: audio tracks you dragged into Edit timing no longer show red as Media Offline in Resolve. Some apps (Adobe Media Encoder, for one) hide their own start time at the end of a WAV; the exported copy now keeps only DHVANI's, so the clips play where they belong. Your own files and their sound are not changed."],
+    changes: ["Export for DaVinci: audio tracks you dragged into Edit timing no longer show red as Media Offline in Resolve. Some apps (Adobe Media Encoder, for one) hide their own start time at the end of a WAV; the exported copy now keeps only Dhvani's, so the clips play where they belong. Your own files and their sound are not changed."],
   },
   {
     version: '1.5.117',
@@ -404,7 +404,7 @@ window.WHATS_NEW = [
   {
     version: '1.5.113',
     changes: [
-      'Windows updates no longer close DHVANI for a minute. The next version downloads and installs beside this one while you keep working; "Restart for…" in the header then opens it in a few seconds, or it simply opens the next time you start DHVANI.',
+      'Windows updates no longer close Dhvani for a minute. The next version downloads and installs beside this one while you keep working; "Restart for…" in the header then opens it in a few seconds, or it simply opens the next time you start Dhvani.',
       'Something wrong after an update? "Go back to…" in the Updated message (or in Check for updates) returns to the version before it, for a week after the update.',
     ],
   },
@@ -1157,19 +1157,19 @@ window.WHATS_NEW = [
     version: '1.5.1',
     changes: [
       'Export for DaVinci puts the original video on V1 at its own frame rate and timecode, with the original audio on a guide track you can turn on.',
-      'Export and open: DHVANI starts Resolve and copies the timeline path for File › Import › Timeline. The window also says how to bring the subtitles in.',
+      'Export and open: Dhvani starts Resolve and copies the timeline path for File › Import › Timeline. The window also says how to bring the subtitles in.',
     ],
   },
   {
     version: '1.5.0',
     changes: [
-      'DHVANI 1.5: the same app as 1.4.102 under a new number, starting with Export for DaVinci Resolve on the Dub page.',
+      'Dhvani 1.5: the same app as 1.4.102 under a new number, starting with Export for DaVinci Resolve on the Dub page.',
     ],
   },
   {
     version: '1.4.102',
     changes: [
-      'Fixes 1.4.101, which could not start: DHVANI opens again, with Export for DaVinci Resolve on the Dub page.',
+      'Fixes 1.4.101, which could not start: Dhvani opens again, with Export for DaVinci Resolve on the Dub page.',
     ],
   },
   {
@@ -1181,24 +1181,24 @@ window.WHATS_NEW = [
   {
     version: '1.4.100',
     changes: [
-      'Long videos (2 hours and more) open without slowing DHVANI down, and their sound takes a small part of the memory it did: about 40 MB instead of 3.5 GB for a 2½-hour video. The temporary copy DHVANI keeps of it is cleared within a minute after the project closes, even if DHVANI closed unexpectedly.',
+      'Long videos (2 hours and more) open without slowing Dhvani down, and their sound takes a small part of the memory it did: about 40 MB instead of 3.5 GB for a 2½-hour video. The temporary copy Dhvani keeps of it is cleared within a minute after the project closes, even if Dhvani closed unexpectedly.',
       'Long projects stay quick: Export subtitles → Edit, Edit segments, the transcript and the script matching window draw only the lines on screen, and saving and Undo stay fast with a long history.',
-      'Help → Save problem report: when DHVANI stops answering, the report now says how much memory DHVANI and the computer had at that moment.',
+      'Help → Save problem report: when Dhvani stops answering, the report now says how much memory Dhvani and the computer had at that moment.',
     ],
   },
   {
     version: '1.4.99',
     changes: [
       'Review: every line now shows its sync fit in one row under it: how long it runs against its slot, how much to cut or add, and Shorter / Longer / Same length, Edit and Keep. The i button opens the full advice and the syllables.',
-      'Shorter and Longer wordings now show almost at once: DHVANI asks for them while you point at a line that runs long or ends early.',
+      'Shorter and Longer wordings now show almost at once: Dhvani asks for them while you point at a line that runs long or ends early.',
       'Long projects: Review no longer freezes drawing the line text, and a synced dub takes much less memory.',
     ],
   },
   {
     version: '1.4.98',
     changes: [
-      "When this computer's drive is almost full, DHVANI now says so (\"drive C: is almost full\") instead of \"Failed to fetch\" after a Sync or \"Failed to write blobs\" when opening a project. Free a few GB, then open DHVANI again.",
-      "The problem report (Help → Save problem report) now shows how much space is free on the drive and how big DHVANI's own data is.",
+      "When this computer's drive is almost full, Dhvani now says so (\"drive C: is almost full\") instead of \"Failed to fetch\" after a Sync or \"Failed to write blobs\" when opening a project. Free a few GB, then open Dhvani again.",
+      "The problem report (Help → Save problem report) now shows how much space is free on the drive and how big Dhvani's own data is.",
     ],
   },
   {
@@ -1211,7 +1211,7 @@ window.WHATS_NEW = [
   {
     version: '1.4.96',
     changes: [
-      'Sync no longer fails with "Could not reach the local DHVANI backend" when the connection to the DHVANI engine drops halfway, for example when the laptop sleeps or the VPN or network changes. The Sync keeps going and its result is picked up when it finishes.',
+      'Sync no longer fails with "Could not reach the local Dhvani backend" when the connection to the Dhvani engine drops halfway, for example when the laptop sleeps or the VPN or network changes. The Sync keeps going and its result is picked up when it finishes.',
       'If something still goes wrong, the problem report (Help → Save problem report) now says when a request lost its connection, and when the computer slept, woke, or went offline.',
     ],
   },
@@ -1410,7 +1410,7 @@ window.WHATS_NEW = [
     version: '1.4.67',
     changes: [
       'Opening a long project does less work: each waveform is read once instead of once per view, and a project that already has its lines no longer scans the whole recording for speech again.',
-      'If the window still stops answering, the problem report now says what DHVANI was busy with at the time.',
+      'If the window still stops answering, the problem report now says what Dhvani was busy with at the time.',
     ],
   },
   {
@@ -1441,7 +1441,7 @@ window.WHATS_NEW = [
   {
     version: '1.4.62',
     changes: [
-      'Help → About DHVANI has a new look and tells what Dhvani is for: where wisdom finds its voice, in the language each person understands best.',
+      'Help → About Dhvani has a new look and tells what Dhvani is for: where wisdom finds its voice, in the language each person understands best.',
     ],
   },
   {
@@ -1454,21 +1454,21 @@ window.WHATS_NEW = [
   {
     version: '1.4.60',
     changes: [
-      'A video you add for review now stays with its project: close DHVANI, open it again, and the video is still there without adding it again. Remove video takes it out of the project for good.',
+      'A video you add for review now stays with its project: close Dhvani, open it again, and the video is still there without adding it again. Remove video takes it out of the project for good.',
       'Export project → Whole project now carries the review video too, so whoever opens the file can watch it as well. A Light export never includes it.',
     ],
   },
   {
     version: '1.4.59',
     changes: [
-      'DHVANI uses far less memory when you move between projects: a project you are not working on lets go of its audio after half a minute and loads it again when you open it. Switching between long projects no longer fills up the computer’s memory and makes the app freeze.',
-      'On a Mac with an Apple chip that has the Intel version of DHVANI, the app now offers the Apple Silicon version, which runs much faster there. The problem report also shows how short of memory the computer is.',
+      'Dhvani uses far less memory when you move between projects: a project you are not working on lets go of its audio after half a minute and loads it again when you open it. Switching between long projects no longer fills up the computer’s memory and makes the app freeze.',
+      'On a Mac with an Apple chip that has the Intel version of Dhvani, the app now offers the Apple Silicon version, which runs much faster there. The problem report also shows how short of memory the computer is.',
     ],
   },
   {
     version: '1.4.58',
     changes: [
-      'If DHVANI freezes or runs slowly, choose Help → Save Problem Report… to save one text file in Downloads with your computer’s details and what the app was doing when it got stuck. Send that file to whoever is helping you. Your keys and user name are left out, and nothing is sent anywhere by the app.',
+      'If Dhvani freezes or runs slowly, choose Help → Save Problem Report… to save one text file in Downloads with your computer’s details and what the app was doing when it got stuck. Send that file to whoever is helping you. Your keys and user name are left out, and nothing is sent anywhere by the app.',
     ],
   },
   {
@@ -1543,7 +1543,7 @@ window.WHATS_NEW = [
   {
     version: '1.4.46',
     changes: [
-      "The DHVANI icon in the taskbar and Start menu is now the same size as the other apps' icons. If a pinned taskbar icon still shows the small one, unpin it and pin it again.",
+      "The Dhvani icon in the taskbar and Start menu is now the same size as the other apps' icons. If a pinned taskbar icon still shows the small one, unpin it and pin it again.",
     ],
   },
   {
@@ -1570,7 +1570,7 @@ window.WHATS_NEW = [
   {
     version: '1.4.42',
     changes: [
-      "The review video's window has no Windows frame now: it has the same title bar as the player inside the app (name, ⋯ menu, ✕), so it looks and works the same over DHVANI or anywhere outside it. Drag it by that bar; resize it from any edge.",
+      "The review video's window has no Windows frame now: it has the same title bar as the player inside the app (name, ⋯ menu, ✕), so it looks and works the same over Dhvani or anywhere outside it. Drag it by that bar; resize it from any edge.",
       'The video always opens with its controls. Before, a double-click left it on Video only every time after; in Video only, "Show the controls" now appears when the pointer is over it.',
     ],
   },
@@ -1699,7 +1699,7 @@ window.WHATS_NEW = [
   {
     version: '1.4.24',
     changes: [
-      'A new DHVANI logo: a film clapperboard with a voice wave on the board, in the app\'s midnight blue. It shows in the taskbar, Start menu, title bar and browser tab.',
+      'A new Dhvani logo: a film clapperboard with a voice wave on the board, in the app\'s midnight blue. It shows in the taskbar, Start menu, title bar and browser tab.',
     ],
   },
   {
@@ -1731,14 +1731,14 @@ window.WHATS_NEW = [
   {
     version: '1.4.19',
     changes: [
-      'New DHVANI logo: a D with a play button and sound bars. If a pinned taskbar icon still shows the old one, unpin it and pin it again.',
+      'New Dhvani logo: a D with a play button and sound bars. If a pinned taskbar icon still shows the old one, unpin it and pin it again.',
       'Kannada translations are written in spoken Kannada, keep everyday English words (like ಕೆಮಿಸ್ಟ್ರಿ) as they are said, and a line that leaves the voice silent while the speaker is still talking is sent back to be filled.',
     ],
   },
   {
     version: '1.4.18',
     changes: [
-      'New DHVANI logo in the taskbar, Start menu, title bar and installer. If a pinned taskbar icon still shows the old one, unpin it and pin it again.',
+      'New Dhvani logo in the taskbar, Start menu, title bar and installer. If a pinned taskbar icon still shows the old one, unpin it and pin it again.',
     ],
   },
   {
@@ -1764,8 +1764,8 @@ window.WHATS_NEW = [
   {
     version: '1.4.14',
     changes: [
-      'Dub, Sync and voicing no longer fail with "Could not reach the local DHVANI backend" when the app\'s engine restarts halfway: they wait for it to come back and carry on by themselves.',
-      'If DHVANI\'s engine stops, the app starts it again instead of closing.',
+      'Dub, Sync and voicing no longer fail with "Could not reach the local Dhvani backend" when the app\'s engine restarts halfway: they wait for it to come back and carry on by themselves.',
+      'If Dhvani\'s engine stops, the app starts it again instead of closing.',
     ],
   },
   {
@@ -1965,7 +1965,7 @@ window.WHATS_NEW = [
   {
     version: '1.3.86',
     changes: [
-      'Changing the voice line by line on a long dub no longer stops part way with "Too many requests to the local DHVANI backend".',
+      'Changing the voice line by line on a long dub no longer stops part way with "Too many requests to the local Dhvani backend".',
       'Timelines play like DaVinci Resolve: the waveform holds still and the playhead walks across it, then the next page starts where the last one ended.',
     ],
   },
@@ -2085,7 +2085,7 @@ window.WHATS_NEW = [
   {
     version: '1.3.69',
     changes: [
-      'A dub that stops part way (DHVANI closed, crashed, or a request failed) now picks up where it left off: Resume dub voices only the lines it never got, so you do not pay for the rest twice.',
+      'A dub that stops part way (Dhvani closed, crashed, or a request failed) now picks up where it left off: Resume dub voices only the lines it never got, so you do not pay for the rest twice.',
       'If a project cannot be saved to this computer, a notice now says so, with Save again, instead of losing the latest changes silently.',
       'New Audio quality setting on the Dub step: WAV 48 kHz by default, or MP3 192 / 128. If your ElevenLabs plan refuses a format, the next one down is used and a note says why.',
     ],
@@ -2109,7 +2109,7 @@ window.WHATS_NEW = [
   {
     version: '1.3.66',
     changes: [
-      'Editing a long dub no longer runs DHVANI out of memory: edits render one at a time, and renders you have already replaced are skipped. This fixes "Could not reach the local DHVANI backend" after many quick edits.',
+      'Editing a long dub no longer runs Dhvani out of memory: edits render one at a time, and renders you have already replaced are skipped. This fixes "Could not reach the local Dhvani backend" after many quick edits.',
     ],
   },
   {
@@ -2173,13 +2173,13 @@ window.WHATS_NEW = [
   },
   {
     version: '1.3.57',
-    changes: ['DHVANI now notices on its own when the window freezes and notes in its log what it was busy with, so the freeze can be found and fixed.'],
+    changes: ['Dhvani now notices on its own when the window freezes and notes in its log what it was busy with, so the freeze can be found and fixed.'],
   },
   {
     version: '1.3.56',
     changes: [
       'A new Sadhguru translation style keeps every thought, its pauses and its spoken length, in every language.',
-      'If the window stops responding, DHVANI now notes in its log what it was busy with, so a freeze can be traced and fixed.',
+      'If the window stops responding, Dhvani now notes in its log what it was busy with, so a freeze can be traced and fixed.',
     ],
   },
   {
@@ -2225,13 +2225,13 @@ window.WHATS_NEW = [
   {
     version: '1.3.49',
     changes: [
-      'DHVANI now starts even when another program on the computer is already using its usual connection port. It quietly picks a free one, and your saved projects and settings stay as they were.',
+      'Dhvani now starts even when another program on the computer is already using its usual connection port. It quietly picks a free one, and your saved projects and settings stay as they were.',
     ],
   },
   {
     version: '1.3.48',
     changes: [
-      'DHVANI now always uses its dark look. The Theme option has been removed from the menu.',
+      'Dhvani now always uses its dark look. The Theme option has been removed from the menu.',
     ],
   },
   {
@@ -2263,13 +2263,13 @@ window.WHATS_NEW = [
   {
     version: '1.3.43',
     changes: [
-      'Long dubs no longer stop with “Too many requests to the local DHVANI backend”. Checking a dub’s progress no longer counts toward that limit, so an hour-long video dubs through.',
+      'Long dubs no longer stop with “Too many requests to the local Dhvani backend”. Checking a dub’s progress no longer counts toward that limit, so an hour-long video dubs through.',
     ],
   },
   {
     version: '1.3.42',
     changes: [
-      'If another program is using the port DHVANI needs, DHVANI now says which program it is and can close it for you, instead of waiting 30 seconds and failing. A DHVANI engine left running from before is closed on its own.',
+      'If another program is using the port Dhvani needs, Dhvani now says which program it is and can close it for you, instead of waiting 30 seconds and failing. A Dhvani engine left running from before is closed on its own.',
     ],
   },
   {
@@ -2430,7 +2430,7 @@ window.WHATS_NEW = [
   { version: '1.3.17', changes: ['Even out loudness is now on by default.'] },
   { version: '1.3.16', changes: ['Drag a cut on the Review waveform to move it.'] },
   { version: '1.3.15', changes: ['Split and join cues by hand on the Review step.'] },
-  { version: '1.3.14', changes: ['Timeline scrollbar sits under the lanes.', 'About DHVANI in the app’s colours.'] },
+  { version: '1.3.14', changes: ['Timeline scrollbar sits under the lanes.', 'About Dhvani in the app’s colours.'] },
   { version: '1.3.13', changes: ['One Export subtitles button on Sync; it remembers language and timing.'] },
   { version: '1.3.12', changes: ['Take a script to another computer; each line goes back to its time.'] },
   { version: '1.3.11', changes: ['An Expert estimate in the Sync preview, beside the Quick one.'] },
@@ -2439,11 +2439,11 @@ window.WHATS_NEW = [
   { version: '1.3.8', changes: ['A clearer update window.'] },
   { version: '1.3.7', changes: ['Breaths are removed from synced dubs.'] },
   { version: '1.3.6', changes: ['Lines the voice cuts off mid-word are retaken.', 'Sentences stay whole in Sync.'] },
-  { version: '1.3.5', changes: ['A loading screen while DHVANI starts.'] },
-  { version: '1.3.4', changes: ['About DHVANI in the Help menu.'] },
+  { version: '1.3.5', changes: ['A loading screen while Dhvani starts.'] },
+  { version: '1.3.4', changes: ['About Dhvani in the Help menu.'] },
   { version: '1.3.3', changes: ['Update window matches the app; no stray console window.'] },
   { version: '1.3.2', changes: ['Translation starts on Natural Conversational.', 'A simpler script popup.'] },
-  { version: '1.3.1', changes: ['An “Updating DHVANI” window while an update installs.'] },
+  { version: '1.3.1', changes: ['An “Updating Dhvani” window while an update installs.'] },
   { version: '1.3.0', changes: ['Edit timing.', 'Type the transcript by hand, or cancel transcription.', 'Step locks.'] },
   { version: '1.2.0', changes: ['Every dub is kept as a project until you delete it.'] },
   { version: '1.1.4', changes: ['Start-error dots are coloured by line.'] },

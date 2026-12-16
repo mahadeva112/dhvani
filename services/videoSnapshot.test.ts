@@ -27,5 +27,5 @@ test('values past white or black are held there', () => {
 
 test('the file is named after the project and the time', () => {
   assert.equal(snapshotName('Talk: part 1', 62.5), 'Talk part 1 1m02.5s.png');
-  assert.equal(snapshotName('', 3), 'DHVANI 0m03.0s.png');
+  assert.equal(snapshotName('', 3), 'Dhvani 0m03.0s.png');
 });

@@ -11,7 +11,7 @@ import type { Voice } from './elevenLabsService';
  * only help rank voices for the dub language.
  */
 
-/** ISO 639 codes ElevenLabs uses for a voice's language, by DHVANI's language name. */
+/** ISO 639 codes ElevenLabs uses for a voice's language, by Dhvani's language name. */
 export const INDIAN_LANGUAGE_CODES: Record<string, string> = {
   Hindi: 'hi',
   Bengali: 'bn',

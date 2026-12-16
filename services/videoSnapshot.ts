@@ -26,7 +26,7 @@ export const applyLookToPixels = (data: Uint8ClampedArray, { matrix: m, slope, i
 /** "Talk 1m02.5s.png" for the picture at 62.5 s. */
 export const snapshotName = (stem: string, t: number) => {
   const s = Math.max(0, t);
-  const base = (stem.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'DHVANI').slice(0, 80);
+  const base = (stem.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Dhvani').slice(0, 80);
   return `${base} ${Math.floor(s / 60)}m${(s % 60).toFixed(1).padStart(4, '0')}s.png`;
 };
 

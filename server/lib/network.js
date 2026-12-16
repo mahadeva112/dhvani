@@ -92,7 +92,7 @@ export const describeNetworkError = (err) => {
       : `${detail} (${code}). The connection timed out or was cut — a firewall or proxy may be blocking it.`;
   }
   if (/407|proxy authentication/i.test(detail)) {
-    return `${detail}. The proxy ${proxy || ''} needs a sign-in, which DHVANI cannot provide. Ask IT to allow this host.`;
+    return `${detail}. The proxy ${proxy || ''} needs a sign-in, which Dhvani cannot provide. Ask IT to allow this host.`;
   }
   return code ? `${detail} (${code})` : detail;
 };

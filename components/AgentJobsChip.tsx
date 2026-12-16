@@ -4,7 +4,7 @@ import { Check, Circle, X } from 'lucide-react';
 import { cancelAgentJob, listAgentJobs, type AgentJob } from '../services/agentJobs';
 
 /**
- * Dubs an AI app is making through DHVANI (Mock B): a chip in the header while
+ * Dubs an AI app is making through Dhvani (Mock B): a chip in the header while
  * one runs (which app, the file, the language, how far), a small card with its
  * steps and Stop on a click, and a notice with Open when it is done. Each
  * finished dub is made a project here once (`onImport`), the same as one made

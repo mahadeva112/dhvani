@@ -178,15 +178,15 @@ export const parsePresetFile = (text: string): PresetLists => {
   try {
     data = JSON.parse(text.replace(/^﻿/, ''));
   } catch {
-    throw new Error('This is not a DHVANI preset file.');
+    throw new Error('This is not a Dhvani preset file.');
   }
   if (isObj(data) && data.format === 'dhvani-sync-presets' && Array.isArray(data.presets)) {
     const list = data.presets.filter((p): p is Item => isObj(p) && kindSpec('syncPresets').valid(p));
     if (!list.length) throw new Error('This file has no presets in it.');
     return { syncPresets: list };
   }
-  if (!isObj(data) || data.format !== PRESET_FILE_FORMAT || !isObj(data.presets)) throw new Error('This is not a DHVANI preset file.');
-  if (typeof data.version === 'number' && data.version > 1) throw new Error('This preset file is from a newer DHVANI. Update DHVANI, then import it again.');
+  if (!isObj(data) || data.format !== PRESET_FILE_FORMAT || !isObj(data.presets)) throw new Error('This is not a Dhvani preset file.');
+  if (typeof data.version === 'number' && data.version > 1) throw new Error('This preset file is from a newer Dhvani. Update Dhvani, then import it again.');
   const out: PresetLists = {};
   for (const { kind, valid } of PRESET_KINDS) {
     const list = (data.presets as Item)[kind];

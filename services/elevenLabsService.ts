@@ -434,7 +434,7 @@ export const validateApiKey = async (apiKey: string): Promise<ValidationResponse
       error:
         err instanceof DhvaniApiError
           ? err.message
-          : err?.message || 'Could not reach the local DHVANI backend.',
+          : err?.message || 'Could not reach the local Dhvani backend.',
     };
   }
 };

@@ -217,7 +217,7 @@ export const DavinciExportWindow: React.FC<{
   const freeBridgeOffered = Boolean(resolve?.installed && resolve.studio === false && desktopFiles?.platform === 'win32');
   /** Studio, or a Resolve that can't be told apart (macOS): the one-click open is offered, as beta. */
   const studioOffered = Boolean(resolve?.installed && resolve.studio !== false);
-  /** "Open DaVinci Resolve" on, with a timeline: Resolve also makes the project and imports it (Studio by outside script, free by the DHVANI script in Workspace › Scripts). Off = files only. */
+  /** "Open DaVinci Resolve" on, with a timeline: Resolve also makes the project and imports it (Studio by outside script, free by the Dhvani script in Workspace › Scripts). Off = files only. */
   /** The Project Manager folder Resolve puts the new project in; [] = the folder open there. */
   const resolveFolder = useMemo(() => resolveFolderParts(prefs.resolveFolder), [prefs.resolveFolder]);
   const oneClickMode: 'studio' | 'free' | null = !prefs.timeline || !prefs.openResolve || !prefs.oneClick ? null : freeBridgeOffered ? 'free' : studioOffered ? 'studio' : null;
@@ -575,7 +575,7 @@ export const DavinciExportWindow: React.FC<{
                 size="sm"
                 ariaLabel="How screen text goes to Resolve"
                 options={[
-                  { value: 'clip', label: 'Animated clips', description: 'The same motion as in DHVANI, each a .mov with a clear background' },
+                  { value: 'clip', label: 'Animated clips', description: 'The same motion as in Dhvani, each a .mov with a clear background' },
                   { value: 'still', label: 'Stills', description: 'One picture each that fades in and out: quicker to export' },
                 ]}
               />
@@ -660,7 +660,7 @@ export const DavinciExportWindow: React.FC<{
   const afterNote =
     afterMode === 'project'
       ? freeBridgeOffered
-        ? 'Free Resolve: DHVANI runs its script from Workspace › Scripts. Your open project is saved first. Beta.'
+        ? 'Free Resolve: Dhvani runs its script from Workspace › Scripts. Your open project is saved first. Beta.'
         : 'Resolve Studio: needs Preferences › System › General › External scripting using: Local. Beta.'
       : afterMode === 'open'
         ? 'Then File › Import › Timeline in Resolve.'
@@ -677,7 +677,7 @@ export const DavinciExportWindow: React.FC<{
               value: 'project' as const,
               label: 'New project in Resolve',
               disabled: !canOpenResolve || !oneClickAvailable,
-              title: !prefs.timeline ? 'Needs the timeline' : oneClickAvailable ? undefined : 'Free Resolve: in the DHVANI desktop app on Windows',
+              title: !prefs.timeline ? 'Needs the timeline' : oneClickAvailable ? undefined : 'Free Resolve: in the Dhvani desktop app on Windows',
             },
           ],
           afterMode,
@@ -713,7 +713,7 @@ export const DavinciExportWindow: React.FC<{
                 className="h-7 flex-1 min-w-[12rem] max-w-[24rem] px-2.5 rounded-md bg-slate-950/70 border border-edge text-[12px] text-slate-100 focus:outline-none focus:border-violet-500"
               />
               <span className="text-[11.5px] text-slate-500 min-w-0">
-                {pmFolders && !pmFolders.found ? "DHVANI can't read this Resolve's folders: type one. Empty = the folder open in Resolve." : 'Use / for a folder inside a folder. Enter to keep it.'}
+                {pmFolders && !pmFolders.found ? "Dhvani can't read this Resolve's folders: type one. Empty = the folder open in Resolve." : 'Use / for a folder inside a folder. Enter to keep it.'}
               </span>
             </>
           ) : (
@@ -779,7 +779,7 @@ export const DavinciExportWindow: React.FC<{
         ]
       : []),
     {
-      name: oneClickMode === 'free' ? 'DHVANI script in Resolve: new project, timeline and media' : 'Resolve Studio: new project, timeline and media',
+      name: oneClickMode === 'free' ? 'Dhvani script in Resolve: new project, timeline and media' : 'Resolve Studio: new project, timeline and media',
       detail: opened ? `"${opened.project}"` : phase === 'resolve' ? 'Leave Resolve alone until this finishes' : undefined,
       state: opened ? 'done' : phase === 'resolve' ? 'run' : 'wait',
     },

@@ -218,7 +218,7 @@ const awaitTranslationJob = async (
       if (signal?.aborted) throw err;
       if (err instanceof DhvaniApiError && err.code === 'job_not_found') {
         throw new DhvaniApiError(
-          'The DHVANI backend kept restarting while it was translating, so the translation stopped. Your cues are unchanged.',
+          'The Dhvani backend kept restarting while it was translating, so the translation stopped. Your cues are unchanged.',
           { code: 'translation_lost', retryable: true }
         );
       }

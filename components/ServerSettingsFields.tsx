@@ -39,7 +39,7 @@ interface ServerSettingsFieldsProps {
 /**
  * Endpoint and model settings for one provider, behind a button until wanted.
  *
- * These matter to anyone pointing DHVANI at a proxy, a regional host or a
+ * These matter to anyone pointing Dhvani at a proxy, a regional host or a
  * specific model — an install on a network where the public endpoints are not
  * reachable is otherwise unusable — but they are wrong to put in front of
  * someone who only has a key to paste. So they open over the window, which

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /*
- * DHVANI MCP server.
+ * Dhvani MCP server.
  *
- * Gives Claude the DHVANI backend's own operations as tools: check the setup,
+ * Gives Claude the Dhvani backend's own operations as tools: check the setup,
  * list voices, transcribe, translate an SRT, speak a line, time a dub's
  * subtitles and read the backend log. Every tool calls the backend that is
  * already running (the desktop app, or `npm run server`), so no key is ever
@@ -46,7 +46,7 @@ let foundAt = 0;
  */
 const REMEMBER_MS = 5000;
 
-/** Finds a backend that answers as DHVANI, the desktop app first. */
+/** Finds a backend that answers as Dhvani, the desktop app first. */
 const findBackend = async () => {
   if (baseUrl && Date.now() - foundAt < REMEMBER_MS) return baseUrl;
   baseUrl = null;
@@ -64,7 +64,7 @@ const findBackend = async () => {
     }
   }
   throw new Error(
-    `No DHVANI backend answered at ${CANDIDATE_URLS.join(' or ')}. Open the DHVANI app (or run ` +
+    `No Dhvani backend answered at ${CANDIDATE_URLS.join(' or ')}. Open the Dhvani app (or run ` +
       '`npm run server`) and try again, or set DHVANI_URL to where it listens.'
   );
 };
@@ -92,7 +92,7 @@ const api = async (route, { method = 'GET', json, form, parse = 'json' } = {}) =
     });
   } catch (err) {
     baseUrl = null;
-    throw new Error(`The DHVANI backend at ${url} stopped answering: ${err.message}`);
+    throw new Error(`The Dhvani backend at ${url} stopped answering: ${err.message}`);
   }
   if (!res.ok) throw new Error(await errorFrom(res));
 
@@ -147,16 +147,16 @@ const tool = (handler) => async (args, extra) => {
 
 const INSTRUCTIONS = [
   'For local video editing use dhvani_video_inspect and dhvani_video_frames, then dhvani_video_render with preview true. Use the exported MP4 from dhvani_app_export_video for dubbed projects. Review frames at cuts and overlay times, inspect QA warnings, revise the plan with dhvani_video_revise, and repeat with preview false. Check final frames too. Never assume stream alignment proves lip sync.',
-  'DHVANI dubs video and audio into Indian and other languages, using the DHVANI app open on this computer and the keys saved in it.',
+  'Dhvani dubs video and audio into Indian and other languages, using the Dhvani app open on this computer and the keys saved in it.',
   'To dub a whole file, follow these steps in order:',
   '1. dhvani_dub_plan with the absolute file path and the dub language. It transcribes the file and finds the speakers. Call it again with the planId until state is "ready".',
   "2. Show the user the plan: length, speakers (with how long each speaks and a sample line), the estimated ElevenLabs credits against what is left, and the time it will take.",
   '3. Ask the user which voice each speaker should have (dhvani_voices lists them). Never guess a speaker\'s gender or pick voices yourself.',
   '4. Only after the user agrees, dhvani_dub_start with the planId and a voice for every speaker. It returns a jobId at once.',
   '5. dhvani_dub_status with the jobId every 20-60 seconds until state is done, failed or cancelled. dhvani_dub_cancel stops it.',
-  '6. dhvani_dub_result gives the files: the dub audio, its subtitles (.srt), the video with the dub (.mp4) and the project (.dhvani). The dub also opens in the DHVANI app as a project, for review and fixes.',
-  'The dub uses the app\'s default settings and never changes the translated words during sync. Files go in a new DHVANI folder beside the source; nothing is ever replaced.',
-  'To work inside the open DHVANI app instead (no files to upload by hand): dhvani_app_projects lists its projects, dhvani_app_import opens a file as a new project, dhvani_app_transcribe transcribes it, dhvani_app_read_lines reads a project\'s lines and dhvani_app_edit_lines changes them. Every change shows in the app at once and the user can undo it there. The app must be open.',
+  '6. dhvani_dub_result gives the files: the dub audio, its subtitles (.srt), the video with the dub (.mp4) and the project (.dhvani). The dub also opens in the Dhvani app as a project, for review and fixes.',
+  'The dub uses the app\'s default settings and never changes the translated words during sync. Files go in a new Dhvani folder beside the source; nothing is ever replaced.',
+  'To work inside the open Dhvani app instead (no files to upload by hand): dhvani_app_projects lists its projects, dhvani_app_import opens a file as a new project, dhvani_app_transcribe transcribes it, dhvani_app_read_lines reads a project\'s lines and dhvani_app_edit_lines changes them. Every change shows in the app at once and the user can undo it there. The app must be open.',
   'The whole job in the app: dhvani_app_import (separate stems: dialogue, blank video, music) → dhvani_app_transcribe → dhvani_app_paste_script (a proofread script) → dhvani_app_mark_pauses → dhvani_app_set_voices (the user picks) → dhvani_app_dub_sync (credits: ask first) → dhvani_app_retake_lines for lines whose words changed → dhvani_app_add_music → dhvani_app_caption_style / dhvani_app_add_text → dhvani_app_export_video and dhvani_app_export_project. Long steps return at once: follow dhvani_app_project_status.',
   'Review your own work after each dub: dhvani_app_sync_report lists the lines that do not fit (too long, short, late, silent, cut off) and dhvani_app_qa_report the delivery problems (untranslated, reading speed, glossary, script). dhvani_app_auto_fix fixes what timing can, free and without changing words; dhvani_app_auto_retake reads the lines it left again in the same words (credits: ask first). For the rest, propose the fixes to the user; after they agree, dhvani_app_edit_lines, then dhvani_app_retake_lines for those lines (credits: ask first), then check the report again. dhvani_app_undo takes back the last AI change.',
   'Before a translation, look at dhvani_glossary and add the names and terms the user wants kept (dhvani_glossary_add). dhvani_app_translate translates in the app. For delivery, dhvani_app_read_line_tags / dhvani_app_set_line_tags place expression tags on lines (the words never change). After a retake, dhvani_app_list_takes shows every take of a line and how it fits; dhvani_app_use_take plays the one that fits best.',
@@ -165,7 +165,7 @@ const INSTRUCTIONS = [
 
 const server = new McpServer({ name: 'dhvani', version: '0.6.0' }, { instructions: INSTRUCTIONS });
 
-/** The AI app calling, by the name its MCP client gives, for DHVANI's header chip. */
+/** The AI app calling, by the name its MCP client gives, for Dhvani's header chip. */
 const clientLabel = () => {
   const raw = server.server.getClientVersion?.()?.name || '';
   const known = [
@@ -251,9 +251,9 @@ const PAID = { readOnlyHint: false, destructiveHint: false, idempotentHint: fals
 server.registerTool(
   'dhvani_status',
   {
-    title: 'DHVANI status',
+    title: 'Dhvani status',
     description:
-      'What the running DHVANI backend can do: its version, which keys are set (booleans only), ' +
+      'What the running Dhvani backend can do: its version, which keys are set (booleans only), ' +
       'the transcription and translation providers, whether ffmpeg is present, the upload limit and the ' +
       'language names the other tools accept. Free; call it first.',
     annotations: FREE,
@@ -267,7 +267,7 @@ server.registerTool(
 server.registerTool(
   'dhvani_settings',
   {
-    title: 'DHVANI settings',
+    title: 'Dhvani settings',
     description:
       'Where each key comes from (env, saved or none — never the key itself), where translation runs, ' +
       'and the endpoints and model names the backend is configured with. Free.',
@@ -582,7 +582,7 @@ server.registerTool(
   'dhvani_dub_status',
   {
     title: 'Dub progress',
-    description: 'Where a dub is: state (running, done, failed, cancelled), percent, the step and a message. Without jobId, every dub this session of DHVANI knows. Free.',
+    description: 'Where a dub is: state (running, done, failed, cancelled), percent, the step and a message. Without jobId, every dub this session of Dhvani knows. Free.',
     inputSchema: { jobId: z.string().optional() },
     annotations: FREE,
   },
@@ -606,7 +606,7 @@ server.registerTool(
     title: 'Dub files',
     description:
       'The files of a finished dub: audio, subtitles (.srt), video with the dub (.mp4, for a video) and the project (.dhvani, ' +
-      'written once the DHVANI app has opened the dub), plus how many lines are in sync. Free.',
+      'written once the Dhvani app has opened the dub), plus how many lines are in sync. Free.',
     inputSchema: { jobId: z.string() },
     annotations: FREE,
   },
@@ -614,7 +614,7 @@ server.registerTool(
     const job = await api(`/agent/jobs/${encodeURIComponent(jobId)}`);
     if (job.state === 'running') return text({ state: 'running', percent: job.percent, message: job.message, next: 'Not finished; ask dhvani_dub_status later.' });
     if (job.state !== 'done') throw new Error(job.error || `The dub ${job.state}.`);
-    return text({ outputFolder: job.outputFolder, files: job.files, summary: job.summary, openInDhvani: job.imported ? 'Opened in DHVANI as a project.' : 'Opens in DHVANI as a project when the app is open.' });
+    return text({ outputFolder: job.outputFolder, files: job.files, summary: job.summary, openInDhvani: job.imported ? 'Opened in Dhvani as a project.' : 'Opens in Dhvani as a project when the app is open.' });
   })
 );
 
@@ -664,9 +664,9 @@ server.registerTool(
   })
 );
 
-/* ------------------------------------------------- inside the DHVANI app -- */
+/* ------------------------------------------------- inside the Dhvani app -- */
 /*
- * These work on the projects in the open DHVANI window, through the backend
+ * These work on the projects in the open Dhvani window, through the backend
  * (server/lib/appBridge.js): the window does each one with its own code, so
  * every change shows on screen at once and is one undo step there.
  */
@@ -706,9 +706,9 @@ const IN_APP_CHANGE = { readOnlyHint: false, destructiveHint: false, idempotentH
 server.registerTool(
   'dhvani_app_projects',
   {
-    title: 'Projects in DHVANI',
+    title: 'Projects in Dhvani',
     description:
-      'The projects in the open DHVANI app: id, name, file, which one is open, dub language, number of lines, speakers, ' +
+      'The projects in the open Dhvani app: id, name, file, which one is open, dub language, number of lines, speakers, ' +
       'whether it has a transcript or a dub, and whether it is transcribing. Free; call it first to work inside the app.',
     annotations: FREE,
   },
@@ -718,7 +718,7 @@ server.registerTool(
 server.registerTool(
   'dhvani_app_project_status',
   {
-    title: 'One project in DHVANI',
+    title: 'One project in Dhvani',
     description: 'The same as dhvani_app_projects for one project (the open one when projectId is left out). Use it to follow a transcription. Free.',
     inputSchema: { projectId: z.string().optional() },
     annotations: FREE,
@@ -731,9 +731,9 @@ server.registerTool(
   {
     title: 'Wait for a project',
     description:
-      'Waits while a project in DHVANI is busy (transcribing, Dub & sync, retaking, translating, placing a script, saving or making the MP4), ' +
+      'Waits while a project in Dhvani is busy (transcribing, Dub & sync, retaking, translating, placing a script, saving or making the MP4), ' +
       'up to maxSeconds (default 50), sending progress as it goes, then returns its status: task.result or task.error say how it went. ' +
-      'Use it instead of asking dhvani_app_project_status again and again; call it again while busy is set. Returns at once when DHVANI ' +
+      'Use it instead of asking dhvani_app_project_status again and again; call it again while busy is set. Returns at once when Dhvani ' +
       'waits for the user. Free.',
     inputSchema: {
       projectId: z.string().optional(),
@@ -756,7 +756,7 @@ server.registerTool(
       ...status,
       busy,
       next: status.waitingForUser
-        ? 'DHVANI is asking the user in the app. Tell them, then wait again.'
+        ? 'Dhvani is asking the user in the app. Tell them, then wait again.'
         : busy
           ? 'Still busy. Call dhvani_app_wait again.'
           : 'Done. Check task (result or error), then dhvani_app_sync_report after a dub.',
@@ -767,8 +767,8 @@ server.registerTool(
 server.registerTool(
   'dhvani_app_open_project',
   {
-    title: 'Open a project in DHVANI',
-    description: 'Opens a project on screen in the DHVANI app, as clicking it in Your projects does. Changes nothing in it. Free.',
+    title: 'Open a project in Dhvani',
+    description: 'Opens a project on screen in the Dhvani app, as clicking it in Your projects does. Changes nothing in it. Free.',
     inputSchema: { projectId: z.string() },
     annotations: { ...IN_APP_CHANGE, idempotentHint: true },
   },
@@ -780,7 +780,7 @@ server.registerTool(
   {
     title: 'Read a project\'s lines',
     description:
-      'The lines of a project in DHVANI, numbered from 1 as the app numbers them: start and end (seconds), speaker, the original ' +
+      'The lines of a project in Dhvani, numbered from 1 as the app numbers them: start and end (seconds), speaker, the original ' +
       'words and the dub words. At most 400 lines a call; use from/to for more. The open project when projectId is left out. Free.',
     inputSchema: {
       projectId: z.string().optional(),
@@ -795,9 +795,9 @@ server.registerTool(
 server.registerTool(
   'dhvani_app_edit_lines',
   {
-    title: 'Change lines in DHVANI',
+    title: 'Change lines in Dhvani',
     description:
-      'Changes the dub words (and/or the speaker) of lines in a project open in DHVANI. The change shows in the app at once, ' +
+      'Changes the dub words (and/or the speaker) of lines in a project open in Dhvani. The change shows in the app at once, ' +
       'marked AI, and is one undo step the user can take back. Times and the original words stay. A line the user is typing in is ' +
       'left alone and reported as skipped. The dub audio is not voiced again: tell the user a dubbed line needs a Retake or Dub & sync. ' +
       'Read the lines first and change only what the user asked for; never change meaning without being asked. Free.',
@@ -822,9 +822,9 @@ server.registerTool(
 server.registerTool(
   'dhvani_app_import',
   {
-    title: 'Open a file in DHVANI',
+    title: 'Open a file in Dhvani',
     description:
-      'Opens a video or audio file on this computer as a new project in the DHVANI app, as dropping it on the app does, and shows it. ' +
+      'Opens a video or audio file on this computer as a new project in the Dhvani app, as dropping it on the app does, and shows it. ' +
       'No upload by hand. The file itself is never changed. Free; follow with dhvani_app_transcribe. ' +
       'Separate stems: the dialogue as filePath, the blank (no-sound) video as videoPath, the music/BGM as musicPath.',
     inputSchema: {
@@ -841,9 +841,9 @@ server.registerTool(
 server.registerTool(
   'dhvani_app_transcribe',
   {
-    title: 'Transcribe a project in DHVANI',
+    title: 'Transcribe a project in Dhvani',
     description:
-      'Transcribes a project in the DHVANI app (with speakers), as Transcribe in Source & voice does. Only a project with no transcript ' +
+      'Transcribes a project in the Dhvani app (with speakers), as Transcribe in Source & voice does. Only a project with no transcript ' +
       'yet; one that has one is left alone. Returns at once; follow it with dhvani_app_project_status until transcribing is false. ' +
       'Then show the user the speakers and let them pick the voices; never guess a speaker\'s gender. Spends ElevenLabs transcription.',
     inputSchema: { projectId: z.string().optional().describe('Leave out for the open project.') },
@@ -855,9 +855,9 @@ server.registerTool(
 server.registerTool(
   'dhvani_app_set_voices',
   {
-    title: 'Set voices in DHVANI',
+    title: 'Set voices in Dhvani',
     description:
-      'Sets the voice of each speaker of a project in DHVANI (dhvani_voices lists voice ids). Only voices the user picked: ' +
+      'Sets the voice of each speaker of a project in Dhvani (dhvani_voices lists voice ids). Only voices the user picked: ' +
       'never guess a speaker\'s gender or choose for them. Free.',
     inputSchema: {
       projectId: z.string().optional(),
@@ -871,7 +871,7 @@ server.registerTool(
 server.registerTool(
   'dhvani_app_mark_pauses',
   {
-    title: 'Mark pauses in DHVANI',
+    title: 'Mark pauses in Dhvani',
     description:
       'Puts pause marks (‖) in the dub lines where the speaker paused in the original, as Mark pauses in Review does, so Dub & sync ' +
       'cuts the dub there. The words stay. Spends a little of the translation model.',
@@ -884,7 +884,7 @@ server.registerTool(
 server.registerTool(
   'dhvani_app_paste_script',
   {
-    title: 'Place a proofread script in DHVANI',
+    title: 'Place a proofread script in Dhvani',
     description:
       'Places a proofread script in the dub language on the project\'s lines, as Paste script does: word for word, never reworded. ' +
       'Returns at once; follow dhvani_app_project_status until task.state is done, then check task.result.flaggedLines with the user. ' +
@@ -898,11 +898,11 @@ server.registerTool(
 server.registerTool(
   'dhvani_app_dub_sync',
   {
-    title: 'Dub & sync in DHVANI',
+    title: 'Dub & sync in Dhvani',
     description:
       'Voices every line of a project with its voices and places each on the original, as Dub & sync in Review does, with the project\'s ' +
       'sync settings. Spends ElevenLabs credits (about the characters of the dub): tell the user first and go ahead only when they agree. ' +
-      'Returns at once; follow dhvani_app_project_status every 20-60 s until dubbing is false. If the user has hand edits, DHVANI asks them in the app first.',
+      'Returns at once; follow dhvani_app_project_status every 20-60 s until dubbing is false. If the user has hand edits, Dhvani asks them in the app first.',
     inputSchema: { projectId: z.string().optional() },
     annotations: PAID,
   },
@@ -925,7 +925,7 @@ server.registerTool(
 server.registerTool(
   'dhvani_app_retake_lines',
   {
-    title: 'Retake lines in DHVANI',
+    title: 'Retake lines in Dhvani',
     description:
       'Voices chosen lines of a dubbed project again and puts each new take in the dub, as Retake does. Use after dhvani_app_edit_lines ' +
       'changed the words of dubbed lines, or when the user asks. Spends ElevenLabs credits for those lines: ask first. Returns at once; ' +
@@ -975,7 +975,7 @@ server.registerTool(
   {
     title: 'Auto-fix the lines that don\'t fit',
     description:
-      'Fixes the dubbed lines that don\'t fit, as the Auto-fix card in DHVANI does, without changing a word and without voicing anything: ' +
+      'Fixes the dubbed lines that don\'t fit, as the Auto-fix card in Dhvani does, without changing a word and without voicing anything: ' +
       'a take the line already has (only one in the same words), the silence Sync added inside it closed up (never below the pause a word, ' +
       'comma or sentence end wants), a small move into the silence beside it, a small stretch with the pitch kept. Each fix is kept only when ' +
       'the line and the lines either side come out better. Lines the user placed by hand or changed since the dub are left alone. Returns what ' +
@@ -1044,7 +1044,7 @@ server.registerTool(
   {
     title: 'QA check',
     description:
-      "Runs DHVANI's pre-delivery QA on a project's lines, as the QA page does: untranslated lines, reading speed, line length, " +
+      "Runs Dhvani's pre-delivery QA on a project's lines, as the QA page does: untranslated lines, reading speed, line length, " +
       'timing, do-not-translate and house glossary terms, wrong script, speaker coverage. Returns each rule (pass, warn, block, skipped) and ' +
       'the findings by line, with a safe fix where the rule has one. Blocking findings stop sign-off. Free; changes nothing.',
     inputSchema: {
@@ -1076,7 +1076,7 @@ server.registerTool(
 server.registerTool(
   'dhvani_app_translate',
   {
-    title: 'Translate a project in DHVANI',
+    title: 'Translate a project in Dhvani',
     description:
       "Translates a transcribed project's lines into its dub language with the app's own translation, as the Translation panel does. " +
       'mode: full (default), fast, natural or threeStep. prompt: extra instructions for this run (tone, audience); the glossary is always used. ' +
@@ -1096,9 +1096,9 @@ server.registerTool(
 server.registerTool(
   'dhvani_glossary',
   {
-    title: 'DHVANI glossary',
+    title: 'Dhvani glossary',
     description:
-      "The house glossary DHVANI's translation and QA use, for every project: terms kept untranslated (keep) and house renderings " +
+      "The house glossary Dhvani's translation and QA use, for every project: terms kept untranslated (keep) and house renderings " +
       '(prefer, with renderings that must not appear). language: only the terms for that dub language (and those for all). Free.',
     inputSchema: { language: z.string().optional() },
     annotations: FREE,
@@ -1151,7 +1151,7 @@ server.registerTool(
     title: "Read lines' expression tags",
     description:
       'The expression tags of lines in a project, as Review shows them: each line with its tags in [brackets] before words, whether the ' +
-      'user placed them by hand, what was heard from the original speaker, and the tags DHVANI knows. At most 400 lines a call. Free.',
+      'user placed them by hand, what was heard from the original speaker, and the tags Dhvani knows. At most 400 lines a call. Free.',
     inputSchema: {
       projectId: z.string().optional(),
       from: z.number().int().min(1).optional(),
@@ -1165,7 +1165,7 @@ server.registerTool(
 server.registerTool(
   'dhvani_app_set_line_tags',
   {
-    title: 'Tag lines in DHVANI',
+    title: 'Tag lines in Dhvani',
     description:
       'Sets the expression tags of lines, as tagging by hand on Review does: tagged is the line\'s own dub words with [tags] before words, ' +
       'e.g. "[calm] यह [sentence-build pause] सच है", or [pause 0.4s]. The words must stay exactly the line\'s; a line whose words differ is ' +
@@ -1241,7 +1241,7 @@ server.registerTool(
 server.registerTool(
   'dhvani_app_caption_style',
   {
-    title: 'Caption look in DHVANI',
+    title: 'Caption look in Dhvani',
     description:
       'Changes how the captions look in Video edit and the MP4: font (any installed font, e.g. Rasa; a missing one falls back), size ' +
       '(% of picture height), bold, color, outline, outlineColor, box, boxColor, boxOpacity, place (bottom/top), margin, highlight, ' +
@@ -1330,7 +1330,7 @@ server.registerTool(
   {
     title: 'Backend log',
     description:
-      "The end of the DHVANI backend log, for finding why something failed or froze. 'errors' keeps only " +
+      "The end of the Dhvani backend log, for finding why something failed or froze. 'errors' keeps only " +
       "warnings and errors; 'hangs' keeps the [hang] stacks the app records when its window freezes.",
     inputSchema: {
       lines: z.number().int().min(1).max(2000).default(200),
@@ -1366,8 +1366,8 @@ const say = (body) => ({ messages: [{ role: 'user', content: { type: 'text', tex
 server.registerPrompt(
   'dhvani-dub',
   {
-    title: 'Dub a file with DHVANI',
-    description: 'Dubs a video or audio file into a language in the DHVANI app, then reviews the dub.',
+    title: 'Dub a file with Dhvani',
+    description: 'Dubs a video or audio file into a language in the Dhvani app, then reviews the dub.',
     argsSchema: {
       filePath: z.string().describe('Absolute path of the video or audio.'),
       language: z.string().describe('Dub language, e.g. Hindi.'),
@@ -1378,7 +1378,7 @@ server.registerPrompt(
   ({ filePath, language, musicPath, videoPath }) =>
     say(
       [
-        `Dub ${filePath} into ${language} in the DHVANI app.`,
+        `Dub ${filePath} into ${language} in the Dhvani app.`,
         `1. dhvani_app_import (filePath${videoPath ? `, videoPath ${videoPath}` : ''}${musicPath ? `, musicPath ${musicPath}` : ''}, dubLanguage ${language}), then dhvani_app_transcribe and dhvani_app_wait until it is done.`,
         '2. Show me the speakers with a sample line each. Ask me for a voice per speaker (dhvani_voices); never guess a gender. Then dhvani_app_set_voices.',
         '3. dhvani_glossary: ask me whether names or terms in the transcript should be kept; add only the ones I agree to. Then dhvani_app_translate and dhvani_app_wait.',
@@ -1392,14 +1392,14 @@ server.registerPrompt(
 server.registerPrompt(
   'dhvani-review',
   {
-    title: 'Review a DHVANI dub',
+    title: 'Review a Dhvani dub',
     description: 'Checks a dubbed project line by line, proposes fixes, and applies the ones you agree to.',
     argsSchema: { projectId: z.string().optional().describe('Leave out for the open project.') },
   },
   ({ projectId }) =>
     say(
       [
-        `Review the dub of ${projectId ? `project ${projectId}` : 'the project open in DHVANI'}.`,
+        `Review the dub of ${projectId ? `project ${projectId}` : 'the project open in Dhvani'}.`,
         '1. dhvani_app_sync_report and dhvani_app_qa_report. Give me a short table of the lines that need work: line, problem, and the fix you propose (a shorter or fuller wording, a take, a retake).',
         '2. For lines with several takes, dhvani_app_list_takes; propose dhvani_app_use_take where another take fits better (free).',
         '3. Wait for my answer. Apply only the fixes I agree to: dhvani_app_edit_lines for words (meaning never changes), then dhvani_app_retake_lines for those lines, telling me the credits first.',
@@ -1412,7 +1412,7 @@ server.registerPrompt(
 server.registerPrompt(
   'dhvani-deliver',
   {
-    title: 'Deliver a DHVANI dub',
+    title: 'Deliver a Dhvani dub',
     description: 'Finishes a dubbed project: music, captions, texts, the MP4 and the project file.',
     argsSchema: {
       projectId: z.string().optional().describe('Leave out for the open project.'),
@@ -1422,7 +1422,7 @@ server.registerPrompt(
   ({ projectId, folder }) =>
     say(
       [
-        `Finish ${projectId ? `project ${projectId}` : 'the project open in DHVANI'} for delivery${folder ? `, into ${folder}` : ''}.`,
+        `Finish ${projectId ? `project ${projectId}` : 'the project open in Dhvani'} for delivery${folder ? `, into ${folder}` : ''}.`,
         '1. dhvani_app_qa_report: if anything blocks, stop and show me.',
         '2. dhvani_app_add_music if the project has music waiting. Ask me how the captions should look; dhvani_app_caption_style, and any titles or lower thirds I ask for with dhvani_app_add_text.',
         `3. dhvani_app_export_video${folder ? ` and dhvani_app_export_project into ${folder}` : ' and dhvani_app_export_project'}, dhvani_app_wait for each, then give me the paths.`,
@@ -1472,4 +1472,4 @@ const toSrt = (cues) =>
 await server.connect(new StdioServerTransport());
 // Read the voice list now, while the AI app is still planning.
 void loadVoices('elevenlabs').catch(() => {});
-console.error(`DHVANI MCP server ready; looking for the backend at ${CANDIDATE_URLS.join(' or ')}.`);
+console.error(`Dhvani MCP server ready; looking for the backend at ${CANDIDATE_URLS.join(' or ')}.`);

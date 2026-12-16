@@ -28,7 +28,7 @@ import {
  * Export for DaVinci Resolve: writes the dub's files and an FCPXML timeline
  * into a folder on this machine, so Resolve's free version imports them with
  * File › Import › Timeline. Writing to the disk is for the machine running
- * DHVANI only, and never for a page from another site.
+ * Dhvani only, and never for a page from another site.
  */
 export const davinciRouter = Router();
 
@@ -49,7 +49,7 @@ const isLoopback = (req) => {
 };
 
 const localOnly = (req) => {
-  if (!isLoopback(req)) throw new ApiError('Exporting to a folder works only on the machine running DHVANI.', { status: 403, code: 'remote_export_forbidden' });
+  if (!isLoopback(req)) throw new ApiError('Exporting to a folder works only on the machine running Dhvani.', { status: 403, code: 'remote_export_forbidden' });
   // A page from another site can still send a plain POST to localhost; it never gets to write.
   if (req.get('sec-fetch-site') === 'cross-site') throw new ApiError('Refused: the request came from another site.', { status: 403, code: 'cross_site' });
 };
@@ -61,7 +61,7 @@ const folderOf = async (raw) => {
   try {
     await fs.promises.mkdir(folder, { recursive: true });
   } catch (err) {
-    throw badRequest(`DHVANI could not make or open that folder: ${err.code === 'EACCES' || err.code === 'EPERM' ? 'Windows does not allow writing there' : err.message}.`);
+    throw badRequest(`Dhvani could not make or open that folder: ${err.code === 'EACCES' || err.code === 'EPERM' ? 'Windows does not allow writing there' : err.message}.`);
   }
   return path.resolve(folder);
 };
@@ -268,7 +268,7 @@ davinciRouter.post(
         const file = fileIn(folder, raw.file);
         if (!fs.existsSync(file)) throw badRequest(`${path.basename(file)} is not in the folder: export again.`);
         const info = await describe(file);
-        if (!info) throw badRequest(`DHVANI could not read ${what} (${path.basename(file)}). Export without it, or check the file plays.`);
+        if (!info) throw badRequest(`Dhvani could not read ${what} (${path.basename(file)}). Export without it, or check the file plays.`);
         // A file's own timecode is where Resolve puts its first frame; with none it starts at 00:00:00:00.
         let startSeconds = info.startSeconds ?? 0;
         if (info.timecode) {
@@ -367,11 +367,11 @@ davinciRouter.post(
       }
       let xml;
       try {
-        xml = buildFcpxml({ title: String(title || 'DHVANI dub'), fps: String(fps), startTimecode, tracks: placed, video, guide, inserts, insertSounds, stills, lead: Math.min(3600, Math.max(0, Number(req.body?.leadIn) || 0)), cut: videoCut(req.body?.cut), onNote: (note) => { if (!notes.includes(note)) notes.push(note); } });
+        xml = buildFcpxml({ title: String(title || 'Dhvani dub'), fps: String(fps), startTimecode, tracks: placed, video, guide, inserts, insertSounds, stills, lead: Math.min(3600, Math.max(0, Number(req.body?.leadIn) || 0)), cut: videoCut(req.body?.cut), onNote: (note) => { if (!notes.includes(note)) notes.push(note); } });
       } catch (err) {
         throw badRequest(err.message);
       }
-      timelineFile = fileIn(folder, `${fileName || title || 'DHVANI dub'}.fcpxml`);
+      timelineFile = fileIn(folder, `${fileName || title || 'Dhvani dub'}.fcpxml`);
       await fs.promises.writeFile(timelineFile, xml, 'utf8').catch((err) => {
         throw writeError(err, timelineFile);
       });
@@ -513,7 +513,7 @@ davinciRouter.post(
     const srt = srtRaw && path.extname(srtRaw).toLowerCase() === '.srt' && fs.existsSync(srtRaw) ? srtRaw : null;
     const fps = String(req.body?.fps || '25');
     rateOf(fps);
-    const name = safeFileName(req.body?.name, 'DHVANI dub');
+    const name = safeFileName(req.body?.name, 'Dhvani dub');
     const { width, height } = fcpxmlFormat(await fs.promises.readFile(timeline, 'utf8'));
     let wait = 30;
     if (!(await isRunning())) {
@@ -537,12 +537,12 @@ davinciRouter.post(
 
 /**
  * POST /davinci/open-in-free { timeline, srt?, name, fps, folder? }: Open in DaVinci,
- * one click, for the free Resolve. Puts the DHVANI script in Resolve's
- * Workspace › Scripts menu and its job beside DHVANI's settings, then on
+ * one click, for the free Resolve. Puts the Dhvani script in Resolve's
+ * Workspace › Scripts menu and its job beside Dhvani's settings, then on
  * Windows runs it there: a new project at the timeline's rate and size, the
  * timeline, its media and the subtitles (see resolveFreeBridge.js). Elsewhere,
  * or if the press doesn't reach Resolve, it answers 424 click_needed and the
- * person chooses Workspace › Scripts › DHVANI in Resolve.
+ * person chooses Workspace › Scripts › Dhvani in Resolve.
  */
 davinciRouter.post(
   '/davinci/open-in-free',
@@ -556,7 +556,7 @@ davinciRouter.post(
     const srt = srtRaw && path.extname(srtRaw).toLowerCase() === '.srt' && fs.existsSync(srtRaw) ? srtRaw : null;
     const fps = String(req.body?.fps || '25');
     rateOf(fps);
-    const name = safeFileName(req.body?.name, 'DHVANI dub');
+    const name = safeFileName(req.body?.name, 'Dhvani dub');
     const { width, height } = fcpxmlFormat(await fs.promises.readFile(timeline, 'utf8'));
     let wait = 30;
     if (!(await isRunning())) {
@@ -572,7 +572,7 @@ davinciRouter.post(
     const result = await openInResolveFree({ configDir: CONFIG_DIR, timeline, srt, name, timelineName: name, fps, width, height, folder: resolveFolderParts(req.body?.folder), wait });
     if (!result.ok) {
       if (result.code === 'busy') throw new ApiError(result.message, { status: 409, code: 'resolve_busy' });
-      throw new ApiError(result.message || 'The DHVANI script in Resolve stopped.', { status: 424, code: `resolve_free_${result.code || 'failed'}` });
+      throw new ApiError(result.message || 'The Dhvani script in Resolve stopped.', { status: 424, code: `resolve_free_${result.code || 'failed'}` });
     }
     res.json({ project: result.project, subtitles: result.subtitles, saved: result.saved, folder: result.folder, newFolder: result.newFolder });
   })

@@ -162,7 +162,7 @@ export type PcmWavLayout = { offset: number; frames: number; channels: number; s
 
 /**
  * The layout of a plain PCM WAV (16-bit integer or 32-bit float, the kinds
- * DHVANI writes), from the start of the file; null for anything else, which
+ * Dhvani writes), from the start of the file; null for anything else, which
  * goes to the browser's decoder. `fileSize` bounds a data chunk whose size
  * was never filled in.
  */
@@ -201,7 +201,7 @@ export const pcmWavLayout = (head: ArrayBuffer, fileSize: number): PcmWavLayout 
 const FROM_POSITIVE = Math.fround(1 / 32767);
 const FROM_NEGATIVE = Math.fround(1 / 32768);
 
-/** Bytes of a WAV read before its layout is known: room for any header DHVANI or an editor writes. */
+/** Bytes of a WAV read before its layout is known: room for any header Dhvani or an editor writes. */
 const WAV_HEAD_BYTES = 64 * 1024;
 
 /** Bytes read at a time: small next to any audio worth worrying about, large enough to be quick. */

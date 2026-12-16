@@ -10,7 +10,7 @@ const sbs = require('./sideBySide.cjs');
 const aiApps = require('./aiApps.cjs');
 
 /**
- * DHVANI desktop shell.
+ * Dhvani desktop shell.
  *
  * Electron's only jobs here are to start the backend as a child process, point
  * a window at it, and shut it down cleanly. The app itself is the same Express
@@ -100,7 +100,7 @@ if (app.isPackaged) {
 if (process.env.DHVANI_TEST_USER_DATA) app.setPath('userData', process.env.DHVANI_TEST_USER_DATA);
 
 // Every copy (the installed one and each one an update unpacked) shows as the
-// same app on the taskbar, so a pinned DHVANI stays one button.
+// same app on the taskbar, so a pinned Dhvani stays one button.
 if (process.platform === 'win32') app.setAppUserModelId('studio.dhvani.app');
 
 const logFile = path.join(app.getPath('userData'), 'backend.log');
@@ -343,7 +343,7 @@ const checkReleasesApi = async () => {
     const nativeBuild = translatedOnMac();
     const offered = String(release.tag_name).replace(/^v/, '');
     const skipped = sideBySide && sbs.readState(VERSIONS_ROOT).skipped.includes(offered);
-    if (skipped) appendLog(`[update] ${offered} is not offered again: DHVANI went back from it\n`);
+    if (skipped) appendLog(`[update] ${offered} is not offered again: Dhvani went back from it\n`);
     if ((isNewer(release.tag_name, app.getVersion()) && !skipped) || nativeBuild) {
       const asset = pickAsset(release.assets);
       releaseAsset = asset
@@ -480,7 +480,7 @@ const prepareSideBySide = async () => {
       fs.rmSync(path.join(temp, 'dhvani-data'), { recursive: true, force: true });
       const pkg = JSON.parse(fs.readFileSync(path.join(temp, 'resources', 'app', 'package.json'), 'utf8'));
       if (!fs.existsSync(path.join(temp, exeName)) || pkg.version !== version) {
-        throw new Error(`The update's files are not DHVANI ${version}.`);
+        throw new Error(`The update's files are not Dhvani ${version}.`);
       }
       fs.writeFileSync(path.join(temp, sbs.READY_MARK), `${version}\n`);
       fs.rmSync(dir, { recursive: true, force: true });
@@ -495,7 +495,7 @@ const prepareSideBySide = async () => {
   } catch (err) {
     fs.rmSync(temp, { recursive: true, force: true });
     // A damaged download is not kept for the next try.
-    if (/damaged|cut short|not DHVANI|Unpacking/.test(String(err?.message))) fs.rmSync(zip, { force: true });
+    if (/damaged|cut short|not Dhvani|Unpacking/.test(String(err?.message))) fs.rmSync(zip, { force: true });
     setUpdateState({ status: 'available', error: plainError(err) });
   } finally {
     preparing = false;
@@ -663,7 +663,7 @@ ipcMain.handle('ai-apps:show-file', (_event, file) => {
   const known = aiApps.listConnections(aiAppPaths()).some((app) => app.file === file);
   if (known && typeof file === 'string' && fs.existsSync(file)) shell.showItemInFolder(file);
 });
-/** An update or a move puts DHVANI somewhere else: the entries it wrote follow it. */
+/** An update or a move puts Dhvani somewhere else: the entries it wrote follow it. */
 const refreshAiApps = () => {
   if (!app.isPackaged) return; // A dev run must not take over the installed app's entries.
   try {
@@ -707,8 +707,8 @@ const setupAutoUpdates = () => {
     isQuitting = true;
     setUpdateState({ status: 'installing' });
     // Silent reinstall into the same folder, then relaunch. The pause lets the
-    // page show that DHVANI is about to close; the installer shows its own
-    // "Updating DHVANI" box until the new version opens (desktop/installer.nsh).
+    // page show that Dhvani is about to close; the installer shows its own
+    // "Updating Dhvani" box until the new version opens (desktop/installer.nsh).
     // Every project the page is still writing is finished first.
     setTimeout(async () => {
       await waitForPageSaves();
@@ -909,7 +909,7 @@ const portOwner = async (port) => {
   return pid ? { pid, name: /^c(.+)/m.exec(out)?.[1] || null, path: null, command: null } : null;
 };
 
-/** True when a DHVANI engine (of any copy) answers on the port. */
+/** True when a Dhvani engine (of any copy) answers on the port. */
 const dhvaniAnswers = async (port) => {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(2000) });
@@ -939,7 +939,7 @@ const stopProcess = async (pid, port) => {
 
 /**
  * Picks the engine's port. APP_PORT when it is free. An engine left behind by
- * an earlier run of this same copy of DHVANI is stopped without asking (the
+ * an earlier run of this same copy of Dhvani is stopped without asking (the
  * single-instance lock means no window is using it). Anything else holding
  * APP_PORT, including a Windows port reservation that no program owns, is
  * left alone and the engine takes another free port; routeToEngine() keeps
@@ -1008,14 +1008,14 @@ let engineStops = [];
  * requests wait for the engine to answer again and are sent once more.
  */
 const restartBackend = async (code) => {
-  appendLog(`\n--- The DHVANI engine stopped (exit code ${code}) - starting it again ---\n`);
+  appendLog(`\n--- The Dhvani engine stopped (exit code ${code}) - starting it again ---\n`);
   const now = Date.now();
   engineStops = engineStops.filter((at) => now - at < 5 * 60_000);
   engineStops.push(now);
   if (engineStops.length > 3) {
     dialog.showErrorBox(
-      'DHVANI stopped unexpectedly',
-      `The DHVANI engine stopped ${engineStops.length} times in a few minutes (last exit code ${code}).\n\nDetails were written to:\n${logFile}`
+      'Dhvani stopped unexpectedly',
+      `The Dhvani engine stopped ${engineStops.length} times in a few minutes (last exit code ${code}).\n\nDetails were written to:\n${logFile}`
     );
     app.quit();
     return;
@@ -1024,7 +1024,7 @@ const restartBackend = async (code) => {
     await startBackend();
   } catch (err) {
     if (isQuitting) return;
-    dialog.showErrorBox('DHVANI could not restart', `${err.message}\n\nDetails were written to:\n${logFile}`);
+    dialog.showErrorBox('Dhvani could not restart', `${err.message}\n\nDetails were written to:\n${logFile}`);
     app.quit();
   }
 };
@@ -1077,7 +1077,7 @@ const startBackend = async () => {
       // Exiting before it answered is a failed start, whatever the code (the
       // engine exits 0 on an uncaught error), so say so now, not after the timeout.
       if (!settled) {
-        fail(new Error(`The DHVANI engine stopped while starting (exit code ${code}).`));
+        fail(new Error(`The Dhvani engine stopped while starting (exit code ${code}).`));
         return;
       }
       if (!isQuitting) restartBackend(code);
@@ -1094,7 +1094,7 @@ const startBackend = async () => {
       }
 
       if (Date.now() > deadline) {
-        fail(new Error('The DHVANI engine did not start within 30 seconds.'));
+        fail(new Error('The Dhvani engine did not start within 30 seconds.'));
         return;
       }
       setTimeout(probe, 250);
@@ -1237,7 +1237,7 @@ const createWindow = () => {
     minHeight: 700,
     backgroundColor: '#020617', // Matches the app's dark slate, so no white flash.
     show: false,
-    title: 'DHVANI',
+    title: 'Dhvani',
     icon: path.join(__dirname, 'icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: {
       // The window only ever loads our own local server, and the page has no
@@ -1258,7 +1258,7 @@ const createWindow = () => {
   // Anything that is not our local app opens in the user's real browser.
   mainWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
     // The review video in a window of its own: a blank page the app fills
-    // itself. It stays over DHVANI (not over other apps) and closes with it.
+    // itself. It stays over Dhvani (not over other apps) and closes with it.
     // No system frame: it draws the same title bar as the box inside the app,
     // so it looks and works the same over the app or anywhere outside it.
     if (url === 'about:blank' && frameName.startsWith('dhvani-review-video')) {
@@ -1310,7 +1310,7 @@ const createWindow = () => {
     mainWindow = null;
   });
 
-  // Until the engine answers, show a "Starting DHVANI" page so the window can
+  // Until the engine answers, show a "Starting Dhvani" page so the window can
   // open at once rather than leaving the screen blank (most noticeable right
   // after an update, when the installer's box has just closed).
   if (backendReady) mainWindow.loadURL(APP_URL);
@@ -1318,7 +1318,7 @@ const createWindow = () => {
 };
 
 /**
- * What the loading page says under "Starting DHVANI": "Updated to X" on the
+ * What the loading page says under "Starting Dhvani": "Updated to X" on the
  * first start after an update, else the version. The last version that ran is
  * kept in the user-data folder.
  */
@@ -1360,7 +1360,7 @@ const showAbout = () => {
     autoHideMenuBar: true,
     backgroundColor: '#0f172a',
     show: false,
-    title: 'About DHVANI',
+    title: 'About Dhvani',
     icon: path.join(__dirname, 'icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
@@ -1390,7 +1390,7 @@ const showWhatsNew = () => {
     autoHideMenuBar: true,
     backgroundColor: '#0f172a',
     show: false,
-    title: 'What’s New in DHVANI',
+    title: 'What’s New in Dhvani',
     icon: path.join(__dirname, 'icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
@@ -1499,7 +1499,7 @@ const describeComputer = async () => {
   const lines = [];
   const add = (label, value) => value !== '' && value != null && lines.push(`${label}: ${value}`);
 
-  add('DHVANI', `${app.getVersion()}${app.isPackaged ? '' : ' (development)'}`);
+  add('Dhvani', `${app.getVersion()}${app.isPackaged ? '' : ' (development)'}`);
   add('Built for', process.arch);
   // An Intel build on an Apple Silicon Mac (or an x64 build on Windows on Arm) runs translated, much slower.
   add('Running translated (Rosetta)', app.runningUnderARM64Translation ? 'YES — this is the Intel build on an Apple Silicon Mac' : 'no');
@@ -1515,7 +1515,7 @@ const describeComputer = async () => {
   add('Memory', `${mb(os.totalmem())} total, ${mb(os.freemem())} free now`);
   // A full drive breaks big audio in the page ("Failed to fetch", "Failed to write blobs") while all else looks fine.
   add('Free disk space', await describeDisk(app.getPath('userData')));
-  add('DHVANI data', await folderSize(app.getPath('userData')));
+  add('Dhvani data', await folderSize(app.getPath('userData')));
   if (isMac) {
     // "free" is low on a healthy Mac too; pressure and swap say whether it is short of memory.
     add('Memory pressure', (await run('memory_pressure', ['-Q'])).replace(/^.*?:\s*/, 'free ').trim());
@@ -1561,7 +1561,7 @@ const saveProblemReport = async () => {
     const log = fs.existsSync(logFile) ? readTail(logFile, REPORT_LOG_BYTES) : '(no log yet)';
     const hangs = log.split('\n').filter((l) => l.startsWith('[hang]'));
     const report = [
-      'DHVANI problem report',
+      'Dhvani problem report',
       `Saved ${new Date().toString()}`,
       '',
       ...(await describeComputer()),
@@ -1633,7 +1633,7 @@ const buildMenu = () => {
           },
           { type: 'separator' },
           {
-            label: 'About DHVANI',
+            label: 'About Dhvani',
             click: showAbout,
           },
         ],
@@ -1658,7 +1658,7 @@ if (handedOff) {
 
   app.whenReady().then(async () => {
     try {
-      appendLog(`\n--- DHVANI desktop started ${new Date().toISOString()} ---\n`);
+      appendLog(`\n--- Dhvani desktop started ${new Date().toISOString()} ---\n`);
       if (app.runningUnderARM64Translation) {
         appendLog('[rosetta] This is the Intel build running translated on an Apple Silicon Mac; it is much slower than the native build.\n');
       }
@@ -1679,7 +1679,7 @@ if (handedOff) {
         return;
       }
       dialog.showErrorBox(
-        'DHVANI could not start',
+        'Dhvani could not start',
         `${err.message}\n\nDetails were written to:\n${logFile}`
       );
       app.quit();

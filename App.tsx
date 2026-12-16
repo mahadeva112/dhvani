@@ -412,7 +412,7 @@ const describePipelineError = (err: unknown): string => {
       case 'invalid_api_key':
         return `${err.message} (Edit the .env file in the project folder, then restart the server.)`;
       case 'backend_unreachable':
-        return 'The local DHVANI backend is not running. Start it with "npm run dev" and try again.';
+        return 'The local Dhvani backend is not running. Start it with "npm run dev" and try again.';
       case 'rate_limited':
         return `${err.message} Nothing was lost — retry in a moment.`;
       case 'unsupported_media':
@@ -1269,7 +1269,7 @@ export default function App() {
 
     if (!backendHealth) {
       return {
-        title: 'The local DHVANI backend is not running.',
+        title: 'The local Dhvani backend is not running.',
         detail:
           'Start it from the project folder with "npm run dev" (or "npm run server"). ' +
           'The browser talks only to this local server, which holds your API keys.',
@@ -1287,7 +1287,7 @@ export default function App() {
           ? 'Open API Settings in the header and enter your own keys. They are saved on this ' +
             'computer, never reach the browser, and no .env file or restart is needed.'
           : 'This deployment has key setup disabled, so set these as environment variables on ' +
-            'the host running DHVANI and restart it.',
+            'the host running Dhvani and restart it.',
       };
     }
 
@@ -5984,7 +5984,7 @@ export default function App() {
   );
 
   /**
-   * A dub an AI app finished through DHVANI's MCP server becomes a project
+   * A dub an AI app finished through Dhvani's MCP server becomes a project
    * here, beside the others (the one open stays open). Its .dhvani file is
    * written into the dub's folder too, for the AI app to hand over.
    */
@@ -6285,7 +6285,7 @@ export default function App() {
   const projectFor = (projectId: unknown): BatchJob => {
     const id = typeof projectId === 'string' && projectId ? projectId : activeJobIdRef.current;
     const job = id ? queueRef.current.find((j) => j.id === id) : undefined;
-    if (!job) throw new Error(id ? `There is no project ${id} in DHVANI. dhvani_app_projects lists them.` : 'No project is open in DHVANI. Open one with dhvani_app_open_project.');
+    if (!job) throw new Error(id ? `There is no project ${id} in Dhvani. dhvani_app_projects lists them.` : 'No project is open in Dhvani. Open one with dhvani_app_open_project.');
     return job;
   };
 
@@ -6298,7 +6298,7 @@ export default function App() {
       ...projectSummary(job, { open: job.id === activeJobIdRef.current, transcribing: job.id in live.transcriptions ? live.transcriptions[job.id] || 'working' : null }),
       dubbing,
       dubVersion: job.syncEpoch ?? null,
-      waitingForUser: live.syncGuard?.jobId === job.id ? 'DHVANI asks the user in the app whether to keep their hand edits before Sync again.' : null,
+      waitingForUser: live.syncGuard?.jobId === job.id ? 'Dhvani asks the user in the app whether to keep their hand edits before Sync again.' : null,
       retaking: live.syncTakesBusy?.jobId === job.id,
       voices: Object.fromEntries(Object.entries(job.cast || {}).map(([speaker, v]) => [speaker, v.voiceId])),
       hasVideo: Boolean(job.file?.type?.startsWith('video/')) || aiHasVideoRef.current.has(job.id),
@@ -6369,7 +6369,7 @@ export default function App() {
           changed: changes.map(({ line, id, before, after, speakerBefore, speakerAfter }) => ({ line, id, before, after, ...(speakerAfter ? { speakerBefore, speakerAfter } : {}) })),
           skipped,
           note: changes.length
-            ? 'Changed in DHVANI; the user can undo it there. The dub audio of these lines is not voiced again: a line already dubbed needs a Retake or Dub & sync in the app.'
+            ? 'Changed in Dhvani; the user can undo it there. The dub audio of these lines is not voiced again: a line already dubbed needs a Retake or Dub & sync in the app.'
             : 'Nothing was changed.',
         };
       }
@@ -6387,7 +6387,7 @@ export default function App() {
         const music = args.music ? await fetchOffered(args.music as { token: string; name: string }) : null;
         const wasOpen = activeJobIdRef.current;
         const [job] = (await handleAddFilesToQueue([file])) || [];
-        if (!job) throw new Error('DHVANI could not open that file.');
+        if (!job) throw new Error('Dhvani could not open that file.');
         const language = typeof args.dubLanguage === 'string' ? args.dubLanguage.trim() : '';
         updateJob(job.id, { agent: { client, jobId: 'import' }, ...(language ? { language } : {}) });
         if (video) {
@@ -6401,7 +6401,7 @@ export default function App() {
         await openForAi(job);
         return {
           ...summaryOf(job),
-          next: 'Opened in DHVANI. dhvani_app_transcribe makes its transcript.' + (music ? ' The music goes under the dub with dhvani_app_add_music once it is dubbed.' : ''),
+          next: 'Opened in Dhvani. dhvani_app_transcribe makes its transcript.' + (music ? ' The music goes under the dub with dhvani_app_add_music once it is dubbed.' : ''),
         };
       }
       case 'transcribe': {
@@ -6485,8 +6485,8 @@ export default function App() {
         live.handleSyncDub({ ...readOptions(job.syncOptions), matchLoudness: live.dubMatchLoudness });
         await waitFor(() => syncRunRef.current?.projectId === job.id || aiLiveRef.current.dubQueue.some((d) => d.jobId === job.id) || aiLiveRef.current.syncGuard?.jobId === job.id, 2000);
         const now = summaryOf(job);
-        if (now.waitingForUser) return { ...now, dubVersionBefore: before, note: 'The user has hand edits; DHVANI asks them in the app first. Tell the user, then follow dhvani_app_project_status.' };
-        if (!now.dubbing) throw new Error('Dub & sync did not start. Check the voices (dhvani_app_set_voices) and the keys in DHVANI.');
+        if (now.waitingForUser) return { ...now, dubVersionBefore: before, note: 'The user has hand edits; Dhvani asks them in the app first. Tell the user, then follow dhvani_app_project_status.' };
+        if (!now.dubbing) throw new Error('Dub & sync did not start. Check the voices (dhvani_app_set_voices) and the keys in Dhvani.');
         return { ...now, dubVersionBefore: before, next: 'Dubbing. Ask dhvani_app_project_status every 20-60 s until dubbing is false; a new dubVersion means it worked, the same one means it failed (the app shows why).' };
       }
       case 'retake_lines': {
@@ -6536,7 +6536,7 @@ export default function App() {
         await waitFor(() => aiLiveRef.current.activeId === job.id);
         await new Promise((resolve) => setTimeout(resolve, 100));
         const [info] = await aiLiveRef.current.handleImportTrackAudio([music]);
-        if (!info) throw new Error('DHVANI could not read that music file.');
+        if (!info) throw new Error('Dhvani could not read that music file.');
         await new Promise((resolve) => setTimeout(resolve, 100));
         const now = queueRef.current.find((j) => j.id === job.id) ?? job;
         const kept = keepBackground(now.syncEdits, now.syncAudioTracks, info);
@@ -6609,7 +6609,7 @@ export default function App() {
           const blob = await exportProject(now, signoffsForJob(now.id), { reviewVideo });
           const query = new URLSearchParams({ name: projectFileStem(now), ...(folder ? { folder } : {}) });
           const saved = await apiPutBlob(`/agent/app/project?${query}`, blob);
-          return { ...(saved as object), note: 'A copy of the whole project; it opens in DHVANI with Open project.' };
+          return { ...(saved as object), note: 'A copy of the whole project; it opens in Dhvani with Open project.' };
         });
         return { ...summaryOf(job), next: 'Saving the .dhvani file. Ask dhvani_app_project_status until task.state is done; task.result.path is the file.' };
       }
@@ -6711,8 +6711,8 @@ export default function App() {
           const now = queueRef.current.find((j) => j.id === job.id);
           return Boolean(now && projectHistoryOf(now)?.at !== history.at);
         });
-        if (!moved) throw new Error('DHVANI did not undo it; the app may show why.');
-        return { ...summaryOf(job), undone: step.label, note: 'Undone in DHVANI, as the user\'s Undo does. The user can Redo it there.' };
+        if (!moved) throw new Error('Dhvani did not undo it; the app may show why.');
+        return { ...summaryOf(job), undone: step.label, note: 'Undone in Dhvani, as the user\'s Undo does. The user can Redo it there.' };
       }
       case 'translate': {
         const job = projectFor(args.projectId);
@@ -6735,7 +6735,7 @@ export default function App() {
           else await live.handleTranslateTranscript(options);
           const now = queueRef.current.find((j) => j.id === job.id) ?? job;
           const translated = now.segments.filter((seg) => (seg.textTarget ?? seg.targetText ?? '').trim()).length;
-          if (!translated) throw new Error('The translation did not finish; DHVANI shows why.');
+          if (!translated) throw new Error('The translation did not finish; Dhvani shows why.');
           return {
             mode,
             translated,
@@ -6816,11 +6816,11 @@ export default function App() {
         await new Promise((resolve) => setTimeout(resolve, 100));
         aiLiveRef.current.handleUseSyncTake(found.key, takeId);
         const placed = await waitFor(() => queueRef.current.find((j) => j.id === job.id)?.syncTakes?.[found.key]?.active === takeId);
-        if (!placed) throw new Error('DHVANI did not put that take in the dub; the app may show why.');
+        if (!placed) throw new Error('Dhvani did not put that take in the dub; the app may show why.');
         return { ...takesForAi(queueRef.current.find((j) => j.id === job.id) ?? job, [Number(args.line)])[0], note: 'That take plays in the dub now. The user can undo it in the app.' };
       }
       default:
-        throw new Error(`DHVANI does not know the command ${tool}. Update the DHVANI app.`);
+        throw new Error(`Dhvani does not know the command ${tool}. Update the Dhvani app.`);
     }
   };
 

@@ -192,7 +192,7 @@ if (config.rateLimitPerMinute > 0) {
       message: {
         error: {
           message:
-            'Too many requests to the local DHVANI backend in one minute. This usually means a ' +
+            'Too many requests to the local Dhvani backend in one minute. This usually means a ' +
             'retry loop. Wait a moment, or raise RATE_LIMIT_PER_MINUTE.',
           code: 'local_rate_limited',
           retryable: true,
@@ -275,7 +275,7 @@ openClipStore(path.join(CONFIG_DIR, 'voiced-clips'));
 
 const server = app.listen(config.port, config.host, () => {
   const url = `http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`;
-  logger.success(`DHVANI ${config.version} listening on ${url}`);
+  logger.success(`Dhvani ${config.version} listening on ${url}`);
 
   const keys = keySource();
   if (keys.elevenLabs === 'none') {

@@ -15,7 +15,7 @@ import { LEGAL_NAME, TEMPLATE_FOLDERS, cleanTitle, extractVideoId, legalFileName
  * first time; a file already there is never written over unless the page says
  * so. Every write is logged where ILP Archive Namer keeps its history, so the
  * two apps see the same record. Writing to the disk is for the machine running
- * DHVANI only, and never for a page from another site.
+ * Dhvani only, and never for a page from another site.
  */
 export const archiveRouter = Router();
 
@@ -24,7 +24,7 @@ const isLoopback = (req) => {
   return address === '127.0.0.1' || address === '::1' || address.startsWith('127.');
 };
 const localOnly = (req) => {
-  if (!isLoopback(req)) throw new ApiError('Saving to the archive works only on the machine running DHVANI.', { status: 403, code: 'remote_archive_forbidden' });
+  if (!isLoopback(req)) throw new ApiError('Saving to the archive works only on the machine running Dhvani.', { status: 403, code: 'remote_archive_forbidden' });
   if (req.get('sec-fetch-site') === 'cross-site') throw new ApiError('Refused: the request came from another site.', { status: 403, code: 'cross_site' });
 };
 
@@ -93,13 +93,13 @@ const makeTemplate = async (target) => {
       await fs.promises.mkdir(dir, { recursive: true });
       made.push(rel || '.');
     } catch (err) {
-      throw badRequest(`DHVANI could not make ${dir}: ${err.code === 'EACCES' || err.code === 'EPERM' ? 'Windows does not allow writing there' : err.message}.`);
+      throw badRequest(`Dhvani could not make ${dir}: ${err.code === 'EACCES' || err.code === 'EPERM' ? 'Windows does not allow writing there' : err.message}.`);
     }
   }
   return made;
 };
 
-/** Archive folders used since DHVANI started: Show in folder opens only inside these. */
+/** Archive folders used since Dhvani started: Show in folder opens only inside these. */
 const knownTargets = new Set();
 
 /** GET /api/archive/defaults : the folder the Namer last put an archive in, to start from. */
@@ -185,7 +185,7 @@ archiveRouter.put(
       await fs.promises.rename(part, file);
     } catch (err) {
       await fs.promises.rm(part, { force: true }).catch(() => {});
-      throw badRequest(`DHVANI could not write ${name}: ${err.message}.`);
+      throw badRequest(`Dhvani could not write ${name}: ${err.message}.`);
     }
     knownTargets.add(target);
     const bytes = fs.statSync(file).size;

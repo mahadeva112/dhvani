@@ -85,7 +85,7 @@ let stored = loadStoredConfig();
 /* -------------------------------------------------------------------------
  * Precedence: what the user saved in the app wins over the environment.
  *
- * DHVANI is installed per person, and each person has their own keys, their
+ * Dhvani is installed per person, and each person has their own keys, their
  * own gateway host and often their own model names. If `.env` won, the copy
  * of the app they were handed would keep running on whoever's keys shipped
  * inside it, and the settings screen could only tell them so — it could not

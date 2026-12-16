@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { awaitSyncResult } from './syncResult.ts';
 import { DhvaniApiError } from './apiClient.ts';
 
-const lost = new DhvaniApiError('Could not reach the local DHVANI backend: Failed to fetch.', { code: 'backend_unreachable' });
+const lost = new DhvaniApiError('Could not reach the local Dhvani backend: Failed to fetch.', { code: 'backend_unreachable' });
 const noWait = async () => {};
 
 test('a sync that lost its connection picks up the answer once the engine finishes it', async () => {

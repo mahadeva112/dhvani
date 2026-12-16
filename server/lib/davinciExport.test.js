@@ -136,7 +136,7 @@ test('with the video, it is the storyline on V1 and the dub hangs from it; the o
     video,
     guide: video,
   });
-  assert.match(out, /<format id="r1" name="DHVANI 720p25" frameDuration="1\/25s" width="1280" height="720"\/>/);
+  assert.match(out, /<format id="r1" name="Dhvani 720p25" frameDuration="1\/25s" width="1280" height="720"\/>/);
   // One file, two assets: Resolve ignores srcEnable and takes every stream an asset declares.
   assert.match(out, /<asset id="s1" name="Talk - original.mp4" start="0s" duration="200\/25s" hasVideo="1" format="r1" hasAudio="0">/);
   assert.match(out, /<asset id="s2" name="Talk - original.mp4" start="0s" duration="200\/25s" hasAudio="1" audioSources="1" audioChannels="2" audioRate="48000">/);
@@ -274,7 +274,7 @@ test('video clips go on V2 and up from their in points, their sound under the du
   });
   // One picture and one sound asset for the file both clips use, in its own size and rate.
   assert.equal((out.match(/name="Talk - insert 1 - shot.mp4" start="0s" duration="750\/25s" hasVideo="1"/g) || []).length, 1);
-  assert.match(out, /<format id="r2" name="DHVANI 1920p30" frameDuration="1\/30s" width="1080" height="1920"\/>/);
+  assert.match(out, /<format id="r2" name="Dhvani 1920p30" frameDuration="1\/30s" width="1080" height="1920"\/>/);
   assert.match(out, /<asset-clip ref="s3" lane="1" name="Talk - insert 1 - shot.mp4" offset="50\/25s" start="100\/25s" duration="75\/25s"\/>/);
   assert.match(out, /<asset-clip ref="s3" lane="2" name="Talk - insert 1 - shot.mp4" offset="250\/25s" start="0s" duration="50\/25s" enabled="0"\/>/);
   assert.match(out, /<asset-clip ref="s4" lane="-2" name="shot audio" offset="50\/25s" start="100\/25s" duration="75\/25s" audioRole="dialogue">\s*<adjust-volume amount="-6.0dB"\/>/);
@@ -328,7 +328,7 @@ test('a bad start timecode is refused, not guessed', () => {
 
 test('file names keep the words and lose only what Windows refuses', () => {
   assert.equal(safeFileName('Sadhguru: Q&A / part 2.'), 'Sadhguru_ Q&A _ part 2');
-  assert.equal(safeFileName('  '), 'DHVANI dub');
+  assert.equal(safeFileName('  '), 'Dhvani dub');
   assert.equal(safeFileName('সাধগুরু কথা'), 'সাধগুরু কথা');
 });
 
@@ -401,7 +401,7 @@ const onDisk = async (bytes) => {
   return { file, read: () => fs.promises.readFile(file), done: () => fs.promises.rm(dir, { recursive: true, force: true }) };
 };
 
-test("a WAV with another app's start timecode after its audio keeps only DHVANI's, every sample as it was", async () => {
+test("a WAV with another app's start timecode after its audio keeps only Dhvani's, every sample as it was", async () => {
   const samples = Array.from({ length: 4800 }, (_, i) => ((i * 53) % 3000) - 1500);
   const src = adobeWav(samples);
   const { out } = await through(src, { timeReferenceSeconds: 3600, description: 'All Music' });
@@ -453,7 +453,7 @@ test("Studio one-click finds Resolve's own Python and scripting files", async ()
   assert.ok(win.api.endsWith(path.join('Support', 'Developer', 'Scripting')));
   assert.ok(win.lib.endsWith('fusionscript.dll'));
   assert.ok(resolveScripting('/Applications/DaVinci Resolve/DaVinci Resolve.app', 'darwin').python.endsWith(path.join('Contents', 'Applications', 'ResolvePython')));
-  assert.deepEqual(fcpxmlFormat('<format id="r1" name="DHVANI 720p25" frameDuration="1/25s" width="1280" height="720"/>'), { width: 1280, height: 720 });
+  assert.deepEqual(fcpxmlFormat('<format id="r1" name="Dhvani 720p25" frameDuration="1/25s" width="1280" height="720"/>'), { width: 1280, height: 720 });
   assert.deepEqual(fcpxmlFormat('nothing'), { width: 1920, height: 1080 });
   for (const code of ['no_python', 'no_module', 'not_reachable', 'no_project', 'import_failed', 'failed']) assert.ok(STUDIO_ERRORS[code], code);
   // Subtitles that land anywhere but a subtitle track are taken back off.

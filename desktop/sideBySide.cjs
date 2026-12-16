@@ -4,7 +4,7 @@ const fs = require('node:fs');
 /**
  * Side-by-side updates for the Windows install.
  *
- * The installer puts DHVANI in its own folder once (the "base" copy, the one the
+ * The installer puts Dhvani in its own folder once (the "base" copy, the one the
  * shortcuts and the uninstaller belong to). After that, each update is unpacked
  * from the release's portable zip into a folder of its own,
  * `%LOCALAPPDATA%\DHVANI\versions\<version>`, while the app keeps running, so

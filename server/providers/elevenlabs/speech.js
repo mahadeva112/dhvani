@@ -220,7 +220,7 @@ const logAdjustment = (adjustment) => {
   );
 };
 
-/** Formats a multi-passage script can be generated in: DHVANI can decode and re-encode them. */
+/** Formats a multi-passage script can be generated in: Dhvani can decode and re-encode them. */
 const isJoinable = (outputFormat) => Boolean(parseOutputFormat(outputFormat));
 
 const requireVoiceId = (voiceId) => {

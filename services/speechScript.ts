@@ -11,7 +11,7 @@ import type { AudioSegment } from '../types';
  * original audio.
  */
 
-/** Sentence-ending punctuation across the scripts DHVANI dubs into, plus trailing quotes. */
+/** Sentence-ending punctuation across the scripts Dhvani dubs into, plus trailing quotes. */
 const SENTENCE_END = /[.!?…।॥。！？؟]["'”’)\]]*$/u;
 
 /** A sentence end followed by at least this much silence gets a line break (a short breath). */

@@ -6,7 +6,7 @@ import { Select } from './Select';
 type SavedPreset = { name: string; options: SyncOptions };
 const KEY = 'dhvani_named_sync_presets';
 const readLibrary = (value: unknown, normalize: (value: unknown) => SyncOptions): SavedPreset[] => {
-  if (!Array.isArray(value)) throw new Error('Choose a DHVANI sync preset file.');
+  if (!Array.isArray(value)) throw new Error('Choose a Dhvani sync preset file.');
   return value.slice(0, 30).map((item) => {
     if (!item || typeof item.name !== 'string' || !item.name.trim() || !item.options || typeof item.options !== 'object') throw new Error('This file contains an invalid preset.');
     return { name: item.name.trim().slice(0, 60), options: normalize(item.options) };
@@ -75,7 +75,7 @@ export const SyncPresetLibrary: React.FC<{
         try {
           if (file.size > 256000) throw new Error('Preset files must be smaller than 256 KB.');
           const data = JSON.parse(await file.text());
-          if (data.format !== 'dhvani-sync-presets' || data.version !== 1) throw new Error('Choose a DHVANI sync preset file.');
+          if (data.format !== 'dhvani-sync-presets' || data.version !== 1) throw new Error('Choose a Dhvani sync preset file.');
           const imported = readLibrary(data.presets, normalize);
           const next = [...presets];
           let added = 0;

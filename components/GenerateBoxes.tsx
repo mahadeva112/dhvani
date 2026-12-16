@@ -467,7 +467,7 @@ export const useGenerateBoxes = ({
     setBoxes((list) => list.filter((b) => !(b.regen?.group === id && b.regen.shot === n && b.state !== 'running')));
     updateShot(id, n, { clipId: undefined, textIds: undefined, keep: true });
   };
-  /** A shot's clip landed: it is the shot's now, and DHVANI writes its words over it (once). */
+  /** A shot's clip landed: it is the shot's now, and Dhvani writes its words over it (once). */
   const regenLanded = (mark: { group: string; shot: number }, clipId: string) => {
     const group = latest.current.regens.find((g) => g.id === mark.group);
     const shot = group?.shots[mark.shot];

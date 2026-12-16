@@ -75,7 +75,7 @@ export interface MadeClip {
 }
 
 /**
- * Makes `item`'s clip: draws its pictures here, sends them to DHVANI's
+ * Makes `item`'s clip: draws its pictures here, sends them to Dhvani's
  * server, which writes the .mov (ProRes 4444 with alpha) in `folder`
  * (Documents\DHVANI\Screen text clips when none). A file already there is
  * never replaced: the new one gets " 2".

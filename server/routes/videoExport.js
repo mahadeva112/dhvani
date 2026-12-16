@@ -13,7 +13,7 @@ import { clipsFolder, renderTransparentClip } from '../lib/transparentClip.js';
  * Video edit's MP4 export. The page starts a job, sends the video, the dub
  * and the caption pictures into it, then asks for the MP4, which lands in the
  * folder the user picked (Documents\DHVANI\Videos unless they pick another). Writing to the disk is for the machine running
- * DHVANI only, and never for a page from another site.
+ * Dhvani only, and never for a page from another site.
  */
 export const videoExportRouter = Router();
 
@@ -22,7 +22,7 @@ const isLoopback = (req) => {
   return address === '127.0.0.1' || address === '::1' || address.startsWith('127.');
 };
 const localOnly = (req) => {
-  if (!isLoopback(req)) throw new ApiError('Exporting a video works only on the machine running DHVANI.', { status: 403, code: 'remote_export_forbidden' });
+  if (!isLoopback(req)) throw new ApiError('Exporting a video works only on the machine running Dhvani.', { status: 403, code: 'remote_export_forbidden' });
   if (req.get('sec-fetch-site') === 'cross-site') throw new ApiError('Refused: the request came from another site.', { status: 403, code: 'cross_site' });
 };
 
@@ -34,12 +34,12 @@ const folderOf = async (raw) => {
   try {
     await fs.promises.mkdir(folder, { recursive: true });
   } catch (err) {
-    throw badRequest(`DHVANI could not make or open that folder: ${err.code === 'EACCES' || err.code === 'EPERM' ? 'Windows does not allow writing there' : err.message}.`);
+    throw badRequest(`Dhvani could not make or open that folder: ${err.code === 'EACCES' || err.code === 'EPERM' ? 'Windows does not allow writing there' : err.message}.`);
   }
   return path.resolve(folder);
 };
 
-/** MP4s made since DHVANI started: "Show in folder" opens only these. */
+/** MP4s made since Dhvani started: "Show in folder" opens only these. */
 const madeHere = new Set();
 
 /** GET /api/video-export/folder : where MP4s go unless the user picks another folder. */
@@ -106,7 +106,7 @@ videoExportRouter.post(
     localOnly(req);
     const folder = (typeof req.body?.folder === 'string' && path.isAbsolute(req.body.folder) && fs.existsSync(req.body.folder) ? req.body.folder : null) || videosFolder();
     await fs.promises.mkdir(folder, { recursive: true }).catch(() => {});
-    const name = `${safeFileName(req.body?.name, 'DHVANI video')}.mp4`;
+    const name = `${safeFileName(req.body?.name, 'Dhvani video')}.mp4`;
     let picked = await saveDialog({ folder, name });
     if (picked && !/\.mp4$/i.test(picked)) picked += '.mp4';
     res.json({ path: picked });

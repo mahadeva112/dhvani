@@ -25,7 +25,7 @@ export interface CueToken {
 /** A pause at least this long at a cut means the speaker stopped there. */
 export const PAUSE_SECONDS = 0.3;
 
-/** Punctuation a dub line can be broken after, across the scripts DHVANI dubs into. */
+/** Punctuation a dub line can be broken after, across the scripts Dhvani dubs into. */
 const BREAK_AFTER = /[,.;:!?…।॥，。！？؟]["'”’)\]]*$/u;
 
 export const sourceTextOf = (segment: AudioSegment) => String(segment.textSource || segment.originalText || '').trim();
