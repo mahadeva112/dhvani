@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.177',
+    changes: [
+      'Updates install by themselves on Windows. When one is ready, a green dot appears on the Dhvani logo: click it to restart, or just open Dhvani next time.',
+      'ClickUp tasks with an Instagram link that names the account (instagram.com/account/reel/…) now fetch the video.',
+      'Turbo mode is gone. Dhvani has one way of working, and the name is written Dhvani everywhere.',
+    ],
+  },
+  {
     version: '1.5.176',
     changes: [
       'New projects start with Tags off: nothing is tagged until you turn Tags on, pick Natural or turn on pace and pauses.',
