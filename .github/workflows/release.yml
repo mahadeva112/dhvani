@@ -46,6 +46,10 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install MediaPipe runtime libraries for the AppImage
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgles2
+
       - name: Build installer
         run: ${{ matrix.command }}
         env:

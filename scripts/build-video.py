@@ -53,7 +53,15 @@ def prepare(folder):
         raise ValueError("Face model checksum mismatch")
     npm = shutil.which("npm.cmd" if platform == "win32" else "npm")
     run(npm, "install", "--no-audit", "--no-fund", "--ignore-scripts", "--prefix", cache,
-        f"--cpu={arch}", f"{probe_package}@{probe_version}")
+        # The Intel ffprobe binary is copied, never executed by npm on the ARM host.
+        *(["--force"] if intel_mac else []), f"--cpu={arch}", f"{probe_package}@{probe_version}")
+    if platform == "linux":
+        # MediaPipe links against EGL and GLES even when using CPU inference.
+        libs = folder / "lib"
+        libs.mkdir()
+        for name in ("libEGL.so.1", "libGLESv2.so.2", "libGLdispatch.so.0"):
+            shutil.copyfile(Path("/usr/lib/x86_64-linux-gnu") / name, libs / name)
+        shutil.copyfile("/usr/share/doc/libglvnd0/copyright", libs / "COPYRIGHT")
     shutil.copyfile(cache / "node_modules" / probe_package / probe, folder / probe)
     (folder / probe).chmod(0o755)
     (folder / "SOURCES.txt").write_text(

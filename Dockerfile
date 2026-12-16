@@ -51,6 +51,7 @@ ENV NODE_ENV=production \
 
 COPY --from=deps  /app/node_modules ./node_modules
 COPY --from=build /app/dist         ./dist
+COPY mcp/videoRuntime.js mcp/video.py ./mcp/
 COPY server                          ./server
 COPY prompts                         ./prompts
 COPY package.json                    ./package.json

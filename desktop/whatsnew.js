@@ -5,7 +5,7 @@
  */
 window.WHATS_NEW = [
   {
-    version: '1.5.173',
+    version: '1.5.174',
     changes: [
       'Desktop builds include Python, FFmpeg, ffprobe and the MediaPipe face model. Face detection and dialogue timing work offline with no separate setup.',
     ],

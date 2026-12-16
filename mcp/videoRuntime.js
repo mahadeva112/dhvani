@@ -18,6 +18,9 @@ export function spawnVideo(mode, signal) {
     env.DHVANI_FACE_MODEL = path.join(runtime, 'face_landmarker.task');
     env.DHVANI_VIDEO_FFMPEG = path.resolve(runtime, '../../node_modules/ffmpeg-static', windows ? 'ffmpeg.exe' : 'ffmpeg');
     env.DHVANI_VIDEO_FFPROBE = path.join(runtime, windows ? 'ffprobe.exe' : 'ffprobe');
+    if (process.platform === 'linux') {
+      env.LD_LIBRARY_PATH = [path.join(runtime, 'lib'), env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+    }
     env.MPLBACKEND = 'Agg';
   }
   return spawn(python, args, { windowsHide: true, signal, env });
