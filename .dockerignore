@@ -26,3 +26,6 @@ SECURITY.md
 LICENSE
 
 src/assets
+
+.video-runtime/
+__pycache__/

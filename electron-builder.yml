@@ -25,6 +25,7 @@ files:
   # DHVANI.exe; its packages come from the app's own node_modules.
   - mcp/server.js
   - mcp/video.js
+  - mcp/videoRuntime.js
   - mcp/video.py
   - desktop/loading.html
   - desktop/about.html
@@ -43,6 +44,7 @@ files:
 # executable; neither is reliable from inside an archive, and the startup cost
 # of asar is not worth the trouble for a self-hosted tool.
 asar: false
+afterPack: scripts/bundle-video.cjs
 
 win:
   # Lands next to the executable (not inside resources/). The zip distribution

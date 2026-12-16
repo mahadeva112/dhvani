@@ -1,9 +1,6 @@
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { spawnVideo } from '../../mcp/videoRuntime.js';
 import path from 'node:path';
 import fs from 'node:fs';
-
-const worker = fileURLToPath(new URL('../../mcp/video.py', import.meta.url));
 
 // The worker only sees media in this export job. Music stays on its own tracks.
 export async function fitExportDialogue(video, dub, { signal, pauseOnly = false } = {}) {
@@ -11,9 +8,7 @@ export async function fitExportDialogue(video, dub, { signal, pauseOnly = false 
   try {
     signal?.throwIfAborted();
     const result = await new Promise((resolve, reject) => {
-      const proc = spawn(process.env.DHVANI_PYTHON || 'python', ['-X', 'utf8', worker, 'auto'], {
-        windowsHide: true, signal,
-      });
+      const proc = spawnVideo('auto', signal);
       let output = '', errors = '';
       proc.stdout.setEncoding('utf8').on('data', chunk => output += chunk);
       proc.stderr.setEncoding('utf8').on('data', chunk => errors = (errors + chunk).slice(-800));

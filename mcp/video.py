@@ -10,11 +10,13 @@ import sys
 import tempfile
 import uuid
 
-if os.getenv("LOCALAPPDATA"):
+if not sys.flags.isolated and os.getenv("LOCALAPPDATA"):
     sys.path.insert(0, str(Path(os.environ["LOCALAPPDATA"]) / "DHVANI/video-python"))
 import cv2
 import numpy as np
 
+FFMPEG = os.getenv("DHVANI_VIDEO_FFMPEG", "ffmpeg")
+FFPROBE = os.getenv("DHVANI_VIDEO_FFPROBE", "ffprobe")
 CREATE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -28,7 +30,7 @@ def command(args, cwd=None):
 
 
 def ff(args, cwd=None):
-    return command(["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-filter_complex_threads", "2",
+    return command([FFMPEG, "-nostdin", "-hide_banner", "-nostats", "-filter_complex_threads", "2",
                     *args], cwd)
 
 
@@ -42,7 +44,7 @@ def local(name):
 
 
 def probe(name):
-    raw, _ = command(["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_streams",
+    raw, _ = command([FFPROBE, "-v", "error", "-protocol_whitelist", "file", "-show_streams",
                       "-show_format", "-of", "json", local(name)])
     data = json.loads(raw)
     def stream(kind):
@@ -75,7 +77,7 @@ def landmarks(image):
         model = os.environ.get("DHVANI_FACE_MODEL", str(Path(os.getenv("LOCALAPPDATA", ".")) /
                                                         "DHVANI/video-python/face_landmarker.task"))
         landmarks.model = v.FaceLandmarker.create_from_options(v.FaceLandmarkerOptions(
-            base_options=mp.tasks.BaseOptions(model_asset_path=model), num_faces=4,
+            base_options=mp.tasks.BaseOptions(model_asset_buffer=Path(model).read_bytes()), num_faces=4,
             min_face_detection_confidence=.4))
         landmarks.mp = mp
     mp = landmarks.mp
@@ -345,7 +347,7 @@ def align_dub(a,folder,stem_only=False):
     width = min(640,info["width"],round(960*info["width"]/info["height"]))
     height = round(width*info["height"]/info["width"])
     mouth = []
-    with subprocess.Popen(["ffmpeg","-nostdin","-loglevel","error",*inputs,"-an","-vf",
+    with subprocess.Popen([FFMPEG,"-nostdin","-loglevel","error",*inputs,"-an","-vf",
             f"fps=25:start_time=0,scale={width}:{height}","-pix_fmt","bgr24","-f","rawvideo","-"],
             stdout=subprocess.PIPE,creationflags=CREATE) as proc:
         try:
@@ -813,7 +815,7 @@ def build(a, folder):
                      f"alimiter=limit={ceiling}:attack=5:release=80:level=0:latency=1")
     audio = chain(audio, f"{normalize},aresample=48000,apad,atrim=duration={total}", "out")
     (folder/"filters.txt").write_text(";\n".join(graph))
-    return args+["-/filter_complex","filters.txt","-map",video,"-map",audio,"-t",str(total)],total
+    return args+["-filter_complex_script","filters.txt","-map",video,"-map",audio,"-t",str(total)],total
 
 
 def render(a,folder):
@@ -925,6 +927,17 @@ def auto_dialogue(a,folder,output):
 def main(mode,a):
     with tempfile.TemporaryDirectory(prefix="dhvani-video-") as temp:
         folder = Path(temp)
+        if mode=="selftest":
+            import uharfbuzz
+            from fontTools.ttLib import TTFont
+            media = probe(a["file"])
+            picture = cv2.imdecode(np.frombuffer(frame(a["file"], 0), np.uint8), cv2.IMREAD_COLOR)
+            landmarks(picture)
+            audio, _ = ff(["-loglevel", "error", "-i", a["file"], "-t", "0.2", "-vn",
+                           "-af", "atempo=1.1", "-f", "s16le", "-"])
+            if not audio:
+                raise RuntimeError("Bundled FFmpeg did not produce audio")
+            return dict(ready=True, media=media)
         if mode=="auto":
             return auto_dialogue(a,folder,Path(a["voiceFile"]).parent/"auto-dialogue.wav")
         if mode=="align":

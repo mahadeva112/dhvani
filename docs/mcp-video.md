@@ -1,6 +1,10 @@
 # DHVANI video editing through MCP
 
-Restart DHVANI after saving current work, then reconnect the MCP client. For a new Windows workstation install FFmpeg 8 with ffprobe, libass, x264 and x265 on PATH. Use Python 3.11–3.14 with numpy, opencv-python-headless 4.12, uharfbuzz and fonttools. DHVANI_PYTHON can point to an interpreter. The worker checks %LOCALAPPDATA%/DHVANI/video-python first. Nirmala UI Regular is the default Windows font. Run node mcp/video.test.js from the repo to check the local setup.
+Restart DHVANI after saving current work, then reconnect the MCP client. Desktop installers and Windows portable builds include an isolated Python environment, OpenCV, MediaPipe, the Face Landmarker model, FFmpeg and ffprobe. They work offline after installation and ignore system Python packages and video tool overrides. The build checks the model against its SHA-256 digest and runs a frame through the packaged detector before creating the installer.
+
+## Running from source or the server ZIP
+
+For a development Windows workstation install FFmpeg 6.1 or newer with ffprobe, libass, x264 and x265 on PATH. Use Python 3.11–3.14 with numpy, opencv-python-headless 4.12, uharfbuzz and fonttools. DHVANI_PYTHON can point to an interpreter. The worker checks %LOCALAPPDATA%/DHVANI/video-python first. Nirmala UI Regular is the default Windows font. Run node mcp/video.test.js from the repo to check the local setup.
 
 ## Open projects
 
@@ -44,7 +48,7 @@ The local worker reads files from disk. A captioned render uses temporary disk s
 
 ## Face and speech timing
 
-The eighth tool, dhvani_video_lip_sync, samples 4 to 30 seconds at 25 fps. Use a continuous shot of a single visible speaker. The tool needs MediaPipe (tested with 1.4.0), flatbuffers, absl-py, sounddevice and the MediaPipe Face Landmarker float16 task model. Place the model at %LOCALAPPDATA%/DHVANI/video-python/face_landmarker.task or set DHVANI_FACE_MODEL to its absolute path. Frames report when using the less accurate Haar fallback.
+The eighth tool, dhvani_video_lip_sync, samples 4 to 30 seconds at 25 fps. Use a continuous shot of a single visible speaker. The tool needs MediaPipe (tested with 1.4.0), flatbuffers, absl-py, sounddevice and the MediaPipe Face Landmarker float16 task model. For source builds place the model at %LOCALAPPDATA%/DHVANI/video-python/face_landmarker.task or set DHVANI_FACE_MODEL to its absolute path. Frames report when using the less accurate Haar fallback.
 
 Positive audioDelayMs means speech appears later than mouth motion. The estimate uses mouth opening and audio energy, with 40 ms resolution. It cannot prove phonetic alignment. Cuts, occlusions, different languages, music or multiple speakers can produce inconclusive results. Avoid automatic shifts based on this estimate alone.
 
@@ -68,4 +72,9 @@ For dhvani_video_render, provide a timed voiceFile and the video clips. Automati
 
 The worker handles long videos in 60-second blocks and protects crossing phrases. It checks one visible face at a time. It does not identify people, redraw mouths, infer new words or move the project's caption track. Review cutaways, videos with alternate speakers and rapid captions. Poor visibility, ambiguous timing, missing dependencies or no usable speech can leave timing unchanged. The autoDialogue result reports the first 200 groups plus counts for the full export. Review flagged overflow instead of exceeding the speed cap.
 
-Runtime requirements are the Python interpreter, MediaPipe model, NumPy, OpenCV and FFmpeg/ffprobe described above. Set DHVANI_PYTHON for desktop processes that don't inherit the normal PATH. Run python mcp/test_dialogue_rate.py and node mcp/video.test.js for regression checks.
+For source builds the runtime requirements are the Python interpreter, MediaPipe model, NumPy, OpenCV and FFmpeg/ffprobe described above. Set DHVANI_PYTHON when running from source without Python on PATH. Run python mcp/test_dialogue_rate.py and node mcp/video.test.js for regression checks.
+
+
+## Building a desktop installer
+
+Run the normal desktop build on the target OS with Python 3.12 and npm available. The first build downloads Python, binary wheels, ffprobe and the model. Set DHVANI_BUILD_PYTHON to choose the build interpreter. The build cache is under .video-runtime. The Intel Mac build uses the universal MediaPipe 0.10.21 wheel and needs Rosetta on Apple Silicon build hosts. The standalone server ZIP remains platform independent.

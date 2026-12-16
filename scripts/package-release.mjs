@@ -30,6 +30,7 @@ const INCLUDE = [
   'server',
   'mcp/server.js',
   'mcp/video.js',
+  'mcp/videoRuntime.js',
   'mcp/video.py',
   'mcp/package.json',
   'mcp/package-lock.json',

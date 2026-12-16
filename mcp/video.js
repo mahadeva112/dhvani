@@ -1,6 +1,5 @@
-import { spawn } from 'node:child_process';
+import { spawnVideo } from './videoRuntime.js';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
 const file = z.string().min(1).describe('Absolute local media file path');
@@ -41,8 +40,7 @@ const edit = {
 const jobs = new Map();
 function launch(mode, args) {
   const id = randomUUID();
-  const proc = spawn(process.env.DHVANI_PYTHON || 'python',
-    ['-X','utf8',fileURLToPath(new URL('./video.py',import.meta.url)),mode], { windowsHide:true });
+  const proc = spawnVideo(mode);
   let output = '', err = '';
   const result = new Promise((resolve,reject) => {
     proc.stdout.setEncoding('utf8').on('data', chunk => output += chunk);

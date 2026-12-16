@@ -50,3 +50,6 @@ sites/
 
 # Translation bench clips are the user's own projects
 bench/translation-bench/clips/*.json
+
+.video-runtime/
+__pycache__/
