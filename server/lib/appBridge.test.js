@@ -90,6 +90,8 @@ test('a project file never writes over one there: the next free name', async () 
   assert.equal(projectFileTarget(dir, 'Talk.dhvani'), path.join(dir, 'Talk 2.dhvani'));
   assert.throws(() => projectFileTarget('relative/dir', 'x'), (e) => e.status === 400);
   assert.throws(() => projectFileTarget(path.join(dir, 'nope'), 'x'), (e) => e.status === 404);
+  assert.equal(projectFileTarget(dir, 'Talk.srt', '.srt'), path.join(dir, 'Talk.srt'));
+  assert.throws(() => projectFileTarget(dir, 'x', '.exe'), (e) => e.status === 400);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

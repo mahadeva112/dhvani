@@ -58,6 +58,7 @@ import { hasTranscript } from '../services/steps';
 import { stuckPassages } from '../services/scriptShare';
 import { alignCustomScriptWithGemini } from '../services/geminiService';
 import { projectFileStem, projectName } from '../services/projects';
+import { apiPutBlob } from '../services/apiClient';
 import { useVoiceMatches } from '../services/useVoiceMatches';
 import { listSpeakers, likelySlips, overlapsBefore, speakerOf, isMultiSpeaker, newSpeakerName, ownSettingsOf, speakerGenderMatters, SPEAKER_COLORS } from '../services/speakers';
 import type { SpeakerSlip } from '../services/speakers';
@@ -106,7 +107,12 @@ import {
   retimeSrt,
   measuredSubtitleWords,
   frameTiming,
+  srtToVtt,
+  SRT_PRESETS,
+  withLineCount,
+  SUBTITLE_FRAME_RATES,
 } from '../services/srtService';
+import { aiSrtOptions, srtStats, type AiSrtAsk } from '../services/aiSubtitles';
 import { cuesForExport, editedSrt, fingerprint, subtitleEditKey } from '../services/subtitleEdits';
 import { reportError } from '../services/errorPopup';
 import { DavinciExportWindow } from './DavinciExportWindow';
@@ -1841,17 +1847,65 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   }, [hasSyncReport, activeJob?.syncReport]);
   /** A speaker's colour, for the DaVinci export's lanes. */
   const davinciColorOf = useCallback((name: string) => speakers.find((sp) => sp.name === name)?.color, [speakers]);
-  /** The subtitles timed to the synced dub, for the DaVinci export: the hand-edited list if there is one. */
-  const buildDavinciSrt = useCallback((): string | null => {
+  /** The subtitles timed to the synced dub, cut with `options`: the hand-edited list if there is one. */
+  const syncedSrtWith = useCallback((options: SrtOptions): string | null => {
     const edit = activeJob?.subtitleEdits?.[subtitleEditKey('target', 'synced')];
     // Only Video edit's cut of the video, after the lead-in, as the timeline's video and dub are.
     const lead = activeJob?.leadIn ?? 0;
     const cut = activeJob?.videoTrim ?? null;
-    if (edit) return retimeSrt(editedSrt(cuesForExport(edit.cues, srtOptions.includePunctuation !== false, frameTiming(srtOptions))), cut, lead) || null;
+    if (edit) return retimeSrt(editedSrt(cuesForExport(edit.cues, options.includePunctuation !== false, frameTiming(options))), cut, lead) || null;
     if (!syncedCues?.length) return null;
-    const cues = buildSubtitleSegments({ segments, syncedSegments: syncedCues, timing: 'synced', options: srtOptions });
-    return cues.length ? retimeSrt(generateSrtContent(cues, srtOptions), cut, lead) || null : null;
-  }, [activeJob?.subtitleEdits, activeJob?.leadIn, activeJob?.videoTrim, syncedCues, segments, srtOptions]);
+    const cues = buildSubtitleSegments({ segments, syncedSegments: syncedCues, timing: 'synced', options });
+    return cues.length ? retimeSrt(generateSrtContent(cues, options), cut, lead) || null : null;
+  }, [activeJob?.subtitleEdits, activeJob?.leadIn, activeJob?.videoTrim, syncedCues, segments]);
+  /** The same, for the DaVinci export, with the subtitle settings picked. */
+  const buildDavinciSrt = useCallback((): string | null => syncedSrtWith(srtOptions), [syncedSrtWith, srtOptions]);
+  /*
+   * Subtitles an AI app asked for (dhvani_app_export_srt): the size it gives
+   * becomes the subtitle setting, so Video edit's captions and the MP4 are cut
+   * the same, and the .srt (or .vtt) goes into the folder it names.
+   */
+  const aiSrtRef = useRef<(ask: AiSrtAsk) => Promise<unknown>>(async () => null);
+  aiSrtRef.current = async ({ jobId, args }) => {
+    if (!activeJob || activeJob.id !== jobId) throw new Error('The project was not open when the subtitles were to be cut.');
+    const options = aiSrtOptions(srtOptions, args, { presets: SRT_PRESETS, withLineCount, frameRates: SUBTITLE_FRAME_RATES });
+    if (JSON.stringify(options) !== JSON.stringify(srtOptions)) {
+      setSrtOptions(options);
+      saveSrtOptions(options);
+    }
+    const srt = syncedSrtWith(options);
+    if (!srt) throw new Error('This project has no synced dub lines to cut subtitles from. Run dhvani_app_dub_sync first.');
+    const vtt = args.format === 'vtt';
+    const query = new URLSearchParams({
+      name: typeof args.name === 'string' && args.name.trim() ? args.name.trim() : projectFileStem(activeJob),
+      kind: vtt ? 'vtt' : 'srt',
+      ...(typeof args.folder === 'string' && args.folder ? { folder: args.folder } : {}),
+    });
+    const saved = await apiPutBlob(`/agent/app/subtitles?${query}`, new Blob([vtt ? srtToVtt(srt) : srt], { type: 'application/octet-stream' }));
+    const handEdited = Boolean(activeJob.subtitleEdits?.[subtitleEditKey('target', 'synced')]);
+    return {
+      ...(saved as object),
+      ...srtStats(srt, options),
+      settings: options,
+      handEdited,
+      note: handEdited
+        ? 'The captions were edited by hand in Dhvani, so they are kept as edited: the size settings only change frame timing. Lines over the size are listed in tooLong.'
+        : 'Video edit\'s captions and the MP4 use these settings too.',
+    };
+  };
+  useEffect(() => {
+    const onAsk = (event: Event) => {
+      const ask = (event as CustomEvent<AiSrtAsk & { requestId?: string }>).detail;
+      if (!ask?.requestId) return;
+      const requestId = ask.requestId;
+      aiSrtRef.current(ask).then(
+        (result) => settleAiExport(requestId, { result }),
+        (err) => settleAiExport(requestId, { error: err instanceof Error ? err.message : String(err) })
+      );
+    };
+    window.addEventListener('dhvani:ai-export-srt', onAsk);
+    return () => window.removeEventListener('dhvani:ai-export-srt', onAsk);
+  }, []);
   /*
    * Video edit's captions: the subtitles timed to the synced dub, the same
    * list Export subtitles edits and the DaVinci export reads. Until the first

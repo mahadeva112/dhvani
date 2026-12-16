@@ -228,17 +228,22 @@ export const mediaFile = (token) => {
   return entry.file;
 };
 
-const PROJECT_DIR = () => path.join(os.homedir(), 'Documents', 'DHVANI', 'Projects');
+const DHVANI_DIR = (sub) => path.join(os.homedir(), 'Documents', 'DHVANI', sub);
+
+/** File kinds the window may hand back for an AI app, and where each goes when no folder is given. */
+const SAVED_KINDS = { '.dhvani': 'Projects', '.srt': 'Subtitles', '.vtt': 'Subtitles' };
 
 /**
- * Where a .dhvani project file an AI app asked for goes: the folder given
- * (absolute, there already) or Documents\DHVANI\Projects, under a name no
- * file there has yet — nothing is ever written over.
+ * Where a file an AI app asked for goes (a .dhvani project, an .srt or .vtt):
+ * the folder given (absolute, there already) or Documents\DHVANI\Projects
+ * (Subtitles for subtitles), under a name no file there has yet — nothing is
+ * ever written over.
  */
-export const projectFileTarget = (folder, name) => {
+export const projectFileTarget = (folder, name, ext = '.dhvani') => {
+  if (!SAVED_KINDS[ext]) throw err(`Dhvani does not save ${ext} files here.`, 400, 'app_kind');
   const given = typeof folder === 'string' && folder.trim() ? folder.trim() : '';
   if (given && !path.isAbsolute(given)) throw err(`Give an absolute folder; got ${given}.`, 400, 'app_folder');
-  const dir = given ? path.resolve(given) : PROJECT_DIR();
+  const dir = given ? path.resolve(given) : DHVANI_DIR(SAVED_KINDS[ext]);
   if (given) {
     let stat;
     try {
@@ -250,12 +255,13 @@ export const projectFileTarget = (folder, name) => {
   } else {
     fs.mkdirSync(dir, { recursive: true });
   }
-  const base = String(name || 'Project').replace(/\.dhvani$/i, '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim().slice(0, 120) || 'Project';
+  const tail = new RegExp(`\\${ext}$`, 'i');
+  const base = String(name || 'Project').replace(tail, '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim().slice(0, 120) || 'Project';
   for (let n = 1; n < 1000; n += 1) {
-    const file = path.join(dir, `${base}${n === 1 ? '' : ` ${n}`}.dhvani`);
+    const file = path.join(dir, `${base}${n === 1 ? '' : ` ${n}`}${ext}`);
     if (!fs.existsSync(file)) return file;
   }
-  throw err('Too many projects of that name in that folder.', 409, 'app_folder');
+  throw err('Too many files of that name in that folder.', 409, 'app_folder');
 };
 
 /** For tests. */

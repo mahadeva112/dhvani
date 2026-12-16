@@ -157,7 +157,7 @@ const INSTRUCTIONS = [
   '6. dhvani_dub_result gives the files: the dub audio, its subtitles (.srt), the video with the dub (.mp4) and the project (.dhvani). The dub also opens in the Dhvani app as a project, for review and fixes.',
   'The dub uses the app\'s default settings and never changes the translated words during sync. Files go in a new Dhvani folder beside the source; nothing is ever replaced.',
   'To work inside the open Dhvani app instead (no files to upload by hand): dhvani_app_projects lists its projects, dhvani_app_import opens a file as a new project, dhvani_app_transcribe transcribes it, dhvani_app_read_lines reads a project\'s lines and dhvani_app_edit_lines changes them. Every change shows in the app at once and the user can undo it there. The app must be open.',
-  'The whole job in the app: dhvani_app_import (separate stems: dialogue, blank video, music) → dhvani_app_transcribe → dhvani_app_paste_script (a proofread script) → dhvani_app_mark_pauses → dhvani_app_set_voices (the user picks) → dhvani_app_dub_sync (credits: ask first) → dhvani_app_retake_lines for lines whose words changed → dhvani_app_add_music → dhvani_app_caption_style / dhvani_app_add_text → dhvani_app_export_video and dhvani_app_export_project. Long steps return at once: follow dhvani_app_project_status.',
+  'The whole job in the app: dhvani_app_import (separate stems: dialogue, blank video, music) → dhvani_app_transcribe → dhvani_app_paste_script (a proofread script) → dhvani_app_mark_pauses → dhvani_app_set_voices (the user picks) → dhvani_app_dub_sync (credits: ask first) → dhvani_app_retake_lines for lines whose words changed → dhvani_app_add_music → dhvani_app_caption_style / dhvani_app_add_text → dhvani_app_export_srt (sets the subtitle size the MP4 captions use too) → dhvani_app_export_video and dhvani_app_export_project. Long steps return at once: follow dhvani_app_project_status.',
   'Review your own work after each dub: dhvani_app_sync_report lists the lines that do not fit (too long, short, late, silent, cut off) and dhvani_app_qa_report the delivery problems (untranslated, reading speed, glossary, script). dhvani_app_auto_fix fixes what timing can, free and without changing words; dhvani_app_auto_retake reads the lines it left again in the same words (credits: ask first). For the rest, propose the fixes to the user; after they agree, dhvani_app_edit_lines, then dhvani_app_retake_lines for those lines (credits: ask first), then check the report again. dhvani_app_undo takes back the last AI change.',
   'Before a translation, look at dhvani_glossary and add the names and terms the user wants kept (dhvani_glossary_add). dhvani_app_translate translates in the app. For delivery, dhvani_app_read_line_tags / dhvani_app_set_line_tags place expression tags on lines (the words never change). After a retake, dhvani_app_list_takes shows every take of a line and how it fits; dhvani_app_use_take plays the one that fits best.',
   'To wait for long work, use dhvani_app_wait (a project) or dhvani_dub_wait (a whole dub) instead of asking for the status again and again: each waits up to 50 s and reports progress. If the user gives a credit ceiling, set it with dhvani_credit_limit; the voicing tools then refuse a call that would go over it.',
@@ -1326,6 +1326,38 @@ server.registerTool(
 );
 
 server.registerTool(
+  'dhvani_app_export_srt',
+  {
+    title: 'Export subtitles (.srt)',
+    description:
+      'Cuts the subtitles of a dubbed project in the dub language, timed to the synced dub, as Export subtitles does, and saves an .srt ' +
+      '(or .vtt) into folder (else Documents\\DHVANI\\Subtitles); a name in use gets a number. The size given here becomes the project\'s ' +
+      'subtitle setting, so Video edit\'s captions and the MP4 are cut the same: call it BEFORE dhvani_app_export_video. ' +
+      'preset: shorts_viral (1 line, 22 letters, 2.2 s), dynamic_5words (1 line, 32, 3.5 s), youtube_standard (2 lines, 35, 4.5 s), ' +
+      'broadcast_netflix (2 lines, 37, 6 s), three_lines (3 lines, 32, 7.5 s); any size given on its own overrides the preset. ' +
+      'Letters are counted as they show (a Hindi conjunct is one). Returns the path and how the file measures: cues, longestLine, ' +
+      'mostLines, longestSeconds, fastestCharsPerSecond and tooLong (subtitles over the size, with why). Captions edited by hand in Dhvani ' +
+      'are kept as edited. Free.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      preset: z.enum(['shorts_viral', 'dynamic_5words', 'youtube_standard', 'broadcast_netflix', 'three_lines']).optional(),
+      maxCharsPerLine: z.number().int().min(10).max(60).optional().describe('Most letters on one subtitle line.'),
+      maxLinesPerCue: z.number().int().min(1).max(3).optional().describe('Most lines in one subtitle.'),
+      maxWordsPerLine: z.number().int().min(1).max(20).optional(),
+      maxDurationSeconds: z.number().min(1).max(10).optional().describe('Longest time one subtitle stays on screen.'),
+      frameRate: z.number().optional().describe('Snap times to frames: 23.976, 24, 25, 29.97, 30, 50, 59.94, 60; 0 = off.'),
+      minGapFrames: z.number().int().min(0).max(10).optional().describe('Frames kept clear between two subtitles; 2 is broadcast usage.'),
+      includePunctuation: z.boolean().optional(),
+      format: z.enum(['srt', 'vtt']).default('srt'),
+      name: z.string().optional().describe('File name without extension; the project name by default.'),
+      folder: z.string().optional().describe('Absolute folder, there already.'),
+    },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ projectId, ...args }) => text(await inApp('export_srt', { projectId, ...args })))
+);
+
+server.registerTool(
   'dhvani_backend_log',
   {
     title: 'Backend log',
@@ -1413,7 +1445,7 @@ server.registerPrompt(
   'dhvani-deliver',
   {
     title: 'Deliver a Dhvani dub',
-    description: 'Finishes a dubbed project: music, captions, texts, the MP4 and the project file.',
+    description: 'Finishes a dubbed project: music, captions, texts, the subtitles, the MP4 and the project file.',
     argsSchema: {
       projectId: z.string().optional().describe('Leave out for the open project.'),
       folder: z.string().optional().describe('Where the files go.'),
@@ -1425,7 +1457,8 @@ server.registerPrompt(
         `Finish ${projectId ? `project ${projectId}` : 'the project open in Dhvani'} for delivery${folder ? `, into ${folder}` : ''}.`,
         '1. dhvani_app_qa_report: if anything blocks, stop and show me.',
         '2. dhvani_app_add_music if the project has music waiting. Ask me how the captions should look; dhvani_app_caption_style, and any titles or lower thirds I ask for with dhvani_app_add_text.',
-        `3. dhvani_app_export_video${folder ? ` and dhvani_app_export_project into ${folder}` : ' and dhvani_app_export_project'}, dhvani_app_wait for each, then give me the paths.`,
+        `3. Ask me the subtitle size (a preset or letters per line, lines, seconds); dhvani_app_export_srt with it${folder ? ` into ${folder}` : ''}. If tooLong lists subtitles, show me them before going on.`,
+        `4. dhvani_app_export_video${folder ? ` and dhvani_app_export_project into ${folder}` : ' and dhvani_app_export_project'}, dhvani_app_wait for each, then give me the paths.`,
       ].join('\n')
     )
 );

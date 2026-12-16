@@ -6633,6 +6633,20 @@ export default function App() {
         });
         return { ...summaryOf(job), next: 'Making the MP4 in Video edit, as Export MP4 does. Ask dhvani_app_project_status until task.state is done; task.result.path is the file.' };
       }
+      case 'export_srt': {
+        const job = projectFor(args.projectId);
+        if (!job.syncedBlob || !job.syncBank) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        // The Dub page cuts them with the same settings its captions and Export subtitles use, and saves the file.
+        const requestId = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        const answer = waitAiExport(requestId);
+        window.dispatchEvent(new CustomEvent('dhvani:ai-export-srt', { detail: { requestId, jobId: job.id, args } }));
+        return Promise.race([
+          answer,
+          new Promise((_, reject) => window.setTimeout(() => reject(new Error('The Dub page did not cut the subtitles. Open the project in Dhvani and try again.')), 60_000)),
+        ]);
+      }
       case 'qa_report': {
         const job = projectFor(args.projectId);
         if (!job.segments?.length) throw new Error('This project has no lines yet. Transcribe it first.');

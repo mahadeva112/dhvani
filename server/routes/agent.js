@@ -215,6 +215,21 @@ agentRouter.get(
   })
 );
 
+/** PUT /api/agent/app/subtitles?folder=&name=&kind=srt|vtt: subtitles the window cut for an AI app, under a name not taken. */
+agentRouter.put(
+  '/agent/app/subtitles',
+  wrap(async (req, res) => {
+    const target = appProjectTarget(req.query.folder, req.query.name, req.query.kind === 'vtt' ? '.vtt' : '.srt');
+    await fs.promises.writeFile(target, await new Promise((resolve, reject) => {
+      const parts = [];
+      req.on('data', (chunk) => parts.push(chunk));
+      req.on('end', () => resolve(Buffer.concat(parts)));
+      req.on('error', reject);
+    }), { flag: 'wx' });
+    res.json({ path: target, bytes: (await fs.promises.stat(target)).size });
+  })
+);
+
 /** PUT /api/agent/app/project?folder=&name=: a .dhvani the window made for an AI app, under a name not taken. */
 agentRouter.put(
   '/agent/app/project',
