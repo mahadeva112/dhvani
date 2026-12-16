@@ -5,7 +5,7 @@
  */
 window.WHATS_NEW = [
   {
-    version: '1.5.171',
+    version: '1.5.172',
     changes: [
       'Try the new sample video with sound. Connected AI apps can inspect frames, edit the timeline, undo edits and check the exported video.',
       'Video export can fit dubbed lines to visible speech. It adjusts pauses first and speeds up only where needed, up to 110%. This needs Python, FFmpeg, ffprobe and the face model and libraries listed in docs/mcp-video.md. If analysis is unavailable, export keeps the original timing.',

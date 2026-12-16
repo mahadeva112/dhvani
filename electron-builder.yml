@@ -74,6 +74,8 @@ portable:
   unpackDirName: DHVANI-${version}
 
 nsis:
+  # Keep sample media in the app archive. installer.nsh owns customFiles_x64.
+  preCompressedFileExtensions: null
   artifactName: DHVANI-${version}-Setup-${arch}.${ext}
   oneClick: false
   perMachine: false
