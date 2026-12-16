@@ -66,6 +66,7 @@ export const VideoExportWindow: React.FC<{
   insertLimit: number;
   /** The synced dub, as the Dub step saves it. */
   dub: Blob | null;
+  pauseOnly?: boolean;
   /** Edit timing has saved every edit into the dub. */
   audioReady: boolean;
   captions: CaptionCue[];
@@ -99,9 +100,10 @@ export const VideoExportWindow: React.FC<{
    * name, folder and quality, and says how it went (never asking anything).
    */
   auto?: { name?: string; folder?: string; quality?: ExportQuality; onDone: (outcome: { result?: unknown; error?: string }) => void } | null;
-}> = ({ auto = null, onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, audioReady, captions, words, style, trim, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
+}> = ({ auto = null, onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, pauseOnly = false, audioReady, captions, words, style, trim, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
   const [height, setHeight] = useState<string>('same');
   const [quality, setQuality] = useState<ExportQuality>(auto?.quality ?? 'standard');
+  const [autoDialogue, setAutoDialogue] = useState(true);
   const [burn, setBurn] = useState(captions.length > 0);
   const [name, setName] = useState(auto?.name?.trim() || defaultName);
   // While the project's archive is on, the MP4's name and folder are the archive's.
@@ -195,6 +197,7 @@ export const VideoExportWindow: React.FC<{
         videoTracks,
         insertLimit,
         dub,
+        autoDialogue, pauseOnly,
         captions,
         words,
         style,
@@ -318,6 +321,12 @@ export const VideoExportWindow: React.FC<{
               <Check className="w-4 h-4" /> MP4 ready
             </span>
             <span className="font-mono text-[12px] text-slate-200 break-all">{done.path}</span>
+            {done.autoDialogue && done.autoDialogue.state !== 'off' && (
+              <span className="text-xs text-slate-300">{done.autoDialogue.reason ||
+                ('Lip sync · ' + done.autoDialogue.adjusted + ' of ' + done.autoDialogue.checked +
+                 ' phrases adjusted · peak ' + done.autoDialogue.peakSpeedPercent + '%' +
+                 (done.autoDialogue.reviewCount ? ' · review ' + done.autoDialogue.reviewCount + ' long phrases' : ''))}</span>
+            )}
             <span className="text-[11.5px] text-slate-400">
               {megabytes(done.bytes)} · {clock(done.duration)} · {done.width}×{done.height} · {done.encoder === 'Copied' ? 'picture copied as it was' : `made on ${done.encoder === 'Processor' ? 'the processor' : `the ${done.encoder} card`}`}
             </span>
@@ -326,7 +335,8 @@ export const VideoExportWindow: React.FC<{
           <div className="flex flex-col gap-2" aria-live="polite">
             <span className="flex items-center gap-2 text-[13px] text-slate-200">
               <Loader2 className="w-4 h-4 animate-spin text-violet-300" />
-              {mixing ? 'Mixing the tracks' : PHASE[progress.phase]}
+              {mixing ? 'Mixing the tracks' : autoDialogue && progress.phase === 'encode' && !progress.encoder
+                ? 'Checking dialogue against the video…' : PHASE[progress.phase]}
               {progress.phase === 'encode' && progress.encoder && progress.encoder !== 'Copied' ? ` on ${progress.encoder === 'Processor' ? 'the processor' : `the ${progress.encoder} card`}` : ''}
               <span className="ml-auto font-mono text-[12px] text-slate-400 tabular-nums">{Math.round(progress.share * 100)} %</span>
             </span>
@@ -368,6 +378,11 @@ export const VideoExportWindow: React.FC<{
                   None
                 </button>
               </div>
+              <span className={label}>Lip sync</span>
+              <label className="flex items-center gap-2 text-xs text-slate-200">
+                <input type="checkbox" checked={autoDialogue} onChange={e => setAutoDialogue(e.target.checked)} />
+                {pauseOnly ? 'Match pauses only · dialogue already retimed' : 'Auto dialogue sync · 100–110%'}
+              </label>
               <span className={label}>Sound</span>
               <span className="text-[12px] text-slate-300 leading-snug" title="Set in the Mix tab">
                 The dub

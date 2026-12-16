@@ -54,7 +54,7 @@ export const DEFAULT_JOIN_SETTINGS = Object.freeze({
    * stretch), up to `maxVoiceSpeed` times its own speed. Chunk sync only.
    */
   speedFit: 'off',
-  maxVoiceSpeed: 1.15,
+  maxVoiceSpeed: 1.1,
   /**
    * Best of 3 takes: a line still too long is voiced twice more, the same
    * words, voice and settings, and the take that fits best is kept ('auto')
@@ -176,7 +176,7 @@ export const JOIN_SETTING_RANGES = {
   commaGap: [0.03, 0.8],
   stopGap: [0.03, 1],
   maxChunkGap: [0.2, 3],
-  maxVoiceSpeed: [1, 1.2],
+  maxVoiceSpeed: [1, 1.1],
   maxRevoice: [0, 200],
   tightMinPause: [0.06, 0.4],
   tightMargin: [0.03, 0.2],

@@ -23,6 +23,7 @@ export interface VideoExportProgress {
 }
 
 export interface VideoExportResult {
+  autoDialogue?: { state: string; checked?: number; adjusted?: number; peakSpeedPercent?: number; reviewCount?: number; reason?: string };
   path: string;
   bytes: number;
   encoder: string;
@@ -76,6 +77,8 @@ export const exportVideoMp4 = async ({
   videoTracks = null,
   insertLimit,
   dub,
+  autoDialogue = true,
+  pauseOnly = false,
   captions,
   words,
   style,
@@ -106,6 +109,8 @@ export const exportVideoMp4 = async ({
   videoTracks?: VideoTracks | null;
   insertLimit?: number;
   dub: Blob;
+  autoDialogue?: boolean;
+  pauseOnly?: boolean;
   /** Music and sounds to mix in, each as its own file at the level it was rendered with. */
   tracks?: Blob[];
   /** Turn the tracks (and the video's own sound) down while the dub speaks, by about `duckDb`. */
@@ -269,6 +274,7 @@ export const exportVideoMp4 = async ({
     rendering = true;
     onProgress?.({ phase: 'encode', share: 0, encoder });
     const request = {
+      autoDialogue, pauseOnly,
       name,
       folder,
       replace,

@@ -35,7 +35,7 @@ test('the presets run from loosest to tightest, and what is on screen adds to th
   assert.equal(vlong.bestTakes, 'off', 'not even by a long-dub preset');
   assert.equal(natural.endByVideo, false);
   assert.ok(long.endByVideo && vlong.endByVideo, 'a long dub ends with the original');
-  assert.equal(vlong.maxVoiceSpeed, 1.2);
+  assert.equal(vlong.maxVoiceSpeed, 1.1);
 
   assert.equal(syncJoinPreset('long', 'narration').preserveLongPauses, true, 'narration starts every paragraph on time');
   assert.ok(syncJoinPreset('long', 'narration').anchorWeight > long.anchorWeight);

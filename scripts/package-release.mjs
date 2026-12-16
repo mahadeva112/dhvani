@@ -28,6 +28,11 @@ const STAGE = path.join(RELEASE_DIR, STAGE_NAME);
 const INCLUDE = [
   'dist',
   'server',
+  'mcp/server.js',
+  'mcp/video.js',
+  'mcp/video.py',
+  'mcp/package.json',
+  'mcp/package-lock.json',
   'scripts/generate-icon.mjs',
   'package.json',
   'package-lock.json',

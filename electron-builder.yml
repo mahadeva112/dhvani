@@ -24,6 +24,8 @@ files:
   # The MCP server AI apps (Claude, Antigravity, Codex, Cursor) start through
   # DHVANI.exe; its packages come from the app's own node_modules.
   - mcp/server.js
+  - mcp/video.js
+  - mcp/video.py
   - desktop/loading.html
   - desktop/about.html
   - desktop/whatsnew.html

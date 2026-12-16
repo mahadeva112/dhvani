@@ -15,6 +15,7 @@
  * Talks MCP over stdio, so nothing may be written to stdout except protocol
  * messages; diagnostics go to stderr.
  */
+import { registerVideo } from './video.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -145,6 +146,7 @@ const tool = (handler) => async (args, extra) => {
 /* ---------------------------------------------------------------- tools -- */
 
 const INSTRUCTIONS = [
+  'For local video editing use dhvani_video_inspect and dhvani_video_frames, then dhvani_video_render with preview true. Use the exported MP4 from dhvani_app_export_video for dubbed projects. Review frames at cuts and overlay times, inspect QA warnings, revise the plan with dhvani_video_revise, and repeat with preview false. Check final frames too. Never assume stream alignment proves lip sync.',
   'DHVANI dubs video and audio into Indian and other languages, using the DHVANI app open on this computer and the keys saved in it.',
   'To dub a whole file, follow these steps in order:',
   '1. dhvani_dub_plan with the absolute file path and the dub language. It transcribes the file and finds the speakers. Call it again with the planId until state is "ready".',
@@ -683,6 +685,7 @@ const allLines = async (projectId) => {
   }
 };
 
+registerVideo(server, tool, text, allLines, inApp);
 /** What a project is busy with, from its status, or null when it is idle. */
 const busyWith = (status) =>
   status.waitingForUser

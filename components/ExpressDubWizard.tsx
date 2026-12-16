@@ -6816,6 +6816,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       videoTracks={activeJob.videoTracks}
                       insertLimit={info.insertLimit}
                       dub={activeJob.syncedBlob ?? null}
+                      pauseOnly={activeJob.syncReport?.units?.some(u => (u.speedFit ?? 1) > 1 || (u.stretched ?? 1) > 1)}
                       audioReady={!syncEditStatus || syncEditStatus.state === 'ready'}
                       captions={info.captions}
                       words={videoEditSaidWords}

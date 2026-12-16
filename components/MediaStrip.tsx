@@ -278,7 +278,7 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
             e.stopPropagation();
             onLoadSample();
           }}
-          title="Load a 30-second sample read by two voices"
+          title="Load a 30-second video with audio from two speakers"
           className={`mt-1 flex items-center gap-1.5 ${heroLarge ? 'h-9 px-3.5 rounded-lg text-[13px]' : 'h-8 px-3 rounded-lg text-xs'} border border-edge bg-slate-950/70 hover:bg-slate-800 font-medium text-slate-200 transition-colors cursor-default`}
         >
           <Play className="w-3.5 h-3.5 text-slate-400" /> Try sample
@@ -321,7 +321,7 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
         <button
           type="button"
           onClick={() => onLoadSample()}
-          title="Load a 30-second sample read by two voices"
+          title="Load a 30-second video with audio from two speakers"
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-edge bg-slate-950 hover:bg-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-default"
         >
           <Play className="w-3.5 h-3.5 text-slate-400" /> Try sample

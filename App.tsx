@@ -62,6 +62,7 @@ import { decodedBuffer, isStreamedAudio, type StreamedAudio, type WaveAudio } fr
 import { closeOriginal, loadOriginal } from './services/originalAudio';
 import { wavWithSilenceBefore } from './services/audioDownloads';
 import { backgroundOf, floatWav, keepBackground } from './services/backgroundStems';
+import { timelinePatch, videoState, type TimelineChange } from './services/agentVideo';
 import { updateVideoInserts, type ChangeVideoInserts } from './services/videoInsertAudio';
 import { transcribeOnly } from './services/geminiService';
 import { retranslateCues, RetranslateProgress, translationFraction } from './services/subtitleService';
@@ -3159,7 +3160,7 @@ export default function App() {
   }, [queue]);
 
   // Load the sample: a 29.5-second, two-speaker clip read by real ElevenLabs
-  // voices (Jessica = Host, Chris = Guest), public/samples/dhvani-sample.mp3.
+  // voices (Jessica = Host, Chris = Guest), public/samples/dhvani-sample.mp4.
   // The line times below are where each voice speaks in that file.
   const handleLoadSampleSession = async () => {
     const segments: AudioSegment[] = [
@@ -3230,10 +3231,10 @@ export default function App() {
       },
     ];
 
-    const response = await fetch('./samples/dhvani-sample.mp3');
+    const response = await fetch('./samples/dhvani-sample.mp4');
     if (!response.ok) throw new Error(`Could not load the sample (${response.status}).`);
     const bytes = await response.arrayBuffer();
-    const file = new File([bytes], 'dhvani_sample.mp3', { type: 'audio/mpeg' });
+    const file = new File([bytes], 'dhvani_sample.mp4', { type: 'video/mp4' });
     const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
     let buffer: AudioBuffer;
     try {
@@ -6541,6 +6542,18 @@ export default function App() {
         aiLiveRef.current.handleSyncEditsChange(kept.edits, `${client}: music`, kept.tracks);
         delete aiPendingMusicRef.current[job.id];
         return { ...summaryOf(job), note: 'The music is on the background track under the dub, from the start at 0 dB. Its level is set in Edit timing.' };
+      }
+      case 'video_timeline':
+        return videoState(projectFor(args.projectId));
+      case 'edit_video_timeline': {
+        const job = projectFor(args.projectId);
+        if (WORKING.has(job.status) || syncRunRef.current?.projectId === job.id || job.id in transcriptions)
+          throw new Error('Wait for the project to finish processing.');
+        const edit = args.change as TimelineChange;
+        const patch = timelinePatch(job, edit);
+        const undoKey = `ai-video-${crypto.randomUUID()}`;
+        updateJobWith(job.id, () => patch, { label: `${client}: video timeline`, key: undoKey });
+        return { ...videoState({ ...job, ...patch }), undoKey };
       }
       case 'set_caption_style': {
         const job = projectFor(args.projectId);

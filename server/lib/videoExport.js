@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { fitExportDialogue } from './autoDialogue.js';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -18,8 +19,7 @@ export { keyValue };
  * The page sends the video, the dub, and every look the captions take as a
  * picture the size of the MP4 (drawn with the preview's own drawing, so the
  * MP4 shows what the preview showed), each with how long it stays. ffmpeg
- * lays that run of pictures over the video. The dub's samples are only
- * encoded to AAC, nothing else is done to them. The user's own files are
+ * lays that run of pictures over the video. Dialogue alignment runs on a temporary copy before mixing. The user's own files are
  * only ever read.
  */
 
@@ -643,7 +643,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const dubName = names.find((n) => /^dub\./i.test(n));
   if (!videoName || !dubName) throw new ApiError('The video or the dub did not arrive: export again.', { status: 400, code: 'export_missing_files' });
   const video = path.join(dir, videoName);
-  const dub = path.join(dir, dubName);
+  const originalDub = path.join(dir, dubName);
   const tracks = names.filter((n) => /^track_\d{2}\.(wav|mp3)$/i.test(n)).sort().map((n) => path.join(dir, n));
   // The video's own sound under the dub, when asked and when it has any.
   const original = Number.isFinite(Number(request.originalDb)) && request.originalDb !== null ? Number(request.originalDb) : null;
@@ -720,6 +720,9 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const transformKeys = keySettings(request.transformKeys, ['zoom', 'x', 'y', 'rotation']);
   const transform = mainMoveFilters(request.transform, 2, 2, '', '', transformKeys) ? clipLook({ transform: request.transform ?? {} }).transform : null;
   const blank = request.pictureOff === true;
+  const { dub, report: autoDialogue } = !blank && request.autoDialogue !== false
+    ? await fitExportDialogue(video, originalDub, { signal, pauseOnly: request.pauseOnly === true })
+    : { dub: originalDub, report: { state: 'off' } };
   const copyVideo = !blank && !concat && !crop && inserts.length === 0 && looks.length === 0 && !transform && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, 'out.mp4');
   const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / (duration + lead)));
@@ -732,7 +735,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     await moveFile(output, target);
     const { size } = await fs.promises.stat(target);
     onProgress?.(1);
-    return { path: target, bytes: size, encoder: encoderLabel, width, height, duration: duration + lead };
+    return { path: target, bytes: size, autoDialogue, encoder: encoderLabel, width, height, duration: duration + lead };
   };
 
   if (copyVideo) {

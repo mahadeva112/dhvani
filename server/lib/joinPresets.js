@@ -21,7 +21,7 @@ export const NATURAL_JOIN = Object.freeze({
     punctuationPriority: true,
     joinSpokenChunks: true,
     speedFit: 'off',
-    maxVoiceSpeed: 1.15,
+    maxVoiceSpeed: 1.1,
     bestTakes: 'off',
     maxRevoice: 20,
     minGap: 0.18,
@@ -81,7 +81,7 @@ export const LENGTH_CHANGES = Object.freeze({
     unitGap: 0.3,
     flagJoin: 0.11,
   },
-  // Over 15% longer: the tightest pauses, and a long line may be read up to 1.2x.
+  // Over 15% longer: the tightest pauses, and a long line may be read up to 1.1x.
   vlong: {
     chunkGapShare: 0.25,
     wordGap: 0.07,
@@ -90,7 +90,7 @@ export const LENGTH_CHANGES = Object.freeze({
     maxChunkGap: 0.5,
     minSilenceLength: 0.1,
     trailPad: 0.015,
-    maxVoiceSpeed: 1.2,
+    maxVoiceSpeed: 1.1,
     endByVideo: true,
     minGap: 0.09,
     speakerGap: 0.18,

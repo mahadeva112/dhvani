@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.171',
+    changes: [
+      'Try the new sample video with sound. Connected AI apps can inspect frames, edit the timeline, undo edits and check the exported video.',
+      'Video export can fit dubbed lines to visible speech. It adjusts pauses first and speeds up only where needed, up to 110%. This needs Python, FFmpeg, ffprobe and the face model and libraries listed in docs/mcp-video.md. If analysis is unavailable, export keeps the original timing.',
+    ],
+  },
+  {
     version: '1.5.170',
     changes: [
       'Auto-fix: after Sync, one click fixes the lines that don\'t fit, free and without changing a word. It uses a take the line already has in the same words, closes up pauses Sync added, and moves or stretches a line a little. Each fix is kept only if it makes things better. Turn on Auto-fix after Sync in Sync settings to have it run on its own.',
