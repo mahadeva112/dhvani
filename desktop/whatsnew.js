@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.170',
+    changes: [
+      'Auto-fix: after Sync, one click fixes the lines that don\'t fit, free and without changing a word. It uses a take the line already has in the same words, closes up pauses Sync added, and moves or stretches a line a little. Each fix is kept only if it makes things better. Turn on Auto-fix after Sync in Sync settings to have it run on its own.',
+      'For the lines it leaves, Auto-fix can read them again in the same words, faster or slower, up to a credit limit you choose. A take that sounds unlike the line is never played. What changed shows every fix; put back one line, or undo them all.',
+      'AI apps like Claude can run Auto-fix too, see what it did, and ask before any retake that costs credits.',
+    ],
+  },
+  {
     version: '1.5.169',
     changes: [
       'Video edit: right-click a clip (or V1 at the playhead) and choose Regenerate in your dub language. DHVANI cuts it into shots, reads each one, and makes it again with the video model, with its words in your language. Shots… shows old and new side by side; keep any shot as it was.',
