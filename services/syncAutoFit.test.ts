@@ -207,12 +207,14 @@ test('a length picked by hand stays: Fit tunes gaps and pauses on it, never the 
   assert.ok(result.outcome.changes.every((change) => change.key !== 'preset'));
   assert.ok(result.outcome.ratio! > 1.15, 'the length is still measured and shown');
   assert.equal(result.options.fitted?.preset ?? result.options.preset, 'long');
-  assert.notEqual(result.options.join.maxVoiceSpeed, syncJoinPreset('vlong').maxVoiceSpeed);
+  assert.equal(result.options.join.maxVoiceSpeed, 1.1);
+  assert.equal(result.options.join.wordGap, syncJoinPreset('long').wordGap);
   // Nor is the length swapped after voicing.
   assert.equal(await refitRequestFor(picked, request(cues(12, 11))), null);
   // Auto (the default, and lengthAuto: true) picks it.
   const auto = (await autoFitForSync(request(cues(12, 11), { options: { ...picked, lengthAuto: true } })))!;
   assert.equal(auto.outcome.presetTo, 'vlong');
+  assert.equal(auto.options.join.maxVoiceSpeed, 1.1);
 });
 
 test('turned off, Sync runs with the settings as they are', async () => {
