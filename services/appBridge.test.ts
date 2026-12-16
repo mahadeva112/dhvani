@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accessRefusal, applyLineEdits, glossaryTermFrom, lineTagsForAi, linesOf, projectSummary, qaForAi, syncForAi, tagEdits, takesForAi } from './appBridge.ts';
+import { accessRefusal, applyLineEdits, autoFixForAi, glossaryTermFrom, lineTagsForAi, linesOf, projectSummary, qaForAi, syncForAi, tagEdits, takesForAi } from './appBridge.ts';
 import { expressionLineKey } from './expressionTags.ts';
 import type { QaReport } from './qaService.ts';
+import type { AutoFixOutcome } from './autoDirector.ts';
 import type { AudioSegment, BatchJob } from '../types';
 
 const seg = (n: number, dub: string, speaker = 'Speaker 1'): AudioSegment =>
@@ -171,4 +172,25 @@ test('takes are listed by Review line number with how each fits', () => {
   assert.equal(takesForAi(dubbed, [1])[0].takes.length, 1);
   assert.throws(() => takesForAi(dubbed, []), /line numbers/);
   assert.throws(() => takesForAi(job, [1]), /no dub yet/);
+});
+
+test('Auto-fix is told to an AI app by Review’s line numbers, with what is left and why', () => {
+  const job = { id: 'p', segments: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] } as unknown as Parameters<typeof autoFixForAi>[0];
+  assert.equal(autoFixForAi(job, null, null).ran, false);
+  const outcome = {
+    at: 1,
+    lines: 3,
+    inSyncBefore: 1,
+    inSyncAfter: 2,
+    badBefore: 2,
+    changes: [{ key: 'b', cueIds: ['b'], text: 'x', kind: 'move', move: -0.2, before: 'late 0.30 s', after: 'fits' }],
+    left: [{ key: 'c', cueIds: ['c'], text: 'y', reason: 'too_long', label: '+0.6 s over', why: 'It needs fewer words.', suggestion: 'z' }],
+    log: [],
+  } as unknown as AutoFixOutcome;
+  const told = autoFixForAi(job, { outcome }, { lines: 1, least: 40, most: 80, ceiling: 1000 }) as Record<string, any>;
+  assert.deepEqual(told.changed, [{ lines: [2], before: 'late 0.30 s', after: 'fits', moved: -0.2 }]);
+  assert.deepEqual(told.leftForUser, [{ lines: [3], now: '+0.6 s over', reason: 'too_long', why: 'It needs fewer words.', syncSuggestion: 'z' }]);
+  assert.match(told.note, /dhvani_app_auto_retake reads 1 of them again in the same words \(about 40-80 credits\)/);
+  assert.equal(accessRefusal('read', 'auto_fix') !== null, true);
+  assert.equal(accessRefusal('read', 'auto_fix_report'), null);
 });

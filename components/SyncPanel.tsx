@@ -54,6 +54,7 @@ import type { presetSuggestion } from '../services/syncPresets';
 import {
   FitCard,
   FitOnSyncToggle,
+  AutoFixToggle,
   JOIN_SECTION_INFO,
   JOIN_SECTIONS,
   joinPresetOf,
@@ -76,6 +77,8 @@ import { SyncSettingsDiagram } from './SyncSettingsDiagram';
 import { SyncPresetLibrary } from './SyncPresetLibrary';
 import { reportError } from '../services/errorPopup';
 import { isOwnCustom, lengthPresetOf } from '../services/syncAutoFit';
+import { MOVE_CHOICES, STRETCH_CHOICES } from '../services/autoDirector';
+import { CREDIT_CEILING_CHOICES, RETAKES_PER_LINE_CHOICES } from '../services/autoRetake';
 import { CenteredPanel } from './CenteredPanel';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton, toolTextButton } from './ToolWindow';
 
@@ -144,6 +147,14 @@ const fittedOf = (saved: unknown, preset: string | null, join: SyncJoinSettings)
   return (Object.keys(join) as (keyof SyncJoinSettings)[]).every((key) => fittedJoin[key] === join[key]) ? { preset: from, join: fittedJoin } : null;
 };
 
+/** Auto-fix's limits as saved, kept only when they are among the choices offered. */
+const autoFixSaved = (saved: Partial<SyncOptions>) => ({
+  ...(MOVE_CHOICES.some((v) => v === saved.autoFixMove) && { autoFixMove: saved.autoFixMove }),
+  ...(STRETCH_CHOICES.some((v) => v === saved.autoFixStretch) && { autoFixStretch: saved.autoFixStretch }),
+  ...(RETAKES_PER_LINE_CHOICES.some((v) => v === saved.autoFixRetakes) && { autoFixRetakes: saved.autoFixRetakes }),
+  ...(CREDIT_CEILING_CHOICES.some((v) => v === saved.autoFixCredits) && { autoFixCredits: saved.autoFixCredits }),
+});
+
 export const readOptions = (value?: unknown): SyncOptions => {
   try {
     const saved = (value ?? JSON.parse(localStorage.getItem(OPTIONS_KEY) || '{}')) as Partial<SyncOptions>;
@@ -167,6 +178,8 @@ export const readOptions = (value?: unknown): SyncOptions => {
       suggestLonger: saved.suggestLonger === true,
       matchLoudness: saved.matchLoudness === true,
       fitOnSync: saved.fitOnSync !== false,
+      ...(saved.autoFix === true && { autoFix: true }),
+      ...autoFixSaved(saved),
       // Auto unless a length was picked by hand.
       ...(saved.lengthAuto === false && { lengthAuto: false }),
       // What Fit to this video left, kept while the join still is it: then Custom is Fit's, not the user's.
@@ -771,6 +784,7 @@ const SyncSettingsWindow: React.FC<{
               />
             )}
             <FitOnSyncToggle on={options.fitOnSync !== false} disabled={isSyncing} onChange={(on) => onOptionsChange((o) => ({ ...o, fitOnSync: on }))} />
+            <AutoFixToggle options={options} disabled={isSyncing} onChange={(patch) => onOptionsChange((o) => ({ ...o, ...patch }))} />
             <fieldset className="flex flex-col gap-2" disabled={isSyncing}>
               <legend className={`${sectionLabel} mb-2`}>How to voice</legend>
               <div className="grid lg:grid-cols-2 gap-3">

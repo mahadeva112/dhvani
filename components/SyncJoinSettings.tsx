@@ -24,6 +24,8 @@ import { JOIN_SETTING_RANGES } from '../server/lib/syncSettings.js';
 import { reportError } from '../services/errorPopup';
 import { isOwnCustom, lengthPresetOf } from '../services/syncAutoFit';
 import { Select, type SelectOption } from './Select';
+import { autoFixLimitsOf, MOVE_CHOICES, STRETCH_CHOICES } from '../services/autoDirector';
+import { autoRetakeLimitsOf, CREDIT_CEILING_CHOICES, RETAKES_PER_LINE_CHOICES } from '../services/autoRetake';
 
 /**
  * How Sync joins its lines: a preset, and the settings it fills in, one
@@ -433,6 +435,88 @@ export const FitOnSyncToggle: React.FC<{ on: boolean; disabled?: boolean; onChan
     </span>
   </label>
 );
+
+/**
+ * Auto-fix after Sync (services/autoDirector.ts), under Fit to this video:
+ * off unless turned on, and with it on, how far a line may move and stretch.
+ * The words are never changed and nothing is voiced, so it costs no credit.
+ */
+export const AutoFixToggle: React.FC<{
+  options: Pick<SyncOptions, 'autoFix' | 'autoFixMove' | 'autoFixStretch' | 'autoFixRetakes' | 'autoFixCredits'>;
+  disabled?: boolean;
+  onChange: (patch: Partial<Pick<SyncOptions, 'autoFix' | 'autoFixMove' | 'autoFixStretch' | 'autoFixRetakes' | 'autoFixCredits'>>) => void;
+}> = ({ options, disabled, onChange }) => {
+  const on = options.autoFix === true;
+  const limits = autoFixLimitsOf(options);
+  const retakes = autoRetakeLimitsOf(options);
+  return (
+    <div className="flex flex-col gap-2.5 rounded-lg border border-edge bg-slate-800/20 px-3 py-2.5 text-[13px] text-slate-200">
+      <label className="flex items-start gap-2.5 cursor-default">
+        <input type="checkbox" checked={on} disabled={disabled} onChange={(e) => onChange({ autoFix: e.target.checked })} className="mt-0.5 accent-indigo-500" />
+        <span className="flex-1">
+          Auto-fix lines that don't fit, after Sync
+          <span className="ml-2 inline-flex items-center rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-px text-[10.5px] font-semibold text-emerald-300 align-middle">Words locked</span>
+          <span className="block text-[11.5px] text-slate-400 mt-0.5">
+            {on
+              ? 'After Sync, each line that doesn\'t fit gets a take it already has, or a small move or stretch, kept only when it comes out better and no line beside it worse. No words change and nothing is voiced, so no credit. One Undo takes it all back.'
+              : 'Off: Sync leaves the lines as it placed them. The card after Sync can still run it once.'}
+          </span>
+        </span>
+      </label>
+      {on && (
+        <div className="grid sm:grid-cols-2 gap-2 pl-6">
+          <label className="flex flex-col gap-1 text-[12px] text-slate-400">
+            Move a line, at most
+            <Select
+              value={String(limits.maxMove)}
+              disabled={disabled}
+              onChange={(v) => onChange({ autoFixMove: Number(v) })}
+              options={MOVE_CHOICES.map((v) => ({ value: String(v), label: `±${v.toFixed(2)} s`, ...(v === 0.25 && { hint: 'default' }) }))}
+              ariaLabel="Move a line, at most"
+              size="sm"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-[12px] text-slate-400">
+            Stretch a line, at most (pitch kept)
+            <Select
+              value={String(limits.maxStretch)}
+              disabled={disabled}
+              onChange={(v) => onChange({ autoFixStretch: Number(v) })}
+              options={STRETCH_CHOICES.map((v) => ({ value: String(v), label: v === 0 ? 'No stretch' : `±${Math.round(v * 100)}%`, ...(v === 0.05 && { hint: 'default' }) }))}
+              ariaLabel="Stretch a line, at most"
+              size="sm"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-[12px] text-slate-400">
+            Retakes a line may get, at most
+            <Select
+              value={String(retakes.perLine)}
+              disabled={disabled}
+              onChange={(v) => onChange({ autoFixRetakes: Number(v) })}
+              options={RETAKES_PER_LINE_CHOICES.map((v) => ({ value: String(v), label: `${v}`, ...(v === 2 && { hint: 'default' }) }))}
+              ariaLabel="Retakes a line may get, at most"
+              size="sm"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-[12px] text-slate-400">
+            Credits retakes may spend, at most
+            <Select
+              value={String(retakes.ceiling)}
+              disabled={disabled}
+              onChange={(v) => onChange({ autoFixCredits: Number(v) })}
+              options={CREDIT_CEILING_CHOICES.map((v) => ({ value: String(v), label: v.toLocaleString(), ...(v === 1000 && { hint: 'default' }) }))}
+              ariaLabel="Credits retakes may spend, at most"
+              size="sm"
+            />
+          </label>
+          <p className="sm:col-span-2 text-[11.5px] text-slate-500">
+            Retakes read a line again in the same words, faster or slower. They use credits, so Auto-fix shows what they may cost and waits for your yes.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+};
 
 /** The groups of join settings, each a section of the Sync settings window. */
 export type SyncJoinSection = 'chunks' | 'long' | 'gaps' | 'pauses' | 'edges' | 'fit' | 'grouping' | 'review';
@@ -912,7 +996,7 @@ export const SyncJoinSectionControls: React.FC<{
             />
             <Slider id="sync-max-voice-speed" label="Fastest read" value={join.maxVoiceSpeed} {...bounds('maxVoiceSpeed')} step={0.01}
               format={(v) => `${v.toFixed(2)}×`} disabled={longOff || join.speedFit === 'off'} def={D.maxVoiceSpeed}
-              onChange={(v) => set('maxVoiceSpeed', v)} hint="Of the voice's own speed, on voices that take speed. Past about 1.15× a read starts to sound hurried." />
+              onChange={(v) => set('maxVoiceSpeed', v)} hint="Of the voice's own speed, on voices that take speed. Automatic speed adjustment is capped at 1.10×." />
             <Slider id="sync-max-revoice" label="Lines voiced again per sync, at most" value={join.maxRevoice} {...bounds('maxRevoice')} step={1}
               format={(v) => (v === 0 ? 'None' : `${v}`)} disabled={longOff || (join.speedFit === 'off' && join.bestTakes === 'off')} def={D.maxRevoice}
               onChange={(v) => set('maxRevoice', v)} hint="The longest lines first. Each costs its characters again for every take tried." />

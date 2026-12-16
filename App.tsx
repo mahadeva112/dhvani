@@ -3,7 +3,7 @@ import { RefreshCw, AlertTriangle, Languages, X } from 'lucide-react';
 import { ProHeader, DEFAULT_LANGUAGES, DEFAULT_TARGET_LANGUAGE, HeaderQuota } from './components/ProHeader';
 import { AgentJobsChip } from './components/AgentJobsChip';
 import { AiEditChip, AiMarksContext, type AiMarks } from './components/AiEditChip';
-import { applyLineEdits, busyCueIds, glossaryTermFrom, linesOf, projectSummary, qaForAi, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
+import { applyLineEdits, autoFixForAi, busyCueIds, glossaryTermFrom, linesOf, projectSummary, qaForAi, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
 import { loadQaConfig, runQa } from './services/qaService';
 import { addGlossaryTerm, getGlossaryTerms, removeGlossaryTerm } from './services/glossaryService';
 import { alignCustomScriptWithGemini } from './services/geminiService';
@@ -281,6 +281,8 @@ import {
   SyncUnitReport,
 } from './services/syncService';
 import { refittedOptions } from './services/syncAutoFit';
+import { autoDirect, autoFixLimitsOf, type AutoFixChange, type AutoFixLimits, type AutoFixOutcome, type AutoFixTry } from './services/autoDirector';
+import { autoRetakeLimitsOf, notSameRead, planRetakes, retakeEstimate, takeSamples, type AutoRetakeLimits } from './services/autoRetake';
 import { markPausesAhead, needsPauseMarks, pausesLeftToMark, prepareSyncPauseCuts, requestPauseMarks, withPauseMarks } from './services/pauseMarks';
 import {
   DEFAULT_DUB_AUDIO_QUALITY,
@@ -306,9 +308,9 @@ import {
   type HistoryState,
   type ProjectHistory,
 } from './services/projectHistory';
-import { audioParts, hasEdits, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine } from './services/syncEditService';
+import { audioParts, hasEdits, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine, type SyncEditPart } from './services/syncEditService';
 import { isTrackLane } from './services/syncEditModel';
-import { alignTakeWords, carryCopyAudio, carryTakes, fitTakeToParts, knownWords, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
+import { alignTakeWords, carryCopyAudio, carryTakes, firstWordAt, fitTakeToParts, knownWords, takeFit, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
 import { readRetakePlacement } from './services/retakePlacement';
 import { dotsToPauses, normalizePauses, stripPauses } from './server/lib/linePauses.js';
 import { stripTags, tagsOf } from './server/lib/lineTags.js';
@@ -501,6 +503,51 @@ interface DubVoice {
 }
 
 /** A Dub pressed while another project's dub ran: it starts once that one ends. */
+/** Auto-fix's run on a project: what it did, and the history step that undoes it (null when it changed nothing). */
+export interface AutoFixRun {
+  outcome: AutoFixOutcome;
+  undoKey: string | null;
+  undone?: boolean;
+  /** Auto-fix's retakes (Phase 2): how far they got and what they cost, about. */
+  retake?: AutoRetakeRun;
+  /** The Sync it ran on (BatchJob.syncEpoch): a later Sync's dub is not the one it fixed. */
+  epoch: string | null;
+  /** Each changed line as Sync left it and as Auto-fix left it, so one line can be put back on its own. */
+  lines: Record<string, { before: AutoFixLineState; after: AutoFixLineState }>;
+}
+
+export interface AutoRetakeRun {
+  state: 'running' | 'done' | 'stopped';
+  /** Lines done, of those planned. */
+  done: number;
+  of: number;
+  /** Credits spent so far, about (characters read × the model's cost). */
+  credits: number;
+  /** The line being read now. */
+  current?: string;
+  /** Lines not read because the next read would have gone over the ceiling. */
+  held?: number;
+  /** New takes not used because they didn't sound like the line. */
+  rejected?: number;
+}
+
+/** One line's place in the project: its bank line, its unit in Sync's report, its edit and the take it plays. */
+interface AutoFixLineState {
+  line: SyncBankLine | null;
+  unit: SyncUnitReport | null;
+  edit: SyncEdits[string] | null;
+  active: string | null;
+}
+
+const autoFixLineState = (job: Pick<BatchJob, 'syncBank' | 'syncBaseReport' | 'syncEdits' | 'syncTakes'>, key: string): AutoFixLineState => ({
+  line: job.syncBank?.lines.find((l) => l.key === key) ?? null,
+  unit: job.syncBaseReport?.units.find((u) => u.key === key) ?? null,
+  edit: job.syncEdits?.[key] ?? null,
+  active: job.syncTakes?.[key]?.active ?? null,
+});
+
+const sameLineState = (a: AutoFixLineState, b: AutoFixLineState) => a.line === b.line && a.active === b.active && JSON.stringify(a.edit) === JSON.stringify(b.edit);
+
 interface QueuedDub {
   jobId: string;
   options: SyncOptions;
@@ -906,6 +953,15 @@ export default function App() {
   const [syncGuard, setSyncGuard] = useState<(SyncAgainGuardState & { jobId: string; options: SyncOptions }) | null>(null);
   // Sync from scratch asked for: waits for the user to confirm what it drops.
   const [scratchConfirm, setScratchConfirm] = useState<(SyncFromScratchState & { jobId: string; options: SyncOptions }) | null>(null);
+  // Auto-fix's last run on each project (services/autoDirector.ts), with each changed line as it was, to put back.
+  const [autoFixRuns, setAutoFixRuns] = useState<Record<string, AutoFixRun>>({});
+  // The same, for work that outlives a render (Auto-fix's retakes).
+  const autoFixRunsRef = useRef(autoFixRuns);
+  autoFixRunsRef.current = autoFixRuns;
+  // Stop pressed on Auto-fix's retakes, by project: no new read starts.
+  const autoRetakeStopRef = useRef<Record<string, boolean>>({});
+  // Projects whose Sync just ended with Auto-fix after Sync on: it runs once the synced dub is in the project.
+  const autoFixAfterSyncRef = useRef<Map<string, AutoFixLimits>>(new Map());
   // `readJobId`: the continuous read in flight before the lines are placed, if the dub is voiced that way.
   const syncRunRef = useRef<{ jobId: string; projectId: string; controller: AbortController; readJobId?: string } | null>(null);
   /** The continuous read's progress, while the script is voiced in one take; null otherwise. */
@@ -3486,6 +3542,268 @@ export default function App() {
     });
   };
 
+  /**
+   * Auto-fix (services/autoDirector.ts) on a synced project: the lines that
+   * don't fit get a better take they already have, or a small move or
+   * stretch, all as one step in the history, rendered once. No word changes
+   * and no credit: nothing is voiced.
+   */
+  const runAutoFix = (jobId: string, limits: AutoFixLimits): AutoFixRun | null => {
+    const job = queueRef.current.find((j) => j.id === jobId);
+    if (!job?.syncBank || !job.syncBaseReport) return null;
+    if (syncRunRef.current?.projectId === jobId || WORKING.has(job.status)) return null;
+    const { outcome, updates } = autoDirect(
+      { syncBank: job.syncBank, syncBaseReport: job.syncBaseReport, syncEdits: job.syncEdits, syncTakes: job.syncTakes, syncPendingLines: job.syncPendingLines },
+      limits
+    );
+    const undoKey = updates ? `auto-fix-${outcome.at}` : null;
+    const lines: AutoFixRun['lines'] = {};
+    if (updates) for (const change of outcome.changes) lines[change.key] = { before: autoFixLineState(job, change.key), after: autoFixLineState(updates, change.key) };
+    if (updates && undoKey) {
+      const count = outcome.changes.length;
+      updateJob(jobId, updates, { label: `Auto-fix: ${count} line${count === 1 ? '' : 's'}`, key: undoKey });
+      scheduleSyncEditRender(
+        jobId,
+        { bank: updates.syncBank, bankBlob: job.syncBankBlob, baseReport: updates.syncBaseReport, edits: updates.syncEdits, sourceDuration: sourceDurationOf(job), source: job.audioBuffer },
+        0
+      );
+    }
+    const run: AutoFixRun = { outcome, undoKey, lines, epoch: job.syncEpoch ?? null };
+    // Kept in the ref at once too, for an AI app's command that reads it before the next render.
+    autoFixRunsRef.current = { ...autoFixRunsRef.current, [jobId]: run };
+    setAutoFixRuns((runs) => ({ ...runs, [jobId]: run }));
+    return run;
+  };
+
+  /** True while line `key` is still as Auto-fix left it: then it can be put back on its own. */
+  const canPutBackAutoFix = (job: BatchJob | null | undefined, key: string) => {
+    const run = job ? autoFixRuns[job.id] : undefined;
+    const kept = run?.lines[key];
+    return Boolean(job && kept && !run?.undone && run?.retake?.state !== 'running' && sameLineState(autoFixLineState(job, key), kept.after));
+  };
+
+  /**
+   * Lines put back as Sync left them, in one step: each still as Auto-fix left
+   * it (a line changed since is the user's and stays). The takes voiced stay
+   * with their lines, to pick in the takes panel; only which one plays goes back.
+   */
+  const putBackAutoFix = (jobId: string, keys: string[], label?: string) => {
+    const job = queueRef.current.find((j) => j.id === jobId);
+    const run = autoFixRunsRef.current[jobId];
+    if (!job?.syncBank || !job.syncBaseReport || !run) return 0;
+    const back = keys.filter((key) => run.lines[key] && sameLineState(autoFixLineState(job, key), run.lines[key].after));
+    if (back.length === 0) return 0;
+    let bank = job.syncBank;
+    let units = job.syncBaseReport.units;
+    const nextEdits: SyncEdits = { ...(job.syncEdits ?? {}) };
+    let takes = job.syncTakes ?? null;
+    for (const key of back) {
+      const { before } = run.lines[key];
+      if (before.line) bank = { ...bank, lines: bank.lines.map((l) => (l.key === key ? before.line! : l)) };
+      if (before.unit) units = units.map((u) => (u.key === key ? before.unit! : u));
+      if (before.edit) nextEdits[key] = before.edit;
+      else delete nextEdits[key];
+      const list = takes?.[key];
+      if (list && before.active && list.active !== before.active) takes = { ...takes, [key]: { ...list, active: before.active } };
+    }
+    const base = {
+      ...job.syncBaseReport,
+      units,
+      summary: { ...job.syncBaseReport.summary, exceeded: units.filter((u) => u.exceeded).length, short: units.filter((u) => u.short).length, cutOff: units.filter((u) => u.cutOff).length },
+    };
+    const edits = hasEdits(nextEdits) ? nextEdits : null;
+    const numberOf = (key: string) => job.segments.findIndex((seg) => String(seg.id) === String(run.lines[key].before.unit?.cueIds[0] ?? key)) + 1;
+    updateJob(
+      jobId,
+      { syncBank: bank, syncBaseReport: base, syncEdits: edits, syncTakes: takes, syncReport: measureEdits(base, bank, edits) },
+      { label: label ?? (back.length === 1 ? `Auto-fix: line ${numberOf(back[0]) || back[0]} put back` : `Auto-fix: ${back.length} lines put back`) }
+    );
+    scheduleSyncEditRender(jobId, { bank, bankBlob: job.syncBankBlob, baseReport: base, edits, sourceDuration: sourceDurationOf(job), source: job.audioBuffer }, 0);
+    return back.length;
+  };
+
+  /** True while any line Auto-fix changed is still as it left it. */
+  const canUndoAutoFix = (job: BatchJob | null | undefined) => {
+    const run = job ? autoFixRuns[job.id] : undefined;
+    return Boolean(run && !run.undone && Object.keys(run.lines).some((key) => canPutBackAutoFix(job, key)));
+  };
+
+  /** Everything Auto-fix changed, put back in one step: the lines changed since stay as they are. */
+  const undoAutoFix = (jobId: string) => {
+    const run = autoFixRunsRef.current[jobId];
+    if (!run || run.undone || run.retake?.state === 'running') return;
+    if (putBackAutoFix(jobId, Object.keys(run.lines), 'Auto-fix: undone') === 0) return;
+    setAutoFixRuns((runs) => (runs[jobId] ? { ...runs, [jobId]: { ...runs[jobId], undone: true } } : runs));
+  };
+
+  /** What Auto-fix's retakes would be for the project now: the lines a new read could fix, and the credits, about. */
+  const autoRetakeOffer = (job: BatchJob | null | undefined, limits: AutoRetakeLimits, runs = autoFixRuns) => {
+    const run = job ? runs[job.id] : undefined;
+    if (!job?.syncBaseReport || !run || run.undone || run.retake) return null;
+    const factor = elModels.find((m) => m.model_id === elModelId)?.token_cost_factor ?? 1;
+    const plans = planRetakes(run.outcome.left, job.syncBaseReport, limits, factor);
+    return plans.length ? { ...retakeEstimate(plans, limits.ceiling), ceiling: limits.ceiling } : null;
+  };
+
+  /**
+   * Auto-fix's retakes (Phase 2, services/autoRetake.ts), once the user said
+   * yes to what they may cost: each line left that a new read could fix is
+   * read again in its own words, one read at a time, until a take fits, its
+   * reads run out or the next would pass the credit ceiling. A take that
+   * doesn't sound like the line's own is kept with its takes but never played.
+   * Then Auto-fix picks among the takes and fits them (autoDirect), as one
+   * step; the reads themselves stay with their lines whatever happens.
+   */
+  const runAutoRetake = async (jobId: string, fixLimits: AutoFixLimits, limits: AutoRetakeLimits) => {
+    const job0 = queueRef.current.find((j) => j.id === jobId);
+    const run = autoFixRunsRef.current[jobId];
+    if (!job0?.syncBank || !job0.syncBaseReport || !run || run.undone || run.retake || jobId !== aiLiveRef.current.activeId) return;
+    const factor = elModels.find((m) => m.model_id === elModelId)?.token_cost_factor ?? 1;
+    const plans = planRetakes(run.outcome.left, job0.syncBaseReport, limits, factor);
+    if (plans.length === 0) return;
+    const setRetake = (patch: Partial<AutoRetakeRun>) =>
+      setAutoFixRuns((runs) => (runs[jobId] ? { ...runs, [jobId]: { ...runs[jobId], retake: { ...(runs[jobId].retake ?? { state: 'running', done: 0, of: plans.length, credits: 0 }), ...patch } } } : runs));
+    autoRetakeStopRef.current[jobId] = false;
+    setRetake({ state: 'running', done: 0, of: plans.length, credits: 0 });
+
+    // The project as the app shows it: no retake in flight, and the handlers' project is the one in the queue.
+    const settled = () => {
+      const now = queueRef.current.find((j) => j.id === jobId);
+      const live = aiLiveRef.current;
+      return !live.syncTakesBusy && live.activeId === jobId && live.activeBankId === (now?.syncBank?.bankId ?? null);
+    };
+    let credits = 0;
+    const rejected: string[] = [];
+    const held: string[] = [];
+    const retaken: Record<string, number> = {};
+    const log: AutoFixTry[] = [];
+    let stopped = false;
+    lines: for (const [i, plan] of plans.entries()) {
+      for (const ask of plan.asks) {
+        if (autoRetakeStopRef.current[jobId]) {
+          stopped = true;
+          break lines;
+        }
+        if (credits + plan.creditsEach > limits.ceiling) {
+          if (!retaken[plan.key]) held.push(plan.key);
+          break;
+        }
+        setRetake({ current: plan.key, done: i, credits });
+        await waitFor(settled, 15000);
+        const before = queueRef.current.find((j) => j.id === jobId);
+        if (!before?.syncBank || !before.syncBaseReport || aiLiveRef.current.activeId !== jobId) {
+          stopped = true;
+          break lines;
+        }
+        const unit = before.syncBaseReport.units.find((u) => u.key === plan.key);
+        const line = before.syncBank.lines.find((l) => l.key === plan.key);
+        if (!unit || !line) break;
+        const rate = before.syncBank.sampleRate;
+        const had = new Set(takesOf(before.syncTakes, line, unit, rate).takes.map((t) => t.id));
+        await aiLiveRef.current.handleVoiceSyncTakes(unit, { direction: ask.direction, count: 1, ...(ask.text && { text: ask.text }) }, { use: false });
+        await waitFor(settled, 15000);
+        const after = queueRef.current.find((j) => j.id === jobId);
+        const list = after?.syncTakes?.[plan.key];
+        const added = list?.takes.filter((t) => !had.has(t.id)) ?? [];
+        if (!after?.syncBank || !list || added.length === 0) {
+          log.push({ key: plan.key, text: 'A retake could not be voiced (the app says why); this line is left as it is.', result: 'undone' });
+          break;
+        }
+        credits += plan.creditsEach;
+        retaken[plan.key] = (retaken[plan.key] ?? 0) + 1;
+        const how = `${ask.direction === 'same' ? 'read again' : `read ${ask.direction}`}${ask.text ? ', with a pause after each comma and sentence end' : ''}`;
+        // The same read: as the take it would replace, level and pitch. Level doesn't count when the lines are evened out afterwards.
+        const playing = list.takes.find((t) => t.id === list.active);
+        const evened = !isMultiSpeaker(after.segments) && after.syncBank.lines.some((l) => l.gain !== 1);
+        const was = playing && after.syncBankBlob ? await takeSamples(after.syncBankBlob, playing, after.syncBank.float).catch(() => null) : null;
+        for (const take of added) {
+          const number = list.takes.indexOf(take) + 1;
+          const samples = was && after.syncBankBlob ? await takeSamples(after.syncBankBlob, take, after.syncBank.float).catch(() => null) : null;
+          const why = was && samples ? notSameRead(was, samples, rate, { level: !evened }) : null;
+          if (why) {
+            rejected.push(take.id);
+            log.push({ key: plan.key, text: `Take ${number} (${how}) is not used: ${why}`, result: 'undone' });
+          } else {
+            log.push({ key: plan.key, text: `Take ${number} (${how}): ${take.speech.toFixed(1)} s, sounds like the line.`, result: 'tried' });
+          }
+        }
+        // A take that fits where the line starts now: no more reads for this line.
+        const n = after.syncBaseReport?.units.findIndex((u) => u.key === plan.key) ?? -1;
+        const nextStart = n >= 0 ? after.syncBaseReport?.units[n + 1]?.srcStart ?? null : null;
+        const lineNow = after.syncBank.lines.find((l) => l.key === plan.key);
+        const fits = lineNow && after.syncBaseReport
+          ? added.some((take) => !rejected.includes(take.id) && takeFit(take, unit, firstWordAt(lineNow, after.syncEdits, rate), nextStart, after.syncBaseReport!.tolerance).tone === 'fits')
+          : false;
+        if (fits) break;
+      }
+    }
+
+    // Pick among the takes and fit them, as one step.
+    await waitFor(settled, 15000);
+    const job = queueRef.current.find((j) => j.id === jobId);
+    const runNow = autoFixRunsRef.current[jobId] ?? run;
+    if (!job?.syncBank || !job.syncBaseReport) {
+      setRetake({ state: 'stopped', credits, current: undefined, held: held.length, rejected: rejected.length });
+      return;
+    }
+    const rate = job.syncBank.sampleRate;
+    const origin: Record<string, SyncEditPart[]> = {};
+    for (const [key, kept] of Object.entries(runNow.lines)) {
+      const now = job.syncBank.lines.find((l) => l.key === key);
+      if (kept.before.line && now && kept.before.line.hash === now.hash) origin[key] = partsOf(kept.before.edit ? { [key]: kept.before.edit } : null, kept.before.line, rate);
+    }
+    const result = autoDirect(
+      {
+        syncBank: job.syncBank,
+        syncBaseReport: job.syncBaseReport,
+        syncEdits: job.syncEdits,
+        syncTakes: job.syncTakes,
+        syncPendingLines: job.syncPendingLines,
+        ownEdits: Object.keys(runNow.lines),
+        origin,
+        rejectedTakes: rejected,
+        retaken,
+        held,
+      },
+      fixLimits
+    );
+    const { updates } = result;
+    const lines = { ...runNow.lines };
+    if (updates) {
+      for (const change of result.outcome.changes) lines[change.key] = { before: runNow.lines[change.key]?.before ?? autoFixLineState(job, change.key), after: autoFixLineState(updates, change.key) };
+      const count = result.outcome.changes.length;
+      updateJob(jobId, updates, { label: `Auto-fix: retakes, ${count} line${count === 1 ? '' : 's'}`, key: `auto-fix-${result.outcome.at}` });
+      scheduleSyncEditRender(
+        jobId,
+        { bank: updates.syncBank, bankBlob: job.syncBankBlob, baseReport: updates.syncBaseReport, edits: updates.syncEdits, sourceDuration: sourceDurationOf(job), source: job.audioBuffer },
+        0
+      );
+    }
+    // One outcome for the whole run: each line's state before Auto-fix first touched it, and now.
+    const changes = new Map<string, AutoFixChange>(runNow.outcome.changes.map((c) => [c.key, c]));
+    for (const change of result.outcome.changes) changes.set(change.key, { ...change, before: changes.get(change.key)?.before ?? change.before });
+    const report = updates?.syncReport ?? measureEdits(job.syncBaseReport, job.syncBank, job.syncEdits);
+    const outcome: AutoFixOutcome = {
+      ...result.outcome,
+      // The strip keeps how each line sat before Auto-fix first ran; after is now.
+      strip: runNow.outcome.strip?.map((line) => ({ ...line, after: result.outcome.strip?.find((l) => l.key === line.key)?.after ?? line.after })),
+      inSyncBefore: runNow.outcome.inSyncBefore,
+      badBefore: runNow.outcome.badBefore,
+      inSyncAfter: report.summary.inSync,
+      changes: [...changes.values()],
+      log: [...runNow.outcome.log, ...log, ...result.outcome.log],
+    };
+    const finished: AutoFixRun = {
+      ...runNow,
+      outcome,
+      lines,
+      retake: { state: stopped ? 'stopped' : 'done', done: plans.length, of: plans.length, credits, held: held.length, rejected: rejected.length },
+    };
+    autoFixRunsRef.current = { ...autoFixRunsRef.current, [jobId]: finished };
+    setAutoFixRuns((runs) => ({ ...runs, [jobId]: finished }));
+    return finished;
+  };
+
   /** A speaker's level from their lane in Edit timing: kept with the project, and the synced dub rendered with it. */
   const handleSpeakerLevelChange = (speaker: string, db: number) => {
     if (!activeJob?.syncBank || !activeJob.syncBaseReport) return;
@@ -4035,7 +4353,7 @@ export default function App() {
 
   const runSyncDub = async (
     projectId: string,
-    { voicing, precision, join, refit, suggest, suggestLonger, matchLoudness, verifyWords, timingProtection }: SyncOptions,
+    { voicing, precision, join, refit, suggest, suggestLonger, matchLoudness, verifyWords, timingProtection, autoFix, autoFixMove, autoFixStretch }: SyncOptions,
     voice: DubVoice,
     { fresh = false }: { fresh?: boolean } = {}
   ) => {
@@ -4307,6 +4625,8 @@ export default function App() {
           ...(segments.some((seg, i) => seg !== job.segments[i]) && { segments }),
         };
       }, fresh ? { label: 'Sync from scratch' } : undefined);
+      // Auto-fix after Sync: once the synced dub is in the project (see the effect after runAutoFix).
+      if (autoFix) autoFixAfterSyncRef.current.set(activeJob.id, autoFixLimitsOf({ autoFixMove, autoFixStretch }));
       const notices = [
         dropped.length > 0 &&
           `${dropped.length === 1 ? 'One line was' : `${dropped.length} lines were`} voiced again, so ${dropped.length === 1 ? 'its' : 'their'} hand edits were dropped.`,
@@ -5102,6 +5422,22 @@ export default function App() {
   // Undo from a callback made earlier still runs with what the app has now.
   const goToHistoryStepRef = useRef(goToHistoryStep);
   goToHistoryStepRef.current = goToHistoryStep;
+
+  // Auto-fix after Sync: runs once the Sync that asked for it has put its dub in the project and let go.
+  useEffect(() => {
+    for (const [id, limits] of [...autoFixAfterSyncRef.current]) {
+      const job = queue.find((j) => j.id === id);
+      if (!job) {
+        autoFixAfterSyncRef.current.delete(id);
+        continue;
+      }
+      if (syncRunRef.current?.projectId === id || syncingJobId === id || !job.syncBank || !job.syncBaseReport || WORKING.has(job.status)) continue;
+      autoFixAfterSyncRef.current.delete(id);
+      runAutoFix(id, limits);
+    }
+    // runAutoFix reads the project from queueRef, as it is now.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queue, syncingJobId]);
 
   /*
    * Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y, undo and redo the project from
@@ -5901,6 +6237,8 @@ export default function App() {
    */
   const aiLive = {
     activeId: activeJob?.id ?? null,
+    // The bank the handlers below see: once it is the queue's, a change just made has reached them.
+    activeBankId: activeJob?.syncBank?.bankId ?? null,
     transcriptions,
     syncGuard,
     dubQueue,
@@ -6290,6 +6628,52 @@ export default function App() {
       case 'sync_report': {
         const job = projectFor(args.projectId);
         return syncForAi(job, { only: args.only === 'all' ? 'all' : 'problems', limit: Number(args.limit) || undefined });
+      }
+      case 'auto_fix_report': {
+        const job = projectFor(args.projectId);
+        if (!job.syncBank || !job.syncBaseReport) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
+        const run = autoFixRunsRef.current[job.id];
+        const current = run && run.epoch === (job.syncEpoch ?? null) ? run : null;
+        return autoFixForAi(job, current, autoRetakeOffer(job, autoRetakeLimitsOf(readOptions(job.syncOptions)), autoFixRunsRef.current));
+      }
+      case 'auto_fix': {
+        const job = projectFor(args.projectId);
+        if (!job.syncBank || !job.syncBaseReport) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
+        if (syncRunRef.current?.projectId === job.id || aiLiveRef.current.syncTakesBusy?.jobId === job.id) throw new Error('A dub or retake is running on this project; wait until it is done.');
+        const options = readOptions(job.syncOptions);
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        if (args.undo === true) {
+          const run = autoFixRunsRef.current[job.id];
+          if (!run || run.undone) throw new Error('There is no Auto-fix to undo on this dub.');
+          undoAutoFix(job.id);
+          await waitFor(() => Boolean(autoFixRunsRef.current[job.id]?.undone));
+          const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+          return { ...autoFixForAi(now, autoFixRunsRef.current[job.id], null), note: 'Every line Auto-fix changed and nobody touched since is back as Sync left it. Takes voiced stay with their lines.' };
+        }
+        const limits = autoFixLimitsOf({ ...options, ...(args.move !== undefined && { autoFixMove: args.move }), ...(args.stretch !== undefined && { autoFixStretch: args.stretch }) });
+        const run = runAutoFix(job.id, limits);
+        if (!run) throw new Error('Auto-fix could not run: the project is busy. Try again when it is done.');
+        const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+        return autoFixForAi(now, run, autoRetakeOffer(now, autoRetakeLimitsOf(options), autoFixRunsRef.current));
+      }
+      case 'auto_retake': {
+        const job = projectFor(args.projectId);
+        const run = autoFixRunsRef.current[job.id];
+        if (!run || run.epoch !== (job.syncEpoch ?? null) || run.undone) throw new Error('Run dhvani_app_auto_fix on this dub first: retakes are for the lines it left.');
+        if (run.retake) throw new Error('Auto-fix already retook lines on this dub. dhvani_app_auto_fix_report shows how it went.');
+        const options = readOptions(job.syncOptions);
+        const limits = autoRetakeLimitsOf({ ...options, ...(args.perLine !== undefined && { autoFixRetakes: args.perLine }), ...(args.ceiling !== undefined && { autoFixCredits: args.ceiling }) });
+        const offer = autoRetakeOffer(job, limits, autoFixRunsRef.current);
+        if (!offer) throw new Error('No line Auto-fix left could be fixed by a new read (only too long, too short, silent or cut-off lines are).');
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        runAiTask(job.id, 'auto-fix retakes', async () => {
+          const finished = await runAutoRetake(job.id, autoFixLimitsOf(options), limits);
+          const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+          return autoFixForAi(now, finished ?? autoFixRunsRef.current[job.id], null);
+        });
+        return { ...summaryOf(job), retakeOffer: offer, next: `Retaking ${offer.lines} line(s). Ask dhvani_app_project_status until task.state is done; task.result is what Auto-fix did.` };
       }
       case 'undo': {
         const job = projectFor(args.projectId);
@@ -7227,6 +7611,17 @@ export default function App() {
           onKeepOfferedTake={handleKeepOfferedTake}
           onVoiceSyncTakes={handleVoiceSyncTakes}
           onUseSyncTake={handleUseSyncTake}
+          autoFix={activeJob && autoFixRuns[activeJob.id]?.epoch === (activeJob.syncEpoch ?? null) ? autoFixRuns[activeJob.id] : null}
+          autoFixCanUndo={canUndoAutoFix(activeJob)}
+          autoFixCanPutBack={(key) => canPutBackAutoFix(activeJob, key)}
+          onAutoFixRun={(limits) => activeJob && runAutoFix(activeJob.id, limits)}
+          onAutoFixUndo={() => activeJob && void undoAutoFix(activeJob.id)}
+          onAutoFixPutBack={(key) => activeJob && putBackAutoFix(activeJob.id, [key])}
+          autoFixRetakeOffer={(limits) => autoRetakeOffer(activeJob, limits)}
+          onAutoFixRetake={(fix, retake) => activeJob && void runAutoRetake(activeJob.id, fix, retake)}
+          onAutoFixStopRetake={() => {
+            if (activeJob) autoRetakeStopRef.current[activeJob.id] = true;
+          }}
           onClearSyncTakes={handleClearSyncTakes}
           changedVoiceOf={activeJob ? (speaker: string) => changedVoiceOf(activeJob, speaker) : undefined}
           onChangeSyncTakeVoice={handleChangeTakeVoice}

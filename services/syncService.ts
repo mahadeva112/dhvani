@@ -167,6 +167,18 @@ export interface SyncOptions {
   /** Fit to this video when Sync is pressed (services/syncAutoFit.ts). On unless turned off. */
   fitOnSync?: boolean;
   /**
+   * Auto-fix after Sync (services/autoDirector.ts): the lines that don't fit
+   * get a take they already have, a small move or a small stretch, the words
+   * never changed and nothing voiced. Off unless turned on.
+   */
+  autoFix?: boolean;
+  /** Auto-fix's limits: seconds a line may move (MOVE_CHOICES) and share it may be stretched by (STRETCH_CHOICES). */
+  autoFixMove?: number;
+  autoFixStretch?: number;
+  /** Auto-fix's retakes (services/autoRetake.ts): reads a line may get, and credits one run may spend, at most. Always asked first. */
+  autoFixRetakes?: number;
+  autoFixCredits?: number;
+  /**
    * Dub length on Auto: Sync's fit picks the length preset from the video
    * when pressed. On unless the user picked a length by hand; then Sync
    * keeps that length (Fit may still tune gaps and pauses on it).
