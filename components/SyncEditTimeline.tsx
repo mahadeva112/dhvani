@@ -1720,8 +1720,6 @@ export const SyncEditTimeline: React.FC<{
   trackView?: { value: TrackView; onChange: (view: TrackView) => void };
   /** Video edit: its Blade, its Inspector and its keys on the dub's lines. */
   videoBridge?: VideoTimelineBridge;
-  /** In Video edit, Edit timing's sync tools too: the lines out of sync to step through, overlaps, and zoom to the picked line (Turbo). */
-  syncTools?: boolean;
 }> = ({
   bank,
   bankBlob,
@@ -1770,12 +1768,11 @@ export const SyncEditTimeline: React.FC<{
   title = 'Edit timing',
   trackView,
   videoBridge,
-  syncTools,
 }) => {
   const [showHelp, setShowHelp] = useState(false);
   const compactVideo = extraLanes !== undefined;
-  /** Edit timing's sync tools in the toolbar: always there, and in Video edit when it is where the dub is worked on (Turbo). */
-  const fullTools = !compactVideo || Boolean(syncTools);
+  /** Edit timing's sync tools in the toolbar (zoom to the picked line, overlaps): not in Video edit. */
+  const fullTools = !compactVideo;
   const [timelineView, setTimelineView] = useState<Record<string, unknown>>(() => compactVideo ? readTimelineView() : {});
   useEffect(() => {
     if (!compactVideo) return;

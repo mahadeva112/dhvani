@@ -19,12 +19,11 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { BatchJob, ProcessingStatus } from '../types';
-import { UpdateControl, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
+import { UpdateControl, UpdateLogo, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize, useAppSpacing } from './AppSize';
-import { ALargeSmall, Columns2, Clapperboard, Package, Plug } from 'lucide-react';
+import { ALargeSmall, Columns2, Package, Plug } from 'lucide-react';
 import { PresetShareWindow, openPresetShare, presetShareSummary } from './PresetShareWindow';
 import { AiAppsWindow, aiAppsSummary, aiAppsSupported, openAiApps, useAiApps } from './AiAppsWindow';
-import { APP_HEADER_ID, TURBO_HEADER_END_ID, TURBO_HEADER_MID_ID, TurboModeSwitch, setTurbo, turboSummary, useTurbo } from './turbo/TurboMode';
 import { CenteredPanel } from './CenteredPanel';
 import { TaskIcons } from './TaskIcons';
 import { STEP_HEADER_SLOT_ID } from './stepHeaderSlot';
@@ -112,7 +111,7 @@ export interface ProHeaderProps {
   onOpenApiSettings?: () => void;
   onOpenCustomPrompt?: () => void;
   onOpenPhoneticKeyboard?: () => void;
-  /** Dubs AI apps are making through DHVANI: the chip, shown left of the update control. */
+  /** Dubs AI apps are making through Dhvani: the chip, shown left of the update control. */
   agentChip?: React.ReactNode;
   /** An AI app working inside this window: beside the project, where the header has room. */
   aiChip?: React.ReactNode;
@@ -304,10 +303,9 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
     gatewayShare !== null && { key: 'gateway', share: gatewayShare },
   ].filter(Boolean) as { key: string; share: number }[];
 
-  const turbo = useTurbo();
-  // In Turbo, Video edit is the workspace. Only a dialog over it blocks Ctrl+K.
+  // A dialog on screen blocks Ctrl+K.
   React.useEffect(() => {
-    const blockingDialog = turbo ? '[aria-modal="true"]:not([aria-label="Video edit"])' : '[aria-modal="true"]';
+    const blockingDialog = '[aria-modal="true"]';
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
       if (!toolsOpen && document.querySelector(blockingDialog)) return;
@@ -317,7 +315,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toolsOpen, turbo]);
+  }, [toolsOpen]);
 
   /** The sync settings this project will use, read the way the Dub step reads them. */
   const sync = readOptions(activeJob?.syncOptions);
@@ -440,16 +438,6 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       onOpen: onOpenCustomPrompt,
     },
     {
-      id: 'turbo',
-      group: 'App',
-      label: turbo ? 'Turbo mode · turn off' : 'Turbo mode · turn on',
-      hint: 'Turbo: the whole job laid out like DaVinci, pages along the bottom. Off: Pro as always. Projects stay the same.',
-      summary: turboSummary(turbo),
-      icon: Clapperboard,
-      tone: 'violet',
-      onOpen: () => setTurbo(!turbo),
-    },
-    {
       id: 'app-size',
       group: 'App',
       label: 'App size',
@@ -473,7 +461,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       id: 'ai-apps',
       group: 'App',
       label: 'Use from AI apps',
-      hint: "Connect DHVANI's tools to Claude Desktop, Antigravity, Codex or Cursor (MCP)",
+      hint: "Connect Dhvani's tools to Claude Desktop, Antigravity, Codex or Cursor (MCP)",
       summary: aiAppsSummary(aiApps),
       icon: Plug,
       tone: 'slate',
@@ -483,7 +471,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       id: 'updates',
       group: 'App',
       label: updateOffered ? 'Update available' : 'Check for updates',
-      hint: 'Look for a newer DHVANI and install it',
+      hint: 'Look for a newer Dhvani and install it',
       summary: updateSummary,
       icon: RefreshCw,
       tone: updateOffered ? 'blue' : 'slate',
@@ -572,16 +560,12 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   const stepDone = (n: number) => (n === 1 ? hasCues : n === 2 ? hasDub : hasSync);
 
   return (
-    <header id={APP_HEADER_ID} className={`relative ${turbo ? 'z-[47]' : 'z-20'} w-full bg-slate-950/95 border-b border-edge/80 backdrop-blur-md select-none`}>
-      <div
-        className={`${turbo ? 'min-h-[50px] py-1.5' : 'min-h-[60px] py-2.5'} px-4 sm:px-6 lg:px-8 grid grid-cols-[minmax(0,1fr)_auto] ${
-          turbo ? 'md:grid-cols-[auto_minmax(0,1fr)_auto]' : 'md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
-        } items-center gap-x-4 gap-y-2.5`}
-      >
+    <header id="app-header" className="relative z-20 w-full bg-slate-950/95 border-b border-edge/80 backdrop-blur-md select-none">
+      <div className="min-h-[60px] py-2.5 px-4 sm:px-6 lg:px-8 grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5">
         {/* Left: brand and the project in hand */}
         <div className="flex items-center gap-3.5 min-w-0">
           <div className="flex items-center gap-2.5 shrink-0">
-            <img src="./icon-192.png" alt="" aria-hidden="true" draggable={false} className="w-8 h-8 shrink-0" />
+            <UpdateLogo busy={Boolean(activity)} />
             <div className="leading-tight">
               <span className="block text-[17px] font-semibold text-slate-100 font-['Poppins',var(--font-sans)]">Dhvani</span>
               <span className="hidden sm:block text-[10.5px] text-slate-500">Dubbing studio</span>
@@ -614,10 +598,6 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
         </div>
 
         {/* Centre: the three steps */}
-        {turbo ? (
-          /* Turbo: its pages run along the bottom instead; the page open puts its panel buttons here, so it needs no row of its own. */
-          <div id={TURBO_HEADER_MID_ID} className="justify-self-center flex items-center gap-0.5 min-w-0 max-w-full overflow-hidden" />
-        ) : (
         <nav
           aria-label="Dubbing steps"
           className="col-span-2 md:col-span-1 row-start-2 md:row-start-auto justify-self-center flex items-center gap-0.5 p-[3px] rounded-full bg-slate-900 border border-edge max-w-full overflow-x-auto [scrollbar-width:none]"
@@ -679,15 +659,12 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
             );
           })}
         </nav>
-        )}
 
         {/* Right: update, services, queue, tools, new dub */}
         <div className="flex items-center justify-end gap-2 min-w-0">
           {/* The step on screen puts its own buttons here (Review: Back, Translation, Tools), so they take no row of their own */}
           <div id={STEP_HEADER_SLOT_ID} className="contents" />
-          {turbo && <div id={TURBO_HEADER_END_ID} className="contents" />}
           {agentChip}
-          <TurboModeSwitch />
           {/* The update window and notices; on Windows also a small chip while an update gets ready, then "Restart for X" (Tools → Check for updates otherwise). Desktop app only; a running dub or sync holds back the restart. */}
           <UpdateControl busy={Boolean(activity)} />
           <AppSizeWindow />
@@ -846,7 +823,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           {activeJob?.file && <TaskIcons job={activeJob} />}
 
           {/* On Pro's first page with no file the Projects button sits under the drop area instead. */}
-          {onOpenQueue && !(activeJob === null && activeStep === 1 && !turbo) && (
+          {onOpenQueue && !(activeJob === null && activeStep === 1) && (
             <button
               type="button"
               onClick={() => {

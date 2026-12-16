@@ -165,7 +165,7 @@ const CornerNotice: React.FC<{
   }, []);
   const dismiss = React.useCallback(() => setLeaving(true), []);
 
-  // A minimised or hidden window holds the clock too, so the notice is still there when DHVANI is looked at again.
+  // A minimised or hidden window holds the clock too, so the notice is still there when Dhvani is looked at again.
   const [hidden, setHidden] = React.useState(() => typeof document !== 'undefined' && document.hidden);
   React.useEffect(() => {
     const onVisibility = () => setHidden(document.hidden);
@@ -349,16 +349,126 @@ const VersionChip: React.FC<{ label: string; value: string; tone?: 'muted' | 'ne
   </div>
 );
 
+const LOGO_LATER_KEY = 'dhvani_update_logo_later';
+
+/**
+ * The Dhvani logo in the header, which also tells of an installed update
+ * (Mock D, 2026-12-16). Windows downloads and installs each update beside the
+ * app on its own, so nothing shows while that runs: there is nothing to do.
+ * Once it is installed a green dot sits on the logo's corner and a click opens
+ * Later / Restart now. Later hides the dot until the next version; Dhvani opens
+ * on the new one next time anyway. `busy` holds the restart back while a dub or
+ * sync is running.
+ */
+export const UpdateLogo: React.FC<{ busy?: boolean }> = ({ busy = false }) => {
+  const api = typeof window !== 'undefined' ? window.dhvaniUpdates : undefined;
+  const state = useUpdateState();
+  const [later, setLater] = React.useState(() => readKey(LOGO_LATER_KEY));
+  const [open, setOpen] = React.useState(false);
+  const ref = React.useRef<HTMLDivElement>(null);
+
+  // The menu closes on a click elsewhere or Escape.
+  React.useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const version = state?.version ?? null;
+  const ready = Boolean(api && version && state?.sideBySide && state.status === 'downloaded');
+  const logo = <img src="./icon-192.png" alt="" aria-hidden="true" draggable={false} className="w-8 h-8 shrink-0" />;
+  if (!ready || !api || !version) return logo;
+
+  const showDot = later !== version;
+  const notNow = () => {
+    setLater(version);
+    writeKey(LOGO_LATER_KEY, version);
+    setOpen(false);
+  };
+  const restartNow = () => {
+    if (busy) return;
+    setOpen(false);
+    api.install();
+  };
+
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Dhvani ${version} is installed. Restart to open it.`}
+        title={open ? undefined : `Dhvani ${version} is installed · click to restart`}
+        className="relative block w-8 h-8 rounded-lg cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+      >
+        {logo}
+        {showDot && (
+          <span
+            aria-hidden="true"
+            className="absolute -top-[3px] -right-[3px] w-[11px] h-[11px] rounded-full bg-emerald-400 ring-[2.5px] ring-slate-950"
+          />
+        )}
+      </button>
+      {open && (
+        <div
+          role="dialog"
+          aria-label={`Dhvani ${version} is installed`}
+          className="absolute left-0 top-[calc(100%+10px)] z-50 w-[19rem] rounded-[12px] bg-slate-900 border border-slate-700/80 shadow-2xl shadow-black/40 p-3.5 text-slate-100"
+        >
+          <p className="text-[13.5px] font-semibold">{version} is installed</p>
+          <p className="text-[12px] leading-relaxed text-slate-400 mt-1">
+            {busy
+              ? 'A dub or sync is running. Restart once it finishes.'
+              : 'Restarting takes a few seconds. Your open project is saved first.'}
+          </p>
+          <div className="flex justify-end gap-2 mt-3">
+            <button type="button" onClick={notNow} className={toolSecondaryButton}>
+              Later
+            </button>
+            <button
+              type="button"
+              onClick={restartNow}
+              aria-disabled={busy}
+              title={busy ? 'A dub or sync is running' : undefined}
+              className={`${toolPrimaryButton} aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-indigo-600`}
+            >
+              <RotateCw className="w-3.5 h-3.5" /> Restart now
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              openUpdates(false);
+            }}
+            className="mt-2.5 text-[11.5px] text-slate-400 hover:text-slate-200 cursor-default"
+          >
+            What&rsquo;s new in {version} ›
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
 /**
  * The update window and its notices, opened from Tools → Check for updates.
  *
  * Renders nothing outside the desktop app. There is no Update button in the
  * header (2026-11-09): a newer version shows in the Tools list's Check for
- * updates item and announces itself once with a corner notice. The Windows
- * install is the exception (2026-12-10, side-by-side updates): a small chip
- * shows while the update gets ready on its own, then "Restart for X" with a
- * Later / Restart now menu. `busy` holds the restart back while a dub or sync
- * is running.
+ * updates item and announces itself once with a corner notice. On Windows
+ * (side-by-side updates) the update gets ready on its own and only the logo's
+ * green dot says so (UpdateLogo, 2026-12-16). `busy` holds the restart back
+ * while a dub or sync is running.
  */
 export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) => {
   const api = typeof window !== 'undefined' ? window.dhvaniUpdates : undefined;
@@ -367,24 +477,6 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
   const [noticeSeen, setNoticeSeen] = React.useState(readNoticeSeen);
   const [updatedSeen, setUpdatedSeen] = React.useState(() => readKey(UPDATED_KEY));
   const [showNewNotes, setShowNewNotes] = React.useState(false);
-  const [readyOpen, setReadyOpen] = React.useState(false);
-  const readyRef = React.useRef<HTMLDivElement>(null);
-
-  // The ready menu under the header chip closes on a click elsewhere or Escape.
-  React.useEffect(() => {
-    if (!readyOpen) return;
-    const onDown = (e: PointerEvent) => {
-      if (!readyRef.current?.contains(e.target as Node)) setReadyOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setReadyOpen(false);
-    document.addEventListener('pointerdown', onDown, true);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onDown, true);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [readyOpen]);
-
   React.useEffect(() => {
     if (!api) return;
     let live = true;
@@ -489,17 +581,17 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
   const title = checking
     ? 'Checking for updates'
     : upToDate
-      ? 'DHVANI is up to date'
+      ? 'Dhvani is up to date'
       : failed
         ? 'Couldn’t reach the update server'
         : status === 'downloading'
-          ? `Downloading DHVANI ${version}`
+          ? `Downloading Dhvani ${version}`
           : unpacking
-            ? `Getting DHVANI ${version} ready`
+            ? `Getting Dhvani ${version} ready`
           : status === 'downloaded'
             ? canInstall
               ? sideBySide
-                ? `DHVANI ${version} is installed`
+                ? `Dhvani ${version} is installed`
                 : 'Ready to install'
               : 'Download complete'
             : offered
@@ -524,10 +616,10 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
             ? canInstall
               ? sideBySide
                 ? 'Restart to open it. It takes a few seconds.'
-                : 'Restart DHVANI to finish updating.'
-              : `DHVANI ${version} is saved on this computer.`
+                : 'Restart Dhvani to finish updating.'
+              : `Dhvani ${version} is saved on this computer.`
             : offered
-              ? `DHVANI ${version}${released ? ` · Released ${released}` : ''}`
+              ? `Dhvani ${version}${released ? ` · Released ${released}` : ''}`
               : `Version ${currentVersion}`;
 
   const headerIcon = checking
@@ -576,82 +668,8 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
     </div>
   );
 
-  const restartNow = () => {
-    if (busy) return;
-    setReadyOpen(false);
-    api.install();
-  };
-
-  // Windows side by side: a small chip in the header while the update gets
-  // ready, then "Restart for X" with a menu (Later / Restart now).
-  const showChip = sideBySide && Boolean(version) && (status === 'downloading' || unpacking || status === 'downloaded');
-  const headerChip = showChip && (
-    <div ref={readyRef} className="relative shrink-0">
-      {status === 'downloaded' ? (
-        <button
-          type="button"
-          onClick={() => setReadyOpen((o) => !o)}
-          aria-haspopup="dialog"
-          aria-expanded={readyOpen}
-          className="h-[30px] inline-flex items-center gap-1.5 px-3 rounded-full bg-emerald-500/10 hover:bg-emerald-500/20 ring-1 ring-inset ring-emerald-400/25 text-[12px] font-medium text-emerald-300 whitespace-nowrap transition-colors cursor-default"
-          title={`DHVANI ${version} is installed. Restart to open it.`}
-        >
-          <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
-          Restart for {version}
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="h-[30px] inline-flex items-center gap-2 px-3 rounded-full bg-blue-500/10 hover:bg-blue-500/15 ring-1 ring-inset ring-blue-400/20 text-[12px] font-medium text-blue-300 whitespace-nowrap transition-colors cursor-default"
-          title={unpacking ? `Installing ${version} beside this version. Keep working.` : `Downloading ${version} · ${percent}%. Keep working.`}
-        >
-          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-          Getting {version} ready
-          <span className="w-14 h-1 rounded-full bg-slate-700/80 overflow-hidden" aria-hidden="true">
-            {unpacking ? (
-              <span className="block h-full w-1/3 rounded-full bg-blue-400 animate-[dubsweep_1.4s_ease-in-out_infinite]" />
-            ) : (
-              <span className="block h-full rounded-full bg-blue-400 transition-[width] duration-300" style={{ width: `${Math.max(4, percent)}%` }} />
-            )}
-          </span>
-        </button>
-      )}
-      {readyOpen && status === 'downloaded' && (
-        <div
-          role="dialog"
-          aria-label={`DHVANI ${version} is installed`}
-          className="absolute right-0 top-[calc(100%+8px)] z-50 w-[19rem] rounded-[12px] bg-slate-900 border border-slate-700/80 shadow-2xl shadow-black/40 p-3.5 text-slate-100"
-        >
-          <p className="text-[13.5px] font-semibold">{version} is installed</p>
-          <p className="text-[12px] leading-relaxed text-slate-400 mt-1">
-            {busy
-              ? 'A dub or sync is running. Restart once it finishes.'
-              : 'Restarting takes a few seconds. Your open project is saved first.'}
-          </p>
-          <div className="flex justify-end gap-2 mt-3">
-            <button type="button" onClick={() => setReadyOpen(false)} className={toolSecondaryButton}>
-              Later
-            </button>
-            <button
-              type="button"
-              onClick={restartNow}
-              aria-disabled={busy}
-              title={busy ? 'A dub or sync is running' : undefined}
-              className={`${toolPrimaryButton} aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-indigo-600`}
-            >
-              <RotateCw className="w-3.5 h-3.5" /> Restart now
-            </button>
-          </div>
-          <p className="text-[11.5px] text-slate-500 mt-2.5">Not now? DHVANI opens on {version} next time anyway.</p>
-        </div>
-      )}
-    </div>
-  );
-
   return (
     <>
-      {headerChip}
       {installing && sideBySide &&
         createPortal(
           <ToolWindow
@@ -660,7 +678,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
             closeDisabled
             showClose={false}
             role="alertdialog"
-            title={state.goBackVersion && !version ? 'Going back' : `Opening DHVANI ${version ?? ''}`.trim()}
+            title={state.goBackVersion && !version ? 'Going back' : `Opening Dhvani ${version ?? ''}`.trim()}
             subtitle="Saving your projects first"
             icon={RotateCw}
             tone="slate"
@@ -672,7 +690,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
               <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
                 <div className="h-full w-1/3 rounded-full bg-blue-500 animate-[dubsweep_1.4s_ease-in-out_infinite]" />
               </div>
-              <p className="text-[12px] text-slate-400 mt-3">DHVANI opens again in a few seconds.</p>
+              <p className="text-[12px] text-slate-400 mt-3">Dhvani opens again in a few seconds.</p>
             </div>
           </ToolWindow>,
           document.body
@@ -685,7 +703,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
             closeDisabled
             showClose={false}
             role="alertdialog"
-            title={`Installing DHVANI ${version}`}
+            title={`Installing Dhvani ${version}`}
             subtitle={
               <span className="tabular-nums">
                 Installed {currentVersion} · New {version}
@@ -706,7 +724,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                   <span className="w-4 h-4 flex items-center justify-center text-blue-400">
                     <PillSpinner />
                   </span>
-                  Closing DHVANI to install
+                  Closing Dhvani to install
                 </li>
                 <li className="flex items-center gap-2.5 text-slate-500">
                   <Circle className="w-4 h-4" /> Opening the new version
@@ -716,7 +734,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                 <div className="h-full w-1/3 rounded-full bg-blue-500 animate-[dubsweep_1.4s_ease-in-out_infinite]" />
               </div>
               <p className="text-[12px] text-slate-400 mt-3">
-                DHVANI closes for about a minute while it installs, then opens again by itself. Your keys and settings are kept.
+                Dhvani closes for about a minute while it installs, then opens again by itself. Your keys and settings are kept.
               </p>
             </div>
           </ToolWindow>,
@@ -733,7 +751,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-[13.5px] font-semibold leading-snug">
-                {wentBack ? `Back on DHVANI ${currentVersion}` : `Updated to DHVANI ${currentVersion}`}
+                {wentBack ? `Back on Dhvani ${currentVersion}` : `Updated to Dhvani ${currentVersion}`}
               </p>
               <p className="text-[12px] text-slate-400 mt-0.5">
                 {wentBack
@@ -769,7 +787,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                   type="button"
                   onClick={() => !busy && api.goBack?.()}
                   aria-disabled={busy}
-                  title={busy ? 'A dub or sync is running' : `Close DHVANI and open ${goBackVersion} again`}
+                  title={busy ? 'A dub or sync is running' : `Close Dhvani and open ${goBackVersion} again`}
                   className="mt-2 -ml-1 px-1 inline-flex items-center gap-1.5 rounded text-[12px] text-slate-400 hover:text-slate-100 cursor-default aria-disabled:opacity-50"
                 >
                   <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -801,7 +819,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-[13.5px] font-semibold leading-snug">
-                {nativeBuild ? 'DHVANI for Apple Silicon is available' : `DHVANI ${version} is available`}
+                {nativeBuild ? 'Dhvani for Apple Silicon is available' : `Dhvani ${version} is available`}
               </p>
               <p className="text-[12px] text-slate-400 mt-0.5">
                 {nativeBuild
@@ -951,7 +969,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
               {upToDate && (
                 <p className="flex items-start gap-2.5 text-[12.5px] leading-relaxed text-slate-400">
                   <Clock className="w-3.5 h-3.5 mt-[3px] shrink-0 text-slate-500" aria-hidden="true" />
-                  DHVANI looks for updates by itself when it opens and every few hours, and tells you when one is ready.
+                  Dhvani looks for updates by itself when it opens and every few hours, and tells you when one is ready.
                 </p>
               )}
 
@@ -969,15 +987,15 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
 
               {offered && nativeBuild && (
                 <p className="text-[13px] leading-relaxed text-slate-300">
-                  This Mac has an Apple chip, but the copy of DHVANI on it is the Intel version, which macOS runs through
+                  This Mac has an Apple chip, but the copy of Dhvani on it is the Intel version, which macOS runs through
                   translation. That makes the whole app several times slower and is why it can freeze. Download the Apple
-                  Silicon version, open it, and drag DHVANI into Applications to replace this one.
+                  Silicon version, open it, and drag Dhvani into Applications to replace this one.
                 </p>
               )}
 
               {unpacking && (
                 <div>
-                  <p className="text-[12.5px] leading-relaxed text-slate-300">Installing beside this version. DHVANI keeps working; nothing closes.</p>
+                  <p className="text-[12.5px] leading-relaxed text-slate-300">Installing beside this version. Dhvani keeps working; nothing closes.</p>
                   <div className="mt-2.5 h-2 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
                     <div className="h-full w-1/3 rounded-full bg-blue-500 animate-[dubsweep_1.4s_ease-in-out_infinite]" />
                   </div>
@@ -1027,11 +1045,11 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                   <p className="text-slate-300">
                     {sideBySide
                       ? busy
-                        ? `A dub or sync is running. Restart once it finishes, or DHVANI opens on ${version} next time.`
-                        : `It is already installed beside this version, so a restart takes a few seconds. Not now? DHVANI opens on ${version} next time anyway.`
+                        ? `A dub or sync is running. Restart once it finishes, or Dhvani opens on ${version} next time.`
+                        : `It is already installed beside this version, so a restart takes a few seconds. Not now? Dhvani opens on ${version} next time anyway.`
                       : busy
-                        ? 'A dub or sync is running. Restart once it finishes, or DHVANI installs the update when you quit.'
-                        : 'DHVANI closes for about a minute, installs the update and opens again. Your keys, settings and projects are kept.'}
+                        ? 'A dub or sync is running. Restart once it finishes, or Dhvani installs the update when you quit.'
+                        : 'Dhvani closes for about a minute, installs the update and opens again. Your keys, settings and projects are kept.'}
                   </p>
                 </div>
               )}
@@ -1055,11 +1073,11 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
               {offered && (!canInstall || status === 'available') && (
                 <p className="text-[11.5px] leading-relaxed text-slate-500">
                   {!canInstall && status === 'downloaded' && nativeBuild
-                    ? 'Saved in Downloads. Close DHVANI, open the downloaded file and drag DHVANI into Applications, replacing the old one. Your keys and settings are kept.'
+                    ? 'Saved in Downloads. Close Dhvani, open the downloaded file and drag Dhvani into Applications, replacing the old one. Your keys and settings are kept.'
                     : !canInstall && status === 'downloaded'
-                      ? 'The new version is saved. Close DHVANI and open the new one; for the zip, unpack it over your DHVANI folder so your keys come along.'
+                      ? 'The new version is saved. Close Dhvani and open the new one; for the zip, unpack it over your Dhvani folder so your keys come along.'
                       : !canInstall
-                        ? 'This copy can’t replace itself, so DHVANI downloads the new version for you to open.'
+                        ? 'This copy can’t replace itself, so Dhvani downloads the new version for you to open.'
                         : sideBySide
                           ? 'It downloads and installs beside this version while you work. You choose when to restart.'
                           : 'Your keys, settings and projects are kept. You choose when to restart.'}

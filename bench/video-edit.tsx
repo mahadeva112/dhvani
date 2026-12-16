@@ -18,7 +18,6 @@ import { DEFAULT_VIDEO_MIX, type MediaItem, type VideoInsert, type VideoTracks, 
 import { DEFAULT_FRAME } from '../services/videoFrame';
 import type { TextItem } from '../services/textOverlay';
 import type { AudioSegment, EditedSubtitle } from '../types';
-import { ScriptTableView } from '../components/review/ScriptTableView';
 
 /** A stand-in for Edit timing: the lanes on a 30 s strip, their heads, the tools and a playhead. */
 const StandIn: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[]) => void; tools?: React.ReactNode; transport?: React.ReactNode; t: number; onSeek: (t: number) => void }> = ({ lanes, onDropVideo, tools, transport, t, onSeek }) => {
@@ -55,7 +54,6 @@ const StandIn: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[]) => vo
 
 // ?real: the real Edit timing under the window, on a made-up dub, as the app draws it.
 const REAL = new URLSearchParams(location.search).has('real');
-const TURBO = new URLSearchParams(location.search).has('turbo');
 // ?video=/tmp/screen-text/demo.mp4: another video under the window (the Screen page's test video has English words burned in).
 const BENCH_VIDEO = new URLSearchParams(location.search).get('video') || '/docs/mock-assets/review-video-demo.mp4';
 const ORIGINAL = REAL ? makeOriginal() : null;
@@ -89,7 +87,6 @@ const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], 
       transport={transport}
       trackView={trackView}
       videoBridge={videoBridge}
-      syncTools={TURBO}
       snap={!snapOff}
       onSnapChange={(on) => setSnapOff(!on)}
       leadIn={leadIn}
@@ -150,36 +147,6 @@ const Bench = () => {
   (window as unknown as { benchState: unknown }).benchState = { setPlaying, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys };
   return (
     <VideoEditWindow
-      turbo={TURBO}
-      scriptLines={TURBO ? benchSegments.map((seg) => ({ key: String(seg.id), start: seg.startTime, end: seg.endTime, target: seg.targetText ?? '', source: seg.originalText ?? '' })) : undefined}
-      scriptProps={
-        TURBO
-          ? {
-              onLineText: (key, text) => setCaptions((was) => was.map((c, i) => (String(i) === key ? { ...c, text } : c))),
-              renderScriptView: (layout, _query, fontPx) => (
-                <ScriptTableView
-                  segments={benchSegments}
-                  visibleIds={new Set(benchSegments.map((seg) => String(seg.id)))}
-                  sourceLanguage="English"
-                  targetLanguage="Hindi"
-                  getSourceText={(seg) => seg.originalText ?? ''}
-                  getTargetText={(seg) => seg.targetText ?? ''}
-                  onUpdateLines={(lines) => setCaptions((was) => was.map((c, i) => ({ ...c, text: lines.find((l) => String(l.id) === String(i))?.text ?? c.text })))}
-                  getPacing={() => ({ level: 'natural', cps: 12, endsEarlyBy: null })}
-                  activeSegmentId={null}
-                  isPlaying={playing}
-                  onSeek={setT}
-                  onPlayPassage={(start) => setT(start)}
-                  onTogglePlay={() => setPlaying((was) => !was)}
-                  fontSize={fontPx}
-                  narrow={layout === 'panel'}
-                />
-              ),
-            }
-          : undefined
-      }
-      onEditScript={TURBO ? () => {} : undefined}
-      renderTurboPanel={TURBO ? (pane) => <div className="rounded-xl border border-edge p-3 text-[12.5px] text-slate-300">{pane === 'voices' ? 'Cast rows go here' : 'Dub & sync goes here'}</div> : undefined}
       video={{ url: BENCH_VIDEO, name: BENCH_VIDEO.split('/').pop() ?? 'video.mp4' }}
       screenText={screenText}
       onScreenTextChange={setScreenText}
