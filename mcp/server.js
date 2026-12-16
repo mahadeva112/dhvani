@@ -156,12 +156,12 @@ const INSTRUCTIONS = [
   'The dub uses the app\'s default settings and never changes the translated words during sync. Files go in a new DHVANI folder beside the source; nothing is ever replaced.',
   'To work inside the open DHVANI app instead (no files to upload by hand): dhvani_app_projects lists its projects, dhvani_app_import opens a file as a new project, dhvani_app_transcribe transcribes it, dhvani_app_read_lines reads a project\'s lines and dhvani_app_edit_lines changes them. Every change shows in the app at once and the user can undo it there. The app must be open.',
   'The whole job in the app: dhvani_app_import (separate stems: dialogue, blank video, music) → dhvani_app_transcribe → dhvani_app_paste_script (a proofread script) → dhvani_app_mark_pauses → dhvani_app_set_voices (the user picks) → dhvani_app_dub_sync (credits: ask first) → dhvani_app_retake_lines for lines whose words changed → dhvani_app_add_music → dhvani_app_caption_style / dhvani_app_add_text → dhvani_app_export_video and dhvani_app_export_project. Long steps return at once: follow dhvani_app_project_status.',
-  'Review your own work after each dub: dhvani_app_sync_report lists the lines that do not fit (too long, short, late, silent, cut off) and dhvani_app_qa_report the delivery problems (untranslated, reading speed, glossary, script). Propose the fixes to the user; after they agree, dhvani_app_edit_lines, then dhvani_app_retake_lines for those lines (credits: ask first), then check the report again. dhvani_app_undo takes back the last AI change.',
+  'Review your own work after each dub: dhvani_app_sync_report lists the lines that do not fit (too long, short, late, silent, cut off) and dhvani_app_qa_report the delivery problems (untranslated, reading speed, glossary, script). dhvani_app_auto_fix fixes what timing can, free and without changing words; dhvani_app_auto_retake reads the lines it left again in the same words (credits: ask first). For the rest, propose the fixes to the user; after they agree, dhvani_app_edit_lines, then dhvani_app_retake_lines for those lines (credits: ask first), then check the report again. dhvani_app_undo takes back the last AI change.',
   'Before a translation, look at dhvani_glossary and add the names and terms the user wants kept (dhvani_glossary_add). dhvani_app_translate translates in the app. For delivery, dhvani_app_read_line_tags / dhvani_app_set_line_tags place expression tags on lines (the words never change). After a retake, dhvani_app_list_takes shows every take of a line and how it fits; dhvani_app_use_take plays the one that fits best.',
   'To wait for long work, use dhvani_app_wait (a project) or dhvani_dub_wait (a whole dub) instead of asking for the status again and again: each waits up to 50 s and reports progress. If the user gives a credit ceiling, set it with dhvani_credit_limit; the voicing tools then refuse a call that would go over it.',
 ].join('\n');
 
-const server = new McpServer({ name: 'dhvani', version: '0.5.0' }, { instructions: INSTRUCTIONS });
+const server = new McpServer({ name: 'dhvani', version: '0.6.0' }, { instructions: INSTRUCTIONS });
 
 /** The AI app calling, by the name its MCP client gives, for DHVANI's header chip. */
 const clientLabel = () => {
@@ -965,6 +965,75 @@ server.registerTool(
     annotations: FREE,
   },
   tool(async ({ projectId, only, limit }) => text(await inApp('sync_report', { projectId, only, limit })))
+);
+
+server.registerTool(
+  'dhvani_app_auto_fix',
+  {
+    title: 'Auto-fix the lines that don\'t fit',
+    description:
+      'Fixes the dubbed lines that don\'t fit, as the Auto-fix card in DHVANI does, without changing a word and without voicing anything: ' +
+      'a take the line already has (only one in the same words), the silence Sync added inside it closed up (never below the pause a word, ' +
+      'comma or sentence end wants), a small move into the silence beside it, a small stretch with the pitch kept. Each fix is kept only when ' +
+      'the line and the lines either side come out better. Lines the user placed by hand or changed since the dub are left alone. Returns what ' +
+      'changed and what is left for the user, with why. Free. move (seconds, either way) and stretch (share) default to the project\'s ' +
+      'Auto-fix settings. undo: true puts every line it changed back as Sync left it.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      move: z.union([z.literal(0.1), z.literal(0.15), z.literal(0.25), z.literal(0.35), z.literal(0.5)]).optional(),
+      stretch: z.union([z.literal(0), z.literal(0.02), z.literal(0.03), z.literal(0.05), z.literal(0.08)]).optional(),
+      undo: z.boolean().optional(),
+    },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ projectId, move, stretch, undo }) => text(await inApp('auto_fix', { projectId, move, stretch, undo })))
+);
+
+server.registerTool(
+  'dhvani_app_auto_fix_report',
+  {
+    title: 'What Auto-fix did',
+    description:
+      'What Auto-fix did on the dub now in a project: lines in sync before and after, each line it changed (before, after, how), each line ' +
+      'left for the user and why (with Sync\'s suggested wording, never applied), its retakes if any, and what retaking the lines left would ' +
+      'cost. Free.',
+    inputSchema: { projectId: z.string().optional() },
+    annotations: FREE,
+  },
+  tool(async ({ projectId }) => text(await inApp('auto_fix_report', { projectId })))
+);
+
+server.registerTool(
+  'dhvani_app_auto_retake',
+  {
+    title: 'Retake the lines Auto-fix left',
+    description:
+      'After dhvani_app_auto_fix: reads the lines it left that a new read could fix again, in the same words: too long ones faster, too short ' +
+      'ones slower (then with a short pause after commas and sentence ends), silent or cut-off ones the same. A take that sounds unlike the ' +
+      'line (louder, softer, higher, lower) is never played. Then Auto-fix picks the take that fits and places it. Spends ElevenLabs credits, ' +
+      'up to ceiling: tell the user the estimate from dhvani_app_auto_fix_report and ask first. Returns at once; follow ' +
+      'dhvani_app_project_status until task.state is done.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      perLine: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional().describe('Reads a line may get, at most; the project\'s setting by default.'),
+      ceiling: z.union([z.literal(250), z.literal(500), z.literal(1000), z.literal(2000), z.literal(5000)]).optional().describe('Credits this run may spend, at most.'),
+    },
+    annotations: PAID,
+  },
+  tool(async ({ projectId, perLine, ceiling }) => {
+    const report = await inApp('auto_fix_report', { projectId });
+    const offer = report.retakeOffer;
+    if (!offer) throw new Error(report.ran ? 'No line Auto-fix left can be fixed by a new read.' : 'Run dhvani_app_auto_fix first.');
+    const most = ceiling ? Math.min(ceiling, offer.most) : offer.most;
+    return text(
+      await charged(most, `Auto-fix retakes (${offer.lines} line(s))`, async (cost) => ({
+        ...(await inApp('auto_retake', { projectId, perLine, ceiling })),
+        creditsCharged: cost,
+        creditNote: 'Charged at the most it may cost; it stops once a line has a take that fits, so it often costs less.',
+        creditLimit: budgetState(),
+      }))
+    );
+  })
 );
 
 server.registerTool(

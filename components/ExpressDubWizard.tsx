@@ -179,6 +179,9 @@ import {
 } from '../services/syncService';
 import { autoFitForSync, canUndoAutoFit, refitRequestFor, undoAutoFit, withRefit, type AutoFitOutcome } from '../services/syncAutoFit';
 import { AutoFitPanel } from './AutoFitPanel';
+import { AutoDirectorPanel } from './AutoDirectorPanel';
+import { autoFixLimitsOf, lineBadness, type AutoFixLimits, type AutoFixOutcome } from '../services/autoDirector';
+import { autoRetakeLimitsOf, type AutoRetakeLimits } from '../services/autoRetake';
 import { DEFAULT_DUB_AUDIO_QUALITY, DUB_AUDIO_QUALITIES, type DubAudioQuality } from '../services/dubAudioQuality';
 import type { EstimateMethod, LineContext, SpeakerFitRates, SyncOptions, SyncPreviewUnit, SyncProgress, SyncReport, SyncUnitReport } from '../services/syncService';
 import { syllableFit, syllableRate, timeLine } from '../services/speechTiming';
@@ -679,6 +682,21 @@ interface ExpressDubWizardProps {
   /** Puts one of a line's takes in the dub. */
   /** `copy`: put the take on that Alt + drag copy of the line only; the line keeps its take. */
   onUseSyncTake?: (key: string, takeId: string, copy?: string) => void;
+  /** Auto-fix's last run on this dub (services/autoDirector.ts), or null before any. */
+  autoFix?: {
+    outcome: AutoFixOutcome;
+    undone?: boolean;
+    retake?: { state: 'running' | 'done' | 'stopped'; done: number; of: number; credits: number; current?: string; held?: number; rejected?: number };
+  } | null;
+  /** What Auto-fix's retakes would be with these limits: lines and credits, about; null when no line needs one. */
+  autoFixRetakeOffer?: (limits: AutoRetakeLimits) => { lines: number; least: number; most: number; ceiling: number } | null;
+  onAutoFixRetake?: (fix: AutoFixLimits, retake: AutoRetakeLimits) => void;
+  onAutoFixStopRetake?: () => void;
+  autoFixCanUndo?: boolean;
+  autoFixCanPutBack?: (key: string) => boolean;
+  onAutoFixRun?: (limits: AutoFixLimits) => void;
+  onAutoFixUndo?: () => void;
+  onAutoFixPutBack?: (key: string) => void;
   /** Drops a line's takes but Sync's own and the one in the dub. */
   onClearSyncTakes?: (key: string) => void;
   /** The voice a speaker was changed into by the voice changer, while their retakes are changed into it; null otherwise. */
@@ -871,6 +889,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onKeepOfferedTake,
   onVoiceSyncTakes,
   onUseSyncTake,
+  autoFix,
+  autoFixCanUndo = false,
+  autoFixCanPutBack,
+  onAutoFixRun,
+  onAutoFixUndo,
+  onAutoFixPutBack,
+  autoFixRetakeOffer,
+  onAutoFixRetake,
+  onAutoFixStopRetake,
   onClearSyncTakes,
   changedVoiceOf,
   onChangeSyncTakeVoice,
@@ -1342,6 +1369,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const setStepOverride = onStepChange;
   // The Dub step's sync settings, shared by its rail and the "Sync again" in its results.
   const [syncOptions, setSyncOptions] = useSyncOptions(activeJob?.id, activeJob?.syncOptions, onSyncOptionsChange);
+  // The Auto-fix card hidden by its ×, for that one run (or offer) on that one dub.
+  const [autoFixHidden, setAutoFixHidden] = useState<string | null>(null);
   // What Sync's own Fit to this video did on the last press, for this project only (AutoFitPanel).
   const [autoFit, setAutoFit] = useState<{
     jobId: string;
@@ -5917,6 +5946,34 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             onDismiss={() => setAutoFit({ ...fitShown, hidden: true })}
           />
         );
+        // Auto-fix (services/autoDirector.ts): what it did on this dub, or the offer to run it once.
+        const autoFixKey = `${activeJob.id}:${activeJob.syncEpoch ?? ''}:${autoFix?.outcome.at ?? 'offer'}`;
+        const autoFixProblems = report ? report.units.filter((unit) => lineBadness(unit, report) > 0.005).length : 0;
+        const lineNumbersOf = (cueIds: (string | number)[]) =>
+          cueIds.map((id) => segments.findIndex((seg) => String(seg.id) === String(id)) + 1).filter((n) => n > 0);
+        const autoDirectorPanel = onAutoFixRun && report && autoFixHidden !== autoFixKey && (
+          <AutoDirectorPanel
+            outcome={autoFix?.outcome ?? null}
+            undone={autoFix?.undone}
+            problems={autoFixProblems}
+            canUndo={autoFixCanUndo}
+            canPutBack={(key) => autoFixCanPutBack?.(key) ?? false}
+            lineNumbers={lineNumbersOf}
+            onRun={() => onAutoFixRun(autoFixLimitsOf(syncOptions))}
+            onUndo={() => onAutoFixUndo?.()}
+            onPutBack={(key) => onAutoFixPutBack?.(key)}
+            onGoTo={(cueIds) => {
+              const seg = segments.find((s) => String(s.id) === String(cueIds[0]));
+              if (seg) handleJumpToCue(seg);
+            }}
+            onDismiss={() => setAutoFixHidden(autoFixKey)}
+            retakeOffer={autoFixRetakeOffer?.(autoRetakeLimitsOf(syncOptions)) ?? null}
+            retake={autoFix?.retake ?? null}
+            retakeLine={autoFix?.retake?.current ? lineNumbersOf(report.units.find((u) => u.key === autoFix.retake!.current)?.cueIds ?? []).join('–') : undefined}
+            onRetake={onAutoFixRetake ? () => onAutoFixRetake(autoFixLimitsOf(syncOptions), autoRetakeLimitsOf(syncOptions)) : undefined}
+            onStopRetake={onAutoFixStopRetake}
+          />
+        );
         // The length preset this dub's lines suit, from the last sync; picking it syncs again with it.
         const lengthSuggestion = presetSuggestion(report?.units);
         const syncWithPreset = (preset: Exclude<SyncJoinPreset, 'custom'>) => {
@@ -6445,6 +6502,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             />
           )}
           {report && !isSyncing && autoFitPanel}
+          {report && !isSyncing && autoDirectorPanel}
           {/* Transport: the lines worth a listen play through it; once synced, the original over the synced dub */}
           {hasDub && (
             <section

@@ -4,6 +4,7 @@ import type { QaReport } from './qaService.ts';
 import type { GlossaryTerm } from './glossaryService.ts';
 import { expressionLineKey, handTagsOf, heardOf, lineText, PERFORMANCE_TAGS, wordsOf, type ExpressionTags } from './expressionTags.ts';
 import { firstWordAt, takeFit, takesOf } from './syncTakes.ts';
+import type { AutoFixOutcome } from './autoDirector.ts';
 
 /**
  * AI apps working inside this window (Mock A + C, 2026-12-14). The MCP server
@@ -39,7 +40,7 @@ export const saveAiAccess = (access: AiAccess) => {
 export const CHANGING_TOOLS = new Set([
   'edit_lines', 'import_media', 'transcribe', 'open_project', 'set_voices', 'mark_pauses', 'paste_script', 'dub_sync',
   'retake_lines', 'add_music', 'add_video', 'set_caption_style', 'add_text', 'remove_text', 'export_project', 'export_video',
-  'undo', 'translate', 'glossary_add', 'glossary_remove', 'set_line_tags', 'use_take',
+  'undo', 'translate', 'glossary_add', 'glossary_remove', 'set_line_tags', 'use_take', 'auto_fix', 'auto_retake',
 ]);
 
 /*
@@ -294,6 +295,44 @@ export const syncForAi = (job: BatchJob, { only = 'problems' as 'problems' | 'al
     note:
       'Words are never changed by Sync: a suggestion is only offered. Show the user what you would change; dhvani_app_edit_lines changes the words, ' +
       'then dhvani_app_retake_lines voices those lines again (credits: ask first).',
+  };
+};
+
+/* ------------------------------------------------------------- Auto-fix -- */
+
+/** What Auto-fix (services/autoDirector.ts) did on a project, by the line numbers Review uses, for an AI app. */
+export const autoFixForAi = (
+  job: BatchJob,
+  run: { outcome: AutoFixOutcome; undone?: boolean; retake?: { state: string; credits: number; held?: number; rejected?: number } } | null | undefined,
+  retakeOffer: { lines: number; least: number; most: number; ceiling: number } | null
+) => {
+  if (!run) return { projectId: job.id, ran: false, note: 'Auto-fix has not run on this dub. dhvani_app_auto_fix runs it (free).' };
+  const lineOf = new Map((job.segments || []).map((seg, i) => [String(seg.id), i + 1]));
+  const numbers = (cueIds: (string | number)[]) => cueIds.map((id) => lineOf.get(String(id))).filter((n): n is number => n !== undefined);
+  const { outcome } = run;
+  return {
+    projectId: job.id,
+    ran: true,
+    undone: Boolean(run.undone),
+    lines: outcome.lines,
+    inSyncBefore: outcome.inSyncBefore,
+    inSyncAfter: outcome.inSyncAfter,
+    changed: outcome.changes.map((c) => ({
+      lines: numbers(c.cueIds),
+      before: c.before,
+      after: c.after,
+      ...(c.takeNumber && { playedTake: c.takeNumber }),
+      ...(c.closed && { pausesClosedUp: c.closed }),
+      ...(c.move && { moved: c.move }),
+      ...(c.rate && { stretchedTo: c.rate }),
+    })),
+    leftForUser: outcome.left.map((l) => ({ lines: numbers(l.cueIds), now: l.label, reason: l.reason, why: l.why, ...(l.suggestion && { syncSuggestion: l.suggestion }) })),
+    ...(run.retake && { retakes: run.retake }),
+    ...(retakeOffer && { retakeOffer }),
+    note:
+      'Auto-fix never changes words: a line left for the user needs their call (a wording, a hand placement). ' +
+      (retakeOffer ? `dhvani_app_auto_retake reads ${retakeOffer.lines} of them again in the same words (about ${retakeOffer.least}-${retakeOffer.most} credits): ask the user first. ` : '') +
+      'dhvani_app_auto_fix with undo puts every changed line back.',
   };
 };
 
