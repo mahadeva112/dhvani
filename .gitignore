@@ -53,3 +53,6 @@ bench/translation-bench/clips/*.json
 
 .video-runtime/
 __pycache__/
+
+# Written into packaged apps by scripts/bundle-video.cjs; a copy here would make source runs download.
+mcp/runtime.json

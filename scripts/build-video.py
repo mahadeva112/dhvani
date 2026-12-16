@@ -1,10 +1,11 @@
-"""Build a private, relocatable desktop video environment. No install on first run."""
+"""Build a private, relocatable desktop video environment: a folder, or a .tar.gz the app downloads."""
 from pathlib import Path
 import hashlib
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 
@@ -77,4 +78,15 @@ if not built.exists():
         stage.mkdir()
         prepare(stage)
         stage.rename(built)
-shutil.copytree(built, target, symlinks=True, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+skip = shutil.ignore_patterns("__pycache__", "*.pyc")
+if target.name.endswith(".tar.gz"):
+    # The desktop app downloads this archive on first use (scripts/video-runtime.cjs).
+    def keep(info):
+        name = Path(info.name).name
+        return None if name == "__pycache__" or name.endswith(".pyc") else info
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(target, "w:gz", compresslevel=6) as archive:
+        for child in sorted(built.iterdir()):
+            archive.add(child, arcname=child.name, filter=keep)
+else:
+    shutil.copytree(built, target, symlinks=True, ignore=skip)

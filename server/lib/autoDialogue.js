@@ -25,6 +25,9 @@ export async function fitExportDialogue(video, dub, { signal, pauseOnly = false 
     return { dub: result.state === 'adjusted' ? adjusted : dub, report: result };
   } catch (error) {
     signal?.throwIfAborted();
+    if (error.code === 'VIDEO_TOOLS_MISSING') {
+      return { dub, report: { state: 'skipped', reason: 'Lip sync needs the video tools download. Kept the original timing.' } };
+    }
     console.warn('[auto-dialogue]', error.message);
     return { dub, report: { state: 'skipped', reason: 'Dialogue analysis unavailable. Kept the original timing.' } };
   }

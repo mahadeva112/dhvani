@@ -1,4 +1,4 @@
-import { spawnVideo } from './videoRuntime.js';
+import { spawnVideo, videoRuntime } from './videoRuntime.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
@@ -38,7 +38,22 @@ const edit = {
   folder: z.string().optional(), name: z.string().regex(/^[\p{L}\p{N} _-]{1,80}$/u).optional(),
 };
 const jobs = new Map();
-function launch(mode, args) {
+let api = null;
+
+// Desktop builds download the video tools on first use; the app does the download.
+async function needTools() {
+  const runtime = videoRuntime();
+  if (!runtime.managed || runtime.ready) return;
+  const status = await api('/video-tools/install', { method: 'POST' });
+  if (status.state === 'ready' || status.state === 'unmanaged') return;
+  const mb = Math.round((status.size || 0) / 1e6);
+  if (status.state === 'failed') throw Error('The video tools download failed: ' + status.error + ' Call this tool again to retry.');
+  throw Error(`DHVANI is downloading its video tools, once (${mb} MB, ${Math.round((status.progress || 0) * 100)}% done` +
+    `${status.state === 'installing' ? ', setting up' : ''}). Call this tool again in a minute.`);
+}
+
+async function launch(mode, args) {
+  await needTools();
   const id = randomUUID();
   const proc = spawnVideo(mode);
   let output = '', err = '';
@@ -72,7 +87,8 @@ async function read(job,seconds,text) {
   return answer;
 }
 
-export function registerVideo(server,tool,text,allLines,inApp) {
+export function registerVideo(server,tool,text,allLines,inApp,callApi) {
+  api = callApi;
   function add(key,description,inputSchema,fn,readOnlyHint=true) {
     server.registerTool('dhvani_video_'+key,{description:description+' If running, call dhvani_video_status with id.',
       inputSchema,annotations:{readOnlyHint,destructiveHint:false,openWorldHint:false}},tool(fn));
@@ -105,7 +121,7 @@ export function registerVideo(server,tool,text,allLines,inApp) {
   add('frames','View JPEG frames, face boxes and optional project speaker labels at exact seconds. Use to review composition, text and cuts.',
     {file,times:z.array(sec).min(1).max(10),projectId:z.string().optional()},async a=>{
       if(a.projectId) a.lines=await allLines(a.projectId);
-      return read(launch('frames',a),12,text);
+      return read(await launch('frames',a),12,text);
     });
   add('align_dub','Fit a timed translated dialogue stem to visible mouth motion. Both files use the same time origin. Returns a new mono WAV and dialogue-only MP4. Check the result manually. No face synthesis or translation.',
     {file,voiceFile:file,start:sec.optional(),duration:z.number().min(4).max(180).optional(),
@@ -122,7 +138,7 @@ export function registerVideo(server,tool,text,allLines,inApp) {
       if (!cues.length || cues.some(c=>!c.text?.trim())) throw Error('Missing project transcript or translation');
       a.captions=[...a.captions||[],...cues];
     }
-    return read(launch(mode,a),6,text);
+    return read(await launch(mode,a),6,text);
   }
   add('render','Non-destructive MP4 timeline from local files or an app export. Seconds on output clock for layers, music and captions. Fit by cover. Saves an edit plan and runs QA. Use preview first. Does not modify the open project.',edit,a=>run('render',a),false);
   add('revise','Render a fresh version from a previous render id in this session. Only supplied fields change. Arrays replace the full track. Set preview false for final export.',

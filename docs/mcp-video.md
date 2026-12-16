@@ -1,6 +1,6 @@
 # DHVANI video editing through MCP
 
-Restart DHVANI after saving current work, then reconnect the MCP client. Desktop installers and Windows portable builds include an isolated Python environment, OpenCV, MediaPipe, the Face Landmarker model, FFmpeg and ffprobe. They work offline after installation and ignore system Python packages and video tool overrides. The build checks the model against its SHA-256 digest and runs a frame through the packaged detector before creating the installer.
+Restart DHVANI after saving current work, then reconnect the MCP client. Desktop installers and Windows portable builds use an isolated Python environment with OpenCV, MediaPipe, the Face Landmarker model and ffprobe, alongside the app's own FFmpeg. These video tools are not in the installer: the app downloads them once (Export MP4's Lip sync download, or the first video tool call from an AI app, which reports progress and asks to be called again) into %LOCALAPPDATA%/DHVANI/video-runtime, ~/Library/Application Support/DHVANI/video-runtime or ~/.local/share/DHVANI/video-runtime, and then they work offline. They ignore system Python packages and video tool overrides. Each installer build records the archive's size and SHA-256 and runs a frame through it; the app accepts only that file and checks it the same way before use. The archives live on a `video-runtime-<key>` pre-release that the release workflow publishes when scripts/build-video.py changes.
 
 ## Running from source or the server ZIP
 

@@ -12,6 +12,7 @@ import type { TextItem } from '../services/textOverlay';
 import { cropPath, cropSize, type VideoFrame } from '../services/videoFrame';
 import type { VideoLook } from '../services/videoLooks';
 import type { ClipKeys, ClipTransform } from '../services/videoEdit';
+import { useVideoTools, videoToolsMb } from '../services/videoTools';
 
 /*
  * Export MP4, from Video edit: the video with the synced dub in place of its
@@ -104,6 +105,7 @@ export const VideoExportWindow: React.FC<{
   const [height, setHeight] = useState<string>('same');
   const [quality, setQuality] = useState<ExportQuality>(auto?.quality ?? 'standard');
   const [autoDialogue, setAutoDialogue] = useState(true);
+  const { status: tools, install: installTools } = useVideoTools();
   const [burn, setBurn] = useState(captions.length > 0);
   const [name, setName] = useState(auto?.name?.trim() || defaultName);
   // While the project's archive is on, the MP4's name and folder are the archive's.
@@ -383,6 +385,32 @@ export const VideoExportWindow: React.FC<{
                 <input type="checkbox" checked={autoDialogue} onChange={e => setAutoDialogue(e.target.checked)} />
                 {pauseOnly ? 'Match pauses only · dialogue already retimed' : 'Auto dialogue sync · 100–110%'}
               </label>
+              {autoDialogue && tools && tools.state !== 'ready' && tools.state !== 'unmanaged' && (
+                <>
+                  <span />
+                  <span className="flex items-center gap-2 text-[12px] text-slate-400 leading-snug">
+                    {tools.state === 'downloading' || tools.state === 'installing' ? (
+                      <>
+                        <Loader2 size={12} className="animate-spin shrink-0" aria-hidden="true" />
+                        {tools.state === 'installing'
+                          ? 'Setting up the lip sync tools…'
+                          : `Downloading the lip sync tools · ${Math.round((tools.progress ?? 0) * 100)}% of ${videoToolsMb(tools)} MB`}
+                      </>
+                    ) : (
+                      <>
+                        <span>
+                          {tools.state === 'failed'
+                            ? tools.error || 'The download failed.'
+                            : `Lip sync needs a one-time download · ${videoToolsMb(tools)} MB`}
+                        </span>
+                        <button type="button" onClick={() => void installTools()} className="h-7 px-2.5 shrink-0 rounded-md border border-slate-700 bg-slate-950/60 hover:bg-slate-800 text-[12px] font-medium text-slate-200 transition-colors cursor-default">
+                          {tools.state === 'failed' ? 'Retry' : 'Download'}
+                        </button>
+                      </>
+                    )}
+                  </span>
+                </>
+              )}
               <span className={label}>Sound</span>
               <span className="text-[12px] text-slate-300 leading-snug" title="Set in the Mix tab">
                 The dub

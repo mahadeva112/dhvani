@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.175',
+    changes: [
+      'Smaller installers. Lip sync and the video tools now download once, the first time you use them, and then work offline.',
+    ],
+  },
+  {
     version: '1.5.174',
     changes: [
       'Desktop builds include Python, FFmpeg, ffprobe and the MediaPipe face model. Face detection and dialogue timing work offline with no separate setup.',

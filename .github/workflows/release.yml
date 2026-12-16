@@ -14,8 +14,46 @@ permissions:
   contents: write
 
 jobs:
+  # The installers do not carry the video tools (Python, MediaPipe, the face
+  # model, ffprobe). The app downloads them on first use from a pre-release
+  # named after scripts/build-video.py's content; this builds and uploads
+  # whichever archives that release lacks, so most releases skip the build.
+  video-runtime:
+    name: Video tools ${{ matrix.platform }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, platform: win32, arch: x64 }
+          - { os: macos-latest, platform: darwin, arch: arm64 }
+          - { os: macos-latest, platform: darwin, arch: x64 }
+          - { os: ubuntu-latest, platform: linux, arch: x64 }
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install MediaPipe runtime libraries to copy into the archive
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgles2
+
+      - name: Publish the video tools archive if missing
+        run: node scripts/video-runtime.cjs publish ${{ matrix.platform }} ${{ matrix.arch }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   build:
     name: ${{ matrix.label }}
+    needs: video-runtime
     runs-on: ${{ matrix.os }}
 
     strategy:
@@ -41,10 +79,6 @@ jobs:
           cache: npm
 
       - run: npm ci
-
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
 
       - name: Install MediaPipe runtime libraries for the AppImage
         if: runner.os == 'Linux'

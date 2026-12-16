@@ -685,7 +685,7 @@ const allLines = async (projectId) => {
   }
 };
 
-registerVideo(server, tool, text, allLines, inApp);
+registerVideo(server, tool, text, allLines, inApp, api);
 /** What a project is busy with, from its status, or null when it is idle. */
 const busyWith = (status) =>
   status.waitingForUser
