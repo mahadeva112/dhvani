@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { GripHorizontal, X } from 'lucide-react';
+import { GripHorizontal, RotateCcw, X } from 'lucide-react';
 import { usePageScrollLock } from './usePageScrollLock';
 
 type Point = { x: number; y: number };
@@ -32,10 +32,13 @@ const readSize = (key: string): Size | null => {
 };
 
 /** A size that fits the app's window, no smaller than the least. */
-const fitSize = ({ w, h }: Size): Size => ({
-  w: Math.round(Math.max(Math.min(MIN.w, window.innerWidth - 2 * MARGIN), Math.min(window.innerWidth - 2 * MARGIN, w))),
-  h: Math.round(Math.max(Math.min(MIN.h, window.innerHeight - 2 * MARGIN), Math.min(window.innerHeight - 2 * MARGIN, h))),
+const fitSize = ({ w, h }: Size, min: Size = MIN): Size => ({
+  w: Math.round(Math.max(Math.min(min.w, window.innerWidth - 2 * MARGIN), Math.min(window.innerWidth - 2 * MARGIN, w))),
+  h: Math.round(Math.max(Math.min(min.h, window.innerHeight - 2 * MARGIN), Math.min(window.innerHeight - 2 * MARGIN, h))),
 });
+
+/** Gap between the button and a window opened under it. */
+const ANCHOR_GAP = 10;
 
 const readPosition = (key: string): Point | null => {
   try {
@@ -55,6 +58,9 @@ const readPosition = (key: string): Point | null => {
  * 480 x 360, no bigger than the app's window), a double-click on the title
  * bar fills the app's window or puts it back, and the size is kept too. Its
  * body is a container (`@container`), so what is in it can lay out by its width.
+ * With `anchor`, it opens just under that button with a small arrow pointing
+ * at it, until it is dragged away: then it stays where it was put, and its ↺
+ * puts it back under the button.
  */
 export const FloatingWindow: React.FC<{
   title: React.ReactNode;
@@ -65,11 +71,18 @@ export const FloatingWindow: React.FC<{
   resizable?: boolean;
   /** Asked before closing, when there is something closing would lose. */
   confirmClose?: string | null;
+  /** The button it opens under (until dragged away). */
+  anchor?: () => HTMLElement | null;
+  /** Smallest it can be sized to (resizable only); 480 x 360 unless given. */
+  minSize?: Size;
   onClose: () => void;
   children: React.ReactNode;
-}> = ({ title, storageKey, width = 560, resizable = false, confirmClose = null, onClose, children }) => {
+}> = ({ title, storageKey, width = 560, resizable = false, confirmClose = null, anchor, minSize = MIN, onClose, children }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<Point | null>(() => readPosition(storageKey));
+  // Under its button: never dragged away, or put back with ↺. The arrow's x, from the window's left edge.
+  const [anchored, setAnchored] = useState(() => Boolean(anchor) && !readPosition(storageKey));
+  const [arrowX, setArrowX] = useState<number | null>(null);
   const sizeKey = `${storageKey}.size`;
   // Its own size once sized by hand; else as wide as `width` and as tall as what is in it.
   const [size, setSize] = useState<Size | null>(() => (resizable ? readSize(sizeKey) : null));
@@ -80,13 +93,15 @@ export const FloatingWindow: React.FC<{
     try {
       if (p) localStorage.setItem(storageKey, JSON.stringify(p));
       if (resizable) {
-        if (s) localStorage.setItem(sizeKey, JSON.stringify(s));
+        if (s) localStorage.setItem(sizeKey, JSON.stringify(fitSize(s, minSize)));
         else localStorage.removeItem(sizeKey);
       }
     } catch {}
   };
   const [asking, setAsking] = useState(false);
-  const drag = useRef<{ dx: number; dy: number } | null>(null);
+  const drag = useRef<{ dx: number; dy: number; moved: boolean } | null>(null);
+  const anchoredRef = useRef(anchored);
+  anchoredRef.current = anchored;
   usePageScrollLock();
 
   /** The point moved so the title bar stays on screen. */
@@ -97,8 +112,27 @@ export const FloatingWindow: React.FC<{
     };
   };
 
-  // First open: bottom right of the screen, clear of the timeline's middle.
+  /** Just under its button, the window's right edge near the button's; null when the button is not on screen. */
+  const underAnchor = (): Point | null => {
+    const el = anchor?.();
+    if (!el) return null;
+    const b = el.getBoundingClientRect();
+    if (!b.width || b.bottom < 0 || b.top > window.innerHeight) return null;
+    const w = ref.current?.offsetWidth ?? width;
+    const p = clampToView({ x: b.right + 12 - w, y: b.bottom + ANCHOR_GAP });
+    const ax = b.left + b.width / 2 - p.x;
+    setArrowX(ax > 14 && ax < w - 14 ? ax : null);
+    return p;
+  };
+  const putUnderAnchor = () => {
+    const p = underAnchor();
+    if (p) setPos(p);
+    return p;
+  };
+
+  // First open: under its button, else bottom right of the screen, clear of the timeline's middle.
   useLayoutEffect(() => {
+    if (anchored && putUnderAnchor()) return;
     if (pos) setPos(clampToView(pos));
     else {
       const w = ref.current?.offsetWidth ?? width;
@@ -108,8 +142,9 @@ export const FloatingWindow: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A window made wider stays on screen where it was.
+  // A window made wider stays on screen where it was (or under its button).
   useLayoutEffect(() => {
+    if (anchored && putUnderAnchor()) return;
     setPos((p) => (p ? clampToView(p) : p));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width]);
@@ -123,7 +158,7 @@ export const FloatingWindow: React.FC<{
       const h = el.offsetHeight;
       const grew = h > last;
       last = h;
-      if (!grew || drag.current) return;
+      if (!grew || drag.current || anchoredRef.current) return;
       setPos((p) => (p && p.y + h > window.innerHeight - MARGIN ? { ...p, y: Math.max(MARGIN, window.innerHeight - h - MARGIN) } : p));
     });
     observer.observe(el);
@@ -132,12 +167,13 @@ export const FloatingWindow: React.FC<{
 
   // A saved size bigger than the app's window now is made to fit it.
   useLayoutEffect(() => {
-    setSize((s) => (s ? fitSize(s) : s));
+    setSize((s) => (s ? fitSize(s, minSize) : s));
   }, []);
 
   useEffect(() => {
     const onResize = () => {
-      setSize((s) => (s ? fitSize(s) : s));
+      setSize((s) => (s ? fitSize(s, minSize) : s));
+      if (anchoredRef.current && putUnderAnchor()) return;
       setPos((p) => (p ? clampToView(p) : p));
     };
     window.addEventListener('resize', onResize);
@@ -167,17 +203,32 @@ export const FloatingWindow: React.FC<{
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button') || !pos) return;
-    drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y };
+    drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y, moved: false };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!drag.current) return;
-    setPos(clampToView({ x: e.clientX - drag.current.dx, y: e.clientY - drag.current.dy }));
+    const next = { x: e.clientX - drag.current.dx, y: e.clientY - drag.current.dy };
+    // A click on the title bar is not a move: it stays under its button.
+    if (!drag.current.moved && pos && Math.hypot(next.x - pos.x, next.y - pos.y) < 3) return;
+    drag.current.moved = true;
+    setAnchored(false);
+    setPos(clampToView(next));
   };
   const onPointerUp = () => {
     if (!drag.current) return;
+    const moved = drag.current.moved;
     drag.current = null;
-    save(pos, size);
+    if (moved) save(pos, size);
+  };
+  /** ↺: back under its button; where it was dragged to is forgotten. */
+  const backUnderAnchor = () => {
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {}
+    restore.current = null;
+    setAnchored(true);
+    putUnderAnchor();
   };
 
   /** Any edge or corner: the opposite side stays where it is. */
@@ -199,14 +250,14 @@ export const FloatingWindow: React.FC<{
       if (edge.includes('e')) w = Math.min(window.innerWidth - MARGIN - start.x, start.w + dx);
       if (edge.includes('s')) h = Math.min(window.innerHeight - MARGIN - start.y, start.h + dy);
       if (edge.includes('w')) {
-        x = Math.max(MARGIN, Math.min(start.x + start.w - MIN.w, start.x + dx));
+        x = Math.max(MARGIN, Math.min(start.x + start.w - minSize.w, start.x + dx));
         w = start.x + start.w - x;
       }
       if (edge.includes('n')) {
-        y = Math.max(MARGIN, Math.min(start.y + start.h - MIN.h, start.y + dy));
+        y = Math.max(MARGIN, Math.min(start.y + start.h - minSize.h, start.y + dy));
         h = start.y + start.h - y;
       }
-      last = { pos: { x: Math.round(x), y: Math.round(y) }, size: { w: Math.round(Math.max(MIN.w, w)), h: Math.round(Math.max(MIN.h, h)) } };
+      last = { pos: { x: Math.round(x), y: Math.round(y) }, size: { w: Math.round(Math.max(minSize.w, w)), h: Math.round(Math.max(minSize.h, h)) } };
       setPos(last.pos);
       setSize(last.size);
     };
@@ -215,7 +266,12 @@ export const FloatingWindow: React.FC<{
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       setSizing(false);
-      save(last.pos, last.size);
+      const sameCorner = Math.abs(last.pos.x - Math.round(start.x)) < 1 && Math.abs(last.pos.y - Math.round(start.y)) < 1;
+      if (anchoredRef.current && sameCorner) save(null, last.size);
+      else {
+        setAnchored(false);
+        save(last.pos, last.size);
+      }
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -229,14 +285,15 @@ export const FloatingWindow: React.FC<{
     if (back) {
       restore.current = null;
       // Kept on screen at the width it goes back to, not the width it fills now.
-      const p = clampToView(back.pos, back.size ? fitSize(back.size).w : Math.min(width, window.innerWidth - 2 * MARGIN));
-      if (back.size) back.size = fitSize(back.size);
+      const p = clampToView(back.pos, back.size ? fitSize(back.size, minSize).w : Math.min(width, window.innerWidth - 2 * MARGIN));
+      if (back.size) back.size = fitSize(back.size, minSize);
       setPos(p);
       setSize(back.size);
       save(p, back.size);
       return;
     }
     restore.current = { pos, size };
+    setAnchored(false);
     const full = { w: window.innerWidth - 2 * MARGIN, h: window.innerHeight - 2 * MARGIN };
     setPos({ x: MARGIN, y: MARGIN });
     setSize(full);
@@ -249,15 +306,24 @@ export const FloatingWindow: React.FC<{
       ref={ref}
       role="dialog"
       aria-modal="false"
-      className={`fixed z-50 flex flex-col rounded-xl border bg-slate-950 shadow-2xl shadow-black/60 ${size ? '' : 'max-h-[85vh]'} ${sizing ? 'border-indigo-400' : 'border-slate-600'}`}
+      data-sized={size ? '' : undefined}
+      className={`group/fw fixed z-50 flex flex-col rounded-xl border bg-slate-950 shadow-2xl shadow-black/60 ${size ? '' : 'max-h-[85vh]'} ${sizing ? 'border-indigo-400' : 'border-slate-600'}`}
       style={{
         width: size ? size.w : `min(${width}px, calc(100vw - ${2 * MARGIN}px))`,
-        ...(size && { height: size.h }),
+        ...(size && { height: Math.min(size.h, anchored && pos ? window.innerHeight - pos.y - MARGIN : size.h) }),
+        ...(!size && anchored && pos && { maxHeight: Math.min(window.innerHeight * 0.85, window.innerHeight - pos.y - MARGIN) }),
         left: pos?.x ?? 0,
         top: pos?.y ?? 0,
         visibility: pos ? 'visible' : 'hidden',
       }}
     >
+      {anchored && arrowX !== null && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-[7px] w-3 h-3 rotate-45 bg-slate-900 border-l border-t border-slate-600"
+          style={{ left: arrowX - 6 }}
+        />
+      )}
       <div
         onDoubleClick={toggleFill}
         title={resizable ? 'Drag to move · double-click to fill the window, or put it back' : undefined}
@@ -273,6 +339,17 @@ export const FloatingWindow: React.FC<{
           <span className="font-mono text-[11px] font-medium text-indigo-200 tabular-nums">
             {size.w} × {size.h}
           </span>
+        )}
+        {anchor && !anchored && (
+          <button
+            type="button"
+            onClick={backUnderAnchor}
+            aria-label="Back under its button"
+            title="Back under its button"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 cursor-default"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
         )}
         <button
           type="button"

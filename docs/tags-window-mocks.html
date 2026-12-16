@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tags window mocks</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", sans-serif; padding:24px 16px 64px; }
+  .page { max-width:1180px; margin:0 auto; display:grid; gap:22px; }
+  h1 { font-size:22px; font-weight:600; color:#fff; }
+  .note { font-size:14px; color:#94a3b8; line-height:1.8; max-width:980px; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .sec { border:1px solid #1c212b; border-radius:16px; background:#0a0c11; }
+  .shead { padding:14px 18px 12px; border-bottom:1px solid #1c212b; }
+  .shead h2 { font-size:16px; font-weight:600; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .shead p { font-size:13px; color:#94a3b8; margin-top:6px; line-height:1.75; max-width:920px; }
+  .badge { font-size:11px; padding:2px 9px; border-radius:999px; background:#312e81; color:#c7d2fe; font-weight:500; }
+  .sbody { padding:18px; }
+
+  /* fake Review page */
+  .app { position:relative; height:470px; border:1px solid #232a36; border-radius:12px; background:#0b0e14; overflow:hidden; font-size:12.5px; }
+  .bar { height:40px; display:flex; align-items:center; gap:4px; padding:0 10px; border-bottom:1px solid #1c212b; background:#0f131b; }
+  .bar .title { color:#94a3b8; margin-right:auto; }
+  .tool { width:30px; height:30px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; color:#94a3b8; border:1px solid transparent; }
+  .tool.on { background:rgba(99,102,241,.18); color:#c7d2fe; border-color:rgba(99,102,241,.45); }
+  .tool svg { width:16px; height:16px; }
+  .tool .dot { position:absolute; }
+  .list { padding:8px 10px; display:grid; gap:4px; }
+  .cue { display:flex; gap:10px; padding:7px 10px; border-radius:8px; border:1px solid #1c212b; background:#0f131b; color:#cbd5e1; }
+  .cue .n { color:#64748b; width:18px; }
+  .cue.open { border-color:rgba(99,102,241,.5); background:rgba(99,102,241,.07); }
+
+  /* window */
+  .win { position:absolute; border:1px solid #2b3342; border-radius:12px; background:#0f131b; box-shadow:0 18px 50px rgba(0,0,0,.6); overflow:hidden; }
+  .whead { height:36px; display:flex; align-items:center; gap:8px; padding:0 10px; background:#121722; border-bottom:1px solid #232a36; font-weight:600; font-size:12.5px; cursor:grab; user-select:none; }
+  .whead .x { margin-left:auto; color:#64748b; }
+  .whead .pin { color:#64748b; font-weight:400; font-size:11.5px; }
+  .arrow { position:absolute; width:12px; height:12px; background:#121722; border-left:1px solid #2b3342; border-top:1px solid #2b3342; transform:rotate(45deg); top:-7px; }
+  .grip { position:absolute; right:2px; bottom:2px; width:12px; height:12px; border-right:2px solid #475569; border-bottom:2px solid #475569; border-radius:0 0 3px 0; cursor:nwse-resize; }
+  .wbody { padding:10px 12px; display:grid; gap:9px; }
+  .seg { display:inline-flex; border:1px solid #2b3342; border-radius:7px; overflow:hidden; }
+  .seg span { padding:3px 10px; color:#94a3b8; }
+  .seg span.sel { background:#1e293b; color:#f1f5f9; font-weight:600; }
+  .seg span.sel.off { background:rgba(245,158,11,.18); color:#fde68a; }
+  .offbox { border:1px solid rgba(245,158,11,.3); background:rgba(245,158,11,.06); border-radius:9px; padding:9px 10px; color:#fcd34d; line-height:1.6; font-size:12px; }
+  .src { display:flex; align-items:center; gap:9px; padding:7px 9px; border:1px solid #232a36; border-radius:9px; }
+  .src .t { flex:1; line-height:1.4; }
+  .src .t small { display:block; color:#64748b; font-size:11px; }
+  .sw { width:30px; height:17px; border-radius:99px; background:#334155; position:relative; flex:none; }
+  .sw::after { content:''; position:absolute; top:2px; left:2px; width:13px; height:13px; border-radius:50%; background:#94a3b8; }
+  .sw.on { background:#4f46e5; } .sw.on::after { left:15px; background:#fff; }
+  .tabs { display:flex; gap:2px; border-bottom:1px solid #232a36; }
+  .tabs span { padding:5px 9px; color:#64748b; border-bottom:2px solid transparent; }
+  .tabs span.sel { color:#f1f5f9; border-color:#6366f1; }
+  .script { color:#475569; line-height:1.7; font-size:12px; }
+  .chip { display:inline-block; padding:0 6px; border-radius:5px; background:rgba(99,102,241,.14); color:#a5b4fc; font-size:11px; }
+  .btn { height:28px; padding:0 11px; display:inline-flex; align-items:center; border-radius:8px; font-size:12px; border:1px solid #334155; color:#e2e8f0; background:transparent; }
+  .btn.pri { background:#4f46e5; border-color:#6366f1; color:#fff; font-weight:600; }
+  .ghost { position:absolute; border:1px dashed #475569; border-radius:12px; color:#475569; font-size:11px; display:flex; align-items:center; justify-content:center; }
+  .side { position:absolute; top:40px; right:0; bottom:0; width:330px; border-left:1px solid #232a36; background:#0f131b; }
+  .caption { font-size:12.5px; color:#94a3b8; line-height:1.75; margin-top:12px; }
+  .caption b { color:#e2e8f0; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .lab { font-size:11.5px; color:#64748b; margin-bottom:6px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Tags window — বাটনের পাশে খোলা + Tags বন্ধ থাকে শুরুতে</h1>
+  <p class="note">
+    এখন: Tags window প্রথমবার স্ক্রিনের <b>নিচে ডান কোণে</b> খোলে, মাপ বদলানো যায় না। আর Dub Expression একবার <b>Natural</b> করলে সেটা সব নতুন প্রজেক্টে থেকে যায়, তাই tag নিজে থেকে বসে যায়।<br>
+    তিনটে mock-এই একই নিয়ম: <b>নতুন প্রজেক্টে Tags = Off</b>। Natural শোনা, হাতে দেওয়া tag, pace আর pause, কিছুই voice-এ যায় না, যতক্ষণ না তুমি নিজে On করো। On করা হয় প্রতিটা প্রজেক্টে আলাদা, পরের প্রজেক্টে নিজে থেকে চলে যায় না।
+  </p>
+
+  <!-- Mock A -->
+  <section class="sec">
+    <div class="shead">
+      <h2><span class="badge">Mock A</span> বাটনের নিচে খোলে, টেনে সরালে সেখানেই থাকে</h2>
+      <p>Click করলে Tags বাটনের ঠিক নিচে একটা ছোট তীর দিয়ে খোলে। Title bar ধরে টেনে সরালে তীর চলে যায়, তখন সাধারণ ভাসমান window, পরের বার সেখানেই খোলে। <b>↺</b> চাপলে আবার বাটনের নিচে ফিরে আসে। নিচের ডান কোণ টেনে মাপ বদলানো যায়। Off অবস্থায় শুধু একটা ছোট হলুদ লাইন আর একটা বড় <b>Turn on tags</b> বাটন থাকে।</p>
+    </div>
+    <div class="sbody two">
+      <div>
+        <div class="lab">প্রথম click: বাটনের নিচে, Off</div>
+        <div class="app">
+          <div class="bar"><span class="title">Review · 42 lines</span>
+            <span class="tool">G</span><span class="tool on" style="position:relative">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
+            </span><span class="tool">⋯</span><span class="tool">▭</span></div>
+          <div class="list">
+            <div class="cue"><span class="n">1</span>आज हम बात करेंगे ध्यान के बारे में।</div>
+            <div class="cue open"><span class="n">2</span>जब आप बैठते हैं, बस साँस को देखिए।</div>
+            <div class="cue"><span class="n">3</span>कुछ करने की ज़रूरत नहीं है।</div>
+            <div class="cue"><span class="n">4</span>मन अपने आप शांत होने लगता है।</div>
+          </div>
+          <div class="win" style="top:44px; left:calc(100% - 330px); width:320px">
+            <div class="arrow" style="left:238px"></div>
+            <div class="whead">Tags <span class="pin">· off</span><span class="x">✕</span></div>
+            <div class="wbody">
+              <div class="row" style="display:flex;align-items:center;gap:8px"><span class="seg"><span>On</span><span class="sel off">Off</span></span><span style="color:#fcd34d;font-size:11.5px">The voice reads the plain script</span></div>
+              <div class="offbox">No tag is placed or voiced in this project. Turn it on when a dub needs it.</div>
+              <div><span class="btn pri">Turn on tags</span></div>
+              <div class="tabs"><span class="sel">Script</span><span>Pace</span></div>
+              <div class="script">जब आप बैठते हैं, बस साँस को देखिए। कुछ करने की ज़रूरत नहीं है।</div>
+            </div>
+            <div class="grip"></div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="lab">টেনে সরানো হলে: তীর নেই, মাপ বড়, ↺ দিয়ে বাটনের নিচে ফেরা</div>
+        <div class="app">
+          <div class="bar"><span class="title">Review · 42 lines</span>
+            <span class="tool">G</span><span class="tool on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><span class="tool">⋯</span><span class="tool">▭</span></div>
+          <div class="list">
+            <div class="cue"><span class="n">1</span>आज हम बात करेंगे ध्यान के बारे में।</div>
+            <div class="cue open"><span class="n">2</span>जब आप बैठते हैं, बस साँस को देखिए।</div>
+          </div>
+          <div class="ghost" style="top:44px; right:10px; width:320px; height:120px">আগের জায়গা</div>
+          <div class="win" style="top:150px; left:20px; width:380px">
+            <div class="whead">Tags <span class="pin">· on · Natural</span><span class="x" style="margin-left:auto" title="Back under the button">↺</span><span class="x" style="margin-left:8px">✕</span></div>
+            <div class="wbody">
+              <div style="display:flex;align-items:center;gap:8px"><span class="seg"><span class="sel">On</span><span>Off</span></span><span style="color:#64748b;font-size:11.5px">The voice reads these tags</span></div>
+              <div class="tabs"><span class="sel">Script</span><span>Pace</span></div>
+              <div class="script" style="color:#cbd5e1"><span class="chip">calm</span> जब आप बैठते हैं, बस साँस को देखिए। <span class="chip">soft</span> कुछ करने की ज़रूरत नहीं है।</div>
+            </div>
+            <div class="grip"></div>
+          </div>
+        </div>
+      </div>
+      <p class="caption" style="grid-column:1/-1"><b>ভালো:</b> যেখানে click, সেখানেই খোলে; সরাতে চাইলে সরানো যায়, মনে রাখে। <b>খারাপ:</b> ছোট পর্দায় বাটনের নিচে list-এর খানিকটা ঢেকে যায়।</p>
+    </div>
+  </section>
+
+  <!-- Mock B -->
+  <section class="sec">
+    <div class="shead">
+      <h2><span class="badge">Mock B</span> বাটনের নিচে খোলে, তিনটে আলাদা switch</h2>
+      <p>খোলার জায়গা Mock A-র মতো। তফাত Off অংশে: একটা On/Off-এর বদলে <b>কোথা থেকে tag আসে</b>, সেই তিনটে আলাদা switch, সব শুরুতে বন্ধ। যেটা চাও শুধু সেটা চালু করো, যেমন হাতে দেওয়া tag চালু রেখে Natural বন্ধ।</p>
+    </div>
+    <div class="sbody">
+      <div class="app" style="height:400px">
+        <div class="bar"><span class="title">Review · 42 lines</span>
+          <span class="tool">G</span><span class="tool on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><span class="tool">⋯</span><span class="tool">▭</span></div>
+        <div class="list">
+          <div class="cue"><span class="n">1</span>आज हम बात करेंगे ध्यान के बारे में।</div>
+          <div class="cue open"><span class="n">2</span>जब आप बैठते हैं, बस साँस को देखिए।</div>
+          <div class="cue"><span class="n">3</span>कुछ करने की ज़रूरत नहीं है।</div>
+        </div>
+        <div class="win" style="top:44px; left:calc(100% - 370px); width:360px">
+          <div class="arrow" style="left:278px"></div>
+          <div class="whead">Tags <span class="pin">· all off</span><span class="x">✕</span></div>
+          <div class="wbody">
+            <div class="src"><div class="t">From the original's voice (Natural)<small>Hears the original speaker and tags each line. Uses AI.</small></div><span class="sw"></span></div>
+            <div class="src"><div class="t">Tags you put in by hand<small>The ones you place between words on Review.</small></div><span class="sw"></span></div>
+            <div class="src"><div class="t">Original's pace and pauses<small>Measured from the original's timing, no AI.</small></div><span class="sw"></span></div>
+            <div style="color:#64748b;font-size:11.5px;line-height:1.6">All off: the voice reads the plain script. Each switch is kept per project.</div>
+            <div class="tabs"><span class="sel">Script</span><span>Pace</span></div>
+            <div class="script">जब आप बैठते हैं, बस साँस को देखिए।</div>
+          </div>
+          <div class="grip"></div>
+        </div>
+      </div>
+      <p class="caption"><b>ভালো:</b> পরিষ্কার দেখা যায় tag কোথা থেকে আসছে, আলাদা করে বন্ধ করা যায়। <b>খারাপ:</b> Dub settings-এ যে Expression (Off/Neutral/Natural) আছে, তার সঙ্গে Natural switch-এর দুটো জায়গা হয়ে যায়; একটা বদলালে অন্যটাও বদলাবে।</p>
+    </div>
+  </section>
+
+  <!-- Mock C -->
+  <section class="sec">
+    <div class="shead">
+      <h2><span class="badge">Mock C</span> ভাসে না: list-এর পাশে panel</h2>
+      <p>Grammar panel-এর মতো Review list-এর ডানদিকে লেগে খোলে, list একটু সরু হয়। ঢাকা পড়ে না কিছু। ধারটা টেনে চওড়া করা যায়। বের করে ভাসাতে চাইলে title-এর ⧉ চাপো। Off অবস্থা Mock A-র মতো।</p>
+    </div>
+    <div class="sbody">
+      <div class="app" style="height:360px">
+        <div class="bar"><span class="title">Review · 42 lines</span>
+          <span class="tool">G</span><span class="tool on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><span class="tool">⋯</span><span class="tool">▭</span></div>
+        <div class="list" style="margin-right:330px">
+          <div class="cue"><span class="n">1</span>आज हम बात करेंगे ध्यान के बारे में।</div>
+          <div class="cue open"><span class="n">2</span>जब आप बैठते हैं, बस साँस को देखिए।</div>
+          <div class="cue"><span class="n">3</span>कुछ करने की ज़रूरत नहीं है।</div>
+          <div class="cue"><span class="n">4</span>मन अपने आप शांत होने लगता है।</div>
+        </div>
+        <div class="side">
+          <div class="whead" style="cursor:default">Tags <span class="pin">· off</span><span class="x" title="Float it">⧉</span><span class="x" style="margin-left:8px">✕</span></div>
+          <div class="wbody">
+            <div style="display:flex;align-items:center;gap:8px"><span class="seg"><span>On</span><span class="sel off">Off</span></span></div>
+            <div class="offbox">No tag is placed or voiced in this project.</div>
+            <div><span class="btn pri">Turn on tags</span></div>
+            <div class="tabs"><span class="sel">Script</span><span>Pace</span></div>
+            <div class="script">जब आप बैठते हैं, बस साँस को देखिए।</div>
+          </div>
+        </div>
+      </div>
+      <p class="caption"><b>ভালো:</b> কিছু ঢাকা পড়ে না, Grammar-এর মতো একই রকম লাগে। <b>খারাপ:</b> list সরু হয়; Grammar আর Tags একসঙ্গে খুললে জায়গা কম।</p>
+    </div>
+  </section>
+
+  <p class="note">
+    <b>সব mock-এ একই:</b> নতুন প্রজেক্ট Tags Off দিয়ে শুরু। আগে থেকে যেসব প্রজেক্টে tag চালু আছে, সেগুলো যেমন আছে থাকবে, কোনো tag মোছা হবে না। Off থাকলে Natural শোনাও চলবে না, তাই credit বা AI খরচ হবে না।
+  </p>
+</div>
+</body>
+</html>

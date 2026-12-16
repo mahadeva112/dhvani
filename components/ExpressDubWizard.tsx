@@ -5840,7 +5840,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   </>
                 }
                 width={448}
-                storageKey="dhvani.tagsWindow.position"
+                storageKey="dhvani.tagsWindow.anchoredPosition"
+                anchor={() => document.querySelector<HTMLElement>('[data-tags-button]')}
+                resizable
+                minSize={{ w: 360, h: 260 }}
                 onClose={() => setTagsOpen(false)}
               >
                 <TagsWindowBody

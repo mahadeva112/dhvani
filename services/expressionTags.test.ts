@@ -87,3 +87,12 @@ test('tags heard with older rules are heard again; the user\'s own and unknown r
   assert.equal(taggedSegments(script, 'hi', tags, 'r2')[0].textTarget, script[0].textTarget);
   assert.equal(taggedSegments(script, 'hi', tags, 'r2')[2].textTarget, `[slow] ${script[2].textTarget}`);
 });
+
+test('tagsOffOf: new projects start with Tags off, older ones keep them on, the switch wins', async () => {
+  const { tagsOffOf, TAGS_OFF_FROM } = await import('./expressionTags.ts');
+  assert.equal(tagsOffOf({ createdAt: TAGS_OFF_FROM + 1000 }), true);
+  assert.equal(tagsOffOf({ createdAt: TAGS_OFF_FROM - 1000 }), false);
+  assert.equal(tagsOffOf({}), false);
+  assert.equal(tagsOffOf({ createdAt: TAGS_OFF_FROM + 1000, tagsOff: false }), false);
+  assert.equal(tagsOffOf({ createdAt: TAGS_OFF_FROM - 1000, tagsOff: true }), true);
+});

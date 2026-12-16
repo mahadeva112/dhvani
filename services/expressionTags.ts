@@ -32,6 +32,17 @@ export interface ExpressionLine {
 /** Each line's tags, by expressionLineKey. */
 export type ExpressionTags = Record<string, ExpressionLine>;
 
+/**
+ * Projects made from this day on start with Tags off: nothing is heard or
+ * tagged, and no tag reaches the voice, until the user turns Tags on for that
+ * project. Projects made before (or with no date) keep Tags on as they were.
+ */
+export const TAGS_OFF_FROM = Date.UTC(2026, 11, 16);
+
+/** Whether a project's tags are off: its own switch, else off for a project made since TAGS_OFF_FROM. */
+export const tagsOffOf = (job: { tagsOff?: boolean; createdAt?: number }): boolean =>
+  typeof job.tagsOff === 'boolean' ? job.tagsOff : typeof job.createdAt === 'number' && job.createdAt >= TAGS_OFF_FROM;
+
 export const lineText = (segment: AudioSegment) => String(segment.textTarget || segment.targetText || '').trim();
 
 /** FNV-1a, enough to tell one wording of a line from another. */

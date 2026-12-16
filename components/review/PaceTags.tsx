@@ -109,7 +109,7 @@ export const PaceChips: React.FC<{ segment: AudioSegment; info: LinePaceInfo; on
 /** The Tags button in Review's toolbar: lit while its window is open. */
 export const TagsButton: React.FC<{ on: boolean; open: boolean; onOpen: () => void }> = ({ on, open, onOpen }) => (
   <div className="group relative">
-    <button type="button" onClick={onOpen} aria-label="Tags" className={toolIcon(open)}>
+    <button type="button" onClick={onOpen} aria-label="Tags" data-tags-button="" className={toolIcon(open)}>
       <Tag className="w-4 h-4" />
     </button>
     <ToolTip title="Tags" detail={on ? 'The script as the voice reads it, and each line\'s pace and pause' : 'The script as the voice reads it, with its tags'} />
@@ -541,7 +541,7 @@ export const TagsWindowBody: React.FC<{
     store('dhvani.tagsWindow.tab', next);
   };
   return (
-    <div className="w-[28rem] max-w-full flex flex-col" style={{ maxHeight: 'min(70vh, 640px)' }}>
+    <div className="w-full flex flex-col max-h-[min(70vh,640px)] group-data-[sized]/fw:max-h-none group-data-[sized]/fw:h-full">
       {onTagsOff && (
         <div className={`flex items-center gap-2 px-3 py-1.5 border-b border-edge text-[11.5px] ${tagsOff ? 'bg-amber-500/[0.06]' : ''}`}>
           <span className="text-slate-300 font-semibold">Tags</span>
@@ -567,6 +567,18 @@ export const TagsWindowBody: React.FC<{
           <span className={tagsOff ? 'text-amber-200/90' : 'text-slate-500'}>
             {tagsOff ? 'Tags off: the voice reads the plain script' : 'The voice reads these tags'}
           </span>
+        </div>
+      )}
+      {onTagsOff && tagsOff && (
+        <div className="mx-3 mt-2.5 mb-1 grid gap-2 rounded-lg border border-amber-400/30 bg-amber-500/[0.06] px-3 py-2.5 text-[12px] leading-relaxed text-amber-200/90">
+          <p>No tag is placed or voiced in this project: not Natural's, yours, or pace and pauses. Turn them on when a dub needs them.</p>
+          <button
+            type="button"
+            onClick={() => onTagsOff(false)}
+            className="justify-self-start h-7 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[12px] font-semibold cursor-default"
+          >
+            Turn on tags
+          </button>
         </div>
       )}
       <div className="flex gap-1 px-2 border-b border-edge text-[12px]" role="tablist" aria-label="Tags">
