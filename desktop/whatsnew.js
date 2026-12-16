@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.176',
+    changes: [
+      'New projects start with Tags off: nothing is tagged until you turn Tags on, pick Natural or turn on pace and pauses.',
+      'The Tags window opens just under its button. Drag it anywhere, size it from any edge, and use ↺ to put it back.',
+    ],
+  },
+  {
     version: '1.5.175',
     changes: [
       'Smaller installers. Lip sync and the video tools now download once, the first time you use them, and then work offline.',
