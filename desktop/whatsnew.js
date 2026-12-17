@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.185',
+    changes: [
+      'Dubbing a whole file from an AI app (Claude) works for videos over 1 GB too: only the video\'s sound is sent to be transcribed.',
+    ],
+  },
+  {
     version: '1.5.184',
     changes: [
       'Transcribe no longer sends a big video again: it uses the sound Dhvani already took from it, so a video over 1 GB transcribes at once, even while its smaller copy is being made.',

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import http from 'node:http';
-import { isSupportedMedia, isVideoFile, ffmpegBinary, probeDuration } from './media.js';
+import { isSupportedMedia, isVideoFile, ffmpegBinary, probeDuration, extractAudioTrack } from './media.js';
+import { config } from '../env.js';
 import { serializeSrt } from './srt.js';
 import { logger } from '../logger.js';
 
@@ -203,7 +204,7 @@ export const loopback = (port) => {
         req.write(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`);
       }
       if (!file) return req.end(`--${boundary}--\r\n`);
-      const fileName = path.basename(file.path).replace(/"/g, '');
+      const fileName = path.basename(file.name || file.path).replace(/"/g, '');
       req.write(`--${boundary}\r\nContent-Disposition: form-data; name="${file.field}"; filename="${fileName}"\r\nContent-Type: application/octet-stream\r\n\r\n`);
       const stream = fs.createReadStream(file.path);
       stream.on('error', (err) => req.destroy(err));
@@ -238,7 +239,7 @@ const sweep = () => {
  * once; getPlan says what the dub would take when it is ready. Spends only
  * the transcription; nothing is voiced or translated yet.
  */
-export const planDub = async ({ filePath, targetLanguage, sourceLanguage = '' }, { api }) => {
+export const planDub = async ({ filePath, targetLanguage, sourceLanguage = '' }, { api, extract = extractAudioTrack }) => {
   sweep();
   if (typeof filePath !== 'string' || !filePath.trim()) throw Object.assign(new Error('Give the absolute path of the video or audio to dub.'), { status: 400 });
   if (typeof targetLanguage !== 'string' || !targetLanguage.trim()) throw Object.assign(new Error('Say which language to dub into.'), { status: 400 });
@@ -268,14 +269,28 @@ export const planDub = async ({ filePath, targetLanguage, sourceLanguage = '' },
     remaining: null,
   };
   plans.set(id, plan);
-  plan.done = listen(plan, { api }).catch((err) => {
+  plan.done = listen(plan, { api, extract }).catch((err) => {
     plan.state = 'failed';
     plan.error = err.message || String(err);
   });
   return publicPlan(plan);
 };
 
-const listen = async (plan, { api }) => {
+/**
+ * What goes to the transcription: a video's sound only (or an audio file over
+ * the upload limit), taken here from the file on disk, so a video of any size
+ * is never sent whole. It is the track the server would take from the video
+ * anyway (extractAudioTrack: mono 16 kHz, the upload format set), so the
+ * transcript is the same. Anything else, or no ffmpeg, goes as it is.
+ */
+const transcriptionSource = async (plan, extract) => {
+  if (!plan.isVideo && plan.size <= config.maxUploadBytes) return { path: plan.file, name: path.basename(plan.file), made: null };
+  const made = await extract(plan.file);
+  if (!made) return { path: plan.file, name: path.basename(plan.file), made: null };
+  return { path: made, name: `${plan.name}${path.extname(made)}`, made };
+};
+
+const listen = async (plan, { api, extract = extractAudioTrack }) => {
   const fields = {
     sourceLanguage: plan.sourceLanguage,
     targetLanguage: '',
@@ -285,7 +300,13 @@ const listen = async (plan, { api }) => {
     // As the app does: listen closer, the server folds back a voice heard only for a moment.
     diarizationThreshold: '0.12',
   };
-  const result = await api.stream('/pipeline/subtitles', { method: 'POST', fields, file: { field: 'file', path: plan.file } });
+  const source = await transcriptionSource(plan, extract);
+  let result;
+  try {
+    result = await api.stream('/pipeline/subtitles', { method: 'POST', fields, file: { field: 'file', path: source.path, name: source.name } });
+  } finally {
+    if (source.made) await fs.promises.rm(source.made, { force: true }).catch(() => {});
+  }
   const cues = Array.isArray(result.cues) ? result.cues.filter((cue) => String(cue.text || '').trim()) : [];
   if (cues.length === 0) throw new Error('No speech was found in that file.');
   plan.cues = cues;

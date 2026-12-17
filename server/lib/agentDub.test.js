@@ -247,3 +247,32 @@ test('a proofread script is placed on the lines instead of a translation', async
   assert.match(fs.readFileSync(done.files.subtitles, 'utf8'), /लिखा 1/);
   assert.equal(importData(started.jobId).cues[2].translatedText, 'लिखा 3');
 });
+
+test('a video goes to transcription as its sound only, taken from the file here, then deleted', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-agent-test-'));
+  const video = path.join(dir, 'big talk.mp4');
+  fs.writeFileSync(video, 'not really video');
+  const made = path.join(dir, 'dhvani-sound.flac');
+  const sent = [];
+  const api = fakeApi();
+  const stream = api.stream;
+  api.stream = async (route, options, onEvent) => {
+    if (route === '/pipeline/subtitles') sent.push({ ...options.file, there: fs.existsSync(options.file.path) });
+    return stream(route, options, onEvent);
+  };
+  const extract = async (input) => {
+    assert.equal(input, video);
+    fs.writeFileSync(made, 'sound');
+    return made;
+  };
+  const plan = await readyPlan({ filePath: video, targetLanguage: 'Hindi' }, { api, extract });
+  assert.equal(plan.state, 'ready');
+  assert.deepEqual(sent, [{ field: 'file', path: made, name: 'big talk.flac', there: true }]);
+  assert.equal(fs.existsSync(made), false);
+
+  // No ffmpeg: the video goes as it is, as before.
+  sent.length = 0;
+  await readyPlan({ filePath: video, targetLanguage: 'Hindi' }, { api, extract: async () => null });
+  assert.deepEqual(sent, [{ field: 'file', path: video, name: 'big talk.mp4', there: true }]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
