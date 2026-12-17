@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.181',
+    changes: [
+      'Auto-fix is now a button, not a bar over the timeline: beside Edit on the Dub page, and in Edit timing next to Snap and Ripple. Its number shows how many lines don\'t fit; a click opens Run, What changed, Left for you, Retake and Undo.',
+    ],
+  },
+  {
     version: '1.5.180',
     changes: [
       'ClickUp Expert view: open it from From ClickUp. Every task in one table with views, search and sorting, and the picked task beside it: change its fields, read and write comments, add to Logs, and start or stop your ClickUp timer.',
