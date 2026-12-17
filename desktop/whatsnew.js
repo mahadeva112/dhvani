@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.183',
+    changes: [
+      'Video edit: pictures and logos on the video tracks, solid colour and blur box clips, blend modes, and Stabilise for shaky clips. Audio clips get a volume line (Alt + click adds a point), Ctrl + T crossfades two clips, and the export can set loudness for YouTube or broadcast.',
+      'Colour: Curves, .cube LUTs, an A|B compare and Scopes (waveform, vectorscope, histogram).',
+      'Find shots cuts V1 at every shot change, Proxy makes a light copy of a big video to edit with, Follow the speaker keeps a 9:16 frame on the person talking, and several clips can be made one compound clip.',
+    ],
+  },
+  {
     version: '1.5.182',
     changes: [
       'Video edit has a cleaner pro look, like DaVinci Resolve\'s Edit page: flat panels, a timecode and scrub bar under the picture, Mix meters beside the timeline and a status bar at the foot.',
