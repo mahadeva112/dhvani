@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.182',
+    changes: [
+      'Video edit has a cleaner pro look, like DaVinci Resolve\'s Edit page: flat panels, a timecode and scrub bar under the picture, Mix meters beside the timeline and a status bar at the foot.',
+      'Cut V1 with the Blade and leave pieces out of the MP4 and DaVinci. J/K/L shuttle, I and O set the range, and the timecode counts frames at the video\'s own rate.',
+      'Export presets and a render queue for several videos. Keyframes get eases (right-click a diamond), crop can be keyed, and Dynamic zoom adds a slow push-in.',
+    ],
+  },
+  {
     version: '1.5.181',
     changes: [
       'Auto-fix is now a button, not a bar over the timeline: beside Edit on the Dub page, and in Edit timing next to Snap and Ripple. Its number shows how many lines don\'t fit; a click opens Run, What changed, Left for you, Retake and Undo.',
