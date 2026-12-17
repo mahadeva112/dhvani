@@ -278,6 +278,8 @@ export type StreamedAudio = {
   levels?: { levels: Float32Array; hop: number };
   /** The server keeps its file while it is open (an original): this lets it go. */
   close?: () => Promise<void>;
+  /** The id the server keeps an original under, so its sound is transcribed without sending the video again. */
+  serverOriginal?: string;
 };
 
 /** Audio as the waves draw it: decoded whole, or known by its peaks. */

@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { upload, cleanupUploads } from '../middleware/upload.js';
-import { assertSupportedMedia } from '../lib/media.js';
+import { assertSupportedMedia, cleanupFiles } from '../lib/media.js';
+import { borrowOriginal } from '../lib/originals.js';
 import { runSubtitlePipeline } from '../lib/pipeline.js';
 import { ApiError } from '../errors.js';
 import { logger } from '../logger.js';
@@ -49,7 +50,20 @@ pipelineRouter.post(
   cleanupUploads,
   upload.single('file'),
   asyncHandler(async (req, res) => {
-    assertSupportedMedia(req.file);
+    // `originalId` (no file): a video whose sound this server already keeps as the project's
+    // original, so a big video is not uploaded again; it is transcribed as before, from that sound.
+    let file = req.file;
+    if (!file && req.body?.originalId) {
+      const lent = await borrowOriginal(String(req.body.originalId));
+      res.on('close', () => void cleanupFiles(lent.path));
+      file = {
+        path: lent.path,
+        size: lent.size,
+        originalname: String(req.body.fileName || 'original.mp4'),
+        mimetype: String(req.body.fileType || 'video/mp4'),
+      };
+    }
+    assertSupportedMedia(file);
 
     const {
       sourceLanguage = '',
@@ -79,7 +93,7 @@ pipelineRouter.post(
     });
 
     try {
-      const result = await runSubtitlePipeline(req.file, {
+      const result = await runSubtitlePipeline(file, {
         sourceLanguage,
         targetLanguage,
         customPrompt,
@@ -96,7 +110,7 @@ pipelineRouter.post(
       send({ type: 'result', ...result });
     } catch (err) {
       if (controller.signal.aborted) {
-        logger.info(`Transcription of "${req.file?.originalname}" cancelled.`);
+        logger.info(`Transcription of "${file.originalname}" cancelled.`);
         return;
       }
       const error =

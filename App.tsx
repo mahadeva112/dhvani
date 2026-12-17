@@ -1835,6 +1835,10 @@ export default function App() {
     transcribeRunsRef.current[jobId] = controller;
     setTranscriptions((all) => ({ ...all, [jobId]: '' }));
     setCancelledTranscriptionJob((cancelled) => (cancelled === jobId ? null : cancelled));
+    // A video's sound the server already keeps for the project goes in place of the video, so a
+    // big video is not sent again (nor stopped by the upload limit) while its smaller copy is made.
+    const original = queueRef.current.find((job) => job.id === jobId)?.audioBuffer;
+    const originalId = isStreamedAudio(original) ? original.serverOriginal : undefined;
     try {
       return await transcribeOnly(
         file,
@@ -1842,7 +1846,7 @@ export default function App() {
           if (transcribeRunsRef.current[jobId] === controller) setTranscriptions((all) => ({ ...all, [jobId]: status }));
         },
         language,
-        { ...speakerOptions, signal: controller.signal }
+        { ...speakerOptions, signal: controller.signal, originalId }
       );
     } catch (err) {
       if (controller.signal.aborted) {

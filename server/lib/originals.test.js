@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { createHolds, isPlainWav, originalPath, storeOriginal, dropOriginal, sweepOriginals } from './originals.js';
+import { borrowOriginal, createHolds, isPlainWav, originalPath, storeOriginal, dropOriginal, sweepOriginals } from './originals.js';
 
 const wavHead = ({ format = 1, bits = 16, channels = 2 } = {}) => {
   const b = Buffer.alloc(44 + 400);
@@ -113,4 +113,21 @@ test('when the server starts, cut-short uploads go at once and originals after t
   assert.deepEqual(fs.readdirSync(dir).sort(), [`${id}.wav`, 'notes.txt']);
   await wait(80);
   assert.deepEqual(fs.readdirSync(dir), ['notes.txt']);
+});
+
+test('a borrowed original outlives its project closing, and a gone one says so', async () => {
+  const dir = tempDir();
+  const into = tempDir();
+  const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  fs.writeFileSync(originalPath(id, dir), wavHead());
+  const lent = await borrowOriginal(id, { dir, into });
+  assert.equal(path.dirname(lent.path), into);
+  assert.equal(lent.size, wavHead().length);
+  // The project closes: its own name goes, the lent one still reads the same sound.
+  fs.rmSync(originalPath(id, dir));
+  assert.deepEqual(fs.readFileSync(lent.path), wavHead());
+  await assert.rejects(borrowOriginal(id, { dir, into }), (err) => err.code === 'original_missing' && err.status === 404);
+  await assert.rejects(borrowOriginal('../x', { dir, into }), (err) => err.code === 'original_missing');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(into, { recursive: true, force: true });
 });

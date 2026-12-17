@@ -149,6 +149,34 @@ export const createHolds = ({ graceMs = HOLD_GRACE_MS, drop = (id) => dropOrigin
 export const holds = createHolds();
 
 /**
+ * The original `id` lent to work that needs its sound (a transcription), so
+ * a big video's sound is not sent again: a second name for the same file
+ * (a copy where the drive can't), in `into`, which the caller deletes when
+ * done. The project closing deletes only its own name, so the work runs on.
+ * A 404 `original_missing` once it is gone.
+ */
+export const borrowOriginal = async (id, { dir = DIR, into = path.join(os.tmpdir(), 'dhvani-uploads') } = {}) => {
+  const source = originalPath(id, dir);
+  if (!source || !fs.existsSync(source)) {
+    throw new ApiError('That original is not open here any more.', { status: 404, code: 'original_missing' });
+  }
+  await fs.promises.mkdir(into, { recursive: true });
+  const lent = path.join(into, `${randomUUID()}.wav`);
+  try {
+    await fs.promises.link(source, lent);
+  } catch {
+    try {
+      await fs.promises.copyFile(source, lent);
+    } catch {
+      await fs.promises.rm(lent, { force: true }).catch(() => {});
+      throw new ApiError('That original is not open here any more.', { status: 404, code: 'original_missing' });
+    }
+  }
+  const { size } = await fs.promises.stat(lent);
+  return { path: lent, size };
+};
+
+/**
  * When the server starts: uploads cut short are deleted, and every original
  * left is deleted after the grace unless a page still open holds it again
  * (the server restarted under it). Returns how many of each.

@@ -105,8 +105,10 @@ export const loadOriginal = async (
         await close();
         throw err;
       }
-      if (audio) audio.close = close;
-      else await close();
+      if (audio) {
+        audio.close = close;
+        audio.serverOriginal = id;
+      } else await close();
     } catch (err) {
       // No ffmpeg, an older server, a full drive: the original still opens, decoded whole in the page as before.
       if (!(err instanceof DhvaniApiError) || err.code !== 'ffmpeg_missing') console.warn('The original could not be read a stretch at a time; decoding it whole:', err);

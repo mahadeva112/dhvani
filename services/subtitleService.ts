@@ -88,6 +88,12 @@ export interface TranscribeAndTranslateOptions extends RequestOptions {
   numSpeakers?: number;
   /** When ElevenLabs counts the speakers: lower tells alike voices apart more readily (Scribe's own is about 0.22). */
   diarizationThreshold?: number;
+  /**
+   * A video's sound the local server already keeps (StreamedAudio.serverOriginal):
+   * sent in place of the video, so a big video is not uploaded again. The video
+   * itself goes when the server no longer has it.
+   */
+  originalId?: string;
   onProgress?: (progress: PipelineProgress) => void;
 }
 
@@ -107,32 +113,49 @@ export const transcribeAndTranslate = async (
     diarize = false,
     numSpeakers,
     diarizationThreshold,
+    originalId,
     onProgress,
     keys,
     signal,
   }: TranscribeAndTranslateOptions = {}
 ): Promise<PipelineResult> => {
-  const formData = new FormData();
-  formData.append('file', file, file.name);
-  formData.append('sourceLanguage', sourceLanguage);
-  formData.append('targetLanguage', targetLanguage);
-  formData.append('customPrompt', customPrompt);
-  formData.append('translate', String(translate));
-  formData.append('diarize', String(diarize));
-  if (diarize && numSpeakers) formData.append('numSpeakers', String(numSpeakers));
-  else if (diarize && diarizationThreshold) formData.append('diarizationThreshold', String(diarizationThreshold));
+  const run = (fromOriginal: boolean) => {
+    const formData = new FormData();
+    if (fromOriginal && originalId) {
+      formData.append('originalId', originalId);
+      formData.append('fileName', file.name);
+      formData.append('fileType', file.type);
+    } else formData.append('file', file, file.name);
+    formData.append('sourceLanguage', sourceLanguage);
+    formData.append('targetLanguage', targetLanguage);
+    formData.append('customPrompt', customPrompt);
+    formData.append('translate', String(translate));
+    formData.append('diarize', String(diarize));
+    if (diarize && numSpeakers) formData.append('numSpeakers', String(numSpeakers));
+    else if (diarize && diarizationThreshold) formData.append('diarizationThreshold', String(diarizationThreshold));
 
-  return apiStream<PipelineResult>('/pipeline/subtitles', formData, {
-    keys,
-    signal,
-    onEvent: (event: StreamEvent) => {
-      onProgress?.({
-        stage: event.stage || 'working',
-        progress: typeof event.progress === 'number' ? event.progress : 0,
-        message: event.message || 'Working...',
-      });
-    },
-  });
+    return apiStream<PipelineResult>('/pipeline/subtitles', formData, {
+      keys,
+      signal,
+      onEvent: (event: StreamEvent) => {
+        onProgress?.({
+          stage: event.stage || 'working',
+          progress: typeof event.progress === 'number' ? event.progress : 0,
+          message: event.message || 'Working...',
+        });
+      },
+    });
+  };
+
+  // Only a video: its sound kept on the server is what the server would take from it anyway.
+  if (originalId && file.type.startsWith('video/')) {
+    try {
+      return await run(true);
+    } catch (err) {
+      if (!(err instanceof DhvaniApiError) || err.code !== 'original_missing') throw err;
+    }
+  }
+  return run(false);
 };
 
 /** Live progress of a cue retranslation, streamed batch by batch. */

@@ -129,7 +129,8 @@ export const transcribeOnly = async (
     diarize = false,
     numSpeakers,
     signal,
-  }: { diarize?: boolean; numSpeakers?: number; signal?: AbortSignal } = {}
+    originalId,
+  }: { diarize?: boolean; numSpeakers?: number; signal?: AbortSignal; originalId?: string } = {}
 ): Promise<{
   segments: AudioSegment[];
   detectedLanguage: string;
@@ -142,6 +143,7 @@ export const transcribeOnly = async (
     numSpeakers,
     ...(diarize && !numSpeakers && { diarizationThreshold: CLOSER_DIARIZATION_THRESHOLD }),
     signal,
+    originalId,
     onProgress: (progress) => onStatusUpdate?.(progress.message),
   });
 
