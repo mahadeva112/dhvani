@@ -272,6 +272,8 @@ const DUB_LANE_PX = 72;
 const ONE_DUB_LANE_PX = 96;
 /** Edit timing's speakers: on one Dub track (the start) or a track each; kept on this computer. */
 const SPEAKER_TRACKS_KEY = 'dhvani.editTiming.speakerTracks';
+/** How the dub's lines are coloured with several speakers: 'line' (as the Original above) or 'speaker'. */
+const DUB_COLOUR_KEY = 'dhvani.editTiming.dubColour';
 /** Edit timing's Sync links row: 'on' shows it; hidden by default (Mock C). */
 const SYNC_LINKS_KEY = 'dhvani.editTiming.syncLinks';
 /** The Original's row, at its own size. */
@@ -592,6 +594,8 @@ type ClipBoxProps = {
   laneHeight?: number;
   hue: string;
   color: string;
+  /** Lines coloured by line with several speakers: the speaker's colour, as a small square by the name. */
+  speakerColor?: string;
   chosen: boolean;
   picked: boolean;
   silenced: boolean;
@@ -621,7 +625,7 @@ const samePart = (a: SyncEditPart, b: SyncEditPart) =>
  * changed, so a drag redraws the part being dragged and leaves the rest.
  */
 const ClipBox = React.memo<ClipBoxProps>(
-  ({ chunk, line, rate, data, bankOffset, left, width, laneTop, laneHeight = LANE_PX, hue, color, chosen, picked, silenced, locked, edited, details, cuts, zone, tool, shown, pro = false }) => {
+  ({ chunk, line, rate, data, bankOffset, left, width, laneTop, laneHeight = LANE_PX, hue, color, speakerColor, chosen, picked, silenced, locked, edited, details, cuts, zone, tool, shown, pro = false }) => {
     const { part } = chunk;
     const length = partLength(part);
     const showDetails = details || chosen || picked;
@@ -667,6 +671,7 @@ const ClipBox = React.memo<ClipBoxProps>(
           style={{ height: NAME_BAND_PX, background: shadeOf(hue, 0.38), color: 'rgba(255,255,255,0.92)' }}
         >
           <span className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />
+          {speakerColor && <span className="w-2 h-2 rounded-[2px] shrink-0 ring-1 ring-black/50" style={{ background: speakerColor }} />}
           {chunk.label}
           {showOffset && <span className="font-mono font-normal text-slate-300">{formatShift(offset)}</span>}
           {tags && <span className="font-normal text-slate-300">· {tags}</span>}
@@ -1867,6 +1872,27 @@ export const SyncEditTimeline: React.FC<{
     }
   };
   const oneTrack = Boolean(speakerLanes) && speakerTracks === 'one';
+  /*
+   * Several speakers (Mock C, 2026-12-17): the dub's lines take their line's colour, as the
+   * Original's clips above do, so one line is one colour in both lanes; a small square in
+   * the speaker's colour says who reads it. "Speaker" colours them by voice again.
+   */
+  const [dubColour, setDubColour] = useState<'line' | 'speaker'>(() => {
+    try {
+      return localStorage.getItem(DUB_COLOUR_KEY) === 'speaker' ? 'speaker' : 'line';
+    } catch {
+      return 'line';
+    }
+  });
+  const pickDubColour = (value: 'line' | 'speaker') => {
+    setDubColour(value);
+    try {
+      localStorage.setItem(DUB_COLOUR_KEY, value);
+    } catch {
+      // Still switches for the open editor.
+    }
+  };
+  const bySpeakerColour = Boolean(speakerLanes) && dubColour === 'speaker';
   const showSpeakerOverview = Boolean(speakerLanes) && !compactVideo && !oneTrack;
   const rate = bank.sampleRate;
   const committed = useMemo(() => edits ?? {}, [edits]);
@@ -4466,9 +4492,31 @@ export const SyncEditTimeline: React.FC<{
   };
   /** What the lines being moved play over, as drawn now. */
   const draggedOver = drag.current?.zone === 'move' ? overlapsOf(new Set(drag.current.group.map((c) => c.part.id))) : [];
-  /** A part's colour: its speaker's with several speakers, else its line's; a clip of the original the Original lane's. */
+  /** A part's colour: its line's (or its speaker's, with Colour: Speaker); a clip of the original the Original lane's. */
   const laneHue = (chunk: Chunk) =>
-    !clipsByLine ? DAVINCI_AUDIO : chunk.file ? trackById.get(trackOfLane(chunk.lane) ?? '')?.color ?? TRACK_COLORS[0] : chunk.original ? ORIGINAL_HUE : speakerLanes ? speakerLanes.colors[chunk.lane] ?? hueOf(laneOfChunk(chunk)) : hueOf(chunk.unitIndex);
+    !clipsByLine ? DAVINCI_AUDIO : chunk.file ? trackById.get(trackOfLane(chunk.lane) ?? '')?.color ?? TRACK_COLORS[0] : chunk.original ? ORIGINAL_HUE : bySpeakerColour && speakerLanes ? speakerLanes.colors[chunk.lane] ?? hueOf(laneOfChunk(chunk)) : hueOf(chunk.unitIndex);
+  /** Coloured by line with several speakers: who reads the part, as a small square on it. */
+  const speakerMark = (chunk: Chunk) => (speakerLanes && !bySpeakerColour && clipsByLine && !chunk.original && !chunk.file ? speakerLanes.colors[chunk.lane] : undefined);
+  /** Colour: Line | Speaker, on the dub's head with several speakers. */
+  const dubColourSwitch = (
+    <span className="flex items-center gap-1.5 text-[10px] text-slate-500">
+      Colour
+      <span className="inline-flex rounded border border-edge overflow-hidden">
+        {([['line', 'Line', 'Each line in its colour, as the Original above; a small square says who reads it'], ['speaker', 'Speaker', 'Each speaker in their colour']] as const).map(([value, label, hint], i) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={dubColour === value}
+            title={hint}
+            onClick={() => pickDubColour(value)}
+            className={`px-1.5 leading-[16px] cursor-default ${i ? 'border-l border-edge' : ''} ${dubColour === value ? 'bg-slate-700 text-slate-100' : 'hover:bg-slate-800 hover:text-slate-200'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </span>
+    </span>
+  );
   /** Lanes the listener does not hear now: muted, or left out by another lane's solo. */
   const silencedLanes = useMemo(() => {
     // As in a DAW: a solo anywhere, on a speaker or a track, leaves out every lane that isn't soloed.
@@ -4835,6 +4883,7 @@ export const SyncEditTimeline: React.FC<{
                   laneHeight={half !== null ? half - 1 + 10 : laneHeights[n]}
                   hue={laneHue(chunk)}
                   color={statusColor(chunk)}
+                  speakerColor={speakerMark(chunk)}
                   chosen={part.id === selected}
                   picked={selectedSet.has(part.id)}
                   silenced={silencedLanes.has(chunk.lane)}
@@ -5768,6 +5817,7 @@ export const SyncEditTimeline: React.FC<{
               >
                 One track
               </button>
+              {clipsByLine && <span className="absolute right-1 bottom-0.5">{dubColourSwitch}</span>}
             </div>
           )}
           {trackHeadRow('mid', midTracks)}
@@ -5813,6 +5863,7 @@ export const SyncEditTimeline: React.FC<{
                     By speaker
                   </button>
                 </span>
+                {clipsByLine && dubColourSwitch}
               </div>
               <SpeakerLaneHead
                 badge="A2"
@@ -5971,7 +6022,7 @@ export const SyncEditTimeline: React.FC<{
           >
             <div ref={zoom.strip} className="absolute inset-0">
             <div className="absolute top-0 bottom-0" style={{ left: `${(-behind / windowSeconds) * 100}%`, width: `${((behind + windowSeconds + ahead) / windowSeconds) * 100}%` }}>
-              <WindowWaveform data={sourcePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" muted />
+              <WindowWaveform data={sourcePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright />
             </div>
             {pick && onScreen(pick.from, pick.to) && (
               <span
