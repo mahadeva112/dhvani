@@ -12,6 +12,8 @@
  * The cut copies the dub's samples untouched: no fade, gain or resample.
  */
 
+import { silenceLevel } from './syncRender.js';
+
 const TAG = /\[[^\]\n]{1,120}\]/g;
 
 /** The letters and digits of a text, as forced alignment hears them: no tags, punctuation or spacing. */
@@ -94,34 +96,115 @@ export const quietestPoint = (samples, from, to, window) => {
 };
 
 /**
+ * How far forced alignment's word edges may be off (tens of milliseconds):
+ * the pause between two lines is looked for this far past them either way,
+ * as a continuous retake's is (syncTakes.js continuousCut).
+ */
+export const EDGE_SLOP_SECONDS = 0.08;
+
+/** The shortest silence a line is cut in: shorter quiet is a word's own (a stop before its burst), not a pause. */
+export const MIN_CUT_SILENCE_SECONDS = 0.02;
+
+/** Hop of the frames silence is looked for in. */
+const SILENCE_HOP_SECONDS = 0.005;
+
+/**
+ * Where to cut between two words, as a sample index: inside the silence
+ * between `from` and `to` (sample indexes, the aligned edges and the slop
+ * around them), or null when there is none at least MIN_CUT_SILENCE_SECONDS
+ * long. A frame is silent when its peak is at most `quiet` (linear). Of the
+ * silent runs, one that reaches the gap forced alignment found (`gapFrom`,
+ * `gapTo`) wins over one that doesn't, then the longest; the cut is at its
+ * quietest point.
+ */
+export const silentCut = (samples, from, to, { quiet, sampleRate, gapFrom = from, gapTo = to }) => {
+  const a = Math.max(0, Math.min(samples.length, Math.floor(from)));
+  const b = Math.max(a, Math.min(samples.length, Math.ceil(to)));
+  const hop = Math.max(1, Math.round(SILENCE_HOP_SECONDS * sampleRate));
+  const minRun = Math.max(1, Math.round(MIN_CUT_SILENCE_SECONDS * sampleRate));
+  const runs = [];
+  let runStart = -1;
+  for (let i = a; i < b; i += hop) {
+    const stop = Math.min(b, i + hop);
+    let peak = 0;
+    for (let j = i; j < stop; j++) peak = Math.max(peak, Math.abs(samples[j]));
+    if (peak <= quiet) {
+      if (runStart < 0) runStart = i;
+    } else if (runStart >= 0) {
+      runs.push({ start: runStart, end: i });
+      runStart = -1;
+    }
+  }
+  if (runStart >= 0) runs.push({ start: runStart, end: b });
+  const long = runs.filter((run) => run.end - run.start >= minRun);
+  if (!long.length) return null;
+  const reaches = (run) => run.end >= Math.floor(gapFrom) && run.start <= Math.ceil(gapTo);
+  const best = long.reduce((pick, run) => {
+    if (reaches(run) !== reaches(pick)) return reaches(run) ? run : pick;
+    return run.end - run.start > pick.end - pick.start ? run : pick;
+  });
+  const window = Math.max(1, Math.round(QUIET_WINDOW_SECONDS * sampleRate));
+  return quietestPoint(samples, best.start, best.end, window);
+};
+
+/**
  * Each sync unit's take cut from the dub, or null for a unit that must be
  * voiced again. `units` as buildSyncUnits gives them; `spans` from cueSpans;
  * `usable(cueId)` says whether a cue still reads as it did in the dub;
  * `samples` the dub at `sampleRate`. A unit is cut only when every cue in it
- * is usable and placed in the dub.
+ * is usable and placed in the dub, and only in silence: forced alignment's
+ * word edges are coarse, so each cut is looked for a little past them
+ * (EDGE_SLOP_SECONDS), and a line the voice ran straight into or out of, with
+ * no silence to cut in, is voiced again on its own (`noPause(i)` is told)
+ * rather than cut through a word. `quiet` is the level (linear) at or below
+ * which the dub is silent.
  */
-export const cutDubTakes = ({ units, spans, usable, samples, sampleRate }) => {
-  const window = Math.max(1, Math.round(QUIET_WINDOW_SECONDS * sampleRate));
+export const cutDubTakes = ({ units, spans, usable, samples, sampleRate, quiet = silenceLevel(samples, sampleRate), noPause }) => {
   const all = [...spans.entries()].map(([id, span]) => ({ id, ...span }));
-  return units.map((unit) => {
+  const slop = EDGE_SLOP_SECONDS;
+  const at = (seconds) => seconds * sampleRate;
+  return units.map((unit, i) => {
     const ids = unit.cueIds.map(String);
     if (!ids.every((id) => spans.has(id) && usable(id))) return null;
     const own = new Set(ids);
     const start = Math.min(...ids.map((id) => spans.get(id).start));
     const end = Math.max(...ids.map((id) => spans.get(id).end));
-    let before = -Infinity;
-    let after = Infinity;
+    // The neighbours: the line heard last before this one ends, and the one heard first after it starts.
+    let prev = null;
+    let next = null;
     for (const span of all) {
       if (own.has(span.id)) continue;
-      if (span.start < start) before = Math.max(before, Math.min(span.end, start));
-      else after = Math.min(after, Math.max(span.start, end));
+      if (span.start < start) {
+        if (!prev || Math.min(span.end, start) > Math.min(prev.end, start)) prev = span;
+      } else if (!next || Math.max(span.start, end) < Math.max(next.start, end)) next = span;
     }
-    const from = Number.isFinite(before)
-      ? quietestPoint(samples, before * sampleRate, start * sampleRate, window)
-      : Math.max(0, Math.round((start - OPEN_EDGE_SECONDS.before) * sampleRate));
-    const to = Number.isFinite(after)
-      ? quietestPoint(samples, end * sampleRate, after * sampleRate, window)
-      : Math.min(samples.length, Math.round((end + OPEN_EDGE_SECONDS.after) * sampleRate));
-    return to > from ? samples.slice(from, to) : null;
+    const mid = (start + end) / 2;
+    let from;
+    if (prev) {
+      const gapFrom = Math.min(prev.end, start);
+      const gapTo = Math.max(prev.end, start);
+      from = silentCut(samples, at(Math.max(prev.start, gapFrom - slop)), at(Math.min(mid, gapTo + slop)), {
+        quiet,
+        sampleRate,
+        gapFrom: at(gapFrom),
+        gapTo: at(gapTo),
+      });
+    } else from = Math.max(0, Math.round(at(start - OPEN_EDGE_SECONDS.before)));
+    let to;
+    if (next) {
+      const gapFrom = Math.min(end, next.start);
+      const gapTo = Math.max(end, next.start);
+      to = silentCut(samples, at(Math.max(mid, gapFrom - slop)), at(Math.min(next.end, gapTo + slop)), {
+        quiet,
+        sampleRate,
+        gapFrom: at(gapFrom),
+        gapTo: at(gapTo),
+      });
+    } else to = Math.min(samples.length, Math.round(at(end + OPEN_EDGE_SECONDS.after)));
+    if (from === null || to === null || to <= from) {
+      noPause?.(i);
+      return null;
+    }
+    return samples.slice(from, to);
   });
 };

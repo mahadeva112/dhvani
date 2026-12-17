@@ -70,6 +70,70 @@ test('cutDubTakes cuts each line in the pause around it, and leaves a changed li
   assert.ok(Math.abs(second[0]) < 1e-6 && Math.abs(second[second.length - 1]) < 1e-6, 'cut inside silence on both sides');
 });
 
+test('cutDubTakes finds the pause when forced alignment puts the words a little off', () => {
+  // Words 0.2–1.25, pause 1.25–1.4, words 1.4–2.4; alignment puts the join at 1.18–1.2, still inside the first line's last word.
+  const samples = dub([[0.2, 0], [1.05, 0.3], [0.15, 0], [1, 0.3], [0.2, 0]]);
+  const spans = new Map([
+    ['1', { start: 0.2, end: 1.18 }],
+    ['2', { start: 1.2, end: 2.4 }],
+  ]);
+  const units = [{ cueIds: [1] }, { cueIds: [2] }];
+  const takes = cutDubTakes({ units, spans, usable: () => true, samples, sampleRate: RATE });
+  for (const take of takes) {
+    assert.ok(take, 'both lines are cut');
+    assert.ok(Math.abs(take[0]) < 1e-6 && Math.abs(take[take.length - 1]) < 1e-6, 'cut inside silence on both sides');
+  }
+  // Every sound of the read is in one line or the other: nothing of a word is lost or doubled.
+  const loud = (take) => take.filter((v) => Math.abs(v) > 0.01).length;
+  assert.equal(loud(takes[0]) + loud(takes[1]), loud(samples));
+});
+
+test('cutDubTakes cuts at the pause even when alignment says the words overlap', () => {
+  const samples = dub([[0.2, 0], [1, 0.3], [0.15, 0], [1, 0.3], [0.2, 0]]);
+  // Alignment has the second line start before the first ends (1.1 < 1.15), both inside a word; the real pause is 1.2–1.35.
+  const spans = new Map([
+    ['1', { start: 0.2, end: 1.15 }],
+    ['2', { start: 1.1, end: 2.35 }],
+  ]);
+  const takes = cutDubTakes({ units: [{ cueIds: [1] }, { cueIds: [2] }], spans, usable: () => true, samples, sampleRate: RATE });
+  assert.ok(takes[0] && takes[1]);
+  // Silent for its first 5 ms, not just a zero crossing of a word.
+  assert.ok(takes[1].subarray(0, 0.005 * RATE).every((v) => Math.abs(v) < 1e-6), 'the second line starts in silence');
+  assert.ok(takes[0].subarray(-0.005 * RATE).every((v) => Math.abs(v) < 1e-6), 'the first line ends in silence');
+});
+
+test('cutDubTakes never cuts through a word: lines read with no pause between them are voiced again', () => {
+  // Two lines the voice ran together: sound all through, with only a 10 ms dip (a stop inside a word) near the edge.
+  const samples = dub([[0.2, 0], [1.2, 0.3], [0.01, 0], [1, 0.3], [0.2, 0]]);
+  const spans = new Map([
+    ['1', { start: 0.2, end: 1.4 }],
+    ['2', { start: 1.41, end: 2.41 }],
+  ]);
+  const noPause = [];
+  const takes = cutDubTakes({
+    units: [{ cueIds: [1] }, { cueIds: [2] }],
+    spans,
+    usable: () => true,
+    samples,
+    sampleRate: RATE,
+    noPause: (i) => noPause.push(i),
+  });
+  assert.deepEqual(takes, [null, null]);
+  assert.deepEqual(noPause, [0, 1]);
+});
+
+test('cutDubTakes takes the pause alignment points at over a longer quiet stretch further off', () => {
+  // A 0.06 s pause right where alignment puts the join, and a 0.07 s quiet stretch 0.07 s into the next line's word.
+  const samples = dub([[0.2, 0], [1, 0.3], [0.06, 0], [0.07, 0.3], [0.07, 0], [1, 0.3], [0.2, 0]]);
+  const spans = new Map([
+    ['1', { start: 0.2, end: 1.2 }],
+    ['2', { start: 1.26, end: 2.4 }],
+  ]);
+  const takes = cutDubTakes({ units: [{ cueIds: [1] }, { cueIds: [2] }], spans, usable: () => true, samples, sampleRate: RATE });
+  const seconds = takes[0].length / RATE;
+  assert.ok(seconds < 1.29, `first line ends in the pause at 1.2–1.26 s, not later (${seconds} s)`);
+});
+
 /** A fake voice as in syncDub.test.js: 0.08 s a character, 0.15 s of silence either side. */
 const fakeVoice = () => {
   const voiced = [];

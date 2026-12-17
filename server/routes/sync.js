@@ -18,7 +18,7 @@ import { pcmToWav, floatToWav, parseWav } from '../lib/wav.js';
 import { runSync, cachedClip, rememberClip, clipHash, lineKey } from '../lib/syncDub.js';
 import { TAKE_DIRECTIONS, MAX_TAKES_PER_REQUEST, continuousCut, directedSettings, fitTake, phraseCut, phraseWords, readSpans, splicePhrase, takeGain } from '../lib/syncTakes.js';
 import { resolveJoinSettings } from '../lib/syncSettings.js';
-import { prepareClip } from '../lib/syncRender.js';
+import { prepareClip, silenceLevel } from '../lib/syncRender.js';
 import { TTS_CONTEXT_CHARS, withSentenceEnd } from '../lib/ttsText.js';
 import { checkParts, lineArrays, ORIGINAL_SPEAKER, renderEdits } from '../lib/syncEdit.js';
 import { runConversation } from '../lib/conversationDub.js';
@@ -364,13 +364,22 @@ const dubTakesWith = ({ dub, segments, sampleRate, apiKey, signal }) => async (u
   const current = new Map(
     segments.map((segment) => [String(segment?.id), String(segment?.textTarget || segment?.targetText || '').trim()])
   );
-  return cutDubTakes({
+  // The dub's own silence level (room tone for a cloned voice), measured once per dub.
+  entry.quiet ??= silenceLevel(entry.samples, sampleRate);
+  let unpaused = 0;
+  const takes = cutDubTakes({
     units,
     spans,
     usable: (id) => dubbed.has(id) && current.get(id) === dubbed.get(id),
     samples: entry.samples,
     sampleRate,
+    quiet: entry.quiet,
+    noPause: () => unpaused++,
   });
+  if (unpaused > 0) {
+    logger.info(`${unpaused} line${unpaused === 1 ? '' : 's'} of the read ran into a neighbour with no silence to cut in; voiced again on their own.`);
+  }
+  return takes;
 };
 
 /** A sync's locked lines, as the app sends them back: only what runSync reads. */
