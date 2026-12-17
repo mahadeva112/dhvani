@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.186',
+    changes: [
+      'Captions sit on the dub\'s own words: each line is timed to its voice once, and its captions stay on it wherever you move, trim or cut it. Video edit, the MP4, DaVinci and the .srt all use these times.',
+      'Link in Video edit (Ctrl + Shift + L): on, a caption and the dub under it move together; off, each moves on its own, and a caption off its voice shows by how much. Click that number to put it back.',
+    ],
+  },
+  {
     version: '1.5.185',
     changes: [
       'Dubbing a whole file from an AI app (Claude) works for videos over 1 GB too: only the video\'s sound is sent to be transcribed.',
