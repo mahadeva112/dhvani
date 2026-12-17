@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.188',
+    changes: [
+      'Paste script: a line can now end right after a pause typed with no spaces ("…के प्रति,...तब...हर"), so the words said after the speaker\'s pause go to the next line, not the one before.',
+      'One continuous read: each line is cut from the read in silence, never in the middle of a word. A line read with no pause before its neighbour is voiced again on its own.',
+    ],
+  },
+  {
     version: '1.5.187',
     changes: [
       'Transcribe pressed right after adding a video waits a moment ("Reading the sound first") and then sends only the sound, never the video, so a video over 1 GB no longer fails.',
