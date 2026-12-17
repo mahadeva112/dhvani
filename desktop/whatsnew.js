@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.180',
+    changes: [
+      'ClickUp Expert view: open it from From ClickUp. Every task in one table with views, search and sorting, and the picked task beside it: change its fields, read and write comments, add to Logs, and start or stop your ClickUp timer.',
+      'Pick several tasks (X) to log a line or move them all at once. A task\'s status changes only when you pick one and press Move. J/K move, Space hides the panel, Enter opens the task in Dhvani.',
+    ],
+  },
+  {
     version: '1.5.179',
     changes: [
       'Export for DaVinci Resolve shows what goes in as a table of tracks, what Resolve gets, and the lines to check, with no timeline: Resolve opens its own. Open › takes a line to the Dub page.',
