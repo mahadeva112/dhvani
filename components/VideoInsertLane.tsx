@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, Clapperboard, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Images, Languages, Link2, Loader2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
+import { Droplets, Layers, Image as ImageIcon, ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, Clapperboard, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Images, Languages, Link2, Loader2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
 import { useGenerateBoxes, type DirectorSource, type GenerateBox, type RegenerateHost } from './GenerateBoxes';
 import type { TextItem } from '../services/textOverlay';
 import { boxLook } from '../services/visualDirector';
@@ -25,6 +25,15 @@ import {
   TRANSFORM_KEYS,
   CROP_KEYS,
   cropAt,
+  BLEND_CSS,
+  DEFAULT_BLUR_BOX,
+  blurSigma,
+  blurBox as blurBoxOf,
+  withKey,
+  isImageFile,
+  stillClip,
+  STILL_FILE_SECONDS,
+  STILL_SECONDS,
   cleanKeys,
   easeAt,
   keyBase,
@@ -63,6 +72,7 @@ import { VideoInsertFilmStrip } from './VideoInsertFilmStrip';
 import { ToolButton, type ExtraLane, type LaneClock } from './SyncEditTimeline';
 import { useLiveFrame } from './useLiveTime';
 import { KeyEaseMenu } from './KeyedRange';
+import { blurBoxFile, solidFile } from '../services/stillFiles';
 import { clockStalled, createFollowState, followClock, seekLanded } from '../services/videoFollow';
 
 const readDuration = (file: File, signal: AbortSignal) =>
@@ -256,6 +266,23 @@ export const useVideoInsertLanes = (
     const notes: string[] = [];
     try {
       for (const file of files) {
+        if (isImageFile(file)) {
+          // A picture (logo, watermark, poster): held for a few seconds, no sound; drag its edge for longer.
+          const { clips: current, limit: end } = latest.current;
+          const taken = [...current, ...ready.map(({ clip }) => clip)];
+          const fresh = stillClip(crypto.randomUUID(), file, at, track ?? 2, 'image');
+          if (!(videoInsertEnd(fresh, end) > fresh.start)) {
+            errors.push(`No room for ${file.name}: the playhead is at the end of the video.`);
+            continue;
+          }
+          const onTrack = freeVideoTrack(fresh, taken, end, track ?? 2);
+          if (track !== undefined && onTrack !== track) notes.push(`${file.name} went on V${onTrack}: V${track} has a clip there.`);
+          const clip = { ...fresh, track: onTrack };
+          ready.push({ clip, audio: null });
+          at = videoInsertEnd(clip, end);
+          track = onTrack;
+          continue;
+        }
         const duration = await readDuration(file, task.signal);
         if (task.signal.aborted) return;
         if (!(duration > 0)) {
@@ -308,6 +335,30 @@ export const useVideoInsertLanes = (
       importTask.current = null;
       if (!task.signal.aborted) setImporting(false);
     }
+  };
+
+  /** A solid colour or a blur box at the playhead, on the first video track with room (the picked clip's track first). */
+  const addMade = async (kind: 'solid' | 'blur') => {
+    const size = generation?.pictureSize;
+    const file = kind === 'solid' ? await solidFile('#101014', size && size.height > 0 ? size.width / size.height : 16 / 9) : await blurBoxFile();
+    const { clips: current, limit: end } = latest.current;
+    const chosen = current.find((c) => c.id === picked);
+    const at = ms(now());
+    const fresh = stillClip(crypto.randomUUID(), file, at, chosen ? insertTrack(chosen) : 2, kind, STILL_SECONDS, kind === 'solid' ? { color: '#101014' } : {});
+    if (!(videoInsertEnd(fresh, end) > fresh.start)) {
+      setMessage('No room: the playhead is at the end of the video.');
+      return;
+    }
+    let track = freeVideoTrack(fresh, current, end, insertTrack(fresh));
+    while (locked.has(track) && track < 64) track = freeVideoTrack(fresh, current, end, track + 1);
+    const placed = placeVideoInsert({ ...fresh, track }, at, current, end, track);
+    if (!placed) {
+      setMessage('No room for it at the playhead.');
+      return;
+    }
+    change([...current, placed]);
+    pick(placed.id);
+    setMessage(kind === 'blur' ? `Blur box on V${track}: drag it on the picture, size it in the Inspector.` : `Solid colour on V${track}: pick its colour in the Inspector.`);
   };
 
   /** A generated clip into its box: at the box's place, or on a free track over it when something moved in meanwhile. */
@@ -631,6 +682,17 @@ export const useVideoInsertLanes = (
     setImporting(true);
     setMessage('');
     try {
+      if (isImageFile(file)) {
+        // A picture in the clip's place: held for the clip's whole length, no sound.
+        const { clips: current, limit: end } = latest.current;
+        const old = current.find((c) => c.id === id);
+        if (!old) return null;
+        const { detached: _d, speed: _s, color: _c, box: _b, blur: _bl, stabilise: _st, ...kept } = old;
+        const fresh: VideoInsert = { ...kept, id: crypto.randomUUID(), file, duration: STILL_FILE_SECONDS, from: 0, length: ms(videoInsertEnd(old, end) - old.start), freeze: true, still: 'image' };
+        latest.current.onChange(current.map((c) => (c.id === id ? fresh : c)), end, [], { linked: true });
+        pick(fresh.id);
+        return fresh.id;
+      }
       const duration = await readDuration(file, task.signal);
       if (task.signal.aborted) return null;
       const { clips: current, limit: end } = latest.current;
@@ -641,16 +703,17 @@ export const useVideoInsertLanes = (
         return null;
       }
       const length = videoInsertEnd(old, end) - old.start;
+      const held = old.freeze && !old.still;
       const speed = old.freeze ? 1 : insertSpeed(old);
-      const { detached: _, ...kept } = old;
+      const { detached: _, still: _still, color: _color, box: _box, blur: _blur, ...kept } = old;
       const fresh: VideoInsert = {
         ...kept,
         id: crypto.randomUUID(),
         file,
         duration,
         from: 0,
-        length: ms(Math.min(length, old.freeze ? length : duration / speed)),
-        freeze: old.freeze && duration > 0 ? true : undefined,
+        length: ms(Math.min(length, held ? length : duration / speed)),
+        freeze: old.freeze && !old.still && duration > 0 ? true : undefined,
       };
       let audio: VideoInsertAudio[] = [];
       try {
@@ -1053,8 +1116,12 @@ export const useVideoInsertLanes = (
           <>
             {/* The pictures under the name band (Resolve's look); the band itself is the button's label */}
             <div className={`absolute inset-x-0 bottom-0 ${view === 'name' ? 'top-0' : 'top-[15px]'} rounded-b-[3px] overflow-hidden pointer-events-none`}>
-              <VideoInsertFilmStrip file={clip.file} start={clip.start} end={end} from={from} lane={lane} view={view} />
-              {clip.freeze && (
+              {clip.still ? (
+                <StillStrip clip={clip} view={view} />
+              ) : (
+                <VideoInsertFilmStrip file={clip.file} start={clip.start} end={end} from={from} lane={lane} view={view} />
+              )}
+              {clip.freeze && !clip.still && (
                 <span className="absolute inset-0" style={{ background: 'repeating-linear-gradient(90deg, rgba(56,189,248,.38) 0 2px, transparent 2px 6px)' }} />
               )}
               {fadeIn > 0 && (
@@ -1095,7 +1162,25 @@ export const useVideoInsertLanes = (
               <span className={`relative min-w-0 flex-1 flex items-center gap-1.5 px-1.5 ${view === 'name' ? 'h-full' : 'h-[15px] rounded-t-[2px] bg-violet-800'}`}>
                 {linked && !clip.freeze && !clip.detached && <Link2 className="shrink-0 w-3 h-3 text-violet-300" aria-label="Linked to its sound" />}
                 {clip.detached && <Unlink2 className="shrink-0 w-3 h-3 text-slate-400" aria-label="Its sound is detached" />}
-                {clip.freeze ? <Snowflake className="shrink-0 w-3.5 h-3.5 text-sky-300" aria-label="Freeze frame" /> : <Film className="shrink-0 w-3.5 h-3.5" aria-hidden="true" />}
+                {clip.still === 'image' ? (
+                  <ImageIcon className="shrink-0 w-3.5 h-3.5 text-emerald-300" aria-label="Picture" />
+                ) : clip.still === 'solid' ? (
+                  <span className="shrink-0 w-3 h-3 rounded-[2px] border border-white/40" style={{ background: clip.color ?? '#000' }} aria-label="Solid colour" />
+                ) : clip.still === 'blur' ? (
+                  <Droplets className="shrink-0 w-3.5 h-3.5 text-sky-300" aria-label="Blur box" />
+                ) : clip.freeze ? (
+                  <Snowflake className="shrink-0 w-3.5 h-3.5 text-sky-300" aria-label="Freeze frame" />
+                ) : (
+                  <Film className="shrink-0 w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                {clip.blend && clip.blend !== 'normal' && <span className="shrink-0 text-[9px] uppercase tracking-wide text-violet-300" title={`Blend: ${clip.blend}`}>{clip.blend}</span>}
+                {clip.stabilise && <span className="shrink-0 text-[9px] uppercase tracking-wide text-emerald-300" title="Steadied in the MP4">Stab</span>}
+                {clip.compound && (
+                  <span className="shrink-0 max-w-[50%] inline-flex items-center gap-0.5 rounded-[2px] bg-amber-400 px-1 text-[9px] font-semibold leading-[12px] text-[#1a1300]" title={`Compound clip "${clip.compound.name}": picked and moved as one`}>
+                    <Layers className="shrink-0 w-2.5 h-2.5" aria-hidden="true" />
+                    <span className="truncate">{clip.compound.name}</span>
+                  </span>
+                )}
                 <span className="truncate">{clip.file.name}</span>
               </span>
               {speed !== 1 && (
@@ -1426,7 +1511,7 @@ export const useVideoInsertLanes = (
         ref={replacer}
         type="file"
         hidden
-        accept="video/*,.mkv,.m4v,.mov,.mxf,.mts,.m2ts,.avi"
+        accept="video/*,.mkv,.m4v,.mov,.mxf,.mts,.m2ts,.avi,image/png,image/jpeg,image/webp"
         onChange={(e) => {
           const file = e.currentTarget.files?.[0];
           e.currentTarget.value = '';
@@ -1439,7 +1524,7 @@ export const useVideoInsertLanes = (
         ref={picker}
         type="file"
         hidden
-        accept="video/*,.mkv,.m4v,.mov,.mxf,.mts,.m2ts,.avi"
+        accept="video/*,.mkv,.m4v,.mov,.mxf,.mts,.m2ts,.avi,image/png,image/jpeg,image/webp"
         multiple
         onChange={(e) => {
           const files = [...(e.currentTarget.files ?? [])];
@@ -1576,6 +1661,7 @@ export const useVideoInsertLanes = (
     toggleDetach,
     replace,
     importFiles,
+    addMade,
     /** Shift + G: a Generate box at the playhead. */
     generateAtPlayhead: () => gen.addAtPlayhead(),
     placeFromSource,
@@ -1737,6 +1823,95 @@ const useObjectUrl = (file: File) => {
   return url;
 };
 
+/**
+ * A blur box: what is under it blurred, inside its box, moving with its
+ * position keyframes and fading with its opacity and fades (as the MP4 draws it).
+ */
+const BlurLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer, clock }) => {
+  const box = useRef<HTMLDivElement>(null);
+  const size = layer.box ?? DEFAULT_BLUR_BOX;
+  const follow = (t: number) => {
+    const b = box.current;
+    if (!b) return;
+    const alpha = layerAlpha(layer, t);
+    b.style.opacity = String(alpha);
+    b.style.visibility = alpha > 0 ? 'visible' : 'hidden';
+    const { x, y } = transformAt(layer.transform, layer.keys, t);
+    b.style.left = `${(0.5 + x - size.w / 2) * 100}%`;
+    b.style.top = `${(0.5 + y - size.h / 2) * 100}%`;
+  };
+  useLiveFrame(clock.currentTime, clock.isPlaying, clock.getLiveTime, follow);
+  useEffect(() => follow(clock.getLiveTime?.() ?? clock.currentTime));
+  // Its strength in cqh: the MP4's sigma at 1080 lines, as a share of the frame's height.
+  const blur = `blur(${(blurSigma(layer.blur, 1080) / 1080) * 100}cqh)`;
+  return (
+    <div
+      ref={box}
+      className="absolute pointer-events-none"
+      style={{ width: `${size.w * 100}%`, height: `${size.h * 100}%`, visibility: 'hidden', backdropFilter: blur, WebkitBackdropFilter: blur }}
+    />
+  );
+};
+
+/** An image or solid colour clip: one picture, placed, cropped, keyed and faded like a video clip's. */
+const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer, clock }) => {
+  const url = useObjectUrl(layer.file);
+  const box = useRef<HTMLDivElement>(null);
+  const img = useRef<HTMLImageElement>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const moving = hasKeys(layer.keys, TRANSFORM_KEYS);
+  const cropKeyed = hasKeys(layer.keys, CROP_KEYS);
+  const follow = (t: number) => {
+    const b = box.current;
+    const v = img.current;
+    if (!b || !v) return;
+    const alpha = layerAlpha(layer, t);
+    b.style.opacity = String(alpha);
+    b.style.visibility = alpha > 0 ? 'visible' : 'hidden';
+    const dip = dipCss(layerDip(layer, t));
+    if (b.style.filter !== dip) b.style.filter = dip;
+    const shownPart = revealCss(layer, t);
+    if (b.style.clipPath !== shownPart.clipPath) b.style.clipPath = shownPart.clipPath;
+    if (b.style.transform !== shownPart.transform) b.style.transform = shownPart.transform;
+    if (moving) {
+      const { zoom, x, y, rotation } = transformAt(layer.transform, layer.keys, t);
+      v.style.transform = `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})`;
+    }
+    if (cropKeyed) {
+      const k = cropAt(layer.crop, layer.keys, t);
+      v.style.clipPath = `inset(${k.top * 100}% ${k.right * 100}% ${k.bottom * 100}% ${k.left * 100}%)`;
+    }
+  };
+  useLiveFrame(clock.currentTime, clock.isPlaying, clock.getLiveTime, follow);
+  useEffect(() => follow(clock.getLiveTime?.() ?? clock.currentTime));
+  if (!url) return null;
+  const { zoom, x, y, rotation } = layer.transform;
+  const c = layer.crop;
+  return (
+    <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden', mixBlendMode: layer.blend ? (BLEND_CSS[layer.blend] as React.CSSProperties['mixBlendMode']) : undefined }}>
+      <img
+        ref={img}
+        src={url}
+        alt=""
+        draggable={false}
+        onLoad={(e) => {
+          const v = e.currentTarget;
+          if (v.naturalWidth) setSize({ w: v.naturalWidth, h: v.naturalHeight });
+          follow(clock.getLiveTime?.() ?? clock.currentTime);
+        }}
+        className="block max-w-none"
+        style={{
+          width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',
+          aspectRatio: size ? `${size.w} / ${size.h}` : undefined,
+          objectFit: 'fill',
+          clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
+          transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
+        }}
+      />
+    </div>
+  );
+};
+
 /** One clip's picture over the frame: fitted, cropped, zoomed, turned, moved, and faded as the clock goes. */
 const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer, clock }) => {
   const url = useObjectUrl(layer.file);
@@ -1796,7 +1971,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const { zoom, x, y, rotation } = layer.transform;
   const c = layer.crop;
   return (
-    <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden' }}>
+    <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden', mixBlendMode: layer.blend ? (BLEND_CSS[layer.blend] as React.CSSProperties['mixBlendMode']) : undefined }}>
       <video
         ref={video}
         src={url}
@@ -1828,6 +2003,16 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   );
 };
 
+/** A still's look on its lane: the picture repeated (an image, a colour), or a blur box's soft stripes. */
+const StillStrip: React.FC<{ clip: VideoInsert; view: 'film' | 'ends' | 'name' }> = ({ clip, view }) => {
+  const url = useObjectUrl(clip.file);
+  if (view === 'name') return null;
+  if (clip.still === 'blur')
+    return <span className="absolute inset-0" style={{ background: 'repeating-linear-gradient(135deg, rgba(125,211,252,.28) 0 6px, rgba(125,211,252,.08) 6px 12px)' }} />;
+  if (clip.still === 'solid') return <span className="absolute inset-0" style={{ background: clip.color ?? '#000' }} />;
+  return url ? <span className="absolute inset-0 bg-black/60" style={{ backgroundImage: `url(${url})`, backgroundSize: 'auto 100%', backgroundRepeat: view === 'ends' ? 'no-repeat' : 'repeat-x' }} /> : null;
+};
+
 /** How far ahead (and behind) of the playhead a clip's picture is made ready, seconds. */
 const MOUNT_AHEAD = 2;
 
@@ -1836,7 +2021,95 @@ const MOUNT_AHEAD = 2;
  * near the playhead in a layer of its own, bottom track first, so a smaller,
  * see-through or fading clip shows the ones under it.
  */
-export const VideoInsertPicture: React.FC<{ clips: VideoInsert[]; limit: number; clock: ReviewClock; tracks?: VideoTracks | null }> = ({ clips, limit, clock, tracks }) => {
+/**
+ * The picked blur box on the picture: a dashed frame to drag (its place; a
+ * keyframe at the playhead once its place is keyed) and a corner to size it.
+ */
+const BlurBoxEditor: React.FC<{ clip: VideoInsert; clock: ReviewClock; limit: number; onChange: (clip: VideoInsert) => void }> = ({ clip, clock, limit, onChange }) => {
+  const frame = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ mode: 'move' | 'size'; x: number; y: number; w: number; h: number; px: number; py: number; rect: DOMRect } | null>(null);
+  const t = clock.getLiveTime?.() ?? clock.currentTime;
+  const end = videoInsertEnd(clip, limit);
+  if (!(t >= clip.start && t < end)) return null;
+  const keys = cleanKeys(clip.keys);
+  const kt = t - keyBase(clip);
+  const at = transformAt({ zoom: 1, x: clip.transform?.x ?? 0, y: clip.transform?.y ?? 0, rotation: 0 }, keys, kt);
+  const size = blurBoxOf(clip);
+  const place = (x: number, y: number, w: number, h: number) => {
+    const el = frame.current;
+    if (!el) return;
+    el.style.left = `${(0.5 + x - w / 2) * 100}%`;
+    el.style.top = `${(0.5 + y - h / 2) * 100}%`;
+    el.style.width = `${w * 100}%`;
+    el.style.height = `${h * 100}%`;
+  };
+  const next = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d) return null;
+    const dx = (e.clientX - d.px) / d.rect.width;
+    const dy = (e.clientY - d.py) / d.rect.height;
+    if (d.mode === 'move') return { x: Math.min(0.5, Math.max(-0.5, d.x + dx)), y: Math.min(0.5, Math.max(-0.5, d.y + dy)), w: d.w, h: d.h };
+    return { x: d.x, y: d.y, w: Math.min(1, Math.max(0.02, d.w + dx * 2)), h: Math.min(1, Math.max(0.02, d.h + dy * 2)) };
+  };
+  const start = (mode: 'move' | 'size') => (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const rect = frame.current?.parentElement?.getBoundingClientRect();
+    if (!rect) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { mode, x: at.x, y: at.y, w: size.w, h: size.h, px: e.clientX, py: e.clientY, rect };
+  };
+  const move = (e: React.PointerEvent) => {
+    const n = next(e);
+    if (n) place(n.x, n.y, n.w, n.h);
+  };
+  const up = (e: React.PointerEvent) => {
+    const n = next(e);
+    drag.current = null;
+    if (!n) return;
+    let out: VideoInsert = { ...clip, box: { w: n.w, h: n.h } };
+    if (keys?.x?.length || keys?.y?.length) {
+      // Its place is keyed: the move goes into a keyframe at the playhead.
+      let k = keys;
+      if (keys?.x?.length) k = withKey(k, 'x', kt, n.x);
+      if (keys?.y?.length) k = withKey(k, 'y', kt, n.y);
+      out = { ...out, keys: k ?? undefined, transform: { ...clip.transform, ...(keys?.x?.length ? {} : { x: n.x }), ...(keys?.y?.length ? {} : { y: n.y }) } };
+    } else out = { ...out, transform: { ...clip.transform, x: n.x, y: n.y } };
+    onChange(out);
+  };
+  return (
+    <div
+      ref={frame}
+      role="button"
+      aria-label="Blur box: drag to move it, drag its corner to size it"
+      title="Blur box: drag to move it (a keyframe at the playhead once its place is keyed) · drag the corner to size it"
+      className="absolute pointer-events-auto border-[1.5px] border-dashed border-amber-300 rounded-[3px] cursor-move touch-none"
+      style={{ left: `${(0.5 + at.x - size.w / 2) * 100}%`, top: `${(0.5 + at.y - size.h / 2) * 100}%`, width: `${size.w * 100}%`, height: `${size.h * 100}%` }}
+      onPointerDown={start('move')}
+      onPointerMove={move}
+      onPointerUp={up}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      <span
+        aria-hidden="true"
+        className="absolute -right-[5px] -bottom-[5px] w-[10px] h-[10px] bg-amber-300 border border-amber-900 rounded-[2px] cursor-nwse-resize"
+        onPointerDown={start('size')}
+        onPointerMove={move}
+        onPointerUp={up}
+      />
+    </div>
+  );
+};
+
+export const VideoInsertPicture: React.FC<{
+  clips: VideoInsert[];
+  limit: number;
+  clock: ReviewClock;
+  tracks?: VideoTracks | null;
+  /** The clip picked on its lane, and how to save it: a blur box gets a frame to drag on the picture. */
+  picked?: { id: string; onChange: (clip: VideoInsert) => void } | null;
+}> = ({ clips, limit, clock, tracks, picked = null }) => {
   const layers = useMemo(() => insertLayers(clips, limit, tracks), [clips, limit, tracks]);
   const near = (t: number) =>
     layers
@@ -1857,8 +2130,12 @@ export const VideoInsertPicture: React.FC<{ clips: VideoInsert[]; limit: number;
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none [container-type:size]">
       {layers.filter((l) => shown.has(l.id)).map((l) => (
-        <ClipLayer key={l.id} layer={l} clock={clock} />
+        l.still === 'blur' ? <BlurLayer key={l.id} layer={l} clock={clock} /> : l.still ? <StillLayer key={l.id} layer={l} clock={clock} /> : <ClipLayer key={l.id} layer={l} clock={clock} />
       ))}
+      {(() => {
+        const clip = picked ? clips.find((c) => c.id === picked.id) : null;
+        return clip?.still === 'blur' && picked ? <BlurBoxEditor key={`${clip.id}`} clip={clip} clock={clock} limit={limit} onChange={picked.onChange} /> : null;
+      })()}
     </div>
   );
 };

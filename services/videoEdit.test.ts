@@ -543,6 +543,39 @@ test('V1 cuts: Blade, leave a piece out, put it back, join', async () => {
   assert.deepEqual(clampTrim({ ...out, start: 15 }, 60), { start: 15, end: 60, splits: [20], removed: [{ start: 15, end: 20 }] });
 });
 
+test('Scene detect: V1 cut at every shot change, inside the trim, none twice', async () => {
+  const { splitV1AtShots, splitV1 } = await import('./videoEdit.ts');
+  const trim = splitV1(clampTrim({ start: 2, end: 50 }, 60), 10, 60)!;
+  const { trim: cut, added } = splitV1AtShots(trim, [30, 1, 10.01, 20, 55], 60);
+  assert.deepEqual(cut.splits, [10, 20, 30], 'outside the trim and on a cut already skipped');
+  assert.equal(added, 2);
+  assert.equal(cut.removed, undefined, 'nothing left out');
+});
+
+test('compound clips: made, copied as a new one, tidied, broken apart', async () => {
+  const { makeCompound, breakCompound, tidyCompounds, compoundMembers, pasteVideoInserts } = await import('./videoEdit.ts');
+  const file = new File(['x'], 'a.mp4');
+  const clips = [
+    { id: 'a', file, start: 0, duration: 4, track: 2 },
+    { id: 'b', file, start: 4, duration: 4, track: 3 },
+    { id: 'c', file, start: 9, duration: 2, track: 2 },
+  ];
+  assert.equal(makeCompound(clips, new Set(['a']), 'k', 'One'), clips, 'one clip is no compound');
+  const made = makeCompound(clips, new Set(['a', 'b']), 'k', ' Intro ');
+  assert.deepEqual(compoundMembers(made, 'k').map((c) => c.id), ['a', 'b']);
+  assert.equal(made[0].compound?.name, 'Intro');
+  let n = 0;
+  const pasted = pasteVideoInserts(made.slice(0, 2), 20, made, 60, () => `new${n++}`);
+  const ids = new Set(pasted.map((p) => p.clip.compound?.id));
+  assert.equal(ids.size, 1, 'the copies are one compound');
+  assert.ok(!ids.has('k'), 'a new one, not the first');
+  const alone = pasteVideoInserts([made[0]], 30, made, 60, () => `x${n++}`);
+  assert.equal(alone[0].clip.compound, undefined, 'one clip copied out of a compound is single');
+  const left = tidyCompounds(made.filter((c) => c.id !== 'b'));
+  assert.equal(left[0].compound, undefined, 'a compound of one is single again');
+  assert.ok(breakCompound(made, 'k').every((c) => !c.compound));
+});
+
 test('keyframe eases, moving a keyframe time, crop keys and dynamic zoom', async () => {
   const { keyValue, cleanKeys, withEase, easeAt, withKey, moveKeyTime, cropAt, dynamicZoomKeys, shiftKeys, mainKeys } = await import('./videoEdit.ts');
   assert.ok(keyValue([{ t: 0, v: 0, e: 'out' }, { t: 2, v: 1 }], 1, 9) > 0.5, 'ease out is past half at the middle');
@@ -573,4 +606,29 @@ test('keyframe eases, moving a keyframe time, crop keys and dynamic zoom', async
   const pan = dynamicZoomKeys(null, { zoom: 1, x: 0, y: 0, rotation: 0 }, 0, 4, 'panLeft');
   assert.ok((pan?.x?.[0].v ?? 0) > 0 && (pan?.x?.[1].v ?? 0) < 0, 'pans left');
   assert.ok(Math.abs(pan?.x?.[0].v ?? 1) <= (1.15 - 1) / 2, 'no edge shows');
+});
+
+test('pack 5: stills, blur boxes, blend modes and stabilise reach the layers', async () => {
+  const { stillClip, isImageFile, insertLayers, insertLength, blurSigma, blurBox, clipBlend, STILL_SECONDS } = await import('./videoEdit.ts');
+  assert.ok(isImageFile({ name: 'logo.png', type: 'image/png' }));
+  assert.ok(isImageFile({ name: 'logo.JPG', type: '' }));
+  assert.ok(!isImageFile({ name: 'a.svg', type: 'image/svg+xml' }), 'no SVG');
+  assert.ok(!isImageFile({ name: 'clip.mp4', type: 'video/mp4' }));
+  const file = new File([], 'logo.png', { type: 'image/png' });
+  const img = stillClip('i', file, 2, 3, 'image');
+  assert.equal(img.freeze, true);
+  assert.equal(insertLength(img), STILL_SECONDS);
+  const blur = stillClip('b', file, 0, 2, 'blur');
+  assert.deepEqual(blurBox(blur), { w: 0.25, h: 0.34 });
+  assert.deepEqual(blurBox({ box: { w: 5, h: -1 } }), { w: 1, h: 0.02 }, 'held in range');
+  assert.equal(clipBlend({ blend: 'nonsense' as never }), 'normal');
+  assert.ok(blurSigma(1, 2160) > blurSigma(1, 1080), 'stronger on a bigger frame');
+  const layers = insertLayers([img, { ...blur, blend: 'screen' }, { id: 'v', file: new File([], 'v.mp4'), start: 10, duration: 5, blend: 'multiply', stabilise: true }], 60);
+  const byId = Object.fromEntries(layers.map((l) => [l.id, l]));
+  assert.equal(byId.i.still, 'image');
+  assert.equal(byId.b.still, 'blur');
+  assert.equal(byId.b.blend, undefined, 'a blur box has no blend');
+  assert.deepEqual(byId.b.box, { w: 0.25, h: 0.34 });
+  assert.equal(byId.v.blend, 'multiply');
+  assert.equal(byId.v.stabilise, true);
 });

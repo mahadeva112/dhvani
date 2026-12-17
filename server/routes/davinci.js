@@ -328,7 +328,16 @@ davinciRouter.post(
         return Object.keys(out).length > 0 ? out : null;
       };
       const inserts = [];
+      /** 62.5 -> "1:02.5", for notes. */
+      const at = (s) => `${Math.floor(num(s) / 60)}:${(num(s) % 60).toFixed(1).padStart(4, '0')}`;
       for (const clip of Array.isArray(req.body?.inserts) ? req.body.inserts : []) {
+        // Pack 5: a blur box has no picture of its own; a blend mode and stabilise are set in Resolve.
+        if (clip?.still === 'blur') {
+          notes.push(`The blur box at ${at(clip.start)} on V${num(clip.track, 2)} is left out: blur that spot with Resolve's own Blur (Effects → ResolveFX Blur)`);
+          continue;
+        }
+        if (['screen', 'multiply', 'overlay', 'add'].includes(clip?.blend)) notes.push(`The clip at ${at(clip.start)} on V${num(clip.track, 2)} uses ${clip.blend === 'add' ? 'Add' : clip.blend[0].toUpperCase() + clip.blend.slice(1)}: set its Composite Mode in Resolve's Inspector`);
+        if (clip?.stabilise === true) notes.push(`The clip at ${at(clip.start)} on V${num(clip.track, 2)} is steadied in the MP4 only: use Resolve's Stabilizer on it`);
         const { file, info } = await insertInfo(clip?.file);
         if (!info.hasVideo) {
           notes.push(`${path.basename(file)} has no picture, so it is left off V${num(clip.track, 2)}`);
@@ -355,7 +364,15 @@ davinciRouter.post(
       for (const part of Array.isArray(req.body?.insertSounds) ? req.body.insertSounds : []) {
         const { file, info } = await insertInfo(part?.file);
         if (!info.hasAudio) continue;
-        insertSounds.push({ file, info, lane: Math.max(0, Math.round(num(part.lane))), name: String(part.name || ''), start: Math.max(0, num(part.start)), from: Math.max(0, num(part.from)), to: Math.max(0, num(part.to)), speed: Math.min(4, Math.max(0.25, num(part.speed, 1))), gainDb: num(part.gainDb), enabled: part.enabled !== false });
+        // Its volume line (pack 6): points at seconds of its file, dB.
+        const vol = Array.isArray(part.vol)
+          ? part.vol
+              .slice(0, 500)
+              .map((k) => ({ t: num(k?.t, NaN), db: Math.min(12, Math.max(-60, num(k?.db, NaN))) }))
+              .filter((k) => Number.isFinite(k.t) && Number.isFinite(k.db))
+              .sort((a, b) => a.t - b.t)
+          : [];
+        insertSounds.push({ file, info, lane: Math.max(0, Math.round(num(part.lane))), name: String(part.name || ''), start: Math.max(0, num(part.start)), from: Math.max(0, num(part.from)), to: Math.max(0, num(part.to)), speed: Math.min(4, Math.max(0.25, num(part.speed, 1))), gainDb: num(part.gainDb), enabled: part.enabled !== false, ...(vol.length > 0 && { vol }) });
       }
       // The Screen page's replacements: PNGs, their size from their own header.
       const stills = [];

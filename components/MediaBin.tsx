@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, Film, Loader2, Plus, Trash2, Upload } from 'lucide-react';
-import { mediaKey, type MediaItem, type VideoInsert } from '../services/videoEdit';
+import { AudioLines, Droplets, Film, Image as ImageIcon, Loader2, Plus, Square, Trash2, Upload } from 'lucide-react';
+import { STILL_SECONDS, isImageFile, mediaKey, type MediaItem, type VideoInsert } from '../services/videoEdit';
 
 /*
  * Video edit's Media bin: the videos and sound brought into the project,
@@ -15,7 +15,7 @@ export const MEDIA_DRAG_TYPE = 'application/x-dhvani-media';
 const AUDIO_NAME = /\.(wav|wave|mp3|flac|ogg|oga|opus|m4a|aac|aif|aiff|caf|weba|mka)$/i;
 const VIDEO_NAME = /\.(mp4|m4v|mov|webm|mkv|avi|mpe?g|ts|mts|m2ts|3gp|wmv|ogv)$/i;
 const kindOf = (file: File): MediaItem['kind'] | null =>
-  /^audio\//i.test(file.type) || (!file.type && AUDIO_NAME.test(file.name)) ? 'audio' : /^video\//i.test(file.type) || VIDEO_NAME.test(file.name) ? 'video' : null;
+  isImageFile(file) ? 'image' : /^audio\//i.test(file.type) || (!file.type && AUDIO_NAME.test(file.name)) ? 'audio' : /^video\//i.test(file.type) || VIDEO_NAME.test(file.name) ? 'video' : null;
 
 /** 62.4 -> "1:02", 3725 -> "1:02:05" */
 const length = (seconds: number) => {
@@ -26,11 +26,37 @@ const length = (seconds: number) => {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 };
 
-/** Reads a file's length (and, for a video, its size and one small still); null when it cannot play here. */
-const readMedia = (file: File, kind: MediaItem['kind']): Promise<Omit<MediaItem, 'id' | 'file' | 'kind'> | null> =>
+/** A picture's size and a small still of it; null when it can't be read. */
+const readImage = (file: File): Promise<Omit<MediaItem, 'id' | 'file' | 'kind'> | null> =>
   new Promise((resolve) => {
     const url = URL.createObjectURL(file);
-    const el = document.createElement(kind);
+    const img = new Image();
+    img.onload = () => {
+      let thumb: string | null = null;
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = Math.max(1, Math.round((240 * img.naturalHeight) / Math.max(1, img.naturalWidth)));
+        canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
+        thumb = canvas.toDataURL('image/png');
+      } catch {
+        thumb = null;
+      }
+      URL.revokeObjectURL(url);
+      resolve(img.naturalWidth > 0 ? { duration: STILL_SECONDS, thumb, width: img.naturalWidth, height: img.naturalHeight } : null);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+
+/** Reads a file's length (and, for a video, its size and one small still); null when it cannot play here. */
+const readMedia = (file: File, kind: MediaItem['kind']): Promise<Omit<MediaItem, 'id' | 'file' | 'kind'> | null> =>
+  kind === 'image' ? readImage(file) : new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const el = document.createElement(kind === 'audio' ? 'audio' : 'video');
     let settled = false;
     const finish = (value: Omit<MediaItem, 'id' | 'file' | 'kind'> | null) => {
       if (settled) return;
@@ -148,7 +174,9 @@ export const MediaBin: React.FC<{
   only?: 'audio';
   /** The Effects Library's one search: files by name. */
   query?: string;
-}> = ({ items, onChange, inserts, source, onAddVideo, onOpen, only, query }) => {
+  /** Makes a solid colour or a blur box at the playhead. */
+  onAddMade?: (kind: 'solid' | 'blur') => void;
+}> = ({ items, onChange, inserts, source, onAddVideo, onOpen, only, query, onAddMade }) => {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [over, setOver] = useState(false);
@@ -166,7 +194,8 @@ export const MediaBin: React.FC<{
     const held = new Set(items.map((item) => mediaKey(item.file)));
     const extra: MediaItem[] = [...firstOf.entries()]
       .filter(([key]) => !held.has(key))
-      .map(([key, clip]) => ({ id: `on:${key}`, file: clip.file, kind: 'video' as const, duration: clip.duration, thumb: null }));
+      .filter(([, clip]) => clip.still !== 'solid' && clip.still !== 'blur')
+      .map(([key, clip]) => ({ id: `on:${key}`, file: clip.file, kind: clip.still === 'image' ? ('image' as const) : ('video' as const), duration: clip.still ? STILL_SECONDS : clip.duration, thumb: null }));
     return { used: count, loose: extra };
   }, [inserts, items]);
 
@@ -180,7 +209,7 @@ export const MediaBin: React.FC<{
     for (const file of files) {
       const kind = kindOf(file);
       if (!kind) {
-        notes.push(`${file.name} is not a video or sound file.`);
+        notes.push(`${file.name} is not a video, picture or sound file.`);
         continue;
       }
       if (held.has(mediaKey(file))) {
@@ -249,7 +278,7 @@ export const MediaBin: React.FC<{
           ref={input}
           type="file"
           multiple
-          accept={only === 'audio' ? 'audio/*' : 'video/*,audio/*'}
+          accept={only === 'audio' ? 'audio/*' : 'video/*,audio/*,image/png,image/jpeg,image/webp'}
           className="hidden"
           onChange={(e) => {
             const files = [...(e.currentTarget.files ?? [])];
@@ -261,12 +290,33 @@ export const MediaBin: React.FC<{
           type="button"
           onClick={() => input.current?.click()}
           disabled={busy}
-          title={only === 'audio' ? 'Bring music or sounds into the bin. You can also drop files here.' : 'Bring videos or sound into the bin. You can also drop files here.'}
+          title={only === 'audio' ? 'Bring music or sounds into the bin. You can also drop files here.' : 'Bring videos, pictures (PNG, JPEG: a logo, a watermark) or sound into the bin. You can also drop files here.'}
           className="h-7 px-2.5 rounded-lg bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-white text-[12px] font-medium flex items-center gap-1.5 cursor-default"
         >
           <Upload className="w-3.5 h-3.5" /> Import
         </button>
       </div>
+      {onAddMade && !only && (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Make at the playhead">
+          <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold mr-1">Make</span>
+          <button
+            type="button"
+            onClick={() => onAddMade('solid')}
+            title="A solid colour clip at the playhead, on the first video track with room: pick its colour in the Inspector"
+            className="h-7 px-2 rounded-lg border border-[#2a2c32] bg-[#16171b] hover:border-violet-400/60 text-[11.5px] text-slate-200 flex items-center gap-1.5 cursor-default whitespace-nowrap"
+          >
+            <Square className="w-3.5 h-3.5 fill-slate-300 text-slate-300" /> Solid colour
+          </button>
+          <button
+            type="button"
+            onClick={() => onAddMade('blur')}
+            title="A blur box at the playhead: it blurs a face or a name under it. Drag it on the picture, size it in the Inspector, key its place to follow"
+            className="h-7 px-2 rounded-lg border border-[#2a2c32] bg-[#16171b] hover:border-violet-400/60 text-[11.5px] text-slate-200 flex items-center gap-1.5 cursor-default whitespace-nowrap"
+          >
+            <Droplets className="w-3.5 h-3.5 text-sky-300" /> Blur box
+          </button>
+        </div>
+      )}
       {message && (
         <p role="status" className="text-[11.5px] text-amber-200">
           {message}
@@ -293,18 +343,21 @@ export const MediaBin: React.FC<{
             const n = used.get(mediaKey(item.file)) ?? 0;
             const inBin = !item.id.startsWith('on:');
             const video = item.kind === 'video';
+            const picture = item.kind === 'image';
             return (
               <li
                 key={item.id}
                 draggable
                 onDragStart={(e) => startDrag(e, item)}
-                onDoubleClick={() => video && (onOpen ? onOpen(item) : onAddVideo(item.file))}
-                title={`${item.file.name} · Drag onto the timeline${video ? onOpen ? ', or double-click to open it in Source and mark In and Out' : ', or double-click to put it at the playhead' : ' (an audio lane, or empty space for a new track)'}`}
+                onDoubleClick={() => (picture ? onAddVideo(item.file) : video && (onOpen ? onOpen(item) : onAddVideo(item.file)))}
+                title={`${item.file.name} · Drag onto the timeline${picture ? ' (a video track), or double-click to put it at the playhead' : video ? onOpen ? ', or double-click to open it in Source and mark In and Out' : ', or double-click to put it at the playhead' : ' (an audio lane, or empty space for a new track)'}`}
                 className="group rounded-xl border border-edge bg-[#0f1013] hover:border-violet-400/60 overflow-hidden cursor-grab active:cursor-grabbing select-none"
               >
                 <div className="relative bg-black" style={{ aspectRatio: '16 / 9' }}>
-                  {video && item.thumb ? (
-                    <img src={item.thumb} alt="" draggable={false} className="absolute inset-0 w-full h-full object-contain" />
+                  {(video || picture) && item.thumb ? (
+                    <img src={item.thumb} alt="" draggable={false} className={`absolute inset-0 w-full h-full object-contain ${picture ? 'bg-[repeating-conic-gradient(#222_0_25%,#2c2c2c_0_50%)] [background-size:12px_12px]' : ''}`} />
+                  ) : picture ? (
+                    <ImageIcon className="absolute inset-0 m-auto w-6 h-6 text-slate-600" />
                   ) : video ? (
                     <Film className="absolute inset-0 m-auto w-6 h-6 text-slate-600" />
                   ) : (
@@ -318,9 +371,9 @@ export const MediaBin: React.FC<{
                       Used{n > 1 ? ` ×${n}` : ''}
                     </span>
                   )}
-                  <span className="absolute right-1.5 bottom-1.5 h-5 px-1.5 rounded bg-black/70 text-[10.5px] font-mono text-slate-100 flex items-center tabular-nums">{length(item.duration)}</span>
+                  {!picture && <span className="absolute right-1.5 bottom-1.5 h-5 px-1.5 rounded bg-black/70 text-[10.5px] font-mono text-slate-100 flex items-center tabular-nums">{length(item.duration)}</span>}
                   <span className="absolute right-1 top-1 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-                    {video && (
+                    {(video || picture) && (
                       <button
                         type="button"
                         onClick={() => onAddVideo(item.file)}
@@ -347,7 +400,7 @@ export const MediaBin: React.FC<{
                 <div className="px-2 py-1.5 flex flex-col">
                   <span className="text-[12px] text-slate-100 truncate">{item.file.name}</span>
                   <span className="text-[10.5px] text-slate-500 truncate">
-                    {video ? (item.width && item.height ? `${item.width}×${item.height}` : 'Video') : 'Sound'}
+                    {picture ? (item.width && item.height ? `Picture · ${item.width}×${item.height}` : 'Picture') : video ? (item.width && item.height ? `${item.width}×${item.height}` : 'Video') : 'Sound'}
                     {!inBin ? ' · on the timeline' : ''}
                   </span>
                 </div>

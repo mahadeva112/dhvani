@@ -3,8 +3,10 @@ import { ArrowLeftToLine, ArrowRightToLine, Contrast, Plus, Trash2 } from 'lucid
 import type { LaneClock } from './SyncEditTimeline';
 import { InspectorCard, InspectorRange } from './InspectorCard';
 import { FavouriteStar, type LibraryMarks } from './LibraryMarks';
+import { curveTables, lutApprox, unpackLut } from '../services/colourTools';
 import { LOOKS, MIN_LOOK_SECONDS, NEUTRAL_GRADE, lookDef, lookMath, normalizeGrade, svgMatrixValues, type GradeWheel, type LookGrade, type LookId, type LookMath, type VideoLook } from '../services/videoLooks';
 import { LookColor, LookSlider } from './TextLookSections';
+import { CurvesCard, LutCard } from './CurvesCard';
 
 /** Colours to lean a Primaries wheel towards, as Resolve's wheels: none (white), then warm to cool. */
 const LEANS = ['#ffffff', '#ff8a3d', '#ffd166', '#7bd88f', '#4cc9f0', '#5b7cfa', '#c77dff', '#ff5d8f'];
@@ -22,6 +24,7 @@ const GradeCards: React.FC<{ grade: LookGrade; onChange: (grade: LookGrade) => v
   const adjustChanged = grade.contrast !== 1 || grade.saturation !== 1 || grade.hue !== 0 || grade.temperature !== 0 || grade.tint !== 0;
   return (
     <>
+      <LutCard lut={grade.lut} onChange={(lut) => onChange({ ...grade, lut })} />
       <InspectorCard
         icon={Contrast}
         title="Primaries"
@@ -72,6 +75,7 @@ const GradeCards: React.FC<{ grade: LookGrade; onChange: (grade: LookGrade) => v
         <LookSlider label="Temp" value={grade.temperature} min={-100} max={100} step={1} onChange={(temperature) => onChange({ ...grade, temperature })} dirty={grade.temperature !== 0} onReset={() => onChange({ ...grade, temperature: 0 })} />
         <LookSlider label="Tint" value={grade.tint} min={-100} max={100} step={1} onChange={(tint) => onChange({ ...grade, tint })} dirty={grade.tint !== 0} onReset={() => onChange({ ...grade, tint: 0 })} />
       </InspectorCard>
+      <CurvesCard curves={grade.curves} onChange={(curves) => onChange({ ...grade, curves })} />
     </>
   );
 };
@@ -84,27 +88,83 @@ const GradeCards: React.FC<{ grade: LookGrade; onChange: (grade: LookGrade) => v
  * (services/videoLooks.ts).
  */
 
-/** The SVG filters for `defs`, each under its own `id`; render once, refer to them with `url(#id)`. */
-export const LookFilters: React.FC<{ defs: { id: string; math: LookMath }[] }> = ({ defs }) => (
+/** The preview's stand-in for a LUT at a strength (services/colourTools.ts lutApprox), worked out once per table. */
+const lutCache = new Map<string, ReturnType<typeof lutApprox> | null>();
+export const previewLut = (lut: NonNullable<LookMath['lut']>) => {
+  const key = `${lut.size}:${lut.data.length}:${lut.data.slice(0, 64)}:${lut.data.slice(-64)}`;
+  if (!lutCache.has(key)) {
+    const table = unpackLut(lut);
+    lutCache.set(key, table ? lutApprox(table) : null);
+    if (lutCache.size > 12) lutCache.delete(lutCache.keys().next().value as string);
+  }
+  const fit = lutCache.get(key);
+  if (!fit) return null;
+  const s = Math.min(1, Math.max(0, lut.strength));
+  const I = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const steps = fit.tables.r.length - 1;
+  const mix = (t: number[]) => t.map((v, i) => i / steps + s * (v - i / steps));
+  return { matrix: fit.matrix.map((v, n) => I[n] + s * (v - I[n])), tables: { r: mix(fit.tables.r), g: mix(fit.tables.g), b: mix(fit.tables.b) } };
+};
+
+const tableValues = (t: number[]) => t.map((v) => v.toFixed(4)).join(' ');
+
+/**
+ * The SVG filters for `defs`, each under its own `id`; render once, refer to
+ * them with `url(#id)`. In order, as the MP4's ffmpeg: a LUT (its stand-in),
+ * the matrix, the straight line, gamma, then the curves. `split` (A|B) keeps
+ * the left half as it was, to compare.
+ */
+export const LookFilters: React.FC<{ defs: { id: string; math: LookMath }[]; split?: boolean }> = ({ defs, split = false }) => (
   <svg width="0" height="0" aria-hidden="true" className="absolute pointer-events-none">
     <defs>
-      {defs.map(({ id, math }) => (
-        <filter key={id} id={id} colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
-          <feColorMatrix type="matrix" values={svgMatrixValues(math)} />
-          <feComponentTransfer>
-            <feFuncR type="linear" slope={math.slope[0]} intercept={math.intercept[0]} />
-            <feFuncG type="linear" slope={math.slope[1]} intercept={math.intercept[1]} />
-            <feFuncB type="linear" slope={math.slope[2]} intercept={math.intercept[2]} />
-          </feComponentTransfer>
-          {math.gamma.some((g) => Math.abs(g - 1) > 0.0001) && (
+      {defs.map(({ id, math }) => {
+        const lut = math.lut ? previewLut(math.lut) : null;
+        const curves = math.curves ? curveTables(math.curves) : null;
+        return (
+          <filter key={id} id={id} colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%" primitiveUnits="objectBoundingBox">
+            {lut && (
+              <>
+                <feColorMatrix type="matrix" values={svgMatrixValues({ matrix: lut.matrix, slope: [1, 1, 1], intercept: [0, 0, 0], gamma: [1, 1, 1] })} />
+                <feComponentTransfer>
+                  <feFuncR type="table" tableValues={tableValues(lut.tables.r)} />
+                  <feFuncG type="table" tableValues={tableValues(lut.tables.g)} />
+                  <feFuncB type="table" tableValues={tableValues(lut.tables.b)} />
+                </feComponentTransfer>
+              </>
+            )}
+            <feColorMatrix type="matrix" values={svgMatrixValues(math)} />
             <feComponentTransfer>
-              <feFuncR type="gamma" amplitude={1} exponent={math.gamma[0]} offset={0} />
-              <feFuncG type="gamma" amplitude={1} exponent={math.gamma[1]} offset={0} />
-              <feFuncB type="gamma" amplitude={1} exponent={math.gamma[2]} offset={0} />
+              <feFuncR type="linear" slope={math.slope[0]} intercept={math.intercept[0]} />
+              <feFuncG type="linear" slope={math.slope[1]} intercept={math.intercept[1]} />
+              <feFuncB type="linear" slope={math.slope[2]} intercept={math.intercept[2]} />
             </feComponentTransfer>
-          )}
-        </filter>
-      ))}
+            {math.gamma.some((g) => Math.abs(g - 1) > 0.0001) && (
+              <feComponentTransfer>
+                <feFuncR type="gamma" amplitude={1} exponent={math.gamma[0]} offset={0} />
+                <feFuncG type="gamma" amplitude={1} exponent={math.gamma[1]} offset={0} />
+                <feFuncB type="gamma" amplitude={1} exponent={math.gamma[2]} offset={0} />
+              </feComponentTransfer>
+            )}
+            {curves && (
+              <feComponentTransfer>
+                <feFuncR type="table" tableValues={tableValues(curves.r)} />
+                <feFuncG type="table" tableValues={tableValues(curves.g)} />
+                <feFuncB type="table" tableValues={tableValues(curves.b)} />
+              </feComponentTransfer>
+            )}
+            {split && (
+              <>
+                {/* A|B: the graded picture on the right half only, over the picture as it was. */}
+                <feOffset dx="0" dy="0" x="0.5" y="0" width="0.5" height="1" result="graded" />
+                <feMerge>
+                  <feMergeNode in="SourceGraphic" />
+                  <feMergeNode in="graded" />
+                </feMerge>
+              </>
+            )}
+          </filter>
+        );
+      })}
     </defs>
   </svg>
 );

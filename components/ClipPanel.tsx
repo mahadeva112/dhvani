@@ -1,5 +1,7 @@
 import React from 'react';
-import { Blend, Crop, Gauge, Move, Snowflake, SunDim } from 'lucide-react';
+import { Blend, Crop, Droplets, Gauge, Layers, Move, Palette, Snowflake, SunDim } from 'lucide-react';
+import { Select } from './Select';
+import { hexColor, imageSize, solidFile } from '../services/stillFiles';
 import { InspectorCard, InspectorRange } from './InspectorCard';
 import { DynamicZoomRow } from './DynamicZoomRow';
 import { KeyedRange, keyControl } from './KeyedRange';
@@ -23,6 +25,10 @@ import {
   TRANSFORM_KEYS,
   CROP_KEYS,
   cropAt,
+  BLEND_MODES,
+  blurBox,
+  clipBlend,
+  type BlendMode,
   dynamicZoomKeys,
   type DynamicZoom,
   type ClipKeys,
@@ -161,12 +167,44 @@ export const ClipPanel: React.FC<{
           <span className="text-[12.5px] font-semibold text-slate-100 truncate">{clip.file.name}</span>
           <button type="button" onClick={() => onSeek(clip.start)} className="text-left text-[11px] text-slate-500 hover:text-slate-200 font-mono tabular-nums cursor-default" title="Go to its start">
             {clock(clip.start)} – {clock(end)}
-            {clip.freeze ? ' · freeze frame' : insertFrom(clip) > 0 ? ` · from ${clock(insertFrom(clip))} of the file` : ''}
+            {clip.still === 'image' ? ' · picture' : clip.still === 'solid' ? ' · solid colour' : clip.still === 'blur' ? ' · blur box' : clip.freeze ? ' · freeze frame' : insertFrom(clip) > 0 ? ` · from ${clock(insertFrom(clip))} of the file` : ''}
           </button>
         </span>
       </div>
 
-      {part !== 'transition' && (
+      {part !== 'transition' && clip.still === 'blur' && (
+        <InspectorCard icon={Droplets} title="Blur box" value={`${Math.round(blurBox(clip).w * 100)} × ${Math.round(blurBox(clip).h * 100)} %`} foldable={false}>
+          <KeyedRange label="Position X" value={now.x} min={-0.5} max={0.5} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={keyed('x', now.x)} />
+          <KeyedRange label="Position Y" value={now.y} min={-0.5} max={0.5} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={keyed('y', now.y)} />
+          <InspectorRange label="Width" value={blurBox(clip).w} min={0.02} max={1} step={0.005} shown={`${Math.round(blurBox(clip).w * 100)} %`} onChange={(w) => onChange({ ...clip, box: { ...blurBox(clip), w } })} />
+          <InspectorRange label="Height" value={blurBox(clip).h} min={0.02} max={1} step={0.005} shown={`${Math.round(blurBox(clip).h * 100)} %`} onChange={(h) => onChange({ ...clip, box: { ...blurBox(clip), h } })} />
+          <InspectorRange label="Strength" value={clip.blur ?? 0.5} min={0} max={1} step={0.01} shown={`${Math.round((clip.blur ?? 0.5) * 100)} %`} onChange={(blur) => onChange({ ...clip, blur })} />
+          <p className="text-[11px] text-slate-500">
+            Blurs everything under it on the tracks below, V1 included. Key its place (the diamonds) to follow a face. The MP4 has it; a DaVinci timeline leaves it out (blur it there with Resolve's own tools).
+          </p>
+        </InspectorCard>
+      )}
+      {part !== 'transition' && clip.still === 'solid' && (
+        <InspectorCard icon={Palette} title="Colour" value={clip.color ?? '#101014'} foldable={false}>
+          <label className="flex items-center gap-2 text-[12px] text-slate-400">
+            <span className="w-[76px] shrink-0">Colour</span>
+            <input
+              type="color"
+              value={hexColor(clip.color) ?? '#101014'}
+              onChange={async (e) => {
+                const color = hexColor(e.currentTarget.value) ?? '#101014';
+                const size = await imageSize(clip.file);
+                const file = await solidFile(color, size ? size.width / size.height : 16 / 9);
+                onChange({ ...clip, color, file });
+              }}
+              className="w-10 h-7 rounded border border-[#2a2c32] bg-transparent cursor-default"
+              aria-label="Solid colour"
+            />
+            <span className="font-mono text-slate-200">{clip.color ?? '#101014'}</span>
+          </label>
+        </InspectorCard>
+      )}
+      {part !== 'transition' && clip.still !== 'blur' && (
       <>
       <InspectorCard
         icon={Move}
@@ -210,6 +248,50 @@ export const ClipPanel: React.FC<{
       </InspectorCard>
 
       <InspectorCard
+        icon={Layers}
+        title="Composite"
+        value={`${clipBlend(clip) === 'normal' ? 'Normal' : clipBlend(clip)}${clip.stabilise ? ' · steady' : ''}`}
+        open={clipBlend(clip) !== 'normal' || Boolean(clip.stabilise)}
+        onReset={() => onChange({ ...clip, blend: undefined, stabilise: undefined })}
+        resetDisabled={clipBlend(clip) === 'normal' && !clip.stabilise}
+        resetTip="Normal, and not steadied"
+      >
+        <div className="flex items-center gap-1.5 text-[12px]">
+          <span className="w-[76px] shrink-0 text-slate-400" title="How its picture mixes with what is under it (Resolve's Composite Mode)">Blend</span>
+          <Select
+            value={clipBlend(clip)}
+            onChange={(v) => onChange({ ...clip, blend: v === 'normal' ? undefined : (v as BlendMode) })}
+            ariaLabel="Blend mode"
+            size="sm"
+            className="flex-1 min-w-0"
+            options={BLEND_MODES.map((m) => ({
+              value: m,
+              label: m === 'normal' ? 'Normal' : m === 'add' ? 'Add' : m.charAt(0).toUpperCase() + m.slice(1),
+              hint:
+                m === 'screen'
+                  ? 'Lightens: black drops out (light leaks, glows)'
+                  : m === 'multiply'
+                    ? 'Darkens: white drops out (a logo on white)'
+                    : m === 'overlay'
+                      ? 'More contrast: lights and darks both'
+                      : m === 'add'
+                        ? 'Adds the light: brighter than Screen'
+                        : 'Covers what is under it',
+            }))}
+          />
+        </div>
+        {!clip.still && (
+          <label className="flex items-center gap-1.5 text-[12px]" title="Steadies a shaky hand-held shot in the MP4 (two passes; it crops in a little). The preview shows it as it is.">
+            <span className="w-[76px] shrink-0 text-slate-400">Stabilise</span>
+            <input type="checkbox" checked={Boolean(clip.stabilise)} onChange={(e) => onChange({ ...clip, stabilise: e.currentTarget.checked || undefined })} className="accent-violet-500" />
+            <span className="text-[11px] text-slate-500">{clip.stabilise ? 'Steadied in the MP4' : 'Off'}</span>
+          </label>
+        )}
+        <p className="text-[11px] text-slate-500">The preview and the MP4 mix it the same way. A DaVinci timeline keeps the blend; stabilise it there with Resolve's own Stabilizer.</p>
+      </InspectorCard>
+
+      {!clip.still && (
+      <InspectorCard
         icon={Gauge}
         title="Speed"
         value={clip.freeze ? 'Freeze' : `${Math.round(speed * 100)} %`}
@@ -249,6 +331,7 @@ export const ClipPanel: React.FC<{
           <kbd className="ml-1 text-[10px] text-slate-500 font-mono">Shift R</kbd>
         </button>
       </InspectorCard>
+      )}
 
       </>
       )}

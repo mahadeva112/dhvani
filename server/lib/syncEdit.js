@@ -55,8 +55,50 @@ export const checkParts = (parts, bank) => {
     const rate = Number.isFinite(Number(part.rate)) ? clamp(Number(part.rate), MIN_RATE, MAX_RATE) : 1;
     const gainDb = Number.isFinite(Number(part.gainDb)) ? clamp(Number(part.gainDb), MIN_GAIN_DB, MAX_GAIN_DB) : 0;
     const fade = (value) => (Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0);
-    return { line: part.line, from, to, startSample, rate, gainDb, fadeIn: fade(part.fadeIn), fadeOut: fade(part.fadeOut) };
+    // An audio clip's volume line (pack 6): { t: seconds into the line, db }, in time order.
+    const vol = Array.isArray(part.vol)
+      ? part.vol
+          .slice(0, 500)
+          .map((k) => ({ t: Number(k?.t), db: clamp(Number(k?.db), -60, 12) }))
+          .filter((k) => Number.isFinite(k.t) && Number.isFinite(k.db))
+          .sort((a, b) => a.t - b.t)
+      : [];
+    return { line: part.line, from, to, startSample, rate, gainDb, fadeIn: fade(part.fadeIn), fadeOut: fade(part.fadeOut), ...(vol.length > 0 && { vol }) };
   });
+};
+
+/** The level (dB) of a volume line at `t` seconds: straight between points, held outside (services/volumeLine.ts volumeDbAt). */
+export const volumeDbAt = (keys, t) => {
+  if (!keys?.length) return 0;
+  if (t <= keys[0].t) return keys[0].db;
+  const last = keys[keys.length - 1];
+  if (t >= last.t) return last.db;
+  for (let n = 1; n < keys.length; n++) {
+    const b = keys[n];
+    if (t < b.t) {
+      const a = keys[n - 1];
+      return a.db + ((b.db - a.db) * (t - a.t)) / (b.t - a.t);
+    }
+  }
+  return last.db;
+};
+
+/**
+ * A part's samples (played from line sample `from` at `rate`) times its
+ * volume line, in a new array: sample i is the line's `from + i·rate`.
+ */
+export const withVolume = (samples, keys, from, rate, sampleRate) => {
+  const out = new Float32Array(samples.length);
+  // The gain changes slowly: worked out every 32 samples and straight between.
+  const STEP = 32;
+  let g0 = 10 ** (volumeDbAt(keys, from / sampleRate) / 20);
+  for (let i = 0; i < samples.length; i += STEP) {
+    const j = Math.min(samples.length, i + STEP);
+    const g1 = 10 ** (volumeDbAt(keys, (from + j * rate) / sampleRate) / 20);
+    for (let k = i; k < j; k++) out[k] = samples[k] * (g0 + ((g1 - g0) * (k - i)) / STEP);
+    g0 = g1;
+  }
+  return out;
 };
 
 /**
@@ -85,6 +127,7 @@ export const renderEdits = async ({ bank, arrays, parts, sourceDuration = 0, edg
       samples = await deps.stretch(samples, part.rate, { line: part.line, from: part.from, to: part.to });
     }
     if (samples.length === 0) continue;
+    if (part.vol?.length) samples = withVolume(samples, part.vol, part.from, part.rate, sampleRate);
     clips.push({
       samples,
       startSample: part.startSample,

@@ -1,4 +1,5 @@
 import { apiJson, DhvaniApiError } from './apiClient';
+import { volumeFrom } from './volumeLine.ts';
 import { sendBankAgain } from './bankUpload';
 import { fetchMixed } from './castService';
 import { DubMixReport, DubStem } from '../types';
@@ -125,6 +126,8 @@ const clipsRender = async (
       gainDb: part.gainDb + gainDb,
       fadeIn: part.fadeIn,
       fadeOut: part.fadeOut,
+      // The volume line, in seconds of this piece (its file's time less `from`).
+      ...(part.vol?.length && { vol: volumeFrom(part.vol, part.from) }),
     })),
   };
 };

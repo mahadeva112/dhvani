@@ -52,7 +52,87 @@ export interface VideoInsert {
    * trimmed or split.
    */
   keys?: ClipKeys | null;
+  /**
+   * A picture, not a video (pack 5): an image file (logo, watermark, poster),
+   * a solid colour (a made PNG of `color`), or a blur box (blurs what is under
+   * it inside `box`; its file is a clear PNG). Always also `freeze`: one
+   * picture held as long as the clip is.
+   */
+  still?: StillKind;
+  /** A solid colour clip's colour, #rrggbb. */
+  color?: string;
+  /** A blur box's size, shares of the frame's width and height (its middle is where `transform` x and y put it). */
+  box?: { w: number; h: number };
+  /** A blur box's strength, 0–1; unset is 0.5. */
+  blur?: number;
+  /** How its picture mixes with what is under it; unset is Normal. */
+  blend?: BlendMode;
+  /** Steadied in the MP4 (ffmpeg vidstab, two passes); the preview shows it as it is. */
+  stabilise?: boolean;
+  /**
+   * Part of a compound clip (pack 8): clips made one on the timeline, picked, moved, copied and deleted together,
+   * under one name. Each still plays and exports as itself; Break apart makes them single clips again.
+   */
+  compound?: { id: string; name: string };
 }
+
+/** The clips of the compound `id`, in time order. */
+export const compoundMembers = (clips: VideoInsert[], id: string) => clips.filter((c) => c.compound?.id === id).sort((a, b) => a.start - b.start || insertTrack(a) - insertTrack(b));
+
+/** The clips `ids` made one compound clip named `name` (a clip already in another compound leaves it). */
+export const makeCompound = (clips: VideoInsert[], ids: ReadonlySet<string>, compoundId: string, name: string): VideoInsert[] =>
+  ids.size < 2 ? clips : clips.map((c) => (ids.has(c.id) ? { ...c, compound: { id: compoundId, name: name.trim() || 'Compound clip' } } : c));
+
+/** The compound `id` broken apart: its clips single again, where they are. */
+export const breakCompound = (clips: VideoInsert[], id: string): VideoInsert[] =>
+  clips.map((c) => {
+    if (c.compound?.id !== id) return c;
+    const { compound: _c, ...single } = c;
+    return single;
+  });
+
+/** A compound left with one clip is no compound: that clip goes single. */
+export const tidyCompounds = (clips: VideoInsert[]): VideoInsert[] => {
+  const count = new Map<string, number>();
+  for (const c of clips) if (c.compound) count.set(c.compound.id, (count.get(c.compound.id) ?? 0) + 1);
+  return clips.some((c) => c.compound && (count.get(c.compound.id) ?? 0) < 2) ? clips.map((c) => (c.compound && (count.get(c.compound.id) ?? 0) < 2 ? breakCompound([c], c.compound.id)[0] : c)) : clips;
+};
+
+/** A clip that is one picture: an image, a solid colour, or a blur box. */
+export type StillKind = 'image' | 'solid' | 'blur';
+/** How a clip mixes with the picture under it, as Resolve's Composite Mode. */
+export type BlendMode = 'normal' | 'screen' | 'multiply' | 'overlay' | 'add';
+export const BLEND_MODES: readonly BlendMode[] = ['normal', 'screen', 'multiply', 'overlay', 'add'];
+export const isBlendMode = (v: unknown): v is BlendMode => typeof v === 'string' && (BLEND_MODES as readonly string[]).includes(v);
+/** The CSS mix-blend-mode the preview draws each with (the MP4 uses ffmpeg's blend modes of the same names). */
+export const BLEND_CSS: Record<BlendMode, string> = { normal: 'normal', screen: 'screen', multiply: 'multiply', overlay: 'overlay', add: 'plus-lighter' };
+/** How long a new image, solid colour or blur box lasts, seconds. */
+export const STILL_SECONDS = 5;
+/** A still's file "length": far past any timeline, so its edges trim freely. */
+export const STILL_FILE_SECONDS = 24 * 3600;
+/** A new blur box: a quarter of the frame across, a third high, in the middle. */
+export const DEFAULT_BLUR_BOX = { w: 0.25, h: 0.34 };
+const IMAGE_NAME = /\.(png|jpe?g|webp|gif|bmp)$/i;
+/** Whether a file is a picture Video edit can place (PNG, JPEG, WebP; a GIF's first frame). */
+export const isImageFile = (file: Pick<File, 'name' | 'type'>) => /^image\/(png|jpe?g|webp|gif|bmp)$/i.test(file.type) || (!file.type && IMAGE_NAME.test(file.name));
+/** A still's clip at `start` on `track`, `seconds` long. */
+export const stillClip = (id: string, file: File, start: number, track: number, still: StillKind, seconds = STILL_SECONDS, extra: Partial<VideoInsert> = {}): VideoInsert => ({
+  id,
+  file,
+  start: Math.max(0, Math.round(start * 1000) / 1000),
+  duration: STILL_FILE_SECONDS,
+  track,
+  freeze: true,
+  length: seconds,
+  still,
+  ...(still === 'blur' && { box: DEFAULT_BLUR_BOX, blur: 0.5 }),
+  ...extra,
+});
+/** A blur box's strength as a Gaussian blur's sigma in pixels at frame height `height`. */
+export const blurSigma = (blur: number | undefined, height: number) => (2 + 28 * within(finite(blur, 0.5), 0, 1)) * (height / 1080);
+/** A blur box's size, held in range. */
+export const blurBox = (clip: Pick<VideoInsert, 'box'>) => ({ w: within(finite(clip.box?.w, DEFAULT_BLUR_BOX.w), 0.02, 1), h: within(finite(clip.box?.h, DEFAULT_BLUR_BOX.h), 0.02, 1) });
+export const clipBlend = (clip: Pick<VideoInsert, 'blend'>): BlendMode => (isBlendMode(clip.blend) ? clip.blend : 'normal');
 
 /** The settings that can change over time. */
 export type KeyParam = 'zoom' | 'x' | 'y' | 'rotation' | 'opacity' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom';
@@ -348,7 +428,7 @@ export const insertSpeed = (clip: Pick<VideoInsert, 'speed' | 'freeze'>) => (cli
 export interface MediaItem {
   id: string;
   file: File;
-  kind: 'video' | 'audio';
+  kind: 'video' | 'audio' | 'image';
   /** The whole file's length, seconds. */
   duration: number;
   /** A small JPEG still for a video, as a data URL. */
@@ -607,8 +687,12 @@ export const pasteVideoInserts = (sources: VideoInsert[], at: number, clips: Vid
   const first = Math.min(...sources.map((c) => c.start));
   const placed: VideoInsert[] = [];
   const out: { clip: VideoInsert; from: string }[] = [];
+  // A compound copied whole is a new compound of its own; a clip copied alone out of one is single.
+  const fresh = new Map<string, string>();
+  for (const source of sources) if (source.compound && !fresh.has(source.compound.id)) fresh.set(source.compound.id, makeId());
   for (const source of [...sources].sort((a, b) => a.start - b.start)) {
-    const copy: VideoInsert = { ...source, id: makeId(), dissolve: undefined, dip: undefined, wipe: undefined };
+    const own = source.compound && sources.filter((c) => c.compound?.id === source.compound!.id).length > 1 ? { id: fresh.get(source.compound.id)!, name: source.compound.name } : undefined;
+    const copy: VideoInsert = { ...source, id: makeId(), dissolve: undefined, dip: undefined, wipe: undefined, compound: own };
     const start = ms(Math.max(0, at + source.start - first));
     const taken = [...clips, ...placed];
     const here = placeVideoInsert(copy, start, taken, limit);
@@ -914,6 +998,13 @@ export interface InsertLayer {
   reveal?: { seconds: number; kind: WipeKind };
   /** Its keyframes, on the timeline's clock (seconds); its transform and opacity are then where they start. */
   keys?: ClipKeys;
+  /** A picture rather than a video (and for a blur box, its box and strength). */
+  still?: StillKind;
+  box?: { w: number; h: number };
+  blur?: number;
+  /** How it mixes with what is under it; unset is Normal. */
+  blend?: BlendMode;
+  stabilise?: boolean;
 }
 
 /** The shown clips' pictures, bottom track first, then by time: each covers the ones drawn before it. */
@@ -967,6 +1058,10 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
       ...(dipIn && { dipIn }),
       ...(reveal && { reveal }),
       ...(keys && { keys }),
+      ...(clip.still && { still: clip.still }),
+      ...(clip.still === 'blur' && { box: blurBox(clip), blur: within(finite(clip.blur, 0.5), 0, 1) }),
+      ...(clipBlend(clip) !== 'normal' && clip.still !== 'blur' && { blend: clipBlend(clip) }),
+      ...(clip.stabilise && !clip.still && { stabilise: true }),
     };
   });
   // The clip before a dissolve plays on under the next one until the dissolve ends (holding its last frame past its file's end).
@@ -1454,6 +1549,22 @@ export const joinV1 = (trim: VideoTrim, at: number, length: number): VideoTrim |
   const right = pieces.find((p) => Math.abs(p.start - hit) < 1e-6);
   if (!left || !right || left.removed !== right.removed) return null;
   return clampTrim({ ...trim, splits: (trim.splits ?? []).filter((t) => t !== hit) }, length);
+};
+
+/**
+ * V1 cut at every shot change Scene detect found (pack 8): only cut, nothing left out, so the pieces are ready to
+ * leave out or keep. Changes outside the trim or on a cut already are skipped. `added` is how many cuts are new.
+ */
+export const splitV1AtShots = (trim: VideoTrim, shots: number[], length: number): { trim: VideoTrim; added: number } => {
+  let next = trim;
+  let added = 0;
+  for (const at of [...shots].sort((a, b) => a - b)) {
+    const cut = splitV1(next, ms(at), length);
+    if (!cut) continue;
+    next = cut;
+    added++;
+  }
+  return { trim: next, added };
 };
 
 /** Where playback goes from `t`: past the removed piece it is in (forwards to its end, backwards to its start), else `t`. */

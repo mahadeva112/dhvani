@@ -12,6 +12,8 @@
  * power per channel after the straight line (feFuncX type gamma; pow in lutrgb).
  */
 
+import { cleanCurves, curvesAt, type GradeCurves } from './colourTools.ts';
+
 export type LookId = 'grade' | 'warm' | 'cool' | 'mono' | 'sepia' | 'vivid' | 'faded' | 'tealOrange' | 'golden' | 'night';
 
 /** One of the four Primaries wheels: how much (master) and which colour it leans to (white or grey: none). */
@@ -40,6 +42,17 @@ export interface LookGrade {
   temperature: number;
   /** -100 (green) .. 100 (magenta). */
   tint: number;
+  /** Curves (pack 7): Master, Red, Green, Blue; unset is straight. */
+  curves?: GradeCurves;
+  /** A .cube LUT (pack 7), run first (camera LOG to Rec.709, or a look of your own); kept packed (16-bit, base64). */
+  lut?: PackedLut;
+}
+
+/** A LUT as a look keeps it: its name, steps a side, and its table packed (services/colourTools.ts packLut). */
+export interface PackedLut {
+  name: string;
+  size: number;
+  data: string;
 }
 
 export const NEUTRAL_GRADE: LookGrade = {
@@ -81,6 +94,10 @@ export interface LookMath {
   intercept: number[];
   /** The power each channel is raised to last (1: none). */
   gamma: number[];
+  /** Curves at the look's strength, after the rest (pack 7). */
+  curves?: GradeCurves;
+  /** A LUT first (pack 7), and the strength it runs at (the MP4 mixes the table with no change by it). */
+  lut?: PackedLut & { strength: number };
 }
 
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -138,7 +155,15 @@ export const normalizeGrade = (raw: unknown): LookGrade => {
     hue: clampTo(g.hue, -180, 180, 0),
     temperature: clampTo(g.temperature, -100, 100, 0),
     tint: clampTo(g.tint, -100, 100, 0),
+    ...(cleanCurves(g.curves) && { curves: cleanCurves(g.curves) }),
+    ...(isPackedLut(g.lut) && { lut: g.lut as PackedLut }),
   };
+};
+
+/** Whether a saved LUT is whole: a name, steps 2–65, and data of about the right length. */
+export const isPackedLut = (raw: unknown): raw is PackedLut => {
+  const l = raw as Partial<PackedLut> | null;
+  return Boolean(l) && typeof l!.name === 'string' && Number.isInteger(l!.size) && l!.size! >= 2 && l!.size! <= 65 && typeof l!.data === 'string' && Math.abs(l!.data!.length - Math.ceil((l!.size! ** 3 * 6) / 3) * 4) <= 4;
 };
 
 /** How far a colour leans from grey, per channel (-2/3..2/3; white or any grey: none). */
@@ -196,11 +221,14 @@ export const lookMath = ({ look, strength, grade }: Pick<VideoLook, 'look' | 'st
   const def = lookDef(look);
   const full: LookMath = look === 'grade' ? gradeMath(grade ?? NEUTRAL_GRADE) : { matrix: def.matrix, slope: def.slope, intercept: def.intercept, gamma: [1, 1, 1] };
   const s = Math.min(1, Math.max(0, strength));
+  const g = look === 'grade' && grade ? normalizeGrade(grade) : null;
   return {
     matrix: full.matrix.map((v, n) => round(IDENTITY[n] + s * (v - IDENTITY[n]))),
     slope: full.slope.map((v) => round(1 + s * (v - 1))),
     intercept: full.intercept.map((v) => round(s * v)),
     gamma: full.gamma.map((v) => round(1 + s * (v - 1))),
+    ...(g?.curves && s > 0 && { curves: curvesAt(g.curves, s) }),
+    ...(g?.lut && s > 0 && { lut: { ...g.lut, strength: round(s) } }),
   };
 };
 

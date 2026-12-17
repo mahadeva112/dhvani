@@ -24,6 +24,8 @@ export interface VideoExportProgress {
 }
 
 export interface VideoExportResult {
+  /** A loudness target the export brought the sound to (pack 6): its LUFS, and what the mix measured before. */
+  loudness?: { target: number; measured: number };
   autoDialogue?: { state: string; checked?: number; adjusted?: number; peakSpeedPercent?: number; reviewCount?: number; reason?: string };
   path: string;
   bytes: number;
@@ -295,6 +297,7 @@ export const exportVideoMp4 = async ({
         bitrateMbps: format.bitrateMbps,
         audioKbps: format.audioKbps,
         sampleRate: format.sampleRate || undefined,
+        loudness: format.loudness && format.loudness !== 'off' ? format.loudness : undefined,
       }),
       leadIn: leadIn > 0 ? leadIn : undefined,
       width: size.width,
@@ -328,6 +331,12 @@ export const exportVideoMp4 = async ({
         dipIn: layer.dipIn,
         dipOut: layer.dipOut,
         reveal: layer.reveal,
+        // Pack 5: stills, blur boxes, blend modes, stabilise.
+        still: layer.still,
+        box: layer.box,
+        blur: layer.blur,
+        blend: layer.blend,
+        stabilise: layer.stabilise,
       })),
     };
     await apiPutBlobLines(

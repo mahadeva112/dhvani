@@ -139,6 +139,7 @@ import { FloatingWindow } from './FloatingWindow';
 import { useProjectReviewVideo } from './ReviewVideoPanel';
 import { Select, languageOptions } from './Select';
 import { getReviewVideo } from '../services/storageService';
+import { isVideoFile } from '../services/smallerVideo';
 import { ReviewVideoFloat, reserveReviewWindow } from './ReviewVideoFloat';
 import { ReviewVideoDock, type ReviewDockLine } from './review/ReviewVideoDock';
 import { useLiveTime } from './useLiveTime';
@@ -6172,6 +6173,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           {videoEditOpen && timingOpen && reviewVideo.video && (
             <VideoEditWindow
               key={activeJob.id}
+              projectId={activeJob.id}
+              videoFile={async () => (await getReviewVideo(activeJob.id).catch(() => null)) ?? (activeJob.file && isVideoFile(activeJob.file) ? activeJob.file : null)}
               trackPeaks={trackPeaks}
               lineTexts={(ids) =>
                 ids.flatMap((id) => {

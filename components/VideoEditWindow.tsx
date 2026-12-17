@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft } from 'lucide-react';
+import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft } from 'lucide-react';
 import type { SrtOptions } from '../services/srtService';
 import { CaptionPresetBar } from './CaptionPresetBar';
 import { TextPanel } from './TextPanel';
@@ -17,6 +17,7 @@ import { TransitionsPage, findTransitions } from './TransitionsPage';
 import { idsOf, useLibraryMarks, type MarkKind } from './LibraryMarks';
 import { MainTransformPanel } from './MainTransformPanel';
 import { EASES, KeyEaseMenu } from './KeyedRange';
+import { ColourScopes } from './ColourScopes';
 import { newMarker, sortMarkers } from './TimelineMarkers';
 import { lookAt, lookDef, lookMath, newLook, type VideoLook } from '../services/videoLooks';
 import { snapshotName, snapshotPng } from '../services/videoSnapshot';
@@ -31,12 +32,15 @@ import { useDubDrag, type DubDragFeed } from './useDubDrag';
 import type { SyncEdits } from '../services/syncEditModel';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
 import { formatTimecode, PLAYHEAD_RED, TimecodeField, useTimecodeFps } from './TimelineControls';
+import { Select } from './Select';
 import { MixMeters } from './MixMeters';
 import { fpsLabel } from '../services/timecode';
 import { nextShuttleSpeed, stepFrames, timecodeFps } from '../services/timecode';
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
 import { easeAt, keyTimes, moveKeyTime, withEase } from '../services/videoEdit';
-import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, toggleV1Piece, v1Pieces, type VideoSpan } from '../services/videoEdit';
+import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, splitV1AtShots, toggleV1Piece, v1Pieces, compoundMembers, makeCompound, breakCompound, tidyCompounds, type VideoSpan } from '../services/videoEdit';
+import { ProxyChip, ShotsCard, useReframer, useShotFinder, useVideoProxy } from './AutoTools';
+import { openHiddenVideo, seekVideo } from '../services/personCutout';
 import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
 import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonPrepare } from './PersonLane';
@@ -556,7 +560,13 @@ export const VideoEditWindow: React.FC<{
   lineTexts?: (cueIds: string[]) => { id: string; text: string }[];
   /** A cue's dub words typed in the Inspector, as Review saves them. */
   onLineTextChange?: (id: string, text: string) => void;
+  /** The project, for its proxy (pack 8). */
+  projectId?: string;
+  /** The project's video file itself (the review video or the upload), for the proxy and Scene detect. */
+  videoFile?: () => Promise<Blob | null>;
 }> = ({
+  projectId,
+  videoFile,
   screenText,
   onScreenTextChange,
   generations,
@@ -596,7 +606,7 @@ export const VideoEditWindow: React.FC<{
   onLeadInChange,
   renderTimeline,
   inserts,
-  onInsertsChange,
+  onInsertsChange: onInsertsChangeGiven,
   videoTracks = null,
   onVideoTracksChange,
   fullscreenBlocked = false,
@@ -622,6 +632,11 @@ export const VideoEditWindow: React.FC<{
   onMediaChange,
   onClose,
 }) => {
+  /** Every change of the clips, with a compound left with one clip made single again (pack 8). */
+  const onInsertsChange: ChangeVideoInserts = useCallback(
+    (clips, limit, audio, change) => onInsertsChangeGiven(tidyCompounds(clips), limit, audio, change),
+    [onInsertsChangeGiven]
+  );
   /** The Frame dropdown under the shape chip on the picture. */
   const [frameOpen, setFrameOpen] = useState(false);
   /** The Media bin's file shown in the Source viewer, whether the viewer shows it, and each file's In and Out. */
@@ -739,6 +754,14 @@ export const VideoEditWindow: React.FC<{
   const anyScreen = textsNow.some((t) => t.screen);
   /** Captions over the preview (CC), and the safe area guides; the guides' choice is kept. */
   const [showCaptions, setShowCaptions] = useState(true);
+  /** Pack 7: A|B (the look on the right half only) and the scopes, preview only. */
+  const [compare, setCompare] = useState(false);
+  const [scopesOpen, setScopesOpen] = useState(false);
+  /** What the scopes read: V1's video and the live time (stable, so they keep one timer). */
+  const scopeVideo = useCallback(() => stageRef.current?.querySelector('video') ?? null, []);
+  const scopeClock = useRef(clock);
+  scopeClock.current = clock;
+  const scopeTime = useCallback(() => scopeClock.current.getLiveTime?.() ?? scopeClock.current.currentTime, []);
   const [safe, setSafeState] = useState(() => localStorage.getItem('dhvani.videoEdit.safeArea') === '1');
   const setSafe = (next: (on: boolean) => boolean) =>
     setSafeState((on) => {
@@ -847,6 +870,9 @@ export const VideoEditWindow: React.FC<{
     }
   };
   const { thumbs, duration, size: videoSize } = useVideoThumbs(video.url);
+  /** Pack 8: the proxy the Program plays in place of a big video (exports read the original). */
+  const proxy = useVideoProxy(projectId, videoFile, videoSize?.height ?? null);
+  const programVideo = useMemo(() => (proxy.url ? { url: proxy.url, name: video.name } : video), [proxy.url, video]);
   // The Program's zoom, like a grading viewer's: z times the fitted picture, moved x/y (shares of the stage) from the middle.
   const [view, setView] = useState<ProgramView>(FIT);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -1226,7 +1252,8 @@ export const VideoEditWindow: React.FC<{
         const clipsCut = lane.cutAtPlayhead({ quiet: true });
         if (!v1Ops.current.split(at()) && !clipsCut) lane.cutAtPlayhead();
       }
-      else if (mod && !e.shiftKey && !e.altKey && k === 't') lane.dissolveAtPlayhead();
+      // Ctrl + T: a dissolve on the video clips; with a sound clip picked, Edit timing's crossfade (pack 6) has it.
+      else if (mod && !e.shiftKey && !e.altKey && k === 't' && picking !== 'audio') lane.dissolveAtPlayhead();
       else if (mod && !e.shiftKey && !e.altKey && k === 'r') {
         if (lane.picked && !lane.picked.freeze) lane.setSpeed(lane.picked.id, 1);
       } else if (!mod && !e.altKey && e.shiftKey && k === 'r') lane.freezeAtPlayhead();
@@ -1278,7 +1305,7 @@ export const VideoEditWindow: React.FC<{
       else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') done = lane.stepCut(e.key === 'ArrowDown' ? 1 : -1);
       else done = false;
       // A dub line picked: the rest of Edit timing's keys (D, Q, L, N, /, ← →, F2, ?…) reach it with the focus anywhere in the window.
-      if (!done && !inTimeline && !inSource && picking === 'audio' && !mod && !e.altKey && e.key !== 'Escape' && dubActions.current) done = dubActions.current.key(e);
+      if (!done && !inTimeline && !inSource && picking === 'audio' && (!mod || (k === 't' && !e.shiftKey)) && !e.altKey && e.key !== 'Escape' && dubActions.current) done = dubActions.current.key(e);
       if (!done) return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1455,6 +1482,30 @@ export const VideoEditWindow: React.FC<{
   /** The cut pieces as a key, so the lanes draw again only when they change. */
   const v1CutKey = JSON.stringify([trimNow.splits ?? [], trimNow.removed ?? []]);
   const saveTrim = (next: VideoTrim) => onTrimChange(isTrimmed(next, length) ? next : null);
+  /** Pack 8: Scene detect cuts V1 at every shot change (read from the proxy when there is one). */
+  const shotFinder = useShotFinder(
+    async () => proxy.file ?? (await videoFile?.()) ?? null,
+    (cuts) => {
+      const { trim: next, added } = splitV1AtShots(trimNow, cuts, length);
+      if (added > 0) saveTrim(next);
+      return added;
+    }
+  );
+  /** Pack 8: Auto reframe sets the Frame's keyframes so its window follows the speaker; V1's cuts are where it may jump. */
+  const reframer = useReframer(
+    () => {
+      if (!videoSize || frame.ratio === 'source') return null;
+      const win = cropSize(videoSize, frame.ratio);
+      return {
+        url: proxy.url ?? video.url,
+        span: { start: trimNow.start, end: trimNow.end },
+        removed: trimNow.removed ?? [],
+        shots: trimNow.splits ?? [],
+        share: { across: win.width / videoSize.width, down: win.height / videoSize.height },
+      };
+    },
+    (keys) => onFrameChange({ ...frame, keys })
+  );
   const v1Ops = useRef({ split: (_at: number): boolean => false, toggle: (): boolean => false, join: (_at?: number): boolean => false, pickAt: (_t: number) => {}, picked: null as VideoSpan | null });
   v1Ops.current = {
     picked: v1PickNow,
@@ -2242,8 +2293,9 @@ export const VideoEditWindow: React.FC<{
   const pickedLook = looks.find((l) => l.id === selectedLookId) ?? null;
   /** Snapshot: the picture at the playhead through the Frame, with its look, saved as a PNG. */
   const takeSnapshot = async () => {
-    const el = stageRef.current?.querySelector('video');
     const t = clock.getLiveTime?.() ?? clock.currentTime;
+    // With the proxy playing, the still comes from the original, at its full size.
+    const el = proxy.url ? await openHiddenVideo(video.url).then(async (v) => (await seekVideo(v, t), v)).catch(() => null) : stageRef.current?.querySelector('video');
     setSnapNote(null);
     try {
       if (!el) throw new Error('The video is not showing yet.');
@@ -2339,6 +2391,29 @@ export const VideoEditWindow: React.FC<{
     if (focus === 'audio' && dubActions.current?.allPicked()) return;
     if (multiRef.current.length > 0 && (!primaryKey || !multiRef.current.includes(primaryKey))) setMulti([]);
   }, [primaryKey]);
+  /** Pack 8: a compound clip's one clip opened on its own (from the compound bar), so a click picks just it. */
+  const [openCompound, setOpenCompound] = useState<string | null>(null);
+  // A click on a clip of a compound picks the whole compound, as one clip.
+  useEffect(() => {
+    const clip = focus === 'clip' ? insertLane.picked : null;
+    if (!clip?.compound) {
+      if (openCompound) setOpenCompound(null);
+      return;
+    }
+    if (clip.compound.id === openCompound) return;
+    const keys = compoundMembers(inserts, clip.compound.id).map((c) => `c:${c.id}`);
+    if (keys.length < 2 || keys.every((k) => multiRef.current.includes(k))) return;
+    setPickedKeys([...keys.filter((k) => k !== `c:${clip.id}`), `c:${clip.id}`]);
+  }, [primaryKey]);
+  /** The compound clip picked whole, when what is picked is exactly one. */
+  const compoundPicked = (() => {
+    const clips = inserts.filter((c) => groupIds.clips.has(c.id));
+    const first = clips[0]?.compound;
+    if (clips.length < 2 || !first || clips.some((c) => c.compound?.id !== first.id) || multi.length !== clips.length) return null;
+    const members = compoundMembers(inserts, first.id);
+    return members.length === clips.length ? { id: first.id, name: first.name, members } : null;
+  })();
+  const compoundCount = new Set(inserts.flatMap((c) => (c.compound ? [c.compound.id] : []))).size;
   /** Picks the thing a key names, as a click on it would. */
   const pickKey = (key: string) => {
     const id = key.slice(2);
@@ -2684,6 +2759,9 @@ export const VideoEditWindow: React.FC<{
             }}
             only={id === 'audio' ? 'audio' : undefined}
             query={extra?.query}
+            onAddMade={(kind) => {
+              void insertLane.addMade(kind).then(() => setFocus('clip'));
+            }}
           />
         );
       case 'transitions':
@@ -3224,16 +3302,27 @@ export const VideoEditWindow: React.FC<{
               >
                 <div className="absolute inset-0" style={{ transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.z})` }}>
                 <FramedPicture
-                  video={video}
+                  video={programVideo}
                   clock={clock}
                   frame={frame}
                   videoSize={videoSize}
                   onAspect={setAspect}
-                  insert={inserts.length > 0 ? <VideoInsertPicture clips={inserts} limit={insertLimit} clock={clock} tracks={videoTracks} /> : undefined}
+                  insert={
+                    inserts.length > 0 ? (
+                      <VideoInsertPicture
+                        clips={inserts}
+                        limit={insertLimit}
+                        clock={clock}
+                        tracks={videoTracks}
+                        picked={focus === 'clip' && insertLane.picked ? { id: insertLane.picked.id, onChange: insertLane.updateClip } : null}
+                      />
+                    ) : undefined
+                  }
                   looks={looks}
                   move={v1}
                   moveKeys={v1Keys}
                   pictureOff={v1Off}
+                  compare={compare}
                 >
                   <CaptionOverlay
                     captions={showCaptions ? heldCues : []}
@@ -3319,6 +3408,14 @@ export const VideoEditWindow: React.FC<{
                   </div>
                 )}
               </div>
+              {scopesOpen && (
+                <ColourScopes
+                  video={scopeVideo}
+                  looks={looks}
+                  time={scopeTime}
+                  onClose={() => setScopesOpen(false)}
+                />
+              )}
               </div>
               <ViewerBar clock={clock} length={length} leadIn={leadIn} trim={trimmed ? trimNow : null} onSeek={onSeek} />
               <div
@@ -3365,6 +3462,26 @@ export const VideoEditWindow: React.FC<{
                 >
                   <Smartphone className="w-3.5 h-3.5" />
                   {platform && <span>{SAFE_PLATFORMS.find((p) => p.id === platform)?.label}</span>}
+                </button>
+                <ProxyChip proxy={proxy} className={chip} />
+                <button
+                  type="button"
+                  aria-pressed={compare}
+                  onClick={() => setCompare((v) => !v)}
+                  title={compare ? 'A|B on: the left half as it was, the right half with its look. Click to turn off' : 'A|B: compare the look, the left half as it was and the right half graded (preview only)'}
+                  className={`${chip} px-1.5 text-[10px] font-bold ${compare ? 'text-sky-100 bg-sky-500/25' : 'text-slate-400'}`}
+                >
+                  A|B
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={scopesOpen}
+                  onClick={() => setScopesOpen((v) => !v)}
+                  title="Scopes: waveform, vectorscope and histogram of the picture at the playhead, through its look"
+                  aria-label="Scopes"
+                  className={`${chip} w-6 ${scopesOpen ? 'text-white bg-white/15' : ''}`}
+                >
+                  <Activity className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
@@ -3486,7 +3603,7 @@ export const VideoEditWindow: React.FC<{
                   className="absolute top-11 right-2.5 z-30 w-[400px] max-w-[calc(100%-1.25rem)] max-h-[calc(100%-3.5rem)] overflow-y-auto custom-scrollbar rounded-xl border border-white/10 bg-[#14151a]/95 backdrop-blur-md shadow-2xl shadow-black/70"
                   onDoubleClick={(e) => e.stopPropagation()}
                 >
-                  <FramePanel frame={frame} onChange={onFrameChange} videoSize={videoSize} playhead={clock.currentTime} total={total} still={stillNow} onSeek={onSeek} />
+                  <FramePanel frame={frame} onChange={onFrameChange} videoSize={videoSize} playhead={clock.currentTime} total={total} still={stillNow} onSeek={onSeek} follow={reframer} />
                 </div>
               )}
             </section>
@@ -3554,12 +3671,81 @@ export const VideoEditWindow: React.FC<{
               </div>
               {multi.length > 1 && !motionOpen && (
                 <div role="status" className="shrink-0 flex items-center gap-2 px-3 py-1.5 border-b border-edge bg-sky-500/10 text-[11.5px] text-sky-100">
+                  {compoundPicked ? (
+                    <>
+                      <Layers className="w-3.5 h-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+                      <input
+                        key={compoundPicked.id + compoundPicked.name}
+                        defaultValue={compoundPicked.name}
+                        aria-label="Compound clip name"
+                        title="The compound clip's name: type to rename"
+                        onKeyDown={(e) => {
+                          e.stopPropagation();
+                          if (e.key === 'Enter' || e.key === 'Escape') (e.currentTarget as HTMLInputElement).blur();
+                        }}
+                        onBlur={(e) => {
+                          const name = e.currentTarget.value.trim();
+                          if (name && name !== compoundPicked.name) onInsertsChange(inserts.map((c) => (c.compound?.id === compoundPicked.id ? { ...c, compound: { id: compoundPicked.id, name } } : c)), insertLimit, undefined, { linked: true });
+                        }}
+                        className="w-28 min-w-0 h-6 rounded bg-black/30 border border-sky-400/30 px-1.5 text-[11.5px] font-semibold text-sky-50 focus:outline-none focus:border-sky-300"
+                      />
+                      <span className="text-sky-200/70 whitespace-nowrap shrink-0">{compoundPicked.members.length} clips</span>
+                      <Select
+                        value=""
+                        placeholder="Open one"
+                        size="sm"
+                        ariaLabel="Open one clip of the compound on its own"
+                        title="Pick one clip of the compound on its own, to change its settings"
+                        menuWidth={220}
+                        options={compoundPicked.members.map((c) => ({ value: c.id, label: c.file.name, hint: `V${insertTrack(c)} · ${formatTimecode(c.start)}` }))}
+                        onChange={(id) => {
+                          setOpenCompound(compoundPicked.id);
+                          setMulti([]);
+                          insertLane.pick(id);
+                        }}
+                        className="w-24 shrink-0"
+                      />
+                    </>
+                  ) : (
+                  <>
                   <span className="font-semibold whitespace-nowrap shrink-0">{multi.length} picked</span>
                   <span className="text-sky-200/70 truncate min-w-0" title="Drag one to move them all · , and . nudge a frame (Shift: 10) · Ctrl + C, Ctrl + V at the playhead · Delete removes them · Ctrl + click adds or takes one out">
                     {[groupIds.clips.size && `${groupIds.clips.size} clip${groupIds.clips.size > 1 ? 's' : ''}`, groupIds.texts.size && `${groupIds.texts.size} text${groupIds.texts.size > 1 ? 's' : ''}`, groupIds.looks.size && `${groupIds.looks.size} look${groupIds.looks.size > 1 ? 's' : ''}`, groupIds.captions.size && `${groupIds.captions.size} caption${groupIds.captions.size > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}
                     {' · drag one to move all'}
                   </span>
+                  </>
+                  )}
                   <span className="flex-1" />
+                  {compoundPicked ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onInsertsChange(breakCompound(inserts, compoundPicked.id), insertLimit, undefined, { linked: true });
+                        setEditNote(`"${compoundPicked.name}" broken apart: ${compoundPicked.members.length} single clips again.`);
+                      }}
+                      title="Make these single clips again, where they are"
+                      className="shrink-0 h-6 px-2 rounded-md text-amber-100 hover:bg-amber-500/15 cursor-default inline-flex items-center gap-1"
+                    >
+                      <Layers className="w-3 h-3" />
+                      Break apart
+                    </button>
+                  ) : (
+                    groupIds.clips.size >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const name = `Compound ${compoundCount + 1}`;
+                          onInsertsChange(makeCompound(inserts, groupIds.clips, crypto.randomUUID(), name), insertLimit, undefined, { linked: true });
+                          setEditNote(`${groupIds.clips.size} clips made one: "${name}". A click on any picks them all.`);
+                        }}
+                        title="Make the picked clips one compound clip: picked, moved, copied and deleted together (each still exports as itself)"
+                        className="shrink-0 h-6 px-2 rounded-md text-amber-100 hover:bg-amber-500/15 cursor-default inline-flex items-center gap-1"
+                      >
+                        <Layers className="w-3 h-3" />
+                        Make compound
+                      </button>
+                    )
+                  )}
                   <button type="button" onClick={() => groupKeys.current.remove()} title="Delete all of them (Delete)" className="shrink-0 h-6 px-2 rounded-md text-rose-200 hover:bg-rose-500/15 cursor-default inline-flex items-center gap-1">
                     <Trash2 className="w-3 h-3" />
                     Delete
@@ -3774,6 +3960,7 @@ export const VideoEditWindow: React.FC<{
                         </div>
                       );
                     })()}
+                    <ShotsCard finder={shotFinder} cuts={trimNow.splits?.length ?? 0} />
                     <MainTransformPanel
                       transform={v1}
                       keys={v1Keys}

@@ -270,7 +270,7 @@ export interface DavinciInserts {
    * whether a video clip's sound or an added track's. `from`/`to` are seconds
    * of its file; `speed` how much faster than the file it plays (1 = as is).
    */
-  sounds: { file: string; lane: number; name: string; start: number; from: number; to: number; speed: number; gainDb: number; enabled: boolean; kind: 'video' | 'track' }[];
+  sounds: { file: string; lane: number; name: string; start: number; from: number; to: number; speed: number; gainDb: number; enabled: boolean; kind: 'video' | 'track'; vol?: { t: number; db: number }[] }[];
 }
 
 /**
@@ -342,6 +342,10 @@ export const davinciInserts = ({
         fadeOut: Math.max(0, clip.fadeOut ?? 0),
         dissolve,
         ...(hasKeys(clip.keys) && { keys: shiftKeys(cleanKeys(clip.keys), keyBase(clip) - clip.start) }),
+        // Pack 5: what Resolve gets a note about (a blur box is left out; a blend mode and stabilise are set there).
+        ...(clip.still && { still: clip.still }),
+        ...(clip.blend && clip.blend !== 'normal' && { blend: clip.blend }),
+        ...(clip.stabilise && { stabilise: true }),
       });
     }
     const audio = edits?.[videoInsertClipKey(clip.id)]?.audio;
@@ -368,6 +372,7 @@ export const davinciInserts = ({
         gainDb: (part.gainDb || 0) + (track.gainDb || 0),
         enabled: !part.muted && !track.muted,
         kind: 'video',
+        ...(part.vol?.length && { vol: part.vol }),
       });
     }
   }
@@ -398,6 +403,7 @@ export const davinciInserts = ({
           gainDb: (part.gainDb || 0) + (track.gainDb || 0),
           enabled: !part.muted && !track.muted,
           kind: 'track',
+          ...(part.vol?.length && { vol: part.vol }),
         },
       });
     }

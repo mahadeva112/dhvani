@@ -14,6 +14,8 @@ import type { SyncReport, SyncUnitReport } from './syncService';
  */
 
 /** One placed line in the bank. Sample counts are at the bank's own rate. */
+import type { VolumeKey } from './volumeLine';
+
 export interface SyncBankLine {
   /** The line's key, as in the sync report. */
   key: string;
@@ -76,6 +78,8 @@ export interface SyncEditPart {
   muted: boolean;
   /** An Alt + drag copy in Edit timing: it plays, but the line is measured where its own parts are. */
   copy?: boolean;
+  /** An audio clip's volume line (pack 6): points at times of its file, on top of `gainDb`; unset plays as it is. */
+  vol?: VolumeKey[];
   /**
    * A copy's own samples, once they differ from its line's take: the copy was
    * retaken on its own, or the line was retaken and the copy kept what it

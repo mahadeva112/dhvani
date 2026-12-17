@@ -416,3 +416,73 @@ test('keyframe eases: ffmpeg expressions follow the same curve as the preview, a
   assert.ok(!plan.filters.some((f) => f.startsWith('crop=')), 'no fixed crop');
   assert.ok(plan.filters.some((f) => f.includes('perspective=')), 'drawn by perspective');
 });
+
+test('pack 5: stills, blur boxes, blend modes and stabilise in the export graph', async () => {
+  const { insertSettings, blurPlan, buildExportArgs, insertPlan, filterPath } = await import('./videoExport.js');
+  assert.equal(filterPath('C:\\a b\\x.trf'), "'C\\:/a b/x.trf'");
+  const s = insertSettings({ still: 'image', blend: 'screen', stabilise: true });
+  assert.equal(s.still, 'image');
+  assert.equal(s.freeze, true, 'a still is held');
+  assert.equal(s.blend, 'screen');
+  assert.equal(s.stabilise, undefined, 'no stabilise on a still');
+  assert.equal(insertSettings({ blend: 'bogus' }).blend, undefined);
+  const b = insertSettings({ still: 'blur', box: { w: 2, h: 0.5 }, blur: 1, blend: 'screen' });
+  assert.deepEqual(b.box, { w: 1, h: 0.5 });
+  assert.equal(b.blend, undefined, 'a blur box has no blend');
+  const frame = { width: 1280, height: 720 };
+  const plan = blurPlan({ start: 2, end: 6, ...b, keys: { x: [{ t: 0, v: -0.2 }, { t: 4, v: 0.2 }] } }, { start: 1, end: 10, frame });
+  assert.match(plan.filters[0], /^crop=w=1280:h=360:x='clip\(1280\*\(0\.5\+\(if\(lt\(\(t-1\),0\)/);
+  assert.match(plan.filters[1], /^gblur=sigma=20/);
+  assert.match(plan.overlay, /enable='gte\(t,1\)\*lt\(t,5\)'/);
+  assert.equal(blurPlan({ start: 2, end: 3, ...b }, { start: 5, end: 10, frame }), null, 'outside the export');
+  // A blur box takes no input; a blended clip goes through blend + maskedmerge.
+  const clipA = { file: 'logo.png', start: 0, end: 4, from: 0, width: 200, height: 100, ...insertSettings({ still: 'image', blend: 'multiply' }) };
+  const blurC = { file: 'clear.png', start: 0, end: 4, from: 0, width: 16, height: 16, ...b };
+  const args = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', inserts: [clipA, blurC], fps: 25, duration: 4, width: 1280, height: 720, encoder: { name: 'libx264' }, output: 'o.mp4' });
+  const inputs = args.filter((a, i) => args[i - 1] === '-i');
+  assert.deepEqual(inputs, ['v.mp4', 'd.wav', 'logo.png'], 'only the picture is an input');
+  const graph = args[args.indexOf('-filter_complex') + 1];
+  assert.match(graph, /blend=all_mode=multiply/);
+  assert.match(graph, /maskedmerge\[picture0\]/);
+  assert.match(graph, /\[picture0\]split=2\[bp1\]\[bq1\]/);
+  assert.match(graph, /gblur=sigma=/);
+  // Stabilise: the detect pass's file undone first.
+  const steady = insertPlan({ file: 'f.mp4', start: 0, end: 2, from: 0, width: 640, height: 360, ...insertSettings({}), stabFile: 'C:\\t\\s.trf' }, { start: 0, end: 2, frame, fps: 25 });
+  assert.match(steady.filters[0], /^vidstabtransform=input='C\\:\/t\/s\.trf'/);
+  assert.ok(steady.fileSpan > 1.9);
+});
+
+test('loudness target (pack 6): measured once, then one straight loudnorm; off adds nothing', async () => {
+  const { buildExportArgs, loudnormReport, LOUDNESS_TARGETS } = await import('./videoExport.js');
+  const log = 'stuff\n[Parsed_loudnorm_0 @ x]\n{\n\t"input_i" : "-23.50",\n\t"input_tp" : "-4.10",\n\t"input_lra" : "5.20",\n\t"input_thresh" : "-33.80",\n\t"target_offset" : "0.30"\n}\n';
+  assert.deepEqual(loudnormReport(log), { I: -23.5, TP: -4.1, LRA: 5.2, thresh: -33.8, offset: 0.3 });
+  assert.equal(loudnormReport('{ "input_i" : "-inf", "input_tp": "-inf", "input_lra": "0", "input_thresh": "-inf", "target_offset": "0" }'), null, 'silence');
+  const base = { video: 'v.mp4', dub: 'd.wav', duration: 4, width: 640, height: 360, encoder: { name: 'libx264' }, output: 'o.mp4' };
+  const measure = buildExportArgs({ ...base, copyVideo: true, loudness: LOUDNESS_TARGETS.youtube, measureOnly: true, output: '-' });
+  assert.equal(measure[measure.indexOf('-loglevel') + 1], 'info');
+  assert.deepEqual(measure.slice(-5), ['[aln]', '-vn', '-f', 'null', '-']);
+  assert.match(measure[measure.indexOf('-filter_complex') + 1], /\[1:a:0\]loudnorm=I=-14:TP=-1:LRA=11:print_format=json,aresample=48000\[aln\]/);
+  const final = buildExportArgs({ ...base, audioArgs: ['-c:a', 'aac', '-ar', '44100'], loudness: { ...LOUDNESS_TARGETS.broadcast, measured: { I: -30, TP: -9, LRA: 4, thresh: -40, offset: 0.1 } } });
+  assert.match(final[final.indexOf('-filter_complex') + 1], /loudnorm=I=-23:TP=-1:LRA=7:measured_I=-30:measured_TP=-9:measured_LRA=4:measured_thresh=-40:offset=0\.1:linear=true,aresample=44100\[aln\]/);
+  const plain = buildExportArgs(base);
+  assert.ok(!plain.join(' ').includes('loudnorm'), 'off: nothing added');
+});
+
+test('looks (pack 7): a LUT is written as a .cube and runs first, curves run last; bad ones are refused', async () => {
+  const { lookSettings, lookFilter, cubeFromPacked } = await import('./videoExport.js');
+  const n = 2;
+  const bytes = Buffer.alloc(n ** 3 * 6);
+  for (let i = 0; i < n ** 3 * 3; i++) bytes.writeUInt16LE(65535, i * 2);
+  const base = { start: 0, end: 2, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 0] };
+  const [look] = lookSettings([{ ...base, lut: { size: n, data: bytes.toString('base64'), strength: 0.5 }, curves: { master: [[0, 0], [1, 0.9]], r: [[0, 0], [1, 1]], g: [[0, 0], [1, 1]], b: [[0, 0], [1, 1]] } }], 0, 2);
+  assert.equal(look.lut.strength, 0.5);
+  const text = cubeFromPacked(look.lut);
+  assert.match(text, /^LUT_3D_SIZE 2\n0\.500000 0\.500000 0\.500000\n/, 'mixed half way with no change');
+  look.lutFile = 'C:\\x\\look_0.cube';
+  const vf = lookFilter(look, 0);
+  assert.match(vf, /^lut3d=file='C\\:\/x\/look_0\.cube':interp=tetrahedral:enable=/);
+  assert.match(vf, /,curves=interp=pchip:m='0\/0 1\/0\.9':r='0\/0 1\/1'/);
+  assert.throws(() => lookSettings([{ ...base, lut: { size: 2, data: 'AAAA', strength: 1 } }], 0, 2));
+  assert.throws(() => lookSettings([{ ...base, curves: { master: [[0, 0]] } }], 0, 2));
+  assert.doesNotMatch(lookFilter(lookSettings([base], 0, 2)[0], 0), /lut3d|curves/, 'a plain look is as before');
+});

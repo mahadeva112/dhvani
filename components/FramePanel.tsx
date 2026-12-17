@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { Crop, Diamond, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
+import { ReframeRow, type Reframer } from './AutoTools';
 import { useLiveFrame } from './useLiveTime';
 import { FRAME_RATIOS, centreAt, cropOrigin, cropSize, setKeyAt, type FrameRatio, type VideoFrame } from '../services/videoFrame';
 import { lookAt, lookMath, type VideoLook } from '../services/videoLooks';
@@ -34,7 +35,9 @@ export const FramedPicture: React.FC<{
   children?: React.ReactNode;
   /** V1 turned off: the video keeps its time but is not drawn (black under the clips). */
   pictureOff?: boolean;
-}> = ({ video, clock, frame, videoSize, onAspect, insert, looks = [], move = null, moveKeys = null, children, pictureOff = false }) => {
+  /** A|B (pack 7): the look on the right half only, the left as it was. */
+  compare?: boolean;
+}> = ({ video, clock, frame, videoSize, onAspect, insert, looks = [], move = null, moveKeys = null, children, pictureOff = false, compare = false }) => {
   const off = pictureOff ? ' invisible' : '';
   const keyed = hasKeys(moveKeys);
   const moveAt = (t: number) => moveCss(transformAt(move ?? { zoom: 1, x: 0, y: 0, rotation: 0 }, moveKeys, t));
@@ -65,7 +68,7 @@ export const FramedPicture: React.FC<{
   if (!cropped || !crop || !videoSize) {
     return (
       <>
-        {defs.length > 0 && <LookFilters defs={defs} />}
+        {defs.length > 0 && <LookFilters defs={defs} split={compare} />}
         <div ref={graded} className="absolute inset-0">
           {moved && videoSize ? (
             // Moved: the video in a box of its own shape (the MP4's frame), on black, so a share of the frame moves it as the MP4 does.
@@ -94,7 +97,7 @@ export const FramedPicture: React.FC<{
   return (
     <div className="absolute inset-0 grid place-items-center [container-type:size]">
       <div className="relative overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(167,139,250,.35)]" style={{ width: `min(100cqw, ${(crop.width / crop.height) * 100}cqh)`, aspectRatio: `${crop.width} / ${crop.height}` }}>
-        {defs.length > 0 && <LookFilters defs={defs} />}
+        {defs.length > 0 && <LookFilters defs={defs} split={compare} />}
         <div ref={graded} className={`absolute inset-0 ${moved ? 'bg-black' : ''}`}>
           <div ref={mover} className="absolute inset-0" style={moved && !keyed ? { transform: moved } : undefined}>
             <div
@@ -138,7 +141,9 @@ export const FramePanel: React.FC<{
   /** A still of the video under the window. */
   still: string | null;
   onSeek: (t: number) => void;
-}> = ({ frame, onChange, videoSize, playhead, total, still, onSeek }) => {
+  /** Auto reframe (pack 8): keyframes that follow the speaker. */
+  follow?: Reframer;
+}> = ({ frame, onChange, videoSize, playhead, total, still, onSeek, follow }) => {
   const crop = videoSize ? cropSize(videoSize, frame.ratio) : null;
   const across = Boolean(videoSize && crop && crop.width < videoSize.width);
   const down = Boolean(videoSize && crop && crop.height < videoSize.height);
@@ -319,6 +324,7 @@ export const FramePanel: React.FC<{
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </div>
+            {follow && <ReframeRow reframer={follow} />}
           </div>
         </>
       )}

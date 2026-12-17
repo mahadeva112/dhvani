@@ -1,4 +1,5 @@
 import type { SyncBank, SyncEditPart, SyncEdits } from './syncEditService';
+import { volumeGainAt, type VolumeKey } from './volumeLine.ts';
 import { partLine, syncedParts } from './syncEditModel.ts';
 import { isStreamedAudio, type SampleSource, type WaveAudio } from './waveform.ts';
 
@@ -36,6 +37,8 @@ export interface LiveClip {
   original?: boolean;
   /** An audio clip on a track: `bankFrom` and `bankTo` are seconds of this file (its id), not of the bank. */
   file?: string;
+  /** Its volume line (pack 6), points at seconds of the same clock as `bankFrom`. */
+  vol?: VolumeKey[];
 }
 
 /** An audio clip's part as it plays, with its track's level (syncEditModel's audioParts). */
@@ -83,7 +86,7 @@ export const liveClips = (
   for (const { part, file, gain: trackGain } of trackParts) {
     const gain = trackGain * 10 ** (part.gainDb / 20);
     out.push({
-      id: ['file', file, part.id, part.start, part.from, part.to, part.rate, gain.toFixed(5), part.fadeIn, part.fadeOut].join(':'),
+      id: ['file', file, part.id, part.start, part.from, part.to, part.rate, gain.toFixed(5), part.fadeIn, part.fadeOut, part.vol?.map((k) => `${k.t}/${k.db}`).join(',') ?? ''].join(':'),
       stretchKey: `file:${file}:${part.from.toFixed(5)}:${part.to.toFixed(5)}:${part.rate}`,
       bankFrom: part.from,
       bankTo: part.to,
@@ -95,6 +98,7 @@ export const liveClips = (
       cutIn: true,
       cutOut: true,
       file,
+      ...(part.vol?.length && { vol: part.vol }),
     });
   }
   for (const part of originals) {
@@ -447,7 +451,9 @@ export class LiveDubEngine {
       clip.gain *
       (fadeIn > 0 ? rise(u / fadeIn) : 1) *
       (fadeOut > 0 ? rise((length - u) / fadeOut) : 1) *
-      (ramp > 0 ? Math.min(1, (u - into) / ramp) : 1);
+      (ramp > 0 ? Math.min(1, (u - into) / ramp) : 1) *
+      // The volume line, at the file's time this far into the part.
+      (clip.vol ? volumeGainAt(clip.vol, clip.bankFrom + u * clip.rate) : 1);
     const points = Math.min(200_000, Math.max(2, Math.ceil(left * 1000)));
     const values = new Float32Array(points);
     for (let i = 0; i < points; i++) values[i] = envelope(into + (left * i) / (points - 1));

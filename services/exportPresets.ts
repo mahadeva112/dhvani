@@ -18,7 +18,17 @@ export interface ExportFormat {
   audioKbps: number;
   /** 44100 or 48000; 0 keeps the dub's own. */
   sampleRate: number;
+  /** A loudness target (pack 6): measured, then one straight gain with a true-peak guard. Off unless picked. */
+  loudness?: ExportLoudness;
 }
+
+/** Off, YouTube (−14 LUFS, −1 dBTP) or Broadcast (EBU R128, −23 LUFS). */
+export type ExportLoudness = 'off' | 'youtube' | 'broadcast';
+export const LOUDNESS_OPTIONS: { value: ExportLoudness; label: string; hint: string }[] = [
+  { value: 'off', label: 'Off · as mixed', hint: 'The sound as you mixed it: nothing changed' },
+  { value: 'youtube', label: 'YouTube −14 LUFS', hint: 'Measured, then turned up or down as a whole to −14 LUFS, peaks under −1 dB' },
+  { value: 'broadcast', label: 'Broadcast −23 LUFS', hint: 'EBU R128: measured, then turned as a whole to −23 LUFS, peaks under −1 dB' },
+];
 
 /** Everything a preset sets: the format, the size, the quality and whether captions go on the picture. */
 export interface ExportSettings extends ExportFormat {
@@ -40,7 +50,7 @@ export interface ExportPreset {
   own?: boolean;
 }
 
-export const DEFAULT_FORMAT: ExportFormat = { codec: 'h264', fps: null, bitrateMbps: null, audioKbps: 256, sampleRate: 0 };
+export const DEFAULT_FORMAT: ExportFormat = { codec: 'h264', fps: null, bitrateMbps: null, audioKbps: 256, sampleRate: 0, loudness: 'off' };
 export const DEFAULT_SETTINGS: ExportSettings = { ...DEFAULT_FORMAT, height: null, quality: 'standard', burn: true };
 
 export const CODECS: { value: ExportCodec; label: string; ext: 'mp4' | 'mov' | 'webm'; note: string }[] = [
@@ -109,7 +119,8 @@ export const cleanSettings = (raw: Partial<ExportSettings> | null | undefined): 
   const sampleRate = s.sampleRate === 44100 || s.sampleRate === 48000 ? s.sampleRate : 0;
   const height = typeof s.height === 'number' && s.height >= 144 && s.height <= 4320 ? Math.round(s.height) : null;
   const quality: ExportQuality = s.quality === 'small' || s.quality === 'high' ? s.quality : 'standard';
-  return { codec, fps, bitrateMbps, audioKbps, sampleRate, height, quality, burn: s.burn !== false };
+  const loudness: ExportLoudness = s.loudness === 'youtube' || s.loudness === 'broadcast' ? s.loudness : 'off';
+  return { codec, fps, bitrateMbps, audioKbps, sampleRate, loudness, height, quality, burn: s.burn !== false };
 };
 
 /** Whether two settings make the same file. */
@@ -151,6 +162,7 @@ export const describeSettings = (s: ExportSettings) => {
     s.fps ? `${s.fps} fps` : null,
     s.codec === 'prores' ? null : s.bitrateMbps ? `${s.bitrateMbps} Mbps` : `${s.quality} quality`,
     `${sound}${s.sampleRate ? ` ${s.sampleRate / 1000} kHz` : ''}`,
+    s.loudness === 'youtube' ? '−14 LUFS' : s.loudness === 'broadcast' ? '−23 LUFS' : null,
     s.burn ? 'captions' : 'no captions',
   ]
     .filter(Boolean)

@@ -6,7 +6,7 @@ import { Select } from './Select';
 import { ArchiveSaveTo } from './ArchiveSaveTo';
 import { joinPath as archiveJoin, loggedToArchive, prepareArchive, readArchiveStatus, useArchive } from '../services/archive';
 import { EXPORT_HEIGHTS, defaultVideoFolder, exportSize, exportVideoMp4, pickVideoSavePath, revealExportedVideo, splitVideoPath, type ExportQuality, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
-import { AUDIO_KBPS, BITRATES, BUILT_IN_PRESETS, CODECS, DEFAULT_SETTINGS, FRAME_RATES, cleanSettings, codecExt, describeSettings, readOwnPresets, sameSettings, writeOwnPresets, type ExportPreset, type ExportSettings } from '../services/exportPresets';
+import { AUDIO_KBPS, BITRATES, BUILT_IN_PRESETS, CODECS, DEFAULT_SETTINGS, FRAME_RATES, LOUDNESS_OPTIONS, cleanSettings, codecExt, describeSettings, readOwnPresets, sameSettings, writeOwnPresets, type ExportLoudness, type ExportPreset, type ExportSettings } from '../services/exportPresets';
 import { addToQueue, queueLeft, useRenderQueue } from '../services/renderQueue';
 import type { CaptionCue, CaptionStyle } from '../services/captionStyle';
 import { keptLength, type SaidWord, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
@@ -436,7 +436,7 @@ export const VideoExportWindow: React.FC<{
                  (done.autoDialogue.reviewCount ? ' · review ' + done.autoDialogue.reviewCount + ' long phrases' : ''))}</span>
             )}
             <span className="text-[11.5px] text-slate-400">
-              {megabytes(done.bytes)} · {clock(done.duration)} · {done.width}×{done.height}{done.format ? ` · ${done.format}` : ''} · {done.encoder === 'Copied' ? 'picture copied as it was' : `made on ${done.encoder === 'Processor' ? 'the processor' : `the ${done.encoder} card`}`}
+              {megabytes(done.bytes)} · {clock(done.duration)} · {done.width}×{done.height}{done.format ? ` · ${done.format}` : ''}{done.loudness ? ` · ${done.loudness.target} LUFS (was ${done.loudness.measured.toFixed(1)})` : ''} · {done.encoder === 'Copied' ? 'picture copied as it was' : `made on ${done.encoder === 'Processor' ? 'the processor' : `the ${done.encoder} card`}`}
             </span>
           </div>
         ) : running && progress ? (
@@ -584,6 +584,15 @@ export const VideoExportWindow: React.FC<{
                   options={settings.codec === 'vp9' ? [{ value: '48000', label: '48 kHz (Opus)' }] : [{ value: '0', label: 'Dub’s own rate' }, { value: '48000', label: '48 kHz' }, { value: '44100', label: '44.1 kHz' }]}
                 />
               </span>
+              <span className={label} title="A loudness target for the file: off unless you pick one">Loudness</span>
+              <Select
+                value={settings.loudness ?? 'off'}
+                onChange={(v) => change({ loudness: v as ExportLoudness })}
+                ariaLabel="Loudness"
+                size="sm"
+                className="w-full"
+                options={LOUDNESS_OPTIONS.map((o) => ({ value: o.value, label: o.label, hint: o.hint }))}
+              />
               <span className={label}>Captions</span>
               <div role="group" aria-label="Captions" className="flex bg-slate-950 border border-edge rounded-lg p-0.5 gap-0.5">
                 <button type="button" aria-pressed={burn} disabled={captions.length === 0} onClick={() => change({ burn: true })} className={segment(burn)} title="Drawn over the picture, as the Look tab sets them">

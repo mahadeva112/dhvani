@@ -6,7 +6,8 @@ import type { VideoLook } from '../services/videoLooks';
 import type { ClipKeys, ClipTransform } from '../services/videoEdit';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SyncEditTimeline, type ExtraLane, type LaneClock, type TrackView, type VideoTimelineBridge } from '../components/SyncEditTimeline';
-import type { SyncEdits } from '../services/syncEditModel';
+import type { AudioFileInfo, AudioTrack, SyncEdits } from '../services/syncEditModel';
+import type { SpeakerMonitor } from '../components/SyncEditTimeline';
 import { bank, makeOriginal, report, speakerLanes, TOTAL } from './fake-dub';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
@@ -69,13 +70,39 @@ const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], 
   const [edits, setEdits] = useState<SyncEdits | null>(null);
   const [snapOff, setSnapOff] = useState(false);
   const [heights, setHeights] = useState<Record<string, number> | null>(null);
+  // Audio tracks (pack 6): files dropped on empty space make a track, decoded here as the app does.
+  const [audioTracks, setAudioTracks] = useState<AudioTrack[]>([]);
+  const [files, setFiles] = useState<Record<string, AudioFileInfo>>({});
+  const [buffers, setBuffers] = useState<Record<string, AudioBuffer>>({});
+  const [monitor, setMonitor] = useState<Record<string, SpeakerMonitor>>({});
+  (window as unknown as { benchAudio: unknown }).benchAudio = { edits, audioTracks };
+  const onImport = async (dropped: File[]) => {
+    const ctx = new AudioContext();
+    const out: AudioFileInfo[] = [];
+    for (const file of dropped) {
+      try {
+        const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+        const info: AudioFileInfo = { id: `f${Date.now().toString(36)}${out.length}`, name: file.name, duration: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels };
+        setBuffers((b) => ({ ...b, [info.id]: buffer }));
+        setFiles((f) => ({ ...f, [info.id]: info }));
+        out.push(info);
+      } catch {
+        // Not audio: left out.
+      }
+    }
+    return out;
+  };
   return (
     <SyncEditTimeline
       bank={bank}
       bankBlob={null}
       baseReport={report}
       edits={edits}
-      onChange={(next) => setEdits(next)}
+      onChange={(next, _label, tracks) => {
+        setEdits(next);
+        if (tracks) setAudioTracks(tracks);
+      }}
+      audio={{ tracks: audioTracks, files, buffers, monitor, onMonitor: (id, patch) => setMonitor((m) => ({ ...m, [id]: { ...m[id], ...patch } as SpeakerMonitor })), onImport }}
       status={{ state: 'ready' }}
       onRetry={() => {}}
       sourceBuffer={ORIGINAL}
@@ -163,10 +190,12 @@ const Bench = () => {
     originalText: ['Hello, I am Priya', 'Today we will talk', 'about the voice'][i] ?? '',
     targetText: c.text,
   })) as unknown as AudioSegment[];
-  (window as unknown as { benchState: unknown }).benchState = { setPlaying, setTrim, trim, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys };
+  (window as unknown as { benchState: unknown }).benchState = { frame, setFrame, setPlaying, setTrim, trim, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys };
   return (
     <VideoEditWindow
       video={{ url: BENCH_VIDEO, name: BENCH_VIDEO.split('/').pop() ?? 'video.mp4' }}
+      projectId="bench"
+      videoFile={() => fetch(BENCH_VIDEO).then((r) => r.blob()).then((b) => new File([b], BENCH_VIDEO.split('/').pop() ?? 'video.mp4', { type: 'video/mp4', lastModified: 1 }))}
       screenText={screenText}
       onScreenTextChange={setScreenText}
       scriptPairs={[

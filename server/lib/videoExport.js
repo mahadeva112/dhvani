@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { spawn } from 'node:child_process';
 import { fitExportDialogue } from './autoDialogue.js';
 import os from 'node:os';
 import path from 'node:path';
@@ -375,7 +376,111 @@ export const insertSettings = (clip) => {
     if (seconds > 0) reveal = { seconds, kind: clip.reveal.kind };
   }
   const keys = keySettings(clip.keys);
-  return { speed: Math.min(4, Math.max(0.25, speed)), freeze: clip.freeze === true, fadeIn, fadeOut, ...(dipIn && { dipIn }), ...(dipOut && { dipOut }), ...(reveal && { reveal }), ...look, ...(keys && { keys }) };
+  // Pack 5: a still (image, solid colour, blur box), its blur box and strength, its blend mode, and stabilise.
+  const still = STILLS.has(clip.still) ? clip.still : undefined;
+  const box = still === 'blur' ? { w: Math.min(1, Math.max(0.02, value(clip.box?.w, 0.25))), h: Math.min(1, Math.max(0.02, value(clip.box?.h, 0.34))) } : undefined;
+  const blur = still === 'blur' ? Math.min(1, Math.max(0, value(clip.blur, 0.5))) : undefined;
+  const blend = BLENDS[clip.blend] && clip.blend !== 'normal' && still !== 'blur' ? clip.blend : undefined;
+  const stabilise = clip.stabilise === true && !still && clip.freeze !== true;
+  return {
+    speed: Math.min(4, Math.max(0.25, speed)),
+    freeze: clip.freeze === true || Boolean(still),
+    fadeIn,
+    fadeOut,
+    ...(dipIn && { dipIn }),
+    ...(dipOut && { dipOut }),
+    ...(reveal && { reveal }),
+    ...look,
+    ...(keys && { keys }),
+    ...(still && { still }),
+    ...(box && { box, blur }),
+    ...(blend && { blend }),
+    ...(stabilise && { stabilise }),
+  };
+};
+
+/** Loudness targets (pack 6): integrated LUFS, true peak, range. Off unless the export asks. */
+export const LOUDNESS_TARGETS = { youtube: { I: -14, TP: -1, LRA: 11 }, broadcast: { I: -23, TP: -1, LRA: 7 } };
+
+/** loudnorm's measure report from ffmpeg's log; null when it isn't there. */
+export const loudnormReport = (log = '') => {
+  const at = log.lastIndexOf('"input_i"');
+  if (at < 0) return null;
+  const open = log.lastIndexOf('{', at);
+  const close = log.indexOf('}', at);
+  try {
+    const r = JSON.parse(log.slice(open, close + 1));
+    const n = (v) => Number(v);
+    const out = { I: n(r.input_i), TP: n(r.input_tp), LRA: n(r.input_lra), thresh: n(r.input_thresh), offset: n(r.target_offset) };
+    // Silence reads −inf: nothing to bring up.
+    return Object.values(out).every(Number.isFinite) ? out : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Runs ffmpeg and gives back its log. */
+const runForLog = (binary, args, signal) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(binary, args);
+    const onAbort = () => child.kill('SIGKILL');
+    signal?.addEventListener('abort', onAbort, { once: true });
+    let log = '';
+    child.stderr.on('data', (chunk) => {
+      log += chunk.toString();
+      if (log.length > 200000) log = log.slice(-100000);
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      signal?.removeEventListener('abort', onAbort);
+      if (signal?.aborted) return reject(new Error('cancelled'));
+      if (code === 0) resolve(log);
+      else reject(new Error(`ffmpeg exited with code ${code}: ${log.slice(-600)}`));
+    });
+  });
+
+/** Video edit's stills (services/videoEdit.ts StillKind). */
+const STILLS = new Set(['image', 'solid', 'blur']);
+/** Blend modes as ffmpeg's blend filter names them. */
+export const BLENDS = { normal: 'normal', screen: 'screen', multiply: 'multiply', overlay: 'overlay', add: 'addition' };
+
+/** A path inside a filter's option, quoted: forward slashes, the drive's colon escaped. */
+export const filterPath = (file) => `'${String(file).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "'\\''")}'`;
+
+/** A blur box's sigma at `height` lines: services/videoEdit.ts blurSigma. */
+export const blurSigmaAt = (blur, height) => (2 + 28 * Math.min(1, Math.max(0, Number.isFinite(blur) ? blur : 0.5))) * (height / 1080);
+
+/**
+ * A blur box (services/videoEdit.ts): the picture under it cut out at its box,
+ * blurred and laid back, its place following its position keyframes, with
+ * its opacity and fades. Output time `t`; `start` is the export's trim start.
+ */
+export const blurPlan = (clip, { start = 0, end, frame }) => {
+  const shown = Math.max(clip.start, start) - start;
+  const hidden = Math.min(clip.end, end) - start;
+  if (!(hidden > shown + 0.0005)) return null;
+  const look = clipLook(clip);
+  const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+  const w = Math.min(frame.width, even((clip.box?.w ?? 0.25) * frame.width));
+  const h = Math.min(frame.height, even((clip.box?.h ?? 0.34) * frame.height));
+  // Its keyframes count from the clip's start; output time t is that plus (clip.start − start).
+  const T = `(t-${num(clip.start - start, 4)})`;
+  const X = keyExpr(clip.keys?.x, T, look.transform.x);
+  const Y = keyExpr(clip.keys?.y, T, look.transform.y);
+  const left = `clip(${frame.width}*(0.5+(${X}))-${w / 2},0,${frame.width - w})`;
+  const top = `clip(${frame.height}*(0.5+(${Y}))-${h / 2},0,${frame.height - h})`;
+  const filters = [`crop=w=${w}:h=${h}:x='${left}':y='${top}'`, `gblur=sigma=${num(blurSigmaAt(clip.blur, frame.height), 3)}`];
+  const length = clip.end - clip.start;
+  const fadeIn = Math.min(length, Math.max(0, Number(clip.fadeIn) || 0));
+  const fadeOut = Math.min(length, Math.max(0, Number(clip.fadeOut) || 0));
+  const opacityKeyed = clip.keys?.opacity?.length > 0;
+  if (fadeIn > 0 || fadeOut > 0 || look.opacity < 0.9995 || opacityKeyed) {
+    filters.push('format=rgba');
+    if (!opacityKeyed && look.opacity < 0.9995) filters.push(`colorchannelmixer=aa=${num(look.opacity, 4)}`);
+    if (fadeIn > 0) filters.push(`fade=t=in:st=${num(clip.start - start, 3)}:d=${num(fadeIn, 3)}:alpha=1`);
+    if (fadeOut > 0) filters.push(`fade=t=out:st=${num(clip.end - fadeOut - start, 3)}:d=${num(fadeOut, 3)}:alpha=1`);
+  }
+  return { filters, overlay: `overlay=x='${left}':y='${top}':format=auto:enable='gte(t,${num(shown, 3)})*lt(t,${num(hidden, 3)})'` };
 };
 
 const num = (v, places = 3) => {
@@ -433,6 +538,8 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   const span = until - from0;
 
   const filters = [];
+  // Stabilise: the detect pass's moves undone first, on the file's own frames (renderVideoExport ran it on the same stretch).
+  if (!freeze && clip.stabFile) filters.push(`vidstabtransform=input=${filterPath(clip.stabFile)}:smoothing=15:optzoom=1:interpol=bilinear`);
   if (freeze) filters.push('trim=end_frame=1', 'setpts=PTS-STARTPTS');
   else filters.push(Math.abs(speed - 1) < 0.0005 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(speed, 4)}`);
   filters.push(`tpad=stop_mode=clone:stop_duration=${span.toFixed(3)}`, `trim=duration=${span.toFixed(3)}`);
@@ -518,7 +625,8 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   // A slide: the layer laid off to one side, coming in over its first seconds (output time).
   const slide = reveal && revealIn > 0 ? slideShift(reveal.kind, frame.width, frame.height, `clip((t-${num(clip.start - start, 4)})/${num(revealIn, 4)},0,1)`) : null;
   const at = (base, shift) => (shift && shift !== '0' ? `'${base}+${shift}'` : base);
-  if (moving) return { seek, filters, overlay: `overlay=x=${at('-2', slide?.x)}:y=${at('-2', slide?.y)}:format=auto:${enable}` };
+  const fileSpan = freeze ? 0 : span * speed;
+  if (moving) return { seek, fileSpan, filters, overlay: `overlay=x=${at('-2', slide?.x)}:y=${at('-2', slide?.y)}:format=auto:${enable}` };
   // The piece's middle, turned with the picture about the kept part's middle.
   const r = (look.transform.rotation * Math.PI) / 180;
   const uc = (part.u0 + part.u1) / 2;
@@ -527,6 +635,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   const y = place.centerY + uc * Math.sin(r) + vc * Math.cos(r);
   return {
     seek,
+    fileSpan,
     filters,
     overlay: `overlay=x=${at(`${num(x, 2)}-w/2`, slide?.x)}:y=${at(`${num(y, 2)}-h/2`, slide?.y)}:format=auto:${enable}`,
   };
@@ -538,6 +647,27 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
  * SVG filter runs. `look` is { start, end, matrix[9], slope[3], intercept[3] }
  * on the dub's clock; `start` is the export's trim start.
  */
+/** A LUT's .cube text from its packed table (16-bit, red fastest), mixed with no change at `strength`. */
+export const cubeFromPacked = ({ size, bytes, strength = 1 }) => {
+  const lines = [`LUT_3D_SIZE ${size}`];
+  const n = size;
+  for (let b = 0; b < n; b++)
+    for (let g = 0; g < n; g++)
+      for (let r = 0; r < n; r++) {
+        const i = ((b * n + g) * n + r) * 3;
+        const id = [r / (n - 1), g / (n - 1), b / (n - 1)];
+        const v = [0, 1, 2].map((c) => {
+          const raw = bytes.readUInt16LE((i + c) * 2) / 65535;
+          return id[c] + strength * (raw - id[c]);
+        });
+        lines.push(v.map((x) => x.toFixed(6)).join(' '));
+      }
+  return `${lines.join('\n')}\n`;
+};
+
+/** ffmpeg's curves points: "0/0 0.5/0.6 1/1". */
+const curvePoints = (pts) => pts.map(([x, y]) => `${num(x, 4)}/${num(y, 4)}`).join(' ');
+
 export const lookFilter = (look, start = 0) => {
   const on = `enable='between(t,${Math.max(0, look.start - start).toFixed(3)},${(look.end - start).toFixed(3)})'`;
   const m = look.matrix;
@@ -550,7 +680,11 @@ export const lookFilter = (look, start = 0) => {
     // Colour's Gamma: each channel raised to its power after the line, as the preview's feFuncX type gamma.
     return Math.abs(gamma[c] - 1) > 0.0001 ? `clip(255*pow(${straight}/255,${num(gamma[c], 4)}),0,255)` : straight;
   };
-  return `${mix},lutrgb=r='${line(0)}':g='${line(1)}':b='${line(2)}':${on}`;
+  // Pack 7: a LUT first (written beside the job as a .cube), curves last (each channel, then the master: ffmpeg's own order).
+  const lut = look.lutFile ? `lut3d=file=${filterPath(look.lutFile)}:interp=tetrahedral:${on},` : '';
+  const c = look.curves;
+  const curves = c ? `,curves=interp=pchip${['master', 'r', 'g', 'b'].filter((k) => c[k]).map((k) => `:${k === 'master' ? 'm' : k}='${curvePoints(c[k])}'`).join('')}:${on}` : '';
+  return `${lut}${mix},lutrgb=r='${line(0)}':g='${line(1)}':b='${line(2)}':${on}${curves}`;
 };
 
 /**
@@ -604,7 +738,22 @@ export const lookSettings = (raw, start, end) => {
     const slope = list(look.slope, 3, 0, 4);
     const intercept = list(look.intercept, 3, -1, 1);
     const gamma = look.gamma === undefined ? [1, 1, 1] : list(look.gamma, 3, 0.1, 10);
-    if (e > start && s < end) out.push({ start: Math.max(s, start), end: Math.min(e, end), matrix, slope, intercept, gamma });
+    // Pack 7: curves (points 0–1 per channel and master) and a LUT (16-bit table, base64), each checked.
+    const curve = (pts) => {
+      if (pts === undefined) return null;
+      if (!Array.isArray(pts) || pts.length < 2 || pts.length > 16 || pts.some((p) => !Array.isArray(p) || !Number.isFinite(Number(p[0])) || !Number.isFinite(Number(p[1])))) throw bad();
+      return pts.map((p) => [Math.min(1, Math.max(0, Number(p[0]))), Math.min(1, Math.max(0, Number(p[1])))]).sort((a, b) => a[0] - b[0]);
+    };
+    const curves = look.curves && typeof look.curves === 'object' ? { master: curve(look.curves.master), r: curve(look.curves.r), g: curve(look.curves.g), b: curve(look.curves.b) } : null;
+    let lut = null;
+    if (look.lut !== undefined && look.lut !== null) {
+      const size = Number(look.lut.size);
+      if (!Number.isInteger(size) || size < 2 || size > 65 || typeof look.lut.data !== 'string') throw bad();
+      const bytes = Buffer.from(look.lut.data, 'base64');
+      if (bytes.length !== size ** 3 * 6) throw bad();
+      lut = { size, bytes, strength: Math.min(1, Math.max(0, Number(look.lut.strength) || 1)) };
+    }
+    if (e > start && s < end) out.push({ start: Math.max(s, start), end: Math.min(e, end), matrix, slope, intercept, gamma, ...(curves && { curves }), ...(lut && { lut }) });
   }
   return out;
 };
@@ -628,17 +777,29 @@ export const keptParts = (duration, removed = []) => {
   return out;
 };
 
-export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], transform = null, blank = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], output }) => {
+export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], transform = null, blank = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', ...seek, '-i', video, ...seek, '-i', dub];
   for (const track of tracks) args.push(...seek, '-i', track);
   const captionsAt = 2 + tracks.length;
   if (concat) args.push('-f', 'concat', '-safe', '0', '-i', concat);
   // Each clip from its in point (`from`, seconds into its file), and further in when the trim starts after it.
-  const plans = copyVideo ? [] : inserts.map((clip) => ({ clip, plan: insertPlan(clip, { start, end: start + duration, frame: { width, height }, fps }) })).filter((p) => p.plan);
-  for (const { clip, plan } of plans) {
-    if (plan.seek > 0) args.push('-ss', plan.seek.toFixed(3));
-    args.push('-i', clip.file);
+  const plans = copyVideo
+    ? []
+    : inserts
+        .map((clip) =>
+          clip.still === 'blur'
+            ? { clip, blur: blurPlan(clip, { start, end: start + duration, frame: { width, height } }) }
+            : { clip, plan: insertPlan(clip, { start, end: start + duration, frame: { width, height }, fps }) }
+        )
+        .filter((p) => p.plan || p.blur);
+  // Each clip's file is one input (a blur box has none: it blurs what is under it).
+  const inputOf = new Map();
+  for (const entry of plans) {
+    if (!entry.plan) continue;
+    inputOf.set(entry, inputOf.size);
+    if (entry.plan.seek > 0) args.push('-ss', entry.plan.seek.toFixed(3));
+    args.push('-i', entry.clip.file);
   }
   const pix = encoder?.pix || 'yuv420p';
   const filters = [];
@@ -654,11 +815,32 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
     if (moved) filters.push(`${scaled}[main]`, ...moved);
     else if (labelled) filters.push(`${scaled}[base]`);
     let picture = '[base]';
-    for (const [index, { plan }] of plans.entries()) {
-      const input = captionsAt + (concat ? 1 : 0) + index;
-      const layer = `[insert${index}]`;
+    for (const [index, entry] of plans.entries()) {
       const composite = `[picture${index}]`;
-      filters.push(`[${input}:v]${plan.filters.join(',')}${layer}`, `${picture}${layer}${plan.overlay}${composite}`);
+      if (entry.blur) {
+        // A blur box: the picture so far, a piece of it blurred and laid back.
+        filters.push(`${picture}split=2[bp${index}][bq${index}]`, `[bq${index}]${entry.blur.filters.join(',')}[bb${index}]`, `[bp${index}][bb${index}]${entry.blur.overlay}${composite}`);
+        picture = composite;
+        continue;
+      }
+      const { plan, clip } = entry;
+      const input = captionsAt + (concat ? 1 : 0) + inputOf.get(entry);
+      const layer = `[insert${index}]`;
+      filters.push(`[${input}:v]${plan.filters.join(',')}${layer}`);
+      const mode = BLENDS[clip.blend];
+      if (mode && mode !== 'normal') {
+        // A blend mode: the layer laid on a clear frame, mixed with the picture by the mode, and kept only where the layer shows (its alpha).
+        filters.push(
+          `${picture}split=2[ba${index}][bc${index}]`,
+          `[bc${index}]format=rgba,colorchannelmixer=aa=0[clr${index}]`,
+          `[clr${index}]${layer}${plan.overlay.replace('format=auto', 'format=rgb')},format=gbrap,split=2[fa${index}][fb${index}]`,
+          `[fb${index}]alphaextract,format=gbrp[mask${index}]`,
+          `[fa${index}]format=gbrp[top${index}]`,
+          `[ba${index}]format=gbrp,split=2[base${index}][keep${index}]`,
+          `[base${index}][top${index}]blend=all_mode=${mode}[mix${index}]`,
+          `[keep${index}][mix${index}][mask${index}]maskedmerge${composite}`
+        );
+      } else filters.push(`${picture}${layer}${plan.overlay}${composite}`);
       picture = composite;
     }
     // Looks over the whole picture (clips included), under the captions.
@@ -731,7 +913,22 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
     filters.push(`${videoOut.startsWith('[') ? videoOut : `[${videoOut}]`}fps=${outFps}[vr]`);
     videoOut = '[vr]';
   }
+  // A loudness target (pack 6, only when asked): loudnorm last, linear from the measure pass's numbers, back to the output's rate.
+  if (loudness) {
+    const m = loudness.measured;
+    const linear = m ? `:measured_I=${m.I}:measured_TP=${m.TP}:measured_LRA=${m.LRA}:measured_thresh=${m.thresh}:offset=${m.offset}:linear=true` : ':print_format=json';
+    const rateIndex = audioArgs.indexOf('-ar');
+    const outRate = rateIndex >= 0 ? audioArgs[rateIndex + 1] : '48000';
+    filters.push(`${audioOut.startsWith('[') ? audioOut : `[${audioOut}]`}loudnorm=I=${loudness.I}:TP=${loudness.TP}:LRA=${loudness.LRA}${linear},aresample=${outRate}[aln]`);
+    audioOut = '[aln]';
+  }
   if (filters.length > 0) args.push('-filter_complex', filters.join(';'));
+  if (measureOnly) {
+    // The measure pass: the sound only, through loudnorm's report, nowhere.
+    args[args.indexOf('-loglevel') + 1] = 'info';
+    args.push('-map', audioOut, '-vn', '-f', 'null', '-');
+    return args;
+  }
   args.push('-map', videoOut, '-map', audioOut);
   if (copyVideo) args.push('-c:v', 'copy');
   else args.push('-c:v', encoder.name, ...encoderArgs);
@@ -863,6 +1060,12 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     };
   }
   const looks = lookSettings(request.looks, start, end);
+  // Each look's LUT as a .cube file beside the job, for lut3d.
+  for (const [n, look] of looks.entries()) {
+    if (!look.lut) continue;
+    look.lutFile = path.join(dir, `look_${n}.cube`);
+    await fs.promises.writeFile(look.lutFile, cubeFromPacked(look.lut));
+  }
   if (request.transform !== undefined && request.transform !== null && typeof request.transform !== 'object') {
     throw new ApiError('The video’s size and place are invalid: export again.', { status: 400, code: 'export_bad_transform' });
   }
@@ -879,7 +1082,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const mbps = Number(request.bitrateMbps);
   const fixedRate = codec !== 'prores' && Number.isFinite(mbps) && mbps >= 0.5 && mbps <= 400;
   const audioArgs = exportAudioArgs(codec, request.audioKbps, request.sampleRate);
-  const copyVideo = codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && !transform && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
+  const copyVideo = !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && !transform && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, `out.${ext}`);
   const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / (keptSeconds + lead)));
 
@@ -891,13 +1094,44 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     await moveFile(output, target);
     const { size } = await fs.promises.stat(target);
     onProgress?.(1);
-    return { path: target, bytes: size, autoDialogue, encoder: encoderLabel, format: formatLabel, fps: outFps, width, height, duration: keptSeconds + lead };
+    return { path: target, bytes: size, autoDialogue, encoder: encoderLabel, format: formatLabel, fps: outFps, width, height, duration: keptSeconds + lead, ...(loudness && { loudness: { target: loudness.I, measured: loudness.measured.I } }) };
   };
 
   if (copyVideo) {
     onEncoder?.('Copied');
     await runWithProgress(binary, buildExportArgs({ video, dub, tracks, duck, duckDb, original: originalDb, start, duration, width, height, copyVideo: true, audioArgs, output }), { signal, onTime });
     return finish('Copied');
+  }
+
+  // Stabilise (pack 5): one detect pass per steadied clip, on exactly the stretch of its file the MP4 reads.
+  // Written as text (fileformat=1): Windows builds misread vid.stab's binary file and the render then never ends.
+  for (const [n, clip] of inserts.entries()) {
+    if (!clip.stabilise) continue;
+    const plan = insertPlan(clip, { start, end, frame: { width, height }, fps });
+    if (!plan || !(plan.fileSpan > 0)) continue;
+    const trf = path.join(dir, `stab_${n}.trf`);
+    try {
+      await runWithProgress(
+        binary,
+        ['-hide_banner', '-loglevel', 'error', '-nostats', ...(plan.seek > 0 ? ['-ss', plan.seek.toFixed(3)] : []), '-i', clip.file, '-t', (plan.fileSpan + 0.2).toFixed(3), '-an', '-vf', `vidstabdetect=shakiness=6:accuracy=12:fileformat=1:result=${filterPath(trf)}`, '-f', 'null', '-'],
+        { signal }
+      );
+      clip.stabFile = trf;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      logger.warn(`Could not steady ${path.basename(clip.file)} (${String(err.message).slice(0, 200)}); it goes in as it is.`);
+    }
+  }
+
+  // A loudness target (pack 6): the mix measured once (its sound alone), then brought to it in one straight gain with a true-peak guard.
+  const target = LOUDNESS_TARGETS[request.loudness] ?? null;
+  let loudness = null;
+  if (target) {
+    onEncoder?.('Measuring loudness');
+    const log = await runForLog(binary, buildExportArgs({ video, dub, tracks, duck, duckDb, original: originalDb, start, duration, width, height, copyVideo: true, audioArgs, loudness: target, measureOnly: true, output: '-' }), signal);
+    const measured = loudnormReport(log);
+    loudness = measured ? { ...target, measured } : null;
+    if (!measured) logger.warn('Loudness could not be measured (silent?); the MP4 keeps its own level.');
   }
 
   const encoders = await workingEncoders(codec);
@@ -911,7 +1145,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        buildExportArgs({ video, dub, tracks, inserts, looks, transform, blank, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, output }),
+        buildExportArgs({ video, dub, tracks, inserts, looks, transform, blank, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, loudness, output }),
         { signal, onTime }
       );
       return await finish(encoder.label);

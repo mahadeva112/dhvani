@@ -162,6 +162,7 @@ export const deleteJobFromStorage = async (id: string): Promise<void> => {
     transaction.objectStore(STORE_NAME).delete(id);
     transaction.objectStore(HISTORY_STORE).delete(historyRange(id));
     transaction.objectStore(REVIEW_VIDEO_STORE).delete(id);
+    transaction.objectStore(REVIEW_VIDEO_STORE).delete(proxyKey(id));
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
   });
@@ -253,7 +254,31 @@ export const saveReviewVideo = async (jobId: string, file: File): Promise<void> 
   await trackSave(reviewVideoRequest("readwrite", (store) => store.put({ id: jobId, file, name: file.name })));
 };
 
-/** Lets go of project `jobId`'s review video. */
+/** Lets go of project `jobId`'s review video, and its proxy. */
 export const deleteReviewVideo = async (jobId: string): Promise<void> => {
   await reviewVideoRequest("readwrite", (store) => store.delete(jobId));
+  await reviewVideoRequest("readwrite", (store) => store.delete(proxyKey(jobId))).catch(() => undefined);
+};
+
+/*
+ * Video edit's proxy (pack 8): a light copy of the project's video to edit
+ * with, kept beside its review video. `of` names the video it was made
+ * from, so a proxy of a video since replaced is not used.
+ */
+const proxyKey = (jobId: string) => `${jobId}#proxy`;
+
+/** Project `jobId`'s proxy and the video it was made from, or null. */
+export const getProxyVideo = async (jobId: string): Promise<{ file: File; of: string } | null> => {
+  const row = await reviewVideoRequest<{ file: Blob; name?: string; of?: string } | undefined>("readonly", (store) => store.get(proxyKey(jobId)));
+  if (!row || !(row.file instanceof Blob) || typeof row.of !== "string") return null;
+  const file = row.file instanceof File ? row.file : new File([row.file], row.name || "Proxy.mp4", { type: "video/mp4" });
+  return { file, of: row.of };
+};
+
+export const saveProxyVideo = async (jobId: string, file: File, of: string): Promise<void> => {
+  await trackSave(reviewVideoRequest("readwrite", (store) => store.put({ id: proxyKey(jobId), file, name: file.name, of })));
+};
+
+export const deleteProxyVideo = async (jobId: string): Promise<void> => {
+  await reviewVideoRequest("readwrite", (store) => store.delete(proxyKey(jobId)));
 };

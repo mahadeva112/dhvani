@@ -65,6 +65,8 @@ import { LINE_HUES, hueOf, shadeOf, tintOf, withAlpha } from './lineColors';
 import { readWaveAudio } from '../services/audioService';
 import { alignTakeWords } from '../services/syncTakesService';
 import { isVideoFile } from '../services/davinciExport';
+import { isImageFile } from '../services/videoEdit';
+import { moveVolumePoint, volumeDbAt, volumeDbAtY, volumeY, withVolumePoint, withoutVolumePoint, type VolumeKey } from '../services/volumeLine';
 import { wordsInTakeRange, type TakeWord } from '../services/takeRange';
 import { tightenPart, tightenLevelDb, quietSpans, closeUpParts, markExtraCuts, DEFAULT_TIGHTEN, DEFAULT_SPLIT, type MorePauses, type TightenSettings } from '../services/tightenEdit';
 
@@ -418,7 +420,8 @@ const TRACK_COLORS = ['#34d399', '#a3e635', '#fbbf24', '#fb7185', '#f472b6', '#2
 
 /** Files taken as audio by their name when the browser gives no type. */
 const AUDIO_FILE_NAME = /\.(wav|wave|mp3|flac|ogg|oga|opus|m4a|aac|aif|aiff|caf|webm|weba|mka)$/i;
-const isDroppedVideo = (file: File) => !/^audio\//i.test(file.type) && isVideoFile(file);
+// A picture (PNG, JPEG, WebP) goes on a video track too, as Video edit's image clip.
+const isDroppedVideo = (file: File) => !/^audio\//i.test(file.type) && (isVideoFile(file) || isImageFile(file));
 
 const newTrackId = () => `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
@@ -616,20 +619,112 @@ type ClipBoxProps = {
   shown?: { from: number; to: number };
   /** Video edit: the name on a band at the top and square corners, as Resolve; picked in amber. */
   pro?: boolean;
+  /** An audio clip's volume line was changed (pack 6); undefined where clips have none. */
+  onVolume?: (chunk: Chunk, vol: VolumeKey[] | undefined) => void;
+};
+
+/**
+ * An audio clip's volume line (pack 6), as Resolve and REAPER draw it: a
+ * yellow line over the wave, a point where the level was set. Alt + click
+ * on the line adds a point, a point drags (along and up or down), a double
+ * click takes it away. Shown once the clip has points, or picked or pointed at.
+ */
+const VolumeLine: React.FC<{ chunk: Chunk; length: number; show: boolean; top?: number; onVolume: (chunk: Chunk, vol: VolumeKey[] | undefined) => void }> = ({ chunk, length, show, top = 0, onVolume }) => {
+  const { part } = chunk;
+  const [draft, setDraft] = useState<VolumeKey[] | undefined | null>(null);
+  const keys = draft === null ? part.vol : draft;
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ t: number; moved: boolean } | null>(null);
+  if (!show && !keys?.length) return null;
+  // File time ↔ share of the clip across.
+  const shareOf = (t: number) => ((t - part.from) / part.rate) / Math.max(1e-6, length);
+  const timeOf = (share: number) => part.from + share * length * part.rate;
+  const at = (e: React.PointerEvent) => {
+    const r = box.current!.getBoundingClientRect();
+    return { share: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: e.clientY - r.top, h: r.height };
+  };
+  // The line as a path over the clip (0–100 both ways), held flat past its ends.
+  const ts = [part.from, ...(keys ?? []).map((k) => k.t).filter((t) => t > part.from && t < part.to), part.to];
+  const path = ts.map((t, n) => `${n === 0 ? 'M' : 'L'}${(shareOf(t) * 100).toFixed(3)} ${volumeY(volumeDbAt(keys, t), 100).toFixed(3)}`).join(' ');
+  const hit = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.altKey || e.button !== 0 || !box.current) return;
+    const { share, y, h } = at(e);
+    const t = timeOf(share);
+    // Only on the line (within 6 px): elsewhere Alt + drag copies the clip, as always.
+    if (Math.abs(volumeY(volumeDbAt(keys, t), h) - y) > 6) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const next = withVolumePoint(keys, t, volumeDbAt(keys, t));
+    setDraft(next);
+    drag.current = { t: Math.round(t * 1000) / 1000, moved: true };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d || !box.current) return;
+    const { share, y, h } = at(e);
+    const to = timeOf(share);
+    const next = moveVolumePoint(keys, d.t, to, volumeDbAtY(y, h));
+    const landed = next?.find((k) => Math.abs(k.t - to) < 0.01) ?? next?.reduce((a, b) => (Math.abs(b.t - to) < Math.abs(a.t - to) ? b : a));
+    d.t = landed?.t ?? d.t;
+    d.moved = true;
+    setDraft(next);
+  };
+  const up = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d?.moved && draft !== null) onVolume(chunk, draft);
+    setDraft(null);
+  };
+  return (
+    // Under the name band (Video edit's clips have it at the top), so the line is never behind it.
+    <div ref={box} className="absolute inset-x-0 bottom-0 z-[3]" style={{ pointerEvents: 'none', top }}>
+      <div className="absolute inset-0" style={{ pointerEvents: 'auto', background: 'transparent' }} onPointerDownCapture={hit} onPointerMove={move} onPointerUp={up} onLostPointerCapture={up} />
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <path d={path} fill="none" stroke="#fde047" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+      </svg>
+      {(keys ?? [])
+        .filter((k) => k.t >= part.from - 1e-6 && k.t <= part.to + 1e-6)
+        .map((k) => (
+          <span
+            key={k.t}
+            role="button"
+            aria-label={`Volume point ${k.db > 0 ? '+' : ''}${k.db.toFixed(1)} dB`}
+            title={`${k.db > 0 ? '+' : ''}${k.db.toFixed(1)} dB · drag to move · double-click to take it away`}
+            className="absolute w-[9px] h-[9px] -ml-[4.5px] -mt-[4.5px] rounded-full bg-yellow-300 border border-yellow-900 cursor-move touch-none"
+            style={{ left: `${shareOf(k.t) * 100}%`, top: `${volumeY(k.db, 100)}%`, pointerEvents: 'auto' }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.stopPropagation();
+              e.preventDefault();
+              drag.current = { t: k.t, moved: false };
+              setDraft(keys);
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={move}
+            onPointerUp={up}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onVolume(chunk, withoutVolumePoint(keys, k.t));
+            }}
+          />
+        ))}
+    </div>
+  );
 };
 
 /** Two parts with the same fields draw the same, whichever object holds them. */
 const samePart = (a: SyncEditPart, b: SyncEditPart) =>
   a === b ||
   (a.id === b.id && a.start === b.start && a.from === b.from && a.to === b.to && a.rate === b.rate &&
-    a.gainDb === b.gainDb && a.fadeIn === b.fadeIn && a.fadeOut === b.fadeOut && a.muted === b.muted);
+    a.gainDb === b.gainDb && a.fadeIn === b.fadeIn && a.fadeOut === b.fadeOut && a.muted === b.muted && a.vol === b.vol);
 
 /**
  * One part on the dub lane. Drawn again only when something it shows
  * changed, so a drag redraws the part being dragged and leaves the rest.
  */
 const ClipBox = React.memo<ClipBoxProps>(
-  ({ chunk, line, rate, data, bankOffset, left, width, laneTop, laneHeight = LANE_PX, hue, color, speakerColor, chosen, picked, silenced, locked, edited, details, cuts, zone, tool, shown, pro = false }) => {
+  ({ chunk, line, rate, data, bankOffset, left, width, laneTop, laneHeight = LANE_PX, hue, color, speakerColor, chosen, picked, silenced, locked, edited, details, cuts, zone, tool, shown, pro = false, onVolume }) => {
     const { part } = chunk;
     const length = partLength(part);
     const showDetails = details || chosen || picked;
@@ -669,6 +764,7 @@ const ClipBox = React.memo<ClipBoxProps>(
         }
       >
         <PartWave data={data} bankOffset={bankOffset} part={part} hue={hue} shown={shown} bandTop={pro} />
+        {chunk.file && onVolume && !tool && <VolumeLine chunk={chunk} length={length} show={chosen || picked || zone !== null} top={pro ? NAME_BAND_PX : 0} onVolume={onVolume} />}
         <span
           className={`absolute inset-x-0 ${pro ? 'top-0 text-[11px] px-1.5' : 'bottom-0 text-[10.5px] px-1'} flex items-center gap-1 overflow-hidden whitespace-nowrap font-medium leading-none pointer-events-none`}
           // Always white: the band is a dark shade of the line's colour in either theme (Light turns text-white black).
@@ -2454,6 +2550,13 @@ export const SyncEditTimeline: React.FC<{
 
   // ---- Editing ----
 
+  /** An audio clip's volume line drawn on it (pack 6). Through a ref, so the clips' props stay the same between renders. */
+  const volumeRef = useRef<(chunk: Chunk, vol: VolumeKey[] | undefined) => void>(() => {});
+  volumeRef.current = (chunk, vol) => {
+    const { vol: _old, ...rest } = chunk.part;
+    commit(replacePart(committed, chunk, vol?.length ? { ...rest, vol } : rest), `Set the volume line of ${chunk.file?.name ?? `clip ${chunk.label}`}`);
+  };
+  const onVolume = React.useCallback((chunk: Chunk, vol: VolumeKey[] | undefined) => volumeRef.current(chunk, vol), []);
   const replacePart = (base: SyncEdits, chunk: Chunk, next: SyncEditPart | null, extra: SyncEditPart[] = []) => {
     const parts = partsOf(base, lineOf(chunk), rate)
       .flatMap((part) => (part.id === chunk.part.id ? (next ? [next] : []) : [part]))
@@ -3606,6 +3709,44 @@ export const SyncEditTimeline: React.FC<{
     commit(replacePart(committed, current, part), `${label} line ${current.label}`);
   };
 
+  /**
+   * Ctrl + T on a picked audio clip (pack 6): a crossfade with the clip it
+   * touches on its track (the one before it, else the one after). The cut
+   * opens to an overlap of up to a second, centred on it, taken from what
+   * each file has past the cut, and the two fade across it. Nothing is
+   * heard differently anywhere else.
+   */
+  const crossfadeAudio = (): boolean => {
+    if (!current?.file) return false;
+    const trackOf = (c: Chunk) => committed[c.key]?.audio?.track;
+    const mine = trackOf(current);
+    const near = (a: number, b: number) => Math.abs(a - b) < 0.02;
+    const others = chunks.filter((c) => c.file && c !== current && trackOf(c) === mine && !c.part.muted);
+    const before = others.find((c) => near(partEnd(c.part), current.part.start));
+    const after = others.find((c) => near(c.part.start, partEnd(current.part)));
+    const pair = before ? [before, current] : after ? [current, after] : null;
+    if (!pair) {
+      say('A crossfade needs another clip touching this one on its track.');
+      return true;
+    }
+    const [a, b] = pair;
+    const want = Math.min(1, partLength(a.part) / 2, partLength(b.part) / 2);
+    // What each file has past the cut: the first can run on, the second can start earlier.
+    const runOn = Math.min(want / 2, (lineSeconds(a) - a.part.to) / a.part.rate);
+    const lead = Math.min(want / 2, b.part.from / b.part.rate);
+    const overlap = Math.max(0, runOn + lead);
+    if (overlap < 0.04) {
+      say('No sound past the cut in either file: trim one back first to make room for a crossfade.');
+      return true;
+    }
+    const cut = b.part.start;
+    let next = replacePart(committed, a, { ...a.part, to: a.part.to + runOn * a.part.rate, fadeOut: overlap });
+    next = replacePart(next, b, { ...b.part, start: Math.max(0, cut - lead), from: b.part.from - lead * b.part.rate, fadeIn: overlap });
+    commit(next, `Crossfade ${a.file?.name ?? a.label} into ${b.file?.name ?? b.label} (${overlap.toFixed(2)} s)`);
+    say(`Crossfade of ${overlap.toFixed(2)} s at the cut.`);
+    return true;
+  };
+
   /** Sets gain or fades on every picked part: the same value on each, fades held to half of each part. */
   const setGroupField = (patch: Partial<Pick<SyncEditPart, 'gainDb' | 'fadeIn' | 'fadeOut'>>, label: string) => {
     if (group.length === 0) return;
@@ -4435,6 +4576,7 @@ export const SyncEditTimeline: React.FC<{
     else if (mod && lower === 'z') (e.shiftKey ? act.redo : act.undo)();
     else if (mod && lower === 'y') act.redo();
     else if (mod && lower === 'a') act.selectAll();
+    else if (mod && !e.shiftKey && !e.altKey && lower === 't' && current?.file) done = crossfadeAudio();
     else if (key === 'ContextMenu' || (key === 'F10' && e.shiftKey)) openMenuOnCurrent();
     else if (mod || e.altKey) done = false;
     else if (key === 'F2') {
@@ -4903,6 +5045,7 @@ export const SyncEditTimeline: React.FC<{
                   tool={blade || rangeTool}
                   shown={shownOf(part)}
                   pro
+                  onVolume={onVolume}
                 />
               );
             })}

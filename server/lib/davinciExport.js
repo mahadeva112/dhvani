@@ -770,7 +770,33 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     const gain = Number(part.gainDb) || 0;
     const inner = [
       ...(retimed ? ['<timeMap>', `  <timept time="0s" value="${t(assetStart)}" interp="linear"/>`, `  <timept time="${t(start + len)}" value="${t(Math.round(assetStart + (start + len) * speed))}" interp="linear"/>`, '</timeMap>'] : []),
-      ...(Math.abs(gain) < 0.05 ? [] : [`<adjust-volume amount="${gain.toFixed(1)}dB"/>`]),
+      ...(part.vol?.length
+        ? (() => {
+            // The volume line (pack 6) as keyframes of the clip's volume, in its own time, on top of its gain.
+            const level = (s) => {
+              const keys = part.vol;
+              if (s <= keys[0].t) return keys[0].db;
+              const last = keys[keys.length - 1];
+              if (s >= last.t) return last.db;
+              const b = keys.findIndex((k) => k.t > s);
+              const a = keys[b - 1];
+              return a.db + ((keys[b].db - a.db) * (s - a.t)) / (keys[b].t - a.t);
+            };
+            const own = (s) => start + Math.min(len, Math.max(0, near((s - part.from) / speed)));
+            const times = [...new Set([part.from, ...part.vol.map((k) => k.t).filter((s) => s > part.from && s < part.to), part.to])].sort((a, b) => a - b);
+            return [
+              `<adjust-volume amount="${(gain + level(part.from)).toFixed(1)}dB">`,
+              '  <param name="amount">',
+              '    <keyframeAnimation>',
+              ...times.map((s) => `      <keyframe time="${t(own(s))}" value="${(gain + level(s)).toFixed(1)}dB"/>`),
+              '    </keyframeAnimation>',
+              '  </param>',
+              '</adjust-volume>',
+            ];
+          })()
+        : Math.abs(gain) < 0.05
+          ? []
+          : [`<adjust-volume amount="${gain.toFixed(1)}dB"/>`]),
     ];
     el.children.push(inner.length === 0 ? `<asset-clip ${attrs}/>` : [`<asset-clip ${attrs}>`, ...inner.map((l) => `  ${l}`), '</asset-clip>'].join('\n'));
   }

@@ -656,3 +656,20 @@ test('clipAdjustments: an eased keyframe gets in-between points; crop keys anima
   const crop = clipAdjustments({ keys: { cropLeft: [{ t: 0, v: 0 }, { t: 2, v: 0.2 }] } }, opts).lines.join('\n');
   assert.match(crop, /<adjust-crop mode="trim">\n  <trim-rect left="0" [^>]*>\n    <param name="left">/);
 });
+
+test('a volume line (pack 6) goes to Resolve as keyframes of the clip volume, on top of its gain', () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 60, start: 0, hasVideo: true, hasAudio: true, width: 1280, height: 720, rate: '25', sampleRate: 48000, channels: 2 };
+  const music = { duration: 30, start: 0, hasVideo: false, hasAudio: true, sampleRate: 48000, channels: 2 };
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    tracks: [],
+    video,
+    insertSounds: [{ file: path.join(dir, 'music.wav'), info: music, lane: 0, name: 'Music', start: 10, from: 2, to: 12, speed: 1, gainDb: -3, enabled: true, vol: [{ t: 4, db: 0 }, { t: 6, db: -12 }] }],
+  });
+  assert.match(out, /<adjust-volume amount="-3\.0dB">\n\s*<param name="amount">/);
+  assert.match(out, /<keyframe time="100\/25s" value="-3\.0dB"\/>/, 'the point at file 4 s, 2 s into the clip');
+  assert.match(out, /<keyframe time="150\/25s" value="-15\.0dB"\/>/);
+  assert.match(out, /<keyframe time="300\/25s" value="-15\.0dB"\/>/, 'held to the end');
+});

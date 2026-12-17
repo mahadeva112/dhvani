@@ -211,3 +211,17 @@ test('a bank written as 16-bit or float WAV reads back as written', async () => 
   assert.deepEqual(float.samples, samples);
   assert.throws(() => parseWav(Buffer.from('nope')), /Not a WAV/);
 });
+
+test('a volume line (pack 6) turns a part up and down where its points say, nothing else', async () => {
+  const { withVolume, volumeDbAt } = await import('./syncEdit.js');
+  const ones = new Float32Array(8000).fill(0.5);
+  // Points at line seconds 0 (0 dB) and 1 (−20 dB), part from line sample 0 at 8 kHz.
+  const out = withVolume(ones, [{ t: 0, db: 0 }, { t: 1, db: -20 }], 0, 1, 8000);
+  assert.ok(Math.abs(out[0] - 0.5) < 1e-6, 'starts as it was');
+  assert.ok(Math.abs(out[7999] - 0.05) < 0.002, 'ends 20 dB down');
+  assert.ok(Math.abs(out[4000] - 0.5 * 10 ** (-10 / 20)) < 0.002, '−10 dB half way');
+  assert.equal(ones[7999], 0.5, 'the bank is not changed');
+  assert.equal(volumeDbAt([], 3), 0);
+  const parts = checkParts([{ line: 0, from: 0, to: 10, startSample: 0, vol: [{ t: 1, db: -6 }, { t: 0, db: 99 }, { t: 'x', db: 0 }] }], { lines: [{ length: 100 }] });
+  assert.deepEqual(parts[0].vol, [{ t: 0, db: 12 }, { t: 1, db: -6 }]);
+});
