@@ -1,7 +1,7 @@
 import type { ScreenStill } from '../services/screenTextStills';
 import { archiveFolderFor, prepareArchive } from '../services/archive';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioWaveform, Captions, Check, Film, Flag, FolderOpen, FolderOutput, Loader2, RefreshCw, X } from 'lucide-react';
+import { Check, ChevronDown, Flag, FolderOpen, FolderOutput, Loader2, RefreshCw, X } from 'lucide-react';
 import { CenteredPanel } from './CenteredPanel';
 import { DhvaniApiError } from '../services/apiClient';
 import { Select } from './Select';
@@ -61,14 +61,44 @@ const copyText = async (text: string): Promise<boolean> => {
   }
 };
 
+/**
+ * What each project keeps for this window: the folder picked for it and the
+ * name its Resolve project gets. Kept on this computer, by project.
+ */
+type PerProject = Record<string, { folder?: string; name?: string }>;
+const PER_PROJECT_KEY = 'dhvani.davinci.perProject';
+const readPerProject = (): PerProject => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PER_PROJECT_KEY) || '{}');
+    return saved && typeof saved === 'object' ? saved : {};
+  } catch {
+    return {};
+  }
+};
+const savePerProject = (id: string, patch: { folder?: string; name?: string }) => {
+  const all = readPerProject();
+  const { [id]: was, ...rest } = all;
+  const next = { ...was, ...patch };
+  // Newest last; the oldest projects go once there are more than 300.
+  const kept = Object.entries(rest).slice(-299);
+  try {
+    localStorage.setItem(PER_PROJECT_KEY, JSON.stringify(Object.fromEntries([...kept, [id, next]])));
+  } catch {
+    /* storage full: the window still works, it only forgets */
+  }
+};
+
 const sectionLabel = 'text-[10.5px] uppercase tracking-wider font-semibold text-slate-500';
-const LANE_COLORS = ['#60a5fa', '#34d399', '#f472b6', '#fbbf24', '#a78bfa', '#22d3ee'];
 
 /**
  * Export for DaVinci Resolve: the synced dub as a folder Resolve's free
  * version imports with no scripts. An FCPXML timeline (each line a clip in
  * place, a track per speaker, problem lines marked), the dub as a WAV that
  * says its start timecode, and the subtitles as SRT.
+ *
+ * The window (Mock D · Expert) shows no timeline: Resolve opens its own. It
+ * shows the package as a table of tracks, what Resolve gets, and the lines to
+ * check with a thin strip of where they fall.
  */
 export const DavinciExportWindow: React.FC<{
   open: boolean;
@@ -104,8 +134,12 @@ export const DavinciExportWindow: React.FC<{
   cut?: { start: number; end: number } | null;
   /** Edit timing's edits: the clips of the original put on the dub get clips of their own. */
   edits?: SyncEdits | null;
+  /** The project's id: its folder and its Resolve name are kept for it. Absent = kept by file name. */
+  projectKey?: string;
+  /** Opens a line to check on the Dub page (the window closes); absent = no Open. */
+  onOpenLine?: (key: string) => void;
   onError: (err: unknown) => void;
-}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, cut = null, edits = null, onError }) => {
+}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, cut = null, edits = null, projectKey, onOpenLine, onError }) => {
   const [prefs, setPrefs] = useState<DavinciPrefs>(loadDavinciPrefs);
   const set = (patch: Partial<DavinciPrefs>) =>
     setPrefs((p) => {
@@ -114,6 +148,19 @@ export const DavinciExportWindow: React.FC<{
       return next;
     });
   const [folder, setFolder] = useState('');
+  const keyOf = projectKey || `file:${fileStem}`;
+  const defaultName = `${title} dub`;
+  /** The Resolve project's name: the project's own plus " dub", until it is changed here. */
+  const [resolveName, setResolveName] = useState(defaultName);
+  /** The folder picked or typed by hand: kept for this project. */
+  const pickFolderFor = (f: string) => {
+    setFolder(f);
+    savePerProject(keyOf, { folder: f.trim() });
+  };
+  const nameResolve = (name: string) => {
+    setResolveName(name);
+    savePerProject(keyOf, { name: name.trim() === defaultName ? '' : name });
+  };
   const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState<DavinciExportResult | null>(null);
   /** What happened after the export: the path copied, Resolve started. */
@@ -124,8 +171,8 @@ export const DavinciExportWindow: React.FC<{
   const [phase, setPhase] = useState<'idle' | 'files' | 'resolve'>('idle');
   /** What Resolve made, once a one-click export is done. */
   const [opened, setOpened] = useState<{ project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; saved?: boolean; folder?: string; newFolder?: string } | null>(null);
-  /** After a one-click export, the settings come back instead of its steps. */
-  const [showSettings, setShowSettings] = useState(false);
+  /** After a one-click export, its steps opened under the green line. */
+  const [stepsOpen, setStepsOpen] = useState(false);
   const [resolve, setResolve] = useState<ResolveStatus | null>(null);
   /** Resolve's Project Manager folders, read from its library on disk; null while they are read. */
   const [pmFolders, setPmFolders] = useState<{ found: boolean; folders: string[] } | null>(null);
@@ -156,14 +203,20 @@ export const DavinciExportWindow: React.FC<{
     setOneClickFailed(false);
     setPhase('idle');
     setOpened(null);
-    setShowSettings(false);
+    setStepsOpen(false);
     setTypedFolder(null);
     checkResolve();
     readFolders();
     let live = true;
+    // This project's own: the folder picked for it, else its default; never the last project's.
+    const kept = readPerProject()[keyOf];
+    setResolveName(kept?.name?.trim() || defaultName);
+    setFolder(kept?.folder || '');
     // Archive on: into the archive's Video Project folder.
     const archived = archiveFolderFor('Video Project');
-    if (archived) setFolder(`${archived}${archived.includes('/') && !archived.includes('\\') ? '/' : '\\'}DaVinci`);
+    if (kept?.folder) {
+      /* picked for this project before */
+    } else if (archived) setFolder(`${archived}${archived.includes('/') && !archived.includes('\\') ? '/' : '\\'}DaVinci`);
     else
       defaultDavinciFolder(fileStem)
         .then((f) => live && setFolder((now) => now || f))
@@ -171,7 +224,7 @@ export const DavinciExportWindow: React.FC<{
     return () => {
       live = false;
     };
-  }, [open, fileStem]);
+  }, [open, fileStem, keyOf, defaultName]);
   useEffect(() => () => abort.current?.abort(), []);
 
   const { tracks, perSpeakerPossible } = useMemo(
@@ -230,6 +283,8 @@ export const DavinciExportWindow: React.FC<{
   ].filter((f, i, all) => f && all.indexOf(f) === i);
   const blocked = !dub
     ? 'The synced dub is not loaded yet.'
+    : !resolveName.trim()
+      ? 'Name the project for Resolve.'
     : !folder.trim()
       ? 'Pick a folder.'
       : !tcOk
@@ -246,7 +301,7 @@ export const DavinciExportWindow: React.FC<{
     setAfter(null);
     setOneClickFailed(false);
     setOpened(null);
-    setShowSettings(false);
+    setStepsOpen(false);
     setPhase('files');
     try {
       const videoBlob = videoOn ? (sourceIsVideo ? source : await (loadReviewVideo?.() ?? Promise.resolve(null))) : null;
@@ -260,7 +315,7 @@ export const DavinciExportWindow: React.FC<{
       const notes: string[] = [];
       const exportTo = (into: string) => exportForDavinci({
         folder: into,
-        title: `${title} dub`,
+        title: resolveName.trim(),
         fileStem,
         fps: prefs.fps,
         fpsAuto,
@@ -303,7 +358,7 @@ export const DavinciExportWindow: React.FC<{
           const opened = await openInResolveStudio({
             timeline: result.timeline,
             srt: result.files.find((f) => /\.srt$/i.test(f)) || null,
-            name: `${title} dub`,
+            name: resolveName.trim(),
             fps: result.fps,
             folder: resolveFolder,
           });
@@ -327,7 +382,7 @@ export const DavinciExportWindow: React.FC<{
           const opened = await openInResolveFree({
             timeline: result.timeline,
             srt: result.files.find((f) => /\.srt$/i.test(f)) || null,
-            name: `${title} dub`,
+            name: resolveName.trim(),
             fps: result.fps,
             folder: resolveFolder,
           });
@@ -368,12 +423,14 @@ export const DavinciExportWindow: React.FC<{
     onClose();
   };
 
-  // ── The timeline as Resolve will show it after the import (Mock B): a ruler in timecode,
-  // then ST1, V1, a track per speaker (or the dub), the guide; problem lines flagged.
+  // ── After export: files only, open Resolve, or a new project in Resolve (one click).
+  const oneClickAvailable = prefs.timeline && (freeBridgeOffered || studioOffered);
+  const afterMode: 'files' | 'open' | 'project' = !prefs.openResolve || !canOpenResolve ? 'files' : prefs.oneClick && oneClickAvailable ? 'project' : 'open';
+  const edition = resolve?.studio === true ? ' · Studio' : resolve?.studio === false ? ' · Free' : '';
+
+  // ── Numbers for the cards: the length, timecodes in Resolve, the tracks it gets.
   const duration = Math.max(report.duration || 0, ...(picked?.sounds.map((p) => p.start + (p.to - p.from) / (p.speed || 1)) ?? []), ...(picked?.clips.map((c) => c.start + c.length) ?? []), 0.001);
   const pct = (s: number) => `${Math.max(0, Math.min(100, (s / duration) * 100))}%`;
-  const span = (start: number, end: number) => ({ left: pct(start), width: `max(2px, calc(${pct(end)} - ${pct(start)}))` });
-  const markers = prefs.timeline && prefs.markers ? report.units.filter((u) => u.placedStart !== null && lineNote(u)) : [];
   const rate = Math.round(parseFloat(prefs.fps)) || 25;
   const startFrames = (() => {
     const m = /^(\d{1,2})[:.](\d{2})[:.](\d{2})[:;.](\d{2,3})$/.exec(prefs.timecode.trim());
@@ -386,143 +443,193 @@ export const DavinciExportWindow: React.FC<{
   const placedCount = report.units.filter((u) => u.placedStart !== null).length;
   const speakerCount = new Set(report.units.map((u) => u.speaker).filter(Boolean)).size;
   const length = `${Math.floor(duration / 60)}:${String(Math.round(duration % 60)).padStart(2, '0')}`;
+  const tc = tcOk ? tcAt : () => '—';
 
-  const trackHead = (code: string, name: string, chip: string, extra?: React.ReactNode) => (
-    <div className="w-40 shrink-0 flex items-center gap-2 px-2 border-r border-edge bg-slate-900">
-      <span className={`font-mono text-[10.5px] px-1.5 py-px rounded ${chip}`}>{code}</span>
-      <span className="text-[11.5px] text-slate-300 truncate flex-1">{name}</span>
-      {extra}
-    </div>
+  // ── The lines to check (Mock D · Expert): every placed line the Dub page flags, with its kind and by how much.
+  type CheckKind = 'Silent' | 'Too long' | 'Short' | 'Late' | 'Early' | 'Timing';
+  const checks = useMemo(
+    () =>
+      report.units
+        .filter((u) => u.placedStart !== null && lineNote(u))
+        .map((u) => {
+          const kind: CheckKind = u.silent ? 'Silent' : u.exceeded ? 'Too long' : u.short ? 'Short' : u.offset !== null && Number.isFinite(u.offset) ? (u.offset > 0 ? 'Late' : 'Early') : 'Timing';
+          const delta = u.silent
+            ? ''
+            : u.exceeded
+              ? `+${(u.exceededBy || 0).toFixed(2)} s`
+              : u.short
+                ? `−${(u.shortBy || 0).toFixed(2)} s`
+                : u.offset !== null && Number.isFinite(u.offset)
+                  ? `${u.offset > 0 ? '+' : '−'}${Math.abs(u.offset).toFixed(2)} s`
+                  : '';
+          return { key: u.key, line: u.index + 1, at: u.placedStart as number, kind, issue: (lineNote(u) || '').replace(/^Line \d+:\s*/, ''), delta, speaker: u.speaker };
+        }),
+    [report]
   );
-  const trackRow = (key: string, head: React.ReactNode, body: React.ReactNode, dim = false) => (
-    <div key={key} className={`flex h-9 border-b border-edge last:border-b-0 ${dim ? 'opacity-80' : ''}`}>
-      {head}
-      <div className="relative flex-1 min-w-0">{body}</div>
-    </div>
-  );
-  const ticks = [0, 0.2, 0.4, 0.6, 0.8].map((f) => f * duration);
-  const timelineView = (
-    <div className="rounded-xl border border-edge overflow-hidden bg-slate-950/60">
-      <div className="flex h-6 border-b border-edge bg-slate-950">
-        <div className="w-40 shrink-0 border-r border-edge px-2 flex items-center font-mono text-[11px] text-slate-400">{tcOk ? prefs.timecode.trim() : '—'}</div>
-        <div className="relative flex-1 min-w-0">
-          {ticks.map((t) => (
-            <React.Fragment key={t}>
-              <span className="absolute top-0 bottom-0 w-px bg-slate-700" style={{ left: pct(t) }} />
-              <span className="absolute top-1 font-mono text-[10px] text-slate-500 whitespace-nowrap" style={{ left: `calc(${pct(t)} + 4px)` }}>
-                {tcOk ? tcAt(t) : ''}
-              </span>
-            </React.Fragment>
+  const kindStyle: Record<CheckKind, string> = {
+    Silent: 'bg-rose-500/15 text-rose-300',
+    'Too long': 'bg-fuchsia-500/15 text-fuchsia-300',
+    Short: 'bg-sky-500/15 text-sky-300',
+    Late: 'bg-blue-500/15 text-blue-300',
+    Early: 'bg-blue-500/15 text-blue-300',
+    Timing: 'bg-blue-500/15 text-blue-300',
+  };
+  const kinds = [...new Set(checks.map((c) => c.kind))];
+  const [checkFilter, setCheckFilter] = useState<CheckKind | null>(null);
+  const [pickedCheck, setPickedCheck] = useState<string | null>(null);
+  /** Lines marked as looked at (Space), for this window only: the export is not changed by them. */
+  const [checked, setChecked] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (!open) return;
+    setCheckFilter(null);
+    setPickedCheck(null);
+    setChecked(new Set());
+  }, [open]);
+  const shownChecks = checks.filter((c) => !checkFilter || c.kind === checkFilter);
+  const leftToCheck = checks.filter((c) => !checked.has(c.key)).length;
+  const checkTable = useRef<HTMLDivElement | null>(null);
+  const pickCheck = (key: string) => {
+    setPickedCheck(key);
+    checkTable.current?.querySelector(`[data-check="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' });
+  };
+  const openCheck = (key: string) => {
+    if (!onOpenLine) return;
+    onOpenLine(key);
+    close();
+  };
+  const onCheckKey = (e: React.KeyboardEvent) => {
+    if (!shownChecks.length) return;
+    const at = shownChecks.findIndex((c) => c.key === pickedCheck);
+    if (e.key === 'j' || e.key === 'J' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      pickCheck(shownChecks[Math.min(shownChecks.length - 1, at + 1)].key);
+    } else if (e.key === 'k' || e.key === 'K' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      pickCheck(shownChecks[Math.max(0, at < 0 ? 0 : at - 1)].key);
+    } else if (e.key === 'Enter' && pickedCheck) {
+      e.preventDefault();
+      openCheck(pickedCheck);
+    } else if (e.key === ' ' && pickedCheck) {
+      e.preventDefault();
+      setChecked((now) => {
+        const next = new Set(now);
+        if (next.has(pickedCheck)) next.delete(pickedCheck);
+        else next.add(pickedCheck);
+        return next;
+      });
+    }
+  };
+  const kbd = (k: string) => <span className="font-mono text-[10px] px-1 rounded border border-b-2 border-edge text-slate-400">{k}</span>;
+  const allLines = tracks.flatMap((t) => t.lines);
+  const checksView =
+    checks.length === 0 ? (
+      <p className="flex items-center gap-2 text-[12px] text-slate-400">
+        <Check className="w-3.5 h-3.5 text-emerald-400" />
+        No line to check: every line sits in its place.
+      </p>
+    ) : (
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`${sectionLabel} !text-amber-300 flex items-center gap-1`}>
+            <Flag className="w-3 h-3" />
+            {leftToCheck} to check
+          </span>
+          <span className="inline-flex gap-1 ml-2">
+            {[null, ...kinds].map((k) => (
+              <button
+                key={k ?? 'all'}
+                type="button"
+                onClick={() => setCheckFilter(k)}
+                className={`px-2 py-0.5 rounded-full border text-[11px] cursor-default ${checkFilter === k ? 'bg-slate-700 border-slate-600 text-slate-100' : 'border-edge text-slate-400 hover:bg-slate-800'}`}
+              >
+                {k ?? 'All'} {k ? checks.filter((c) => c.kind === k).length : checks.length}
+              </button>
+            ))}
+          </span>
+          <span className="ml-auto flex items-center gap-1 text-[11px] text-slate-500">
+            {kbd('J')} {kbd('K')} next · {onOpenLine ? <>{kbd('Enter')} open line · </> : null}
+            {kbd('Space')} looked at
+          </span>
+        </div>
+        {/* The whole length, with the lines as bars and the checks as flags. */}
+        <div className="relative h-2.5 rounded-[3px] bg-slate-800/70 mt-1">
+          {allLines.map((l, i) => (
+            <span key={i} className="absolute top-[2px] bottom-[2px] rounded-[1px] bg-slate-600/70" style={{ left: pct(l.start), width: `max(1px, calc(${pct(l.end)} - ${pct(l.start)}))` }} />
           ))}
-          {markers.map((u) => (
-            <span key={u.key} title={lineNote(u) || undefined} className="absolute bottom-0 -translate-x-1/2 cursor-default" style={{ left: pct(u.placedStart as number) }}>
-              <Flag className="w-3 h-3 text-amber-400 fill-amber-400" />
-            </span>
+          {checks.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              title={`Line ${c.line} · ${c.issue}`}
+              aria-label={`Line ${c.line}: ${c.issue}`}
+              onClick={() => pickCheck(c.key)}
+              className={`absolute -top-0.5 -bottom-0.5 w-[3px] -translate-x-1/2 rounded-[1px] cursor-default ${checked.has(c.key) ? 'bg-emerald-400/70' : 'bg-amber-400'} ${pickedCheck === c.key ? 'ring-2 ring-amber-300/50' : ''}`}
+              style={{ left: pct(c.at) }}
+            />
           ))}
         </div>
-      </div>
-      {subtitlesOn &&
-        trackRow(
-          'st1',
-          trackHead('ST1', `Subtitles · ${subtitleLanguage || 'dub'}`, 'bg-[#c8bc9a]/25 text-[#e3d9b8]'),
-          tracks.flatMap((t) => t.lines).map((l, j) => <span key={j} className="absolute inset-y-[4px] rounded-[2px] bg-[#c8bc9a]/90" style={span(l.start, l.end)} />)
-        )}
-      {insertTracks.map((track) =>
-        trackRow(
-          `v${track}`,
-          trackHead(`V${track}`, `Video ${track}`, 'bg-violet-500/25 text-violet-200'),
-          picked!.clips
-            .filter((c) => c.track === track)
-            .map((c, j) => (
-              <span
-                key={j}
-                title={`${c.file}${c.enabled ? '' : ' · track off'}`}
-                className={`absolute inset-y-[3px] rounded border px-1.5 flex items-center text-[10px] text-violet-50 overflow-hidden whitespace-nowrap ${c.enabled ? 'bg-violet-700/80 border-violet-400' : 'bg-slate-700/60 border-slate-600 text-slate-400'}`}
-                style={span(c.start, c.start + c.length)}
-              >
-                {c.file.replace(/^.* - insert \d+ - /, '')}
-              </span>
-            ))
-        )
-      )}
-      {videoOn &&
-        trackRow(
-          'v1',
-          trackHead('V1', 'Video', 'bg-[#3e6b96]/30 text-blue-200'),
-          <span className="absolute inset-y-[3px] left-0 right-0 rounded bg-[#3e6b96] border border-[#5b8ab8] px-2 flex items-center text-[10.5px] text-blue-50 truncate">{videoFileName}</span>
-        )}
-      {prefs.timeline
-        ? tracks.map((t, i) => {
-            const color = t.color || LANE_COLORS[i % LANE_COLORS.length];
-            return trackRow(
-              `a${i}`,
-              trackHead(`A${i + 1}`, t.name, 'bg-emerald-500/20 text-emerald-200'),
-              t.lines.map((l, j) => (
-                <span
-                  key={j}
-                  title={l.note ? `${l.name} · ${l.note}` : l.name}
-                  className={`absolute inset-y-[3px] rounded-[3px] border px-1 flex items-center text-[10px] text-white/90 overflow-hidden whitespace-nowrap ${l.note && prefs.markers ? 'ring-1 ring-amber-400/90' : ''}`}
-                  style={{ ...span(l.start, l.end), backgroundColor: `${color}b3`, borderColor: color }}
+        <div className="flex justify-between font-mono text-[10px] text-slate-500">
+          {[0, 0.25, 0.5, 0.75, 1].map((f) => (
+            <span key={f}>{tc(f * duration)}</span>
+          ))}
+        </div>
+        <div ref={checkTable} tabIndex={0} onKeyDown={onCheckKey} className="mt-1 max-h-56 overflow-y-auto rounded-lg border border-edge focus:outline-none focus:border-slate-600">
+          <table className="w-full text-[12px]">
+            <thead className="sticky top-0 bg-slate-900">
+              <tr className="text-left text-[10.5px] uppercase tracking-wider text-slate-500">
+                <th className="font-medium px-2.5 py-1.5">Timecode</th>
+                <th className="font-medium px-2.5 py-1.5">Line</th>
+                {speakerCount > 1 && <th className="font-medium px-2.5 py-1.5">Speaker</th>}
+                <th className="font-medium px-2.5 py-1.5">Kind</th>
+                <th className="font-medium px-2.5 py-1.5">Issue</th>
+                <th className="font-medium px-2.5 py-1.5 text-right">Δ</th>
+                <th className="px-2.5 py-1.5" />
+              </tr>
+            </thead>
+            <tbody>
+              {shownChecks.map((c) => (
+                <tr
+                  key={c.key}
+                  data-check={c.key}
+                  onClick={() => {
+                    setPickedCheck(c.key);
+                    checkTable.current?.focus();
+                  }}
+                  onDoubleClick={() => openCheck(c.key)}
+                  className={`border-t border-edge/60 ${pickedCheck === c.key ? 'bg-violet-500/15' : 'hover:bg-slate-800/50'} ${checked.has(c.key) ? 'opacity-45' : ''}`}
                 >
-                  {l.name}
-                </span>
-              ))
-            );
-          })
-        : trackRow(
-            'dub',
-            trackHead('A1', 'Full dub', 'bg-emerald-500/20 text-emerald-200'),
-            <span className="absolute inset-0 flex items-center px-3 text-[11.5px] text-slate-500">No timeline: put the dub in with Insert Using Timecode.</span>
-          )}
-      {soundLanes.map((lane, n) => {
-        const parts = picked!.sounds.filter((p) => p.lane === lane);
-        const added = parts[0]?.kind === 'track';
-        return trackRow(
-          `s${lane}`,
-          trackHead(`A${tracks.length + n + 1}`, parts[0]?.name || (added ? 'Track' : 'Video sound'), added ? 'bg-sky-500/20 text-sky-200' : 'bg-violet-500/20 text-violet-200'),
-          parts.map((p, j) => (
-            <span
-              key={j}
-              title={`${p.name}${p.enabled ? '' : ' · muted'}${p.speed !== 1 ? ` · ${Math.round(p.speed * 100)}% speed` : ''}${p.gainDb ? ` · ${p.gainDb > 0 ? '+' : ''}${p.gainDb.toFixed(1)} dB` : ''}`}
-              className={`absolute inset-y-[3px] rounded-[3px] border ${!p.enabled ? 'bg-slate-700/60 border-slate-600' : added ? 'bg-sky-500/50 border-sky-400' : 'bg-violet-500/50 border-violet-400'}`}
-              style={span(p.start, p.start + (p.to - p.from) / (p.speed || 1))}
-            />
-          ))
-        );
-      })}
-      {guideOn &&
-        trackRow(
-          'guide',
-          trackHead(`A${tracks.length + soundLanes.length + 1}`, 'Original guide', 'bg-slate-700 text-slate-300', <span className="font-mono text-[10px] px-1 rounded bg-rose-500/20 text-rose-300">M</span>),
-          <span className="absolute inset-y-[3px] left-0 right-0 rounded bg-slate-700/60 border border-slate-600 px-2 flex items-center text-[10.5px] text-slate-400 truncate">Original (guide) · off</span>,
-          true
-        )}
-    </div>
-  );
-
-  // ── The inspector: what goes in, in three groups.
-  const sw = (on: boolean, onChange: (() => void) | null, label: string, hint?: string, right?: React.ReactNode) => (
-    <label className={`flex items-start gap-2.5 py-1 ${onChange ? '' : 'opacity-60'}`}>
-      <input type="checkbox" checked={on} disabled={!onChange} onChange={() => onChange?.()} className="mt-0.5 accent-violet-500 w-3.5 h-3.5 shrink-0" />
-      <span className="min-w-0 flex-1">
-        <span className="block text-[12.5px] text-slate-200">{label}</span>
-        {hint && <span className="block text-[11px] text-slate-500 leading-snug">{hint}</span>}
-      </span>
-      {right ? <span className="shrink-0 font-mono text-[10.5px] text-slate-500 mt-0.5">{right}</span> : null}
-    </label>
-  );
-  const group = (icon: React.ReactNode, name: string, body: React.ReactNode) => (
-    <div className="rounded-xl border border-edge bg-slate-950/40 p-3 flex flex-col gap-1.5 min-w-0">
-      <div className="flex items-center gap-2 text-[12.5px] font-semibold text-slate-200 mb-0.5">
-        <span className="text-violet-300">{icon}</span>
-        {name}
+                  <td className="px-2.5 py-1.5 font-mono text-[11.5px] text-slate-200 whitespace-nowrap">{tc(c.at)}</td>
+                  <td className="px-2.5 py-1.5 text-slate-100 whitespace-nowrap">
+                    {checked.has(c.key) && <Check className="inline w-3 h-3 mr-1 text-emerald-400" />}
+                    Line {c.line}
+                  </td>
+                  {speakerCount > 1 && <td className="px-2.5 py-1.5 text-slate-400 truncate max-w-[8rem]">{c.speaker}</td>}
+                  <td className="px-2.5 py-1.5">
+                    <span className={`text-[10.5px] px-1.5 py-px rounded ${kindStyle[c.kind]}`}>{c.kind}</span>
+                  </td>
+                  <td className={`px-2.5 py-1.5 text-slate-300 ${checked.has(c.key) ? 'line-through' : ''}`}>{c.issue}</td>
+                  <td className="px-2.5 py-1.5 text-right font-mono text-[11.5px] text-slate-200 whitespace-nowrap">{c.delta}</td>
+                  <td className="px-2.5 py-1.5 text-right">
+                    {onOpenLine && (
+                      <button type="button" onClick={() => openCheck(c.key)} className="text-[11.5px] text-violet-300 hover:text-violet-200 cursor-default whitespace-nowrap">
+                        Open ›
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
-      {body}
-    </div>
+    );
+
+  // ── Package (Mock D · Expert): each track as a row, its switch, the file it reads and what it is.
+  const sw = (on: boolean, onChange: (() => void) | null, label: string) => (
+    <input type="checkbox" checked={on} disabled={!onChange} onChange={() => onChange?.()} aria-label={label} className="accent-violet-500 w-3.5 h-3.5 disabled:opacity-40" />
   );
-  const small = 'h-8 w-full px-2.5 rounded-md bg-slate-950/70 border text-[12.5px] text-slate-100 focus:outline-none focus:border-violet-500';
   const segment = <T extends string>(options: { value: T; label: string; disabled?: boolean; title?: string }[], value: T, onPick: (v: T) => void) => (
-    <span className="inline-flex rounded-lg border border-edge overflow-hidden shrink-0">
+    <span className="inline-flex rounded-md border border-edge overflow-hidden shrink-0">
       {options.map((o, i) => (
         <button
           key={o.value}
@@ -531,132 +638,227 @@ export const DavinciExportWindow: React.FC<{
           title={o.title}
           aria-pressed={o.value === value}
           onClick={() => onPick(o.value)}
-          className={`px-2.5 py-1 text-[11.5px] cursor-default disabled:opacity-40 ${i ? 'border-l border-edge' : ''} ${o.value === value ? 'bg-violet-500/20 text-violet-100' : 'text-slate-400 hover:bg-slate-800'}`}
+          className={`px-2 py-0.5 text-[11px] cursor-default disabled:opacity-40 ${i ? 'border-l border-edge' : ''} ${o.value === value ? 'bg-violet-500/20 text-violet-100' : 'text-slate-400 hover:bg-slate-800'}`}
         >
           {o.label}
         </button>
       ))}
     </span>
   );
-
-  const inspector = (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-      {group(
-        <Film className="w-4 h-4" />,
-        'Picture',
-        <>
-          {sw(prefs.timeline, () => set({ timeline: !prefs.timeline }), 'Timeline', 'Each line a clip in place', 'FCPXML')}
-          {videoName ? sw(videoOn, prefs.timeline ? () => set({ video: !prefs.video }) : null, 'Original video on V1', `${videoSavedName}${sourceIsVideo ? '' : ' (from the review video)'}, copied as is`) : null}
-          {inserts?.clips.length
-            ? sw(
-                insertsOn,
-                prefs.timeline ? () => set({ inserts: !prefs.inserts }) : null,
-                `Video clips on V2${Math.max(...inserts.clips.map((c) => c.track)) > 2 ? `–V${Math.max(...inserts.clips.map((c) => c.track))}` : ''}`,
-                `${inserts.clips.length} clip${inserts.clips.length === 1 ? '' : 's'} from ${inserts.files.filter((f) => f.kind === 'video').length} file${inserts.files.filter((f) => f.kind === 'video').length === 1 ? '' : 's'}, copied as is, with their in points${inserts.sounds.some((s) => s.kind === 'video') ? '; their sound on tracks under the dub' : ''}`
-              )
-            : null}
-          {stillsGiven.length > 0
-            ? sw(
-                stillsOn,
-                prefs.timeline ? () => set({ screenText: !prefs.screenText }) : null,
-                `Screen text on V${stillTrack}`,
-                prefs.screenTextAs === 'clip'
-                  ? `${stillsGiven.length} replacement${stillsGiven.length === 1 ? '' : 's'} from the Screen page, each a clip with a clear background and its own animation (B-roll, ProRes 4444 .mov)`
-                  : `${stillsGiven.length} replacement${stillsGiven.length === 1 ? '' : 's'} from the Screen page, each a still picture (what hides the old words, and your words) that fades in and out`
-              )
-            : null}
-          {stillsOn ? (
-            <div className="flex items-center gap-2 pl-1">
-              <span className={sectionLabel}>Screen text as</span>
-              <Select
-                value={prefs.screenTextAs}
-                onChange={(v) => set({ screenTextAs: v === 'still' ? 'still' : 'clip' })}
-                segmented
-                size="sm"
-                ariaLabel="How screen text goes to Resolve"
-                options={[
-                  { value: 'clip', label: 'Animated clips', description: 'The same motion as in Dhvani, each a .mov with a clear background' },
-                  { value: 'still', label: 'Stills', description: 'One picture each that fades in and out: quicker to export' },
-                ]}
-              />
-            </div>
-          ) : null}
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            <label className="flex flex-col gap-1">
-              <span className={sectionLabel}>Start</span>
-              <input
-                value={prefs.timecode}
-                onChange={(e) => set({ timecode: e.target.value })}
-                spellCheck={false}
-                title="Resolve's default is 01:00:00:00"
-                className={`${small} font-mono ${tcOk ? 'border-edge' : 'border-rose-500/70'}`}
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className={sectionLabel}>Frame rate</span>
-              <Select
-                value={fpsAuto ? 'auto' : prefs.fps}
-                onChange={(v) => (v === 'auto' ? set({ fpsAuto: true }) : set({ fps: v as DavinciFps, fpsAuto: false }))}
-                title={done?.fpsFromVideo ? `${done.fps} fps, read from the video` : fpsAuto ? 'Read from the video when exporting' : 'Match your Resolve timeline'}
-                ariaLabel="Frame rate"
-                size="sm"
-                className="w-full"
-                options={[
-                  ...(videoOn ? [{ value: 'auto', label: 'From the video' }] : []),
-                  ...DAVINCI_FPS.map((f) => ({ value: f, label: `${f} fps` })),
-                ]}
-              />
-            </label>
-          </div>
-        </>
-      )}
-      {group(
-        <AudioWaveform className="w-4 h-4" />,
-        'Sound',
-        <>
-          <div className="flex items-center justify-between gap-2 py-1">
-            <span className="text-[12.5px] text-slate-200">Dub tracks</span>
-            {segment(
-              [
-                { value: 'one', label: 'One' },
-                { value: 'speaker', label: 'Per speaker', disabled: !perSpeakerPossible, title: perSpeakerPossible ? undefined : 'Needs 2 or more speakers with their own stems' },
-              ],
-              perSpeakerPossible && prefs.perSpeaker ? 'speaker' : 'one',
-              (v) => set({ perSpeaker: v === 'speaker' })
-            )}
-          </div>
-          {addedSounds.length > 0
-            ? sw(
-                addedOn,
-                prefs.timeline ? () => set({ addedTracks: !prefs.addedTracks }) : null,
-                addedTrackCount === 1 ? `Added track · ${addedSounds[0].name}` : `Added tracks (${addedTrackCount})`,
-                `${addedSounds.length} clip${addedSounds.length === 1 ? '' : 's'} where they play, cut pieces too; files copied as is`
-              )
-            : null}
-          {source ? sw(guideOn, prefs.timeline ? () => set({ guide: !prefs.guide }) : null, 'Original sound as a guide', 'Last track, turned off in Resolve') : null}
-          {sw(fullDub, dubForTimeline ? null : () => set({ fullDub: !prefs.fullDub }), 'Full dub file', dubForTimeline ? 'The timeline reads it' : 'One file, its start timecode inside', dub && /wav|wave/i.test(dub.type) ? 'WAV' : 'MP3')}
-        </>
-      )}
-      {group(
-        <Captions className="w-4 h-4" />,
-        'Text',
-        <>
-          {sw(subtitlesOn, hasSubtitles ? () => set({ subtitles: !prefs.subtitles }) : null, 'Subtitles', hasSubtitles ? `${subtitleLanguage || 'Dub'}, timed to the dub` : 'None for the synced dub yet', 'SRT')}
-          {sw(
-            prefs.markers && prefs.timeline,
-            prefs.timeline ? () => set({ markers: !prefs.markers }) : null,
-            'Problem-line markers',
-            problemCount === 0 ? 'No line is flagged right now' : `${problemCount === 1 ? 'One line' : `${problemCount} lines`} to check, from the Dub page`,
-            problemCount > 0 ? String(problemCount) : ''
+  const badge = (code: string, tone: string) => <span className={`font-mono text-[10.5px] px-1.5 py-px rounded ${tone}`}>{code}</span>;
+  const dubAudio = dub && /wav|wave/i.test(dub.type) ? 'WAV' : 'MP3';
+  const insertMax = inserts?.clips.length ? Math.max(...inserts.clips.map((c) => c.track)) : 0;
+  const firstSoundTrack = tracks.length + 1;
+  type PackRow = { key: string; on: boolean; toggle: (() => void) | null; code: React.ReactNode; name: string; file: string; detail: React.ReactNode };
+  const packRows: PackRow[] = [
+    {
+      key: 'timeline',
+      on: prefs.timeline,
+      toggle: () => set({ timeline: !prefs.timeline }),
+      code: badge('TL', 'bg-violet-500/20 text-violet-200'),
+      name: 'Timeline',
+      file: timelineName,
+      detail: 'FCPXML · each line a clip in place, named by its number and first words',
+    },
+    ...(hasSubtitles || prefs.subtitles
+      ? [{ key: 'st1', on: subtitlesOn, toggle: hasSubtitles ? () => set({ subtitles: !prefs.subtitles }) : null, code: badge('ST1', 'bg-[#c8bc9a]/20 text-[#e3d9b8]'), name: `Subtitles · ${subtitleLanguage || 'dub'}`, file: srtFileName, detail: hasSubtitles ? 'SRT · timed to the dub' : 'None for the synced dub yet' }]
+      : []),
+    ...(videoName
+      ? [{ key: 'v1', on: videoOn, toggle: prefs.timeline ? () => set({ video: !prefs.video }) : null, code: badge('V1', 'bg-[#3e6b96]/30 text-blue-200'), name: 'Video', file: videoSavedName || '', detail: `${sourceIsVideo ? 'The original' : 'The review video'}, copied as is${videoOff ? ' · off, as in Video edit' : ''}` }]
+      : []),
+    ...(inserts?.clips.length
+      ? [
+          {
+            key: 'v2',
+            on: insertsOn,
+            toggle: prefs.timeline ? () => set({ inserts: !prefs.inserts }) : null,
+            code: badge(`V2${insertMax > 2 ? `–V${insertMax}` : ''}`, 'bg-violet-500/20 text-violet-200'),
+            name: 'Video clips',
+            file: `${inserts.files.filter((f) => f.kind === 'video').length} files`,
+            detail: `${inserts.clips.length} clip${inserts.clips.length === 1 ? '' : 's'} with their in points${inserts.sounds.some((s) => s.kind === 'video') ? '; their sound under the dub' : ''}`,
+          },
+        ]
+      : []),
+    ...(stillsGiven.length
+      ? [
+          {
+            key: 'screen',
+            on: stillsOn,
+            toggle: prefs.timeline ? () => set({ screenText: !prefs.screenText }) : null,
+            code: badge(`V${stillTrack}`, 'bg-violet-500/20 text-violet-200'),
+            name: 'Screen text',
+            file: `${stillsGiven.length} ${prefs.screenTextAs === 'clip' ? '.mov' : '.png'}`,
+            detail: (
+              <span className="flex items-center gap-2">
+                {segment(
+                  [
+                    { value: 'clip' as const, label: 'Animated', title: 'The same motion as in Dhvani, each a .mov with a clear background (ProRes 4444)' },
+                    { value: 'still' as const, label: 'Stills', title: 'One picture each that fades in and out: quicker to export' },
+                  ],
+                  prefs.screenTextAs,
+                  (v) => set({ screenTextAs: v })
+                )}
+              </span>
+            ),
+          },
+        ]
+      : []),
+    {
+      key: 'dub',
+      on: prefs.timeline,
+      toggle: null,
+      code: badge(`A1${prefs.timeline && tracks.length > 1 ? `–A${tracks.length}` : ''}`, 'bg-emerald-500/20 text-emerald-200'),
+      name: prefs.timeline && tracks.length > 1 ? `Dub · ${tracks.length} speakers` : 'Dub',
+      file: prefs.timeline ? (tracks.length > 1 ? `${tracks.length} files` : tracks[0]?.fileName || dubFileName) : dubFileName,
+      detail: (
+        <span className="flex items-center gap-2">
+          {segment(
+            [
+              { value: 'one', label: 'One track' },
+              { value: 'speaker', label: 'Per speaker', disabled: !perSpeakerPossible, title: perSpeakerPossible ? undefined : 'Needs 2 or more speakers with their own stems' },
+            ],
+            perSpeakerPossible && prefs.perSpeaker ? 'speaker' : 'one',
+            (v) => set({ perSpeaker: v === 'speaker' })
           )}
-        </>
-      )}
+          <span>{dubAudio}</span>
+        </span>
+      ),
+    },
+    ...(addedSounds.length
+      ? [
+          {
+            key: 'added',
+            on: addedOn,
+            toggle: prefs.timeline ? () => set({ addedTracks: !prefs.addedTracks }) : null,
+            code: badge(`A${firstSoundTrack}${soundLanes.length > 1 ? `–A${firstSoundTrack + soundLanes.length - 1}` : ''}`, 'bg-sky-500/20 text-sky-200'),
+            name: addedTrackCount === 1 ? addedSounds[0].name : `Added tracks (${addedTrackCount})`,
+            file: `${new Set(addedSounds.map((s) => s.file)).size} files`,
+            detail: `${addedSounds.length} clip${addedSounds.length === 1 ? '' : 's'} where they play, cut pieces too`,
+          },
+        ]
+      : []),
+    ...(source
+      ? [{ key: 'guide', on: guideOn, toggle: prefs.timeline ? () => set({ guide: !prefs.guide }) : null, code: badge(`A${firstSoundTrack + soundLanes.length}`, 'bg-slate-700 text-slate-300'), name: 'Original guide', file: guideFileName || originalFileName(fileStem, source, 'original'), detail: 'Last track, muted in Resolve' }]
+      : []),
+    {
+      key: 'full',
+      on: fullDub,
+      toggle: dubForTimeline ? null : () => set({ fullDub: !prefs.fullDub }),
+      code: badge('—', 'bg-slate-800 text-slate-400'),
+      name: 'Full dub file',
+      file: dubFileName,
+      detail: dubForTimeline ? 'The timeline reads it' : `${dubAudio} · its start timecode inside`,
+    },
+  ];
+  const packageView = (
+    <div className="rounded-xl border border-edge bg-slate-950/40 p-1.5 min-w-0">
+      <div className="flex items-center px-2 pt-1 pb-1.5">
+        <span className={sectionLabel}>Package</span>
+        <span className="ml-auto text-[11px] text-slate-500">
+          {files.length} {files.length === 1 ? 'file' : 'files'}
+        </span>
+      </div>
+      <table className="w-full text-[12px] table-fixed">
+        <colgroup>
+          <col className="w-7" />
+          <col className="w-[11.5rem]" />
+          <col className="w-[13rem]" />
+          <col />
+        </colgroup>
+        <tbody>
+          {packRows.map((r) => (
+            <tr key={r.key} className={`border-t border-edge/60 ${r.on ? '' : 'text-slate-500'}`}>
+              <td className="pl-2 py-1.5">{sw(r.on, r.toggle, r.name)}</td>
+              <td className="px-1.5 py-1.5">
+                <span className="flex items-center gap-2 min-w-0">
+                  <span className={r.on ? '' : 'opacity-50'}>{r.code}</span>
+                  <span className={`truncate ${r.on ? 'text-slate-100' : ''}`}>{r.name}</span>
+                </span>
+              </td>
+              <td className="px-1.5 py-1.5 font-mono text-[11px] truncate" title={r.file}>
+                {r.file}
+              </td>
+              <td className="px-1.5 py-1.5 text-[11.5px] text-slate-400 truncate">{r.detail}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 
-  // ── After export: files only, open Resolve, or a new project in Resolve (one click).
-  const oneClickAvailable = prefs.timeline && (freeBridgeOffered || studioOffered);
-  const afterMode: 'files' | 'open' | 'project' = !prefs.openResolve || !canOpenResolve ? 'files' : prefs.oneClick && oneClickAvailable ? 'project' : 'open';
+  // ── Resolve: what it gets, to match against its project settings.
+  const small = 'h-7 w-full px-2 rounded-md bg-slate-950/70 border text-[12px] text-slate-100 focus:outline-none focus:border-violet-500';
+  const kv = (k: string, v: React.ReactNode) => (
+    <div className="flex items-center justify-between gap-3 py-[3px] min-w-0">
+      <span className="text-slate-400 shrink-0">{k}</span>
+      <span className="font-mono text-[11.5px] text-slate-100 truncate text-right min-w-0">{v}</span>
+    </div>
+  );
+  const resolveCard = (
+    <div className="rounded-xl border border-edge bg-slate-950/40 p-3 flex flex-col text-[12px] min-w-0">
+      <span className={`${sectionLabel} mb-1`}>Resolve</span>
+      <label className="flex flex-col gap-1 pb-1">
+        <span className="flex items-center text-[10.5px] text-slate-500">
+          Project name
+          {resolveName !== defaultName && (
+            <button type="button" onClick={() => nameResolve(defaultName)} title={`Back to "${defaultName}"`} className="ml-auto text-violet-300 hover:text-violet-200 cursor-default">
+              Reset
+            </button>
+          )}
+        </span>
+        <input
+          value={resolveName}
+          onChange={(e) => nameResolve(e.target.value)}
+          spellCheck={false}
+          aria-label="Project name in Resolve"
+          title="The project and timeline get this name in Resolve. Kept for this project."
+          className={`${small} ${resolveName.trim() ? 'border-edge' : 'border-rose-500/70'}`}
+        />
+        {opened && opened.project !== resolveName.trim() && <span className="text-[10.5px] text-slate-500">Made as "{opened.project}": the name was taken in that folder</span>}
+      </label>
+      {afterMode === 'project' && kv('Folder', (opened?.folder ? opened.folder.split('/') : resolveFolder).join(' › ') || 'Where Resolve is')}
+      {kv('Timeline', `${tc(0)} – ${tc(duration)}`)}
+      <div className="grid grid-cols-2 gap-2 py-1.5">
+        <label className="flex flex-col gap-1">
+          <span className="text-[10.5px] text-slate-500">Start TC</span>
+          <input
+            value={prefs.timecode}
+            onChange={(e) => set({ timecode: e.target.value })}
+            spellCheck={false}
+            title="Resolve's default is 01:00:00:00"
+            className={`${small} font-mono ${tcOk ? 'border-edge' : 'border-rose-500/70'}`}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-[10.5px] text-slate-500">Frame rate</span>
+          <Select
+            value={fpsAuto ? 'auto' : prefs.fps}
+            onChange={(v) => (v === 'auto' ? set({ fpsAuto: true }) : set({ fps: v as DavinciFps, fpsAuto: false }))}
+            title={done?.fpsFromVideo ? `${done.fps} fps, read from the video` : fpsAuto ? 'Read from the video when exporting' : 'Match your Resolve timeline'}
+            ariaLabel="Frame rate"
+            size="sm"
+            className="w-full"
+            options={[...(videoOn ? [{ value: 'auto', label: 'From the video' }] : []), ...DAVINCI_FPS.map((f) => ({ value: f, label: `${f} fps` }))]}
+          />
+        </label>
+      </div>
+      {kv(
+        'Tracks',
+        [subtitlesOn ? 'ST1' : '', videoOn ? 'V1' : '', insertsOn && insertTracks.length ? `V2${insertTracks[0] > 2 ? `–V${insertTracks[0]}` : ''}` : '', stillsOn ? `V${stillTrack}` : '', prefs.timeline ? `A1${tracks.length > 1 ? `–A${tracks.length}` : ''}` : '', guideOn ? `A${firstSoundTrack + soundLanes.length} off` : '']
+          .filter(Boolean)
+          .join(' · ') || '—'
+      )}
+      {kv('Audio', `${dubAudio}${dub && /wav|wave/i.test(dub.type) ? ' · 48 kHz' : ''}`)}
+      {leadIn > 0 && kv('Lead-in', `${leadIn.toFixed(2)} s`)}
+      {kv('Version', resolve?.installed ? `Resolve${edition}` : '—')}
+      <label className={`flex items-center gap-2 pt-2 mt-1 border-t border-edge/60 ${prefs.timeline ? '' : 'opacity-50'}`} title="Each line to check becomes a marker on the timeline, its note the issue">
+        {sw(prefs.markers && prefs.timeline, prefs.timeline ? () => set({ markers: !prefs.markers }) : null, 'Checks as markers in Resolve')}
+        <span className="text-slate-200">Checks as markers in Resolve</span>
+        {problemCount > 0 && <span className="ml-auto font-mono text-[10.5px] text-amber-300">{problemCount}</span>}
+      </label>
+    </div>
+  );
+
   const afterNote =
     afterMode === 'project'
       ? freeBridgeOffered
@@ -793,63 +995,58 @@ export const DavinciExportWindow: React.FC<{
       : []),
     { name: opened && opened.saved === false ? 'Save the project in Resolve' : 'Edit page open, project saved', state: opened ? (opened.saved === false ? 'off' : 'done') : 'wait' },
   ];
-  const inResolve: [string, string][] = [
-    ['Project', opened?.project || '…'],
-    ['Timeline', opened ? `${tcAt(0)} – ${tcAt(duration)}` : '…'],
-    [
-      'Tracks',
-      opened
-        ? [subtitlesOn && opened.subtitles === 'timeline' ? 'ST1' : '', videoOn ? 'V1' : '', insertTracks.length ? `V2${insertTracks[0] > 2 ? `–V${insertTracks[0]}` : ''}` : '', `A1${tracks.length > 1 ? `–A${tracks.length}` : ''}`, guideOn ? `A${tracks.length + soundLanes.length + 1} off` : ''].filter(Boolean).join(' · ')
-        : '…',
-    ],
-  ];
-  const stepsView = (
-    <div className="grid grid-cols-1 md:grid-cols-[1fr_17rem] gap-3">
-      <div className="rounded-xl border border-edge bg-slate-950/40 p-3 flex flex-col gap-1">
-        {stepRows.map((st) => (
-          <div key={st.name} className="flex items-start gap-2.5 py-1">
-            <span className={`mt-0.5 w-4 h-4 shrink-0 ${st.state === 'done' ? 'text-emerald-400' : st.state === 'run' ? 'text-violet-300' : st.state === 'off' ? 'text-amber-300' : 'text-slate-600'}`}>
-              {st.state === 'done' ? (
-                <Check className="w-4 h-4" />
-              ) : st.state === 'run' ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : st.state === 'off' ? (
-                <Flag className="w-4 h-4" />
-              ) : (
-                <span className="block w-2 h-2 m-1 rounded-full bg-current" />
-              )}
-            </span>
-            <span className="min-w-0">
-              <span className={`block text-[12.5px] ${st.state === 'wait' ? 'text-slate-500' : 'text-slate-200'}`}>{st.name}</span>
-              {st.detail && st.state !== 'wait' && <span className="block text-[11px] text-slate-500 truncate">{st.detail}</span>}
-            </span>
-          </div>
-        ))}
-      </div>
-      <div className="rounded-xl border border-edge bg-slate-950/40 p-3 flex flex-col gap-1 text-[12px]">
-        <span className={sectionLabel}>In Resolve</span>
-        {inResolve.map(([k, v]) => (
-          <div key={k} className="flex items-center justify-between gap-2 py-0.5">
-            <span className="text-slate-400">{k}</span>
-            <span className="font-mono text-slate-100 truncate">{v}</span>
-          </div>
-        ))}
-        {done && !busy && (
-          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+  const stepList = (
+    <div className="rounded-xl border border-edge bg-slate-950/40 px-3 py-2 grid grid-cols-1 md:grid-cols-2 gap-x-4">
+      {stepRows.map((st) => (
+        <div key={st.name} className="flex items-start gap-2.5 py-1">
+          <span className={`mt-0.5 w-4 h-4 shrink-0 ${st.state === 'done' ? 'text-emerald-400' : st.state === 'run' ? 'text-violet-300' : st.state === 'off' ? 'text-amber-300' : 'text-slate-600'}`}>
+            {st.state === 'done' ? (
+              <Check className="w-4 h-4" />
+            ) : st.state === 'run' ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : st.state === 'off' ? (
+              <Flag className="w-4 h-4" />
+            ) : (
+              <span className="block w-2 h-2 m-1 rounded-full bg-current" />
+            )}
+          </span>
+          <span className="min-w-0">
+            <span className={`block text-[12.5px] ${st.state === 'wait' ? 'text-slate-500' : 'text-slate-200'}`}>{st.name}</span>
+            {st.detail && st.state !== 'wait' && <span className="block text-[11px] text-slate-500 truncate">{st.detail}</span>}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+  /** A one-click export running: its steps; done: one green line, the steps behind "Steps ▾". */
+  const running = Boolean(oneClickMode) && phase !== 'idle';
+  const openedOk = Boolean(oneClickMode) && phase === 'idle' && done !== null && opened !== null && !oneClickFailed;
+  const doneBar = openedOk && opened && (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[12.5px]">
+        <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+        <span className="text-slate-100">
+          Opened in Resolve as <b>"{opened.project}"</b>
+        </span>
+        <span className="text-[11.5px] text-emerald-200/80 min-w-0 truncate">
+          {[opened.folder ? opened.folder.split('/').join(' › ') : '', done ? `${done.files.length} files` : '', opened.subtitles === 'timeline' ? 'subtitles on ST1' : '', opened.saved === false ? 'save the project in Resolve' : 'project saved'].filter(Boolean).join(' · ')}
+        </span>
+        <span className="ml-auto flex items-center gap-3">
+          {done && (
             <button type="button" onClick={() => revealDavinciFolder(done.folder).catch(onError)} className="text-[11.5px] text-violet-300 hover:text-violet-200 cursor-default">
               Show the package folder
             </button>
-            <button type="button" onClick={() => setShowSettings(true)} className="text-[11.5px] text-slate-400 hover:text-slate-200 cursor-default">
-              Settings
-            </button>
-          </div>
-        )}
+          )}
+          <button type="button" onClick={() => setStepsOpen((v) => !v)} aria-expanded={stepsOpen} className="flex items-center gap-1 text-[11.5px] text-slate-300 hover:text-slate-100 cursor-default">
+            {stepRows.length} steps
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${stepsOpen ? 'rotate-180' : ''}`} />
+          </button>
+        </span>
       </div>
+      {stepsOpen && stepList}
     </div>
   );
-  const showSteps = Boolean(oneClickMode) && (phase !== 'idle' || (done !== null && opened !== null && !oneClickFailed && !showSettings));
 
-  const edition = resolve?.studio === true ? ' · Studio' : resolve?.studio === false ? ' · Free' : '';
   const resolveChip = !resolve
     ? resolveChecked
       ? 'Could not check for Resolve'
@@ -902,32 +1099,17 @@ export const DavinciExportWindow: React.FC<{
           </p>
         )}
 
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-3">
-            <span className={sectionLabel}>Timeline</span>
-            <span className="text-[11.5px] text-slate-500">what Resolve will show</span>
-            <span className="ml-auto flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-              {prefs.timeline &&
-                tracks.length > 1 &&
-                tracks.map((t, i) => (
-                  <span key={t.name} className="flex items-center gap-1">
-                    <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: t.color || LANE_COLORS[i % LANE_COLORS.length] }} />
-                    {t.name}
-                  </span>
-                ))}
-              {markers.length > 0 && (
-                <span className="flex items-center gap-1 text-amber-300">
-                  <Flag className="w-3 h-3" />
-                  {markers.length} to check
-                </span>
-              )}
-            </span>
-          </div>
-          {timelineView}
+        {running && stepList}
+        {doneBar}
+
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_18rem] gap-3">
+          {packageView}
+          {resolveCard}
         </div>
 
-        {showSteps ? stepsView : inspector}
-        {!showSteps && afterRow}
+        {checksView}
+
+        {!running && afterRow}
 
         {done && !busy && (afterMode !== 'project' || oneClickFailed) && (
           <div className="rounded-xl bg-slate-800/50 px-4 py-3 text-[12px] leading-relaxed text-slate-300">
@@ -972,7 +1154,7 @@ export const DavinciExportWindow: React.FC<{
         <FolderOpen className="w-4 h-4 text-slate-500 shrink-0" />
         <input
           value={folder}
-          onChange={(e) => setFolder(e.target.value)}
+          onChange={(e) => pickFolderFor(e.target.value)}
           spellCheck={false}
           aria-label="Export folder"
           className="flex-1 min-w-0 h-9 px-2.5 rounded-lg bg-slate-950/60 border border-edge font-mono text-[11.5px] text-slate-300 focus:outline-none focus:border-violet-500"
@@ -980,7 +1162,7 @@ export const DavinciExportWindow: React.FC<{
         {pickFolder && (
           <button
             type="button"
-            onClick={() => pickFolder(folder).then((f) => f && setFolder(f)).catch(() => {})}
+            onClick={() => pickFolder(folder).then((f) => f && pickFolderFor(f)).catch(() => {})}
             className="h-9 px-3 rounded-lg border border-slate-700 text-[12px] text-slate-200 hover:bg-slate-800 cursor-default shrink-0"
           >
             Change

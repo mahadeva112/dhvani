@@ -6762,6 +6762,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           leadIn={activeJob.leadIn ?? 0}
           cut={activeJob.videoTrim ?? null}
           edits={activeJob.syncEdits}
+          projectKey={activeJob.id}
+          onOpenLine={(key) => {
+            const unit = linePreview?.units.find((u) => u.key === key);
+            setSelectedLineKey(key);
+            if (unit) seekSource(unit.srcStart);
+          }}
           buildSrt={buildDavinciSrt}
           onError={(err) => reportError(err, { title: 'Export for DaVinci failed', safe: 'The dub and its files are unchanged.' })}
         />
