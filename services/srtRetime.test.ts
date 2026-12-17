@@ -15,3 +15,11 @@ test('retimeSrt with no cut only moves by the lead-in', () => {
   assert.match(retimeSrt(srt, null, 2), /^1\n00:00:03,000 --> 00:00:04,500\n/);
   assert.equal(retimeSrt(srt, { start: 20, end: 30 }), '');
 });
+
+test('retimeSrt closes V1 pieces left out in between', () => {
+  const srt = '1\n00:00:01,000 --> 00:00:02,000\nA\n\n2\n00:00:05,000 --> 00:00:06,000\nB\n\n3\n00:00:09,000 --> 00:00:13,000\nC\n\n4\n00:00:14,000 --> 00:00:15,000\nD\n';
+  assert.equal(
+    retimeSrt(srt, { start: 0, end: 20, removed: [{ start: 4, end: 7 }, { start: 10, end: 12 }] }),
+    '1\n00:00:01,000 --> 00:00:02,000\nA\n\n2\n00:00:06,000 --> 00:00:08,000\nC\n\n3\n00:00:09,000 --> 00:00:10,000\nD\n\n'
+  );
+});

@@ -78,6 +78,8 @@ import {
 import { apiGetAudio, apiPutBlob } from './services/apiClient';
 import { SetupWizard } from './components/SetupWizard';
 import { ErrorPopup } from './components/ErrorPopup';
+import { RenderQueueWindow } from './components/RenderQueueWindow';
+import { isQueueRunning, queueItems, setQueueRunning, updateQueueItem } from './services/renderQueue';
 import { isStorageFullError, reportError } from './services/errorPopup';
 import {
   synthesizeSpeech,
@@ -6335,6 +6337,66 @@ export default function App() {
     await waitFor(() => activeJobIdRef.current === job.id);
   };
 
+  /*
+   * The render queue (pack 3, 2026-12-17): Render all makes each waiting video in turn, as an AI app's
+   * export does: the project opens on its Dub page, Video edit's Export makes the file with the item's
+   * settings and answers here. Stop ends the one being made; the rest keep waiting.
+   */
+  const [renderQueueOpen, setRenderQueueOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setRenderQueueOpen(true);
+    window.addEventListener('dhvani:open-render-queue', open);
+    return () => window.removeEventListener('dhvani:open-render-queue', open);
+  }, []);
+  const queueStopRef = useRef(false);
+  const runRenderQueue = async () => {
+    if (isQueueRunning()) return;
+    queueStopRef.current = false;
+    setQueueRunning(true);
+    try {
+      for (;;) {
+        if (queueStopRef.current) break;
+        const next = queueItems().find((i) => i.state === 'waiting');
+        if (!next) break;
+        updateQueueItem(next.id, { state: 'running', phase: undefined, share: 0, error: undefined });
+        try {
+          const job = queueRef.current.find((j) => j.id === next.jobId);
+          if (!job) throw new Error('That project is not in Dhvani any more.');
+          if (!job.syncedBlob || !job.syncBank) throw new Error('This project has no dub yet: Sync it first.');
+          const hasPicture = Boolean(job.file?.type?.startsWith('video/')) || Boolean(await getReviewVideo(job.id).catch(() => null));
+          if (!hasPicture) throw new Error('This project has no video to make the file from.');
+          await openForAi(job);
+          await waitFor(() => aiLiveRef.current.activeId === job.id);
+          handleStepChange(3);
+          const requestId = `q${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+          const answer = waitAiExport(requestId);
+          window.setTimeout(
+            () =>
+              window.dispatchEvent(
+                new CustomEvent('dhvani:ai-export-mp4', {
+                  detail: { requestId, jobId: job.id, name: next.name, folder: next.folder, quality: next.settings.quality, settings: next.settings, autoDialogue: next.autoDialogue, queueItemId: next.id },
+                })
+              ),
+            400
+          );
+          const made = (await answer) as { path?: string; bytes?: number } | null;
+          updateQueueItem(next.id, { state: 'done', path: made?.path, bytes: made?.bytes, phase: undefined, share: undefined });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          const stopped = queueStopRef.current || /stopped the MP4|closed the Export window/.test(message);
+          updateQueueItem(next.id, { state: stopped ? 'stopped' : 'failed', error: stopped ? undefined : message, phase: undefined, share: undefined });
+          if (stopped) break;
+        }
+      }
+    } finally {
+      setQueueRunning(false);
+    }
+  };
+  const stopRenderQueue = () => {
+    queueStopRef.current = true;
+    window.dispatchEvent(new CustomEvent('dhvani:queue-stop'));
+  };
+
   const runAiCommand = async ({ tool, args, client }: BridgeCommand): Promise<unknown> => {
     switch (tool) {
       case 'list_projects':
@@ -7275,6 +7337,14 @@ export default function App() {
             setClickupExpertOpen(false);
             void handleOpenFromClickup(file, task, script);
           }}
+        />
+      )}
+      {renderQueueOpen && (
+        <RenderQueueWindow
+          onClose={() => setRenderQueueOpen(false)}
+          onRenderAll={() => void runRenderQueue()}
+          onStop={stopRenderQueue}
+          onError={(err) => reportError(err, { title: 'Could not show the file', safe: 'The file and the queue are unchanged.' })}
         />
       )}
       {archiveOpen && (

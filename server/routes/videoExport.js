@@ -52,7 +52,10 @@ videoExportRouter.get(
 );
 
 /** Runs the system's Save dialog on this machine; answers the path picked, or null. */
-const saveDialog = ({ folder, name }) =>
+/** The Save dialog's file types, by the export's extension. */
+const SAVE_TYPES = { mp4: 'MP4 video (*.mp4)|*.mp4', mov: 'QuickTime movie (*.mov)|*.mov', webm: 'WebM video (*.webm)|*.webm' };
+
+const saveDialog = ({ folder, name, ext = 'mp4' }) =>
   new Promise((resolve, reject) => {
     const done = (err, stdout) => {
       if (err && !stdout) return err.code === 1 && process.platform === 'darwin' ? resolve(null) : reject(err);
@@ -65,9 +68,9 @@ const saveDialog = ({ folder, name }) =>
         '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
         'Add-Type -AssemblyName System.Windows.Forms',
         '$d = New-Object System.Windows.Forms.SaveFileDialog',
-        "$d.Title = 'Export MP4'",
-        "$d.Filter = 'MP4 video (*.mp4)|*.mp4'",
-        "$d.DefaultExt = 'mp4'",
+        "$d.Title = 'Export video'",
+        '$d.Filter = $env:DHVANI_SAVE_FILTER',
+        '$d.DefaultExt = $env:DHVANI_SAVE_EXT',
         '$d.AddExtension = $true',
         '$d.OverwritePrompt = $true',
         '$d.InitialDirectory = $env:DHVANI_SAVE_DIR',
@@ -80,13 +83,13 @@ const saveDialog = ({ folder, name }) =>
       execFile(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-Command', script],
-        { env: { ...process.env, DHVANI_SAVE_DIR: folder, DHVANI_SAVE_NAME: name }, windowsHide: false, timeout: 30 * 60_000 },
+        { env: { ...process.env, DHVANI_SAVE_DIR: folder, DHVANI_SAVE_NAME: name, DHVANI_SAVE_FILTER: SAVE_TYPES[ext] || SAVE_TYPES.mp4, DHVANI_SAVE_EXT: SAVE_TYPES[ext] ? ext : 'mp4' }, windowsHide: false, timeout: 30 * 60_000 },
         done
       );
     } else if (process.platform === 'darwin') {
       const script = [
         'on run argv',
-        'set f to choose file name with prompt "Export MP4" default name (item 2 of argv) default location (POSIX file (item 1 of argv))',
+        'set f to choose file name with prompt "Export video" default name (item 2 of argv) default location (POSIX file (item 1 of argv))',
         'return POSIX path of f',
         'end run',
       ];
@@ -106,9 +109,10 @@ videoExportRouter.post(
     localOnly(req);
     const folder = (typeof req.body?.folder === 'string' && path.isAbsolute(req.body.folder) && fs.existsSync(req.body.folder) ? req.body.folder : null) || videosFolder();
     await fs.promises.mkdir(folder, { recursive: true }).catch(() => {});
-    const name = `${safeFileName(req.body?.name, 'Dhvani video')}.mp4`;
-    let picked = await saveDialog({ folder, name });
-    if (picked && !/\.mp4$/i.test(picked)) picked += '.mp4';
+    const ext = ['mp4', 'mov', 'webm'].includes(req.body?.ext) ? req.body.ext : 'mp4';
+    const name = `${safeFileName(req.body?.name, 'Dhvani video')}.${ext}`;
+    let picked = await saveDialog({ folder, name, ext });
+    if (picked && !new RegExp(`\\.${ext}$`, 'i').test(picked)) picked += `.${ext}`;
     res.json({ path: picked });
   })
 );

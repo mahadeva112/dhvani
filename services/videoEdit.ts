@@ -55,26 +55,57 @@ export interface VideoInsert {
 }
 
 /** The settings that can change over time. */
-export type KeyParam = 'zoom' | 'x' | 'y' | 'rotation' | 'opacity';
+export type KeyParam = 'zoom' | 'x' | 'y' | 'rotation' | 'opacity' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom';
 export const TRANSFORM_KEYS: KeyParam[] = ['zoom', 'x', 'y', 'rotation'];
+/** Crop's four sides, as keyframes (shares of the clip's own picture, 0–0.45). */
+export const CROP_KEYS: KeyParam[] = ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'];
+/** Every setting a clip (V2 and up) can key. */
+export const ALL_KEYS: KeyParam[] = [...TRANSFORM_KEYS, 'opacity', ...CROP_KEYS];
+/**
+ * How a setting goes from a keyframe to the next one: straight (linear),
+ * starting slow (in), ending slow (out), both (inOut), or staying put until
+ * the next keyframe and jumping there (hold). Unset is linear.
+ */
+export type KeyEase = 'linear' | 'in' | 'out' | 'inOut' | 'hold';
+export const KEY_EASES: readonly KeyEase[] = ['linear', 'in', 'out', 'inOut', 'hold'];
+export const isKeyEase = (v: unknown): v is KeyEase => typeof v === 'string' && (KEY_EASES as readonly string[]).includes(v);
 export interface Keyframe {
   t: number;
   v: number;
+  /** How it goes on to the next keyframe; unset is linear. */
+  e?: KeyEase;
 }
 export type ClipKeys = Partial<Record<KeyParam, Keyframe[]>>;
 /** Two keyframes closer than this are the same one: about half a frame. */
 export const KEY_SNAP = 1 / 60;
+/** A share `u` (0–1) of the way between two keyframes, as `e` shapes it: the same curve the MP4 and the preview draw. */
+export const easeShare = (e: KeyEase | undefined, u: number): number => {
+  const p = Math.min(1, Math.max(0, u));
+  switch (e) {
+    case 'in':
+      return p * p;
+    case 'out':
+      return 1 - (1 - p) * (1 - p);
+    case 'inOut':
+      return p * p * (3 - 2 * p);
+    case 'hold':
+      return 0;
+    default:
+      return p;
+  }
+};
+const keyOf = (k: Keyframe): Keyframe => (k.e && k.e !== 'linear' ? { t: k.t, v: k.v, e: k.e } : { t: k.t, v: k.v });
 
 /** Keyframes made safe: finite, in time order, one per time, empty settings left out; null with none. */
 export const cleanKeys = (raw: unknown): ClipKeys | null => {
   if (!raw || typeof raw !== 'object') return null;
   const out: ClipKeys = {};
-  for (const param of [...TRANSFORM_KEYS, 'opacity'] as KeyParam[]) {
+  for (const param of ALL_KEYS) {
     const list = (raw as Record<string, unknown>)[param];
     if (!Array.isArray(list)) continue;
     const keys = list
       .filter((k): k is Keyframe => Boolean(k) && Number.isFinite((k as Keyframe).t) && Number.isFinite((k as Keyframe).v))
-      .map((k) => ({ t: Math.round(k.t * 1000) / 1000, v: k.v }))
+      .map((k) => keyOf({ t: Math.round(k.t * 1000) / 1000, v: k.v, e: isKeyEase(k.e) ? k.e : undefined }))
       .sort((a, b) => a.t - b.t)
       .filter((k, n, all) => n === 0 || k.t - all[n - 1].t >= KEY_SNAP / 2)
       .slice(0, 200);
@@ -82,9 +113,9 @@ export const cleanKeys = (raw: unknown): ClipKeys | null => {
   }
   return Object.keys(out).length > 0 ? out : null;
 };
-export const hasKeys = (keys: ClipKeys | null | undefined, params: KeyParam[] = [...TRANSFORM_KEYS, 'opacity']) =>
+export const hasKeys = (keys: ClipKeys | null | undefined, params: KeyParam[] = ALL_KEYS) =>
   Boolean(keys) && params.some((p) => (keys?.[p]?.length ?? 0) > 0);
-/** The value at `t`: straight between keyframes, held outside them; `fallback` with none. */
+/** The value at `t`: from keyframe to keyframe as each one's ease says, held outside them; `fallback` with none. */
 export const keyValue = (list: Keyframe[] | undefined, t: number, fallback: number): number => {
   if (!list || list.length === 0) return fallback;
   if (t <= list[0].t) return list[0].v;
@@ -92,9 +123,9 @@ export const keyValue = (list: Keyframe[] | undefined, t: number, fallback: numb
   if (t >= last.t) return last.v;
   for (let n = 1; n < list.length; n++) {
     const b = list[n];
-    if (t <= b.t) {
+    if (t < b.t) {
       const a = list[n - 1];
-      return b.t - a.t > 0 ? a.v + ((b.v - a.v) * (t - a.t)) / (b.t - a.t) : b.v;
+      return b.t - a.t > 0 ? a.v + (b.v - a.v) * easeShare(a.e, (t - a.t) / (b.t - a.t)) : b.v;
     }
   }
   return last.v;
@@ -102,11 +133,11 @@ export const keyValue = (list: Keyframe[] | undefined, t: number, fallback: numb
 /** The keyframe of `param` at `t` (within half a frame), or -1. */
 export const keyIndexAt = (keys: ClipKeys | null | undefined, param: KeyParam, t: number) =>
   keys?.[param]?.findIndex((k) => Math.abs(k.t - t) < KEY_SNAP) ?? -1;
-/** `param` keyed to `v` at `t`: the keyframe there changed, or a new one. */
+/** `param` keyed to `v` at `t`: the keyframe there changed (keeping its ease), or a new one. */
 export const withKey = (keys: ClipKeys | null | undefined, param: KeyParam, t: number, v: number): ClipKeys => {
   const list = [...(keys?.[param] ?? [])];
   const at = list.findIndex((k) => Math.abs(k.t - t) < KEY_SNAP);
-  if (at >= 0) list[at] = { t: list[at].t, v };
+  if (at >= 0) list[at] = keyOf({ ...list[at], v });
   else list.push({ t: Math.round(t * 1000) / 1000, v });
   list.sort((a, b) => a.t - b.t);
   return { ...keys, [param]: list };
@@ -121,7 +152,53 @@ export const withoutParams = (keys: ClipKeys | null | undefined, params: KeyPara
   cleanKeys(Object.fromEntries(Object.entries(keys ?? {}).filter(([p]) => !params.includes(p as KeyParam))));
 /** Keyframes moved `by` seconds (to or from the timeline's clock). */
 export const shiftKeys = (keys: ClipKeys | null | undefined, by: number): ClipKeys | null =>
-  keys ? cleanKeys(Object.fromEntries(Object.entries(keys).map(([p, list]) => [p, (list ?? []).map((k) => ({ t: k.t + by, v: k.v }))]))) : null;
+  keys ? cleanKeys(Object.fromEntries(Object.entries(keys).map(([p, list]) => [p, (list ?? []).map((k) => ({ ...k, t: k.t + by }))]))) : null;
+/** The ease of the keyframes at `t` (of any of `params`): the one they share, 'mixed' when they differ, null with none there. */
+export const easeAt = (keys: ClipKeys | null | undefined, t: number, params: KeyParam[] = ALL_KEYS): KeyEase | 'mixed' | null => {
+  const found = new Set<KeyEase>();
+  for (const p of params) {
+    const k = keys?.[p]?.find((key) => Math.abs(key.t - t) < KEY_SNAP);
+    if (k) found.add(k.e ?? 'linear');
+  }
+  return found.size === 0 ? null : found.size === 1 ? [...found][0] : 'mixed';
+};
+/** Every keyframe of `params` at `t` set to go on to the next one as `e` says. */
+export const withEase = (keys: ClipKeys | null | undefined, t: number, e: KeyEase, params: KeyParam[] = ALL_KEYS): ClipKeys | null =>
+  cleanKeys(
+    Object.fromEntries(
+      Object.entries(keys ?? {}).map(([p, list]) => [
+        p,
+        params.includes(p as KeyParam) ? (list ?? []).map((k) => (Math.abs(k.t - t) < KEY_SNAP ? keyOf({ ...k, e }) : k)) : list,
+      ])
+    )
+  );
+/**
+ * Every keyframe of `params` at `from` moved to `to`, no further than just
+ * short of the keyframes either side of it (of those settings), so their
+ * order never changes. Also gives where they landed.
+ */
+export const moveKeyTime = (
+  keys: ClipKeys | null | undefined,
+  from: number,
+  to: number,
+  params: KeyParam[] = ALL_KEYS
+): { keys: ClipKeys | null; at: number } => {
+  const others = keyTimes(keys, params).filter((t) => Math.abs(t - from) >= KEY_SNAP);
+  const before = others.filter((t) => t < from).pop();
+  const after = others.find((t) => t > from);
+  const lo = before === undefined ? -Infinity : before + KEY_SNAP * 2;
+  const hi = after === undefined ? Infinity : after - KEY_SNAP * 2;
+  const at = Math.round(Math.min(hi, Math.max(lo, to)) * 1000) / 1000;
+  const moved = cleanKeys(
+    Object.fromEntries(
+      Object.entries(keys ?? {}).map(([p, list]) => [
+        p,
+        params.includes(p as KeyParam) ? (list ?? []).map((k) => (Math.abs(k.t - from) < KEY_SNAP ? { ...k, t: at } : k)) : list,
+      ])
+    )
+  );
+  return { keys: moved, at };
+};
 /** A size and place at `t`: each keyed setting from its keyframes, the rest as `base`. */
 export const transformAt = (base: ClipTransform, keys: ClipKeys | null | undefined, t: number): ClipTransform =>
   keys
@@ -132,10 +209,52 @@ export const transformAt = (base: ClipTransform, keys: ClipKeys | null | undefin
         rotation: keyValue(keys.rotation, t, base.rotation),
       }
     : base;
+/** The crop at `t`: each keyed side from its keyframes, the rest as `base`. */
+export const cropAt = (base: ClipCrop, keys: ClipKeys | null | undefined, t: number): ClipCrop => {
+  if (!hasKeys(keys, CROP_KEYS)) return base;
+  const side = (list: Keyframe[] | undefined, v: number) => Math.min(0.45, Math.max(0, keyValue(list, t, v)));
+  return {
+    left: side(keys?.cropLeft, base.left),
+    right: side(keys?.cropRight, base.right),
+    top: side(keys?.cropTop, base.top),
+    bottom: side(keys?.cropBottom, base.bottom),
+  };
+};
 /** Every keyframe time of any of `params`, in order, once each. */
-export const keyTimes = (keys: ClipKeys | null | undefined, params: KeyParam[] = [...TRANSFORM_KEYS, 'opacity']): number[] => {
+export const keyTimes = (keys: ClipKeys | null | undefined, params: KeyParam[] = ALL_KEYS): number[] => {
   const all = params.flatMap((p) => keys?.[p]?.map((k) => k.t) ?? []).sort((a, b) => a - b);
   return all.filter((t, n) => n === 0 || t - all[n - 1] >= KEY_SNAP);
+};
+
+/** A dynamic zoom: a slow push in, pull out, or a pan across at a little zoom. */
+export type DynamicZoom = 'in' | 'out' | 'panLeft' | 'panRight';
+/** How much further a dynamic zoom goes in, and how far a pan moves (shares of the frame). */
+export const DYNAMIC_ZOOM = 1.15;
+/**
+ * Keyframes for a dynamic zoom from `from` to `to` (keyframes' clock), going
+ * from the setting's present size and place (`base`), easing in and out.
+ * Its old zoom and place keyframes are replaced; turn, crop and opacity
+ * keyframes stay.
+ */
+export const dynamicZoomKeys = (keys: ClipKeys | null | undefined, base: ClipTransform, from: number, to: number, kind: DynamicZoom): ClipKeys | null => {
+  const a = Math.round(from * 1000) / 1000;
+  const b = Math.round(Math.max(from + KEY_SNAP * 4, to) * 1000) / 1000;
+  const z = base.zoom;
+  const big = Math.min(8, z * DYNAMIC_ZOOM);
+  // A pan's room: as far as the picture can go each way at that zoom without showing an edge.
+  const room = Math.max(0, (big - 1) / 2) * 0.9;
+  const two = (v0: number, v1: number): Keyframe[] => [{ t: a, v: v0, e: 'inOut' }, { t: b, v: v1 }];
+  const rest = withoutParams(keys, ['zoom', 'x', 'y']) ?? {};
+  switch (kind) {
+    case 'in':
+      return cleanKeys({ ...rest, zoom: two(z, big), x: two(base.x, base.x), y: two(base.y, base.y) });
+    case 'out':
+      return cleanKeys({ ...rest, zoom: two(big, z), x: two(base.x, base.x), y: two(base.y, base.y) });
+    case 'panLeft':
+      return cleanKeys({ ...rest, zoom: two(big, big), x: two(base.x + room, base.x - room), y: two(base.y, base.y) });
+    case 'panRight':
+      return cleanKeys({ ...rest, zoom: two(big, big), x: two(base.x - room, base.x + room), y: two(base.y, base.y) });
+  }
 };
 
 /** The colour a dip goes through. */
@@ -216,7 +335,7 @@ export const keyBase = (clip: VideoInsert) => clip.start - (clip.freeze ? 0 : in
 /** The main video's (V1's) keyframes, from a saved V1 Transform; times are the dub's clock. */
 export const mainKeys = (raw: { keys?: unknown } | null | undefined): ClipKeys | null => {
   const keys = cleanKeys(raw?.keys);
-  return keys ? withoutParams(keys, ['opacity']) : null;
+  return keys ? withoutParams(keys, ['opacity', ...CROP_KEYS]) : null;
 };
 /** How fast its file plays: a freeze frame doesn't play. */
 export const insertSpeed = (clip: Pick<VideoInsert, 'speed' | 'freeze'>) => (clip.freeze ? 1 : within(finite(clip.speed, 1), MIN_SPEED, MAX_SPEED));
@@ -1222,14 +1341,41 @@ export const sayingWordAt = (times: SaidWord[], t: number): number => {
   return index;
 };
 
-/** The stretch of the video that is kept, in seconds on the dub's clock: before `start` and after `end` is cut off. */
-export interface VideoTrim {
+/** A stretch of time, in seconds on the dub's clock. */
+export interface VideoSpan {
   start: number;
   end: number;
 }
 
+/**
+ * The stretch of the video that is kept, in seconds on the dub's clock: before `start` and after `end` is cut off.
+ * V1 can be cut in between too (pack 1, 2026-12-17): `splits` are the Blade's cut points and `removed` the pieces
+ * between them left out of the MP4 and DaVinci. Nothing moves on the timeline: the dub, captions and clips keep
+ * their times, playback jumps over a removed piece, and the exports close the gap.
+ */
+export interface VideoTrim {
+  start: number;
+  end: number;
+  splits?: number[];
+  removed?: VideoSpan[];
+}
+
 /** The shortest a trimmed video can be. */
 export const MIN_TRIM_SECONDS = 1;
+/** Closer than this, two cut points are one. */
+const SPLIT_GAP = 0.04;
+
+/** Spans sorted, joined where they touch or overlap, kept inside `from`–`to`, none shorter than SPLIT_GAP. */
+const tidySpans = (spans: VideoSpan[], from: number, to: number) => {
+  const out: VideoSpan[] = [];
+  for (const span of [...spans].map((x) => ({ start: ms(Math.max(from, Number(x.start))), end: ms(Math.min(to, Number(x.end))) })).sort((a, b) => a.start - b.start)) {
+    if (!(span.end - span.start >= SPLIT_GAP)) continue;
+    const last = out[out.length - 1];
+    if (last && span.start <= last.end + 1e-6) last.end = Math.max(last.end, span.end);
+    else out.push(span);
+  }
+  return out;
+};
 
 /** A trim made whole and kept inside a video `length` seconds long, at least MIN_TRIM_SECONDS. */
 export const clampTrim = (trim: Partial<VideoTrim> | null | undefined, length: number): VideoTrim => {
@@ -1238,11 +1384,84 @@ export const clampTrim = (trim: Partial<VideoTrim> | null | undefined, length: n
   const start = ms(Math.min(Math.max(Number(trim?.start) || 0, 0), room));
   const rawEnd = Number.isFinite(Number(trim?.end)) && trim?.end !== undefined && trim?.end !== null ? Number(trim.end) : length;
   const end = ms(Math.min(Math.max(rawEnd, start + Math.min(MIN_TRIM_SECONDS, length)), length));
-  return { start, end };
+  const splits = [...new Set((trim?.splits ?? []).map(Number).filter((t) => Number.isFinite(t) && t > start + SPLIT_GAP / 2 && t < end - SPLIT_GAP / 2).map(ms))].sort((a, b) => a - b);
+  const removed = tidySpans((trim?.removed ?? []).filter((x) => x && Number.isFinite(Number(x.start)) && Number.isFinite(Number(x.end))), start, end);
+  return { start, end, ...(splits.length > 0 && { splits }), ...(removed.length > 0 && { removed }) };
 };
 
-/** Whether anything is cut off at either end. */
-export const isTrimmed = (trim: VideoTrim, length: number) => trim.start > 0.001 || trim.end < length - 0.001;
+/** Whether anything is cut off at either end, or V1 is cut in between. */
+export const isTrimmed = (trim: VideoTrim, length: number) =>
+  trim.start > 0.001 || trim.end < length - 0.001 || Boolean(trim.splits?.length) || Boolean(trim.removed?.length);
+
+/** The stretches the exports keep, in order: the trim less its removed pieces. */
+export const keptSpans = (trim: VideoTrim): VideoSpan[] => {
+  const out: VideoSpan[] = [];
+  let at = trim.start;
+  for (const gap of trim.removed ?? []) {
+    if (gap.start > at + 1e-6) out.push({ start: at, end: Math.min(gap.start, trim.end) });
+    at = Math.max(at, gap.end);
+  }
+  if (trim.end > at + 1e-6) out.push({ start: at, end: trim.end });
+  return out;
+};
+
+/** How long the exports run (before the lead-in). */
+export const keptLength = (trim: VideoTrim) => ms(keptSpans(trim).reduce((sum, s) => sum + s.end - s.start, 0));
+
+/** V1 as the Blade cut it: its pieces between the trim's ends and its cut points, each kept or removed. */
+export const v1Pieces = (trim: VideoTrim): (VideoSpan & { removed: boolean })[] => {
+  const edges = [trim.start, ...(trim.splits ?? []), trim.end];
+  const out: (VideoSpan & { removed: boolean })[] = [];
+  for (let n = 0; n + 1 < edges.length; n++) {
+    const mid = (edges[n] + edges[n + 1]) / 2;
+    out.push({ start: edges[n], end: edges[n + 1], removed: (trim.removed ?? []).some((r) => mid > r.start && mid < r.end) });
+  }
+  return out;
+};
+
+/** V1 cut at `at` (null when that is at an end or on a cut already). */
+export const splitV1 = (trim: VideoTrim, at: number, length: number): VideoTrim | null => {
+  if (!(at > trim.start + SPLIT_GAP && at < trim.end - SPLIT_GAP)) return null;
+  if ((trim.splits ?? []).some((t) => Math.abs(t - at) < SPLIT_GAP)) return null;
+  return clampTrim({ ...trim, splits: [...(trim.splits ?? []), at] }, length);
+};
+
+/**
+ * The piece `piece` left out, or put back when it was out. Null when leaving it out would leave
+ * less than MIN_TRIM_SECONDS of video. Its edges become cut points, so it stays a piece of its own.
+ */
+export const toggleV1Piece = (trim: VideoTrim, piece: VideoSpan, length: number): VideoTrim | null => {
+  const mid = (piece.start + piece.end) / 2;
+  const out = (trim.removed ?? []).some((r) => mid > r.start && mid < r.end);
+  const splits = [...(trim.splits ?? []), piece.start, piece.end];
+  if (out) {
+    // Put back: the removed spans less this piece.
+    const removed = (trim.removed ?? []).flatMap((r) =>
+      r.end <= piece.start || r.start >= piece.end ? [r] : [{ start: r.start, end: piece.start }, { start: piece.end, end: r.end }]
+    );
+    return clampTrim({ ...trim, splits, removed }, length);
+  }
+  const next = clampTrim({ ...trim, splits, removed: [...(trim.removed ?? []), { start: piece.start, end: piece.end }] }, length);
+  return keptLength(next) >= Math.min(MIN_TRIM_SECONDS, length) - 1e-6 ? next : null;
+};
+
+/** The cut at `at` taken away when both sides are kept or both are out (null when there is none, or they differ). */
+export const joinV1 = (trim: VideoTrim, at: number, length: number): VideoTrim | null => {
+  const hit = (trim.splits ?? []).find((t) => Math.abs(t - at) < SPLIT_GAP);
+  if (hit === undefined) return null;
+  const pieces = v1Pieces(trim);
+  const left = pieces.find((p) => Math.abs(p.end - hit) < 1e-6);
+  const right = pieces.find((p) => Math.abs(p.start - hit) < 1e-6);
+  if (!left || !right || left.removed !== right.removed) return null;
+  return clampTrim({ ...trim, splits: (trim.splits ?? []).filter((t) => t !== hit) }, length);
+};
+
+/** Where playback goes from `t`: past the removed piece it is in (forwards to its end, backwards to its start), else `t`. */
+export const skipRemoved = (t: number, trim: VideoTrim | null, backwards = false) => {
+  const gap = trim?.removed?.find((r) => t >= r.start - 1e-6 && t < r.end - 1e-6);
+  if (!gap) return t;
+  return backwards ? Math.max(0, gap.start - 0.001) : gap.end;
+};
 
 /** Captions the trim cuts: wholly outside it (left out), and cut part way at an edge. */
 export const captionsOutsideTrim = (cues: { start: number; end: number }[], trim: VideoTrim) => {
@@ -1250,7 +1469,8 @@ export const captionsOutsideTrim = (cues: { start: number; end: number }[], trim
   let cut = 0;
   for (const cue of cues) {
     if (cue.end <= trim.start || cue.start >= trim.end) out++;
-    else if (cue.start < trim.start || cue.end > trim.end) cut++;
+    else if ((trim.removed ?? []).some((r) => cue.start >= r.start && cue.end <= r.end)) out++;
+    else if (cue.start < trim.start || cue.end > trim.end || (trim.removed ?? []).some((r) => cue.start < r.end && cue.end > r.start)) cut++;
   }
   return { out, cut };
 };

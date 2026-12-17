@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildExportArgs, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, startJob, videoBitrate } from './videoExport.js';
+import { buildExportArgs, keptParts, exportAudioArgs, exportCodec, exportFps, EXPORT_CODECS, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, startJob, videoBitrate } from './videoExport.js';
 import { clipLook, layerPlacement } from './clipPlacement.js';
 
 const X264 = { name: 'libx264', label: 'Processor', pix: 'yuv420p', args: (rate) => ['-b:v', rate] };
@@ -309,7 +309,7 @@ test('keyframes: a moving clip is drawn whole by perspective, opacity keys step 
   const { keyExpr, keySettings, movingCorners, reportFps } = await import('./videoExport.js');
   assert.equal(keyExpr([], 'T', 1), '1');
   assert.equal(keyExpr([{ t: 0, v: 2 }, { t: 1, v: 2 }], 'T', 1), '2');
-  assert.equal(keyExpr([{ t: 0, v: 0 }, { t: 2, v: 1 }], 'T', 1), 'if(lt(T,0),0,if(lt(T,2),0+(1)*(T-0)/2,1))');
+  assert.equal(keyExpr([{ t: 0, v: 0 }, { t: 2, v: 1 }], 'T', 1), 'if(lt(T,0),0,if(lt(T,2),0+(1)*((T-0)/2),1))');
   assert.deepEqual(keySettings({ zoom: [{ t: 2, v: 99 }, { t: 1, v: 1 }] }), { zoom: [{ t: 1, v: 1 }, { t: 2, v: 8 }] }, 'sorted and held in range');
   assert.throws(() => keySettings({ x: [{ t: 'a', v: 1 }] }));
   assert.match(movingCorners({ keys: { x: [{ t: 0, v: 0 }, { t: 1, v: 0.5 }] }, base: { zoom: 1, x: 0, y: 0, rotation: 0 }, crop: null, w: 640, h: 360, width: 640, height: 360, T: 'T' }), /^pad=644:364:2:2:color=black@0,perspective=x0='.*sense=destination:eval=frame/);
@@ -351,4 +351,68 @@ test('insertPlan brings a clip in with a wipe or iris on its alpha, and a slide 
   const plain = insertPlan(base, { start: 0, end: 20, frame });
   assert.match(plain.overlay, /^overlay=x=960-w\/2:y=540-h\/2/);
   assert.throws(() => insertSettings({ file: 'a', start: 0, end: 1, from: 0, reveal: { seconds: 1, kind: 'spin' } }));
+});
+
+test('V1 pieces cut away: the kept stretches joined, the length theirs, before the lead-in', () => {
+  assert.deepEqual(keptParts(30, [{ start: 5, end: 10 }, { start: 8, end: 12 }, { start: 29.99, end: 31 }]), [{ start: 0, end: 5 }, { start: 12, end: 30 }]);
+  assert.deepEqual(keptParts(30, [{ start: 0, end: 30 }]), []);
+  const args = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', concat: 'c.txt', duration: 30, keep: keptParts(30, [{ start: 5, end: 12 }]), lead: 2, width: 1280, height: 720, encoder: X264, encoderArgs: [], output: 'o.mp4' });
+  const graph = args[args.indexOf('-filter_complex') + 1];
+  assert.match(graph, /\[v\]split=2\[cv0\]\[cv1\]/);
+  assert.match(graph, /\[1:a:0\]asplit=2/);
+  assert.match(graph, /\[cv1\]trim=start=12\.000:end=30\.000,setpts=PTS-STARTPTS\[kv1\]/);
+  assert.match(graph, /\[kv0\]\[ka0\]\[kv1\]\[ka1\]concat=n=2:v=1:a=1\[vk\]\[ak\];\[vk\]tpad=start_duration=2\.000/);
+  assert.equal(args[args.indexOf('-t') + 1], '25.000');
+  assert.deepEqual(args.slice(args.indexOf('-map'), args.indexOf('-map') + 4), ['-map', '[vl]', '-map', '[al]']);
+});
+
+test('export formats: codec, frame rate, bitrate and sound as asked', () => {
+  assert.equal(exportCodec('h265'), 'h265');
+  assert.equal(exportCodec('gif'), 'h264');
+  assert.equal(EXPORT_CODECS.prores.ext, 'mov');
+  assert.equal(EXPORT_CODECS.vp9.ext, 'webm');
+  assert.equal(exportFps(29.97), '30000/1001');
+  assert.equal(exportFps('23.976'), '24000/1001');
+  assert.equal(exportFps(25), '25');
+  assert.equal(exportFps(0), null);
+  assert.equal(exportFps(26), null);
+  assert.deepEqual(exportAudioArgs('h264', 320, 48000), ['-c:a', 'aac', '-b:a', '320k', '-ar', '48000']);
+  assert.deepEqual(exportAudioArgs('h264', 9999, 0), ['-c:a', 'aac', '-b:a', '320k']);
+  assert.deepEqual(exportAudioArgs('prores', 128, 0), ['-c:a', 'pcm_s24le']);
+  assert.deepEqual(exportAudioArgs('vp9', 192, 44100), ['-c:a', 'libopus', '-b:a', '192k', '-ar', '48000']);
+  // x264 at a bitrate asked for, not by quality.
+  assert.deepEqual(exportEncoderArgs(X264, 8_000_000, 'high', true).slice(0, 4), ['-preset', 'medium', '-b:v', '8000000']);
+  assert.ok(exportEncoderArgs({ name: 'hevc_nvenc', args: (r) => ['-b:v', r] }, 5e6).includes('hvc1'));
+  assert.deepEqual(exportEncoderArgs({ name: 'prores_ks' }, 0, 'high'), ['-profile:v', '3', '-vendor', 'apl0']);
+  // Another frame rate last of all, after the lead-in; a WebM has no faststart.
+  const args = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', concat: 'c.txt', duration: 10, lead: 1, width: 1280, height: 720, encoder: X264, encoderArgs: [], outFps: '30000/1001', audioArgs: exportAudioArgs('vp9', 192), output: 'o.webm' });
+  const graph = args[args.indexOf('-filter_complex') + 1];
+  assert.match(graph, /\[vl\]fps=30000\/1001\[vr\]$/);
+  assert.deepEqual(args.slice(args.indexOf('-map'), args.indexOf('-map') + 2), ['-map', '[vr]']);
+  assert.equal(args.includes('-movflags'), false);
+  assert.ok(args.includes('libopus'));
+});
+
+test('keyframe eases: ffmpeg expressions follow the same curve as the preview, and crop keys clear the cut sides', async () => {
+  const { keyExpr, keySettings, cropMask, insertPlan } = await import('./videoExport.js');
+  const { keyValue } = await import('./clipPlacement.js');
+  // Evaluate an ffmpeg-style expression in JS: if/lt/pow are enough here.
+  const run = (expr, T) => Function('if_', 'lt', 'pow', `return ${expr.replace(/\bif\(/g, 'if_(').replace(/\bT\b/g, String(T))};`)((c, a, b) => (c ? a : b), (a, b) => (a < b ? 1 : 0), Math.pow);
+  for (const e of ['linear', 'in', 'out', 'inOut', 'hold']) {
+    const list = [{ t: 1, v: 2, e }, { t: 3, v: 6 }, { t: 4, v: 5 }];
+    for (const T of [0, 1, 1.5, 2, 2.9, 3, 3.5, 5]) assert.ok(Math.abs(run(keyExpr(list, 'T', 0), T) - keyValue(list, T, 0)) < 1e-6, `${e} at ${T}`);
+  }
+  assert.equal(keyValue([{ t: 0, v: 0, e: 'inOut' }, { t: 2, v: 1 }], 1, 9), 0.5, 'in-out is half way at the middle');
+  assert.ok(keyValue([{ t: 0, v: 0, e: 'in' }, { t: 2, v: 1 }], 1, 9) < 0.5, 'ease in starts slow');
+  assert.equal(keyValue([{ t: 0, v: 0, e: 'hold' }, { t: 2, v: 1 }], 1.99, 9), 0, 'hold stays until the next keyframe');
+  assert.deepEqual(keySettings({ zoom: [{ t: 0, v: 1, e: 'inOut' }, { t: 1, v: 2, e: 'nonsense' }], cropLeft: [{ t: 0, v: 0.9 }] }), { zoom: [{ t: 0, v: 1, e: 'inOut' }, { t: 1, v: 2 }], cropLeft: [{ t: 0, v: 0.45 }] });
+  assert.match(cropMask({ cropLeft: [{ t: 0, v: 0 }, { t: 1, v: 0.2 }] }, { left: 0, right: 0.1, top: 0, bottom: 0 }, 0.5), /^geq=r='r\(X,Y\)'.*a='alpha\(X,Y\)\*gte\(X,W\*\(if\(lt\(\(0\.5\+T\)/);
+  // A clip with crop keys only goes the keyframed way: whole picture, cleared sides, moved by perspective.
+  const plan = insertPlan(
+    { id: 'c', start: 0, end: 4, from: 0, duration: 10, width: 1920, height: 1080, crop: { left: 0.1 }, keys: { cropLeft: [{ t: 0, v: 0 }, { t: 2, v: 0.3 }] } },
+    { start: 0, end: 4, frame: { width: 1280, height: 720 }, fps: 25 }
+  );
+  assert.ok(plan.filters.some((f) => f.startsWith('geq=')), 'crop mask');
+  assert.ok(!plan.filters.some((f) => f.startsWith('crop=')), 'no fixed crop');
+  assert.ok(plan.filters.some((f) => f.includes('perspective=')), 'drawn by perspective');
 });

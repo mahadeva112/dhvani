@@ -131,7 +131,7 @@ export const DavinciExportWindow: React.FC<{
   /** Seconds of nothing before the video (the project's lead-in): on the timeline, and before the subtitles. */
   leadIn?: number;
   /** Video edit's cut of the original (V1 trim): only that stretch goes on the timeline. */
-  cut?: { start: number; end: number } | null;
+  cut?: { start: number; end: number; removed?: { start: number; end: number }[] } | null;
   /** Edit timing's edits: the clips of the original put on the dub get clips of their own. */
   edits?: SyncEdits | null;
   /** The project's id: its folder and its Resolve name are kept for it. Absent = kept by file name. */

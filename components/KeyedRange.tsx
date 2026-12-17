@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Diamond } from 'lucide-react';
-import { KEY_SNAP, keyIndexAt, withKey, withoutKey, type ClipKeys, type KeyParam } from '../services/videoEdit';
+import { KEY_SNAP, easeAt, keyIndexAt, withEase, withKey, withoutKey, type ClipKeys, type KeyEase, type KeyParam } from '../services/videoEdit';
 
 /*
  * A setting's slider with Resolve's keyframe buttons: the diamond adds a
@@ -17,7 +18,83 @@ export interface KeyControl {
   onNext: (() => void) | null;
   /** Why the diamond can't be used now (the playhead is off the clip). */
   blocked?: string | null;
+  /** How the keyframe at the playhead goes on to the next one (right-click the diamond). */
+  ease?: KeyEase | 'mixed' | null;
+  onEase?: ((e: KeyEase) => void) | null;
 }
+
+/** The five ways from a keyframe to the next, as Resolve's keyframe menu has them. */
+export const EASES: { e: KeyEase; label: string; hint: string; path: string }[] = [
+  { e: 'linear', label: 'Linear', hint: 'Straight on at one speed', path: 'M1 11 L17 1' },
+  { e: 'in', label: 'Ease in', hint: 'Starts slow, then speeds up', path: 'M1 11 Q13 11 17 1' },
+  { e: 'out', label: 'Ease out', hint: 'Starts fast, ends slow', path: 'M1 11 Q5 1 17 1' },
+  { e: 'inOut', label: 'Ease in-out', hint: 'Starts slow and ends slow', path: 'M1 11 C9 11 9 1 17 1' },
+  { e: 'hold', label: 'Hold', hint: 'Stays put, then jumps at the next keyframe', path: 'M1 11 L15 11 L15 1 L17 1' },
+];
+
+/** A small menu of the five eases, at the pointer (right-click on a keyframe). */
+export const KeyEaseMenu: React.FC<{ at: { x: number; y: number }; current: KeyEase | 'mixed' | null; onPick: (e: KeyEase) => void; onClose: () => void; title?: string }> = ({
+  at,
+  current,
+  onPick,
+  onClose,
+  title = 'From this keyframe to the next',
+}) => {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) onClose();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [onClose]);
+  const left = Math.min(at.x, window.innerWidth - 200);
+  const top = Math.min(at.y, window.innerHeight - 190);
+  return createPortal(
+    <div
+      ref={box}
+      role="menu"
+      aria-label={title}
+      onContextMenu={(e) => e.preventDefault()}
+      className="fixed z-[80] w-[188px] py-1 rounded-lg border border-[#2a2c32] bg-[#16171b] shadow-xl text-[12px]"
+      style={{ left, top }}
+    >
+      <div className="px-2.5 pt-0.5 pb-1 text-[10.5px] text-slate-500">{title}</div>
+      {EASES.map(({ e, label, hint, path }) => (
+        <button
+          key={e}
+          type="button"
+          role="menuitemradio"
+          aria-checked={current === e}
+          title={hint}
+          onClick={() => {
+            onPick(e);
+            onClose();
+          }}
+          className={`w-full h-7 px-2.5 flex items-center gap-2 text-left cursor-default ${current === e ? 'text-white bg-violet-500/20' : 'text-slate-300 hover:bg-white/5'}`}
+        >
+          <svg viewBox="0 0 18 12" className="w-[18px] h-3 shrink-0" aria-hidden>
+            <path d={path} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span className="flex-1">{label}</span>
+          {current === e && <span className="text-violet-300">✓</span>}
+        </button>
+      ))}
+      {current === 'mixed' && <div className="px-2.5 pt-1 text-[10.5px] text-slate-500">The settings here differ: a pick sets them all.</div>}
+    </div>,
+    document.body
+  );
+};
 
 /**
  * `param`'s keyframe buttons at `t` (keyframes' own clock). `current` is its
@@ -48,6 +125,8 @@ export const keyControl = (
     onPrev: before ? () => seek(before.t) : null,
     onNext: after ? () => seek(after.t) : null,
     blocked,
+    ease: at >= 0 ? easeAt(keys, t, [param]) : null,
+    onEase: at >= 0 ? (e) => apply(withEase(keys, t, e, [param])) : null,
   };
 };
 
@@ -55,7 +134,7 @@ const tip = (label: string, key: KeyControl) =>
   key.blocked
     ? key.blocked
     : key.state === 'on'
-      ? `Take away this keyframe of ${label}`
+      ? `Take away this keyframe of ${label}; right-click to ease it (now ${EASES.find((x) => x.e === key.ease)?.label ?? 'Linear'})`
       : key.state === 'off'
         ? `Add a keyframe of ${label} here (moving the slider adds one too)`
         : `Add a keyframe of ${label} at the playhead, so it can change over time`;
@@ -70,7 +149,9 @@ export const KeyedRange: React.FC<{
   shown: string;
   onChange: (v: number) => void;
   keyed: KeyControl;
-}> = ({ label, value, min, max, step, shown, onChange, keyed }) => (
+}> = ({ label, value, min, max, step, shown, onChange, keyed }) => {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  return (
   <div className="flex items-center gap-1.5 min-w-0 text-[12px]">
     <span className={`w-[76px] shrink-0 truncate ${keyed.state === 'none' ? 'text-slate-400' : 'text-amber-200/90'}`} title={label}>
       {label}
@@ -103,6 +184,10 @@ export const KeyedRange: React.FC<{
     <button
       type="button"
       onClick={keyed.onToggle}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (keyed.onEase && !keyed.blocked) setMenu({ x: e.clientX, y: e.clientY });
+      }}
       disabled={Boolean(keyed.blocked)}
       aria-pressed={keyed.state === 'on'}
       title={tip(label, keyed)}
@@ -111,7 +196,7 @@ export const KeyedRange: React.FC<{
         keyed.state === 'none' ? 'text-slate-500 hover:text-slate-200' : 'text-amber-300 hover:text-amber-200'
       }`}
     >
-      <Diamond className={`w-3 h-3 ${keyed.state === 'on' ? 'fill-current' : ''}`} />
+      <Diamond className={`w-3 h-3 ${keyed.state === 'on' ? 'fill-current' : ''} ${keyed.state === 'on' && keyed.ease && keyed.ease !== 'linear' ? 'text-sky-300' : ''}`} />
     </button>
     <button
       type="button"
@@ -123,5 +208,7 @@ export const KeyedRange: React.FC<{
     >
       <ChevronRight className="w-3 h-3" />
     </button>
+    {menu && keyed.onEase && <KeyEaseMenu at={menu} current={keyed.ease ?? null} onPick={keyed.onEase} onClose={() => setMenu(null)} title={`${label}: to the next keyframe`} />}
   </div>
-);
+  );
+};

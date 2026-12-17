@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Film, FolderOpen, Loader2, TriangleAlert } from 'lucide-react';
+import { Check, Film, FolderOpen, ListPlus, ListVideo, Loader2, Save, TriangleAlert, X } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 import { Select } from './Select';
 import { ArchiveSaveTo } from './ArchiveSaveTo';
 import { joinPath as archiveJoin, loggedToArchive, prepareArchive, readArchiveStatus, useArchive } from '../services/archive';
 import { EXPORT_HEIGHTS, defaultVideoFolder, exportSize, exportVideoMp4, pickVideoSavePath, revealExportedVideo, splitVideoPath, type ExportQuality, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
+import { AUDIO_KBPS, BITRATES, BUILT_IN_PRESETS, CODECS, DEFAULT_SETTINGS, FRAME_RATES, cleanSettings, codecExt, describeSettings, readOwnPresets, sameSettings, writeOwnPresets, type ExportPreset, type ExportSettings } from '../services/exportPresets';
+import { addToQueue, queueLeft, useRenderQueue } from '../services/renderQueue';
 import type { CaptionCue, CaptionStyle } from '../services/captionStyle';
-import { type SaidWord, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { keptLength, type SaidWord, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import type { TextItem } from '../services/textOverlay';
 import { cropPath, cropSize, type VideoFrame } from '../services/videoFrame';
 import type { VideoLook } from '../services/videoLooks';
@@ -37,7 +39,28 @@ const keepFolder = (folder: string) => {
     /* Not kept: the next export starts in the Videos folder. */
   }
 };
-const joinPath = (folder: string, name: string) => `${folder.replace(/[\\/]+$/, '')}${folder.includes('/') && !folder.includes('\\') ? '/' : '\\'}${name}.mp4`;
+const joinPath = (folder: string, name: string, ext = 'mp4') => `${folder.replace(/[\\/]+$/, '')}${folder.includes('/') && !folder.includes('\\') ? '/' : '\\'}${name}.${ext}`;
+
+/** The settings of the last export, for the next one. */
+const SETTINGS_KEY = 'dhvani.exportSettings';
+const readSettings = (): ExportSettings => {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    return raw ? cleanSettings(JSON.parse(raw)) : DEFAULT_SETTINGS;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+};
+const keepSettings = (settings: ExportSettings) => {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    /* Not kept. */
+  }
+};
+
+/** Opens the render queue (App.tsx draws it). */
+export const openRenderQueue = () => window.dispatchEvent(new CustomEvent('dhvani:open-render-queue'));
 
 /** 3725 -> "1:02:05", 65 -> "1:05" */
 const clock = (seconds: number) => {
@@ -100,13 +123,53 @@ export const VideoExportWindow: React.FC<{
    * An AI app asked for this MP4: it starts by itself once it can, with this
    * name, folder and quality, and says how it went (never asking anything).
    */
-  auto?: { name?: string; folder?: string; quality?: ExportQuality; onDone: (outcome: { result?: unknown; error?: string }) => void } | null;
-}> = ({ auto = null, onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, pauseOnly = false, audioReady, captions, words, style, trim, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
-  const [height, setHeight] = useState<string>('same');
-  const [quality, setQuality] = useState<ExportQuality>(auto?.quality ?? 'standard');
-  const [autoDialogue, setAutoDialogue] = useState(true);
+  auto?: {
+    name?: string;
+    folder?: string;
+    quality?: ExportQuality;
+    /** From the render queue: everything the file is made as, and whether lip sync runs. */
+    settings?: ExportSettings;
+    autoDialogue?: boolean;
+    /** The queue's item: Stop in the queue stops this export. */
+    queueItemId?: string;
+    onProgress?: (progress: VideoExportProgress) => void;
+    onDone: (outcome: { result?: unknown; error?: string }) => void;
+  } | null;
+  /** This project, for "Add to queue". */
+  queueInfo?: { jobId: string; project: string } | null;
+}> = ({ auto = null, queueInfo = null, onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, pauseOnly = false, audioReady, captions, words, style, trim, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
+  // What the file is made as (pack 3): a preset's settings, or the user's own; the last export's to start with.
+  const [settings, setSettings] = useState<ExportSettings>(() => {
+    const start = auto?.settings ? cleanSettings(auto.settings) : auto?.quality ? { ...DEFAULT_SETTINGS, quality: auto.quality } : readSettings();
+    return { ...start, burn: start.burn && captions.length > 0 };
+  });
+  const change = (patch: Partial<ExportSettings>) => setSettings((now) => cleanSettings({ ...now, ...patch }));
+  const quality = settings.quality;
+  const burn = settings.burn && captions.length > 0;
+  const ext = codecExt(settings.codec);
+  const [ownPresets, setOwnPresets] = useState<ExportPreset[]>(readOwnPresets);
+  const presets = useMemo(() => [...BUILT_IN_PRESETS, ...ownPresets], [ownPresets]);
+  const activePreset = presets.find((p) => sameSettings({ ...p.settings, burn: p.settings.burn && captions.length > 0 }, settings)) ?? null;
+  const [presetName, setPresetName] = useState<string | null>(null);
+  const saveOwnPreset = () => {
+    const nameNow = presetName?.trim();
+    if (!nameNow) return;
+    const next = [...ownPresets.filter((p) => p.name !== nameNow), { id: crypto.randomUUID(), name: nameNow, note: describeSettings(settings), settings, own: true }];
+    setOwnPresets(next);
+    writeOwnPresets(next);
+    setPresetName(null);
+  };
+  const dropOwnPreset = (id: string) => {
+    const next = ownPresets.filter((p) => p.id !== id);
+    setOwnPresets(next);
+    writeOwnPresets(next);
+  };
+  const height = settings.height === null || !(videoSize && settings.height < videoSize.height) ? 'same' : String(settings.height);
+  const [autoDialogue, setAutoDialogue] = useState(auto?.autoDialogue ?? true);
   const { status: tools, install: installTools } = useVideoTools();
-  const [burn, setBurn] = useState(captions.length > 0);
+  const { items: queue } = useRenderQueue();
+  const left = queueLeft(queue);
+  const [queued, setQueued] = useState<string | null>(null);
   const [name, setName] = useState(auto?.name?.trim() || defaultName);
   // While the project's archive is on, the MP4's name and folder are the archive's.
   const { plan: archivePlan } = useArchive();
@@ -131,7 +194,7 @@ export const VideoExportWindow: React.FC<{
   const browse = async () => {
     setBrowsing(true);
     try {
-      const path = await pickVideoSavePath(folder.trim(), name.trim() || defaultName);
+      const path = await pickVideoSavePath(folder.trim(), name.trim() || defaultName, ext);
       if (!path) return;
       const parts = splitVideoPath(path);
       setFolder(parts.folder);
@@ -191,6 +254,7 @@ export const VideoExportWindow: React.FC<{
         }
         await prepareArchive();
       }
+      keepSettings(settings);
       const video = await loadVideo();
       const result = await exportVideoMp4({
         video,
@@ -208,9 +272,10 @@ export const VideoExportWindow: React.FC<{
         leadIn,
         size,
         quality,
-        name: archived ? archived.name.replace(/\.mp4$/i, '') : name.trim() || defaultName,
+        format: settings,
+        name: archived ? archived.name.replace(/\.(mp4|mov|webm)$/i, '') : name.trim() || defaultName,
         folder: archived ? archived.folderPath : folder.trim() || null,
-        replace: archived ? replaceArchived : Boolean(picked) && picked === joinPath(folder.trim(), name.trim() || defaultName),
+        replace: archived ? replaceArchived : Boolean(picked) && picked === joinPath(folder.trim(), name.trim() || defaultName, ext),
         tracks,
         texts,
         looks,
@@ -221,7 +286,10 @@ export const VideoExportWindow: React.FC<{
         duckDb: mix.duckDb,
         originalDb: mix.original ? mix.originalDb : null,
         signal: abort.signal,
-        onProgress: setProgress,
+        onProgress: (p) => {
+          setProgress(p);
+          auto?.onProgress?.(p);
+        },
       });
       setDone(result);
       auto?.onDone({ result });
@@ -255,6 +323,27 @@ export const VideoExportWindow: React.FC<{
     controller.current?.abort();
     setProgress(null);
   };
+  // Stop in the render queue stops the one it is making.
+  useEffect(() => {
+    if (!auto?.queueItemId) return;
+    const onStop = () => controller.current?.abort();
+    window.addEventListener('dhvani:queue-stop', onStop);
+    return () => window.removeEventListener('dhvani:queue-stop', onStop);
+  }, [auto?.queueItemId]);
+  const queueThis = () => {
+    if (!queueInfo) return;
+    const added = addToQueue({
+      jobId: queueInfo.jobId,
+      project: queueInfo.project,
+      presetName: activePreset?.name ?? 'Custom',
+      settings: { ...settings, burn },
+      autoDialogue,
+      name: name.trim() || defaultName,
+      folder: folder.trim(),
+    });
+    keepSettings(settings);
+    setQueued(`${added.name}.${ext} is in the queue.`);
+  };
 
   const label = 'text-[12px] text-slate-400';
   const segment = (on: boolean) =>
@@ -265,11 +354,11 @@ export const VideoExportWindow: React.FC<{
   return createPortal(
     <ToolWindow
       onClose={() => {
-        if (running && !window.confirm('Stop making the MP4?')) return;
+        if (running && !window.confirm(`Stop making the ${ext.toUpperCase()}?`)) return;
         stop();
         onClose();
       }}
-      title="Export MP4"
+      title="Export video"
       subtitle="The video with the dub and the captions, in one file"
       icon={Film}
       tone="violet"
@@ -290,9 +379,21 @@ export const VideoExportWindow: React.FC<{
             Stop
           </button>
         ) : (
-          <button type="button" onClick={start} disabled={Boolean(blocked)} title={blocked ?? `Make the MP4 in ${folder || 'Documents\\DHVANI\\Videos'}`} className={toolPrimaryButton}>
-            <Film className="w-4 h-4" /> Export MP4
-          </button>
+          <>
+            {queueInfo && !auto && (
+              <>
+                <button type="button" onClick={openRenderQueue} title="The videos waiting to be made, from every project" className={toolSecondaryButton}>
+                  <ListVideo className="w-4 h-4" /> Queue{left > 0 ? ` (${left})` : ''}
+                </button>
+                <button type="button" onClick={queueThis} disabled={!dub} title="Make it later with the queue's Render all, with these settings" className={toolSecondaryButton}>
+                  <ListPlus className="w-4 h-4" /> Add to queue
+                </button>
+              </>
+            )}
+            <button type="button" onClick={start} disabled={Boolean(blocked)} title={blocked ?? `Make the ${ext.toUpperCase()} in ${folder || 'Documents\\DHVANI\\Videos'}`} className={toolPrimaryButton}>
+              <Film className="w-4 h-4" /> Export {ext.toUpperCase()}
+            </button>
+          </>
         )
       }
     >
@@ -300,8 +401,13 @@ export const VideoExportWindow: React.FC<{
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-slate-300">
           <span>
             <span className="text-slate-500">Length </span>
-            <span className="font-mono tabular-nums">{clock(kept.end - kept.start + leadIn)}</span>
-            {trim && <span className="text-amber-300"> · trimmed</span>}
+            <span className="font-mono tabular-nums">{clock(keptLength(kept) + leadIn)}</span>
+            {trim && (
+              <span className="text-amber-300">
+                {' · '}
+                {trim.removed?.length ? `${trim.removed.length} piece${trim.removed.length === 1 ? '' : 's'} cut out` : 'trimmed'}
+              </span>
+            )}
           </span>
           {size && (
             <span>
@@ -320,7 +426,7 @@ export const VideoExportWindow: React.FC<{
         {done ? (
           <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 flex flex-col gap-1">
             <span className="flex items-center gap-2 text-[13.5px] font-semibold text-emerald-200">
-              <Check className="w-4 h-4" /> MP4 ready
+              <Check className="w-4 h-4" /> {ext.toUpperCase()} ready
             </span>
             <span className="font-mono text-[12px] text-slate-200 break-all">{done.path}</span>
             {done.autoDialogue && done.autoDialogue.state !== 'off' && (
@@ -330,7 +436,7 @@ export const VideoExportWindow: React.FC<{
                  (done.autoDialogue.reviewCount ? ' · review ' + done.autoDialogue.reviewCount + ' long phrases' : ''))}</span>
             )}
             <span className="text-[11.5px] text-slate-400">
-              {megabytes(done.bytes)} · {clock(done.duration)} · {done.width}×{done.height} · {done.encoder === 'Copied' ? 'picture copied as it was' : `made on ${done.encoder === 'Processor' ? 'the processor' : `the ${done.encoder} card`}`}
+              {megabytes(done.bytes)} · {clock(done.duration)} · {done.width}×{done.height}{done.format ? ` · ${done.format}` : ''} · {done.encoder === 'Copied' ? 'picture copied as it was' : `made on ${done.encoder === 'Processor' ? 'the processor' : `the ${done.encoder} card`}`}
             </span>
           </div>
         ) : running && progress ? (
@@ -349,34 +455,141 @@ export const VideoExportWindow: React.FC<{
           </div>
         ) : (
           <>
+            {/* Presets (pack 3): where the file goes, in one click; the user's own after the ready-made ones. */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Presets">
+                {presets.map((p) => {
+                  const on = activePreset?.id === p.id;
+                  return (
+                    <span key={p.id} className={`inline-flex items-center rounded-lg border text-[12px] ${on ? 'border-violet-500 bg-violet-500/15 text-violet-100' : 'border-edge bg-slate-950 text-slate-300 hover:text-white'}`}>
+                      <button type="button" aria-pressed={on} title={p.note} onClick={() => setSettings({ ...p.settings, burn: p.settings.burn && captions.length > 0 })} className="h-7 px-2.5 cursor-default">
+                        {p.name}
+                      </button>
+                      {p.own && (
+                        <button type="button" onClick={() => dropOwnPreset(p.id)} title={`Delete the preset “${p.name}”`} aria-label={`Delete the preset ${p.name}`} className="h-7 pr-1.5 text-slate-500 hover:text-rose-300 cursor-default">
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
+                {presetName === null ? (
+                  <button type="button" onClick={() => setPresetName(activePreset ? `${activePreset.name} (mine)` : '')} title="Keep these settings as a preset of your own" className="h-7 px-2 rounded-lg border border-dashed border-slate-700 text-[12px] text-slate-400 hover:text-white inline-flex items-center gap-1 cursor-default">
+                    <Save className="w-3 h-3" /> Save as preset
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1">
+                    <input
+                      autoFocus
+                      value={presetName}
+                      onChange={(e) => setPresetName(e.target.value)}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === 'Enter') saveOwnPreset();
+                        if (e.key === 'Escape') setPresetName(null);
+                      }}
+                      placeholder="Preset name"
+                      aria-label="Preset name"
+                      className="h-7 w-36 px-2 rounded-lg bg-slate-950 border border-indigo-500 text-[12px] text-slate-100 focus:outline-none"
+                    />
+                    <button type="button" onClick={saveOwnPreset} disabled={!presetName.trim()} className="h-7 px-2 rounded-lg bg-violet-600 text-[12px] text-white disabled:opacity-40 cursor-default">
+                      Save
+                    </button>
+                    <button type="button" onClick={() => setPresetName(null)} aria-label="Cancel" className="h-7 px-1.5 text-slate-500 hover:text-white cursor-default">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </span>
+                )}
+              </div>
+              <span className="text-[11.5px] text-slate-500">{activePreset ? activePreset.note : `Custom · ${describeSettings({ ...settings, burn })}`}</span>
+              {activePreset?.shape === '9:16' && frame?.ratio !== '9:16' && (
+                <span className="flex items-start gap-1.5 text-[11.5px] text-amber-300">
+                  <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-px" />
+                  The picture is {frame && frame.ratio !== 'source' ? frame.ratio : 'the video’s own shape'}: set the Frame to 9:16 (the shape chip over the picture) for a reel.
+                </span>
+              )}
+            </div>
             <ArchiveSaveTo role="output" />
             <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-3">
+              <span className={label}>Format</span>
+              <Select
+                value={settings.codec}
+                onChange={(v) => change({ codec: v as ExportSettings['codec'] })}
+                ariaLabel="Format"
+                size="sm"
+                className="w-full"
+                options={CODECS.map((c) => ({ value: c.value, label: `${c.label} · ${c.note}` }))}
+              />
               <span className={label}>Size</span>
               <Select
                 value={height}
-                onChange={setHeight}
-                ariaLabel="MP4 size"
+                onChange={(v) => change({ height: v === 'same' ? null : Number(v) })}
+                ariaLabel="Size"
                 size="sm"
                 className="w-full"
                 options={[
-                  { value: 'same', label: videoSize ? `Same as the video · ${videoSize.width}×${videoSize.height}` : 'Same as the video' },
+                  { value: 'same', label: videoSize ? `Same as the video · ${(framed ?? videoSize).width}×${(framed ?? videoSize).height}` : 'Same as the video' },
                   ...heights.map((h) => ({ value: String(h), label: `${h}p` })),
                 ]}
               />
+              <span className={label}>Frame rate</span>
+              <Select
+                value={settings.fps === null ? 'same' : String(settings.fps)}
+                onChange={(v) => change({ fps: v === 'same' ? null : Number(v) })}
+                ariaLabel="Frame rate"
+                size="sm"
+                className="w-full"
+                options={[{ value: 'same', label: 'Same as the video' }, ...FRAME_RATES.map((r) => ({ value: String(r), label: `${r} fps` }))]}
+              />
               <span className={label}>Quality</span>
-              <div role="group" aria-label="Quality" className="flex bg-slate-950 border border-edge rounded-lg p-0.5 gap-0.5">
-                {(['small', 'standard', 'high'] as ExportQuality[]).map((q) => (
-                  <button key={q} type="button" aria-pressed={quality === q} onClick={() => setQuality(q)} className={`${segment(quality === q)} capitalize`}>
-                    {q}
-                  </button>
-                ))}
-              </div>
+              <span className="flex items-center gap-2 min-w-0">
+                <div role="group" aria-label="Quality" className="flex flex-1 bg-slate-950 border border-edge rounded-lg p-0.5 gap-0.5">
+                  {(['small', 'standard', 'high'] as ExportQuality[]).map((q) => (
+                    <button key={q} type="button" aria-pressed={quality === q} onClick={() => change({ quality: q })} className={`${segment(quality === q)} capitalize`}>
+                      {q}
+                    </button>
+                  ))}
+                </div>
+                {settings.codec !== 'prores' && (
+                  <Select
+                    value={settings.bitrateMbps === null ? 'auto' : String(settings.bitrateMbps)}
+                    onChange={(v) => change({ bitrateMbps: v === 'auto' ? null : Number(v) })}
+                    ariaLabel="Bitrate"
+                    size="sm"
+                    className="w-32 shrink-0"
+                    options={[{ value: 'auto', label: 'Auto bitrate' }, ...BITRATES.map((b) => ({ value: String(b), label: `${b} Mbps` }))]}
+                  />
+                )}
+              </span>
+              <span className={label}>Audio</span>
+              <span className="flex items-center gap-2 min-w-0">
+                {settings.codec === 'prores' ? (
+                  <span className="flex-1 text-[12px] text-slate-300">PCM 24-bit (no loss)</span>
+                ) : (
+                  <Select
+                    value={String(settings.audioKbps)}
+                    onChange={(v) => change({ audioKbps: Number(v) })}
+                    ariaLabel="Audio bitrate"
+                    size="sm"
+                    className="flex-1"
+                    options={AUDIO_KBPS.map((k) => ({ value: String(k), label: `${settings.codec === 'vp9' ? 'Opus' : 'AAC'} ${k} kbps` }))}
+                  />
+                )}
+                <Select
+                  value={String(settings.codec === 'vp9' ? 48000 : settings.sampleRate)}
+                  onChange={(v) => change({ sampleRate: Number(v) })}
+                  ariaLabel="Sample rate"
+                  size="sm"
+                  className="w-36 shrink-0"
+                  options={settings.codec === 'vp9' ? [{ value: '48000', label: '48 kHz (Opus)' }] : [{ value: '0', label: 'Dub’s own rate' }, { value: '48000', label: '48 kHz' }, { value: '44100', label: '44.1 kHz' }]}
+                />
+              </span>
               <span className={label}>Captions</span>
               <div role="group" aria-label="Captions" className="flex bg-slate-950 border border-edge rounded-lg p-0.5 gap-0.5">
-                <button type="button" aria-pressed={burn} disabled={captions.length === 0} onClick={() => setBurn(true)} className={segment(burn)} title="Drawn over the picture, as the Look tab sets them">
+                <button type="button" aria-pressed={burn} disabled={captions.length === 0} onClick={() => change({ burn: true })} className={segment(burn)} title="Drawn over the picture, as the Look tab sets them">
                   On the picture
                 </button>
-                <button type="button" aria-pressed={!burn} onClick={() => setBurn(false)} className={segment(!burn)}>
+                <button type="button" aria-pressed={!burn} onClick={() => change({ burn: false })} className={segment(!burn)}>
                   None
                 </button>
               </div>
@@ -431,7 +644,7 @@ export const VideoExportWindow: React.FC<{
                   onChange={(e) => setName(e.target.value)}
                   className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-slate-950 border border-edge text-[12.5px] text-slate-100 focus:outline-none focus:border-indigo-500"
                 />
-                <span className="text-[12px] text-slate-500">.mp4</span>
+                <span className="text-[12px] text-slate-500">.{ext}</span>
               </span>
               <label htmlFor="video-export-folder" className={label}>
                 Save in
@@ -458,12 +671,20 @@ export const VideoExportWindow: React.FC<{
             </div>
             {!archived && (
             <p className="text-[11.5px] text-slate-500">
-              {picked && picked === joinPath(folder.trim(), name.trim() || defaultName) ? 'Saved as you picked it; a file already there is replaced.' : 'A name already in that folder gets a number.'}
+              {picked && picked === joinPath(folder.trim(), name.trim() || defaultName, ext) ? 'Saved as you picked it; a file already there is replaced.' : 'A name already in that folder gets a number.'}
             </p>
             )}
           </>
         )}
 
+        {queued && !running && !done && (
+          <p className="flex items-center gap-2 text-[12px] text-emerald-300">
+            <Check className="w-4 h-4 shrink-0" /> {queued}
+            <button type="button" onClick={openRenderQueue} className="underline underline-offset-2 text-emerald-200 hover:text-white cursor-default">
+              Open the queue
+            </button>
+          </p>
+        )}
         {(blocked || failed) && !running && !done && (
           <p role="alert" className="flex items-start gap-2 text-[12px] text-amber-300">
             <TriangleAlert className="w-4 h-4 shrink-0 mt-px" />

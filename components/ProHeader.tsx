@@ -16,8 +16,8 @@ import {
   Music,
   Speech,
   Download,
-  RefreshCw,
-} from 'lucide-react';
+  RefreshCw, ListVideo } from 'lucide-react';
+import { queueLeft } from '../services/renderQueue';
 import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, UpdateLogo, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize, useAppSpacing } from './AppSize';
@@ -446,6 +446,16 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       icon: ALargeSmall,
       tone: 'slate',
       onOpen: openAppSize,
+    },
+    {
+      id: 'render-queue',
+      group: 'App',
+      label: 'Render queue',
+      hint: 'Videos waiting to be made, from any project and in any preset; Render all makes them one after another',
+      summary: queueLeft() > 0 ? `${queueLeft()} waiting` : 'Empty',
+      icon: ListVideo,
+      tone: 'violet',
+      onOpen: () => window.dispatchEvent(new CustomEvent('dhvani:open-render-queue')),
     },
     {
       id: 'presets',

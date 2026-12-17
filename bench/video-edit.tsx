@@ -12,6 +12,8 @@ import { createRoot } from 'react-dom/client';
 import '../index.css';
 import { VideoEditWindow } from '../components/VideoEditWindow';
 import { PresetShareWindow } from '../components/PresetShareWindow';
+import { VideoExportWindow } from '../components/VideoExportWindow';
+import { RenderQueueWindow } from '../components/RenderQueueWindow';
 import { DEFAULT_CAPTION_STYLE } from '../services/captionStyle';
 import { DEFAULT_SRT_OPTIONS, type SrtOptions } from '../services/srtService';
 import { DEFAULT_VIDEO_MIX, type MediaItem, type VideoInsert, type VideoTracks, type VideoTrim } from '../services/videoEdit';
@@ -56,6 +58,11 @@ const StandIn: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[]) => vo
 const REAL = new URLSearchParams(location.search).has('real');
 // ?video=/tmp/screen-text/demo.mp4: another video under the window (the Screen page's test video has English words burned in).
 const BENCH_VIDEO = new URLSearchParams(location.search).get('video') || '/docs/mock-assets/review-video-demo.mp4';
+/** The Mix meters' readings in the bench: a speech-like wobble while playing (the app reads its player). */
+const BENCH_PEAKS = {
+  source: () => 0.25 + 0.2 * Math.abs(Math.sin(performance.now() / 170)) * Math.random(),
+  synth: () => 0.35 + 0.45 * Math.abs(Math.sin(performance.now() / 230)) * Math.random(),
+};
 const ORIGINAL = REAL ? makeOriginal() : null;
 
 const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void; leadIn: number; onLeadInChange: (s: number) => void; playing?: boolean; getLiveTime?: () => number | null }> = ({ lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek, leadIn, onLeadInChange, playing = false, getLiveTime }) => {
@@ -122,6 +129,18 @@ const Bench = () => {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing]);
+  // A seek while playing moves the live clock too, as the app's audio does.
+  const seek = useCallback((s: number) => {
+    setT(s);
+    if (live.current) live.current = { from: s, at: performance.now() };
+  }, []);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setQueueOpen(true);
+    window.addEventListener('dhvani:open-render-queue', open);
+    return () => window.removeEventListener('dhvani:open-render-queue', open);
+  }, []);
   const [drops, setDrops] = useState<string[]>([]);
   const [texts, setTexts] = useState<TextItem[]>([]);
   // The Screen page: its saved state, kept here as the app keeps it on the project.
@@ -144,7 +163,7 @@ const Bench = () => {
     originalText: ['Hello, I am Priya', 'Today we will talk', 'about the voice'][i] ?? '',
     targetText: c.text,
   })) as unknown as AudioSegment[];
-  (window as unknown as { benchState: unknown }).benchState = { setPlaying, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys };
+  (window as unknown as { benchState: unknown }).benchState = { setPlaying, setTrim, trim, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys };
   return (
     <VideoEditWindow
       video={{ url: BENCH_VIDEO, name: BENCH_VIDEO.split('/').pop() ?? 'video.mp4' }}
@@ -158,6 +177,7 @@ const Bench = () => {
       clock={{ currentTime: t, isPlaying: playing, playbackRate: 1, getLiveTime }}
       projectName="Bench"
       targetLanguage="Hindi"
+      trackPeaks={BENCH_PEAKS}
       captions={captions}
       captionsEdited={false}
       onCaptionsChange={setCaptions}
@@ -170,7 +190,7 @@ const Bench = () => {
       onCaptionStyleChange={setCaptionStyle}
       captionSaidWords={[]}
       wordTiming={{ status: 'idle', retry: () => {} }}
-      onSeek={setT}
+      onSeek={seek}
       onTogglePlay={() => setPlaying((p) => !p)}
       total={30}
       playbackRate={rate}
@@ -181,9 +201,9 @@ const Bench = () => {
         if (cut !== undefined) setTrim(cut);
       }}
       renderTimeline={(lanes, onDropVideo, tools, transport, trackView, videoBridge) => REAL ? (
-        <RealTimeline lanes={lanes} onDropVideo={onDropVideo} tools={tools} transport={transport} trackView={trackView} videoBridge={videoBridge} t={t} onSeek={setT} leadIn={leadIn} onLeadInChange={setLeadIn} playing={playing} getLiveTime={getLiveTime} />
+        <RealTimeline lanes={lanes} onDropVideo={onDropVideo} tools={tools} transport={transport} trackView={trackView} videoBridge={videoBridge} t={t} onSeek={seek} leadIn={leadIn} onLeadInChange={setLeadIn} playing={playing} getLiveTime={getLiveTime} />
       ) : (
-        <StandIn lanes={lanes} onDropVideo={(files) => { setDrops((d) => [...d, ...files.map((f) => f.name)]); onDropVideo(files, t); }} tools={tools} transport={transport} t={t} onSeek={setT} />
+        <StandIn lanes={lanes} onDropVideo={(files) => { setDrops((d) => [...d, ...files.map((f) => f.name)]); onDropVideo(files, t); }} tools={tools} transport={transport} t={t} onSeek={seek} />
       )}
       inserts={inserts}
       onInsertsChange={(clips) => setInserts(clips)}
@@ -191,6 +211,34 @@ const Bench = () => {
       onVideoTracksChange={setTracks}
       trim={trim}
       onTrimChange={setTrim}
+      renderExport={(info) => (
+        <>
+          <button type="button" onClick={() => setExportOpen(true)} className="h-8 px-3 rounded-lg bg-violet-600 text-[12.5px] font-semibold text-white">
+            Export MP4
+          </button>
+          {exportOpen && (
+            <VideoExportWindow
+              queueInfo={{ jobId: 'bench', project: 'Bench · Hindi' }}
+              onClose={() => setExportOpen(false)}
+              loadVideo={async () => (await fetch(BENCH_VIDEO)).blob()}
+              videoName="review-video-demo.mp4"
+              insertLimit={info.insertLimit}
+              dub={new Blob([new Uint8Array(44)], { type: 'audio/wav' })}
+              audioReady
+              captions={info.captions}
+              words={[]}
+              style={captionStyle}
+              trim={info.trim}
+              length={info.length}
+              videoSize={info.videoSize}
+              defaultName="Bench - Hindi"
+              mix={DEFAULT_VIDEO_MIX}
+              onError={(err) => console.error(err)}
+            />
+          )}
+          {queueOpen && <RenderQueueWindow onClose={() => setQueueOpen(false)} onRenderAll={() => {}} onStop={() => {}} onError={(err) => console.error(err)} />}
+        </>
+      )}
       mix={DEFAULT_VIDEO_MIX}
       onMixChange={() => {}}
       texts={texts}

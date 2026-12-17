@@ -303,8 +303,12 @@ davinciRouter.post(
       const videoCut = (raw) => {
         const start = Math.max(0, num(raw?.start));
         const end = num(raw?.end, Infinity);
-        if (!raw || !(end > start + 0.04) || (start < 0.0005 && end === Infinity)) return null;
-        return { start, end };
+        // V1 pieces left out in between (Video edit's Blade + Delete): seconds of the original.
+        const removed = Array.isArray(raw?.removed)
+          ? raw.removed.slice(0, 500).map((r) => ({ start: num(r?.start, NaN), end: num(r?.end, NaN) })).filter((r) => Number.isFinite(r.start) && Number.isFinite(r.end) && r.end > r.start)
+          : [];
+        if (!raw || !(end > start + 0.04) || (start < 0.0005 && end === Infinity && removed.length === 0)) return null;
+        return removed.length > 0 ? { start, end, removed } : { start, end };
       };
       /** An object's finite numbers only, for the clip's look (clipLook fills in the rest). */
       const numbers = (raw) => (raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : {});
@@ -312,8 +316,13 @@ davinciRouter.post(
       const keys = (raw) => {
         if (!raw || typeof raw !== 'object') return null;
         const out = {};
-        for (const p of ['zoom', 'x', 'y', 'rotation', 'opacity']) {
-          const list = Array.isArray(raw[p]) ? raw[p].slice(0, 200).filter((k) => Number.isFinite(Number(k?.t)) && Number.isFinite(Number(k?.v))).map((k) => ({ t: Number(k.t), v: Number(k.v) })) : [];
+        for (const p of ['zoom', 'x', 'y', 'rotation', 'opacity', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom']) {
+          const list = Array.isArray(raw[p])
+            ? raw[p]
+                .slice(0, 200)
+                .filter((k) => Number.isFinite(Number(k?.t)) && Number.isFinite(Number(k?.v)))
+                .map((k) => ({ t: Number(k.t), v: Number(k.v), ...(['in', 'out', 'inOut', 'hold'].includes(k.e) && { e: k.e }) }))
+            : [];
           if (list.length > 0) out[p] = list.sort((a, b) => a.t - b.t);
         }
         return Object.keys(out).length > 0 ? out : null;

@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — Expert pro look mocks</title>
+<style>
+  :root{
+    --s950:#111214; --s900:#18191c; --s850:#1d1e22; --s800:#232529; --s700:#34363c; --s600:#5a5d66;
+    --s500:#8b8e98; --s400:#abadb5; --s300:#c6c8ce; --s100:#ececef; --edge:#27292d; --line:#0b0c0d;
+    --ind:#5866e0; --ind2:#8b93f0; --red:#ef4444; --amber:#f59e0b; --green:#22c55e;
+    --sp1:#38bdf8; --sp2:#f472b6; --sp3:#a78bfa; --sp4:#fbbf24;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#08090a;color:var(--s100);font:12px/1.35 Inter,system-ui,"Noto Sans Bengali","Nirmala UI",sans-serif}
+  .mono{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+  header.top{padding:18px 24px 10px;max-width:1500px;margin:auto}
+  header.top h1{font-size:18px;margin:0 0 4px}
+  header.top p{margin:0;color:var(--s400);font-size:13px}
+  .tabs{display:flex;gap:6px;margin-top:14px}
+  .tabs button{background:var(--s900);border:1px solid var(--edge);color:var(--s300);padding:7px 14px;border-radius:8px;font:inherit;font-size:13px;cursor:pointer}
+  .tabs button.on{background:var(--ind);border-color:var(--ind);color:#fff}
+  .mock{display:none;max-width:1500px;margin:0 auto 40px;padding:0 24px;overflow-x:auto}
+  .mock.on{display:block}
+  .frame{min-width:1240px;border:1px solid #000;background:var(--s950);height:780px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+  .notes{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:14px}
+  .notes div{background:var(--s900);border:1px solid var(--edge);border-radius:10px;padding:12px 16px}
+  .notes h3{margin:0 0 6px;font-size:13px}
+  .notes ul{margin:0;padding-left:18px;color:var(--s300);font-size:12.5px;line-height:1.6}
+  .notes .new{color:#a5b4fc}.notes .gone{color:#fca5a5}
+
+  /* ---------- shared editor parts ---------- */
+  .titlebar{height:30px;display:flex;align-items:center;gap:10px;padding:0 10px;background:var(--s950);border-bottom:1px solid var(--line);color:var(--s400);font-size:11.5px;flex:none}
+  .titlebar b{color:var(--s100);font-weight:600}
+  .titlebar .sp{flex:1}
+  .pill{border:1px solid var(--edge);border-radius:4px;padding:1px 6px;font-size:10.5px;color:var(--s300)}
+  .ph{height:24px;display:flex;align-items:center;gap:8px;padding:0 8px;background:var(--s900);border-bottom:1px solid var(--line);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--s400);flex:none}
+  .ph .sp{flex:1}
+  .ph .t{color:var(--s300);font-weight:600}
+  .ico{width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;color:var(--s400)}
+  .ico svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6}
+  .ico.on{background:rgba(88,102,224,.18);color:var(--ind2)}
+  .ico.red{color:var(--red)}
+  .vsep{width:1px;height:16px;background:var(--edge);margin:0 3px}
+  .pane{background:var(--s900);display:flex;flex-direction:column;min-width:0;min-height:0}
+  .grid1px{display:grid;gap:1px;background:var(--line)}
+  .search{margin:6px;height:24px;border:1px solid var(--edge);background:var(--s950);border-radius:3px;color:var(--s500);display:flex;align-items:center;padding:0 7px;font-size:11px}
+  .tree{padding:2px 0;font-size:11.5px;color:var(--s300)}
+  .tree div{height:22px;display:flex;align-items:center;gap:6px;padding:0 10px}
+  .tree .sel{background:rgba(88,102,224,.16);color:#fff}
+  .tree .sub{padding-left:24px;color:var(--s400)}
+  .tree .n{margin-left:auto;color:var(--s600);font-size:10.5px}
+  .thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:6px}
+  .thumb{aspect-ratio:16/10;border-radius:2px;background:linear-gradient(135deg,#2a2f45,#1a1c24);position:relative;border:1px solid var(--edge)}
+  .thumb span{position:absolute;left:4px;bottom:3px;font-size:9.5px;color:var(--s300)}
+  .thumb.p{background:linear-gradient(135deg,#3b2a2a,#1d1a1a)}.thumb.g{background:linear-gradient(135deg,#25382d,#18201b)}
+  .thumb.sel{outline:1.5px solid var(--ind)}
+
+  /* viewer */
+  .viewer{background:#000;flex:1;display:flex;align-items:center;justify-content:center;position:relative;min-height:0;container-type:size;overflow:hidden}
+  .pic{width:min(94cqw,calc(86cqh * 16 / 9));aspect-ratio:16/9;background:radial-gradient(ellipse at 40% 45%,#6b4b3a 0%,#2b1f1d 45%,#120e0e 100%);position:relative}
+  .pic .person{position:absolute;left:34%;top:18%;width:30%;height:82%;border-radius:45% 45% 8% 8%;background:linear-gradient(180deg,#3d2a22,#2a3545 60%)}
+  .pic .cap{position:absolute;left:0;right:0;bottom:7%;text-align:center;font-size:15px;color:#fff;text-shadow:0 1px 3px #000}
+  .safe{position:absolute;inset:5%;border:1px dashed rgba(255,255,255,.12)}
+  .vtc{position:absolute;top:8px;left:10px;font-size:15px;color:#fff;letter-spacing:.02em}
+  .vchips{position:absolute;top:8px;right:10px;display:flex;gap:6px}
+  .vchips span{background:rgba(0,0,0,.55);border:1px solid #333;border-radius:3px;padding:1px 6px;font-size:10.5px;color:var(--s300)}
+  .vbar{height:30px;background:var(--s900);border-top:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 10px;flex:none;font-size:11px;color:var(--s400)}
+  .vbar .tcb{color:#fff;font-size:12.5px}
+  .scrub{flex:1;height:14px;position:relative}
+  .scrub .rail{position:absolute;left:0;right:0;top:6px;height:2px;background:var(--s700)}
+  .scrub .io{position:absolute;top:4px;height:6px;left:12%;width:62%;background:rgba(88,102,224,.35);border-left:2px solid var(--ind2);border-right:2px solid var(--ind2)}
+  .scrub .head{position:absolute;top:0;left:31%;width:2px;height:14px;background:var(--red)}
+  .scrub .head:before{content:"";position:absolute;top:-3px;left:-4px;border:5px solid transparent;border-top-color:var(--red)}
+
+  /* inspector */
+  .insp{font-size:11.5px;overflow:hidden}
+  .itabs{display:flex;border-bottom:1px solid var(--line);background:var(--s950)}
+  .itabs span{flex:1;text-align:center;padding:6px 0;color:var(--s500);font-size:11px}
+  .itabs span.on{color:#fff;box-shadow:inset 0 -2px 0 var(--ind)}
+  .sec{border-bottom:1px solid var(--line)}
+  .sec .sh{height:24px;display:flex;align-items:center;gap:6px;padding:0 8px;color:var(--s300);font-weight:600;font-size:11px;background:var(--s850)}
+  .sec .sh .sp{flex:1}
+  .tog{width:22px;height:12px;border-radius:6px;background:var(--ind);position:relative}
+  .tog:after{content:"";position:absolute;right:2px;top:2px;width:8px;height:8px;border-radius:50%;background:#fff}
+  .row{display:grid;grid-template-columns:86px 1fr 18px;align-items:center;height:24px;padding:0 8px;gap:6px}
+  .row .k{color:var(--s500);text-align:right}
+  .row .v{display:flex;gap:6px}
+  .num{background:var(--s950);border:1px solid var(--edge);border-radius:2px;padding:1px 5px;color:#93c5fd;min-width:46px;text-align:right;font-size:11px}
+  .kf{color:var(--s600);font-size:10px;text-align:center}
+  .kf.on{color:var(--amber)}
+  .slider{flex:1;height:2px;background:var(--s700);position:relative;align-self:center}
+  .slider i{position:absolute;top:-4px;width:9px;height:9px;border-radius:50%;background:var(--s300);left:45%}
+
+  /* timeline */
+  .ttools{height:30px;display:flex;align-items:center;gap:2px;padding:0 6px;background:var(--s900);border-bottom:1px solid var(--line);flex:none}
+  .ttools .sp{flex:1}
+  .zoom{width:90px;height:2px;background:var(--s700);position:relative;margin:0 6px}
+  .zoom i{position:absolute;left:40%;top:-4px;width:9px;height:9px;border-radius:50%;background:var(--s300)}
+  .tl{flex:1;display:grid;grid-template-columns:var(--heads,176px) 1fr;min-height:0;position:relative}
+  .heads{background:var(--s900);border-right:1px solid var(--line);display:flex;flex-direction:column}
+  .lanes{background:var(--s950);display:flex;flex-direction:column;position:relative;overflow:hidden}
+  .corner,.ruler{height:30px;border-bottom:1px solid var(--line);flex:none}
+  .corner{display:flex;flex-direction:column;justify-content:center;padding:0 8px}
+  .corner .tc{font-size:13px;color:#fff}
+  .corner .of{font-size:9.5px;color:var(--s500)}
+  .ruler{position:relative;background:var(--s900)}
+  .ruler span{position:absolute;bottom:3px;font-size:9.5px;color:var(--s500)}
+  .ruler i{position:absolute;bottom:0;width:1px;height:6px;background:var(--s600)}
+  .ruler b{position:absolute;bottom:0;width:1px;height:3px;background:var(--s700)}
+  .mk{position:absolute;top:3px;width:9px;height:9px;clip-path:polygon(0 0,100% 0,100% 60%,50% 100%,0 60%)}
+  .h{border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;padding:0 6px;font-size:11px;color:var(--s300);position:relative}
+  .h .badge{font-size:10px;font-weight:700;padding:1px 5px;border-radius:2px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.5);color:#fca5a5;min-width:26px;text-align:center}
+  .h .badge.a{background:rgba(34,197,94,.10);border-color:rgba(34,197,94,.45);color:#86efac}
+  .h .badge.s{background:rgba(88,102,224,.14);border-color:rgba(88,102,224,.5);color:#a5b4fc}
+  .h .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .h .btns{display:flex;gap:2px}
+  .h .btns em{font-style:normal;width:16px;height:16px;border-radius:2px;border:1px solid var(--edge);font-size:9px;display:flex;align-items:center;justify-content:center;color:var(--s500)}
+  .h .btns em.m{background:#7f1d1d;border-color:#991b1b;color:#fecaca}
+  .h .btns em.so{background:#713f12;border-color:#a16207;color:#fde68a}
+  .h .stripe{position:absolute;left:0;top:0;bottom:0;width:3px}
+  .l{border-bottom:1px solid var(--line);position:relative}
+  .div{height:5px;flex:none;background:var(--s800);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .clip{position:absolute;top:1px;bottom:1px;border:1px solid rgba(0,0,0,.6);overflow:hidden}
+  .clip .band{height:13px;font-size:9.5px;line-height:13px;padding:0 4px;color:#fff;white-space:nowrap;overflow:hidden;background:rgba(0,0,0,.28)}
+  .clip.sel{outline:1.5px solid var(--amber);outline-offset:-1px;z-index:2}
+  .film{position:absolute;left:0;right:0;top:13px;bottom:0;background:repeating-linear-gradient(90deg,#3b2d27 0 46px,#2a2422 46px 47px)}
+  .wave{position:absolute;left:0;right:0;top:13px;bottom:0;opacity:.9}
+  .cv{background:#2b3a5c}.cc{background:#2c4a63}.ct{background:#4a3566}
+  .play{position:absolute;top:0;bottom:0;width:1px;background:var(--red);z-index:5;pointer-events:none}
+  .play:before{content:"";position:absolute;top:0;left:-5px;width:11px;height:10px;background:var(--red);clip-path:polygon(0 0,100% 0,100% 55%,50% 100%,0 55%)}
+  .meters{width:46px;background:var(--s900);border-left:1px solid var(--line);display:flex;flex-direction:column;flex:none}
+  .meters .mbody{flex:1;display:flex;gap:3px;padding:6px 6px 4px;position:relative}
+  .meter{flex:1;background:#0a0b0c;border:1px solid var(--line);position:relative}
+  .meter i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(0deg,#16a34a 0%,#22c55e 62%,#eab308 80%,#ef4444 96%)}
+  .meter b{position:absolute;left:0;right:0;height:1px;background:#fde68a}
+  .mscale{position:absolute;right:1px;top:6px;bottom:4px;font-size:7.5px;color:var(--s600);display:flex;flex-direction:column;justify-content:space-between}
+  .mread{font-size:9px;text-align:center;color:var(--s400);padding:3px 0;border-top:1px solid var(--line)}
+  .status{height:22px;flex:none;background:var(--s950);border-top:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 10px;font-size:10.5px;color:var(--s500)}
+  .status .sp{flex:1}
+  .status .ok{color:#86efac}
+  .ws{display:flex;gap:0;height:100%}
+  .ws span{padding:0 12px;display:flex;align-items:center;color:var(--s400);font-size:11.5px;border-left:1px solid transparent;border-right:1px solid transparent}
+  .ws span.on{color:#fff;background:var(--s900);border-color:var(--line);box-shadow:inset 0 -2px 0 var(--ind)}
+  .tools{width:30px;background:var(--s900);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:3px;padding-top:6px;flex:none}
+  table.idx{width:100%;border-collapse:collapse;font-size:10.5px}
+  table.idx th{color:var(--s500);font-weight:500;text-align:left;padding:3px 6px;border-bottom:1px solid var(--line);background:var(--s850)}
+  table.idx td{padding:3px 6px;border-bottom:1px solid #15161a;color:var(--s300)}
+  table.idx tr.sel td{background:rgba(88,102,224,.14);color:#fff}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:2px;vertical-align:middle}
+  .scope{position:absolute;bottom:10px;width:170px;height:96px;background:rgba(5,6,7,.88);border:1px solid #2a2c31}
+  .scope .lbl{position:absolute;top:3px;left:5px;font-size:9px;color:var(--s500)}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Video edit — আরও expert / pro look (DaVinci · Premiere ধাঁচে)</h1>
+  <p>সব রং অ্যাপের নিজের (slate + indigo), Resolve-এর কাঁচা ধূসর নয়। Play/speed বোতাম ফেরেনি: Space চালায়, J/K/L যেমন আছে। Mock বদলাতে ওপরের বোতাম।</p>
+  <div class="tabs">
+    <button class="on" data-m="a">Mock A · Resolve Edit page</button>
+    <button data-m="b">Mock B · Premiere দুই মনিটর</button>
+    <button data-m="c">Mock C · Expert (scopes + Edit index)</button>
+  </div>
+</header>
+
+<!-- ======================= MOCK A ======================= -->
+<section class="mock on" id="m-a">
+  <div class="frame">
+    <div class="titlebar"><b>Video edit</b> <span>Hindi dub · Bench</span><span class="pill">1920×1080</span><span class="pill">25 fps</span><span class="sp"></span><span class="pill">MP4 · 0:29</span><span class="pill">DaVinci ↗</span><span>✕</span></div>
+    <div class="grid1px" style="flex:1;grid-template-columns:250px 1fr 300px;grid-template-rows:1fr 330px;min-height:0">
+      <!-- library -->
+      <div class="pane">
+        <div class="ph"><span class="t">Effects Library</span><span class="sp"></span><span class="ico"><svg viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h10"/></svg></span></div>
+        <div class="search">⌕ &nbsp;Search titles, effects, looks</div>
+        <div class="tree">
+          <div>★ Favourites <span class="n">4</span></div>
+          <div>▸ Media <span class="n">7</span></div>
+          <div class="sel">▾ Captions <span class="n">3</span></div>
+          <div class="sub">Presets <span class="n">12</span></div>
+          <div class="sub">Styles <span class="n">9</span></div>
+          <div>▸ Titles <span class="n">26</span></div>
+          <div>▸ Text effects <span class="n">156</span></div>
+          <div>▸ Transitions <span class="n">4</span></div>
+          <div>▸ Looks <span class="n">9</span></div>
+          <div>▸ Music &amp; sound <span class="n">18</span></div>
+        </div>
+        <div class="thumbs" style="margin-top:auto">
+          <div class="thumb sel"><span>Single line</span></div><div class="thumb p"><span>Bold box</span></div><div class="thumb g"><span>Karaoke</span></div>
+        </div>
+      </div>
+      <!-- viewer -->
+      <div class="pane">
+        <div class="ph"><span class="t">Timeline 1</span><span class="sp"></span><span>Fit ▾</span><span class="vsep"></span><span>16:9 ▾</span><span class="ico"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10"/></svg></span><span class="ico"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></span></div>
+        <div class="viewer"><div class="pic"><div class="person"></div><div class="safe"></div><div class="cap">नमस्ते, मैं प्रिया हूँ</div></div></div>
+        <div class="vbar"><span class="mono tcb">00:00:08:12</span><div class="scrub"><div class="rail"></div><div class="io"></div><div class="head"></div></div><span class="mono">In 00:00:03:12</span><span class="mono">Out 00:00:21:00</span><span class="mono" style="color:var(--s300)">00:00:29:00</span></div>
+      </div>
+      <!-- inspector -->
+      <div class="pane insp">
+        <div class="ph"><span class="t">Inspector</span><span class="sp"></span><span style="text-transform:none;letter-spacing:0">Clip 2 · V2</span></div>
+        <div class="itabs"><span class="on">Video</span><span>Audio</span><span>Effects</span><span>File</span></div>
+        <div class="sec"><div class="sh">Transform<span class="sp"></span><span class="ico" style="width:16px">↺</span><span class="tog"></span></div>
+          <div class="row"><span class="k">Zoom</span><span class="v"><span class="num mono">1.000</span><span class="num mono">1.000</span></span><span class="kf">◇</span></div>
+          <div class="row"><span class="k">Position</span><span class="v"><span class="num mono">0.0</span><span class="num mono">-42.0</span></span><span class="kf on">◆</span></div>
+          <div class="row"><span class="k">Rotation</span><span class="v"><span class="num mono">0.00</span><span class="slider"><i></i></span></span><span class="kf">◇</span></div>
+          <div class="row"><span class="k">Opacity</span><span class="v"><span class="num mono">100.0</span><span class="slider"><i style="left:90%"></i></span></span><span class="kf">◇</span></div>
+        </div>
+        <div class="sec"><div class="sh">Cropping<span class="sp"></span><span class="tog" style="background:var(--s700)"></span></div></div>
+        <div class="sec"><div class="sh">Composite<span class="sp"></span><span class="tog"></span></div>
+          <div class="row"><span class="k">Blend</span><span class="v"><span class="num" style="text-align:left;color:var(--s300);flex:1">Normal ▾</span></span><span></span></div>
+        </div>
+        <div class="sec"><div class="sh">Speed<span class="sp"></span><span class="tog" style="background:var(--s700)"></span></div></div>
+        <div class="sec"><div class="sh">Transition<span class="sp"></span><span class="tog"></span></div>
+          <div class="row"><span class="k">In</span><span class="v"><span class="num" style="text-align:left;color:var(--s300);flex:1">Dissolve ▾</span><span class="num mono">0:12</span></span><span></span></div>
+        </div>
+      </div>
+      <!-- timeline (spans 2 cols) + meters -->
+      <div class="pane" style="grid-column:1 / span 3;flex-direction:row">
+        <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+          <div class="ttools">
+            <span class="ico on" title="Select (A)"><svg viewBox="0 0 16 16"><path d="M4 2l8 6-4 1 2 4-2 1-2-4-2 3z"/></svg></span>
+            <span class="ico" title="Trim (T)"><svg viewBox="0 0 16 16"><path d="M6 3v10M10 3v10M3 8h3M10 8h3"/></svg></span>
+            <span class="ico" title="Blade (B)"><svg viewBox="0 0 16 16"><path d="M3 13L13 3M9 3h4v4"/></svg></span>
+            <span class="vsep"></span>
+            <span class="ico on" title="Snap (N)"><svg viewBox="0 0 16 16"><path d="M4 3v5a4 4 0 008 0V3M4 6h2M10 6h2"/></svg></span>
+            <span class="ico on" title="Linked (Ctrl Shift L)"><svg viewBox="0 0 16 16"><path d="M6 10l4-4M5 8l-2 2a2 2 0 003 3l2-2M11 8l2-2a2 2 0 00-3-3L8 5"/></svg></span>
+            <span class="ico" title="Marker (M)"><svg viewBox="0 0 16 16"><path d="M4 2h8v8l-4 4-4-4z"/></svg></span>
+            <span class="vsep"></span>
+            <span class="ico" title="Undo"><svg viewBox="0 0 16 16"><path d="M5 5L2 8l3 3M2 8h8a4 4 0 010 8"/></svg></span>
+            <span class="ico" title="Redo"><svg viewBox="0 0 16 16"><path d="M11 5l3 3-3 3M14 8H6a4 4 0 000 8"/></svg></span>
+            <span class="sp"></span>
+            <span style="color:var(--s500);font-size:11px">Tracks ▾</span><span class="vsep"></span>
+            <span class="ico"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="M5 7h4M10 10l3 3"/></svg></span><div class="zoom"><i></i></div><span class="ico"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4"/><path d="M5 7h4M7 5v4M10 10l3 3"/></svg></span>
+            <span class="ico">⋯</span>
+          </div>
+          <div class="tl">
+            <div class="heads">
+              <div class="corner"><span class="mono tc">00:00:08:12</span><span class="mono of">of 00:00:29:00</span></div>
+              <div class="h" style="height:44px"><span class="badge s">ST1</span><span class="nm">Captions<br><span style="color:var(--s600);font-size:10px">3 clips</span></span><span class="btns"><em>🔒</em><em>👁</em></span></div>
+              <div class="div"></div>
+              <div class="h" style="height:30px"><span class="badge">V2</span><span class="nm">Video 2</span><span class="btns"><em>🔒</em><em>👁</em></span></div>
+              <div class="h" style="height:44px"><span class="badge">V1</span><span class="nm">Source · <span style="color:var(--s600)">1 cut out</span></span><span class="btns"><em>🔒</em><em>👁</em></span></div>
+              <div class="div"></div>
+              <div class="h" style="height:52px"><span class="badge a">A1</span><span class="nm">Original</span><span class="btns"><em class="m">M</em><em>S</em></span></div>
+              <div class="h" style="height:52px"><span class="badge a">A2</span><span class="nm">Hindi dub<br><span style="color:var(--s600);font-size:10px">Priya · Arjun</span></span><span class="btns"><em>M</em><em class="so">S</em></span></div>
+              <div class="h" style="flex:1;align-items:flex-start;padding-top:6px"><span class="badge a">A3</span><span class="nm">Music</span><span class="btns"><em>M</em><em>S</em></span></div>
+            </div>
+            <div class="lanes">
+              <div class="ruler" id="rA"></div>
+              <div class="l" style="height:44px">
+                <div class="clip cc" style="left:3%;width:20%"><div class="band">नमस्ते, मैं प्रिया हूँ</div></div>
+                <div class="clip cc" style="left:25%;width:22%"><div class="band">आज हम बात करेंगे</div></div>
+                <div class="clip cc" style="left:56%;width:17%"><div class="band">आवाज़ के बारे में</div></div>
+              </div>
+              <div class="div"></div>
+              <div class="l" style="height:30px"><div class="clip cv sel" style="left:30%;width:14%"><div class="band">studio-broll.mp4</div><div class="film" style="background:repeating-linear-gradient(90deg,#2d3b57 0 40px,#233049 40px 41px)"></div></div></div>
+              <div class="l" style="height:44px">
+                <div class="clip" style="left:0;width:52%;background:#3b2d27"><div class="band">interview.mp4</div><div class="film"></div></div>
+                <div class="clip" style="left:52%;width:9%;background:repeating-linear-gradient(135deg,#222 0 5px,#1a1a1a 5px 10px);opacity:.7"><div class="band" style="text-decoration:line-through">Cut out</div></div>
+                <div class="clip" style="left:61%;width:39%;background:#3b2d27"><div class="band">interview.mp4</div><div class="film"></div></div>
+              </div>
+              <div class="div"></div>
+              <div class="l" style="height:52px"><div class="clip" style="left:0;width:100%;background:#1f3328"><div class="band">interview.wav</div><svg class="wave" preserveAspectRatio="none" viewBox="0 0 400 40" data-w="#4ade80"></svg></div></div>
+              <div class="l" style="height:52px" id="dubA"></div>
+              <div class="l" style="flex:1"><div class="clip" style="left:0;width:88%;height:40px;background:#2b2440"><div class="band">calm-piano.mp3 · −18 dB</div><svg class="wave" preserveAspectRatio="none" viewBox="0 0 400 40" data-w="#a78bfa" data-q="1"></svg></div></div>
+              <div class="play" style="left:31%"></div>
+            </div>
+          </div>
+        </div>
+        <div class="meters">
+          <div class="ph" style="justify-content:center;padding:0">Mix</div>
+          <div class="mbody"><div class="meter"><i style="height:64%"></i><b style="bottom:72%"></b></div><div class="meter"><i style="height:58%"></i><b style="bottom:70%"></b></div><div class="mscale"><span>0</span><span>-6</span><span>-12</span><span>-24</span><span>-48</span></div></div>
+          <div class="mread mono">-14.2<br>LUFS</div>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span>Hindi dub</span><span>1920×1080 · 25 fps</span><span class="mono">I/O 00:00:17:13</span><span class="sp"></span><span>Snap ✓</span><span class="ok">● Saved</span></div>
+  </div>
+  <div class="notes">
+    <div><h3 class="new">নতুন / বদল</h3><ul>
+      <li>প্যানেলগুলো গোল কার্ড নয়: ধার ঘেঁষে বসানো, মাঝে ১ px কালো দাগ (Resolve-এর মতো), ফাঁক নেই।</li>
+      <li>প্যানেলের মাথা ২৪ px, ছোট হরফে; ডান কোণে শুধু আইকন।</li>
+      <li>Viewer-এর নিচে পাতলা বার: চলতি timecode, scrub দাগ, In/Out-এর নীল অংশ, মোট সময়। Play বোতাম নেই।</li>
+      <li>Timeline-এর ডান পাশে Mix মিটার (L/R, peak hold, নিচে LUFS)। চালালে আসল level দেখায়।</li>
+      <li>Timeline-এর টুলবার শুধু আইকন: Generate / Suggest visuals / Refs চলে যাবে ⋯ মেনুতে।</li>
+      <li>Inspector: ডানে-সাঁটা লেবেল, নীল drag-number, প্রতি সারিতে ◆, প্রতিটা অংশের নিজের On/Off।</li>
+      <li>একদম নিচে status bar: নাম · মাপ · fps · I/O-এর দৈর্ঘ্য · Saved।</li>
+    </ul></div>
+    <div><h3 class="gone">যা সরবে</h3><ul>
+      <li>প্যানেলের গোল কোণ, প্যানেলের মাঝের ফাঁক আর ছায়া।</li>
+      <li>টুলবারের লেখা-বোতাম (Generate, Suggest visuals, Refs): ⋯-এ যাবে।</li>
+      <li>ওপরের হেডারের "Saved" লেখা: নিচের status bar-এ যাবে।</li>
+      <li>খরচ: শুধু CSS আর লেআউট, তবে মিটারের জন্য একটা Web Audio analyser লাগবে। MP4 আর DaVinci export-এ কিছুই বদলায় না।</li>
+    </ul></div>
+  </div>
+</section>
+
+<!-- ======================= MOCK B ======================= -->
+<section class="mock" id="m-b">
+  <div class="frame">
+    <div class="titlebar" style="padding:0;gap:0">
+      <b style="padding:0 12px">Video edit</b>
+      <div class="ws"><span class="on">Edit</span><span>Captions</span><span>Text &amp; titles</span><span>Audio</span><span>Colour</span><span>Export</span></div>
+      <span class="sp" style="flex:1"></span><span class="pill">25 fps</span>&nbsp;<span class="ok" style="color:#86efac;padding:0 10px">● Saved</span><span style="padding:0 10px">✕</span>
+    </div>
+    <div class="grid1px" style="flex:1;grid-template-columns:1fr 1fr;grid-template-rows:1fr 340px;min-height:0">
+      <!-- source monitor -->
+      <div class="pane">
+        <div class="ph"><span class="t">Source</span><span style="text-transform:none;letter-spacing:0;color:var(--s300)">studio-broll.mp4</span><span class="sp"></span><span class="ico"><svg viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h10"/></svg></span></div>
+        <div class="viewer"><div class="pic" style="width:min(94cqw,calc(78cqh * 16 / 9));background:radial-gradient(ellipse at 60% 40%,#2f4566,#141b28 70%)"></div></div>
+        <div class="vbar"><span class="mono tcb">00:00:02:05</span><div class="scrub"><div class="rail"></div><div class="io" style="left:20%;width:40%"></div><div class="head" style="left:34%"></div></div><span class="mono">00:00:11:20</span>
+          <span class="ico" title="Insert (,)"><svg viewBox="0 0 16 16"><path d="M3 8h8M8 5l3 3-3 3M13 3v10"/></svg></span><span class="ico" title="Overwrite (.)"><svg viewBox="0 0 16 16"><rect x="3" y="4" width="10" height="8"/><path d="M6 8h4"/></svg></span></div>
+      </div>
+      <!-- program monitor -->
+      <div class="pane">
+        <div class="ph"><span class="t">Program</span><span style="text-transform:none;letter-spacing:0;color:var(--s300)">Timeline 1</span><span class="sp"></span><span>Fit ▾</span><span class="vsep"></span><span>Full ▾</span><span class="ico"><svg viewBox="0 0 16 16"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></span></div>
+        <div class="viewer"><div class="pic" style="width:min(94cqw,calc(78cqh * 16 / 9))"><div class="person"></div><div class="cap">नमस्ते, मैं प्रिया हूँ</div></div></div>
+        <div class="vbar"><span class="mono tcb" style="color:#fbbf24">00:00:08:12</span><div class="scrub"><div class="rail"></div><div class="io"></div><div class="head"></div></div><span class="mono">00:00:29:00</span></div>
+      </div>
+      <!-- bottom row: project bin | tools | timeline | meters -->
+      <div class="pane" style="grid-column:1 / span 2;flex-direction:row">
+        <div style="width:290px;display:flex;flex-direction:column;border-right:1px solid var(--line)">
+          <div class="ph"><span class="t">Project</span><span style="text-transform:none;letter-spacing:0">7 items</span><span class="sp"></span><span class="ico on"><svg viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></svg></span><span class="ico"><svg viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h10"/></svg></span></div>
+          <div class="search">⌕ &nbsp;Search media</div>
+          <div class="thumbs" style="grid-template-columns:repeat(3,1fr)">
+            <div class="thumb"><span>interview.mp4</span></div><div class="thumb sel" style="background:linear-gradient(135deg,#2f4566,#141b28)"><span>studio-broll</span></div><div class="thumb g"><span>logo.png</span></div>
+            <div class="thumb p"><span>hands.mp4</span></div><div class="thumb" style="background:#1d1b2a"><span>♪ calm-piano</span></div><div class="thumb" style="background:#1d1b2a"><span>♪ whoosh</span></div>
+          </div>
+          <div style="margin-top:auto;border-top:1px solid var(--line);display:flex;font-size:10.5px">
+            <span style="flex:1;text-align:center;padding:5px;color:#fff;box-shadow:inset 0 2px 0 var(--ind)">Project</span><span style="flex:1;text-align:center;padding:5px;color:var(--s500)">Effects</span><span style="flex:1;text-align:center;padding:5px;color:var(--s500)">Markers</span>
+          </div>
+        </div>
+        <div class="tools">
+          <span class="ico on"><svg viewBox="0 0 16 16"><path d="M4 2l8 6-4 1 2 4-2 1-2-4-2 3z"/></svg></span>
+          <span class="ico"><svg viewBox="0 0 16 16"><path d="M3 8h10M6 5L3 8l3 3M10 5l3 3-3 3"/></svg></span>
+          <span class="ico"><svg viewBox="0 0 16 16"><path d="M6 3v10M10 3v10M3 8h3M10 8h3"/></svg></span>
+          <span class="ico"><svg viewBox="0 0 16 16"><path d="M3 13L13 3M9 3h4v4"/></svg></span>
+          <span class="ico"><svg viewBox="0 0 16 16"><path d="M3 5h10v6H3zM1 8h2M13 8h2"/></svg></span>
+          <span class="ico"><svg viewBox="0 0 16 16"><path d="M4 12V4h5a2 2 0 010 4H4"/></svg></span>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+          <div class="ttools" style="height:26px"><span style="color:var(--s300);font-size:11px;padding:0 4px;box-shadow:inset 0 -2px 0 var(--ind)">Timeline 1 ✕</span><span class="sp"></span><span class="ico on"><svg viewBox="0 0 16 16"><path d="M4 3v5a4 4 0 008 0V3"/></svg></span><span class="ico on"><svg viewBox="0 0 16 16"><path d="M6 10l4-4M5 8l-2 2a2 2 0 003 3l2-2M11 8l2-2a2 2 0 00-3-3L8 5"/></svg></span><span class="ico"><svg viewBox="0 0 16 16"><path d="M4 2h8v8l-4 4-4-4z"/></svg></span><div class="zoom"><i></i></div></div>
+          <div class="tl" style="--heads:150px">
+            <div class="heads">
+              <div class="corner"><span class="mono tc" style="color:#fbbf24">00:00:08:12</span></div>
+              <div class="h" style="height:34px"><span class="badge s">C1</span><span class="nm">Subtitle</span><span class="btns"><em>👁</em></span></div>
+              <div class="h" style="height:30px"><span class="badge">V2</span><span class="nm">Video 2</span><span class="btns"><em>🔒</em><em>👁</em></span></div>
+              <div class="h" style="height:40px"><span class="badge">V1</span><span class="nm">Video 1</span><span class="btns"><em>🔒</em><em>👁</em></span></div>
+              <div class="div"></div>
+              <div class="h" style="height:44px"><span class="badge a">A1</span><span class="nm">Original</span><span class="btns"><em class="m">M</em><em>S</em></span></div>
+              <div class="h" style="height:44px"><span class="badge a">A2</span><span class="nm">Hindi dub</span><span class="btns"><em>M</em><em>S</em></span></div>
+              <div class="h" style="flex:1"><span class="badge a">A3</span><span class="nm">Music</span><span class="btns"><em>M</em><em>S</em></span></div>
+            </div>
+            <div class="lanes">
+              <div class="ruler" id="rB"></div>
+              <div class="l" style="height:34px">
+                <div class="clip cc" style="left:3%;width:20%"><div class="band">नमस्ते, मैं प्रिया हूँ</div></div>
+                <div class="clip cc" style="left:25%;width:22%"><div class="band">आज हम बात करेंगे</div></div>
+                <div class="clip cc" style="left:56%;width:17%"><div class="band">आवाज़ के बारे में</div></div>
+              </div>
+              <div class="l" style="height:30px"><div class="clip cv sel" style="left:30%;width:14%;background:#3d4e8a"><div class="band">studio-broll.mp4</div></div></div>
+              <div class="l" style="height:40px"><div class="clip" style="left:0;width:52%;background:#3d4e8a"><div class="band">interview.mp4 [V]</div></div><div class="clip" style="left:61%;width:39%;background:#3d4e8a"><div class="band">interview.mp4 [V]</div></div></div>
+              <div class="div"></div>
+              <div class="l" style="height:44px"><div class="clip" style="left:0;width:100%;background:#1f4a3a"><div class="band">interview.mp4 [A]</div><svg class="wave" preserveAspectRatio="none" viewBox="0 0 400 40" data-w="#6ee7b7"></svg></div></div>
+              <div class="l" style="height:44px" id="dubB"></div>
+              <div class="l" style="flex:1"><div class="clip" style="left:0;width:88%;height:36px;background:#1f4a3a"><div class="band">calm-piano.mp3</div><svg class="wave" preserveAspectRatio="none" viewBox="0 0 400 40" data-w="#6ee7b7" data-q="1"></svg></div></div>
+              <div class="play" style="left:31%;background:#fbbf24"></div>
+            </div>
+          </div>
+        </div>
+        <div class="meters" style="width:34px"><div class="mbody" style="padding:6px 5px 4px"><div class="meter"><i style="height:64%"></i></div><div class="meter"><i style="height:58%"></i></div></div><div class="mread mono" style="font-size:8px">dB</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div><h3 class="new">নতুন / বদল</h3><ul>
+      <li>ওপরে workspace ট্যাব: Edit · Captions · Text &amp; titles · Audio · Colour · Export। প্রতিটা ট্যাব প্যানেল সাজায় সেই কাজের মতো (Premiere-এর Workspaces)।</li>
+      <li>দুটো মনিটর: বাঁয়ে Source (Media-তে যে ক্লিপ বাছা, In/Out দিয়ে , = Insert, . = Overwrite), ডানে Program।</li>
+      <li>নিচে বাঁয়ে Project bin, ছবির grid বা list; তার নিচে Project · Effects · Markers ট্যাব।</li>
+      <li>Timeline-এর বাঁ ধারে খাড়া টুল-ফালি: Select, Ripple, Trim, Blade, Slip, Pen।</li>
+      <li>পাশে সরু মিটার।</li>
+    </ul></div>
+    <div><h3 class="gone">যা সরবে / খরচ</h3><ul>
+      <li>বাঁয়ের icon rail + Library page চলে গিয়ে নিচের Project/Effects ট্যাবে যায়।</li>
+      <li>Inspector থাকে Program-এর পাশে "Effect Controls" ট্যাবে (Edit workspace-এ ভাঁজ করা)।</li>
+      <li>সবচেয়ে বড় বদল: নতুন লেআউট, workspace মনে রাখা, Source মনিটরের জন্য দ্বিতীয় video player লাগবে।</li>
+      <li>অ্যাপের মোটা লেআউট বদলায়, তাই ঝুঁকি বেশি। MP4 আর DaVinci export অপরিবর্তিত।</li>
+    </ul></div>
+  </div>
+</section>
+
+<!-- ======================= MOCK C ======================= -->
+<section class="mock" id="m-c">
+  <div class="frame">
+    <div class="titlebar"><b>Video edit</b> <span>Hindi dub · Bench</span><span class="pill">1920×1080</span><span class="pill">25 fps</span><span class="sp"></span><span class="pill">MP4 · 0:29</span><span class="pill">DaVinci ↗</span><span>✕</span></div>
+    <div class="grid1px" style="flex:1;grid-template-columns:290px 1fr 290px;grid-template-rows:1fr 340px;min-height:0">
+      <!-- edit index -->
+      <div class="pane">
+        <div class="ph" style="padding:0"><span style="padding:0 10px;height:100%;display:flex;align-items:center;color:var(--s500)">Library</span><span style="padding:0 10px;height:100%;display:flex;align-items:center;color:#fff;box-shadow:inset 0 -2px 0 var(--ind)">Edit index</span><span style="padding:0 10px;height:100%;display:flex;align-items:center;color:var(--s500)">Markers</span></div>
+        <div class="search">⌕ &nbsp;Filter clips</div>
+        <table class="idx">
+          <tr><th>#</th><th>Track</th><th>Clip</th><th>In</th><th>Dur</th></tr>
+          <tr><td>1</td><td>V1</td><td>interview.mp4</td><td class="mono">00:00</td><td class="mono">15:02</td></tr>
+          <tr><td>2</td><td>V1</td><td style="color:var(--s600);text-decoration:line-through">Cut out</td><td class="mono">15:02</td><td class="mono">02:15</td></tr>
+          <tr class="sel"><td>3</td><td>V2</td><td>studio-broll.mp4</td><td class="mono">08:18</td><td class="mono">04:02</td></tr>
+          <tr><td>4</td><td>ST1</td><td>नमस्ते, मैं प्रिया हूँ</td><td class="mono">00:22</td><td class="mono">05:20</td></tr>
+          <tr><td>5</td><td>ST1</td><td>आज हम बात करेंगे</td><td class="mono">07:05</td><td class="mono">06:10</td></tr>
+          <tr><td>6</td><td>A2</td><td><span class="dot" style="background:var(--sp1)"></span> Priya · 1</td><td class="mono">00:20</td><td class="mono">04:12</td></tr>
+          <tr><td>7</td><td>A2</td><td><span class="dot" style="background:var(--sp2)"></span> Arjun · 2</td><td class="mono">06:24</td><td class="mono">03:18</td></tr>
+          <tr><td>8</td><td>A3</td><td>calm-piano.mp3</td><td class="mono">00:00</td><td class="mono">25:13</td></tr>
+        </table>
+        <div style="margin-top:auto;padding:6px 8px;color:var(--s500);font-size:10.5px;border-top:1px solid var(--line)">Click a row → playhead jumps there and the clip is picked.</div>
+      </div>
+      <!-- viewer with scopes -->
+      <div class="pane">
+        <div class="ph"><span class="t">Timeline 1</span><span class="sp"></span><span style="text-transform:none;letter-spacing:0">Scopes:</span><span class="ico on" title="Waveform"><svg viewBox="0 0 16 16"><path d="M2 12l3-6 3 4 3-7 3 9"/></svg></span><span class="ico" title="Vectorscope"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/><path d="M8 3v10M3 8h10"/></svg></span><span class="ico on" title="Histogram"><svg viewBox="0 0 16 16"><path d="M2 13V9M5 13V5M8 13V7M11 13V3M14 13V8"/></svg></span><span class="vsep"></span><span>Fit ▾</span></div>
+        <div class="viewer">
+          <div class="vtc mono">00:00:08:12</div>
+          <div class="vchips"><span>V2 · studio-broll</span><span>Safe</span></div>
+          <div class="pic"><div class="person"></div><div class="safe"></div><div class="cap">नमस्ते, मैं प्रिया हूँ</div></div>
+          <div class="scope" style="left:10px"><span class="lbl">Waveform</span><svg viewBox="0 0 170 96" width="170" height="96" id="wf"></svg></div>
+          <div class="scope" style="right:10px"><span class="lbl">Histogram</span><svg viewBox="0 0 170 96" width="170" height="96" id="hg"></svg></div>
+        </div>
+        <div class="vbar"><span class="mono tcb">00:00:08:12</span><div class="scrub"><div class="rail"></div><div class="io"></div><div class="head"></div></div><span class="mono" style="color:var(--s300)">00:00:29:00</span></div>
+      </div>
+      <!-- inspector with keyframe column -->
+      <div class="pane insp">
+        <div class="ph"><span class="t">Inspector</span><span class="sp"></span><span style="text-transform:none;letter-spacing:0">Clip 3 · V2</span></div>
+        <div class="itabs"><span class="on">Video</span><span>Audio</span><span>Effects</span><span>File</span></div>
+        <div style="display:grid;grid-template-columns:1fr 92px">
+          <div>
+            <div class="sec"><div class="sh">Transform<span class="sp"></span><span class="tog"></span></div>
+              <div class="row" style="grid-template-columns:62px 1fr 14px"><span class="k">Zoom</span><span class="v"><span class="num mono">1.12</span></span><span class="kf on">◆</span></div>
+              <div class="row" style="grid-template-columns:62px 1fr 14px"><span class="k">Pos X</span><span class="v"><span class="num mono">0.0</span></span><span class="kf">◇</span></div>
+              <div class="row" style="grid-template-columns:62px 1fr 14px"><span class="k">Pos Y</span><span class="v"><span class="num mono">-42.0</span></span><span class="kf on">◆</span></div>
+              <div class="row" style="grid-template-columns:62px 1fr 14px"><span class="k">Opacity</span><span class="v"><span class="num mono">100</span></span><span class="kf">◇</span></div>
+            </div>
+            <div class="sec"><div class="sh">Look<span class="sp"></span><span class="tog"></span></div>
+              <div class="row" style="grid-template-columns:62px 1fr 14px"><span class="k">Look</span><span class="v"><span class="num" style="text-align:left;color:var(--s300)">Warm ▾</span></span><span></span></div>
+              <div class="row" style="grid-template-columns:62px 1fr 14px"><span class="k">Strength</span><span class="v"><span class="num mono">70</span></span><span class="kf">◇</span></div>
+            </div>
+          </div>
+          <!-- mini keyframe track -->
+          <div style="border-left:1px solid var(--line);background:var(--s950);position:relative">
+            <div style="height:24px;border-bottom:1px solid var(--line);font-size:9px;color:var(--s600);display:flex;align-items:center;justify-content:space-between;padding:0 4px" class="mono"><span>08:18</span><span>12:20</span></div>
+            <div style="height:24px;position:relative"><i style="position:absolute;left:10px;top:7px;color:var(--amber);font-style:normal;font-size:9px">◆</i><i style="position:absolute;left:62px;top:7px;color:var(--amber);font-style:normal;font-size:9px">◆</i><div style="position:absolute;left:15px;right:30px;top:12px;height:1px;background:var(--s700)"></div></div>
+            <div style="height:24px"></div>
+            <div style="height:24px;position:relative"><i style="position:absolute;left:10px;top:7px;color:var(--amber);font-style:normal;font-size:9px">◆</i><i style="position:absolute;left:40px;top:7px;color:var(--amber);font-style:normal;font-size:9px">◆</i></div>
+            <div style="height:24px"></div>
+            <div class="play" style="left:34px"></div>
+          </div>
+        </div>
+        <div class="sec" style="margin-top:auto;border-top:1px solid var(--line)"><div class="sh">Clip info</div>
+          <div class="row"><span class="k">Codec</span><span class="v" style="color:var(--s300)">H.264 · 1920×1080</span><span></span></div>
+          <div class="row"><span class="k">Frame rate</span><span class="v mono" style="color:var(--s300)">25</span><span></span></div>
+        </div>
+      </div>
+      <!-- timeline -->
+      <div class="pane" style="grid-column:1 / span 3;flex-direction:row">
+        <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+          <div class="ttools">
+            <span class="ico on"><svg viewBox="0 0 16 16"><path d="M4 2l8 6-4 1 2 4-2 1-2-4-2 3z"/></svg></span><span class="ico"><svg viewBox="0 0 16 16"><path d="M6 3v10M10 3v10M3 8h3M10 8h3"/></svg></span><span class="ico"><svg viewBox="0 0 16 16"><path d="M3 13L13 3M9 3h4v4"/></svg></span>
+            <span class="vsep"></span><span class="ico on"><svg viewBox="0 0 16 16"><path d="M4 3v5a4 4 0 008 0V3"/></svg></span><span class="ico on"><svg viewBox="0 0 16 16"><path d="M6 10l4-4M5 8l-2 2a2 2 0 003 3l2-2M11 8l2-2a2 2 0 00-3-3L8 5"/></svg></span><span class="ico"><svg viewBox="0 0 16 16"><path d="M4 2h8v8l-4 4-4-4z"/></svg></span>
+            <span class="vsep"></span><span class="ico" title="Show keyframes on clips"><svg viewBox="0 0 16 16"><path d="M8 3l4 5-4 5-4-5z"/></svg></span><span class="ico" title="Show volume line"><svg viewBox="0 0 16 16"><path d="M2 11l4-4 4 2 4-5"/></svg></span>
+            <span class="sp"></span><span style="color:var(--s500);font-size:11px">Tracks ▾</span><span class="vsep"></span><div class="zoom"><i></i></div><span class="ico">⋯</span>
+          </div>
+          <div class="tl">
+            <div class="heads">
+              <div class="corner"><span class="mono tc">00:00:08:12</span><span class="mono of">of 00:00:29:00</span></div>
+              <div class="h" style="height:34px"><span class="stripe" style="background:#38bdf8"></span><span class="badge s">ST1</span><span class="nm">Captions</span><span class="btns"><em>🔒</em><em>👁</em></span></div>
+              <div class="div"></div>
+              <div class="h" style="height:44px"><span class="stripe" style="background:#818cf8"></span><span class="badge">V2</span><span class="nm">B-roll<br><span style="color:var(--s600);font-size:10px">◆ 4 keys</span></span><span class="btns"><em>🔒</em><em>👁</em></span></div>
+              <div class="h" style="height:40px"><span class="stripe" style="background:#f97316"></span><span class="badge">V1</span><span class="nm">Source</span><span class="btns"><em>🔒</em><em>👁</em></span></div>
+              <div class="div"></div>
+              <div class="h" style="height:48px"><span class="stripe" style="background:#22c55e"></span><span class="badge a">A1</span><span class="nm">Original</span><span class="btns"><em class="m">M</em><em>S</em></span><span class="mono" style="font-size:9px;color:var(--s500)">-∞</span></div>
+              <div class="h" style="height:48px"><span class="stripe" style="background:#22c55e"></span><span class="badge a">A2</span><span class="nm">Hindi dub</span><span class="btns"><em>M</em><em>S</em></span><span class="mono" style="font-size:9px;color:var(--s500)">0.0</span></div>
+              <div class="h" style="flex:1;align-items:flex-start;padding-top:6px"><span class="stripe" style="background:#a78bfa"></span><span class="badge a">A3</span><span class="nm">Music</span><span class="btns"><em>M</em><em>S</em></span><span class="mono" style="font-size:9px;color:var(--s500)">-18</span></div>
+            </div>
+            <div class="lanes">
+              <div class="ruler" id="rC"></div>
+              <div class="l" style="height:34px">
+                <div class="clip cc" style="left:3%;width:20%"><div class="band">नमस्ते, मैं प्रिया हूँ</div></div>
+                <div class="clip cc" style="left:25%;width:22%"><div class="band">आज हम बात करेंगे</div></div>
+                <div class="clip cc" style="left:56%;width:17%"><div class="band">आवाज़ के बारे में</div></div>
+              </div>
+              <div class="div"></div>
+              <div class="l" style="height:44px"><div class="clip cv sel" style="left:30%;width:14%"><div class="band">studio-broll.mp4</div><svg style="position:absolute;left:0;right:0;top:13px;bottom:0" width="100%" height="30" preserveAspectRatio="none" viewBox="0 0 100 30"><polyline points="4,22 40,8 70,8 96,20" fill="none" stroke="#fbbf24" stroke-width="1" vector-effect="non-scaling-stroke"/></svg><span style="position:absolute;left:3%;top:30px;color:var(--amber);font-size:8px">◆</span><span style="position:absolute;left:38%;top:16px;color:var(--amber);font-size:8px">◆</span><span style="position:absolute;left:68%;top:16px;color:var(--amber);font-size:8px">◆</span><span style="position:absolute;left:93%;top:28px;color:var(--amber);font-size:8px">◆</span></div></div>
+              <div class="l" style="height:40px">
+                <div class="clip" style="left:0;width:52%;background:#3b2d27"><div class="band">interview.mp4</div><div class="film"></div></div>
+                <div class="clip" style="left:52%;width:9%;background:repeating-linear-gradient(135deg,#222 0 5px,#1a1a1a 5px 10px);opacity:.7"><div class="band" style="text-decoration:line-through">Cut out</div></div>
+                <div class="clip" style="left:61%;width:39%;background:#3b2d27"><div class="band">interview.mp4</div><div class="film"></div></div>
+              </div>
+              <div class="div"></div>
+              <div class="l" style="height:48px"><div class="clip" style="left:0;width:100%;background:#1f3328;opacity:.55"><div class="band">interview.wav · muted</div><svg class="wave" preserveAspectRatio="none" viewBox="0 0 400 40" data-w="#4ade80"></svg></div></div>
+              <div class="l" style="height:48px" id="dubC"></div>
+              <div class="l" style="flex:1"><div class="clip" style="left:0;width:88%;height:42px;background:#2b2440"><div class="band">calm-piano.mp3</div><svg class="wave" preserveAspectRatio="none" viewBox="0 0 400 40" data-w="#a78bfa" data-q="1"></svg><svg style="position:absolute;left:0;right:0;top:13px;height:29px" width="100%" preserveAspectRatio="none" viewBox="0 0 100 30"><polyline points="0,8 20,8 24,20 70,20 75,8 100,8" fill="none" stroke="#fde68a" stroke-width="1" vector-effect="non-scaling-stroke"/></svg></div></div>
+              <div class="play" style="left:31%"></div>
+            </div>
+          </div>
+        </div>
+        <div class="meters">
+          <div class="ph" style="justify-content:center;padding:0">Mix</div>
+          <div class="mbody"><div class="meter"><i style="height:64%"></i><b style="bottom:72%"></b></div><div class="meter"><i style="height:58%"></i><b style="bottom:70%"></b></div><div class="mscale"><span>0</span><span>-6</span><span>-12</span><span>-24</span><span>-48</span></div></div>
+          <div class="mread mono">-14.2<br>LUFS</div>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span>Hindi dub</span><span>1920×1080 · 25 fps</span><span class="mono">8 clips · 2 keyframed</span><span class="sp"></span><span>Snap ✓</span><span class="ok">● Saved</span></div>
+  </div>
+  <div class="notes">
+    <div><h3 class="new">Mock A-র সব, তার ওপর</h3><ul>
+      <li><b>Edit index</b>: বাঁয়ে সব ক্লিপের টেবিল (Track, নাম, In, দৈর্ঘ্য)। সারিতে ক্লিক করলে playhead সেখানে যায় আর ক্লিপ বাছা হয়।</li>
+      <li><b>Scopes</b>: viewer-এর কোণে Waveform / Vectorscope / Histogram, ওপরের বোতামে চালু-বন্ধ।</li>
+      <li>Viewer-এর ওপরে বাঁয়ে বড় timecode, ডানে বাছা ক্লিপের নাম (Resolve-এর মতো)।</li>
+      <li>Inspector-এর পাশে ছোট keyframe দাগ: ক্লিপের ভেতরের ◆ সময় ধরে দেখায়।</li>
+      <li>Timeline-এর ক্লিপের ওপর keyframe রেখা আর অডিওর volume রেখা (টুলবারের দুটো toggle)।</li>
+      <li>Track-এর মাথায় রঙের ফিতে আর প্রতিটা track-এর dB।</li>
+    </ul></div>
+    <div><h3 class="gone">খরচ</h3><ul>
+      <li>সবচেয়ে বেশি কাজ: scopes (চলতি frame canvas-এ পড়া), Edit index আর volume রেখা নতুন জিনিস।</li>
+      <li>Volume রেখা MP4 আর DaVinci-তে যেতে হবে। এটা Pack 6 (Audio pro)-এর অংশ, তাই আলাদা করে হ্যাঁ লাগবে।</li>
+      <li>Keyframe রেখা আগের ◆-এর ওপর বসে, export বদলায় না।</li>
+      <li>চাইলে A আগে, C-র অংশ পরে ধাপে ধাপে।</li>
+    </ul></div>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+    document.querySelectorAll('.mock').forEach(m=>m.classList.toggle('on',m.id==='m-'+b.dataset.m));
+  });
+  // rulers in timecode
+  for(const id of ['rA','rB','rC']){const r=document.getElementById(id);let h='';
+    for(let s=0;s<=30;s++){const x=(s/30*100);h+=s%5===0?`<i style="left:${x}%"></i><span class="mono" style="left:calc(${x}% + 3px)">00:00:${String(s).padStart(2,'0')}:00</span>`:`<b style="left:${x}%"></b>`;}
+    h+=`<span class="mk" style="left:44%;background:#22c55e"></span><span class="mk" style="left:70%;background:#3b82f6"></span>`;r.innerHTML=h;}
+  // waveforms
+  let seed=7;const rnd=()=>(seed=(seed*9301+49297)%233280)/233280;
+  document.querySelectorAll('svg.wave').forEach(svg=>{const c=svg.dataset.w;let p='';
+    for(let x=0;x<400;x+=2){let a=svg.dataset.q?6+rnd()*6:(rnd()<.15?1:4+rnd()*15*(0.6+0.4*Math.sin(x/9)));p+=`M${x} ${20-a}V${20+a}`;}
+    svg.innerHTML=`<path d="${p}" stroke="${c}" stroke-width="1.2" opacity=".85"/>`;});
+  // dub lines
+  const dub=[[3,13,'var(--sp1)','1 · Priya'],[22,11,'var(--sp2)','2 · Arjun'],[37,14,'var(--sp1)','3 · Priya'],[57,12,'var(--sp2)','4 · Arjun'],[75,16,'var(--sp1)','5 · Priya']];
+  for(const id of ['dubA','dubB','dubC']){const l=document.getElementById(id);
+    l.innerHTML+=dub.map(([x,w,c,n],i)=>`<div class="clip" style="left:${x}%;width:${w}%;background:color-mix(in srgb, ${c} 22%, #16181c)"><div class="band" style="border-left:3px solid ${c}">${n}</div><svg class="wave" preserveAspectRatio="none" viewBox="0 0 400 40"><path d="${(()=>{let p='';for(let k=0;k<400;k+=3){const a=rnd()<.12?1:3+rnd()*14;p+=`M${k} ${20-a}V${20+a}`}return p})()}" stroke="${c}" stroke-width="1.4" opacity=".8"/></svg></div>`).join('');}
+  // scopes
+  const wf=document.getElementById('wf');let w='';for(let x=4;x<166;x+=1.2){for(let k=0;k<5;k++){const y=20+rnd()*60*(x>55&&x<110?.6:1);w+=`<circle cx="${x}" cy="${y}" r=".6"/>`}}
+  wf.innerHTML=`<g fill="#86efac" opacity=".55">${w}</g><path d="M0 14H170M0 86H170" stroke="#333" stroke-dasharray="2 3"/>`;
+  const hg=document.getElementById('hg');let hp='M4 92';for(let x=4;x<166;x+=3){hp+=`L${x} ${92-(Math.exp(-((x-60)**2)/900)*60+Math.exp(-((x-125)**2)/400)*30+rnd()*6)}`}hp+='L166 92Z';
+  hg.innerHTML=`<path d="${hp}" fill="rgba(165,180,252,.35)" stroke="#a5b4fc" stroke-width=".8"/>`;
+</script>
+</body>
+</html>

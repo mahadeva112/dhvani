@@ -211,17 +211,59 @@ export const clipAdjustments = (clip, { from, len, picture, t, assetStart = 0, f
     out.push('<timeMap>', `  <timept time="0s" value="${t(assetStart)}" interp="linear"/>`, `  <timept time="${t(start + len)}" value="${t(assetStart + (start + len) * speed)}" interp="linear"/>`, '</timeMap>');
   }
   const { left, right, top, bottom } = look.crop;
-  if (left > 0 || right > 0 || top > 0 || bottom > 0) {
-    const size = clip.info?.width > 0 && clip.info?.height > 0 ? { width: clip.info.width, height: clip.info.height } : picture;
-    const { w, h } = layerPlacement(look, size, picture);
-    const pct = (share, side) => dec(((share * side) / picture.height) * 100);
-    out.push('<adjust-crop mode="trim">', `  <trim-rect left="${pct(left, w)}" top="${pct(top, h)}" right="${pct(right, w)}" bottom="${pct(bottom, h)}"/>`, '</adjust-crop>');
-  }
-  const { zoom, x, y, rotation } = look.transform;
   const keys = toFrames ? clip.keys || null : null;
   // A keyframe's time in the clip's own time, from seconds after its start on the timeline.
   const own = (seconds) => start + Math.min(len, Math.max(0, toFrames(seconds)));
-  const timesOf = (...params) => [...new Set(params.flatMap((p) => keys?.[p]?.map((k) => k.t) ?? []))].sort((a, b) => a - b);
+  // Keyframe times; between an eased (or held) keyframe and the next, more points, so Resolve's straight lines follow the curve.
+  const frame = toFrames ? 1 / Math.max(1, toFrames(1)) : 1 / 25;
+  const timesOf = (...params) => {
+    const times = new Set(params.flatMap((p) => keys?.[p]?.map((k) => k.t) ?? []));
+    for (const p of params) {
+      const list = keys?.[p] ?? [];
+      for (let n = 0; n + 1 < list.length; n++) {
+        const a = list[n];
+        const b = list[n + 1];
+        if (!a.e || a.e === 'linear' || !(b.t - a.t > frame * 2)) continue;
+        if (a.e === 'hold') times.add(b.t - frame);
+        else {
+          const steps = Math.min(24, Math.max(2, Math.round((b.t - a.t) / 0.2)));
+          for (let i = 1; i < steps; i++) times.add(a.t + ((b.t - a.t) * i) / steps);
+        }
+      }
+    }
+    return [...times].sort((a, b) => a - b);
+  };
+  const cropKeyed = ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some((p) => keys?.[p]?.length > 0);
+  if (cropKeyed || left > 0 || right > 0 || top > 0 || bottom > 0) {
+    const size = clip.info?.width > 0 && clip.info?.height > 0 ? { width: clip.info.width, height: clip.info.height } : picture;
+    const { w, h } = layerPlacement(look, size, picture);
+    const pct = (share, side) => dec(((Math.min(0.45, Math.max(0, share)) * side) / picture.height) * 100);
+    if (cropKeyed) {
+      const sides = [
+        ['left', 'cropLeft', left, w],
+        ['top', 'cropTop', top, h],
+        ['right', 'cropRight', right, w],
+        ['bottom', 'cropBottom', bottom, h],
+      ];
+      const first = Math.min(...sides.flatMap(([, p]) => keys?.[p]?.map((k) => k.t) ?? []));
+      out.push(
+        '<adjust-crop mode="trim">',
+        `  <trim-rect ${sides.map(([name, p, plain, side]) => `${name}="${pct(keyValue(keys?.[p], first, plain), side)}"`).join(' ')}>`,
+        ...sides
+          .filter(([, p]) => keys?.[p]?.length > 0)
+          .flatMap(([name, p, plain, side]) => [
+            `    <param name="${name}">`,
+            '      <keyframeAnimation>',
+            ...timesOf(p).map((s) => `        <keyframe time="${t(own(s))}" value="${pct(keyValue(keys[p], s, plain), side)}"/>`),
+            '      </keyframeAnimation>',
+            '    </param>',
+          ]),
+        '  </trim-rect>',
+        '</adjust-crop>'
+      );
+    } else out.push('<adjust-crop mode="trim">', `  <trim-rect left="${pct(left, w)}" top="${pct(top, h)}" right="${pct(right, w)}" bottom="${pct(bottom, h)}"/>`, '</adjust-crop>');
+  }
+  const { zoom, x, y, rotation } = look.transform;
   const animation = (name, times, value) => [
     `  <param name="${name}">`,
     '    <keyframeAnimation>',
@@ -252,7 +294,7 @@ export const clipAdjustments = (clip, { from, len, picture, t, assetStart = 0, f
     // Opacity keyframes, times the fades at the fades' own corners (own time, frames).
     const fade = (f) => (fadeIn > 0 && f < start + fadeIn ? Math.max(0, (f - start) / fadeIn) : 1) * (fadeOut > 0 && f > start + len - fadeOut ? Math.max(0, (start + len - f) / fadeOut) : 1);
     const at = new Map();
-    for (const k of opacityKeys) at.set(own(k.t), k.t);
+    for (const s of timesOf('opacity')) at.set(own(s), s);
     const backTo = (f) => (f - start) / Math.max(1e-9, toFrames(1));
     if (fadeIn > 0) for (const f of [start, start + fadeIn]) if (!at.has(f)) at.set(f, backTo(f));
     if (fadeOut > 0) for (const f of [start + len - fadeOut, start + len]) if (!at.has(f)) at.set(f, backTo(f));
@@ -466,23 +508,68 @@ export const cutClips = ({ inserts = [], insertSounds = [], stills = [] }, cut, 
   };
 };
 
+/**
+ * The stretches of the original Video edit's cut keeps (seconds): its start to its end, less the
+ * V1 pieces left out in between (`cut.removed`). One stretch, from 0 with no end, without a cut.
+ */
+export const cutSegments = (cut) => {
+  if (!cut) return [{ start: 0, end: Infinity }];
+  const from = Math.max(0, Number(cut.start) || 0);
+  const to = Number.isFinite(Number(cut.end)) && Number(cut.end) > from ? Number(cut.end) : Infinity;
+  const gaps = (Array.isArray(cut.removed) ? cut.removed : [])
+    .map((r) => ({ start: Number(r?.start), end: Number(r?.end) }))
+    .filter((r) => Number.isFinite(r.start) && Number.isFinite(r.end) && r.end > r.start)
+    .sort((a, b) => a.start - b.start);
+  const out = [];
+  let at = from;
+  for (const gap of gaps) {
+    if (gap.start > at) out.push({ start: at, end: Math.min(gap.start, to) });
+    at = Math.max(at, gap.end);
+  }
+  if (to > at) out.push({ start: at, end: to });
+  return out.filter((seg) => seg.end - seg.start > 1e-6);
+};
+
 export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], lead = 0, cut = null, onNote = null }) => {
   const startFrames = timecodeFrames(startTimecode, fps);
-  // Video edit's cut: only that stretch of the original, from its own first frame.
-  ({ inserts, insertSounds, stills } = cutClips({ inserts, insertSounds, stills }, cut, rateOf(fps).num / rateOf(fps).den));
   if (startFrames === null) throw new Error(`"${startTimecode}" is not a timecode at ${fps} fps.`);
   const t = (frames) => fcpTime(frames, fps);
   const frames = (seconds) => toFrames(seconds || 0, fps, Math.floor);
   const near = (seconds) => toFrames(seconds || 0, fps, Math.round);
-  // The cut in frames of the original: the video, the guide and the dub's files are read from cutS to cutE.
-  const cutS = cut ? Math.max(0, near(cut.start)) : 0;
-  const cutE = cut && Number(cut.end) > Number(cut.start) ? near(cut.end) : Infinity;
-  const kept = (len) => Math.max(0, Math.min(len, cutE) - cutS);
-  const videoLen = video ? Math.max(1, kept(frames(video.duration))) : 0;
+  const frameSeconds = rateOf(fps).num / rateOf(fps).den;
+  // The cut in frames of the original, as the stretches it keeps: each is read from s to e of the
+  // video, the guide and the dub's files, and comes at p frames into the timeline, right after the
+  // one before it (V1 pieces cut away in Video edit close up; one stretch without them).
+  const segs = [];
+  for (const seg of cutSegments(cut)) {
+    const s = Math.max(0, near(seg.start));
+    const e = seg.end === Infinity ? Infinity : near(seg.end);
+    if (!(e > s)) continue;
+    const prev = segs[segs.length - 1];
+    segs.push({ s, e, p: prev ? prev.p + (prev.e - prev.s) : 0, start: seg.start, end: seg.end });
+  }
+  if (segs.length === 0) segs.push({ s: 0, e: Infinity, p: 0, start: 0, end: Infinity });
+  // The clips laid over the video: those inside each stretch, moved to where it comes.
+  if (cut) {
+    const moved = { inserts: [], insertSounds: [], stills: [] };
+    for (const seg of segs) {
+      const part = cutClips({ inserts, insertSounds, stills }, { start: seg.start, end: seg.end }, frameSeconds);
+      const by = seg.p * frameSeconds;
+      const shift = (x) => (by > 0 ? { ...x, start: Math.round((x.start + by) * 1e6) / 1e6 } : x);
+      moved.inserts.push(...part.inserts.map(shift));
+      moved.insertSounds.push(...part.insertSounds.map(shift));
+      moved.stills.push(...part.stills.map(shift));
+    }
+    ({ inserts, insertSounds, stills } = moved);
+  }
+  const kept = (len) => segs.reduce((sum, seg) => sum + Math.max(0, Math.min(len, seg.e) - seg.s), 0);
+  const keptAll = segs.reduce((sum, seg) => sum + (seg.e - seg.s), 0);
+  const videoFrames = video ? frames(video.duration) : 0;
+  const videoLen = video ? Math.max(1, kept(videoFrames)) : 0;
   // The project's lead-in: this many frames of nothing before the video, every clip as much later.
   const leadF = Math.max(0, near(lead));
   // With a cut nothing runs past its end.
-  const length = leadF + Math.min(cutE - cutS, Math.max(
+  const length = leadF + Math.min(keptAll, Math.max(
     1,
     ...tracks.map((tr) => kept(frames(tr.duration))),
     videoLen,
@@ -560,8 +647,16 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
 
   // The primary storyline: the video when there is one (then a gap if the dub runs longer), else one gap.
   // With a lead-in, a gap that long comes first and the video after it.
+  // Each kept stretch of the video is a clip of its own, back to back.
+  const videoParts = video
+    ? segs.flatMap((seg) => {
+        const len = Math.max(0, Math.min(videoFrames, seg.e) - seg.s);
+        return len > 0 ? [{ kind: 'video', at: leadF + seg.p, len, start: (video.start || 0) + seg.s, children: [] }] : [];
+      })
+    : [];
+  if (video && videoParts.length === 0) videoParts.push({ kind: 'video', at: leadF, len: videoLen, start: (video.start || 0) + segs[0].s, children: [] });
   const spine = video
-    ? [...(leadF > 0 ? [{ kind: 'gap', at: 0, len: leadF, start: startFrames, children: [] }] : []), { kind: 'video', at: leadF, len: videoLen, start: (video.start || 0) + cutS, children: [] }]
+    ? [...(leadF > 0 ? [{ kind: 'gap', at: 0, len: leadF, start: startFrames, children: [] }] : []), ...videoParts]
     : [{ kind: 'gap', at: 0, len: length, start: startFrames, children: [] }];
   if (video && length > leadF + videoLen) spine.push({ kind: 'gap', at: leadF + videoLen, len: length - leadF - videoLen, start: startFrames + leadF + videoLen, children: [] });
   /** The spine element a clip starting `frame` frames into the project (after the lead-in) hangs from, and that frame in its own time. */
@@ -573,21 +668,25 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
 
   tracks.forEach((track, i) => {
     for (const whole of partitionClips(track.lines, track.duration, fps)) {
-      // Only the part inside the cut, read from the same place in the file.
-      const clip = { ...whole, from: Math.max(whole.from, cutS), to: Math.min(whole.to, cutE) };
-      if (clip.to <= clip.from) continue;
-      const at = startFrames + clip.from;
-      const { el, local } = anchor(clip.from - cutS);
-      const attrs = `ref="a${i + 1}" lane="${-(i + 1)}" name="${xml(clip.name)}" offset="${t(local)}" start="${t(at)}" duration="${t(clip.to - clip.from)}" audioRole="dialogue"`;
-      if (clip.notes.length === 0) {
-        el.children.push(`<asset-clip ${attrs}/>`);
-        continue;
-      }
-      const markers = clip.notes.map((n) => {
-        const frame = startFrames + Math.min(Math.max(n.at, clip.from), clip.to - 1);
-        return `  <marker start="${t(frame)}" duration="${t(1)}" value="${xml(n.note)}"/>`;
+      // Only the parts inside the cut's stretches, read from the same place in the file; a line's notes go on its first part.
+      const pieces = segs
+        .map((seg) => ({ seg, from: Math.max(whole.from, seg.s), to: Math.min(whole.to, seg.e) }))
+        .filter((piece) => piece.to > piece.from);
+      pieces.forEach(({ seg, from, to }, n) => {
+        const clip = { ...whole, from, to, notes: n === 0 ? whole.notes : [] };
+        const at = startFrames + clip.from;
+        const { el, local } = anchor(seg.p + clip.from - seg.s);
+        const attrs = `ref="a${i + 1}" lane="${-(i + 1)}" name="${xml(clip.name)}" offset="${t(local)}" start="${t(at)}" duration="${t(clip.to - clip.from)}" audioRole="dialogue"`;
+        if (clip.notes.length === 0) {
+          el.children.push(`<asset-clip ${attrs}/>`);
+          return;
+        }
+        const markers = clip.notes.map((note) => {
+          const frame = startFrames + Math.min(Math.max(note.at, clip.from), clip.to - 1);
+          return `  <marker start="${t(frame)}" duration="${t(1)}" value="${xml(note.note)}"/>`;
       });
       el.children.push([`<asset-clip ${attrs}>`, ...markers, '</asset-clip>'].join('\n'));
+      });
     }
   });
   const indent = (text, pad) => text.split('\n').map((l) => pad + l).join('\n');
@@ -676,10 +775,15 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     el.children.push(inner.length === 0 ? `<asset-clip ${attrs}/>` : [`<asset-clip ${attrs}>`, ...inner.map((l) => `  ${l}`), '</asset-clip>'].join('\n'));
   }
   if (guide) {
-    const { el, local } = anchor(0);
-    el.children.push(
-      `<asset-clip ref="${guideId}" lane="${-(tracks.length + soundLanes + 1)}" name="Original (guide)" offset="${t(local)}" start="${t((guide.start || 0) + cutS)}" duration="${t(Math.max(1, kept(frames(guide.duration))))}" enabled="0" audioRole="dialogue"/>`
-    );
+    const guideFrames = frames(guide.duration);
+    const parts = segs.filter((seg) => Math.min(guideFrames, seg.e) > seg.s);
+    for (const [n, seg] of (parts.length > 0 ? parts : [segs[0]]).entries()) {
+      const { el, local } = anchor(seg.p);
+      const len = parts.length > 0 ? Math.min(guideFrames, seg.e) - seg.s : Math.max(1, kept(guideFrames));
+      el.children.push(
+        `<asset-clip ref="${guideId}" lane="${-(tracks.length + soundLanes + 1)}" name="Original (guide)${n > 0 ? ` ${n + 1}` : ''}" offset="${t(local)}" start="${t((guide.start || 0) + seg.s)}" duration="${t(Math.max(1, len))}" enabled="0" audioRole="dialogue"/>`
+      );
+    }
   }
 
   const spineXml = spine.map((el) => {

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Blend, Crop, Gauge, Move, Snowflake, SunDim } from 'lucide-react';
 import { InspectorCard, InspectorRange } from './InspectorCard';
+import { DynamicZoomRow } from './DynamicZoomRow';
 import { KeyedRange, keyControl } from './KeyedRange';
 import {
   DISSOLVE_SECONDS,
@@ -20,6 +21,10 @@ import {
   withKey,
   withoutParams,
   TRANSFORM_KEYS,
+  CROP_KEYS,
+  cropAt,
+  dynamicZoomKeys,
+  type DynamicZoom,
   type ClipKeys,
   type KeyParam,
   insertTrack,
@@ -113,13 +118,19 @@ export const ClipPanel: React.FC<{
   const kt = playhead - base;
   const now = transformAt(t, keys, kt);
   const opacityNow = Math.min(1, Math.max(0, keyValue(keys?.opacity, kt, opacity)));
+  const cropNow = cropAt(c, keys, kt);
   const keyedT = hasKeys(keys, TRANSFORM_KEYS);
+  const keyedC = hasKeys(keys, CROP_KEYS);
+  const CROP_SIDE: Partial<Record<KeyParam, keyof ClipCrop>> = { cropLeft: 'left', cropRight: 'right', cropTop: 'top', cropBottom: 'bottom' };
   /** Saves new keyframes; `plain` is the value a setting keeps when its last keyframe goes. */
   const applyKeys = (param: KeyParam) => (next: ClipKeys | null, plain?: number) => {
     let out: VideoInsert = { ...clip, keys: next ?? undefined };
     if (plain !== undefined) {
       if (param === 'opacity') out = { ...out, opacity: plain >= 0.999 ? undefined : plain };
-      else {
+      else if (CROP_SIDE[param]) {
+        const cut = { ...c, [CROP_SIDE[param] as keyof ClipCrop]: plain };
+        out = { ...out, crop: cut.left || cut.right || cut.top || cut.bottom ? cut : undefined };
+      } else {
         const moved = { ...t, [param]: plain };
         out = { ...out, transform: moved.zoom === 1 && moved.x === 0 && moved.y === 0 && moved.rotation === 0 ? undefined : moved };
       }
@@ -133,7 +144,13 @@ export const ClipPanel: React.FC<{
     if (keys?.[param]?.length) {
       if (under) onChange({ ...clip, keys: withKey(keys, param, kt, v) });
     } else if (param === 'opacity') onChange({ ...clip, opacity: v >= 0.999 ? undefined : v });
+    else if (CROP_SIDE[param]) setC({ [CROP_SIDE[param] as keyof ClipCrop]: v });
     else setT({ [param]: v });
+  };
+  /** A dynamic zoom over the whole clip, from its size and place at its start. */
+  const dynamicZoom = (kind: DynamicZoom) => {
+    const from = clip.start - base;
+    onChange({ ...clip, keys: dynamicZoomKeys(keys, transformAt(t, keys, from), from, end - base, kind) ?? undefined });
   };
   const fadeMax = Math.max(0.1, Math.min(10, length));
   return (
@@ -163,23 +180,22 @@ export const ClipPanel: React.FC<{
         <KeyedRange label="Position X" value={now.x} min={-1} max={1} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={keyed('x', now.x)} />
         <KeyedRange label="Position Y" value={now.y} min={-1} max={1} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={keyed('y', now.y)} />
         <KeyedRange label="Rotation" value={now.rotation} min={-180} max={180} step={0.5} shown={`${now.rotation.toFixed(1)}°`} onChange={(v) => set('rotation', v)} keyed={keyed('rotation', now.rotation)} />
+        <DynamicZoomRow onPick={dynamicZoom} what="the clip" />
       </InspectorCard>
 
       <InspectorCard
         icon={Crop}
         title="Crop"
-        value={c.left || c.right || c.top || c.bottom ? 'Cropped' : 'None'}
-        open={Boolean(clip.crop)}
-        onReset={() => onChange({ ...clip, crop: undefined })}
-        resetDisabled={!clip.crop}
-        resetTip="Keep the whole picture"
+        value={keyedC ? 'Keyframed' : c.left || c.right || c.top || c.bottom ? 'Cropped' : 'None'}
+        open={Boolean(clip.crop) || keyedC}
+        onReset={() => onChange({ ...clip, crop: undefined, keys: withoutParams(keys, CROP_KEYS) ?? undefined })}
+        resetDisabled={!clip.crop && !keyedC}
+        resetTip="Keep the whole picture, with no keyframes"
       >
-        <div className="flex flex-col gap-2.5">
-          <InspectorRange label="Left" value={c.left} min={0} max={0.45} step={0.005} shown={`${Math.round(c.left * 100)} %`} onChange={(left) => setC({ left })} />
-          <InspectorRange label="Right" value={c.right} min={0} max={0.45} step={0.005} shown={`${Math.round(c.right * 100)} %`} onChange={(right) => setC({ right })} />
-          <InspectorRange label="Top" value={c.top} min={0} max={0.45} step={0.005} shown={`${Math.round(c.top * 100)} %`} onChange={(top) => setC({ top })} />
-          <InspectorRange label="Bottom" value={c.bottom} min={0} max={0.45} step={0.005} shown={`${Math.round(c.bottom * 100)} %`} onChange={(bottom) => setC({ bottom })} />
-        </div>
+        <KeyedRange label="Left" value={cropNow.left} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.left * 100)} %`} onChange={(v) => set('cropLeft', v)} keyed={keyed('cropLeft', cropNow.left)} />
+        <KeyedRange label="Right" value={cropNow.right} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.right * 100)} %`} onChange={(v) => set('cropRight', v)} keyed={keyed('cropRight', cropNow.right)} />
+        <KeyedRange label="Top" value={cropNow.top} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.top * 100)} %`} onChange={(v) => set('cropTop', v)} keyed={keyed('cropTop', cropNow.top)} />
+        <KeyedRange label="Bottom" value={cropNow.bottom} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.bottom * 100)} %`} onChange={(v) => set('cropBottom', v)} keyed={keyed('cropBottom', cropNow.bottom)} />
       </InspectorCard>
 
       <InspectorCard

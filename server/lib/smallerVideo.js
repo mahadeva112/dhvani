@@ -61,7 +61,21 @@ const ENCODERS = [
   { name: 'libx264', label: 'Processor', platforms: null, pix: 'yuv420p', args: (rate) => ['-preset', 'veryfast', '-crf', '26', '-maxrate', rate * 1.5, '-bufsize', rate * 2] },
 ];
 
-let encodersPromise = null;
+/** H.265 (HEVC) encoders for Video edit's exports, fastest first, the processor last. */
+const HEVC_ENCODERS = [
+  { name: 'hevc_nvenc', label: 'NVIDIA', platforms: ['win32', 'linux'], pix: 'yuv420p', args: (rate) => ['-preset', 'p4', '-rc', 'vbr', '-b:v', rate, '-maxrate', rate * 1.5, '-bufsize', rate * 2] },
+  { name: 'hevc_qsv', label: 'Intel', platforms: ['win32', 'linux'], pix: 'nv12', args: (rate) => ['-preset', 'faster', '-b:v', rate, '-maxrate', rate * 1.5, '-bufsize', rate * 2] },
+  { name: 'hevc_amf', label: 'AMD', platforms: ['win32'], pix: 'yuv420p', args: (rate) => ['-quality', 'speed', '-rc', 'vbr_peak', '-b:v', rate, '-maxrate', rate * 1.5] },
+  { name: 'hevc_videotoolbox', label: 'Apple', platforms: ['darwin'], pix: 'yuv420p', args: (rate) => ['-b:v', rate, '-maxrate', rate * 1.5] },
+  { name: 'libx265', label: 'Processor', platforms: null, pix: 'yuv420p', args: (rate) => ['-preset', 'medium', '-b:v', rate, '-x265-params', 'log-level=error'] },
+];
+/** ProRes for a master (.mov), on the processor. */
+const PRORES_ENCODERS = [{ name: 'prores_ks', label: 'Processor', platforms: null, pix: 'yuv422p10le', args: () => ['-profile:v', '2', '-vendor', 'apl0'] }];
+/** VP9 for the web (.webm), on the processor. */
+const VP9_ENCODERS = [{ name: 'libvpx-vp9', label: 'Processor', platforms: null, pix: 'yuv420p', args: (rate) => ['-b:v', rate, '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1'] }];
+const ENCODER_LISTS = { h264: ENCODERS, h265: HEVC_ENCODERS, prores: PRORES_ENCODERS, vp9: VP9_ENCODERS };
+
+const encodersByKind = new Map();
 
 /** Runs ffmpeg, reporting each `-progress` block's out_time in seconds; aborting `signal` kills it. */
 export const runWithProgress = (binary, args, { signal, onTime } = {}) =>
@@ -100,13 +114,14 @@ export const runWithProgress = (binary, args, { signal, onTime } = {}) =>
  * ffmpeg can still fail without its card or driver, so each makes a tenth
  * of a second of picture before it is trusted. Asked once per run.
  */
-export const workingEncoders = () => {
-  if (encodersPromise) return encodersPromise;
-  encodersPromise = (async () => {
+export const workingEncoders = (kind = 'h264') => {
+  const list = ENCODER_LISTS[kind] ?? ENCODERS;
+  if (encodersByKind.has(kind)) return encodersByKind.get(kind);
+  const found = (async () => {
     const binary = await ffmpegBinary();
     if (!binary) return [];
     const working = [];
-    for (const encoder of ENCODERS) {
+    for (const encoder of list) {
       if (encoder.platforms && !encoder.platforms.includes(process.platform)) continue;
       try {
         await runWithProgress(binary, [
@@ -121,10 +136,11 @@ export const workingEncoders = () => {
         // Not on this machine.
       }
     }
-    logger.info(`Video encoders here: ${working.map((e) => e.name).join(', ') || 'none'}`);
+    logger.info(`Video encoders here${kind === 'h264' ? '' : ` (${kind})`}: ${working.map((e) => e.name).join(', ') || 'none'}`);
     return working;
   })();
-  return encodersPromise;
+  encodersByKind.set(kind, found);
+  return found;
 };
 
 /** The encoder a copy would use now, as a label for the window ("NVIDIA"), or null. */

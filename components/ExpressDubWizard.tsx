@@ -1,4 +1,7 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback, useContext } from 'react';
+import { updateQueueItem } from '../services/renderQueue';
+import type { ExportSettings } from '../services/exportPresets';
+import { useVideoTimecodeFps } from './useVideoTimecodeFps';
 import { AiMarksContext } from './AiEditChip';
 import { settleAiExport } from '../services/appBridge';
 import { createPortal } from 'react-dom';
@@ -1085,8 +1088,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [videoExportOpen, setVideoExportOpen] = useState(false);
   /** A local video to watch the dub against; it is only looked at, never part of the project. */
   const reviewVideo = useProjectReviewVideo(activeJob?.id, activeJob?.file);
+  useVideoTimecodeFps(reviewVideo.video?.url);
   /** An MP4 an AI app asked for (dhvani_app_export_video): Video edit opens and its Export window runs by itself. */
-  const [aiExport, setAiExport] = useState<{ requestId: string; jobId: string; name: string; folder: string; quality: 'high' | 'standard' | 'small' } | null>(null);
+  // An export asked for from outside the window: an AI app's, or the render queue's (with its settings and item).
+  const [aiExport, setAiExport] = useState<{ requestId: string; jobId: string; name: string; folder: string; quality: 'high' | 'standard' | 'small'; settings?: ExportSettings; autoDialogue?: boolean; queueItemId?: string } | null>(null);
+  /** The Export window starts afresh for each asked-for export, and keeps its finished state after one. */
+  const exportKey = useRef('own');
+  if (aiExport && exportKey.current !== aiExport.requestId) exportKey.current = aiExport.requestId;
   useEffect(() => {
     const onAsk = (event: Event) => {
       const ask = (event as CustomEvent).detail;
@@ -6164,6 +6172,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           {videoEditOpen && timingOpen && reviewVideo.video && (
             <VideoEditWindow
               key={activeJob.id}
+              trackPeaks={trackPeaks}
               lineTexts={(ids) =>
                 ids.flatMap((id) => {
                   const seg = segments.find((s) => String(s.id) === id);
@@ -6243,7 +6252,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   <button
                     type="button"
                     onClick={() => setDavinciOpen(true)}
-                    title={info.trim ? 'Export for DaVinci Resolve. Resolve gets the whole timeline: the trim cuts only the MP4.' : 'Export for DaVinci Resolve: the dub, the captions and the video on a timeline'}
+                    title={info.trim ? 'Export for DaVinci Resolve: the timeline as cut here (the trim and V1 pieces cut out)' : 'Export for DaVinci Resolve: the dub, the captions and the video on a timeline'}
                     className="h-8 px-3 rounded-lg border border-edge text-[12.5px] font-medium text-slate-200 hover:text-white hover:bg-slate-800 flex items-center gap-1.5 cursor-default"
                   >
                     <FileOutput className="w-3.5 h-3.5" /> DaVinci
@@ -6258,14 +6267,24 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   </button>
                   {videoExportOpen && reviewVideo.video && (
                     <VideoExportWindow
+                      key={exportKey.current}
+                      queueInfo={{ jobId: activeJob.id, project: `${projectFileStem(activeJob)} · ${targetLanguage}` }}
                       auto={
                         aiExport && aiExport.jobId === activeJob.id
                           ? {
                               name: aiExport.name,
                               folder: aiExport.folder,
                               quality: aiExport.quality,
+                              settings: aiExport.settings,
+                              autoDialogue: aiExport.autoDialogue,
+                              queueItemId: aiExport.queueItemId,
+                              onProgress: aiExport.queueItemId
+                                ? (p) => updateQueueItem(aiExport.queueItemId!, { phase: p.phase, share: p.share })
+                                : undefined,
                               onDone: (outcome) => {
                                 settleAiExport(aiExport.requestId, outcome);
+                                // The queue goes on to the next: this window closes; an AI app's stays to show the file.
+                                if (aiExport.queueItemId) setVideoExportOpen(false);
                                 setAiExport(null);
                               },
                             }

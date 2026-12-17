@@ -28,7 +28,13 @@ export function timelinePatch(job:BatchJob, edit:TimelineChange): Partial<BatchJ
     const t = edit.trim;
     if (t && (!Number.isFinite(t.start) || !Number.isFinite(t.end) || t.start < 0 || t.end-t.start < 1))
       throw Error('A project trim must keep at least one second.');
-    patch.videoTrim = t ? { start:t.start, end:t.end } : null;
+    // V1's cut points and cut-out pieces stay unless the change gives its own pieces.
+    const had = job.videoTrim;
+    patch.videoTrim = t ? {
+      start:t.start, end:t.end,
+      ...(had?.splits?.length && { splits:had.splits }),
+      ...(Array.isArray(t.removed) ? { removed:t.removed } : had?.removed?.length ? { removed:had.removed } : {}),
+    } : null;
   }
   if (edit.frame !== undefined) patch.videoFrame = edit.frame ? normalizeFrame({...job.videoFrame,...edit.frame}) : null;
   if (edit.mix !== undefined) patch.videoMix = edit.mix ? normalizeVideoMix({...job.videoMix,...edit.mix}) : null;

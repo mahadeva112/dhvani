@@ -234,6 +234,17 @@
 /* Video edit's track heads, as in Resolve (Mock A, 2026-12-04): a badge (V1, ST1, A1…),
    the name, and every button always in sight; a colour edge in place of the dot.
    A head's own mono id (V1) is its badge; a head without one gets `data-badge`. */
+/*
+ * Video edit's expert look (Mock A, 2026-12-17), as Resolve's Edit page:
+ * square-ish boxes inside the flat panels, flat Inspector section bands,
+ * labels set right against their values, values in the app's indigo.
+ * Only inside Video edit (.ve-pro); round pills and switches stay round.
+ */
+.ve-pro :is(.rounded-xl, .rounded-2xl, .rounded-lg) { border-radius: 4px; }
+.ve-pro .rounded-md { border-radius: 3px; }
+.ve-pro [data-inspector-section] > div:first-child { border-radius: 2px; background: var(--color-slate-950); border-color: #000; }
+.ve-pro [data-inspector-section] label > span.w-\[84px\] { text-align: right; color: var(--color-slate-500); }
+.ve-pro [data-inspector-section] label > span.w-\[58px\] { color: #a5b4fc; }
 .pro-heads .calm-row { position: relative; }
 .pro-heads .calm-row > span.font-mono,
 .pro-heads .calm-row[data-badge]::before {

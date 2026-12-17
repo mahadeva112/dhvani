@@ -515,3 +515,62 @@ test('Generate boxes: saved boxes and takes come back clean, takes only for clip
   assert.equal(saved.takes.c1.shown, 1);
   assert.deepEqual(cleanGenerations(null, new Set()), { boxes: [], takes: {} });
 });
+
+test('V1 cuts: Blade, leave a piece out, put it back, join', async () => {
+  const { splitV1, toggleV1Piece, joinV1, v1Pieces, keptSpans, keptLength, skipRemoved } = await import('./videoEdit.ts');
+  const whole = clampTrim(null, 60);
+  const a = splitV1(whole, 10, 60)!;
+  const b = splitV1(a, 20, 60)!;
+  assert.deepEqual(b.splits, [10, 20]);
+  assert.equal(splitV1(b, 20.01, 60), null, 'on a cut already');
+  assert.equal(splitV1(b, 0.01, 60), null, 'at an end');
+  assert.equal(isTrimmed(b, 60), true, 'cut points alone are kept');
+  const out = toggleV1Piece(b, { start: 10, end: 20 }, 60)!;
+  assert.deepEqual(out.removed, [{ start: 10, end: 20 }]);
+  assert.deepEqual(v1Pieces(out).map((p) => p.removed), [false, true, false]);
+  assert.deepEqual(keptSpans(out), [{ start: 0, end: 10 }, { start: 20, end: 60 }]);
+  assert.equal(keptLength(out), 50);
+  assert.equal(skipRemoved(12, out), 20);
+  assert.equal(skipRemoved(12, out, true), 9.999);
+  assert.equal(skipRemoved(25, out), 25);
+  assert.equal(joinV1(out, 10, 60), null, 'a kept piece and a removed one stay apart');
+  const back = toggleV1Piece(out, { start: 10, end: 20 }, 60)!;
+  assert.equal(back.removed, undefined);
+  assert.deepEqual(joinV1(back, 10, 60)!.splits, [20]);
+  // Never everything out.
+  assert.equal(toggleV1Piece(clampTrim(null, 60), { start: 0, end: 60 }, 60), null);
+  // The ends move: removed pieces stay inside them.
+  assert.deepEqual(clampTrim({ ...out, start: 15 }, 60), { start: 15, end: 60, splits: [20], removed: [{ start: 15, end: 20 }] });
+});
+
+test('keyframe eases, moving a keyframe time, crop keys and dynamic zoom', async () => {
+  const { keyValue, cleanKeys, withEase, easeAt, withKey, moveKeyTime, cropAt, dynamicZoomKeys, shiftKeys, mainKeys } = await import('./videoEdit.ts');
+  assert.ok(keyValue([{ t: 0, v: 0, e: 'out' }, { t: 2, v: 1 }], 1, 9) > 0.5, 'ease out is past half at the middle');
+  // Eases survive cleaning, shifting and changing the value; linear is not stored.
+  const keys = cleanKeys({ zoom: [{ t: 0, v: 1, e: 'inOut' }, { t: 2, v: 2, e: 'linear' }], x: [{ t: 0, v: 0, e: 'bogus' }] });
+  assert.deepEqual(keys, { zoom: [{ t: 0, v: 1, e: 'inOut' }, { t: 2, v: 2 }], x: [{ t: 0, v: 0 }] });
+  assert.equal(shiftKeys(keys, 1)?.zoom?.[0].e, 'inOut');
+  assert.equal(withKey(keys, 'zoom', 0, 1.5).zoom?.[0].e, 'inOut');
+  assert.equal(easeAt(keys, 0), 'mixed');
+  const eased = withEase(keys, 0, 'hold');
+  assert.equal(easeAt(eased, 0), 'hold');
+  assert.equal(easeAt(withEase(eased, 0, 'linear'), 0), 'linear');
+  // Dragging a keyframe time moves every setting there and stops short of its neighbours.
+  const three = cleanKeys({ zoom: [{ t: 0, v: 1 }, { t: 1, v: 2 }, { t: 2, v: 3 }], x: [{ t: 1, v: 0.1 }] });
+  const moved = moveKeyTime(three, 1, 1.4);
+  assert.equal(moved.at, 1.4);
+  assert.deepEqual(moved.keys?.zoom?.map((k) => k.t), [0, 1.4, 2]);
+  assert.deepEqual(moved.keys?.x?.map((k) => k.t), [1.4]);
+  assert.ok(moveKeyTime(three, 1, 5).at < 2, 'not past the next keyframe');
+  // Crop keys: each side from its keys, the rest plain, held in range.
+  const crop = cropAt({ left: 0.1, right: 0, top: 0, bottom: 0 }, { cropRight: [{ t: 0, v: 0 }, { t: 2, v: 0.4 }] }, 1);
+  assert.deepEqual(crop, { left: 0.1, right: 0.2, top: 0, bottom: 0 });
+  assert.equal(mainKeys({ keys: { zoom: [{ t: 0, v: 1 }], cropLeft: [{ t: 0, v: 0.2 }] } })?.cropLeft, undefined, 'V1 has no crop keys');
+  // Dynamic zoom: two keyframes at the ends, easing in and out, keeping other keyframes.
+  const dz = dynamicZoomKeys({ rotation: [{ t: 0, v: 5 }], zoom: [{ t: 0.5, v: 3 }] }, { zoom: 1, x: 0, y: 0, rotation: 0 }, 1, 5, 'in');
+  assert.deepEqual(dz?.zoom, [{ t: 1, v: 1, e: 'inOut' }, { t: 5, v: 1.15 }]);
+  assert.deepEqual(dz?.rotation, [{ t: 0, v: 5 }]);
+  const pan = dynamicZoomKeys(null, { zoom: 1, x: 0, y: 0, rotation: 0 }, 0, 4, 'panLeft');
+  assert.ok((pan?.x?.[0].v ?? 0) > 0 && (pan?.x?.[1].v ?? 0) < 0, 'pans left');
+  assert.ok(Math.abs(pan?.x?.[0].v ?? 1) <= (1.15 - 1) / 2, 'no edge shows');
+});

@@ -2,6 +2,7 @@ import { DhvaniApiError, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithPro
 import { captionFont, drawCaption, styleForCue, type CaptionCue, type CaptionStyle } from './captionStyle';
 import { DEFAULT_TRANSFORM, hasKeys, insertLayers, isMoved, shiftKeys, transformAt, type ClipKeys, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
 import { overlayRun, type ExportQuality } from './videoExportPlan';
+import { codecExt, type ExportFormat } from './exportPresets';
 import { drawTextCover, drawTextItem, loadCovers, type TextItem } from './textOverlay';
 import { looksForExport, type VideoLook } from './videoLooks';
 import { MaskStore, cutFrameInto, drawBehindTexts, frameAt, framePlace, loadPersonCutout, openHiddenVideo, readFps, type PersonMask } from './personCutout';
@@ -27,6 +28,9 @@ export interface VideoExportResult {
   path: string;
   bytes: number;
   encoder: string;
+  /** What it was made as ("H.265"), and its frame rate when one was asked for. */
+  format?: string;
+  fps?: string | null;
   width: number;
   height: number;
   duration: number;
@@ -99,9 +103,12 @@ export const exportVideoMp4 = async ({
   transform = null,
   transformKeys = null,
   leadIn = 0,
+  format = null,
   signal,
   onProgress,
 }: {
+  /** The codec, frame rate, bitrate and sound (pack 3); null makes an H.264 MP4 by quality. */
+  format?: ExportFormat | null;
   video: Blob;
   videoName: string;
   inserts?: VideoInsert[] | null;
@@ -280,6 +287,15 @@ export const exportVideoMp4 = async ({
       replace,
       start: trim.start,
       end: trim.end,
+      // V1 pieces cut away in Video edit: the server leaves them out after drawing everything else.
+      ...(trim.removed?.length && { cuts: trim.removed }),
+      ...(format && {
+        codec: format.codec,
+        fps: format.fps,
+        bitrateMbps: format.bitrateMbps,
+        audioKbps: format.audioKbps,
+        sampleRate: format.sampleRate || undefined,
+      }),
       leadIn: leadIn > 0 ? leadIn : undefined,
       width: size.width,
       height: size.height,
@@ -346,33 +362,35 @@ export const defaultVideoFolder = () => apiJson<{ folder: string }>('/video-expo
 
 type DesktopSave = (options: { title?: string; defaultPath?: string; filters?: { name: string; extensions: string[] }[] }) => Promise<string | null>;
 
-/** Splits "D:\Dubs\talk.mp4" into its folder and its name without .mp4. */
+/** Splits "D:\Dubs\talk.mp4" into its folder and its name without .mp4 (or .mov, .webm). */
 export const splitVideoPath = (full: string) => {
   const cut = Math.max(full.lastIndexOf('\\'), full.lastIndexOf('/'));
   const folder = cut > 0 ? full.slice(0, cut) : full;
   // "D:\talk.mp4" keeps its drive's root, not a bare "D:".
-  return { folder: /^[A-Za-z]:$/.test(folder) ? `${folder}\\` : folder, name: full.slice(cut + 1).replace(/\.mp4$/i, '') };
+  return { folder: /^[A-Za-z]:$/.test(folder) ? `${folder}\\` : folder, name: full.slice(cut + 1).replace(/\.(mp4|mov|webm)$/i, '') };
 };
 
 /**
  * The system's Save dialog for the MP4: the desktop app's own, else one the
  * server opens on this machine. Answers the path picked, or null.
  */
-export const pickVideoSavePath = async (folder: string, name: string): Promise<string | null> => {
+export const pickVideoSavePath = async (folder: string, name: string, ext: 'mp4' | 'mov' | 'webm' = 'mp4'): Promise<string | null> => {
   const pickSave = (window as unknown as { dhvaniFiles?: { pickSave?: DesktopSave } }).dhvaniFiles?.pickSave;
   const sep = folder.includes('/') && !folder.includes('\\') ? '/' : '\\';
   if (pickSave) {
     const picked = await pickSave({
-      title: 'Export MP4',
-      defaultPath: folder ? `${folder.replace(/[\\/]+$/, '')}${sep}${name}.mp4` : `${name}.mp4`,
-      filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
+      title: 'Export video',
+      defaultPath: folder ? `${folder.replace(/[\\/]+$/, '')}${sep}${name}.${ext}` : `${name}.${ext}`,
+      filters: [{ name: ext === 'mov' ? 'QuickTime movie' : ext === 'webm' ? 'WebM video' : 'MP4 video', extensions: [ext] }],
     });
     if (!picked) return null;
-    return /\.mp4$/i.test(picked) ? picked : `${picked}.mp4`;
+    return picked.toLowerCase().endsWith(`.${ext}`) ? picked : `${picked}.${ext}`;
   }
-  const { path } = await apiJson<{ path: string | null }>('/video-export/pick', { body: { folder, name }, retry: false });
+  const { path } = await apiJson<{ path: string | null }>('/video-export/pick', { body: { folder, name, ext }, retry: false });
   return path;
 };
+
+export { codecExt };
 
 /** Shows a finished MP4 in Explorer or Finder. */
 export const revealExportedVideo = (path: string) => apiJson('/video-export/reveal', { body: { path } });

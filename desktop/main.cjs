@@ -193,6 +193,21 @@ let savesFlushed = false;
 /** A quit was asked for (not only the window closed): once the saves are done, the app quits, on macOS too. */
 let quitRequested = false;
 
+/** What the page is still making that closing would stop (the render queue), as a sentence; '' for nothing. */
+const pageBusyWork = async () => {
+  const contents = mainWindow?.webContents;
+  if (!contents || contents.isDestroyed()) return '';
+  try {
+    const said = await Promise.race([
+      contents.executeJavaScript('window.__dhvaniBusyWork ? window.__dhvaniBusyWork() : ""', true),
+      new Promise((resolve) => setTimeout(() => resolve(''), 2000)),
+    ]);
+    return typeof said === 'string' ? said : '';
+  } catch {
+    return '';
+  }
+};
+
 /**
  * Waits until the page has finished writing projects to this computer
  * (services/pendingSaves.ts), so closing or installing an update never cuts a
@@ -1295,15 +1310,47 @@ const createWindow = () => {
 
   watchForFreezes(mainWindow);
 
-  // Closing (or quitting, or installing an update on close) waits for projects still being saved.
+  // Closing (or quitting, or installing an update on close) asks first while the render queue is making
+  // videos, then waits for projects still being saved.
+  let closeAsked = false;
   mainWindow.on('close', (event) => {
     if (savesFlushed) return;
     event.preventDefault();
-    waitForPageSaves().then(() => {
-      savesFlushed = true;
-      if (quitRequested) app.quit();
-      else mainWindow?.close();
-    });
+    if (closeAsked) return;
+    closeAsked = true;
+    pageBusyWork()
+      .then(async (busy) => {
+        if (busy && mainWindow && !mainWindow.isDestroyed()) {
+          const { response } = await dialog.showMessageBox(mainWindow, {
+            type: 'question',
+            buttons: ['Keep making them', 'Close anyway'],
+            defaultId: 0,
+            cancelId: 0,
+            title: 'Dhvani',
+            message: busy,
+            detail: 'Closing stops the one being made; the rest wait in the queue for next time.',
+          });
+          if (response === 0) {
+            quitRequested = false;
+            return false;
+          }
+        }
+        return true;
+      })
+      .then((go) => {
+        if (!go) {
+          closeAsked = false;
+          return;
+        }
+        return waitForPageSaves().then(() => {
+          savesFlushed = true;
+          if (quitRequested) app.quit();
+          else mainWindow?.close();
+        });
+      })
+      .catch(() => {
+        closeAsked = false;
+      });
   });
 
   mainWindow.on('closed', () => {

@@ -27,16 +27,35 @@ export const clipLook = (clip = {}) => ({
   opacity: within(finite(clip.opacity, 1), 0, 1),
 });
 
-/** The value at `t` between keyframes (straight), held outside them; `fallback` with none. As services/videoEdit.ts keyValue. */
+/** A share `u` (0–1) of the way between two keyframes, as the first one's ease `e` shapes it. As services/videoEdit.ts easeShare. */
+export const easeShare = (e, u) => {
+  const p = Math.min(1, Math.max(0, u));
+  switch (e) {
+    case 'in':
+      return p * p;
+    case 'out':
+      return 1 - (1 - p) * (1 - p);
+    case 'inOut':
+      return p * p * (3 - 2 * p);
+    case 'hold':
+      return 0;
+    default:
+      return p;
+  }
+};
+
+/** The value at `t` between keyframes (as each one's ease says), held outside them; `fallback` with none. As services/videoEdit.ts keyValue. */
 export const keyValue = (list, t, fallback) => {
   if (!list || list.length === 0) return fallback;
   if (t <= list[0].t) return list[0].v;
+  const last = list[list.length - 1];
+  if (t >= last.t) return last.v;
   for (let n = 1; n < list.length; n++) {
     const a = list[n - 1];
     const b = list[n];
-    if (t <= b.t) return b.t - a.t > 0 ? a.v + ((b.v - a.v) * (t - a.t)) / (b.t - a.t) : b.v;
+    if (t < b.t) return b.t - a.t > 0 ? a.v + (b.v - a.v) * easeShare(a.e, (t - a.t) / (b.t - a.t)) : b.v;
   }
-  return list[list.length - 1].v;
+  return last.v;
 };
 
 /** Same numbers as videoEdit.ts `layerPlacement`: fitted size (w, h), the kept part's size after zoom, and its middle in frame pixels. */

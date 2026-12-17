@@ -607,3 +607,52 @@ test('the Screen page replacements go in as stills on a track over the clips, fa
   // The timeline runs to the last still's end (22 s), past the 10 s dub.
   assert.match(out, /<sequence format="r1" duration="550\/25s"/);
 });
+
+test('V1 pieces cut away in Video edit close up: each kept stretch of the video, the dub and the clips comes right after the last', () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 10, start: 0, hasVideo: true, hasAudio: true, width: 1280, height: 720, rate: '25', sampleRate: 48000, channels: 2 };
+  const shot = { duration: 30, start: 0, hasVideo: true, hasAudio: true, width: 1280, height: 720, rate: '25', sampleRate: 48000, channels: 2 };
+  const shotFile = path.join(dir, 'Talk - insert 1 - shot.mp4');
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    startTimecode: '01:00:00:00',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 10, sampleRate: 48000, channels: 1, lines: [{ start: 1, end: 3, name: '1 a' }, { start: 8.5, end: 9.5, name: '2 b' }] }],
+    video,
+    guide: video,
+    inserts: [
+      { file: shotFile, info: shot, track: 2, start: 2, from: 4, length: 3, enabled: true },
+      { file: shotFile, info: shot, track: 2, start: 8, from: 0, length: 1, enabled: true },
+    ],
+    cut: { start: 0, end: 10, removed: [{ start: 4, end: 6 }] },
+  });
+  // Two pieces of V1, back to back: 0–4 s, then 6–10 s of the file.
+  assert.match(out, /<asset-clip ref="s1" name="Talk - original.mp4" offset="90000\/25s" start="0s" duration="100\/25s">/);
+  assert.match(out, /<asset-clip ref="s1" name="Talk - original.mp4" offset="90100\/25s" start="150\/25s" duration="100\/25s">/);
+  assert.match(out, /<sequence format="r1" duration="200\/25s"/);
+  // The second line reads its own place in the dub file, on the second piece.
+  assert.match(out, /name="2 b" offset="150\/25s" start="90150\/25s" duration="100\/25s"/);
+  assert.match(out, /name="1 a" offset="0s" start="90000\/25s" duration="100\/25s"/);
+  // The clip across the removed piece keeps its kept part; the later clip moves up by 2 s.
+  assert.equal((out.match(/name="Talk - insert 1 - shot.mp4" offset=/g) || []).length, 2);
+  assert.match(out, /name="Talk - insert 1 - shot.mp4" offset="50\/25s" start="100\/25s" duration="50\/25s"/);
+  assert.match(out, /name="Talk - insert 1 - shot.mp4" offset="200\/25s" start="0s" duration="25\/25s"/);
+  // The guide in two pieces too.
+  assert.match(out, /name="Original \(guide\)" offset="0s" start="0s" duration="100\/25s"/);
+  assert.match(out, /name="Original \(guide\) 2" offset="150\/25s" start="150\/25s" duration="100\/25s"/);
+});
+
+test('clipAdjustments: an eased keyframe gets in-between points; crop keys animate trim-rect', async () => {
+  const { clipAdjustments } = await import('./davinciExport.js');
+  const opts = { from: 0, len: 100, picture: { width: 1920, height: 1080 }, t: (f) => `${f}/25s`, toFrames: (s) => Math.round(s * 25) };
+  const linear = clipAdjustments({ keys: { zoom: [{ t: 0, v: 1 }, { t: 2, v: 2 }] } }, opts).lines.filter((l) => l.includes('<keyframe ')).length;
+  const eased = clipAdjustments({ keys: { zoom: [{ t: 0, v: 1, e: 'inOut' }, { t: 2, v: 2 }] } }, opts).lines.filter((l) => l.includes('<keyframe '));
+  assert.equal(linear, 2);
+  assert.ok(eased.length > 4, 'more points along the curve');
+  const mid = eased.find((l) => l.includes('time="25/25s"'));
+  assert.match(mid ?? '', /value="1\.5 1\.5"/, 'half way at the middle');
+  const held = clipAdjustments({ keys: { zoom: [{ t: 0, v: 1, e: 'hold' }, { t: 2, v: 2 }] } }, opts).lines.filter((l) => l.includes('<keyframe '));
+  assert.ok(held.some((l) => l.includes('time="49/25s"') && l.includes('value="1 1"')), 'held until a frame before');
+  const crop = clipAdjustments({ keys: { cropLeft: [{ t: 0, v: 0 }, { t: 2, v: 0.2 }] } }, opts).lines.join('\n');
+  assert.match(crop, /<adjust-crop mode="trim">\n  <trim-rect left="0" [^>]*>\n    <param name="left">/);
+});

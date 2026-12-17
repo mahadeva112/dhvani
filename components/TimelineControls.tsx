@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { DEFAULT_TIMECODE_FPS, formatTimecodeAt, fpsLabel, parseTimecode, subscribeTimecodeFps, timecodeBase, timecodeFps } from '../services/timecode';
 import { ChevronsLeft, ChevronsRight, Maximize2, Pause, Play, ZoomIn, ZoomOut } from 'lucide-react';
 import { withAlpha } from './lineColors';
 import { useLiveFrame, useLiveTime } from './useLiveTime';
@@ -16,17 +17,14 @@ const formatClock = (seconds: number, decimals = 1) => {
   return `${m}:${s}`;
 };
 
-/** Frames a second in Video edit's timecode (as its caption nudges and the DaVinci export's default). */
-export const TIMECODE_FPS = 25;
+/** Frames a second the timecodes started with (25); the open video's own rate is `timecodeFps()`. */
+export const TIMECODE_FPS = DEFAULT_TIMECODE_FPS;
 
-/** 3725.4 -> "01:02:05:10", at TIMECODE_FPS. */
-export const formatTimecode = (seconds: number) => {
-  const t = Math.max(0, seconds || 0);
-  const whole = Math.floor(t);
-  const frames = Math.min(TIMECODE_FPS - 1, Math.floor((t - whole) * TIMECODE_FPS + 1e-6));
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(Math.floor(whole / 3600))}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}:${pad(frames)}`;
-};
+/** The frame rate the timecodes count in, drawing again when it changes (a video with another rate opened). */
+export const useTimecodeFps = () => useSyncExternalStore(subscribeTimecodeFps, timecodeFps, timecodeFps);
+
+/** 3725.4 -> "01:02:05:10", at the open video's frame rate. */
+export const formatTimecode = (seconds: number) => formatTimecodeAt(seconds, timecodeFps());
 
 /**
  * The playhead's timecode, frame by frame while playing (read from the audio
@@ -34,16 +32,86 @@ export const formatTimecode = (seconds: number) => {
  * each frame, not the timeline round it; the reported time alone moved it
  * about four times a second, six frames at a jump (2026-12-11).
  */
-export const LiveTimecode: React.FC<{ time: number; isPlaying: boolean; getLiveTime?: () => number | null; /** The lead-in: the clock counts from its start. */ offset?: number }> = ({ time, isPlaying, getLiveTime, offset = 0 }) => (
-  <>{formatTimecode(useLiveTime(time, isPlaying, getLiveTime, 1 / TIMECODE_FPS) + offset)}</>
-);
+export const LiveTimecode: React.FC<{ time: number; isPlaying: boolean; getLiveTime?: () => number | null; /** The lead-in: the clock counts from its start. */ offset?: number }> = ({ time, isPlaying, getLiveTime, offset = 0 }) => {
+  const rate = useTimecodeFps();
+  return <>{formatTimecodeAt(useLiveTime(time, isPlaying, getLiveTime, 1 / rate) + offset, rate)}</>;
+};
+
+/** What a timecode's hover tip says about the keys, unless a timeline gives its own. */
+const PLAY_KEYS = 'Space: play or pause · [ ]: slower, faster · \\: back to 1×';
+
+/**
+ * The playhead's timecode, as `LiveTimecode`, that takes a typed time on a
+ * click (as Resolve's): 01:02:03:04, 1000 for 10 s, +2:10 forward, -10 back.
+ * Enter goes there, Esc or a click away leaves it.
+ */
+export const TimecodeField: React.FC<{
+  time: number;
+  isPlaying: boolean;
+  getLiveTime?: () => number | null;
+  /** The lead-in: the clock counts from its start. */
+  offset?: number;
+  onSeek: (time: number) => void;
+  /** The keys line in the hover tip. */
+  keys?: string;
+  className?: string;
+}> = ({ time, isPlaying, getLiveTime, offset = 0, onSeek, keys = PLAY_KEYS, className = '' }) => {
+  const rate = useTimecodeFps();
+  const [typing, setTyping] = useState<string | null>(null);
+  const [bad, setBad] = useState(false);
+  const title = `Playhead (hours:minutes:seconds:frames, ${fpsLabel(rate)} fps)\nClick to type a time: 01:02:03:04 · 1000 = 10 s · +2:10 forward · -10 back\n${keys}`;
+  if (typing !== null) {
+    return (
+      <input
+        autoFocus
+        value={typing}
+        spellCheck={false}
+        aria-label="Go to timecode"
+        title={title}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => {
+          setTyping(e.target.value);
+          setBad(false);
+        }}
+        onBlur={() => setTyping(null)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') setTyping(null);
+          else if (e.key === 'Enter') {
+            const at = parseTimecode(typing, rate, time + offset);
+            if (at === null) setBad(true);
+            else {
+              onSeek(Math.max(0, at - offset));
+              setTyping(null);
+            }
+          }
+        }}
+        className={`${className} w-[11.5ch] bg-black/60 outline-none rounded-sm px-0.5 -mx-0.5 ring-1 ${bad ? 'ring-rose-500 text-rose-200' : 'ring-indigo-500/70'}`}
+      />
+    );
+  }
+  return (
+    <span
+      role="button"
+      tabIndex={-1}
+      title={title}
+      onClick={() => {
+        setBad(false);
+        setTyping(formatTimecodeAt((getLiveTime?.() ?? time) + offset, rate));
+      }}
+      className={`${className} cursor-text hover:text-white`}
+    >
+      <LiveTimecode time={time} isPlaying={isPlaying} getLiveTime={getLiveTime} offset={offset} />
+    </span>
+  );
+};
 
 /** A timecode ruler's steps, in seconds: whole frames up close, then seconds and minutes. */
-const TIMECODE_STEPS = [0.04, 0.08, 0.2, 0.4, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800];
+const timecodeSteps = (rate: number) => [1 / rate, 2 / rate, 5 / rate, 10 / rate, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800];
 /** Timecode labels are long: fewer of them across the ruler. */
 const TIMECODE_MAX_TICKS = 7;
 /** Smaller ticks between two timecode labels, `step` apart: frames, or a round part of a second. */
-const timecodeMinor = (step: number) => (step <= 0.04 ? 0 : step === 0.08 ? 0.04 : step === 2 ? 0.5 : step === 15 || step === 30 ? 5 : step / 5);
+const timecodeMinor = (step: number, rate: number) => (step <= 1 / rate + 1e-9 ? 0 : Math.abs(step - 2 / rate) < 1e-9 ? 1 / rate : step === 2 ? 0.5 : step === 15 || step === 30 ? 5 : step / 5);
 
 /** Decimals a ruler label needs to tell ticks `step` seconds apart. */
 export const tickDecimals = (step: number) => (step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3);
@@ -464,16 +532,21 @@ export const TimelineRuler: React.FC<{
   };
 
   const tc = marks && timecode;
+  const rate = useTimecodeFps();
+  // Timecode ticks fall on round timecodes, which at 29.97 sit a little after the round seconds (non-drop).
+  const base = timecodeBase(rate);
+  const scale = tc ? base / rate : 1;
+  const tcSteps = timecodeSteps(base);
   const step = tc
-    ? TIMECODE_STEPS.find((s) => windowSeconds / s <= TIMECODE_MAX_TICKS) ?? TIMECODE_STEPS[TIMECODE_STEPS.length - 1]
+    ? tcSteps.find((s) => windowSeconds / s <= TIMECODE_MAX_TICKS) ?? tcSteps[tcSteps.length - 1]
     : RULER_STEPS.find((s) => windowSeconds / s <= MAX_TICKS) ?? RULER_STEPS[RULER_STEPS.length - 1];
   const decimals = tickDecimals(step);
   const label = (t: number) => (tc ? formatTimecode(t + lead) : decimals === 1 ? formatClock(t + lead).replace(/\.0$/, '') : formatClock(t + lead, decimals));
-  const ticks = ticksBetween(Math.max(0, windowStart + lead - behind), windowStart + lead + windowSeconds + ahead, step).map((t) => t - lead);
+  const ticks = ticksBetween(Math.max(0, windowStart + lead - behind) / scale, (windowStart + lead + windowSeconds + ahead) / scale, step).map((t) => t * scale - lead);
   // Smaller ticks between times: four of them, or (timecode) frames and round parts of a second.
-  const minorStep = tc ? timecodeMinor(step) : step / 5;
+  const minorStep = tc ? timecodeMinor(step, base) : step / 5;
   const minor = marks && minorStep > 0
-    ? ticksBetween(Math.max(0, windowStart + lead - behind), windowStart + lead + windowSeconds + ahead, minorStep).filter((t) => Math.abs(t / step - Math.round(t / step)) > 1e-6).map((t) => t - lead)
+    ? ticksBetween(Math.max(0, windowStart + lead - behind) / scale, (windowStart + lead + windowSeconds + ahead) / scale, minorStep).filter((t) => Math.abs(t / step - Math.round(t / step)) > 1e-6).map((t) => t * scale - lead)
     : [];
 
   return (

@@ -52,7 +52,11 @@ import {
   UnfoldVertical,
   Spline,
 } from 'lucide-react';
-import { LiveTimecode, PLAYHEAD_RED, Playhead, TIMECODE_FPS, TimelineRuler, formatTimecode, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
+import { PLAYHEAD_RED, Playhead, TimecodeField, TimelineRuler, formatTimecode, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
+import { timecodeFps } from '../services/timecode';
+
+/** Video edit's playback keys, in its timecode's hover tip. */
+const VIDEO_PLAY_KEYS = 'Space: play or pause · J ◀ K ■ L ▶ (again: 2×, 4×, 8×) · K + J/L or ← →: one frame · Shift + ← →: a second\nI / O: where the MP4 starts and ends · Alt + X: clear them';
 import { MarkerFlags, MarkerLines, MarkerList, newMarker, sortMarkers } from './TimelineMarkers';
 import type { TimelineNote } from '../types';
 import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
@@ -1620,7 +1624,7 @@ export interface VideoTimelineBridge {
   /** Filled in by the timeline on each draw. */
   actions: { current: DubLineActions | null };
   /** What the corner over the heads shows under the playhead's timecode: the whole length, and the speed when it is not 1×. */
-  corner?: { length: number; rate: number };
+  corner?: { length: number; rate: number; /** J's backwards speed (0 when not going back). */ back?: number };
   /** A box dragged over empty lanes with `pick` (see the timeline's onVideoMarquee). */
   onMarquee?: (keys: string[], additive: boolean) => void;
   /** Every clip, text, look and caption of Video edit picked: with every dub line too, a drag moves the whole timeline. */
@@ -2787,7 +2791,8 @@ export const SyncEditTimeline: React.FC<{
     let lead = lead0;
     let cutAt = cut0;
     let moved = false;
-    const frame = (s: number) => Math.round(s * TIMECODE_FPS) / TIMECODE_FPS;
+    const rate = timecodeFps();
+    const frame = (s: number) => Math.round(s * rate) / rate;
     const move = (ev: PointerEvent) => {
       if (!moved && Math.abs(ev.clientX - clientX) < 3) return;
       moved = true;
@@ -5401,12 +5406,17 @@ export const SyncEditTimeline: React.FC<{
           transport ? <h3 className="sr-only">{title}</h3> : <h3 className="text-[13.5px] font-semibold text-slate-100 mr-1">{title}</h3>
         ) : (
           <>
-            <span
+            <TimecodeField
+              time={currentTime}
+              isPlaying={isPlaying}
+              getLiveTime={getLiveTime}
+              offset={zoom.lead}
+              onSeek={(t) => {
+                zoom.setFollow(true);
+                onSeek(t);
+              }}
               className="pl-1 font-mono text-[19px] font-medium leading-none tracking-[0.04em] text-slate-50 tabular-nums whitespace-nowrap"
-              title={'Playhead (hours:minutes:seconds:frames, 25 fps)\nSpace: play or pause · [ ]: slower, faster · \\: back to 1×'}
-            >
-              <LiveTimecode time={currentTime} isPlaying={isPlaying} getLiveTime={getLiveTime} offset={zoom.lead} />
-            </span>
+            />
             <h3 className="px-1.5 text-[12px] font-medium text-slate-400 whitespace-nowrap">{title}</h3>
           </>
         )}
@@ -5750,14 +5760,29 @@ export const SyncEditTimeline: React.FC<{
           <div
             data-timecell
             className="sticky top-0 z-30 h-[32px] px-3 bg-slate-950 flex flex-col justify-center font-mono tabular-nums leading-[1.15] whitespace-nowrap border-b border-edge"
-            title={'Playhead (hours:minutes:seconds:frames, 25 fps)\nSpace: play or pause · [ ]: slower, faster · \\: back to 1×'}
+            title={compactVideo ? undefined : 'How long the dub is'}
           >
             {/* Edit timing has its timecode large in the bar (Mock C): the corner says only how long the dub is */}
-            {compactVideo && <span className="text-[11.5px] font-medium text-slate-100 tracking-[0.03em]"><LiveTimecode time={currentTime} isPlaying={isPlaying} getLiveTime={getLiveTime} offset={zoom.lead} /></span>}
+            {compactVideo && (
+              <TimecodeField
+                time={currentTime}
+                isPlaying={isPlaying}
+                getLiveTime={getLiveTime}
+                offset={zoom.lead}
+                onSeek={(t) => {
+                  zoom.setFollow(true);
+                  onSeek(t);
+                }}
+                keys={VIDEO_PLAY_KEYS}
+                className="text-[11.5px] font-medium text-slate-100 tracking-[0.03em]"
+              />
+            )}
             {videoBridge?.corner && (
               <span className="flex items-center gap-1.5 text-[9.5px] text-slate-500">
                 of {formatTimecode(videoBridge.corner.length + zoom.lead)}
-                {videoBridge.corner.rate !== 1 && <span className="rounded px-1 font-semibold bg-violet-500/20 text-violet-200">{videoBridge.corner.rate}×</span>}
+                {videoBridge.corner.back ? (
+                  <span className="rounded px-1 font-semibold bg-rose-500/20 text-rose-200">◀ {videoBridge.corner.back}×</span>
+                ) : videoBridge.corner.rate !== 1 && <span className="rounded px-1 font-semibold bg-violet-500/20 text-violet-200">{videoBridge.corner.rate}×</span>}
               </span>
             )}
             {!videoBridge?.corner && !compactVideo && <span data-total className="text-[9.5px] text-slate-500">of {formatTimecode(total + zoom.lead)}</span>}

@@ -23,6 +23,15 @@ import {
   hasKeys,
   transformAt,
   TRANSFORM_KEYS,
+  CROP_KEYS,
+  cropAt,
+  cleanKeys,
+  easeAt,
+  keyBase,
+  keyTimes,
+  moveKeyTime,
+  withEase,
+  type KeyEase,
   layerDip,
   dipCss,
   revealCss,
@@ -53,6 +62,7 @@ import type { ReviewClock } from './ReviewVideoPanel';
 import { VideoInsertFilmStrip } from './VideoInsertFilmStrip';
 import { ToolButton, type ExtraLane, type LaneClock } from './SyncEditTimeline';
 import { useLiveFrame } from './useLiveTime';
+import { KeyEaseMenu } from './KeyedRange';
 import { clockStalled, createFollowState, followClock, seekLanded } from '../services/videoFollow';
 
 const readDuration = (file: File, signal: AbortSignal) =>
@@ -193,6 +203,11 @@ export const useVideoInsertLanes = (
   const [draft, setDraft] = useState<Draft | null>(null);
   /** The right-click menu: where, and for which clip. */
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  /** A keyframe diamond under a clip being dragged: which clip, its time (keyframes' clock) and where it is going. */
+  const keyDrag = useRef<{ id: string; from: number; x: number; moved: boolean } | null>(null);
+  const [keyDraft, setKeyDraft] = useState<{ id: string; from: number; to: number } | null>(null);
+  /** The ease menu of a keyframe diamond under a clip. */
+  const [keyMenu, setKeyMenu] = useState<{ x: number; y: number; id: string; t: number } | null>(null);
   const replacer = useRef<HTMLInputElement>(null);
   const replaceFor = useRef<string | null>(null);
   useEffect(() => () => importTask.current?.abort(), []);
@@ -396,7 +411,8 @@ export const useVideoInsertLanes = (
   };
 
   /** Cuts every clip under the playhead on a shown, unlocked track, with its sound when Linked is on. */
-  const cutAtPlayhead = () => {
+  /** Cuts every clip under the playhead; whether any was cut (`quiet`: no message when none, for Ctrl + B that cuts V1 too). */
+  const cutAtPlayhead = (opts?: { quiet?: boolean }): boolean => {
     const at = now();
     const splitFrom: Record<string, string> = {};
     const next = clips.flatMap((clip) => {
@@ -407,11 +423,12 @@ export const useVideoInsertLanes = (
       return halves;
     });
     if (next.length === clips.length) {
-      setMessage('No video clip under the playhead to cut.');
-      return;
+      if (opts?.quiet !== true) setMessage('No video clip under the playhead to cut.');
+      return false;
     }
     setMessage('');
     change(next, linked ? { splitFrom } : undefined);
+    return true;
   };
 
   /** Cuts one clip at `at`, with its sound while Linked is on. */
@@ -1118,6 +1135,76 @@ export const useVideoInsertLanes = (
                 {...pointerHandlers(clip, 'end', lane)}
               />
             )}
+            {(() => {
+              // Keyframes: a diamond under the clip at each time any setting has one; drag along to move them all, right-click to ease.
+              const keys = cleanKeys(clip.keys);
+              if (!keys) return null;
+              const base = keyBase(clip);
+              const drafting = keyDraft?.id === clip.id ? keyDraft : null;
+              return keyTimes(keys).map((k) => {
+                const shownAt = drafting && Math.abs(drafting.from - k) < 1e-6 ? drafting.to : k;
+                const at = base + shownAt;
+                if (at < clip.start - 1e-6 || at > end + 1e-6) return null;
+                const ease = easeAt(keys, k);
+                return (
+                  <span
+                    key={k}
+                    role="button"
+                    aria-label={`Keyframe at ${at.toFixed(2)} s`}
+                    title={`Keyframe at ${at.toFixed(2)} s · ${ease === 'mixed' ? 'mixed eases' : ease === 'linear' || !ease ? 'Linear' : ease === 'inOut' ? 'Ease in-out' : ease === 'in' ? 'Ease in' : ease === 'out' ? 'Ease out' : 'Hold'}${lock ? '' : ' · drag to move it · right-click to ease · double-click to open it'}`}
+                    className={`absolute bottom-[3px] z-20 w-[9px] h-[9px] -ml-[4.5px] rotate-45 rounded-[1px] border touch-none cursor-ew-resize ${
+                      ease && ease !== 'linear' ? 'bg-sky-300 border-sky-900' : 'bg-amber-300 border-amber-900'
+                    } ${drafting && Math.abs(drafting.from - k) < 1e-6 ? 'ring-2 ring-white/70' : ''}`}
+                    style={{ left: share(at - clip.start) }}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return;
+                      e.stopPropagation();
+                      if (lock) return;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      keyDrag.current = { id: clip.id, from: k, x: e.clientX, moved: false };
+                    }}
+                    onPointerMove={(e) => {
+                      const d = keyDrag.current;
+                      if (!d || d.id !== clip.id || d.from !== k) return;
+                      if (!d.moved && Math.abs(e.clientX - d.x) < 3) return;
+                      d.moved = true;
+                      const to = Math.min(end, Math.max(clip.start, lane.timeAt(e.clientX))) - base;
+                      setKeyDraft({ id: clip.id, from: k, to: moveKeyTime(keys, k, to).at });
+                    }}
+                    onPointerUp={(e) => {
+                      const d = keyDrag.current;
+                      keyDrag.current = null;
+                      setKeyDraft(null);
+                      if (!d || d.id !== clip.id) return;
+                      if (!d.moved) {
+                        onSeek(at);
+                        return;
+                      }
+                      const to = Math.min(end, Math.max(clip.start, lane.timeAt(e.clientX))) - base;
+                      const moved = moveKeyTime(keys, k, to);
+                      change(clips.map((c) => (c.id === clip.id ? { ...c, keys: moved.keys ?? undefined } : c)));
+                      onSeek(base + moved.at);
+                    }}
+                    onLostPointerCapture={() => {
+                      keyDrag.current = null;
+                      setKeyDraft(null);
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      pick(clip.id);
+                      onSeek(at);
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (lock) return;
+                      pick(clip.id);
+                      setKeyMenu({ x: e.clientX, y: e.clientY, id: clip.id, t: k });
+                    }}
+                  />
+                );
+              });
+            })()}
             {!lock &&
               (['fadeIn', 'fadeOut'] as const).map((mode) => (
                 <span
@@ -1293,9 +1380,12 @@ export const useVideoInsertLanes = (
 
   const tools = (
     <>
-      <button type="button" onClick={() => gen.addAtPlayhead()} title="Generate a picture or video at the playhead (Shift + G) · or double-click an empty spot on a video track"
-        className="h-7 px-2 inline-flex items-center gap-1.5 rounded-md text-[12px] text-violet-200 hover:bg-violet-500/15 cursor-default">
-        <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" /> Generate{gen.runningCount > 0 ? ` · ${gen.runningCount} making` : ''}
+      {/* Mock A (2026-12-17): icons only, as Resolve's toolbar; the words are in each hover tip, counts ride the icon */}
+      <button type="button" onClick={() => gen.addAtPlayhead()} title={`Generate a picture or video at the playhead (Shift + G) · or double-click an empty spot on a video track${gen.runningCount > 0 ? ` · ${gen.runningCount} making` : ''}`}
+        aria-label="Generate"
+        className="relative w-7 h-7 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default">
+        {gen.runningCount > 0 ? <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-300" aria-hidden="true" /> : <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />}
+        {gen.runningCount > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-[13px] h-[13px] px-[2px] rounded-full bg-indigo-500 text-[9px] leading-[13px] text-center text-white tabular-nums">{gen.runningCount}</span>}
       </button>
       {gen.director.available && (
         <>
@@ -1303,11 +1393,11 @@ export const useVideoInsertLanes = (
             type="button"
             disabled={gen.director.planning}
             onClick={() => gen.director.suggest()}
-            title={gen.director.suggestedCount ? 'Suggest again: the suggestions you have not accepted are replaced' : 'Visual Director: reads what is said and suggests where a picture or video would help'}
-            className="h-7 px-2 inline-flex items-center gap-1.5 rounded-md text-[12px] text-violet-200 hover:bg-violet-500/15 disabled:opacity-60 cursor-default"
+            title={gen.director.planning ? 'Suggesting visuals…' : gen.director.suggestedCount ? 'Suggest visuals again: the suggestions you have not accepted are replaced' : 'Suggest visuals: reads what is said and suggests where a picture or video would help'}
+            aria-label="Suggest visuals"
+            className="w-7 h-7 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-60 cursor-default"
           >
             {gen.director.planning ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />}
-            {gen.director.planning ? 'Suggesting…' : 'Suggest visuals'}
           </button>
           {gen.director.suggestedCount > 0 && (
             <button type="button" onClick={gen.director.clearSuggestions} title="Remove the suggestions you have not accepted" className="h-7 px-1.5 rounded-md text-[11.5px] text-slate-400 hover:bg-slate-700/40 cursor-default">
@@ -1318,10 +1408,12 @@ export const useVideoInsertLanes = (
             type="button"
             aria-pressed={gen.director.boardOpen}
             onClick={gen.director.toggleBoard}
-            title="Reference screens: their look, the things in them, or the very screen, for the pictures"
-            className={`h-7 px-2 inline-flex items-center gap-1.5 rounded-md text-[12px] cursor-default ${gen.director.boardOpen ? 'bg-slate-700/60 text-slate-100' : 'text-slate-300 hover:bg-slate-700/40'}`}
+            title={`Refs: reference screens, for their look, the things in them, or the very screen, for the pictures${gen.director.board.refs.length ? ` · ${gen.director.board.refs.length} added` : ''}`}
+            aria-label="Refs"
+            className={`relative w-7 h-7 inline-flex items-center justify-center rounded-md cursor-default ${gen.director.boardOpen ? 'bg-indigo-500/20 text-indigo-100' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
           >
-            <Images className="w-3.5 h-3.5" aria-hidden="true" /> Refs{gen.director.board.refs.length ? ` · ${gen.director.board.refs.length}` : ''}
+            <Images className="w-3.5 h-3.5" aria-hidden="true" />
+            {gen.director.board.refs.length > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-[13px] h-[13px] px-[2px] rounded-full bg-slate-600 text-[9px] leading-[13px] text-center text-white tabular-nums">{gen.director.board.refs.length}</span>}
           </button>
           {gen.director.acceptedCount > 0 && (
             <button type="button" onClick={gen.director.generateAccepted} className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md text-[12px] font-semibold bg-indigo-600 text-white hover:bg-indigo-500 cursor-default">
@@ -1365,7 +1457,7 @@ export const useVideoInsertLanes = (
         {linked ? <Link2 className="w-4 h-4" /> : <Unlink2 className="w-4 h-4" />}
       </ToolButton>
       <span aria-hidden="true" className="w-px h-4 bg-slate-700/80 mx-1" />
-      <ToolButton label="Cut video at the playhead" shortcut="Ctrl B" hint="Cuts every video clip under the playhead in two, with its sound while Linked is on." onClick={cutAtPlayhead} disabled={clips.length === 0}>
+      <ToolButton label="Cut video at the playhead" shortcut="Ctrl B" hint="Cuts every video clip under the playhead in two, with its sound while Linked is on." onClick={() => cutAtPlayhead()} disabled={clips.length === 0}>
         <Scissors className="w-4 h-4" />
       </ToolButton>
     </>
@@ -1387,7 +1479,7 @@ export const useVideoInsertLanes = (
               return at > menuClip.start + 0.02 && at < videoInsertEnd(menuClip, limit) - 0.02;
             })()}
             onClose={() => setMenu(null)}
-            onSplit={cutAtPlayhead}
+            onSplit={() => cutAtPlayhead()}
             onDuplicate={() => duplicate(menuClip.id)}
             onDetach={() => toggleDetach(menuClip.id)}
             onReplace={() => replace(menuClip.id)}
@@ -1459,6 +1551,21 @@ export const useVideoInsertLanes = (
       <>
         {contextMenu}
         {trackContextMenu}
+        {keyMenu &&
+          (() => {
+            const clip = clips.find((c) => c.id === keyMenu.id);
+            const keys = clip ? cleanKeys(clip.keys) : null;
+            if (!clip || !keys) return null;
+            return (
+              <KeyEaseMenu
+                at={keyMenu}
+                current={easeAt(keys, keyMenu.t)}
+                title="All settings here: to the next keyframe"
+                onClose={() => setKeyMenu(null)}
+                onPick={(e: KeyEase) => change(clips.map((c) => (c.id === clip.id ? { ...c, keys: withEase(keys, keyMenu.t, e) ?? undefined } : c)))}
+              />
+            );
+          })()}
         {gen.popover}
         {gen.director.boardPanel}
       </>
@@ -1638,6 +1745,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const followState = useRef(createFollowState());
   const moving = hasKeys(layer.keys, TRANSFORM_KEYS);
+  const cropKeyed = hasKeys(layer.keys, CROP_KEYS);
   const follow = (t: number) => {
     const b = box.current;
     const v = video.current;
@@ -1655,6 +1763,10 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
       // Keyframed: its size and place at this frame.
       const { zoom, x, y, rotation } = transformAt(layer.transform, layer.keys, t);
       v.style.transform = `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})`;
+    }
+    if (cropKeyed) {
+      const k = cropAt(layer.crop, layer.keys, t);
+      v.style.clipPath = `inset(${k.top * 100}% ${k.right * 100}% ${k.bottom * 100}% ${k.left * 100}%)`;
     }
     if (v.readyState < 1 || v.seeking) return;
     const inside = t >= layer.start && t < layer.end;
@@ -1707,7 +1819,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
           width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',
           aspectRatio: size ? `${size.w} / ${size.h}` : undefined,
           objectFit: 'fill',
-          clipPath: c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
+          clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
           // Keyframed, follow() sets it every frame.
           transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
         }}

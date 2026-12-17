@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, LibraryBig, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft } from 'lucide-react';
+import { ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft } from 'lucide-react';
 import type { SrtOptions } from '../services/srtService';
 import { CaptionPresetBar } from './CaptionPresetBar';
 import { TextPanel } from './TextPanel';
@@ -16,6 +16,7 @@ import { FiltersPage, LookInspector, LookLaneBody, findLooks } from './LookPanel
 import { TransitionsPage, findTransitions } from './TransitionsPage';
 import { idsOf, useLibraryMarks, type MarkKind } from './LibraryMarks';
 import { MainTransformPanel } from './MainTransformPanel';
+import { EASES, KeyEaseMenu } from './KeyedRange';
 import { newMarker, sortMarkers } from './TimelineMarkers';
 import { lookAt, lookDef, lookMath, newLook, type VideoLook } from '../services/videoLooks';
 import { snapshotName, snapshotPng } from '../services/videoSnapshot';
@@ -29,8 +30,13 @@ import { PageScrollLock } from './usePageScrollLock';
 import { useDubDrag, type DubDragFeed } from './useDubDrag';
 import type { SyncEdits } from '../services/syncEditModel';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
-import { formatTimecode } from './TimelineControls';
+import { formatTimecode, PLAYHEAD_RED, TimecodeField, useTimecodeFps } from './TimelineControls';
+import { MixMeters } from './MixMeters';
+import { fpsLabel } from '../services/timecode';
+import { nextShuttleSpeed, stepFrames, timecodeFps } from '../services/timecode';
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
+import { easeAt, keyTimes, moveKeyTime, withEase } from '../services/videoEdit';
+import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, toggleV1Piece, v1Pieces, type VideoSpan } from '../services/videoEdit';
 import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
 import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonPrepare } from './PersonLane';
@@ -486,6 +492,8 @@ export const VideoEditWindow: React.FC<{
   snap?: boolean;
   /** The project's lead-in: seconds of black and silence before the original's 0. */
   leadIn?: number;
+  /** The player's level right now (0 to 1) for the original and the dub, for the Mix meters. */
+  trackPeaks?: { source?: () => number; synth?: () => number };
   /** A new lead-in; with `trim`, V1's cut changed in the same drag and is saved in the same step. */
   onLeadInChange?: (seconds: number, trim?: VideoTrim | null) => void;
   /** Edit timing, built with `lanes` as its extra lanes. */
@@ -584,6 +592,7 @@ export const VideoEditWindow: React.FC<{
   onPlaybackRateChange,
   snap = true,
   leadIn = 0,
+  trackPeaks,
   onLeadInChange,
   renderTimeline,
   inserts,
@@ -1041,6 +1050,132 @@ export const VideoEditWindow: React.FC<{
   const editKeys = useRef({ blade: false, setBlade: (_on: boolean) => {}, split: (): boolean => false, join: (): boolean => false, mute: (): boolean => false, retake: (): boolean => false, remove: (): boolean => false });
   /** Ctrl + A / C / V, , and . , Delete and Esc on what is picked: filled in further down. */
   const groupKeys = useRef({ selectAll: () => {}, copy: () => {}, paste: () => {}, canPaste: (): boolean => false, nudge: (_frames: number) => {}, remove: () => {}, clear: () => {}, count: (): number => 0 });
+  /**
+   * J/K/L as Resolve's shuttle (pack 2, 2026-12-17). L plays, and again 2×, 4×, 8× (on the player's own speed);
+   * J plays backwards the same way, by putting the playhead back a little every frame (the sound stays quiet,
+   * as the audio can't play backwards); K stops both and puts the speed back. K held with J or L steps a frame.
+   */
+  const [shuttleShown, setShuttleShown] = useState<{ dir: 1 | -1; speed: number } | null>(null);
+  const shuttle = useRef({ dir: 0 as -1 | 0 | 1, speed: 1, base: null as number | null, raf: 0, kDown: false });
+  const shuttleApi = useRef({
+    restoreRate: () => {},
+    stopReverse: () => {},
+    stop: () => {},
+    forward: () => {},
+    reverse: () => {},
+    step: (_frames: number) => {},
+  });
+  shuttleApi.current = (() => {
+    const sh = shuttle.current;
+    const keys = () => clipKeys.current;
+    const restoreRate = () => {
+      if (sh.base === null) return;
+      const base = sh.base;
+      sh.base = null;
+      rateKeys.current.set?.(base);
+    };
+    const stopReverse = () => {
+      if (sh.raf) cancelAnimationFrame(sh.raf);
+      sh.raf = 0;
+      if (sh.dir === -1) {
+        sh.dir = 0;
+        setShuttleShown(null);
+      }
+    };
+    const stop = () => {
+      stopReverse();
+      if (keys().isPlaying) keys().toggle();
+      restoreRate();
+      sh.dir = 0;
+      sh.speed = 1;
+      setShuttleShown(null);
+    };
+    const forward = () => {
+      const { isPlaying, toggle } = keys();
+      const rate = rateKeys.current.rate || 1;
+      if (sh.dir === -1 || !isPlaying) {
+        stopReverse();
+        restoreRate();
+        sh.dir = 1;
+        sh.speed = rateKeys.current.rate || 1;
+        if (!keys().isPlaying) toggle();
+        setShuttleShown(null);
+        return;
+      }
+      if (!rateKeys.current.set) return;
+      if (sh.base === null) sh.base = rate;
+      sh.dir = 1;
+      sh.speed = nextShuttleSpeed(Math.max(sh.speed, rate));
+      rateKeys.current.set(sh.speed);
+      setShuttleShown({ dir: 1, speed: sh.speed });
+    };
+    const reverse = () => {
+      if (sh.dir === -1) {
+        sh.speed = nextShuttleSpeed(sh.speed);
+        setShuttleShown({ dir: -1, speed: sh.speed });
+        return;
+      }
+      if (keys().isPlaying) keys().toggle();
+      restoreRate();
+      sh.dir = -1;
+      sh.speed = 1;
+      setShuttleShown({ dir: -1, speed: 1 });
+      let pos = keys().at();
+      let last = performance.now();
+      const tick = (now: number) => {
+        const dt = Math.min(0.1, (now - last) / 1000);
+        last = now;
+        pos = skipRemoved(Math.max(0, pos - dt * sh.speed), { start: 0, end: Infinity, removed: removedRef.current }, true);
+        keys().seek(pos);
+        if (pos <= 0) {
+          stopReverse();
+          return;
+        }
+        sh.raf = requestAnimationFrame(tick);
+      };
+      sh.raf = requestAnimationFrame(tick);
+    };
+    const step = (frames: number) => {
+      const at = keys().at();
+      stop();
+      keys().seek(stepFrames(at, frames, timecodeFps()));
+    };
+    return { restoreRate, stopReverse, stop, forward, reverse, step };
+  })();
+  // Playing stopped some other way (Space, the end, a click on Play): the speed J/L raised goes back.
+  useEffect(() => {
+    if (clock.isPlaying) return;
+    const sh = shuttle.current;
+    if (sh.dir !== 1) return;
+    sh.dir = 0;
+    sh.speed = 1;
+    shuttleApi.current.restoreRate();
+    setShuttleShown(null);
+  }, [clock.isPlaying]);
+  // A click anywhere ends a backwards run (it would take the playhead back from where the click put it); K's hold is let go on key up.
+  useEffect(() => {
+    const click = () => {
+      if (shuttle.current.dir === -1) shuttleApi.current.stopReverse();
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'k') shuttle.current.kDown = false;
+    };
+    const blur = () => {
+      shuttle.current.kDown = false;
+    };
+    document.addEventListener('pointerdown', click, true);
+    window.addEventListener('keyup', up, true);
+    window.addEventListener('blur', blur);
+    return () => {
+      document.removeEventListener('pointerdown', click, true);
+      window.removeEventListener('keyup', up, true);
+      window.removeEventListener('blur', blur);
+      shuttleApi.current.stopReverse();
+      shuttleApi.current.restoreRate();
+    };
+  }, []);
+  /** I and O set the MP4's range (the trim), Alt + X clears it: read at the press. */
+  const rangeKeys = useRef({ setIn: () => {}, setOut: () => {}, clear: () => {} });
   const clipKeys = useRef({ lane: insertLane, focus: null as Focus, isPlaying: clock.isPlaying, toggle: onTogglePlay, seek: onSeek, at: () => clock.currentTime, sourceShown: false, flipViewer: () => {}, dropLook: (): boolean => false });
   clipKeys.current = {
     lane: insertLane,
@@ -1064,7 +1199,7 @@ export const VideoEditWindow: React.FC<{
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-label="Video edit"])')) return;
-      const { lane, focus: picking, isPlaying, toggle, seek, at, sourceShown: inSource, flipViewer, dropLook } = clipKeys.current;
+      const { lane, focus: picking, toggle, seek, at, sourceShown: inSource, flipViewer, dropLook } = clipKeys.current;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       const inTimeline = Boolean(t?.closest?.('section[aria-label="Timeline"]'));
@@ -1085,15 +1220,30 @@ export const VideoEditWindow: React.FC<{
       else if (onGroup && !mod && !e.altKey && (e.key === ',' || e.key === '.' || e.key === '<' || e.key === '>')) group.nudge((e.key === ',' || e.key === '<' ? -1 : 1) * (e.shiftKey ? 10 : 1));
       else if (group.count() > 1 && !mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) group.remove();
       else if (group.count() > 1 && e.key === 'Escape') group.clear();
-      else if (mod && !e.shiftKey && !e.altKey && k === 'b') lane.cutAtPlayhead();
+      else if (!mod && e.altKey && !e.shiftKey && k === 'x' && !inSource) rangeKeys.current.clear();
+      else if (mod && !e.shiftKey && !e.altKey && k === 'b') {
+        // Every track at the playhead, as Resolve's Ctrl + B: the clips over V1, and V1 itself.
+        const clipsCut = lane.cutAtPlayhead({ quiet: true });
+        if (!v1Ops.current.split(at()) && !clipsCut) lane.cutAtPlayhead();
+      }
       else if (mod && !e.shiftKey && !e.altKey && k === 't') lane.dissolveAtPlayhead();
       else if (mod && !e.shiftKey && !e.altKey && k === 'r') {
         if (lane.picked && !lane.picked.freeze) lane.setSpeed(lane.picked.id, 1);
       } else if (!mod && !e.altKey && e.shiftKey && k === 'r') lane.freezeAtPlayhead();
       else if (!mod && !e.altKey && e.shiftKey && k === 'g') lane.generateAtPlayhead();
       else if (mod || e.altKey) done = false;
+      // ← → step a frame on the program (Shift: a second), as Resolve's; with a dub line picked they still go from line to line.
+      else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !inSource && picking !== 'audio') {
+        const back = e.key === 'ArrowLeft';
+        if (e.shiftKey) {
+          const now = at();
+          shuttleApi.current.stop();
+          seek(Math.max(0, now + (back ? -1 : 1)));
+        } else shuttleApi.current.step(back ? -1 : 1);
+      }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'clip' && lane.picked) done = lane.deletePicked(e.shiftKey);
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'look') done = dropLook();
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'main' && v1Ops.current.picked) done = v1Ops.current.toggle();
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'audio') done = editKeys.current.remove();
       else if (e.shiftKey) done = false;
       else if (k === 'b') editKeys.current.setBlade(!editKeys.current.blade);
@@ -1105,16 +1255,26 @@ export const VideoEditWindow: React.FC<{
       else if (k === 't') done = editKeys.current.retake();
       else if (k === 'q' && !inTimeline) flipViewer();
       else if (inSource) done = false;
+      else if (k === 'i') rangeKeys.current.setIn();
+      else if (k === 'o') rangeKeys.current.setOut();
       // Space plays or pauses the timeline wherever the focus is, as in Resolve: a button or a dropdown
       // the mouse last used (Tracks shown, Snap…) never takes it (2026-12-15: after picking Audio in
       // Tracks shown, Space opened that list again and the open list ate every Space after it).
       else if (e.key === ' ') {
-        if (!e.repeat) toggle();
+        if (e.repeat) {
+          // Held: nothing more.
+        } else if (shuttle.current.dir === -1) shuttleApi.current.stop();
+        else toggle();
       } else if (k === 'k') {
-        if (isPlaying) toggle();
-      } else if (k === 'l' && !inTimeline) {
-        if (!isPlaying) toggle();
-      } else if (k === 'j') seek(Math.max(0, at() - 5));
+        shuttle.current.kDown = true;
+        if (!e.repeat) shuttleApi.current.stop();
+      } else if (k === 'l' && !(inTimeline && picking === 'audio')) {
+        if (shuttle.current.kDown) shuttleApi.current.step(1);
+        else if (!e.repeat) shuttleApi.current.forward();
+      } else if (k === 'j') {
+        if (shuttle.current.kDown) shuttleApi.current.step(-1);
+        else if (!e.repeat) shuttleApi.current.reverse();
+      }
       else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') done = lane.stepCut(e.key === 'ArrowDown' ? 1 : -1);
       else done = false;
       // A dub line picked: the rest of Edit timing's keys (D, Q, L, N, /, ← →, F2, ?…) reach it with the focus anywhere in the window.
@@ -1130,6 +1290,30 @@ export const VideoEditWindow: React.FC<{
   const [trimDraft, setTrimDraft] = useState<VideoTrim | null>(null);
   const trimNow = clampTrim(trimDraft ?? trim, length);
   const trimmed = length > 0 && isTrimmed(trimNow, length);
+  rangeKeys.current = {
+    // I: the MP4 starts at the playhead (an Out before it goes back to the end), as Resolve's In.
+    setIn: () => {
+      if (!(length > 0)) return;
+      const at = Math.min(Math.max(0, clipKeys.current.at()), length - MIN_TRIM_SECONDS);
+      const end = trimNow.end - at >= MIN_TRIM_SECONDS ? trimNow.end : length;
+      const next = clampTrim({ start: at, end }, length);
+      onTrimChange(isTrimmed(next, length) ? next : null);
+      setEditNote(`In at ${formatTimecode(next.start)}: the MP4 starts here (Alt + X clears In and Out).`);
+    },
+    setOut: () => {
+      if (!(length > 0)) return;
+      const at = Math.min(length, Math.max(MIN_TRIM_SECONDS, clipKeys.current.at()));
+      const start = at - trimNow.start >= MIN_TRIM_SECONDS ? trimNow.start : 0;
+      const next = clampTrim({ start, end: at }, length);
+      onTrimChange(isTrimmed(next, length) ? next : null);
+      setEditNote(`Out at ${formatTimecode(next.end)}: the MP4 ends here (Alt + X clears In and Out).`);
+    },
+    clear: () => {
+      if (!trimmed) return;
+      onTrimChange(null);
+      setEditNote('In and Out cleared: the MP4 is the whole video.');
+    },
+  };
   // Captions take their times from the voice (Mock A, 2026-12-12): each starts on its first said word and ends on its last.
   const captions = useMemo(() => fitCaptionsToVoice(captionsGiven, captionWords), [captionsGiven, captionWords]);
   /**
@@ -1264,6 +1448,76 @@ export const VideoEditWindow: React.FC<{
   };
   /** What was picked last: the right-hand inspector shows it. */
   const [focus, setFocus] = useState<Focus>(null);
+  // V1 cut by the Blade (pack 1, 2026-12-17): its pieces, the one picked, and what the keys do to them.
+  // A piece cut out stays on the timeline (struck through); playback jumps over it and the exports leave it out.
+  const [v1Pick, setV1Pick] = useState<VideoSpan | null>(null);
+  const v1PickNow = focus === 'main' && v1Pick && v1Pieces(trimNow).some((p) => Math.abs(p.start - v1Pick.start) < 1e-6 && Math.abs(p.end - v1Pick.end) < 1e-6) ? v1Pick : null;
+  /** The cut pieces as a key, so the lanes draw again only when they change. */
+  const v1CutKey = JSON.stringify([trimNow.splits ?? [], trimNow.removed ?? []]);
+  const saveTrim = (next: VideoTrim) => onTrimChange(isTrimmed(next, length) ? next : null);
+  const v1Ops = useRef({ split: (_at: number): boolean => false, toggle: (): boolean => false, join: (_at?: number): boolean => false, pickAt: (_t: number) => {}, picked: null as VideoSpan | null });
+  v1Ops.current = {
+    picked: v1PickNow,
+    split: (at) => {
+      const rate = timecodeFps();
+      const t = Math.round(at * rate) / rate;
+      const next = splitV1(trimNow, t, length);
+      if (!next) return false;
+      saveTrim(next);
+      setEditNote(`V1 cut at ${formatTimecode(t)}: click a piece of V1 and press Delete to leave it out of the MP4.`);
+      return true;
+    },
+    toggle: () => {
+      const piece = v1PickNow;
+      if (!piece) return false;
+      const wasOut = (trimNow.removed ?? []).some((r) => (piece.start + piece.end) / 2 > r.start && (piece.start + piece.end) / 2 < r.end);
+      const next = toggleV1Piece(trimNow, piece, length);
+      if (!next) {
+        setEditNote('At least a second of the video has to stay in.');
+        return true;
+      }
+      saveTrim(next);
+      setEditNote(
+        wasOut
+          ? `Put back: ${formatTimecode(piece.start)} – ${formatTimecode(piece.end)} is in the MP4 again.`
+          : `Cut out: ${formatTimecode(piece.start)} – ${formatTimecode(piece.end)} is left out of the MP4 and DaVinci (the timeline keeps it; Delete again puts it back).`
+      );
+      return true;
+    },
+    join: (at) => {
+      // The cut asked for, else the picked piece's right edge, else its left one.
+      const tries = at !== undefined ? [at] : v1PickNow ? [v1PickNow.end, v1PickNow.start] : [];
+      for (const t of tries) {
+        const next = joinV1(trimNow, t, length);
+        if (next) {
+          saveTrim(next);
+          if (v1PickNow) setV1Pick(null);
+          setEditNote('V1 joined again at that cut.');
+          return true;
+        }
+      }
+      if (tries.length > 0) setEditNote('Only two pieces both kept, or both cut out, can be joined: put the cut-out one back first.');
+      return tries.length > 0;
+    },
+    pickAt: (t) => {
+      if (!trimNow.splits?.length) return;
+      const piece = v1Pieces(trimNow).find((p) => t >= p.start && t < p.end);
+      if (!piece) return;
+      setV1Pick({ start: piece.start, end: piece.end });
+      setFocus('main');
+    },
+  };
+  // Playing (or J going back), the playhead jumps over a piece cut out, as the MP4 will.
+  const removedRef = useRef(trimNow.removed);
+  removedRef.current = trimNow.removed;
+  const lastSkip = useRef(0);
+  useLiveFrame(clock.currentTime, clock.isPlaying, clock.getLiveTime, (t) => {
+    if (!clock.isPlaying || !removedRef.current?.length) return;
+    const to = skipRemoved(t, { start: 0, end: Infinity, removed: removedRef.current });
+    if (to === t || performance.now() - lastSkip.current < 250) return;
+    lastSkip.current = performance.now();
+    onSeek(to);
+  });
   clipKeys.current.focus = focus;
   const [aspect, setAspect] = useState<number | null>(null);
   /** The … menu on the picture: its zoom and guides. */
@@ -1321,8 +1575,10 @@ export const VideoEditWindow: React.FC<{
   playheadRef.current = clock.currentTime;
   /** Splitting and joining captions, for the Blade and the keys: always with the newest captions and limits. */
   const captionOps = useRef({ split: (_index: number, _at: number): boolean => false, join: (_index: number): boolean => false });
-  const actions = useRef({ saveCaptions, moveCaptionsWithDub, onSeek });
-  actions.current = { saveCaptions, moveCaptionsWithDub, onSeek };
+  const actions = useRef({ saveCaptions, moveCaptionsWithDub, onSeek, onMainTransformChange });
+  actions.current = { saveCaptions, moveCaptionsWithDub, onSeek, onMainTransformChange };
+  /** The ease menu of a V1 keyframe diamond (right-click on it). */
+  const [v1KeyMenu, setV1KeyMenu] = useState<{ x: number; y: number; t: number } | null>(null);
   // Read at a press, which may come from an older render's handler.
   const snapRef = useRef(snap);
   snapRef.current = snap;
@@ -1397,14 +1653,18 @@ export const VideoEditWindow: React.FC<{
           <div
             className="absolute top-0 bottom-0 z-[5] touch-none"
             style={{ left: `${pct(0)}%`, width: `${pct(duration) - pct(0)}%` }}
-            title="Drag to move the whole timeline: the video, its sound, the dub and the captions together"
+            title={trimNow.splits?.length ? 'Click a piece to pick it (Delete cuts it out of the MP4, again puts it back) · drag to move the whole timeline' : 'Drag to move the whole timeline: the video, its sound, the dub and the captions together · B or Ctrl + B cuts V1'}
             onPointerDown={(e) => {
               if (e.button !== 0 || blade) return;
               // A click (no drag) lets go of whatever is picked, as a click off it anywhere does.
               const x0 = e.clientX;
               const up = (ev: PointerEvent) => {
                 window.removeEventListener('pointerup', up);
-                if (Math.abs(ev.clientX - x0) < DRAG_PX) groupApi.current.marquee([], false);
+                if (Math.abs(ev.clientX - x0) < DRAG_PX) {
+                  groupApi.current.marquee([], false);
+                  // V1 cut by the Blade: the click picks the piece under it.
+                  v1Ops.current.pickAt(timeAt(ev.clientX));
+                }
               };
               window.addEventListener('pointerup', up);
               dubActions.current?.leadDrag(e.clientX);
@@ -1412,18 +1672,103 @@ export const VideoEditWindow: React.FC<{
           />
         )}
         {blade && (
-          // V1 is one clip for now: the Blade says so instead of doing nothing.
+          // The Blade cuts V1 where it is clicked (pack 1): a piece then picks, and Delete leaves it out of the MP4.
           <div
-            className="absolute inset-0 z-[6] cursor-crosshair"
+            className="absolute inset-0 z-[8] cursor-crosshair"
             onPointerDown={(e) => {
               e.stopPropagation();
-              setEditNote("The main video (V1) can't be cut yet: cut clips on V2 and above.");
+              if (!v1Ops.current.split(timeAt(e.clientX))) setEditNote('V1 is cut there already, or that is its end.');
             }}
           />
         )}
+        {/* V1's pieces cut out: struck through where they stay on the timeline. */}
+        {v1Pieces(trimNow).filter((p) => p.removed && onScreen(p.start, p.end)).map((p) => (
+          <span
+            key={`out${p.start}`}
+            className="absolute top-0 bottom-0 z-[6] pointer-events-none flex items-center justify-center overflow-hidden"
+            style={{ ...cutLook, left: `${pct(p.start)}%`, width: `${pct(p.end) - pct(p.start)}%`, boxShadow: 'inset 0 0 0 1px rgba(244,63,94,0.55)' }}
+          >
+            <span className="px-1 rounded bg-black/70 text-[10px] font-semibold text-rose-200 whitespace-nowrap">Cut out</span>
+          </span>
+        ))}
+        {/* The picked piece, outlined. */}
+        {v1Pick && focus === 'main' && onScreen(v1Pick.start, v1Pick.end) && (
+          <span
+            className="absolute top-0 bottom-0 z-[7] pointer-events-none rounded-[3px] ring-2 ring-inset ring-amber-300"
+            style={{ left: `${pct(v1Pick.start)}%`, width: `${pct(v1Pick.end) - pct(v1Pick.start)}%` }}
+          />
+        )}
+        {/* The cuts: a white line each; a double-click joins the two pieces again. */}
+        {(trimNow.splits ?? []).filter((t) => onScreen(t - 0.5, t + 0.5)).map((t) => (
+          <span
+            key={`cut${t}`}
+            className="absolute top-0 bottom-0 z-[7] w-2 -ml-1 flex justify-center cursor-default group/cut"
+            style={{ left: `${pct(t)}%` }}
+            title={`V1 cut at ${formatTimecode(t)}. Double-click to join the two pieces (both kept, or both cut out).`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              v1Ops.current.join(t);
+            }}
+          >
+            <span className="w-[2px] h-full bg-white/85 group-hover/cut:bg-amber-200 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" />
+          </span>
+        ))}
         {duration > 0 && onScreen(duration, duration + 1) && (
           <span className="absolute top-0 bottom-0 right-0 bg-slate-950/80" style={{ left: `${pct(duration)}%` }} title="The video ends here" />
         )}
+        {/* V1 Transform's keyframes: drag along to move one, right-click to ease it, double-click opens V1's inspector. */}
+        {keyTimes(v1Keys).map((k) => {
+          if (!onScreen(k - 0.2, k + 0.2)) return null;
+          const ease = easeAt(v1Keys, k);
+          return (
+            <span
+              key={`v1k${k}`}
+              role="button"
+              aria-label={`V1 keyframe at ${formatCaptionTime(k)}`}
+              title={`V1 keyframe at ${formatCaptionTime(k)} · ${EASES.find((x) => x.e === ease)?.label ?? 'mixed eases'} · drag to move it · right-click to ease · double-click to open V1`}
+              className={`absolute z-10 w-2.5 h-2.5 -ml-[5px] rotate-45 rounded-[1px] border touch-none cursor-ew-resize ${frame.ratio !== 'source' && frame.keys.length > 0 ? 'bottom-[18px]' : 'bottom-1'} ${
+                ease && ease !== 'linear' ? 'bg-sky-300 border-sky-900' : 'bg-amber-300 border-amber-900'
+              }`}
+              style={{ left: `${pct(k)}%` }}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                e.currentTarget.dataset.x = String(e.clientX);
+              }}
+              onPointerMove={(e) => {
+                const el = e.currentTarget;
+                if (!el.hasPointerCapture(e.pointerId)) return;
+                if (!el.dataset.moved && Math.abs(e.clientX - Number(el.dataset.x)) < 3) return;
+                el.dataset.moved = '1';
+                el.style.left = `${pct(moveKeyTime(v1Keys, k, Math.max(0, timeAt(e.clientX))).at)}%`;
+              }}
+              onPointerUp={(e) => {
+                const el = e.currentTarget;
+                const moved = el.dataset.moved === '1';
+                delete el.dataset.moved;
+                if (!moved) {
+                  actions.current.onSeek(k);
+                  return;
+                }
+                const next = moveKeyTime(v1Keys, k, Math.max(0, timeAt(e.clientX)));
+                actions.current.onMainTransformChange?.(v1, next.keys);
+                actions.current.onSeek(next.at);
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                setFocus('main');
+                actions.current.onSeek(k);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setV1KeyMenu({ x: e.clientX, y: e.clientY, t: k });
+              }}
+            />
+          );
+        })}
         {frame.ratio !== 'source' &&
           frame.keys.map((k) =>
             onScreen(k.t - 0.2, k.t + 0.2) ? (
@@ -1869,7 +2214,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off]);
+  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number; absoluteStrokeWidth?: boolean }>; hint: string }[] = [
@@ -1947,6 +2292,9 @@ export const VideoEditWindow: React.FC<{
     split: () => {
       if (dubPicked) dubActions.current?.split();
       else if (focus === 'clip' && insertLane.picked) insertLane.splitPicked();
+      else if (v1Ops.current.picked) {
+        if (!v1Ops.current.split(clock.getLiveTime?.() ?? clock.currentTime)) setEditNote('Put the playhead inside V1, away from a cut, to cut it there.');
+      }
       else if (captionPicked) {
         const t = clock.getLiveTime?.() ?? clock.currentTime;
         const cue = captions[picked];
@@ -1959,6 +2307,7 @@ export const VideoEditWindow: React.FC<{
     join: () => {
       if (dubPicked) dubActions.current?.join();
       else if (focus === 'clip' && insertLane.picked) insertLane.joinPicked();
+      else if (v1Ops.current.picked) v1Ops.current.join();
       else if (captionPicked) captionOps.current.join(picked);
       else return false;
       return true;
@@ -2522,7 +2871,7 @@ export const VideoEditWindow: React.FC<{
       </>
     );
   };
-  const keptLength = trimmed ? trimNow.end - trimNow.start : length;
+  const keptLength = trimmed ? keptSeconds(trimNow) : length;
   const outSize = framed ?? videoSize;
   const chip = 'h-6 rounded-md flex items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-40 cursor-default';
   // Share the app's stacking context so project dialogs can cover the editor.
@@ -2531,36 +2880,27 @@ export const VideoEditWindow: React.FC<{
       role="dialog"
       aria-modal="true"
       aria-label="Video edit"
-      className="fixed inset-0 z-[45] flex flex-col bg-[#08090a] text-slate-100"
+      className="ve-pro fixed inset-0 z-[45] flex flex-col bg-[#0b0c0d] text-slate-100"
     >
       <PageScrollLock />
-      <header className="h-14 shrink-0 flex items-center gap-3 px-4 border-b border-edge" style={{ background: 'linear-gradient(180deg,#121317,#0e0f12)' }}>
-        <span
-          className="w-9 h-9 rounded-xl flex items-center justify-center text-violet-200"
-          style={{ background: 'linear-gradient(135deg,rgba(139,92,246,.35),rgba(99,102,241,.15))', boxShadow: 'inset 0 0 0 1px rgba(167,139,250,.35)' }}
-        >
-          <Film className="w-4 h-4" aria-hidden="true" />
-        </span>
-        <span className="flex flex-col leading-tight min-w-0">
-          <span className="text-[14px] font-semibold text-slate-100">Video edit</span>
-          <span className="text-[11.5px] text-slate-500 truncate">
-            {projectName} <span className="text-slate-600">·</span> {targetLanguage} dub
-          </span>
-        </span>
-        <span aria-live="polite" className={`ml-2 flex items-center gap-1.5 text-[11.5px] ${saveState === 'error' ? 'text-rose-300' : saveState === 'saving' ? 'text-slate-400' : 'text-emerald-300/90'}`}>
-          {saveState === 'saving' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : saveState === 'error' ? <TriangleAlert className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
-          {saveState === 'saving' ? 'Saving the dub…' : saveState === 'error' ? 'The dub did not save' : 'Saved'}
+      {/* Mock A (2026-12-17): one thin flat bar, as Resolve's; whether the dub is saved sits in the status bar at the foot */}
+      <header className="h-10 shrink-0 flex items-center gap-2.5 pl-3 pr-2 bg-slate-950 border-b border-black">
+        <Film className="w-4 h-4 text-indigo-300 shrink-0" aria-hidden="true" />
+        <span className="text-[13px] font-semibold text-slate-100 shrink-0">Video edit</span>
+        <span className="text-[11.5px] text-slate-500 truncate min-w-0">
+          {projectName} <span className="text-slate-600">·</span> {targetLanguage} dub
         </span>
         {trimmed && (
           <span className="ml-1 flex items-center gap-1.5 h-7 pl-2 pr-1 rounded-lg border border-amber-400/30 bg-amber-400/10 text-[12px] text-amber-100 whitespace-nowrap">
             <Scissors className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
             <span className="font-mono tabular-nums">
-              {formatCaptionTime(trimNow.start)} – {formatCaptionTime(trimNow.end)}
+              {trimNow.start > 0.001 || trimNow.end < length - 0.001 ? `${formatCaptionTime(trimNow.start)} – ${formatCaptionTime(trimNow.end)}` : 'V1'}
+              {trimNow.removed?.length ? ` · ${trimNow.removed.length} cut out` : trimNow.splits?.length ? ` · ${trimNow.splits.length} cut${trimNow.splits.length === 1 ? '' : 's'}` : ''}
             </span>
             <button
               type="button"
               onClick={() => onTrimChange(null)}
-              title="Keep the whole video again"
+              title={trimNow.splits?.length ? 'Keep the whole video again: the ends, and every V1 cut and cut-out piece' : 'Keep the whole video again'}
               aria-label="Keep the whole video"
               className="w-5 h-5 rounded flex items-center justify-center text-amber-200/80 hover:text-white hover:bg-amber-400/20 cursor-default"
             >
@@ -2582,11 +2922,6 @@ export const VideoEditWindow: React.FC<{
             );
           })()}
         <span className="flex-1" />
-        <span className="h-8 px-2.5 rounded-lg border border-[#2a2c32] bg-[#16171b] flex items-center gap-2 font-mono text-[11.5px] text-slate-300 tabular-nums">
-          {videoSize ? `${videoSize.height}p` : '—'}
-          <span className="text-slate-600">·</span>
-          {formatClock(length)}
-        </span>
         <span className="flex items-center gap-2">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: heldCues })}</span>
         <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
             <button
@@ -2594,15 +2929,15 @@ export const VideoEditWindow: React.FC<{
               onClick={onClose}
               title="Close Video edit and go back to the Dub step"
               aria-label="Close"
-              className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
+              className="w-7 h-7 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
             >
               <X className="w-4 h-4" />
             </button>
       </header>
 
       <div className="flex-1 min-h-0 flex">
-        <div ref={bodyRef} className="flex-1 min-w-0 min-h-0 flex flex-col p-3 gap-0">
-          <div className="flex-1 min-h-0 flex gap-3">
+        <div ref={bodyRef} className="flex-1 min-w-0 min-h-0 flex flex-col">
+          <div className="flex-1 min-h-0 flex gap-px">
             {/* Effects Library, as Resolve's: the kinds down the left, what the picked one holds beside them; a click on the lit kind folds it to the list */}
             <aside
               aria-label="Effects Library"
@@ -2639,14 +2974,13 @@ export const VideoEditWindow: React.FC<{
                     // Kept for this window only.
                   }
                 }}
-                className="absolute -right-[7px] top-3 bottom-3 z-20 w-2.5 cursor-col-resize rounded-full hover:bg-violet-400/40 focus-visible:bg-violet-400/60 focus:outline-none"
+                className="absolute -right-[4px] top-0 bottom-0 z-20 w-[7px] cursor-col-resize hover:bg-indigo-400/40 focus-visible:bg-indigo-400/60 focus:outline-none"
               />
               )}
-              <div className={`vphead h-11 shrink-0 flex items-center gap-2 border-b border-edge min-w-0 ${pageOpen ? 'px-3' : 'justify-center'}`}>
+              <div className={`vphead h-7 shrink-0 flex items-center gap-2 bg-slate-950/60 border-b border-black min-w-0 ${pageOpen ? 'pl-2.5 pr-1' : 'justify-center'}`}>
                 {pageOpen && (
                   <>
-                    <LibraryBig className="w-4 h-4 text-violet-300 shrink-0" />
-                    <span className="text-[13px] font-semibold shrink-0">Effects Library</span>
+                    <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">Effects Library</span>
                     <span className="flex-1" />
                   </>
                 )}
@@ -2655,7 +2989,7 @@ export const VideoEditWindow: React.FC<{
                   onClick={() => setPageOpen(!pageOpen)}
                   title={pageOpen ? 'Fold the Library to its list and give the picture more room' : 'Open the Library'}
                   aria-label={pageOpen ? 'Fold the Library' : 'Open the Library'}
-                  className="w-7 h-7 shrink-0 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
+                  className="w-6 h-6 shrink-0 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
                 >
                   {pageOpen ? <PanelLeftClose className="w-3.5 h-3.5" /> : <PanelLeftOpen className="w-3.5 h-3.5" />}
                 </button>
@@ -2871,7 +3205,7 @@ export const VideoEditWindow: React.FC<{
               <div className="order-2 relative flex-1 min-h-0">
               <div
                 ref={stageRef}
-                className={`absolute inset-0 overflow-hidden rounded-b-[13px] fullscreen:rounded-none fullscreen:bg-black ${view.z !== 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                className={`absolute inset-0 overflow-hidden bg-[#0b0c0d] fullscreen:bg-black ${view.z !== 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
                 onPointerDown={(e) => {
                   // A click on the picture off every text lets go of the picked one (a text or its handles keep the click).
                   if (e.button === 0 && !e.defaultPrevented && shown === 'text' && selectedTextId) unpick();
@@ -2986,8 +3320,9 @@ export const VideoEditWindow: React.FC<{
                 )}
               </div>
               </div>
+              <ViewerBar clock={clock} length={length} leadIn={leadIn} trim={trimmed ? trimNow : null} onSeek={onSeek} />
               <div
-                className="vphead order-1 shrink-0 h-9 px-1.5 relative z-20 flex items-center gap-0.5 min-w-0 border-b border-edge text-[11px] [&>:first-child]:ml-auto"
+                className="vphead order-1 shrink-0 h-7 px-1 relative z-20 flex items-center gap-0.5 min-w-0 bg-slate-950/60 border-b border-black text-[11px] [&>:first-child]:ml-auto"
                 onDoubleClick={(e) => e.stopPropagation()}
               >
                 <button
@@ -3183,11 +3518,11 @@ export const VideoEditWindow: React.FC<{
                   setInspectorWidth(next);
                   keepInspectorWidth(next);
                 }}
-                className="absolute -left-[7px] top-3 bottom-3 z-20 w-2.5 cursor-col-resize rounded-full hover:bg-violet-400/40 focus-visible:bg-violet-400/60 focus:outline-none"
+                className="absolute -left-[4px] top-0 bottom-0 z-20 w-[7px] cursor-col-resize hover:bg-indigo-400/40 focus-visible:bg-indigo-400/60 focus:outline-none"
               />
-              <div className="vphead h-11 shrink-0 flex items-center gap-2 px-3 border-b border-edge min-w-0">
+              <div className="vphead h-7 shrink-0 flex items-center gap-2 pl-2.5 pr-1 bg-slate-950/60 border-b border-black min-w-0">
                 {screenFind ? <ScanText className="w-4 h-4 text-fuchsia-300 shrink-0" /> : motionOpen ? <Orbit className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'clip' ? <Clapperboard className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'text' ? <Type className="w-4 h-4 text-fuchsia-300 shrink-0" /> : shown === 'caption' ? <Subtitles className="w-4 h-4 text-amber-300 shrink-0" /> : shown === 'look' ? <Contrast className="w-4 h-4 text-orange-300 shrink-0" /> : shown === 'main' ? <Move className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'audio' ? <AudioLines className="w-4 h-4 text-indigo-300 shrink-0" /> : <Film className="w-4 h-4 text-slate-400 shrink-0" />}
-                <span className="text-[13px] font-semibold shrink-0">{screenFind ? 'Screen text' : motionOpen ? 'Motion' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">{screenFind ? 'Screen text' : motionOpen ? 'Motion' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
                 <span className="text-[11px] text-slate-500 truncate">
                   {screenFind
                     ? `${screen.state.finds.indexOf(screenFind) + 1} of ${screen.state.finds.length}`
@@ -3212,7 +3547,7 @@ export const VideoEditWindow: React.FC<{
                 <span className="flex-1" />
                 {shown === 'audio' && dubLine && !motionOpen && !screenFind && <DubLineHeadActions line={dubLine} actions={dubActions} />}
                 {shown && !motionOpen && !screenFind && (
-                  <button type="button" onClick={unpick} title="Unpick, and see the project" aria-label="Unpick" className="w-7 h-7 shrink-0 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default">
+                  <button type="button" onClick={unpick} title="Unpick, and see the project" aria-label="Unpick" className="w-6 h-6 shrink-0 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default">
                     <X className="w-3.5 h-3.5" />
                   </button>
                 )}
@@ -3403,7 +3738,51 @@ export const VideoEditWindow: React.FC<{
                 ) : shown === 'audio' && dubLine ? (
                   <DubLineInspector line={dubLine} actions={dubActions} onSeek={onSeek} language={targetLanguage} texts={lineTexts?.(dubLine.cueIds) ?? []} onTextChange={onLineTextChange} />
                 ) : shown === 'main' ? (
-                  <MainTransformPanel transform={v1} keys={v1Keys} playhead={clock.currentTime} onChange={(t, keys) => onMainTransformChange?.(t, keys)} onSeek={onSeek} />
+                  <>
+                    {v1PickNow && (() => {
+                      const out = (trimNow.removed ?? []).some((r) => (v1PickNow.start + v1PickNow.end) / 2 > r.start && (v1PickNow.start + v1PickNow.end) / 2 < r.end);
+                      return (
+                        <div className={`mb-3 rounded-lg border px-3 py-2.5 ${out ? 'border-rose-500/40 bg-rose-500/[0.06]' : 'border-edge bg-slate-900/60'}`}>
+                          <div className="flex items-center gap-2 text-[12px]">
+                            <span className="font-semibold text-slate-100">V1 piece</span>
+                            <span className={`text-[11px] ${out ? 'text-rose-300' : 'text-emerald-300'}`}>{out ? 'Cut out of the MP4' : 'In the MP4'}</span>
+                          </div>
+                          <div className="mt-1 font-mono text-[11.5px] tabular-nums text-slate-400">
+                            {formatTimecode(v1PickNow.start)} – {formatTimecode(v1PickNow.end)}
+                          </div>
+                          <div className="mt-2 flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => v1Ops.current.toggle()}
+                              title={out ? 'Put this piece back in the MP4 (Delete)' : 'Leave this piece out of the MP4 and DaVinci; the timeline keeps it (Delete)'}
+                              className={`h-7 px-2.5 rounded-md text-[12px] font-medium border ${out ? 'border-emerald-500/50 text-emerald-200 hover:bg-emerald-500/10' : 'border-rose-500/50 text-rose-200 hover:bg-rose-500/10'}`}
+                            >
+                              {out ? 'Put back' : 'Cut out'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onSeek(v1PickNow.start)}
+                              title="Go to the start of this piece"
+                              className="h-7 px-2.5 rounded-md text-[12px] text-slate-300 border border-edge hover:bg-white/5"
+                            >
+                              Go to start
+                            </button>
+                          </div>
+                          <p className="mt-2 text-[11px] leading-snug text-slate-500">
+                            MP4 length {formatTimecode(keptSeconds(trimNow) + leadIn).slice(3)} · nothing on the timeline moves: playback jumps over cut-out pieces.
+                          </p>
+                        </div>
+                      );
+                    })()}
+                    <MainTransformPanel
+                      transform={v1}
+                      keys={v1Keys}
+                      playhead={clock.currentTime}
+                      onChange={(t, keys) => onMainTransformChange?.(t, keys)}
+                      onSeek={onSeek}
+                      span={v1Pieces(trimNow).find((p) => clock.currentTime >= p.start && clock.currentTime < p.end) ?? null}
+                    />
+                  </>
                 ) : shown === 'look' && pickedLook ? (
                   <LookInspector
                     look={pickedLook}
@@ -3466,19 +3845,20 @@ export const VideoEditWindow: React.FC<{
             title="Drag to make the timeline taller or shorter · double-click to fit it to its tracks"
             onPointerDown={startSplitDrag}
             onDoubleClick={fitTimelineToTracks}
-            className="h-3 shrink-0 cursor-row-resize flex items-center justify-center group"
+            className="h-[5px] shrink-0 cursor-row-resize bg-black hover:bg-indigo-400/60 focus-visible:bg-indigo-400/60"
           >
-            <span aria-hidden="true" className="w-12 h-[3px] rounded-full bg-slate-700 group-hover:bg-violet-400" />
           </div>
 
           {/* The timeline: the video, the captions and the dub's lanes; it scrolls inside, the window never does */}
           {/* As tall as its tracks until the border is dragged; then exactly the dragged height */}
+          {/* Mock A (2026-12-17): the Mix meters stand right of it, outside its scroll */}
           <section
             ref={timelineBoxRef}
             aria-label="Timeline"
-            className={`${PANEL} flex flex-col shrink-0 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar p-2`}
+            className={`${PANEL} flex shrink-0 min-h-0`}
             style={timelineDragged ? { height: timelineHeight } : { maxHeight: timelineHeight }}
           >
+            <div className="flex-1 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden custom-scrollbar">
             <div role="status" className={editNote || insertLane.status ? 'shrink-0 pb-2 text-xs text-violet-200' : 'sr-only'}>{editNote || insertLane.status}</div>
             {renderTimeline(
               [...insertLane.lanes, ...lanes]
@@ -3488,7 +3868,7 @@ export const VideoEditWindow: React.FC<{
               insertLane.importFiles,
               <>
                 {/* Select (A) and Blade (B), for every track, as Resolve's edit tools */}
-                <span role="group" aria-label="Edit tool" className="flex items-center gap-0.5 rounded-lg border border-edge bg-[#0d0e11] p-0.5">
+                <span role="group" aria-label="Edit tool" className="flex items-center gap-0.5">
                   <button
                     type="button"
                     aria-pressed={!blade}
@@ -3514,7 +3894,7 @@ export const VideoEditWindow: React.FC<{
               </>,
               undefined, // No transport row: Space plays, [ ] set the speed, the corner shows where and how fast
               { value: trackView, onChange: pickTrackView },
-              { blade, setBlade, onPicked: onDubPicked, actions: dubActions, corner: { length: total, rate: playbackRate }, onMarquee: (keys, additive) => groupApi.current.marquee(keys, additive),
+              { blade, setBlade, onPicked: onDubPicked, actions: dubActions, corner: { length: total, rate: playbackRate, back: shuttleShown?.dir === -1 ? shuttleShown.speed : 0 }, onMarquee: (keys, additive) => groupApi.current.marquee(keys, additive),
                 wholePicked,
                 cutStart: {
                   at: () => clampTrim(trim, length).start,
@@ -3528,9 +3908,28 @@ export const VideoEditWindow: React.FC<{
               }
             )}
             {insertLane.contextMenu}
+            {v1KeyMenu && hasKeys(v1Keys) && (
+              <KeyEaseMenu
+                at={v1KeyMenu}
+                current={easeAt(v1Keys, v1KeyMenu.t)}
+                title="V1 here: to the next keyframe"
+                onClose={() => setV1KeyMenu(null)}
+                onPick={(e) => onMainTransformChange?.(v1, withEase(v1Keys, v1KeyMenu.t, e))}
+              />
+            )}
+            </div>
+            <MixMeters source={trackPeaks?.source} synth={trackPeaks?.synth} isPlaying={clock.isPlaying} />
           </section>
         </div>
       </div>
+      <StatusBar
+        name={projectName}
+        language={targetLanguage}
+        size={outSize}
+        keptLength={trimmed ? keptLength + leadIn : null}
+        snap={snap}
+        saveState={saveState}
+      />
     </div>,
     document.getElementById('root') ?? document.body
   );
@@ -3574,6 +3973,101 @@ const ClipActions: React.FC<{
       <span className="pr-2 text-[11px] text-slate-500 tabular-nums" title="How long the picked clip plays on the timeline">
         Selected: <span className="text-slate-200">{seconds.toFixed(2)} s</span>
       </span>
+    </div>
+  );
+};
+
+/** Mock A (2026-12-17): the foot of Video edit, as Resolve's: what the timeline is, and whether the dub is saved. */
+const StatusBar: React.FC<{
+  name: string;
+  language: string;
+  size: { width: number; height: number } | null;
+  /** The MP4's length when In/Out or V1 cuts leave some out. */
+  keptLength: number | null;
+  snap: boolean;
+  saveState?: 'saved' | 'saving' | 'error';
+}> = ({ name, language, size, keptLength, snap, saveState }) => {
+  const fps = useTimecodeFps();
+  return (
+    <footer className="h-6 shrink-0 flex items-center gap-4 px-3 bg-slate-950 border-t border-black text-[10.5px] text-slate-500 whitespace-nowrap overflow-hidden">
+      <span className="truncate min-w-0 text-slate-400">
+        {name} <span className="text-slate-600">·</span> {language} dub
+      </span>
+      <span className="font-mono tabular-nums">
+        {size ? `${size.width}×${size.height}` : '—'} · {fpsLabel(fps)} fps
+      </span>
+      {keptLength !== null && (
+        <span className="font-mono tabular-nums" title="How long the MP4 is, with In/Out and V1's cut-out pieces left out">
+          MP4 {formatTimecode(keptLength)}
+        </span>
+      )}
+      <span className="flex-1" />
+      <span className={snap ? 'text-slate-400' : 'text-slate-600'} title="Snap (N)">
+        Snap {snap ? 'on' : 'off'}
+      </span>
+      <span aria-live="polite" className={`flex items-center gap-1 ${saveState === 'error' ? 'text-rose-300' : saveState === 'saving' ? 'text-slate-400' : 'text-emerald-300/90'}`}>
+        {saveState === 'saving' ? <Loader2 className="w-3 h-3 animate-spin" /> : saveState === 'error' ? <TriangleAlert className="w-3 h-3" /> : <Check className="w-3 h-3" />}
+        {saveState === 'saving' ? 'Saving the dub…' : saveState === 'error' ? 'The dub did not save' : 'Saved'}
+      </span>
+    </footer>
+  );
+};
+
+/**
+ * Mock A (2026-12-17): the bar under the picture, as Resolve's viewer. The
+ * playhead's timecode (click it to type a time), a scrub line over the whole
+ * timeline with the MP4's In–Out lit and V1's cut-out pieces struck, and the
+ * length. No play buttons: Space plays.
+ */
+const ViewerBar: React.FC<{ clock: ReviewClock; length: number; leadIn: number; trim: VideoTrim | null; onSeek: (t: number) => void }> = ({ clock, length, leadIn, trim, onSeek }) => {
+  const head = useRef<HTMLSpanElement>(null);
+  const from = -leadIn;
+  const span = Math.max(0.001, length + leadIn);
+  const at = (t: number) => Math.min(1, Math.max(0, (t - from) / span)) * 100;
+  useLiveFrame(clock.currentTime, clock.isPlaying, clock.getLiveTime, (t) => {
+    if (head.current) head.current.style.left = `${at(t)}%`;
+  });
+  const timeAt = (el: HTMLElement, x: number) => {
+    const box = el.getBoundingClientRect();
+    return from + Math.min(1, Math.max(0, (x - box.left) / Math.max(1, box.width))) * span;
+  };
+  const scrub = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    onSeek(timeAt(el, e.clientX));
+    const move = (ev: PointerEvent) => onSeek(timeAt(el, ev.clientX));
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  };
+  const ends = trim && (trim.start > 0.001 || trim.end < length - 0.001) ? trim : null;
+  const cutOut = trim ? v1Pieces(trim).filter((p) => p.removed) : [];
+  const band = (a: number, b: number) => ({ left: `${at(a)}%`, width: `${Math.max(0, at(b) - at(a))}%` });
+  return (
+    <div className="@container order-3 shrink-0 h-8 flex items-center gap-3 px-2.5 bg-slate-950/60 border-t border-black text-[11px] text-slate-500" onDoubleClick={(e) => e.stopPropagation()}>
+      <TimecodeField time={clock.currentTime} isPlaying={clock.isPlaying} getLiveTime={clock.getLiveTime} offset={leadIn} onSeek={onSeek} className="text-[12.5px] text-white" />
+      <div role="presentation" title="Click or drag to move the playhead" className="relative flex-1 min-w-0 h-5 cursor-default touch-none" onPointerDown={scrub}>
+        <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 bg-slate-700" />
+        {ends && (
+          <span aria-hidden="true" title="In – Out: what the MP4 keeps" className="absolute top-1/2 h-1.5 -translate-y-1/2 bg-indigo-500/35 border-x-2 border-indigo-300" style={band(ends.start, ends.end)} />
+        )}
+        {cutOut.map((p) => (
+          <span key={p.start} aria-hidden="true" title="Cut out of the MP4" className="absolute top-1/2 h-1.5 -translate-y-1/2 bg-[repeating-linear-gradient(135deg,#5a5d66_0_2px,transparent_2px_5px)]" style={band(p.start, p.end)} />
+        ))}
+        <span ref={head} aria-hidden="true" className="absolute top-0.5 bottom-0.5 w-[2px] -ml-px rounded-full pointer-events-none" style={{ backgroundColor: PLAYHEAD_RED }} />
+      </div>
+      {ends && (
+        <span className="hidden @[46rem]:inline font-mono tabular-nums whitespace-nowrap">
+          In <span className="text-slate-300">{formatTimecode(ends.start + leadIn)}</span> · Out <span className="text-slate-300">{formatTimecode(ends.end + leadIn)}</span>
+        </span>
+      )}
+      <span className="font-mono tabular-nums text-slate-300" title="The timeline's length">{formatTimecode(length + leadIn)}</span>
     </div>
   );
 };
@@ -3754,7 +4248,8 @@ const ProjectPanel: React.FC<{
 const FRAME_SECONDS = 0.04;
 
 /** A panel's look: a soft top light, a hairline border, rounded. */
-const PANEL = 'rounded-[14px] border border-edge bg-[linear-gradient(180deg,#131418_0%,#101114_100%)] shadow-[inset_0_1px_0_rgba(255,255,255,.035)]';
+/** Mock A (2026-12-17): flat panels edge to edge, as Resolve's Edit page; the 1 px dark line between them is the gap. */
+const PANEL = 'bg-slate-900';
 
 /** A picture's shape as people say it: 16:9, 9:16, 1:1, 4:5, or its own numbers. */
 const ratioLabel = (width: number, height: number) => {

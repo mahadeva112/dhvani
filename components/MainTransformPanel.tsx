@@ -2,7 +2,8 @@ import React from 'react';
 import { Move } from 'lucide-react';
 import { InspectorCard } from './InspectorCard';
 import { KeyedRange, keyControl } from './KeyedRange';
-import { hasKeys, isMoved, transformAt, withKey, type ClipKeys, type ClipTransform, type KeyParam } from '../services/videoEdit';
+import { DynamicZoomRow } from './DynamicZoomRow';
+import { dynamicZoomKeys, hasKeys, isMoved, transformAt, withKey, type ClipKeys, type ClipTransform, type KeyParam } from '../services/videoEdit';
 
 /*
  * Video edit's V1 inspector: the main video's size, place and turn in the
@@ -20,7 +21,9 @@ export const MainTransformPanel: React.FC<{
   playhead: number;
   onChange: (t: ClipTransform, keys: ClipKeys | null) => void;
   onSeek: (t: number) => void;
-}> = ({ transform: t, keys = null, playhead, onChange, onSeek }) => {
+  /** The V1 piece under the playhead (the whole video when it has no cuts): where a dynamic zoom goes. */
+  span?: { start: number; end: number } | null;
+}> = ({ transform: t, keys = null, playhead, onChange, onSeek, span = null }) => {
   const keyed = hasKeys(keys);
   const now = transformAt(t, keys, playhead);
   const control = (param: KeyParam, current: number) =>
@@ -52,6 +55,11 @@ export const MainTransformPanel: React.FC<{
           shown={`${now.rotation.toFixed(1)}°`}
           onChange={(v) => set('rotation', v)}
           keyed={control('rotation', now.rotation)}
+        />
+        <DynamicZoomRow
+          what="this V1 piece"
+          disabled={span ? null : 'Put the playhead on the video first'}
+          onPick={(kind) => span && onChange(t, dynamicZoomKeys(keys, transformAt(t, keys, span.start), span.start, span.end, kind))}
         />
       </InspectorCard>
       <p className="text-[11.5px] text-slate-500 leading-snug">

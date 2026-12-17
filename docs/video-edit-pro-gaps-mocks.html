@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — যা নেই, pro করতে যা লাগবে</title>
+<script src="https://cdn.tailwindcss.com/3.4.10"></script>
+<style>
+  body { background:#08090a; color:#ececef; font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", sans-serif; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .panel { background: linear-gradient(180deg,#131418 0%,#101114 100%); border:1px solid #24262b; border-radius:14px; }
+  .card { background:#0f1013; border:1px solid #24262b; border-radius:12px; }
+  .chip { border:1px solid #2a2c32; background:#16171b; border-radius:8px; font-size:11.5px; padding:2px 8px; color:#c9cbd2; display:inline-flex; align-items:center; gap:4px; }
+  .have { border-color:#1f3d2c; background:#0f1a14; color:#9fe3bb; }
+  .miss { border-color:#4a2626; background:#1a0f10; color:#f3a6a6; }
+  .p1 { background:#facc15; color:#1a1300; } .p2 { background:#60a5fa; color:#061222; } .p3 { background:#3f3f46; color:#e4e4e7; }
+  .tag { font-size:10px; font-weight:700; padding:1px 6px; border-radius:4px; letter-spacing:.02em; }
+  .ibtn { width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; border-radius:7px; color:#abadb5; border:1px solid #24262b; background:#121317; font-size:11px; }
+  .ibtn.on { background:rgba(139,92,246,.18); color:#ddd6fe; border-color:#6d4fd6; }
+  .lane { height:34px; border-bottom:1px solid #1d1f24; position:relative; }
+  .head { width:58px; flex-shrink:0; border-right:1px solid #1d1f24; font-size:10.5px; color:#8b8e98; display:flex; align-items:center; padding-left:8px; }
+  .clip { position:absolute; top:4px; bottom:4px; border-radius:5px; font-size:10px; padding:2px 5px; overflow:hidden; white-space:nowrap; }
+  .v { background:#1d3a5f; border:1px solid #3b6fb0; color:#cfe3ff; }
+  .film { background-image:url('mock-assets/review-video-demo.webp'); background-size:auto 100%; background-repeat:repeat-x; }
+  .a { background:#173a2a; border:1px solid #2f7a54; color:#c8f2da; }
+  .t { background:#3b2a5c; border:1px solid #7c5cd6; color:#e6dcff; }
+  .gap { position:absolute; top:4px; bottom:4px; border:1px dashed #6b7280; border-radius:5px; background:repeating-linear-gradient(135deg,#15161a 0 6px,#101114 6px 12px); }
+  .ph { position:absolute; top:0; bottom:0; width:2px; background:#ef4444; }
+  .kf { width:8px; height:8px; transform:rotate(45deg); background:#facc15; position:absolute; }
+  .callout { display:inline-grid; place-items:center; width:18px; height:18px; border-radius:999px; background:#facc15; color:#1a1300; font-size:10.5px; font-weight:700; flex-shrink:0; }
+  .row { display:flex; align-items:center; gap:8px; font-size:11.5px; }
+  .row .k { width:72px; color:#8b8e98; flex-shrink:0; }
+  select, .sel { background:#0b0c0e; border:1px solid #2a2c32; border-radius:6px; font-size:11px; padding:2px 6px; color:#e4e4e7; }
+  input[type=range] { accent-color:#8b5cf6; width:100%; }
+  li { margin:3px 0; }
+</style>
+</head>
+<body class="p-6 max-w-[1280px] mx-auto">
+
+<h1 class="text-xl font-semibold text-white">Video edit — pro বানাতে কী কী নেই</h1>
+<p class="text-sm text-slate-400 mt-1">এখনকার কোড পুরো ঘেঁটে দেখা হয়েছে (VideoEditWindow, VideoInsertLane, ClipPanel, videoEdit.ts, server videoExport.js)। DaVinci/Premiere-এর সঙ্গে মিলিয়ে ফাঁকগুলো ৮টা প্যাকে ভাগ করা হলো। প্রতিটা প্যাক আলাদা করে বানানো যায়। সব জিনিস MP4 আর DaVinci দু-জায়গাতেই যাবে, যেখানে যাবে না সেটা লেখা আছে।</p>
+
+<!-- What exists -->
+<section class="panel p-4 mt-5">
+  <h2 class="text-sm font-semibold text-slate-400 mb-2">যা আগে থেকেই আছে (এগুলো আবার বানানো হবে না)</h2>
+  <div class="flex flex-wrap gap-1.5">
+    <span class="chip have">Blade · Ctrl+B · S · G join</span><span class="chip have">Ripple / Roll / Slip / Slide (drag zone)</span>
+    <span class="chip have">Source viewer · F9/F10/F12</span><span class="chip have">Snap · Linked sound · Detach</span>
+    <span class="chip have">Copy/Paste attributes · Replace clip</span><span class="chip have">V2+ track: add, lock, hide, rename</span>
+    <span class="chip have">Transform · Crop · Opacity</span><span class="chip have">Keyframe (zoom/x/y/rotation/opacity, linear)</span>
+    <span class="chip have">Speed 25–400 % · Freeze</span><span class="chip have">Dissolve · Dip · Wipe · Slide · Iris (V2+)</span>
+    <span class="chip have">Looks + Lift/Gamma/Gain wheels</span><span class="chip have">Ducking · video sound dB</span>
+    <span class="chip have">Captions · Texts T1/T2 · Titles · Motion</span><span class="chip have">Person cut-out · Screen text</span>
+    <span class="chip have">9:16 / 1:1 / 4:5 Frame</span><span class="chip have">Safe area · thirds · snapshot · full screen</span>
+    <span class="chip have">MP4 H.264 (GPU) · DaVinci FCPXML</span>
+  </div>
+</section>
+
+<!-- Priority board -->
+<section class="mt-6">
+  <h2 class="text-base font-semibold text-white mb-1">৮টা প্যাক, অগ্রাধিকার অনুযায়ী</h2>
+  <p class="text-sm text-slate-400 mb-3"><span class="tag p1">P1</span> রোজকার কাজে সবচেয়ে বেশি লাগবে · <span class="tag p2">P2</span> pro অনুভূতি · <span class="tag p3">P3</span> বড় কাজ, পরে</p>
+  <div class="grid grid-cols-2 gap-3">
+
+    <div class="card p-4">
+      <div class="flex items-center gap-2"><span class="callout">1</span><b class="text-white">V1 কাটা যাবে</b><span class="tag p1">P1</span><span class="ml-auto text-[11px] text-slate-500">বড় কাজ</span></div>
+      <p class="text-[12.5px] text-slate-400 mt-1.5">সবচেয়ে বড় ফাঁক: মূল ভিডিও (V1) এখন একটাই ক্লিপ, Blade বলে “can't be cut yet”। টকের “উম্‌”, ভুল, লম্বা চুপ কেটে ফেলা যায় না।</p>
+      <ul class="text-[12.5px] text-slate-300 mt-2 list-disc pl-5">
+        <li>V1-এ Blade / Ctrl+B, টুকরো মুছলে ripple — সেই অংশের dub লাইন, caption, text একসঙ্গে সরে বা চলে যায়</li>
+        <li>V1-এর জোড়ে dissolve / dip (V2-এর মতোই)</li>
+        <li>V1 টুকরো আলাদা speed / freeze</li>
+        <li>DaVinci-তে V1 টুকরো টুকরো হয়ে যায়</li>
+      </ul>
+    </div>
+
+    <div class="card p-4">
+      <div class="flex items-center gap-2"><span class="callout">2</span><b class="text-white">Pro playback আর timecode</b><span class="tag p1">P1</span><span class="ml-auto text-[11px] text-slate-500">ছোট কাজ</span></div>
+      <p class="text-[12.5px] text-slate-400 mt-1.5">এখন J মানে শুধু ৫ সেকেন্ড পেছনে; timecode সবসময় ২৫ fps ধরে; Program-এ ← → ফ্রেম স্টেপ নেই।</p>
+      <ul class="text-[12.5px] text-slate-300 mt-2 list-disc pl-5">
+        <li>আসল J/K/L shuttle: J উল্টো চালায়, আবার চাপলে 2×/4×/8×, K+J/L ধীরে</li>
+        <li>Program-এ ← → এক ফ্রেম, Shift+← → এক সেকেন্ড</li>
+        <li>Timecode ভিডিওর নিজের fps-এ (23.976 / 29.97 / 30 / 50 / 60)</li>
+        <li>Timecode-এ টাইপ করে লাফ (“+2:10” = সামনে ২ সে ১০ ফ্রেম)</li>
+        <li>Program-এ I / O = Export range, Alt+X মুছে দেয়</li>
+      </ul>
+    </div>
+
+    <div class="card p-4">
+      <div class="flex items-center gap-2"><span class="callout">3</span><b class="text-white">Export preset + render queue</b><span class="tag p1">P1</span><span class="ml-auto text-[11px] text-slate-500">মাঝারি</span></div>
+      <p class="text-[12.5px] text-slate-400 mt-1.5">এখন শুধু H.264, fps উৎসেরটাই, bitrate বা codec বাছা যায় না; একবারে একটা ভাষা।</p>
+      <ul class="text-[12.5px] text-slate-300 mt-2 list-disc pl-5">
+        <li>Preset: YouTube 1080p · Reels 9:16 · WhatsApp ছোট · Master ProRes 422 · H.265 · WebM</li>
+        <li>fps, bitrate (Mbps), audio 48 kHz / 320k বাছা যায়; নিজের preset save</li>
+        <li>Render queue: একসঙ্গে কয়েকটা ভাষার project / কয়েকটা preset লাইনে রেখে Render all</li>
+        <li>In/Out range বা শুধু বাছা ক্লিপগুলো render</li>
+      </ul>
+    </div>
+
+    <div class="card p-4">
+      <div class="flex items-center gap-2"><span class="callout">4</span><b class="text-white">Keyframe curves</b><span class="tag p2">P2</span><span class="ml-auto text-[11px] text-slate-500">মাঝারি</span></div>
+      <p class="text-[12.5px] text-slate-400 mt-1.5">Keyframe আছে কিন্তু শুধু linear — zoom-in গুলো যান্ত্রিক লাগে। ক্লিপের গায়ে diamond দেখা যায় না।</p>
+      <ul class="text-[12.5px] text-slate-300 mt-2 list-disc pl-5">
+        <li>প্রতি keyframe-এ Linear · Ease in · Ease out · Ease in-out · Hold</li>
+        <li>ক্লিপের নিচে ছোট diamond সারি, টেনে সময় বদল</li>
+        <li>Crop আর Look strength-এও keyframe</li>
+        <li>Dynamic zoom: শুরু-শেষ দুটো ফ্রেম টেনে Ken Burns এক ক্লিকে</li>
+      </ul>
+    </div>
+
+    <div class="card p-4">
+      <div class="flex items-center gap-2"><span class="callout">5</span><b class="text-white">Effects: blur, logo, stabilise</b><span class="tag p2">P2</span><span class="ml-auto text-[11px] text-slate-500">মাঝারি</span></div>
+      <p class="text-[12.5px] text-slate-400 mt-1.5">Effects-এ এখন শুধু person cut-out। Media bin ছবি নেয় না — লোগো/ওয়াটারমার্ক বসানো যায় না।</p>
+      <ul class="text-[12.5px] text-slate-300 mt-2 list-disc pl-5">
+        <li>ছবি (PNG/JPG) Media bin-এ ও V2+-এ — লোগো, ওয়াটারমার্ক, পোস্টার</li>
+        <li>Blur box: ছবিতে আয়তক্ষেত্র টেনে মুখ/নাম ঝাপসা, keyframe দিয়ে সরে</li>
+        <li>Solid colour · Adjustment clip (Look/blur নিচের সব track-এ)</li>
+        <li>Blend mode: Normal · Screen · Multiply · Overlay · Add</li>
+        <li>Stabilise (হাতে-ধরা ক্যামেরা) — MP4-এ ffmpeg vidstab</li>
+      </ul>
+      <p class="text-[11px] text-amber-300/80 mt-2">DaVinci: blend mode আর ছবি যায়; blur box / stabilise সেখানে নিজেরটা দিয়ে করতে হবে (নোট থাকবে)।</p>
+    </div>
+
+    <div class="card p-4">
+      <div class="flex items-center gap-2"><span class="callout">6</span><b class="text-white">Audio pro</b><span class="tag p2">P2</span><span class="ml-auto text-[11px] text-slate-500">মাঝারি</span></div>
+      <p class="text-[12.5px] text-slate-400 mt-1.5">ক্লিপের শব্দে volume keyframe নেই, audio crossfade নেই, শেষ MP4-এর loudness ঠিক করার জায়গা নেই।</p>
+      <ul class="text-[12.5px] text-slate-300 mt-2 list-disc pl-5">
+        <li>V2+ ক্লিপের শব্দ আর music-এ volume line (ক্লিপের ওপর রেখা, Alt-click বিন্দু)</li>
+        <li>দুটো audio জোড়ে crossfade (Ctrl+T)</li>
+        <li>Export-এ loudness লক্ষ্য: YouTube −14 LUFS · Broadcast −23 · বন্ধ</li>
+        <li>Pan, আর মিক্সারে peak / LUFS মিটার</li>
+      </ul>
+      <p class="text-[11px] text-slate-500 mt-2">নিজে থেকে কোনো DSP নয় — সব বন্ধ দিয়ে শুরু, আপনি চালু করলে তবেই।</p>
+    </div>
+
+    <div class="card p-4">
+      <div class="flex items-center gap-2"><span class="callout">7</span><b class="text-white">Colour pro</b><span class="tag p3">P3</span><span class="ml-auto text-[11px] text-slate-500">মাঝারি</span></div>
+      <ul class="text-[12.5px] text-slate-300 mt-2 list-disc pl-5">
+        <li>.cube LUT আনা (ক্যামেরা LOG → Rec.709, নিজের look)</li>
+        <li>Curves (RGB + Hue vs Sat)</li>
+        <li>Scopes: Waveform · Vectorscope · Histogram, viewer-এর পাশে</li>
+        <li>Look প্রতি ক্লিপে (এখন শুধু FX lane-এর সময়-খণ্ডে)</li>
+        <li>Viewer-এ আগে/পরে split (A|B)</li>
+      </ul>
+    </div>
+
+    <div class="card p-4">
+      <div class="flex items-center gap-2"><span class="callout">8</span><b class="text-white">নিজে থেকে কাজ</b><span class="tag p3">P3</span><span class="ml-auto text-[11px] text-slate-500">বড় কাজ</span></div>
+      <ul class="text-[12.5px] text-slate-300 mt-2 list-disc pl-5">
+        <li>Scene detect: V1-এ শট বদলের জায়গায় দাগ (কাটার জন্য তৈরি)</li>
+        <li>Auto reframe 9:16: মুখ ধরে Frame window নিজে সরে (MediaPipe তো আগেই আছে)</li>
+        <li>Compound clip: কয়েকটা ক্লিপ এক ক্লিপ বানানো</li>
+        <li>Proxy: ৪K ভিডিও হালকা কপিতে এডিট, export আসলটা দিয়ে</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- Mock 1: V1 cut -->
+<section class="panel p-4 mt-8">
+  <div class="flex items-center gap-2"><span class="callout">1</span><h2 class="text-base font-semibold text-white">V1 কাটা — দেখতে কেমন হবে</h2></div>
+  <p class="text-sm text-slate-400 mt-1 mb-3">মাঝের টুকরো (“উম্‌… মানে”) বেছে Shift+Del: V1, A1 dub, ST1 caption একসঙ্গে বাঁদিকে সরে আসে। Del দিলে ফাঁক থাকে, কালো।</p>
+  <div class="grid grid-cols-2 gap-4">
+    <div>
+      <div class="text-[11px] text-slate-500 mb-1">আগে — টুকরো বাছা</div>
+      <div class="card overflow-hidden">
+        <div class="flex"><div class="head">T1</div><div class="flex-1 lane"><div class="clip t" style="left:8%;width:30%">Gold · শিরোনাম</div></div></div>
+        <div class="flex"><div class="head">V1</div><div class="flex-1 lane">
+          <div class="clip v film" style="left:0;width:38%"></div>
+          <div class="clip v film" style="left:38.5%;width:17%;outline:2px solid #facc15"></div>
+          <div class="clip v film" style="left:56%;width:44%"></div>
+        </div></div>
+        <div class="flex"><div class="head">A1</div><div class="flex-1 lane">
+          <div class="clip a" style="left:2%;width:34%">ধ্যান মানে…</div>
+          <div class="clip a" style="left:40%;width:14%;opacity:.55">উম্‌… মানে</div>
+          <div class="clip a" style="left:58%;width:38%">নিজের ভেতরে তাকানো</div>
+        </div></div>
+        <div class="flex"><div class="head">ST1</div><div class="flex-1 lane">
+          <div class="clip t" style="left:2%;width:34%;background:#2a2340">ধ্যান মানে…</div>
+          <div class="clip t" style="left:40%;width:14%;background:#2a2340;opacity:.55">উম্‌…</div>
+          <div class="clip t" style="left:58%;width:38%;background:#2a2340">নিজের ভেতরে…</div>
+        </div></div>
+      </div>
+      <div class="text-[11px] text-slate-400 mt-2">হলুদ = বাছা টুকরো · ওপরে হিন্ট: <span class="mono">Shift+Del</span> ripple মুছবে, ১টা লাইন ও ১টা caption সঙ্গে যাবে</div>
+    </div>
+    <div>
+      <div class="text-[11px] text-slate-500 mb-1">পরে — ripple delete</div>
+      <div class="card overflow-hidden">
+        <div class="flex"><div class="head">T1</div><div class="flex-1 lane"><div class="clip t" style="left:8%;width:30%">Gold · শিরোনাম</div></div></div>
+        <div class="flex"><div class="head">V1</div><div class="flex-1 lane">
+          <div class="clip v film" style="left:0;width:38%"></div>
+          <div class="clip v film" style="left:38.5%;width:44%"></div>
+          <div style="position:absolute;left:36.5%;top:4px;bottom:4px;width:4%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.25),transparent);border-radius:3px"></div>
+        </div></div>
+        <div class="flex"><div class="head">A1</div><div class="flex-1 lane">
+          <div class="clip a" style="left:2%;width:34%">ধ্যান মানে…</div>
+          <div class="clip a" style="left:40.5%;width:38%">নিজের ভেতরে তাকানো</div>
+        </div></div>
+        <div class="flex"><div class="head">ST1</div><div class="flex-1 lane">
+          <div class="clip t" style="left:2%;width:34%;background:#2a2340">ধ্যান মানে…</div>
+          <div class="clip t" style="left:40.5%;width:38%;background:#2a2340">নিজের ভেতরে…</div>
+        </div></div>
+      </div>
+      <div class="text-[11px] text-slate-400 mt-2">জোড়ে সাদা আভা = Ctrl+T দিয়ে দেওয়া dissolve · মোছা লাইনটা Undo-তে ফেরত আসে, take হারায় না</div>
+    </div>
+  </div>
+  <div class="note card p-3 mt-3 text-[12px] text-slate-300">
+    <b class="text-violet-200">খটকা যা আগে ঠিক করতে হবে:</b> V1 কাটলে dub-এর সময় বদলায়। প্রস্তাব — dub আর caption “সময়” ভিডিওর ঘড়িতে থাকে, কাটা অংশ শুধু export-এ বাদ পড়ে (এক ধরনের edit list)। তাহলে Edit timing / Sync যেমন আছে তেমনই কাজ করবে, কিছু ভাঙবে না।
+  </div>
+</section>
+
+<!-- Mock 2: playback bar -->
+<section class="panel p-4 mt-6">
+  <div class="flex items-center gap-2"><span class="callout">2</span><h2 class="text-base font-semibold text-white">Playback + timecode — Program-এর নিচের বার</h2></div>
+  <div class="card mt-3 p-2.5 flex items-center gap-2">
+    <span class="ibtn">|◀</span><span class="ibtn">◀◀</span><span class="ibtn on">▶</span><span class="ibtn">▶▶</span><span class="ibtn">▶|</span>
+    <span class="chip" style="color:#fca5a5;border-color:#7f1d1d">◀ 4×</span>
+    <div class="mono text-[15px] text-white px-3 py-0.5 rounded-md" style="background:#0b0c0e;border:1px solid #3a3d45">00:02:14:<span class="text-violet-300">17</span></div>
+    <span class="text-[11px] text-slate-500">29.97 fps</span>
+    <div class="mx-2 h-5 w-px bg-slate-700"></div>
+    <span class="chip">I 00:01:02:05</span><span class="chip">O 00:03:40:00</span><span class="chip">Range 2:37:20</span>
+    <span class="ml-auto text-[11px] text-slate-500">J ◀ · K থামা · L ▶ · আবার চাপলে 2×/4×/8× · ← → এক ফ্রেম</span>
+  </div>
+  <div class="relative mt-3 card h-14 overflow-hidden">
+    <div class="absolute inset-y-0" style="left:22%;right:30%;background:rgba(139,92,246,.10);border-left:2px solid #8b5cf6;border-right:2px solid #8b5cf6"></div>
+    <div class="ph" style="left:48%"></div>
+    <div class="absolute left-2 top-1 text-[10.5px] text-slate-500">ruler-এ বেগুনি অংশ = I–O, Export window আপনা থেকে এই range নেয়</div>
+  </div>
+</section>
+
+<!-- Mock 3: export -->
+<section class="panel p-4 mt-6">
+  <div class="flex items-center gap-2"><span class="callout">3</span><h2 class="text-base font-semibold text-white">Export — preset আর render queue</h2></div>
+  <div class="grid grid-cols-[1fr_1.15fr] gap-4 mt-3">
+    <div class="card p-3 space-y-2">
+      <div class="text-[11px] text-slate-500">Preset</div>
+      <div class="flex flex-wrap gap-1.5">
+        <span class="chip" style="border-color:#8b5cf6;color:#ddd6fe">YouTube 1080p</span><span class="chip">Reels 9:16</span><span class="chip">WhatsApp</span><span class="chip">Master ProRes</span><span class="chip">H.265 4K</span><span class="chip">+ আমার</span>
+      </div>
+      <div class="row"><span class="k">Codec</span><span class="sel">H.264 (NVIDIA)</span></div>
+      <div class="row"><span class="k">Size</span><span class="sel">1920×1080</span><span class="k" style="width:28px">fps</span><span class="sel">উৎসের মতো (29.97)</span></div>
+      <div class="row"><span class="k">Bitrate</span><input type="range" value="40" /><span class="mono text-[11px] w-16 text-right">16 Mbps</span></div>
+      <div class="row"><span class="k">Audio</span><span class="sel">AAC 320k · 48 kHz</span></div>
+      <div class="row"><span class="k">Loudness</span><span class="sel">বন্ধ</span><span class="text-[10.5px] text-slate-500">(প্যাক ৬)</span></div>
+      <div class="row"><span class="k">Range</span><span class="sel">I–O (2:37)</span></div>
+      <div class="flex gap-2 pt-1"><button class="chip">Queue-তে রাখো</button><button class="chip" style="background:#6d4fd6;color:#fff;border-color:#8b5cf6">Render</button></div>
+    </div>
+    <div class="card p-3">
+      <div class="flex items-center"><span class="text-[11px] text-slate-500">Render queue</span><button class="chip ml-auto" style="background:#6d4fd6;color:#fff;border-color:#8b5cf6">Render all (4)</button></div>
+      <table class="w-full text-[11.5px] mt-2">
+        <tr class="text-slate-500"><td class="py-1">Project</td><td>Preset</td><td>Range</td><td class="text-right">অবস্থা</td></tr>
+        <tr class="border-t border-slate-800"><td class="py-1.5">Inner Engineering — হিন্দি</td><td>YouTube 1080p</td><td>পুরো</td><td class="text-right text-emerald-300">হয়ে গেছে</td></tr>
+        <tr class="border-t border-slate-800"><td class="py-1.5">Inner Engineering — তামিল</td><td>YouTube 1080p</td><td>পুরো</td><td class="text-right"><div class="inline-block w-20 h-1.5 bg-slate-800 rounded"><div class="h-full w-1/2 bg-violet-500 rounded"></div></div> 48 %</td></tr>
+        <tr class="border-t border-slate-800"><td class="py-1.5">Inner Engineering — তামিল</td><td>Reels 9:16</td><td>I–O</td><td class="text-right text-slate-400">অপেক্ষায়</td></tr>
+        <tr class="border-t border-slate-800"><td class="py-1.5">Inner Engineering — বাংলা</td><td>Master ProRes</td><td>পুরো</td><td class="text-right text-slate-400">অপেক্ষায়</td></tr>
+      </table>
+      <p class="text-[11px] text-slate-500 mt-2">একটার পর একটা চলে; app বন্ধ করতে চাইলে আগে জিজ্ঞেস করে। ফাইল যায় Documents\DHVANI\Videos-এ, কিছু overwrite হয় না।</p>
+    </div>
+  </div>
+</section>
+
+<!-- Mock 4+5+6 inspector bits -->
+<section class="panel p-4 mt-6">
+  <h2 class="text-base font-semibold text-white">৪ · ৫ · ৬ — Inspector আর টাইমলাইনে কী যোগ হবে</h2>
+  <div class="grid grid-cols-3 gap-4 mt-3">
+    <div class="card p-3">
+      <div class="flex items-center gap-2 mb-2"><span class="callout">4</span><span class="text-[12px] text-white">Keyframe-এ ডান-ক্লিক</span></div>
+      <div class="relative h-24 rounded-md" style="background:#0b0c0e;border:1px solid #24262b">
+        <svg viewBox="0 0 200 90" class="absolute inset-0 w-full h-full"><path d="M10 75 C 60 75, 70 15, 120 15 L 190 15" stroke="#a78bfa" stroke-width="2" fill="none"/></svg>
+        <div class="kf" style="left:6px;top:71px"></div><div class="kf" style="left:116px;top:11px"></div>
+        <div class="absolute right-2 top-8 card p-1.5 text-[11px] space-y-0.5" style="background:#16171b">
+          <div class="px-2 text-slate-400">Linear</div><div class="px-2 rounded text-white" style="background:#2a2340">Ease in-out ✓</div><div class="px-2 text-slate-400">Ease in</div><div class="px-2 text-slate-400">Ease out</div><div class="px-2 text-slate-400">Hold</div>
+        </div>
+      </div>
+      <div class="lane mt-2 card relative" style="height:30px"><div class="clip v film" style="left:4%;width:90%"></div>
+        <div class="kf" style="left:12%;bottom:-3px"></div><div class="kf" style="left:58%;bottom:-3px"></div></div>
+      <p class="text-[11px] text-slate-500 mt-2">ক্লিপের নিচে diamond — টেনে সময় বদল, double-click Inspector খোলে।</p>
+    </div>
+    <div class="card p-3">
+      <div class="flex items-center gap-2 mb-2"><span class="callout">5</span><span class="text-[12px] text-white">Blur box + লোগো</span></div>
+      <div class="relative h-32 rounded-md film" style="background-size:cover;background-position:center">
+        <div class="absolute" style="left:58%;top:18%;width:26%;height:38%;backdrop-filter:blur(6px);border:1.5px dashed #facc15;border-radius:6px"></div>
+        <div class="absolute right-2 bottom-2 text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/80 text-black">LOGO</div>
+      </div>
+      <div class="space-y-1.5 mt-2">
+        <div class="row"><span class="k">Blur</span><input type="range" value="60"/><span class="mono text-[11px]">24</span></div>
+        <div class="row"><span class="k">Blend</span><span class="sel">Normal ▾</span></div>
+        <div class="row"><span class="k">Stabilise</span><span class="sel">বন্ধ ▾</span></div>
+      </div>
+    </div>
+    <div class="card p-3">
+      <div class="flex items-center gap-2 mb-2"><span class="callout">6</span><span class="text-[12px] text-white">Volume line + crossfade</span></div>
+      <div class="card relative" style="height:46px">
+        <div class="clip a" style="left:3%;width:52%;top:5px;bottom:5px"></div>
+        <div class="clip a" style="left:45%;width:52%;top:5px;bottom:5px;opacity:.85"></div>
+        <div class="absolute" style="left:45%;width:10%;top:5px;bottom:5px;background:linear-gradient(135deg,transparent 48%,#fff8 50%,transparent 52%),linear-gradient(45deg,transparent 48%,#fff8 50%,transparent 52%)"></div>
+        <svg viewBox="0 0 200 46" preserveAspectRatio="none" class="absolute inset-0 w-full h-full"><path d="M8 14 L60 14 L80 30 L190 30" stroke="#fde047" stroke-width="1.5" fill="none"/></svg>
+      </div>
+      <div class="space-y-1.5 mt-2">
+        <div class="row"><span class="k">Loudness</span><span class="sel">YouTube −14 LUFS ▾</span></div>
+        <div class="row"><span class="k">Meter</span><div class="flex-1 h-2 rounded" style="background:linear-gradient(90deg,#22c55e 0 70%,#facc15 70% 88%,#ef4444 88%)"></div><span class="mono text-[11px]">−15.2</span></div>
+      </div>
+      <p class="text-[11px] text-slate-500 mt-2">হলুদ রেখা Alt-click = বিন্দু; জোড়ে X = crossfade।</p>
+    </div>
+  </div>
+</section>
+
+<section class="note card p-4 mt-6 text-[12.5px] text-slate-300 mb-10">
+  <b class="text-violet-200">আমার পরামর্শ:</b> আগে <b>২ (playback/timecode)</b> — ছোট কাজ, প্রতিদিন হাতে লাগে। তারপর <b>১ (V1 কাটা)</b> — সবচেয়ে বড় ফাঁক। তারপর <b>৩ (export preset + queue)</b> — ১২ ভাষা একসঙ্গে বের করতে কাজে লাগবে। ৪–৬ এর পরে, ৭–৮ পরে ভাবা যাবে।
+</section>
+</body>
+</html>

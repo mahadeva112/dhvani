@@ -67,13 +67,64 @@ export const videoBitrate = (height, quality = 'standard') => {
   return Math.round(base * share);
 };
 
-/** The encoder's own settings for an export: x264 by quality, the cards' encoders by bitrate. */
-export const exportEncoderArgs = (encoder, rate, quality = 'standard') => {
+/**
+ * What an export can be made as (pack 3, 2026-12-17): its file type and what it is called.
+ * H.264 and H.265 in an MP4, ProRes in a MOV (a master for editing), VP9 in a WebM (the web).
+ */
+export const EXPORT_CODECS = {
+  h264: { ext: 'mp4', label: 'H.264' },
+  h265: { ext: 'mp4', label: 'H.265' },
+  prores: { ext: 'mov', label: 'ProRes 422' },
+  vp9: { ext: 'webm', label: 'VP9' },
+};
+
+/** A codec asked for, or H.264 for anything else. */
+export const exportCodec = (raw) => (typeof raw === 'string' && Object.hasOwn(EXPORT_CODECS, raw) ? raw : 'h264');
+
+/** Frame rates an export can be set to, as ffmpeg's fps filter takes them (NTSC ones exactly). */
+const FPS_VALUES = { 23.976: '24000/1001', 24: '24', 25: '25', 29.97: '30000/1001', 30: '30', 50: '50', 59.94: '60000/1001', 60: '60' };
+
+/** The frame rate asked for, as ffmpeg's fps filter takes it, or null to keep the video's own. */
+export const exportFps = (raw) => {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const key = Object.keys(FPS_VALUES).find((k) => Math.abs(Number(k) - n) < 0.01);
+  return key ? FPS_VALUES[key] : null;
+};
+
+/** The sound's settings: AAC at `kbps` in an MP4, 24-bit PCM in a ProRes MOV, Opus in a WebM; at 44.1 or 48 kHz when asked. */
+export const exportAudioArgs = (codec = 'h264', kbps = 256, sampleRate = 0) => {
+  const bits = Math.min(320, Math.max(96, Math.round(Number(kbps) || 256)));
+  const rate = [44100, 48000].includes(Number(sampleRate)) ? ['-ar', String(Number(sampleRate))] : [];
+  if (codec === 'prores') return ['-c:a', 'pcm_s24le', ...rate];
+  // Opus takes 48 kHz only.
+  if (codec === 'vp9') return ['-c:a', 'libopus', '-b:a', `${bits}k`, '-ar', '48000'];
+  return ['-c:a', 'aac', '-b:a', `${bits}k`, ...rate];
+};
+
+/**
+ * The encoder's own settings for an export: the processor's by quality (or at the bitrate asked for,
+ * `fixedRate`), the cards' by bitrate; ProRes by quality (HQ, 422, LT).
+ */
+export const exportEncoderArgs = (encoder, rate, quality = 'standard', fixedRate = false) => {
+  const max = ['-maxrate', String(Math.round(rate * 1.5)), '-bufsize', String(rate * 2)];
   if (encoder.name === 'libx264') {
+    if (fixedRate) return ['-preset', 'medium', '-b:v', String(rate), ...max];
     const crf = { high: 18, standard: 21, small: 25 }[quality] ?? 21;
-    return ['-preset', 'medium', '-crf', String(crf), '-maxrate', String(Math.round(rate * 1.5)), '-bufsize', String(rate * 2)];
+    return ['-preset', 'medium', '-crf', String(crf), ...max];
   }
-  return encoder.args(rate).map(String);
+  if (encoder.name === 'libx265') {
+    const crf = { high: 20, standard: 24, small: 28 }[quality] ?? 24;
+    return ['-preset', 'medium', ...(fixedRate ? ['-b:v', String(rate)] : ['-crf', String(crf)]), '-x265-params', 'log-level=error', '-tag:v', 'hvc1'];
+  }
+  if (encoder.name === 'prores_ks') return ['-profile:v', { high: '3', standard: '2', small: '1' }[quality] ?? '2', '-vendor', 'apl0'];
+  if (encoder.name === 'libvpx-vp9') {
+    const crf = { high: 31, standard: 33, small: 36 }[quality] ?? 33;
+    return [...(fixedRate ? ['-b:v', String(rate)] : ['-crf', String(crf), '-b:v', '0']), '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1'];
+  }
+  const own = encoder.args(rate).map(String);
+  // The cards' H.265 tagged so Apple's players open it too.
+  return encoder.name.startsWith('hevc_') ? [...own, '-tag:v', 'hvc1'] : own;
 };
 
 /**
@@ -124,11 +175,13 @@ export const cropFilter = ({ width, height, path }) =>
   `crop=w=${width}:h=${height}:x='${pathExpr(path.map((p) => ({ t: p.t, v: p.x })))}':y='${pathExpr(path.map((p) => ({ t: p.t, v: p.y })))}'`;
 
 /** Keyframes from a request (services/videoEdit.ts ClipKeys): finite, in time order, at most 200 each; null with none. `params` are the settings kept. */
-export const keySettings = (raw, params = ['zoom', 'x', 'y', 'rotation', 'opacity']) => {
+export const KEY_EASES = new Set(['in', 'out', 'inOut', 'hold']);
+export const CROP_KEYS = ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'];
+export const keySettings = (raw, params = ['zoom', 'x', 'y', 'rotation', 'opacity', ...CROP_KEYS]) => {
   if (raw === undefined || raw === null) return null;
   const bad = () => new ApiError('A keyframe has invalid settings: export again.', { status: 400, code: 'export_bad_keys' });
   if (typeof raw !== 'object') throw bad();
-  const range = { zoom: [0.05, 8], x: [-2, 2], y: [-2, 2], rotation: [-360, 360], opacity: [0, 1] };
+  const range = { zoom: [0.05, 8], x: [-2, 2], y: [-2, 2], rotation: [-360, 360], opacity: [0, 1], cropLeft: [0, 0.45], cropRight: [0, 0.45], cropTop: [0, 0.45], cropBottom: [0, 0.45] };
   const out = {};
   for (const param of params) {
     const list = raw[param];
@@ -138,7 +191,8 @@ export const keySettings = (raw, params = ['zoom', 'x', 'y', 'rotation', 'opacit
       const t = Number(k?.t);
       const v = Number(k?.v);
       if (!Number.isFinite(t) || !Number.isFinite(v)) throw bad();
-      return { t, v: Math.min(range[param][1], Math.max(range[param][0], v)) };
+      const v1 = Math.min(range[param][1], Math.max(range[param][0], v));
+      return KEY_EASES.has(k?.e) ? { t, v: v1, e: k.e } : { t, v: v1 };
     });
     keys.sort((a, b) => a.t - b.t);
     if (keys.length > 0) out[param] = keys;
@@ -149,6 +203,23 @@ export const keySettings = (raw, params = ['zoom', 'x', 'y', 'rotation', 'opacit
 /** Whether keyframes move the picture (zoom, place or turn). */
 export const keysMove = (keys) => Boolean(keys) && ['zoom', 'x', 'y', 'rotation'].some((p) => keys[p]?.length > 0);
 
+/** Whether keyframes cut the picture's sides over time. */
+export const keysCrop = (keys) => Boolean(keys) && CROP_KEYS.some((p) => keys[p]?.length > 0);
+
+/** A share `U` (an expression, 0–1) shaped by ease `e`, as an ffmpeg expression: clipPlacement.js easeShare. */
+const easeExpr = (e, U) => {
+  switch (e) {
+    case 'in':
+      return `pow(${U},2)`;
+    case 'out':
+      return `(1-pow(1-${U},2))`;
+    case 'inOut':
+      return `(pow(${U},2)*(3-2*${U}))`;
+    default:
+      return U;
+  }
+};
+
 /** The same as an ffmpeg expression of `T` (an expression of time, seconds). */
 export const keyExpr = (list, T, fallback) => {
   if (!list || list.length === 0) return num(fallback, 6);
@@ -158,10 +229,26 @@ export const keyExpr = (list, T, fallback) => {
     const a = list[n];
     const b = list[n + 1];
     const span = b.t - a.t;
-    const piece = span > 0 ? `${num(a.v, 6)}+(${num(b.v - a.v, 6)})*(${T}-${num(a.t, 4)})/${num(span, 4)}` : num(b.v, 6);
+    const U = `((${T}-${num(a.t, 4)})/${num(span, 4)})`;
+    const piece = span > 0 && a.e !== 'hold' && b.v !== a.v ? `${num(a.v, 6)}+(${num(b.v - a.v, 6)})*${easeExpr(a.e, U)}` : span > 0 ? num(a.v, 6) : num(b.v, 6);
     expr = `if(lt(${T},${num(b.t, 4)}),${piece},${expr})`;
   }
   return `if(lt(${T},${num(list[0].t, 4)}),${num(list[0].v, 6)},${expr})`;
+};
+
+/**
+ * Keyed crop on a picture stretched to the frame (`width` × `height`): its
+ * cut sides made clear, frame by frame (geq's T is the filter's time, `from0`
+ * seconds after the keyframes' clock's 0 here). `base` is the plain crop.
+ */
+export const cropMask = (keys, base, from0) => {
+  const T = `(${num(from0, 4)}+T)`;
+  const L = keyExpr(keys?.cropLeft, T, base.left);
+  const R = keyExpr(keys?.cropRight, T, base.right);
+  const Tp = keyExpr(keys?.cropTop, T, base.top);
+  const B = keyExpr(keys?.cropBottom, T, base.bottom);
+  const inside = `gte(X,W*(${L}))*lt(X,W*(1-(${R})))*gte(Y,H*(${Tp}))*lt(Y,H*(1-(${B})))`;
+  return `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${inside}'`;
 };
 
 /**
@@ -319,7 +406,8 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   const keys = clip.keys || null;
   const fadesKeyed = keys?.opacity?.length > 0;
   if (fadesKeyed ? keys.opacity.every((k) => k.v <= 0) : look.opacity <= 0) return null;
-  const moving = keysMove(keys);
+  const cropKeyed = keysCrop(keys);
+  const moving = keysMove(keys) || cropKeyed;
   const size = clip.width > 0 && clip.height > 0 ? { width: clip.width, height: clip.height } : frame;
   const place = layerPlacement(look, size, frame);
   // A keyframed clip is drawn whole every frame; a still one only where it lands in the frame.
@@ -351,12 +439,15 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
 
   if (moving) {
     // Keyframed: the kept part stretched to the frame, then moved, zoomed and turned frame by frame.
+    // Keyed crop: the whole picture goes through, its cut sides made clear frame by frame (it stays where it was in the whole picture).
     const { left, right, top, bottom } = look.crop;
-    if (left > 0 || right > 0 || top > 0 || bottom > 0) {
+    if (!cropKeyed && (left > 0 || right > 0 || top > 0 || bottom > 0)) {
       filters.push(`crop=w=iw*${num(1 - left - right, 6)}:h=ih*${num(1 - top - bottom, 6)}:x=iw*${num(left, 6)}:y=ih*${num(top, 6)}:exact=1`);
     }
     filters.push(`scale=${frame.width}:${frame.height}:flags=lanczos`, 'setsar=1', 'format=rgba', `fps=${num(fps, 3)}`);
-    filters.push(movingCorners({ keys, base: look.transform, crop: look.crop, w: place.w, h: place.h, width: frame.width, height: frame.height, T: `(${num(from0, 4)}+in/${num(fps, 3)})` }));
+    if (cropKeyed) filters.push(cropMask(keys, look.crop, from0));
+    const cropIn = cropKeyed ? null : look.crop;
+    filters.push(movingCorners({ keys, base: look.transform, crop: cropIn, w: place.w, h: place.h, width: frame.width, height: frame.height, T: `(${num(from0, 4)}+in/${num(fps, 3)})` }));
   } else {
     // The kept part's picture: only the piece that lands in the frame, cut from the file's own pixels.
     const { left, right, top, bottom } = look.crop;
@@ -518,7 +609,26 @@ export const lookSettings = (raw, start, end) => {
   return out;
 };
 
-export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], transform = null, blank = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], output }) => {
+/**
+ * The stretches of an MP4 `duration` seconds long that are kept when `removed` (seconds on the
+ * MP4's own clock, 0 at the trim's start) are left out: V1 pieces cut away in Video edit.
+ */
+export const keptParts = (duration, removed = []) => {
+  const gaps = (Array.isArray(removed) ? removed : [])
+    .map((r) => ({ start: Math.max(0, Number(r?.start)), end: Math.min(duration, Number(r?.end)) }))
+    .filter((r) => Number.isFinite(r.start) && Number.isFinite(r.end) && r.end - r.start >= 0.02)
+    .sort((a, b) => a.start - b.start);
+  const out = [];
+  let at = 0;
+  for (const gap of gaps) {
+    if (gap.start - at >= 0.02) out.push({ start: at, end: gap.start });
+    at = Math.max(at, gap.end);
+  }
+  if (duration - at >= 0.02) out.push({ start: at, end: duration });
+  return out;
+};
+
+export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], transform = null, blank = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', ...seek, '-i', video, ...seek, '-i', dub];
   for (const track of tracks) args.push(...seek, '-i', track);
@@ -583,26 +693,60 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
     }
     audioOut = '[a]';
   }
+  // V1 pieces left out (`keep`: the stretches kept, on the MP4's clock): each kept stretch of picture and sound, joined.
+  // Done after everything above, so captions, clips and looks keep the trim's clock and go with their picture.
+  let total = duration;
+  if (keep && keep.length > 0 && !copyVideo) {
+    const v = videoOut === '[v]' ? '[v]' : `[${videoOut}]`;
+    const a = audioOut === '[a]' ? '[a]' : `[${audioOut}]`;
+    const n = keep.length;
+    const vs = keep.map((_, i) => `[cv${i}]`);
+    const as = keep.map((_, i) => `[ca${i}]`);
+    if (n === 1) {
+      vs[0] = v;
+      as[0] = a;
+    } else {
+      filters.push(`${v}split=${n}${vs.join('')}`, `${a}asplit=${n}${as.join('')}`);
+    }
+    const pairs = [];
+    keep.forEach((part, i) => {
+      filters.push(`${vs[i]}trim=start=${part.start.toFixed(3)}:end=${part.end.toFixed(3)},setpts=PTS-STARTPTS[kv${i}]`);
+      filters.push(`${as[i]}atrim=start=${part.start.toFixed(3)}:end=${part.end.toFixed(3)},asetpts=PTS-STARTPTS[ka${i}]`);
+      pairs.push(`[kv${i}][ka${i}]`);
+    });
+    filters.push(`${pairs.join('')}concat=n=${n}:v=1:a=1[vk][ak]`);
+    videoOut = '[vk]';
+    audioOut = '[ak]';
+    total = keep.reduce((sum, part) => sum + part.end - part.start, 0);
+  }
   // The lead-in: black and silence before everything, added last so all above keeps the trim's clock.
   if (lead > 0 && !copyVideo) {
-    filters.push(`${videoOut === '[v]' ? '[v]' : `[${videoOut}]`}tpad=start_duration=${lead.toFixed(3)}:start_mode=add:color=black[vl]`);
-    filters.push(`${audioOut === '[a]' ? '[a]' : `[${audioOut}]`}adelay=${Math.round(lead * 1000)}:all=1[al]`);
+    filters.push(`${videoOut.startsWith('[') ? videoOut : `[${videoOut}]`}tpad=start_duration=${lead.toFixed(3)}:start_mode=add:color=black[vl]`);
+    filters.push(`${audioOut.startsWith('[') ? audioOut : `[${audioOut}]`}adelay=${Math.round(lead * 1000)}:all=1[al]`);
     videoOut = '[vl]';
     audioOut = '[al]';
+  }
+  // Another frame rate, asked for: the finished picture's frames dropped or repeated to it, last of all.
+  if (outFps && !copyVideo) {
+    filters.push(`${videoOut.startsWith('[') ? videoOut : `[${videoOut}]`}fps=${outFps}[vr]`);
+    videoOut = '[vr]';
   }
   if (filters.length > 0) args.push('-filter_complex', filters.join(';'));
   args.push('-map', videoOut, '-map', audioOut);
   if (copyVideo) args.push('-c:v', 'copy');
   else args.push('-c:v', encoder.name, ...encoderArgs);
-  args.push('-c:a', 'aac', '-b:a', '256k', '-t', (duration + (copyVideo ? 0 : lead)).toFixed(3), '-movflags', '+faststart', '-y', output);
+  args.push(...audioArgs, '-t', (total + (copyVideo ? 0 : lead)).toFixed(3));
+  // MP4 and MOV put their index first, so a player starts before the file has all come.
+  if (!/\.webm$/i.test(output)) args.push('-movflags', '+faststart');
+  args.push('-y', output);
   return args;
 };
 
-/** "talk - Hindi.mp4", or "talk - Hindi 2.mp4" when that is taken, in `folder`. */
-export const freeName = (folder, name) => {
+/** "talk - Hindi.mp4", or "talk - Hindi 2.mp4" when that is taken, in `folder` (`ext`: mp4, mov, webm). */
+export const freeName = (folder, name, ext = 'mp4') => {
   const base = safeFileName(name, 'Dhvani video');
   for (let n = 1; n < 1000; n++) {
-    const file = path.join(folder, `${base}${n === 1 ? '' : ` ${n}`}.mp4`);
+    const file = path.join(folder, `${base}${n === 1 ? '' : ` ${n}`}.${ext}`);
     if (!fs.existsSync(file)) return file;
   }
   throw new ApiError('Too many videos of that name: pick another name.', { status: 400, code: 'too_many_names' });
@@ -666,6 +810,11 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const start = Math.max(0, Number(request.start) || 0);
   const end = Number(request.end) > start ? Number(request.end) : streams.duration || start + 1;
   const duration = Math.max(0.1, end - start);
+  // V1 pieces cut away in Video edit (seconds on the dub's clock), as kept stretches on the MP4's clock.
+  const removed = Array.isArray(request.cuts) ? request.cuts.slice(0, 500).map((c) => ({ start: Number(c?.start) - start, end: Number(c?.end) - start })) : [];
+  const keep = removed.length > 0 ? keptParts(duration, removed) : null;
+  if (keep && keep.length === 0) throw new ApiError('Every piece of the video is cut away: put one back before exporting.', { status: 400, code: 'export_all_cut' });
+  const keptSeconds = keep ? keep.reduce((sum, part) => sum + part.end - part.start, 0) : duration;
   // Seconds of black and silence before the video (the project's lead-in).
   const lead = Math.min(3600, Math.max(0, Number(request.leadIn) || 0));
   const inserts = [];
@@ -723,30 +872,38 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const { dub, report: autoDialogue } = !blank && request.autoDialogue !== false
     ? await fitExportDialogue(video, originalDub, { signal, pauseOnly: request.pauseOnly === true })
     : { dub: originalDub, report: { state: 'off' } };
-  const copyVideo = !blank && !concat && !crop && inserts.length === 0 && looks.length === 0 && !transform && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
-  const output = path.join(dir, 'out.mp4');
-  const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / (duration + lead)));
+  // The format (pack 3): codec and its file type, frame rate, bitrate, sound.
+  const codec = exportCodec(request.codec);
+  const { ext, label: formatLabel } = EXPORT_CODECS[codec];
+  const outFps = exportFps(request.fps);
+  const mbps = Number(request.bitrateMbps);
+  const fixedRate = codec !== 'prores' && Number.isFinite(mbps) && mbps >= 0.5 && mbps <= 400;
+  const audioArgs = exportAudioArgs(codec, request.audioKbps, request.sampleRate);
+  const copyVideo = codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && !transform && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
+  const output = path.join(dir, `out.${ext}`);
+  const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / (keptSeconds + lead)));
 
   const finish = async (encoderLabel) => {
     await fs.promises.mkdir(folder, { recursive: true });
     // A name the user picked in the Save dialog (and agreed to replace) is kept; otherwise a free one.
-    const target = request.replace === true ? path.join(folder, `${safeFileName(request.name, 'Dhvani video')}.mp4`) : freeName(folder, request.name);
+    const target = request.replace === true ? path.join(folder, `${safeFileName(request.name, 'Dhvani video')}.${ext}`) : freeName(folder, request.name, ext);
     if (request.replace === true) await fs.promises.rm(target, { force: true });
     await moveFile(output, target);
     const { size } = await fs.promises.stat(target);
     onProgress?.(1);
-    return { path: target, bytes: size, autoDialogue, encoder: encoderLabel, width, height, duration: duration + lead };
+    return { path: target, bytes: size, autoDialogue, encoder: encoderLabel, format: formatLabel, fps: outFps, width, height, duration: keptSeconds + lead };
   };
 
   if (copyVideo) {
     onEncoder?.('Copied');
-    await runWithProgress(binary, buildExportArgs({ video, dub, tracks, duck, duckDb, original: originalDb, start, duration, width, height, copyVideo: true, output }), { signal, onTime });
+    await runWithProgress(binary, buildExportArgs({ video, dub, tracks, duck, duckDb, original: originalDb, start, duration, width, height, copyVideo: true, audioArgs, output }), { signal, onTime });
     return finish('Copied');
   }
 
-  const encoders = await workingEncoders();
-  if (encoders.length === 0) throw new ApiError('No video encoder works here.', { status: 503, code: 'no_encoder' });
-  const rate = videoBitrate(height, quality);
+  const encoders = await workingEncoders(codec);
+  if (encoders.length === 0) throw new ApiError(codec === 'h264' ? 'No video encoder works here.' : `This computer's ffmpeg cannot make ${formatLabel}: pick H.264.`, { status: 503, code: 'no_encoder' });
+  // H.265 and VP9 need about 60 % of H.264's bits for the same picture.
+  const rate = fixedRate ? Math.round(mbps * 1e6) : Math.round(videoBitrate(height, quality) * (codec === 'h265' || codec === 'vp9' ? 0.6 : 1));
   let lastError = null;
   for (const encoder of encoders) {
     onEncoder?.(encoder.label);
@@ -754,7 +911,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        buildExportArgs({ video, dub, tracks, inserts, looks, transform, blank, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality), output }),
+        buildExportArgs({ video, dub, tracks, inserts, looks, transform, blank, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, output }),
         { signal, onTime }
       );
       return await finish(encoder.label);
