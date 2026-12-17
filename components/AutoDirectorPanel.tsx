@@ -480,3 +480,208 @@ export const AutoDirectorPanel: React.FC<AutoDirectorPanelProps> = (props) => {
     </section>
   );
 };
+
+/**
+ * Auto-fix as one button (Mock A, 2026-12-17), in Edit timing's Edit group and on the dub page beside Edit, in place of the card:
+ * an amber count of lines that don't fit before it has run, a green ✓ with how many it fixed
+ * after. A click opens a small panel with the same words, Run, and once it has run, what
+ * changed, what is left, Retake and Undo.
+ */
+export const AutoFixButton: React.FC<Omit<AutoDirectorPanelProps, 'onDismiss'> & { /** With a border, as the buttons on the dub page's row over the timeline. */ framed?: boolean }> = ({ framed = false, ...props }) => {
+  const { outcome, undone, problems, canUndo, onRun, onUndo, retakeOffer, retake, retakeLine, onRetake, onStopRetake } = props;
+  const [open, setOpen] = useState(false);
+  const [windowTab, setWindowTab] = useState<null | 'changed' | 'left'>(null);
+  const [asking, setAsking] = useState(false);
+  const box = React.useRef<HTMLDivElement>(null);
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const panel = React.useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setOpen(false);
+      trigger.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener('mousedown', down, true);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('mousedown', down, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [open]);
+  React.useLayoutEffect(() => {
+    if (!open || !trigger.current || !panel.current) return;
+    const anchor = trigger.current.getBoundingClientRect();
+    const menu = panel.current;
+    menu.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+    menu.style.top = `${anchor.bottom + 6}px`;
+    menu.style.maxHeight = `${Math.max(160, window.innerHeight - anchor.bottom - 20)}px`;
+  });
+  if (!outcome && problems === 0) return null;
+  const running = retake?.state === 'running';
+  const changed = outcome?.changes.length ?? 0;
+  const left = outcome?.left.length ?? 0;
+  const fixed = Boolean(outcome && !undone && changed > 0);
+  const count = !outcome || undone ? problems : left;
+  const headline = !outcome
+    ? `${plural(problems, 'line')} ${problems === 1 ? "doesn't" : "don't"} fit`
+    : undone
+      ? 'Auto-fix undone: the dub is as Sync left it.'
+      : changed > 0
+        ? `${outcome.inSyncAfter} of ${outcome.lines} lines in sync`
+        : "Auto-fix couldn't make any line fit better without changing words.";
+  const detail = !outcome
+    ? 'Tries takes they already have and small moves or stretches.'
+    : undone
+      ? ''
+      : [
+          changed > 0 && `${plural(changed, 'line')} fixed, ${retake?.credits ? `about ${retake.credits.toLocaleString()} credits used for retakes` : 'no credit used'}.`,
+          left > 0 && `${plural(left, 'line')} left for you.`,
+          retake?.held ? `${plural(retake.held, 'line')} not retaken: your credit ceiling.` : '',
+          retake?.state === 'stopped' ? 'Retakes stopped.' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+  const tip = !outcome
+    ? `Auto-fix: ${headline}. Free, the words never change.`
+    : running
+      ? 'Auto-fix: retaking lines'
+      : `Auto-fix: ${headline}`;
+  const item = 'w-full h-8 px-2 rounded-lg flex items-center gap-2 text-left text-[12.5px] cursor-default disabled:opacity-40';
+  const openWindow = (tab: 'changed' | 'left') => {
+    setOpen(false);
+    setWindowTab(tab);
+  };
+
+  return (
+    <div ref={box} className="relative">
+      <button
+        ref={trigger}
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        title={tip}
+        onClick={() => setOpen((was) => !was)}
+        className={`h-8 ${framed ? 'px-3 border border-slate-700 font-medium' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs whitespace-nowrap cursor-default hover:bg-slate-800 hover:text-white ${open ? 'bg-slate-800 text-white' : framed ? 'text-slate-200' : 'text-slate-300'}`}
+      >
+        {running ? <Loader2 className="w-4 h-4 animate-spin text-indigo-300" /> : <SyncFixIcon className="w-4 h-4 text-indigo-300" />}
+        Auto-fix
+        {fixed ? (
+          <span className="min-w-4 h-4 px-1 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-bold inline-flex items-center justify-center">✓ {changed}</span>
+        ) : null}
+        {count > 0 && (
+          <span className="min-w-4 h-4 px-1 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold inline-flex items-center justify-center tabular-nums">{count}</span>
+        )}
+      </button>
+      {open && (
+        <div
+          ref={panel}
+          role="dialog"
+          aria-label="Auto-fix"
+          className="fixed z-40 w-[22rem] overflow-y-auto overscroll-contain rounded-xl border border-slate-700 bg-slate-900 p-3 shadow-xl shadow-black/50 flex flex-col gap-2"
+        >
+          <div>
+            <div className="text-[13px] font-medium text-slate-100">
+              {headline}
+              {fixed && outcome && <span className="font-normal text-slate-500"> (was {outcome.inSyncBefore})</span>}
+            </div>
+            {detail && <div className="mt-0.5 text-[12px] text-slate-400">{detail}</div>}
+          </div>
+          {!outcome && (
+            <div className="flex items-center gap-2">
+              <WordsLocked />
+              <span className="rounded-full bg-slate-800 px-2 py-px text-[11px] font-semibold text-slate-300">No credit</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onRun();
+                }}
+                className="ml-auto h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 border border-indigo-500 text-[12.5px] font-medium text-white cursor-default"
+              >
+                <SyncFixIcon className="w-3.5 h-3.5" /> Run Auto-fix
+              </button>
+            </div>
+          )}
+          {running && retake && (
+            <div className="flex items-center gap-2 text-[12px] text-slate-300" role="status">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-300" aria-hidden="true" />
+              <span className="flex-1">
+                Retaking{retakeLine ? ` line ${retakeLine}` : ''} ({Math.min(retake.done + 1, retake.of)} of {retake.of})… about {retake.credits.toLocaleString()} credits so far.
+              </span>
+              {onStopRetake && (
+                <button type="button" onClick={onStopRetake} className="h-7 px-2 rounded-lg border border-slate-700 text-[12px] text-slate-200 hover:bg-slate-800 cursor-default">
+                  Stop
+                </button>
+              )}
+            </div>
+          )}
+          {asking && retakeOffer && onRetake && !retake && (
+            <div className="flex flex-col gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/[.06] p-2 text-[12px] text-slate-300">
+              <span>
+                Read {plural(retakeOffer.lines, 'line')} again in the same words (faster, slower or with a pause), then pick the take that fits? About{' '}
+                <b className="text-slate-100">
+                  {retakeOffer.least === retakeOffer.most ? retakeOffer.most.toLocaleString() : `${retakeOffer.least.toLocaleString()}–${retakeOffer.most.toLocaleString()}`} credits
+                </b>
+                , never more than your ceiling of {retakeOffer.ceiling.toLocaleString()}. The words don't change.
+              </span>
+              <div className="flex justify-end gap-1.5">
+                <button type="button" onClick={() => setAsking(false)} className="h-7 px-2.5 rounded-lg text-[12px] text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default">
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAsking(false);
+                    onRetake();
+                  }}
+                  className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 border border-indigo-500 text-[12px] font-medium text-white cursor-default"
+                >
+                  <Mic className="w-3.5 h-3.5" /> Retake
+                </button>
+              </div>
+            </div>
+          )}
+          {outcome && !undone && (changed > 0 || left > 0 || retakeOffer) && (
+            <div className="-mx-1 border-t border-edge pt-1.5 flex flex-col">
+              {changed > 0 && (
+                <button type="button" onClick={() => openWindow('changed')} className={`${item} text-slate-200 hover:bg-slate-800`}>
+                  <ListChecks className="w-3.5 h-3.5 text-slate-400" /> What changed ({changed})
+                </button>
+              )}
+              {left > 0 && (
+                <button type="button" onClick={() => openWindow('left')} className={`${item} text-amber-200 hover:bg-amber-500/10`}>
+                  <CornerDownRight className="w-3.5 h-3.5" /> Left for you ({left})
+                </button>
+              )}
+              {retakeOffer && onRetake && !retake && !asking && (
+                <button type="button" onClick={() => setAsking(true)} className={`${item} text-indigo-200 hover:bg-indigo-500/10`}>
+                  <Mic className="w-3.5 h-3.5" /> Retake {plural(retakeOffer.lines, 'line')}…
+                </button>
+              )}
+              {changed > 0 && !running && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onUndo();
+                  }}
+                  disabled={!canUndo}
+                  title={canUndo ? 'Take back everything Auto-fix did' : 'The dub was changed since: use Undo in the app'}
+                  className={`${item} text-slate-200 hover:bg-slate-800 disabled:hover:bg-transparent`}
+                >
+                  <Undo2 className="w-3.5 h-3.5 text-slate-400" /> Undo Auto-fix
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {windowTab && outcome && <WhatChangedWindow {...props} onDismiss={() => undefined} outcome={outcome} tab={windowTab} onClose={() => setWindowTab(null)} />}
+    </div>
+  );
+};

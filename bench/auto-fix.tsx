@@ -6,7 +6,7 @@
 import React, { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
-import { AutoDirectorPanel } from '../components/AutoDirectorPanel';
+import { AutoDirectorPanel, AutoFixButton } from '../components/AutoDirectorPanel';
 import { AutoFixToggle } from '../components/SyncJoinSettings';
 import { autoDirect, autoFixLimitsOf, lineBadness, type AutoFixOutcome, type AutoFixResult } from '../services/autoDirector';
 import { autoRetakeLimitsOf, planRetakes, retakeEstimate, withInnerPauses } from '../services/autoRetake';
@@ -191,6 +191,33 @@ const Bench: React.FC = () => {
       <h1 className="text-lg font-semibold">Auto-fix bench</h1>
       <div className="max-w-[40rem]">
         <AutoFixToggle options={options} onChange={(patch) => setOptions((o) => ({ ...o, ...patch }))} />
+      </div>
+      {/* Edit timing's Edit group, with Auto-fix as its button (Mock A). */}
+      <div className="flex items-center gap-px w-fit rounded-[9px] border border-edge bg-slate-950 p-[2px] text-xs text-slate-300">
+        <span className="h-8 px-2 flex items-center">Snap</span>
+        <span className="h-8 px-2 flex items-center">Ripple</span>
+        <span aria-hidden="true" className="w-px h-4 bg-slate-700/80 mx-0.5" />
+        <AutoFixButton
+          outcome={outcome}
+          undone={undone}
+          problems={problems}
+          canUndo={Boolean(outcome) && !undone && putBack.length === 0}
+          canPutBack={(key) => !putBack.includes(key)}
+          lineNumbers={(cueIds) => cueIds.map(Number)}
+          onRun={() => {
+            const result = autoDirect(start, autoFixLimitsOf(options));
+            setFirst(result);
+            setOutcome(result.outcome);
+          }}
+          onUndo={() => setUndone(true)}
+          onPutBack={(key) => setPutBack((keys) => [...keys, key])}
+          onGoTo={(cueIds) => console.log('go to', cueIds)}
+          retakeOffer={offer}
+          retake={retake}
+          retakeLine={retake?.state === 'running' ? retake.current : undefined}
+          onRetake={fakeRetakes}
+          onStopRetake={() => setRetake((r) => (r ? { ...r, state: 'stopped' } : r))}
+        />
       </div>
       <AutoDirectorPanel
         outcome={outcome}

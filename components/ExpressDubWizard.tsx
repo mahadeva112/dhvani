@@ -185,7 +185,7 @@ import {
 } from '../services/syncService';
 import { autoFitForSync, canUndoAutoFit, refitRequestFor, undoAutoFit, withRefit, type AutoFitOutcome } from '../services/syncAutoFit';
 import { AutoFitPanel } from './AutoFitPanel';
-import { AutoDirectorPanel } from './AutoDirectorPanel';
+import { AutoFixButton, type AutoDirectorPanelProps } from './AutoDirectorPanel';
 import { autoFixLimitsOf, lineBadness, type AutoFixLimits, type AutoFixOutcome } from '../services/autoDirector';
 import { autoRetakeLimitsOf, type AutoRetakeLimits } from '../services/autoRetake';
 import { DEFAULT_DUB_AUDIO_QUALITY, DUB_AUDIO_QUALITIES, type DubAudioQuality } from '../services/dubAudioQuality';
@@ -1371,8 +1371,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const setStepOverride = onStepChange;
   // The Dub step's sync settings, shared by its rail and the "Sync again" in its results.
   const [syncOptions, setSyncOptions] = useSyncOptions(activeJob?.id, activeJob?.syncOptions, onSyncOptionsChange);
-  // The Auto-fix card hidden by its ×, for that one run (or offer) on that one dub.
-  const [autoFixHidden, setAutoFixHidden] = useState<string | null>(null);
   // What Sync's own Fit to this video did on the last press, for this project only (AutoFitPanel).
   const [autoFit, setAutoFit] = useState<{
     jobId: string;
@@ -5446,33 +5444,32 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           />
         );
         // Auto-fix (services/autoDirector.ts): what it did on this dub, or the offer to run it once.
-        const autoFixKey = `${activeJob.id}:${activeJob.syncEpoch ?? ''}:${autoFix?.outcome.at ?? 'offer'}`;
         const autoFixProblems = report ? report.units.filter((unit) => lineBadness(unit, report) > 0.005).length : 0;
         const lineNumbersOf = (cueIds: (string | number)[]) =>
           cueIds.map((id) => segments.findIndex((seg) => String(seg.id) === String(id)) + 1).filter((n) => n > 0);
-        const autoDirectorPanel = onAutoFixRun && report && autoFixHidden !== autoFixKey && (
-          <AutoDirectorPanel
-            outcome={autoFix?.outcome ?? null}
-            undone={autoFix?.undone}
-            problems={autoFixProblems}
-            canUndo={autoFixCanUndo}
-            canPutBack={(key) => autoFixCanPutBack?.(key) ?? false}
-            lineNumbers={lineNumbersOf}
-            onRun={() => onAutoFixRun(autoFixLimitsOf(syncOptions))}
-            onUndo={() => onAutoFixUndo?.()}
-            onPutBack={(key) => onAutoFixPutBack?.(key)}
-            onGoTo={(cueIds) => {
-              const seg = segments.find((s) => String(s.id) === String(cueIds[0]));
-              if (seg) handleJumpToCue(seg);
-            }}
-            onDismiss={() => setAutoFixHidden(autoFixKey)}
-            retakeOffer={autoFixRetakeOffer?.(autoRetakeLimitsOf(syncOptions)) ?? null}
-            retake={autoFix?.retake ?? null}
-            retakeLine={autoFix?.retake?.current ? lineNumbersOf(report.units.find((u) => u.key === autoFix.retake!.current)?.cueIds ?? []).join('–') : undefined}
-            onRetake={onAutoFixRetake ? () => onAutoFixRetake(autoFixLimitsOf(syncOptions), autoRetakeLimitsOf(syncOptions)) : undefined}
-            onStopRetake={onAutoFixStopRetake}
-          />
-        );
+        const autoFixProps: Omit<AutoDirectorPanelProps, 'onDismiss'> | null = report ? {
+          outcome: autoFix?.outcome ?? null,
+          undone: autoFix?.undone,
+          problems: autoFixProblems,
+          canUndo: autoFixCanUndo,
+          canPutBack: (key) => autoFixCanPutBack?.(key) ?? false,
+          lineNumbers: lineNumbersOf,
+          onRun: () => onAutoFixRun?.(autoFixLimitsOf(syncOptions)),
+          onUndo: () => onAutoFixUndo?.(),
+          onPutBack: (key) => onAutoFixPutBack?.(key),
+          onGoTo: (cueIds) => {
+            const seg = segments.find((s) => String(s.id) === String(cueIds[0]));
+            if (seg) handleJumpToCue(seg);
+          },
+          retakeOffer: autoFixRetakeOffer?.(autoRetakeLimitsOf(syncOptions)) ?? null,
+          retake: autoFix?.retake ?? null,
+          retakeLine: autoFix?.retake?.current ? lineNumbersOf(report.units.find((u) => u.key === autoFix.retake!.current)?.cueIds ?? []).join('–') : undefined,
+          onRetake: onAutoFixRetake ? () => onAutoFixRetake(autoFixLimitsOf(syncOptions), autoRetakeLimitsOf(syncOptions)) : undefined,
+          onStopRetake: onAutoFixStopRetake,
+        } : null;
+        // Auto-fix is a button, never a card (Mock A, 2026-12-17): in Edit timing's Edit group, and on the dub page beside Edit.
+        const autoFixButton = onAutoFixRun && autoFixProps ? <AutoFixButton {...autoFixProps} /> : null;
+        const autoFixPageButton = onAutoFixRun && autoFixProps ? <AutoFixButton {...autoFixProps} framed /> : null;
         // The length preset this dub's lines suit, from the last sync; picking it syncs again with it.
         const lengthSuggestion = presetSuggestion(report?.units);
         const syncWithPreset = (preset: Exclude<SyncJoinPreset, 'custom'>) => {
@@ -5851,6 +5848,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 <RotateCcw className="w-3.5 h-3.5" /> Undo voice change
               </button>
             )}
+            {!isSyncing && autoFixPageButton}
             <button
               type="button"
               onClick={() => setEditingTiming(true)}
@@ -5928,6 +5926,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   extraLanes={extraLanes}
                   onDropVideo={onDropVideo}
                   extraTools={extraTools}
+                  autoFix={extraLanes ? undefined : autoFixButton}
                   transport={transport}
                   trackView={trackView}
                   videoBridge={videoBridge}
@@ -5988,7 +5987,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             />
           )}
           {report && !isSyncing && autoFitPanel}
-          {report && !isSyncing && autoDirectorPanel}
           {/* Transport: the lines worth a listen play through it; once synced, the original over the synced dub */}
           {hasDub && (
             <section

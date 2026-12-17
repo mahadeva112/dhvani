@@ -1717,6 +1717,8 @@ export const SyncEditTimeline: React.FC<{
   onDropVideo?: (files: File[], time: number, track?: number) => void;
   /** More buttons in the tool group, beside Snap and Ripple (Video edit: the video track tools). */
   extraTools?: React.ReactNode;
+  /** Auto-fix's button (AutoFixButton), last in the Edit group: Edit timing only. */
+  autoFix?: React.ReactNode;
   /** Play, step and the time, in the middle of the tool row (Video edit: its picture has no row of its own). */
   transport?: React.ReactNode;
   /** What the title says; "Edit timing" when left out. */
@@ -1769,6 +1771,7 @@ export const SyncEditTimeline: React.FC<{
   onVideoMarquee,
   onDropVideo,
   extraTools,
+  autoFix,
   transport,
   title = 'Edit timing',
   trackView,
@@ -5431,6 +5434,12 @@ export const SyncEditTimeline: React.FC<{
             <ToolButton label="Marker" shortcut="Shift + M" hint="Puts a marker with a note at the playhead, for you to come back to. Right-click the ruler to put one there. It doesn't change the dub." pressed={false} onClick={() => addMarker()}>
               <Flag className="w-4 h-4" />
             </ToolButton>
+          )}
+          {autoFix && (
+            <>
+              <span aria-hidden="true" className="w-px h-4 bg-slate-700/80 mx-0.5" />
+              {autoFix}
+            </>
           )}
         </div>
         <span aria-hidden="true" className="w-px h-4 bg-slate-700/80 mx-0.5" />
