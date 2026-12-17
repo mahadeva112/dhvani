@@ -158,7 +158,7 @@ const OPEN_PROJECT_STORAGE_KEY = 'dhvani_open_project';
 /** Milliseconds after the last edit before Natural is heard in the background. */
 const EXPRESSION_WAIT_MS = 3000;
 
-const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'syncSnapOff', 'expressionTags', 'translationRun', 'archive', 'clickup']);
+const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'syncSnapOff', 'captionLinkOff', 'voiceWords', 'expressionTags', 'translationRun', 'archive', 'clickup']);
 
 /** A new id for a Sync's bank (syncEpoch), or a bank the server is to be sent. */
 const newSyncId = () =>
@@ -234,6 +234,8 @@ const withHistoryStep = (
  */
 const withCaptionsFollowing = (job: BatchJob, updates: Partial<BatchJob>): Partial<BatchJob> => {
   if (!('syncEdits' in updates || 'syncBank' in updates) || 'subtitleEdits' in updates || 'projectHistory' in updates) return updates;
+  // Link off (Video edit): the captions stay where they are put, whatever the dub does.
+  if (job.captionLinkOff) return updates;
   const srt = loadSrtOptions();
   try {
     const subtitleEdits = followCaptionEdits(
