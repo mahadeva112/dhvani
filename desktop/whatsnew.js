@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.179',
+    changes: [
+      'Export for DaVinci Resolve shows what goes in as a table of tracks, what Resolve gets, and the lines to check, with no timeline: Resolve opens its own. Open › takes a line to the Dub page.',
+      'Name the Resolve project in the export window. Each project keeps its own name and folder.',
+      'Edit timing: with several voices the dub is coloured by line, as the Original above, with a small square for who speaks. Colour: Line | Speaker switches it. The Original is as bright as the dub.',
+    ],
+  },
+  {
     version: '1.5.178',
     changes: [
       'AI apps (Claude, Codex, Antigravity) can now save the dub\'s subtitles as an .srt at the size you ask for: letters per line, lines and seconds on screen. The video\'s captions follow the same size.',
