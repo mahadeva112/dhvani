@@ -669,6 +669,17 @@ export default function App() {
   const [readings, setReadings] = useState<Record<string, { sent: number; total: number; startedAt: number }>>({});
   /** Projects whose original addProject is reading, so opening them does not read it a second time. */
   const originalLoads = useRef(new Set<string>());
+  /**
+   * A project's original being read, by id: settles with it once read (null when it could not be).
+   * Transcribe waits on it, so a video's sound kept on the server goes in place of the video.
+   */
+  const originalReading = useRef(new Map<string, Promise<WaveAudio | null>>());
+  const noteOriginalReading = (jobId: string, reading: Promise<WaveAudio | null>) => {
+    originalReading.current.set(jobId, reading);
+    void reading.finally(() => {
+      if (originalReading.current.get(jobId) === reading) originalReading.current.delete(jobId);
+    });
+  };
   /** A Dhvani JSON being opened, waiting for the user to pick its media. */
   const [pendingProjectJson, setPendingProjectJson] = useState<ProjectJsonFile | null>(null);
   /** A Dhvani JSON waiting to go on a project being dubbed (Update script). */
@@ -1837,11 +1848,23 @@ export default function App() {
     transcribeRunsRef.current[jobId] = controller;
     setTranscriptions((all) => ({ ...all, [jobId]: '' }));
     setCancelledTranscriptionJob((cancelled) => (cancelled === jobId ? null : cancelled));
-    // A video's sound the server already keeps for the project goes in place of the video, so a
-    // big video is not sent again (nor stopped by the upload limit) while its smaller copy is made.
-    const original = queueRef.current.find((job) => job.id === jobId)?.audioBuffer;
-    const originalId = isStreamedAudio(original) ? original.serverOriginal : undefined;
     try {
+      // A video's sound the server already keeps for the project goes in place of the video, so a
+      // big video is not sent again (nor stopped by the upload limit) while its smaller copy is made.
+      // Pressed while that sound is still being read, Transcribe waits for it.
+      let original = queueRef.current.find((job) => job.id === jobId)?.audioBuffer;
+      const reading = originalReading.current.get(jobId);
+      if (file.type.startsWith('video/') && !(isStreamedAudio(original) && original.serverOriginal) && reading) {
+        setTranscriptions((all) => ({ ...all, [jobId]: 'Reading the sound first...' }));
+        const read = await new Promise<WaveAudio | null>((done, fail) => {
+          const stop = () => fail(new DOMException('Transcription cancelled', 'AbortError'));
+          if (controller.signal.aborted) return stop();
+          controller.signal.addEventListener('abort', stop, { once: true });
+          void reading.then(done);
+        });
+        original = read ?? queueRef.current.find((job) => job.id === jobId)?.audioBuffer;
+      }
+      const originalId = isStreamedAudio(original) ? original.serverOriginal : undefined;
       return await transcribeOnly(
         file,
         (status) => {
@@ -2130,7 +2153,9 @@ export default function App() {
   // Re-decode audio buffers if needed
   useEffect(() => {
     if (activeJob && !activeJob.audioBuffer && activeJob.file && !originalLoads.current.has(activeJob.id)) {
-      loadOriginal(activeJob.file, { sensitivity: activeJob.analysisSensitivity ?? 50, gate: activeJob.analysisGate, detect: activeJob.segments.length === 0 })
+      const reading = loadOriginal(activeJob.file, { sensitivity: activeJob.analysisSensitivity ?? 50, gate: activeJob.analysisGate, detect: activeJob.segments.length === 0 });
+      noteOriginalReading(activeJob.id, reading.then(({ buffer }) => buffer, () => null));
+      reading
         .then(({ buffer, segments }) => {
           updateJob(activeJob.id, {
             audioBuffer: buffer,
@@ -2988,6 +3013,8 @@ export default function App() {
       setSmallerRuns((runs) => ({ ...runs, [jobId]: { phase: 'upload', share: 0, encoder: null } }));
     }
     originalLoads.current.add(jobId);
+    let originalRead: (audio: WaveAudio | null) => void = () => {};
+    noteOriginalReading(jobId, new Promise((done) => (originalRead = done)));
     setReadings((all) => ({ ...all, [jobId]: { sent: 0, total: file.size, startedAt: Date.now() } }));
 
     if (attachTo) {
@@ -3055,9 +3082,11 @@ export default function App() {
         audioMetadata: metadata,
         ...(job.segments.length > 0 ? {} : { segments }),
       }));
+      originalRead(buffer);
     } catch (e: any) {
       console.warn('Audio analysis notice:', e);
     } finally {
+      originalRead(null);
       originalLoads.current.delete(jobId);
       setReadings((all) => {
         const { [jobId]: _done, ...rest } = all;

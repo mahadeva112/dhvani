@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.187',
+    changes: [
+      'Transcribe pressed right after adding a video waits a moment ("Reading the sound first") and then sends only the sound, never the video, so a video over 1 GB no longer fails.',
+    ],
+  },
+  {
     version: '1.5.186',
     changes: [
       'Captions sit on the dub\'s own words: each line is timed to its voice once, and its captions stay on it wherever you move, trim or cut it. Video edit, the MP4, DaVinci and the .srt all use these times.',
