@@ -174,7 +174,7 @@ export const splitByLines = (script: string, segments: AudioSegment[]): QuickSpl
       texts[from.cue] = pairedLines.join(' ');
     } else {
       // One line over several cues: its words are shared out by the cues' length.
-      const parts = distribute(pairedLines.join(' ').split(/\s+/).filter(Boolean), cueIndexes.map((c) => english[c]));
+      const parts = distribute(scriptWords(pairedLines.join(' ')), cueIndexes.map((c) => english[c]));
       cueIndexes.forEach((c, k) => (texts[c] = parts[k]));
     }
     if (move.lines !== 1 || move.cues !== 1) {
@@ -191,6 +191,19 @@ export const splitByLines = (script: string, segments: AudioSegment[]): QuickSpl
     (flagged.length ? ` Check ${flagged.length === 1 && !flagged[0].includes('–') ? 'cue' : 'cues'} ${places}, where lines were joined, split or missing.` : '');
   return { texts, estimated, note };
 };
+
+/**
+ * The script's words, with a pause typed between two words with no spaces
+ * ("प्रति,...तब...हर") a cut between them, the pause kept on the word before
+ * it, as the server's tokenizeScript cuts them: as one word, a cue could only
+ * take all of it, and the words said after the pause stayed in the line before.
+ */
+const AFTER_GLUED_PAUSE = /(?<=[^\s.…](?:\.{3,}|…)+["'”’»)\]]*)(?=[\p{L}\p{N}\p{M}"'“‘(\[])/u;
+export const scriptWords = (text: string): string[] =>
+  text
+    .split(/\s+/)
+    .filter(Boolean)
+    .flatMap((word) => word.split(AFTER_GLUED_PAUSE));
 
 /** Whole sentences, shared out by the length of each cue's English. */
 export const splitBySentences = (script: string, segments: AudioSegment[]): QuickSplit => {
@@ -209,14 +222,14 @@ export const splitBySentences = (script: string, segments: AudioSegment[]): Quic
 
 /** Words shared out by the length of each cue's English. */
 export const splitByLength = (script: string, segments: AudioSegment[]): QuickSplit => ({
-  texts: distribute(script.split(/\s+/).filter(Boolean), cueWeights(segments)),
+  texts: distribute(scriptWords(script), cueWeights(segments)),
 });
 
 /** Moves the last word of cue `index` to the start of the next cue, or the first word to the end of the previous one. */
 export const shiftWord = (texts: string[], index: number, direction: 'next' | 'previous'): string[] => {
   const target = direction === 'next' ? index + 1 : index - 1;
   if (target < 0 || target >= texts.length) return texts;
-  const words = texts[index].trim().split(/\s+/).filter(Boolean);
+  const words = scriptWords(texts[index]);
   if (words.length === 0) return texts;
   const copy = [...texts];
   if (direction === 'next') {

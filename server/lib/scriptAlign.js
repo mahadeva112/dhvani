@@ -41,23 +41,40 @@ const splitRun = (run, segmenter) => {
 };
 
 /**
+ * Where a pause typed with no spaces ("प्रति,...तब...हर") ends a word: right
+ * after each "..." or "…" that follows a word and has a word after it. The
+ * pause stays with the word before it, as a pause between two cues belongs to
+ * the earlier cue.
+ */
+const AFTER_GLUED_PAUSE = /(?<=[^\s.…](?:\.{3,}|…)+["'”’»)\]]*)(?=[\p{L}\p{N}\p{M}"'“‘(\[])/u;
+
+/**
  * Cuts a script into words. Each token keeps what followed it: '\n' for a line
- * break, ' ' for a space, '' inside a run with no spaces.
+ * break, ' ' for a space, '' inside a run with no spaces. A pause typed
+ * between two words with no spaces ("प्रति,...तब...हर") is a cut between
+ * words too: as one word, a cue could only end before or after all of it, so
+ * the words said after the pause stayed in the line before it ("…तब...हर" |
+ * "दिन लोग…") and the dub paused in the middle of "हर दिन". Kept together,
+ * the pieces join back exactly as typed.
  *
  * @returns {{text: string, sep: '' | ' ' | '\n'}[]}
  */
 export const tokenizeScript = (script) => {
   const tokens = [];
   let segmenter;
+  const push = (pieces, sep) => pieces.forEach((text, i) => tokens.push({ text, sep: i === pieces.length - 1 ? sep : '' }));
   for (const match of String(script ?? '').matchAll(/(\S+)(\s*)/g)) {
     const [, word, space] = match;
     const sep = space.includes('\n') ? '\n' : space ? ' ' : '';
-    if (word.length > LONG_RUN && NO_SPACE_SCRIPT.test(word)) {
-      segmenter ??= wordSegmenter();
-      const pieces = splitRun(word, segmenter);
-      pieces.forEach((text, i) => tokens.push({ text, sep: i === pieces.length - 1 ? sep : '' }));
-    } else {
-      tokens.push({ text: word, sep });
+    const parts = word.split(AFTER_GLUED_PAUSE);
+    for (const [k, part] of parts.entries()) {
+      const last = k === parts.length - 1;
+      if (part.length > LONG_RUN && NO_SPACE_SCRIPT.test(part)) {
+        segmenter ??= wordSegmenter();
+        push(splitRun(part, segmenter), last ? sep : '');
+      } else {
+        push([part], last ? sep : '');
+      }
     }
   }
   return tokens;

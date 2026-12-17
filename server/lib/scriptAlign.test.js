@@ -18,6 +18,35 @@ test('tokens keep line breaks and rejoin without them', () => {
   assert.equal(joinTokens(tokens), 'नमस्ते दोस्तों, आज हम बात करेंगे।');
 });
 
+test('a pause typed with no spaces is a cut between words, and rejoins exactly as typed', () => {
+  const typed = 'अस्तित्व में हर जीवित चीज़ के प्रति,...तब...हर दिन। है ना?...हाँ। क्या ?...अब,...आपको ये पता';
+  const tokens = tokenizeScript(typed);
+  assert.deepEqual(tokens.map((t) => t.text), [
+    'अस्तित्व', 'में', 'हर', 'जीवित', 'चीज़', 'के', 'प्रति,...', 'तब...', 'हर', 'दिन।',
+    'है', 'ना?...', 'हाँ।', 'क्या', '?...', 'अब,...', 'आपको', 'ये', 'पता',
+  ]);
+  assert.equal(joinTokens(tokens), typed);
+  // A pause at the end of a word, or before one, or with spaces, stays as it was.
+  assert.deepEqual(tokenizeScript('हर सेल... इस ...अब हाँ…').map((t) => t.text), ['हर', 'सेल...', 'इस', '...अब', 'हाँ…']);
+});
+
+test('a cue can end right after a pause typed with no spaces, so the next word starts the next cue', async () => {
+  // From a pasted Hindi script (SaR6): "हर" was said after the pause, with "दिन".
+  const script = 'अस्तित्व में हर जीवित चीज़ के प्रति,...तब...हर दिन लोग मरते रहते हैं।';
+  const cues = [
+    { id: '81', text: 'is alive in the existence,' },
+    { id: '82', text: 'then' },
+    { id: '83', text: 'every day people keep dying.' },
+  ];
+  const callModel = async (prompt) => {
+    if (/firstCue/.test(prompt) && !/numbered \{/.test(prompt)) return { firstCue: 1, lastCue: 3 };
+    assert.match(prompt, /\{6\}प्रति,\.\.\. \{7\}तब\.\.\. \{8\}हर \{9\}दिन/, 'each piece is numbered on its own');
+    return { cues: [{ n: 1, last: 6, fit: 'full' }, { n: 2, last: 7, fit: 'full' }, { n: 3, last: 13, fit: 'full' }] };
+  };
+  const result = await alignScript(cues, script, { callModel, targetLanguage: 'Hindi' });
+  assert.deepEqual(result.cues.map((c) => c.text), ['अस्तित्व में हर जीवित चीज़ के प्रति,...', 'तब...', 'हर दिन लोग मरते रहते हैं।']);
+});
+
 test('a long run with no spaces is cut into words and rejoined without adding any', () => {
   const run = '今日はとても良い天気ですね私たちは公園に行きます。';
   const tokens = tokenizeScript(run);

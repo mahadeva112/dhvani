@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { splitByLines } from './scriptAlignService.ts';
+import { splitByLines, scriptWords, shiftWord, holdsWholeScript } from './scriptAlignService.ts';
 import type { AudioSegment } from '../types';
 
 const segmentsOf = (english: string[]) =>
@@ -57,4 +57,16 @@ test('every word of the script is placed once, in order', () => {
   const pasted = [bengali[0], `${bengali[1]} ${bengali[2]}`, ...bengali.slice(3)];
   const split = splitByLines(pasted.join('\n'), segmentsOf(english));
   assert.equal(split.texts.filter(Boolean).join(' '), pasted.join(' '));
+});
+
+test('a pause typed with no spaces is a cut between words, kept on the word before it', () => {
+  assert.deepEqual(scriptWords('के प्रति,...तब...हर दिन'), ['के', 'प्रति,...', 'तब...', 'हर', 'दिन']);
+  assert.deepEqual(scriptWords('हर सेल... इस ...अब'), ['हर', 'सेल...', 'इस', '...अब']);
+});
+
+test('moving a word moves only the word after a typed pause, not the whole run', () => {
+  const texts = ['अस्तित्व में हर जीवित चीज़ के प्रति,...तब...हर', 'दिन लोग मरते रहते हैं।'];
+  const moved = shiftWord(texts, 0, 'next');
+  assert.deepEqual(moved, ['अस्तित्व में हर जीवित चीज़ के प्रति,... तब...', 'हर दिन लोग मरते रहते हैं।']);
+  assert.ok(holdsWholeScript(moved, texts.join(' ')));
 });
