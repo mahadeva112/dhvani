@@ -435,6 +435,9 @@ test('fitCaptionsToVoice starts each caption on its first word and ends it on it
   const retyped = [{ start: 1, end: 3, text: 'a b extra' }];
   assert.equal(fitCaptionsToVoice(retyped, SAID), retyped);
   assert.equal(fitCaptionsToVoice(cues, []), cues);
+  // A caption moved apart from its voice with Link off stays where it was put.
+  const apart = [{ ...cues[0], voice: { line: 'L', at: 0, hash: 'h' } }, cues[1], cues[2]];
+  assert.deepEqual(fitCaptionsToVoice(apart, SAID).map((c) => [c.start, c.end]), [[1, 3], [3.2, 3.6], [5.2, 5.9]]);
 });
 
 test('dragCaption with the voice moves an edge from word to word', () => {

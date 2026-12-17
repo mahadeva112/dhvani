@@ -242,19 +242,19 @@ import {
   saveStemCost,
   separateBackground,
 } from '../services/backgroundStems';
-import { captionsFromSrt, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
+import { captionsFromSrt, fitCaptionsToVoice, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
 import type { ScriptPair } from '../services/screenText';
 import { screenStills } from '../services/screenTextStills';
 import { normalizeFrame } from '../services/videoFrame';
 import { normalizeLooks } from '../services/videoLooks';
-import { needsSaying, normalizeCaptionStyle } from '../services/captionStyle';
-import { useDubWordTimings } from '../services/dubSubtitleTiming';
+import { normalizeCaptionStyle } from '../services/captionStyle';
+import { useVoiceWords } from '../services/useVoiceWords';
 import { isClip, partLine, spokenSpan, type AudioTrack, type SyncEdits } from '../services/syncEditService';
 import { alignTakeWords, firstWordAt, readNeighbours, takesOf, type TakeAsk } from '../services/syncTakesService';
 import { TakesPanel } from './TakesPanel';
 import { PageScrollLock } from './usePageScrollLock';
-import { captionsReshaped, followDubEdits } from '../services/captionFollow';
+import { anchorCaptions, backOnVoice, captionsOverChangedLines, captionsReshaped, followDubEdits, voiceOffset } from '../services/captionFollow';
 import { smallerVideoParts, type SmallerRun } from './SmallerVideoStatus';
 
 type ReviewMode = 'table' | 'script' | 'qa';
@@ -743,7 +743,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'threeStepRun'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'threeStepRun'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -1843,6 +1843,24 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     () => (hasSyncReport && activeJob?.syncReport ? syncedSegments(segments, activeJob.syncReport) : undefined),
     [hasSyncReport, activeJob?.syncReport, segments]
   );
+  /*
+   * The synced dub's words where they are heard: each take lined up with its
+   * words once and kept with the project, then found wherever its pieces are
+   * on the timeline. Captions, the MP4, DaVinci and the .srt are cut on them.
+   */
+  const voice = useVoiceWords({
+    projectId: activeJob?.id,
+    bank: hasSyncReport ? activeJob?.syncBank : null,
+    bankBlob: activeJob?.syncBankBlob,
+    units: activeJob?.syncReport?.units,
+    segments,
+    edits: activeJob?.syncEdits,
+    store: activeJob?.voiceWords,
+    onStore: (voiceWords) => onUpdateJobFields?.({ voiceWords }),
+    enabled: Boolean(hasSyncReport && onUpdateJobFields && activeJob?.syncBankBlob),
+    apiKey: elApiKey || undefined,
+  });
+  const voiceWords = voice.words.size > 0 ? voice.words : null;
   /** Cues the synced dub no longer says: their whole line was removed or muted in Edit timing. */
   const removedCueIds = useMemo(() => {
     const ids = new Set<string>();
@@ -1862,9 +1880,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     const cut = activeJob?.videoTrim ?? null;
     if (edit) return retimeSrt(editedSrt(cuesForExport(edit.cues, options.includePunctuation !== false, frameTiming(options))), cut, lead) || null;
     if (!syncedCues?.length) return null;
-    const cues = buildSubtitleSegments({ segments, syncedSegments: syncedCues, timing: 'synced', options });
+    const cues = buildSubtitleSegments({ segments, syncedSegments: syncedCues, timing: 'synced', options, voiceWords });
     return cues.length ? retimeSrt(generateSrtContent(cues, options), cut, lead) || null : null;
-  }, [activeJob?.subtitleEdits, activeJob?.leadIn, activeJob?.videoTrim, syncedCues, segments]);
+  }, [activeJob?.subtitleEdits, activeJob?.leadIn, activeJob?.videoTrim, syncedCues, segments, voiceWords]);
   /** The same, for the DaVinci export, with the subtitle settings picked. */
   const buildDavinciSrt = useCallback((): string | null => syncedSrtWith(srtOptions), [syncedSrtWith, srtOptions]);
   /*
@@ -1922,9 +1940,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const captionEdit = activeJob?.subtitleEdits?.[captionEditKey] ?? null;
   const videoEditAuto = useMemo(() => {
     if (!videoEditOpen || !syncedCues?.length) return { srt: '', words: [] as ReturnType<typeof measuredSubtitleWords> };
-    const cues = buildSubtitleSegments({ segments, syncedSegments: syncedCues, timing: 'synced', options: srtOptions });
+    const cues = buildSubtitleSegments({ segments, syncedSegments: syncedCues, timing: 'synced', options: srtOptions, voiceWords });
     return { srt: cues.length ? generateSrtContent(cues, srtOptions) : '', words: measuredSubtitleWords(cues, srtOptions) };
-  }, [videoEditOpen, syncedCues, segments, srtOptions]);
+  }, [videoEditOpen, syncedCues, segments, srtOptions, voiceWords]);
   /** How the captions look, and the dub's measured words for lighting the word being said (measured only while that is on). */
   const captionStyle = useMemo(() => normalizeCaptionStyle(activeJob?.captionStyle), [activeJob?.captionStyle]);
   /** How the MP4 mixes its sound, set in Video edit's Mix tab. */
@@ -1938,17 +1956,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** Video edit's V1 Transform. */
   const videoTransform = useMemo(() => mainTransform(activeJob?.videoTransform), [activeJob?.videoTransform]);
   const videoTransformKeys = useMemo(() => mainKeys(activeJob?.videoTransform), [activeJob?.videoTransform]);
-  const captionTiming = useDubWordTimings(activeJob?.syncedAudioUrl, syncedCues ?? [], videoEditOpen && needsSaying(captionStyle));
-  const videoEditSaidWords = useMemo(() => {
-    if (!videoEditOpen) return [];
-    const words = captionTiming.timings && syncedCues?.length
-      ? measuredSubtitleWords(
-          buildSubtitleSegments({ segments, syncedSegments: syncedCues, timing: 'synced', options: srtOptions, dubWordTimings: captionTiming.timings }),
-          srtOptions
-        )
-      : videoEditAuto.words;
-    return [...words].sort((a, b) => a.start - b.start);
-  }, [videoEditOpen, captionTiming.timings, syncedCues, segments, srtOptions, videoEditAuto.words]);
+  /** The dub's words as the captions are cut on them, for lighting the word being said. */
+  const videoEditSaidWords = useMemo(
+    () => (videoEditOpen ? [...videoEditAuto.words].sort((a, b) => a.start - b.start) : []),
+    [videoEditOpen, videoEditAuto.words]
+  );
   const videoEditCaptions = useMemo(
     () => (!videoEditOpen ? [] : captionEdit ? captionEdit.cues : captionsFromSrt(videoEditAuto.srt).map((cue) => ({ ...cue, auto: cue.text }))),
     [videoEditOpen, captionEdit, videoEditAuto.srt]
@@ -1958,7 +1970,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** Video edit's captions where a drag of the dub is taking them; null when they stay as they are. */
   const followDubDrag = (cues: EditedSubtitle[], edits: SyncEdits): EditedSubtitle[] | null => {
     const bank = activeJob?.syncBank;
-    if (!bank || cues.length === 0) return null;
+    // Link off: the captions stay where they are while the dub is dragged.
+    if (!bank || cues.length === 0 || activeJob?.captionLinkOff) return null;
     try {
       return followDubEdits(cues, bank, activeJob?.syncEdits, edits, {
         maxChars: Math.max(10, srtOptions.maxCharsPerLine || 25),
@@ -1979,6 +1992,33 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     else delete next[captionEditKey];
     onUpdateJobFields({ subtitleEdits: Object.keys(next).length > 0 ? next : null });
   };
+  /** The automatic captions, cut from the dub as Video edit shows them, whether it is open or not. */
+  const autoCaptionsNow = (): { srt: string; cues: EditedSubtitle[]; words: { start: number; end: number }[] } => {
+    let srt = videoEditAuto.srt;
+    let words: { start: number; end: number }[] = videoEditSaidWords;
+    if (!videoEditOpen) {
+      const cut = syncedCues?.length ? buildSubtitleSegments({ segments, syncedSegments: syncedCues, timing: 'synced', options: srtOptions, voiceWords }) : [];
+      srt = cut.length ? generateSrtContent(cut, srtOptions) : '';
+      words = [...measuredSubtitleWords(cut, srtOptions)].sort((a, b) => a.start - b.start);
+    }
+    return { srt, words, cues: captionsFromSrt(srt).map((cue) => ({ ...cue, auto: cue.text })) };
+  };
+  /** Link off: the captions over the lines that changed stay where they are, each keeping where it belongs on the voice. */
+  const captionsLeftBehind = (edits: SyncEdits): { subtitleEdits: Record<string, SubtitleEdit> | null } | undefined => {
+    const bank = activeJob?.syncBank;
+    if (!bank) return undefined;
+    const auto = autoCaptionsNow();
+    // As Video edit shows them: each starting on its first word and ending on its last.
+    const list = fitCaptionsToVoice(captionEdit ? captionEdit.cues : auto.cues, auto.words);
+    if (list.length === 0) return undefined;
+    const moved = captionsOverChangedLines(list, bank, activeJob?.syncEdits, edits);
+    if (moved.length === 0) return undefined;
+    // The automatic captions would go with the dub: they become the edited list, where they are now.
+    const cues = anchorCaptions(list, moved, bank, activeJob?.syncEdits);
+    const kept = { ...(activeJob?.subtitleEdits || {}) };
+    kept[captionEditKey] = captionEdit ? { ...captionEdit, cues } : { cues, basis: fingerprint(auto.srt) };
+    return { subtitleEdits: kept };
+  };
   /**
    * Edit timing changed the dub: the captions go with it (services/captionFollow).
    * A hand-edited list always follows; the automatic one follows by itself
@@ -1992,6 +2032,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     // Captions moved in Video edit took their dub with them: the captions are where they were put, in the same step.
     const placed = captionsWithDub.current;
     captionsWithDub.current = null;
+    if (activeJob?.captionLinkOff && !placed) {
+      onSyncEditsChange(edits, label, tracks, captionsLeftBehind(edits));
+      return;
+    }
     if (placed) {
       const kept = { ...(activeJob?.subtitleEdits || {}) };
       kept[captionEditKey] = captionEdit ? { ...captionEdit, cues: placed } : { cues: placed, basis: fingerprint(videoEditAuto.srt) };
@@ -6204,6 +6248,21 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 captionsWithDub.current = cues;
               }}
               onCaptionsReset={() => saveVideoEditCaptions(null)}
+              captionsLinked={!activeJob.captionLinkOff}
+              onCaptionsLinkedChange={onUpdateJobFields && ((linked) => onUpdateJobFields({ captionLinkOff: linked ? null : true }))}
+              captionVoiceOffset={(cue) => voiceOffset(cue, activeJob.syncBank, activeJob.syncEdits)}
+              keepCaptionVoice={(before, next, moved) => {
+                const bank = activeJob.syncBank;
+                if (!bank) return next;
+                const anchored = anchorCaptions(before, moved, bank, activeJob.syncEdits);
+                return next.map((cue, n) => (!cue.voice && anchored[n]?.voice ? { ...cue, voice: anchored[n].voice } : cue));
+              }}
+              onCaptionBackOnVoice={(index) => {
+                const bank = activeJob.syncBank;
+                const cue = videoEditCaptions[index];
+                const back = bank && cue ? backOnVoice(cue, bank, activeJob.syncEdits) : null;
+                if (back) saveVideoEditCaptions(videoEditCaptions.map((c, n) => (n === index ? back : c)));
+              }}
               onUndo={reviewUndo.undo}
               onRedo={reviewUndo.redo}
               captionLimits={{ maxChars: srtOptions.maxCharsPerLine, maxLines: srtOptions.maxLinesPerCue }}
@@ -6216,7 +6275,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               captionStyle={captionStyle}
               onCaptionStyleChange={(style) => onUpdateJobFields?.({ captionStyle: style })}
               captionSaidWords={videoEditSaidWords}
-              wordTiming={{ status: captionTiming.status, retry: captionTiming.retry }}
+              wordTiming={{ status: voice.status, retry: voice.retry }}
               onSeek={seekSource}
               onTogglePlay={onTogglePlay}
               total={sourceLength || syncedLength}
@@ -6805,6 +6864,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         synthAudioDuration={activeJob?.synthAudioBuffer?.duration}
         hasSynthAudio={!!activeJob?.synthesizedAudioUrl}
         syncedSegments={syncedCues}
+        voice={hasSyncReport ? { words: voiceWords, status: voice.status } : null}
         audio={{ original: activeJob?.file, synced: activeJob?.syncedAudioUrl, dubbed: activeJob?.synthesizedAudioUrl }}
         syncStale={syncPendingLines.length > 0}
         video={reviewVideo.video}

@@ -1,4 +1,5 @@
 import { AudioSegment, SubtitleConfiguration, WordTimestamp } from "../types";
+import { segmentsOnVoice, type VoiceWord } from "./voiceWords";
 import { buildScriptFile } from "./scriptShare";
 import { buildCues, frameCues, sanitizeCues, vlen, CueBudget, TimedCue, TimedWord } from "./subtitleCues";
 import { stripPunctuation, stripSubtitleEllipses } from "./subtitleText";
@@ -812,6 +813,7 @@ export const buildSubtitleSegments = ({
   synthAudioDuration = 0,
   options,
   dubWordTimings,
+  voiceWords,
 }: {
   segments: AudioSegment[];
   syncedSegments?: AudioSegment[];
@@ -821,6 +823,8 @@ export const buildSubtitleSegments = ({
   synthAudioDuration?: number;
   options: SrtOptions;
   dubWordTimings?: Map<string, WordTimestamp[]> | null;
+  /** The dub's words where they are heard on the timeline (services/voiceWords.ts): the synced cues are cut and timed on them. */
+  voiceWords?: Map<string, (VoiceWord | null)[]> | null;
 }): AudioSegment[] => {
   /*
    * The synced cues carry every cue's own fields at their placed times. The
@@ -830,7 +834,9 @@ export const buildSubtitleSegments = ({
    */
   let base = (timing === 'synced' && syncedSegments ? syncedSegments : segments).map(({ words: _sourceWords, ...segment }) => segment);
   const keepWords = true;
-  if (timing === 'synced' && syncedSegments && dubWordTimings) {
+  if (timing === 'synced' && syncedSegments && voiceWords && voiceWords.size > 0) {
+    base = segmentsOnVoice(base, voiceWords);
+  } else if (timing === 'synced' && syncedSegments && dubWordTimings) {
     base = applyDubWordTimings(base, dubWordTimings, { keepWords, tolerance: SYNCED_ALIGN_TOLERANCE });
   } else if (timing === 'dubbed' && dubWordTimings && base.some((segment) => isTimed(segment, dubWordTimings))) {
     // The dub is on its own clock: a cue it doesn't say has no time on it,

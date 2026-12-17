@@ -467,6 +467,15 @@ export const VideoEditWindow: React.FC<{
   onCaptionsWithDub?: (cues: EditedSubtitle[]) => void;
   /** Drops the edited list: the captions are cut automatically again. */
   onCaptionsReset: () => void;
+  /** Link on (unset): moving a caption moves the dub under it, and moving the dub moves its captions. Off, each moves on its own. */
+  captionsLinked?: boolean;
+  onCaptionsLinkedChange?: (linked: boolean) => void;
+  /** Seconds a caption is off its voice (later +, earlier −), or null when it is on it. */
+  captionVoiceOffset?: (cue: EditedSubtitle) => number | null;
+  /** `next` with the captions at `moved` keeping where they belonged on the voice in `before`. */
+  keepCaptionVoice?: (before: EditedSubtitle[], next: EditedSubtitle[], moved: number[]) => EditedSubtitle[];
+  /** Puts the caption at `index` back on its voice. */
+  onCaptionBackOnVoice?: (index: number) => void;
   /** The project's Undo and Redo: one history for the captions, the texts and everything else here. */
   onUndo: () => void;
   onRedo: () => void;
@@ -585,6 +594,11 @@ export const VideoEditWindow: React.FC<{
   onCaptionsChange,
   onCaptionsWithDub,
   onCaptionsReset,
+  captionsLinked = true,
+  onCaptionsLinkedChange,
+  captionVoiceOffset,
+  keepCaptionVoice,
+  onCaptionBackOnVoice,
   onUndo,
   onRedo,
   captionLimits,
@@ -1073,6 +1087,9 @@ export const VideoEditWindow: React.FC<{
    * inspector shows it. L inside the timeline stays its own (lock a line).
    */
   /** S, G, M, T, B, A and Delete on what is picked, filled in further down once the captions' tools exist. */
+  /** Link for its key (Ctrl + Shift + L), read when the key comes. */
+  const linkKeys = useRef<{ linked: boolean; change?: (linked: boolean) => void }>({ linked: true });
+  linkKeys.current = { linked: captionsLinked, change: onCaptionsLinkedChange };
   const editKeys = useRef({ blade: false, setBlade: (_on: boolean) => {}, split: (): boolean => false, join: (): boolean => false, mute: (): boolean => false, retake: (): boolean => false, remove: (): boolean => false });
   /** Ctrl + A / C / V, , and . , Delete and Esc on what is picked: filled in further down. */
   const groupKeys = useRef({ selectAll: () => {}, copy: () => {}, paste: () => {}, canPaste: (): boolean => false, nudge: (_frames: number) => {}, remove: () => {}, clear: () => {}, count: (): number => 0 });
@@ -1258,6 +1275,8 @@ export const VideoEditWindow: React.FC<{
         if (lane.picked && !lane.picked.freeze) lane.setSpeed(lane.picked.id, 1);
       } else if (!mod && !e.altKey && e.shiftKey && k === 'r') lane.freezeAtPlayhead();
       else if (!mod && !e.altKey && e.shiftKey && k === 'g') lane.generateAtPlayhead();
+      // Ctrl + Shift + L: Link, as Resolve's linked selection: the dub and its captions move together, or each on its own.
+      else if (mod && e.shiftKey && !e.altKey && k === 'l' && linkKeys.current.change) linkKeys.current.change(!linkKeys.current.linked);
       else if (mod || e.altKey) done = false;
       // ← → step a frame on the program (Shift: a second), as Resolve's; with a dub line picked they still go from line to line.
       else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !inSource && picking !== 'audio') {
@@ -1602,6 +1621,11 @@ export const VideoEditWindow: React.FC<{
   const moveCaptionsWithDub = (next: EditedSubtitle[], moved: number[], by: number) => {
     const dub = dubActions.current;
     const before = captionsRef.current;
+    // Link off: only the captions move, each keeping where it belongs on the voice.
+    if (!captionsLinked) {
+      saveCaptions(keepCaptionVoice && moved.length > 0 ? keepCaptionVoice(before, next, moved) : next);
+      return;
+    }
     if (dub && onCaptionsWithDub && moved.length > 0) {
       const ids = new Set(moved);
       const spans = moved.filter((n) => before[n]).map((n) => ({ from: before[n].start, to: before[n].end }));
@@ -1923,8 +1947,11 @@ export const VideoEditWindow: React.FC<{
               />
             ) : null
           )}
-          {shown.map((cue, n) =>
-            onScreen(cue.start, cue.end) ? (
+          {shown.map((cue, n) => {
+            if (!onScreen(cue.start, cue.end)) return null;
+            // Link off: a caption moved off its voice (or left behind by it) says by how much; a click on that puts it back.
+            const off = captionVoiceOffset?.(cue) ?? null;
+            return (
               <div
                 key={n}
                 role="button"
@@ -1936,19 +1963,39 @@ export const VideoEditWindow: React.FC<{
                   drag.current = null;
                   setDraft(null);
                 }}
-                title={`${formatCaptionTime(cue.start)} – ${formatCaptionTime(cue.end)}\n${cue.text}\n\nOn the voice: starts on its first word, ends on its last\n\nDrag to move it with its voice · drag an edge to go word by word · click to go there`}
+                title={`${formatCaptionTime(cue.start)} – ${formatCaptionTime(cue.end)}\n${cue.text}\n\n${
+                  off !== null
+                    ? `${Math.abs(off).toFixed(2)} s ${off > 0 ? 'after' : 'before'} its voice`
+                    : 'On the voice: starts on its first word, ends on its last'
+                }\n\n${captionsLinked ? 'Drag to move it with its voice' : 'Drag to move it on its own (Link is off)'} · drag an edge to go word by word · click to go there`}
                 className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] ${moving ? 'leading-[15px] pt-0.5' : 'leading-[20px]'} truncate cursor-default touch-none select-none ${
                   n === active || n === picked || groupIds.captions.has(String(n)) ? 'bg-sky-400/35 border-sky-200 text-white' : 'bg-sky-500/15 border-sky-400/40 text-sky-100 hover:bg-sky-500/25'
-                }`}
+                } ${off !== null ? '!border-amber-400' : ''}`}
                 style={{ left: `${pct(cue.start)}%`, width: `${((cue.end - cue.start) / windowSeconds) * 100}%` }}
               >
                 <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-sky-200/40" />
                 {cue.text.replace(/\n/g, ' ')}
                 {moving && <span className="block truncate text-[9.5px] leading-[12px] text-violet-200/90">{presetById(names.get(cue) ?? '')?.name ?? ''}</span>}
                 <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-sky-200/40" />
+                {off !== null && (
+                  <span
+                    role="button"
+                    tabIndex={-1}
+                    title={`${Math.abs(off).toFixed(2)} s ${off > 0 ? 'after' : 'before'} its voice. Click to put it back on its voice.`}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return;
+                      e.stopPropagation();
+                      onCaptionBackOnVoice?.(n);
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 px-1 rounded-[3px] bg-amber-500/25 hover:bg-amber-500/45 text-amber-100 font-mono text-[9.5px] leading-[14px] cursor-default"
+                  >
+                    {off > 0 ? '+' : '−'}
+                    {Math.abs(off).toFixed(2)} s
+                  </span>
+                )}
               </div>
-            ) : null
-          )}
+            );
+          })}
         </div>
       );
     };
@@ -4077,6 +4124,23 @@ export const VideoEditWindow: React.FC<{
                     <Slice className="w-3.5 h-3.5" />
                   </button>
                 </span>
+                {onCaptionsLinkedChange && (
+                  <button
+                    type="button"
+                    aria-pressed={captionsLinked}
+                    onClick={() => onCaptionsLinkedChange(!captionsLinked)}
+                    title={
+                      captionsLinked
+                        ? 'Link (Ctrl + Shift + L): on. Moving a caption moves the dub under it, and moving the dub moves its captions. Click to move each on its own.'
+                        : 'Link (Ctrl + Shift + L): off. The dub and its captions move on their own; a caption moved off its voice shows by how much. Click to move them together again.'
+                    }
+                    aria-label="Link"
+                    className={`h-7 px-2 rounded-md flex items-center gap-1 text-[11.5px] cursor-default ${captionsLinked ? 'bg-violet-500/20 text-violet-100 ring-1 ring-violet-400/60' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
+                  >
+                    {captionsLinked ? <Link2 className="w-3.5 h-3.5" /> : <Unlink2 className="w-3.5 h-3.5" />}
+                    {captionsLinked ? 'Linked' : 'Unlinked'}
+                  </button>
+                )}
                 {insertLane.tools}
               </>,
               undefined, // No transport row: Space plays, [ ] set the speed, the corner shows where and how fast

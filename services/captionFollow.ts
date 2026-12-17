@@ -204,8 +204,11 @@ export const followDubEdits = (
       const start = Math.min(...group.map((piece) => piece.t0)) - (n === 0 ? lead : 0);
       const end = Math.max(...group.map((piece) => piece.t1)) + (last ? tail : 0);
       const { auto: _auto, words: _words, ...kept } = cue;
+      // Where it belongs on the voice holds for the line's take and the caption's start: not for new audio or a later piece.
+      const placedCue = cut ? { ...kept, start: Math.max(0, start), end, text } : { ...cue, start: Math.max(0, start), end };
+      if (placedCue.voice && (remap || (cut && n > 0))) delete placedCue.voice;
       placed.push({
-        cue: cut ? { ...kept, start: Math.max(0, start), end, text } : { ...cue, start: Math.max(0, start), end },
+        cue: placedCue,
         key,
         l0: Math.min(...group.map((piece) => piece.l0)),
         l1: Math.max(...group.map((piece) => piece.l1)),
@@ -244,6 +247,89 @@ export const followDubEdits = (
   }
   const next = out.map((item) => item.cue);
   return JSON.stringify(next) === JSON.stringify(captions) ? null : next;
+};
+
+/*
+ * Link off: the dub and its captions move on their own. A caption moved away
+ * from its voice (or left where it was when its line moved) keeps where it
+ * belongs: its line and the second of the line's take it starts on. How far
+ * it is from there now is shown on it, and it can be put back.
+ */
+
+export type VoiceAnchor = NonNullable<EditedSubtitle['voice']>;
+
+/** Where on the dub `cue` belongs as it sits now: the line it covers most, and the second of its take under its start. */
+export const voiceAnchor = (cue: EditedSubtitle, bank: SyncBank, edits: SyncEdits | null | undefined): VoiceAnchor | null => {
+  const layout = layoutOf(bank, edits);
+  let key: string | null = null;
+  let most = 0;
+  for (const [k, parts] of layout) {
+    const covered = parts.reduce((sum, p) => sum + Math.max(0, Math.min(cue.end, partEnd(p)) - Math.max(cue.start, p.start)), 0);
+    if (covered > most + EPS) {
+      most = covered;
+      key = k;
+    }
+  }
+  const line = key ? bank.lines.find((l) => l.key === key) : null;
+  if (!key || !line) return null;
+  const parts = (layout.get(key) ?? []).filter((p) => !p.muted);
+  if (parts.length === 0) return null;
+  // The part under its start, or the nearest one when it starts in a gap.
+  const distance = (p: SyncEditPart) => (cue.start < p.start ? p.start - cue.start : cue.start > partEnd(p) ? cue.start - partEnd(p) : 0);
+  const part = parts.reduce((best, p) => (distance(p) < distance(best) ? p : best), parts[0]);
+  const at = lineTime(part, Math.min(Math.max(cue.start, part.start), partEnd(part)));
+  return { line: key, at: Math.round(at * 1000) / 1000, hash: line.hash };
+};
+
+/** Where `voice` is heard on the timeline now; null when that take is gone or no part plays that second any more. */
+export const voiceStart = (voice: VoiceAnchor, bank: SyncBank, edits: SyncEdits | null | undefined): number | null => {
+  const line = bank.lines.find((l) => l.key === voice.line);
+  if (!line || line.hash !== voice.hash) return null;
+  const part = partsOf(edits, line, bank.sampleRate).find((p) => !p.copy && p.from - MEET <= voice.at && voice.at <= p.to + MEET);
+  return part ? partTime(part, Math.min(Math.max(voice.at, part.from), part.to)) : null;
+};
+
+/** Seconds a caption is off its voice (later +, earlier −), or null when it is on it or that is not known. */
+export const voiceOffset = (cue: EditedSubtitle, bank: SyncBank | null | undefined, edits: SyncEdits | null | undefined): number | null => {
+  if (!cue.voice || !bank) return null;
+  const at = voiceStart(cue.voice, bank, edits);
+  if (at === null) return null;
+  const off = cue.start - at;
+  return Math.abs(off) < 0.005 ? null : off;
+};
+
+/** The captions at `indices` with where they belong kept, as they sit on `edits` now (one already kept stays). */
+export const anchorCaptions = (cues: EditedSubtitle[], indices: Iterable<number>, bank: SyncBank, edits: SyncEdits | null | undefined): EditedSubtitle[] => {
+  const out = [...cues];
+  for (const n of indices) {
+    const cue = out[n];
+    if (!cue || cue.voice) continue;
+    const voice = voiceAnchor(cue, bank, edits);
+    if (voice) out[n] = { ...cue, voice };
+  }
+  return out;
+};
+
+/** The caption put back on its voice, its length kept; null when where that is is not known. */
+export const backOnVoice = (cue: EditedSubtitle, bank: SyncBank, edits: SyncEdits | null | undefined): EditedSubtitle | null => {
+  if (!cue.voice) return null;
+  const at = voiceStart(cue.voice, bank, edits);
+  if (at === null) return null;
+  const { voice: _voice, ...rest } = cue;
+  const round = (t: number) => Math.round(t * 1000) / 1000;
+  return { ...rest, start: round(at), end: round(at + (cue.end - cue.start)) };
+};
+
+/** Indices of the captions over lines whose parts are not where they were: what a change of the dub would carry with Link on. */
+export const captionsOverChangedLines = (cues: EditedSubtitle[], bank: SyncBank, before: SyncEdits | null | undefined, after: SyncEdits | null | undefined): number[] => {
+  const was = layoutOf(bank, before);
+  const now = layoutOf(bank, after);
+  const changed = [...was.keys()].filter((key) => JSON.stringify(was.get(key)) !== JSON.stringify(now.get(key)));
+  const out: number[] = [];
+  cues.forEach((cue, n) => {
+    if (changed.some((key) => (was.get(key) ?? []).some((p) => Math.min(cue.end, partEnd(p)) - Math.max(cue.start, p.start) > EPS))) out.push(n);
+  });
+  return out;
 };
 
 /** True when the captions differ in more than their times: a cut, a join, or one gone. */

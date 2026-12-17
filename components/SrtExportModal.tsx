@@ -32,6 +32,8 @@ import { SrtPresetLibrary } from './SrtPresetLibrary';
 import { DEFAULT_MAX_CPS, cuesForExport, editedSrt, fingerprint, subtitleEditKey, subtitlesAsScript } from '../services/subtitleEdits';
 import { SubtitleEditor, loadMaxCps, saveMaxCps } from './SubtitleEditor';
 import { DUB_TIMING_LIMIT_MS, useDubWordTimings } from '../services/dubSubtitleTiming';
+import type { VoiceWord } from '../services/voiceWords';
+import type { VoiceWordsStatus } from '../services/useVoiceWords';
 import { PageScrollLock } from './usePageScrollLock';
 import type { ReviewVideo } from './ReviewVideoPanel';
 import { useWindowRows, type WindowRows } from './useWindowRows';
@@ -93,6 +95,8 @@ interface SrtExportModalProps {
   hasSynthAudio?: boolean;
   /** The cues where Sync placed them, once the dub is synced: timing that matches the synced dub exactly. */
   syncedSegments?: AudioSegment[];
+  /** The synced dub's words where they are heard (services/voiceWords.ts), and whether they are still being found: synced subtitles are cut on them. */
+  voice?: { words: Map<string, (VoiceWord | null)[]> | null; status: VoiceWordsStatus } | null;
   /** The saved language and timing, shown on the Export subtitles button. */
   exportChoice?: SubtitleExportChoice;
   onExportChoiceChange?: (choice: SubtitleExportChoice) => void;
@@ -176,6 +180,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   synthAudioDuration = 0,
   hasSynthAudio = false,
   syncedSegments,
+  voice,
   exportChoice = DEFAULT_SUBTITLE_EXPORT_CHOICE,
   onExportChoiceChange,
   audio,
@@ -363,15 +368,19 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
 
   /* Dub timings cut on the dub's own words, once ElevenLabs has placed them in the dub. */
   const dubAudioUrl = syncMode === 'synced' ? audio?.synced : syncMode === 'dubbed' ? audio?.dubbed : null;
+  // The synced dub's words come from the project (each take lined up once); only the unsynced dub is lined up here.
+  const onVoice = syncMode === 'synced' && Boolean(voice);
   const {
     timings: dubWordTimings,
-    loading: aligningDub,
-    status: dubTimingStatus,
+    loading: aligningMix,
+    status: mixTimingStatus,
     reason: dubTimingFailure,
     startedAt: dubTimingStartedAt,
     retry: retryDubTiming,
     stop: stopDubTiming,
-  } = useDubWordTimings(dubAudioUrl, syncMode === 'synced' ? syncedSegments ?? [] : segments, isOpen && syncMode !== 'original');
+  } = useDubWordTimings(dubAudioUrl, syncMode === 'synced' ? syncedSegments ?? [] : segments, isOpen && syncMode !== 'original' && !onVoice);
+  const aligningDub = onVoice ? voice?.status === 'timing' : aligningMix;
+  const dubTimingStatus = onVoice ? voice?.status ?? 'idle' : mixTimingStatus;
 
   /** Seconds the dub timing has been running, so a request that hangs shows it. */
   const [timingSeconds, setTimingSeconds] = useState(0);
@@ -391,9 +400,10 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
         timing: syncMode,
         synthAudioDuration: hasSynthAudio ? synthAudioDuration : 0,
         options,
-        dubWordTimings,
+        dubWordTimings: onVoice ? null : dubWordTimings,
+        voiceWords: onVoice ? voice?.words : null,
       }),
-    [segments, syncedSegments, syncMode, hasSynthAudio, synthAudioDuration, options, dubWordTimings]
+    [segments, syncedSegments, syncMode, hasSynthAudio, synthAudioDuration, options, dubWordTimings, onVoice, voice?.words]
   );
 
   /** True when every exported cue boundary is a measured ElevenLabs word. */
@@ -1020,7 +1030,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                 <span className="flex items-center gap-1.5 text-slate-200" title="Timing to the dub's own words">
                   <Loader2 className="w-3.5 h-3.5 text-indigo-400 animate-spin" aria-hidden="true" />
                   Timing <span className="font-mono text-slate-400 tabular-nums">{timingSeconds} s</span>
-                  <button
+                  {!onVoice && <button
                     type="button"
                     onClick={stopDubTiming}
                     title="Stop"
@@ -1028,13 +1038,13 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                     className="w-6 h-6 flex items-center justify-center rounded-md border border-slate-700 hover:bg-slate-800 text-slate-300 cursor-default"
                   >
                     <X className="w-3.5 h-3.5" />
-                  </button>
+                  </button>}
                 </span>
               ) : hasExactTimings ? (
                 <span className="flex items-center gap-1.5 text-emerald-300" title="Every cut on a measured word">
                   <Check className="w-3.5 h-3.5" aria-hidden="true" />
                   Exact timing
-                  {dubTimingStatus === 'done' && (
+                  {dubTimingStatus === 'done' && !onVoice && (
                     <button
                       type="button"
                       onClick={retryDubTiming}
@@ -1063,13 +1073,15 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                   >
                     <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
                     Rough timing
-                    <button
-                      type="button"
-                      onClick={retryDubTiming}
-                      className="h-6 px-2 flex items-center gap-1 rounded-md border border-slate-700 hover:bg-slate-800 text-[11.5px] text-slate-200 cursor-default"
-                    >
-                      <RefreshCw className="w-3 h-3" /> Retry
-                    </button>
+                    {!onVoice && (
+                      <button
+                        type="button"
+                        onClick={retryDubTiming}
+                        className="h-6 px-2 flex items-center gap-1 rounded-md border border-slate-700 hover:bg-slate-800 text-[11.5px] text-slate-200 cursor-default"
+                      >
+                        <RefreshCw className="w-3 h-3" /> Retry
+                      </button>
+                    )}
                   </span>
                 )
               )}

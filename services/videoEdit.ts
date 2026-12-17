@@ -1225,13 +1225,18 @@ type TimedCue = { start: number; end: number; endHeld?: boolean };
  * whose words can't be matched one for one (retyped, or cut by hand mid-word)
  * keeps its own times. Returns the list unchanged when nothing moved.
  */
-export const fitCaptionsToVoice = <T extends TimedCue & { text: string }>(cues: T[], words: { start: number; end: number }[]): T[] => {
+export const fitCaptionsToVoice = <T extends TimedCue & { text: string; voice?: unknown }>(cues: T[], words: { start: number; end: number }[]): T[] => {
   if (words.length === 0) return cues;
   let next: T[] | null = null;
   let from = 0;
   let before = -Infinity;
   for (let i = 0; i < cues.length; i++) {
     const cue = cues[i];
+    // Moved apart from its voice with Link off: it stays where it was put.
+    if (cue.voice) {
+      before = cue.end;
+      continue;
+    }
     const tokens = cue.text.split(/\s+/).filter(Boolean).length;
     while (from < words.length && (words[from].start + words[from].end) / 2 < cue.start - 0.05) from++;
     let to = from;

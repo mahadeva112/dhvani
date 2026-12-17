@@ -529,6 +529,10 @@ export interface BatchJob {
   syncTrackHeights?: Record<string, number> | null;
   /** Snap (the magnet) turned off: kept with the project and shared by Edit timing and Video edit. Unset = on. A view setting: not in the undo history. */
   syncSnapOff?: boolean | null;
+  /** Link off (Video edit): the dub and its captions move on their own. Unset = linked, each moving the other. A view setting: not in the undo history. */
+  captionLinkOff?: boolean | null;
+  /** The dub's words on each line's take, lined up once per take for captions on the voice (services/voiceWords.ts). Not in the undo history. */
+  voiceWords?: import('./services/voiceWords').VoiceWordStore | null;
   /** Its ILP archive name and folder (services/archive.ts): while on, exports are written there. A setting: not in the undo history. */
   archive?: import('./services/archive').ProjectArchive | null;
   /** The ClickUp task this project was opened from (services/clickup). */
@@ -625,6 +629,12 @@ export interface EditedSubtitle {
   look?: import('./services/captionStyle').CaptionLookPatch;
   /** Its end was trimmed by hand short of the next caption: it does not run on to the next one (Video edit). */
   endHeld?: boolean;
+  /**
+   * Where on the dub it belongs, kept once it or its line was moved apart
+   * from the other with Link off (services/captionFollow.ts voiceAnchor): the
+   * line, seconds into the line's take where it starts, and that take's hash.
+   */
+  voice?: { line: string; at: number; hash: string };
 }
 
 export interface SubtitleEdit {
