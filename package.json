@@ -2,7 +2,7 @@
   "name": "dhvani",
   "productName": "DHVANI",
   "private": true,
-  "version": "1.5.179",
+  "version": "1.5.180",
   "type": "module",
   "main": "desktop/main.cjs",
   "description": "Local AI dubbing studio. ElevenLabs for transcription, word-accurate subtitle timestamps and voice; Gemini for translation.",
