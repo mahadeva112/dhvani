@@ -8,7 +8,7 @@ import { ApiError, badRequest } from '../errors.js';
 import { clickupConfig, saveStoredKeys } from '../env.js';
 import { ffmpegBinary } from '../lib/media.js';
 import { extractVideoId } from '../lib/archiveNamer.js';
-import { logLine, readTask, withLogLine } from '../lib/clickupTask.js';
+import { fieldValue, logLine, readComment, readTask, readTimeEntry, withLogLine } from '../lib/clickupTask.js';
 
 /**
  * ClickUp: the team's Monthly Calendar as a list of dub jobs. A task opens as
@@ -156,6 +156,108 @@ clickupRouter.post(
     if (status && status !== task.status) await clickup(`/task/${encodeURIComponent(id)}`, { method: 'PUT', body: { status } });
     task = readTask(await clickup(`/task/${encodeURIComponent(id)}`));
     res.json({ task });
+  })
+);
+
+/* ── Expert view: fields, comments and time on one task ───────────────────── */
+
+const taskIdOf = (req) => {
+  const id = String(req.params.id);
+  if (!/^[A-Za-z0-9_-]{4,40}$/.test(id)) throw badRequest('That is not a ClickUp task.');
+  return id;
+};
+
+/**
+ * POST /api/clickup/task/:id/field {fieldId, value}: changes one custom field
+ * the user edited in the expert view. Only text, link, number and dropdown
+ * fields; the task comes back fresh.
+ */
+clickupRouter.post(
+  '/clickup/task/:id/field',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    const id = taskIdOf(req);
+    const fieldId = String(req.body?.fieldId || '');
+    const raw = await clickup(`/task/${encodeURIComponent(id)}`);
+    const field = (raw.custom_fields || []).find((f) => String(f.id) === fieldId);
+    let value;
+    try {
+      value = fieldValue(field, req.body?.value);
+    } catch (e) {
+      throw badRequest(e.message);
+    }
+    if (value === null) await clickup(`/task/${encodeURIComponent(id)}/field/${encodeURIComponent(fieldId)}`, { method: 'DELETE' });
+    else await clickup(`/task/${encodeURIComponent(id)}/field/${encodeURIComponent(fieldId)}`, { method: 'POST', body: { value } });
+    res.json({ task: readTask(await clickup(`/task/${encodeURIComponent(id)}`)) });
+  })
+);
+
+/** GET /api/clickup/task/:id/comments: the task's comments, oldest first. */
+const taskComments = async (id) => {
+  const data = await clickup(`/task/${encodeURIComponent(id)}/comment`);
+  return (data.comments || []).map(readComment).sort((a, b) => a.at - b.at);
+};
+clickupRouter.get(
+  '/clickup/task/:id/comments',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    res.json({ comments: await taskComments(taskIdOf(req)) });
+  })
+);
+
+/** POST /api/clickup/task/:id/comment {text}: adds a comment as the token's owner, without notifying everyone. */
+clickupRouter.post(
+  '/clickup/task/:id/comment',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    const id = taskIdOf(req);
+    const text = String(req.body?.text || '').trim().slice(0, 5000);
+    if (!text) throw badRequest('Write something first.');
+    await clickup(`/task/${encodeURIComponent(id)}/comment`, { method: 'POST', body: { comment_text: text, notify_all: false } });
+    res.json({ comments: await taskComments(id) });
+  })
+);
+
+/**
+ * The time on a task: everyone's total, the token owner's own entries from the
+ * last 90 days, and the owner's running timer (on this task or another).
+ */
+const taskTime = async (id) => {
+  const raw = await clickup(`/task/${encodeURIComponent(id)}`);
+  const team = String(raw.team_id || '');
+  const total = Number(raw.time_spent) || 0;
+  if (!team) return { total, entries: [], running: null };
+  const now = Date.now();
+  const [list, current] = await Promise.all([
+    clickup(`/team/${encodeURIComponent(team)}/time_entries?task_id=${encodeURIComponent(id)}&start_date=${now - 90 * 86400000}&end_date=${now}`).catch(() => ({ data: [] })),
+    clickup(`/team/${encodeURIComponent(team)}/time_entries/current`).catch(() => ({ data: null })),
+  ]);
+  const entries = (list.data || []).map(readTimeEntry).sort((a, b) => b.start - a.start);
+  const running = current.data ? readTimeEntry(current.data) : null;
+  return { total, entries, running: running && running.start ? running : null };
+};
+clickupRouter.get(
+  '/clickup/task/:id/time',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    res.json(await taskTime(taskIdOf(req)));
+  })
+);
+
+/** POST /api/clickup/task/:id/timer {action: 'start' | 'stop'}: the owner's ClickUp timer on this task. */
+clickupRouter.post(
+  '/clickup/task/:id/timer',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    const id = taskIdOf(req);
+    const action = String(req.body?.action || '');
+    if (action !== 'start' && action !== 'stop') throw badRequest('Start or stop?');
+    const raw = await clickup(`/task/${encodeURIComponent(id)}`);
+    const team = String(raw.team_id || '');
+    if (!team) throw badRequest('This task has no workspace, so its time cannot be tracked.');
+    if (action === 'start') await clickup(`/team/${encodeURIComponent(team)}/time_entries/start`, { method: 'POST', body: { tid: id } });
+    else await clickup(`/team/${encodeURIComponent(team)}/time_entries/stop`, { method: 'POST' });
+    res.json(await taskTime(id));
   })
 );
 

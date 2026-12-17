@@ -104,6 +104,35 @@ export const taskArchive = ({ video, kind, title, language }) => {
   return { category: 'dubbed_yt', fields: { channel: video.channel === 'SGYT' || !video.channel ? 'SGYT' : video.channel, lang, video_id: video.id, title } };
 };
 
+/** Field kinds the expert view edits in place: plain text, links, numbers and dropdowns. */
+const EDITABLE = new Set(['text', 'short_text', 'url', 'email', 'number', 'drop_down']);
+
+/**
+ * Every custom field the task carries, for the expert view's Fields tab: its
+ * name as the list writes it ("Logs (Oriya)"), its value as text, the language
+ * its name gives, and whether it can be changed from Dhvani.
+ */
+export const taskFields = (task) =>
+  (task.custom_fields || []).map((f) => ({
+    id: String(f.id),
+    name: String(f.name || '').trim(),
+    type: String(f.type || ''),
+    text: fieldText(f),
+    language: nameLanguage(f),
+    editable: EDITABLE.has(f.type),
+    ...(f.type === 'drop_down'
+      ? { options: (f.type_config?.options || []).map((o) => ({ id: String(o.id), name: String(o.name ?? ''), color: String(o.color || '') })) }
+      : {}),
+  }));
+
+/** The people a task is given to, as short badges. */
+const taskAssignees = (task) =>
+  (task.assignees || []).map((a) => ({
+    name: String(a.username || a.email || ''),
+    initials: String(a.initials || (a.username || '?').slice(0, 2)).toUpperCase(),
+    color: String(a.color || ''),
+  }));
+
 /** One task, read. `null` fields mean the task does not have them. */
 export const readTask = (task) => {
   const link = fieldText(fieldByName(task, (n) => /^eng(lish)?\s*link$/i.test(n)));
@@ -140,8 +169,54 @@ export const readTask = (task) => {
     logsFieldId: logsField ? String(logsField.id) : '',
     logs: fieldText(logsField),
     archive: taskArchive({ video, kind, title, language }),
+    assignees: taskAssignees(task),
+    fields: taskFields(task),
+    /** Time tracked on the task by everyone, in ms. */
+    timeSpent: Number(task.time_spent) || 0,
+    teamId: String(task.team_id || ''),
+    updatedAt: Number(task.date_updated) || 0,
   };
 };
+
+/** A field's new value in the shape ClickUp takes for its kind; throws a sentence when it does not fit. */
+export const fieldValue = (field, raw) => {
+  if (!field) throw new Error('This task has no such field.');
+  if (!EDITABLE.has(field.type)) throw new Error(`"${field.name}" cannot be changed from Dhvani.`);
+  const text = String(raw ?? '').trim();
+  if (field.type === 'number') {
+    if (!text) return null;
+    const n = Number(text);
+    if (!Number.isFinite(n)) throw new Error(`"${field.name}" takes a number.`);
+    return n;
+  }
+  if (field.type === 'drop_down') {
+    const option = (field.type_config?.options || []).find((o) => String(o.id) === text || String(o.name) === text);
+    if (!option) throw new Error(`"${text}" is not one of "${field.name}"'s choices.`);
+    return String(option.id);
+  }
+  return String(raw ?? '').slice(0, 20000);
+};
+
+/** A comment as the expert view shows it. */
+export const readComment = (c) => ({
+  id: String(c.id),
+  text: String(c.comment_text || '').trim(),
+  user: String(c.user?.username || c.user?.email || 'Someone'),
+  initials: String(c.user?.initials || (c.user?.username || '?').slice(0, 2)).toUpperCase(),
+  color: String(c.user?.color || ''),
+  at: Number(c.date) || 0,
+});
+
+/** A time entry as the expert view shows it. Running ones have a negative duration. */
+export const readTimeEntry = (e) => ({
+  id: String(e.id),
+  start: Number(e.start) || 0,
+  duration: Math.max(0, Number(e.duration) || 0),
+  running: Number(e.duration) < 0,
+  note: String(e.description || ''),
+  user: String(e.user?.username || ''),
+  taskId: String(e.task?.id || ''),
+});
 
 /** A log line in the team's style: "[13 Dec 16:40] 🎙 Dub done → name". */
 export const logLine = (text, at = new Date()) => {

@@ -28,6 +28,52 @@ export interface ClickupTask {
   logsFieldId: string;
   logs: string;
   archive: { category: string; fields: Record<string, string> };
+  /** Who the task is given to. */
+  assignees?: { name: string; initials: string; color: string }[];
+  /** Every custom field, for the expert view's Fields tab. */
+  fields?: ClickupField[];
+  /** Time everyone tracked on the task, in ms. */
+  timeSpent?: number;
+  teamId?: string;
+  updatedAt?: number;
+}
+
+/** One custom field as the expert view shows and edits it. */
+export interface ClickupField {
+  id: string;
+  name: string;
+  type: string;
+  text: string;
+  /** The language its name gives ("Logs (Oriya)" → Odia), or ''. */
+  language: string;
+  editable: boolean;
+  options?: { id: string; name: string; color: string }[];
+}
+
+export interface ClickupComment {
+  id: string;
+  text: string;
+  user: string;
+  initials: string;
+  color: string;
+  at: number;
+}
+
+export interface ClickupTimeEntry {
+  id: string;
+  start: number;
+  duration: number;
+  running: boolean;
+  note: string;
+  user: string;
+  taskId: string;
+}
+
+export interface ClickupTime {
+  total: number;
+  entries: ClickupTimeEntry[];
+  /** The token owner's running timer, on this task or another. */
+  running: ClickupTimeEntry | null;
 }
 
 export interface ClickupStatus {
@@ -57,6 +103,21 @@ export const listClickupTasks = () => apiJson<{ tasks: ClickupTask[]; statuses: 
 export const readClickupTask = (id: string) => apiJson<{ task: ClickupTask; statuses: ClickupStatus[] }>(`/clickup/task/${encodeURIComponent(id)}`, { method: 'GET' });
 export const logToClickup = (id: string, text: string, status?: string) =>
   apiJson<{ task: ClickupTask }>(`/clickup/task/${encodeURIComponent(id)}/log`, { body: { text, status: status || undefined } });
+
+/* Expert view: fields, comments and time on one task. */
+export const setTaskField = (id: string, fieldId: string, value: string) =>
+  apiJson<{ task: ClickupTask }>(`/clickup/task/${encodeURIComponent(id)}/field`, { body: { fieldId, value } });
+export const readTaskComments = (id: string) =>
+  apiJson<{ comments: ClickupComment[] }>(`/clickup/task/${encodeURIComponent(id)}/comments`, { method: 'GET' });
+export const addTaskComment = (id: string, text: string) =>
+  apiJson<{ comments: ClickupComment[] }>(`/clickup/task/${encodeURIComponent(id)}/comment`, { body: { text } });
+export const readTaskTime = (id: string) => apiJson<ClickupTime>(`/clickup/task/${encodeURIComponent(id)}/time`, { method: 'GET' });
+export const setTaskTimer = (id: string, action: 'start' | 'stop') =>
+  apiJson<ClickupTime>(`/clickup/task/${encodeURIComponent(id)}/timer`, { body: { action } });
+
+/** Opens the ClickUp expert view (table + task panel): App listens. */
+export const OPEN_CLICKUP_EXPERT_EVENT = 'dhvani:open-clickup-expert';
+export const openClickupExpert = () => window.dispatchEvent(new CustomEvent(OPEN_CLICKUP_EXPERT_EVENT));
 
 export const videoToolReady = () => apiJson<{ ytDlp: boolean }>('/clickup/video-tool', { method: 'GET' });
 export const startVideoFetch = (url: string) => apiJson<{ id: string }>('/clickup/video', { body: { url } });

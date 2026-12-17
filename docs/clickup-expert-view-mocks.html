@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ClickUp expert view — mocks</title>
+<style>
+  /* Graphite, as index.css swaps it. Plain CSS so it opens offline. */
+  :root {
+    --s50:#f6f6f7; --s100:#ececef; --s200:#dcdde1; --s300:#c6c8ce; --s400:#abadb5; --s500:#8b8e98;
+    --s600:#5a5d66; --s700:#34363c; --s800:#232529; --s900:#18191c; --s950:#111214; --edge:#27292d;
+    --vio:#7c3aed; --vio5:#8b5cf6; --vio3:#c4b5fd; --ind:#5866e0; --ind3:#a5adf5;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { overflow-x:clip; }
+  body { background:#0b0c0e; color:var(--s100); font:13px/1.45 Inter, system-ui, "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans Oriya", sans-serif; padding:28px 20px 60px; }
+  button { font:inherit; color:inherit; background:none; border:0; cursor:default; }
+  .mono { font-family:ui-monospace, Consolas, monospace; font-variant-numeric:tabular-nums; }
+  .wrap { max-width:1240px; margin:0 auto; }
+  h1 { font-size:20px; font-weight:600; color:#fff; }
+  .lead { color:var(--s400); margin-top:4px; font-size:13.5px; }
+  section.mock { margin-top:40px; }
+  section.mock h2 { font-size:16px; font-weight:600; color:#fff; }
+  section.mock .why { color:var(--s400); margin:3px 0 12px; font-size:13.5px; }
+  .note { color:var(--s500); font-size:12px; margin-top:8px; }
+  .note b { color:var(--s300); font-weight:600; }
+
+  /* window chrome */
+  .win { border:1px solid var(--edge); background:var(--s950); border-radius:14px; overflow:hidden; box-shadow:0 24px 60px rgba(0,0,0,.5); }
+  .wh { height:44px; display:flex; align-items:center; gap:10px; padding:0 12px; border-bottom:1px solid var(--edge); background:var(--s900); }
+  .wh .ttl { font-weight:600; font-size:13.5px; color:#fff; display:flex; align-items:center; gap:8px; }
+  .cu { width:24px; height:24px; border-radius:7px; background:rgba(139,92,246,.12); border:1px solid rgba(139,92,246,.3); color:var(--vio3); display:flex; align-items:center; justify-content:center; }
+  .sp { flex:1; }
+  .ib { width:30px; height:30px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; color:var(--s400); }
+  .ib:hover { background:var(--s800); color:#fff; }
+  svg { width:15px; height:15px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+  svg.sm { width:13px; height:13px; }
+
+  /* bits */
+  .btn { height:30px; padding:0 11px; border-radius:8px; border:1px solid var(--s700); color:var(--s200); font-size:12.5px; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+  .btn:hover { background:var(--s800); }
+  .btn.pri { background:var(--vio); border-color:var(--vio); color:#fff; font-weight:600; }
+  .btn.pri:hover { background:var(--vio5); }
+  .btn.sm { height:26px; padding:0 9px; font-size:12px; border-radius:7px; }
+  .seg { display:inline-flex; border:1px solid var(--edge); background:var(--s950); border-radius:9px; padding:2px; gap:2px; }
+  .seg button { height:26px; padding:0 10px; border-radius:7px; font-size:12px; color:var(--s400); display:inline-flex; align-items:center; gap:6px; }
+  .seg button.on { background:var(--s800); color:#fff; }
+  .search { height:30px; border-radius:8px; border:1px solid var(--edge); background:var(--s950); color:var(--s500); display:flex; align-items:center; gap:7px; padding:0 9px; font-size:12.5px; min-width:210px; }
+  kbd { font-family:ui-monospace,Consolas,monospace; font-size:10.5px; color:var(--s400); border:1px solid var(--s700); border-bottom-width:2px; border-radius:4px; padding:0 4px; line-height:15px; background:var(--s900); }
+  .pill { display:inline-flex; align-items:center; gap:5px; height:20px; padding:0 7px; border-radius:99px; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.02em; white-space:nowrap; }
+  .pill i { width:7px; height:7px; border-radius:9px; display:inline-block; }
+  .st-todo { background:rgba(139,142,152,.14); color:#c6c8ce; } .st-todo i { background:#8b8e98; }
+  .st-script { background:rgba(59,130,246,.14); color:#93c5fd; } .st-script i { background:#3b82f6; }
+  .st-dub { background:rgba(245,158,11,.14); color:#fcd34d; } .st-dub i { background:#f59e0b; }
+  .st-rev { background:rgba(236,72,153,.14); color:#f9a8d4; } .st-rev i { background:#ec4899; }
+  .st-done { background:rgba(16,185,129,.14); color:#6ee7b7; } .st-done i { background:#10b981; }
+  .tag { font-size:10.5px; font-weight:700; padding:1px 6px; border-radius:5px; border:1px solid var(--s700); color:var(--s300); white-space:nowrap; }
+  .tag.reel { border-color:rgba(236,72,153,.35); color:#f9a8d4; }
+  .tag.lau { border-color:rgba(88,102,224,.45); color:var(--ind3); }
+  .ok { color:#6ee7b7; } .warn { color:#fcd34d; } .bad { color:#fda4af; } .dim { color:var(--s500); } .faint { color:var(--s600); }
+  .chip { height:26px; padding:0 9px; border-radius:99px; border:1px solid var(--edge); font-size:12px; color:var(--s300); display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+  .chip.on { border-color:rgba(139,92,246,.55); background:rgba(139,92,246,.12); color:var(--vio3); }
+  .chip .x { color:var(--s500); }
+  .av { width:20px; height:20px; border-radius:99px; font-size:10px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; color:#111; }
+  .bar { height:4px; border-radius:4px; background:var(--s800); overflow:hidden; }
+  .bar i { display:block; height:100%; border-radius:4px; background:var(--vio5); }
+
+  /* Mock A: table */
+  .views { display:flex; gap:2px; padding:0 10px; border-bottom:1px solid var(--edge); background:var(--s900); }
+  .views button { height:36px; padding:0 11px; font-size:12.5px; color:var(--s400); border-bottom:2px solid transparent; display:flex; align-items:center; gap:6px; }
+  .views button.on { color:#fff; border-color:var(--vio5); }
+  .views .n { font-size:11px; color:var(--s500); font-variant-numeric:tabular-nums; }
+  .filters { display:flex; align-items:center; gap:6px; padding:8px 12px; border-bottom:1px solid var(--edge); flex-wrap:wrap; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th { text-align:left; font-weight:600; font-size:11px; color:var(--s500); text-transform:uppercase; letter-spacing:.03em; padding:7px 8px; border-bottom:1px solid var(--edge); background:var(--s950); white-space:nowrap; position:sticky; top:0; }
+  th.sort { color:var(--s200); }
+  td { padding:0 8px; height:34px; border-bottom:1px solid rgba(39,41,45,.7); white-space:nowrap; }
+  tr.grp td { height:30px; background:var(--s900); font-size:11.5px; color:var(--s300); font-weight:600; }
+  tbody tr.row:hover td { background:rgba(255,255,255,.025); }
+  tr.row.sel td { background:rgba(139,92,246,.09); }
+  tr.row.cur td:first-child { box-shadow:inset 2px 0 0 var(--vio5); }
+  .cb { width:15px; height:15px; border-radius:4px; border:1.5px solid var(--s600); display:inline-flex; align-items:center; justify-content:center; vertical-align:middle; }
+  .sel .cb, .cb.on { background:var(--vio5); border-color:var(--vio5); }
+  .sel .cb::after, .cb.on::after { content:''; width:7px; height:4px; border:2px solid #fff; border-top:0; border-right:0; transform:rotate(-45deg) translate(1px,-1px); }
+  .tname { max-width:330px; overflow:hidden; text-overflow:ellipsis; display:inline-block; vertical-align:middle; color:var(--s100); }
+  .tsub { color:var(--s500); font-size:11.5px; }
+  .batch { position:absolute; left:50%; bottom:46px; transform:translateX(-50%); display:flex; align-items:center; gap:6px; padding:6px 6px 6px 12px; border-radius:12px; border:1px solid var(--s700); background:var(--s900); box-shadow:0 18px 40px rgba(0,0,0,.6); white-space:nowrap; }
+  .batch .cnt { font-weight:600; color:#fff; margin-right:6px; }
+  .foot { display:flex; align-items:center; gap:14px; padding:7px 12px; border-top:1px solid var(--edge); color:var(--s500); font-size:11.5px; background:var(--s900); }
+  .foot span { display:inline-flex; align-items:center; gap:5px; }
+
+  /* Mock B: board */
+  .board { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:10px; padding:12px; background:#0e0f11; }
+  .col { border:1px solid var(--edge); background:var(--s950); border-radius:12px; display:flex; flex-direction:column; min-height:420px; }
+  .colh { display:flex; align-items:center; gap:7px; padding:9px 10px; border-bottom:1px solid var(--edge); }
+  .colh .n { font-size:11.5px; color:var(--s500); }
+  .cards { padding:8px; display:flex; flex-direction:column; gap:7px; flex:1; }
+  .card { border:1px solid var(--edge); background:var(--s900); border-radius:10px; padding:9px 10px; }
+  .card:hover { border-color:var(--s700); }
+  .card .t { font-size:12.5px; color:var(--s100); line-height:1.35; }
+  .card .m { display:flex; align-items:center; gap:6px; margin-top:7px; font-size:11px; color:var(--s500); flex-wrap:wrap; }
+  .card.drag { transform:rotate(-2deg); box-shadow:0 18px 40px rgba(0,0,0,.6); border-color:var(--vio5); }
+  .drop { border:1.5px dashed rgba(139,92,246,.55); background:rgba(139,92,246,.06); border-radius:10px; height:58px; display:flex; align-items:center; justify-content:center; font-size:11.5px; color:var(--vio3); }
+  .lane { display:flex; align-items:center; gap:8px; padding:6px 12px; background:var(--s900); border-bottom:1px solid var(--edge); font-size:11.5px; color:var(--s400); }
+  .ask { position:absolute; width:290px; border-radius:12px; border:1px solid var(--s700); background:var(--s900); box-shadow:0 18px 40px rgba(0,0,0,.6); padding:12px; }
+
+  /* Mock C: cockpit */
+  .cock { display:grid; grid-template-columns:minmax(210px,290px) minmax(0,1fr) minmax(220px,290px); min-height:540px; }
+  .list { border-right:1px solid var(--edge); display:flex; flex-direction:column; }
+  .li { display:flex; gap:9px; padding:8px 12px; border-bottom:1px solid rgba(39,41,45,.7); }
+  .li.cur { background:rgba(139,92,246,.1); box-shadow:inset 2px 0 0 var(--vio5); }
+  .li .t { font-size:12.5px; color:var(--s100); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .li .s { font-size:11px; color:var(--s500); display:flex; gap:6px; align-items:center; margin-top:2px; }
+  .mid { padding:16px 18px; overflow:hidden; }
+  .sec { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--s500); margin:16px 0 6px; display:flex; align-items:center; gap:6px; }
+  .fields { display:grid; grid-template-columns:132px minmax(0,1fr); border:1px solid var(--edge); border-radius:10px; overflow:hidden; }
+  .fields > div { padding:6px 10px; border-bottom:1px solid rgba(39,41,45,.8); font-size:12.5px; min-height:32px; display:flex; align-items:center; gap:6px; white-space:nowrap; overflow:hidden; min-width:0; }
+  .fields > div:nth-child(odd) { color:var(--s500); background:var(--s900); }
+  .fields > div.last { border-bottom:0; }
+  .fields .edit { outline:1px solid rgba(139,92,246,.55); background:rgba(139,92,246,.06); }
+  .side { border-left:1px solid var(--edge); display:flex; flex-direction:column; }
+  .tabs { display:flex; border-bottom:1px solid var(--edge); }
+  .tabs button { flex:1; height:36px; font-size:12px; color:var(--s400); border-bottom:2px solid transparent; }
+  .tabs button.on { color:#fff; border-color:var(--vio5); }
+  .cm { padding:9px 12px; border-bottom:1px solid rgba(39,41,45,.7); font-size:12.5px; }
+  .cm .h { display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--s500); margin-bottom:3px; }
+  .cm .h b { color:var(--s200); font-weight:600; }
+  .timer { margin:10px 12px; border:1px solid var(--edge); border-radius:10px; padding:10px; background:var(--s900); }
+  .te { display:flex; justify-content:space-between; font-size:12px; padding:4px 0; color:var(--s300); }
+  .cmdk { position:absolute; left:50%; top:70px; transform:translateX(-50%); width:440px; border-radius:12px; border:1px solid var(--s700); background:var(--s900); box-shadow:0 24px 60px rgba(0,0,0,.65); overflow:hidden; }
+  .cmdk .in { height:42px; display:flex; align-items:center; gap:8px; padding:0 12px; border-bottom:1px solid var(--edge); color:var(--s200); font-size:13px; }
+  .cmdk .it { height:32px; display:flex; align-items:center; gap:9px; padding:0 12px; font-size:12.5px; color:var(--s200); }
+  .cmdk .it.on { background:var(--s800); }
+  .cmdk .it kbd { margin-left:auto; }
+  .cmdk .grp { padding:6px 12px 3px; font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--s500); }
+
+  /* Mock A+C: table + task panel */
+  .ac { display:grid; grid-template-columns:minmax(0,1fr) 340px; min-height:470px; }
+  .ac.closed { grid-template-columns:minmax(0,1fr) 0; }
+  .ac.closed .acp { display:none; }
+  .ac:not(.closed) .wide { display:none; }
+  .ac .tname { max-width:250px; }
+  .ac tbody tr.row { cursor:default; }
+  .acp { border-left:1px solid var(--edge); background:var(--s950); display:flex; flex-direction:column; min-width:0; }
+  .acpane { padding:10px 14px; }
+  .kv { display:grid; grid-template-columns:118px minmax(0,1fr); gap:8px; padding:6px 0; border-bottom:1px dashed var(--s800); font-size:12.5px; align-items:center; }
+  .kv > span:first-child { color:var(--s500); font-size:12px; }
+  .kv > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .kv.edit > span:last-child { outline:1px solid rgba(139,92,246,.55); background:rgba(139,92,246,.06); border-radius:5px; padding:2px 6px; }
+  .cmp { margin-top:44px; border-top:1px solid var(--edge); padding-top:16px; color:var(--s300); font-size:13.5px; }
+  .cmp table { margin-top:10px; font-size:13px; }
+  .cmp td, .cmp th { white-space:normal; height:auto; padding:7px 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ClickUp — expert view, তিনটে mock</h1>
+  <p class="lead">এখন আছে: Upload পাতার নিচে "From ClickUp" ছোট তালিকা (status chip, LAU/Reel, Script, Open) → task window (ভিডিও yt-dlp দিয়ে আনে, script ফেলা, archive নাম) → প্রজেক্টে header chip (Log to ClickUp, status শুধু বেছে দিলে)। নিচের তিনটে এগুলোর ওপরেই দাঁড়ানো — status কখনো নিজে থেকে বদলায় না।</p>
+
+  <!-- ============ Mock A ============ -->
+  <section class="mock">
+    <h2>Mock A — ঘন টেবিল: saved view, কলাম ধরে সাজানো, অনেক task একসাথে</h2>
+    <p class="why">স্প্রেডশিটের মতো এক পাতায় ৩০–৪০টা task, কলামে sort/filter, saved view, আর কয়েকটা বেছে একবারে ভিডিও আনা / প্রজেক্ট খোলা / log করা।</p>
+    <div class="win" style="position:relative">
+      <div class="wh">
+        <div class="ttl"><span class="cu"><svg class="sm" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span>ClickUp <span class="dim" style="font-weight:400">· Monthly Calendar – Social Media</span></div>
+        <div class="sp"></div>
+        <div class="search"><svg class="sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Find task, link, title…<span class="sp"></span><kbd>/</kbd></div>
+        <div class="seg"><button class="on"><svg class="sm" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>Table</button><button><svg class="sm" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="10" rx="1"/><rect x="17" y="4" width="4" height="13" rx="1"/></svg>Board</button></div>
+        <button class="ib" title="Columns"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg></button>
+        <button class="ib" title="Read ClickUp again"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
+      </div>
+      <div class="views">
+        <button class="on">To dub <span class="n">24</span></button>
+        <button>Due this week <span class="n">9</span></button>
+        <button>No script yet <span class="n">5</span></button>
+        <button>Dubbed, not logged <span class="n">3</span></button>
+        <button>Reels only <span class="n">11</span></button>
+        <button class="dim">+ Save view</button>
+      </div>
+      <div class="filters">
+        <span class="chip on">Language: Hindi <span class="x">×</span></span>
+        <span class="chip on">Status: not complete <span class="x">×</span></span>
+        <span class="chip">+ Type</span><span class="chip">+ Due</span><span class="chip">+ Assignee</span><span class="chip">+ Has script</span>
+        <span class="sp"></span>
+        <span class="dim" style="font-size:12px">Group by</span>
+        <div class="seg"><button class="on">Status</button><button>Due week</button><button>None</button></div>
+      </div>
+      <div style="max-height:430px;overflow:hidden">
+      <table id="ta">
+        <thead><tr>
+          <th style="width:30px"><span class="cb"></span></th>
+          <th>Status</th>
+          <th class="sort">Due ↑</th>
+          <th>Task</th>
+          <th>Type</th>
+          <th>Lang</th>
+          <th>Script</th>
+          <th>Video</th>
+          <th>In Dhvani</th>
+          <th>Logged</th>
+          <th style="width:30px"></th>
+        </tr></thead>
+        <tbody>
+          <tr class="grp"><td colspan="11"><span class="pill st-script"><i></i>Script ready</span> <span class="dim" style="font-weight:400;margin-left:6px">4</span></td></tr>
+          <tr class="row cur sel"><td><span class="cb"></span></td><td><span class="pill st-script"><i></i>Script ready</span></td><td class="mono warn">Today</td><td><span class="tname">Why Do We Forget Our Dreams? | Hindi</span></td><td><span class="tag lau">LAU</span></td><td>Hindi</td><td class="ok">✓ docx</td><td class="ok">YouTube · 8:42</td><td class="dim">—</td><td class="dim">—</td><td><button class="ib" style="width:24px;height:24px"><svg class="sm" viewBox="0 0 24 24"><path d="M14 4h6v6M10 14L20 4M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/></svg></button></td></tr>
+          <tr class="row sel"><td><span class="cb"></span></td><td><span class="pill st-script"><i></i>Script ready</span></td><td class="mono warn">Today</td><td><span class="tname">The One Habit That Changes Your Morning</span></td><td><span class="tag reel">Reel</span></td><td>Hindi</td><td class="ok">✓ docx</td><td class="ok">Instagram · 0:58</td><td class="dim">—</td><td class="dim">—</td><td></td></tr>
+          <tr class="row sel"><td><span class="cb"></span></td><td><span class="pill st-script"><i></i>Script ready</span></td><td class="mono">Dec 18</td><td><span class="tname">Is It Okay To Be Angry Sometimes?</span></td><td><span class="tag reel">Reel</span></td><td>Hindi</td><td class="ok">✓ link</td><td class="ok">Instagram · 1:12</td><td class="dim">—</td><td class="dim">—</td><td></td></tr>
+          <tr class="row"><td><span class="cb"></span></td><td><span class="pill st-script"><i></i>Script ready</span></td><td class="mono">Dec 19</td><td><span class="tname">How To Eat Right For Your Body Type</span></td><td><span class="tag lau">LAU</span></td><td>Hindi</td><td class="ok">✓ link</td><td class="ok">YouTube · 12:05</td><td class="dim">—</td><td class="dim">—</td><td></td></tr>
+          <tr class="grp"><td colspan="11"><span class="pill st-dub"><i></i>Dubbing</span> <span class="dim" style="font-weight:400;margin-left:6px">3</span></td></tr>
+          <tr class="row"><td><span class="cb"></span></td><td><span class="pill st-dub"><i></i>Dubbing</span></td><td class="mono bad">Dec 15</td><td><span class="tname">What Happens After Death? Part 2</span></td><td><span class="tag lau">LAU</span></td><td>Hindi</td><td class="ok">✓ docx</td><td class="ok">YouTube · 9:30</td><td><span style="display:inline-flex;align-items:center;gap:6px"><span class="bar" style="width:50px"><i style="width:70%"></i></span><span class="dim">Synced</span></span></td><td class="dim">—</td><td></td></tr>
+          <tr class="row"><td><span class="cb"></span></td><td><span class="pill st-dub"><i></i>Dubbing</span></td><td class="mono">Dec 17</td><td><span class="tname">Three Things To Never Say To Your Child</span></td><td><span class="tag reel">Reel</span></td><td>Hindi</td><td class="ok">✓ docx</td><td class="ok">Instagram · 0:47</td><td><span style="display:inline-flex;align-items:center;gap:6px"><span class="bar" style="width:50px"><i style="width:100%;background:#10b981"></i></span><span class="ok">Exported</span></span></td><td class="warn">Not yet</td><td></td></tr>
+          <tr class="row"><td><span class="cb"></span></td><td><span class="pill st-dub"><i></i>Dubbing</span></td><td class="mono">Dec 20</td><td><span class="tname">Meditation For Beginners — 7 Minutes</span></td><td><span class="tag lau">LAU</span></td><td>Hindi</td><td class="warn">Waiting</td><td class="bad">No link</td><td><span style="display:inline-flex;align-items:center;gap:6px"><span class="bar" style="width:50px"><i style="width:20%"></i></span><span class="dim">Transcribed</span></span></td><td class="dim">—</td><td></td></tr>
+          <tr class="grp"><td colspan="11"><span class="pill st-todo"><i></i>To do</span> <span class="dim" style="font-weight:400;margin-left:6px">17</span></td></tr>
+          <tr class="row"><td><span class="cb"></span></td><td><span class="pill st-todo"><i></i>To do</span></td><td class="mono">Dec 21</td><td><span class="tname">Why Your Mind Never Stops Talking</span></td><td><span class="tag reel">Reel</span></td><td>Hindi</td><td class="faint">—</td><td class="ok">Instagram · 1:03</td><td class="dim">—</td><td class="dim">—</td><td></td></tr>
+        </tbody>
+      </table>
+      </div>
+      <div class="foot">
+        <span><kbd>J</kbd><kbd>K</kbd> move</span><span><kbd>X</kbd> pick</span><span><kbd>Shift</kbd>+click range</span><span><kbd>Enter</kbd> open</span><span><kbd>F</kbd> fetch video</span><span><kbd>L</kbd> log</span><span class="sp"></span><span>24 tasks · read 2 min ago</span>
+      </div>
+      <div class="batch" id="batchA">
+        <span class="cnt">3 picked</span>
+        <button class="btn sm"><svg class="sm" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Fetch videos</button>
+        <button class="btn sm pri"><svg class="sm" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Open as 3 projects</button>
+        <button class="btn sm"><svg class="sm" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg>Log to ClickUp…</button>
+        <button class="btn sm">Move to ▾</button>
+        <button class="ib" style="width:26px;height:26px" title="Clear">×</button>
+      </div>
+    </div>
+    <p class="note"><b>নতুন:</b> "In Dhvani" কলাম = এই task-এর প্রজেক্ট কোন ধাপে আছে (ClickUp নয়, Dhvani থেকে); "Logged" = header chip দিয়ে লেখা হয়েছে কি না। <b>Move to</b> শুধু হাতে বাছলে। কলাম লুকোনো/সাজানো ⊞ থেকে; Oriya/Bangla field নামও কলামে আসে।</p>
+  </section>
+
+  <!-- ============ Mock B ============ -->
+  <section class="mock">
+    <h2>Mock B — status ধরে board: কার্ড টেনে status বদলানো, আগে একবার জিজ্ঞেস</h2>
+    <p class="why">কোন কাজ কোথায় আটকে আছে এক নজরে; প্রতিটা কার্ডে Dhvani-র অগ্রগতি, কার্ড অন্য কলামে টানলে ছোট বাক্সে "Move + Log?" জিজ্ঞেস করে, তারপর ClickUp-এ যায়।</p>
+    <div class="win" style="position:relative">
+      <div class="wh">
+        <div class="ttl"><span class="cu"><svg class="sm" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span>ClickUp <span class="dim" style="font-weight:400">· Monthly Calendar</span></div>
+        <div class="sp"></div>
+        <div class="seg"><button>This week</button><button class="on">Dec 15 – 28</button><button>Month</button></div>
+        <div class="seg"><button class="on">Hindi</button><button>Bangla</button><button>Odia</button><button>All</button></div>
+        <div class="seg"><button><svg class="sm" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>Table</button><button class="on"><svg class="sm" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="10" rx="1"/><rect x="17" y="4" width="4" height="13" rx="1"/></svg>Board</button></div>
+      </div>
+      <div class="lane"><span>Swimlanes:</span><div class="seg"><button class="on">None</button><button>Type</button><button>Assignee</button></div><span class="sp"></span><span class="bad">2 past due</span><span>·</span><span class="warn">1 has no video link</span><span>·</span><span>3 dubbed, not logged</span></div>
+      <div class="board">
+        <div class="col">
+          <div class="colh"><span class="pill st-todo"><i></i>To do</span><span class="n">17</span></div>
+          <div class="cards">
+            <div class="card"><div class="t">Why Your Mind Never Stops Talking</div><div class="m"><span class="tag reel">Reel</span><span class="mono">Dec 21</span><span class="faint">no script</span></div></div>
+            <div class="card"><div class="t">Karma Explained In 60 Seconds</div><div class="m"><span class="tag reel">Reel</span><span class="mono">Dec 22</span><span class="faint">no script</span></div></div>
+            <div class="card"><div class="t">The Science of Fasting</div><div class="m"><span class="tag lau">LAU</span><span class="mono">Dec 24</span><span class="faint">no script</span></div></div>
+            <div class="dim" style="font-size:11.5px;text-align:center;padding:4px">+ 14 more</div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="colh"><span class="pill st-script"><i></i>Script ready</span><span class="n">3</span></div>
+          <div class="cards">
+            <div class="card"><div class="t">Why Do We Forget Our Dreams?</div><div class="m"><span class="tag lau">LAU</span><span class="mono warn">Today</span><span class="ok">Script ✓</span><span class="sp"></span><button class="btn sm pri" style="height:22px">Open</button></div></div>
+            <div class="card drag" style="margin:0 -4px"><div class="t">The One Habit That Changes Your Morning</div><div class="m"><span class="tag reel">Reel</span><span class="mono warn">Today</span><span class="ok">Script ✓</span></div></div>
+            <div class="card"><div class="t">How To Eat Right For Your Body Type</div><div class="m"><span class="tag lau">LAU</span><span class="mono">Dec 19</span><span class="ok">Script ✓</span></div></div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="colh"><span class="pill st-dub"><i></i>Dubbing</span><span class="n">3</span></div>
+          <div class="cards">
+            <div class="drop">Drop to move here</div>
+            <div class="card"><div class="t">What Happens After Death? Part 2</div><div class="m"><span class="tag lau">LAU</span><span class="mono bad">Dec 15</span></div><div style="display:flex;align-items:center;gap:6px;margin-top:7px"><span class="bar" style="flex:1"><i style="width:70%"></i></span><span style="font-size:11px" class="dim">Synced</span></div></div>
+            <div class="card"><div class="t">Three Things To Never Say To Your Child</div><div class="m"><span class="tag reel">Reel</span><span class="mono">Dec 17</span><span class="warn">not logged</span></div><div style="display:flex;align-items:center;gap:6px;margin-top:7px"><span class="bar" style="flex:1"><i style="width:100%;background:#10b981"></i></span><span style="font-size:11px" class="ok">Exported</span></div></div>
+            <div class="card"><div class="t">Meditation For Beginners — 7 Minutes</div><div class="m"><span class="tag lau">LAU</span><span class="mono">Dec 20</span><span class="bad">no link</span></div><div style="display:flex;align-items:center;gap:6px;margin-top:7px"><span class="bar" style="flex:1"><i style="width:20%"></i></span><span style="font-size:11px" class="dim">Transcribed</span></div></div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="colh"><span class="pill st-rev"><i></i>In review</span><span class="n">2</span></div>
+          <div class="cards">
+            <div class="card"><div class="t">Love vs Attachment — What's The Difference</div><div class="m"><span class="tag reel">Reel</span><span class="mono">Dec 16</span><span class="dim">2 comments</span></div></div>
+            <div class="card"><div class="t">How To Stay Calm In Chaos</div><div class="m"><span class="tag lau">LAU</span><span class="mono">Dec 18</span><span class="dim">1 comment</span></div></div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="colh"><span class="pill st-done"><i></i>Complete</span><span class="n">31</span></div>
+          <div class="cards">
+            <div class="card" style="opacity:.7"><div class="t">Is Fate Real?</div><div class="m"><span class="tag reel">Reel</span><span class="ok">logged Dec 14</span></div></div>
+            <div class="card" style="opacity:.7"><div class="t">Sleep Less, Rest More</div><div class="m"><span class="tag lau">LAU</span><span class="ok">logged Dec 13</span></div></div>
+            <div class="dim" style="font-size:11.5px;text-align:center;padding:4px">+ 29 more</div>
+          </div>
+        </div>
+      </div>
+      <div class="ask" style="left:calc(40% + 20px);top:200px">
+        <div style="font-weight:600;color:#fff;font-size:13px">Move to Dubbing?</div>
+        <div class="dim" style="font-size:12px;margin-top:2px">"The One Habit That Changes Your Morning"</div>
+        <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12.5px"><span class="cb on"></span>Also add a line to Logs (Hindi)</label>
+        <div style="margin-top:7px;border:1px solid var(--edge);border-radius:8px;background:var(--s950);padding:6px 8px;font-size:12px;color:var(--s300)">Dubbing started in Dhvani · Dec 17</div>
+        <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px"><button class="btn sm">Cancel</button><button class="btn sm pri">Move</button></div>
+      </div>
+    </div>
+    <p class="note"><b>নিয়ম রাখা:</b> টানা মানেই সরে যায় না — "Move" চাপলে তবেই ClickUp-এ status বদলায়। কার্ডে Open → এখনকার task window। ভাষা chip-এ Bangla/Odia দেখায় যেহেতু field নাম থেকে ভাষা পড়ে।</p>
+  </section>
+
+  <!-- ============ Mock C ============ -->
+  <section class="mock">
+    <h2>Mock C — কীবোর্ডে চলা cockpit: বাঁয়ে তালিকা, মাঝে সব field, ডানে comment + সময়ের হিসেব</h2>
+    <p class="why">একটা একটা task পুরো খুঁটিয়ে কাজ: J/K দিয়ে ঘোরা, মাঝে সব custom field সরাসরি বদলানো যায়, ডানে Comments / Logs / Time, Ctrl K-তে সব কাজের আদেশ।</p>
+    <div class="win" style="position:relative">
+      <div class="wh">
+        <div class="ttl"><span class="cu"><svg class="sm" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span>ClickUp</div>
+        <div class="sp"></div>
+        <button class="btn sm"><kbd>Ctrl</kbd><kbd>K</kbd> Commands</button>
+        <div class="seg"><button>Table</button><button>Board</button><button class="on">Focus</button></div>
+      </div>
+      <div class="cock">
+        <div class="list">
+          <div style="padding:8px 10px;border-bottom:1px solid var(--edge)"><div class="search" style="min-width:0"><svg class="sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Filter… <span class="dim">status:script due:week</span></div></div>
+          <div class="li"><span class="pill st-dub" style="padding:0 5px"><i></i></span><div style="min-width:0"><div class="t">What Happens After Death? Part 2</div><div class="s"><span class="tag lau">LAU</span><span class="bad mono">Dec 15</span></div></div></div>
+          <div class="li cur"><span class="pill st-script" style="padding:0 5px"><i></i></span><div style="min-width:0"><div class="t">Why Do We Forget Our Dreams?</div><div class="s"><span class="tag lau">LAU</span><span class="warn mono">Today</span><span class="ok">Script ✓</span></div></div></div>
+          <div class="li"><span class="pill st-script" style="padding:0 5px"><i></i></span><div style="min-width:0"><div class="t">The One Habit That Changes Your Morning</div><div class="s"><span class="tag reel">Reel</span><span class="warn mono">Today</span></div></div></div>
+          <div class="li"><span class="pill st-script" style="padding:0 5px"><i></i></span><div style="min-width:0"><div class="t">Is It Okay To Be Angry Sometimes?</div><div class="s"><span class="tag reel">Reel</span><span class="mono">Dec 18</span></div></div></div>
+          <div class="li"><span class="pill st-dub" style="padding:0 5px"><i></i></span><div style="min-width:0"><div class="t">Three Things To Never Say To Your Child</div><div class="s"><span class="tag reel">Reel</span><span class="mono">Dec 17</span><span class="warn">not logged</span></div></div></div>
+          <div class="li"><span class="pill st-todo" style="padding:0 5px"><i></i></span><div style="min-width:0"><div class="t">Why Your Mind Never Stops Talking</div><div class="s"><span class="tag reel">Reel</span><span class="mono">Dec 21</span></div></div></div>
+          <div class="li"><span class="pill st-todo" style="padding:0 5px"><i></i></span><div style="min-width:0"><div class="t">Karma Explained In 60 Seconds</div><div class="s"><span class="tag reel">Reel</span><span class="mono">Dec 22</span></div></div></div>
+          <div class="sp"></div>
+          <div class="foot" style="flex-wrap:wrap;gap:8px"><span><kbd>J</kbd><kbd>K</kbd></span><span><kbd>E</kbd> edit field</span><span><kbd>C</kbd> comment</span><span><kbd>T</kbd> timer</span></div>
+        </div>
+        <div class="mid">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="pill st-script"><i></i>Script ready</span><span class="tag lau">LAU</span><span class="dim mono" style="white-space:nowrap">Due today</span><span class="sp"></span><button class="btn sm"><svg class="sm" viewBox="0 0 24 24"><path d="M14 4h6v6M10 14L20 4M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/></svg>ClickUp</button><button class="btn sm pri">Open in Dhvani</button></div>
+          <div style="font-size:17px;font-weight:600;color:#fff;margin-top:8px">Why Do We Forget Our Dreams?</div>
+          <div class="dim" style="font-size:12.5px">सपने हम क्यों भूल जाते हैं?</div>
+
+          <div class="sec">Fields <span class="faint" style="text-transform:none;letter-spacing:0;font-weight:400">· read by name, this task's language first</span></div>
+          <div class="fields">
+            <div>Eng Link</div><div class="ok">youtube.com/watch?v=… <span class="dim">· 8:42</span></div>
+            <div>Video type</div><div><span class="tag lau">LAU</span></div>
+            <div>Script link (ILP)</div><div class="ok">docs.google.com/… <span class="dim">· dropped ✓</span></div>
+            <div>Video title (Hindi)</div><div class="edit">सपने हम क्यों भूल जाते हैं? <span class="sp"></span><kbd>Enter</kbd> <span class="dim" style="font-size:11px">saves to ClickUp</span></div>
+            <div>Thumnail Text (Hindi)</div><div>सपने कहाँ जाते हैं?</div>
+            <div>Archive name</div><div class="mono dim" style="font-size:11.5px">SGYT_HI_86abc12_Why-Do-We-Forget-Our-Dreams</div>
+            <div class="last">Empty here</div><div class="last faint">Logs (Bangla), Video title (Odia) — hidden <button class="btn sm" style="height:20px;margin-left:6px">Show</button></div>
+          </div>
+
+          <div class="sec">In Dhvani</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <span class="chip on">✓ Video fetched</span><span class="chip on">✓ Script placed</span><span class="chip">Transcribe</span><span class="chip">Dub &amp; sync</span><span class="chip">Export</span><span class="chip">Log</span>
+          </div>
+        </div>
+        <div class="side">
+          <div class="tabs"><button class="on">Comments 3</button><button>Logs</button><button>Time</button></div>
+          <div class="cm"><div class="h"><span class="av" style="background:#a5adf5">PR</span><b>Priya</b>· 2 h</div>Script final hai, title thoda chhota karo please.</div>
+          <div class="cm"><div class="h"><span class="av" style="background:#fcd34d">AM</span><b>You</b>· 1 h</div>Done, thumbnail text bhi update kiya.</div>
+          <div class="cm"><div class="h"><span class="av" style="background:#6ee7b7">RK</span><b>Ravi</b>· 20 min</div>LAU upload slot 6 pm.</div>
+          <div style="padding:9px 12px"><div style="border:1px solid var(--edge);border-radius:8px;background:var(--s950);padding:7px 9px;color:var(--s500);font-size:12.5px">Write a comment… <span style="float:right"><kbd>Ctrl</kbd><kbd>Enter</kbd></span></div></div>
+          <div class="sp"></div>
+          <div class="timer">
+            <div style="display:flex;align-items:center;gap:8px"><span style="width:8px;height:8px;border-radius:9px;background:#f0473c"></span><span class="mono" style="font-size:18px;color:#fff">00:42:17</span><span class="sp"></span><button class="btn sm">Stop</button></div>
+            <div class="dim" style="font-size:11.5px;margin-top:2px">Timer on this task · started by you</div>
+            <div style="border-top:1px solid var(--edge);margin-top:8px;padding-top:6px">
+              <div class="te"><span>Today</span><span class="mono">0:42</span></div>
+              <div class="te"><span>Dec 16 · script fix</span><span class="mono">0:25</span></div>
+              <div class="te dim"><span>Total</span><span class="mono">1:07</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cmdk" id="cmdk" style="display:none">
+        <div class="in"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>mov</div>
+        <div class="grp">This task</div>
+        <div class="it on"><span class="pill st-dub"><i></i></span>Move to Dubbing<kbd>M</kbd></div>
+        <div class="it"><span class="pill st-rev"><i></i></span>Move to In review</div>
+        <div class="it">Fetch video<kbd>F</kbd></div>
+        <div class="it">Log to ClickUp…<kbd>L</kbd></div>
+        <div class="grp">Go to</div>
+        <div class="it">Next due task<kbd>N</kbd></div>
+      </div>
+    </div>
+    <p class="note"><b>বোতাম দেখো:</b> <button class="btn sm" onclick="var c=document.getElementById('cmdk');c.style.display=c.style.display==='none'?'block':'none'">Ctrl K খোলো / বন্ধ</button> — মাঝের field সরাসরি ClickUp-এ লেখে (Enter চাপলে); খালি অন্য-ভাষার field লুকোনো থাকে।</p>
+  </section>
+
+  <!-- ============ Mock A+C ============ -->
+  <section class="mock" id="mockAC">
+    <h2>Mock A+C — টেবিল বাঁয়ে, বাছা task-এর পুরো প্যানেল ডানে</h2>
+    <p class="why">A-র টেবিল আর batch bar যেমন ছিল তেমনই; কোনো সারিতে দাঁড়ালে (J/K বা ক্লিক) ডানে C-র প্যানেল খোলে — field সরাসরি বদলানো, Comments / Logs / Time; <kbd>Space</kbd> চাপলে প্যানেল লুকোয়, টেবিল পুরো চওড়া হয়।</p>
+    <div class="win" style="position:relative">
+      <div class="wh">
+        <div class="ttl"><span class="cu"><svg class="sm" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></span>ClickUp <span class="dim" style="font-weight:400">· Monthly Calendar – Social Media</span></div>
+        <div class="sp"></div>
+        <div class="search" style="min-width:180px"><svg class="sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Find task…<span class="sp"></span><kbd>/</kbd></div>
+        <button class="btn sm"><kbd>Ctrl</kbd><kbd>K</kbd></button>
+        <button class="ib" id="acToggle" title="Show / hide the task panel (Space)" style="color:var(--vio3);background:rgba(139,92,246,.12)"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+        <button class="ib" title="Columns"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg></button>
+        <button class="ib" title="Read ClickUp again"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
+      </div>
+      <div class="views">
+        <button class="on">To dub <span class="n">24</span></button>
+        <button>Due this week <span class="n">9</span></button>
+        <button>No script yet <span class="n">5</span></button>
+        <button>Dubbed, not logged <span class="n">3</span></button>
+        <button class="dim">+ Save view</button>
+      </div>
+      <div class="filters">
+        <span class="chip on">Language: Hindi <span class="x">×</span></span>
+        <span class="chip on">Status: not complete <span class="x">×</span></span>
+        <span class="chip">+ Filter</span>
+        <span class="sp"></span>
+        <span class="dim" style="font-size:12px">Group by</span>
+        <div class="seg"><button class="on">Status</button><button>Due week</button><button>None</button></div>
+      </div>
+      <div class="ac" id="acGrid">
+        <div style="min-width:0;overflow-x:auto;position:relative">
+          <table id="tac">
+            <thead><tr>
+              <th style="width:30px"><span class="cb"></span></th>
+              <th>Status</th><th class="sort">Due ↑</th><th>Task</th><th>Type</th><th>Script</th><th class="wide">Video</th><th>In Dhvani</th><th class="wide">Logged</th>
+            </tr></thead>
+            <tbody>
+              <tr class="grp"><td colspan="9"><span class="pill st-script"><i></i>Script ready</span> <span class="dim" style="font-weight:400;margin-left:6px">4</span></td></tr>
+              <tr class="row cur" data-st="script" data-ty="lau" data-due="Today" data-hi="सपने हम क्यों भूल जाते हैं?"><td><span class="cb"></span></td><td><span class="pill st-script"><i></i>Script ready</span></td><td class="mono warn">Today</td><td><span class="tname">Why Do We Forget Our Dreams?</span></td><td><span class="tag lau">LAU</span></td><td class="ok">✓ docx</td><td class="ok wide">YouTube · 8:42</td><td class="dim">—</td><td class="dim wide">—</td></tr>
+              <tr class="row" data-st="script" data-ty="reel" data-due="Today" data-hi="वो एक आदत जो आपकी सुबह बदल दे"><td><span class="cb"></span></td><td><span class="pill st-script"><i></i>Script ready</span></td><td class="mono warn">Today</td><td><span class="tname">The One Habit That Changes Your Morning</span></td><td><span class="tag reel">Reel</span></td><td class="ok">✓ docx</td><td class="ok wide">Instagram · 0:58</td><td class="dim">—</td><td class="dim wide">—</td></tr>
+              <tr class="row" data-st="script" data-ty="reel" data-due="Dec 18" data-hi="क्या कभी-कभी गुस्सा करना ठीक है?"><td><span class="cb"></span></td><td><span class="pill st-script"><i></i>Script ready</span></td><td class="mono">Dec 18</td><td><span class="tname">Is It Okay To Be Angry Sometimes?</span></td><td><span class="tag reel">Reel</span></td><td class="ok">✓ link</td><td class="ok wide">Instagram · 1:12</td><td class="dim">—</td><td class="dim wide">—</td></tr>
+              <tr class="row" data-st="script" data-ty="lau" data-due="Dec 19" data-hi="अपने शरीर के हिसाब से कैसे खाएं"><td><span class="cb"></span></td><td><span class="pill st-script"><i></i>Script ready</span></td><td class="mono">Dec 19</td><td><span class="tname">How To Eat Right For Your Body Type</span></td><td><span class="tag lau">LAU</span></td><td class="ok">✓ link</td><td class="ok wide">YouTube · 12:05</td><td class="dim">—</td><td class="dim wide">—</td></tr>
+              <tr class="grp"><td colspan="9"><span class="pill st-dub"><i></i>Dubbing</span> <span class="dim" style="font-weight:400;margin-left:6px">3</span></td></tr>
+              <tr class="row" data-st="dub" data-ty="lau" data-due="Dec 15" data-hi="मृत्यु के बाद क्या होता है? भाग 2"><td><span class="cb"></span></td><td><span class="pill st-dub"><i></i>Dubbing</span></td><td class="mono bad">Dec 15</td><td><span class="tname">What Happens After Death? Part 2</span></td><td><span class="tag lau">LAU</span></td><td class="ok">✓ docx</td><td class="ok wide">YouTube · 9:30</td><td><span style="display:inline-flex;align-items:center;gap:6px"><span class="bar" style="width:40px"><i style="width:70%"></i></span><span class="dim">Synced</span></span></td><td class="dim wide">—</td></tr>
+              <tr class="row" data-st="dub" data-ty="reel" data-due="Dec 17" data-hi="तीन बातें जो बच्चे से कभी न कहें"><td><span class="cb"></span></td><td><span class="pill st-dub"><i></i>Dubbing</span></td><td class="mono">Dec 17</td><td><span class="tname">Three Things To Never Say To Your Child</span></td><td><span class="tag reel">Reel</span></td><td class="ok">✓ docx</td><td class="ok wide">Instagram · 0:47</td><td><span style="display:inline-flex;align-items:center;gap:6px"><span class="bar" style="width:40px"><i style="width:100%;background:#10b981"></i></span><span class="ok">Exported</span></span></td><td class="warn wide">Not yet</td></tr>
+              <tr class="row" data-st="dub" data-ty="lau" data-due="Dec 20" data-hi="शुरुआत के लिए ध्यान — 7 मिनट"><td><span class="cb"></span></td><td><span class="pill st-dub"><i></i>Dubbing</span></td><td class="mono">Dec 20</td><td><span class="tname">Meditation For Beginners — 7 Minutes</span></td><td><span class="tag lau">LAU</span></td><td class="warn">Waiting</td><td class="bad wide">No link</td><td><span style="display:inline-flex;align-items:center;gap:6px"><span class="bar" style="width:40px"><i style="width:20%"></i></span><span class="dim">Transcribed</span></span></td><td class="dim wide">—</td></tr>
+              <tr class="grp"><td colspan="9"><span class="pill st-todo"><i></i>To do</span> <span class="dim" style="font-weight:400;margin-left:6px">17</span></td></tr>
+              <tr class="row" data-st="todo" data-ty="reel" data-due="Dec 21" data-hi="आपका मन कभी चुप क्यों नहीं होता"><td><span class="cb"></span></td><td><span class="pill st-todo"><i></i>To do</span></td><td class="mono">Dec 21</td><td><span class="tname">Why Your Mind Never Stops Talking</span></td><td><span class="tag reel">Reel</span></td><td class="faint">—</td><td class="ok wide">Instagram · 1:03</td><td class="dim">—</td><td class="dim wide">—</td></tr>
+            </tbody>
+          </table>
+          <div class="batch" id="batchAC" style="display:none;bottom:12px">
+            <span class="cnt">0 picked</span>
+            <button class="btn sm">Fetch videos</button>
+            <button class="btn sm pri">Open as projects</button>
+            <button class="btn sm">Log…</button>
+            <button class="btn sm">Move to ▾</button>
+          </div>
+        </div>
+        <aside class="acp" id="acPanel">
+          <div style="padding:12px 14px 10px;border-bottom:1px solid var(--edge)">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span id="acSt" class="pill st-script"><i></i>Script ready</span><span id="acTy" class="tag lau">LAU</span><span id="acDue" class="mono warn" style="font-size:11.5px">Today</span>
+              <span class="sp"></span>
+              <button class="ib" style="width:26px;height:26px" title="Open in ClickUp"><svg class="sm" viewBox="0 0 24 24"><path d="M14 4h6v6M10 14L20 4M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/></svg></button>
+              <button class="ib" style="width:26px;height:26px" title="Hide panel (Space)" id="acClose">×</button>
+            </div>
+            <div id="acTitle" style="font-size:15px;font-weight:600;color:#fff;margin-top:7px;line-height:1.3">Why Do We Forget Our Dreams?</div>
+            <div style="display:flex;gap:6px;margin-top:9px"><button class="btn sm pri" style="flex:1;justify-content:center">Open in Dhvani</button><button class="btn sm">Fetch video</button><button class="btn sm">Move to ▾</button></div>
+          </div>
+          <div class="tabs" id="acTabs"><button class="on" data-t="f">Fields</button><button data-t="c">Comments 3</button><button data-t="l">Logs</button><button data-t="t">Time 1:07</button></div>
+          <div data-p="f" class="acpane">
+            <div class="kv"><span>Eng Link</span><span class="ok">youtube.com/watch?v=… · 8:42</span></div>
+            <div class="kv"><span>Script link (ILP)</span><span class="ok">docs.google.com/… · dropped ✓</span></div>
+            <div class="kv edit"><span>Video title (Hindi)</span><span id="acHi">सपने हम क्यों भूल जाते हैं?</span></div>
+            <div class="kv"><span>Thumnail Text (Hindi)</span><span>सपने कहाँ जाते हैं?</span></div>
+            <div class="kv"><span>Archive name</span><span class="mono dim" style="font-size:11px">SGYT_HI_86abc12_Why-Do-We-Forget…</span></div>
+            <div class="kv"><span class="faint">Empty here</span><span class="faint">Logs (Bangla), Video title (Odia) <button class="btn sm" style="height:20px">Show</button></span></div>
+            <div class="sec" style="margin:12px 0 6px">In Dhvani</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap"><span class="chip on">✓ Video</span><span class="chip on">✓ Script</span><span class="chip">Transcribe</span><span class="chip">Dub &amp; sync</span><span class="chip">Export</span><span class="chip">Log</span></div>
+            <div class="dim" style="font-size:11.5px;margin-top:10px"><kbd>E</kbd> edit field · <kbd>Enter</kbd> saves to ClickUp · <kbd>Esc</kbd> cancel</div>
+          </div>
+          <div data-p="c" class="acpane" style="display:none;padding:0">
+            <div class="cm"><div class="h"><span class="av" style="background:#a5adf5">PR</span><b>Priya</b>· 2 h</div>Script final hai, title thoda chhota karo please.</div>
+            <div class="cm"><div class="h"><span class="av" style="background:#fcd34d">AM</span><b>You</b>· 1 h</div>Done, thumbnail text bhi update kiya.</div>
+            <div class="cm"><div class="h"><span class="av" style="background:#6ee7b7">RK</span><b>Ravi</b>· 20 min</div>LAU upload slot 6 pm.</div>
+            <div style="padding:9px 12px"><div style="border:1px solid var(--edge);border-radius:8px;background:var(--s950);padding:7px 9px;color:var(--s500);font-size:12.5px">Write a comment… <span style="float:right"><kbd>Ctrl</kbd><kbd>Enter</kbd></span></div></div>
+          </div>
+          <div data-p="l" class="acpane" style="display:none">
+            <div class="dim" style="font-size:11.5px;margin-bottom:6px">Logs (Hindi) — newest first</div>
+            <div class="te"><span>Dec 16 · Script placed, title shortened</span></div>
+            <div class="te"><span>Dec 14 · Video fetched (8:42)</span></div>
+            <div style="margin-top:10px;border:1px solid var(--edge);border-radius:8px;background:var(--s950);padding:7px 9px;color:var(--s500);font-size:12.5px">Add a line… <span style="float:right">Move to: <b style="color:var(--s300);font-weight:500">keep</b> ▾</span></div>
+          </div>
+          <div data-p="t" class="acpane" style="display:none">
+            <div style="display:flex;align-items:center;gap:8px"><span style="width:8px;height:8px;border-radius:9px;background:#f0473c"></span><span class="mono" style="font-size:18px;color:#fff">00:42:17</span><span class="sp"></span><button class="btn sm">Stop</button></div>
+            <div class="dim" style="font-size:11.5px;margin-top:2px">Timer on this task · <kbd>T</kbd></div>
+            <div style="border-top:1px solid var(--edge);margin-top:8px;padding-top:6px">
+              <div class="te"><span>Today</span><span class="mono">0:42</span></div>
+              <div class="te"><span>Dec 16 · script fix</span><span class="mono">0:25</span></div>
+              <div class="te dim"><span>Total</span><span class="mono">1:07</span></div>
+            </div>
+          </div>
+        </aside>
+      </div>
+      <div class="foot">
+        <span><kbd>J</kbd><kbd>K</kbd> move</span><span><kbd>X</kbd> pick</span><span><kbd>Space</kbd> panel</span><span><kbd>E</kbd> edit</span><span><kbd>C</kbd> comment</span><span><kbd>Enter</kbd> open</span><span class="sp"></span><span>24 tasks · read 2 min ago</span>
+      </div>
+    </div>
+    <p class="note"><b>চেষ্টা করো:</b> সারিতে ক্লিক = ডানের প্যানেলে সেই task; বাঁয়ের ☐ ক্লিক = বেছে নেওয়া (নিচে batch bar); ডানের ট্যাব বদলাও; ওপরের ▥ বা × = প্যানেল লুকোনো। প্যানেল খোলা থাকলে Video / Logged কলাম লুকোয়, বন্ধ করলে ফেরে। Status এখানেও শুধু হাতে বাছলে বদলায়।</p>
+  </section>
+
+  <div class="cmp">
+    <div style="font-weight:600;color:#fff;font-size:15px">তুলনা</div>
+    <table>
+      <thead><tr><th></th><th>A — টেবিল</th><th>B — Board</th><th>C — Cockpit</th><th>A+C</th></tr></thead>
+      <tbody>
+        <tr><td class="dim">সবচেয়ে ভালো যখন</td><td>অনেক task, ঝটপট বেছে একসাথে কাজ</td><td>কোথায় আটকে আছে দেখা</td><td>একটা task পুরো খুঁটিয়ে</td><td>দুটোই, এক পাতায়</td></tr>
+        <tr><td class="dim">একসাথে অনেক</td><td class="ok">হ্যাঁ — fetch / open / log</td><td class="faint">না</td><td class="faint">না</td><td class="ok">হ্যাঁ</td></tr>
+        <tr><td class="dim">Field বদলানো</td><td>সেলে double-click</td><td class="faint">না</td><td class="ok">সবচেয়ে সহজ</td><td class="ok">প্যানেলে, E চাপলে</td></tr>
+        <tr><td class="dim">Comment / Time</td><td class="faint">না</td><td>শুধু সংখ্যা</td><td class="ok">হ্যাঁ</td><td class="ok">হ্যাঁ, ট্যাবে</td></tr>
+        <tr><td class="dim">জায়গা লাগে</td><td>পুরো পাতা</td><td>পুরো পাতা, চওড়া</td><td>পুরো পাতা</td><td>পুরো পাতা; প্যানেল খোলা থাকলে ২টো কলাম কম</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+<script>
+  // Mock A: X / click toggles a row; batch bar follows the count.
+  const rows = [...document.querySelectorAll('#ta tr.row')];
+  const bar = document.getElementById('batchA');
+  const sync = () => { const n = rows.filter(r => r.classList.contains('sel')).length; bar.style.display = n ? 'flex' : 'none'; bar.querySelector('.cnt').textContent = n + ' picked'; bar.querySelector('.pri').lastChild.textContent = 'Open as ' + n + (n === 1 ? ' project' : ' projects'); };
+  rows.forEach(r => r.addEventListener('click', () => { r.classList.toggle('sel'); sync(); }));
+
+  // Mock A+C: row click shows the task in the panel; checkbox picks; Space hides the panel.
+  const grid = document.getElementById('acGrid');
+  const acRows = [...document.querySelectorAll('#tac tr.row')];
+  const acBar = document.getElementById('batchAC');
+  const stName = { script: 'Script ready', dub: 'Dubbing', todo: 'To do' };
+  const show = (r) => {
+    acRows.forEach(x => x.classList.toggle('cur', x === r));
+    const st = document.getElementById('acSt'); st.className = 'pill st-' + r.dataset.st; st.innerHTML = '<i></i>' + stName[r.dataset.st];
+    const ty = document.getElementById('acTy'); ty.className = 'tag ' + r.dataset.ty; ty.textContent = r.dataset.ty === 'lau' ? 'LAU' : 'Reel';
+    const due = document.getElementById('acDue'); due.textContent = r.dataset.due; due.className = 'mono ' + (r.dataset.due === 'Today' ? 'warn' : r.dataset.due === 'Dec 15' ? 'bad' : 'dim');
+    document.getElementById('acTitle').textContent = r.querySelector('.tname').textContent;
+    document.getElementById('acHi').textContent = r.dataset.hi;
+    grid.classList.remove('closed');
+  };
+  const acSync = () => { const n = acRows.filter(r => r.classList.contains('sel')).length; acBar.style.display = n ? 'flex' : 'none'; acBar.querySelector('.cnt').textContent = n + ' picked'; };
+  acRows.forEach(r => r.addEventListener('click', (e) => {
+    if (e.target.closest('td') === r.cells[0]) { r.classList.toggle('sel'); acSync(); } else show(r);
+  }));
+  const toggle = () => grid.classList.toggle('closed');
+  document.getElementById('acToggle').onclick = toggle;
+  document.getElementById('acClose').onclick = toggle;
+  document.querySelectorAll('#acTabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('#acTabs button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('#acPanel .acpane').forEach(p => p.style.display = p.dataset.p === b.dataset.t ? 'block' : 'none');
+  });
+</script>
+</body>
+</html>

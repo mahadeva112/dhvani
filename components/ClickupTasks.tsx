@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ExternalLink, FileText, Link2, ListChecks, Loader2, RefreshCw } from 'lucide-react';
+import { ChevronDown, ExternalLink, FileText, Link2, ListChecks, Loader2, RefreshCw, Table2 } from 'lucide-react';
 import {
   clickupSetup,
   connectClickup,
   hasScript,
   isDoneStatus,
   listClickupTasks,
+  openClickupExpert,
   openOutside,
   type ClickupStatus,
   type ClickupTask,
@@ -20,7 +21,7 @@ import {
 const pill = 'shrink-0 inline-flex items-center h-5 px-2 rounded-full text-[10.5px] font-semibold whitespace-nowrap';
 
 /** The video's kind, as the task says it: LAU (long), Reel, Short… */
-const KindPill: React.FC<{ kind: string; platform: string }> = ({ kind, platform }) => {
+export const KindPill: React.FC<{ kind: string; platform: string }> = ({ kind, platform }) => {
   const reel = /reel/i.test(kind) || platform === 'IG';
   return <span className={`${pill} ${reel ? 'bg-pink-500/15 text-pink-300' : 'bg-violet-500/15 text-violet-300'}`}>{kind || (reel ? 'Reel' : 'Video')}</span>;
 };
@@ -122,6 +123,16 @@ export const ClickupTasks: React.FC<{ onOpenTask: (task: ClickupTask) => void }>
             · {!connected ? 'not connected' : tasks === null ? 'reading…' : `${todo.length} to dub`}
           </span>
         </button>
+        {connected && (
+          <button
+            type="button"
+            onClick={openClickupExpert}
+            title="Expert view: every task in a table, fields, comments and time"
+            className="h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-[12px] text-slate-300 hover:text-white hover:bg-white/5 cursor-default"
+          >
+            <Table2 className="w-4 h-4" /> Expert view
+          </button>
+        )}
         {connected && (
           <button
             type="button"

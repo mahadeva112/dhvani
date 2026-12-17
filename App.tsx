@@ -369,8 +369,9 @@ import { transcriptFileName, transcriptParagraphs, transcriptSrt } from './servi
 import { sameCuts } from './services/transcriptSegments';
 import { saveFileAs } from './services/saveFile';
 import { lastRoot as lastArchiveRoot, newArchive, saveToArchive, setArchiveProject, voiceCount, withCategory, type ArchiveRole, type ProjectArchive } from './services/archive';
-import { CLICKUP_CHANGED_EVENT, keepTaskScript, projectClickup, type ClickupTask, type ProjectClickup } from './services/clickup';
+import { CLICKUP_CHANGED_EVENT, OPEN_CLICKUP_EXPERT_EVENT, keepTaskScript, projectClickup, type ClickupTask, type ProjectClickup } from './services/clickup';
 import { ClickupImportWindow } from './components/ClickupImportWindow';
+import { ClickupExpertWindow } from './components/ClickupExpertWindow';
 import { ArchiveWindow, OPEN_ARCHIVE_EVENT, type ArchiveActions } from './components/ArchiveWindow';
 import { saveScriptWord } from './components/review/ScriptTableView';
 import { ArchiveNotice } from './components/ArchiveNotice';
@@ -5879,6 +5880,13 @@ export default function App() {
   const [archiveOpen, setArchiveOpen] = useState(false);
   /** The ClickUp task being opened (Mock B), from Upload's From ClickUp list. */
   const [clickupTask, setClickupTask] = useState<ClickupTask | null>(null);
+  /** The ClickUp expert view (Mock A+C): table + task panel, opened from the From ClickUp list. */
+  const [clickupExpertOpen, setClickupExpertOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setClickupExpertOpen(true);
+    window.addEventListener(OPEN_CLICKUP_EXPERT_EVENT, open);
+    return () => window.removeEventListener(OPEN_CLICKUP_EXPERT_EVENT, open);
+  }, []);
   useEffect(() => {
     const changed = (e: Event) => {
       const { jobId, clickup, patch } = (e as CustomEvent<{ jobId: string; clickup?: ProjectClickup; patch?: Partial<BatchJob> }>).detail;
@@ -7246,12 +7254,25 @@ export default function App() {
 
       <ErrorPopup />
       <ArchiveNotice />
+      {clickupExpertOpen && (
+        <ClickupExpertWindow
+          projects={queue}
+          paused={Boolean(clickupTask)}
+          onOpenTask={setClickupTask}
+          onOpenProject={(id) => {
+            setClickupExpertOpen(false);
+            handleSelectJob(id);
+          }}
+          onClose={() => setClickupExpertOpen(false)}
+        />
+      )}
       {clickupTask && (
         <ClickupImportWindow
           task={clickupTask}
           onClose={() => setClickupTask(null)}
           onStart={(file, task, script) => {
             setClickupTask(null);
+            setClickupExpertOpen(false);
             void handleOpenFromClickup(file, task, script);
           }}
         />

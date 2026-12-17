@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readTask, taskLanguage, englishTitle, logLine, withLogLine, fieldText } from './clickupTask.js';
+import { readTask, taskLanguage, englishTitle, logLine, withLogLine, fieldText, fieldValue, readComment, readTimeEntry } from './clickupTask.js';
 
 // Shaped like the team's Monthly Calendar tasks (Hindi list).
 const youtubeTask = {
@@ -103,4 +103,47 @@ test('empty fields of other languages do not decide the language or where logs g
   assert.equal(t.localTitle, 'रात भर जागते रहते हो?');
   assert.equal(t.archive.category, 'instagram');
   assert.equal(t.video.id, 'DS95fWUkwqj');
+});
+
+test('the expert view gets every field, its language and whether it can be edited', () => {
+  const t = readTask({ ...youtubeTask, time_spent: 3600000, team_id: '9016', assignees: [{ username: 'Priya Rao', initials: 'PR', color: '#a5adf5' }] });
+  const title = t.fields.find((f) => f.name === 'Video title (Hindi)');
+  assert.equal(title.language, 'Hindi');
+  assert.equal(title.editable, true);
+  const type = t.fields.find((f) => f.name === 'Video type');
+  assert.equal(type.text, 'LAU');
+  assert.equal(type.editable, true);
+  assert.equal(t.fields.find((f) => f.name === 'Video title (Description)').language, '');
+  assert.equal(t.timeSpent, 3600000);
+  assert.equal(t.teamId, '9016');
+  assert.deepEqual(t.assignees, [{ name: 'Priya Rao', initials: 'PR', color: '#a5adf5' }]);
+});
+
+test('Oriya and Bangla field names read under the app\'s own language names', () => {
+  const t = readTask({ ...youtubeTask, custom_fields: [{ id: 'o', name: 'Logs (Oriya)', type: 'text', value: 'x' }, { id: 'b', name: 'Video title (Bangla)', type: 'text', value: '' }] });
+  assert.equal(t.fields[0].language, 'Odia');
+  assert.equal(t.fields[1].language, 'Bengali');
+});
+
+test('a new field value takes the shape its kind needs', () => {
+  assert.equal(fieldValue({ name: 'Title', type: 'text' }, 'नया'), 'नया');
+  assert.equal(fieldValue({ name: 'Views', type: 'number' }, '12'), 12);
+  assert.equal(fieldValue({ name: 'Views', type: 'number' }, ''), null);
+  assert.throws(() => fieldValue({ name: 'Views', type: 'number' }, 'many'), /takes a number/);
+  const drop = { name: 'Video type', type: 'drop_down', type_config: { options: [{ id: 'a1', name: 'LAU' }, { id: 'b2', name: 'Reel' }] } };
+  assert.equal(fieldValue(drop, 'Reel'), 'b2');
+  assert.equal(fieldValue(drop, 'a1'), 'a1');
+  assert.throws(() => fieldValue(drop, 'Short'), /not one of/);
+  assert.throws(() => fieldValue({ name: 'Due', type: 'date' }, '1'), /cannot be changed/);
+  assert.throws(() => fieldValue(undefined, 'x'), /no such field/);
+});
+
+test('comments and time entries read into plain shapes', () => {
+  const c = readComment({ id: 7, comment_text: ' Script final hai ', user: { username: 'Ravi K', color: '#6ee7b7' }, date: '1797400000000' });
+  assert.deepEqual(c, { id: '7', text: 'Script final hai', user: 'Ravi K', initials: 'RA', color: '#6ee7b7', at: 1797400000000 });
+  const run = readTimeEntry({ id: 'e1', start: '1797400000000', duration: '-1797400000000', task: { id: 'abc' }, user: { username: 'me' } });
+  assert.equal(run.running, true);
+  assert.equal(run.duration, 0);
+  assert.equal(run.taskId, 'abc');
+  assert.equal(readTimeEntry({ id: 'e2', start: 1, duration: '1500000' }).duration, 1500000);
 });
