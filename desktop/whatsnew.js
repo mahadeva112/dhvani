@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.178',
+    changes: [
+      'AI apps (Claude, Codex, Antigravity) can now save the dub\'s subtitles as an .srt at the size you ask for: letters per line, lines and seconds on screen. The video\'s captions follow the same size.',
+    ],
+  },
+  {
     version: '1.5.177',
     changes: [
       'Updates install by themselves on Windows. When one is ready, a green dot appears on the Dhvani logo: click it to restart, or just open Dhvani next time.',
