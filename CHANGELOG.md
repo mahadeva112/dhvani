@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Updates
+
+- **A slow update download moves to a fresh connection.** When the speed falls below 3 MB/s, or far below the best this download has shown, or nothing arrives for 20 s, DHVANI drops the connection and carries on from the bytes already saved, instead of starting over. A restart is no longer needed to speed it up. The log notes each fresh connection and the download's average speed.
+
 ### Video edit
 
 - **Regenerate in the dub language.** Right-click a clip and choose **Regenerate in <language>…** (for the main video, right-click V1's name and choose **…at the playhead**, then drag the box over the part). DHVANI cuts it into shots, reads what each one shows and the words written in it, with those words in the dub language. **Regenerate** makes each shot again with the video model from its own first frame, on the track above; the old video stays under it. **Shots…** opens a window with the old and new shot side by side, **Again** and **Use the original** per shot, how to make it, and who writes the words (DHVANI over the shot, or the model). Subtitles burned into the video are found apart and left out, since the dub has its own captions; one click marks a word as a subtitle or as part of the picture. New shots are silent, so the old sound plays on. Everything is saved with the project.

@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.190',
+    changes: [
+      'Updates no longer get stuck on a slow connection. When a download slows down or stops, DHVANI opens a fresh connection and carries on from where it was, so there is no need to restart the app to speed it up.',
+    ],
+  },
+  {
     version: '1.5.189',
     changes: [
       'Get the script: a project with a video now shows it small beside the transcript, with the line being said under it. Click a line to play from there.',
