@@ -60,7 +60,7 @@ MP4 quality:                   <high>
    e. Lines still too long/short: reword minimally with dhvani_app_edit_lines (same meaning), then credit check and dhvani_app_retake_lines for exactly those lines, dhvani_app_wait.
    f. dhvani_app_sync_report again.
 10. Final QA: dhvani_app_qa_report. Nothing blocking may remain; if something does, stop and show me.
-11. Finish: dhvani_app_add_music (if there is music), dhvani_app_caption_style with my caption look, dhvani_app_add_text for each title / lower third I asked for.
+11. Finish: dhvani_app_add_music (if there is music), dhvani_app_caption_style with my caption look, dhvani_app_add_text for each title / lower third I asked for (dhvani_app_text_options lists the templates, animations and effects; dhvani_app_edit_text changes a text already there, its animation, word colours, shapes, or puts it behind the person). Caption motion and Words at a time go in dhvani_app_caption_style (motion, chunk).
 12. Subtitles — BEFORE the MP4, because the same size also cuts the captions burned into the video:
     a. dhvani_app_export_srt with my preset and/or maxCharsPerLine, maxLinesPerCue, maxDurationSeconds (+ frameRate, minGapFrames if given), format, folder = my output folder.
     b. Check the result: longestLine ≤ my letter limit, mostLines ≤ my line limit, longestSeconds ≤ my seconds limit, and tooLong is empty.

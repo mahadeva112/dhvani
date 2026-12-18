@@ -11,6 +11,7 @@ import { cleanPastedScript } from './services/scriptAlignService';
 import { CAPTION_FONTS, DEFAULT_CAPTION_STYLE, normalizeCaptionStyle } from './services/captionStyle';
 import { fontInstalled } from './services/fontScript';
 import { TEXT_TITLES, newTextItem, newTitleItem, normalizeTextItems } from './services/textOverlay';
+import { aspectOfRatio, changeText, newAgentText, textOptions } from './services/agentText';
 import { fetchAgentProject, markAgentImported, saveAgentProjectFile } from './services/agentJobs';
 import { ExpressDubWizard, stepForJob } from './components/ExpressDubWizard';
 import type { TranslationModeOptions } from './components/TranslationModeSelect';
@@ -6711,28 +6712,47 @@ export default function App() {
         const job = projectFor(args.projectId);
         const total = job.audioMetadata?.duration ?? job.segments.at(-1)?.endTime ?? 60;
         const start = Math.max(0, Number(args.start) || 0);
-        const title = typeof args.preset === 'string' ? TEXT_TITLES.find((t) => t.id === args.preset || t.label.toLowerCase() === String(args.preset).toLowerCase()) : undefined;
-        if (args.preset && !title) throw new Error(`No text preset ${args.preset}. Presets: ${TEXT_TITLES.map((t) => t.id).join(', ')}.`);
-        const base = title ? newTitleItem(title, start, total) : newTextItem(start, total);
-        const pick = <K extends string>(k: K) => (args[k] !== undefined && args[k] !== null ? { [k]: args[k] } : {});
-        const item = {
-          ...base,
-          ...(typeof args.text === 'string' ? { text: args.text } : {}),
-          // A preset's sample second line ("What you do") never stays: only the one given.
-          ...(title ? { sub: typeof args.sub === 'string' ? args.sub : '' } : pick('sub')),
-          ...(args.end !== undefined ? { end: Math.max(start + 0.2, Number(args.end)) } : {}),
-          ...pick('x'),
-          ...pick('y'),
-          ...pick('size'),
-          ...pick('font'),
-          ...pick('color'),
-          ...pick('bold'),
-        };
-        const [clean] = normalizeTextItems([item]);
-        if (!clean) throw new Error('That text could not be made.');
+        const base = newAgentText(
+          {
+            start,
+            text: typeof args.text === 'string' ? args.text : undefined,
+            sub: typeof args.sub === 'string' ? args.sub : undefined,
+            template: typeof args.template === 'string' ? args.template : undefined,
+            preset: typeof args.preset === 'string' ? args.preset : undefined,
+            behindPreset: typeof args.behindPreset === 'string' ? args.behindPreset : undefined,
+          },
+          total,
+          aspectOfRatio(job.videoFrame?.ratio)
+        );
+        // The plain fields, then any finer look (`look`: what dhvani_app_edit_text takes), over the start it was given.
+        const plain: Record<string, unknown> = {};
+        for (const k of ['end', 'x', 'y', 'size', 'font', 'color', 'bold'] as const) if (args[k] !== undefined && args[k] !== null) plain[k] = args[k];
+        if (typeof plain.end === 'number') plain.end = Math.max(start + 0.2, plain.end);
+        const look = args.look && typeof args.look === 'object' ? (args.look as Record<string, unknown>) : {};
+        const { item: clean, ignored } = changeText(base, { ...plain, ...look });
         updateJobWith(job.id, (j) => ({ videoTexts: [...(j.videoTexts || []), clean] }), { label: `${client}: text`, key: `ai-text-${Date.now()}` });
-        return { added: clean, note: 'On the picture in Video edit and in the MP4.' };
+        return {
+          added: clean,
+          ...(ignored.length ? { ignored, hint: 'These were not values the app takes; dhvani_app_text_options lists them.' } : {}),
+          note: 'On the picture in Video edit and in the MP4. dhvani_app_edit_text changes it.',
+        };
       }
+      case 'edit_text': {
+        const job = projectFor(args.projectId);
+        const id = String(args.textId || '');
+        const was = (job.videoTexts || []).find((t) => t.id === id);
+        if (!was) throw new Error(`No text ${id}; dhvani_app_project_status lists them.`);
+        const change = args.change && typeof args.change === 'object' ? (args.change as Record<string, unknown>) : {};
+        if (!Object.keys(change).length) throw new Error('Give change: the fields to set.');
+        const { item, ignored } = changeText(was, change);
+        updateJobWith(job.id, (j) => ({ videoTexts: (j.videoTexts || []).map((t) => (t.id === id ? item : t)).sort((a, b) => a.start - b.start) }), {
+          label: `${client}: text changed`,
+          key: `ai-text-${Date.now()}`,
+        });
+        return { text: item, ...(ignored.length ? { ignored, hint: 'These were not values the app takes; dhvani_app_text_options lists them.' } : {}) };
+      }
+      case 'text_options':
+        return textOptions(typeof args.list === 'string' ? args.list : undefined, typeof args.search === 'string' ? args.search : undefined);
       case 'remove_text': {
         const job = projectFor(args.projectId);
         const id = String(args.textId || '');

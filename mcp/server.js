@@ -1245,7 +1245,12 @@ server.registerTool(
     description:
       'Changes how the captions look in Video edit and the MP4: font (any installed font, e.g. Rasa; a missing one falls back), size ' +
       '(% of picture height), bold, color, outline, outlineColor, box, boxColor, boxOpacity, place (bottom/top), margin, highlight, ' +
-      'highlightColor. Only the keys given change. Free.',
+      'highlightColor, highlightPop, weight (regular/bold/black), shadow (none/soft/hard/glow), background (none/box/strip), offsetX. ' +
+      'Motion for every caption: animIn (none/fade/pop/slide/words), animOut (none/fade), animSeconds, or motion (a MotionCaption animation id from ' +
+      'dhvani_app_text_options list "motionPresets"; "" for animIn/animOut) with motionSpeed, motionOut (preset/none/fade/slide/zoom), motionOutMs, ' +
+      'motionStepMs, motionOrder (ltr/rtl/center/random). smart {on, mood: calm/energetic/cinematic} picks an animation per caption. ' +
+      'autoWord (off/last/longest/numbers) lights words. Words at a time: chunk (all, 1, 2, 3 or "auto") with chunkBy (speech/even). ' +
+      'shade takes the same fine look as a text\'s. Only the keys given change. Free.',
     inputSchema: {
       projectId: z.string().optional(),
       style: z.record(z.string(), z.any()).describe('e.g. {"font": "Rasa", "size": 6, "color": "#ffffff", "box": true}'),
@@ -1255,31 +1260,111 @@ server.registerTool(
   tool(async ({ projectId, style }) => text(await inApp('set_caption_style', { projectId, style })))
 );
 
+// A picture for a text (shade.picture, shade.backdrop): the app takes it as a data URL, so a path is read here.
+const PICTURE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+const pictureUrl = (filePath) => {
+  const type = PICTURE_TYPES[path.extname(filePath).toLowerCase()];
+  if (!type) throw new Error(`${filePath} is not a PNG, JPEG, WebP or GIF picture.`);
+  const data = fs.readFileSync(filePath);
+  if (data.length > 8 * 1024 * 1024) throw new Error(`${filePath} is over 8 MB; use a smaller picture.`);
+  return `data:${type};base64,${data.toString('base64')}`;
+};
+/** A text's look with picturePath / backdropPath turned into the pictures the app draws. */
+const withPictures = (look, { picturePath, backdropPath } = {}) => {
+  if (!picturePath && !backdropPath) return look;
+  const shade = { ...(look?.shade ?? {}) };
+  if (picturePath) shade.picture = { on: true, size: 1.8, place: 'left', round: false, ...(shade.picture ?? {}), src: pictureUrl(picturePath) };
+  if (backdropPath)
+    shade.backdrop = { on: true, color: '#000000', color2: '#000000', angle: 90, opacity: 1, fit: 'cover', padX: 1.4, padY: 0.9, round: 0.08, ...(shade.backdrop ?? {}), mode: 'image', src: pictureUrl(backdropPath) };
+  return { ...(look ?? {}), shade };
+};
+
+const TEXT_LOOK_HELP =
+  'Fields (all optional): text, sub, start, end (seconds on the dub\'s clock), x, y (0-1, the block\'s centre), size (% of picture height, 2-30), ' +
+  'font, bold, color, accent (hex), rotation (degrees), effect, animIn, animOut, loop, animSeconds, outSeconds (0.1-1.5), loopSpeed (0.25-3), ' +
+  'preset (a MotionCaption animation id, which plays instead of animIn/animOut/loop; "" takes it off), ' +
+  'tune {speed, out: preset|none|fade|slide|zoom, outMs, stepMs, order: ltr|rtl|center|random, easeIn, easeOut [x1,y1,x2,y2]}, ' +
+  'behind (true: on T2 behind the person, cut out of each frame), edge (0-1, the cut\'s softness), grow (-1..1), ' +
+  'words {"<word index>": {color, scale 0.3-3, box (hex), raise (em)}} (word index counts across the lines from 0), ' +
+  'frame {w (share of picture width), h, valign: top|middle|bottom, pad}, ' +
+  'shade {weight 300-900, italic, underline, textCase: as|upper|lower|title, align: left|center|right, tracking, lineHeight, wordSpacing, lines: keep|1|2|auto, maxWidth, opacity, ' +
+  'gradient {on, color, angle}, stroke {on, width, color, outside, opacity, soft}, shadow {on, blur, distance, angle, opacity, color}, glow {on, ...}, ' +
+  'box {on, color, opacity, round, padX, padY, cover: line|block|strip, border, borderColor}, ' +
+  'deco [{kind: bar|line|panel|frame|dot|meter|sweep|letterbox, color, opacity, side: left|right|above|below, size, gap, amount, round, in: none|fade|grow|wipe|pop|slide, delay, ms}], ' +
+  'backdrop {on, mode: solid|gradient|image, color, color2, angle, opacity, padX, padY, round}, picture {on, size, place: left|right|above, round}}. ' +
+  'Ids for effect, animIn, animOut, loop, preset and deco kinds: dhvani_app_text_options.';
+
+server.registerTool(
+  'dhvani_app_text_options',
+  {
+    title: 'What a text can be',
+    description:
+      'The choices for texts on the picture: list is one of effects, animIn, animOut, loops, titles (preset), templates (181 ready supers, MotionCaption\'s), ' +
+      'motionPresets (MotionCaption animations: a text\'s preset, or a caption style\'s motion), behindPresets, decorations. Leave list out for how many each has; ' +
+      'search filters by id, name, group or description. Free.',
+    inputSchema: { list: z.string().optional(), search: z.string().optional() },
+    annotations: FREE,
+  },
+  tool(async ({ list, search }) => text(await inApp('text_options', { list, search })))
+);
+
 server.registerTool(
   'dhvani_app_add_text',
   {
     title: 'Add text on the video',
     description:
-      'Adds a text on the picture (a super, title, lower third or a dubbing note) in Video edit and the MP4, from start to end seconds on ' +
-      'the dub\'s clock. preset picks a ready look: bigTitle, chapter, lowerThird and others (an error lists them). x and y are 0-1 across ' +
-      'and down. Free.',
+      'Adds a text on the picture (a super, title, lower third, a word behind the person, a dubbing note) in Video edit and the MP4, from start seconds ' +
+      'on the dub\'s clock. Start from at most one of: template (a ready super with its look, shapes and animation; text and sub replace its words), ' +
+      'preset (a title: bigTitle, chapter, lowerThird…), behindPreset (a big word behind the person). x and y are 0-1 across and down. ' +
+      'look sets anything else at once, as dhvani_app_edit_text\'s change does. picturePath / backdropPath put a picture file beside or behind it. ' +
+      'Returns the text with its id. Free.',
     inputSchema: {
       projectId: z.string().optional(),
-      text: z.string(),
-      sub: z.string().optional().describe('A second line, for presets that have one (lower third: the role).'),
+      text: z.string().optional(),
+      sub: z.string().optional().describe('A second line: a title\'s role, or a template\'s second line.'),
       start: z.number().min(0),
       end: z.number().optional(),
-      preset: z.string().optional(),
+      template: z.string().optional().describe('A template id from dhvani_app_text_options list "templates".'),
+      preset: z.string().optional().describe('A title id from list "titles".'),
+      behindPreset: z.string().optional().describe('An id from list "behindPresets".'),
       x: z.number().min(0).max(1).optional(),
       y: z.number().min(0).max(1).optional(),
       size: z.number().optional(),
       font: z.string().optional(),
       color: z.string().optional(),
       bold: z.boolean().optional(),
+      look: z.record(z.string(), z.any()).optional().describe(TEXT_LOOK_HELP),
+      picturePath: z.string().optional().describe('Absolute path of a PNG/JPEG/WebP picture shown beside the text (a logo, a face).'),
+      backdropPath: z.string().optional().describe('Absolute path of a picture shown as a plate behind the text.'),
     },
     annotations: IN_APP_CHANGE,
   },
-  tool(async (args) => text(await inApp('add_text', args)))
+  tool(async ({ picturePath, backdropPath, ...args }) =>
+    text(await inApp('add_text', { ...args, look: withPictures(args.look, { picturePath, backdropPath }) }))
+  )
+);
+
+server.registerTool(
+  'dhvani_app_edit_text',
+  {
+    title: 'Change a text on the video',
+    description:
+      'Changes a text already on the picture, by its id (dhvani_app_project_status lists texts): its words, time, place, size, colours, effect, ' +
+      'animation in, out and while it shows, a MotionCaption animation and its speed and curves, word-by-word looks, shapes round it, a plate or picture, ' +
+      'behind the person or in front. Only the fields given change; shade and tune merge key by key, words and the shade\'s deco replace whole; null clears one. ' +
+      'One undo step. Returns the text and any field given a value the app does not take. Free.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      textId: z.string(),
+      change: z.record(z.string(), z.any()).describe(TEXT_LOOK_HELP),
+      picturePath: z.string().optional().describe('Absolute path of a picture to show beside the text.'),
+      backdropPath: z.string().optional().describe('Absolute path of a picture to show as a plate behind it.'),
+    },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async ({ projectId, textId, change, picturePath, backdropPath }) =>
+    text(await inApp('edit_text', { projectId, textId, change: withPictures(change, { picturePath, backdropPath }) }))
+  )
 );
 
 server.registerTool(

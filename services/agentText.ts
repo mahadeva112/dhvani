@@ -1,0 +1,136 @@
+/*
+ * Texts on the picture for AI apps (the MCP tools dhvani_app_text_options,
+ * dhvani_app_add_text and dhvani_app_edit_text): what can be chosen, a new
+ * text from a template, a title or a behind-the-person preset, and a change
+ * to a text that is already there. Everything goes through
+ * normalizeTextItems, so an AI can never save a text the app could not draw.
+ */
+
+import {
+  BEHIND_PRESETS,
+  TEXT_EFFECTS,
+  TEXT_INS,
+  TEXT_LOOPS,
+  TEXT_OUTS,
+  TEXT_TITLES,
+  newBehindItem,
+  newTextItem,
+  newTitleItem,
+  normalizeTextItems,
+  type TextItem,
+} from './textOverlay.ts';
+import { DECO_KINDS } from './textDeco.ts';
+import { PRESETS } from './motion/presets.ts';
+import { TEMPLATES, templateText } from './motion/templateText.ts';
+
+/** The lists dhvani_app_text_options can give. */
+export const TEXT_OPTION_LISTS = ['effects', 'animIn', 'animOut', 'loops', 'titles', 'templates', 'motionPresets', 'behindPresets', 'decorations'] as const;
+export type TextOptionList = (typeof TEXT_OPTION_LISTS)[number];
+
+const matches = (search: string | undefined, ...fields: (string | undefined)[]) => {
+  if (!search?.trim()) return true;
+  const q = search.trim().toLowerCase();
+  return fields.some((f) => f?.toLowerCase().includes(q));
+};
+
+/** One list, or a count of every list when `list` is left out (181 templates are too many to send unasked). */
+export const textOptions = (list?: string, search?: string) => {
+  const all: Record<TextOptionList, () => Record<string, unknown>[]> = {
+    effects: () => TEXT_EFFECTS.map(({ id, label, color, accent }) => ({ id, label, color, accent })),
+    animIn: () => TEXT_INS.map(({ id, label, family, by }) => ({ id, label, family, ...(by ? { by } : {}) })),
+    animOut: () => TEXT_OUTS.map(({ id, label, family, by }) => ({ id, label, family, ...(by ? { by } : {}) })),
+    loops: () => TEXT_LOOPS.map(({ id, label }) => ({ id, label })),
+    titles: () => TEXT_TITLES.map(({ id, label, group }) => ({ id, label, group })),
+    templates: () => TEMPLATES.map(({ id, name, group, level, desc, text }) => ({ id, name, group, level, desc, sample: text })),
+    motionPresets: () => PRESETS.map(({ id, name, family, desc }) => ({ id, name, family, desc })),
+    behindPresets: () => BEHIND_PRESETS.map(({ id, label, text, effect, animIn }) => ({ id, label, sample: text, effect, animIn })),
+    decorations: () => DECO_KINDS.map(({ id, label, hint }) => ({ id, label, hint })),
+  };
+  if (!list) {
+    return {
+      lists: Object.fromEntries(TEXT_OPTION_LISTS.map((k) => [k, all[k]().length])),
+      note: 'Ask again with list (and search) to see one. templates are ready-made supers; motionPresets are MotionCaption animations (a text\'s preset, a caption style\'s motion).',
+    };
+  }
+  if (!(TEXT_OPTION_LISTS as readonly string[]).includes(list)) throw new Error(`No list ${list}. Lists: ${TEXT_OPTION_LISTS.join(', ')}.`);
+  const items = all[list as TextOptionList]().filter((it) => matches(search, ...Object.values(it).map((v) => (typeof v === 'string' ? v : undefined))));
+  return { list, count: items.length, items };
+};
+
+/** What a text's change may set: everything the Inspector sets, but not its id, the Screen page's cover or a copy's lane. */
+const CHANGEABLE = [
+  'text', 'sub', 'title', 'start', 'end', 'x', 'y', 'size', 'font', 'bold', 'color', 'accent', 'effect',
+  'animIn', 'animOut', 'loop', 'animSeconds', 'outSeconds', 'loopSpeed', 'behind', 'edge', 'grow',
+  'preset', 'tune', 'words', 'shade', 'rotation', 'frame',
+] as const;
+
+/**
+ * A text with `change` laid over it. `shade` and `tune` are merged key by key
+ * (the Inspector's way), so a change to the stroke keeps the box; `words`,
+ * and the shade's deco, backdrop and picture, are replaced whole. `preset: ''`
+ * (or null) takes the MotionCaption animation off, for animIn/animOut/loop.
+ * Returns the text and the keys that were given a value the app does not take.
+ */
+export const changeText = (item: TextItem, change: Record<string, unknown>): { item: TextItem; ignored: string[] } => {
+  const unknown = Object.keys(change).filter((k) => !(CHANGEABLE as readonly string[]).includes(k));
+  if (unknown.length) throw new Error(`A text cannot change ${unknown.join(', ')}. It can change: ${CHANGEABLE.join(', ')}.`);
+  const next: Record<string, unknown> = { ...item };
+  for (const [k, v] of Object.entries(change)) {
+    if (k === 'shade' || k === 'tune') {
+      if (v === null) delete next[k];
+      else if (v && typeof v === 'object') next[k] = { ...((item as unknown as Record<string, Record<string, unknown> | undefined>)[k] ?? {}), ...(v as Record<string, unknown>) };
+    } else if (k === 'preset' && (v === null || v === '')) delete next.preset;
+    else if (v === null) delete next[k];
+    else next[k] = v;
+  }
+  // A whole new length when only the start moves: it keeps its length.
+  if (typeof change.start === 'number' && change.end === undefined) next.end = (change.start as number) + (item.end - item.start);
+  const [clean] = normalizeTextItems([next]);
+  if (!clean) throw new Error('That change leaves no text the app can draw.');
+  const ignored = Object.entries(change)
+    .filter(([k, v]) => {
+      if (v === null || v === '' || typeof v === 'object') return false;
+      const got = (clean as unknown as Record<string, unknown>)[k];
+      return typeof v === 'string' ? got !== v && got !== v.toLowerCase() : typeof v === 'boolean' ? got !== v : false;
+    })
+    .map(([k]) => k);
+  return { item: clean, ignored };
+};
+
+/** The picture's width ÷ height for a frame ratio ('source' and unset: 16:9). */
+export const aspectOfRatio = (ratio: string | undefined) => {
+  const m = /^(\d+):(\d+)$/.exec(ratio ?? '');
+  return m ? Number(m[1]) / Number(m[2]) : 16 / 9;
+};
+
+/**
+ * A new text at `start`: from a template (MotionCaption's ready supers), a
+ * title, a behind-the-person preset, or plain. A template's word looks are
+ * worked out on the words given, so its name and role keep their colours.
+ */
+export const newAgentText = (
+  args: { text?: string; sub?: string; start: number; template?: string; preset?: string; behindPreset?: string },
+  total: number,
+  aspect: number
+): TextItem => {
+  const { start } = args;
+  if ([args.template, args.preset, args.behindPreset].filter(Boolean).length > 1) throw new Error('Give one of template, preset (a title) or behindPreset, not several.');
+  if (args.template) {
+    const tpl = TEMPLATES.find((t) => t.id === args.template || t.name.toLowerCase() === args.template!.toLowerCase());
+    if (!tpl) throw new Error(`No template ${args.template}. dhvani_app_text_options with list "templates" lists them.`);
+    const words = typeof args.text === 'string' && args.text.trim() ? (args.sub ? `${args.text}\n${args.sub}` : args.text) : tpl.text;
+    return templateText({ ...tpl, text: words }, start, total, aspect);
+  }
+  if (args.behindPreset) {
+    const def = BEHIND_PRESETS.find((p) => p.id === args.behindPreset || p.label.toLowerCase() === args.behindPreset!.toLowerCase());
+    if (!def) throw new Error(`No behind preset ${args.behindPreset}. Presets: ${BEHIND_PRESETS.map((p) => p.id).join(', ')}.`);
+    return { ...newBehindItem(def, start, total), ...(typeof args.text === 'string' ? { text: args.text } : {}) };
+  }
+  if (args.preset) {
+    const title = TEXT_TITLES.find((t) => t.id === args.preset || t.label.toLowerCase() === args.preset!.toLowerCase());
+    if (!title) throw new Error(`No text preset ${args.preset}. Presets: ${TEXT_TITLES.map((t) => t.id).join(', ')}.`);
+    // A preset's sample second line ("What you do") never stays: only the one given.
+    return { ...newTitleItem(title, start, total), ...(typeof args.text === 'string' ? { text: args.text } : {}), sub: typeof args.sub === 'string' ? args.sub : '' };
+  }
+  return { ...newTextItem(start, total), ...(typeof args.text === 'string' ? { text: args.text } : {}), ...(typeof args.sub === 'string' ? { sub: args.sub } : {}) };
+};
