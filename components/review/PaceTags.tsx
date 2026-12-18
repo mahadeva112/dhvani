@@ -365,12 +365,16 @@ const ScriptBody: React.FC<{
 }> = ({ pace, segments, deliveryOf, oldDeliveryOf, natural, onNatural, openId, onPick }) => {
   const [layout, setLayout] = useState<ScriptLayout>(() => readStored('dhvani.tagsWindow.layout', ['lines', 'paragraph'], 'lines'));
   const [copied, setCopied] = useState(false);
+  const [query, setQuery] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
   // Worked out each time: the tags come from functions the parent makes anew, and it is quick.
   const lines: TaggedLine[] = taggedScript(segments, { deliveryOf, oldDeliveryOf, pace: pace.on ? pace.lines : null });
   const tagCount = lines.reduce((n, line) => n + line.tags, 0);
   const most = Math.max(1, ...lines.map((line) => line.tags));
   const end = Math.max(1, ...segments.map((s) => s.endTime || 0));
+  // The search: lines whose words or tags have it (a line's tags are in its text, in brackets).
+  const needle = query.trim().toLowerCase();
+  const shown = needle ? lines.filter((line) => line.text.toLowerCase().includes(needle)) : lines;
 
   useEffect(() => {
     if (!openId) return;
@@ -448,6 +452,22 @@ const ScriptBody: React.FC<{
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
+      <div className="px-3 pt-2 pb-1">
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            // Esc clears the search here, and does not close the window.
+            if (e.key === 'Escape' && query) {
+              e.stopPropagation();
+              setQuery('');
+            }
+          }}
+          placeholder="Search lines or tags, e.g. laughs"
+          aria-label="Search lines and tags"
+          className="w-full h-7 rounded-md border border-edge bg-slate-950 px-2 text-[12px] text-slate-200 outline-none focus:border-indigo-500"
+        />
+      </div>
       {/* Tags per line along the whole video: where they gather. A click opens the line. */}
       <div className="relative h-[22px] mx-3 mt-2 mb-1" title="Tags per line along the video. Click to open the line there.">
         {lines.map((line) => (
@@ -468,8 +488,9 @@ const ScriptBody: React.FC<{
         ))}
       </div>
       <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar text-[13.5px] text-slate-200 leading-[1.95]">
+        {needle && shown.length === 0 && <div className="px-3 py-3 text-[12px] text-slate-500">No line or tag matches "{query.trim()}".</div>}
         {layout === 'lines' ? (
-          lines.map((line) => {
+          shown.map((line) => {
             const open = String(line.segment.id) === openId;
             return (
               <button
@@ -486,12 +507,13 @@ const ScriptBody: React.FC<{
                 <span className="min-w-0">
                   <ScriptText text={line.text} />
                 </span>
+                {needle && <span className="ml-auto shrink-0 self-start text-[11px] text-indigo-300">+ Tag</span>}
               </button>
             );
           })
         ) : (
           <p className="px-4 py-2">
-            {lines.map((line) => {
+            {shown.map((line) => {
               const open = String(line.segment.id) === openId;
               return (
                 <span

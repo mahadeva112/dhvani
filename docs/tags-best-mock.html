@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tags: best mock — search and add in the existing tag UI</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", sans-serif; padding:24px 16px 64px; }
+  .page { max-width:1180px; margin:0 auto; display:grid; gap:22px; }
+  h1 { font-size:22px; font-weight:600; color:#fff; }
+  .note { font-size:14px; color:#94a3b8; line-height:1.8; max-width:980px; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .sec { border:1px solid #1c212b; border-radius:16px; background:#0a0c11; }
+  .shead { padding:14px 18px 12px; border-bottom:1px solid #1c212b; }
+  .shead h2 { font-size:16px; font-weight:600; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .shead p { font-size:13px; color:#94a3b8; margin-top:6px; line-height:1.75; max-width:960px; }
+  .badge { font-size:11px; padding:2px 9px; border-radius:999px; background:#312e81; color:#c7d2fe; font-weight:500; }
+  .sbody { padding:18px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .lab { font-size:11.5px; color:#64748b; margin-bottom:6px; }
+  .stage { position:relative; height:500px; border:1px solid #232a36; border-radius:12px; background:#0b0e14; overflow:hidden; font-size:12.5px; }
+  .bar { height:40px; display:flex; align-items:center; gap:4px; padding:0 10px; border-bottom:1px solid #1c212b; background:#0f131b; }
+  .bar .title { color:#94a3b8; margin-right:auto; }
+  .tool { height:28px; padding:0 9px; border-radius:8px; display:inline-flex; align-items:center; color:#94a3b8; border:1px solid transparent; font-size:12px; }
+  .tool.on { background:rgba(99,102,241,.18); color:#c7d2fe; border-color:rgba(99,102,241,.45); }
+  .cue { display:flex; gap:10px; padding:7px 10px; border-radius:8px; border:1px solid #1c212b; background:#0f131b; color:#cbd5e1; line-height:1.6; }
+  .cue .n { color:#64748b; width:18px; flex:none; }
+  .cue.open { border-color:rgba(99,102,241,.5); background:rgba(99,102,241,.07); }
+  .cue .tg { display:block; font-size:11px; color:#64748b; margin-top:2px; }
+  .cue .tg b { color:#a5b4fc; font-weight:500; }
+  .win { position:absolute; border:1px solid #2b3342; border-radius:12px; background:#0f131b; box-shadow:0 18px 50px rgba(0,0,0,.6); overflow:hidden; }
+  .whead { height:36px; display:flex; align-items:center; gap:8px; padding:0 10px; background:#121722; border-bottom:1px solid #232a36; font-weight:600; font-size:12.5px; }
+  .whead .x { margin-left:auto; color:#64748b; }
+  .whead .pin { color:#64748b; font-weight:400; font-size:11.5px; }
+  .wbody { padding:10px 12px; display:grid; gap:8px; }
+  .seg { display:inline-flex; border:1px solid #2b3342; border-radius:7px; overflow:hidden; font-size:11.5px; }
+  .seg span { padding:3px 10px; color:#94a3b8; }
+  .seg span.sel { background:#1e293b; color:#f1f5f9; font-weight:600; }
+  .tabs { display:flex; gap:2px; border-bottom:1px solid #232a36; }
+  .tabs span { padding:5px 9px; color:#64748b; border-bottom:2px solid transparent; }
+  .tabs span.sel { color:#f1f5f9; border-color:#6366f1; }
+  .search { position:relative; }
+  .search input { width:100%; height:30px; border-radius:8px; border:1px solid #6366f1; background:#0b0e14; color:#e2e8f0; padding:0 10px 0 28px; font:inherit; font-size:12px; }
+  .search input::placeholder { color:#475569; }
+  .search .mag { position:absolute; left:9px; top:7px; color:#64748b; font-size:12px; }
+  .grp { font-size:10.5px; color:#64748b; text-transform:uppercase; letter-spacing:.06em; }
+  .chips { display:flex; flex-wrap:wrap; gap:5px; }
+  .chip { display:inline-flex; align-items:center; gap:4px; padding:1px 7px; border-radius:6px; background:rgba(99,102,241,.14); color:#a5b4fc; font-size:11.5px; border:1px solid rgba(99,102,241,.3); font-family: ui-monospace, Consolas, monospace; }
+  .chip.amber { background:rgba(245,158,11,.1); color:#fde68a; border-color:rgba(245,158,11,.3); }
+  .chip.mine { background:rgba(16,185,129,.1); color:#6ee7b7; border-color:rgba(16,185,129,.3); }
+  .chip.add { background:transparent; border:1px dashed #475569; color:#94a3b8; font-family:inherit; }
+  .btn { height:24px; padding:0 9px; display:inline-flex; align-items:center; border-radius:7px; font-size:11.5px; border:1px solid #334155; color:#e2e8f0; background:transparent; }
+  .btn.pri { background:#4f46e5; border-color:#6366f1; color:#fff; font-weight:600; }
+  .row { font-size:12px; color:#cbd5e1; line-height:1.6; padding:7px 9px; border:1px solid #1c212b; border-radius:8px; background:#0b0e14; }
+  .row .meta { display:flex; align-items:center; gap:8px; margin-top:4px; }
+  .row .meta .sp { margin-left:auto; color:#64748b; font-size:11px; }
+  .hi { background:rgba(250,204,21,.18); color:#fde68a; border-radius:3px; padding:0 2px; }
+  .sel-row { outline:1px solid rgba(99,102,241,.6); }
+  .editor { position:absolute; left:12px; right:12px; top:58px; border:1px solid #2b3342; border-radius:10px; background:#0f131b; padding:9px 10px; display:grid; gap:8px; font-size:11.5px; box-shadow:0 14px 40px rgba(0,0,0,.6); }
+  .orig { display:flex; gap:8px; align-items:flex-start; }
+  .orig .play { height:22px; padding:0 7px; border-radius:6px; border:1px solid #334155; color:#cbd5e1; display:inline-flex; align-items:center; font-size:11px; flex:none; }
+  .orig .words { color:#94a3b8; line-height:22px; flex:1; }
+  .pause { margin:0 3px; padding:0 4px; border-radius:4px; background:rgba(245,158,11,.1); color:#fcd34d; font-family:ui-monospace,Consolas,monospace; font-size:10px; }
+  .dub { font-size:13.5px; line-height:22px; color:#f1f5f9; }
+  .dub .gap { display:inline-block; width:4px; height:18px; vertical-align:middle; border-radius:2px; }
+  .dub .gap.hot { background:rgba(99,102,241,.7); width:6px; }
+  .ex { display:inline-flex; border:1px solid #334155; border-radius:6px; overflow:hidden; }
+  .ex span { padding:2px 8px; color:#94a3b8; }
+  .ex span.sel { background:#1e293b; color:#f1f5f9; font-weight:600; }
+  .menu { position:absolute; left:300px; top:262px; width:280px; border:1px solid #2b3342; border-radius:10px; background:#121722; box-shadow:0 14px 40px rgba(0,0,0,.7); padding:8px; font-size:12px; display:grid; gap:6px; }
+  .menu .it { padding:4px 7px; border-radius:6px; color:#cbd5e1; display:flex; justify-content:space-between; }
+  .menu .it.sel { background:rgba(99,102,241,.2); color:#eef2ff; }
+  .menu .it small { color:#64748b; }
+  .menu .hd { font-size:10px; color:#64748b; text-transform:uppercase; letter-spacing:.06em; margin-top:2px; }
+  .menu .mini { display:flex; flex-wrap:wrap; gap:4px; }
+  .menu .mini span { padding:1px 6px; border-radius:5px; font-family:ui-monospace,Consolas,monospace; color:#cbd5e1; background:#0b0e14; border:1px solid #232a36; font-size:11px; }
+  .menu .own { display:flex; gap:6px; align-items:center; padding-top:6px; border-top:1px solid #232a36; }
+  .menu .own input { flex:1; height:26px; border-radius:6px; border:1px solid #334155; background:#0b0e14; color:#e2e8f0; padding:0 8px; font:inherit; font-size:11.5px; font-family:ui-monospace,Consolas,monospace; }
+  .foot { display:flex; gap:8px; align-items:center; font-size:11px; color:#94a3b8; flex-wrap:wrap; }
+  .foot .lock { color:#6ee7b7; }
+  .foot .warn { color:#fcd34d; }
+  .caption { font-size:12.5px; color:#94a3b8; line-height:1.75; margin-top:12px; }
+  .caption b { color:#e2e8f0; }
+  .keep { font-size:12px; color:#94a3b8; line-height:1.7; }
+  .keep b { color:#e2e8f0; }
+  .new { color:#6ee7b7; font-weight:600; }
+  ul.list { margin:8px 0 0 18px; line-height:1.9; font-size:13px; color:#cbd5e1; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Tags — সেরা mock: আগের tag UI-র ভেতরে search আর নিজের tag যোগ</h1>
+  <p class="note">
+    এটা Mock A (উপরে search), Mock B (Library) আর Mock C (শব্দের menu-র search) একসাথে নেয়, কিন্তু আজকের tag UI-র কিছুই সরায় না। <b>আগের সবকিছু থাকবে:</b> Tags-এর On/Off, Script/Pace tab, "Turn on tags", ▶ Original, ‖ pause, Expression (Off / Neutral / Natural), "Use heard tags", Reset, "Your tags" lock, pause আর tag group, আর নিচের "Any tag" বাক্স। <span class="new">নতুন যা যোগ হচ্ছে সবুজ লেখায় বোঝানো আছে।</span> আমি এখনও কিছু বানাইনি।
+  </p>
+
+  <!-- Screen 1 -->
+  <section class="sec">
+    <div class="shead">
+      <h2><span class="badge">১</span> Tags window: উপরে search, প্রতিটা line-এ "+ Tag"</h2>
+      <p>Tags window খুললে আগের মতোই Tags বাটনের নিচে খোলে। Script tab-এর একদম উপরে <span class="new">search box</span>। লিখলে line আর tag দুটোই filter হয়। প্রতিটা line-এর নিচে <span class="new">+ Tag</span> বাটন, click করলে ওই line খুলে সোজা tag যোগের জায়গায় যায়।</p>
+    </div>
+    <div class="sbody">
+      <div class="lab">Tags window, Script tab, "laugh" লেখা অবস্থায়</div>
+      <div class="stage">
+        <div class="bar"><span class="title">Review · 42 lines</span><span class="tool">G</span><span class="tool on">Tags</span><span class="tool">⋯</span></div>
+        <div class="cue" style="margin:8px 10px; width:calc(100% - 440px)"><span class="n">1</span>आज हम बात करेंगे ध्यान के बारे में।</div>
+        <div class="win" style="top:44px; right:12px; width:410px">
+          <div class="whead">Tags <span class="pin">· on</span><span class="x">✕</span></div>
+          <div class="wbody">
+            <div style="display:flex;align-items:center;gap:8px;font-size:11.5px"><span style="color:#cbd5e1;font-weight:600">Tags</span><span class="seg"><span>On</span><span class="sel">Off</span></span><span style="color:#94a3b8">The voice reads these tags</span></div>
+            <div class="tabs"><span class="sel">Script</span><span>Pace</span></div>
+            <div class="search"><span class="mag">⌕</span><input value="laugh" aria-label="Search tags and lines" /></div>
+            <div class="grp">Tags</div>
+            <div class="chips"><span class="chip">[laughs]</span><span class="chip">[chuckles]</span><span class="chip add">+ Add "laugh" as your own</span></div>
+            <div class="grp">Lines (2)</div>
+            <div class="row"><span style="color:#64748b">3 ·</span> कुछ करने की ज़रूरत नहीं है, <span class="hi">laugh</span> के साथ बोलो।
+              <div class="meta"><span class="chip mine">[laughs] yours</span><span class="sp"><button class="btn pri">+ Tag</button></span></div>
+            </div>
+            <div class="row"><span style="color:#64748b">7 ·</span> मन अपने आप <span class="hi">शांत</span> होने लगता है।
+              <div class="meta"><span class="chip">[calm] auto</span><span class="sp"><button class="btn">+ Tag</button></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="caption">Search খালি থাকলে Script tab আগের মতোই পুরো dub দেখায়। প্রতিটা line-এ আগের মতো tag দেখায়; শুধু নতুন <b>+ Tag</b> আর উপরের search যোগ হয়।</p>
+    </div>
+  </section>
+
+  <!-- Screen 2 -->
+  <section class="sec">
+    <div class="shead">
+      <h2><span class="badge">২</span> Line খোলা: আগের editor, তার ভেতরে search আর নিজের tag</h2>
+      <p>একটা line খুললে আগের editor-ই আসে। শব্দের মাঝে click করলে menu আসে, তার <span class="new">উপরে search</span>। লিখলে library আর নিজের tag ওপরে আসে, Enter দিলে ঠিক ওই শব্দের জায়গায় বসে। নিচের "Any tag" বাক্স আর পুরনো সব অপশন থাকে।</p>
+    </div>
+    <div class="sbody">
+      <div class="lab">line 2 খোলা, "बैठते हैं," শব্দের পরে click করা menu</div>
+      <div class="stage" style="height:560px">
+        <div class="bar"><span class="title">Review · 42 lines</span><span class="tool">G</span><span class="tool on">Tags</span><span class="tool">⋯</span></div>
+        <div class="cue" style="margin:8px 10px"><span class="n">1</span>आज हम बात करेंगे ध्यान के बारे में।</div>
+        <div class="cue open" style="margin:4px 10px; display:block">
+          <span class="n" style="display:none"></span>
+          <span style="color:#64748b">2 ·</span> जब आप बैठते हैं, बस साँस को देखिए।
+        </div>
+        <div class="editor">
+          <div class="orig">
+            <span class="play">▶ Original</span>
+            <span class="words">जब आप बैठते हैं <span class="pause">‖ 0.5s</span> बस साँस को देखिए।</span>
+            <span class="play">Hear again</span>
+          </div>
+          <div class="dub">
+            जब आप <span class="chip">[warmly] auto</span> <span class="chip amber">‖ 0.5s auto</span> बैठते हैं <span class="chip mine">[softly] yours</span> बस साँस को देखिए।
+          </div>
+          <div class="foot">
+            <span class="ex"><span>Off</span><span>Neutral</span><span class="sel">Natural</span></span>
+            <span class="btn" style="height:22px">Use heard tags</span>
+            <span class="btn" style="height:22px">↺ Reset</span>
+            <span style="flex:1"></span>
+            <span class="lock">🔒 Your tags</span>
+          </div>
+        </div>
+        <div class="menu">
+          <div class="search"><span class="mag">⌕</span><input value="laugh" aria-label="Search tags" style="width:100%;height:28px;border-radius:7px;border:1px solid #6366f1;background:#0b0e14;color:#e2e8f0;padding:0 10px 0 26px;font:inherit;font-size:12px" /></div>
+          <div class="it sel"><span>[laughs]</span><small>Sounds · Enter</small></div>
+          <div class="it"><span>[chuckles]</span><small>Sounds</small></div>
+          <div class="it"><span class="new">+ Add "laugh" as your own</span><small>new</small></div>
+          <div class="hd">The original, here</div>
+          <div class="it"><span>‖ 0.3 s pause</span><small>from the speaker</small></div>
+          <div class="hd">Pause</div>
+          <div class="mini"><span>0.3s</span><span>0.5s</span><span>1s</span></div>
+          <div class="hd">Sounds</div>
+          <div class="mini"><span>[sighs]</span><span>[exhales]</span><span>[clears throat]</span></div>
+          <div class="own"><input placeholder="Any tag, e.g. laughs" aria-label="Any tag" /><span class="btn">Add</span></div>
+        </div>
+      </div>
+      <p class="caption">নতুন অংশ শুধু দুটো: menu-র উপরের <b>search</b> আর <b>+ Add "…" as your own</b>। বাকিটা আজকের মতো।</p>
+    </div>
+  </section>
+
+  <!-- Auto and hand -->
+  <section class="sec">
+    <div class="shead">
+      <h2>Auto আর হাতের tag আলাদা</h2>
+      <p>তিন রঙের মানে: <b>নীল = auto</b>, নিজে থেকে বসে। <b>সবুজ = yours</b>, আপনি বসিয়েছেন। <b>হলুদ = pause</b>, auto হলে আসল audio থেকে, নিজে বসালে আপনার।</p>
+    </div>
+    <div class="sbody">
+      <div class="two">
+        <div class="row"><span class="chip">[warmly] auto</span>
+          <div class="keep" style="margin-top:6px">Natural চালু থাকলে মূল বক্তার উচ্চারণ থেকে প্রতিটা line-এ নিজে থেকে বসে। Pace tab-এর "Match the original's pace" চালু থাকলে এই line-এর pace-ও।</div>
+        </div>
+        <div class="row"><span class="chip amber">‖ 0.5s auto</span>
+          <div class="keep" style="margin-top:6px">আসল audio-র timing থেকে নেওয়া pause। Pace চালু থাকলে নিজে থেকে বসে।</div>
+        </div>
+        <div class="row"><span class="chip mine">[softly] yours</span>
+          <div class="keep" style="margin-top:6px">আপনার নিজের tag। auto-র উপরে জেতে, voice-এ সবসময় যায়। Reset দিলে চলে যায়, আর auto ফিরে আসে।</div>
+        </div>
+        <div class="row"><span class="chip amber">‖ 1s yours</span>
+          <div class="keep" style="margin-top:6px">নিজে বসানো pause। auto pause-কে সরিয়ে দেয়।</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- What is kept / new -->
+  <section class="sec">
+    <div class="shead"><h2>কী থাকবে, কী নতুন</h2></div>
+    <div class="sbody two">
+      <div>
+        <div class="lab">আগের মতোই থাকবে</div>
+        <ul class="list">
+          <li>Tags On / Off, "Turn on tags", আর Off-এর হলুদ নোট</li>
+          <li>Script / Pace tab; Pace-এর "Match the original's pace and pauses"</li>
+          <li>▶ Original, ‖ pause চিহ্ন, "Hear the original" / "Hear again"</li>
+          <li>Expression: Off / Neutral / Natural</li>
+          <li>Use heard tags, Reset, "Your tags" lock</li>
+          <li>pause (0.3 / 0.5 / 1 s) আর Sounds / Mood / Delivery group</li>
+          <li>নিচের "Any tag" বাক্স আর Add</li>
+          <li>Tags window-র টেনে সরানো আর ↺ (বাটনের নিচে ফেরা)</li>
+        </ul>
+      </div>
+      <div>
+        <div class="lab">নতুন (সবুজ)</div>
+        <ul class="list">
+          <li><span class="new">Tags window-র উপরে search</span>: line আর tag দুটোই খোঁজে</li>
+          <li><span class="new">প্রতিটা line-এ + Tag</span>: ওই line খুলে tag যোগের জায়গায় নিয়ে যায়</li>
+          <li><span class="new">শব্দের menu-র উপরে search</span>: লিখে Enter দিলে ঠিক শব্দের জায়গায় বসে</li>
+          <li><span class="new">+ Add "…" as your own</span>: search-এ যা লেখা, সেটাই নিজের tag হয়ে যায়</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="shead"><h2>পরের ধাপ</h2></div>
+    <div class="sbody keep">
+      পছন্দ হলে build করার আগে দুটো ছোট প্রশ্ন: (১) <b>+ Tag</b> click করলে line-টা Review-তে খুলে যাবে, নাকি Tags window খোলা থাকবে? (২) নিজের tag যোগ হলে সেটা শুধু এই line-এ, নাকি এই project-এর সব "Your tags"-এর তালিকায় যাবে?
+    </div>
+  </section>
+</div>
+</body>
+</html>

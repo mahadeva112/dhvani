@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tags: search and add by hand — mocks</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  body { background:#06080d; color:#e2e8f0; font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", sans-serif; padding:24px 16px 64px; }
+  .page { max-width:1180px; margin:0 auto; display:grid; gap:22px; }
+  h1 { font-size:22px; font-weight:600; color:#fff; }
+  .note { font-size:14px; color:#94a3b8; line-height:1.8; max-width:980px; }
+  .note b { color:#e2e8f0; font-weight:600; }
+  .sec { border:1px solid #1c212b; border-radius:16px; background:#0a0c11; }
+  .shead { padding:14px 18px 12px; border-bottom:1px solid #1c212b; }
+  .shead h2 { font-size:16px; font-weight:600; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .shead p { font-size:13px; color:#94a3b8; margin-top:6px; line-height:1.75; max-width:920px; }
+  .badge { font-size:11px; padding:2px 9px; border-radius:999px; background:#312e81; color:#c7d2fe; font-weight:500; }
+  .sbody { padding:18px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .lab { font-size:11.5px; color:#64748b; margin-bottom:6px; }
+
+  /* fake Review page */
+  .app { position:relative; height:440px; border:1px solid #232a36; border-radius:12px; background:#0b0e14; overflow:hidden; font-size:12.5px; }
+  .bar { height:40px; display:flex; align-items:center; gap:4px; padding:0 10px; border-bottom:1px solid #1c212b; background:#0f131b; }
+  .bar .title { color:#94a3b8; margin-right:auto; }
+  .tool { width:30px; height:30px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; color:#94a3b8; border:1px solid transparent; font-size:12px; }
+  .tool.on { background:rgba(99,102,241,.18); color:#c7d2fe; border-color:rgba(99,102,241,.45); }
+  .list { padding:8px 10px; display:grid; gap:4px; }
+  .cue { display:flex; gap:10px; padding:7px 10px; border-radius:8px; border:1px solid #1c212b; background:#0f131b; color:#cbd5e1; }
+  .cue .n { color:#64748b; width:18px; }
+  .cue.open { border-color:rgba(99,102,241,.5); background:rgba(99,102,241,.07); }
+
+  /* window */
+  .win { position:absolute; border:1px solid #2b3342; border-radius:12px; background:#0f131b; box-shadow:0 18px 50px rgba(0,0,0,.6); overflow:hidden; }
+  .whead { height:36px; display:flex; align-items:center; gap:8px; padding:0 10px; background:#121722; border-bottom:1px solid #232a36; font-weight:600; font-size:12.5px; }
+  .whead .x { margin-left:auto; color:#64748b; }
+  .whead .pin { color:#64748b; font-weight:400; font-size:11.5px; }
+  .wbody { padding:10px 12px; display:grid; gap:9px; }
+  .tabs { display:flex; gap:2px; border-bottom:1px solid #232a36; }
+  .tabs span { padding:5px 9px; color:#64748b; border-bottom:2px solid transparent; }
+  .tabs span.sel { color:#f1f5f9; border-color:#6366f1; }
+  .search { position:relative; }
+  .search input { width:100%; height:30px; border-radius:8px; border:1px solid #334155; background:#0b0e14; color:#e2e8f0; padding:0 10px 0 28px; font:inherit; font-size:12px; }
+  .search input::placeholder { color:#475569; }
+  .search .mag { position:absolute; left:9px; top:7px; color:#64748b; font-size:12px; }
+  .chip { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:6px; background:rgba(99,102,241,.14); color:#a5b4fc; font-size:11.5px; border:1px solid rgba(99,102,241,.3); }
+  .chip.add { background:transparent; border:1px dashed #475569; color:#94a3b8; }
+  .chip.hit { background:rgba(99,102,241,.3); color:#eef2ff; }
+  .grp { font-size:10.5px; color:#64748b; text-transform:uppercase; letter-spacing:.06em; margin-top:4px; }
+  .chips { display:flex; flex-wrap:wrap; gap:5px; }
+  .btn { height:26px; padding:0 10px; display:inline-flex; align-items:center; border-radius:7px; font-size:11.5px; border:1px solid #334155; color:#e2e8f0; background:transparent; }
+  .btn.pri { background:#4f46e5; border-color:#6366f1; color:#fff; font-weight:600; }
+  .row { font-size:12px; color:#cbd5e1; line-height:1.6; padding:7px 9px; border:1px solid #1c212b; border-radius:8px; background:#0b0e14; }
+  .row small { color:#64748b; font-size:11px; }
+  .hi { background:rgba(250,204,21,.18); color:#fde68a; border-radius:3px; padding:0 2px; }
+  .menu { position:absolute; border:1px solid #2b3342; border-radius:10px; background:#121722; box-shadow:0 14px 40px rgba(0,0,0,.6); padding:8px; width:260px; font-size:12px; }
+  .menu .sep { height:1px; background:#232a36; margin:6px 0; }
+  .menu .it { padding:5px 7px; border-radius:6px; color:#cbd5e1; }
+  .menu .it.sel { background:rgba(99,102,241,.2); color:#eef2ff; }
+  .word { padding:0 2px; border-radius:3px; }
+  .word.picked { background:rgba(99,102,241,.25); }
+  .caption { font-size:12.5px; color:#94a3b8; line-height:1.75; margin-top:12px; }
+  .caption b { color:#e2e8f0; }
+
+  table.cmp { width:100%; border-collapse:collapse; font-size:13px; }
+  table.cmp th, table.cmp td { text-align:left; padding:9px 10px; border-bottom:1px solid #1c212b; vertical-align:top; line-height:1.6; }
+  table.cmp th { color:#94a3b8; font-weight:600; font-size:12px; }
+  table.cmp td:first-child { color:#e2e8f0; font-weight:600; white-space:nowrap; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Tags — search করা এবং নিজে tag যোগ করা (mock)</h1>
+  <p class="note">
+    এখন Tags window-তে কোনো search box নেই। Tag যোগ হয় শুধু Review-এ line খুলে শব্দের মাঝে click করে, বা Retake-এ <b>[</b> লিখে। নিচে তিনটে mock, প্রতিটায় কোথায় search হবে আর কোথায় নিজের tag বসবে সেটা আলাদা। <b>আমি এখনও কিছু বানাইনি।</b> যেটা পছন্দ, বলো, তারপর সেটা build করব।
+  </p>
+
+  <!-- Mock A -->
+  <section class="sec">
+    <div class="shead">
+      <h2><span class="badge">Mock A</span> Tags window-র উপরে search, line-এর নিচে "+ Tag"</h2>
+      <p>Window খুললেই উপরে একটা search box। টাইপ করলে ডানদিকের line গুলোর লেখা আর tag library দুটোই filter হয়। যে line-এ tag লাগবে তার নিচে "+ Tag" বাটনে click করলে library থেকে বা নিজের লেখা নাম দিয়ে tag বসে।</p>
+    </div>
+    <div class="sbody">
+      <div class="lab">Tags window (Script tab), search "laugh" লেখা অবস্থায়</div>
+      <div class="app">
+        <div class="bar"><span class="title">Review · 42 lines</span><span class="tool">G</span><span class="tool on">Tags</span><span class="tool">⋯</span></div>
+        <div class="win" style="top:44px; right:12px; width:400px">
+          <div class="whead">Tags <span class="pin">· on</span><span class="x">✕</span></div>
+          <div class="wbody">
+            <div class="search"><span class="mag">⌕</span><input value="laugh" aria-label="Search tags and lines" /></div>
+            <div class="grp">Tags</div>
+            <div class="chips"><span class="chip hit">laughs</span><span class="chip hit">chuckles</span></div>
+            <div class="grp">Lines (2)</div>
+            <div class="row"><span class="n">3 ·</span> कुछ करने की ज़रूरत नहीं है, <span class="hi">laugh</span>-ते हुए बोलो।<br><button class="btn" style="margin-top:5px">+ Tag</button></div>
+            <div class="row"><span class="n">7 ·</span> मन अपने आप <span class="hi">शांत</span> होने लगता है।<br><button class="btn" style="margin-top:5px">+ Tag</button></div>
+          </div>
+        </div>
+        <div class="list" style="padding-right:440px">
+          <div class="cue"><span class="n">1</span>आज हम बात करेंगे ध्यान के बारे में।</div>
+          <div class="cue open"><span class="n">2</span>जब आप बैठते हैं, बस साँस को देखिए।</div>
+          <div class="cue"><span class="n">3</span>कुछ करने की ज़रूरत नहीं है।</div>
+          <div class="cue"><span class="n">4</span>मन अपने आप शांत होने लगता है।</div>
+        </div>
+      </div>
+      <p class="caption"><b>ভালো দিক:</b> একটা জায়গায় সব খোঁজা যায়। <b>খারাপ দিক:</b> Tags window ছোট, তাই লম্বা script-এ অনেক line একসাথে দেখাবে না।</p>
+    </div>
+  </section>
+
+  <!-- Mock B -->
+  <section class="sec">
+    <div class="shead">
+      <h2><span class="badge">Mock B</span> Tags window-তে তৃতীয় tab "Library" — line select করে tag চাপো</h2>
+      <p>নতুন tab "Library": উপরে search, নিচে Mood / Delivery / Sounds আর "Your tags"। Review-তে একটা line খুললে সেটা "Adding to line 2" বলে দেখায়। library-র tag-এ click করলে সেই line-এর শেষে বসে। নিজের tag লিখতে নিচের "Add your own" বাক্সে লিখে Enter।</p>
+    </div>
+    <div class="sbody">
+      <div class="lab">Library tab, line 2 খোলা</div>
+      <div class="app">
+        <div class="bar"><span class="title">Review · 42 lines</span><span class="tool">G</span><span class="tool on">Tags</span><span class="tool">⋯</span></div>
+        <div class="win" style="top:44px; right:12px; width:400px">
+          <div class="whead">Tags <span class="pin">· on</span><span class="x">✕</span></div>
+          <div class="wbody">
+            <div class="tabs"><span>Script</span><span>Pace</span><span class="sel">Library</span></div>
+            <div class="search"><span class="mag">⌕</span><input placeholder="Search tags" aria-label="Search tags" /></div>
+            <div class="row" style="border-color:rgba(99,102,241,.45)">Adding to <b>line 2</b>: जब आप बैठते हैं, बस साँस को देखिए।</div>
+            <div class="grp">Mood</div>
+            <div class="chips"><span class="chip">calm</span><span class="chip">warmly</span><span class="chip">thoughtful</span><span class="chip">curious</span></div>
+            <div class="grp">Delivery</div>
+            <div class="chips"><span class="chip">whispers</span><span class="chip">softly</span><span class="chip">slowly</span></div>
+            <div class="grp">Sounds</div>
+            <div class="chips"><span class="chip">sighs</span><span class="chip">laughs</span><span class="chip">clears throat</span></div>
+            <div class="chips"><span class="chip add">+ Add your own</span></div>
+          </div>
+        </div>
+        <div class="list" style="padding-right:440px">
+          <div class="cue"><span class="n">1</span>आज हम बात करेंगे ध्यान के बारे में।</div>
+          <div class="cue open"><span class="n">2</span>जब आप बैठते हैं, बस साँस को देखिए।</div>
+          <div class="cue"><span class="n">3</span>कुछ करने की ज़रूरत नहीं है।</div>
+        </div>
+      </div>
+      <p class="caption"><b>ভালো দিক:</b> সব tag এক জায়গায়, click করলেই বসে, search-ও আছে। <b>খারাপ দিক:</b> কোন line-এ বসবে সেটা আগে select করতে হয়; কোনো line না খোলা থাকলে tab ফাঁকা থাকে।</p>
+    </div>
+  </section>
+
+  <!-- Mock C -->
+  <section class="sec">
+    <div class="shead">
+      <h2><span class="badge">Mock C</span> শব্দের মাঝে click-এর menu-র উপরে search</h2>
+      <p>আজকের menu-তেই (শব্দের মাঝে click) উপরে একটা search বসে। Tags window-এ কিছুই বদলায় না। এখনও যা আছে, অর্থাৎ "The original, here", "Heard in this line", pause, সবই নিচে থাকে। Search-এ লিখলে tag-গুলো ওপরে আসে, Enter দিলে ঠিক সেই শব্দের জায়গায় বসে।</p>
+    </div>
+    <div class="sbody">
+      <div class="lab">line 2-এর "বैठते" শব্দের পর click করা menu</div>
+      <div class="app" style="height:400px">
+        <div class="bar"><span class="title">Review · 42 lines</span><span class="tool">G</span><span class="tool">Tags</span><span class="tool">⋯</span></div>
+        <div class="list">
+          <div class="cue"><span class="n">1</span>आज हम बात करेंगे ध्यान के बारे में।</div>
+          <div class="cue open" style="display:block; line-height:1.9"><span class="n">2</span>
+            <span class="word">जब</span> <span class="word">आप</span> <span class="word picked">बैठते हैं,</span> <span class="word">बस</span> <span class="word">साँस</span> <span class="word">को</span> <span class="word">देखिए।</span>
+          </div>
+          <div class="cue"><span class="n">3</span>कुछ करने की ज़रूरत नहीं है।</div>
+        </div>
+        <div class="menu" style="top:150px; left:120px">
+          <div class="search" style="margin-bottom:6px"><span class="mag">⌕</span><input placeholder="Search tags, or type your own" aria-label="Search tags" style="width:100%;height:28px;border-radius:7px;border:1px solid #334155;background:#0b0e14;color:#e2e8f0;padding:0 10px 0 28px;font:inherit;font-size:12px" value="laugh" /></div>
+          <div class="it sel">laughs <span style="color:#64748b">· Sounds</span></div>
+          <div class="it">chuckles <span style="color:#64748b">· Sounds</span></div>
+          <div class="sep"></div>
+          <div class="it">Add "laugh" as your own ↵</div>
+          <div class="sep"></div>
+          <div class="it" style="color:#64748b">The original, here · Heard in this line · pause 0.3 / 0.5 / 1 s</div>
+        </div>
+      </div>
+      <p class="caption"><b>ভালো দিক:</b> যেখানে tag বসবে ঠিক সেখানেই search, পথ সবচেয়ে ছোট। Tags window বদলায় না। <b>খারাপ দিক:</b> সব line-এর ওপর একসাথে খোঁজা যায় না; শুধু একটা শব্দের জায়গায়।</p>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="shead"><h2>তুলনা</h2></div>
+    <div class="sbody">
+      <table class="cmp">
+        <thead><tr><th></th><th>Mock A</th><th>Mock B</th><th>Mock C</th></tr></thead>
+        <tbody>
+          <tr><td>Search কোথায়</td><td>Tags window-র উপরে, line আর tag দুটোতেই</td><td>Library tab-এর উপরে, শুধু tag-এ</td><td>শব্দের menu-র উপরে, শুধু tag-এ</td></tr>
+          <tr><td>কোন line-এ বসবে</td><td>প্রতিটা line-এর নিচে "+ Tag"</td><td>আগে select করা line</td><td>যেখানে click করা হয়েছে সেই শব্দের পরে</td></tr>
+          <tr><td>নিজের tag</td><td>search-এ লিখে "Add … as your own"</td><td>নিচের "Add your own"</td><td>search-এ লিখে Enter</td></tr>
+          <tr><td>Tags window বদলায়</td><td>হ্যাঁ, নতুন search আর বাটন</td><td>হ্যাঁ, নতুন tab</td><td>না</td></tr>
+          <tr><td>ঝুঁকি</td><td>ছোট window-তে ভিড়</td><td>line না খুললে ফাঁকা</td><td>সব line-এ খোঁজা যায় না</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+</body>
+</html>

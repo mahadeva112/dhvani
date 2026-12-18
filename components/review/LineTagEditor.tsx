@@ -75,6 +75,7 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
 }) => {
   const [menuAt, setMenuAt] = useState<number | null>(null);
   const [custom, setCustom] = useState('');
+  const [query, setQuery] = useState('');
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (menuAt === null) return;
@@ -92,6 +93,7 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
     };
   }, [menuAt]);
   useEffect(() => setCustom(''), [menuAt]);
+  useEffect(() => setQuery(''), [menuAt]);
 
   const fading = !entry && Boolean(old);
   const tagged = (entry ?? old)?.text ?? text;
@@ -111,6 +113,12 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
   };
   const canUseHeard = Boolean(heard && heard !== tagged && (mine || !entry));
 
+  // The word menu's search: what is typed without brackets, and the library's tags it can find.
+  const typed = query.trim().replace(/[[\]]/g, '');
+  const needle = typed.toLowerCase();
+  const allTags: string[] = PERFORMANCE_TAG_GROUPS.flatMap((g: { tags: string[] }) => g.tags);
+  const shownTag = (t: string) => !needle || t.toLowerCase().includes(needle);
+
   const gap = (at: number) => {
     const hint = (fromOriginal.get(at) || []).filter((t) => !tagsAt(at).includes(t));
     const open = menuAt === at;
@@ -127,21 +135,41 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
         </button>
         {open && (
           <div className="absolute left-0 top-[22px] z-40 w-60 max-h-72 overflow-y-auto rounded-lg border border-edge bg-slate-900 p-1 text-[11.5px] shadow-xl">
-            {hint.length > 0 && (
+            <input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter takes the first tag that has the search in it, else what was typed.
+                if (e.key === 'Enter' && typed) {
+                  e.preventDefault();
+                  put([...hint, ...heardList.filter((t) => pauseSeconds(t) === null), ...allTags].find((t) => t.toLowerCase().includes(needle)) ?? typed);
+                }
+              }}
+              placeholder="Search tags, or type your own"
+              aria-label="Search tags"
+              className="mb-1 w-full rounded border border-edge bg-slate-950 px-1.5 py-1 font-mono text-[11px] text-slate-200 outline-none focus:border-indigo-500"
+            />
+            {typed && !allTags.some((t) => t.toLowerCase() === needle) && (
+              <button type="button" onClick={() => put(typed)} className="mb-1 w-full rounded px-2 py-1 text-left text-indigo-300 hover:bg-slate-800">
+                + Add "{typed}" as your own
+              </button>
+            )}
+            {hint.some(shownTag) && (
               <>
                 <div className="px-2 pt-1 pb-0.5 text-[10px] text-amber-300/80">The original, here</div>
-                {hint.map((t) => (
+                {hint.filter(shownTag).map((t) => (
                   <button key={`h-${t}`} type="button" onClick={() => put(t)} className="w-full rounded px-2 py-1 text-left font-mono text-amber-200 hover:bg-slate-800">
                     [{t}]
                   </button>
                 ))}
               </>
             )}
-            {heardList.filter((t) => !hint.includes(t) && pauseSeconds(t) === null).length > 0 && (
+            {heardList.filter((t) => !hint.includes(t) && pauseSeconds(t) === null && shownTag(t)).length > 0 && (
               <>
                 <div className="px-2 pt-1.5 pb-0.5 text-[10px] text-indigo-300/80">Heard in this line</div>
                 {heardList
-                  .filter((t) => !hint.includes(t) && pauseSeconds(t) === null)
+                  .filter((t) => !hint.includes(t) && pauseSeconds(t) === null && shownTag(t))
                   .map((t) => (
                     <button key={`l-${t}`} type="button" onClick={() => put(t)} className="w-full rounded px-2 py-1 text-left font-mono text-indigo-200 hover:bg-slate-800">
                       [{t}]
@@ -149,6 +177,8 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
                   ))}
               </>
             )}
+            {!needle && (
+              <>
             <div className="px-2 pt-1.5 pb-0.5 text-[10px] text-slate-500">Pause</div>
             <div className="flex gap-1 px-1.5 pb-1">
               {PAUSES.map((s) => (
@@ -157,11 +187,13 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
                 </button>
               ))}
             </div>
-            {PERFORMANCE_TAG_GROUPS.map((group: { name: string; tags: string[] }) => (
+              </>
+            )}
+            {PERFORMANCE_TAG_GROUPS.filter((g: { tags: string[] }) => g.tags.some(shownTag)).map((group: { name: string; tags: string[] }) => (
               <div key={group.name}>
                 <div className="px-2 pt-1.5 pb-0.5 text-[10px] text-slate-500">{group.name}</div>
                 <div className="flex flex-wrap gap-0.5 px-1 pb-0.5">
-                  {group.tags.map((t) => (
+                  {group.tags.filter(shownTag).map((t) => (
                     <button key={t} type="button" onClick={() => put(t)} className="rounded px-1.5 py-0.5 font-mono text-[11px] text-slate-300 hover:bg-slate-800">
                       [{t}]
                     </button>
