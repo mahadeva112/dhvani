@@ -42,6 +42,24 @@ const DOING: Record<string, string> = {
   add_video: 'adding the video',
   set_caption_style: 'styling captions',
   add_text: 'adding text',
+  edit_text: 'changing a text',
+  text_options: 'looking at text choices',
+  clips: 'editing clips',
+  add_media: 'adding to the Media bin',
+  add_clip: 'adding a clip',
+  v1_cut: 'cutting V1',
+  video_tracks: 'changing video tracks',
+  lead_in: 'setting the lead-in',
+  looks: 'colouring',
+  generate_clip: 'making a clip',
+  screen_text: 'replacing screen text',
+  dub_lines: 'editing dub lines',
+  audio_levels: 'setting levels',
+  captions: 'editing captions',
+  caption_looks: 'caption looks',
+  markers: 'markers',
+  export_davinci: 'exporting for DaVinci',
+  make_smaller: 'making the video smaller',
   remove_text: 'removing text',
   export_project: 'saving the project',
   export_video: 'making the MP4',
@@ -78,7 +96,7 @@ export const AiEditChip: React.FC<{
   useEffect(() => {
     const controller = new AbortController();
     const take = async (command: BridgeCommand) => {
-      const refusal = accessRefusal(loadAiAccess(), command.tool);
+      const refusal = accessRefusal(loadAiAccess(), command.tool, (command.args ?? {}) as Record<string, unknown>);
       if (refusal) throw new Error(refusal);
       if (stoppedRef.current) throw new Error('The user pressed Stop on AI edits in Dhvani. Ask them to allow AI edits again before going on.');
       const doing = DOING[command.tool] || 'working';

@@ -14,7 +14,7 @@ export const MEDIA_DRAG_TYPE = 'application/x-dhvani-media';
 
 const AUDIO_NAME = /\.(wav|wave|mp3|flac|ogg|oga|opus|m4a|aac|aif|aiff|caf|weba|mka)$/i;
 const VIDEO_NAME = /\.(mp4|m4v|mov|webm|mkv|avi|mpe?g|ts|mts|m2ts|3gp|wmv|ogv)$/i;
-const kindOf = (file: File): MediaItem['kind'] | null =>
+export const kindOf = (file: File): MediaItem['kind'] | null =>
   isImageFile(file) ? 'image' : /^audio\//i.test(file.type) || (!file.type && AUDIO_NAME.test(file.name)) ? 'audio' : /^video\//i.test(file.type) || VIDEO_NAME.test(file.name) ? 'video' : null;
 
 /** 62.4 -> "1:02", 3725 -> "1:02:05" */
@@ -53,7 +53,7 @@ const readImage = (file: File): Promise<Omit<MediaItem, 'id' | 'file' | 'kind'> 
   });
 
 /** Reads a file's length (and, for a video, its size and one small still); null when it cannot play here. */
-const readMedia = (file: File, kind: MediaItem['kind']): Promise<Omit<MediaItem, 'id' | 'file' | 'kind'> | null> =>
+export const readMedia = (file: File, kind: MediaItem['kind']): Promise<Omit<MediaItem, 'id' | 'file' | 'kind'> | null> =>
   kind === 'image' ? readImage(file) : new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const el = document.createElement(kind === 'audio' ? 'audio' : 'video');

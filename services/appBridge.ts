@@ -39,7 +39,7 @@ export const saveAiAccess = (access: AiAccess) => {
 /** Tools that change a project or add one; the rest only look. */
 export const CHANGING_TOOLS = new Set([
   'edit_lines', 'import_media', 'transcribe', 'open_project', 'set_voices', 'mark_pauses', 'paste_script', 'dub_sync',
-  'retake_lines', 'add_music', 'add_video', 'set_caption_style', 'add_text', 'edit_text', 'remove_text', 'edit_video_timeline', 'export_project', 'export_video', 'export_srt',
+  'retake_lines', 'add_music', 'add_video', 'set_caption_style', 'add_text', 'edit_text', 'remove_text', 'edit_video_timeline', 'add_media', 'add_clip', 'v1_cut', 'video_tracks', 'lead_in', 'generate_clip', 'audio_levels', 'export_davinci', 'make_smaller', 'export_project', 'export_video', 'export_srt',
   'undo', 'translate', 'glossary_add', 'glossary_remove', 'set_line_tags', 'use_take', 'auto_fix', 'auto_retake',
 ]);
 
@@ -70,9 +70,17 @@ export const settleAiExport = (requestId: string, outcome: { result?: unknown; e
 };
 
 /** Why this access refuses the tool, or null when it may run. */
-export const accessRefusal = (access: AiAccess, tool: string): string | null => {
+/** Tools that only look unless asked for a change: the change is in `change`, or an action other than reading. */
+const changesWith = (tool: string, args: Record<string, unknown>): boolean => {
+  if (tool === 'clips' || tool === 'looks' || tool === 'dub_lines' || tool === 'markers') return args.change !== undefined && args.change !== null;
+  if (tool === 'screen_text' || tool === 'captions') return (args.action !== undefined && args.action !== 'read') || args.linked !== undefined;
+  if (tool === 'caption_looks') return args.action !== undefined && args.action !== 'list';
+  return false;
+};
+
+export const accessRefusal = (access: AiAccess, tool: string, args: Record<string, unknown> = {}): string | null => {
   if (access === 'off') return 'AI apps are turned off in Dhvani (Tools → Use from AI apps). Ask the user to allow them there.';
-  if (access === 'read' && CHANGING_TOOLS.has(tool)) {
+  if (access === 'read' && (CHANGING_TOOLS.has(tool) || changesWith(tool, args))) {
     return 'Dhvani lets AI apps only look at projects (Tools → Use from AI apps → Look only). Ask the user to allow changes there.';
   }
   return null;

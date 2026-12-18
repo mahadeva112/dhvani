@@ -12,6 +12,16 @@ import { CAPTION_FONTS, DEFAULT_CAPTION_STYLE, normalizeCaptionStyle } from './s
 import { fontInstalled } from './services/fontScript';
 import { TEXT_TITLES, newTextItem, newTitleItem, normalizeTextItems } from './services/textOverlay';
 import { aspectOfRatio, changeText, newAgentText, textOptions } from './services/agentText';
+import { changeClip, changeTracks, clipsState, cutV1, leadPatch, placeNewClip, type ClipOp } from './services/agentClips';
+import { changeLine, changeMarkers, changeTrackLevel, linesState, type LineOp } from './services/agentLines';
+import { applyFinds, changeFind, changeLooks, lookOptions, screenState, type LookChange } from './services/agentScreen';
+import { readDuration, readInsertAudio } from './components/VideoInsertLane';
+import { kindOf as mediaKindOf, readMedia } from './components/MediaBin';
+import { loadSaved as loadSavedCaptionLooks, storeSaved as storeSavedCaptionLooks } from './components/StylePanel';
+import { stillClip } from './services/videoEdit';
+import { blurBoxFile, solidFile } from './services/stillFiles';
+import { generateTimelineClip } from './services/mediaGeneration';
+import { CAPTION_PRESETS } from './services/captionStyle';
 import { fetchAgentProject, markAgentImported, saveAgentProjectFile } from './services/agentJobs';
 import { ExpressDubWizard, stepForJob } from './components/ExpressDubWizard';
 import type { TranslationModeOptions } from './components/TranslationModeSelect';
@@ -6331,6 +6341,8 @@ export default function App() {
     handleVoiceSyncTakes,
     handleImportTrackAudio,
     handleSyncEditsChange,
+    handleVideoInsertsChange,
+    handleSpeakerLevelChange,
     handleTargetSourceChange,
     handleTranslateTranscript,
     handleRetranslateWithPrompt,
@@ -6363,6 +6375,8 @@ export default function App() {
     return ready();
   };
 
+  /** How long Video edit's timeline is for clips and V1's cuts: the video's (the source's) length, as Video edit and the DaVinci export take it. */
+  const videoLimitOf = (job: BatchJob) => job.audioBuffer?.duration || job.audioMetadata?.duration || job.syncReport?.duration || 0;
   const projectFor = (projectId: unknown): BatchJob => {
     const id = typeof projectId === 'string' && projectId ? projectId : activeJobIdRef.current;
     const job = id ? queueRef.current.find((j) => j.id === id) : undefined;
@@ -6753,6 +6767,249 @@ export default function App() {
       }
       case 'text_options':
         return textOptions(typeof args.list === 'string' ? args.list : undefined, typeof args.search === 'string' ? args.search : undefined);
+      case 'clips': {
+        const job = projectFor(args.projectId);
+        const limit = videoLimitOf(job);
+        if (!args.change) return clipsState(job, limit);
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+        const { clips, change, note } = changeClip(now.videoInserts ?? [], args.change as ClipOp, limit, now.videoTracks, () => crypto.randomUUID());
+        aiLiveRef.current.handleVideoInsertsChange(clips, limit, [], change);
+        return { ...(note ? { note } : {}), clips: clipsState({ ...now, videoInserts: clips }, limit).clips };
+      }
+      case 'add_media': {
+        const job = projectFor(args.projectId);
+        const offered = args.file as { token: string; name: string } | undefined;
+        if (!offered) throw new Error('Give the file (filePath).');
+        const data = await apiGetAudio(`/agent/app/media/${encodeURIComponent(offered.token)}`);
+        const file = new File([data], offered.name, { type: data.type || '' });
+        const kind = mediaKindOf(file);
+        if (!kind) throw new Error(`${offered.name} is not a video, sound or picture the Media bin takes.`);
+        const read = await readMedia(file, kind);
+        if (!read) throw new Error(`${offered.name} could not be read here.`);
+        const item = { id: crypto.randomUUID(), file, kind, ...read };
+        updateJobWith(job.id, (j) => ({ videoMedia: [...(j.videoMedia ?? []), item] }), { label: `${client}: media`, key: `ai-media-${Date.now()}` });
+        return { added: { id: item.id, fileName: file.name, kind, duration: read.duration }, note: 'In the Media bin. dhvani_app_add_clip with mediaId puts it on the timeline.' };
+      }
+      case 'add_clip': {
+        const job = projectFor(args.projectId);
+        const limit = videoLimitOf(job);
+        const start = Math.max(0, Number(args.start) || 0);
+        const track = Math.max(2, Math.round(Number(args.track) || 2));
+        const id = crypto.randomUUID();
+        const aspect = aspectOfRatio(job.videoFrame?.ratio);
+        let fresh: NonNullable<BatchJob['videoInserts']>[number];
+        let file: File | null = null;
+        if (args.still === 'solid' || args.still === 'blur') {
+          const color = typeof args.color === 'string' && /^#[0-9a-f]{6}$/i.test(args.color) ? args.color : '#101014';
+          const made = args.still === 'solid' ? await solidFile(color, aspect) : await blurBoxFile();
+          fresh = stillClip(id, made, start, track, args.still, Number(args.seconds) || undefined, args.still === 'solid' ? { color } : { box: { w: 0.25, h: 0.34 }, blur: 0.5 });
+        } else {
+          const offered = args.file as { token: string; name: string } | undefined;
+          const media = typeof args.mediaId === 'string' ? (job.videoMedia ?? []).find((m) => m.id === args.mediaId) : undefined;
+          if (args.mediaId && !media) throw new Error(`No Media bin item ${args.mediaId}.`);
+          if (media) file = media.file;
+          else if (offered) {
+            const data = await apiGetAudio(`/agent/app/media/${encodeURIComponent(offered.token)}`);
+            file = new File([data], offered.name, { type: data.type || '' });
+          } else throw new Error('Give filePath, mediaId, or still "solid" / "blur".');
+          const kind = mediaKindOf(file);
+          if (kind === 'audio') throw new Error('That is a sound file: it goes on an audio track (dhvani_app_add_music), not a video track.');
+          if (kind === 'image') fresh = stillClip(id, file, start, track, 'image', Number(args.seconds) || undefined);
+          else {
+            const duration = await readDuration(file, new AbortController().signal);
+            if (!duration) throw new Error(`${file.name} could not be read as a video here.`);
+            const from = Math.max(0, Math.min(duration - 0.1, Number(args.from) || 0));
+            fresh = { id, file, duration, start, track, ...(from ? { from } : {}), ...(Number(args.length) > 0 ? { length: Math.min(Number(args.length), duration - from) } : {}) };
+          }
+        }
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+        const placed = placeNewClip(now.videoInserts ?? [], fresh, limit, now.videoTracks);
+        const audio = file && !placed.still ? await readInsertAudio(placed, new AbortController().signal).catch(() => null) : null;
+        aiLiveRef.current.handleVideoInsertsChange([...(now.videoInserts ?? []), placed], limit, audio ? [audio] : [], { linked: true });
+        return { added: clipsState({ ...now, videoInserts: [placed] }, limit).clips[0], ...(audio ? { sound: 'Its own sound is on a track of its own.' } : {}) };
+      }
+      case 'v1_cut': {
+        const job = projectFor(args.projectId);
+        const length = videoLimitOf(job);
+        const videoTrim = cutV1(job.videoTrim, String(args.action || ''), Number(args.at), length);
+        updateJobWith(job.id, () => ({ videoTrim }), { label: `${client}: V1 cut`, key: `ai-v1-${Date.now()}` });
+        return clipsState({ ...job, videoTrim }, length).v1;
+      }
+      case 'video_tracks': {
+        const job = projectFor(args.projectId);
+        const videoTracks = changeTracks(job.videoTracks, (args.change ?? {}) as Parameters<typeof changeTracks>[1]);
+        updateJobWith(job.id, () => ({ videoTracks }), { label: `${client}: video tracks`, key: `ai-tracks-${Date.now()}` });
+        return { tracks: videoTracks ?? {} };
+      }
+      case 'lead_in': {
+        const job = projectFor(args.projectId);
+        const patch = leadPatch(job.videoTrim, videoLimitOf(job), {
+          ...(args.leadIn !== undefined ? { leadIn: Number(args.leadIn) } : {}),
+          ...(args.cutStart !== undefined ? { cutStart: Number(args.cutStart) } : {}),
+        });
+        updateJobWith(job.id, () => patch, { label: `${client}: lead-in`, key: `ai-lead-${Date.now()}` });
+        return { leadIn: patch.leadIn ?? 0, ...('videoTrim' in patch ? { trim: patch.videoTrim } : {}) };
+      }
+      case 'looks': {
+        const job = projectFor(args.projectId);
+        if (!args.change) return { looks: job.videoLooks ?? [], options: lookOptions() };
+        const total = job.audioMetadata?.duration ?? job.syncReport?.duration ?? 0;
+        const { looks, id } = changeLooks(job.videoLooks ?? [], args.change as LookChange, total);
+        updateJobWith(job.id, () => ({ videoLooks: looks.length ? looks : null }), { label: `${client}: looks`, key: `ai-looks-${Date.now()}` });
+        return { id, looks };
+      }
+      case 'generate_clip': {
+        const job = projectFor(args.projectId);
+        const kind = args.kind === 'video' ? 'video' : 'image';
+        const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
+        if (!prompt) throw new Error('Say what to make (prompt).');
+        const start = Math.max(0, Number(args.start) || 0);
+        const seconds = Math.max(0.5, Math.min(30, Number(args.seconds) || 4));
+        const track = Math.max(2, Math.round(Number(args.track) || 2));
+        const limit = videoLimitOf(job);
+        runAiTask(job.id, `making a ${kind} clip`, async () => {
+          const file = await generateTimelineClip({ kind, prompt, seconds }, new AbortController().signal, () => {});
+          const duration = (await readDuration(file, new AbortController().signal)) || seconds;
+          await openForAi(job);
+          await waitFor(() => aiLiveRef.current.activeId === job.id);
+          const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+          const fresh = { id: crypto.randomUUID(), file, duration, start, track, ...(duration > seconds ? { length: seconds } : {}) };
+          const placed = placeNewClip(now.videoInserts ?? [], fresh, limit, now.videoTracks);
+          const audio = kind === 'video' ? await readInsertAudio(placed, new AbortController().signal).catch(() => null) : null;
+          aiLiveRef.current.handleVideoInsertsChange([...(now.videoInserts ?? []), placed], limit, audio ? [audio] : [], { linked: true });
+          return clipsState({ ...now, videoInserts: [placed] }, limit).clips[0];
+        });
+        return { ...summaryOf(job), next: 'Making the clip with your image/video model (as set in API settings). Ask dhvani_app_project_status until task.state is done; task.result is the clip.' };
+      }
+      case 'screen_text': {
+        const job = projectFor(args.projectId);
+        const action = String(args.action || 'read');
+        if (action === 'read') return screenState(job.screenText);
+        if (action === 'set') {
+          const screenText = changeFind(job.screenText, String(args.findId || ''), {
+            ...(typeof args.replace === 'string' ? { replace: args.replace } : {}),
+            ...(typeof args.skip === 'boolean' ? { skip: args.skip } : {}),
+          });
+          updateJobWith(job.id, () => ({ screenText }), { label: `${client}: screen text`, key: `ai-screen-${Date.now()}` });
+          return screenState(screenText);
+        }
+        if (action === 'apply') {
+          const done = applyFinds(job.screenText, job.videoTexts ?? [], Array.isArray(args.findIds) ? (args.findIds as string[]) : undefined, aspectOfRatio(job.videoFrame?.ratio), () => `t${crypto.randomUUID().slice(0, 8)}`);
+          updateJobWith(job.id, () => ({ screenText: done.screenText, videoTexts: done.videoTexts }), { label: `${client}: screen text replaced`, key: `ai-screen-${Date.now()}` });
+          return {
+            applied: done.applied,
+            ...(done.banded ? { note: `${done.banded} would be hidden by a clean plate; here they are hidden by a band of colour. Apply them again in the Screen page for the plate.` } : {}),
+          };
+        }
+        throw new Error('action is read, set or apply.');
+      }
+      case 'dub_lines': {
+        const job = projectFor(args.projectId);
+        if (!job.syncBank || !job.syncBaseReport) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
+        const ctx = { bank: job.syncBank, report: job.syncBaseReport, edits: job.syncEdits ?? {}, sourceSeconds: job.audioMetadata?.duration ?? job.syncBaseReport.duration ?? 0 };
+        if (!args.change) {
+          const all = linesState(ctx);
+          const from = Math.max(1, Number(args.from) || 1);
+          return { total: all.length, lines: all.slice(from - 1, from - 1 + 200), tracks: (job.syncAudioTracks ?? []).map(({ id, name, gainDb, muted }) => ({ id, name, gainDb, ...(muted ? { muted } : {}) })), speakerLevels: job.syncSpeakerLevels ?? {} };
+        }
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+        const { edits, label } = changeLine({ ...ctx, edits: now.syncEdits ?? {} }, args.change as LineOp);
+        aiLiveRef.current.handleSyncEditsChange(edits, `${client}: ${label}`);
+        const n = Number((args.change as { line?: number }).line);
+        return { line: linesState({ ...ctx, edits })[n - 1], note: 'The dub is made again with this change in a moment.' };
+      }
+      case 'audio_levels': {
+        const job = projectFor(args.projectId);
+        if (!job.syncBank || !job.syncBaseReport) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+        if (typeof args.speaker === 'string') {
+          const db = Number(args.gainDb);
+          if (!Number.isFinite(db)) throw new Error('Give gainDb for the speaker (−24 to 12).');
+          aiLiveRef.current.handleSpeakerLevelChange(args.speaker, Math.max(-24, Math.min(12, db)));
+          return { speaker: args.speaker, gainDb: Math.max(-24, Math.min(12, db)), note: 'The dub is made again with this level in a moment.' };
+        }
+        const tracks = changeTrackLevel(now.syncAudioTracks ?? [], String(args.trackId || ''), {
+          ...(args.gainDb !== undefined ? { gainDb: Number(args.gainDb) } : {}),
+          ...(typeof args.muted === 'boolean' ? { muted: args.muted } : {}),
+        });
+        if (typeof args.muted === 'boolean') updateJobWith(job.id, () => ({ syncAudioTracks: tracks }), { label: `${client}: track mute`, key: `ai-mute-${Date.now()}` });
+        else aiLiveRef.current.handleSyncEditsChange(now.syncEdits ?? {}, `${client}: track level`, tracks);
+        return { tracks: tracks.map(({ id, name, gainDb, muted }) => ({ id, name, gainDb, ...(muted ? { muted } : {}) })) };
+      }
+      case 'captions': {
+        const job = projectFor(args.projectId);
+        if (typeof args.linked === 'boolean') {
+          updateJob(job.id, { captionLinkOff: args.linked ? null : true });
+          return { linked: args.linked, note: args.linked ? 'Captions move with their dub lines again.' : 'Captions stay where they are when dub lines move.' };
+        }
+        if (!job.syncedBlob || !job.syncBank) throw new Error('This project has no dub yet, so no captions. Run dhvani_app_dub_sync first.');
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        const requestId = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        const answer = waitAiExport(requestId);
+        window.dispatchEvent(new CustomEvent('dhvani:ai-captions', { detail: { requestId, jobId: job.id, args } }));
+        return Promise.race([answer, new Promise((_, reject) => window.setTimeout(() => reject(new Error('The Dub page did not answer. Open the project in Dhvani and try again.')), 30_000))]);
+      }
+      case 'caption_looks': {
+        const job = projectFor(args.projectId);
+        const saved = loadSavedCaptionLooks();
+        const action = String(args.action || 'list');
+        if (action === 'list') return { saved: saved.map(({ id, label }) => ({ id, label })), builtIn: CAPTION_PRESETS.map(({ id, label }) => ({ id, label })) };
+        if (action === 'save') {
+          const label = typeof args.name === 'string' && args.name.trim() ? args.name.trim().slice(0, 40) : `Look ${saved.length + 1}`;
+          const style = normalizeCaptionStyle({ ...DEFAULT_CAPTION_STYLE, ...(job.captionStyle ?? {}) });
+          storeSavedCaptionLooks([...saved, { id: `my${Date.now().toString(36)}`, label, style }]);
+          return { saved: label, note: 'The project\'s caption look is kept under that name on this computer.' };
+        }
+        if (action === 'apply') {
+          const name = String(args.name || '').toLowerCase();
+          const own = saved.find((p) => p.id === args.name || p.label.toLowerCase() === name);
+          const built = CAPTION_PRESETS.find((p) => p.id === args.name || p.label.toLowerCase() === name);
+          if (!own && !built) throw new Error(`No caption look ${args.name}. action "list" lists them.`);
+          const style = normalizeCaptionStyle(own ? own.style : { ...(job.captionStyle ?? DEFAULT_CAPTION_STYLE), ...built!.style });
+          updateJobWith(job.id, () => ({ captionStyle: style }), { label: `${client}: caption look`, key: `ai-captions-${Date.now()}` });
+          return { applied: own?.label ?? built!.label };
+        }
+        throw new Error('action is list, save or apply.');
+      }
+      case 'markers': {
+        const job = projectFor(args.projectId);
+        if (!args.change) return { markers: job.syncMarkers ?? [] };
+        const markers = changeMarkers(job.syncMarkers ?? [], args.change as Parameters<typeof changeMarkers>[1]);
+        updateJob(job.id, { syncMarkers: markers.length ? markers : null });
+        return { markers };
+      }
+      case 'export_davinci': {
+        const job = projectFor(args.projectId);
+        if (!job.syncedBlob || !job.syncBank) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        const requestId = `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        const answer = waitAiExport(requestId);
+        window.dispatchEvent(new CustomEvent('dhvani:ai-export-davinci', { detail: { requestId, jobId: job.id, ...(typeof args.folder === 'string' && args.folder ? { folder: args.folder } : {}) } }));
+        runAiTask(job.id, 'exporting for DaVinci', () => answer);
+        return { ...summaryOf(job), next: 'Exporting the timeline, video, dub and subtitles for DaVinci Resolve. Ask dhvani_app_project_status until task.state is done; task.result has the folder and files.' };
+      }
+      case 'make_smaller': {
+        const job = projectFor(args.projectId);
+        const height = [720, 480, 360].includes(Number(args.height)) ? (Number(args.height) as 720 | 480 | 360) : 720;
+        if (!job.file?.type?.startsWith('video/')) throw new Error('This project\'s file is not a video.');
+        if (job.smallerVideo?.state === 'running') throw new Error('A smaller copy is already being made.');
+        const file = job.file;
+        updateJob(job.id, { smallerVideo: { mode: 'existing', state: 'running', height, fromBytes: file.size } });
+        const controller = new AbortController();
+        setSmallerRuns((runs) => ({ ...runs, [job.id]: { phase: 'upload', share: 0, encoder: null } }));
+        void runSmaller(job.id, controller, (signal, onProgress) => makeSmallerCopy(file, height, { signal, onProgress }));
+        return { started: true, height, note: `A ${height}p copy replaces the project's video when done; dhvani_app_project_status shows it (smallerVideo).` };
+      }
       case 'remove_text': {
         const job = projectFor(args.projectId);
         const id = String(args.textId || '');

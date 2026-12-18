@@ -25,7 +25,7 @@ const SAMPLE = 'यहाँ की हर ढलान कहती है';
 const SAVED_KEY = 'dhvani.captionPresets.v1';
 
 type Saved = { id: string; label: string; style: CaptionStyle };
-const loadSaved = (): Saved[] => {
+export const loadSaved = (): Saved[] => {
   try {
     const raw = JSON.parse(localStorage.getItem(SAVED_KEY) || '[]');
     return Array.isArray(raw) ? raw.filter((p) => p && typeof p.id === 'string' && p.style) : [];
@@ -39,7 +39,7 @@ const loadSaved = (): Saved[] => {
  * them, so a look saved in one shows in the other at once.
  */
 const SAVED_EVENT = 'dhvani-caption-looks';
-const storeSaved = (next: Saved[]) => {
+export const storeSaved = (next: Saved[]) => {
   localStorage.setItem(SAVED_KEY, JSON.stringify(next));
   window.dispatchEvent(new Event(SAVED_EVENT));
 };

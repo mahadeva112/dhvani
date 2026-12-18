@@ -244,7 +244,7 @@ import {
   saveStemCost,
   separateBackground,
 } from '../services/backgroundStems';
-import { captionsFromSrt, fitCaptionsToVoice, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
+import { captionsFromSrt, dragCaption, fitCaptionsToVoice, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
 import type { ScriptPair } from '../services/screenText';
 import { screenStills } from '../services/screenTextStills';
@@ -1897,6 +1897,38 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
    * the same, and the .srt (or .vtt) goes into the folder it names.
    */
   const aiSrtRef = useRef<(ask: AiSrtAsk) => Promise<unknown>>(async () => null);
+  /** A DaVinci export an AI app asked for (dhvani_app_export_davinci): the window opens and runs by itself. */
+  const [aiDavinci, setAiDavinci] = useState<{ requestId: string; jobId: string; folder?: string } | null>(null);
+  useEffect(() => {
+    const onAsk = (event: Event) => {
+      const ask = (event as CustomEvent<{ requestId?: string; jobId: string; folder?: string }>).detail;
+      if (!ask?.requestId) return;
+      if (!activeJob || ask.jobId !== activeJob.id) {
+        settleAiExport(ask.requestId, { error: 'The project was not open when the DaVinci export was to start.' });
+        return;
+      }
+      setAiDavinci({ requestId: ask.requestId, jobId: ask.jobId, ...(ask.folder ? { folder: ask.folder } : {}) });
+      setDavinciOpen(true);
+    };
+    window.addEventListener('dhvani:ai-export-davinci', onAsk);
+    return () => window.removeEventListener('dhvani:ai-export-davinci', onAsk);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeJob]);
+  /** An AI app's caption change, run by the 'dhvani:ai-captions' event (App's captions command). */
+  const aiCaptionsRef = useRef<(ask: { jobId: string; args: Record<string, unknown> }) => Promise<unknown>>(async () => null);
+  useEffect(() => {
+    const onAsk = (event: Event) => {
+      const ask = (event as CustomEvent<{ requestId?: string; jobId: string; args: Record<string, unknown> }>).detail;
+      if (!ask?.requestId) return;
+      const requestId = ask.requestId;
+      aiCaptionsRef.current(ask).then(
+        (result) => settleAiExport(requestId, { result }),
+        (err) => settleAiExport(requestId, { error: err instanceof Error ? err.message : String(err) })
+      );
+    };
+    window.addEventListener('dhvani:ai-captions', onAsk);
+    return () => window.removeEventListener('dhvani:ai-captions', onAsk);
+  }, []);
   aiSrtRef.current = async ({ jobId, args }) => {
     if (!activeJob || activeJob.id !== jobId) throw new Error('The project was not open when the subtitles were to be cut.');
     const options = aiSrtOptions(srtOptions, args, { presets: SRT_PRESETS, withLineCount, frameRates: SUBTITLE_FRAME_RATES });
@@ -2008,6 +2040,47 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       words = [...measuredSubtitleWords(cut, srtOptions)].sort((a, b) => a.start - b.start);
     }
     return { srt, words, cues: captionsFromSrt(srt).map((cue) => ({ ...cue, auto: cue.text })) };
+  };
+  /*
+   * An AI app's caption change (dhvani_app_captions): read them, move or trim
+   * one as Video edit's drag does (dragCaption, landing on the dub's words),
+   * change its words, or go back to the automatic cuts. Only the captions
+   * change: the dub stays where it is.
+   */
+  aiCaptionsRef.current = async ({ jobId, args }) => {
+    if (!activeJob || activeJob.id !== jobId) throw new Error('The project was not open when the captions were to change.');
+    const auto = autoCaptionsNow();
+    const cues: EditedSubtitle[] = captionEdit?.cues ?? auto.cues;
+    const list = (c: EditedSubtitle[]) => c.map((cue, i) => ({ index: i + 1, start: cue.start, end: cue.end, text: cue.text }));
+    const action = String(args.action || 'read');
+    if (action === 'read') return { handEdited: Boolean(captionEdit), captions: list(cues) };
+    const save = (next: EditedSubtitle[] | null) => {
+      const all = { ...(activeJob.subtitleEdits || {}) };
+      if (next) all[captionEditKey] = captionEdit ? { ...captionEdit, cues: next } : { cues: next, basis: fingerprint(auto.srt) };
+      else delete all[captionEditKey];
+      onUpdateJobFields?.({ subtitleEdits: Object.keys(all).length > 0 ? all : null });
+    };
+    if (action === 'reset') {
+      save(null);
+      return { note: 'The captions are the automatic cuts from the dub again.' };
+    }
+    const index = Number(args.index) - 1;
+    const cue = cues[index];
+    if (!cue) throw new Error(`No caption ${args.index}; there are ${cues.length}.`);
+    let next: EditedSubtitle[];
+    if (action === 'text') {
+      if (typeof args.text !== 'string' || !args.text.trim()) throw new Error('Give the caption\'s new words (text).');
+      next = cues.map((c, i) => (i === index ? { ...c, text: args.text as string } : c));
+    } else if (action === 'move' || action === 'trim') {
+      const zone = action === 'move' ? 'move' : args.edge === 'start' ? 'start' : 'end';
+      const dt = action === 'move' ? Number(args.by) : Number(args.at) - (zone === 'start' ? cue.start : cue.end);
+      if (!Number.isFinite(dt) || dt === 0) throw new Error(action === 'move' ? 'Give by: seconds to move it (+ later).' : 'Give edge and at: the new time of that edge.');
+      const total = Math.max(activeJob.audioMetadata?.duration ?? 0, ...cues.map((c) => c.end)) + 30;
+      next = dragCaption(cues, index, zone, dt, { total, words: auto.words });
+      if (next === cues) throw new Error('It could not move there (a neighbour or the start is in the way).');
+    } else throw new Error('action is read, move, trim, text or reset.');
+    save(next);
+    return { captions: list(next).slice(Math.max(0, index - 1), index + 2), note: 'Only the captions changed; the dub stays where it is.' };
   };
   /** Link off: the captions over the lines that changed stay where they are, each keeping where it belongs on the voice. */
   const captionsLeftBehind = (edits: SyncEdits): { subtitleEdits: Record<string, SubtitleEdit> | null } | undefined => {
@@ -6930,6 +7003,19 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           }}
           buildSrt={buildDavinciSrt}
           onError={(err) => reportError(err, { title: 'Export for DaVinci failed', safe: 'The dub and its files are unchanged.' })}
+          auto={
+            aiDavinci && aiDavinci.jobId === activeJob.id
+              ? {
+                  requestId: aiDavinci.requestId,
+                  folder: aiDavinci.folder,
+                  onDone: (outcome) => {
+                    settleAiExport(aiDavinci.requestId, outcome);
+                    setAiDavinci(null);
+                    setDavinciOpen(false);
+                  },
+                }
+              : null
+          }
         />
       )}
       <SrtExportModal

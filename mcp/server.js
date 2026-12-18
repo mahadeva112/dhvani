@@ -16,6 +16,7 @@
  * messages; diagnostics go to stderr.
  */
 import { registerVideo } from './video.js';
+import { registerVideoEditTools } from './videoEditTools.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -702,6 +703,7 @@ const busyWith = (status) =>
 
 // Changes a project in the window; the user can undo each call there.
 const IN_APP_CHANGE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+registerVideoEditTools(server, { tool, text, inApp, FREE, CHANGE: IN_APP_CHANGE });
 
 server.registerTool(
   'dhvani_app_projects',

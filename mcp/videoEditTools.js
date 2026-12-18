@@ -1,0 +1,189 @@
+/*
+ * Video edit and Edit timing for AI apps, inside the open Dhvani window:
+ * clips and the Media bin, V1's Blade cuts, video tracks, the lead-in, Looks,
+ * generated clips, the Screen page, dub lines, levels, captions, saved
+ * caption looks, markers, the DaVinci export and a smaller video. Each call
+ * is one step the user can undo in Dhvani (dhvani_app_undo too).
+ */
+
+import { z } from 'zod';
+
+export function registerVideoEditTools(server, { tool, text, inApp, FREE, CHANGE }) {
+  const projectId = z.string().optional().describe('Leave out for the open project.');
+  const reg = (name, title, description, inputSchema, annotations, call) =>
+    server.registerTool(name, { title, description, inputSchema, annotations }, tool(async (args) => text(await call(args))));
+
+  reg(
+    'dhvani_app_clips',
+    'Video clips on the timeline',
+    'Reads or changes the clips on V2, V3… in Video edit, as its own buttons do (their own sound follows them). Without change: the clips (id, file, track, ' +
+      'start, end, from, speed…), the Media bin, V1\'s pieces and cuts, and the video tracks. change.op is one of: move {clipId, start?, track?}, ' +
+      'trim {clipId, edge: start|end, at}, split {clipId, at}, join {clipId} (with the touching piece after it), speed {clipId, speed 0.25-4}, ' +
+      'freeze {clipId, at} (a 2 s freeze frame there), delete {clipId, ripple?}, set {clipId, fadeIn?, fadeOut?, blend?: normal|screen|multiply|overlay|add, ' +
+      'stabilise?, detached? (its sound no longer follows), blur?, box? {w,h} for a blur box}. Look, crop, keyframes and transitions: dhvani_app_edit_video_timeline. Free.',
+    { projectId, change: z.record(z.string(), z.any()).optional() },
+    CHANGE,
+    (a) => inApp('clips', a)
+  );
+  reg(
+    'dhvani_app_add_clip',
+    'Put a clip on the video',
+    'Puts a video, a picture (logo, still) or a made clip on a video track over the main video, from start seconds on the dub\'s clock: filePath (a file), ' +
+      'mediaId (from the Media bin), or still "solid" (a colour, color #rrggbb) / "blur" (a blur box). track 2 is V2 (the first free one above it is used when ' +
+      'it is taken). from and length pick the part of a video; seconds sets how long a picture shows (5 by default). A video\'s own sound goes on a track of its own. Free.',
+    {
+      projectId,
+      start: z.number().min(0),
+      filePath: z.string().optional().describe('Absolute path of a video or picture.'),
+      mediaId: z.string().optional(),
+      still: z.enum(['solid', 'blur']).optional(),
+      color: z.string().optional(),
+      track: z.number().int().min(2).optional(),
+      from: z.number().min(0).optional(),
+      length: z.number().positive().optional(),
+      seconds: z.number().positive().optional(),
+    },
+    CHANGE,
+    (a) => inApp('add_clip', a)
+  );
+  reg(
+    'dhvani_app_add_media',
+    'Bring a file into the Media bin',
+    'Brings a video, sound or picture into Video edit\'s Media bin (not onto the timeline): dhvani_app_add_clip with its mediaId puts it there. Free.',
+    { projectId, filePath: z.string().describe('Absolute path of the file.') },
+    CHANGE,
+    (a) => inApp('add_media', a)
+  );
+  reg(
+    'dhvani_app_v1_cut',
+    'Cut the main video (V1)',
+    'The Blade on V1, the main video: split cuts it at "at"; remove leaves the piece at "at" out of the MP4 and DaVinci (the dub, captions and clips keep ' +
+      'their times; the exports close the gap); restore puts it back; join takes away the cut at "at". Returns V1\'s pieces. Free.',
+    { projectId, action: z.enum(['split', 'remove', 'restore', 'join']), at: z.number().min(0) },
+    CHANGE,
+    (a) => inApp('v1_cut', a)
+  );
+  reg(
+    'dhvani_app_video_tracks',
+    'Video tracks',
+    'Changes Video edit\'s video tracks: change {hide: [track numbers], show, lock, unlock, v1Off (true: V1\'s picture off, black under the clips; its sound and ' +
+      'the dub stay), names {"2": "Logos"}, count (lanes shown)}. A hidden track is not in the MP4 or Resolve; a locked one cannot be changed. Free.',
+    { projectId, change: z.record(z.string(), z.any()) },
+    CHANGE,
+    (a) => inApp('video_tracks', a)
+  );
+  reg(
+    'dhvani_app_lead_in',
+    'Lead-in or cut the start',
+    'leadIn: seconds of black and silence before everything (the dub, video and captions all start that much later, in the MP4 and DaVinci). ' +
+      'cutStart: instead cut that many seconds off the video\'s start. One or the other; leadIn 0 takes the lead-in away. Free.',
+    { projectId, leadIn: z.number().min(0).optional(), cutStart: z.number().min(0).optional() },
+    CHANGE,
+    (a) => inApp('lead_in', a)
+  );
+  reg(
+    'dhvani_app_looks',
+    'Colour looks',
+    'Colour grades over stretches of the video (shown in Video edit and the MP4). Without change: the looks and the ones on offer (warm, cool, tealOrange, golden, ' +
+      'vivid, faded, mono, sepia, night, grade). change: {action: add, look, start, end?, strength 0-1?, grade?} | {action: edit, id, look?, start?, end?, strength?, grade?} ' +
+      '| {action: remove, id}. grade (look "grade" only): lift/gamma/gain/offset {master, color}, contrast 0-2, saturation 0-2, hue -180..180, temperature and tint -100..100. Free.',
+    { projectId, change: z.record(z.string(), z.any()).optional() },
+    CHANGE,
+    (a) => inApp('looks', a)
+  );
+  reg(
+    'dhvani_app_generate_clip',
+    'Make a clip with an image or video model',
+    'Makes a picture or a short video from a prompt with the image/video model set in Dhvani\'s API settings, and puts it on a video track at start. ' +
+      'It may cost on that model\'s account: ask the user first. Returns at once; follow dhvani_app_project_status until task.state is done.',
+    { projectId, prompt: z.string(), kind: z.enum(['image', 'video']).optional(), start: z.number().min(0), seconds: z.number().min(0.5).max(30).optional(), track: z.number().int().min(2).optional() },
+    { ...CHANGE, openWorldHint: true },
+    (a) => inApp('generate_clip', a)
+  );
+  reg(
+    'dhvani_app_screen_text',
+    'Words burned into the video',
+    'The Screen page\'s finds (words seen in the video) and their replacements. action read lists them (finding them needs the Screen page in Video edit, ' +
+      'which reads the picture); set {findId, replace (the new words) or skip true/false}; apply {findIds?} puts the replacements over the video as texts, ' +
+      'hiding the old words with a band of the colour behind them. Free.',
+    { projectId, action: z.enum(['read', 'set', 'apply']).optional(), findId: z.string().optional(), replace: z.string().optional(), skip: z.boolean().optional(), findIds: z.array(z.string()).optional() },
+    CHANGE,
+    (a) => inApp('screen_text', a)
+  );
+  reg(
+    'dhvani_app_dub_lines',
+    'Dub lines in Edit timing',
+    'Reads or changes where dub lines play, as Edit timing does. Without change: each line\'s pieces (start, end, rate, gainDb, fades, muted), the audio tracks ' +
+      'and speaker levels (from: first line, 200 at a time). change.op: move {line, to | by}, split {line, at}, trim {line, edge: start|end, at}, ' +
+      'set {line, gainDb -24..12?, fadeIn?, fadeOut?, rate 0.7-1.3?, muted?}, remove {line}, reset {line} (back to as Sync placed it), useOriginal {line} ' +
+      '(the original voice plays there instead), useDub {line}. The words never change. The dub is made again after each change. Free.',
+    { projectId, from: z.number().int().min(1).optional(), change: z.record(z.string(), z.any()).optional() },
+    CHANGE,
+    (a) => inApp('dub_lines', a)
+  );
+  reg(
+    'dhvani_app_audio_levels',
+    'Track and speaker levels',
+    'Sets a level: speaker + gainDb (that speaker\'s dub, -24 to 12 dB; the dub is made again), or trackId (an id or name from dhvani_app_dub_lines) + gainDb ' +
+      '(music, sound and clip tracks), or trackId + muted (a video clip\'s own sound only). Free.',
+    { projectId, speaker: z.string().optional(), trackId: z.string().optional(), gainDb: z.number().optional(), muted: z.boolean().optional() },
+    CHANGE,
+    (a) => inApp('audio_levels', a)
+  );
+  reg(
+    'dhvani_app_captions',
+    'Captions in Video edit',
+    'action read lists the captions (index, start, end, text). move {index, by}, trim {index, edge: start|end, at} (lands on the dub\'s word edges), ' +
+      'text {index, text}, reset (back to the automatic cuts). Only the captions change, not the dub. linked true/false: whether captions move with ' +
+      'their dub lines (Link). Free.',
+    {
+      projectId,
+      action: z.enum(['read', 'move', 'trim', 'text', 'reset']).optional(),
+      index: z.number().int().min(1).optional(),
+      by: z.number().optional(),
+      edge: z.enum(['start', 'end']).optional(),
+      at: z.number().min(0).optional(),
+      text: z.string().optional(),
+      linked: z.boolean().optional(),
+    },
+    CHANGE,
+    (a) => inApp('captions', a)
+  );
+  reg(
+    'dhvani_app_caption_looks',
+    'Saved caption looks',
+    'action list: the caption looks saved on this computer and the built-in ones; save {name}: keep the project\'s caption look under a name; ' +
+      'apply {name}: give the project that look. Free.',
+    { projectId, action: z.enum(['list', 'save', 'apply']).optional(), name: z.string().optional() },
+    CHANGE,
+    (a) => inApp('caption_looks', a)
+  );
+  reg(
+    'dhvani_app_markers',
+    'Timeline markers',
+    'The editor\'s notes on the timeline (nothing renders or exports them except DaVinci\'s markers). Without change: the markers. change: {add: {time, note?}} ' +
+      '| {id, note} | {id, remove: true}. Free.',
+    { projectId, change: z.record(z.string(), z.any()).optional() },
+    CHANGE,
+    (a) => inApp('markers', a)
+  );
+  reg(
+    'dhvani_app_export_davinci',
+    'Export for DaVinci Resolve',
+    'Exports the project for DaVinci Resolve as its DaVinci window does with its saved settings: an FCPXML timeline, the video, the dub (and stems), ' +
+      'the clips and the subtitles, into folder (or the project\'s DaVinci folder). Returns at once; follow dhvani_app_project_status until task.state is done. Free.',
+    { projectId, folder: z.string().optional().describe('Absolute folder; leave out for the default.') },
+    CHANGE,
+    (a) => inApp('export_davinci', a)
+  );
+  reg(
+    'dhvani_app_make_smaller',
+    'Make the project\'s video smaller',
+    'Makes a smaller copy (720, 480 or 360 lines high) of the project\'s video on this computer and uses it in place of the big one, for a lighter project. ' +
+      'Runs in the background; dhvani_app_project_status shows smallerVideo. Free.',
+    { projectId, height: z.union([z.literal(720), z.literal(480), z.literal(360)]).optional() },
+    CHANGE,
+    (a) => inApp('make_smaller', a)
+  );
+  void FREE;
+}

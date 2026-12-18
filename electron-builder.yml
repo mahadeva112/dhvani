@@ -26,6 +26,7 @@ files:
   # DHVANI.exe; its packages come from the app's own node_modules.
   - mcp/server.js
   - mcp/video.js
+  - mcp/videoEditTools.js
   - mcp/videoRuntime.js
   - mcp/video.py
   - desktop/loading.html

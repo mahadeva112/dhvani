@@ -139,7 +139,9 @@ export const DavinciExportWindow: React.FC<{
   /** Opens a line to check on the Dub page (the window closes); absent = no Open. */
   onOpenLine?: (key: string) => void;
   onError: (err: unknown) => void;
-}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, cut = null, edits = null, projectKey, onOpenLine, onError }) => {
+  /** An AI app's export (dhvani_app_export_davinci): runs by itself once the window is ready, into `folder` when given, and answers with the files. */
+  auto?: { requestId: string; folder?: string; onDone: (outcome: { result?: unknown; error?: string }) => void } | null;
+}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, cut = null, edits = null, projectKey, onOpenLine, onError, auto = null }) => {
   const [prefs, setPrefs] = useState<DavinciPrefs>(loadDavinciPrefs);
   const set = (patch: Partial<DavinciPrefs>) =>
     setPrefs((p) => {
@@ -293,6 +295,11 @@ export const DavinciExportWindow: React.FC<{
           ? 'Pick at least one file.'
           : null;
 
+  /** How an AI app's export ended, answered once the run is over. */
+  const autoOutcome = useRef<{ result?: unknown; error?: string } | null>(null);
+  const autoStarted = useRef<string | null>(null);
+  const autoRef = useRef(auto);
+  autoRef.current = auto;
   const run = async (mode: 'studio' | 'free' | null = null) => {
     if (blocked || !dub) return;
     const srtText = subtitlesOn ? buildSrt() : null;
@@ -350,6 +357,7 @@ export const DavinciExportWindow: React.FC<{
         notes.push(`A file was open in Resolve, so this export went to a new folder: ${fresh.split(/[\\/]/).pop()}`);
       }
       setDone(result);
+      autoOutcome.current = { result: { folder: result.folder, timeline: result.timeline, files: result.files, fps: result.fps, notes: result.notes } };
       if (result.fpsFromVideo && result.fps !== prefs.fps) set({ fps: result.fps });
       if (mode === 'studio' && result.timeline) {
         setBusy('Opening in Resolve Studio… (it may take a minute while Resolve starts)');
@@ -410,13 +418,40 @@ export const DavinciExportWindow: React.FC<{
       }
       setAfter(notes.join(' · ') || null);
     } catch (err) {
-      if ((err as Error)?.name !== 'AbortError') onError(err);
+      if (autoStarted.current) autoOutcome.current = { error: err instanceof Error ? err.message : String(err) };
+      if ((err as Error)?.name !== 'AbortError' && !autoStarted.current) onError(err);
     } finally {
       setBusy(null);
       setPhase('idle');
       abort.current = null;
+      if (autoStarted.current && autoRef.current?.requestId === autoStarted.current) {
+        autoRef.current.onDone(autoOutcome.current ?? { error: 'The DaVinci export stopped.' });
+        autoStarted.current = null;
+        autoOutcome.current = null;
+      }
     }
   };
+  // An AI app's export: into its folder, then run once everything it needs is there (or say what is missing).
+  useEffect(() => {
+    if (!open || !auto || autoStarted.current === auto.requestId) return;
+    if (auto.folder && folder !== auto.folder) {
+      setFolder(auto.folder);
+      return;
+    }
+    if (!folder.trim()) return;
+    const timer = window.setTimeout(() => {
+      if (autoStarted.current === auto.requestId) return;
+      if (blocked || !dub) {
+        autoStarted.current = auto.requestId;
+        auto.onDone({ error: blocked || 'The synced dub is not loaded yet.' });
+        return;
+      }
+      autoStarted.current = auto.requestId;
+      void run(null);
+    }, 800);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, auto, folder, blocked, dub]);
 
   const close = () => {
     abort.current?.abort();

@@ -17,6 +17,12 @@ test('access: off refuses all, look only refuses changes, edit allows all', () =
   assert.equal(accessRefusal('read', 'read_lines'), null);
   assert.match(accessRefusal('read', 'edit_lines') || '', /only look/);
   assert.equal(accessRefusal('edit', 'edit_lines'), null);
+  // Tools that only look unless given a change: Look only lets the reading through.
+  assert.equal(accessRefusal('read', 'clips'), null);
+  assert.match(accessRefusal('read', 'clips', { change: { op: 'delete', clipId: 'a' } }) || '', /only look/);
+  assert.equal(accessRefusal('read', 'captions', { action: 'read' }), null);
+  assert.match(accessRefusal('read', 'captions', { linked: false }) || '', /only look/);
+  assert.match(accessRefusal('read', 'add_clip') || '', /only look/);
 });
 
 test('a project and its lines as the AI app reads them', () => {

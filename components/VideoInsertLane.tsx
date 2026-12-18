@@ -75,7 +75,7 @@ import { KeyEaseMenu } from './KeyedRange';
 import { blurBoxFile, solidFile } from '../services/stillFiles';
 import { clockStalled, createFollowState, followClock, seekLanded } from '../services/videoFollow';
 
-const readDuration = (file: File, signal: AbortSignal) =>
+export const readDuration = (file: File, signal: AbortSignal) =>
   new Promise<number>((resolve) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement('video');
@@ -99,7 +99,7 @@ const readDuration = (file: File, signal: AbortSignal) =>
 
 /** The longest stretch of a clip's sound read in, seconds; trimming past it is silent. */
 const MAX_SOUND_SECONDS = 3600;
-const readInsertAudio = async ({ id, file, duration }: VideoInsert, signal: AbortSignal): Promise<VideoInsertAudio | null> => {
+export const readInsertAudio = async ({ id, file, duration }: VideoInsert, signal: AbortSignal): Promise<VideoInsertAudio | null> => {
   const extracted = await loadTimelineAudio(file, Math.min(duration, MAX_SOUND_SECONDS), signal);
   if (!extracted) return null;
   const { buffer, blob } = extracted;

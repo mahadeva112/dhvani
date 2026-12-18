@@ -173,6 +173,8 @@ agentRouter.post(
     }
     if (tool === 'add_music' && given.filePath) given = { ...given, music: offerMedia(given.filePath) };
     if (tool === 'add_video' && given.filePath) given = { ...given, video: offerMedia(given.filePath) };
+    // Video edit's Media bin and clips take pictures too (a logo, a still).
+    if ((tool === 'add_media' || tool === 'add_clip') && given.filePath) given = { ...given, file: offerMedia(given.filePath, { images: true }) };
     res.json({ result: await callWindow(tool, given, { client }) });
   })
 );
