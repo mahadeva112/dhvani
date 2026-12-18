@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.199',
+    changes: [
+      'Right-click works as in DaVinci: captions, texts, their track names and empty spots on the timeline have menus to add, split, join, move up or down, copy and delete.',
+      'Undo stops at the first dub, so it no longer takes the dub away and drops you back on the transcript. Video edit colours each caption like its dub line, and the Whole dub menu no longer overlaps.',
+    ],
+  },
+  {
     version: '1.5.198',
     changes: [
       'Video edit: a Motion tab for captions and texts. Set how long an animation takes to come in and go, the gap between letters, which letter goes first and its speed curve (drag it to bend it), and keep the whole set under a name in Mine.',
