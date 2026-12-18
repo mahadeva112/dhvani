@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ExternalLink, FileText, Link2, ListChecks, Loader2, RefreshCw, Table2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ExternalLink, FileText, Link2, ListChecks, Loader2, RefreshCw, Table2, WifiOff } from 'lucide-react';
 import {
   clickupSetup,
   connectClickup,
@@ -51,9 +51,10 @@ export const ClickupTasks: React.FC<{ onOpenTask: (task: ClickupTask) => void }>
 
   const load = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
       const data = await listClickupTasks();
+      // The error stays up while trying again (its button says Trying…), and goes once ClickUp answers.
+      setError(null);
       setTasks(data.tasks);
       setStatuses(data.statuses);
     } catch (e: any) {
@@ -73,6 +74,15 @@ export const ClickupTasks: React.FC<{ onOpenTask: (task: ClickupTask) => void }>
   }, [load]);
 
   useEffect(() => localStorage.setItem('dhvani.clickupOpen', open ? '1' : '0'), [open]);
+  // Back online after ClickUp could not be reached: read it again by itself.
+  useEffect(() => {
+    if (!error || !connected) return;
+    const back = () => void load();
+    window.addEventListener('online', back);
+    return () => window.removeEventListener('online', back);
+  }, [error, connected, load]);
+  /** ClickUp could not be reached at all (no internet, or ClickUp is down), not a refusal. */
+  const offline = Boolean(error && /reach|internet|network|fetch/i.test(error));
 
   /** Tasks still to dub, in the list's status order. */
   const todo = useMemo(() => (tasks ?? []).filter((t) => !isDoneStatus(t.status)), [tasks]);
@@ -120,7 +130,7 @@ export const ClickupTasks: React.FC<{ onOpenTask: (task: ClickupTask) => void }>
           <span className="text-[14px] font-semibold text-slate-100">From ClickUp</span>
           <span className="text-[12.5px] text-slate-400">
             {' '}
-            · {!connected ? 'not connected' : tasks === null ? 'reading…' : `${todo.length} to dub`}
+            · {!connected ? 'not connected' : error && tasks === null ? (offline ? 'offline' : 'could not read') : tasks === null ? 'reading…' : `${todo.length} to dub`}
           </span>
         </button>
         {connected && (
@@ -202,7 +212,28 @@ export const ClickupTasks: React.FC<{ onOpenTask: (task: ClickupTask) => void }>
               ))}
             </div>
           )}
-          {error && <p className="px-3.5 pb-2.5 text-[12px] text-rose-300">{error}</p>}
+          {error && (
+            <div role="alert" className="m-3 flex items-center gap-3 rounded-xl border border-amber-400/20 bg-amber-400/[0.05] px-3 py-2.5">
+              <span className="w-8 h-8 shrink-0 rounded-lg bg-amber-400/10 text-amber-300 flex items-center justify-center">
+                {offline ? <WifiOff className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] font-semibold text-slate-100">{offline ? "Can't reach ClickUp" : 'ClickUp could not be read'}</span>
+                <span className="block text-[12px] text-slate-400 truncate" title={error}>
+                  {offline ? 'Check the internet connection. The tasks come back here by themselves once it is on.' : error}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => void load()}
+                disabled={loading}
+                className="shrink-0 h-8 px-3 rounded-lg border border-edge bg-white/[0.03] text-[12px] font-medium text-slate-200 hover:text-white hover:bg-white/[0.07] disabled:opacity-50 flex items-center gap-1.5 cursor-default"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                {loading ? 'Trying…' : 'Try again'}
+              </button>
+            </div>
+          )}
           {tasks === null && !error && (
             <p className="px-3.5 pb-3 text-[12.5px] text-slate-500 flex items-center gap-2">
               <Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading ClickUp…
