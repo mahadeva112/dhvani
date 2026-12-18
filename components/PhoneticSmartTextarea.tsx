@@ -68,6 +68,11 @@ export interface PhoneticSmartTextareaProps {
   onEnter?: (value: string, caret: number) => void;
 }
 
+/** An expression tag such as [pause 0.4s], kept apart when the line is split. */
+const TAG_SPLIT = /(\[[^\]]*\])/;
+/** English-letter words in the line, its tags left out: what Convert all would turn into the script. */
+const hasEnglishWords = (value: string) => Boolean(value) && /[a-zA-Z]{2,}/.test(value.replace(/\[[^\]]*\]/g, ' '));
+
 export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
   value,
   onChange,
@@ -385,12 +390,13 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
   const handleConvertEntireText = async () => {
     if (!value) return;
     setIsLoadingSuggestions(true);
+    // Expression tags ([pause], [calm]) are English on purpose: only the words between them are converted.
+    const parts = value.split(TAG_SPLIT);
     try {
-      const smartConverted = await transliterateTextSmart(value, language);
-      onChange(smartConverted);
+      const converted = await Promise.all(parts.map((part, i) => (i % 2 === 1 || !/[a-zA-Z]/.test(part) ? part : transliterateTextSmart(part, language))));
+      onChange(converted.join(''));
     } catch {
-      const fallback = transliterateWordOffline(value, language);
-      onChange(fallback);
+      onChange(parts.map((part, i) => (i % 2 === 1 || !/[a-zA-Z]/.test(part) ? part : transliterateWordOffline(part, language))).join(''));
     } finally {
       setIsLoadingSuggestions(false);
     }
@@ -457,7 +463,7 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
 
   return (
     <div className="relative group/phonetic flex flex-col gap-1">
-      {bare && isPhoneticOn && value && /[a-zA-Z]{2,}/.test(value) && (
+      {bare && isPhoneticOn && hasEnglishWords(value) && (
         <div className="flex justify-end text-[11px]">
           <button
             type="button"
@@ -526,7 +532,7 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
             </button>
           )}
 
-          {isPhoneticOn && value && /[a-zA-Z]{2,}/.test(value) && (
+          {isPhoneticOn && hasEnglishWords(value) && (
             <button
               type="button"
               onClick={handleConvertEntireText}

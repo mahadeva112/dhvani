@@ -54,7 +54,9 @@ import {
   Tag,
   Film,
   AudioLines,
+  ClipboardCheck,
 } from 'lucide-react';
+import { DubCheckWindow } from './DubCheckWindow';
 import { AudioSegment, BatchJob, EditedSubtitle, MixPeakMode, ProcessingStatus, SpeakerProfile, SpeakerVoice, SubtitleEdit, TargetSource, TrackSwitchOptions, type TranslationDoubt } from '../types';
 import { MeaningDoubt } from './review/MeaningDoubt';
 import { hasTranscript } from '../services/steps';
@@ -1151,6 +1153,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [voiceOpen, setVoiceOpen] = useState(false);
   /** The line whose retake window is open: from Edit timing, or from the line picked in the synced player. */
   const [timingTakesKey, setTimingTakesKey] = useState<string | null>(null);
+  /** Dub step, once synced: Check the dub, from its button before Save the dub. */
+  const [checkOpen, setCheckOpen] = useState(false);
+  /** Raised by Check the dub's Save the dub…: opens the Save the dub window. */
+  const [saveRequest, setSaveRequest] = useState(0);
   const [timingTakesPhrase, setTimingTakesPhrase] = useState<{ from: number; to: number } | null>(null);
   /** The Alt + drag copy of that line being retaken on its own, or null for the line itself. */
   const [timingTakesCopy, setTimingTakesCopy] = useState<string | null>(null);
@@ -5780,6 +5786,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           ? React.cloneElement(syncPanel, {
               variant: 'save',
               openRequest: 0,
+              saveRequest,
               saveExtras: legacySaves,
               onExportVideo: canEditTiming
                 ? () => {
@@ -5809,6 +5816,16 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   onScopeChange={setScriptScope}
                   removedCount={removedCueIds.size}
                 />
+                <button
+                  type="button"
+                  onClick={() => setCheckOpen(true)}
+                  disabled={isSyncing}
+                  aria-haspopup="dialog"
+                  title="Check the dub: every line with the original beside it, the video playing the dub"
+                  className="h-9 px-3 flex items-center gap-1.5 rounded-lg border border-slate-700 text-[12.5px] font-medium text-slate-200 hover:text-white hover:bg-slate-800 whitespace-nowrap transition-colors disabled:opacity-40 cursor-default"
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5" /> Check
+                </button>
                 </>
               ),
             })
@@ -6418,6 +6435,40 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onClose={() => {
                 setVideoEditOpen(false);
                 setEditingTiming(false);
+              }}
+            />
+          )}
+          {report && (
+            <DubCheckWindow
+              open={checkOpen && !isSyncing}
+              onClose={() => setCheckOpen(false)}
+              report={report}
+              segments={segments}
+              sourceLanguage={activeJob.detectedLanguage || sourceLanguage || ''}
+              targetLanguage={targetLanguage}
+              speakerColorOf={speakerColorOf}
+              pendingKeys={syncPendingLines}
+              video={reviewVideo.video}
+              onAddVideo={() => reviewVideo.pick()}
+              {...reviewClock}
+              trackMode={trackMode}
+              onTrackMode={(mode) => switchTrack(mode)}
+              onTogglePlay={onTogglePlay}
+              onSeek={seekSource}
+              onPlayLine={handlePlayPassage}
+              onUpdateText={(id, text) => onUpdateSegment(id, { textTarget: text, targetText: text })}
+              onTakes={
+                renderTakes
+                  ? (key) => {
+                      setTimingTakesKey(key);
+                      setTimingTakesCopy(null);
+                      setTimingTakesPhrase(null);
+                    }
+                  : undefined
+              }
+              onSave={() => {
+                setCheckOpen(false);
+                setSaveRequest((n) => n + 1);
               }}
             />
           )}

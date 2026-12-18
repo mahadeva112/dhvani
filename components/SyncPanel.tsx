@@ -569,6 +569,8 @@ export interface SyncSettingsPanelProps {
   fitSource?: SyncFitSource;
   /** Raised by Sync settings in the header's Tools and settings menu: each new value opens the window. */
   openRequest?: number;
+  /** Raised by Check the dub's Save the dub…: each new value opens the Save the dub window. */
+  saveRequest?: number;
   /** Lines the sync voices, from the last sync or the preview: what Verify actual word timing sends, one request each. */
   lineCount?: number;
   /**
@@ -1211,6 +1213,7 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
   fitSource,
   lineCount,
   openRequest = 0,
+  saveRequest = 0,
   presetSuggestion,
   variant = 'bar',
   onOpenVoice,
@@ -1247,6 +1250,12 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
   const [saveOpen, setSaveOpen] = useState(false);
   /** Which Dub + tracks file is being mixed, if one is. */
   const [mixingTracks, setMixingTracks] = useState<'wav' | 'mp3' | null>(null);
+  const seenSaveRequest = useRef(saveRequest);
+  useEffect(() => {
+    if (saveRequest === seenSaveRequest.current) return;
+    seenSaveRequest.current = saveRequest;
+    setSaveOpen(true);
+  }, [saveRequest]);
   // Only a request made while the rail is on screen opens it, not one left from before the Dub step.
   const seenOpenRequest = useRef(openRequest);
   useEffect(() => {
