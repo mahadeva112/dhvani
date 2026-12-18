@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — Use original button mocks</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+  :root{--s950:#111214;--s900:#18191c;--s800:#232529;--s700:#34363c;--s600:#5a5d66;--s500:#8b8e98;--s400:#abadb5;--s300:#c6c8ce;--s100:#ececef;--edge:#27292d;--acc:#7c86f0}
+  *{box-sizing:border-box}
+  body{margin:0;background:#08090a;color:var(--s100);font:13px/1.4 Inter,system-ui,"Noto Sans Bengali","Nirmala UI",sans-serif}
+  header.page{padding:18px 24px 10px;max-width:1500px;margin:auto}
+  header.page h1{font-size:18px;margin:0 0 4px}
+  header.page p{margin:0;color:var(--s400);max-width:1100px}
+  .tabs{display:flex;gap:6px;margin-top:14px;flex-wrap:wrap}
+  .tabs button,.steps button{background:var(--s900);border:1px solid var(--edge);color:var(--s300);padding:7px 14px;border-radius:8px;font:inherit;cursor:pointer}
+  .tabs button.on{background:#5866e0;border-color:#5866e0;color:#fff}
+  .steps{display:flex;gap:6px;margin:0 0 10px}
+  .steps button{padding:5px 12px;font-size:12px}
+  .steps button.on{background:var(--s800);color:#fff;border-color:var(--s600)}
+  .mock{display:none;max-width:1500px;margin:0 auto 40px;padding:0 24px;overflow-x:auto}
+  .mock.on{display:block}
+  .notes{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:14px;max-width:1440px}
+  .notes div{background:var(--s900);border:1px solid var(--edge);border-radius:10px;padding:12px 16px}
+  .notes h3{margin:0 0 6px;font-size:14px}
+  .notes ul{margin:0;padding-left:18px;color:var(--s300);line-height:1.65}
+  .notes .new{color:#a5b4fc}
+  .mono{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+  .hi{font-family:Inter,"Nirmala UI","Noto Sans Devanagari",sans-serif}
+  .row{display:flex;align-items:center;gap:8px}
+  .sp{flex:1}
+  svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+  /* the window */
+  .f{width:1440px;height:780px;border:1px solid #000;background:#0b0c0d;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6);font-size:12px}
+  .top{height:40px;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--s900);border-bottom:1px solid #000;flex:none}
+  .ttl{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--s300);margin-right:10px}
+  .pill{height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:5px;color:var(--s300)}
+  .pill.on{background:rgba(255,255,255,.07);color:#fff}
+  .done{height:28px;display:inline-flex;align-items:center;gap:6px;padding:0 12px;border-radius:4px;background:var(--acc);color:#fff;font-weight:600}
+  .mid{flex:1;display:flex;min-height:0;gap:6px;padding:6px}
+  .panel{background:var(--s950);border:1px solid #000;border-radius:4px;display:flex;flex-direction:column;min-height:0;position:relative}
+  .phead{height:30px;display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--edge);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--s300);flex:none}
+  .viewer{flex:1;display:flex;flex-direction:column}
+  .pic{flex:1;margin:10px auto;aspect-ratio:16/9;max-height:calc(100% - 20px);background:linear-gradient(160deg,#2a2f3a,#14161b 60%,#1d1a16);border-radius:2px;position:relative;overflow:hidden}
+  .pic .person{position:absolute;left:42%;bottom:0;width:22%;height:72%;border-radius:45% 45% 0 0;background:linear-gradient(#3b3530,#24201c)}
+  .pic .cap{position:absolute;left:0;right:0;bottom:8%;text-align:center;font-size:17px;color:#fff;text-shadow:0 2px 6px #000}
+  .insp{width:330px}
+  .ibody{padding:12px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+  .ab{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;color:var(--s400);position:relative;flex:none}
+  .ab.on{color:#fff;background:rgba(255,255,255,.07)}
+  .ab.hot{color:#fff;background:rgba(124,134,240,.28);box-shadow:inset 0 0 0 1px var(--acc)}
+  .itabs{display:flex;border-bottom:1px solid var(--edge);margin:-12px -12px 0}
+  .itabs span{flex:1;height:32px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--s400);font-size:12px}
+  .itabs span.on{color:#fff;box-shadow:inset 0 -2px 0 var(--acc)}
+  .card{border:1px solid var(--edge);border-radius:6px;background:var(--s900);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+  .card h4{margin:0;font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+  .card h4 em{margin-left:auto;font-style:normal;font-weight:500;color:var(--s400);font-size:11px}
+  .seg{display:flex;border:1px solid var(--s700);border-radius:6px;overflow:hidden}
+  .seg span{flex:1;height:30px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--s300);font-size:12px}
+  .seg span+span{border-left:1px solid var(--s700)}
+  .seg span.on{background:var(--acc);color:#fff;font-weight:600}
+  .btn{height:30px;padding:0 12px;border-radius:6px;border:1px solid var(--edge);color:var(--s200,#dfe1e6);display:flex;align-items:center;justify-content:center;gap:6px}
+  .small{font-size:11px;color:var(--s500)}
+  .tip{position:absolute;top:30px;right:-4px;background:#000;color:#fff;font-size:11px;padding:3px 7px;border-radius:3px;white-space:nowrap;z-index:9;font-weight:400;letter-spacing:0;text-transform:none}
+  .tip.under{left:50%;right:auto;transform:translateX(-50%)}
+
+  /* timeline */
+  .tlp{height:330px;margin:0 6px 6px}
+  .tbar{height:36px;display:flex;align-items:center;gap:4px;padding:0 8px;border-bottom:1px solid #000;background:var(--s900);flex:none}
+  .vsep{width:1px;height:16px;background:var(--edge);margin:0 4px}
+  .grid{flex:1;display:grid;grid-template-columns:200px 1fr;grid-template-rows:26px 1fr;min-height:0}
+  .tc{display:flex;align-items:center;padding:0 10px;border-right:1px solid #000;border-bottom:1px solid var(--edge);font-size:15px}
+  .ruler{position:relative;border-bottom:1px solid var(--edge);overflow:hidden}
+  .ruler span{position:absolute;top:5px;font-size:10px;color:var(--s500);transform:translateX(4px)}
+  .ruler i{position:absolute;bottom:0;width:1px;height:10px;background:var(--s600)}
+  .heads{border-right:1px solid #000;background:var(--s900);display:flex;flex-direction:column}
+  .h{flex:none;border-bottom:1px solid #000;padding:6px 8px 0 10px;box-shadow:inset 3px 0 0 #22a05a}
+  .h.v{box-shadow:inset 3px 0 0 #6b7cf0}
+  .badge{min-width:28px;height:18px;padding:0 4px;display:inline-grid;place-items:center;border-radius:3px;font:600 10px "JetBrains Mono",monospace;background:var(--s800);color:var(--s300);box-shadow:inset 0 0 0 1px var(--s700)}
+  .lanes{position:relative;display:flex;flex-direction:column}
+  .l{flex:none;border-bottom:1px solid #000;position:relative}
+  .clip{position:absolute;top:3px;bottom:3px;overflow:hidden;border-radius:2px}
+  .clip svg{position:absolute;left:0;width:100%}
+  .band{position:absolute;left:0;right:0;bottom:0;height:15px;padding:0 5px;font-size:10px;line-height:15px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-line{position:absolute;top:0;bottom:0;width:2px;background:#ef4444;z-index:3}
+  .callout{position:absolute;z-index:8;border:2px solid #fde68a;border-radius:6px;pointer-events:none}
+  .callout b{position:absolute;top:-22px;left:-2px;background:#fde68a;color:#111;font-size:11px;padding:1px 6px;border-radius:3px;white-space:nowrap}
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Video edit — ⇄ Use original বোতাম কোথায় বসবে</h1>
+  <p>Edit timing-এ যা বানানো হয়েছে, সেই একই কাজ (লাইন বেছে Use original করলে ওই জায়গাতেই "3 · Original")। Video edit-এ এখন শুধু O কী আর ডান-ক্লিক মেনু দিয়ে করা যায়। তিনটে জায়গা দেখাচ্ছি, হলুদ দাগ দিয়ে। "আগে / পরে" চেপে দেখুন। 100% জুমে দেখুন।</p>
+  <div class="tabs"><button class="on" data-m="now">এখন</button><button data-m="a">Mock A · timeline বারে</button><button data-m="b">Mock B · Inspector-এর মাথায়</button><button data-m="c">Mock C · Inspector-এ Dub | Original</button></div>
+</header>
+
+<section class="mock on" id="m-now">
+  <div class="f" data-v="now" data-s="before"></div>
+  <div class="notes">
+    <div><h3>এখন</h3><ul>
+      <li>লাইন 3 বাছা। timeline বারে Select · Blade · Link, Snap · Ripple — Use original-এর কোনো বোতাম নেই।</li>
+      <li>Inspector-এর মাথায় Play · Takes · Lock।</li>
+      <li>করা যায় শুধু O চেপে বা ডান-ক্লিক → Use original — চোখে পড়ে না।</li>
+    </ul></div>
+    <div><h3>তিনটে mock-এ যা একই</h3><ul>
+      <li>কাজ একই: লাইনটা নিজের জায়গায় "3 · Original" হয়, dub-এর take চুপ করে থাকে, আবার চাপলে dub ফেরে।</li>
+      <li>O কী আর ডান-ক্লিক মেনু থাকছেই।</li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="mock" id="m-a">
+  <div class="steps"><button class="on" data-s="before">আগে: লাইন 3 বাছা</button><button data-s="after">পরে: 3 · Original</button></div>
+  <div class="f" data-v="a" data-s="before"></div>
+  <div class="notes">
+    <div><h3>Mock A — timeline বারে, Edit timing-এর মতো</h3><ul>
+      <li class="new">timeline বারে Snap · Ripple-এর পরে একটা ⇄। dub-এর লাইন বা "N · Original" বাছা থাকলে জ্বলে, নইলে ধূসর।</li>
+      <li class="new">Edit timing-এর বারে যেখানে আছে, এখানেও ঠিক সেখানেই — দুই জায়গায় একই নিয়ম।</li>
+      <li>মাউস রাখলে: "Use original (O)" / "Use dub (O)"।</li>
+    </ul></div>
+    <div><h3>ভালো / খারাপ</h3><ul>
+      <li>ভালো: যেখানে Blade, Link — কাটা-জোড়ার কাজের পাশেই; Edit timing-এর সঙ্গে মেলে।</li>
+      <li>খারাপ: বারে আরও একটা আইকন; ভিডিও বা ক্যাপশন বাছা থাকলে সেটা কোনো কাজের নয় (ধূসর)।</li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="mock" id="m-b">
+  <div class="steps"><button class="on" data-s="before">আগে: লাইন 3 বাছা</button><button data-s="after">পরে: 3 · Original</button></div>
+  <div class="f" data-v="b" data-s="before"></div>
+  <div class="notes">
+    <div><h3>Mock B — Inspector-এর মাথায়, Play · Takes · Lock-এর পাশে</h3><ul>
+      <li class="new">dub-এর লাইন বাছলে Inspector-এর মাথায় Play · Takes · <b>⇄</b> · Lock।</li>
+      <li class="new">"3 · Original" বাছলে সেখানে Play · <b>⇄ Use dub</b> (Takes আর Lock থাকে না, ওগুলো clip-এর নয়)।</li>
+      <li>বাকি সব আগের মতো।</li>
+    </ul></div>
+    <div><h3>ভালো / খারাপ</h3><ul>
+      <li>ভালো: শুধু dub লাইন বাছলেই দেখা যায়, ভিড় নেই; লাইনের অন্য কাজগুলোর (Takes, Lock) পাশে।</li>
+      <li>খারাপ: Inspector বন্ধ থাকলে চোখে পড়ে না।</li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="mock" id="m-c">
+  <div class="steps"><button class="on" data-s="before">আগে: লাইন 3 বাছা</button><button data-s="after">পরে: Original চাপা</button></div>
+  <div class="f" data-v="c" data-s="before"></div>
+  <div class="notes">
+    <div><h3>Mock C — Inspector-এর Line ট্যাবে বড় Dub | Original সুইচ</h3><ul>
+      <li class="new">Line ট্যাবে লাইনের কার্ডের মাথায় <b>Plays: Dub | Original</b>। কোনটা বাজছে সেটা এক নজরে বোঝা যায়, এক ক্লিকে বদলায়।</li>
+      <li class="new">Original বাজলে নিচে লেখা: "The original from 0:08.21 to 0:11.04 · its dub take is kept"। Retake বোতাম তখন থাকে না।</li>
+    </ul></div>
+    <div><h3>ভালো / খারাপ</h3><ul>
+      <li>ভালো: সবচেয়ে পরিষ্কার — আইকন নয়, লেখা; এখন কোনটা বাজছে সেটাও দেখায়।</li>
+      <li>খারাপ: Line ট্যাব খোলা থাকতে হয় (Audio ট্যাবে থাকলে দেখা যায় না); একটু বেশি জায়গা নেয়।</li>
+    </ul></div>
+  </div>
+</section>
+
+<script>
+const I={sel:'<path d="M5 3l14 8-6 2-2 6z"/>',blade:'<path d="M4 20L20 4M14 4h6v6"/>',link:'<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>',snap:'<path d="M6 4v8a6 6 0 0 0 12 0V4M6 8h4M14 8h4"/>',ripple:'<path d="M4 12h12M12 7l5 5-5 5M20 5v14"/>',swap:'<path d="M4 8h13l-3-3M20 16H7l3 3"/>',play:'<path d="M7 5l12 7-12 7z"/>',mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',lock:'<rect x="6" y="11" width="12" height="9" rx="1.5"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/>',vol:'<path d="M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6"/>',lines:'<path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 11v2"/>',retake:'<path d="M4 4v6h6"/><path d="M20 12a8 8 0 1 0-3 6.3"/>',undo:'<path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/>',dots:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',check:'<path d="M5 12l5 5L20 7"/>',lib:'<path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z"/>',insp:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M14 4v16"/>',mix:'<path d="M6 4v16M12 4v16M18 4v16M4 14h4M10 8h4M16 16h4"/>'};
+const svg=(k,s='')=>`<svg class="i" style="${s}" viewBox="0 0 24 24">${I[k]}</svg>`;
+let seed=9;const rnd=()=>(seed=(seed*9301+49297)%233280)/233280;
+const HUES=['#7dd3fc','#f9a8d4','#c4b5fd','#e8c37a','#86efac','#fdba74'];
+const LINES=['नमस्ते, मैं प्रिया हूँ','आज हम बात करेंगे','आवाज़ के बारे में','एक अच्छी डबिंग','कैसे बनती है','चलिए शुरू करते हैं','हर दिन थोड़ा','और फिर एक दिन'];
+const src=[],dub=[];{let x=1.2;for(let n=0;n<8;n++){const w=6+rnd()*5;src.push({x,w,n,h:HUES[n%6]});dub.push({x:x+.4+rnd()*.8,w:w*(.85+rnd()*.15),n,h:HUES[n%6]});x+=w+1.4+rnd()*2.5;if(x>96)break}}
+const wv=(c)=>{const k=Math.round(c.w*10);let p='';for(let i=0;i<k;i++){const a=rnd()<.1?1:3+rnd()*15*(.55+.45*Math.sin(i/3));p+=`M${i+.5} ${20-a}V${20+a}`}return{k,p}};
+const srcW=src.map(wv),dubW=dub.map(wv);
+const mute=(hex,k,d=.35)=>{const n=parseInt(hex.slice(1),16);let [r,g,b]=[n>>16,(n>>8)&255,n&255];const m=(r+g+b)/3;[r,g,b]=[r,g,b].map(v=>Math.round((v+(m-v)*d)*k));return `rgb(${r},${g},${b})`};
+const PICK=2, PH=9, SECS=30;
+const clock=(pct)=>{const s=pct/100*SECS;return `0:${String(Math.floor(s)).padStart(2,'0')}.${String(Math.round((s%1)*100)).padStart(2,'0')}`};
+const wave=(W,stroke)=>`<svg style="top:3px;height:calc(100% - 20px)" viewBox="0 0 ${W.k} 40" preserveAspectRatio="none"><path d="${W.p}" stroke="${stroke}" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>`;
+const clipHtml=(c,W,t,picked)=>`<div class="clip" style="left:${c.x}%;width:${c.w}%;background:${mute(c.h,.62)};border:1px solid ${picked?'#fff':'rgba(0,0,0,.5)'}">${wave(W,'rgba(245,250,255,.9)')}<span class="band hi" style="background:${mute(c.h,.46)}">${t}</span></div>`;
+const origClip=(i)=>{const c=src[i];return `<div class="clip" style="left:${c.x}%;width:${c.w}%;background:#3b3e45;border:1px solid #fff">${wave(srcW[i],'rgba(205,210,220,.85)')}<span class="band hi" style="background:#2b2d32">${i+1} · Original</span></div>`};
+const ab=(k,cls='',tip='',tipCls='')=>`<span class="ab ${cls}">${svg(k,'width:16px;height:16px')}${tip?`<span class="tip ${tipCls}">${tip}</span>`:''}</span>`;
+
+function frame(v,s){
+  const after=s==='after';
+  const p=src[PICK];
+  // top bar
+  const top=`<div class="top"><span class="ttl">Video edit</span><span class="pill">${svg('lib','width:15px;height:15px')}Library</span><span class="pill on">${svg('insp','width:15px;height:15px')}Inspector</span><span class="pill">${svg('mix','width:15px;height:15px')}Mix</span><span class="sp"></span><span class="pill">${svg('undo','width:15px;height:15px')}</span><span class="pill">${svg('dots','width:15px;height:15px')}</span><span class="done">${svg('check','width:15px;height:15px')}Done</span></div>`;
+  // inspector
+  const swapTip = after?'Use dub (O)':'Use original (O)';
+  let headActs;
+  if(v==='b') headActs = after
+    ? `${ab('play')}${ab('swap','hot',swapTip)}`
+    : `${ab('play')}${ab('mic')}${ab('swap','hot',swapTip)}${ab('lock','on')}`;
+  else headActs = after ? `${ab('play')}` : `${ab('play')}${ab('mic')}${ab('lock','on')}`;
+  const title = after ? 'Clip 3 · Original' : 'Line 3';
+  const tabLine = v==='c';
+  let body;
+  if(tabLine){
+    const sw=`<div class="row small" style="margin-bottom:-2px">Plays</div><div class="seg"><span class="${after?'':'on'}">${svg('lines','width:14px;height:14px')}Dub</span><span class="${after?'on':''}">${svg('swap','width:14px;height:14px')}Original</span></div>`;
+    body=`<div class="itabs"><span>${svg('vol','width:15px;height:15px')}Audio</span><span class="on">${svg('lines','width:15px;height:15px')}Line</span></div>
+      <div class="card" style="position:relative"><h4>${svg('lines','width:14px;height:14px')}Line 3<em>Priya</em></h4>${sw}
+        ${after?`<div class="small" style="color:var(--s300)">The original from <span class="mono">${clock(p.x)}</span> to <span class="mono">${clock(p.x+p.w)}</span> · its dub take is kept</div>`
+               :`<div class="hi" style="font-size:15px;line-height:22px">${LINES[PICK]}</div><div class="mono small">${clock(dub[PICK].x)} – ${clock(dub[PICK].x+dub[PICK].w)}</div><div style="font-size:11.5px;color:#6ee7b7">In sync</div><div class="btn">${svg('retake','width:14px;height:14px')}Retake this line</div>`}
+      </div>`;
+  } else {
+    body=`<div class="itabs"><span class="on">${svg('vol','width:15px;height:15px')}Audio</span><span>${svg('lines','width:15px;height:15px')}Line</span></div>
+      <div class="card"><h4>${svg('vol','width:14px;height:14px')}Volume<em>0.0 dB</em></h4><div style="height:4px;background:var(--s700);border-radius:2px;position:relative"><i style="position:absolute;left:55%;top:-4px;width:12px;height:12px;border-radius:50%;background:#fff"></i></div></div>
+      <div class="card"><h4>Speed<em>100 %</em></h4><div style="height:4px;background:var(--s700);border-radius:2px"></div></div>
+      <div class="card"><h4>Fades<em>0 · 0 ms</em></h4><div style="height:4px;background:var(--s700);border-radius:2px"></div></div>`;
+  }
+  const insp=`<div class="panel insp"><div class="phead">Inspector<span style="color:var(--s500);font-weight:500;text-transform:none;letter-spacing:0;margin-left:4px">· ${title}</span><span class="sp"></span>${headActs}</div><div class="ibody">${body}<div class="small">More: right-click the line on the timeline.</div></div></div>`;
+  const viewer=`<div class="panel viewer"><div class="phead">Viewer</div><div class="pic"><div class="person"></div><div class="cap hi">${LINES[PICK]}</div></div></div>`;
+  // timeline bar
+  const tb=(k,cls='',tip='')=>`<span class="ab ${cls}" style="width:28px;height:28px">${svg(k)}${tip?`<span class="tip under">${tip}</span>`:''}</span>`;
+  const swapBtn = v==='a' ? `<span class="vsep"></span>${tb('swap','hot',swapTip)}` : '';
+  const tbar=`<div class="tbar"><span class="ttl" style="margin-right:6px">Timeline</span>${tb('sel','on')}${tb('blade')}${tb('link','on')}<span class="vsep"></span>${tb('snap','on')}${tb('ripple')}${swapBtn}<span class="sp"></span><span class="small mono">20 s</span></div>`;
+  // lanes
+  const vlane=Array.from({length:10},(_,i)=>`<div class="clip" style="left:${i*10+.2}%;width:9.6%;background:linear-gradient(160deg,#2a2f3a,#1c1a17);border:1px solid rgba(0,0,0,.6)"><span class="band" style="background:#262a45">V1 · clip ${i+1}</span></div>`).join('');
+  const caps=dub.map(c=>`<div class="clip" style="left:${c.x}%;width:${c.w}%;top:4px;bottom:4px;background:#3a3566;border:1px solid rgba(0,0,0,.5)"><span class="hi" style="position:absolute;left:5px;top:3px;font-size:10px;color:#e6e3ff;white-space:nowrap">${LINES[c.n%8]}</span></div>`).join('');
+  const srcLane=src.map((c,i)=>clipHtml(c,srcW[i],`${c.n+1} · ${LINES[c.n%8]}`,false)).join('');
+  const dubLane=dub.map((c,i)=> i===PICK ? (after?origClip(PICK):clipHtml(c,dubW[i],`${c.n+1} · ${LINES[c.n%8]}`,true)) : clipHtml(c,dubW[i],`${c.n+1} · ${LINES[c.n%8]}`,false)).join('');
+  const head=(b,name,h,cls='')=>`<div class="h ${cls}" style="height:${h}px"><div class="row" style="gap:4px"><span class="badge">${b}</span></div><div style="margin-top:4px;font-size:11.5px;font-weight:600">${name}</div></div>`;
+  const tl=`<div class="panel tlp">${tbar}<div class="grid"><div class="tc mono">00:00:02:17</div><div class="ruler">${Array.from({length:7},(_,k)=>`<i style="left:${k/6*100}%"></i><span class="mono" style="left:${k/6*100}%">00:00:${String(k*5).padStart(2,'0')}:00</span>`).join('')}</div>
+    <div class="heads">${head('V1','Video',60,'v')}${head('T1','Captions',34,'v')}${head('SRC','Original',64)}${head('A1','Hindi dub',64)}<div style="flex:1"></div></div>
+    <div class="lanes"><div class="l" style="height:60px">${vlane}</div><div class="l" style="height:34px">${caps}</div><div class="l" style="height:64px">${srcLane}</div><div class="l" style="height:64px">${dubLane}</div><div class="ph-line" style="left:${PH}%"></div></div></div></div>`;
+  return `${top}<div class="mid">${viewer}${insp}</div>${tl}`;
+}
+/* Yellow outline around the spot each mock adds. */
+function mark(f){
+  const v=f.dataset.v; if(v==='now') return;
+  const el = v==='a' ? f.querySelector('.tbar .ab.hot') : v==='b' ? f.querySelector('.phead .ab.hot') : f.querySelector('.seg');
+  if(!el) return;
+  // Inside the element itself, so it stays on it whatever the fonts do to the layout.
+  const c=document.createElement('div'); c.className='callout';
+  Object.assign(c.style,{left:'-5px',top:'-5px',right:'-5px',bottom:'-5px'});
+  c.innerHTML=`<b>${v==='c'?'নতুন: Dub | Original':'নতুন: ⇄'}</b>`;
+  el.style.position='relative'; el.style.overflow='visible'; el.appendChild(c);
+}
+const draw=(f)=>{f.innerHTML=frame(f.dataset.v,f.dataset.s); mark(f)};
+document.querySelectorAll('[data-v]').forEach(draw);
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.mock').forEach(m=>m.classList.toggle('on',m.id==='m-'+b.dataset.m));document.querySelectorAll('.mock.on [data-v]').forEach(draw);});
+document.querySelectorAll('.steps').forEach(st=>st.querySelectorAll('button').forEach(b=>b.onclick=()=>{st.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));const f=st.parentElement.querySelector('.f');f.dataset.s=b.dataset.s;draw(f);}));
+</script>
+</body>
+</html>
