@@ -151,6 +151,98 @@ const SETTLE_MS = 140;
 export type TimelineZoom = ReturnType<typeof useTimelineZoom>;
 
 /**
+ * As in DaVinci Resolve: any drag on the timeline (the playhead, a clip, an
+ * edge being trimmed, a selection box) held near its left or right edge
+ * scrolls the timeline that way, slowly at first and faster the nearer the
+ * edge or the further past it, and stops the moment the pointer comes back
+ * in or is let go. Whatever is being dragged follows, because the drag is
+ * told the pointer moved again at the same place after each step.
+ *
+ * Put the returned handler on the timeline's onPointerDownCapture. `box` is
+ * the lanes' box, `scrollBy` moves the window by that many seconds, and
+ * `skip` is true while another edge scroll (a dub line's own) has the drag.
+ */
+/** The moves useEdgeAutoScroll sends itself, so it doesn't take them for the pointer's. */
+const ours = new WeakSet<Event>();
+export const useEdgeAutoScroll = (opts: { box: () => DOMRect | null | undefined; windowSeconds: number; scrollBy: (seconds: number) => void; skip?: () => boolean }) => {
+  const optsRef = useRef(opts);
+  optsRef.current = opts;
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  return useCallback((e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const el = e.target as HTMLElement | null;
+    // Selecting text in a field on the timeline is not a drag along it.
+    if (el?.closest?.('input, textarea, select, [contenteditable="true"], [role="separator"]')) return;
+    // Only a drag that starts over the lanes or ruler: not a track head, a scroll bar or a panel divider.
+    const box0 = optsRef.current.box();
+    if (!box0 || e.clientX < box0.left || e.clientX > box0.right) return;
+    stop.current?.();
+    const id = e.pointerId;
+    const x0 = e.clientX;
+    let x = e.clientX;
+    let y = e.clientY;
+    let target: EventTarget = e.target;
+    let moved = false;
+    let frame: number | null = null;
+    let last = 0;
+    /** -1.5 … 1.5: how far into the edge strip (1 at the edge itself, more past it), 0 away from both edges. */
+    const push = () => {
+      const r = optsRef.current.box();
+      if (!r || r.width <= 0) return 0;
+      const reach = Math.min(56, r.width / 6);
+      const p = x < r.left + reach ? (x - r.left - reach) / reach : x > r.right - reach ? (x - r.right + reach) / reach : 0;
+      return clamp(p, -1.5, 1.5);
+    };
+    const step = (now: number) => {
+      frame = null;
+      const p = push();
+      if (p === 0 || optsRef.current.skip?.()) return;
+      const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+      last = now;
+      // Of the window, a second: a slow creep at the strip's inner side, quicker at and past the edge.
+      const rate = 0.08 + 0.5 * Math.abs(p) ** 1.5;
+      optsRef.current.scrollBy(Math.sign(p) * rate * optsRef.current.windowSeconds * dt);
+      // The pointer "moved" where it is, so the drag works out its time again on the moved timeline.
+      const again = new PointerEvent('pointermove', { bubbles: true, cancelable: true, composed: true, pointerId: id, pointerType: e.pointerType, isPrimary: true, clientX: x, clientY: y, buttons: 1 });
+      ours.add(again);
+      target.dispatchEvent(again);
+      frame = requestAnimationFrame(step);
+    };
+    const move = (ev: PointerEvent) => {
+      if (ours.has(ev) || ev.pointerId !== id) return;
+      if (!(ev.buttons & 1)) return end();
+      x = ev.clientX;
+      y = ev.clientY;
+      if (ev.target) target = ev.target;
+      if (!moved && Math.abs(x - x0) < 4) return;
+      moved = true;
+      if (frame === null && push() !== 0) {
+        last = 0;
+        frame = requestAnimationFrame(step);
+      }
+    };
+    const end = (ev?: PointerEvent) => {
+      if (ev && ev.pointerId !== id) return;
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', end, true);
+      window.removeEventListener('pointercancel', end, true);
+      window.removeEventListener('blur', blur);
+      if (stop.current === halt) stop.current = null;
+    };
+    const blur = () => end();
+    const halt = () => end();
+    stop.current = halt;
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', end, true);
+    window.addEventListener('pointercancel', end, true);
+    window.addEventListener('blur', blur);
+  }, []);
+};
+
+/**
  * The part of a timeline on screen. It opens on the whole of `total`; zooming
  * in (the buttons, or Ctrl + wheel or a pinch over `lanesRef`) shows a window
  * of it, which follows playback while `follow` is on.

@@ -54,7 +54,7 @@ import {
   UnfoldVertical,
   Spline,
 } from 'lucide-react';
-import { PLAYHEAD_RED, Playhead, TimecodeField, TimelineRuler, formatTimecode, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
+import { PLAYHEAD_RED, Playhead, TimecodeField, TimelineRuler, formatTimecode, useEdgeAutoScroll, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
 import { timecodeFps } from '../services/timecode';
 
 /** Video edit's playback keys, in its timecode's hover tip. */
@@ -2830,12 +2830,13 @@ export const SyncEditTimeline: React.FC<{
   /** The marquee: the time it spans and, with several speakers, the lanes it crosses. */
   const [band, setBand] = useState<{ from: number; to: number; laneFrom: number; laneTo: number } | null>(null);
   /** Video edit: a box dragged over empty video, text and look lanes, in px of the lanes' box. */
-  const videoBox = useRef<{ x0: number; y0: number; additive: boolean; moved: boolean } | null>(null);
+  const videoBox = useRef<{ x0: number; y0: number; t0: number; additive: boolean; moved: boolean } | null>(null);
   const videoMarquee = onVideoMarquee ?? videoBridge?.onMarquee;
   const [videoBand, setVideoBand] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const startVideoBox = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!videoMarquee || e.button !== 0 || blade) return;
-    videoBox.current = { x0: e.clientX, y0: e.clientY, additive: e.ctrlKey || e.metaKey, moved: false };
+    // Its start is kept as a time, so it stays put while the timeline scrolls at an edge.
+    videoBox.current = { x0: e.clientX, y0: e.clientY, t0: timeAt(e.clientX), additive: e.ctrlKey || e.metaKey, moved: false };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const moveVideoBox = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -2844,7 +2845,8 @@ export const SyncEditTimeline: React.FC<{
     if (!b || !box) return;
     if (!b.moved && Math.abs(e.clientX - b.x0) < 4 && Math.abs(e.clientY - b.y0) < 4) return;
     b.moved = true;
-    setVideoBand({ left: Math.min(b.x0, e.clientX) - box.left, top: Math.min(b.y0, e.clientY) - box.top, width: Math.abs(e.clientX - b.x0), height: Math.abs(e.clientY - b.y0) });
+    const x0 = box.left + ((b.t0 - zoom.viewStart()) / windowSeconds) * box.width;
+    setVideoBand({ left: Math.min(x0, e.clientX) - box.left, top: Math.min(b.y0, e.clientY) - box.top, width: Math.abs(e.clientX - x0), height: Math.abs(e.clientY - b.y0) });
   };
   const endVideoBox = (e: React.PointerEvent<HTMLDivElement>) => {
     const b = videoBox.current;
@@ -2855,8 +2857,8 @@ export const SyncEditTimeline: React.FC<{
       if (!b.additive) videoMarquee([], false);
       return;
     }
-    const from = Math.min(timeAt(b.x0), timeAt(e.clientX));
-    const to = Math.max(timeAt(b.x0), timeAt(e.clientX));
+    const from = Math.min(b.t0, timeAt(e.clientX));
+    const to = Math.max(b.t0, timeAt(e.clientX));
     const top = Math.min(b.y0, e.clientY);
     const bottom = Math.max(b.y0, e.clientY);
     const hits: string[] = [];
@@ -2922,6 +2924,8 @@ export const SyncEditTimeline: React.FC<{
    * start of the video (V1's trim), and right gives that back first.
    * It lands on whole frames.
    */
+  /** While the whole timeline is dragged by its lead-in: it moves under the pointer, so its edges don't scroll. */
+  const leadDragging = useRef(false);
   const startLeadDrag = (clientX: number) => {
     if (!onLeadInChange) return;
     const cut = videoBridge?.cutStart;
@@ -2935,6 +2939,7 @@ export const SyncEditTimeline: React.FC<{
     let moved = false;
     const rate = timecodeFps();
     const frame = (s: number) => Math.round(s * rate) / rate;
+    leadDragging.current = true;
     const move = (ev: PointerEvent) => {
       if (!moved && Math.abs(ev.clientX - clientX) < 3) return;
       moved = true;
@@ -2946,6 +2951,7 @@ export const SyncEditTimeline: React.FC<{
       if (cut) cut.preview(cutAt);
     };
     const end = (keep: boolean) => {
+      leadDragging.current = false;
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
@@ -3292,6 +3298,13 @@ export const SyncEditTimeline: React.FC<{
     edgeFrame.current = requestAnimationFrame(() => edgeStepRef.current());
   };
   useEffect(() => stopEdgeScroll, []);
+  /** Every other drag along the timeline (playhead, trims, clips, captions, texts, selection boxes) scrolls at the edges the same way. */
+  const edgeScrollDown = useEdgeAutoScroll({
+    box: () => zoom.lanesRef.current?.getBoundingClientRect(),
+    windowSeconds,
+    scrollBy: (s) => zoom.scrollTo(zoom.viewStart() + s),
+    skip: () => leadDragging.current || edgeFrame.current !== null || drag.current?.zone === 'move' || drag.current?.zone === 'copy',
+  });
 
   /** Esc while dragging: the drag is dropped and the lines go back to where they were. */
   const cancelDrag = () => {
@@ -6553,6 +6566,7 @@ export const SyncEditTimeline: React.FC<{
           ref={zoom.lanesRef}
           className="relative min-w-0 select-none"
           style={{ overflowX: 'clip' }}
+          onPointerDownCapture={edgeScrollDown}
           onWheel={wheelScroll(windowSeconds, (s) => zoom.smoothScrollTo(zoom.viewStart() + s))}
         >
                 {ruler}
@@ -6575,6 +6589,7 @@ export const SyncEditTimeline: React.FC<{
             ref={splitBoxRef}
             className="min-h-0 flex-auto flex flex-col rounded-xl border border-edge bg-slate-900/50 overflow-hidden"
             onPointerDown={unpickOnBlank(true)}
+            onPointerDownCapture={edgeScrollDown}
             onPointerMove={blade ? (e) => {
               const box = zoom.lanesRef.current?.getBoundingClientRect();
               if (!box || e.clientX < box.left || e.clientX > box.right) return setBladeAt(null);
