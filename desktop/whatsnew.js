@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.195',
+    changes: [
+      'Edit timing: pick a dub line and press O (or right-click → Use original) to hear the original voice right there, in time with the picture. Drag its edge for more or less of it; O again brings the dub back.',
+      'A Check button before Save the dub opens a window with every line beside the original and the video, to read and fix the dub before you save it.',
+      'The Tags window has a search box for lines and tags, and you can add your own tag from a word\'s menu. It always opens under its button.',
+    ],
+  },
+  {
     version: '1.5.194',
     changes: [
       'Fixed "Your edits could not be rendered: the original could not be read (404)". If the sound of the original is lost while a project is open, Dhvani now reads it again from your video by itself, and your edits keep rendering.',
