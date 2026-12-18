@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.194',
+    changes: [
+      'Fixed "Your edits could not be rendered: the original could not be read (404)". If the sound of the original is lost while a project is open, Dhvani now reads it again from your video by itself, and your edits keep rendering.',
+    ],
+  },
+  {
     version: '1.5.193',
     changes: [
       'Edit timing now looks like Video edit: a slim bar, the timecode large in the corner, the same simple head on every track, and Saved in a status bar at the foot. Sync links, Shortcuts and Reset all are under ⋯.',
