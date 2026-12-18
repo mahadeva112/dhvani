@@ -242,9 +242,49 @@
  */
 .ve-pro :is(.rounded-xl, .rounded-2xl, .rounded-lg) { border-radius: 4px; }
 .ve-pro .rounded-md { border-radius: 3px; }
-.ve-pro [data-inspector-section] > div:first-child { border-radius: 2px; background: var(--color-slate-950); border-color: #000; }
-.ve-pro [data-inspector-section] label > span.w-\[84px\] { text-align: right; color: var(--color-slate-500); }
-.ve-pro [data-inspector-section] label > span.w-\[58px\] { color: #a5b4fc; }
+/*
+ * Video edit as DaVinci's calm (Mock C, 2026-12-18, docs/video-edit-size-mocks.html): two whole-pixel
+ * text sizes, 10 · 11 · 12 px (rounded, never grown), so no letter sits between pixels and blurs; brighter labels; a pressed
+ * tool is white, never a coloured box. The bars at DaVinci's own heights, measured on its Edit page
+ * (user, 2026-12-18: 48 px bars and 32 px buttons were too thick): top bar 36, viewer bar 30, timeline
+ * bar's buttons 28 with 18 px icons, viewer bar's 26 with 16 px icons.
+ */
+.ve-pro :is(.text-\[9px\], .text-\[9\.5px\]) { font-size: 10px; }
+.ve-pro :is(.text-\[10px\], .text-\[10\.5px\], .text-\[11\.5px\]) { font-size: 11px; }
+/* Nothing over 12 px (user, 2026-12-18: 13 px still made the dropdowns, buttons and lists look big). */
+.ve-pro :is(.text-\[12\.5px\], .text-xs, .text-\[13px\], .text-\[13\.5px\]) { font-size: 12px; }
+/* Dropdowns and segment switches at DaVinci's control height. */
+.ve-pro button[aria-haspopup="listbox"]:not(.group\/chip) { height: 26px; }
+.ve-pro [role="radiogroup"] > button.h-8 { height: 24px; }
+.ve-pro .text-slate-500 { color: var(--color-slate-400); }
+/* DaVinci's small labels (Inspector row names, tab names): 11 px, set after the remap above so it wins. */
+.ve-pro .ve-small { font-size: 11px; }
+/* The Library's icon rail keeps its 10 px names (whole pixels): 11 px cut "Favourites" in its 68 px. */
+.ve-pro nav[aria-label="Effects Library"] .text-\[10px\] { font-size: 10px; }
+.ve-pro nav[aria-label="Effects Library"] .text-\[9px\] { font-size: 9px; }
+.ve-pro > header { height: 36px; }
+.ve-pro .vphead { height: 30px; }
+.ve-pro > header > * > button:not(.w-5), .ve-pro > header > button,
+.ve-pro .ve-bar button:not([role^="menuitem"]) { height: 28px; min-width: 28px; }
+.ve-pro .vphead > button, .ve-pro .vphead > * > button { height: 26px; min-width: 26px; }
+.ve-pro > header :is(svg.w-3\.5, svg.w-4),
+.ve-pro .ve-bar button:not([role^="menuitem"]) :is(svg.w-3\.5, svg.w-4) { width: 18px; height: 18px; }
+.ve-pro .vphead > button :is(svg.w-3\.5, svg.w-4), .ve-pro .vphead > * > button :is(svg.w-3\.5, svg.w-4) { width: 16px; height: 16px; }
+.ve-pro :is(.vphead, .ve-bar) [aria-pressed="true"] { background: rgba(255, 255, 255, 0.07); box-shadow: none; color: #fff; }
+.ve-pro .ve-bar .vgroup { border-color: transparent; background: transparent; }
+.ve-pro .ve-bar .vgroup > button, .ve-pro .ve-bar .vgroup > * > button { height: 28px; min-width: 28px; }
+/* Who speaks on the dub track shows while the pointer is over its head; the head stays as plain as the others. */
+.ve-pro .calm-row:not(:hover, :focus-within) > [data-speakers] { visibility: hidden; }
+/*
+ * Mock D (2026-12-18): every track head the same shape and colour, as DaVinci's. Badges grey; the edge
+ * says the kind (sound green); a head's level fader, and the dub's Colour switch, show only under the
+ * pointer, so every head reads badge · M S · value; a pressed Solo is light grey, only Mute is red.
+ */
+.ve-pro .pro-heads .calm-row > span.font-mono { color: var(--color-slate-300); background: var(--color-slate-800); box-shadow: inset 0 0 0 1px var(--color-slate-700); }
+.ve-pro .pro-heads [data-badge] [data-calm-dot] { background: #22a05a !important; }
+.ve-pro .calm-row:not(:hover, :focus-within) input[type="range"],
+.ve-pro .calm-row:not(:hover, :focus-within) [data-colour-switch] { visibility: hidden; }
+.ve-pro .pro-heads button[title^="Solo"][aria-pressed="true"] { background: var(--color-slate-200); border-color: var(--color-slate-200); color: #111; }
 .pro-heads .calm-row { position: relative; }
 .pro-heads .calm-row > span.font-mono,
 .pro-heads .calm-row[data-badge]::before {

@@ -454,7 +454,7 @@ const originalsOf = (edits: SyncEdits | null | undefined) => JSON.stringify(Obje
 const sameEdits = (a: SyncEdits | null | undefined, b: SyncEdits | null | undefined) => a === b || (!hasEdits(a) && !hasEdits(b));
 
 /** Height of the darker band along a clip's foot that carries its name. */
-const NAME_BAND_PX = 14;
+const NAME_BAND_PX = 16;
 
 /**
  * A part's waveform, as it will play: its stretch of the bank, with its gain
@@ -472,9 +472,9 @@ const PartWave: React.FC<{
   part: SyncEditPart;
   hue: string;
   shown?: { from: number; to: number };
-  /** The name band is on top (Video edit, as Resolve), not at the bottom. */
-  bandTop?: boolean;
-}> = React.memo(({ data, bankOffset, part, hue, shown, bandTop = false }) => {
+  /** Video edit (Mock D, 2026-12-18): DaVinci's near-white wave over the clip's mid-tone body. */
+  pale?: boolean;
+}> = React.memo(({ data, bankOffset, part, hue, shown, pale = false }) => {
   const ref = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState(0);
   useEffect(() => {
@@ -504,7 +504,7 @@ const PartWave: React.FC<{
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const top = bandTop ? NAME_BAND_PX + 3 : 3;
+    const top = 3;
     const height = h - NAME_BAND_PX - 6;
     if (height <= 0) return;
     // The centre line and the half-height guides, faint, so silence still reads as part of the clip.
@@ -536,7 +536,7 @@ const PartWave: React.FC<{
       from: start + a * rate,
       to: start + b * rate,
       // The line's own colour, as bright as the Dub player draws it (user, 2026-12-12: the muted look read as faded).
-      style: bandTop ? hue : tintOf(hue, 0.82),
+      style: pale ? 'rgba(240, 253, 244, 0.9)' : tintOf(hue, 0.82),
       gain: (t) => {
         // t is in the bank; the fades are in the part's own (played) time.
         const at = (t - start) / rate;
@@ -547,8 +547,8 @@ const PartWave: React.FC<{
       },
     });
     // The fades, plain as REAPER's (2026-12-10): the faded end darkens, and a thin light line shows the ramp.
-    const ceiling = bandTop ? NAME_BAND_PX : 0;
-    const bottom = bandTop ? h : h - NAME_BAND_PX;
+    const ceiling = 0;
+    const bottom = h - NAME_BAND_PX;
     const x = (at: number) => ((at - a) / (b - a)) * w;
     const shade = (x0: number, x1: number) => {
       const fill = ctx.createLinearGradient(x0, 0, x1, 0);
@@ -575,7 +575,7 @@ const PartWave: React.FC<{
       shade(x(length), x(length - fadeOut));
       ramp(x(length - fadeOut), ceiling, x(length), bottom);
     }
-  }, [data, detail, bankOffset, from, to, rate, gainDb, fadeIn, fadeOut, hue, size, a, b, length, bandTop]);
+  }, [data, detail, bankOffset, from, to, rate, gainDb, fadeIn, fadeOut, hue, size, a, b, length, pale]);
   return (
     <canvas
       ref={ref}
@@ -677,7 +677,7 @@ const VolumeLine: React.FC<{ chunk: Chunk; length: number; show: boolean; top?: 
     setDraft(null);
   };
   return (
-    // Under the name band (Video edit's clips have it at the top), so the line is never behind it.
+    // Over the whole clip; the name band is at the foot.
     <div ref={box} className="absolute inset-x-0 bottom-0 z-[3]" style={{ pointerEvents: 'none', top }}>
       <div className="absolute inset-0" style={{ pointerEvents: 'auto', background: 'transparent' }} onPointerDownCapture={hit} onPointerMove={move} onPointerUp={up} onLostPointerCapture={up} />
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
@@ -741,14 +741,15 @@ const ClipBox = React.memo<ClipBoxProps>(
       <div
         data-part={part.id}
         className={`absolute ${laneTop !== undefined ? '' : 'top-1.5 bottom-1.5'} ${pro ? 'rounded-[1px]' : 'rounded-[3px]'} border overflow-hidden ${chunk.original && !chunk.file ? 'border-dashed' : ''} ${part.muted || silenced ? 'opacity-35' : ''} ${
-          pro ? (chosen || picked ? 'outline outline-2 -outline-offset-1 outline-amber-400 z-10' : '') : chosen ? 'ring-2 ring-slate-100 z-10' : picked ? 'ring-2 ring-indigo-300 z-10' : ''
+          pro ? (chosen || picked ? 'outline outline-1 -outline-offset-1 outline-white z-10' : '') : chosen ? 'ring-2 ring-slate-100 z-10' : picked ? 'ring-2 ring-indigo-300 z-10' : ''
         }`}
         style={{
           ...(laneTop !== undefined && { top: laneTop, height: laneHeight - 10 }),
           left: `${left}%`,
           width: `${width}%`,
           // Video edit and Edit timing: a dark ground in the line's colour under its bright wave, as the Dub player has it, and a near-black hairline.
-          background: pro ? shadeOf(hue, 0.26) : shadeOf(hue, 0.5),
+          // Video edit (Mock D): DaVinci's mid-tone clip under a near-white wave; Edit timing a darker ground.
+          background: pro ? shadeOf(hue, 0.6) : shadeOf(hue, 0.5),
           borderColor: pro ? 'rgba(0,0,0,0.7)' : shadeOf(hue, 0.3),
           backgroundImage: part.muted ? 'repeating-linear-gradient(135deg, rgba(148,163,184,0.18) 0 4px, transparent 4px 8px)' : undefined,
         }}
@@ -763,16 +764,17 @@ const ClipBox = React.memo<ClipBoxProps>(
             : `Line ${chunk.label}${chunk.unit?.text ? `: ${chunk.unit.text}` : ''}${pauseNote(chunk.unit)}`
         }
       >
-        <PartWave data={data} bankOffset={bankOffset} part={part} hue={hue} shown={shown} bandTop={pro} />
-        {chunk.file && onVolume && !tool && <VolumeLine chunk={chunk} length={length} show={chosen || picked || zone !== null} top={pro ? NAME_BAND_PX : 0} onVolume={onVolume} />}
+        <PartWave data={data} bankOffset={bankOffset} part={part} hue={hue} shown={shown} pale={pro} />
+        {chunk.file && onVolume && !tool && <VolumeLine chunk={chunk} length={length} show={chosen || picked || zone !== null} top={0} onVolume={onVolume} />}
+        {/* The name along the foot, as DaVinci's clips (Video edit, Mock D 2026-12-18): number · what is said, cut off with … */}
         <span
-          className={`absolute inset-x-0 ${pro ? 'top-0 text-[11px] px-1.5' : 'bottom-0 text-[10.5px] px-1'} flex items-center gap-1 overflow-hidden whitespace-nowrap font-medium leading-none pointer-events-none`}
+          className={`absolute inset-x-0 bottom-0 ${pro ? 'text-[11px] px-1.5 leading-[16px]' : 'text-[10.5px] px-1 leading-none'} flex items-center gap-1 overflow-hidden whitespace-nowrap font-medium pointer-events-none`}
           // Always white: the band is a dark shade of the line's colour in either theme (Light turns text-white black).
-          style={{ height: NAME_BAND_PX, background: shadeOf(hue, 0.38), color: 'rgba(255,255,255,0.92)' }}
+          style={{ height: NAME_BAND_PX, background: shadeOf(hue, pro ? 0.45 : 0.38), color: 'rgba(255,255,255,0.92)' }}
         >
-          <span className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />
-          {speakerColor && <span className="w-2 h-2 rounded-[2px] shrink-0 ring-1 ring-black/50" style={{ background: speakerColor }} />}
-          {chunk.label}
+          {!pro && <span className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />}
+          {!pro && speakerColor && <span className="w-2 h-2 rounded-[2px] shrink-0 ring-1 ring-black/50" style={{ background: speakerColor }} />}
+          {pro && !chunk.original && !chunk.file && chunk.unit?.text ? <span className="truncate">{chunk.label} · {chunk.unit.text}</span> : pro && chunk.file ? <span className="truncate">{chunk.file.name}</span> : chunk.label}
           {showOffset && <span className="font-mono font-normal text-slate-300">{formatShift(offset)}</span>}
           {tags && <span className="font-normal text-slate-300">· {tags}</span>}
           {locked && <Lock className="w-2.5 h-2.5 text-slate-300" aria-label="Locked" />}
@@ -1918,7 +1920,8 @@ export const SyncEditTimeline: React.FC<{
   // The dub's speakers stay on the timeline on every page, so its lines can be picked, cut and joined anywhere.
   const audioHidden = false;
   // Video edit's clip colours: a colour per line as Edit timing has them (the start), or DaVinci's green for every sound clip.
-  const clipsByLine = !compactVideo || isShown('clipLines', true);
+  // Video edit draws its sound clips DaVinci green unless By line is picked in ⋯ (Mock C, 2026-12-18).
+  const clipsByLine = !compactVideo || isShown('clipLines', false);
   const dubFolded = isFolded(DUB_GROUP);
   type ExtraItem = { lane: ExtraLane } | { group: string; label: string; lanes: ExtraLane[] };
   const extraItems: ExtraItem[] = [];
@@ -4663,7 +4666,7 @@ export const SyncEditTimeline: React.FC<{
   const speakerMark = (chunk: Chunk) => (speakerLanes && !bySpeakerColour && clipsByLine && !chunk.original && !chunk.file ? speakerLanes.colors[chunk.lane] : undefined);
   /** Colour: Line | Speaker, on the dub's head with several speakers. */
   const dubColourSwitch = (
-    <span className="flex items-center gap-1.5 text-[10px] text-slate-500">
+    <span data-colour-switch className="flex items-center gap-1.5 text-[10px] text-slate-500">
       Colour
       <span className="inline-flex rounded border border-edge overflow-hidden">
         {([['line', 'Line', 'Each line in its colour, as the Original above; a small square says who reads it'], ['speaker', 'Speaker', 'Each speaker in their colour']] as const).map(([value, label, hint], i) => (
@@ -5302,7 +5305,8 @@ export const SyncEditTimeline: React.FC<{
       style={{ height: extraHeight(lane) }}
       onContextMenu={lane.onHeadMenu}
     >
-      {compactVideo && <span aria-hidden="true" className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r" style={{ backgroundColor: lane.color ?? '#a78bfa' }} />}
+      {/* Mock D (2026-12-18): the edge says only the kind of track, as DaVinci's: captions grey, video blue, the rest their own colour */}
+      {compactVideo && <span aria-hidden="true" className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r" style={{ backgroundColor: lane.kind === 'captions' ? '#6b7280' : lane.kind === 'video' ? '#3b82f6' : lane.color ?? '#a78bfa' }} />}
       {lane.head}
       {compactVideo && heightGrip(extraHeightKey(lane.key), extraHeight(lane), false, true)}
     </div>
@@ -5558,9 +5562,9 @@ export const SyncEditTimeline: React.FC<{
     >
       {/* One row: the title, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover.
           Edit timing (Mock C, 2026-12-11): a DaVinci bar, the playhead's timecode large at its left, the tools in small strips. */}
-      <div className={`relative z-40 flex shrink-0 flex-wrap items-center ${compactVideo ? 'gap-2' : 'et-bar gap-1.5 min-h-[44px] px-2 py-1.5 bg-slate-900 border-b border-black/50'}`}>
+      <div className={`relative z-40 flex shrink-0 flex-wrap items-center ${compactVideo ? 've-bar gap-2' : 'et-bar gap-1.5 min-h-[44px] px-2 py-1.5 bg-slate-900 border-b border-black/50'}`}>
         {compactVideo ? (
-          transport ? <h3 className="sr-only">{title}</h3> : <h3 className="text-[13.5px] font-semibold text-slate-100 mr-1">{title}</h3>
+          transport ? <h3 className="sr-only">{title}</h3> : <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 mr-2" title={title}>Timeline</h3>
         ) : (
           <>
             <TimecodeField
@@ -5916,7 +5920,7 @@ export const SyncEditTimeline: React.FC<{
         const timeCell = (
           <div
             data-timecell
-            className="sticky top-0 z-30 h-[32px] px-3 bg-slate-950 flex flex-col justify-center font-mono tabular-nums leading-[1.15] whitespace-nowrap border-b border-edge"
+            className={`sticky top-0 z-30 h-[32px] px-3 bg-slate-950 flex font-mono tabular-nums leading-[1.15] whitespace-nowrap border-b border-edge ${compactVideo ? 'items-center gap-2' : 'flex-col justify-center'}`}
             title={compactVideo ? undefined : 'How long the dub is'}
           >
             {/* Edit timing has its timecode large in the bar (Mock C): the corner says only how long the dub is */}
@@ -5931,12 +5935,12 @@ export const SyncEditTimeline: React.FC<{
                   onSeek(t);
                 }}
                 keys={VIDEO_PLAY_KEYS}
-                className="text-[11.5px] font-medium text-slate-100 tracking-[0.03em]"
+                className="text-[20px] leading-none font-medium text-slate-50 tracking-[0.03em]"
               />
             )}
-            {videoBridge?.corner && (
+            {/* Mock C: only the timecode, large; the length is under the picture, a speed shows beside it while it is not 1× */}
+            {videoBridge?.corner && (videoBridge.corner.back || videoBridge.corner.rate !== 1) && (
               <span className="flex items-center gap-1.5 text-[9.5px] text-slate-500">
-                of {formatTimecode(videoBridge.corner.length + zoom.lead)}
                 {videoBridge.corner.back ? (
                   <span className="rounded px-1 font-semibold bg-rose-500/20 text-rose-200">◀ {videoBridge.corner.back}×</span>
                 ) : videoBridge.corner.rate !== 1 && <span className="rounded px-1 font-semibold bg-violet-500/20 text-violet-200">{videoBridge.corner.rate}×</span>}
@@ -6027,7 +6031,8 @@ export const SyncEditTimeline: React.FC<{
                     <span data-calm-dot className="w-2 h-2 rounded-sm bg-indigo-400" /> <span className="truncate">{targetLanguage} dub</span>
                   </span>
                 )}
-                <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                {/* Video edit (Mock C) shows who speaks only while the pointer is over the head */}
+                <span data-speakers className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                   {speakerNames.map((name) => {
                     const muted = speakerLanes.monitor[name]?.muted ?? false;
                     const count = chunks.filter((c) => c.lane === name && !c.part.muted).length;
@@ -6213,7 +6218,7 @@ export const SyncEditTimeline: React.FC<{
           >
             <div ref={zoom.strip} className="absolute inset-0">
             <div className="absolute top-0 bottom-0" style={{ left: `${(-behind / windowSeconds) * 100}%`, width: `${((behind + windowSeconds + ahead) / windowSeconds) * 100}%` }}>
-              <WindowWaveform data={sourcePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright />
+              <WindowWaveform data={sourcePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright band={compactVideo} />
             </div>
             {pick && onScreen(pick.from, pick.to) && (
               <span
@@ -6227,13 +6232,24 @@ export const SyncEditTimeline: React.FC<{
             )}
             {baseReport.units.map((unit, n) =>
               onScreen(unit.srcStart, unit.srcEnd) ? (
-                <span
-                  key={unit.key}
-                  className="absolute top-[3px] ml-px text-[11px] font-medium leading-none text-white/90 pointer-events-none px-1.5"
-                  style={{ left: `${pct(unit.srcStart)}%` }}
-                >
-                  {n + 1}
-                </span>
+                compactVideo ? (
+                  // Video edit (Mock D): the name in the band at the foot, number · what is said, cut off with …
+                  <span
+                    key={unit.key}
+                    className="absolute bottom-px h-[16px] ml-px flex items-center text-[11px] font-medium leading-[16px] text-white/90 pointer-events-none px-1.5 overflow-hidden"
+                    style={{ left: `${pct(unit.srcStart)}%`, width: `${((unit.srcEnd - unit.srcStart) / windowSeconds) * 100}%` }}
+                  >
+                    <span className="truncate">{unit.text ? `${n + 1} · ${unit.text}` : n + 1}</span>
+                  </span>
+                ) : (
+                  <span
+                    key={unit.key}
+                    className="absolute top-[3px] ml-px text-[11px] font-medium leading-none text-white/90 pointer-events-none px-1.5"
+                    style={{ left: `${pct(unit.srcStart)}%` }}
+                  >
+                    {n + 1}
+                  </span>
+                )
               ) : null
             )}
             </div>

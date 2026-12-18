@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — size and sharpness mocks</title>
+<style>
+  /* The app's own fonts, loaded the same way index.css loads them today. */
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+  :root{
+    --s950:#111214; --s900:#18191c; --s850:#1d1e22; --s800:#232529; --s700:#34363c; --s600:#5a5d66;
+    --s500:#8b8e98; --s400:#abadb5; --s300:#c6c8ce; --s100:#ececef; --edge:#27292d; --line:#0b0c0d;
+    --ind:#5866e0; --ind2:#8b93f0; --vio:#7c3aed; --red:#ef4444; --amber:#f59e0b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#08090a;color:var(--s100);font:13px/1.4 Inter,system-ui,"Noto Sans Bengali","Nirmala UI",sans-serif}
+  header.top{padding:18px 24px 10px;max-width:1500px;margin:auto}
+  header.top h1{font-size:18px;margin:0 0 4px}
+  header.top p{margin:0;color:var(--s400);font-size:13px}
+  .tabs{display:flex;gap:6px;margin-top:14px;flex-wrap:wrap}
+  .tabs button{background:var(--s900);border:1px solid var(--edge);color:var(--s300);padding:7px 14px;border-radius:8px;font:inherit;font-size:13px;cursor:pointer}
+  .tabs button.on{background:var(--ind);border-color:var(--ind);color:#fff}
+  .mock{display:none;max-width:1500px;margin:0 auto 40px;padding:0 24px;overflow-x:auto}
+  .mock.on{display:block}
+  .notes{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:14px;max-width:1440px}
+  .notes div{background:var(--s900);border:1px solid var(--edge);border-radius:10px;padding:12px 16px}
+  .notes h3{margin:0 0 6px;font-size:14px}
+  .notes ul{margin:0;padding-left:18px;color:var(--s300);font-size:13px;line-height:1.65}
+  .notes .new{color:#a5b4fc}.notes .gone{color:#fca5a5}
+  table.sizes{border-collapse:collapse;font-size:13px;margin-top:4px}
+  table.sizes td,table.sizes th{padding:3px 12px 3px 0;text-align:left;color:var(--s300)}
+  table.sizes th{color:var(--s500);font-weight:500}
+
+  /* ---------- the editor, sized by the variant's variables ---------- */
+  .v-today{--xs:9.5px;--s:10.5px;--m:11px;--l:12.5px;--xl:13px;--tc:11px;--btc:12.5px;--ico:14px;--btn:24px;--lab:var(--s500);--pad:4px;--gap:4px;--head:24px;--rail:62px;--row:26px}
+  .v-a    {--xs:11px;  --s:11px;  --m:13px;--l:13px;  --xl:15px;--tc:11px;--btc:15px;  --ico:18px;--btn:28px;--lab:var(--s300);--pad:8px;--gap:6px;--head:30px;--rail:70px;--row:28px}
+  .v-b    {--xs:12px;  --s:12px;  --m:14px;--l:14px;  --xl:16px;--tc:12px;--btc:16px;  --ico:20px;--btn:32px;--lab:var(--s300);--pad:10px;--gap:8px;--head:34px;--rail:76px;--row:32px}
+
+  .frame{width:1440px;height:900px;border:1px solid #000;background:var(--s950);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6);font-size:var(--m);color:var(--s100)}
+  .mono{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+  .hi{font-family:Inter,"Nirmala UI","Noto Sans Devanagari",sans-serif}
+  .ico{width:var(--btn);height:var(--btn);display:inline-flex;align-items:center;justify-content:center;border-radius:4px;color:var(--s400);flex:none}
+  .ico svg{width:var(--ico);height:var(--ico);stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .ico.on{background:rgba(124,58,237,.22);color:#c4b5fd;box-shadow:inset 0 0 0 1px rgba(124,58,237,.5)}
+  .vsep{width:1px;height:calc(var(--btn) - 8px);background:var(--edge);margin:0 3px;flex:none}
+  .sp{flex:1}
+  .lab{color:var(--lab);font-size:var(--s)}
+  .up{text-transform:uppercase;letter-spacing:.06em;font-weight:600;font-size:var(--s);color:var(--lab)}
+
+  .appbar{height:calc(var(--btn) + 14px);display:flex;align-items:center;gap:10px;padding:0 12px;border-bottom:1px solid var(--line);flex:none}
+  .appbar b{font-size:var(--xl);font-weight:600}
+  .appbar .dim{color:var(--lab);font-size:var(--m)}
+  .btn{height:var(--btn);display:inline-flex;align-items:center;gap:6px;padding:0 calc(var(--pad) + 4px);border:1px solid var(--edge);border-radius:6px;background:var(--s900);color:var(--s100);font-size:var(--m);font-weight:500;white-space:nowrap}
+  .btn svg{width:var(--ico);height:var(--ico);stroke:currentColor;fill:none;stroke-width:1.7}
+  .btn.pri{background:var(--vio);border-color:var(--vio);color:#fff}
+  .btn.sm{height:calc(var(--btn) - 2px);padding:0 var(--pad);font-size:var(--s)}
+
+  .upper{display:grid;grid-template-columns:520px 1fr 540px;gap:1px;background:var(--line);height:420px;flex:none;border-bottom:1px solid var(--line)}
+  .pane{background:var(--s900);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+  .ph{height:var(--head);display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line);flex:none}
+
+  /* left: effects library */
+  .search{margin:var(--pad);height:calc(var(--btn) + 4px);border:1px solid var(--edge);background:var(--s950);border-radius:5px;color:var(--s500);display:flex;align-items:center;gap:8px;padding:0 8px;font-size:var(--m)}
+  .search svg{width:var(--ico);height:var(--ico);stroke:currentColor;fill:none;stroke-width:1.7}
+  .lib{display:flex;flex:1;min-height:0;border-top:1px solid var(--line)}
+  .rail{width:var(--rail);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding-top:6px;gap:2px;flex:none}
+  .rail div{width:calc(var(--rail) - 8px);display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0;border-radius:6px;color:var(--lab);font-size:var(--xs)}
+  .rail div svg{width:calc(var(--ico) + 2px);height:calc(var(--ico) + 2px);stroke:currentColor;fill:none;stroke-width:1.6}
+  .rail .sel{background:var(--s800);color:var(--s100)}
+  .libbody{flex:1;min-width:0;padding:var(--pad) calc(var(--pad) + 4px);display:flex;flex-direction:column;gap:var(--gap);overflow:hidden}
+  .card{border:1px solid var(--edge);border-radius:6px;padding:var(--pad) calc(var(--pad) + 4px);display:flex;flex-direction:column;gap:var(--gap)}
+  .row{display:flex;align-items:center;gap:8px}
+  .sel-box{height:var(--btn);display:inline-flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--edge);border-radius:5px;background:var(--s950);font-size:var(--m)}
+  .seg{display:inline-flex;border:1px solid var(--edge);border-radius:5px;overflow:hidden}
+  .seg span{height:calc(var(--btn) - 2px);display:inline-flex;align-items:center;padding:0 10px;font-size:var(--m);color:var(--s300)}
+  .seg span.on{background:var(--s700);color:#fff;font-weight:600}
+  .chip{display:inline-flex;align-items:center;height:calc(var(--btn) - 2px);padding:0 8px;border-radius:4px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.45);color:#fcd34d;font-size:var(--s);font-weight:500;align-self:flex-start}
+  .caps{display:flex;flex-direction:column}
+  .caps div{height:var(--row);display:flex;align-items:center;gap:8px;font-size:var(--l)}
+  .caps .t{color:#fcd34d;font-size:var(--s);width:44px}
+  .caps i{width:5px;height:5px;border-radius:50%;background:#fcd34d;flex:none}
+
+  /* centre: viewer */
+  .vbar{height:var(--head);display:flex;align-items:center;justify-content:flex-end;gap:2px;padding:0 6px;border-bottom:1px solid var(--line);flex:none}
+  .vbar .ico{height:calc(var(--head) - 4px);width:calc(var(--head) - 4px)}
+  .vbar .txt{font-size:var(--s);color:var(--s300);padding:0 6px;display:inline-flex;align-items:center;gap:4px}
+  .vbar .txt.y{background:rgba(245,158,11,.16);color:#fcd34d;border-radius:3px;height:calc(var(--head) - 8px)}
+  .viewer{flex:1;background:#000;display:flex;align-items:center;justify-content:center;min-height:0}
+  .pic{width:310px;height:232px;background:radial-gradient(ellipse at 50% 40%,#c9805a 0%,#9a5a3c 55%,#5a3424 100%);position:relative}
+  .pic .person{position:absolute;left:30%;top:14%;width:44%;height:86%;border-radius:45% 45% 10% 10%;background:linear-gradient(180deg,#d9a25a 0 18%,#e8e2da 18% 46%,#d8cfc6 46%)}
+  .pic .cap{position:absolute;left:0;right:0;bottom:6%;text-align:center}
+  .pic .cap span{background:rgba(0,0,0,.55);color:#fff;font-size:var(--l);padding:1px 4px}
+  .scrub{height:calc(var(--head) + 6px);display:flex;align-items:center;gap:12px;padding:0 10px;border-top:1px solid var(--line);flex:none}
+  .scrub .tc{font-size:var(--btc);color:var(--s100)}
+  .scrub .tc2{font-size:var(--tc);color:#fcd34d}
+  .scrub .bar{flex:1;height:2px;background:var(--s700);position:relative}
+  .scrub .bar b{position:absolute;left:30%;top:-7px;width:2px;height:16px;background:var(--red)}
+
+  /* right: inspector */
+  .ins-tabs{display:flex;border-bottom:1px solid var(--line);flex:none}
+  .ins-tabs div{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 6px;color:var(--lab);font-size:var(--s)}
+  .ins-tabs div svg{width:var(--ico);height:var(--ico);stroke:currentColor;fill:none;stroke-width:1.6}
+  .ins-tabs .on{color:var(--s100);box-shadow:inset 0 -2px 0 var(--ind2)}
+  .ins{padding:var(--pad) 10px;display:flex;flex-direction:column;gap:var(--gap);overflow:hidden}
+  .kv{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:var(--gap) 10px;font-size:var(--m)}
+  .kv .k{color:var(--lab)}
+  .num{height:calc(var(--btn) - 2px);width:64px;border:1px solid var(--edge);background:var(--s950);border-radius:4px;display:inline-flex;align-items:center;padding:0 6px}
+  .hint{color:var(--lab);font-size:var(--s);line-height:1.5}
+  .sect{display:flex;align-items:center;margin-top:6px}
+  .sect .a{font-size:var(--s);color:var(--s300);display:inline-flex;align-items:center;gap:4px}
+
+  /* timeline */
+  .tbar{height:calc(var(--btn) + 12px);display:flex;align-items:center;gap:2px;padding:0 10px;border-bottom:1px solid var(--line);flex:none;background:var(--s900)}
+  .tbar b{font-size:var(--xl);font-weight:600;margin-right:12px}
+  .tbar .pill{height:var(--btn);display:inline-flex;align-items:center;gap:5px;padding:0 9px;border-radius:5px;font-size:var(--m);color:#c4b5fd;background:rgba(124,58,237,.22);box-shadow:inset 0 0 0 1px rgba(124,58,237,.5)}
+  .tbar .pill svg{width:var(--ico);height:var(--ico);stroke:currentColor;fill:none;stroke-width:1.7}
+  .tbar .plain{font-size:var(--m);color:var(--s300);display:inline-flex;align-items:center;gap:4px;padding:0 6px}
+  .zoom{width:110px;height:3px;background:var(--s700);border-radius:2px;position:relative;margin:0 6px}
+  .zoom b{position:absolute;left:30%;top:-5px;width:13px;height:13px;border-radius:50%;background:var(--ind2)}
+  .tl{flex:1;display:flex;min-height:0;overflow:hidden}
+  .tlmain{flex:1;display:grid;grid-template-columns:220px 1fr;grid-template-rows:auto 1fr;min-width:0;min-height:0;position:relative;overflow:hidden}
+  .tchead{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px 10px;background:var(--s900)}
+  .tchead .big{font-size:var(--btc);font-weight:600}
+  .tchead .of{font-size:var(--xs);color:var(--lab)}
+  .ruler{border-bottom:1px solid var(--line);position:relative;background:var(--s900);overflow:hidden}
+  .ruler span{position:absolute;bottom:14px;font-size:var(--tc);color:var(--s400);transform:translateX(4px)}
+  .ruler i{position:absolute;bottom:0;width:1px;height:14px;background:var(--s600)}
+  .ruler em{position:absolute;bottom:0;width:1px;height:5px;background:var(--s700)}
+  .heads{border-right:1px solid var(--line);background:var(--s900);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .lanes{position:relative;display:flex;flex-direction:column;overflow:hidden;min-height:0}
+  .h,.l{border-bottom:1px solid var(--line);position:relative;flex:none}
+  .h{display:flex;gap:10px;padding:8px 10px;align-items:flex-start;box-shadow:inset 3px 0 0 var(--tint,transparent)}
+  .badge{min-width:34px;height:calc(var(--btn) - 2px);padding:0 6px;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;background:var(--s800);border:1px solid var(--edge);font-size:var(--s);font-weight:700;color:var(--s100)}
+  .tname{font-size:var(--m);font-weight:500}
+  .ms{display:inline-flex;gap:4px;align-items:center}
+  .ms span{width:calc(var(--btn) - 4px);height:calc(var(--btn) - 4px);border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-size:var(--s);font-weight:700;border:1px solid var(--edge);color:var(--s300)}
+  .ms .m{background:#dc2626;border-color:#dc2626;color:#fff}
+  .ms .s{background:#eab308;border-color:#eab308;color:#111}
+  .fader{width:52px;height:3px;background:var(--s600);border-radius:2px;position:relative;margin:0 4px}
+  .fader b{position:absolute;left:60%;top:-5px;width:12px;height:12px;border-radius:50%;background:#cbd5e1}
+  .db{font-size:var(--s);color:var(--s300);white-space:nowrap}
+  .spk{font-size:var(--s);color:var(--s300);display:flex;align-items:center;gap:6px}
+  .spk i{width:7px;height:7px;border-radius:50%}
+  .spk .n{color:var(--lab)}
+  .grp{height:calc(var(--row) - 4px);display:flex;align-items:center;gap:6px;padding:0 10px;font-size:var(--s);color:var(--lab);border-bottom:1px solid var(--line);background:var(--s900)}
+  .lanes .grp{background:var(--s950)}
+  .clip{position:absolute;top:4px;bottom:4px;border-radius:3px;overflow:hidden}
+  .clip .no{position:absolute;left:4px;top:2px;font-size:var(--s);font-weight:600;color:#fff;display:flex;align-items:center;gap:3px;white-space:nowrap}
+  .clip .no i{width:7px;height:7px;border-radius:2px}
+  .clip svg{position:absolute;left:0;right:0;bottom:2px;width:100%;height:68%}
+  .ccl{position:absolute;top:8px;bottom:8px;border:1px solid #3b82f6;border-radius:3px;background:rgba(59,130,246,.10);overflow:hidden;white-space:nowrap;padding:2px 3px;font-size:var(--s);color:#dbeafe}
+  .playhead{position:absolute;top:0;bottom:0;width:2px;background:var(--red);pointer-events:none}
+  .playhead::before{content:"";position:absolute;top:0;left:-6px;border:7px solid transparent;border-top:9px solid var(--red)}
+  .meter{width:40px;border-left:1px solid var(--line);background:var(--s900);display:flex;flex-direction:column;align-items:center;padding:6px 0;gap:4px;flex:none}
+  .meter .up{font-size:var(--xs)}
+  .meter .bars{flex:1;display:flex;gap:4px}
+  .meter .bars b{width:7px;background:linear-gradient(0deg,#16a34a 0 55%,#22c55e 55% 80%,#eab308 80% 92%,#ef4444 92%);opacity:.25;border-radius:1px}
+  .status{height:calc(var(--xs) + 12px);display:flex;align-items:center;gap:14px;padding:0 10px;border-top:1px solid var(--line);font-size:var(--xs);color:var(--lab);flex:none}
+  .status .ok{color:#4ade80}
+
+  /* ---------- Mock C: DaVinci's calm — sizes of A, icons of B, most things one click away ---------- */
+  .fc{--xs:11px;--s:11px;--m:13px;--l:15px;--tc:11px;--btc:20px;--ico:20px;--btn:32px;--lab:var(--s400)}
+  .fc .ico{color:var(--s400)}
+  .fc .ico.on{background:none;box-shadow:none;color:#fff}
+  .fc .ico.red{color:var(--red)}
+  .fc .appbar{height:48px;gap:6px}
+  .fc .tog{height:32px;display:inline-flex;align-items:center;gap:7px;padding:0 10px;border-radius:5px;color:var(--s400);font-size:13px}
+  .fc .tog svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.6}
+  .fc .tog.on{color:#fff}
+  .fc .btn.pri{background:#4c4f9a;border-color:#4c4f9a}
+  .fc .cup{display:grid;grid-template-columns:1fr 400px;gap:1px;background:var(--line);height:440px;flex:none;border-bottom:1px solid var(--line)}
+  .fc .vb{height:40px;display:flex;align-items:center;gap:4px;padding:0 10px;border-bottom:1px solid var(--line);flex:none;font-size:13px;color:var(--s300)}
+  .fc .vb .t{padding:0 8px;display:inline-flex;align-items:center;gap:6px}
+  .fc .vb .mid{flex:1;text-align:center;color:var(--s100);font-weight:500}
+  .fc .pic{width:400px;height:300px}
+  .fc .pic .cap span{font-size:15px}
+  .fc .trans{flex:none;border-top:1px solid var(--line);padding:0 14px 6px}
+  .fc .trans .bar{height:20px;position:relative;display:flex;align-items:center}
+  .fc .trans .bar::before{content:"";position:absolute;left:0;right:0;height:2px;background:var(--s700)}
+  .fc .trans .bar b{position:absolute;left:30%;width:2px;height:14px;background:var(--red)}
+  .fc .trans .row{justify-content:space-between}
+  .fc .trans .ctr{display:flex;gap:6px}
+  .fc .trans .tc{font-size:15px}
+  .fc .itabs{display:flex;gap:4px;padding:0 10px;height:40px;align-items:center;border-bottom:1px solid var(--line);flex:none}
+  .fc .itabs span{padding:6px 12px;border-radius:5px;font-size:13px;color:var(--s400)}
+  .fc .itabs span.on{background:var(--s800);color:#fff}
+  .fc .isec{padding:16px 16px 4px;font-size:13px;font-weight:600;color:var(--s100);display:flex;align-items:center}
+  .fc .irow{height:36px;display:grid;grid-template-columns:110px 1fr;align-items:center;padding:0 16px;font-size:13px}
+  .fc .irow .k{color:var(--s400)}
+  .fc .irow .v{display:flex;align-items:center;gap:8px}
+  .fc .num{height:28px;width:60px}
+  .fc .rule{height:1px;background:var(--edge);margin:12px 16px 0}
+  .fc .tbar{height:48px;justify-content:space-between;gap:0}
+  .fc .tbar .grpx{display:flex;align-items:center;gap:4px}
+  .fc .zoom b{background:var(--s300)}
+  .fc .tlmain{grid-template-columns:240px 1fr}
+  .fc .tchead{display:flex;align-items:center;justify-content:center;padding:8px 10px}
+  .fc .tchead .big{font-size:20px;font-weight:500;letter-spacing:.02em}
+  .fc .ruler span{color:var(--s500)}
+  .fc .h{flex-direction:column;gap:4px;padding:6px 10px;align-items:stretch;box-shadow:inset 3px 0 0 var(--tint,transparent)}
+  .fc .h .row{gap:4px}
+  .fc .badge{min-width:36px;height:24px;font-size:11px;background:#5b1d1d;border-color:#7f2a2a;color:#fff}
+  .fc .h .ico{width:26px;height:26px}
+  .fc .h .ico svg{width:16px;height:16px}
+  .fc .ms span{width:22px;height:22px;font-size:11px;font-weight:600;background:var(--s800);color:var(--s400)}
+  .fc .ms .m{background:#b91c1c;border-color:#b91c1c;color:#fff}
+  .fc .val{margin-left:auto;font-size:11px;color:var(--s400)}
+  .fc .tn{font-size:12px;font-weight:600;color:var(--s100)}
+  .fc .clip{top:3px;bottom:3px;border-radius:2px;border:1px solid rgba(0,0,0,.35)}
+  .fc .clip svg{height:62%;top:4px;bottom:auto}
+  .fc .clip .nm{position:absolute;left:5px;bottom:2px;font-size:11px;color:#eafff0;white-space:nowrap}
+  .fc .sbox{position:absolute;top:5px;bottom:5px;background:#3a3c42;border:1px solid #4b4e56;border-radius:2px}
+  .fc .empty{flex:1}
+  .fc .status{height:28px;font-size:11px;color:var(--s500)}
+  .fc .status .warn{color:#fbbf24}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Video edit — মাপ আর ঝকঝকে ভাব</h1>
+  <p>A আর B-তে শুধু মাপ বদলেছে। C-তে মাপের সাথে DaVinci-র নিয়মও: যা রোজ লাগে তা পর্দায়, বাকি সব এক ক্লিক দূরে — কোনো ফিচার বাদ যায়নি। পেজটা 100% জুমে দেখুন (Ctrl + 0)।</p>
+  <div class="tabs">
+    <button class="on" data-m="today">আজ যেমন</button>
+    <button data-m="a">Mock A · DaVinci মাপ</button>
+    <button data-m="b">Mock B · আরও বড়</button>
+    <button data-m="c">Mock C · DaVinci-র মতো ফাঁকা</button>
+  </div>
+</header>
+
+<section class="mock on" id="m-today">
+  <div class="frame v-today" data-frame></div>
+  <div class="notes">
+    <div><h3>এখন কী আছে</h3>
+      <table class="sizes">
+        <tr><th>লেখা</th><td>৯.৫ · ১০ · ১০.৫ · ১১ · ১১.৫ · ১২ · ১২.৫ · ১৩px — দশ রকম মাপ</td></tr>
+        <tr><th>আইকন</th><td>১৪px, বোতাম ২৪px</td></tr>
+        <tr><th>লেবেল</th><td>ধূসর #8b8e98</td></tr>
+        <tr><th>ফাঁক</th><td>Compact — ৪px</td></tr>
+      </table></div>
+    <div><h3>কেন ঝাপসা লাগে</h3><ul>
+      <li>১০.৫ আর ১১.৫px-এর মতো আধা-পিক্সেলের লেখা Windows-এ পিক্সেলের গ্রিডে ঠিক বসে না, তাই কিনারা নরম হয়।</li>
+      <li>সবচেয়ে বেশি লেখা ১০–১১px — DaVinci-র ১৩px-এর চেয়ে প্রায় এক-চতুর্থাংশ ছোট।</li>
+      <li>ধূসর লেবেল আর ছোট আইকন মিলিয়ে পুরো পর্দা হালকা আর গায়ে গায়ে লাগে।</li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="mock" id="m-a">
+  <div class="frame v-a" data-frame></div>
+  <div class="notes">
+    <div><h3>Mock A · DaVinci মাপ</h3>
+      <table class="sizes">
+        <tr><th>লেখা</th><td>শুধু তিনটে মাপ: ছোট ১১ · সাধারণ ১৩ · শিরোনাম ১৫px</td></tr>
+        <tr><th>আইকন</th><td>১৮px, বোতাম ২৮px</td></tr>
+        <tr><th>লেবেল</th><td>উজ্জ্বল #c6c8ce</td></tr>
+        <tr><th>ফাঁক</th><td>৮px</td></tr>
+      </table></div>
+    <div><h3>কী বদলায়</h3><ul>
+      <li class="new">সব লেখা পূর্ণ পিক্সেলে — আধা-পিক্সেল একটাও নেই, তাই কিনারা ঝকঝকে।</li>
+      <li class="new">Inter ফন্ট অ্যাপের ভেতরেই থাকবে, ইন্টারনেট থেকে নামাবে না — সবসময় একই ফন্ট।</li>
+      <li class="new">টাইমকোড বড় (১৫px), ট্র্যাকের নাম আর বোতাম DaVinci-র মতো পড়া যায়।</li>
+      <li class="gone">বাঁদিকের ক্যাপশন তালিকায় একটা লাইন কম ধরে।</li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="mock" id="m-b">
+  <div class="frame v-b" data-frame></div>
+  <div class="notes">
+    <div><h3>Mock B · আরও বড়</h3>
+      <table class="sizes">
+        <tr><th>লেখা</th><td>ছোট ১২ · সাধারণ ১৪ · শিরোনাম ১৬px</td></tr>
+        <tr><th>আইকন</th><td>২০px, বোতাম ৩২px</td></tr>
+        <tr><th>লেবেল</th><td>উজ্জ্বল #c6c8ce</td></tr>
+        <tr><th>ফাঁক</th><td>১০px</td></tr>
+      </table></div>
+    <div><h3>কী বদলায়</h3><ul>
+      <li class="new">A-র সব কিছু, তার ওপর আরও এক ধাপ বড় — বড় মনিটর বা দূর থেকে কাজ করলে আরাম।</li>
+      <li class="gone">প্যানেলে কম জিনিস ধরে: ক্যাপশন তালিকায় দুটো লাইন কম, ইনস্পেক্টরে নিচের লেখা কাটা পড়ে।</li>
+      <li>দুটোর মাঝামাঝি চাইলে A নিয়ে Tools → App size-এ 110% — পূর্ণ পিক্সেলে থাকে বলে তখনও ঝকঝকে।</li>
+    </ul></div>
+  </div>
+</section>
+<section class="mock" id="m-c">
+  <div class="frame fc" data-frame-c></div>
+  <div class="notes">
+    <div><h3>পর্দায় যা থাকে (রোজ লাগে)</h3><ul>
+      <li class="new">বড় ভিউয়ার, ২০px টাইমকোড, মাঝখানে play বোতাম — DaVinci-র মতো।</li>
+      <li class="new">টাইমলাইন টুল ২০px আইকনে, চালু থাকলে সাদা — বেগুনি বাক্স নেই।</li>
+      <li class="new">প্রতিটা ট্র্যাক হেডার একই ছাঁচ: নাম-ব্যাজ · লক · S · M · মান, নিচে নাম।</li>
+      <li class="new">প্রতি ট্র্যাকে একটা রঙ: ক্যাপশন ধূসর, Original নীল-ধূসর, dub সবুজ। ক্লিপে নম্বর শুধু চওড়া ক্লিপে, নিচে ছোট করে।</li>
+      <li class="new">লেখা ১১ / ১৩ / ১৫px, আইকন ২০px, বোতাম ৩২px — নিচে ফাঁকা জায়গা, যেখানে নতুন ট্র্যাক আসবে।</li>
+    </ul></div>
+    <div><h3>যা এক ক্লিক দূরে গেল (মুছে যায়নি)</h3><ul>
+      <li>Effects library → ওপরের <b>Library</b> বোতাম (বন্ধ থাকে, খুললে আগের মতো রেল + তালিকা)।</li>
+      <li>Mix meter → <b>Mix</b> বোতাম। Inspector খোলা, কিন্তু শুধু নাম আর মান — কোনো বাক্য নেই।</li>
+      <li>Proxy, A|B, scopes → ভিউয়ারের ⋯ মেনু। History 236 → Edit মেনু। "Captions 1 ▾" → ST1-এর ⋯।</li>
+      <li>Speaker 1 125 / Speaker 2 3 / By speaker → A1-এ রাইট-ক্লিক বা A1 বাছলে Inspector-এ।</li>
+      <li>লাইন ধরে রঙ → টাইমলাইনের ⋯ → Clip colours (যেমন Edit timing-এ আছে)।</li>
+      <li>"277 too fast" → নিচের স্ট্যাটাস বারে হলুদ লেখা, ক্লিক করলে Captions খোলে।</li>
+      <li class="gone">ব্যাখ্যার বাক্যগুলো (Shift + M…, Pick a clip…) → hover আর ? চিহ্নে।</li>
+    </ul></div>
+  </div>
+</section>
+
+<script>
+const I = {
+  film:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+  star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  cc:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h4M7 14h6M13 10h4"/>',
+  palette:'<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="16" cy="10" r="1.2"/>',
+  titles:'<rect x="4" y="4" width="16" height="7" rx="1"/><rect x="4" y="14" width="7" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+  text:'<path d="M5 6h14M12 6v13"/>',
+  search:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  save:'<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
+  down:'<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  upl:'<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>',
+  crop:'<path d="M6 2v16h16M2 6h16v16"/>',
+  phone:'<rect x="7" y="3" width="10" height="18" rx="2"/>',
+  pulse:'<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  expand:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  dots:'<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  x:'<path d="M6 6l12 12M18 6L6 18"/>',
+  snap:'<path d="M6 4v8a6 6 0 0 0 12 0V4M6 8h4M14 8h4"/>',
+  ripple:'<path d="M4 12h12M12 7l5 5-5 5M20 5v14"/>',
+  pointer:'<path d="M6 3l12 9-6 1-3 6z"/>',
+  pen:'<path d="M4 20l4-1L19 8l-3-3L5 16z"/>',
+  link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  img:'<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 15l4-4 4 4 3-3 5 5"/>',
+  undo:'<path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  hist:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+  scis:'<circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="M8 8.5L20 18M8 15.5L20 6"/>',
+  zout:'<circle cx="11" cy="11" r="6"/><path d="M8 11h6M20 20l-4.5-4.5"/>',
+  zin:'<circle cx="11" cy="11" r="6"/><path d="M8 11h6M11 8v6M20 20l-4.5-4.5"/>',
+  lock:'<rect x="6" y="11" width="12" height="9" rx="1.5"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/>',
+  sliders:'<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5M12 17h.01"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  rows:'<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M4 10h16M4 14h16"/>',
+  chev:'<path d="M7 10l5 5 5-5"/>',
+  arrowin:'<path d="M4 12h12M12 7l5 5-5 5"/>',
+  chain:'<path d="M9 7H7a5 5 0 0 0 0 10h2M15 7h2a5 5 0 0 1 0 10h-2M8 12h8"/>',
+};
+const svg = k => `<svg viewBox="0 0 24 24">${I[k]}</svg>`;
+const ico = (k, cls='') => `<span class="ico ${cls}">${svg(k)}</span>`;
+
+let seed = 11; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+const COLS = ['#e8c37a', '#7dd3fc', '#f9a8d4', '#c4b5fd'];
+
+// Same timeline for every frame: built once, so the three frames differ only in size.
+const clips = []; { let x = 0.3, n = 16;
+  while (x < 98) { const w = 1.6 + rnd() * 4.2; if (x + w > 99.5) break; clips.push({ x, w, n: n++, c: COLS[(n * 7) % 4], lock: rnd() < .08 }); x += w + .25 + rnd() * 1.6; } }
+const waves = clips.map(c => { const k = Math.max(14, Math.round(c.w * 9)); let p = '';
+  for (let i = 0; i < k; i++) { const a = rnd() < .1 ? 1 : 3 + rnd() * 15 * (0.55 + 0.45 * Math.sin(i / 3)); p += `M${i + .5} ${20 - a}V${20 + a}`; }
+  return { k, p }; });
+const WORDS = ['अ ते','अ तो','इ आ','दि ज','हमें','पै','उ इ','है','मैं','तो','ते','दे','जी','इ','उ','कि','यह','जो','वो','पर','य गु','व प','दे पृ','स मैं','इ व','या','ते'];
+const caps = []; { let x = 0.2, i = 0; while (x < 98.5) { const w = 0.7 + rnd() * 1.6; caps.push({ x, w, t: WORDS[i++ % WORDS.length] }); x += w + (rnd() < .25 ? 1.5 + rnd() * 3 : .15); } }
+const PH = 36.5;
+
+function clipLane(dub) {
+  return clips.map((c, i) => {
+    const bg = dub ? `color-mix(in srgb, ${c.c} 30%, #1b1c22)` : `color-mix(in srgb, ${c.c} 22%, #16171b)`;
+    const tag = dub ? `<i style="background:${c.c}"></i>${c.n}` : c.n;
+    return `<div class="clip" style="left:${c.x}%;width:${c.w}%;background:${bg}"><div class="no">${tag}${c.lock && dub ? ' 🔒' : ''}</div>`
+      + `<svg viewBox="0 0 ${waves[i].k} 40" preserveAspectRatio="none"><path d="${waves[i].p}" stroke="${c.c}" stroke-width="1" vector-effect="non-scaling-stroke"/></svg></div>`;
+  }).join('');
+}
+
+function frame() {
+  const ruler = (() => { let h = ''; for (let s = 0; s <= 80; s++) { const x = s / 80 * 100;
+    if (s % 20 === 4) { const m = 1 + Math.floor((s + 16) / 40), sec = ((s + 16) % 40) ? '30' : '00';
+      h += `<i style="left:${x}%"></i><span class="mono" style="left:${x}%">00:0${m}:${sec}:00</span>`; }
+    else h += `<em style="left:${x}%"></em>`; } return h; })();
+  return `
+  <div class="appbar">${ico('film')}<b>Video edit</b><span class="dim">2.Do our tendencies take time to change · Hindi dub</span><span class="sp"></span>
+    <span class="btn">${svg('upl')}DaVinci</span><span class="btn pri">${svg('film')}Export MP4</span>${ico('x')}</div>
+  <div class="upper">
+    <div class="pane">
+      <div class="ph"><span class="up">Effects library</span><span class="sp"></span>${ico('rows')}</div>
+      <div class="search">${svg('search')}Search titles, effects, looks, files</div>
+      <div class="lib">
+        <div class="rail">
+          <div>${svg('star')}Favourites</div><div>${svg('folder')}Media</div><div class="sel">${svg('cc')}Captions</div>
+          <div>${svg('palette')}Styles</div><div>${svg('titles')}Titles</div><div>${svg('text')}Texts</div>
+        </div>
+        <div class="libbody">
+          <div class="card">
+            <div class="row"><span class="up">Preset</span><span class="sel-box">Custom ${svg('chev').replace('<svg','<svg width="12" height="12" stroke="currentColor" fill="none" stroke-width="1.8"')}</span><span class="sp"></span>
+              <span class="btn sm">${svg('save')}Save</span><span class="btn sm">${svg('down')}Import</span></div>
+            <div class="row"><span class="btn sm">${svg('upl')}Export</span></div>
+            <div class="row"><span class="up">Between</span><span class="seg"><span class="on">Voice</span><span>Bridge</span><span>Hold</span></span><span class="sp"></span>
+              <span class="lab">Gap</span><span class="sel-box">0 fr</span></div>
+            <div class="lab">› 1 line · 5 words · 15 chars · 10 s</div>
+          </div>
+          <div class="row"><span class="chip">277 too fast</span><span class="sp"></span>${ico('help')}</div>
+          <div class="caps hi">
+            <div><span class="t mono">2:13.9</span><i></i>जीवन तो दे दूँगा पर ये</div>
+            <div><span class="t mono">2:16.8</span><i></i>इसमें मुझे थोड़ी दिक्कत है</div>
+            <div><span class="t mono">2:20.6</span><i></i>तो आपका इच्छुक होना</div>
+            <div><span class="t mono">2:22.1</span><i></i>किश्तों में आता है</div>
+            <div><span class="t mono">2:23.6</span><i></i>उसी तरह रूपांतरण भी</div>
+            <div><span class="t mono">2:25.1</span><i></i>किश्तों में आता है</div>
+            <div><span class="t mono">2:27.0</span><i></i>धीरे धीरे बदलाव आता है</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="pane">
+      <div class="vbar"><span class="txt">${svg('crop').replace('<svg','<svg width="13" height="13" stroke="currentColor" fill="none" stroke-width="1.8"')} 4:3 ▾</span><span class="txt y">64%</span>${ico('phone')}<span class="txt" style="color:var(--s600)">Proxy</span><span class="txt">A|B</span>${ico('pulse')}<span class="txt y">CC</span>${ico('expand')}${ico('dots')}</div>
+      <div class="viewer"><div class="pic"><div class="person"></div><div class="cap hi"><span>देखो</span></div></div></div>
+      <div class="scrub"><span class="tc mono">00:02:06:02</span><span class="bar"><b></b></span><span class="tc2 mono">00:06:57:02</span></div>
+    </div>
+    <div class="pane">
+      <div class="ph">${ico('film')}<span class="up" style="color:var(--s100)">Project</span><span class="lab">Nothing picked: what the MP4 will have</span></div>
+      <div class="ins-tabs"><div class="on">${svg('film')}Output</div><div>${svg('sliders')}Mix</div><div>${svg('cc')}Captions</div></div>
+      <div class="ins">
+        <div class="card" style="background:var(--s950)">
+          <div class="row"><span style="font-weight:600;font-size:var(--l)">The MP4</span></div>
+          <div class="kv"><span class="k">Length</span><span class="mono">6:57</span>
+            <span class="k">Lead-in</span><span class="row"><span class="num mono">0</span><span class="lab">s of black before it starts</span></span>
+            <span class="k">Picture</span><span class="row"><span class="mono">4:3 · 640 × 480</span><span class="btn sm">${svg('crop')}Frame</span></span></div>
+          <div class="hint">Export it from the top right: an MP4, or a DaVinci timeline.</div>
+        </div>
+        <div class="sect"><span class="up">What goes in</span><span class="sp"></span><span class="a">${svg('sliders').replace('<svg','<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="1.7"')} Mix</span></div>
+        <div class="sect"><span class="up">Markers</span><span class="sp"></span><span class="a">+ At playhead</span></div>
+        <div class="hint">None yet: Shift + M on the timeline marks the playhead, for notes of your own. Nothing renders or exports them.</div>
+        <div class="hint">Pick a clip, a text or a caption on the timeline to change it here.</div>
+      </div>
+    </div>
+  </div>
+  <div class="tbar"><b>Timeline</b>${ico('snap', 'on')}${ico('ripple')}${ico('pointer', 'on')}${ico('pen')}<span class="pill">${svg('chain')}Linked</span>${ico('img')}${ico('film')}${ico('titles')}${ico('link')}<span class="vsep"></span>${ico('scis')}<span class="vsep"></span>${ico('undo')}<span class="plain">${svg('hist').replace('<svg','<svg width="16" height="16" stroke="currentColor" fill="none" stroke-width="1.7"')} 236 ▾</span>
+    <span class="sp"></span><span class="sel-box" style="font-weight:600">Captions <span class="lab">1</span> ▾</span>${ico('rows')}<span class="vsep"></span>${ico('zout')}<span class="zoom"><b></b></span>${ico('zin')}${ico('expand')}<span class="vsep"></span>${ico('dots')}</div>
+  <div class="tl">
+    <div class="tlmain">
+      <div class="tchead"><div class="big mono">00:02:06:02</div><div class="of mono">of 00:06:57:02</div></div>
+      <div class="ruler">${ruler}</div>
+      <div class="heads">
+        <div class="h" style="height:84px;--tint:#38bdf8;align-items:center"><span class="badge">ST1</span><span class="tname">Captions</span><span class="sp"></span>${ico('arrowin')}</div>
+        <div class="grp">⌄ Hindi dub · 3</div>
+        <div class="h" style="height:108px;--tint:#38bdf8;flex-direction:column;gap:6px">
+          <div class="row" style="width:100%"><span class="tname">Original</span><span class="sp"></span>${ico('lock')}</div>
+          <div class="row"><span class="badge">SRC</span><span class="ms"><span class="m">M</span><span>S</span></span><span class="fader"><b></b></span><span class="db mono">+6.0 dB</span></div>
+        </div>
+        <div class="h" style="height:96px;--tint:#a78bfa;flex-direction:column;gap:5px">
+          <div class="row"><span class="ms"><span>M</span><span class="s">S</span></span><span class="fader"><b></b></span><span class="db mono">0.0 dB</span></div>
+          <div class="row" style="align-items:flex-start"><span class="badge">A1</span><span style="display:flex;flex-direction:column;gap:2px">
+            <span class="spk"><i style="background:#a78bfa"></i>Speaker 1 <span class="n">125</span></span><span class="spk"><i style="background:#2dd4bf"></i>Speaker 2 <span class="n">3</span></span><span class="lab">By speaker</span></span></div>
+        </div>
+        <div class="h" style="height:44px;--tint:#38bdf8;align-items:center"><span class="badge">A2</span><span class="tname">Original clips</span><span class="sp"></span><span class="lab">2</span></div>
+      </div>
+      <div class="lanes">
+        <div class="l" style="height:84px">${caps.map(c => `<div class="ccl hi" style="left:${c.x}%;width:${c.w}%">${c.t}</div>`).join('')}</div>
+        <div class="grp"></div>
+        <div class="l" style="height:108px">${clipLane(false)}</div>
+        <div class="l" style="height:96px">${clipLane(true)}</div>
+        <div class="l" style="height:44px"></div>
+        <div class="playhead" style="left:${PH}%"></div>
+      </div>
+    </div>
+    <div class="meter"><span class="up">Mix</span><span class="bars"><b></b><b></b></span><span class="lab mono" style="font-size:var(--xs)">dBFS</span></div>
+  </div>
+  <div class="status"><span>2.Do our tendencies take time to change · Hindi dub</span><span class="mono">640×480 · 25 fps</span><span class="sp"></span><span>Snap on</span><span class="ok">✓ Saved</span></div>`;
+}
+const html = frame();
+document.querySelectorAll('[data-frame]').forEach(f => f.innerHTML = html);
+
+// ---------- Mock C ----------
+Object.assign(I, {
+  play:'<path d="M7 5l12 7-12 7z" fill="currentColor"/>',
+  stop:'<rect x="6" y="6" width="12" height="12" fill="currentColor"/>',
+  back:'<path d="M17 5L7 12l10 7z" fill="currentColor"/>',
+  first:'<path d="M18 5l-9 7 9 7zM6 5v14"/>',
+  last:'<path d="M6 5l9 7-9 7zM18 5v14"/>',
+  loop:'<path d="M4 12a6 6 0 0 1 6-6h8M15 3l3 3-3 3M20 12a6 6 0 0 1-6 6H6M9 21l-3-3 3-3"/>',
+  redo:'<path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/>',
+  lib:'<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M9 4v16"/>',
+  insp:'<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M15 4v16M17.5 8h1M17.5 11h1"/>',
+  mix:'<path d="M6 4v16M12 4v16M18 4v16"/><rect x="4" y="13" width="4" height="3" fill="currentColor"/><rect x="10" y="7" width="4" height="3" fill="currentColor"/><rect x="16" y="11" width="4" height="3" fill="currentColor"/>',
+  blade:'<path d="M5 19L19 5M14 5h5v5"/>',
+});
+function frameC() {
+  const ruler = (() => { let h = ''; for (let s = 0; s <= 80; s++) { const x = s / 80 * 100;
+    if (s % 20 === 4) { const m = 1 + Math.floor((s + 16) / 40), sec = ((s + 16) % 40) ? '30' : '00';
+      h += `<i style="left:${x}%"></i><span class="mono" style="left:${x}%">00:0${m}:${sec}:00</span>`; }
+    else h += `<em style="left:${x}%"></em>`; } return h; })();
+  const lane = (fill, wave, names) => clips.map((c, i) => `<div class="clip" style="left:${c.x}%;width:${c.w}%;background:${fill}">`
+    + `<svg viewBox="0 0 ${waves[i].k} 40" preserveAspectRatio="none"><path d="${waves[i].p}" stroke="${wave}" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>`
+    + (names && c.w > 4.2 ? `<span class="nm">${c.n}</span>` : '') + `</div>`).join('');
+  const head = (badge, name, tint, val, m) => `<div class="h" style="height:60px;--tint:${tint}">
+      <div class="row"><span class="badge">${badge}</span>${ico('lock')}<span class="ms"><span>S</span><span class="${m ? 'm' : ''}">M</span></span><span class="val mono">${val}</span></div>
+      <div class="tn">${name}</div></div>`;
+  return `
+  <div class="appbar">${ico('film')}<b>Video edit</b><span class="dim">2.Do our tendencies take time to change · Hindi dub</span><span class="sp"></span>
+    <span class="tog">${svg('lib')}Library</span><span class="tog on">${svg('insp')}Inspector</span><span class="tog">${svg('mix')}Mix</span><span class="vsep"></span>
+    <span class="btn">${svg('upl')}DaVinci</span><span class="btn pri">${svg('film')}Export MP4</span>${ico('x')}</div>
+  <div class="cup">
+    <div class="pane">
+      <div class="vb"><span class="t">4:3 ▾</span><span class="t">64% ▾</span><span class="mid">Hindi dub</span><span class="t mono">00:02:06:02</span>${ico('cc', 'on')}${ico('expand')}${ico('dots')}</div>
+      <div class="viewer"><div class="pic"><div class="person"></div><div class="cap hi"><span>देखो</span></div></div></div>
+      <div class="trans"><div class="bar"><b></b></div>
+        <div class="row"><span class="tc mono" style="color:var(--s400);font-size:13px">00:00:00:00</span>
+          <span class="ctr">${ico('first')}${ico('back')}${ico('stop')}${ico('play')}${ico('last')}${ico('loop')}</span>
+          <span class="tc mono" style="color:var(--s400);font-size:13px">00:06:57:02</span></div></div>
+    </div>
+    <div class="pane">
+      <div class="itabs"><span class="on">Output</span><span>Mix</span><span>Captions</span><span class="sp"></span>${ico('help')}</div>
+      <div class="isec">The MP4</div>
+      <div class="irow"><span class="k">Length</span><span class="v mono">6:57</span></div>
+      <div class="irow"><span class="k">Lead-in</span><span class="v"><span class="num mono">0</span><span class="k">s</span></span></div>
+      <div class="irow"><span class="k">Picture</span><span class="v"><span class="mono">4:3 · 640 × 480</span><span class="ico">${svg('crop')}</span></span></div>
+      <div class="rule"></div>
+      <div class="isec">What goes in<span class="sp"></span><span class="ico">${svg('sliders')}</span></div>
+      <div class="rule"></div>
+      <div class="isec">Markers<span class="sp"></span><span class="ico">${svg('plus')}</span></div>
+    </div>
+  </div>
+  <div class="tbar">
+    <span class="grpx">${ico('undo')}${ico('redo')}</span>
+    <span class="grpx">${ico('pointer', 'on')}${ico('blade')}<span class="vsep"></span>${ico('snap', 'on')}${ico('chain', 'on')}${ico('ripple')}<span class="vsep"></span>${ico('img')}${ico('titles')}</span>
+    <span class="grpx">${ico('zout')}<span class="zoom"><b></b></span>${ico('zin')}${ico('expand')}${ico('dots')}</span>
+  </div>
+  <div class="tl">
+    <div class="tlmain">
+      <div class="tchead"><span class="big mono">00:02:06:02</span></div>
+      <div class="ruler">${ruler}</div>
+      <div class="heads">
+        ${head('ST1', 'Captions', '#6b7280', '', false)}
+        ${head('SRC', 'Original', '#64748b', '+6.0', true)}
+        ${head('A1', 'Hindi dub', '#22c55e', '0.0', false)}
+        ${head('A2', 'Original clips', '#22c55e', '0.0', false)}
+        <div class="empty"></div>
+      </div>
+      <div class="lanes">
+        <div class="l" style="height:60px">${caps.map(c => `<div class="sbox" style="left:${c.x}%;width:${c.w}%"></div>`).join('')}</div>
+        <div class="l" style="height:60px">${lane('#3c4a5c', '#cbd5e1', false)}</div>
+        <div class="l" style="height:60px">${lane('#2f7a4f', '#eafff0', true)}</div>
+        <div class="l" style="height:60px"></div>
+        <div class="empty"></div>
+        <div class="playhead" style="left:${PH}%"></div>
+      </div>
+    </div>
+  </div>
+  <div class="status"><span>2.Do our tendencies take time to change</span><span class="mono">640×480 · 25 fps</span><span class="sp"></span><span class="warn">277 too fast</span><span>Snap on</span><span class="ok">✓ Saved</span></div>`;
+}
+document.querySelectorAll('[data-frame-c]').forEach(f => f.innerHTML = frameC());
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.mock').forEach(m => m.classList.toggle('on', m.id === 'm-' + b.dataset.m));
+});
+</script>
+</body>
+</html>

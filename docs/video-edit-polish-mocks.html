@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — polish mocks (one colour, DaVinci clips, same heads)</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+  :root{--s950:#111214;--s900:#18191c;--s800:#232529;--s700:#34363c;--s600:#5a5d66;--s500:#8b8e98;--s400:#abadb5;--s300:#c6c8ce;--s100:#ececef;--edge:#27292d;--line:#0b0c0d}
+  *{box-sizing:border-box}
+  body{margin:0;background:#08090a;color:var(--s100);font:13px/1.4 Inter,system-ui,"Noto Sans Bengali","Nirmala UI",sans-serif}
+  header.page{padding:18px 24px 10px;max-width:1500px;margin:auto}
+  header.page h1{font-size:18px;margin:0 0 4px}
+  header.page p{margin:0;color:var(--s400)}
+  .tabs{display:flex;gap:6px;margin-top:14px}
+  .tabs button{background:var(--s900);border:1px solid var(--edge);color:var(--s300);padding:7px 14px;border-radius:8px;font:inherit;cursor:pointer}
+  .tabs button.on{background:#5866e0;border-color:#5866e0;color:#fff}
+  .mock{display:none;max-width:1500px;margin:0 auto 40px;padding:0 24px;overflow-x:auto}
+  .mock.on{display:block}
+  .notes{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:14px;max-width:1440px}
+  .notes div{background:var(--s900);border:1px solid var(--edge);border-radius:10px;padding:12px 16px}
+  .notes h3{margin:0 0 6px;font-size:14px}
+  .notes ul{margin:0;padding-left:18px;color:var(--s300);line-height:1.65}
+  .notes .new{color:#a5b4fc}.notes .gone{color:#fca5a5}
+
+  /* ---------- the window ---------- */
+  .f{width:1440px;height:860px;border:1px solid #000;background:#0b0c0d;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6);font-size:12px}
+  .mono{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+  .hi{font-family:Inter,"Nirmala UI","Noto Sans Devanagari",sans-serif}
+  .row{display:flex;align-items:center;gap:8px}
+  .sp{flex:1}
+  svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .ib{width:28px;height:28px;display:inline-grid;place-items:center;border-radius:4px;color:var(--s400);flex:none}
+  .ib.on{color:#fff;background:rgba(255,255,255,.07)}
+  .vsep{width:1px;height:16px;background:var(--edge);margin:0 4px}
+  .top{height:36px;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--s950);border-bottom:1px solid #000;flex:none}
+  .top b{font-size:12px;font-weight:600}
+  .top .dim{color:var(--s500)}
+  .tog{height:28px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;border-radius:4px;color:var(--s400)}
+  .tog.on{color:#fff}
+  .btn{height:28px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:4px;border:1px solid var(--edge);background:var(--s900);font-weight:500}
+  .upper{display:grid;grid-template-columns:1fr 380px;gap:1px;background:#000;height:420px;flex:none}
+  .pane{background:var(--s900);display:flex;flex-direction:column;min-width:0;overflow:hidden}
+  .ph{height:30px;display:flex;align-items:center;gap:6px;padding:0 6px 0 10px;border-bottom:1px solid #000;background:var(--s950);flex:none}
+  .ph .lab{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--s400)}
+  .chip{height:22px;display:inline-flex;align-items:center;padding:0 6px;border-radius:3px;font-size:11px}
+  .viewer{flex:1;background:#000;display:grid;place-items:center}
+  .pic{width:520px;height:292px;background:radial-gradient(ellipse at 40% 40%,#6b4a32 0%,#3a2a20 55%,#120e0c 100%);position:relative}
+  .pic .p{position:absolute;left:38%;top:14%;width:26%;height:86%;border-radius:45% 45% 10% 10%;background:linear-gradient(180deg,#2a1d18 0 22%,#c49a7a 22% 40%,#4a5a72 40%)}
+  .pic .c{position:absolute;left:0;right:0;bottom:7%;text-align:center}
+  .pic .c span{background:rgba(0,0,0,.5);color:#fff;font-size:14px;padding:1px 5px}
+  .trans{height:52px;border-top:1px solid #000;background:var(--s950);padding:0 12px;display:flex;flex-direction:column;justify-content:center;gap:4px;flex:none}
+  .scrub{height:2px;background:var(--s700);position:relative}
+  .scrub b{position:absolute;left:24%;top:-6px;width:2px;height:14px;background:#ef4444}
+  .itabs{display:flex;border-bottom:1px solid #000;flex:none}
+  .itabs div{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 6px;font-size:11px;color:var(--s500);border-bottom:2px solid transparent}
+  .sec{margin:8px 8px 0;border:1px solid #000;border-radius:2px;background:#141518}
+  .sech{height:32px;display:flex;align-items:center;gap:8px;padding:0 6px 0 8px;background:#1b1c20;border-bottom:1px solid #000}
+  .sech b{font-size:12px}
+  .sw{width:26px;height:14px;border-radius:7px;background:var(--s700);border:1px solid #000;position:relative;flex:none}
+  .sw i{position:absolute;top:1px;left:13px;width:10px;height:10px;border-radius:50%}
+  .rr{height:26px;display:flex;align-items:center;gap:8px;padding:0 8px}
+  .rr .k{width:76px;text-align:right;font-size:11px;color:var(--s400)}
+  .rr .sl{flex:1;height:2px;background:var(--s600);position:relative}
+  .rr .sl b{position:absolute;left:60%;top:-5px;width:12px;height:12px;border-radius:50%;background:var(--s300)}
+  .rr .v{width:60px;height:22px;border:1px solid #000;background:#0c0d0f;border-radius:2px;text-align:right;padding:0 6px;line-height:20px}
+  .tbar{height:40px;display:flex;align-items:center;gap:2px;padding:0 8px;border-bottom:1px solid #000;background:var(--s900);flex:none}
+  .tl{flex:1;display:grid;grid-template-columns:220px 1fr;grid-template-rows:32px 1fr;min-height:0;background:var(--s950)}
+  .tc{display:flex;align-items:center;padding:0 12px;font-size:20px;font-weight:500;border-right:1px solid #000;border-bottom:1px solid var(--edge);background:var(--s950)}
+  .ruler{position:relative;border-bottom:1px solid var(--edge);overflow:hidden}
+  .ruler span{position:absolute;top:6px;font-size:11px;color:var(--s500);transform:translateX(4px)}
+  .ruler i{position:absolute;bottom:0;width:1px;height:12px;background:var(--s600)}
+  .ruler em{position:absolute;bottom:0;width:1px;height:5px;background:var(--s700)}
+  .heads{border-right:1px solid #000;background:var(--s900);display:flex;flex-direction:column}
+  .lanes{position:relative;display:flex;flex-direction:column;overflow:hidden}
+  .h,.l{flex:none;border-bottom:1px solid #000;position:relative}
+  .badge{min-width:32px;height:20px;padding:0 5px;display:inline-grid;place-items:center;border-radius:3px;font:600 11px "JetBrains Mono",monospace}
+  .ms span{width:20px;height:20px;display:inline-grid;place-items:center;border-radius:3px;font-size:11px;font-weight:600;border:1px solid var(--edge);color:var(--s400);background:var(--s800)}
+  .grp{height:22px;display:flex;align-items:center;gap:6px;padding:0 10px;font-size:11px;color:var(--s500);border-bottom:1px solid #000;background:var(--s900);flex:none}
+  .lanes .grp{background:var(--s950)}
+  .clip{position:absolute;top:3px;bottom:3px;overflow:hidden}
+  .clip svg{position:absolute;left:0;width:100%}
+  .cap{position:absolute;top:6px;bottom:6px;overflow:hidden;white-space:nowrap;font-size:11px;padding:3px 4px;color:#e5e7eb}
+  .ph-line{position:absolute;top:0;bottom:0;width:2px;background:#ef4444}
+  .status{height:24px;display:flex;align-items:center;gap:14px;padding:0 10px;border-top:1px solid #000;background:var(--s950);font-size:11px;color:var(--s500);flex:none}
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Video edit — আরও সুন্দর করার Mock</h1>
+  <p>"এখন" = আজ অ্যাপে যা বসানো (Mock C, ১২px পর্যন্ত লেখা)। Mock D-তে তিনটে জিনিস বদলেছে: একটাই accent রঙ, DaVinci-র মতো ক্লিপ, এক ছাঁচের ট্র্যাক হেডার। পেজটা 100% জুমে দেখুন।</p>
+  <div class="tabs"><button class="on" data-m="now">এখন</button><button data-m="d">Mock D · এক রঙ + DaVinci ক্লিপ + এক ছাঁচের হেডার</button></div>
+</header>
+<section class="mock on" id="m-now"><div class="f" data-v="now"></div>
+  <div class="notes">
+    <div><h3>এখন যা চোখে লাগে</h3><ul>
+      <li>রঙ ছয়-সাতটা: বেগুনি Export, হলুদ 84% আর too fast, আকাশি ST1, নীল-সবুজ SRC, বেগুনি A1, লাল M, হলুদ S।</li>
+      <li>প্রতিটা ক্লিপের মাথায় নম্বর আর রঙিন চৌকো; ক্লিপের নাম নেই।</li>
+      <li>হেডারগুলো আলাদা ছাঁচ: Original-এ slider, A1-এ শুধু M S আর নাম, A2-তে শুধু নাম।</li>
+      <li>প্যানেলের মাথা তিন রকম: Effects Library বড় হাতের, Project আইকন সহ, Timeline মোটা শিরোনাম।</li>
+    </ul></div>
+    <div><h3>যা ঠিক আছে</h3><ul>
+      <li>লেখা ১০/১১/১২px পূর্ণ পিক্সেলে, বার DaVinci-র উচ্চতায়।</li>
+      <li>Inspector-এর অংশ, সারি আর মানের বাক্স DaVinci-র মাপে।</li>
+    </ul></div>
+  </div>
+</section>
+<section class="mock" id="m-d"><div class="f" data-v="d"></div>
+  <div class="notes">
+    <div><h3>কী বদলায়</h3><ul>
+      <li class="new"><b>একটাই accent:</b> নীল (#7c86f0) শুধু চালু/বাছা জিনিসে — Export, Inspector ট্যাবের দাগ, switch, বাছা ক্লিপের বর্ডার। লাল শুধু প্লেহেড আর চালু M। হলুদ শুধু সতর্কতার লেখায়। বাকি সব ধূসর।</li>
+      <li class="new"><b>ক্লিপ DaVinci-র মতো:</b> অডিও সবুজ, ওয়েভ হালকা সাদা-সবুজ; নিচে সরু পটিতে নাম ("17 · जीवन तो…"), শুধু জায়গা থাকলে। বাছা ক্লিপে সাদা বর্ডার। মাথার নম্বর আর রঙিন চৌকো নেই।</li>
+      <li class="new"><b>এক ছাঁচের হেডার:</b> প্রতিটা ট্র্যাকে একই সারি — ব্যাজ · লক · S · M · মান — নিচে নাম। ব্যাজ সব ধূসর; বাঁদিকের দাগ শুধু ধরন বোঝায়: ক্যাপশন ধূসর, অডিও সবুজ।</li>
+      <li class="new"><b>প্যানেলের মাথা এক রকম:</b> 30px, ১১px বড় হাতের লেবেল, ডানে একই মাপের আইকন — Library, Viewer, Inspector, Timeline সবখানে।</li>
+    </ul></div>
+    <div><h3>কোথায় গেল</h3><ul>
+      <li>Original-এর level slider → হেডারে শুধু মান (+6.0); টেনে বা Mix-এ বদলানো।</li>
+      <li>"84%" হলুদ চিপ → ধূসর লেখা; ক্লিক করলে আগের মতো Fit।</li>
+      <li>লাইন ধরে রঙ চাইলে টাইমলাইনের ⋯ → Clip colours (আগের মতোই থাকছে)।</li>
+      <li class="gone">ক্লিপের মাথার নম্বর ব্যাজ — নম্বর এখন নিচের নামের পটিতে।</li>
+    </ul></div>
+  </div>
+</section>
+<script>
+const I={film:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',lib:'<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M9 4v16"/>',insp:'<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M15 4v16"/>',mix:'<path d="M6 4v16M12 4v16M18 4v16"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',crop:'<path d="M6 2v16h16M2 6h16v16"/>',expand:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',dots:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',snap:'<path d="M6 4v8a6 6 0 0 0 12 0V4M6 8h4M14 8h4"/>',ripple:'<path d="M4 12h12M12 7l5 5-5 5M20 5v14"/>',pointer:'<path d="M6 3l12 9-6 1-3 6z"/>',blade:'<path d="M5 19L19 5M14 5h5v5"/>',link:'<path d="M9 7H7a5 5 0 0 0 0 10h2M15 7h2a5 5 0 0 1 0 10h-2M8 12h8"/>',undo:'<path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/>',hist:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',zout:'<circle cx="11" cy="11" r="6"/><path d="M8 11h6M20 20l-4.5-4.5"/>',zin:'<circle cx="11" cy="11" r="6"/><path d="M8 11h6M11 8v6M20 20l-4.5-4.5"/>',lock:'<rect x="6" y="11" width="12" height="9" rx="1.5"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/>',play:'<path d="M7 5l12 7-12 7z" fill="currentColor"/>',first:'<path d="M18 5l-9 7 9 7zM6 5v14"/>',last:'<path d="M6 5l9 7-9 7zM18 5v14"/>',out:'<rect x="4" y="5" width="16" height="12" rx="1.5"/><path d="M9 21h6"/>',sliders:'<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',cc:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h4M7 14h6"/>',arrow:'<path d="M4 12h12M12 7l5 5-5 5"/>'};
+const svg=(k,s='')=>`<svg class="i" style="${s}" viewBox="0 0 24 24">${I[k]}</svg>`;
+const ib=(k,on)=>`<span class="ib ${on?'on':''}">${svg(k)}</span>`;
+let seed=5;const rnd=()=>(seed=(seed*9301+49297)%233280)/233280;
+const LINES=['जीवन तो दे दूँगा','इसमें मुझे थोड़ी दिक्कत','तो आपका इच्छुक होना','किश्तों में आता है','उसी तरह रूपांतरण','धीरे धीरे बदलाव','यह आसान नहीं','पर मुमकिन है','हर दिन थोड़ा','और फिर एक दिन','सब बदल जाता है','यही तो जीवन है'];
+const clips=[];{let x=.4,n=16;while(x<97){const w=2.2+rnd()*5.6;if(x+w>99.4)break;clips.push({x,w,n:n++,t:LINES[n%LINES.length]});x+=w+.3+rnd()*1.8;}}
+const waves=clips.map(c=>{const k=Math.max(16,Math.round(c.w*10));let p='';for(let i=0;i<k;i++){const a=rnd()<.1?1:3+rnd()*15*(.55+.45*Math.sin(i/3));p+=`M${i+.5} ${20-a}V${20+a}`}return{k,p}});
+const caps=[];{let x=.3,i=0;while(x<98){const w=.9+rnd()*2.4;caps.push({x,w,t:LINES[i++%LINES.length]});x+=w+(rnd()<.3?1+rnd()*2.5:.2)}}
+const PICK=4, PH=24;
+const BYLINE=['#e8c37a','#7dd3fc','#f9a8d4','#c4b5fd'];
+
+function lane(v,dub){
+  return clips.map((c,i)=>{
+    const pick=dub&&i===PICK;
+    if(v==='now'){
+      const col=BYLINE[i%4];
+      const bg=dub?'#2f6b4a':'#2a5a41';
+      const wave=dub?'#b7f0cc':'#9fdcb6';
+      const tag=dub?`<span style="position:absolute;left:4px;top:2px;font-size:11px;font-weight:600;color:#fff;display:flex;gap:3px;align-items:center"><i style="width:7px;height:7px;border-radius:2px;background:${col}"></i><i style="width:7px;height:7px;border-radius:2px;background:#2dd4bf"></i>${c.n}</span>`:`<span style="position:absolute;left:4px;top:2px;font-size:11px;font-weight:600;color:#fff">${c.n}</span>`;
+      return `<div class="clip" style="left:${c.x}%;width:${c.w}%;background:${bg};border-radius:3px;${pick?'box-shadow:inset 0 0 0 1px #a78bfa':''}">${tag}<svg style="top:16px;height:60%" viewBox="0 0 ${waves[i].k} 40" preserveAspectRatio="none"><path d="${waves[i].p}" stroke="${wave}" stroke-width="1" vector-effect="non-scaling-stroke"/></svg></div>`;
+    }
+    const bg=dub?'#3a8a5c':'#2f6f4b', band=dub?'#2c6b47':'#255a3d';
+    const name=c.w>4.6?`<span style="position:absolute;left:0;right:0;bottom:0;height:16px;padding:0 5px;background:${band};font-size:11px;line-height:16px;color:#e8fff0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" class="hi">${c.n} · ${c.t}</span>`:'';
+    return `<div class="clip" style="left:${c.x}%;width:${c.w}%;background:${bg};border-radius:2px;border:1px solid ${pick?'#fff':'rgba(0,0,0,.45)'}"><svg style="top:3px;height:calc(100% - 22px)" viewBox="0 0 ${waves[i].k} 40" preserveAspectRatio="none"><path d="${waves[i].p}" stroke="#eafff1" stroke-width="1" opacity=".9" vector-effect="non-scaling-stroke"/></svg>${name}</div>`;
+  }).join('');
+}
+
+function frame(v){
+  const D=v==='d';
+  const ACC='#7c86f0';
+  const ruler=(()=>{let h='';for(let s=0;s<=80;s++){const x=s/80*100;if(s%20===4){const m=1+Math.floor((s+16)/40),sec=((s+16)%40)?'30':'00';h+=`<i style="left:${x}%"></i><span class="mono" style="left:${x}%">00:0${m}:${sec}:00</span>`}else h+=`<em style="left:${x}%"></em>`}return h})();
+  const ph=(label,right,icon)=> D
+    ? `<div class="ph"><span class="lab">${label}</span><span class="sp"></span>${right}</div>`
+    : `<div class="ph" style="${icon?'':''}">${icon?svg(icon,'width:16px;height:16px;color:var(--s400)'):''}<span class="lab" style="${icon?'color:var(--s100)':''}">${label}</span><span class="sp"></span>${right}</div>`;
+  // track heads
+  const tint=(c)=>`box-shadow:inset 3px 0 0 ${c}`;
+  const badgeNow=(t,c)=>`<span class="badge" style="background:${c}22;color:${c};box-shadow:inset 0 0 0 1px ${c}66">${t}</span>`;
+  const badgeD=(t)=>`<span class="badge" style="background:var(--s800);color:var(--s300);box-shadow:inset 0 0 0 1px var(--s700)">${t}</span>`;
+  const headD=(b,name,edge,val,m,h)=>`<div class="h" style="height:${h}px;${tint(edge)};padding:6px 8px 0 12px">
+      <div class="row" style="gap:4px">${badgeD(b)}<span class="ib" style="width:22px;height:22px">${svg('lock','width:14px;height:14px')}</span><span class="ms"><span>S</span> <span style="${m?'background:#b91c1c;border-color:#b91c1c;color:#fff':''}">M</span></span><span class="sp"></span><span class="mono" style="font-size:11px;color:var(--s400)">${val}</span></div>
+      <div style="margin-top:5px;font-size:12px;font-weight:600">${name}</div></div>`;
+  const heads = D ? `
+      ${headD('ST1','Captions','#6b7280','',false,60)}
+      <div class="grp">⌄ Hindi dub · 3</div>
+      ${headD('SRC','Original','#22a05a','+6.0',true,84)}
+      ${headD('A1','Hindi dub','#22a05a','0.0',false,84)}
+      ${headD('A2','Original clips','#22a05a','0.0',false,60)}` : `
+      <div class="h row" style="height:60px;${tint('#38bdf8')};padding:0 8px 0 12px">${badgeNow('ST1','#38bdf8')}<span style="font-weight:500">Captions</span><span class="sp"></span>${svg('arrow','width:14px;height:14px;color:var(--s500)')}</div>
+      <div class="grp">⌄ Hindi dub · 3</div>
+      <div class="h" style="height:84px;${tint('#22d3ee')};padding:8px 8px 0 12px"><div class="row"><span style="font-weight:500">Original</span><span class="sp"></span>${svg('lock','width:14px;height:14px;color:var(--s500)')}</div>
+        <div class="row" style="margin-top:8px">${badgeNow('SRC','#22d3ee')}<span class="ms"><span style="background:#dc2626;border-color:#dc2626;color:#fff">M</span> <span>S</span></span><span style="width:52px;height:3px;background:var(--s600);position:relative;border-radius:2px"><b style="position:absolute;left:60%;top:-5px;width:12px;height:12px;border-radius:50%;background:#cbd5e1"></b></span><span class="mono" style="font-size:11px;color:var(--s300)">+6.0 dB</span></div></div>
+      <div class="h" style="height:84px;${tint('#a78bfa')};padding:8px 8px 0 12px"><div class="row"><span class="ms"><span>M</span> <span style="background:#eab308;border-color:#eab308;color:#111">S</span></span><span style="width:52px;height:3px;background:var(--s600);position:relative;border-radius:2px"><b style="position:absolute;left:60%;top:-5px;width:12px;height:12px;border-radius:50%;background:#cbd5e1"></b></span><span class="mono" style="font-size:11px;color:var(--s300)">0.0 dB</span></div>
+        <div class="row" style="margin-top:8px">${badgeNow('A1','#a78bfa')}<span style="font-weight:500">Hindi dub</span></div></div>
+      <div class="h row" style="height:60px;${tint('#38bdf8')};padding:0 8px 0 12px">${badgeNow('A2','#38bdf8')}<span style="font-weight:500">Original clips</span><span class="sp"></span><span style="color:var(--s500)">2</span></div>`;
+  const capLane=caps.map(c=>`<div class="cap hi" style="left:${c.x}%;width:${c.w}%;background:#3a3c42;border:1px solid #4b4e56;border-radius:${D?2:3}px">${c.w>2.4?c.t:''}</div>`).join('');
+  return `
+  <div class="top">${svg('film','width:16px;height:16px;color:'+(D?'var(--s400)':'#a5b4fc'))}<b>Video edit</b><span class="dim">2.Do our tendencies take time to change · Hindi dub</span><span class="sp"></span>
+    <span class="tog">${svg('lib')}Library</span><span class="tog on">${svg('insp')}Inspector</span><span class="tog">${svg('mix')}Mix</span><span class="vsep"></span>
+    <span class="btn">${svg('out')}DaVinci</span><span class="btn" style="${D?`background:${ACC};border-color:${ACC};color:#fff`:'background:#7c3aed;border-color:#7c3aed;color:#fff'}">${svg('film')}Export MP4</span>${ib('x')}</div>
+  <div class="upper">
+    <div class="pane">
+      ${D?ph('Viewer',`<span class="chip" style="color:var(--s300)">16:9 ▾</span><span class="chip mono" style="color:var(--s300)">84%</span>${ib('cc',true)}${ib('expand')}${ib('dots')}`)
+         :`<div class="ph" style="justify-content:flex-end;background:var(--s950)"><span class="chip" style="color:var(--s300)">${svg('crop','width:14px;height:14px')} 16:9 ▾</span><span class="chip mono" style="background:rgba(245,158,11,.2);color:#fcd34d">84%</span><span class="chip" style="background:rgba(255,255,255,.1);color:#fff;font-weight:700">CC</span>${ib('expand')}${ib('dots')}</div>`}
+      <div class="viewer"><div class="pic"><div class="p"></div><div class="c hi"><span>आवाज़ के बारे में</span></div></div></div>
+      <div class="trans"><div class="scrub"><b></b></div><div class="row" style="justify-content:space-between"><span class="mono" style="font-size:15px">00:02:06:02</span><span class="row" style="gap:2px;color:var(--s300)">${ib('first')}${ib('play',true)}${ib('last')}</span><span class="mono" style="color:var(--s400)">00:06:57:02</span></div></div>
+    </div>
+    <div class="pane">
+      ${D?ph('Inspector',ib('dots')):`<div class="ph">${svg('film','width:16px;height:16px;color:var(--s400)')}<span style="font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--s100)">PROJECT</span><span style="color:var(--s500)">Nothing picked: what the MP4 will have</span></div>`}
+      <div class="itabs">${['Output','Mix','Captions'].map((t,n)=>`<div style="${n===1?`color:#fff;border-color:${D?ACC:'#818cf8'}`:''}">${svg(['film','sliders','cc'][n],'width:18px;height:18px')}${t}</div>`).join('')}</div>
+      <div class="sec"><div class="sech"><span class="sw"><i style="background:${D?ACC:'#818cf8'};${D?'':'box-shadow:0 0 4px #818cf8'}"></i></span><b>The video's own sound</b><span class="sp"></span><span class="ib" style="width:22px;height:22px">${svg('undo','width:14px;height:14px')}</span></div>
+        <div class="rr"><span class="k">Level</span><span class="sl"><b></b></span><span class="v mono">+6.0</span></div>
+        <div class="rr"><span class="k">Under the dub</span><span class="sl"><b style="left:30%"></b></span><span class="v mono">-12.0</span></div></div>
+      <div class="sec"><div class="sech"><span class="sw"><i style="left:1px;background:var(--s500)"></i></span><b style="color:var(--s400)">Music and sounds</b><span class="sp"></span><span style="font-size:11px;color:var(--s500)">no tracks yet</span></div></div>
+      <div class="sec"><div class="sech"><span class="sw"><i style="background:${D?ACC:'#818cf8'}"></i></span><b>Loudness target</b><span class="sp"></span><span class="mono" style="font-size:11px;color:var(--s400)">-14 LUFS</span></div></div>
+    </div>
+  </div>
+  <div class="tbar">${D?`<span class="lab" style="font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--s400);margin-right:10px">Timeline</span>`:`<b style="font-size:12px;margin-right:10px">Video edit</b>`}
+    ${ib('snap',true)}${ib('ripple')}${ib('pointer',true)}${ib('blade')}<span class="vsep"></span>${ib('link',true)}<span class="vsep"></span>${ib('undo')}${ib('hist')}
+    <span class="sp"></span><span class="chip" style="height:26px;border:1px solid var(--edge);border-radius:4px;background:var(--s950);padding:0 8px;font-size:12px">Captions <span style="color:var(--s500);margin-left:4px">1</span> ▾</span>${ib('zout')}<span style="width:100px;height:3px;background:var(--s700);border-radius:2px;position:relative;margin:0 4px"><b style="position:absolute;left:30%;top:-5px;width:12px;height:12px;border-radius:50%;background:${D?'var(--s300)':'#8b93f0'}"></b></span>${ib('zin')}${ib('expand')}<span class="vsep"></span>${ib('dots')}</div>
+  <div class="tl">
+    <div class="tc mono">00:02:06:02</div>
+    <div class="ruler">${ruler}</div>
+    <div class="heads">${heads}<div style="flex:1"></div></div>
+    <div class="lanes">
+      <div class="l" style="height:60px">${capLane}</div>
+      <div class="grp"></div>
+      <div class="l" style="height:84px">${lane(v,false)}</div>
+      <div class="l" style="height:84px">${lane(v,true)}</div>
+      <div class="l" style="height:60px"></div>
+      <div class="ph-line" style="left:${PH}%"></div>
+    </div>
+  </div>
+  <div class="status"><span>2.Do our tendencies take time to change · Hindi dub</span><span class="mono">640×480 · 25 fps</span><span class="sp"></span><span style="color:#fbbf24">277 too fast</span><span>Snap on</span><span style="color:#4ade80">✓ Saved</span></div>`;
+}
+document.querySelectorAll('[data-v]').forEach(f=>f.innerHTML=frame(f.dataset.v));
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.mock').forEach(m=>m.classList.toggle('on',m.id==='m-'+b.dataset.m));});
+</script>
+</body>
+</html>

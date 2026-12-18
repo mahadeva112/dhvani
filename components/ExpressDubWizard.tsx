@@ -6351,7 +6351,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     type="button"
                     onClick={() => setVideoExportOpen(true)}
                     title="Make an MP4: the video with the dub and the captions"
-                    className="h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-[12.5px] font-semibold text-white flex items-center gap-1.5 cursor-default"
+                    // Video edit's one accent (Mock D, 2026-12-18): the app's indigo, as everything picked or on.
+                    className="h-8 px-3 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-[12.5px] font-semibold text-white flex items-center gap-1.5 cursor-default"
                   >
                     <Film className="w-3.5 h-3.5" /> Export MP4
                   </button>

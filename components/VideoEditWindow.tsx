@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Clapperboard, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft } from 'lucide-react';
+import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause } from 'lucide-react';
 import type { SrtOptions } from '../services/srtService';
 import { CaptionPresetBar } from './CaptionPresetBar';
 import { TextPanel } from './TextPanel';
@@ -431,6 +431,22 @@ const readInspectorWidth = () => {
     return Number.isFinite(n) && n >= INSPECTOR_MIN && n <= INSPECTOR_MAX ? n : INSPECTOR_WIDTH;
   } catch {
     return INSPECTOR_WIDTH;
+  }
+};
+/**
+ * Mock C (2026-12-18), as DaVinci's top bar: the Library, the Inspector and the Mix meters each
+ * open from a button, kept on this computer. The Library starts closed so the picture has the room;
+ * the Inspector starts open; the meters start closed (Mix shows them).
+ */
+type PanelsShown = { library: boolean; inspector: boolean; mix: boolean };
+const PANELS_KEY = 'dhvani.videoEdit.panels';
+const PANELS_START: PanelsShown = { library: false, inspector: true, mix: false };
+const readPanels = (): PanelsShown => {
+  try {
+    const kept = JSON.parse(localStorage.getItem(PANELS_KEY) ?? 'null') as Partial<PanelsShown> | null;
+    return { ...PANELS_START, ...(kept && typeof kept === 'object' ? kept : {}) };
+  } catch {
+    return PANELS_START;
   }
 };
 /** V1 as it always was: filling the frame. */
@@ -903,8 +919,20 @@ export const VideoEditWindow: React.FC<{
       setFullscreenError(true);
     }
   }, []);
+  // Full screen always shows the whole picture, fitted (user, 2026-12-18): the zoom set before it comes back on the way out.
+  const viewBeforeFullscreen = useRef<ProgramView | null>(null);
   useEffect(() => {
-    const changed = () => setFullscreen(document.fullscreenElement === stageRef.current);
+    const changed = () => {
+      const on = document.fullscreenElement === stageRef.current;
+      setFullscreen(on);
+      if (on) {
+        viewBeforeFullscreen.current = viewRef.current;
+        setView(FIT);
+      } else if (viewBeforeFullscreen.current) {
+        setView(viewBeforeFullscreen.current);
+        viewBeforeFullscreen.current = null;
+      }
+    };
     document.addEventListener('fullscreenchange', changed);
     return () => document.removeEventListener('fullscreenchange', changed);
   }, []);
@@ -935,6 +963,8 @@ export const VideoEditWindow: React.FC<{
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      // In full screen the picture stays fitted: the wheel neither zooms it nor scrolls anything.
+      if (document.fullscreenElement === el) return;
       const box = el.getBoundingClientRect();
       zoomAround(Math.exp(-e.deltaY * 0.0015), (e.clientX - box.left) / box.width - 0.5, (e.clientY - box.top) / box.height - 0.5);
     };
@@ -1401,7 +1431,24 @@ export const VideoEditWindow: React.FC<{
   const editorListRef = useRef<HTMLDivElement | null>(null);
   /** The Effects Library kind open, and whether the Library is open (a click on the lit kind folds it to its list). */
   const [panel, setPanel] = useState<PanelId>('captions');
-  const [pageOpen, setPageOpen] = useState(true);
+  const [pageOpen, setPageOpenState] = useState(true);
+  const [panels, setPanels] = useState<PanelsShown>(readPanels);
+  const showPanel = (name: keyof PanelsShown, on: boolean) =>
+    setPanels((was) => {
+      if (was[name] === on) return was;
+      const next = { ...was, [name]: on };
+      try {
+        localStorage.setItem(PANELS_KEY, JSON.stringify(next));
+      } catch {
+        // Kept for this window only.
+      }
+      return next;
+    });
+  /** Opening a Library page opens the Library itself when it is closed. */
+  const setPageOpen = (open: boolean) => {
+    setPageOpenState(open);
+    if (open) showPanel('library', true);
+  };
   /** The kind picked under Titles and under Text effects in the tree (null: all of them), and which of the two are opened out. */
   const [librarySub, setLibrarySub] = useState<{ titles: TitleKind | null; motion: MotionKind | null }>({ titles: null, motion: null });
   /** The Library's one search, and the kind it is narrowed to (null: every kind with a match). */
@@ -1438,7 +1485,7 @@ export const VideoEditWindow: React.FC<{
   const railWidth = railWidthAt(useAppSpacing());
   const room = Math.max(0, bodyWidth - 24 - 24 - VIEWER_MIN);
   const inspectorShown = Math.round(Math.min(inspectorWidth, Math.max(INSPECTOR_NARROW, room * 0.5)));
-  const rightShown = inspectorShown;
+  const rightShown = panels.inspector ? inspectorShown : 0;
   const libraryShown = Math.round(Math.min(pageOpen ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
   const keepInspectorWidth = (w: number | null) => {
     try {
@@ -1968,15 +2015,16 @@ export const VideoEditWindow: React.FC<{
                     ? `${Math.abs(off).toFixed(2)} s ${off > 0 ? 'after' : 'before'} its voice`
                     : 'On the voice: starts on its first word, ends on its last'
                 }\n\n${captionsLinked ? 'Drag to move it with its voice' : 'Drag to move it on its own (Link is off)'} · drag an edge to go word by word · click to go there`}
-                className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] ${moving ? 'leading-[15px] pt-0.5' : 'leading-[20px]'} truncate cursor-default touch-none select-none ${
-                  n === active || n === picked || groupIds.captions.has(String(n)) ? 'bg-sky-400/35 border-sky-200 text-white' : 'bg-sky-500/15 border-sky-400/40 text-sky-100 hover:bg-sky-500/25'
+                className={`@container group absolute top-1 bottom-1 min-w-[3px] rounded-[3px] border px-1.5 text-[10.5px] ${moving ? 'leading-[15px] pt-0.5' : 'leading-[20px]'} truncate cursor-default touch-none select-none ${
+                  n === active || n === picked || groupIds.captions.has(String(n)) ? 'bg-[#55585f] border-slate-200 text-white' : 'bg-[#3a3c42] border-[#4b4e56] text-slate-200 hover:bg-[#45474e]'
                 } ${off !== null ? '!border-amber-400' : ''}`}
                 style={{ left: `${pct(cue.start)}%`, width: `${((cue.end - cue.start) / windowSeconds) * 100}%` }}
               >
-                <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-sky-200/40" />
-                {cue.text.replace(/\n/g, ' ')}
+                <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-white/25" />
+                {/* Mock C: grey boxes as DaVinci's subtitles; the words only where a box has room for them (the tip always has them) */}
+                <span className="@max-[72px]:invisible">{cue.text.replace(/\n/g, ' ')}</span>
                 {moving && <span className="block truncate text-[9.5px] leading-[12px] text-violet-200/90">{presetById(names.get(cue) ?? '')?.name ?? ''}</span>}
-                <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-sky-200/40" />
+                <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-white/25" />
                 {off !== null && (
                   <span
                     role="button"
@@ -3010,7 +3058,7 @@ export const VideoEditWindow: React.FC<{
       <PageScrollLock />
       {/* Mock A (2026-12-17): one thin flat bar, as Resolve's; whether the dub is saved sits in the status bar at the foot */}
       <header className="h-10 shrink-0 flex items-center gap-2.5 pl-3 pr-2 bg-slate-950 border-b border-black">
-        <Film className="w-4 h-4 text-indigo-300 shrink-0" aria-hidden="true" />
+        <Film className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
         <span className="text-[13px] font-semibold text-slate-100 shrink-0">Video edit</span>
         <span className="text-[11.5px] text-slate-500 truncate min-w-0">
           {projectName} <span className="text-slate-600">·</span> {targetLanguage} dub
@@ -3047,6 +3095,29 @@ export const VideoEditWindow: React.FC<{
             );
           })()}
         <span className="flex-1" />
+        {/* Mock C: the panels open from here, as DaVinci's Effects / Inspector / Mixer */}
+        <span role="group" aria-label="Panels" className="flex items-center gap-0.5">
+          {(
+            [
+              ['library', 'Library', PanelLeft, 'The Effects Library: media, captions, styles, titles, texts, effects'],
+              ['inspector', 'Inspector', PanelRight, 'The Inspector: what is picked, or the MP4 with nothing picked'],
+              ['mix', 'Mix', SlidersVertical, 'The Mix meters beside the timeline'],
+            ] as const
+          ).map(([name, label, Icon, hint]) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={panels[name]}
+              onClick={() => showPanel(name, !panels[name])}
+              title={`${hint} · click to ${panels[name] ? 'close' : 'open'}`}
+              className={`h-8 px-2.5 rounded-md flex items-center gap-2 text-[13px] cursor-default ${panels[name] ? 'text-white' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
+            >
+              <Icon className="w-4 h-4" />
+              {label}
+            </button>
+          ))}
+        </span>
+        <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
         <span className="flex items-center gap-2">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: heldCues })}</span>
         <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
             <button
@@ -3066,7 +3137,7 @@ export const VideoEditWindow: React.FC<{
             {/* Effects Library, as Resolve's: the kinds down the left, what the picked one holds beside them; a click on the lit kind folds it to the list */}
             <aside
               aria-label="Effects Library"
-              className={`${PANEL} relative shrink-0 min-h-0 flex flex-col`}
+              className={`${PANEL} relative shrink-0 min-h-0 flex-col ${panels.library ? 'flex' : 'hidden'}`}
               style={{ width: libraryShown }}
             >
               {pageOpen && (
@@ -3205,10 +3276,11 @@ export const VideoEditWindow: React.FC<{
                   ))}
                 </nav>
               {pageOpen && (
-              /* The captions list scrolls as a whole here; the other kinds scroll inside */
+              /* The captions list scrolls as a whole here; the other kinds scroll inside, and the page scrolls too
+                 whenever it is taller than the panel, so nothing is ever cut off (2026-12-18) */
               <div
-                className={`flex-1 min-w-0 min-h-0 flex flex-col gap-3 p-3 ${
-                  searching || panel === 'captions' || panel === 'fav' || panel === 'titles' || panel === 'motion' ? 'overflow-y-auto custom-scrollbar [&>*]:shrink-0' : 'overflow-hidden'
+                className={`flex-1 min-w-0 min-h-0 flex flex-col gap-3 p-3 overflow-x-hidden overflow-y-auto custom-scrollbar ${
+                  searching || panel === 'captions' || panel === 'fav' || panel === 'titles' || panel === 'motion' ? '[&>*]:shrink-0' : ''
                 }`}
               >
                 {!searching && (panel === 'titles' || panel === 'motion') && (
@@ -3464,11 +3536,14 @@ export const VideoEditWindow: React.FC<{
                 />
               )}
               </div>
-              <ViewerBar clock={clock} length={length} leadIn={leadIn} trim={trimmed ? trimNow : null} onSeek={onSeek} />
+              <ViewerBar clock={clock} length={length} leadIn={leadIn} trim={trimmed ? trimNow : null} onSeek={onSeek} onTogglePlay={onTogglePlay} />
               <div
-                className="vphead order-1 shrink-0 h-7 px-1 relative z-20 flex items-center gap-0.5 min-w-0 bg-slate-950/60 border-b border-black text-[11px] [&>:first-child]:ml-auto"
+                className="vphead order-1 shrink-0 h-7 pl-2.5 pr-1 relative z-20 flex items-center gap-0.5 min-w-0 bg-slate-950/60 border-b border-black text-[11px]"
                 onDoubleClick={(e) => e.stopPropagation()}
               >
+                {/* Mock D (2026-12-18): every panel's head the same, its name at the left as the Library's and the Inspector's */}
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">Viewer</span>
+                <span className="flex-1" />
                 <button
                   ref={frameChipRef}
                   type="button"
@@ -3476,14 +3551,14 @@ export const VideoEditWindow: React.FC<{
                   aria-expanded={frameOpen}
                   onClick={() => setFrameOpen((v) => !v)}
                   title="Frame: the MP4's shape (9:16, 1:1, 4:5), where the window sits, keyframes"
-                  className={`${chip} gap-1 pl-2 pr-1 ${frameOpen || framed ? 'text-violet-100 bg-violet-500/25' : ''}`}
+                  className={`${chip} gap-1 pl-2 pr-1 ${frameOpen || framed ? 'text-white bg-white/10' : ''}`}
                 >
                   <Crop className="w-3.5 h-3.5" />
                   <span className="font-mono">{shape}</span>
                   <ChevronDown className={`w-3 h-3 opacity-70 transition-transform ${frameOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {view.z !== 1 && (
-                  <button type="button" onClick={() => setView(FIT)} title="Back to the whole picture (double-click it, or Shift + Z)" className={`${chip} px-1.5 font-mono tabular-nums text-amber-200 bg-amber-400/20`}>
+                  <button type="button" onClick={() => setView(FIT)} title="Back to the whole picture (double-click it, or Shift + Z)" className={`${chip} px-1.5 font-mono tabular-nums text-slate-300`}>
                     {Math.round(view.z * 100)}%
                   </button>
                 )}
@@ -3500,42 +3575,36 @@ export const VideoEditWindow: React.FC<{
                     <PersonStanding className="w-3.5 h-3.5" />
                   </button>
                 )}
-                <button
-                  type="button"
-                  aria-pressed={Boolean(platform)}
-                  onClick={nextPlatform}
-                  title={`Safe area: ${platform ? SAFE_PLATFORMS.find((p) => p.id === platform)?.label : 'Off'} · click for ${SAFE_PLATFORMS.map((p) => p.label).join(', ')} or Off: where the app's buttons cover the picture (preview only)`}
-                  className={`${chip} gap-1 px-1.5 ${platform ? 'text-rose-100 bg-rose-500/25' : ''}`}
-                >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  {platform && <span>{SAFE_PLATFORMS.find((p) => p.id === platform)?.label}</span>}
-                </button>
-                <ProxyChip proxy={proxy} className={chip} />
-                <button
-                  type="button"
-                  aria-pressed={compare}
-                  onClick={() => setCompare((v) => !v)}
-                  title={compare ? 'A|B on: the left half as it was, the right half with its look. Click to turn off' : 'A|B: compare the look, the left half as it was and the right half graded (preview only)'}
-                  className={`${chip} px-1.5 text-[10px] font-bold ${compare ? 'text-sky-100 bg-sky-500/25' : 'text-slate-400'}`}
-                >
-                  A|B
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={scopesOpen}
-                  onClick={() => setScopesOpen((v) => !v)}
-                  title="Scopes: waveform, vectorscope and histogram of the picture at the playhead, through its look"
-                  aria-label="Scopes"
-                  className={`${chip} w-6 ${scopesOpen ? 'text-white bg-white/15' : ''}`}
-                >
-                  <Activity className="w-3.5 h-3.5" />
-                </button>
+                {/* Mock C: a picture tool shows here only while it is on; each is in ⋯ to turn on */}
+                {platform && (
+                  <button
+                    type="button"
+                    aria-pressed
+                    onClick={nextPlatform}
+                    title={`Safe area: ${SAFE_PLATFORMS.find((p) => p.id === platform)?.label} · click for ${SAFE_PLATFORMS.map((p) => p.label).join(', ')} or Off: where the app's buttons cover the picture (preview only)`}
+                    className={`${chip} gap-1 px-1.5`}
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>{SAFE_PLATFORMS.find((p) => p.id === platform)?.label}</span>
+                  </button>
+                )}
+                {proxy.state !== 'none' && <ProxyChip proxy={proxy} className={chip} />}
+                {compare && (
+                  <button type="button" aria-pressed onClick={() => setCompare(false)} title="A|B on: the left half as it was, the right half with its look. Click to turn off" className={`${chip} px-1.5 text-[11px] font-bold`}>
+                    A|B
+                  </button>
+                )}
+                {scopesOpen && (
+                  <button type="button" aria-pressed onClick={() => setScopesOpen(false)} title="Scopes are open: click to close them" aria-label="Scopes" className={`${chip} w-6`}>
+                    <Activity className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-pressed={showCaptions}
                   onClick={() => setShowCaptions((v) => !v)}
                   title={showCaptions ? 'Hide the captions in the preview (the MP4 is set in Export)' : 'Show the captions in the preview'}
-                  className={`${chip} px-1.5 text-[10px] font-bold ${showCaptions ? 'text-amber-200 bg-amber-400/20' : 'text-slate-400'}`}
+                  className={`${chip} px-1.5 text-[11px] font-bold ${showCaptions ? 'text-white' : 'text-slate-500'}`}
                 >
                   CC
                 </button>
@@ -3605,6 +3674,65 @@ export const VideoEditWindow: React.FC<{
                         <span className="flex-1">Thirds grid</span>
                         <span className={`w-4 h-4 rounded grid place-items-center border ${thirds ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{thirds && <Check className="w-3 h-3" />}</span>
                       </button>
+                      {/* Mock C: what sat in the bar all the time; each shows in the bar again while it is on */}
+                      <div aria-hidden="true" className="my-1 border-t border-white/10" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={nextPlatform}
+                        title={`Where a phone app's buttons cover the picture (preview only): ${SAFE_PLATFORMS.map((p) => p.label).join(', ')} or Off`}
+                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
+                      >
+                        <Smartphone className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">App buttons</span>
+                        <span className="text-slate-400">{platform ? SAFE_PLATFORMS.find((p) => p.id === platform)?.label : 'Off'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={compare}
+                        onClick={() => setCompare((v) => !v)}
+                        title="A|B: the left half as it was, the right half with its look (preview only)"
+                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
+                      >
+                        <Columns2 className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">Compare the look (A|B)</span>
+                        <span className={`w-4 h-4 rounded grid place-items-center border ${compare ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{compare && <Check className="w-3 h-3" />}</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={scopesOpen}
+                        onClick={() => setScopesOpen((v) => !v)}
+                        title="Waveform, vectorscope and histogram of the picture at the playhead, through its look"
+                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
+                      >
+                        <Activity className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">Scopes</span>
+                        <span className={`w-4 h-4 rounded grid place-items-center border ${scopesOpen ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{scopesOpen && <Check className="w-3 h-3" />}</span>
+                      </button>
+                      {proxy.state === 'none' && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMoreOpen(false);
+                            proxy.make();
+                          }}
+                          disabled={proxy.smallAlready !== null}
+                          title={
+                            proxy.error
+                              ? `The proxy could not be made: ${proxy.error} · click to try again`
+                              : proxy.smallAlready !== null
+                                ? `This video is ${proxy.smallAlready}p: light enough to edit as it is`
+                                : 'A light copy to edit with, so a big video plays and scrubs smoothly. Exports still use the original.'
+                          }
+                          className={`w-full h-8 px-2 rounded-md flex items-center gap-2 text-left hover:bg-white/5 disabled:opacity-40 disabled:hover:bg-transparent cursor-default ${proxy.error ? 'text-rose-200' : 'text-slate-200'}`}
+                        >
+                          <Film className="w-3.5 h-3.5 text-slate-400" />
+                          <span className="flex-1">Make a proxy</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -3658,7 +3786,7 @@ export const VideoEditWindow: React.FC<{
             {/* Inspector: what was picked last (a video clip, a text, a caption); with nothing picked, the project and what the MP4 will have */}
             <aside
               aria-label="Inspector"
-              className={`${PANEL} relative shrink-0 min-h-0 flex flex-col`}
+              className={`${PANEL} relative shrink-0 min-h-0 flex-col ${panels.inspector ? 'flex' : 'hidden'}`}
               style={{ width: inspectorShown }}
             >
               <div
@@ -3685,7 +3813,7 @@ export const VideoEditWindow: React.FC<{
                 className="absolute -left-[4px] top-0 bottom-0 z-20 w-[7px] cursor-col-resize hover:bg-indigo-400/40 focus-visible:bg-indigo-400/60 focus:outline-none"
               />
               <div className="vphead h-7 shrink-0 flex items-center gap-2 pl-2.5 pr-1 bg-slate-950/60 border-b border-black min-w-0">
-                {screenFind ? <ScanText className="w-4 h-4 text-fuchsia-300 shrink-0" /> : motionOpen ? <Orbit className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'clip' ? <Clapperboard className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'text' ? <Type className="w-4 h-4 text-fuchsia-300 shrink-0" /> : shown === 'caption' ? <Subtitles className="w-4 h-4 text-amber-300 shrink-0" /> : shown === 'look' ? <Contrast className="w-4 h-4 text-orange-300 shrink-0" /> : shown === 'main' ? <Move className="w-4 h-4 text-violet-300 shrink-0" /> : shown === 'audio' ? <AudioLines className="w-4 h-4 text-indigo-300 shrink-0" /> : <Film className="w-4 h-4 text-slate-400 shrink-0" />}
+                {/* Mock D: no coloured kind icon; the name says what is picked */}
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">{screenFind ? 'Screen text' : motionOpen ? 'Motion' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
                 <span className="text-[11px] text-slate-500 truncate">
                   {screenFind
@@ -3808,7 +3936,7 @@ export const VideoEditWindow: React.FC<{
                   className="px-1"
                 />
               )}
-              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${(shown === 'text' || (tabKind === 'project' && tabNow === 'captions') || (tabKind === 'caption' && tabNow === 'style')) && !motionOpen && !screenFind ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar'}`}>
+              <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${(shown === 'text' || (tabKind === 'project' && tabNow === 'captions') || (tabKind === 'caption' && tabNow === 'style')) && !motionOpen && !screenFind ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar [&>*]:shrink-0'}`}>
                 {screenFind ? (
                   <ScreenTextInspector
                     screen={screen}
@@ -4109,7 +4237,7 @@ export const VideoEditWindow: React.FC<{
                     onClick={() => setBlade(false)}
                     title="Select (A): pick, move and trim"
                     aria-label="Select"
-                    className={`w-7 h-7 rounded-md flex items-center justify-center cursor-default ${!blade ? 'bg-violet-500/20 text-violet-100 ring-1 ring-violet-400/60' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
+                    className={`w-8 h-8 rounded-md flex items-center justify-center cursor-default ${!blade ? 'text-white' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
                   >
                     <MousePointer2 className="w-3.5 h-3.5" />
                   </button>
@@ -4119,7 +4247,7 @@ export const VideoEditWindow: React.FC<{
                     onClick={() => setBlade(!blade)}
                     title="Blade (B): a click cuts a clip, a line of the dub or a caption there · Esc or A ends it"
                     aria-label="Blade"
-                    className={`w-7 h-7 rounded-md flex items-center justify-center cursor-default ${blade ? 'bg-rose-500/20 text-rose-100 ring-1 ring-rose-400/60' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
+                    className={`w-8 h-8 rounded-md flex items-center justify-center cursor-default ${blade ? 'text-rose-300' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
                   >
                     <Slice className="w-3.5 h-3.5" />
                   </button>
@@ -4135,10 +4263,9 @@ export const VideoEditWindow: React.FC<{
                         : 'Link (Ctrl + Shift + L): off. The dub and its captions move on their own; a caption moved off its voice shows by how much. Click to move them together again.'
                     }
                     aria-label="Link"
-                    className={`h-7 px-2 rounded-md flex items-center gap-1 text-[11.5px] cursor-default ${captionsLinked ? 'bg-violet-500/20 text-violet-100 ring-1 ring-violet-400/60' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
+                    className={`w-8 h-8 rounded-md flex items-center justify-center cursor-default ${captionsLinked ? 'text-white' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
                   >
                     {captionsLinked ? <Link2 className="w-3.5 h-3.5" /> : <Unlink2 className="w-3.5 h-3.5" />}
-                    {captionsLinked ? 'Linked' : 'Unlinked'}
                   </button>
                 )}
                 {insertLane.tools}
@@ -4169,7 +4296,7 @@ export const VideoEditWindow: React.FC<{
               />
             )}
             </div>
-            <MixMeters source={trackPeaks?.source} synth={trackPeaks?.synth} isPlaying={clock.isPlaying} />
+            {panels.mix && <MixMeters source={trackPeaks?.source} synth={trackPeaks?.synth} isPlaying={clock.isPlaying} />}
           </section>
         </div>
       </div>
@@ -4180,6 +4307,12 @@ export const VideoEditWindow: React.FC<{
         keptLength={trimmed ? keptLength + leadIn : null}
         snap={snap}
         saveState={saveState}
+        fast={fast}
+        maxCps={maxCps}
+        onFast={() => {
+          setPanel('captions');
+          setPageOpen(true);
+        }}
       />
     </div>,
     document.getElementById('root') ?? document.body
@@ -4237,10 +4370,14 @@ const StatusBar: React.FC<{
   keptLength: number | null;
   snap: boolean;
   saveState?: 'saved' | 'saving' | 'error';
-}> = ({ name, language, size, keptLength, snap, saveState }) => {
+  /** Captions read faster than the limit (Mock C: here, not over the caption list); a click opens Captions. */
+  fast: number;
+  maxCps: number;
+  onFast: () => void;
+}> = ({ name, language, size, keptLength, snap, saveState, fast, maxCps, onFast }) => {
   const fps = useTimecodeFps();
   return (
-    <footer className="h-6 shrink-0 flex items-center gap-4 px-3 bg-slate-950 border-t border-black text-[10.5px] text-slate-500 whitespace-nowrap overflow-hidden">
+    <footer className="h-[24px] shrink-0 flex items-center gap-4 px-3 bg-slate-950 border-t border-black text-[10.5px] text-slate-500 whitespace-nowrap overflow-hidden">
       <span className="truncate min-w-0 text-slate-400">
         {name} <span className="text-slate-600">·</span> {language} dub
       </span>
@@ -4253,6 +4390,11 @@ const StatusBar: React.FC<{
         </span>
       )}
       <span className="flex-1" />
+      {fast > 0 && (
+        <button type="button" onClick={onFast} title={`Captions with more than ${maxCps} characters a second are hard to read · click to see them`} className="text-amber-300 hover:text-amber-200 cursor-default">
+          {fast} too fast
+        </button>
+      )}
       <span className={snap ? 'text-slate-400' : 'text-slate-600'} title="Snap (N)">
         Snap {snap ? 'on' : 'off'}
       </span>
@@ -4268,9 +4410,9 @@ const StatusBar: React.FC<{
  * Mock A (2026-12-17): the bar under the picture, as Resolve's viewer. The
  * playhead's timecode (click it to type a time), a scrub line over the whole
  * timeline with the MP4's In–Out lit and V1's cut-out pieces struck, and the
- * length. No play buttons: Space plays.
+ * length; under it (Mock C, 2026-12-18) start, play and end in the middle, as DaVinci's.
  */
-const ViewerBar: React.FC<{ clock: ReviewClock; length: number; leadIn: number; trim: VideoTrim | null; onSeek: (t: number) => void }> = ({ clock, length, leadIn, trim, onSeek }) => {
+const ViewerBar: React.FC<{ clock: ReviewClock; length: number; leadIn: number; trim: VideoTrim | null; onSeek: (t: number) => void; onTogglePlay: () => void }> = ({ clock, length, leadIn, trim, onSeek, onTogglePlay }) => {
   const head = useRef<HTMLSpanElement>(null);
   const from = -leadIn;
   const span = Math.max(0.001, length + leadIn);
@@ -4301,9 +4443,8 @@ const ViewerBar: React.FC<{ clock: ReviewClock; length: number; leadIn: number; 
   const cutOut = trim ? v1Pieces(trim).filter((p) => p.removed) : [];
   const band = (a: number, b: number) => ({ left: `${at(a)}%`, width: `${Math.max(0, at(b) - at(a))}%` });
   return (
-    <div className="@container order-3 shrink-0 h-8 flex items-center gap-3 px-2.5 bg-slate-950/60 border-t border-black text-[11px] text-slate-500" onDoubleClick={(e) => e.stopPropagation()}>
-      <TimecodeField time={clock.currentTime} isPlaying={clock.isPlaying} getLiveTime={clock.getLiveTime} offset={leadIn} onSeek={onSeek} className="text-[12.5px] text-white" />
-      <div role="presentation" title="Click or drag to move the playhead" className="relative flex-1 min-w-0 h-5 cursor-default touch-none" onPointerDown={scrub}>
+    <div className="@container order-3 shrink-0 flex flex-col px-3 pb-1 bg-slate-950/60 border-t border-black text-[11px] text-slate-500" onDoubleClick={(e) => e.stopPropagation()}>
+      <div role="presentation" title="Click or drag to move the playhead" className="relative h-5 cursor-default touch-none" onPointerDown={scrub}>
         <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 bg-slate-700" />
         {ends && (
           <span aria-hidden="true" title="In – Out: what the MP4 keeps" className="absolute top-1/2 h-1.5 -translate-y-1/2 bg-indigo-500/35 border-x-2 border-indigo-300" style={band(ends.start, ends.end)} />
@@ -4313,12 +4454,29 @@ const ViewerBar: React.FC<{ clock: ReviewClock; length: number; leadIn: number; 
         ))}
         <span ref={head} aria-hidden="true" className="absolute top-0.5 bottom-0.5 w-[2px] -ml-px rounded-full pointer-events-none" style={{ backgroundColor: PLAYHEAD_RED }} />
       </div>
-      {ends && (
-        <span className="hidden @[46rem]:inline font-mono tabular-nums whitespace-nowrap">
-          In <span className="text-slate-300">{formatTimecode(ends.start + leadIn)}</span> · Out <span className="text-slate-300">{formatTimecode(ends.end + leadIn)}</span>
+      {/* Mock C: the play buttons in the middle under the picture, as DaVinci's viewer */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 h-[30px]">
+        <TimecodeField time={clock.currentTime} isPlaying={clock.isPlaying} getLiveTime={clock.getLiveTime} offset={leadIn} onSeek={onSeek} className="justify-self-start text-[15px] text-white" />
+        <span role="group" aria-label="Play" className="flex items-center gap-1 text-slate-300">
+          <button type="button" onClick={() => onSeek(-leadIn)} title="Go to the start (Home)" aria-label="Go to the start" className="w-[26px] h-[26px] rounded-md grid place-items-center hover:text-white hover:bg-slate-800 cursor-default">
+            <SkipBack className="w-4 h-4" />
+          </button>
+          <button type="button" onClick={onTogglePlay} title={clock.isPlaying ? 'Pause (Space)' : 'Play (Space)'} aria-label={clock.isPlaying ? 'Pause' : 'Play'} className="w-8 h-[26px] rounded-md grid place-items-center text-white hover:bg-slate-800 cursor-default">
+            {clock.isPlaying ? <Pause className="w-[18px] h-[18px]" fill="currentColor" /> : <Play className="w-[18px] h-[18px]" fill="currentColor" />}
+          </button>
+          <button type="button" onClick={() => onSeek(length)} title="Go to the end (End)" aria-label="Go to the end" className="w-[26px] h-[26px] rounded-md grid place-items-center hover:text-white hover:bg-slate-800 cursor-default">
+            <SkipForward className="w-4 h-4" />
+          </button>
         </span>
-      )}
-      <span className="font-mono tabular-nums text-slate-300" title="The timeline's length">{formatTimecode(length + leadIn)}</span>
+        <span className="justify-self-end flex items-center gap-3 whitespace-nowrap">
+          {ends && (
+            <span className="hidden @[46rem]:inline font-mono tabular-nums">
+              In <span className="text-slate-300">{formatTimecode(ends.start + leadIn)}</span> · Out <span className="text-slate-300">{formatTimecode(ends.end + leadIn)}</span>
+            </span>
+          )}
+          <span className="font-mono tabular-nums text-[13px] text-slate-400" title="The timeline's length">{formatTimecode(length + leadIn)}</span>
+        </span>
+      </div>
     </div>
   );
 };
@@ -4363,10 +4521,9 @@ const ProjectPanel: React.FC<{
   );
   return (
     <>
-      <div className="rounded-xl border border-edge p-3 flex flex-col gap-2 bg-[linear-gradient(135deg,rgba(139,92,246,.12),#0f1013_60%)]">
-        <div className="flex items-center gap-2 text-[12.5px] font-semibold text-slate-100">
-          <Film className="w-4 h-4 text-violet-300" /> The MP4
-        </div>
+      {/* Mock C (2026-12-18): names and values only; how-to sentences are on hover */}
+      <div className="rounded-md border border-edge p-3 flex flex-col gap-2.5 bg-[#0f1013]" title="Export it from the top right: an MP4, or a DaVinci timeline">
+        <div className="flex items-center gap-2 text-[13.5px] font-semibold text-slate-100">The MP4</div>
         {row(
           'Length',
           <>
@@ -4399,7 +4556,7 @@ const ProjectPanel: React.FC<{
                 }}
                 className="w-16 h-6 px-1.5 rounded-md bg-slate-950/60 border border-edge font-mono tabular-nums text-[12px] text-slate-100 focus:outline-none focus:border-violet-400"
               />
-              <span className="text-slate-500">s of black before it starts</span>
+              <span className="text-slate-500">s</span>
             </span>
           )}
         {row(
@@ -4414,7 +4571,6 @@ const ProjectPanel: React.FC<{
             </button>
           </span>
         )}
-        <p className="text-[11px] text-slate-500">Export it from the top right: an MP4, or a DaVinci timeline.</p>
       </div>
       <div className="flex items-center gap-1.5 px-0.5 pt-1">
         <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">What goes in</span>
@@ -4425,18 +4581,15 @@ const ProjectPanel: React.FC<{
       </div>
       <ul className="rounded-xl border border-edge bg-[#0f1013] overflow-hidden">
         {parts.map((p, n) => (
-          <li key={p.label} className={`flex items-start gap-2.5 px-3 py-2 text-[12px] ${n ? 'border-t border-edge' : ''}`}>
-            <span className="mt-[5px] w-2 h-2 rounded-[3px] shrink-0" style={{ backgroundColor: p.on ? p.color : '#3a3b46' }} />
-            <span className="flex-1 min-w-0 flex flex-col">
-              <span className={p.on ? 'text-slate-200' : 'text-slate-500'}>{p.label}</span>
-              <span className="text-[10.5px] text-slate-500">{p.hint}</span>
-            </span>
+          <li key={p.label} title={p.hint} className={`flex items-center gap-2.5 px-3 h-8 text-[12px] ${n ? 'border-t border-edge' : ''}`}>
+            <span className="w-2 h-2 rounded-[3px] shrink-0" style={{ backgroundColor: p.on ? p.color : '#3a3b46' }} />
+            <span className={`flex-1 min-w-0 truncate ${p.on ? 'text-slate-200' : 'text-slate-500'}`}>{p.label}</span>
           </li>
         ))}
       </ul>
       {!captionsShown && captions > 0 && <p className="px-1 text-[11px] text-slate-500">The captions are hidden in the preview only (CC on the picture).</p>}
       <div className="flex items-center gap-1.5 px-0.5 pt-1">
-        <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Markers{markers.length ? ` · ${markers.length}` : ''}</span>
+        <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold" title="Shift + M on the timeline marks the playhead, for notes of your own. Nothing renders or exports them.">Markers{markers.length ? ` · ${markers.length}` : ''}</span>
         <span className="flex-1" />
         {onMarkersChange && (
           <button
@@ -4450,9 +4603,7 @@ const ProjectPanel: React.FC<{
           </button>
         )}
       </div>
-      {markers.length === 0 ? (
-        <p className="px-1 text-[11px] text-slate-500">None yet: Shift + M on the timeline marks the playhead, for notes of your own. Nothing renders or exports them.</p>
-      ) : (
+      {markers.length > 0 && (
         <ul className="rounded-xl border border-edge bg-[#0f1013] overflow-hidden">
           {markers.map((m, n) => (
             <li key={m.id} className={`group flex items-center gap-2 px-2 h-9 text-[12px] ${n ? 'border-t border-edge' : ''}`}>
@@ -4490,7 +4641,6 @@ const ProjectPanel: React.FC<{
           ))}
         </ul>
       )}
-      <p className="px-1 text-[11px] text-slate-500 leading-snug">Pick a clip, a text or a caption on the timeline to change it here.</p>
     </>
   );
 };

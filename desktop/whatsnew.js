@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.192',
+    changes: [
+      'Video edit has a calmer, DaVinci-like look: sharp text in whole-pixel sizes, slimmer bars and buttons, one blue for what is on, and the same simple head on every track. Clips show their number and words along the bottom.',
+      'Library, Inspector and Mix open from buttons at the top; the play buttons sit under the picture; side panels scroll when they are long; and full screen always fits the whole picture.',
+    ],
+  },
+  {
     version: '1.5.191',
     changes: [
       'In Video edit, scroll video and audio tracks separately. Drag the divider to give either side more room, or double-click it to split the space evenly.',

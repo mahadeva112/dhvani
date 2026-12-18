@@ -40,13 +40,16 @@ export const InspectorCard: React.FC<{
   const shown = (!foldable || open) && children && on !== false;
   const titleRow = (
     <>
-      <span className="text-[12px] font-semibold text-slate-100 truncate">{title}</span>
-      <span className="flex-1 min-w-0 text-right text-[11px] text-slate-500 truncate">{value}</span>
+      <span className="text-[13px] font-semibold text-slate-100 truncate">{title}</span>
+      <span className="ve-small flex-1 min-w-0 text-right text-[11px] text-slate-400 truncate">{value}</span>
     </>
   );
+  // DaVinci's Inspector sizes (user, 2026-12-18): a 32 px header band with its switch at the left,
+  // 13 px name, 26 px rows with an 11 px label set right and a 22 px value box.
   return (
-    <section data-inspector-section="" className={`group/section flex flex-col ${toggleDisabled ? 'opacity-60' : ''}`}>
-      <div className="flex items-center gap-1.5 h-8 pl-1.5 pr-1 rounded-md bg-[#17181d] border border-[#22242a]">
+    <section data-inspector-section="" className={`group/section flex flex-col rounded-[2px] border border-black/70 bg-[#141518] ${toggleDisabled ? 'opacity-60' : ''}`}>
+      <div className="flex items-center gap-2 h-[32px] pl-2 pr-1 bg-[#1b1c20] border-b border-black/70">
+        {on !== undefined && onToggle && <InspectorToggle label={title} on={on} onChange={onToggle} disabled={toggleDisabled} />}
         {foldable && on === undefined ? (
           <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex-1 min-w-0 flex items-center gap-1.5 h-full cursor-default">
             <ChevronDown className={`w-3.5 h-3.5 text-slate-500 shrink-0 transition-transform ${open ? '' : '-rotate-90'}`} />
@@ -62,22 +65,21 @@ export const InspectorCard: React.FC<{
             disabled={resetDisabled}
             title={resetTip ?? `Reset ${title}`}
             aria-label={`Reset ${title}`}
-            className="w-6 h-6 shrink-0 rounded text-slate-500 hover:text-slate-100 hover:bg-white/5 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-500 grid place-items-center cursor-default"
+            className="w-6 h-6 shrink-0 rounded text-slate-400 hover:text-slate-100 hover:bg-white/5 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400 grid place-items-center cursor-default"
           >
-            <RotateCcw className="w-3 h-3" />
+            <RotateCcw className="w-3.5 h-3.5" />
           </button>
         )}
-        {on !== undefined && onToggle && <InspectorToggle label={title} on={on} onChange={onToggle} disabled={toggleDisabled} />}
       </div>
-      {shown && <div className="px-1.5 pt-2.5 pb-1 flex flex-col gap-2.5">{children}</div>}
+      {shown && <div className="px-2 py-2 flex flex-col gap-1.5">{children}</div>}
     </section>
   );
 };
 
 /** A label and its control on one line. */
 export const InspectorRow: React.FC<{ label: React.ReactNode; children: React.ReactNode }> = ({ label, children }) => (
-  <div className="flex items-center justify-between gap-3 text-[12px]">
-    <span className="text-slate-400 min-w-0">{label}</span>
+  <div className="flex items-center justify-between gap-3 min-h-[26px] text-[13px]">
+    <span className="ve-small text-[11px] text-slate-400 min-w-0">{label}</span>
     {children}
   </div>
 );
@@ -90,9 +92,9 @@ export const InspectorToggle: React.FC<{ on: boolean; onChange: (on: boolean) =>
     aria-label={label}
     disabled={disabled}
     onClick={() => onChange(!on)}
-    className={`shrink-0 w-9 h-5 rounded-full relative transition-colors cursor-default disabled:opacity-50 ${on ? 'bg-violet-500' : 'bg-slate-700'}`}
+    className={`shrink-0 w-[26px] h-[14px] rounded-full relative transition-colors cursor-default disabled:opacity-50 border border-black/60 ${on ? 'bg-slate-700' : 'bg-slate-800'}`}
   >
-    <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
+    <span className={`absolute top-[1px] w-[10px] h-[10px] rounded-full transition-all ${on ? 'left-[13px] bg-indigo-400 shadow-[0_0_4px_rgba(129,140,248,0.8)]' : 'left-[1px] bg-slate-500'}`} />
   </button>
 );
 
@@ -106,12 +108,12 @@ export const InspectorRange: React.FC<{ label: string; value: number; min: numbe
   shown,
   onChange,
 }) => (
-  <label className="flex items-center gap-2 min-w-0 text-[12px]">
-    <span className="w-[84px] shrink-0 text-slate-400 truncate" title={label}>
+  <label className="flex items-center gap-2 h-[26px] min-w-0">
+    <span className="ve-small w-[84px] shrink-0 text-right text-[11px] text-slate-400 truncate" title={label}>
       {label}
     </span>
-    <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className="flex-1 min-w-0 accent-violet-500" />
-    <span className="w-[58px] shrink-0 text-right font-mono text-slate-100 tabular-nums truncate">{shown}</span>
+    <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className="flex-1 min-w-0 h-[14px] accent-slate-300" />
+    <span className="w-[66px] h-[22px] shrink-0 px-1.5 rounded-[2px] border border-black bg-[#0c0d0f] text-right font-mono text-[13px] leading-[20px] text-slate-100 tabular-nums truncate">{shown}</span>
   </label>
 );
 
@@ -177,11 +179,11 @@ export function InspectorTabs<T extends string>({
             aria-selected={on}
             title={hint ?? name}
             onClick={() => onChange(id)}
-            className={`flex-1 min-w-0 flex flex-col items-center gap-0.5 pt-1.5 pb-1 -mb-px border-b-2 text-[10.5px] cursor-default transition-colors ${
-              on ? 'text-violet-100 border-violet-400' : 'text-slate-500 border-transparent hover:text-slate-200'
+            className={`flex-1 min-w-0 flex flex-col items-center gap-1 pt-2 pb-1.5 -mb-px border-b-2 ve-small text-[11px] cursor-default transition-colors ${
+              on ? 'text-white border-indigo-400' : 'text-slate-500 border-transparent hover:text-slate-200'
             }`}
           >
-            <TabIcon className="w-3.5 h-3.5" />
+            <TabIcon className="w-5 h-5" />
             <span className="truncate max-w-full px-0.5">{name}</span>
           </button>
         );

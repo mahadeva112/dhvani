@@ -113,6 +113,7 @@ export const CaptionPresetBar: React.FC<{
         <div className="min-w-[150px] flex-1">
           <Select
             ariaLabel="Caption preset"
+            className="w-full"
             placeholder="Custom"
             value={current}
             onChange={(value) => {
