@@ -163,6 +163,10 @@ use the same ruler and zoom. At the far right, the viewport reserves eight perce
 after the media. The ruler and overview use this display space, while playback and export use the
 project's media durations.
 
+In Video edit, the video and audio panes scroll independently under the shared ruler.
+The video pane anchors its rows at the bottom and the audio pane at the top. Dragging
+the divider changes the space each pane gets. Double-clicking restores an even split.
+
 **Generate boxes** (`components/GenerateBoxes.tsx`) use the saved media gateways. A box is a
 held span on a video track (`HeldSpan` in `services/videoEdit.ts`): it is kept in the window's
 state, not in the project, and only blocks other boxes. The server encodes a generated image as

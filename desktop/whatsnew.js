@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.191',
+    changes: [
+      'In Video edit, scroll video and audio tracks separately. Drag the divider to give either side more room, or double-click it to split the space evenly.',
+    ],
+  },
+  {
     version: '1.5.190',
     changes: [
       'Updates no longer get stuck on a slow connection. When a download slows down or stops, DHVANI opens a fresh connection and carries on from where it was, so there is no need to restart the app to speed it up.',

@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Video edit
+
+- **Video and audio tracks scroll separately.** Drag the divider to give either side more room. Double-click it to restore an even split. Video tracks grow upward and audio tracks grow downward.
+
 ### Updates
 
 - **A slow update download moves to a fresh connection.** When the speed falls below 3 MB/s, or far below the best this download has shown, or nothing arrives for 20 s, DHVANI drops the connection and carries on from the bytes already saved, instead of starting over. A restart is no longer needed to speed it up. The log notes each fresh connection and the download's average speed.

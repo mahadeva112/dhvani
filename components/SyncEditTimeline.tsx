@@ -2271,9 +2271,23 @@ export const SyncEditTimeline: React.FC<{
   const [dragReach, setDragReach] = useState(0);
   // The lead-in while everything is dragged: shown at once, saved on the drop.
   const [leadDraft, setLeadDraft] = useState<number | null>(null);
-  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: true, smoothScroll: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd), reach: draft ? dragReach : 0, zoomOutPast: ZOOM_OUT_PAST, lead: leadDraft ?? leadIn });
+  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: !compactVideo, smoothScroll: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd), reach: draft ? dragReach : 0, zoomOutPast: ZOOM_OUT_PAST, lead: leadDraft ?? leadIn });
   const splitBoxRef = useRef<HTMLDivElement>(null);
-  const videoPaneRef = useRef<HTMLDivElement>(null);
+  const [videoShare, setVideoShare] = useState(0.5);
+  const splitDrag = useRef<{ y: number; share: number; height: number } | null>(null);
+  const resizeSplit = (share: number) => setVideoShare(clamp(share, 0.15, 0.85));
+  // The video lanes already listen for zoom. Forward ruler and audio gestures too.
+  const forwardWheel = useRef(zoom.onLanesWheel);
+  forwardWheel.current = zoom.onLanesWheel;
+  useEffect(() => {
+    const box = splitBoxRef.current;
+    if (!compactVideo || !box) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-clock-wheel]')) forwardWheel.current(e);
+    };
+    box.addEventListener('wheel', wheel, { passive: false });
+    return () => box.removeEventListener('wheel', wheel);
+  }, [compactVideo]);
   const { windowStart, windowSeconds, scrollEnd, ahead, behind } = zoom;
   const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
   const playheadRef = useWindowPlayheads({
@@ -5730,7 +5744,7 @@ export const SyncEditTimeline: React.FC<{
                           >
                             Every track its own size
                           </button>
-                          <p className="text-[10.5px] leading-snug text-slate-500">One track: drag its bottom edge, or Shift + wheel over its head. Double-click an edge: that track's own size.</p>
+                          <p className="text-[10.5px] leading-snug text-slate-500">Drag the top edge of a video track or the bottom edge of an audio track, or use Shift + wheel over its head. Double-click an edge: that track's own size.</p>
                         </div>
                       )}
                     </TimelineDisclosure>
@@ -5894,7 +5908,7 @@ export const SyncEditTimeline: React.FC<{
           {heightTip.text}
         </span>
       )}
-      {/* The lanes. Video edit lists its video tracks with its sound right under them, as Resolve does: one scroll, no bar between */}
+      {/* The lanes. Video edit shares a ruler across independently scrolling picture and sound panes. */}
       {(() => {
         // Video edit: the playhead's timecode, large, in the corner over the heads (as Resolve's).
         // 32 px, not h-8: Compact spacing shrinks h-8 and the length under the timecode ran into the first track.
@@ -5960,7 +5974,7 @@ export const SyncEditTimeline: React.FC<{
         );
         const audioHeads = (
           <>
-          {laneItems.length > 0 && trackDivider('divider:sound')}
+          {!compactVideo && laneItems.length > 0 && trackDivider('divider:sound')}
           {trackHeadRow('top', topTracks)}
           {compactVideo && groupHead(DUB_GROUP, `${targetLanguage} dub`, baseLanes.length + 1, '#818cf8')}
           {!dubFolded && <div className="relative border-b border-edge" style={{ height: sourceHeight }}>
@@ -6180,7 +6194,7 @@ export const SyncEditTimeline: React.FC<{
         );
         const audioRows = (
           <>
-          {laneItems.length > 0 && trackDivider('divider:sound')}
+          {!compactVideo && laneItems.length > 0 && trackDivider('divider:sound')}
           {/* Tracks above the Original */}
           {laneRow('top')}
 
@@ -6371,10 +6385,15 @@ export const SyncEditTimeline: React.FC<{
             </div>
           );
         }
+        const pan = wheelScroll(windowSeconds, (s) => zoom.smoothScrollTo(zoom.viewStart() + s));
+        const grid = `grid ${headCols} pro-heads`;
+        const heads = 'flex flex-col text-[11px] text-slate-400 border-r border-edge';
+        const pane = 'min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain custom-scrollbar [scrollbar-gutter:stable]';
+        const split = laneItems.length > 0;
         return (
           <div
             ref={splitBoxRef}
-            className="min-h-0 flex flex-col rounded-xl border border-edge bg-slate-900/50 overflow-hidden"
+            className="min-h-0 flex-auto flex flex-col rounded-xl border border-edge bg-slate-900/50 overflow-hidden"
             onPointerDown={unpickOnBlank(true)}
             onPointerMove={blade ? (e) => {
               const box = zoom.lanesRef.current?.getBoundingClientRect();
@@ -6384,36 +6403,77 @@ export const SyncEditTimeline: React.FC<{
             } : undefined}
             onPointerLeave={() => setBladeAt(null)}
           >
-            {/* One list of tracks, as Resolve's: the picture's, then the sound's right under them, one scroll, one playhead */}
+            <div className={`${grid} shrink-0 overflow-hidden custom-scrollbar [scrollbar-gutter:stable]`}>
+              <div className={heads}>{timeCell}</div>
+              <div data-clock-wheel className="relative min-w-0 select-none overflow-clip" onWheel={pan}>{ruler}</div>
+            </div>
             <div
-              ref={videoPaneRef}
-              className={`grid ${headCols} pro-heads content-start min-h-0 overflow-x-hidden overflow-y-auto custom-scrollbar [scrollbar-gutter:stable]`}
-              onPointerDown={unpickOnBlank(true)}
+              className="grid min-h-0 flex-auto"
+              style={{ gridTemplateRows: split ? `minmax(0,${videoShare}fr) 8px minmax(0,${1 - videoShare}fr)` : '0px 0px minmax(0,1fr)' }}
             >
-              <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge" onWheel={wheelHeight}>
-                {timeCell}
-                {videoHeads}
-                {audioHeads}
+              {/* Reverse only the scroll container so zero stays against the divider. */}
+              <div data-track-pane="video" className={`${pane} flex flex-col-reverse`}>
+                <div className={`${grid} shrink-0 min-h-full`}>
+                  <div className={`${heads} justify-end`} onWheel={wheelHeight}>{videoHeads}</div>
+                  <div ref={zoom.lanesRef} className="relative min-w-0 select-none overflow-clip" onWheel={pan}>
+                    <div className="flex flex-col justify-end min-h-full">{videoRows}</div>
+                    {markerLines()}
+                    {videoBand && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute z-40 pointer-events-none rounded-[2px] border border-sky-300/90 bg-sky-400/15"
+                        style={{ left: videoBand.left, top: videoBand.top, width: videoBand.width, height: videoBand.height }}
+                      />
+                    )}
+                    {bladeLine('video')}
+                    <Playhead ref={playheadRef(0)} className="z-[25]" />
+                  </div>
+                </div>
               </div>
-        <div
-          ref={zoom.lanesRef}
-          className="relative min-w-0 select-none"
-          style={{ overflowX: 'clip' }}
-          onWheel={wheelScroll(windowSeconds, (s) => zoom.smoothScrollTo(zoom.viewStart() + s))}
-        >
-                {ruler}
-                {markerLines()}
-                {videoRows}
-                {audioRows}
-                {videoBand && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute z-40 pointer-events-none rounded-[2px] border border-sky-300/90 bg-sky-400/15"
-                    style={{ left: videoBand.left, top: videoBand.top, width: videoBand.width, height: videoBand.height }}
-                  />
-                )}
-                {bladeLine('video')}
-                <Playhead ref={playheadRef(0)} className="z-[25]" />
+              <div
+                role="separator"
+                aria-label="Video and audio track space"
+                aria-orientation="horizontal"
+                aria-valuemin={15}
+                aria-valuemax={85}
+                aria-valuenow={Math.round(videoShare * 100)}
+                tabIndex={split ? 0 : -1}
+                title="Drag to resize video and audio areas / double-click for equal space"
+                className={split ? 'group flex items-center justify-center cursor-ns-resize select-none touch-none bg-slate-700 hover:bg-indigo-500 focus-visible:bg-indigo-500' : 'invisible'}
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  const height = (e.currentTarget.parentElement?.clientHeight ?? 0) - e.currentTarget.offsetHeight;
+                  if (height <= 0) return;
+                  e.preventDefault();
+                  e.currentTarget.focus({ preventScroll: true });
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  splitDrag.current = { y: e.clientY, share: videoShare, height };
+                }}
+                onPointerMove={(e) => {
+                  const drag = splitDrag.current;
+                  if (drag && e.currentTarget.hasPointerCapture(e.pointerId)) resizeSplit(drag.share + (e.clientY - drag.y) / drag.height);
+                }}
+                onLostPointerCapture={() => { splitDrag.current = null; }}
+                onDoubleClick={() => resizeSplit(0.5)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  resizeSplit(videoShare + (e.key === 'ArrowUp' ? -0.05 : 0.05));
+                }}
+              >
+                <span className="w-10 h-0.5 rounded-full bg-slate-400 group-hover:bg-white pointer-events-none" />
+              </div>
+              <div data-track-pane="audio" className={pane}>
+                <div className={`${grid} min-h-full`}>
+                  <div className={heads} onWheel={wheelHeight}>{audioHeads}</div>
+                  <div data-clock-wheel className="relative min-w-0 select-none overflow-clip" onWheel={pan}>
+                    {markerLines()}
+                    {audioRows}
+                    {bladeLine('audio')}
+                    <Playhead ref={playheadRef(1)} className="z-[25]" />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
