@@ -86,9 +86,16 @@ export const ReviewVideoDock: React.FC<
     onReplace?: () => void;
     /** The line being said, under the picture. Off where the list beside it already shows that line: the picture takes the room. */
     lineUnder?: boolean;
+    /**
+     * Small, beside the transcript before there is a script (Mock C of
+     * docs/transcribe-video-mocks.html): the picture keeps its 16:9 at the
+     * column's width, the controls keep only play and the line buttons, and
+     * the line under it is the original's, smaller.
+     */
+    compact?: boolean;
     className?: string;
   }
-> = ({ video, duration, lines, onSeek, onTogglePlay, loop, onLoopChange, onPlaybackRateChange, track, onHide, onReplace, lineUnder = true, onAdd, onDropFile, className = '', ...clock }) => {
+> = ({ video, duration, lines, onSeek, onTogglePlay, loop, onLoopChange, onPlaybackRateChange, track, onHide, onReplace, lineUnder = true, compact = false, onAdd, onDropFile, className = '', ...clock }) => {
   const [dragOver, setDragOver] = useState(false);
   const { currentTime, isPlaying, getLiveTime, playbackRate } = clock;
   const t = useLiveTime(currentTime, isPlaying, getLiveTime, 0.1);
@@ -123,7 +130,7 @@ export const ReviewVideoDock: React.FC<
   const pct = (s: number) => `${(Math.min(1, Math.max(0, s / total)) * 100).toFixed(3)}%`;
 
   return (
-    <aside aria-label="Video" className={`flex flex-col min-h-[24rem] lg:min-h-0 bg-slate-950 border border-edge rounded-2xl overflow-hidden ${className}`}>
+    <aside aria-label="Video" className={`flex flex-col ${compact ? '' : 'min-h-[24rem] lg:min-h-0'} bg-slate-950 border border-edge rounded-2xl overflow-hidden ${className}`}>
       <div className="flex items-center gap-1.5 h-9 px-2.5 bg-slate-900/90 border-b border-edge shrink-0">
         <Film className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
         {video ? (
@@ -159,7 +166,7 @@ export const ReviewVideoDock: React.FC<
 
       {/* The picture, its controls inside it: shown while paused or under the pointer. */}
       <div
-        className="group relative flex-1 min-h-[14rem]"
+        className={`group relative ${compact ? 'aspect-video shrink-0' : 'flex-1 min-h-[14rem]'}`}
         onDragOver={
           video || !onDropFile
             ? undefined
@@ -195,7 +202,9 @@ export const ReviewVideoDock: React.FC<
           title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
         >
           <span
-            className={`absolute left-1/2 top-[42%] -translate-x-1/2 -translate-y-1/2 w-14 h-14 rounded-full bg-black/55 text-white flex items-center justify-center transition-opacity ${
+            className={`absolute left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/55 text-white flex items-center justify-center transition-opacity ${
+              compact ? 'top-[36%] w-10 h-10' : 'top-[42%] w-14 h-14'
+            } ${
               isPlaying ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
             }`}
             aria-hidden="true"
@@ -278,9 +287,12 @@ export const ReviewVideoDock: React.FC<
             <button type="button" onClick={nextLine} className={iconBtn} aria-label="Next line" title="Next line (.)">
               <SkipForward className="w-4 h-4 fill-current" />
             </button>
+            {!compact && (
             <button type="button" onClick={again} disabled={!line} className={iconBtn} aria-label="This line again" title="Play this line again">
               <RotateCcw className="w-4 h-4" />
             </button>
+            )}
+            {!compact && (
             <button
               type="button"
               onClick={() => onLoopChange(!loop)}
@@ -291,8 +303,10 @@ export const ReviewVideoDock: React.FC<
             >
               <Repeat className="w-4 h-4" />
             </button>
+            )}
             <span className="ml-1.5 font-mono text-[12px] tabular-nums text-slate-100 whitespace-nowrap">
-              {clockText(t)} <span className="text-slate-400">/ {clockText(total)}</span>
+              {clockText(t)}
+              {!compact && <span className="text-slate-400"> / {clockText(total)}</span>}
             </span>
             <span className="flex-1" />
             {track && (
@@ -310,7 +324,7 @@ export const ReviewVideoDock: React.FC<
                 ))}
               </span>
             )}
-            {onPlaybackRateChange && (
+            {onPlaybackRateChange && !compact && (
               <button
                 type="button"
                 onClick={() => onPlaybackRateChange(RATES[(RATES.indexOf(playbackRate) + 1) % RATES.length] ?? 1)}
@@ -327,23 +341,23 @@ export const ReviewVideoDock: React.FC<
 
       {/* Under it, only the line being said; between lines, the last one, faded. */}
       {lineUnder && (
-      <div className="shrink-0 h-[8.5rem] px-4 py-3 border-t border-edge bg-slate-900/80 overflow-hidden" aria-live="polite">
+      <div className={`shrink-0 border-t ${compact ? 'min-h-[6.5rem] px-3.5 py-2.5' : 'h-[8.5rem] px-4 py-3'} border-edge bg-slate-900/80 overflow-hidden`} aria-live="polite">
         {line ? (
           <div className={`transition-opacity ${inside ? '' : 'opacity-45'}`}>
-            <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-indigo-300">
+            <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-indigo-300 whitespace-nowrap">
               <span>Line {index + 1}</span>
               <span className="text-slate-500">
                 {clockText(line.start)} – {clockText(line.end)}
               </span>
-              <span className="text-slate-600">· {lines.length} lines</span>
+              {!compact && <span className="text-slate-600">· {lines.length} lines</span>}
             </div>
-            <p className="mt-1 text-[18px] leading-snug text-slate-50 line-clamp-2">
-              {line.text || <span className="text-slate-500">No line written yet</span>}
+            <p className={`mt-1 leading-snug text-slate-50 ${compact ? 'text-[14px] line-clamp-3' : 'text-[18px] line-clamp-2'}`}>
+              {line.text || <span className="text-slate-500">{compact ? 'No speech' : 'No line written yet'}</span>}
               {line.fit && line.text && (
                 <span className={`ml-2 inline-block align-[3px] px-1.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${FIT_TONE[line.fit.tone]}`}>{line.fit.label}</span>
               )}
             </p>
-            <p className="mt-0.5 text-[13px] leading-snug text-slate-400 line-clamp-2">{line.source}</p>
+            {line.source && <p className="mt-0.5 text-[13px] leading-snug text-slate-400 line-clamp-2">{line.source}</p>}
             {inside && (
               <span className="block h-0.5 mt-2 rounded-full bg-slate-700 overflow-hidden" aria-hidden="true">
                 <span className="block h-full bg-indigo-400" style={{ width: `${Math.min(100, Math.max(0, ((t - line.start) / Math.max(0.05, line.end - line.start)) * 100))}%` }} />

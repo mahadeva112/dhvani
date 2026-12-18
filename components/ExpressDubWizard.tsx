@@ -4422,6 +4422,34 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onHear={(start, end) => onPlaySegmentSolo({ id: 'cut', startTime: start, endTime: end, duration: end - start })}
               getPlayhead={() => getSourceLiveTime?.() ?? sourceClockTime}
               elevenCard={elevenTranslationCard}
+              video={
+                // The video, small, on the transcript's clock: only a project that has one.
+                reviewVideo.video ? (
+                  <ReviewVideoDock
+                    compact
+                    video={reviewVideo.video}
+                    currentTime={sourceClockTime}
+                    isPlaying={isPlaying}
+                    getLiveTime={getSourceLiveTime}
+                    playbackRate={playbackRate}
+                    duration={duration || activeJob?.audioBuffer?.duration || 0}
+                    lines={segments.map(
+                      (seg): ReviewDockLine => ({
+                        id: String(seg.id),
+                        start: seg.startTime,
+                        end: seg.endTime,
+                        text: seg.textSource || seg.originalText || '',
+                        source: '',
+                      })
+                    )}
+                    onSeek={seekSource}
+                    onTogglePlay={onTogglePlay}
+                    loop={reviewLoop}
+                    onLoopChange={setReviewLoop}
+                    onReplace={() => reviewVideo.pick()}
+                  />
+                ) : undefined
+              }
             />
           </>
           ) : (

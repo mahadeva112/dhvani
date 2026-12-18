@@ -60,6 +60,12 @@ interface TargetScriptChoiceProps {
   getPlayhead?: () => number;
   /** ElevenLabs' translation card, shown between Translate and Paste when given. */
   elevenCard?: React.ReactNode;
+  /**
+   * The project's video, small, playing on the transcript's clock. Given, the
+   * page has three columns (Mock C of docs/transcribe-video-mocks.html): the
+   * video, the transcript, and the ways to get the script.
+   */
+  video?: React.ReactNode;
 }
 
 /**
@@ -100,6 +106,7 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
   onHear,
   getPlayhead,
   elevenCard,
+  video,
 }) => {
   const [editing, setEditing] = useState(false);
   const [translationMode, setTranslationMode] = useState<TranslationMode>('natural');
@@ -169,7 +176,16 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
   );
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[minmax(0,1fr)_27rem] gap-4 lg:h-[calc(100vh-7rem)] lg:min-h-[560px]">
+    <div
+      className={`grid grid-cols-1 gap-4 lg:h-[calc(100vh-7rem)] lg:min-h-[560px] ${
+        video
+          ? // Three columns from lg, narrower on a small screen, so the script panel's buttons keep their full height.
+            'lg:grid-cols-[14rem_minmax(0,1fr)_22rem] xl:grid-cols-[17rem_minmax(0,1fr)_24rem] 2xl:grid-cols-[19rem_minmax(0,1fr)_27rem]'
+          : 'lg:grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[minmax(0,1fr)_27rem]'
+      }`}
+    >
+      {video && <div className="min-h-0 flex flex-col">{video}</div>}
+
       {/* The transcript with the timestamps every script will use, and its one Edit */}
       <TranscriptPanel
         className="h-[60vh] lg:h-auto"
@@ -190,7 +206,10 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
       />
 
       {/* The two ways to get the script, each with its own button */}
-      <aside aria-label="Get the script" className="bg-slate-900/90 border border-edge rounded-2xl overflow-hidden flex flex-col min-h-0">
+      <aside
+        aria-label="Get the script"
+        className="bg-slate-900/90 border border-edge rounded-2xl overflow-hidden flex flex-col min-h-0"
+      >
         <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-edge">
           <h2 className="text-[15px] font-semibold text-slate-100">Get the {targetLanguage} script</h2>
           <p className="text-[12px] text-slate-400 mt-0.5">The transcript is ready. Nothing has been translated yet.</p>
@@ -215,8 +234,8 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
           {/* Translate */}
           <section
             aria-label={sameLanguage ? 'Use the transcript' : 'Translate automatically'}
-            className={`rounded-xl border bg-slate-950/40 p-3.5 flex flex-col gap-3 ${
-              isTranslating ? 'border-indigo-500 ring-4 ring-indigo-500/10' : 'border-edge'
+            className={`rounded-xl border-2 bg-indigo-950/25 p-3.5 flex flex-col gap-3 ${
+              isTranslating ? 'border-indigo-500 ring-4 ring-indigo-500/10' : 'border-indigo-500/35'
             }`}
           >
             <div className="flex items-start gap-2.5">
@@ -346,7 +365,7 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
                     type="button"
                     onClick={() => void handleTranslate(translationMode)}
                     disabled={translateDisabled}
-                    className="flex-[2_1_11rem] min-w-0 h-10 px-3 flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed cursor-default active:translate-y-px"
+                    className="flex-[2_1_11rem] min-w-0 h-11 px-3 flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[14px] font-semibold transition-colors disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed cursor-default active:translate-y-px"
                   >
                     <span className="truncate">{sameLanguage ? `Use the ${targetLanguage} transcript` : `Translate to ${targetLanguage}`}</span>
                     <ArrowRight className="w-4 h-4 shrink-0" />
@@ -383,7 +402,7 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
           {/* Paste my script */}
           <section
             aria-label={`Use my ${targetLanguage} script`}
-            className={`rounded-xl border border-edge bg-slate-950/40 p-3.5 flex flex-col gap-3 transition-opacity ${pasteDisabled ? 'opacity-50' : ''}`}
+            className={`rounded-xl border-2 border-emerald-500/30 bg-emerald-950/20 p-3.5 flex flex-col gap-3 transition-opacity ${pasteDisabled ? 'opacity-50' : ''}`}
           >
             <div className="flex items-start gap-2.5">
               <span className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0" aria-hidden="true">
@@ -422,21 +441,21 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
                 e.preventDefault();
                 onUseOwnScript({ file });
               }}
-              className={`rounded-xl border-[1.5px] border-dashed px-3 py-3.5 flex flex-col items-center gap-2.5 text-center transition-colors ${
+              className={`rounded-xl border-[1.5px] border-dashed px-3 py-3 flex flex-col items-stretch gap-2.5 text-center transition-colors ${
                 dragOver ? 'border-indigo-400 bg-indigo-500/10' : 'border-slate-700'
               }`}
             >
               <span className="text-[12.5px] text-slate-300">
                 Press <kbd className="font-mono text-[11px] px-1.5 py-0.5 rounded border border-slate-600 text-slate-200">Ctrl+V</kbd> to paste, or drop a file
               </span>
-              <span className="flex flex-wrap justify-center gap-2">
+              <span className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => onUseOwnScript()}
                   disabled={pasteDisabled}
-                  className="h-9 px-3 flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-[12.5px] font-medium text-slate-100 disabled:cursor-not-allowed cursor-default active:translate-y-px"
+                  className="flex-1 min-w-0 h-11 px-3 flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-[14px] font-semibold text-white disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed cursor-default active:translate-y-px"
                 >
-                  <ClipboardPaste className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                  <ClipboardPaste className="w-4 h-4" aria-hidden="true" />
                   Paste script
                 </button>
                 <button
@@ -444,7 +463,7 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
                   onClick={() => fileInputRef.current?.click()}
                   disabled={pasteDisabled}
                   title="Open a script file saved with Save script, or a .txt or .srt script"
-                  className="h-9 px-3 flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-[12.5px] font-medium text-slate-100 disabled:cursor-not-allowed cursor-default active:translate-y-px"
+                  className="h-11 px-3 flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-[12.5px] font-medium text-slate-100 disabled:cursor-not-allowed cursor-default active:translate-y-px"
                 >
                   <FolderOpen className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                   Open file

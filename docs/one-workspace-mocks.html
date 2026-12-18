@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>One Workspace — Mock</title>
+<script src="https://cdn.tailwindcss.com/3.4.10"></script>
+<script>
+  tailwind.config = {
+    theme: { extend: { colors: {
+      slate: { 50:'#f6f6f7',100:'#ececef',200:'#dcdde1',300:'#c6c8ce',400:'#abadb5',500:'#8b8e98',600:'#5a5d66',700:'#34363c',800:'#232529',900:'#18191c',950:'#111214' },
+      indigo: { 300:'#a5adf5',400:'#7b86ec',500:'#5866e0',600:'#4c59d0',950:'#23253a' },
+      edge: '#27292d',
+    } } },
+  };
+</script>
+<style>
+  html, body { overflow-x: clip; }
+  body { background:#111214; font-family: Inter, system-ui, "Noto Sans Bengali", "Noto Sans Devanagari", sans-serif; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .scroll::-webkit-scrollbar { width:8px } .scroll::-webkit-scrollbar-thumb { background:#34363c; border-radius:8px } .scroll::-webkit-scrollbar-track { background:transparent }
+  .pop { box-shadow: 0 24px 60px -12px rgba(0,0,0,.75); }
+  button, select { cursor:default; }
+  .scene { position:relative; overflow:hidden; background: linear-gradient(180deg,#2b3a4a 0%,#3e4b55 45%,#5b4a3a 46%,#2a2119 100%); }
+  .scene .sun { position:absolute; width:22%; aspect-ratio:1; border-radius:50%; left:62%; top:14%; background: radial-gradient(circle,#f6d58a 0%,#e9a85b 45%,rgba(233,168,91,0) 70%); }
+  .scene .hill { position:absolute; bottom:46%; width:70%; height:22%; background:#26323c; border-radius:50% 50% 0 0; }
+  .scene .p { position:absolute; bottom:0; width:13%; }
+  .scene .p .h { width:56%; aspect-ratio:1; margin:0 auto; border-radius:50%; background:#c79a78; }
+  .scene .p .b { width:100%; aspect-ratio:1/1.25; margin-top:-6%; border-radius:42% 42% 8% 8%; }
+  .scene .p.talk .h { box-shadow: 0 0 0 3px rgba(165,173,245,.55); }
+  .cap { text-shadow: 0 1px 2px rgba(0,0,0,.9); }
+  .row-on { background: rgba(88,102,224,.12); box-shadow: inset 3px 0 0 #7b86ec; }
+  .row-sel { background: rgba(88,102,224,.18); box-shadow: inset 3px 0 0 #a5adf5; }
+  .panel-in { animation: pin .22s ease-out; }
+  @keyframes pin { from { opacity:0; transform: translateX(10px); } to { opacity:1; transform:none; } }
+</style>
+</head>
+<body class="text-slate-100 min-h-screen p-4 sm:p-6">
+
+<div class="max-w-[84rem] mx-auto mb-2 flex flex-wrap items-center gap-2 text-[12.5px] text-slate-400">
+  <span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 font-medium">Mock</span>
+  <span>Ek workspace — upore stepper-e click koro, ba dan panel-er niche-r button diye egoo</span>
+</div>
+<p id="note" class="max-w-[84rem] mx-auto mb-4 text-[13.5px] text-slate-300 leading-relaxed"></p>
+
+<div class="max-w-[84rem] mx-auto">
+  <div class="bg-slate-950 border border-edge rounded-2xl pop overflow-hidden">
+    <!-- top bar: file + stepper -->
+    <div class="h-14 px-4 flex items-center gap-4 border-b border-edge">
+      <span class="flex items-center gap-2 min-w-0">
+        <span class="w-7 h-7 rounded-lg bg-indigo-500 grid place-items-center text-[13px] font-bold">ধ</span>
+        <span class="min-w-0">
+          <span class="block text-[13px] font-semibold truncate">Interview_ep04.mp4</span>
+          <span class="block text-[11px] text-slate-500">English → <span id="langTop">Hindi</span> · 0:52</span>
+        </span>
+      </span>
+      <nav id="stepper" class="mx-auto flex items-center gap-1"></nav>
+      <span class="flex items-center gap-2 text-[12px] text-slate-400">
+        <span class="px-2 py-1 rounded-md border border-edge bg-slate-900 mono">12,400 credits</span>
+        <span class="flex items-center gap-1.5"><i class="w-2 h-2 rounded-full bg-emerald-400"></i>Saved</span>
+      </span>
+    </div>
+    <div id="win" class="p-4"></div>
+  </div>
+</div>
+
+<script>
+const LINES = [
+  [0.0, 3.4, 'Host', 'Welcome back to the show. Today we are talking about water.', 'शो में फिर से स्वागत है। आज हम पानी की बात करेंगे।', 'ok'],
+  [3.6, 7.9, 'Host', 'Our guest has spent ten years working with farmers in the delta.', 'हमारे मेहमान ने दस साल डेल्टा के किसानों के साथ काम किया है।', 'tight'],
+  [8.2, 10.6, 'Guest', 'Thank you, it is great to be here.', 'शुक्रिया, यहाँ आकर बहुत अच्छा लगा।', 'ok'],
+  [10.9, 15.8, 'Guest', 'When I first went there, nobody was measuring how much rain actually fell.', 'जब मैं पहली बार वहाँ गया, तो कोई नहीं नापता था कि असल में कितनी बारिश हुई।', 'long'],
+  [16.1, 19.2, 'Guest', 'So we started with a bucket and a notebook.', 'तो हमने एक बाल्टी और एक कॉपी से शुरुआत की।', 'ok'],
+  [19.6, 23.0, 'Host', 'A bucket and a notebook? That sounds almost too simple.', 'बाल्टी और कॉपी? ये तो बहुत आसान लगता है।', 'ok'],
+  [23.3, 28.9, 'Guest', 'It was simple, and that is why it worked. Every village could do it.', 'आसान था, इसीलिए काम किया। हर गाँव ये कर सकता था।', 'short'],
+  [29.4, 33.0, 'Guest', 'Within a year we had numbers from forty villages.', 'एक साल में हमारे पास चालीस गाँवों के आँकड़े थे।', 'ok'],
+  [33.4, 36.1, 'Host', 'And what did those numbers tell you?', 'और उन आँकड़ों ने आपको क्या बताया?', 'ok'],
+  [36.5, 42.2, 'Guest', 'That the rain was not the problem. Where it went after it fell was the problem.', 'कि बारिश समस्या नहीं थी। गिरने के बाद पानी कहाँ जाता है, समस्या वो थी।', 'tight'],
+  [42.6, 46.0, 'Guest', 'Most of it ran straight into the river.', 'ज़्यादातर पानी सीधे नदी में चला जाता था।', 'ok'],
+  [46.4, 50.3, 'Host', 'So the fix was keeping it on the land.', 'तो हल था उसे ज़मीन पर रोकना।', 'ok'],
+];
+const DUR = 52;
+const FIT = {
+  ok:    { label:'Fits',     cls:'text-emerald-300 bg-emerald-500/15' },
+  tight: { label:'Tight',    cls:'text-amber-300 bg-amber-500/15' },
+  long:  { label:'Too long', cls:'text-rose-300 bg-rose-500/15' },
+  short: { label:'Short',    cls:'text-sky-300 bg-sky-500/15' },
+};
+const STEPS = [
+  { key:'voice',  name:'Voices',  note:'<b>1 · Voices —</b> Upload-er por shoja ei workspace. Video ar transcript ekhon theke shesh porjonto ek jaygay thake. Dan panel-e protiti speaker-er voice bachai, sample shona ar speed mapa. Transcript cholte thakle-o (spinner) voice bachai kora jay.' },
+  { key:'script', name:'Script',  note:'<b>2 · Script —</b> Ekoi workspace, shudhu dan panel bodlalo: boro <b>Translate</b> ar <b>Paste script</b>. Video ar transcript jekhane chhilo sekhanei ache — scroll, select kora line, playhead kichu harabe na.' },
+  { key:'review', name:'Review',  note:'<b>3 · Review —</b> Script hoye gele majher list-e protiti line-er niche Hindi ar fit badge (Fits / Tight / Too long / Short). Line-e click korle dan panel-e oi line-er editor khule. Upore Auto-fix, ar koyta line-e kaj baki tar hishab.' },
+  { key:'dub',    name:'Dub',     note:'<b>4 · Dub —</b> Dan panel-e credit-er hishab, voice-er list ar ekta boro <b>Dub &amp; sync</b>. Chaple progress ekhanei dekhay; shesh hole "Hear the dub" — tarpor-er review/export alada page-e.' },
+];
+
+let step = 'voice', t = 12.4, playing = false, timer = null, sel = 3, dubState = 'idle', dubPct = 0, transcribing = false;
+let voices = { Host: 'Aarav · calm', Guest: 'Meera · warm' };
+
+const fmt = (s) => { const m = Math.floor(s/60); return `${m}:${(s%60).toFixed(1).padStart(4,'0')}`; };
+const fmtS = (s) => { s = Math.round(s); return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; };
+const activeIdx = () => LINES.findIndex(l => t >= l[0] && t < l[1]);
+const spk = (s) => s === 'Host' ? { bar:'bg-sky-400/70', text:'text-sky-300', soft:'bg-sky-400/15' } : { bar:'bg-violet-400/70', text:'text-violet-300', soft:'bg-violet-400/15' };
+const stepIdx = () => STEPS.findIndex(s => s.key === step);
+const hasScript = () => stepIdx() >= 2;
+
+const I = (d, c='w-4 h-4') => `<svg viewBox="0 0 24 24" class="${c}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICON = {
+  play: '<svg viewBox="0 0 24 24" class="w-4 h-4"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" class="w-4 h-4"><rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor"/><rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor"/></svg>',
+  back: I('<path d="M11 17 6 12l5-5"/><path d="M18 17l-5-5 5-5"/>'),
+  fwd: I('<path d="m13 17 5-5-5-5"/><path d="m6 17 5-5-5-5"/>'),
+  file: I('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h5M16 13H8M16 17H8"/>'),
+  lang: I('<path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"/>'),
+  paste: I('<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>'),
+  mic: I('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>'),
+  check: I('<path d="M20 6 9 17l-5-5"/>', 'w-3.5 h-3.5'),
+  wand: I('<path d="m15 4 5 5L9 20H4v-5z"/><path d="m13 6 5 5"/>'),
+  arrow: I('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  left: I('<path d="M19 12H5M11 18l-6-6 6-6"/>'),
+  pencil: I('<path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>', 'w-3.5 h-3.5'),
+  vol: I('<path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>', 'w-3.5 h-3.5'),
+  pause2: I('<path d="M8 5v14M16 5v14"/>', 'w-3.5 h-3.5'),
+};
+
+/* ---------- stepper ---------- */
+function stepper() {
+  const cur = stepIdx();
+  document.getElementById('stepper').innerHTML = STEPS.map((s, i) => {
+    const done = i < cur, on = i === cur;
+    return `${i ? `<span class="w-6 h-px ${i <= cur ? 'bg-indigo-400/60' : 'bg-slate-700'}"></span>` : ''}
+      <button data-step="${s.key}" class="h-8 pl-1.5 pr-3 flex items-center gap-1.5 rounded-full text-[12.5px] ${on ? 'bg-indigo-500/15 text-slate-50 ring-1 ring-indigo-400/50' : done ? 'text-slate-300 hover:bg-slate-800' : 'text-slate-500 hover:bg-slate-800/60'}">
+        <b class="w-5 h-5 rounded-full grid place-items-center text-[10.5px] ${on ? 'bg-indigo-500 text-white' : done ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}">${done ? ICON.check : i + 1}</b>${s.name}
+      </button>`;
+  }).join('');
+  document.getElementById('note').innerHTML = STEPS[cur].note;
+}
+
+/* ---------- left: small video ---------- */
+function videoCol() {
+  const i = activeIdx(), line = LINES[i], talking = line ? line[2] : null;
+  const showDub = step === 'dub' && dubState === 'done';
+  const cap = line ? (showDub || (hasScript() && step !== 'voice') ? (showDub ? line[4] : line[3]) : line[3]) : '';
+  return `
+  <div class="flex flex-col gap-3 min-h-0">
+    <div class="rounded-xl overflow-hidden border border-edge bg-black">
+      <div class="scene aspect-video" data-toggle>
+        <div class="sun"></div>
+        <div class="hill" style="left:-10%"></div><div class="hill" style="left:45%;width:80%;height:16%"></div>
+        <div class="p ${talking==='Host'?'talk':''}" style="left:24%"><div class="h"></div><div class="b bg-sky-900"></div></div>
+        <div class="p ${talking==='Guest'?'talk':''}" style="left:60%"><div class="h" style="background:#a87c5c"></div><div class="b bg-violet-900"></div></div>
+        ${line ? `<div class="absolute inset-x-0 bottom-[7%] flex justify-center px-[6%]"><span class="cap text-[11px] leading-snug text-white bg-black/55 px-1.5 py-0.5 rounded text-center">${cap}</span></div>` : ''}
+        <span class="absolute top-1.5 left-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-black/60 ${showDub ? 'text-indigo-200' : 'text-slate-200'}">${showDub ? 'Dub · Hindi' : 'Original'}</span>
+      </div>
+      <div class="bg-slate-950 border-t border-edge px-2.5 py-1.5 flex flex-col gap-1">
+        <div class="relative h-1.5 rounded-full bg-slate-800" data-scrub>
+          ${LINES.map(l => `<span class="absolute top-0 h-full ${spk(l[2]).soft}" style="left:${l[0]/DUR*100}%;width:${(l[1]-l[0])/DUR*100}%"></span>`).join('')}
+          <span class="absolute left-0 top-0 h-full rounded-full bg-indigo-400" style="width:${t/DUR*100}%"></span>
+          <span class="absolute -top-[3px] w-3 h-3 rounded-full bg-white" style="left:calc(${t/DUR*100}% - 6px)"></span>
+        </div>
+        <div class="flex items-center gap-0.5 text-slate-300">
+          <button data-act="prev" class="w-7 h-7 grid place-items-center rounded-md hover:bg-slate-800">${ICON.back}</button>
+          <button data-act="play" class="w-7 h-7 grid place-items-center rounded-full bg-slate-100 text-slate-950">${playing ? ICON.pause : ICON.play}</button>
+          <button data-act="next" class="w-7 h-7 grid place-items-center rounded-md hover:bg-slate-800">${ICON.fwd}</button>
+          <span class="mono text-[11.5px] ml-1">${fmt(t)}</span>
+          ${step === 'dub' && dubState === 'done' ? `<span class="ml-auto inline-flex rounded border border-edge text-[10.5px] overflow-hidden"><span class="px-1.5 py-0.5 text-slate-400">Orig</span><span class="px-1.5 py-0.5 bg-indigo-500/40">Dub</span></span>` : ''}
+        </div>
+      </div>
+    </div>
+    <div class="p-3 rounded-xl border border-edge bg-slate-900/60">
+      <span class="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">Now playing</span>
+      ${line ? `<p class="mono text-[10.5px] text-indigo-300 mt-1">Line ${i+1} · ${fmt(line[0])}</p>
+      <p class="text-[13px] leading-snug mt-0.5"><span class="text-[11px] font-medium ${spk(line[2]).text} mr-1">${line[2]}</span>${line[3]}</p>
+      ${hasScript() ? `<p class="text-[13px] leading-snug mt-1 text-indigo-100">${line[4]}</p>` : ''}` : '<p class="text-[12px] text-slate-500 italic mt-1">Silence</p>'}
+    </div>
+    <div class="p-3 rounded-xl border border-edge bg-slate-900/60 flex flex-col gap-1.5">
+      <span class="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">Speakers</span>
+      ${['Host','Guest'].map(s => `<span class="flex items-center gap-2 text-[12px]"><i class="w-2.5 h-2.5 rounded-sm ${spk(s).bar}"></i><span class="${spk(s).text}">${s}</span><span class="ml-auto text-slate-500 truncate">${voices[s].split(' ·')[0]}</span></span>`).join('')}
+    </div>
+  </div>`;
+}
+
+/* ---------- middle: transcript / lines ---------- */
+function linesCol() {
+  const ai = activeIdx(), review = hasScript();
+  const counts = LINES.reduce((a, l) => (a[l[5]] = (a[l[5]] || 0) + 1, a), {});
+  return `
+  <section class="flex flex-col min-h-0 bg-slate-900/90 border border-edge rounded-2xl overflow-hidden">
+    <div class="shrink-0 flex flex-wrap items-center gap-2.5 px-4 min-h-12 py-2 border-b border-edge">
+      <span class="text-slate-400">${ICON.file}</span>
+      <h2 class="text-[14px] font-semibold">${review ? 'Lines' : 'Transcript'}</h2>
+      <span class="text-xs text-slate-400 mono">${transcribing ? 'transcribing… 7 of 12' : `${LINES.length} lines · 0:52 · English${review ? ' → Hindi' : ''}`}</span>
+      ${review ? `<span class="flex gap-1 ml-1">${Object.entries(counts).map(([k, n]) => `<span class="text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full ${FIT[k].cls}">${n} ${FIT[k].label}</span>`).join('')}</span>` : ''}
+      <button class="ml-auto h-8 px-3 flex items-center gap-1.5 rounded-lg border border-edge bg-slate-950 hover:bg-slate-800 text-[12.5px] text-slate-200">${ICON.pencil} Edit</button>
+    </div>
+    <ol id="tlist" class="flex-1 min-h-0 overflow-y-auto scroll">
+      ${LINES.map((l, k) => {
+        const pending = transcribing && k >= 7;
+        const cls = review && k === sel ? 'row-sel' : k === ai ? 'row-on' : 'hover:bg-slate-800/40';
+        return `<li class="${k ? 'border-t border-slate-800/70' : ''}">
+        <button data-line="${k}" class="w-full grid grid-cols-[1.8rem_minmax(0,1fr)] gap-2 px-4 ${review ? 'py-2.5' : 'py-2'} text-left ${cls} ${pending ? 'opacity-40' : ''}">
+          <span class="mono text-[11px] ${k === ai ? 'text-indigo-300' : 'text-slate-500'} pt-0.5">${k === ai && playing ? '▶' : String(k+1).padStart(2,'0')}</span>
+          <span class="min-w-0">
+            <span class="flex items-center gap-2 mono text-[10.5px] text-slate-500">${fmt(l[0])}–${fmt(l[1])}<span class="font-sans font-medium ${spk(l[2]).text}">${l[2]}</span>
+              ${review ? `<span class="ml-auto font-sans text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full ${FIT[l[5]].cls}">${FIT[l[5]].label}</span>` : ''}</span>
+            ${pending ? '<span class="block h-3 mt-1 w-2/3 rounded bg-slate-800 animate-pulse"></span>' : `
+            <span class="block text-[13px] leading-snug ${review ? 'text-slate-400' : 'text-slate-200'} mt-0.5">${l[3]}</span>
+            ${review ? `<span class="block text-[14px] leading-snug text-slate-50 mt-0.5">${l[4]}</span>` : ''}`}
+          </span>
+        </button></li>`;
+      }).join('')}
+    </ol>
+  </section>`;
+}
+
+/* ---------- right: the panel that changes ---------- */
+function footer(back, next, nextLabel, primary = true) {
+  return `<div class="shrink-0 px-4 py-3 border-t border-edge flex items-center gap-2 bg-slate-900">
+    ${back ? `<button data-step="${back}" class="h-10 px-3 flex items-center gap-1.5 rounded-lg text-[12.5px] text-slate-400 hover:text-slate-100 hover:bg-slate-800">${ICON.left} Back</button>` : ''}
+    ${next ? `<button data-step="${next}" class="ml-auto h-10 px-4 flex items-center gap-2 rounded-lg ${primary ? 'bg-indigo-500 hover:bg-indigo-400 text-white font-semibold' : 'border border-edge bg-slate-950 text-slate-200 hover:bg-slate-800'} text-[13px]">${nextLabel} ${ICON.arrow}</button>` : ''}
+  </div>`;
+}
+function head(title, sub) {
+  return `<div class="shrink-0 px-4 pt-4 pb-3 border-b border-edge">
+    <p class="text-[10.5px] font-semibold uppercase tracking-wide text-indigo-300">Step ${stepIdx()+1} of 4</p>
+    <h2 class="text-[16px] font-semibold mt-0.5">${title}</h2>
+    <p class="text-[12px] text-slate-400 mt-0.5">${sub}</p>
+  </div>`;
+}
+
+function panelVoice() {
+  const opts = { Host: ['Aarav · calm', 'Kabir · deep', 'Rohan · bright'], Guest: ['Meera · warm', 'Ananya · clear', 'Priya · soft'] };
+  return `${head('Pick a voice for each speaker', 'Two speakers found. Each one gets their own Hindi voice.')}
+  <div class="flex-1 min-h-0 overflow-y-auto scroll p-4 flex flex-col gap-3">
+    <div class="flex items-center gap-2">
+      <span class="text-xs text-slate-400">Dub into</span>
+      <span class="flex-1 h-9 px-2.5 flex items-center justify-between rounded-lg border border-edge bg-slate-950 text-[13px]">Hindi <span class="text-slate-500">▾</span></span>
+    </div>
+    ${['Host','Guest'].map(s => `
+    <section class="p-3 rounded-xl border border-edge bg-slate-950/50 flex flex-col gap-2.5">
+      <div class="flex items-center gap-2">
+        <i class="w-2.5 h-2.5 rounded-sm ${spk(s).bar}"></i>
+        <span class="text-[14px] font-semibold ${spk(s).text}">${s}</span>
+        <span class="text-[11.5px] text-slate-500 mono">${s === 'Host' ? '0:21 · 5 lines' : '0:34 · 7 lines'}</span>
+        <button data-hear="${s}" class="ml-auto h-7 px-2 flex items-center gap-1 rounded-md border border-edge text-[11.5px] text-slate-300 hover:bg-slate-800">${ICON.vol} Their lines</button>
+      </div>
+      <div class="flex flex-col gap-1">
+        ${opts[s].map(v => `<button data-voice="${s}|${v}" class="h-10 px-2.5 flex items-center gap-2.5 rounded-lg border text-left ${voices[s] === v ? 'border-indigo-400 bg-indigo-500/10' : 'border-edge hover:bg-slate-800/60'}">
+          <span class="w-4 h-4 rounded-full border-2 ${voices[s] === v ? 'border-indigo-400 bg-indigo-400 shadow-[inset_0_0_0_3px_#18191c]' : 'border-slate-600'}"></span>
+          <span class="text-[13px] ${voices[s] === v ? 'text-white font-medium' : 'text-slate-300'}">${v}</span>
+          <span class="ml-auto w-7 h-7 grid place-items-center rounded-md hover:bg-slate-700 text-slate-400">${ICON.play}</span>
+        </button>`).join('')}
+      </div>
+      ${voices[s] === opts[s][0] ? `<p class="flex items-center gap-1.5 text-[11px] text-emerald-300/90">${ICON.check} Speed measured · 5.8 syllables/s</p>` : `<p class="text-[11px] text-slate-500">Measuring speed… (free, a few seconds)</p>`}
+    </section>`).join('')}
+    <button class="self-start text-[12px] text-indigo-300 hover:text-indigo-200">More voices / clone a voice…</button>
+  </div>
+  ${footer(null, 'script', 'Next: get the script')}`;
+}
+
+function panelScript() {
+  return `${head('Get the Hindi script', 'The transcript is ready. Nothing has been translated yet.')}
+  <div class="flex-1 min-h-0 overflow-y-auto scroll p-4 flex flex-col gap-3">
+    <section class="p-3.5 rounded-xl border-2 border-indigo-500/35 bg-indigo-950/25 flex flex-col gap-3">
+      <div class="flex items-start gap-2.5">
+        <span class="w-9 h-9 rounded-lg bg-indigo-500/20 text-indigo-300 grid place-items-center shrink-0">${ICON.lang}</span>
+        <span class="flex-1 min-w-0"><span class="block text-[14px] font-semibold">Translate automatically</span>
+          <span class="block text-[12px] text-slate-400 leading-snug">Each line in Hindi, on the transcript's timestamps.</span></span>
+        <span class="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 whitespace-nowrap">Uses credits</span>
+      </div>
+      <div class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg bg-slate-900 border border-edge">
+        <span class="text-[11.5px] text-slate-500">Style</span><span class="flex-1 text-[12.5px] font-semibold truncate">Natural, spoken</span>
+        <button class="px-2 py-0.5 rounded-md border border-edge text-[11.5px]">Change</button>
+      </div>
+      <label class="flex items-center gap-2.5"><span class="w-[30px] h-[17px] rounded-full bg-indigo-500 relative shrink-0"><i class="absolute left-[15px] top-[2px] w-[13px] h-[13px] rounded-full bg-white"></i></span>
+        <span><span class="block text-[12.5px] font-medium">Fit to the voices' speed</span><span class="block text-[11px] text-slate-500">Aarav 5.8 · Meera 6.1 syllables/s</span></span></label>
+      <button data-step="review" class="h-11 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[14px] font-semibold flex items-center justify-center gap-2">${ICON.lang} Translate to Hindi</button>
+    </section>
+    <div class="flex items-center gap-3 text-[11px] text-slate-600"><span class="flex-1 h-px bg-slate-800"></span>or<span class="flex-1 h-px bg-slate-800"></span></div>
+    <section class="p-3.5 rounded-xl border-2 border-emerald-500/30 bg-emerald-950/20 flex flex-col gap-3">
+      <div class="flex items-start gap-2.5">
+        <span class="w-9 h-9 rounded-lg bg-emerald-500/15 text-emerald-300 grid place-items-center shrink-0">${ICON.paste}</span>
+        <span class="flex-1 min-w-0"><span class="block text-[14px] font-semibold">Use my Hindi script</span>
+          <span class="block text-[12px] text-slate-400 leading-snug">Matched to the lines by meaning. Your words stay exactly as written.</span></span>
+      </div>
+      <div class="rounded-xl border-[1.5px] border-dashed border-slate-700 p-3 flex flex-col gap-2.5 text-center">
+        <span class="text-[12.5px] text-slate-300">Press <kbd class="mono text-[11px] px-1.5 py-0.5 rounded border border-slate-600">Ctrl+V</kbd> to paste, or drop a file</span>
+        <span class="flex gap-2">
+          <button data-step="review" class="flex-1 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[14px] font-semibold flex items-center justify-center gap-2">${ICON.paste} Paste script</button>
+          <button class="h-11 px-3 rounded-xl border border-slate-700 bg-slate-900 text-[12.5px]">Open file</button>
+        </span>
+      </div>
+    </section>
+  </div>
+  ${footer('voice', null)}`;
+}
+
+function panelReview() {
+  const l = LINES[sel], f = FIT[l[5]];
+  const left = LINES.filter(x => x[5] !== 'ok').length;
+  return `${head('Check the lines fit', `${left} of ${LINES.length} lines need a look before dubbing. Pick one in the list.`)}
+  <div class="flex-1 min-h-0 overflow-y-auto scroll p-4 flex flex-col gap-3">
+    <button class="h-10 rounded-xl border border-indigo-500/40 bg-indigo-500/10 hover:bg-indigo-500/20 text-[13px] font-semibold text-indigo-100 flex items-center justify-center gap-2">${ICON.wand} Auto-fix timing <span class="text-[11px] font-normal text-emerald-300">free · words unchanged</span></button>
+    <section class="rounded-xl border border-edge bg-slate-950/50 overflow-hidden">
+      <div class="px-3 py-2 flex items-center gap-2 border-b border-edge bg-slate-900/70">
+        <span class="mono text-[11px] text-indigo-300">Line ${sel+1}</span>
+        <span class="mono text-[11px] text-slate-500">${fmt(l[0])}–${fmt(l[1])} · ${(l[1]-l[0]).toFixed(1)}s</span>
+        <span class="ml-auto text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full ${f.cls}">${f.label}</span>
+      </div>
+      <div class="p-3 flex flex-col gap-2.5">
+        <p class="text-[12.5px] text-slate-400 leading-snug"><span class="text-[11px] ${spk(l[2]).text} mr-1">${l[2]}</span>${l[3]}</p>
+        <textarea rows="3" class="w-full rounded-lg bg-slate-900 border border-edge focus:border-indigo-400 outline-none p-2.5 text-[14px] leading-snug resize-none">${l[4]}</textarea>
+        <div class="flex items-center gap-2">
+          <span class="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden"><span class="block h-full ${l[5]==='long' ? 'bg-rose-400 w-full' : l[5]==='tight' ? 'bg-amber-400 w-[92%]' : l[5]==='short' ? 'bg-sky-400 w-[55%]' : 'bg-emerald-400 w-[78%]'}"></span></span>
+          <span class="mono text-[11px] text-slate-400">${l[5]==='long' ? '5.9s / 4.9s' : l[5]==='tight' ? '4.1s / 4.3s' : l[5]==='short' ? '3.1s / 5.6s' : '2.6s / 3.4s'}</span>
+        </div>
+        ${l[5] === 'long' ? `
+        <div class="flex flex-col gap-1">
+          <span class="text-[11px] text-slate-500">Shorter wordings, same meaning</span>
+          <button class="text-left px-2.5 py-2 rounded-lg border border-edge hover:bg-slate-800/60 text-[13px]">पहली बार गया तो कोई बारिश नहीं नापता था। <span class="mono text-[10.5px] text-emerald-300 ml-1">4.6s</span></button>
+          <button class="text-left px-2.5 py-2 rounded-lg border border-edge hover:bg-slate-800/60 text-[13px]">तब कोई नहीं नापता था कि कितनी बारिश हुई। <span class="mono text-[10.5px] text-emerald-300 ml-1">4.4s</span></button>
+        </div>` : ''}
+        <div class="flex flex-wrap gap-1.5">
+          <button class="h-8 px-2.5 flex items-center gap-1.5 rounded-lg border border-edge text-[12px] text-slate-300 hover:bg-slate-800">${ICON.play} Hear original</button>
+          <button class="h-8 px-2.5 flex items-center gap-1.5 rounded-lg border border-edge text-[12px] text-slate-300 hover:bg-slate-800">${ICON.pause2} Mark pauses</button>
+        </div>
+      </div>
+    </section>
+    <div class="flex gap-2">
+      <button data-prevline class="flex-1 h-9 rounded-lg border border-edge text-[12.5px] text-slate-300 hover:bg-slate-800">← Prev to check</button>
+      <button data-nextline class="flex-1 h-9 rounded-lg border border-edge text-[12.5px] text-slate-300 hover:bg-slate-800">Next to check →</button>
+    </div>
+  </div>
+  ${footer('script', 'dub', 'Next: dub')}`;
+}
+
+function panelDub() {
+  if (dubState === 'running') return `${head('Dubbing…', 'You can keep reading the lines. Nothing changes your script.')}
+    <div class="flex-1 p-4 flex flex-col gap-3">
+      <div class="flex items-center justify-between text-[13px]"><span>Voicing line ${Math.max(1, Math.round(dubPct/100*12))} of 12</span><span class="mono text-slate-400">${dubPct}%</span></div>
+      <div class="h-2 rounded-full bg-slate-800 overflow-hidden"><div class="h-full bg-indigo-500 transition-[width]" style="width:${dubPct}%"></div></div>
+      <p class="text-[12px] text-slate-500">Then each line is fitted to its place in the video.</p>
+      <button data-cancel class="h-9 rounded-lg border border-edge text-[12.5px] text-slate-300 hover:bg-slate-800">Cancel</button>
+    </div>`;
+  if (dubState === 'done') return `${head('The dub is ready', '12 lines voiced and synced. Press play to hear it on the video.')}
+    <div class="flex-1 p-4 flex flex-col gap-3">
+      <div class="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-[13px] text-emerald-200 flex items-center gap-2">${ICON.check} 11 lines fit · 1 slightly fast</div>
+      <button data-act="play" class="h-11 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[14px] font-semibold flex items-center justify-center gap-2">${ICON.play} Hear the dub</button>
+      <button class="h-10 rounded-xl border border-edge bg-slate-950 hover:bg-slate-800 text-[13px] flex items-center justify-center gap-2">Open dub review &amp; export ${ICON.arrow}</button>
+      <p class="text-[11.5px] text-slate-500">Dub-er por-er review, take bodlano ar export alada page-e.</p>
+    </div>`;
+  return `${head('Dub &amp; sync', 'Every line voiced in Hindi and fitted to its place in the video.')}
+  <div class="flex-1 min-h-0 overflow-y-auto scroll p-4 flex flex-col gap-3">
+    <section class="rounded-xl border border-edge bg-slate-950/50 divide-y divide-edge">
+      ${['Host','Guest'].map(s => `<div class="px-3 py-2.5 flex items-center gap-2 text-[13px]"><i class="w-2.5 h-2.5 rounded-sm ${spk(s).bar}"></i><span class="${spk(s).text}">${s}</span><span class="ml-auto">${voices[s]}</span><button data-step="voice" class="text-[11.5px] text-indigo-300 ml-2">Change</button></div>`).join('')}
+    </section>
+    <section class="rounded-xl border border-edge bg-slate-950/50 p-3 flex flex-col gap-1.5 text-[12.5px]">
+      <div class="flex justify-between"><span class="text-slate-400">Lines</span><span>12 · 0:52</span></div>
+      <div class="flex justify-between"><span class="text-slate-400">Estimated</span><span class="mono">~ 840 credits</span></div>
+      <div class="flex justify-between"><span class="text-slate-400">Left after</span><span class="mono">~ 11,560</span></div>
+      <div class="flex justify-between"><span class="text-slate-400">Time</span><span>about 2 min</span></div>
+    </section>
+    ${LINES.some(l => l[5] === 'long') ? `<p class="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[12px] text-amber-200 leading-snug">1 line is still too long. It will be sped up a little — or <button data-step="review" class="underline">go back and fix it</button>.</p>` : ''}
+    <label class="flex items-center gap-2 text-[12.5px] text-slate-300"><input type="checkbox" checked class="accent-indigo-500"> Keep the background music</label>
+  </div>
+  <div class="shrink-0 p-4 border-t border-edge bg-slate-900 flex flex-col gap-2">
+    <button data-dub class="h-12 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-[15px] font-semibold flex items-center justify-center gap-2">${ICON.mic} Dub &amp; sync · ~840 credits</button>
+    <button data-step="review" class="h-8 text-[12px] text-slate-400 hover:text-slate-200">← Back to review</button>
+  </div>`;
+}
+
+function render() {
+  const keep = document.getElementById('tlist')?.scrollTop;
+  const prevStep = render.last; render.last = step;
+  stepper();
+  const panel = { voice: panelVoice, script: panelScript, review: panelReview, dub: panelDub }[step]();
+  document.getElementById('win').innerHTML = `
+  <div class="grid grid-cols-1 lg:grid-cols-[15rem_minmax(0,1fr)_23rem] xl:grid-cols-[17rem_minmax(0,1fr)_25rem] gap-4 lg:h-[760px]">
+    ${videoCol()}
+    ${linesCol()}
+    <aside class="${prevStep !== step ? 'panel-in' : ''} bg-slate-900/90 border border-edge rounded-2xl overflow-hidden flex flex-col min-h-0">${panel}</aside>
+  </div>`;
+  const list = document.getElementById('tlist');
+  if (list && keep != null) list.scrollTop = keep;
+  const row = list?.querySelector('.row-on');
+  if (row && playing) {
+    const r = row.getBoundingClientRect(), b = list.getBoundingClientRect();
+    if (r.top < b.top || r.bottom > b.bottom) list.scrollTop += r.top - b.top - b.height / 2;
+  }
+}
+
+function seek(s) { t = Math.max(0, Math.min(DUR - 0.01, s)); render(); }
+function toggle() {
+  playing = !playing; clearInterval(timer);
+  if (playing) timer = setInterval(() => { t += 0.1; if (t >= DUR) t = 0; render(); }, 100);
+  render();
+}
+function goStep(k) {
+  step = k;
+  if (k !== 'dub') dubState = 'idle';
+  render();
+}
+
+document.addEventListener('click', (e) => {
+  const st = e.target.closest('[data-step]'); if (st) return goStep(st.dataset.step);
+  const v = e.target.closest('[data-voice]'); if (v) { const [s, name] = v.dataset.voice.split('|'); voices[s] = name; return render(); }
+  const ln = e.target.closest('[data-line]');
+  if (ln) { const k = +ln.dataset.line; if (hasScript()) sel = k; return seek(LINES[k][0] + 0.01); }
+  const todo = LINES.map((l, k) => l[5] !== 'ok' ? k : -1).filter(k => k >= 0);
+  if (e.target.closest('[data-nextline]')) { sel = todo.find(k => k > sel) ?? todo[0]; return seek(LINES[sel][0] + 0.01); }
+  if (e.target.closest('[data-prevline]')) { sel = [...todo].reverse().find(k => k < sel) ?? todo[todo.length-1]; return seek(LINES[sel][0] + 0.01); }
+  if (e.target.closest('[data-dub]')) {
+    dubState = 'running'; dubPct = 0; render();
+    const id = setInterval(() => { dubPct = Math.min(100, dubPct + 4); if (dubPct >= 100) { clearInterval(id); dubState = 'done'; } if (step === 'dub') render(); }, 120);
+    return;
+  }
+  if (e.target.closest('[data-cancel]')) { dubState = 'idle'; return render(); }
+  const a = e.target.closest('[data-act]');
+  if (a) {
+    const i = activeIdx();
+    if (a.dataset.act === 'play') return toggle();
+    if (a.dataset.act === 'prev') return seek(LINES[Math.max(0, (i >= 0 ? i : LINES.findIndex(l => l[0] > t)) - 1)][0]);
+    if (a.dataset.act === 'next') { const k = LINES.findIndex(l => l[0] > t); return k >= 0 && seek(LINES[k][0]); }
+  }
+  const sc = e.target.closest('[data-scrub]'); if (sc) { const r = sc.getBoundingClientRect(); return seek((e.clientX - r.left) / r.width * DUR); }
+  if (e.target.closest('[data-toggle]')) toggle();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'TEXTAREA') return;
+  if (e.code === 'Space') { e.preventDefault(); toggle(); }
+});
+
+render();
+</script>
+</body>
+</html>
