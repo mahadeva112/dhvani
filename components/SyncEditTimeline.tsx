@@ -4,6 +4,7 @@ import { SpeakerName } from './SpeakerName';
 import { createPortal } from 'react-dom';
 import {
   AlignStartVertical,
+  ArrowLeftRight,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
@@ -268,6 +269,8 @@ type Chunk = {
   label: string;
   /** With several speakers, the lane it is on: its speaker, or ORIGINAL_SPEAKER for a clip of the original. */
   lane: string;
+  /** A clip of the original in place of a line of the dub (Use original): that line's key. */
+  standsFor?: string;
 };
 
 /** With several speakers, how tall each speaker's lane is (px); a track's lane is as tall. */
@@ -444,8 +447,9 @@ const withParts = (edits: SyncEdits, key: string, parts: SyncEditPart[]): SyncEd
     const { [key]: _gone, ...rest } = edits;
     return rest;
   }
-  // An audio clip keeps its file and track.
-  return { ...edits, [key]: { ...(edits[key]?.audio && { audio: edits[key].audio }), parts, locked: true } };
+  // An audio clip keeps its file and track; a clip of the original the line it stands in for.
+  const was = edits[key];
+  return { ...edits, [key]: { ...(was?.audio && { audio: was.audio }), ...(was?.standsFor && { standsFor: was.standsFor }), parts, locked: true } };
 };
 
 /** The clips (of the original, and on tracks) in `edits`, to tell whether a drag changed any. */
@@ -1216,6 +1220,7 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
       ['S', 'Split at the pointer or the playhead'],
       ['G', 'Join with its next part'],
       ['A', 'Align to the original'],
+      ['O', 'Use original: the picked line plays the original\'s voice where it is; O again brings the dub back'],
       ['M', 'Mute'],
       ['L', 'Lock'],
       [',  .', 'Nudge 10 ms (Shift: 100 ms)'],
@@ -2237,14 +2242,21 @@ export const SyncEditTimeline: React.FC<{
   const chunks: Chunk[] = useMemo(() => {
     const out: Chunk[] = [];
     let clips = 0;
+    // Use original: a line with a clip of the original in its place is not drawn; the clip is, on the line's own lane.
+    const speakerOf = new Map(lines.map((line) => [line.key, line.speaker]));
+    const stoodIn = new Set<string>();
+    for (const [key, edit] of Object.entries(view)) if (isOriginalClip(key) && edit.standsFor && speakerOf.has(edit.standsFor.line)) stoodIn.add(edit.standsFor.line);
     lines.forEach((line, n) => {
+      if (stoodIn.has(line.key)) return;
       const parts = [...partsOf(view, line, rate)].sort((a, b) => a.start - b.start);
       const original = Boolean(line.original);
       const fileId = view[line.key]?.audio?.file;
       const file = fileId ? { id: fileId, name: trackFiles[fileId]?.name ?? 'Audio' } : undefined;
+      const standsFor = original && speakerOf.has(view[line.key]?.standsFor?.line ?? '') ? view[line.key]!.standsFor!.line : undefined;
       const unitIndex = original ? -1 : unitIndexByKey.get(line.key) ?? n;
-      // A clip of the original is O1, O2… in the order they were made; a clip on a track goes by its file's name.
-      const name = file ? file.name : original ? `O${++clips}` : `${unitIndex + 1}`;
+      const standNumber = standsFor !== undefined ? unitIndexByKey.get(standsFor) : undefined;
+      // A clip of the original is O1, O2… in the order they were made, or "4 · Original" in place of line 4; a clip on a track goes by its file's name.
+      const name = file ? file.name : standNumber !== undefined ? `${standNumber + 1} · Original` : original ? `O${++clips}` : `${unitIndex + 1}`;
       parts.forEach((part, k) =>
         out.push({
           key: line.key,
@@ -2254,8 +2266,9 @@ export const SyncEditTimeline: React.FC<{
           unit: original ? undefined : unitByKey.get(line.key),
           unitIndex,
           part,
-          label: `${name}${parts.length > 1 ? `${file ? ' ' : ''}${'abcdefghijklmnopqrstuvwxyz'[k] ?? `.${k + 1}`}` : ''}`,
-          lane: file ? line.speaker : !multi ? '' : original ? ORIGINAL_SPEAKER : line.speaker || 'Speaker',
+          label: `${name}${parts.length > 1 ? `${file || standsFor !== undefined ? ' ' : ''}${'abcdefghijklmnopqrstuvwxyz'[k] ?? `.${k + 1}`}` : ''}`,
+          lane: file ? line.speaker : !multi ? '' : standsFor !== undefined ? speakerOf.get(standsFor) || 'Speaker' : original ? ORIGINAL_SPEAKER : line.speaker || 'Speaker',
+          standsFor,
         })
       );
     });
@@ -3199,7 +3212,8 @@ export const SyncEditTimeline: React.FC<{
       next = replacePart(base, chunk, { ...part, start, from, fadeIn: Math.min(part.fadeIn, (part.to - from) / part.rate / 2) });
       if (hit) snapped = hit;
       d.label = `Trim the start of line ${chunk.label}`;
-      text = `${Math.round(from * 1000)} ms off the start${snapped ? ` · snap: ${snapped.label}` : ''}`;
+      // A clip of the original says where in the original it now starts, as its own time.
+      text = `${chunk.original && !chunk.file ? `Original from ${formatTime(from)}` : `${Math.round(from * 1000)} ms off the start`}${snapped ? ` · snap: ${snapped.label}` : ''}`;
     } else if (zone === 'trimRight') {
       const hit = snapNear([{ t: partEnd(part) + dt, kinds: ANY_SNAP }], part.id);
       const end = clamp(partEnd(part) + dt + (hit?.delta ?? 0), part.start + MIN_PART_SECONDS, hi);
@@ -3207,7 +3221,7 @@ export const SyncEditTimeline: React.FC<{
       next = replacePart(base, chunk, { ...part, to, fadeOut: Math.min(part.fadeOut, (to - part.from) / part.rate / 2) });
       if (hit) snapped = hit;
       d.label = `Trim the end of line ${chunk.label}`;
-      text = `${Math.round((lineSeconds(chunk) - to) * 1000)} ms off the end${snapped ? ` · snap: ${snapped.label}` : ''}`;
+      text = `${chunk.original && !chunk.file ? `Original until ${formatTime(to)}` : `${Math.round((lineSeconds(chunk) - to) * 1000)} ms off the end`}${snapped ? ` · snap: ${snapped.label}` : ''}`;
     } else {
       // Stretch: the edge dragged moves, the other stays where it is.
       const span = part.to - part.from;
@@ -3662,17 +3676,25 @@ export const SyncEditTimeline: React.FC<{
     },
     remove: () => {
       if (group.length === 0) return;
-      commit(changeAll(committed, group, () => null), `Remove ${groupName(group)}`);
+      // A clip standing in for a line, taken off whole, gives the line its dub back rather than leaving it silent.
+      const picked = new Set(group.map((c) => c.part.id));
+      const stands = [...new Set(group.filter((c) => c.standsFor !== undefined).map((c) => c.key))].filter((key) =>
+        chunks.every((c) => c.key !== key || picked.has(c.part.id))
+      );
+      const rest = group.filter((c) => !stands.includes(c.key));
+      const next = backToDub(changeAll(committed, rest, () => null), stands).next;
+      commit(next, rest.length === 0 ? `Use the dub for ${stands.length === 1 ? `line ${lineNumber(committed[stands[0]].standsFor!.line)}` : `${stands.length} lines`}` : `Remove ${groupName(group)}`);
       setSelected(null);
-      say('Removed. Undo brings it back.');
+      say(rest.length === 0 ? 'The dub plays there again. Undo brings the original back.' : 'Removed. Undo brings it back.');
     },
     reset: () => {
       const keys = [...new Set(group.map((c) => c.key))].filter((key) => committed[key]);
       if (keys.length === 0) return say(group.length > 1 ? 'These lines are as Sync placed them.' : 'This line is as Sync placed it.');
-      const rest = { ...committed };
+      const stands = keys.filter((key) => committed[key]?.standsFor);
+      const rest = backToDub(committed, stands).next;
       for (const key of keys) delete rest[key];
       const first = group.find((c) => c.key === keys[0]);
-      // Resetting a clip of the original takes it off the dub, as there is nothing Sync placed to go back to.
+      // Resetting a clip of the original takes it off the dub, as there is nothing Sync placed to go back to; one standing in for a line gives the line back.
       commit(rest, `Reset ${keys.length === 1 && first ? groupName([first]) : `${keys.length} lines`}`);
     },
     selectAll: () => {
@@ -3930,6 +3952,7 @@ export const SyncEditTimeline: React.FC<{
     ].filter(Boolean) as LineMenu['quick'];
     const list = clean<LineMenu['list'][number]>([
       !several && dub && onOpenTakes && { label: 'Takes…', shortcut: 'T', icon: <Mic className={icon} />, run: () => openTakes() },
+      swapTo && { label: swapTo === 'original' ? 'Use original' : 'Use dub', shortcut: 'O', icon: <ArrowLeftRight className={icon} />, run: swapOriginal },
       {
         label: 'Timing',
         icon: <Clock className={icon} />,
@@ -4379,6 +4402,74 @@ export const SyncEditTimeline: React.FC<{
     );
   };
 
+  /*
+   * Use original (O): a picked line of the dub plays the original's own voice
+   * where it is, in one step instead of picking a stretch of the Original and
+   * dragging it down. The original's stretch for the line goes on at its own
+   * time, in sync with the picture, as a clip of the original named after the
+   * line ("4 · Original") on the line's lane; its edges trim it as any clip's.
+   * The line is muted, locked (so Sync again leaves it) and not drawn: nothing
+   * of its take is lost. Use dub (O again, or Del on the clip) puts it back.
+   */
+  const backToDub = (base: SyncEdits, clipKeys: string[]) => {
+    let next = { ...base };
+    const back: string[] = [];
+    for (const clipKey of clipKeys) {
+      const stand = next[clipKey]?.standsFor;
+      delete next[clipKey];
+      const line = stand && lines.find((l) => l.key === stand.line);
+      if (!stand || !line) continue;
+      back.push(stand.line);
+      if (!stand.hadEdit) {
+        delete next[stand.line];
+        continue;
+      }
+      const muted = new Set(stand.muted);
+      next = { ...next, [stand.line]: { ...next[stand.line], parts: partsOf(next, line, rate).map((p) => (muted.has(p.id) ? { ...p, muted: false } : p)), locked: stand.locked } };
+    }
+    return { next, back };
+  };
+  const lineNumber = (key: string) => `${(unitIndexByKey.get(key) ?? 0) + 1}`;
+  const swapOriginal = () => {
+    if (group.length === 0) return say('Pick a line of the dub, then O: it plays the original there.');
+    const dubKeys = [...new Set(group.filter((c) => !c.original).map((c) => c.key))];
+    if (dubKeys.length === 0) {
+      const stands = [...new Set(group.filter((c) => c.standsFor !== undefined).map((c) => c.key))];
+      if (stands.length === 0) return say(group[0].file ? 'A clip on a track stands in for no line of the dub.' : 'This clip of the original stands in for no line of the dub. Del takes it off.');
+      const { next, back } = backToDub(committed, stands);
+      const names = back.map(lineNumber);
+      commit(next, names.length === 1 ? `Use the dub for line ${names[0]}` : `Use the dub for ${names.length} lines`);
+      setSelectedIds(back.flatMap((key) => partsOf(next, lines.find((l) => l.key === key)!, rate).map((p) => p.id)));
+      say(`${names.length === 1 ? `Line ${names[0]} plays` : `${names.length} lines play`} the dub again. O puts the original back.`);
+      return;
+    }
+    let next = committed;
+    const made: string[] = [];
+    const names: string[] = [];
+    for (const key of dubKeys) {
+      const unit = unitByKey.get(key);
+      const line = lines.find((l) => l.key === key);
+      if (!unit || !line) continue;
+      const from = clamp(unit.srcStart, 0, sourceSeconds);
+      const to = clamp(unit.srcEnd, from, sourceSeconds);
+      if (to - from < MIN_PART_SECONDS) continue;
+      const parts = partsOf(next, line, rate);
+      const stand = { line: key, muted: parts.filter((p) => !p.muted).map((p) => p.id), hadEdit: Boolean(next[key]), locked: next[key]?.locked ?? false };
+      next = withParts(next, key, parts.map((p) => ({ ...p, muted: true })));
+      const clipKey = `${ORIGINAL_CLIP_PREFIX}${Date.now().toString(36)}${(partCounter++).toString(36)}`;
+      const part: SyncEditPart = { id: newPartId(clipKey), start: from, from, to, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false };
+      next = { ...next, [clipKey]: { parts: [part], locked: true, standsFor: stand } };
+      made.push(part.id);
+      names.push(lineNumber(key));
+    }
+    if (made.length === 0) return say('This line has no stretch of the original to use.');
+    commit(next, names.length === 1 ? `Use the original for line ${names[0]}` : `Use the original for ${names.length} lines`);
+    setSelectedIds(made);
+    say(`${names.length === 1 ? `Line ${names[0]} plays` : `${names.length} lines play`} the original, where it was said. Drag an edge for more or less of it; O brings the dub back.`);
+  };
+  /** What O does for the picked parts: 'original' for lines of the dub, 'dub' for clips standing in for one. */
+  const swapTo = group.some((c) => !c.original) ? 'original' : group.some((c) => c.standsFor !== undefined) ? 'dub' : null;
+
   const copyPick = () => {
     if (!pick) return false;
     clipboard.current = { kind: 'original', from: pick.from, to: pick.to };
@@ -4617,6 +4708,7 @@ export const SyncEditTimeline: React.FC<{
     else if (lower === 's') act.split();
     else if (lower === 'g') act.join();
     else if (lower === 'a') act.align();
+    else if (lower === 'o') swapOriginal();
     else if (lower === 'm' && e.shiftKey) {
       if (onMarkersChange) addMarker();
       else done = false;
@@ -5668,6 +5760,23 @@ export const SyncEditTimeline: React.FC<{
           </div>
           )}
         </div>
+        {!compactVideo && (
+          // Use original (Mock A, 2026-12-18): the picked line plays the original where it is; on its clip, back to the dub.
+          <ToolButton
+            label={swapTo === 'dub' ? 'Use dub' : 'Use original'}
+            shortcut="O"
+            hint={
+              swapTo === 'dub'
+                ? 'The line plays its dub again, as it was. The clip of the original goes.'
+                : 'The picked line plays the original voice where it was said, as a clip you can trim. Its dub take is kept, muted; O again brings it back.'
+            }
+            pressed={false}
+            disabled={!swapTo}
+            onClick={swapOriginal}
+          >
+            <ArrowLeftRight className="w-4 h-4" />
+          </ToolButton>
+        )}
         {!compactVideo && (
           // The whole dub at once, behind one button (Mock B); a picked line has its own in its right-click menu and D / Q.
           <TimelineDisclosure label="Whole dub" icon={<AudioLines className="w-4 h-4 text-slate-400" />} align="start" wide caret>

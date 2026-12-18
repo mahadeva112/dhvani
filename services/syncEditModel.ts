@@ -111,6 +111,21 @@ export interface SyncLineEdit {
    * then the box is let go (services/lineTrim.ts).
    */
   trim?: { start: number; end: number };
+  /**
+   * A clip of the original put in place of a line of the dub (Use original):
+   * the line it stands in for, which is muted and not drawn while the clip is
+   * there, and what Use dub needs to put the line back as it was: the parts
+   * it muted, whether the line had edits of its own, and its lock.
+   */
+  standsFor?: StandIn;
+}
+
+/** What a clip of the original standing in for a dub line remembers of that line. */
+export interface StandIn {
+  line: string;
+  muted: string[];
+  hadEdit: boolean;
+  locked: boolean;
 }
 
 /** Edits by line key. A line not in it is as Sync placed it. */
