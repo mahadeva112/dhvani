@@ -249,10 +249,15 @@
  * (user, 2026-12-18: 48 px bars and 32 px buttons were too thick): top bar 36, viewer bar 30, timeline
  * bar's buttons 28 with 18 px icons, viewer bar's 26 with 16 px icons.
  */
-.ve-pro :is(.text-\[9px\], .text-\[9\.5px\]) { font-size: 10px; }
-.ve-pro :is(.text-\[10px\], .text-\[10\.5px\], .text-\[11\.5px\]) { font-size: 11px; }
-/* Nothing over 12 px (user, 2026-12-18: 13 px still made the dropdowns, buttons and lists look big). */
-.ve-pro :is(.text-\[12\.5px\], .text-xs, .text-\[13px\], .text-\[13\.5px\]) { font-size: 12px; }
+:is(.ve-pro, .et-panel) :is(.text-\[9px\], .text-\[9\.5px\]) { font-size: 10px; }
+:is(.ve-pro, .et-panel) :is(.text-\[10px\], .text-\[10\.5px\], .text-\[11\.5px\]) { font-size: 11px; }
+/* Nothing over 12 px (user, 2026-12-18: 13 px still made the dropdowns, buttons and lists look big). Edit timing too (Mock E). */
+:is(.ve-pro, .et-panel) :is(.text-\[12\.5px\], .text-xs, .text-\[13px\], .text-\[13\.5px\]) { font-size: 12px; }
+.et-panel .text-slate-500 { color: var(--color-slate-400); }
+/* Edit timing's bar as Video edit's (Mock E, 2026-12-18): plain 28 px tools with 18 px icons, white when on. */
+.et-panel .et-bar button:not([role^="menuitem"]) { height: 28px; min-width: 28px; }
+.et-panel .et-bar button:not([role^="menuitem"]) :is(svg.w-3\.5, svg.w-4) { width: 18px; height: 18px; }
+.et-panel .et-bar [aria-pressed="true"] { background: rgba(255, 255, 255, 0.07); box-shadow: none; color: #fff; }
 /* Dropdowns and segment switches at DaVinci's control height. */
 .ve-pro button[aria-haspopup="listbox"]:not(.group\/chip) { height: 26px; }
 .ve-pro [role="radiogroup"] > button.h-8 { height: 24px; }
@@ -274,17 +279,18 @@
 .ve-pro .ve-bar .vgroup { border-color: transparent; background: transparent; }
 .ve-pro .ve-bar .vgroup > button, .ve-pro .ve-bar .vgroup > * > button { height: 28px; min-width: 28px; }
 /* Who speaks on the dub track shows while the pointer is over its head; the head stays as plain as the others. */
-.ve-pro .calm-row:not(:hover, :focus-within) > [data-speakers] { visibility: hidden; }
+:is(.ve-pro, .et-panel) .calm-row:not(:hover, :focus-within) > [data-speakers] { visibility: hidden; }
 /*
  * Mock D (2026-12-18): every track head the same shape and colour, as DaVinci's. Badges grey; the edge
  * says the kind (sound green); a head's level fader, and the dub's Colour switch, show only under the
  * pointer, so every head reads badge · M S · value; a pressed Solo is light grey, only Mute is red.
  */
-.ve-pro .pro-heads .calm-row > span.font-mono { color: var(--color-slate-300); background: var(--color-slate-800); box-shadow: inset 0 0 0 1px var(--color-slate-700); }
-.ve-pro .pro-heads [data-badge] [data-calm-dot] { background: #22a05a !important; }
-.ve-pro .calm-row:not(:hover, :focus-within) input[type="range"],
-.ve-pro .calm-row:not(:hover, :focus-within) [data-colour-switch] { visibility: hidden; }
-.ve-pro .pro-heads button[title^="Solo"][aria-pressed="true"] { background: var(--color-slate-200); border-color: var(--color-slate-200); color: #111; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row > span.font-mono,
+.et-panel .pro-heads .calm-row[data-badge]::before { color: var(--color-slate-300); background: var(--color-slate-800); box-shadow: inset 0 0 0 1px var(--color-slate-700); }
+:is(.ve-pro, .et-panel) .pro-heads [data-badge] [data-calm-dot] { background: #22a05a !important; }
+:is(.ve-pro, .et-panel) .calm-row:not(:hover, :focus-within) input[type="range"],
+:is(.ve-pro, .et-panel) .calm-row:not(:hover, :focus-within) [data-colour-switch] { visibility: hidden; }
+:is(.ve-pro, .et-panel) .pro-heads button[title^="Solo"][aria-pressed="true"] { background: var(--color-slate-200); border-color: var(--color-slate-200); color: #111; }
 .pro-heads .calm-row { position: relative; }
 .pro-heads .calm-row > span.font-mono,
 .pro-heads .calm-row[data-badge]::before {
@@ -299,17 +305,14 @@
 .pro-heads [data-calm-dot] { position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; height: auto; border-radius: 0 3px 3px 0; }
 
 /* Resolve's layout in the app's own colours (2026-12-10, user: "colour app er sathe thik kore dao"): heads on the app's
-   panel colour split by its edge lines, each badge a soft red box with a red edge. The timecode stays small. */
+   panel colour split by its edge lines. Since Mock E (2026-12-18) badges are grey and the timecode large, as Video edit's. */
 .et-heads [data-timecell] { align-items: center; padding: 0 0.5rem; background: var(--color-slate-900); border-color: var(--color-edge); }
-.et-heads [data-timecell] > span:first-child { font-size: 12.5px; font-weight: 500; letter-spacing: 0.03em; line-height: 1.1; color: var(--color-slate-100); }
-.et-heads [data-timecell] > span + span { font-size: 9px; color: var(--color-slate-500); }
 .et-heads > div:first-child { background: var(--color-slate-900); color: var(--color-slate-300); border-color: var(--color-edge); }
 .et-heads > div:first-child button { color: var(--color-slate-400); }
 .et-heads > div:first-child button:hover { color: var(--color-slate-100); background: var(--color-slate-800); }
 .et-heads .calm-row > span.font-mono,
 .et-heads .calm-row[data-badge]::before {
-  width: 2rem; height: 1.125rem; border-radius: 4px; background: rgba(239, 68, 68, 0.12);
-  box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.5); color: #fca5a5; font-size: 10px;
+  width: 2rem; height: 1.125rem; border-radius: 4px; font-size: 11px;
 }
 .et-heads .calm-row[data-badge] { padding-left: 3.125rem; }
 .et-heads [data-calm-dot] { top: 0; bottom: 0; border-radius: 0; }
@@ -317,10 +320,8 @@
 .vgroup > button, .vgroup > * > button { height: 1.75rem; min-width: 1.75rem; border-radius: 7px; }
 /* Edit timing as DaVinci's Fairlight (Mock C, 2026-12-11): one flat panel, the tools in small square-cornered strips,
    the Original's badge in its own cyan so SRC and A1 never read as the same thing, the corner only the dub's length. */
-.et-bar .vgroup { border-radius: 5px; border-color: rgba(0, 0, 0, 0.45); background: var(--color-slate-950); }
+.et-bar .vgroup { border-radius: 5px; border-color: transparent; background: transparent; }
 .et-bar .vgroup > button, .et-bar .vgroup > * > button { border-radius: 4px; }
-.et-heads.pro-heads .calm-row[data-badge="SRC"]::before { background: rgba(34, 211, 238, 0.1); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.45); color: #a5f3fc; }
-.et-heads [data-timecell] > span[data-total]:first-child { font-size: 10px; font-weight: 400; letter-spacing: 0.02em; color: var(--color-slate-500); }
 /* A line's right-click menu (Mock B, 2026-12-11): the Timing side menu opens on hover or focus, to the right,
    or to the left near the window's edge. Padding, not margin, bridges the gap so the pointer never drops it. */
 .line-menu-sub { position: absolute; top: -5px; left: 100%; padding-left: 6px; display: none; }

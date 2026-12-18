@@ -2580,25 +2580,56 @@ export default function App() {
    * element is put where the playhead was so the two still agree.
    */
   const lastUrlsRef = useRef({ source: sourceAudioUrl, synth: synthAudioUrl });
+  /** The dub's element as the last file left it: where it was when a new render took its place. */
+  const lastSynthElRef = useRef<HTMLAudioElement | null>(null);
   useEffect(() => {
     const last = lastUrlsRef.current;
     lastUrlsRef.current = { source: sourceAudioUrl, synth: synthAudioUrl };
+    const before = lastSynthElRef.current;
+    lastSynthElRef.current = synthAudioRef.current;
     const sourceChanged = last.source !== sourceAudioUrl;
     const synthChanged = last.synth !== synthAudioUrl;
     if (!sourceChanged && !synthChanged) return;
-    // The live dub plays on through a new render of the synced dub: that file isn't what is heard.
-    if (isPlayingRef.current && (sourceChanged || (playModeRef.current !== 'source' && !liveDubRef.current))) pauseAll();
-    if (sourceChanged) return; // A new job starts from zero; its loaders reset the position.
+    // A new original (another job) starts from zero; its loaders reset the position.
+    if (sourceChanged) {
+      if (isPlayingRef.current) pauseAll();
+      return;
+    }
     const el = synthAudioRef.current;
-    if (!el) return;
-    const at = currentTimeRef.current;
+    if (!el) {
+      if (isPlayingRef.current && playModeRef.current === 'synth' && !liveDubRef.current) pauseAll();
+      return;
+    }
+    /*
+     * A new render of the dub (a line moved, cut or retaken) while it plays
+     * from its file: it carries on from the same place in the new file, never
+     * stops (user, 2026-12-18: "chunk sorale audio pause hoye jay"). With the
+     * original playing too, the original's place is the clock; alone, the old
+     * file's last place. The live dub plays on as it always did.
+     */
+    const carryOn = isPlayingRef.current && playModeRef.current !== 'source' && !liveDubRef.current;
+    const at = () => {
+      if (playModeRef.current === 'synth') return before && isFinite(before.currentTime) ? before.currentTime : currentTimeRef.current;
+      return sourceAudioRef.current?.currentTime ?? currentTimeRef.current;
+    };
+    const fromHere = carryOn ? at() : currentTimeRef.current;
     const restore = () => {
-      el.currentTime = Math.min(at, isFinite(el.duration) ? el.duration : at);
+      if (synthAudioRef.current !== el) return;
+      const t = carryOn && isPlayingRef.current ? at() : fromHere;
+      el.currentTime = Math.min(t, isFinite(el.duration) ? el.duration : t);
+      if (!carryOn || !isPlayingRef.current || liveDubRef.current || playModeRef.current === 'source') return;
+      el.playbackRate = playbackRateRef.current;
+      mixer.prepare([el]);
+      el.play().catch((e) => {
+        if (e?.name === 'AbortError') return;
+        console.warn(e);
+        if (isPlayingRef.current) pauseAll();
+      });
     };
     if (el.readyState >= 1) restore();
     else el.addEventListener('loadedmetadata', restore, { once: true });
     return () => el.removeEventListener('loadedmetadata', restore);
-  }, [sourceAudioUrl, synthAudioUrl, pauseAll]);
+  }, [sourceAudioUrl, synthAudioUrl, pauseAll, mixer.prepare]);
 
   /*
    * While playing, every frame: stop a solo cue exactly at its end, and in

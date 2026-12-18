@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.193',
+    changes: [
+      'Edit timing now looks like Video edit: a slim bar, the timecode large in the corner, the same simple head on every track, and Saved in a status bar at the foot. Sync links, Shortcuts and Reset all are under ⋯.',
+      'Moving a line while the dub plays no longer stops playback: when the new dub is ready it carries on from the same place.',
+    ],
+  },
+  {
     version: '1.5.192',
     changes: [
       'Video edit has a calmer, DaVinci-like look: sharp text in whole-pixel sizes, slimmer bars and buttons, one blue for what is on, and the same simple head on every track. Clips show their number and words along the bottom.',

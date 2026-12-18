@@ -5366,7 +5366,7 @@ export const SyncEditTimeline: React.FC<{
   const pickedLineBar = (current || group.length > 1 || !compactVideo) && (
     <section
       aria-label="Picked line"
-      className={`flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 min-w-0 ${compactVideo ? 'min-h-[2.75rem] py-1.5 rounded-xl border border-edge bg-slate-950/60' : 'min-h-[2.5rem] py-1 border-t border-black/50 bg-slate-900'}`}
+      className={`flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 min-w-0 ${compactVideo ? 'min-h-[2.75rem] py-1.5 rounded-xl border border-edge bg-slate-950/60' : current || group.length > 1 ? 'min-h-[2.5rem] py-1 border-t border-black/50 bg-slate-900' : 'h-[24px] border-t border-black/50 bg-slate-950'}`}
     >
       {group.length > 1 ? (
         <>
@@ -5536,7 +5536,15 @@ export const SyncEditTimeline: React.FC<{
           )}
         </>
       ) : (
-        <span className="text-[11.5px] text-slate-500">Click a line to see its speed, gain and fades. Right-click it for more.</span>
+        // Mock E (2026-12-18): nothing picked, the foot is a status bar as Video edit's: Snap, and whether the dub is saved.
+        <span className="flex-1 flex items-center justify-end gap-4 text-[10.5px] text-slate-500 whitespace-nowrap" title="Click a line to see its speed, gain and fades. Right-click it for more.">
+          <span className={snap ? 'text-slate-400' : 'text-slate-600'}>Snap {snap ? 'on' : 'off'}</span>
+          {status.state === 'pending' || status.state === 'rendering' ? (
+            <span className="flex items-center gap-1 text-slate-400"><Loader2 className="w-3 h-3 animate-spin" /> {live ? 'Playing live · saving…' : 'Saving…'}</span>
+          ) : status.state === 'error' ? null : (
+            <span className="flex items-center gap-1 text-emerald-300/90" title="Saved: the audio is up to date with your edits"><Check className="w-3 h-3" /> Saved</span>
+          )}
+        </span>
       )}
       {compactVideo && (
         <IconButton label="Clear selection" onClick={() => {
@@ -5562,24 +5570,12 @@ export const SyncEditTimeline: React.FC<{
     >
       {/* One row: the title, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover.
           Edit timing (Mock C, 2026-12-11): a DaVinci bar, the playhead's timecode large at its left, the tools in small strips. */}
-      <div className={`relative z-40 flex shrink-0 flex-wrap items-center ${compactVideo ? 've-bar gap-2' : 'et-bar gap-1.5 min-h-[44px] px-2 py-1.5 bg-slate-900 border-b border-black/50'}`}>
+      <div className={`relative z-40 flex shrink-0 flex-wrap items-center ${compactVideo ? 've-bar gap-2' : 'et-bar gap-1.5 min-h-[40px] px-2 py-1 bg-slate-900 border-b border-black/50'}`}>
         {compactVideo ? (
           transport ? <h3 className="sr-only">{title}</h3> : <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 mr-2" title={title}>Timeline</h3>
         ) : (
-          <>
-            <TimecodeField
-              time={currentTime}
-              isPlaying={isPlaying}
-              getLiveTime={getLiveTime}
-              offset={zoom.lead}
-              onSeek={(t) => {
-                zoom.setFollow(true);
-                onSeek(t);
-              }}
-              className="pl-1 font-mono text-[19px] font-medium leading-none tracking-[0.04em] text-slate-50 tabular-nums whitespace-nowrap"
-            />
-            <h3 className="px-1.5 text-[12px] font-medium text-slate-400 whitespace-nowrap">{title}</h3>
-          </>
+          // Mock E (2026-12-18): as Video edit's bar, the panel's name small at the left; the timecode is large in the corner over the heads.
+          <h3 className="pl-1 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 whitespace-nowrap" title={title}>Edit timing</h3>
         )}
         {fullTools && dubOverlaps.length > 0 && (
           <span className="text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 whitespace-nowrap" title="Lines playing over each other, marked red on the lane. Both are heard there.">
@@ -5619,7 +5615,7 @@ export const SyncEditTimeline: React.FC<{
             <Undo2 className="w-4 h-4" />
           </button>
           {projectHistory ? (
-            <HistoryMenu history={projectHistory} iconOnly={compactVideo} className="[&>button]:border-transparent" />
+            <HistoryMenu history={projectHistory} iconOnly className="[&>button]:border-transparent" />
           ) : (
           <div ref={historyRef} className="relative">
             <button
@@ -5627,11 +5623,11 @@ export const SyncEditTimeline: React.FC<{
               onClick={() => setHistoryOpen((v) => !v)}
               aria-expanded={historyOpen}
               aria-haspopup="true"
-              title={compactVideo ? 'History: every edit so far. Click a step to go back to it' : 'Every edit so far: click a step to go back to it'}
-              aria-label={compactVideo ? 'History' : undefined}
+              title="History: every edit so far. Click a step to go back to it"
+              aria-label="History"
               className={`h-8 px-2 rounded-lg flex items-center gap-1.5 text-xs font-medium cursor-default ${historyOpen ? 'bg-slate-800 text-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800'}`}
             >
-              <History className="w-4 h-4" />{compactVideo ? null : ' History'}
+              <History className="w-4 h-4" />
               {history.entries.length > 1 && <span className="font-mono text-[10.5px] text-slate-500 tabular-nums">{history.entries.length - 1}</span>}
               <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
             </button>
@@ -5829,33 +5825,35 @@ export const SyncEditTimeline: React.FC<{
             </>
           )}
           {!compactVideo && (
-            <div className={'vgroup flex items-center gap-px rounded-[9px] border border-edge bg-slate-950 p-[2px]'} role="group" aria-label="View">
-              {/* At the right edge: the browser's own tip, which never runs off the window as the toolbar's do */}
-              <button
-                type="button"
-                onClick={toggleSyncLinks}
-                aria-pressed={syncLinksOn}
-                aria-label="Sync links"
-                title={`Sync links: ${syncLinksOn ? 'shown' : 'hidden'}. Lines from where each line starts in the Original to where its dub starts: green on time, amber a little off, red far off.`}
-                className={`h-8 w-8 rounded-lg flex items-center justify-center cursor-default ${syncLinksOn ? 'bg-indigo-500/20 text-indigo-100 ring-1 ring-inset ring-indigo-400/60' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
-              >
-                <Spline className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowHelp(true)}
-                title="Shortcuts, and how editing works (?). Click a line to move, cut or retake it; right-click it for everything."
-                aria-label="Shortcuts"
-                aria-keyshortcuts="?"
-                className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default"
-              >
-                <CircleHelp className="w-4 h-4" />
-              </button>
-            </div>
+            // Mock E (2026-12-18): Sync links, Shortcuts and Reset all behind ⋯, as Video edit's
+            <TimelineDisclosure label="More: sync links, shortcuts, reset" iconOnly icon={<MoreHorizontal className="w-4 h-4" />}>
+              {(close) => (
+                <>
+                  <button type="button" role="menuitemcheckbox" aria-checked={syncLinksOn} onClick={() => { close(); toggleSyncLinks(); }} title="Lines from where each line starts in the Original to where its dub starts: green on time, amber a little off, red far off" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default">
+                    <Spline className="w-3.5 h-3.5 text-slate-400" /> <span className="flex-1">Sync links</span>
+                    {syncLinksOn && <Check className="w-3.5 h-3.5 text-indigo-300" />}
+                  </button>
+                  <button type="button" onClick={() => { close(); setShowHelp(true); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default">
+                    <CircleHelp className="w-3.5 h-3.5 text-slate-400" /> <span className="flex-1">Shortcuts</span>
+                    <kbd className="text-[10px] text-slate-400">?</kbd>
+                  </button>
+                  <div aria-hidden="true" className="my-1 border-t border-edge" />
+                  <button
+                    type="button"
+                    onClick={() => { close(); act.resetAll(); }}
+                    disabled={!hasEdits(committed)}
+                    title={editedCount > 0 ? `${editedCount} line${editedCount === 1 ? '' : 's'} edited by hand: back to how Sync placed them. Undo brings them back` : 'Nothing edited by hand yet'}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-rose-300 hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent cursor-default"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> <span className="flex-1">Reset all timing edits</span>
+                  </button>
+                </>
+              )}
+            </TimelineDisclosure>
           )}
           <span className="flex items-center gap-2.5">
           <span aria-live="polite" className="flex items-center gap-1.5 text-[11.5px] text-slate-400 whitespace-nowrap">
-            {status.state === 'pending' || status.state === 'rendering' ? (
+            {!compactVideo && status.state !== 'error' ? null : status.state === 'pending' || status.state === 'rendering' ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" /> {live ? 'Playing live · saving…' : 'Saving…'}
               </>
@@ -5873,17 +5871,7 @@ export const SyncEditTimeline: React.FC<{
               </span>
             )}
           </span>
-          {!compactVideo && <button
-            type="button"
-            onClick={act.resetAll}
-            disabled={!hasEdits(committed)}
-            title={editedCount > 0 ? `Reset all edits (${editedCount} line${editedCount === 1 ? '' : 's'} edited by hand)` : 'Reset all edits'}
-            aria-label="Reset all edits"
-            className="h-8 w-8 rounded-lg border border-slate-700 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:hover:bg-transparent cursor-default"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>}
-          {!compactVideo && <button type="button" onClick={onClose} title="Done" aria-label="Done" className={`h-8 ${compactVideo ? 'w-8 justify-center rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white' : 'px-3 rounded-md border border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-100'} text-xs font-semibold cursor-default flex items-center gap-1.5`}>
+          {!compactVideo && <button type="button" onClick={onClose} title="Done" aria-label="Done" className={`h-8 ${compactVideo ? 'w-8 justify-center rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white' : 'px-3 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white'} text-xs font-semibold cursor-default flex items-center gap-1.5`}>
             <Check className="w-3.5 h-3.5" />{compactVideo ? null : ' Done'}
           </button>}
           </span>
@@ -5920,11 +5908,10 @@ export const SyncEditTimeline: React.FC<{
         const timeCell = (
           <div
             data-timecell
-            className={`sticky top-0 z-30 h-[32px] px-3 bg-slate-950 flex font-mono tabular-nums leading-[1.15] whitespace-nowrap border-b border-edge ${compactVideo ? 'items-center gap-2' : 'flex-col justify-center'}`}
-            title={compactVideo ? undefined : 'How long the dub is'}
+            className="sticky top-0 z-30 h-[32px] px-3 bg-slate-950 flex items-center gap-2 font-mono tabular-nums leading-[1.15] whitespace-nowrap border-b border-edge"
           >
-            {/* Edit timing has its timecode large in the bar (Mock C): the corner says only how long the dub is */}
-            {compactVideo && (
+            {/* The playhead's timecode, large, in the corner over the heads: Video edit and Edit timing alike (Mock E, 2026-12-18) */}
+            {(
               <TimecodeField
                 time={currentTime}
                 isPlaying={isPlaying}
@@ -5946,7 +5933,6 @@ export const SyncEditTimeline: React.FC<{
                 ) : videoBridge.corner.rate !== 1 && <span className="rounded px-1 font-semibold bg-violet-500/20 text-violet-200">{videoBridge.corner.rate}×</span>}
               </span>
             )}
-            {!videoBridge?.corner && !compactVideo && <span data-total className="text-[9.5px] text-slate-500">of {formatTimecode(total + zoom.lead)}</span>}
           </div>
         );
         /*
@@ -6218,7 +6204,7 @@ export const SyncEditTimeline: React.FC<{
           >
             <div ref={zoom.strip} className="absolute inset-0">
             <div className="absolute top-0 bottom-0" style={{ left: `${(-behind / windowSeconds) * 100}%`, width: `${((behind + windowSeconds + ahead) / windowSeconds) * 100}%` }}>
-              <WindowWaveform data={sourcePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright band={compactVideo} />
+              <WindowWaveform data={sourcePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright band />
             </div>
             {pick && onScreen(pick.from, pick.to) && (
               <span
@@ -6232,24 +6218,14 @@ export const SyncEditTimeline: React.FC<{
             )}
             {baseReport.units.map((unit, n) =>
               onScreen(unit.srcStart, unit.srcEnd) ? (
-                compactVideo ? (
-                  // Video edit (Mock D): the name in the band at the foot, number · what is said, cut off with …
-                  <span
-                    key={unit.key}
-                    className="absolute bottom-px h-[16px] ml-px flex items-center text-[11px] font-medium leading-[16px] text-white/90 pointer-events-none px-1.5 overflow-hidden"
-                    style={{ left: `${pct(unit.srcStart)}%`, width: `${((unit.srcEnd - unit.srcStart) / windowSeconds) * 100}%` }}
-                  >
-                    <span className="truncate">{unit.text ? `${n + 1} · ${unit.text}` : n + 1}</span>
-                  </span>
-                ) : (
-                  <span
-                    key={unit.key}
-                    className="absolute top-[3px] ml-px text-[11px] font-medium leading-none text-white/90 pointer-events-none px-1.5"
-                    style={{ left: `${pct(unit.srcStart)}%` }}
-                  >
-                    {n + 1}
-                  </span>
-                )
+                // Video edit and Edit timing (Mock D/E): the name in the band at the foot, number · what is said, cut off with …
+                <span
+                  key={unit.key}
+                  className="absolute bottom-px h-[16px] ml-px flex items-center text-[11px] font-medium leading-[16px] text-white/90 pointer-events-none px-1.5 overflow-hidden"
+                  style={{ left: `${pct(unit.srcStart)}%`, width: `${((unit.srcEnd - unit.srcStart) / windowSeconds) * 100}%` }}
+                >
+                  <span className="truncate">{unit.text ? `${n + 1} · ${unit.text}` : n + 1}</span>
+                </span>
               ) : null
             )}
             </div>
