@@ -363,6 +363,23 @@ const push = (history: ProjectHistory, state: HistoryState, { label, key, now }:
 export const moveTo = (history: ProjectHistory, index: number): ProjectHistory | null =>
   index < 0 || index >= history.steps.length || index === history.at ? null : { ...history, at: index };
 
+const hasScript = (value: unknown) => {
+  const seg = value as { textTarget?: string; targetText?: string } | null;
+  return Boolean((seg?.textTarget || seg?.targetText || '').trim());
+};
+
+/**
+ * The lowest step Undo (the button, Ctrl+Z) goes to, so Undo never takes the
+ * page away: with a dub, the first step that has one; before the dub, the
+ * first step with a script. Going past the dub took it out of the project and
+ * the app back to the transcript, where there is no Redo. The History list
+ * still goes to any step. When no step qualifies, the step the project is at.
+ */
+export const undoFloor = (history: ProjectHistory, hasDub: boolean): number => {
+  const first = history.steps.findIndex((step) => (hasDub ? Boolean(step.dub?.epoch) : step.segments.some((ref) => hasScript(history.pool[ref]))));
+  return first < 0 ? history.at : Math.min(first, history.at);
+};
+
 /** What Undo and Redo would do, by the steps' names; null where there is nothing to do. `floor`: the lowest step Undo goes to. */
 export const historyLabels = (history: ProjectHistory | null | undefined, floor = 0) => ({
   undo: history && history.at > floor ? history.steps[history.at].label : null,

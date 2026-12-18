@@ -24,6 +24,7 @@ import {
   FileAudio,
   Music,
   Flag,
+  ListChecks,
   FoldHorizontal,
   History,
   Link2,
@@ -1164,7 +1165,7 @@ const TimelineDisclosure: React.FC<{
         {caret && <ChevronDown className="w-3.5 h-3.5 text-slate-500" />}
       </button>
       {open && (
-        <div ref={panel} id={panelId} className={`fixed z-40 ${wide ? 'w-80' : 'w-52'} overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl shadow-black/50`}>
+        <div ref={panel} id={panelId} className={`et-menu fixed z-40 ${wide ? 'w-80' : 'w-52'} overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl shadow-black/50`}>
           {children(close)}
         </div>
       )}
@@ -1615,6 +1616,8 @@ export interface LaneClock {
   onScreen: (start: number, end: number) => boolean;
   /** The time under a pointer at `clientX`. */
   timeAt: (clientX: number) => number;
+  /** The colour of the dub line that plays most over `start`–`end`, as its clip is drawn; none with Clip colours = DaVinci green or no line under it. */
+  dubHueAt?: (start: number, end: number) => string | undefined;
 }
 
 /** A lane drawn above the Original on the same clock, given from outside (Video edit: the video, the captions). */
@@ -3867,7 +3870,12 @@ export const SyncEditTimeline: React.FC<{
     if (drag.current || marquee.current || rangeDrag.current) return;
     // The lane holds the pointer while pressed, so the part is found where the pointer is.
     const under = partUnder(document.elementFromPoint(e.clientX, e.clientY));
-    if (!under) return setMenu(null);
+    if (!under) {
+      // An empty spot, as Resolve's: the playhead here, a marker here, pick every line, and the tracks.
+      setMenu(null);
+      setTrackMenu({ x: e.clientX, y: e.clientY, track: null, at: clamp(timeAt(e.clientX), zoom.start, zoom.extent) });
+      return;
+    }
     const id = under.chunk.part.id;
     if (selectedSet.has(id)) setSelectedIds((ids) => [...ids.filter((x) => x !== id), id]);
     else setSelected(id);
@@ -3996,7 +4004,8 @@ export const SyncEditTimeline: React.FC<{
   const latest = useRef({ committed, tracks });
   latest.current = { committed, tracks };
   const [renamingTrack, setRenamingTrack] = useState<string | null>(null);
-  const [trackMenu, setTrackMenu] = useState<{ x: number; y: number; track: string | null } | null>(null);
+  /** `at`: opened on an empty spot of a lane, at that time (play, a marker and picking go with it). */
+  const [trackMenu, setTrackMenu] = useState<{ x: number; y: number; track: string | null; at?: number } | null>(null);
   const trackMenuRef = useRef<HTMLDivElement>(null);
   useDismiss(trackMenu !== null, trackMenuRef, () => setTrackMenu(null));
   const fileInput = useRef<HTMLInputElement>(null);
@@ -4274,18 +4283,34 @@ export const SyncEditTimeline: React.FC<{
   };
 
   /** What a track's menu offers; on the dub's own lanes, only adding. */
-  const trackMenuEntries = (id: string | null): MenuEntry[] => {
+  const trackMenuEntries = (id: string | null, at?: number): MenuEntry[] => {
     const icon = 'w-3.5 h-3.5';
     const index = id ? tracks.findIndex((t) => t.id === id) : -1;
     const background: MenuEntry[] = onOpenBackground
       ? [{ label: backgroundKept ? 'Background…' : 'Keep background…', icon: <Music className={icon} />, run: onOpenBackground }]
       : [];
     if (!id || index < 0) {
-      return [
-        { label: 'Add audio…', icon: <FileAudio className={icon} />, run: () => pickAudio(null) },
-        { label: 'Add track', icon: <Plus className={icon} />, run: () => addTrack(null) },
-        ...background,
-      ];
+      const here: MenuEntry[] =
+        at === undefined
+          ? []
+          : [
+              { label: 'Move the playhead here', icon: <Play className={icon} />, run: () => onSeek(at) },
+              ...(onMarkersChange ? [{ label: 'Add marker here', shortcut: 'M', icon: <Flag className={icon} />, run: () => addMarker(at) }] : []),
+              ...(chunks.length > 0
+                ? [{ label: 'Pick every line', shortcut: 'Ctrl A', icon: <ListChecks className={icon} />, run: () => {
+                    setSelectedIds(chunks.map((c) => c.part.id));
+                    say(`${chunks.length} lines picked. Drag one to move them all; gain, fades and mute go to all of them.`);
+                  } }]
+                : []),
+            ];
+      const add: MenuEntry[] = audio
+        ? [
+            { label: 'Add audio…', icon: <FileAudio className={icon} />, run: () => pickAudio(null) },
+            { label: 'Add track', icon: <Plus className={icon} />, run: () => addTrack(null) },
+            ...background,
+          ]
+        : [];
+      return here.length > 0 && add.length > 0 ? [...here, 'rule', ...add] : [...here, ...add];
     }
     const list: MenuEntry[] = [
       { label: 'Add audio…', icon: <FileAudio className={icon} />, run: () => pickAudio(id) },
@@ -4301,7 +4326,7 @@ export const SyncEditTimeline: React.FC<{
     list.push('rule', { label: 'Delete track', shortcut: 'Del', icon: <Trash2 className={icon} />, run: () => deleteTrack(id), danger: true });
     return list.filter((entry, n) => entry !== 'rule' || (n > 0 && n < list.length - 1 && list[n - 1] !== 'rule'));
   };
-  const trackEntries = trackMenu ? trackMenuEntries(trackMenu.track) : [];
+  const trackEntries = trackMenu ? trackMenuEntries(trackMenu.track, trackMenu.at) : [];
   const closeTrackMenu = () => {
     setTrackMenu(null);
     rootRef.current?.focus({ preventScroll: true });
@@ -4779,6 +4804,21 @@ export const SyncEditTimeline: React.FC<{
   /** A part's colour: its line's (or its speaker's, with Colour: Speaker); a clip of the original the Original lane's. */
   const laneHue = (chunk: Chunk) =>
     !clipsByLine ? DAVINCI_AUDIO : chunk.file ? trackById.get(trackOfLane(chunk.lane) ?? '')?.color ?? TRACK_COLORS[0] : chunk.original ? ORIGINAL_HUE : bySpeakerColour && speakerLanes ? speakerLanes.colors[chunk.lane] ?? hueOf(laneOfChunk(chunk)) : hueOf(chunk.unitIndex);
+  /** A caption's colour: the dub line playing most under it, so a caption and its line read as one. */
+  const dubHueAt = (start: number, end: number) => {
+    if (!clipsByLine) return undefined;
+    let best: Chunk | undefined;
+    let most = 0;
+    for (const chunk of chunks) {
+      if (chunk.original || chunk.file) continue;
+      const over = Math.min(end, chunk.part.start + partLength(chunk.part)) - Math.max(start, chunk.part.start);
+      if (over > most) {
+        most = over;
+        best = chunk;
+      }
+    }
+    return best ? laneHue(best) : undefined;
+  };
   /** Coloured by line with several speakers: who reads the part, as a small square on it. */
   const speakerMark = (chunk: Chunk) => (speakerLanes && !bySpeakerColour && clipsByLine && !chunk.original && !chunk.file ? speakerLanes.colors[chunk.lane] : undefined);
   /** Colour: Line | Speaker, on the dub's head with several speakers. */
@@ -6317,7 +6357,7 @@ export const SyncEditTimeline: React.FC<{
               }
             >
               <div ref={zoom.strip} className="absolute inset-0">
-                {lane.render({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt })}
+                {lane.render({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt })}
                 {lane.fileDrop === 'video' && fileDrop?.video && (fileDrop.videoTrack === undefined || fileDrop.videoTrack === lane.videoTrack) && (
                   <>
                     <span aria-hidden="true" className="absolute inset-0 z-20 pointer-events-none border border-violet-400 bg-violet-400/15" />
@@ -6921,7 +6961,7 @@ export const SyncEditTimeline: React.FC<{
             }}
           >
             <div className="px-2.5 pt-1 pb-1.5 text-[11px] text-slate-500 truncate">
-              {trackMenu.track ? trackById.get(trackMenu.track)?.name : 'Tracks'}
+              {trackMenu.track ? trackById.get(trackMenu.track)?.name : trackMenu.at !== undefined ? `Here · ${formatTimecode(trackMenu.at)}` : 'Tracks'}
             </div>
             {trackEntries.map((entry, n) =>
               entry === 'rule' ? (

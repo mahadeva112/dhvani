@@ -255,8 +255,8 @@
 :is(.ve-pro, .et-panel) :is(.text-\[12\.5px\], .text-xs, .text-\[13px\], .text-\[13\.5px\]) { font-size: 12px; }
 .et-panel .text-slate-500 { color: var(--color-slate-400); }
 /* Edit timing's bar as Video edit's (Mock E, 2026-12-18): plain 28 px tools with 18 px icons, white when on. */
-.et-panel .et-bar button:not([role^="menuitem"]) { height: 28px; min-width: 28px; }
-.et-panel .et-bar button:not([role^="menuitem"]) :is(svg.w-3\.5, svg.w-4) { width: 18px; height: 18px; }
+.et-panel .et-bar button:not([role^="menuitem"], .et-menu *) { height: 28px; min-width: 28px; }
+.et-panel .et-bar button:not([role^="menuitem"], .et-menu *) :is(svg.w-3\.5, svg.w-4) { width: 18px; height: 18px; }
 .et-panel .et-bar [aria-pressed="true"] { background: rgba(255, 255, 255, 0.07); box-shadow: none; color: #fff; }
 /* Dropdowns and segment switches at DaVinci's control height. */
 .ve-pro button[aria-haspopup="listbox"]:not(.group\/chip) { height: 26px; }

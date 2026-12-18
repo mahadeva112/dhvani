@@ -14,6 +14,7 @@ import {
   isStoredHistory,
   shareWithHistory,
   stateAt,
+  undoFloor,
   toStoredHistory,
   type HistoryState,
 } from './projectHistory.ts';
@@ -272,4 +273,25 @@ test('a step from before Video edit took part leaves it as it is, and the projec
   // Texts made since don't make the old step "Other changes": redo stays.
   const h2 = recordProjectStep(h, withTexts, { ...withTexts, segments: s0.segments }, { label: 'Edit line 1' });
   assert.deepEqual(historyEntries(h2).map((e) => e.label), ['Before your first change', 'Edit line 1', 'Edit line 1']);
+});
+
+test('Undo stops at the first dub, and at the first script before there is a dub', () => {
+  const blank: HistoryState = { segments: [cue('1', ''), cue('2', '')], syncEpoch: null, syncBank: null, syncBaseReport: null, syncEdits: null, syncTakes: null } as unknown as HistoryState;
+  const translated: HistoryState = { ...blank, segments: [cue('1', 'एक'), cue('2', 'दो')] };
+  const edited: HistoryState = { ...translated, segments: [cue('1', 'एक!'), cue('2', 'दो')] };
+  const dubbed: HistoryState = { ...edited, syncEpoch: 'sync-1' };
+  const moved: HistoryState = { ...dubbed, segments: [cue('1', 'एक!!'), cue('2', 'दो')] };
+  let h = recordProjectStep(null, blank, translated, { label: 'Translate' });
+  h = recordProjectStep(h, translated, edited, { label: 'Edit line 1' });
+  // steps: 0 transcript alone, 1 translated, 2 edited
+  assert.equal(undoFloor(h, false), 1);
+  assert.equal(historyLabels(moveTo(h, 1)!, 1).undo, null);
+  h = recordProjectStep(h, edited, dubbed, { label: 'Sync' });
+  h = recordProjectStep(h, dubbed, moved, { label: 'Edit line 1' });
+  // steps: 3 the dub, 4 edited after it
+  assert.equal(undoFloor(h, true), 3);
+  assert.equal(historyLabels(h, 3).undo, 'Edit line 1');
+  assert.equal(historyLabels(moveTo(h, 3)!, 3).undo, null);
+  // Redo is still there from the floor.
+  assert.equal(historyLabels(moveTo(h, 3)!, 3).redo, 'Edit line 1');
 });

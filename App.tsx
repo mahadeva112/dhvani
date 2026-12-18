@@ -309,6 +309,7 @@ import {
   keepRecentSyncs,
   moveTo,
   recordProjectStep,
+  undoFloor,
   stateAt,
   type HistoryState,
   type ProjectHistory,
@@ -5394,7 +5395,7 @@ export default function App() {
    * its bank (nothing is voiced again). A step of another Sync takes that
    * Sync's kept bank; a step whose Sync was let go puts back only the script.
    */
-  const goToHistoryStep = async (jobId: string, index: number) => {
+  const goToHistoryStep = async (jobId: string, index: number, { pastDub = false }: { pastDub?: boolean } = {}) => {
     const job = queueRef.current.find((j) => j.id === jobId);
     if (!job) return;
     if (syncRunRef.current?.projectId === jobId || dubQueue.some((dub) => dub.jobId === jobId) || syncTakesBusy?.jobId === jobId || WORKING.has(job.status)) {
@@ -5406,6 +5407,8 @@ export default function App() {
     if (!start) return;
     const history = catchUpProject(start, { ...current, syncEpoch: syncIdOf(job) });
     const want = index === -1 ? history.at - 1 : index === -2 ? history.at + 1 : index;
+    // Undo stops at the first dub (or the first script before there is one): it never takes the dub away and the page with it.
+    if (index === -1 && !pastDub && want < undoFloor(history, Boolean(syncIdOf(job)))) return;
     const target = moveTo(history, want);
     if (!target) return;
     const { state, scriptOnly } = stateAt(target);
@@ -5477,17 +5480,18 @@ export default function App() {
     [activeJob?.projectHistory, activeJob?.reviewHistory]
   );
   const activeJobIdForHistory = activeJob?.id;
+  const activeHasDub = activeJob ? Boolean(syncIdOf(activeJob)) : false;
   const projectHistoryView = useMemo(
     () =>
       activeHistory && activeJobIdForHistory
         ? {
             entries: historyEntries(activeHistory),
             at: activeHistory.at,
-            labels: historyLabels(activeHistory, 0),
+            labels: historyLabels(activeHistory, undoFloor(activeHistory, Boolean(activeHasDub))),
             goTo: (index: number) => void goToHistoryStepRef.current(activeJobIdForHistory, index),
           }
         : undefined,
-    [activeHistory, activeJobIdForHistory]
+    [activeHistory, activeJobIdForHistory, activeHasDub]
   );
 
   // Undo from a callback made earlier still runs with what the app has now.
@@ -6856,7 +6860,8 @@ export default function App() {
         if (syncRunRef.current?.projectId === job.id || live.dubQueue.some((d) => d.jobId === job.id) || live.syncTakesBusy?.jobId === job.id || WORKING.has(job.status)) {
           throw new Error('A dub or retake is running on this project. Undo when it is done.');
         }
-        await goToHistoryStepRef.current(job.id, -1);
+        // An AI app's own change is taken back even when it was the dub.
+        await goToHistoryStepRef.current(job.id, -1, { pastDub: true });
         const moved = await waitFor(() => {
           const now = queueRef.current.find((j) => j.id === job.id);
           return Boolean(now && projectHistoryOf(now)?.at !== history.at);
@@ -7467,7 +7472,7 @@ export default function App() {
                 });
                 return;
               }
-              void goToHistoryStepRef.current(projectId, -1);
+              void goToHistoryStepRef.current(projectId, -1, { pastDub: true });
             }}
             onShow={(projectId, cueId) => {
               handleOpenAgentProject(projectId);

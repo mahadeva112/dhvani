@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause } from 'lucide-react';
+import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause, ArrowUp, ArrowDown, ClipboardPaste, CopyPlus, ListChecks, Pencil } from 'lucide-react';
 import type { SrtOptions } from '../services/srtService';
 import { CaptionPresetBar } from './CaptionPresetBar';
 import { TextPanel } from './TextPanel';
@@ -25,12 +25,13 @@ import { snapshotName, snapshotPng } from '../services/videoSnapshot';
 import { saveFileAs } from '../services/saveFile';
 import { SourceViewer, type SourceMarks } from './SourceViewer';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
-import { TEXT_TITLES, type TextItem } from '../services/textOverlay';
+import { newTextItem, TEXT_TITLES, type TextItem } from '../services/textOverlay';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
 import { useLiveFrame } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
 import { useDubDrag, type DubDragFeed } from './useDubDrag';
 import type { SyncEdits } from '../services/syncEditModel';
+import { shadeOf } from './lineColors';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
 import { formatTimecode, PLAYHEAD_RED, TimecodeField, useTimecodeFps } from './TimelineControls';
 import { Select } from './Select';
@@ -43,7 +44,7 @@ import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, splitV1AtShots
 import { ProxyChip, ShotsCard, useReframer, useShotFinder, useVideoProxy } from './AutoTools';
 import { openHiddenVideo, seekVideo } from '../services/personCutout';
 import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
-import { useVideoInsertLanes, VideoInsertPicture } from './VideoInsertLane';
+import { PopupMenu, useVideoInsertLanes, VideoInsertPicture, type MenuItem } from './VideoInsertLane';
 import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonPrepare } from './PersonLane';
 import type { PersonCut } from './CaptionLook';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
@@ -61,6 +62,14 @@ import type { SaidWord, VideoGenerations } from '../services/videoEdit';
 import { spacingRem, type AppSpacing } from '../services/appSpacing';
 import { useAppSpacing } from './AppSize';
 import { frameFromVideo } from './GenerateBoxes';
+
+/** Where a right-click on the caption or text tracks was, and on what: a caption, a text, or a track (its name or an empty spot). */
+type LaneMenuAt = { x: number; y: number; t: number; head?: boolean } & (
+  | { kind: 'caption'; index: number }
+  | { kind: 'text'; id: string }
+  | { kind: 'captions' }
+  | { kind: 'texts'; lane: 'front' | 'behind' | 'screen' }
+);
 
 /*
  * Video edit: the dubbed video, its audio and its captions in one window over
@@ -1705,6 +1714,10 @@ export const VideoEditWindow: React.FC<{
   actions.current = { saveCaptions, moveCaptionsWithDub, onSeek, onMainTransformChange };
   /** The ease menu of a V1 keyframe diamond (right-click on it). */
   const [v1KeyMenu, setV1KeyMenu] = useState<{ x: number; y: number; t: number } | null>(null);
+  /** A right-click on a caption, a text, a lane's name or an empty spot of those lanes, as Resolve's. */
+  const [laneMenu, setLaneMenu] = useState<LaneMenuAt | null>(null);
+  /** Opens it, the thing under it picked first (one of a group keeps the group); read through a ref from the lanes' memo. */
+  const openLaneMenu = useRef((_menu: LaneMenuAt) => {});
   // Read at a press, which may come from an older render's handler.
   const snapRef = useRef(snap);
   snapRef.current = snap;
@@ -1927,7 +1940,7 @@ export const VideoEditWindow: React.FC<{
     };
     // Captions that animate show the animation's name under their words.
     const moving = Boolean(captionStyle.motion || captionStyle.smart.on || captionStyle.pattern.ids.length || cues.some((c) => c.motion));
-    const captionLane = ({ pct, windowSeconds, onScreen, timeAt }: LaneClock) => {
+    const captionLane = ({ pct, windowSeconds, onScreen, timeAt, dubHueAt }: LaneClock) => {
       const press = (index: number) => (e: React.PointerEvent<HTMLDivElement>) => {
         if (e.button !== 0) return;
         e.stopPropagation();
@@ -1982,7 +1995,13 @@ export const VideoEditWindow: React.FC<{
       const shown = groupShift && groupIds.captions.size > 0 ? cues.map((c, n) => (groupIds.captions.has(String(n)) ? { ...c, start: c.start + groupShift, end: c.end + groupShift } : c)) : cues;
       const held = holdCaptionGaps(shown, holdWith);
       return (
-        <div className="absolute inset-0">
+        <div
+          className="absolute inset-0"
+          onContextMenu={(e) => {
+            e.preventDefault();
+            openLaneMenu.current({ x: e.clientX, y: e.clientY, t: timeAt(e.clientX), kind: 'captions' });
+          }}
+        >
           {/* Held on screen until the next caption, with no voice under it: drawn hatched, behind the captions. */}
           {held.map((h, n) =>
             h.end > shown[n].end + 0.01 && onScreen(shown[n].end, h.end) ? (
@@ -2002,12 +2021,20 @@ export const VideoEditWindow: React.FC<{
             if (!onScreen(cue.start, cue.end)) return null;
             // Link off: a caption moved off its voice (or left behind by it) says by how much; a click on that puts it back.
             const off = captionVoiceOffset?.(cue) ?? null;
+            // The colour of its dub line, as the clip under it is drawn (Clip colours: By line).
+            const hue = dubHueAt?.(cue.start, cue.end);
+            const lit = n === active || n === picked || groupIds.captions.has(String(n));
             return (
               <div
                 key={n}
                 role="button"
                 tabIndex={-1}
                 onPointerDown={press(n)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  openLaneMenu.current({ x: e.clientX, y: e.clientY, t: timeAt(e.clientX), kind: 'caption', index: n });
+                }}
                 onPointerMove={move}
                 onPointerUp={release}
                 onPointerCancel={() => {
@@ -2020,9 +2047,17 @@ export const VideoEditWindow: React.FC<{
                     : 'On the voice: starts on its first word, ends on its last'
                 }\n\n${captionsLinked ? 'Drag to move it with its voice' : 'Drag to move it on its own (Link is off)'} · drag an edge to go word by word · click to go there`}
                 className={`@container group absolute top-1 bottom-1 min-w-[3px] rounded-[3px] border px-1.5 text-[10.5px] ${moving ? 'leading-[15px] pt-0.5' : 'leading-[20px]'} truncate cursor-default touch-none select-none ${
-                  n === active || n === picked || groupIds.captions.has(String(n)) ? 'bg-[#55585f] border-slate-200 text-white' : 'bg-[#3a3c42] border-[#4b4e56] text-slate-200 hover:bg-[#45474e]'
+                  hue
+                    ? `text-white hover:brightness-125 ${lit ? '!border-slate-200' : ''}`
+                    : lit
+                      ? 'bg-[#55585f] border-slate-200 text-white'
+                      : 'bg-[#3a3c42] border-[#4b4e56] text-slate-200 hover:bg-[#45474e]'
                 } ${off !== null ? '!border-amber-400' : ''}`}
-                style={{ left: `${pct(cue.start)}%`, width: `${((cue.end - cue.start) / windowSeconds) * 100}%` }}
+                style={{
+                  left: `${pct(cue.start)}%`,
+                  width: `${((cue.end - cue.start) / windowSeconds) * 100}%`,
+                  ...(hue && { background: shadeOf(hue, lit ? 0.6 : 0.45), borderColor: shadeOf(hue, 0.3) }),
+                }}
               >
                 <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-white/25" />
                 {/* Mock C: grey boxes as DaVinci's subtitles; the words only where a box has room for them (the tip always has them) */}
@@ -2059,7 +2094,13 @@ export const VideoEditWindow: React.FC<{
       const behindLane = which === 'behind';
       const screenLane = which === 'screen';
       return (
-      <div className="absolute inset-0">
+      <div
+        className="absolute inset-0"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openLaneMenu.current({ x: e.clientX, y: e.clientY, t: timeAt(e.clientX), kind: 'texts', lane: which });
+        }}
+      >
         {textsNow.map((item) => {
           if ((screenLane ? !item.screen : Boolean(item.screen) || item.behind !== behindLane) || !onScreen(item.start, item.end)) return null;
           const lift = textLift?.id === item.id ? textLift : null;
@@ -2071,6 +2112,11 @@ export const VideoEditWindow: React.FC<{
               title={`${formatCaptionTime(item.start)} – ${formatCaptionTime(item.end)}\n${item.text}\n\nDrag to move it · drag an edge to change when it shows · click to edit it\n${
                 screenLane ? 'Replaces words on the video (Screen page)' : behindLane ? 'Drag it up to T1 to bring it in front of the person' : 'Drag it down to T2 to put it behind the person'
               }`}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openLaneMenu.current({ x: e.clientX, y: e.clientY, t: timeAt(e.clientX), kind: 'text', id: item.id });
+              }}
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
                 e.stopPropagation();
@@ -2265,6 +2311,10 @@ export const VideoEditWindow: React.FC<{
                 </>
               ),
               render: textLane('screen'),
+              onHeadMenu: (e: React.MouseEvent) => {
+                e.preventDefault();
+                openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'texts', lane: 'screen' });
+              },
             },
           ]
         : []),
@@ -2286,6 +2336,10 @@ export const VideoEditWindow: React.FC<{
           </>
         ),
         render: textLane('front'),
+        onHeadMenu: (e: React.MouseEvent) => {
+          e.preventDefault();
+          openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'texts', lane: 'front' });
+        },
       },
       // Behind the person: only while some text is there (a text dragged down from T1 lands on T2).
       ...(anyBehind
@@ -2320,6 +2374,10 @@ export const VideoEditWindow: React.FC<{
                 </>
               ),
               render: textLane('behind'),
+              onHeadMenu: (e: React.MouseEvent) => {
+                e.preventDefault();
+                openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'texts', lane: 'behind' });
+              },
             },
           ]
         : []),
@@ -2360,6 +2418,10 @@ export const VideoEditWindow: React.FC<{
           </>
         ),
         render: captionLane,
+        onHeadMenu: (e: React.MouseEvent) => {
+          e.preventDefault();
+          openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'captions' });
+        },
       },
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
@@ -2733,6 +2795,113 @@ export const VideoEditWindow: React.FC<{
       unpick();
     },
     count: () => multiRef.current.length,
+  };
+  /** A caption with words to fill in, at `t` in the gap it is in (up to 2 s, not over the next); none where a caption is or there is no room. */
+  const addCaptionAt = (t: number) => {
+    const list = captionsRef.current;
+    if (list.some((c) => t >= c.start && t < c.end)) return setEditNote('A caption is there already: right-click an empty spot of the Captions track.');
+    const after = list.findIndex((c) => c.start > t);
+    const at = after < 0 ? list.length : after;
+    const start = Math.max(t, list[at - 1]?.end ?? 0);
+    const end = Math.min(start + 2, list[at]?.start ?? length, length);
+    if (end - start < 0.3) return setEditNote('No room for a caption here: trim or move the one next to it first.');
+    saveCaptions([...list.slice(0, at), { start, end, text: 'New caption' }, ...list.slice(at)]);
+    setPicked(at);
+    setFocus('caption');
+    setEditNote('Caption added: type its words in the Inspector.');
+  };
+  /** A new text at `t`, on T1 or behind the person (T2), picked for its words. */
+  const addTextAt = (t: number, behind: boolean) => {
+    const made = { ...newTextItem(t, length), behind };
+    onTextsChange([...textsRef.current, made].sort((a, b) => a.start - b.start));
+    setSelectedTextId(made.id);
+    setFocus('text');
+  };
+  /** What a right-click acts on: the group, when the thing is one of it; else just the thing. */
+  const keysFor = (key: string) => (multiRef.current.length > 1 && multiRef.current.includes(key) ? multiRef.current : [key]);
+  openLaneMenu.current = (menu: LaneMenuAt) => {
+    const key = menu.kind === 'caption' ? `s:${menu.index}` : menu.kind === 'text' ? `t:${menu.id}` : null;
+    if (key && !(multiRef.current.length > 1 && multiRef.current.includes(key))) pickKey(key);
+    setLaneMenu(menu);
+  };
+  /** The right-click menu's title and entries, as Resolve groups them: edit, add, move, delete. */
+  const laneMenuOf = (menu: LaneMenuAt): { title: string; groups: MenuItem[][] } | null => {
+    const paste: MenuItem = { label: 'Paste at playhead', icon: ClipboardPaste, shortcut: 'Ctrl V', on: pasteCopied, disabled: copiedThings.current === null };
+    const playHere: MenuItem = { label: 'Move the playhead here', icon: Play, on: () => actions.current.onSeek(menu.t) };
+    /** Opened on the track's name: things go at the playhead. */
+    const where = menu.head ? 'at the playhead' : 'here';
+    if (menu.kind === 'caption') {
+      const cue = captionsRef.current[menu.index];
+      if (!cue) return null;
+      const keys = keysFor(`s:${menu.index}`);
+      const inside = menu.t > cue.start + 0.05 && menu.t < cue.end - 0.05;
+      return {
+        title: cue.text.replace(/\n/g, ' ') || 'Caption',
+        groups: [
+          [
+            { label: 'Split here', icon: Scissors, on: () => captionOps.current.split(menu.index, menu.t), disabled: !inside },
+            { label: 'Join with the next', icon: Merge, on: () => captionOps.current.join(menu.index), disabled: menu.index >= captionsRef.current.length - 1 },
+          ],
+          [
+            { label: 'Add a caption after', icon: Plus, on: () => addCaptionAt(cue.end) },
+            { label: 'Pick every caption', icon: ListChecks, on: () => setPickedKeys(captionsRef.current.map((_, n) => `s:${n}`)) },
+          ],
+          [{ label: keys.length > 1 ? `Delete ${keys.length} picked` : 'Delete', icon: Trash2, shortcut: 'Del', on: () => removeKeys(keys), danger: true }],
+        ],
+      };
+    }
+    if (menu.kind === 'text') {
+      const item = textsRef.current.find((t) => t.id === menu.id);
+      if (!item) return null;
+      const keys = keysFor(`t:${item.id}`);
+      const moveTo = (behind: boolean) => {
+        const ids = new Set(membersOf(keys).texts.filter((t) => !t.screen).map((t) => t.id));
+        onTextsChange(textsRef.current.map((t) => (ids.has(t.id) ? { ...t, behind } : t)));
+      };
+      const duplicate = () => {
+        const len = item.end - item.start;
+        const start = msOf(Math.max(0, Math.min(length - len, item.end)));
+        const copy = { ...item, id: crypto.randomUUID(), start, end: msOf(start + len) };
+        onTextsChange([...textsRef.current, copy].sort((a, b) => a.start - b.start));
+        setSelectedTextId(copy.id);
+        setFocus('text');
+      };
+      return {
+        title: item.text.replace(/\n/g, ' ') || 'Text',
+        groups: [
+          [
+            { label: 'Edit text', icon: Pencil, on: () => pickKey(`t:${item.id}`) },
+            { label: 'Duplicate after it', icon: CopyPlus, on: duplicate },
+            { label: 'Copy', icon: Copy, shortcut: 'Ctrl C', on: () => copyKeys(keys) },
+            paste,
+          ],
+          ...(item.screen
+            ? []
+            : [[item.behind
+                ? { label: 'Move up to T1 (in front)', icon: ArrowUp, on: () => moveTo(false) }
+                : { label: 'Move down to T2 (behind the person)', icon: ArrowDown, on: () => moveTo(true) }]]),
+          [{ label: keys.length > 1 ? `Delete ${keys.length} picked` : 'Delete', icon: Trash2, shortcut: 'Del', on: () => removeKeys(keys), danger: true }],
+        ],
+      };
+    }
+    if (menu.kind === 'captions') {
+      return {
+        title: `Captions · ${formatCaptionTime(menu.t)}`,
+        groups: [
+          [{ label: `Add a caption ${where}`, icon: Plus, on: () => addCaptionAt(menu.t) }, ...(menu.head ? [] : [playHere])],
+          [{ label: 'Pick every caption', icon: ListChecks, on: () => setPickedKeys(captionsRef.current.map((_, n) => `s:${n}`)), disabled: captionsRef.current.length === 0 }],
+        ],
+      };
+    }
+    const onLane = textsRef.current.filter((t) => (menu.lane === 'screen' ? t.screen : !t.screen && Boolean(t.behind) === (menu.lane === 'behind')));
+    const name = menu.lane === 'screen' ? 'Screen text' : menu.lane === 'behind' ? 'T2 · behind' : 'T1 · text';
+    return {
+      title: `${name} · ${formatCaptionTime(menu.t)}`,
+      groups: [
+        [...(menu.lane === 'screen' ? [] : [{ label: `Add a text ${where}`, icon: Plus, on: () => addTextAt(menu.t, menu.lane === 'behind') }]), paste, ...(menu.head ? [] : [playHere])],
+        [{ label: 'Pick every text on this track', icon: ListChecks, on: () => setPickedKeys(onLane.map((t) => `t:${t.id}`)), disabled: onLane.length === 0 }],
+      ],
+    };
   };
   /** A click on empty lane: nothing stays picked, the group (Ctrl + A), the captions and the dub lines included. */
   const letGoOfAll = () => {
@@ -4326,6 +4495,10 @@ export const VideoEditWindow: React.FC<{
               }
             )}
             {insertLane.contextMenu}
+            {laneMenu && (() => {
+              const built = laneMenuOf(laneMenu);
+              return built ? <PopupMenu x={laneMenu.x} y={laneMenu.y} title={built.title} label={`${built.title}: menu`} groups={built.groups} onClose={() => setLaneMenu(null)} /> : null;
+            })()}
             {v1KeyMenu && hasKeys(v1Keys) && (
               <KeyEaseMenu
                 at={v1KeyMenu}

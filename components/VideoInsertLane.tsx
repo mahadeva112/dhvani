@@ -1686,7 +1686,7 @@ export const useVideoInsertLanes = (
   };
 };
 
-type MenuItem = { label: string; icon?: React.ComponentType<{ className?: string }>; shortcut?: string; on: () => void; disabled?: boolean; danger?: boolean; checked?: boolean };
+export type MenuItem = { label: string; icon?: React.ComponentType<{ className?: string }>; shortcut?: string; on: () => void; disabled?: boolean; danger?: boolean; checked?: boolean };
 
 /** A video clip's right-click menu, as Resolve has it: what the clip can do, without the toolbar. */
 const ClipMenu: React.FC<{
@@ -1743,7 +1743,7 @@ const ClipMenu: React.FC<{
 };
 
 /** A right-click menu in groups, kept inside the window, moved through with the arrow keys. */
-const PopupMenu: React.FC<{
+export const PopupMenu: React.FC<{
   x: number;
   y: number;
   title: string;
