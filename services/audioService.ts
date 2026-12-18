@@ -325,6 +325,16 @@ export const blobBytes = (blob: Blob): ByteSource => ({ size: blob.size, bytes: 
 /** The bytes `origin` names. */
 export const bytesOf = (origin: ByteOrigin): ByteSource => ('blob' in origin ? blobBytes(origin.blob) : httpBytes(origin.url, origin.size));
 
+/** A file on the server that could not be read; `status` 404 when the server no longer has it. */
+export class HttpBytesError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super(`The original could not be read (${status}).`);
+    this.name = 'HttpBytesError';
+    this.status = status;
+  }
+}
+
 /** A file on the server, `size` bytes long, read a Range at a time. */
 export const httpBytes = (url: string, size: number): ByteSource => ({
   size,
@@ -332,7 +342,7 @@ export const httpBytes = (url: string, size: number): ByteSource => ({
   async bytes(start, end) {
     if (end <= start) return new ArrayBuffer(0);
     const response = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
-    if (!response.ok) throw new Error(`The original could not be read (${response.status}).`);
+    if (!response.ok) throw new HttpBytesError(response.status);
     const body = await response.arrayBuffer();
     // A server that ignores the Range sends the whole file: take the part asked for.
     return response.status === 206 ? body : body.slice(start, end);

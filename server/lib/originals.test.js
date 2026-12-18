@@ -24,6 +24,8 @@ const wavHead = ({ format = 1, bits = 16, channels = 2 } = {}) => {
   return b;
 };
 
+const quiet = { info: () => {} };
+
 const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-originals-test-'));
 
 test('only the WAVs the app reads as they are count as plain', () => {
@@ -74,7 +76,7 @@ test('only ids make paths', () => {
 
 test('an original goes a grace after the last page holding it lets go, and stays while one holds it', async () => {
   const dropped = [];
-  const holds = createHolds({ graceMs: 30, drop: (id) => dropped.push(id) });
+  const holds = createHolds({ graceMs: 30, drop: (id) => dropped.push(id), log: quiet });
   const first = holds.hold('a');
   const second = holds.hold('a');
   first();
@@ -89,7 +91,7 @@ test('an original goes a grace after the last page holding it lets go, and stays
 
 test('held again within the grace (a reload, a server restart), an original is kept', async () => {
   const dropped = [];
-  const holds = createHolds({ graceMs: 30, drop: (id) => dropped.push(id) });
+  const holds = createHolds({ graceMs: 30, drop: (id) => dropped.push(id), log: quiet });
   holds.dropLater('b'); // just stored, or found when the server started
   await wait(10);
   const release = holds.hold('b');
@@ -102,13 +104,36 @@ test('held again within the grace (a reload, a server restart), an original is k
   assert.deepEqual(dropped, ['b']);
 });
 
+test('an original being read while nothing holds it waits the whole grace again, and the log says what happened', async () => {
+  const dropped = [];
+  const lines = [];
+  const log = { info: (line) => lines.push(line) };
+  const holds = createHolds({ graceMs: 40, drop: (id) => dropped.push(id), log });
+  const id = '7de0ab3a-d2a7-42d7-976e-622917e67597';
+  holds.hold(id)();
+  await wait(25);
+  holds.touch(id); // a render read it: the page still has its project open
+  await wait(25);
+  assert.deepEqual(dropped, [], 'kept: read within the grace');
+  holds.touch('not-waiting'); // nothing to do for one held or unknown
+  assert.equal(holds.isWaiting('not-waiting'), false);
+  await wait(40);
+  assert.deepEqual(dropped, [id]);
+  assert.match(lines[0], /^Original 7de0ab3a: let go after \d+ s/);
+  assert.match(lines.at(-1), /^Original 7de0ab3a: nothing held it for \d+ s; deleted\.$/);
+  const again = createHolds({ graceMs: 40, drop: () => {}, log });
+  again.dropLater(id);
+  again.hold(id);
+  assert.equal(lines.at(-1), 'Original 7de0ab3a: held again.');
+});
+
 test('when the server starts, cut-short uploads go at once and originals after the grace', async () => {
   const dir = tempDir();
   const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
   fs.writeFileSync(path.join(dir, `${id}.wav`), 'x');
   fs.writeFileSync(path.join(dir, 'c9a646d3-9c61-4cb7-bfcd-ee2522c8f633.in'), 'x');
   fs.writeFileSync(path.join(dir, 'notes.txt'), 'x');
-  const holds = createHolds({ graceMs: 30, drop: (gone) => dropOriginal(gone, dir) });
+  const holds = createHolds({ graceMs: 30, drop: (gone) => dropOriginal(gone, dir), log: quiet });
   assert.deepEqual(await sweepOriginals({ dir, using: holds }), { uploads: 1, originals: 1 });
   assert.deepEqual(fs.readdirSync(dir).sort(), [`${id}.wav`, 'notes.txt']);
   await wait(80);

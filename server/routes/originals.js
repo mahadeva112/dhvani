@@ -13,7 +13,7 @@ export const originalsRouter = Router();
  * `{ id, bytes }`: a WAV the app reads a stretch at a time from
  * GET /api/media/originals/:id (with a Range), holds open with
  * GET /api/media/originals/:id/hold, and deletes when it closes. Not held
- * within a minute, it is deleted.
+ * within HOLD_GRACE_MS, it is deleted.
  */
 originalsRouter.put(
   '/media/originals',
@@ -51,7 +51,7 @@ originalsRouter.put(
  * GET /api/media/originals/:id/hold — kept open by the page while its project
  * is open, and opened again if the server restarts (services/originalAudio.ts
  * holdOpen). When it closes, however the page went, the original is deleted
- * a minute later unless it is held again.
+ * HOLD_GRACE_MS later unless it is held again.
  */
 originalsRouter.get('/media/originals/:id/hold', (req, res) => {
   const file = originalPath(req.params.id);
@@ -71,6 +71,7 @@ originalsRouter.get('/media/originals/:id/hold', (req, res) => {
 originalsRouter.get('/media/originals/:id', (req, res, next) => {
   const file = originalPath(req.params.id);
   if (!file || !fs.existsSync(file)) throw new ApiError('That original is not open here any more.', { status: 404, code: 'original_missing' });
+  holds.touch(req.params.id);
   res.sendFile(file, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' }, acceptRanges: true }, (err) => {
     if (err && !res.headersSent) next(err);
   });

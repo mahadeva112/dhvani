@@ -1,7 +1,7 @@
 import type { AudioMetadata, AudioSegment } from '../types';
-import { apiGetAudio, apiPutBlobWithProgress, DhvaniApiError } from './apiClient.ts';
-import { analyzeAudio, audioBufferToWav, blobBytes, decodeAudioBlobUrl, detectSpeechSegments, httpBytes, readPcmPeaks, type AudioAnalysisOptions } from './audioService.ts';
-import { isStreamedAudio, type WaveAudio } from './waveform.ts';
+import { apiGetAudio, apiPutBlob, apiPutBlobWithProgress, DhvaniApiError } from './apiClient.ts';
+import { analyzeAudio, audioBufferToWav, blobBytes, decodeAudioBlobUrl, detectSpeechSegments, httpBytes, HttpBytesError, readPcmPeaks, type AudioAnalysisOptions, type ByteSource } from './audioService.ts';
+import { isStreamedAudio, type StreamedAudio, type WaveAudio } from './waveform.ts';
 
 /**
  * The original of a project, opened without holding its samples: as its
@@ -13,7 +13,7 @@ import { isStreamedAudio, type WaveAudio } from './waveform.ts';
  * an MP3) goes to the server, which keeps its audio track as a 16-bit WAV in
  * the temp folder while the project is open (server/lib/originals.js) and
  * hands out stretches of it; closing the project deletes it, and so does the
- * page going any other way (a crash, a kill), a minute later. Without ffmpeg
+ * page going any other way (a crash, a kill), some minutes later. Without ffmpeg
  * the original is decoded whole in the page, as it always was.
  */
 /** How long to wait before holding an original again once the request holding it ended (the server restarted). */
@@ -29,12 +29,13 @@ const HOLD_QUIET_MS = 25_000;
 /**
  * Holds the original at `url` open on the server while the project is open:
  * a request kept open, so a page closed or killed without a word lets go of
- * it and the server deletes it a minute later (server/lib/originals.js). When
+ * it and the server deletes it some minutes later (server/lib/originals.js HOLD_GRACE_MS). When
  * the request ends while the project is still open (the server restarted),
- * it is held again; only a server that no longer has it (404) ends that.
- * Returns the function that lets go.
+ * it is held again; only a server that no longer has it (404) ends that, and
+ * `onGone` is told so the original is sent again. Returns the function that
+ * lets go.
  */
-const holdOpen = (url: string) => {
+const holdOpen = (url: string, onGone?: () => void) => {
   let open = true;
   let request: AbortController | null = null;
   void (async () => {
@@ -49,7 +50,11 @@ const holdOpen = (url: string) => {
       try {
         heard();
         const response = await fetch(`${url}/hold`, { signal: current.signal, cache: 'no-store' });
-        if (response.status === 404) return;
+        if (response.status === 404) {
+          // The server let it go (nothing held it for its grace): the project, still open, sends it again.
+          if (open) onGone?.();
+          return;
+        }
         const reader = response.body?.getReader();
         if (reader) while (!(await reader.read()).done) heard();
       } catch {
@@ -76,6 +81,75 @@ export interface OriginalRead {
   onSmallerJob?: (jobId: string) => void;
 }
 
+const originalUrl = (id: string) => `/api/media/originals/${encodeURIComponent(id)}`;
+
+/**
+ * The original of `file`, kept on the server as `id` (`bytes` long), held
+ * open while its project is open. If the server lets it go while the project
+ * is still open (its hold lapsed and the server deleted it), it
+ * is sent again from `file` and read on from the new copy: the same file
+ * through the same ffmpeg gives the same WAV, so what was read before still
+ * holds. Only a copy of another length is refused.
+ */
+export const keepOnServer = (file: File, firstId: string, bytes: number) => {
+  let id = firstId;
+  let closed = false;
+  let letGo = () => {};
+  let again: Promise<void> | null = null;
+  let attached: StreamedAudio | null = null;
+  const reopen = () =>
+    (again ??= (async () => {
+      try {
+        if (closed) throw new Error('The project is closed.');
+        const old = id;
+        letGo();
+        console.warn(`The server no longer had the original ${old}; sending it again.`);
+        const fresh = await apiPutBlob<{ id: string; bytes: number }>('/media/originals', file);
+        if (closed) {
+          void fetch(originalUrl(fresh.id), { method: 'DELETE', keepalive: true }).catch(() => undefined);
+          throw new Error('The project is closed.');
+        }
+        if (fresh.bytes !== bytes) {
+          void fetch(originalUrl(fresh.id), { method: 'DELETE', keepalive: true }).catch(() => undefined);
+          throw new Error(`The original came back a different length (${fresh.bytes} bytes, was ${bytes}).`);
+        }
+        id = fresh.id;
+        if (attached) attached.serverOriginal = id;
+        letGo = holdOpen(originalUrl(id), () => void reopen().catch(() => undefined));
+      } finally {
+        again = null;
+      }
+    })());
+  letGo = holdOpen(originalUrl(id), () => void reopen().catch(() => undefined));
+  const source: ByteSource = {
+    size: bytes,
+    get origin() {
+      return { url: originalUrl(id), size: bytes };
+    },
+    async bytes(start, end) {
+      try {
+        return await httpBytes(originalUrl(id), bytes).bytes(start, end);
+      } catch (err) {
+        if (!(err instanceof HttpBytesError) || err.status !== 404 || closed) throw err;
+        await reopen();
+        return httpBytes(originalUrl(id), bytes).bytes(start, end);
+      }
+    },
+  };
+  // keepalive: the page may be leaving (pagehide), and the delete must still reach the server.
+  const close = async () => {
+    closed = true;
+    letGo();
+    await fetch(originalUrl(id), { method: 'DELETE', keepalive: true }).catch(() => undefined);
+  };
+  const attach = (audio: StreamedAudio) => {
+    attached = audio;
+    audio.close = close;
+    audio.serverOriginal = id;
+  };
+  return { source, close, attach };
+};
+
 export const loadOriginal = async (
   file: File,
   options?: AudioAnalysisOptions,
@@ -92,23 +166,15 @@ export const loadOriginal = async (
         onProgress: read.onProgress,
       });
       if (smallerJob) read.onSmallerJob?.(smallerJob);
-      const url = `/api/media/originals/${encodeURIComponent(id)}`;
-      const letGo = holdOpen(url);
-      // keepalive: the page may be leaving (pagehide), and the delete must still reach the server.
-      const close = async () => {
-        letGo();
-        await fetch(url, { method: 'DELETE', keepalive: true }).catch(() => undefined);
-      };
+      const kept = keepOnServer(file, id, bytes);
       try {
-        audio = await readPcmPeaks(httpBytes(url, bytes), { levels: true });
+        audio = await readPcmPeaks(kept.source, { levels: true });
       } catch (err) {
-        await close();
+        await kept.close();
         throw err;
       }
-      if (audio) {
-        audio.close = close;
-        audio.serverOriginal = id;
-      } else await close();
+      if (audio) kept.attach(audio);
+      else await kept.close();
     } catch (err) {
       // No ffmpeg, an older server, a full drive: the original still opens, decoded whole in the page as before.
       if (!(err instanceof DhvaniApiError) || err.code !== 'ffmpeg_missing') console.warn('The original could not be read a stretch at a time; decoding it whole:', err);

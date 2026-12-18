@@ -5,13 +5,14 @@ import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { ApiError } from '../errors.js';
 import { extractOriginalWav } from './media.js';
+import { logger } from '../logger.js';
 
 /**
  * The originals of open projects, as WAVs the app reads a stretch at a time
  * (GET with a Range) instead of decoding a long video whole in the page.
  * Each is made when its project opens and kept while a page holds it open
- * (createHolds); it is deleted when the project closes, or a minute after
- * the last page holding it is gone, however it went. They live in the temp
+ * (createHolds); it is deleted when the project closes, or HOLD_GRACE_MS
+ * after the last page holding it is gone, however it went. They live in the temp
  * folder, never beside the user's files.
  */
 const DIR = path.join(os.tmpdir(), 'dhvani-originals');
@@ -94,8 +95,16 @@ export const dropOriginal = async (id, dir = DIR) => {
   if (file) await fs.promises.rm(file, { force: true });
 };
 
-/** How long an original nothing holds is kept: a page reloading, or a server restarting, holds it again well within this. */
-export const HOLD_GRACE_MS = 60_000;
+/**
+ * How long an original nothing holds is kept: a page reloading, or a server
+ * restarting, holds it again well within this. Long, because deleting one a
+ * project still has open breaks its renders until it is sent again, while
+ * keeping one a crashed page left behind only costs temp space for a while.
+ */
+export const HOLD_GRACE_MS = 10 * 60_000;
+
+/** An original's id as the log shows it. */
+const short = (id) => String(id).slice(0, 8);
 
 /**
  * Which originals pages hold open. A page holds its project's original by
@@ -103,7 +112,7 @@ export const HOLD_GRACE_MS = 60_000;
  * is closed, reloaded or killed lets go of it without having to say so; the
  * original is deleted HOLD_GRACE_MS after nothing holds it.
  */
-export const createHolds = ({ graceMs = HOLD_GRACE_MS, drop = (id) => dropOriginal(id) } = {}) => {
+export const createHolds = ({ graceMs = HOLD_GRACE_MS, drop = (id) => dropOriginal(id), log = logger } = {}) => {
   const count = new Map();
   const timers = new Map();
   const cancel = (id) => {
@@ -116,15 +125,20 @@ export const createHolds = ({ graceMs = HOLD_GRACE_MS, drop = (id) => dropOrigin
     cancel(id);
     const timer = setTimeout(() => {
       timers.delete(id);
-      if (!count.get(id)) void Promise.resolve(drop(id)).catch(() => {});
+      if (count.get(id)) return;
+      log.info(`Original ${short(id)}: nothing held it for ${Math.round(graceMs / 1000)} s; deleted.`);
+      void Promise.resolve(drop(id)).catch(() => {});
     }, graceMs);
     timer.unref?.();
     timers.set(id, timer);
   };
   /** Holds `id`; the function returned lets go (once). */
   const hold = (id) => {
+    const wasWaiting = timers.has(id);
     cancel(id);
     count.set(id, (count.get(id) ?? 0) + 1);
+    if (wasWaiting) log.info(`Original ${short(id)}: held again.`);
+    const since = Date.now();
     let held = true;
     return () => {
       if (!held) return;
@@ -133,9 +147,14 @@ export const createHolds = ({ graceMs = HOLD_GRACE_MS, drop = (id) => dropOrigin
       if (left > 0) count.set(id, left);
       else {
         count.delete(id);
+        log.info(`Original ${short(id)}: let go after ${Math.round((Date.now() - since) / 1000)} s; kept ${Math.round(graceMs / 1000)} s for the page to hold it again.`);
         dropLater(id);
       }
     };
+  };
+  /** `id` was just read: a page is still using it, so the wait before deleting it starts again. */
+  const touch = (id) => {
+    if (timers.has(id)) dropLater(id);
   };
   /** Deletes `id` now, held or not: its project closed. */
   const dropNow = async (id) => {
@@ -143,7 +162,7 @@ export const createHolds = ({ graceMs = HOLD_GRACE_MS, drop = (id) => dropOrigin
     count.delete(id);
     await drop(id);
   };
-  return { hold, dropLater, dropNow, isHeld: (id) => Boolean(count.get(id)), isWaiting: (id) => timers.has(id) };
+  return { hold, touch, dropLater, dropNow, isHeld: (id) => Boolean(count.get(id)), isWaiting: (id) => timers.has(id) };
 };
 
 export const holds = createHolds();
