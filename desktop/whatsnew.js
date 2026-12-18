@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.196',
+    changes: [
+      'The video tools for Windows are rebuilt on Python 3.14 with numpy 2.5. The app downloads the new set the next time a video tool needs it.',
+    ],
+  },
+  {
     version: '1.5.195',
     changes: [
       'Edit timing: pick a dub line and press O (or right-click → Use original) to hear the original voice right there, in time with the picture. Drag its edge for more or less of it; O again brings the dub back.',
