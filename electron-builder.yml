@@ -21,6 +21,7 @@ files:
   - desktop/sideBySide.cjs
   - desktop/preload.cjs
   - desktop/aiApps.cjs
+  - desktop/updateDownload.cjs
   # The MCP server AI apps (Claude, Antigravity, Codex, Cursor) start through
   # DHVANI.exe; its packages come from the app's own node_modules.
   - mcp/server.js

@@ -2,12 +2,12 @@ const path = require('node:path');
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
-const crypto = require('node:crypto');
 const { fork, execFile, spawn } = require('node:child_process');
 const { app, BrowserWindow, shell, dialog, Menu, ipcMain, session, net: electronNet, contentTracing } = require('electron');
 const { summarizeFreezeTrace, describeFreezeMemory, FREEZE_TRACE_CATEGORIES } = require('./freezeTrace.cjs');
 const sbs = require('./sideBySide.cjs');
 const aiApps = require('./aiApps.cjs');
+const { downloadResumable } = require('./updateDownload.cjs');
 
 /**
  * Dhvani desktop shell.
@@ -382,43 +382,19 @@ const checkReleasesApi = async () => {
 
 /**
  * Downloads `asset` to `target` with progress on the update state, through a
- * .part file. Checks the size and, when the release lists one, the SHA-256.
+ * .part file. A connection that turns slow or stops is swapped for a fresh one
+ * that carries on from the saved bytes (desktop/updateDownload.cjs).
  */
-const downloadAsset = async (asset, target) => {
-  const partial = `${target}.part`;
-  try {
-    const response = await fetch(asset.url);
-    if (!response.ok || !response.body) throw new Error(`The download answered ${response.status}`);
-    const total = Number(response.headers.get('content-length')) || asset.size || 0;
-    const hash = crypto.createHash('sha256');
-    const out = fs.createWriteStream(partial);
-    let transferred = 0;
-    let lastPush = 0;
-    for await (const chunk of response.body) {
-      hash.update(chunk);
-      if (!out.write(chunk)) await new Promise((resolve) => out.once('drain', resolve));
-      transferred += chunk.length;
-      if (Date.now() - lastPush > 200) {
-        lastPush = Date.now();
-        setUpdateState({ transferred, total, percent: total ? (transferred / total) * 100 : 0 });
-      }
-    }
-    await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
-    if (asset.size && transferred !== asset.size) throw new Error('The download was cut short. Try again.');
-    const [kind, expected] = String(asset.digest || '').split(':');
-    if (kind === 'sha256' && expected && hash.digest('hex') !== expected.toLowerCase()) {
-      throw new Error('The download was damaged on the way. Try again.');
-    }
-    fs.renameSync(partial, target);
-    return { transferred, total };
-  } catch (err) {
-    try {
-      fs.rmSync(partial, { force: true });
-    } catch {
-      // A stray .part file is harmless; the next cleanup takes it.
-    }
-    throw err;
-  }
+const downloadAsset = (asset, target) => {
+  let lastPush = 0;
+  return downloadResumable(asset, target, {
+    log: appendLog,
+    onProgress: ({ transferred, total }) => {
+      if (Date.now() - lastPush < 200) return;
+      lastPush = Date.now();
+      setUpdateState({ transferred, total, percent: total ? (transferred / total) * 100 : 0 });
+    },
+  });
 };
 
 /** Retries a rename a few times: a virus scan can hold a fresh folder for a moment. */
