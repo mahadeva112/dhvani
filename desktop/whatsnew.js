@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.201',
+    changes: [
+      'AI apps (Codex, Claude) can now do the rest of Video edit and Edit timing for you: clips over the video, cuts in the main video, Looks, dub lines (move, split, trim, level, Use original), track levels, captions, markers, lead-in and the DaVinci export. Each change can be undone in the app.',
+    ],
+  },
+  {
     version: '1.5.200',
     changes: [
       'Copy animation: on the Screen page, look in a video you brought into the Media bin as a reference (or this video), pick a text, and Dhvani finds the animations that move most like it. Give the words in each language yourself or pick Automatic, and each language goes on its own new track. Shift C draws a box round a text.',
