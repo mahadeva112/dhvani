@@ -14,15 +14,19 @@ target = Path(output).resolve()
 cache = Path(".video-runtime").resolve() / f"{platform}-{arch}"
 cache.mkdir(parents=True, exist_ok=True)
 intel_mac = platform == "darwin" and arch == "x64"
+windows_x64 = platform == "win32" and arch == "x64"
+python_version = "3.14.11" if windows_x64 else "3.11.18"
+numpy_version = "2.5.2" if windows_x64 else "1.26.4"
+cffi_version = "2.1.1" if windows_x64 else "1.17.1"
 probe_version = {"win32": "5.1.0", "linux": "5.2.0", "darwin": "5.1.0" if intel_mac else "5.0.1"}[platform]
 probe_package = f"@ffprobe-installer/{platform}-{arch}"
 probe = "ffprobe.exe" if platform == "win32" else "ffprobe"
 
 # Headless OpenCV supplies cv2 without requiring Qt or a system OpenGL install.
 packages = [
-    "numpy==1.26.4", "opencv-python-headless==4.11.0.86", "uharfbuzz==0.57.0",
+    f"numpy=={numpy_version}", "opencv-python-headless==4.11.0.86", "uharfbuzz==0.57.0",
     "fonttools==4.60.1", "absl-py==2.3.1", "flatbuffers==25.12.19",
-    "certifi==2026.2.25", "sounddevice==0.5.3", "cffi==1.17.1", "pycparser==2.22",
+    "certifi==2026.2.25", "sounddevice==0.5.3", f"cffi=={cffi_version}", "pycparser==2.22",
     "matplotlib==3.10.7", "contourpy==1.3.3", "cycler==0.12.1", "kiwisolver==1.5.0",
     "packaging==25.0", "pillow==11.3.0", "pyparsing==3.2.5", "python-dateutil==2.9.0.post0", "six==1.17.0",
 ]
@@ -43,7 +47,7 @@ def prepare(folder):
     sys.path.insert(0, str(tools))
     import pbs_installer
     home = folder / "python"
-    pbs_installer.install("3.11.18", home, arch="aarch64" if arch == "arm64" else "x86_64",
+    pbs_installer.install(python_version, home, arch="aarch64" if arch == "arm64" else "x86_64",
                           platform={"darwin":"macos", "win32":"windows", "linux":"linux"}[platform])
     python = home / ("python.exe" if platform == "win32" else "bin/python3.11")
     run(python, "-I", "-B", "-m", "pip", "install", "--only-binary=:all:", "--no-compile",
@@ -66,7 +70,7 @@ def prepare(folder):
     shutil.copyfile(cache / "node_modules" / probe_package / probe, folder / probe)
     (folder / probe).chmod(0o755)
     (folder / "SOURCES.txt").write_text(
-        f"Python 3.11.18 via python-build-standalone\n{model_url}\n{probe_package}@{probe_version} (GPL-3.0)\n"
+        f"Python {python_version} via python-build-standalone\n{model_url}\n{probe_package}@{probe_version} (GPL-3.0)\n"
         + "\n".join(packages), encoding="utf8")
 
 
