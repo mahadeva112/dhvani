@@ -59,7 +59,8 @@ const readPosition = (key: string): Point | null => {
  * bar fills the app's window or puts it back, and the size is kept too. Its
  * body is a container (`@container`), so what is in it can lay out by its width.
  * With `anchor`, it opens just under that button with a small arrow pointing
- * at it, until it is dragged away: then it stays where it was put, and its ↺
+ * at it, every time it opens (a place it was dragged to is not remembered).
+ * Dragged away while open, it stays where it was put until it is closed; its ↺
  * puts it back under the button.
  */
 export const FloatingWindow: React.FC<{
@@ -80,8 +81,8 @@ export const FloatingWindow: React.FC<{
 }> = ({ title, storageKey, width = 560, resizable = false, confirmClose = null, anchor, minSize = MIN, onClose, children }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<Point | null>(() => readPosition(storageKey));
-  // Under its button: never dragged away, or put back with ↺. The arrow's x, from the window's left edge.
-  const [anchored, setAnchored] = useState(() => Boolean(anchor) && !readPosition(storageKey));
+  // Under its button each time it opens (a place it was dragged to before is not kept); until dragged away, or put back with ↺. The arrow's x, from the window's left edge.
+  const [anchored, setAnchored] = useState(() => Boolean(anchor));
   const [arrowX, setArrowX] = useState<number | null>(null);
   const sizeKey = `${storageKey}.size`;
   // Its own size once sized by hand; else as wide as `width` and as tall as what is in it.
