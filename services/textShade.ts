@@ -7,6 +7,8 @@
  * letter heights (em), so a look stays the same at any size and picture.
  */
 
+import { normalizeBackdrop, normalizeDecos, normalizePicture, type ShadeBackdrop, type ShadeDeco, type ShadePicture } from './textDeco.ts';
+
 export type TextCase = 'as' | 'upper' | 'lower' | 'title';
 export type TextAlign = 'left' | 'center' | 'right';
 /** keep: the line breaks as typed; 1: never break; 2: up to two, even; auto: as many as the width needs. */
@@ -97,6 +99,12 @@ export interface TextShade {
   shadow?: ShadeShadow;
   glow?: ShadeGlow;
   box?: ShadeBox;
+  /** Shapes round the text (bar, line, panel, frame, dot, meter, light sweep, cinema bars). */
+  deco?: ShadeDeco[];
+  /** A plate behind the text: a colour, a gradient or a picture. */
+  backdrop?: ShadeBackdrop;
+  /** A picture beside the text. */
+  picture?: ShadePicture;
 }
 
 /** Every layer as it is now: the text's own, else how it was drawn before. */
@@ -180,6 +188,9 @@ export const normalizeShade = (raw: unknown): TextShade | undefined => {
       border: num(b.border, 0, 0.5) ?? 0,
       borderColor: col(b.borderColor, '#ffffff'),
     };
+  s.deco = normalizeDecos(r.deco);
+  s.backdrop = normalizeBackdrop(r.backdrop);
+  s.picture = normalizePicture(r.picture);
   for (const k of Object.keys(s) as (keyof TextShade)[]) if (s[k] === undefined) delete s[k];
   return Object.keys(s).length ? s : undefined;
 };

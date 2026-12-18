@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.198',
+    changes: [
+      'Video edit: a Motion tab for captions and texts. Set how long an animation takes to come in and go, the gap between letters, which letter goes first and its speed curve (drag it to bend it), and keep the whole set under a name in Mine.',
+      'Words at a time: show a caption 1, 2 or 3 words at a time, or a few by where the speech pauses. Texts and captions can also have shapes round them (bar, line, panel, corner frame, dot, meter, light sweep, cinema bars), a backdrop and a picture beside them.',
+      'The Titles page has 181 more ready-made titles (lower thirds, names, quotes, news, cinematic, devotional and more), and a title can be dragged onto the timeline.',
+    ],
+  },
+  {
     version: '1.5.197',
     changes: [
       'Video edit has the Use original button too (⇄ in the timeline bar): pick a dub line to hear the original voice right there, or pick its Original clip to bring the dub back.',

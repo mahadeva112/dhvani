@@ -8,7 +8,9 @@
  * letter motion never breaks a conjunct: it moves whole letters (graphemes).
  */
 
-import { frameMs, letterAt, lettersMoveAt, playFor, presetById, wholeAt } from './motion/play.ts';
+import { DEFAULT_MOTION_SETTINGS, frameMs, letterAt, lettersMoveAt, playFor, presetById, wholeAt, type MotionSettings, type Played } from './motion/play.ts';
+import { normalizeBezier } from './captionStyle.ts';
+import { decoFrameKey, paintBackdrop, paintDecoBack, paintLetterbox, paintPicture, paintSweep } from './textDeco.ts';
 import { applyCase, gradientFill, normalizeShade, paintBox, paintOver, paintUnder, paintUnderline, runBox, setTextSpacing, wrapLines, type ShadeLayers, type TextShade } from './textShade.ts';
 
 export type TextEffect = 'plain' | 'gold' | 'neon' | 'outline' | 'shadow' | 'box' | 'glow' | 'extrude' | 'gradient' | 'echo' | 'split' | 'deep';
@@ -110,6 +112,10 @@ export interface TextItem {
   grow: number;
   /** A MotionCaption animation (services/motion) in place of In, Out and Loop; '' for those. */
   preset?: string;
+  /** That animation's speed, way out, letter gap, order and curves, set by hand (the Inspector's Motion); absent: as made. */
+  tune?: Partial<MotionSettings>;
+  /** Its words' own looks, by word index across its lines (a ready-made template's name and role). Plain texts only. */
+  words?: Record<string, TextWordLook>;
   /** The fine look set in the Inspector (spacing, line breaks, stroke, shadow…); what it leaves out is drawn as before. Plain texts only. */
   shade?: TextShade;
   /** Turned about its centre, in degrees (clockwise); 0 or absent for upright. */
@@ -121,6 +127,30 @@ export interface TextItem {
   /** Set on a text that replaces words found in the video (the Screen page): what they said, and the script line its words came from. */
   screen?: { from: string; line?: number };
 }
+
+/** One word's own look in a text: its colour, size against the rest, a box behind it, and a lift (em; up is +). */
+export interface TextWordLook {
+  color?: string;
+  scale?: number;
+  box?: string;
+  raise?: number;
+}
+
+const normalizeWordLooks = (raw: unknown): Record<string, TextWordLook> | undefined => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, TextWordLook> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^\d+$/.test(k) || !v || typeof v !== 'object') continue;
+    const w = v as Record<string, unknown>;
+    const look: TextWordLook = {};
+    if (typeof w.color === 'string' && HEX.test(w.color)) look.color = w.color.toLowerCase();
+    if (typeof w.scale === 'number' && Number.isFinite(w.scale) && w.scale !== 1) look.scale = Math.min(3, Math.max(0.3, w.scale));
+    if (typeof w.box === 'string' && HEX.test(w.box)) look.box = w.box.toLowerCase();
+    if (typeof w.raise === 'number' && Number.isFinite(w.raise) && w.raise !== 0) look.raise = Math.min(3, Math.max(-3, w.raise));
+    if (Object.keys(look).length) out[k] = look;
+  }
+  return Object.keys(out).length ? out : undefined;
+};
 
 /** How the video's own text is hidden: a band of the colour behind it, or the picture from just before it showed (a clean plate). */
 export interface TextCover {
@@ -533,6 +563,8 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         edge: num(r.edge, 0, 1, 0.3),
         grow: num(r.grow, -1, 1, 0),
         ...(typeof r.preset === 'string' && presetById(r.preset) ? { preset: presetById(r.preset)!.id } : {}),
+        ...(normalizeTune(r.tune) ? { tune: normalizeTune(r.tune) } : {}),
+        ...(normalizeWordLooks(r.words) ? { words: normalizeWordLooks(r.words) } : {}),
         ...(normalizeShade(r.shade) ? { shade: normalizeShade(r.shade) } : {}),
         ...(typeof r.rotation === 'number' && Number.isFinite(r.rotation) && r.rotation !== 0 ? { rotation: Math.max(-180, Math.min(180, r.rotation)) } : {}),
         ...(normalizeFrame(r.frame) ? { frame: normalizeFrame(r.frame) } : {}),
@@ -603,9 +635,37 @@ export const textMotion = (item: Timing, t: number): Required<TextMotion> => {
  * same key, the same picture. In a still stretch it is that stretch's start.
  */
 export const textFrameKey = (item: TextItem, ms: number): string => {
-  if (!item.preset || (item.title && item.title !== 'none')) return '';
-  const played = playFor(item.preset, item.text, (item.end - item.start) * 1000);
-  return played ? `m${Math.round(frameMs(played, ms, Math.max(1, graphemes(item.text).length)))}` : '';
+  const played = textPlay(item);
+  const decos = textDecos(item);
+  return (played ? `m${Math.round(frameMs(played, ms, Math.max(1, graphemes(item.text).length)))}` : '') + (decos ? decoFrameKey(decos, ms, (item.end - item.start) * 1000) : '');
+};
+
+/** A plain text's shapes (a ready-made title draws its own). */
+export const textDecos = (item: TextItem) => (item.title && item.title !== 'none' ? undefined : item.shade?.deco?.length ? item.shade.deco : undefined);
+
+/** A text's MotionCaption animation timed to it, with its own tune; null on a ready-made title or with none. */
+export const textPlay = (item: TextItem): Played | null =>
+  item.preset && (!item.title || item.title === 'none') ? playFor(item.preset, item.text, (item.end - item.start) * 1000, { ...DEFAULT_MOTION_SETTINGS, ...item.tune }) : null;
+
+/** A saved tune made safe; undefined when it changes nothing. */
+const normalizeTune = (raw: unknown): Partial<MotionSettings> | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const n = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
+  const out: Partial<MotionSettings> = {};
+  const speed = n(r.speed, 0.25, 3);
+  if (speed !== undefined && speed !== 1) out.speed = speed;
+  if (r.out === 'none' || r.out === 'fade' || r.out === 'slide' || r.out === 'zoom') out.out = r.out;
+  const outMs = n(r.outMs, 80, 1500);
+  if (outMs !== undefined) out.outMs = outMs;
+  const stepMs = n(r.stepMs, 0, 400);
+  if (stepMs !== undefined) out.stepMs = stepMs;
+  if (r.order === 'ltr' || r.order === 'rtl' || r.order === 'center' || r.order === 'random') out.order = r.order;
+  const easeIn = normalizeBezier(r.easeIn);
+  if (easeIn) out.easeIn = easeIn;
+  const easeOut = normalizeBezier(r.easeOut);
+  if (easeOut) out.easeOut = easeOut;
+  return Object.keys(out).length ? out : undefined;
 };
 
 /** Whole letters, so motion never splits a conjunct or a vowel sign from its letter. */
@@ -1192,6 +1252,125 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
           ctx.restore();
         });
       });
+    },
+  };
+};
+
+/**
+ * A plain text whose words have looks of their own (a template's name and its
+ * smaller role under it): each word at its own size and colour, with a box
+ * behind it when it has one; each line as tall as its largest word.
+ */
+const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number, height: number): Layout => {
+  const sh = item.shade ?? {};
+  const looks = item.words ?? {};
+  const text = applyCase(item.text, sh.textCase);
+  const lineShare = sh.lineHeight ?? 1.2;
+  const maxShare = sh.maxWidth ?? 0.92;
+  const scaleOf = (i: number) => looks[i]?.scale ?? 1;
+  const setFont = (px: number) => {
+    ctx.font = fontOf(item, px);
+    setTextSpacing(ctx, (sh.tracking ?? 0) * px, 0);
+  };
+  const measureAt = (t: string, px: number) => {
+    setFont(px);
+    return ctx.measureText(t).width;
+  };
+  const basePx = (item.size / 100) * height;
+  ctx.save();
+  const wrapped = wrapLines(text, sh.lines, width * maxShare, (t) => measureAt(t, basePx));
+  let index = 0;
+  const lines = wrapped.map((line) => line.split(/\s+/).filter(Boolean).map((word) => ({ word, index: index++ })));
+  const lay = (px: number) =>
+    lines.map((ws) => {
+      const space = measureAt(' ', px) + (sh.wordSpacing ?? 0) * px;
+      const items = ws.map((w) => ({ ...w, px: px * scaleOf(w.index), width: measureAt(w.word, px * scaleOf(w.index)) }));
+      const lw = items.reduce((sum, w) => sum + w.width, 0) + space * Math.max(0, items.length - 1);
+      const top = Math.max(0.3, ...items.map((w) => scaleOf(w.index)));
+      return { items, lw, lh: px * lineShare * (items.length ? top : 1), space };
+    });
+  const natural = Math.max(1, ...lay(basePx).map((l) => l.lw));
+  const fontPx = basePx * Math.max(0.4, Math.min(1, (width * maxShare) / natural));
+  const laid = lay(fontPx);
+  ctx.restore();
+  const w = Math.max(1, ...laid.map((l) => l.lw));
+  const h = laid.reduce((sum, l) => sum + l.lh, 0);
+  const align = sh.align ?? 'center';
+  const lineLeft = (cx: number, lw: number) => (align === 'left' ? cx - w / 2 : align === 'right' ? cx + w / 2 - lw : cx - lw / 2);
+  const total = lines.reduce((n, l) => n + l.length, 0);
+  return {
+    w,
+    h,
+    fontPx,
+    paint: (cx, cy, glow, unit) => {
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      let y0 = cy - h / 2;
+      const box = sh.box;
+      if (box?.on) {
+        const px = box.padX * fontPx;
+        const py = box.padY * fontPx;
+        if (box.cover === 'line') {
+          let yy = y0;
+          for (const l of laid) {
+            if (l.items.length) paintBox(ctx, lineLeft(cx, l.lw) - px, yy + (l.lh - l.lh / lineShare) / 2 - py, l.lw + px * 2, l.lh / lineShare + py * 2, fontPx, box);
+            yy += l.lh;
+          }
+        } else if (box.cover === 'strip') paintBox(ctx, 0, y0 - py, width, h + py * 2, fontPx, { ...box, round: 0 });
+        else paintBox(ctx, cx - w / 2 - px, y0 - py, w + px * 2, h + py * 2, fontPx, box);
+      } else if (!box && item.effect === 'box') {
+        ctx.save();
+        ctx.fillStyle = item.accent;
+        roundRect(ctx, cx - w / 2 - fontPx * 0.35, y0 - fontPx * 0.12, w + fontPx * 0.7, h + fontPx * 0.24, fontPx * 0.15);
+        ctx.restore();
+      }
+      let k = 0;
+      const letters = lines.reduce((n, l) => n + l.reduce((m, w) => m + graphemes(w.word).length, 0), 0);
+      for (const l of laid) {
+        const y = y0 + l.lh / 2;
+        let x = lineLeft(cx, l.lw);
+        for (const it of l.items) {
+          const look = looks[it.index] ?? {};
+          const own = { ...item, color: look.color ?? item.color };
+          const wy = y - (look.raise ?? 0) * fontPx;
+          setFont(it.px);
+          if (look.box) {
+            ctx.save();
+            ctx.fillStyle = look.box;
+            roundRect(ctx, x - it.px * 0.25, wy - it.px * 0.62, it.width + it.px * 0.5, it.px * 1.24, it.px * 0.12);
+            ctx.restore();
+          }
+          if (!unit) {
+            if (glow > 0.01) {
+              ctx.save();
+              ctx.shadowColor = glowColor(item);
+              ctx.shadowBlur = it.px * 0.9 * glow;
+              ctx.fillStyle = own.color;
+              ctx.fillText(it.word, x, wy);
+              ctx.restore();
+            }
+            paintRun(ctx, own, it.word, x, wy, it.px);
+            k += graphemes(it.word).length;
+          } else {
+            let prefix = '';
+            for (const g of graphemes(it.word)) {
+              const at = x + ctx.measureText(prefix).width;
+              prefix += g;
+              const pose = unit(k++, letters, it.index, total);
+              if (pose.alpha <= 0.001) continue;
+              const gw = ctx.measureText(g).width;
+              ctx.save();
+              ctx.globalAlpha *= pose.alpha;
+              ctx.translate(at + gw / 2 + pose.dx * fontPx, wy + pose.dy * fontPx);
+              ctx.scale(pose.scale, pose.scale * pose.squash);
+              paintRun(ctx, own, g, -gw / 2, 0, it.px);
+              ctx.restore();
+            }
+          }
+          x += it.width + l.space;
+        }
+        y0 += l.lh;
+      }
     },
   };
 };
@@ -1945,7 +2124,7 @@ export const drawTextItem = (
   const loop: TextLoop = titled && item.loop === 'wave' ? 'float' : item.loop ?? 'none';
   const phase = motion.loopPhase ?? 0;
   // A MotionCaption animation takes the place of In, Out and Loop (not on a ready-made title, which is drawn whole).
-  const played = !titled && item.preset ? playFor(item.preset, item.text, (item.end - item.start) * 1000) : null;
+  const played = textPlay(item);
   let pose = merge(still(), inPose(animIn, motion.inShare));
   if (animOut !== 'none') pose = merge(pose, outPose(animOut, motion.outShare));
   if (loop !== 'none') pose = merge(pose, loopPose(loop, phase));
@@ -1963,7 +2142,7 @@ export const drawTextItem = (
     : null;
 
   ctx.save();
-  const layout = titled ? titleLayout(ctx, item, width, height) : textLayout(ctx, item, width, height);
+  const layout = titled ? titleLayout(ctx, item, width, height) : item.words && Object.keys(item.words).length && !item.frame ? richTextLayout(ctx, item, width, height) : textLayout(ctx, item, width, height);
   ctx.restore();
   const cx = item.x * width;
   const cy = item.y * height;
@@ -1983,6 +2162,11 @@ export const drawTextItem = (
       : null;
   }
   if (pose.alpha <= 0.001 || (!item.text.trim() && !titled)) return box;
+  // Shapes, a backdrop and a picture (plain texts): timed from its start; as they sit once in when shown still.
+  const look = titled ? undefined : item.shade;
+  const decoDur = (item.end - item.start) * 1000;
+  const decoMs = motion.ms ?? decoDur / 2;
+  paintLetterbox(ctx, look?.deco, decoMs, decoDur, width, height);
   ctx.save();
   ctx.globalAlpha = Math.min(1, pose.alpha) * (titled ? 1 : item.shade?.opacity ?? 1);
   ctx.translate(cx + pose.dx * f, cy + pose.dy * f);
@@ -2000,8 +2184,16 @@ export const drawTextItem = (
   }
   const tracking = titled ? 0 : item.shade?.tracking ?? 0;
   const wordGap = titled ? 0 : item.shade?.wordSpacing ?? 0;
+  // The block's own size, from its middle (a text with a box of its own: where its lines are).
+  const block = look && (look.deco?.length || look.backdrop?.on || look.picture?.on) ? { x: box.x, y: box.y, w: box.w, h: box.h } : null;
+  if (block) {
+    paintBackdrop(ctx, look!.backdrop, block, f);
+    paintDecoBack(ctx, look!.deco, block, f, decoMs, decoDur, look!.align ?? 'center');
+    paintPicture(ctx, look!.picture, block, f);
+  }
   if (Math.abs(pose.spacing + tracking) > 0.001 || wordGap) setTextSpacing(ctx, (pose.spacing + tracking) * f, wordGap * f);
   layout.paint(cx, cy, pose.glow, unit);
+  if (block) paintSweep(ctx, look!.deco, block, f, decoMs);
   ctx.restore();
   return box;
 };

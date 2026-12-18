@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { Ban, Gauge, ListOrdered, Orbit, Search, Shuffle, X } from 'lucide-react';
-import { FAMILIES, PRESETS, presetById, type Family, type MotionOut } from '../services/motion/play';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Ban, Gauge, ListOrdered, Search, Shuffle, Trash2, X } from 'lucide-react';
+import { FAMILIES, PRESETS, presetById, type Family } from '../services/motion/play';
 import type { Mood } from '../services/motion/smart';
 import { EMPTY_PATTERN } from '../services/motion/pattern';
 import type { CaptionStyle } from '../services/captionStyle';
@@ -9,6 +9,7 @@ import { TextMotionCanvas } from './TextMotionCanvas';
 import { FavouriteStar, type LibraryMarks } from './LibraryMarks';
 import { InspectorCard as Card, InspectorRange as Range, InspectorRow as Row, Segmented } from './InspectorCard';
 import { Select } from './Select';
+import { dropMine, MotionTuneCards, readMine, type MineMotion, type MotionTune } from './MotionTuneCards';
 
 /*
  * Video edit's Motion page: MotionCaption's animations (services/motion) as
@@ -40,7 +41,7 @@ const keepRecent = (id: string) => {
 };
 
 /** A plain white word doing one animation, over and over while pointed at. */
-const sampleOf = (id: string): TextItem => ({
+const sampleOf = (id: string, tune?: MotionTune): TextItem => ({
   ...newTextItem(0, 10, `motion-${id}`),
   text: 'Motion',
   effect: 'plain',
@@ -54,11 +55,22 @@ const sampleOf = (id: string): TextItem => ({
   animOut: 'none',
   loop: 'none',
   preset: id,
+  ...(tune && Object.keys(tune).length ? { tune } : {}),
 });
 
-const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean; turn: number; onPick: (turns: boolean) => void; marks?: LibraryMarks }> = ({ id, name, desc, on, turn, onPick, marks }) => {
+const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean; turn: number; onPick: (turns: boolean) => void; marks?: LibraryMarks; tune?: MotionTune; onDrop?: () => void }> = ({
+  id,
+  name,
+  desc,
+  on,
+  turn,
+  onPick,
+  marks,
+  tune,
+  onDrop,
+}) => {
   const [hover, setHover] = useState(false);
-  const sample = useMemo(() => (id ? sampleOf(id) : null), [id]);
+  const sample = useMemo(() => (id ? sampleOf(id, tune) : null), [id, tune]);
   return (
     <button
       type="button"
@@ -77,7 +89,22 @@ const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean
             <Ban className="w-5 h-5" />
           </span>
         )}
-        <FavouriteStar marks={marks} kind="motion" id={id} label={name} className="left-1 top-1" />
+        {!onDrop && <FavouriteStar marks={marks} kind="motion" id={id} label={name} className="left-1 top-1" />}
+        {onDrop && (
+          <span
+            role="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDrop();
+            }}
+            title="Take it out of Mine"
+            aria-label={`Take ${name} out of Mine`}
+            className="absolute left-1 top-1 w-5 h-5 rounded bg-black/60 text-slate-300 hover:text-white grid place-items-center opacity-0 group-hover:opacity-100"
+          >
+            <Trash2 className="w-3 h-3" />
+          </span>
+        )}
         {turn > 0 && <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-sky-500 text-[10.5px] font-semibold text-white flex items-center justify-center">{turn}</span>}
       </span>
       <span className={`block mt-0.5 px-0.5 text-[10.5px] truncate ${on ? 'text-violet-100' : 'text-slate-400'}`}>{name}</span>
@@ -89,7 +116,7 @@ const motionMatches = (p: { name: string; desc: string; family: string }, q: str
 /** The animations a search finds (the Effects Library's one search). */
 export const findMotions = (query: string) => PRESETS.filter((p) => motionMatches(p, query.trim().toLowerCase())).map((p) => p.id);
 /** The Effects Library tree's kinds of animation, under Text effects. */
-export const MOTION_KINDS: (Family | 'Recent')[] = ['Recent', ...FAMILIES];
+export const MOTION_KINDS: (Family | 'Recent' | 'Mine')[] = ['Mine', 'Recent', ...FAMILIES];
 
 /** The library: find, families, where a click puts it, and the cards. */
 export const MotionLibrary: React.FC<{
@@ -104,23 +131,31 @@ export const MotionLibrary: React.FC<{
   text: { label: string; preset: string } | null;
   /** Puts an animation ('' for none) where `target` says. */
   onApply: (id: string) => void;
+  /** A Mine card: its settings go with it. */
+  onApplyTune?: (tune: MotionTune) => void;
   /** The kind picked in the Effects Library's tree: the kind dropdown goes then. */
-  kind?: Family | 'all' | 'recent';
+  kind?: Family | 'all' | 'recent' | 'mine';
   /** The Effects Library's one search: this page's own Find goes then. */
   query?: string;
   /** Only these animations, in this order (Favourites, Recently used); the cards don't scroll on their own. */
   only?: string[];
   marks?: LibraryMarks;
-}> = ({ style, onStyleChange, target, onTarget, captionCount, caption, text, onApply, kind, query: queryFromLibrary, only, marks }) => {
+}> = ({ style, onStyleChange, target, onTarget, captionCount, caption, text, onApply, onApplyTune, kind, query: queryFromLibrary, only, marks }) => {
   const [ownQuery, setQuery] = useState('');
-  const [ownFamily, setFamily] = useState<Family | 'all' | 'recent'>('all');
+  const [ownFamily, setFamily] = useState<Family | 'all' | 'recent' | 'mine'>('all');
+  const [mine, setMine] = useState<MineMotion[]>(readMine);
+  useEffect(() => {
+    const again = () => setMine(readMine());
+    window.addEventListener('dhvani-motion-mine', again);
+    return () => window.removeEventListener('dhvani-motion-mine', again);
+  }, []);
   const query = queryFromLibrary ?? ownQuery;
   const family = kind ?? ownFamily;
   const bare = only !== undefined || queryFromLibrary !== undefined;
   const [recent, setRecent] = useState<string[]>(readRecent);
   const counts = useMemo(() => new Map(FAMILIES.map((f) => [f, PRESETS.filter((p) => p.family === f).length])), []);
   const q = query.trim().toLowerCase();
-  const pool = only ?? (family === 'recent' ? recent : null);
+  const pool = only ?? (family === 'recent' ? recent : family === 'mine' ? [] : null);
   const list = (pool ? pool.map((id) => presetById(id)!).filter(Boolean) : PRESETS.filter((p) => family === 'all' || p.family === family)).filter((p) => motionMatches(p, q));
   const current = target === 'all' ? style.motion : target === 'caption' ? (caption?.motion ?? '') : (text?.preset ?? '');
   const turns = style.pattern.ids;
@@ -139,6 +174,7 @@ export const MotionLibrary: React.FC<{
   // The families sit in one dropdown beside Find, so the cards start two rows down.
   const familyOptions = [
     { value: 'all', label: 'All', hint: String(PRESETS.length) },
+    { value: 'mine', label: 'Mine', hint: String(mine.length) },
     { value: 'recent', label: 'Recent', hint: String(recent.length) },
     ...FAMILIES.map((f) => ({ value: f, label: f, hint: String(counts.get(f) ?? 0) })),
   ];
@@ -176,7 +212,7 @@ export const MotionLibrary: React.FC<{
             type="search"
             value={ownQuery}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={`Find among ${family === 'all' ? PRESETS.length : family === 'recent' ? recent.length : (counts.get(family) ?? 0)}`}
+            placeholder={`Find among ${family === 'all' ? PRESETS.length : family === 'recent' ? recent.length : family === 'mine' ? mine.length : (counts.get(family) ?? 0)}`}
             aria-label="Find an animation"
             className="w-full h-7 pl-8 pr-2 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[12px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-400/70"
           />
@@ -207,7 +243,32 @@ export const MotionLibrary: React.FC<{
         </span>
       </div>
       <div className={bare ? '' : 'flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5'}>
-        {list.length === 0 ? (
+        {family === 'mine' && !only ? (
+          mine.filter((m) => !q || m.name.toLowerCase().includes(q)).length === 0 ? (
+            <p className="text-[12px] text-slate-500 px-1 py-4">Animations you keep with Save as Mine show here, with their length, letter gap, order and curves, in every project.</p>
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
+              {mine
+                .filter((m) => !q || m.name.toLowerCase().includes(q))
+                .map((m) => (
+                  <MotionCard
+                    key={m.name}
+                    id={m.id}
+                    name={m.name}
+                    desc={presetById(m.id)?.name ?? ''}
+                    on={false}
+                    turn={0}
+                    tune={m.tune}
+                    onPick={() => {
+                      onApply(m.id);
+                      onApplyTune?.(m.tune);
+                    }}
+                    onDrop={() => dropMine(m.name)}
+                  />
+                ))}
+            </div>
+          )
+        ) : list.length === 0 ? (
           <p className="text-[12px] text-slate-500 px-1 py-4">{family === 'recent' && !q ? 'Animations you use show here.' : 'No animation by that name.'}</p>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
@@ -222,13 +283,6 @@ export const MotionLibrary: React.FC<{
   );
 };
 
-const OUTS: { value: MotionOut; label: string; description: string }[] = [
-  { value: 'preset', label: 'As the animation', description: 'Goes the way the animation itself goes' },
-  { value: 'none', label: 'Cut', description: 'Just disappears at its end' },
-  { value: 'fade', label: 'Fade', description: 'Fades away' },
-  { value: 'slide', label: 'Slide down', description: 'Slides down as it fades' },
-  { value: 'zoom', label: 'Zoom out', description: 'Shrinks as it fades' },
-];
 const MOODS: [Mood, string][] = [
   ['calm', 'Calm'],
   ['cinematic', 'Cinematic'],
@@ -248,33 +302,31 @@ export const MotionInspector: React.FC<{
   /** Captions given their own animation by hand. */
   handPicked: number;
   onClearHand: () => void;
-}> = ({ style, onStyleChange, target, captionCount, current, where, onApply, handPicked, onClearHand }) => {
+  /** The animation's length, letter gap, order, way out and curves (the captions' or the picked text's). */
+  tune: MotionTune;
+  onTune: (tune: MotionTune) => void;
+  /** Every caption gets this animation. */
+  onApplyAll: (id: string) => void;
+}> = ({ style, onStyleChange, target, captionCount, onApply, handPicked, onClearHand, current, tune, onTune, onApplyAll }) => {
   const set = (patch: Partial<CaptionStyle>) => onStyleChange({ ...style, ...patch });
-  const options = useMemo(() => [{ value: '', label: 'None' }, ...PRESETS.map((p) => ({ value: p.id, label: p.name, hint: p.family }))], []);
   const turns = style.pattern.ids;
   return (
     <>
-      <Card icon={Orbit} title="Animation" value={where} foldable={false}>
-        <Row label="In">
-          <div className="w-[200px]">
-            <Select value={current} onChange={onApply} options={options} ariaLabel="Animation" size="sm" searchable />
-          </div>
+      <MotionTuneCards
+        id={current}
+        where={target === 'text' ? 'the picked text' : `all ${captionCount} captions`}
+        tune={tune}
+        onTune={onTune}
+        onApply={onApply}
+        onApplyAll={target === 'caption' && current ? () => onApplyAll(current) : undefined}
+      />
+      {target === 'all' && handPicked > 0 && (
+        <Row label={`${handPicked} caption${handPicked === 1 ? ' has' : 's have'} its own`}>
+          <button type="button" onClick={onClearHand} title="Every caption follows the one for all again" className="h-7 px-2.5 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[11.5px] text-slate-200 hover:border-slate-500 cursor-default">
+            Clear
+          </button>
         </Row>
-        <Row label="Out">
-          <div className="w-[200px]">
-            <Select value={style.motionOut} onChange={(v) => set({ motionOut: v as MotionOut })} options={OUTS} ariaLabel="How captions go" size="sm" />
-          </div>
-        </Row>
-        <Range label="Speed" value={style.motionSpeed} min={0.5} max={2} step={0.1} shown={`${style.motionSpeed.toFixed(1)}×`} onChange={(v) => set({ motionSpeed: v })} />
-        <p className="text-[11px] text-slate-500 leading-snug">Out and Speed are for the captions; a text's animation runs as made, over its own length.</p>
-        {target === 'all' && handPicked > 0 && (
-          <Row label={`${handPicked} caption${handPicked === 1 ? ' has' : 's have'} its own`}>
-            <button type="button" onClick={onClearHand} title="Every caption follows the one for all again" className="h-7 px-2.5 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[11.5px] text-slate-200 hover:border-slate-500 cursor-default">
-              Clear
-            </button>
-          </Row>
-        )}
-      </Card>
+      )}
       <Card icon={Gauge} title="Smart Auto" value={style.smart.on ? `On · all ${captionCount}` : 'Off'} foldable={false}>
         <Segmented label="Mood" value={style.smart.mood} options={MOODS} onChange={(mood) => set({ smart: { ...style.smart, mood } })} />
         <p className="text-[11px] text-slate-500 leading-snug">Every caption gets one that suits it: the first line hooks, short lines hit hard, numbers pop, long lines come in gently. Never the same twice in a row. Hand picks stay.</p>

@@ -102,3 +102,22 @@ test('normalizeCaptionStyle keeps the motion settings in range', () => {
   assert.equal(s.motionOut, 'preset');
   assert.equal(s.autoWord, 'off');
 });
+
+test('Words at a time shows a caption a few words at a time, timed as they are said', async () => {
+  const { chunkCaptions, chunkGroups, normalizeCaptionStyle } = await import('./captionStyle.ts');
+  const style = normalizeCaptionStyle({ chunk: 2 });
+  const cue = { start: 10, end: 14, text: 'one two three four five', words: { '3': { color: '#ff0000' } } };
+  const times = [10, 10.8, 11.6, 12.4, 13.2].map((s) => ({ start: s, end: s + 0.6 }));
+  const out = chunkCaptions(style, [cue], () => times);
+  assert.deepEqual(out.map((c) => c.text), ['one two', 'three four', 'five']);
+  assert.deepEqual(out.map((c) => c.start), [10, 11.6, 13.2]);
+  assert.equal(out[2].end, 14);
+  // A word's own look stays on that word in its piece.
+  assert.deepEqual(out[1].words, { '1': { color: '#ff0000' } });
+  // Whole captions come back as they are; one caption can be whole by itself.
+  assert.equal(chunkCaptions(normalizeCaptionStyle({}), [cue], () => times)[0], cue);
+  assert.equal(chunkCaptions(style, [{ ...cue, chunk: 'all' as const }], () => times).length, 1);
+  // Auto breaks at a long pause and after a phrase ends.
+  const auto = chunkGroups(['a', 'b,', 'c', 'd'], [0, 0.3, 0.6, 2].map((s) => ({ start: s, end: s + 0.2 })), 'auto');
+  assert.deepEqual(auto, [[0, 2], [2, 3], [3, 4]]);
+});

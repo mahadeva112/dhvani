@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frameMs, graphemeCount, letterAt, lettersMoveAt, MOTION_STEP_MS, movingSpans, playFor, PRESETS, presetById, timeTracks, valueAt, wholeAt, wordFxAt } from './play.ts';
+import { frameMs, graphemeCount, letterAt, letterTurn, presetInMs, lettersMoveAt, MOTION_STEP_MS, movingSpans, playFor, PRESETS, presetById, timeTracks, valueAt, wholeAt, wordFxAt } from './play.ts';
 
 test('the library has every MotionCaption animation, each with a unique id', () => {
   assert.equal(PRESETS.length, 156);
@@ -62,4 +62,30 @@ test('word effects settle back to as they were', () => {
     assert.equal(end.ox, 0);
   }
   assert.deepEqual(wordFxAt('glow', 100), wordFxAt('none', 100));
+});
+
+test('a hand-set letter gap, order and curves change how an animation plays', () => {
+  const p = PRESETS.find((x) => x.letters && x.family === 'Letters')!;
+  const base = playFor(p.id, 'Letters', 6000)!;
+  const gap = playFor(p.id, 'Letters', 6000, { speed: 1, out: 'preset', outMs: 250, stepMs: 10 })!;
+  assert.equal(gap.letters?.stepMs, 10);
+  assert.notEqual(base.letters?.stepMs, 10);
+  const back = playFor(p.id, 'Letters', 6000, { speed: 1, out: 'preset', outMs: 250, order: 'rtl' })!;
+  assert.equal(back.letters?.order, 'rtl');
+  const n = graphemeCount('Letters');
+  // From the end: the last letter is further in than the first at the start.
+  assert.ok(letterAt(back, 60, n - 1, n).opacity >= letterAt(back, 60, 0, n).opacity);
+  const linear = [0, 0, 1, 1] as const;
+  const curved = playFor('fade', 'Hello', 4000, { speed: 1, out: 'preset', outMs: 250, easeIn: linear })!;
+  for (const t of curved.tracks) for (const k of t.keys.filter((k) => k.ms < 2000)) assert.deepEqual(k.ease, linear);
+});
+
+test('letters from the middle and in a shuffle each take every turn once', () => {
+  for (const order of ['center', 'random'] as const) {
+    const turns = Array.from({ length: 9 }, (_, k) => letterTurn(order, k, 9));
+    assert.ok(turns.every((t) => t >= 0 && t < 9), order);
+    if (order === 'random') assert.equal(new Set(turns).size, 9);
+  }
+  assert.equal(letterTurn('center', 4, 9), 0);
+  assert.equal(presetInMs('fade') > 0, true);
 });

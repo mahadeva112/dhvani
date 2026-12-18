@@ -8,8 +8,10 @@
  * have its own colour, size and effect.
  */
 
-import { DEFAULT_MOTION_SETTINGS, frameMs, graphemeCount, letterAt, lettersMoveAt, MOTION_STEP_MS, playFor, presetById, wholeAt, WORD_FX_SPAN, wordFxAt, type MotionOut, type MotionSettings, type Played, type WordEffect } from './motion/play.ts';
+import { DEFAULT_MOTION_SETTINGS, frameMs, graphemeCount, letterAt, lettersMoveAt, MOTION_STEP_MS, playFor, presetById, wholeAt, WORD_FX_SPAN, wordFxAt, type MotionOrder, type MotionOut, type MotionSettings, type Played, type WordEffect } from './motion/play.ts';
+import type { Bezier } from './motion/anim.ts';
 import { smartList, type Mood } from './motion/smart.ts';
+import { decoFrameKey, paintBackdrop, paintDecoBack, paintLetterbox, paintPicture, paintSweep } from './textDeco.ts';
 import { EMPTY_PATTERN, patternList, type Pattern } from './motion/pattern.ts';
 import { applyCase, gradientFill, normalizeShade, ownsLetterLayers, paintBox, paintOver, paintUnder, paintUnderline, setTextSpacing, wrapLines, type ShadeLayers, type TextShade } from './textShade.ts';
 
@@ -64,6 +66,13 @@ export interface CaptionStyle {
   /** How the animations leave: as made, or a chosen way. */
   motionOut: MotionOut;
   motionOutMs: number;
+  /** ms between letters, set by hand (unset: each animation's own). */
+  motionStepMs?: number;
+  /** Which letter goes first (unset: each animation's own). */
+  motionOrder?: MotionOrder;
+  /** Speed curves of the way in and the way out (unset: each animation's own). */
+  motionEaseIn?: Bezier;
+  motionEaseOut?: Bezier;
   /** Smart Auto: each caption gets an animation that suits it, from the mood's list. */
   smart: { on: boolean; mood: Mood; seed: number };
   /** A few animations taking turns over the captions. */
@@ -74,7 +83,15 @@ export interface CaptionStyle {
   shade?: TextShade;
   /** Moved right (+) or left (−) from the middle, as a share of the picture's width. */
   offsetX?: number;
+  /** Words at a time: each caption shown a few words at a time (absent: whole). */
+  chunk?: CaptionChunk;
+  /** How a caption's time is shared by its pieces: as the words are said, or evenly. */
+  chunkBy?: 'speech' | 'even';
 }
+
+/** How many words show at a time: all of them, 1, 2 or 3, or a few by where the speech pauses. */
+export type CaptionChunk = 'all' | 1 | 2 | 3 | 'auto';
+const isChunk = (v: unknown): v is CaptionChunk => v === 'all' || v === 1 || v === 2 || v === 3 || v === 'auto';
 
 /** The look settings one caption can have of its own, over the style for all (Apply to: This caption). */
 export const CAPTION_LOOK_KEYS = ['font', 'size', 'weight', 'bold', 'color', 'outline', 'outlineColor', 'shadow', 'background', 'box', 'boxColor', 'boxOpacity', 'place', 'margin', 'offsetX', 'shade'] as const;
@@ -132,6 +149,8 @@ export interface CaptionCue {
   words?: Record<string, CaptionWordLook>;
   /** Its own look, over the style for all. */
   look?: CaptionLookPatch;
+  /** Its own Words at a time, over the style's. */
+  chunk?: CaptionChunk;
 }
 
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
@@ -187,6 +206,16 @@ const HEX = /^#[0-9a-f]{6}$/i;
 const clampNum = (v: unknown, lo: number, hi: number, fallback: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
 
+const isMotionOrder = (v: unknown): v is MotionOrder => v === 'ltr' || v === 'rtl' || v === 'center' || v === 'random';
+
+/** A saved speed curve made safe: four numbers, x inside 0–1; undefined when there is none. */
+export const normalizeBezier = (v: unknown): Bezier | undefined => {
+  if (!Array.isArray(v) || v.length !== 4 || !v.every((x) => typeof x === 'number' && Number.isFinite(x))) return undefined;
+  const [x1, y1, x2, y2] = v as number[];
+  const c = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+  return [c(x1, 0, 1), c(y1, -1, 2), c(x2, 0, 1), c(y2, -1, 2)];
+};
+
 /** A saved style made whole: missing or broken fields take the default, numbers stay in range. */
 export const normalizeCaptionStyle = (raw: Partial<CaptionStyle> | null | undefined): CaptionStyle => {
   const d = DEFAULT_CAPTION_STYLE;
@@ -222,6 +251,10 @@ export const normalizeCaptionStyle = (raw: Partial<CaptionStyle> | null | undefi
     motionSpeed: clampNum(r.motionSpeed, 0.25, 3, d.motionSpeed),
     motionOut: (['preset', 'none', 'fade', 'slide', 'zoom'] as const).includes(r.motionOut as MotionOut) ? (r.motionOut as MotionOut) : d.motionOut,
     motionOutMs: clampNum(r.motionOutMs, 80, 1500, d.motionOutMs),
+    ...(typeof r.motionStepMs === 'number' && Number.isFinite(r.motionStepMs) ? { motionStepMs: clampNum(r.motionStepMs, 0, 400, 0) } : {}),
+    ...(isMotionOrder(r.motionOrder) ? { motionOrder: r.motionOrder } : {}),
+    ...(normalizeBezier(r.motionEaseIn) ? { motionEaseIn: normalizeBezier(r.motionEaseIn) } : {}),
+    ...(normalizeBezier(r.motionEaseOut) ? { motionEaseOut: normalizeBezier(r.motionEaseOut) } : {}),
     smart: {
       on: r.smart?.on === true,
       mood: r.smart?.mood === 'calm' || r.smart?.mood === 'energetic' || r.smart?.mood === 'cinematic' ? r.smart.mood : d.smart.mood,
@@ -236,6 +269,8 @@ export const normalizeCaptionStyle = (raw: Partial<CaptionStyle> | null | undefi
     autoWord: r.autoWord === 'last' || r.autoWord === 'longest' || r.autoWord === 'numbers' ? r.autoWord : 'off',
     ...(normalizeShade(r.shade) ? { shade: normalizeShade(r.shade) } : {}),
     ...(typeof r.offsetX === 'number' && Number.isFinite(r.offsetX) && r.offsetX !== 0 ? { offsetX: clampNum(r.offsetX, -0.5, 0.5, 0) } : {}),
+    ...(isChunk(r.chunk) && r.chunk !== 'all' ? { chunk: r.chunk } : {}),
+    ...(r.chunkBy === 'even' ? { chunkBy: 'even' as const } : {}),
   };
 };
 
@@ -276,6 +311,10 @@ export const motionSettings = (style: CaptionStyle): MotionSettings => ({
   speed: style.motionSpeed || 1,
   out: style.motionOut || 'preset',
   outMs: style.motionOutMs || 250,
+  ...(style.motionStepMs !== undefined ? { stepMs: style.motionStepMs } : {}),
+  ...(style.motionOrder ? { order: style.motionOrder } : {}),
+  ...(style.motionEaseIn ? { easeIn: style.motionEaseIn } : {}),
+  ...(style.motionEaseOut ? { easeOut: style.motionEaseOut } : {}),
 });
 
 const usable = <T extends CaptionCue>(cues: T[]) => cues.filter((c) => c.end > c.start && c.text.trim()).sort((a, b) => a.start - b.start);
@@ -302,24 +341,119 @@ export const captionPresets = (style: CaptionStyle, cues: CaptionCue[]): Map<Cap
   return ids;
 };
 
+/* ---------- Words at a time ---------- */
+
+/** A pause this long between two words starts a new piece (Auto). */
+const AUTO_PAUSE = 0.3;
+/** Auto: at most this many words, and about this many letters, in a piece. */
+const AUTO_WORDS = 3;
+const AUTO_LETTERS = 16;
+const ENDS_PHRASE = /[,.!?;:।॥—–…]$/;
+
+/** The pieces a caption's words fall into, as [first, after last) word indexes. */
+export const chunkGroups = (words: string[], times: { start: number; end: number }[], chunk: CaptionChunk): [number, number][] => {
+  if (chunk === 'all' || words.length === 0) return [[0, words.length]];
+  const groups: [number, number][] = [];
+  if (chunk !== 'auto') {
+    for (let i = 0; i < words.length; i += chunk) groups.push([i, Math.min(words.length, i + chunk)]);
+    return groups;
+  }
+  let from = 0;
+  let letters = 0;
+  for (let i = 0; i < words.length; i++) {
+    letters += graphemeCount(words[i]);
+    const next = i + 1;
+    const last = next >= words.length;
+    const pause = !last && times[i] && times[next] ? times[next].start - times[i].end : 0;
+    const full = next - from >= AUTO_WORDS || (letters >= AUTO_LETTERS && next - from >= 1);
+    if (last || full || ENDS_PHRASE.test(words[i]) || pause > AUTO_PAUSE) {
+      groups.push([from, next]);
+      from = next;
+      letters = 0;
+    }
+  }
+  return groups;
+};
+
+const chunkCache = new WeakMap<object, { key: string; said: unknown; out: CaptionCue[] }>();
+
+/**
+ * Words at a time: every caption as its pieces, each shown while its words are
+ * said (or for an even share of the caption), with the caption's animation,
+ * look and word looks. The same list goes to the preview and to the MP4.
+ * Captions shown whole come back as they are.
+ */
+export const chunkCaptions = <T extends CaptionCue>(style: CaptionStyle, cues: T[], timesOf: (cue: T) => { start: number; end: number }[], said?: unknown): (T | CaptionCue)[] => {
+  if (!style.chunk && !cues.some((c) => c.chunk && c.chunk !== 'all')) return cues;
+  const key = `${style.chunk}|${style.chunkBy}|${style.motion}|${style.smart?.on}|${style.smart?.mood}|${style.smart?.seed}|${JSON.stringify(style.pattern ?? null)}`;
+  const known = chunkCache.get(cues);
+  if (known && known.key === key && known.said === said) return known.out;
+  const picks = captionPresets(style, cues);
+  const out: CaptionCue[] = [];
+  for (const cue of cues) {
+    const chunk = cue.chunk ?? style.chunk ?? 'all';
+    const words = cue.text.split(/\s+/).filter(Boolean);
+    if (chunk === 'all' || words.length <= 1 || !(cue.end > cue.start)) {
+      out.push(cue);
+      continue;
+    }
+    const times = timesOf(cue);
+    const groups = chunkGroups(words, times, chunk);
+    if (groups.length <= 1) {
+      out.push(cue);
+      continue;
+    }
+    const even = style.chunkBy === 'even' || times.length !== words.length;
+    const span = cue.end - cue.start;
+    const startOf = (g: number) => (g === 0 ? cue.start : even ? cue.start + (span * g) / groups.length : Math.min(cue.end, Math.max(cue.start, times[groups[g][0]].start)));
+    const motion = picks.get(cue) || undefined;
+    groups.forEach(([from, to], g) => {
+      const start = startOf(g);
+      const end = g + 1 < groups.length ? startOf(g + 1) : cue.end;
+      if (!(end > start)) return;
+      const looks: Record<string, CaptionWordLook> = {};
+      for (const [k, v] of Object.entries(cue.words ?? {})) {
+        const n = Number(k);
+        if (n >= from && n < to) looks[String(n - from)] = v;
+      }
+      out.push({
+        start,
+        end,
+        text: words.slice(from, to).join(' '),
+        ...(motion ? { motion } : {}),
+        ...(Object.keys(looks).length ? { words: looks } : {}),
+        ...(cue.look ? { look: cue.look } : {}),
+      });
+    });
+  }
+  chunkCache.set(cues, { key, said, out });
+  return out;
+};
+
 /** What moves a caption at a moment: its animation timed to it, how far in it is (ms), and its words' own looks. */
 export interface CaptionAnim {
   play: Played | null;
   ms: number;
   words?: Record<string, CaptionWordLook>;
+  /** How long the caption shows, in ms (its shapes leave as it ends). */
+  durMs?: number;
 }
 
 export const captionAnimAt = (style: CaptionStyle, cues: CaptionCue[], cue: CaptionCue, t: number): CaptionAnim => {
   const id = captionPresets(style, cues).get(cue) ?? '';
-  return { play: playFor(id, cue.text, (cue.end - cue.start) * 1000, motionSettings(style)), ms: (t - cue.start) * 1000, words: cue.words };
+  return { play: playFor(id, cue.text, (cue.end - cue.start) * 1000, motionSettings(style)), ms: (t - cue.start) * 1000, words: cue.words, durMs: (cue.end - cue.start) * 1000 };
 };
 
 /**
  * What a caption looks like at its moment, as a key: the same key, the same
  * picture. Still stretches share one key; moving ones step 30 times a second.
  */
-export const captionFrameKey = (anim: CaptionAnim | null, text: string): string => {
+export const captionFrameKey = (anim: CaptionAnim | null, text: string, style?: Pick<CaptionStyle, 'shade'>): string => {
   if (!anim) return '';
+  const decoKey = style?.shade?.deco?.length ? decoFrameKey(style.shade.deco, anim.ms, anim.durMs ?? 0) : '';
+  return decoKey + captionMotionKey(anim, text);
+};
+const captionMotionKey = (anim: CaptionAnim, text: string): string => {
   const n = Math.max(1, graphemeCount(text));
   const step = (ms: number) => Math.round(ms / MOTION_STEP_MS);
   let key = anim.play ? `m${Math.round(frameMs(anim.play, anim.ms, n))}` : '';
@@ -499,6 +633,10 @@ export const drawCaption = (
   const play = anim?.play ?? null;
   const ms = anim?.ms ?? 0;
   const looks = anim?.words ?? {};
+  // Shapes round the caption: timed from its start; shown as they sit once in when there is no moment (a still sample).
+  const decoMs = anim ? ms : 1e6;
+  const decoDur = anim?.durMs ?? 0;
+  paintLetterbox(ctx, sh.deco, decoMs, decoDur, width, height);
   ctx.save();
   // Coming in and going: how see-through, how large and how far down the whole caption is now.
   let alpha = 1;
@@ -554,6 +692,22 @@ export const drawCaption = (
   }
   // A word at a time: only those the dub has begun to say.
   const shownUpTo = style.animIn === 'words' ? sayingIndex : Infinity;
+  // The letters' own block, for the backdrop, the shapes and the picture beside them.
+  const decoBlock =
+    (sh.deco?.length || sh.backdrop?.on || sh.picture?.on) && layout.words.length
+      ? (() => {
+          const x0 = Math.min(...layout.words.map((w) => w.x));
+          const x1 = Math.max(...layout.words.map((w) => w.x + w.width));
+          const y0 = Math.min(...layout.words.map((w) => w.y)) - fontPx * 0.8;
+          const y1 = Math.max(...layout.words.map((w) => w.y)) + fontPx * 0.2;
+          return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+        })()
+      : null;
+  if (decoBlock) {
+    paintBackdrop(ctx, sh.backdrop, decoBlock, fontPx);
+    paintDecoBack(ctx, sh.deco, decoBlock, fontPx, decoMs, decoDur, sh.align ?? 'center');
+    paintPicture(ctx, sh.picture, decoBlock, fontPx);
+  }
   const ownBox = sh.box;
   if (ownBox) {
     if (ownBox.on && shownUpTo >= 0 && last) {
@@ -692,6 +846,7 @@ export const drawCaption = (
     }
     ctx.restore();
   }
+  if (decoBlock) paintSweep(ctx, sh.deco, decoBlock, fontPx, decoMs);
   ctx.restore();
   return layout;
 };

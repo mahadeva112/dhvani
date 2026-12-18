@@ -12,7 +12,7 @@
  * space 1 is as laid out, each 0.1 more is about 0.17 em between letters.
  */
 
-import { EASE, type Bezier, type Key, type Letters, type Target, type Track, type Value } from './anim.ts';
+import { EASE, type Bezier, type Key, type Target, type Track, type Value } from './anim.ts';
 import { PRESETS, presetById, type Family, type Preset } from './presets.ts';
 
 export { PRESETS, presetById, type Family, type Preset };
@@ -31,11 +31,20 @@ export interface TimedTrack {
 
 /** How the Motion page changes every animation: its speed, and how it leaves. */
 export type MotionOut = 'preset' | 'none' | 'fade' | 'slide' | 'zoom';
+/** Which letter goes first: from the start, from the end, from the middle out, or in a shuffled order. */
+export type MotionOrder = 'ltr' | 'rtl' | 'center' | 'random';
 export interface MotionSettings {
   speed: number;
   out: MotionOut;
   /** How long a chosen way out takes. */
   outMs: number;
+  /** ms between one letter (or word) starting and the next, as set by hand; unset keeps the animation's own (at its speed). */
+  stepMs?: number;
+  /** Which letter goes first; unset keeps the animation's own. */
+  order?: MotionOrder;
+  /** Speed curves for every step of the way in and of the way out; unset keeps each animation's own. */
+  easeIn?: Bezier;
+  easeOut?: Bezier;
 }
 export const DEFAULT_MOTION_SETTINGS: MotionSettings = { speed: 1, out: 'preset', outMs: 250 };
 
@@ -43,9 +52,30 @@ export const DEFAULT_MOTION_SETTINGS: MotionSettings = { speed: 1, out: 'preset'
 export interface Played {
   id: string;
   tracks: TimedTrack[];
-  letters?: Letters;
+  letters?: { order: MotionOrder; stepMs: number };
   durMs: number;
 }
+
+/** How long an animation takes to come in, as made (ms); 0 when it has no way in. */
+export const presetInMs = (id: string): number => {
+  const preset = presetById(id);
+  if (!preset) return 0;
+  let most = 0;
+  for (const t of preset.tracks) for (const k of t.keys) if ((k.from ?? 'start') === 'start') most = Math.max(most, k.at);
+  return most;
+};
+
+/** How long an animation takes to go, as made (ms); 0 when it just ends. */
+export const presetOutMs = (id: string): number => {
+  const preset = presetById(id);
+  if (!preset) return 0;
+  let most = 0;
+  for (const t of preset.tracks) for (const k of t.keys) if ((k.from ?? 'start') === 'end') most = Math.max(most, -k.at);
+  return most;
+};
+
+/** The animation's own gap between letters (ms, as made), or 0 when it moves no letters one by one. */
+export const presetStepMs = (id: string): number => presetById(id)?.letters?.stepMs ?? 0;
 
 /** Longest part of a caption that coming in and going may take together. */
 const MAX_ANIM_SHARE = 0.9;
@@ -138,6 +168,13 @@ export const withSettings = (tracks: Track[], s: MotionSettings): Track[] => {
       if (s.out === 'zoom') append('move', 'Size', 1, 1.3);
     }
   }
+  // Own speed curves: every step of the way in, every step of the way out.
+  const { easeIn, easeOut } = s;
+  if (easeIn || easeOut)
+    out = out.map((t) => ({
+      ...t,
+      keys: t.keys.map((k) => (isOut(k) ? (easeOut ? { ...k, ease: easeOut } : k) : easeIn ? { ...k, ease: easeIn } : k)),
+    }));
   return out;
 };
 
@@ -149,14 +186,16 @@ export const playFor = (id: string, text: string, durMs: number, s: MotionSettin
   const preset = presetById(id);
   if (!preset) return null;
   const dur = Math.max(1, Math.round(durMs));
-  const key = `${preset.id}|${dur}|${s.speed}|${s.out}|${s.outMs}|${text}`;
+  const key = `${preset.id}|${dur}|${s.speed}|${s.out}|${s.outMs}|${s.stepMs ?? ''}|${s.order ?? ''}|${s.easeIn ?? ''}|${s.easeOut ?? ''}|${text}`;
   const known = cache.get(key);
   if (known) return known;
   const tracks = timeTracks(withSettings(preset.tracks, s), dur);
   // A joined script's top line stays whole: its letters never spread.
   if (JOINED.test(text))
     for (const t of tracks) if (t.input === 'CharacterSpacing') t.keys = t.keys.map((k) => ({ ...k, v: Math.min(1, k.v as number) }));
-  let letters: Letters | undefined = preset.letters ? { ...preset.letters, stepMs: preset.letters.stepMs / (s.speed > 0 ? s.speed : 1) } : undefined;
+  let letters: Played['letters'] = preset.letters
+    ? { order: s.order ?? preset.letters.order, stepMs: s.stepMs !== undefined && s.stepMs >= 0 ? s.stepMs : preset.letters.stepMs / (s.speed > 0 ? s.speed : 1) }
+    : undefined;
   if (letters) {
     // On a long line in a short caption the last letters would still be coming when it ends: the step shrinks to fit.
     const count = graphemeCount(text);
@@ -231,10 +270,31 @@ const letterTracksAt = (tracks: TimedTrack[], ms: number): LetterPose => {
   return { opacity: Math.min(1, Math.max(0, num(get('Opacity1'), 1))), ox, oy: -oy, sx: num(get('CharacterSizeX'), 1), sy: num(get('CharacterSizeY'), 1) };
 };
 
+/** A shuffled order of n letters that is the same every time (so the preview and the MP4 agree). */
+const shuffles = new Map<number, number[]>();
+const shuffledTurns = (n: number): number[] => {
+  const known = shuffles.get(n);
+  if (known) return known;
+  const turns = Array.from({ length: n }, (_, i) => i);
+  let seed = 2654435761 ^ n;
+  for (let i = n - 1; i > 0; i--) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const j = seed % (i + 1);
+    [turns[i], turns[j]] = [turns[j], turns[i]];
+  }
+  if (shuffles.size > 200) shuffles.clear();
+  shuffles.set(n, turns);
+  return turns;
+};
+
+/** When letter `k` of `n` takes its turn, by the order. */
+export const letterTurn = (order: MotionOrder, k: number, n: number): number =>
+  order === 'rtl' ? n - 1 - k : order === 'center' ? Math.round(Math.abs(k - (n - 1) / 2)) : order === 'random' ? (shuffledTurns(n)[k] ?? k) : k;
+
 /** Letter `k` of `n` (counting spaces and line breaks, as MotionCaption does) at a moment; still when the animation moves no letters. */
 export const letterAt = (p: Played, ms: number, k: number, n: number): LetterPose => {
   if (!p.letters) return STILL_LETTER;
-  const turn = p.letters.order === 'rtl' ? n - 1 - k : k;
+  const turn = letterTurn(p.letters.order, k, n);
   return letterTracksAt(
     p.tracks.filter((t) => t.target === 'letters'),
     ms - turn * p.letters.stepMs

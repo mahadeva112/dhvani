@@ -3,6 +3,7 @@ import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVe
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented, Swatches } from './InspectorCard';
 import { Select } from './Select';
 import { PRESETS_IMPORTED_EVENT } from '../services/presetShare';
+import { MotionTuneCards } from './MotionTuneCards';
 import { FontSelect } from './FontSelect';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { LookChoice, LookSlider, TextLookSections } from './TextLookSections';
@@ -466,6 +467,16 @@ export const TextPanel: React.FC<{
           )}
 
           {show('animation') && (
+          <>
+          {item.preset && !titleDef && (
+            <MotionTuneCards
+              id={item.preset}
+              where="this text"
+              tune={item.tune ?? {}}
+              onTune={(tune) => update({ tune: Object.keys(tune).length ? tune : undefined })}
+              onApply={(id) => update({ preset: id || undefined })}
+            />
+          )}
           <InspectorCard
             icon={Waves}
             title="Animation"
@@ -557,6 +568,7 @@ export const TextPanel: React.FC<{
               )}
             </div>
           </InspectorCard>
+          </>
           )}
 
           {show('position') && (

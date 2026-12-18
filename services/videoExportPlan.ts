@@ -1,6 +1,7 @@
-import { captionAnimAt, captionFrameKey, captionMotion, needsSaying, type CaptionAnim, type CaptionCue, type CaptionLookPatch, type CaptionStyle } from './captionStyle.ts';
-import { graphemeCount, MOTION_STEP_MS, movingSpans, playFor, WORD_FX_SPAN, type Played } from './motion/play.ts';
-import { LOOP_PERIOD, textFrameKey, textMotion, type TextItem } from './textOverlay.ts';
+import { captionAnimAt, captionFrameKey, chunkCaptions, styleForCue, captionMotion, needsSaying, type CaptionAnim, type CaptionCue, type CaptionLookPatch, type CaptionStyle } from './captionStyle.ts';
+import { graphemeCount, MOTION_STEP_MS, movingSpans, WORD_FX_SPAN, type Played } from './motion/play.ts';
+import { LOOP_PERIOD, textDecos, textFrameKey, textMotion, textPlay, type TextItem } from './textOverlay.ts';
+import { decoSpans } from './textDeco.ts';
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord, type VideoTrim } from './videoEdit.ts';
 
 /* What Video edit's MP4 is made of, worked out before anything is sent: its size, and what is drawn over the picture as a run of pictures. */
@@ -98,6 +99,8 @@ export const overlayRun = (
   trim: VideoTrim,
   cutFps = 0
 ): { frames: OverlayFrame[]; entries: { frame: number; duration: number }[] } => {
+  // Words at a time: each caption as its pieces, the same list the preview draws.
+  cues = chunkCaptions(style as CaptionStyle, cues, (c) => captionWordTimes(c, words), words);
   const sorted = cues.filter((c) => c.end > c.start && c.text.trim()).sort((a, b) => a.start - b.start);
   const shown = texts.filter((t) => t.end > t.start && t.text.trim());
   const sayingOn = needsSaying(style as CaptionStyle);
@@ -117,12 +120,15 @@ export const overlayRun = (
     const anim = captionAnimAt(style as CaptionStyle, cues, cue, cue.start);
     if (anim.play || cue.words) spanPoints(cue.start, captionSpans(anim.play, cue), points);
     else motionPoints(cue, style.animSeconds, captionMoves, style.animOut === 'fade', points);
+    // Shapes round it come in and leave on their own timing.
+    spanPoints(cue.start, decoSpans(styleForCue(style as CaptionStyle, cue.look).shade?.deco, (cue.end - cue.start) * 1000), points);
   });
   for (const t of shown) {
     points.add(t.start);
     points.add(t.end);
-    const played = t.preset && (!t.title || t.title === 'none') ? playFor(t.preset, t.text, (t.end - t.start) * 1000) : null;
+    const played = textPlay(t);
     if (played) spanPoints(t.start, movingSpans(played, Math.max(1, graphemeCount(t.text))), points);
+    if (textDecos(t)) spanPoints(t.start, decoSpans(textDecos(t), (t.end - t.start) * 1000), points);
     else {
       motionPoints({ start: t.start, end: t.end }, t.animSeconds, t.animIn !== 'none', false, points);
       motionPoints({ start: t.start, end: t.end }, t.outSeconds ?? t.animSeconds, false, t.animOut !== 'none', points);
@@ -162,7 +168,7 @@ export const overlayRun = (
         saying: sayingOn ? sayingWordAt(wordsOf.get(at) ?? [], t) : -1,
         inShare: still ? 1 : quantize(motion.inShare),
         outShare: still ? 0 : quantize(motion.outShare),
-        ...(anim.play || anim.words ? { anim } : {}),
+        ...(anim.play || anim.words || styleForCue(style as CaptionStyle, cue.look).shade?.deco?.length ? { anim } : {}),
         ...(cue.look ? { look: cue.look } : {}),
       };
     }
@@ -170,11 +176,11 @@ export const overlayRun = (
       .filter((item) => item.start <= t && t < item.end)
       .map((item) => {
         const m = textMotion(item, t);
-        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase), ...(item.preset ? { ms: m.ms } : {}) };
+        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase), ...(item.preset || textDecos(item) ? { ms: m.ms } : {}) };
       });
     const person = cutFps > 0 && shown.some((item) => item.behind && item.start <= t && t < item.end) ? Math.round(t * 1e5) / 1e5 : null;
     const key =
-      (caption ? `${at}:${caption.saying}:${caption.inShare}:${caption.outShare}:${captionFrameKey(caption.anim ?? null, caption.text)}` : '') +
+      (caption ? `${at}:${caption.saying}:${caption.inShare}:${caption.outShare}:${captionFrameKey(caption.anim ?? null, caption.text, styleForCue(style as CaptionStyle, sorted[at].look))}` : '') +
       onScreen.map((x) => `|${x.id}:${x.inShare}:${x.outShare}:${x.loopPhase}:${x.ms === undefined ? '' : textFrameKey(shown.find((i) => i.id === x.id)!, x.ms)}`).join('') +
       (person === null ? '' : `|p${person}`);
     let frame = keys.get(key);

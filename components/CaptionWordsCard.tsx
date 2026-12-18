@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Highlighter, WholeWord } from 'lucide-react';
-import { autoLitWords, type AutoWord, type CaptionStyle, type CaptionWordLook } from '../services/captionStyle';
+import { Highlighter, Rows3, WholeWord } from 'lucide-react';
+import { autoLitWords, chunkGroups, type AutoWord, type CaptionChunk, type CaptionStyle, type CaptionWordLook } from '../services/captionStyle';
+import { LookChoice } from './TextLookSections';
 import { WORD_EFFECTS, type WordEffect } from '../services/motion/play';
 import type { SaidWord } from '../services/videoEdit';
 import { InspectorCard as Card, InspectorRange as Range, InspectorRow as Row, InspectorToggle as Toggle, Swatches } from './InspectorCard';
@@ -34,7 +35,10 @@ export const CaptionWordsCard: React.FC<{
   onStyleChange: (style: CaptionStyle) => void;
   /** Karaoke needs the dub's word timing. */
   canSay: boolean;
-}> = ({ text, times, looks, onLooks, style, onStyleChange, canSay }) => {
+  /** This caption's own Words at a time (absent: as for all), and setting it. */
+  chunk?: CaptionChunk;
+  onChunk?: (chunk: CaptionChunk | undefined) => void;
+}> = ({ text, times, looks, onLooks, style, onStyleChange, canSay, chunk, onChunk }) => {
   const words = text.split(/\s+/).filter(Boolean);
   const [pickedWord, setPickedWord] = useState(-1);
   useEffect(() => setPickedWord(-1), [text]);
@@ -52,8 +56,74 @@ export const CaptionWordsCard: React.FC<{
   };
   const which: Which = style.highlight ? 'karaoke' : style.autoWord;
   const ownCount = Object.keys(looks ?? {}).length;
+  const [chunkScope, setChunkScope] = useState<'all' | 'this'>(chunk ? 'this' : 'all');
+  useEffect(() => setChunkScope(chunk ? 'this' : 'all'), [text, chunk]);
+  const chunkNow: CaptionChunk = chunkScope === 'this' ? (chunk ?? style.chunk ?? 'all') : (style.chunk ?? 'all');
+  const setChunk = (v: CaptionChunk) => {
+    if (chunkScope === 'this' && onChunk) onChunk(v);
+    else {
+      const next = { ...style, chunk: v === 'all' ? undefined : v };
+      if (next.chunk === undefined) delete next.chunk;
+      onStyleChange(next);
+    }
+  };
+  const groups = chunkGroups(words, times, chunkNow);
   return (
     <>
+      <Card
+        icon={Rows3}
+        title="Words at a time"
+        value={chunkNow === 'all' ? 'Whole caption' : chunkNow === 'auto' ? `Auto · ${groups.length} pieces` : `${chunkNow} · ${groups.length} pieces`}
+        foldable={false}
+      >
+        <LookChoice
+          label="Show"
+          value={chunkNow}
+          options={[
+            ['all', 'All', 'The whole caption at once'],
+            [1, '1', 'One word at a time'],
+            [2, '2', 'Two words at a time'],
+            [3, '3', 'Three words at a time'],
+            ['auto', 'Auto', 'A few words at a time, broken where the speech pauses or a phrase ends'],
+          ]}
+          onChange={setChunk}
+        />
+        {chunkNow !== 'all' && (
+          <LookChoice
+            label="Timing"
+            value={style.chunkBy ?? 'speech'}
+            options={[
+              ['speech', 'As said', 'Each piece shows while its words are said'],
+              ['even', 'Even', 'Each piece gets the same share of the caption'],
+            ]}
+            onChange={(by) => {
+              const next = { ...style, chunkBy: by === 'even' ? ('even' as const) : undefined };
+              if (!next.chunkBy) delete next.chunkBy;
+              onStyleChange(next);
+            }}
+          />
+        )}
+        {onChunk && (
+          <LookChoice
+            label="Apply to"
+            value={chunkScope}
+            options={[
+              ['all', 'All captions'],
+              ['this', 'This caption'],
+            ]}
+            onChange={(v) => {
+              setChunkScope(v);
+              if (v === 'all' && chunk !== undefined) onChunk(undefined);
+            }}
+          />
+        )}
+        {chunkNow !== 'all' && groups.length > 1 && (
+          <p className="ve-small text-[11px] text-slate-400 leading-snug break-words">
+            {groups.map(([a, b]) => words.slice(a, b).join(' ')).join('  ·  ')}
+          </p>
+        )}
+        <p className="ve-small text-[11px] text-slate-500 leading-snug">The words never change: only how many show at once. Each piece comes in with the caption's animation.</p>
+      </Card>
       <Card icon={WholeWord} title="Words" value={pickedWord >= 0 ? `"${words[pickedWord]}" only` : ownCount ? `${ownCount} with their own look` : 'Click a word'} foldable={false}>
         <div className="flex flex-wrap gap-1.5">
           {words.map((word, n) => {

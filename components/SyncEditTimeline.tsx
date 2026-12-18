@@ -125,6 +125,9 @@ import { HistoryMenu, type ProjectHistoryView } from './HistoryMenu';
 import { PageScrollLock } from './usePageScrollLock';
 import { FADE_CURSOR, ROLL_CURSOR, TRIM_END_CURSOR, TRIM_START_CURSOR } from './trimCursors';
 
+/** What a title tile dragged from Video edit's Titles page carries (TitlesPanel's TITLE_DRAG). */
+const TITLE_DRAG_TYPE = 'application/x-dhvani-title';
+
 /**
  * Edit timing: the synced dub's lines on a timeline under the original, to
  * move, trim, split, stretch, slip, fade, turn up or down and mute by hand
@@ -1822,6 +1825,8 @@ export const SyncEditTimeline: React.FC<{
   onVideoMarquee?: (keys: string[], additive: boolean) => void;
   /** Video files dropped: at `time`, on video track `track` when dropped on one (else the first free one). */
   onDropVideo?: (files: File[], time: number, track?: number) => void;
+  /** A ready-made title dragged from the Titles page and dropped at `time` (its id, as TitlesPanel's TITLE_DRAG carries it). */
+  onDropTitle?: (id: string, time: number) => void;
   /** More buttons in the tool group, beside Snap and Ripple (Video edit: the video track tools). */
   extraTools?: React.ReactNode;
   /** Auto-fix's button (AutoFixButton), last in the Edit group: Edit timing only. */
@@ -1877,6 +1882,7 @@ export const SyncEditTimeline: React.FC<{
   extraLanes,
   onVideoMarquee,
   onDropVideo,
+  onDropTitle,
   extraTools,
   autoFix,
   transport,
@@ -5673,9 +5679,32 @@ export const SyncEditTimeline: React.FC<{
       ref={rootRef}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      onDragOver={audio || onDropVideo ? onFileDragOver : undefined}
+      onDragOver={
+        audio || onDropVideo || onDropTitle
+          ? (e) => {
+              if (onDropTitle && [...e.dataTransfer.types].includes(TITLE_DRAG_TYPE)) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+                return;
+              }
+              if (audio || onDropVideo) onFileDragOver(e);
+            }
+          : undefined
+      }
       onDragLeave={audio || onDropVideo ? onFileDragLeave : undefined}
-      onDrop={audio || onDropVideo ? onFileDrop : undefined}
+      onDrop={
+        audio || onDropVideo || onDropTitle
+          ? (e) => {
+              const title = onDropTitle ? e.dataTransfer.getData(TITLE_DRAG_TYPE) : '';
+              if (title) {
+                e.preventDefault();
+                onDropTitle?.(title, dropTarget(e.clientX, e.clientY).at);
+                return;
+              }
+              if (audio || onDropVideo) onFileDrop(e);
+            }
+          : undefined
+      }
       aria-label="Edit timing"
       className={`flex flex-col border focus:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500/60 ${compactVideo ? 'flex-1 min-h-0 gap-2 p-2 rounded-xl border-edge bg-slate-950/70' : 'et-panel flex-1 border-transparent bg-slate-950'}`}
     >

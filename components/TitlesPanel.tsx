@@ -3,6 +3,11 @@ import { Search } from 'lucide-react';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { FavouriteStar, type LibraryMarks } from './LibraryMarks';
 import { BEHIND_PRESETS, TEXT_TITLES, TITLE_GROUPS, newBehindItem, newTitleItem, type TextItem, type TitleGroup } from '../services/textOverlay';
+import { TEMPLATES, TEMPLATE_GROUPS, templateText } from '../services/motion/templateText';
+import type { TemplateGroup } from '../services/motion/templateKit';
+
+/** What a title tile carries when it is dragged onto the timeline: its id (titleMaker turns it back into a maker). */
+export const TITLE_DRAG = 'application/x-dhvani-title';
 
 /*
  * Video edit's Titles page: ready-made titles (a lower third, a name tag, a big
@@ -13,28 +18,34 @@ import { BEHIND_PRESETS, TEXT_TITLES, TITLE_GROUPS, newBehindItem, newTitleItem,
  */
 
 const BEHIND = 'Behind person';
-export type TitleKind = TitleGroup | typeof BEHIND;
+export type TitleKind = TitleGroup | TemplateGroup | typeof BEHIND;
 type Group = TitleKind;
-/** The kinds of title, as the Effects Library's tree lists them under Titles. */
-export const TITLE_KINDS: Group[] = [...TITLE_GROUPS, BEHIND];
+/** The kinds of title, as the Effects Library's tree lists them under Titles: Dhvani's own, MotionCaption's templates, then behind the person. */
+export const TITLE_KINDS: Group[] = [...new Set<Group>([...TITLE_GROUPS, ...TEMPLATE_GROUPS, BEHIND])];
 const GROUPS = TITLE_KINDS;
 
 /** Makes the text at the playhead. */
-export type MakeText = (at: number, total: number) => TextItem;
+export type MakeText = (at: number, total: number, aspect?: number) => TextItem;
 
 interface Entry {
   id: string;
   label: string;
   group: Group;
+  /** What it is, for its tip. */
+  desc?: string;
   make: MakeText;
 }
 
 const ENTRIES: Entry[] = [
   ...TEXT_TITLES.map((d) => ({ id: d.id, label: d.label, group: d.group as Group, make: (at: number, total: number) => newTitleItem(d, at, total) })),
+  ...TEMPLATES.map((t) => ({ id: `mc-${t.id}`, label: TEXT_TITLES.some((d) => d.label === t.name) ? `${t.name} 2` : t.name, group: t.group as Group, desc: t.desc, make: (at: number, total: number, aspect?: number) => templateText(t, at, total, aspect) })),
   ...BEHIND_PRESETS.map((d) => ({ id: `behind-${d.id}`, label: d.label, group: BEHIND as Group, make: (at: number, total: number) => newBehindItem(d, at, total) })),
 ];
 
-const matches = (d: Entry, q: string) => !q || d.label.toLowerCase().includes(q) || d.group.toLowerCase().includes(q);
+const matches = (d: Entry, q: string) => !q || d.label.toLowerCase().includes(q) || d.group.toLowerCase().includes(q) || Boolean(d.desc?.toLowerCase().includes(q));
+/** The maker for a title's id (a dragged tile), or null. */
+export const titleMaker = (id: string): MakeText | null => ENTRIES.find((d) => d.id === id)?.make ?? null;
+
 /** The titles a search finds (the Effects Library's one search). */
 export const findTitles = (query: string) => ENTRIES.filter((d) => matches(d, query.trim().toLowerCase())).map((d) => d.id);
 
@@ -62,7 +73,12 @@ const TitleTile: React.FC<{ entry: Entry; onAdd: () => void; marks?: LibraryMark
       onPointerLeave={() => setHover(false)}
       onFocus={() => setHover(true)}
       onBlur={() => setHover(false)}
-      title={behind ? `Add ${entry.label} behind the person at the playhead` : `Add ${entry.label} at the playhead`}
+      title={behind ? `Add ${entry.label} behind the person at the playhead` : `${entry.desc ? `${entry.desc}\n` : ''}Add ${entry.label} at the playhead, or drag it onto the timeline`}
+      draggable={!behind}
+      onDragStart={(e) => {
+        e.dataTransfer.setData(TITLE_DRAG, entry.id);
+        e.dataTransfer.effectAllowed = 'copy';
+      }}
       className="group text-left cursor-default"
     >
       <span className="relative block rounded-lg border border-edge group-hover:border-slate-500 group-focus-visible:border-violet-400 overflow-hidden">

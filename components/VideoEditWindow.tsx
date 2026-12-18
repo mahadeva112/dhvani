@@ -4,9 +4,10 @@ import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, Audio
 import type { SrtOptions } from '../services/srtService';
 import { CaptionPresetBar } from './CaptionPresetBar';
 import { TextPanel } from './TextPanel';
-import { TitlesPanel, TITLE_KINDS, findTitles, type MakeText, type TitleKind } from './TitlesPanel';
+import { TitlesPanel, TITLE_KINDS, findTitles, titleMaker, type MakeText, type TitleKind } from './TitlesPanel';
 import { MotionInspector, MotionLibrary, MOTION_KINDS, findMotions, type MotionTarget } from './MotionPanel';
 import { CaptionWordsCard } from './CaptionWordsCard';
+import { captionTune, MotionTuneCards, withCaptionTune, type MotionTune } from './MotionTuneCards';
 import { presetById } from '../services/motion/play';
 import { FramePanel, FramedPicture } from './FramePanel';
 import { MediaBin } from './MediaBin';
@@ -377,6 +378,7 @@ const INSPECTOR_TABS: Record<'clip' | 'text' | 'caption' | 'project', InspectorT
     { id: 'caption', label: 'Caption', icon: Subtitles, hint: 'Its time, and joining or removing it' },
     { id: 'words', label: 'Words', icon: WholeWord, hint: 'A look for single words' },
     { id: 'style', label: 'Style', icon: Palette, hint: 'The look of every caption' },
+    { id: 'motion', label: 'Motion', icon: Orbit, hint: 'How it comes in and goes: length, letter gap, order, curves' },
   ],
   project: [
     { id: 'mp4', label: 'Output', icon: Film, hint: 'What the MP4 will be, what goes in, markers' },
@@ -532,7 +534,9 @@ export const VideoEditWindow: React.FC<{
     extraTools?: React.ReactNode,
     transport?: React.ReactNode,
     trackView?: { value: TrackView; onChange: (view: TrackView) => void },
-    videoBridge?: VideoTimelineBridge
+    videoBridge?: VideoTimelineBridge,
+    /** A title dragged from the Titles page and dropped on the timeline at `time`. */
+    onDropTitle?: (id: string, time: number) => void
   ) => React.ReactNode;
   inserts: VideoInsert[];
   onInsertsChange: ChangeVideoInserts;
@@ -2774,6 +2778,16 @@ export const VideoEditWindow: React.FC<{
       if (handPicked) saveCaptions(captions.map((c) => (c.motion ? { ...c, motion: undefined } : c)));
     }
   };
+  /** The animation's length, letter gap, order, way out and curves: the picked text's own, else every caption's. */
+  const applyTune = (tune: MotionTune) => {
+    if (motionWhere === 'text' && pickedText) onTextsChange(textsRef.current.map((t) => (t.id === pickedText.id ? { ...t, tune: Object.keys(tune).length ? tune : undefined } : t)));
+    else onCaptionStyleChange(withCaptionTune(captionStyle, tune));
+  };
+  /** Every caption gets this animation: hand picks, Smart Auto and Take turns let go. */
+  const applyMotionToAll = (id: string) => {
+    onCaptionStyleChange({ ...captionStyle, motion: id, smart: { ...captionStyle.smart, on: false }, pattern: { ...captionStyle.pattern, ids: [] } });
+    if (captions.some((c) => c.motion)) saveCaptions(captions.map((c) => (c.motion ? { ...c, motion: undefined } : c)));
+  };
   // The Effects Library: counts by each kind in the tree (the matches while searching), and what each kind shows.
   const libraryWords = libraryQuery.trim().toLowerCase();
   const searching = libraryWords.length > 0;
@@ -2829,7 +2843,9 @@ export const VideoEditWindow: React.FC<{
     setLibrarySub((was) => ({ ...was, [parent]: name }));
   };
   const addTitle = (make: MakeText) => {
-    const made = make(clock.currentTime, length);
+    // MotionCaption's templates are sized by the picture's width: they need its shape.
+    const shape = framed ? framed.width / framed.height : videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9;
+    const made = make(clock.currentTime, length, shape);
     onTextsChange([...textsRef.current, made].sort((a, b) => a.start - b.start));
     setSelectedTextId(made.id);
     setFocus('text');
@@ -2904,7 +2920,8 @@ export const VideoEditWindow: React.FC<{
             caption={motionCaption ? { label: `caption ${selected + 1}`, motion: motionCaption.motion ?? '' } : null}
             text={pickedText ? { label: pickedText.text || 'Empty', preset: pickedText.preset ?? '' } : null}
             onApply={applyMotion}
-            kind={extra ? undefined : kind === 'Recent' ? 'recent' : (kind ?? 'all')}
+            kind={extra ? undefined : kind === 'Recent' ? 'recent' : kind === 'Mine' ? 'mine' : (kind ?? 'all')}
+            onApplyTune={applyTune}
             // The Library's search is the one search: the page's own Find goes.
             query={extra ? extra.query : ''}
             only={extra?.only}
@@ -3958,6 +3975,9 @@ export const VideoEditWindow: React.FC<{
                     onApply={applyMotion}
                     handPicked={handPicked}
                     onClearHand={() => saveCaptions(captions.map((c) => (c.motion ? { ...c, motion: undefined } : c)))}
+                    tune={motionWhere === 'text' ? (pickedText?.tune ?? {}) : captionTune(captionStyle)}
+                    onTune={applyTune}
+                    onApplyAll={applyMotionToAll}
                   />
                 ) : shown === 'clip' ? (
                   <>
@@ -4083,6 +4103,20 @@ export const VideoEditWindow: React.FC<{
                     onGoTo={onSeek}
                   />
                   )}
+                  {tabNow === 'motion' && (() => {
+                    const own = cues[selected].motion ?? '';
+                    const now = own || captionPresets(captionStyle, cues).get(cues[selected]) || '';
+                    return (
+                      <MotionTuneCards
+                        id={now}
+                        where={`all ${cues.length} captions (the animation itself: ${own ? `this caption's own` : 'as for all'})`}
+                        tune={captionTune(captionStyle)}
+                        onTune={(tune) => onCaptionStyleChange(withCaptionTune(captionStyle, tune))}
+                        onApply={(id) => saveCaptions(captions.map((c, n) => (n === selected ? { ...c, motion: id || undefined } : c)))}
+                        onApplyAll={now ? () => applyMotionToAll(now) : undefined}
+                      />
+                    );
+                  })()}
                   {tabNow === 'words' && (
                   <CaptionWordsCard
                     text={cues[selected].text}
@@ -4092,6 +4126,8 @@ export const VideoEditWindow: React.FC<{
                     style={captionStyle}
                     onStyleChange={onCaptionStyleChange}
                     canSay={wordTiming.status !== 'failed'}
+                    chunk={captions[selected]?.chunk}
+                    onChunk={(chunk) => saveCaptions(captions.map((c, n) => (n === selected ? (chunk === undefined ? (({ chunk: _drop, ...rest }) => rest)(c) : { ...c, chunk }) : c)))}
                   />
                   )}
                   </>
@@ -4283,6 +4319,10 @@ export const VideoEditWindow: React.FC<{
                     onLeadInChange?.(lead, isTrimmed(kept, length) ? kept : null);
                   },
                 },
+              },
+              (id, time) => {
+                const make = titleMaker(id);
+                if (make) addTitle((_, all, shape) => make(time, all, shape));
               }
             )}
             {insertLane.contextMenu}

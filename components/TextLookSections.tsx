@@ -1,3 +1,4 @@
+import { TextDecoSections } from './TextDecoSections';
 import React, { useEffect, useRef, useState } from 'react';
 import { CaseSensitive, Droplet, Layers, PenLine, Ratio, Square, SunMedium, WrapText } from 'lucide-react';
 import { Select } from './Select';
@@ -467,6 +468,8 @@ export const TextLookSections: React.FC<{
         <LookSlider label="Border" value={L.box.border} min={0} max={20} step={0.5} scale={100} digits={1} onChange={(border) => setLayer('box', { border })} {...sub('box', 'border')} />
         {L.box.border > 0 && <LookColor label="Border colour" value={L.box.borderColor} colors={SWATCH} onChange={(c) => setLayer('box', { borderColor: c })} {...sub('box', 'borderColor')} />}
       </InspectorCard>
+
+      <TextDecoSections shade={s} put={put} color={color} />
     </>
   );
 };

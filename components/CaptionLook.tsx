@@ -9,6 +9,7 @@ import {
   CAPTION_PRESETS,
   DEFAULT_CAPTION_STYLE,
   captionAnimAt,
+  chunkCaptions,
   captionFont,
   captionFrameKey,
   captionMotion,
@@ -118,7 +119,9 @@ export const CaptionOverlay: React.FC<{
   zoom?: number;
   /** For texts behind the person: the picture to cut them from. */
   person?: PersonCut;
-}> = ({ captions, words, style, clock, aspect, guides = false, platform = null, thirds = false, texts = [], selectedTextId = null, onTextDrag, onTextPick, onTextChange, onCaptionMove, zoom = 1, person }) => {
+}> = ({ captions: allCaptions, words, style, clock, aspect, guides = false, platform = null, thirds = false, texts = [], selectedTextId = null, onTextDrag, onTextPick, onTextChange, onCaptionMove, zoom = 1, person }) => {
+  // Words at a time: each caption as its pieces, the same list the MP4 draws.
+  const captions = chunkCaptions(style, allCaptions, (c) => captionWordTimes(c, words), words);
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -271,7 +274,7 @@ export const CaptionOverlay: React.FC<{
     }
     // Drawn again only when what shows changes: the caption, the word, a text, a step of their motion, or the frame a text is cut from.
     const key =
-      `${index}:${saying}:${Math.round(motion.inShare * 40)}:${Math.round(motion.outShare * 40)}:${cue ? captionFrameKey(anim, cue.text) : ''}` +
+      `${index}:${saying}:${Math.round(motion.inShare * 40)}:${Math.round(motion.outShare * 40)}:${cue ? captionFrameKey(anim, cue.text, styleForCue(style, cue.look)) : ''}` +
       onScreen
         .map(({ item, motion: m }) => `|${item.id}:${Math.round(m.inShare * 40)}:${Math.round(m.outShare * 40)}:${Math.round(m.loopPhase * 60)}:${m.ms === undefined ? 's' : textFrameKey(item, m.ms)}`)
         .join('') +

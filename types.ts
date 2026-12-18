@@ -627,6 +627,8 @@ export interface EditedSubtitle {
   words?: Record<string, import('./services/captionStyle').CaptionWordLook>;
   /** Its own look over the caption style for all (Video edit's Style tab, Apply to: This caption). */
   look?: import('./services/captionStyle').CaptionLookPatch;
+  /** Its own Words at a time over the caption style's (Video edit's Words tab, Apply to: This caption). */
+  chunk?: import('./services/captionStyle').CaptionChunk;
   /** Its end was trimmed by hand short of the next caption: it does not run on to the next one (Video edit). */
   endHeld?: boolean;
   /**

@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — MotionCaption-এর বাকি জিনিস (মক)</title>
+<style>
+  :root{--s950:#111214;--s900:#18191c;--s800:#232529;--s700:#34363c;--s600:#5a5d66;--s500:#8b8e98;--s400:#abadb5;--s300:#c6c8ce;--s100:#ececef;--edge:#27292d;--acc:#7c86f0;--accs:rgba(124,134,240,.22)}
+  *{box-sizing:border-box}
+  body{margin:0;background:#08090a;color:var(--s100);font:13px/1.45 "Segoe UI","Nirmala UI",system-ui,sans-serif}
+  header.page{padding:18px 24px 10px;max-width:1500px;margin:auto}
+  header.page h1{font-size:18px;margin:0 0 4px}
+  header.page p{margin:0;color:var(--s400);max-width:1100px}
+  .tabs{display:flex;gap:6px;margin-top:14px;flex-wrap:wrap}
+  .tabs button,.steps button{background:var(--s900);border:1px solid var(--edge);color:var(--s300);padding:7px 14px;border-radius:8px;font:inherit;cursor:pointer}
+  .tabs button.on{background:#5866e0;border-color:#5866e0;color:#fff}
+  .tabs button small{opacity:.75;margin-left:6px}
+  .steps{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap}
+  .steps button{padding:5px 12px;font-size:12px}
+  .steps button.on{background:var(--s800);color:#fff;border-color:var(--s600)}
+  .mock{display:none;max-width:1500px;margin:0 auto 40px;padding:0 24px;overflow-x:auto}
+  .mock.on{display:block}
+  .scr{display:none}.scr.on{display:block}
+  .notes{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:14px;max-width:1440px}
+  .notes div{background:var(--s900);border:1px solid var(--edge);border-radius:10px;padding:12px 16px}
+  .notes h3{margin:0 0 6px;font-size:14px}
+  .notes ul{margin:0;padding-left:18px;color:var(--s300);line-height:1.7}
+  .mono{font-family:Consolas,ui-monospace,monospace;font-variant-numeric:tabular-nums}
+  .row{display:flex;align-items:center;gap:8px}
+  .sp{flex:1}
+  svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+  /* window */
+  .f{width:1440px;height:800px;border:1px solid #000;background:#0b0c0d;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6);font-size:12px}
+  .top{height:36px;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--s900);border-bottom:1px solid #000;flex:none}
+  .ttl{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--s300);margin-right:10px}
+  .pill{height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:5px;color:var(--s300)}
+  .pill.on{background:rgba(255,255,255,.07);color:#fff}
+  .done{height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 12px;border-radius:4px;background:var(--acc);color:#fff;font-weight:600}
+  .mid{flex:1;display:flex;min-height:0;gap:6px;padding:6px}
+  .panel{background:var(--s950);border:1px solid #000;border-radius:4px;display:flex;flex-direction:column;min-height:0;position:relative}
+  .phead{height:30px;display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--edge);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--s300);flex:none}
+  .lib{width:300px}
+  .lib .lbody{display:flex;flex:1;min-height:0}
+  .lrail{width:52px;border-right:1px solid var(--edge);display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0}
+  .lrail span{width:44px;padding:5px 0;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--s400);font-size:10px;border-radius:4px}
+  .lrail span.on{color:#fff;background:rgba(255,255,255,.07)}
+  .lcontent{flex:1;padding:8px;overflow:hidden;display:flex;flex-direction:column;gap:8px}
+  .viewer{flex:1;display:flex;flex-direction:column;min-width:0}
+  .pic{flex:1;margin:10px auto;aspect-ratio:16/9;max-height:calc(100% - 20px);background:linear-gradient(160deg,#2a2f3a,#14161b 60%,#1d1a16);border-radius:2px;position:relative;overflow:hidden}
+  .pic .person{position:absolute;left:42%;bottom:0;width:22%;height:72%;border-radius:45% 45% 0 0;background:linear-gradient(#3b3530,#24201c)}
+  .vbar{height:30px;border-top:1px solid var(--edge);display:flex;align-items:center;justify-content:center;gap:14px;color:var(--s400);flex:none}
+  .insp{width:340px}
+  .ibody{padding:0;display:flex;flex-direction:column;overflow:hidden}
+  .itabs{display:flex;border-bottom:1px solid var(--edge)}
+  .itabs span{flex:1;height:30px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--s400);font-size:12px}
+  .itabs span.on{color:#fff;box-shadow:inset 0 -2px 0 var(--acc)}
+  /* DaVinci inspector sections */
+  .sec{border-bottom:1px solid #000}
+  .sh{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--s900);font-size:12px;font-weight:600}
+  .sh .tg{width:26px;height:14px;border-radius:7px;background:var(--acc);position:relative;flex:none}
+  .sh .tg::after{content:"";position:absolute;right:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#fff}
+  .sh .tg.off{background:var(--s700)}.sh .tg.off::after{right:auto;left:2px}
+  .sh em{margin-left:auto;font-style:normal;color:var(--s500);font-weight:400;font-size:11px}
+  .sh .new{font-size:10px;font-weight:600;color:#c7cbff;background:var(--accs);border-radius:3px;padding:0 5px}
+  .sb{padding:6px 10px 10px;display:flex;flex-direction:column;gap:4px}
+  .r{display:flex;align-items:center;gap:8px;min-height:26px}
+  .r .k{width:86px;text-align:right;color:var(--s400);font-size:11px;flex:none}
+  .r.hl{background:rgba(124,134,240,.08);border-radius:4px;margin:0 -4px;padding:0 4px}
+  .v{height:22px;min-width:52px;padding:0 6px;display:inline-flex;align-items:center;justify-content:flex-end;background:#0c0d0f;border:1px solid var(--edge);border-radius:3px;font:11px Consolas,monospace;color:#fff}
+  .dd{height:22px;flex:1;display:flex;align-items:center;justify-content:space-between;padding:0 8px;background:#0c0d0f;border:1px solid var(--edge);border-radius:3px;font-size:11px;color:var(--s100)}
+  .dd::after{content:"▾";color:var(--s500);font-size:10px}
+  .sl{flex:1;height:3px;background:var(--s700);border-radius:2px;position:relative}
+  .sl::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--w,40%);background:var(--s400);border-radius:2px}
+  .sl::after{content:"";position:absolute;top:50%;left:var(--w,40%);width:10px;height:10px;margin:-5px;border-radius:50%;background:#fff}
+  .seg{display:flex;border:1px solid var(--s700);border-radius:4px;overflow:hidden;flex:1}
+  .seg span{flex:1;height:22px;display:flex;align-items:center;justify-content:center;color:var(--s300);font-size:11px;border-right:1px solid var(--s700)}
+  .seg span:last-child{border-right:0}
+  .seg span.on{background:var(--s700);color:#fff}
+  .btn{height:24px;padding:0 10px;border-radius:3px;border:1px solid var(--s700);background:var(--s800);color:var(--s100);font-size:11px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+  .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+  .hint{font-size:11px;color:var(--s500)}
+  /* curve */
+  .curve{background:#0c0d0f;border:1px solid var(--edge);border-radius:4px;position:relative}
+  .curve svg{display:block}
+  .cpre{display:flex;gap:4px;flex-wrap:wrap}
+  .cpre span{height:22px;padding:0 8px;display:inline-flex;align-items:center;gap:4px;border:1px solid var(--edge);border-radius:3px;color:var(--s300);font-size:11px}
+  .cpre span.on{border-color:var(--acc);color:#fff;background:var(--accs)}
+  /* timeline */
+  .tl{height:190px;flex:none;margin:0 6px 6px;display:flex;flex-direction:column}
+  .tlh{height:28px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--edge);color:var(--s400)}
+  .tracks{flex:1;display:flex;flex-direction:column;position:relative}
+  .trk{display:flex;border-bottom:1px solid #000;height:38px}
+  .trk .hd{width:120px;flex:none;background:var(--s900);display:flex;align-items:center;gap:6px;padding:0 8px;font-size:11px;color:var(--s300)}
+  .trk .hd b{background:var(--s700);border-radius:3px;padding:0 5px;font-size:10px;color:#fff}
+  .trk .ln{flex:1;position:relative;background:#0e0f11}
+  .clip{position:absolute;top:3px;bottom:3px;border-radius:3px;font-size:10px;color:#e8e8ea;padding:2px 6px;overflow:hidden;white-space:nowrap}
+  .clip.cap{background:#3a3c42;border:1px solid #4b4d54}
+  .clip.cap.sel{outline:1px solid #fff}
+  .clip.vid{background:#2c4a6e}
+  .clip.aud{background:#2f5a3c}
+  .ph{position:absolute;top:0;bottom:0;width:1px;background:#ef4444;left:38%}
+  /* caption on picture */
+  .capw{position:absolute;left:0;right:0;bottom:10%;text-align:center;font-size:26px;font-weight:700;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.8)}
+  .capw .w{display:inline-block;margin:0 4px;opacity:0;transform:translateY(14px);animation:wIn 3.2s infinite}
+  .capw .w.k{color:#facc15}
+  @keyframes wIn{0%{opacity:0;transform:translateY(14px)}12%{opacity:1;transform:none}85%{opacity:1;transform:none}100%{opacity:0;transform:none}}
+  .safe{position:absolute;inset:6% 8%;border:1px dashed rgba(255,255,255,.12);pointer-events:none}
+  /* tiles */
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;overflow:hidden}
+  .tile{height:72px;border:1px solid var(--edge);border-radius:4px;background:#16171a;position:relative;overflow:hidden;display:flex;align-items:flex-end;padding:4px 6px;font-size:10px;color:var(--s400)}
+  .tile.on{border-color:var(--acc)}
+  .tile .demo{position:absolute;left:8px;right:8px;top:10px;font-size:12px;font-weight:700;color:#fff}
+  .lsearch{height:26px;display:flex;align-items:center;gap:6px;padding:0 8px;background:#0c0d0f;border:1px solid var(--edge);border-radius:3px;color:var(--s500);font-size:11px}
+  .gchips{display:flex;flex-wrap:wrap;gap:4px}
+  .gchips span{height:22px;padding:0 8px;display:inline-flex;align-items:center;border-radius:3px;border:1px solid var(--edge);color:var(--s400);font-size:11px}
+  .gchips span.on{background:var(--s700);color:#fff;border-color:var(--s600)}
+  .gchips span b{font-weight:400;color:var(--s500);margin-left:4px}
+  /* deco icon tiles */
+  .dgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+  .dgrid span{height:44px;border:1px solid var(--edge);border-radius:3px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;color:var(--s400);background:#0c0d0f}
+  .dgrid span.on{border-color:var(--acc);color:#fff;background:var(--accs)}
+  .dgrid i{display:block;background:#cfd2ff;border-radius:1px}
+  .ovl{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center}
+  .dlg{width:760px;background:var(--s950);border:1px solid #000;border-radius:6px;box-shadow:0 20px 60px #000;overflow:hidden}
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Video edit — MotionCaption-এর বাকি ৮টা জিনিস</h1>
+  <p>যা আছে (১৫৬টা অ্যানিমেশন, Words-এ শব্দে শব্দে রং, Karaoke, Fill/Stroke/Shadow/Box) তা যেমন আছে থাকবে। এখানে শুধু নতুন: ১ কার্ভ · ২ সময় হাতে (Length, Letter gap) · ৩ কীভাবে বেরোবে · ৪ Mine-এ সেভ · ৫ একই mood থেকে আরেকটা · ৬ এক সাথে কটা শব্দ · ৭ সাজসজ্জা · ৮ ব্যাকগ্রাউন্ড/ছবি + ৩৫টা টেমপ্লেট। নতুন জিনিসের পাশে <span style="color:#c7cbff">New</span> লেখা।</p>
+  <div class="tabs">
+    <button class="on" data-m="A">Mock A <small>সব Inspector-এ, ভাঁজ করা অংশে</small></button>
+    <button data-m="B">Mock B <small>অ্যানিমেশন টাইমলাইনের নিচে বড় এডিটরে</small></button>
+    <button data-m="C">Mock C <small>আলাদা Motion editor জানালা</small></button>
+  </div>
+</header>
+
+<!-- ================= MOCK A ================= -->
+<section class="mock on" id="A">
+  <div class="steps" data-for="A">
+    <button class="on" data-s="1">১ · অ্যানিমেশন (কার্ভ, সময়, বেরোনো, Mine, mood)</button>
+    <button data-s="2">২ · Words: এক সাথে কটা শব্দ</button>
+    <button data-s="3">৩ · সাজসজ্জা + ব্যাকগ্রাউন্ড</button>
+    <button data-s="4">৪ · টেমপ্লেট (Titles পেজ)</button>
+  </div>
+
+  <!-- A1 -->
+  <div class="scr on" data-s="1">
+  <div class="f">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid">
+      <div class="panel lib"><div class="phead">Effects Library</div><div class="lbody">
+        <div class="lrail"><span>Media</span><span>Text</span><span class="on">Motion</span><span>Titles</span><span>Captions</span></div>
+        <div class="lcontent">
+          <div class="lsearch">খুঁজুন… ১৫৬টা</div>
+          <div class="gchips"><span class="on">Mine <b>3</b></span><span>Recent</span><span>Cinematic</span><span>Social</span><span>Elegant</span><span>Letters</span></div>
+          <div class="grid">
+            <div class="tile on"><span class="demo">Soft rise</span>আমার · ধীর</div>
+            <div class="tile"><span class="demo">Punch pop</span>আমার</div>
+            <div class="tile"><span class="demo">Typewriter slow</span>আমার</div>
+            <div class="tile"><span class="demo">Blur in</span>Cinematic</div>
+          </div>
+          <div class="hint">Mine = নিজের সেভ করা অ্যানিমেশন, গতি আর কার্ভসহ। এই প্রজেক্টে নয়, এই কম্পিউটারে সব প্রজেক্টে থাকে।</div>
+        </div>
+      </div></div>
+      <div class="panel viewer"><div class="phead">Viewer</div>
+        <div class="pic"><div class="person"></div><div class="safe"></div>
+          <div class="capw"><span class="w" style="animation-delay:0s">আজ</span><span class="w" style="animation-delay:.12s">আমরা</span><span class="w" style="animation-delay:.24s">শিখব</span><span class="w k" style="animation-delay:.36s">ধ্যান</span></div>
+        </div>
+        <div class="vbar"><span class="mono">00:00:12:08</span><span>◀ ▶ ▶|</span></div>
+      </div>
+      <div class="panel insp"><div class="phead">Inspector · Caption 14</div>
+        <div class="ibody">
+          <div class="itabs"><span>Caption</span><span>Words</span><span>Style</span><span class="on">Motion</span></div>
+          <div class="sec"><div class="sh"><span class="tg"></span>Coming in<em>Rise up · 0.6 s</em></div>
+            <div class="sb">
+              <div class="r"><span class="k">Animation</span><span class="dd">Rise up</span><span class="btn" title="একই mood থেকে আরেকটা">⟳ Same mood</span><span class="new" style="font-size:10px;color:#c7cbff">New</span></div>
+              <div class="r hl"><span class="k">Length</span><span class="sl" style="--w:35%"></span><span class="v">600 ms</span></div>
+              <div class="r hl"><span class="k">Letter gap</span><span class="sl" style="--w:18%"></span><span class="v">40 ms</span></div>
+              <div class="r hl"><span class="k">Order</span><span class="seg"><span class="on">শুরু থেকে</span><span>শেষ থেকে</span><span>মাঝ থেকে</span><span>এলোমেলো</span></span></div>
+              <div class="r hl"><span class="k">Curve</span><span class="cpre"><span>Even</span><span class="on">Smooth</span><span>Snap</span><span>Bounce</span><span>Spring</span><span>Mine</span></span></div>
+              <div class="r hl" style="align-items:flex-start"><span class="k" style="padding-top:4px">টেনে বাঁকান</span>
+                <div class="curve" style="flex:1"><svg width="210" height="96" viewBox="0 0 210 96">
+                  <path d="M10 86 H200 M10 10 H200" stroke="#26282c"/>
+                  <path d="M10 86 C 70 86, 90 10, 200 10" stroke="#7c86f0" stroke-width="2" fill="none"/>
+                  <line x1="10" y1="86" x2="70" y2="86" stroke="#5a5d66"/><line x1="200" y1="10" x2="90" y2="10" stroke="#5a5d66"/>
+                  <circle cx="70" cy="86" r="5" fill="#fff"/><circle cx="90" cy="10" r="5" fill="#fff"/>
+                  <text x="12" y="80" fill="#5a5d66" font-size="9">শুরু</text><text x="176" y="24" fill="#5a5d66" font-size="9">শেষ</text>
+                </svg></div></div>
+            </div></div>
+          <div class="sec"><div class="sh"><span class="tg"></span>Going out<em>Fade · 0.4 s</em></div>
+            <div class="sb">
+              <div class="r hl"><span class="k">Leave like</span><span class="seg"><span>Same</span><span class="on">Fade</span><span>Slide</span><span>Zoom</span><span>None</span></span></div>
+              <div class="r hl"><span class="k">Length</span><span class="sl" style="--w:22%"></span><span class="v">400 ms</span></div>
+              <div class="r hl"><span class="k">Curve</span><span class="cpre"><span class="on">Smooth</span><span>Snap</span><span>Even</span></span></div>
+            </div></div>
+          <div class="sec"><div class="sh"><span class="tg off"></span>Loop<em>বন্ধ</em></div></div>
+          <div class="sb" style="padding-top:10px">
+            <div class="r"><span class="btn pri">Save as Mine…</span><span class="btn">Apply to All</span><span class="btn">↺</span></div>
+            <div class="hint">হালকা রঙের সারিগুলো নতুন। বাকি সব আজকের মতোই।</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="panel tl"><div class="tlh"><span class="mono" style="color:#fff">00:00:12:08</span><span class="sp"></span><span>⋯</span></div>
+      <div class="tracks">
+        <div class="trk"><div class="hd"><b>C1</b> Captions</div><div class="ln"><div class="clip cap" style="left:2%;width:16%">আজ আমরা শিখব</div><div class="clip cap sel" style="left:30%;width:20%">Rise up ▸ … ◂ Fade</div><div class="clip cap" style="left:52%;width:18%">প্রথম ধাপ</div></div></div>
+        <div class="trk"><div class="hd"><b>V1</b> Video</div><div class="ln"><div class="clip vid" style="left:0;width:96%">talk.mp4</div></div></div>
+        <div class="trk"><div class="hd"><b>A1</b> Dub</div><div class="ln"><div class="clip aud" style="left:0;width:90%">dub</div></div></div>
+        <div class="ph"></div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <!-- A2 -->
+  <div class="scr" data-s="2">
+  <div class="f">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid">
+      <div class="panel viewer"><div class="phead">Viewer</div>
+        <div class="pic" style="aspect-ratio:9/16;max-width:300px"><div class="person" style="left:30%;width:40%"></div><div class="safe"></div>
+          <div class="capw" style="bottom:28%;font-size:30px"><span class="w" style="animation-delay:0s">আজ</span><span class="w k" style="animation-delay:.12s">আমরা</span></div>
+        </div>
+        <div class="vbar"><span class="mono">00:00:12:08</span></div>
+      </div>
+      <div class="panel insp" style="width:380px"><div class="phead">Inspector · Caption 14</div>
+        <div class="ibody">
+          <div class="itabs"><span>Caption</span><span class="on">Words</span><span>Style</span><span>Motion</span></div>
+          <div class="sec"><div class="sh"><span class="tg"></span>Words at a time <span class="new">New</span><em>2</em></div>
+            <div class="sb">
+              <div class="r"><span class="k">Show</span><span class="seg"><span>সব</span><span>1</span><span class="on">2</span><span>3</span><span>Auto</span></span></div>
+              <div class="r"><span class="k">ভাঙে</span><span class="seg"><span class="on">কথা ধরে</span><span>সমান</span></span></div>
+              <div class="r"><span class="k">Apply to</span><span class="seg"><span class="on">All</span><span>This caption</span></span></div>
+              <div class="hint">"আজ আমরা শিখব ধ্যান" → "আজ আমরা" · "শিখব ধ্যান"। প্রতিটা টুকরো কথা বলার সময় ধরে আসে, অ্যানিমেশনও প্রতিটা টুকরোয় আলাদা চলে। লেখা বদলায় না, শুধু দেখানো ভাঙে।</div>
+            </div></div>
+          <div class="sec"><div class="sh"><span class="tg"></span>Highlight automatically<em>Karaoke</em></div>
+            <div class="sb"><div class="r"><span class="k">Rule</span><span class="seg"><span>Off</span><span>Last</span><span>Longest</span><span>Numbers</span><span class="on">Karaoke</span></span></div>
+            <div class="r"><span class="k">Colour</span><span class="v" style="background:#facc15;min-width:22px"></span><span class="hint">আজকের মতোই</span></div></div></div>
+          <div class="sec"><div class="sh"><span class="tg"></span>Each word<em>৪টা শব্দ</em></div>
+            <div class="sb"><div class="r" style="flex-wrap:wrap;gap:4px"><span class="btn">আজ</span><span class="btn" style="border-color:#facc15;color:#facc15">আমরা · Pop</span><span class="btn">শিখব</span><span class="btn">ধ্যান</span></div>
+            <div class="hint">আজকের Words কার্ড, বদল নেই।</div></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="panel tl"><div class="tlh"><span class="mono" style="color:#fff">00:00:12:08</span></div>
+      <div class="tracks">
+        <div class="trk"><div class="hd"><b>C1</b> Captions</div><div class="ln"><div class="clip cap sel" style="left:30%;width:24%">আজ আমরা ┊ শিখব ধ্যান</div></div></div>
+        <div class="trk"><div class="hd"><b>V1</b> Video</div><div class="ln"><div class="clip vid" style="left:0;width:96%">talk.mp4</div></div></div>
+        <div class="ph"></div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <!-- A3 -->
+  <div class="scr" data-s="3">
+  <div class="f">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid">
+      <div class="panel viewer"><div class="phead">Viewer</div>
+        <div class="pic"><div class="person"></div>
+          <div style="position:absolute;left:6%;bottom:16%;display:flex;align-items:stretch;gap:0">
+            <div style="width:6px;background:#7c86f0"></div>
+            <div style="padding:8px 16px;background:linear-gradient(90deg,rgba(20,22,40,.92),rgba(20,22,40,.2))">
+              <div style="font-size:22px;font-weight:700">সদগুরু</div><div style="font-size:13px;color:#c6c8ce">ইশা ফাউন্ডেশন</div></div>
+          </div>
+        </div>
+        <div class="vbar"><span class="mono">00:00:04:02</span></div>
+      </div>
+      <div class="panel insp" style="width:380px"><div class="phead">Inspector · Text 2</div>
+        <div class="ibody">
+          <div class="itabs"><span>Text</span><span class="on">Style</span><span>Motion</span></div>
+          <div class="sec"><div class="sh"><span class="tg"></span>Decoration <span class="new">New</span><em>Bar · বাঁয়ে</em></div>
+            <div class="sb">
+              <div class="dgrid">
+                <span class="on"><i style="width:4px;height:18px"></i>Bar</span>
+                <span><i style="width:24px;height:2px"></i>Line</span>
+                <span><i style="width:26px;height:14px;opacity:.5"></i>Panel</span>
+                <span><i style="width:24px;height:14px;background:none;border:2px solid #cfd2ff"></i>Frame</span>
+                <span><i style="width:7px;height:7px;border-radius:50%"></i>Dot</span>
+                <span><i style="width:26px;height:4px;background:linear-gradient(90deg,#cfd2ff 60%,#34363c 60%)"></i>Meter</span>
+                <span><i style="width:26px;height:10px;background:linear-gradient(90deg,transparent,#cfd2ff,transparent)"></i>Sweep</span>
+                <span><i style="width:26px;height:16px;background:linear-gradient(#cfd2ff 25%,transparent 25% 75%,#cfd2ff 75%)"></i>Letterbox</span>
+              </div>
+              <div class="r"><span class="k">Side</span><span class="seg"><span class="on">বাঁয়ে</span><span>ডানে</span><span>ওপরে</span><span>নিচে</span></span></div>
+              <div class="r"><span class="k">Colour</span><span class="v" style="background:#7c86f0;min-width:22px"></span><span class="k" style="width:40px">Width</span><span class="v">6 px</span></div>
+              <div class="r"><span class="k">Comes in</span><span class="seg"><span>None</span><span>Fade</span><span class="on">Grow</span><span>Wipe</span><span>Pop</span><span>Slide</span></span></div>
+              <div class="r"><span class="btn">+ আরেকটা</span><span class="hint">একটা লেখায় একাধিক সাজ রাখা যায়</span></div>
+            </div></div>
+          <div class="sec"><div class="sh"><span class="tg"></span>Backdrop <span class="new">New</span><em>Gradient</em></div>
+            <div class="sb">
+              <div class="r"><span class="k">Type</span><span class="seg"><span>Solid</span><span class="on">Gradient</span><span>Image</span></span></div>
+              <div class="r"><span class="k">Colours</span><span class="v" style="background:#141628;min-width:22px"></span>→<span class="v" style="background:rgba(20,22,40,.2);min-width:22px"></span><span class="k" style="width:40px">Angle</span><span class="v">90°</span></div>
+              <div class="r"><span class="k">Image</span><span class="dd" style="color:var(--s500)">ছবি বাছুন… (PNG / JPG)</span></div>
+              <div class="r"><span class="k">Fit</span><span class="seg"><span class="on">Cover</span><span>Contain</span></span></div>
+            </div></div>
+          <div class="sec"><div class="sh"><span class="tg off"></span>Picture beside text <span class="new">New</span><em>বন্ধ</em></div>
+            <div class="sb"><div class="r"><span class="k">Place</span><span class="seg"><span class="on">বাঁয়ে</span><span>ডানে</span><span>ওপরে</span></span></div><div class="hint">লোগো বা মুখের ছবি লেখার পাশে, লেখার সাথে নড়ে।</div></div></div>
+          <div class="sec"><div class="sh"><span class="tg"></span>Fill · Stroke · Shadow · Box<em>আজকের মতোই</em></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="panel tl"><div class="tlh"><span class="mono" style="color:#fff">00:00:04:02</span></div>
+      <div class="tracks">
+        <div class="trk"><div class="hd"><b>T1</b> Text</div><div class="ln"><div class="clip cap sel" style="left:8%;width:20%">সদগুরু · Bar</div></div></div>
+        <div class="trk"><div class="hd"><b>V1</b> Video</div><div class="ln"><div class="clip vid" style="left:0;width:96%">talk.mp4</div></div></div>
+        <div class="ph" style="left:16%"></div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <!-- A4 -->
+  <div class="scr" data-s="4">
+  <div class="f">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill on">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid">
+      <div class="panel lib" style="width:420px"><div class="phead">Effects Library</div><div class="lbody">
+        <div class="lrail"><span>Media</span><span>Text</span><span>Motion</span><span class="on">Titles</span><span>Captions</span></div>
+        <div class="lcontent">
+          <div class="lsearch">খুঁজুন… ৫২টা</div>
+          <div class="gchips"><span class="on">সব <b>52</b></span><span>Lower thirds <b>8</b></span><span>Names <b>6</b></span><span>Titles <b>7</b></span><span>Quotes <b>5</b></span><span>Social <b>6</b></span><span>Info <b>4</b></span><span>News <b>5</b></span><span>Lists <b>3</b></span><span>Cinematic <b>4</b></span><span>Devotional <b>4</b></span></div>
+          <div class="grid" style="grid-template-columns:repeat(3,1fr)">
+            <div class="tile on"><span class="demo" style="border-left:3px solid #7c86f0;padding-left:5px">সদগুরু</span>Lower third · bar</div>
+            <div class="tile"><span class="demo" style="text-align:center;font-style:italic">“ … ”</span>Quote</div>
+            <div class="tile"><span class="demo" style="background:#b91c1c;padding:1px 4px;font-size:10px">BREAKING</span>News</div>
+            <div class="tile"><span class="demo" style="text-align:center;letter-spacing:.2em">TITLE</span>Cinematic</div>
+            <div class="tile"><span class="demo" style="text-align:center">ॐ</span>Devotional</div>
+            <div class="tile"><span class="demo">① ② ③</span>List</div>
+            <div class="tile"><span class="demo" style="background:#fff;color:#000;border-radius:8px;padding:1px 6px;font-size:10px">@handle</span>Social</div>
+            <div class="tile"><span class="demo" style="font-size:10px">📍 স্থান</span>Info</div>
+            <div class="tile"><span class="demo">নাম</span>Name card</div>
+          </div>
+          <div class="hint">হোভার করলে চলে। ক্লিক = প্লেহেডে বসে, Inspector খোলে। টেনে টাইমলাইনে ফেলাও যাবে <span style="color:#c7cbff">(New)</span>। আজকের ১৭টা + MotionCaption-এর ৩৫টা।</div>
+        </div>
+      </div></div>
+      <div class="panel viewer"><div class="phead">Viewer</div>
+        <div class="pic"><div class="person"></div>
+          <div style="position:absolute;left:6%;bottom:16%;border-left:6px solid #7c86f0;padding:8px 16px;background:rgba(20,22,40,.85)"><div style="font-size:22px;font-weight:700">সদগুরু</div><div style="font-size:13px;color:#c6c8ce">ইশা ফাউন্ডেশন</div></div>
+        </div>
+        <div class="vbar"><span class="mono">00:00:04:02</span></div>
+      </div>
+      <div class="panel insp" style="width:300px"><div class="phead">Inspector · Title</div>
+        <div class="ibody"><div class="itabs"><span class="on">Text</span><span>Style</span><span>Motion</span></div>
+          <div class="sb" style="padding-top:10px">
+            <div class="r"><span class="k">Line 1</span><span class="dd" style="justify-content:flex-start">সদগুরু</span></div>
+            <div class="r"><span class="k">Line 2</span><span class="dd" style="justify-content:flex-start">ইশা ফাউন্ডেশন</span></div>
+            <div class="hint">টেমপ্লেটের সব অংশ (সাজ, ব্যাকগ্রাউন্ড, অ্যানিমেশন) Style আর Motion ট্যাবে আলাদা করে বদলানো যায়।</div>
+          </div></div>
+      </div>
+    </div>
+    <div class="panel tl"><div class="tlh"><span class="mono" style="color:#fff">00:00:04:02</span></div>
+      <div class="tracks">
+        <div class="trk"><div class="hd"><b>T1</b> Text</div><div class="ln"><div class="clip cap sel" style="left:8%;width:20%">Lower third · সদগুরু</div></div></div>
+        <div class="trk"><div class="hd"><b>V1</b> Video</div><div class="ln"><div class="clip vid" style="left:0;width:96%">talk.mp4</div></div></div>
+        <div class="ph" style="left:16%"></div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <div class="notes">
+    <div><h3>Mock A — সব Inspector-এ</h3><ul>
+      <li>Inspector-এ নতুন <b>Motion</b> ট্যাব: Coming in / Going out / Loop, DaVinci-র মতো ভাঁজ করা অংশ।</li>
+      <li>প্রতিটা অংশে Length, Letter gap, Order আর ছোট কার্ভ। কার্ভের দুটো সাদা বিন্দু টেনে বাঁকানো যায়।</li>
+      <li>"⟳ Same mood" = একই ধরনের আরেকটা অ্যানিমেশন। "Save as Mine…" = নাম দিয়ে Motion পেজের Mine-এ রাখা।</li>
+      <li>Words ট্যাবে "Words at a time", Style ট্যাবে Decoration, Backdrop আর Picture beside text।</li>
+      <li>Titles পেজে ৫২টা টেমপ্লেট, ভাগ করা।</li>
+    </ul></div>
+    <div><h3>ভালো / খারাপ</h3><ul>
+      <li>+ নতুন জায়গা নেই। যেখানে সাজানো হয় সেখানেই সব, আজকের মতোই হাত চলবে।</li>
+      <li>+ ছোট পর্দায়ও ঢুকে যায়।</li>
+      <li>− কার্ভ ছোট (২১০ px), খুব সূক্ষ্ম কাজে একটু কষ্ট।</li>
+      <li>− অক্ষরে অক্ষরে কে কখন আসবে, চোখে দেখা যায় না, শুধু সংখ্যায়।</li>
+    </ul></div>
+  </div>
+</section>
+
+<!-- ================= MOCK B ================= -->
+<section class="mock" id="B">
+  <div class="f">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid">
+      <div class="panel viewer"><div class="phead">Viewer</div>
+        <div class="pic"><div class="person"></div>
+          <div class="capw"><span class="w" style="animation-delay:0s">আজ</span><span class="w" style="animation-delay:.12s">আমরা</span><span class="w" style="animation-delay:.24s">শিখব</span><span class="w k" style="animation-delay:.36s">ধ্যান</span></div>
+        </div>
+        <div class="vbar"><span class="mono">00:00:12:08</span></div>
+      </div>
+      <div class="panel insp" style="width:300px"><div class="phead">Inspector · Caption 14</div>
+        <div class="ibody"><div class="itabs"><span>Caption</span><span>Words</span><span>Style</span><span class="on">Motion</span></div>
+          <div class="sb" style="padding-top:10px">
+            <div class="r"><span class="k">In</span><span class="dd">Rise up</span><span class="btn">⟳</span></div>
+            <div class="r"><span class="k">Out</span><span class="dd">Fade</span></div>
+            <div class="r"><span class="k">Loop</span><span class="dd">None</span></div>
+            <div class="r"><span class="btn pri">Edit motion ▾</span><span class="btn">Save as Mine…</span></div>
+            <div class="hint">"Edit motion" টাইমলাইনের ওপরে বড় এডিটর খোলে। Words, Decoration, Backdrop, টেমপ্লেট Mock A-র মতোই।</div>
+          </div></div>
+      </div>
+    </div>
+    <!-- motion editor strip -->
+    <div class="panel" style="height:230px;margin:0 6px 6px;flex:none">
+      <div class="phead">Motion editor · Caption 14 <span class="sp"></span><span style="text-transform:none;font-weight:400;color:var(--s500)">In 0.6 s · Hold · Out 0.4 s</span><span class="btn" style="margin-left:8px">✕</span></div>
+      <div style="display:flex;flex:1;min-height:0">
+        <div style="width:260px;padding:10px;border-right:1px solid var(--edge);display:flex;flex-direction:column;gap:6px">
+          <div class="r"><span class="k" style="width:70px">Curve</span><span class="cpre"><span>Even</span><span class="on">Smooth</span><span>Snap</span><span>Bounce</span><span>Spring</span></span></div>
+          <div class="r"><span class="k" style="width:70px">Order</span><span class="dd">শুরু থেকে</span></div>
+          <div class="r"><span class="k" style="width:70px">Leave like</span><span class="dd">Fade</span></div>
+          <div class="hint">ডানে: ওপরে বড় কার্ভ, নিচে প্রতিটা শব্দ/অক্ষর কখন আসে। কিনারা টানলে Length, সারির ঢাল টানলে Letter gap বদলায়।</div>
+        </div>
+        <div style="flex:1;position:relative;padding:8px 12px">
+          <svg width="100%" height="190" viewBox="0 0 1100 190" preserveAspectRatio="none">
+            <rect x="0" y="0" width="1100" height="100" fill="#0c0d0f"/>
+            <rect x="0" y="0" width="330" height="190" fill="rgba(124,134,240,.06)"/>
+            <rect x="880" y="0" width="220" height="190" fill="rgba(124,134,240,.06)"/>
+            <text x="8" y="14" fill="#5a5d66" font-size="11">In · 600 ms</text><text x="888" y="14" fill="#5a5d66" font-size="11">Out · 400 ms</text><text x="560" y="14" fill="#5a5d66" font-size="11">দাঁড়িয়ে থাকে</text>
+            <path d="M0 92 C 120 92, 150 18, 330 18 H 880 C 960 18, 1000 92, 1100 92" stroke="#7c86f0" stroke-width="2.5" fill="none"/>
+            <line x1="0" y1="92" x2="120" y2="92" stroke="#5a5d66"/><line x1="330" y1="18" x2="150" y2="18" stroke="#5a5d66"/>
+            <circle cx="120" cy="92" r="6" fill="#fff"/><circle cx="150" cy="18" r="6" fill="#fff"/>
+            <line x1="330" y1="0" x2="330" y2="190" stroke="#fff" stroke-dasharray="3 3"/><line x1="880" y1="0" x2="880" y2="190" stroke="#fff" stroke-dasharray="3 3"/>
+            <g font-size="11" fill="#e8e8ea">
+              <rect x="0" y="110" width="250" height="16" rx="3" fill="#3a3c42"/><text x="6" y="122">আজ</text>
+              <rect x="25" y="130" width="250" height="16" rx="3" fill="#3a3c42"/><text x="31" y="142">আমরা</text>
+              <rect x="50" y="150" width="250" height="16" rx="3" fill="#3a3c42"/><text x="56" y="162">শিখব</text>
+              <rect x="75" y="170" width="255" height="16" rx="3" fill="#5b4a12"/><text x="81" y="182">ধ্যান</text>
+            </g>
+            <line x1="0" y1="118" x2="75" y2="178" stroke="#7c86f0" stroke-width="1.5"/>
+            <text x="100" y="186" fill="#a5b4fc" font-size="11">Letter gap 40 ms ↗ টানুন</text>
+          </svg>
+        </div>
+      </div>
+    </div>
+    <div class="panel tl" style="height:110px"><div class="tracks">
+      <div class="trk"><div class="hd"><b>C1</b> Captions</div><div class="ln"><div class="clip cap sel" style="left:30%;width:20%">Rise up ▸ … ◂ Fade</div></div></div>
+      <div class="trk"><div class="hd"><b>V1</b> Video</div><div class="ln"><div class="clip vid" style="left:0;width:96%">talk.mp4</div></div></div>
+      <div class="ph"></div></div></div>
+  </div>
+  <div class="notes">
+    <div><h3>Mock B — টাইমলাইনের ওপরে বড় Motion editor</h3><ul>
+      <li>Inspector-এ শুধু In / Out / Loop বাছা। "Edit motion" চাপলে টাইমলাইনের ওপরে একটা ফালি খোলে।</li>
+      <li>ওপরে পুরো ক্যাপশনের সময় ধরে বড় কার্ভ: In · দাঁড়িয়ে থাকে · Out। সাদা দাগ টানলে Length বদলায়।</li>
+      <li>নিচে প্রতিটা শব্দ (Letters অ্যানিমেশনে অক্ষর) কখন আসে, সিঁড়ির মতো। ঢাল টানলে Letter gap বদলায়।</li>
+      <li>Words at a time, Decoration, Backdrop, টেমপ্লেট Mock A-র মতোই।</li>
+    </ul></div>
+    <div><h3>ভালো / খারাপ</h3><ul>
+      <li>+ কার্ভ বড়, অক্ষরে অক্ষরে সময় চোখে দেখা যায়। After Effects / Resolve Fusion-এর মতো লাগে।</li>
+      <li>+ খোলা না থাকলে কোনো জায়গা নেয় না।</li>
+      <li>− খোলা থাকলে টাইমলাইন ছোট হয়ে যায়।</li>
+      <li>− বানাতে A-র চেয়ে বেশি কাজ।</li>
+    </ul></div>
+  </div>
+</section>
+
+<!-- ================= MOCK C ================= -->
+<section class="mock" id="C">
+  <div class="f" style="position:relative">
+    <div class="top"><span class="ttl">Video edit</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid" style="opacity:.35"><div class="panel viewer"><div class="pic"><div class="person"></div></div></div><div class="panel insp"></div></div>
+    <div class="ovl"><div class="dlg">
+      <div class="phead">Motion · Caption 14 <span class="sp"></span><span class="btn">✕</span></div>
+      <div style="display:flex">
+        <div style="width:200px;border-right:1px solid var(--edge);padding:8px;display:flex;flex-direction:column;gap:4px">
+          <div class="lsearch">খুঁজুন… ১৫৬</div>
+          <div class="gchips"><span class="on">Mine</span><span>Recent</span><span>Social</span><span>Letters</span></div>
+          <div class="tile on" style="height:44px"><span class="demo">Rise up</span></div>
+          <div class="tile" style="height:44px"><span class="demo">Blur in</span></div>
+          <div class="tile" style="height:44px"><span class="demo">Typewriter</span></div>
+        </div>
+        <div style="flex:1;padding:10px;display:flex;flex-direction:column;gap:8px">
+          <div style="height:170px;background:linear-gradient(160deg,#2a2f3a,#14161b);border-radius:3px;position:relative;overflow:hidden">
+            <div class="capw" style="bottom:20%"><span class="w">আজ</span><span class="w" style="animation-delay:.12s">আমরা</span><span class="w" style="animation-delay:.24s">শিখব</span><span class="w k" style="animation-delay:.36s">ধ্যান</span></div>
+            <span class="btn" style="position:absolute;right:6px;bottom:6px">▶ আবার চালাও</span>
+          </div>
+          <div class="seg" style="flex:none"><span class="on">In</span><span>Out</span><span>Loop</span></div>
+          <div style="display:flex;gap:10px">
+            <div class="curve"><svg width="180" height="110" viewBox="0 0 180 110"><path d="M10 100 C 60 100, 80 10, 170 10" stroke="#7c86f0" stroke-width="2" fill="none"/><circle cx="60" cy="100" r="5" fill="#fff"/><circle cx="80" cy="10" r="5" fill="#fff"/></svg></div>
+            <div style="flex:1;display:flex;flex-direction:column;gap:4px">
+              <div class="r"><span class="k" style="width:70px">Length</span><span class="sl" style="--w:35%"></span><span class="v">600 ms</span></div>
+              <div class="r"><span class="k" style="width:70px">Letter gap</span><span class="sl" style="--w:18%"></span><span class="v">40 ms</span></div>
+              <div class="r"><span class="k" style="width:70px">Order</span><span class="dd">শুরু থেকে</span></div>
+              <div class="r"><span class="k" style="width:70px">Leave like</span><span class="dd">Fade</span></div>
+            </div>
+          </div>
+          <div class="r"><span class="btn">⟳ Same mood</span><span class="btn">Save as Mine…</span><span class="sp"></span><span class="btn">Apply to All</span><span class="btn pri">Use</span></div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+  <div class="notes">
+    <div><h3>Mock C — আলাদা Motion জানালা</h3><ul>
+      <li>ক্যাপশনে ডাবল-ক্লিক বা Inspector-এর "Motion…" চাপলে মাঝখানে একটা জানালা খোলে।</li>
+      <li>বাঁয়ে অ্যানিমেশনের তালিকা, ডানে নিজস্ব ছোট প্রিভিউ, কার্ভ আর সব সংখ্যা।</li>
+      <li>"Use" চাপলে বসে যায়। Words, Decoration, Backdrop, টেমপ্লেট Mock A-র মতোই।</li>
+    </ul></div>
+    <div><h3>ভালো / খারাপ</h3><ul>
+      <li>+ MotionCaption-এ যেভাবে করা হত, তার কাছাকাছি। এক জায়গায় সব।</li>
+      <li>− জানালা আসল ভিডিও ঢেকে দেয়, আসল জায়গায় কেমন দেখাচ্ছে বোঝা যায় না।</li>
+      <li>− Video edit-এর বাকি কাজ (Inspector-এ সরাসরি বদল) থেকে আলাদা ধাঁচ।</li>
+    </ul></div>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.mock').forEach(m => m.classList.toggle('on', m.id === b.dataset.m));
+  });
+  document.querySelectorAll('.steps').forEach(st => st.querySelectorAll('button').forEach(b => b.onclick = () => {
+    st.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    const sec = document.getElementById(st.dataset.for);
+    sec.querySelectorAll('.scr').forEach(s => s.classList.toggle('on', s.dataset.s === b.dataset.s));
+  }));
+</script>
+</body>
+</html>
