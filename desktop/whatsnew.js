@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.197',
+    changes: [
+      'Video edit has the Use original button too (⇄ in the timeline bar): pick a dub line to hear the original voice right there, or pick its Original clip to bring the dub back.',
+    ],
+  },
+  {
     version: '1.5.196',
     changes: [
       'The video tools for Windows are rebuilt on Python 3.14 with numpy 2.5. The app downloads the new set the next time a video tool needs it.',
