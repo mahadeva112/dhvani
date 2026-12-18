@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.189',
+    changes: [
+      'Get the script: a project with a video now shows it small beside the transcript, with the line being said under it. Click a line to play from there.',
+      'Translate and Paste script each have their own coloured card and a large button, so both are in view without scrolling.',
+    ],
+  },
+  {
     version: '1.5.188',
     changes: [
       'Paste script: a line can now end right after a pause typed with no spaces ("…के प्रति,...तब...हर"), so the words said after the speaker\'s pause go to the next line, not the one before.',
