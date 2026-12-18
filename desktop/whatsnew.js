@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.200',
+    changes: [
+      'Copy animation: on the Screen page, look in a video you brought into the Media bin as a reference (or this video), pick a text, and Dhvani finds the animations that move most like it. Give the words in each language yourself or pick Automatic, and each language goes on its own new track. Shift C draws a box round a text.',
+      'Timelines scroll on their own, slowly, when you hold a drag at the left or right edge, as in DaVinci: the playhead, a trim, a clip, a caption, a text or a selection box.',
+      'AI apps (Codex, Claude) can now use the ready-made titles, animations, word colours, shapes and behind-the-person texts, change a text already on the picture, and set caption motion and Words at a time.',
+      'When ClickUp cannot be reached, the From ClickUp list shows a clear box with Try again, and reads again by itself once the internet is back.',
+    ],
+  },
+  {
     version: '1.5.199',
     changes: [
       'Right-click works as in DaVinci: captions, texts, their track names and empty spots on the timeline have menus to add, split, join, move up or down, copy and delete.',
