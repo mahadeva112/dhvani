@@ -198,6 +198,16 @@ export interface ScreenFind {
   placed?: boolean;
   /** Put in a group by hand: 'srt' (burned-in subtitles) or 'motion' (a text animation). Else the app decides ({@link groupFinds}). */
   group?: FindGroup;
+  /** Its coming in watched frame by frame (Copy animation), once watched. */
+  trace?: import('./motionCopy').MotionTrace;
+  /** Copy animation's setup for it: the animation picked, and the words in each language (typed, or from Automatic). */
+  copy?: FindCopy;
+}
+
+/** What Copy animation keeps for a find: the animation picked (a match's key) and each language's words. */
+export interface FindCopy {
+  picked?: string;
+  langs: { lang: string; text: string; auto?: boolean }[];
 }
 
 /** The Screen page's two groups: burned-in subtitles (SRT) and real text animations (titles, lower thirds, call-outs). */
@@ -273,6 +283,8 @@ export interface ScreenTextState {
   finds: ScreenFind[];
   /** How the old words are hidden on Apply: as measured for each (auto), or one way for all. */
   cover: CoverKind | 'auto';
+  /** The same, for each video brought in only as a reference (Media bin), by its file's key. */
+  refs?: Record<string, ScreenTextState>;
 }
 
 /** How one find's old words are hidden: its own pick, else the page's, else what was measured (a band until it is). */
@@ -293,6 +305,15 @@ export const normalizeScreenText = (raw: unknown): ScreenTextState | null => {
       return { ...rest, replace: typeof f.replace === 'string' ? f.replace : '', ...(group === 'srt' || group === 'motion' ? { group } : {}) };
     }),
     cover: r.cover === 'plate' || r.cover === 'band' ? r.cover : 'auto',
+    ...(() => {
+      if (!r.refs || typeof r.refs !== 'object') return {};
+      const refs: Record<string, ScreenTextState> = {};
+      for (const [k, v] of Object.entries(r.refs)) {
+        const one = normalizeScreenText(v);
+        if (one && (one.finds.length || one.scannedTo)) refs[k] = { ...one, refs: undefined };
+      }
+      return Object.keys(refs).length ? { refs } : {};
+    })(),
   };
 };
 

@@ -53,6 +53,9 @@ import type { EditedSubtitle, TimelineNote } from '../types';
 import { mergeSubtitles, splitSubtitleAt, type WordTime } from '../services/subtitleEdits';
 import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState } from './CaptionLook';
 import { ScreenBoxes, ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
+import { CopyAnimationCard, languageName } from './CopyAnimationCard';
+import { ReferenceViewer } from './ReferenceViewer';
+import { copyLanes } from '../services/motionCopy';
 import type { ScreenTextState, ScriptPair } from '../services/screenText';
 import { StylePanel, findCaptionLooks } from './StylePanel';
 import { InspectorCard, InspectorRange, InspectorTabs } from './InspectorCard';
@@ -68,7 +71,7 @@ type LaneMenuAt = { x: number; y: number; t: number; head?: boolean } & (
   | { kind: 'caption'; index: number }
   | { kind: 'text'; id: string }
   | { kind: 'captions' }
-  | { kind: 'texts'; lane: 'front' | 'behind' | 'screen' }
+  | { kind: 'texts'; lane: 'front' | 'behind' | 'screen'; copy?: string }
 );
 
 /*
@@ -350,6 +353,7 @@ const MARK_PAGES: [MarkKind, PanelId][] = [
 ];
 /** No script lines given (a project without a translation). */
 const NO_PAIRS: ScriptPair[] = [];
+const NO_TEXTS: TextItem[] = [];
 /** The icon rail of kinds down the Library's left side; folded, the Library is only this. */
 const TREE_WIDTH = 68;
 /** The rail's width at the app's Spacing: it follows the gaps, but never below the room its longest name needs. */
@@ -793,7 +797,7 @@ export const VideoEditWindow: React.FC<{
   /** Texts on T2 cut round the person (the Person lane's eye), and the person tinted where the cut falls (the Program's Person chip). */
   const [personOn, setPersonOn] = useState(true);
   const [showCut, setShowCut] = useState(false);
-  const anyBehind = textsNow.some((t) => t.behind && !t.screen);
+  const anyBehind = textsNow.some((t) => t.behind && !t.screen && !t.copy);
   const anyScreen = textsNow.some((t) => t.screen);
   /** Captions over the preview (CC), and the safe area guides; the guides' choice is kept. */
   const [showCaptions, setShowCaptions] = useState(true);
@@ -1045,6 +1049,35 @@ export const VideoEditWindow: React.FC<{
     onTextsChange,
     onSeek,
   });
+  /**
+   * The Screen page can look in a video from the Media bin brought in only as
+   * a reference (to copy its animations): its finds are kept with this
+   * video's, by the file's key. '' = this video.
+   */
+  const [refKey, setRefKey] = useState('');
+  const refVideos = media.filter((m) => m.kind === 'video');
+  const refItem = refKey ? (refVideos.find((m) => mediaKey(m.file) === refKey) ?? null) : null;
+  const refFile = refItem?.file ?? null;
+  const refUrl = useMemo(() => (refFile ? URL.createObjectURL(refFile) : ''), [refFile]);
+  useEffect(() => () => {
+    if (refUrl) URL.revokeObjectURL(refUrl);
+  }, [refUrl]);
+  /** Moves the reference viewer's playhead (set by the viewer while it shows). */
+  const refSeek = useRef<(t: number) => void>(() => undefined);
+  const refScreen = useScreenText({
+    videoUrl: refUrl,
+    duration: refItem?.duration ?? 0,
+    aspect: refItem?.width && refItem.height ? refItem.width / refItem.height : 16 / 9,
+    pairs: NO_PAIRS,
+    language: targetLanguage,
+    saved: refKey ? screen.state.refs?.[refKey] : null,
+    onSave: (state) => refKey && screen.saveRef(refKey, state),
+    texts: NO_TEXTS,
+    onTextsChange: () => undefined,
+    onSeek: (t) => refSeek.current(t),
+  });
+  /** The Screen page's video now: this one, or the reference. */
+  const shownScreen = refItem ? refScreen : screen;
   /** Blade (B): a click on any clip, line or caption cuts it there; Select (A) is the usual pointer. One for every track. */
   const [blade, setBlade] = useState(false);
   /** What a cut, join or blade click could not do, said under the toolbar for a moment. */
@@ -2090,19 +2123,21 @@ export const VideoEditWindow: React.FC<{
      * T1 (in front of everything) or T2 (behind the person): drag a text down or up past its lane to move it to the other.
      * SC: the Screen page's replacements of words on the video, moved only in time.
      */
-    const textLane = (which: 'front' | 'behind' | 'screen') => ({ pct, windowSeconds, onScreen, timeAt }: LaneClock) => {
+    const textLane = (which: 'front' | 'behind' | 'screen', copyLane?: string) => ({ pct, windowSeconds, onScreen, timeAt }: LaneClock) => {
       const behindLane = which === 'behind';
-      const screenLane = which === 'screen';
+      // A copied text's lane (one per language) moves only in time, as Screen text does.
+      const screenLane = which === 'screen' || Boolean(copyLane);
       return (
       <div
         className="absolute inset-0"
         onContextMenu={(e) => {
           e.preventDefault();
-          openLaneMenu.current({ x: e.clientX, y: e.clientY, t: timeAt(e.clientX), kind: 'texts', lane: which });
+          openLaneMenu.current({ x: e.clientX, y: e.clientY, t: timeAt(e.clientX), kind: 'texts', lane: which, ...(copyLane ? { copy: copyLane } : {}) });
         }}
       >
         {textsNow.map((item) => {
-          if ((screenLane ? !item.screen : Boolean(item.screen) || item.behind !== behindLane) || !onScreen(item.start, item.end)) return null;
+          const here = copyLane ? item.copy?.lane === copyLane : which === 'screen' ? Boolean(item.screen) : !item.screen && !item.copy && item.behind === behindLane;
+          if (!here || !onScreen(item.start, item.end)) return null;
           const lift = textLift?.id === item.id ? textLift : null;
           return (
             <div
@@ -2110,7 +2145,7 @@ export const VideoEditWindow: React.FC<{
               role="button"
               tabIndex={-1}
               title={`${formatCaptionTime(item.start)} – ${formatCaptionTime(item.end)}\n${item.text}\n\nDrag to move it · drag an edge to change when it shows · click to edit it\n${
-                screenLane ? 'Replaces words on the video (Screen page)' : behindLane ? 'Drag it up to T1 to bring it in front of the person' : 'Drag it down to T2 to put it behind the person'
+                copyLane ? `Copies the animation of "${item.copy?.from.replace(/\n/g, ' / ')}"${item.copy?.ref ? ` (${item.copy.ref})` : ''}${item.copy?.auto ? ' · Automatic words' : ''}` : screenLane ? 'Replaces words on the video (Screen page)' : behindLane ? 'Drag it up to T1 to bring it in front of the person' : 'Drag it down to T2 to put it behind the person'
               }`}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -2318,14 +2353,39 @@ export const VideoEditWindow: React.FC<{
             },
           ]
         : []),
+      // T3, T4…: texts that copy a reference's animation, one lane per language (Copy animation on the Screen page).
+      ...copyLanes(textsNow).map(({ lane, label }) => ({
+        key: `copy:${lane}`,
+        label,
+        kind: 'text' as const,
+        height: TEXT_LANE_HEIGHT,
+        group: TEXT_GROUP,
+        bars: textsNow.filter((t) => t.copy?.lane === lane).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+        pick: 't',
+        color: '#818cf8',
+        onPickBar: pickTextBar,
+        head: (
+          <>
+            <span className="font-mono text-[10.5px] font-semibold text-indigo-300">{label}</span>
+            <span className="truncate" title={`${lane}: texts that copy a reference's animation (Screen page · Copy animation)`}>
+              {languageName(lane)}
+            </span>
+          </>
+        ),
+        render: textLane('front', lane),
+        onHeadMenu: (e: React.MouseEvent) => {
+          e.preventDefault();
+          openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'texts', lane: 'front', copy: lane });
+        },
+      })),
       {
         key: 'texts',
         label: 'T1',
         kind: 'text' as const,
-        visibility: { label: 'Text overlays', shownByDefault: textsNow.some((t) => !t.screen) },
+        visibility: { label: 'Text overlays', shownByDefault: textsNow.some((t) => !t.screen && !t.copy) },
         height: TEXT_LANE_HEIGHT,
         group: TEXT_GROUP,
-        bars: textsNow.filter((t) => !t.behind && !t.screen).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+        bars: textsNow.filter((t) => !t.behind && !t.screen && !t.copy).map((t) => ({ start: t.start, end: t.end, id: t.id })),
         pick: 't',
         color: '#e879f9',
         onPickBar: pickTextBar,
@@ -2361,7 +2421,7 @@ export const VideoEditWindow: React.FC<{
               kind: 'text' as const,
               height: TEXT_LANE_HEIGHT,
               group: TEXT_GROUP,
-              bars: textsNow.filter((t) => t.behind && !t.screen).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+              bars: textsNow.filter((t) => t.behind && !t.screen && !t.copy).map((t) => ({ start: t.start, end: t.end, id: t.id })),
               pick: 't',
               color: '#a78bfa',
               onPickBar: pickTextBar,
@@ -2855,7 +2915,7 @@ export const VideoEditWindow: React.FC<{
       if (!item) return null;
       const keys = keysFor(`t:${item.id}`);
       const moveTo = (behind: boolean) => {
-        const ids = new Set(membersOf(keys).texts.filter((t) => !t.screen).map((t) => t.id));
+        const ids = new Set(membersOf(keys).texts.filter((t) => !t.screen && !t.copy).map((t) => t.id));
         onTextsChange(textsRef.current.map((t) => (ids.has(t.id) ? { ...t, behind } : t)));
       };
       const duplicate = () => {
@@ -2875,7 +2935,7 @@ export const VideoEditWindow: React.FC<{
             { label: 'Copy', icon: Copy, shortcut: 'Ctrl C', on: () => copyKeys(keys) },
             paste,
           ],
-          ...(item.screen
+          ...(item.screen || item.copy
             ? []
             : [[item.behind
                 ? { label: 'Move up to T1 (in front)', icon: ArrowUp, on: () => moveTo(false) }
@@ -2893,12 +2953,14 @@ export const VideoEditWindow: React.FC<{
         ],
       };
     }
-    const onLane = textsRef.current.filter((t) => (menu.lane === 'screen' ? t.screen : !t.screen && Boolean(t.behind) === (menu.lane === 'behind')));
-    const name = menu.lane === 'screen' ? 'Screen text' : menu.lane === 'behind' ? 'T2 · behind' : 'T1 · text';
+    const onLane = textsRef.current.filter((t) =>
+      menu.copy ? t.copy?.lane === menu.copy : menu.lane === 'screen' ? t.screen : !t.screen && !t.copy && Boolean(t.behind) === (menu.lane === 'behind')
+    );
+    const name = menu.copy ? `${languageName(menu.copy)} · copied` : menu.lane === 'screen' ? 'Screen text' : menu.lane === 'behind' ? 'T2 · behind' : 'T1 · text';
     return {
       title: `${name} · ${formatCaptionTime(menu.t)}`,
       groups: [
-        [...(menu.lane === 'screen' ? [] : [{ label: `Add a text ${where}`, icon: Plus, on: () => addTextAt(menu.t, menu.lane === 'behind') }]), paste, ...(menu.head ? [] : [playHere])],
+        [...(menu.lane === 'screen' || menu.copy ? [] : [{ label: `Add a text ${where}`, icon: Plus, on: () => addTextAt(menu.t, menu.lane === 'behind') }]), paste, ...(menu.head ? [] : [playHere])],
         [{ label: 'Pick every text on this track', icon: ListChecks, on: () => setPickedKeys(onLane.map((t) => `t:${t.id}`)), disabled: onLane.length === 0 }],
       ],
     };
@@ -2921,7 +2983,7 @@ export const VideoEditWindow: React.FC<{
   const motionOpen = pageOpen && panel === 'motion';
   // The Screen page with a find picked: the Inspector sets that find.
   const screenOpen = pageOpen && panel === 'screen';
-  const screenFind = screenOpen ? screen.picked : null;
+  const screenFind = screenOpen ? shownScreen.picked : null;
   // Drawing on the picture ends when the Screen page is put away.
   const { drawing: screenDrawing, setDrawing: setScreenDrawing } = screen;
   useEffect(() => {
@@ -3496,7 +3558,15 @@ export const VideoEditWindow: React.FC<{
                 ) : panel === 'fav' ? (
                   libraryFavourites()
                 ) : panel === 'screen' ? (
-                  <ScreenTextPanel screen={screen} />
+                  <ScreenTextPanel
+                    screen={shownScreen}
+                    reference={Boolean(refItem)}
+                    source={{
+                      value: refItem ? refKey : '',
+                      onChange: setRefKey,
+                      options: [{ value: '', label: 'This video' }, ...refVideos.map((m) => ({ value: mediaKey(m.file), label: `Reference · ${m.file.name}` }))],
+                    }}
+                  />
                 ) : panel === 'text' ? (
                   <TextPanel
                     part="list"
@@ -3650,7 +3720,7 @@ export const VideoEditWindow: React.FC<{
                     zoom={view.z}
                     person={personCut}
                   />
-                  {screenOpen && !framed && <ScreenBoxes screen={screen} clock={clock} aspect={videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9} />}
+                  {screenOpen && !framed && !refItem && <ScreenBoxes screen={screen} clock={clock} aspect={videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9} />}
                 </FramedPicture>
                 </div>
                 {/* Before the original's 0, in the lead-in: black, as the MP4 starts */}
@@ -3923,6 +3993,11 @@ export const VideoEditWindow: React.FC<{
                   )}
                 </div>
               </div>
+              {screenOpen && refItem && !sourceShown && (
+                <div className="absolute inset-0 z-[24]">
+                  <ReferenceViewer url={refUrl} name={refItem.file.name} screen={refScreen} aspect={refItem.width && refItem.height ? refItem.width / refItem.height : 16 / 9} seekRef={refSeek} />
+                </div>
+              )}
               {sourceShown && source && (
                 <div className="absolute inset-0 z-[25]">
                   <SourceViewer
@@ -4003,7 +4078,7 @@ export const VideoEditWindow: React.FC<{
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">{screenFind ? 'Screen text' : motionOpen ? 'Motion' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
                 <span className="text-[11px] text-slate-500 truncate">
                   {screenFind
-                    ? `${screen.state.finds.indexOf(screenFind) + 1} of ${screen.state.finds.length}`
+                    ? `${shownScreen.state.finds.indexOf(screenFind) + 1} of ${shownScreen.state.finds.length}`
                     : motionOpen
                     ? 'How the animations run'
                     : shown === 'clip'
@@ -4124,15 +4199,34 @@ export const VideoEditWindow: React.FC<{
               )}
               <div className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${(shown === 'text' || (tabKind === 'project' && tabNow === 'captions') || (tabKind === 'caption' && tabNow === 'style')) && !motionOpen && !screenFind ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar [&>*]:shrink-0'}`}>
                 {screenFind ? (
-                  <ScreenTextInspector
-                    screen={screen}
-                    find={screenFind}
-                    onEditText={(id) => {
-                      setPanel('text');
-                      setSelectedTextId(id);
-                      setFocus('text');
-                    }}
-                  />
+                  <>
+                    {!refItem && (
+                      <ScreenTextInspector
+                        screen={screen}
+                        find={screenFind}
+                        onEditText={(id) => {
+                          setPanel('text');
+                          setSelectedTextId(id);
+                          setFocus('text');
+                        }}
+                      />
+                    )}
+                    <CopyAnimationCard
+                      screen={shownScreen}
+                      find={screenFind}
+                      reference={refItem ? refItem.file.name : null}
+                      dubLanguage={targetLanguage}
+                      playhead={clock.currentTime}
+                      length={length}
+                      texts={texts}
+                      onTextsChange={onTextsChange}
+                      onEditText={(id) => {
+                        setPanel('text');
+                        setSelectedTextId(id);
+                        setFocus('text');
+                      }}
+                    />
+                  </>
                 ) : motionOpen ? (
                   <MotionInspector
                     style={captionStyle}

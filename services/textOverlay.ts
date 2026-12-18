@@ -126,7 +126,41 @@ export interface TextItem {
   cover?: TextCover;
   /** Set on a text that replaces words found in the video (the Screen page): what they said, and the script line its words came from. */
   screen?: { from: string; line?: number };
+  /** Set on a text that copies a reference's animation (the Screen page's Copy animation): its own lane, by language. */
+  copy?: TextCopy;
 }
+
+/** Where a copied text came from and what it copied: its lane is its language. */
+export interface TextCopy {
+  /** The lane it sits on: the language its words are in. */
+  lane: string;
+  /** The reference's words. */
+  from: string;
+  /** The reference find (the Screen page's), and the reference video's name when it is not this video. */
+  find?: string;
+  ref?: string;
+  /** The animation it copies, and how alike it was. */
+  match?: string;
+  score?: number;
+  /** Its words came from Automatic (translated on the user's ask), not typed. */
+  auto?: boolean;
+}
+
+/** A saved copy marker made safe, or undefined. */
+export const normalizeCopy = (raw: unknown): TextCopy | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.lane !== 'string' || !r.lane.trim() || typeof r.from !== 'string') return undefined;
+  return {
+    lane: r.lane.trim().slice(0, 40),
+    from: r.from,
+    ...(typeof r.find === 'string' ? { find: r.find } : {}),
+    ...(typeof r.ref === 'string' ? { ref: r.ref } : {}),
+    ...(typeof r.match === 'string' ? { match: r.match } : {}),
+    ...(typeof r.score === 'number' && Number.isFinite(r.score) ? { score: Math.min(100, Math.max(0, Math.round(r.score))) } : {}),
+    ...(r.auto === true ? { auto: true } : {}),
+  };
+};
 
 /** One word's own look in a text: its colour, size against the rest, a box behind it, and a lift (em; up is +). */
 export interface TextWordLook {
@@ -577,6 +611,7 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
               },
             }
           : {}),
+        ...(normalizeCopy(r.copy) ? { copy: normalizeCopy(r.copy) } : {}),
       };
     })
     .sort((a, b) => a.start - b.start);

@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video edit — রেফারেন্সের অ্যানিমেশন কপি (মক)</title>
+<style>
+  :root{--s950:#111214;--s900:#18191c;--s800:#232529;--s700:#34363c;--s600:#5a5d66;--s500:#8b8e98;--s400:#abadb5;--s300:#c6c8ce;--s100:#ececef;--edge:#27292d;--acc:#7c86f0;--accs:rgba(124,134,240,.22);--amb:#f5b942;--ambs:rgba(245,185,66,.16)}
+  *{box-sizing:border-box}
+  body{margin:0;background:#08090a;color:var(--s100);font:13px/1.45 "Segoe UI","Nirmala UI",system-ui,sans-serif}
+  header.page{padding:18px 24px 10px;max-width:1500px;margin:auto}
+  header.page h1{font-size:18px;margin:0 0 4px}
+  header.page p{margin:0;color:var(--s400);max-width:1150px}
+  .tabs{display:flex;gap:6px;margin-top:14px;flex-wrap:wrap}
+  .tabs button,.steps button{background:var(--s900);border:1px solid var(--edge);color:var(--s300);padding:7px 14px;border-radius:8px;font:inherit;cursor:pointer}
+  .tabs button.on{background:#5866e0;border-color:#5866e0;color:#fff}
+  .tabs button small{opacity:.75;margin-left:6px}
+  .steps{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap}
+  .steps button{padding:5px 12px;font-size:12px}
+  .steps button.on{background:var(--s800);color:#fff;border-color:var(--s600)}
+  .mock{display:none;max-width:1500px;margin:0 auto 40px;padding:0 24px;overflow-x:auto}
+  .mock.on{display:block}
+  .scr{display:none}.scr.on{display:block}
+  .notes{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:14px;max-width:1440px}
+  .notes div{background:var(--s900);border:1px solid var(--edge);border-radius:10px;padding:12px 16px}
+  .notes h3{margin:0 0 6px;font-size:14px}
+  .notes ul{margin:0;padding-left:18px;color:var(--s300);line-height:1.7}
+  .mono{font-family:Consolas,ui-monospace,monospace;font-variant-numeric:tabular-nums}
+  .row{display:flex;align-items:center;gap:8px}
+  .sp{flex:1}
+
+  /* window */
+  .f{width:1440px;height:820px;border:1px solid #000;background:#0b0c0d;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6);font-size:12px;position:relative}
+  .top{height:36px;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--s900);border-bottom:1px solid #000;flex:none}
+  .ttl{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--s300);margin-right:10px}
+  .pill{height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:5px;color:var(--s300)}
+  .pill.on{background:rgba(255,255,255,.07);color:#fff}
+  .done{height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 12px;border-radius:4px;background:var(--acc);color:#fff;font-weight:600}
+  .mid{flex:1;display:flex;min-height:0;gap:6px;padding:6px}
+  .panel{background:var(--s950);border:1px solid #000;border-radius:4px;display:flex;flex-direction:column;min-height:0;position:relative}
+  .phead{height:30px;display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--edge);font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--s300);flex:none}
+  .phead em{margin-left:auto;font-style:normal;text-transform:none;letter-spacing:0;font-weight:400;color:var(--s500)}
+  .lib{width:300px}
+  .lib .lbody{display:flex;flex:1;min-height:0}
+  .lrail{width:52px;border-right:1px solid var(--edge);display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0}
+  .lrail span{width:44px;padding:5px 0;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--s400);font-size:10px;border-radius:4px}
+  .lrail span.on{color:#fff;background:rgba(255,255,255,.07)}
+  .lcontent{flex:1;padding:8px;overflow:hidden;display:flex;flex-direction:column;gap:6px}
+  .viewer{flex:1;display:flex;flex-direction:column;min-width:0}
+  .pic{margin:10px auto;width:calc(100% - 20px);aspect-ratio:16/9;background:linear-gradient(160deg,#2a2f3a,#14161b 60%,#1d1a16);border-radius:2px;position:relative;overflow:hidden;container-type:inline-size}
+  .pic .person{position:absolute;left:52%;bottom:0;width:22%;height:72%;border-radius:45% 45% 0 0;background:linear-gradient(#3b3530,#24201c)}
+  .vbar{height:30px;border-top:1px solid var(--edge);display:flex;align-items:center;justify-content:center;gap:14px;color:var(--s400);flex:none;margin-top:auto}
+  .insp{width:350px}
+  .ibody{display:flex;flex-direction:column;overflow:hidden;flex:1}
+  .sec{border-bottom:1px solid #000}
+  .sh{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--s900);font-size:12px;font-weight:600}
+  .sh em{margin-left:auto;font-style:normal;color:var(--s500);font-weight:400;font-size:11px}
+  .new{font-size:10px;font-weight:600;color:#c7cbff;background:var(--accs);border-radius:3px;padding:0 5px}
+  .sb{padding:6px 10px 10px;display:flex;flex-direction:column;gap:5px}
+  .r{display:flex;align-items:center;gap:8px;min-height:26px}
+  .r .k{width:78px;text-align:right;color:var(--s400);font-size:11px;flex:none}
+  .v{height:22px;min-width:52px;padding:0 6px;display:inline-flex;align-items:center;justify-content:flex-end;background:#0c0d0f;border:1px solid var(--edge);border-radius:3px;font:11px Consolas,monospace;color:#fff}
+  .dd{height:22px;flex:1;display:flex;align-items:center;justify-content:space-between;padding:0 8px;background:#0c0d0f;border:1px solid var(--edge);border-radius:3px;font-size:11px;color:var(--s100)}
+  .dd::after{content:"▾";color:var(--s500);font-size:10px}
+  .seg{display:flex;border:1px solid var(--s700);border-radius:4px;overflow:hidden;flex:1}
+  .seg span{flex:1;height:24px;display:flex;align-items:center;justify-content:center;color:var(--s300);font-size:11px;border-right:1px solid var(--s700);gap:5px}
+  .seg span:last-child{border-right:0}
+  .seg span.on{background:var(--s700);color:#fff}
+  .btn{height:24px;padding:0 10px;border-radius:3px;border:1px solid var(--s700);background:var(--s800);color:var(--s100);font-size:11px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+  .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+  .btn.full{justify-content:center;height:28px;font-size:12px;font-weight:600}
+  .hint{font-size:11px;color:var(--s500)}
+  .tg{width:26px;height:14px;border-radius:7px;background:var(--acc);position:relative;flex:none}
+  .tg::after{content:"";position:absolute;right:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#fff}
+  .tg.off{background:var(--s700)}.tg.off::after{right:auto;left:2px}
+  .ta{background:#0c0d0f;border:1px solid var(--edge);border-radius:3px;padding:6px 8px;font-size:12px;color:#fff;min-height:44px;line-height:1.5}
+  .ta.auto{border-color:rgba(245,185,66,.45)}
+  .auto-tag{font-size:10px;font-weight:600;color:var(--amb);background:var(--ambs);border-radius:3px;padding:0 5px}
+  .mine-tag{font-size:10px;font-weight:600;color:#9be3b4;background:rgba(80,200,130,.14);border-radius:3px;padding:0 5px}
+  .chips{display:flex;flex-wrap:wrap;gap:4px}
+  .chips span{height:22px;padding:0 8px;display:inline-flex;align-items:center;gap:4px;border-radius:3px;border:1px solid var(--edge);color:var(--s400);font-size:11px}
+  .chips span.on{background:var(--accs);color:#fff;border-color:var(--acc)}
+  /* match list */
+  .match{display:flex;flex-direction:column;gap:3px}
+  .m{display:flex;align-items:center;gap:8px;height:28px;padding:0 6px;border:1px solid var(--edge);border-radius:3px;font-size:11px;color:var(--s300)}
+  .m.on{border-color:var(--acc);background:var(--accs);color:#fff}
+  .m small{color:var(--s500)}
+  .m .bar{width:46px;height:4px;background:var(--s700);border-radius:2px;position:relative;margin-left:auto}
+  .m .bar::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--w);background:#7ee0a3;border-radius:2px}
+  .m .pc{width:30px;text-align:right;font-family:Consolas,monospace}
+  /* finds list */
+  .find{border:1px solid var(--edge);border-radius:4px;padding:6px;display:flex;gap:8px;align-items:center;font-size:11px;position:relative}
+  .find.on{border-color:var(--acc);background:rgba(124,134,240,.07)}
+  .find .th{width:64px;height:36px;border-radius:2px;background:linear-gradient(160deg,#2a2f3a,#14161b);position:relative;flex:none;overflow:hidden}
+  .find .th i{position:absolute;left:5px;top:20px;width:30px;height:5px;background:#fff;border-left:2px solid #facc15}
+  .find b{display:block;color:#fff;font-size:11px}
+  .find small{color:var(--s500)}
+  .gtabs{display:flex;gap:4px}
+  .gtabs span{flex:1;height:24px;display:flex;align-items:center;justify-content:center;border-radius:3px;border:1px solid var(--edge);color:var(--s400);font-size:11px}
+  .gtabs span.on{background:var(--s700);color:#fff}
+  /* context menu */
+  .menu{position:absolute;background:var(--s900);border:1px solid #000;border-radius:5px;box-shadow:0 10px 30px #000;padding:4px 0;width:230px;z-index:20;font-size:12px}
+  .menu div{height:26px;display:flex;align-items:center;padding:0 12px;color:var(--s300);gap:8px}
+  .menu div.on{background:var(--acc);color:#fff}
+  .menu div kbd{margin-left:auto;font:10px Consolas,monospace;color:var(--s500)}
+  .menu hr{border:0;border-top:1px solid var(--edge);margin:4px 0}
+  /* timeline */
+  .tl{height:228px;flex:none;margin:0 6px 6px;display:flex;flex-direction:column}
+  .tlh{height:28px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--edge);color:var(--s400)}
+  .tracks{flex:1;display:flex;flex-direction:column;position:relative}
+  .trk{display:flex;border-bottom:1px solid #000;height:32px}
+  .trk .hd{width:132px;flex:none;background:var(--s900);display:flex;align-items:center;gap:6px;padding:0 8px;font-size:11px;color:var(--s300);white-space:nowrap}
+  .trk .hd b{background:var(--s700);border-radius:3px;padding:0 5px;font-size:10px;color:#fff}
+  .trk.fresh .hd{box-shadow:inset 3px 0 0 var(--acc)}
+  .trk .ln{flex:1;position:relative;background:#0e0f11}
+  .clip{position:absolute;top:3px;bottom:3px;border-radius:3px;font-size:10px;color:#e8e8ea;padding:2px 6px;overflow:hidden;white-space:nowrap}
+  .clip.cap{background:#3a3c42;border:1px solid #4b4d54}
+  .clip.vid{background:#2c4a6e}
+  .clip.aud{background:#2f5a3c}
+  .clip.txt{background:#4b3f74;border:1px solid #6d5fb0}
+  .clip.txt.sel{outline:1px solid #fff}
+  .clip.ghost{border:1px dashed var(--acc);background:rgba(124,134,240,.1);color:#c7cbff}
+  .clip .tagA{font-size:9px;color:var(--amb);margin-left:4px}
+  .ph{position:absolute;top:0;bottom:0;width:1px;background:#ef4444;left:calc(132px + 33%)}
+  .refspan{position:absolute;top:0;bottom:0;background:rgba(250,204,21,.06);border-left:1px dashed rgba(250,204,21,.5);border-right:1px dashed rgba(250,204,21,.5);pointer-events:none}
+
+  /* lower-third drawn on the picture (scales with the picture) */
+  .lt{position:absolute;left:7%;top:60%;padding-left:1.4cqw;border-left:.45cqw solid #facc15}
+  .lt .bar0{position:absolute;left:-.45cqw;top:0;bottom:0;width:.45cqw;background:#facc15;transform-origin:top;animation:barIn 4s infinite}
+  .lt .t1{font-size:4.2cqw;font-weight:800;color:#fff;letter-spacing:.02em;line-height:1.15;text-shadow:0 .2cqw .8cqw rgba(0,0,0,.6);white-space:nowrap}
+  .lt .t2{font-size:1.9cqw;color:#e5e7eb;margin-top:.4cqw;opacity:0;animation:subIn 4s infinite;white-space:nowrap}
+  .lt .t1 span{display:inline-block;opacity:0;transform:translateY(60%);animation:lr 4s infinite;animation-delay:calc(var(--i) * 70ms)}
+  .lt.ref{border-left-color:transparent}
+  .lt{border-left-color:transparent}
+  @keyframes lr{0%{opacity:0;transform:translateY(60%)}14%{opacity:1;transform:none}82%{opacity:1;transform:none}92%,100%{opacity:0;transform:none}}
+  @keyframes barIn{0%{transform:scaleY(0)}10%{transform:scaleY(1)}86%{transform:scaleY(1);opacity:1}94%,100%{opacity:0}}
+  @keyframes subIn{0%,18%{opacity:0;transform:translateX(-6%)}28%{opacity:1;transform:none}82%{opacity:1}92%,100%{opacity:0}}
+  .lt.paused .t1 span,.lt.paused .t2,.lt.paused .bar0{animation:none;opacity:1;transform:none}
+  .box{position:absolute;border:1.5px dashed #facc15;border-radius:2px}
+  .box.acc{border-color:var(--acc)}
+  .box .lab{position:absolute;top:-20px;left:-1px;height:18px;padding:0 6px;background:#facc15;color:#111;font-size:10px;font-weight:600;border-radius:2px;display:flex;align-items:center;white-space:nowrap}
+  .box.acc .lab{background:var(--acc);color:#fff}
+  .ptag{position:absolute;left:8px;top:8px;font-size:10px;background:rgba(0,0,0,.6);padding:1px 6px;border-radius:3px;color:#e5e7eb}
+  /* mini players */
+  .duo{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .mini{border:1px solid var(--edge);border-radius:3px;overflow:hidden}
+  .mini .pic{margin:0;width:100%;border-radius:0}
+  .mini .cap2{height:20px;display:flex;align-items:center;padding:0 6px;font-size:10px;color:var(--s400);background:var(--s900)}
+  /* curve */
+  .curve{background:#0c0d0f;border:1px solid var(--edge);border-radius:3px}
+  .curve svg{display:block;width:100%}
+  .leg{display:flex;gap:10px;font-size:10px;color:var(--s500)}
+  .leg i{display:inline-block;width:14px;height:0;border-top:2px solid #facc15;vertical-align:middle;margin-right:4px}
+  .leg i.y{border-top:2px solid var(--acc)}
+  /* dialog */
+  .ovl{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:30}
+  .dlg{width:1180px;height:700px;background:var(--s950);border:1px solid #000;border-radius:6px;box-shadow:0 20px 60px #000;overflow:hidden;display:flex;flex-direction:column}
+  .dlg .dh{height:36px;display:flex;align-items:center;gap:10px;padding:0 12px;border-bottom:1px solid var(--edge);background:var(--s900);font-weight:600}
+  .dlg .db{flex:1;display:flex;min-height:0}
+  .dlg .df{height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;border-top:1px solid var(--edge);background:var(--s900)}
+  .col{display:flex;flex-direction:column;gap:8px;padding:10px;min-height:0;overflow:hidden}
+  .lbl{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--s400)}
+  table.langs{width:100%;border-collapse:collapse;font-size:11px}
+  table.langs th{text-align:left;color:var(--s500);font-weight:600;font-size:10px;letter-spacing:.05em;text-transform:uppercase;padding:4px 6px;border-bottom:1px solid var(--edge)}
+  table.langs td{padding:6px;border-bottom:1px solid var(--edge);vertical-align:top}
+  table.langs td .ta{min-height:0;padding:4px 6px}
+  .found{display:grid;grid-template-columns:70px 1fr;gap:3px 8px;font-size:11px}
+  .found span:nth-child(odd){color:var(--s500);text-align:right}
+  .frames{display:flex;gap:2px;height:40px}
+  .frames i{flex:1;background:linear-gradient(160deg,#2a2f3a,#14161b);border-radius:1px;position:relative}
+  .frames i::after{content:"";position:absolute;left:12%;top:58%;height:12%;background:#fff;width:var(--w,0%);opacity:var(--o,1)}
+  .prog{height:4px;background:var(--s700);border-radius:2px;overflow:hidden}
+  .prog i{display:block;height:100%;width:62%;background:var(--acc)}
+  /* popover form on the box (Mock C) */
+  .pop{position:absolute;width:330px;background:var(--s950);border:1px solid #000;border-radius:6px;box-shadow:0 16px 40px #000;z-index:25;font-size:12px}
+  .pop .pt{height:30px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--edge);font-weight:600}
+  .pop .pb{padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+  .floatbar{position:absolute;display:flex;gap:4px;background:var(--s900);border:1px solid #000;border-radius:5px;padding:4px;box-shadow:0 8px 24px #000;z-index:22}
+  .bin{border:1px dashed var(--s600);border-radius:4px;padding:10px;text-align:center;color:var(--s500);font-size:11px}
+  .refclip{display:flex;gap:8px;align-items:center;border:1px solid var(--edge);border-radius:4px;padding:6px;font-size:11px}
+  .refclip .th{width:70px;height:40px;border-radius:2px;background:linear-gradient(160deg,#3a2f4a,#14161b);flex:none;position:relative}
+  .refclip .th i{position:absolute;left:8px;top:22px;width:40px;height:5px;background:#fff}
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Video edit — রেফারেন্সের টেক্সট অ্যানিমেশন কপি করে আপনার ভাষায় নতুন ট্র্যাকে</h1>
+  <p>রেফারেন্সের লেখা কীভাবে ঢোকে-বেরোয় তা মেপে, ১৪৭টা অ্যানিমেশন + ১৮১টা টেমপ্লেটের সঙ্গে মিলিয়ে, আপনার বাছা ভাষার লেখায় সেই একই চলা বসবে — প্রতিটা ভাষা নিজের নতুন ট্র্যাকে। লেখা দু'ভাবে: <span class="mine-tag">আমার লেখা</span> (আপনি দেন) বা <span class="auto-tag">Automatic</span> (আপনি বাছলে তবেই অনুবাদ হয়)। ভিডিওর আসল লেখা ডিফল্টে যেমন আছে থাকে। নিচে ছবির অ্যানিমেশনগুলো সত্যিই চলছে।</p>
+  <div class="tabs">
+    <button class="on" data-m="A">Mock A <small>Screen পেজ + Inspector-এ সব</small></button>
+    <button data-m="B">Mock B <small>আলাদা "অ্যানিমেশন কপি" জানালা</small></button>
+    <button data-m="C">Mock C <small>ছবিতে বাক্স আঁকো, বাক্সের গায়েই ফর্ম</small></button>
+  </div>
+</header>
+
+<!-- ================= MOCK A ================= -->
+<section class="mock on" id="A">
+  <div class="steps" data-for="A">
+    <button class="on" data-s="1">১ · লেখা বাছা, রাইট-ক্লিক</button>
+    <button data-s="2">২ · মেলানো + অনুবাদ (আমার লেখা / Automatic)</button>
+    <button data-s="3">৩ · নতুন ট্র্যাকে বসল</button>
+    <button data-s="4">৪ · আলাদা রেফারেন্স ক্লিপ</button>
+  </div>
+
+  <!-- A1 -->
+  <div class="scr on" data-s="1">
+  <div class="f">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill on">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid">
+      <div class="panel lib"><div class="phead">Library</div><div class="lbody">
+        <div class="lrail"><span>Media</span><span>Text</span><span>Titles</span><span>Motion</span><span class="on">Screen</span><span>Captions</span></div>
+        <div class="lcontent">
+          <div class="row"><span class="btn">আবার খোঁজো</span><span class="btn">বাক্স আঁকো</span></div>
+          <div class="gtabs"><span class="on">Text animation 3</span><span>SRT 14</span></div>
+          <div class="find on"><div class="th"><i></i></div><div><b>INNER PEACE</b><small class="mono">00:12 – 00:16 · Rise letters · found</small></div></div>
+          <div class="find"><div class="th"><i style="width:22px"></i></div><div><b>Morning practice</b><small class="mono">00:12 – 00:16 · Slide right</small></div></div>
+          <div class="find"><div class="th"><i style="top:8px;left:30px;width:26px"></i></div><div><b>Day 3</b><small class="mono">00:41 – 00:44 · Pop</small></div></div>
+          <div class="menu" style="left:96px;top:96px">
+            <div>সেখানে যাও</div>
+            <div>বদলে বসাও (পুরনো জায়গায়)</div>
+            <div class="on">অ্যানিমেশন কপি করো… <kbd>Shift C</kbd></div>
+            <hr><div>Move to SRT</div><div>বাদ দাও <kbd>Del</kbd></div>
+          </div>
+        </div>
+      </div></div>
+      <div class="panel viewer"><div class="phead">Program <em class="mono">00:00:13:05</em></div>
+        <div class="pic"><div class="person"></div><div class="lt" data-lt="en"></div><div class="box" style="left:6%;top:57%;width:40%;height:22%"><span class="lab">INNER PEACE · Rise letters</span></div></div>
+        <div class="vbar">⏮ ▶ ⏭</div>
+      </div>
+      <div class="panel insp"><div class="phead">Inspector</div><div class="ibody">
+        <div class="sec"><div class="sh">Screen text · INNER PEACE</div><div class="sb">
+          <div class="r"><span class="k">সময়</span><span class="v">00:12</span>–<span class="v">00:16</span></div>
+          <div class="r"><span class="k">ঢোকা</span><span class="dd">Rise letters · found</span></div>
+          <div class="r"><span class="k">বেরোনো</span><span class="dd">Fade · 0.3 s</span></div>
+          <div class="hint" style="margin-top:6px">"অ্যানিমেশন কপি করো" চাপলে এই লেখাটাই রেফারেন্স হয়। ভিডিওর লেখা থেকে যায়; নতুনটা নিজের ট্র্যাকে বসে।</div>
+        </div></div>
+      </div></div>
+    </div>
+    <div class="panel tl"><div class="tlh">Timeline <span class="sp"></span><span class="mono">00:00:13:05</span></div>
+      <div class="tracks">
+        <div class="refspan" style="left:calc(132px + 30%);width:10%"></div>
+        <div class="trk"><div class="hd"><b>T1</b> Text</div><div class="ln"><div class="clip txt" style="left:4%;width:9%">Day 1</div></div></div>
+        <div class="trk"><div class="hd"><b>ST1</b> Captions</div><div class="ln"><div class="clip cap" style="left:20%;width:12%">আজ আমরা…</div><div class="clip cap" style="left:33%;width:12%">শ্বাস নিন…</div></div></div>
+        <div class="trk"><div class="hd"><b>V1</b> interview.mp4</div><div class="ln"><div class="clip vid" style="left:0;width:100%">interview.mp4</div></div></div>
+        <div class="trk"><div class="hd"><b>A1</b> Dub</div><div class="ln"><div class="clip aud" style="left:2%;width:96%">Dub · বাংলা</div></div></div>
+        <div class="ph"></div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <!-- A2 -->
+  <div class="scr" data-s="2">
+  <div class="f" style="height:1050px">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill on">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid">
+      <div class="panel lib"><div class="phead">Library</div><div class="lbody">
+        <div class="lrail"><span>Media</span><span>Text</span><span>Titles</span><span>Motion</span><span class="on">Screen</span><span>Captions</span></div>
+        <div class="lcontent">
+          <div class="gtabs"><span class="on">Text animation 3</span><span>SRT 14</span></div>
+          <div class="find on"><div class="th"><i></i></div><div><b>INNER PEACE</b><small class="mono">রেফারেন্স · মাপা হয়েছে</small></div></div>
+          <div class="find"><div class="th"><i style="width:22px"></i></div><div><b>Morning practice</b><small class="mono">00:12 – 00:16 · Slide right</small></div></div>
+          <div class="find"><div class="th"><i style="top:8px;left:30px;width:26px"></i></div><div><b>Day 3</b><small class="mono">00:41 – 00:44 · Pop</small></div></div>
+          <div class="hint">Ctrl-ক্লিকে কয়েকটা লেখা একসঙ্গে বাছলে সবকটার অ্যানিমেশন একবারে কপি হয়।</div>
+        </div>
+      </div></div>
+      <div class="panel viewer"><div class="phead">Program <em>রেফারেন্স | আপনার — পাশাপাশি চলছে</em></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px">
+          <div class="mini"><div class="pic"><div class="person"></div><div class="lt" data-lt="en"></div><span class="ptag">রেফারেন্স</span></div><div class="cap2">interview.mp4 · 00:12</div></div>
+          <div class="mini"><div class="pic"><div class="person"></div><div class="lt" data-lt="bn"></div><span class="ptag">আপনার · বাংলা</span></div><div class="cap2">Rise letters · 92% মিল</div></div>
+        </div>
+        <div style="padding:0 10px">
+          <div class="lbl" style="margin-bottom:4px">চলার মাপ <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">৩০ fps · ১২০ ফ্রেম</span></div>
+          <div class="curve"><svg viewBox="0 0 600 90" height="90">
+            <g stroke="#26282d"><line x1="0" y1="30" x2="600" y2="30"/><line x1="0" y1="60" x2="600" y2="60"/></g>
+            <polyline fill="none" stroke="#facc15" stroke-width="2" stroke-dasharray="5 4" points="0,85 30,70 60,40 90,18 120,12 480,12 520,30 560,85 600,85"/>
+            <polyline fill="none" stroke="#7c86f0" stroke-width="2" points="0,85 28,72 58,42 92,20 122,12 480,12 522,32 560,85 600,85"/>
+            <text x="6" y="12" fill="#8b8e98" font-size="10">দেখা যাচ্ছে (স্বচ্ছতা + উঠে আসা)</text>
+          </svg></div>
+          <div class="leg" style="margin-top:4px"><span><i></i>রেফারেন্স</span><span><i class="y"></i>আপনার</span></div>
+        </div>
+        <div class="vbar">⏮ ▶ ⏭ <span class="hint">Space দুটোই একসঙ্গে চালায়</span></div>
+      </div>
+      <div class="panel insp"><div class="phead">Inspector <em>অ্যানিমেশন কপি</em></div><div class="ibody" style="overflow:auto">
+        <div class="sec"><div class="sh">১ · মিল <span class="new">New</span><em>৩২৮টার মধ্যে</em></div><div class="sb">
+          <div class="match">
+            <div class="m on">Rise letters <small>Letters</small><span class="bar" style="--w:92%"></span><span class="pc">92%</span></div>
+            <div class="m">Wipe up <small>Cinematic</small><span class="bar" style="--w:81%"></span><span class="pc">81%</span></div>
+            <div class="m">Lower third · Bar <small>Template</small><span class="bar" style="--w:77%"></span><span class="pc">77%</span></div>
+            <div class="m">Copied (keyframe) <small>হুবহু তোলা</small><span class="bar" style="--w:99%"></span><span class="pc">99%</span></div>
+          </div>
+          <div class="hint">চেহারাও তোলা হলো: Sans Bold · সাদা · হলুদ বার বাঁদিকে · হালকা ছায়া</div>
+        </div></div>
+        <div class="sec"><div class="sh">২ · লেখা <span class="new">New</span></div><div class="sb">
+          <div class="r"><span class="k">ভাষা</span><div class="chips"><span class="on">বাংলা ✓</span><span class="on">हिन्दी ✓</span><span>+ ভাষা</span></div></div>
+          <div class="r"><span class="k">বাংলা</span><div class="seg"><span class="on">আমার লেখা</span><span>Automatic</span></div></div>
+          <div class="ta">অন্তরের শান্তি<br><span style="color:#c6c8ce">সকালের সাধনা</span></div>
+          <div class="row"><span class="btn">স্ক্রিপ্টের লাইন থেকে ▾</span><span class="sp"></span><span class="hint">২ লাইন · বাক্সে ধরছে</span></div>
+          <div class="r" style="margin-top:4px"><span class="k">हिन्दी</span><div class="seg"><span>আমার লেখা</span><span class="on">Automatic</span></div></div>
+          <div class="ta auto">आंतरिक शांति<br><span style="color:#c6c8ce">सुबह की साधना</span></div>
+          <div class="row"><span class="auto-tag">Automatic · Vertex · Glossary ২টা শব্দ ঠিক</span><span class="sp"></span><span class="btn">↻ আবার</span></div>
+          <div class="hint">Automatic-এর লেখায় হাত দিলেই সেটা "আমার লেখা" হয়ে যায়, আর বদলায় না।</div>
+        </div></div>
+        <div class="sec"><div class="sh">৩ · কোথায় বসবে</div><div class="sb">
+          <div class="r"><span class="k">ট্র্যাক</span><span class="dd">প্রতি ভাষা নতুন ট্র্যাক</span></div>
+          <div class="r"><span class="k">পুরনো লেখা</span><span class="tg off"></span><span class="hint">ঢাকা নেই — ভিডিওর লেখা থাকবে</span></div>
+          <div class="r"><span class="k">সময়</span><span class="dd">রেফারেন্সের মতো · 00:12 – 00:16</span></div>
+          <span class="btn pri full">নতুন ট্র্যাকে বসাও · ২টা ভাষা</span>
+        </div></div>
+      </div></div>
+    </div>
+    <div class="panel tl"><div class="tlh">Timeline</div>
+      <div class="tracks">
+        <div class="refspan" style="left:calc(132px + 30%);width:10%"></div>
+        <div class="trk"><div class="hd"><b>T1</b> Text</div><div class="ln"><div class="clip txt" style="left:4%;width:9%">Day 1</div></div></div>
+        <div class="trk"><div class="hd"><b>ST1</b> Captions</div><div class="ln"><div class="clip cap" style="left:20%;width:12%">আজ আমরা…</div><div class="clip cap" style="left:33%;width:12%">শ্বাস নিন…</div></div></div>
+        <div class="trk"><div class="hd"><b>V1</b> interview.mp4</div><div class="ln"><div class="clip vid" style="left:0;width:100%">interview.mp4</div></div></div>
+        <div class="trk"><div class="hd"><b>A1</b> Dub</div><div class="ln"><div class="clip aud" style="left:2%;width:96%">Dub · বাংলা</div></div></div>
+        <div class="ph"></div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <!-- A3 -->
+  <div class="scr" data-s="3">
+  <div class="f">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid">
+      <div class="panel viewer"><div class="phead">Program <em class="mono">00:00:13:05 · T2 · বাংলা দেখাচ্ছে</em></div>
+        <div class="pic" style="width:auto;height:calc(100% - 50px)"><div class="person"></div><div class="lt" data-lt="bn"></div></div>
+        <div class="vbar">⏮ ▶ ⏭</div>
+      </div>
+      <div class="panel insp"><div class="phead">Inspector</div><div class="ibody">
+        <div class="sec"><div class="sh">Text · অন্তরের শান্তি <em>T2 · বাংলা</em></div><div class="sb">
+          <div class="r"><span class="k">রেফারেন্স</span><span class="dd">INNER PEACE · 00:12</span></div>
+          <div class="r"><span class="k">অ্যানিমেশন</span><span class="dd">Rise letters · 92%</span></div>
+          <div class="r"><span class="k">লেখা</span><span class="mine-tag">আমার লেখা</span></div>
+          <div class="row"><span class="btn">আবার মেলাও</span><span class="btn">টিউন করো</span><span class="btn">Save as Mine</span></div>
+        </div></div>
+        <div class="sec"><div class="sh">একসঙ্গে বদলাও</div><div class="sb">
+          <div class="hint">একই রেফারেন্স থেকে বানানো সব ভাষার লেখা এক সাথে চলে: সময় বা জায়গা বদলালে T2, T3 দুটোতেই বদলায় (Link বন্ধ করা যায়)।</div>
+          <div class="r"><span class="k">Link</span><span class="tg"></span></div>
+        </div></div>
+      </div></div>
+    </div>
+    <div class="panel tl"><div class="tlh">Timeline <span class="sp"></span><span class="hint">ডানে-ক্লিক ট্র্যাকের নামে: এই ভাষা লুকাও / শুধু এটা দেখাও</span></div>
+      <div class="tracks">
+        <div class="trk fresh"><div class="hd"><b>T3</b> हिन्दी <span class="new">New</span></div><div class="ln"><div class="clip txt" style="left:30%;width:10%">आंतरिक शांति <span class="tagA">Auto</span></div></div></div>
+        <div class="trk fresh"><div class="hd"><b>T2</b> বাংলা <span class="new">New</span></div><div class="ln"><div class="clip txt sel" style="left:30%;width:10%">অন্তরের শান্তি</div></div></div>
+        <div class="trk"><div class="hd"><b>T1</b> Text</div><div class="ln"><div class="clip txt" style="left:4%;width:9%">Day 1</div></div></div>
+        <div class="trk"><div class="hd"><b>ST1</b> Captions</div><div class="ln"><div class="clip cap" style="left:20%;width:12%">আজ আমরা…</div><div class="clip cap" style="left:33%;width:12%">শ্বাস নিন…</div></div></div>
+        <div class="trk"><div class="hd"><b>V1</b> interview.mp4</div><div class="ln"><div class="clip vid" style="left:0;width:100%">interview.mp4 (আসল লেখা সহ)</div></div></div>
+        <div class="ph"></div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <!-- A4 -->
+  <div class="scr" data-s="4">
+  <div class="f">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill on">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid">
+      <div class="panel lib"><div class="phead">Library</div><div class="lbody">
+        <div class="lrail"><span>Media</span><span>Text</span><span>Titles</span><span>Motion</span><span class="on">Screen</span><span>Captions</span></div>
+        <div class="lcontent">
+          <div class="gtabs"><span>এই ভিডিও</span><span class="on">রেফারেন্স ক্লিপ 1</span></div>
+          <div class="refclip"><div class="th"><i></i></div><div><b>promo_ref.mp4</b><br><small class="hint">শুধু দেখে শেখা · এক্সপোর্টে যায় না</small></div></div>
+          <div class="find on"><div class="th" style="background:linear-gradient(160deg,#3a2f4a,#14161b)"><i></i></div><div><b>NEW SERIES</b><small class="mono">00:03 – 00:07 · Wipe up</small></div></div>
+          <div class="find"><div class="th" style="background:linear-gradient(160deg,#3a2f4a,#14161b)"><i style="width:18px;top:10px"></i></div><div><b>Episode 1</b><small class="mono">00:05 – 00:07 · Typewriter</small></div></div>
+          <div class="bin">অন্য কোনো ভিডিও এখানে টেনে আনুন<br>— শুধু রেফারেন্স হিসেবে</div>
+        </div>
+      </div></div>
+      <div class="panel viewer"><div class="phead">Program <em>রেফারেন্স ক্লিপ দেখাচ্ছে</em></div>
+        <div class="pic" style="background:linear-gradient(160deg,#3a2f4a,#14161b 60%,#1a1622)"><div class="lt" data-lt="en2"></div><span class="ptag">promo_ref.mp4</span></div>
+        <div class="vbar">⏮ ▶ ⏭</div>
+      </div>
+      <div class="panel insp"><div class="phead">Inspector <em>অ্যানিমেশন কপি</em></div><div class="ibody">
+        <div class="sec"><div class="sh">সময় বাছুন</div><div class="sb">
+          <div class="hint">রেফারেন্স ক্লিপ আলাদা ভিডিও, তাই নিজের সময় নেই। কোথায় বসবে:</div>
+          <div class="seg"><span class="on">Playhead-এ</span><span>In–Out-এ</span><span>টেনে বসাও</span></div>
+        </div></div>
+        <div class="sec"><div class="sh">মিল</div><div class="sb">
+          <div class="match"><div class="m on">Wipe up <small>Cinematic</small><span class="bar" style="--w:88%"></span><span class="pc">88%</span></div>
+          <div class="m">Mask reveal <small>নেই ইঞ্জিনে</small><span class="bar" style="--w:0%"></span><span class="pc">—</span></div></div>
+          <div class="hint">ইঞ্জিনে নেই এমন চলা হলে লেখা থাকে "কাছাকাছি, হুবহু নয়"।</div>
+        </div></div>
+        <div class="sec"><div class="sh">লেখা</div><div class="sb">
+          <div class="r"><span class="k">বাংলা</span><div class="seg"><span>আমার লেখা</span><span class="on">Automatic</span></div></div>
+          <div class="ta auto">নতুন সিরিজ</div>
+          <span class="btn pri full">নতুন ট্র্যাকে বসাও</span>
+        </div></div>
+      </div></div>
+    </div>
+    <div class="panel tl"><div class="tlh">Timeline</div>
+      <div class="tracks">
+        <div class="trk fresh"><div class="hd"><b>T2</b> বাংলা <span class="new">New</span></div><div class="ln"><div class="clip ghost" style="left:33%;width:8%">নতুন সিরিজ · এখানে বসবে</div></div></div>
+        <div class="trk"><div class="hd"><b>T1</b> Text</div><div class="ln"><div class="clip txt" style="left:4%;width:9%">Day 1</div></div></div>
+        <div class="trk"><div class="hd"><b>V1</b> interview.mp4</div><div class="ln"><div class="clip vid" style="left:0;width:100%">interview.mp4</div></div></div>
+        <div class="trk"><div class="hd"><b>A1</b> Dub</div><div class="ln"><div class="clip aud" style="left:2%;width:96%">Dub · বাংলা</div></div></div>
+        <div class="ph"></div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <div class="notes">
+    <div><h3>ভালো দিক</h3><ul>
+      <li>Screen পেজ আর Inspector আগে থেকেই চেনা — নতুন কোনো জানালা নেই।</li>
+      <li>রেফারেন্স আর আপনারটা পাশাপাশি চলে, curve-এ মিল চোখে দেখা যায়।</li>
+      <li>প্রতিটা ভাষার আলাদা সুইচ: বাংলা আমার লেখা, হিন্দি Automatic — মিশিয়ে চলে।</li>
+    </ul></div>
+    <div><h3>খেয়াল রাখার</h3><ul>
+      <li>Inspector-এ তিনটে অংশ — ছোট স্ক্রিনে স্ক্রল লাগবে।</li>
+      <li>অনেক ভাষা হলে (৫+) লেখার বাক্স লম্বা হয়ে যায়; তখন Mock B-এর টেবিল সুবিধার।</li>
+    </ul></div>
+  </div>
+</section>
+
+<!-- ================= MOCK B ================= -->
+<section class="mock" id="B">
+  <div class="steps" data-for="B">
+    <button class="on" data-s="1">১ · মাপা হচ্ছে</button>
+    <button data-s="2">২ · জানালা: মিল + ভাষার টেবিল</button>
+  </div>
+
+  <!-- B1 -->
+  <div class="scr on" data-s="1">
+  <div class="f">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill on">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid"><div class="panel viewer" style="flex:1"><div class="pic" style="width:auto;height:90%"><div class="person"></div><div class="lt paused" data-lt="en"></div></div></div></div>
+    <div class="ovl"><div class="dlg" style="height:330px;width:640px">
+      <div class="dh">অ্যানিমেশন কপি · INNER PEACE <span class="sp"></span><span class="hint">✕</span></div>
+      <div class="col" style="flex:1;justify-content:center;gap:12px;padding:20px 24px">
+        <div class="lbl">মাপা হচ্ছে · ৩০ fps · ৭৪ / ১২০ ফ্রেম</div>
+        <div class="frames">
+          <i style="--w:0%"></i><i style="--w:6%"></i><i style="--w:14%"></i><i style="--w:24%"></i><i style="--w:34%"></i><i style="--w:44%"></i><i style="--w:52%"></i><i style="--w:56%"></i><i style="--w:56%"></i><i style="--w:56%"></i><i style="--w:56%"></i><i style="--w:56%;--o:.5"></i><i style="--w:56%;--o:.1"></i>
+        </div>
+        <div class="prog"><i></i></div>
+        <div class="found">
+          <span>ঢোকা</span><span>অক্ষরে অক্ষরে উঠে আসে · বাঁ → ডান · ফাঁক 70 ms · 0.6 s</span>
+          <span>curve</span><span>ease-out (শুরু জোরে, শেষে নরম)</span>
+          <span>বেরোনো</span><span>মাপা হচ্ছে…</span>
+          <span>চেহারা</span><span>Gemini পড়ছে…</span>
+        </div>
+        <div class="hint">ভিডিওর লেখা যেমন আছে থাকবে। এটা বন্ধ করে কাজ চালিয়ে যেতে পারেন — হয়ে গেলে জানাবে।</div>
+      </div>
+    </div></div>
+  </div>
+  </div>
+
+  <!-- B2 -->
+  <div class="scr" data-s="2">
+  <div class="f">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill on">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid"><div class="panel viewer" style="flex:1"><div class="pic" style="width:auto;height:90%"><div class="person"></div></div></div></div>
+    <div class="ovl"><div class="dlg">
+      <div class="dh">অ্যানিমেশন কপি · INNER PEACE <span class="hint" style="font-weight:400">interview.mp4 · 00:12 – 00:16</span><span class="sp"></span><span class="seg" style="flex:none;width:220px"><span class="on">এই ভিডিও</span><span>আলাদা ক্লিপ…</span></span><span class="hint">✕</span></div>
+      <div class="db">
+        <div class="col" style="width:400px;border-right:1px solid var(--edge)">
+          <div class="mini"><div class="pic"><div class="person"></div><div class="lt" data-lt="en"></div><span class="ptag">রেফারেন্স</span></div></div>
+          <div class="mini"><div class="pic"><div class="person"></div><div class="lt" data-lt="bn"></div><span class="ptag">আপনার · বাংলা ▾</span></div></div>
+          <div class="row"><span class="btn">▶ দুটোই চালাও</span><span class="btn">ফ্রেমে ফ্রেমে</span><span class="sp"></span><span class="hint mono">00:12:04</span></div>
+        </div>
+        <div class="col" style="width:330px;border-right:1px solid var(--edge)">
+          <div class="lbl">কী ধরা পড়ল</div>
+          <div class="found">
+            <span>ঢোকা</span><span>অক্ষরে অক্ষরে উঠে আসে · বাঁ → ডান</span>
+            <span>সময়</span><span>0.6 s · অক্ষরের ফাঁক 70 ms</span>
+            <span>curve</span><span>ease-out</span>
+            <span>থাকা</span><span>3.1 s</span>
+            <span>বেরোনো</span><span>Fade · 0.3 s</span>
+            <span>চেহারা</span><span>Sans Bold · সাদা · হলুদ বার · হালকা ছায়া</span>
+          </div>
+          <div class="curve"><svg viewBox="0 0 300 70" height="70">
+            <polyline fill="none" stroke="#facc15" stroke-width="2" stroke-dasharray="5 4" points="0,66 15,55 30,30 45,14 60,10 240,10 260,25 280,66 300,66"/>
+            <polyline fill="none" stroke="#7c86f0" stroke-width="2" points="0,66 14,56 29,32 46,15 61,10 240,10 261,27 280,66 300,66"/>
+          </svg></div>
+          <div class="lbl" style="margin-top:4px">মিল</div>
+          <div class="match">
+            <div class="m on">Rise letters <small>Letters</small><span class="bar" style="--w:92%"></span><span class="pc">92%</span></div>
+            <div class="m">Wipe up <small>Cinematic</small><span class="bar" style="--w:81%"></span><span class="pc">81%</span></div>
+            <div class="m">Lower third · Bar <small>Template</small><span class="bar" style="--w:77%"></span><span class="pc">77%</span></div>
+            <div class="m">Copied (keyframe) <small>হুবহু</small><span class="bar" style="--w:99%"></span><span class="pc">99%</span></div>
+          </div>
+          <div class="row"><span class="btn">টিউন করো ▾</span><span class="btn">Save as Mine</span></div>
+        </div>
+        <div class="col" style="flex:1">
+          <div class="row"><span class="lbl">ভাষা ও লেখা</span><span class="sp"></span><span class="btn">+ ভাষা</span><span class="btn">ফাঁকাগুলো Automatic</span></div>
+          <table class="langs">
+            <tr><th style="width:70px">ভাষা</th><th>লেখা</th><th style="width:116px">কোথা থেকে</th><th style="width:70px">ট্র্যাক</th></tr>
+            <tr><td>বাংলা</td><td><div class="ta">অন্তরের শান্তি<br>সকালের সাধনা</div></td><td><div class="seg"><span class="on">আমার</span><span>Auto</span></div></td><td class="mono">T2 নতুন</td></tr>
+            <tr><td>हिन्दी</td><td><div class="ta auto">आंतरिक शांति<br>सुबह की साधना</div></td><td><div class="seg"><span>আমার</span><span class="on">Auto</span></div><div class="hint" style="margin-top:3px">Vertex · ↻</div></td><td class="mono">T3 নতুন</td></tr>
+            <tr><td>தமிழ்</td><td><div class="ta" style="color:var(--amb);border-color:rgba(245,185,66,.45)">ফাঁকা — লিখুন বা Auto</div></td><td><div class="seg"><span class="on">আমার</span><span>Auto</span></div></td><td class="mono">T4 নতুন</td></tr>
+          </table>
+          <div class="hint">"আমার" লেখা কখনো Automatic দিয়ে বদলায় না। Glossary-র নাম দুটোতেই ঠিক থাকে। স্ক্রিপ্টের লাইন থেকে তুলতে লেখার ঘরে ডানে-ক্লিক।</div>
+          <div class="lbl" style="margin-top:6px">বসানো</div>
+          <div class="r"><span class="k">পুরনো লেখা</span><span class="tg off"></span><span class="hint">ঢাকা নেই</span></div>
+          <div class="r"><span class="k">সময়</span><span class="dd">রেফারেন্সের মতো · 00:12 – 00:16</span></div>
+        </div>
+      </div>
+      <div class="df"><span class="hint">৩টা ভাষা · ১টা ফাঁকা (ফাঁকাটা বসবে না)</span><span class="sp"></span><span class="btn">বাতিল</span><span class="btn pri">নতুন ট্র্যাকে বসাও · ২টা ভাষা</span></div>
+    </div></div>
+  </div>
+  </div>
+
+  <div class="notes">
+    <div><h3>ভালো দিক</h3><ul>
+      <li>বড় জায়গা: দুটো প্লেয়ার, মাপ, মিল আর সব ভাষা এক নজরে।</li>
+      <li>অনেক ভাষার জন্য টেবিল সবচেয়ে পরিষ্কার; "ফাঁকাগুলো Automatic" এক চাপে।</li>
+      <li>মাপার সময় জানালা বন্ধ করে কাজ চালানো যায়।</li>
+    </ul></div>
+    <div><h3>খেয়াল রাখার</h3><ul>
+      <li>জানালা খুললে টাইমলাইন ঢাকা পড়ে — বসানোর পর আবার টিউন করতে Inspector-এ যেতে হয়।</li>
+      <li>একসঙ্গে কয়েকটা লেখা কপি করলে জানালায় আগে-পরে যেতে হয়।</li>
+    </ul></div>
+  </div>
+</section>
+
+<!-- ================= MOCK C ================= -->
+<section class="mock" id="C">
+  <div class="steps" data-for="C">
+    <button class="on" data-s="1">১ · ছবিতে বাক্স আঁকো</button>
+    <button data-s="2">২ · বাক্সের গায়ে ফর্ম</button>
+    <button data-s="3">৩ · বসল + আলাদা ক্লিপ টেনে আনা</button>
+  </div>
+
+  <!-- C1 -->
+  <div class="scr on" data-s="1">
+  <div class="f">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid">
+      <div class="panel viewer"><div class="phead">Program <em>Shift C · লেখার উপর বাক্স টানুন</em></div>
+        <div class="pic" style="width:auto;height:calc(100% - 50px)"><div class="person"></div><div class="lt paused" data-lt="en"></div>
+          <div class="box acc" style="left:6%;top:57%;width:40%;height:22%"><span class="lab">INNER PEACE</span></div>
+          <div class="floatbar" style="left:6%;top:81%"><span class="btn pri">এই লেখার অ্যানিমেশন কপি করো</span><span class="btn">শুধু বদলে বসাও</span><span class="btn">✕</span></div>
+        </div>
+        <div class="vbar">⏮ ▶ ⏭</div>
+      </div>
+      <div class="panel insp"><div class="phead">Inspector</div><div class="ibody"><div class="sb"><div class="hint">কিছু বাছা নেই। ছবিতে যেকোনো লেখার উপর বাক্স টানলে Dhvani সেই লেখা কখন আসে-যায় খুঁজে নেয়।</div></div></div></div>
+    </div>
+    <div class="panel tl"><div class="tlh">Timeline</div>
+      <div class="tracks">
+        <div class="refspan" style="left:calc(132px + 30%);width:10%"></div>
+        <div class="trk fresh"><div class="hd"><b>T2</b> নতুন</div><div class="ln"><div class="clip ghost" style="left:30%;width:10%">মাপা হচ্ছে…</div></div></div>
+        <div class="trk"><div class="hd"><b>T1</b> Text</div><div class="ln"><div class="clip txt" style="left:4%;width:9%">Day 1</div></div></div>
+        <div class="trk"><div class="hd"><b>V1</b> interview.mp4</div><div class="ln"><div class="clip vid" style="left:0;width:100%">interview.mp4</div></div></div>
+        <div class="trk"><div class="hd"><b>A1</b> Dub</div><div class="ln"><div class="clip aud" style="left:2%;width:96%">Dub · বাংলা</div></div></div>
+        <div class="ph"></div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <!-- C2 -->
+  <div class="scr" data-s="2">
+  <div class="f">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid">
+      <div class="panel viewer"><div class="phead">Program <em>আগে থেকে দেখাচ্ছে: বাংলা</em></div>
+        <div class="pic" style="width:auto;height:calc(100% - 50px)"><div class="person"></div><div class="lt" data-lt="bn"></div>
+          <div class="box acc" style="left:6%;top:57%;width:40%;height:22%"><span class="lab">Rise letters · 92%</span></div>
+          <div class="pop" style="left:49%;top:22%">
+            <div class="pt">অ্যানিমেশন কপি <span class="sp"></span><span class="hint">✕</span></div>
+            <div class="pb">
+              <div class="chips"><span class="on">Rise letters 92%</span><span>Wipe up 81%</span><span>Copied 99%</span></div>
+              <div class="row"><span class="dd" style="flex:none;width:90px">বাংলা</span><div class="seg"><span class="on">আমার লেখা</span><span>Automatic</span></div></div>
+              <div class="ta">অন্তরের শান্তি<br>সকালের সাধনা</div>
+              <div class="row"><span class="btn">+ আরেক ভাষা</span><span class="sp"></span><span class="hint">যাবে: T2 · বাংলা (নতুন)</span></div>
+              <div class="row"><span class="tg off"></span><span class="hint">পুরনো লেখা ঢাকো</span><span class="sp"></span><span class="btn pri">বসাও</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="vbar">⏮ ▶ ⏭</div>
+      </div>
+      <div class="panel insp"><div class="phead">Inspector</div><div class="ibody"><div class="sb"><div class="hint">ফর্ম বাক্সের গায়েই — কাজ চলতে থাকে, একসঙ্গে কয়েকটা বাক্স খোলা রাখা যায় (Generate বাক্সের মতো)।</div></div></div></div>
+    </div>
+    <div class="panel tl"><div class="tlh">Timeline</div>
+      <div class="tracks">
+        <div class="trk fresh"><div class="hd"><b>T2</b> বাংলা</div><div class="ln"><div class="clip ghost" style="left:30%;width:10%">অন্তরের শান্তি · বসার অপেক্ষায়</div></div></div>
+        <div class="trk"><div class="hd"><b>T1</b> Text</div><div class="ln"><div class="clip txt" style="left:4%;width:9%">Day 1</div></div></div>
+        <div class="trk"><div class="hd"><b>V1</b> interview.mp4</div><div class="ln"><div class="clip vid" style="left:0;width:100%">interview.mp4</div></div></div>
+        <div class="trk"><div class="hd"><b>A1</b> Dub</div><div class="ln"><div class="clip aud" style="left:2%;width:96%">Dub · বাংলা</div></div></div>
+        <div class="ph"></div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <!-- C3 -->
+  <div class="scr" data-s="3">
+  <div class="f">
+    <div class="top"><span class="ttl">Video edit</span><span class="pill on">Library</span><span class="pill on">Inspector</span><span class="pill">Mix</span><span class="sp"></span><span class="done">Export MP4</span></div>
+    <div class="mid">
+      <div class="panel lib"><div class="phead">Library</div><div class="lbody">
+        <div class="lrail"><span class="on">Media</span><span>Text</span><span>Titles</span><span>Motion</span><span>Screen</span></div>
+        <div class="lcontent">
+          <div class="lbl">রেফারেন্স</div>
+          <div class="refclip"><div class="th"><i></i></div><div><b>promo_ref.mp4</b><br><small class="hint">২টা লেখা পাওয়া · টেনে টাইমলাইনে</small></div></div>
+          <div class="find on"><div class="th" style="background:linear-gradient(160deg,#3a2f4a,#14161b)"><i></i></div><div><b>NEW SERIES</b><small class="mono">Wipe up · 88%</small></div></div>
+          <div class="bin">ভিডিও টেনে আনুন → "রেফারেন্স" হিসেবে<br>(এক্সপোর্টে যায় না)</div>
+        </div>
+      </div></div>
+      <div class="panel viewer"><div class="phead">Program</div>
+        <div class="pic"><div class="person"></div><div class="lt" data-lt="bn"></div></div>
+        <div class="vbar">⏮ ▶ ⏭</div>
+      </div>
+      <div class="panel insp"><div class="phead">Inspector</div><div class="ibody">
+        <div class="sec"><div class="sh">Text · অন্তরের শান্তি <em>T2 · বাংলা</em></div><div class="sb">
+          <div class="r"><span class="k">অ্যানিমেশন</span><span class="dd">Rise letters · 92%</span></div>
+          <div class="r"><span class="k">লেখা</span><span class="mine-tag">আমার লেখা</span></div>
+          <div class="row"><span class="btn">আবার মেলাও</span><span class="btn">টিউন করো</span></div>
+        </div></div>
+      </div></div>
+    </div>
+    <div class="panel tl"><div class="tlh">Timeline <span class="sp"></span><span class="hint">"NEW SERIES" টেনে আনা হচ্ছে → নতুন ট্র্যাক খুলবে</span></div>
+      <div class="tracks">
+        <div class="trk fresh"><div class="hd"><b>T4</b> + নতুন</div><div class="ln"><div class="clip ghost" style="left:62%;width:8%">NEW SERIES → বাংলা</div></div></div>
+        <div class="trk fresh"><div class="hd"><b>T3</b> हिन्दी</div><div class="ln"><div class="clip txt" style="left:30%;width:10%">आंतरिक शांति <span class="tagA">Auto</span></div></div></div>
+        <div class="trk fresh"><div class="hd"><b>T2</b> বাংলা</div><div class="ln"><div class="clip txt sel" style="left:30%;width:10%">অন্তরের শান্তি</div></div></div>
+        <div class="trk"><div class="hd"><b>V1</b> interview.mp4</div><div class="ln"><div class="clip vid" style="left:0;width:100%">interview.mp4</div></div></div>
+        <div class="trk"><div class="hd"><b>A1</b> Dub</div><div class="ln"><div class="clip aud" style="left:2%;width:96%">Dub · বাংলা</div></div></div>
+        <div class="ph"></div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <div class="notes">
+    <div><h3>ভালো দিক</h3><ul>
+      <li>সবচেয়ে কম ধাপ: বাক্স টানো → ফর্ম → বসাও।</li>
+      <li>Screen পেজ না খুলেও যেকোনো লেখায় কাজ করে; ছবিতেই আগে থেকে দেখা যায়।</li>
+      <li>আলাদা রেফারেন্স ক্লিপ থেকে লেখা টেনে সরাসরি টাইমলাইনে।</li>
+    </ul></div>
+    <div><h3>খেয়াল রাখার</h3><ul>
+      <li>ছোট ফর্মে মাপের curve আর পাশাপাশি তুলনা নেই — দেখতে হলে Inspector-এ যেতে হয়।</li>
+      <li>অনেক ভাষা একবারে দেওয়া একটু ঘুরিয়ে ("+ আরেক ভাষা")।</li>
+    </ul></div>
+  </div>
+</section>
+
+<script>
+  const LT = {
+    en:  ['INNER PEACE', 'Morning practice'],
+    en2: ['NEW SERIES', 'Episode 1'],
+    bn:  ['অন্তরের শান্তি', 'সকালের সাধনা'],
+    hi:  ['आंतरिक शांति', 'सुबह की साधना'],
+  };
+  const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  document.querySelectorAll('[data-lt]').forEach(el => {
+    const [a, b] = LT[el.dataset.lt];
+    const letters = Array.from(seg.segment(a), (s, i) => `<span style="--i:${i}">${s.segment === ' ' ? '&nbsp;' : s.segment}</span>`).join('');
+    el.innerHTML = `<i class="bar0"></i><div class="t1">${letters}</div><div class="t2">${b}</div>`;
+  });
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.mock').forEach(m => m.classList.toggle('on', m.id === b.dataset.m));
+  });
+  document.querySelectorAll('.steps').forEach(st => st.querySelectorAll('button').forEach(b => b.onclick = () => {
+    st.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    const sec = document.getElementById(st.dataset.for);
+    sec.querySelectorAll('.scr').forEach(s => s.classList.toggle('on', s.dataset.s === b.dataset.s));
+  }));
+</script>
+</body>
+</html>

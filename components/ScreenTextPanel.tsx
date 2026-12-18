@@ -86,7 +86,7 @@ export const useScreenText = ({
   const save = (next: (was: ScreenTextState) => ScreenTextState) => {
     const s = next(stateRef.current);
     stateRef.current = s;
-    onSave(s.finds.length || s.scannedTo ? s : null);
+    onSave(s.finds.length || s.scannedTo || s.refs ? s : null);
   };
   const patchFind = (id: string, patch: Partial<ScreenFind>) => save((s) => ({ ...s, finds: s.finds.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));
 
@@ -119,16 +119,65 @@ export const useScreenText = ({
   const measuringNow = useRef(false);
 
   const getMeasurer = () => (measurer.current ??= openMeasurer(videoUrl));
+  // Another video (a reference brought in from the Media bin, or back to this one): what was open on the last one is put away.
   useEffect(
     () => () => {
       scanStop.current?.abort();
       measureStop.current?.abort();
       spotStop.current?.abort();
+      traceStop.current?.abort();
       measurer.current?.then((m) => m.close()).catch(() => undefined);
       spotter.current?.then((m) => m.close()).catch(() => undefined);
+      copier.current?.then((m) => m.close()).catch(() => undefined);
+      measurer.current = null;
+      spotter.current = null;
+      copier.current = null;
+      queue.current = [];
+      measuringNow.current = false;
+      setPickedId(null);
+      setChosen([]);
+      setDrawing(false);
     },
-    []
+    [videoUrl]
   );
+  const traceStop = useRef<AbortController | null>(null);
+  /** Its own video off screen for Copy animation, so the watching never seeks under the measuring. */
+  const copier = useRef<Promise<Measurer> | null>(null);
+  const getCopier = () => (copier.current ??= openMeasurer(videoUrl));
+  /** A find being watched frame by frame for Copy animation. */
+  const [tracing, setTracing] = useState<string | null>(null);
+  /**
+   * Watches how a find comes in, frame by frame (Copy animation), and keeps
+   * it with the find; also its clean frame from just before it, to show a
+   * copy on. Measured first if it is not yet.
+   */
+  const traceFind = async (f: ScreenFind): Promise<string | null> => {
+    if (!videoUrl) return null;
+    traceStop.current?.abort();
+    const stop = (traceStop.current = new AbortController());
+    setTracing(f.id);
+    try {
+      const m = await getCopier();
+      let now = stateRef.current.finds.find((x) => x.id === f.id) ?? f;
+      if (!now.measured) {
+        const got = await m.measure(now, stateRef.current.step, stop.signal);
+        patchFind(f.id, { start: got.start, end: got.end, look: got.look, measured: true });
+        now = stateRef.current.finds.find((x) => x.id === f.id) ?? now;
+      }
+      const trace = await m.trace(now, stop.signal);
+      const clean = await m.plate({ x: 0, y: 0, w: 1, h: 1 }, Math.max(0, now.start - 0.2), stop.signal, 640);
+      if (trace) patchFind(f.id, { trace });
+      return clean;
+    } catch (err) {
+      if (!isStop(err)) setNote({ ok: false, text: `Could not watch how it comes in: ${errorText(err)}` });
+      return null;
+    } finally {
+      if (traceStop.current === stop) {
+        traceStop.current = null;
+        setTracing(null);
+      }
+    }
+  };
 
   /** Measures the queued finds one after another: tight box, colours, edges, how they come and go. */
   const measureQueued = async () => {
@@ -515,6 +564,27 @@ export const useScreenText = ({
     duration,
     aspect,
     language,
+    videoUrl,
+    tracing,
+    traceFind,
+    /** The whole frame at `t` as a JPEG data URL (a clean frame to show a copy on). */
+    frameAt: async (t: number) => {
+      if (!videoUrl) return null;
+      try {
+        const m = await getCopier();
+        return await m.plate({ x: 0, y: 0, w: 1, h: 1 }, Math.max(0, t), new AbortController().signal, 640);
+      } catch {
+        return null;
+      }
+    },
+    /** Keeps a reference video's Screen page state with this one's (by the reference file's key). */
+    saveRef: (key: string, ref: ScreenTextState | null) =>
+      save((s) => {
+        const refs = { ...(s.refs ?? {}) };
+        if (ref && (ref.finds.length || ref.scannedTo)) refs[key] = { ...ref, refs: undefined };
+        else delete refs[key];
+        return { ...s, refs: Object.keys(refs).length ? refs : undefined };
+      }),
   };
 };
 
@@ -547,7 +617,7 @@ const DrawButton: React.FC<{ screen: ScreenText; big?: boolean }> = ({ screen, b
     onClick={() => screen.setDrawing(!screen.drawing)}
     aria-pressed={screen.drawing}
     disabled={Boolean(screen.reading)}
-    title={screen.drawing ? 'Drawing: drag a box round words on the picture (Esc stops)' : 'Draw a box round words on the picture: only that spot is read, then followed to when it comes and goes'}
+    title={screen.drawing ? 'Drawing: drag a box round words on the picture (Esc stops)' : 'Draw a box round words on the picture (Shift C): only that spot is read, then followed to when it comes and goes'}
     className={`${big ? 'h-8 px-3 rounded-lg text-[12.5px] border' : 'h-6 px-2 rounded-md text-[11.5px]'} flex items-center gap-1.5 cursor-default disabled:opacity-50 ${
       screen.drawing ? 'bg-violet-500/20 border-violet-400/60 text-violet-100' : big ? 'border-edge text-slate-200 hover:text-white hover:bg-white/5' : 'text-slate-300 hover:text-white hover:bg-white/5'
     }`}
@@ -558,8 +628,29 @@ const DrawButton: React.FC<{ screen: ScreenText; big?: boolean }> = ({ screen, b
 );
 
 /** The Screen page's list: looking, what was found, and its replacement. */
-export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) => {
+/** Which video the Screen page looks at: this one, or a video in the Media bin brought in only as a reference (to copy its animations). */
+export interface ScreenSource {
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}
+
+export const ScreenTextPanel: React.FC<{ screen: ScreenText; source?: ScreenSource; reference?: boolean }> = ({ screen, source, reference = false }) => {
   const { state, running, measuring, busy, note } = screen;
+  // Shift C: draw a box round a text on the picture (its animation can then be copied).
+  const drawRef = useRef(screen);
+  drawRef.current = screen;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'c' || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      e.preventDefault();
+      drawRef.current.setDrawing(!drawRef.current.drawing);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
   const [filter, setFilter] = useState<Filter>('all');
   const [group, setGroupView] = useState<FindGroup>('motion');
   const inGroup = state.finds.filter((f) => screen.groupOf(f) === group);
@@ -636,19 +727,33 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
           </button>
         )}
       </div>
+      {source && source.options.length > 1 && (
+        <InspectorRow label="Look in">
+          <Select value={source.value} onChange={source.onChange} size="sm" ariaLabel="Which video to look in" options={source.options} />
+        </InspectorRow>
+      )}
+      {reference && (
+        <p className="text-[11.5px] text-slate-500 leading-relaxed -mt-1">A reference: only to learn from. It is not on your timeline and not in the export. Pick a text and copy its animation in the Inspector.</p>
+      )}
 
       {neverLooked ? (
         <div className="rounded-xl border border-edge p-3 flex flex-col gap-3 text-[12px]">
-          <p className="text-slate-400 leading-relaxed">Finds English words burned into the video (titles, lower thirds, subtitles) and puts your translation in their place. Logos and words on filmed things are left alone.</p>
+          <p className="text-slate-400 leading-relaxed">
+            {reference
+              ? 'Finds the texts in the reference video (titles, lower thirds, call-outs), so you can copy how each one moves. Or draw a box round one (Shift C).'
+              : 'Finds English words burned into the video (titles, lower thirds, subtitles) and puts your translation in their place. Logos and words on filmed things are left alone.'}
+          </p>
           <InspectorRow label="Look every">
             <Segmented value={state.step === 0.5 ? 'half' : 'one'} options={[['one', '1 s'], ['half', '0.5 s']]} onChange={(v) => screen.setStep(v === 'half' ? 0.5 : 1)} label="How often to look" />
           </InspectorRow>
-          <InspectorRow label="Hide old text">
-            <Segmented value={state.cover} options={[['auto', 'Auto'], ['band', 'Band'], ['plate', 'Clean plate']]} onChange={(v) => screen.setCover(v)} label="How old text is hidden" />
-          </InspectorRow>
+          {!reference && (
+            <InspectorRow label="Hide old text">
+              <Segmented value={state.cover} options={[['auto', 'Auto'], ['band', 'Band'], ['plate', 'Clean plate']]} onChange={(v) => screen.setCover(v)} label="How old text is hidden" />
+            </InspectorRow>
+          )}
           <p className="text-[11.5px] text-slate-500 leading-relaxed">
-            Replaced with: your script's lines only. A text not in the script stays empty until you type it or press Translate.
-            <br />
+            {!reference && "Replaced with: your script's lines only. A text not in the script stays empty until you type it or press Translate."}
+            {!reference && <br />}
             {clockText(screen.duration)} video: about {minutes} min. You can keep working; what is found shows as it is found.
           </p>
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -728,9 +833,11 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
           <p className="text-[11.5px] text-slate-500 leading-relaxed -mt-1">
             {group === 'srt'
               ? 'Subtitles burned into the video: centred low down, one after another. Replace them like any text, or pick them all (Ctrl+A) and Delete to leave them as they are.'
-              : 'Titles, names, lower thirds and call-outs. Each is replaced with the same animation it came in and went out with.'}
+              : reference
+                ? 'Titles, names, lower thirds and call-outs. Pick one to copy how it moves onto your words.'
+                : 'Titles, names, lower thirds and call-outs. Each is replaced with the same animation it came in and went out with.'}
           </p>
-          <div className="flex items-center gap-2 flex-wrap">
+          {!reference && <div className="flex items-center gap-2 flex-wrap">
             <Segmented<Filter>
               value={filter}
               options={[
@@ -742,8 +849,8 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
               onChange={setFilter}
               label="Which finds to list"
             />
-          </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
+          </div>}
+          {!reference && <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
               disabled={!ready.length || Boolean(busy)}
@@ -779,8 +886,8 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
                 <Loader2 className="w-3 h-3 animate-spin" /> {busy}
               </span>
             )}
-          </div>
-          {(brollOpen || screen.broll) && (
+          </div>}
+          {!reference && (brollOpen || screen.broll) && (
             <div className="rounded-xl border border-edge p-3 flex flex-col gap-2.5 text-[12px]">
               <p className="text-slate-400 leading-relaxed">
                 {pickedDone.length ? `The ${pickedDone.length} picked` : `All ${brollList.length}`} replacement{brollList.length === 1 ? '' : 's'} as clips with a clear background (.mov, ProRes 4444), with the same animation, timed to lay over the video in DaVinci, Premiere or Final Cut.
@@ -946,7 +1053,9 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText }> = ({ screen }) =>
                       {s === 'applied' && <Check className="w-3 h-3 text-emerald-400" aria-label="Replaced" />}
                     </div>
                     <div className="text-[12px] text-slate-300 truncate" title={f.text}>{f.text.replace(/\n/g, ' / ')}</div>
-                    {f.replace.trim() ? (
+                    {reference ? (
+                      <div className="text-[11.5px] text-slate-400 truncate">{f.copy?.langs.some((l) => l.text.trim()) ? f.copy.langs.filter((l) => l.text.trim()).map((l) => l.text.replace(/\n/g, ' / ')).join(' · ') : 'Copy its animation in the Inspector'}</div>
+                    ) : f.replace.trim() ? (
                       <div className="text-[12.5px] text-slate-50 truncate" title={f.replace}>{f.replace.replace(/\n/g, ' / ')}</div>
                     ) : unsure ? (
                       <div className="text-[11.5px] text-slate-400">Not screen text? ✕ deletes it</div>
@@ -1208,7 +1317,7 @@ const BOX_LOOK: Record<'applied' | 'ready' | 'empty' | 'unsure', { box: string; 
  * the new words go. While drawing, a box drawn on the picture is read.
  * Laid over the picture in its own shape (`aspect`), shares of the video.
  */
-export const ScreenBoxes: React.FC<{ screen: ScreenText; clock: ReviewClock; aspect: number }> = ({ screen, clock, aspect }) => {
+export const ScreenBoxes: React.FC<{ screen: ScreenText; clock: ReviewClock; aspect: number; reference?: boolean }> = ({ screen, clock, aspect, reference = false }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const picRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -1316,8 +1425,9 @@ export const ScreenBoxes: React.FC<{ screen: ScreenText; clock: ReviewClock; asp
           const on = picked?.id === f.id;
           const also = !on && screen.chosen.includes(f.id);
           const s = screen.stateOf(f);
-          const kind = unsureFind(f) && s !== 'applied' ? 'unsure' : s === 'skipped' ? 'empty' : s;
-          const look = BOX_LOOK[kind];
+          // On a reference nothing is replaced: a text is one to copy (green), or may not be text at all.
+          const kind = unsureFind(f) && s !== 'applied' ? 'unsure' : reference ? 'ready' : s === 'skipped' ? 'empty' : s;
+          const look = reference && kind === 'ready' ? { ...BOX_LOOK.ready, word: 'copy its animation' } : BOX_LOOK[kind];
           const b = drag && drag.id === f.id ? drag.box : boxOf(f);
           return (
             <div

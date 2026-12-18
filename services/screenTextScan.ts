@@ -1,5 +1,7 @@
 import { apiJson } from './apiClient';
 import { openHiddenVideo, seekVideo } from './personCutout';
+import { traceFrameOf, type MotionTrace } from './motionCopy';
+import { graphemes } from './textOverlay';
 import { grow, lettersIn, motionSpan, presenceOf, textColours, type Presence, type FoundLook, type ReadText, type ScreenFind, type ScreenSample, type ShareBox } from './screenText';
 
 /*
@@ -326,6 +328,47 @@ export const openMeasurer = async (url: string) => {
     };
   };
 
+  /**
+   * A find's coming in watched frame by frame (`fps` a second), for Copy
+   * animation: from a quarter second before it starts to when it has settled
+   * (at most 2.2 s), each frame's text pixels — those unlike the frame before
+   * it came — against the frame with it all there. The spot watched is wide
+   * and tall round its box, so a slide or a rise is seen from where it began.
+   * Null when there is nothing to see (the text is not there, or the shot
+   * changes under it).
+   */
+  const trace = async (find: ScreenFind, signal: AbortSignal, fps = 30): Promise<MotionTrace | null> => {
+    const box = find.look?.box ?? find.box;
+    const duration = video.duration || find.end + 1;
+    const x0 = Math.max(0, box.x - box.w * 0.6);
+    const y0 = Math.max(0, box.y - box.h * 1.6);
+    const area: ShareBox = { x: x0, y: y0, w: Math.min(1, box.x + box.w * 1.6) - x0, h: Math.min(1, box.y + box.h * 2.6) - y0 };
+    const pw = Math.max(16, Math.min(360, Math.round(area.w * video.videoWidth)));
+    const ph = Math.max(8, Math.round((pw * area.h * video.videoHeight) / Math.max(1, area.w * video.videoWidth)));
+    canvas.width = pw;
+    canvas.height = ph;
+    const at = async (t: number) => {
+      if (signal.aborted) throw stopped();
+      await seekVideo(video, Math.min(Math.max(0, t), duration - 0.01), signal);
+      return grab(ctx, video, area, pw, ph);
+    };
+    const settled = Math.max(find.start + 0.1, Math.min(find.end - 0.05, find.start + Math.min(2.5, (find.end - find.start) * 0.6)));
+    const there = await at(settled);
+    const away = await at(Math.max(0, find.start - 0.25));
+    const full = presenceOf(there, away, pw, ph);
+    if (full.n < 4) return null;
+    const step = 1 / fps;
+    const frames = [];
+    const last = Math.min(settled, find.start + 2.2);
+    // How much it shows: how far each frame has changed from the shot, against the text all there (a half see-through text is half).
+    const whole = meanDiff(there, away);
+    for (let t = Math.max(0, find.start - 0.25); t <= last + 1e-6; t += step) {
+      const pix = await at(t);
+      frames.push(traceFrameOf(presenceOf(pix, away, pw, ph), full, whole > 2 ? meanDiff(pix, away) / whole : undefined));
+    }
+    return { step, frames, boxH: box.h, boxW: box.w, aspect, letters: Math.max(1, graphemes(find.text.replace(/\s+/g, '')).length) };
+  };
+
   /** The picture of `box` (shares) at `t` as a JPEG data URL: the clean plate from just before a text. */
   const plate = async (box: ShareBox, t: number, signal: AbortSignal, maxWidth = 1280) => {
     const w = Math.max(8, Math.min(maxWidth, Math.round(box.w * video.videoWidth)));
@@ -395,7 +438,7 @@ export const openMeasurer = async (url: string) => {
     video.removeAttribute('src');
     video.load();
   };
-  return { measure, plate, spot, follow, aspect, close };
+  return { measure, trace, plate, spot, follow, aspect, close };
 };
 
 export type Measurer = Awaited<ReturnType<typeof openMeasurer>>;
