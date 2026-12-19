@@ -46,6 +46,11 @@ const matches = (d: Entry, q: string) => !q || d.label.toLowerCase().includes(q)
 /** The maker for a title's id (a dragged tile), or null. */
 export const titleMaker = (id: string): MakeText | null => ENTRIES.find((d) => d.id === id)?.make ?? null;
 
+/** How many titles each kind has, in the tree's order (the Library's list of kinds). */
+export const titleKindCounts = () => GROUPS.map((g) => ({ id: g, count: ENTRIES.filter((d) => d.group === g).length }));
+/** Behind the person goes on T2: it sits apart in the list of kinds. */
+export const TITLE_BEHIND = BEHIND;
+
 /** The titles a search finds (the Effects Library's one search). */
 export const findTitles = (query: string) => ENTRIES.filter((d) => matches(d, query.trim().toLowerCase())).map((d) => d.id);
 
@@ -56,7 +61,7 @@ const Person: React.FC = () => (
   </svg>
 );
 
-const TitleTile: React.FC<{ entry: Entry; onAdd: () => void; marks?: LibraryMarks }> = ({ entry, onAdd, marks }) => {
+const TitleTile: React.FC<{ entry: Entry; onAdd: () => void; marks?: LibraryMarks; onPreview?: (on: boolean) => void }> = ({ entry, onAdd, marks, onPreview }) => {
   const [hover, setHover] = useState(false);
   const behind = entry.group === BEHIND;
   // Half as big again as on the video, so a small card still reads; pulled in from the edges to fit.
@@ -68,12 +73,28 @@ const TitleTile: React.FC<{ entry: Entry; onAdd: () => void; marks?: LibraryMark
   return (
     <button
       type="button"
-      onClick={onAdd}
-      onPointerEnter={() => setHover(true)}
-      onPointerLeave={() => setHover(false)}
-      onFocus={() => setHover(true)}
-      onBlur={() => setHover(false)}
-      title={behind ? `Add ${entry.label} behind the person at the playhead` : `${entry.desc ? `${entry.desc}\n` : ''}Add ${entry.label} at the playhead, or drag it onto the timeline`}
+      data-lib-card={`title:${entry.id}`}
+      onClick={() => {
+        onPreview?.(false);
+        onAdd();
+      }}
+      onPointerEnter={() => {
+        setHover(true);
+        onPreview?.(true);
+      }}
+      onPointerLeave={() => {
+        setHover(false);
+        onPreview?.(false);
+      }}
+      onFocus={() => {
+        setHover(true);
+        onPreview?.(true);
+      }}
+      onBlur={() => {
+        setHover(false);
+        onPreview?.(false);
+      }}
+      title={behind ? `${entry.label} · ${entry.group}: add it behind the person at the playhead` : `${entry.label} · ${entry.group}${entry.desc ? `\n${entry.desc}` : ''}\nAdd it at the playhead, or drag it onto the timeline`}
       draggable={!behind}
       onDragStart={(e) => {
         e.dataTransfer.setData(TITLE_DRAG, entry.id);
@@ -86,10 +107,8 @@ const TitleTile: React.FC<{ entry: Entry; onAdd: () => void; marks?: LibraryMark
         {behind && <Person />}
         <FavouriteStar marks={marks} kind="title" id={entry.id} label={entry.label} />
       </span>
-      <span className="flex items-baseline gap-1.5 mt-1 px-0.5 min-w-0">
-        <span className="text-[11.5px] text-slate-300 truncate">{entry.label}</span>
-        <span className="text-[10.5px] text-slate-500 truncate">{entry.group}</span>
-      </span>
+      {/* One card for every kind (2026-12-19): 16:9, a 3 px corner, its name under it; the kind is in the tip */}
+      <span className="block mt-1 px-0.5 text-[11px] text-slate-400 group-hover:text-slate-100 truncate">{entry.label}</span>
     </button>
   );
 };
@@ -103,7 +122,11 @@ export const TitlesPanel: React.FC<{
   /** Only these titles, in this order (Favourites, Recently used); just the cards. */
   only?: string[];
   marks?: LibraryMarks;
-}> = ({ onAdd, group: groupFromTree, query: queryFromLibrary, only, marks }) => {
+  /** Pointing at a tile shows it on the picture at the playhead (the Viewer's Preview); null when the pointer leaves. */
+  onPreview?: (title: { make: MakeText; label: string } | null) => void;
+  /** Every kind showing: its head says "Only these", which shows that kind alone (Mock D). */
+  onOnly?: (group: Group) => void;
+}> = ({ onAdd, group: groupFromTree, query: queryFromLibrary, only, marks, onPreview, onOnly }) => {
   const [ownGroup, setGroup] = useState<Group | 'All'>('All');
   const [ownQuery, setQuery] = useState('');
   const group = groupFromTree ?? ownGroup;
@@ -148,9 +171,9 @@ export const TitlesPanel: React.FC<{
       </div>
       )}
       {only && (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-2.5">
           {shown.map((d) => (
-            <TitleTile key={d.id} entry={d} onAdd={() => add(d)} marks={marks} />
+            <TitleTile key={d.id} entry={d} onAdd={() => add(d)} marks={marks} onPreview={onPreview && ((on) => onPreview(on ? { make: d.make, label: d.label } : null))} />
           ))}
         </div>
       )}
@@ -158,17 +181,29 @@ export const TitlesPanel: React.FC<{
         <p className="text-[12px] text-slate-500 px-0.5">No title by that name.</p>
       ) : (
         groups.map((g) => (
-          <section key={g} aria-label={g} className="flex flex-col gap-2">
-            <span className="flex items-center gap-2 text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">
+          <section key={g} aria-label={g} data-lib-sub={g} className="flex flex-col gap-2">
+            {/* The kind's head stays at the top while its cards scroll under it (the Library's one scroll, Mock D) */}
+            <span className="sticky -top-3 z-[2] -mx-3 px-3 h-7 -mb-1 flex items-center gap-2 bg-slate-900 text-[10px] uppercase tracking-[0.06em] text-slate-500 font-semibold">
               {g}
-              <span className="flex-1 h-px bg-edge" />
+              <span className="font-normal tabular-nums text-slate-600">{shown.filter((d) => d.group === g).length}</span>
+              <span className="flex-1" />
+              {onOnly && group === 'All' && (
+                <button
+                  type="button"
+                  onClick={() => onOnly(g)}
+                  title={`Only ${g}`}
+                  className="normal-case tracking-normal font-normal text-[11px] text-indigo-300 hover:text-indigo-200 cursor-default"
+                >
+                  Only these
+                </button>
+              )}
             </span>
             {g === BEHIND && !bare && <p className="text-[11px] text-slate-500 -mt-1">Goes on T2: the speaker is cut out of each frame and laid over the text.</p>}
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-2.5">
               {shown
                 .filter((d) => d.group === g)
                 .map((d) => (
-                  <TitleTile key={d.id} entry={d} onAdd={() => add(d)} marks={marks} />
+                  <TitleTile key={d.id} entry={d} onAdd={() => add(d)} marks={marks} onPreview={onPreview && ((on) => onPreview(on ? { make: d.make, label: d.label } : null))} />
                 ))}
             </div>
           </section>

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { CUT_FX, setCutFx, type CutFx, type CutFxKind } from '../services/cutFx';
-import { FavouriteStar, type LibraryMarks } from './LibraryMarks';
-import { clipBefore, transitionKind, type TransitionKind, type VideoInsert } from '../services/videoEdit';
+import { FavouriteStar, startCardDrag, type LibraryMarks } from './LibraryMarks';
+import { type TransitionKind } from '../services/videoEdit';
 
 /*
  * Video edit's Transitions page: a tile per transition, laid on the cut
@@ -40,7 +40,6 @@ const CUT_SWATCH: Record<CutFxKind, string> = {
   dip: `linear-gradient(90deg,${A},#000 45% 55%,${B})`,
 };
 
-const NAMES = Object.fromEntries(TILES.map((t) => [t.kind, t.label])) as Record<TransitionKind, string>;
 
 const fmt = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(1).padStart(4, '0')}`;
 
@@ -51,12 +50,9 @@ export const findTransitions = (query: string) => {
 };
 
 export const TransitionsPage: React.FC<{
-  clips: VideoInsert[];
-  limit: number;
   /** The lane's last word (why a transition could not go on), shown under the tiles. */
   note: string;
   onAdd: (kind: TransitionKind) => void;
-  onGo: (clip: VideoInsert) => void;
   /** The Effects Library's one search. */
   query?: string;
   /** Only these transitions, in this order (Favourites, Recently used); just the tiles. */
@@ -69,7 +65,9 @@ export const TransitionsPage: React.FC<{
   playhead?: number;
   onCutFx?: (list: CutFx[]) => void;
   onSeek?: (t: number) => void;
-}> = ({ clips, limit, note, onAdd, onGo, query, only, marks, cutFx = [], v1Cuts = [], playhead = 0, onCutFx, onSeek }) => {
+  /** Pointing at a tile plays the cut nearest the playhead with it (the Viewer's Preview); null when the pointer leaves. */
+  onPreview?: (p: { kind: TransitionKind; label: string } | { cutFx: CutFxKind; label: string } | null) => void;
+}> = ({ onPreview, note, onAdd, query, only, marks, cutFx = [], v1Cuts = [], playhead = 0, onCutFx, onSeek }) => {
   const [cutNote, setCutNote] = useState('');
   /** The V1 cut nearest the playhead (within a second), or none. */
   const nearCut = () => {
@@ -92,9 +90,6 @@ export const TransitionsPage: React.FC<{
   const found = query !== undefined ? findTransitions(query) : null;
   const pool = only ? only.map((id) => TILES.find((t) => t.kind === id)).filter((t): t is (typeof TILES)[number] => Boolean(t)) : TILES;
   const tiles = pool.filter((t) => !found || found.includes(t.kind));
-  const placed = clips
-    .filter((c) => transitionKind(c) && clipBefore(c, clips, limit))
-    .sort((a, b) => a.start - b.start);
   return (
     <div className={`flex flex-col gap-3 ${bare ? '' : 'p-3'}`}>
       {!bare && <p className="text-[12px] text-slate-400 leading-snug">Put the playhead on a cut between two clips (or pick the clip after it), then click a transition.</p>}
@@ -104,17 +99,21 @@ export const TransitionsPage: React.FC<{
             key={t.kind}
             type="button"
             onClick={() => {
+              onPreview?.(null);
               marks?.used('transition', t.kind);
               onAdd(t.kind);
             }}
-            title={t.hint} className="group flex flex-col gap-1 rounded-lg p-1 text-left hover:bg-slate-800/70 cursor-default">
-            <span className="relative block w-full aspect-video rounded-md ring-1 ring-edge group-hover:ring-violet-400/60" style={{ background: t.swatch }}>
-              <span className="absolute right-1 bottom-1 w-5 h-5 rounded bg-black/60 text-white grid place-items-center opacity-0 group-hover:opacity-100">
-                <Plus className="w-3.5 h-3.5" />
-              </span>
+            title={t.hint}
+            data-lib-card={`transition:${t.kind}`}
+            draggable
+            onDragStart={(e) => startCardDrag(e, `transition:${t.kind}`)}
+            onPointerEnter={() => onPreview?.({ kind: t.kind, label: t.label })}
+            onPointerLeave={() => onPreview?.(null)}
+            className="group flex flex-col text-left cursor-default min-w-0">
+            <span className="relative block w-full aspect-video rounded-lg border border-edge group-hover:border-slate-500" style={{ background: t.swatch }}>
               <FavouriteStar marks={marks} kind="transition" id={t.kind} label={t.label} />
             </span>
-            <span className="text-[11.5px] text-slate-300 truncate px-0.5">{t.label}</span>
+            <span className="block mt-1 px-0.5 text-[11px] text-slate-400 group-hover:text-slate-100 truncate">{t.label}</span>
           </button>
         ))}
       </div>
@@ -128,54 +127,58 @@ export const TransitionsPage: React.FC<{
               <button
                 key={k.kind}
                 type="button"
-                onClick={(e) => putCutFx(k.kind, e.shiftKey)}
+                onClick={(e) => {
+                  onPreview?.(null);
+                  putCutFx(k.kind, e.shiftKey);
+                }}
+                data-lib-card={`cutfx:${k.kind}`}
+                draggable
+                onDragStart={(e) => startCardDrag(e, `cutfx:${k.kind}`)}
+                onPointerEnter={() => onPreview?.({ cutFx: k.kind, label: k.label })}
+                onPointerLeave={() => onPreview?.(null)}
                 title={`${k.hint} · Shift + click: on every V1 cut`}
-                className="group flex flex-col gap-1 rounded-lg p-1 text-left hover:bg-slate-800/70 cursor-default"
+                className="group flex flex-col text-left cursor-default min-w-0"
               >
-                <span className="relative block w-full aspect-video rounded-md ring-1 ring-edge group-hover:ring-violet-400/60" style={{ background: CUT_SWATCH[k.kind] }}>
-                  <span className="absolute right-1 bottom-1 w-5 h-5 rounded bg-black/60 text-white grid place-items-center opacity-0 group-hover:opacity-100">
-                    <Plus className="w-3.5 h-3.5" />
-                  </span>
+                <span className="relative block w-full aspect-video rounded-lg border border-edge group-hover:border-slate-500" style={{ background: CUT_SWATCH[k.kind] }}>
                 </span>
-                <span className="text-[11.5px] text-slate-300 truncate px-0.5">{k.label}</span>
+                <span className="block mt-1 px-0.5 text-[11px] text-slate-400 group-hover:text-slate-100 truncate">{k.label}</span>
               </button>
             ))}
           </div>
           {cutNote && <p className="text-[11.5px] text-slate-400 leading-snug">{cutNote}</p>}
-          {!bare &&
-            cutFx.map((fx) => (
-              <div key={fx.id} className="h-8 px-2 rounded-md flex items-center gap-2 text-[12px] text-slate-200 hover:bg-slate-800">
-                <button type="button" onClick={() => onSeek?.(fx.at)} title="Go to this cut" className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-default">
-                  <span className="font-mono tabular-nums text-slate-400">{fmt(fx.at)}</span>
-                  <span className="flex-1 truncate">{CUT_FX.find((k) => k.kind === fx.kind)?.label}</span>
-                </button>
-                <span className="font-mono tabular-nums text-slate-500">{fx.seconds.toFixed(1)} s</span>
-                <button type="button" aria-label="Take it off" title="Take it off" onClick={() => onCutFx(setCutFx(cutFx, fx.at, null))} className="w-6 h-6 grid place-items-center rounded text-slate-400 hover:text-white hover:bg-slate-700 cursor-default">
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
         </div>
       )}
       {!bare && (
       <>
-      <div className="flex flex-col gap-1">
-        <span className="text-[10.5px] uppercase tracking-wider text-slate-500">On the timeline</span>
-        {placed.length === 0 ? (
-          <p className="text-[12px] text-slate-500">None yet: cuts between clips are straight cuts.</p>
-        ) : (
-          placed.map((c) => (
-            <button key={c.id} type="button" onClick={() => onGo(c)} title="Go to this cut and set it in the inspector" className="h-8 px-2 rounded-md flex items-center gap-2 text-left text-[12px] text-slate-200 hover:bg-slate-800 cursor-default">
-              <span className="font-mono tabular-nums text-slate-400">{fmt(c.start)}</span>
-              <span className="flex-1 truncate">{NAMES[transitionKind(c)!]}</span>
-              <span className="font-mono tabular-nums text-slate-500">{(c.dissolve ?? 0).toFixed(1)} s</span>
-            </button>
-          ))
-        )}
-      </div>
       <p className="text-[11.5px] text-slate-500 leading-snug">The MP4 has every transition. DaVinci exports take cross dissolves; a dip, wipe, slide or iris goes there as a straight cut.</p>
       </>
       )}
     </div>
   );
 };
+
+/**
+ * The transitions on V1's own cuts, as the Inspector shows them with V1 picked (2026-12-19,
+ * docs/library-inspector-fix-mock.html): what is on the timeline is set where it is picked, not in the Library.
+ */
+export const V1CutFxList: React.FC<{ cutFx: CutFx[]; onCutFx: (list: CutFx[]) => void; onSeek: (t: number) => void }> = ({ cutFx, onCutFx, onSeek }) =>
+  cutFx.length === 0 ? (
+    <p className="text-[11px] text-slate-500">None: V1's cuts are straight cuts. The Library's Transitions page puts one on the cut at the playhead.</p>
+  ) : (
+    <div className="flex flex-col">
+      {[...cutFx]
+        .sort((a, b) => a.at - b.at)
+        .map((fx) => (
+          <div key={fx.id} className="h-7 px-1 rounded-[3px] flex items-center gap-2 text-[11.5px] text-slate-200 hover:bg-white/[0.04]">
+            <button type="button" onClick={() => onSeek(fx.at)} title="Go to this cut" className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-default">
+              <span className="font-mono tabular-nums text-slate-400">{fmt(fx.at)}</span>
+              <span className="flex-1 truncate">{CUT_FX.find((k) => k.kind === fx.kind)?.label}</span>
+            </button>
+            <span className="font-mono tabular-nums text-slate-500">{fx.seconds.toFixed(1)} s</span>
+            <button type="button" aria-label="Take it off" title="Take it off" onClick={() => onCutFx(setCutFx(cutFx, fx.at, null))} className="w-6 h-6 grid place-items-center rounded text-slate-400 hover:text-white hover:bg-white/[0.08] cursor-default">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ))}
+    </div>
+  );

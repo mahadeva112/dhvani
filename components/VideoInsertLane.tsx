@@ -574,11 +574,19 @@ export const useVideoInsertLanes = (
   };
 
   /** The clip after the cut nearest the playhead (or the picked clip, when it starts at a cut); null with no cut within 1 s. */
-  const cutNear = () => {
-    const at = now();
-    const cuts = clips.filter((c) => !isLocked(c) && !hidden.has(insertTrack(c)) && clipBefore(c, clips, limit));
-    const chosen = cuts.find((c) => c.id === picked) ?? [...cuts].sort((a, b) => Math.abs(a.start - at) - Math.abs(b.start - at))[0];
+  const cutNear = (at = now(), track?: number) => {
+    const cuts = clips.filter((c) => !isLocked(c) && !hidden.has(insertTrack(c)) && clipBefore(c, clips, limit) && (track === undefined || insertTrack(c) === track));
+    // Given a time (a card dropped there), the cut nearest it; else the picked clip's, or the one nearest the playhead.
+    const chosen = (track === undefined ? cuts.find((c) => c.id === picked) : undefined) ?? [...cuts].sort((a, b) => Math.abs(a.start - at) - Math.abs(b.start - at))[0];
     return !chosen || (chosen.id !== picked && Math.abs(chosen.start - at) > 1) ? null : chosen;
+  };
+  /** A transition dropped at `at` on video track `track`: on the cut nearest there; false when there is none within a second. */
+  const transitionAt = (kind: TransitionKind, at: number, track?: number) => {
+    const chosen = cutNear(at, track);
+    if (!chosen) return false;
+    change(clips.map((c) => (c.id === chosen.id ? withTransition(c, kind) : c)));
+    pick(chosen.id);
+    return true;
   };
   /** A transition (or none) at the cut nearest the playhead; false when there is no cut there. */
   const transitionAtPlayhead = (kind: TransitionKind | null) => {
@@ -591,6 +599,11 @@ export const useVideoInsertLanes = (
     change(clips.map((c) => (c.id === chosen.id ? withTransition(c, kind) : c)));
     pick(chosen.id);
     return true;
+  };
+  /** The clips as they would be with `kind` on the cut nearest the playhead, and that cut's time; nothing is saved (the Library's preview). */
+  const transitionPreview = (kind: TransitionKind) => {
+    const chosen = cutNear();
+    return chosen ? { clips: clips.map((c) => (c.id === chosen.id ? withTransition(c, kind) : c)), at: chosen.start } : null;
   };
   /** Ctrl + T: a cross dissolve at the cut nearest the playhead (or into the picked clip); again takes it off. */
   const dissolveAtPlayhead = () => {
@@ -1684,6 +1697,8 @@ export const useVideoInsertLanes = (
     freezeAtPlayhead,
     dissolveAtPlayhead,
     transitionAtPlayhead,
+    transitionAt,
+    transitionPreview,
     cutAtPlayhead,
     splitPicked,
     joinPicked,

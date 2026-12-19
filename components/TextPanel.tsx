@@ -7,6 +7,8 @@ import { readLottie, type TextLottie } from '../services/lottieLayer';
 import { textScript } from '../services/fontScript';
 import { PRESETS_IMPORTED_EVENT } from '../services/presetShare';
 import { MotionTuneCards } from './MotionTuneCards';
+import { KeyedRange, type KeyControl } from './KeyedRange';
+import { startCardDrag } from './LibraryMarks';
 import { FontSelect } from './FontSelect';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { LookChoice, LookSlider, TextLookSections } from './TextLookSections';
@@ -264,6 +266,33 @@ const MyTextLooks: React.FC<{ item: TextItem; onPick: (look: Partial<TextItem>) 
   );
 };
 
+/** A text of one look, as it would be added: drawn by the very drawing the preview and the MP4 use. */
+const TextLookTile: React.FC<{ look: (typeof TEXT_EFFECTS)[number]; onAdd: () => void }> = ({ look, onAdd }) => {
+  const [hover, setHover] = useState(false);
+  const sample = useMemo<TextItem>(
+    () => ({ ...newTextItem(0, 10, `look-${look.id}`), text: 'Text', effect: look.id, color: look.color, accent: look.accent, size: 26, x: 0.5, y: 0.56, start: 0, end: 2.2, animIn: 'none', animOut: 'none', loop: 'none' }),
+    [look]
+  );
+  return (
+    <button
+      type="button"
+      onClick={onAdd}
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      title={`Add a ${look.label} text at the playhead`}
+      data-lib-card={`textlook:${look.id}`}
+      draggable
+      onDragStart={(e) => startCardDrag(e, `textlook:${look.id}`)}
+      className="group text-left cursor-default min-w-0"
+    >
+      <span className="relative block rounded-lg border border-edge group-hover:border-slate-500 overflow-hidden">
+        <TextMotionCanvas item={sample} playing={hover} className="block w-full aspect-video" />
+      </span>
+      <span className="block mt-1 px-0.5 text-[11px] truncate text-slate-400 group-hover:text-slate-100">{look.label}</span>
+    </button>
+  );
+};
+
 export const TextPanel: React.FC<{
   texts: TextItem[];
   selectedId: string | null;
@@ -299,10 +328,10 @@ export const TextPanel: React.FC<{
     resetTip: tip,
   });
   const update = (patch: Partial<TextItem>) => item && onChange(texts.map((t) => (t.id === item.id ? { ...t, ...patch } : t)));
-  const add = () => {
+  const add = (look?: (typeof TEXT_EFFECTS)[number]) => {
     const fresh = newTextItem(playhead, total);
     // Below the texts already shown then, not on top of them.
-    const made = { ...fresh, x: 0.5, y: freeTextRow(texts, fresh.start, fresh.end) };
+    const made = { ...fresh, x: 0.5, y: freeTextRow(texts, fresh.start, fresh.end), ...(look && { effect: look.id, color: look.color, accent: look.accent }) };
     onChange([...texts, made].sort((a, b) => a.start - b.start));
     onSelect(made.id);
   };
@@ -376,7 +405,7 @@ export const TextPanel: React.FC<{
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={add}
+          onClick={() => add()}
           title="Add a text at the playhead"
           className="h-9 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-[12.5px] font-semibold text-white flex items-center gap-1.5 cursor-default"
         >
@@ -407,53 +436,12 @@ export const TextPanel: React.FC<{
       </div>
       {lottieNote && <p className="text-[11px] text-amber-300">{lottieNote}</p>}
 
-      {texts.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-700 p-5 text-center flex flex-col items-center gap-2">
-          <Type className="w-5 h-5 text-slate-500" aria-hidden="true" />
-          <span className="text-[12.5px] text-slate-300">No text yet</span>
-          <span className="text-[11.5px] text-slate-500">Words of your own over the picture, in the preview and the MP4. Move the playhead where one should appear, then Add text. Ready-made lower thirds and titles are on the Titles page.</span>
-        </div>
-      ) : (
-        <ul className="rounded-xl border border-edge bg-[#0f1013] overflow-hidden">
-          {texts.map((t, n) => {
-            const on = t.id === selectedId;
-            return (
-              <li key={t.id} className={`group relative ${n ? 'border-t border-edge' : ''}`}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelect(t.id);
-                    onSeek(t.start);
-                  }}
-                  className={`w-full flex items-center gap-3 px-3 h-11 text-left text-[12px] cursor-default ${on ? 'bg-fuchsia-500/10' : 'hover:bg-slate-800/50'}`}
-                >
-                  <span className={`w-1 self-stretch my-2 rounded-full ${on ? 'bg-fuchsia-400' : 'bg-fuchsia-400/30'}`} />
-                  <span className={`flex-1 min-w-0 truncate ${on ? 'text-white' : 'text-slate-300'}`}>{t.lottie ? `Lottie · ${t.lottie.name ?? 'animation'}` : t.text.trim() || (t.shade?.deco?.length ? 'Shapes' : 'Empty')}</span>
-                  <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#16171b] text-slate-400">
-                    {t.title !== 'none' ? TEXT_TITLES.find((d) => d.id === t.title)?.label : TEXT_EFFECTS.find((e) => e.id === t.effect)?.label}
-                  </span>
-                  <span className="font-mono text-[10.5px] text-slate-500 tabular-nums">
-                    {clock(t.start)} – {clock(t.end)}
-                  </span>
-                  <span className="w-7 shrink-0" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChange(texts.filter((x) => x.id !== t.id));
-                    if (t.id === selectedId) onSelect(null);
-                  }}
-                  aria-label={`Delete ${t.text || 'this text'}`}
-                  title="Delete this text (or pick it and press Delete)"
-                  className={`absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:text-rose-300 hover:bg-slate-800 cursor-default ${on ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}`}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {/* The Library holds things to add, not the project's own texts (2026-12-19): a text of each look; the texts themselves are on the T lanes */}
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
+        {TEXT_EFFECTS.map((e) => (
+          <TextLookTile key={e.id} look={e} onAdd={() => add(e)} />
+        ))}
+      </div>
       </>
       )}
 
@@ -577,13 +565,13 @@ export const TextPanel: React.FC<{
               ))}
             </div>
             {kind === 'in' && item.animIn !== 'none' && (
-              <InspectorRange label="In takes" value={item.animSeconds} min={0.1} max={1.5} step={0.05} shown={`${item.animSeconds.toFixed(2)} s`} onChange={(animSeconds) => update({ animSeconds })} />
+              <InspectorRange label="In takes" value={item.animSeconds} min={0.1} max={1.5} step={0.05} shown={`${item.animSeconds.toFixed(2)} s`} onChange={(animSeconds) => update({ animSeconds })} def={0.4} />
             )}
             {kind === 'out' && item.animOut !== 'none' && (
-              <InspectorRange label="Out takes" value={item.outSeconds} min={0.1} max={1.5} step={0.05} shown={`${item.outSeconds.toFixed(2)} s`} onChange={(outSeconds) => update({ outSeconds })} />
+              <InspectorRange label="Out takes" value={item.outSeconds} min={0.1} max={1.5} step={0.05} shown={`${item.outSeconds.toFixed(2)} s`} onChange={(outSeconds) => update({ outSeconds })} def={0.4} />
             )}
             {kind === 'loop' && item.loop !== 'none' && (
-              <InspectorRange label="Speed" value={item.loopSpeed} min={0.25} max={3} step={0.25} shown={`${item.loopSpeed}×`} onChange={(loopSpeed) => update({ loopSpeed })} />
+              <InspectorRange label="Speed" value={item.loopSpeed} min={0.25} max={3} step={0.25} shown={`${item.loopSpeed}×`} onChange={(loopSpeed) => update({ loopSpeed })} def={1} />
             )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(80px,1fr))] gap-2">
               {listed.map((m) => (
@@ -868,19 +856,31 @@ export const TextPanel: React.FC<{
                 {ROWS.map((r) => {
                   const on = hasTextKey(keys, r.p, t);
                   const value = textKeyAt(keys?.[r.p], t, r.base);
+                  const list = keys?.[r.p] ?? [];
+                  const before = [...list].reverse().find((k) => k.t < t - 0.02);
+                  const after = list.find((k) => k.t > t + 0.02);
+                  // The same ‹ ◆ › as a clip's (2026-12-19): moving the slider keeps a keyframe at the playhead, as before.
+                  const keyed: KeyControl = {
+                    state: list.length === 0 ? 'none' : on ? 'on' : 'off',
+                    onToggle: () => update({ keys: on ? setTextKey(keys, r.p, t, null) : setTextKey(keys, r.p, t, value, 'inOut') }),
+                    onPrev: before ? () => onSeek(item.start + before.t) : null,
+                    onNext: after ? () => onSeek(item.start + after.t) : null,
+                    blocked: null,
+                    ease: null,
+                    onEase: null,
+                  };
                   return (
-                    <div key={r.p} className="flex items-center gap-1 min-w-0">
-                      <span className="flex-1 min-w-0">
-                        <InspectorRange label={r.label} value={value} min={r.min} max={r.max} step={r.step} shown={r.shown(value)} onChange={(v) => update({ keys: setTextKey(keys, r.p, t, v, 'inOut'), tracked: r.p === 'x' || r.p === 'y' ? undefined : item.tracked })} />
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => update({ keys: on ? setTextKey(keys, r.p, t, null) : setTextKey(keys, r.p, t, value, 'inOut') })}
-                        title={on ? 'A keyframe here: click to take it away' : 'Set a keyframe here at this value'}
-                        aria-pressed={on}
-                        className={`w-5 h-5 shrink-0 grid place-items-center rotate-45 rounded-[2px] border cursor-default ${on ? 'bg-amber-400 border-amber-300' : 'border-slate-500 hover:border-slate-300'}`}
-                      />
-                    </div>
+                    <KeyedRange
+                      key={r.p}
+                      label={r.label}
+                      value={value}
+                      min={r.min}
+                      max={r.max}
+                      step={r.step}
+                      shown={r.shown(value)}
+                      onChange={(v) => update({ keys: setTextKey(keys, r.p, t, v, 'inOut'), tracked: r.p === 'x' || r.p === 'y' ? undefined : item.tracked })}
+                      keyed={keyed}
+                    />
                   );
                 })}
                 {tracker && videoUrl && (

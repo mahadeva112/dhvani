@@ -700,8 +700,7 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText; source?: ScreenSour
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-2.5">
       <div className="flex items-center gap-2">
-        <ScanText className="w-4 h-4 text-fuchsia-300 shrink-0" />
-        <span className="text-[13px] font-semibold">Screen text</span>
+        {/* The panel's head says Screen text (2026-12-19): not again here */}
         {state.finds.length > 0 && <span className="h-5 px-2 rounded-full bg-indigo-500/15 text-indigo-200 text-[11px] leading-5 tabular-nums">{perGroup.motion + perGroup.srt} found</span>}
         <span className="flex-1" />
         {state.finds.length > 0 && (

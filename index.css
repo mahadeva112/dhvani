@@ -243,8 +243,24 @@
  * labels set right against their values, values in the app's indigo.
  * Only inside Video edit (.ve-pro); round pills and switches stay round.
  */
-.ve-pro :is(.rounded-xl, .rounded-2xl, .rounded-lg) { border-radius: 4px; }
-.ve-pro .rounded-md { border-radius: 3px; }
+.ve-pro :is(.rounded-xl, .rounded-2xl, .rounded-lg, .rounded-md) { border-radius: 3px; }
+/*
+ * One accent in Video edit (2026-12-19, docs/library-inspector-polish-mock.html): the app's indigo. Every
+ * violet utility inside it draws in indigo, so the Library, the Inspector and their pages need no per-class edits.
+ */
+.ve-pro {
+  --color-violet-50: var(--color-indigo-50);
+  --color-violet-100: var(--color-indigo-100);
+  --color-violet-200: var(--color-indigo-200);
+  --color-violet-300: var(--color-indigo-300);
+  --color-violet-400: var(--color-indigo-400);
+  --color-violet-500: var(--color-indigo-500);
+  --color-violet-600: var(--color-indigo-600);
+  --color-violet-700: var(--color-indigo-700);
+  --color-violet-800: var(--color-indigo-800);
+  --color-violet-900: var(--color-indigo-900);
+  --color-violet-950: var(--color-indigo-950);
+}
 /*
  * Video edit as DaVinci's calm (Mock C, 2026-12-18, docs/video-edit-size-mocks.html): two whole-pixel
  * text sizes, 10 · 11 · 12 px (rounded, never grown), so no letter sits between pixels and blurs; brighter labels; a pressed

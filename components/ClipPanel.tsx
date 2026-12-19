@@ -14,7 +14,6 @@ import {
   clipCrop,
   clipOpacity,
   clipTransform,
-  insertFrom,
   insertSpeed,
   cleanKeys,
   hasKeys,
@@ -50,8 +49,6 @@ import {
  * at once; speed, freeze, fades and the dissolve change it on the timeline too.
  */
 
-/** 62.5 -> "1:02.50" */
-const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(2).padStart(5, '0')}`;
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4];
 
@@ -165,24 +162,13 @@ export const ClipPanel: React.FC<{
   const fadeMax = Math.max(0.1, Math.min(10, length));
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2 min-w-0 px-0.5">
-        <span className="h-6 px-1.5 rounded bg-violet-500/25 text-violet-100 text-[10.5px] font-mono font-semibold grid place-items-center shrink-0">V{insertTrack(clip)}</span>
-        <span className="min-w-0 flex flex-col">
-          <span className="text-[12.5px] font-semibold text-slate-100 truncate">{clip.file.name}</span>
-          <button type="button" onClick={() => onSeek(clip.start)} className="text-left text-[11px] text-slate-500 hover:text-slate-200 font-mono tabular-nums cursor-default" title="Go to its start">
-            {clock(clip.start)} – {clock(end)}
-            {clip.still === 'image' ? ' · picture' : clip.still === 'solid' ? ' · solid colour' : clip.still === 'blur' ? ' · blur box' : clip.freeze ? ' · freeze frame' : insertFrom(clip) > 0 ? ` · from ${clock(insertFrom(clip))} of the file` : ''}
-          </button>
-        </span>
-      </div>
-
       {part !== 'transition' && clip.still === 'blur' && (
         <InspectorCard icon={Droplets} title="Blur box" value={`${Math.round(blurBox(clip).w * 100)} × ${Math.round(blurBox(clip).h * 100)} %`} foldable={false}>
           <KeyedRange label="Position X" value={now.x} min={-0.5} max={0.5} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={keyed('x', now.x)} />
           <KeyedRange label="Position Y" value={now.y} min={-0.5} max={0.5} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={keyed('y', now.y)} />
           <InspectorRange label="Width" value={blurBox(clip).w} min={0.02} max={1} step={0.005} shown={`${Math.round(blurBox(clip).w * 100)} %`} onChange={(w) => onChange({ ...clip, box: { ...blurBox(clip), w } })} />
           <InspectorRange label="Height" value={blurBox(clip).h} min={0.02} max={1} step={0.005} shown={`${Math.round(blurBox(clip).h * 100)} %`} onChange={(h) => onChange({ ...clip, box: { ...blurBox(clip), h } })} />
-          <InspectorRange label="Strength" value={clip.blur ?? 0.5} min={0} max={1} step={0.01} shown={`${Math.round((clip.blur ?? 0.5) * 100)} %`} onChange={(blur) => onChange({ ...clip, blur })} />
+          <InspectorRange label="Strength" value={clip.blur ?? 0.5} min={0} max={1} step={0.01} shown={`${Math.round((clip.blur ?? 0.5) * 100)} %`} onChange={(blur) => onChange({ ...clip, blur })} def={0.5} />
           <p className="text-[11px] text-slate-500">
             Blurs everything under it on the tracks below, V1 included. Key its place (the diamonds) to follow a face. The MP4 has it; a DaVinci timeline leaves it out (blur it there with Resolve's own tools).
           </p>
@@ -218,10 +204,10 @@ export const ClipPanel: React.FC<{
         resetDisabled={!clip.transform && !keyedT}
         resetTip="Fit the frame again, in the middle, not turned, with no keyframes"
       >
-        <KeyedRange label="Zoom" value={now.zoom} min={0.05} max={4} step={0.01} shown={`${Math.round(now.zoom * 100)} %`} onChange={(v) => set('zoom', v)} keyed={keyed('zoom', now.zoom)} />
-        <KeyedRange label="Position X" value={now.x} min={-1} max={1} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={keyed('x', now.x)} />
-        <KeyedRange label="Position Y" value={now.y} min={-1} max={1} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={keyed('y', now.y)} />
-        <KeyedRange label="Rotation" value={now.rotation} min={-180} max={180} step={0.5} shown={`${now.rotation.toFixed(1)}°`} onChange={(v) => set('rotation', v)} keyed={keyed('rotation', now.rotation)} />
+        <KeyedRange label="Zoom" value={now.zoom} min={0.05} max={4} step={0.01} shown={`${Math.round(now.zoom * 100)} %`} onChange={(v) => set('zoom', v)} keyed={keyed('zoom', now.zoom)} def={1} />
+        <KeyedRange label="Position X" value={now.x} min={-1} max={1} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={keyed('x', now.x)} def={0} />
+        <KeyedRange label="Position Y" value={now.y} min={-1} max={1} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={keyed('y', now.y)} def={0} />
+        <KeyedRange label="Rotation" value={now.rotation} min={-180} max={180} step={0.5} shown={`${now.rotation.toFixed(1)}°`} onChange={(v) => set('rotation', v)} keyed={keyed('rotation', now.rotation)} def={0} />
         <DynamicZoomRow onPick={dynamicZoom} what="the clip" />
       </InspectorCard>
 
@@ -234,10 +220,10 @@ export const ClipPanel: React.FC<{
         resetDisabled={!clip.crop && !keyedC}
         resetTip="Keep the whole picture, with no keyframes"
       >
-        <KeyedRange label="Left" value={cropNow.left} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.left * 100)} %`} onChange={(v) => set('cropLeft', v)} keyed={keyed('cropLeft', cropNow.left)} />
-        <KeyedRange label="Right" value={cropNow.right} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.right * 100)} %`} onChange={(v) => set('cropRight', v)} keyed={keyed('cropRight', cropNow.right)} />
-        <KeyedRange label="Top" value={cropNow.top} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.top * 100)} %`} onChange={(v) => set('cropTop', v)} keyed={keyed('cropTop', cropNow.top)} />
-        <KeyedRange label="Bottom" value={cropNow.bottom} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.bottom * 100)} %`} onChange={(v) => set('cropBottom', v)} keyed={keyed('cropBottom', cropNow.bottom)} />
+        <KeyedRange label="Left" value={cropNow.left} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.left * 100)} %`} onChange={(v) => set('cropLeft', v)} keyed={keyed('cropLeft', cropNow.left)} def={0} />
+        <KeyedRange label="Right" value={cropNow.right} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.right * 100)} %`} onChange={(v) => set('cropRight', v)} keyed={keyed('cropRight', cropNow.right)} def={0} />
+        <KeyedRange label="Top" value={cropNow.top} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.top * 100)} %`} onChange={(v) => set('cropTop', v)} keyed={keyed('cropTop', cropNow.top)} def={0} />
+        <KeyedRange label="Bottom" value={cropNow.bottom} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.bottom * 100)} %`} onChange={(v) => set('cropBottom', v)} keyed={keyed('cropBottom', cropNow.bottom)} def={0} />
       </InspectorCard>
 
       <InspectorCard
@@ -248,7 +234,7 @@ export const ClipPanel: React.FC<{
         resetDisabled={opacity >= 0.999 && !keys?.opacity}
         resetTip="Fully seen again, with no keyframes"
       >
-        <KeyedRange label="Opacity" value={opacityNow} min={0} max={1} step={0.01} shown={`${Math.round(opacityNow * 100)} %`} onChange={(v) => set('opacity', v)} keyed={keyed('opacity', opacityNow)} />
+        <KeyedRange label="Opacity" value={opacityNow} min={0} max={1} step={0.01} shown={`${Math.round(opacityNow * 100)} %`} onChange={(v) => set('opacity', v)} keyed={keyed('opacity', opacityNow)} def={1} />
       </InspectorCard>
 
       <InspectorCard
@@ -366,7 +352,7 @@ export const ClipPanel: React.FC<{
                 </button>
               ))}
             </div>
-            <InspectorRange label="Speed" value={speed} min={MIN_SPEED} max={MAX_SPEED} step={0.05} shown={`${Math.round(speed * 100)} %`} onChange={onSpeed} />
+            <InspectorRange label="Speed" value={speed} min={MIN_SPEED} max={MAX_SPEED} step={0.05} shown={`${Math.round(speed * 100)} %`} onChange={onSpeed} def={1} />
             <p className="text-[11px] text-slate-500">The clip gets shorter or longer with it, and so does its sound. Ctrl + R picks 100 % again.</p>
           </>
         )}
@@ -394,8 +380,8 @@ export const ClipPanel: React.FC<{
         resetDisabled={!clip.fadeIn && !clip.fadeOut && !transitionKind(clip)}
         resetTip="No fades, and a straight cut from the clip before"
       >
-        <InspectorRange label="Fade in" value={clip.fadeIn ?? 0} min={0} max={fadeMax} step={0.05} shown={`${(clip.fadeIn ?? 0).toFixed(2)} s`} onChange={(v) => onChange({ ...clip, fadeIn: v > 0 ? v : undefined })} />
-        <InspectorRange label="Fade out" value={clip.fadeOut ?? 0} min={0} max={fadeMax} step={0.05} shown={`${(clip.fadeOut ?? 0).toFixed(2)} s`} onChange={(v) => onChange({ ...clip, fadeOut: v > 0 ? v : undefined })} />
+        <InspectorRange label="Fade in" value={clip.fadeIn ?? 0} min={0} max={fadeMax} step={0.05} shown={`${(clip.fadeIn ?? 0).toFixed(2)} s`} onChange={(v) => onChange({ ...clip, fadeIn: v > 0 ? v : undefined })} def={0} />
+        <InspectorRange label="Fade out" value={clip.fadeOut ?? 0} min={0} max={fadeMax} step={0.05} shown={`${(clip.fadeOut ?? 0).toFixed(2)} s`} onChange={(v) => onChange({ ...clip, fadeOut: v > 0 ? v : undefined })} def={0} />
         {before ? (
           <>
             <div className="flex flex-col gap-1.5">

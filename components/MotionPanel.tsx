@@ -6,7 +6,7 @@ import { EMPTY_PATTERN } from '../services/motion/pattern';
 import type { CaptionStyle } from '../services/captionStyle';
 import { newTextItem, type TextItem } from '../services/textOverlay';
 import { TextMotionCanvas } from './TextMotionCanvas';
-import { FavouriteStar, type LibraryMarks } from './LibraryMarks';
+import { FavouriteStar, startCardDrag, type LibraryMarks } from './LibraryMarks';
 import { InspectorCard as Card, InspectorRange as Range, InspectorRow as Row, Segmented } from './InspectorCard';
 import { Select } from './Select';
 import { dropMine, MotionTuneCards, readMine, type MineMotion, type MotionTune } from './MotionTuneCards';
@@ -37,6 +37,8 @@ const keepRecent = (id: string) => {
   } catch {
     // Kept for this window only.
   }
+  // The Library's list of kinds counts Recent again.
+  window.dispatchEvent(new Event('dhvani-motion-recent'));
   return next;
 };
 
@@ -58,7 +60,7 @@ const sampleOf = (id: string, tune?: MotionTune): TextItem => ({
   ...(tune && Object.keys(tune).length ? { tune } : {}),
 });
 
-const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean; turn: number; onPick: (turns: boolean) => void; marks?: LibraryMarks; tune?: MotionTune; onDrop?: () => void }> = ({
+const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean; turn: number; onPick: (turns: boolean) => void; marks?: LibraryMarks; tune?: MotionTune; onDrop?: () => void; onPreview?: (id: string | null) => void }> = ({
   id,
   name,
   desc,
@@ -68,6 +70,7 @@ const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean
   marks,
   tune,
   onDrop,
+  onPreview,
 }) => {
   const [hover, setHover] = useState(false);
   const sample = useMemo(() => (id ? sampleOf(id, tune) : null), [id, tune]);
@@ -75,17 +78,26 @@ const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean
     <button
       type="button"
       aria-pressed={on}
+      data-lib-card={id && !onDrop ? `motion:${id}` : undefined}
+      draggable={Boolean(id && !onDrop)}
+      onDragStart={(e) => startCardDrag(e, `motion:${id}`)}
       onClick={(e) => onPick(e.ctrlKey || e.metaKey)}
-      onPointerEnter={() => setHover(true)}
-      onPointerLeave={() => setHover(false)}
+      onPointerEnter={() => {
+        setHover(true);
+        if (id) onPreview?.(id);
+      }}
+      onPointerLeave={() => {
+        setHover(false);
+        if (id) onPreview?.(null);
+      }}
       title={id ? `${name}: ${desc}\nCtrl + click: add to Take turns` : 'No animation: the caption just shows'}
       className="group text-left cursor-default min-w-0"
     >
-      <span className={`relative block rounded-lg border overflow-hidden ${on ? 'border-violet-400 ring-1 ring-violet-400' : turn ? 'border-sky-400/70' : 'border-edge hover:border-slate-500'}`}>
+      <span className={`relative block rounded-lg border overflow-hidden ${on ? 'border-white' : turn ? 'border-sky-400/70' : 'border-edge group-hover:border-slate-500'}`}>
         {sample ? (
-          <TextMotionCanvas item={sample} playing={hover || on} className="block w-full aspect-[16/10]" />
+          <TextMotionCanvas item={sample} playing={hover || on} className="block w-full aspect-video" />
         ) : (
-          <span className="flex items-center justify-center aspect-[16/10] bg-[radial-gradient(120%_90%_at_50%_0%,#2a2c33,#121316)] text-slate-500">
+          <span className="flex items-center justify-center aspect-video bg-[radial-gradient(120%_90%_at_50%_0%,#2a2c33,#121316)] text-slate-500">
             <Ban className="w-5 h-5" />
           </span>
         )}
@@ -107,7 +119,7 @@ const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean
         )}
         {turn > 0 && <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-sky-500 text-[10.5px] font-semibold text-white flex items-center justify-center">{turn}</span>}
       </span>
-      <span className={`block mt-0.5 px-0.5 text-[10.5px] truncate ${on ? 'text-violet-100' : 'text-slate-400'}`}>{name}</span>
+      <span className={`block mt-1 px-0.5 text-[11px] truncate ${on ? 'text-white' : 'text-slate-400 group-hover:text-slate-100'}`}>{name}</span>
     </button>
   );
 };
@@ -117,13 +129,19 @@ const motionMatches = (p: { name: string; desc: string; family: string }, q: str
 export const findMotions = (query: string) => PRESETS.filter((p) => motionMatches(p, query.trim().toLowerCase())).map((p) => p.id);
 /** The Effects Library tree's kinds of animation, under Text effects. */
 export const MOTION_KINDS: (Family | 'Recent' | 'Mine')[] = ['Mine', 'Recent', ...FAMILIES];
+/** How many each kind has now, in MOTION_KINDS' order (the Library's list of kinds): Mine and Recent as kept on this computer. */
+export const motionKindCounts = () => [
+  { id: 'Mine', count: readMine().length },
+  { id: 'Recent', count: readRecent().length },
+  ...FAMILIES.map((f) => ({ id: f as string, count: PRESETS.filter((p) => p.family === f).length })),
+];
 
 /** The library: find, families, where a click puts it, and the cards. */
 export const MotionLibrary: React.FC<{
   style: CaptionStyle;
   onStyleChange: (style: CaptionStyle) => void;
+  /** Where a click puts it: what is picked (a text, a caption), else every caption. */
   target: MotionTarget;
-  onTarget: (target: MotionTarget) => void;
   captionCount: number;
   /** The caption "This one" changes, and its own animation ('' for none). */
   caption: { label: string; motion: string } | null;
@@ -140,7 +158,11 @@ export const MotionLibrary: React.FC<{
   /** Only these animations, in this order (Favourites, Recently used); the cards don't scroll on their own. */
   only?: string[];
   marks?: LibraryMarks;
-}> = ({ style, onStyleChange, target, onTarget, captionCount, caption, text, onApply, onApplyTune, kind, query: queryFromLibrary, only, marks }) => {
+  /** Every kind showing: each kind's head says "Only these", which shows that kind alone (Mock D). */
+  onOnly?: (kind: Family | 'Recent' | 'Mine') => void;
+  /** Pointing at a card plays it on the picked text or caption in the Viewer; null when the pointer leaves. */
+  onPreview?: (id: string | null) => void;
+}> = ({ style, onStyleChange, target, captionCount, caption, text, onApply, onApplyTune, kind, query: queryFromLibrary, only, marks, onOnly, onPreview }) => {
   const [ownQuery, setQuery] = useState('');
   const [ownFamily, setFamily] = useState<Family | 'all' | 'recent' | 'mine'>('all');
   const [mine, setMine] = useState<MineMotion[]>(readMine);
@@ -218,32 +240,72 @@ export const MotionLibrary: React.FC<{
           />
         </label>
       )}
-      <div className="shrink-0 flex items-center">
-        <span role="group" aria-label="Apply to" title="Where a click on a card puts it" className="flex-1 flex rounded-lg border border-[#2a2c32] bg-[#16171b] p-0.5 text-[11px]">
-          {(
-            [
-              ['all', `All captions`, captionCount ? String(captionCount) : '', captionCount === 0, 'Every caption gets it (hand picks, Smart Auto and Take turns are cleared)'],
-              ['caption', 'This caption', '', !caption, caption ? `Only ${caption.label}` : 'Pick a caption first'],
-              ['text', 'Text', '', !text, text ? `The text "${text.label}"` : 'Pick a text on the T lanes first'],
-            ] as [MotionTarget, string, string, boolean, string][]
-          ).map(([id, label, count, off, tip]) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={target === id}
-              disabled={off}
-              title={tip}
-              onClick={() => onTarget(id)}
-              className={`flex-1 px-2 py-0.5 rounded-md cursor-default disabled:opacity-40 whitespace-nowrap ${target === id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}
-            >
-              {label}
-              {count && <span className="ml-1 text-slate-500 tabular-nums">{count}</span>}
-            </button>
-          ))}
+      {/* Where a click puts it follows what is picked (2026-12-19, docs/library-inspector-fix-mock.html): a text, a caption, else every caption */}
+      <div className="shrink-0 h-6 flex items-center gap-1.5 min-w-0 text-[11px] text-slate-400 border-b border-edge pb-1.5">
+        <span className="shrink-0">Adds to</span>
+        <span className="min-w-0 truncate font-semibold text-slate-100">
+          {target === 'text' && text ? `“${text.label.replace(/\n/g, ' / ')}”` : target === 'caption' && caption ? caption.label : captionCount ? `all ${captionCount} captions` : 'nothing yet'}
         </span>
+        <span className="flex-1" />
+        {target === 'all' && (
+          <span className="shrink-0 truncate text-[10px] text-slate-500" title="Pick a text on the timeline, or one caption, to give it an animation of its own">
+            {captionCount ? 'pick a text or caption for one' : 'pick a text first'}
+          </span>
+        )}
       </div>
       <div className={bare ? '' : 'flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5'}>
-        {family === 'mine' && !only ? (
+        {kind === 'all' && !only && !q ? (
+          // Every kind in one scroll, each under a head that stays at the top (the Library's list of kinds jumps here)
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
+              <MotionCard id="" name="None" desc="" on={current === ''} turn={0} onPick={() => pick('', false)} />
+            </div>
+            {(
+              [
+                ['Mine', mine.length],
+                ['Recent', recent.length],
+                ...FAMILIES.map((f) => [f, counts.get(f) ?? 0] as const),
+              ] as [Family | 'Recent' | 'Mine', number][]
+            )
+              .filter(([, n]) => n > 0)
+              .map(([k, n]) => (
+                <section key={k} aria-label={k} data-lib-sub={k} className="flex flex-col gap-1.5">
+                  <span className="sticky -top-3 z-[2] -mx-3 px-3 h-7 flex items-center gap-2 bg-slate-900 text-[10px] uppercase tracking-[0.06em] text-slate-500 font-semibold">
+                    {k}
+                    <span className="font-normal tabular-nums text-slate-600">{n}</span>
+                    <span className="flex-1" />
+                    {onOnly && (
+                      <button type="button" onClick={() => onOnly(k)} title={`Only ${k}`} className="normal-case tracking-normal font-normal text-[11px] text-indigo-300 hover:text-indigo-200 cursor-default">
+                        Only these
+                      </button>
+                    )}
+                  </span>
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
+                    {k === 'Mine'
+                      ? mine.map((m) => (
+                          <MotionCard
+                            key={m.name}
+                            id={m.id}
+                            name={m.name}
+                            desc={presetById(m.id)?.name ?? ''}
+                            on={false}
+                            turn={0}
+                            tune={m.tune}
+                            onPick={() => {
+                              onApply(m.id);
+                              onApplyTune?.(m.tune);
+                            }}
+                            onDrop={() => dropMine(m.name)}
+                          />
+                        ))
+                      : (k === 'Recent' ? recent.map((id) => presetById(id)!).filter(Boolean) : PRESETS.filter((p) => p.family === k)).map((p) => (
+                          <MotionCard key={`${k}-${p.id}`} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} marks={marks} onPreview={onPreview} />
+                        ))}
+                  </div>
+                </section>
+              ))}
+          </div>
+        ) : family === 'mine' && !only ? (
           mine.filter((m) => !q || m.name.toLowerCase().includes(q)).length === 0 ? (
             <p className="text-[12px] text-slate-500 px-1 py-4">Animations you keep with Save as Mine show here, with their length, letter gap, order and curves, in every project.</p>
           ) : (
@@ -274,7 +336,7 @@ export const MotionLibrary: React.FC<{
           <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
             {!q && !only && family === 'all' && <MotionCard id="" name="None" desc="" on={current === ''} turn={0} onPick={() => pick('', false)} />}
             {list.map((p) => (
-              <MotionCard key={p.id} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} marks={marks} />
+              <MotionCard key={p.id} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} marks={marks} onPreview={onPreview} />
             ))}
           </div>
         )}

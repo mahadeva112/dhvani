@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="bn"><head><meta charset="utf-8"><title>Effects Library — মূল অংশ আর উপ-অংশ</title>
+<style>
+:root{--panel:#16171a;--head:#1c1d21;--line:#090909;--edge:#26282d;--t1:#e6e7ea;--t2:#a3a6ae;--t3:#6b6f78;--ind:#6366f1;--ind2:#818cf8;--amb:#f59e0b}
+*{box-sizing:border-box}body{margin:0;background:#050506;color:var(--t1);font:12px/1.35 "Segoe UI",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.page{padding:24px 28px 60px}h1{font-size:18px;margin:0 0 6px;font-weight:600}h2{font-size:14px;margin:30px 0 10px}
+.sub0{color:var(--t2);font-size:13px;margin:0 0 18px;max-width:1150px}
+.row{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}.col{display:flex;flex-direction:column;gap:8px}
+.tag{font-size:13px;font-weight:600}.tag small{color:var(--t2);font-weight:400;margin-left:6px}.tag .rec{font-size:10px;background:rgba(99,102,241,.2);color:#c7d2fe;padding:1px 6px;border-radius:3px;margin-left:6px;vertical-align:1px}
+.notes{color:var(--t2);font-size:12.5px;margin:4px 0 0;padding-left:18px;max-width:470px}.notes li{margin:3px 0}.notes b{color:#fff;font-weight:600}
+.frame{width:470px;height:560px;background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+.frame.narrow{width:330px}
+.ph{height:30px;flex:none;display:flex;align-items:center;gap:4px;padding:0 6px 0 10px;background:var(--head);border-bottom:1px solid var(--line)}
+.ph .t{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#d4d6db}.sp{flex:1}
+.ib{width:26px;height:26px;display:grid;place-items:center;color:var(--t2);font-size:15px}
+.body{flex:1;display:flex;min-height:0}
+.rail{width:68px;flex:none;border-right:1px solid var(--line);background:#141518;padding:4px 0}
+.ri{height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#9499a3;font-size:10px;position:relative}
+.ri .ico{width:16px;height:14px;border:1.6px solid currentColor;border-radius:3px;display:block}
+.ri.on{color:#fff;background:rgba(255,255,255,.07)}.ri.on::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;background:var(--ind2)}
+.rsep{height:1px;background:#222428;margin:3px 10px}
+.lc{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.chips{display:flex;gap:4px;padding:8px 10px 4px}.chips.wrap{flex-wrap:wrap}
+.chips span{height:20px;padding:0 8px;display:inline-flex;align-items:center;border-radius:10px;font-size:10px;color:var(--t2);background:#1f2024}
+.chips span.on{color:#fff;background:rgba(99,102,241,.25)}
+.sh2{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--t3);padding:8px 10px 5px;display:flex;align-items:center;gap:6px;background:var(--panel)}
+.sh2 .rc{letter-spacing:0;color:#575b63}.sh2 .all{margin-left:auto;text-transform:none;letter-spacing:0;color:var(--ind2);font-size:11px}
+.sh2.stick{border-bottom:1px solid #1e2024;box-shadow:0 4px 6px -4px rgba(0,0,0,.6)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:0 10px 8px}.grid.g2{grid-template-columns:repeat(2,1fr)}
+.card{display:flex;flex-direction:column;gap:4px;min-width:0}
+.th{aspect-ratio:16/9;border-radius:3px;background:radial-gradient(110% 90% at 50% 0%,#2a2c33,#15161a);outline:1px solid #23252a;display:grid;place-items:center;position:relative;overflow:hidden}
+.th .smp{font-size:13px;font-weight:600;color:#fff}
+.card .nm{font-size:11px;color:#c8cbd2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card.hov .th{outline:1px solid #fff}.card.hov .nm{color:#fff}
+.prog{position:absolute;left:0;bottom:0;height:2px;width:45%;background:#fff}
+.th .ln{position:absolute;left:10%;bottom:18%;right:30%}.th .ln i{display:block;height:5px;background:#fff;margin-bottom:3px;border-radius:1px}.th .ln i+i{height:3px;width:60%;background:rgba(255,255,255,.55)}
+.th .l3bar{position:absolute;left:6%;bottom:18%;width:3px;height:15px;background:var(--ind2)}
+.sub{width:128px;flex:none;border-right:1px solid var(--line);background:#18191c;padding:0 0 6px;overflow:hidden}
+.subh{height:28px;display:flex;align-items:center;padding:0 6px 0 10px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--t3);border-bottom:1px solid #202227;margin-bottom:4px}.subh span{margin-left:auto;font-size:14px;color:var(--t2)}
+.si{height:24px;display:flex;align-items:center;padding:0 8px 0 10px;font-size:11px;color:#b9bcc4;position:relative}.si b{margin-left:auto;font-weight:400;color:#5d616a;font-size:10px}
+.si.on{color:#fff;background:rgba(99,102,241,.22)}.si.on b{color:#c7d2fe}
+.ssep{height:1px;background:#24262b;margin:4px 8px}
+.pathbar{height:30px;flex:none;display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid #1e2024;margin-bottom:8px}
+.pathbar b{font-size:12px;color:#fff;font-weight:600}.pathbar span{font-size:11px;color:var(--t3)}.sort{color:var(--t2)!important}
+.foot{height:24px;flex:none;display:flex;align-items:center;gap:10px;padding:0 10px;border-top:1px solid var(--line);background:var(--head);color:var(--t2);font-size:11px}
+.spy{height:30px;flex:none;display:flex;align-items:center;gap:2px;padding:0 6px;border-bottom:1px solid #1e2024;overflow:hidden;white-space:nowrap}
+.spy span{height:24px;display:inline-flex;align-items:center;padding:0 8px;font-size:11px;color:var(--t2);position:relative}
+.spy span.on{color:#fff}.spy span.on::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:2px;background:var(--ind2)}
+.spy .more{margin-left:auto;color:var(--t1)}
+.ddb{height:22px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;border:1px solid #2f3137;border-radius:3px;background:#0f1013;color:#fff!important;font-size:11px!important}.ddb span{color:var(--t3)}
+.menu{position:absolute;left:10px;top:28px;width:170px;background:#1e1f23;border:1px solid #33363c;border-radius:4px;box-shadow:0 10px 24px rgba(0,0,0,.6);padding:4px 0;z-index:3}
+.opt{height:24px;display:flex;align-items:center;padding:0 10px;font-size:11px;color:#d4d6db}.opt b{margin-left:auto;font-weight:400;color:var(--t3)}.opt.on{background:var(--ind);color:#fff}.opt.on b{color:#e0e7ff}
+.ib2{width:22px;height:22px;display:grid;place-items:center;border:1px solid #2f3137;border-radius:3px;color:var(--t1)!important;font-size:13px!important}
+.verdict{background:#0f1013;border:1px solid #1d1f24;border-radius:6px;padding:12px 14px;max-width:1150px;color:var(--t2);font-size:12.5px;margin:6px 0 0}.verdict b{color:#fff}
+.si.spy{color:#fff}.si.spy::before{content:"";position:absolute;left:0;top:5px;bottom:5px;width:2px;background:var(--ind2)}.si.spy b{color:#c7d2fe}
+.si.dim{color:#4c5058}.si.dim b{color:#3a3d44}
+.grid.cut{margin-top:-46px;opacity:.55}
+.srch{height:28px;flex:none;margin:8px 10px 2px;border:1px solid var(--ind);border-radius:3px;background:#0d0e11;display:flex;align-items:center;gap:6px;padding:0 8px;color:var(--t3);font-size:12px}.srch span{color:#fff}.srch i{margin-left:auto;font-style:normal;font-size:10px}
+mark{background:none;color:#fff;font-weight:700}
+.tag .best{font-size:10px;background:rgba(245,158,11,.18);color:#fbbf24;padding:1px 6px;border-radius:3px;margin-left:6px;vertical-align:1px}
+</style></head><body><div class="page">
+<h1>Effects Library — মূল অংশ (রেল) আর উপ-অংশ (Cinematic, Social, Elegant…)</h1>
+<p class="sub0">উদাহরণ Effects: আসল সংখ্যা — Cinematic 51 · Social 25 · Elegant 20 · Basic 20 · Letters 25 · Continuous 15 = 156, সাথে Mine আর Recent। Titles-এ ১১টা ভাগ, শুধু Lower thirds-এই 72টা। আকার Mock C-র মতো: 10/11/12 px, একটাই indigo, 1 px কালো রেখা।</p>
+<div class="row">
+<div class="col"><div class="tag">এখন <small>chip-এর সারি</small></div><div class="frame"><div class="ph"><span class="t">Effects Library</span><span class="sp"></span><span class="ib">⌕</span></div><div class="body"><div class="rail"><div class="ri"><i class="ico"></i>Favourites</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Media</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Styles</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Titles</div><div class="ri"><i class="ico"></i>Texts</div><div class="ri on"><i class="ico"></i>Effects</div><div class="ri"><i class="ico"></i>Screen</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Transitions</div><div class="ri"><i class="ico"></i>Looks</div></div><div class="lc">
+<div class="chips wrap"><span class="on">All</span><span>Mine</span><span>Recent</span><span>Cinematic</span><span>Social</span><span>Elegant</span><span>Basic</span><span>Letters</span><span>Continuous</span></div>
+<div class="sh2">Cinematic<span class="rc">51</span></div><div class="grid"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Subtle Tracking</div></div>
+<div class="card"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span></div><div class="nm">Slow Push</div></div>
+<div class="card"><div class="th"><span class="smp" style="font-style:italic">Motion</span></div><div class="nm">Trailer Slam</div></div>
+<div class="card"><div class="th"><span class="smp" style="text-shadow:0 0 8px #818cf8">Motion</span></div><div class="nm">Rack Focus</div></div>
+<div class="card"><div class="th"><span class="smp" style="filter:blur(.6px)">Motion</span></div><div class="nm">Tilt Settle</div></div>
+<div class="card"><div class="th"><span class="smp" style="transform:translateY(-3px)">Motion</span></div><div class="nm">Blur Rise</div></div></div>
+<div class="sh2">Social<span class="rc">25</span></div><div class="grid"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Hype Letters</div></div>
+<div class="card"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span></div><div class="nm">Hop Letters</div></div>
+<div class="card"><div class="th"><span class="smp" style="font-style:italic">Motion</span></div><div class="nm">Bounce Pop</div></div></div>
+</div></div></div><ul class="notes"><li>৯টা chip দুই লাইনে মোড়ানো — Titles-এ ১২টা হলে তিন লাইন, কার্ডের জায়গা খায়।</li><li>কোন ভাগে কটা আছে বোঝা যায় না; Mine/Recent আর আসল ভাগ একই রকম দেখায়।</li></ul></div>
+<div class="col"><div class="tag">Mock A <small>রেল › উপ-তালিকা › কার্ড</small></div><div class="frame"><div class="ph"><span class="t">Effects Library</span><span class="sp"></span><span class="ib">⌕</span></div><div class="body"><div class="rail"><div class="ri"><i class="ico"></i>Favourites</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Media</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Styles</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Titles</div><div class="ri"><i class="ico"></i>Texts</div><div class="ri on"><i class="ico"></i>Effects</div><div class="ri"><i class="ico"></i>Screen</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Transitions</div><div class="ri"><i class="ico"></i>Looks</div></div>
+<div class="sub"><div class="subh">Effects<span>‹</span></div><div class="si"><span>All</span><b>156</b></div><div class="ssep"></div><div class="si"><span>Mine</span><b>4</b></div><div class="si"><span>Recent</span><b>7</b></div><div class="ssep"></div><div class="si on"><span>Cinematic</span><b>51</b></div><div class="si"><span>Social</span><b>25</b></div><div class="si"><span>Elegant</span><b>20</b></div><div class="si"><span>Basic</span><b>20</b></div><div class="si"><span>Letters</span><b>25</b></div><div class="si"><span>Continuous</span><b>15</b></div></div>
+<div class="lc"><div class="pathbar"><b>Cinematic</b><span>51</span><span class="sp"></span><span class="sort">Name ⌄</span></div>
+<div class="grid g2"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Subtle Tracking</div></div>
+<div class="card hov"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span><span class=prog></span></div><div class="nm">Slow Push</div></div>
+<div class="card"><div class="th"><span class="smp" style="font-style:italic">Motion</span></div><div class="nm">Trailer Slam</div></div>
+<div class="card"><div class="th"><span class="smp" style="text-shadow:0 0 8px #818cf8">Motion</span></div><div class="nm">Rack Focus</div></div>
+<div class="card"><div class="th"><span class="smp" style="filter:blur(.6px)">Motion</span></div><div class="nm">Tilt Settle</div></div>
+<div class="card"><div class="th"><span class="smp" style="transform:translateY(-3px)">Motion</span></div><div class="nm">Blur Rise</div></div></div><div class="grid g2"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Vignette Rise</div></div>
+<div class="card"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span></div><div class="nm">Dolly Out</div></div>
+<div class="card"><div class="th"><span class="smp" style="font-style:italic">Motion</span></div><div class="nm">Lens Breath</div></div>
+<div class="card"><div class="th"><span class="smp" style="text-shadow:0 0 8px #818cf8">Motion</span></div><div class="nm">Title Sweep</div></div></div></div></div>
+<div class="foot"><span>51 effects · Cinematic</span><span class="sp"></span><span>Double-click = add</span></div></div><ul class="notes"><li><b>DaVinci-র Effects Library-র মতো তিন ধাপ</b>: রেলে মূল অংশ, পাশে সরু (128 px) উপ-তালিকা, ডানে কার্ড।</li><li>প্রতিটা উপ-অংশের পাশে সংখ্যা; All ওপরে, Mine/Recent আলাদা দাগের নিচে, তারপর আসল ভাগ।</li><li>কার্ডের ওপর এক লাইনে কোথায় আছি (Cinematic · 51) আর সাজানোর ক্রম; কার্ড দুই কলামে, বড়।</li><li>‹ চাপলে উপ-তালিকা ভাঁজ হয়ে মাথার dropdown হয়ে যায় (নিচে ৪ নম্বর)।</li></ul></div>
+<div class="col"><div class="tag">Mock B <small>এক স্ক্রল, ওপরে চলমান বার</small></div><div class="frame"><div class="ph"><span class="t">Effects Library</span><span class="sp"></span><span class="ib">⌕</span></div><div class="body"><div class="rail"><div class="ri"><i class="ico"></i>Favourites</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Media</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Styles</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Titles</div><div class="ri"><i class="ico"></i>Texts</div><div class="ri on"><i class="ico"></i>Effects</div><div class="ri"><i class="ico"></i>Screen</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Transitions</div><div class="ri"><i class="ico"></i>Looks</div></div><div class="lc">
+<div class="spy"><span>Mine</span><span>Recent</span><span class="on">Cinematic</span><span>Social</span><span>Elegant</span><span>Basic</span><span class="more">›</span></div>
+<div class="sh2 stick">Cinematic<span class="rc">51</span><span class="all">See all ›</span></div><div class="grid"><div class="card hov"><div class="th"><span class="smp" style="">Motion</span><span class=prog></span></div><div class="nm">Subtle Tracking</div></div>
+<div class="card"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span></div><div class="nm">Slow Push</div></div>
+<div class="card"><div class="th"><span class="smp" style="font-style:italic">Motion</span></div><div class="nm">Trailer Slam</div></div>
+<div class="card"><div class="th"><span class="smp" style="text-shadow:0 0 8px #818cf8">Motion</span></div><div class="nm">Rack Focus</div></div>
+<div class="card"><div class="th"><span class="smp" style="filter:blur(.6px)">Motion</span></div><div class="nm">Tilt Settle</div></div>
+<div class="card"><div class="th"><span class="smp" style="transform:translateY(-3px)">Motion</span></div><div class="nm">Blur Rise</div></div></div>
+<div class="sh2">Social<span class="rc">25</span><span class="all">See all ›</span></div><div class="grid"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Hype Letters</div></div>
+<div class="card"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span></div><div class="nm">Hop Letters</div></div>
+<div class="card"><div class="th"><span class="smp" style="font-style:italic">Motion</span></div><div class="nm">Bounce Pop</div></div>
+<div class="card"><div class="th"><span class="smp" style="text-shadow:0 0 8px #818cf8">Motion</span></div><div class="nm">Jelly</div></div>
+<div class="card"><div class="th"><span class="smp" style="filter:blur(.6px)">Motion</span></div><div class="nm">Swipe Up</div></div>
+<div class="card"><div class="th"><span class="smp" style="transform:translateY(-3px)">Motion</span></div><div class="nm">Swipe Left</div></div></div>
+<div class="sh2">Elegant<span class="rc">20</span><span class="all">See all ›</span></div><div class="grid"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Soft Fade</div></div>
+<div class="card"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span></div><div class="nm">Breathe</div></div>
+<div class="card"><div class="th"><span class="smp" style="font-style:italic">Motion</span></div><div class="nm">Silk</div></div></div>
+</div></div></div><ul class="notes"><li>সব ভাগ এক স্ক্রলে, প্রতিটার মাথা স্ক্রলের সময় ওপরে আটকে থাকে।</li><li>ওপরের বারে যে ভাগ চোখের সামনে, তার নিচে indigo দাগ সরে যায়; চাপলে সেখানে লাফ।</li><li>প্রতিটা ভাগের প্রথম ৬টা, “See all ›” = শুধু সেই ভাগ।</li><li>ভালো ঘুরে দেখার জন্য; কিন্তু 156টা কার্ডে লম্বা স্ক্রল।</li></ul></div>
+<div class="col"><div class="tag">Mock C <small>মাথায় dropdown</small></div><div class="frame"><div class="ph"><span class="t">Effects Library</span><span class="sp"></span><span class="ib">⌕</span></div><div class="body"><div class="rail"><div class="ri"><i class="ico"></i>Favourites</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Media</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Styles</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Titles</div><div class="ri"><i class="ico"></i>Texts</div><div class="ri on"><i class="ico"></i>Effects</div><div class="ri"><i class="ico"></i>Screen</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Transitions</div><div class="ri"><i class="ico"></i>Looks</div></div><div class="lc" style="position:relative">
+<div class="pathbar"><span class="ddb">Cinematic <span>51</span> ⌄</span><span class="sp"></span><span class="sort">Name ⌄</span></div>
+<div class="menu"><div class="opt"><span>All</span><b>156</b></div><div class="opt"><span>Mine</span><b>4</b></div><div class="opt"><span>Recent</span><b>7</b></div><div class="opt on"><span>Cinematic</span><b>51</b></div><div class="opt"><span>Social</span><b>25</b></div><div class="opt"><span>Elegant</span><b>20</b></div><div class="opt"><span>Basic</span><b>20</b></div><div class="opt"><span>Letters</span><b>25</b></div><div class="opt"><span>Continuous</span><b>15</b></div></div>
+<div class="grid"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Subtle Tracking</div></div>
+<div class="card"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span></div><div class="nm">Slow Push</div></div>
+<div class="card"><div class="th"><span class="smp" style="font-style:italic">Motion</span></div><div class="nm">Trailer Slam</div></div>
+<div class="card"><div class="th"><span class="smp" style="text-shadow:0 0 8px #818cf8">Motion</span></div><div class="nm">Rack Focus</div></div>
+<div class="card"><div class="th"><span class="smp" style="filter:blur(.6px)">Motion</span></div><div class="nm">Tilt Settle</div></div>
+<div class="card"><div class="th"><span class="smp" style="transform:translateY(-3px)">Motion</span></div><div class="nm">Blur Rise</div></div></div><div class="grid"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Vignette Rise</div></div>
+<div class="card"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span></div><div class="nm">Dolly Out</div></div>
+<div class="card"><div class="th"><span class="smp" style="font-style:italic">Motion</span></div><div class="nm">Lens Breath</div></div>
+<div class="card"><div class="th"><span class="smp" style="text-shadow:0 0 8px #818cf8">Motion</span></div><div class="nm">Title Sweep</div></div>
+<div class="card"><div class="th"><span class="smp" style="filter:blur(.6px)">Motion</span></div><div class="nm">Push Pull</div></div>
+<div class="card"><div class="th"><span class="smp" style="transform:translateY(-3px)">Motion</span></div><div class="nm">Haze In</div></div></div>
+</div></div></div><ul class="notes"><li>উপ-অংশ একটা dropdown-এ (সংখ্যা সহ) — কার্ড পুরো চওড়া পায়।</li><li>সবচেয়ে কম জায়গা লাগে, কিন্তু ভাগগুলো চোখে থাকে না: খুলে না দেখলে জানা যায় না কী আছে।</li></ul></div>
+</div>
+<h2>Mock A আরও দুই অবস্থায়</h2><div class="row">
+<div class="col"><div class="tag">A · Titles <small>অনেক ভাগ, বড় সংখ্যা</small></div><div class="frame"><div class="ph"><span class="t">Effects Library</span><span class="sp"></span><span class="ib">⌕</span></div><div class="body"><div class="rail"><div class="ri"><i class="ico"></i>Favourites</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Media</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Styles</div><div class="rsep"></div><div class="ri on"><i class="ico"></i>Titles</div><div class="ri"><i class="ico"></i>Texts</div><div class="ri"><i class="ico"></i>Effects</div><div class="ri"><i class="ico"></i>Screen</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Transitions</div><div class="ri"><i class="ico"></i>Looks</div></div>
+<div class="sub"><div class="subh">Titles<span>‹</span></div><div class="si"><span>All</span><b>181</b></div><div class="ssep"></div><div class="si on"><span>Lower thirds</span><b>72</b></div><div class="si"><span>Names</span><b>12</b></div><div class="si"><span>Titles</span><b>12</b></div><div class="si"><span>Quotes</span><b>10</b></div><div class="si"><span>Social</span><b>12</b></div><div class="si"><span>Info</span><b>12</b></div><div class="si"><span>News</span><b>10</b></div><div class="si"><span>Lists</span><b>8</b></div><div class="si"><span>Cinematic</span><b>23</b></div><div class="si"><span>Devotional</span><b>10</b></div><div class="ssep"></div><div class="si"><span>Behind person</span><b>6</b></div></div>
+<div class="lc"><div class="pathbar"><b>Lower thirds</b><span>72</span><span class="sp"></span><span class="sort">Name ⌄</span></div><div class="grid g2"><div class="card"><div class="th"><span class="l3bar"></span><span class="ln"><i></i><i></i></span></div><div class="nm">Clean</div></div><div class="card"><div class="th"><span class="l3bar"></span><span class="ln"><i></i><i></i></span></div><div class="nm">Warm bar</div></div><div class="card"><div class="th"><span class="l3bar"></span><span class="ln"><i></i><i></i></span></div><div class="nm">Box</div></div><div class="card"><div class="th"><span class="l3bar"></span><span class="ln"><i></i><i></i></span></div><div class="nm">Slide in</div></div><div class="card"><div class="th"><span class="l3bar"></span><span class="ln"><i></i><i></i></span></div><div class="nm">Underline</div></div><div class="card"><div class="th"><span class="l3bar"></span><span class="ln"><i></i><i></i></span></div><div class="nm">Right side</div></div></div></div></div>
+<div class="foot"><span>72 titles · Lower thirds</span></div></div><ul class="notes"><li>১১টা ভাগ এক কলামে পরিষ্কার পড়া যায় — chip-এ যা তিন লাইন হতো।</li><li>Behind person আলাদা দাগের নিচে, কারণ ওটা অন্য ট্র্যাকে (T2) যায়।</li></ul></div>
+<div class="col"><div class="tag">A · ভাঁজ করা <small>সরু Library</small></div><div class="frame narrow"><div class="ph"><span class="t">Effects Library</span><span class="sp"></span><span class="ib">⌕</span></div><div class="body"><div class="rail"><div class="ri"><i class="ico"></i>Favourites</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Media</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Styles</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Titles</div><div class="ri"><i class="ico"></i>Texts</div><div class="ri on"><i class="ico"></i>Effects</div><div class="ri"><i class="ico"></i>Screen</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Transitions</div><div class="ri"><i class="ico"></i>Looks</div></div>
+<div class="lc"><div class="pathbar"><span class="ddb">Cinematic <span>51</span> ⌄</span><span class="sp"></span><span class="ib2" title="Show the list">›</span></div><div class="grid g2"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Subtle Tracking</div></div>
+<div class="card"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span></div><div class="nm">Slow Push</div></div>
+<div class="card"><div class="th"><span class="smp" style="font-style:italic">Motion</span></div><div class="nm">Trailer Slam</div></div>
+<div class="card"><div class="th"><span class="smp" style="text-shadow:0 0 8px #818cf8">Motion</span></div><div class="nm">Rack Focus</div></div>
+<div class="card"><div class="th"><span class="smp" style="filter:blur(.6px)">Motion</span></div><div class="nm">Tilt Settle</div></div>
+<div class="card"><div class="th"><span class="smp" style="transform:translateY(-3px)">Motion</span></div><div class="nm">Blur Rise</div></div></div></div></div></div><ul class="notes"><li>Library সরু হলে (৩৮০ px-এর কম) বা ‹ চাপলে উপ-তালিকা লুকোয়, মাথায় dropdown আসে (Mock C-র মতো)।</li><li>› চাপলে তালিকা ফেরে; পছন্দটা মনে থাকে।</li></ul></div>
+</div>
+<h2>Mock D — A-র তালিকা + B-র এক স্ক্রল (সবচেয়ে ভালো)</h2><div class="row">
+<div class="col"><div class="tag">D · ঘুরে দেখা <small>তালিকা = সূচিপত্র</small><span class="best">সবচেয়ে ভালো</span></div><div class="frame"><div class="ph"><span class="t">Effects Library</span><span class="sp"></span><span class="ib">⌕</span></div><div class="body"><div class="rail"><div class="ri"><i class="ico"></i>Favourites</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Media</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Styles</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Titles</div><div class="ri"><i class="ico"></i>Texts</div><div class="ri on"><i class="ico"></i>Effects</div><div class="ri"><i class="ico"></i>Screen</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Transitions</div><div class="ri"><i class="ico"></i>Looks</div></div>
+<div class="sub"><div class="subh">Effects<span>‹</span></div><div class="si"><span>All</span><b>156</b></div><div class="ssep"></div><div class="si"><span>Mine</span><b>4</b></div><div class="si"><span>Recent</span><b>7</b></div><div class="ssep"></div><div class="si"><span>Cinematic</span><b>51</b></div><div class="si spy"><span>Social</span><b>25</b></div><div class="si"><span>Elegant</span><b>20</b></div><div class="si"><span>Basic</span><b>20</b></div><div class="si"><span>Letters</span><b>25</b></div><div class="si"><span>Continuous</span><b>15</b></div></div>
+<div class="lc">
+<div class="grid g2 cut"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Lens Breath</div></div><div class="card"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span></div><div class="nm">Title Sweep</div></div></div>
+<div class="sh2 stick">Social<span class="rc">25</span><span class="all">Only these</span></div>
+<div class="grid g2"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Hype Letters</div></div><div class="card"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span></div><div class="nm">Hop Letters</div></div><div class="card hov"><div class="th"><span class="smp" style="font-style:italic">Motion</span><span class=prog></span></div><div class="nm">Bounce Pop</div></div><div class="card"><div class="th"><span class="smp" style="text-shadow:0 0 8px #818cf8">Motion</span></div><div class="nm">Jelly</div></div><div class="card"><div class="th"><span class="smp" style="filter:blur(.6px)">Motion</span></div><div class="nm">Swipe Up</div></div><div class="card"><div class="th"><span class="smp" style="transform:translateY(-3px)">Motion</span></div><div class="nm">Swipe Left</div></div></div>
+<div class="sh2">Elegant<span class="rc">20</span></div>
+<div class="grid g2"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Soft Fade</div></div><div class="card"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span></div><div class="nm">Breathe</div></div></div>
+</div></div><div class="foot"><span>156 effects</span><span class="sp"></span><span>Social · 7–12 of 25</span></div></div><ul class="notes">
+<li>ডানে <b>সব ভাগ এক স্ক্রলে</b>; যে ভাগে আছেন তার মাথা ওপরে আটকে থাকে (এখানে Social)।</li>
+<li>তালিকা <b>ছাঁকনি নয়, সূচিপত্র</b>: “Social” চাপলে সেখানে লাফ; হাতে স্ক্রল করলে তালিকায় সেই ভাগ নিজে জ্বলে (বাঁয়ে indigo দাগ)।</li>
+<li>শুধু একটা ভাগ চাইলে মাথার “Only these” বা তালিকায় double-click; Esc = আবার সব।</li>
+<li>নিচে কোথায় আছেন: “Social · 7–12 of 25”। “Bounce Pop”-এর ওপর মাউস = Viewer-এ preview (যেমন আছে)।</li>
+</ul></div>
+<div class="col"><div class="tag">D · খোঁজা <small>“pop”</small></div><div class="frame"><div class="ph"><span class="t">Effects Library</span><span class="sp"></span><span class="ib" style="color:#fff">⌕</span></div><div class="body"><div class="rail"><div class="ri"><i class="ico"></i>Favourites</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Media</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Styles</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Titles</div><div class="ri"><i class="ico"></i>Texts</div><div class="ri on"><i class="ico"></i>Effects</div><div class="ri"><i class="ico"></i>Screen</div><div class="rsep"></div><div class="ri"><i class="ico"></i>Transitions</div><div class="ri"><i class="ico"></i>Looks</div></div>
+<div class="sub"><div class="subh">Effects<span>‹</span></div><div class="si"><span>All</span><b>6</b></div><div class="ssep"></div><div class="si dim"><span>Mine</span><b>0</b></div><div class="si"><span>Recent</span><b>1</b></div><div class="ssep"></div><div class="si"><span>Cinematic</span><b>1</b></div><div class="si spy"><span>Social</span><b>3</b></div><div class="si dim"><span>Elegant</span><b>0</b></div><div class="si"><span>Basic</span><b>1</b></div><div class="si"><span>Letters</span><b>1</b></div><div class="si dim"><span>Continuous</span><b>0</b></div></div>
+<div class="lc"><div class="srch">⌕ <span>pop</span><i>Esc</i></div>
+<div class="sh2">Recent<span class="rc">1</span></div><div class="grid g2"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Bounce <mark>Pop</mark></div></div></div>
+<div class="sh2">Cinematic<span class="rc">1</span></div><div class="grid g2"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm"><mark>Pop</mark> Focus</div></div></div>
+<div class="sh2 stick">Social<span class="rc">3</span></div><div class="grid g2"><div class="card"><div class="th"><span class="smp" style="">Motion</span></div><div class="nm">Bounce <mark>Pop</mark></div></div><div class="card"><div class="th"><span class="smp" style="letter-spacing:.18em">Motion</span></div><div class="nm"><mark>Pop</mark> Letters</div></div><div class="card"><div class="th"><span class="smp" style="font-style:italic">Motion</span></div><div class="nm">Word <mark>Pop</mark></div></div></div>
+</div></div><div class="foot"><span>6 found for “pop”</span></div></div><ul class="notes">
+<li>খুঁজলে প্রতিটা ভাগে শুধু মেলা জিনিস থাকে, তালিকার সংখ্যা বদলে যায় (Social 3, Cinematic 1…)।</li>
+<li>যে ভাগে কিছু মেলেনি সেটা ঝাপসা (Mine, Elegant, Continuous) — চাপা যায় না।</li>
+<li>Library সরু হলে তালিকা ভাঁজ হয়ে মাথার dropdown (Mock A-র ভাঁজ করা অবস্থার মতো)।</li>
+</ul></div>
+</div>
+<div class="verdict" style="margin-top:22px"><b>আমার সিদ্ধান্ত: Mock D</b>, জায়গা কম হলে ভাঁজ হয়ে dropdown। A-তে একটা ভাগ বাছলে বাকিগুলো লুকিয়ে যায় — কোন ভাগে আছে না জানলে একে একে ঢুকতে হয়; B-র chip-বারে ১১টা ভাগ ধরে না। D-তে দুটোই হয়: জানা থাকলে তালিকা থেকে লাফ, না জানলে স্ক্রল করে ঘুরে দেখা। Final Cut Pro-র Titles/Effects browser প্রায় এভাবেই চলে। <b>বানানোর সময় খেয়াল:</b> এক স্ক্রলে কয়েকশো নড়া-ছবি — শুধু পর্দায় দেখা কার্ডগুলোই আঁকা হবে, নইলে Library ভারী হবে।</div>
+</div></body></html>

@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.209',
+    changes: [
+      'Video edit\'s Library and Inspector are tidied as one: point at a title, look, caption style, effect or transition to see it on your own video first; drag a card onto a text, caption, clip or cut to put it there; right-click a card for more.',
+      'Titles and Effects list their kinds with counts beside the rail, every kind in one scroll; Screen text has its own panel beside Captions, and the Effects page no longer takes over the Inspector.',
+      'The Inspector shows what is picked at its top, lights only what you changed (each with its own reset), and texts and captions get Copy, Paste and Reset all; one indigo colour and one card and slider shape throughout.',
+    ],
+  },
+  {
     version: '1.5.208',
     changes: [
       'In Edit timing the Original\'s head counts its lines, and the corner under the track names is grey down to the scroll bar.',

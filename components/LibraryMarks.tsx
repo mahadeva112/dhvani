@@ -73,6 +73,16 @@ export const useLibraryMarks = (): LibraryMarks => {
  * has `group`), and always once it is a favourite. It sits inside the tile's
  * own button, so it is a span that acts as a button and keeps its click.
  */
+/**
+ * A Library card dragged onto the timeline (2026-12-19): it rides the Titles page's drag type, which the
+ * timeline already takes, as "lib:<kind>:<id>"; Video edit works out what it landed on.
+ */
+export const LIBRARY_DRAG = 'application/x-dhvani-title';
+export const startCardDrag = (e: React.DragEvent, card: string) => {
+  e.dataTransfer.setData(LIBRARY_DRAG, `lib:${card}`);
+  e.dataTransfer.effectAllowed = 'copy';
+};
+
 export const FavouriteStar: React.FC<{ marks?: LibraryMarks; kind: MarkKind; id: string; label: string; className?: string }> = ({ marks, kind, id, label, className = 'right-1 top-1' }) => {
   if (!marks || !id) return null;
   const on = marks.isFavourite(kind, id);

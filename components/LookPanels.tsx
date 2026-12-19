@@ -1,8 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { ArrowLeftToLine, ArrowRightToLine, Contrast, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeftToLine, ArrowRightToLine, Contrast, Trash2 } from 'lucide-react';
 import type { LaneClock } from './SyncEditTimeline';
 import { InspectorCard, InspectorRange } from './InspectorCard';
-import { FavouriteStar, type LibraryMarks } from './LibraryMarks';
+import { FavouriteStar, startCardDrag, type LibraryMarks } from './LibraryMarks';
 import { curveTables, lutApprox, unpackLut } from '../services/colourTools';
 import { LOOKS, MIN_LOOK_SECONDS, NEUTRAL_GRADE, lookDef, lookMath, normalizeGrade, svgMatrixValues, type GradeWheel, type LookGrade, type LookId, type LookMath, type VideoLook } from '../services/videoLooks';
 import { LookColor, LookSlider } from './TextLookSections';
@@ -186,7 +186,9 @@ export const FiltersPage: React.FC<{
   /** Only these looks, in this order (Favourites, Recently used); just the tiles. */
   only?: string[];
   marks?: LibraryMarks;
-}> = ({ still, onAdd, query, only, marks }) => {
+  /** Pointing at a tile shows the look on the picture (the Viewer's Preview); null when the pointer leaves. */
+  onPreview?: (look: { id: LookId; label: string } | null) => void;
+}> = ({ still, onAdd, query, only, marks, onPreview }) => {
   const prefix = useRef(`lt${Math.random().toString(36).slice(2, 8)}`).current;
   const bare = only !== undefined || query !== undefined;
   const found = query !== undefined ? findLooks(query) : null;
@@ -203,23 +205,28 @@ export const FiltersPage: React.FC<{
             type="button"
             onClick={() => {
               marks?.used('look', l.id);
+              onPreview?.(null);
               onAdd(l.id);
             }}
+            onPointerEnter={() => onPreview?.({ id: l.id, label: l.label })}
+            onPointerLeave={() => onPreview?.(null)}
+            onFocus={() => onPreview?.({ id: l.id, label: l.label })}
+            onBlur={() => onPreview?.(null)}
             title={`Add ${l.label} at the playhead`}
-            className="group flex flex-col gap-1 rounded-lg p-1 text-left hover:bg-slate-800/70 cursor-default"
+            data-lib-card={`look:${l.id}`}
+            draggable
+            onDragStart={(e) => startCardDrag(e, `look:${l.id}`)}
+            className="group flex flex-col text-left cursor-default min-w-0"
           >
-            <span className="relative block w-full aspect-video rounded-md overflow-hidden bg-slate-800 ring-1 ring-edge group-hover:ring-violet-400/60">
+            <span className="relative block w-full aspect-video rounded-lg overflow-hidden bg-slate-800 border border-edge group-hover:border-slate-500">
               {still ? (
                 <img src={still} alt="" draggable={false} className="w-full h-full object-cover" style={{ filter: `url(#${prefix}-${l.id})` }} />
               ) : (
                 <span className="absolute inset-0" style={{ background: 'linear-gradient(135deg,#c2410c,#0e7490 60%,#e2e8f0)', filter: `url(#${prefix}-${l.id})` }} />
               )}
-              <span className="absolute right-1 bottom-1 w-5 h-5 rounded bg-black/60 text-white grid place-items-center opacity-0 group-hover:opacity-100">
-                <Plus className="w-3.5 h-3.5" />
-              </span>
               <FavouriteStar marks={marks} kind="look" id={l.id} label={l.label} />
             </span>
-            <span className="text-[11.5px] text-slate-300 truncate px-0.5">{l.label}</span>
+            <span className="block mt-1 px-0.5 text-[11px] text-slate-400 group-hover:text-slate-100 truncate">{l.label}</span>
           </button>
         ))}
       </div>
@@ -368,7 +375,7 @@ export const LookInspector: React.FC<{
             </button>
           ))}
         </div>
-        <InspectorRange label="Strength" value={look.strength} min={0} max={1} step={0.05} shown={`${Math.round(look.strength * 100)} %`} onChange={(strength) => onChange({ ...look, strength })} />
+        <InspectorRange label="Strength" value={look.strength} min={0} max={1} step={0.05} shown={`${Math.round(look.strength * 100)} %`} onChange={(strength) => onChange({ ...look, strength })} def={1} />
       </InspectorCard>
       {look.look === 'grade' && <GradeCards grade={normalizeGrade(look.grade)} onChange={(grade) => onChange({ ...look, grade })} />}
       <InspectorCard icon={ArrowLeftToLine} title="Where" value={`${fmt(look.start)} – ${fmt(look.end)}`} foldable={false}>

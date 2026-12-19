@@ -1,6 +1,6 @@
 import React from 'react';
 import { ClipboardPaste, Contrast, Copy, FileVideo, FolderOpen, RotateCcw } from 'lucide-react';
-import { InspectorCard } from './InspectorCard';
+import { ChangedNote, InspectorCard } from './InspectorCard';
 import { lookDef, type VideoLook } from '../services/videoLooks';
 import { insertFrom, insertSpeed, keyBase, shiftKeys, videoInsertEnd, type MediaItem, type VideoInsert } from '../services/videoEdit';
 
@@ -48,7 +48,8 @@ export const resetClipAttributes = (clip: VideoInsert): VideoInsert => ({ ...cli
 export const clipIsPlain = (clip: VideoInsert) => !clip.transform && !clip.crop && (clip.opacity ?? 1) >= 0.999 && !clip.fadeIn && !clip.fadeOut && !clip.keys;
 
 /** The bar under the Clip inspector. */
-export const ClipAttributeBar: React.FC<{ clip: VideoInsert; copied: ClipAttributes | null; onCopy: () => void; onChange: (clip: VideoInsert) => void; locked: boolean }> = ({
+export const ClipAttributeBar: React.FC<{ clip: VideoInsert; copied: ClipAttributes | null; onCopy: () => void; onChange: (clip: VideoInsert) => void; locked: boolean; /** Settings that differ from how they start. */ changed?: number }> = ({
+  changed = 0,
   clip,
   copied,
   onCopy,
@@ -72,6 +73,7 @@ export const ClipAttributeBar: React.FC<{ clip: VideoInsert; copied: ClipAttribu
         <ClipboardPaste className="w-3.5 h-3.5" /> Paste
       </button>
       <span className="flex-1" />
+      <ChangedNote count={changed} className="mr-1" />
       <button
         type="button"
         onClick={() => onChange(resetClipAttributes(clip))}
@@ -161,5 +163,37 @@ export const ClipFilePanel: React.FC<{ clip: VideoInsert; limit: number; media: 
         </button>
       </div>
     </InspectorCard>
+  );
+};
+
+/**
+ * The bar under the Inspector for a text or a caption (2026-12-19, docs/library-inspector-polish-mock.html),
+ * as a clip's: Copy and Paste its look, how many settings differ from how they start, Reset all.
+ */
+export const AttributeBar: React.FC<{
+  what: string;
+  copyTip: string;
+  onCopy: () => void;
+  onPaste: (() => void) | null;
+  onReset: (() => void) | null;
+  resetTip: string;
+  changed?: number;
+}> = ({ what, copyTip, onCopy, onPaste, onReset, resetTip, changed = 0 }) => {
+  const button =
+    'h-7 px-2 rounded-md text-[11.5px] text-slate-300 hover:text-white hover:bg-white/[0.07] disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-slate-300 flex items-center gap-1.5 cursor-default';
+  return (
+    <div className="shrink-0 h-10 border-t border-edge flex items-center gap-0.5 px-2">
+      <button type="button" onClick={onCopy} className={button} title={copyTip}>
+        <Copy className="w-3.5 h-3.5" /> Copy
+      </button>
+      <button type="button" onClick={onPaste ?? undefined} disabled={!onPaste} className={button} title={onPaste ? `Paste the copied look on this ${what}` : `Copy a ${what}’s look first`}>
+        <ClipboardPaste className="w-3.5 h-3.5" /> Paste
+      </button>
+      <span className="flex-1" />
+      <ChangedNote count={changed} className="mr-1" />
+      <button type="button" onClick={onReset ?? undefined} disabled={!onReset} className={button} title={resetTip}>
+        <RotateCcw className="w-3.5 h-3.5" /> Reset all
+      </button>
+    </div>
   );
 };

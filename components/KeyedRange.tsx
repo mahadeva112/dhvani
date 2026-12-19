@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Diamond } from 'lucide-react';
 import { KEY_SNAP, easeAt, keyIndexAt, withEase, withKey, withoutKey, type ClipKeys, type KeyEase, type KeyParam } from '../services/videoEdit';
+import { RowReset, differs } from './InspectorCard';
 
 /*
  * A setting's slider with Resolve's keyframe buttons: the diamond adds a
@@ -149,11 +150,16 @@ export const KeyedRange: React.FC<{
   shown: string;
   onChange: (v: number) => void;
   keyed: KeyControl;
-}> = ({ label, value, min, max, step, shown, onChange, keyed }) => {
+  /** How it starts: a changed value (with no keyframes) lights and gets its own ↺. */
+  def?: number;
+}> = ({ label, value, min, max, step, shown, onChange, keyed, def }) => {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  // With keyframes the value moves over time: its keyframes say so, in amber, not "changed".
+  const changed = keyed.state === 'none' && differs(value, def, step);
   return (
-  <div className="flex items-center gap-1.5 min-w-0 text-[12px]">
-    <span className={`w-[76px] shrink-0 truncate ${keyed.state === 'none' ? 'text-slate-400' : 'text-amber-200/90'}`} title={label}>
+  // The one slider row of the Inspector (2026-12-19): label set right, slider, value box, ‹ ◆ ›, ↺ — as InspectorRange.
+  <div className="flex items-center gap-1.5 h-[26px] min-w-0" data-changed={def !== undefined ? String(changed) : undefined}>
+    <span className={`ve-small w-[84px] shrink-0 text-right text-[11px] truncate ${keyed.state !== 'none' ? 'text-amber-200/90' : changed ? 'text-white' : 'text-slate-400'}`} title={label}>
       {label}
     </span>
     <input
@@ -167,9 +173,9 @@ export const KeyedRange: React.FC<{
       disabled={Boolean(keyed.blocked) && keyed.state !== 'none'}
       title={Boolean(keyed.blocked) && keyed.state !== 'none' ? keyed.blocked ?? undefined : undefined}
       aria-label={label}
-      className={`flex-1 min-w-0 ${keyed.state === 'none' ? 'accent-violet-500' : 'accent-amber-400'}`}
+      className={`flex-1 min-w-0 h-[14px] ${keyed.state !== 'none' ? 'accent-amber-400' : changed ? 'accent-indigo-400' : 'accent-slate-300'}`}
     />
-    <span className="w-[50px] shrink-0 text-right font-mono text-slate-100 tabular-nums truncate">{shown}</span>
+    <span className={`w-[58px] h-[22px] shrink-0 px-1.5 rounded-[2px] border border-black bg-[#0c0d0f] text-right font-mono text-[13px] leading-[20px] tabular-nums truncate ${changed ? 'text-indigo-300' : 'text-slate-100'}`}>{shown}</span>
     {/* The arrows keep their room, so the sliders line up whether a setting has keyframes or not. */}
     <button
       type="button"
@@ -208,6 +214,7 @@ export const KeyedRange: React.FC<{
     >
       <ChevronRight className="w-3 h-3" />
     </button>
+    {def !== undefined && <RowReset changed={changed} label={label} onReset={() => onChange(def)} />}
     {menu && keyed.onEase && <KeyEaseMenu at={menu} current={keyed.ease ?? null} onPick={keyed.onEase} onClose={() => setMenu(null)} title={`${label}: to the next keyframe`} />}
   </div>
   );
