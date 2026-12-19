@@ -5370,7 +5370,8 @@ export const SyncEditTimeline: React.FC<{
   /** One track's header, as its lane: name, clips, mute, solo, level and menu; drag it to move the track. */
   /** "N Clips" under a sound head's name, as DaVinci's tracks say (placed by index.css); Edit timing too since its Mock B (2026-12-19). */
   const clipCountTag = (n: number) => <span data-clip-count className="text-[10px] text-slate-400 tabular-nums pointer-events-none">{n} {n === 1 ? 'Clip' : 'Clips'}</span>;
-  const sourceClipCount = Math.max(1, chunks.filter((c) => c.original && !c.file).length);
+  // Edit timing counts the Original's lines, drawn there as clips one by one; Video edit keeps its own count (the whole source is one clip there).
+  const sourceClipCount = compactVideo ? Math.max(1, chunks.filter((c) => c.original && !c.file).length) : baseReport.units.length;
   const dubClipCount = chunks.filter((c) => !c.file && !c.original).length;
   const trackHeadFor = (track: AudioTrack) => {
     const own = chunks.filter((c) => c.file && c.lane === trackLane(track.id));
@@ -6808,7 +6809,7 @@ export const SyncEditTimeline: React.FC<{
       {/* A plain scrollbar under the lanes, as in Resolve and REAPER: drag it to scroll, drag an end to zoom (Edit timing and Video edit alike) */}
       {(
         <div className={`grid ${headCols} shrink-0 ${compactVideo ? '-mt-1' : 'py-1 bg-slate-900 border-t border-black/50'}`}>
-          <span aria-hidden="true" className={compactVideo ? undefined : 'border-r border-black/50 -my-1'} />
+          <span aria-hidden="true" className={compactVideo ? undefined : 'bg-[#212126] border-r border-[#090909] -my-1'} />
           <div className="px-1">
             <TimelineScrollbar
               total={scrollEnd}

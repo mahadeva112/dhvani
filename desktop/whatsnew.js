@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.208',
+    changes: [
+      'In Edit timing the Original\'s head counts its lines, and the corner under the track names is grey down to the scroll bar.',
+    ],
+  },
+  {
     version: '1.5.207',
     changes: [
       'Edit timing looks like Video edit: DaVinci\'s track heads and lines, green clips (By line is in ⋯), and a clip count under each track\'s name.',
