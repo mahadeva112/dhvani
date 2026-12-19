@@ -128,11 +128,12 @@ const wordScript = (token: string): string | null => {
 
 /**
  * The scripts whose clause-end word list is sure enough to close a whole cue
- * on it. Kannada's verb endings (ತ್ತದೆ, ಿದೆ, ಿಲ್ಲ) and Telugu's (తుంది, ాడు,
- * న్నారు) do not end nouns; the few that do are in NOT_FINITE (మంది). Elsewhere a verb ending also ends nouns (Tamil -ம்: போவோம் "we will
- * go", மரம் "tree"), so there it only places the line break inside a cue.
+ * on it: their verb lists and endings are verb-only (Kannada ತ್ತದೆ, Telugu
+ * తుంది, Tamil கிறது, Odia ୁଛି), and the few nouns that share an ending are
+ * in NOT_FINITE (Telugu మంది, Odia ଶାନ୍ତି). Malayalam is left out: its future
+ * -ും is also "also, and" (പലരും), so there a verb only places the line break.
  */
-const CUE_CLOSING_SCRIPTS = new Set(['dev', 'beng', 'knda', 'telu']);
+const CUE_CLOSING_SCRIPTS = new Set(['dev', 'beng', 'gujr', 'guru', 'orya', 'taml', 'knda', 'telu']);
 
 const bufScript = (buf: TimedWord[]) => {
   for (const word of buf) {
