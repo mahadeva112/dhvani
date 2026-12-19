@@ -21,7 +21,7 @@ import { draggingCard, idsOf, useLibraryMarks, type MarkKind } from './LibraryMa
 import { MainTransformPanel } from './MainTransformPanel';
 import { EASES, KeyEaseMenu } from './KeyedRange';
 import { ColourScopes } from './ColourScopes';
-import { newMarker, sortMarkers } from './TimelineMarkers';
+import { markerHue, markerName, newMarker, sortMarkers } from './TimelineMarkers';
 import { lookAt, lookDef, lookMath, newLook, type LookId, type VideoLook } from '../services/videoLooks';
 import { setCutFx, type CutFx, type CutFxKind } from '../services/cutFx';
 import { TextMotionCanvas } from './TextMotionCanvas';
@@ -5789,7 +5789,7 @@ const ProjectPanel: React.FC<{
       </ul>
       {!captionsShown && captions > 0 && <p className="px-1 text-[11px] text-slate-500">The captions are hidden in the preview only (CC on the picture).</p>}
       <div className="flex items-center gap-1.5 px-0.5 pt-1">
-        <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold" title="Shift + M on the timeline marks the playhead, for notes of your own. Nothing renders or exports them.">Markers{markers.length ? ` · ${markers.length}` : ''}</span>
+        <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold" title="Shift + M on the timeline marks the playhead, as in DaVinci: double-click a marker there for its name, notes, colour and duration; Shift + ↑ ↓ go from one to the next. Nothing renders or exports them.">Markers{markers.length ? ` · ${markers.length}` : ''}</span>
         <span className="flex-1" />
         {onMarkersChange && (
           <button
@@ -5807,10 +5807,11 @@ const ProjectPanel: React.FC<{
         <ul className="rounded-xl border border-edge bg-[#0f1013] overflow-hidden">
           {markers.map((m, n) => (
             <li key={m.id} className={`group flex items-center gap-2 px-2 h-9 text-[12px] ${n ? 'border-t border-edge' : ''}`}>
-              <span aria-hidden="true" className="w-2 h-2 rotate-45 shrink-0 bg-amber-400" />
-              <button type="button" onClick={() => onSeek(m.time)} title="Go there" className="font-mono tabular-nums text-slate-400 hover:text-white cursor-default">
+              <span aria-hidden="true" title={m.color ?? 'Blue'} className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: markerHue(m) }} />
+              <button type="button" onClick={() => onSeek(m.time)} title={`Go to ${markerName(m, markers)}`} className="font-mono tabular-nums text-slate-400 hover:text-white cursor-default">
                 {formatCaptionTime(m.time)}
               </button>
+              {m.name && <span className="max-w-[6rem] truncate text-slate-300 font-medium">{m.name}</span>}
               <input
                 key={m.note}
                 defaultValue={m.note}

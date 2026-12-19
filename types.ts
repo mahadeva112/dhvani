@@ -652,11 +652,17 @@ export interface SubtitleEdit {
   basis: string;
 }
 
-/** A marker on the Edit timing timeline: a time and the editor's note. */
+/** A marker on the Edit timing timeline: a time and the editor's note, as Resolve's markers. */
 export interface TimelineNote {
   id: string;
   time: number;
   note: string;
+  /** Resolve's marker name; empty: "Marker N". */
+  name?: string;
+  /** One of Resolve's marker colours by name; none: Blue, Resolve's own. */
+  color?: string;
+  /** Seconds a duration marker runs; none or 0: a single point. */
+  duration?: number;
 }
 
 /** A line the translation's meaning check still doubts after every fix. */

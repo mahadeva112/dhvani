@@ -59,7 +59,7 @@ import { timecodeFps } from '../services/timecode';
 
 /** Video edit's playback keys, in its timecode's hover tip. */
 const VIDEO_PLAY_KEYS = 'Space: play or pause · J ◀ K ■ L ▶ (again: 2×, 4×, 8×) · K + J/L or ← →: one frame · Shift + ← →: a second\nI / O: where the MP4 starts and ends · Alt + X: clear them';
-import { MarkerFlags, MarkerLines, MarkerList, newMarker, sortMarkers } from './TimelineMarkers';
+import { MarkerFlags, MarkerLines, markerBeside, newMarker, sortMarkers } from './TimelineMarkers';
 import type { TimelineNote } from '../types';
 import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
 import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, isStreamedAudio, wantsDetail, type WaveAudio } from '../services/waveform';
@@ -1261,8 +1261,11 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
       ['Shift + drag', 'Ripple: push the lines after along'],
       ['Drag a cut', 'Move it: both parts follow (Shift: one part)'],
       ['Esc while dragging', 'Put it back'],
-      ['Shift + M', 'Marker at the playhead'],
+      ['Shift + M', 'Marker at the playhead (on one: edit it)'],
+      ['Shift + ↑  Shift + ↓', 'Previous, next marker'],
       ['Right-click the ruler', 'Marker there'],
+      ['Double-click a marker', 'Name, notes, colour, duration'],
+      ['Right-click a marker', 'Its colour, delete'],
       ['=  −', 'Zoom in, out'],
       ['Shift + Z', 'Whole track, and back'],
       ['Scroll  Ctrl + scroll', 'Move, zoom'],
@@ -4757,6 +4760,13 @@ export const SyncEditTimeline: React.FC<{
     if (e.key === 'Home') jumpTo(zoom.start);
     else if (e.key === 'End') jumpTo(mediaEnd);
     else if (e.shiftKey && e.key.toLowerCase() === 'z') zoom.toggleFit();
+    // Resolve's marker keys: Shift + M a marker at the playhead (on one, its dialog), Shift + ↑ ↓ the one before, after.
+    else if (onMarkersChange && e.shiftKey && e.key.toLowerCase() === 'm') addMarker();
+    else if (onMarkersChange && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      const next = markerBeside(markers, getLiveTime?.() ?? currentTime, e.key === 'ArrowDown' ? 1 : -1);
+      if (next) jumpTo(next.time);
+      else say(markers.length ? `No marker ${e.key === 'ArrowDown' ? 'after' : 'before'} the playhead.` : 'No markers yet: Shift + M puts one at the playhead.');
+    }
     else return;
     e.preventDefault();
   };
@@ -5964,7 +5974,7 @@ export const SyncEditTimeline: React.FC<{
             </>
           )}
           {onMarkersChange && !compactVideo && (
-            <ToolButton label="Marker" shortcut="Shift + M" hint="Puts a marker with a note at the playhead, for you to come back to. Right-click the ruler to put one there. It doesn't change the dub." pressed={false} onClick={() => addMarker()}>
+            <ToolButton label="Marker" shortcut="Shift + M" hint="Puts a marker at the playhead, as in DaVinci: double-click it for a name, notes, colour and duration, right-click it for its colour; Shift + ↑ ↓ go from marker to marker. Right-click the ruler to put one there. It doesn't change the dub." pressed={false} onClick={() => addMarker()}>
               <Flag className="w-4 h-4" />
             </ToolButton>
           )}
@@ -6175,17 +6185,6 @@ export const SyncEditTimeline: React.FC<{
         </span>
       </div>
       {status.notice && <p className="text-[12px] text-amber-300">{status.notice}</p>}
-      {onMarkersChange && (
-        <MarkerList
-          markers={markers}
-          onJump={(m) => {
-            zoom.setFollow(true);
-            onSeek(m.time);
-            setEditingMarker(m.id);
-          }}
-        />
-      )}
-
 
       {/* A track's height being dragged: which track, and how tall against its own size */}
       {heightTip && (
