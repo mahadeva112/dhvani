@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Timeline lines — better mock</title>
+<style>
+  * { box-sizing:border-box; margin:0; }
+  body { background:#0b0c0d; color:#e4e5e9; font:12px/1.35 "Segoe UI", system-ui, sans-serif; padding:20px 24px 40px; }
+  h1 { font-size:12px; margin-bottom:4px; }
+  p.lead { color:#8a8c95; font-size:11px; margin-bottom:16px; max-width:1060px; }
+  .row { display:flex; flex-wrap:wrap; gap:26px; align-items:flex-start; }
+  .col h2 { font-size:12px; margin-bottom:6px; }
+  .col h2 span { color:#a5b4fc; font-size:10px; background:#2b2d40; border-radius:3px; padding:1px 6px; margin-left:6px; font-weight:500; }
+  .mono { font-family:"JetBrains Mono", Consolas, monospace; }
+
+  .tl { width:520px; border-radius:6px; overflow:hidden; display:grid; grid-template-columns:220px 1fr; }
+  .h, .l { position:relative; }
+  .l { overflow:hidden; }
+  .clip { position:absolute; top:3px; bottom:3px; border-radius:2px; overflow:hidden; }
+  .clip .nm { position:absolute; left:0; right:0; bottom:0; height:14px; padding:0 4px; font-size:9px; line-height:14px; color:rgba(255,255,255,.9); background:rgba(0,0,0,.22); white-space:nowrap; overflow:hidden; }
+  .clip svg { position:absolute; left:0; top:1px; width:100%; }
+  .play { position:absolute; top:0; bottom:0; width:1px; background:#e5484d; z-index:3; }
+
+  .top { display:flex; align-items:center; gap:5px; height:22px; }
+  .badge { min-width:32px; height:19px; padding:0 5px; border-radius:4px; display:grid; place-items:center; font:600 10px "JetBrains Mono", monospace; }
+  .ic { width:20px; height:20px; display:grid; place-items:center; border-radius:4px; font-size:12px; color:#8f919a; }
+  .ic.on { color:#7dd3fc; background:rgba(56,189,248,.14); }
+  .sm { width:19px; height:17px; border-radius:3px; display:grid; place-items:center; font-size:10px; font-weight:700; }
+  .db { margin-left:auto; font:10px "JetBrains Mono", monospace; }
+  .name { font-weight:600; font-size:11px; }
+  .cnt { font-size:10px; }
+
+  /* ===== NOW ===== */
+  .now { border:1px solid #000; background:#18191c; }
+  .now .tc { height:34px; display:flex; align-items:center; justify-content:center; font-size:18px; color:#fff; border-bottom:1px solid #2a2b30; border-right:1px solid #000; }
+  .now .ru { height:34px; border-bottom:1px solid #2a2b30; background:#16171a; }
+  .now .h { background:#18191c; border-right:1px solid #000; border-bottom:1px solid #2a2b30; padding:4px 8px 0 18px; }
+  .now .l { background:#141518; border-bottom:1px solid #2a2b30; }
+  .now .edge { position:absolute; left:9px; top:6px; bottom:6px; width:3px; border-radius:0 3px 3px 0; }
+  .now .badge { background:#1f2937; box-shadow:inset 0 0 0 1px #334155; color:#cbd5e1; }
+  .now .badge.live { background:#4a2328; color:#f6c1c5; box-shadow:inset 0 0 0 1px #6b2e35; }
+  .now .sm { border:1px solid #334155; color:#94a3b8; }
+  .now .db { color:#a5b4fc; }
+  .now .nameRow { border-top:1px solid #2a2b30; margin:3px -8px 0 -18px; padding:2px 8px 0 18px; }
+  .now .cnt { color:#8a8c95; }
+  .now .div5 { grid-column:1/-1; height:5px; background:#334155; border-top:1px solid #020617; border-bottom:1px solid #020617; position:relative; }
+  .now .div5.grip::after { content:""; position:absolute; left:50%; top:0; width:40px; height:2px; margin-left:-20px; background:#94a3b8; border-radius:2px; }
+  .now .empty { border-bottom:1px solid #2a2b30; }
+
+  /* ===== BETTER: measured from your DaVinci screenshot (2026-12-19) =====
+     head #212126; every line 1 px #090909 (between tracks, under the buttons' row, the left column at 3 px,
+     the badge's own cell); group dividers 1 black + 3 px #3a3a3a + 1 black, no grip; badge #48292b with a #963a34 rim. */
+  .better { --head:#212126; --line:#090909; --lane:#16171a; border:1px solid #000; background:var(--head); }
+  .better .tc { height:34px; display:flex; align-items:center; justify-content:center; font-size:18px; color:#c9cbd2; background:var(--head);
+                box-shadow:inset -1px 0 0 #000, inset 0 -1px 0 var(--line); }
+  .better .ru { height:34px; background:#1b1c20; box-shadow:inset 0 -1px 0 var(--line); position:relative; }
+  .better .ru::before { content:""; position:absolute; left:0; right:0; bottom:0; height:6px; background:repeating-linear-gradient(90deg,#3a3b42 0 1px,transparent 1px 12px); }
+  .better .ru::after  { content:""; position:absolute; left:0; right:0; bottom:0; height:11px; background:repeating-linear-gradient(90deg,#5a5b63 0 1px,transparent 1px 120px); }
+  .better .h { background:var(--head); padding:0 8px 0 0; box-shadow:inset -1px 0 0 #000, inset 0 -1px 0 var(--line); }
+  .better .l { background:var(--lane); box-shadow:inset 0 -1px 0 var(--line); }
+  /* the left column: your track colour in DaVinci's 3 px strip, then its black line */
+  .better .edge { position:absolute; left:0; top:0; bottom:1px; width:3px; }
+  .better .h:not(.empty)::before { content:""; position:absolute; left:3px; top:0; bottom:1px; width:1px; background:var(--line); }
+  /* the buttons' row: 27 px, a black line under it; the badge in its own cell between two black lines */
+  .better .top { height:27px; padding-left:82px; gap:6px; position:relative; box-shadow:inset 0 -1px 0 var(--line); }
+  .better .top::before, .better .top::after { content:""; position:absolute; top:0; bottom:0; width:1px; background:var(--line); }
+  .better .top::before { left:42px; } .better .top::after { left:81px; }
+  .better .small .top { box-shadow:none; }
+  .better .badge { position:absolute; left:46px; top:4px; min-width:31px; height:19px; color:#f1d9da; background:#48292b; box-shadow:inset 0 0 0 1px #963a34; border-radius:3px; }
+  .better .sm { color:#a7a9b0; background:#33343a; }
+  .better .sm.solo { color:#111; background:#e2e3e8; }
+  .better .sm.mute { color:#fff; background:#e61b1b; }
+  .better .db { color:#8f919a; }
+  .better .ic { color:#8f919a; }
+  .better .nameRow { padding:6px 0 0 8px; color:#eceef2; }
+  .better .cnt { padding-left:8px; color:#8f919a; }
+  .better .small .nameRow, .better .small .cnt { display:none; }
+  .better .gdiv { grid-column:1/-1; height:5px; background:#3a3a3a; box-shadow:inset 0 1px 0 #000, inset 0 -1px 0 #000; }
+  .better .empty { box-shadow:inset 0 -1px 0 var(--line); }
+  .better .empty.h { box-shadow:inset -1px 0 0 #000, inset 0 -1px 0 var(--line); }
+  .notes { margin-top:20px; max-width:1060px; display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px 22px; font-size:11px; color:#9a9ca5; }
+  .notes b { color:#e4e5e9; }
+  .zoom { margin-top:22px; display:flex; flex-wrap:wrap; gap:26px; }
+  .zoom .box { width:520px; height:150px; overflow:hidden; border-radius:6px; position:relative; }
+  .zoom .box > div { transform:scale(2.2) translate(0,-118px); transform-origin:0 0; position:absolute; left:0; }
+  .zoom h3 { font-size:11px; color:#9a9ca5; margin-bottom:4px; font-weight:500; }
+</style>
+</head>
+<body>
+<h1>Timeline lines — better mock</h1>
+<p class="lead">Lines measured pixel by pixel from your DaVinci screenshot. Every feature of yours stays: badges, →|, the captions on/off, S / M, dB, the clip counts, each track's colour, small tracks hiding their words. Only the lines and the heads' boxes change.</p>
+
+<div class="row">
+  <div class="col"><h2>Now</h2><div class="tl now" id="now"></div></div>
+  <div class="col"><h2>Better <span>clean lines</span></h2><div class="tl better" id="better"></div></div>
+</div>
+
+<div class="zoom">
+  <div><h3>Now, close up</h3><div class="box"><div class="tl now" id="nowZ"></div></div></div>
+  <div><h3>Better, close up</h3><div class="box"><div class="tl better" id="betterZ"></div></div></div>
+</div>
+
+<div class="notes">
+  <div><b>Group dividers</b>: as DaVinci draws them: a black line, a 3 px grey band, a black line. No grip</div>
+  <div><b>Buttons' row</b>: 27 px tall with a black line under it, on every track tall enough for a name</div>
+  <div><b>Badge cell</b>: the badge sits in its own box, a black line either side, dark red with a red rim</div>
+  <div><b>Between tracks</b>: one black 1 px line, the same in the heads and the lanes</div>
+  <div><b>Left column</b>: your track colour in DaVinci's 3 px strip, then a black line down every track</div>
+  <div><b>Heads</b>: DaVinci's grey, #212126; the timecode in soft grey</div>
+  <div><b>Kept, all yours</b>: →|, captions on/off, S white when solo, M red when muted, dB, clip counts, small tracks hiding their words</div>
+</div>
+
+<script>
+function wave(w, h, seed) {
+  let s = seed; const r = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const mid = h / 2, top = [], bot = [];
+  for (let x = 0; x <= w; x += 2) { const a = Math.max(.06, r() * (Math.sin(x / 17 + seed) > -.3 ? 1 : .15)); top.push(`${x},${(mid - a * mid * .9).toFixed(1)}`); bot.unshift(`${x},${(mid + a * mid * .9).toFixed(1)}`); }
+  return `<svg height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polygon points="${top.concat(bot).join(' ')}" fill="rgba(240,253,244,.88)"/></svg>`;
+}
+const T = [
+  { b:'ST1', name:'Captions', cnt:'34 Clips', h:62, kind:'cap', color:'#b8a882' },
+  { div:true },
+  { b:'V2', name:'Video 2', cnt:'6 Clips', h:56, kind:'vid', color:'#3f6189' },
+  { b:'V1', name:'Video 1', cnt:'1 Clip', h:56, kind:'vid', color:'#3f6189', live:true },
+  { div:true, grip:true },
+  { b:'SRC', name:'Original', cnt:'1 Clip', h:62, kind:'snd', color:'#22a05a' },
+  { b:'A1', name:'Hindi dub', cnt:'22 Clips', h:62, kind:'snd', color:'#22a05a', live:true, solo:true },
+  { b:'A2', name:'Music', cnt:'1 Clip', h:30, kind:'snd', color:'#22a05a', mute:true, small:true },
+];
+const LINE = ['#3f7aa3', '#a3536f', '#6f5fa3', '#8a7a4f'];
+function lane(t, i) {
+  if (t.kind === 'cap') return [[6,54],[64,120],[132,180],[196,250],[262,300]].map(([a,b],k)=>`<span class="clip" style="left:${a}px;width:${b-a}px;background:#3a3b42;box-shadow:inset 0 0 0 1px #4a4b53"></span>`).join('');
+  if (t.kind === 'vid') return t.b === 'V1' ? `<span class="clip" style="left:4px;right:-10px;background:#3f6189;box-shadow:inset 0 0 0 1px #5d84b0"><span class="nm">Why Ramayana Matters.mp4</span></span>` : [[40,110],[170,230]].map(([a,b])=>`<span class="clip" style="left:${a}px;width:${b-a}px;background:#2b4767;box-shadow:inset 0 0 0 1px #4a6f99"><span class="nm">clip.mov</span></span>`).join('');
+  if (t.b === 'A2') return `<span class="clip" style="left:4px;right:-10px;background:#46474d;opacity:.55">${wave(300, t.h-8, 9)}</span>`;
+  return [[4,70],[78,150],[160,205],[214,290]].map(([a,b],k)=>`<span class="clip" style="left:${a}px;width:${b-a}px;background:${LINE[k%4]}">${wave(b-a, t.h-22, k*5+(t.b==='A1'?3:1))}<span class="nm">${k+1} · line</span></span>`).join('');
+}
+function build(id, better) {
+  let html = `<div class="tc mono">00:00:29:02</div><div class="ru"></div>`;
+  html += `<div class="h empty" style="height:34px"></div><div class="l empty" style="height:34px"></div>`;
+  let n = 0;
+  for (const t of T) {
+    if (t.div) { html += better ? `<div class="gdiv ${t.grip ? 'grip' : ''}"></div>` : `<div class="div5 ${t.grip ? 'grip' : ''}"></div>`; continue; }
+    const extra = t.kind === 'cap' ? `<span class="ic">⊡</span><span class="ic on">→|</span>`
+      : t.kind === 'vid' ? `<span class="ic">✥</span><span class="ic">▤</span><span class="ic">◉</span>`
+      : `<span class="sm ${t.solo ? (better ? 'solo' : '') : ''}" ${!better && t.solo ? 'style="background:#e2e8f0;color:#111"' : ''}>S</span><span class="sm ${t.mute ? 'mute' : ''}" ${!better && t.mute ? 'style="background:#c2393f;color:#fff;border-color:#c2393f"' : ''}>M</span><span class="db">0.0 dB</span>`;
+    const edge = better ? `<span class="edge" style="background:${t.color}"></span>` : `<span class="edge" style="background:${t.kind==='cap'?'#6b7280':t.kind==='vid'?'#3b82f6':t.color}"></span>`;
+    const badgeCls = better ? (t.live ? '' : 'dim') : (t.live && t.kind === 'snd' ? 'live' : '');
+    html += `<div class="h ${t.small ? 'small' : ''}" style="height:${t.h}px">${edge}${better ? `<span class="badge ${badgeCls}">${t.b}</span><div class="top">${extra}</div>` : `<div class="top"><span class="badge ${badgeCls}">${t.b}</span>${extra}</div>`}<div class="nameRow name">${t.name}</div><div class="cnt">${t.cnt}</div></div>`;
+    html += `<div class="l ${better && n % 2 ? 'alt' : ''}" style="height:${t.h}px">${lane(t)}</div>`;
+    n++;
+  }
+  html += `<div class="h empty" style="height:28px"></div><div class="l empty" style="height:28px"><span></span></div>`;
+  return html;
+}
+for (const [id, b] of [['now', false], ['better', true], ['nowZ', false], ['betterZ', true]]) {
+  const el = document.getElementById(id); el.innerHTML = build(id, b);
+}
+document.querySelectorAll('.tl').forEach((tl) => { const p = document.createElement('span'); p.className = 'play'; p.style.left = '330px'; tl.style.position = 'relative'; tl.appendChild(p); });
+</script>
+</body>
+</html>

@@ -3,9 +3,9 @@ import type { SyncReport, SyncUnitReport } from '../services/syncService';
 import { hueOf, withAlpha } from './lineColors';
 import { WindowWaveform, usePeaks } from './WindowWaveform';
 import type { WaveAudio } from '../services/waveform';
-import { Playhead, TimelineRuler, TimelineScrollbar, TimelineTransport, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
+import { ChevronsLeft, ChevronsRight, Pause, Play } from 'lucide-react';
+import { Playhead, TimelineRuler, TimelineScrollbar, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
 import { useLiveTime } from './useLiveTime';
-import { LinePair } from './LinePair';
 
 /**
  * How every synced line landed against the original. It opens on the whole
@@ -327,37 +327,54 @@ export const SyncAlignmentView: React.FC<{
 
           {/* The scroll bar, along the foot of the lanes: the whole dub in its lines' colours */}
           <div className="border-r border-edge bg-slate-900/80" />
-          <div className="px-1 py-1 bg-slate-950/60">
+          <div className="px-1 py-px bg-slate-950/60">
             <TimelineScrollbar inset total={total} windowStart={zoom.viewStart()} windowSeconds={WINDOW_SECONDS} currentTime={currentTime} lines={overview} onScroll={scrollTo} />
           </div>
         </div>
-      </div>
-
-      <TimelineTransport
-        isPlaying={isPlaying}
-        onTogglePlay={() => {
-          setFollow(true);
-          onTogglePlay();
-        }}
-        currentTime={currentTime}
-        total={total}
-        onPrev={onPrevLine}
-        onNext={onNextLine}
-        status={
-          // The picked-out line, spelled out: the one hovered, else the one being heard.
-          // Its timing is on the lanes and in Edit timing; here only the words: the original above, the dub below.
-          // Always the same height, so the row (and the buttons under it) never jumps between lines.
-          <span className="flex-1 min-w-0 h-20 flex items-center gap-3 text-[12px]" aria-live="polite">
+        {/*
+         * Mock B (2026-12-19, docs/dub-transport-mocks.html): the transport is the timeline's own foot, in its frame.
+         * The line under the pointer, else the one heard: its original and its dub, small, one under the other.
+         */}
+        <div className="flex items-center gap-1.5 h-[54px] px-2.5 border-t border-edge bg-slate-900/70 min-w-0">
+          {onPrevLine && (
+            <button type="button" onClick={onPrevLine} aria-label="Previous line" title="Previous line" className="w-8 h-8 shrink-0 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default">
+              <ChevronsLeft className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setFollow(true);
+              onTogglePlay();
+            }}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+            className="w-9 h-9 shrink-0 rounded-full bg-slate-100 hover:bg-white text-slate-950 flex items-center justify-center cursor-default"
+          >
+            {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
+          </button>
+          {onNextLine && (
+            <button type="button" onClick={onNextLine} aria-label="Next line" title="Next line" className="w-8 h-8 shrink-0 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default">
+              <ChevronsRight className="w-4 h-4" />
+            </button>
+          )}
+          <span className="shrink-0 px-3 font-mono text-[14px] font-semibold text-slate-100 tabular-nums" title="Space play · Home start · End end · Shift+Z whole track · ← → 5 s">
+            {formatClock(currentTime)} <span className="text-[11px] font-normal text-slate-500">/ {formatClock(total)}</span>
+          </span>
+          {/* Only the two lines, small (user, 2026-12-19): the original above, the dub under it; nothing else */}
+          <span className="flex-1 min-w-0 self-stretch flex flex-col justify-center px-3 border-l border-edge text-[12px] leading-[21px] whitespace-nowrap" aria-live="polite">
             {focus ? (
-              <LinePair large fixed source={focus.sourceText} dub={focus.text} />
+              <>
+                <span className="truncate text-slate-500" title={focus.sourceText}>{focus.sourceText}</span>
+                <span className="truncate text-slate-200" title={focus.text}>{focus.text}</span>
+              </>
             ) : (
-              <span className="text-slate-500" title="Space play · Home start · End end · Shift+Z whole track · ← → 5 s">Hover a line to see how it landed, or press play.</span>
+              <span className="truncate text-slate-500">Press play, or point at a line</span>
             )}
           </span>
-        }
-      >
-        {transportExtras}
-      </TimelineTransport>
+          {transportExtras && <span className="shrink-0 flex items-center gap-2 pl-1">{transportExtras}</span>}
+        </div>
+      </div>
     </div>
   );
 };

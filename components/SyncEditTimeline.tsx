@@ -394,7 +394,7 @@ const HeightGrip: React.FC<{
     onClick={(e) => e.stopPropagation()}
     onContextMenu={(e) => e.stopPropagation()}
   >
-    <span aria-hidden="true" className={`absolute left-0 right-0 ${atTop ? 'top-0' : inside ? 'bottom-0' : 'top-[3px]'} h-0.5 pointer-events-none ${lit ? 'bg-indigo-400' : ''}`} />
+    <span aria-hidden="true" className={`absolute left-0 right-0 ${atTop ? 'top-0' : inside ? 'bottom-0' : 'top-[3px]'} h-0.5 pointer-events-none`} />
   </div>
 );
 
@@ -774,6 +774,14 @@ const ClipBox = React.memo<ClipBoxProps>(
       >
         <PartWave data={data} bankOffset={bankOffset} part={part} hue={hue} shown={shown} pale={pro} />
         {chunk.file && onVolume && !tool && <VolumeLine chunk={chunk} length={length} show={chosen || picked || zone !== null} top={0} onVolume={onVolume} />}
+        {/* Video edit: the clip's level as a thin line across it, under the pointer or picked, as DaVinci's; drag it up or down */}
+        {pro && lit && !(chunk.file && part.vol?.length) && (
+          <span
+            aria-hidden="true"
+            className={`absolute inset-x-0 pointer-events-none ${zone === 'gain' ? 'h-[2px] bg-sky-300' : 'h-px bg-white/80'}`}
+            style={{ top: `calc(3px + (100% - ${NAME_BAND_PX + 6}px) * ${volumeY(part.gainDb, 1).toFixed(4)})` }}
+          />
+        )}
         {/* The name along the foot, as DaVinci's clips (Video edit, Mock D 2026-12-18): number · what is said, cut off with … */}
         <span
           className={`absolute inset-x-0 bottom-0 ${pro ? 'text-[11px] px-1.5 leading-[16px]' : 'text-[10.5px] px-1 leading-none'} flex items-center gap-1 overflow-hidden whitespace-nowrap font-medium pointer-events-none`}
@@ -823,10 +831,18 @@ const ClipBox = React.memo<ClipBoxProps>(
           const centred = value > 0 ? (side === 'fadeIn' ? '-translate-x-1/2' : 'translate-x-1/2') : '';
           return (
             <React.Fragment key={side}>
+              {/* Video edit: a small white handle at the top corner, at the fade's end, under the pointer or picked, as DaVinci's */}
+              {pro && lit && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute top-[3px] w-[7px] h-[7px] rounded-[1px] pointer-events-none ${hot ? 'bg-sky-300' : 'bg-white/90'} ${centred}`}
+                  style={{ [side === 'fadeIn' ? 'left' : 'right']: value > 0 ? at : 2 }}
+                />
+              )}
               {hot && (
                 <span
                   aria-live="polite"
-                  className={`absolute top-[3px] z-[2] px-1 rounded-[3px] bg-black/75 text-[10px] font-mono text-slate-100 whitespace-nowrap pointer-events-none ${centred}`}
+                  className={`absolute ${pro ? 'top-[12px]' : 'top-[3px]'} z-[2] px-1 rounded-[3px] bg-black/75 text-[10px] font-mono text-slate-100 whitespace-nowrap pointer-events-none ${centred}`}
                   style={{ [side === 'fadeIn' ? 'left' : 'right']: value > 0 ? at : 3 }}
                 >
                   {value.toFixed(2)} s
@@ -840,7 +856,7 @@ const ClipBox = React.memo<ClipBoxProps>(
           <>
             <span aria-hidden="true" className={`${edgeClass('Left')} left-0`} />
             <span aria-hidden="true" className={`${edgeClass('Right')} right-0`} />
-            {zone === 'gain' && <span aria-hidden="true" className="absolute left-2 right-2 top-0 h-[3px] rounded-full bg-sky-300 pointer-events-none" />}
+            {zone === 'gain' && !pro && <span aria-hidden="true" className="absolute left-2 right-2 top-0 h-[3px] rounded-full bg-sky-300 pointer-events-none" />}
           </>
         )}
       </div>
@@ -1663,8 +1679,6 @@ export type TrackView = 'all' | LaneKind | 'audio';
 const GROUP_FOLDED_PX = 28;
 const GROUP_OPEN_PX = 20;
 /** Video edit: how tall the video tracks' pane is, over the audio's (px). */
-/** The dub's group in Video edit: the Original, its sync links, the speakers' lanes. */
-const DUB_GROUP = 'dub';
 
 /** The dub line picked on the timeline, as Video edit's Inspector shows it. */
 export interface PickedDubLine {
@@ -1930,13 +1944,11 @@ export const SyncEditTimeline: React.FC<{
   };
   const setFolded = (ids: string[], folded: boolean) =>
     setTimelineView((previous) => ({ ...previous, ...Object.fromEntries(ids.map((id) => [`${foldKey}:${id}`, folded])) }));
-  /** Video edit with another kind picked: the sound is off the timeline (still playing, still mounted). */
-  // The dub's speakers stay on the timeline on every page, so its lines can be picked, cut and joined anywhere.
-  const audioHidden = false;
   // Video edit's clip colours: a colour per line as Edit timing has them (the start), or DaVinci's green for every sound clip.
   // Video edit draws its sound clips DaVinci green unless By line is picked in ⋯ (Mock C, 2026-12-18).
   const clipsByLine = !compactVideo || isShown('clipLines', false);
-  const dubFolded = isFolded(DUB_GROUP);
+  // The dub's tracks are never folded: its "Hindi dub · 2" row is gone from Video edit (user, 2026-12-18), as DaVinci has none.
+  const dubFolded = false;
   type ExtraItem = { lane: ExtraLane } | { group: string; label: string; lanes: ExtraLane[] };
   const extraItems: ExtraItem[] = [];
   for (const lane of visibleExtraLanes ?? []) {
@@ -1948,7 +1960,7 @@ export const SyncEditTimeline: React.FC<{
   }
   // A group of one is just its lane.
   const laneItems = extraItems.flatMap((item): ExtraItem[] => ('group' in item && item.lanes.length < 2 ? item.lanes.map((lane) => ({ lane })) : [item]));
-  const groupIds = [...laneItems.flatMap((item) => ('group' in item ? [item.group] : [])), ...(compactVideo && !audioHidden ? [DUB_GROUP] : [])];
+  const groupIds = [...laneItems.flatMap((item) => ('group' in item ? [item.group] : [])), ];
   /*
    * Sync links (start-to-start lines between the Original and the dub): Edit timing only, and hidden
    * until asked for from the bar (Mock C, 2026-12-11). Kept per machine.
@@ -2745,7 +2757,11 @@ export const SyncEditTimeline: React.FC<{
       if (Math.abs(x - fadeInX) <= CORNER_PX && x < box.width / 2) return 'fadeIn';
       if (Math.abs(x - fadeOutX) <= CORNER_PX && x >= box.width / 2) return 'fadeOut';
     }
-    if (y <= TOP_BAND_PX && box.width >= 24 && x > edge && x < box.width - edge) return 'gain';
+    if (compactVideo) {
+      // Video edit: on the level line (within 4 px), as DaVinci's; the name strip at the foot moves the clip.
+      const lineY = 3 + volumeY(chunk.part.gainDb, box.height - NAME_BAND_PX - 6);
+      if (y < box.height - NAME_BAND_PX && Math.abs(y - lineY) <= 4 && box.width >= 24 && x > edge && x < box.width - edge && !(chunk.file && chunk.part.vol?.length)) return 'gain';
+    } else if (y <= TOP_BAND_PX && box.width >= 24 && x > edge && x < box.width - edge) return 'gain';
     // At a cut the edge is wider: its middle rolls, the rest trims this part alone.
     const cutEdge = Math.min(CUT_EDGE_PX, box.width / 4);
     if (!alt && seamPartner(chunk, 'left') && x <= cutEdge) return !shift && x <= ROLL_PX ? 'rollLeft' : 'trimLeft';
@@ -2806,6 +2822,8 @@ export const SyncEditTimeline: React.FC<{
     seam?: { left: Chunk; right: Chunk; pauses: { from: number; to: number }[] };
     /** A fade dragged with Shift: both ends of the part take the same fade. */
     both?: boolean;
+    /** Video edit's level line: the clip's wave area on screen, so the line stays under the pointer. */
+    gainBox?: { top: number; height: number };
   };
 
   /**
@@ -3054,6 +3072,10 @@ export const SyncEditTimeline: React.FC<{
       label: '',
       next: null,
       both: (zone === 'fadeIn' || zone === 'fadeOut') && e.shiftKey,
+      ...(zone === 'gain' && compactVideo && (() => {
+        const box = el.getBoundingClientRect();
+        return { gainBox: { top: box.top + 3, height: Math.max(1, box.height - NAME_BAND_PX - 6) } };
+      })()),
     };
     capture(e);
   };
@@ -3144,7 +3166,9 @@ export const SyncEditTimeline: React.FC<{
       text = several || d.both ? `${d.both ? 'both ends' : zone === 'fadeIn' ? 'fade in' : 'fade out'} ${Math.round(fade * 1000)} ms${several}` : '';
       setFadeGuide({ at: zone === 'fadeIn' ? part.start + fade : partEnd(part) - fade, color: laneHue(chunk) });
     } else if (zone === 'gain') {
-      const gainDb = clamp(Math.round((part.gainDb - dy * DB_PER_PX) * 2) / 2, MIN_GAIN_DB, MAX_GAIN_DB);
+      const gainDb = d.gainBox
+        ? clamp(Math.round(volumeDbAtY(e.clientY - d.gainBox.top, d.gainBox.height) * 2) / 2, MIN_GAIN_DB, MAX_GAIN_DB)
+        : clamp(Math.round((part.gainDb - dy * DB_PER_PX) * 2) / 2, MIN_GAIN_DB, MAX_GAIN_DB);
       // The picked parts move by the same dB, so their levels keep their balance.
       const change = gainDb - part.gainDb;
       next = changeAll(base, d.group, (p) => ({ ...p, gainDb: clamp(p.gainDb + change, MIN_GAIN_DB, MAX_GAIN_DB) }));
@@ -5309,6 +5333,11 @@ export const SyncEditTimeline: React.FC<{
   };
 
   /** One track's header, as its lane: name, clips, mute, solo, level and menu; drag it to move the track. */
+  /** Video edit: "N Clips" under a sound head's name, as DaVinci's tracks say (placed by index.css). */
+  const clipCountTag = (n: number) =>
+    compactVideo ? <span data-clip-count className="text-[10px] text-slate-400 tabular-nums pointer-events-none">{n} {n === 1 ? 'Clip' : 'Clips'}</span> : null;
+  const sourceClipCount = compactVideo ? Math.max(1, chunks.filter((c) => c.original && !c.file).length) : 0;
+  const dubClipCount = compactVideo ? chunks.filter((c) => !c.file && !c.original).length : 0;
   const trackHeadFor = (track: AudioTrack) => {
     const own = chunks.filter((c) => c.file && c.lane === trackLane(track.id));
     const first = own[0]?.file && trackFiles[own[0].file.id];
@@ -5384,7 +5413,7 @@ export const SyncEditTimeline: React.FC<{
   /** The sound under the bar: the Original, each speaker's lane and every track of outside audio. */
   const audioTrackCount = 1 + baseLanes.length + tracks.length;
   /** The names column: narrower in Video edit, where the heads keep to one line. */
-  const headCols = renderTrackHead || laneNames.length > 1 ? (compactVideo ? 'grid-cols-[13rem_minmax(0,1fr)]' : 'grid-cols-[12.5rem_minmax(0,1fr)]') : 'grid-cols-[5.5rem_minmax(0,1fr)]';
+  const headCols = renderTrackHead || laneNames.length > 1 ? (compactVideo ? 'grid-cols-[calc(13rem+8px)_minmax(0,1fr)]' : 'grid-cols-[12.5rem_minmax(0,1fr)]') : 'grid-cols-[5.5rem_minmax(0,1fr)]';
   /** A group's header in the names column: click to open or fold it. */
   const groupHead = (id: string, label: string, count: number, color: string) => {
     const open = !isFolded(id);
@@ -5394,6 +5423,7 @@ export const SyncEditTimeline: React.FC<{
         type="button"
         onClick={() => setFolded([id], open)}
         aria-expanded={open}
+        data-group-head={compactVideo || undefined}
         title={open ? `Fold ${label} into one row` : `Open ${label}: ${count} lanes`}
         className={
           compactVideo
@@ -5459,18 +5489,12 @@ export const SyncEditTimeline: React.FC<{
       </div>
     );
   };
-  /** The dub's folded row: each speaker's lines on a bar of their own. */
-  const dubBars = () =>
-    baseLanes.map((name) =>
-      visible
-        .filter((chunk) => !chunk.file && laneNames[laneOfChunk(chunk)] === name)
-        .map((chunk) => ({ start: chunk.part.start, end: chunk.part.start + partLength(chunk.part), color: withAlpha(laneHue(chunk), chunk.part.muted || silencedLanes.has(chunk.lane) ? 0.25 : 0.8) }))
-    );
   const extraHead = (lane: ExtraLane, inGroup = false) => (
     <div
       key={lane.key}
       data-video-drop={lane.fileDrop}
       data-video-track={lane.videoTrack}
+      data-live={compactVideo && lane.label === 'V1' ? '' : undefined}
       className={`calm-row relative ${compactVideo ? 'pl-3 pr-1.5 text-[11.5px] text-slate-300' : inGroup ? 'pl-5 pr-2' : 'px-2'} flex items-center gap-1.5 overflow-hidden border-b border-edge`}
       style={{ height: extraHeight(lane) }}
       onContextMenu={lane.onHeadMenu}
@@ -5478,6 +5502,12 @@ export const SyncEditTimeline: React.FC<{
       {/* Mock D (2026-12-18): the edge says only the kind of track, as DaVinci's: captions grey, video blue, the rest their own colour */}
       {compactVideo && <span aria-hidden="true" className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r" style={{ backgroundColor: lane.kind === 'captions' ? '#6b7280' : lane.kind === 'video' ? '#3b82f6' : lane.color ?? '#a78bfa' }} />}
       {lane.head}
+      {/* DaVinci's "1 Clip" under a track's name; shown when the track is tall enough (index.css) */}
+      {compactVideo && lane.bars && (
+        <span data-clip-count className="hidden text-[10px] text-slate-400 tabular-nums">
+          {lane.bars?.length ?? 0} {(lane.bars?.length ?? 0) === 1 ? 'Clip' : 'Clips'}
+        </span>
+      )}
       {compactVideo && heightGrip(extraHeightKey(lane.key), extraHeight(lane), false, true)}
     </div>
   );
@@ -5759,11 +5789,13 @@ export const SyncEditTimeline: React.FC<{
           : undefined
       }
       aria-label="Edit timing"
-      className={`flex flex-col border focus:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500/60 ${compactVideo ? 'flex-1 min-h-0 gap-2 p-2 rounded-xl border-edge bg-slate-950/70' : 'et-panel flex-1 border-transparent bg-slate-950'}`}
+      className={`flex flex-col border focus:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500/60 ${compactVideo ? 'flex-1 min-h-0 gap-2 px-2 pb-2 pt-0.5 rounded-xl border-edge bg-slate-950/70' : 'et-panel flex-1 border-transparent bg-slate-950'}`}
     >
       {/* One row: the title, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover.
           Edit timing (Mock C, 2026-12-11): a DaVinci bar, the playhead's timecode large at its left, the tools in small strips. */}
-      <div className={`relative z-40 flex shrink-0 flex-wrap items-center ${compactVideo ? 've-bar gap-2' : 'et-bar gap-1.5 min-h-[40px] px-2 py-1 bg-slate-900 border-b border-black/50'}`}>
+      <div className={`relative z-40 shrink-0 items-center ${compactVideo ? 've-bar grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2' : 'flex flex-wrap et-bar gap-1.5 min-h-[40px] px-2 py-1 bg-slate-900 border-b border-black/50'}`}>
+        {/* Video edit (2026-12-18, docs/video-edit-davinci-replica-mock.html): three parts, as DaVinci's bar: the name and the view on the left, the tools in the middle, zoom and ⋯ on the right */}
+        <div className={compactVideo ? 'flex min-w-0 items-center gap-2' : 'contents'}>
         {compactVideo ? (
           transport ? <h3 className="sr-only">{title}</h3> : <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 mr-2" title={title}>Timeline</h3>
         ) : (
@@ -5775,6 +5807,75 @@ export const SyncEditTimeline: React.FC<{
             {dubOverlaps.length} overlap{dubOverlaps.length === 1 ? '' : 's'}
           </span>
         )}
+          {compactVideo && (
+              // View: how the lanes look, never what they hold.
+              <span role="group" aria-label="View" className="flex items-center gap-0.5">
+                {tv ? (() => {
+                  // Tracks shown: everything, or one kind open and the rest in a row each.
+                  // Only kinds with something on them: a kind with no clips is left out (unless it is the one picked).
+                  const count = (kind: LaneKind) => (extraLanes ?? []).filter((lane) => lane.kind === kind && (lane.bars?.length ?? 0) > 0).length;
+                  const all = (['captions', 'text', 'video'] as LaneKind[]).reduce((sum, kind) => sum + count(kind), 0) + audioTrackCount;
+                  const kinds: { value: LaneKind; label: string; description: string }[] = [
+                    { value: 'captions', label: 'Captions', description: 'Only the captions on the timeline' },
+                    { value: 'text', label: 'Text', description: 'Only the text lanes: T1, the person, T2' },
+                    { value: 'video', label: 'Video', description: 'Only the video tracks and looks' },
+                  ];
+                  const options = [
+                    { value: 'all', label: 'All tracks', hint: String(all), description: 'Every track on the timeline' },
+                    ...kinds.filter((k) => count(k.value) > 0 || tv.value === k.value).map((k) => ({ ...k, hint: count(k.value) > 0 ? String(count(k.value)) : undefined })),
+                    { value: 'audio', label: 'Audio', hint: String(audioTrackCount), description: 'Only the dub and the sound tracks' },
+                  ];
+                  return (
+                    <>
+                      <Select value={tv.value} onChange={(v) => pickView(v as TrackView)} options={options} ariaLabel="Tracks shown" title="Tracks on the timeline: each page picks its own; change it here" size="sm" searchable={false} className="w-[118px]" menuWidth={300} />
+                      {/* Timeline View Options, as DaVinci's: every video track's or every audio track's height at once */}
+                      <TimelineDisclosure label="View options: track heights" iconOnly wide icon={<Rows3 className="w-4 h-4" />}>
+                        {() => (
+                          <div className="w-full min-w-0 p-2 flex flex-col gap-3">
+                            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Track height</div>
+                            {([['Video tracks', videoHeightKeys], ['Audio tracks', audioHeightKeys]] as const).map(([label, keys]) =>
+                              keys.length > 0 ? (
+                                <label key={label} className="flex flex-col gap-1.5 text-xs text-slate-200">
+                                  <span className="flex justify-between">
+                                    <span>{label}</span>
+                                    <span className="font-mono tabular-nums text-slate-400">×{shareOf(keys).toFixed(1)}</span>
+                                  </span>
+                                  <input type="range" min={0.5} max={3} step={0.1} value={Math.round(shareOf(keys) * 10) / 10} onChange={(e) => sizeTracks(keys, Number(e.target.value))} aria-label={`Height of the ${label.toLowerCase()}`} className="w-full accent-violet-400" />
+                                </label>
+                              ) : null
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => sizeTracks([...videoHeightKeys, ...audioHeightKeys], 1)}
+                              className="h-7 rounded-md border border-edge text-xs text-slate-200 hover:bg-slate-800 cursor-default"
+                            >
+                              Every track its own size
+                            </button>
+                            <p className="text-[10.5px] leading-snug text-slate-500">Drag the top edge of a video track or the bottom edge of an audio track, or use Shift + wheel over its head. Double-click an edge: that track's own size.</p>
+                          </div>
+                        )}
+                      </TimelineDisclosure>
+                      <span aria-hidden="true" className="w-px h-4 bg-slate-700/80 mx-1" />
+                    </>
+                  );
+                })() : (() => {
+                  const anyOpen = groupIds.some((id) => !isFolded(id));
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setFolded(groupIds, anyOpen)}
+                      title={anyOpen ? 'Fold every group into one row each' : 'Open every group'}
+                      aria-label={anyOpen ? 'Fold every group' : 'Open every group'}
+                      className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 cursor-default"
+                    >
+                      {anyOpen ? <FoldVertical className="w-4 h-4" /> : <UnfoldVertical className="w-4 h-4" />}
+                    </button>
+                  );
+                })()}
+              </span>
+            )}
+        </div>
+        <div className={compactVideo ? 'flex items-center justify-center gap-2' : 'contents'}>
         {/* Only what is used all the time: Blade (B) is a key, Redo is in History, the picked line's actions are on its own row. */}
         <div className={'vgroup flex items-center gap-px rounded-[9px] border border-edge bg-slate-950 p-[2px]'} role="group" aria-label="Edit">
           <ToolButton label="Snap" shortcut="N" hint="Edges snap to the original's lines, other lines and the playhead, and a moved line stops at the next one instead of playing over it." pressed={snap} onClick={() => setSnap((v) => !v)}>
@@ -5868,6 +5969,7 @@ export const SyncEditTimeline: React.FC<{
           </div>
           )}
         </div>
+        </div>
         {!compactVideo && swapButton}
         {!compactVideo && (
           // The whole dub at once, behind one button (Mock B); a picked line has its own in its right-click menu and D / Q.
@@ -5901,74 +6003,7 @@ export const SyncEditTimeline: React.FC<{
         {transport && <span className="mx-auto flex items-center">{transport}</span>}
         {/* Top right, where the hand goes for it: the zoom, then Shortcuts, then whether it is saved, Reset and Done. */}
         <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {compactVideo && (
-            // View: how the lanes look, never what they hold.
-            <span role="group" aria-label="View" className="flex items-center gap-0.5">
-              {tv ? (() => {
-                // Tracks shown: everything, or one kind open and the rest in a row each.
-                // Only kinds with something on them: a kind with no clips is left out (unless it is the one picked).
-                const count = (kind: LaneKind) => (extraLanes ?? []).filter((lane) => lane.kind === kind && (lane.bars?.length ?? 0) > 0).length;
-                const all = (['captions', 'text', 'video'] as LaneKind[]).reduce((sum, kind) => sum + count(kind), 0) + audioTrackCount;
-                const kinds: { value: LaneKind; label: string; description: string }[] = [
-                  { value: 'captions', label: 'Captions', description: 'Only the captions on the timeline' },
-                  { value: 'text', label: 'Text', description: 'Only the text lanes: T1, the person, T2' },
-                  { value: 'video', label: 'Video', description: 'Only the video tracks and looks' },
-                ];
-                const options = [
-                  { value: 'all', label: 'All tracks', hint: String(all), description: 'Every track on the timeline' },
-                  ...kinds.filter((k) => count(k.value) > 0 || tv.value === k.value).map((k) => ({ ...k, hint: count(k.value) > 0 ? String(count(k.value)) : undefined })),
-                  { value: 'audio', label: 'Audio', hint: String(audioTrackCount), description: 'Only the dub and the sound tracks' },
-                ];
-                return (
-                  <>
-                    <Select value={tv.value} onChange={(v) => pickView(v as TrackView)} options={options} ariaLabel="Tracks shown" title="Tracks on the timeline: each page picks its own; change it here" size="sm" searchable={false} className="w-[118px]" menuWidth={300} />
-                    {/* Timeline View Options, as DaVinci's: every video track's or every audio track's height at once */}
-                    <TimelineDisclosure label="View options: track heights" iconOnly wide icon={<Rows3 className="w-4 h-4" />}>
-                      {() => (
-                        <div className="w-full min-w-0 p-2 flex flex-col gap-3">
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Track height</div>
-                          {([['Video tracks', videoHeightKeys], ['Audio tracks', audioHeightKeys]] as const).map(([label, keys]) =>
-                            keys.length > 0 ? (
-                              <label key={label} className="flex flex-col gap-1.5 text-xs text-slate-200">
-                                <span className="flex justify-between">
-                                  <span>{label}</span>
-                                  <span className="font-mono tabular-nums text-slate-400">×{shareOf(keys).toFixed(1)}</span>
-                                </span>
-                                <input type="range" min={0.5} max={3} step={0.1} value={Math.round(shareOf(keys) * 10) / 10} onChange={(e) => sizeTracks(keys, Number(e.target.value))} aria-label={`Height of the ${label.toLowerCase()}`} className="w-full accent-violet-400" />
-                              </label>
-                            ) : null
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => sizeTracks([...videoHeightKeys, ...audioHeightKeys], 1)}
-                            className="h-7 rounded-md border border-edge text-xs text-slate-200 hover:bg-slate-800 cursor-default"
-                          >
-                            Every track its own size
-                          </button>
-                          <p className="text-[10.5px] leading-snug text-slate-500">Drag the top edge of a video track or the bottom edge of an audio track, or use Shift + wheel over its head. Double-click an edge: that track's own size.</p>
-                        </div>
-                      )}
-                    </TimelineDisclosure>
-                    <span aria-hidden="true" className="w-px h-4 bg-slate-700/80 mx-1" />
-                  </>
-                );
-              })() : (() => {
-                const anyOpen = groupIds.some((id) => !isFolded(id));
-                return (
-                  <button
-                    type="button"
-                    onClick={() => setFolded(groupIds, anyOpen)}
-                    title={anyOpen ? 'Fold every group into one row each' : 'Open every group'}
-                    aria-label={anyOpen ? 'Fold every group' : 'Open every group'}
-                    className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 cursor-default"
-                  >
-                    {anyOpen ? <FoldVertical className="w-4 h-4" /> : <UnfoldVertical className="w-4 h-4" />}
-                  </button>
-                );
-              })()}
-              {zoomGroup}
-            </span>
-          )}
+          {compactVideo && zoomGroup}
           {!compactVideo && zoomGroup}
           {compactVideo && (
             <>
@@ -6109,7 +6144,7 @@ export const SyncEditTimeline: React.FC<{
         const timeCell = (
           <div
             data-timecell
-            className="sticky top-0 z-30 h-[32px] px-3 bg-slate-950 flex items-center gap-2 font-mono tabular-nums leading-[1.15] whitespace-nowrap border-b border-edge"
+            className={`sticky top-0 z-30 h-[32px] px-3 bg-slate-950 flex items-center ${compactVideo ? 'justify-center' : ''} gap-2 font-mono tabular-nums leading-[1.15] whitespace-nowrap border-b border-edge`}
           >
             {/* The playhead's timecode, large, in the corner over the heads: Video edit and Edit timing alike (Mock E, 2026-12-18) */}
             {(
@@ -6144,7 +6179,7 @@ export const SyncEditTimeline: React.FC<{
         const kindOfItem = (item: ExtraItem) => ('lane' in item ? item.lane.kind : item.lanes[0]?.kind);
         const captionsEndAt = compactVideo ? laneItems.findIndex((item, i) => i > 0 && kindOfItem(laneItems[i - 1]) === 'captions' && kindOfItem(item) !== 'captions') : -1;
         const trackDivider = (key: string) =>
-          <div key={key} aria-hidden="true" data-track-divider className="h-[5px] shrink-0 bg-slate-700 border-y border-slate-950" />;
+          <div key={key} aria-hidden="true" data-track-divider className={`h-[5px] shrink-0 border-y ${compactVideo ? 'bg-[#3a3a3a] border-black' : 'bg-slate-700 border-slate-950'}`} />;
         const videoHeads = (
           <>
           {laneItems.map((item, i) =>
@@ -6167,15 +6202,16 @@ export const SyncEditTimeline: React.FC<{
           <>
           {!compactVideo && laneItems.length > 0 && trackDivider('divider:sound')}
           {trackHeadRow('top', topTracks)}
-          {compactVideo && groupHead(DUB_GROUP, `${targetLanguage} dub`, baseLanes.length + 1, '#818cf8')}
           {!dubFolded && <div className="relative border-b border-edge" style={{ height: sourceHeight }}>
             {renderTrackHead ? (
               <div data-badge="SRC" className="calm-row h-full px-2 flex items-center overflow-hidden">
                 {renderTrackHead('source', 'Original', 'bg-cyan-400', <Lock className="w-3 h-3 text-slate-600" aria-label="Locked" />)}
+                {clipCountTag(sourceClipCount)}
               </div>
             ) : (
               <div data-badge="SRC" className="calm-row h-full px-2 flex items-center gap-1.5 overflow-hidden">
                 <span data-calm-dot className="w-2 h-2 rounded-sm bg-cyan-400" /> Original <Lock className="w-3 h-3 text-slate-600 ml-auto" aria-label="Locked" />
+                {clipCountTag(sourceClipCount)}
               </div>
             )}
             {heightGrip(SOURCE_ROW_KEY, sourceHeight)}
@@ -6247,6 +6283,7 @@ export const SyncEditTimeline: React.FC<{
                   </button>
                 </span>
                 {clipsByLine && dubColourSwitch}
+                {clipCountTag(dubClipCount)}
               </div>
               <SpeakerLaneHead
                 badge="A2"
@@ -6281,6 +6318,7 @@ export const SyncEditTimeline: React.FC<{
               onContextMenu={audio ? (e) => (e.preventDefault(), setTrackMenu({ x: e.clientX, y: e.clientY, track: null })) : undefined}
             >
               {renderTrackHead('synth', `${targetLanguage} dub`, 'bg-indigo-400')}
+              {clipCountTag(dubClipCount)}
             </div>
           ) : (
             <div
@@ -6290,6 +6328,7 @@ export const SyncEditTimeline: React.FC<{
               onContextMenu={audio ? (e) => (e.preventDefault(), setTrackMenu({ x: e.clientX, y: e.clientY, track: null })) : undefined}
             >
               <span data-calm-dot className="w-2 h-2 rounded-sm bg-indigo-400" /> <span className="truncate">{targetLanguage} dub</span>
+              {clipCountTag(dubClipCount)}
             </div>
           )}
           {/* Tracks of outside audio under the dub */}
@@ -6390,7 +6429,6 @@ export const SyncEditTimeline: React.FC<{
           {/* Tracks above the Original */}
           {laneRow('top')}
 
-          {compactVideo && groupStrip(DUB_GROUP, `${targetLanguage} dub`, dubBars())}
 
           {/* Original: a click seeks, a drag picks a stretch to put on the dub */}
           {!dubFolded && <div
@@ -6581,7 +6619,7 @@ export const SyncEditTimeline: React.FC<{
         }
         const pan = wheelScroll(windowSeconds, (s) => zoom.smoothScrollTo(zoom.viewStart() + s));
         const grid = `grid ${headCols} pro-heads`;
-        const heads = 'flex flex-col text-[11px] text-slate-400 border-r border-edge';
+        const heads = 've-heads flex flex-col text-[11px] text-slate-400 border-r border-edge';
         const pane = 'min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain custom-scrollbar [scrollbar-gutter:stable]';
         const split = laneItems.length > 0;
         return (
@@ -6604,7 +6642,7 @@ export const SyncEditTimeline: React.FC<{
             </div>
             <div
               className="grid min-h-0 flex-auto"
-              style={{ gridTemplateRows: split ? `minmax(0,${videoShare}fr) 8px minmax(0,${1 - videoShare}fr)` : '0px 0px minmax(0,1fr)' }}
+              style={{ gridTemplateRows: split ? `minmax(0,${videoShare}fr) 5px minmax(0,${1 - videoShare}fr)` : '0px 0px minmax(0,1fr)' }}
             >
               {/* Reverse only the scroll container so zero stays against the divider. */}
               <div data-track-pane="video" className={`${pane} flex flex-col-reverse`}>
@@ -6634,7 +6672,7 @@ export const SyncEditTimeline: React.FC<{
                 aria-valuenow={Math.round(videoShare * 100)}
                 tabIndex={split ? 0 : -1}
                 title="Drag to resize video and audio areas / double-click for equal space"
-                className={split ? 'group flex items-center justify-center cursor-ns-resize select-none touch-none bg-slate-700 hover:bg-indigo-500 focus-visible:bg-indigo-500' : 'invisible'}
+                className={split ? 'relative cursor-ns-resize select-none touch-none bg-[#3a3a3a] border-y border-black focus:outline-none' : 'invisible'}
                 onPointerDown={(e) => {
                   if (e.button !== 0) return;
                   const height = (e.currentTarget.parentElement?.clientHeight ?? 0) - e.currentTarget.offsetHeight;
@@ -6657,7 +6695,8 @@ export const SyncEditTimeline: React.FC<{
                   resizeSplit(videoShare + (e.key === 'ArrowUp' ? -0.05 : 0.05));
                 }}
               >
-                <span className="w-10 h-0.5 rounded-full bg-slate-400 group-hover:bg-white pointer-events-none" />
+                {/* As DaVinci's (measured 2026-12-19): a black line, 3 px grey, a black line, no grip; a taller unseen strip keeps it easy to grab. */}
+                <span aria-hidden="true" className="absolute inset-x-0 -top-1 -bottom-1 z-10" />
               </div>
               <div data-track-pane="audio" className={pane}>
                 <div className={`${grid} min-h-full`}>

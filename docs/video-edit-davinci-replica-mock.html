@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Video edit as DaVinci — best mock</title>
+<style>
+  :root {
+    --black:#0b0c0d; --panel:#18191c; --bar:#141518; --edge:#2a2b30; --hair:#232429;
+    --ink:#e4e5e9; --dim:#9a9ca5; --faint:#6b6d75; --accent:#818cf8; --red:#e5484d;
+    --sound:#2f6b4c; --video:#3f6189;
+  }
+  * { box-sizing:border-box; margin:0; }
+  html, body { height:100%; }
+  body { background:var(--black); color:var(--ink); font:12px/1.35 "Segoe UI", system-ui, sans-serif; display:flex; flex-direction:column; min-width:1280px; overflow:hidden; }
+  button { font:inherit; color:inherit; background:none; border:0; cursor:default; }
+  .mono { font-family:"JetBrains Mono", Consolas, ui-monospace, monospace; }
+  .ic { width:16px; height:16px; display:inline-block; border-radius:3px; background:currentColor; opacity:.75; -webkit-mask:var(--m) center/contain no-repeat; mask:var(--m) center/contain no-repeat; }
+
+  /* 1 · top bar, 36 px */
+  header { height:36px; flex:none; display:flex; align-items:center; gap:4px; padding:0 8px; background:var(--bar); border-bottom:1px solid #000; }
+  .tbtn { height:28px; padding:0 9px; display:flex; align-items:center; gap:6px; border-radius:4px; color:var(--dim); font-size:12px; }
+  .tbtn.on { color:#fff; background:rgba(255,255,255,.07); }
+  .tbtn i { width:14px; height:12px; border:1.5px solid currentColor; border-radius:2px; display:inline-block; }
+  .title { flex:1; text-align:center; font-weight:600; font-size:12px; }
+  .title span { color:var(--faint); font-weight:400; margin-left:8px; }
+  .export { height:26px; padding:0 12px; border-radius:4px; background:var(--accent); color:#0b0c0d; font-weight:600; display:flex; align-items:center; }
+  .sep { width:1px; height:20px; background:var(--edge); margin:0 4px; }
+
+  /* 2 · panels: no line between them (user's call), a 4 px dark gap over the timeline */
+  .panels { flex:1 1 52%; min-height:0; display:flex; }
+  .panel { background:var(--panel); display:flex; flex-direction:column; min-width:0; }
+  .phead { height:30px; flex:none; display:flex; align-items:center; gap:8px; padding:0 10px; background:#151619; border-bottom:1px solid #000; font-size:11px; color:var(--dim); }
+  .phead b { color:var(--ink); font-weight:600; letter-spacing:.06em; text-transform:uppercase; font-size:11px; }
+
+  /* Library */
+  .library { width:300px; flex:none; }
+  .lib { flex:1; min-height:0; display:flex; }
+  .rail { width:62px; flex:none; display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 0; border-right:1px solid var(--hair); }
+  .rail div { width:54px; padding:6px 0 4px; text-align:center; border-radius:4px; color:var(--dim); font-size:10px; }
+  .rail div.on { color:#fff; background:rgba(255,255,255,.07); }
+  .rail div::before { content:""; display:block; width:16px; height:14px; margin:0 auto 3px; border:1.5px solid currentColor; border-radius:3px; }
+  .bins { flex:1; min-width:0; display:flex; flex-direction:column; }
+  .search { margin:8px; height:26px; border-radius:4px; background:#0f1013; border:1px solid var(--edge); color:var(--faint); padding:0 8px; display:flex; align-items:center; font-size:11px; }
+  .cols { display:grid; grid-template-columns:1fr 56px; padding:0 10px; height:22px; align-items:center; color:var(--faint); font-size:10px; border-bottom:1px solid var(--hair); }
+  .item { display:grid; grid-template-columns:18px 1fr 56px; gap:6px; align-items:center; height:24px; padding:0 10px; font-size:11px; color:#cfd0d6; }
+  .item:nth-child(even) { background:rgba(255,255,255,.015); }
+  .item.on { background:rgba(129,140,248,.16); color:#fff; }
+  .item i { width:14px; height:10px; border-radius:2px; background:#3b3c44; }
+  .item i.v { background:#3f6189; } .item i.a { background:#2f6b4c; } .item i.t { background:#6b5b95; }
+  .item span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .item span:last-child { color:var(--faint); font-size:10px; text-align:right; }
+
+  /* Viewer */
+  .viewer { flex:1; }
+  .vhead { justify-content:space-between; }
+  .vhead .mid { color:var(--ink); font-weight:600; }
+  .screen { flex:1; min-height:0; background:#08090a; display:flex; align-items:center; justify-content:center; position:relative; }
+  .frame { height:92%; aspect-ratio:9/16; background:linear-gradient(160deg,#2c3a2c,#141a14 45%,#0c0d0c); position:relative; overflow:hidden; }
+  .frame::before { content:""; position:absolute; left:28%; right:28%; top:22%; bottom:0; border-radius:45% 45% 10% 10%; background:linear-gradient(#3a3330,#1a1716 30%,#101010); }
+  .frame .cap { position:absolute; left:6%; right:6%; bottom:16%; text-align:center; font-weight:700; font-size:13px; color:#fff; text-shadow:0 1px 3px #000; }
+  .scrub { height:18px; flex:none; margin:0 14px; position:relative; }
+  .scrub::before { content:""; position:absolute; left:0; right:0; top:8px; height:2px; background:#2c2d33; border-radius:2px; }
+  .scrub i { position:absolute; top:3px; left:31%; width:2px; height:12px; background:var(--red); }
+  .transport { height:34px; flex:none; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; padding:0 14px; }
+  .transport .tc { font-size:13px; }
+  .transport .ctl { display:flex; gap:14px; align-items:center; color:var(--dim); }
+  .transport .ctl b { width:0; height:0; border-left:11px solid #fff; border-top:7px solid transparent; border-bottom:7px solid transparent; }
+  .transport .ctl s { width:12px; height:12px; border:1.5px solid currentColor; border-radius:2px; text-decoration:none; }
+  .transport .end { justify-self:end; color:var(--dim); font-size:11px; }
+
+  /* Inspector */
+  .inspector { width:340px; flex:none; }
+  .tabs { display:flex; border-bottom:1px solid var(--hair); }
+  .tabs div { flex:1; text-align:center; padding:8px 0 6px; color:var(--faint); font-size:11px; }
+  .tabs div::before { content:""; display:block; width:16px; height:13px; margin:0 auto 4px; border:1.5px solid currentColor; border-radius:3px; }
+  .tabs div.on { color:#fff; box-shadow:inset 0 -2px 0 var(--accent); }
+  .sec { border-bottom:1px solid var(--hair); }
+  .sec h4 { height:30px; display:flex; align-items:center; gap:9px; padding:0 12px; font-size:12px; font-weight:500; }
+  .sec h4 i { width:8px; height:8px; border-radius:50%; background:var(--accent); }
+  .sec h4 i.off { background:#3a3b42; }
+  .sec h4 em { margin-left:auto; color:var(--faint); font-style:normal; font-size:11px; }
+  .row { display:grid; grid-template-columns:96px 1fr 64px; gap:8px; align-items:center; padding:3px 12px 3px 30px; font-size:11px; color:var(--dim); }
+  .row .bar2 { height:3px; border-radius:2px; background:#2c2d33; position:relative; }
+  .row .bar2 i { position:absolute; top:-4px; width:10px; height:10px; border-radius:50%; background:#d6d7dc; }
+  .row .val { height:22px; border-radius:3px; background:#0f1013; border:1px solid var(--edge); display:flex; align-items:center; justify-content:flex-end; padding:0 6px; color:var(--accent); }
+  .sec .body { padding:2px 0 8px; }
+
+  /* gap over the timeline */
+  .gap4 { height:4px; flex:none; background:var(--black); cursor:row-resize; }
+
+  /* 3 · timeline */
+  .timeline { flex:1 1 48%; min-height:0; background:var(--panel); display:flex; flex-direction:column; }
+  .tbar { height:38px; flex:none; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; padding:0 10px; border-bottom:1px solid #000; }
+  .tbar .l, .tbar .r { display:flex; align-items:center; gap:6px; }
+  .tbar .r { justify-content:flex-end; }
+  .tools { display:flex; align-items:center; gap:2px; }
+  .tool { width:28px; height:28px; display:grid; place-items:center; border-radius:4px; color:var(--dim); }
+  .tool.on { color:#fff; background:rgba(255,255,255,.07); }
+  .tool i { width:16px; height:14px; border:1.5px solid currentColor; border-radius:2px; }
+  .tool.pick i { width:0; height:0; border:0; border-left:6px solid transparent; border-right:6px solid transparent; border-bottom:13px solid currentColor; transform:rotate(-25deg); }
+  .tool.on.pick i { border-bottom-color:var(--accent); }
+  .vs { width:1px; height:18px; background:var(--edge); margin:0 6px; }
+  .drop { height:26px; padding:0 8px; border-radius:4px; border:1px solid var(--edge); background:#111215; display:flex; align-items:center; gap:10px; font-size:11px; }
+  .zoom { width:90px; height:3px; border-radius:2px; background:#2c2d33; position:relative; }
+  .zoom i { position:absolute; left:40%; top:-4px; width:11px; height:11px; border-radius:50%; background:var(--accent); }
+  .tbar .lbl { font-size:11px; font-weight:600; letter-spacing:.06em; color:var(--dim); margin-right:8px; }
+
+  .tl { flex:1; min-height:0; display:grid; grid-template-columns:228px 1fr; grid-template-rows:34px 1fr 12px; }
+  .tccell { display:flex; align-items:center; justify-content:center; font-size:19px; letter-spacing:.5px; border-right:1px solid #000; border-bottom:1px solid var(--edge); background:var(--panel); }
+  .ruler { position:relative; border-bottom:1px solid var(--edge); background:#16171a; overflow:hidden; }
+  .ruler .tick { position:absolute; bottom:0; width:1px; height:5px; background:#3d3e45; }
+  .ruler .tick.big { height:10px; background:#5a5b63; }
+  .ruler .tick span { position:absolute; left:4px; bottom:12px; font-size:10px; color:var(--dim); white-space:nowrap; }
+  .pin { position:absolute; top:0; width:13px; height:15px; margin-left:-6px; background:var(--red); clip-path:polygon(0 0,100% 0,100% 60%,50% 100%,0 60%); z-index:3; }
+
+  .heads, .lanes { position:relative; overflow:hidden; }
+  .heads { border-right:1px solid #000; background:var(--panel); }
+  .lanes { background:#141518; }
+  .track { position:relative; border-bottom:1px solid var(--hair); }
+  .heads .track { display:flex; flex-direction:column; background-image:linear-gradient(90deg,#121316 8px,var(--edge) 8px,var(--edge) 9px,transparent 9px); }
+  .h-top { height:27px; flex:none; display:flex; align-items:center; gap:6px; padding:0 8px 0 18px; border-bottom:1px solid var(--hair); }
+  .h-name { padding:4px 8px 0 18px; font-size:11px; font-weight:600; }
+  .h-count { padding:0 8px 0 18px; font-size:10px; color:var(--faint); }
+  .badge { min-width:30px; height:18px; padding:0 5px; border-radius:4px; display:grid; place-items:center; font:600 10px/1 "JetBrains Mono", Consolas, monospace; color:#d4d5db; background:#24252b; box-shadow:inset 0 0 0 1px #34353c; }
+  .badge.live { color:#f6c1c5; background:#4a2328; box-shadow:inset 0 0 0 1px #6b2e35; }
+  .hi { width:12px; height:12px; border:1.5px solid #5c5e66; border-radius:2px; }
+  .sm { width:18px; height:16px; border-radius:3px; display:grid; place-items:center; font-size:10px; font-weight:700; color:#b9bac1; background:#2a2b31; }
+  .sm.mute { background:#c2393f; color:#fff; }
+  .db { margin-left:auto; font:10px "JetBrains Mono", Consolas, monospace; color:var(--accent); }
+  .edgecol { position:absolute; left:9px; top:6px; bottom:6px; width:3px; border-radius:0 3px 3px 0; }
+  .divider { height:5px; background:#334155; border-top:1px solid #020617; border-bottom:1px solid #020617; position:relative; }
+  .divider.grip::after { content:""; position:absolute; left:50%; top:1px; width:40px; height:2px; margin-left:-20px; border-radius:2px; background:#94a3b8; }
+  .lanes .divider.grip::after { display:none; }
+  .empty { height:46px; border-bottom:1px solid var(--hair); }
+
+  .clip { position:absolute; top:2px; bottom:2px; border-radius:2px; overflow:hidden; border:1px solid rgba(0,0,0,.7); }
+  .clip .nm { position:absolute; left:0; right:0; bottom:0; height:16px; padding:0 5px; font-size:10px; line-height:16px; color:rgba(255,255,255,.92); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .clip svg { position:absolute; left:0; top:2px; width:100%; }
+  .sub { position:absolute; top:4px; bottom:4px; border-radius:2px; background:#3a3b42; border:1px solid #4a4b53; color:#c9cad0; font-size:9px; padding:2px 3px; overflow:hidden; }
+  .vclip { background:var(--video); border-color:#5d84b0; }
+  .vclip .film { position:absolute; left:0; right:0; top:0; bottom:16px; background:repeating-linear-gradient(90deg,#6a5a4b 0 40px,#3a2f27 40px 42px); }
+  .vclip.ins .film { background:repeating-linear-gradient(90deg,#20232a 0 30px,#16181c 30px 32px); }
+  .vclip.ins { background:#2b4767; }
+  .playline { position:absolute; top:0; bottom:0; width:1px; background:var(--red); z-index:4; pointer-events:none; }
+  .hscroll { grid-column:2; position:relative; background:#141518; border-top:1px solid var(--hair); }
+  .hscroll i { position:absolute; left:2%; width:38%; top:3px; height:6px; border-radius:3px; background:#3a3b42; }
+  .hfill { background:var(--panel); border-right:1px solid #000; border-top:1px solid var(--hair); }
+
+  footer { height:24px; flex:none; display:flex; align-items:center; gap:14px; padding:0 10px; background:var(--bar); border-top:1px solid #000; font-size:11px; color:var(--faint); }
+  footer .ok { margin-left:auto; color:#4ade80; }
+
+  /* notes */
+  #notes { position:fixed; right:12px; bottom:34px; width:300px; background:rgba(15,16,19,.96); border:1px solid var(--edge); border-radius:6px; padding:10px 12px; font-size:11px; color:var(--dim); z-index:50; box-shadow:0 8px 30px rgba(0,0,0,.5); }
+  #notes h3 { font-size:12px; color:var(--ink); margin-bottom:6px; display:flex; justify-content:space-between; }
+  #notes h3 button { color:var(--faint); font-size:11px; }
+  #notes li { margin:0 0 4px 14px; }
+  #notes b { color:var(--ink); font-weight:600; }
+</style>
+</head>
+<body>
+
+<header>
+  <button class="tbtn on"><i></i>Library</button>
+  <button class="tbtn on"><i></i>Inspector</button>
+  <button class="tbtn"><i></i>Mix</button>
+  <div class="title">Why Ramayana Matters | Sadhguru<span>Hindi dub · Saved</span></div>
+  <button class="tbtn"><i></i>DaVinci</button>
+  <span class="sep"></span>
+  <button class="export">Export MP4</button>
+  <button class="tbtn" style="padding:0 6px">✕</button>
+</header>
+
+<div class="panels">
+  <section class="panel library">
+    <div class="phead"><b>Effects Library</b></div>
+    <div class="lib">
+      <div class="rail">
+        <div>Media</div><div class="on">Captions</div><div>Styles</div><div>Titles</div><div>Texts</div><div>Effects</div><div>Screen</div><div>Looks</div>
+      </div>
+      <div class="bins">
+        <div class="search">Search titles, effects, looks, files</div>
+        <div class="cols"><span>Name</span><span style="text-align:right">Length</span></div>
+        <div class="item on"><i class="t"></i><span>0:00.2 · मैं ही क्यों</span><span class="mono">1.0 s</span></div>
+        <div class="item"><i class="t"></i><span>0:01.0 · मुझे ये कैसे मिला</span><span class="mono">1.5 s</span></div>
+        <div class="item"><i class="t"></i><span>0:02.6 · सच कहूँ तो ये</span><span class="mono">1.0 s</span></div>
+        <div class="item"><i class="t"></i><span>0:03.6 · बहुत पहले हो जाना चाहिए था</span><span class="mono">1.8 s</span></div>
+        <div class="item"><i class="t"></i><span>0:05.4 · आपको ये देखकर कैसा लगा</span><span class="mono">2.2 s</span></div>
+        <div class="item"><i class="t"></i><span>0:07.6 · इस सारे एक्शन में</span><span class="mono">1.7 s</span></div>
+        <div class="item"><i class="t"></i><span>0:09.3 · राम के गुणों को मत भूलिए</span><span class="mono">2.8 s</span></div>
+        <div class="item"><i class="t"></i><span>0:12.1 · अब समय आ गया है</span><span class="mono">1.8 s</span></div>
+        <div class="item"><i class="t"></i><span>0:13.9 · सही से पेश करें</span><span class="mono">3.5 s</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel viewer">
+    <div class="phead vhead"><span class="mono">64 %</span><span class="mid">Hindi dub</span><span class="mono">00:00:29:02</span></div>
+    <div class="screen"><div class="frame"><div class="cap">आप हमेशा जवान रहेंगे</div></div></div>
+    <div class="scrub"><i></i></div>
+    <div class="transport">
+      <span class="tc mono">00:00:29:02</span>
+      <span class="ctl"><s></s><s style="border-radius:50%"></s><b></b><s></s><s style="border-radius:50%"></s></span>
+      <span class="end mono">00:01:27:20</span>
+    </div>
+  </section>
+
+  <section class="panel inspector">
+    <div class="phead"><b>Inspector</b><span>Line 4 · Hindi dub</span></div>
+    <div class="tabs"><div class="on">Audio</div><div>Line</div><div>Captions</div><div>Output</div></div>
+    <div class="sec"><h4><i></i>Volume<em>0.0 dB</em></h4><div class="body"><div class="row"><span>Gain</span><span class="bar2"><i style="left:62%"></i></span><span class="val mono">0.0 dB</span></div></div></div>
+    <div class="sec"><h4><i></i>Speed<em>110 %</em></h4><div class="body"><div class="row"><span>Speed</span><span class="bar2"><i style="left:55%"></i></span><span class="val mono">110 %</span></div></div></div>
+    <div class="sec"><h4><i></i>Fades<em>0 · 0 ms</em></h4><div class="body"><div class="row"><span>In</span><span class="bar2"><i style="left:0"></i></span><span class="val mono">0 ms</span></div><div class="row"><span>Out</span><span class="bar2"><i style="left:0"></i></span><span class="val mono">0 ms</span></div></div></div>
+    <div class="sec"><h4><i class="off"></i>Expression</h4></div>
+    <div class="sec"><h4><i class="off"></i>Voice change</h4></div>
+  </section>
+</div>
+
+<div class="gap4" title="Drag for a taller or shorter timeline"></div>
+
+<section class="timeline">
+  <div class="tbar">
+    <div class="l"><span class="lbl">TIMELINE</span><button class="drop">Captions 1 <span style="color:var(--faint)">▾</span></button></div>
+    <div class="tools">
+      <button class="tool on pick" title="Select"><i></i></button>
+      <button class="tool" title="Trim"><i></i></button>
+      <button class="tool" title="Blade"><i style="width:2px;border-width:0 1px"></i></button>
+      <span class="vs"></span>
+      <button class="tool" title="Insert"><i></i></button>
+      <button class="tool" title="Overwrite"><i></i></button>
+      <button class="tool" title="Replace"><i></i></button>
+      <span class="vs"></span>
+      <button class="tool on" title="Snap"><i style="border-radius:50% 50% 2px 2px"></i></button>
+      <button class="tool on" title="Link"><i style="border-radius:7px"></i></button>
+      <button class="tool" title="Lock"><i></i></button>
+      <span class="vs"></span>
+      <button class="tool" title="Marker"><i style="border-radius:2px 2px 6px 6px"></i></button>
+      <button class="tool" title="Undo"><i style="border-radius:50%"></i></button>
+    </div>
+    <div class="r">
+      <button class="tool" title="Zoom out"><i style="border-radius:50%"></i></button>
+      <span class="zoom"><i></i></span>
+      <button class="tool" title="Zoom in"><i style="border-radius:50%"></i></button>
+      <button class="tool" title="Fit"><i></i></button>
+      <span class="vs"></span>
+      <button class="tool" title="More">⋯</button>
+    </div>
+  </div>
+
+  <div class="tl">
+    <div class="tccell mono">00:00:29:02</div>
+    <div class="ruler" id="ruler"></div>
+    <div class="heads" id="heads"></div>
+    <div class="lanes" id="lanes"></div>
+    <div class="hfill"></div>
+    <div class="hscroll"><i></i></div>
+  </div>
+</section>
+
+<footer><span>Why Ramayana Matters | Sadhguru · Hindi dub</span><span class="mono">1080×1920 · 30.303 fps</span><span style="margin-left:auto">Snap on</span><span class="ok">✓ Saved</span></footer>
+
+<div id="notes">
+  <h3>What changes from today <button onclick="this.closest('#notes').remove()">hide</button></h3>
+  <ul>
+    <li><b>Timeline bar</b>: the tools in the middle in small groups, zoom and ⋯ on the right, as DaVinci's.</li>
+    <li><b>Video tracks</b>: V2 over V1, each "N Clips"; subtitles on top.</li>
+    <li><b>Heads</b>: badge · buttons on top, name under a hairline, a thin empty column on the left; V1 and A1 badges lit.</li>
+    <li><b>Inspector</b>: DaVinci's sections, a dot to turn each on, values right.</li>
+    <li><b>Library</b>: a name / length list beside the icon rail.</li>
+    <li>Your colours, clips, waves, dB, grips and dividers stay.</li>
+  </ul>
+</div>
+
+<script>
+  const SECONDS = 90, PX = 11.5;           // 90 s across the lanes
+  const at = (t) => t * PX;
+  // ruler
+  const ruler = document.getElementById('ruler');
+  for (let t = 0; t <= SECONDS; t += 1) {
+    const big = t % 10 === 0;
+    const k = document.createElement('span');
+    k.className = 'tick' + (big ? ' big' : '');
+    k.style.left = at(t) + 'px';
+    if (big) k.innerHTML = `<span class="mono">00:00:${String(t).padStart(2, '0')}:00</span>`.replace(/00:00:(\d\d):00/, (m, s) => `00:0${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}:00`);
+    ruler.appendChild(k);
+  }
+  const playT = 29.1;
+  ruler.insertAdjacentHTML('beforeend', `<span class="pin" style="left:${at(playT)}px"></span>`);
+
+  // a steady pseudo-random wave, centred, pale: as the app draws it
+  function wave(w, h, seed, colour) {
+    let s = seed; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+    const mid = h / 2, top = [], bot = [];
+    for (let x = 0; x <= w; x += 2) { const a = Math.max(0.06, rnd() * (Math.sin(x / 23 + seed) > -0.3 ? 1 : 0.15)); top.push(`${x},${(mid - a * mid * .9).toFixed(1)}`); bot.unshift(`${x},${(mid + a * mid * .9).toFixed(1)}`); }
+    return `<svg height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><line x1="0" x2="${w}" y1="${h/4}" y2="${h/4}" stroke="rgba(255,255,255,.08)"/><line x1="0" x2="${w}" y1="${h*3/4}" y2="${h*3/4}" stroke="rgba(255,255,255,.08)"/><polygon points="${top.concat(bot).join(' ')}" fill="${colour}"/></svg>`;
+  }
+  const LINE = ['#3f7aa3', '#a3536f', '#6f5fa3', '#8a7a4f'];          // the dub's colours by line
+  const lines = [[0.2,4.2],[4.6,9.6],[10.4,13.6],[14.2,20.3],[21.0,23.2],[24.0,27.6],[28.4,33.5],[34.1,40.8],[41.5,44.0],[45.2,51.0],[52.0,55.5],[56.3,61.9],[63.0,66.4],[67.1,73.0],[74.2,78.8],[79.5,85.6]];
+  const words = ['मैं ही क्यों','सच कहूँ तो ये','इस सारे एक्शन में','अब समय आ गया है','कोयंबटूर से','राम के गुणों को','विचार ये','सही से पेश करें'];
+
+  const tracks = [
+    { kind:'empty' },
+    { badge:'ST1', name:'Captions', count:'34 Clips', h:62, icons:2, kind:'sub' },
+    { kind:'divider', grip:true },
+    { kind:'empty', h:18 },
+    { badge:'V2', name:'Video 2', count:'6 Clips', h:62, icons:3, kind:'ins' },
+    { badge:'V1', name:'Video 1', count:'1 Clip', h:62, icons:3, kind:'video', live:true },
+    { kind:'divider', grip:true },
+    { badge:'SRC', name:'Original', count:'16 Clips', h:68, sm:true, kind:'orig', edge:'#22a05a' },
+    { badge:'A1', name:'Hindi dub', count:'22 Clips', h:68, sm:true, kind:'dub', live:true, edge:'#22a05a' },
+    { badge:'A2', name:'Music', count:'1 Clip', h:62, sm:true, mute:true, kind:'music', edge:'#22a05a' },
+  ];
+  const heads = document.getElementById('heads'), lanes = document.getElementById('lanes');
+  for (const tr of tracks) {
+    if (tr.kind === 'divider') { heads.insertAdjacentHTML('beforeend', `<div class="divider grip"></div>`); lanes.insertAdjacentHTML('beforeend', `<div class="divider grip"></div>`); continue; }
+    if (tr.kind === 'empty') { const h = tr.h ?? 46; heads.insertAdjacentHTML('beforeend', `<div class="empty" style="height:${h}px"></div>`); lanes.insertAdjacentHTML('beforeend', `<div class="empty" style="height:${h}px"></div>`); continue; }
+    const icons = Array.from({ length: tr.icons ?? 2 }, () => '<span class="hi"></span>').join('');
+    const sm = tr.sm ? `<span class="hi"></span><span class="hi"></span><span class="sm">S</span><span class="sm ${tr.mute ? 'mute' : ''}">M</span><span class="db">0.0 dB</span>` : icons;
+    heads.insertAdjacentHTML('beforeend', `
+      <div class="track" style="height:${tr.h}px">
+        ${tr.edge ? `<span class="edgecol" style="background:${tr.edge}"></span>` : ''}
+        <div class="h-top"><span class="badge ${tr.live ? 'live' : ''}">${tr.badge}</span>${sm}</div>
+        <div class="h-name">${tr.name}</div>
+        <div class="h-count">${tr.count}</div>
+      </div>`);
+    let body = '';
+    if (tr.kind === 'sub') {
+      lines.forEach(([a, b], i) => { body += `<span class="sub" style="left:${at(a)}px;width:${at(b - a) - 2}px">${words[i % words.length]}</span>`; });
+    } else if (tr.kind === 'video') {
+      body = `<div class="clip vclip" style="left:0;width:${at(87.7)}px"><div class="film"></div><div class="nm">Why Ramayana Matters ｜ Sadhguru.mp4  00:01:27:20</div></div>`;
+    } else if (tr.kind === 'ins') {
+      [[3,9],[18,24],[33,37],[48,55],[62,66],[74,80]].forEach(([a, b], i) => { body += `<div class="clip vclip ins" style="left:${at(a)}px;width:${at(b - a)}px"><div class="film"></div><div class="nm">clip-${i + 1}.mov</div></div>`; });
+    } else if (tr.kind === 'orig' || tr.kind === 'dub') {
+      const waveH = tr.h - 4 - 18;
+      lines.forEach(([a, b], i) => {
+        const c = LINE[i % LINE.length], w = at(b - a) - (tr.kind === 'dub' ? 6 : 0);
+        body += `<div class="clip" style="left:${at(a)}px;width:${w}px;background:${c}">${wave(Math.round(w), waveH, i * 7 + (tr.kind === 'dub' ? 3 : 1), 'rgba(240,253,244,.9)')}<div class="nm" style="background:rgba(0,0,0,.28)">${i + 1} · ${words[i % words.length]}</div></div>`;
+      });
+    } else if (tr.kind === 'music') {
+      const w = at(87.7);
+      body = `<div class="clip" style="left:0;width:${w}px;background:#46474d;opacity:.55">${wave(Math.round(w), tr.h - 22, 99, 'rgba(230,231,235,.85)')}<div class="nm"><span style="background:#c2393f;color:#fff;border-radius:2px;padding:0 3px;margin-right:5px;font-weight:700">M</span>Music-BGM1.wav  00:01:27:20</div></div>`;
+    }
+    lanes.insertAdjacentHTML('beforeend', `<div class="track" style="height:${tr.h}px">${body}</div>`);
+  }
+  lanes.insertAdjacentHTML('beforeend', `<span class="playline" style="left:${at(playT)}px"></span>`);
+  ruler.insertAdjacentHTML('beforeend', `<span class="playline" style="left:${at(playT)}px;top:12px"></span>`);
+</script>
+</body>
+</html>

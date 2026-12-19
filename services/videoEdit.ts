@@ -450,6 +450,8 @@ export interface VideoTracks {
   locked?: number[];
   /** V1's picture turned off: black under the clips, here, in the MP4 and in Resolve; its sound and the dub stay. */
   v1Off?: boolean;
+  /** ST1 turned off on its head, as DaVinci's subtitle track: no captions in the preview or the MP4. */
+  captionsOff?: boolean;
   /** Names given to tracks, by number (V1 is 1). */
   names?: Record<number, string>;
 }

@@ -591,10 +591,22 @@ const readAppZoom = () => {
     return 1;
   }
 };
+/*
+ * The smallest the window may be made, as DaVinci's: 1024 × 700 is checked to keep
+ * every page whole (nothing cut, nothing on top of anything, 2026-12-19). A larger
+ * App size makes the page's own room smaller, so the window's least size grows with it.
+ */
+const MIN_WINDOW = { w: 1024, h: 700 };
+const fitMinimumSize = (factor) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const k = Math.max(1, factor || 1);
+  mainWindow.setMinimumSize(Math.round(MIN_WINDOW.w * k), Math.round(MIN_WINDOW.h * k));
+};
 const setAppZoom = (value) => {
   const factor = validZoom(value);
   if (factor === null) return null;
   mainWindow?.webContents.setZoomFactor(factor);
+  fitMinimumSize(factor);
   mainWindow?.webContents.send('view:zoom', factor);
   try {
     fs.writeFileSync(zoomFile(), JSON.stringify({ factor }));
@@ -1224,8 +1236,8 @@ const createWindow = () => {
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 940,
-    minWidth: 1024,
-    minHeight: 700,
+    minWidth: MIN_WINDOW.w,
+    minHeight: MIN_WINDOW.h,
     backgroundColor: '#020617', // Matches the app's dark slate, so no white flash.
     show: false,
     title: 'Dhvani',
@@ -1244,7 +1256,11 @@ const createWindow = () => {
 
   mainWindow.once('ready-to-show', () => mainWindow.show());
   // Every page it loads (the start page, then the app, and after a reload) opens at the size picked.
-  mainWindow.webContents.on('did-finish-load', () => mainWindow?.webContents.setZoomFactor(readAppZoom()));
+  mainWindow.webContents.on('did-finish-load', () => {
+    const factor = readAppZoom();
+    mainWindow?.webContents.setZoomFactor(factor);
+    fitMinimumSize(factor);
+  });
 
   // Anything that is not our local app opens in the user's real browser.
   mainWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {

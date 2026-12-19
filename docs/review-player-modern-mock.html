@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Review player, modern — mock</title>
+<style>
+  * { box-sizing:border-box; margin:0; }
+  body { background:#0b0c0d; color:#e4e5e9; font:12px/1.35 "Segoe UI", system-ui, sans-serif; padding:20px 24px 40px; }
+  h1 { font-size:12px; margin-bottom:4px; }
+  p.lead { color:#8a8c95; font-size:11px; margin-bottom:16px; max-width:980px; }
+  .row { display:flex; flex-wrap:wrap; gap:28px; align-items:flex-start; }
+  .mono { font-family:"JetBrains Mono", Consolas, monospace; }
+  button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+
+  /* the floating window, as today: title bar, then the picture */
+  .win { width:380px; border-radius:8px; overflow:hidden; background:#000; border:1px solid #26272c; box-shadow:0 18px 50px rgba(0,0,0,.55); }
+  .win.wide { width:560px; }
+  .title { height:30px; display:flex; align-items:center; gap:8px; padding:0 6px 0 10px; background:#141518; border-bottom:1px solid #000; font-size:12px; }
+  .title .grip { width:10px; height:12px; background:radial-gradient(#5b5d66 1px, transparent 1.5px) 0 0/4px 4px; }
+  .title b { font-weight:600; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .title .tag { font-size:10px; font-weight:600; color:#7dd3fc; background:#1e293b; border-radius:9px; padding:1px 6px; }
+  .title .x { width:22px; height:22px; border-radius:4px; color:#8f919a; }
+  .title .x:hover { background:#24252b; color:#fff; }
+
+  /* the player */
+  .player { position:relative; aspect-ratio:9/16; background:#000; overflow:hidden; cursor:pointer; user-select:none; }
+  .win.wide .player { aspect-ratio:16/9; }
+  .player video { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  .player.idle { cursor:none; }
+  /* bottom shade and controls: shown on hover or when paused; gone 2 s after the pointer rests while playing */
+  .shade { position:absolute; left:0; right:0; bottom:0; height:120px; background:linear-gradient(transparent, rgba(0,0,0,.75)); pointer-events:none; transition:opacity .2s; }
+  .ctrls { position:absolute; left:0; right:0; bottom:0; padding:0 10px 8px; transition:opacity .2s; }
+  .player.idle .shade, .player.idle .ctrls, .player.idle .topbar { opacity:0; }
+  .topbar { position:absolute; left:0; right:0; top:0; padding:8px 10px; display:flex; gap:6px; justify-content:flex-end; background:linear-gradient(rgba(0,0,0,.55), transparent); transition:opacity .2s; }
+  .pill { height:24px; padding:0 9px; border-radius:12px; background:rgba(0,0,0,.45); backdrop-filter:blur(6px); display:flex; align-items:center; gap:6px; font-size:11px; color:#f1f2f5; }
+  .pill.on { background:rgba(129,140,248,.85); color:#fff; }
+
+  /* the seek bar: dub lines as segments, a dot on hover, the line's words over it */
+  .seek { position:relative; height:16px; display:flex; align-items:center; cursor:pointer; }
+  .track { position:relative; width:100%; height:3px; border-radius:2px; background:rgba(255,255,255,.22); transition:height .12s; }
+  .seek:hover .track { height:5px; }
+  .seg { position:absolute; top:0; bottom:0; background:rgba(255,255,255,.18); }
+  .gapmark { position:absolute; top:0; bottom:0; width:2px; background:rgba(0,0,0,.65); }
+  .done { position:absolute; left:0; top:0; bottom:0; background:#818cf8; border-radius:2px; }
+  .hover { position:absolute; top:0; bottom:0; background:rgba(255,255,255,.3); }
+  .knob { position:absolute; top:50%; width:13px; height:13px; margin:-6.5px 0 0 -6.5px; border-radius:50%; background:#818cf8; transform:scale(0); transition:transform .12s; }
+  .seek:hover .knob, .seek.drag .knob { transform:scale(1); }
+  .tip { position:absolute; bottom:22px; transform:translateX(-50%); background:rgba(15,16,19,.95); border:1px solid #2c2d33; border-radius:6px; padding:5px 8px; font-size:11px; white-space:nowrap; pointer-events:none; opacity:0; transition:opacity .1s; max-width:240px; overflow:hidden; text-overflow:ellipsis; }
+  .seek:hover .tip { opacity:1; }
+  .tip .t { color:#a5b4fc; margin-right:6px; }
+
+  .bar { display:flex; align-items:center; gap:2px; height:34px; color:#f1f2f5; }
+  .ib { width:28px; height:28px; flex:none; border-radius:50%; display:grid; place-items:center; }
+  .ib:hover { background:rgba(255,255,255,.12); }
+  .ib svg { width:18px; height:18px; fill:currentColor; }
+  .time { font-size:12px; margin:0 4px; white-space:nowrap; }
+  .time span { color:#b7b9c0; }
+  .grow { flex:1; }
+  .listen { display:flex; background:rgba(0,0,0,.45); border-radius:12px; padding:2px; gap:2px; font-size:11px; }
+  .listen button { height:22px; padding:0 7px; border-radius:10px; color:#d6d7dc; }
+  .listen button.on { background:#f1f2f5; color:#111; font-weight:600; }
+  .speed { font-size:11px; font-weight:600; padding:0 6px; height:24px; border-radius:6px; }
+  .speed:hover { background:rgba(255,255,255,.12); }
+
+  /* the click flash in the middle, as YouTube's */
+  .flash { position:absolute; left:50%; top:50%; width:64px; height:64px; margin:-32px 0 0 -32px; border-radius:50%; background:rgba(0,0,0,.55); display:grid; place-items:center; opacity:0; pointer-events:none; }
+  .flash svg { width:30px; height:30px; fill:#fff; }
+  .flash.go { animation:flash .6s ease-out; }
+  @keyframes flash { 0% { opacity:1; transform:scale(.85); } 100% { opacity:0; transform:scale(1.35); } }
+  .skip { position:absolute; top:50%; margin-top:-28px; height:56px; padding:0 14px; border-radius:28px; background:rgba(0,0,0,.5); display:flex; align-items:center; font-size:12px; font-weight:600; opacity:0; pointer-events:none; }
+  .skip.l { left:18px; } .skip.r { right:18px; }
+  .skip.go { animation:flash .6s ease-out; }
+  /* the line now playing, as a caption over the picture (CC) */
+  .cap { position:absolute; left:8%; right:8%; bottom:64px; text-align:center; font-weight:700; font-size:15px; color:#fff; text-shadow:0 1px 3px #000, 0 0 2px #000; pointer-events:none; transition:bottom .2s; }
+  .player.idle .cap { bottom:22px; }
+
+  /* the menu */
+  .menu { position:absolute; right:10px; bottom:50px; width:220px; background:rgba(20,21,24,.97); border:1px solid #2c2d33; border-radius:8px; padding:5px; font-size:12px; display:none; box-shadow:0 10px 30px rgba(0,0,0,.5); }
+  .menu.open { display:block; }
+  .menu div { display:flex; justify-content:space-between; align-items:center; padding:6px 8px; border-radius:5px; }
+  .menu div:hover { background:#24252b; }
+  .menu div span:last-child { color:#8f919a; font-size:11px; }
+  .menu hr { border:0; border-top:1px solid #2c2d33; margin:4px 2px; }
+
+  .side { max-width:420px; font-size:11px; color:#9a9ca5; }
+  .side h2 { font-size:12px; color:#e4e5e9; margin:0 0 6px; }
+  .side h3 { font-size:11px; color:#e4e5e9; margin:12px 0 4px; }
+  .side li { margin:0 0 4px 16px; }
+  .side kbd { font:10px "JetBrains Mono", monospace; background:#1f2025; border:1px solid #33343a; border-radius:3px; padding:0 4px; color:#d6d7dc; }
+</style>
+</head>
+<body>
+<h1>Review player, modern — mock (it plays: try it)</h1>
+<p class="lead">The floating review player, made to behave like the players everyone knows. Click the picture to play or pause; double-click for full screen; the controls fade away while it plays and come back when the pointer moves. Everything it does today stays: the line jumps, Listen to (the video is always silent), the clock, ⋯ with Replace, Fit to the video, Video only and Remove, and the title bar to move and hide it.</p>
+
+<div class="row">
+  <div class="win" id="w1"></div>
+  <div class="side">
+    <h2>What is new</h2>
+    <ul>
+      <li><b>Click the picture</b>: play / pause, with the ▶ / ❚❚ flash in the middle</li>
+      <li><b>Double-click</b>: full screen (Video only moves into ⋯ and V)</li>
+      <li><b>Controls over the picture</b>, on a soft shade at the foot; they hide 2 s after the pointer rests while it plays, the pointer too</li>
+      <li><b>Seek bar</b> with the dub lines drawn on it, thicker under the pointer, a dot to drag, and the line's time and words over the pointer</li>
+      <li><b>Caption</b> of the line now playing (CC on the top right), lifted above the controls while they show</li>
+      <li><b>Speed</b> (0.5× to 2×) beside the menu</li>
+      <li><b>Double-click a side</b>: back or on to the previous / next line, with a little "◀ Line" sign</li>
+    </ul>
+    <h3>Keys, as in every player</h3>
+    <ul>
+      <li><kbd>Space</kbd> or <kbd>K</kbd> play / pause · <kbd>J</kbd> <kbd>L</kbd> previous / next line</li>
+      <li><kbd>←</kbd> <kbd>→</kbd> 5 s · <kbd>,</kbd> <kbd>.</kbd> one frame while paused</li>
+      <li><kbd>F</kbd> full screen · <kbd>C</kbd> captions · <kbd>V</kbd> video only · <kbd>&lt;</kbd> <kbd>&gt;</kbd> speed</li>
+    </ul>
+    <h3>Kept as today</h3>
+    <ul>
+      <li>Title bar: grip to move, name, "Your video", muted, ✕ hides it</li>
+      <li>Listen to: Dub / Original (the video itself stays silent)</li>
+      <li>⋯: Replace, Fit to the video, Video only, Remove</li>
+    </ul>
+  </div>
+</div>
+<div class="row" style="margin-top:28px"><div class="win wide" id="w2"></div></div>
+
+<template id="tpl">
+  <div class="title"><span class="grip"></span><b>Why Ramayana Matters ｜ Sadhguru.mp4</b><span class="tag">Your video</span><span style="color:#6b6d75" title="The video is always silent">🔇︎</span><button class="x" title="Hide">✕</button></div>
+  <div class="player">
+    <video src="mock-assets/review-video-demo.mp4" muted playsinline preload="metadata"></video>
+    <div class="cap"></div>
+    <div class="topbar"><button class="pill cc on" title="Captions (C)">CC</button></div>
+    <div class="flash"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+    <div class="skip l">◀ Line</div><div class="skip r">Line ▶</div>
+    <div class="shade"></div>
+    <div class="ctrls">
+      <div class="seek"><div class="track"><div class="hover"></div><div class="done"></div></div><div class="knob"></div><div class="tip"></div></div>
+      <div class="bar">
+        <button class="ib prev" title="Previous line (J)"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+        <button class="ib play" title="Play (Space)"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
+        <button class="ib next" title="Next line (L)"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6zM16 6h2v12h-2z"/></svg></button>
+        <span class="time mono">0:00 <span>/ 0:00</span></span>
+        <span class="grow"></span>
+        <div class="listen" title="Listen to"><button class="on">Dub</button><button>Original</button></div>
+        <button class="speed mono" title="Speed">1×</button>
+        <button class="ib more" title="More">⋯</button>
+        <button class="ib fs" title="Full screen (F)"><svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/></svg></button>
+      </div>
+      <div class="menu"><div><span>Replace the video…</span></div><div><span>Fit the window to the video</span></div><div><span>Video only</span><span>V</span></div><hr><div><span>Speed</span><span>1×</span></div><hr><div style="color:#fca5a5"><span>Remove the video</span></div></div>
+    </div>
+  </div>
+</template>
+
+<script>
+const LINES = [
+  [0.2, 2.8, 'मैं ही क्यों? मुझे ये कैसे मिला'], [3.0, 6.4, 'सच कहूँ तो ये बहुत पहले हो जाना चाहिए था'], [7.0, 9.6, 'आपको ये देखकर कैसा लगा'],
+  [10.2, 13.6, 'इस सारे एक्शन में, राम के गुणों को मत भूलिए'], [14.2, 17.0, 'अब समय आ गया है'], [17.6, 21.5, 'कि हम इसे सही से पेश करें'],
+  [22.4, 25.8, 'कोयंबटूर एयरपोर्ट से एक घंटे की दूरी पर'], [26.4, 29.5, 'ये खूबसूरत जगह है'],
+];
+const PLAY = '<path d="M8 5v14l11-7z"/>', PAUSE = '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>';
+const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+for (const id of ['w1', 'w2']) {
+  const win = document.getElementById(id);
+  win.appendChild(document.getElementById('tpl').content.cloneNode(true));
+  const p = win.querySelector('.player'), v = p.querySelector('video'), q = (s) => p.querySelector(s);
+  let idleTimer = null, clickTimer = null;
+  const dur = () => v.duration || 30;
+  const pct = (t) => `${(t / dur()) * 100}%`;
+  const lineAt = (t) => LINES.find(([a, b]) => t >= a && t <= b);
+  const paint = () => {
+    q('.done').style.width = pct(v.currentTime);
+    q('.knob').style.left = pct(v.currentTime);
+    q('.time').innerHTML = `${fmt(v.currentTime)} <span>/ ${fmt(dur())}</span>`;
+    q('.play svg').innerHTML = v.paused ? PLAY : PAUSE;
+    const l = lineAt(v.currentTime);
+    q('.cap').textContent = q('.cc').classList.contains('on') && l ? l[2] : '';
+  };
+  const drawLines = () => {
+    const tr = q('.track');
+    tr.querySelectorAll('.seg,.gapmark').forEach((e) => e.remove());
+    for (const [a, b] of LINES) {
+      if (a > dur()) continue;
+      tr.insertAdjacentHTML('afterbegin', `<div class="seg" style="left:${pct(a)};width:${pct(Math.min(b, dur()) - a)}"></div><div class="gapmark" style="left:${pct(a)}"></div>`);
+    }
+  };
+  v.addEventListener('loadedmetadata', () => { drawLines(); paint(); });
+  v.addEventListener('timeupdate', paint); v.addEventListener('play', paint); v.addEventListener('pause', () => { paint(); wake(); });
+  const wake = () => {
+    p.classList.remove('idle'); clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (!v.paused && !q('.menu').classList.contains('open')) p.classList.add('idle'); }, 2000);
+  };
+  p.addEventListener('pointermove', wake);
+  const flash = (svg) => { const f = q('.flash'); f.querySelector('svg').innerHTML = svg; f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); };
+  const toggle = () => { if (v.paused) { v.play(); flash(PLAY); } else { v.pause(); flash(PAUSE); } };
+  const jump = (dir) => {
+    const t = v.currentTime, i = LINES.findIndex(([a]) => a > t + 0.05);
+    const prev = [...LINES].reverse().find(([a]) => a < t - 0.6);
+    const to = dir > 0 ? (i >= 0 ? LINES[i][0] : t) : (prev ? prev[0] : 0);
+    v.currentTime = to; const s = q(dir > 0 ? '.skip.r' : '.skip.l'); s.classList.remove('go'); void s.offsetWidth; s.classList.add('go'); paint();
+  };
+  // a click on the picture plays or pauses; a double-click: full screen, or on a side, the previous / next line
+  p.addEventListener('click', (e) => {
+    if (e.target.closest('.ctrls, .topbar')) return;
+    if (clickTimer) return;
+    clickTimer = setTimeout(() => { clickTimer = null; toggle(); }, 220);
+  });
+  p.addEventListener('dblclick', (e) => {
+    if (e.target.closest('.ctrls, .topbar')) return;
+    clearTimeout(clickTimer); clickTimer = null;
+    const x = (e.clientX - p.getBoundingClientRect().left) / p.clientWidth;
+    if (x < 0.3) jump(-1); else if (x > 0.7) jump(1); else (document.fullscreenElement ? document.exitFullscreen() : p.requestFullscreen?.());
+  });
+  q('.play').onclick = toggle; q('.prev').onclick = () => jump(-1); q('.next').onclick = () => jump(1);
+  q('.fs').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : p.requestFullscreen?.());
+  q('.cc').onclick = () => { q('.cc').classList.toggle('on'); paint(); };
+  q('.more').onclick = () => q('.menu').classList.toggle('open');
+  win.querySelectorAll('.listen button').forEach((b) => (b.onclick = () => { win.querySelectorAll('.listen button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); }));
+  const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
+  q('.speed').onclick = () => { const i = (speeds.indexOf(v.playbackRate) + 1) % speeds.length; v.playbackRate = speeds[i]; q('.speed').textContent = `${speeds[i]}×`; };
+  // the seek bar: hover shows the time and the line's words; drag to seek
+  const seek = q('.seek'), tip = q('.tip');
+  const tAt = (e) => Math.max(0, Math.min(1, (e.clientX - seek.getBoundingClientRect().left) / seek.clientWidth)) * dur();
+  seek.addEventListener('pointermove', (e) => {
+    const t = tAt(e), l = lineAt(t);
+    q('.hover').style.width = pct(t); tip.style.left = pct(t);
+    tip.innerHTML = `<span class="t mono">${fmt(t)}</span>${l ? l[2] : '—'}`;
+    if (seek.classList.contains('drag')) { v.currentTime = t; paint(); }
+  });
+  seek.addEventListener('pointerdown', (e) => { seek.classList.add('drag'); seek.setPointerCapture(e.pointerId); v.currentTime = tAt(e); paint(); });
+  seek.addEventListener('pointerup', () => seek.classList.remove('drag'));
+  seek.addEventListener('pointerleave', () => (q('.hover').style.width = '0'));
+  // keys while the pointer is over this player
+  p.tabIndex = 0;
+  p.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (k === ' ' || k === 'k') { e.preventDefault(); toggle(); }
+    else if (k === 'j') jump(-1); else if (k === 'l') jump(1);
+    else if (k === 'arrowleft') v.currentTime -= 5; else if (k === 'arrowright') v.currentTime += 5;
+    else if (k === 'f') q('.fs').click(); else if (k === 'c') q('.cc').click();
+    else if (e.key === ',' && v.paused) v.currentTime -= 1 / 25; else if (e.key === '.' && v.paused) v.currentTime += 1 / 25;
+    wake(); paint();
+  });
+  p.addEventListener('pointerenter', () => p.focus({ preventScroll: true }));
+  paint();
+}
+</script>
+</body>
+</html>

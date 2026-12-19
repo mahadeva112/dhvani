@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Track dividers — mocks</title>
+<style>
+  :root { --bg:#1c1d22; --head:#26272d; --lane:#202126; --edge:#33343b; --ink:#d6d7dc; --dim:#8a8c95; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px; background:#141518; color:var(--ink); font:12px/1.4 system-ui, "Segoe UI", sans-serif; }
+  h1 { font-size:12px; margin:0 0 4px; }
+  p.lead { color:var(--dim); font-size:11px; margin:0 0 20px; }
+  .mock { margin:0 0 28px; }
+  .mock h2 { font-size:12px; margin:0 0 2px; }
+  .mock .why { color:var(--dim); font-size:11px; margin:0 0 8px; }
+  .tl { display:grid; grid-template-columns:240px 1fr; background:var(--bg); border:1px solid #000; border-radius:6px; overflow:hidden; width:980px; }
+  .head, .lane { height:var(--h); }
+  .head { background:var(--head); padding:6px 10px; display:flex; flex-direction:column; justify-content:space-between; }
+  .head .top { display:flex; align-items:center; gap:8px; }
+  .badge { font-size:10px; font-weight:700; padding:1px 6px; border-radius:3px; background:#3a2326; color:#f2b8bd; border:1px solid #6b2e35; }
+  .ic { width:12px; height:12px; border-radius:2px; background:#3b3c44; }
+  .name { font-size:11px; font-weight:600; }
+  .lane { background:var(--lane); position:relative; overflow:hidden; }
+  .row-line { border-top:1px solid var(--edge); }
+  .ph { position:absolute; left:2px; top:0; bottom:0; width:1px; background:#e5484d; z-index:3; }
+  /* lane contents */
+  .subs { position:absolute; inset:4px 0; background:repeating-linear-gradient(90deg,#55565d 0 6px,#2a2b30 6px 9px,#4a4b52 9px 13px,#2a2b30 13px 15px); }
+  .video { position:absolute; left:0; right:12%; top:2px; bottom:2px; background:linear-gradient(#6b5845,#8a6b4f 60%,#3f6189 60%); border:1px solid #5d84b0; border-radius:2px; }
+  .video span { position:absolute; left:6px; bottom:3px; font-size:10px; color:#e9eef6; }
+  .audio { position:absolute; left:0; right:12%; top:2px; bottom:2px; background:#2f6b4c; border-radius:2px; }
+  .audio::before { content:""; position:absolute; inset:5px 0 16px; background:repeating-linear-gradient(90deg,#d8f3e3 0 2px,transparent 2px 5px,#d8f3e3 5px 6px,transparent 6px 11px); opacity:.75; }
+  .audio.grey { background:#46474d; }
+  /* dividers */
+  .div { grid-column:1 / -1; }
+  .now-sub { height:5px; background:#334155; border-top:1px solid #020617; border-bottom:1px solid #020617; }
+  .now-av { height:8px; background:#334155; display:flex; align-items:center; justify-content:center; }
+  .now-av i { width:40px; height:2px; border-radius:2px; background:#94a3b8; }
+  .d5 { height:5px; background:#334155; border-top:1px solid #020617; border-bottom:1px solid #020617; }
+  .d4 { height:4px; background:#334155; border-top:1px solid #020617; border-bottom:1px solid #020617; }
+  .d4g { height:4px; background:#334155; border-top:1px solid #020617; border-bottom:1px solid #020617; position:relative; cursor:ns-resize; }
+  .d4g:hover { background:#6366f1; }
+  .tag { display:inline-block; font-size:10px; padding:1px 6px; border-radius:3px; background:#2b2d40; color:#a5b4fc; margin-left:6px; }
+  .ruler { font-size:10px; color:var(--dim); margin-top:6px; }
+</style>
+</head>
+<body>
+<h1>Track dividers — same line everywhere</h1>
+<p class="lead">The line you ticked (under Subtitle 1) is the one to copy. Each mock shows Subtitle → Video → Audio with the dividers it would use. Thin 1 px lines between tracks of the same kind stay as they are.</p>
+
+<template id="tracks">
+  <div class="head" style="--h:62px"><div class="top"><span class="badge">ST1</span><span class="ic"></span><span class="ic"></span></div><span class="name">Subtitle 1</span></div>
+  <div class="lane" style="--h:62px"><div class="subs"></div><div class="ph"></div></div>
+  <div class="div" data-slot="a"></div>
+  <div class="head" style="--h:66px"><div class="top"><span class="badge">V1</span><span class="ic"></span><span class="ic"></span></div><span class="name">Video 1</span></div>
+  <div class="lane" style="--h:66px"><div class="video"><span>original.mp4 05:11:23</span></div><div class="ph"></div></div>
+  <div class="div" data-slot="b"></div>
+  <div class="head" style="--h:62px"><div class="top"><span class="badge">A1</span><span class="ic"></span><span class="ic"></span></div><span class="name">Audio 1</span></div>
+  <div class="lane" style="--h:62px"><div class="audio"></div><div class="ph"></div></div>
+  <div class="head row-line" style="--h:62px"><div class="top"><span class="badge">A2</span><span class="ic"></span><span class="ic"></span></div><span class="name">Audio 2</span></div>
+  <div class="lane row-line" style="--h:62px"><div class="audio grey"></div><div class="ph"></div></div>
+</template>
+
+<div class="mock" data-a="now-sub" data-b="now-av">
+  <h2>Now</h2>
+  <p class="why">Subtitle ↔ Video is a 5 px grey band with dark edges. Video ↔ Audio is a different 8 px bar with a grip, so the two don't match.</p>
+</div>
+
+<div class="mock" data-a="d5" data-b="d5">
+  <h2>Mock A — the ticked line, used for both <span class="tag">recommended</span></h2>
+  <p class="why">Both dividers are the same 5 px band. The Video ↔ Audio one still drags to resize and turns indigo on hover; the grip dot goes away.</p>
+</div>
+
+<div class="mock" data-a="d4" data-b="d4g">
+  <h2>Mock B — a little slimmer, 4 px, both</h2>
+  <p class="why">Same look as A, one pixel thinner. Hover the lower divider to see it light up for resizing.</p>
+</div>
+
+<div class="mock" data-a="d5" data-b="d5" data-all="1">
+  <h2>Mock C — A, and Edit timing uses it too</h2>
+  <p class="why">Same as A here. In Edit timing the dividers above Sound, Dub and Sync links already use this band, so C only means checking every page ends up with one style: 5 px, slate grey, dark edges.</p>
+</div>
+
+<script>
+  const tpl = document.getElementById('tracks');
+  document.querySelectorAll('.mock').forEach((m) => {
+    const tl = document.createElement('div');
+    tl.className = 'tl';
+    tl.appendChild(tpl.content.cloneNode(true));
+    tl.querySelector('[data-slot="a"]').classList.add(m.dataset.a);
+    const b = tl.querySelector('[data-slot="b"]');
+    b.classList.add(m.dataset.b);
+    if (m.dataset.b === 'now-av') b.appendChild(document.createElement('i'));
+    m.appendChild(tl);
+  });
+</script>
+</body>
+</html>

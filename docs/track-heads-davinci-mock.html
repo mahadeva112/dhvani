@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Track heads as DaVinci — mock</title>
+<style>
+  * { box-sizing:border-box; margin:0; }
+  body { background:#0b0c0d; color:#e4e5e9; font:12px/1.35 "Segoe UI", system-ui, sans-serif; padding:20px; }
+  h1 { font-size:12px; margin-bottom:4px; }
+  p.lead { color:#8a8c95; font-size:11px; margin-bottom:16px; max-width:900px; }
+  .row { display:flex; gap:28px; align-items:flex-start; }
+  .col h2 { font-size:12px; margin-bottom:6px; }
+  .col h2 span { color:#a5b4fc; font-size:10px; background:#2b2d40; border-radius:3px; padding:1px 6px; margin-left:6px; font-weight:500; }
+  .tl { display:grid; grid-template-columns:230px 120px; border:1px solid #000; border-radius:6px; overflow:hidden; }
+  .mono { font-family:"JetBrains Mono", Consolas, monospace; }
+  .tc { height:40px; display:flex; align-items:center; justify-content:center; font-size:20px; border-bottom:1px solid #2a2b30; }
+  .lanehead { border-bottom:1px solid #2a2b30; }
+  .lane { position:relative; border-bottom:1px solid #2a2b30; background:#141518; }
+  .clip { position:absolute; top:3px; bottom:3px; left:6px; right:-4px; border-radius:2px; }
+  .gap { height:60px; }
+  .div5 { grid-column:1/-1; height:5px; background:#334155; border-top:1px solid #020617; border-bottom:1px solid #020617; }
+
+  /* NOW */
+  .now { background:#18191c; }
+  .now .tc { color:#fff; background:#18191c; }
+  .now .h { position:relative; padding:4px 8px 0 18px; background:#18191c; border-right:1px solid #000; border-bottom:1px solid #2a2b30; }
+  .now .edge { position:absolute; left:9px; top:6px; bottom:6px; width:3px; border-radius:0 3px 3px 0; }
+  .now .top { display:flex; align-items:center; gap:5px; height:22px; }
+  .now .badge { min-width:34px; height:20px; border-radius:5px; display:grid; place-items:center; font:600 10px "JetBrains Mono", monospace; background:#1f2937; box-shadow:inset 0 0 0 1px #334155; color:#cbd5e1; }
+  .now .badge.live { background:#4a2328; color:#f6c1c5; box-shadow:inset 0 0 0 1px #6b2e35; }
+  .now .sm { width:20px; height:17px; border-radius:4px; border:1px solid #334155; display:grid; place-items:center; font-size:10px; font-weight:700; color:#94a3b8; }
+  .now .sm.on { background:#e2e8f0; color:#111; }
+  .now .db { margin-left:auto; color:#a5b4fc; font:10px "JetBrains Mono", monospace; }
+  .now .name { border-top:1px solid #2a2b30; margin:3px -8px 0 -18px; padding:2px 8px 0 18px; font-weight:600; font-size:11px; }
+  .now .cnt { font-size:10px; color:#8a8c95; }
+  .now .ic { width:16px; height:16px; border-radius:3px; display:grid; place-items:center; color:#64748b; font-size:11px; }
+  .now .ic.hl { color:#7dd3fc; background:rgba(56,189,248,.15); }
+
+  /* MOCK */
+  .mock { background:#1d1e22; }
+  .mock .tc { color:#c3c5cc; background:#1d1e22; font-size:19px; }
+  .mock .h { position:relative; padding:5px 8px 0 46px; background:#232429; border-right:1px solid #000; border-bottom:1px solid #303137; }
+  .mock .edge { position:absolute; left:0; top:0; bottom:0; width:6px; }
+  .mock .top { display:flex; align-items:center; gap:7px; height:22px; }
+  .mock .badge { position:absolute; left:14px; top:6px; }
+  .mock .badge { min-width:30px; height:19px; padding:0 5px; border-radius:4px; display:grid; place-items:center; font:600 10px "JetBrains Mono", monospace; color:#f3d2d4; background:#4a1f24; box-shadow:inset 0 0 0 1px #8a3a41; }
+  .mock .top { padding-left:0; }
+  .mock .ico { width:16px; height:16px; display:grid; place-items:center; color:#7c7e86; font-size:12px; }
+  .mock .sm { width:18px; height:16px; border-radius:3px; display:grid; place-items:center; font-size:10px; font-weight:700; color:#a7a9b0; background:#33343a; }
+  .mock .sm.mute { background:#c2393f; color:#fff; }
+  .mock .db { margin-left:auto; color:#8f919a; font:10px "JetBrains Mono", monospace; }
+  .mock .name { padding:5px 0 0 0; margin-left:-32px; font-weight:600; font-size:11px; color:#eceef2; }
+  .mock .cnt { margin-left:-32px; font-size:10px; color:#8f919a; }
+  .mock .small .name, .mock .small .cnt { display:none; }
+
+  .notes { margin-top:18px; max-width:900px; display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px 20px; font-size:11px; color:#9a9ca5; }
+  .notes b { color:#e4e5e9; }
+</style>
+</head>
+<body>
+<h1>Track heads as DaVinci's — mock</h1>
+<p class="lead">Left: the heads in the app today. Right: the nine changes. Colours of the clips, dB and the 5 px dividers stay yours. 🔒 shows only where locking really works (V2 and up); the other tracks keep that place empty instead of a dead button.</p>
+
+<div class="row">
+  <div class="col"><h2>Now</h2><div class="tl now" id="now"></div></div>
+  <div class="col"><h2>Mock <span>DaVinci layout</span></h2><div class="tl mock" id="mock"></div></div>
+</div>
+
+<div class="notes">
+  <div><b>1</b> A wide colour bar on the far left, the track's whole height: tan captions, blue video, green sound</div>
+  <div><b>2</b> The badge set in from the edge, with room left of it</div>
+  <div><b>3</b> Every badge dark red with a red rim</div>
+  <div><b>4</b> 🔒 where a track can be locked (V2 up); ‹|› stays out (no auto-select in the app)</div>
+  <div><b>5</b> The kind's icon after the badge: captions, film</div>
+  <div><b>6</b> S and M grey squares; only M turns red when on</div>
+  <div><b>7</b> dB on the right in grey, not blue</div>
+  <div><b>8</b> No line between the buttons and the name</div>
+  <div><b>9</b> Lighter head panel, a full line between tracks, the timecode in soft grey</div>
+</div>
+
+<script>
+const tracks = [
+  { b:'ST1', name:'Captions', cnt:'34 Clips', h:62, kind:'cap', color:'#b8a882', clip:'#3a3b42' },
+  { b:'V2', name:'Video 2', cnt:'6 Clips', h:58, kind:'vid', color:'#3f6189', clip:'#2b4767', lock:true },
+  { b:'V1', name:'Video 1', cnt:'1 Clip', h:58, kind:'vid', color:'#3f6189', clip:'#3f6189', live:true, div:true },
+  { b:'SRC', name:'Original', cnt:'1 Clip', h:62, kind:'snd', color:'#22a05a', clip:'#2f6b4c' },
+  { b:'A1', name:'Hindi dub', cnt:'22 Clips', h:62, kind:'snd', color:'#22a05a', clip:'#2f6b4c', live:true, solo:true },
+  { b:'A2', name:'Music', cnt:'1 Clip', h:30, kind:'snd', color:'#22a05a', clip:'#46474d', mute:true, small:true },
+];
+function build(id, mock) {
+  const el = document.getElementById(id);
+  let html = `<div class="tc mono">${mock ? '01:00:52:00' : '00:00:00:00'}</div><div class="lane" style="height:40px"></div>`;
+  html += `<div class="h gap" style="border-bottom:0"></div><div class="lane gap"></div>`;
+  for (const t of tracks) {
+    let top;
+    if (!mock) {
+      const extra = t.kind === 'cap' ? `<span class="ic">▭</span><span class="ic hl">→|</span>` : t.kind === 'vid' ? `<span class="ic">✥</span><span class="ic">▤</span><span class="ic">◉</span>` : `<span class="sm ${t.solo ? 'on' : ''}">S</span><span class="sm">M</span><span class="db">0.0 dB</span>`;
+      top = `<span class="edge" style="background:${t.kind === 'cap' ? '#6b7280' : t.kind === 'vid' ? '#3b82f6' : t.color}"></span><div class="top"><span class="badge ${t.live && t.kind === 'snd' ? 'live' : ''}">${t.b}</span>${extra}</div>`;
+    } else {
+      const lock = t.lock ? '<span class="ico">🔒︎</span>' : '<span class="ico"></span>';
+      const extra = t.kind === 'cap' ? `${lock}<span class="ico">⊘</span><span class="ico" style="color:#7dd3fc">→|</span>` : t.kind === 'vid' ? `${lock}<span class="ico">▤</span><span class="ico">◉</span>` : `${lock}<span class="sm">S</span><span class="sm ${t.mute ? 'mute' : ''}">M</span><span class="db">0.0 dB</span>`;
+      top = `<span class="edge" style="background:${t.color}"></span><span class="badge">${t.b}</span><div class="top">${extra}</div>`;
+    }
+    html += `<div class="h ${t.small ? 'small' : ''}" style="height:${t.h}px">${top}<div class="name">${t.name}</div><div class="cnt">${t.cnt}</div></div>`;
+    html += `<div class="lane" style="height:${t.h}px"><span class="clip" style="background:${t.clip}"></span></div>`;
+    if (t.kind === 'cap' || t.div) html += `<div class="div5"></div>`;
+  }
+  el.innerHTML = html;
+}
+build('now', false); build('mock', true);
+</script>
+</body>
+</html>

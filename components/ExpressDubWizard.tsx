@@ -5627,9 +5627,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           onRetake: onAutoFixRetake ? () => onAutoFixRetake(autoFixLimitsOf(syncOptions), autoRetakeLimitsOf(syncOptions)) : undefined,
           onStopRetake: onAutoFixStopRetake,
         } : null;
-        // Auto-fix is a button, never a card (Mock A, 2026-12-17): in Edit timing's Edit group, and on the dub page beside Edit.
+        // Auto-fix is a button, never a card (Mock A, 2026-12-17): in Edit timing's Edit group only (2026-12-19).
         const autoFixButton = onAutoFixRun && autoFixProps ? <AutoFixButton {...autoFixProps} /> : null;
-        const autoFixPageButton = onAutoFixRun && autoFixProps ? <AutoFixButton {...autoFixProps} framed /> : null;
         // The length preset this dub's lines suit, from the last sync; picking it syncs again with it.
         const lengthSuggestion = presetSuggestion(report?.units);
         const syncWithPreset = (preset: Exclude<SyncJoinPreset, 'custom'>) => {
@@ -6019,7 +6018,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 <RotateCcw className="w-3.5 h-3.5" /> Undo voice change
               </button>
             )}
-            {!isSyncing && autoFixPageButton}
+            {/* Auto-fix lives inside Edit timing only, last in its Edit group (user, 2026-12-19): not on the dub page */}
             <button
               type="button"
               onClick={() => setEditingTiming(true)}
@@ -6562,6 +6561,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onRemove={reviewVideo.clear}
               overUpload={reviewVideo.overUpload}
               onHide={() => setReviewVideoShown(false)}
+              lines={segments.map((seg) => ({ start: seg.startTime, end: seg.endTime, text: (seg.textTarget || seg.text || '').trim() }))}
+              length={activeJob.audioBuffer?.duration || activeJob.audioMetadata?.duration || duration || 0}
+              onSeek={seekSource}
+              onSpeed={onPlaybackRateChange}
             />
           )}
 

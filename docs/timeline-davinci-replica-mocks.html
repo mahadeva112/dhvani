@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Timeline + audio layout, as DaVinci — mocks</title>
+<style>
+  :root { --page:#141518; --bg:#1c1d22; --head:#26272d; --lane:#1f2025; --edge:#33343b; --ink:#d6d7dc; --dim:#8a8c95; --sel:#818cf8; }
+  body.orange { --sel:#f0703c; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:20px 24px 40px; background:var(--page); color:var(--ink); font:12px/1.4 system-ui, "Segoe UI", sans-serif; }
+  h1 { font-size:12px; margin:0 0 4px; }
+  p.lead { color:var(--dim); font-size:11px; margin:0 0 10px; max-width:980px; }
+  .bar { display:flex; gap:8px; align-items:center; margin:0 0 18px; font-size:11px; color:var(--dim); }
+  .bar button { font:inherit; font-size:11px; color:var(--ink); background:#26272d; border:1px solid #3a3b42; border-radius:4px; padding:3px 8px; cursor:pointer; }
+  .bar button.on { border-color:var(--sel); color:#fff; }
+  .mock { margin:0 0 30px; }
+  .mock h2 { font-size:12px; margin:0 0 2px; }
+  .mock .why { color:var(--dim); font-size:11px; margin:0 0 8px; max-width:980px; }
+  .tag { display:inline-block; font-size:10px; padding:1px 6px; border-radius:3px; background:#2b2d40; color:#a5b4fc; margin-left:6px; font-weight:500; }
+
+  .tl { width:1000px; background:var(--bg); border:1px solid #000; border-radius:6px; overflow:hidden; }
+  .ruler { display:grid; grid-template-columns:250px 1fr; height:30px; border-bottom:1px solid var(--edge); background:#18191d; }
+  .ruler .tc { font:600 12px/30px ui-monospace, Consolas, monospace; padding-left:10px; color:#e5e7eb; letter-spacing:.5px; }
+  .ruler .ticks { position:relative; background:repeating-linear-gradient(90deg,#4a4b52 0 1px,transparent 1px 15px) bottom/100% 6px no-repeat, repeating-linear-gradient(90deg,#5b5c63 0 1px,transparent 1px 150px) bottom/100% 12px no-repeat; }
+  .ruler .ticks span { position:absolute; top:3px; font:10px ui-monospace, Consolas, monospace; color:var(--dim); }
+  .grid { display:grid; grid-template-columns:250px 1fr; position:relative; }
+  .head { background:var(--head); display:grid; grid-template-columns:var(--patch,0px) 1fr; border-right:1px solid #000; }
+  .patch { background:#202127; border-right:1px solid #18191d; display:flex; align-items:flex-start; justify-content:center; padding-top:6px; }
+  .patch b { font-size:10px; font-weight:700; padding:1px 4px; border-radius:3px; background:#3a3b42; color:#c9cad0; }
+  .patch b.live { background:#5a2a2f; color:#f6c1c5; }
+  .hbody { padding:6px 10px; display:flex; flex-direction:column; justify-content:space-between; min-width:0; }
+  .top { display:flex; align-items:center; gap:7px; }
+  .badge { font-size:10px; font-weight:700; padding:1px 6px; border-radius:3px; background:#3a2326; color:#f2b8bd; border:1px solid #6b2e35; }
+  .ic { width:12px; height:12px; border-radius:2px; background:#3b3c44; }
+  .sm { font-size:10px; font-weight:700; width:16px; height:15px; display:grid; place-items:center; border-radius:3px; background:#3a3b42; color:#b9bac1; }
+  .sm.mute { background:#c2393f; color:#fff; }
+  .fmt { margin-left:auto; font-size:10px; color:var(--dim); }
+  .name { font-size:11px; font-weight:600; }
+  .count { font-size:10px; color:var(--dim); font-weight:500; }
+  .lane { position:relative; background:var(--lane); overflow:hidden; }
+  .rowline { border-top:1px solid var(--edge); }
+  .divider { grid-column:1 / -1; height:5px; background:#334155; border-top:1px solid #020617; border-bottom:1px solid #020617; }
+
+  /* subtitles */
+  .subs { position:absolute; inset:4px 0; background:repeating-linear-gradient(90deg,#55565d 0 6px,#2a2b30 6px 9px,#4a4b52 9px 13px,#2a2b30 13px 15px); }
+  /* video clip */
+  .vclip { position:absolute; top:2px; bottom:2px; border-radius:2px; overflow:hidden; background:#3f6189; border:1px solid #5d84b0; }
+  .vclip .film { position:absolute; inset:0 0 16px; background:repeating-linear-gradient(90deg,#7a6450 0 54px,#5b4a3b 54px 56px); }
+  .vclip .nm { position:absolute; left:0; right:0; bottom:0; height:16px; padding:0 6px; font-size:10px; line-height:16px; color:#e9eef6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* audio clip */
+  .aclip { position:absolute; top:2px; bottom:2px; border-radius:2px; overflow:hidden; background:#2f6b4c; border:1px solid #23523a; }
+  .aclip.grey { background:#46474d; border-color:#3a3b40; }
+  .aclip svg { position:absolute; left:0; width:100%; }
+  .aclip .nm { position:absolute; left:0; right:0; height:16px; padding:0 6px; font-size:10px; line-height:16px; color:#eaf6ef; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .aclip .mbadge { display:inline-block; font-size:9px; font-weight:700; background:#c2393f; color:#fff; border-radius:2px; padding:0 3px; margin-right:5px; }
+  .lvl { position:absolute; left:0; right:0; height:1px; background:rgba(255,255,255,.85); }
+  .fade { position:absolute; top:16px; width:7px; height:7px; background:#fff; border-radius:1px; }
+  .fknob { position:absolute; top:3px; width:8px; height:8px; border-radius:50%; background:#cbd5e1; box-shadow:0 0 6px rgba(129,140,248,.7); }
+  .sel { outline:2px solid var(--sel); outline-offset:-1px; z-index:2; }
+
+  /* playhead */
+  .ph { position:absolute; top:0; bottom:0; width:1px; background:#e5484d; z-index:5; pointer-events:none; }
+  .phcap { position:absolute; z-index:6; pointer-events:none; }
+  .phcap.small { width:7px; height:7px; border-radius:50%; background:#e5484d; transform:translate(-3px,0); }
+  .phcap.pin { width:13px; height:15px; background:#e5484d; clip-path:polygon(0 0,100% 0,100% 60%,50% 100%,0 60%); transform:translateX(-6px); }
+
+  .notes { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px 18px; width:1000px; margin-top:8px; font-size:11px; color:var(--dim); }
+  .notes b { color:var(--ink); font-weight:600; }
+</style>
+</head>
+<body>
+<h1>Timeline + audio layout, as DaVinci's: mocks</h1>
+<p class="lead">Same tracks as your screenshot. Colours and sound waves stay as your app draws them in both (centred, real level, centre line and half-height guides); only the layout changes. "Now" is roughly what Dhvani shows today; "Mock A" moves things to where DaVinci has them. The 5 px dividers are already in both.</p>
+
+<div class="mock" id="now">
+  <h2>Now</h2>
+  <p class="why">No patch column, audio heads without a clip count, small playhead dot, audio clip names at the bottom, no level line on the clip, fade knobs inside the clip.</p>
+</div>
+
+<div class="mock" id="a">
+  <h2>Mock A — DaVinci replica <span class="tag">recommended</span></h2>
+  <p class="why">Same colours and waves; six layout changes.</p>
+  <div class="notes">
+    <div><b>1</b> Patch column: V1 / A1 source buttons on the left of the heads</div>
+    <div><b>2</b> "N Clips" under every audio track too</div>
+    <div><b>3</b> Playhead: a pin on the ruler, the line starts under it</div>
+    <div><b>4</b> Audio clip name in a strip at the top, wave below it</div>
+    <div><b>5</b> A thin level line across each audio clip, drag it up or down</div>
+    <div><b>6</b> Fade handles at the clip's top corners, in the name strip</div>
+  </div>
+</div>
+
+<script>
+  // A steady pseudo-random wave so both mocks look the same each time.
+  function wave(w, h, seed, mirrored, colour) {
+    let s = seed, pts = [];
+    const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+    for (let x = 0; x <= w; x += 2) {
+      const speech = Math.sin(x / 37) > -0.35 ? 1 : 0.08;
+      pts.push(Math.max(0.05, rnd() * speech));
+    }
+    if (mirrored) {
+      const mid = h / 2;
+      const top = pts.map((a, i) => `${i * 2},${(mid - a * mid * 0.92).toFixed(1)}`);
+      const bot = pts.map((a, i) => `${i * 2},${(mid + a * mid * 0.92).toFixed(1)}`).reverse();
+      return `<svg height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polygon points="${top.concat(bot).join(' ')}" fill="${colour}"/><line x1="0" x2="${w}" y1="${mid}" y2="${mid}" stroke="${colour}" stroke-width=".6"/><line x1="0" x2="${w}" y1="${h / 4}" y2="${h / 4}" stroke="rgba(0,0,0,.22)" stroke-width=".6"/><line x1="0" x2="${w}" y1="${h * 3 / 4}" y2="${h * 3 / 4}" stroke="rgba(0,0,0,.22)" stroke-width=".6"/></svg>`;
+    }
+    const bars = pts.map((a, i) => `<rect x="${i * 2}" y="${(h - a * h).toFixed(1)}" width="1.3" height="${(a * h).toFixed(1)}" fill="${colour}"/>`).join('');
+    return `<svg height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${bars}</svg>`;
+  }
+
+  function build(id, replica) {
+    const patch = replica ? '26px' : '8px';
+    const clipName = '3.How-Sadhana-Transforms-You_Meditator-Satsang - original.mp4  05:11:23';
+    const W = 750;
+    const audioClip = (left, width, h, grey, picked, label, seed) => {
+      const nameTop = replica;
+      const waveTop = replica ? 16 : 2, waveH = h - 4 - 18;
+      const colour = grey ? '#d4d5d9' : '#d6efe0';
+      return `<div class="aclip ${grey ? 'grey' : ''} ${picked ? 'sel' : ''}" style="left:${left}px;width:${width}px">
+        <div style="position:absolute;left:0;right:0;top:${waveTop}px">${wave(width, waveH, seed, true, colour)}</div>
+        <div class="nm" style="${nameTop ? 'top:0' : 'bottom:0'}">${grey ? '<span class="mbadge">M</span>' : ''}${label}</div>
+        ${replica ? `<div class="lvl" style="top:${16 + waveH * 0.38}px"></div><div class="fade" style="left:1px"></div><div class="fade" style="right:1px"></div>`
+                  : `<div class="fknob" style="left:3px"></div><div class="fknob" style="right:3px"></div>`}
+      </div>`;
+    };
+    const head = (badge, name, count, extra, src, live) => `
+      <div class="head" style="--patch:${patch};height:var(--rh)">
+        <div class="patch">${replica && src ? `<b class="${live ? 'live' : ''}">${src}</b>` : ''}</div>
+        <div class="hbody">
+          <div class="top"><span class="badge">${badge}</span><span class="ic"></span><span class="ic"></span>${extra}</div>
+          <div><div class="name">${name}</div>${count ? `<div class="count">${count}</div>` : ''}</div>
+        </div>
+      </div>`;
+    const phx = 60;
+    const html = `
+      <div class="tl">
+        <div class="ruler"><div class="tc">00:00:00:00</div>
+          <div class="ticks">${[0,1,2,3,4].map(i => `<span style="left:${i*150+4}px">00:0${i}:00:00</span>`).join('')}
+            <div class="phcap ${replica ? 'pin' : 'small'}" style="left:${phx}px;${replica ? 'top:0' : 'top:22px'}"></div>
+            <div class="ph" style="left:${phx}px;${replica ? 'top:12px' : 'top:26px'}"></div>
+          </div>
+        </div>
+        <div class="grid">
+          <div style="--rh:60px;display:contents">
+            ${head('ST1', 'Subtitle 1', '', '<span class="ic"></span>')}
+            <div class="lane" style="height:60px"><div class="subs"></div></div>
+          </div>
+          <div class="divider"></div>
+          <div style="--rh:66px;display:contents">
+            ${head('V1', 'Video 1', '1 Clip', '<span class="ic"></span>', 'V1', true)}
+            <div class="lane" style="height:66px"><div class="vclip" style="left:0;width:${W - 80}px"><div class="film"></div><div class="nm">${clipName}</div></div></div>
+          </div>
+          <div class="divider"></div>
+          <div style="--rh:66px;display:contents">
+            ${head('A1', 'Audio 1', replica ? '4 Clips' : '', '<span class="sm">S</span><span class="sm">M</span><span class="fmt">1.0</span>', 'A1', true)}
+            <div class="lane" style="height:66px">
+              ${audioClip(0, 150, 66, false, false, '3.How-Sadhana…', 11)}
+              ${audioClip(154, 210, 66, false, true, '3.How-Sadhana…', 23)}
+              ${audioClip(368, 120, 66, false, false, '3.How…', 37)}
+              ${audioClip(492, W - 80 - 492, 66, false, false, '3.How-Sadhana…', 41)}
+            </div>
+          </div>
+          <div style="--rh:62px;display:contents">
+            <div class="rowline" style="grid-column:1/-1"></div>
+            ${head('A2', 'Audio 2', replica ? '1 Clip' : '', '<span class="sm">S</span><span class="sm mute">M</span><span class="fmt">2.0</span>', 'A2', false)}
+            <div class="lane" style="height:62px">${audioClip(0, W - 80, 62, true, false, clipName, 57)}</div>
+          </div>
+          <div class="ph" style="left:${250 + phx}px"></div>
+        </div>
+      </div>`;
+    const box = document.getElementById(id);
+    const wrap = document.createElement('div');
+    wrap.innerHTML = html;
+    box.insertBefore(wrap.firstElementChild, box.querySelector('.notes'));
+  }
+  build('now', false);
+  build('a', true);
+
+</script>
+</body>
+</html>

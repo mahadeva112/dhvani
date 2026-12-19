@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Edit timing with captions — mock</title>
+<style>
+  * { box-sizing:border-box; margin:0; }
+  html, body { height:100%; }
+  body { background:rgba(0,0,0,.65); color:#e4e5e9; font:12px/1.35 "Segoe UI", system-ui, sans-serif; min-width:1280px; overflow:hidden; }
+  button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+  .mono { font-family:"JetBrains Mono", Consolas, monospace; }
+
+  /* Edit timing's own window, as today */
+  .win { position:fixed; inset:14px; background:#18191c; border:1px solid #2c2d33; border-radius:10px; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 30px 80px rgba(0,0,0,.6); }
+  .bar { min-height:40px; flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 8px; background:#16171a; border-bottom:1px solid #000; }
+  .name { font-size:10.5px; font-weight:600; letter-spacing:.06em; color:#cfd0d6; padding:0 6px 0 4px; }
+  .grp { display:flex; align-items:center; gap:1px; }
+  .tool { height:28px; min-width:28px; padding:0 6px; border-radius:5px; display:flex; align-items:center; justify-content:center; gap:5px; color:#9a9ca5; font-size:13px; }
+  .tool.on { color:#fff; background:rgba(255,255,255,.07); }
+  .tool .t { font-size:11px; }
+  .amber { color:#fcd34d; font-size:10px; font-weight:700; }
+  .vs { width:1px; height:16px; background:#33343a; margin:0 4px; }
+  .grow { flex:1; }
+  .new { box-shadow:inset 0 0 0 1px rgba(129,140,248,.55); border-radius:7px; padding:2px; background:rgba(129,140,248,.08); }
+  .sel { height:26px; padding:0 8px; border-radius:5px; border:1px solid #2c2d33; background:#0f1013; display:flex; align-items:center; gap:10px; font-size:11px; }
+  .seg { display:flex; border:1px solid #2c2d33; border-radius:6px; padding:2px; gap:2px; background:#0f1013; }
+  .seg button { height:22px; padding:0 8px; border-radius:4px; font-size:11px; color:#a7a9b0; }
+  .seg button.on { background:#2f3036; color:#fff; }
+  .zoom { width:80px; height:3px; border-radius:2px; background:#2c2d33; position:relative; margin:0 4px; }
+  .zoom i { position:absolute; left:40%; top:-4px; width:11px; height:11px; border-radius:50%; background:#818cf8; }
+  .done { height:28px; padding:0 14px; border-radius:6px; background:#5b5bd6; color:#fff; font-weight:600; }
+
+  /* the timeline: same heads and lanes as Edit timing, with ST1 Captions on top */
+  .tl { flex:1; min-height:0; display:grid; grid-template-columns:220px 1fr; grid-auto-rows:min-content; align-content:start; overflow:auto; background:#141518; }
+  .tc { height:34px; display:flex; align-items:center; justify-content:center; font:18px "JetBrains Mono", monospace; color:#c9cbd2; background:#1b1c20; border-right:1px solid #000; border-bottom:1px solid #090909; position:sticky; top:0; z-index:4; }
+  .ruler { height:34px; position:relative; background:#1b1c20; border-bottom:1px solid #090909; position:sticky; top:0; z-index:3; overflow:hidden; }
+  .ruler::before { content:""; position:absolute; left:0; right:0; bottom:0; height:6px; background:repeating-linear-gradient(90deg,#3a3b42 0 1px,transparent 1px 16px); }
+  .ruler::after { content:""; position:absolute; left:0; right:0; bottom:0; height:11px; background:repeating-linear-gradient(90deg,#5a5b63 0 1px,transparent 1px 160px); }
+  .ruler span { position:absolute; top:5px; font:10px "JetBrains Mono", monospace; color:#8a8c95; }
+  .pin { position:absolute; top:0; width:12px; height:14px; margin-left:-6px; background:#e5484d; clip-path:polygon(0 0,100% 0,100% 60%,50% 100%,0 60%); z-index:2; }
+  .h { position:relative; background:#1e1f24; border-right:1px solid #000; border-bottom:1px solid #090909; padding:5px 8px 0 12px; }
+  .h .strip { position:absolute; left:0; top:0; bottom:0; width:3px; }
+  .h .top { display:flex; align-items:center; gap:6px; height:22px; }
+  .badge { min-width:32px; height:19px; padding:0 5px; border-radius:4px; display:grid; place-items:center; font:600 10px "JetBrains Mono", monospace; color:#d6d7dc; background:#2a2b31; box-shadow:inset 0 0 0 1px #3c3d44; }
+  .h .nm { font-weight:600; font-size:11px; margin-top:4px; }
+  .h .ct { font-size:10px; color:#8f919a; }
+  .sm { width:20px; height:17px; border-radius:3px; display:grid; place-items:center; font-size:10px; font-weight:700; color:#a7a9b0; background:#2e2f35; }
+  .sm.on { background:#e2e3e8; color:#111; }
+  .db { margin-left:auto; font:10px "JetBrains Mono", monospace; color:#8f919a; }
+  .ic { width:20px; height:20px; display:grid; place-items:center; border-radius:4px; font-size:12px; color:#8f919a; }
+  .ic.on { color:#7dd3fc; background:rgba(56,189,248,.14); }
+  .ln { position:relative; border-bottom:1px solid #090909; background:#151619; overflow:hidden; }
+  .div5 { grid-column:1/-1; height:5px; background:#3a3a3a; border-top:1px solid #000; border-bottom:1px solid #000; }
+  .cap { position:absolute; top:6px; bottom:6px; border-radius:3px; background:#3a3b42; box-shadow:inset 0 0 0 1px #4f5058; padding:4px 7px; font-size:12px; color:#eceef2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:grab; }
+  .cap.fast { box-shadow:inset 0 0 0 1px #b45309; }
+  .cap.fast::after { content:"too fast"; position:absolute; right:4px; bottom:3px; font-size:9px; color:#fcd34d; }
+  .cap.pick { background:#454679; box-shadow:inset 0 0 0 2px #c7d2fe; }
+  .cap.pick::before { content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:#c7d2fe; }
+  .hold { position:absolute; top:6px; bottom:6px; background:repeating-linear-gradient(135deg,rgba(56,189,248,.20) 0 4px,transparent 4px 8px); border-radius:2px; }
+  .clip { position:absolute; top:4px; bottom:4px; border-radius:2px; overflow:hidden; border:1px solid rgba(0,0,0,.7); cursor:grab; }
+  .clip .nm2 { position:absolute; left:0; right:0; bottom:0; height:15px; padding:0 5px; font-size:10px; line-height:15px; color:rgba(255,255,255,.92); background:rgba(0,0,0,.25); white-space:nowrap; overflow:hidden; }
+  .clip.pick { outline:2px solid #fff; outline-offset:-2px; }
+  .clip svg { position:absolute; left:0; top:2px; width:100%; }
+  .ph { position:absolute; top:0; bottom:0; width:2px; background:#e5484d; z-index:2; pointer-events:none; }
+  .link { position:absolute; top:0; bottom:0; width:1px; background:rgba(125,211,252,.35); }
+
+  /* the picked thing, at the foot: a caption's fields, or a dub line's, as today */
+  .picked { flex:none; min-height:48px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:8px 12px; border-top:1px solid #000; background:#16171a; }
+  .picked .lbl { font-size:10px; font-weight:600; letter-spacing:.06em; color:#8a8c95; }
+  .field { flex:1; min-width:260px; height:30px; border-radius:6px; border:1px solid #4f46e5; background:#0f1013; display:flex; align-items:center; padding:0 10px; font-size:13px; outline:none; }
+  .num { height:28px; padding:0 8px; border-radius:5px; border:1px solid #2c2d33; background:#0f1013; display:flex; align-items:center; gap:6px; font:12px "JetBrains Mono", monospace; }
+  .num span { color:#6b6d75; font-size:10px; font-family:"Segoe UI"; }
+  .btn { height:28px; padding:0 10px; border-radius:6px; border:1px solid #2c2d33; color:#d6d7dc; font-size:11px; display:flex; align-items:center; gap:5px; }
+  .status { height:24px; flex:none; display:flex; align-items:center; gap:14px; padding:0 10px; border-top:1px solid #000; background:#121316; font-size:11px; color:#6b6d75; }
+  .status .ok { margin-left:auto; color:#4ade80; }
+
+  .switch { position:fixed; left:250px; top:420px; z-index:9; display:flex; gap:6px; background:rgba(15,16,19,.95); border:1px solid #2c2d33; border-radius:8px; padding:6px 8px; font-size:11px; color:#9a9ca5; align-items:center; }
+  .switch button { height:24px; padding:0 10px; border-radius:5px; border:1px solid #2c2d33; color:#d6d7dc; }
+  .switch button.on { background:#4f46e5; border-color:#4f46e5; color:#fff; }
+  #notes { position:fixed; right:30px; top:70px; width:310px; background:rgba(15,16,19,.97); border:1px solid #2c2d33; border-radius:7px; padding:10px 12px; font-size:11px; color:#9a9ca5; z-index:10; }
+  #notes h3 { font-size:12px; color:#e4e5e9; margin-bottom:6px; display:flex; justify-content:space-between; }
+  #notes li { margin:0 0 4px 14px; }
+  #notes b { color:#e4e5e9; }
+</style>
+</head>
+<body>
+<div class="win">
+  <div class="bar">
+    <span class="name">EDIT TIMING</span>
+    <div class="grp">
+      <button class="tool on" title="Snap (N)">∩</button><button class="tool" title="Ripple (Shift + drag)">⇥</button><button class="tool" title="Use original (O)">⇄</button><button class="tool" title="Marker">⚑</button>
+      <button class="tool" title="Auto-fix">⚙ <span class="amber">7</span></button>
+    </div>
+    <span class="vs"></span>
+    <div class="grp"><button class="tool" title="Undo">↶</button><button class="tool" title="History">⟲ <span class="t">72</span></button></div>
+    <span class="vs"></span>
+    <!-- new: the captions' own tools, beside the timing ones -->
+    <div class="grp new" title="The captions' tools">
+      <span class="tool" style="font-size:11px;color:#a5b4fc">CC</span>
+      <span class="sel">Single Line Dynamic <span style="color:#6b6d75">▾</span></span>
+      <div class="seg" title="Between captions"><button>Voice</button><button>Bridge</button><button class="on">Hold</button></div>
+      <button class="tool on" title="Link: captions move with the dub lines under them">⛓</button>
+      <span class="tool"><span class="amber">1 too fast</span></span>
+    </div>
+    <span class="grow"></span>
+    <button class="tool">−</button><span class="zoom"><i></i></span><button class="tool">+</button><button class="tool" title="Fit">⤢</button>
+    <button class="tool" title="More: whole dub, Export SRT, shortcuts, reset">⋯</button>
+    <button class="done">Done</button>
+  </div>
+
+  <div class="tl" id="tl"></div>
+
+  <div class="picked" id="picked"></div>
+  <div class="status"><span>Why Ramayana Matters ｜ Sadhguru · Hindi dub</span><span class="mono">34 captions · 22 lines</span><span>Snap on</span><span class="ok">✓ Saved</span></div>
+</div>
+
+<div class="switch">Picked: <button id="pCap" class="on">a caption</button><button id="pLine">a dub line</button></div>
+
+<div id="notes">
+  <h3>Edit timing, with captions <button onclick="this.closest('#notes').remove()" style="color:#6b6d75">hide</button></h3>
+  <ul>
+    <li><b>The same window</b>: Edit timing's bar, the big timecode, its heads and lanes, the picked bar at the foot, Done</li>
+    <li><b>ST1 Captions</b> on top, edited as the dub lines are: drag to move, drag an edge to trim, S / B to cut, join, Snap to the dub's words and pauses, Undo, History</li>
+    <li><b>The captions' tools</b> (outlined) in the same bar: preset, Voice · Bridge · Hold, Link, "too fast"; Export SRT in ⋯</li>
+    <li><b>Pick a caption</b>: the foot shows its words to edit, In, Out, chars and reading speed, Split · Join · Delete</li>
+    <li><b>Pick a dub line</b>: the foot is Edit timing's own, as today</li>
+    <li><b>Opens from</b> Video edit's Captions button (beside Mix) straight on ST1; Edit on the Dub page opens it as today</li>
+  </ul>
+</div>
+
+<script>
+const S = 14, E = 44, X = (t) => `${((t - S) / (E - S)) * 100}%`, W = (a, b) => `${((b - a) / (E - S)) * 100}%`;
+const PH = 19.5;
+function wave(w, h, seed) {
+  let s = seed; const r = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const mid = h / 2, top = [], bot = [];
+  for (let x = 0; x <= w; x += 2) { const a = Math.max(.06, r() * (Math.sin(x / 17 + seed) > -.3 ? 1 : .15)); top.push(`${x},${(mid - a * mid * .9).toFixed(1)}`); bot.unshift(`${x},${(mid + a * mid * .9).toFixed(1)}`); }
+  return `<svg height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polygon points="${top.concat(bot).join(' ')}" fill="rgba(240,253,244,.88)"/></svg>`;
+}
+const caps = [[14,17.4,'कि हम इसे सही से पेश करें।'],[17.4,18.7,'कोयंबटूर एयरपोर्ट से निकलकर एक घंटे की दूरी पर',false,true],[18.7,21.2,'ये खूबसूरत, शानदार जगह है',true],[21.2,22.1,'ईशा योग केंद्र।'],[22.1,23.4,'यहाँ आकर बहुत उत्साहित हूँ।'],[23.4,28.7,'आपसे मिलकर बहुत खुशी हुई।'],[28.7,36.2,'राम क्यों किसी और हीरो से इतने अलग हैं?'],[36.2,44,'वे मनुष्यों में ऊपर उठ गए हैं।']];
+const lines = [[14,16.9,'4 · कि हम इसे…'],[17.4,22,'5 · कोयंबटूर एयरपोर्ट से…'],[22.1,23.2,'6 · यहाँ आकर…'],[23.4,25.6,'7 · आपसे मिलकर…'],[28.7,33,'8 · राम क्यों…'],[36.2,40.5,'9 · वे मनुष्यों…']];
+const LINE = ['#3f7aa3','#a3536f','#6f5fa3','#8a7a4f'];
+let pickCap = true;
+function draw() {
+  const tl = document.getElementById('tl');
+  let ruler = ''; for (let t = 16; t < E; t += 4) ruler += `<span style="left:${X(t)}">00:00:${String(t).padStart(2,'0')}:00</span>`;
+  const capLane = caps.map(([a,b,t,p,f])=>`<span class="cap ${p && pickCap ? 'pick' : ''} ${f ? 'fast' : ''}" style="left:${X(a)};width:${W(a,b)}">${t}</span>`).join('') + `<span class="hold" style="left:${X(16.9)};width:${W(16.9,17.4)}"></span>`;
+  const links = lines.map(([a])=>`<span class="link" style="left:${X(a)}"></span>`).join('');
+  const clipLane = (h, alpha, srcRow) => lines.map(([a,b,t],i)=>`<span class="clip ${!srcRow && i===1 && !pickCap ? 'pick' : ''}" style="left:${X(a)};width:${W(a,b)};background:${LINE[i%4]};opacity:${alpha}">${wave(Math.round((b-a)*30), h-24, i*5+(srcRow?1:3))}<span class="nm2">${t}</span></span>`).join('');
+  tl.innerHTML = `
+    <div class="tc">00:00:19:12</div><div class="ruler">${ruler}<span class="pin" style="left:${X(PH)}"></span><span class="ph" style="left:${X(PH)};top:12px"></span></div>
+    <div class="h" style="height:74px"><span class="strip" style="background:#b8a882"></span><div class="top"><span class="badge">ST1</span><span class="ic">⊡</span><span class="ic on">→|</span></div><div class="nm">Captions</div><div class="ct">34 Clips</div></div>
+    <div class="ln" style="height:74px">${links}${capLane}<span class="ph" style="left:${X(PH)}"></span></div>
+    <div class="div5"></div>
+    <div class="h" style="height:66px"><span class="strip" style="background:#22d3ee"></span><div class="top"><span class="badge">SRC</span><span class="sm">S</span><span class="sm">M</span><span class="db">0.0 dB</span></div><div class="nm">Original</div><div class="ct">1 Clip</div></div>
+    <div class="ln" style="height:66px">${clipLane(66, .45, true)}<span class="ph" style="left:${X(PH)}"></span></div>
+    <div class="h" style="height:88px"><span class="strip" style="background:#818cf8"></span><div class="top"><span class="badge">A1</span><span class="sm on">S</span><span class="sm">M</span><span class="db">0.0 dB</span></div><div class="nm">Hindi dub</div><div class="ct">22 Clips</div></div>
+    <div class="ln" style="height:88px">${clipLane(88, 1, false)}<span class="ph" style="left:${X(PH)}"></span></div>`;
+  document.getElementById('picked').innerHTML = pickCap
+    ? `<span class="lbl">CAPTION 11</span><span class="field" contenteditable="true" spellcheck="false">ये खूबसूरत, शानदार जगह है</span>
+       <span class="num"><span>In</span>0:18.7</span><span class="num"><span>Out</span>0:21.2</span><span class="num"><span>Chars</span>25 · 10/s</span>
+       <button class="btn">✂ Split at cursor</button><button class="btn">⇥ Join next</button><button class="btn" style="color:#fca5a5">Delete</button>`
+    : `<span class="lbl">LINE 5</span><button class="btn">🔇 Mute</button><button class="btn">🔒 Lock</button><button class="btn">✂ Split at pauses</button><button class="btn">⇤⇥ Tighten</button>
+       <span class="num"><span>Start</span>0:17.4</span><span class="num"><span>Speed</span>104 %</span><span class="num"><span>Gain</span>0.0 dB</span><span class="num"><span>Fades</span>0 · 0 ms</span>
+       <span style="color:#8a8c95;font-size:11px">कोयंबटूर एयरपोर्ट से निकलकर एक घंटे की दूरी पर…</span>`;
+}
+draw();
+document.getElementById('pCap').onclick = () => { pickCap = true; document.getElementById('pCap').classList.add('on'); document.getElementById('pLine').classList.remove('on'); draw(); };
+document.getElementById('pLine').onclick = () => { pickCap = false; document.getElementById('pLine').classList.add('on'); document.getElementById('pCap').classList.remove('on'); draw(); };
+</script>
+</body>
+</html>

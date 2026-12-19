@@ -4,6 +4,8 @@ import {
   ChevronsLeft,
   ChevronsRight,
   GripHorizontal,
+  Maximize,
+  Minimize,
   MoreHorizontal,
   Pause,
   Play,
@@ -15,8 +17,8 @@ import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideo
 import { useLiveTime } from './useLiveTime';
 
 type Box = { x: number; y: number; w: number; h: number };
-/** `win`: where its own window was last left on the screen (its page area). */
-type Saved = Box & { compact: boolean; win?: Box };
+/** `win`: where its own window was last left on the screen (its page area); `cc`: the line playing shown over the picture. */
+type Saved = Box & { compact: boolean; win?: Box; cc?: boolean };
 
 const KEY = 'dhvani.reviewVideo.float';
 const MARGIN = 8;
@@ -28,7 +30,10 @@ const SNAP = 90;
 const START: Box = { x: 0, y: 96, w: 320, h: 380 };
 /** The in-app box's title bar; in a window of its own the system's title bar takes its place. */
 const HEADER = 36;
-const BAR = 40;
+/** The speeds the player's speed button steps through, as the Dub page's own speed list. */
+const SPEEDS = [0.75, 1, 1.25, 1.5];
+/** How long the pointer rests before the controls fade while it plays (ms), as popular players do. */
+const IDLE_MS = 2000;
 /** A frameless window is moved by its title bar; its buttons stay clickable. */
 const DRAG = { WebkitAppRegion: 'drag' } as React.CSSProperties;
 const NO_DRAG = { WebkitAppRegion: 'no-drag' } as React.CSSProperties;
@@ -197,8 +202,15 @@ export const ReviewVideoFloat: React.FC<
     overUpload?: boolean;
     /** Hides the window; the video stays picked. */
     onHide: () => void;
+    /** The dub's lines on the video's clock: drawn on the seek bar, and the one playing shown over the picture. */
+    lines?: { start: number; end: number; text: string }[];
+    /** The video's length on the same clock (s), for the seek bar. */
+    length?: number;
+    /** Puts the playhead at `t` on the video's clock. */
+    onSeek?: (t: number) => void;
+    onSpeed?: (rate: number) => void;
   }
-> = ({ video, onTogglePlay, onPrevLine, onNextLine, trackMode, onTrackMode, onReplace, onRemove, overUpload = false, onHide, ...clock }) => {
+> = ({ video, onTogglePlay, onPrevLine, onNextLine, trackMode, onTrackMode, onReplace, onRemove, overUpload = false, onHide, lines = [], length = 0, onSeek, onSpeed, ...clock }) => {
   const [saved, setSaved] = useState<Saved>(readSaved);
   const [snapTo, setSnapTo] = useState<Box | null>(null);
   const [sizing, setSizing] = useState(false);
@@ -214,6 +226,94 @@ export const ReviewVideoFloat: React.FC<
   const hideRef = useRef(onHide);
   hideRef.current = onHide;
   const time = useLiveTime(clock.currentTime, clock.isPlaying, clock.getLiveTime, 0.1, own?.win);
+  /*
+   * As the players everyone knows (2026-12-19, docs/review-player-modern-mock.html): a click on the picture plays
+   * or pauses, a double-click goes full screen (on a side: the previous or next line), the controls sit over the
+   * picture and fade, with the pointer, 2 s after it rests while it plays.
+   */
+  const stageRef = useRef<HTMLDivElement>(null);
+  const seekRef = useRef<HTMLDivElement>(null);
+  const [idle, setIdle] = useState(false);
+  const idleTimer = useRef<number | null>(null);
+  const clickTimer = useRef<number | null>(null);
+  const [flash, setFlash] = useState<{ n: number; playing: boolean } | null>(null);
+  const [sign, setSign] = useState<{ n: number; side: 'prev' | 'next' } | null>(null);
+  const [hoverAt, setHoverAt] = useState<number | null>(null);
+  const [full, setFull] = useState(false);
+  const seeking = useRef(false);
+  const view = (): Window => own?.win ?? window;
+  const wake = () => {
+    setIdle(false);
+    if (idleTimer.current) view().clearTimeout(idleTimer.current);
+    idleTimer.current = view().setTimeout(() => setIdle(true), IDLE_MS);
+  };
+  useEffect(() => () => {
+    if (idleTimer.current) window.clearTimeout(idleTimer.current);
+    if (clickTimer.current) window.clearTimeout(clickTimer.current);
+  }, []);
+  // Playing starts the count too, so the controls fade even if the pointer never moves after the click.
+  useEffect(() => {
+    if (clock.isPlaying) wake();
+    else setIdle(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clock.isPlaying]);
+  const ccOn = saved.cc !== false;
+  const hidden = idle && clock.isPlaying && !menuOpen && hoverAt === null;
+  const toggleFull = () => {
+    const doc = own?.win.document ?? document;
+    if (doc.fullscreenElement) void doc.exitFullscreen().catch(() => {});
+    else void (own ? doc.documentElement : stageRef.current)?.requestFullscreen?.().catch(() => {});
+  };
+  useEffect(() => {
+    const doc = own?.win.document ?? document;
+    const onChange = () => setFull(Boolean(doc.fullscreenElement));
+    doc.addEventListener('fullscreenchange', onChange);
+    return () => doc.removeEventListener('fullscreenchange', onChange);
+  }, [own]);
+  const play = () => {
+    setFlash({ n: Date.now(), playing: !clock.isPlaying });
+    onTogglePlay();
+  };
+  const jump = (side: 'prev' | 'next') => {
+    if (side === 'prev') onPrevLine();
+    else onNextLine();
+    setSign({ n: Date.now(), side });
+  };
+  const onOverlay = (e: React.SyntheticEvent) => Boolean((e.target as HTMLElement).closest('[data-overlay]'));
+  const onStageClick = (e: React.MouseEvent) => {
+    if (onOverlay(e) || clickTimer.current) return;
+    clickTimer.current = view().setTimeout(() => {
+      clickTimer.current = null;
+      play();
+    }, 220);
+  };
+  const onStageDouble = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (onOverlay(e)) return;
+    if (clickTimer.current) view().clearTimeout(clickTimer.current);
+    clickTimer.current = null;
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - r.left) / Math.max(1, r.width);
+    if (x < 0.3) jump('prev');
+    else if (x > 0.7) jump('next');
+    else toggleFull();
+  };
+  /** Keys pressed over its own window that are the player's own; the rest go on to the app (Space plays). */
+  const ownKeys = useRef<(e: KeyboardEvent) => boolean>(() => false);
+  ownKeys.current = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const k = e.key.toLowerCase();
+    if (k === 'f') toggleFull();
+    else if (k === 'c') update({ cc: !ccOn });
+    else if (k === 'v') update({ compact: !saved.compact });
+    else return false;
+    return true;
+  };
+  const pct = (t: number) => `${length > 0 ? Math.max(0, Math.min(100, (t / length) * 100)) : 0}%`;
+  const lineAt = (t: number) => lines.find((l) => t >= l.start && t <= l.end);
+  const timeAtX = (clientX: number) => {
+    const r = seekRef.current?.getBoundingClientRect();
+    return r && r.width > 0 ? Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * length : 0;
+  };
 
   const update = (next: Partial<Saved>, keep = true) => {
     const merged = { ...live.current, ...next };
@@ -256,6 +356,10 @@ export const ReviewVideoFloat: React.FC<
     }, 500);
     // Keys pressed over it do what they do over the app: Space plays.
     const forward = (e: KeyboardEvent) => {
+      if (ownKeys.current(e)) {
+        e.preventDefault();
+        return;
+      }
       const copy = new KeyboardEvent('keydown', {
         key: e.key,
         code: e.code,
@@ -373,7 +477,8 @@ export const ReviewVideoFloat: React.FC<
    */
   const fitToPicture = () => {
     if (!aspect) return;
-    const bar = saved.compact ? 0 : BAR;
+    // The controls sit over the picture, so the window is the picture's own shape.
+    const bar = 0;
     if (!own) {
       const h = Math.min(saved.w / aspect + HEADER + bar, window.innerHeight - 2 * MARGIN);
       return update(clampBox({ ...saved, w: Math.round(Math.min(saved.w, (h - HEADER - bar) * aspect)), h: Math.round(h) }));
@@ -462,44 +567,158 @@ export const ReviewVideoFloat: React.FC<
     </div>
   );
 
-  /** In a narrow window the clock goes first, then the line jumps; play, Listen to and the menu always fit. */
-  const controls = (end?: React.ReactNode) => (
-    <div className="@container shrink-0 border-t border-edge">
-      <div className="flex items-center gap-1.5 px-2 h-10 min-w-0">
-        <button type="button" onClick={press(onPrevLine)} aria-label="Previous line" className="hidden @[17rem]:flex shrink-0 w-6 h-6 rounded-full items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 cursor-default">
-          <ChevronsLeft className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={press(onTogglePlay)}
-          aria-label={clock.isPlaying ? 'Pause' : 'Play'}
-          className="shrink-0 w-7 h-7 rounded-full bg-slate-100 hover:bg-white text-slate-950 flex items-center justify-center cursor-default"
-        >
-          {clock.isPlaying ? <Pause className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current ml-0.5" />}
-        </button>
-        <button type="button" onClick={press(onNextLine)} aria-label="Next line" className="hidden @[17rem]:flex shrink-0 w-6 h-6 rounded-full items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 cursor-default">
-          <ChevronsRight className="w-3.5 h-3.5" />
-        </button>
-        <span className="hidden @[20rem]:inline shrink-0 font-mono text-[11px] text-slate-200 tabular-nums">{formatClock(time)}</span>
-        <div role="group" aria-label="Listen to" className="ml-auto shrink-0 flex bg-slate-900 border border-edge rounded-lg p-0.5 gap-0.5 text-[10.5px]">
-          {([
-            ['source', 'Orig'],
-            ['synth', 'Dub'],
-            ['both', 'Both'],
-          ] as const).map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              aria-pressed={trackMode === mode}
-              onClick={press(() => onTrackMode(mode))}
-              className={`px-1.5 py-0.5 rounded-md cursor-default ${trackMode === mode ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {end}
+  const current = lineAt(time);
+  const fade = `transition-opacity duration-200 ${hidden ? 'opacity-0 pointer-events-none' : ''}`;
+  const overlayButton = 'shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-slate-100 hover:bg-white/15 cursor-default';
+  /** The seek bar: the dub's lines drawn on it, thicker under the pointer, a dot to drag, the time and the line's words over the pointer. */
+  const seekBar = (
+    <div
+      ref={seekRef}
+      role="slider"
+      aria-label="Position in the video"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(length)}
+      aria-valuenow={Math.round(time)}
+      className="group/seek relative h-4 flex items-center cursor-pointer touch-none"
+      onPointerMove={(e) => {
+        const t = timeAtX(e.clientX);
+        setHoverAt(t);
+        if (seeking.current) onSeek?.(t);
+      }}
+      onPointerLeave={() => !seeking.current && setHoverAt(null)}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || !onSeek || length <= 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        seeking.current = true;
+        onSeek(timeAtX(e.clientX));
+      }}
+      onLostPointerCapture={() => {
+        seeking.current = false;
+        setHoverAt(null);
+      }}
+    >
+      <div className="relative w-full h-[3px] group-hover/seek:h-[5px] rounded-full bg-white/20 transition-[height] duration-100 overflow-hidden">
+        {length > 0 && lines.map((l) => <span key={`s${l.start}`} className="absolute inset-y-0 bg-white/15" style={{ left: pct(l.start), width: pct(Math.max(0, l.end - l.start)) }} />)}
+        {hoverAt !== null && <span className="absolute inset-y-0 left-0 bg-white/30" style={{ width: pct(hoverAt) }} />}
+        <span className="absolute inset-y-0 left-0 bg-indigo-400" style={{ width: pct(time) }} />
+        {length > 0 && lines.map((l) => <span key={`g${l.start}`} className="absolute inset-y-0 w-[2px] bg-black/60" style={{ left: pct(l.start) }} />)}
       </div>
+      <span className="absolute top-1/2 w-3 h-3 -mt-1.5 -ml-1.5 rounded-full bg-indigo-400 scale-0 group-hover/seek:scale-100 transition-transform duration-100 pointer-events-none" style={{ left: pct(time) }} />
+      {hoverAt !== null && length > 0 && (
+        <span
+          className="absolute bottom-5 -translate-x-1/2 max-w-[80%] truncate rounded-md border border-slate-700 bg-slate-950/95 px-2 py-1 text-[11px] text-slate-100 pointer-events-none"
+          style={{ left: `clamp(20%, ${pct(hoverAt)}, 80%)` }}
+        >
+          <span className="font-mono text-indigo-300 mr-1.5">{formatClock(hoverAt)}</span>
+          {lineAt(hoverAt)?.text ?? ''}
+        </span>
+      )}
+    </div>
+  );
+  /**
+   * The picture with everything over it: a click plays or pauses, a double-click goes full screen (on a side: the
+   * previous or next line), the line playing as a caption, and the controls on a shade at its foot. In a narrow
+   * window the clock goes first, then the line jumps; play, Listen to and the menu always fit.
+   */
+  const stage = (picture: React.ReactNode, round: boolean, end?: React.ReactNode) => (
+    <div
+      ref={stageRef}
+      className={`@container relative flex-1 min-h-0 flex flex-col bg-black overflow-hidden ${round ? 'rounded-b-xl' : ''} ${hidden ? 'cursor-none' : 'cursor-pointer'}`}
+      onPointerMove={wake}
+      onPointerLeave={() => setIdle(true)}
+      onClick={onStageClick}
+      onDoubleClick={onStageDouble}
+    >
+      {picture}
+      {ccOn && current?.text && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-[8%] text-center text-[15px] font-bold leading-snug text-white transition-[bottom] duration-200"
+          style={{ bottom: saved.compact || hidden ? 18 : 76, textShadow: '0 1px 3px #000, 0 0 2px #000' }}
+        >
+          {current.text}
+        </div>
+      )}
+      {flash && (
+        <span key={flash.n} aria-hidden="true" className="review-flash pointer-events-none absolute left-1/2 top-1/2 -ml-8 -mt-8 w-16 h-16 rounded-full bg-black/55 flex items-center justify-center text-white">
+          {flash.playing ? <Play className="w-7 h-7 fill-current ml-1" /> : <Pause className="w-7 h-7 fill-current" />}
+        </span>
+      )}
+      {sign && (
+        <span
+          key={sign.n}
+          aria-hidden="true"
+          className={`review-flash pointer-events-none absolute top-1/2 -mt-7 h-14 px-4 rounded-full bg-black/50 flex items-center text-[12px] font-semibold text-white ${sign.side === 'prev' ? 'left-4' : 'right-4'}`}
+        >
+          {sign.side === 'prev' ? '◀ Line' : 'Line ▶'}
+        </span>
+      )}
+      {!saved.compact && (
+        <>
+          <div data-overlay className={`absolute right-2 top-2 ${fade}`}>
+            <button
+              type="button"
+              aria-pressed={ccOn}
+              onClick={press(() => update({ cc: !ccOn }))}
+              title={ccOn ? 'Hide the line over the picture (C)' : 'Show the line playing over the picture (C)'}
+              className={`h-6 px-2 rounded-full text-[11px] font-bold backdrop-blur cursor-default ${ccOn ? 'bg-indigo-500/85 text-white' : 'bg-black/45 text-slate-200 hover:text-white'}`}
+            >
+              CC
+            </button>
+          </div>
+          <div data-overlay className={`absolute inset-x-0 bottom-0 px-2.5 pb-1 pt-12 bg-gradient-to-t from-black/80 via-black/40 to-transparent cursor-default ${fade}`}>
+            {seekBar}
+            <div className="flex items-center gap-0.5 h-8 min-w-0">
+              <button type="button" onClick={press(() => jump('prev'))} aria-label="Previous line" title="Previous line" className={`hidden @[17rem]:flex ${overlayButton}`}>
+                <ChevronsLeft className="w-4 h-4" />
+              </button>
+              <button type="button" onClick={press(play)} aria-label={clock.isPlaying ? 'Pause' : 'Play'} title={clock.isPlaying ? 'Pause (Space)' : 'Play (Space)'} className={overlayButton}>
+                {clock.isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+              </button>
+              <button type="button" onClick={press(() => jump('next'))} aria-label="Next line" title="Next line" className={`hidden @[17rem]:flex ${overlayButton}`}>
+                <ChevronsRight className="w-4 h-4" />
+              </button>
+              <span className="hidden @[20rem]:inline shrink-0 ml-1 font-mono text-[11px] text-slate-100 tabular-nums">
+                {formatClock(time)}
+                {length > 0 && <span className="text-slate-400"> / {formatClock(length)}</span>}
+              </span>
+              <div role="group" aria-label="Listen to" className="ml-auto shrink-0 flex bg-black/45 rounded-full p-0.5 gap-0.5 text-[10.5px] backdrop-blur">
+                {([
+                  ['source', 'Orig'],
+                  ['synth', 'Dub'],
+                  ['both', 'Both'],
+                ] as const).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={trackMode === mode}
+                    onClick={press(() => onTrackMode(mode))}
+                    className={`px-2 py-0.5 rounded-full cursor-default ${trackMode === mode ? 'bg-slate-100 text-slate-950 font-semibold' : 'text-slate-200 hover:text-white'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {onSpeed && (
+                <button
+                  type="button"
+                  onClick={press(() => onSpeed(SPEEDS[(SPEEDS.indexOf(clock.playbackRate) + 1) % SPEEDS.length]))}
+                  title="Speed: click for the next"
+                  aria-label={`Speed ${clock.playbackRate}×`}
+                  className="hidden @[15rem]:block shrink-0 h-6 px-1.5 rounded-md font-mono text-[11px] font-semibold text-slate-100 hover:bg-white/15 cursor-default"
+                >
+                  {clock.playbackRate}×
+                </button>
+              )}
+              {end}
+              <button type="button" onClick={press(toggleFull)} aria-label={full ? 'Leave full screen' : 'Full screen'} title={full ? 'Leave full screen (F)' : 'Full screen (F)'} className={overlayButton}>
+                {full ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 
@@ -546,14 +765,8 @@ export const ReviewVideoFloat: React.FC<
     return createPortal(
       <section aria-label="Review video" className="group h-screen flex flex-col bg-slate-950 select-none">
         {FRAMELESS && titleBar(true)}
-        {/* The picture takes the room left over, so a reel fits whole and never covers the bar. */}
-        <div
-          className="flex-1 min-h-0 flex flex-col"
-          onDoubleClick={() => update({ compact: !saved.compact })}
-          title={saved.compact ? 'Double-click for the controls' : 'Double-click for the video only'}
-        >
-          <ReviewPicture video={video} {...clock} onAspect={setAspect} view={own.win} className="flex-1 min-h-0" />
-        </div>
+        {/* The picture takes the room left over, so a reel fits whole; the controls sit over it. */}
+        {stage(<ReviewPicture video={video} {...clock} onAspect={setAspect} view={own.win} className="flex-1 min-h-0" />, false, FRAMELESS ? undefined : menu)}
         {saved.compact && (
           // Video only: the way back shows wherever the pointer is over the window.
           <button
@@ -564,7 +777,6 @@ export const ReviewVideoFloat: React.FC<
             Show the controls
           </button>
         )}
-        {!saved.compact && controls(FRAMELESS ? undefined : menu)}
       </section>,
       own.host
     );
@@ -586,13 +798,7 @@ export const ReviewVideoFloat: React.FC<
         style={{ left: saved.x, top: saved.y, width: saved.w, height: saved.h }}
       >
         {titleBar(false)}
-        <ReviewPicture
-          video={video}
-          {...clock}
-          onAspect={setAspect}
-          className={`flex-1 min-h-0 ${saved.compact ? 'rounded-b-xl' : ''}`}
-        />
-        {!saved.compact && controls()}
+        {stage(<ReviewPicture video={video} {...clock} onAspect={setAspect} className="flex-1 min-h-0" />, true)}
         {HANDLES.map(({ edge, className }) => (
           <div key={edge} aria-hidden="true" onPointerDown={resize(edge)} className={`absolute touch-none ${className}`} />
         ))}

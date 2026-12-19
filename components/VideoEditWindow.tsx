@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, PanelLeftClose, PanelLeftOpen, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause, ArrowUp, ArrowDown, ClipboardPaste, CopyPlus, ListChecks, Pencil } from 'lucide-react';
+import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, Captions, CaptionsOff, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause, ArrowUp, ArrowDown, ClipboardPaste, CopyPlus, ListChecks, Pencil } from 'lucide-react';
 import type { SrtOptions } from '../services/srtService';
 import { CaptionPresetBar } from './CaptionPresetBar';
 import { TextPanel } from './TextPanel';
@@ -1152,6 +1152,14 @@ export const VideoEditWindow: React.FC<{
     const { videoTracks: was, onVideoTracksChange: change } = tracksNow.current;
     const { v1Off: off, ...rest } = was ?? {};
     const next = off ? rest : { ...rest, v1Off: true };
+    change(Object.keys(next).length > 0 ? next : null);
+  }, []);
+  /** ST1 off (the captions button on its head), as DaVinci's subtitle track: no captions in the preview or the MP4. */
+  const captionsOff = Boolean(videoTracks?.captionsOff);
+  const toggleCaptionsTrack = useCallback(() => {
+    const { videoTracks: was, onVideoTracksChange: change } = tracksNow.current;
+    const { captionsOff: off, ...rest } = was ?? {};
+    const next = off ? rest : { ...rest, captionsOff: true };
     change(Object.keys(next).length > 0 ? next : null);
   }, []);
   const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap, clipGroup, generation);
@@ -2453,7 +2461,23 @@ export const VideoEditWindow: React.FC<{
         head: (
           <>
             <span className="font-mono text-[10.5px] font-semibold text-sky-300">ST1</span>
-            <span className="truncate">Captions</span>
+            <span className={`truncate ${captionsOff ? 'text-slate-500' : ''}`}>Captions</span>
+            <button
+              type="button"
+              data-on={captionsOff || undefined}
+              aria-pressed={!captionsOff}
+              aria-label={captionsOff ? 'Turn the captions on' : 'Turn the captions off'}
+              title={captionsOff ? 'Captions are off: not in the preview and not in the MP4, as a DaVinci subtitle track turned off. Click to turn them on' : 'Turn the captions off: the MP4 is made without them, as a DaVinci subtitle track turned off'}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleCaptionsTrack();
+              }}
+              className={`shrink-0 w-6 h-6 rounded-md flex items-center justify-center hover:bg-white/10 cursor-default ${captionsOff ? 'text-rose-400' : 'text-slate-100'}`}
+            >
+              {/* Both head icons the same size and weight, bright so they read at a glance (user, 2026-12-19) */}
+              {captionsOff ? <CaptionsOff className="w-[17px] h-[17px]" strokeWidth={2.2} /> : <Captions className="w-[17px] h-[17px]" strokeWidth={2.2} />}
+            </button>
             <button
               type="button"
               aria-pressed={holdCaptions}
@@ -2470,14 +2494,14 @@ export const VideoEditWindow: React.FC<{
                 e.stopPropagation();
                 setHold({ mode: HOLD_NEXT[holdMode] });
               }}
-              className={`ml-auto shrink-0 h-5 px-1 rounded flex items-center justify-center gap-0.5 cursor-default ${holdCaptions ? 'text-sky-300 bg-sky-400/15' : 'text-slate-500 hover:text-slate-200'}`}
+              className={`ml-auto shrink-0 h-6 min-w-6 px-1 rounded-md flex items-center justify-center gap-0.5 cursor-default ${holdCaptions ? 'text-sky-300 bg-sky-400/20' : 'text-slate-100 hover:bg-white/10'}`}
             >
-              <ArrowRightToLine className="w-3 h-3" />
+              <ArrowRightToLine className="w-[17px] h-[17px]" strokeWidth={2.2} />
               {holdMode === 'bridge' && <span className="text-[9px] font-semibold leading-none">{bridgeSeconds}s</span>}
             </button>
           </>
         ),
-        render: captionLane,
+        render: (lane: LaneClock) => <div className={`absolute inset-0 ${captionsOff ? 'opacity-35' : ''}`}>{captionLane(lane)}</div>,
         onHeadMenu: (e: React.MouseEvent) => {
           e.preventDefault();
           openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'captions' });
@@ -2486,7 +2510,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off]);
+  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   const tabs: { id: PanelId; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number; absoluteStrokeWidth?: boolean }>; hint: string }[] = [
@@ -3296,6 +3320,30 @@ export const VideoEditWindow: React.FC<{
   const outSize = framed ?? videoSize;
   const chip = 'h-6 rounded-md flex items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-40 cursor-default';
   // Share the app's stacking context so project dialogs can cover the editor.
+  /** The top bar's panel buttons (Mock C): names, icons and what each opens. */
+  const PANEL_BUTTONS = {
+    library: ['Library', PanelLeft, 'The Effects Library: media, captions, styles, titles, texts, effects'],
+    inspector: ['Inspector', PanelRight, 'The Inspector: what is picked, or the MP4 with nothing picked'],
+    mix: ['Mix', SlidersVertical, 'The Mix meters beside the timeline'],
+  } as const;
+  const panelButtons = (names: (keyof typeof PANEL_BUTTONS)[]) =>
+    names.map((name) => {
+      const [label, Icon, hint] = PANEL_BUTTONS[name];
+      return (
+        <button
+          key={name}
+          type="button"
+          aria-pressed={panels[name]}
+          onClick={() => showPanel(name, !panels[name])}
+          title={`${hint} · click to ${panels[name] ? 'close' : 'open'}`}
+          className={`h-8 px-2.5 rounded-md flex items-center gap-2 text-[13px] cursor-default ${panels[name] ? 'text-white' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
+        >
+          <Icon className="w-4 h-4" />
+          {label}
+        </button>
+      );
+    });
+
   return createPortal(
     <div
       role="dialog"
@@ -3305,7 +3353,13 @@ export const VideoEditWindow: React.FC<{
     >
       <PageScrollLock />
       {/* Mock A (2026-12-17): one thin flat bar, as Resolve's; whether the dub is saved sits in the status bar at the foot */}
-      <header className="h-10 shrink-0 flex items-center gap-2.5 pl-3 pr-2 bg-slate-950 border-b border-black">
+      {/* As DaVinci's top bar (2026-12-18, docs/video-edit-davinci-replica-mock.html): the panels on the left, the project in the middle, export and close on the right */}
+      <header className="h-10 shrink-0 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 pl-2 pr-2 bg-slate-950 border-b border-black">
+        {/* Each panel's button on the side it opens, as DaVinci's bar: the Library on the left; Mix and the Inspector on the right */}
+        <div role="group" aria-label="Left panels" className="flex min-w-0 items-center gap-0.5">
+          {panelButtons(['library'])}
+        </div>
+        <div className="flex min-w-0 items-center justify-center gap-2.5">
         <Film className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
         <span className="text-[13px] font-semibold text-slate-100 shrink-0">Video edit</span>
         <span className="text-[11.5px] text-slate-500 truncate min-w-0">
@@ -3342,31 +3396,12 @@ export const VideoEditWindow: React.FC<{
               </span>
             );
           })()}
-        <span className="flex-1" />
-        {/* Mock C: the panels open from here, as DaVinci's Effects / Inspector / Mixer */}
-        <span role="group" aria-label="Panels" className="flex items-center gap-0.5">
-          {(
-            [
-              ['library', 'Library', PanelLeft, 'The Effects Library: media, captions, styles, titles, texts, effects'],
-              ['inspector', 'Inspector', PanelRight, 'The Inspector: what is picked, or the MP4 with nothing picked'],
-              ['mix', 'Mix', SlidersVertical, 'The Mix meters beside the timeline'],
-            ] as const
-          ).map(([name, label, Icon, hint]) => (
-            <button
-              key={name}
-              type="button"
-              aria-pressed={panels[name]}
-              onClick={() => showPanel(name, !panels[name])}
-              title={`${hint} · click to ${panels[name] ? 'close' : 'open'}`}
-              className={`h-8 px-2.5 rounded-md flex items-center gap-2 text-[13px] cursor-default ${panels[name] ? 'text-white' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
-            >
-              <Icon className="w-4 h-4" />
-              {label}
-            </button>
-          ))}
-        </span>
+        </div>
+        <div className="flex min-w-0 items-center justify-end gap-2.5">
+        <span role="group" aria-label="Right panels" className="flex items-center gap-0.5">{panelButtons(['mix', 'inspector'])}</span>
         <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
-        <span className="flex items-center gap-2">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: heldCues })}</span>
+        {/* DaVinci and Export MP4 right of the Inspector, next to close (user, 2026-12-18) */}
+        <span className="flex items-center gap-2">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: captionsOff ? [] : heldCues })}</span>
         <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
             <button
               type="button"
@@ -3377,11 +3412,13 @@ export const VideoEditWindow: React.FC<{
             >
               <X className="w-4 h-4" />
             </button>
+        </div>
       </header>
 
       <div className="flex-1 min-h-0 flex">
         <div ref={bodyRef} className="flex-1 min-w-0 min-h-0 flex flex-col">
-          <div className="flex-1 min-h-0 flex gap-px">
+          {/* The panels side by side with no line between them (user, 2026-12-18); their edges still drag */}
+          <div className="flex-1 min-h-0 flex">
             {/* Effects Library, as Resolve's: the kinds down the left, what the picked one holds beside them; a click on the lit kind folds it to the list */}
             <aside
               aria-label="Effects Library"
@@ -3418,7 +3455,7 @@ export const VideoEditWindow: React.FC<{
                     // Kept for this window only.
                   }
                 }}
-                className="absolute -right-[4px] top-0 bottom-0 z-20 w-[7px] cursor-col-resize hover:bg-indigo-400/40 focus-visible:bg-indigo-400/60 focus:outline-none"
+                className="absolute -right-[4px] top-0 bottom-0 z-20 w-[7px] cursor-col-resize focus:outline-none"
               />
               )}
               <div className={`vphead h-7 shrink-0 flex items-center gap-2 bg-slate-950/60 border-b border-black min-w-0 ${pageOpen ? 'pl-2.5 pr-1' : 'justify-center'}`}>
@@ -3428,15 +3465,7 @@ export const VideoEditWindow: React.FC<{
                     <span className="flex-1" />
                   </>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setPageOpen(!pageOpen)}
-                  title={pageOpen ? 'Fold the Library to its list and give the picture more room' : 'Open the Library'}
-                  aria-label={pageOpen ? 'Fold the Library' : 'Open the Library'}
-                  className="w-6 h-6 shrink-0 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
-                >
-                  {pageOpen ? <PanelLeftClose className="w-3.5 h-3.5" /> : <PanelLeftOpen className="w-3.5 h-3.5" />}
-                </button>
+                {/* No fold button here (user, 2026-12-18): a click on the lit kind in the rail folds or opens the list */}
               </div>
               {pageOpen && (
                 <div className="shrink-0 p-2 border-b border-edge">
@@ -3700,7 +3729,7 @@ export const VideoEditWindow: React.FC<{
                   compare={compare}
                 >
                   <CaptionOverlay
-                    captions={showCaptions ? heldCues : []}
+                    captions={showCaptions && !captionsOff ? heldCues : []}
                     words={captionSaidWords}
                     style={styleDraft ?? captionStyle}
                     clock={clock}
@@ -3799,7 +3828,8 @@ export const VideoEditWindow: React.FC<{
               >
                 {/* Mock D (2026-12-18): every panel's head the same, its name at the left as the Library's and the Inspector's */}
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">Viewer</span>
-                <span className="flex-1" />
+                {/* What plays, in the middle of the head, as DaVinci's viewer names its timeline (2026-12-18) */}
+                <span className="flex-1 min-w-0 px-2 text-center truncate text-[11px] font-semibold text-slate-200">{targetLanguage} dub</span>
                 <button
                   ref={frameChipRef}
                   type="button"
@@ -4071,7 +4101,7 @@ export const VideoEditWindow: React.FC<{
                   setInspectorWidth(next);
                   keepInspectorWidth(next);
                 }}
-                className="absolute -left-[4px] top-0 bottom-0 z-20 w-[7px] cursor-col-resize hover:bg-indigo-400/40 focus-visible:bg-indigo-400/60 focus:outline-none"
+                className="absolute -left-[4px] top-0 bottom-0 z-20 w-[7px] cursor-col-resize focus:outline-none"
               />
               <div className="vphead h-7 shrink-0 flex items-center gap-2 pl-2.5 pr-1 bg-slate-950/60 border-b border-black min-w-0">
                 {/* Mock D: no coloured kind icon; the name says what is picked */}
@@ -4506,8 +4536,10 @@ export const VideoEditWindow: React.FC<{
             title="Drag to make the timeline taller or shorter · double-click to fit it to its tracks"
             onPointerDown={startSplitDrag}
             onDoubleClick={fitTimelineToTracks}
-            className="h-[5px] shrink-0 cursor-row-resize bg-black hover:bg-indigo-400/60 focus-visible:bg-indigo-400/60"
+            className="relative h-[4px] shrink-0 cursor-row-resize bg-[#0b0c0d] focus:outline-none"
           >
+            {/* As DaVinci's (user, 2026-12-18): a narrow dark gap between the two panels, the window's own black, no grip and no blue under the pointer; an unseen strip either side makes it easy to catch */}
+            <span aria-hidden="true" className="absolute inset-x-0 -top-1 -bottom-1 z-10" />
           </div>
 
           {/* The timeline: the video, the captions and the dub's lanes; it scrolls inside, the window never does */}

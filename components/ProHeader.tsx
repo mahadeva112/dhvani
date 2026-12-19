@@ -571,7 +571,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
 
   return (
     <header id="app-header" className="relative z-20 w-full bg-slate-950/95 border-b border-edge/80 backdrop-blur-md select-none">
-      <div className="min-h-[60px] py-2.5 px-4 sm:px-6 lg:px-8 grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5">
+      <div className="min-h-[60px] py-2.5 px-4 sm:px-6 lg:px-8 grid grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5">
         {/* Left: brand and the project in hand */}
         <div className="flex items-center gap-3.5 min-w-0">
           <div className="flex items-center gap-2.5 shrink-0">
@@ -607,10 +607,10 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           {aiChip}
         </div>
 
-        {/* Centre: the three steps */}
+        {/* Centre: the three steps; under 1280 px wide they take a row of their own, so they never run into the right side (2026-12-19) */}
         <nav
           aria-label="Dubbing steps"
-          className="col-span-2 md:col-span-1 row-start-2 md:row-start-auto justify-self-center flex items-center gap-0.5 p-[3px] rounded-full bg-slate-900 border border-edge max-w-full overflow-x-auto [scrollbar-width:none]"
+          className="col-span-2 xl:col-span-1 row-start-2 xl:row-start-auto justify-self-center flex items-center gap-0.5 p-[3px] rounded-full bg-slate-900 border border-edge max-w-full overflow-x-auto [scrollbar-width:none]"
         >
           {/* Every step shows as it always has; one not reached yet just can't be opened. */}
           {steps.map((s) => {
