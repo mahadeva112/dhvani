@@ -33,6 +33,8 @@ export const openSteps = (job: BatchJob | null | undefined, work: ProjectWork = 
   };
   if (!job) return lockFrom(2, 'Add media first');
   if (work.transcribing) return lockFrom(2, 'Transcription is still running');
+  // Edit only: straight to Dub, where Video edit is; Review holds no lines but opens too.
+  if (job.editOnly && job.syncReport && !hasTranscript(job.segments)) return { upTo: LAST_STEP, why };
   if (!hasTranscript(job.segments)) return lockFrom(2, 'Transcribe the audio first');
   if (work.translating) return lockFrom(3, 'Translation is still running');
   // Projects from before the choice existed have no targetSource and do have a script.

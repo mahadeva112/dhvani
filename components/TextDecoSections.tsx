@@ -3,7 +3,7 @@ import { Frame, ImagePlus, Shapes, Trash2, UserSquare } from 'lucide-react';
 import { InspectorCard } from './InspectorCard';
 import { Select } from './Select';
 import { LookChoice, LookColor, LookSlider } from './TextLookSections';
-import { DECO_KINDS, DEFAULT_BACKDROP, DEFAULT_PICTURE, newDeco, type DecoIn, type DecoKind, type ShadeBackdrop, type ShadeDeco, type ShadePicture } from '../services/textDeco';
+import { DECO_KINDS, DEFAULT_BACKDROP, DEFAULT_PICTURE, newDeco, PARTICLE_FX, SHAPES, shapeFromSvg, type DecoIn, type ParticleFx, type DecoKind, type ShadeBackdrop, type ShadeDeco, type ShadePicture } from '../services/textDeco';
 import type { TextShade } from '../services/textShade';
 
 /*
@@ -34,6 +34,21 @@ const KindIcon: React.FC<{ kind: DecoKind }> = ({ kind }) => {
       return <span className="block w-6 h-2.5" style={{ background: 'linear-gradient(90deg, transparent, currentColor, transparent)' }} />;
     case 'letterbox':
       return <span className="block w-6 h-4" style={{ background: 'linear-gradient(currentColor 25%, transparent 25% 75%, currentColor 75%)' }} />;
+    case 'path':
+      return (
+        <svg width="24" height="14" viewBox="0 0 24 14" fill="none" stroke={c} strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <path d="M2 11 C8 2 15 2 22 6" />
+        </svg>
+      );
+    case 'particles':
+      return (
+        <svg width="24" height="14" viewBox="0 0 24 14" fill={c} aria-hidden="true">
+          <circle cx="4" cy="4" r="1.5" />
+          <circle cx="12" cy="10" r="1.2" />
+          <circle cx="19" cy="3" r="1.8" />
+          <circle cx="21" cy="11" r="1" />
+        </svg>
+      );
   }
 };
 
@@ -44,6 +59,7 @@ const INS: [DecoIn, string, string][] = [
   ['wipe', 'Wipe', 'Is wiped in'],
   ['pop', 'Pop', 'Pops up from nothing'],
   ['slide', 'Slide', 'Slides in from the side'],
+  ['draw', 'Draw on', 'A drawn shape: drawn along its line like a pen'],
 ];
 
 /** A picture from the computer, made no larger than it needs to be, as a data URL. */
@@ -101,6 +117,7 @@ const PictureButton: React.FC<{ src: string; onPick: (src: string) => void; labe
 export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial<TextShade>) => void; color: string }> = ({ shade, put, color }) => {
   const decos = shade.deco ?? [];
   const [picked, setPicked] = useState(0);
+  const svgPicker = useRef<HTMLInputElement>(null);
   const at = Math.min(picked, decos.length - 1);
   const d = decos[at];
   const setDeco = (patch: Partial<ShadeDeco>) => put({ deco: decos.map((x, i) => (i === at ? { ...x, ...patch } : x)) });
@@ -179,13 +196,79 @@ export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial
             {d.kind === 'panel' && (
               <LookChoice label="Wipes from" value={d.side === 'right' ? 'right' : 'left'} options={[['left', 'Left'], ['right', 'Right']]} onChange={(side) => setDeco({ side })} />
             )}
+            {d.kind === 'particles' && (
+              <>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="w-[78px] shrink-0 text-[12px] text-slate-400 truncate">Particles</span>
+                  <span className="flex-1 min-w-0">
+                    <Select value={d.fx ?? 'sparkle'} onChange={(fx) => setDeco({ fx: fx as ParticleFx })} options={PARTICLE_FX.map((f) => ({ value: f.id, label: f.label }))} ariaLabel="What the particles are" size="sm" className="w-full" />
+                  </span>
+                  <span className="w-4 shrink-0" />
+                </div>
+                <LookSlider label="How many" value={d.amount ?? 1} min={20} max={500} step={5} scale={100} unit=" %" onChange={(amount) => setDeco({ amount })} />
+                <LookSlider label="Size" value={d.size ?? 1} min={20} max={500} step={5} scale={100} unit=" %" onChange={(size) => setDeco({ size })} />
+              </>
+            )}
+            {d.kind === 'path' && (
+              <>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="w-[78px] shrink-0 text-[12px] text-slate-400 truncate">Shape</span>
+                  <span className="flex-1 min-w-0">
+                    <Select
+                      value={d.shape && SHAPES.some((x) => x.id === d.shape) ? d.shape : 'own'}
+                      onChange={(id) => {
+                        const sh = SHAPES.find((x) => x.id === id);
+                        if (sh) setDeco({ shape: sh.id, path: sh.d, vw: sh.vw, vh: sh.vh, fill: Boolean(sh.fill), line: sh.fill ? 0 : d.line ?? 0.08 });
+                      }}
+                      options={[...SHAPES.map((x) => ({ value: x.id, label: x.label })), ...(d.shape && SHAPES.some((x) => x.id === d.shape) ? [] : [{ value: 'own', label: 'Your own (SVG)' }])]}
+                      ariaLabel="Which shape"
+                      size="sm"
+                      className="w-full"
+                    />
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => svgPicker.current?.click()}
+                    title="A shape of your own: an .svg file (its paths are drawn)"
+                    className="h-6 px-2 shrink-0 rounded-[3px] border border-[#2a2c32] text-[11px] text-slate-300 hover:text-white hover:border-slate-500 cursor-default"
+                  >
+                    SVG…
+                  </button>
+                  <input
+                    ref={svgPicker}
+                    type="file"
+                    accept=".svg,image/svg+xml"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      const read = shapeFromSvg(await file.text());
+                      if (read) setDeco({ ...read, shape: undefined });
+                      else window.alert('That SVG has no path to draw. Turn its shapes into paths (Object to Path) and try again.');
+                    }}
+                  />
+                </div>
+                <LookChoice
+                  label="Place"
+                  value={d.side ?? 'right'}
+                  options={[['left', 'Left'], ['right', 'Right'], ['above', 'Above'], ['below', 'Below'], ['over', 'Over']]}
+                  onChange={(side) => setDeco({ side })}
+                />
+                <LookSlider label="Size" value={d.size ?? 0.8} min={10} max={2000} step={5} scale={100} onChange={(size) => setDeco({ size })} />
+                <LookSlider label="Line" value={d.line ?? 0.08} min={0} max={60} step={1} scale={100} onChange={(line) => setDeco({ line })} />
+                <LookChoice label="Fill" value={d.fill ? 'on' : 'off'} options={[['off', 'Line only'], ['on', 'Filled']]} onChange={(v) => setDeco({ fill: v === 'on' })} />
+                <LookSlider label="Move across" value={d.dx ?? 0} min={-1000} max={1000} step={5} scale={100} onChange={(dx) => setDeco({ dx: dx || undefined })} />
+                <LookSlider label="Move down" value={d.dy ?? 0} min={-1000} max={1000} step={5} scale={100} onChange={(dy) => setDeco({ dy: dy || undefined })} />
+              </>
+            )}
             <LookColor label="Colour" value={d.color} colors={SWATCH} onChange={(c) => setDeco({ color: c })} />
             <LookSlider label="Opacity" value={d.opacity ?? 1} min={0} max={100} step={1} scale={100} unit=" %" onChange={(opacity) => setDeco({ opacity })} />
             {(d.kind === 'bar' || d.kind === 'line' || d.kind === 'frame' || d.kind === 'meter') && (
               <LookSlider label="Thickness" value={d.size ?? 0.12} min={1} max={80} step={1} scale={100} onChange={(size) => setDeco({ size })} />
             )}
             {d.kind === 'dot' && <LookSlider label="Size" value={d.size ?? 0.5} min={10} max={300} step={1} scale={100} onChange={(size) => setDeco({ size })} />}
-            {d.kind !== 'sweep' && d.kind !== 'letterbox' && (
+            {d.kind !== 'sweep' && d.kind !== 'letterbox' && d.kind !== 'particles' && (
               <LookSlider label="Gap" value={d.gap ?? 0.35} min={-100} max={300} step={1} scale={100} onChange={(gap) => setDeco({ gap })} />
             )}
             {d.kind === 'line' && <LookSlider label="Length" value={d.amount ?? 1} min={5} max={150} step={1} scale={100} unit=" %" onChange={(amount) => setDeco({ amount })} />}
@@ -238,6 +321,8 @@ export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial
         {back.mode === 'gradient' && (
           <>
             <LookColor label="To colour" value={back.color2} colors={['#3a1f17', '#000000', '#ffffff', '#7c3aed', '#0ea5e9', '#f97316']} onChange={(c) => setBack({ color2: c })} />
+            <LookSlider label="From shows" value={back.opacity1 ?? 1} min={0} max={100} step={1} scale={100} unit=" %" onChange={(opacity1) => setBack({ opacity1 })} />
+            <LookSlider label="To shows" value={back.opacity2 ?? 1} min={0} max={100} step={1} scale={100} unit=" %" onChange={(opacity2) => setBack({ opacity2 })} />
             <LookSlider label="Angle" value={back.angle} min={0} max={360} step={5} unit="°" onChange={(angle) => setBack({ angle })} />
           </>
         )}

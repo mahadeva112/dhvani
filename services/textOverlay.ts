@@ -10,7 +10,8 @@
 
 import { DEFAULT_MOTION_SETTINGS, frameMs, letterAt, lettersMoveAt, playFor, presetById, wholeAt, type MotionSettings, type Played } from './motion/play.ts';
 import { normalizeBezier } from './captionStyle.ts';
-import { decoFrameKey, paintBackdrop, paintDecoBack, paintLetterbox, paintPicture, paintSweep } from './textDeco.ts';
+import { drawLottie, normalizeLottie, type TextLottie } from './lottieLayer.ts';
+import { decoFrameKey, paintBackdrop, paintDecoBack, paintLetterbox, paintParticles, paintPicture, paintSweep } from './textDeco.ts';
 import { applyCase, gradientFill, normalizeShade, paintBox, paintOver, paintUnder, paintUnderline, runBox, setTextSpacing, wrapLines, type ShadeLayers, type TextShade } from './textShade.ts';
 
 export type TextEffect = 'plain' | 'gold' | 'neon' | 'outline' | 'shadow' | 'box' | 'glow' | 'extrude' | 'gradient' | 'echo' | 'split' | 'deep';
@@ -41,9 +42,14 @@ export type TextIn =
   | 'longfade'
   | 'swing'
   | 'drift'
-  | 'mask';
+  | 'mask'
+  | 'whip'
+  | 'whipleft'
+  | 'flip'
+  | 'flipup'
+  | 'turn3d';
 export type TextOut = 'none' | 'fade' | 'dropout' | 'riseout' | 'slideout' | 'slideoutleft' | 'zoomout' | 'blurout' | 'punchout' | 'lettersout' | 'wordsout' | 'untype';
-export type TextLoop = 'none' | 'pulse' | 'float' | 'glow' | 'breathe' | 'shake' | 'wave' | 'flicker' | 'wiggle';
+export type TextLoop = 'none' | 'pulse' | 'float' | 'glow' | 'breathe' | 'shake' | 'wave' | 'flicker' | 'wiggle' | 'spin3d' | 'sway3d';
 export type TextTitle =
   | 'none'
   | 'lowerThird'
@@ -128,7 +134,125 @@ export interface TextItem {
   screen?: { from: string; line?: number };
   /** Set on a text that copies a reference's animation (the Screen page's Copy animation): its own lane, by language. */
   copy?: TextCopy;
+  /**
+   * Word changes: at `at` seconds after its start its words become `text`
+   * (a "NEW" that turns to "OLD" in place), with a quick flash; the look,
+   * place and animation stay. In time order.
+   */
+  swaps?: TextSwap[];
+  /** Keyframes: its place, size, turn and opacity over its time (TextKeys). */
+  keys?: TextKeys;
+  /** Set when its keys follow something in the picture (Track): what, for the Inspector to say. */
+  tracked?: 'person' | 'face';
+  /** A Lottie animation drawn at its place, `size` × 3 % of the picture tall (services/lottieLayer.ts). */
+  lottie?: TextLottie;
+  /** The font its Indian letters (Bangla, Hindi…) are drawn in when `font` has none: a display font has only Latin letters. */
+  scriptFont?: string;
 }
+
+export interface TextSwap {
+  at: number;
+  text: string;
+}
+
+/**
+ * A text's keyframes: where it is (x, y as its own x and y, 0-1), how big
+ * (scale, 1 as set), turned (rotation, degrees, added to its own) and how
+ * much shows (opacity 0-1), at `t` seconds after its start. Between two keys
+ * it moves as `e` says (linear, in, out, inOut, hold), the same in the
+ * preview and the MP4. Its animation in and out plays on top.
+ */
+export type TextKeyParam = 'x' | 'y' | 'scale' | 'rotation' | 'opacity';
+export const TEXT_KEY_PARAMS: TextKeyParam[] = ['x', 'y', 'scale', 'rotation', 'opacity'];
+export type TextKeyEase = 'linear' | 'in' | 'out' | 'inOut' | 'hold';
+export interface TextKey {
+  t: number;
+  v: number;
+  e?: TextKeyEase;
+}
+export type TextKeys = Partial<Record<TextKeyParam, TextKey[]>>;
+
+const KEY_RANGE: Record<TextKeyParam, [number, number]> = { x: [-0.5, 1.5], y: [-0.5, 1.5], scale: [0.05, 10], rotation: [-3600, 3600], opacity: [0, 1] };
+const textEase = (e: TextKeyEase | undefined, u: number) => {
+  const p = Math.min(1, Math.max(0, u));
+  return e === 'in' ? p * p : e === 'out' ? 1 - (1 - p) ** 2 : e === 'inOut' ? p * p * (3 - 2 * p) : e === 'hold' ? 0 : p;
+};
+
+/** A key list's value at `t` (seconds after the text's start): the first before it, the last after it. */
+export const textKeyAt = (list: TextKey[] | undefined, t: number, fallback: number): number => {
+  if (!list?.length) return fallback;
+  if (t <= list[0].t) return list[0].v;
+  const last = list[list.length - 1];
+  if (t >= last.t) return last.v;
+  for (let n = 1; n < list.length; n++) {
+    if (t < list[n].t) {
+      const a = list[n - 1];
+      const b = list[n];
+      return a.v + (b.v - a.v) * textEase(a.e, (t - a.t) / Math.max(1e-6, b.t - a.t));
+    }
+  }
+  return last.v;
+};
+
+/** The keys with `param` set to `v` at `t` (a key there already is changed); `v` null takes the key there away. */
+export const setTextKey = (keys: TextKeys | undefined, param: TextKeyParam, t: number, v: number | null, e?: TextKeyEase): TextKeys | undefined => {
+  const list = (keys?.[param] ?? []).filter((k) => Math.abs(k.t - t) > 0.02);
+  const was = keys?.[param]?.find((k) => Math.abs(k.t - t) <= 0.02);
+  const next = v === null ? list : [...list, { t, v, ...((e ?? was?.e) ? { e: e ?? was?.e } : {}) }];
+  return normalizeTextKeys({ ...(keys ?? {}), [param]: next });
+};
+
+/** A text as it stands at timeline time `t`: its x and y where its keyframes have it then. */
+export const textPlacedAt = <T extends Pick<TextItem, 'x' | 'y' | 'start' | 'keys'>>(item: T, t: number): T =>
+  item.keys?.x || item.keys?.y ? { ...item, x: textKeyAt(item.keys.x, t - item.start, item.x), y: textKeyAt(item.keys.y, t - item.start, item.y) } : item;
+
+/** Whether `param` has a key at `t`. */
+export const hasTextKey = (keys: TextKeys | undefined, param: TextKeyParam, t: number) => Boolean(keys?.[param]?.some((k) => Math.abs(k.t - t) <= 0.02));
+
+export const normalizeTextKeys = (raw: unknown): TextKeys | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: TextKeys = {};
+  for (const param of TEXT_KEY_PARAMS) {
+    const list = (raw as Record<string, unknown>)[param];
+    if (!Array.isArray(list)) continue;
+    const [lo, hi] = KEY_RANGE[param];
+    const keys = list
+      .filter((k): k is TextKey => Boolean(k) && Number.isFinite((k as TextKey).t) && Number.isFinite((k as TextKey).v))
+      .map((k) => ({ t: Math.round(Math.max(0, k.t) * 1000) / 1000, v: Math.min(hi, Math.max(lo, k.v)), ...(k.e && ['in', 'out', 'inOut', 'hold'].includes(k.e) ? { e: k.e } : {}) }))
+      .sort((a, b) => a.t - b.t)
+      .filter((k, n, all) => n === 0 || k.t - all[n - 1].t > 0.005)
+      .slice(0, 2000);
+    if (keys.length) out[param] = keys;
+  }
+  return Object.keys(out).length ? out : undefined;
+};
+
+/** How long a word change's flash takes, in seconds. */
+export const SWAP_SECONDS = 0.18;
+
+/** The words a text shows `ms` after its start, and how far into its latest change it is (1 when none or done). */
+export const textAt = (item: Pick<TextItem, 'text' | 'swaps'>, ms: number): { text: string; index: number; share: number } => {
+  let text = item.text;
+  let index = -1;
+  let share = 1;
+  for (const [n, s] of (item.swaps ?? []).entries()) {
+    if (ms / 1000 < s.at) break;
+    text = s.text;
+    index = n;
+    share = Math.min(1, (ms / 1000 - s.at) / SWAP_SECONDS);
+  }
+  return { text, index, share };
+};
+
+const normalizeSwaps = (raw: unknown, length: number): TextSwap[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const out = raw
+    .filter((s): s is TextSwap => Boolean(s) && typeof s === 'object' && typeof (s as TextSwap).text === 'string' && typeof (s as TextSwap).at === 'number' && Number.isFinite((s as TextSwap).at))
+    .map((s) => ({ at: Math.round(Math.min(Math.max(0.05, s.at), Math.max(0.05, length - 0.05)) * 1000) / 1000, text: s.text.slice(0, 500) }))
+    .sort((a, b) => a.at - b.at)
+    .slice(0, 20);
+  return out.length ? out : undefined;
+};
 
 /** Where a copied text came from and what it copied: its lane is its language. */
 export interface TextCopy {
@@ -338,6 +462,11 @@ export const TEXT_INS: TextMotionDef<TextIn>[] = [
   { id: 'flash', label: 'Flash', family: 'Social' },
   { id: 'stamp', label: 'Stamp', family: 'Social' },
   { id: 'swipe', label: 'Swipe', family: 'Social' },
+  { id: 'whip', label: 'Whip in', family: 'Social' },
+  { id: 'whipleft', label: 'Whip from left', family: 'Social' },
+  { id: 'flip', label: '3D flip', family: '3D' },
+  { id: 'flipup', label: '3D flip up', family: '3D' },
+  { id: 'turn3d', label: '3D turn in', family: '3D' },
   { id: 'typewriter', label: 'Typewriter', family: 'Letters', by: 'letters' },
   { id: 'cascade', label: 'Letter cascade', family: 'Letters', by: 'letters' },
   { id: 'lrise', label: 'Letter rise', family: 'Letters', by: 'letters' },
@@ -374,10 +503,12 @@ export const TEXT_LOOPS: TextMotionDef<TextLoop>[] = [
   { id: 'wave', label: 'Wave', family: 'Lively', by: 'letters' },
   { id: 'flicker', label: 'Flicker', family: 'Lively' },
   { id: 'wiggle', label: 'Wiggle', family: 'Lively' },
+  { id: 'spin3d', label: '3D spin', family: '3D' },
+  { id: 'sway3d', label: '3D sway', family: '3D' },
 ];
 
 /** One turn of each loop, in seconds at speed 1. */
-export const LOOP_PERIOD: Record<TextLoop, number> = { none: 1, pulse: 1.3, float: 2, glow: 1.6, breathe: 2.6, shake: 0.5, wave: 1.2, flicker: 1.8, wiggle: 0.9 };
+export const LOOP_PERIOD: Record<TextLoop, number> = { none: 1, pulse: 1.3, float: 2, glow: 1.6, breathe: 2.6, shake: 0.5, wave: 1.2, flicker: 1.8, wiggle: 0.9, spin3d: 2.4, sway3d: 3 };
 
 export type TitleGroup = 'Titles' | 'Names' | 'Lower thirds' | 'Social' | 'Info' | 'Quotes' | 'News';
 
@@ -612,6 +743,10 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
             }
           : {}),
         ...(normalizeCopy(r.copy) ? { copy: normalizeCopy(r.copy) } : {}),
+        ...(normalizeTextKeys(r.keys) ? { keys: normalizeTextKeys(r.keys) } : {}),
+        ...(normalizeLottie(r.lottie) ? { lottie: normalizeLottie(r.lottie) } : {}),
+        ...(typeof r.scriptFont === 'string' && r.scriptFont.trim() && r.scriptFont.length <= 120 ? { scriptFont: r.scriptFont.trim() } : {}),
+        ...(normalizeSwaps(r.swaps, Math.max(start + 0.2, num(r.end, 0, 1e6, start + 3)) - start) ? { swaps: normalizeSwaps(r.swaps, Math.max(start + 0.2, num(r.end, 0, 1e6, start + 3)) - start) } : {}),
       };
     })
     .sort((a, b) => a.start - b.start);
@@ -675,6 +810,10 @@ export const textFrameKey = (item: TextItem, ms: number): string => {
   return (played ? `m${Math.round(frameMs(played, ms, Math.max(1, graphemes(item.text).length)))}` : '') + (decos ? decoFrameKey(decos, ms, (item.end - item.start) * 1000) : '');
 };
 
+/** A plain text with a plate or shapes of its own: drawn even with no words (a shade band, a bar). */
+export const hasShape = (item: Pick<TextItem, 'title' | 'shade'> & { lottie?: TextLottie }) =>
+  Boolean(item.lottie) || ((!item.title || item.title === 'none') && Boolean(item.shade?.backdrop?.on || item.shade?.deco?.length || item.shade?.picture?.on));
+
 /** A plain text's shapes (a ready-made title draws its own). */
 export const textDecos = (item: TextItem) => (item.title && item.title !== 'none' ? undefined : item.shade?.deco?.length ? item.shade.deco : undefined);
 
@@ -732,6 +871,11 @@ export interface Pose {
   glow: number;
   /** Height against width, for a letter squashed or stretched (1 as made). */
   squash: number;
+  /** A sideways smear, as a fast move leaves (font heights; + trails to the right). */
+  smear?: number;
+  /** A turn in depth, as a squash of its width (sx) or height (sy): cos of the turn, so a flip reads as 3D. */
+  sx?: number;
+  sy?: number;
 }
 
 const still = (): Pose => ({ alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, blur: 0, spacing: 0, revealX: 1, revealY: 1, glow: 0, squash: 1 });
@@ -747,6 +891,9 @@ const merge = (a: Pose, b: Partial<Pose>): Pose => ({
   revealY: Math.min(a.revealY, b.revealY ?? 1),
   glow: a.glow + (b.glow ?? 0),
   squash: a.squash * (b.squash ?? 1),
+  smear: (a.smear ?? 0) + (b.smear ?? 0),
+  sx: (a.sx ?? 1) * (b.sx ?? 1),
+  sy: (a.sy ?? 1) * (b.sy ?? 1),
 });
 
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
@@ -814,6 +961,18 @@ export const inPose = (id: TextIn, p: number): Partial<Pose> => {
       return { dx: -(1 - e) * 0.6, alpha: e };
     case 'mask':
       return { revealY: e, dy: (1 - e) * 0.4 };
+    // A whip: flies in fast from beyond its side and lands, smeared sideways the most at the start.
+    case 'whip':
+      return { dx: (1 - e) * 3, smear: (1 - p) ** 1.5 * 2.2, alpha: Math.min(1, p * 4) };
+    case 'whipleft':
+      return { dx: -(1 - e) * 3, smear: -((1 - p) ** 1.5) * 2.2, alpha: Math.min(1, p * 4) };
+    // 3D: turned edge-on at the start, turning to face front (a squash of its width or height as the cosine of the turn).
+    case 'flip':
+      return { sx: Math.max(0.02, Math.abs(Math.cos(((1 - easeOutBack(p)) * Math.PI) / 2))), alpha: Math.min(1, p * 3) };
+    case 'flipup':
+      return { sy: Math.max(0.02, Math.abs(Math.cos(((1 - easeOutBack(p)) * Math.PI) / 2))), alpha: Math.min(1, p * 3) };
+    case 'turn3d':
+      return { sx: Math.max(0.02, Math.cos(((1 - e) * Math.PI) / 2.2)), rot: -0.18 * (1 - e), scale: 0.8 + 0.2 * e, alpha: e };
     default:
       return {};
   }
@@ -864,6 +1023,11 @@ export const loopPose = (id: TextLoop, phase: number): Partial<Pose> => {
       return { alpha: phase >= 0.08 && phase < 0.11 ? 0.2 : phase >= 0.43 && phase < 0.46 ? 0.35 : 1 };
     case 'wiggle':
       return { rot: 0.1 * s };
+    // A full turn round its upright middle: it shows its back as a mirror, as a sign spinning on a pole does.
+    case 'spin3d':
+      return { sx: Math.cos(turn) || 0.0001 };
+    case 'sway3d':
+      return { sx: 0.82 + 0.18 * Math.cos(turn), rot: 0.03 * s };
     default:
       return {};
   }
@@ -898,7 +1062,9 @@ const unitLoop = (id: TextLoop, phase: number, k: number): Partial<Pose> =>
 
 /* ---------- drawing ---------- */
 
-const familyOf = (item: TextItem) => `"${item.font.replace(/"/g, '')}", "Nirmala UI", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans", sans-serif`;
+/** Its font, then its Indian-letter font (scriptFont: Bangla words in a Bangla face while Latin keeps the main one), then the usual fallbacks. */
+const familyOf = (item: TextItem) =>
+  `"${item.font.replace(/"/g, '')}", ${item.scriptFont ? `"${item.scriptFont.replace(/"/g, '')}", ` : ''}"Nirmala UI", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans", sans-serif`;
 /** How heavy a text's letters are: its own weight, else bold or not as before. */
 export const textWeight = (item: TextItem) => item.shade?.weight ?? (item.bold ? 800 : 500);
 const fontOf = (item: TextItem, px: number, weight = textWeight(item), italic = Boolean(item.shade?.italic)) => `${italic ? 'italic ' : ''}${weight} ${Math.max(1, Math.round(px))}px ${familyOf(item)}`;
@@ -2152,6 +2318,15 @@ export const drawTextItem = (
   height: number,
   motion: TextMotion = { inShare: 1, outShare: 0 }
 ): { x: number; y: number; w: number; h: number } | null => {
+  // Keyframes: its place and turn at this moment; its size and opacity go on the pose below.
+  const keyT = (motion.ms ?? 0) / 1000;
+  const keyed = item.keys;
+  if (keyed && (keyed.x || keyed.y || keyed.rotation)) {
+    item = { ...item, x: textKeyAt(keyed.x, keyT, item.x), y: textKeyAt(keyed.y, keyT, item.y), rotation: (item.rotation ?? 0) + textKeyAt(keyed.rotation, keyT, 0) };
+  }
+  // A word change: its words at this moment, with a quick flash as they change.
+  const swapped = item.swaps?.length ? textAt(item, motion.ms ?? 0) : null;
+  if (swapped && swapped.index >= 0) item = { ...item, text: swapped.text, words: undefined };
   const titled = Boolean(item.title) && item.title !== 'none';
   // A title is drawn whole: letter by letter motion becomes a wipe in, a fade out, a float.
   const animIn: TextIn = titled && LETTER_INS.has(item.animIn) ? 'swipe' : item.animIn;
@@ -2163,6 +2338,8 @@ export const drawTextItem = (
   let pose = merge(still(), inPose(animIn, motion.inShare));
   if (animOut !== 'none') pose = merge(pose, outPose(animOut, motion.outShare));
   if (loop !== 'none') pose = merge(pose, loopPose(loop, phase));
+  if (keyed?.scale || keyed?.opacity) pose = merge(pose, { scale: textKeyAt(keyed.scale, keyT, 1), alpha: textKeyAt(keyed.opacity, keyT, 1) });
+  if (swapped && swapped.index >= 0 && swapped.share < 1) pose = merge(pose, { scale: 1.12 - 0.12 * easeOut(swapped.share), alpha: 0.35 + 0.65 * swapped.share, glow: (1 - swapped.share) * 0.6 });
   const byUnit = LETTER_INS.has(animIn) || LETTER_OUTS.has(animOut) || loop === 'wave';
   const wordsIn = animIn === 'words';
   const wordsOut = animOut === 'wordsout';
@@ -2196,18 +2373,19 @@ export const drawTextItem = (
         }
       : null;
   }
-  if (pose.alpha <= 0.001 || (!item.text.trim() && !titled)) return box;
+  if (pose.alpha <= 0.001 || (!item.text.trim() && !titled && !hasShape(item))) return box;
   // Shapes, a backdrop and a picture (plain texts): timed from its start; as they sit once in when shown still.
   const look = titled ? undefined : item.shade;
   const decoDur = (item.end - item.start) * 1000;
   const decoMs = motion.ms ?? decoDur / 2;
   paintLetterbox(ctx, look?.deco, decoMs, decoDur, width, height);
+  paintParticles(ctx, look?.deco, decoMs, decoDur, width, height);
   ctx.save();
   ctx.globalAlpha = Math.min(1, pose.alpha) * (titled ? 1 : item.shade?.opacity ?? 1);
   ctx.translate(cx + pose.dx * f, cy + pose.dy * f);
   if (item.rotation) ctx.rotate((item.rotation * Math.PI) / 180);
   if (pose.rot) ctx.rotate(pose.rot);
-  if (pose.scale !== 1) ctx.scale(pose.scale, pose.scale);
+  if (pose.scale !== 1 || (pose.sx ?? 1) !== 1 || (pose.sy ?? 1) !== 1) ctx.scale(pose.scale * (pose.sx ?? 1), pose.scale * (pose.sy ?? 1));
   ctx.translate(-cx, -cy);
   if (pose.blur > 0.005) ctx.filter = `blur(${(pose.blur * f).toFixed(1)}px)`;
   if (pose.revealX < 1 || pose.revealY < 1) {
@@ -2226,7 +2404,22 @@ export const drawTextItem = (
     paintDecoBack(ctx, look!.deco, block, f, decoMs, decoDur, look!.align ?? 'center');
     paintPicture(ctx, look!.picture, block, f);
   }
+  // A Lottie: drawn at its place and size, moved, grown and turned with the text's own animation and keyframes.
+  if (item.lottie) drawLottie(ctx, item.id, item.lottie, cx, cy, (item.size / 100) * height * 3, motion.ms ?? 0);
   if (Math.abs(pose.spacing + tracking) > 0.001 || wordGap) setTextSpacing(ctx, (pose.spacing + tracking) * f, wordGap * f);
+  // A smear: fainter copies trailing behind it, as a fast move blurs one way only.
+  const smear = (pose.smear ?? 0) * f;
+  if (Math.abs(smear) > 0.5) {
+    const copies = 7;
+    const base = ctx.globalAlpha;
+    for (let k = copies; k >= 1; k--) {
+      ctx.save();
+      ctx.globalAlpha = base * 0.32 * (1 - k / (copies + 1));
+      ctx.translate((smear * k) / copies, 0);
+      layout.paint(cx, cy, pose.glow, unit);
+      ctx.restore();
+    }
+  }
   layout.paint(cx, cy, pose.glow, unit);
   if (block) paintSweep(ctx, look!.deco, block, f, decoMs);
   ctx.restore();

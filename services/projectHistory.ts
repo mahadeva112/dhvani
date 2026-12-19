@@ -53,6 +53,7 @@ export const HISTORY_FIELDS = [
   'videoTexts',
   'videoFrame',
   'videoLooks',
+  'videoCutFx',
   'videoTransform',
   'cast',
   'speakerProfiles',
@@ -94,6 +95,7 @@ const EXTRA_FIELDS = [
   'videoTexts',
   'videoFrame',
   'videoLooks',
+  'videoCutFx',
   'videoTransform',
   'cast',
   'speakerProfiles',
@@ -663,6 +665,7 @@ export const describeProjectChange = (before: HistoryState, after: HistoryState)
   if (changed.includes('syncChangedVoices')) return { label: 'Voice changer' };
   if (changed.includes('videoTexts')) return listChange(before.videoTexts, after.videoTexts, 'text', 'texts', 'text');
   if (changed.includes('videoLooks')) return listChange(before.videoLooks, after.videoLooks, 'look', 'looks', 'look');
+  if (changed.includes('videoCutFx')) return listChange(before.videoCutFx, after.videoCutFx, 'cut effect', 'cut effects', 'cut effect');
   if (changed.includes('videoMedia')) return listChange(before.videoMedia, after.videoMedia, 'media', 'media', 'media');
   if (changed.includes('subtitleEdits')) return { label: 'Captions', key: 'captions' };
   if (changed.includes('captionStyle')) return { label: 'Caption look', key: 'captionStyle' };

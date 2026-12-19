@@ -181,6 +181,8 @@ test('isTrimmed and captionsOutsideTrim', () => {
 import {
   clipAfter,
   dipCss,
+  motionWipeAt,
+  revealCss,
   layerDip,
   transitionKind,
   withTransition,
@@ -268,6 +270,23 @@ test('transitions: a kind sets dissolve and dip together, none takes both off, a
   const longer = withTransition({ ...black, dissolve: 2 }, 'dissolve');
   assert.deepEqual([longer.dissolve, longer.dip, transitionKind(longer)], [2, undefined, 'dissolve']);
   assert.deepEqual([withTransition(longer, null).dissolve, transitionKind({ ...b, dip: 'white' })], [undefined, null]);
+});
+
+test('moving transitions: a whip flies in smeared, a zoom blur shrinks to size, a light leak peaks then clears', () => {
+  const a: VideoInsert = { id: 'a', file: f, start: 0, duration: 10, length: 4 };
+  const b: VideoInsert = withTransition({ id: 'b', file: f, start: 4, duration: 10, from: 3 }, 'whipRight');
+  assert.equal(transitionKind(b), 'whipRight');
+  const [, lb] = insertLayers([a, b], 100);
+  assert.equal(lb.reveal?.kind, 'whipRight');
+  const early = revealCss(lb, lb.start + 0.01, 1000);
+  assert.match(early.transform, /translateX\(9\d\.\d+%\)/);
+  assert.match(early.filter ?? '', /blur/);
+  assert.deepEqual(revealCss(lb, lb.start + lb.reveal!.seconds, 1000), { clipPath: '', transform: '' });
+  const zoom = motionWipeAt('zoomBlur', 0);
+  assert.deepEqual([zoom.zoom, zoom.show], [1.35, 0]);
+  assert.equal(motionWipeAt('zoomBlur', 1).zoom, 1);
+  assert.equal(motionWipeAt('lightLeak', 0.35).light, 1);
+  assert.equal(motionWipeAt('lightLeak', 1).light, 0);
 });
 
 test('placement: fitted, zoomed and moved in frame pixels, crop moves the middle of what is kept', () => {

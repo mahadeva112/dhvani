@@ -121,3 +121,17 @@ test('Words at a time shows a caption a few words at a time, timed as they are s
   const auto = chunkGroups(['a', 'b,', 'c', 'd'], [0, 0.3, 0.6, 2].map((s) => ({ start: s, end: s + 0.2 })), 'auto');
   assert.deepEqual(auto, [[0, 2], [2, 3], [3, 4]]);
 });
+
+test('stacked captions: lit words get a big line of their own, small words share theirs', () => {
+  const measure = (t: string) => t.length * 10;
+  const style = { ...DEFAULT_CAPTION_STYLE, size: 10, stack: true };
+  const scale = (i: number) => (i === 2 || i === 3 ? 1.8 : 1);
+  const l = layoutCaption('If you dont make', style, 1000, 500, measure, scale);
+  const lines = [...new Set(l.words.map((w) => w.y))];
+  assert.equal(lines.length, 2);
+  assert.deepEqual(l.words.filter((w) => w.y === lines[1]).map((w) => w.text), ['dont', 'make']);
+  assert.ok(l.boxes[1].height > l.boxes[0].height);
+  const flat = layoutCaption('If you dont make', { ...style, stack: false }, 1000, 500, measure, scale);
+  assert.equal(new Set(flat.words.map((w) => w.y)).size, 1);
+  assert.equal(normalizeCaptionStyle({ stack: true, stackScale: 9 }).stackScale, 3);
+});

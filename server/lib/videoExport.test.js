@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildExportArgs, keptParts, exportAudioArgs, exportCodec, exportFps, EXPORT_CODECS, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, startJob, videoBitrate } from './videoExport.js';
+import { buildExportArgs, cutFxFilters, cutFxSettings, keptParts, exportAudioArgs, exportCodec, exportFps, EXPORT_CODECS, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, startJob, videoBitrate } from './videoExport.js';
 import { clipLook, layerPlacement } from './clipPlacement.js';
 
 const X264 = { name: 'libx264', label: 'Processor', pix: 'yuv420p', args: (rate) => ['-b:v', rate] };
@@ -351,6 +351,35 @@ test('insertPlan brings a clip in with a wipe or iris on its alpha, and a slide 
   const plain = insertPlan(base, { start: 0, end: 20, frame });
   assert.match(plain.overlay, /^overlay=x=960-w\/2:y=540-h\/2/);
   assert.throws(() => insertSettings({ file: 'a', start: 0, end: 1, from: 0, reveal: { seconds: 1, kind: 'spin' } }));
+});
+
+test('insertPlan: a whip flies in smeared sideways, a zoom blur shrinks in soft, a light leak washes it warm', () => {
+  const frame = { width: 1080, height: 1920 };
+  const base = { file: 'i.media', start: 2, end: 6, from: 0, width: 1080, height: 1920 };
+  const whip = insertPlan({ ...base, reveal: { seconds: 0.4, kind: 'whipRight' } }, { start: 0, end: 20, frame });
+  assert.ok(whip.filters.some((f) => /^avgblur=sizeX=\d+:sizeY=1/.test(f)), 'smeared sideways only');
+  assert.match(whip.overlay, /\+1080\*pow\(\(1-clip\(\(t-2\)\/0\.4,0,1\)\),3\)/);
+  const zoom = insertPlan({ ...base, reveal: { seconds: 0.5, kind: 'zoomBlur' } }, { start: 0, end: 20, frame });
+  assert.ok(zoom.filters.some((f) => f.startsWith('perspective=') && f.includes('1+0.35*pow')));
+  assert.ok(zoom.filters.some((f) => f.startsWith('gblur=')));
+  const leak = insertPlan({ ...base, reveal: { seconds: 0.6, kind: 'lightLeak' } }, { start: 0, end: 20, frame });
+  assert.ok(leak.filters.some((f) => f.startsWith('geq=r=') && f.includes('+95*')));
+  assert.equal(insertSettings({ file: 'a', start: 0, end: 1, from: 0, reveal: { seconds: 1, kind: 'lightLeak' } }).reveal.kind, 'lightLeak');
+});
+
+test('cut effects on V1: windows round the cut on the export clock, each kind its own filters, the picture not copied', () => {
+  const fx = cutFxSettings([{ kind: 'whip', at: 3, seconds: 0.6 }, { kind: 'nope', at: 1 }, { kind: 'dip', at: 40 }], 2, 10);
+  assert.deepEqual(fx, [{ kind: 'whip', at: 3, seconds: 0.6 }]);
+  const whip = cutFxFilters(fx[0], 2, 25, 1080, 1080, 1920);
+  assert.ok(whip.some((f) => /^avgblur=sizeX=\d+:sizeY=1:enable='between\(t,0\.7,1\.3\)'/.test(f)));
+  assert.ok(whip[0].startsWith('perspective='));
+  assert.match(cutFxFilters({ kind: 'flash', at: 3, seconds: 0.6 }, 0)[0], /^eq=brightness='0\.9\*pow/);
+  assert.match(cutFxFilters({ kind: 'lightLeak', at: 3, seconds: 0.6 }, 0)[0], /^geq=lum=/);
+  const args = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', cutFx: fx, start: 2, duration: 8, width: 1080, height: 1920, encoder: { name: 'libx264' }, output: 'o.mp4' });
+  const graph = args[args.indexOf('-filter_complex') + 1];
+  assert.match(graph, /format=yuv444p,perspective=/);
+  assert.match(graph, /\[cutfx\]/);
+  assert.throws(() => cutFxSettings('x'));
 });
 
 test('V1 pieces cut away: the kept stretches joined, the length theirs, before the lead-in', () => {

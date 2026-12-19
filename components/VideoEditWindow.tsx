@@ -21,11 +21,12 @@ import { EASES, KeyEaseMenu } from './KeyedRange';
 import { ColourScopes } from './ColourScopes';
 import { newMarker, sortMarkers } from './TimelineMarkers';
 import { lookAt, lookDef, lookMath, newLook, type VideoLook } from '../services/videoLooks';
+import type { CutFx } from '../services/cutFx';
 import { snapshotName, snapshotPng } from '../services/videoSnapshot';
 import { saveFileAs } from '../services/saveFile';
 import { SourceViewer, type SourceMarks } from './SourceViewer';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
-import { newTextItem, TEXT_TITLES, type TextItem } from '../services/textOverlay';
+import { newTextItem, setTextKey, TEXT_TITLES, type TextItem } from '../services/textOverlay';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
 import { useLiveFrame } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
@@ -41,7 +42,7 @@ import { nextShuttleSpeed, stepFrames, timecodeFps } from '../services/timecode'
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
 import { easeAt, keyTimes, moveKeyTime, withEase } from '../services/videoEdit';
 import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, splitV1AtShots, toggleV1Piece, v1Pieces, compoundMembers, makeCompound, breakCompound, tidyCompounds, type VideoSpan } from '../services/videoEdit';
-import { ProxyChip, ShotsCard, useReframer, useShotFinder, useVideoProxy } from './AutoTools';
+import { ProxyChip, ShotsCard, useReframer, useShotFinder, useTextTracker, useVideoProxy } from './AutoTools';
 import { openHiddenVideo, seekVideo } from '../services/personCutout';
 import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { PopupMenu, useVideoInsertLanes, VideoInsertPicture, type MenuItem } from './VideoInsertLane';
@@ -576,6 +577,9 @@ export const VideoEditWindow: React.FC<{
   /** Looks (the Filters page): colour grades on the Look lane, in time order. */
   looks?: VideoLook[];
   onLooksChange?: (looks: VideoLook[]) => void;
+  /** Effects on V1's cuts (whip, zoom blur, light leak, flash, dip). */
+  cutFx?: CutFx[];
+  onCutFxChange?: (list: CutFx[]) => void;
   /** V1 Transform: the main video's size, place and turn in the frame. */
   mainTransform?: ClipTransform;
   /** V1's keyframes (the dub's clock), from its Video inspector's diamonds. */
@@ -670,6 +674,8 @@ export const VideoEditWindow: React.FC<{
   onFrameChange,
   looks = [],
   onLooksChange,
+  cutFx = [],
+  onCutFxChange,
   mainTransform: v1 = MAIN_FILL,
   mainKeys: v1Keys = null,
   onMainTransformChange,
@@ -772,7 +778,11 @@ export const VideoEditWindow: React.FC<{
   /** A text being dragged up or down between T1 and T2: how far, in px, and where it would land. */
   const [textLift, setTextLift] = useState<{ id: string; dy: number; behind: boolean } | null>(null);
   const onTextDrag = (id: string, x: number, y: number, done: boolean) => {
-    const next = textsRef.current.map((t) => (t.id === id ? { ...t, x, y } : t));
+    // A text with place keyframes: the drag sets its keyframes at the playhead, not its place for all time.
+    const at = (t: TextItem) => Math.round(Math.min(t.end - t.start, Math.max(0, (clock.getLiveTime?.() ?? clock.currentTime) - t.start)) * 1000) / 1000;
+    const next = textsRef.current.map((t) =>
+      t.id !== id ? t : t.keys?.x || t.keys?.y ? { ...t, keys: setTextKey(setTextKey(t.keys, 'x', at(t), x, 'inOut'), 'y', at(t), y, 'inOut'), tracked: undefined } : { ...t, x, y }
+    );
     if (done) {
       setTextDraft(null);
       onTextsChange(next);
@@ -1611,6 +1621,8 @@ export const VideoEditWindow: React.FC<{
       return added;
     }
   );
+  /** Track: a text follows the person in the picture. */
+  const textTracker = useTextTracker();
   /** Pack 8: Auto reframe sets the Frame's keyframes so its window follows the speaker; V1's cuts are where it may jump. */
   const reframer = useReframer(
     () => {
@@ -3147,6 +3159,11 @@ export const VideoEditWindow: React.FC<{
             query={extra?.query}
             only={extra?.only}
             marks={marks}
+            cutFx={cutFx}
+            v1Cuts={trimNow.splits ?? []}
+            playhead={clock.currentTime}
+            onCutFx={onCutFxChange}
+            onSeek={onSeek}
           />
         );
       case 'filters':
@@ -3723,6 +3740,7 @@ export const VideoEditWindow: React.FC<{
                     ) : undefined
                   }
                   looks={looks}
+                  cutFx={cutFx}
                   move={v1}
                   moveKeys={v1Keys}
                   pictureOff={v1Off}
@@ -4328,6 +4346,8 @@ export const VideoEditWindow: React.FC<{
                 ) : shown === 'text' ? (
                   <TextPanel
                     part="editor"
+                    tracker={textTracker}
+                    videoUrl={proxy.url ?? video.url}
                     section={tabNow === 'animation' || tabNow === 'position' || tabNow === 'time' ? tabNow : 'text'}
                     texts={textsNow}
                     selectedId={selectedTextId}

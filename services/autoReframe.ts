@@ -201,3 +201,33 @@ export const sampleTimes = (span: { start: number; end: number }, removed: { sta
   }
   return out;
 };
+
+/**
+ * Keys for a text that follows the person (Track): where they are each
+ * sample, plus where the text sits from them at its first sight of them, as
+ * the text's x and y keys (seconds from the text's `start`). Frames with
+ * nobody hold the last place; the path is eased over three samples and cut
+ * to the fewest keys within a two-hundredth of the frame.
+ */
+export const trackKeys = (
+  samples: SubjectSample[],
+  start: number,
+  text: { x: number; y: number }
+): { x: { t: number; v: number }[]; y: { t: number; v: number }[] } | null => {
+  const seen = samples.filter((s) => s.x !== null && s.y !== null);
+  if (seen.length === 0) return null;
+  const first = seen[0];
+  const dx = text.x - (first.x as number);
+  const dy = text.y - (first.y as number);
+  let last = { x: first.x as number, y: first.y as number };
+  const held = samples.map((s) => {
+    if (s.x !== null && s.y !== null) last = { x: s.x, y: s.y };
+    return { t: Math.max(0, s.t - start), x: last.x + dx, y: last.y + dy };
+  });
+  const eased = held.map((p, n) => {
+    const near = held.slice(Math.max(0, n - 1), n + 2);
+    return { t: p.t, x: near.reduce((a, q) => a + q.x, 0) / near.length, y: near.reduce((a, q) => a + q.y, 0) / near.length };
+  });
+  const keep = (vs: { t: number; v: number }[]) => simplifyLine(vs, 0.005).map((k) => ({ t: Math.round(k.t * 1000) / 1000, v: Math.round(k.v * 10000) / 10000 }));
+  return { x: keep(eased.map((p) => ({ t: p.t, v: p.x }))), y: keep(eased.map((p) => ({ t: p.t, v: p.y }))) };
+};

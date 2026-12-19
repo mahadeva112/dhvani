@@ -6,6 +6,7 @@
  * changes through updateVideoInserts so each clip's own sound follows.
  */
 
+import { normalizeMask } from './clipMask.ts';
 import {
   clampTrim,
   clipAfter,
@@ -60,6 +61,7 @@ export const clipsState = (
     ...(c.blend ? { blend: c.blend } : {}),
     ...(c.detached ? { detached: true } : {}),
     ...(c.stabilise ? { stabilise: true } : {}),
+    ...(c.mask ? { mask: c.mask } : {}),
     ...(c.compound ? { compound: c.compound.name } : {}),
   })),
   media: (job.videoMedia ?? []).map((m) => ({ id: m.id, fileName: m.file?.name, kind: m.kind, duration: m.duration, width: m.width, height: m.height })),
@@ -83,6 +85,7 @@ export type ClipOp =
       fadeOut?: number;
       blend?: string;
       stabilise?: boolean;
+      mask?: unknown;
       detached?: boolean;
       blur?: number;
       box?: { w: number; h: number };
@@ -149,6 +152,7 @@ export const changeClip = (
         next.blend = change.blend === 'normal' ? undefined : change.blend;
       }
       if (change.stabilise !== undefined) next.stabilise = change.stabilise || undefined;
+      if (change.mask !== undefined) next.mask = change.mask === null ? undefined : normalizeMask(change.mask) ?? undefined;
       if (change.detached !== undefined) next.detached = change.detached || undefined;
       if (change.blur !== undefined) next.blur = within(change.blur, 0, 1);
       if (change.box) next.box = { w: within(change.box.w, 0.02, 1), h: within(change.box.h, 0.02, 1) };

@@ -703,7 +703,7 @@ const busyWith = (status) =>
 
 // Changes a project in the window; the user can undo each call there.
 const IN_APP_CHANGE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-registerVideoEditTools(server, { tool, text, inApp, FREE, CHANGE: IN_APP_CHANGE });
+registerVideoEditTools(server, { tool, text, inApp, api, FREE, CHANGE: IN_APP_CHANGE });
 
 server.registerTool(
   'dhvani_app_projects',
@@ -1251,7 +1251,8 @@ server.registerTool(
       'Motion for every caption: animIn (none/fade/pop/slide/words), animOut (none/fade), animSeconds, or motion (a MotionCaption animation id from ' +
       'dhvani_app_text_options list "motionPresets"; "" for animIn/animOut) with motionSpeed, motionOut (preset/none/fade/slide/zoom), motionOutMs, ' +
       'motionStepMs, motionOrder (ltr/rtl/center/random). smart {on, mood: calm/energetic/cinematic} picks an animation per caption. ' +
-      'autoWord (off/last/longest/numbers) lights words. Words at a time: chunk (all, 1, 2, 3 or "auto") with chunkBy (speech/even). ' +
+      'autoWord (off/last/longest/numbers) lights words. stack true: big words (lit ones, drawn stackScale 1.2-3 times, default 1.8) on lines of their own, ' +
+      'the small words on theirs ("If you" small over "DON\'T MAKE" big). Words at a time: chunk (all, 1, 2, 3 or "auto") with chunkBy (speech/even). ' +
       'shade takes the same fine look as a text\'s. Only the keys given change. Free.',
     inputSchema: {
       projectId: z.string().optional(),
@@ -1283,17 +1284,27 @@ const withPictures = (look, { picturePath, backdropPath } = {}) => {
 
 const TEXT_LOOK_HELP =
   'Fields (all optional): text, sub, start, end (seconds on the dub\'s clock), x, y (0-1, the block\'s centre), size (% of picture height, 2-30), ' +
-  'font, bold, color, accent (hex), rotation (degrees), effect, animIn, animOut, loop, animSeconds, outSeconds (0.1-1.5), loopSpeed (0.25-3), ' +
+  'font, scriptFont (the font its Bangla / Hindi… letters use when font has only Latin ones, e.g. Noto Sans Bengali Black, Noto Serif Bengali Black, ' +
+  'Li Alinur Projapoti Unicode), bold, color, accent (hex), rotation (degrees), effect, animIn, animOut, loop, animSeconds, outSeconds (0.1-1.5), loopSpeed (0.25-3), ' +
   'preset (a MotionCaption animation id, which plays instead of animIn/animOut/loop; "" takes it off), ' +
   'tune {speed, out: preset|none|fade|slide|zoom, outMs, stepMs, order: ltr|rtl|center|random, easeIn, easeOut [x1,y1,x2,y2]}, ' +
   'behind (true: on T2 behind the person, cut out of each frame), edge (0-1, the cut\'s softness), grow (-1..1), ' +
   'words {"<word index>": {color, scale 0.3-3, box (hex), raise (em)}} (word index counts across the lines from 0), ' +
   'frame {w (share of picture width), h, valign: top|middle|bottom, pad}, ' +
+  'swaps [{at (seconds after its start), text}] (its words change in place at that time, with a quick flash: NEW then OLD), ' +
+  'keys {x, y, scale, rotation, opacity: [{t (seconds after its start), v, e: linear|in|out|inOut|hold}]} (keyframes: it moves, grows, turns, fades along them; x, y as its own 0-1), ' +
   'shade {weight 300-900, italic, underline, textCase: as|upper|lower|title, align: left|center|right, tracking, lineHeight, wordSpacing, lines: keep|1|2|auto, maxWidth, opacity, ' +
-  'gradient {on, color, angle}, stroke {on, width, color, outside, opacity, soft}, shadow {on, blur, distance, angle, opacity, color}, glow {on, ...}, ' +
+  'gradient {on, color, angle}, stroke {on, width (em, 0-0.5: 0.06 thin, 0.15 heavy), color, outside, opacity, soft}, ' +
+  'shadow {on, blur (em, 0-2), distance (em, 0-1), angle, opacity, color}, glow {on, ...}, ' +
   'box {on, color, opacity, round, padX, padY, cover: line|block|strip, border, borderColor}, ' +
-  'deco [{kind: bar|line|panel|frame|dot|meter|sweep|letterbox, color, opacity, side: left|right|above|below, size, gap, amount, round, in: none|fade|grow|wipe|pop|slide, delay, ms}], ' +
-  'backdrop {on, mode: solid|gradient|image, color, color2, angle, opacity, padX, padY, round}, picture {on, size, place: left|right|above, round}}. ' +
+  'deco [{kind: bar|line|panel|frame|dot|meter|sweep|letterbox|path|particles, color, opacity, side: left|right|above|below|over, size, gap, amount, round, dx, dy, ' +
+  'in: none|fade|grow|wipe|pop|slide|draw, delay, ms; kind path is a drawn shape: path (SVG path d), vw, vh (its viewBox size), size (em tall), line (em, 0 none), fill, ' +
+  'or shape: speed|swoosh|underline|circle|arrow|bracket|star|heart|burst|sparkle for a ready one; in draw draws it on like a pen; ' +
+  'kind particles fills the whole picture while the text shows: fx sparkle|snow|confetti|embers|dust|bubbles|hearts|petals, amount (0.2-5), size (0.2-5)}], ' +
+  'animIn also flip, flipup, turn3d (3D) and whip, whipleft; loop also spin3d, sway3d. ' +
+  'backdrop {on, mode: solid|gradient|image, color, color2 (#rrggbbaa or "transparent" sets that end clear), angle (180: top to bottom), opacity, ' +
+  'opacity1, opacity2 (0-1: how much the gradient\'s first and second colour show, so a shade melts to nothing), padX, padY, round}, picture {on, size, place: left|right|above, round}}. ' +
+  'All sizes in em are shares of the text\'s own height. ' +
   'Ids for effect, animIn, animOut, loop, preset and deco kinds: dhvani_app_text_options.';
 
 server.registerTool(
@@ -1338,12 +1349,18 @@ server.registerTool(
       look: z.record(z.string(), z.any()).optional().describe(TEXT_LOOK_HELP),
       picturePath: z.string().optional().describe('Absolute path of a PNG/JPEG/WebP picture shown beside the text (a logo, a face).'),
       backdropPath: z.string().optional().describe('Absolute path of a picture shown as a plate behind the text.'),
+      lottiePath: z.string().optional().describe('Absolute path of a Lottie animation (.json, After Effects Bodymovin / LottieFiles), drawn at x, y, size × 3 % of the picture tall; give text " ".'),
     },
     annotations: IN_APP_CHANGE,
   },
-  tool(async ({ picturePath, backdropPath, ...args }) =>
-    text(await inApp('add_text', { ...args, look: withPictures(args.look, { picturePath, backdropPath }) }))
-  )
+  tool(async ({ picturePath, backdropPath, lottiePath, ...args }) => {
+    let look = withPictures(args.look, { picturePath, backdropPath });
+    if (lottiePath) {
+      const data = JSON.parse(fs.readFileSync(path.resolve(lottiePath), 'utf8'));
+      look = { ...(look ?? {}), lottie: { data, loop: true, name: path.basename(lottiePath, path.extname(lottiePath)) } };
+    }
+    return text(await inApp('add_text', { ...args, ...(lottiePath && !args.text ? { text: ' ' } : {}), look }));
+  })
 );
 
 server.registerTool(

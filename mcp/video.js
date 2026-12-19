@@ -107,7 +107,7 @@ export function registerVideo(server,tool,text,allLines,inApp,callApi) {
     transform:z.object({...transform,keys}).partial().strict().nullable().optional(),
     insert:z.object({id:z.string(),transform:z.object(transform).partial().strict().optional(),opacity:unit.optional(),
       crop:z.object({left:unit.max(.45),right:unit.max(.45),top:unit.max(.45),bottom:unit.max(.45)}).partial().strict().optional(),
-      keys,transition:z.enum(['dissolve','black','white','wipeLeft','wipeRight','wipeUp','wipeDown','slideLeft','slideRight','slideUp','slideDown','iris']).nullable().optional(),
+      keys,transition:z.enum(['dissolve','black','white','wipeLeft','wipeRight','wipeUp','wipeDown','slideLeft','slideRight','slideUp','slideDown','iris','whipLeft','whipRight','zoomBlur','lightLeak']).nullable().optional(),
       seconds:z.number().min(.05).max(5).optional()}).strict().optional()
   }).strict();
   server.registerTool('dhvani_app_video_timeline',{

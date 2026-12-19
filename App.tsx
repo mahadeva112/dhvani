@@ -398,6 +398,8 @@ import { addSignoffs, signoffsForJob } from './services/signoffService';
 import { speakerSyllableRates, useVoiceRates, type VoiceRateVoice } from './services/voiceRate';
 import { learnedPace, voicePaceKey } from './services/voicePace';
 import { currentStep, hasTranscript, openSteps } from './services/steps';
+import { editOnlyUpdates, isEditOnly } from './services/editOnly';
+import { CUT_FX, isCutFxKind, normalizeCutFx, setCutFx, type CutFxKind } from './services/cutFx';
 import { setDubLanguage } from './services/dubLanguage';
 import {
   BatchJob,
@@ -1202,9 +1204,10 @@ export default function App() {
   const [stepOverride, setStepOverride] = useState<number | null>(null);
   // Dubbing and Sync need a script, so a transcript waiting for the choice
   // stays on Review, where the choice is made.
-  const awaitingScript = activeJob?.targetSource === 'pending';
-  // A step kept from before only counts once there is a transcript to work on.
-  const keptStep = activeJob?.lastStep && (activeJob.lastStep === 1 || hasTranscript(activeJob.segments)) ? currentStep(activeJob.lastStep) : null;
+  const editOnlyHere = isEditOnly(activeJob);
+  const awaitingScript = activeJob?.targetSource === 'pending' && !editOnlyHere;
+  // A step kept from before only counts once there is a transcript to work on (or the project is Edit only).
+  const keptStep = activeJob?.lastStep && (activeJob.lastStep === 1 || editOnlyHere || hasTranscript(activeJob.segments)) ? currentStep(activeJob.lastStep) : null;
   const requestedStep = stepOverride ?? keptStep ?? stepForJob(activeJob);
   // Steps open one at a time: a step is reachable only once the one before it
   // is done, and while a step's work runs every step after it is locked.
@@ -3377,6 +3380,22 @@ export default function App() {
    * automatic translation or their own script; neither runs from here.
    */
   /** Transcribe, as pressed in Source & voice. True once there is a transcript; false when it failed or was cancelled. */
+  /**
+   * Edit only (no dub): the project gets a silent dub with no lines, and
+   * opens on Dub, where Video edit is. The video's own sound plays.
+   */
+  const startEditOnly = useCallback(
+    (job: BatchJob): string | null => {
+      if (job.syncReport && !isEditOnly(job)) return 'This project already has a dub: open Video edit from the Dub step.';
+      const duration = job.audioMetadata?.duration || 0;
+      if (!(duration > 0)) return 'The length of this file is not known yet. Wait for it to load and try again.';
+      updateJobWith(job.id, (now) => ({ ...editOnlyUpdates(now, duration), lastStep: 3 }), { label: 'Edit video only' });
+      if (activeJobIdRef.current === job.id) setStepOverride(3);
+      return null;
+    },
+    [updateJobWith]
+  );
+
   // An AI app's transcribe runs the one Source & voice runs, on the project open by then.
   const handleAutoTranscribeRef = useRef<() => Promise<boolean>>(async () => false);
   const handleAutoTranscribe = async (): Promise<boolean> => {
@@ -3396,6 +3415,7 @@ export default function App() {
         translationWarning: null,
         untranslatedCueIds: null,
         targetSource: 'pending',
+        editOnly: false,
         transcriptCuts: null,
         reviewHistory: null,
         errorMsg: null,
@@ -6845,6 +6865,36 @@ export default function App() {
         updateJobWith(job.id, () => ({ videoTracks }), { label: `${client}: video tracks`, key: `ai-tracks-${Date.now()}` });
         return { tracks: videoTracks ?? {} };
       }
+      case 'cut_effects': {
+        const job = projectFor(args.projectId);
+        const now = normalizeCutFx(job.videoCutFx);
+        const cuts = job.videoTrim?.splits ?? [];
+        const options = CUT_FX.map(({ kind, label, hint }) => ({ kind, label, hint }));
+        const action = String(args.action || 'read');
+        if (action === 'read') return { cutEffects: now, v1Cuts: cuts, options };
+        const asked = args.kind === null || args.kind === '' || args.kind === 'none' ? null : args.kind;
+        if (asked !== null && !isCutFxKind(asked)) throw new Error(`No cut effect ${String(args.kind)}. Kinds: ${CUT_FX.map((k) => k.kind).join(', ')}.`);
+        const kind = asked as CutFxKind | null;
+        const seconds = Number.isFinite(Number(args.seconds)) ? Number(args.seconds) : undefined;
+        let next = now;
+        if (action === 'all') {
+          if (cuts.length === 0) throw new Error('V1 has no cuts: cut it first (dhvani_app_v1_cut, or Scene detect in Video edit).');
+          next = cuts.reduce((list, at) => setCutFx(list, at, kind, seconds), now);
+        } else if (action === 'set') {
+          const at = Number(args.at);
+          if (!Number.isFinite(at) || at < 0) throw new Error('Give at: the cut, in seconds.');
+          next = setCutFx(now, at, kind, seconds);
+        } else throw new Error('action is read, set or all.');
+        updateJobWith(job.id, () => ({ videoCutFx: next.length ? next : null }), { label: `${client}: cut effects`, key: `ai-cutfx-${Date.now()}` });
+        return { cutEffects: next, v1Cuts: cuts };
+      }
+      case 'edit_only': {
+        const job = projectFor(args.projectId);
+        if (isEditOnly(job)) return { ...summaryOf(job), editOnly: true, next: 'Already Edit only: Video edit is on the Dub step.' };
+        const problem = startEditOnly(job);
+        if (problem) throw new Error(problem);
+        return { ...summaryOf(job), editOnly: true, next: 'Edit only: no transcript, no dub. Texts, clips, transitions, looks and dhvani_app_export_video work as on a dub; the video\'s own sound plays.' };
+      }
       case 'lead_in': {
         const job = projectFor(args.projectId);
         const patch = leadPatch(job.videoTrim, videoLimitOf(job), {
@@ -6872,7 +6922,8 @@ export default function App() {
         const track = Math.max(2, Math.round(Number(args.track) || 2));
         const limit = videoLimitOf(job);
         runAiTask(job.id, `making a ${kind} clip`, async () => {
-          const file = await generateTimelineClip({ kind, prompt, seconds }, new AbortController().signal, () => {});
+          const model = typeof args.model === 'string' && args.model.trim() ? args.model.trim() : undefined;
+          const file = await generateTimelineClip({ kind, prompt, seconds, model }, new AbortController().signal, () => {});
           const duration = (await readDuration(file, new AbortController().signal)) || seconds;
           await openForAi(job);
           await waitFor(() => aiLiveRef.current.activeId === job.id);
@@ -8005,6 +8056,10 @@ export default function App() {
             setIsPhoneticKeyboardOpen(true);
           }}
           onAutoTranscribe={handleAutoTranscribe}
+          onEditOnly={activeJob && !activeJob.syncReport && (activeJob.file?.type?.startsWith('video/') || /\.(mp4|mov|mkv|webm|m4v|avi)$/i.test(activeJob.file?.name ?? '')) ? () => {
+            const problem = startEditOnly(activeJob);
+            if (problem) window.alert(problem);
+          } : undefined}
           isTranscribing={isTranscribing}
           onCancelTranscription={handleCancelTranscription}
           smallerRun={activeJob ? smallerRuns[activeJob.id] ?? null : null}

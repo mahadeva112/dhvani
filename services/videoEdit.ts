@@ -4,6 +4,8 @@
  * video, the synced dub, the subtitles timed to it); nothing here changes them.
  */
 
+import { normalizeMask } from './clipMask.ts';
+
 /**
  * A clip placed over the source video on the dub's clock, on a video track of
  * its own (V2 and up; a higher track covers a lower one, as in Resolve). It
@@ -69,6 +71,8 @@ export interface VideoInsert {
   blend?: BlendMode;
   /** Steadied in the MP4 (ffmpeg vidstab, two passes); the preview shows it as it is. */
   stabilise?: boolean;
+  /** Only part of its picture shows: an ellipse or rectangle, soft-edged, or all but it (services/clipMask.ts). */
+  mask?: import('./clipMask').ClipMask | null;
   /**
    * Part of a compound clip (pack 8): clips made one on the timeline, picked, moved, copied and deleted together,
    * under one name. Each still plays and exports as itself; Break apart makes them single clips again.
@@ -344,9 +348,21 @@ export type DipColor = 'black' | 'white';
  * from that edge), a slide from one side (it moves in from beyond that edge),
  * or an iris (a circle opening from the middle). Left and Right are those
  * edges, Up the top and Down the bottom.
+ *
+ * The moving ones: a whip (it flies in from that side, smeared sideways as a
+ * fast camera pan smears it), a zoom blur (it rushes in from big and soft to
+ * sharp while it fades up), and a light leak (it fades up through a warm
+ * burst of light, like film flashing).
  */
-export type WipeKind = 'wipeLeft' | 'wipeRight' | 'wipeUp' | 'wipeDown' | 'slideLeft' | 'slideRight' | 'slideUp' | 'slideDown' | 'iris';
-export const WIPE_KINDS: readonly WipeKind[] = ['wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'iris'];
+export type WipeKind =
+  | 'wipeLeft' | 'wipeRight' | 'wipeUp' | 'wipeDown' | 'slideLeft' | 'slideRight' | 'slideUp' | 'slideDown' | 'iris'
+  | 'whipLeft' | 'whipRight' | 'zoomBlur' | 'lightLeak';
+export const WIPE_KINDS: readonly WipeKind[] = [
+  'wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'iris',
+  'whipLeft', 'whipRight', 'zoomBlur', 'lightLeak',
+];
+/** The moving transitions: these also blur, brighten or fade the clip as it comes in. */
+export const MOTION_WIPES: readonly WipeKind[] = ['whipLeft', 'whipRight', 'zoomBlur', 'lightLeak'];
 export const isWipeKind = (v: unknown): v is WipeKind => typeof v === 'string' && (WIPE_KINDS as readonly string[]).includes(v);
 /** The transition into a clip from the one before it: what `dissolve`, `dip` and `wipe` say. */
 export type TransitionKind = 'dissolve' | DipColor | WipeKind;
@@ -1007,6 +1023,7 @@ export interface InsertLayer {
   /** How it mixes with what is under it; unset is Normal. */
   blend?: BlendMode;
   stabilise?: boolean;
+  mask?: import('./clipMask').ClipMask;
 }
 
 /** The shown clips' pictures, bottom track first, then by time: each covers the ones drawn before it. */
@@ -1064,6 +1081,7 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
       ...(clip.still === 'blur' && { box: blurBox(clip), blur: within(finite(clip.blur, 0.5), 0, 1) }),
       ...(clipBlend(clip) !== 'normal' && clip.still !== 'blur' && { blend: clipBlend(clip) }),
       ...(clip.stabilise && !clip.still && { stabilise: true }),
+      ...(normalizeMask(clip.mask) && clip.still !== 'blur' && { mask: normalizeMask(clip.mask) }),
     };
   });
   // The clip before a dissolve plays on under the next one until the dissolve ends (holding its last frame past its file's end).
@@ -1082,15 +1100,62 @@ export const layerDip = (layer: Pick<InsertLayer, 'start' | 'end' | 'dipIn' | 'd
   return null;
 };
 
+/** Ease out (fast then settling), for the moving transitions. */
+const easeOut = (p: number) => 1 - (1 - p) ** 3;
+
+/**
+ * A moving transition at share `p` (0 to 1) of its length: how far it is
+ * moved (share of the frame's width, + is right), how big (1 as it is), how
+ * much blur (share of the frame's width), sideways only or all round, how
+ * much warm light is over it (0 to 1), and how much of it shows (0 to 1).
+ * The same numbers drive the preview and the MP4.
+ */
+export const motionWipeAt = (kind: WipeKind, p: number): { shift: number; zoom: number; blur: number; sideways: boolean; light: number; show: number } => {
+  const q = Math.min(1, Math.max(0, p));
+  const e = easeOut(q);
+  switch (kind) {
+    case 'whipLeft':
+    case 'whipRight': {
+      // From beyond its side to its place, smeared most at the start of the flight.
+      const side = kind === 'whipLeft' ? -1 : 1;
+      return { shift: side * (1 - e), zoom: 1, blur: 0.06 * (1 - q) ** 1.5, sideways: true, light: 0, show: 1 };
+    }
+    case 'zoomBlur':
+      return { shift: 0, zoom: 1 + 0.35 * (1 - e), blur: 0.025 * (1 - e), sideways: false, light: 0, show: Math.min(1, q * 2.5) };
+    case 'lightLeak':
+      // The light peaks a third of the way in and is gone by the end; the clip shows through it.
+      return { shift: 0, zoom: 1, blur: 0, sideways: false, light: q < 0.35 ? q / 0.35 : Math.max(0, (1 - q) / 0.65), show: Math.min(1, q * 1.6) };
+    default:
+      return { shift: 0, zoom: 1, blur: 0, sideways: false, light: 0, show: 1 };
+  }
+};
+
 /**
  * A wipe, slide or iris at `t` as CSS on the layer's frame-sized box: what
- * it shows (clip-path) and where it is (transform). Empty outside it.
+ * it shows (clip-path) and where it is (transform); a moving transition also
+ * gives a filter (blur, warm light) and how much shows (opacity, 1 = as it
+ * is). Empty outside it. `frameWidth` (px) sizes the blur; ~1000 when unknown.
  */
-export const revealCss = (layer: Pick<InsertLayer, 'start' | 'reveal'>, t: number): { clipPath: string; transform: string } => {
+export const revealCss = (
+  layer: Pick<InsertLayer, 'start' | 'reveal'>,
+  t: number,
+  frameWidth = 1000
+): { clipPath: string; transform: string; filter?: string; opacity?: number } => {
   const r = layer.reveal;
   if (!r || r.seconds <= 0 || t >= layer.start + r.seconds) return { clipPath: '', transform: '' };
   const p = Math.min(1, Math.max(0, (t - layer.start) / r.seconds));
   const rest = ((1 - p) * 100).toFixed(3);
+  if (MOTION_WIPES.includes(r.kind)) {
+    const m = motionWipeAt(r.kind, p);
+    const blurPx = m.blur * frameWidth;
+    // CSS blur is all round; a whip's smear is mostly from its flight, so a lighter all-round blur stands in for it.
+    const filter = [
+      blurPx > 0.3 ? `blur(${(m.sideways ? blurPx * 0.35 : blurPx).toFixed(2)}px)` : '',
+      m.light > 0.01 ? `sepia(${(m.light * 0.6).toFixed(3)}) saturate(${(1 + m.light * 1.2).toFixed(3)}) brightness(${(1 + m.light * 0.9).toFixed(3)})` : '',
+    ].filter(Boolean).join(' ');
+    const transform = [m.shift ? `translateX(${(m.shift * 100).toFixed(3)}%)` : '', m.zoom !== 1 ? `scale(${m.zoom.toFixed(4)})` : ''].filter(Boolean).join(' ');
+    return { clipPath: '', transform, filter, opacity: m.show };
+  }
   switch (r.kind) {
     // Each comes from the side it is named for: Left, Right, Up (the top) or Down (the bottom).
     case 'wipeLeft':
@@ -1111,6 +1176,8 @@ export const revealCss = (layer: Pick<InsertLayer, 'start' | 'reveal'>, t: numbe
       return { clipPath: '', transform: `translateY(-${rest}%)` };
     case 'slideDown':
       return { clipPath: '', transform: `translateY(${rest}%)` };
+    default:
+      return { clipPath: '', transform: '' };
   }
 };
 

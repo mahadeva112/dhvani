@@ -203,6 +203,23 @@ export const CaptionWordsCard: React.FC<{
             </Row>
           </>
         )}
+        {/* Stacked: big words on their own line, the small words on theirs (works with lit words and with words given a size above). */}
+        <Row label="Stack big words">
+          <Toggle label="Stack big words" on={Boolean(style.stack)} onChange={(stack) => onStyleChange({ ...style, stack: stack || undefined })} />
+        </Row>
+        {style.stack && which !== 'off' && which !== 'karaoke' && (
+          <Row label="Big words">
+            <div className="w-[180px]">
+              <Select
+                value={String(style.stackScale ?? 1.8)}
+                onChange={(v) => onStyleChange({ ...style, stackScale: Number(v) })}
+                options={[1.4, 1.6, 1.8, 2.2, 2.6].map((n) => ({ value: String(n), label: `${n}× the size` }))}
+                ariaLabel="How big the lit words are"
+                size="sm"
+              />
+            </div>
+          </Row>
+        )}
       </Card>
     </>
   );

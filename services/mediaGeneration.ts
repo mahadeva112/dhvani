@@ -43,8 +43,31 @@ export const checkMediaGenerationSettings = (profile: GenerationProfile, url: st
     retry: false,
   });
 
-export const generateMediaImage = (prompt: string, signal: AbortSignal, clipSeconds?: number, size?: { width: number; height: number }) =>
-  apiBlob('/media-generation/image', { prompt, clipSeconds, ...size }, { signal, retry: false });
+/** The gateway's models for the picker beside a prompt, and the one API settings uses. */
+export interface GenerationModels {
+  models: string[];
+  saved: { image?: string | null; video?: string | null; animation?: string | null };
+}
+export const getGenerationModels = (profile: GenerationProfile, signal: AbortSignal) =>
+  apiGet<GenerationModels>(`/media-generation/models?profile=${profile}`, { signal });
+
+/** A model name that reads as one for pictures or for moving video, by its name alone. */
+export const modelLooksLike = (model: string): 'image' | 'video' | null => {
+  const name = model.toLowerCase();
+  if (/(veo|sora|kling|video|runway|gen-?[34]|luma|ray-?\d|wan-?\d|hailuo|seedance|pika|ltx)/.test(name)) return 'video';
+  if (/(image|imagen|banana|flux|dall-?e|stable-?diffusion|sdxl|midjourney|ideogram|recraft|seedream)/.test(name)) return 'image';
+  return null;
+};
+
+/** The models worth offering for a kind: those that look right first, then any unknown ones. */
+export const modelsFor = (models: string[], kind: GenerationProfile) => {
+  const fit = models.filter((m) => modelLooksLike(m) === kind);
+  const unknown = models.filter((m) => modelLooksLike(m) === null && !/(embed|whisper|tts|speech|transcri|rerank|moderation)/i.test(m));
+  return { fit, unknown };
+};
+
+export const generateMediaImage = (prompt: string, signal: AbortSignal, clipSeconds?: number, size?: { width: number; height: number }, model?: string) =>
+  apiBlob('/media-generation/image', { prompt, clipSeconds, ...size, ...(model ? { model } : {}) }, { signal, retry: false });
 
 const readReference = (file: File) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader();
@@ -53,9 +76,9 @@ const readReference = (file: File) => new Promise<string>((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
-export const startMediaVideo = async (kind: 'video' | 'animation', prompt: string, reference: File | null, signal: AbortSignal) => {
+export const startMediaVideo = async (kind: 'video' | 'animation', prompt: string, reference: File | null, signal: AbortSignal, model?: string) => {
   const base64 = reference ? await readReference(reference) : undefined;
-  return apiJson<VideoJob>(videoPath, { body: { kind, prompt, reference: base64 }, signal, retry: false });
+  return apiJson<VideoJob>(videoPath, { body: { kind, prompt, reference: base64, ...(model ? { model } : {}) }, signal, retry: false });
 };
 
 export const getMediaVideo = (id: string, signal: AbortSignal) =>
@@ -79,17 +102,17 @@ const VIDEO_WAIT_MS = 15 * 60_000;
  * followed until it is ready, and downloaded.
  */
 export const generateTimelineClip = async (
-  { kind, prompt, seconds, size, reference }: { kind: GenerationProfile; prompt: string; seconds: number; size?: { width: number; height: number }; reference?: File | null },
+  { kind, prompt, seconds, size, reference, model }: { kind: GenerationProfile; prompt: string; seconds: number; size?: { width: number; height: number }; reference?: File | null; model?: string },
   signal: AbortSignal,
   onProgress: (progress: ClipProgress) => void,
 ): Promise<File> => {
   let blob: Blob;
   if (kind === 'image') {
     onProgress({ text: 'Making the image', percent: null });
-    blob = await generateMediaImage(prompt, signal, Math.min(30, Math.max(0.5, Math.round(seconds * 1000) / 1000)), size);
+    blob = await generateMediaImage(prompt, signal, Math.min(30, Math.max(0.5, Math.round(seconds * 1000) / 1000)), size, model);
   } else {
     onProgress({ text: 'Sending', percent: null });
-    let job = await startMediaVideo('video', prompt, reference ?? null, signal);
+    let job = await startMediaVideo('video', prompt, reference ?? null, signal, model);
     const deadline = Date.now() + VIDEO_WAIT_MS;
     while (job.status === 'queued' || job.status === 'in_progress') {
       if (Date.now() >= deadline) throw new Error('The gateway is still working after 15 minutes. Try again later.');

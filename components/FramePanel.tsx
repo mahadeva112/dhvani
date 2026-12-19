@@ -5,6 +5,7 @@ import { ReframeRow, type Reframer } from './AutoTools';
 import { useLiveFrame } from './useLiveTime';
 import { FRAME_RATIOS, centreAt, cropOrigin, cropSize, setKeyAt, type FrameRatio, type VideoFrame } from '../services/videoFrame';
 import { lookAt, lookMath, type VideoLook } from '../services/videoLooks';
+import { cutFxCss, type CutFx } from '../services/cutFx';
 import { LookFilters } from './LookPanels';
 import { hasKeys, isMoved, moveCss, transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 
@@ -37,7 +38,9 @@ export const FramedPicture: React.FC<{
   pictureOff?: boolean;
   /** A|B (pack 7): the look on the right half only, the left as it was. */
   compare?: boolean;
-}> = ({ video, clock, frame, videoSize, onAspect, insert, looks = [], move = null, moveKeys = null, children, pictureOff = false, compare = false }) => {
+  /** Effects on V1's cuts: the picture whips, zooms, flashes or dips round each. */
+  cutFx?: CutFx[];
+}> = ({ video, clock, frame, videoSize, onAspect, insert, looks = [], move = null, moveKeys = null, children, pictureOff = false, compare = false, cutFx = [] }) => {
   const off = pictureOff ? ' invisible' : '';
   const keyed = hasKeys(moveKeys);
   const moveAt = (t: number) => moveCss(transformAt(move ?? { zoom: 1, x: 0, y: 0, rotation: 0 }, moveKeys, t));
@@ -55,8 +58,11 @@ export const FramedPicture: React.FC<{
     if (keyed && mover.current) mover.current.style.transform = moveAt(t);
     if (graded.current) {
       const look = lookAt(looks, t);
-      const filter = look && look.strength > 0 ? `url(#${prefix}-${look.id})` : '';
+      const fx = cutFx.length ? cutFxCss(cutFx, t, graded.current.offsetWidth || undefined) : null;
+      const filter = [look && look.strength > 0 ? `url(#${prefix}-${look.id})` : '', fx?.filter ?? ''].filter(Boolean).join(' ');
       if (graded.current.style.filter !== filter) graded.current.style.filter = filter;
+      const zoom = fx?.transform ?? '';
+      if (graded.current.style.transform !== zoom) graded.current.style.transform = zoom;
     }
     if (!inner.current || !cropped || !crop || !videoSize) return;
     const { left, top } = cropOrigin(videoSize, crop, centreAt(frame, t));

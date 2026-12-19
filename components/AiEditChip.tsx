@@ -50,6 +50,8 @@ const DOING: Record<string, string> = {
   v1_cut: 'cutting V1',
   video_tracks: 'changing video tracks',
   lead_in: 'setting the lead-in',
+  edit_only: 'opening Edit only',
+  cut_effects: 'setting cut effects',
   looks: 'colouring',
   generate_clip: 'making a clip',
   screen_text: 'replacing screen text',

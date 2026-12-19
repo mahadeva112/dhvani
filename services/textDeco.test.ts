@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decoFrameKey, decoIn, decoLeave, decoSpans, newDeco, normalizeBackdrop, normalizeDecos, normalizePicture } from './textDeco.ts';
+import { decoFrameKey, decoIn, decoLeave, decoSpans, newDeco, normalizeBackdrop, normalizeDecos, normalizePicture, shapeDeco, shapeFromSvg, withAlpha } from './textDeco.ts';
 import { normalizeShade } from './textShade.ts';
 import { normalizeTextItems } from './textOverlay.ts';
 import { TEMPLATES, templateText } from './motion/templateText.ts';
@@ -39,4 +39,26 @@ test('every MotionCaption template becomes a text that survives a save', () => {
     assert.deepEqual(back.shade?.deco?.length ?? 0, item.shade?.deco?.length ?? 0, tpl.id);
     assert.deepEqual(back.words, item.words, tpl.id);
   }
+});
+
+test('backdrop gradient can fade to clear: #rrggbbaa and transparent become an end opacity', () => {
+  const b = normalizeBackdrop({ on: true, mode: 'gradient', color: '#00000000', color2: '#000000', opacity2: 0.9 })!;
+  assert.deepEqual([b.color, b.opacity1, b.color2, b.opacity2], ['#000000', 0, '#000000', 0.9]);
+  const t = normalizeBackdrop({ on: true, mode: 'gradient', color: '#112233', color2: 'transparent' })!;
+  assert.deepEqual([t.color2, t.opacity2], ['#112233', 0]);
+  assert.equal(withAlpha('#ff0000', 0.5), 'rgba(255,0,0,0.500)');
+  assert.equal(withAlpha('#ff0000', 1), '#ff0000');
+});
+
+test('drawn shapes: a ready shape by id, an SVG file read, unsafe path data left out', () => {
+  const [star, own, bad] = [
+    normalizeDecos([{ kind: 'path', shape: 'star', color: '#ffcc00' }])![0],
+    shapeFromSvg('<svg viewBox="0 0 300 120"><path d="M0 0 L300 120"/><path d="M10 10 L20 20"/></svg>'),
+    normalizeDecos([{ kind: 'path', path: 'M0 0 L10 10"/><script>' }]),
+  ];
+  assert.deepEqual([star.kind, star.vw, star.fill, star.path?.startsWith('M50 5')], ['path', 100, true, true]);
+  assert.deepEqual(own, { path: 'M0 0 L300 120 M10 10 L20 20', vw: 300, vh: 120 });
+  assert.equal(bad, undefined);
+  assert.equal(shapeFromSvg('<svg><rect/></svg>'), null);
+  assert.equal(shapeDeco('speed').side, 'right');
 });

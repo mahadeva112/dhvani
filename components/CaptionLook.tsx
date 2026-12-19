@@ -22,7 +22,7 @@ import {
   type CaptionStyle,
 } from '../services/captionStyle';
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord } from '../services/videoEdit';
-import { PLATE_LOADED, coversReady, drawTextCover, drawTextItem, textFrameKey, textMotion, type TextItem, type TextMotion } from '../services/textOverlay';
+import { PLATE_LOADED, coversReady, drawTextCover, drawTextItem, textFrameKey, textPlacedAt, textMotion, type TextItem, type TextMotion } from '../services/textOverlay';
 import { cutPerson, drawBehindTexts, drawCutOut, frameAt, framePlace, loadPersonCutout, maskStoreFor, personCutoutNow, type PersonMask } from '../services/personCutout';
 import { transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
@@ -445,8 +445,10 @@ export const CaptionOverlay: React.FC<{
         hitBoxes.texts.map((b) => {
           const isPicked = b.id === selectedTextId;
           const box = isPicked && pickedBox ? pickedBox : b;
-          const item = texts.find((t) => t.id === b.id);
-          if (!item) return null;
+          const found = texts.find((t) => t.id === b.id);
+          if (!found) return null;
+          // A keyed text's handles sit where its keyframes have it now.
+          const item = textPlacedAt(found, clock.getLiveTime?.() ?? clock.currentTime);
           /** Drags the text by its centre; it snaps to the picture's middle lines unless Alt is held. */
           const startMove = (e: React.PointerEvent<HTMLDivElement>) => {
             if (e.button !== 0 || pic.w <= 0 || pic.h <= 0) return;

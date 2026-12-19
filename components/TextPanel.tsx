@@ -2,6 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Ban, CaseSensitive, Clock, Copy, Layers, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves, X } from 'lucide-react';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented, Swatches } from './InspectorCard';
 import { Select } from './Select';
+import type { TextTracker } from './AutoTools';
+import { readLottie, type TextLottie } from '../services/lottieLayer';
+import { textScript } from '../services/fontScript';
 import { PRESETS_IMPORTED_EVENT } from '../services/presetShare';
 import { MotionTuneCards } from './MotionTuneCards';
 import { FontSelect } from './FontSelect';
@@ -19,6 +22,11 @@ import {
   newTextItem,
   freeTextRow,
   newTitleItem,
+  hasTextKey,
+  normalizeTextKeys,
+  setTextKey,
+  textKeyAt,
+  type TextKeyParam,
   type TextIn,
   type TextItem,
   type TextLoop,
@@ -271,8 +279,14 @@ export const TextPanel: React.FC<{
   /** In the editor: the words, look, layer, place and time ('text'), or only In, Loop and Out ('animation'); both when left out. */
   /** The Inspector's tab: the words and their look, where it sits, its animation, or when it shows; all of them when left out. */
   section?: 'text' | 'position' | 'animation' | 'time';
-}> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek, onPlayFrom, part, section }) => {
+  /** Track: the text follows the person in the picture (its x and y keys), looking on this computer. */
+  tracker?: TextTracker;
+  videoUrl?: string | null;
+}> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek, onPlayFrom, part, section, tracker, videoUrl }) => {
   const item = texts.find((t) => t.id === selectedId) ?? null;
+  // Track lands its keys seconds later: on the texts as they are then, not as they were when it started.
+  const latest = useRef({ texts, onChange });
+  latest.current = { texts, onChange };
   const [kind, setKind] = useState<MotionKind>('in');
   const [family, setFamily] = useState('All');
   const titleDef = item && item.title !== 'none' ? TEXT_TITLES.find((d) => d.id === item.title) ?? null : null;
@@ -289,6 +303,24 @@ export const TextPanel: React.FC<{
     const fresh = newTextItem(playhead, total);
     // Below the texts already shown then, not on top of them.
     const made = { ...fresh, x: 0.5, y: freeTextRow(texts, fresh.start, fresh.end) };
+    onChange([...texts, made].sort((a, b) => a.start - b.start));
+    onSelect(made.id);
+  };
+  /** A Lottie (.json) as a text with no words: the animation at the playhead, as long as it plays once (at least 2 s). */
+  const lottiePicker = useRef<HTMLInputElement>(null);
+  const [lottieNote, setLottieNote] = useState('');
+  const addLottie = async (file: File) => {
+    setLottieNote('');
+    let lottie: TextLottie | null = null;
+    try {
+      lottie = readLottie(JSON.parse(await file.text()), file.name.replace(/\.json$/i, ''));
+    } catch {
+      lottie = null;
+    }
+    if (!lottie) return setLottieNote(`${file.name} is not a Lottie animation (a Bodymovin / LottieFiles .json).`);
+    const fresh = newTextItem(playhead, total);
+    const length = Math.max(2, Math.min(60, lottie.frames / lottie.fps));
+    const made: TextItem = { ...fresh, text: ' ', x: 0.5, y: 0.5, size: 10, end: Math.min(total || Infinity, fresh.start + length), animIn: 'none', animOut: 'none', lottie: { ...lottie, loop: true } };
     onChange([...texts, made].sort((a, b) => a.start - b.start));
     onSelect(made.id);
   };
@@ -350,10 +382,30 @@ export const TextPanel: React.FC<{
         >
           <Plus className="w-4 h-4" /> Add text
         </button>
+        <button
+          type="button"
+          onClick={() => lottiePicker.current?.click()}
+          title="Add a Lottie animation (.json from After Effects / LottieFiles) at the playhead"
+          className="h-9 px-3 rounded-lg border border-violet-400/60 text-[12.5px] text-violet-100 hover:bg-violet-500/15 flex items-center gap-1.5 cursor-default"
+        >
+          <Plus className="w-4 h-4" /> Lottie
+        </button>
+        <input
+          ref={lottiePicker}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void addLottie(file);
+          }}
+        />
         <span className="text-[11px] text-slate-500">
           at the playhead <span className="font-mono text-slate-300">{clock(playhead)}</span>
         </span>
       </div>
+      {lottieNote && <p className="text-[11px] text-amber-300">{lottieNote}</p>}
 
       {texts.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-700 p-5 text-center flex flex-col items-center gap-2">
@@ -376,7 +428,7 @@ export const TextPanel: React.FC<{
                   className={`w-full flex items-center gap-3 px-3 h-11 text-left text-[12px] cursor-default ${on ? 'bg-fuchsia-500/10' : 'hover:bg-slate-800/50'}`}
                 >
                   <span className={`w-1 self-stretch my-2 rounded-full ${on ? 'bg-fuchsia-400' : 'bg-fuchsia-400/30'}`} />
-                  <span className={`flex-1 min-w-0 truncate ${on ? 'text-white' : 'text-slate-300'}`}>{t.text || 'Empty'}</span>
+                  <span className={`flex-1 min-w-0 truncate ${on ? 'text-white' : 'text-slate-300'}`}>{t.lottie ? `Lottie · ${t.lottie.name ?? 'animation'}` : t.text.trim() || (t.shade?.deco?.length ? 'Shapes' : 'Empty')}</span>
                   <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#16171b] text-slate-400">
                     {t.title !== 'none' ? TEXT_TITLES.find((d) => d.id === t.title)?.label : TEXT_EFFECTS.find((e) => e.id === t.effect)?.label}
                   </span>
@@ -606,6 +658,16 @@ export const TextPanel: React.FC<{
           </InspectorCard>
           )}
 
+          {show('text') && !titleDef && textScript(item.text) && (
+            <InspectorCard icon={Type} title={`${textScript(item.text)!.name} letters`} value={item.scriptFont ?? 'as the font has them'} onReset={() => update({ scriptFont: undefined })} resetDisabled={!item.scriptFont} resetTip="The usual Indian-letter font">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-[84px] shrink-0 text-right text-[11px] text-slate-400">Drawn in</span>
+                <FontSelect value={item.scriptFont ?? ''} onChange={(scriptFont) => update({ scriptFont: scriptFont || undefined })} ariaLabel={`Font for the ${textScript(item.text)!.name} letters`} sample={item.text} className="flex-1 min-w-0" />
+              </div>
+              <p className="text-[11px] text-slate-500 leading-snug">For a font with Latin letters only (Arial Black, Impact, Times): its {textScript(item.text)!.name} letters come out in this one, its Latin ones stay as they are.</p>
+            </InspectorCard>
+          )}
+
           {show('text') && !titleDef && (
             <TextLookSections
               shade={item.shade}
@@ -787,6 +849,69 @@ export const TextPanel: React.FC<{
             </p>
           </InspectorCard>
           )}
+
+          {show('position') && (() => {
+            // Keyframes at the playhead (seconds into the text); outside the text they are set at its nearer end.
+            const t = Math.round(Math.min(item.end - item.start, Math.max(0, playhead - item.start)) * 1000) / 1000;
+            const keys = item.keys;
+            const count = keys ? Object.values(keys).reduce((n, l) => n + (l?.length ?? 0), 0) : 0;
+            const ROWS: { p: TextKeyParam; label: string; min: number; max: number; step: number; base: number; shown: (v: number) => string }[] = [
+              { p: 'x', label: 'Across', min: -0.2, max: 1.2, step: 0.005, base: item.x, shown: (v) => `${Math.round(v * 100)} %` },
+              { p: 'y', label: 'Down', min: -0.2, max: 1.2, step: 0.005, base: item.y, shown: (v) => `${Math.round(v * 100)} %` },
+              { p: 'scale', label: 'Size', min: 0.1, max: 4, step: 0.01, base: 1, shown: (v) => `${Math.round(v * 100)} %` },
+              { p: 'rotation', label: 'Turn', min: -360, max: 360, step: 1, base: 0, shown: (v) => `${Math.round(v)}°` },
+              { p: 'opacity', label: 'Shows', min: 0, max: 1, step: 0.01, base: 1, shown: (v) => `${Math.round(v * 100)} %` },
+            ];
+            return (
+              <InspectorCard icon={MapPin} title="Keyframes" value={count ? `${count} keyframe${count === 1 ? '' : 's'}${item.tracked ? ' · following the person' : ''}` : 'none'} onReset={() => update({ keys: undefined, tracked: undefined })} resetDisabled={!count} resetTip="No keyframes">
+                <p className="text-[11px] text-slate-500 leading-snug">Move the playhead, then set a value: it is kept as a keyframe there ({clock(item.start + t)}). Between keyframes the text glides.</p>
+                {ROWS.map((r) => {
+                  const on = hasTextKey(keys, r.p, t);
+                  const value = textKeyAt(keys?.[r.p], t, r.base);
+                  return (
+                    <div key={r.p} className="flex items-center gap-1 min-w-0">
+                      <span className="flex-1 min-w-0">
+                        <InspectorRange label={r.label} value={value} min={r.min} max={r.max} step={r.step} shown={r.shown(value)} onChange={(v) => update({ keys: setTextKey(keys, r.p, t, v, 'inOut'), tracked: r.p === 'x' || r.p === 'y' ? undefined : item.tracked })} />
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => update({ keys: on ? setTextKey(keys, r.p, t, null) : setTextKey(keys, r.p, t, value, 'inOut') })}
+                        title={on ? 'A keyframe here: click to take it away' : 'Set a keyframe here at this value'}
+                        aria-pressed={on}
+                        className={`w-5 h-5 shrink-0 grid place-items-center rotate-45 rounded-[2px] border cursor-default ${on ? 'bg-amber-400 border-amber-300' : 'border-slate-500 hover:border-slate-300'}`}
+                      />
+                    </div>
+                  );
+                })}
+                {tracker && videoUrl && (
+                  <div className="flex items-center gap-2 text-[11px]">
+                    {tracker.progress !== null ? (
+                      <button type="button" onClick={tracker.stop} className="h-7 px-2.5 rounded-lg border border-edge text-slate-200 hover:bg-white/5 cursor-default">
+                        Looking {Math.round(tracker.progress * 100)} % · Stop
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          tracker.run({ url: videoUrl, start: item.start, end: item.end, x: item.x, y: item.y }, (k) => {
+                            const { texts: all, onChange: save } = latest.current;
+                            if (!all.some((x) => x.id === item.id)) return;
+                            save(all.map((x) => (x.id === item.id ? { ...x, keys: normalizeTextKeys({ ...(x.keys ?? {}), x: k.x.map((p) => ({ ...p, e: 'inOut' })), y: k.y.map((p) => ({ ...p, e: 'inOut' })) }), tracked: 'person' } : x)));
+                          })
+                        }
+                        title="Find the person in each frame (on this computer) and keep the text where it sits from them, as they move"
+                        className="h-7 px-2.5 rounded-lg border border-violet-400/60 text-violet-100 hover:bg-violet-500/15 cursor-default"
+                      >
+                        Follow the person
+                      </button>
+                    )}
+                    <span className="text-slate-500 truncate">sets Across and Down</span>
+                  </div>
+                )}
+                {tracker?.note && <p className="text-[10.5px] leading-snug text-slate-400">{tracker.note}</p>}
+              </InspectorCard>
+            );
+          })()}
 
           {show('time') && (
           <InspectorCard icon={Clock} title="When" value={`${clock(item.start)} – ${clock(item.end)}`}>

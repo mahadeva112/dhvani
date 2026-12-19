@@ -6,6 +6,8 @@ import { overlayRun, type ExportQuality } from './videoExportPlan';
 import { codecExt, type ExportFormat } from './exportPresets';
 import { drawTextCover, drawTextItem, loadCovers, type TextItem } from './textOverlay';
 import { looksForExport, type VideoLook } from './videoLooks';
+import type { CutFx } from './cutFx';
+import { lottieReady } from './lottieLayer';
 import { MaskStore, cutFrameInto, drawBehindTexts, frameAt, framePlace, loadPersonCutout, openHiddenVideo, readFps, type PersonMask } from './personCutout';
 export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQuality } from './videoExportPlan';
 
@@ -103,6 +105,7 @@ export const exportVideoMp4 = async ({
   originalDb = null,
   crop = null,
   looks = [],
+  cutFx = [],
   transform = null,
   transformKeys = null,
   leadIn = 0,
@@ -132,6 +135,8 @@ export const exportVideoMp4 = async ({
   crop?: { width: number; height: number; path: { t: number; x: number; y: number }[] } | null;
   /** Colour grades over stretches (the Look lane), under the captions and texts. */
   looks?: VideoLook[];
+  /** Effects on V1's cuts, on the dub's clock. */
+  cutFx?: CutFx[];
   /** V1 Transform: the main video zoomed, moved and turned in the frame. */
   transform?: ClipTransform | null;
   /** Seconds of black and silence before it all (the project's lead-in). */
@@ -193,6 +198,8 @@ export const exportVideoMp4 = async ({
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new DhvaniApiError('The captions could not be drawn here.', { code: 'no_canvas' });
       // Draw with the font itself, not a stand-in while it loads.
+      // Lotties: the player loaded before the first frame is drawn.
+      await lottieReady(texts);
       await document.fonts?.load(captionFont(style, 32), [...run.frames.slice(1, 40).map((f) => f.caption?.text ?? ''), ...texts.map((t) => t.text)].join(' ') || 'Aa').catch(() => undefined);
       await loadCovers(texts);
       // Pictures the looks draw (a backdrop picture, a logo beside a text).
@@ -312,6 +319,7 @@ export const exportVideoMp4 = async ({
       originalDb,
       crop,
       looks: looksForExport(looks, trim.start, trim.end),
+      ...(cutFx.length > 0 && { cutFx: cutFx.filter((fx) => fx.at + fx.seconds / 2 > trim.start && fx.at - fx.seconds / 2 < trim.end) }),
       transform: transform && (isMoved(transform) || hasKeys(transformKeys)) ? transform : null,
       // V1 off (the eye on its head): its picture black under the clips.
       ...(videoTracks?.v1Off && { pictureOff: true }),
@@ -340,6 +348,7 @@ export const exportVideoMp4 = async ({
         blur: layer.blur,
         blend: layer.blend,
         stabilise: layer.stabilise,
+        mask: layer.mask,
       })),
     };
     await apiPutBlobLines(

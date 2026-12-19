@@ -11,7 +11,7 @@
 import { DEFAULT_MOTION_SETTINGS, frameMs, graphemeCount, letterAt, lettersMoveAt, MOTION_STEP_MS, playFor, presetById, wholeAt, WORD_FX_SPAN, wordFxAt, type MotionOrder, type MotionOut, type MotionSettings, type Played, type WordEffect } from './motion/play.ts';
 import type { Bezier } from './motion/anim.ts';
 import { smartList, type Mood } from './motion/smart.ts';
-import { decoFrameKey, paintBackdrop, paintDecoBack, paintLetterbox, paintPicture, paintSweep } from './textDeco.ts';
+import { decoFrameKey, paintBackdrop, paintDecoBack, paintLetterbox, paintParticles, paintPicture, paintSweep } from './textDeco.ts';
 import { EMPTY_PATTERN, patternList, type Pattern } from './motion/pattern.ts';
 import { applyCase, gradientFill, normalizeShade, ownsLetterLayers, paintBox, paintOver, paintUnder, paintUnderline, setTextSpacing, wrapLines, type ShadeLayers, type TextShade } from './textShade.ts';
 
@@ -79,6 +79,14 @@ export interface CaptionStyle {
   pattern: Pattern;
   /** Words lit on every caption by a rule, in the highlight colour. */
   autoWord: AutoWord;
+  /**
+   * Stacked: big words on lines of their own, the small words round them on
+   * theirs ("If you" small over "DON'T MAKE" big). A word is big when given
+   * its own size (Words card) or lit by the rule above, which then draws it
+   * `stackScale` times the size (1.2-3, 1.8 when unset).
+   */
+  stack?: boolean;
+  stackScale?: number;
   /** The fine look set in the Inspector (spacing, line breaks, stroke, shadow, box…); what it leaves out is drawn as before. */
   shade?: TextShade;
   /** Moved right (+) or left (−) from the middle, as a share of the picture's width. */
@@ -267,6 +275,8 @@ export const normalizeCaptionStyle = (raw: Partial<CaptionStyle> | null | undefi
       seed: clampNum(r.pattern?.seed, 1, 1e9, 1),
     },
     autoWord: r.autoWord === 'last' || r.autoWord === 'longest' || r.autoWord === 'numbers' ? r.autoWord : 'off',
+    ...(r.stack === true ? { stack: true } : {}),
+    ...(typeof r.stackScale === 'number' && Number.isFinite(r.stackScale) ? { stackScale: clampNum(r.stackScale, 1.2, 3, 1.8) } : {}),
     ...(normalizeShade(r.shade) ? { shade: normalizeShade(r.shade) } : {}),
     ...(typeof r.offsetX === 'number' && Number.isFinite(r.offsetX) && r.offsetX !== 0 ? { offsetX: clampNum(r.offsetX, -0.5, 0.5, 0) } : {}),
     ...(isChunk(r.chunk) && r.chunk !== 'all' ? { chunk: r.chunk } : {}),
@@ -537,6 +547,9 @@ export interface CaptionLayout {
  * centred, the block at the top, middle or bottom with the style's margin.
  * `measure` gives a text's drawn width at the layout's font size.
  */
+/** A word this many times the size (or more) counts as big when captions are stacked. */
+export const STACK_BIG = 1.15;
+
 export const layoutCaption = (
   text: string,
   style: CaptionStyle,
@@ -553,12 +566,41 @@ export const layoutCaption = (
   const padX = fontPx * (ownBox ? ownBox.padX : 0.35);
   const padY = fontPx * 0.12;
   const align = sh.align ?? 'center';
-  const lines = text
+  let lines = text
     .split('\n')
     .map((line) => line.split(/\s+/).filter(Boolean))
     .filter((words) => words.length > 0);
+  // Stacked: a word drawn big gets a line of its own, small words around it share theirs ("If you" over "DON'T MAKE").
+  const big = (i: number) => (scaleOf ? scaleOf(i) : 1) >= STACK_BIG;
+  if (style.stack && scaleOf) {
+    const out: string[][] = [];
+    let i = 0;
+    for (const line of lines) {
+      let run: string[] = [];
+      let runBig: boolean | null = null;
+      for (const w of line) {
+        const b = big(i++);
+        if (runBig !== null && b !== runBig) {
+          out.push(run);
+          run = [];
+        }
+        run.push(w);
+        runBig = b;
+      }
+      if (run.length) out.push(run);
+    }
+    lines = out;
+  }
+  // Each line as tall as its biggest word (stacked only; else every line is one height).
+  let firstOfLine = 0;
+  const lineHeights = lines.map((line) => {
+    const most = style.stack && scaleOf ? Math.max(1, ...line.map((_, k) => scaleOf(firstOfLine + k))) : 1;
+    firstOfLine += line.length;
+    return lineHeight * (style.stack ? Math.max(0.75, most * 0.82) : 1);
+  });
+  const lineTops = lineHeights.map((_, n) => lineHeights.slice(0, n).reduce((a, b) => a + b, 0));
   const space = measure(' ') + (sh.wordSpacing ?? 0) * fontPx;
-  const blockHeight = lines.length * lineHeight;
+  const blockHeight = lineHeights.reduce((a, b) => a + b, 0);
   const margin = (style.margin / 100) * height;
   const top = style.place === 'top' ? margin : style.place === 'middle' ? (height - blockHeight) / 2 : height - margin - blockHeight;
   const words: PlacedWord[] = [];
@@ -577,14 +619,15 @@ export const layoutCaption = (
     const widths = allWidths[n];
     const lineWidth = lineWidths[n];
     let x = align === 'left' ? middle - blockWidth / 2 : align === 'right' ? middle + blockWidth / 2 - lineWidth : middle - lineWidth / 2;
-    const lineTop = top + n * lineHeight;
+    const lineTop = top + lineTops[n];
+    const ownHeight = lineHeights[n];
     // The baseline sits about four fifths down the line, as most scripts draw.
-    const y = lineTop + (lineHeight + fontPx * 0.7) / 2;
+    const y = lineTop + (ownHeight + fontPx * 0.7 * (ownHeight / lineHeight)) / 2;
     if (ownBox) {
       // A box of its own: round the letters (their middle is about a third of a letter above the baseline), as tall as it says.
       const h = fontPx * (1 + ownBox.padY * 2);
       boxes.push({ x: x - padX, y: y - fontPx * 0.35 - h / 2, width: lineWidth + padX * 2, height: h });
-    } else boxes.push({ x: x - padX, y: lineTop + padY / 2, width: lineWidth + padX * 2, height: lineHeight - padY });
+    } else boxes.push({ x: x - padX, y: lineTop + padY / 2, width: lineWidth + padX * 2, height: ownHeight - padY });
     line.forEach((word, k) => {
       words.push({ text: word, x, y, width: widths[k], index: index++ });
       x += widths[k] + space;
@@ -637,6 +680,7 @@ export const drawCaption = (
   const decoMs = anim ? ms : 1e6;
   const decoDur = anim?.durMs ?? 0;
   paintLetterbox(ctx, sh.deco, decoMs, decoDur, width, height);
+  paintParticles(ctx, sh.deco, decoMs, decoDur, width, height);
   ctx.save();
   // Coming in and going: how see-through, how large and how far down the whole caption is now.
   let alpha = 1;
@@ -668,8 +712,10 @@ export const drawCaption = (
   const autoLit = autoLitWords(style.autoWord ?? 'off', allWords);
   const lit = (index: number) => (style.highlight && index === sayingIndex) || autoLit.has(index);
   // A word lit by a rule or given its own size is laid out wider or narrower; one lit as it is said keeps its room.
-  const roomOf = (index: number) => (looks[index]?.scale ?? 1) * (autoLit.has(index) && style.highlightPop ? 1.14 : 1);
-  const grownOf = (index: number) => (looks[index]?.scale ?? 1) * (lit(index) && style.highlightPop ? 1.14 : 1);
+  // Stacked: a word lit by the rule is drawn big (on a line of its own) unless it has a size of its own.
+  const stackOf = (index: number) => (style.stack && autoLit.has(index) && looks[index]?.scale === undefined ? style.stackScale ?? 1.8 : 1);
+  const roomOf = (index: number) => (looks[index]?.scale ?? 1) * stackOf(index) * (autoLit.has(index) && style.highlightPop ? 1.14 : 1);
+  const grownOf = (index: number) => (looks[index]?.scale ?? 1) * stackOf(index) * (lit(index) && style.highlightPop ? 1.14 : 1);
   // A word drawn larger when said needs more room around it, or it runs into its neighbours.
   const grow = style.highlight && style.highlightPop;
   const layout = layoutCaption(text, style, width, height, (t) => ctx.measureText(t).width * (grow && t === ' ' ? 2.2 : 1), roomOf);

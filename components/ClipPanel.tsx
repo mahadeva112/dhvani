@@ -1,3 +1,4 @@
+import { DEFAULT_MASK, type ClipMask } from '../services/clipMask';
 import React from 'react';
 import { Blend, Crop, Droplets, Gauge, Layers, Move, Palette, Snowflake, SunDim } from 'lucide-react';
 import { Select } from './Select';
@@ -63,11 +64,14 @@ const TRANSITIONS: { kind: TransitionKind | null; label: string; hint: string }[
   { kind: 'wipeLeft', label: 'Wipe', hint: 'Wipe: this clip is uncovered from one edge, over the clip before' },
   { kind: 'slideLeft', label: 'Slide', hint: 'Slide: this clip slides in from one edge, over the clip before' },
   { kind: 'iris', label: 'Iris', hint: 'Iris: this clip opens in a circle from the middle' },
+  { kind: 'whipLeft', label: 'Whip', hint: 'Whip pan: this clip flies in from one side, smeared like a fast camera pan' },
+  { kind: 'zoomBlur', label: 'Zoom blur', hint: 'Zoom blur: this clip rushes in from big and soft to sharp' },
+  { kind: 'lightLeak', label: 'Light leak', hint: 'Light leak: this clip fades up through a warm burst of light' },
 ];
 
 /** Which button a transition lights: a wipe or a slide from any side lights its own. */
 const transitionGroup = (kind: TransitionKind | null): TransitionKind | null =>
-  kind && kind.startsWith('wipe') ? 'wipeLeft' : kind && kind.startsWith('slide') ? 'slideLeft' : kind;
+  kind && kind.startsWith('wipe') ? 'wipeLeft' : kind && kind.startsWith('slide') ? 'slideLeft' : kind && kind.startsWith('whip') ? 'whipLeft' : kind;
 /** The four sides a wipe or slide comes from. */
 const SIDES: { side: 'Left' | 'Right' | 'Up' | 'Down'; label: string }[] = [
   { side: 'Left', label: 'Left' },
@@ -290,6 +294,52 @@ export const ClipPanel: React.FC<{
         <p className="text-[11px] text-slate-500">The preview and the MP4 mix it the same way. A DaVinci timeline keeps the blend; stabilise it there with Resolve's own Stabilizer.</p>
       </InspectorCard>
 
+      {(() => {
+        const m = clip.mask ?? null;
+        const setMask = (patch: Partial<ClipMask> | null) => onChange({ ...clip, mask: patch === null ? undefined : { ...(m ?? DEFAULT_MASK), ...patch } });
+        return (
+          <InspectorCard
+            icon={Layers}
+            title="Mask"
+            value={m ? `${m.shape === 'ellipse' ? 'Ellipse' : 'Rectangle'}${m.invert ? ' · inverted' : ''}` : 'none'}
+            open={Boolean(m)}
+            onReset={() => setMask(null)}
+            resetDisabled={!m}
+            resetTip="No mask: all of it shows"
+          >
+            <div className="flex items-center gap-1 text-[12px]" role="group" aria-label="Mask shape">
+              <span className="w-[76px] shrink-0 text-slate-400">Shape</span>
+              {(['none', 'ellipse', 'rect'] as const).map((sh) => (
+                <button
+                  key={sh}
+                  type="button"
+                  aria-pressed={(m?.shape ?? 'none') === sh}
+                  onClick={() => setMask(sh === 'none' ? null : { shape: sh })}
+                  className={`flex-1 h-7 rounded-md text-[11px] cursor-default ${(m?.shape ?? 'none') === sh ? 'bg-violet-500/30 text-white ring-1 ring-violet-300/70' : 'bg-white/5 text-slate-300 hover:bg-white/10'}`}
+                >
+                  {sh === 'none' ? 'None' : sh === 'ellipse' ? 'Ellipse' : 'Rectangle'}
+                </button>
+              ))}
+            </div>
+            {m && (
+              <>
+                <InspectorRange label="Across" value={m.x} min={0} max={1} step={0.01} shown={`${Math.round(m.x * 100)} %`} onChange={(x) => setMask({ x })} />
+                <InspectorRange label="Down" value={m.y} min={0} max={1} step={0.01} shown={`${Math.round(m.y * 100)} %`} onChange={(y) => setMask({ y })} />
+                <InspectorRange label="Width" value={m.w} min={0.05} max={1.5} step={0.01} shown={`${Math.round(m.w * 100)} %`} onChange={(w) => setMask({ w })} />
+                <InspectorRange label="Height" value={m.h} min={0.05} max={1.5} step={0.01} shown={`${Math.round(m.h * 100)} %`} onChange={(h) => setMask({ h })} />
+                <InspectorRange label="Soft edge" value={m.feather} min={0} max={0.5} step={0.01} shown={`${Math.round(m.feather * 200)} %`} onChange={(feather) => setMask({ feather })} />
+                <label className="flex items-center gap-1.5 text-[12px]">
+                  <span className="w-[76px] shrink-0 text-slate-400">Invert</span>
+                  <input type="checkbox" checked={Boolean(m.invert)} onChange={(e) => setMask({ invert: e.currentTarget.checked || undefined })} className="accent-violet-500" />
+                  <span className="text-[11px] text-slate-500">{m.invert ? 'All but the shape shows' : 'Only the shape shows'}</span>
+                </label>
+              </>
+            )}
+            <p className="text-[11px] text-slate-500">In shares of the clip's own picture. The preview and the MP4 cut the same shape.</p>
+          </InspectorCard>
+        );
+      })()}
+
       {!clip.still && (
       <InspectorCard
         icon={Gauge}
@@ -370,12 +420,12 @@ export const ClipPanel: React.FC<{
             </div>
             {(() => {
               const kind = transitionKind(clip);
-              const group = kind?.startsWith('wipe') ? 'wipe' : kind?.startsWith('slide') ? 'slide' : null;
+              const group = kind?.startsWith('wipe') ? 'wipe' : kind?.startsWith('slide') ? 'slide' : kind?.startsWith('whip') ? 'whip' : null;
               if (!group) return null;
               return (
-                <div role="radiogroup" aria-label={group === 'wipe' ? 'Wipe from' : 'Slide from'} className="flex items-center gap-1">
+                <div role="radiogroup" aria-label={group === 'wipe' ? 'Wipe from' : group === 'whip' ? 'Whip from' : 'Slide from'} className="flex items-center gap-1">
                   <span className="w-[84px] shrink-0 text-[12px] text-slate-400">From</span>
-                  {SIDES.map(({ side, label }) => {
+                  {SIDES.filter(({ side }) => group !== 'whip' || side === 'Left' || side === 'Right').map(({ side, label }) => {
                     const id = `${group}${side}` as TransitionKind;
                     return (
                       <button

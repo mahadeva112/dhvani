@@ -513,6 +513,13 @@ export interface BatchJob {
   videoTracks?: import('./services/videoEdit').VideoTracks | null;
   /** How Video edit's MP4 mixes its sound (tracks, the video's own sound, ducking); unset is the default mix. */
   videoMix?: Partial<import('./services/videoEdit').VideoMix> | null;
+  /**
+   * Edit only: Video edit with no transcript and no dub (services/editOnly.ts).
+   * The project holds a silent dub with no lines; the video's own sound plays.
+   */
+  editOnly?: boolean;
+  /** Effects on V1's cuts (whip, zoom blur, light leak, flash, dip): services/cutFx.ts. */
+  videoCutFx?: import('./services/cutFx').CutFx[] | null;
   /** Video edit's own text over the picture (titles, names), drawn in its preview and MP4. */
   videoTexts?: import('./services/textOverlay').TextItem[] | null;
   /** Video edit's Screen page: words found burned into the video, what replaces each, and how far the looking got. */

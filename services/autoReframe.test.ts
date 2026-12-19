@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reframeKeys, sampleTimes, simplifyLine, subjectIn } from './autoReframe.ts';
+import { reframeKeys, sampleTimes, simplifyLine, subjectIn, trackKeys } from './autoReframe.ts';
 
 /** A cut-out `w`×`h` with people as boxes of full confidence. */
 const maskOf = (w: number, h: number, boxes: { x0: number; x1: number; y0: number; y1: number }[]) => {
@@ -68,4 +68,14 @@ test('reframe: simplify keeps a straight line as its ends', () => {
 
 test('reframe: frames looked at skip removed pieces', () => {
   assert.deepEqual(sampleTimes({ start: 0, end: 3 }, [{ start: 1, end: 2 }], 0.5), [0.25, 0.75, 2.25, 2.75]);
+});
+
+test('track: the text keeps where it sits from the person, holds where nobody is, few keys', () => {
+  const samples = [0, 0.1, 0.2, 0.3, 0.4, 0.5].map((t, n) => ({ t: 3 + t, x: n === 3 ? null : 0.3 + n * 0.02, y: 0.4 }));
+  const keys = trackKeys(samples, 3, { x: 0.5, y: 0.2 })!;
+  assert.ok(keys.x.length >= 2 && keys.x.length <= 6);
+  assert.equal(keys.x[0].t, 0);
+  assert.ok(Math.abs(keys.y[0].v - 0.2) < 1e-6);
+  assert.ok(keys.x[keys.x.length - 1].v > 0.55);
+  assert.equal(trackKeys([{ t: 0, x: null, y: null }], 0, { x: 0.5, y: 0.5 }), null);
 });

@@ -28,3 +28,15 @@ test('a project kept on Final dub or Sync opens on Dub', () => {
   assert.equal(currentStep(2), 2);
   assert.equal(currentStep(1), 1);
 });
+
+test('Edit only: a video with no transcript opens every step once it has its silent dub', async () => {
+  const { editOnlyUpdates, isEditOnly, silentWav } = await import('./editOnly.ts');
+  const job = { segments: [], targetSource: 'pending' } as unknown as Parameters<typeof openSteps>[0];
+  assert.equal(openSteps(job).upTo, 1);
+  const patch = editOnlyUpdates({ videoMix: null }, 3);
+  const edited = { ...job, ...patch } as typeof job;
+  assert.equal(openSteps(edited).upTo, 3);
+  assert.ok(isEditOnly(edited));
+  assert.deepEqual([patch.syncReport?.units.length, patch.syncReport?.duration, patch.videoMix?.original, patch.videoMix?.duck], [0, 3, true, false]);
+  assert.equal(silentWav(1).size, 44 + 48000 * 4);
+});

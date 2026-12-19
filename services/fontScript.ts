@@ -55,7 +55,13 @@ export const textScript = (text: string | undefined | null): TextScript | null =
  */
 export const SCRIPT_FONTS: Record<string, string[]> = {
   Devanagari: ['Nirmala UI', 'Mangal', 'Aparajita', 'Kokila', 'Utsaah', 'Sanskrit Text', 'Kohinoor Devanagari', 'ITF Devanagari', 'Devanagari Sangam MN', 'Devanagari MT', 'Shree Devanagari 714', 'Noto Sans Devanagari', 'Noto Serif Devanagari', 'Poppins', 'Hind', 'Mukta', 'Baloo 2', 'Tiro Devanagari Hindi'],
-  Bengali: ['Nirmala UI', 'Vrinda', 'Shonar Bangla', 'Kohinoor Bangla', 'Bangla Sangam MN', 'Bangla MN', 'Noto Sans Bengali', 'Noto Serif Bengali', 'Hind Siliguri', 'Baloo Da 2', 'Tiro Bangla'],
+  Bengali: [
+    'Nirmala UI', 'Vrinda', 'Shonar Bangla', 'Kohinoor Bangla', 'Bangla Sangam MN', 'Bangla MN',
+    'Noto Sans Bengali', 'Noto Sans Bengali Black', 'Noto Sans Bengali ExtraBold', 'Noto Sans Bengali Condensed Black', 'Noto Sans Bengali ExtraCondensed Black',
+    'Noto Serif Bengali', 'Noto Serif Bengali Black', 'Noto Serif Bengali ExtraBold',
+    'Hind Siliguri', 'Baloo Da 2', 'Tiro Bangla', 'Anek Bangla', 'Galada', 'Atma', 'Mina',
+    'Li Alinur Projapoti Unicode', 'Li Mustafa Sa. Unicode', 'Li Niladri Moitree Unicode', 'Li Niladri Nodia Unicode', 'Li Badhon Dinlipi', 'FN Kothakoli Unicode', 'SolaimanLipi', 'Kalpurush',
+  ],
   Gurmukhi: ['Nirmala UI', 'Raavi', 'Gurmukhi Sangam MN', 'Gurmukhi MN', 'Noto Sans Gurmukhi', 'Mukta Mahee'],
   Gujarati: ['Nirmala UI', 'Shruti', 'Kohinoor Gujarati', 'Gujarati Sangam MN', 'Gujarati MT', 'Noto Sans Gujarati', 'Hind Vadodara'],
   Odia: ['Nirmala UI', 'Kalinga', 'Oriya Sangam MN', 'Noto Sans Oriya'],

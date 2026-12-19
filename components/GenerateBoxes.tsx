@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Clapperboard, Film, Image as ImageIcon, LoaderCircle, RotateCw, ScanEye, Trash2, X } from 'lucide-react';
-import { generateTimelineClip, getMediaGenerationSettings, type ClipProgress, type GenerationProfile } from '../services/mediaGeneration';
+import { generateTimelineClip, getGenerationModels, getMediaGenerationSettings, modelsFor, type ClipProgress, type GenerationProfile } from '../services/mediaGeneration';
+import { Select, type SelectOption } from './Select';
 import { boxAtPlayhead, boxInGap, cleanGenerations, dragBox, insertTrack, MIN_BOX_SECONDS, openStretchAt, videoInsertEnd, BOX_SECONDS, type HeldSpan, type SavedTakes, type VideoGenerations, type VideoInsert } from '../services/videoEdit';
 import { explainGenerationError } from '../services/generationErrors';
 import { ProblemNote, RegenForm, RegenPage, type ShotStatus } from './RegenerateClip';
@@ -39,6 +40,8 @@ export interface GenerateBox extends HeldSpan {
   error: string;
   /** The model it was sent to. */
   model?: string;
+  /** A model picked beside the prompt for this box; the one in API settings when unset. */
+  pick?: string;
   /** Generate again on a clip: the clip whose next take this is. The box sits over it. */
   retake?: string;
   /** Visual Director: why this spot (shown on the box). */
@@ -647,8 +650,8 @@ export const useGenerateBoxes = ({
       let file: File;
       if (ref?.role !== 'asis') {
         const info = await gatewayInfo(box.kind);
-        if (info.gap) throw new Error(info.gap);
-        model = info.model;
+        if (info.gap && !box.pick) throw new Error(info.gap);
+        model = box.pick || info.model;
         update(id, { model });
       }
       if (ref?.role === 'asis') {
@@ -673,7 +676,7 @@ export const useGenerateBoxes = ({
           }
         }
         file = await generateTimelineClip(
-          { kind: box.kind, prompt: fullPrompt(box.prompt, shownBoard, ref), seconds: box.end - box.start, size: stillSize(pictureSize), reference },
+          { kind: box.kind, prompt: fullPrompt(box.prompt, shownBoard, ref), seconds: box.end - box.start, size: stillSize(pictureSize), reference, model: box.pick || undefined },
           task.signal,
           (progress) => update(id, { progress })
         );
@@ -1043,6 +1046,62 @@ interface GatewayInfo {
   /** The model it uses; '' when none is set. */
   model: string;
 }
+/** The gateway's own model list per kind, asked once a minute at most. */
+const modelLists = new Map<GenerationProfile, { at: number; ask: Promise<string[]> }>();
+const gatewayModels = (kind: GenerationProfile): Promise<string[]> => {
+  const known = modelLists.get(kind);
+  if (known && Date.now() - known.at < 60_000) return known.ask;
+  const ask = getGenerationModels(kind, new AbortController().signal).then(
+    (r) => r.models,
+    () => {
+      modelLists.delete(kind);
+      return [] as string[];
+    }
+  );
+  modelLists.set(kind, { at: Date.now(), ask });
+  return ask;
+};
+
+/**
+ * Which model makes this one: the one in API settings, or any other the
+ * gateway offers, picked here for this box only. Models whose names say they
+ * make the other kind are left out; unknown names come under Other.
+ */
+const ModelPick: React.FC<{ kind: GenerationProfile; saved: string; value: string; onChange: (model: string) => void }> = ({ kind, saved, value, onChange }) => {
+  const [list, setList] = useState<string[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    setList(null);
+    gatewayModels(kind).then((models) => live && setList(models));
+    return () => {
+      live = false;
+    };
+  }, [kind]);
+  // Only models whose names say they make this kind: a chat model listed by the same gateway makes no pictures.
+  const { fit } = modelsFor(list ?? [], kind);
+  const options: SelectOption[] = [
+    { value: '', label: saved ? `API settings: ${saved}` : 'API settings (not set)', group: 'Default' },
+    ...fit.filter((m) => m !== saved).map((m) => ({ value: m, label: m, group: kind === 'image' ? 'Image models' : 'Video models' })),
+  ];
+  if (value && !options.some((o) => o.value === value)) options.push({ value, label: value, group: 'Other' });
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="text-[11px] text-slate-500">Model</span>
+      <Select
+        size="sm"
+        value={value}
+        onChange={onChange}
+        options={options}
+        ariaLabel={`${kind === 'image' ? 'Image' : 'Video'} model for this box`}
+        rememberAs={`generate-model-${kind}`}
+        className="min-w-0 flex-1"
+        placeholder={list === null ? 'Loading models…' : 'Choose a model'}
+        title={list !== null && fit.length === 0 ? `The gateway lists no ${kind} model by name: add one there, or set it in API settings.` : undefined}
+      />
+    </div>
+  );
+};
+
 const readiness = new Map<GenerationProfile, { at: number; ask: Promise<GatewayInfo> }>();
 /** The gateway's model for `kind`, and what is missing. Asked again after 20 s, so a model changed in API settings shows. */
 const gatewayInfo = (kind: GenerationProfile): Promise<GatewayInfo> => {
@@ -1146,7 +1205,9 @@ const GenerateForm: React.FC<{
   }, [box.id, onClose]);
 
   // A picture used as it is needs no gateway and no prompt.
-  const ready = asIs || (gap === '' && box.prompt.trim().length > 0);
+  // A model picked here stands in for a model missing from API settings (the gateway address is still needed).
+  const modelGapFilled = Boolean(box.pick) && gap !== null && /^Set a (image|video) model/.test(gap);
+  const ready = asIs || ((gap === '' || modelGapFilled) && box.prompt.trim().length > 0);
   return (
     <div
       ref={panel}
@@ -1186,7 +1247,7 @@ const GenerateForm: React.FC<{
                 key={kind}
                 type="button"
                 aria-pressed={box.kind === kind}
-                onClick={() => onChange({ kind })}
+                onClick={() => onChange({ kind, pick: kind === box.kind ? box.pick : undefined })}
                 className={`h-6 px-3 inline-flex items-center gap-1.5 ${box.kind === kind ? 'bg-indigo-500/25 text-indigo-100' : 'text-slate-400 hover:bg-slate-800'}`}
               >
                 {kind === 'image' ? <ImageIcon className="w-3 h-3" aria-hidden="true" /> : <Film className="w-3 h-3" aria-hidden="true" />}
@@ -1218,6 +1279,9 @@ const GenerateForm: React.FC<{
               );
             })}
           </dl>
+        )}
+        {!asIs && (
+          <ModelPick kind={box.kind} saved={models[box.kind]?.model ?? ''} value={box.pick ?? ''} onChange={(pick) => onChange({ pick: pick || undefined })} />
         )}
         {box.reason && (
           <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200">Why here: {box.reason}</p>
@@ -1327,7 +1391,7 @@ const GenerateForm: React.FC<{
             : `Trimmed to ${length.toFixed(1)} s if it comes back longer; the rest stays as handle to drag out.`}
           {box.retake ? ' The clip keeps its old takes.' : ' Keep editing while it is made.'}
         </p>
-        {gap && !asIs && <p className="text-[11px] text-amber-300">{gap}</p>}
+        {gap && !asIs && !modelGapFilled && <p className="text-[11px] text-amber-300">{gap}</p>}
         {box.error && <ProblemNote raw={box.error} kind={box.kind} model={box.model} />}
         <div className="flex items-center gap-2 pt-0.5">
           {suggested ? (

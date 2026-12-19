@@ -1,6 +1,6 @@
 import { captionAnimAt, captionFrameKey, chunkCaptions, styleForCue, captionMotion, needsSaying, type CaptionAnim, type CaptionCue, type CaptionLookPatch, type CaptionStyle } from './captionStyle.ts';
 import { graphemeCount, MOTION_STEP_MS, movingSpans, WORD_FX_SPAN, type Played } from './motion/play.ts';
-import { LOOP_PERIOD, textDecos, textFrameKey, textMotion, textPlay, type TextItem } from './textOverlay.ts';
+import { hasShape, LOOP_PERIOD, SWAP_SECONDS, textAt, textDecos, textFrameKey, textMotion, textPlay, type TextItem } from './textOverlay.ts';
 import { decoSpans } from './textDeco.ts';
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord, type VideoTrim } from './videoEdit.ts';
 
@@ -102,7 +102,7 @@ export const overlayRun = (
   // Words at a time: each caption as its pieces, the same list the preview draws.
   cues = chunkCaptions(style as CaptionStyle, cues, (c) => captionWordTimes(c, words), words);
   const sorted = cues.filter((c) => c.end > c.start && c.text.trim()).sort((a, b) => a.start - b.start);
-  const shown = texts.filter((t) => t.end > t.start && t.text.trim());
+  const shown = texts.filter((t) => t.end > t.start && (t.text.trim() || hasShape(t)));
   const sayingOn = needsSaying(style as CaptionStyle);
   const captionMoves = style.animIn === 'fade' || style.animIn === 'pop' || style.animIn === 'slide';
 
@@ -133,8 +133,16 @@ export const overlayRun = (
       motionPoints({ start: t.start, end: t.end }, t.animSeconds, t.animIn !== 'none', false, points);
       motionPoints({ start: t.start, end: t.end }, t.outSeconds ?? t.animSeconds, false, t.animOut !== 'none', points);
     }
-    // A loop moves the whole time it shows.
-    if (t.loop && t.loop !== 'none') for (let at = t.start + 1 / MOTION_FPS; at < t.end - 1e-6; at += 1 / MOTION_FPS) points.add(Math.round(at * 1e6) / 1e6);
+    // Word changes: each a change, with its flash drawn a step at a time.
+    for (const sw of t.swaps ?? []) {
+      const at0 = t.start + sw.at;
+      if (at0 >= t.end) continue;
+      points.add(Math.round(at0 * 1e6) / 1e6);
+      for (let at = at0 + 1 / MOTION_FPS; at < Math.min(t.end, at0 + SWAP_SECONDS) - 1e-6; at += 1 / MOTION_FPS) points.add(Math.round(at * 1e6) / 1e6);
+      points.add(Math.round(Math.min(t.end, at0 + SWAP_SECONDS) * 1e6) / 1e6);
+    }
+    // A loop (or keyframes, or a drawn shape following them) moves the whole time it shows.
+    if (t.keys || t.lottie || (t.loop && t.loop !== 'none')) for (let at = t.start + 1 / MOTION_FPS; at < t.end - 1e-6; at += 1 / MOTION_FPS) points.add(Math.round(at * 1e6) / 1e6);
     // Behind the person: one picture per video frame, on the frames' own edges counted from the trim's start.
     if (cutFps > 0 && t.behind) {
       const until = Math.min(t.end, trim.end);
@@ -176,12 +184,18 @@ export const overlayRun = (
       .filter((item) => item.start <= t && t < item.end)
       .map((item) => {
         const m = textMotion(item, t);
-        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase), ...(item.preset || textDecos(item) ? { ms: m.ms } : {}) };
+        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase), ...(item.preset || textDecos(item) || item.swaps?.length || item.keys || item.lottie ? { ms: m.ms } : {}) };
       });
     const person = cutFps > 0 && shown.some((item) => item.behind && item.start <= t && t < item.end) ? Math.round(t * 1e5) / 1e5 : null;
     const key =
       (caption ? `${at}:${caption.saying}:${caption.inShare}:${caption.outShare}:${captionFrameKey(caption.anim ?? null, caption.text, styleForCue(style as CaptionStyle, sorted[at].look))}` : '') +
-      onScreen.map((x) => `|${x.id}:${x.inShare}:${x.outShare}:${x.loopPhase}:${x.ms === undefined ? '' : textFrameKey(shown.find((i) => i.id === x.id)!, x.ms)}`).join('') +
+      onScreen
+        .map((x) => {
+          const item = shown.find((i) => i.id === x.id)!;
+          const swap = item.swaps?.length && x.ms !== undefined ? textAt(item, x.ms) : null;
+          return `|${x.id}:${x.inShare}:${x.outShare}:${x.loopPhase}:${x.ms === undefined ? '' : textFrameKey(item, x.ms)}${swap ? `:s${swap.index}:${quantize(swap.share)}` : ''}${(item.keys || item.lottie) && x.ms !== undefined ? `:k${Math.round(x.ms / (1000 / MOTION_FPS))}` : ''}`;
+        })
+        .join('') +
       (person === null ? '' : `|p${person}`);
     let frame = keys.get(key);
     if (frame === undefined) {

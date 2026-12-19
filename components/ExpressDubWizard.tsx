@@ -60,6 +60,8 @@ import { DubCheckWindow } from './DubCheckWindow';
 import { AudioSegment, BatchJob, EditedSubtitle, MixPeakMode, ProcessingStatus, SpeakerProfile, SpeakerVoice, SubtitleEdit, TargetSource, TrackSwitchOptions, type TranslationDoubt } from '../types';
 import { MeaningDoubt } from './review/MeaningDoubt';
 import { hasTranscript } from '../services/steps';
+import { isEditOnly } from '../services/editOnly';
+import { normalizeCutFx } from '../services/cutFx';
 import { stuckPassages } from '../services/scriptShare';
 import { alignCustomScriptWithGemini } from '../services/geminiService';
 import { projectFileStem, projectName } from '../services/projects';
@@ -564,6 +566,8 @@ interface ExpressDubWizardProps {
   onOpenPhoneticKeyboard?: (segment?: AudioSegment) => void;
   /** Transcribes the file; true once there is a transcript, false when it failed or was cancelled. */
   onAutoTranscribe: () => Promise<boolean>;
+  /** Edit video only: straight to Video edit with no transcript and no dub (a video not yet dubbed). */
+  onEditOnly?: () => void;
   isTranscribing: boolean;
   /** Stops the transcription in flight, on the server too. */
   onCancelTranscription?: () => void;
@@ -745,7 +749,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoFrame' | 'videoLooks' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'threeStepRun'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'threeStepRun'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -825,6 +829,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onVoiceEngineChange,
   onOpenPhoneticKeyboard,
   onAutoTranscribe,
+  onEditOnly,
   isTranscribing,
   onCancelTranscription,
   smallerRun = null,
@@ -1991,6 +1996,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const videoFrame = useMemo(() => normalizeFrame(activeJob?.videoFrame), [activeJob?.videoFrame]);
   /** Video edit's Looks: colour grades on the Look lane. */
   const videoLooks = useMemo(() => normalizeLooks(activeJob?.videoLooks), [activeJob?.videoLooks]);
+  const videoCutFx = useMemo(() => normalizeCutFx(activeJob?.videoCutFx), [activeJob?.videoCutFx]);
   /** Video edit's V1 Transform. */
   const videoTransform = useMemo(() => mainTransform(activeJob?.videoTransform), [activeJob?.videoTransform]);
   const videoTransformKeys = useMemo(() => mainKeys(activeJob?.videoTransform), [activeJob?.videoTransform]);
@@ -2278,6 +2284,29 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     },
     [trackMode, hasDubAudio, onSyncedTrack, getLiveTime, currentTime, dubToSource, sourceToDub, onTrackModeChange]
   );
+  /*
+   * Edit only: the Dub step has no lines to show, so Video edit opens by
+   * itself once per visit (closing it leaves the Dub page, as usual).
+   */
+  const editOnlyOpenedRef = useRef<string | null>(null);
+  const editOnlyHere = isEditOnly(activeJob);
+  useEffect(() => {
+    if (!editOnlyHere || activeStep !== 3 || !activeJob) {
+      editOnlyOpenedRef.current = null;
+      return;
+    }
+    if (editOnlyOpenedRef.current === activeJob.id) return;
+    // After the step's own effects (which close Video edit on arriving), so it stays open.
+    const timer = window.setTimeout(() => {
+      editOnlyOpenedRef.current = activeJob.id;
+      // Both tracks: the silent dub alone (its solo) would play nothing; the video's own sound is the soundtrack.
+      if (trackMode !== 'both') switchTrack('both');
+      setEditingTiming(true);
+      setVideoEditOpen(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editOnlyHere, activeStep, activeJob?.id]);
   /*
    * Review checks the script against the original, so it plays the original;
    * leaving it gives the Dub step back the track it had.
@@ -4104,6 +4133,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       <span>{transcribed ? 'Transcribe again' : 'Transcribe audio'}</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
+                    {onEditOnly && !transcribed && (
+                      <button
+                        type="button"
+                        onClick={onEditOnly}
+                        title="No transcript, no dub: open Video edit for texts, clips, transitions and looks, with the video's own sound"
+                        className="h-10 px-4 flex items-center justify-center gap-2 rounded-xl border border-slate-700 text-slate-200 hover:text-white hover:bg-slate-800 text-sm font-medium transition-colors cursor-default active:translate-y-px"
+                      >
+                        <Film className="w-4 h-4" />
+                        <span>Edit video only</span>
+                      </button>
+                    )}
                   </>
                 )
               ) : undefined
@@ -6417,6 +6457,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onFrameChange={(frame) => onUpdateJobFields?.({ videoFrame: frame })}
               looks={videoLooks}
               onLooksChange={(looks) => onUpdateJobFields?.({ videoLooks: looks.length > 0 ? looks : null })}
+              cutFx={videoCutFx}
+              onCutFxChange={(list) => onUpdateJobFields?.({ videoCutFx: list.length > 0 ? list : null })}
               mainTransform={videoTransform}
               mainKeys={videoTransformKeys}
               markers={activeJob.syncMarkers || []}
@@ -6482,6 +6524,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       videoTracks={activeJob.videoTracks}
                       insertLimit={info.insertLimit}
                       dub={activeJob.syncedBlob ?? null}
+                      editOnly={isEditOnly(activeJob)}
                       pauseOnly={activeJob.syncReport?.units?.some(u => (u.speedFit ?? 1) > 1 || (u.stretched ?? 1) > 1)}
                       audioReady={!syncEditStatus || syncEditStatus.state === 'ready'}
                       captions={info.captions}
@@ -6495,6 +6538,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       mix={videoMix}
                       texts={videoTexts}
                       looks={videoLooks}
+                      cutFx={videoCutFx}
                       transform={videoTransform}
                       transformKeys={videoTransformKeys}
                       frame={videoFrame}

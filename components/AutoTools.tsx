@@ -3,7 +3,7 @@ import { Loader2, ScanFace, ScanLine, Square, Zap } from 'lucide-react';
 import { Select } from './Select';
 import { deleteProxyVideo, getProxyVideo, saveProxyVideo } from '../services/storageService';
 import { findScenes, makeProxy, proxyHeightFor, SCENE_LEVELS, type AnalyseProgress, type SceneLevel } from '../services/videoAnalyse';
-import { reframeKeys, sampleTimes, subjectIn, type SubjectSample } from '../services/autoReframe';
+import { reframeKeys, sampleTimes, subjectIn, trackKeys, type SubjectSample } from '../services/autoReframe';
 import { cutPerson, loadPersonCutout, openHiddenVideo, seekVideo } from '../services/personCutout';
 import type { FrameKey } from '../services/videoFrame';
 
@@ -414,3 +414,65 @@ export const ReframeRow: React.FC<{ reframer: Reframer }> = ({ reframer }) => (
     {reframer.note && <p className="text-[10.5px] leading-snug text-slate-400">{reframer.note}</p>}
   </div>
 );
+
+/** A text following the person (Track): looking, how far, what happened. */
+export interface TextTracker {
+  progress: number | null;
+  note: string | null;
+  run: (what: { url: string; start: number; end: number; x: number; y: number }, onKeys: (keys: { x: { t: number; v: number }[]; y: { t: number; v: number }[] }) => void) => void;
+  stop: () => void;
+}
+
+/**
+ * Track: looks at the video ten times a second while a text shows, finds the
+ * person in each frame on this computer (the same cut-out as Behind person),
+ * and gives the text x and y keyframes that keep it where it sits from them.
+ */
+export const useTextTracker = (): TextTracker => {
+  const [progress, setProgress] = useState<number | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
+  const run = useCallback<TextTracker['run']>((what, onKeys) => {
+    if (abort.current) return;
+    const controller = new AbortController();
+    abort.current = controller;
+    setNote(null);
+    setProgress(0);
+    void (async () => {
+      let video: HTMLVideoElement | null = null;
+      try {
+        const [segmenter, v] = await Promise.all([loadPersonCutout(), openHiddenVideo(what.url)]);
+        video = v;
+        const times: number[] = [];
+        for (let t = what.start; t < what.end - 1e-6; t += 0.1) times.push(Math.round(t * 1000) / 1000);
+        const samples: SubjectSample[] = [];
+        for (let n = 0; n < times.length; n++) {
+          if (controller.signal.aborted) throw new DOMException('Stopped', 'AbortError');
+          await seekVideo(video, Math.min(times[n], Math.max(0, (video.duration || times[n]) - 0.05)), controller.signal);
+          const mask = cutPerson(segmenter, video, video.videoWidth, video.videoHeight);
+          const at = mask ? subjectIn(mask, 1) : null;
+          samples.push({ t: times[n], x: at?.x ?? null, y: at?.y ?? null });
+          if (n % 3 === 0) setProgress(n / times.length);
+        }
+        const keys = trackKeys(samples, what.start, { x: what.x, y: what.y });
+        if (!keys) {
+          setNote('Nobody was found in the picture while the text shows: it stays where it is.');
+          return;
+        }
+        onKeys(keys);
+        setNote(`Following the person: ${keys.x.length + keys.y.length} keyframes · Ctrl + Z takes them back`);
+      } catch (err) {
+        if (!isStop(err) && !controller.signal.aborted) setNote(`Track stopped: ${message(err)}`);
+      } finally {
+        if (video) {
+          video.removeAttribute('src');
+          video.load();
+        }
+        if (abort.current === controller) abort.current = null;
+        setProgress(null);
+      }
+    })();
+  }, []);
+  return { progress, note, run, stop: () => abort.current?.abort() };
+};

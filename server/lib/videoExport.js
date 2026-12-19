@@ -304,7 +304,54 @@ export const clipPictureSize = (report = '') => {
 
 /** A clip's look and timing settings from the request: checked to be numbers, held in range; anything unset is as an old clip has it. */
 /** The wipes, slides and iris a clip can come in with (services/videoEdit.ts WipeKind). */
-const REVEALS = new Set(['wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'iris']);
+const REVEALS = new Set([
+  'wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'iris',
+  'whipLeft', 'whipRight', 'zoomBlur', 'lightLeak',
+]);
+/** The moving ones (services/videoEdit.ts motionWipeAt): blur, zoom, warm light and a fade up as they come in. */
+const MOTION_REVEALS = new Set(['whipLeft', 'whipRight', 'zoomBlur', 'lightLeak']);
+
+/**
+ * A moving transition's filters on a layer `w`×`h` (filter time 0 at its
+ * start, `R` seconds long), matching motionWipeAt in services/videoEdit.ts:
+ * a whip smears sideways (strong, then softer); a zoom blur rushes in from
+ * 1.35× and soft to sharp; a light leak washes it warm and bright, peaking a
+ * third of the way in. Zoom blur and light leak also fade it up. A whip's
+ * flight itself is the overlay's move (slideShift).
+ */
+export const motionRevealFilters = (kind, R, w, h, fps, frameWidth) => {
+  if (!MOTION_REVEALS.has(kind) || !(R > 0)) return [];
+  const r = num(R, 4);
+  const at = (share) => num(R * share, 4);
+  const out = [];
+  if (kind === 'whipLeft' || kind === 'whipRight') {
+    const strong = Math.max(2, Math.min(1024, Math.round(frameWidth * 0.03)));
+    const soft = Math.max(1, Math.round(strong / 3));
+    out.push(`avgblur=sizeX=${strong}:sizeY=1:enable='lt(t,${at(0.4)})'`, `avgblur=sizeX=${soft}:sizeY=1:enable='between(t,${at(0.4)},${at(0.75)})'`);
+    return out;
+  }
+  if (kind === 'zoomBlur') {
+    // The picture drawn bigger about its middle, 1.35× at the start easing to 1× (frame count, as perspective has no t).
+    const Z = `(1+0.35*pow(1-clip(in/${num(fps, 3)}/${r},0,1),3))`;
+    const cx = num(w / 2, 3);
+    const cy = num(h / 2, 3);
+    const corner = (su, sv) => [`${cx}+(${su})*${cx}*${Z}`, `${cy}+(${sv})*${cy}*${Z}`];
+    const args = [corner(-1, -1), corner(1, -1), corner(-1, 1), corner(1, 1)].flatMap(([x, y], n) => [`x${n}='${x}'`, `y${n}='${y}'`]).join(':');
+    out.push(`perspective=${args}:sense=destination:eval=frame:interpolation=linear`);
+    const sigma = Math.max(1, frameWidth * 0.012);
+    out.push(`gblur=sigma=${num(sigma, 2)}:enable='lt(t,${at(0.3)})'`, `gblur=sigma=${num(sigma / 2.5, 2)}:enable='between(t,${at(0.3)},${at(0.65)})'`);
+    out.push(`geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*min(1,2.5*T/${r})':enable='lt(t,${r})'`);
+    return out;
+  }
+  // Light leak: L rises to 1 by a third of the way, then falls to 0 at the end.
+  const P = `clip(T/${r},0,1)`;
+  const L = `if(lt(${P},0.35),${P}/0.35,(1-${P})/0.65)`;
+  out.push(
+    `geq=r='min(255,r(X,Y)*(1+0.5*${L})+95*${L})':g='min(255,g(X,Y)*(1+0.25*${L})+45*${L})':b='max(0,b(X,Y)*(1-0.15*${L}))':` +
+      `a='alpha(X,Y)*min(1,1.6*T/${r})':enable='lt(t,${r})'`
+  );
+  return out;
+};
 
 /**
  * A wipe or iris as a mask on a layer's alpha (geq), in frame pixels: the
@@ -337,7 +384,29 @@ const slideShift = (kind, w, h, P) => {
   if (kind === 'slideRight') return { x: `${w}*${rest}`, y: '0' };
   if (kind === 'slideUp') return { x: '0', y: `-${h}*${rest}` };
   if (kind === 'slideDown') return { x: '0', y: `${h}*${rest}` };
+  // A whip flies in fast and settles (ease out), from beyond its side.
+  if (kind === 'whipLeft') return { x: `-${w}*pow(${rest},3)`, y: '0' };
+  if (kind === 'whipRight') return { x: `${w}*pow(${rest},3)`, y: '0' };
   return null;
+};
+
+/** A clip's mask (services/clipMask.ts), held in range; null when it has none. */
+export const maskSettings = (raw) => {
+  if (!raw || typeof raw !== 'object' || (raw.shape !== 'ellipse' && raw.shape !== 'rect')) return null;
+  const n = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : d);
+  return { shape: raw.shape, x: n(raw.x, -0.5, 1.5, 0.5), y: n(raw.y, -0.5, 1.5, 0.5), w: n(raw.w, 0.02, 3, 0.7), h: n(raw.h, 0.02, 3, 0.7), feather: n(raw.feather, 0, 0.5, 0.15), invert: raw.invert === true };
+};
+
+/** A mask on the clip's own frames (W×H of its file), as an alpha geq: the same shape as maskAlpha. */
+export const maskFilter = (m) => {
+  const f = num(Math.max(0.001, m.feather), 4);
+  const u = `(X+0.5)/W`;
+  const v = `(Y+0.5)/H`;
+  const inside =
+    m.shape === 'ellipse'
+      ? `clip((1-hypot((${u}-${num(m.x, 4)})/${num(m.w / 2, 4)},(${v}-${num(m.y, 4)})/${num(m.h / 2, 4)}))/${f},0,1)`
+      : `clip(min(1-abs(${u}-${num(m.x, 4)})/${num(m.w / 2, 4)},1-abs(${v}-${num(m.y, 4)})/${num(m.h / 2, 4)})/${f},0,1)`;
+  return `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${m.invert ? `(1-${inside})` : inside}'`;
 };
 
 export const insertSettings = (clip) => {
@@ -376,6 +445,7 @@ export const insertSettings = (clip) => {
     if (seconds > 0) reveal = { seconds, kind: clip.reveal.kind };
   }
   const keys = keySettings(clip.keys);
+  const mask = maskSettings(clip.mask);
   // Pack 5: a still (image, solid colour, blur box), its blur box and strength, its blend mode, and stabilise.
   const still = STILLS.has(clip.still) ? clip.still : undefined;
   const box = still === 'blur' ? { w: Math.min(1, Math.max(0.02, value(clip.box?.w, 0.25))), h: Math.min(1, Math.max(0.02, value(clip.box?.h, 0.34))) } : undefined;
@@ -396,6 +466,7 @@ export const insertSettings = (clip) => {
     ...(box && { box, blur }),
     ...(blend && { blend }),
     ...(stabilise && { stabilise }),
+    ...(mask && still !== 'blur' && { mask }),
   };
 };
 
@@ -543,6 +614,9 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   if (freeze) filters.push('trim=end_frame=1', 'setpts=PTS-STARTPTS');
   else filters.push(Math.abs(speed - 1) < 0.0005 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(speed, 4)}`);
   filters.push(`tpad=stop_mode=clone:stop_duration=${span.toFixed(3)}`, `trim=duration=${span.toFixed(3)}`);
+  // A mask on the file's own frames, before it is cut to what lands in the frame (its shares are of the whole picture).
+  const mask = clip.mask ? maskSettings(clip.mask) : null;
+  if (mask) filters.push('format=rgba', maskFilter(mask));
 
   if (moving) {
     // Keyframed: the kept part stretched to the frame, then moved, zoomed and turned frame by frame.
@@ -615,6 +689,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   if (reveal && revealIn > 0 && from0 === 0) {
     const mask = revealMask(reveal.kind, pieceAt.x, pieceAt.y, frame.width, frame.height, `clip(T/${num(revealIn, 4)},0,1)`);
     if (mask) filters.push(`geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${mask}':enable='lt(t,${num(revealIn, 4)})'`);
+    filters.push(...motionRevealFilters(reveal.kind, revealIn, pieceW, pieceH, fps, frame.width));
   }
   if (lead - from0 > 0.0005) filters.push(`trim=start=${(lead - from0).toFixed(3)}`);
   const shown = Math.max(0, clip.start + lead - start);
@@ -667,6 +742,72 @@ export const cubeFromPacked = ({ size, bytes, strength = 1 }) => {
 
 /** ffmpeg's curves points: "0/0 0.5/0.6 1/1". */
 const curvePoints = (pts) => pts.map(([x, y]) => `${num(x, 4)}/${num(y, 4)}`).join(' ');
+
+/** Cut effects on V1 (services/cutFx.ts): checked, in range, only those the stretch exported reaches. */
+const CUT_FX_KINDS = new Set(['whip', 'zoomBlur', 'lightLeak', 'flash', 'dip']);
+export const cutFxSettings = (raw, start = 0, end = Infinity) => {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new ApiError('The cut effects are invalid: export again.', { status: 400, code: 'export_bad_cutfx' });
+  return raw
+    .filter((fx) => fx && typeof fx === 'object' && CUT_FX_KINDS.has(fx.kind) && Number.isFinite(Number(fx.at)))
+    .map((fx) => ({ kind: fx.kind, at: Number(fx.at), seconds: Math.min(3, Math.max(0.1, Number(fx.seconds) || 0.5)) }))
+    .filter((fx) => fx.at + fx.seconds / 2 > start && fx.at - fx.seconds / 2 < end)
+    .slice(0, 200);
+};
+
+/**
+ * One cut effect as filters on the whole picture (after the looks), on the
+ * export's clock (t 0 at `start`), matching cutFxLook: P rises to 1 at the cut
+ * and falls back to 0 `seconds`/2 either side. Blur goes up in three steps;
+ * zoom, light, white and black follow P frame by frame.
+ */
+export const cutFxFilters = (fx, start = 0, fps = 30, frameWidth = 1920, width = frameWidth, height = 1080) => {
+  const at = fx.at - start;
+  const half = Math.max(0.05, fx.seconds / 2);
+  const a = num(Math.max(0, at - half), 4);
+  const b = num(at + half, 4);
+  const on = `enable='between(t,${a},${b})'`;
+  const P = (v) => `max(0,1-abs(${v}-${num(at, 4)})/${num(half, 4)})`;
+  const near = (share) => `enable='between(t,${num(at - half * share, 4)},${num(at + half * share, 4)})'`;
+  const out = [];
+  const blurSteps = (strength, sideways) => {
+    for (const [share, amount] of [[1, 0.35], [0.66, 0.65], [0.33, 1]]) {
+      const px = frameWidth * strength * amount;
+      if (px < 1) continue;
+      out.push(sideways ? `avgblur=sizeX=${Math.min(1024, Math.round(px))}:sizeY=1:${near(share)}` : `gblur=sigma=${num(px / 2, 2)}:${near(share)}`);
+    }
+  };
+  const zoom = (most, power) => {
+    // The picture drawn bigger about its middle (frame count: perspective has no t).
+    const Z = `(1+${most}*pow(${P(`in/${num(fps, 3)}`)},${power}))`;
+    const cx = num(width / 2, 3);
+    const cy = num(height / 2, 3);
+    const corner = (su, sv) => [`${cx}+(${su})*${cx}*${Z}`, `${cy}+(${sv})*${cy}*${Z}`];
+    const args = [corner(-1, -1), corner(1, -1), corner(-1, 1), corner(1, 1)].flatMap(([x, y], n) => [`x${n}='${x}'`, `y${n}='${y}'`]).join(':');
+    out.push(`perspective=${args}:sense=destination:eval=frame:interpolation=linear:${on}`);
+  };
+  switch (fx.kind) {
+    case 'whip':
+      zoom(0.04, 1);
+      blurSteps(0.045, true);
+      break;
+    case 'zoomBlur':
+      zoom(0.3, 2);
+      blurSteps(0.02, false);
+      break;
+    case 'lightLeak':
+      // Warm: brighter, more red, less blue (YUV: luma up, Cr up, Cb down), strongest on the cut.
+      out.push(`geq=lum='min(255,lum(X,Y)*(1+0.35*${P('T')})+40*${P('T')})':cb='cb(X,Y)-28*${P('T')}':cr='min(255,cr(X,Y)+34*${P('T')})':${on}`);
+      break;
+    case 'flash':
+      out.push(`eq=brightness='0.9*pow(${P('t')},2)':eval=frame:${on}`);
+      break;
+    case 'dip':
+      out.push(`eq=brightness='-1*${P('t')}':eval=frame:${on}`);
+      break;
+  }
+  return out;
+};
 
 export const lookFilter = (look, start = 0) => {
   const on = `enable='between(t,${Math.max(0, look.start - start).toFixed(3)},${(look.end - start).toFixed(3)})'`;
@@ -777,7 +918,7 @@ export const keptParts = (duration, removed = []) => {
   return out;
 };
 
-export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], transform = null, blank = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, output }) => {
+export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], cutFx = [], transform = null, blank = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', ...seek, '-i', video, ...seek, '-i', dub];
   for (const track of tracks) args.push(...seek, '-i', track);
@@ -811,7 +952,7 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
     const scaled = `[0:v]${cut}scale=${width}:${height}:flags=lanczos,setsar=1${blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
     // V1 Transform: the main picture moved on black, before the clips go over it.
     const moved = mainMoveFilters(transform, width, height, '[main]', '[base]', transformKeys, fps);
-    const labelled = Boolean(moved) || Boolean(concat) || plans.length > 0;
+    const labelled = Boolean(moved) || Boolean(concat) || plans.length > 0 || cutFx.length > 0;
     if (moved) filters.push(`${scaled}[main]`, ...moved);
     else if (labelled) filters.push(`${scaled}[base]`);
     let picture = '[base]';
@@ -848,6 +989,12 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
     if (graded && labelled) {
       filters.push(`${picture}${graded}[graded]`);
       picture = '[graded]';
+    }
+    // Cut effects on V1's cuts (whip, zoom blur, light leak, flash, dip), over the whole picture, under the captions.
+    const cutChain = cutFx.flatMap((fx) => cutFxFilters(fx, start, fps, width, width, height)).join(',');
+    if (cutChain) {
+      filters.push(`${picture}format=yuv444p,${cutChain}[cutfx]`);
+      picture = '[cutfx]';
     }
     if (concat) {
       filters.push(
@@ -1060,6 +1207,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     };
   }
   const looks = lookSettings(request.looks, start, end);
+  const cutFx = cutFxSettings(request.cutFx, start, end);
   // Each look's LUT as a .cube file beside the job, for lut3d.
   for (const [n, look] of looks.entries()) {
     if (!look.lut) continue;
@@ -1082,10 +1230,12 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const mbps = Number(request.bitrateMbps);
   const fixedRate = codec !== 'prores' && Number.isFinite(mbps) && mbps >= 0.5 && mbps <= 400;
   const audioArgs = exportAudioArgs(codec, request.audioKbps, request.sampleRate);
-  const copyVideo = !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && !transform && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
+  const copyVideo = !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && cutFx.length === 0 && !transform && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, `out.${ext}`);
   const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / (keptSeconds + lead)));
 
+  // Set by the loudness pass below; a picture copied as it is finishes before that pass, with none.
+  let loudness = null;
   const finish = async (encoderLabel) => {
     await fs.promises.mkdir(folder, { recursive: true });
     // A name the user picked in the Save dialog (and agreed to replace) is kept; otherwise a free one.
@@ -1125,7 +1275,6 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
 
   // A loudness target (pack 6): the mix measured once (its sound alone), then brought to it in one straight gain with a true-peak guard.
   const target = LOUDNESS_TARGETS[request.loudness] ?? null;
-  let loudness = null;
   if (target) {
     onEncoder?.('Measuring loudness');
     const log = await runForLog(binary, buildExportArgs({ video, dub, tracks, duck, duckDb, original: originalDb, start, duration, width, height, copyVideo: true, audioArgs, loudness: target, measureOnly: true, output: '-' }), signal);
@@ -1145,7 +1294,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        buildExportArgs({ video, dub, tracks, inserts, looks, transform, blank, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, loudness, output }),
+        buildExportArgs({ video, dub, tracks, inserts, looks, cutFx, transform, blank, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, loudness, output }),
         { signal, onTime }
       );
       return await finish(encoder.label);

@@ -8,7 +8,7 @@
 
 import { z } from 'zod';
 
-export function registerVideoEditTools(server, { tool, text, inApp, FREE, CHANGE }) {
+export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, CHANGE }) {
   const projectId = z.string().optional().describe('Leave out for the open project.');
   const reg = (name, title, description, inputSchema, annotations, call) =>
     server.registerTool(name, { title, description, inputSchema, annotations }, tool(async (args) => text(await call(args))));
@@ -20,7 +20,8 @@ export function registerVideoEditTools(server, { tool, text, inApp, FREE, CHANGE
       'start, end, from, speed…), the Media bin, V1\'s pieces and cuts, and the video tracks. change.op is one of: move {clipId, start?, track?}, ' +
       'trim {clipId, edge: start|end, at}, split {clipId, at}, join {clipId} (with the touching piece after it), speed {clipId, speed 0.25-4}, ' +
       'freeze {clipId, at} (a 2 s freeze frame there), delete {clipId, ripple?}, set {clipId, fadeIn?, fadeOut?, blend?: normal|screen|multiply|overlay|add, ' +
-      'stabilise?, detached? (its sound no longer follows), blur?, box? {w,h} for a blur box}. Look, crop, keyframes and transitions: dhvani_app_edit_video_timeline. Free.',
+      'stabilise?, detached? (its sound no longer follows), blur?, box? {w,h} for a blur box, mask? {shape: ellipse|rect, x, y, w, h (shares of the clip\'s ' +
+      'picture), feather 0-0.5, invert?} or null}. Look, crop, keyframes and transitions: dhvani_app_edit_video_timeline. Free.',
     { projectId, change: z.record(z.string(), z.any()).optional() },
     CHANGE,
     (a) => inApp('clips', a)
@@ -73,6 +74,26 @@ export function registerVideoEditTools(server, { tool, text, inApp, FREE, CHANGE
     (a) => inApp('video_tracks', a)
   );
   reg(
+    'dhvani_app_cut_effects',
+    'Effects on the video\'s own cuts',
+    'Transitions on V1\'s cuts, where two shots of the one video meet (clips on V2 and up use dhvani_app_edit_video_timeline insert.transition instead). ' +
+      'kind: whip (smeared sideways like a fast pan), zoomBlur (rushes in big and soft), lightLeak (warm burst of light), flash (white), dip (to black); ' +
+      'strongest on the cut, gone seconds/2 either side (0.1-3, default 0.5). action read (the effects, V1\'s cuts and the kinds), set {at, kind or null ' +
+      'to take it off, seconds?} (any time, cut or not), all {kind, seconds?} (on every V1 cut). Free.',
+    { projectId, action: z.enum(['read', 'set', 'all']).optional(), at: z.number().min(0).optional(), kind: z.string().nullable().optional(), seconds: z.number().min(0.1).max(3).optional() },
+    CHANGE,
+    (a) => inApp('cut_effects', a)
+  );
+  reg(
+    'dhvani_app_edit_only',
+    'Edit a video with no dub',
+    'Turns a video project with no transcript and no dub into Edit only: Video edit opens on the Dub step with the video\'s own sound, and texts, clips, ' +
+      'transitions, looks and dhvani_app_export_video all work, with nothing transcribed or voiced. Transcribing and dubbing later still work. Free.',
+    { projectId },
+    CHANGE,
+    (a) => inApp('edit_only', a)
+  );
+  reg(
     'dhvani_app_lead_in',
     'Lead-in or cut the start',
     'leadIn: seconds of black and silence before everything (the dub, video and captions all start that much later, in the MP4 and DaVinci). ' +
@@ -94,11 +115,21 @@ export function registerVideoEditTools(server, { tool, text, inApp, FREE, CHANGE
   reg(
     'dhvani_app_generate_clip',
     'Make a clip with an image or video model',
-    'Makes a picture or a short video from a prompt with the image/video model set in Dhvani\'s API settings, and puts it on a video track at start. ' +
+    'Makes a picture or a short video from a prompt with the image/video model set in Dhvani\'s API settings (or model: another the gateway lists, ' +
+      'see dhvani_app_generation_models), and puts it on a video track at start. ' +
       'It may cost on that model\'s account: ask the user first. Returns at once; follow dhvani_app_project_status until task.state is done.',
-    { projectId, prompt: z.string(), kind: z.enum(['image', 'video']).optional(), start: z.number().min(0), seconds: z.number().min(0.5).max(30).optional(), track: z.number().int().min(2).optional() },
+    { projectId, prompt: z.string(), kind: z.enum(['image', 'video']).optional(), model: z.string().optional(), start: z.number().min(0), seconds: z.number().min(0.5).max(30).optional(), track: z.number().int().min(2).optional() },
     { ...CHANGE, openWorldHint: true },
     (a) => inApp('generate_clip', a)
+  );
+  reg(
+    'dhvani_app_generation_models',
+    'Image and video models on offer',
+    'The models the image (profile image) or video (profile video) gateway in Dhvani\'s API settings lists, and the one saved there. ' +
+      'Pass one as model to dhvani_app_generate_clip to make that clip with it. Free.',
+    { profile: z.enum(['image', 'video']).optional() },
+    { ...FREE, openWorldHint: true },
+    (a) => api(`/media-generation/models?profile=${a.profile === 'video' ? 'video' : 'image'}`)
   );
   reg(
     'dhvani_app_screen_text',

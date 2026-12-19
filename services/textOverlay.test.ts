@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BEHIND_PRESETS, drawTextItem, freeTextRow, normalizeFrame, TEXT_INS, TEXT_LOOPS, TEXT_OUTS, TEXT_TITLES, graphemes, inPose, loopPhaseAt, newTextItem, newBehindItem, newTitleItem, normalizeTextItems, outPose, textMotion, shiftColor, typedText } from './textOverlay.ts';
+import { BEHIND_PRESETS, drawTextItem, freeTextRow, normalizeFrame, TEXT_INS, TEXT_LOOPS, TEXT_OUTS, TEXT_TITLES, graphemes, inPose, loopPhaseAt, newTextItem, newBehindItem, newTitleItem, normalizeTextItems, outPose, textMotion, shiftColor, textAt, typedText, textKeyAt, textPlacedAt, setTextKey, hasTextKey } from './textOverlay.ts';
 
 test('newTextItem starts at the playhead, three seconds, inside the video', () => {
   const item = newTextItem(5, 60, 'a');
@@ -188,4 +188,27 @@ test('a new text goes below the texts shown with it, not on top of them', () => 
   assert.equal(freeTextRow([at(0.2, 0, 3, true)], 0, 3), 0.2);
   // Every row taken: the top one.
   assert.equal(freeTextRow([0.08, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8].map((y) => at(y)), 0, 3), 0.2);
+});
+test('word changes: the words swap at their time with a short flash; whip-in smears sideways', () => {
+  const [item] = normalizeTextItems([{ id: 'a', text: 'New', start: 2, end: 4, swaps: [{ at: 0.5, text: 'OLD' }, { at: 9, text: 'late' }] }]);
+  assert.deepEqual(item.swaps, [{ at: 0.5, text: 'OLD' }, { at: 1.95, text: 'late' }]);
+  assert.equal(textAt(item, 100).text, 'New');
+  const mid = textAt(item, 590);
+  assert.equal(mid.text, 'OLD');
+  assert.ok(mid.share > 0 && mid.share < 1);
+  assert.equal(textAt(item, 1000).share, 1);
+  assert.ok((inPose('whip', 0).smear ?? 0) > 1);
+  assert.ok((inPose('whipleft', 0).dx ?? 0) < 0);
+  assert.equal(inPose('whip', 1).smear, 0);
+});
+
+test('text keyframes: glide between keys, hold before and after, set and take away at a time', () => {
+  const [item] = normalizeTextItems([{ id: 'k', text: 'Hi', start: 2, end: 6, x: 0.5, y: 0.5, keys: { x: [{ t: 0, v: 0.2 }, { t: 2, v: 0.8 }], opacity: [{ t: 1, v: 9 }] } }]);
+  assert.equal(textKeyAt(item.keys?.x, 1, 0.5), 0.5);
+  assert.equal(textKeyAt(item.keys?.x, 3, 0.5), 0.8);
+  assert.equal(item.keys?.opacity?.[0].v, 1);
+  assert.equal(textPlacedAt(item, 3).x, 0.5);
+  const more = setTextKey(item.keys, 'y', 1, 0.3);
+  assert.equal(hasTextKey(more, 'y', 1.01), true);
+  assert.equal(setTextKey(more, 'y', 1, null)?.y, undefined);
 });

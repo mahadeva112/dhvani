@@ -1,3 +1,4 @@
+import { maskCss } from '../services/clipMask';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Droplets, Layers, Image as ImageIcon, ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, Clapperboard, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Images, Languages, Link2, Loader2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
@@ -1417,7 +1418,10 @@ export const useVideoInsertLanes = (
             const d = clip.dissolve ?? 0;
             const kind = transitionKind(clip);
             if (!kind || !clipBefore(clip, onTrack, limit) || !lane.onScreen(clip.start - d / 2, clip.start + d / 2)) return null;
-            const name = kind === 'dissolve' ? 'Cross dissolve' : kind === 'black' ? 'Dip to black' : 'Dip to white';
+            const name =
+              kind === 'dissolve' ? 'Cross dissolve' : kind === 'black' ? 'Dip to black' : kind === 'white' ? 'Dip to white'
+                : kind.startsWith('whip') ? 'Whip pan' : kind === 'zoomBlur' ? 'Zoom blur' : kind === 'lightLeak' ? 'Light leak'
+                  : kind.startsWith('wipe') ? 'Wipe' : kind.startsWith('slide') ? 'Slide' : 'Iris';
             return (
               <button
                 key={`x-${clip.id}`}
@@ -1434,7 +1438,9 @@ export const useVideoInsertLanes = (
                       ? 'linear-gradient(90deg, rgba(0,0,0,.15), #000 50%, rgba(0,0,0,.15))'
                       : kind === 'white'
                         ? 'linear-gradient(90deg, rgba(255,255,255,.15), rgba(255,255,255,.85) 50%, rgba(255,255,255,.15))'
-                        : 'repeating-linear-gradient(135deg, rgba(255,255,255,.3) 0 4px, rgba(255,255,255,.12) 4px 8px)',
+                        : kind === 'lightLeak'
+                          ? 'linear-gradient(90deg, rgba(255,179,71,.25), rgba(255,111,97,.85) 50%, rgba(255,179,71,.25))'
+                          : 'repeating-linear-gradient(135deg, rgba(255,255,255,.3) 0 4px, rgba(255,255,255,.12) 4px 8px)',
                   textShadow: '0 1px 2px #000',
                 }}
               >
@@ -1731,6 +1737,9 @@ const ClipMenu: React.FC<{
             { label: 'Cross dissolve', on: () => onTransition('dissolve'), checked: kind === 'dissolve', disabled: locked },
             { label: 'Dip to black', on: () => onTransition('black'), checked: kind === 'black', disabled: locked },
             { label: 'Dip to white', on: () => onTransition('white'), checked: kind === 'white', disabled: locked },
+            { label: 'Whip pan', on: () => onTransition('whipLeft'), checked: kind === 'whipLeft' || kind === 'whipRight', disabled: locked },
+            { label: 'Zoom blur', on: () => onTransition('zoomBlur'), checked: kind === 'zoomBlur', disabled: locked },
+            { label: 'Light leak', on: () => onTransition('lightLeak'), checked: kind === 'lightLeak', disabled: locked },
           ] as MenuItem[],
         ]
       : []),
@@ -1865,12 +1874,12 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
     const b = box.current;
     const v = img.current;
     if (!b || !v) return;
-    const alpha = layerAlpha(layer, t);
+    const shownPart = revealCss(layer, t, b.offsetWidth || undefined);
+    const alpha = layerAlpha(layer, t) * (shownPart.opacity ?? 1);
     b.style.opacity = String(alpha);
     b.style.visibility = alpha > 0 ? 'visible' : 'hidden';
-    const dip = dipCss(layerDip(layer, t));
+    const dip = [dipCss(layerDip(layer, t)), shownPart.filter ?? ''].filter(Boolean).join(' ');
     if (b.style.filter !== dip) b.style.filter = dip;
-    const shownPart = revealCss(layer, t);
     if (b.style.clipPath !== shownPart.clipPath) b.style.clipPath = shownPart.clipPath;
     if (b.style.transform !== shownPart.transform) b.style.transform = shownPart.transform;
     if (moving) {
@@ -1904,6 +1913,8 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
           width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',
           aspectRatio: size ? `${size.w} / ${size.h}` : undefined,
           objectFit: 'fill',
+          // A mask: the same shape the MP4 cuts (a small picture of it, stretched over the clip's picture).
+          ...(layer.mask && { WebkitMaskImage: maskCss(layer.mask).maskImage, maskImage: maskCss(layer.mask).maskImage, WebkitMaskSize: '100% 100%', maskSize: '100% 100%' }),
           clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
           transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
         }}
@@ -1925,13 +1936,13 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     const b = box.current;
     const v = video.current;
     if (!b || !v) return;
-    const alpha = layerAlpha(layer, t);
+    const shownPart = revealCss(layer, t, b.offsetWidth || undefined);
+    const alpha = layerAlpha(layer, t) * (shownPart.opacity ?? 1);
     b.style.opacity = String(alpha);
     b.style.visibility = alpha > 0 ? 'visible' : 'hidden';
-    const dip = dipCss(layerDip(layer, t));
+    const dip = [dipCss(layerDip(layer, t)), shownPart.filter ?? ''].filter(Boolean).join(' ');
     if (b.style.filter !== dip) b.style.filter = dip;
     // A wipe, slide or iris coming in: what of the frame it shows, and where it is.
-    const shownPart = revealCss(layer, t);
     if (b.style.clipPath !== shownPart.clipPath) b.style.clipPath = shownPart.clipPath;
     if (b.style.transform !== shownPart.transform) b.style.transform = shownPart.transform;
     if (moving) {
@@ -1994,6 +2005,8 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
           width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',
           aspectRatio: size ? `${size.w} / ${size.h}` : undefined,
           objectFit: 'fill',
+          // A mask: the same shape the MP4 cuts (a small picture of it, stretched over the clip's picture).
+          ...(layer.mask && { WebkitMaskImage: maskCss(layer.mask).maskImage, maskImage: maskCss(layer.mask).maskImage, WebkitMaskSize: '100% 100%', maskSize: '100% 100%' }),
           clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
           // Keyframed, follow() sets it every frame.
           transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,

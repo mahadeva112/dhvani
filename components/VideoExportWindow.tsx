@@ -25,6 +25,7 @@ import { keptLength, type SaidWord, type VideoInsert, type VideoMix, type VideoT
 import type { TextItem } from '../services/textOverlay';
 import { cropPath, cropSize, type VideoFrame } from '../services/videoFrame';
 import type { VideoLook } from '../services/videoLooks';
+import type { CutFx } from '../services/cutFx';
 import type { ClipKeys, ClipTransform } from '../services/videoEdit';
 import { useVideoTools, videoToolsMb } from '../services/videoTools';
 
@@ -121,6 +122,8 @@ export const VideoExportWindow: React.FC<{
   /** Text over the picture (the Text tab), always drawn in. */
   texts?: TextItem[];
   looks?: VideoLook[];
+  /** Effects on V1's cuts. */
+  cutFx?: CutFx[];
   transform?: ClipTransform | null;
   /** V1's keyframes, on the dub's clock. */
   transformKeys?: ClipKeys | null;
@@ -149,7 +152,9 @@ export const VideoExportWindow: React.FC<{
   } | null;
   /** This project, for "Add to queue". */
   queueInfo?: { jobId: string; project: string } | null;
-}> = ({ auto = null, queueInfo = null, onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, pauseOnly = false, audioReady, captions, words, style, trim, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
+  /** Edit only: no dub, so no lip sync; the sound is the video's own. */
+  editOnly?: boolean;
+}> = ({ auto = null, queueInfo = null, editOnly = false, onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, pauseOnly = false, audioReady, captions, words, style, trim, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], cutFx = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
   // What the file is made as (pack 3): a preset's settings, or the user's own; the last export's to start with.
   const [settings, setSettings] = useState<ExportSettings>(() => {
     const start = auto?.settings ? cleanSettings(auto.settings) : auto?.quality ? { ...DEFAULT_SETTINGS, quality: auto.quality } : readSettings();
@@ -177,7 +182,9 @@ export const VideoExportWindow: React.FC<{
     writeOwnPresets(next);
   };
   const height = settings.height === null || !(videoSize && settings.height < videoSize.height) ? 'same' : String(settings.height);
-  const [autoDialogue, setAutoDialogue] = useState(auto?.autoDialogue ?? true);
+  const [autoDialogueOn, setAutoDialogue] = useState(auto?.autoDialogue ?? true);
+  // Edit only has no dub to time to the speaker: lip sync never runs.
+  const autoDialogue = autoDialogueOn && !editOnly;
   const { status: tools, install: installTools } = useVideoTools();
   const { items: queue } = useRenderQueue();
   const left = queueLeft(queue);
@@ -291,6 +298,7 @@ export const VideoExportWindow: React.FC<{
         tracks,
         texts,
         looks,
+        cutFx,
         transform,
         transformKeys,
         crop: framed && frame && videoSize ? { width: framed.width, height: framed.height, path: cropPath(frame, videoSize, framed, kept) } : null,
@@ -433,7 +441,9 @@ export const VideoExportWindow: React.FC<{
           )}
           <span>
             <span className="text-slate-500">Sound </span>
-            {withTracks && trackCount > 0 ? `the dub and ${trackCount} track${trackCount === 1 ? '' : 's'}` : mix.original ? 'the dub over the original' : 'the dub, as you hear it'}
+            {editOnly
+              ? withTracks && trackCount > 0 ? `the video's own and ${trackCount} track${trackCount === 1 ? '' : 's'}` : "the video's own"
+              : withTracks && trackCount > 0 ? `the dub and ${trackCount} track${trackCount === 1 ? '' : 's'}` : mix.original ? 'the dub over the original' : 'the dub, as you hear it'}
           </span>
         </div>
 
@@ -586,9 +596,9 @@ export const VideoExportWindow: React.FC<{
             <div className={grid}>
               <span className={label}>Sound</span>
               <span className="text-[12px] text-slate-300 leading-snug" title="Set in the Mix tab">
-                The dub
+                {editOnly ? "The video's own sound" : 'The dub'}
                 {withTracks && trackCount > 0 ? ` + ${trackCount} track${trackCount === 1 ? '' : 's'}` : ''}
-                {mix.original ? ` + the video's own sound at ${mix.originalDb} dB` : ''}
+                {mix.original && !editOnly ? ` + the video's own sound at ${mix.originalDb} dB` : ''}
                 {duck && ((withTracks && trackCount > 0) || mix.original) ? `, dipping ${mix.duckDb} dB under speech` : ''}
               </span>
               <span className={label}>Audio</span>
@@ -636,11 +646,11 @@ export const VideoExportWindow: React.FC<{
                   None
                 </button>
               </div>
-              <span className={label}>Lip sync</span>
-              <label className="flex items-center gap-2 text-xs text-slate-200">
+              {!editOnly && <span className={label}>Lip sync</span>}
+              {!editOnly && <label className="flex items-center gap-2 text-xs text-slate-200">
                 <input type="checkbox" checked={autoDialogue} onChange={e => setAutoDialogue(e.target.checked)} />
                 {pauseOnly ? 'Match pauses only · dialogue already retimed' : 'Auto dialogue sync · 100–110%'}
-              </label>
+              </label>}
               {autoDialogue && tools && tools.state !== 'ready' && tools.state !== 'unmanaged' && (
                 <>
                   <span />
