@@ -12,9 +12,10 @@ import type { TextItem } from '../services/textOverlay';
 import type { LaneClock } from './SyncEditTimeline';
 import { formatTimecode } from './TimelineControls';
 import {
-  aspectOf, EMPTY_BOARD, fullPrompt, MAX_REF_BYTES, MAX_REFS, placeSpots, PLACEMENT_LABEL, ROLE_HINT, ROLE_LABEL,
-  type Density, type Placement, type ReferenceBoard, type ReferenceScreen,
+  aspectOf, EMPTY_BOARD, fullPrompt, MAX_REF_BYTES, MAX_REFS, placeSpots, PLACEMENT_LABEL, ROLE_HINT, ROLE_LABEL, titleItem, WANT_ALL, withMotion,
+  type Density, type DirectorWant, type Placement, type ReferenceBoard, type ReferenceScreen, type TitleSpot, type VisualSpot,
 } from '../services/visualDirector';
+import type { DynamicZoom } from '../services/videoEdit';
 import { describeRefs, planVisuals, stillFromPicture } from '../services/visualDirectorApi';
 
 /*
@@ -46,6 +47,8 @@ export interface GenerateBox extends HeldSpan {
   retake?: string;
   /** Visual Director: why this spot (shown on the box). */
   reason?: string;
+  /** A picture's slow move once it lands (Visual Director's Motion). */
+  motion?: DynamicZoom;
   /** Where the clip sits in the picture; full when unset. */
   placement?: Placement;
   /** A reference board picture this spot uses (its role says how). */
@@ -66,7 +69,14 @@ export interface DirectorSource {
   language?: string;
   /** The board is kept per project while the app is open. */
   projectKey: string;
+  /** The texts on the timeline now, so a title goes on a row none of them holds. */
+  texts?: () => TextItem[];
+  /** Puts accepted titles on the timeline as texts (one change: one Undo takes them back). */
+  addTexts?: (items: TextItem[]) => void;
 }
+
+/** A title Suggest visuals offers, waiting for Accept or Skip. */
+export type TitleSuggestion = TitleSpot & { id: string };
 
 const boards = new Map<string, ReferenceBoard>();
 
@@ -80,7 +90,7 @@ const STOPPED = 'Stopped when Video edit closed: nothing was placed.';
 const toSaved = (boxes: GenerateBox[], takes: Record<string, Takes>, regens: RegenGroup[]): VideoGenerations | null => {
   if (boxes.length === 0 && Object.keys(takes).length === 0 && regens.length === 0) return null;
   return {
-    boxes: boxes.map(({ id, track, start, end, kind, prompt, useFrame, reference, model, error, retake, state, reason, placement, refId, accepted, regen }) => ({
+    boxes: boxes.map(({ id, track, start, end, kind, prompt, useFrame, reference, model, error, retake, state, reason, placement, motion, refId, accepted, regen }) => ({
       id, track, start, end, kind, prompt, useFrame, reference,
       ...(model && { model }),
       error: state === 'running' ? STOPPED : error,
@@ -88,6 +98,7 @@ const toSaved = (boxes: GenerateBox[], takes: Record<string, Takes>, regens: Reg
       ...(state === 'suggested' && { suggested: true }),
       ...(reason && { reason }),
       ...(placement && { placement }),
+      ...(motion && { motion }),
       ...(refId && { refId }),
       ...(accepted && { accepted }),
       ...(regen && { regen }),
@@ -101,7 +112,7 @@ const fingerprint = (boxes: GenerateBox[], takes: Record<string, Takes>, regens:
   JSON.stringify([
     regens.map(({ shots, ...g }) => [g, shots.map(({ thumb, ...shot }) => [shot, thumb?.length ?? 0])]),
     boxes.map((b) => [b.id, b.track, b.start, b.end, b.kind, b.prompt, b.useFrame, b.reference?.name ?? '', b.reference?.size ?? 0, b.model ?? '',
-      b.state === 'running' ? STOPPED : b.error, b.state === 'suggested', b.retake ?? '', b.reason ?? '', b.placement ?? '', b.refId ?? '', Boolean(b.accepted), b.regen ?? null]),
+      b.state === 'running' ? STOPPED : b.error, b.state === 'suggested', b.retake ?? '', b.reason ?? '', b.placement ?? '', b.motion ?? '', b.refId ?? '', Boolean(b.accepted), b.regen ?? null]),
     Object.entries(takes).map(([id, t]) => [id, t.prompt, t.kind, t.files.length, t.shown, t.models ?? []]),
   ]);
 
@@ -225,6 +236,11 @@ export const useGenerateBoxes = ({
       return value;
     });
   const [planning, setPlanning] = useState(false);
+  /** What Suggest visuals adds, and how much (the Suggestions panel's chips). */
+  const [want, setWant] = useState<DirectorWant>(WANT_ALL);
+  const [density, setDensity] = useState<Density>('medium');
+  /** Titles offered and not yet taken or skipped (not kept with the project: Suggest again brings them back). */
+  const [titleSpots, setTitleSpots] = useState<TitleSuggestion[]>([]);
   const [reading, setReading] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
   const planTask = useRef<AbortController | null>(null);
@@ -518,7 +534,7 @@ export const useGenerateBoxes = ({
   /* ---- Visual Director ---- */
 
   /** Suggest visuals: spots from what is said, as suggested boxes; earlier suggestions nobody took are replaced. */
-  const suggest = async (density: Density = 'medium') => {
+  const suggest = async (amount: Density = density, wanted: DirectorWant = want) => {
     if (!director) return onMessage('Open a project with a dub or captions to suggest visuals.');
     const lines = director.lines().filter((l) => l.text.trim() && l.end > l.start && l.start < limit);
     if (!lines.length) return onMessage('Nothing is said on the timeline yet: Visual Director reads the captions.');
@@ -529,21 +545,26 @@ export const useGenerateBoxes = ({
     onMessage('Visual Director is reading what is said…');
     try {
       const { board: now } = latest.current;
-      const { spots } = await planVisuals(
+      const planned = await planVisuals(
         {
           lines: lines.map(({ start, end, text }) => ({ start, end, text })),
           language: director.language,
-          density,
+          density: amount,
           aspect: aspectOf(pictureSize),
           bible: now.bible,
           refs: now.refs.map(({ id, role, note }) => ({ id, role, note })),
           limit,
+          want: wanted,
         },
         task.signal
       );
       if (task.signal.aborted) return;
+      const titles = (wanted.titles ? planned.titles ?? [] : []).map((t) => ({ ...t, id: crypto.randomUUID() }));
+      setTitleSpots(titles);
       const kept = latest.current.boxes.filter((box) => box.state !== 'suggested');
-      const placed = placeSpots(spots, { clips, held: kept.filter((box) => !box.retake), limit, top, locked });
+      // Each picture with its slow move (when Motion is on), none moving like the one before.
+      const spots: VisualSpot[] = wanted.motion ? withMotion(planned.spots) : planned.spots.map(({ motion: _m, ...spot }) => spot);
+      const placed = wanted.pictures ? placeSpots(spots, { clips, held: kept.filter((box) => !box.retake), limit, top, locked }) : [];
       const fresh: GenerateBox[] = placed.map((spot) => ({
         id: crypto.randomUUID(),
         track: spot.track,
@@ -558,14 +579,16 @@ export const useGenerateBoxes = ({
         error: '',
         reason: spot.reason,
         placement: spot.placement,
+        ...(spot.motion && { motion: spot.motion }),
         ...(spot.ref && { refId: spot.ref }),
       }));
       setBoxes([...kept, ...fresh]);
-      const lost = spots.length - placed.length;
+      const lost = (wanted.pictures ? spots.length : 0) - placed.length;
+      const parts = [fresh.length ? `${fresh.length} picture${fresh.length === 1 ? '' : 's'}` : '', titles.length ? `${titles.length} title${titles.length === 1 ? '' : 's'}` : ''].filter(Boolean);
       onMessage(
-        fresh.length
-          ? `${fresh.length} suggestion${fresh.length === 1 ? '' : 's'} on the timeline${lost ? ` (${lost} had no room)` : ''}: click one to read why, then Accept or Skip.`
-          : 'Visual Director found no spot that needs a picture.'
+        parts.length
+          ? `${parts.join(' and ')} suggested${lost ? ` (${lost} picture${lost === 1 ? '' : 's'} had no room)` : ''}: Accept or Skip each in Suggestions, or Make all.`
+          : 'Visual Director found nothing that needs a picture or a title.'
       );
     } catch (error) {
       if (task.signal.aborted || aborted(error)) return;
@@ -586,7 +609,34 @@ export const useGenerateBoxes = ({
   const skip = (id: string) => drop(id);
   const acceptedBoxes = boxes.filter((box) => box.accepted && (box.state === 'draft' || box.state === 'failed'));
   const generateAccepted = () => acceptedBoxes.forEach((box) => void run(box.id));
-  const clearSuggestions = () => setBoxes((list) => list.filter((box) => box.state !== 'suggested'));
+  const clearSuggestions = () => {
+    setBoxes((list) => list.filter((box) => box.state !== 'suggested'));
+    setTitleSpots([]);
+  };
+  /** Titles cost nothing: Accept puts them on the timeline at once, all in one change. */
+  const placeTitles = (ids: string[]) => {
+    const add = director?.addTexts;
+    const taking = titleSpots.filter((t) => ids.includes(t.id));
+    if (!add || taking.length === 0) return 0;
+    const items: TextItem[] = [];
+    for (const t of taking) items.push(titleItem(t, [...(director?.texts?.() ?? []), ...items], limit));
+    add(items);
+    setTitleSpots((list) => list.filter((t) => !ids.includes(t.id)));
+    return items.length;
+  };
+  const acceptTitle = (id: string) => {
+    if (placeTitles([id])) onMessage('The title is on the timeline: change its words, look or animation in the Inspector.');
+  };
+  const skipTitle = (id: string) => setTitleSpots((list) => list.filter((t) => t.id !== id));
+  /** Make all: every title on the timeline, every suggested and accepted picture made (each lands when ready). */
+  const makeAll = () => {
+    const titles = placeTitles(titleSpots.map((t) => t.id));
+    const pictures = boxes.filter((box) => box.state === 'suggested' || (box.accepted && (box.state === 'draft' || box.state === 'failed'))).length;
+    setBoxes((list) => list.map((box) => (box.state === 'suggested' || (box.accepted && (box.state === 'draft' || box.state === 'failed')) ? { ...box, state: 'draft', accepted: true, go: true } : box)));
+    setOpen(null);
+    const parts = [titles ? `${titles} title${titles === 1 ? '' : 's'} placed` : '', pictures ? `${pictures} picture${pictures === 1 ? '' : 's'} being made (each lands when ready; keep editing)` : ''].filter(Boolean);
+    onMessage(parts.length ? `${parts.join(' · ')}.` : 'Nothing to make: Suggest first.');
+  };
 
   /* ---- reference board ---- */
 
@@ -992,7 +1042,21 @@ export const useGenerateBoxes = ({
     director: {
       available: Boolean(director),
       planning,
-      suggest: (density?: Density) => void suggest(density),
+      suggest: (amount?: Density, wanted?: DirectorWant) => void suggest(amount, wanted),
+      want,
+      setWant,
+      density,
+      setDensity,
+      titles: titleSpots,
+      acceptTitle,
+      skipTitle,
+      /** The pictures suggested or accepted, in time order, for the Suggestions panel. */
+      pictures: boxes
+        .filter((box) => !box.retake && !box.regen && (box.state === 'suggested' || box.reason || box.accepted))
+        .sort((a, b) => a.start - b.start),
+      acceptBox: accept,
+      skipBox: skip,
+      makeAll,
       suggestedCount: boxes.filter((box) => box.state === 'suggested').length,
       acceptedCount: acceptedBoxes.length,
       generateAccepted,

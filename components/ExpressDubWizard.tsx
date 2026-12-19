@@ -123,7 +123,7 @@ import { aiSrtOptions, srtStats, type AiSrtAsk } from '../services/aiSubtitles';
 import { cuesForExport, editedSrt, fingerprint, subtitleEditKey } from '../services/subtitleEdits';
 import { reportError } from '../services/errorPopup';
 import { DavinciExportWindow } from './DavinciExportWindow';
-import { davinciInserts } from '../services/davinciExport';
+import { davinciInserts, davinciLeftOut } from '../services/davinciExport';
 import { timelineMapper } from '../services/playbackTimeline';
 import { ReviewWaveformPlayer } from './ReviewWaveformPlayer';
 import { GrammarCheckButton, GrammarPanel, type GrammarScope } from './review/GrammarPanel';
@@ -5917,7 +5917,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   title="Export for DaVinci Resolve: a timeline with each line in place, the dub and the subtitles. Works in the free version."
                   className="h-9 px-3 flex items-center gap-1.5 rounded-lg border border-slate-700 text-[12.5px] font-medium text-slate-200 hover:text-white hover:bg-slate-800 whitespace-nowrap transition-colors disabled:opacity-40 cursor-default"
                 >
-                  <FileOutput className="w-3.5 h-3.5" /> DaVinci
+                  <FileOutput className="w-3.5 h-3.5" /> <span className="@max-[800px]:sr-only">DaVinci</span>
                 </button>
                 <SaveScriptMenu
                   compact
@@ -6476,16 +6476,16 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     type="button"
                     onClick={() => setDavinciOpen(true)}
                     title={info.trim ? 'Export for DaVinci Resolve: the timeline as cut here (the trim and V1 pieces cut out)' : 'Export for DaVinci Resolve: the dub, the captions and the video on a timeline'}
-                    className="h-8 px-3 rounded-lg border border-edge text-[12.5px] font-medium text-slate-200 hover:text-white hover:bg-slate-800 flex items-center gap-1.5 cursor-default"
+                    className="h-8 px-3 rounded-lg border border-edge text-[12.5px] font-medium text-slate-200 hover:text-white hover:bg-slate-800 flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-default"
                   >
-                    <FileOutput className="w-3.5 h-3.5" /> DaVinci
+                    <FileOutput className="w-3.5 h-3.5" /> <span className="@max-[800px]:sr-only">DaVinci</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setVideoExportOpen(true)}
                     title="Make an MP4: the video with the dub and the captions"
                     // Video edit's one accent (Mock D, 2026-12-18): the app's indigo, as everything picked or on.
-                    className="h-8 px-3 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-[12.5px] font-semibold text-white flex items-center gap-1.5 cursor-default"
+                    className="h-8 px-3 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-[12.5px] font-semibold text-white flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-default"
                   >
                     <Film className="w-3.5 h-3.5" /> Export MP4
                   </button>
@@ -7041,6 +7041,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           videoOff={Boolean(activeJob.videoTracks?.v1Off)}
           screenStills={davinciStills}
           leadIn={activeJob.leadIn ?? 0}
+          videoTransform={activeJob.videoTransform ?? null}
+          frame={activeJob.videoFrame ? normalizeFrame(activeJob.videoFrame) : null}
+          leftOut={davinciLeftOut({ looks: activeJob.videoLooks, cutFx: activeJob.videoCutFx, mix: activeJob.videoMix, texts: activeJob.videoTexts, captionStyle: activeJob.captionStyle })}
           cut={activeJob.videoTrim ?? null}
           edits={activeJob.syncEdits}
           projectKey={activeJob.id}

@@ -555,6 +555,8 @@ export interface SavedGenerateBox extends HeldSpan {
   /** Visual Director: why this spot, where the clip sits, the board picture used, accepted for "Generate accepted". */
   reason?: string;
   placement?: string;
+  /** A picture's slow move once it lands (Visual Director). */
+  motion?: DynamicZoom;
   refId?: string;
   accepted?: boolean;
   /** Regenerate in the dub language: the group and shot it makes (-1: the box that holds a group not made yet). */
@@ -607,6 +609,7 @@ export const cleanGenerations = (raw: unknown, clipIds: ReadonlySet<string>): Vi
       ...(b.suggested === true && { suggested: true }),
       ...(typeof b.reason === 'string' && b.reason && { reason: b.reason }),
       ...(typeof b.placement === 'string' && b.placement && { placement: b.placement }),
+      ...(['in', 'out', 'panLeft', 'panRight'].includes(b.motion as string) && { motion: b.motion as DynamicZoom }),
       ...(typeof b.refId === 'string' && b.refId && { refId: b.refId }),
       ...(b.accepted === true && { accepted: true }),
       ...(b.regen && typeof b.regen.group === 'string' && Number.isInteger(b.regen.shot) && { regen: { group: b.regen.group, shot: b.regen.shot } }),

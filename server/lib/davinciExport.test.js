@@ -238,6 +238,28 @@ test('a cut off whole frames still ends every clip on its last frame, not one pa
   assert.match(out, /<sequence format="r1" duration="735\/25s"/);
 });
 
+test('a picture on V2 goes in as a still: no length, no rate, fades and dissolves with no end to its file', () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 60, start: 0, hasVideo: true, hasAudio: true, width: 1920, height: 1080, rate: '25', sampleRate: 48000, channels: 2 };
+  const pic = { image: true, hasVideo: true, hasAudio: false, width: 800, height: 600, duration: null, rate: null, timecode: null, startSeconds: 0 };
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 60, sampleRate: 48000, channels: 1, lines: [] }],
+    video,
+    inserts: [
+      { file: path.join(dir, 'card.png'), info: pic, track: 2, start: 10, from: 3, length: 4, enabled: true, speed: 2, fadeIn: 1, fadeOut: 0 },
+      { file: path.join(dir, 'card.png'), info: pic, track: 2, start: 14, from: 0, length: 4, enabled: true, dissolve: 1 },
+    ],
+  });
+  assert.match(out, /<format id="r\d+" name="FFVideoFormatRateUndefined" width="800" height="600"\/>/);
+  assert.match(out, /<asset id="s\d+" name="card.png" start="0s" duration="0s" hasVideo="1"/);
+  // Its in point and speed are let go; the fade and the dissolve still come in.
+  assert.doesNotMatch(out, /timeMap/);
+  assert.match(out, /name="card.png" offset="[^"]+" start="0s"/);
+  assert.equal((out.match(/name="Cross Dissolve" offset/g) || []).length, 2);
+});
+
 test('cutClips shortens clips across the cut, leaves out those outside it and moves the rest', () => {
   const { inserts, insertSounds, stills } = cutClips(
     {
@@ -672,4 +694,86 @@ test('a volume line (pack 6) goes to Resolve as keyframes of the clip volume, on
   assert.match(out, /<keyframe time="100\/25s" value="-3\.0dB"\/>/, 'the point at file 4 s, 2 s into the clip');
   assert.match(out, /<keyframe time="150\/25s" value="-15\.0dB"\/>/);
   assert.match(out, /<keyframe time="300\/25s" value="-15\.0dB"\/>/, 'held to the end');
+});
+
+test('a dip to black between two clips comes in as Fade To Color (Resolve: Dip To Color Dissolve); white gets a note', () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const shot = { duration: 30, start: 0, hasVideo: true, hasAudio: false, width: 1920, height: 1080, rate: '25' };
+  const notes = [];
+  const build = (dip) =>
+    buildFcpxml({
+      title: 'Talk',
+      fps: '25',
+      tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 60, sampleRate: 48000, channels: 1, lines: [] }],
+      inserts: [
+        { file: path.join(dir, 'a.mp4'), info: shot, track: 2, start: 10, from: 5, length: 4, enabled: true },
+        { file: path.join(dir, 'b.mp4'), info: shot, track: 2, start: 14, from: 5, length: 4, enabled: true, dissolve: 1, dip },
+      ],
+      onNote: (n) => notes.push(n),
+    });
+  const black = build('black');
+  assert.match(black, /<effect id="x2" name="Fade To Color" uid="[^"]*Fade To Color\.motr"\/>/);
+  assert.match(black, /<transition name="Fade To Color" offset="[^"]+" duration="24\/25s"><filter-video ref="x2" name="Fade To Color"\/><\/transition>/);
+  assert.doesNotMatch(black, /name="Cross Dissolve"/);
+  assert.equal(notes.length, 0);
+  build('white');
+  assert.match(notes.join(' '), /dip to white/);
+});
+
+test("V1's own transform goes on its clip, keyframes moved to the clip's time", () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 60, start: 0, hasVideo: true, hasAudio: true, width: 1920, height: 1080, rate: '25', sampleRate: 48000, channels: 2 };
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 60, sampleRate: 48000, channels: 1, lines: [] }],
+    video,
+    videoTransform: { zoom: 1.5, x: 0.1, y: 0, rotation: 0, keys: { zoom: [{ t: 20, v: 1 }, { t: 30, v: 2 }] } },
+    cut: { start: 10, end: 50 },
+  });
+  // The V1 clip starts at 10 s of the original: the keys at 20 s and 30 s are 10 s and 20 s into it (frames 500 and 750 of its file).
+  assert.match(out, /<asset-clip ref="s1" name="Talk - original.mp4"[^>]*>\n\s*<adjust-transform position="17\.7778 0" scale="1 1" rotation="0">/);
+  assert.match(out, /<keyframe time="500\/25s" value="1 1"\/>/);
+  assert.match(out, /<keyframe time="750\/25s" value="2 2"\/>/);
+  // Nothing changed: no transform.
+  const plain = buildFcpxml({ title: 'Talk', fps: '25', tracks: [], video, videoTransform: { zoom: 1, x: 0, y: 0, rotation: 0 } });
+  assert.doesNotMatch(plain, /adjust-transform/);
+});
+
+test('a 9:16 Frame makes the timeline its window, V1 filled to it and moved as the window sits; texts on the window stay put', () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 60, start: 0, hasVideo: true, hasAudio: true, width: 1920, height: 1080, rate: '25', sampleRate: 48000, channels: 2 };
+  const card = { duration: 4, start: 0, hasVideo: true, hasAudio: false, width: 606, height: 1080, rate: '25' };
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 60, sampleRate: 48000, channels: 1, lines: [] }],
+    video,
+    frame: { ratio: '9:16', x: 0, y: 0.5, keys: [] },
+    inserts: [{ file: path.join(dir, 'Talk - text 1.mov'), info: card, track: 3, start: 1, from: 0, length: 4, enabled: true, onWindow: true }],
+  });
+  assert.match(out, /<format id="r1" name="Dhvani 1080p25" frameDuration="1\/25s" width="606" height="1080"\/>/);
+  // V1 keeps a 1920 × 1080 format of its own; scaled back from Resolve's fit (606 / 1920) and moved so the window's left edge is the picture's.
+  assert.match(out, /<format id="r2" name="Dhvani 1080p25" frameDuration="1\/25s" width="1920" height="1080"\/>/);
+  assert.match(out, /<asset id="s1" name="Talk - original.mp4" [^>]*format="r2"/);
+  assert.match(out, /<adjust-transform position="60\.8333 0" scale="3\.1683 3\.1683" rotation="0"\/>/);
+  // The text made at the window's size: no transform.
+  assert.match(out, /name="Talk - text 1.mov" offset="[^"]+" start="0s" duration="100\/25s"\/>/);
+});
+
+test('a Frame window that glides moves every picture with keyframes at its keys and the clip ends', () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 10, start: 0, hasVideo: true, hasAudio: true, width: 1920, height: 1080, rate: '25', sampleRate: 48000, channels: 2 };
+  const out = buildFcpxml({
+    title: 'Talk',
+    fps: '25',
+    tracks: [],
+    video,
+    frame: { ratio: '1:1', x: 0.5, y: 0.5, keys: [{ t: 2, x: 0, y: 0.5 }, { t: 6, x: 1, y: 0.5 }] },
+  });
+  // Square window 1080 × 1080: from its left end (shift 420 px) to its right end (−420 px), held outside.
+  assert.match(out, /<keyframe time="0s" value="38\.8889 0"\/>/);
+  assert.match(out, /<keyframe time="50\/25s" value="38\.8889 0"\/>/);
+  assert.match(out, /<keyframe time="150\/25s" value="-38\.8889 0"\/>/);
+  assert.match(out, /<keyframe time="250\/25s" value="-38\.8889 0"\/>/);
 });

@@ -196,8 +196,12 @@ const soundSpeed = (part) => Math.min(4, Math.max(0.25, Number(part.speed) || 1)
  *   keyframeAnimation in the clip's own time, position from x and y at
  *   either one's keyframe times; opacity keys times the fades.
  */
-export const clipAdjustments = (clip, { from, len, picture, t, assetStart = 0, fadeIn = 0, fadeOut = 0, toFrames = null }) => {
+export const clipAdjustments = (clip, { from, len, picture, t, assetStart = 0, fadeIn = 0, fadeOut = 0, toFrames = null, frameView = null }) => {
   const look = clipLook(clip);
+  // With Video edit's Frame the timeline is its window (`frameView.view`): Resolve fits each clip in
+  // that, so the zoom is scaled back to the size it had in the whole picture, and every clip moves as
+  // the window does (`frameView.shiftAt(s)`: pixels of the picture, s seconds into the clip).
+  const view = frameView?.view ?? picture;
   const out = [];
   const speed = clip.freeze ? 0 : Math.min(4, Math.max(0.25, Number(clip.speed) || 1));
   let start = from;
@@ -236,8 +240,8 @@ export const clipAdjustments = (clip, { from, len, picture, t, assetStart = 0, f
   const cropKeyed = ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some((p) => keys?.[p]?.length > 0);
   if (cropKeyed || left > 0 || right > 0 || top > 0 || bottom > 0) {
     const size = clip.info?.width > 0 && clip.info?.height > 0 ? { width: clip.info.width, height: clip.info.height } : picture;
-    const { w, h } = layerPlacement(look, size, picture);
-    const pct = (share, side) => dec(((Math.min(0.45, Math.max(0, share)) * side) / picture.height) * 100);
+    const { w, h } = layerPlacement(look, size, view);
+    const pct = (share, side) => dec(((Math.min(0.45, Math.max(0, share)) * side) / view.height) * 100);
     if (cropKeyed) {
       const sides = [
         ['left', 'cropLeft', left, w],
@@ -271,10 +275,19 @@ export const clipAdjustments = (clip, { from, len, picture, t, assetStart = 0, f
     '    </keyframeAnimation>',
     '  </param>',
   ];
-  const posOf = (s) => `${dec(((keyValue(keys?.x, s, x) * picture.width) / picture.height) * 100)} ${dec(-keyValue(keys?.y, s, y) * 100)}`;
-  const scaleOf = (s) => `${dec(keyValue(keys?.zoom, s, zoom))} ${dec(keyValue(keys?.zoom, s, zoom))}`;
+  // How much bigger than Resolve's fit in the window the clip was in the whole picture.
+  const own0 = clip.info?.width > 0 && clip.info?.height > 0 ? { width: clip.info.width, height: clip.info.height } : picture;
+  const fitBack = frameView ? Math.min(picture.width / own0.width, picture.height / own0.height) / Math.min(view.width / own0.width, view.height / own0.height) : 1;
+  const shift = (s) => (frameView ? frameView.shiftAt(s) : { dx: 0, dy: 0 });
+  const posOf = (s) => {
+    const { dx, dy } = shift(s);
+    return `${dec(((keyValue(keys?.x, s, x) * picture.width + dx) / view.height) * 100)} ${dec((-(keyValue(keys?.y, s, y) * picture.height + dy) / view.height) * 100)}`;
+  };
+  const scaleOf = (s) => `${dec(keyValue(keys?.zoom, s, zoom) * fitBack)} ${dec(keyValue(keys?.zoom, s, zoom) * fitBack)}`;
   const turnOf = (s) => dec(-keyValue(keys?.rotation, s, rotation));
-  const keyed = { position: timesOf('x', 'y'), scale: timesOf('zoom'), rotation: timesOf('rotation') };
+  const windowTimes = toFrames && frameView?.times?.length ? frameView.times : [];
+  const positionTimes = windowTimes.length ? [...new Set([...timesOf('x', 'y'), ...windowTimes, ...(keys?.x?.length || keys?.y?.length ? [] : [0])])].sort((a, b) => a - b) : timesOf('x', 'y');
+  const keyed = { position: positionTimes, scale: timesOf('zoom'), rotation: timesOf('rotation') };
   const moving = keyed.position.length > 0 || keyed.scale.length > 0 || keyed.rotation.length > 0;
   if (moving) {
     const first = Math.min(...[...keyed.position, ...keyed.scale, ...keyed.rotation]);
@@ -285,8 +298,8 @@ export const clipAdjustments = (clip, { from, len, picture, t, assetStart = 0, f
       ...(keyed.rotation.length > 0 ? animation('rotation', keyed.rotation, turnOf) : []),
       '</adjust-transform>'
     );
-  } else if (Math.abs(zoom - 1) > 0.00005 || x !== 0 || y !== 0 || rotation !== 0) {
-    out.push(`<adjust-transform position="${dec(((x * picture.width) / picture.height) * 100)} ${dec(-y * 100)}" scale="${dec(zoom)} ${dec(zoom)}" rotation="${dec(-rotation)}"/>`);
+  } else if (frameView || Math.abs(zoom - 1) > 0.00005 || x !== 0 || y !== 0 || rotation !== 0) {
+    out.push(`<adjust-transform position="${posOf(0)}" scale="${scaleOf(0)}" rotation="${dec(-rotation)}"/>`);
   }
   const opacityKeys = keys?.opacity?.length > 0 ? keys.opacity : null;
   const fades = fadeIn > 0 || fadeOut > 0;
@@ -327,6 +340,8 @@ export const clipAdjustments = (clip, { from, len, picture, t, assetStart = 0, f
 
 /** Final Cut's Cross Dissolve; Resolve brings it in as its own Cross Dissolve. */
 export const CROSS_DISSOLVE_UID = 'FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265';
+/** Final Cut's Fade To Color; Resolve's importer reads it by name as its Dip To Color Dissolve. */
+export const FADE_TO_COLOR_UID = '.../Transitions.localized/Dissolves.localized/Fade To Color.localized/Fade To Color.motr';
 
 /**
  * V2+ clips as Resolve gets them, in timeline frames: each track's clips in
@@ -352,20 +367,23 @@ export const insertChains = (pictures, { near, frames }) => {
   const items = [...pictures]
     .sort((a, b) => a.track - b.track || a.start - b.start)
     .map((clip) => {
-      const speed = clip.freeze ? 0 : Math.min(4, Math.max(0.25, Number(clip.speed) || 1));
+      // A picture (PNG, JPEG) is one frame for as long as its clip: no in point, speed or end.
+      const image = clip.info?.image === true;
+      const speed = image ? 1 : clip.freeze ? 0 : Math.min(4, Math.max(0.25, Number(clip.speed) || 1));
       const len = Math.max(1, near(clip.length));
-      const into = near(clip.from);
+      const into = image ? 0 : near(clip.from);
       const fileLen = frames(clip.info?.duration || 0);
       return {
-        clip,
-        retimed: speed === 0 || Math.abs(speed - 1) > 0.0005,
+        clip: image ? { ...clip, from: 0, speed: 1, freeze: false } : clip,
+        image,
+        retimed: !image && (speed === 0 || Math.abs(speed - 1) > 0.0005),
         at: near(clip.start),
         len,
-        from: (clip.info?.start || 0) + into,
+        from: image ? 0 : (clip.info?.start || 0) + into,
         speed,
         // Timeline frames of its file before the in point and after the out point (a freeze holds one frame: no end).
-        before: speed === 0 ? Infinity : Math.floor(into / speed),
-        after: speed === 0 ? Infinity : Math.floor(Math.max(0, fileLen - into - len * speed) / speed),
+        before: speed === 0 || image ? Infinity : Math.floor(into / speed),
+        after: speed === 0 || image ? Infinity : Math.floor(Math.max(0, fileLen - into - len * speed) / speed),
         fadeIn: 0,
         fadeOut: 0,
         dissolve: 0,
@@ -420,7 +438,7 @@ export const insertChains = (pictures, { near, frames }) => {
     if (fadeIn > 0) {
       first.at += fadeIn;
       first.len -= fadeIn;
-      first.from += Math.round(fadeIn * first.speed);
+      if (!first.image) first.from += Math.round(fadeIn * first.speed);
       first.fadeIn = fadeIn;
     }
     if (fadeOut > 0) {
@@ -530,7 +548,78 @@ export const cutSegments = (cut) => {
   return out.filter((seg) => seg.end - seg.start > 1e-6);
 };
 
-export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], lead = 0, cut = null, onNote = null }) => {
+/** Video edit's Frame shapes, width over height (services/videoFrame.ts). */
+const FRAME_RATIO = { '9:16': 9 / 16, '1:1': 1, '4:5': 4 / 5 };
+
+/** The window a Frame keeps of a `width` × `height` picture: as large as fits, even numbers (services/videoFrame.ts cropSize). */
+export const frameWindow = (video, ratio) => {
+  const r = FRAME_RATIO[ratio];
+  const even = (n) => Math.max(2, Math.floor(n / 2) * 2);
+  if (!r) return { width: even(video.width), height: even(video.height) };
+  if (r < video.width / video.height) return { width: even(video.height * r), height: even(video.height) };
+  return { width: even(video.width), height: even(video.width / r) };
+};
+
+/** The window's centre at `t` (seconds on the dub's clock): straight between keyframes, held outside them. */
+export const frameCentreAt = (frame, t) => {
+  const keys = Array.isArray(frame?.keys) ? frame.keys : [];
+  if (keys.length === 0) return { x: Number(frame?.x ?? 0.5), y: Number(frame?.y ?? 0.5) };
+  if (t <= keys[0].t) return { x: keys[0].x, y: keys[0].y };
+  const last = keys[keys.length - 1];
+  if (t >= last.t) return { x: last.x, y: last.y };
+  const b = keys.findIndex((k) => k.t > t);
+  const a = keys[b - 1];
+  const k = keys[b].t > a.t ? (t - a.t) / (keys[b].t - a.t) : 0;
+  return { x: a.x + (keys[b].x - a.x) * k, y: a.y + (keys[b].y - a.y) * k };
+};
+
+/** How far the whole picture moves so the window's middle is the timeline's middle, in its pixels (x right, y down). */
+export const frameShift = (frame, picture, view, t) => {
+  const c = frameCentreAt(frame, t);
+  const left = Math.min(Math.max(c.x * picture.width - view.width / 2, 0), picture.width - view.width);
+  const top = Math.min(Math.max(c.y * picture.height - view.height / 2, 0), picture.height - view.height);
+  return { dx: picture.width / 2 - (left + view.width / 2), dy: picture.height / 2 - (top + view.height / 2) };
+};
+
+/**
+ * Video edit's Frame cleaned: { ratio, x, y, keys: [{ t, x, y }] } with a
+ * shape Resolve can have, null for the picture's own shape or none.
+ */
+export const cleanFrame = (raw) => {
+  if (!raw || !FRAME_RATIO[raw.ratio]) return null;
+  const unit = (v, d) => (Number.isFinite(Number(v)) ? Math.min(1, Math.max(0, Number(v))) : d);
+  const keys = Array.isArray(raw.keys)
+    ? raw.keys
+        .slice(0, 500)
+        .filter((k) => Number.isFinite(Number(k?.t)) && Number(k.t) >= 0)
+        .map((k) => ({ t: Number(k.t), x: unit(k.x, 0.5), y: unit(k.y, 0.5) }))
+        .sort((a, b) => a.t - b.t)
+    : [];
+  return { ratio: raw.ratio, x: unit(raw.x, 0.5), y: unit(raw.y, 0.5), keys };
+};
+
+/** Video edit's V1 Transform cleaned: { transform, keys } with finite numbers, or null when it changes nothing. */
+export const cleanTransform = (raw) => {
+  if (!raw || typeof raw !== 'object') return null;
+  const n = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  const transform = { zoom: Math.min(20, Math.max(0.05, n(raw.zoom, 1))), x: n(raw.x, 0), y: n(raw.y, 0), rotation: n(raw.rotation, 0) };
+  const keys = {};
+  for (const p of ['zoom', 'x', 'y', 'rotation', 'opacity']) {
+    const list = Array.isArray(raw.keys?.[p])
+      ? raw.keys[p]
+          .slice(0, 500)
+          .filter((k) => Number.isFinite(Number(k?.t)) && Number.isFinite(Number(k?.v)))
+          .map((k) => ({ t: Number(k.t), v: Number(k.v), ...(['in', 'out', 'inOut', 'hold'].includes(k.e) && { e: k.e }) }))
+          .sort((a, b) => a.t - b.t)
+      : [];
+    if (list.length > 0) keys[p] = list;
+  }
+  const still = Math.abs(transform.zoom - 1) < 0.00005 && transform.x === 0 && transform.y === 0 && transform.rotation === 0;
+  if (still && Object.keys(keys).length === 0) return null;
+  return { transform, ...(Object.keys(keys).length > 0 && { keys }) };
+};
+
+export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], lead = 0, cut = null, videoTransform = null, frame = null, onNote = null }) => {
   const startFrames = timecodeFrames(startTimecode, fps);
   if (startFrames === null) throw new Error(`"${startTimecode}" is not a timecode at ${fps} fps.`);
   const t = (frames) => fcpTime(frames, fps);
@@ -579,6 +668,27 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     ...stills.map((still) => near(still.start) + Math.max(1, near(still.length)))
   ));
   const picture = video ? { width: video.width || width, height: video.height || height } : { width, height };
+  // Video edit's Frame (9:16…): the timeline is its window; every picture under the texts moves as the window does.
+  const framed = cleanFrame(frame);
+  const view = framed ? frameWindow(picture, framed.ratio) : picture;
+  /** Seconds on the dub's clock for a frame into the project (after the lead-in): through the cut's stretches. */
+  const clockAt = (at) => {
+    const seg = segs.find((g) => at < g.p + (g.e - g.s)) || segs[segs.length - 1];
+    return (seg.s + (at - seg.p)) * frameSeconds;
+  };
+  /**
+   * The window for a clip `at` frames into the project, `len` frames long: its shift at s seconds
+   * into the clip, and the window's keyframes inside it (seconds into the clip). Null without a Frame.
+   */
+  const windowFor = (at, len) => {
+    if (!framed) return null;
+    const seg = segs.find((g) => at < g.p + (g.e - g.s)) || segs[segs.length - 1];
+    // A moving window: a point at each of its keyframes inside the clip and at the clip's two ends, straight between, as Dhvani glides it.
+    const end = len * frameSeconds;
+    const inside = framed.keys.map((k) => (seg.p + (k.t / frameSeconds - seg.s) - at) * frameSeconds).filter((s) => s > 1e-6 && s < end - 1e-6);
+    const times = framed.keys.length > 1 ? [0, ...inside, end] : [];
+    return { view, times, shiftAt: (s) => frameShift(framed, picture, view, clockAt(at) + s) };
+  };
 
   // The original's picture and its sound are separate assets, even from one file: Resolve
   // ignores srcEnable and brings in every stream an asset declares (checked on 21.2, 2026-11-26),
@@ -592,15 +702,25 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   const videoId = video ? addMedia(video, 'picture') : null;
   const guideId = guide ? addMedia(guide, 'sound') : null;
   const ownRate = video?.rate && video.rate !== String(fps) && FRAME_RATES[video.rate] ? video.rate : null;
-  const formats = [`    <format id="r1" name="${xml(`Dhvani ${picture.height}p${fps}`)}" frameDuration="${t(1)}" width="${picture.width}" height="${picture.height}"/>`];
+  const formats = [`    <format id="r1" name="${xml(`Dhvani ${view.height}p${fps}`)}" frameDuration="${t(1)}" width="${view.width}" height="${view.height}"/>`];
   if (ownRate) formats.push(`    <format id="r2" name="${xml(`Dhvani ${picture.height}p${ownRate}`)}" frameDuration="${fcpTime(1, ownRate)}" width="${picture.width}" height="${picture.height}"/>`);
   // Inserted videos: one format for each size and rate that isn't the timeline's, one asset per file and part.
   const formatIds = new Map();
   const formatFor = (info) => {
     const w = info.width || width;
     const h = info.height || height;
+    // A picture: a still format with no rate of its own, as the Screen page's PNGs.
+    if (info.image) {
+      const key = `still:${w}x${h}`;
+      if (!formatIds.has(key)) {
+        const id = `r${formats.length + 1}`;
+        formatIds.set(key, id);
+        formats.push(`    <format id="${id}" name="FFVideoFormatRateUndefined" width="${w}" height="${h}"/>`);
+      }
+      return formatIds.get(key);
+    }
     const rate = info.rate && FRAME_RATES[info.rate] ? info.rate : String(fps);
-    if (w === picture.width && h === picture.height && rate === String(fps)) return 'r1';
+    if (w === view.width && h === view.height && rate === String(fps)) return 'r1';
     const key = `${w}x${h}@${rate}`;
     if (!formatIds.has(key)) {
       const id = `r${formats.length + 1}`;
@@ -636,10 +756,12 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
         `    </asset>`
     );
   for (const m of media) {
-    const pic = m.part === 'picture' && m.hasVideo ? ` hasVideo="1" format="${m.format || (ownRate ? 'r2' : 'r1')}" hasAudio="0"` : '';
+    const pic = m.part === 'picture' && m.hasVideo ? ` hasVideo="1" format="${m.format || (ownRate ? 'r2' : framed ? formatFor(m) : 'r1')}" hasAudio="0"` : '';
     const sound = m.part === 'sound' && m.hasAudio ? ` hasAudio="1" audioSources="1" audioChannels="${m.channels || 2}" audioRate="${m.sampleRate || 48000}"` : '';
+    // A picture's asset has no length, as Resolve reads a still.
+    const span = m.image ? 'start="0s" duration="0s"' : `start="${t(m.start || 0)}" duration="${t(Math.max(1, frames(m.duration)))}"`;
     assets.push(
-      `    <asset id="${m.id}" name="${xml(path.basename(m.file))}" start="${t(m.start || 0)}" duration="${t(Math.max(1, frames(m.duration)))}"${pic}${sound}>\n` +
+      `    <asset id="${m.id}" name="${xml(path.basename(m.file))}" ${span}${pic}${sound}>\n` +
         `      <media-rep kind="original-media" src="${xml(pathToFileURL(m.file).href)}"/>\n` +
         `    </asset>`
     );
@@ -694,6 +816,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   // A clip that fades, and clips joined by a cross dissolve, go in a storyline of their own on
   // that lane, with Resolve's Cross Dissolve between them (checked on 21.2, 2026-12-03).
   let dissolveId = null;
+  let dipId = null;
   for (const chain of insertChains(pictures, { near, frames })) {
     if (chain.nested) onNote?.('A cross dissolve next to a sped-up or frozen clip comes into Resolve inside a compound clip ("Secondary Storyline")');
     const lane = Math.max(1, chain.clips[0].clip.track - 1);
@@ -703,7 +826,9 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     const clipXml = (c, attrs) => {
       const off = c.clip.enabled === false ? ' enabled="0"' : '';
       const time = (f) => fcpTimeFraction(f, fps);
-      const { start, lines: looks } = clipAdjustments(c.clip, { from: c.from, len: c.len, picture, t: time, assetStart: c.clip.info.start || 0, fadeIn: c.keyIn, fadeOut: c.keyOut, toFrames: near });
+      // A text made at the window's size sits on the window; everything else moves with it.
+      const frameView = c.clip.onWindow ? (framed ? { view, times: [], shiftAt: () => ({ dx: 0, dy: 0 }) } : null) : windowFor(c.at, c.len);
+      const { start, lines: looks } = clipAdjustments(c.clip, { from: c.from, len: c.len, picture: c.clip.onWindow && framed ? view : picture, t: time, assetStart: c.clip.info.start || 0, fadeIn: c.keyIn, fadeOut: c.keyOut, toFrames: near, frameView: c.clip.onWindow ? null : frameView });
       const all = `ref="${c.clip.ref}"${attrs} name="${xml(path.basename(c.clip.file))}" offset="${t(toLocal(c.at))}" start="${time(start)}" duration="${t(c.len)}"${off}`;
       return looks.length === 0 ? `<asset-clip ${all}/>` : [`<asset-clip ${all}>`, ...looks.map((l) => `  ${l}`), '</asset-clip>'].join('\n');
     };
@@ -711,15 +836,22 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
       el.children.push(clipXml(chain.clips[0], ` lane="${lane}"`));
       continue;
     }
-    dissolveId = dissolveId || 'x1';
-    const dissolve = (at, half) => `  <transition name="Cross Dissolve" offset="${t(toLocal(at - half))}" duration="${t(2 * half)}"><filter-video ref="${dissolveId}" name="Cross Dissolve"/></transition>`;
+    const dissolve = (at, half, dip = null) => {
+      if (dip) {
+        dipId = dipId || 'x2';
+        if (dip === 'white') onNote?.('A dip to white comes into Resolve as Dip To Color Dissolve: set its colour to white in the Inspector');
+        return `  <transition name="Fade To Color" offset="${t(toLocal(at - half))}" duration="${t(2 * half)}"><filter-video ref="${dipId}" name="Fade To Color"/></transition>`;
+      }
+      dissolveId = dissolveId || 'x1';
+      return `  <transition name="Cross Dissolve" offset="${t(toLocal(at - half))}" duration="${t(2 * half)}"><filter-video ref="${dissolveId}" name="Cross Dissolve"/></transition>`;
+    };
     const gap = (at, len) => `  <gap name="Gap" offset="${t(toLocal(at))}" start="${t(startFrames)}" duration="${t(len)}"/>`;
     const first = chain.clips[0];
     const last = chain.clips[chain.clips.length - 1];
     const body = [];
     if (first.fadeIn > 0) body.push(gap(first.at - first.fadeIn, first.fadeIn), dissolve(first.at, first.fadeIn));
     chain.clips.forEach((c, i) => {
-      if (i > 0 && c.dissolve > 0) body.push(dissolve(c.at, c.dissolve));
+      if (i > 0 && c.dissolve > 0) body.push(dissolve(c.at, c.dissolve, c.clip.dip === 'black' || c.clip.dip === 'white' ? c.clip.dip : null));
       body.push(indent(clipXml(c, ''), '  '));
     });
     if (last.fadeOut > 0) body.push(dissolve(last.at + last.len, last.fadeOut), gap(last.at + last.len, last.fadeOut));
@@ -736,7 +868,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     const keys = [];
     if (fadeIn > 0) keys.push([0, 0], [fadeIn, 1]);
     if (fadeOut > 0) keys.push([len - fadeOut, 1], [len, 0]);
-    const attrs = `ref="${still.ref}" lane="${stillLane}" name="${xml(still.name || path.basename(still.file))}" offset="${t(local)}" start="0s" duration="${t(len)}"`;
+    const attrs = `ref="${still.ref}" lane="${stillLane + (Number(still.track) || 0)}" name="${xml(still.name || path.basename(still.file))}" offset="${t(local)}" start="0s" duration="${t(len)}"`;
     el.children.push(
       keys.length === 0
         ? `<asset-clip ${attrs}/>`
@@ -812,12 +944,25 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     }
   }
 
+  // V1's own Transform (zoom, place, turn, keyframes on the dub's clock) and the Frame's window, on each of its clips.
+  const v1Look = cleanTransform(videoTransform);
+  const v1Lines = (el) => {
+    if (el.kind !== 'video' || (!v1Look && !framed)) return [];
+    const at = el.at - leadF;
+    const clock = clockAt(at);
+    const keys = v1Look?.keys
+      ? Object.fromEntries(Object.entries(v1Look.keys).map(([p, list]) => [p, list.map((k) => ({ ...k, t: k.t - clock }))]))
+      : null;
+    const pseudo = { info: video, transform: v1Look?.transform ?? {}, crop: {}, opacity: 1, ...(keys && { keys }) };
+    const { lines } = clipAdjustments(pseudo, { from: el.start, len: el.len, picture, t, assetStart: video.start || 0, toFrames: near, frameView: windowFor(at, el.len) });
+    return lines;
+  };
   const spineXml = spine.map((el) => {
     const open =
       el.kind === 'video'
         ? `            <asset-clip ref="${videoId}" name="${xml(path.basename(video.file))}" offset="${t(startFrames + el.at)}" start="${t(el.start)}" duration="${t(el.len)}"${video.off ? ' enabled="0"' : ''}>`
         : `            <gap name="Gap" offset="${t(startFrames + el.at)}" start="${t(el.start)}" duration="${t(el.len)}">`;
-    return [open, ...el.children.map((c) => indent(c, '              ')), el.kind === 'video' ? '            </asset-clip>' : '            </gap>'].join('\n');
+    return [open, ...v1Lines(el).map((l) => `              ${l}`), ...el.children.map((c) => indent(c, '              ')), el.kind === 'video' ? '            </asset-clip>' : '            </gap>'].join('\n');
   });
 
   return [
@@ -827,6 +972,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     '  <resources>',
     ...formats,
     ...(dissolveId ? [`    <effect id="${dissolveId}" name="Cross Dissolve" uid="${CROSS_DISSOLVE_UID}"/>`] : []),
+    ...(dipId ? [`    <effect id="${dipId}" name="Fade To Color" uid="${FADE_TO_COLOR_UID}"/>`] : []),
     ...assets,
     '  </resources>',
     '  <library>',

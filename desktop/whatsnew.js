@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.211',
+    changes: [
+      'Video edit has Suggestions: it reads the dub and offers pictures (each with a slow zoom or pan and a soft fade) and titles on its key lines, in the dub\'s own words with their animation; Accept or Skip each, or Make all.',
+      'Export for DaVinci now takes PNG and other pictures, Video edit\'s own texts and titles, dips to black or white, V1\'s Transform and the 9:16, 1:1 or 4:5 frame, and lists anything Resolve won\'t get; a PNG clip no longer stops the MP4.',
+      'Hindi, Bangla and other Indian scripts keep their letters and matras whole when a text is spaced or animated; buttons never break onto two lines; the Inspector opens at a width that suits the window (↺ brings it back).',
+    ],
+  },
+  {
     version: '1.5.210',
     changes: [
       'Video edit: pointing at an effect no longer darkens the picture; dragging a Library card over the timeline lights where it will go and says what it will do.',

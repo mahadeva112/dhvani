@@ -1,9 +1,11 @@
 import { apiGet, apiJson, apiPutBlob } from './apiClient.ts';
 import type { SyncReport, SyncUnitReport } from './syncService';
 import { AUDIO_CLIP_PREFIX, ORIGINAL_SPEAKER, isOriginalClip, type AudioFileRecord, type AudioTrack, type SyncEdits } from './syncEditModel.ts';
-import { clipBefore, clipCrop, cleanKeys, hasKeys, keyBase, shiftKeys, transitionKind, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, videoInsertEnd, type ClipCrop, type ClipKeys, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
+import { clipBefore, clipCrop, cleanKeys, hasKeys, keyBase, shiftKeys, transitionKind, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, isImageFile, videoInsertEnd, type ClipCrop, type ClipKeys, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
+import { asPng } from './stillFiles.ts';
+import { cropSize, type VideoFrame } from './videoFrame.ts';
 import { videoInsertClipKey } from './videoInsertAudio.ts';
-import { renderScreenStill, type ScreenStill } from './screenTextStills.ts';
+import { renderScreenStill, stillTracks, type ScreenStill } from './screenTextStills.ts';
 import { makeScreenClip } from './screenTextClips.ts';
 
 /**
@@ -13,6 +15,53 @@ import { makeScreenClip } from './screenTextClips.ts';
  * problem lines marked. The audio is the synced dub's own files, samples
  * untouched.
  */
+
+/** A picture Resolve may not open (WebP, GIF, BMP, or one without a .png/.jpg name): sent as a PNG. */
+const needsPng = (file: Blob) => isImageFile(file as File) && !/\.(png|jpe?g)$/i.test((file as File).name || '');
+
+/** The extensions the export folder takes for media (server/routes/davinci.js FILE_TYPES), all Resolve opens. */
+const MEDIA_EXT = /\.(mp4|mov|mkv|m4v|mxf|avi|webm|mts|m2ts|mpe?g|ts|wmv|3gp|flv|wav|mp3|m4a|aac|flac|aiff?|ogg|opus|wma|png|jpe?g)$/i;
+/** A file's extension from its type, for a file named without one Resolve knows. */
+const EXT_OF_TYPE: Record<string, string> = {
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm',
+  'video/x-matroska': 'mkv',
+  'video/x-msvideo': 'avi',
+  'video/mpeg': 'mpg',
+  'video/mp2t': 'ts',
+  'video/3gpp': '3gp',
+  'video/x-ms-wmv': 'wmv',
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/wave': 'wav',
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/aac': 'aac',
+  'audio/flac': 'flac',
+  'audio/x-flac': 'flac',
+  'audio/ogg': 'ogg',
+  'audio/opus': 'opus',
+  'audio/webm': 'webm',
+  'audio/aiff': 'aiff',
+  'audio/x-aiff': 'aiff',
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+};
+
+/**
+ * The name a clip's file goes to Resolve under: its own when Resolve knows
+ * its extension, a PNG for any other picture, its type's extension when its
+ * name has none Resolve knows; null for a file Resolve can't open (left out).
+ */
+export const resolveFileName = (name: string, type: string, picture: boolean): string | null => {
+  const clean = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
+  if (picture) return /\.(png|jpe?g)$/i.test(clean) ? clean : `${clean.replace(/\.[^.\s]{1,5}$/, '')}.png`;
+  if (MEDIA_EXT.test(clean)) return clean;
+  const ext = EXT_OF_TYPE[(type || '').toLowerCase().split(';')[0].trim()];
+  return ext ? `${clean.replace(/\.[^.\s]{1,5}$/, '')}.${ext}` : null;
+};
 
 export const DAVINCI_FPS = ['23.976', '24', '25', '29.97', '30', '50', '59.94', '60'] as const;
 export type DavinciFps = (typeof DAVINCI_FPS)[number];
@@ -122,6 +171,34 @@ export const originalClipLines = (edits: SyncEdits | null | undefined): DavinciL
     .filter((p) => !p.muted && p.to > p.from)
     .map((p) => ({ start: p.start, end: p.start + (p.to - p.from) / (p.rate || 1), name: 'Original audio' }))
     .sort((a, b) => a.start - b.start);
+
+/**
+ * What Video edit has that Resolve's timeline won't, and what to do there: the
+ * export window lists these after an export, so nothing goes missing unsaid.
+ */
+export const davinciLeftOut = ({
+  looks,
+  cutFx,
+  mix,
+  texts,
+  captionStyle,
+}: {
+  looks?: { start: number; end: number }[] | null;
+  cutFx?: { at: number }[] | null;
+  mix?: { original?: boolean } | null;
+  texts?: { behind?: boolean; screen?: unknown; end: number; start: number }[] | null;
+  captionStyle?: object | null;
+}): string[] => {
+  const out: string[] = [];
+  const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  if (looks?.length) out.push(`${n(looks.length, 'look')} (colour) stay in Dhvani: grade those stretches on Resolve's Color page`);
+  if (cutFx?.length) out.push(`${n(cutFx.length, 'cut effect')} on V1 (whip, flash, dip…) stay in Dhvani: add Resolve's own transitions there`);
+  if (mix?.original) out.push("The original's sound under the dub is in Dhvani's MP4 only: turn on the guide track in Resolve and set its level");
+  const behind = texts?.filter((t) => t.behind && !t.screen && t.end > t.start).length ?? 0;
+  if (behind) out.push(`${n(behind, 'text')} behind the person come in front of them in Resolve: cut the person out with Magic Mask`);
+  if (captionStyle && Object.keys(captionStyle).length) out.push("Captions come in as subtitles in Resolve's own look: set the font and colour in its Subtitle settings");
+  return out;
+};
 
 /** What the window remembers between exports: the Resolve timeline's settings and the user's picks. */
 export interface DavinciPrefs {
@@ -264,6 +341,10 @@ export interface DavinciInserts {
     dissolve: number;
     /** Its keyframes, seconds from its start on the timeline. */
     keys?: ClipKeys | null;
+    /** With `dissolve`: a dip to this colour instead (Resolve's Dip To Color Dissolve). */
+    dip?: 'black' | 'white';
+    /** A text clip drawn at the Frame's window size: it stays on the window, not moving with the picture. */
+    onWindow?: boolean;
   }[];
   /**
    * Sound clips on tracks under the dub's, one track per `lane`; `kind` says
@@ -271,7 +352,26 @@ export interface DavinciInserts {
    * of its file; `speed` how much faster than the file it plays (1 = as is).
    */
   sounds: { file: string; lane: number; name: string; start: number; from: number; to: number; speed: number; gainDb: number; enabled: boolean; kind: 'video' | 'track'; vol?: { t: number; db: number }[] }[];
+  /** What Resolve won't get as Dhvani has it, and what to do there (the export window lists them). */
+  notes: string[];
 }
+
+/** A wipe's name in a note. */
+const WIPE_NAMES: Partial<Record<string, string>> = {
+  wipeLeft: 'a wipe',
+  wipeRight: 'a wipe',
+  wipeUp: 'a wipe',
+  wipeDown: 'a wipe',
+  slideLeft: 'a slide',
+  slideRight: 'a slide',
+  slideUp: 'a slide',
+  slideDown: 'a slide',
+  iris: 'an iris',
+  whipLeft: 'a whip',
+  whipRight: 'a whip',
+  zoomBlur: 'a zoom blur',
+  lightLeak: 'a light leak',
+};
 
 /**
  * The clips and their sound as the timeline has them. Each video file is
@@ -304,10 +404,21 @@ export const davinciInserts = ({
   const names = new Map<Blob, { fileName: string; kind: 'video' | 'track' }>();
   const used = new Set<string>();
   const counts = { video: 0, track: 0 };
-  const nameOf = (file: Blob, fallback: string, kind: 'video' | 'track' = 'video') => {
+  /** Files Resolve can't open: left out, each said once. */
+  const refused = new Set<Blob>();
+  const leftOut: string[] = [];
+  const nameOf = (file: Blob, fallback: string, kind: 'video' | 'track' = 'video'): string | null => {
+    if (refused.has(file)) return null;
     let name = names.get(file)?.fileName;
     if (!name) {
-      const safe = ((file as File).name || fallback).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
+      const own = (file as File).name || fallback;
+      // Resolve gets PNG or JPEG: any other picture is sent as a PNG.
+      const safe = resolveFileName(own, file.type, isImageFile(file as File));
+      if (!safe) {
+        refused.add(file);
+        leftOut.push(`${own} is left out: Resolve can't open that kind of file. Make it an MP4 (or a WAV for sound) and export again`);
+        return null;
+      }
       for (let n = ++counts[kind]; ; n++) {
         name = `${fileStem} - ${kind === 'video' ? 'insert' : 'track'} ${n} - ${safe}`;
         if (!used.has(name.toLowerCase())) break;
@@ -318,16 +429,22 @@ export const davinciInserts = ({
     return name;
   };
   const hidden = new Set(videoTracks?.hidden ?? []);
-  const out: DavinciInserts = { files: [], clips: [], sounds: [] };
+  const out: DavinciInserts = { files: [], clips: [], sounds: [], notes: [] };
   // The file each sound recording came from: the clip it was read with, or a half cut from it.
   const fileOfSound = new Map<string, File>();
+  const at = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
   for (const clip of clips) {
     const end = videoInsertEnd(clip, limit);
-    if (end > clip.start) {
-      // Resolve gets cross dissolves; a dip to black or white goes as a straight cut.
-      const dissolve = transitionKind(clip) === 'dissolve' && clipBefore(clip, clips, limit) ? clip.dissolve! : 0;
+    const file = end > clip.start ? nameOf(clip.file, 'video.mp4') : null;
+    if (file) {
+      // Resolve gets a cross dissolve, a dip to black or white as its Dip To Color Dissolve; a wipe, slide or iris goes as a cross dissolve.
+      const kind = clipBefore(clip, clips, limit) ? transitionKind(clip) : null;
+      const dissolve = kind ? clip.dissolve! : 0;
+      const where = `The clip at ${at(clip.start)} on V${insertTrack(clip)}`;
+      if (kind && kind !== 'dissolve' && kind !== 'black' && kind !== 'white') leftOut.push(`${where} comes in with ${WIPE_NAMES[kind] ?? 'a wipe'}: Resolve gets a cross dissolve there`);
+      if (clip.mask) leftOut.push(`${where} has a mask: its whole picture shows in Resolve. Draw it again with a Window on the Color page`);
       out.clips.push({
-        file: nameOf(clip.file, 'video.mp4'),
+        file,
         track: insertTrack(clip),
         start: clip.start,
         from: insertFrom(clip),
@@ -341,6 +458,7 @@ export const davinciInserts = ({
         fadeIn: Math.max(0, clip.fadeIn ?? 0),
         fadeOut: Math.max(0, clip.fadeOut ?? 0),
         dissolve,
+        ...((kind === 'black' || kind === 'white') && { dip: kind }),
         ...(hasKeys(clip.keys) && { keys: shiftKeys(cleanKeys(clip.keys), keyBase(clip) - clip.start) }),
         // Pack 5: what Resolve gets a note about (a blur box is left out; a blend mode and stabilise are set there).
         ...(clip.still && { still: clip.still }),
@@ -359,10 +477,12 @@ export const davinciInserts = ({
     const file = fileOfSound.get(edit.audio.file);
     if (!track || !file) continue;
     if (!laneOf.has(track.id)) laneOf.set(track.id, laneOf.size);
+    const name = nameOf(file, 'video.mp4');
+    if (!name) continue;
     for (const part of edit.parts) {
       if (!(part.to > part.from)) continue;
       out.sounds.push({
-        file: nameOf(file, 'video.mp4'),
+        file: name,
         lane: laneOf.get(track.id)!,
         name: track.name,
         start: part.start,
@@ -386,6 +506,8 @@ export const davinciInserts = ({
     const record = filesById.get(edit.audio.file);
     if (!track || !record?.blob) continue;
     const length = record.duration > 0 ? record.duration : Infinity;
+    const name = nameOf(record.blob, record.name || 'audio.wav', 'track');
+    if (!name) continue;
     for (const part of edit.parts) {
       const from = Math.max(0, Math.min(part.from, length));
       const to = Math.max(from, Math.min(part.to, length));
@@ -393,7 +515,7 @@ export const davinciInserts = ({
       pieces.push({
         trackId: track.id,
         sound: {
-          file: nameOf(record.blob, record.name || 'audio.wav', 'track'),
+          file: name,
           lane: 0,
           name: track.name,
           start: part.start,
@@ -412,7 +534,8 @@ export const davinciInserts = ({
   const lanes = added.filter((t) => pieces.some((p) => p.trackId === t.id)).map((t) => t.id);
   for (const { trackId, sound } of pieces) out.sounds.push({ ...sound, lane: laneOf.size + lanes.indexOf(trackId) });
   for (const [blob, { fileName, kind }] of names) out.files.push({ fileName, blob, kind });
-  return out.clips.length || out.sounds.length ? out : null;
+  out.notes = leftOut;
+  return out.clips.length || out.sounds.length || leftOut.length ? out : null;
 };
 
 /**
@@ -424,15 +547,19 @@ export const pickDavinciInserts = (inserts: DavinciInserts | null | undefined, {
   if (!inserts) return null;
   const clips = video ? inserts.clips : [];
   const sounds = inserts.sounds.filter((s) => (s.kind === 'video' ? video : tracks));
-  if (clips.length === 0 && sounds.length === 0) return null;
+  if (clips.length === 0 && sounds.length === 0) return inserts.notes.length ? { files: [], clips: [], sounds: [], notes: inserts.notes } : null;
   const lanes = [...new Set(sounds.map((s) => s.lane))].sort((a, b) => a - b);
   const used = new Set([...clips.map((c) => c.file), ...sounds.map((s) => s.file)]);
   return {
     files: inserts.files.filter((f) => used.has(f.fileName)),
     clips,
     sounds: sounds.map((s) => ({ ...s, lane: lanes.indexOf(s.lane) })),
+    notes: inserts.notes,
   };
 };
+
+/** Video edit's V1 Transform as the export takes it: zoom, place, turn, and keyframes in seconds on the dub's clock. */
+export type DavinciVideoTransform = Partial<ClipTransform> & { keys?: ClipKeys | null };
 
 /** What the server read in a video or audio file. */
 export interface MediaInfo {
@@ -488,6 +615,9 @@ export const exportForDavinci = async ({
   stillsAs = 'still',
   leadIn = 0,
   cut = null,
+  videoTransform = null,
+  frame = null,
+  notes = [],
   onStep = () => {},
   signal,
 }: {
@@ -520,6 +650,12 @@ export const exportForDavinci = async ({
   leadIn?: number;
   /** Video edit's cut of the original, in its seconds: only that stretch, from its own start. */
   cut?: { start: number; end: number; removed?: { start: number; end: number }[] } | null;
+  /** Video edit's V1 Transform: Resolve gets it on V1's clips. */
+  videoTransform?: DavinciVideoTransform | null;
+  /** Video edit's Frame: the timeline takes its shape (9:16…), every picture moved as its window is. */
+  frame?: VideoFrame | null;
+  /** What else Resolve won't get as Dhvani has it (Video edit's looks, cut effects…): listed with the export's own notes. */
+  notes?: string[];
   onStep?: (text: string) => void;
   signal?: AbortSignal;
 }): Promise<DavinciExportResult> => {
@@ -554,11 +690,34 @@ export const exportForDavinci = async ({
   else if (timeline && video && fpsAuto)
     fpsNote = videoInfo?.fps ? `The video runs at ${Math.round(videoInfo.fps * 1000) / 1000} fps, which Resolve has no timeline for: used ${fps} fps.` : `Dhvani could not read the video's frame rate: used ${fps} fps.`;
   if (timeline && guide && guide.fileName !== video?.fileName) await copyOriginal(guide.fileName, guide.blob, rate);
-  if (timeline && inserts) for (const file of inserts.files) await copyOriginal(file.fileName, file.blob, rate);
+  // A picture that can't be made a PNG here is left out, and said so; the rest go on.
+  const dropped = new Set<string>();
+  const leftOut: string[] = [...(inserts?.notes ?? [])];
+  if (timeline && inserts)
+    for (const file of inserts.files) {
+      let blob = file.blob;
+      if (needsPng(blob)) {
+        try {
+          blob = await asPng(blob);
+        } catch {
+          dropped.add(file.fileName);
+          leftOut.push(`${(file.blob as File).name || file.fileName} is left out: Dhvani could not turn that picture into a PNG for Resolve. Save it as a PNG or JPEG and export again`);
+          continue;
+        }
+      }
+      await copyOriginal(file.fileName, blob, rate);
+    }
+  const keptClips = inserts?.clips.filter((c) => !dropped.has(c.file)) ?? [];
+  const keptSounds = inserts?.sounds.filter((p) => !dropped.has(p.file)) ?? [];
   // The Screen page's replacements, drawn at the video's own size (the words sit where they did on it).
-  const stillSize = videoInfo?.width && videoInfo?.height ? { width: videoInfo.width, height: videoInfo.height } : { width: 1920, height: 1080 };
+  // With a Frame (9:16…) the texts sit on its window, as in Dhvani's MP4: drawn at the window's size, which is Resolve's timeline.
+  const videoSize = videoInfo?.width && videoInfo?.height ? { width: videoInfo.width, height: videoInfo.height } : { width: 1920, height: 1080 };
+  const framed = frame && frame.ratio !== 'source' ? frame : null;
+  const stillSize = framed ? cropSize(videoSize, framed.ratio) : videoSize;
   // As animated clips: each made into the folder and laid on a track over Video edit's clips.
   const screenClips: DavinciInserts['clips'] = [];
+  // Each text on the lowest track over the clips that is free all its time.
+  const textTracks = stillTracks(stills);
   if (timeline && stillsAs === 'clip') {
     const top = Math.max(1, ...(inserts?.clips.map((c) => c.track) ?? [1])) + 1;
     for (const [i, still] of stills.entries()) {
@@ -572,16 +731,16 @@ export const exportForDavinci = async ({
         folder,
         replace: true,
         signal,
-        onProgress: (share) => onStep(`Making screen text clip ${i + 1} of ${stills.length}… ${Math.round(share * 100)}%`),
+        onProgress: (share) => onStep(`Making text clip ${i + 1} of ${stills.length}… ${Math.round(share * 100)}%`),
       });
       written.push(made.path);
       const file = made.path.split(/[\\/]/).pop() || made.path;
-      screenClips.push({ file, track: top, start: still.start, from: 0, length: still.length, enabled: true, speed: 1, freeze: false, opacity: 1, transform: { zoom: 1, x: 0, y: 0, rotation: 0 }, crop: { left: 0, right: 0, top: 0, bottom: 0 }, fadeIn: 0, fadeOut: 0, dissolve: 0 });
+      screenClips.push({ ...(framed && { onWindow: true }), file, track: top + textTracks[i], start: still.start, from: 0, length: still.length, enabled: true, speed: 1, freeze: false, opacity: 1, transform: { zoom: 1, x: 0, y: 0, rotation: 0 }, crop: { left: 0, right: 0, top: 0, bottom: 0 }, fadeIn: 0, fadeOut: 0, dissolve: 0 });
     }
   }
   if (timeline && stillsAs !== 'clip')
     for (const [i, still] of stills.entries()) {
-      onStep(`Drawing screen text ${i + 1} of ${stills.length}…`);
+      onStep(`Drawing text ${i + 1} of ${stills.length}…`);
       const res = await put(still.fileName, await renderScreenStill(still, stillSize.width, stillSize.height), rate);
       written.push(res.path);
     }
@@ -613,13 +772,15 @@ export const exportForDavinci = async ({
         : [],
       video: timeline && video ? { file: video.fileName, ...(videoOff && { off: true }) } : undefined,
       guide: timeline && guide ? { file: guide.fileName } : undefined,
-      inserts: timeline && (inserts || screenClips.length) ? [...(inserts?.clips ?? []), ...screenClips] : undefined,
-      insertSounds: timeline && inserts ? inserts.sounds : undefined,
-      stills: timeline && stills.length && stillsAs !== 'clip' ? stills.map((st) => ({ file: st.fileName, name: st.name, start: st.start, length: st.length, fadeIn: st.fadeIn, fadeOut: st.fadeOut })) : undefined,
+      inserts: timeline && (keptClips.length || screenClips.length) ? [...keptClips, ...screenClips] : undefined,
+      insertSounds: timeline && keptSounds.length ? keptSounds : undefined,
+      stills: timeline && stills.length && stillsAs !== 'clip' ? stills.map((st, i) => ({ file: st.fileName, name: st.name, start: st.start, length: st.length, fadeIn: st.fadeIn, fadeOut: st.fadeOut, track: textTracks[i] })) : undefined,
       srt: srt && { name: srt.fileName, text: srt.text },
       leadIn: timeline && leadIn > 0 ? leadIn : undefined,
       cut: timeline && cut ? { start: cut.start, end: cut.end, ...(cut.removed?.length && { removed: cut.removed }) } : undefined,
+      videoTransform: timeline && video && videoTransform ? videoTransform : undefined,
+      frame: timeline && framed ? { ratio: framed.ratio, x: framed.x, y: framed.y, keys: framed.keys } : undefined,
     },
   });
-  return { folder: res.folder, timeline: res.timeline, files: [...written, ...res.written], fps: rate, fpsFromVideo, fpsNote, notes: res.notes || [], kept };
+  return { folder: res.folder, timeline: res.timeline, files: [...written, ...res.written], fps: rate, fpsFromVideo, fpsNote, notes: [...(timeline ? [...leftOut, ...notes] : []), ...(res.notes || [])], kept };
 };

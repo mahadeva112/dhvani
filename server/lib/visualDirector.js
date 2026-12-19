@@ -13,6 +13,14 @@ export const VISUAL_KINDS = ['image', 'video'];
 export const PLACEMENTS = ['full', 'pip', 'overlay'];
 export const REF_ROLES = ['style', 'content', 'asis'];
 export const DENSITIES = ['low', 'medium', 'high'];
+/** How a picture moves while it shows (services/videoEdit.ts DynamicZoom). */
+export const MOTIONS = ['in', 'out', 'panLeft', 'panRight'];
+/** How a title comes in (Video edit's In motions the model may pick), and how each goes. */
+export const TITLE_INS = { fade: 'fade', blurrise: 'riseout', pop: 'fade', words: 'wordsout', wide: 'fade', longfade: 'fade', drop: 'fade' };
+/** Titles per minute the model aims at, by density. */
+const TITLES_PER_MINUTE = { low: 0.5, medium: 1, high: 2 };
+const MIN_TITLE = 1.5;
+const MAX_TITLE = 6;
 
 /** Spots per minute the model aims at, by density. */
 const PER_MINUTE = { low: 1.5, medium: 3, high: 5 };
@@ -39,17 +47,24 @@ export const planRefs = (refs) =>
     .filter((r) => r.id)
     .slice(0, 12);
 
-export const visualPlanPrompt = ({ lines, language, density = 'medium', aspect = '16:9', bible = '', refs = [] }) => {
+/**
+ * What the model is asked for. `want`: pictures (spots), titles (key lines
+ * shown as animated text, their words copied from the line), motion (each
+ * picture's slow move). Each is on unless set false.
+ */
+export const visualPlanPrompt = ({ lines, language, density = 'medium', aspect = '16:9', bible = '', refs = [], want = {} }) => {
   const length = lines.length ? lines[lines.length - 1].end - lines[0].start : 0;
   const target = Math.max(1, Math.round((length / 60) * (PER_MINUTE[density] ?? PER_MINUTE.medium)));
+  const titleTarget = Math.max(1, Math.round((length / 60) * (TITLES_PER_MINUTE[density] ?? TITLES_PER_MINUTE.medium)));
+  const pictures = want.pictures !== false;
+  const titles = want.titles !== false;
+  const motion = want.motion !== false;
   const rows = lines.map((l, n) => `${n + 1}\t${l.start.toFixed(2)}-${l.end.toFixed(2)}\t${l.text}`).join('\n');
   const content = refs.filter((r) => r.role !== 'style');
   const refList = content.length
     ? content.map((r) => `- ${r.id} (${r.role === 'asis' ? 'use this very picture' : 'show this thing, made new'}): ${r.note || 'no note'}`).join('\n')
     : '(none)';
-  return `You are an expert video editor and art director. Below is what is said in a video${language ? ` (spoken in ${language})` : ''}, one line per row: number, start-end in seconds, words.
-
-Pick the spots where a picture or a short video on screen would really help the viewer, as a top editor would:
+  const pictureRules = `Pick the spots where a picture or a short video on screen would really help the viewer, as a top editor would:
 - an abstract idea, a number or a list, a place, a thing or a process being named, a story moment;
 - a long stretch of only a talking face (break it up);
 - the opening hook.
@@ -63,19 +78,34 @@ For each spot give:
 - "placement": "full" (covers the picture), "pip" (a small window in a corner, the face stays) or "overlay" (a card over the middle).
 - "prompt": an expert prompt in English for an image or video model: subject, setting, shot type and lens, light, mood, camera move for video. Picture shape ${aspect}. No text, letters or logos in the picture. Do not name real people.
 - "reason": why this spot, in a few plain English words (shown to the user).
-- "ref": the id of a reference below when the spot is about what it shows, else "".
+- "ref": the id of a reference below when the spot is about what it shows, else "".${motion ? `
+- "motion" (for an image): how the still moves while it shows, slowly: "in" (push in, for a detail or a feeling), "out" (pull out, to reveal a place), "panLeft" or "panRight" (for a wide scene). Vary them from spot to spot.` : ''}
 
 The look every prompt must follow (add the matching words to each prompt):
 ${bible || '(none given: choose one clean, consistent documentary look for all)'}
 
 References:
-${refList}
+${refList}`;
+  const titleRules = `Also pick the key lines worth showing as an animated title on screen, as a top editor would: the main point of the talk, a line said with weight or said twice, a short list, a question the talk answers. About ${titleTarget} in all (fewer when the talk has fewer; never more than ${titleTarget * 2}); never two within 8 seconds.
+
+For each title give:
+- "line": the row number.
+- "text": 2 to 7 words COPIED EXACTLY from that row, in its own language and script, letter for letter, in the same order. Never translate, reword, shorten a word or add one. No quotes around it.
+- "anim": how it comes in: "fade" (calm), "blurrise" (soft rise, the default), "pop" (bright, short), "words" (word by word, for a list or a strong line), "wide" (opens out, grand), "longfade" (slow, reflective), "drop" (punchy).
+- "reason": why this line, in a few plain English words.`;
+  const shape = [
+    pictures ? '"spots":[{"line":1,"start":0,"end":4,"kind":"image","placement":"full","prompt":"...","reason":"...","ref":""' + (motion ? ',"motion":"in"' : '') + '}]' : '',
+    titles ? '"titles":[{"line":3,"text":"...","anim":"blurrise","reason":"..."}]' : '',
+  ].filter(Boolean).join(',');
+  return `You are an expert video editor and art director. Below is what is said in a video${language ? ` (spoken in ${language})` : ''}, one line per row: number, start-end in seconds, words.
+
+${pictures ? pictureRules : ''}${pictures && titles ? '\n\n' : ''}${titles ? titleRules : ''}
 
 Rows:
 ${rows}
 
 Respond with ONLY this JSON:
-{"spots":[{"line":1,"start":0,"end":4,"kind":"image","placement":"full","prompt":"...","reason":"...","ref":""}]}`;
+{${shape}}`;
 };
 
 /**
@@ -104,10 +134,12 @@ export const readVisualPlan = (answer, { lines, refs = [], limit = Infinity }) =
     if (end - start < MIN_SPOT) end = Math.min(last, start + MIN_SPOT);
     if (end - start < MIN_SPOT - 0.001) continue;
     const ref = typeof s?.ref === 'string' && ids.has(s.ref) ? s.ref : '';
+    const kind = VISUAL_KINDS.includes(s?.kind) ? s.kind : 'image';
     out.push({
       start: round(start),
       end: round(end),
-      kind: VISUAL_KINDS.includes(s?.kind) ? s.kind : 'image',
+      kind,
+      ...(kind === 'image' && MOTIONS.includes(s?.motion) && { motion: s.motion }),
       placement: PLACEMENTS.includes(s?.placement) ? s.placement : 'full',
       prompt,
       reason: clean(s?.reason, 120),
@@ -120,6 +152,42 @@ export const readVisualPlan = (answer, { lines, refs = [], limit = Infinity }) =
     const before = kept[kept.length - 1];
     if (before && spot.start < before.end) continue;
     kept.push(spot);
+  }
+  return kept;
+};
+
+/** Words compared for "copied exactly": spacing and the marks around words don't count, letters do. */
+const bare = (text) => String(text ?? '').normalize('NFC').replace(/[\s\u200c\u200d]+/g, ' ').replace(/[“”"'‘’«»]/g, '').trim();
+
+/**
+ * The model's titles, made safe: each is shown while its line is said (at
+ * least MIN_TITLE, at most MAX_TITLE seconds), its words must be in that line
+ * exactly as said (a title the model reworded, translated or made up is left
+ * out: the dub's words are never changed), and none overlaps the one before.
+ */
+export const readTitles = (answer, { lines, limit = Infinity }) => {
+  const list = Array.isArray(answer?.titles) ? answer.titles : [];
+  const last = Math.min(limit, lines[lines.length - 1]?.end ?? 0);
+  const out = [];
+  for (const t of list) {
+    const n = Math.round(Number(t?.line)) - 1;
+    const line = lines[n];
+    const text = clean(t?.text, 120).replace(/^[“”"'‘’«»]+|[“”"'‘’«»]+$/g, '').trim();
+    if (!line || !text || !bare(line.text).includes(bare(text))) continue;
+    const words = text.split(/\s+/).length;
+    if (words < 1 || words > 12) continue;
+    const start = Math.max(0, line.start);
+    let end = Math.min(last, Math.max(line.end, start + MIN_TITLE), start + MAX_TITLE);
+    if (end - start < 1 - 0.001) continue;
+    const anim = Object.hasOwn(TITLE_INS, t?.anim) ? t.anim : 'blurrise';
+    out.push({ line: n + 1, start: round(start), end: round(end), text, anim, out: TITLE_INS[anim], reason: clean(t?.reason, 120) });
+  }
+  out.sort((a, b) => a.start - b.start);
+  const kept = [];
+  for (const title of out) {
+    const before = kept[kept.length - 1];
+    if (before && title.start < before.end + 1) continue;
+    kept.push(title);
   }
   return kept;
 };

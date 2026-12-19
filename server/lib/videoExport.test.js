@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildExportArgs, cutFxFilters, cutFxSettings, keptParts, exportAudioArgs, exportCodec, exportFps, EXPORT_CODECS, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, startJob, videoBitrate } from './videoExport.js';
+import { buildExportArgs, cutFxFilters, cutFxSettings, keptParts, exportAudioArgs, exportCodec, exportFps, EXPORT_CODECS, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, isPictureFile, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, startJob, videoBitrate } from './videoExport.js';
 import { clipLook, layerPlacement } from './clipPlacement.js';
 
 const X264 = { name: 'libx264', label: 'Processor', pix: 'yuv420p', args: (rate) => ['-b:v', rate] };
@@ -514,4 +514,27 @@ test('looks (pack 7): a LUT is written as a .cube and runs first, curves run las
   assert.throws(() => lookSettings([{ ...base, lut: { size: 2, data: 'AAAA', strength: 1 } }], 0, 2));
   assert.throws(() => lookSettings([{ ...base, curves: { master: [[0, 0]] } }], 0, 2));
   assert.doesNotMatch(lookFilter(lookSettings([base], 0, 2)[0], 0), /lut3d|curves/, 'a plain look is as before');
+});
+
+test('a clip file is known for a picture by its own first bytes, whatever its name', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-pic-'));
+  const write = (name, bytes) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, Buffer.from(bytes));
+    return file;
+  };
+  try {
+    assert.equal(await isPictureFile(write('a.media', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13])), true);
+    assert.equal(await isPictureFile(write('b.media', [0xff, 0xd8, 0xff, 0xe0, 0, 0x10])), true);
+    assert.equal(await isPictureFile(write('c.media', [...Buffer.from('GIF89a'), 0, 0])), true);
+    assert.equal(await isPictureFile(write('d.media', [...Buffer.from('RIFF'), 0, 0, 0, 0, ...Buffer.from('WEBP')])), true);
+    assert.equal(await isPictureFile(write('e.media', [...Buffer.from('BM'), 0x36, 0, 0, 0, 0, 0, 0, 0, 0x36, 0])), true);
+    // An MP4 (ftyp), a WebM (EBML) and an AVI (RIFF … AVI) are not.
+    assert.equal(await isPictureFile(write('f.media', [0, 0, 0, 0x20, ...Buffer.from('ftypisom')])), false);
+    assert.equal(await isPictureFile(write('g.media', [0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0])), false);
+    assert.equal(await isPictureFile(write('h.media', [...Buffer.from('RIFF'), 0, 0, 0, 0, ...Buffer.from('AVI ')])), false);
+    assert.equal(await isPictureFile(path.join(dir, 'missing.media')), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -409,6 +409,27 @@ export const maskFilter = (m) => {
   return `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${m.invert ? `(1-${inside})` : inside}'`;
 };
 
+/** True for a picture file, read from its first bytes: PNG, JPEG, GIF, BMP or WebP (the clip files are all named .media). */
+export const isPictureFile = async (file) => {
+  let handle;
+  try {
+    handle = await fs.promises.open(file, 'r');
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(12), 0, 12, 0);
+    const b = buffer.subarray(0, bytesRead);
+    return (
+      (b.length >= 8 && b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG') ||
+      (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) ||
+      (b.length >= 4 && b.toString('ascii', 0, 4) === 'GIF8') ||
+      (b.length >= 10 && b.toString('ascii', 0, 2) === 'BM' && b.readUInt32LE(6) === 0) ||
+      (b.length >= 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP')
+    );
+  } catch {
+    return false;
+  } finally {
+    await handle?.close();
+  }
+};
+
 export const insertSettings = (clip) => {
   const bad = () => new ApiError('A video clip has invalid settings: export again.', { status: 400, code: 'export_bad_insert' });
   const value = (v, fallback) => {
@@ -1169,7 +1190,11 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       }
       const from = clip.from === undefined ? 0 : Number(clip.from);
       if (!Number.isFinite(from) || from < 0) throw new ApiError('A video insert has an invalid in point: export again.', { status: 400, code: 'export_missing_insert' });
-      if (clip.end > start && clip.start < end) inserts.push({ file: path.join(dir, clip.file), start: clip.start, end: clip.end, from, ...insertSettings(clip) });
+      if (clip.end <= start || clip.start >= end) continue;
+      const file = path.join(dir, clip.file);
+      // A picture (PNG, JPEG, WebP, GIF, BMP) has one frame: never seek into it (a trimmed or split one has an in point past 0, and ffmpeg then reads no frame at all).
+      const picture = await isPictureFile(file);
+      inserts.push({ file, start: clip.start, end: clip.end, from: picture ? 0 : from, ...insertSettings(clip), ...(picture && { freeze: true, stabilise: undefined }) });
     }
   }
   // Each clip file's own picture size, read once, for where its picture lands.

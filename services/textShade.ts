@@ -239,8 +239,36 @@ export const wrapLines = (text: string, mode: TextLines | undefined, maxPx: numb
 };
 
 const spacingCtx = (ctx: CanvasRenderingContext2D) => ctx as CanvasRenderingContext2D & { letterSpacing?: string; wordSpacing?: string };
-/** Room between letters and between words, in px, where the canvas can do it. */
-export const setTextSpacing = (ctx: CanvasRenderingContext2D, letterPx: number, wordPx = 0) => {
+
+/** Indian scripts (Devanagari to Sinhala), Arabic, Thai: letters that join or carry vowel signs. */
+const JOINED_SCRIPT = /[\u0900-\u0DFF\u0600-\u06FF\u0750-\u077F\u0E00-\u0E7F\uA8E0-\uA8FF]/;
+/** True for text in a script whose letters join (a headline, matras, conjuncts): spacing its letters breaks them apart. */
+export const joinedScript = (text: string | undefined | null) => Boolean(text && JOINED_SCRIPT.test(text));
+
+const graphemeCount = (text: string) => {
+  const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment: (s: string) => Iterable<unknown> } }).Segmenter;
+  return Seg ? [...new Seg(undefined, { granularity: 'grapheme' }).segment(text)].length : Array.from(text).length;
+};
+
+/**
+ * The spacing a text is drawn with. Letter spacing in Hindi, Bangla, Tamil…
+ * breaks the headline and pulls matras off their letters (user, 2026-12-19),
+ * so for those scripts the room the letters would have had goes between the
+ * words instead (as much per word as its letters would have spread), and
+ * squeezing (negative spacing) is left out. Latin text is spaced as asked.
+ */
+export const spacingFor = (text: string | undefined | null, letterPx: number, wordPx = 0): { letterPx: number; wordPx: number } => {
+  if (!letterPx || !joinedScript(text)) return { letterPx, wordPx };
+  if (letterPx < 0) return { letterPx: 0, wordPx };
+  const words = String(text).trim().split(/\s+/).filter(Boolean);
+  const letters = graphemeCount(words.join(''));
+  const perWord = words.length > 0 ? letters / words.length : 1;
+  return { letterPx: 0, wordPx: wordPx + letterPx * perWord };
+};
+
+/** Room between letters and between words, in px, where the canvas can do it; with `text`, kept whole in joined scripts (spacingFor). */
+export const setTextSpacing = (ctx: CanvasRenderingContext2D, letterPx: number, wordPx = 0, text?: string | null) => {
+  ({ letterPx, wordPx } = text === undefined ? { letterPx, wordPx } : spacingFor(text, letterPx, wordPx));
   const c = spacingCtx(ctx);
   if ('letterSpacing' in c) c.letterSpacing = `${letterPx}px`;
   if ('wordSpacing' in c) c.wordSpacing = `${wordPx}px`;

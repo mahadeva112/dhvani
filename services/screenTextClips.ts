@@ -1,4 +1,5 @@
 import { drawTextCover, drawTextItem, loadCovers, textFrameKey, textMotion, type TextItem } from './textOverlay.ts';
+import { lottieReady } from './lottieLayer.ts';
 
 /*
  * The Screen page's replacements as B-roll: each one's animation (coming in,
@@ -64,6 +65,7 @@ export const drawClipFrame = (canvas: HTMLCanvasElement, item: TextItem, at: num
 /** Gets the text's covers and font ready, so the first picture is drawn right. */
 export const readyToDraw = async (item: TextItem) => {
   await loadCovers([item]);
+  await lottieReady([item]);
   await document.fonts?.load(`700 32px "${item.font}"`, item.text || 'Aa').catch(() => undefined);
 };
 

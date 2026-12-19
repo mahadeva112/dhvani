@@ -40,6 +40,8 @@ const FILE_TYPES = {
   '.srt': 'text',
   '.fcpxml': 'text',
   '.png': 'image',
+  '.jpg': 'image',
+  '.jpeg': 'image',
 };
 
 /** The request came from this machine. */
@@ -141,6 +143,17 @@ const readWav = async (file) => {
 
 /** What a media file in the folder holds: a WAV from its header, anything else from ffmpeg's report. */
 const describe = async (file) => {
+  // A picture has no length: it is a still, as long as its clip, its size from its own header (a PNG) or ffmpeg.
+  if (kindOf(file) === 'image') {
+    let size = await pngSize(file).catch(() => null);
+    if (!size) {
+      const report = await mediaReport(file);
+      const info = report ? parseMediaInfo(report) : null;
+      if (info?.width > 0 && info?.height > 0) size = { width: info.width, height: info.height };
+      else if (!report) return null;
+    }
+    return { image: true, hasVideo: true, hasAudio: false, width: size?.width ?? null, height: size?.height ?? null, duration: null, fps: null, rate: null, timecode: null, startSeconds: 0 };
+  }
   if (path.extname(file).toLowerCase() === '.wav') {
     const wav = await readWav(file);
     return wav && { ...wav, hasAudio: true, hasVideo: false, width: null, height: null, fps: null, rate: null, timecode: null };
@@ -348,15 +361,19 @@ davinciRouter.post(
           info,
           track: Math.max(2, Math.round(num(clip.track, 2))),
           start: Math.max(0, num(clip.start)),
-          from: Math.max(0, num(clip.from)),
+          // A picture has no in point, speed or freeze: the same frame all along.
+          from: info.image ? 0 : Math.max(0, num(clip.from)),
           length: Math.max(0, num(clip.length)),
           enabled: clip.enabled !== false,
-          speed: Math.min(4, Math.max(0.25, num(clip.speed, 1))),
-          freeze: clip.freeze === true,
+          speed: info.image ? 1 : Math.min(4, Math.max(0.25, num(clip.speed, 1))),
+          freeze: info.image ? false : clip.freeze === true,
           ...clipLook({ transform: numbers(clip.transform), crop: numbers(clip.crop), opacity: num(clip.opacity, 1) }),
           fadeIn: Math.min(60, Math.max(0, num(clip.fadeIn))),
           fadeOut: Math.min(60, Math.max(0, num(clip.fadeOut))),
           dissolve: Math.min(60, Math.max(0, num(clip.dissolve))),
+          ...((clip.dip === 'black' || clip.dip === 'white') && { dip: clip.dip }),
+          // A text clip made at the Frame's window size: it sits on the window and doesn't move with the picture.
+          ...(clip.onWindow === true && { onWindow: true }),
           ...(keys(clip.keys) && { keys: keys(clip.keys) }),
         });
       }
@@ -389,11 +406,13 @@ davinciRouter.post(
           length: Math.max(0, num(still.length)),
           fadeIn: Math.min(10, Math.max(0, num(still.fadeIn))),
           fadeOut: Math.min(10, Math.max(0, num(still.fadeOut))),
+          // Its track over the clips (0 = the first above them), so texts at the same time don't share one.
+          track: Math.min(50, Math.max(0, Math.round(num(still.track)))),
         });
       }
       let xml;
       try {
-        xml = buildFcpxml({ title: String(title || 'Dhvani dub'), fps: String(fps), startTimecode, tracks: placed, video, guide, inserts, insertSounds, stills, lead: Math.min(3600, Math.max(0, Number(req.body?.leadIn) || 0)), cut: videoCut(req.body?.cut), onNote: (note) => { if (!notes.includes(note)) notes.push(note); } });
+        xml = buildFcpxml({ title: String(title || 'Dhvani dub'), fps: String(fps), startTimecode, tracks: placed, video, guide, inserts, insertSounds, stills, videoTransform: req.body?.videoTransform ?? null, frame: video ? req.body?.frame ?? null : null, lead: Math.min(3600, Math.max(0, Number(req.body?.leadIn) || 0)), cut: videoCut(req.body?.cut), onNote: (note) => { if (!notes.includes(note)) notes.push(note); } });
       } catch (err) {
         throw badRequest(err.message);
       }

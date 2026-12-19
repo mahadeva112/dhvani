@@ -1,5 +1,5 @@
 import { apiBlob, apiJson } from './apiClient';
-import type { Density, ReferenceScreen, RefRole, VisualSpot } from './visualDirector';
+import type { Density, DirectorWant, ReferenceScreen, RefRole, TitleSpot, VisualSpot } from './visualDirector';
 
 /* Visual Director's calls to the Dhvani server. */
 
@@ -20,9 +20,10 @@ export const planVisuals = (
     bible: string;
     refs: { id: string; role: RefRole; note: string }[];
     limit: number;
+    want?: DirectorWant;
   },
   signal: AbortSignal
-) => apiJson<{ spots: VisualSpot[] }>('/visual-director/plan', { body, signal, retry: false });
+) => apiJson<{ spots: VisualSpot[]; titles?: TitleSpot[] }>('/visual-director/plan', { body, signal, retry: false });
 
 export const describeRefs = async (refs: ReferenceScreen[], signal: AbortSignal) => {
   const sent = await Promise.all(refs.map(async (r) => ({ id: r.id, role: r.role, image: await toBase64(r.file) })));

@@ -95,6 +95,7 @@ const ROW_GRID = 'grid grid-cols-[1.5rem_4.6rem_4.6rem_minmax(0,1fr)_2.6rem_2.2r
 /** The simple list (Video edit): when it starts, then the words; the tools float over the row. */
 const ROW_GRID_COMPACT = 'grid grid-cols-[3.2rem_minmax(0,1fr)_auto] gap-x-1';
 /** Video edit's Captions panel, as a table: # · In · text · tools · chars a second. */
+/** Video edit's Captions panel: a row's columns, with the same 8 px in from each side (the numbers sat against the window's edge, user 2026-12-19). */
 const ROW_GRID_PANEL = 'grid grid-cols-[1.75rem_3.1rem_minmax(0,1fr)_auto_1.6rem] gap-x-1.5';
 /** 3.8 -> "0:03.8" */
 const shortTime = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(1).padStart(4, '0')}`;
@@ -280,7 +281,7 @@ function SubtitleCard({
       className={
         panel
           ? // As DaVinci's lists: 1 px rows, every other one lighter, a too-fast caption marked by an amber strip at its left.
-            `group relative ${ROW_GRID_PANEL} items-start py-[3px] pr-2 border-b border-[#101114] cursor-default ${fresh ? 'ring-2 ring-inset ring-indigo-400/70' : ''} ${
+            `group relative ${ROW_GRID_PANEL} items-start py-[3px] pl-2 pr-2 border-b border-[#101114] cursor-default ${fresh ? 'ring-2 ring-inset ring-indigo-400/70' : ''} ${
               active ? (editing ? 'bg-indigo-500/[0.22]' : 'bg-indigo-500/[0.16]') : zebra ? 'bg-white/[0.025] hover:bg-white/[0.05]' : 'hover:bg-white/[0.05]'
             } ${stats.overCps ? 'shadow-[inset_3px_0_0_#f59e0b]' : active ? 'shadow-[inset_2px_0_0_#818cf8]' : ''} ${text.trim() ? '' : 'opacity-50'}`
           : `group ${compact ? `relative ${ROW_GRID_COMPACT} py-[3px]` : `${ROW_GRID} py-[3px] border-b border-slate-800/80`} items-start px-1.5 cursor-default transition-[background-color,box-shadow] duration-700 ${
@@ -810,7 +811,7 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
         ) : (
           <>
           {panel && (
-            <div className={`${ROW_GRID_PANEL} sticky top-0 z-10 items-center h-[22px] pr-2 border-b border-black bg-[#18191d] text-[10px] uppercase tracking-wide text-slate-500`}>
+            <div className={`${ROW_GRID_PANEL} sticky top-0 z-10 items-center h-[22px] pl-2 pr-2 border-b border-black bg-[#18191d] text-[10px] uppercase tracking-wide text-slate-500`}>
               <span className="pl-1 text-right" aria-hidden="true">#</span>
               <span aria-hidden="true">In</span>
               <span className="px-1" aria-hidden="true">Text</span>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clipName, davinciInserts, davinciTracks, isTimecode, lineNote, pickDavinciInserts, resolveFolderParts } from './davinciExport.ts';
+import { clipName, davinciInserts, davinciLeftOut, davinciTracks, isTimecode, lineNote, pickDavinciInserts, resolveFileName, resolveFolderParts } from './davinciExport.ts';
 
 const unit = (over: Record<string, unknown>) =>
   ({
@@ -110,16 +110,18 @@ test("Resolve's clips carry each clip's look and speed, and and their fades and 
     ]
   );
   assert.equal(out.files.length, 1);
-  // A dip to black or white has no Resolve transition here: it goes as a straight cut.
+  // A dip to black or white goes as Resolve's Dip To Color Dissolve; a wipe as a cross dissolve, said in a note.
   const dipped = davinciInserts({
     fileStem: 'Talk',
     limit: 60,
     inserts: [
       { id: 'a', file, start: 2, duration: 30, length: 3 },
       { id: 'b', file, start: 5, duration: 30, length: 2, dissolve: 1, dip: 'black' },
+      { id: 'c', file, start: 7, duration: 30, length: 2, dissolve: 1, wipe: 'iris' },
     ],
   })!;
-  assert.deepEqual(dipped.clips.map((c) => c.dissolve), [0, 0]);
+  assert.deepEqual(dipped.clips.map((c) => [c.dissolve, c.dip]), [[0, undefined], [1, 'black'], [1, undefined]]);
+  assert.match(dipped.notes.join(' '), /0:07\.0 on V2 comes in with an iris/);
 });
 
 test('tracks added in Edit timing go to Resolve: every clip and every cut piece, one track each, after the video clips sound', () => {
@@ -174,4 +176,30 @@ test('resolveFolderParts reads a Project Manager folder path, any separator', ()
   assert.deepEqual(resolveFolderParts(' Hindi / Reel › Dec '), ['Hindi', 'Reel', 'Dec']);
   assert.deepEqual(resolveFolderParts('a\\b'), ['a', 'b']);
   assert.deepEqual(resolveFolderParts(' / '), []);
+});
+
+test('a clip file goes to Resolve under a name it opens, or is left out', () => {
+  assert.equal(resolveFileName('talk.MOV', 'video/quicktime', false), 'talk.MOV');
+  assert.equal(resolveFileName('clip', 'video/mp4', false), 'clip.mp4');
+  assert.equal(resolveFileName('clip.weird', 'video/webm', false), 'clip.webm');
+  assert.equal(resolveFileName('voice', 'audio/x-wav', false), 'voice.wav');
+  assert.equal(resolveFileName('old.ogv', 'video/ogg', false), null);
+  assert.equal(resolveFileName('logo.webp', 'image/webp', true), 'logo.png');
+  assert.equal(resolveFileName('photo.jpeg', 'image/jpeg', true), 'photo.jpeg');
+  assert.equal(resolveFileName('a:b.png', 'image/png', true), 'a_b.png');
+});
+
+test("what Resolve won't get is said, and nothing when there is none", () => {
+  assert.deepEqual(davinciLeftOut({}), []);
+  const notes = davinciLeftOut({
+    looks: [{ start: 0, end: 2 }],
+    cutFx: [{ at: 1 }, { at: 3 }],
+    mix: { original: true },
+    texts: [{ behind: true, start: 0, end: 1 }, { behind: true, screen: { from: 'x' }, start: 0, end: 1 }],
+    captionStyle: { font: 'Inter' },
+  });
+  assert.equal(notes.length, 5);
+  assert.match(notes[0], /^1 look \(colour\)/);
+  assert.match(notes[1], /^2 cut effects/);
+  assert.match(notes[3], /^1 text behind the person/);
 });

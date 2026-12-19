@@ -370,7 +370,7 @@ export const useVideoInsertLanes = (
     const length = ms(box.end - box.start);
     const fresh: VideoInsert = {
       id: crypto.randomUUID(), file, duration, start: box.start, track: box.track, ...(duration > length + 0.001 && { length }),
-      ...boxLook(box.placement, box.asIs === true, Math.min(duration, length)),
+      ...boxLook(box.placement, box.asIs === true, Math.min(duration, length), box.motion),
     };
     let audio: VideoInsertAudio | null = null;
     if (hasAudio) {
@@ -1683,6 +1683,8 @@ export const useVideoInsertLanes = (
     addMade,
     /** Shift + G: a Generate box at the playhead. */
     generateAtPlayhead: () => gen.addAtPlayhead(),
+    /** Visual Director, for the Suggestions panel. */
+    director: gen.director,
     placeFromSource,
     status: importing ? 'Reading video and audio…' : message,
     picked: clips.find((c) => c.id === picked) ?? null,

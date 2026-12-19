@@ -1,4 +1,5 @@
-import { MIN_BOX_SECONDS, openStretchAt, type HeldSpan, type VideoInsert } from './videoEdit.ts';
+import { MIN_BOX_SECONDS, dynamicZoomKeys, openStretchAt, type DynamicZoom, type HeldSpan, type VideoInsert } from './videoEdit.ts';
+import { freeTextRow, newTextItem, type TextIn, type TextItem, type TextOut } from './textOverlay.ts';
 
 /*
  * Visual Director (Video edit): the model picks spots for pictures from what
@@ -18,7 +19,28 @@ export interface VisualSpot {
   prompt: string;
   reason: string;
   ref?: string;
+  /** An image's slow move while it shows. */
+  motion?: DynamicZoom;
 }
+
+/** A key line the Visual Director would show as an animated title: its words copied from the dub as they are. */
+export interface TitleSpot {
+  line: number;
+  start: number;
+  end: number;
+  text: string;
+  anim: TextIn;
+  out: TextOut;
+  reason: string;
+}
+
+/** What Suggest visuals adds: pictures, titles on key lines, a slow move on each picture. */
+export interface DirectorWant {
+  pictures: boolean;
+  titles: boolean;
+  motion: boolean;
+}
+export const WANT_ALL: DirectorWant = { pictures: true, titles: true, motion: true };
 
 export interface ReferenceScreen {
   id: string;
@@ -108,8 +130,61 @@ export const placeSpots = <T extends { start: number; end: number }>(
   return out;
 };
 
-/** How a clip from a box sits: its placement, and a slow push in when it is the user's picture as it is. */
-export const boxLook = (placement: Placement | undefined, asIs: boolean, seconds: number): Pick<VideoInsert, 'transform' | 'keys'> => {
+/**
+ * How a clip from a box sits: its placement; a slow push in when it is the
+ * user's picture as it is; and a picture's own move (`motion`) over its time.
+ */
+export const boxLook = (placement: Placement | undefined, asIs: boolean, seconds: number, motion?: DynamicZoom): Pick<VideoInsert, 'transform' | 'keys' | 'fadeIn' | 'fadeOut'> => {
   const look = placementLook(placement);
-  return asIs ? { ...look, ...pushInKeys(seconds, look.transform?.zoom ?? 1) } : look;
+  if (asIs) return { ...look, ...pushInKeys(seconds, look.transform?.zoom ?? 1) };
+  if (!motion) return look;
+  const base = { zoom: 1, x: 0, y: 0, rotation: 0, ...look.transform };
+  const keys = dynamicZoomKeys(null, base, 0, Math.max(0.5, seconds), motion);
+  // A moving picture also comes in and goes out softly, never in a hard cut.
+  const fade = Math.round(Math.min(0.4, seconds / 4) * 100) / 100;
+  return { ...look, ...(keys && { keys }), ...(fade > 0 && { fadeIn: fade, fadeOut: fade }) };
+};
+
+/** The moves pictures take in turn when the model gave none, so no two in a row move alike. */
+export const MOTION_CYCLE: DynamicZoom[] = ['in', 'panRight', 'out', 'panLeft'];
+export const MOTION_LABEL: Record<DynamicZoom, string> = { in: 'Slow push in', out: 'Slow pull out', panLeft: 'Pan left', panRight: 'Pan right' };
+/** Each image spot's move: its own, else the next in the cycle that isn't the one before's. */
+export const withMotion = <T extends Pick<VisualSpot, 'kind' | 'motion'>>(spots: T[]): T[] => {
+  let n = 0;
+  let before: DynamicZoom | undefined;
+  return spots.map((spot) => {
+    if (spot.kind !== 'image') return spot;
+    let motion = spot.motion;
+    if (!motion || motion === before) {
+      do motion = MOTION_CYCLE[n++ % MOTION_CYCLE.length];
+      while (motion === before);
+    }
+    before = motion;
+    return { ...spot, motion };
+  });
+};
+
+export const TITLE_ANIM_LABEL: Partial<Record<TextIn, string>> = { fade: 'Fade', blurrise: 'Rise', pop: 'Pop', words: 'Word by word', wide: 'Opens out', longfade: 'Slow fade', drop: 'Drop' };
+
+/**
+ * A suggested title as a text on the timeline: the dub's words as they are,
+ * shown while the line is said, with its animation, on the first row from
+ * the top no other text holds then (captions sit at the foot).
+ */
+export const titleItem = (spot: TitleSpot, texts: Pick<TextItem, 'start' | 'end' | 'y' | 'behind'>[], total: number, id?: string): TextItem => {
+  const base = newTextItem(spot.start, total, id);
+  const end = Math.min(total > spot.start ? total : spot.end, spot.end);
+  return {
+    ...base,
+    text: spot.text,
+    start: base.start,
+    end: Math.max(base.start + 0.5, end),
+    y: freeTextRow(texts, base.start, end),
+    size: 9,
+    effect: 'shadow',
+    animIn: spot.anim,
+    animOut: spot.out,
+    animSeconds: spot.anim === 'longfade' ? 1 : spot.anim === 'words' ? 0.8 : 0.5,
+    outSeconds: 0.4,
+  };
 };

@@ -49,6 +49,7 @@ import { ProxyChip, ShotsCard, useReframer, useShotFinder, useTextTracker, useVi
 import { openHiddenVideo, seekVideo } from '../services/personCutout';
 import { DEFAULT_VIDEO_MIX, insertFrom, type TransitionKind, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { PopupMenu, useVideoInsertLanes, VideoInsertPicture, type MenuItem } from './VideoInsertLane';
+import { MOTION_LABEL, PLACEMENT_LABEL, TITLE_ANIM_LABEL } from '../services/visualDirector';
 import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonPrepare } from './PersonLane';
 import type { PersonCut } from './CaptionLook';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
@@ -440,20 +441,29 @@ const readPageWidth = () => {
     return PAGE_WIDTH;
   }
 };
-/** The Inspector: one width for everything picked (drag its left edge), kept on this computer. */
+/**
+ * The Inspector: one width for everything picked. Unless dragged it has its
+ * default width, which follows the window (about a fifth of it, 340–420 px,
+ * as DaVinci's). Dragging its left edge sets a width of its own, kept on this
+ * computer, until double-click or ↺ gives it the default again (user, 2026-12-19).
+ */
 const INSPECTOR_WIDTH = 340;
+const INSPECTOR_WIDE = 420;
+const inspectorDefault = (windowWidth: number) => Math.round(Math.min(INSPECTOR_WIDE, Math.max(INSPECTOR_WIDTH, windowWidth * 0.22)));
 const INSPECTOR_MIN = 300;
 const INSPECTOR_MAX = 560;
 const INSPECTOR_WIDTH_KEY = 'dhvani.videoEdit.inspectorWidth';
 /** On a narrow window: the Inspector never narrower than this, the picture never narrower than VIEWER_MIN. */
 const INSPECTOR_NARROW = 260;
 const VIEWER_MIN = 360;
-const readInspectorWidth = () => {
+/** The width dragged to, or null for the default one. */
+const readInspectorWidth = (): number | null => {
   try {
-    const n = Number(localStorage.getItem(INSPECTOR_WIDTH_KEY));
-    return Number.isFinite(n) && n >= INSPECTOR_MIN && n <= INSPECTOR_MAX ? n : INSPECTOR_WIDTH;
+    const raw = localStorage.getItem(INSPECTOR_WIDTH_KEY);
+    const n = Number(raw);
+    return raw !== null && Number.isFinite(n) && n >= INSPECTOR_MIN && n <= INSPECTOR_MAX ? n : null;
   } catch {
-    return INSPECTOR_WIDTH;
+    return null;
   }
 };
 /**
@@ -463,9 +473,9 @@ const readInspectorWidth = () => {
  */
 /** The Captions panel (2026-12-19, docs/captions-panel-mocks.html) takes the Library's place on the left, as Resolve's Index does: one or the other. */
 /** Screen text (2026-12-19, docs/library-inspector-fix-mock.html) shares the left too: a job of its own, not a thing to add. */
-type PanelsShown = { library: boolean; captions: boolean; screen: boolean; inspector: boolean; mix: boolean };
+type PanelsShown = { library: boolean; captions: boolean; screen: boolean; suggest: boolean; inspector: boolean; mix: boolean };
 const PANELS_KEY = 'dhvani.videoEdit.panels';
-const PANELS_START: PanelsShown = { library: false, captions: false, screen: false, inspector: true, mix: false };
+const PANELS_START: PanelsShown = { library: false, captions: false, screen: false, suggest: false, inspector: true, mix: false };
 const readPanels = (): PanelsShown => {
   try {
     const kept = JSON.parse(localStorage.getItem(PANELS_KEY) ?? 'null') as Partial<PanelsShown> | null;
@@ -1150,6 +1160,8 @@ export const VideoEditWindow: React.FC<{
         lines: () => captionsRef.current.map(({ start, end, text }) => ({ start, end, text })),
         language: targetLanguage,
         projectKey: projectName || 'project',
+        texts: () => textsRef.current,
+        addTexts: (items: TextItem[]) => textsChange.current([...textsRef.current, ...items]),
       },
       regenerate: {
         language: targetLanguage,
@@ -1544,11 +1556,12 @@ export const VideoEditWindow: React.FC<{
       const on = want === 'flip' ? !was[name] : want;
       if (was[name] === on) return was;
       const next = { ...was, [name]: on };
-      // The Library, the Captions panel and Screen text share the left: one at a time.
-      if (on && (name === 'library' || name === 'captions' || name === 'screen')) {
+      // The Library, the Captions panel, Screen text and Suggestions share the left: one at a time.
+      if (on && (name === 'library' || name === 'captions' || name === 'screen' || name === 'suggest')) {
         next.library = name === 'library';
         next.captions = name === 'captions';
         next.screen = name === 'screen';
+        next.suggest = name === 'suggest';
       }
       try {
         localStorage.setItem(PANELS_KEY, JSON.stringify(next));
@@ -1653,9 +1666,15 @@ export const VideoEditWindow: React.FC<{
   /** Room the picture always keeps between the side columns. */
   const railWidth = railWidthAt(useAppSpacing());
   const room = Math.max(0, bodyWidth - 24 - 24 - VIEWER_MIN);
-  const inspectorShown = Math.round(Math.min(inspectorWidth, Math.max(INSPECTOR_NARROW, room * 0.5)));
+  /** The width it wants: dragged, or the default for this window. */
+  const inspectorWant = inspectorWidth ?? inspectorDefault(bodyWidth);
+  const inspectorShown = Math.round(Math.min(inspectorWant, Math.max(INSPECTOR_NARROW, room * 0.5)));
+  const resetInspectorWidth = () => {
+    setInspectorWidth(null);
+    keepInspectorWidth(null);
+  };
   const rightShown = panels.inspector ? inspectorShown : 0;
-  const libraryShown = Math.round(Math.min(pageOpen || panels.captions || panels.screen ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
+  const libraryShown = Math.round(Math.min(pageOpen || panels.captions || panels.screen || panels.suggest ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
   const keepInspectorWidth = (w: number | null) => {
     try {
       if (w === null) localStorage.removeItem(INSPECTOR_WIDTH_KEY);
@@ -1669,8 +1688,8 @@ export const VideoEditWindow: React.FC<{
     if (e.button !== 0) return;
     e.preventDefault();
     const from = e.clientX;
-    const was = inspectorWidth;
-    let now = was;
+    const was = inspectorShown;
+    let now: number | null = null;
     const move = (ev: PointerEvent) => {
       now = Math.round(Math.min(INSPECTOR_MAX, Math.max(INSPECTOR_MIN, was - (ev.clientX - from))));
       setInspectorWidth(now);
@@ -1678,7 +1697,8 @@ export const VideoEditWindow: React.FC<{
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      keepInspectorWidth(now);
+      // A click without a drag keeps whatever width it had (the default stays the default).
+      if (now !== null) keepInspectorWidth(now);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -3897,6 +3917,155 @@ export const VideoEditWindow: React.FC<{
     </>
   );
   /** Screen text as its own panel on the left (2026-12-19): the finds as a list; a find picked is set in the Inspector. */
+  /*
+   * Suggestions (Mock A, 2026-12-19): Visual Director on the left. It reads
+   * the dub and offers pictures (with a slow move each) and titles on key
+   * lines in the dub's own words; Accept or Skip each, or Make all. Titles
+   * go on at once (free); pictures go to the image model and land when ready.
+   */
+  const director = insertLane.director;
+  const suggestRows = [
+    ...director.titles.map((t) => ({ key: t.id, at: t.start, kind: 'Title' as const, what: t.text, why: t.reason, how: TITLE_ANIM_LABEL[t.anim] ?? t.anim, state: 'suggested' as const, title: t })),
+    ...director.pictures.map((b) => ({
+      key: b.id,
+      at: b.start,
+      kind: b.kind === 'video' ? ('Video' as const) : ('Picture' as const),
+      what: b.prompt,
+      why: b.reason ?? '',
+      how: [b.placement && b.placement !== 'full' ? PLACEMENT_LABEL[b.placement] : '', b.motion ? MOTION_LABEL[b.motion] : ''].filter(Boolean).join(' · '),
+      state: b.state === 'suggested' ? ('suggested' as const) : b.state === 'running' ? ('making' as const) : b.state === 'failed' ? ('failed' as const) : ('accepted' as const),
+      title: null,
+    })),
+  ].sort((a, b) => a.at - b.at);
+  const toMake = director.pictures.filter((b) => b.state === 'suggested' || (b.accepted && (b.state === 'draft' || b.state === 'failed'))).length + director.titles.length;
+  const wantChip = (key: keyof typeof director.want, label: string, hint: string) => (
+    <button
+      type="button"
+      aria-pressed={director.want[key]}
+      onClick={() => director.setWant({ ...director.want, [key]: !director.want[key] })}
+      title={hint}
+      className={`h-6 px-2.5 rounded-full text-[11.5px] cursor-default ${director.want[key] ? 'bg-indigo-500/25 text-indigo-100' : 'border border-[#2a2c31] text-slate-400 hover:text-slate-200'}`}
+    >
+      {director.want[key] ? '✓ ' : ''}
+      {label}
+    </button>
+  );
+  const suggestPanel = (
+    <>
+      <div className="vphead h-7 shrink-0 flex items-center gap-1.5 pl-2.5 pr-1 bg-slate-950/60 border-b border-black min-w-0">
+        <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">Suggestions</span>
+        <span className="text-[11px] text-slate-500 tabular-nums truncate">{suggestRows.length || ''}</span>
+        <span className="flex-1" />
+        {director.available && (
+          <button
+            type="button"
+            aria-pressed={director.boardOpen}
+            onClick={director.toggleBoard}
+            title={`Reference pictures: every picture takes their look${director.board.refs.length ? ` · ${director.board.refs.length} added` : ''}`}
+            aria-label="Reference pictures"
+            className={headButton(director.boardOpen)}
+          >
+            <Palette className="w-3.5 h-3.5" />
+          </button>
+        )}
+        {suggestRows.some((r) => r.state === 'suggested') && (
+          <button type="button" onClick={director.clearSuggestions} title="Remove the suggestions not accepted" aria-label="Clear suggestions" className={headButton(false)}>
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+      {!director.available ? (
+        <p className="p-4 text-[12px] text-slate-500">Suggestions read what is said: open a project with a dub or captions.</p>
+      ) : (
+        <>
+          <div className="shrink-0 flex flex-col gap-2.5 p-2.5 border-b border-black">
+            <div className="flex flex-wrap gap-1.5">
+              {wantChip('pictures', 'Pictures', 'Pictures where what is said can be shown: full, in a corner, or over the speaker')}
+              {wantChip('titles', 'Titles on key lines', 'The talk’s key lines as animated text, in the dub’s own words')}
+              {wantChip('motion', 'Motion on pictures', 'Every picture moves slowly: push in, pull out or pan')}
+            </div>
+            <div className="flex items-center gap-2 text-[11.5px] text-slate-400">
+              <span className="shrink-0">How much</span>
+              <span role="group" aria-label="How much" className="flex p-[2px] gap-[2px] rounded-md bg-[#0b0c0e] border border-[#2a2c31]">
+                {(['low', 'medium', 'high'] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-pressed={director.density === d}
+                    onClick={() => director.setDensity(d)}
+                    className={`h-6 px-2.5 rounded-[5px] text-[11.5px] cursor-default ${director.density === d ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}
+                  >
+                    {d === 'low' ? 'Low' : d === 'medium' ? 'Medium' : 'High'}
+                  </button>
+                ))}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                disabled={director.planning || (!director.want.pictures && !director.want.titles)}
+                onClick={() => director.suggest()}
+                title="Read what is said and suggest: the suggestions not accepted are replaced"
+                className="h-7 px-3 rounded-md border border-[#2a2c31] text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-50 inline-flex items-center gap-1.5 cursor-default"
+              >
+                {director.planning && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                {director.planning ? 'Reading…' : suggestRows.length ? 'Suggest again' : 'Suggest'}
+              </button>
+              {toMake > 0 && (
+                <button
+                  type="button"
+                  onClick={director.makeAll}
+                  title="Every title on the timeline now; every picture made with the image model, each landing when ready"
+                  className="h-7 px-3 rounded-md bg-indigo-500 hover:bg-indigo-400 text-[12px] font-semibold text-white cursor-default"
+                >
+                  Make all {toMake}
+                </button>
+              )}
+              <span className="text-[11px] text-slate-500 truncate">
+                {director.pictures.some((b) => b.state === 'suggested') ? 'Pictures use the image model; titles and motion are free' : ''}
+              </span>
+            </div>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+            {suggestRows.length === 0 ? (
+              <p className="p-4 text-[12px] leading-relaxed text-slate-500">
+                Suggest reads what is said in the dub and offers pictures where they help, titles on its key lines (in the dub’s own words), and a slow move on each picture. Nothing is made until you accept it.
+              </p>
+            ) : (
+              suggestRows.map((r) => (
+                <div key={r.key} className="grid grid-cols-[2.6rem_3.6rem_minmax(0,1fr)_auto] gap-x-1.5 items-start pl-2 pr-1.5 py-1.5 border-b border-[#101114]">
+                  <button type="button" onClick={() => onSeek(r.at)} title="Go there" className="text-left font-mono text-[11px] leading-5 tabular-nums text-indigo-300 hover:text-indigo-100 cursor-default">
+                    {formatCaptionTime(r.at)}
+                  </button>
+                  <span className={`text-[11px] leading-5 ${r.kind === 'Title' ? 'text-pink-300' : 'text-sky-300'}`}>{r.kind}</span>
+                  <span className="min-w-0 flex flex-col">
+                    <span className="text-[12px] leading-5 text-slate-100 truncate" title={r.what}>{r.what}</span>
+                    <span className="text-[11px] leading-4 text-slate-500 truncate" title={r.why}>{[r.how, r.why].filter(Boolean).join(' · ')}</span>
+                  </span>
+                  <span className="flex items-center gap-0.5">
+                    {r.state === 'suggested' ? (
+                      <>
+                        <button type="button" onClick={() => (r.title ? director.acceptTitle(r.title.id) : director.acceptBox(r.key))} title={r.title ? 'Put this title on the timeline' : 'Accept: made with Make all'} aria-label="Accept" className="w-6 h-6 rounded flex items-center justify-center text-emerald-300 hover:bg-emerald-500/15 cursor-default">
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                        <button type="button" onClick={() => (r.title ? director.skipTitle(r.title.id) : director.skipBox(r.key))} title="Skip" aria-label="Skip" className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default">
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    ) : (
+                      <span className={`px-1 text-[11px] leading-5 ${r.state === 'failed' ? 'text-amber-300' : r.state === 'making' ? 'text-indigo-300' : 'text-emerald-300'}`}>
+                        {r.state === 'making' ? 'Making…' : r.state === 'failed' ? 'Failed' : 'Accepted'}
+                      </span>
+                    )}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      )}
+    </>
+  );
   const screenPanel = (
     <>
       <div className="vphead h-7 shrink-0 flex items-center gap-1.5 pl-2.5 pr-1 bg-slate-950/60 border-b border-black min-w-0">
@@ -3921,6 +4090,7 @@ export const VideoEditWindow: React.FC<{
     library: ['Library', PanelLeft, 'The Effects Library: media, caption styles, titles, texts, effects'],
     captions: ['Captions', Subtitles, 'Every caption as a list: type, retime, split and join (Shift + C)'],
     screen: ['Screen text', ScanText, 'Find English words burned into the video and put your translation in their place'],
+    suggest: ['Suggestions', ListChecks, 'Suggest visuals: pictures, titles on key lines and motion where they help, from what is said'],
     inspector: ['Inspector', PanelRight, 'The Inspector: what is picked, or the MP4 with nothing picked'],
     mix: ['Meters', SlidersVertical, 'The level meters beside the timeline (how loud each part sits: Inspector › Mix)'],
   } as const;
@@ -3937,7 +4107,8 @@ export const VideoEditWindow: React.FC<{
           className={`h-8 px-2.5 rounded-md flex items-center gap-2 text-[13px] cursor-default ${panels[name] ? 'text-white' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
         >
           <Icon className="w-4 h-4" />
-          {label}
+          {/* A narrow bar (small window, or the app made bigger) keeps the icon; the name stays in the tooltip and for screen readers. */}
+          <span className="@max-[1120px]:sr-only">{label}</span>
           {name === 'captions' && cues.length > 0 && <span className="text-[11px] text-slate-500 tabular-nums">{cues.length}</span>}
           {name === 'screen' && shownScreen.state.finds.length > 0 && <span className="text-[11px] text-slate-500 tabular-nums">{shownScreen.state.finds.length}</span>}
         </button>
@@ -3954,10 +4125,10 @@ export const VideoEditWindow: React.FC<{
       <PageScrollLock />
       {/* Mock A (2026-12-17): one thin flat bar, as Resolve's; whether the dub is saved sits in the status bar at the foot */}
       {/* As DaVinci's top bar (2026-12-18, docs/video-edit-davinci-replica-mock.html): the panels on the left, the project in the middle, export and close on the right */}
-      <header className="h-10 shrink-0 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 pl-2 pr-2 bg-slate-950 border-b border-black">
+      <header className="@container h-10 shrink-0 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 pl-2 pr-2 bg-slate-950 border-b border-black">
         {/* Each panel's button on the side it opens, as DaVinci's bar: the Library on the left; Mix and the Inspector on the right */}
         <div role="group" aria-label="Left panels" className="flex min-w-0 items-center gap-0.5">
-          {panelButtons(['library', 'captions', 'screen'])}
+          {panelButtons(['library', 'captions', 'screen', 'suggest'])}
         </div>
         <div className="flex min-w-0 items-center justify-center gap-2.5">
         <Film className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
@@ -4001,7 +4172,7 @@ export const VideoEditWindow: React.FC<{
         <span role="group" aria-label="Right panels" className="flex items-center gap-0.5">{panelButtons(['mix', 'inspector'])}</span>
         <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
         {/* DaVinci and Export MP4 right of the Inspector, next to close (user, 2026-12-18) */}
-        <span className="flex items-center gap-2">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: captionsOff ? [] : heldCues })}</span>
+        <span className="flex shrink-0 items-center gap-2">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: captionsOff ? [] : heldCues })}</span>
         <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
             <button
               type="button"
@@ -4022,7 +4193,7 @@ export const VideoEditWindow: React.FC<{
             {/* Effects Library, as Resolve's: the kinds down the left, what the picked one holds beside them; a click on the lit kind folds it to the list */}
             <aside
               aria-label="Effects Library"
-              className={`${PANEL} relative shrink-0 min-h-0 flex-col ${panels.library || panels.captions || panels.screen ? 'flex' : 'hidden'}`}
+              className={`${PANEL} relative shrink-0 min-h-0 flex-col ${panels.library || panels.captions || panels.screen || panels.suggest ? 'flex' : 'hidden'}`}
               style={{ width: libraryShown }}
             >
               {(pageOpen || panels.captions || panels.screen) && (
@@ -4058,7 +4229,7 @@ export const VideoEditWindow: React.FC<{
                 className="absolute -right-[4px] top-0 bottom-0 z-20 w-[7px] cursor-col-resize focus:outline-none"
               />
               )}
-              {panels.captions ? captionsPanel : panels.screen ? screenPanel : (
+              {panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : (
               <>
               <div className={`vphead h-7 shrink-0 flex items-center gap-2 bg-slate-950/60 border-b border-black min-w-0 ${pageOpen ? 'pl-2.5 pr-1' : 'justify-center'}`}>
                 {pageOpen && (
@@ -4640,18 +4811,15 @@ export const VideoEditWindow: React.FC<{
                 aria-label="Inspector width"
                 aria-valuemin={INSPECTOR_MIN}
                 aria-valuemax={INSPECTOR_MAX}
-                aria-valuenow={inspectorWidth}
+                aria-valuenow={inspectorShown}
                 tabIndex={0}
-                title="Drag to make the Inspector wider or narrower · double-click for the usual width"
+                title="Drag to make the Inspector wider or narrower · double-click for its default width"
                 onPointerDown={dragInspectorEdge}
-                onDoubleClick={() => {
-                  setInspectorWidth(INSPECTOR_WIDTH);
-                  keepInspectorWidth(null);
-                }}
+                onDoubleClick={resetInspectorWidth}
                 onKeyDown={(e) => {
                   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
                   e.preventDefault();
-                  const next = Math.min(INSPECTOR_MAX, Math.max(INSPECTOR_MIN, inspectorWidth + (e.key === 'ArrowLeft' ? 20 : -20)));
+                  const next = Math.min(INSPECTOR_MAX, Math.max(INSPECTOR_MIN, inspectorShown + (e.key === 'ArrowLeft' ? 20 : -20)));
                   setInspectorWidth(next);
                   keepInspectorWidth(next);
                 }}
@@ -4680,6 +4848,17 @@ export const VideoEditWindow: React.FC<{
                               : 'Nothing picked: what the MP4 will have'}
                 </span>
                 <span className="flex-1" />
+                {inspectorWidth !== null && Math.abs(inspectorWidth - inspectorDefault(bodyWidth)) > 2 && (
+                  <button
+                    type="button"
+                    onClick={resetInspectorWidth}
+                    title={`Back to the default width (${inspectorDefault(bodyWidth)} px for this window) · or double-click the Inspector's edge`}
+                    aria-label="Inspector default width"
+                    className="w-6 h-6 shrink-0 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 {shown === 'audio' && dubLine && !screenFind && <DubLineHeadActions line={dubLine} actions={dubActions} />}
                 {shown && !screenFind && (
                   <button type="button" onClick={unpick} title="Unpick, and see the project" aria-label="Unpick" className="w-6 h-6 shrink-0 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default">

@@ -659,7 +659,7 @@ export const drawCaption = (
 ) => {
   const sh = style.shade ?? {};
   const maxShare = sh.maxWidth ?? 0.9;
-  const spacing = (px: number) => setTextSpacing(ctx, (sh.tracking ?? 0) * px);
+  const spacing = (px: number) => setTextSpacing(ctx, (sh.tracking ?? 0) * px, 0, text);
   // Its lines as its Line breaks say; a caption wider than it may be (a narrow 9:16 frame) is drawn smaller until its longest line fits.
   ctx.save();
   const basePx = (style.size / 100) * height;

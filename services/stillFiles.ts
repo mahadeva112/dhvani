@@ -36,6 +36,16 @@ export const solidFile = async (color: string, aspect: number): Promise<File> =>
 /** A blur box's file: a small clear PNG (what it shows is the blur, drawn by the preview and the MP4). */
 export const blurBoxFile = async (): Promise<File> => new File([await pngOf(16, 16, () => {})], 'Blur box.png', { type: 'image/png' });
 
+/** Any picture the browser opens (WebP, GIF, BMP…) as a PNG of the same size: its first frame for a GIF. */
+export const asPng = async (blob: Blob): Promise<Blob> => {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    return await pngOf(bitmap.width, bitmap.height, (ctx) => ctx.drawImage(bitmap, 0, 0));
+  } finally {
+    bitmap.close();
+  }
+};
+
 /** An image file's own size; null when it can't be read. */
 export const imageSize = (file: File): Promise<{ width: number; height: number } | null> =>
   new Promise((resolve) => {

@@ -242,7 +242,11 @@ const Bench = () => {
       onTrimChange={setTrim}
       renderExport={(info) => (
         <>
-          <button type="button" onClick={() => setExportOpen(true)} className="h-8 px-3 rounded-lg bg-violet-600 text-[12.5px] font-semibold text-white">
+          {/* As the app's (ExpressDubWizard): DaVinci and Export MP4, each on one line however narrow the window. */}
+          <button type="button" className="h-8 px-3 rounded-lg border border-edge text-[12.5px] font-medium text-slate-200 hover:text-white hover:bg-slate-800 flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-default">
+            <span className="@max-[800px]:sr-only">DaVinci</span>
+          </button>
+          <button type="button" onClick={() => setExportOpen(true)} className="h-8 px-3 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-[12.5px] font-semibold text-white flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-default">
             Export MP4
           </button>
           {exportOpen && (

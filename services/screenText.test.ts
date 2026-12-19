@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { screenStills } from './screenTextStills.ts';
+import { screenStills, stillTracks } from './screenTextStills.ts';
 import { boxOf, groupFinds, lettersIn, fillFromScript, placeOf, unsureFind, type ScreenFind, findState, gatherFinds, likeness, matchScript, motionOf, replacementText, textInFor, textOutFor, type Presence, sameAs, textColours, type ScreenSample, type ScriptPair } from './screenText.ts';
 
 const box = { x: 0.05, y: 0.8, w: 0.4, h: 0.08 };
@@ -154,13 +154,29 @@ test('for DaVinci, each replacement is a still in time order, its moves as fades
   const late = replacementText({ ...find, start: 10, end: 12, look: { box: find.box, textColor: '#ffffff', bandColor: '#000000', in: { kind: 'slide', seconds: 0.4, side: 'left' }, out: { kind: 'cut', seconds: 0.1 } } }, { id: 't2', aspect: 16 / 9, cover: 'band' });
   const early = replacementText(find, { id: 't1', aspect: 16 / 9, cover: 'band' });
   const plain = { ...early, id: 't3', screen: undefined };
-  const stills = screenStills([late, plain, early], 'Talk');
+  // Video edit's own texts go too, numbered apart; screenOnly keeps the replacements.
+  assert.deepEqual(screenStills([late, plain, early], 'Talk').map((s) => s.fileName), ['Talk - text 1.png', 'Talk - screen text 1.png', 'Talk - screen text 2.png']);
+  assert.match(screenStills([late, plain, early], 'Talk')[0].name, /^Text 1 · /);
+  const stills = screenStills([late, plain, early], 'Talk', true);
   assert.deepEqual(stills.map((s) => s.fileName), ['Talk - screen text 1.png', 'Talk - screen text 2.png']);
   assert.equal(stills[0].item.id, 't1');
   assert.equal(stills[1].start, 10);
   assert.equal(stills[1].fadeIn, 0.4);
   assert.equal(stills[1].fadeOut, 0);
   assert.match(stills[1].name, /^Screen text 2 · धीरे/);
+});
+
+test('for DaVinci, overlapping texts each get a track of their own, the lowest free one', () => {
+  assert.deepEqual(
+    stillTracks([
+      { start: 0, length: 5 },
+      { start: 2, length: 2 },
+      { start: 4, length: 3 },
+      { start: 5, length: 1 },
+      { start: 9, length: 1 },
+    ]),
+    [0, 1, 1, 0, 0]
+  );
 });
 
 test('a text typed in letter by letter is one find from its first letter', () => {

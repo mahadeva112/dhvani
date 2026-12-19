@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeRefsPrompt, planLines, readRefNotes, readVisualPlan, visualPlanPrompt } from './visualDirector.js';
+import { describeRefsPrompt, planLines, readRefNotes, readTitles, readVisualPlan, visualPlanPrompt } from './visualDirector.js';
 
 const lines = planLines([
   { start: 10, end: 14, text: 'हर साल 40 लाख टन प्लास्टिक' },
@@ -50,4 +50,39 @@ test('reference notes keep only known ids and real colours', () => {
   assert.match(describeRefsPrompt(refs), /id "b", role: the THING/);
   const read = readRefNotes({ refs: [{ id: 'a', note: 'amber light' }, { id: 'x', note: 'stray' }], bible: 'Warm  documentary', palette: ['#B45309', 'red', '#123'] }, refs);
   assert.deepEqual(read, { refs: [{ id: 'a', note: 'amber light' }, { id: 'b', note: '' }], bible: 'Warm documentary', palette: ['#b45309'] });
+});
+
+test('titles keep the dub\'s own words: a reworded, translated or made-up title is left out', () => {
+  const lines = planLines([
+    { start: 0, end: 3, text: 'मैं चाहता हूँ' },
+    { start: 20, end: 24, text: 'साधना आपको बदल देती है, हर पल' },
+    { start: 25, end: 26, text: 'आप ये कल्पना करें' },
+  ]);
+  const titles = readTitles(
+    {
+      titles: [
+        { line: 2, text: '“साधना आपको बदल देती है”', anim: 'words', reason: 'main point' },
+        { line: 2, text: 'साधना तुम्हें बदलती', anim: 'pop' },
+        { line: 1, text: 'I want', anim: 'fade' },
+        { line: 3, text: 'आप ये कल्पना करें', anim: 'spin' },
+      ],
+    },
+    { lines }
+  );
+  assert.deepEqual(titles.map((t) => [t.text, t.anim, t.out, t.start, t.end]), [
+    ['साधना आपको बदल देती है', 'words', 'wordsout', 20, 24],
+    // Its own words, an animation it doesn't have: the default.
+    ['आप ये कल्पना करें', 'blurrise', 'riseout', 25, 26],
+  ]);
+});
+
+test('a short line\'s title still shows 1.5 s; a long one at most 6 s; pictures carry their motion', () => {
+  const lines = planLines([{ start: 0, end: 0.5, text: 'Breathe in' }, { start: 4, end: 20, text: 'This is the whole point of the practice' }]);
+  const titles = readTitles({ titles: [{ line: 1, text: 'Breathe in' }, { line: 2, text: 'the whole point' }] }, { lines });
+  assert.deepEqual(titles.map((t) => [t.start, t.end, t.anim]), [[0, 1.5, 'blurrise'], [4, 10, 'blurrise']]);
+  const spots = readVisualPlan({ spots: [{ start: 4, end: 8, kind: 'image', prompt: 'a hall', motion: 'panLeft' }, { start: 10, end: 14, kind: 'video', prompt: 'a river', motion: 'in' }] }, { lines });
+  assert.deepEqual(spots.map((s) => s.motion ?? null), ['panLeft', null]);
+  assert.doesNotMatch(visualPlanPrompt({ lines, want: { titles: false } }), /"titles"/);
+  assert.doesNotMatch(visualPlanPrompt({ lines, want: { pictures: false } }), /"spots"/);
+  assert.doesNotMatch(visualPlanPrompt({ lines, want: { motion: false } }), /"motion"/);
 });

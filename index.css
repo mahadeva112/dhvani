@@ -56,6 +56,19 @@
   body {
     @apply bg-[#111214] text-slate-100 antialiased font-sans min-h-screen overflow-x-hidden overflow-y-auto;
   }
+  /*
+   * A button one fixed height tall is one line: its words never break onto a
+   * second line when the window is narrow or the app is bigger ("Export MP4"
+   * did, user 2026-12-19). No specificity, so `whitespace-normal` on one still
+   * lets it wrap.
+   */
+  :where(button, [role='button'], [role='tab'], label):where(.h-5, .h-6, .h-7, .h-8, .h-9, .h-10, [class*=' h-['], [class^='h-[']) {
+    white-space: nowrap;
+  }
+  /* What floats out of such a button (its tooltip, a popup) wraps in its own box as before. */
+  :where(button, [role='button'], [role='tab'], label):where(.h-5, .h-6, .h-7, .h-8, .h-9, .h-10, [class*=' h-['], [class^='h-[']) :where(.absolute, .fixed, [role='tooltip'], [role='dialog'], [role='menu']) {
+    white-space: normal;
+  }
 }
 
 @layer components {

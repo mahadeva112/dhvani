@@ -1093,10 +1093,8 @@ const blend = (ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number
   return g;
 };
 
-const setSpacing = (ctx: CanvasRenderingContext2D, px: number) => {
-  const c = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
-  if ('letterSpacing' in c) c.letterSpacing = `${px}px`;
-};
+/** A ready-made title's letter spacing for `text` (its label or name): kept whole in Hindi, Bangla… (spacingFor). */
+const setSpacing = (ctx: CanvasRenderingContext2D, px: number, text?: string) => setTextSpacing(ctx, px, 0, text ?? null);
 
 /** A 24 × 24 line icon drawn at `size`, its top left at x, y. */
 const ICON_PATHS = {
@@ -1305,7 +1303,7 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
   const sh = item.shade ?? {};
   const words = applyCase(item.text, sh.textCase);
   const frame = item.frame;
-  const spacing = (px: number) => setTextSpacing(ctx, (sh.tracking ?? 0) * px, (sh.wordSpacing ?? 0) * px);
+  const spacing = (px: number) => setTextSpacing(ctx, (sh.tracking ?? 0) * px, (sh.wordSpacing ?? 0) * px, words);
   const basePx = (item.size / 100) * height;
   const lineShare = sh.lineHeight ?? 1.2;
   /** The lines at a font height, wrapped at `wrapPx`, and how wide each is. */
@@ -1471,7 +1469,7 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
   const scaleOf = (i: number) => looks[i]?.scale ?? 1;
   const setFont = (px: number) => {
     ctx.font = fontOf(item, px);
-    setTextSpacing(ctx, (sh.tracking ?? 0) * px, 0);
+    setTextSpacing(ctx, (sh.tracking ?? 0) * px, 0, text);
   };
   const measureAt = (t: string, px: number) => {
     setFont(px);
@@ -1687,7 +1685,7 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
     case 'chapter': {
       const b = f * 0.45;
       ctx.save();
-      setSpacing(ctx, b * 0.3);
+      setSpacing(ctx, b * 0.3, sub);
       const sw = sub ? mw(sub, b, 700) : 0;
       ctx.restore();
       const w = Math.max(mw(text, f), sw);
@@ -1700,7 +1698,7 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           const y0 = cy - h / 2;
           if (sub) {
             ctx.save();
-            setSpacing(ctx, b * 0.3);
+            setSpacing(ctx, b * 0.3, sub);
             shadowed(() => write(sub, x0, y0 + b * 0.6, b, item.accent, 'left', 700));
             ctx.restore();
           }
@@ -1744,7 +1742,7 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
     case 'breaking': {
       const lb = f * 0.85;
       ctx.save();
-      setSpacing(ctx, lb * 0.08);
+      setSpacing(ctx, lb * 0.08, sub);
       const lw = sub ? mw(sub, lb, 800) : 0;
       ctx.restore();
       const pad = f * 0.7;
@@ -1761,7 +1759,7 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
             ctx.fillStyle = item.accent;
             ctx.fillRect(x0, y0, left, h);
             ctx.save();
-            setSpacing(ctx, lb * 0.08);
+            setSpacing(ctx, lb * 0.08, sub);
             write(sub, x0 + pad, cy, lb, '#ffffff', 'left', 800);
             ctx.restore();
           }
@@ -1930,7 +1928,7 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
     case 'dateLine': {
       const bar = f * 0.22;
       ctx.save();
-      setSpacing(ctx, f * 0.12);
+      setSpacing(ctx, f * 0.12, text);
       const tw = mw(text, f, 600);
       ctx.restore();
       const w = bar + f * 0.55 + tw;
@@ -1943,7 +1941,7 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           ctx.fillStyle = item.accent;
           ctx.fillRect(x0, cy - h / 2, bar, h);
           ctx.save();
-          setSpacing(ctx, f * 0.12);
+          setSpacing(ctx, f * 0.12, text);
           shadowed(() => write(text, x0 + bar + f * 0.55, cy, f, item.color, 'left', 600));
           ctx.restore();
         },
@@ -2115,7 +2113,7 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
       const sh = sub ? b * 1.9 : 0;
       const nw = mw(text, f, 800) + padX * 2;
       ctx.save();
-      setSpacing(ctx, b * 0.16);
+      setSpacing(ctx, b * 0.16, sub);
       const sw = sub ? mw(sub, b, 700) + padX * 2 : 0;
       ctx.restore();
       const cap = sh * 0.4;
@@ -2138,7 +2136,7 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
             ctx.fillStyle = shiftColor(item.accent, 30, 0.1);
             ctx.fillRect(x0 + sw, y0 + nh, cap, sh);
             ctx.save();
-            setSpacing(ctx, b * 0.16);
+            setSpacing(ctx, b * 0.16, sub);
             write(sub, x0 + padX, y0 + nh + sh / 2, b, '#ffffff', 'left', 700);
             ctx.restore();
           }
@@ -2406,7 +2404,7 @@ export const drawTextItem = (
   }
   // A Lottie: drawn at its place and size, moved, grown and turned with the text's own animation and keyframes.
   if (item.lottie) drawLottie(ctx, item.id, item.lottie, cx, cy, (item.size / 100) * height * 3, motion.ms ?? 0);
-  if (Math.abs(pose.spacing + tracking) > 0.001 || wordGap) setTextSpacing(ctx, (pose.spacing + tracking) * f, wordGap * f);
+  if (Math.abs(pose.spacing + tracking) > 0.001 || wordGap) setTextSpacing(ctx, (pose.spacing + tracking) * f, wordGap * f, item.text);
   // A smear: fainter copies trailing behind it, as a fast move blurs one way only.
   const smear = (pose.smear ?? 0) * f;
   if (Math.abs(smear) > 0.5) {

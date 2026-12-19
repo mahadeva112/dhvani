@@ -1,4 +1,5 @@
-import type { ScreenStill } from '../services/screenTextStills';
+import { stillTracks, type ScreenStill } from '../services/screenTextStills';
+import type { VideoFrame } from '../services/videoFrame';
 import { archiveFolderFor, prepareArchive } from '../services/archive';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Flag, FolderOpen, FolderOutput, Loader2, RefreshCw, X } from 'lucide-react';
@@ -11,6 +12,7 @@ import {
   DAVINCI_FPS,
   type DavinciExportResult,
   type DavinciInserts,
+  type DavinciVideoTransform,
   type DavinciFps,
   type DavinciPrefs,
   type ResolveStatus,
@@ -36,6 +38,7 @@ import {
 
 /** The desktop shell's folder picker; absent in a browser, where the path is typed. */
 const NO_STILLS: ScreenStill[] = [];
+const NO_NOTES: string[] = [];
 const desktopFiles = (window as unknown as { dhvaniFiles?: { platform?: string; pickFolder: (start?: string) => Promise<string | null> } }).dhvaniFiles;
 const pickFolder = desktopFiles?.pickFolder;
 
@@ -130,6 +133,12 @@ export const DavinciExportWindow: React.FC<{
   screenStills?: ScreenStill[];
   /** Seconds of nothing before the video (the project's lead-in): on the timeline, and before the subtitles. */
   leadIn?: number;
+  /** Video edit's V1 Transform (zoom, place, turn, keyframes on the dub's clock): Resolve gets it on V1. */
+  videoTransform?: DavinciVideoTransform | null;
+  /** Video edit's Frame (9:16, 1:1, 4:5 and where its window sits): Resolve's timeline gets that shape. */
+  frame?: VideoFrame | null;
+  /** What else of Video edit Resolve won't get (looks, cut effects…): listed after the export. */
+  leftOut?: string[];
   /** Video edit's cut of the original (V1 trim): only that stretch goes on the timeline. */
   cut?: { start: number; end: number; removed?: { start: number; end: number }[] } | null;
   /** Edit timing's edits: the clips of the original put on the dub get clips of their own. */
@@ -141,7 +150,7 @@ export const DavinciExportWindow: React.FC<{
   onError: (err: unknown) => void;
   /** An AI app's export (dhvani_app_export_davinci): runs by itself once the window is ready, into `folder` when given, and answers with the files. */
   auto?: { requestId: string; folder?: string; onDone: (outcome: { result?: unknown; error?: string }) => void } | null;
-}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, cut = null, edits = null, projectKey, onOpenLine, onError, auto = null }) => {
+}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, videoTransform = null, frame = null, leftOut = NO_NOTES, cut = null, edits = null, projectKey, onOpenLine, onError, auto = null }) => {
   const [prefs, setPrefs] = useState<DavinciPrefs>(loadDavinciPrefs);
   const set = (patch: Partial<DavinciPrefs>) =>
     setPrefs((p) => {
@@ -261,6 +270,8 @@ export const DavinciExportWindow: React.FC<{
   const stillsOn = prefs.timeline && prefs.screenText && stillsGiven.length > 0;
   const stills = stillsOn ? stillsGiven : NO_STILLS;
   const stillTrack = 1 + Math.max(1, ...(insertsOn && picked ? picked.clips.map((c) => c.track) : [1]));
+  /** The tracks the texts take: one more for each that overlaps another. */
+  const textTrackCount = useMemo(() => 1 + Math.max(0, ...stillTracks(stillsGiven)), [stillsGiven]);
   const insertTracks = picked ? [...new Set(picked.clips.map((c) => c.track))].sort((a, b) => b - a) : [];
   const soundLanes = picked ? [...new Set(picked.sounds.map((p) => p.lane))].sort((a, b) => a - b) : [];
   /** The name the video is saved under (and shown on its row), not the imported file's name. */
@@ -334,6 +345,9 @@ export const DavinciExportWindow: React.FC<{
         stillsAs: prefs.screenTextAs,
         leadIn,
         cut,
+        videoTransform: videoOn ? videoTransform : null,
+        frame: prefs.timeline ? frame : null,
+        notes: leftOut,
         timecode: prefs.timecode.trim(),
         tracks,
         timeline: prefs.timeline,
@@ -720,8 +734,8 @@ export const DavinciExportWindow: React.FC<{
             key: 'screen',
             on: stillsOn,
             toggle: prefs.timeline ? () => set({ screenText: !prefs.screenText }) : null,
-            code: badge(`V${stillTrack}`, 'bg-violet-500/20 text-violet-200'),
-            name: 'Screen text',
+            code: badge(`V${stillTrack}${textTrackCount > 1 ? `–V${stillTrack + textTrackCount - 1}` : ''}`, 'bg-violet-500/20 text-violet-200'),
+            name: stillsGiven.every((st) => st.item.screen) ? 'Screen text' : stillsGiven.some((st) => st.item.screen) ? 'Texts and screen text' : 'Texts',
             file: `${stillsGiven.length} ${prefs.screenTextAs === 'clip' ? '.mov' : '.png'}`,
             detail: (
               <span className="flex items-center gap-2">

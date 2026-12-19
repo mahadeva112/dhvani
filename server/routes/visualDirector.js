@@ -11,6 +11,7 @@ import {
   planLines,
   planRefs,
   readRefNotes,
+  readTitles,
   readVisualPlan,
   visualPlanPrompt,
 } from '../lib/visualDirector.js';
@@ -24,7 +25,8 @@ const MAX_REF_BYTES = 4 * 1024 * 1024;
 /**
  * POST /api/visual-director/plan
  * { lines: [{ start, end, text }], language?, density?, aspect?, bible?, refs?: [{ id, role, note }], limit? }
- * → { spots: [{ start, end, kind, placement, prompt, reason, ref? }] }
+ * want?: { pictures?, titles?, motion? } (each on unless false)
+ * → { spots: [{ start, end, kind, placement, prompt, reason, ref?, motion? }], titles: [{ line, start, end, text, anim, out, reason }] }
  */
 visualDirectorRouter.post(
   '/visual-director/plan',
@@ -37,15 +39,20 @@ visualDirectorRouter.post(
     const language = typeof req.body?.language === 'string' ? req.body.language.trim().slice(0, 40) : '';
     const bible = typeof req.body?.bible === 'string' ? req.body.bible.trim().slice(0, 800) : '';
     const limit = Number(req.body?.limit);
+    const want = { pictures: req.body?.want?.pictures !== false, titles: req.body?.want?.titles !== false, motion: req.body?.want?.motion !== false };
+    if (!want.pictures && !want.titles) throw badRequest('Pick pictures, titles or both to suggest.');
     const started = Date.now();
     const { response } = await generateText({
-      contents: { role: 'user', parts: [{ text: visualPlanPrompt({ lines, language, density, aspect, bible, refs }) }] },
+      contents: { role: 'user', parts: [{ text: visualPlanPrompt({ lines, language, density, aspect, bible, refs, want }) }] },
       generationConfig: { responseMimeType: 'application/json', temperature: 0.4 },
       apiKey: apiKey(req),
     });
-    const spots = readVisualPlan(parseJsonResponse(response.text, 'Planning visuals'), { lines, refs, limit: Number.isFinite(limit) && limit > 0 ? limit : Infinity });
-    logger.info(`Visual Director: ${spots.length} spot(s) for ${lines.length} line(s) in ${((Date.now() - started) / 1000).toFixed(1)} s.`);
-    res.json({ spots });
+    const answer = parseJsonResponse(response.text, 'Planning visuals');
+    const until = Number.isFinite(limit) && limit > 0 ? limit : Infinity;
+    const spots = want.pictures ? readVisualPlan(answer, { lines, refs, limit: until }) : [];
+    const titles = want.titles ? readTitles(answer, { lines, limit: until }) : [];
+    logger.info(`Visual Director: ${spots.length} spot(s), ${titles.length} title(s) for ${lines.length} line(s) in ${((Date.now() - started) / 1000).toFixed(1)} s.`);
+    res.json({ spots, titles });
   })
 );
 
