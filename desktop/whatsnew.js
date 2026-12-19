@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.207',
+    changes: [
+      'Edit timing looks like Video edit: DaVinci\'s track heads and lines, green clips (By line is in ⋯), and a clip count under each track\'s name.',
+      'Pick a line and its stretch of the Original lights up, with a link from where it starts there to where the dub starts.',
+      'Under the lanes, one row holds the line\'s words with its speed, gain and fades, and a thin status bar says Snap and Saved.',
+    ],
+  },
+  {
     version: '1.5.206',
     changes: [
       'Video edit has a Captions panel of its own: the Captions button beside Library (or Shift + C) lists every caption with its time and reading speed, finds words, and shows only the too-fast ones with a click.',

@@ -307,56 +307,56 @@
 .pro-heads [data-calm-extra]:not([data-calm-count]) { display: none; }
 .pro-heads [data-calm-dot] { position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; height: auto; border-radius: 0 3px 3px 0; }
 /*
- * Video edit's heads laid out as DaVinci's Edit page (user's Resolve 21 screenshot, 2026-12-18), in the app's
+ * Video edit's heads (and Edit timing's, since its Mock B, 2026-12-19) laid out as DaVinci's Edit page (user's Resolve 21 screenshot, 2026-12-18), in the app's
  * own colours and controls: a narrow empty column down the left; on top the badge and the buttons (S before M);
  * a hairline; the name under it, and a video track's clip count. Text tracks too short for two rows stay one row.
  */
-.ve-pro .pro-heads { --patch: 8px; }
-.ve-pro .pro-heads .calm-row,
-.ve-pro .pro-heads [data-group-head] { background-image: linear-gradient(90deg, #141519 var(--patch), var(--color-edge) var(--patch), var(--color-edge) calc(var(--patch) + 1px), transparent calc(var(--patch) + 1px)); }
-.ve-pro .pro-heads [data-group-head] { padding-left: calc(0.5rem + var(--patch)); }
-.ve-pro .pro-heads [data-calm-dot],
-.ve-pro .pro-heads .calm-row > span.absolute.left-0,
-.ve-pro .pro-heads [data-group-head] > span.absolute.left-0 { left: calc(var(--patch) + 1px); }
+:is(.ve-pro, .et-panel) .pro-heads { --patch: 8px; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row,
+:is(.ve-pro, .et-panel) .pro-heads [data-group-head] { background-image: linear-gradient(90deg, #141519 var(--patch), var(--color-edge) var(--patch), var(--color-edge) calc(var(--patch) + 1px), transparent calc(var(--patch) + 1px)); }
+:is(.ve-pro, .et-panel) .pro-heads [data-group-head] { padding-left: calc(0.5rem + var(--patch)); }
+:is(.ve-pro, .et-panel) .pro-heads [data-calm-dot],
+:is(.ve-pro, .et-panel) .pro-heads .calm-row > span.absolute.left-0,
+:is(.ve-pro, .et-panel) .pro-heads [data-group-head] > span.absolute.left-0 { left: calc(var(--patch) + 1px); }
 /* Sound heads: badge top left, the buttons beside it, the name under a hairline. */
-.ve-pro .pro-heads .calm-row[data-badge] { padding-left: calc(3.375rem + var(--patch)); align-items: stretch; container-type: size; }
-.ve-pro .pro-heads .calm-row[data-badge]::before { left: calc(0.75rem + var(--patch)); top: 5px; transform: none; }
-.ve-pro .pro-heads .calm-row[data-badge] > div.flex-col { justify-content: flex-start; padding-top: 4px; gap: 3px; }
-.ve-pro .pro-heads .calm-row[data-badge].flex-col { justify-content: flex-start; padding-top: 4px; gap: 3px; }
-.ve-pro .pro-heads .calm-row[data-badge] > div.flex-col > span:has(> button):not([data-speakers]),
-.ve-pro .pro-heads .calm-row[data-badge].flex-col > span:has(> button):not([data-speakers]) { order: -1; min-height: 20px; }
-.ve-pro .pro-heads .calm-row[data-badge] span:has(> button) > button[title^="Solo"] { order: -1; }
-.ve-pro .pro-heads .calm-row[data-badge] > div.flex-col > span:has(> .truncate),
-.ve-pro .pro-heads .calm-row[data-badge].flex-col > span:has(> .truncate) {
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] { padding-left: calc(3.375rem + var(--patch)); align-items: stretch; container-type: size; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge]::before { left: calc(0.75rem + var(--patch)); top: 5px; transform: none; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > div.flex-col { justify-content: flex-start; padding-top: 4px; gap: 3px; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge].flex-col { justify-content: flex-start; padding-top: 4px; gap: 3px; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > div.flex-col > span:has(> button):not([data-speakers]),
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge].flex-col > span:has(> button):not([data-speakers]) { order: -1; min-height: 20px; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] span:has(> button) > button[title^="Solo"] { order: -1; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > div.flex-col > span:has(> .truncate),
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge].flex-col > span:has(> .truncate) {
   margin: 0 -0.5rem 0 -3.375rem; padding: 2px 0.5rem 0 0.75rem; line-height: 16px;
   border-top: 1px solid var(--ve-line, var(--color-edge)); font-weight: 600;
 }
 /* The level meter under a sound head's name: no empty track while silent, only the level as it plays; under the name, from the badge's edge. */
-.ve-pro .pro-heads .calm-row[data-badge] span.relative.block.h-1.rounded-full { position: absolute; left: calc(0.75rem + var(--patch)); right: 0.5rem; bottom: 2px; background: transparent; height: 2px; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] span.relative.block.h-1.rounded-full { position: absolute; left: calc(0.75rem + var(--patch)); right: 0.5rem; bottom: 2px; background: transparent; height: 2px; }
 /* "N Clips" at a sound head's foot, under the name; V1 and A1 lit, as DaVinci's patched tracks (mock, 2026-12-18). */
-.ve-pro .pro-heads .calm-row[data-badge] > [data-clip-count] { position: absolute; left: calc(0.75rem + var(--patch)); top: 46px; line-height: 14px; }
-.ve-pro .pro-heads .calm-row[data-badge="A1"]::before,
-.ve-pro .pro-heads .calm-row[data-live] > span.font-mono { color: #f6c1c5; background: #4a2328; box-shadow: inset 0 0 0 1px #6b2e35; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > [data-clip-count] { position: absolute; left: calc(0.75rem + var(--patch)); top: 46px; line-height: 14px; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge="A1"]::before,
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-live] > span.font-mono { color: #f6c1c5; background: #4a2328; box-shadow: inset 0 0 0 1px #6b2e35; }
 /* Picture, caption and text heads: one row when short; on a track tall enough, the name drops under a hairline. */
-.ve-pro .pro-heads .calm-row:not([data-badge]) { padding-left: calc(0.75rem + var(--patch)); flex-wrap: wrap; align-content: flex-start; padding-top: 1px; container-type: size; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row:not([data-badge]) { padding-left: calc(0.75rem + var(--patch)); flex-wrap: wrap; align-content: flex-start; padding-top: 1px; container-type: size; }
 /* A track made small never stacks its words on each other: what has no room hides (user, 2026-12-18). */
-@container (max-height: 63px) { .ve-pro .pro-heads .calm-row[data-badge] > [data-clip-count] { display: none; } }
+@container (max-height: 63px) { :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > [data-clip-count] { display: none; } }
 @container (max-height: 49px) {
-  .ve-pro .pro-heads .calm-row[data-badge] > div.flex-col > span:has(> .truncate),
-  .ve-pro .pro-heads .calm-row[data-badge].flex-col > span:has(> .truncate),
-  .ve-pro .pro-heads .calm-row[data-badge] span.relative.block.h-1.rounded-full,
-  .ve-pro .pro-heads .calm-row[data-badge] [data-speakers] { display: none; }
+  :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > div.flex-col > span:has(> .truncate),
+  :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge].flex-col > span:has(> .truncate),
+  :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] span.relative.block.h-1.rounded-full,
+  :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] [data-speakers] { display: none; }
 }
 @container (min-height: 44px) {
-  .ve-pro .pro-heads .calm-row:not([data-badge]) > :is(span.truncate, input) {
+  :is(.ve-pro, .et-panel) .pro-heads .calm-row:not([data-badge]) > :is(span.truncate, input) {
     order: 2; flex: 0 0 calc(100% + 0.75rem + 0.375rem); margin: 0 -0.375rem 0 -0.75rem; padding: 3px 0.375rem 0 0.75rem;
     border-top: 1px solid var(--ve-line, var(--color-edge)); font-weight: 600;
   }
   /* Every button right after the badge, as DaVinci's track icons; none pushed to the far right (Captions' Between button, 2026-12-18) */
-  .ve-pro .pro-heads .calm-row:not([data-badge]) > button.ml-auto { margin-left: 0; }
+  :is(.ve-pro, .et-panel) .pro-heads .calm-row:not([data-badge]) > button.ml-auto { margin-left: 0; }
 }
 @container (min-height: 68px) {
-  .ve-pro .pro-heads .calm-row:not([data-badge]) > [data-clip-count] { display: block; order: 3; flex: 0 0 100%; }
+  :is(.ve-pro, .et-panel) .pro-heads .calm-row:not([data-badge]) > [data-clip-count] { display: block; order: 3; flex: 0 0 100%; }
 }
 
 /*
@@ -365,26 +365,26 @@
  * the left column at 3 px, either side of the badge's cell); the track's colour in the 3 px left strip; every
  * badge dark red with a red rim; S and M grey squares (S white when solo, M red when muted); dB and timecode soft grey.
  */
-.ve-pro .pro-heads { --patch: 4px; --ve-line: #090909; }
-.ve-pro .ve-heads { background: #212126; }
-.ve-pro .pro-heads :is(.border-edge, .border-edge\/80) { border-color: var(--ve-line); }
-.ve-pro .pro-heads .calm-row {
+:is(.ve-pro, .et-panel) .pro-heads { --patch: 4px; --ve-line: #090909; }
+:is(.ve-pro, .et-panel) .ve-heads { background: #212126; }
+:is(.ve-pro, .et-panel) .pro-heads :is(.border-edge, .border-edge\/80) { border-color: var(--ve-line); }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row {
   background-image: linear-gradient(var(--ve-line), var(--ve-line)), linear-gradient(var(--ve-line), var(--ve-line)), linear-gradient(var(--ve-line), var(--ve-line));
   background-size: 1px 100%, 1px 26px, 1px 26px;
   background-position: 3px 0, calc(var(--patch) + 0.75rem - 5px) 0, calc(var(--patch) + 3rem + 4px) 0;
   background-repeat: no-repeat;
 }
-.ve-pro .pro-heads [data-group-head] { background-image: linear-gradient(var(--ve-line), var(--ve-line)); background-size: 1px 100%; background-position: 3px 0; background-repeat: no-repeat; }
-.ve-pro .pro-heads [data-calm-dot],
-.ve-pro .pro-heads .calm-row > span.absolute.left-0,
-.ve-pro .pro-heads [data-group-head] > span.absolute.left-0 { left: 0; top: 0; bottom: 0; width: 3px; height: auto; border-radius: 0; }
-.ve-pro .pro-heads .calm-row > span.font-mono,
-.ve-pro .pro-heads .calm-row[data-badge]::before { color: #f1d9da; background: #48292b; box-shadow: inset 0 0 0 1px #963a34; border-radius: 3px; }
-.ve-pro .pro-heads .calm-row button:is([title^="Solo"], [title^="Mute"]):not([aria-pressed="true"]) { background: #33343a; border-color: transparent; color: #a7a9b0; }
-.ve-pro .pro-heads .calm-row button[title^="Mute"][aria-pressed="true"] { background: #e61b1b; border-color: #e61b1b; color: #fff; }
-.ve-pro .pro-heads [data-calm-hover] { color: #8f919a; }
-.ve-pro .ve-heads [data-timecell] { background: #212126; border-color: var(--ve-line); }
-.ve-pro .ve-heads [data-timecell] :is(button, input, span) { color: #c9cbd2; }
+:is(.ve-pro, .et-panel) .pro-heads [data-group-head] { background-image: linear-gradient(var(--ve-line), var(--ve-line)); background-size: 1px 100%; background-position: 3px 0; background-repeat: no-repeat; }
+:is(.ve-pro, .et-panel) .pro-heads [data-calm-dot],
+:is(.ve-pro, .et-panel) .pro-heads .calm-row > span.absolute.left-0,
+:is(.ve-pro, .et-panel) .pro-heads [data-group-head] > span.absolute.left-0 { left: 0; top: 0; bottom: 0; width: 3px; height: auto; border-radius: 0; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row > span.font-mono,
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge]::before { color: #f1d9da; background: #48292b; box-shadow: inset 0 0 0 1px #963a34; border-radius: 3px; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row button:is([title^="Solo"], [title^="Mute"]):not([aria-pressed="true"]) { background: #33343a; border-color: transparent; color: #a7a9b0; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row button[title^="Mute"][aria-pressed="true"] { background: #e61b1b; border-color: #e61b1b; color: #fff; }
+:is(.ve-pro, .et-panel) .pro-heads [data-calm-hover] { color: #8f919a; }
+:is(.ve-pro, .et-panel) .ve-heads [data-timecell] { background: #212126; border-color: var(--ve-line); }
+:is(.ve-pro, .et-panel) .ve-heads [data-timecell] :is(button, input, span) { color: #c9cbd2; }
 /* The top track of the picture pane (ST1 or the highest video track) is ruled on top too, heads and lanes, as DaVinci's (user, 2026-12-19) */
 .ve-pro [data-track-pane="video"] .ve-heads > :first-child,
 .ve-pro [data-track-pane="video"] .ve-heads + div > .flex.flex-col > :first-child { box-shadow: inset 0 1px 0 var(--ve-line); }

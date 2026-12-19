@@ -12,6 +12,9 @@ import { hueOf } from './lineColors';
  * each sentence shows at most two lines, all of it in the tooltip.
  * `flat` (Mock C, 2026-12-11): no card of its own, a band of the Edit timing panel whose left
  * column lines up with the track heads.
+ * `bar` (Mock B, 2026-12-19, docs/edit-timing-video-edit-timeline-mocks.html): one 52 px row inside Edit timing,
+ * as Video edit's: who and when, the two sentences one line each, then the picked line's lock, speed, gain and
+ * fades (`fields`, from the timeline), the offset and Takes.
  */
 export const TimingLineCard: React.FC<{
   unit: SyncUnit | null;
@@ -23,7 +26,15 @@ export const TimingLineCard: React.FC<{
   flat?: boolean;
   /** The line was picked on the lanes (not just the one at or after the playhead). */
   picked?: boolean;
-}> = ({ unit, source, dub, currentTime, isPlaying, onTakes, flat = false, picked = false }) => {
+  /** One row inside Edit timing (Mock B). */
+  bar?: boolean;
+  /** With `bar`: the picked part's name ("12b") and its clips' colour, for the chip. */
+  label?: string | null;
+  hue?: string | null;
+  /** With `bar`: the picked line's fields, after its words. */
+  fields?: React.ReactNode;
+}> = ({ unit, source, dub, currentTime, isPlaying, onTakes, flat = false, picked = false, bar = false, label = null, hue: chipHue = null, fields = null }) => {
+  if (bar && !unit) return null;
   const box = flat ? 'h-[96px] bg-slate-900' : 'h-[112px] rounded-xl border border-edge bg-slate-950';
   const edge = flat ? 'border-black/50' : 'border-edge';
   if (!unit) {
@@ -60,6 +71,55 @@ export const TimingLineCard: React.FC<{
   };
   const offset = unit.offset;
   const fit = offset === null ? null : `${offset >= 0 ? '+' : '−'}${Math.abs(offset).toFixed(2)} s`;
+  if (bar) {
+    const state = isPlaying ? 'Playing' : picked ? 'Picked' : inside ? 'At the playhead' : start !== null && start > currentTime ? 'Next' : 'Line';
+    return (
+      <section
+        aria-label="Line"
+        aria-live="polite"
+        className="min-h-[52px] shrink-0 flex flex-wrap items-center gap-x-3.5 gap-y-1 px-3 py-1 border-t border-black/50 bg-slate-900 min-w-0"
+        title={[source, dub].filter(Boolean).join('\n')}
+      >
+        <div className="w-[9.5rem] shrink-0 flex flex-col gap-1" title={state}>
+          <span className="flex items-center gap-2 min-w-0">
+            {isPlaying && <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" aria-label="Playing" />}
+            <span className="rounded px-1.5 font-mono text-[11px] font-semibold leading-[18px] text-slate-950 whitespace-nowrap" style={{ background: chipHue ?? hue }}>
+              {picked && label ? label : unit.index + 1}
+            </span>
+            {unit.speaker && <span className="text-[11px] text-slate-300 truncate">{unit.speaker}</span>}
+          </span>
+          {start !== null && end !== null && (
+            <span className="font-mono text-[10px] text-slate-500 tabular-nums">
+              {clock(start)} – {clock(end)}
+            </span>
+          )}
+        </div>
+        <div className="flex-1 min-w-[12rem] flex flex-col pl-3.5 border-l border-edge">
+          <span className="text-[11px] leading-[16px] text-slate-400 truncate">{words(source, srcFrac, 'text-slate-400', 'text-slate-300', 'text-slate-500')}</span>
+          {/* 14 px with a 21 px line, so Devanagari and Bangla matras are not cut */}
+          <span className="text-[14px] leading-[21px] font-medium truncate">
+            {words(dub, frac, 'text-slate-100', 'text-white underline decoration-2 underline-offset-[5px]', 'text-slate-500')}
+          </span>
+        </div>
+        {picked && fields && <div className="pl-3.5 border-l border-edge">{fields}</div>}
+        {fit && (
+          <span className={`font-mono text-[11px] tabular-nums ${unit.inSync ? 'text-emerald-300' : 'text-amber-300'}`} title="Where the dub starts against the original: + is late">
+            {fit}
+          </span>
+        )}
+        {onTakes && (
+          <button
+            type="button"
+            onClick={onTakes}
+            title="Voice new takes of this line (T)"
+            className="h-7 px-2.5 rounded-md border border-edge bg-slate-950 hover:bg-slate-800 text-[11px] text-slate-200 flex items-center gap-1.5 cursor-default"
+          >
+            <Mic className="w-3.5 h-3.5" /> Takes
+          </button>
+        )}
+      </section>
+    );
+  }
   return (
     <div
       aria-live="polite"

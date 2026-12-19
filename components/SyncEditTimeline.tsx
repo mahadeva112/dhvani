@@ -316,6 +316,8 @@ const MIN_EXTRA_PX = 20;
 const extraHeightKey = (laneKey: string) => `x:${laneKey}`;
 
 const TIMELINE_VIEW_KEY = 'dhvani.videoEdit.timelineView';
+/** Edit timing's own view choices (its clip colours), kept apart from Video edit's. */
+const EDIT_TIMING_VIEW_KEY = 'dhvani.editTiming.timelineView';
 const VIDEO_END_GUTTER = 0.08;
 /** Edit timing, on the whole track: a little room after the last clip, so its end is in sight. */
 const TIMING_END_GUTTER = 0.04;
@@ -325,9 +327,9 @@ const TIMING_END_GUTTER = 0.04;
  */
 const timelineRunway = (end: number) => clamp(end * 0.25, 60, 600);
 
-function readTimelineView(): Record<string, unknown> {
+function readTimelineView(key = TIMELINE_VIEW_KEY): Record<string, unknown> {
   try {
-    const saved = JSON.parse(localStorage.getItem(TIMELINE_VIEW_KEY) ?? '{}');
+    const saved = JSON.parse(localStorage.getItem(key) ?? '{}');
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) return saved;
   } catch {
     // The editor can still use the default view when storage is unavailable.
@@ -757,7 +759,8 @@ const ClipBox = React.memo<ClipBoxProps>(
           width: `${width}%`,
           // Video edit and Edit timing: a dark ground in the line's colour under its bright wave, as the Dub player has it, and a near-black hairline.
           // Video edit (Mock D): DaVinci's mid-tone clip under a near-white wave; Edit timing a darker ground.
-          background: pro ? shadeOf(hue, 0.6) : shadeOf(hue, 0.5),
+          // backgroundColor, not background: with backgroundImage beside it React warns, and a colour change could drop the muted stripes.
+          backgroundColor: pro ? shadeOf(hue, 0.6) : shadeOf(hue, 0.5),
           borderColor: pro ? 'rgba(0,0,0,0.7)' : shadeOf(hue, 0.3),
           backgroundImage: part.muted ? 'repeating-linear-gradient(135deg, rgba(148,163,184,0.18) 0 4px, transparent 4px 8px)' : undefined,
         }}
@@ -1856,6 +1859,13 @@ export const SyncEditTimeline: React.FC<{
   trackView?: { value: TrackView; onChange: (view: TrackView) => void };
   /** Video edit: its Blade, its Inspector and its keys on the dub's lines. */
   videoBridge?: VideoTimelineBridge;
+  /**
+   * Edit timing: the line bar under the lanes (Mock B, 2026-12-19), drawn by the page with the line's words.
+   * `pickedKey` is the picked dub line's unit (null: none), `label` its part's name ("12b"), `hue` its clips' colour
+   * (null: none picked), `idleHue` the colour of any other line's chip (null: the line's own; DaVinci green with
+   * green clips), `fields` its lock, speed, gain and fades, to put in the bar.
+   */
+  lineCard?: (slot: { pickedKey: string | null; label: string | null; hue: string | null; idleHue: string | null; fields: React.ReactNode }) => React.ReactNode;
 }> = ({
   bank,
   bankBlob,
@@ -1906,16 +1916,16 @@ export const SyncEditTimeline: React.FC<{
   title = 'Edit timing',
   trackView,
   videoBridge,
+  lineCard,
 }) => {
   const [showHelp, setShowHelp] = useState(false);
   const compactVideo = extraLanes !== undefined;
   /** Edit timing's sync tools in the toolbar (zoom to the picked line, overlaps): not in Video edit. */
   const fullTools = !compactVideo;
-  const [timelineView, setTimelineView] = useState<Record<string, unknown>>(() => compactVideo ? readTimelineView() : {});
+  const [timelineView, setTimelineView] = useState<Record<string, unknown>>(() => readTimelineView(compactVideo ? TIMELINE_VIEW_KEY : EDIT_TIMING_VIEW_KEY));
   useEffect(() => {
-    if (!compactVideo) return;
     try {
-      localStorage.setItem(TIMELINE_VIEW_KEY, JSON.stringify(timelineView));
+      localStorage.setItem(compactVideo ? TIMELINE_VIEW_KEY : EDIT_TIMING_VIEW_KEY, JSON.stringify(timelineView));
     } catch {
       // Preferences still apply to the open editor.
     }
@@ -1944,9 +1954,9 @@ export const SyncEditTimeline: React.FC<{
   };
   const setFolded = (ids: string[], folded: boolean) =>
     setTimelineView((previous) => ({ ...previous, ...Object.fromEntries(ids.map((id) => [`${foldKey}:${id}`, folded])) }));
-  // Video edit's clip colours: a colour per line as Edit timing has them (the start), or DaVinci's green for every sound clip.
-  // Video edit draws its sound clips DaVinci green unless By line is picked in ⋯ (Mock C, 2026-12-18).
-  const clipsByLine = !compactVideo || isShown('clipLines', false);
+  // Clip colours: DaVinci's green for every sound clip (the start), or a colour per line, picked in ⋯.
+  // Video edit since Mock C (2026-12-18); Edit timing too since its Mock B (2026-12-19, docs/edit-timing-video-edit-timeline-mocks.html).
+  const clipsByLine = isShown('clipLines', false);
   // The dub's tracks are never folded: its "Hindi dub · 2" row is gone from Video edit (user, 2026-12-18), as DaVinci has none.
   const dubFolded = false;
   type ExtraItem = { lane: ExtraLane } | { group: string; label: string; lanes: ExtraLane[] };
@@ -4858,6 +4868,19 @@ export const SyncEditTimeline: React.FC<{
   };
   /** Coloured by line with several speakers: who reads the part, as a small square on it. */
   const speakerMark = (chunk: Chunk) => (speakerLanes && !bySpeakerColour && clipsByLine && !chunk.original && !chunk.file ? speakerLanes.colors[chunk.lane] : undefined);
+  /** ⋯'s Clip colours: DaVinci green or By line, in Video edit and Edit timing alike. */
+  const clipColourItems = (close: () => void) => (
+    <>
+      <div className="px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Clip colours</div>
+      {([[true, 'By line', 'A colour per line, the same in the Original and the dub'], [false, 'DaVinci green', 'Every sound clip green, as in DaVinci']] as const).map(([byLine, label, hint]) => (
+        <button key={label} type="button" role="menuitemradio" aria-checked={clipsByLine === byLine} title={hint} onClick={() => { close(); setTimelineView((previous) => ({ ...previous, clipLines: byLine })); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default">
+          <span className="w-3.5 h-3.5 rounded-sm shrink-0" style={{ background: byLine ? `linear-gradient(90deg, ${LINE_HUES.join(', ')})` : DAVINCI_AUDIO }} />
+          <span className="flex-1">{label}</span>
+          {clipsByLine === byLine && <Check className="w-3.5 h-3.5 text-violet-300" />}
+        </button>
+      ))}
+    </>
+  );
   /** Colour: Line | Speaker, on the dub's head with several speakers. */
   const dubColourSwitch = (
     <span data-colour-switch className="flex items-center gap-1.5 text-[10px] text-slate-500">
@@ -4999,6 +5022,18 @@ export const SyncEditTimeline: React.FC<{
       },
     };
   }
+  /** Edit timing (Mock B, 2026-12-19): the picked line of the dub and its stretch of the Original, outlined there. */
+  const pickedPair = !compactVideo && group.length <= 1 && current && !current.original && !current.file && current.unit ? { chunk: current, unit: current.unit } : null;
+  /** Its sync link, drawn across the seam when the dub's lanes sit right under the Original (no Sync links row, nothing between them). */
+  const pickedLink = (() => {
+    if (!pickedPair || showSyncLinks || showSpeakerOverview || midTracks.length > 0 || dubFolded) return null;
+    const n = laneOfChunk(pickedPair.chunk);
+    if (laneGroups[n] !== 'main') return null;
+    const from = pickedPair.unit.srcStart;
+    const to = pickedPair.chunk.part.start;
+    if (!onScreen(Math.min(from, to), Math.max(from, to))) return null;
+    return { from, to, height: 9 + laneTops[n] + 8 };
+  })();
   const originalSpans = useMemo(
     () => baseReport.units.map((unit, n) => ({ from: unit.srcStart, to: unit.srcEnd, color: clipsByLine ? hueOf(n) : DAVINCI_AUDIO })),
     [baseReport, clipsByLine]
@@ -5333,11 +5368,10 @@ export const SyncEditTimeline: React.FC<{
   };
 
   /** One track's header, as its lane: name, clips, mute, solo, level and menu; drag it to move the track. */
-  /** Video edit: "N Clips" under a sound head's name, as DaVinci's tracks say (placed by index.css). */
-  const clipCountTag = (n: number) =>
-    compactVideo ? <span data-clip-count className="text-[10px] text-slate-400 tabular-nums pointer-events-none">{n} {n === 1 ? 'Clip' : 'Clips'}</span> : null;
-  const sourceClipCount = compactVideo ? Math.max(1, chunks.filter((c) => c.original && !c.file).length) : 0;
-  const dubClipCount = compactVideo ? chunks.filter((c) => !c.file && !c.original).length : 0;
+  /** "N Clips" under a sound head's name, as DaVinci's tracks say (placed by index.css); Edit timing too since its Mock B (2026-12-19). */
+  const clipCountTag = (n: number) => <span data-clip-count className="text-[10px] text-slate-400 tabular-nums pointer-events-none">{n} {n === 1 ? 'Clip' : 'Clips'}</span>;
+  const sourceClipCount = Math.max(1, chunks.filter((c) => c.original && !c.file).length);
+  const dubClipCount = chunks.filter((c) => !c.file && !c.original).length;
   const trackHeadFor = (track: AudioTrack) => {
     const own = chunks.filter((c) => c.file && c.lane === trackLane(track.id));
     const first = own[0]?.file && trackFiles[own[0].file.id];
@@ -5563,10 +5597,10 @@ export const SyncEditTimeline: React.FC<{
 
   // In Video edit the controls sit below the lanes, so picking a line does not move it under the pointer.
   // Edit timing (Mock C): under the lanes too, a flat row that shows only while a line is picked.
-  const pickedLineBar = (current || group.length > 1 || !compactVideo) && (
+  const lineSection = (current || group.length > 1) && (
     <section
       aria-label="Picked line"
-      className={`flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 min-w-0 ${compactVideo ? 'min-h-[2.75rem] py-1.5 rounded-xl border border-edge bg-slate-950/60' : current || group.length > 1 ? 'min-h-[2.5rem] py-1 border-t border-black/50 bg-slate-900' : 'h-[24px] border-t border-black/50 bg-slate-950'}`}
+      className={`flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 min-w-0 ${compactVideo ? 'min-h-[2.75rem] py-1.5 rounded-xl border border-edge bg-slate-950/60' : 'min-h-[2.5rem] py-1 border-t border-black/50 bg-slate-900'}`}
     >
       {group.length > 1 ? (
         <>
@@ -5643,9 +5677,7 @@ export const SyncEditTimeline: React.FC<{
               <MoreHorizontal className="w-4 h-4" />
             </IconButton>
             </>
-            ) : (
-              <span className="mr-1 text-[11px] text-slate-500 whitespace-nowrap">Right-click for more</span>
-            )}
+            ) : null}
             <button type="button" onClick={() => setSelectedIds([])} className="h-7 px-2 rounded-md text-[11px] text-slate-500 hover:text-slate-300 cursor-default">
               Clear <kbd className="font-mono">Esc</kbd>
             </button>
@@ -5685,10 +5717,8 @@ export const SyncEditTimeline: React.FC<{
             </span>
           ) : null}
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">{lineFields(current, false)}</span>
-          {!compactVideo ? (
+          {!compactVideo ? null : (
             // Edit timing (Mock B): no buttons here; every action is in the line's right-click menu and on its key.
-            <span className="ml-auto text-[11px] text-slate-500 whitespace-nowrap">Right-click for more</span>
-          ) : (
           <span className="ml-auto flex flex-wrap items-center gap-1">
             <IconButton label="Play from here" shortcut="/" onClick={() => onPlayFrom(Math.max(0, current.part.start - 0.3))}>
               <Play className="w-3.5 h-3.5" />
@@ -5735,17 +5765,7 @@ export const SyncEditTimeline: React.FC<{
           </span>
           )}
         </>
-      ) : (
-        // Mock E (2026-12-18): nothing picked, the foot is a status bar as Video edit's: Snap, and whether the dub is saved.
-        <span className="flex-1 flex items-center justify-end gap-4 text-[10.5px] text-slate-500 whitespace-nowrap" title="Click a line to see its speed, gain and fades. Right-click it for more.">
-          <span className={snap ? 'text-slate-400' : 'text-slate-600'}>Snap {snap ? 'on' : 'off'}</span>
-          {status.state === 'pending' || status.state === 'rendering' ? (
-            <span className="flex items-center gap-1 text-slate-400"><Loader2 className="w-3 h-3 animate-spin" /> {live ? 'Playing live · saving…' : 'Saving…'}</span>
-          ) : status.state === 'error' ? null : (
-            <span className="flex items-center gap-1 text-emerald-300/90" title="Saved: the audio is up to date with your edits"><Check className="w-3 h-3" /> Saved</span>
-          )}
-        </span>
-      )}
+      ) : null}
       {compactVideo && (
         <IconButton label="Clear selection" onClick={() => {
           setSelected(null);
@@ -5755,6 +5775,48 @@ export const SyncEditTimeline: React.FC<{
         </IconButton>
       )}
     </section>
+  );
+  /*
+   * Edit timing (Mock B, 2026-12-19, docs/edit-timing-video-edit-timeline-mocks.html): one line bar under the lanes, the
+   * line's words (from the page, `lineCard`) with the picked line's lock, speed, gain and fades, and under it a 24 px
+   * status bar as Video edit's: Snap, Right-click for more while something is picked, and whether the dub is saved.
+   */
+  const dubLinePicked = current && !current.file && !current.original && group.length <= 1 ? current : null;
+  const pickedFields = dubLinePicked && (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      {currentLocked ? (
+        <span className="flex items-center gap-1 text-[11px] text-slate-400 whitespace-nowrap" title="Locked: Sync again leaves it where it is">
+          <Lock className="w-3 h-3" /> Locked
+        </span>
+      ) : isEdited(committed, dubLinePicked.key) ? (
+        <span className="text-[11px] text-slate-500 whitespace-nowrap" title="Not locked: Sync again places it itself, and its edits go">
+          Not locked
+        </span>
+      ) : null}
+      {lineFields(dubLinePicked, false)}
+    </span>
+  );
+  const statusFoot = (
+    <footer className="h-[24px] shrink-0 flex items-center gap-4 px-3 border-t border-black/50 bg-slate-900 text-[11px] text-slate-400 whitespace-nowrap">
+      <span className={snap ? 'text-slate-300' : 'text-slate-500'}>Snap {snap ? 'on' : 'off'}</span>
+      {(current || group.length > 1) && <span className="text-slate-500">Right-click for more</span>}
+      <span className="flex-1" />
+      {status.state === 'pending' || status.state === 'rendering' ? (
+        <span className="flex items-center gap-1 text-slate-300"><Loader2 className="w-3 h-3 animate-spin" /> {live ? 'Playing live · saving…' : 'Saving…'}</span>
+      ) : status.state === 'error' ? null : (
+        <span className="flex items-center gap-1 text-emerald-300/90" title="Saved: the audio is up to date with your edits"><Check className="w-3 h-3" /> Saved</span>
+      )}
+    </footer>
+  );
+  const pickedLineBar = compactVideo ? (
+    lineSection
+  ) : (
+    <>
+      {lineCard && (dubLinePicked || (!current && group.length <= 1))
+        ? lineCard({ pickedKey: dubLinePicked?.key ?? null, label: dubLinePicked?.label ?? null, hue: dubLinePicked ? laneHue(dubLinePicked) : null, idleHue: clipsByLine ? null : DAVINCI_AUDIO, fields: pickedFields || null })
+        : lineSection}
+      {statusFoot}
+    </>
   );
 
   return (
@@ -6021,14 +6083,7 @@ export const SyncEditTimeline: React.FC<{
                       {!current && <kbd className="text-[10px] text-slate-400">Q</kbd>}
                     </button>
                     <div aria-hidden="true" className="my-1 border-t border-edge" />
-                    <div className="px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Clip colours</div>
-                    {([[true, 'By line', 'A colour per line, the same in the Original and the dub'], [false, 'DaVinci green', 'Every sound clip green, as in DaVinci']] as const).map(([byLine, label, hint]) => (
-                      <button key={label} type="button" role="menuitemradio" aria-checked={clipsByLine === byLine} title={hint} onClick={() => { close(); setTimelineView((previous) => ({ ...previous, clipLines: byLine })); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default">
-                        <span className="w-3.5 h-3.5 rounded-sm shrink-0" style={{ background: byLine ? `linear-gradient(90deg, ${LINE_HUES.join(', ')})` : DAVINCI_AUDIO }} />
-                        <span className="flex-1">{label}</span>
-                        {clipsByLine === byLine && <Check className="w-3.5 h-3.5 text-violet-300" />}
-                      </button>
-                    ))}
+                    {clipColourItems(close)}
                     {speakerLanes && (
                       <>
                         <div aria-hidden="true" className="my-1 border-t border-edge" />
@@ -6062,13 +6117,16 @@ export const SyncEditTimeline: React.FC<{
           )}
           {!compactVideo && (
             // Mock E (2026-12-18): Sync links, Shortcuts and Reset all behind ⋯, as Video edit's
-            <TimelineDisclosure label="More: sync links, shortcuts, reset" iconOnly icon={<MoreHorizontal className="w-4 h-4" />}>
+            <TimelineDisclosure label="More: sync links, clip colours, shortcuts, reset" iconOnly icon={<MoreHorizontal className="w-4 h-4" />}>
               {(close) => (
                 <>
-                  <button type="button" role="menuitemcheckbox" aria-checked={syncLinksOn} onClick={() => { close(); toggleSyncLinks(); }} title="Lines from where each line starts in the Original to where its dub starts: green on time, amber a little off, red far off" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default">
+                  <button type="button" role="menuitemcheckbox" aria-checked={syncLinksOn} onClick={() => { close(); toggleSyncLinks(); }} title="A row of lines from where each line starts in the Original to where its dub starts: green on time, amber a little off, red far off. The picked line's link shows without it" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default">
                     <Spline className="w-3.5 h-3.5 text-slate-400" /> <span className="flex-1">Sync links</span>
                     {syncLinksOn && <Check className="w-3.5 h-3.5 text-indigo-300" />}
                   </button>
+                  <div aria-hidden="true" className="my-1 border-t border-edge" />
+                  {clipColourItems(close)}
+                  <div aria-hidden="true" className="my-1 border-t border-edge" />
                   <button type="button" onClick={() => { close(); setShowHelp(true); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default">
                     <CircleHelp className="w-3.5 h-3.5 text-slate-400" /> <span className="flex-1">Shortcuts</span>
                     <kbd className="text-[10px] text-slate-400">?</kbd>
@@ -6179,7 +6237,7 @@ export const SyncEditTimeline: React.FC<{
         const kindOfItem = (item: ExtraItem) => ('lane' in item ? item.lane.kind : item.lanes[0]?.kind);
         const captionsEndAt = compactVideo ? laneItems.findIndex((item, i) => i > 0 && kindOfItem(laneItems[i - 1]) === 'captions' && kindOfItem(item) !== 'captions') : -1;
         const trackDivider = (key: string) =>
-          <div key={key} aria-hidden="true" data-track-divider className={`h-[5px] shrink-0 border-y ${compactVideo ? 'bg-[#3a3a3a] border-black' : 'bg-slate-700 border-slate-950'}`} />;
+          <div key={key} aria-hidden="true" data-track-divider className="h-[5px] shrink-0 border-y bg-[#3a3a3a] border-black" />;
         const videoHeads = (
           <>
           {laneItems.map((item, i) =>
@@ -6445,6 +6503,14 @@ export const SyncEditTimeline: React.FC<{
             <div className="absolute top-0 bottom-0" style={{ left: `${(-behind / windowSeconds) * 100}%`, width: `${((behind + windowSeconds + ahead) / windowSeconds) * 100}%` }}>
               <WindowWaveform data={sourcePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright band />
             </div>
+            {/* Edit timing (Mock B, 2026-12-19): the picked dub line's own stretch of the Original, outlined, so the pair reads as one without a colour per line */}
+            {!compactVideo && pickedPair && onScreen(pickedPair.unit.srcStart, pickedPair.unit.srcEnd) && (
+              <span
+                aria-hidden="true"
+                className="absolute top-px bottom-px rounded-[1px] ring-1 ring-inset ring-white/60 pointer-events-none"
+                style={{ left: `${pct(pickedPair.unit.srcStart)}%`, width: `${((pickedPair.unit.srcEnd - pickedPair.unit.srcStart) / windowSeconds) * 100}%` }}
+              />
+            )}
             {pick && onScreen(pick.from, pick.to) && (
               <span
                 className="absolute top-0 bottom-0 z-10 border-x-2 border-cyan-300 bg-cyan-300/15"
@@ -6533,6 +6599,23 @@ export const SyncEditTimeline: React.FC<{
             </div>
           )}
 
+          {/* Edit timing (Mock B): the picked line's sync link only, from its start in the Original down to where its dub starts */}
+          {pickedLink && (
+            <div className="relative z-[24] h-0 pointer-events-none" aria-hidden="true">
+              <div ref={zoom.strip} className="absolute inset-x-0 top-0 h-0">
+                <svg
+                  viewBox={`0 0 100 ${pickedLink.height}`}
+                  preserveAspectRatio="none"
+                  overflow="visible"
+                  className="absolute left-0 w-full"
+                  style={{ top: -9, height: pickedLink.height }}
+                >
+                  <line x1={pct(pickedLink.from)} y1={0} x2={pct(pickedLink.to)} y2={pickedLink.height} stroke="white" strokeWidth={1.5} strokeDasharray="3 2" vectorEffect="non-scaling-stroke" />
+                </svg>
+              </div>
+            </div>
+          )}
+
           {/* The dub, editable, with the tracks under it */}
           {laneRow('main')}
 
@@ -6591,11 +6674,19 @@ export const SyncEditTimeline: React.FC<{
               ref={fillBoxRef}
               className="flex-1 overflow-hidden bg-slate-900/50"
               // Sized by the window, not by the tracks in it: else the height they took would keep the panel from shrinking.
-              style={{ minHeight: fill.base || undefined, contain: fill.base ? 'size' : undefined }}
+              // The heads' grey runs on down the names column under the last track, as DaVinci's (Mock B, 2026-12-19).
+              style={{
+                minHeight: fill.base || undefined,
+                contain: fill.base ? 'size' : undefined,
+                backgroundImage: (() => {
+                  const w = headCols.includes('12.5rem') ? '12.5rem' : '5.5rem';
+                  return `linear-gradient(90deg, #212126 0 calc(${w} - 1px), #090909 calc(${w} - 1px) ${w}, transparent ${w})`;
+                })(),
+              }}
               onPointerDown={unpickOnBlank(true)}
             >
             <div ref={fillGridRef} className={`grid ${headCols} pro-heads et-heads overflow-hidden`} onPointerDown={unpickOnBlank(true)}>
-              <div className="flex flex-col text-[11px] text-slate-400 border-r border-edge">
+              <div className="ve-heads flex flex-col text-[11px] text-slate-400 border-r border-edge">
                 {timeCell}
                 {videoHeads}
                 {audioHeads}
@@ -6932,9 +7023,10 @@ export const SyncEditTimeline: React.FC<{
         {aligningRange ? 'Matching the selected audio to its words…' : rangeWords ? `Selected: “${rangeWords.text}” · word boundaries matched. Choose a direction and Retake below.` : 'Drag inside one dub waveform to select words. For keyboard selection, open Takes, click a word, then Shift-click another.'}
       </p>}
       {/* Video edit: the hint floats over the foot of the lanes and takes no room, so the timeline is only as tall as its tracks */}
-      <div className={compactVideo ? 'relative h-0 -mt-2 z-40 pointer-events-none' : 'flex flex-wrap items-center gap-1'}>
+      {/* Edit timing (Mock B, 2026-12-19): the hint sits in the status bar's empty middle, left of Saved, as DaVinci's status line, and takes no row of its own */}
+      <div className={compactVideo ? 'relative h-0 -mt-2 z-40 pointer-events-none' : 'relative h-0 z-40 pointer-events-none'}>
         {/* Short hints only, at a fixed height, so the row never wraps and the timeline stays put; the whole guide is under Shortcuts (?) */}
-        <span className={compactVideo ? 'absolute right-3 bottom-7 max-w-[70%] flex items-center justify-end [&>span]:rounded-md [&>span]:bg-slate-950/90 [&>span]:px-2' : 'flex-1 basis-0 min-w-0 h-6 flex items-center justify-end'}>
+        <span className={compactVideo ? 'absolute right-3 bottom-7 max-w-[70%] flex items-center justify-end [&>span]:rounded-md [&>span]:bg-slate-950/90 [&>span]:px-2' : 'absolute right-24 bottom-[3px] h-[18px] max-w-[55%] flex items-center justify-end'}>
           {toast ? (
             <span aria-live="polite" className="truncate min-w-0 text-[12px] text-amber-300">{toast}</span>
           ) : (

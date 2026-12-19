@@ -6141,6 +6141,38 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   transport={transport}
                   trackView={trackView}
                   videoBridge={videoBridge}
+                  lineCard={extraLanes ? undefined : (slot) => {
+                    // Edit timing's line bar (Mock B, 2026-12-19): while playing, the line under the playhead; else the line picked on the lanes;
+                    // else the one at or after the playhead, so the bar is never empty (as the card was, 2026-12-11).
+                    const byTime = report.units.find((u) => u.placedStart !== null && u.placedEnd !== null && currentTime >= u.placedStart && currentTime <= u.placedEnd);
+                    const picked = slot.pickedKey ? report.units.find((u) => u.key === slot.pickedKey) : undefined;
+                    const placed = report.units.filter((u) => u.placedStart !== null && u.placedEnd !== null);
+                    const near = placed.find((u) => u.placedEnd! >= currentTime) ?? placed[placed.length - 1];
+                    const unit =
+                      (isPlaying ? byTime : undefined) ??
+                      picked ??
+                      byTime ??
+                      (activeCue ? report.units.find((u) => u.cueIds.some((id) => String(id) === String(activeCue.id))) : undefined) ??
+                      near ??
+                      null;
+                    const cues = unit ? segments.filter((seg) => unit.cueIds.some((id) => String(id) === String(seg.id))) : [];
+                    const isPicked = Boolean(picked) && unit === picked;
+                    return (
+                      <TimingLineCard
+                        bar
+                        unit={unit}
+                        picked={isPicked}
+                        label={isPicked ? slot.label : null}
+                        hue={isPicked ? slot.hue : slot.idleHue}
+                        fields={isPicked ? slot.fields : null}
+                        source={cues.length ? cues.map(getSourceText).join(' ') : unit?.sourceText ?? ''}
+                        dub={cues.length ? cues.map(getTargetText).join(' ') : unit?.text ?? ''}
+                        currentTime={currentTime}
+                        isPlaying={isPlaying}
+                        onTakes={renderTakes && unit ? () => { setTimingTakesKey(unit.key); setTimingTakesCopy(null); setTimingTakesPhrase(null); } : undefined}
+                      />
+                    );
+                  }}
                   title={extraLanes ? 'Timeline' : undefined}
                   renderTrackHead={mixerLevels ? renderTrackHead : undefined}
                   speakerLanes={
@@ -6260,7 +6292,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   }}
                 />
               )}
-              {!syncedPlayer && (
+              {!syncedPlayer && !(timingOpen && !videoEditOpen && report) && (
               <div className={timingOpen && !videoEditOpen ? 'flex flex-wrap items-center border-t border-black/50' : 'flex flex-wrap items-center gap-3'}>
               {/* With Edit timing open, play and the clock sit in its own bar (Mock B); the line's two sentences stay here. */}
               {!(timingOpen && !videoEditOpen) && (
@@ -6295,38 +6327,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               </span>
               </>
               )}
-              {timingOpen && !videoEditOpen && report ? (
-                (() => {
-                  // Edit timing's line card: while playing, the line under the playhead; else the line picked on the lanes;
-                  // else the one at or after the playhead, so the card is never empty (2026-12-11).
-                  const byTime = report.units.find((u) => u.placedStart !== null && u.placedEnd !== null && currentTime >= u.placedStart && currentTime <= u.placedEnd);
-                  const picked = timingPickedKey ? report.units.find((u) => u.key === timingPickedKey) : undefined;
-                  const placed = report.units.filter((u) => u.placedStart !== null && u.placedEnd !== null);
-                  const near = placed.find((u) => u.placedEnd! >= currentTime) ?? placed[placed.length - 1];
-                  const unit =
-                    (isPlaying ? byTime : undefined) ??
-                    picked ??
-                    byTime ??
-                    (activeCue ? report.units.find((u) => u.cueIds.some((id) => String(id) === String(activeCue.id))) : undefined) ??
-                    near ??
-                    null;
-                  const cues = unit ? segments.filter((seg) => unit.cueIds.some((id) => String(id) === String(seg.id))) : [];
-                  return (
-                    <div className="flex-1 min-w-0">
-                      <TimingLineCard
-                        flat
-                        unit={unit}
-                        picked={Boolean(picked) && unit === picked && !isPlaying}
-                        source={cues.length ? cues.map(getSourceText).join(' ') : unit?.sourceText ?? ''}
-                        dub={cues.length ? cues.map(getTargetText).join(' ') : unit?.text ?? ''}
-                        currentTime={currentTime}
-                        isPlaying={isPlaying}
-                        onTakes={renderTakes && unit ? () => { setTimingTakesKey(unit.key); setTimingTakesCopy(null); setTimingTakesPhrase(null); } : undefined}
-                      />
-                    </div>
-                  );
-                })()
-              ) : (
+              {timingOpen && !videoEditOpen && report ? null : (
               /* Always the same height, so the row (and the page under it) never jumps between lines. */
               <span aria-live="polite" className="flex-1 min-w-[12rem] h-[70px] flex items-center">
                 {activeCue ? (
