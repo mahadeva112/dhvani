@@ -94,6 +94,8 @@ const StampField: React.FC<{ value: number; label: string; onCommit: (seconds: n
 const ROW_GRID = 'grid grid-cols-[1.5rem_4.6rem_4.6rem_minmax(0,1fr)_2.6rem_2.2rem_6rem] gap-x-1.5';
 /** The simple list (Video edit): when it starts, then the words; the tools float over the row. */
 const ROW_GRID_COMPACT = 'grid grid-cols-[3.2rem_minmax(0,1fr)_auto] gap-x-1';
+/** Video edit's Captions panel, as a table: # · In · text · tools · chars a second. */
+const ROW_GRID_PANEL = 'grid grid-cols-[1.75rem_3.1rem_minmax(0,1fr)_auto_1.6rem] gap-x-1.5';
 /** 3.8 -> "0:03.8" */
 const shortTime = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(1).padStart(4, '0')}`;
 
@@ -130,6 +132,10 @@ interface CardProps {
   /** Lets the list measure the row (only the rows in view are drawn). */
   rowRef?: (el: HTMLDivElement | null) => void;
   compact?: boolean;
+  /** The Captions panel's table (with compact): number, start, text and chars a second in columns. */
+  panel?: boolean;
+  /** Every other row a shade lighter, as a table's. */
+  zebra?: boolean;
 }
 
 function SubtitleCard({
@@ -155,6 +161,8 @@ function SubtitleCard({
   onRedo,
   rowRef,
   compact = false,
+  panel = false,
+  zebra = false,
 }: CardProps) {
   const [draft, setDraftState] = useState<string | null>(null);
   // Read on blur: a box removed by its own split must not save its old text over the split.
@@ -269,11 +277,30 @@ function SubtitleCard({
       data-start={cue.start}
       data-end={cue.end}
       onClick={() => onPick(true)}
-      className={`group ${compact ? `relative ${ROW_GRID_COMPACT} py-[3px]` : `${ROW_GRID} py-[3px] border-b border-slate-800/80`} items-start px-1.5 cursor-default transition-[background-color,box-shadow] duration-700 ${
-        fresh ? 'ring-2 ring-inset ring-indigo-400/70' : ''
-      } ${active ? `${editing ? 'bg-indigo-500/[0.16]' : 'bg-indigo-500/[0.10]'} shadow-[inset_2px_0_0_#818cf8]` : 'hover:bg-slate-800/40'} ${text.trim() ? '' : 'opacity-50'}`}
+      className={
+        panel
+          ? // As DaVinci's lists: 1 px rows, every other one lighter, a too-fast caption marked by an amber strip at its left.
+            `group relative ${ROW_GRID_PANEL} items-start py-[3px] pr-2 border-b border-[#101114] cursor-default ${fresh ? 'ring-2 ring-inset ring-indigo-400/70' : ''} ${
+              active ? (editing ? 'bg-indigo-500/[0.22]' : 'bg-indigo-500/[0.16]') : zebra ? 'bg-white/[0.025] hover:bg-white/[0.05]' : 'hover:bg-white/[0.05]'
+            } ${stats.overCps ? 'shadow-[inset_3px_0_0_#f59e0b]' : active ? 'shadow-[inset_2px_0_0_#818cf8]' : ''} ${text.trim() ? '' : 'opacity-50'}`
+          : `group ${compact ? `relative ${ROW_GRID_COMPACT} py-[3px]` : `${ROW_GRID} py-[3px] border-b border-slate-800/80`} items-start px-1.5 cursor-default transition-[background-color,box-shadow] duration-700 ${
+              fresh ? 'ring-2 ring-inset ring-indigo-400/70' : ''
+            } ${active ? `${editing ? 'bg-indigo-500/[0.16]' : 'bg-indigo-500/[0.10]'} shadow-[inset_2px_0_0_#818cf8]` : 'hover:bg-slate-800/40'} ${text.trim() ? '' : 'opacity-50'}`
+      }
     >
-      {compact ? (
+      {panel ? (
+        <>
+          <span className="pl-1 font-mono text-[10px] leading-5 tabular-nums text-right text-slate-500" title={fresh ? 'New caption' : undefined}>
+            {index + 1}
+          </span>
+          <span
+            className={`font-mono text-[11px] leading-5 tabular-nums ${stats.overLines || stats.longLine ? 'text-amber-300' : active ? 'text-indigo-300' : 'text-slate-500'}`}
+            title={flags.length ? `Needs attention: ${flags.join('; ')}` : `${stamp(cue.start)} – ${stamp(cue.end)}`}
+          >
+            {shortTime(cue.start)}
+          </span>
+        </>
+      ) : compact ? (
         // Simple: only when it starts; amber with a dot when something needs a look.
         <span
           className={`font-mono text-[11px] leading-5 tabular-nums flex items-center gap-1 ${stats.issue ? 'text-amber-300' : active ? 'text-indigo-300' : 'text-slate-500'}`}
@@ -466,6 +493,11 @@ function SubtitleCard({
           <Trash2 className="w-3.5 h-3.5" />
         </button>
       </span>
+      {panel && (
+        <span className={`font-mono text-[11px] leading-5 tabular-nums text-right ${stats.overCps ? 'text-amber-300' : 'text-slate-500'}`} title={`${stats.cps.toFixed(1)} characters a second`}>
+          {Math.round(stats.cps)}
+        </span>
+      )}
       <PhoneticSpellings phonetic={phonetic} area={ta} onChange={setDraft} lang={language} />
     </div>
   );
@@ -503,9 +535,15 @@ export interface SubtitleEditorProps {
   onTyping?: (index: number, text: string | null) => void;
   /** A subtitle to put the cursor in (a row double-clicked before editing started). */
   focusRow?: number | null;
+  /** Video edit's Captions panel (with compact): a flat table with column heads, filling the panel. */
+  panel?: boolean;
+  /** Only the captions faster than maxCps. */
+  onlyFast?: boolean;
+  /** Only the captions with these words in them. */
+  query?: string;
 }
 
-export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, maxCps, language = '', words, activeRow, onPick, onChange, onUndo, onRedo, listRef, compact = false, toolbar, onTyping, focusRow = null }: SubtitleEditorProps) {
+export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, maxCps, language = '', words, activeRow, onPick, onChange, onUndo, onRedo, listRef, compact = false, toolbar, onTyping, focusRow = null, panel = false, onlyFast = false, query = '' }: SubtitleEditorProps) {
   const [filter, setFilter] = useState<Filter>('all');
   const [notice, setNotice] = useState<string | null>(null);
   const [focusAt, setFocusAt] = useState<number | null>(focusRow);
@@ -527,9 +565,15 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
     issue: stats.filter((s) => s.issue).length,
     edited: cues.filter(isEditedSubtitle).length,
   };
+  const needle = query.trim().toLocaleLowerCase();
   const shown = useMemo(
-    () => cues.map((cue, i) => i).filter((i) => (filter === 'issue' ? stats[i].issue : filter === 'edited' ? isEditedSubtitle(cues[i]) : true)),
-    [cues, stats, filter]
+    () =>
+      cues
+        .map((cue, i) => i)
+        .filter((i) => (filter === 'issue' ? stats[i].issue : filter === 'edited' ? isEditedSubtitle(cues[i]) : true))
+        .filter((i) => !onlyFast || stats[i].overCps)
+        .filter((i) => !needle || cues[i].text.toLocaleLowerCase().includes(needle)),
+    [cues, stats, filter, onlyFast, needle]
   );
 
   // A 2-hour project has thousands of subtitles: only those in view are drawn.
@@ -720,7 +764,7 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
 
   return (
     <>
-      {compact && (
+      {compact && !panel && (
         // Simple list: no filters or columns; the caller's warnings and the keys sit on one row.
         <div className="flex items-center gap-1.5 min-h-6">
           {toolbar}
@@ -747,18 +791,34 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
         </div>
       )}
       {/* What a split, merge or removal did; the keys live behind the ? in the list header. */}
-      <p className="text-[11px] text-slate-400 -mt-1 empty:hidden" aria-live="polite">
+      <p className={`text-[11px] text-slate-400 empty:hidden ${panel ? 'shrink-0 px-2.5 py-1 border-b border-black' : '-mt-1'}`} aria-live="polite">
         {notice}
       </p>
 
-      <div ref={setListEl} className="relative flex-1 min-h-[12rem] max-h-[22rem] md:max-h-none overflow-y-auto custom-scrollbar rounded-xl border border-edge bg-slate-950/50 flex flex-col">
+      <div
+        ref={setListEl}
+        className={
+          panel
+            ? 'relative flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col'
+            : 'relative flex-1 min-h-[12rem] max-h-[22rem] md:max-h-none overflow-y-auto custom-scrollbar rounded-xl border border-edge bg-slate-950/50 flex flex-col'
+        }
+      >
         {cues.length === 0 ? (
           <p className="p-6 text-center text-xs text-slate-500">Every subtitle was removed. Back to automatic cuts them again.</p>
         ) : shown.length === 0 ? (
-          <p className="p-6 text-center text-xs text-slate-500">No subtitles match.</p>
+          <p className="p-6 text-center text-xs text-slate-500">{onlyFast && !needle ? 'No caption is too fast.' : 'No captions match.'}</p>
         ) : (
           <>
-          {!compact && (
+          {panel && (
+            <div className={`${ROW_GRID_PANEL} sticky top-0 z-10 items-center h-[22px] pr-2 border-b border-black bg-[#18191d] text-[10px] uppercase tracking-wide text-slate-500`}>
+              <span className="pl-1 text-right" aria-hidden="true">#</span>
+              <span aria-hidden="true">In</span>
+              <span className="px-1" aria-hidden="true">Text</span>
+              {help}
+              <span className="text-right normal-case" aria-hidden="true" title="Characters a second">c/s</span>
+            </div>
+          )}
+          {!compact && !panel && (
           <div className={`${ROW_GRID} sticky top-0 z-10 items-center px-1.5 py-0.5 border-b border-slate-800 bg-slate-950/95 text-[10px] uppercase tracking-wide text-slate-500`}>
             <span aria-hidden="true">#</span>
             {compact ? (
@@ -811,6 +871,8 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
               onUndo={onUndo}
               onRedo={onRedo}
               compact={compact}
+              panel={panel}
+              zebra={(rows.start + k) % 2 === 1}
             />
             </React.Fragment>
           ))}

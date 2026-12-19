@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Captions out of the Effects Library — mocks</title>
+<style>
+  :root { --panel:#141518; --head:#1b1c20; --band:#18191d; --line:#090909; --t1:#e6e7ea; --t2:#a3a6ae; --t3:#6b6f78; --ind:#6366f1; --ind2:#818cf8; --amb:#f59e0b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#050506; color:var(--t1); font:12px/1.35 "Segoe UI",Inter,system-ui,sans-serif; -webkit-font-smoothing:antialiased; }
+  .page { padding:24px 28px 60px; }
+  h1 { font-size:18px; margin:0 0 4px; font-weight:600; }
+  .sub { color:var(--t2); margin:0 0 26px; font-size:13px; max-width:1100px; }
+  h2 { font-size:14px; margin:0 0 4px; font-weight:600; }
+  .why { color:var(--t2); font-size:12px; margin:0 0 10px; max-width:1100px; }
+  .notes { color:var(--t2); font-size:12px; margin:10px 0 44px; padding-left:16px; max-width:1100px; }
+  .notes li { margin:3px 0; } .notes b { color:#e6e7ea; font-weight:600; }
+  .mono { font-family:"JetBrains Mono",Consolas,monospace; font-variant-numeric:tabular-nums; }
+  svg.i { width:18px; height:18px; stroke:currentColor; fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  svg.s { width:14px; height:14px; stroke:currentColor; fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+
+  /* window */
+  .win { width:1240px; height:700px; background:#0d0e10; border:1px solid #000; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 20px 60px rgba(0,0,0,.6); }
+  .top { height:36px; flex:none; display:flex; align-items:center; gap:2px; padding:0 6px; background:#17181c; border-bottom:1px solid var(--line); }
+  .tbtn { height:28px; padding:0 9px; display:flex; align-items:center; gap:6px; color:var(--t2); font-size:12px; border-radius:3px; }
+  .tbtn.on { color:#fff; background:rgba(255,255,255,.08); }
+  .tbtn .cnt { font-size:10px; color:var(--t3); }
+  .tbtn.on .cnt { color:var(--t2); }
+  .top .title { flex:1; text-align:center; color:var(--t2); font-size:12px; }
+  .exp { height:28px; padding:0 12px; background:#6366f1; color:#fff; border-radius:3px; display:flex; align-items:center; font-size:12px; margin-left:4px; }
+  .mid { flex:1; min-height:0; display:flex; }
+  .pnl { background:var(--panel); display:flex; flex-direction:column; min-height:0; }
+  .pnl.l { width:420px; border-right:1px solid var(--line); }
+  .pnl.r { width:360px; border-left:1px solid var(--line); }
+  .phead { height:30px; flex:none; display:flex; align-items:center; gap:6px; padding:0 4px 0 10px; background:var(--head); border-bottom:1px solid var(--line); }
+  .phead .t { font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:#d4d6db; }
+  .phead .c { font-size:11px; color:var(--t3); }
+  .sp { flex:1; }
+  .ib { width:26px; height:26px; display:grid; place-items:center; color:var(--t2); border-radius:3px; flex:none; }
+  .ib.on { color:#fff; background:rgba(255,255,255,.08); }
+
+  /* viewer */
+  .viewer { flex:1; min-width:0; display:flex; flex-direction:column; background:#0d0e10; }
+  .vbar { height:30px; flex:none; display:flex; align-items:center; padding:0 10px; gap:8px; background:var(--head); border-bottom:1px solid var(--line); font-size:11px; color:var(--t2); }
+  .pic { flex:1; display:grid; place-items:center; }
+  .frame16 { width:92%; aspect-ratio:16/9; background:radial-gradient(ellipse at 40% 35%,#3a3550 0%,#1b1d2a 55%,#0f1016 100%); position:relative; }
+  .frame16 .cap { position:absolute; left:50%; bottom:9%; transform:translateX(-50%); font-size:17px; color:#fff; text-shadow:0 2px 6px #000; white-space:nowrap; }
+  .frame16 .cap.hi { outline:1px dashed rgba(129,140,248,.8); outline-offset:4px; }
+  .trans { height:30px; flex:none; display:flex; align-items:center; justify-content:center; gap:14px; color:var(--t2); border-top:1px solid var(--line); background:var(--head); font-size:11px; }
+
+  /* timeline */
+  .tl { height:150px; flex:none; border-top:4px solid #050506; background:#16171a; display:flex; flex-direction:column; }
+  .tlbar { height:28px; display:flex; align-items:center; padding:0 10px; gap:10px; background:var(--head); border-bottom:1px solid var(--line); font-size:11px; color:var(--t2); }
+  .tracks { flex:1; display:flex; }
+  .heads { width:150px; border-right:3px solid #090909; background:#212126; }
+  .th { height:30px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:6px; padding:0 8px; font-size:11px; color:var(--t2); }
+  .badge { font-size:10px; padding:1px 5px; border-radius:2px; background:#48292b; border:1px solid #963a34; color:#fff; }
+  .badge.g { background:#2a2c31; border-color:#3a3d44; }
+  .lanes { flex:1; position:relative; }
+  .ln { height:30px; border-bottom:1px solid var(--line); position:relative; }
+  .clip { position:absolute; top:3px; bottom:3px; border-radius:2px; }
+  .sub { }
+  .ph { position:absolute; top:0; bottom:0; width:1px; background:#ef4444; left:21%; }
+
+  /* captions panel */
+  .cols { height:22px; flex:none; display:flex; align-items:center; gap:8px; padding:0 10px 0 13px; background:var(--band); border-bottom:1px solid var(--line); font-size:10px; color:var(--t3); text-transform:uppercase; letter-spacing:.05em; }
+  .list { flex:1; overflow:hidden; }
+  .cue { height:26px; display:flex; align-items:center; gap:8px; padding:0 10px 0 0; border-bottom:1px solid #101114; font-size:12px; color:#dfe1e5; position:relative; }
+  .cue:nth-child(even) { background:#16171b; }
+  .cue .fl { width:3px; align-self:stretch; background:transparent; flex:none; }
+  .cue.fast .fl { background:var(--amb); }
+  .cue .n { width:24px; text-align:right; color:var(--t3); font-size:10px; flex:none; }
+  .cue .tm { width:48px; color:var(--t3); font-size:11px; flex:none; }
+  .cue .tx { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cue .cps { width:28px; text-align:right; font-size:11px; color:var(--t3); flex:none; }
+  .cue.fast .cps { color:#fbbf24; }
+  .cue.now::after { content:""; position:absolute; left:3px; top:0; bottom:0; width:2px; background:#ef4444; }
+  .cue.on { background:rgba(99,102,241,.18) !important; }
+  .cue.on .tx { color:#fff; }
+  .cue.dim { opacity:.35; }
+  .foot { height:24px; flex:none; display:flex; align-items:center; gap:12px; padding:0 10px; background:var(--head); border-top:1px solid var(--line); font-size:11px; color:var(--t2); }
+  .foot .w { color:#fbbf24; display:flex; align-items:center; gap:5px; padding:1px 6px; border-radius:2px; }
+  .foot .w.on { background:rgba(245,158,11,.16); }
+  .foot .w i { width:6px; height:6px; border-radius:50%; background:var(--amb); display:inline-block; }
+
+  /* inspector */
+  .tabs { height:46px; flex:none; display:flex; background:#111215; border-bottom:1px solid var(--line); }
+  .tabs div { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; color:#8b8f98; font-size:11px; position:relative; }
+  .tabs div.on { color:#fff; }
+  .tabs div.on::after { content:""; position:absolute; left:22%; right:22%; bottom:0; height:2px; background:var(--ind2); }
+  .ins { flex:1; overflow:hidden; }
+  .sh { height:32px; display:flex; align-items:center; gap:8px; padding:0 4px 0 8px; background:var(--head); border-bottom:1px solid var(--line); }
+  .sh .n { font-size:12px; font-weight:600; color:#eceef1; }
+  .sh .v { margin-left:auto; color:var(--t2); font-size:11px; }
+  .sb { padding:6px 8px 8px; display:flex; flex-direction:column; gap:2px; border-bottom:1px solid var(--line); }
+  .r26 { height:26px; display:flex; align-items:center; gap:8px; }
+  .lbl { width:76px; text-align:right; color:var(--t2); font-size:11px; flex:none; }
+  .box { height:22px; background:#0c0c0e; border:1px solid #2a2c31; border-radius:2px; padding:0 7px; display:flex; align-items:center; color:var(--t1); font-size:12px; }
+  .box.dd { flex:1; justify-content:space-between; }
+  .box.ta { height:auto; min-height:44px; align-items:flex-start; padding:5px 7px; flex:1; font-size:13px; line-height:18px; }
+  .tb { height:22px; padding:0 7px; border-radius:2px; display:flex; align-items:center; gap:5px; color:var(--t2); font-size:11px; }
+  .tb.btn { background:#24262c; color:#e6e7ea; }
+  .seg { display:flex; height:22px; background:#0c0c0e; border:1px solid #2a2c31; border-radius:2px; padding:1px; }
+  .seg span { padding:0 9px; display:flex; align-items:center; color:var(--t2); font-size:11px; border-radius:1px; }
+  .seg span.on { background:#2b2d34; color:#fff; }
+  .sw { width:26px; height:14px; border-radius:7px; background:var(--ind); position:relative; flex:none; }
+  .sw::after { content:""; position:absolute; right:2px; top:2px; width:10px; height:10px; border-radius:50%; background:#fff; }
+  .slider { flex:1; height:4px; background:#2a2c31; border-radius:2px; position:relative; }
+  .slider i { position:absolute; left:0; top:0; bottom:0; background:#8b8f98; border-radius:2px; }
+  .slider b { position:absolute; top:-4px; width:12px; height:12px; border-radius:50%; background:#e6e7ea; }
+  .swatch { width:34px; height:20px; border-radius:2px; border:1px solid #2a2c31; display:grid; place-items:center; font-size:11px; font-weight:700; color:#fff; text-shadow:0 1px 2px #000; background:#0c0c0e; }
+  .meterline { flex:1; height:6px; background:#23252b; border-radius:3px; position:relative; }
+  .meterline i { position:absolute; left:0; top:0; bottom:0; border-radius:3px; background:var(--amb); }
+  .meterline s { position:absolute; top:-3px; bottom:-3px; width:1px; background:#e6e7ea; }
+
+  /* library rail */
+  .rail { width:64px; flex:none; background:#111215; border-right:1px solid var(--line); display:flex; flex-direction:column; padding:4px 0; }
+  .ri { position:relative; height:50px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; color:#8b8f98; font-size:10px; }
+  .ri.on { color:#fff; background:rgba(255,255,255,.05); }
+  .ri.on::before { content:""; position:absolute; left:0; top:8px; bottom:8px; width:2px; background:var(--ind2); border-radius:0 2px 2px 0; }
+  .rsep { height:1px; background:var(--line); margin:3px 10px; box-shadow:0 1px 0 #1f2025; }
+  .grid { flex:1; padding:10px; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; align-content:start; }
+  .card { display:flex; flex-direction:column; gap:4px; }
+  .card .im { aspect-ratio:16/9; border-radius:2px; background:#0a0a0c; border:1px solid #23252b; display:grid; place-items:center; font-weight:700; font-size:13px; }
+  .card span { font-size:11px; color:var(--t2); }
+  .card.on .im { outline:1px solid #fff; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Captions out of the Effects Library — my pick</h1>
+  <p class="sub">Captions become their own panel, like DaVinci’s Edit Index: a button in the top bar opens the list in the left slot. The rules for cutting captions go to the Inspector, beside their look. The Library keeps only what you put on the video. Same flat look as Mock A: 10/11/12 px, one indigo accent, 1 px black lines.</p>
+
+  <!-- ============== 1: Captions panel, nothing picked ============== -->
+  <h2>1 · Captions open, nothing picked</h2>
+  <p class="why">Left: every caption as a table. Right: the Inspector’s project Captions tab = how all captions are cut and how they look.</p>
+  <div class="win">
+    <div class="top">
+      <span class="tbtn"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>Library</span>
+      <span class="tbtn on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4"/></svg>Captions <span class="cnt mono">184</span></span>
+      <span class="title">My project · Hindi dub</span>
+      <span class="tbtn"><svg class="i" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Mix</span>
+      <span class="tbtn on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg>Inspector</span>
+      <span class="tbtn">DaVinci</span>
+      <span class="exp">Export MP4</span>
+      <span class="ib">✕</span>
+    </div>
+    <div class="mid">
+      <div class="pnl l">
+        <div class="phead"><span class="t">Captions</span><span class="c mono">184</span><span class="sp"></span>
+          <span class="ib"><svg class="s" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+          <span class="ib" title="Follow the playhead"><svg class="s" viewBox="0 0 24 24"><path d="M12 2v20M5 9l7-7 7 7"/></svg></span>
+          <span class="ib"><svg class="s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span>
+        </div>
+        <div class="cols"><span style="width:24px;text-align:right">#</span><span style="width:48px">In</span><span style="flex:1">Text</span><span>c/s</span></div>
+        <div class="list" id="list1"></div>
+        <div class="foot"><span class="w"><i></i>183 too fast</span><span class="sp"></span><span class="mono">Max 17 c/s · 1 line · 25 chars</span></div>
+      </div>
+      <div class="viewer">
+        <div class="vbar">VIEWER<span class="sp"></span><span class="mono">16:9 · Fit</span></div>
+        <div class="pic"><div class="frame16"><span class="cap">आपने जो भी</span></div></div>
+        <div class="trans"><span>⏮</span><span>▶</span><span>⏭</span><span class="mono" style="color:#e6e7ea">00:00:03:22</span></div>
+      </div>
+      <div class="pnl r">
+        <div class="tabs">
+          <div><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/></svg>Output</div>
+          <div><svg class="i" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Mix</div>
+          <div class="on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4"/></svg>Captions</div>
+        </div>
+        <div class="ins">
+          <div class="sh"><span class="n">Cutting</span><span class="v">Custom</span><span class="ib" title="Cut every caption again from the dub"><svg class="s" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg></span></div>
+          <div class="sb">
+            <div class="r26"><span class="lbl">Preset</span><span class="box dd">Custom <span style="color:var(--t3)">⌄</span></span><span class="ib" title="Save · Import · Export"><svg class="s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span></div>
+            <div class="r26"><span class="lbl">Lines</span><span class="seg"><span class="on">1</span><span>2</span></span><span class="lbl" style="width:auto;margin-left:10px">Chars</span><span class="box mono" style="width:46px">25</span></div>
+            <div class="r26"><span class="lbl">Max speed</span><span class="box mono" style="width:46px">17</span><span style="color:var(--t3);font-size:11px">chars/s</span></div>
+            <div class="r26"><span class="lbl">Between</span><span class="seg"><span class="on">Voice</span><span>Bridge</span><span>Hold</span></span></div>
+            <div class="r26"><span class="lbl">Gap</span><span class="box mono" style="width:64px;justify-content:space-between">0 fr <span style="color:var(--t3)">⌄</span></span></div>
+          </div>
+          <div class="sh"><span class="n">Look</span><span class="v">Clean white</span><span class="ib"><svg class="s" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg></span></div>
+          <div class="sb">
+            <div class="r26"><span class="lbl">Style</span><span class="swatch">Aa</span><span class="box dd">Clean white <span style="color:var(--t3)">⌄</span></span></div>
+            <div class="r26"><span class="lbl">Font</span><span class="box dd">Noto Sans Devanagari <span style="color:var(--t3)">⌄</span></span></div>
+            <div class="r26"><span class="lbl">Size</span><span class="slider"><i style="width:46%"></i><b style="left:44%"></b></span><span class="box mono" style="width:44px">46</span></div>
+            <div class="r26"><span class="lbl">Position</span><span class="slider"><i style="width:88%"></i><b style="left:86%"></b></span><span class="box mono" style="width:44px">91%</span></div>
+          </div>
+          <div class="sh"><span class="n">In the MP4</span><span class="sw" style="margin-left:auto;margin-right:6px"></span></div>
+        </div>
+      </div>
+    </div>
+    <div class="tl">
+      <div class="tlbar">TIMELINE<span class="sp"></span><span class="mono">00:00:03:22</span></div>
+      <div class="tracks">
+        <div class="heads">
+          <div class="th"><span class="badge g">ST1</span>Captions</div>
+          <div class="th"><span class="badge g">V1</span>Video</div>
+          <div class="th"><span class="badge">A1</span>Hindi dub</div>
+        </div>
+        <div class="lanes" id="lanes1"></div>
+      </div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>Top bar, left:</b> Library | Captions (with its count), as DaVinci’s Media Pool | Effects | Index. Both use the left slot; one click swaps them.</li>
+    <li><b>The list gets the full height:</b> no Preset box above it. Columns # · In · Text · chars/s; a too-fast caption has an amber strip at the left and amber c/s. A red bar marks the one under the playhead; ↑ in the head makes the list follow it.</li>
+    <li><b>Foot:</b> “183 too fast” is a button: click to list only those (scene 3).</li>
+    <li><b>Inspector → Captions (nothing picked):</b> Cutting (Preset, Lines, Chars, Max speed, Between, Gap, ↺ cut again), Look (style, font, size, position), In the MP4 switch. All the settings for every caption in one place.</li>
+  </ul>
+
+  <!-- ============== 2: one caption picked ============== -->
+  <h2>2 · One caption picked (in the list or on ST1)</h2>
+  <p class="why">The Inspector turns to that caption, as it does now: Caption · Words · Style · Motion.</p>
+  <div class="win">
+    <div class="top">
+      <span class="tbtn"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>Library</span>
+      <span class="tbtn on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4"/></svg>Captions <span class="cnt mono">184</span></span>
+      <span class="title">My project · Hindi dub</span>
+      <span class="tbtn"><svg class="i" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Mix</span>
+      <span class="tbtn on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg>Inspector</span>
+      <span class="tbtn">DaVinci</span>
+      <span class="exp">Export MP4</span>
+      <span class="ib">✕</span>
+    </div>
+    <div class="mid">
+      <div class="pnl l">
+        <div class="phead"><span class="t">Captions</span><span class="c mono">184</span><span class="sp"></span>
+          <span class="ib"><svg class="s" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+          <span class="ib on"><svg class="s" viewBox="0 0 24 24"><path d="M12 2v20M5 9l7-7 7 7"/></svg></span>
+          <span class="ib"><svg class="s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span>
+        </div>
+        <div class="cols"><span style="width:24px;text-align:right">#</span><span style="width:48px">In</span><span style="flex:1">Text</span><span>c/s</span></div>
+        <div class="list" id="list2"></div>
+        <div class="foot"><span class="w"><i></i>183 too fast</span><span class="sp"></span><span class="mono">2 of 184</span></div>
+      </div>
+      <div class="viewer">
+        <div class="vbar">VIEWER<span class="sp"></span><span class="mono">16:9 · Fit</span></div>
+        <div class="pic"><div class="frame16"><span class="cap hi">आप ये कल्पना करें</span></div></div>
+        <div class="trans"><span>⏮</span><span>▶</span><span>⏭</span><span class="mono" style="color:#e6e7ea">00:00:02:03</span></div>
+      </div>
+      <div class="pnl r">
+        <div class="tabs">
+          <div class="on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4"/></svg>Caption</div>
+          <div><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h6"/></svg>Words</div>
+          <div><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16" cy="10" r="1"/></svg>Style</div>
+          <div><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg>Motion</div>
+        </div>
+        <div class="ins">
+          <div class="sh"><span class="n">Caption 2</span><span class="v mono">0:02.1 → 0:03.8</span></div>
+          <div class="sb">
+            <div class="r26" style="height:auto;align-items:flex-start;padding:2px 0"><span class="lbl" style="padding-top:5px">Text</span><span class="box ta">आप ये कल्पना करें</span></div>
+            <div class="r26"><span class="lbl">In</span><span class="box mono" style="width:78px">0:02.10</span><span class="tb">‹</span><span class="tb">›</span></div>
+            <div class="r26"><span class="lbl">Out</span><span class="box mono" style="width:78px">0:03.80</span><span class="tb">‹</span><span class="tb">›</span></div>
+            <div class="r26"><span class="lbl">Length</span><span class="mono" style="font-size:12px">1.70 s</span></div>
+          </div>
+          <div class="sh"><span class="n">Speed</span><span class="v" style="color:#fbbf24">26 c/s · too fast</span></div>
+          <div class="sb">
+            <div class="r26"><span class="lbl">Chars/s</span><span class="meterline"><i style="width:100%"></i><s style="left:65%"></s></span><span class="mono" style="font-size:11px;color:var(--t2);width:34px;text-align:right">17 max</span></div>
+            <div class="r26"><span class="lbl"></span><span class="tb btn">Stretch to 2.6 s</span><span class="tb btn">Join with next</span></div>
+          </div>
+          <div class="sh"><span class="n">Edit</span></div>
+          <div class="sb">
+            <div class="r26"><span class="lbl"></span><span class="tb btn">Split at cursor</span><span class="tb btn">Join with previous</span><span class="tb" style="color:#fda4af">Delete</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="tl">
+      <div class="tlbar">TIMELINE<span class="sp"></span><span class="mono">00:00:02:03</span></div>
+      <div class="tracks">
+        <div class="heads">
+          <div class="th"><span class="badge g">ST1</span>Captions</div>
+          <div class="th"><span class="badge g">V1</span>Video</div>
+          <div class="th"><span class="badge">A1</span>Hindi dub</div>
+        </div>
+        <div class="lanes" id="lanes2"></div>
+      </div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>Same pick everywhere:</b> click a row and the ST1 box, the caption on the picture and the Inspector all show that one (indigo).</li>
+    <li><b>Speed section:</b> the meter shows how far over 17 c/s it is, with the two fixes that keep the words (stretch, join).</li>
+    <li>Words · Style · Motion tabs stay as they are today.</li>
+  </ul>
+
+  <!-- ============== 3: too fast filter + Library ============== -->
+  <h2>3 · “Too fast” clicked · and the Library without Captions</h2>
+  <p class="why">Left: the foot button lists only the too-fast captions. Right: the Library slot when Library is pressed instead — the Captions kind is gone; caption Styles stay, as they are a look you put on.</p>
+  <div style="display:flex;gap:22px;flex-wrap:wrap">
+    <div class="pnl l" style="height:560px;border:1px solid #000">
+      <div class="phead"><span class="t">Captions</span><span class="c mono">183 of 184</span><span class="sp"></span>
+        <span class="ib"><svg class="s" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+        <span class="ib"><svg class="s" viewBox="0 0 24 24"><path d="M12 2v20M5 9l7-7 7 7"/></svg></span>
+        <span class="ib"><svg class="s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span>
+      </div>
+      <div class="cols"><span style="width:24px;text-align:right">#</span><span style="width:48px">In</span><span style="flex:1">Text</span><span>c/s</span></div>
+      <div class="list" id="list3"></div>
+      <div class="foot"><span class="w on"><i></i>183 too fast ✕</span><span class="sp"></span><span class="tb btn" style="height:18px">Fix all free</span></div>
+    </div>
+    <div class="pnl" style="width:480px;height:560px;border:1px solid #000">
+      <div class="phead"><span class="t">Effects Library</span><span class="sp"></span>
+        <span class="ib"><svg class="s" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+        <span class="ib"><svg class="s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span>
+      </div>
+      <div style="flex:1;display:flex;min-height:0">
+        <div class="rail">
+          <div class="ri"><svg class="i" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>Favourites</div>
+          <div class="ri"><svg class="i" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>Media</div>
+          <div class="rsep"></div>
+          <div class="ri"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Titles</div>
+          <div class="ri"><svg class="i" viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>Texts</div>
+          <div class="ri"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg>Effects</div>
+          <div class="ri on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4"/></svg>Caption<br>styles</div>
+          <div class="ri"><svg class="i" viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 12h8"/></svg>Screen</div>
+          <div class="rsep"></div>
+          <div class="ri"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/></svg>Transitions</div>
+          <div class="ri"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg>Looks</div>
+        </div>
+        <div class="grid">
+          <div class="card on"><div class="im" style="color:#fff">Aa</div><span>Clean white</span></div>
+          <div class="card"><div class="im" style="color:#fde047">Aa</div><span>Yellow bold</span></div>
+          <div class="card"><div class="im" style="color:#fff;background:#000"><span style="background:#000;color:#fff;padding:0 4px">Aa</span></div><span>Black box</span></div>
+          <div class="card"><div class="im" style="color:#fff;text-shadow:0 0 8px #818cf8">Aa</div><span>Soft glow</span></div>
+          <div class="card"><div class="im" style="color:#fff;-webkit-text-stroke:1px #000">Aa</div><span>Outline</span></div>
+          <div class="card"><div class="im" style="color:#a5f3fc">Aa</div><span>Karaoke</span></div>
+          <div class="card"><div class="im" style="color:#fff;font-style:italic">Aa</div><span>Reel pop</span></div>
+          <div class="card"><div class="im" style="color:#f9a8d4">Aa</div><span>Word bounce</span></div>
+          <div class="card"><div class="im" style="color:#fff;letter-spacing:2px">AA</div><span>Caps wide</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><b>Too fast filter:</b> the list shows only those; “Fix all free” runs the same timing fix as Auto-fix (no words change, no credits).</li>
+    <li><b>Library:</b> “Captions” leaves the rail; “Styles” is renamed “Caption styles” so it is clear what it is. Drag a style on ST1 or click it to use it on every caption.</li>
+    <li><b>Keys:</b> Shift + C opens the Captions panel (same as Library’s key style).</li>
+  </ul>
+</div>
+
+<script>
+  const cues = [
+    ['0:01.2','मैं चाहता हूँ',22],['0:02.1','आप ये कल्पना करें',26],['0:03.9','आपने जो भी',13],['0:04.7','शिखर छुआ है',20],
+    ['0:07.0','बस योग में ही नहीं',15],['0:08.4','जीवन में कभी भी',21],['0:10.2','जो भी आपके जीवन का',12],['0:11.6','सबसे ऊँचा अनुभव है',19],
+    ['0:13.0','उसे आप याद करें',18],['0:14.5','वो क्षण जब आप',16],['0:15.9','पूरी तरह जीवित थे',23],['0:17.8','उस अनुभव को',14],
+    ['0:19.1','अपने भीतर लाएँ',20],['0:20.6','अब देखिए',11],['0:21.4','वो कैसा था',18],['0:22.9','क्या वो बाहर से आया',24],
+    ['0:24.8','या भीतर से',13],['0:26.0','यही प्रश्न है',19]
+  ];
+  const row = (c, i, cls) => `<div class="cue ${c[2] > 17 ? 'fast' : ''} ${cls || ''}"><span class="fl"></span><span class="n mono">${i + 1}</span><span class="tm mono">${c[0]}</span><span class="tx">${c[1]}</span><span class="cps mono">${c[2]}</span></div>`;
+  document.getElementById('list1').innerHTML = cues.map((c, i) => row(c, i, i === 2 ? 'now' : '')).join('');
+  document.getElementById('list2').innerHTML = cues.map((c, i) => row(c, i, i === 1 ? 'on now' : '')).join('');
+  document.getElementById('list3').innerHTML = cues.map((c, i) => [c, i]).filter(([c]) => c[2] > 17).map(([c, i]) => row(c, i)).join('');
+  const lanes = (pick) => {
+    let st = '', x = 0.5;
+    cues.slice(0, 14).forEach((c, i) => { const w = 3 + (c[1].length % 4); st += `<span class="clip" style="left:${x}%;width:${w}%;background:${i === pick ? 'rgba(129,140,248,.35)' : '#3a3c43'};${i === pick ? 'outline:1px solid #fff;' : ''}"></span>`; x += w + 0.6; });
+    return `<div class="ln">${st}</div><div class="ln"><span class="clip" style="left:0.5%;right:0;background:#2f4a6b"></span></div><div class="ln"><span class="clip" style="left:0.5%;width:38%;background:#2f6b45"></span><span class="clip" style="left:39.5%;width:30%;background:#2f6b45"></span><span class="clip" style="left:70.5%;width:29%;background:#2f6b45"></span></div><span class="ph" style="left:${pick === 1 ? 8 : 15}%"></span>`;
+  };
+  document.getElementById('lanes1').innerHTML = lanes(-1);
+  document.getElementById('lanes2').innerHTML = lanes(1);
+</script>
+</body>
+</html>

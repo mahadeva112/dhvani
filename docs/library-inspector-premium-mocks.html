@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Effects Library + Inspector — premium mocks</title>
+<style>
+  :root { --bg:#0b0b0d; --panel:#141518; --head:#1b1c20; --band:#18191d; --line:#090909; --edge:#27292d; --t1:#e6e7ea; --t2:#a3a6ae; --t3:#6b6f78; --ind:#6366f1; --ind2:#818cf8; --amb:#f59e0b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#050506; color:var(--t1); font:12px/1.35 "Segoe UI",Inter,system-ui,sans-serif; -webkit-font-smoothing:antialiased; }
+  .page { padding:24px 28px 60px; }
+  h1 { font-size:18px; margin:0 0 4px; font-weight:600; }
+  .sub { color:var(--t2); margin:0 0 22px; font-size:13px; }
+  .row { display:flex; gap:22px; align-items:flex-start; margin-bottom:40px; flex-wrap:wrap; }
+  .col { display:flex; flex-direction:column; gap:8px; }
+  .tag { font-size:13px; font-weight:600; color:#fff; }
+  .tag small { color:var(--t2); font-weight:400; margin-left:6px; }
+  .notes { color:var(--t2); font-size:12px; max-width:420px; margin:4px 0 0; padding-left:16px; }
+  .notes li { margin:2px 0; }
+  .mono { font-family:"JetBrains Mono",Consolas,monospace; font-variant-numeric:tabular-nums; }
+  svg.i { width:18px; height:18px; stroke:currentColor; fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
+  svg.s { width:14px; height:14px; stroke:currentColor; fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
+
+  /* ---------- shared panel frame ---------- */
+  .frame { width:420px; height:560px; background:var(--panel); border:1px solid var(--line); display:flex; flex-direction:column; overflow:hidden; }
+  .phead { height:30px; flex:none; display:flex; align-items:center; gap:6px; padding:0 6px 0 10px; background:var(--head); border-bottom:1px solid var(--line); }
+  .phead .t { font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:#d4d6db; }
+  .phead .sp { flex:1; }
+  .ib { width:26px; height:26px; display:grid; place-items:center; color:var(--t2); border-radius:3px; }
+  .ib:hover { background:rgba(255,255,255,.06); color:#fff; }
+
+  /* ---------- NOW (as built) ---------- */
+  .now .search { margin:8px; height:32px; border:1px solid var(--edge); border-radius:4px; background:#0b0c0e; display:flex; align-items:center; gap:8px; padding:0 10px; color:var(--t3); font-size:12px; }
+  .now .body { flex:1; display:flex; min-height:0; }
+  .now .rail { width:68px; border-right:1px solid var(--edge); padding:0 4px; display:flex; flex-direction:column; gap:4px; margin-top:-14px; }
+  .now .ri { height:48px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; color:var(--t2); font-size:10px; }
+  .now .ri span.box { width:36px; height:28px; border-radius:4px; display:grid; place-items:center; }
+  .now .ri.on { color:#fff; } .now .ri.on span.box { background:rgba(255,255,255,.12); }
+  .now .content { flex:1; padding:12px; display:flex; flex-direction:column; gap:12px; min-width:0; }
+  .now .card { border:1px solid var(--edge); border-radius:4px; padding:10px; background:#0f1013; display:flex; flex-direction:column; gap:8px; }
+  .now .lab { font-size:11px; color:var(--t2); font-weight:600; letter-spacing:.05em; }
+  .now .dd { height:26px; border:1px solid var(--edge); border-radius:3px; background:#0b0c0e; padding:0 8px; display:flex; align-items:center; justify-content:space-between; color:var(--t1); flex:1; }
+  .now .btn { height:26px; padding:0 8px; border:1px solid var(--edge); border-radius:3px; display:flex; align-items:center; gap:5px; color:var(--t1); }
+  .now .seg { display:flex; border:1px solid var(--edge); border-radius:3px; overflow:hidden; }
+  .now .seg span { padding:3px 9px; color:var(--t2); } .now .seg span.on { background:#1e3a5f; color:#fff; }
+  .now .pill { align-self:flex-start; height:24px; padding:0 8px; border:1px solid rgba(245,158,11,.4); background:rgba(245,158,11,.1); color:#fde68a; border-radius:3px; display:flex; align-items:center; font-size:11px; }
+  .now .list { border:1px solid var(--edge); border-radius:4px; background:#0f1013; padding:6px 8px; display:flex; flex-direction:column; gap:8px; overflow:hidden; flex:1; }
+  .now .cue { display:flex; gap:6px; align-items:center; font-size:12px; }
+  .now .cue .tm { color:#fbbf24; font-size:11px; } .now .cue .dot { width:6px; height:6px; border-radius:50%; background:#f59e0b; }
+  .now .tabs { display:flex; border-bottom:1px solid var(--edge); }
+  .now .tabs div { flex:1; height:50px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; color:var(--t2); font-size:11px; }
+  .now .tabs div.on { color:#fff; box-shadow:inset 0 -2px 0 #6366f1; }
+  .now .kv { display:flex; gap:12px; align-items:center; font-size:12px; } .now .kv b { width:64px; color:var(--t2); font-weight:400; }
+  .now .goes { border:1px solid var(--edge); border-radius:4px; background:#0f1013; }
+  .now .goes div { height:32px; display:flex; align-items:center; gap:10px; padding:0 12px; border-top:1px solid var(--edge); color:var(--t3); }
+  .now .goes div:first-child { border-top:0; color:var(--t1); }
+  .now .sq { width:8px; height:8px; border-radius:3px; background:#3a3b46; }
+
+  /* ---------- MOCK A: DaVinci flat ---------- */
+  .a .body { flex:1; display:flex; min-height:0; }
+  .a .rail { width:64px; flex:none; background:#111215; border-right:1px solid var(--line); display:flex; flex-direction:column; padding:4px 0; }
+  .a .ri { position:relative; height:50px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; color:#8b8f98; font-size:10px; }
+  .a .ri:hover { color:#fff; }
+  .a .ri.on { color:#fff; background:rgba(255,255,255,.05); }
+  .a .ri.on::before { content:""; position:absolute; left:0; top:8px; bottom:8px; width:2px; background:var(--ind2); border-radius:0 2px 2px 0; }
+  .a .rsep { height:1px; background:var(--line); margin:3px 10px; box-shadow:0 1px 0 #1f2025; }
+  .a .content { flex:1; min-width:0; display:flex; flex-direction:column; }
+  .a .band { height:24px; flex:none; display:flex; align-items:center; gap:6px; padding:0 8px 0 10px; background:var(--band); border-bottom:1px solid var(--line); font-size:11px; color:#c9ccd2; }
+  .a .band .chev { color:var(--t3); }
+  .a .band .rt { margin-left:auto; color:var(--t2); font-size:11px; }
+  .a .sect { padding:8px 10px 10px; display:flex; flex-direction:column; gap:6px; border-bottom:1px solid var(--line); }
+  .a .r26 { height:26px; display:flex; align-items:center; gap:8px; }
+  .a .lbl { width:64px; text-align:right; color:var(--t2); font-size:11px; flex:none; }
+  .a .box { height:22px; background:#0c0c0e; border:1px solid #2a2c31; border-radius:2px; padding:0 7px; display:flex; align-items:center; color:var(--t1); font-size:12px; }
+  .a .box.dd { flex:1; justify-content:space-between; }
+  .a .tb { height:22px; padding:0 7px; border-radius:2px; display:flex; align-items:center; gap:5px; color:var(--t2); font-size:11px; }
+  .a .tb:hover { background:rgba(255,255,255,.06); color:#fff; }
+  .a .seg { display:flex; height:22px; background:#0c0c0e; border:1px solid #2a2c31; border-radius:2px; padding:1px; }
+  .a .seg span { padding:0 9px; display:flex; align-items:center; color:var(--t2); font-size:11px; border-radius:1px; }
+  .a .seg span.on { background:#2b2d34; color:#fff; }
+  .a .list { flex:1; overflow:hidden; }
+  .a .cue { height:26px; display:flex; align-items:center; gap:8px; padding:0 10px; border-bottom:1px solid #101114; font-size:12px; color:#dfe1e5; }
+  .a .cue:nth-child(even) { background:#16171b; }
+  .a .cue .tm { color:var(--t3); font-size:11px; width:44px; }
+  .a .cue .fl { width:3px; height:14px; border-radius:1px; background:transparent; flex:none; }
+  .a .cue.fast .fl { background:var(--amb); }
+  .a .cue.on { background:rgba(99,102,241,.16); box-shadow:inset 2px 0 0 var(--ind2); }
+  .a .foot { height:24px; flex:none; display:flex; align-items:center; gap:10px; padding:0 10px; background:var(--head); border-top:1px solid var(--line); font-size:11px; color:var(--t2); }
+  .a .foot .w { color:#fbbf24; display:flex; align-items:center; gap:5px; }
+  .a .foot .w i { width:6px; height:6px; border-radius:50%; background:var(--amb); display:inline-block; }
+  /* inspector */
+  .a .tabs { height:46px; flex:none; display:flex; background:#111215; border-bottom:1px solid var(--line); }
+  .a .tabs div { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; color:#8b8f98; font-size:11px; position:relative; }
+  .a .tabs div.on { color:#fff; }
+  .a .tabs div.on::after { content:""; position:absolute; left:22%; right:22%; bottom:0; height:2px; background:var(--ind2); }
+  .a .ins { flex:1; overflow:hidden; display:flex; flex-direction:column; gap:0; }
+  .a .sec { border-bottom:1px solid var(--line); }
+  .a .sh { height:32px; display:flex; align-items:center; gap:8px; padding:0 4px 0 8px; background:var(--head); border-bottom:1px solid var(--line); }
+  .a .sh .n { font-size:12px; font-weight:600; color:#eceef1; }
+  .a .sh .v { margin-left:auto; color:var(--t2); font-size:11px; }
+  .a .sw { width:26px; height:14px; border-radius:7px; background:var(--ind); position:relative; flex:none; }
+  .a .sw::after { content:""; position:absolute; right:2px; top:2px; width:10px; height:10px; border-radius:50%; background:#fff; }
+  .a .sw.off { background:#3a3c43; } .a .sw.off::after { right:auto; left:2px; background:#9ca0a8; }
+  .a .sb { padding:6px 8px 8px; display:flex; flex-direction:column; gap:2px; background:var(--panel); }
+  .a .part { height:26px; display:flex; align-items:center; gap:8px; padding:0 4px 0 0; font-size:12px; color:#dfe1e5; }
+  .a .part .strip { width:3px; height:16px; border-radius:1px; }
+  .a .part .st { margin-left:auto; font-size:11px; color:var(--t3); }
+  .a .part.off { color:#7d818a; }
+  .a .mk { display:flex; align-items:center; gap:8px; height:26px; font-size:12px; color:var(--t2); }
+  .a .mk i { width:7px; height:7px; transform:rotate(45deg); background:#fbbf24; display:inline-block; }
+
+  /* ---------- MOCK B: A + richer (premium) ---------- */
+  .b .rail { background:linear-gradient(#121317,#0f1013); }
+  .b .phead { background:linear-gradient(#202127,#1a1b1f); }
+  .b .presetCard { margin:8px; border:1px solid #23252b; border-radius:3px; background:#101114; }
+  .b .presetCard .top { height:30px; display:flex; align-items:center; gap:6px; padding:0 6px 0 8px; border-bottom:1px solid #1d1f24; }
+  .b .presetCard .chips { padding:6px 8px; display:flex; gap:10px; color:var(--t2); font-size:11px; }
+  .b .presetCard .chips b { color:#e6e7ea; font-weight:500; }
+  .b .cue .meter { margin-left:auto; width:34px; height:4px; border-radius:2px; background:#23252b; position:relative; overflow:hidden; flex:none; }
+  .b .cue .meter i { position:absolute; left:0; top:0; bottom:0; background:#4b5563; }
+  .b .cue.fast .meter i { background:var(--amb); }
+  .b .cue .cps { width:26px; text-align:right; font-size:10px; color:var(--t3); flex:none; }
+  .b .cue.fast .cps { color:#fbbf24; }
+  .b .hero { margin:8px; border:1px solid #23252b; border-radius:3px; overflow:hidden; background:#101114; }
+  .b .thumb { height:96px; background:linear-gradient(135deg,#2a2240 0%,#16213a 45%,#0f1a24 100%); position:relative; }
+  .b .thumb .badge { position:absolute; left:8px; bottom:8px; font-size:11px; color:#fff; background:rgba(0,0,0,.55); padding:2px 6px; border-radius:2px; }
+  .b .thumb .len { position:absolute; right:8px; bottom:8px; font-size:11px; color:#fff; background:rgba(0,0,0,.55); padding:2px 6px; border-radius:2px; }
+  .b .facts { display:grid; grid-template-columns:repeat(3,1fr); border-top:1px solid #1d1f24; }
+  .b .facts div { padding:6px 8px; border-left:1px solid #1d1f24; }
+  .b .facts div:first-child { border-left:0; }
+  .b .facts small { display:block; color:var(--t3); font-size:10px; text-transform:uppercase; letter-spacing:.05em; }
+  .b .facts span { font-size:12px; color:#eceef1; }
+  .b .lane { height:26px; display:flex; align-items:center; gap:8px; font-size:12px; color:#dfe1e5; }
+  .b .lane .nm { width:118px; display:flex; align-items:center; gap:6px; flex:none; }
+  .b .lane .nm .strip { width:3px; height:14px; border-radius:1px; }
+  .b .lane .bar { flex:1; height:8px; background:#0c0c0e; border:1px solid #202227; border-radius:1px; position:relative; overflow:hidden; }
+  .b .lane .bar i { position:absolute; top:0; bottom:0; opacity:.85; }
+  .b .lane.off { color:#7d818a; }
+  .b .lane .c { width:30px; text-align:right; font-size:11px; color:var(--t3); flex:none; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Effects Library + Inspector — premium look (DaVinci-like)</h1>
+  <p class="sub">Now (as built) · Mock A: DaVinci flat · Mock B: A with a bit more richness. Text 10/11/12 px, one indigo accent, DaVinci’s 1 px black lines.</p>
+
+  <!-- ===================== EFFECTS LIBRARY ===================== -->
+  <div class="tag" style="margin-bottom:10px">1 · Effects Library (Captions page)</div>
+  <div class="row">
+
+    <!-- NOW -->
+    <div class="col">
+      <div class="tag">Now <small>as in the screenshot</small></div>
+      <div class="frame now">
+        <div class="phead"><span class="t">Effects Library</span></div>
+        <div class="search"><svg class="s" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search titles, effects, looks, files</div>
+        <div class="body">
+          <div class="rail">
+            <div class="ri on"><span class="box"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4"/></svg></span>Captions</div>
+            <div class="ri"><span class="box"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16" cy="10" r="1"/></svg></span>Styles</div>
+            <div class="ri"><span class="box"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg></span>Titles</div>
+            <div class="ri"><span class="box"><svg class="i" viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg></span>Texts</div>
+            <div class="ri"><span class="box"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg></span>Effects</div>
+            <div class="ri"><span class="box"><svg class="i" viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 12h8"/></svg></span>Screen</div>
+            <div class="ri"><span class="box"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/></svg></span>Transitions</div>
+          </div>
+          <div class="content">
+            <div class="card">
+              <div style="display:flex;gap:6px;align-items:center"><span class="lab">PRESET</span><span class="dd">Custom <span>⌄</span></span><span class="btn">Save</span><span class="btn">Import</span></div>
+              <div style="display:flex;gap:6px;align-items:center"><span class="lab">BETWEEN</span><span class="seg"><span class="on">Voice</span><span>Bridge</span><span>Hold</span></span><span style="flex:1"></span><span class="lab" style="font-weight:400">Gap</span><span class="btn">0 fr ⌄</span></div>
+              <div style="color:var(--t2);font-size:11px">› 1 line · 5 words · 15 chars · 10 s</div>
+            </div>
+            <span class="pill">183 too fast</span>
+            <div class="list">
+              <div class="cue"><span class="tm mono">0:01.2</span><span class="dot"></span>मैं चाहता हूँ</div>
+              <div class="cue"><span class="tm mono">0:02.1</span><span class="dot"></span>आप ये कल्पना करें</div>
+              <div class="cue"><span class="tm mono">0:03.9</span><span class="dot"></span>आपने जो भी</div>
+              <div class="cue"><span class="tm mono">0:04.7</span><span class="dot"></span>शिखर छुआ है</div>
+              <div class="cue"><span class="tm mono">0:07.0</span><span class="dot"></span>बस योग में ही नहीं</div>
+              <div class="cue"><span class="tm mono">0:08.4</span><span class="dot"></span>जीवन में कभी भी</div>
+              <div class="cue"><span class="tm mono">0:10.2</span><span class="dot"></span>जो भी आपके जीवन का</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <ul class="notes"><li>Search box pushes the rail down; the Captions icon is cut under it.</li><li>Rounded boxes inside boxes; amber dot on every row.</li></ul>
+    </div>
+
+    <!-- MOCK A -->
+    <div class="col">
+      <div class="tag">Mock A <small>DaVinci flat</small></div>
+      <div class="frame a">
+        <div class="phead"><span class="t">Effects Library</span><span class="sp"></span>
+          <span class="ib" title="Search (Ctrl F)"><svg class="s" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+          <span class="ib"><svg class="s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span>
+        </div>
+        <div class="body">
+          <div class="rail">
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>Favourites</div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>Media</div>
+            <div class="rsep"></div>
+            <div class="ri on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4"/></svg>Captions</div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16" cy="10" r="1"/></svg>Styles</div>
+            <div class="rsep"></div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Titles</div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>Texts</div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg>Effects</div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 12h8"/></svg>Screen</div>
+            <div class="rsep"></div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/></svg>Transitions</div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg>Looks</div>
+          </div>
+          <div class="content">
+            <div class="band"><svg class="s chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>Preset<span class="rt">Custom</span></div>
+            <div class="sect">
+              <div class="r26"><span class="lbl">Preset</span><span class="box dd">Custom <span style="color:var(--t3)">⌄</span></span><span class="tb">Save</span><span class="tb">Import</span></div>
+              <div class="r26"><span class="lbl">Between</span><span class="seg"><span class="on">Voice</span><span>Bridge</span><span>Hold</span></span><span style="flex:1"></span><span class="lbl" style="width:auto">Gap</span><span class="box">0 fr ⌄</span></div>
+              <div class="r26"><span class="lbl">Each cue</span><span style="color:var(--t2);font-size:11px">1 line · 5 words · 15 chars · 10 s</span></div>
+            </div>
+            <div class="band"><svg class="s chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>Captions<span class="rt mono">184</span></div>
+            <div class="list">
+              <div class="cue fast"><span class="fl"></span><span class="tm mono">0:01.2</span>मैं चाहता हूँ</div>
+              <div class="cue fast on"><span class="fl"></span><span class="tm mono">0:02.1</span>आप ये कल्पना करें</div>
+              <div class="cue"><span class="fl"></span><span class="tm mono">0:03.9</span>आपने जो भी</div>
+              <div class="cue fast"><span class="fl"></span><span class="tm mono">0:04.7</span>शिखर छुआ है</div>
+              <div class="cue"><span class="fl"></span><span class="tm mono">0:07.0</span>बस योग में ही नहीं</div>
+              <div class="cue fast"><span class="fl"></span><span class="tm mono">0:08.4</span>जीवन में कभी भी</div>
+              <div class="cue"><span class="fl"></span><span class="tm mono">0:10.2</span>जो भी आपके जीवन का</div>
+              <div class="cue"><span class="fl"></span><span class="tm mono">0:11.6</span>सबसे ऊँचा अनुभव है</div>
+              <div class="cue fast"><span class="fl"></span><span class="tm mono">0:13.0</span>उसे आप याद करें</div>
+            </div>
+            <div class="foot"><span class="w"><i></i>183 too fast</span><span style="margin-left:auto" class="mono">184 cues</span></div>
+          </div>
+        </div>
+      </div>
+      <ul class="notes">
+        <li>Search = 🔍 in the head (opens there, Ctrl F); the rail starts at the top, nothing cut.</li>
+        <li>Rail: no boxes; picked = thin indigo bar + white, like Resolve’s Toolbox list.</li>
+        <li>Flat bands (Preset, Captions) instead of rounded cards; labels set right, 22 px value boxes.</li>
+        <li>Rows 26 px, zebra; fast cue = small amber strip at the left; “183 too fast” in the foot bar.</li>
+      </ul>
+    </div>
+
+    <!-- MOCK B -->
+    <div class="col">
+      <div class="tag">Mock B <small>A + premium touches</small></div>
+      <div class="frame a b">
+        <div class="phead"><span class="t">Effects Library</span><span class="sp"></span>
+          <span class="ib"><svg class="s" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+          <span class="ib"><svg class="s" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span>
+        </div>
+        <div class="body">
+          <div class="rail">
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>Favourites</div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>Media</div>
+            <div class="rsep"></div>
+            <div class="ri on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4"/></svg>Captions</div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16" cy="10" r="1"/></svg>Styles</div>
+            <div class="rsep"></div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Titles</div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>Texts</div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg>Effects</div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 12h8"/></svg>Screen</div>
+            <div class="rsep"></div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/></svg>Transitions</div>
+            <div class="ri"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg>Looks</div>
+          </div>
+          <div class="content">
+            <div class="presetCard">
+              <div class="top"><span class="box dd" style="flex:1">Custom <span style="color:var(--t3)">⌄</span></span><span class="tb">Save</span><span class="tb">Import</span></div>
+              <div class="top" style="border-bottom:0"><span class="seg"><span class="on">Voice</span><span>Bridge</span><span>Hold</span></span><span style="flex:1"></span><span class="lbl" style="width:auto">Gap</span><span class="box">0 fr ⌄</span></div>
+              <div class="chips" style="border-top:1px solid #1d1f24"><span><b>1</b> line</span><span><b>5</b> words</span><span><b>15</b> chars</span><span><b>10</b> s</span></div>
+            </div>
+            <div class="band" style="border-top:1px solid var(--line)">Captions<span class="rt mono">184 · chars/s</span></div>
+            <div class="list">
+              <div class="cue fast"><span class="fl"></span><span class="tm mono">0:01.2</span>मैं चाहता हूँ<span class="meter"><i style="width:92%"></i></span><span class="cps mono">22</span></div>
+              <div class="cue fast on"><span class="fl"></span><span class="tm mono">0:02.1</span>आप ये कल्पना करें<span class="meter"><i style="width:100%"></i></span><span class="cps mono">26</span></div>
+              <div class="cue"><span class="fl"></span><span class="tm mono">0:03.9</span>आपने जो भी<span class="meter"><i style="width:55%"></i></span><span class="cps mono">13</span></div>
+              <div class="cue fast"><span class="fl"></span><span class="tm mono">0:04.7</span>शिखर छुआ है<span class="meter"><i style="width:84%"></i></span><span class="cps mono">20</span></div>
+              <div class="cue"><span class="fl"></span><span class="tm mono">0:07.0</span>बस योग में ही नहीं<span class="meter"><i style="width:62%"></i></span><span class="cps mono">15</span></div>
+              <div class="cue fast"><span class="fl"></span><span class="tm mono">0:08.4</span>जीवन में कभी भी<span class="meter"><i style="width:88%"></i></span><span class="cps mono">21</span></div>
+              <div class="cue"><span class="fl"></span><span class="tm mono">0:10.2</span>जो भी आपके जीवन का<span class="meter"><i style="width:50%"></i></span><span class="cps mono">12</span></div>
+            </div>
+            <div class="foot"><span class="w"><i></i>183 too fast</span><span style="margin-left:auto" class="mono">Max 17 chars/s</span></div>
+          </div>
+        </div>
+      </div>
+      <ul class="notes">
+        <li>Everything in A, plus:</li>
+        <li>Preset as one framed block; the cue limits as bold numbers.</li>
+        <li>Each caption row shows its speed: a small meter + chars/s (amber when too fast).</li>
+        <li>Very soft gradient on the head and rail (Resolve 19/20 sheen).</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ===================== INSPECTOR ===================== -->
+  <div class="tag" style="margin-bottom:10px">2 · Inspector (nothing picked → Output)</div>
+  <div class="row">
+
+    <!-- NOW -->
+    <div class="col">
+      <div class="tag">Now</div>
+      <div class="frame now">
+        <div class="tabs">
+          <div class="on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/></svg>Output</div>
+          <div><svg class="i" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Mix</div>
+          <div><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4"/></svg>Captions</div>
+        </div>
+        <div class="content" style="padding:8px">
+          <div class="card" style="gap:10px">
+            <div style="font-weight:600;font-size:13px">The MP4</div>
+            <div class="kv"><b>Length</b><span class="mono">5:12</span></div>
+            <div class="kv"><b>Lead-in</b><span class="btn mono" style="width:64px">0</span> s</div>
+            <div class="kv"><b>Picture</b><span class="mono">16:9 · 1920 × 1080</span><span class="btn" style="border:0;background:rgba(255,255,255,.05)">Frame</span></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center"><span class="lab">WHAT GOES IN</span><span style="color:var(--t2)">Mix</span></div>
+          <div class="goes">
+            <div><span class="sq" style="background:#8b5cf6"></span>Dubbed voice</div>
+            <div><span class="sq"></span>Music and sounds</div>
+            <div><span class="sq"></span>The video's own sound</div>
+            <div><span class="sq"></span>Video clips</div>
+            <div><span class="sq"></span>Looks</div>
+            <div><span class="sq"></span>Texts</div>
+            <div style="color:var(--t1)"><span class="sq" style="background:#f59e0b"></span>Captions · 184</div>
+          </div>
+        </div>
+      </div>
+      <ul class="notes"><li>Card, then a label floating outside, then another card.</li><li>Off parts only greyed; nothing says why.</li></ul>
+    </div>
+
+    <!-- MOCK A -->
+    <div class="col">
+      <div class="tag">Mock A <small>DaVinci flat</small></div>
+      <div class="frame a">
+        <div class="tabs">
+          <div class="on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/></svg>Output</div>
+          <div><svg class="i" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Mix</div>
+          <div><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4"/></svg>Captions</div>
+        </div>
+        <div class="ins">
+          <div class="sec">
+            <div class="sh"><svg class="s" viewBox="0 0 24 24" style="color:var(--t3)"><path d="m6 9 6 6 6-6"/></svg><span class="n">The MP4</span><span class="v mono">1920 × 1080 · 5:12</span><span class="ib"><svg class="s" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg></span></div>
+            <div class="sb">
+              <div class="r26"><span class="lbl">Length</span><span class="mono" style="font-size:12px">5:12</span></div>
+              <div class="r26"><span class="lbl">Lead-in</span><span class="box mono" style="width:60px">0.00</span><span style="color:var(--t3);font-size:11px">s</span></div>
+              <div class="r26"><span class="lbl">Picture</span><span class="box dd mono">16:9 · 1920 × 1080 <span style="color:var(--t3)">⌄</span></span><span class="tb"><svg class="s" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2"/></svg>Frame</span></div>
+            </div>
+          </div>
+          <div class="sec">
+            <div class="sh"><svg class="s" viewBox="0 0 24 24" style="color:var(--t3)"><path d="m6 9 6 6 6-6"/></svg><span class="n">What goes in</span><span class="v">2 of 7</span><span class="ib"><svg class="s" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></span></div>
+            <div class="sb">
+              <div class="part"><span class="strip" style="background:#8b5cf6"></span>Dubbed voice<span class="st">Always</span></div>
+              <div class="part off"><span class="strip" style="background:#2c2e34"></span>Music and sounds<span class="st">None</span></div>
+              <div class="part off"><span class="strip" style="background:#2c2e34"></span>The video's own sound<span class="sw off" style="margin-left:auto"></span></div>
+              <div class="part off"><span class="strip" style="background:#2c2e34"></span>Video clips<span class="st">None</span></div>
+              <div class="part off"><span class="strip" style="background:#2c2e34"></span>Looks<span class="st">None</span></div>
+              <div class="part off"><span class="strip" style="background:#2c2e34"></span>Texts<span class="st">None</span></div>
+              <div class="part"><span class="strip" style="background:#f59e0b"></span>Captions<span class="st mono" style="color:var(--t2)">184</span><span class="sw"></span></div>
+            </div>
+          </div>
+          <div class="sec">
+            <div class="sh"><svg class="s" viewBox="0 0 24 24" style="color:var(--t3);transform:rotate(-90deg)"><path d="m6 9 6 6 6-6"/></svg><span class="n">Markers</span><span class="v">0</span><span class="ib">+</span></div>
+          </div>
+        </div>
+      </div>
+      <ul class="notes">
+        <li>Three Resolve sections (The MP4 · What goes in · Markers), each with a 32 px head band, fold ▾ and its tool at the right (↺, Mix, +).</li>
+        <li>Every part says its state at the right: Always / None / a count; ones you can turn off get a switch right there.</li>
+        <li>Picture = dropdown + Frame, same 22 px boxes as every Inspector row.</li>
+      </ul>
+    </div>
+
+    <!-- MOCK B -->
+    <div class="col">
+      <div class="tag">Mock B <small>A + premium touches</small></div>
+      <div class="frame a b">
+        <div class="tabs">
+          <div class="on"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/></svg>Output</div>
+          <div><svg class="i" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Mix</div>
+          <div><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M13 15h4"/></svg>Captions</div>
+        </div>
+        <div class="ins">
+          <div class="hero">
+            <div class="thumb"><span class="badge">16:9 · 1920 × 1080</span><span class="len mono">5:12</span></div>
+            <div class="facts">
+              <div><small>Lead-in</small><span class="mono">0.00 s</span></div>
+              <div><small>Frame</small><span>Full</span></div>
+              <div><small>Rate</small><span class="mono">25 fps</span></div>
+            </div>
+          </div>
+          <div class="sec" style="border-top:1px solid var(--line)">
+            <div class="sh"><span class="n">What goes in</span><span class="v">over 5:12</span><span class="ib"><svg class="s" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></span></div>
+            <div class="sb">
+              <div class="lane"><span class="nm"><span class="strip" style="background:#8b5cf6"></span>Dubbed voice</span><span class="bar"><i style="left:1%;width:30%;background:#8b5cf6"></i><i style="left:33%;width:40%;background:#8b5cf6"></i><i style="left:75%;width:24%;background:#8b5cf6"></i></span><span class="c mono">✓</span></div>
+              <div class="lane off"><span class="nm"><span class="strip" style="background:#2c2e34"></span>Music, sounds</span><span class="bar"></span><span class="c">—</span></div>
+              <div class="lane off"><span class="nm"><span class="strip" style="background:#2c2e34"></span>Video’s sound</span><span class="bar"></span><span class="c">Off</span></div>
+              <div class="lane off"><span class="nm"><span class="strip" style="background:#2c2e34"></span>Video clips</span><span class="bar"></span><span class="c">—</span></div>
+              <div class="lane off"><span class="nm"><span class="strip" style="background:#2c2e34"></span>Looks</span><span class="bar"></span><span class="c">—</span></div>
+              <div class="lane off"><span class="nm"><span class="strip" style="background:#2c2e34"></span>Texts</span><span class="bar"></span><span class="c">—</span></div>
+              <div class="lane"><span class="nm"><span class="strip" style="background:#f59e0b"></span>Captions</span><span class="bar"><i style="left:1%;width:98%;background:repeating-linear-gradient(90deg,#f59e0b 0 3px,transparent 3px 5px)"></i></span><span class="c mono">184</span></div>
+            </div>
+          </div>
+          <div class="sec">
+            <div class="sh"><span class="n">Markers</span><span class="v">0</span><span class="ib">+</span></div>
+          </div>
+        </div>
+      </div>
+      <ul class="notes">
+        <li>The MP4 as a card with the frame at the playhead, size and length on it, then Lead-in / Frame / Rate in three cells.</li>
+        <li>What goes in = a tiny timeline: where in the 5:12 each part plays.</li>
+        <li>Same flat sections, lines and sizes as A below the card.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+</body>
+</html>

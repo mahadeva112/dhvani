@@ -37,7 +37,9 @@ export const CaptionPresetBar: React.FC<{
   onChange: (options: SrtOptions) => void;
   /** Cuts the captions again from the dub (drops the hand edits). */
   onRecut: () => void;
-}> = ({ options, hold, maxCps, edited, onChange, onRecut }) => {
+  /** No box of its own: it sits inside an Inspector section. */
+  flat?: boolean;
+}> = ({ options, hold, maxCps, edited, onChange, onRecut, flat = false }) => {
   const [presets, setPresets] = useState(loadSrtPresets);
   const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState<string | null>(null);
@@ -107,7 +109,7 @@ export const CaptionPresetBar: React.FC<{
   );
 
   return (
-    <div className="grid gap-1.5 rounded-lg border border-edge bg-slate-950/30 px-2.5 py-2" onKeyDown={(e) => e.stopPropagation()}>
+    <div className={flat ? 'grid gap-1.5' : 'grid gap-1.5 rounded-lg border border-edge bg-slate-950/30 px-2.5 py-2'} onKeyDown={(e) => e.stopPropagation()}>
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">Preset</span>
         <div className="min-w-[150px] flex-1">

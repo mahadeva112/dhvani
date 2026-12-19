@@ -44,14 +44,14 @@ import { easeAt, keyTimes, moveKeyTime, withEase } from '../services/videoEdit';
 import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, splitV1AtShots, toggleV1Piece, v1Pieces, compoundMembers, makeCompound, breakCompound, tidyCompounds, type VideoSpan } from '../services/videoEdit';
 import { ProxyChip, ShotsCard, useReframer, useShotFinder, useTextTracker, useVideoProxy } from './AutoTools';
 import { openHiddenVideo, seekVideo } from '../services/personCutout';
-import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, fastCaptions, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { DEFAULT_VIDEO_MIX, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { PopupMenu, useVideoInsertLanes, VideoInsertPicture, type MenuItem } from './VideoInsertLane';
 import { PersonLaneBody, PersonLaneHead, useBehindSpans, usePersonPrepare } from './PersonLane';
 import type { PersonCut } from './CaptionLook';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { SubtitleEditor, loadMaxCps } from './SubtitleEditor';
 import type { EditedSubtitle, TimelineNote } from '../types';
-import { mergeSubtitles, splitSubtitleAt, type WordTime } from '../services/subtitleEdits';
+import { mergeSubtitles, splitSubtitleAt, subtitleStats, type WordTime } from '../services/subtitleEdits';
 import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState } from './CaptionLook';
 import { ScreenBoxes, ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
 import { CopyAnimationCard, languageName } from './CopyAnimationCard';
@@ -334,7 +334,8 @@ type Focus = 'clip' | 'text' | 'caption' | 'look' | 'main' | 'audio' | null;
 const LIBRARY_TREE: { heading: string | null; items: PanelId[] }[] = [
   { heading: null, items: ['fav'] },
   { heading: 'Media', items: ['media'] },
-  { heading: 'Captions', items: ['captions', 'style'] },
+  // The captions themselves are the Captions panel's (top bar); their looks stay here, as something put on.
+  { heading: 'Captions', items: ['style'] },
   { heading: 'Text', items: ['titles', 'text', 'motion', 'screen'] },
   { heading: 'Video', items: ['transitions', 'filters'] },
 ];
@@ -454,9 +455,10 @@ const readInspectorWidth = () => {
  * open from a button, kept on this computer. The Library starts closed so the picture has the room;
  * the Inspector starts open; the meters start closed (Mix shows them).
  */
-type PanelsShown = { library: boolean; inspector: boolean; mix: boolean };
+/** The Captions panel (2026-12-19, docs/captions-panel-mocks.html) takes the Library's place on the left, as Resolve's Index does: one or the other. */
+type PanelsShown = { library: boolean; captions: boolean; inspector: boolean; mix: boolean };
 const PANELS_KEY = 'dhvani.videoEdit.panels';
-const PANELS_START: PanelsShown = { library: false, inspector: true, mix: false };
+const PANELS_START: PanelsShown = { library: false, captions: false, inspector: true, mix: false };
 const readPanels = (): PanelsShown => {
   try {
     const kept = JSON.parse(localStorage.getItem(PANELS_KEY) ?? 'null') as Partial<PanelsShown> | null;
@@ -1369,6 +1371,8 @@ export const VideoEditWindow: React.FC<{
         if (lane.picked && !lane.picked.freeze) lane.setSpeed(lane.picked.id, 1);
       } else if (!mod && !e.altKey && e.shiftKey && k === 'r') lane.freezeAtPlayhead();
       else if (!mod && !e.altKey && e.shiftKey && k === 'g') lane.generateAtPlayhead();
+      // Shift + C: the Captions panel, open or closed (it takes the Library's place).
+      else if (!mod && !e.altKey && e.shiftKey && k === 'c') showPanel('captions', 'flip');
       // Ctrl + Shift + L: Link, as Resolve's linked selection: the dub and its captions move together, or each on its own.
       else if (mod && e.shiftKey && !e.altKey && k === 'l' && linkKeys.current.change) linkKeys.current.change(!linkKeys.current.linked);
       else if (mod || e.altKey) done = false;
@@ -1494,13 +1498,17 @@ export const VideoEditWindow: React.FC<{
   const [maxCps] = useState(loadMaxCps);
   const editorListRef = useRef<HTMLDivElement | null>(null);
   /** The Effects Library kind open, and whether the Library is open (a click on the lit kind folds it to its list). */
-  const [panel, setPanel] = useState<PanelId>('captions');
+  const [panel, setPanel] = useState<PanelId>('style');
   const [pageOpen, setPageOpenState] = useState(true);
   const [panels, setPanels] = useState<PanelsShown>(readPanels);
-  const showPanel = (name: keyof PanelsShown, on: boolean) =>
+  /** Opens or closes a panel (`'flip'`: the other way); the Library and the Captions panel share the left, so one closes the other. */
+  const showPanel = (name: keyof PanelsShown, want: boolean | 'flip') =>
     setPanels((was) => {
+      const on = want === 'flip' ? !was[name] : want;
       if (was[name] === on) return was;
       const next = { ...was, [name]: on };
+      if (on && name === 'library') next.captions = false;
+      if (on && name === 'captions') next.library = false;
       try {
         localStorage.setItem(PANELS_KEY, JSON.stringify(next));
       } catch {
@@ -1518,6 +1526,9 @@ export const VideoEditWindow: React.FC<{
   /** The Library's one search, and the kind it is narrowed to (null: every kind with a match). */
   const [libraryQuery, setLibraryQuery] = useState('');
   const [searchKind, setSearchKind] = useState<PanelId | null>(null);
+  /** The Captions panel: only the too-fast ones, and its search (null: closed). */
+  const [onlyFast, setOnlyFast] = useState(false);
+  const [captionQuery, setCaptionQuery] = useState<string | null>(null);
   /** Favourites and Recently used, kept on this computer. */
   const marks = useLibraryMarks();
   /** The Inspector's tab for each kind of thing picked, kept while the window is open. */
@@ -1529,6 +1540,9 @@ export const VideoEditWindow: React.FC<{
   useEffect(() => {
     setTrackView(VIEW_FOR_PANEL[panel]);
   }, [panel]);
+  useEffect(() => {
+    if (panels.captions) setTrackView(VIEW_FOR_PANEL.captions);
+  }, [panels.captions]);
   const pickTrackView = setTrackView;
   /** Where a click on a Motion card puts its animation. */
   const [motionTarget, setMotionTarget] = useState<MotionTarget>('all');
@@ -1550,7 +1564,7 @@ export const VideoEditWindow: React.FC<{
   const room = Math.max(0, bodyWidth - 24 - 24 - VIEWER_MIN);
   const inspectorShown = Math.round(Math.min(inspectorWidth, Math.max(INSPECTOR_NARROW, room * 0.5)));
   const rightShown = panels.inspector ? inspectorShown : 0;
-  const libraryShown = Math.round(Math.min(pageOpen ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
+  const libraryShown = Math.round(Math.min(pageOpen || panels.captions ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
   const keepInspectorWidth = (w: number | null) => {
     try {
       if (w === null) localStorage.removeItem(INSPECTOR_WIDTH_KEY);
@@ -2540,7 +2554,8 @@ export const VideoEditWindow: React.FC<{
   // The caption picked; else the one being said; else the next one after the playhead (or the last).
   const upcoming = cues.findIndex((c) => c.start >= clock.currentTime);
   const selected = picked >= 0 && picked < cues.length ? picked : active >= 0 ? active : upcoming >= 0 ? upcoming : cues.length - 1;
-  const fast = fastCaptions(cues, maxCps);
+  // The list's own measure (letters as read, Indian scripts by akshara), so the count and the amber rows agree.
+  const fast = useMemo(() => cues.filter((c) => subtitleStats(c, { maxChars: Infinity, maxLines: Infinity, maxCps }).overCps).length, [cues, maxCps]);
   // The still nearest the playhead, under the Frame's small picture and the zoom navigator.
   const stillNow = thumbs.length ? thumbs.reduce((a, b) => (Math.abs(b.t - clock.currentTime) < Math.abs(a.t - clock.currentTime) ? b : a)).src : null;
   const framed = frame.ratio !== 'source' && videoSize ? cropSize(videoSize, frame.ratio) : null;
@@ -3016,9 +3031,10 @@ export const VideoEditWindow: React.FC<{
     setFocus(null);
   };
   // The Motion page: where a click lands, and what is there now.
-  const motionOpen = pageOpen && panel === 'motion';
+  // Only while the Library shows it: the Captions panel in its place, or the Library closed, puts the Inspector back.
+  const motionOpen = panels.library && pageOpen && panel === 'motion';
   // The Screen page with a find picked: the Inspector sets that find.
-  const screenOpen = pageOpen && panel === 'screen';
+  const screenOpen = panels.library && pageOpen && panel === 'screen';
   const screenFind = screenOpen ? shownScreen.picked : null;
   // Drawing on the picture ends when the Screen page is put away.
   const { drawing: screenDrawing, setDrawing: setScreenDrawing } = screen;
@@ -3254,7 +3270,7 @@ export const VideoEditWindow: React.FC<{
                 ? undefined
                 : () => {
                     setSearchKind(id);
-                    setPanel(id);
+                    if (id !== 'captions') setPanel(id);
                   }
             )}
             {id === 'captions' ? (
@@ -3336,10 +3352,120 @@ export const VideoEditWindow: React.FC<{
   const keptLength = trimmed ? keptSeconds(trimNow) : length;
   const outSize = framed ?? videoSize;
   const chip = 'h-6 rounded-md flex items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-40 cursor-default';
+  /**
+   * The Captions panel (2026-12-19, docs/captions-panel-mocks.html), as Resolve's Index: every caption
+   * as a table filling the left, its search in the head and how many are too fast in the foot. How they
+   * are cut and how they look are set in the Inspector (Captions, with nothing picked).
+   */
+  const headButton = (on: boolean) =>
+    `w-[26px] h-[26px] rounded-[3px] grid place-items-center cursor-default ${on ? 'text-white bg-white/[0.08]' : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.06]'}`;
+  const captionsPanel = (
+    <>
+      <div className="vphead h-7 shrink-0 flex items-center gap-1.5 pl-2.5 pr-1 bg-slate-950/60 border-b border-black min-w-0">
+        <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">Captions</span>
+        <span className="text-[11px] text-slate-500 tabular-nums truncate">{onlyFast ? `${fast} of ${cues.length}` : cues.length}</span>
+        <span className="flex-1" />
+        {captionsEdited && (
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm('Go back to automatic captions? Every caption is cut again from the dub, and your edits here are dropped.')) onCaptionsReset();
+            }}
+            title="Back to automatic: cut the captions again from the dub, dropping the edits made by hand"
+            aria-label="Back to automatic captions"
+            className={headButton(false)}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+        )}
+        <button
+          type="button"
+          aria-pressed={captionQuery !== null}
+          onClick={() => setCaptionQuery((was) => (was === null ? '' : null))}
+          title="Find captions by their words"
+          aria-label="Find captions"
+          className={headButton(captionQuery !== null)}
+        >
+          <Search className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      {captionQuery !== null && (
+        <div className="shrink-0 p-1.5 border-b border-black">
+          <label className="h-7 flex items-center gap-2 px-2 rounded-[3px] border border-[#2a2c31] bg-[#0c0c0e] focus-within:border-violet-400/60">
+            <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+            <input
+              autoFocus
+              value={captionQuery}
+              onChange={(e) => setCaptionQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setCaptionQuery(null);
+                }
+              }}
+              placeholder="Words in a caption"
+              aria-label="Words in a caption"
+              className="flex-1 min-w-0 bg-transparent text-[12px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
+            />
+          </label>
+        </div>
+      )}
+      <div className="flex-1 min-h-0 flex flex-col">
+        {cues.length === 0 && !captionsEdited ? (
+          <p className="p-4 text-[12px] text-slate-500">No captions yet: the dub has no lines to show.</p>
+        ) : (
+          <SubtitleEditor
+            cues={cues}
+            maxChars={Math.max(10, captionLimits.maxChars || 25)}
+            maxLines={Math.max(1, captionLimits.maxLines || 1)}
+            maxCps={maxCps}
+            language={targetLanguage}
+            words={captionWords}
+            activeRow={selected}
+            onPick={(i, seek) => {
+              setPicked(i);
+              setFocus('caption');
+              if (seek && cues[i]) onSeek(cues[i].start);
+            }}
+            onChange={saveCaptions}
+            onUndo={onUndo}
+            onRedo={onRedo}
+            listRef={editorListRef}
+            compact
+            panel
+            onlyFast={onlyFast}
+            query={captionQuery ?? ''}
+          />
+        )}
+      </div>
+      <div className="h-6 shrink-0 flex items-center gap-2 px-1.5 bg-slate-950/60 border-t border-black text-[11px] text-slate-400 min-w-0">
+        {fast > 0 || onlyFast ? (
+          <button
+            type="button"
+            aria-pressed={onlyFast}
+            onClick={() => setOnlyFast((was) => !was)}
+            title={onlyFast ? 'Show every caption again' : `Show only the captions faster than ${maxCps} characters a second`}
+            className={`h-5 px-1.5 rounded-[2px] flex items-center gap-1.5 text-amber-300 cursor-default whitespace-nowrap ${onlyFast ? 'bg-amber-400/15' : 'hover:bg-amber-400/10'}`}
+          >
+            <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+            {fast} too fast
+            {onlyFast && <X className="w-3 h-3" />}
+          </button>
+        ) : (
+          cues.length > 0 && <span className="px-1.5 text-slate-500">None too fast</span>
+        )}
+        <span className="flex-1" />
+        <span className="truncate tabular-nums" title="How captions are cut: Inspector › Captions, with nothing picked">
+          Max {maxCps} c/s · {Math.max(1, captionLimits.maxLines || 1)} line{Math.max(1, captionLimits.maxLines || 1) === 1 ? '' : 's'} · {Math.max(10, captionLimits.maxChars || 25)} chars
+        </span>
+      </div>
+    </>
+  );
   // Share the app's stacking context so project dialogs can cover the editor.
   /** The top bar's panel buttons (Mock C): names, icons and what each opens. */
   const PANEL_BUTTONS = {
-    library: ['Library', PanelLeft, 'The Effects Library: media, captions, styles, titles, texts, effects'],
+    library: ['Library', PanelLeft, 'The Effects Library: media, caption styles, titles, texts, effects'],
+    captions: ['Captions', Subtitles, 'Every caption as a list: type, retime, split and join (Shift + C)'],
     inspector: ['Inspector', PanelRight, 'The Inspector: what is picked, or the MP4 with nothing picked'],
     mix: ['Mix', SlidersVertical, 'The Mix meters beside the timeline'],
   } as const;
@@ -3357,6 +3483,7 @@ export const VideoEditWindow: React.FC<{
         >
           <Icon className="w-4 h-4" />
           {label}
+          {name === 'captions' && cues.length > 0 && <span className="text-[11px] text-slate-500 tabular-nums">{cues.length}</span>}
         </button>
       );
     });
@@ -3374,7 +3501,7 @@ export const VideoEditWindow: React.FC<{
       <header className="h-10 shrink-0 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 pl-2 pr-2 bg-slate-950 border-b border-black">
         {/* Each panel's button on the side it opens, as DaVinci's bar: the Library on the left; Mix and the Inspector on the right */}
         <div role="group" aria-label="Left panels" className="flex min-w-0 items-center gap-0.5">
-          {panelButtons(['library'])}
+          {panelButtons(['library', 'captions'])}
         </div>
         <div className="flex min-w-0 items-center justify-center gap-2.5">
         <Film className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
@@ -3439,10 +3566,10 @@ export const VideoEditWindow: React.FC<{
             {/* Effects Library, as Resolve's: the kinds down the left, what the picked one holds beside them; a click on the lit kind folds it to the list */}
             <aside
               aria-label="Effects Library"
-              className={`${PANEL} relative shrink-0 min-h-0 flex-col ${panels.library ? 'flex' : 'hidden'}`}
+              className={`${PANEL} relative shrink-0 min-h-0 flex-col ${panels.library || panels.captions ? 'flex' : 'hidden'}`}
               style={{ width: libraryShown }}
             >
-              {pageOpen && (
+              {(pageOpen || panels.captions) && (
               <div
                 role="separator"
                 aria-orientation="vertical"
@@ -3475,6 +3602,8 @@ export const VideoEditWindow: React.FC<{
                 className="absolute -right-[4px] top-0 bottom-0 z-20 w-[7px] cursor-col-resize focus:outline-none"
               />
               )}
+              {panels.captions ? captionsPanel : (
+              <>
               <div className={`vphead h-7 shrink-0 flex items-center gap-2 bg-slate-950/60 border-b border-black min-w-0 ${pageOpen ? 'pl-2.5 pr-1' : 'justify-center'}`}>
                 {pageOpen && (
                   <>
@@ -3631,69 +3760,14 @@ export const VideoEditWindow: React.FC<{
                       if (!clock.isPlaying) onTogglePlay();
                     }}
                   />
-                ) : panel !== 'captions' ? (
-                  libraryPage(panel)
-                ) : cues.length === 0 && !captionsEdited ? (
-                  <p className="text-[12px] text-slate-500">No captions yet: the dub has no lines to show.</p>
                 ) : (
-                  <>
-                    {srtOptions && onSrtOptionsChange && (
-                      <CaptionPresetBar
-                        options={srtOptions}
-                        hold={holdMode}
-                        maxCps={maxCps}
-                        edited={captionsEdited}
-                        onChange={onSrtOptionsChange}
-                        onRecut={onCaptionsReset}
-                      />
-                    )}
-                    <SubtitleEditor
-                      cues={cues}
-                      maxChars={Math.max(10, captionLimits.maxChars || 25)}
-                      maxLines={Math.max(1, captionLimits.maxLines || 1)}
-                      maxCps={maxCps}
-                      language={targetLanguage}
-                      words={captionWords}
-                      activeRow={selected}
-                      onPick={(i, seek) => {
-                        setPicked(i);
-                        setFocus('caption');
-                        if (seek && cues[i]) onSeek(cues[i].start);
-                      }}
-                      onChange={saveCaptions}
-                      onUndo={onUndo}
-                      onRedo={onRedo}
-                      listRef={editorListRef}
-                      compact
-                      toolbar={
-                        <>
-                          {fast > 0 && (
-                            <span className="h-6 px-2 rounded-md border border-amber-400/40 bg-amber-400/10 flex items-center text-[11px] text-amber-200" title={`Captions with more than ${maxCps} characters a second are hard to read`}>
-                              {fast} too fast
-                            </span>
-                          )}
-                          {captionsEdited && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (window.confirm('Go back to automatic captions? Every caption is cut again from the dub, and your edits here are dropped.')) {
-                                  onCaptionsReset();
-                                }
-                              }}
-                              title="Cut the captions again from the dub, dropping the edits made by hand"
-                              className="h-6 px-1.5 rounded-md flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default"
-                            >
-                              <RotateCcw className="w-3 h-3" /> Back to automatic
-                            </button>
-                          )}
-                        </>
-                      }
-                    />
-                  </>
+                  libraryPage(panel)
                 )}
               </div>
               )}
               </div>
+              </>
+              )}
             </aside>
 
             {/* Program: the picture as the MP4 will show it; its controls sit in a bar over it, never on the picture */}
@@ -4395,6 +4469,8 @@ export const VideoEditWindow: React.FC<{
                     count={cues.length}
                     words={captionWordTimes(cues[selected], captionSaidWords)}
                     maxCps={maxCps}
+                    roomUntil={captions[selected + 1]?.start ?? total}
+                    onStretch={(end) => saveCaptions(captions.map((c, n) => (n === selected ? { ...c, end } : c)))}
                     hasNext={selected + 1 < cues.length}
                     key={selected}
                     highlight={captionStyle.highlight}
@@ -4510,7 +4586,25 @@ export const VideoEditWindow: React.FC<{
                 ) : tabNow === 'mix' ? (
                   <MixPanel mix={mix} onChange={onMixChange} tracks={audioTracks} />
                 ) : tabNow === 'captions' ? (
-                  <StylePanel style={captionStyle} onChange={onCaptionStyleChange} wordTiming={wordTiming} sample={captionSample} compactLooks />
+                  <>
+                    {/* How every caption is cut sits with how they look (2026-12-19): the Captions panel holds only the captions */}
+                    {srtOptions && onSrtOptionsChange && (
+                      <div className="shrink-0">
+                        <InspectorCard icon={Scissors} title="Cutting" value={`max ${maxCps} c/s`}>
+                          <CaptionPresetBar
+                            options={srtOptions}
+                            hold={holdMode}
+                            maxCps={maxCps}
+                            edited={captionsEdited}
+                            onChange={onSrtOptionsChange}
+                            onRecut={onCaptionsReset}
+                            flat
+                          />
+                        </InspectorCard>
+                      </div>
+                    )}
+                    <StylePanel style={captionStyle} onChange={onCaptionStyleChange} wordTiming={wordTiming} sample={captionSample} compactLooks />
+                  </>
                 ) : (
                   <ProjectPanel
                     length={keptLength}
@@ -4669,8 +4763,8 @@ export const VideoEditWindow: React.FC<{
         fast={fast}
         maxCps={maxCps}
         onFast={() => {
-          setPanel('captions');
-          setPageOpen(true);
+          showPanel('captions', true);
+          setOnlyFast(true);
         }}
       />
     </div>,
@@ -5031,6 +5125,10 @@ const CaptionCard: React.FC<{
   count: number;
   words: SaidWord[];
   maxCps: number;
+  /** Where the next caption starts (or the end): Stretch never runs into it. */
+  roomUntil: number;
+  /** A new end for the caption, so it reads slowly enough. */
+  onStretch: (end: number) => void;
   hasNext: boolean;
   highlight: boolean;
   language: string;
@@ -5040,7 +5138,7 @@ const CaptionCard: React.FC<{
   onMerge: () => void;
   onDelete: () => void;
   onGoTo: (time: number) => void;
-}> = ({ cue, maxCps, hasNext, highlight, language, onHighlight, onText, onNudge, onMerge, onDelete, onGoTo }) => {
+}> = ({ cue, maxCps, roomUntil, onStretch, hasNext, highlight, language, onHighlight, onText, onNudge, onMerge, onDelete, onGoTo }) => {
   /** What is typed and not saved yet; saved on Enter or leaving the box. */
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? cue.text;
@@ -5057,8 +5155,15 @@ const CaptionCard: React.FC<{
     el.style.height = `${el.scrollHeight + 2}px`;
   }, [text]);
   const length = cue.end - cue.start;
-  const cps = length > 0 ? text.replace(/\s+/g, '').length / length : 0;
-  const fastNow = cps > maxCps;
+  // Measured as the Captions list measures it, so both say the same.
+  const stats = subtitleStats({ ...cue, text }, { maxChars: Infinity, maxLines: Infinity, maxCps });
+  const cps = length > 0 ? stats.cps : 0;
+  const fastNow = stats.overCps;
+  /** As long as the words need at the limit, never past the next caption; whole frames. */
+  const stretchTo = Math.min(roomUntil, Math.ceil((cue.start + (cps * length) / Math.max(1, maxCps)) / FRAME_SECONDS - 1e-6) * FRAME_SECONDS);
+  const canStretch = fastNow && stretchTo > cue.end + FRAME_SECONDS / 2;
+  // The meter runs to one and a half times the limit; the line marks the limit.
+  const meterTop = maxCps * 1.5;
   const edgeRow = (edge: 'start' | 'end') => {
     const name = edge === 'start' ? 'Start' : 'End';
     const at = edge === 'start' ? cue.start : cue.end;
@@ -5115,14 +5220,39 @@ const CaptionCard: React.FC<{
         icon={Clock}
         title="Timing"
         foldable={false}
-        value={
-          <span className="font-mono tabular-nums">
-            {length.toFixed(2)} s · <span className={fastNow ? 'text-amber-300' : ''}>{Math.round(cps)} cps</span>
-          </span>
-        }
+        value={<span className="font-mono tabular-nums">{length.toFixed(2)} s</span>}
       >
         {edgeRow('start')}
         {edgeRow('end')}
+      </InspectorCard>
+      <InspectorCard
+        icon={Activity}
+        title="Speed"
+        foldable={false}
+        value={
+          <span className={`font-mono tabular-nums ${fastNow ? 'text-amber-300' : ''}`}>
+            {Math.round(cps)} c/s{fastNow ? ' · too fast' : ''}
+          </span>
+        }
+      >
+        <div className="flex items-center gap-2 text-[11px]" title={`${cps.toFixed(1)} characters a second; the line is the limit, ${maxCps}`}>
+          <span className="relative flex-1 h-1.5 rounded-full bg-[#23252b]">
+            <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.min(100, (cps / meterTop) * 100)}%`, backgroundColor: fastNow ? '#f59e0b' : '#64748b' }} />
+            <span aria-hidden="true" className="absolute -top-1 -bottom-1 w-px bg-slate-200" style={{ left: `${(maxCps / meterTop) * 100}%` }} />
+          </span>
+          <span className="shrink-0 font-mono tabular-nums text-slate-400">{maxCps} max</span>
+        </div>
+        {fastNow && (
+          <button
+            type="button"
+            onClick={() => onStretch(stretchTo)}
+            disabled={!canStretch}
+            title={canStretch ? `End it at ${formatTimecode(stretchTo).slice(3)}: the words stay as they are` : 'No room: the next caption starts right after it. Merge next, or shorten the words.'}
+            className="self-start h-6 px-2 rounded-[3px] bg-[#24262c] text-[11px] text-slate-100 hover:bg-[#2c2e35] disabled:opacity-40 flex items-center gap-1.5 cursor-default"
+          >
+            <ArrowRightToLine className="w-3 h-3" /> {canStretch ? `Stretch to ${(stretchTo - cue.start).toFixed(1)} s` : 'No room to stretch'}
+          </button>
+        )}
       </InspectorCard>
       <InspectorCard icon={WholeWord} title="Word highlight" foldable={false} on={highlight} onToggle={onHighlight} />
       <div className="grid grid-cols-2 gap-2 px-1.5 text-[12px]">

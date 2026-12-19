@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.206',
+    changes: [
+      'Video edit has a Captions panel of its own: the Captions button beside Library (or Shift + C) lists every caption with its time and reading speed, finds words, and shows only the too-fast ones with a click.',
+      'How captions are cut (preset, between, gap) is now in the Inspector\'s Captions tab beside their look, and a picked caption shows its speed with a Stretch button that keeps the words.',
+    ],
+  },
+  {
     version: '1.5.205',
     changes: [
       'Edit a video with no dub: Edit video only (beside Transcribe audio) opens Video edit with the video\'s own sound, for texts, clips, transitions, looks and the MP4.',
