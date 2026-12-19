@@ -13,10 +13,11 @@ import { presetById } from '../services/motion/play';
 import { FramePanel, FramedPicture } from './FramePanel';
 import { MediaBin } from './MediaBin';
 import { ClipPanel } from './ClipPanel';
+import { MultiClipPanel } from './MultiClipPanel';
 import { AttributeBar, ClipAttributeBar, ClipFilePanel, ClipLooksPanel, copyClipAttributes, type ClipAttributes } from './ClipExtras';
 import { FiltersPage, LookInspector, LookLaneBody, findLooks } from './LookPanels';
 import { TransitionsPage, V1CutFxList, findTransitions } from './TransitionsPage';
-import { idsOf, useLibraryMarks, type MarkKind } from './LibraryMarks';
+import { draggingCard, idsOf, useLibraryMarks, type MarkKind } from './LibraryMarks';
 import { MainTransformPanel } from './MainTransformPanel';
 import { EASES, KeyEaseMenu } from './KeyedRange';
 import { ColourScopes } from './ColourScopes';
@@ -377,7 +378,11 @@ const RAIL_NAMES: Partial<Record<PanelId, string>> = {
 };
 /** What the Inspector's tabs are for each kind of thing picked (and for the project, with nothing picked). */
 type InspectorTab = { id: string; label: string; icon: React.ComponentType<{ className?: string }>; hint: string };
-const INSPECTOR_TABS: Record<'clip' | 'text' | 'caption' | 'project', InspectorTab[]> = {
+const INSPECTOR_TABS: Record<'clip' | 'text' | 'caption' | 'project' | 'main', InspectorTab[]> = {
+  main: [
+    { id: 'video', label: 'Video', icon: Film, hint: 'V1, the video itself: its size, place and pieces' },
+    { id: 'cuts', label: 'Cuts', icon: Blend, hint: 'The effects on V1’s own cuts, where two shots meet' },
+  ],
   clip: [
     { id: 'video', label: 'Video', icon: Move, hint: 'Transform, crop, opacity, speed' },
     { id: 'effects', label: 'Looks', icon: Contrast, hint: 'The looks that colour this clip (the Library’s Effects are animations for texts and captions)' },
@@ -1596,15 +1601,17 @@ export const VideoEditWindow: React.FC<{
       window.removeEventListener('dhvani-motion-recent', again);
     };
   }, []);
-  const titleSubs = useMemo<LibrarySub[]>(() => titleKindCounts().map(({ id, count }) => ({ id, label: id, count, gapBefore: id === TITLE_BEHIND })), []);
-  const motionSubs = useMemo<LibrarySub[]>(
-    () => motionKindCounts().map(({ id, count }, i) => ({ id, label: id, count, gapBefore: i === 2 })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kindTick]
-  );
   /** The Library's one search, and the kind it is narrowed to (null: every kind with a match). */
   const [libraryQuery, setLibraryQuery] = useState('');
   const [searchKind, setSearchKind] = useState<PanelId | null>(null);
+  /** Searching inside Titles or Effects (its kind picked in the rail): the list counts what the search finds in each kind. */
+  const kindQuery = searchKind === 'titles' || searchKind === 'motion' ? libraryQuery.trim() : '';
+  const titleSubs = useMemo<LibrarySub[]>(() => titleKindCounts(kindQuery).map(({ id, count }) => ({ id, label: id, count, gapBefore: id === TITLE_BEHIND })), [kindQuery]);
+  const motionSubs = useMemo<LibrarySub[]>(
+    () => motionKindCounts(kindQuery).map(({ id, count }, i) => ({ id, label: id, count, gapBefore: i === 2 })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [kindTick, kindQuery]
+  );
   /** The Captions panel: only the too-fast ones, and its search (null: closed). */
   const [onlyFast, setOnlyFast] = useState(false);
   const [captionQuery, setCaptionQuery] = useState<string | null>(null);
@@ -3135,7 +3142,7 @@ export const VideoEditWindow: React.FC<{
     if (!screenOpen && screenDrawing) setScreenDrawing(false);
   }, [screenOpen, screenDrawing, setScreenDrawing]);
   // The Inspector's tabs: by what is picked (the project with nothing picked); the Motion page and a dub line have their own.
-  const tabKind: keyof typeof INSPECTOR_TABS | null = screenFind ? null : shown === null ? 'project' : shown === 'clip' || shown === 'text' || shown === 'caption' ? shown : null;
+  const tabKind: keyof typeof INSPECTOR_TABS | null = screenFind || (multi.length > 1 && groupIds.clips.size === multi.length) ? null : shown === null ? 'project' : shown === 'clip' || shown === 'text' || shown === 'caption' || shown === 'main' ? shown : null;
   const tabNow = tabKind ? (inspectorTab[tabKind] ?? INSPECTOR_TABS[tabKind][0].id) : '';
   /** Each tab with how many are on it, or ◆ when it holds keyframes (Inspector, 2026-12-19). */
   const tabsShown = tabKind
@@ -3147,6 +3154,7 @@ export const VideoEditWindow: React.FC<{
           const n = looks.filter((l) => l.start < end && l.end > c.start).length;
           if (n) badge = String(n);
         } else if (tabKind === 'clip' && tab.id === 'video' && insertLane.picked?.keys && Object.values(insertLane.picked.keys).some((k) => k?.length)) badge = '◆';
+        else if (tabKind === 'main' && tab.id === 'cuts' && cutFx.length) badge = String(cutFx.length);
         else if (tabKind === 'text' && tab.id === 'position' && pickedText?.keys && Object.values(pickedText.keys).some((k) => k?.length)) badge = '◆';
         else if (tabKind === 'caption' && tab.id === 'words' && picked >= 0) {
           const n = Object.keys(cues[picked]?.words ?? {}).length;
@@ -3155,6 +3163,8 @@ export const VideoEditWindow: React.FC<{
         return badge ? { ...tab, badge } : tab;
       })
     : [];
+  /** Several clips picked, and nothing else: the Inspector sets them all at once. */
+  const multiClips = multi.length > 1 && !compoundPicked && groupIds.clips.size === multi.length ? inserts.filter((c) => groupIds.clips.has(c.id)) : null;
   /** Who is picked, for the Inspector's top: its kind, name, where it sits and when. */
   const span = (a: number, b: number) => `${formatTimecode(a)} → ${formatTimecode(b)} · ${(Math.max(0, b - a)).toFixed(1)} s`;
   const identity: { icon: React.ComponentType<{ className?: string }>; name: string; where: string; at: number } | null =
@@ -3232,7 +3242,7 @@ export const VideoEditWindow: React.FC<{
   const libraryWords = libraryQuery.trim().toLowerCase();
   const searching = libraryWords.length > 0;
   /** Titles or Effects open, not searching: their kinds show beside the rail, or as a dropdown when there is no room. */
-  const subPage: TreeParent | null = pageOpen && !searching && !panels.captions && !panels.screen && (panel === 'titles' || panel === 'motion') ? panel : null;
+  const subPage: TreeParent | null = pageOpen && (!searching || searchKind === panel) && !panels.captions && !panels.screen && (panel === 'titles' || panel === 'motion') ? panel : null;
   /** Room for the list beside the rail and still two cards across (a title card is 128 px at least, an effect 96). */
   const listFits = libraryShown - railWidth - SUB_LIST_WIDTH >= (panel === 'titles' ? 290 : 226);
   const subsShown: 'list' | 'bar' = !subFolded && listFits ? 'list' : 'bar';
@@ -3241,12 +3251,13 @@ export const VideoEditWindow: React.FC<{
     subs: subPage === 'titles' ? titleSubs : motionSubs,
     total: subPage === 'titles' ? titleSubs.reduce((n, s) => n + s.count, 0) : motionSubs.slice(2).reduce((n, s) => n + s.count, 0),
     scrollRef: libScrollRef,
-    only: subPage ? (librarySub[subPage] as string | null) : null,
+    only: subPage && !searching ? (librarySub[subPage] as string | null) : null,
     onAll: () => {
       if (subPage) setLibrarySub((was) => ({ ...was, [subPage]: null }));
     },
     onOnly: (id: string) => {
-      if (!subPage) return;
+      // While searching, every kind shows what was found: no kind alone.
+      if (!subPage || searching) return;
       setLibrarySub((was) => ({ ...was, [subPage]: id }));
       libScrollRef.current?.scrollTo({ top: 0 });
     },
@@ -3301,7 +3312,9 @@ export const VideoEditWindow: React.FC<{
     const made = title.make(at, length, pictureShape());
     const long = Math.max(0.1, made.end - made.start);
     const into = Math.min(1.2, long * 0.4);
-    showLibPreview({ label: title.label, text: { ...made, id: 'library-preview', start: at - into, end: at - into + long } });
+    // A behind-the-person title: cutting the person out takes a pass over the frames, too slow for a pointer resting
+    // on a card, so the preview shows it in front and says where it goes.
+    showLibPreview({ label: made.behind ? `${title.label} · goes behind the person once added` : title.label, text: { ...made, id: 'library-preview', start: at - into, end: at - into + long } });
   };
   // Where a dragged card is over the timeline, for what it lands on (the drop itself only says when).
   const dragAt = useRef({ x: 0, y: 0 });
@@ -3323,75 +3336,166 @@ export const VideoEditWindow: React.FC<{
    * an effect on the text or caption it lands on, a caption look on a caption, a look where it lands,
    * a transition on the cut nearest there, a text of a look at that time.
    */
-  const dropCard = (card: string, time: number) => {
+  /**
+   * What a Library card would do landing at `time` with the pointer at (x, y): a line saying so, the lane
+   * row to light, and the change itself. The drop makes it; while dragging, the line and the light show.
+   */
+  const cardTarget = (card: string, time: number, x: number, y: number): { label: string; ok: boolean; el: HTMLElement | null; apply: () => void } => {
     const cut = card.indexOf(':');
     const kind = card.slice(0, cut);
     const id = card.slice(cut + 1);
-    const el = document.elementFromPoint(dragAt.current.x, dragAt.current.y) as HTMLElement | null;
-    const lane = el?.closest('[data-lane-key]')?.getAttribute('data-lane-key') ?? '';
+    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    const row = el?.closest<HTMLElement>('[data-lane-key]') ?? null;
+    const lane = row?.getAttribute('data-lane-key') ?? '';
     const vTrack = Number(el?.closest('[data-video-track]')?.getAttribute('data-video-track'));
     const onLane = (t: TextItem) =>
       lane === 'texts' ? !t.screen && !t.copy && !t.behind : lane === 'textsBehind' ? !t.screen && !t.copy && t.behind : lane === 'screenText' ? Boolean(t.screen) : lane.startsWith('copy:') ? t.copy?.lane === lane.slice(5) : false;
     const textHere = textsRef.current.find((t) => onLane(t) && t.start <= time && time < t.end) ?? null;
     const captionHere = lane === 'captions' ? captions.findIndex((c) => c.start <= time && time < c.end) : -1;
     const name = (t: TextItem) => `“${(t.text || 'Empty').replace(/\n/g, ' / ')}”`;
+    const none = (label: string) => ({ label, ok: false, el: row, apply: () => setEditNote(label) });
     if (kind === 'motion') {
       const label = presetById(id)?.name ?? id;
-      if (textHere) {
-        onTextsChange(textsRef.current.map((t) => (t.id === textHere.id ? { ...t, preset: id } : t)));
-        setSelectedTextId(textHere.id);
-        setFocus('text');
-        setEditNote(`${label} on ${name(textHere)}.`);
-      } else if (captionHere >= 0) {
-        saveCaptions(captions.map((c, n) => (n === captionHere ? { ...c, motion: id } : c)));
-        setPicked(captionHere);
-        setFocus('caption');
-        setEditNote(`${label} on caption ${captionHere + 1}.`);
-      } else setEditNote('Drop an effect on a text (T lanes) or a caption (ST1).');
-      return;
+      if (textHere)
+        return {
+          label: `Add ${label} to ${name(textHere)}`,
+          ok: true,
+          el: row,
+          apply: () => {
+            onTextsChange(textsRef.current.map((t) => (t.id === textHere.id ? { ...t, preset: id } : t)));
+            setSelectedTextId(textHere.id);
+            setFocus('text');
+          },
+        };
+      if (captionHere >= 0)
+        return {
+          label: `Add ${label} to caption ${captionHere + 1}`,
+          ok: true,
+          el: row,
+          apply: () => {
+            saveCaptions(captions.map((c, n) => (n === captionHere ? { ...c, motion: id } : c)));
+            setPicked(captionHere);
+            setFocus('caption');
+          },
+        };
+      return none('Drop an effect on a text (T lanes) or a caption (ST1).');
     }
     if (kind === 'style') {
       const preset = CAPTION_PRESETS.find((p) => p.id === id);
-      if (!preset) return;
+      if (!preset) return none('');
       const next = { ...captionStyle, ...preset.style, shade: undefined };
-      if (captionHere >= 0) {
-        saveCaptions(captions.map((c, n) => (n === captionHere ? { ...c, look: lookPatch(captionStyle, next) } : c)));
-        setPicked(captionHere);
-        setFocus('caption');
-        setEditNote(`${preset.label} on caption ${captionHere + 1}.`);
-      } else {
-        onCaptionStyleChange(next);
-        setEditNote(`${preset.label} on every caption.`);
-      }
-      return;
+      if (captionHere >= 0)
+        return {
+          label: `${preset.label} on caption ${captionHere + 1}`,
+          ok: true,
+          el: row,
+          apply: () => {
+            saveCaptions(captions.map((c, n) => (n === captionHere ? { ...c, look: lookPatch(captionStyle, next) } : c)));
+            setPicked(captionHere);
+            setFocus('caption');
+          },
+        };
+      return { label: `${preset.label} on every caption`, ok: true, el: row, apply: () => onCaptionStyleChange(next) };
     }
-    if (kind === 'look') {
-      const made = newLook(id as LookId, time, length);
-      changeLooks([...looksRef.current.looks, made]);
-      pickLook(made.id);
-      return;
-    }
+    if (kind === 'look')
+      return {
+        label: `${lookDef(id as LookId).label} from ${formatTimecode(time)}`,
+        ok: true,
+        el: row,
+        apply: () => {
+          const made = newLook(id as LookId, time, length);
+          changeLooks([...looksRef.current.looks, made]);
+          pickLook(made.id);
+        },
+      };
     if (kind === 'transition') {
-      if (!insertLane.transitionAt(id as TransitionKind, time, Number.isFinite(vTrack) && vTrack >= 2 ? vTrack : undefined)) setEditNote('Drop a transition on a cut between two clips (within a second of it).');
-      else setFocus('clip');
-      return;
+      const track = Number.isFinite(vTrack) && vTrack >= 2 ? vTrack : undefined;
+      return {
+        label: track ? `On the cut nearest ${formatTimecode(time)} on V${track}` : 'Drop it on a cut between two clips (V2 and up)',
+        ok: Boolean(track),
+        el: row,
+        apply: () => {
+          if (!insertLane.transitionAt(id as TransitionKind, time, track)) setEditNote('Drop a transition on a cut between two clips (within a second of it).');
+          else setFocus('clip');
+        },
+      };
     }
     if (kind === 'cutfx') {
       const cuts = trimNow.splits ?? [];
       const at = [...cuts].sort((a, b) => Math.abs(a - time) - Math.abs(b - time))[0];
-      if (at === undefined || Math.abs(at - time) > 1 || !onCutFxChange) return setEditNote('Drop it on a cut of V1 (within a second of it).');
-      onCutFxChange(setCutFx(cutFx, at, id as CutFxKind));
-      return;
+      if (at === undefined || Math.abs(at - time) > 1 || !onCutFxChange) return none('Drop it on a cut of V1 (within a second of it).');
+      return { label: `On the V1 cut at ${formatTimecode(at)}`, ok: true, el: row, apply: () => onCutFxChange(setCutFx(cutFx, at, id as CutFxKind)) };
     }
     if (kind === 'textlook') {
       const look = TEXT_EFFECTS.find((e) => e.id === id);
-      if (!look) return;
-      const made = { ...newTextItem(time, length), effect: look.id, color: look.color, accent: look.accent };
-      onTextsChange([...textsRef.current, made].sort((a, b) => a.start - b.start));
-      setSelectedTextId(made.id);
-      setFocus('text');
+      if (!look) return none('');
+      return {
+        label: `A ${look.label} text at ${formatTimecode(time)}`,
+        ok: true,
+        el: row,
+        apply: () => {
+          const made = { ...newTextItem(time, length), effect: look.id, color: look.color, accent: look.accent };
+          onTextsChange([...textsRef.current, made].sort((a, b) => a.start - b.start));
+          setSelectedTextId(made.id);
+          setFocus('text');
+        },
+      };
     }
+    return none('');
   };
+  const dropCard = (card: string, time: number) => {
+    setDragHint(null);
+    cardTarget(card, time, dragAt.current.x, dragAt.current.y).apply();
+  };
+  /** While a card is dragged over the timeline: a line by the pointer saying where it goes, and its lane lit. */
+  const [dragHint, setDragHint] = useState<{ x: number; y: number; label: string; ok: boolean } | null>(null);
+  const lit = useRef<HTMLElement | null>(null);
+  const cardTargetRef = useRef(cardTarget);
+  cardTargetRef.current = cardTarget;
+  useEffect(() => {
+    let quiet = 0;
+    const unlight = () => {
+      if (lit.current) {
+        lit.current.style.outline = '';
+        lit.current.style.outlineOffset = '';
+        lit.current = null;
+      }
+    };
+    const over = (e: Event) => {
+      const { at, x, y } = (e as CustomEvent<{ at: number; x: number; y: number }>).detail;
+      const card = draggingCard();
+      if (!card) return;
+      const target = cardTargetRef.current(card, at, x, y);
+      if (lit.current !== target.el) unlight();
+      if (target.el && target.ok) {
+        target.el.style.outline = '2px solid rgb(129 140 248)';
+        target.el.style.outlineOffset = '-2px';
+        lit.current = target.el;
+      }
+      setDragHint({ x, y, label: target.label, ok: target.ok });
+      window.clearTimeout(quiet);
+      // Off the timeline the events stop: the line and the light go a moment later.
+      quiet = window.setTimeout(() => {
+        unlight();
+        setDragHint(null);
+      }, 250);
+    };
+    const end = () => {
+      window.clearTimeout(quiet);
+      unlight();
+      setDragHint(null);
+    };
+    window.addEventListener('dhvani-title-dragover', over);
+    window.addEventListener('dragend', end, true);
+    window.addEventListener('drop', end, true);
+    return () => {
+      window.removeEventListener('dhvani-title-dragover', over);
+      window.removeEventListener('dragend', end, true);
+      window.removeEventListener('drop', end, true);
+      window.clearTimeout(quiet);
+      unlight();
+    };
+  }, []);
   /** An effect pointed at: the picked text with it, else a caption's words with it, looping in the Viewer. */
   const previewMotion = (id: string | null) => {
     if (!id) return showLibPreview(null);
@@ -3450,7 +3554,7 @@ export const VideoEditWindow: React.FC<{
     setPanel('text');
   };
   /** A kind's page; with `extra`, only its tiles: those a search finds, or those in Favourites or Recently used. */
-  const libraryPage = (id: PanelId, extra?: { query?: string; only?: string[] }): React.ReactNode => {
+  const libraryPage = (id: PanelId, extra?: { query?: string; only?: string[]; sectioned?: boolean }): React.ReactNode => {
     switch (id) {
       case 'media':
       case 'audio':
@@ -3519,7 +3623,7 @@ export const VideoEditWindow: React.FC<{
             caption={motionCaption ? { label: `caption ${selected + 1}`, motion: motionCaption.motion ?? '' } : null}
             text={pickedText ? { label: pickedText.text || 'Empty', preset: pickedText.preset ?? '' } : null}
             onApply={applyMotion}
-            kind={extra ? undefined : kind === 'Recent' ? 'recent' : kind === 'Mine' ? 'mine' : (kind ?? 'all')}
+            kind={extra?.sectioned ? 'all' : extra ? undefined : kind === 'Recent' ? 'recent' : kind === 'Mine' ? 'mine' : (kind ?? 'all')}
             onApplyTune={applyTune}
             onPreview={previewMotion}
             onOnly={extra ? undefined : (k) => setLibrarySub((was) => ({ ...was, motion: k }))}
@@ -3531,7 +3635,7 @@ export const VideoEditWindow: React.FC<{
         );
       }
       case 'titles':
-        return <TitlesPanel onAdd={addTitle} onPreview={previewTitle} onOnly={extra ? undefined : (g) => setLibrarySub((was) => ({ ...was, titles: g }))} group={extra ? undefined : (librarySub.titles ?? 'All')} query={extra ? extra.query : ''} only={extra?.only} marks={marks} />;
+        return <TitlesPanel onAdd={addTitle} onPreview={previewTitle} onOnly={extra ? undefined : (g) => setLibrarySub((was) => ({ ...was, titles: g }))} group={extra?.sectioned ? 'All' : extra ? undefined : (librarySub.titles ?? 'All')} query={extra ? extra.query : ''} only={extra?.only} marks={marks} />;
       case 'style':
         return (
           <>
@@ -3591,7 +3695,8 @@ export const VideoEditWindow: React.FC<{
           </button>
         )}
         {kinds.length === 0 && <p className="text-[12px] text-slate-500">Nothing in the Library is called “{libraryQuery.trim()}”.</p>}
-        {kinds.map((id) => (
+        {/* Searching inside Titles or Effects: their kinds in one scroll, as browsing them, each with only what was found */}
+        {searchKind === 'titles' || searchKind === 'motion' ? libraryPage(searchKind, { query: libraryQuery, sectioned: true }) : kinds.map((id) => (
           <section key={id} aria-label={labelOf(id)} className="flex flex-col gap-2">
             {libraryHeading(
               labelOf(id),
@@ -4188,7 +4293,7 @@ export const VideoEditWindow: React.FC<{
                     person={personCut}
                   />
                   {/* An effect pointed at in the Library: the picked text (or a caption's words) doing it, over and over */}
-                  {preview?.motionText && <TextMotionCanvas item={preview.motionText} playing className="absolute inset-0 w-full h-full pointer-events-none" />}
+                  {preview?.motionText && <TextMotionCanvas bare item={preview.motionText} playing className="absolute inset-0 w-full h-full pointer-events-none" />}
                   {screenOpen && !framed && !refItem && <ScreenBoxes screen={screen} clock={clock} aspect={videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9} />}
                 </FramedPicture>
                 </div>
@@ -4670,7 +4775,7 @@ export const VideoEditWindow: React.FC<{
               )}
               {tabKind && (
                 <InspectorTabs
-                  label={`${tabKind === 'project' ? 'Project' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : 'Caption'} settings`}
+                  label={`${tabKind === 'project' ? 'Project' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : shown === 'main' ? 'Video' : 'Caption'} settings`}
                   tabs={tabsShown}
                   value={tabNow}
                   onChange={(id) => setInspectorTab((was) => ({ ...was, [tabKind]: id }))}
@@ -4678,7 +4783,13 @@ export const VideoEditWindow: React.FC<{
                 />
               )}
               <div ref={inspectorBodyRef} className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${(shown === 'text' || (tabKind === 'project' && tabNow === 'captions') || (tabKind === 'caption' && tabNow === 'style')) && !screenFind ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar [&>*]:shrink-0'}`}>
-                {screenFind ? (
+                {multiClips ? (
+                  // Several clips picked: one set of settings for all of them (2026-12-19)
+                  <MultiClipPanel clips={multiClips} onChange={(changed) => {
+                    const byId = new Map(changed.map((c) => [c.id, c]));
+                    onInsertsChange(inserts.map((c) => byId.get(c.id) ?? c), insertLimit, undefined, { linked: true });
+                  }} />
+                ) : screenFind ? (
                   <>
                     {!refItem && (
                       <ScreenTextInspector
@@ -4874,13 +4985,16 @@ export const VideoEditWindow: React.FC<{
                   <DubLineInspector line={dubLine} actions={dubActions} onSeek={onSeek} language={targetLanguage} texts={lineTexts?.(dubLine.cueIds) ?? []} onTextChange={onLineTextChange} />
                 ) : shown === 'main' ? (
                   <>
-                    {onCutFxChange && (
-                      <div className="shrink-0 mb-3">
-                        <InspectorCard icon={Blend} title="Transitions on V1's cuts" value={cutFx.length ? String(cutFx.length) : 'none'} open={cutFx.length > 0}>
+                    {/* V1's tabs (2026-12-19): the picture, and the effects on its own cuts */}
+                    {tabNow === 'cuts' ? (
+                      onCutFxChange ? (
+                        <InspectorCard icon={Blend} title="Transitions on V1's cuts" value={cutFx.length ? String(cutFx.length) : 'none'} foldable={false}>
                           <V1CutFxList cutFx={cutFx} onCutFx={onCutFxChange} onSeek={onSeek} />
                         </InspectorCard>
-                      </div>
-                    )}
+                      ) : null
+                    ) : (
+                    <>
+
                     {v1PickNow && (() => {
                       const out = (trimNow.removed ?? []).some((r) => (v1PickNow.start + v1PickNow.end) / 2 > r.start && (v1PickNow.start + v1PickNow.end) / 2 < r.end);
                       return (
@@ -4925,6 +5039,8 @@ export const VideoEditWindow: React.FC<{
                       onSeek={onSeek}
                       span={v1Pieces(trimNow).find((p) => clock.currentTime >= p.start && clock.currentTime < p.end) ?? null}
                     />
+                    </>
+                    )}
                   </>
                 ) : shown === 'look' && pickedLook ? (
                   <LookInspector
@@ -5009,7 +5125,7 @@ export const VideoEditWindow: React.FC<{
                   />
                 )}
               </div>
-              {shown === 'clip' && insertLane.picked && (
+              {shown === 'clip' && insertLane.picked && !multiClips && (
                 <ClipAttributeBar
                   changed={inspectorChanged}
                   clip={insertLane.picked}
@@ -5156,6 +5272,15 @@ export const VideoEditWindow: React.FC<{
               }
             )}
             {insertLane.contextMenu}
+            {dragHint && (
+              <span
+                role="status"
+                className={`fixed z-[90] pointer-events-none px-1.5 h-5 leading-5 rounded-[2px] border text-[11px] whitespace-nowrap ${dragHint.ok ? 'border-indigo-400/60 bg-[#0b0b0d] text-indigo-100' : 'border-slate-600 bg-[#0b0b0d] text-slate-400'}`}
+                style={{ left: dragHint.x + 14, top: dragHint.y - 26 }}
+              >
+                {dragHint.label}
+              </span>
+            )}
             {cardMenu && (() => {
               const { kind, id, el } = cardMenu;
               const markKind = (['title', 'motion', 'style', 'transition', 'look'] as const).find((k) => k === kind) ?? null;

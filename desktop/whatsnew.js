@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.210',
+    changes: [
+      'Video edit: pointing at an effect no longer darkens the picture; dragging a Library card over the timeline lights where it will go and says what it will do.',
+      'Pick several clips to set their transform, opacity and fades together; V1 has a Cuts tab; searching inside Titles or Effects counts what each kind found; text keyframes take an ease (right-click the diamond).',
+    ],
+  },
+  {
     version: '1.5.209',
     changes: [
       'Video edit\'s Library and Inspector are tidied as one: point at a title, look, caption style, effect or transition to see it on your own video first; drag a card onto a text, caption, clip or cut to put it there; right-click a card for more.',

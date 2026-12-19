@@ -866,8 +866,9 @@ export const TextPanel: React.FC<{
                     onPrev: before ? () => onSeek(item.start + before.t) : null,
                     onNext: after ? () => onSeek(item.start + after.t) : null,
                     blocked: null,
-                    ease: null,
-                    onEase: null,
+                    // Right-click ◆: how it goes on to the next keyframe, as a clip's does.
+                    ease: on ? (list.find((k) => Math.abs(k.t - t) <= 0.02)?.e ?? 'linear') : null,
+                    onEase: on ? (e) => update({ keys: setTextKey(keys, r.p, t, value, e) }) : null,
                   };
                   return (
                     <KeyedRange

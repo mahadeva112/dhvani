@@ -47,7 +47,11 @@ const matches = (d: Entry, q: string) => !q || d.label.toLowerCase().includes(q)
 export const titleMaker = (id: string): MakeText | null => ENTRIES.find((d) => d.id === id)?.make ?? null;
 
 /** How many titles each kind has, in the tree's order (the Library's list of kinds). */
-export const titleKindCounts = () => GROUPS.map((g) => ({ id: g, count: ENTRIES.filter((d) => d.group === g).length }));
+/** How many titles each kind has (those a search finds, given one), in the tree's order (the Library's list of kinds). */
+export const titleKindCounts = (query = '') => {
+  const q = query.trim().toLowerCase();
+  return GROUPS.map((g) => ({ id: g, count: ENTRIES.filter((d) => d.group === g && matches(d, q)).length }));
+};
 /** Behind the person goes on T2: it sits apart in the list of kinds. */
 export const TITLE_BEHIND = BEHIND;
 

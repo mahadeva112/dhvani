@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { drawTextItem, textMotion, type TextItem } from '../services/textOverlay';
 
 /*
@@ -11,9 +11,37 @@ import { drawTextItem, textMotion, type TextItem } from '../services/textOverlay
 /** How long one turn of a playing card lasts: the text's own length and a short gap. */
 const GAP = 0.45;
 
-export const TextMotionCanvas: React.FC<{ item: TextItem; playing: boolean; className?: string }> = ({ item, playing, className }) => {
+export const TextMotionCanvas: React.FC<{
+  item: TextItem;
+  playing: boolean;
+  className?: string;
+  /** No card behind the text: drawn over the picture (the Viewer's preview of an effect). */
+  bare?: boolean;
+}> = ({ item, playing, className, bare = false }) => {
   const ref = useRef<HTMLCanvasElement>(null);
+  /*
+   * Drawn only once it comes near the screen (2026-12-19): the Library's one scroll holds a few hundred
+   * cards, and drawing them all when a page opens made it slow. Once drawn, a card stays drawn.
+   */
+  const [seen, setSeen] = useState(false);
   useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) return;
+    if (typeof IntersectionObserver === 'undefined') return setSeen(true);
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setSeen(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '300px' }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+  useEffect(() => {
+    if (!seen) return;
     const canvas = ref.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
@@ -28,13 +56,16 @@ export const TextMotionCanvas: React.FC<{ item: TextItem; playing: boolean; clas
     };
     const paint = (t: number | null) => {
       fit();
-      // A plain dark card, a little lighter at the top: the text alone, crisp.
-      const g = ctx.createRadialGradient(canvas.width / 2, 0, 0, canvas.width / 2, 0, canvas.width * 1.1);
-      g.addColorStop(0, '#2a2c33');
-      g.addColorStop(0.6, '#17181c');
-      g.addColorStop(1, '#121316');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (bare) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      else {
+        // A plain dark card, a little lighter at the top: the text alone, crisp.
+        const g = ctx.createRadialGradient(canvas.width / 2, 0, 0, canvas.width / 2, 0, canvas.width * 1.1);
+        g.addColorStop(0, '#2a2c33');
+        g.addColorStop(0.6, '#17181c');
+        g.addColorStop(1, '#121316');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       if (t === null) drawTextItem(ctx, item, canvas.width, canvas.height, { inShare: 1, outShare: 0, loopPhase: 0 });
       else if (t < item.end) drawTextItem(ctx, item, canvas.width, canvas.height, textMotion(item, t));
     };
@@ -53,6 +84,6 @@ export const TextMotionCanvas: React.FC<{ item: TextItem; playing: boolean; clas
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [item, playing]);
+  }, [item, playing, seen, bare]);
   return <canvas ref={ref} className={className} aria-hidden="true" />;
 };

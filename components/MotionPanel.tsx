@@ -130,11 +130,14 @@ export const findMotions = (query: string) => PRESETS.filter((p) => motionMatche
 /** The Effects Library tree's kinds of animation, under Text effects. */
 export const MOTION_KINDS: (Family | 'Recent' | 'Mine')[] = ['Mine', 'Recent', ...FAMILIES];
 /** How many each kind has now, in MOTION_KINDS' order (the Library's list of kinds): Mine and Recent as kept on this computer. */
-export const motionKindCounts = () => [
-  { id: 'Mine', count: readMine().length },
-  { id: 'Recent', count: readRecent().length },
-  ...FAMILIES.map((f) => ({ id: f as string, count: PRESETS.filter((p) => p.family === f).length })),
-];
+export const motionKindCounts = (query = '') => {
+  const q = query.trim().toLowerCase();
+  return [
+    { id: 'Mine', count: readMine().filter((m) => !q || m.name.toLowerCase().includes(q)).length },
+    { id: 'Recent', count: readRecent().filter((id) => motionMatches(presetById(id)!, q)).length },
+    ...FAMILIES.map((f) => ({ id: f as string, count: PRESETS.filter((p) => p.family === f && motionMatches(p, q)).length })),
+  ];
+};
 
 /** The library: find, families, where a click puts it, and the cards. */
 export const MotionLibrary: React.FC<{
@@ -254,17 +257,19 @@ export const MotionLibrary: React.FC<{
         )}
       </div>
       <div className={bare ? '' : 'flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5'}>
-        {kind === 'all' && !only && !q ? (
+        {kind === 'all' && !only ? (
           // Every kind in one scroll, each under a head that stays at the top (the Library's list of kinds jumps here)
           <div className="flex flex-col gap-2">
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
-              <MotionCard id="" name="None" desc="" on={current === ''} turn={0} onPick={() => pick('', false)} />
-            </div>
+            {!q && (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
+                <MotionCard id="" name="None" desc="" on={current === ''} turn={0} onPick={() => pick('', false)} />
+              </div>
+            )}
             {(
               [
-                ['Mine', mine.length],
-                ['Recent', recent.length],
-                ...FAMILIES.map((f) => [f, counts.get(f) ?? 0] as const),
+                ['Mine', mine.filter((m) => !q || m.name.toLowerCase().includes(q)).length],
+                ['Recent', recent.filter((id) => motionMatches(presetById(id)!, q)).length],
+                ...FAMILIES.map((f) => [f, q ? PRESETS.filter((p) => p.family === f && motionMatches(p, q)).length : (counts.get(f) ?? 0)] as const),
               ] as [Family | 'Recent' | 'Mine', number][]
             )
               .filter(([, n]) => n > 0)
@@ -282,7 +287,7 @@ export const MotionLibrary: React.FC<{
                   </span>
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
                     {k === 'Mine'
-                      ? mine.map((m) => (
+                      ? mine.filter((m) => !q || m.name.toLowerCase().includes(q)).map((m) => (
                           <MotionCard
                             key={m.name}
                             id={m.id}
@@ -298,7 +303,7 @@ export const MotionLibrary: React.FC<{
                             onDrop={() => dropMine(m.name)}
                           />
                         ))
-                      : (k === 'Recent' ? recent.map((id) => presetById(id)!).filter(Boolean) : PRESETS.filter((p) => p.family === k)).map((p) => (
+                      : (k === 'Recent' ? recent.map((id) => presetById(id)!).filter(Boolean) : PRESETS.filter((p) => p.family === k)).filter((p) => motionMatches(p, q)).map((p) => (
                           <MotionCard key={`${k}-${p.id}`} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} marks={marks} onPreview={onPreview} />
                         ))}
                   </div>

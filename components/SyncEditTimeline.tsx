@@ -5831,6 +5831,8 @@ export const SyncEditTimeline: React.FC<{
               if (onDropTitle && [...e.dataTransfer.types].includes(TITLE_DRAG_TYPE)) {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'copy';
+                // Video edit shows where a Library card would land (it knows the lanes; this knows the time).
+                window.dispatchEvent(new CustomEvent('dhvani-title-dragover', { detail: { at: dropTarget(e.clientX, e.clientY).at, x: e.clientX, y: e.clientY } }));
                 return;
               }
               if (audio || onDropVideo) onFileDragOver(e);
