@@ -19,10 +19,13 @@ import { BIND_BACK, BIND_FWD, VERB_END } from './subtitleGrammarData.ts';
 import {
   EXTRA_BIND_BACK,
   EXTRA_BIND_FWD,
+  EXTRA_VERB_END,
   FINITE_ENDINGS,
   FINITE_VERBS,
   NOT_BIND_BACK,
   NOT_BIND_FWD,
+  NOT_FINITE,
+  SOFT_VERB_END,
 } from './subtitlePhrases.ts';
 
 export interface TimedWord {
@@ -63,10 +66,14 @@ export interface TimedCue {
 /* Text measurement                                                    */
 /* ------------------------------------------------------------------ */
 
-// Devanagari and its neighbours join a conjunct horizontally (क्या is wide);
-// Kannada and Telugu stack it (ತ್ತ is one akshara wide).
-const JOINING_VIRAMA = new Set([0x094d, 0x09cd, 0x0a4d, 0x0acd, 0x0b4d, 0x0d4d]);
-const STACKING_VIRAMA = new Set([0x0c4d, 0x0ccd]);
+// Devanagari, Bengali and Gujarati mostly join a conjunct side by side
+// (क्या is wide); Kannada and Telugu stack it (ತ್ತ is one akshara wide), as do
+// Gurmukhi and Odia (ਪ੍ਰ, ପ୍ର: the second letter sits below) and Malayalam,
+// which draws its conjuncts as one ligature (ക്ക, ന്ന). Bengali's own
+// ligatures (ক্ষ) stay counted as two, as every Bengali dub so far was made.
+// Tamil's pulli joins nothing: each letter keeps its own width.
+const JOINING_VIRAMA = new Set([0x094d, 0x09cd, 0x0acd]);
+const STACKING_VIRAMA = new Set([0x0a4d, 0x0b4d, 0x0c4d, 0x0ccd, 0x0d4d]);
 const MARK = /[\p{Mn}\p{Mc}\p{Cf}]/u;
 const LETTER = /\p{L}/u;
 
@@ -98,17 +105,34 @@ export const vlen = (text: string): number => {
 
 const NEUTRAL_CPS = new Set([0x0964, 0x0965, 0x0951, 0x0952]);
 
-/** Font script: 'dev', 'beng' or null. A cue never mixes the two. */
-const wordScript = (token: string): 'dev' | 'beng' | null => {
-  let beng = false;
+/** The nine Indian scripts the app dubs into, by Unicode block. */
+const INDIC_BLOCKS: [string, number][] = [
+  ['dev', 0x0900], ['beng', 0x0980], ['guru', 0x0a00], ['gujr', 0x0a80], ['orya', 0x0b00],
+  ['taml', 0x0b80], ['telu', 0x0c00], ['knda', 0x0c80], ['mlym', 0x0d00],
+];
+
+/**
+ * Font script of a word: 'dev', 'beng', 'taml' … or null (Latin, numbers).
+ * A cue never mixes two. Devanagari wins inside a word, as before.
+ */
+const wordScript = (token: string): string | null => {
+  let found: string | null = null;
   for (const ch of token) {
     const cp = ch.codePointAt(0)!;
     if (NEUTRAL_CPS.has(cp)) continue;
     if (cp >= 0x0900 && cp <= 0x097f) return 'dev';
-    if (cp >= 0x0980 && cp <= 0x09ff) beng = true;
+    if (!found) for (const [name, lo] of INDIC_BLOCKS) if (cp >= lo && cp <= lo + 0x7f) found = name;
   }
-  return beng ? 'beng' : null;
+  return found;
 };
+
+/**
+ * The scripts whose clause-end word list is sure enough to close a whole cue
+ * on it. Kannada's verb endings (ತ್ತದೆ, ಿದೆ, ಿಲ್ಲ) and Telugu's (తుంది, ాడు,
+ * న్నారు) do not end nouns; the few that do are in NOT_FINITE (మంది). Elsewhere a verb ending also ends nouns (Tamil -ம்: போவோம் "we will
+ * go", மரம் "tree"), so there it only places the line break inside a cue.
+ */
+const CUE_CLOSING_SCRIPTS = new Set(['dev', 'beng', 'knda', 'telu']);
 
 const bufScript = (buf: TimedWord[]) => {
   for (const word of buf) {
@@ -171,7 +195,7 @@ const BIND_FWD_SET = without([...BIND_FWD, ...ENGLISH_BIND_FWD, ...EXTRA_BIND_FW
 const FINITE_SET = new Set(FINITE_VERBS.map(normFw));
 const FINITE_ENDINGS_NFC = FINITE_ENDINGS.map((ending) => ending.normalize('NFC'));
 const VERB_END_NFC: Record<string, string[]> = Object.fromEntries(
-  Object.entries(VERB_END).map(([script, suffixes]) => [script, suffixes.map((s) => s.normalize('NFC'))])
+  Object.entries(VERB_END).map(([script, suffixes]) => [script, [...suffixes, ...(EXTRA_VERB_END[script] ?? [])].map((s) => s.normalize('NFC'))])
 );
 
 /** Completes the word before it (auxiliary, postposition, clitic). */
@@ -186,10 +210,18 @@ export const bindsFwd = (token: string) => {
   return Boolean(t) && (BIND_FWD_SET.has(t) || /^\p{N}+$/u.test(t));
 };
 
-/** A finite verb form closing its clause, in the verb-final languages. */
-const endsClause = (token: string) => {
+const NOT_FINITE_SET = new Set(NOT_FINITE.map(normFw));
+const SOFT_END_NFC: Record<string, string[]> = Object.fromEntries(
+  Object.entries(SOFT_VERB_END).map(([script, suffixes]) => [script, suffixes.map((s) => s.normalize('NFC'))])
+);
+
+/**
+ * A finite verb form closing its clause, in the verb-final languages. `firm`
+ * leaves out the "if/when" endings: those place a cut, never force one.
+ */
+const endsClause = (token: string, firm = false) => {
   const t = normFw(token);
-  if (!t) return false;
+  if (!t || NOT_FINITE_SET.has(t)) return false;
   if (FINITE_SET.has(t)) return true;
   if (wordScript(t) && !bindsFwd(t) && FINITE_ENDINGS_NFC.some((ending) => t.length > ending.length && t.endsWith(ending))) {
     return true;
@@ -197,7 +229,8 @@ const endsClause = (token: string) => {
   const script = verbFinalScript(t);
   const suffixes = script ? VERB_END_NFC[script] : null;
   if (!suffixes || bindsFwd(t)) return false;
-  return suffixes.some((suffix) => t.endsWith(suffix));
+  if (suffixes.some((suffix) => t.endsWith(suffix))) return true;
+  return !firm && (SOFT_END_NFC[script!] ?? []).some((suffix) => t.length > suffix.length && t.endsWith(suffix));
 };
 
 /* ------------------------------------------------------------------ */
@@ -392,7 +425,7 @@ const LW_BIND_FWD = 100; // a line closes on a word that leads into the next (�
 const LW_FEWER = 60; // per line short of the number asked for
 const LW_PUNCT = 15; // bonus: the line ends at punctuation
 const LW_CLAUSE = 12; // bonus: the next line opens a clause
-const LW_CLAUSE_END = 15; // bonus: the line ends on a finite verb (Hindi/Bengali clause end)
+const LW_CLAUSE_END = 15; // bonus: the line ends on a finite verb (a clause end, in every Indian script)
 const LW_PHRASE = 15; // bonus: the line ends on a phrase-completing word
 // When two lines can't be equal, the shorter goes on top.
 const LINE_TILT = 0.15;
@@ -591,7 +624,7 @@ const reattachClitics = (groups: TimedWord[][], { budget, maxWords, maxSecs, pau
 
 /** Must a cue close between `prev` and the word `nextRaw`? */
 const breaksBefore = (prev: TimedWord, nextRaw: string) =>
-  Boolean(prev.lineEnd) || (!bindsBack(nextRaw) && !endsWith(prev.raw, STRONG_END) && endsClause(prev.raw) && Boolean(wordScript(prev.raw)));
+  Boolean(prev.lineEnd) || (!bindsBack(nextRaw) && !endsWith(prev.raw, STRONG_END) && endsClause(prev.raw, true) && CUE_CLOSING_SCRIPTS.has(wordScript(prev.raw) ?? ''));
 
 const speakerOf = (words: TimedWord[]) => words.find((word) => word.speaker != null)?.speaker ?? null;
 

@@ -25,6 +25,11 @@ test('vlen counts aksharas, not code points', () => {
   assert.equal(vlen('কথা'), 2);
   assert.equal(vlen('क्या'), 2); // horizontal conjunct is wide
   assert.equal(vlen('ತ್ತ'), 1); // stacked conjunct is not
+  assert.equal(vlen('ਪ੍ਰ'), 1); // Gurmukhi: subjoined
+  assert.equal(vlen('ପ୍ର'), 1); // Odia: subjoined
+  assert.equal(vlen('ക്ക'), 1); // Malayalam: one ligature
+  assert.equal(vlen('ആണ്'), 2); // Malayalam: a word-final virama adds nothing
+  assert.equal(vlen('சந்தை'), 3); // Tamil: the pulli joins nothing
 });
 
 test('function words come from the Srutilekha tables, punctuation and nukta ignored', () => {
@@ -179,4 +184,63 @@ test('frame rate puts every time on a frame; the gap leaves frames clear between
   // A subtitle too short to give up two frames keeps touching rather than vanish.
   const tiny = frameCues([{ start: 1, end: 1.04, text: 'x' }, { start: 1.04, end: 2, text: 'y' }], { fps: 25, gapFrames: 2 });
   assert.ok(tiny[0].end > tiny[0].start);
+});
+
+test('every Indian script breaks the line after the finite verb; only Devanagari and Bengali close the cue on it', () => {
+  const twoLines = budget({ maxCharsPerLine: 42, maxLines: 2, maxWordsPerLine: 0, maxSecs: 7 });
+  const cases: [string, string][] = [
+    ['அவன் நேற்று காலை வீட்டுக்குப் போனான்', 'நாங்கள் இன்று மாலை சந்தைக்குப் போவோம்'],
+    ['ಅವನು ನಿನ್ನೆ ಬೆಳಿಗ್ಗೆ ಮನೆಗೆ ಹೋದನು', 'ನಾವು ಇಂದು ಸಂಜೆ ಮಾರುಕಟ್ಟೆಗೆ ಹೋಗುತ್ತೇವೆ'],
+    ['അവൻ ഇന്നലെ രാവിലെ വീട്ടിൽ പോയി', 'ഞങ്ങൾ ഇന്ന് വൈകുന്നേരം ചന്തയിൽ പോകും'],
+    ['అతను నిన్న ఉదయం ఇంటికి వెళ్ళాడు', 'మేము ఈ రోజు సాయంత్రం బజారుకు వెళ్తాము'],
+    ['તે ગઈકાલે સવારે ઘરે ગયો', 'અમે આજે સાંજે બજારમાં જઈશું'],
+  ];
+  for (const [first, second] of cases) {
+    const cues = buildCues(stream(`${first} ${second}`.split(' '), { step: 0.4 }), twoLines);
+    assert.equal(cues.length, 1, `one subtitle: ${first}`);
+    assert.equal(cues[0].text, `${first}\n${second}`);
+  }
+});
+
+test('a cue never mixes two Indian scripts', () => {
+  const cues = buildCues(stream('நான் வருகிறேன் मैं आता हूँ'.split(' ')), budget({ maxWordsPerLine: 0, maxCharsPerLine: 42 }));
+  assert.deepEqual(cues.map((c) => c.text), ['நான் வருகிறேன்', 'मैं आता हूँ']);
+});
+
+test('Kannada (one line, 32 letters): a cue closes on its verb, keeps an "if" clause whole and never ends on ಒಂದು or ನಿಮ್ಮ', () => {
+  const text =
+    'ನಾವು ಪ್ರತಿದಿನ ಬೆಳಿಗ್ಗೆ ಯೋಗ ಮಾಡುತ್ತೇವೆ ಆದರೆ ಅನೇಕ ಜನರು ಅದರ ನಿಜವಾದ ಅರ್ಥವನ್ನು ತಿಳಿದಿಲ್ಲ ' +
+    'ಯೋಗ ಎಂದರೆ ಕೇವಲ ವ್ಯಾಯಾಮ ಅಲ್ಲ ಅದು ಜೀವನದ ಒಂದು ವಿಧಾನವಾಗಿದೆ ' +
+    'ನೀವು ಅದನ್ನು ಗಮನದಿಂದ ಮಾಡಿದರೆ ನಿಮ್ಮ ಮನಸ್ಸು ಶಾಂತವಾಗುತ್ತದೆ ಮತ್ತು ದೇಹವು ಆರೋಗ್ಯವಾಗಿರುತ್ತದೆ';
+  const cues = buildCues(stream(text.split(' '), { step: 0.45 }), budget({ maxCharsPerLine: 32, maxWordsPerLine: 0, maxSecs: 4 }));
+  assert.deepEqual(cues.map((c) => c.text), [
+    'ನಾವು ಪ್ರತಿದಿನ ಬೆಳಿಗ್ಗೆ ಯೋಗ ಮಾಡುತ್ತೇವೆ',
+    'ಆದರೆ ಅನೇಕ ಜನರು ಅದರ ನಿಜವಾದ ಅರ್ಥವನ್ನು ತಿಳಿದಿಲ್ಲ',
+    'ಯೋಗ ಎಂದರೆ ಕೇವಲ ವ್ಯಾಯಾಮ ಅಲ್ಲ',
+    'ಅದು ಜೀವನದ ಒಂದು ವಿಧಾನವಾಗಿದೆ',
+    'ನೀವು ಅದನ್ನು ಗಮನದಿಂದ ಮಾಡಿದರೆ ನಿಮ್ಮ ಮನಸ್ಸು ಶಾಂತವಾಗುತ್ತದೆ',
+    'ಮತ್ತು ದೇಹವು ಆರೋಗ್ಯವಾಗಿರುತ್ತದೆ',
+  ]);
+  assert.ok(bindsFwd('ಒಂದು') && bindsFwd('ನಿಮ್ಮ') && bindsFwd('ಎಂದರೆ'));
+});
+
+test('Telugu (one line, 32 letters): a cue closes on its verb, మంది is not a verb, మీ and ఒక lead into the next word', () => {
+  const text =
+    'మేము ప్రతిరోజూ ఉదయం యోగా చేస్తాము కానీ చాలా మంది ప్రజలకు దాని నిజమైన అర్థం తెలియదు ' +
+    'యోగా అంటే కేవలం వ్యాయామం కాదు అది జీవితంలో ఒక విధానం మీరు దానిని శ్రద్ధగా చేస్తే ' +
+    'మీ మనస్సు ప్రశాంతంగా ఉంటుంది మరియు శరీరం ఆరోగ్యంగా ఉంటుంది ' +
+    'నేను నిన్న ఆశ్రమానికి వెళ్ళాను అక్కడ చాలా మంది సాధకులను కలిశాను';
+  const cues = buildCues(stream(text.split(' '), { step: 0.45 }), budget({ maxCharsPerLine: 32, maxWordsPerLine: 0, maxSecs: 4 }));
+  assert.deepEqual(cues.map((c) => c.text), [
+    'మేము ప్రతిరోజూ ఉదయం యోగా చేస్తాము',
+    'కానీ చాలా మంది ప్రజలకు దాని నిజమైన అర్థం తెలియదు',
+    'యోగా అంటే కేవలం వ్యాయామం కాదు',
+    // "అది జీవితంలో ఒక విధానం" has no verb to close on (Telugu drops "is");
+    // without a pause or a full stop it runs on into the next clause.
+    'అది జీవితంలో ఒక విధానం మీరు దానిని శ్రద్ధగా చేస్తే',
+    'మీ మనస్సు ప్రశాంతంగా ఉంటుంది',
+    'మరియు శరీరం ఆరోగ్యంగా ఉంటుంది',
+    'నేను నిన్న ఆశ్రమానికి వెళ్ళాను',
+    'అక్కడ చాలా మంది సాధకులను కలిశాను',
+  ]);
 });
