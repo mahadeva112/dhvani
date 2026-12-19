@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Export video — grouped mocks</title>
+<style>
+  :root{
+    --bg:#0e0f13; --win:#17181d; --panel:#1d1f25; --panel2:#22242b; --line:#2c2e36; --line2:#363944;
+    --text:#e7e8ec; --dim:#9a9caa; --faint:#6d7080; --accent:#5b5fe0; --accent2:#7c80ff; --ok:#3fbf7f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:13px/1.4 "Inter","Segoe UI",system-ui,sans-serif;padding:28px}
+  h1{font-size:18px;margin:0 0 4px}
+  .lead{color:var(--dim);margin:0 0 24px;max-width:900px}
+  .row{display:flex;gap:32px;flex-wrap:wrap;align-items:flex-start}
+  .mock{display:flex;flex-direction:column;gap:10px}
+  .tag{font-size:12px;color:var(--dim)} .tag b{color:var(--text);font-size:14px}
+  .notes{max-width:540px;color:var(--dim);font-size:12px;margin:0;padding-left:18px}
+  .notes li{margin:2px 0}
+
+  .win{width:540px;background:var(--win);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px #0008}
+  .head{display:flex;gap:12px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+  .ico{width:32px;height:32px;border-radius:8px;background:#2a2550;display:grid;place-items:center;color:#a9a6ff}
+  .head .t{font-weight:600;font-size:15px}
+  .head .s{color:var(--dim);font-size:12px}
+  .x{margin-left:auto;color:var(--dim);font-size:16px}
+  .body{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+  .foot{display:flex;gap:8px;align-items:center;padding:12px 16px;border-top:1px solid var(--line)}
+  .btn{border:1px solid var(--line2);background:var(--panel);color:var(--text);border-radius:8px;padding:7px 12px;font-size:12.5px;display:inline-flex;gap:6px;align-items:center}
+  .btn.pri{background:var(--accent);border-color:var(--accent);font-weight:600}
+  .btn.ghost{background:transparent}
+  .sp{flex:1}
+
+  .chip{border:1px solid var(--line2);border-radius:7px;padding:4px 9px;font-size:12px;background:var(--panel);white-space:nowrap}
+  .chip.on{border-color:var(--accent);background:#25265a;color:#dcdcff}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .sel{border:1px solid var(--line2);background:#121318;border-radius:7px;padding:6px 10px;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0}
+  .sel b{font-weight:600} .sel .c{color:var(--faint);font-size:10px}
+  .sel .d{color:var(--dim);font-weight:400}
+  .seg{display:flex;border:1px solid var(--line2);border-radius:7px;background:#121318;padding:2px}
+  .seg span{flex:1;text-align:center;padding:4px 8px;border-radius:5px;color:var(--dim);font-size:12.5px}
+  .seg span.on{background:var(--panel2);color:var(--text);font-weight:600}
+  .field{display:grid;grid-template-columns:96px 1fr;gap:10px;align-items:center}
+  .field>label{color:var(--dim);font-size:12.5px}
+  .two{display:grid;grid-template-columns:1fr auto;gap:6px}
+  .meta{color:var(--dim);font-size:12px} .meta b{color:var(--text);font-family:Consolas,monospace;font-weight:600}
+  .chk{display:flex;gap:7px;align-items:center}
+  .box{width:14px;height:14px;border-radius:3px;background:var(--accent);display:grid;place-items:center;font-size:10px;color:#fff}
+  .mono{font-family:Consolas,monospace;font-size:12px}
+  .hint{color:var(--faint);font-size:11.5px}
+  a{color:var(--accent2);text-decoration:none}
+
+  /* ---------- Mock A : titled cards ---------- */
+  .grp{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+  .gh{display:flex;align-items:center;gap:7px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);font-weight:600}
+  .gh svg{opacity:.8}
+  .gh .r{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400;color:var(--faint)}
+
+  /* ---------- Mock B : side tabs ---------- */
+  .split{display:grid;grid-template-columns:132px 1fr;min-height:390px}
+  .tabs{border-right:1px solid var(--line);padding:10px 8px;display:flex;flex-direction:column;gap:2px;background:#15161b}
+  .tab{display:flex;gap:8px;align-items:center;padding:7px 9px;border-radius:7px;color:var(--dim);font-size:12.5px}
+  .tab.on{background:var(--panel2);color:var(--text);font-weight:600}
+  .tab .sm{margin-left:auto;font-size:10.5px;color:var(--faint);font-weight:400}
+  .pane{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+  .pane h3{margin:0;font-size:13px}
+  .summary{display:flex;gap:6px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#15161b}
+  .pill{font-size:11.5px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:2px 8px}
+  .pill b{color:var(--text);font-weight:600}
+
+  /* ---------- Mock C : accordion ---------- */
+  .acc{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .ar{display:flex;align-items:center;gap:10px;padding:9px 12px;background:var(--panel);border-top:1px solid var(--line)}
+  .ar:first-child{border-top:0}
+  .ar .n{width:84px;font-weight:600;font-size:12.5px}
+  .ar .v{color:var(--dim);font-size:12.5px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ar .v b{color:var(--text);font-weight:500}
+  .ar .ch{color:var(--faint);font-size:11px}
+  .ar.open{background:var(--panel2)}
+  .ab{padding:10px 12px 12px;background:#1a1c22;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+  .file{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+</style>
+</head>
+<body>
+<h1>Export video — group করে সাজানো</h1>
+<p class="lead">একই সব জিনিস, শুধু সাজানো আলাদা। প্রতিটা mock-এ সব option আছে — কিছু বাদ যায়নি। তিনটে দেখে বলুন কোনটা ভালো লাগছে, বা মিশিয়ে নিতে চান কিনা।</p>
+
+<div class="row">
+
+<!-- ======================= MOCK A ======================= -->
+<div class="mock">
+  <div class="tag"><b>Mock A</b> · নাম-লেখা কার্ডে ভাগ (Picture · Sound · Captions · Save)</div>
+  <div class="win">
+    <div class="head">
+      <div class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg></div>
+      <div><div class="t">Export video</div><div class="s">The video with the dub and the captions, in one file</div></div>
+      <div class="x">✕</div>
+    </div>
+    <div class="body">
+      <div class="meta">Length <b>1:27</b> &nbsp; Size <b>1080×1920</b> &nbsp; Sound <span style="color:var(--text)">the dub, as you hear it</span></div>
+
+      <div class="grp">
+        <div class="gh"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Preset<span class="r">Custom</span></div>
+        <div class="chips"><span class="chip">YouTube 1080p</span><span class="chip">Reels 9:16</span><span class="chip">WhatsApp</span><span class="chip">Master ProRes</span><span class="chip">H.265 4K</span><span class="chip">Web (WebM)</span><span class="chip" style="border-style:dashed;color:var(--dim)">+ Save as preset</span></div>
+      </div>
+
+      <div class="grp">
+        <div class="gh"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/></svg>Picture<span class="r">H.264 · 1080×1920 · Standard</span></div>
+        <div class="field"><label>Format</label><div class="sel"><b>H.264 · MP4 <span class="d">· Plays everywhere</span></b><span class="c">▼</span></div></div>
+        <div class="field"><label>Size</label><div class="sel"><b>Same as the video <span class="d">· 1080×1920</span></b><span class="c">▼</span></div></div>
+        <div class="field"><label>Frame rate</label><div class="sel"><b>Same as the video</b><span class="c">▼</span></div></div>
+        <div class="field"><label>Quality</label><div class="two"><div class="seg"><span>Small</span><span class="on">Standard</span><span>High</span></div><div class="sel"><b>Auto bitrate</b><span class="c">▼</span></div></div></div>
+      </div>
+
+      <div class="grp">
+        <div class="gh"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H3v6h3l5 4V5zM16 9a4 4 0 0 1 0 6"/></svg>Sound<span class="r">The dub · set in Mix</span></div>
+        <div class="field"><label>Audio</label><div class="two"><div class="sel"><b>AAC 256 kbps</b><span class="c">▼</span></div><div class="sel"><b>Dub's own rate</b><span class="c">▼</span></div></div></div>
+        <div class="field"><label>Loudness</label><div class="sel"><b>Off · as mixed <span class="d">· nothing changed</span></b><span class="c">▼</span></div></div>
+      </div>
+
+      <div class="grp">
+        <div class="gh"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 13h4M13 13h4M7 16h10"/></svg>Captions &amp; lip sync</div>
+        <div class="field"><label>Captions</label><div class="seg"><span class="on">On the picture</span><span>None</span></div></div>
+        <div class="field"><label>Lip sync</label><div class="chk"><span class="box">✓</span>Auto dialogue sync <span class="hint">· 100–110%</span></div></div>
+      </div>
+
+      <div class="grp">
+        <div class="gh"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h6l2 2h10v10H3z"/></svg>Save<span class="r">Archive: <a>Set up</a></span></div>
+        <div class="field"><label>File name</label><div class="two"><div class="sel"><b>Why Ramayana Matters | Sadhguru - Hindi</b></div><span class="hint" style="align-self:center">.mp4</span></div></div>
+        <div class="field"><label>Save in</label><div class="two"><div class="sel mono">C:\Users\…\Documents\DHVANI\Vi…</div><span class="btn">Browse…</span></div></div>
+        <div class="hint" style="padding-left:106px">A name already in that folder gets a number.</div>
+      </div>
+    </div>
+    <div class="foot"><span class="btn ghost">Queue</span><span class="btn">Add to queue</span><span class="sp"></span><span class="btn pri">Export MP4</span></div>
+  </div>
+  <ul class="notes">
+    <li>পাঁচটা কার্ড: Preset, Picture, Sound, Captions &amp; lip sync, Save।</li>
+    <li>প্রতিটা কার্ডের মাথায় ডানদিকে ছোট সারাংশ — না খুলেও বোঝা যায় কী সেট আছে।</li>
+    <li>Export বোতাম ডানদিকে, Queue বাঁদিকে — হাত সোজা মূল কাজে যায়।</li>
+    <li>সবচেয়ে কম বদল; window একটু লম্বা হয়।</li>
+  </ul>
+</div>
+
+<!-- ======================= MOCK B ======================= -->
+<div class="mock">
+  <div class="tag"><b>Mock B</b> · বাঁদিকে ভাগের তালিকা, ডানদিকে সেই ভাগের সেটিং</div>
+  <div class="win">
+    <div class="head">
+      <div class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16"/></svg></div>
+      <div><div class="t">Export video</div><div class="s">The video with the dub and the captions, in one file</div></div>
+      <div class="x">✕</div>
+    </div>
+    <div class="summary">
+      <span class="pill"><b>1:27</b></span><span class="pill"><b>1080×1920</b></span><span class="pill">H.264 MP4</span><span class="pill">AAC 256k</span><span class="pill">Captions on</span><span class="pill">Lip sync on</span>
+    </div>
+    <div class="split">
+      <div class="tabs">
+        <div class="tab">Preset<span class="sm">Custom</span></div>
+        <div class="tab on">Picture<span class="sm">H.264</span></div>
+        <div class="tab">Sound<span class="sm">AAC</span></div>
+        <div class="tab">Captions<span class="sm">On</span></div>
+        <div class="tab">Lip sync<span class="sm">On</span></div>
+        <div style="flex:1"></div>
+        <div class="tab">Save to<span class="sm">Folder</span></div>
+      </div>
+      <div class="pane">
+        <h3>Picture</h3>
+        <div class="field"><label>Format</label><div class="sel"><b>H.264 · MP4 <span class="d">· Plays everywhere</span></b><span class="c">▼</span></div></div>
+        <div class="field"><label>Size</label><div class="sel"><b>Same as the video</b><span class="c">▼</span></div></div>
+        <div class="field"><label>Frame rate</label><div class="sel"><b>Same as the video</b><span class="c">▼</span></div></div>
+        <div class="field"><label>Quality</label><div class="seg"><span>Small</span><span class="on">Standard</span><span>High</span></div></div>
+        <div class="field"><label>Bitrate</label><div class="sel"><b>Auto bitrate</b><span class="c">▼</span></div></div>
+        <div class="hint">About 38 MB for 1:27.</div>
+      </div>
+    </div>
+    <div style="padding:10px 16px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px">
+      <div class="field"><label>File name</label><div class="two"><div class="sel"><b>Why Ramayana Matters | Sadhguru - Hindi</b></div><span class="hint" style="align-self:center">.mp4</span></div></div>
+      <div class="field"><label>Save in</label><div class="two"><div class="sel mono">C:\Users\…\DHVANI\Vi…</div><span class="btn">Browse…</span></div></div>
+    </div>
+    <div class="foot"><span class="btn ghost">Queue</span><span class="btn">Add to queue</span><span class="sp"></span><span class="btn pri">Export MP4</span></div>
+  </div>
+  <ul class="notes">
+    <li>DaVinci-র Deliver page-এর মতো: বাঁদিকে ভাগ, ডানদিকে একটাই ভাগ খোলা।</li>
+    <li>প্রতিটা ভাগের পাশে ছোট মান (H.264, AAC, On) — তালিকা দেখেই সব বোঝা যায়।</li>
+    <li>উপরে pill-এ পুরো export-এর সারাংশ; নাম আর ফোল্ডার সবসময় নিচে দেখা যায়।</li>
+    <li>window ছোট থাকে, কিন্তু একটা ক্লিক বেশি লাগে।</li>
+  </ul>
+</div>
+
+<!-- ======================= MOCK C ======================= -->
+<div class="mock">
+  <div class="tag"><b>Mock C</b> · সারাংশ-সারি, দরকার হলে খোলে (accordion)</div>
+  <div class="win">
+    <div class="head">
+      <div class="ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16"/></svg></div>
+      <div><div class="t">Export video</div><div class="s">1:27 · 1080×1920 · the dub, as you hear it</div></div>
+      <div class="x">✕</div>
+    </div>
+    <div class="body">
+      <div class="chips"><span class="chip on">YouTube 1080p</span><span class="chip">Reels 9:16</span><span class="chip">WhatsApp</span><span class="chip">Master ProRes</span><span class="chip">H.265 4K</span><span class="chip">Web (WebM)</span><span class="chip" style="border-style:dashed;color:var(--dim)">+ Save</span></div>
+
+      <div class="acc">
+        <div class="ar open"><span class="n">Picture</span><span class="v"><b>H.264 MP4</b> · same size · same frame rate · Standard</span><span class="ch">▲</span></div>
+        <div class="ab">
+          <div class="field"><label>Format</label><div class="sel"><b>H.264 · MP4 <span class="d">· Plays everywhere</span></b><span class="c">▼</span></div></div>
+          <div class="field"><label>Size</label><div class="sel"><b>Same as the video <span class="d">· 1080×1920</span></b><span class="c">▼</span></div></div>
+          <div class="field"><label>Frame rate</label><div class="sel"><b>Same as the video</b><span class="c">▼</span></div></div>
+          <div class="field"><label>Quality</label><div class="two"><div class="seg"><span>Small</span><span class="on">Standard</span><span>High</span></div><div class="sel"><b>Auto</b><span class="c">▼</span></div></div></div>
+        </div>
+        <div class="ar"><span class="n">Sound</span><span class="v"><b>AAC 256 kbps</b> · dub's own rate · loudness off</span><span class="ch">▼</span></div>
+        <div class="ar"><span class="n">Captions</span><span class="v"><b>On the picture</b></span><span class="ch">▼</span></div>
+        <div class="ar"><span class="n">Lip sync</span><span class="v"><b>Auto dialogue sync</b> · 100–110%</span><span class="ch">▼</span></div>
+      </div>
+
+      <div class="file">
+        <div class="gh" style="display:flex;gap:7px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);font-weight:600">Save<span style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400;color:var(--faint)">Archive: <a>Set up</a></span></div>
+        <div class="field"><label>File name</label><div class="two"><div class="sel"><b>Why Ramayana Matters | Sadhguru - Hindi</b></div><span class="hint" style="align-self:center">.mp4</span></div></div>
+        <div class="field"><label>Save in</label><div class="two"><div class="sel mono">C:\Users\…\DHVANI\Vi…</div><span class="btn">Browse…</span></div></div>
+        <div class="hint">A name already in that folder gets a number.</div>
+      </div>
+    </div>
+    <div class="foot"><span class="btn ghost">Queue</span><span class="btn">Add to queue</span><span class="sp"></span><span class="btn pri">Export MP4</span></div>
+  </div>
+  <ul class="notes">
+    <li>প্রতিটা ভাগ একটা সারি — বন্ধ থাকলেও সারিতে কী সেট আছে লেখা থাকে।</li>
+    <li>একবারে একটা ভাগ খোলে; বাকিগুলো এক লাইনে গোটানো।</li>
+    <li>Preset বাছলে সারাংশগুলো সঙ্গে সঙ্গে বদলায় — বেশিরভাগ সময় কিছু খুলতেই হয় না।</li>
+    <li>window সবচেয়ে ছোট আর শান্ত দেখায়।</li>
+  </ul>
+</div>
+
+</div>
+</body>
+</html>

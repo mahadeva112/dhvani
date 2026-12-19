@@ -1,6 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Film, FolderOpen, ListPlus, ListVideo, Loader2, Save, TriangleAlert, X } from 'lucide-react';
+import { Captions, Check, Film, FolderOpen, Image, ListPlus, ListVideo, Loader2, Save, SlidersHorizontal, TriangleAlert, Volume2, X, type LucideIcon } from 'lucide-react';
+
+/** One titled card of the Export window (Mock A): a small heading, a short summary on its right, then its rows. */
+const ExportGroup: React.FC<{ icon: LucideIcon; title: string; note?: React.ReactNode; children: React.ReactNode }> = ({ icon: Icon, title, note, children }) => (
+  <section aria-label={title} className="rounded-xl border border-edge bg-slate-900/40 px-3 py-2.5 flex flex-col gap-2">
+    <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+      <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+      {title}
+      {note && <span className="ml-auto min-w-0 truncate normal-case tracking-normal font-normal text-slate-500">{note}</span>}
+    </h3>
+    {children}
+  </section>
+);
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 import { Select } from './Select';
 import { ArchiveSaveTo } from './ArchiveSaveTo';
@@ -346,6 +358,7 @@ export const VideoExportWindow: React.FC<{
   };
 
   const label = 'text-[12px] text-slate-400';
+  const grid = 'grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5';
   const segment = (on: boolean) =>
     `flex-1 px-2.5 py-1 rounded-md text-[12px] font-medium cursor-default disabled:opacity-40 ${on ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`;
 
@@ -390,6 +403,7 @@ export const VideoExportWindow: React.FC<{
                 </button>
               </>
             )}
+            <span className="flex-1" />
             <button type="button" onClick={start} disabled={Boolean(blocked)} title={blocked ?? `Make the ${ext.toUpperCase()} in ${folder || 'Documents\\DHVANI\\Videos'}`} className={toolPrimaryButton}>
               <Film className="w-4 h-4" /> Export {ext.toUpperCase()}
             </button>
@@ -456,7 +470,7 @@ export const VideoExportWindow: React.FC<{
         ) : (
           <>
             {/* Presets (pack 3): where the file goes, in one click; the user's own after the ready-made ones. */}
-            <div className="flex flex-col gap-1.5">
+            <ExportGroup icon={SlidersHorizontal} title="Preset" note={activePreset ? activePreset.name : 'Custom'}>
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Presets">
                 {presets.map((p) => {
                   const on = activePreset?.id === p.id;
@@ -508,9 +522,14 @@ export const VideoExportWindow: React.FC<{
                   The picture is {frame && frame.ratio !== 'source' ? frame.ratio : 'the video’s own shape'}: set the Frame to 9:16 (the shape chip over the picture) for a reel.
                 </span>
               )}
-            </div>
-            <ArchiveSaveTo role="output" />
-            <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-3">
+            </ExportGroup>
+            <ExportGroup icon={Image} title="Picture" note={[
+              CODECS.find((c) => c.value === settings.codec)?.label.split(' · ')[0],
+              height === 'same' ? (framed ?? videoSize ? `${(framed ?? videoSize)!.width}×${(framed ?? videoSize)!.height}` : 'video size') : `${height}p`,
+              settings.fps ? `${settings.fps} fps` : null,
+              settings.codec === 'prores' ? null : settings.bitrateMbps ? `${settings.bitrateMbps} Mbps` : quality[0].toUpperCase() + quality.slice(1),
+            ].filter(Boolean).join(' · ')}>
+            <div className={grid}>
               <span className={label}>Format</span>
               <Select
                 value={settings.codec}
@@ -561,6 +580,17 @@ export const VideoExportWindow: React.FC<{
                   />
                 )}
               </span>
+            </div>
+            </ExportGroup>
+            <ExportGroup icon={Volume2} title="Sound" note={settings.codec === 'prores' ? 'PCM 24-bit · set in Mix' : `${settings.codec === 'vp9' ? 'Opus' : 'AAC'} ${settings.audioKbps}k · set in Mix`}>
+            <div className={grid}>
+              <span className={label}>Sound</span>
+              <span className="text-[12px] text-slate-300 leading-snug" title="Set in the Mix tab">
+                The dub
+                {withTracks && trackCount > 0 ? ` + ${trackCount} track${trackCount === 1 ? '' : 's'}` : ''}
+                {mix.original ? ` + the video's own sound at ${mix.originalDb} dB` : ''}
+                {duck && ((withTracks && trackCount > 0) || mix.original) ? `, dipping ${mix.duckDb} dB under speech` : ''}
+              </span>
               <span className={label}>Audio</span>
               <span className="flex items-center gap-2 min-w-0">
                 {settings.codec === 'prores' ? (
@@ -593,6 +623,10 @@ export const VideoExportWindow: React.FC<{
                 className="w-full"
                 options={LOUDNESS_OPTIONS.map((o) => ({ value: o.value, label: o.label, hint: o.hint }))}
               />
+            </div>
+            </ExportGroup>
+            <ExportGroup icon={Captions} title="Captions & lip sync">
+            <div className={grid}>
               <span className={label}>Captions</span>
               <div role="group" aria-label="Captions" className="flex bg-slate-950 border border-edge rounded-lg p-0.5 gap-0.5">
                 <button type="button" aria-pressed={burn} disabled={captions.length === 0} onClick={() => change({ burn: true })} className={segment(burn)} title="Drawn over the picture, as the Look tab sets them">
@@ -633,16 +667,12 @@ export const VideoExportWindow: React.FC<{
                   </span>
                 </>
               )}
-              <span className={label}>Sound</span>
-              <span className="text-[12px] text-slate-300 leading-snug" title="Set in the Mix tab">
-                The dub
-                {withTracks && trackCount > 0 ? ` + ${trackCount} track${trackCount === 1 ? '' : 's'}` : ''}
-                {mix.original ? ` + the video's own sound at ${mix.originalDb} dB` : ''}
-                {duck && ((withTracks && trackCount > 0) || mix.original) ? `, dipping ${mix.duckDb} dB under speech` : ''}
-                <span className="text-slate-500"> · set in Mix</span>
-              </span>
-              {!archived && (
-              <>
+            </div>
+            </ExportGroup>
+            <ExportGroup icon={FolderOpen} title="Save">
+            <ArchiveSaveTo role="output" />
+            {!archived && (
+            <div className={grid}>
               <label htmlFor="video-export-name" className={label}>
                 File name
               </label>
@@ -675,14 +705,14 @@ export const VideoExportWindow: React.FC<{
                   Browse…
                 </button>
               </span>
-              </>
-              )}
             </div>
+            )}
             {!archived && (
             <p className="text-[11.5px] text-slate-500">
               {picked && picked === joinPath(folder.trim(), name.trim() || defaultName, ext) ? 'Saved as you picked it; a file already there is replaced.' : 'A name already in that folder gets a number.'}
             </p>
             )}
+            </ExportGroup>
           </>
         )}
 
