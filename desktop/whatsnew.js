@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.205',
+    changes: [
+      'Edit a video with no dub: Edit video only (beside Transcribe audio) opens Video edit with the video\'s own sound, for texts, clips, transitions, looks and the MP4.',
+      'More motion: whip, zoom blur and light leak transitions, also on the video\'s own cuts; texts that whip in, flip in 3D, change words in place, move on keyframes or follow the person; Lottie animations, drawn shapes, particles, clip masks and stacked captions.',
+      'Bangla and other Indian letters can have a font of their own beside a Latin font, and the Generate box lets you pick the image or video model.',
+    ],
+  },
+  {
     version: '1.5.204',
     changes: [
       'Video edit looks like DaVinci: its timeline lines, track heads and dividers are drawn as DaVinci draws them, the tools sit in the middle of the bar, and the Captions track has an on/off button that also leaves captions out of the MP4.',
