@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.204',
+    changes: [
+      'Video edit looks like DaVinci: its timeline lines, track heads and dividers are drawn as DaVinci draws them, the tools sit in the middle of the bar, and the Captions track has an on/off button that also leaves captions out of the MP4.',
+      'The review video plays like the players you know: click the picture to play or pause, double-click for full screen, and the controls fade away while it plays.',
+      'On the Dub page the play bar sits under the timeline with the original and dub line small, and Auto-fix lives inside Edit timing.',
+    ],
+  },
+  {
     version: '1.5.203',
     changes: [
       'Subtitles break in better places in every language: Gujarati, Punjabi, Odia and Tamil subtitles end on their verb too, and Marathi, Nepali, Assamese, Tamil and Malayalam keep words like "a", "your", "but" and "if" with the words after them.',
