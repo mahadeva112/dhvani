@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.203',
+    changes: [
+      'Subtitles break in better places in every language: Gujarati, Punjabi, Odia and Tamil subtitles end on their verb too, and Marathi, Nepali, Assamese, Tamil and Malayalam keep words like "a", "your", "but" and "if" with the words after them.',
+    ],
+  },
+  {
     version: '1.5.202',
     changes: [
       'Export video is tidier: its settings sit in cards (Preset, Picture, Sound, Captions & lip sync, Save), each with a short summary, and Export is on the right.',
