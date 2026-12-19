@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.202',
+    changes: [
+      'Export video is tidier: its settings sit in cards (Preset, Picture, Sound, Captions & lip sync, Save), each with a short summary, and Export is on the right.',
+      'Subtitles break better in every language, not only Hindi and Bengali: a line breaks after the verb in Tamil, Telugu, Kannada, Malayalam, Gujarati, Punjabi and Odia too, Kannada and Telugu subtitles end on their verb, and joined letters in Punjabi, Odia and Malayalam count as one.',
+    ],
+  },
+  {
     version: '1.5.201',
     changes: [
       'AI apps (Codex, Claude) can now do the rest of Video edit and Edit timing for you: clips over the video, cuts in the main video, Looks, dub lines (move, split, trim, level, Use original), track levels, captions, markers, lead-in and the DaVinci export. Each change can be undone in the app.',
