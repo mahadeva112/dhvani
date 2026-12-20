@@ -96,7 +96,7 @@ interface SrtExportModalProps {
   /** The cues where Sync placed them, once the dub is synced: timing that matches the synced dub exactly. */
   syncedSegments?: AudioSegment[];
   /** The synced dub's words where they are heard (services/voiceWords.ts), and whether they are still being found: synced subtitles are cut on them. */
-  voice?: { words: Map<string, (VoiceWord | null)[]> | null; status: VoiceWordsStatus } | null;
+  voice?: { words: Map<string, (VoiceWord | null)[]> | null; status: VoiceWordsStatus; error?: string | null; retry?: () => void } | null;
   /** The saved language and timing, shown on the Export subtitles button. */
   exportChoice?: SubtitleExportChoice;
   onExportChoiceChange?: (choice: SubtitleExportChoice) => void;
@@ -375,12 +375,16 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     loading: aligningMix,
     status: mixTimingStatus,
     reason: dubTimingFailure,
+    message: mixTimingMessage,
     startedAt: dubTimingStartedAt,
     retry: retryDubTiming,
     stop: stopDubTiming,
   } = useDubWordTimings(dubAudioUrl, syncMode === 'synced' ? syncedSegments ?? [] : segments, isOpen && syncMode !== 'original' && !onVoice);
   const aligningDub = onVoice ? voice?.status === 'timing' : aligningMix;
   const dubTimingStatus = onVoice ? voice?.status ?? 'idle' : mixTimingStatus;
+  /** What the server or ElevenLabs said when timing failed, so the cause is plain (no credits, a key without access, no network). */
+  const dubTimingMessage = onVoice ? voice?.error ?? null : mixTimingMessage ?? null;
+  const retryTiming = onVoice ? voice?.retry : retryDubTiming;
 
   /** Seconds the dub timing has been running, so a request that hangs shows it. */
   const [timingSeconds, setTimingSeconds] = useState(0);
@@ -406,16 +410,17 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     [segments, syncedSegments, syncMode, hasSynthAudio, synthAudioDuration, options, dubWordTimings, onVoice, voice?.words]
   );
 
-  /** True when every exported cue boundary is a measured ElevenLabs word. */
-  const hasExactTimings = useMemo(
+  /** Lines whose cues are not cut on measured ElevenLabs words. */
+  const roughLineCount = useMemo(
     () =>
-      processedSegments.length > 0 &&
-      processedSegments.every((segment) => {
+      processedSegments.filter((segment) => {
         const tokens = (segment.textTarget || segment.targetText || '').split(/\s+/).filter(Boolean).length;
-        return tokens === 0 || tokens === (segment.words?.length ?? 0);
-      }),
+        return tokens > 0 && tokens !== (segment.words?.length ?? 0);
+      }).length,
     [processedSegments]
   );
+  /** True when every exported cue boundary is a measured ElevenLabs word. */
+  const hasExactTimings = processedSegments.length > 0 && roughLineCount === 0;
 
   // Generate real-time preview content
   const previewSrt = useMemo(() => {
@@ -1062,7 +1067,9 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                     className="flex items-center gap-1.5 text-amber-300"
                     title={
                       dubTimingStatus === 'done'
-                        ? "Some lines couldn't be matched to the dub's words, so their times are estimated"
+                        ? `${roughLineCount} ${roughLineCount === 1 ? "line couldn't" : "lines couldn't"} be matched to the dub's words, so ${roughLineCount === 1 ? 'its times are' : 'their times are'} estimated`
+                        : dubTimingFailure !== 'timeout' && dubTimingFailure !== 'stopped' && dubTimingFailure !== 'unaligned' && dubTimingMessage
+                        ? `The dub couldn't be timed: ${dubTimingMessage.slice(0, 200)}`
                         : {
                             timeout: `Timing took longer than ${DUB_TIMING_LIMIT_MS / 1000} s, so these times are estimated`,
                             stopped: 'Stopped, so these times are estimated',
@@ -1073,10 +1080,11 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                   >
                     <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
                     Rough timing
-                    {!onVoice && (
+                    {retryTiming && (
                       <button
                         type="button"
-                        onClick={retryDubTiming}
+                        onClick={retryTiming}
+                        title="Time the dub's words again"
                         className="h-6 px-2 flex items-center gap-1 rounded-md border border-slate-700 hover:bg-slate-800 text-[11.5px] text-slate-200 cursor-default"
                       >
                         <RefreshCw className="w-3 h-3" /> Retry

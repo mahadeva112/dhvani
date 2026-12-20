@@ -6,6 +6,8 @@ const RESYNC_MIN_LETTERS = 3;
 const RESYNC_WINDOW = 400;
 /** Below this share of the script's letters matched, the dub says something else: no timing at all. */
 const MIN_MATCHED = 0.6;
+/** A cue with more than this share of its letters not said gets no word timings: the dub says something else there. */
+const CUE_MISS_SHARE = 0.5;
 
 /**
  * Word timings for the dub's subtitles, from ElevenLabs forced alignment.
@@ -76,14 +78,43 @@ export const wordTimesForCues = (words, cues) => {
   missed.fill(1, at);
   if (matched < MIN_MATCHED * script.length) return null;
 
-  /** Cues with a word the dub didn't say as written: no word timings for them. */
+  /*
+   * A word the dub didn't say as written (skipped, said differently, or a
+   * direction like "pause" left in the text) costs only itself: it fills the
+   * gap between the measured words around it, and its cue keeps the measured
+   * times of the rest. Only a cue the dub mostly didn't say gets no words.
+   */
+  const missedLetters = tokens.map(() => 0);
+  const cueLetters = tokens.map(() => 0);
+  const unsureToken = new Set();
+  owner.forEach(([c, t], k) => {
+    cueLetters[c] += 1;
+    if (missed[k]) {
+      missedLetters[c] += 1;
+      unsureToken.add(`${c}:${t}`);
+    }
+  });
   const unsure = new Set();
-  missed.forEach((miss, k) => {
-    if (miss) unsure.add(owner[k][0]);
+  tokens.forEach((list, c) => {
+    const measured = list.filter((token, t) => token.start !== null && !unsureToken.has(`${c}:${t}`));
+    if (missedLetters[c] > 0 && (measured.length === 0 || missedLetters[c] > CUE_MISS_SHARE * cueLetters[c])) unsure.add(c);
   });
 
-  // A token with no letters (a dash, an audio tag) is not said: it sits,
-  // zero-length, where the word before it ended.
+  // A token with no letters (a dash, an audio tag), or one the dub didn't say,
+  // sits between the measured words around it: from where the word before it
+  // ended to where the next one starts (zero-length when there is none).
+  tokens.forEach((list, c) => {
+    const sure = (t) => list[t].start !== null && list[t].end !== null && !unsureToken.has(`${c}:${t}`);
+    list.forEach((token, t) => {
+      if (sure(t) || !lettersOf(token.text)) return;
+      let before = null;
+      for (let p = t - 1; p >= 0 && before === null; p -= 1) if (sure(p)) before = list[p].end;
+      let after = null;
+      for (let n = t + 1; n < list.length && after === null; n += 1) if (sure(n)) after = list[n].start;
+      token.start = before ?? after;
+      token.end = after !== null && before !== null ? Math.max(before, after) : token.start;
+    });
+  });
   let last = 0;
   for (const list of tokens) {
     for (const token of list) {

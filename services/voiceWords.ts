@@ -68,12 +68,24 @@ export const lineCuesOf = (bank: SyncBank, units: ReportUnit[], segments: AudioS
   return out;
 };
 
-/** The lines whose words are not known yet. */
-export const missingLines = (list: LineCues[], store: VoiceWordStore | null | undefined) => list.filter((item) => !store?.[item.key]);
+/**
+ * Marks a line lined up since a word the dub didn't say as written costs only
+ * that word (not its whole cue). A line lined up before that, with a cue that
+ * got no words, is lined up once more so its captions can be exact.
+ */
+const RETIMED = '|2';
+
+/** The lines whose words are not known yet, or were found by the older matching with a cue left without words. */
+export const missingLines = (list: LineCues[], store: VoiceWordStore | null | undefined) =>
+  list.filter((item) => {
+    const known = store?.[item.key];
+    if (!known) return true;
+    return !store?.[item.key + RETIMED] && known.some((words) => words.length === 0);
+  });
 
 /** Only the entries `list` still uses: older takes' words go once nothing points at them. */
 export const keptStore = (store: VoiceWordStore, list: LineCues[]): VoiceWordStore => {
-  const used = new Set(list.map((item) => item.key));
+  const used = new Set(list.flatMap((item) => [item.key, item.key + RETIMED]));
   return Object.fromEntries(Object.entries(store).filter(([key]) => used.has(key)));
 };
 
@@ -276,6 +288,9 @@ export const wordsByLine = (
       const words = got.get(`${l}:${c}`) || [];
       return words.map((word) => ({ text: word.text, start: Math.max(0, round3(word.start - offsets[l])), end: Math.max(0, round3(word.end - offsets[l])) }));
     });
+  });
+  lines.forEach((item) => {
+    out[item.key + RETIMED] = [];
   });
   return out;
 };

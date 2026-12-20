@@ -156,6 +156,11 @@ test('takes go out one after another and come back on their own clocks', async (
   ]);
   assert.deepEqual(back[list[1].key][0].map((word) => word.start), [0.1, 0.6]);
   assert.deepEqual(back[list[0].key][1], [], 'a cue the dub said otherwise gets no words');
+  // Found by the older matching with a cue left without words: lined up once more, then never again.
+  const older = { [list[0].key]: back[list[0].key], [list[1].key]: back[list[1].key] };
+  assert.deepEqual(missingLines(list, older).map((item) => item.line.key), ['L1']);
+  assert.deepEqual(missingLines(list, back), [], 'lined up since: not asked again');
+  assert.deepEqual(Object.keys(keptStore(back, list)).sort(), Object.keys(back).sort(), 'the marks stay with their lines');
   assert.equal(batchesOf(list, RATE).length, 1);
 });
 

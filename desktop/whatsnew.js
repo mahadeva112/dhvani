@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.222',
+    changes: [
+      'Subtitles stay on exact timing when a word in the text isn\'t said in the dub (such as "pause" left in a line): only that word is estimated, not its whole line. Projects timed before are timed once more by themselves.',
+      'When subtitles show Rough timing, its tooltip now says why (for example the ElevenLabs key has no credits left) and Retry is there for synced subtitles too.',
+    ],
+  },
+  {
     version: '1.5.221',
     changes: [
       'While Claude works in Dhvani, a panel in the bottom-right corner lists each step it takes, with the time and Stop. When it changes lines, Show and Undo sit right on that step. Make it small with the arrow; it no longer covers anything in the header.',

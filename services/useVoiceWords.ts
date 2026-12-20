@@ -58,11 +58,20 @@ export const useVoiceWords = ({
 }) => {
   const list = useMemo(() => (bank && units ? lineCuesOf(bank, units, segments) : []), [bank, units, segments]);
   const [attempt, setAttempt] = useState(0);
-  const unknown = useMemo(() => missingLines(list, store), [list, store]);
+  /** Set by Retry: lines with a cue that got no words, asked once more (each key leaves once its request is answered). */
+  const [again, setAgain] = useState<ReadonlySet<string>>(() => new Set());
+  const unknown = useMemo(() => {
+    const out = missingLines(list, store);
+    if (again.size === 0) return out;
+    const keys = new Set(out.map((item) => item.key));
+    return [...out, ...list.filter((item) => !keys.has(item.key) && again.has(item.key))];
+  }, [list, store, again]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const missing = useMemo(() => unknown.filter((item) => !refused.has(item.key)), [unknown, attempt]);
   const words = useMemo(() => (bank ? wordsOnTimeline(list, store, edits, bank.sampleRate) : new Map<string, (VoiceWord | null)[]>()), [list, store, edits, bank]);
   const [status, setStatus] = useState<VoiceWordsStatus>('idle');
+  /** Why the last lining up failed, as the server or ElevenLabs said it (a key without credits, no network…). */
+  const [error, setError] = useState<string | null>(null);
 
   const latest = useRef({ store, onStore, list, projectId });
   latest.current = { store, onStore, list, projectId };
@@ -77,6 +86,7 @@ export const useVoiceWords = ({
     const forProject = projectId;
     const timer = setTimeout(async () => {
       setStatus('timing');
+      setError(null);
       let failed = false;
       for (const batch of batchesOf(missing, bank.sampleRate)) {
         if (controller.signal.aborted) return;
@@ -95,9 +105,14 @@ export const useVoiceWords = ({
         } catch (err) {
           if (controller.signal.aborted) return;
           failed = true;
+          setError(String((err as { message?: string })?.message || 'The dub could not be timed.'));
           // A take that does not say its words is not asked again; a network or key error may pass.
           if ((err as { code?: string })?.code === 'dub_alignment_failed') batch.forEach((item) => refused.add(item.key));
           console.warn('Captions keep their estimated times for these lines:', err);
+        }
+        // Asked once after Retry: a line that still can't be matched is not asked again in a loop.
+        if (!controller.signal.aborted) {
+          setAgain((keys) => (batch.some((item) => keys.has(item.key)) ? new Set([...keys].filter((key) => !batch.some((item) => item.key === key))) : keys));
         }
       }
       if (!controller.signal.aborted) setStatus(failed ? 'failed' : 'done');
@@ -112,10 +127,12 @@ export const useVoiceWords = ({
 
   /** Asks again for lines that could not be lined up. */
   const retry = useCallback(() => {
-    for (const item of latest.current.list) refused.delete(item.key);
+    const { list: lines, store: kept } = latest.current;
+    for (const item of lines) refused.delete(item.key);
+    setAgain(new Set(lines.filter((item) => kept?.[item.key]?.some((words) => words.length === 0)).map((item) => item.key)));
     setAttempt((n) => n + 1);
   }, []);
 
   const shown: VoiceWordsStatus = missing.length > 0 && enabled ? (status === 'failed' ? 'failed' : 'timing') : status === 'timing' ? 'done' : status;
-  return { words, retry, status: shown, missing: missing.length };
+  return { words, retry, status: shown, missing: missing.length, error: shown === 'failed' ? error : null };
 };

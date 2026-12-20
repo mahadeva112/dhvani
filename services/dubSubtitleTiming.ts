@@ -59,6 +59,8 @@ interface TimingState {
   timings: DubWordTimings | null;
   status: DubTimingStatus;
   reason?: DubTimingFailure;
+  /** What the server or ElevenLabs said when the request failed. */
+  message?: string;
   startedAt: number;
 }
 
@@ -105,7 +107,7 @@ export const useDubWordTimings = (audioUrl: string | null | undefined, segments:
         // cannot be lined up with its script is remembered as such.
         const unaligned = err?.code === 'dub_alignment_failed';
         if (unaligned) settled.set(key, null);
-        setState({ key, timings: null, status: 'failed', reason: timedOut ? 'timeout' : unaligned ? 'unaligned' : 'error', startedAt: 0 });
+        setState({ key, timings: null, status: 'failed', reason: timedOut ? 'timeout' : unaligned ? 'unaligned' : 'error', message: err?.message ? String(err.message) : undefined, startedAt: 0 });
       })
       .finally(() => clearTimeout(limit));
 
@@ -134,6 +136,7 @@ export const useDubWordTimings = (audioUrl: string | null | undefined, segments:
     timings: current.timings,
     status: current.status,
     reason: current.reason,
+    message: current.message,
     startedAt: current.startedAt,
     loading: current.status === 'timing',
     retry,
