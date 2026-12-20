@@ -56,3 +56,6 @@ __pycache__/
 
 # Written into packaged apps by scripts/bundle-video.cjs; a copy here would make source runs download.
 mcp/runtime.json
+
+# Local reference clips and frames
+_ref3d/
