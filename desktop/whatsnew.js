@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.217',
+    changes: [
+      'Tags opens under its button in Review, as Check grammar does, and stays put; Expression (Off, Neutral, Natural) is picked there, and Dub settings show it with Change in Tags.',
+      'Natural no longer hears the original by itself: press Start (in Tags or by Dub & sync), or Dub hears what is left. A new Check tab finds opposite tags, repeats and too many in a line, with one-click fixes that never touch the words; Script has Auto, Yours, No tag and Problems filters.',
+      'Tick several lines to add or remove a tag on all of them at once, or put them back to the heard tags.',
+    ],
+  },
+  {
     version: '1.5.216',
     changes: [
       'Every text can be set by hand: a corner on the picture sizes the letters only (Shift: all of it), with Text size, Shape size and Effect size apart; click a bar, box or picture on the picture to change it alone, hide a shape, and set every ready-made title\'s room, bars, corners, tails and colours (Title parts).',
