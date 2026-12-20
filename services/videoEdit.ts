@@ -4,6 +4,7 @@
  * video, the synced dub, the subtitles timed to it); nothing here changes them.
  */
 
+import { cleanChroma, cleanGlitch, cleanRamp, glitchBursts, TILT_DEPTH } from '../server/lib/clipFx.js';
 import { normalizeMask } from './clipMask.ts';
 
 /**
@@ -78,6 +79,14 @@ export interface VideoInsert {
    * under one name. Each still plays and exports as itself; Break apart makes them single clips again.
    */
   compound?: { id: string; name: string };
+  /** A speed ramp: its speed changing over its time, points {t: seconds into the clip, v: speed 0.1–8} (server/lib/clipFx.js); its own sound is silent then. */
+  ramp?: { t: number; v: number }[] | null;
+  /** Green screen: this colour made see-through, its spill greyed (server/lib/clipFx.js chromaMatrix). */
+  chroma?: { color: string; strength: number; spill: number } | null;
+  /** Glitch bursts: colours split sideways with grain, about every `every` seconds. */
+  glitch?: { amount: number; every: number; seed: number } | null;
+  /** Motion blur, 0–1: frames blended in the MP4 (the preview softens keyframed moves along their way). */
+  motionBlur?: number;
 }
 
 /** The clips of the compound `id`, in time order. */
@@ -139,8 +148,8 @@ export const blurBox = (clip: Pick<VideoInsert, 'box'>) => ({ w: within(finite(c
 export const clipBlend = (clip: Pick<VideoInsert, 'blend'>): BlendMode => (isBlendMode(clip.blend) ? clip.blend : 'normal');
 
 /** The settings that can change over time. */
-export type KeyParam = 'zoom' | 'x' | 'y' | 'rotation' | 'opacity' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom';
-export const TRANSFORM_KEYS: KeyParam[] = ['zoom', 'x', 'y', 'rotation'];
+export type KeyParam = 'zoom' | 'x' | 'y' | 'rotation' | 'opacity' | 'cropLeft' | 'cropRight' | 'cropTop' | 'cropBottom' | 'tiltX' | 'tiltY';
+export const TRANSFORM_KEYS: KeyParam[] = ['zoom', 'x', 'y', 'rotation', 'tiltX', 'tiltY'];
 /** Crop's four sides, as keyframes (shares of the clip's own picture, 0–0.45). */
 export const CROP_KEYS: KeyParam[] = ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'];
 /** Every setting a clip (V2 and up) can key. */
@@ -291,6 +300,8 @@ export const transformAt = (base: ClipTransform, keys: ClipKeys | null | undefin
         x: keyValue(keys.x, t, base.x),
         y: keyValue(keys.y, t, base.y),
         rotation: keyValue(keys.rotation, t, base.rotation),
+        ...((keys.tiltX?.length || base.tiltX) && { tiltX: within(keyValue(keys.tiltX, t, base.tiltX ?? 0), -80, 80) }),
+        ...((keys.tiltY?.length || base.tiltY) && { tiltY: within(keyValue(keys.tiltY, t, base.tiltY ?? 0), -80, 80) }),
       }
     : base;
 /** The crop at `t`: each keyed side from its keyframes, the rest as `base`. */
@@ -390,6 +401,11 @@ export interface ClipTransform {
   x: number;
   y: number;
   rotation: number;
+  /** V1 only: motion blur 0–1 (the MP4 blends neighbouring frames). */
+  motionBlur?: number;
+  /** Turned in depth (3D), degrees: forward or back about its across line (tiltX), sideways about its up line (tiltY); unset flat. */
+  tiltX?: number;
+  tiltY?: number;
 }
 /** Shares of the clip's own picture cut off each side, 0–0.45. */
 export interface ClipCrop {
@@ -409,14 +425,27 @@ export const DISSOLVE_SECONDS = 1;
 
 const finite = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 const within = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-export const clipTransform = (clip: Pick<VideoInsert, 'transform'>): ClipTransform => ({
-  zoom: within(finite(clip.transform?.zoom, 1), 0.05, 8),
-  x: within(finite(clip.transform?.x, 0), -2, 2),
-  y: within(finite(clip.transform?.y, 0), -2, 2),
-  rotation: within(finite(clip.transform?.rotation, 0), -360, 360),
-});
+export const clipTransform = (clip: Pick<VideoInsert, 'transform'>): ClipTransform => {
+  const tiltX = within(finite(clip.transform?.tiltX, 0), -80, 80);
+  const tiltY = within(finite(clip.transform?.tiltY, 0), -80, 80);
+  return {
+    zoom: within(finite(clip.transform?.zoom, 1), 0.05, 8),
+    x: within(finite(clip.transform?.x, 0), -2, 2),
+    y: within(finite(clip.transform?.y, 0), -2, 2),
+    rotation: within(finite(clip.transform?.rotation, 0), -360, 360),
+    ...(tiltX && { tiltX }),
+    ...(tiltY && { tiltY }),
+  };
+};
+/** Whether a picture is turned in depth (drawn in 3D, frame by frame). */
+export const isTilted = (t: Pick<ClipTransform, 'tiltX' | 'tiltY'>, keys?: ClipKeys | null) => Boolean(t.tiltX || t.tiltY || keys?.tiltX?.length || keys?.tiltY?.length);
+/** The CSS that turns a picture in depth, after its move, turn and size: as the MP4's corners (server/lib/clipFx.js tiltPoint). */
+export const tiltCss = (t: Pick<ClipTransform, 'tiltX' | 'tiltY'>) => (t.tiltX || t.tiltY ? ` perspective(${TILT_DEPTH * 100}cqh) rotateY(${t.tiltY ?? 0}deg) rotateX(${t.tiltX ?? 0}deg)` : '');
 /** The main video's (V1's) size and place in the frame, from a saved value; unset fills the frame as it always has. */
-export const mainTransform = (raw: Partial<ClipTransform> | null | undefined): ClipTransform => clipTransform({ transform: raw ?? null });
+export const mainTransform = (raw: Partial<ClipTransform> | null | undefined): ClipTransform => ({
+  ...clipTransform({ transform: raw ?? null }),
+  ...(finite(raw?.motionBlur, 0) > 0 && { motionBlur: within(finite(raw?.motionBlur, 0), 0, 1) }),
+});
 /** Whether a size and place changes anything. */
 export const isMoved = ({ zoom, x, y, rotation }: ClipTransform) => Math.abs(zoom - 1) > 0.0005 || Math.abs(x) > 0.0005 || Math.abs(y) > 0.0005 || Math.abs(rotation % 360) > 0.005;
 /** The CSS that moves a picture filling its frame box as `t` says: the same as the MP4. */
@@ -1027,6 +1056,13 @@ export interface InsertLayer {
   blend?: BlendMode;
   stabilise?: boolean;
   mask?: import('./clipMask').ClipMask;
+  /** A speed ramp on the layer's own clock (seconds after `start`): its file's time is `from` + rampSource(…). */
+  ramp?: { t: number; v: number }[];
+  chroma?: { color: string; strength: number; spill: number };
+  /** Glitch bursts, seconds after `start`. */
+  glitch?: { a: number; b: number; shift: number }[];
+  glitchAmount?: number;
+  motionBlur?: number;
 }
 
 /** The shown clips' pictures, bottom track first, then by time: each covers the ones drawn before it. */
@@ -1036,7 +1072,8 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
   const dipOuts = new Map<string, { seconds: number; color: DipColor }>();
   const layers = shown.map((clip): InsertLayer => {
     const end = videoInsertEnd(clip, limit);
-    const speed = insertSpeed(clip);
+    const ramp = !clip.freeze && !clip.still ? cleanRamp(clip.ramp) : null;
+    const speed = ramp ? ramp[0].v : insertSpeed(clip);
     const keys = shiftKeys(cleanKeys(clip.keys), keyBase(clip));
     const length = Math.max(0, end - clip.start);
     let start = clip.start;
@@ -1085,6 +1122,14 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
       ...(clipBlend(clip) !== 'normal' && clip.still !== 'blur' && { blend: clipBlend(clip) }),
       ...(clip.stabilise && !clip.still && { stabilise: true }),
       ...(normalizeMask(clip.mask) && clip.still !== 'blur' && { mask: normalizeMask(clip.mask) }),
+      // Effects, on the layer's own clock: it may start a little before the clip does (a dissolve's lead).
+      ...(ramp && { ramp: ramp.map((p) => ({ t: ms(p.t + (clip.start - start)), v: p.v })) }),
+      ...(cleanChroma(clip.chroma) && clip.still !== 'blur' && { chroma: cleanChroma(clip.chroma)! }),
+      ...(cleanGlitch(clip.glitch) && clip.still !== 'blur' && {
+        glitch: glitchBursts(cleanGlitch(clip.glitch), end - clip.start).map((g) => ({ ...g, a: ms(g.a + (clip.start - start)), b: ms(g.b + (clip.start - start)) })),
+        glitchAmount: cleanGlitch(clip.glitch)!.amount,
+      }),
+      ...(finite(clip.motionBlur, 0) > 0 && clip.still !== 'blur' && { motionBlur: within(finite(clip.motionBlur, 0), 0, 1) }),
     };
   });
   // The clip before a dissolve plays on under the next one until the dissolve ends (holding its last frame past its file's end).

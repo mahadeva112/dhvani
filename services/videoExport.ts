@@ -321,6 +321,8 @@ export const exportVideoMp4 = async ({
       looks: looksForExport(looks, trim.start, trim.end),
       ...(cutFx.length > 0 && { cutFx: cutFx.filter((fx) => fx.at + fx.seconds / 2 > trim.start && fx.at - fx.seconds / 2 < trim.end) }),
       transform: transform && (isMoved(transform) || hasKeys(transformKeys)) ? transform : null,
+      // V1 motion blur (the MP4 blends neighbouring frames).
+      ...(transform?.motionBlur && { mainBlur: transform.motionBlur }),
       // V1 off (the eye on its head): its picture black under the clips.
       ...(videoTracks?.v1Off && { pictureOff: true }),
       // On the MP4's own clock (0 at the trim's start).
@@ -349,6 +351,12 @@ export const exportVideoMp4 = async ({
         blend: layer.blend,
         stabilise: layer.stabilise,
         mask: layer.mask,
+        // Effects (server/lib/clipFx.js), on the layer's own clock.
+        ramp: layer.ramp,
+        chroma: layer.chroma,
+        glitch: layer.glitch,
+        glitchAmount: layer.glitchAmount,
+        motionBlur: layer.motionBlur,
       })),
     };
     await apiPutBlobLines(

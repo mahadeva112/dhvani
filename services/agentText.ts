@@ -22,9 +22,11 @@ import {
 import { DECO_KINDS } from './textDeco.ts';
 import { PRESETS } from './motion/presets.ts';
 import { TEMPLATES, templateText } from './motion/templateText.ts';
+import { KINETIC_STYLES } from './kineticText.ts';
+import { FONT_KINDS, faceFor } from './fontKinds.ts';
 
 /** The lists dhvani_app_text_options can give. */
-export const TEXT_OPTION_LISTS = ['effects', 'animIn', 'animOut', 'loops', 'titles', 'templates', 'motionPresets', 'behindPresets', 'decorations'] as const;
+export const TEXT_OPTION_LISTS = ['effects', 'animIn', 'animOut', 'loops', 'titles', 'templates', 'motionPresets', 'behindPresets', 'decorations', 'kineticStyles', 'fontKinds'] as const;
 export type TextOptionList = (typeof TEXT_OPTION_LISTS)[number];
 
 const matches = (search: string | undefined, ...fields: (string | undefined)[]) => {
@@ -45,6 +47,17 @@ export const textOptions = (list?: string, search?: string) => {
     motionPresets: () => PRESETS.map(({ id, name, family, desc }) => ({ id, name, family, desc })),
     behindPresets: () => BEHIND_PRESETS.map(({ id, label, text, effect, animIn }) => ({ id, label, sample: text, effect, animIn })),
     decorations: () => DECO_KINDS.map(({ id, label, hint }) => ({ id, label, hint })),
+    kineticStyles: () => KINETIC_STYLES.map(({ id, label, hint }) => ({ id, label, hint })),
+    // Each kind of face, and the font it is drawn in on this computer for Latin, Hindi and Bangla words.
+    fontKinds: () =>
+      FONT_KINDS.map(({ id, label, hint }) => ({
+        id,
+        label,
+        hint,
+        latin: faceFor(id, 'Aa'),
+        hindi: faceFor(id, 'हिन्दी'),
+        bangla: faceFor(id, 'বাংলা'),
+      })),
   };
   if (!list) {
     return {

@@ -443,6 +443,12 @@ export const davinciInserts = ({
       const where = `The clip at ${at(clip.start)} on V${insertTrack(clip)}`;
       if (kind && kind !== 'dissolve' && kind !== 'black' && kind !== 'white') leftOut.push(`${where} comes in with ${WIPE_NAMES[kind] ?? 'a wipe'}: Resolve gets a cross dissolve there`);
       if (clip.mask) leftOut.push(`${where} has a mask: its whole picture shows in Resolve. Draw it again with a Window on the Color page`);
+      // Effects Dhvani draws itself (server/lib/clipFx.js): Resolve gets the clip plain, with a note of Resolve's own tool for each.
+      if (clip.ramp?.length) leftOut.push(`${where} has a speed ramp: Resolve plays it at one speed. Ramp it there with Retime Curve`);
+      if (clip.chroma) leftOut.push(`${where} has its ${clip.chroma.color} taken out (green screen): key it in Resolve with the 3D Keyer`);
+      if (clip.glitch) leftOut.push(`${where} glitches: add Resolve's own glitch (Fusion or an OpenFX) there`);
+      if (clip.motionBlur) leftOut.push(`${where} has motion blur: turn on Motion Blur in Resolve's Inspector`);
+      if (clip.transform?.tiltX || clip.transform?.tiltY || clip.keys?.tiltX?.length || clip.keys?.tiltY?.length) leftOut.push(`${where} is tilted in 3D: Resolve shows it flat. Use a 3D transform in Fusion there`);
       out.clips.push({
         file,
         track: insertTrack(clip),

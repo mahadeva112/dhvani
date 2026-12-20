@@ -6,6 +6,7 @@ import { findScenes, makeProxy, proxyHeightFor, SCENE_LEVELS, type AnalyseProgre
 import { reframeKeys, sampleTimes, subjectIn, trackKeys, type SubjectSample } from '../services/autoReframe';
 import { cutPerson, loadPersonCutout, openHiddenVideo, seekVideo } from '../services/personCutout';
 import type { FrameKey } from '../services/videoFrame';
+import { grayOf, spotKeys, trackSpot, type Gray } from '../services/spotTrack';
 
 /*
  * Video edit's auto tools (pack 8): Scene detect (cut V1 where the shots
@@ -419,7 +420,8 @@ export const ReframeRow: React.FC<{ reframer: Reframer }> = ({ reframer }) => (
 export interface TextTracker {
   progress: number | null;
   note: string | null;
-  run: (what: { url: string; start: number; end: number; x: number; y: number }, onKeys: (keys: { x: { t: number; v: number }[]; y: { t: number; v: number }[] }) => void) => void;
+  /** mode 'spot': the thing under x, y (anything: a hand, a ball, a sign) instead of the person. */
+  run: (what: { url: string; start: number; end: number; x: number; y: number; mode?: 'person' | 'spot' }, onKeys: (keys: { x: { t: number; v: number }[]; y: { t: number; v: number }[] }) => void) => void;
   stop: () => void;
 }
 
@@ -442,6 +444,36 @@ export const useTextTracker = (): TextTracker => {
     void (async () => {
       let video: HTMLVideoElement | null = null;
       try {
+        if (what.mode === 'spot') {
+          // The thing under the point, fifteen times a second, in a small copy of each frame.
+          video = await openHiddenVideo(what.url);
+          const w = 320;
+          const h = Math.max(2, Math.round((w * (video.videoHeight || 9)) / (video.videoWidth || 16)));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+          const frames: { t: number; gray: Gray }[] = [];
+          const steps: number[] = [];
+          for (let t = what.start; t < what.end - 1e-6; t += 1 / 15) steps.push(Math.round(t * 1000) / 1000);
+          for (let n = 0; n < steps.length; n++) {
+            if (controller.signal.aborted) throw new DOMException('Stopped', 'AbortError');
+            await seekVideo(video, Math.min(steps[n], Math.max(0, (video.duration || steps[n]) - 0.05)), controller.signal);
+            ctx.drawImage(video, 0, 0, w, h);
+            frames.push({ t: steps[n], gray: grayOf(ctx.getImageData(0, 0, w, h).data, w, h) });
+            if (n % 3 === 0) setProgress((n / steps.length) * 0.9);
+          }
+          const found = trackSpot(frames, { x: what.x, y: what.y });
+          const spot = spotKeys(found, what.start, { x: what.x, y: what.y });
+          const lost = found.filter((f) => f.x === null).length;
+          if (!spot) {
+            setNote('Nothing to follow was found under it: put it right on the thing (a part with some detail), then try again.');
+            return;
+          }
+          onKeys(spot);
+          setNote(`Following the thing under it: ${spot.x.length} places${lost ? ` (lost in ${lost} frames: it holds there)` : ''} · Ctrl + Z takes them back`);
+          return;
+        }
         const [segmenter, v] = await Promise.all([loadPersonCutout(), openHiddenVideo(what.url)]);
         video = v;
         const times: number[] = [];

@@ -54,7 +54,7 @@ export const textScript = (text: string | undefined | null): TextScript | null =
  * Mac. Offered in the caption font list when this computer has them.
  */
 export const SCRIPT_FONTS: Record<string, string[]> = {
-  Devanagari: ['Nirmala UI', 'Mangal', 'Aparajita', 'Kokila', 'Utsaah', 'Sanskrit Text', 'Kohinoor Devanagari', 'ITF Devanagari', 'Devanagari Sangam MN', 'Devanagari MT', 'Shree Devanagari 714', 'Noto Sans Devanagari', 'Noto Serif Devanagari', 'Poppins', 'Hind', 'Mukta', 'Baloo 2', 'Tiro Devanagari Hindi'],
+  Devanagari: ['Khand', 'Teko', 'Nirmala UI', 'Mangal', 'Aparajita', 'Kokila', 'Utsaah', 'Sanskrit Text', 'Kohinoor Devanagari', 'ITF Devanagari', 'Devanagari Sangam MN', 'Devanagari MT', 'Shree Devanagari 714', 'Noto Sans Devanagari', 'Noto Serif Devanagari', 'Poppins', 'Hind', 'Mukta', 'Baloo 2', 'Tiro Devanagari Hindi'],
   Bengali: [
     'Nirmala UI', 'Vrinda', 'Shonar Bangla', 'Kohinoor Bangla', 'Bangla Sangam MN', 'Bangla MN',
     'Noto Sans Bengali', 'Noto Sans Bengali Black', 'Noto Sans Bengali ExtraBold', 'Noto Sans Bengali Condensed Black', 'Noto Sans Bengali ExtraCondensed Black',

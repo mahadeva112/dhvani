@@ -1296,10 +1296,14 @@ const TEXT_LOOK_HELP =
   'preset (a MotionCaption animation id, which plays instead of animIn/animOut/loop; "" takes it off), ' +
   'tune {speed, out: preset|none|fade|slide|zoom, outMs, stepMs, order: ltr|rtl|center|random, easeIn, easeOut [x1,y1,x2,y2]}, ' +
   'behind (true: on T2 behind the person, cut out of each frame), edge (0-1, the cut\'s softness), grow (-1..1), ' +
-  'words {"<word index>": {color, scale 0.3-3, box (hex), raise (em)}} (word index counts across the lines from 0), ' +
+  'words {"<word index>": {color, scale 0.3-3, box (hex), raise (em), font, italic, weight 100-900, wide 0.4-2 (narrower <1: a condensed headline word), ' +
+  'effect, accent, glow (hex: a glow of that colour round it), glowSize 0.05-3, blur (font heights), opacity, ' +
+  'at (seconds after the text\'s start when this word comes in: words appear one at a time, as said), in (any animIn id; letter ones move its letters), inSeconds, ' +
+  'keys {dx, dy (its own font heights), scale, rotation, opacity, blur, glow: [{t (seconds after its at), v, e}]}}} (word index counts across the lines from 0; ' +
+  'any reel\'s word-by-word motion is made of these), ' +
   'frame {w (share of picture width), h, valign: top|middle|bottom, pad}, ' +
   'swaps [{at (seconds after its start), text}] (its words change in place at that time, with a quick flash: NEW then OLD), ' +
-  'keys {x, y, scale, rotation, opacity: [{t (seconds after its start), v, e: linear|in|out|inOut|hold}]} (keyframes: it moves, grows, turns, fades along them; x, y as its own 0-1), ' +
+  'keys {x, y, scale, rotation, opacity, blur (font heights, 0-3), glow (0-3): [{t (seconds after its start), v, e: linear|in|out|inOut|hold}]} (keyframes: it moves, grows, turns, fades, softens, lights along them; x, y as its own 0-1; a block pushed back out of focus = scale down + blur up + opacity down), ' +
   'shade {weight 300-900, italic, underline, textCase: as|upper|lower|title, align: left|center|right, tracking, lineHeight, wordSpacing, lines: keep|1|2|auto, maxWidth, opacity, ' +
   'gradient {on, color, angle}, stroke {on, width (em, 0-0.5: 0.06 thin, 0.15 heavy), color, outside, opacity, soft}, ' +
   'shadow {on, blur (em, 0-2), distance (em, 0-1), angle, opacity, color}, glow {on, ...}, ' +
@@ -1391,6 +1395,33 @@ server.registerTool(
   tool(async ({ projectId, textId, change, picturePath, backdropPath }) =>
     text(await inApp('edit_text', { projectId, textId, change: withPictures(change, { picturePath, backdropPath }) }))
   )
+);
+
+server.registerTool(
+  'dhvani_app_kinetic_text',
+  {
+    title: 'Kinetic type from speech',
+    description:
+      'Makes reel-style kinetic text from what is said: blocks of a few words that build word by word as each is spoken, a big word (narrow headline face) ' +
+      'and a soft word (slanted serif, warm glow), the block before pushed back out of focus as the next comes in. Works in every script (Hindi, Bangla… get faces ' +
+      'that draw them; words are never changed). lines are the words said with their times (from dhvani_app_captions or the dub\'s lines); each line may carry ' +
+      'words [{text, start, end}] for exact word times, else they are spread by length. Mark words by hand: *word* = big, _word_ = soft. ' +
+      'style: reelStack (default), popWords, slamWord, softRise, typeOn (dhvani_app_text_options list "kineticStyles"). Every block is an ordinary text ' +
+      '(word looks + keyframes), so dhvani_app_edit_text can change anything after. replace: true takes away the kinetic texts made before. One undo step. Free.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      lines: z
+        .array(z.object({ text: z.string(), start: z.number().min(0), end: z.number().min(0), words: z.array(z.object({ text: z.string(), start: z.number(), end: z.number() })).optional() }))
+        .min(1),
+      style: z.string().optional(),
+      y: z.number().min(0).max(1).optional().describe('Where blocks sit, 0-1 down the picture.'),
+      size: z.number().min(2).max(30).optional().describe('Plain words\' height, % of the picture.'),
+      behind: z.boolean().optional().describe('Behind the person (cut out over the text).'),
+      replace: z.boolean().optional(),
+    },
+    annotations: IN_APP_CHANGE,
+  },
+  tool(async (args) => text(await inApp('kinetic_text', args)))
 );
 
 server.registerTool(

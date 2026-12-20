@@ -1,7 +1,24 @@
 import { DEFAULT_MOTION_SETTINGS, PRESETS, letterAt, playFor, wholeAt, type MotionOut, type MotionSettings } from './motion/play.ts';
-import { graphemes, inPose, TEXT_INS, type TextIn, type TextItem } from './textOverlay.ts';
+import { graphemes, inPose, normalizeTextKeys, TEXT_INS, type TextIn, type TextItem, type TextKey, type TextKeys } from './textOverlay.ts';
 export { normalizeCopy, type TextCopy } from './textOverlay.ts';
 import { textOutFor, type FoundLook, type FoundMotion, type Presence, type ShareBox } from './screenText.ts';
+import { faceFor, type FontKind } from './fontKinds.ts';
+
+/**
+ * The kind of face a reference text is in, from how wide its letters are
+ * against how tall its lines are: narrow letters are a condensed headline
+ * face, wide ones a round display face, the rest a plain sans. (Serif and
+ * slant can't be told from its box: pick those by hand.)
+ */
+export const guessFontKind = (box: ShareBox, text: string, aspect: number): FontKind => {
+  const lines = Math.max(1, text.split('\n').length);
+  const longest = Math.max(1, ...text.split('\n').map((l) => graphemes(l).length));
+  const perLetter = (box.w * aspect) / longest / Math.max(1e-4, box.h / lines);
+  // Devanagari and Bengali letters run wider than Latin ones for the same height.
+  const indic = /[\u0900-\u0dff]/.test(text) ? 1.25 : 1;
+  const r = perLetter / indic;
+  return r < 0.42 ? 'condensed' : r > 0.72 ? 'display' : 'sans';
+};
 
 /*
  * Copy an animation from a reference: a text on a video (the project's own,
@@ -81,9 +98,10 @@ export const trimTrace = (frames: TraceFrame[]): TraceFrame[] => {
 
 /** One animation Video edit can draw, and how it was fitted: speed (a preset), length (an In), letter gap. */
 export interface MotionMatch {
-  /** 'preset:<id>' or 'in:<id>'. */
+  /** 'preset:<id>', 'in:<id>' or 'exact'. */
   key: string;
-  kind: 'preset' | 'in';
+  /** 'exact': the reference's own measured motion, as keyframes (any motion, even one no animation here makes). */
+  kind: 'preset' | 'in' | 'exact';
   id: string;
   name: string;
   family: string;
@@ -256,6 +274,53 @@ export const matchMotion = (trace: MotionTrace, top = 4): MotionMatch[] => {
   return found.sort((a, b) => b.score - a.score).slice(0, top);
 };
 
+/* ---------- the exact motion, as keyframes ---------- */
+
+/** A list of keys with the ones a straight line through their neighbours already gives left out (within `tol`). */
+const thin = (keys: TextKey[], tol: number): TextKey[] => {
+  if (keys.length <= 2) return keys;
+  const out: TextKey[] = [keys[0]];
+  for (let i = 1; i < keys.length - 1; i++) {
+    const a = out[out.length - 1];
+    const c = keys[i + 1];
+    const b = keys[i];
+    const along = a.v + ((c.v - a.v) * (b.t - a.t)) / Math.max(1e-6, c.t - a.t);
+    if (Math.abs(along - b.v) > tol) out.push(b);
+  }
+  out.push(keys[keys.length - 1]);
+  // A list that never moves is no keys at all.
+  return out.every((k) => Math.abs(k.v - out[0].v) <= tol) ? [] : out;
+};
+
+/**
+ * The reference's coming in as the text's own keyframes, frame by frame from
+ * when it first shows: where its middle is (x, y, from where it settles at
+ * `at`), how big (its width against all there) and how much shows (its ink).
+ * Whatever moved it (a path, a bounce, a wobble no animation here makes), the
+ * copy moves the same. A frame's keys a straight line already gives are left
+ * out. Times are seconds from the copy's start.
+ */
+export const traceKeys = (trace: MotionTrace, at: { x: number; y: number }): TextKeys | undefined => {
+  const frames = trimTrace(trace.frames);
+  if (!frames.length) return undefined;
+  const t = (i: number) => Math.round(i * trace.step * 1000) / 1000;
+  const xs = Math.max(0.01, trace.boxH) / Math.max(0.1, trace.aspect);
+  const ys = Math.max(0.01, trace.boxH);
+  const list = (v: (f: TraceFrame) => number) => [...frames.map((f, i) => ({ t: t(i), v: v(f) })), { t: t(frames.length), v: v(SETTLED) }];
+  return normalizeTextKeys({
+    x: thin(list((f) => at.x + f.dx * xs), 0.002),
+    y: thin(list((f) => at.y + f.dy * ys), 0.002),
+    scale: thin(list((f) => (f.ink <= 0.04 ? 0.05 : clamp(f.scale, 0.05, 10))), 0.02),
+    opacity: thin(list((f) => clamp(f.ink, 0, 1)), 0.03),
+  });
+};
+
+/** The exact motion as a choice beside the animations: how alike is how close its keys come to the trace (it is the trace, less what was thinned). */
+export const exactMatch = (trace: MotionTrace): MotionMatch | null => {
+  if (trimTrace(trace.frames).length < 2) return null;
+  return { key: 'exact', kind: 'exact', id: 'exact', name: 'Exact (as measured)', family: 'Measured', score: 99, seconds: trimTrace(trace.frames).length * trace.step };
+};
+
 /* ---------- the copy put on a text ---------- */
 
 /** How a copied text goes, from how the reference went: MotionCaption's way out and its length. */
@@ -299,6 +364,8 @@ export const copiedText = (opts: {
   auto?: boolean;
   hide?: boolean;
   aspect?: number;
+  /** The reference's measured coming in, for the exact motion. */
+  trace?: MotionTrace;
 }): TextItem => {
   const { match, look } = opts;
   const box: ShareBox = look.box;
@@ -306,8 +373,16 @@ export const copiedText = (opts: {
   const words = opts.text.trim();
   const letters = Math.max(1, graphemes(words.replace(/\n/g, '')).length);
   const out = outFor(look.out);
+  const exactKeys = match.kind === 'exact' && opts.trace ? traceKeys(opts.trace, { x: box.x + box.w / 2, y: box.y + box.h / 2 }) : undefined;
   const motion: Partial<TextItem> =
-    match.kind === 'preset'
+    match.kind === 'exact'
+      ? {
+          ...(exactKeys ? { keys: exactKeys } : {}),
+          animIn: 'none',
+          animOut: look.out && look.out.kind !== 'cut' ? textOutFor(look.out) : 'none',
+          outSeconds: clamp(look.out?.seconds ?? 0.3, 0.1, 1.5),
+        }
+      : match.kind === 'preset'
       ? {
           preset: match.id,
           tune: {
@@ -347,7 +422,11 @@ export const copiedText = (opts: {
     x: box.x + box.w / 2,
     y: box.y + box.h / 2,
     size: clamp(lineH * 100 * 0.85, 2, 30),
-    font: opts.font ?? 'Nirmala UI',
+    // The reference's kind of face, in one that draws these words (Hindi, Bangla…).
+    ...(() => {
+      const face = opts.font ? { font: opts.font } : faceFor(guessFontKind(box, opts.from, opts.aspect ?? 16 / 9), words);
+      return { font: face.font, ...('weight' in face && face.weight ? { shade: { weight: face.weight } } : {}), ...('wide' in face && face.wide ? { words: Object.fromEntries(words.split(/\s+/).filter(Boolean).map((_, i) => [String(i), { wide: face.wide }])) } : {}) };
+    })(),
     bold: true,
     color: look.textColor || '#ffffff',
     accent: '#000000',

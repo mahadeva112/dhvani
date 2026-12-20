@@ -38,6 +38,7 @@ const CUT_SWATCH: Record<CutFxKind, string> = {
   lightLeak: `linear-gradient(90deg,${A},#ffb347 40%,#ff6f61 60%,${B})`,
   flash: `linear-gradient(90deg,${A},#fff 45% 55%,${B})`,
   dip: `linear-gradient(90deg,${A},#000 45% 55%,${B})`,
+  glitch: `linear-gradient(90deg,${A} 40%,#ff2d55 40% 46%,#22d3ee 46% 52%,${B} 52%)`,
 };
 
 

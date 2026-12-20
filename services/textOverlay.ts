@@ -8,13 +8,16 @@
  * letter motion never breaks a conjunct: it moves whole letters (graphemes).
  */
 
+import { TILT_DEPTH, tiltPoint } from '../server/lib/clipFx.js';
 import { DEFAULT_MOTION_SETTINGS, frameMs, letterAt, lettersMoveAt, playFor, presetById, wholeAt, type MotionSettings, type Played } from './motion/play.ts';
 import { normalizeBezier } from './captionStyle.ts';
 import { drawLottie, normalizeLottie, type TextLottie } from './lottieLayer.ts';
 import { decoFrameKey, paintBackdrop, paintDecoBack, paintLetterbox, paintParticles, paintPicture, paintSweep } from './textDeco.ts';
 import { applyCase, gradientFill, normalizeShade, paintBox, paintOver, paintUnder, paintUnderline, runBox, setTextSpacing, wrapLines, type ShadeLayers, type TextShade } from './textShade.ts';
 
-export type TextEffect = 'plain' | 'gold' | 'neon' | 'outline' | 'shadow' | 'box' | 'glow' | 'extrude' | 'gradient' | 'echo' | 'split' | 'deep';
+export type TextEffect = 'plain' | 'gold' | 'neon' | 'outline' | 'shadow' | 'box' | 'glow' | 'extrude' | 'gradient' | 'echo' | 'split' | 'deep' | 'fire' | 'water';
+/** Effects that move by themselves (flames, running water): drawn afresh every frame. */
+export const LIVE_EFFECTS = new Set<TextEffect>(['fire', 'water']);
 export type TextIn =
   | 'none'
   | 'fade'
@@ -143,11 +146,15 @@ export interface TextItem {
   /** Keyframes: its place, size, turn and opacity over its time (TextKeys). */
   keys?: TextKeys;
   /** Set when its keys follow something in the picture (Track): what, for the Inspector to say. */
-  tracked?: 'person' | 'face';
+  tracked?: 'person' | 'face' | 'thing';
   /** A Lottie animation drawn at its place, `size` × 3 % of the picture tall (services/lottieLayer.ts). */
   lottie?: TextLottie;
   /** The font its Indian letters (Bangla, Hindi…) are drawn in when `font` has none: a display font has only Latin letters. */
   scriptFont?: string;
+  /** Turned in depth (3D), degrees: tipped forward or back (x), turned sideways (y); its keys tiltX and tiltY move it. */
+  tilt?: { x: number; y: number };
+  /** Made by Kinetic text from speech: on the K lanes, row `row` (blocks shown together take turns, so none overlap on a lane). */
+  kinetic?: { row: number };
 }
 
 export interface TextSwap {
@@ -158,12 +165,13 @@ export interface TextSwap {
 /**
  * A text's keyframes: where it is (x, y as its own x and y, 0-1), how big
  * (scale, 1 as set), turned (rotation, degrees, added to its own) and how
- * much shows (opacity 0-1), at `t` seconds after its start. Between two keys
+ * much shows (opacity 0-1), how soft (blur, in font heights) and how lit
+ * (glow, 0-3), at `t` seconds after its start. Between two keys
  * it moves as `e` says (linear, in, out, inOut, hold), the same in the
  * preview and the MP4. Its animation in and out plays on top.
  */
-export type TextKeyParam = 'x' | 'y' | 'scale' | 'rotation' | 'opacity';
-export const TEXT_KEY_PARAMS: TextKeyParam[] = ['x', 'y', 'scale', 'rotation', 'opacity'];
+export type TextKeyParam = 'x' | 'y' | 'scale' | 'rotation' | 'opacity' | 'blur' | 'glow' | 'tiltX' | 'tiltY';
+export const TEXT_KEY_PARAMS: TextKeyParam[] = ['x', 'y', 'scale', 'rotation', 'opacity', 'blur', 'glow', 'tiltX', 'tiltY'];
 export type TextKeyEase = 'linear' | 'in' | 'out' | 'inOut' | 'hold';
 export interface TextKey {
   t: number;
@@ -172,7 +180,7 @@ export interface TextKey {
 }
 export type TextKeys = Partial<Record<TextKeyParam, TextKey[]>>;
 
-const KEY_RANGE: Record<TextKeyParam, [number, number]> = { x: [-0.5, 1.5], y: [-0.5, 1.5], scale: [0.05, 10], rotation: [-3600, 3600], opacity: [0, 1] };
+const KEY_RANGE: Record<TextKeyParam, [number, number]> = { x: [-0.5, 1.5], y: [-0.5, 1.5], scale: [0.05, 10], rotation: [-3600, 3600], opacity: [0, 1], blur: [0, 3], glow: [0, 3], tiltX: [-80, 80], tiltY: [-80, 80] };
 const textEase = (e: TextKeyEase | undefined, u: number) => {
   const p = Math.min(1, Math.max(0, u));
   return e === 'in' ? p * p : e === 'out' ? 1 - (1 - p) ** 2 : e === 'inOut' ? p * p * (3 - 2 * p) : e === 'hold' ? 0 : p;
@@ -286,28 +294,215 @@ export const normalizeCopy = (raw: unknown): TextCopy | undefined => {
   };
 };
 
-/** One word's own look in a text: its colour, size against the rest, a box behind it, and a lift (em; up is +). */
+/**
+ * One word's own look in a text: its colour, size against the rest, a box
+ * behind it, and a lift (em; up is +); its own font, slant, weight and width
+ * (a condensed headline word); its own effect and glow; and, for a text whose
+ * words come one at a time (kinetic type), when it comes in (`at`, seconds
+ * after the text's start), how (`in`, any In motion) and its own keyframes
+ * from then on. A word with no `at` shows with the text, as before.
+ */
 export interface TextWordLook {
   color?: string;
   scale?: number;
   box?: string;
   raise?: number;
+  /** Its own font family (the text's font for the rest). */
+  font?: string;
+  italic?: boolean;
+  /** 100–900. */
+  weight?: number;
+  /** Its width against as drawn: under 1 narrower (a condensed face), over 1 wider. */
+  wide?: number;
+  /** Its own effect and the effect's second colour. */
+  effect?: TextEffect;
+  accent?: string;
+  /** A glow of this colour round it, always on; `glowSize` how wide (× its height, 0.6 when unset). */
+  glow?: string;
+  glowSize?: number;
+  /** Still softness (font heights) and opacity (0–1) of its own. */
+  blur?: number;
+  opacity?: number;
+  /** Seconds after the text's start when it comes in; absent: with the text. */
+  at?: number;
+  /** How it comes in (any In motion; letter by letter ones move its own letters). */
+  in?: TextIn;
+  /** How long coming in takes (0.25 s when unset). */
+  inSeconds?: number;
+  /** Its own keyframes, timed from `at` (or the text's start). */
+  keys?: WordKeys;
 }
+
+/**
+ * A word's own keyframes: shifted (dx, dy in its own font heights), grown
+ * (scale, 1 as set), turned (rotation, degrees), opacity (0–1), softened
+ * (blur, font heights) and lit (glow, 0–3), on top of its coming in.
+ */
+export type WordKeyParam = 'dx' | 'dy' | 'scale' | 'rotation' | 'opacity' | 'blur' | 'glow';
+export const WORD_KEY_PARAMS: WordKeyParam[] = ['dx', 'dy', 'scale', 'rotation', 'opacity', 'blur', 'glow'];
+export type WordKeys = Partial<Record<WordKeyParam, TextKey[]>>;
+const WORD_KEY_RANGE: Record<WordKeyParam, [number, number]> = { dx: [-40, 40], dy: [-40, 40], scale: [0, 20], rotation: [-3600, 3600], opacity: [0, 1], blur: [0, 3], glow: [0, 3] };
+
+const keyList = (raw: unknown, lo: number, hi: number): TextKey[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const keys = raw
+    .filter((k): k is TextKey => Boolean(k) && Number.isFinite((k as TextKey).t) && Number.isFinite((k as TextKey).v))
+    .map((k) => ({ t: Math.round(Math.max(0, k.t) * 1000) / 1000, v: Math.min(hi, Math.max(lo, k.v)), ...(k.e && ['in', 'out', 'inOut', 'hold'].includes(k.e) ? { e: k.e } : {}) }))
+    .sort((a, b) => a.t - b.t)
+    .filter((k, n, all) => n === 0 || k.t - all[n - 1].t > 0.005)
+    .slice(0, 2000);
+  return keys.length ? keys : undefined;
+};
+
+const normalizeWordKeys = (raw: unknown): WordKeys | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: WordKeys = {};
+  for (const p of WORD_KEY_PARAMS) {
+    const list = keyList((raw as Record<string, unknown>)[p], ...WORD_KEY_RANGE[p]);
+    if (list) out[p] = list;
+  }
+  return Object.keys(out).length ? out : undefined;
+};
 
 const normalizeWordLooks = (raw: unknown): Record<string, TextWordLook> | undefined => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const out: Record<string, TextWordLook> = {};
+  const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (!/^\d+$/.test(k) || !v || typeof v !== 'object') continue;
     const w = v as Record<string, unknown>;
     const look: TextWordLook = {};
     if (typeof w.color === 'string' && HEX.test(w.color)) look.color = w.color.toLowerCase();
-    if (typeof w.scale === 'number' && Number.isFinite(w.scale) && w.scale !== 1) look.scale = Math.min(3, Math.max(0.3, w.scale));
+    if (fin(w.scale) && w.scale !== 1) look.scale = Math.min(3, Math.max(0.3, w.scale));
     if (typeof w.box === 'string' && HEX.test(w.box)) look.box = w.box.toLowerCase();
-    if (typeof w.raise === 'number' && Number.isFinite(w.raise) && w.raise !== 0) look.raise = Math.min(3, Math.max(-3, w.raise));
+    if (fin(w.raise) && w.raise !== 0) look.raise = Math.min(3, Math.max(-3, w.raise));
+    if (typeof w.font === 'string' && w.font.trim() && w.font.length <= 120) look.font = w.font.trim();
+    if (typeof w.italic === 'boolean') look.italic = w.italic;
+    if (fin(w.weight)) look.weight = Math.round(Math.min(900, Math.max(100, w.weight)) / 100) * 100;
+    if (fin(w.wide) && w.wide !== 1) look.wide = Math.min(2, Math.max(0.4, w.wide));
+    if (TEXT_EFFECTS.some((e) => e.id === w.effect)) look.effect = w.effect as TextEffect;
+    if (typeof w.accent === 'string' && HEX.test(w.accent)) look.accent = w.accent.toLowerCase();
+    if (typeof w.glow === 'string' && HEX.test(w.glow)) look.glow = w.glow.toLowerCase();
+    if (fin(w.glowSize)) look.glowSize = Math.min(3, Math.max(0.05, w.glowSize));
+    if (fin(w.blur) && w.blur > 0) look.blur = Math.min(3, w.blur);
+    if (fin(w.opacity) && w.opacity < 1) look.opacity = Math.max(0, w.opacity);
+    if (fin(w.at) && w.at >= 0) look.at = Math.round(Math.min(1e4, w.at) * 1000) / 1000;
+    if (TEXT_INS.some((m) => m.id === w.in)) look.in = w.in as TextIn;
+    if (fin(w.inSeconds)) look.inSeconds = Math.min(3, Math.max(0.02, w.inSeconds));
+    const keys = normalizeWordKeys(w.keys);
+    if (keys) look.keys = keys;
     if (Object.keys(look).length) out[k] = look;
   }
   return Object.keys(out).length ? out : undefined;
+};
+
+/** Whether a text's words come in one at a time or move on their own, or it burns or ripples (drawn afresh every frame while it shows). */
+export const textKinetic = (item: Pick<TextItem, 'words'> & { effect?: TextEffect }) =>
+  Boolean(item.effect && LIVE_EFFECTS.has(item.effect)) ||
+  Boolean(item.words && Object.values(item.words).some((w) => w.at !== undefined || w.keys || (w.effect && LIVE_EFFECTS.has(w.effect)) || (w.in && w.in !== 'none')));
+
+/** The moment being drawn, ms after the text's start: what fire and water move by (set by drawFlat). */
+let paintMs = 0;
+
+/**
+ * Fire: the letters lit from below (white-yellow to orange to red at their
+ * tops), a flickering orange glow, and soft flame tongues rising off them;
+ * water: deep blue to light, a bright band running across and ripples of
+ * light. Both drawn on a small layer of their own so the light stays on the
+ * letters. `t` is seconds.
+ */
+const paintElement = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x: number, y: number, fontPx: number) => {
+  const t = paintMs / 1000;
+  const align = ctx.textAlign;
+  const w = ctx.measureText(text).width;
+  const left = align === 'center' ? x - w / 2 : align === 'right' || align === 'end' ? x - w : x;
+  const pad = Math.ceil(fontPx * 0.9);
+  const lw = Math.max(1, Math.ceil(w + pad * 2));
+  const lh = Math.max(1, Math.ceil(fontPx * 2.6));
+  const layer = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(lw, lh) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: lw, height: lh }) : null;
+  const l = layer?.getContext('2d') as CanvasRenderingContext2D | null | undefined;
+  const fire = item.effect === 'fire';
+  if (!layer || !l) {
+    ctx.fillStyle = fire ? '#ff9a1a' : '#4fc3f7';
+    ctx.fillText(text, x, y);
+    return;
+  }
+  l.font = ctx.font;
+  l.textBaseline = 'middle';
+  l.textAlign = 'left';
+  const bx = pad;
+  const by = lh * 0.62;
+  const top = by - fontPx * 0.55;
+  const bottom = by + fontPx * 0.45;
+  if (fire) {
+    // Flame tongues behind the letters: soft, rising, each with its own flicker.
+    l.globalCompositeOperation = 'lighter';
+    const tongues = Math.max(3, Math.round(w / (fontPx * 0.35)));
+    for (let k = 0; k < tongues; k++) {
+      const fx = bx + ((k + 0.5) / tongues) * w;
+      const phase = k * 1.7;
+      const rise = (t * 1.6 + k * 0.37) % 1;
+      const hgt = fontPx * (0.55 + 0.35 * Math.abs(Math.sin(t * 7 + phase)));
+      const cy = top - hgt * rise * 0.6;
+      const g = l.createRadialGradient(fx, cy, 0, fx, cy, hgt * 0.6);
+      g.addColorStop(0, `rgba(255,170,40,${0.55 * (1 - rise)})`);
+      g.addColorStop(1, 'rgba(255,60,0,0)');
+      l.fillStyle = g;
+      l.beginPath();
+      l.ellipse(fx, cy, hgt * 0.28, hgt * 0.6, Math.sin(t * 3 + phase) * 0.2, 0, Math.PI * 2);
+      l.fill();
+    }
+    l.globalCompositeOperation = 'source-over';
+    const flick = 0.75 + 0.25 * Math.sin(t * 11) * Math.sin(t * 7.3);
+    l.shadowColor = item.accent;
+    for (const blur of [0.7, 0.35]) {
+      l.shadowBlur = fontPx * blur * flick;
+      l.fillStyle = item.accent;
+      l.fillText(text, bx, by);
+    }
+    l.shadowColor = 'transparent';
+    const g = l.createLinearGradient(0, bottom, 0, top - fontPx * 0.05 * Math.sin(t * 9));
+    g.addColorStop(0, item.color);
+    g.addColorStop(0.45, '#ffb020');
+    g.addColorStop(1, '#e8240c');
+    l.fillStyle = g;
+    l.fillText(text, bx, by);
+  } else {
+    l.shadowColor = 'rgba(0,30,60,0.6)';
+    l.shadowBlur = fontPx * 0.15;
+    const g = l.createLinearGradient(0, top, 0, bottom);
+    g.addColorStop(0, item.color);
+    g.addColorStop(1, item.accent);
+    l.fillStyle = g;
+    l.fillText(text, bx, by);
+    l.shadowColor = 'transparent';
+    // Light on the water, only on the letters: a band running across and thin ripples.
+    l.globalCompositeOperation = 'source-atop';
+    const band = bx - fontPx + ((t * 0.6) % 1) * (w + fontPx * 2);
+    const bg = l.createLinearGradient(band - fontPx * 0.6, 0, band + fontPx * 0.6, 0);
+    bg.addColorStop(0, 'rgba(255,255,255,0)');
+    bg.addColorStop(0.5, 'rgba(255,255,255,0.55)');
+    bg.addColorStop(1, 'rgba(255,255,255,0)');
+    l.fillStyle = bg;
+    l.fillRect(0, 0, lw, lh);
+    l.strokeStyle = 'rgba(255,255,255,0.35)';
+    l.lineWidth = Math.max(1, fontPx * 0.03);
+    for (let r = 0; r < 3; r++) {
+      l.beginPath();
+      const ry = top + ((r + 1) / 4) * (bottom - top);
+      for (let px = 0; px <= lw; px += 4) {
+        const yy = ry + Math.sin(px / (fontPx * 0.35) + t * 4 + r) * fontPx * 0.04;
+        if (px === 0) l.moveTo(px, yy);
+        else l.lineTo(px, yy);
+      }
+      l.stroke();
+    }
+    l.globalCompositeOperation = 'source-over';
+  }
+  ctx.save();
+  ctx.shadowColor = 'transparent';
+  ctx.drawImage(layer as CanvasImageSource, left - bx, y - by);
+  ctx.restore();
 };
 
 /** How the video's own text is hidden: a band of the colour behind it, or the picture from just before it showed (a clean plate). */
@@ -433,6 +628,8 @@ export const TEXT_EFFECTS: { id: TextEffect; label: string; color: string; accen
   { id: 'echo', label: 'Echo', color: '#ffffff', accent: '#f472b6' },
   { id: 'split', label: 'Split', color: '#ffffff', accent: '#facc15' },
   { id: 'deep', label: 'Deep 3D', color: '#ffffff', accent: '#7c3aed' },
+  { id: 'fire', label: 'Fire', color: '#fff3b0', accent: '#ff5a00' },
+  { id: 'water', label: 'Water', color: '#bff4ff', accent: '#0b5fa5' },
 ];
 
 /** One motion on offer: its family (how the lists group it) and whether it moves letters or words one by one. */
@@ -746,6 +943,10 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         ...(normalizeTextKeys(r.keys) ? { keys: normalizeTextKeys(r.keys) } : {}),
         ...(normalizeLottie(r.lottie) ? { lottie: normalizeLottie(r.lottie) } : {}),
         ...(typeof r.scriptFont === 'string' && r.scriptFont.trim() && r.scriptFont.length <= 120 ? { scriptFont: r.scriptFont.trim() } : {}),
+        ...(r.tilt && typeof r.tilt === 'object' && (Number((r.tilt as { x?: unknown }).x) || Number((r.tilt as { y?: unknown }).y))
+          ? { tilt: { x: num((r.tilt as { x?: unknown }).x, -80, 80, 0), y: num((r.tilt as { y?: unknown }).y, -80, 80, 0) } }
+          : {}),
+        ...(r.kinetic && typeof r.kinetic === 'object' && Number.isInteger((r.kinetic as { row?: unknown }).row) ? { kinetic: { row: Math.min(7, Math.max(0, (r.kinetic as { row: number }).row)) } } : {}),
         ...(normalizeSwaps(r.swaps, Math.max(start + 0.2, num(r.end, 0, 1e6, start + 3)) - start) ? { swaps: normalizeSwaps(r.swaps, Math.max(start + 0.2, num(r.end, 0, 1e6, start + 3)) - start) } : {}),
       };
     })
@@ -807,7 +1008,12 @@ export const textMotion = (item: Timing, t: number): Required<TextMotion> => {
 export const textFrameKey = (item: TextItem, ms: number): string => {
   const played = textPlay(item);
   const decos = textDecos(item);
-  return (played ? `m${Math.round(frameMs(played, ms, Math.max(1, graphemes(item.text).length)))}` : '') + (decos ? decoFrameKey(decos, ms, (item.end - item.start) * 1000) : '');
+  return (
+    (played ? `m${Math.round(frameMs(played, ms, Math.max(1, graphemes(item.text).length)))}` : '') +
+    (decos ? decoFrameKey(decos, ms, (item.end - item.start) * 1000) : '') +
+    // Words coming one at a time, or keyframes: a new picture every frame (30 a second).
+    (textKinetic(item) || item.keys ? `k${Math.round(ms / (1000 / 30))}` : '')
+  );
 };
 
 /** A plain text with a plate or shapes of its own: drawn even with no words (a shade band, a bar). */
@@ -1253,6 +1459,10 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
       ctx.fillText(text, x, y);
       break;
     }
+    case 'fire':
+    case 'water':
+      paintElement(ctx, item, text, x, y, fontPx);
+      break;
     case 'deep': {
       // A long block going down and right, darker the deeper it goes, under the face.
       const depth = Math.max(4, Math.round(fontPx * 0.16));
@@ -1455,24 +1665,64 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
   };
 };
 
+/** A word's own font: its family, weight and slant over the text's. */
+const wordFont = (item: TextItem, look: TextWordLook, px: number) =>
+  fontOf(look.font ? { ...item, font: look.font } : item, px, look.weight ?? textWeight(item), look.italic ?? Boolean(item.shade?.italic));
+
+/**
+ * Where a word is `ms` after its text's start: hidden before its `at`, then
+ * coming in by its In motion, then moved by its own keyframes; its still blur
+ * and opacity on top. Null for a word with none of these (drawn as it is).
+ */
+export const wordPoseAt = (look: TextWordLook | undefined, ms: number | undefined): Pose | null => {
+  if (!look || (look.at === undefined && !look.keys && (!look.in || look.in === 'none') && !look.blur && look.opacity === undefined)) return null;
+  // Shown still (a card, a paused list): every word as it sits once all are in.
+  const t = ms === undefined ? Infinity : ms / 1000 - (look.at ?? 0);
+  if (t < 0) return { ...still(), alpha: 0 };
+  let pose = still();
+  if (look.in && look.in !== 'none' && !LETTER_INS.has(look.in)) pose = merge(pose, inPose(look.in, clamp01(t / (look.inSeconds ?? 0.25))));
+  const k = look.keys;
+  if (k && Number.isFinite(t)) {
+    pose = merge(pose, {
+      dx: textKeyAt(k.dx, t, 0),
+      dy: textKeyAt(k.dy, t, 0),
+      scale: textKeyAt(k.scale, t, 1),
+      rot: (textKeyAt(k.rotation, t, 0) * Math.PI) / 180,
+      alpha: textKeyAt(k.opacity, t, 1),
+      blur: textKeyAt(k.blur, t, 0),
+      glow: textKeyAt(k.glow, t, 0),
+    });
+  } else if (k) {
+    // Shown still: where its last keys leave it.
+    const last = (list?: TextKey[], v = 0) => (list?.length ? list[list.length - 1].v : v);
+    pose = merge(pose, { dx: last(k.dx), dy: last(k.dy), scale: last(k.scale, 1), rot: (last(k.rotation) * Math.PI) / 180, alpha: last(k.opacity, 1), blur: last(k.blur), glow: last(k.glow) });
+  }
+  if (look.blur) pose = merge(pose, { blur: look.blur });
+  if (look.opacity !== undefined) pose = merge(pose, { alpha: look.opacity });
+  return pose;
+};
+
 /**
  * A plain text whose words have looks of their own (a template's name and its
- * smaller role under it): each word at its own size and colour, with a box
- * behind it when it has one; each line as tall as its largest word.
+ * smaller role under it, a headline word in another face): each word at its
+ * own size, font and colour, with a box behind it when it has one; each line
+ * as tall as its largest word. Words that come one at a time keep their place
+ * from the start, so the block never jumps as they arrive.
  */
-const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number, height: number): Layout => {
+const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number, height: number, ms?: number): Layout => {
   const sh = item.shade ?? {};
   const looks = item.words ?? {};
   const text = applyCase(item.text, sh.textCase);
   const lineShare = sh.lineHeight ?? 1.2;
   const maxShare = sh.maxWidth ?? 0.92;
   const scaleOf = (i: number) => looks[i]?.scale ?? 1;
-  const setFont = (px: number) => {
-    ctx.font = fontOf(item, px);
+  const wideOf = (i: number) => looks[i]?.wide ?? 1;
+  const setFont = (px: number, look: TextWordLook = {}) => {
+    ctx.font = wordFont(item, look, px);
     setTextSpacing(ctx, (sh.tracking ?? 0) * px, 0, text);
   };
-  const measureAt = (t: string, px: number) => {
-    setFont(px);
+  const measureAt = (t: string, px: number, look?: TextWordLook) => {
+    setFont(px, look);
     return ctx.measureText(t).width;
   };
   const basePx = (item.size / 100) * height;
@@ -1483,7 +1733,11 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
   const lay = (px: number) =>
     lines.map((ws) => {
       const space = measureAt(' ', px) + (sh.wordSpacing ?? 0) * px;
-      const items = ws.map((w) => ({ ...w, px: px * scaleOf(w.index), width: measureAt(w.word, px * scaleOf(w.index)) }));
+      const items = ws.map((w) => {
+        const wpx = px * scaleOf(w.index);
+        const raw = measureAt(w.word, wpx, looks[w.index]);
+        return { ...w, px: wpx, raw, width: raw * wideOf(w.index) };
+      });
       const lw = items.reduce((sum, w) => sum + w.width, 0) + space * Math.max(0, items.length - 1);
       const top = Math.max(0.3, ...items.map((w) => scaleOf(w.index)));
       return { items, lw, lh: px * lineShare * (items.length ? top : 1), space };
@@ -1525,47 +1779,90 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
       }
       let k = 0;
       const letters = lines.reduce((n, l) => n + l.reduce((m, w) => m + graphemes(w.word).length, 0), 0);
+      const outerFilter = ctx.filter && ctx.filter !== 'none' ? ctx.filter : '';
       for (const l of laid) {
         const y = y0 + l.lh / 2;
         let x = lineLeft(cx, l.lw);
         for (const it of l.items) {
           const look = looks[it.index] ?? {};
-          const own = { ...item, color: look.color ?? item.color };
+          const own: TextItem = {
+            ...item,
+            color: look.color ?? item.color,
+            accent: look.accent ?? item.accent,
+            effect: look.effect ?? item.effect,
+            ...(look.font ? { font: look.font } : {}),
+          };
+          const units = graphemes(it.word);
+          const wp = wordPoseAt(look, ms);
+          if (wp && wp.alpha <= 0.001) {
+            k += units.length;
+            x += it.width + l.space;
+            continue;
+          }
           const wy = y - (look.raise ?? 0) * fontPx;
-          setFont(it.px);
+          // Each word drawn about its own middle: its own width (condensed), and its own move, size, turn, softness.
+          ctx.save();
+          ctx.translate(x + it.width / 2 + (wp ? wp.dx * it.px : 0), wy + (wp ? wp.dy * it.px : 0));
+          if (wp?.rot) ctx.rotate(wp.rot);
+          const s = wp ? wp.scale : 1;
+          ctx.scale(s * (wp?.sx ?? 1) * wideOf(it.index), s * (wp?.sy ?? 1));
+          if (wp) ctx.globalAlpha *= Math.min(1, wp.alpha);
+          if (wp && wp.blur > 0.005) ctx.filter = `${outerFilter} blur(${(wp.blur * it.px).toFixed(1)}px)`.trim();
+          if (wp?.revealX !== undefined && (wp.revealX < 1 || wp.revealY < 1)) {
+            ctx.beginPath();
+            ctx.rect(-it.raw / 2 - it.px * 0.3, -it.px * 0.8 + it.px * 1.6 * (1 - wp.revealY), (it.raw + it.px * 0.6) * wp.revealX, it.px * 1.6 * wp.revealY);
+            ctx.clip();
+          }
+          setFont(it.px, look);
+          const left = -it.raw / 2;
           if (look.box) {
             ctx.save();
             ctx.fillStyle = look.box;
-            roundRect(ctx, x - it.px * 0.25, wy - it.px * 0.62, it.width + it.px * 0.5, it.px * 1.24, it.px * 0.12);
+            roundRect(ctx, left - it.px * 0.25, -it.px * 0.62, it.raw + it.px * 0.5, it.px * 1.24, it.px * 0.12);
             ctx.restore();
           }
-          if (!unit) {
-            if (glow > 0.01) {
-              ctx.save();
-              ctx.shadowColor = glowColor(item);
-              ctx.shadowBlur = it.px * 0.9 * glow;
-              ctx.fillStyle = own.color;
-              ctx.fillText(it.word, x, wy);
-              ctx.restore();
+          // Its own glow (always on), the text's glow, and a glow its keys light.
+          const lit = glow + (wp?.glow ?? 0);
+          const glowOf = look.glow ?? (lit > 0.01 ? glowColor(own) : null);
+          const glowAmount = (look.glow ? 1 : 0) + lit;
+          const glowPass = (t: string, gx: number) => {
+            if (!glowOf || glowAmount <= 0.01) return;
+            ctx.save();
+            ctx.shadowColor = glowOf;
+            ctx.fillStyle = own.color;
+            const size = look.glowSize ?? 0.6;
+            for (const part of [1, 0.45]) {
+              ctx.shadowBlur = it.px * size * part * Math.min(3, glowAmount) * 1.5;
+              ctx.fillText(t, gx, 0);
             }
-            paintRun(ctx, own, it.word, x, wy, it.px);
-            k += graphemes(it.word).length;
+            ctx.restore();
+          };
+          const letterIn = look.in && LETTER_INS.has(look.in) && ms !== undefined ? look.in : null;
+          if (!unit && !letterIn) {
+            glowPass(it.word, left);
+            paintRun(ctx, own, it.word, left, 0, it.px);
+            k += units.length;
           } else {
+            const p = letterIn ? clamp01((ms! / 1000 - (look.at ?? 0)) / (look.inSeconds ?? 0.25 * Math.max(1, units.length / 3))) : 1;
             let prefix = '';
-            for (const g of graphemes(it.word)) {
-              const at = x + ctx.measureText(prefix).width;
+            units.forEach((g, gi) => {
+              const at = left + ctx.measureText(prefix).width;
               prefix += g;
-              const pose = unit(k++, letters, it.index, total);
-              if (pose.alpha <= 0.001) continue;
+              let pose = unit ? unit(k, letters, it.index, total) : still();
+              k++;
+              if (letterIn) pose = merge(pose, unitIn(letterIn, p, gi, units.length));
+              if (pose.alpha <= 0.001) return;
               const gw = ctx.measureText(g).width;
               ctx.save();
               ctx.globalAlpha *= pose.alpha;
-              ctx.translate(at + gw / 2 + pose.dx * fontPx, wy + pose.dy * fontPx);
+              ctx.translate(at + gw / 2 + pose.dx * fontPx, pose.dy * fontPx);
               ctx.scale(pose.scale, pose.scale * pose.squash);
+              glowPass(g, -gw / 2);
               paintRun(ctx, own, g, -gw / 2, 0, it.px);
               ctx.restore();
-            }
+            });
           }
+          ctx.restore();
           x += it.width + l.space;
         }
         y0 += l.lh;
@@ -2309,7 +2606,72 @@ const titleLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: numbe
  * Returns the block's box (for picking it on the preview), or null when
  * nothing shows.
  */
+/**
+ * A text turned in depth (3D): drawn flat on a frame-sized layer, then laid
+ * on the picture in thin strips, each where perspective puts it (the same
+ * camera distance and turn order as a clip's tilt, server/lib/clipFx.js).
+ * With no layer to draw on (no canvas, as in tests) it is drawn flat.
+ */
 export const drawTextItem = (
+  ctx: CanvasRenderingContext2D,
+  item: TextItem,
+  width: number,
+  height: number,
+  motion: TextMotion = { inShare: 1, outShare: 0 }
+): { x: number; y: number; w: number; h: number } | null => {
+  const kt = (motion.ms ?? 0) / 1000;
+  const tx = textKeyAt(item.keys?.tiltX, kt, item.tilt?.x ?? 0);
+  const ty = textKeyAt(item.keys?.tiltY, kt, item.tilt?.y ?? 0);
+  if (Math.abs(tx) < 0.05 && Math.abs(ty) < 0.05) return drawFlat(ctx, item, width, height, motion);
+  const layer = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width, height }) : null;
+  const lctx = layer?.getContext('2d') as CanvasRenderingContext2D | null | undefined;
+  if (!layer || !lctx) return drawFlat(ctx, item, width, height, motion);
+  const box = drawFlat(lctx, item, width, height, motion);
+  if (!box) return box;
+  const at = textPlacedAt(item, item.start + kt);
+  const cx = at.x * width;
+  const cy = at.y * height;
+  const pad = Math.max(box.w, box.h) * 0.25 + height * 0.02;
+  const x0 = Math.max(0, box.x - pad);
+  const y0 = Math.max(0, box.y - pad);
+  const x1 = Math.min(width, box.x + box.w + pad);
+  const y1 = Math.min(height, box.y + box.h + pad);
+  const depth = TILT_DEPTH * height;
+  const P = (x: number, y: number) => {
+    const p = tiltPoint(x - cx, y - cy, tx, ty, depth);
+    return { x: cx + p.x, y: cy + p.y };
+  };
+  // Thin strips across the way it turns most: each mapped by its own three corners.
+  const across = Math.abs(ty) >= Math.abs(tx);
+  const n = 64;
+  const span = across ? x1 - x0 : y1 - y0;
+  ctx.save();
+  const base = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
+  for (let k = 0; k < n; k++) {
+    const a = (span * k) / n;
+    const b = (span * (k + 1)) / n;
+    const sx = across ? x0 + a : x0;
+    const sy = across ? y0 : y0 + a;
+    const sw = across ? b - a : x1 - x0;
+    const sh = across ? y1 - y0 : b - a;
+    if (sw <= 0 || sh <= 0) continue;
+    const p0 = P(sx, sy);
+    const p1 = P(sx + sw, sy);
+    const p2 = P(sx, sy + sh);
+    const m = [(p1.x - p0.x) / sw, (p1.y - p0.y) / sw, (p2.x - p0.x) / sh, (p2.y - p0.y) / sh];
+    // On top of whatever the picture's own transform is (a scaled preview canvas).
+    if (base) ctx.setTransform(base);
+    ctx.transform(m[0], m[1], m[2], m[3], p0.x - m[0] * sx - m[2] * sy, p0.y - m[1] * sx - m[3] * sy);
+    // A hair of overlap so no seam shows between strips.
+    const ow = across ? Math.min(0.6, width - sx - sw) : 0;
+    const oh = across ? 0 : Math.min(0.6, height - sy - sh);
+    ctx.drawImage(layer as CanvasImageSource, sx, sy, sw + ow, sh + oh, sx, sy, sw + ow, sh + oh);
+  }
+  ctx.restore();
+  return box;
+};
+
+const drawFlat = (
   ctx: CanvasRenderingContext2D,
   item: TextItem,
   width: number,
@@ -2318,6 +2680,7 @@ export const drawTextItem = (
 ): { x: number; y: number; w: number; h: number } | null => {
   // Keyframes: its place and turn at this moment; its size and opacity go on the pose below.
   const keyT = (motion.ms ?? 0) / 1000;
+  paintMs = motion.ms ?? 0;
   const keyed = item.keys;
   if (keyed && (keyed.x || keyed.y || keyed.rotation)) {
     item = { ...item, x: textKeyAt(keyed.x, keyT, item.x), y: textKeyAt(keyed.y, keyT, item.y), rotation: (item.rotation ?? 0) + textKeyAt(keyed.rotation, keyT, 0) };
@@ -2337,6 +2700,8 @@ export const drawTextItem = (
   if (animOut !== 'none') pose = merge(pose, outPose(animOut, motion.outShare));
   if (loop !== 'none') pose = merge(pose, loopPose(loop, phase));
   if (keyed?.scale || keyed?.opacity) pose = merge(pose, { scale: textKeyAt(keyed.scale, keyT, 1), alpha: textKeyAt(keyed.opacity, keyT, 1) });
+  // Softened and lit over its time (a block pushed back out of focus as the next comes in).
+  if (keyed?.blur || keyed?.glow) pose = merge(pose, { blur: textKeyAt(keyed.blur, keyT, 0), glow: textKeyAt(keyed.glow, keyT, 0) });
   if (swapped && swapped.index >= 0 && swapped.share < 1) pose = merge(pose, { scale: 1.12 - 0.12 * easeOut(swapped.share), alpha: 0.35 + 0.65 * swapped.share, glow: (1 - swapped.share) * 0.6 });
   const byUnit = LETTER_INS.has(animIn) || LETTER_OUTS.has(animOut) || loop === 'wave';
   const wordsIn = animIn === 'words';
@@ -2352,7 +2717,7 @@ export const drawTextItem = (
     : null;
 
   ctx.save();
-  const layout = titled ? titleLayout(ctx, item, width, height) : item.words && Object.keys(item.words).length && !item.frame ? richTextLayout(ctx, item, width, height) : textLayout(ctx, item, width, height);
+  const layout = titled ? titleLayout(ctx, item, width, height) : item.words && Object.keys(item.words).length && !item.frame ? richTextLayout(ctx, item, width, height, motion.ms) : textLayout(ctx, item, width, height);
   ctx.restore();
   const cx = item.x * width;
   const cy = item.y * height;

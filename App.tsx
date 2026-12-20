@@ -12,6 +12,7 @@ import { CAPTION_FONTS, DEFAULT_CAPTION_STYLE, normalizeCaptionStyle } from './s
 import { fontInstalled } from './services/fontScript';
 import { TEXT_TITLES, newTextItem, newTitleItem, normalizeTextItems } from './services/textOverlay';
 import { aspectOfRatio, changeText, newAgentText, textOptions } from './services/agentText';
+import { kineticTexts, type KineticLine } from './services/kineticText';
 import { changeClip, changeTracks, clipsState, cutV1, leadPatch, placeNewClip, type ClipOp } from './services/agentClips';
 import { changeLine, changeMarkers, changeTrackLevel, linesState, type LineOp } from './services/agentLines';
 import { applyFinds, changeFind, changeLooks, lookOptions, screenState, type LookChange } from './services/agentScreen';
@@ -6895,6 +6896,29 @@ export default function App() {
           key: `ai-text-${Date.now()}`,
         });
         return { text: item, ...(ignored.length ? { ignored, hint: 'These were not values the app takes; dhvani_app_text_options lists them.' } : {}) };
+      }
+      case 'kinetic_text': {
+        const job = projectFor(args.projectId);
+        const lines = (Array.isArray(args.lines) ? args.lines : []) as KineticLine[];
+        if (!lines.length) throw new Error('Give lines: the words said, with their start and end.');
+        const prefix = `kin${Date.now().toString(36)}`;
+        const made = kineticTexts(lines, {
+          style: typeof args.style === 'string' ? args.style : undefined,
+          ...(typeof args.y === 'number' ? { y: args.y } : {}),
+          ...(typeof args.size === 'number' ? { size: args.size } : {}),
+          behind: args.behind === true,
+          idPrefix: prefix,
+        });
+        if (!made.length) throw new Error('No words to show: every line was empty or had no length.');
+        updateJobWith(
+          job.id,
+          (j) => ({ videoTexts: [...(j.videoTexts || []).filter((t) => !(args.replace === true && t.kinetic)), ...made].sort((a, b) => a.start - b.start) }),
+          { label: `${client}: kinetic text`, key: `ai-text-${Date.now()}` }
+        );
+        return {
+          added: made.map((t) => ({ id: t.id, start: t.start, end: t.end, text: t.text })),
+          note: 'Each block is a text on the K lanes: its words come in as said (words[i].at), pushed back by keys. dhvani_app_edit_text changes any of them.',
+        };
       }
       case 'text_options':
         return textOptions(typeof args.list === 'string' ? args.list : undefined, typeof args.search === 'string' ? args.search : undefined);

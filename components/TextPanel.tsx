@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Ban, CaseSensitive, Clock, Copy, Layers, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves, X } from 'lucide-react';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented, Swatches } from './InspectorCard';
+import { WordMotionCard } from './WordMotionCard';
 import { Select } from './Select';
 import type { TextTracker } from './AutoTools';
 import { readLottie, type TextLottie } from '../services/lottieLayer';
@@ -677,6 +678,8 @@ export const TextPanel: React.FC<{
             />
           )}
 
+          {show('text') && !titleDef && <WordMotionCard item={item} at={playhead - item.start} onChange={(words) => update({ words })} onSeek={onSeek} />}
+
           {show('text') && titleDef && (
           <InspectorCard
             icon={CaseSensitive}
@@ -849,9 +852,14 @@ export const TextPanel: React.FC<{
               { p: 'scale', label: 'Size', min: 0.1, max: 4, step: 0.01, base: 1, shown: (v) => `${Math.round(v * 100)} %` },
               { p: 'rotation', label: 'Turn', min: -360, max: 360, step: 1, base: 0, shown: (v) => `${Math.round(v)}°` },
               { p: 'opacity', label: 'Shows', min: 0, max: 1, step: 0.01, base: 1, shown: (v) => `${Math.round(v * 100)} %` },
+              { p: 'blur', label: 'Softness', min: 0, max: 1, step: 0.01, base: 0, shown: (v) => `${Math.round(v * 100)} %` },
+              { p: 'glow', label: 'Glow', min: 0, max: 3, step: 0.05, base: 0, shown: (v) => `${Math.round(v * 100)} %` },
+              // 3D: tipped forward or back, turned sideways, as a clip's tilt.
+              { p: 'tiltX', label: 'Tilt (3D)', min: -80, max: 80, step: 0.5, base: item.tilt?.x ?? 0, shown: (v) => `${v.toFixed(1)}°` },
+              { p: 'tiltY', label: 'Turn (3D)', min: -80, max: 80, step: 0.5, base: item.tilt?.y ?? 0, shown: (v) => `${v.toFixed(1)}°` },
             ];
             return (
-              <InspectorCard icon={MapPin} title="Keyframes" value={count ? `${count} keyframe${count === 1 ? '' : 's'}${item.tracked ? ' · following the person' : ''}` : 'none'} onReset={() => update({ keys: undefined, tracked: undefined })} resetDisabled={!count} resetTip="No keyframes">
+              <InspectorCard icon={MapPin} title="Keyframes" value={count ? `${count} keyframe${count === 1 ? '' : 's'}${item.tracked ? (item.tracked === 'thing' ? ' · following a thing' : ' · following the person') : ''}` : 'none'} onReset={() => update({ keys: undefined, tracked: undefined })} resetDisabled={!count} resetTip="No keyframes">
                 <p className="text-[11px] text-slate-500 leading-snug">Move the playhead, then set a value: it is kept as a keyframe there ({clock(item.start + t)}). Between keyframes the text glides.</p>
                 {ROWS.map((r) => {
                   const on = hasTextKey(keys, r.p, t);
@@ -904,6 +912,22 @@ export const TextPanel: React.FC<{
                         className="h-7 px-2.5 rounded-lg border border-violet-400/60 text-violet-100 hover:bg-violet-500/15 cursor-default"
                       >
                         Follow the person
+                      </button>
+                    )}
+                    {tracker.progress === null && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          tracker.run({ url: videoUrl, start: item.start, end: item.end, x: item.x, y: item.y, mode: 'spot' }, (k) => {
+                            const { texts: all, onChange: save } = latest.current;
+                            if (!all.some((x) => x.id === item.id)) return;
+                            save(all.map((x) => (x.id === item.id ? { ...x, keys: normalizeTextKeys({ ...(x.keys ?? {}), x: k.x, y: k.y }), tracked: 'thing' } : x)));
+                          })
+                        }
+                        title="Put the text on a thing (a hand, a ball, a sign) at its start, then this keeps it on that thing as it moves"
+                        className="h-7 px-2.5 rounded-lg border border-violet-400/60 text-violet-100 hover:bg-violet-500/15 cursor-default"
+                      >
+                        Follow the thing under it
                       </button>
                     )}
                     <span className="text-slate-500 truncate">sets Across and Down</span>

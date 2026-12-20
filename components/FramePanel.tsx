@@ -5,7 +5,7 @@ import { ReframeRow, type Reframer } from './AutoTools';
 import { useLiveFrame } from './useLiveTime';
 import { FRAME_RATIOS, centreAt, cropOrigin, cropSize, setKeyAt, type FrameRatio, type VideoFrame } from '../services/videoFrame';
 import { lookAt, lookMath, type VideoLook } from '../services/videoLooks';
-import { cutFxCss, type CutFx } from '../services/cutFx';
+import { cutFxCss, GLITCH_V1, type CutFx } from '../services/cutFx';
 import { LookFilters } from './LookPanels';
 import { hasKeys, isMoved, moveCss, transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 
@@ -59,6 +59,11 @@ export const FramedPicture: React.FC<{
     if (graded.current) {
       const look = lookAt(looks, t);
       const fx = cutFx.length ? cutFxCss(cutFx, t, graded.current.offsetWidth || undefined) : null;
+      // A glitch cut: its colour split, red one way and blue the other.
+      if (fx?.split) {
+        document.querySelector(`#${GLITCH_V1} [data-fx="red"]`)?.setAttribute('dx', fx.split.toFixed(1));
+        document.querySelector(`#${GLITCH_V1} [data-fx="blue"]`)?.setAttribute('dx', (-fx.split).toFixed(1));
+      }
       const filter = [look && look.strength > 0 ? `url(#${prefix}-${look.id})` : '', fx?.filter ?? ''].filter(Boolean).join(' ');
       if (graded.current.style.filter !== filter) graded.current.style.filter = filter;
       const zoom = fx?.transform ?? '';
@@ -75,6 +80,7 @@ export const FramedPicture: React.FC<{
     return (
       <>
         {defs.length > 0 && <LookFilters defs={defs} split={compare} />}
+        {cutFx.some((f) => f.kind === 'glitch') && <GlitchV1Filter />}
         <div ref={graded} className="absolute inset-0">
           {moved && videoSize ? (
             // Moved: the video in a box of its own shape (the MP4's frame), on black, so a share of the frame moves it as the MP4 does.
@@ -104,6 +110,7 @@ export const FramedPicture: React.FC<{
     <div className="absolute inset-0 grid place-items-center [container-type:size]">
       <div className="relative overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(167,139,250,.35)]" style={{ width: `min(100cqw, ${(crop.width / crop.height) * 100}cqh)`, aspectRatio: `${crop.width} / ${crop.height}` }}>
         {defs.length > 0 && <LookFilters defs={defs} split={compare} />}
+        {cutFx.some((f) => f.kind === 'glitch') && <GlitchV1Filter />}
         <div ref={graded} className={`absolute inset-0 ${moved ? 'bg-black' : ''}`}>
           <div ref={mover} className="absolute inset-0" style={moved && !keyed ? { transform: moved } : undefined}>
             <div
@@ -336,5 +343,23 @@ export const FramePanel: React.FC<{
       )}
       <p className="px-4 py-3 text-[10.5px] text-slate-500">Only the MP4 is cut · DaVinci gets the whole picture</p>
     </div>
+  );
+};
+
+/** V1's glitch cut in the preview: the picture's red and blue moved apart sideways (their shift set each frame). */
+const GlitchV1Filter: React.FC = () => {
+  const only = (c: 0 | 1 | 2) => [0, 1, 2].map((r) => [0, 1, 2, 3].map((k) => (r === c && k === c ? 1 : 0)).concat(0).join(' ')).join('  ') + '  0 0 0 1 0';
+  return (
+    <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute', width: 0, height: 0 }}>
+      <filter id={GLITCH_V1} colorInterpolationFilters="sRGB" x="-3%" y="0" width="106%" height="100%">
+        <feColorMatrix in="SourceGraphic" type="matrix" values={only(0)} result="r" />
+        <feOffset in="r" dx="0" data-fx="red" result="ro" />
+        <feColorMatrix in="SourceGraphic" type="matrix" values={only(1)} result="g" />
+        <feColorMatrix in="SourceGraphic" type="matrix" values={only(2)} result="b" />
+        <feOffset in="b" dx="0" data-fx="blue" result="bo" />
+        <feBlend in="ro" in2="g" mode="screen" result="rg" />
+        <feBlend in="rg" in2="bo" mode="screen" />
+      </filter>
+    </svg>
   );
 };

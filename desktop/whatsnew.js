@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.215',
+    changes: [
+      'Kinetic text from speech (Video edit, Text page): the captions\' words build up word by word as each is said, in any language, on lanes of their own (K1, K2); every word can have its own font, slant, glow, timing and keyframes (Inspector, Word by word). Texts can turn in 3D, and burn (Fire) or ripple (Water).',
+      'Copy animation copies a reference\'s motion exactly as keyframes, and every text of a reference at once; Hindi headline fonts (Khand, Teko) come with Dhvani.',
+      'Clips get a speed ramp, green screen, glitch, motion blur, camera shake, split screen, 3D tilt and Follow the thing under it; V1 gets motion blur, shake and a Glitch cut.',
+    ],
+  },
+  {
     version: '1.5.214',
     changes: [
       'The balance shows ElevenLabs extra credit: when the month\'s plan is used up and extra credit is on, it says so with what it has cost so far.',

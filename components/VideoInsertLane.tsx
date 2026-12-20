@@ -6,7 +6,11 @@ import { useGenerateBoxes, type DirectorSource, type GenerateBox, type Regenerat
 import type { TextItem } from '../services/textOverlay';
 import { boxLook } from '../services/visualDirector';
 import { loadTimelineAudio } from '../services/originalAudio';
+import { ClipFxSvg, fxFilter, hasFx } from './ClipFxSvg';
+import { rampSource, rampSpeedAt, rampSteps } from '../server/lib/clipFx.js';
 import {
+  isTilted,
+  tiltCss,
   DISSOLVE_SECONDS,
   clipAfter,
   clipBefore,
@@ -1879,13 +1883,30 @@ const BlurLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   );
 };
 
+/**
+ * A layer's picture at `t`: its move, turn, size and depth turn (the same
+ * CSS for a still and a video), and its effects' filter (green screen,
+ * glitch, motion blur along its keyframed move).
+ */
+const pictureAt = (layer: InsertLayer, t: number, frame: HTMLElement, svg: SVGSVGElement | null, id: string) => {
+  const tr = transformAt(layer.transform, layer.keys, t);
+  const css = `translate(${tr.x * 100}cqw, ${tr.y * 100}cqh) rotate(${tr.rotation}deg) scale(${tr.zoom})${tiltCss(tr)}`;
+  if (!hasFx(layer)) return { css, filter: '' };
+  const next = transformAt(layer.transform, layer.keys, t + 1 / 30);
+  const w = frame.offsetWidth || 1;
+  const h = frame.offsetHeight || 1;
+  return { css, filter: fxFilter(svg, id, layer, t, w, tr.zoom, { x: (next.x - tr.x) * w, y: (next.y - tr.y) * h }) };
+};
+
 /** An image or solid colour clip: one picture, placed, cropped, keyed and faded like a video clip's. */
 const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer, clock }) => {
   const url = useObjectUrl(layer.file);
   const box = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
+  const svg = useRef<SVGSVGElement>(null);
+  const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
-  const moving = hasKeys(layer.keys, TRANSFORM_KEYS);
+  const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(layer);
   const cropKeyed = hasKeys(layer.keys, CROP_KEYS);
   const follow = (t: number) => {
     const b = box.current;
@@ -1900,8 +1921,9 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
     if (b.style.clipPath !== shownPart.clipPath) b.style.clipPath = shownPart.clipPath;
     if (b.style.transform !== shownPart.transform) b.style.transform = shownPart.transform;
     if (moving) {
-      const { zoom, x, y, rotation } = transformAt(layer.transform, layer.keys, t);
-      v.style.transform = `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})`;
+      const p = pictureAt(layer, t, b, svg.current, fxId);
+      v.style.transform = p.css;
+      if (v.style.filter !== p.filter) v.style.filter = p.filter;
     }
     if (cropKeyed) {
       const k = cropAt(layer.crop, layer.keys, t);
@@ -1915,6 +1937,7 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
   const c = layer.crop;
   return (
     <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden', mixBlendMode: layer.blend ? (BLEND_CSS[layer.blend] as React.CSSProperties['mixBlendMode']) : undefined }}>
+      <ClipFxSvg id={fxId} layer={layer} svgRef={svg} />
       <img
         ref={img}
         src={url}
@@ -1945,10 +1968,14 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const url = useObjectUrl(layer.file);
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const svg = useRef<SVGSVGElement>(null);
+  const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const followState = useRef(createFollowState());
-  const moving = hasKeys(layer.keys, TRANSFORM_KEYS);
+  const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(layer);
   const cropKeyed = hasKeys(layer.keys, CROP_KEYS);
+  // A speed ramp: its file's time at each moment, in the same steps the MP4 takes.
+  const steps = useMemo(() => (layer.ramp ? rampSteps(layer.ramp, Math.max(0.01, layer.end - layer.start)) : null), [layer.ramp, layer.start, layer.end]);
   const follow = (t: number) => {
     const b = box.current;
     const v = video.current;
@@ -1963,9 +1990,10 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     if (b.style.clipPath !== shownPart.clipPath) b.style.clipPath = shownPart.clipPath;
     if (b.style.transform !== shownPart.transform) b.style.transform = shownPart.transform;
     if (moving) {
-      // Keyframed: its size and place at this frame.
-      const { zoom, x, y, rotation } = transformAt(layer.transform, layer.keys, t);
-      v.style.transform = `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})`;
+      // Keyframed (or turned in depth, or with effects): its size, place and filter at this frame.
+      const p = pictureAt(layer, t, b, svg.current, fxId);
+      v.style.transform = p.css;
+      if (v.style.filter !== p.filter) v.style.filter = p.filter;
     }
     if (cropKeyed) {
       const k = cropAt(layer.crop, layer.keys, t);
@@ -1974,7 +2002,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     if (v.readyState < 1 || v.seeking) return;
     const inside = t >= layer.start && t < layer.end;
     const duration = v.duration || 0;
-    const raw = layer.freeze ? layer.from : layer.from + Math.max(0, t - layer.start) * layer.speed;
+    const raw = layer.freeze ? layer.from : steps ? layer.from + rampSource(steps, Math.max(0, t - layer.start)) : layer.from + Math.max(0, t - layer.start) * layer.speed;
     // Past its file's end (a dissolve's tail) it holds the last frame.
     const target = Math.max(0, Math.min(raw, duration > 0 ? duration - 0.04 : raw));
     // The clock stopped while playing (its audio is waiting): hold this frame, no seek, until it moves.
@@ -1986,7 +2014,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     if (playing && v.paused) v.play().catch(() => {});
     if (!playing && !v.paused) v.pause();
     // Small drift: a touch faster or slower, as an editor's viewer does; a seek only for a jump.
-    const base = Math.min(16, Math.max(0.0625, clock.playbackRate * layer.speed));
+    const base = Math.min(16, Math.max(0.0625, clock.playbackRate * (layer.ramp ? rampSpeedAt(layer.ramp, t - layer.start) : layer.speed)));
     followClock(v, target, playing, base, followState.current, performance.now(), duration > 0 ? duration - 0.04 : Number.POSITIVE_INFINITY);
   };
   useLiveFrame(clock.currentTime, clock.isPlaying, clock.getLiveTime, follow);
@@ -2000,6 +2028,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const c = layer.crop;
   return (
     <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden', mixBlendMode: layer.blend ? (BLEND_CSS[layer.blend] as React.CSSProperties['mixBlendMode']) : undefined }}>
+      <ClipFxSvg id={fxId} layer={layer} svgRef={svg} />
       <video
         ref={video}
         src={url}

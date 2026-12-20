@@ -17,6 +17,9 @@ export const clipLook = (clip = {}) => ({
     x: within(finite(clip.transform?.x, 0), -2, 2),
     y: within(finite(clip.transform?.y, 0), -2, 2),
     rotation: within(finite(clip.transform?.rotation, 0), -360, 360),
+    // Turned in depth (3D), degrees; left out when flat.
+    ...(within(finite(clip.transform?.tiltX, 0), -80, 80) && { tiltX: within(finite(clip.transform?.tiltX, 0), -80, 80) }),
+    ...(within(finite(clip.transform?.tiltY, 0), -80, 80) && { tiltY: within(finite(clip.transform?.tiltY, 0), -80, 80) }),
   },
   crop: {
     left: within(finite(clip.crop?.left, 0), 0, 0.45),

@@ -6568,7 +6568,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               mainKeys={videoTransformKeys}
               markers={activeJob.syncMarkers || []}
               onMarkersChange={onUpdateJobFields && ((markers) => onUpdateJobFields({ syncMarkers: markers.length > 0 ? markers : null }))}
-              onMainTransformChange={(t, keys) => onUpdateJobFields?.({ videoTransform: isMoved(t) || keys ? { ...t, ...(keys && { keys }) } : null })}
+              onMainTransformChange={(t, keys) => onUpdateJobFields?.({ videoTransform: isMoved(t) || keys || t.motionBlur ? { ...t, ...(keys && { keys }) } : null })}
               media={activeJob.videoMedia ?? []}
               onMediaChange={(items) => onUpdateJobFields?.({ videoMedia: items.length > 0 ? items : null })}
               saveState={!syncEditStatus || syncEditStatus.state === 'ready' ? 'saved' : syncEditStatus.state === 'error' ? 'error' : 'saving'}

@@ -113,3 +113,36 @@ test('copied lanes in a fixed order after T1 and T2', () => {
     { lane: 'Hindi', label: 'T4' },
   ]);
 });
+
+test('the exact motion: a bounce no animation makes is kept as keyframes, and settles where the reference does', async () => {
+  const { exactMatch, traceKeys } = await import('./motionCopy.ts');
+  const empty = { ink: 0, dx: 0, dy: 0, scale: 0, left: 1, right: 1 };
+  // Drops in from above, over-shoots below, comes back up; fades in on the way.
+  const path = [-2, -1, 0.6, 0.3, -0.2, 0];
+  const frames = [empty, ...path.map((dy, i) => ({ ink: Math.min(1, (i + 1) / 3), dx: 0, dy, scale: 1, left: 0, right: 0 })), ...Array(6).fill({ ink: 1, dx: 0, dy: 0, scale: 1, left: 0, right: 0 })];
+  const trace = traceOf(frames);
+  const keys = traceKeys(trace, { x: 0.5, y: 0.5 })!;
+  assert.ok(keys.y && keys.y.length >= 4, 'every turn of the bounce kept');
+  assert.ok(keys.y!.some((k) => k.v > 0.5) && keys.y!.some((k) => k.v < 0.5), 'above and below where it lands');
+  assert.equal(keys.y!.at(-1)!.v, 0.5, 'lands where it settles');
+  assert.equal(keys.x, undefined, 'no sideways move: no keys for it');
+  assert.equal(keys.opacity!.at(-1)!.v, 1);
+  const match = exactMatch(trace)!;
+  const look = { box: { x: 0.3, y: 0.46, w: 0.4, h: 0.08 }, textColor: '#ffffff', bandColor: '#000000', out: { kind: 'fade' as const, seconds: 0.3 } };
+  const t = copiedText({ id: 'e', text: 'नमस्ते', lane: 'hi', match, look, from: 'hello', refLetters: 5, refLines: 1, start: 2, end: 5, trace });
+  assert.ok(t.keys?.y, 'the copy moves by the keys');
+  assert.equal(t.preset, undefined);
+  assert.equal(t.animIn, 'none');
+  assert.deepEqual(normalizeTextItems([t])[0].keys, t.keys);
+});
+
+test('the reference\'s kind of face from its letters\' width', async () => {
+  const { guessFontKind } = await import('./motionCopy.ts');
+  // 9:16 frame; one line 6 % tall.
+  const narrow = guessFontKind({ x: 0.1, y: 0.4, w: 0.3, h: 0.06 }, 'CREATORS', 9 / 16);
+  const plain = guessFontKind({ x: 0.1, y: 0.4, w: 0.6, h: 0.06 }, 'CREATORS', 9 / 16);
+  const wide = guessFontKind({ x: 0.0, y: 0.4, w: 1, h: 0.05 }, 'CREATORS', 9 / 16);
+  assert.equal(narrow, 'condensed');
+  assert.equal(plain, 'sans');
+  assert.equal(wide, 'display');
+});

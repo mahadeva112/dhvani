@@ -5,7 +5,7 @@ import { Select } from './Select';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
 import { DEFAULT_LANGUAGES } from './ProHeader';
 import type { ScreenText } from './ScreenTextPanel';
-import { copiedText, copyLanes, matchMotion, type MotionMatch } from '../services/motionCopy';
+import { copiedText, copyLanes, exactMatch, matchMotion, type MotionMatch } from '../services/motionCopy';
 import { boxOf, clockText, textInFor, type FindCopy, type ScreenFind } from '../services/screenText';
 import { translateScreenTexts } from '../services/screenTextScan';
 import { drawTextItem, graphemes, textMotion, type TextItem } from '../services/textOverlay';
@@ -126,7 +126,11 @@ export const CopyAnimationCard: React.FC<{
   }, [find.id, screen.videoUrl]);
 
   const matches = useMemo<MotionMatch[]>(() => {
-    if (find.trace) return matchMotion(find.trace, 4);
+    // The animations most alike, and the reference's own motion as keyframes (any motion at all, copied as it moved).
+    if (find.trace) {
+      const exact = exactMatch(find.trace);
+      return [...matchMotion(find.trace, 4), ...(exact ? [exact] : [])];
+    }
     // Not watched (yet, or it could not be): what the measuring found, as Video edit's own In motion.
     const kind = find.look?.in;
     if (!kind || kind.kind === 'cut') return [];
@@ -179,6 +183,7 @@ export const CopyAnimationCard: React.FC<{
       ...(reference ? { ref: reference } : {}),
       auto,
       hide: !reference && hide,
+      ...(find.trace ? { trace: find.trace } : {}),
     });
   };
   const ready = copy.langs.filter((l) => l.text.trim());
@@ -201,6 +206,63 @@ export const CopyAnimationCard: React.FC<{
   };
   const placed = texts.filter((t) => t.copy?.find === find.id && (t.copy.ref ?? '') === (reference ?? ''));
 
+  /**
+   * Every text found on the video at once, each with its own measured
+   * motion (the exact one, as keyframes; else the animation most like it),
+   * in `lang`: their own words, or Automatic ones when asked for. Each is
+   * watched first if it is not yet. One change: one Undo takes them all back.
+   */
+  const [allBusy, setAllBusy] = useState<string | null>(null);
+  const copyAll = async (auto: boolean) => {
+    const lang = copy.langs[0]?.lang ?? dubLanguage;
+    const finds = screen.state.finds.filter((f) => !f.skipped && f.text.trim());
+    if (!finds.length) return;
+    setAllBusy('Reading…');
+    setNote(null);
+    try {
+      const words = auto ? await translateScreenTexts(finds.map((f) => f.text), lang) : finds.map((f) => f.text);
+      const made: TextItem[] = [];
+      for (const [n, f0] of finds.entries()) {
+        setAllBusy(`Watching ${n + 1} of ${finds.length}…`);
+        if (!f0.trace) await screen.traceFind(f0);
+        const f = screen.latestFind(f0.id) ?? f0;
+        const exact = f.trace ? exactMatch(f.trace) : null;
+        const best = exact ?? (f.trace ? matchMotion(f.trace, 1)[0] : null);
+        const fLook = f.look ?? { box: boxOf(f), textColor: '#ffffff', bandColor: '#000000', in: { kind: 'cut' as const, seconds: 0.1 }, out: { kind: 'fade' as const, seconds: 0.3 } };
+        const text = (words[n] ?? '').trim();
+        if (!best || !text) continue;
+        const was = texts.find((t) => t.copy?.find === f.id && t.copy.lane === lang && (t.copy.ref ?? '') === (reference ?? ''));
+        const at = when === 'same' ? f.start : Math.max(0, playhead + (f.start - finds[0].start));
+        made.push(
+          copiedText({
+            id: was?.id ?? newId(),
+            text,
+            lane: lang,
+            match: best,
+            look: fLook,
+            from: f.text,
+            refLetters: Math.max(1, graphemes(f.text.replace(/\s+/g, '')).length),
+            refLines: Math.max(1, f.text.split('\n').length),
+            start: at,
+            end: Math.min(length || at + (f.end - f.start), at + Math.max(0.5, f.end - f.start)),
+            find: f.id,
+            ...(reference ? { ref: reference } : {}),
+            auto,
+            hide: !reference && hide,
+            ...(f.trace ? { trace: f.trace } : {}),
+          })
+        );
+      }
+      const byId = new Map(made.map((t) => [t.id, t]));
+      onTextsChange([...texts.map((t) => byId.get(t.id) ?? t), ...made.filter((t) => !texts.some((x) => x.id === t.id))].sort((a, b) => a.start - b.start));
+      setNote({ ok: true, text: `${made.length} of ${finds.length} texts copied in ${languageName(lang)}${auto ? ' (Automatic words: check them)' : ''}.` });
+    } catch (err) {
+      setNote({ ok: false, text: `Could not copy them all: ${errorText(err)}` });
+    } finally {
+      setAllBusy(null);
+    }
+  };
+
   return (
     <div className="rounded-xl border border-edge flex flex-col text-[12px] overflow-hidden">
       <div className="h-8 px-3 flex items-center gap-2 bg-[#18191c] border-b border-edge">
@@ -211,6 +273,27 @@ export const CopyAnimationCard: React.FC<{
       </div>
       <div className="p-3 flex flex-col gap-3">
         <SideBySide url={screen.videoUrl} find={find} clean={clean} item={preview} aspect={screen.aspect} />
+
+        {screen.state.finds.filter((f) => !f.skipped).length > 1 && (
+          <div className="flex items-center gap-2 text-[11px]">
+            <span className="text-slate-400 truncate">Every text found ({screen.state.finds.filter((f) => !f.skipped).length}), each with its own motion:</span>
+            <span className="flex-1" />
+            {allBusy ? (
+              <span className="flex items-center gap-1 text-slate-300 whitespace-nowrap">
+                <Loader2 className="w-3 h-3 animate-spin" /> {allBusy}
+              </span>
+            ) : (
+              <>
+                <button type="button" onClick={() => void copyAll(false)} title="Their own words, to type over afterwards" className="h-6 px-2 rounded-md border border-edge text-slate-200 hover:bg-white/5 whitespace-nowrap cursor-default">
+                  Copy all
+                </button>
+                <button type="button" onClick={() => void copyAll(true)} title={`Copy all, the words in ${languageName(copy.langs[0]?.lang ?? dubLanguage)} (Automatic)`} className="h-6 px-2 rounded-md border border-indigo-400/60 text-indigo-100 hover:bg-indigo-500/15 whitespace-nowrap cursor-default">
+                  Copy all · Automatic {languageName(copy.langs[0]?.lang ?? dubLanguage)}
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         <section className="flex flex-col gap-1.5">
           <div className="flex items-center gap-2 text-[11px] text-slate-400">
@@ -239,7 +322,7 @@ export const CopyAnimationCard: React.FC<{
                     role="option"
                     aria-selected={on}
                     onClick={() => save({ picked: m.key })}
-                    title={m.kind === 'preset' ? `${m.name} (${m.family})${m.speed && m.speed !== 1 ? ` at ${m.speed}× speed` : ''}${m.stepMs !== undefined ? `, ${m.stepMs} ms between letters` : ''}` : `${m.name}, ${m.seconds} s`}
+                    title={m.kind === 'exact' ? `The reference's own motion, frame by frame, as keyframes (${m.seconds?.toFixed(2)} s): any motion, copied as it moved` : m.kind === 'preset' ? `${m.name} (${m.family})${m.speed && m.speed !== 1 ? ` at ${m.speed}× speed` : ''}${m.stepMs !== undefined ? `, ${m.stepMs} ms between letters` : ''}` : `${m.name}, ${m.seconds} s`}
                     className={`h-7 px-2 rounded-md border flex items-center gap-2 text-left cursor-default ${on ? 'border-indigo-400/70 bg-indigo-500/15 text-white' : 'border-edge text-slate-300 hover:bg-white/[0.04]'}`}
                   >
                     <span className="truncate">{m.name}</span>

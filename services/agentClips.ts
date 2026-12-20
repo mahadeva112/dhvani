@@ -7,7 +7,12 @@
  */
 
 import { normalizeMask } from './clipMask.ts';
+import { cleanChroma, cleanGlitch, cleanRamp, shakeKeys, splitPlace, SPLIT_SLOTS } from '../server/lib/clipFx.js';
 import {
+  cleanKeys,
+  clipTransform,
+  keyBase,
+  transformAt,
   clampTrim,
   clipAfter,
   freezeAt,
@@ -62,6 +67,13 @@ export const clipsState = (
     ...(c.detached ? { detached: true } : {}),
     ...(c.stabilise ? { stabilise: true } : {}),
     ...(c.mask ? { mask: c.mask } : {}),
+    ...(c.transform ? { transform: c.transform } : {}),
+    ...(c.crop ? { crop: c.crop } : {}),
+    ...(c.keys ? { keys: c.keys } : {}),
+    ...(c.ramp ? { ramp: c.ramp } : {}),
+    ...(c.chroma ? { chroma: c.chroma } : {}),
+    ...(c.glitch ? { glitch: c.glitch } : {}),
+    ...(c.motionBlur ? { motionBlur: c.motionBlur } : {}),
     ...(c.compound ? { compound: c.compound.name } : {}),
   })),
   media: (job.videoMedia ?? []).map((m) => ({ id: m.id, fileName: m.file?.name, kind: m.kind, duration: m.duration, width: m.width, height: m.height })),
@@ -89,6 +101,20 @@ export type ClipOp =
       detached?: boolean;
       blur?: number;
       box?: { w: number; h: number };
+      /** Size, place, turn and 3D tilt (zoom, x, y, rotation, tiltX, tiltY); null back to fit. */
+      transform?: Record<string, number> | null;
+      crop?: { left?: number; right?: number; top?: number; bottom?: number } | null;
+      /** Keyframes, seconds from where its file's start would be on the timeline (as the Inspector's). */
+      keys?: unknown;
+      /** Speed ramp points {t: seconds into the clip, v: speed}; green screen; glitch; motion blur 0–1. null takes one off. */
+      ramp?: { t: number; v: number }[] | null;
+      chroma?: { color?: string; strength?: number; spill?: number } | null;
+      glitch?: { amount?: number; every?: number; seed?: number } | null;
+      motionBlur?: number | null;
+      /** Camera shake over [from, to] (timeline seconds; the whole clip when left out). */
+      shake?: { kind?: string; strength?: number; from?: number; to?: number };
+      /** Split screen: fill this part of the frame (top, bottom, left, right, top3, middle3, bottom3, topLeft…), given the clip's and the frame's width ÷ height. */
+      split?: { slot: string; clipAspect: number; frameAspect: number };
     };
 
 const within = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -156,6 +182,32 @@ export const changeClip = (
       if (change.detached !== undefined) next.detached = change.detached || undefined;
       if (change.blur !== undefined) next.blur = within(change.blur, 0, 1);
       if (change.box) next.box = { w: within(change.box.w, 0.02, 1), h: within(change.box.h, 0.02, 1) };
+      if (change.transform !== undefined) next.transform = change.transform === null ? undefined : { ...(clip.transform ?? {}), ...change.transform };
+      if (change.crop !== undefined) next.crop = change.crop === null ? undefined : { ...(clip.crop ?? {}), ...change.crop };
+      if (change.keys !== undefined) next.keys = change.keys === null ? undefined : cleanKeys(change.keys) ?? undefined;
+      if (change.ramp !== undefined) next.ramp = change.ramp === null ? undefined : cleanRamp(change.ramp) ?? undefined;
+      if (change.chroma !== undefined) next.chroma = change.chroma === null ? undefined : cleanChroma(change.chroma) ?? undefined;
+      if (change.glitch !== undefined) next.glitch = change.glitch === null ? undefined : cleanGlitch(change.glitch) ?? undefined;
+      if (change.motionBlur !== undefined) next.motionBlur = change.motionBlur ? within(change.motionBlur, 0, 1) : undefined;
+      if (change.split) {
+        if (!SPLIT_SLOTS.some((x) => x.id === change.split!.slot)) throw new Error(`split.slot is one of ${SPLIT_SLOTS.map((x) => x.id).join(', ')}.`);
+        const placed = splitPlace(change.split.slot, change.split.clipAspect || 16 / 9, change.split.frameAspect || 16 / 9);
+        next.transform = placed.transform;
+        next.crop = placed.crop;
+      }
+      if (change.shake) {
+        const base = keyBase(next);
+        const from = (change.shake.from ?? next.start) - base;
+        const to = (change.shake.to ?? videoInsertEnd(next, limit)) - base;
+        const keys = cleanKeys(next.keys) ?? {};
+        const at = transformAt(clipTransform(next), keys, from);
+        const k = shakeKeys(change.shake.kind ?? 'handheld', from, to, change.shake.strength ?? 1, Math.round(next.start * 1000) % 9973, { x: at.x, y: at.y, rotation: at.rotation });
+        const merged: Record<string, unknown> = { ...keys };
+        for (const p of ['x', 'y', 'rotation'] as const) merged[p] = [...(keys[p] ?? []).filter((q) => q.t < from - 0.01 || q.t > to + 0.01), ...k[p]];
+        next.keys = cleanKeys(merged) ?? undefined;
+        const t = clipTransform(next);
+        next.transform = { ...t, zoom: Math.max(t.zoom, 1.06) };
+      }
       return { clips: swap(next), change: { linked: true } };
     }
   }

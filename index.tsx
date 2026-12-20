@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { applyAppSpacing } from './services/appSpacing';
+import { loadBundledFonts } from './services/bundledFonts';
 
 // The gaps the app was left at (Compact to start), on before the first paint.
 applyAppSpacing();
@@ -26,6 +27,8 @@ window.addEventListener('keydown', (e) => {
   if (!editable) e.preventDefault();
 });
 
+// The narrow Hindi headline faces Dhvani brings (Khand, Teko), ready before any text is drawn.
+void loadBundledFonts();
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>

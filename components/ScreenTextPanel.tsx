@@ -515,6 +515,8 @@ export const useScreenText = ({
 
   return {
     state,
+    /** A find as it is now (after an await, `state` is the one from before). */
+    latestFind: (id: string) => stateRef.current.finds.find((f) => f.id === id) ?? null,
     picked: state.finds.find((f) => f.id === pickedId) ?? null,
     pick,
     running,

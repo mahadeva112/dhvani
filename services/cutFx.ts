@@ -8,7 +8,7 @@
  * server/lib/videoExport.js cutFxFilters).
  */
 
-export type CutFxKind = 'whip' | 'zoomBlur' | 'lightLeak' | 'flash' | 'dip';
+export type CutFxKind = 'whip' | 'zoomBlur' | 'lightLeak' | 'flash' | 'dip' | 'glitch';
 
 export interface CutFx {
   id: string;
@@ -25,10 +25,13 @@ export const CUT_FX: { kind: CutFxKind; label: string; hint: string }[] = [
   { kind: 'lightLeak', label: 'Light leak', hint: 'A warm burst of light over the cut, like film flashing' },
   { kind: 'flash', label: 'Flash', hint: 'A white flash at the cut' },
   { kind: 'dip', label: 'Dip to black', hint: 'The picture dips to black at the cut and comes back' },
+  { kind: 'glitch', label: 'Glitch', hint: 'The colours split sideways with grain and a flicker through the cut' },
 ];
 
 const KINDS = new Set<CutFxKind>(CUT_FX.map((k) => k.kind));
 export const CUT_FX_SECONDS = 0.5;
+/** The id of V1's glitch SVG filter in the preview (FramePanel draws it). */
+export const GLITCH_V1 = 'v1-glitch';
 export const isCutFxKind = (v: unknown): v is CutFxKind => typeof v === 'string' && KINDS.has(v as CutFxKind);
 
 const newId = () =>
@@ -87,14 +90,24 @@ export const cutFxLook = (kind: CutFxKind, p: number) => {
       return { blur: 0, sideways: false, zoom: 1, light: 0, white: q * q, black: 0 };
     case 'dip':
       return { blur: 0, sideways: false, zoom: 1, light: 0, white: 0, black: q };
+    case 'glitch':
+      return { blur: 0, sideways: false, zoom: 1, light: 0, white: 0.08 * q, black: 0, glitch: q };
   }
 };
 
+/** A glitch cut's colour split at strength `p`, as a share of the frame's width (red one way, blue the other); 0 off its middle two thirds. */
+export const glitchCutShift = (p: number) => (p >= 1 / 3 ? 0.014 * p : 0);
+
 /** The preview's CSS for the picture at `t` (on the box holding V1): a filter and a transform, empty away from every cut effect. */
-export const cutFxCss = (list: CutFx[], t: number, frameWidth = 1000): { filter: string; transform: string } => {
+export const cutFxCss = (list: CutFx[], t: number, frameWidth = 1000): { filter: string; transform: string; split?: number } => {
   const on = cutFxAt(list, t);
   if (!on) return { filter: '', transform: '' };
   const m = cutFxLook(on.fx.kind, on.peak);
+  // A glitch: the colour split (SVG filter `glitchUrl`, its shift in pixels set by the caller) and a touch of flicker.
+  if (on.fx.kind === 'glitch') {
+    const split = glitchCutShift(on.peak) * frameWidth;
+    return { filter: split > 0.3 ? `url(#${GLITCH_V1}) brightness(${(1 + m.white).toFixed(3)})` : '', transform: '', split };
+  }
   const blurPx = m.blur * frameWidth;
   const filter = [
     // CSS blurs all round; a whip's smear is mostly sideways, so a lighter all-round blur stands in for it.

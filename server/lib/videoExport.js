@@ -10,6 +10,7 @@ import { ffmpegBinary, mediaReport } from './media.js';
 import { readStreams, runWithProgress, workingEncoders } from './smallerVideo.js';
 import { safeFileName } from './davinciExport.js';
 import { clipLook, keyValue, layerPlacement, visiblePart } from './clipPlacement.js';
+import { blurFrames, chromaGeq, chromaMatrix, cleanChroma, cleanRamp, glitchFilters, rampSetpts, rampSource, rampSteps, tiltExpr, TILT_DEPTH } from './clipFx.js';
 
 export { keyValue };
 
@@ -178,11 +179,11 @@ export const cropFilter = ({ width, height, path }) =>
 /** Keyframes from a request (services/videoEdit.ts ClipKeys): finite, in time order, at most 200 each; null with none. `params` are the settings kept. */
 export const KEY_EASES = new Set(['in', 'out', 'inOut', 'hold']);
 export const CROP_KEYS = ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'];
-export const keySettings = (raw, params = ['zoom', 'x', 'y', 'rotation', 'opacity', ...CROP_KEYS]) => {
+export const keySettings = (raw, params = ['zoom', 'x', 'y', 'rotation', 'opacity', ...CROP_KEYS, 'tiltX', 'tiltY']) => {
   if (raw === undefined || raw === null) return null;
   const bad = () => new ApiError('A keyframe has invalid settings: export again.', { status: 400, code: 'export_bad_keys' });
   if (typeof raw !== 'object') throw bad();
-  const range = { zoom: [0.05, 8], x: [-2, 2], y: [-2, 2], rotation: [-360, 360], opacity: [0, 1], cropLeft: [0, 0.45], cropRight: [0, 0.45], cropTop: [0, 0.45], cropBottom: [0, 0.45] };
+  const range = { zoom: [0.05, 8], x: [-2, 2], y: [-2, 2], rotation: [-360, 360], opacity: [0, 1], cropLeft: [0, 0.45], cropRight: [0, 0.45], cropTop: [0, 0.45], cropBottom: [0, 0.45], tiltX: [-80, 80], tiltY: [-80, 80] };
   const out = {};
   for (const param of params) {
     const list = raw[param];
@@ -202,7 +203,10 @@ export const keySettings = (raw, params = ['zoom', 'x', 'y', 'rotation', 'opacit
 };
 
 /** Whether keyframes move the picture (zoom, place or turn). */
-export const keysMove = (keys) => Boolean(keys) && ['zoom', 'x', 'y', 'rotation'].some((p) => keys[p]?.length > 0);
+export const keysMove = (keys) => Boolean(keys) && ['zoom', 'x', 'y', 'rotation', 'tiltX', 'tiltY'].some((p) => keys[p]?.length > 0);
+
+/** Whether a picture is turned in depth (3D): it is then drawn by its corners, frame by frame. */
+export const isTilted = (transform, keys) => Boolean(transform?.tiltX || transform?.tiltY || keys?.tiltX?.length || keys?.tiltY?.length);
 
 /** Whether keyframes cut the picture's sides over time. */
 export const keysCrop = (keys) => Boolean(keys) && CROP_KEYS.some((p) => keys[p]?.length > 0);
@@ -265,17 +269,23 @@ export const movingCorners = ({ keys, base, crop, w, h, width, height, T }) => {
   const X = `(${keyExpr(keys?.x, T, base.x)})`;
   const Y = `(${keyExpr(keys?.y, T, base.y)})`;
   const R = `((${keyExpr(keys?.rotation, T, base.rotation)})*PI/180)`;
+  const tilted = isTilted(base, keys);
+  const A = tilted ? `((${keyExpr(keys?.tiltX, T, base.tiltX ?? 0)})*PI/180)` : null;
+  const B = tilted ? `((${keyExpr(keys?.tiltY, T, base.tiltY ?? 0)})*PI/180)` : null;
   const { left = 0, right = 0, top = 0, bottom = 0 } = crop || {};
-  const halfW = `(${num((w * (1 - left - right) * (width + 4)) / (2 * width), 6)}*${Z})`;
-  const halfH = `(${num((h * (1 - top - bottom) * (height + 4)) / (2 * height), 6)}*${Z})`;
-  const dx = `(${num(((left - right) / 2) * w, 6)}*${Z})`;
-  const dy = `(${num(((top - bottom) / 2) * h, 6)}*${Z})`;
-  const cx = `(${num(width / 2, 3)}+${width}*${X}+${dx}*cos(${R})-${dy}*sin(${R}))`;
-  const cy = `(${num(height / 2, 3)}+${height}*${Y}+${dx}*sin(${R})+${dy}*cos(${R}))`;
-  const corner = (su, sv) => [
-    `${cx}+(${su})*${halfW}*cos(${R})-(${sv})*${halfH}*sin(${R})+2`,
-    `${cy}+(${su})*${halfW}*sin(${R})+(${sv})*${halfH}*cos(${R})+2`,
-  ];
+  // Each corner of the kept part from the whole picture's middle, unzoomed; turned in depth (3D) about that middle when tilted.
+  const halfW = num((w * (1 - left - right) * (width + 4)) / (2 * width), 6);
+  const halfH = num((h * (1 - top - bottom) * (height + 4)) / (2 * height), 6);
+  const dx = num(((left - right) / 2) * w, 6);
+  const dy = num(((top - bottom) / 2) * h, 6);
+  const cx = `(${num(width / 2, 3)}+${width}*${X})`;
+  const cy = `(${num(height / 2, 3)}+${height}*${Y})`;
+  const corner = (su, sv) => {
+    const lx = `(${dx}+(${su})*${halfW})`;
+    const ly = `(${dy}+(${sv})*${halfH})`;
+    const p = tilted ? tiltExpr(lx, ly, A, B, num(TILT_DEPTH * height, 3)) : { x: lx, y: ly };
+    return [`${cx}+${Z}*((${p.x})*cos(${R})-(${p.y})*sin(${R}))+2`, `${cy}+${Z}*((${p.x})*sin(${R})+(${p.y})*cos(${R}))+2`];
+  };
   const points = [corner(-1, -1), corner(1, -1), corner(-1, 1), corner(1, 1)];
   const args = points.flatMap(([x, y], n) => [`x${n}='${x}'`, `y${n}='${y}'`]).join(':');
   return `pad=${width + 4}:${height + 4}:2:2:color=black@0,perspective=${args}:sense=destination:eval=frame:interpolation=linear`;
@@ -448,7 +458,7 @@ export const insertSettings = (clip) => {
   const fadeIn = value(clip.fadeIn, 0);
   const fadeOut = value(clip.fadeOut, 0);
   if (fadeIn < 0 || fadeOut < 0) throw bad();
-  const look = clipLook({ transform: group(clip.transform, ['zoom', 'x', 'y', 'rotation']), crop: group(clip.crop, ['left', 'right', 'top', 'bottom']), opacity: value(clip.opacity, 1) });
+  const look = clipLook({ transform: group(clip.transform, ['zoom', 'x', 'y', 'rotation', 'tiltX', 'tiltY']), crop: group(clip.crop, ['left', 'right', 'top', 'bottom']), opacity: value(clip.opacity, 1) });
   // A dip to black or white at either end (services/videoEdit.ts insertLayers).
   const dip = (raw) => {
     if (raw === undefined || raw === null) return undefined;
@@ -473,6 +483,15 @@ export const insertSettings = (clip) => {
   const blur = still === 'blur' ? Math.min(1, Math.max(0, value(clip.blur, 0.5))) : undefined;
   const blend = BLENDS[clip.blend] && clip.blend !== 'normal' && still !== 'blur' ? clip.blend : undefined;
   const stabilise = clip.stabilise === true && !still && clip.freeze !== true;
+  // Effects (server/lib/clipFx.js): a speed ramp, green screen, glitch bursts, motion blur.
+  const ramp = !still && clip.freeze !== true ? cleanRamp(clip.ramp) : null;
+  const chroma = still === 'blur' ? null : cleanChroma(clip.chroma);
+  let glitch = null;
+  if (Array.isArray(clip.glitch) && still !== 'blur') {
+    glitch = clip.glitch.slice(0, 400).map((g) => ({ a: value(g?.a, 0), b: value(g?.b, 0), shift: Math.min(0.1, Math.max(-0.1, value(g?.shift, 0))) })).filter((g) => g.b > g.a);
+    if (!glitch.length) glitch = null;
+  }
+  const motionBlur = still === 'blur' ? 0 : Math.min(1, Math.max(0, value(clip.motionBlur, 0)));
   return {
     speed: Math.min(4, Math.max(0.25, speed)),
     freeze: clip.freeze === true || Boolean(still),
@@ -488,6 +507,10 @@ export const insertSettings = (clip) => {
     ...(blend && { blend }),
     ...(stabilise && { stabilise }),
     ...(mask && still !== 'blur' && { mask }),
+    ...(ramp && { ramp }),
+    ...(chroma && { chroma }),
+    ...(glitch && { glitch, glitchAmount: Math.min(1, Math.max(0.05, value(clip.glitchAmount, 0.5))) }),
+    ...(motionBlur > 0 && { motionBlur }),
   };
 };
 
@@ -604,7 +627,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   const fadesKeyed = keys?.opacity?.length > 0;
   if (fadesKeyed ? keys.opacity.every((k) => k.v <= 0) : look.opacity <= 0) return null;
   const cropKeyed = keysCrop(keys);
-  const moving = keysMove(keys) || cropKeyed;
+  const moving = keysMove(keys) || cropKeyed || isTilted(look.transform, keys);
   const size = clip.width > 0 && clip.height > 0 ? { width: clip.width, height: clip.height } : frame;
   const place = layerPlacement(look, size, frame);
   // A keyframed clip is drawn whole every frame; a still one only where it lands in the frame.
@@ -624,7 +647,9 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   if (from0 < Math.max(fadeIn, dipIn, revealIn)) from0 = 0;
   from0 = Math.max(0, from0);
   const inPoint = Math.max(0, Number(clip.from) || 0);
-  let seek = freeze ? inPoint : inPoint + from0 * speed;
+  // A speed ramp: its file's time at each moment of the clip, in steps (server/lib/clipFx.js).
+  const steps = !freeze && clip.ramp ? rampSteps(clip.ramp, Math.max(length, until)) : null;
+  let seek = freeze ? inPoint : inPoint + (steps ? rampSource(steps, from0) : from0 * speed);
   // A still from the very end of its file: a little before it, so there is a frame to hold.
   if (freeze && clip.duration > 0) seek = Math.min(seek, Math.max(0, clip.duration - 0.1));
   const span = until - from0;
@@ -633,11 +658,14 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   // Stabilise: the detect pass's moves undone first, on the file's own frames (renderVideoExport ran it on the same stretch).
   if (!freeze && clip.stabFile) filters.push(`vidstabtransform=input=${filterPath(clip.stabFile)}:smoothing=15:optzoom=1:interpol=bilinear`);
   if (freeze) filters.push('trim=end_frame=1', 'setpts=PTS-STARTPTS');
+  else if (steps) filters.push(rampSetpts(steps, from0));
   else filters.push(Math.abs(speed - 1) < 0.0005 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(speed, 4)}`);
   filters.push(`tpad=stop_mode=clone:stop_duration=${span.toFixed(3)}`, `trim=duration=${span.toFixed(3)}`);
   // A mask on the file's own frames, before it is cut to what lands in the frame (its shares are of the whole picture).
   const mask = clip.mask ? maskSettings(clip.mask) : null;
   if (mask) filters.push('format=rgba', maskFilter(mask));
+  // Green screen: the key colour made clear and its spill greyed, the same matrix the preview's SVG filter runs.
+  if (clip.chroma) filters.push('format=rgba', chromaGeq(chromaMatrix(cleanChroma(clip.chroma))));
 
   if (moving) {
     // Keyframed: the kept part stretched to the frame, then moved, zoomed and turned frame by frame.
@@ -712,6 +740,9 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
     if (mask) filters.push(`geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${mask}':enable='lt(t,${num(revealIn, 4)})'`);
     filters.push(...motionRevealFilters(reveal.kind, revealIn, pieceW, pieceH, fps, frame.width));
   }
+  // Glitch bursts and motion blur, on the layer as drawn (filter time 0 at from0).
+  if (clip.glitch?.length) filters.push(...glitchFilters(clip.glitch, from0, pieceW, clip.glitchAmount ?? 0.5));
+  if (blurFrames(clip.motionBlur) > 1) filters.push(`tmix=frames=${blurFrames(clip.motionBlur)}`);
   if (lead - from0 > 0.0005) filters.push(`trim=start=${(lead - from0).toFixed(3)}`);
   const shown = Math.max(0, clip.start + lead - start);
   const hidden = clip.start + until - start;
@@ -721,7 +752,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   // A slide: the layer laid off to one side, coming in over its first seconds (output time).
   const slide = reveal && revealIn > 0 ? slideShift(reveal.kind, frame.width, frame.height, `clip((t-${num(clip.start - start, 4)})/${num(revealIn, 4)},0,1)`) : null;
   const at = (base, shift) => (shift && shift !== '0' ? `'${base}+${shift}'` : base);
-  const fileSpan = freeze ? 0 : span * speed;
+  const fileSpan = freeze ? 0 : steps ? rampSource(steps, until) - rampSource(steps, from0) : span * speed;
   if (moving) return { seek, fileSpan, filters, overlay: `overlay=x=${at('-2', slide?.x)}:y=${at('-2', slide?.y)}:format=auto:${enable}` };
   // The piece's middle, turned with the picture about the kept part's middle.
   const r = (look.transform.rotation * Math.PI) / 180;
@@ -765,7 +796,7 @@ export const cubeFromPacked = ({ size, bytes, strength = 1 }) => {
 const curvePoints = (pts) => pts.map(([x, y]) => `${num(x, 4)}/${num(y, 4)}`).join(' ');
 
 /** Cut effects on V1 (services/cutFx.ts): checked, in range, only those the stretch exported reaches. */
-const CUT_FX_KINDS = new Set(['whip', 'zoomBlur', 'lightLeak', 'flash', 'dip']);
+const CUT_FX_KINDS = new Set(['whip', 'zoomBlur', 'lightLeak', 'flash', 'dip', 'glitch']);
 export const cutFxSettings = (raw, start = 0, end = Infinity) => {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) throw new ApiError('The cut effects are invalid: export again.', { status: 400, code: 'export_bad_cutfx' });
@@ -826,6 +857,12 @@ export const cutFxFilters = (fx, start = 0, fps = 30, frameWidth = 1920, width =
     case 'dip':
       out.push(`eq=brightness='-1*${P('t')}':eval=frame:${on}`);
       break;
+    case 'glitch': {
+      // services/cutFx.ts glitchCutShift: the colours split sideways over the middle two thirds, with grain and a flicker.
+      const px = Math.max(1, Math.round(frameWidth * 0.014 * 0.8));
+      out.push(`rgbashift=rh=${px}:bh=-${px}:edge=smear:${near(2 / 3)}`, `noise=alls=24:allf=t:${near(2 / 3)}`, `eq=brightness=0.05:${near(2 / 3)}`);
+      break;
+    }
   }
   return out;
 };
@@ -939,7 +976,7 @@ export const keptParts = (duration, removed = []) => {
   return out;
 };
 
-export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], cutFx = [], transform = null, blank = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, output }) => {
+export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], cutFx = [], mainBlur = 0, transform = null, blank = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', ...seek, '-i', video, ...seek, '-i', dub];
   for (const track of tracks) args.push(...seek, '-i', track);
@@ -970,10 +1007,12 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
   const cut = crop ? `${cropFilter(crop)},` : '';
   if (!copyVideo) {
     // V1 off: its picture black (the clips, looks and captions still go over it); its frames keep the clock.
-    const scaled = `[0:v]${cut}scale=${width}:${height}:flags=lanczos,setsar=1${blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
+    // V1 motion blur: neighbouring frames blended (server/lib/clipFx.js blurFrames), before it is moved.
+    const v1Blur = blurFrames(mainBlur) > 1 ? `,tmix=frames=${blurFrames(mainBlur)}` : '';
+    const scaled = `[0:v]${cut}scale=${width}:${height}:flags=lanczos,setsar=1${v1Blur}${blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
     // V1 Transform: the main picture moved on black, before the clips go over it.
     const moved = mainMoveFilters(transform, width, height, '[main]', '[base]', transformKeys, fps);
-    const labelled = Boolean(moved) || Boolean(concat) || plans.length > 0 || cutFx.length > 0;
+    const labelled = Boolean(moved) || Boolean(concat) || plans.length > 0 || cutFx.length > 0 || Boolean(v1Blur);
     if (moved) filters.push(`${scaled}[main]`, ...moved);
     else if (labelled) filters.push(`${scaled}[base]`);
     let picture = '[base]';
@@ -1243,6 +1282,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     throw new ApiError('The video’s size and place are invalid: export again.', { status: 400, code: 'export_bad_transform' });
   }
   const transformKeys = keySettings(request.transformKeys, ['zoom', 'x', 'y', 'rotation']);
+  const mainBlur = Math.min(1, Math.max(0, Number(request.mainBlur) || 0));
   const transform = mainMoveFilters(request.transform, 2, 2, '', '', transformKeys) ? clipLook({ transform: request.transform ?? {} }).transform : null;
   const blank = request.pictureOff === true;
   const { dub, report: autoDialogue } = !blank && request.autoDialogue !== false
@@ -1255,7 +1295,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const mbps = Number(request.bitrateMbps);
   const fixedRate = codec !== 'prores' && Number.isFinite(mbps) && mbps >= 0.5 && mbps <= 400;
   const audioArgs = exportAudioArgs(codec, request.audioKbps, request.sampleRate);
-  const copyVideo = !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && cutFx.length === 0 && !transform && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
+  const copyVideo = !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && cutFx.length === 0 && !transform && !(mainBlur > 0) && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, `out.${ext}`);
   const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / (keptSeconds + lead)));
 
@@ -1319,7 +1359,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        buildExportArgs({ video, dub, tracks, inserts, looks, cutFx, transform, blank, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, loudness, output }),
+        buildExportArgs({ video, dub, tracks, inserts, looks, cutFx, mainBlur, transform, blank, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, loudness, output }),
         { signal, onTime }
       );
       return await finish(encoder.label);

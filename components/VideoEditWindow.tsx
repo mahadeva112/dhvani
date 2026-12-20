@@ -67,6 +67,7 @@ import { ChangedNote, InspectorCard, InspectorIdentity, InspectorRange, Inspecto
 import { PhoneticTextarea } from './review/PhoneticTextarea';
 import { CAPTION_PRESETS, captionPresets, lookPatch, styleForCue, type CaptionStyle } from '../services/captionStyle';
 import type { SaidWord, VideoGenerations } from '../services/videoEdit';
+import { KineticFromSpeech } from './KineticFromSpeech';
 import { spacingRem, type AppSpacing } from '../services/appSpacing';
 import { useAppSpacing } from './AppSize';
 import { frameFromVideo } from './GenerateBoxes';
@@ -2270,10 +2271,10 @@ export const VideoEditWindow: React.FC<{
      * T1 (in front of everything) or T2 (behind the person): drag a text down or up past its lane to move it to the other.
      * SC: the Screen page's replacements of words on the video, moved only in time.
      */
-    const textLane = (which: 'front' | 'behind' | 'screen', copyLane?: string) => ({ pct, windowSeconds, onScreen, timeAt }: LaneClock) => {
+    const textLane = (which: 'front' | 'behind' | 'screen', copyLane?: string, kineticRow?: number) => ({ pct, windowSeconds, onScreen, timeAt }: LaneClock) => {
       const behindLane = which === 'behind';
-      // A copied text's lane (one per language) moves only in time, as Screen text does.
-      const screenLane = which === 'screen' || Boolean(copyLane);
+      // A copied text's lane (one per language) and a kinetic row move only in time, as Screen text does.
+      const screenLane = which === 'screen' || Boolean(copyLane) || kineticRow !== undefined;
       return (
       <div
         className="absolute inset-0"
@@ -2283,7 +2284,14 @@ export const VideoEditWindow: React.FC<{
         }}
       >
         {textsNow.map((item) => {
-          const here = copyLane ? item.copy?.lane === copyLane : which === 'screen' ? Boolean(item.screen) : !item.screen && !item.copy && item.behind === behindLane;
+          const here =
+            kineticRow !== undefined
+              ? item.kinetic?.row === kineticRow
+              : copyLane
+                ? item.copy?.lane === copyLane
+                : which === 'screen'
+                  ? Boolean(item.screen)
+                  : !item.screen && !item.copy && !item.kinetic && item.behind === behindLane;
           if (!here || !onScreen(item.start, item.end)) return null;
           const lift = textLift?.id === item.id ? textLift : null;
           return (
@@ -2525,6 +2533,29 @@ export const VideoEditWindow: React.FC<{
           openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'texts', lane: 'front', copy: lane });
         },
       })),
+      // K1, K2…: kinetic text from speech, its blocks taking turns so none overlap on a lane.
+      ...[...new Set(textsNow.flatMap((t) => (t.kinetic ? [t.kinetic.row] : [])))]
+        .sort((a, b) => a - b)
+        .map((row) => ({
+          key: `kinetic:${row}`,
+          label: `K${row + 1}`,
+          kind: 'text' as const,
+          height: TEXT_LANE_HEIGHT,
+          group: TEXT_GROUP,
+          bars: textsNow.filter((t) => t.kinetic?.row === row).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+          pick: 't',
+          color: '#a78bfa',
+          onPickBar: pickTextBar,
+          head: (
+            <>
+              <span className="font-mono text-[10.5px] font-semibold text-violet-300">K{row + 1}</span>
+              <span className="truncate" title="Kinetic text from speech: blocks that build word by word as said">
+                Kinetic
+              </span>
+            </>
+          ),
+          render: textLane('front', undefined, row),
+        })),
       {
         key: 'texts',
         label: 'T1',
@@ -2532,7 +2563,7 @@ export const VideoEditWindow: React.FC<{
         visibility: { label: 'Text overlays', shownByDefault: textsNow.some((t) => !t.screen && !t.copy) },
         height: TEXT_LANE_HEIGHT,
         group: TEXT_GROUP,
-        bars: textsNow.filter((t) => !t.behind && !t.screen && !t.copy).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+        bars: textsNow.filter((t) => !t.behind && !t.screen && !t.copy && !t.kinetic).map((t) => ({ start: t.start, end: t.end, id: t.id })),
         pick: 't',
         color: '#e879f9',
         onPickBar: pickTextBar,
@@ -2568,7 +2599,7 @@ export const VideoEditWindow: React.FC<{
               kind: 'text' as const,
               height: TEXT_LANE_HEIGHT,
               group: TEXT_GROUP,
-              bars: textsNow.filter((t) => t.behind && !t.screen && !t.copy).map((t) => ({ start: t.start, end: t.end, id: t.id })),
+              bars: textsNow.filter((t) => t.behind && !t.screen && !t.copy && !t.kinetic).map((t) => ({ start: t.start, end: t.end, id: t.id })),
               pick: 't',
               color: '#a78bfa',
               onPickBar: pickTextBar,
@@ -4361,6 +4392,18 @@ export const VideoEditWindow: React.FC<{
                 ) : panel === 'fav' ? (
                   libraryFavourites()
                 ) : panel === 'text' ? (
+                  <>
+                  <KineticFromSpeech
+                    cues={cues}
+                    words={captionSaidWords}
+                    texts={textsNow}
+                    playhead={clock.currentTime}
+                    onChange={onTextsChange}
+                    onSelect={(id) => {
+                      setSelectedTextId(id);
+                      setFocus('text');
+                    }}
+                  />
                   <TextPanel
                     part="list"
                     texts={textsNow}
@@ -4378,6 +4421,7 @@ export const VideoEditWindow: React.FC<{
                       if (!clock.isPlaying) onTogglePlay();
                     }}
                   />
+                  </>
                 ) : (
                   libraryPage(panel)
                 )}
@@ -5047,6 +5091,9 @@ export const VideoEditWindow: React.FC<{
                     onSpeed={(speed) => insertLane.picked && insertLane.setSpeed(insertLane.picked.id, speed)}
                     onFreeze={insertLane.freezeAtPlayhead}
                     onSeek={onSeek}
+                    frameAspect={pictureShape()}
+                    tracker={textTracker}
+                    videoUrl={proxy.url ?? video.url}
                   />
                   )}
                   </>

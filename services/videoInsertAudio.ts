@@ -22,8 +22,8 @@ const close = (a: number, b: number) => Math.abs(a - b) < 0.001;
 /** Where a clip's sound plays from and to in its file's audio (which starts at the file's start). */
 const soundSpan = (clip: VideoInsert, audioDuration: number, limit: number) => {
   const from = Math.min(insertFrom(clip), audioDuration);
-  // A freeze frame has no sound; a faster clip plays more of it in the same time.
-  if (clip.freeze) return { from, to: from, rate: 1 };
+  // A freeze frame has no sound, nor a speed-ramped one (its speed changes as it plays); a faster clip plays more of it in the same time.
+  if (clip.freeze || (clip.ramp && clip.ramp.length >= 2)) return { from, to: from, rate: 1 };
   const rate = insertSpeed(clip);
   return { from, to: Math.max(from, Math.min(audioDuration, from + (videoInsertEnd(clip, limit) - clip.start) * rate)), rate };
 };

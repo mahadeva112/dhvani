@@ -6,6 +6,8 @@ import { hexColor, imageSize, solidFile } from '../services/stillFiles';
 import { InspectorCard, InspectorRange } from './InspectorCard';
 import { DynamicZoomRow } from './DynamicZoomRow';
 import { KeyedRange, keyControl } from './KeyedRange';
+import { ClipFxCards } from './ClipFxCards';
+import type { TextTracker } from './AutoTools';
 import {
   DISSOLVE_SECONDS,
   MAX_SPEED,
@@ -90,7 +92,11 @@ export const ClipPanel: React.FC<{
   onSeek: (t: number) => void;
   /** Transform, crop, opacity and speed ('video'), or fades and the transition ('transition'); both when left out. */
   part?: 'video' | 'transition';
-}> = ({ clip, clips, limit, playhead, onChange, onSpeed, onFreeze, onSeek, part }) => {
+  /** The frame's width ÷ height (for split screen), and the main video with its tracker (for Follow a thing). */
+  frameAspect?: number;
+  tracker?: TextTracker;
+  videoUrl?: string | null;
+}> = ({ clip, clips, limit, playhead, onChange, onSpeed, onFreeze, onSeek, part, frameAspect = 16 / 9, tracker, videoUrl }) => {
   if (!clip) {
     return (
       <div className="flex-1 grid place-items-center text-center px-6">
@@ -111,7 +117,7 @@ export const ClipPanel: React.FC<{
   const before = clipBefore(clip, clips, limit);
   const setT = (patch: Partial<ClipTransform>) => {
     const next = { ...t, ...patch };
-    const plain = next.zoom === 1 && next.x === 0 && next.y === 0 && next.rotation === 0;
+    const plain = next.zoom === 1 && next.x === 0 && next.y === 0 && next.rotation === 0 && !next.tiltX && !next.tiltY;
     onChange({ ...clip, transform: plain ? undefined : next });
   };
   const setC = (patch: Partial<ClipCrop>) => {
@@ -139,7 +145,7 @@ export const ClipPanel: React.FC<{
         out = { ...out, crop: cut.left || cut.right || cut.top || cut.bottom ? cut : undefined };
       } else {
         const moved = { ...t, [param]: plain };
-        out = { ...out, transform: moved.zoom === 1 && moved.x === 0 && moved.y === 0 && moved.rotation === 0 ? undefined : moved };
+        out = { ...out, transform: moved.zoom === 1 && moved.x === 0 && moved.y === 0 && moved.rotation === 0 && !moved.tiltX && !moved.tiltY ? undefined : moved };
       }
     }
     onChange(out);
@@ -208,6 +214,9 @@ export const ClipPanel: React.FC<{
         <KeyedRange label="Position X" value={now.x} min={-1} max={1} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={keyed('x', now.x)} def={0} />
         <KeyedRange label="Position Y" value={now.y} min={-1} max={1} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={keyed('y', now.y)} def={0} />
         <KeyedRange label="Rotation" value={now.rotation} min={-180} max={180} step={0.5} shown={`${now.rotation.toFixed(1)}°`} onChange={(v) => set('rotation', v)} keyed={keyed('rotation', now.rotation)} def={0} />
+        {/* 3D: turned in depth, as the MP4 draws it by its corners. */}
+        <KeyedRange label="Tilt (3D)" value={now.tiltX ?? 0} min={-80} max={80} step={0.5} shown={`${(now.tiltX ?? 0).toFixed(1)}°`} onChange={(v) => set('tiltX', v)} keyed={keyed('tiltX', now.tiltX ?? 0)} def={0} />
+        <KeyedRange label="Turn (3D)" value={now.tiltY ?? 0} min={-80} max={80} step={0.5} shown={`${(now.tiltY ?? 0).toFixed(1)}°`} onChange={(v) => set('tiltY', v)} keyed={keyed('tiltY', now.tiltY ?? 0)} def={0} />
         <DynamicZoomRow onPick={dynamicZoom} what="the clip" />
       </InspectorCard>
 
@@ -279,6 +288,8 @@ export const ClipPanel: React.FC<{
         )}
         <p className="text-[11px] text-slate-500">The preview and the MP4 mix it the same way. A DaVinci timeline keeps the blend; stabilise it there with Resolve's own Stabilizer.</p>
       </InspectorCard>
+
+      <ClipFxCards clip={clip} limit={limit} playhead={playhead} frameAspect={frameAspect} onChange={onChange} tracker={tracker} videoUrl={videoUrl} />
 
       {(() => {
         const m = clip.mask ?? null;

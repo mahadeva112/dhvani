@@ -1,6 +1,6 @@
 import { captionAnimAt, captionFrameKey, chunkCaptions, styleForCue, captionMotion, needsSaying, type CaptionAnim, type CaptionCue, type CaptionLookPatch, type CaptionStyle } from './captionStyle.ts';
 import { graphemeCount, MOTION_STEP_MS, movingSpans, WORD_FX_SPAN, type Played } from './motion/play.ts';
-import { hasShape, LOOP_PERIOD, SWAP_SECONDS, textAt, textDecos, textFrameKey, textMotion, textPlay, type TextItem } from './textOverlay.ts';
+import { hasShape, LOOP_PERIOD, SWAP_SECONDS, textAt, textDecos, textFrameKey, textKinetic, textMotion, textPlay, type TextItem } from './textOverlay.ts';
 import { decoSpans } from './textDeco.ts';
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord, type VideoTrim } from './videoEdit.ts';
 
@@ -141,8 +141,8 @@ export const overlayRun = (
       for (let at = at0 + 1 / MOTION_FPS; at < Math.min(t.end, at0 + SWAP_SECONDS) - 1e-6; at += 1 / MOTION_FPS) points.add(Math.round(at * 1e6) / 1e6);
       points.add(Math.round(Math.min(t.end, at0 + SWAP_SECONDS) * 1e6) / 1e6);
     }
-    // A loop (or keyframes, or a drawn shape following them) moves the whole time it shows.
-    if (t.keys || t.lottie || (t.loop && t.loop !== 'none')) for (let at = t.start + 1 / MOTION_FPS; at < t.end - 1e-6; at += 1 / MOTION_FPS) points.add(Math.round(at * 1e6) / 1e6);
+    // A loop (or keyframes, words coming one at a time, or a drawn shape following them) moves the whole time it shows.
+    if (t.keys || t.lottie || textKinetic(t) || (t.loop && t.loop !== 'none')) for (let at = t.start + 1 / MOTION_FPS; at < t.end - 1e-6; at += 1 / MOTION_FPS) points.add(Math.round(at * 1e6) / 1e6);
     // Behind the person: one picture per video frame, on the frames' own edges counted from the trim's start.
     if (cutFps > 0 && t.behind) {
       const until = Math.min(t.end, trim.end);
@@ -184,7 +184,7 @@ export const overlayRun = (
       .filter((item) => item.start <= t && t < item.end)
       .map((item) => {
         const m = textMotion(item, t);
-        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase), ...(item.preset || textDecos(item) || item.swaps?.length || item.keys || item.lottie ? { ms: m.ms } : {}) };
+        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase), ...(item.preset || textDecos(item) || item.swaps?.length || item.keys || item.lottie || textKinetic(item) ? { ms: m.ms } : {}) };
       });
     const person = cutFps > 0 && shown.some((item) => item.behind && item.start <= t && t < item.end) ? Math.round(t * 1e5) / 1e5 : null;
     const key =
