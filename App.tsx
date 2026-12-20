@@ -92,6 +92,7 @@ import { ErrorPopup } from './components/ErrorPopup';
 import { RenderQueueWindow } from './components/RenderQueueWindow';
 import { isQueueRunning, queueItems, setQueueRunning, updateQueueItem } from './services/renderQueue';
 import { isOriginalNeedsStep, isStorageFullError, reportError } from './services/errorPopup';
+import { isHeavyPicture } from './services/heavyVideo';
 import {
   synthesizeSpeech,
   getDubProgress,
@@ -2997,7 +2998,9 @@ export default function App() {
     if (!file) return;
     const current = queueRef.current.find((job) => job.id === activeJobId);
     const attachTo = current && !current.file && current.smallerVideo?.state === 'interrupted' ? current.id : undefined;
-    if (!isVideoFile(file) || file.size <= SMALLER_ASK_BYTES) return addProject(file, { attachTo });
+    if (!isVideoFile(file)) return addProject(file, { attachTo });
+    // A smaller video is asked about too when its picture is heavy to play (4K): its header is read first, briefly.
+    if (file.size <= SMALLER_ASK_BYTES && !isHeavyPicture(await readVideoInfo(file, 2000))) return addProject(file, { attachTo });
 
     const always = readSmallerAlways();
     if (always === 'keep') return addProject(file, { attachTo, kept: { auto: true } });

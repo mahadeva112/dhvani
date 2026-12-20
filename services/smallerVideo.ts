@@ -37,8 +37,8 @@ export const smallerMinutesGuess = (seconds: number, encoder: string | null) =>
 export const formatBytes = (bytes: number) =>
   bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 
-/** A video's length and picture size, read from its header by the page; null when it cannot say. */
-export const readVideoInfo = (file: Blob): Promise<{ duration: number; width: number; height: number } | null> =>
+/** A video's length and picture size, read from its header by the page; null when it cannot say (within `timeoutMs`). */
+export const readVideoInfo = (file: Blob, timeoutMs = 8000): Promise<{ duration: number; width: number; height: number } | null> =>
   new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement('video');
@@ -49,7 +49,7 @@ export const readVideoInfo = (file: Blob): Promise<{ duration: number; width: nu
       URL.revokeObjectURL(url);
       resolve(info);
     };
-    const timer = setTimeout(() => done(null), 8000);
+    const timer = setTimeout(() => done(null), timeoutMs);
     video.preload = 'metadata';
     video.muted = true;
     video.onloadedmetadata = () =>

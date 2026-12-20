@@ -5,6 +5,7 @@ import {
   formatBytes,
   smallerBytesGuess,
   smallerMinutesGuess,
+  SMALLER_ASK_BYTES,
   SMALLER_HEIGHTS,
   type SmallerHeight,
 } from '../services/smallerVideo';
@@ -127,7 +128,11 @@ export const AddVideoWindow: React.FC<{
       </div>
       <p className="text-[12.5px] text-slate-400 leading-relaxed mb-3">
         {mode === 'adding'
-          ? 'This video is big. Add a smaller copy to keep Dhvani light? Only the picture gets smaller; the sound stays exactly the same.'
+          ? `${
+              file.size <= SMALLER_ASK_BYTES && sourceHeight !== null
+                ? `This video is ${Math.min(info?.width ?? sourceHeight, sourceHeight)}p: playing it at full size is heavy on a slower computer.`
+                : 'This video is big.'
+            } Add a smaller copy to keep Dhvani light? Only the picture gets smaller; the sound stays exactly the same.`
           : 'Dhvani keeps a smaller copy in place of this video. Only the picture gets smaller; the sound stays exactly the same.'}
       </p>
       <div role="radiogroup" aria-label="Video size" className="flex flex-col gap-1.5">
