@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MaskStore, PERSON_SEEN, fpsFromSteps, frameAt, frameTime, personShare, type PersonMask } from './personMasks.ts';
+import { MaskStore, PERSON_SEEN, fpsFromSteps, frameAt, frameTime, personShare, refineMask, resizeMask, type PersonMask } from './personMasks.ts';
 
 const mask = (v: number, size = 4): PersonMask => ({ width: size, height: 1, data: new Uint8Array(size).fill(v) });
 
@@ -17,14 +17,16 @@ test('a frame is found again from the time it is sought at and from its own show
   }
 });
 
-test('a cut is softened with the frame before it, and stands alone without one', () => {
+test('a cut is softened with the frames round it, and stands alone without any', () => {
   const store = new MaskStore(30);
   assert.equal(store.maskFor(5), undefined);
   store.set(5, mask(200));
   assert.deepEqual([...store.maskFor(5)!.data], [200, 200, 200, 200]);
-  store.set(4, mask(0));
-  // The frame before came in: frame 5 is drawn softened now.
-  assert.deepEqual([...store.maskFor(5)!.data], [130, 130, 130, 130]);
+  // A neighbour that agrees pulls the cut a little towards it; one that disagrees hardly counts (the person moved).
+  store.set(4, mask(180));
+  store.set(6, mask(0));
+  const v = store.maskFor(5)!.data[0];
+  assert.ok(v < 200 && v > 185, `softened ${v}`);
   store.set(6, null);
   assert.equal(store.maskFor(6), null);
 });
@@ -55,4 +57,28 @@ test('the frame rate is the nearest usual one, so 24 is not taken for 23.976', (
   // An odd rate stays as measured; too few frames give the fallback.
   assert.equal(fpsFromSteps(steps(15)), 15);
   assert.equal(fpsFromSteps(steps(24, 3), 30), 30);
+});
+
+test('the guided filter pulls a soft edge onto the sharp edge of the picture itself', () => {
+  const w = 40;
+  const h = 8;
+  // The picture: dark left half, bright right half, edge at x = 20. The model's cut: a ramp across x = 14..26.
+  const guide = new Float32Array(w * h);
+  const data = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      guide[y * w + x] = x < 20 ? 0.1 : 0.9;
+      data[y * w + x] = Math.round(255 * Math.min(1, Math.max(0, (x - 14) / 12)));
+    }
+  const out = refineMask({ width: w, height: h, data }, guide, 6, 1e-3);
+  const row = (m: PersonMask, x: number) => m.data[3 * w + x];
+  // Sharper where the picture has its edge: the jump across x = 19..21 grows.
+  const jump = (m: PersonMask) => row(m, 21) - row(m, 19);
+  assert.ok(jump(out) > jump({ width: w, height: h, data }) * 1.5, `${jump(out)} vs ${jump({ width: w, height: h, data })}`);
+});
+
+test('a mask stretched to another size keeps its values', () => {
+  const m = resizeMask({ width: 2, height: 2, data: new Uint8Array([0, 255, 0, 255]) }, 4, 4);
+  assert.equal(m.data.length, 16);
+  assert.ok(m.data[0] < 20 && m.data[3] > 235);
 });

@@ -4,7 +4,7 @@ import wasmBinaryPath from '@mediapipe/tasks-vision/vision_wasm_internal.wasm?ur
 import modelPath from '../assets/models/selfie_segmenter.tflite?url';
 import { drawTextItem, type TextItem, type TextMotion } from './textOverlay';
 import type { ClipTransform } from './videoEdit';
-import { MaskStore, fpsFromSteps, frameTime, type PersonMask } from './personMasks';
+import { MaskStore, fpsFromSteps, frameTime, refineMask, resizeMask, type PersonMask } from './personMasks';
 
 export { MaskStore, PERSON_SEEN, frameAt, frameTime, personShare, type PersonMask } from './personMasks';
 
@@ -28,6 +28,8 @@ export interface FramePlace {
 
 /** The frame is shrunk to this many pixels on its long side before cutting: the model sees 256 px, and a small mask is quick to keep and draw. */
 const CUT_SIDE = 384;
+/** The cut is then sharpened to the picture's own edges at this size (long side) with a guided filter. */
+const REFINE_SIDE = 640;
 
 let loading: Promise<ImageSegmenter> | null = null;
 
@@ -71,7 +73,7 @@ export const personCutoutNow = (): ImageSegmenter | null => {
 let scratch: HTMLCanvasElement | null = null;
 
 /** The person in one frame of `source` (a video showing the frame, or a picture of it); null when it cannot be read. */
-export const cutPerson = (segmenter: ImageSegmenter, source: CanvasImageSource, width: number, height: number): PersonMask | null => {
+export const cutPerson = (segmenter: ImageSegmenter, source: CanvasImageSource, width: number, height: number, refine = true): PersonMask | null => {
   if (!(width > 0 && height > 0)) return null;
   const k = Math.min(1, CUT_SIDE / Math.max(width, height));
   const w = Math.max(2, Math.round(width * k));
@@ -94,7 +96,33 @@ export const cutPerson = (segmenter: ImageSegmenter, source: CanvasImageSource, 
     for (let i = 0; i < f.length; i++) data[i] = f[i] <= 0 ? 0 : f[i] >= 1 ? 255 : Math.round(f[i] * 255);
     mask = { width: m.width, height: m.height, data };
   });
-  return mask;
+  return mask ? (refine ? sharpen(mask, source, width, height) : mask) : null;
+};
+
+let guideCanvas: HTMLCanvasElement | null = null;
+
+/** The model's small cut, enlarged and pulled onto the frame's real edges (hair, shoulders, fingers); on any trouble the model's own cut. */
+const sharpen = (mask: PersonMask, source: CanvasImageSource, width: number, height: number): PersonMask => {
+  try {
+    const k = Math.min(1, REFINE_SIDE / Math.max(width, height));
+    const w = Math.max(2, Math.round(width * k));
+    const h = Math.max(2, Math.round(height * k));
+    guideCanvas ??= document.createElement('canvas');
+    if (guideCanvas.width !== w || guideCanvas.height !== h) {
+      guideCanvas.width = w;
+      guideCanvas.height = h;
+    }
+    const gctx = guideCanvas.getContext('2d', { willReadFrequently: true });
+    if (!gctx) return mask;
+    gctx.imageSmoothingQuality = 'high';
+    gctx.drawImage(source, 0, 0, w, h);
+    const px = gctx.getImageData(0, 0, w, h).data;
+    const guide = new Float32Array(w * h);
+    for (let i = 0; i < guide.length; i++) guide[i] = (0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]) / 255;
+    return refineMask(resizeMask(mask, w, h), guide, Math.max(3, Math.round(Math.max(w, h) / 110)), 4e-4);
+  } catch {
+    return mask;
+  }
 };
 
 /** The frames' cuts of the video being edited, by its address, kept while the app is open (one video at a time). */
@@ -116,7 +144,8 @@ export const maskStoreFor = (url: string, fps?: number): MaskStore | null => {
  * preparing the cuts ahead of play. Returns the cut to draw.
  */
 export const cutFrameInto = async (store: MaskStore, segmenter: ImageSegmenter, video: HTMLVideoElement, n: number, signal?: AbortSignal) => {
-  for (const k of n > 0 ? [n - 1, n] : [n]) {
+  for (const k of [n - 2, n - 1, n, n + 1, n + 2]) {
+    if (k < 0 || (Number.isFinite(video.duration) && k > Math.floor(video.duration * store.fps))) continue;
     if (store.has(k)) continue;
     await seekVideo(video, frameTime(k, store.fps), signal);
     store.set(k, cutPerson(segmenter, video, video.videoWidth, video.videoHeight));
