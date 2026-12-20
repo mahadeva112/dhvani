@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.0',
+    changes: [
+      'Text behind a person in Video Edit fits them more closely: the cut-out now follows the real edges of hair, shoulders and fingers instead of a soft blur.',
+      'The cut-out also flickers less from frame to frame, because each frame is steadied with the ones just before and after it.',
+    ],
+  },
+  {
     version: '1.5.222',
     changes: [
       'Subtitles stay on exact timing when a word in the text isn\'t said in the dub (such as "pause" left in a line): only that word is estimated, not its whole line. Projects timed before are timed once more by themselves.',
