@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.221',
+    changes: [
+      'While Claude works in Dhvani, a panel in the bottom-right corner lists each step it takes, with the time and Stop. When it changes lines, Show and Undo sit right on that step. Make it small with the arrow; it no longer covers anything in the header.',
+    ],
+  },
+  {
     version: '1.5.220',
     changes: [
       'While Claude or another AI app works in Dhvani, its chip in the header glows and says what it is doing and for how long, with Stop beside it. It no longer vanishes in the middle of a long step.',
