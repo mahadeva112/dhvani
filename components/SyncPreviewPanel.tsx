@@ -280,21 +280,35 @@ export const useSyncPreview = ({
   const [loading, setLoading] = useState(false);
   // The preview runs again on every pause in typing: one popup per run of failures, not one per keystroke.
   const failing = useRef(false);
+  // What was last asked for, by value: an unchanged request is never sent again, so a new object with the
+  // same content (or a re-render from the answer itself) can't turn into a retry loop against the rate limit.
+  const lastAsked = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!enabled || segments.length === 0) return;
+    if (!enabled || segments.length === 0) {
+      lastAsked.current = null;
+      return;
+    }
     const controller = new AbortController();
     // Typing in the script changes the segments on every key; wait for a pause.
     const timer = window.setTimeout(() => {
+      const request = { segments, precision, join, charsPerSecond, speakerRates: JSON.parse(speakerRatesKey), placedShare, sourceDuration };
+      const key = JSON.stringify(request);
+      if (key === lastAsked.current) return;
+      lastAsked.current = key;
       setLoading(true);
-      previewSync({ segments, precision, join, charsPerSecond, speakerRates: JSON.parse(speakerRatesKey), placedShare, sourceDuration }, { signal: controller.signal })
+      previewSync(request, { signal: controller.signal })
         .then((next) => {
           setPreview(next);
           setError(null);
           failing.current = false;
         })
         .catch((err) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted) {
+            // Cut off by a newer edit, not answered: ask again for it.
+            if (lastAsked.current === key) lastAsked.current = null;
+            return;
+          }
           setError(err?.message || 'The preview could not be worked out.');
           if (!failing.current) reportError(err, { title: 'The sync fit could not be worked out', safe: 'Nothing was voiced or changed. It is tried again as you edit.' });
           failing.current = true;

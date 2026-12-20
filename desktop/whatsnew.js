@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.218',
+    changes: [
+      'The sync fit no longer asks the same thing over and over, so "Too many requests to the local Dhvani backend" stops popping up while you review the script.',
+    ],
+  },
+  {
     version: '1.5.217',
     changes: [
       'Tags opens under its button in Review, as Check grammar does, and stays put; Expression (Off, Neutral, Natural) is picked there, and Dub settings show it with Change in Tags.',
