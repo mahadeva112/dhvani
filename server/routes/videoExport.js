@@ -248,7 +248,7 @@ videoExportRouter.post(
     const folder = path.resolve(videosFolder());
     const known = file && (file.startsWith(folder + path.sep) || madeHere.has(file));
     if (!known || !fs.existsSync(file)) throw badRequest('That video is not there any more.');
-    if (process.platform === 'win32') execFile('explorer.exe', [`/select,${file}`], () => {});
+    if (process.platform === 'win32') execFile('explorer.exe', [`/select,"${file}"`], { windowsVerbatimArguments: true }, () => {});
     else if (process.platform === 'darwin') execFile('open', ['-R', file], () => {});
     else execFile('xdg-open', [path.dirname(file)], () => {});
     res.json({ ok: true });

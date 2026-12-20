@@ -227,7 +227,7 @@ archiveRouter.post(
     const inside = [...knownTargets].some((t) => asked === t || asked.startsWith(t + path.sep));
     if (!asked || !inside || !fs.existsSync(asked)) throw badRequest('That is not there any more.');
     const isFile = fs.statSync(asked).isFile();
-    if (process.platform === 'win32') execFile('explorer.exe', isFile ? [`/select,${asked}`] : [asked], () => {});
+    if (process.platform === 'win32') execFile('explorer.exe', [isFile ? `/select,"${asked}"` : `"${asked}"`], { windowsVerbatimArguments: true }, () => {});
     else if (process.platform === 'darwin') execFile('open', isFile ? ['-R', asked] : [asked], () => {});
     else execFile('xdg-open', [isFile ? path.dirname(asked) : asked], () => {});
     res.json({ ok: true });
