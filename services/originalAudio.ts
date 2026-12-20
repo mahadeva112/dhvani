@@ -1,7 +1,8 @@
 import type { AudioMetadata, AudioSegment } from '../types';
-import { apiGetAudio, apiPutBlob, apiPutBlobWithProgress, DhvaniApiError } from './apiClient.ts';
+import { apiGetAudio, apiJson, apiPutBlob, apiPutBlobWithProgress, DhvaniApiError } from './apiClient.ts';
 import { analyzeAudio, audioBufferToWav, blobBytes, decodeAudioBlobUrl, detectSpeechSegments, httpBytes, HttpBytesError, readPcmPeaks, tooBigToDecodeWhole, type AudioAnalysisOptions, type ByteSource } from './audioService.ts';
 import { isStreamedAudio, type StreamedAudio, type WaveAudio } from './waveform.ts';
+import { localPathOf } from './readByPath.ts';
 
 /**
  * The original of a project, opened without holding its samples: as its
@@ -150,6 +151,27 @@ export const keepOnServer = (file: File, firstId: string, bytes: number) => {
   return { source, close, attach };
 };
 
+/**
+ * The original kept by the server from where `file` is on this computer
+ * (readByPath.ts: the desktop app, turned on), so it is not uploaded; null to
+ * upload it as before. A file moved or changed, or an older server, is uploaded.
+ */
+const storeFromPath = async (file: File): Promise<{ id: string; bytes: number; smallerJob?: undefined } | null> => {
+  const at = localPathOf(file);
+  if (!at) return null;
+  try {
+    return await apiJson<{ id: string; bytes: number }>('/media/originals/from-path', {
+      body: { path: at, size: file.size, lastModified: file.lastModified },
+      retry: false,
+    });
+  } catch (err) {
+    // No ffmpeg, or no sound: an upload would be refused the same.
+    if (err instanceof DhvaniApiError && (err.code === 'ffmpeg_missing' || err.code === 'no_audio')) throw err;
+    console.warn('The original could not be read where it is; uploading it instead:', err);
+    return null;
+  }
+};
+
 export const loadOriginal = async (
   file: File,
   options?: AudioAnalysisOptions,
@@ -163,9 +185,15 @@ export const loadOriginal = async (
   if (!audio) {
     try {
       const query = read.smallerHeight ? `?smaller=${read.smallerHeight}` : '';
-      const { id, bytes, smallerJob } = await apiPutBlobWithProgress<{ id: string; bytes: number; smallerJob?: string }>(`/media/originals${query}`, file, {
-        onProgress: read.onProgress,
-      });
+      // A smaller copy is made from the upload itself, so a video added as one is still uploaded.
+      const fromPath = read.smallerHeight ? null : await storeFromPath(file);
+      // Read where it is: nothing to upload, the server is already taking the sound out.
+      if (fromPath) read.onProgress?.(file.size, file.size);
+      const { id, bytes, smallerJob } =
+        fromPath ??
+        (await apiPutBlobWithProgress<{ id: string; bytes: number; smallerJob?: string }>(`/media/originals${query}`, file, {
+          onProgress: read.onProgress,
+        }));
       if (smallerJob) read.onSmallerJob?.(smallerJob);
       const kept = keepOnServer(file, id, bytes);
       try {

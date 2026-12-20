@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { borrowOriginal, createHolds, isPlainWav, originalPath, storeOriginal, dropOriginal, sweepOriginals } from './originals.js';
+import { borrowOriginal, createHolds, isPlainWav, originalPath, storeOriginal, storeOriginalFromPath, dropOriginal, sweepOriginals } from './originals.js';
 
 const wavHead = ({ format = 1, bits = 16, channels = 2 } = {}) => {
   const b = Buffer.alloc(44 + 400);
@@ -155,4 +155,45 @@ test('a borrowed original outlives its project closing, and a gone one says so',
   await assert.rejects(borrowOriginal('../x', { dir, into }), (err) => err.code === 'original_missing');
   fs.rmSync(dir, { recursive: true, force: true });
   fs.rmSync(into, { recursive: true, force: true });
+});
+
+test('an original read where it is: its sound is kept, the file itself is only read', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-from-path-'));
+  const video = path.join(dir, 'talk.mp4');
+  fs.writeFileSync(video, 'a video, as far as this test cares');
+  const { size, mtimeMs } = fs.statSync(video);
+  let readFrom = null;
+  const { id, bytes } = await storeOriginalFromPath(video, {
+    size,
+    lastModified: mtimeMs,
+    dir,
+    extract: async (input, output) => {
+      readFrom = input;
+      fs.writeFileSync(output, wavHead());
+      return true;
+    },
+  });
+  assert.equal(readFrom, video, 'ffmpeg reads the file where it is: no copy is made first');
+  assert.equal(bytes, wavHead().length);
+  assert.ok(fs.existsSync(originalPath(id, dir)));
+  assert.equal(fs.readFileSync(video, 'utf8'), 'a video, as far as this test cares', 'the file is unchanged');
+  assert.deepEqual(fs.readdirSync(dir).sort(), [`${id}.wav`, 'talk.mp4'].sort(), 'nothing else is left behind');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('only the very file the page picked is read: another size, time or a relative path is refused', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-from-path-'));
+  const video = path.join(dir, 'talk.mp4');
+  fs.writeFileSync(video, 'a video');
+  const { size, mtimeMs } = fs.statSync(video);
+  const extract = async () => assert.fail('nothing is read');
+  const refused = (err) => err.code === 'source_missing' && err.status === 404;
+  await assert.rejects(storeOriginalFromPath(video, { size: size + 1, lastModified: mtimeMs, dir, extract }), refused);
+  await assert.rejects(storeOriginalFromPath(video, { size, lastModified: mtimeMs - 60_000, dir, extract }), refused);
+  await assert.rejects(storeOriginalFromPath('talk.mp4', { size, lastModified: mtimeMs, dir, extract }), refused);
+  await assert.rejects(storeOriginalFromPath(path.join(dir, 'gone.mp4'), { size, lastModified: mtimeMs, dir, extract }), refused);
+  await assert.rejects(storeOriginalFromPath(dir, { size, lastModified: mtimeMs, dir, extract }), refused);
+  await assert.rejects(storeOriginalFromPath(video, { size, lastModified: mtimeMs, dir, extract: async () => null }), (err) => err.code === 'ffmpeg_missing');
+  assert.deepEqual(fs.readdirSync(dir), ['talk.mp4'], 'a refusal leaves nothing behind');
+  fs.rmSync(dir, { recursive: true, force: true });
 });

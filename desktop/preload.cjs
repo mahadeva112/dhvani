@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 /**
  * The page's doors into the desktop shell: app updates, and a folder picker.
@@ -37,6 +37,18 @@ contextBridge.exposeInMainWorld('dhvaniFiles', {
   pickFolder: (start) => ipcRenderer.invoke('files:pick-folder', start),
   /** Export MP4: the Save dialog. Returns the path picked, or null. */
   pickSave: (options) => ipcRenderer.invoke('files:pick-save', options),
+  /**
+   * Where a file the user picked or dropped is on this computer, so its sound
+   * is read there instead of uploaded (services/readByPath.ts). Null for a
+   * file made in the page, or where Electron cannot say.
+   */
+  pathOf: (file) => {
+    try {
+      return webUtils?.getPathForFile(file) || null;
+    } catch {
+      return null;
+    }
+  },
 });
 
 /** App size: the window's zoom, kept across restarts. Calls back when View → Zoom changes it. */

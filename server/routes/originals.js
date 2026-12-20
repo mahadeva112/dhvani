@@ -2,7 +2,7 @@ import { Router } from 'express';
 import fs from 'node:fs';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../errors.js';
-import { holds, originalPath, storeOriginal } from '../lib/originals.js';
+import { holds, originalPath, storeOriginal, storeOriginalFromPath } from '../lib/originals.js';
 import { SMALLER_HEIGHTS, startSmallerJob } from '../lib/smallerVideo.js';
 
 export const originalsRouter = Router();
@@ -44,6 +44,27 @@ originalsRouter.put(
     });
     holds.dropLater(stored.id);
     res.json(smallerJob ? { ...stored, smallerJob } : stored);
+  })
+);
+
+/**
+ * POST /api/media/originals/from-path {path, size, lastModified} — the same
+ * as the PUT above, but the file is read where it is on this computer (the
+ * desktop app knows its path) instead of uploaded, so a big video is not
+ * copied first. Only the file of that size and modified time is read. Any
+ * refusal leaves the page to upload it as before.
+ */
+originalsRouter.post(
+  '/media/originals/from-path',
+  asyncHandler(async (req, res) => {
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) controller.abort();
+    });
+    const { path: sourcePath, size, lastModified } = req.body || {};
+    const stored = await storeOriginalFromPath(sourcePath, { size, lastModified, signal: controller.signal });
+    holds.dropLater(stored.id);
+    res.json(stored);
   })
 );
 

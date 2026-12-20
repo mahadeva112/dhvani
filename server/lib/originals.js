@@ -90,6 +90,47 @@ export const storeOriginal = async (stream, { signal, dir = DIR, extract = extra
   }
 };
 
+/** How far a file's modified time may be from the page's (File.lastModified) and still be the same file. */
+const SAME_TIME_MS = 2000;
+
+/**
+ * Keeps the original of a project being opened, read where it is on this
+ * computer (`sourcePath`) instead of uploaded: a 9 GB video is not copied to
+ * the temp folder first. Only a file of exactly the size and modified time
+ * the page has (`size`, `lastModified`) is read, so nothing but the file the
+ * user picked is ever opened. The file is opened read-only and never changed.
+ * Its sound is kept as storeOriginal keeps it.
+ */
+export const storeOriginalFromPath = async (sourcePath, { size, lastModified, signal, dir = DIR, extract = extractOriginalWav } = {}) => {
+  const notThere = () => new ApiError('That file is not where it was, or it changed.', { status: 404, code: 'source_missing' });
+  if (typeof sourcePath !== 'string' || !path.isAbsolute(sourcePath)) throw notThere();
+  let stats;
+  try {
+    stats = await fs.promises.stat(sourcePath);
+  } catch {
+    throw notThere();
+  }
+  if (!stats.isFile() || stats.size !== Number(size) || Math.abs(stats.mtimeMs - Number(lastModified)) > SAME_TIME_MS) throw notThere();
+  await fs.promises.mkdir(dir, { recursive: true });
+  const id = randomUUID();
+  const output = originalPath(id, dir);
+  try {
+    if (isPlainWav(await readHead(sourcePath))) {
+      // The page reads a plain WAV itself; should one be sent here, a copy is kept, as an upload would be.
+      await fs.promises.copyFile(sourcePath, output);
+    } else {
+      const made = await extract(sourcePath, output, { signal });
+      if (!made) throw new ApiError('Reading a long video a little at a time needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
+    }
+    const { size: bytes } = await fs.promises.stat(output);
+    if (bytes < 64) throw new ApiError('The media has no audio track.', { status: 422, code: 'no_audio' });
+    return { id, bytes };
+  } catch (err) {
+    await fs.promises.rm(output, { force: true }).catch(() => {});
+    throw err;
+  }
+};
+
 export const dropOriginal = async (id, dir = DIR) => {
   const file = originalPath(id, dir);
   if (file) await fs.promises.rm(file, { force: true });

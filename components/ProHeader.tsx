@@ -21,7 +21,8 @@ import { queueLeft } from '../services/renderQueue';
 import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, UpdateLogo, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize, useAppSpacing } from './AppSize';
-import { ALargeSmall, Columns2, Package, Plug } from 'lucide-react';
+import { BigFilesWindow, bigFilesSummary, openBigFiles, useReadByPath } from './BigFilesWindow';
+import { ALargeSmall, Columns2, HardDrive, Package, Plug } from 'lucide-react';
 import { PresetShareWindow, openPresetShare, presetShareSummary } from './PresetShareWindow';
 import { AiAppsWindow, aiAppsSummary, aiAppsSupported, openAiApps, useAiApps } from './AiAppsWindow';
 import { CenteredPanel } from './CenteredPanel';
@@ -346,6 +347,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   const appSize = useAppSize();
   const { apps: aiApps } = useAiApps();
   const appSpacing = useAppSpacing();
+  const readByPath = useReadByPath();
   const hubItems: ToolsHubItem[] = [
     onOpenPhoneticKeyboard && {
       id: 'keyboard',
@@ -446,6 +448,16 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       icon: ALargeSmall,
       tone: 'slate',
       onOpen: openAppSize,
+    },
+    {
+      id: 'big-files',
+      group: 'App',
+      label: 'Big files',
+      hint: 'Read the sound of a long video where it is on this computer, instead of copying the whole file to Dhvani first (desktop app, beta)',
+      summary: bigFilesSummary(readByPath),
+      icon: HardDrive,
+      tone: 'slate',
+      onOpen: openBigFiles,
     },
     {
       id: 'render-queue',
@@ -678,6 +690,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           {/* The update window and notices; on Windows also a small chip while an update gets ready, then "Restart for X" (Tools → Check for updates otherwise). Desktop app only; a running dub or sync holds back the restart. */}
           <UpdateControl busy={Boolean(activity)} />
           <AppSizeWindow />
+          <BigFilesWindow />
           <PresetShareWindow />
           <AiAppsWindow />
 
