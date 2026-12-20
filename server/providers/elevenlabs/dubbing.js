@@ -6,7 +6,7 @@ import { logger } from '../../logger.js';
 import { elevenLabsKey, PROVIDER_LABEL } from './client.js';
 import { cancelledError, requestWithRetry } from '../../lib/http.js';
 import { toIsoCode } from '../../lib/languages.js';
-import { extractAudioTrack, uploadMimeOf, isVideoFile, cleanupFiles } from '../../lib/media.js';
+import { extractAudioTrack, uploadMimeOf, isVideoFile, cleanupFiles, readWholeToSend } from '../../lib/media.js';
 
 /**
  * ElevenLabs' own translation, borrowed from their Dubbing product.
@@ -47,7 +47,7 @@ export const startDubbing = async (file, { sourceLanguage = '', targetLanguage, 
     if (stats.size === 0) throw new ApiError('The uploaded file is empty.', { status: 400, code: 'empty_file' });
     if (signal?.aborted) throw cancelledError(PROVIDER_LABEL);
 
-    const bytes = await fs.promises.readFile(uploadPath);
+    const bytes = await readWholeToSend(uploadPath);
     const type = extractedPath ? uploadMimeOf(extractedPath) : guessMime(file.originalname, file.mimetype);
     const send = async (watermark) => {
       const form = new FormData();

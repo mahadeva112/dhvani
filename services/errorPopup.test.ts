@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { explainError, onErrorReport, reportError, stripMarkup } from './errorPopup.ts';
+import { explainError, isOriginalNeedsStep, onErrorReport, reportError, stripMarkup } from './errorPopup.ts';
+import { TooBigToDecodeError } from './audioService.ts';
 
 const apiError = (message: string, fields: Record<string, unknown>) =>
   Object.assign(new Error(message), { name: 'DhvaniApiError', status: 502, details: null, ...fields });
@@ -73,4 +74,29 @@ test('a disk_full error from the app names the drive in its steps', () => {
 
 test('other errors are not taken for a full drive', () => {
   assert.equal(explainError(new Error('Failed to fetch')).steps[0], 'Try again.');
+});
+
+test('a file too big to read whole says what to do instead of only that it failed', () => {
+  const report = explainError(new TooBigToDecodeError(9e9), { title: 'The sound of talk.mp4 could not be opened' });
+  assert.equal(report.summary, 'This file is 9.0 GB, too big for Dhvani to read in one piece.');
+  assert.equal(report.steps.length, 4);
+  assert.match(report.steps[0], /Close Dhvani and open it again/);
+  assert.match(report.steps[1], /at least 9 GB free/);
+  assert.match(report.steps[2], /480p/);
+  assert.match(report.details, /code: too_big_to_decode/);
+});
+
+test('only an original the user can fix opens the popup', () => {
+  assert.equal(isOriginalNeedsStep(new TooBigToDecodeError(2e9)), true);
+  assert.equal(isOriginalNeedsStep(apiError('The drive is full.', { code: 'disk_full' })), true);
+  assert.equal(isOriginalNeedsStep(apiError('Needs ffmpeg.', { code: 'ffmpeg_missing' })), true);
+  assert.equal(isOriginalNeedsStep(new Error('Unable to decode audio data')), false);
+  assert.equal(isOriginalNeedsStep(Object.assign(new Error('stopped'), { name: 'AbortError' })), false);
+});
+
+test('a video too big for the server to send says what to do', () => {
+  const report = explainError(apiError('This file is 9.2 GB, too big to send as it is.', { code: 'too_big_to_send', status: 413, details: { bytes: 9.2e9 } }), { title: 'Transcription failed' });
+  assert.equal(report.summary, 'This file is 9.2 GB, too big to send as it is.');
+  assert.match(report.steps[0], /Close Dhvani and open it again/);
+  assert.match(report.steps[2], /MP3 or WAV/);
 });

@@ -9,7 +9,7 @@ import { AUDIO_TAGS, addDeliveryCuesToPassages } from '../../lib/deliveryCues.js
 import { performanceTag } from '../../lib/sourceCues.js';
 import { PAUSE_MARK, spokenPause } from '../../lib/linePauses.js';
 import { isTagName } from '../../lib/lineTags.js';
-import { decodeAudio, encodeAudio, parseOutputFormat } from '../../lib/media.js';
+import { decodeAudio, encodeAudio, parseOutputFormat, readWholeToSend } from '../../lib/media.js';
 import { pcmToWav } from '../../lib/wav.js';
 import { cancelledError } from '../../lib/http.js';
 import { elevenLabsJson, elevenLabsBinary, elevenLabsMultipart, PROVIDER_LABEL } from './client.js';
@@ -741,7 +741,7 @@ export const STEM_OUTPUT_FORMATS = ['pcm_44100', 'mp3_44100_192', 'mp3_44100_128
  * Returns the zip and the format it came in.
  */
 export const separateStems = async ({ filePath, fileName, mimeType, outputFormat = STEM_OUTPUT_FORMATS[0] }, { apiKey, signal } = {}) => {
-  const bytes = await fs.promises.readFile(filePath);
+  const bytes = await readWholeToSend(filePath);
   let at = Math.max(0, STEM_OUTPUT_FORMATS.indexOf(outputFormat));
   for (;;) {
     const format = STEM_OUTPUT_FORMATS[at];

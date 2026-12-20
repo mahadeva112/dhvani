@@ -136,6 +136,11 @@ export const AddVideoWindow: React.FC<{
         )}
         {mode === 'adding' && row('keep', 'Keep original', 'Full size, as today', file.size)}
       </div>
+      {choice === 'keep' && (
+        <p className="mt-2 text-[11.5px] text-amber-300/90 leading-relaxed">
+          Dhvani saves and plays all {formatBytes(file.size)} of the original. On a slower computer it can freeze while it does.
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px]">
         {encoder && (
           <span className="inline-flex items-center gap-1 text-slate-400">

@@ -312,6 +312,27 @@ const UPLOAD_CODECS = {
   mp3: { ext: '.mp3', mime: 'audio/mpeg', args: ['-c:a', 'libmp3lame', '-b:a', '64k'] },
 };
 
+/** The most bytes Node reads whole into one Buffer (fs.readFile refuses more). */
+export const WHOLE_READ_MAX_BYTES = 2 ** 31 - 1;
+
+/**
+ * A file read whole, to send to a provider. Only an original whose sound
+ * could not be taken out first is ever this big (a 9 GB video): Node cannot
+ * read it whole, so it is refused with what to do (errorPopup.ts
+ * too_big_to_send) in place of Node's own "greater than 2 GiB".
+ */
+export const readWholeToSend = async (filePath) => {
+  const { size } = await fs.promises.stat(filePath);
+  if (size > WHOLE_READ_MAX_BYTES) {
+    throw new ApiError(`This file is ${(size / 1e9).toFixed(1)} GB, too big to send as it is.`, {
+      status: 413,
+      code: 'too_big_to_send',
+      details: { bytes: size },
+    });
+  }
+  return fs.promises.readFile(filePath);
+};
+
 /** The file type of an extracted track, from its path. */
 export const uploadMimeOf = (filePath) =>
   Object.values(UPLOAD_CODECS).find((codec) => filePath.toLowerCase().endsWith(codec.ext))?.mime || 'audio/wav';

@@ -138,6 +138,22 @@ const stepsFor = (code: string, provider: string, details: unknown): string[] =>
         'Then close Dhvani, open it again, and try again. Your other projects are unchanged.',
       ];
     }
+    case 'too_big_to_decode': {
+      const bytes = (details as { bytes?: number } | null)?.bytes;
+      const free = bytes ? `at least ${Math.ceil(bytes / 1e9)} GB` : 'a few GB more than the file';
+      return [
+        'Close Dhvani and open it again, then open the project again (or add the file again if it is not there). Dhvani reads big files a part at a time with a helper that starts again with it.',
+        `Check that the drive Windows or macOS is on (usually C:) has ${free} free: Dhvani keeps a working copy while it reads the file.`,
+        'For a video, keep 480p selected in the Add video window instead of Keep original, so Dhvani stays light on this computer.',
+        'If it still does not open, reinstall Dhvani from the in-app download.',
+      ];
+    }
+    case 'too_big_to_send':
+      return [
+        'Close Dhvani and open it again, then try again. Dhvani takes the sound out of a video first and sends only that; this time it could not.',
+        'If it happens again, reinstall Dhvani from the in-app download.',
+        'Or save just the sound of the video as an MP3 or WAV in your video editor, and add that file instead.',
+      ];
     case 'cancelled':
       return [];
     default:
@@ -172,7 +188,8 @@ export const explainError = (err: unknown, options: ReportOptions = {}): ErrorRe
   const rawMessage =
     typeof err === 'string' ? err : (err as { message?: string } | null)?.message || 'Something went wrong.';
   const storageFull = !api && isStorageFullError(err);
-  const code = api?.code || (storageFull ? 'disk_full' : 'unknown_error');
+  const tooBig = (err as { name?: string } | null)?.name === 'TooBigToDecodeError';
+  const code = api?.code || (tooBig ? 'too_big_to_decode' : storageFull ? 'disk_full' : 'unknown_error');
   const provider = providerName(api?.provider);
   const split = splitMessage(rawMessage);
   // The browser's own words ("Failed to write blobs (IOError)") stay, under what the server said.
@@ -181,7 +198,7 @@ export const explainError = (err: unknown, options: ReportOptions = {}): ErrorRe
   const details = [
     options.title || 'Error',
     stripMarkup(rawMessage),
-    api ? `code: ${code}${api.status ? `, status: ${api.status}` : ''}${api.provider ? `, provider: ${api.provider}` : ''}` : storageFull ? 'code: disk_full' : null,
+    api ? `code: ${code}${api.status ? `, status: ${api.status}` : ''}${api.provider ? `, provider: ${api.provider}` : ''}` : storageFull || tooBig ? `code: ${code}` : null,
     `time: ${new Date().toISOString()}`,
   ]
     .filter(Boolean)
@@ -193,13 +210,24 @@ export const explainError = (err: unknown, options: ReportOptions = {}): ErrorRe
     summary: head,
     serverSaid: said,
     // Without a retry there is no Try again button to point at.
-    steps: stepsFor(code, provider, api?.details).map((step) =>
+    steps: stepsFor(code, provider, api?.details ?? (tooBig ? (err as { details?: unknown }).details : undefined)).map((step) =>
       options.retry ? step : step.replace(/^Press Try again\./, 'Try again.').replace(/press Try again/g, 'try again')
     ),
     safe: options.safe || null,
     details,
     retry: options.retry,
   };
+};
+
+/**
+ * Why a project's original could not be opened, when the user can do
+ * something about it: too big to read whole, a full drive, no ffmpeg. Other
+ * failures there stay quiet, as the project still opens.
+ */
+export const isOriginalNeedsStep = (err: unknown): boolean => {
+  if ((err as { name?: string } | null)?.name === 'TooBigToDecodeError' || isStorageFullError(err)) return true;
+  const code = asApiError(err)?.code;
+  return code === 'disk_full' || code === 'ffmpeg_missing';
 };
 
 const isCancel = (err: unknown) =>

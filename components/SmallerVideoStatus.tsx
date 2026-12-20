@@ -6,6 +6,9 @@ import { formatBytes, type SmallerProgress } from '../services/smallerVideo';
 /** A smaller copy's progress as the page tracks it: the server's report and when its encoding started. */
 export type SmallerRun = SmallerProgress & { encodeStartedAt?: number };
 
+/** An original kept without asking from this size up is said with a warning (Ask every time beside it). */
+const KEPT_WARN_BYTES = 2 * 1024 ** 3;
+
 const closeButton = (onClick: () => void, label: string) => (
   <button
     type="button"
@@ -148,7 +151,19 @@ export const smallerVideoParts = ({
     </p>
   );
 
-  if (copy.state === 'kept') return copy.auto ? { below: line('Big videos are added as they are, as you chose.', 'slate') } : {};
+  if (copy.state === 'kept') {
+    if (!copy.auto) return {};
+    // A very big original saved and played whole is what freezes a slower computer: said with its size.
+    const huge = copy.fromBytes >= KEPT_WARN_BYTES;
+    return {
+      below: line(
+        huge
+          ? `Big videos are added as they are, as you chose: all ${formatBytes(copy.fromBytes)} is saved and played, which can freeze a slower computer.`
+          : 'Big videos are added as they are, as you chose.',
+        huge ? 'amber' : 'slate'
+      ),
+    };
+  }
   if (copy.state === 'stopped') return { below: line(copy.mode === 'adding' ? 'Stopped. The original video was added instead.' : 'Stopped. The video is as it was.', 'slate') };
   if (copy.state === 'failed') {
     return { below: line(<>{copy.mode === 'adding' ? 'The original video was added' : 'The video is as it was'}: {copy.message || 'the smaller copy could not be made.'}</>, 'amber') };

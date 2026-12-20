@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
+  readWholeToSend,
+  WHOLE_READ_MAX_BYTES,
   parseOutputFormat,
   decodeAudio,
   encodeAudio,
@@ -90,4 +92,22 @@ test('the FLAC sent to ElevenLabs holds the same samples as the WAV', { skip: !(
 
 test('saving as MP3 refuses what is not a WAV', async () => {
   await assert.rejects(wavToMp3(Buffer.from('not audio')), /not a WAV/);
+});
+
+test('a file Node cannot read whole is refused with a code the popup explains, not Node\'s "greater than 2 GiB"', async () => {
+  const stat = fs.promises.stat;
+  fs.promises.stat = async () => ({ size: 9.2e9 });
+  try {
+    await assert.rejects(readWholeToSend('C:/videos/big.mp4'), (err) => err.code === 'too_big_to_send' && err.status === 413 && err.details.bytes === 9.2e9 && /9\.2 GB/.test(err.message));
+  } finally {
+    fs.promises.stat = stat;
+  }
+  const file = path.join(os.tmpdir(), `dhvani-read-${process.pid}.bin`);
+  fs.writeFileSync(file, Buffer.from([1, 2, 3]));
+  try {
+    assert.deepEqual([...(await readWholeToSend(file))], [1, 2, 3]);
+    assert.equal(WHOLE_READ_MAX_BYTES, 2 ** 31 - 1);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
 });

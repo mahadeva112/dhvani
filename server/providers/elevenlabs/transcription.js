@@ -14,6 +14,7 @@ import {
   cleanupFiles,
   probeDuration,
   loudnessEnvelope,
+  readWholeToSend,
 } from '../../lib/media.js';
 import { ENVELOPE_HOP, snapWordOnsets } from '../../lib/onsetSnap.js';
 import { foldStraySpeakers } from '../../lib/straySpeakers.js';
@@ -96,7 +97,7 @@ export const transcribeFile = async (
     const form = new FormData();
     form.append(
       'file',
-      new Blob([await fs.promises.readFile(uploadPath)], {
+      new Blob([await readWholeToSend(uploadPath)], {
         type: extractedPath ? uploadMimeOf(extractedPath) : guessMime(file.originalname, file.mimetype),
       }),
       uploadName

@@ -1,6 +1,6 @@
 import type { AudioMetadata, AudioSegment } from '../types';
 import { apiGetAudio, apiPutBlob, apiPutBlobWithProgress, DhvaniApiError } from './apiClient.ts';
-import { analyzeAudio, audioBufferToWav, blobBytes, decodeAudioBlobUrl, detectSpeechSegments, httpBytes, HttpBytesError, readPcmPeaks, type AudioAnalysisOptions, type ByteSource } from './audioService.ts';
+import { analyzeAudio, audioBufferToWav, blobBytes, decodeAudioBlobUrl, detectSpeechSegments, httpBytes, HttpBytesError, readPcmPeaks, tooBigToDecodeWhole, type AudioAnalysisOptions, type ByteSource } from './audioService.ts';
 import { isStreamedAudio, type StreamedAudio, type WaveAudio } from './waveform.ts';
 
 /**
@@ -159,6 +159,7 @@ export const loadOriginal = async (
     throw new Error('Invalid file type. Please upload an audio (MP3, WAV, etc.) or video file.');
   }
   let audio: WaveAudio | null = await readPcmPeaks(blobBytes(file), { levels: true });
+  let serverError: unknown = null;
   if (!audio) {
     try {
       const query = read.smallerHeight ? `?smaller=${read.smallerHeight}` : '';
@@ -176,11 +177,16 @@ export const loadOriginal = async (
       if (audio) kept.attach(audio);
       else await kept.close();
     } catch (err) {
+      serverError = err;
       // No ffmpeg, an older server, a full drive: the original still opens, decoded whole in the page as before.
-      if (!(err instanceof DhvaniApiError) || err.code !== 'ffmpeg_missing') console.warn('The original could not be read a stretch at a time; decoding it whole:', err);
+      if (!(err instanceof DhvaniApiError) || err.code !== 'ffmpeg_missing') console.warn(`The original could not be read a stretch at a time${tooBigToDecodeWhole(file.size) ? '' : '; decoding it whole'}:`, err);
     }
   }
-  if (!audio) return analyzeAudio(file, options);
+  if (!audio) {
+    // Too big to decode whole (a full drive, say): why the server could not read it says more than the size does.
+    if (tooBigToDecodeWhole(file.size) && serverError instanceof DhvaniApiError && serverError.code !== 'ffmpeg_missing') throw serverError;
+    return analyzeAudio(file, options);
+  }
   const segments = options?.detect === false ? [] : detectSpeechSegments(audio, options);
   return { segments, buffer: audio, metadata: { duration: audio.duration, fileName: file.name, fileType: file.type || 'audio/wav' } };
 };

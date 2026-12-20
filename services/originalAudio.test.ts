@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keepOnServer } from './originalAudio.ts';
+import { keepOnServer, loadOriginal } from './originalAudio.ts';
+import { analyzeAudio, TooBigToDecodeError, tooBigToDecodeWhole, WHOLE_DECODE_MAX_BYTES } from './audioService.ts';
+import { DhvaniApiError } from './apiClient.ts';
 import type { StreamedAudio } from './waveform.ts';
 
 /**
@@ -74,4 +76,49 @@ test('a copy of another length is not read as the original', async () => {
   await assert.rejects(kept.source.bytes(0, 2), /different length/);
   assert.ok(calls.includes('DELETE /media/originals/d'), 'the wrong copy is not left on the server');
   await kept.close();
+});
+
+/** A video of `bytes` bytes that fails the test if anything reads it whole. */
+const bigVideo = (bytes: number) => {
+  const head = new File([new Uint8Array(64)], 'big.mp4', { type: 'video/mp4' });
+  return {
+    name: 'big.mp4',
+    type: 'video/mp4',
+    size: bytes,
+    slice: (start?: number, end?: number) => head.slice(start, end),
+    arrayBuffer: () => {
+      throw new Error('read whole');
+    },
+  } as unknown as File;
+};
+
+/** The local server answering an upload with `status` and the error `body`. */
+const fakeUpload = (status: number, body: unknown) => {
+  (globalThis as any).XMLHttpRequest = class {
+    status = status;
+    responseText = JSON.stringify(body);
+    upload = {};
+    onload: (() => void) | null = null;
+    open() {}
+    setRequestHeader() {}
+    send() {
+      setTimeout(() => this.onload?.());
+    }
+  };
+};
+
+test('a file over the most is never read whole in the page', async () => {
+  await assert.rejects(analyzeAudio(bigVideo(9e9)), (err: unknown) => err instanceof TooBigToDecodeError && /9\.0 GB/.test((err as Error).message));
+  assert.equal(tooBigToDecodeWhole(WHOLE_DECODE_MAX_BYTES), false);
+  assert.equal(tooBigToDecodeWhole(WHOLE_DECODE_MAX_BYTES + 1), true);
+});
+
+test('a big original the server could not take says why, and is not read whole', async () => {
+  fakeUpload(507, { error: { message: 'The drive is full.', code: 'disk_full' } });
+  await assert.rejects(loadOriginal(bigVideo(9e9)), (err: unknown) => err instanceof DhvaniApiError && err.code === 'disk_full');
+});
+
+test('a big original with no ffmpeg is refused for its size, not read whole', async () => {
+  fakeUpload(503, { error: { message: 'Needs ffmpeg.', code: 'ffmpeg_missing' } });
+  await assert.rejects(loadOriginal(bigVideo(9e9)), TooBigToDecodeError);
 });

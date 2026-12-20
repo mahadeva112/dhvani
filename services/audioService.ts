@@ -108,6 +108,27 @@ export const gateFromSensitivity = (sensitivity: number = 50): PauseGate => {
 };
 
 /**
+ * The most bytes the page reads whole to decode with the browser. Decoding
+ * holds the file and its sound in memory at once: a 9 GB video read so froze
+ * the whole computer on a low-end PC. Bigger files are read a stretch at a
+ * time (readPcmWav, readPcmPeaks through ffmpeg) or not at all.
+ */
+export const WHOLE_DECODE_MAX_BYTES = 1024 ** 3;
+
+/** A file too big to decode whole in the page (WHOLE_DECODE_MAX_BYTES); the error popup says what to do (errorPopup.ts). */
+export class TooBigToDecodeError extends Error {
+  code = 'too_big_to_decode';
+  details: { bytes: number };
+  constructor(bytes: number) {
+    super(`This file is ${(bytes / 1e9).toFixed(1)} GB, too big for Dhvani to read in one piece.`);
+    this.name = 'TooBigToDecodeError';
+    this.details = { bytes };
+  }
+}
+
+export const tooBigToDecodeWhole = (bytes: number) => bytes > WHOLE_DECODE_MAX_BYTES;
+
+/**
  * Decodes an audio file and detects speech segments based on silence and sensitivity.
  * Uses an energy-based Voice Activity Detection (VAD) algorithm.
  */
@@ -118,6 +139,9 @@ export const analyzeAudio = async (
   // 1. Basic type check
   if (!file.type.startsWith('audio/') && !file.type.startsWith('video/')) {
     throw new Error("Invalid file type. Please upload an audio (MP3, WAV, etc.) or video file.");
+  }
+  if (tooBigToDecodeWhole(file.size)) {
+    throw new TooBigToDecodeError(file.size);
   }
 
   let arrayBuffer: ArrayBuffer;
@@ -292,6 +316,7 @@ export const decodeAudioBlobUrl = async (blobUrl: string): Promise<AudioBuffer> 
 
 /** The browser's decoder: a WAV at its own rate, anything else at the device's. */
 const decodeWithBrowser = async (blob: Blob): Promise<AudioBuffer> => {
+    if (tooBigToDecodeWhole(blob.size)) throw new TooBigToDecodeError(blob.size);
     let arrayBuffer = await blob.arrayBuffer();
     const rate = wavSampleRate(arrayBuffer);
     if (rate && typeof OfflineAudioContext !== 'undefined') {

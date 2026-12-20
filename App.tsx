@@ -91,7 +91,7 @@ import { SetupWizard } from './components/SetupWizard';
 import { ErrorPopup } from './components/ErrorPopup';
 import { RenderQueueWindow } from './components/RenderQueueWindow';
 import { isQueueRunning, queueItems, setQueueRunning, updateQueueItem } from './services/renderQueue';
-import { isStorageFullError, reportError } from './services/errorPopup';
+import { isOriginalNeedsStep, isStorageFullError, reportError } from './services/errorPopup';
 import {
   synthesizeSpeech,
   getDubProgress,
@@ -161,6 +161,8 @@ const slimVoice = (v: Voice): Voice => ({
 });
 /** The project that was open, so a restart comes back to it. */
 const OPEN_PROJECT_STORAGE_KEY = 'dhvani_open_project';
+/** Said under the steps when a project's original could not be opened (isOriginalNeedsStep). */
+const ORIGINAL_SAFE = 'Your file on this computer is unchanged, and the project is kept. Its sound opens once the steps above are done.';
 /**
  * Not working on a project: its audio, decoded again each time it opens, and
  * the step it is on. Changing these leaves when it was last worked on.
@@ -2177,7 +2179,10 @@ export default function App() {
             ...(activeJob.segments.length > 0 ? {} : { segments }),
           });
         })
-        .catch((e) => console.warn('Audio decode notice:', e));
+        .catch((e) => {
+          console.warn('Audio decode notice:', e);
+          if (isOriginalNeedsStep(e)) reportError(e, { title: 'The sound of this project could not be opened', safe: ORIGINAL_SAFE });
+        });
     }
     if (activeJob && !activeJob[synthBufferField] && synthAudioUrl && decodingSynthUrlRef.current !== synthAudioUrl) {
       const url = synthAudioUrl;
@@ -3131,6 +3136,7 @@ export default function App() {
       originalRead(buffer);
     } catch (e: any) {
       console.warn('Audio analysis notice:', e);
+      if (isOriginalNeedsStep(e)) reportError(e, { title: `The sound of ${file.name} could not be opened`, safe: ORIGINAL_SAFE });
     } finally {
       originalRead(null);
       originalLoads.current.delete(jobId);
@@ -6309,6 +6315,7 @@ export default function App() {
           newJob.segments = segments;
         } catch (e) {
           console.warn('Audio analysis notice for queued file:', e);
+          if (isOriginalNeedsStep(e)) reportError(e, { title: `The sound of ${file.name} could not be opened`, safe: ORIGINAL_SAFE });
         }
 
         await saveJobToStorage(newJob);
