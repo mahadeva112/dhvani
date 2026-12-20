@@ -1,11 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, Copy, Tag } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Ear, ShieldCheck, Tag, X } from 'lucide-react';
+import type { ExpressionPrepView } from '../ExpressionPrep';
+import type { VoiceExpression } from '../../services/elevenLabsService';
+import { expressionNote } from '../DubSettingsCard';
 import type { AudioSegment } from '../../types';
 import { Select, type SelectOption } from '../Select';
 import { ToolTip, toolIcon } from './ReviewMenus';
 import { LONG_PAUSE, PACE_LABEL, paceCounts, type LinePace, type LinePaceInfo, type PaceEdit } from '../../services/linePace';
 import { tagsInLine } from '../../services/expressionTags';
 import { scriptPieces, taggedScript, taggedScriptText, type TaggedLine } from '../../services/taggedScript';
+import { dropRepeats, dropTagPart, issueTitle, issueWhy, keepFirstTags, MANY_TAGS, tagIssues, tagParts, type TagIssue } from '../../services/tagCheck';
 
 /**
  * Match the original's pace and pauses on Review (final mock, 2026-11-30):
@@ -106,13 +110,45 @@ export const PaceChips: React.FC<{ segment: AudioSegment; info: LinePaceInfo; on
   );
 };
 
-/** The Tags button in Review's toolbar: lit while its window is open. */
+/**
+ * The Tags panel beside Review's list, like the Grammar panel: it stays in
+ * place (never moves), with its name, what it does now, and a close button.
+ */
+export const TagsPanel: React.FC<{
+  status: React.ReactNode;
+  onClose: () => void;
+  /** Off where a tab above already names it (beside the video): only what it does now and the close button. */
+  titled?: boolean;
+  children: React.ReactNode;
+}> = ({ status, onClose, titled = true, children }) => (
+  <div className="absolute inset-0 z-20 flex flex-col bg-slate-900" aria-label="Tags">
+    <div className={`flex items-center gap-2 border-b border-edge ${titled ? 'px-4 sm:px-5 pt-4 pb-3' : 'px-3 py-1.5'}`}>
+      {titled && <Tag className="w-4 h-4 text-slate-400" aria-hidden="true" />}
+      <div className="flex-1 min-w-0">
+        {titled && <h2 className="text-[15px] font-semibold text-slate-100">Tags</h2>}
+        <p className="text-[11.5px] text-slate-400 truncate">{status}</p>
+      </div>
+      <button
+        type="button"
+        onClick={onClose}
+        className="w-7 h-7 flex items-center justify-center rounded-lg border border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default"
+        title="Close the Tags panel. Nothing changes."
+        aria-label="Close the Tags panel"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
+    <div className="flex-1 min-h-0 flex flex-col">{children}</div>
+  </div>
+);
+
+/** The Tags button in Review's toolbar: lit while its panel is open. */
 export const TagsButton: React.FC<{ on: boolean; open: boolean; onOpen: () => void }> = ({ on, open, onOpen }) => (
   <div className="group relative">
     <button type="button" onClick={onOpen} aria-label="Tags" data-tags-button="" className={toolIcon(open)}>
       <Tag className="w-4 h-4" />
     </button>
-    <ToolTip title="Tags" detail={on ? 'The script as the voice reads it, and each line\'s pace and pause' : 'The script as the voice reads it, with its tags'} />
+    {!open && <ToolTip title="Tags" detail={on ? 'The script as the voice reads it, and each line\'s pace and pause' : 'The script as the voice reads it, with its tags'} />}
   </div>
 );
 
@@ -312,7 +348,169 @@ const PaceBody: React.FC<{
 /* ---------- Script: the whole dub as the voice reads it (Mock A, docs/tagged-script-view-mocks.html) ---------- */
 
 type ScriptLayout = 'lines' | 'paragraph';
-type TagsTab = 'script' | 'pace';
+type TagsTab = 'script' | 'pace' | 'check';
+
+/** Each line's delivery tags for the filters and Check: heard or yours, never pace (it has its own tab). */
+interface LineTagInfo {
+  segment: AudioSegment;
+  index: number;
+  /** The line with its delivery tags, or null with none heard or placed. */
+  delivery: string | null;
+  tags: number;
+  mine: boolean;
+  issues: TagIssue[];
+}
+
+type TagFilter = 'all' | 'auto' | 'mine' | 'none' | 'problems';
+
+const matchesFilter = (info: LineTagInfo | undefined, filter: TagFilter) =>
+  filter === 'all'
+    ? true
+    : !info
+      ? filter === 'none'
+      : filter === 'auto'
+        ? info.tags > 0 && !info.mine
+        : filter === 'mine'
+          ? info.mine
+          : filter === 'none'
+            ? info.tags === 0 && !info.mine
+            : info.issues.length > 0;
+
+const tagLinesOf = (segments: AudioSegment[], deliveryOf?: (segment: AudioSegment) => string | null, mineOf?: (segment: AudioSegment) => boolean) =>
+  new Map(
+    segments.flatMap((segment, index): [string, LineTagInfo][] => {
+      if (!String(segment.textTarget || segment.targetText || '').trim()) return [];
+      const delivery = deliveryOf?.(segment)?.trim() || null;
+      const tags = delivery ? new Set(tagParts(delivery)).size : 0;
+      return [[String(segment.id), { segment, index, delivery, tags, mine: Boolean(mineOf?.(segment)), issues: delivery ? tagIssues(delivery) : [] }]];
+    })
+  );
+
+/**
+ * Check (docs/tags-advanced-panel-mock.html): what would go wrong in the dub
+ * before it is voiced, found without AI: the voice can't read tags or pace,
+ * tags that pull opposite ways, a tag twice, too many in one line. Each line's
+ * fix only moves its tags (the words never change), and makes them yours.
+ */
+const CheckBody: React.FC<{
+  pace: PaceView;
+  lines: Map<string, LineTagInfo>;
+  takesTags: boolean;
+  onLineChange?: (segment: AudioSegment, tagged: string) => void;
+  openId: string | null;
+  onPick: (segment: AudioSegment) => void;
+}> = ({ pace, lines, takesTags, onLineChange, openId, onPick }) => {
+  const all = [...lines.values()];
+  const withIssues = all.filter((line) => line.issues.length > 0);
+  const tagged = all.filter((line) => line.tags > 0).length;
+  // Repeats and too many have one answer each: fixed together in one go.
+  const oneAnswer = withIssues.filter((line) => line.issues.some((issue) => issue.kind !== 'clash'));
+  const fixOneAnswer = () => {
+    if (!onLineChange) return;
+    for (const line of oneAnswer) {
+      const fixed = keepFirstTags(dropRepeats(line.delivery!), MANY_TAGS);
+      if (fixed !== line.delivery) onLineChange(line.segment, fixed);
+    }
+  };
+  const fixButton = (line: LineTagInfo, label: string, fixed: string, tip: string) => (
+    <button
+      key={label}
+      type="button"
+      disabled={!onLineChange}
+      onClick={(e) => {
+        e.stopPropagation();
+        onLineChange?.(line.segment, fixed);
+      }}
+      className="h-6 px-2 rounded-md border border-edge text-[11.5px] text-slate-200 hover:border-slate-500 hover:bg-slate-800 disabled:opacity-40 cursor-default font-mono"
+      title={`${tip} The words stay; the line's tags become yours.`}
+    >
+      {label}
+    </button>
+  );
+  const warnings = [
+    !takesTags && tagged > 0 && {
+      key: 'voice',
+      text: `${tagged} ${tagged === 1 ? 'line has' : 'lines have'} tags, but the voice model doesn't read tags: they are left out. Pick Eleven v3/v4 or Sonic 3 to hear them.`,
+    },
+    pace.on && !pace.voiced && { key: 'pace', text: NOT_VOICED_NOTE },
+  ].filter(Boolean) as { key: string; text: string }[];
+
+  return (
+    <div className="flex flex-col min-h-0 flex-1">
+      <div className="px-3 py-2 flex items-center gap-2 border-b border-edge text-[11.5px]">
+        <span className={withIssues.length ? 'text-rose-200' : 'text-slate-400'}>
+          {withIssues.length ? `${withIssues.length} ${withIssues.length === 1 ? 'line needs' : 'lines need'} a look` : 'Nothing to fix'}
+          <span className="text-slate-500"> · {tagged} tagged of {all.length}</span>
+        </span>
+        <span className="flex-1" />
+        {oneAnswer.length > 0 && (
+          <button
+            type="button"
+            disabled={!onLineChange}
+            onClick={fixOneAnswer}
+            className="h-6 px-2 rounded-md border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-40 cursor-default"
+            title={`Remove repeated tags and keep the first ${MANY_TAGS} in long lines, on ${oneAnswer.length} ${oneAnswer.length === 1 ? 'line' : 'lines'}. Clashes are left for you. The words never change.`}
+          >
+            Fix repeats and long lines ({oneAnswer.length})
+          </button>
+        )}
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
+        {warnings.map((warning) => (
+          <p key={warning.key} className="mx-3 mt-2.5 flex items-start gap-1.5 rounded-lg border border-amber-400/30 bg-amber-500/[0.06] px-3 py-2 text-[12px] leading-relaxed text-amber-200/90">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            {warning.text}
+          </p>
+        ))}
+        {withIssues.length === 0 && (
+          <div className="px-4 py-6 grid gap-2 justify-items-center text-center text-[12px] text-slate-500">
+            <ShieldCheck className="w-6 h-6 text-emerald-400/70" />
+            <div className="text-[13px] text-slate-300">No tag problems{tagged ? '' : ': no line has tags yet'}</div>
+            <p className="max-w-[22rem] leading-relaxed">Checked for tags that pull opposite ways, the same tag twice, and more than {MANY_TAGS} in one line. No AI; nothing is sent.</p>
+          </div>
+        )}
+        {withIssues.map((line) => {
+          const open = String(line.segment.id) === openId;
+          const text = line.delivery!;
+          return (
+            <div
+              key={String(line.segment.id)}
+              onClick={() => onPick(line.segment)}
+              className={`px-3 py-2.5 grid gap-1.5 border-b border-edge/70 cursor-default ${open ? 'bg-slate-800/60 shadow-[inset_2px_0_0_#f43f5e]' : 'hover:bg-slate-800/30'}`}
+            >
+              <div className="flex items-baseline gap-2">
+                <span className="w-[3.25rem] shrink-0 font-mono text-[10.5px] text-slate-500 tabular-nums">
+                  {line.index + 1} {clock(line.segment.startTime)}
+                </span>
+                <span className="min-w-0 text-[13px] text-slate-200 leading-[1.9]">
+                  <ScriptText text={text} />
+                </span>
+              </div>
+              {line.issues.map((issue, k) => (
+                <div key={k} className="pl-[3.75rem] grid gap-1">
+                  <div className="flex items-center gap-1.5 text-[12px] text-slate-200">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${issue.kind === 'clash' ? 'bg-rose-400' : 'bg-amber-400'}`} />
+                    {issueTitle(issue)}
+                  </div>
+                  <p className="text-[11.5px] text-slate-400 leading-snug">{issueWhy(issue)}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {issue.kind === 'clash' && [
+                      fixButton(line, `Keep [${issue.a}]`, dropTagPart(text, issue.b), `Removes [${issue.b}].`),
+                      fixButton(line, `Keep [${issue.b}]`, dropTagPart(text, issue.a), `Removes [${issue.a}].`),
+                    ]}
+                    {issue.kind === 'repeat' && fixButton(line, 'Remove the repeat', dropRepeats(text), `Keeps [${issue.tag}] only the first time.`)}
+                    {issue.kind === 'many' && fixButton(line, `Keep the first ${MANY_TAGS}`, keepFirstTags(text), `Keeps the first ${MANY_TAGS} tags; pauses stay.`)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      <div className="px-4 py-2 border-t border-edge text-[11.5px] text-slate-500">Click a line to open it in Review. A fix changes only tags, never words.</div>
+    </div>
+  );
+};
 
 const readStored = <T extends string>(key: string, allowed: T[], fallback: T): T => {
   try {
@@ -352,6 +550,54 @@ const ScriptText: React.FC<{ text: string }> = ({ text }) => (
   </>
 );
 
+/**
+ * Natural's hearing, at the top of the Script tab: nothing is heard by itself.
+ * Lines not heard yet and a Start; while hearing, the count and Stop; a stop or
+ * failure, why and Start again. Hidden once every line is heard.
+ */
+const HearBar: React.FC<{ prep: ExpressionPrepView }> = ({ prep }) => {
+  if (prep.state === 'ready' || prep.state === 'no-audio') return null;
+  const heard = prep.lines - prep.linesLeft;
+  const pct = prep.lines ? Math.round((heard / prep.lines) * 100) : 0;
+  if (prep.state === 'listening') {
+    return (
+      <div className="mx-3 mt-2.5 grid gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/[0.07] px-3 py-2 text-[12px] text-indigo-100" role="status">
+        <div className="flex items-center gap-2">
+          <span className="w-3.5 h-3.5 rounded-full border-2 border-indigo-400/30 border-t-indigo-300 animate-spin" aria-hidden="true" />
+          <span className="flex-1">Hearing the original · <span className="font-mono tabular-nums">{heard}/{prep.lines}</span> lines</span>
+          <button type="button" onClick={prep.onCancel} className="h-6 px-2 rounded-md border border-edge text-slate-300 hover:bg-slate-800 cursor-default" title="Stop. What is heard so far is kept.">
+            Stop
+          </button>
+        </div>
+        <div className="h-1 rounded-full bg-slate-800 overflow-hidden">
+          <div className="h-full bg-indigo-400 transition-[width]" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+    );
+  }
+  const updatingOnly = Boolean(prep.updating) && prep.updating === prep.linesLeft;
+  const note =
+    prep.state === 'failed'
+      ? `Stopped: ${prep.error || 'a part of the original could not be heard.'}`
+      : prep.state === 'stopped'
+        ? `Stopped · ${prep.linesLeft} ${prep.linesLeft === 1 ? 'line' : 'lines'} not heard yet`
+        : updatingOnly
+          ? `Tag rules updated · ${prep.linesLeft} ${prep.linesLeft === 1 ? 'line' : 'lines'} to hear again`
+          : `${prep.linesLeft} ${prep.linesLeft === 1 ? 'line' : 'lines'} not heard yet${prep.someHeard ? ' (changed since)' : ''}`;
+  return (
+    <div className={`mx-3 mt-2.5 flex items-center gap-2 rounded-lg border px-3 py-2 text-[12px] ${prep.state === 'failed' ? 'border-rose-500/30 bg-rose-500/[0.06] text-rose-200' : 'border-edge bg-slate-950/60 text-slate-300'}`}>
+      <Ear className="w-3.5 h-3.5 shrink-0 text-indigo-300" />
+      <span className="flex-1 min-w-0">
+        {note}
+        <span className="block text-[11px] text-slate-500">Nothing is sent until you press Start; Dub hears what is left. Words never change.</span>
+      </span>
+      <button type="button" onClick={prep.onStart} className="h-7 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[12px] font-semibold cursor-default">
+        {prep.state === 'waiting' ? 'Start' : 'Start again'}
+      </button>
+    </div>
+  );
+};
+
 const ScriptBody: React.FC<{
   pace: PaceView;
   segments: AudioSegment[];
@@ -360,12 +606,17 @@ const ScriptBody: React.FC<{
   /** Expression is Natural; else `onNatural`, when given, turns it on. */
   natural: boolean;
   onNatural?: () => void;
+  /** Natural's hearing, for its Start. */
+  prep?: ExpressionPrepView | null;
+  /** Each line's delivery tags, for the filters. */
+  tagLines: Map<string, LineTagInfo>;
   openId: string | null;
   onPick: (segment: AudioSegment) => void;
-}> = ({ pace, segments, deliveryOf, oldDeliveryOf, natural, onNatural, openId, onPick }) => {
+}> = ({ pace, segments, deliveryOf, oldDeliveryOf, natural, onNatural, prep, tagLines, openId, onPick }) => {
   const [layout, setLayout] = useState<ScriptLayout>(() => readStored('dhvani.tagsWindow.layout', ['lines', 'paragraph'], 'lines'));
   const [copied, setCopied] = useState(false);
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<TagFilter>('all');
   const listRef = useRef<HTMLDivElement>(null);
   // Worked out each time: the tags come from functions the parent makes anew, and it is quick.
   const lines: TaggedLine[] = taggedScript(segments, { deliveryOf, oldDeliveryOf, pace: pace.on ? pace.lines : null });
@@ -374,7 +625,29 @@ const ScriptBody: React.FC<{
   const end = Math.max(1, ...segments.map((s) => s.endTime || 0));
   // The search: lines whose words or tags have it (a line's tags are in its text, in brackets).
   const needle = query.trim().toLowerCase();
-  const shown = needle ? lines.filter((line) => line.text.toLowerCase().includes(needle)) : lines;
+  const shown = lines.filter((line) => (!needle || line.text.toLowerCase().includes(needle)) && matchesFilter(tagLines.get(String(line.segment.id)), filter));
+  const infos = [...tagLines.values()];
+  const counts = {
+    auto: infos.filter((info) => matchesFilter(info, 'auto')).length,
+    mine: infos.filter((info) => info.mine).length,
+    none: infos.filter((info) => matchesFilter(info, 'none')).length,
+    problems: infos.filter((info) => info.issues.length > 0).length,
+  };
+  const filterChip = (id: TagFilter, label: string, n: number, color: string, tip: string) => (
+    <button
+      key={id}
+      type="button"
+      onClick={() => setFilter(filter === id ? 'all' : id)}
+      aria-pressed={filter === id}
+      title={filter === id ? 'Show every line' : tip}
+      className={`h-6 px-2 inline-flex items-center gap-1.5 rounded-md border text-[11.5px] tabular-nums cursor-default ${
+        filter === id ? 'border-indigo-500 bg-indigo-500/15 text-indigo-100' : 'border-edge text-slate-400 hover:text-slate-200 hover:border-slate-600'
+      }`}
+    >
+      <i className="w-[7px] h-[7px] rounded-[2px]" style={{ backgroundColor: color }} />
+      {label} {n}
+    </button>
+  );
 
   useEffect(() => {
     if (!openId) return;
@@ -423,6 +696,7 @@ const ScriptBody: React.FC<{
 
   return (
     <div className="flex flex-col min-h-0 flex-1">
+      {natural && prep && <HearBar prep={prep} />}
       <div className="px-3 py-2 flex items-center gap-2 border-b border-edge">
         <div className="inline-flex rounded-lg border border-edge overflow-hidden text-[11.5px]" role="radiogroup" aria-label="Script layout">
           {(['lines', 'paragraph'] as ScriptLayout[]).map((id) => (
@@ -468,6 +742,15 @@ const ScriptBody: React.FC<{
           className="w-full h-7 rounded-md border border-edge bg-slate-950 px-2 text-[12px] text-slate-200 outline-none focus:border-indigo-500"
         />
       </div>
+      {/* Which lines: heard (auto), yours, none, or with a problem Check found. */}
+      {(natural || counts.auto + counts.mine > 0) && (
+        <div className="px-3 pt-1 flex flex-wrap gap-1.5" role="group" aria-label="Show lines">
+          {filterChip('auto', 'Auto', counts.auto, '#818cf8', 'Lines tagged from the original (Natural)')}
+          {filterChip('mine', 'Yours', counts.mine, '#34d399', 'Lines whose tags you set by hand')}
+          {filterChip('none', 'No tag', counts.none, '#475569', 'Lines with no delivery tag (pace and pauses not counted)')}
+          {counts.problems > 0 && filterChip('problems', '⚠ Problems', counts.problems, '#fb7185', 'Lines Check found a problem in')}
+        </div>
+      )}
       {/* Tags per line along the whole video: where they gather. A click opens the line. */}
       <div className="relative h-[22px] mx-3 mt-2 mb-1" title="Tags per line along the video. Click to open the line there.">
         {lines.map((line) => (
@@ -488,7 +771,9 @@ const ScriptBody: React.FC<{
         ))}
       </div>
       <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar text-[13.5px] text-slate-200 leading-[1.95]">
-        {needle && shown.length === 0 && <div className="px-3 py-3 text-[12px] text-slate-500">No line or tag matches "{query.trim()}".</div>}
+        {shown.length === 0 && (
+          <div className="px-3 py-3 text-[12px] text-slate-500">{needle ? `No line or tag matches "${query.trim()}"${filter === 'all' ? '' : ' here'}.` : 'No line here.'}</div>
+        )}
         {layout === 'lines' ? (
           shown.map((line) => {
             const open = String(line.segment.id) === openId;
@@ -551,19 +836,54 @@ export const TagsWindowBody: React.FC<{
   oldDeliveryOf?: (segment: AudioSegment) => string | null;
   natural?: boolean;
   onNatural?: () => void;
+  /** Natural's hearing, for its Start in the Script tab. */
+  prep?: ExpressionPrepView | null;
+  /** Whether a line's tags were set by hand, for the Yours filter. */
+  mineOf?: (segment: AudioSegment) => boolean;
+  /** Puts a line's tags as given (Check's fixes); they become the user's. */
+  onLineChange?: (segment: AudioSegment, tagged: string) => void;
+  /** Every voice reads tags (Eleven v3/v4, Sonic 3). */
+  takesTags?: boolean;
+  /**
+   * Expression, here and not in Dub settings (2026-12-20): Off, Neutral or
+   * Natural, for every dub on this computer. `onChange` absent: shown only.
+   */
+  expression?: { value: VoiceExpression; onChange?: (value: VoiceExpression) => void; cartesia: boolean; notTagged: string };
   /** Tags off: no tag reaches the voice (Natural's, the user's own, pace and pauses); they are kept. */
   tagsOff?: boolean;
   onTagsOff?: (off: boolean) => void;
   openId: string | null;
   onPick: (segment: AudioSegment) => void;
-}> = ({ pace, segments, deliveryOf, oldDeliveryOf, natural = false, onNatural, tagsOff = false, onTagsOff, openId, onPick }) => {
-  const [tab, setTab] = useState<TagsTab>(() => readStored('dhvani.tagsWindow.tab', ['script', 'pace'], 'script'));
+  /** Fills the panel it sits in (Review's Tags panel) instead of keeping its own height. */
+  fill?: boolean;
+}> = ({
+  pace,
+  segments,
+  deliveryOf,
+  oldDeliveryOf,
+  natural = false,
+  onNatural,
+  prep,
+  mineOf,
+  onLineChange,
+  takesTags = true,
+  expression,
+  tagsOff = false,
+  onTagsOff,
+  openId,
+  onPick,
+  fill = false,
+}) => {
+  const [tab, setTab] = useState<TagsTab>(() => readStored('dhvani.tagsWindow.tab', ['script', 'pace', 'check'], 'script'));
+  // Worked out each time, as the Script tab's lines: the sources are functions the parent makes anew.
+  const tagLines = tagLinesOf(segments, deliveryOf, mineOf);
+  const problems = [...tagLines.values()].filter((line) => line.issues.length > 0).length;
   const pick = (next: TagsTab) => {
     setTab(next);
     store('dhvani.tagsWindow.tab', next);
   };
   return (
-    <div className="w-full flex flex-col max-h-[min(70vh,640px)] group-data-[sized]/fw:max-h-none group-data-[sized]/fw:h-full">
+    <div className={`w-full flex flex-col ${fill ? 'flex-1 min-h-0' : 'max-h-[min(70vh,640px)]'}`}>
       {onTagsOff && (
         <div className={`flex items-center gap-2 px-3 py-1.5 border-b border-edge text-[11.5px] ${tagsOff ? 'bg-amber-500/[0.06]' : ''}`}>
           <span className="text-slate-300 font-semibold">Tags</span>
@@ -591,6 +911,39 @@ export const TagsWindowBody: React.FC<{
           </span>
         </div>
       )}
+      {expression && !tagsOff && (
+        <div className="px-3 py-1.5 border-b border-edge grid gap-1 text-[11.5px]">
+          <div className="flex items-center gap-2">
+            <span className="text-slate-300 font-semibold">Expression</span>
+            <span className="inline-flex rounded-md border border-edge overflow-hidden" role="radiogroup" aria-label="Expression">
+              {(['off', 'neutral', 'natural'] as VoiceExpression[]).map((id) => {
+                // Natural needs every voice on a model that performs tags.
+                const blocked = id === 'natural' && !takesTags;
+                const shown: VoiceExpression = takesTags || expression.value === 'off' ? expression.value : 'neutral';
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={shown === id}
+                    disabled={!expression.onChange || blocked}
+                    onClick={() => expression.onChange?.(id)}
+                    title={blocked ? expression.notTagged : undefined}
+                    className={`px-2.5 h-6 cursor-default disabled:cursor-not-allowed ${
+                      shown === id ? 'bg-slate-800 text-slate-100 font-semibold' : blocked ? 'text-slate-600' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {id === 'off' ? 'Off' : id === 'neutral' ? 'Neutral' : 'Natural'}
+                  </button>
+                );
+              })}
+            </span>
+          </div>
+          <p className="text-slate-500 leading-snug">
+            {expressionNote(takesTags || expression.value === 'off' ? expression.value : 'neutral', takesTags, expression.cartesia, expression.notTagged)}
+          </p>
+        </div>
+      )}
       {onTagsOff && tagsOff && (
         <div className="mx-3 mt-2.5 mb-1 grid gap-2 rounded-lg border border-amber-400/30 bg-amber-500/[0.06] px-3 py-2.5 text-[12px] leading-relaxed text-amber-200/90">
           <p>No tag is placed or voiced in this project: not Natural's, yours, or pace and pauses. Turn them on when a dub needs them.</p>
@@ -604,16 +957,20 @@ export const TagsWindowBody: React.FC<{
         </div>
       )}
       <div className="flex gap-1 px-2 border-b border-edge text-[12px]" role="tablist" aria-label="Tags">
-        {(['script', 'pace'] as TagsTab[]).map((id) => (
+        {(['script', 'pace', 'check'] as TagsTab[]).map((id) => (
           <button
             key={id}
             type="button"
             role="tab"
             aria-selected={tab === id}
             onClick={() => pick(id)}
-            className={`px-2.5 py-1.5 -mb-px border-b-2 cursor-default ${tab === id ? 'border-indigo-500 text-slate-100' : 'border-transparent text-slate-400 hover:text-slate-200'}`}
+            className={`px-2.5 py-1.5 -mb-px border-b-2 inline-flex items-center gap-1.5 cursor-default ${tab === id ? 'border-indigo-500 text-slate-100' : 'border-transparent text-slate-400 hover:text-slate-200'}`}
+            title={id === 'check' ? 'Tag problems to fix before Dub: opposite tags, repeats, too many, a voice that can’t read them' : undefined}
           >
-            {id === 'script' ? 'Script' : 'Pace'}
+            {id === 'script' ? 'Script' : id === 'pace' ? 'Pace' : 'Check'}
+            {id === 'check' && problems > 0 && (
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500/20 text-rose-200 text-[10.5px] font-semibold tabular-nums flex items-center justify-center">{problems}</span>
+            )}
           </button>
         ))}
       </div>
@@ -626,11 +983,15 @@ export const TagsWindowBody: React.FC<{
           oldDeliveryOf={oldDeliveryOf}
           natural={natural}
           onNatural={onNatural}
+          prep={tagsOff ? null : prep}
+          tagLines={tagLines}
           openId={openId}
           onPick={onPick}
         />
-      ) : (
+      ) : tab === 'pace' ? (
         <PaceBody pace={pace} segments={segments} deliveryOf={deliveryOf} openId={openId} onPick={onPick} />
+      ) : (
+        <CheckBody pace={pace} lines={tagLines} takesTags={takesTags} onLineChange={tagsOff ? undefined : onLineChange} openId={openId} onPick={onPick} />
       )}
       </div>
     </div>

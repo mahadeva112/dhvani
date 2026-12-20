@@ -360,7 +360,9 @@ export const CueSelectionBar: React.FC<{
   onClear: () => void;
   /** The name a new speaker gets ("Speaker 6"): the picked cues can go to someone not in the list yet. */
   newSpeaker?: string;
-}> = ({ count, speakers, onAssign, onSelectShown, shownCount, onClear, newSpeaker }) => (
+  /** A second row for the same ticked cues (their tags). */
+  children?: React.ReactNode;
+}> = ({ count, speakers, onAssign, onSelectShown, shownCount, onClear, newSpeaker, children }) => (
   <div
     role="toolbar"
     aria-label="Selected cues"
@@ -393,6 +395,7 @@ export const CueSelectionBar: React.FC<{
         <X className="w-3.5 h-3.5" /> Clear
       </button>
     </span>
+    {children}
   </div>
 );
 

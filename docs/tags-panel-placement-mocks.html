@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tags panel — where it opens (mocks)</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  :root { --bg:#06080d; --panel:#0f131b; --edge:#1f2633; --edge2:#2a3140; --text:#e2e8f0; --dim:#94a3b8; --mute:#64748b; --indigo:#6366f1; }
+  body { background:var(--bg); color:var(--text); font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", "Noto Sans Devanagari", sans-serif; padding:28px 18px 64px; }
+  .page { max-width:1560px; margin:0 auto; display:grid; gap:22px; }
+  h1 { font-size:24px; font-weight:650; }
+  .note { font-size:14px; color:var(--dim); line-height:1.85; max-width:1180px; }
+  .note b { color:var(--text); font-weight:600; }
+  .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+  @media (max-width:1200px){ .grid { grid-template-columns:1fr; } }
+  .opt { border:1px solid var(--edge); border-radius:16px; background:#0a0c11; overflow:hidden; }
+  .opt.pick { border-color:var(--indigo); box-shadow:0 0 0 1px var(--indigo) inset, 0 20px 60px rgba(79,70,229,.18); }
+  .oh { padding:14px 16px 12px; border-bottom:1px solid var(--edge); }
+  .oh h2 { font-size:16px; font-weight:650; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .badge { font-size:11px; padding:2px 9px; border-radius:999px; font-weight:600; }
+  .b-pick { background:#312e81; color:#c7d2fe; } .b-now { background:#1e293b; color:var(--dim); } .b-old { background:rgba(251,113,133,.14); color:#fda4af; }
+  .oh p { font-size:13px; color:var(--dim); margin-top:6px; line-height:1.7; }
+  .pros { display:grid; grid-template-columns:1fr 1fr; gap:4px 16px; padding:10px 16px 14px; font-size:12.5px; line-height:1.6; border-top:1px solid var(--edge); }
+  .pros .g { color:#86efac; } .pros .r { color:#fda4af; }
+
+  /* mini app */
+  .app { margin:14px; height:430px; border:1px solid var(--edge2); border-radius:12px; background:#080a10; overflow:hidden; display:flex; flex-direction:column; position:relative; }
+  .top { height:30px; flex:none; display:flex; align-items:center; gap:8px; padding:0 10px; border-bottom:1px solid var(--edge); font-size:10.5px; color:var(--mute); }
+  .top .lg { width:14px; height:14px; border-radius:4px; background:linear-gradient(135deg,#7c3aed,#6366f1); }
+  .top .st { margin:0 auto; padding:2px 8px; border:1px solid var(--edge); border-radius:999px; } .top .st b { color:#c7d2fe; font-weight:600; }
+  .work { flex:1; min-height:0; display:grid; gap:8px; padding:8px; }
+  .card { background:var(--panel); border:1px solid var(--edge); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; min-height:0; min-width:0; }
+  .tb { height:28px; flex:none; display:flex; align-items:center; gap:8px; padding:0 9px; border-bottom:1px solid var(--edge); font-size:10.5px; color:var(--dim); }
+  .tb .on { color:var(--text); font-weight:600; }
+  .tb .ic { width:20px; height:18px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; font-size:9.5px; }
+  .tb .ic.lit { background:#1e293b; color:#f1f5f9; box-shadow:0 0 0 1px #334155 inset; }
+  .grow { flex:1; }
+  .cue { padding:7px 9px; border-bottom:1px solid #161b25; display:grid; grid-template-columns:34px minmax(0,1fr); gap:7px; }
+  .cue.open { background:#121726; box-shadow:inset 2px 0 0 #f43f5e; }
+  .who { font-size:8.5px; font-weight:600; padding:1px 5px; border-radius:4px; height:fit-content; }
+  .h { background:rgba(244,63,94,.14); color:#fda4af; } .gu { background:rgba(52,211,153,.14); color:#6ee7b7; }
+  .dub { font-size:12px; line-height:1.6; color:#f1f5f9; }
+  .src { font-size:9.5px; color:var(--mute); line-height:1.5; }
+  .t { display:inline-flex; align-items:center; height:14px; padding:0 4px; margin:0 1px; border-radius:4px; font:600 8.5px/1 ui-monospace, Menlo, monospace; vertical-align:1px; border:1px solid; }
+  .ta { background:rgba(99,102,241,.14); color:#c7d2fe; border-color:rgba(99,102,241,.3); }
+  .tm { background:rgba(52,211,153,.12); color:#6ee7b7; border-color:rgba(52,211,153,.3); }
+  .tp { background:rgba(251,191,36,.1); color:#fde68a; border-color:rgba(251,191,36,.3); }
+  .video { flex:1; min-height:0; background:radial-gradient(circle at 50% 45%, #2a1f55 0, #0f1222 70%); display:flex; align-items:center; justify-content:center; }
+  .video .ttl { font-size:12px; font-weight:700; color:#fff; text-align:center; }
+  .video .bots { display:flex; gap:22px; justify-content:center; margin-top:8px; }
+  .video .bots i { width:26px; height:26px; border-radius:50%; border:2px solid #5eead4; display:block; }
+  .video .bots i + i { border-color:#fdba74; }
+  .ctrl { height:24px; flex:none; display:flex; align-items:center; gap:6px; padding:0 8px; font-size:9.5px; color:var(--dim); border-top:1px solid var(--edge); }
+  .ctrl .bar { flex:1; height:3px; border-radius:2px; background:#1e293b; position:relative; } .ctrl .bar::after { content:""; position:absolute; left:0; top:0; bottom:0; width:22%; background:#818cf8; border-radius:2px; }
+
+  /* tags panel content */
+  .ph { height:34px; flex:none; display:flex; align-items:center; gap:7px; padding:0 10px; border-bottom:1px solid var(--edge); font-size:11.5px; font-weight:650; }
+  .ph small { font-weight:400; color:var(--mute); font-size:9.5px; }
+  .x { width:18px; height:18px; border-radius:5px; border:1px solid var(--edge2); color:var(--mute); font-size:9px; display:inline-flex; align-items:center; justify-content:center; }
+  .ptabs { display:flex; gap:10px; padding:0 10px; border-bottom:1px solid var(--edge); font-size:10px; color:var(--dim); flex:none; }
+  .ptabs span { padding:5px 0; border-bottom:2px solid transparent; margin-bottom:-1px; } .ptabs .on { color:var(--text); border-color:var(--indigo); }
+  .chips { display:flex; gap:4px; padding:6px 10px; flex-wrap:wrap; flex:none; }
+  .chips span { font-size:9px; padding:2px 6px; border-radius:5px; border:1px solid var(--edge2); color:var(--dim); }
+  .chips .on { border-color:var(--indigo); color:#e0e7ff; background:rgba(99,102,241,.12); }
+  .chips .r { color:#fda4af; border-color:rgba(251,113,133,.35); }
+  .pl { padding:5px 10px; border-bottom:1px solid #161b25; font-size:10.5px; line-height:1.65; color:#cbd5e1; display:flex; gap:6px; }
+  .pl .n { font:9px/1.9 ui-monospace, Menlo, monospace; color:var(--mute); flex:none; width:18px; }
+  .pl.open { background:#121726; box-shadow:inset 2px 0 0 #f43f5e; color:#f1f5f9; }
+  .pbody { flex:1; min-height:0; overflow:hidden; }
+
+  /* option specifics */
+  .float { position:absolute; width:300px; height:300px; right:150px; top:70px; border:1px solid #3a4456; border-radius:10px; background:#0f131b; box-shadow:0 18px 40px rgba(0,0,0,.6); display:flex; flex-direction:column; overflow:hidden; }
+  .float .drag { cursor:move; }
+  .ghost { position:absolute; width:300px; height:300px; right:40px; top:120px; border:1px dashed #475569; border-radius:10px; }
+  .arrow { position:absolute; right:150px; top:150px; font-size:22px; color:#94a3b8; transform:translateX(50%); }
+  .rtabs { display:flex; gap:2px; padding:4px 6px 0; border-bottom:1px solid var(--edge); flex:none; }
+  .rtabs span { font-size:10.5px; padding:5px 10px; border-radius:7px 7px 0 0; color:var(--dim); display:inline-flex; gap:5px; align-items:center; }
+  .rtabs .on { background:#151b28; color:var(--text); font-weight:600; box-shadow:inset 0 2px 0 var(--indigo); }
+  .rtabs .cnt { font-size:8.5px; padding:0 5px; border-radius:999px; background:rgba(251,113,133,.18); color:#fda4af; }
+  .pip { height:78px; flex:none; margin:6px 8px 4px; border-radius:8px; border:1px solid var(--edge2); background:radial-gradient(circle at 50% 45%, #2a1f55 0, #0f1222 75%); position:relative; display:flex; align-items:center; gap:8px; padding:0 8px; }
+  .pip .play { width:20px; height:20px; border-radius:50%; background:#0b0d14; color:#fff; font-size:8px; display:flex; align-items:center; justify-content:center; }
+  .pip .cap { font-size:10px; color:#e2e8f0; line-height:1.4; }
+  .pip .cap small { display:block; color:var(--mute); font-size:8.5px; }
+  .sheet { position:absolute; left:8px; right:8px; bottom:8px; height:190px; border:1px solid #3a4456; border-radius:12px 12px 10px 10px; background:#0f131b; box-shadow:0 -14px 40px rgba(0,0,0,.55); display:flex; flex-direction:column; overflow:hidden; }
+  .grip { width:36px; height:4px; border-radius:2px; background:#334155; margin:5px auto 0; flex:none; }
+
+  .verdict { border:1px solid var(--indigo); border-radius:16px; background:linear-gradient(180deg, rgba(49,46,129,.25), rgba(10,12,17,.6)); padding:18px 20px; display:grid; gap:10px; }
+  .verdict h2 { font-size:18px; font-weight:650; }
+  .verdict p, .verdict li { font-size:14px; color:var(--dim); line-height:1.85; }
+  .verdict b { color:var(--text); }
+  .verdict ul { margin:0; padding-left:20px; }
+  .table { width:100%; border-collapse:collapse; font-size:13px; }
+  .table th, .table td { text-align:center; padding:9px 10px; border-bottom:1px solid var(--edge); }
+  .table th { color:var(--mute); font-weight:600; font-size:12px; }
+  .table td:first-child, .table th:first-child { text-align:left; color:var(--text); }
+  .y { color:#86efac; } .n { color:#fda4af; } .m { color:#fde68a; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div>
+    <h1>Tags panel কোথায় খুলবে — ৪টে উপায় পাশাপাশি</h1>
+    <p class="note" style="margin-top:8px">
+      ছোট করে চারটে উপায় দেখানো হলো: <b>আগের ভাসমান window</b>, <b>এখনকার পাশের panel</b>, আর নতুন দুটো mock: <b>C · Video-র জায়গায় tab</b> আর <b>D · নিচ থেকে ওঠা sheet</b>।
+      প্রতিটায় একই project, একই খোলা line (লাল দাগ)। নিচে আমার মত।
+    </p>
+  </div>
+
+  <div class="grid">
+
+    <!-- A: old floating -->
+    <div class="opt">
+      <div class="oh">
+        <h2>A · আগের মতো ভাসমান window <span class="badge b-old">আগে ছিল</span></h2>
+        <p>Tags button-এর নিচে একটা window খোলে, টেনে সরানো যায়, size বদলানো যায়। Video আর list যেমন ছিল তেমনই থাকে।</p>
+      </div>
+      <div class="app">
+        <div class="top"><span class="lg"></span>dhvani_sample<span class="st"><b>2 Review</b> · 142 cues</span></div>
+        <div class="work" style="grid-template-columns:minmax(0,1fr) minmax(0,.9fr)">
+          <div class="card">
+            <div class="tb"><span class="on">Cues</span><span>Script</span><span class="grow"></span><span class="ic">⌕</span><span class="ic lit">🏷</span></div>
+            <div class="cue"><span class="who h">Host</span><div><div class="dub"><span class="t ta">serious</span> राम केवल एक राजा नहीं थे।</div><div class="src">Rama was not just a king.</div></div></div>
+            <div class="cue open"><span class="who h">Host</span><div><div class="dub"><span class="t ta">explaining</span> वे एक विचार थे, <span class="t tp">‖0.6s</span> इस बात का विचार कि इंसान क्या बन सकता है।</div><div class="src">He was an idea, an idea of what a man could be.</div></div></div>
+            <div class="cue"><span class="who gu">Guest</span><div><div class="dub">और यही बात रामायण को अमर बनाती है!</div><div class="src">And that is what makes the Ramayana immortal!</div></div></div>
+            <div class="cue"><span class="who gu">Guest</span><div><div class="dub">हर पीढ़ी इसे अपने तरीके से पढ़ती है।</div></div></div>
+          </div>
+          <div class="card"><div class="tb">dhvani_sample.mp4</div><div class="video"><div><div class="ttl">The frontiers of AI</div><div class="bots"><i></i><i></i></div></div></div><div class="ctrl">▶ <span class="bar"></span> 0:07</div></div>
+        </div>
+        <div class="ghost"></div><div class="arrow">↘</div>
+        <div class="float">
+          <div class="ph drag">🏷 Tags <small>· Natural</small><span class="grow"></span><span style="font-size:9px;color:var(--mute)">⠿ drag</span><span class="x">✕</span></div>
+          <div class="ptabs"><span class="on">Script</span><span>Pace</span><span>Check</span></div>
+          <div class="chips"><span>Auto 96</span><span>Yours 6</span><span>No tag 40</span></div>
+          <div class="pbody">
+            <div class="pl"><span class="n">1</span><span><span class="t ta">serious</span> राम केवल एक राजा नहीं थे।</span></div>
+            <div class="pl open"><span class="n">2</span><span><span class="t ta">explaining</span> वे एक विचार थे, <span class="t tp">‖0.6s</span> इस बात का…</span></div>
+            <div class="pl"><span class="n">3</span><span>और यही बात रामायण को अमर…</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="pros">
+        <span class="g">✓ list আর video ছোট হয় না</span><span class="r">✗ list বা video-র ওপর ঢেকে বসে</span>
+        <span class="g">✓ ইচ্ছেমতো জায়গায় রাখা যায়</span><span class="r">✗ নড়ে যায়, প্রতিবার জায়গা খুঁজতে হয়</span>
+        <span class="g">✓ ছোট screen-এও খোলে</span><span class="r">✗ খোলা line-টা নিচে চাপা পড়তে পারে</span>
+      </div>
+    </div>
+
+    <!-- B: docked (now) -->
+    <div class="opt">
+      <div class="oh">
+        <h2>B · পাশে স্থির panel <span class="badge b-now">এখন এটা</span></h2>
+        <p>Grammar-এর মতো ডান দিকে আলাদা column। নড়ে না, কিছু ঢাকে না। কিন্তু video-ও খোলা থাকলে তিনটে column, তাই list সরু হয়ে যায়।</p>
+      </div>
+      <div class="app">
+        <div class="top"><span class="lg"></span>dhvani_sample<span class="st"><b>2 Review</b> · 142 cues</span></div>
+        <div class="work" style="grid-template-columns:minmax(0,.62fr) minmax(0,.78fr) minmax(0,.85fr)">
+          <div class="card">
+            <div class="tb"><span class="on">Cues</span><span class="grow"></span><span class="ic lit">🏷</span></div>
+            <div class="cue" style="grid-template-columns:1fr"><div><div class="dub"><span class="t ta">serious</span> राम केवल एक राजा नहीं थे।</div></div></div>
+            <div class="cue open" style="grid-template-columns:1fr"><div><div class="dub"><span class="t ta">explaining</span> वे एक विचार थे, <span class="t tp">‖0.6s</span> इस बात का विचार कि इंसान क्या बन सकता है।</div></div></div>
+            <div class="cue" style="grid-template-columns:1fr"><div><div class="dub">और यही बात रामायण को अमर बनाती है!</div></div></div>
+          </div>
+          <div class="card"><div class="tb">dhvani_sample.mp4</div><div class="video"><div><div class="ttl">The frontiers of AI</div><div class="bots"><i></i><i></i></div></div></div><div class="ctrl">▶ <span class="bar"></span></div></div>
+          <div class="card">
+            <div class="ph">🏷 Tags <small>· Natural</small><span class="grow"></span><span class="x">✕</span></div>
+            <div class="ptabs"><span class="on">Script</span><span>Pace</span><span>Check</span></div>
+            <div class="chips"><span>Auto 96</span><span>Yours 6</span><span>No tag 40</span></div>
+            <div class="pbody">
+              <div class="pl"><span class="n">1</span><span><span class="t ta">serious</span> राम केवल एक राजा नहीं थे।</span></div>
+              <div class="pl open"><span class="n">2</span><span><span class="t ta">explaining</span> वे एक विचार थे, <span class="t tp">‖0.6s</span> इस बात का विचार कि इंसान क्या बन सकता है।</span></div>
+              <div class="pl"><span class="n">3</span><span>और यही बात रामायण को अमर बनाती है!</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="pros">
+        <span class="g">✓ একদম নড়ে না, Grammar-এর মতো</span><span class="r">✗ video খোলা থাকলে list খুব সরু</span>
+        <span class="g">✓ কিছু ঢাকে না</span><span class="r">✗ ল্যাপটপে লেখা ভেঙে যায়</span>
+        <span class="g">✓ এখনই বানানো আছে</span><span class="r">✗ Tags + Grammar একসাথে হলে আরও চাপাচাপি</span>
+      </div>
+    </div>
+
+    <!-- C: tabs in the video column (recommended) -->
+    <div class="opt pick">
+      <div class="oh">
+        <h2>C · Video-র জায়গায় tab: Video | Tags | Grammar <span class="badge b-pick">নতুন · আমার পছন্দ</span></h2>
+        <p>ডান দিকের column একটাই থাকে, তার ওপরে tab। Tags খুললে video ছোট হয়ে ওপরে একটা mini player হয়ে যায় (▶ আর এখন যা বলা হচ্ছে), নিচে Tags। List-এর চওড়া একটুও কমে না।</p>
+      </div>
+      <div class="app">
+        <div class="top"><span class="lg"></span>dhvani_sample<span class="st"><b>2 Review</b> · 142 cues</span></div>
+        <div class="work" style="grid-template-columns:minmax(0,1fr) minmax(0,.9fr)">
+          <div class="card">
+            <div class="tb"><span class="on">Cues</span><span>Script</span><span class="grow"></span><span class="ic">⌕</span><span class="ic lit">🏷</span></div>
+            <div class="cue"><span class="who h">Host</span><div><div class="dub"><span class="t ta">serious</span> राम केवल एक राजा नहीं थे।</div><div class="src">Rama was not just a king.</div></div></div>
+            <div class="cue open"><span class="who h">Host</span><div><div class="dub"><span class="t ta">explaining</span> वे एक विचार थे, <span class="t tp">‖0.6s</span> इस बात का विचार कि <span class="t tm">softly</span> इंसान क्या बन सकता है।</div><div class="src">He was an idea, an idea of what a man could be.</div></div></div>
+            <div class="cue"><span class="who gu">Guest</span><div><div class="dub">और यही बात रामायण को अमर बनाती है!</div><div class="src">And that is what makes the Ramayana immortal!</div></div></div>
+            <div class="cue"><span class="who gu">Guest</span><div><div class="dub">हर पीढ़ी इसे अपने तरीके से पढ़ती है।</div></div></div>
+          </div>
+          <div class="card">
+            <div class="rtabs"><span>▶ Video</span><span class="on">🏷 Tags</span><span>Grammar <span class="cnt">3</span></span><span class="grow"></span><span class="x" style="align-self:center">✕</span></div>
+            <div class="pip"><span class="play">▶</span><span class="cap">वे एक विचार थे, इस बात का…<small>Line 2 · 0:07 · the video keeps playing here</small></span></div>
+            <div class="ptabs"><span class="on">Script</span><span>Pace</span><span>Check <span style="color:#fda4af">1</span></span></div>
+            <div class="chips"><span class="on">All 142</span><span>Auto 96</span><span>Yours 6</span><span>No tag 40</span><span class="r">⚠ 1</span></div>
+            <div class="pbody">
+              <div class="pl"><span class="n">1</span><span><span class="t ta">serious</span> राम केवल एक राजा नहीं थे।</span></div>
+              <div class="pl open"><span class="n">2</span><span><span class="t ta">explaining</span> वे एक विचार थे, <span class="t tp">‖0.6s</span> इस बात का विचार कि <span class="t tm">softly</span> इंसान…</span></div>
+              <div class="pl"><span class="n">3</span><span>और यही बात रामायण को अमर बनाती है!</span></div>
+              <div class="pl"><span class="n">4</span><span>हर पीढ़ी इसे अपने तरीके से पढ़ती है।</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="pros">
+        <span class="g">✓ নড়ে না, কিছু ঢাকে না</span><span class="r">✗ Tags খোলা থাকলে video ছোট দেখায়</span>
+        <span class="g">✓ list পুরো চওড়া থাকে, ল্যাপটপেও</span><span class="r">✗ Tags আর Grammar একসাথে দেখা যায় না (tab বদলাতে হয়)</span>
+        <span class="g">✓ Tags, Grammar, Video এক জায়গায়, এক click-এ</span><span class="r">✗ বানাতে B-এর চেয়ে একটু বেশি কাজ</span>
+      </div>
+    </div>
+
+    <!-- D: bottom sheet -->
+    <div class="opt">
+      <div class="oh">
+        <h2>D · নিচ থেকে ওঠা sheet <span class="badge b-now">নতুন</span></h2>
+        <p>Tags খুললে নিচ থেকে একটা চওড়া sheet ওঠে, পুরো window-এর চওড়া জুড়ে। ওপরের দাগ টেনে উঁচু-নিচু করা যায়, কিন্তু পাশে সরে না। Script পড়ার জন্য অনেক জায়গা।</p>
+      </div>
+      <div class="app">
+        <div class="top"><span class="lg"></span>dhvani_sample<span class="st"><b>2 Review</b> · 142 cues</span></div>
+        <div class="work" style="grid-template-columns:minmax(0,1fr) minmax(0,.9fr)">
+          <div class="card">
+            <div class="tb"><span class="on">Cues</span><span>Script</span><span class="grow"></span><span class="ic lit">🏷</span></div>
+            <div class="cue"><span class="who h">Host</span><div><div class="dub"><span class="t ta">serious</span> राम केवल एक राजा नहीं थे।</div></div></div>
+            <div class="cue open"><span class="who h">Host</span><div><div class="dub"><span class="t ta">explaining</span> वे एक विचार थे, <span class="t tp">‖0.6s</span> इस बात का विचार कि इंसान क्या बन सकता है।</div></div></div>
+          </div>
+          <div class="card"><div class="tb">dhvani_sample.mp4</div><div class="video"><div><div class="ttl">The frontiers of AI</div><div class="bots"><i></i><i></i></div></div></div></div>
+        </div>
+        <div class="sheet">
+          <div class="grip"></div>
+          <div class="ph" style="border-bottom:0;height:28px">🏷 Tags <small>· Natural</small>
+            <span class="ptabs" style="border:0;margin-left:10px"><span class="on">Script</span><span>Pace</span><span>Check</span></span>
+            <span class="grow"></span>
+            <span class="chips" style="padding:0"><span>Auto 96</span><span>Yours 6</span><span>No tag 40</span></span>
+            <span class="x">✕</span></div>
+          <div class="pbody" style="display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--edge)">
+            <div>
+              <div class="pl"><span class="n">1</span><span><span class="t ta">serious</span> राम केवल एक राजा नहीं थे।</span></div>
+              <div class="pl open"><span class="n">2</span><span><span class="t ta">explaining</span> वे एक विचार थे, <span class="t tp">‖0.6s</span> इस बात का विचार कि इंसान क्या बन सकता है।</span></div>
+              <div class="pl"><span class="n">3</span><span>और यही बात रामायण को अमर बनाती है!</span></div>
+            </div>
+            <div style="border-left:1px solid var(--edge)">
+              <div class="pl"><span class="n">4</span><span>हर पीढ़ी इसे अपने तरीके से पढ़ती है।</span></div>
+              <div class="pl"><span class="n">5</span><span><span class="t ta">thoughtful</span> तो आज हम उसी विचार से शुरू करते हैं।</span></div>
+              <div class="pl"><span class="n">6</span><span>सवाल यह है कि वह विचार क्या था?</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="pros">
+        <span class="g">✓ পাশে সরে না, শুধু উচ্চতা বদলায়</span><span class="r">✗ list আর video-র নিচের অংশ ঢেকে যায়</span>
+        <span class="g">✓ অনেক line একবারে দেখা যায়</span><span class="r">✗ খোলা line নিচে থাকলে sheet-এর তলায় পড়ে</span>
+        <span class="g">✓ বড় script দেখার জন্য ভালো</span><span class="r">✗ চোখ ওপর-নিচ বেশি করতে হয়</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="opt" style="padding:4px 6px 0">
+    <table class="table">
+      <tr><th></th><th>A · ভাসমান (আগে)</th><th>B · পাশে (এখন)</th><th>C · Video-র জায়গায় tab</th><th>D · নিচের sheet</th></tr>
+      <tr><td>নড়ে না</td><td class="n">✗</td><td class="y">✓</td><td class="y">✓</td><td class="m">উচ্চতা শুধু</td></tr>
+      <tr><td>কিছু ঢাকে না</td><td class="n">✗</td><td class="y">✓</td><td class="y">✓</td><td class="n">✗</td></tr>
+      <tr><td>List চওড়া থাকে (ল্যাপটপে)</td><td class="y">✓</td><td class="n">✗</td><td class="y">✓</td><td class="y">✓</td></tr>
+      <tr><td>Video দেখা যায়</td><td class="m">আংশিক ঢাকা</td><td class="y">✓</td><td class="m">ছোট mini player</td><td class="m">নিচে ঢাকা</td></tr>
+      <tr><td>Tags + Grammar একসাথে</td><td class="y">✓</td><td class="m">চাপাচাপি</td><td class="n">tab বদলাতে হয়</td><td class="m">—</td></tr>
+      <tr><td>বানানোর কাজ</td><td class="y">ফেরত আনা সহজ</td><td class="y">হয়ে গেছে</td><td class="m">মাঝারি</td><td class="m">মাঝারি</td></tr>
+    </table>
+  </div>
+
+  <div class="verdict">
+    <h2>আমার মত: আগের ভাসমান window-এ ফেরার দরকার নেই, সবচেয়ে ভালো C</h2>
+    <ul>
+      <li><b>A (আগের মতো) ভালো ছিল না:</b> তুমি নিজেই বলেছিলে ওটা নড়ে যায়। তার ওপর ওটা list বা video-র ওপর ঢেকে বসে, আর খোলা line প্রায়ই তার নিচে চাপা পড়ে। Tag বসানোর সময় list আর Tags একসাথে দেখতে হয়, তাই ঢেকে ফেলা সবচেয়ে বড় সমস্যা।</li>
+      <li><b>B (এখন) ঠিক আছে, তবে বড় screen-এই।</b> ল্যাপটপে video খোলা থাকলে তিনটে column হয়ে যায় আর list-এর লেখা ভেঙে পড়ে।</li>
+      <li><b>C সবচেয়ে ভালো:</b> নড়ে না, কিছু ঢাকে না, list পুরো চওড়া থাকে, আর video একদম চলে যায় না, ওপরে mini player হয়ে থাকে। Grammar-ও একই জায়গায় একটা tab হয়ে যায়, তাই পরে আরও panel এলেও জায়গা লাগবে না।</li>
+      <li><b>D</b> শুধু তখনই কাজের যখন পুরো script একবারে পড়তে চাও। Tag বসানোর রোজকার কাজের জন্য C ভালো।</li>
+    </ul>
+    <p>চাইলে একটা মাঝামাঝি পথও আছে: C বানাই, আর video-র column বন্ধ থাকলে Tags আগের মতো (B) পাশেই খুলুক।</p>
+  </div>
+
+</div>
+</body>
+</html>

@@ -93,9 +93,17 @@ export const ReviewVideoDock: React.FC<
      * the line under it is the original's, smaller.
      */
     compact?: boolean;
+    /**
+     * A short strip over Tags or Grammar in the same column (Mock C of
+     * docs/tags-panel-placement-mocks.html): no title row (the tabs above
+     * name it), a short picture with play and the line buttons, no line under.
+     */
+    mini?: boolean;
     className?: string;
   }
-> = ({ video, duration, lines, onSeek, onTogglePlay, loop, onLoopChange, onPlaybackRateChange, track, onHide, onReplace, lineUnder = true, compact = false, onAdd, onDropFile, className = '', ...clock }) => {
+> = ({ video, duration, lines, onSeek, onTogglePlay, loop, onLoopChange, onPlaybackRateChange, track, onHide, onReplace, lineUnder = true, compact = false, mini = false, onAdd, onDropFile, className = '', ...clock }) => {
+  // The mini strip keeps only what compact keeps: play and the line buttons.
+  const small = compact || mini;
   const [dragOver, setDragOver] = useState(false);
   const { currentTime, isPlaying, getLiveTime, playbackRate } = clock;
   const t = useLiveTime(currentTime, isPlaying, getLiveTime, 0.1);
@@ -129,8 +137,35 @@ export const ReviewVideoDock: React.FC<
 
   const pct = (s: number) => `${(Math.min(1, Math.max(0, s / total)) * 100).toFixed(3)}%`;
 
+  const seekBar = (
+    <div
+      ref={seekRef}
+      role="slider"
+      aria-label="Seek"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(total)}
+      aria-valuenow={Math.round(t)}
+      tabIndex={-1}
+      className={`relative h-3.5 cursor-default touch-none ${mini ? 'flex-1 min-w-0 mx-1.5' : ''}`}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        seekAt(e.clientX);
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) seekAt(e.clientX);
+      }}
+      title="Click or drag to move the playhead"
+    >
+      <span className="absolute inset-x-0 top-[5px] h-1 rounded-full bg-white/20" />
+      {line && <span className="absolute top-[5px] h-1 bg-indigo-200/35" style={{ left: pct(line.start), width: `calc(${pct(line.end)} - ${pct(line.start)})` }} />}
+      <span className="absolute left-0 top-[5px] h-1 rounded-full bg-indigo-400" style={{ width: pct(t) }} />
+      <span className="absolute top-px w-3 h-3 -ml-1.5 rounded-full bg-white shadow-[0_0_0_2px_rgba(0,0,0,0.4)]" style={{ left: pct(t) }} />
+    </div>
+  );
+
   return (
-    <aside aria-label="Video" className={`flex flex-col ${compact ? '' : 'min-h-[24rem] lg:min-h-0'} bg-slate-950 border border-edge rounded-2xl overflow-hidden ${className}`}>
+    <aside aria-label="Video" className={`flex flex-col ${small ? '' : 'min-h-[24rem] lg:min-h-0'} bg-slate-950 border border-edge rounded-2xl overflow-hidden ${className}`}>
+      {!mini && (
       <div className="flex items-center gap-1.5 h-9 px-2.5 bg-slate-900/90 border-b border-edge shrink-0">
         <Film className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
         {video ? (
@@ -163,12 +198,13 @@ export const ReviewVideoDock: React.FC<
         </button>
         )}
       </div>
+      )}
 
       {/* The picture, its controls inside it: shown while paused or under the pointer. */}
       <div
-        className={`group relative ${compact ? 'aspect-video shrink-0' : 'flex-1 min-h-[14rem]'}`}
+        className={`group relative ${mini ? 'h-[10.5rem] shrink-0' : compact ? 'aspect-video shrink-0' : 'flex-1 min-h-[14rem]'}`}
         onDragOver={
-          video || !onDropFile
+          video || !onDropFile || mini
             ? undefined
             : (e) => {
                 if (!Array.from(e.dataTransfer.types).includes('Files')) return;
@@ -191,19 +227,20 @@ export const ReviewVideoDock: React.FC<
       >
         {video ? (
         <>
-        <div className="absolute inset-0">
+        {/* Mini: the picture above its own control row, never under it. */}
+        <div className={mini ? 'absolute inset-x-0 top-0 bottom-10 bg-black' : 'absolute inset-0'}>
           <ReviewPicture video={video} {...clock} className="w-full h-full" />
         </div>
         <button
           type="button"
           onClick={onTogglePlay}
-          className="absolute inset-0 cursor-default"
+          className={`${mini ? 'absolute inset-x-0 top-0 bottom-10' : 'absolute inset-0'} cursor-default`}
           aria-label={isPlaying ? 'Pause' : 'Play'}
           title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
         >
           <span
             className={`absolute left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/55 text-white flex items-center justify-center transition-opacity ${
-              compact ? 'top-[36%] w-10 h-10' : 'top-[42%] w-14 h-14'
+              mini ? 'top-1/2 w-9 h-9' : compact ? 'top-[36%] w-10 h-10' : 'top-[42%] w-14 h-14'
             } ${
               isPlaying ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
             }`}
@@ -213,6 +250,11 @@ export const ReviewVideoDock: React.FC<
           </span>
         </button>
         </>
+        ) : mini ? (
+          // Sound only, small: no place to drop here (the Video tab has it).
+          <div className="absolute inset-x-0 top-0 bottom-10 flex items-center justify-center gap-1.5 text-[12px] text-slate-500">
+            <Music className="w-3.5 h-3.5" /> Sound only
+          </div>
         ) : (
           // No picture: a place to drop a video, over the controls' room.
           <div
@@ -243,35 +285,16 @@ export const ReviewVideoDock: React.FC<
           </div>
         )}
         <div
-          className={`absolute inset-x-0 bottom-0 px-2.5 pt-6 pb-2 bg-gradient-to-t from-black/85 to-transparent transition-opacity ${
+          className={mini
+            // Mini: one slim row under the picture: line buttons, the seek bar, the time. Always shown, covering nothing.
+            ? 'absolute inset-x-0 bottom-0 h-10 px-1.5 flex items-center bg-slate-900 border-t border-edge'
+            : `absolute inset-x-0 bottom-0 px-2.5 pt-6 pb-2 bg-gradient-to-t from-black/85 to-transparent transition-opacity ${
             // Over a picture they fade while it plays; with sound only they always show, as an audio player's do.
             isPlaying && video ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
           }`}
         >
-          <div
-            ref={seekRef}
-            role="slider"
-            aria-label="Seek"
-            aria-valuemin={0}
-            aria-valuemax={Math.round(total)}
-            aria-valuenow={Math.round(t)}
-            tabIndex={-1}
-            className="relative h-3.5 cursor-default touch-none"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              seekAt(e.clientX);
-            }}
-            onPointerMove={(e) => {
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) seekAt(e.clientX);
-            }}
-            title="Click or drag to move the playhead"
-          >
-            <span className="absolute inset-x-0 top-[5px] h-1 rounded-full bg-white/20" />
-            {line && <span className="absolute top-[5px] h-1 bg-indigo-200/35" style={{ left: pct(line.start), width: `calc(${pct(line.end)} - ${pct(line.start)})` }} />}
-            <span className="absolute left-0 top-[5px] h-1 rounded-full bg-indigo-400" style={{ width: pct(t) }} />
-            <span className="absolute top-px w-3 h-3 -ml-1.5 rounded-full bg-white shadow-[0_0_0_2px_rgba(0,0,0,0.4)]" style={{ left: pct(t) }} />
-          </div>
-          <div className="flex items-center gap-0.5 mt-1">
+          {!mini && seekBar}
+          <div className={`flex items-center gap-0.5 ${mini ? 'flex-1 min-w-0' : 'mt-1'}`}>
             <button type="button" onClick={prevLine} className={iconBtn} aria-label="Previous line" title="Previous line (,)">
               <SkipBack className="w-4 h-4 fill-current" />
             </button>
@@ -287,12 +310,13 @@ export const ReviewVideoDock: React.FC<
             <button type="button" onClick={nextLine} className={iconBtn} aria-label="Next line" title="Next line (.)">
               <SkipForward className="w-4 h-4 fill-current" />
             </button>
-            {!compact && (
+            {mini && seekBar}
+            {!small && (
             <button type="button" onClick={again} disabled={!line} className={iconBtn} aria-label="This line again" title="Play this line again">
               <RotateCcw className="w-4 h-4" />
             </button>
             )}
-            {!compact && (
+            {!small && (
             <button
               type="button"
               onClick={() => onLoopChange(!loop)}
@@ -306,9 +330,9 @@ export const ReviewVideoDock: React.FC<
             )}
             <span className="ml-1.5 font-mono text-[12px] tabular-nums text-slate-100 whitespace-nowrap">
               {clockText(t)}
-              {!compact && <span className="text-slate-400"> / {clockText(total)}</span>}
+              {!small && <span className="text-slate-400"> / {clockText(total)}</span>}
             </span>
-            <span className="flex-1" />
+            {!mini && <span className="flex-1" />}
             {track && (
               <span className="inline-flex rounded-md border border-white/20 overflow-hidden text-[11px]" role="group" aria-label="What you hear">
                 {([false, true] as const).map((dub) => (
@@ -324,7 +348,7 @@ export const ReviewVideoDock: React.FC<
                 ))}
               </span>
             )}
-            {onPlaybackRateChange && !compact && (
+            {onPlaybackRateChange && !small && (
               <button
                 type="button"
                 onClick={() => onPlaybackRateChange(RATES[(RATES.indexOf(playbackRate) + 1) % RATES.length] ?? 1)}
@@ -340,7 +364,7 @@ export const ReviewVideoDock: React.FC<
       </div>
 
       {/* Under it, only the line being said; between lines, the last one, faded. */}
-      {lineUnder && (
+      {lineUnder && !mini && (
       <div className={`shrink-0 border-t ${compact ? 'min-h-[6.5rem] px-3.5 py-2.5' : 'h-[8.5rem] px-4 py-3'} border-edge bg-slate-900/80 overflow-hidden`} aria-live="polite">
         {line ? (
           <div className={`transition-opacity ${inside ? '' : 'opacity-45'}`}>

@@ -4095,10 +4095,10 @@ export default function App() {
 
   /*
    * Natural heard ahead of Dub (Mock A): once there is a script and Natural is
-   * picked for one voice that takes tags, the sections not heard yet are heard
-   * in the background a few seconds after the last edit, from Review on. The
-   * chip on Review shows it, with Cancel; a stopped or failed run waits for a
-   * press. A dub pressed meanwhile takes over (see sourceTaggedSegments).
+   * picked for one voice that takes tags, the sections not heard yet wait for
+   * the user's Start (the chip on Review or the Tags panel); nothing is sent by
+   * itself (2026-12-20). The chip shows the run, with Stop. A dub pressed
+   * without a Start hears what is left then (see sourceTaggedSegments).
    */
   const expressionLanguage = activeJob ? activeJob.language || selectedLanguage : '';
   const expressionWanted = Boolean(
@@ -4122,19 +4122,11 @@ export default function App() {
   }, [expressionWanted, expressionRules]);
   const expressionRunning = Boolean(activeJob && expressionRun?.jobId === activeJob.id);
 
+  // Natural turned off (or Tags off) mid-run: the run stops. It never starts here: only a Start does.
   useEffect(() => {
     if (!expressionWanted && expressionRunning) void stopExpressionRun();
-    if (!activeJob || !expressionPlan || expressionPlan.toHear.length === 0 || !activeJob.audioBuffer) return;
-    if (expressionRun || expressionHeld[activeJob.id] || syncingJobId) return;
-    const jobId = activeJob.id;
-    const language = expressionLanguage;
-    const timer = window.setTimeout(() => {
-      const job = queueRef.current.find((j) => j.id === jobId);
-      if (job) startExpressionRun(job, language);
-    }, EXPRESSION_WAIT_MS);
-    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expressionWanted, expressionRunning, activeJob?.id, activeJob?.audioBuffer, expressionPlan, expressionRun, expressionHeld, syncingJobId, expressionLanguage]);
+  }, [expressionWanted, expressionRunning]);
 
   /*
    * Pauses marked ahead: with Cut at the original's pauses on, the marks Sync

@@ -278,7 +278,7 @@ const FINE: Record<FineKey, { label: string; step: number; format: (v: number) =
 };
 
 /** What each Expression does, under its name. */
-const expressionNote = (value: VoiceExpression, takesCues: boolean, cartesia: boolean, notTagged: string) =>
+export const expressionNote = (value: VoiceExpression, takesCues: boolean, cartesia: boolean, notTagged: string) =>
   value === 'off'
     ? "The script as written, in the voice's own settings. Nothing added."
     : value === 'natural'
@@ -443,9 +443,29 @@ export interface DubSettingsCardProps {
   /** The model reads faster by a pace direction (Eleven v3 and v4), not a speed. */
   paceDirection?: boolean;
   onOpenAllSettings: () => void;
+  /**
+   * Expression and the original's pace are set in Review's Tags panel
+   * (2026-12-20): with this, they show here as what is set and a button there.
+   */
+  onOpenTags?: () => void;
   /** In a window: its close button, in the card's header. */
   onClose?: () => void;
 }
+
+/** "Change in Tags": Expression and pace are set in Review's Tags panel. */
+const InTags: React.FC<{ value: string; on: boolean; onOpen: () => void }> = ({ value, on, onOpen }) => (
+  <span className="inline-flex items-center gap-2">
+    <span className={`text-[12.5px] font-semibold ${on ? 'text-indigo-200' : 'text-slate-300'}`}>{value}</span>
+    <button
+      type="button"
+      onClick={onOpen}
+      className="h-6 px-2 rounded-md border border-edge text-[11.5px] text-slate-300 hover:text-slate-100 hover:border-slate-500 hover:bg-slate-800 cursor-default whitespace-nowrap"
+      title="Expression and pace are set in Review's Tags panel, beside the lines they change"
+    >
+      Change in Tags
+    </button>
+  </span>
+);
 
 export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
   disabled = false,
@@ -473,6 +493,7 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
   suggestionEstimated = false,
   paceDirection = false,
   onOpenAllSettings,
+  onOpenTags,
   onClose,
 }) => {
   // The voice's own sample, played from here.
@@ -740,6 +761,9 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
               note={expressionNote(expressionNow, expression.takesCues, expression.cartesia, expression.notTagged)}
               below={expressionNow === 'natural' && expression.prep ? <div className="text-[11.5px]">{expression.prep}</div> : undefined}
             >
+              {onOpenTags ? (
+                <InTags value={EXPRESSION_LABEL[expressionNow]} on={expressionNow !== 'off'} onOpen={onOpenTags} />
+              ) : (
               <Seg
                 label="Expression"
                 value={expressionNow}
@@ -751,6 +775,7 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
                 onPick={expression.onChange}
                 disabled={disabled}
               />
+              )}
             </Row>
           )}
           {paceMatch && (
@@ -765,7 +790,11 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
                     : "Off: each line read the voice's own way. For this project only."
               }
             >
-              <Switch label="Match the original's pace and pauses" on={paceMatch.on} onChange={paceMatch.onChange} disabled={disabled} />
+              {onOpenTags ? (
+                <InTags value={paceMatch.on ? 'On' : 'Off'} on={paceMatch.on} onOpen={onOpenTags} />
+              ) : (
+                <Switch label="Match the original's pace and pauses" on={paceMatch.on} onChange={paceMatch.onChange} disabled={disabled} />
+              )}
             </Row>
           )}
           {voiceSettings && (

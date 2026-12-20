@@ -11,7 +11,7 @@ import { addTag, PERFORMANCE_TAGS, removeTag, tagsInLine, type ExpressionLine } 
 export interface ExpressionPrepView {
   /**
    * listening: heard in the background now; ready: every section heard;
-   * waiting: some to hear, starting after the last edit settles; stopped: the
+   * waiting: some to hear, waiting for the user's Start; stopped: the
    * user cancelled; failed: a section could not be heard; no-audio: the
    * original isn't loaded to hear.
    */
@@ -117,23 +117,26 @@ export const ExpressionPrepChip: React.FC<{ view: ExpressionPrepView }> = ({ vie
     );
   }
   if (view.state === 'waiting') {
-    if (view.updating && view.updating === view.linesLeft) {
-      return (
-        <span className={`${dot} text-indigo-300`} role="status" title={`The tag rules were updated: ${view.updating} ${view.updating === 1 ? 'line is' : 'lines are'} heard again with them in a moment. Tags you changed by hand stay.`} aria-label="Tags update in a moment">
-          <Ear className="w-3.5 h-3.5" />
-          <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-indigo-400" aria-hidden="true" />
-        </span>
-      );
-    }
-    return view.someHeard ? (
-      <span className={`${dot} text-amber-300`} role="status" title={`${parts(view.toHear)} changed since heard: only those parts of the original are heard again, in a moment.`} aria-label={`${parts(view.toHear)} changed`}>
+    // Nothing is heard by itself: a Start, with what it will hear and that the words stay.
+    const updatingOnly = Boolean(view.updating) && view.updating === view.linesLeft;
+    const label = updatingOnly ? 'Update tags' : view.someHeard ? 'Hear changed lines' : 'Hear tags';
+    return (
+      <button
+        type="button"
+        onClick={view.onStart}
+        className="h-7 pl-2 pr-1 shrink-0 rounded-full border border-indigo-500/40 bg-indigo-500/10 text-indigo-100 hover:bg-indigo-500/20 text-[12px] flex items-center gap-1.5 whitespace-nowrap cursor-default"
+        title={
+          updatingOnly
+            ? `The tag rules were updated: Start hears ${view.linesLeft} ${view.linesLeft === 1 ? 'line' : 'lines'} again with them. Tags you changed by hand stay. Words never change.`
+            : `Start hearing the original speaker to tag ${view.linesLeft} ${view.linesLeft === 1 ? 'line' : 'lines'} (${parts(view.toHear)}). Nothing is sent until you press it; without it, Dub hears them. Words never change.`
+        }
+        aria-label={`${label}: start`}
+      >
         <Ear className="w-3.5 h-3.5" />
-        <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-amber-400" aria-hidden="true" />
-      </span>
-    ) : (
-      <span className={`${dot} text-slate-500`} role="status" title="Expression: the original is heard in the background in a moment, so Dub can voice at once." aria-label="Expression starting">
-        <Ear className="w-3.5 h-3.5" />
-      </span>
+        <span>{label}</span>
+        <span className="font-mono tabular-nums text-[11px] text-indigo-200/80">{view.linesLeft} lines</span>
+        <span className="h-5 px-2 rounded-full bg-indigo-500 text-white text-[11px] font-semibold flex items-center">Start</span>
+      </button>
     );
   }
   if (view.state === 'no-audio') {
@@ -193,11 +196,11 @@ export const ExpressionPrepNote: React.FC<{ view: ExpressionPrepView; onSeeTags?
   if (view.someHeard)
     return (
       <span className="text-amber-300">
-        {view.toHear === view.total ? `Changed lines are heard again` : `${parts(view.toHear)} to hear again; the other ${view.total - view.toHear} are kept`}
+        {view.toHear === view.total ? `Changed lines are heard again on Start or Dub` : `${parts(view.toHear)} to hear again on Start or Dub; the other ${view.total - view.toHear} are kept`}
         {seeTags}
       </span>
     );
-  return <span className="text-slate-400">Not heard yet · heard when you press Dub, or now from Review</span>;
+  return <span className="text-slate-400">Not heard yet · press Start on Review, or Dub hears it</span>;
 };
 
 /** On a Review line not heard yet while its tags are being heard. */

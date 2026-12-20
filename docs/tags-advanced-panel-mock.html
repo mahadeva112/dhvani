@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tags panel — advanced tagging mock</title>
+<style>
+  *,*::before,*::after { box-sizing:border-box; } body,h1,h2,h3,p { margin:0; }
+  :root {
+    --bg:#06080d; --panel:#0f131b; --panel2:#0b0e14; --edge:#1f2633; --edge2:#2a3140;
+    --text:#e2e8f0; --dim:#94a3b8; --mute:#64748b;
+    --indigo:#6366f1; --indigo-t:#c7d2fe; --green:#34d399; --amber:#fbbf24; --rose:#fb7185; --sky:#38bdf8;
+  }
+  body { background:var(--bg); color:var(--text); font-family: Inter, system-ui, "Noto Sans Bengali", "Nirmala UI", "Noto Sans Devanagari", sans-serif; padding:28px 18px 64px; }
+  .page { max-width:1520px; margin:0 auto; display:grid; gap:22px; }
+  h1 { font-size:24px; font-weight:650; letter-spacing:-.01em; }
+  .note { font-size:14px; color:var(--dim); line-height:1.85; max-width:1180px; }
+  .note b { color:var(--text); font-weight:600; }
+  .legend { display:flex; flex-wrap:wrap; gap:14px; font-size:12.5px; color:var(--dim); }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+  .new { color:#86efac; }
+  .newtag { display:inline-flex; align-items:center; height:16px; padding:0 6px; border-radius:999px; background:rgba(52,211,153,.14); color:#86efac; font-size:9.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; margin-left:6px; vertical-align:2px; }
+
+  /* ---------- app frame ---------- */
+  .app { border:1px solid var(--edge); border-radius:18px; background:#080a10; overflow:hidden; box-shadow:0 30px 80px rgba(0,0,0,.5); }
+  .topbar { height:52px; display:flex; align-items:center; gap:12px; padding:0 16px; border-bottom:1px solid var(--edge); }
+  .logo { width:26px; height:26px; border-radius:8px; background:linear-gradient(135deg,#7c3aed,#6366f1); }
+  .proj b { display:block; font-size:13px; } .proj span { font-size:11px; color:var(--mute); }
+  .steps { margin:0 auto; display:flex; gap:4px; padding:4px; border:1px solid var(--edge); border-radius:999px; font-size:12px; color:var(--dim); }
+  .steps span { padding:4px 12px; border-radius:999px; } .steps .on { background:#1e1b4b; color:#e0e7ff; font-weight:600; }
+  .work { display:grid; grid-template-columns:minmax(0,1fr) 560px; gap:16px; padding:16px; height:820px; }
+  .card { background:var(--panel); border:1px solid var(--edge); border-radius:18px; overflow:hidden; display:flex; flex-direction:column; min-height:0; }
+
+  /* cue list */
+  .toolbar { display:flex; align-items:center; gap:14px; padding:10px 14px; border-bottom:1px solid var(--edge); font-size:12.5px; color:var(--dim); }
+  .toolbar .view.on { color:var(--text); font-weight:600; box-shadow:inset 0 -2px 0 var(--indigo); padding-bottom:6px; margin-bottom:-7px; }
+  .tool { width:30px; height:28px; border-radius:9px; display:inline-flex; align-items:center; justify-content:center; color:var(--dim); font-size:13px; }
+  .tool.on { background:#1e293b; color:#f1f5f9; box-shadow:0 0 0 1px #334155 inset; }
+  .cues { flex:1; overflow:auto; }
+  .cue { display:grid; grid-template-columns:28px 64px minmax(0,1fr); gap:10px; padding:12px 14px; border-bottom:1px solid #161b25; }
+  .cue.open { background:#121726; box-shadow:inset 3px 0 0 #f43f5e; }
+  .cue.picked { background:rgba(99,102,241,.07); }
+  .chk { width:16px; height:16px; border-radius:5px; border:1.5px solid #3a4456; margin-top:3px; }
+  .chk.on { background:var(--indigo); border-color:var(--indigo); position:relative; }
+  .chk.on::after { content:""; position:absolute; left:4.5px; top:1.5px; width:4px; height:8px; border:solid #fff; border-width:0 2px 2px 0; transform:rotate(45deg); }
+  .who { font-size:10.5px; font-weight:600; padding:2px 7px; border-radius:6px; display:inline-block; }
+  .host { background:rgba(244,63,94,.14); color:#fda4af; } .guest { background:rgba(52,211,153,.14); color:#6ee7b7; }
+  .tc { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:10.5px; color:var(--mute); margin-top:6px; }
+  .dub { font-size:16px; line-height:1.75; color:#f1f5f9; }
+  .src { font-size:12.5px; color:var(--mute); margin-top:3px; line-height:1.6; }
+  .t { display:inline-flex; align-items:center; height:20px; padding:0 6px; margin:0 2px; border-radius:6px; font:600 10.5px/1 ui-monospace, Menlo, monospace; vertical-align:2px; border:1px solid; }
+  .t.auto { background:rgba(99,102,241,.14); color:var(--indigo-t); border-color:rgba(99,102,241,.3); }
+  .t.mine { background:rgba(52,211,153,.12); color:#6ee7b7; border-color:rgba(52,211,153,.3); }
+  .t.pause { background:rgba(251,191,36,.1); color:#fde68a; border-color:rgba(251,191,36,.3); }
+  .t.warn { background:rgba(251,113,133,.12); color:#fda4af; border-color:rgba(251,113,133,.4); text-decoration:line-through; text-decoration-color:rgba(251,113,133,.6); }
+  .t.ghost { background:transparent; color:#a5b4fc; border-color:#4f46e5; border-style:dashed; }
+  .linebar { display:flex; align-items:center; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  .mini { height:24px; padding:0 9px; border-radius:7px; border:1px solid var(--edge2); background:#131823; color:#cbd5e1; font-size:11.5px; display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
+  .mini.primary { background:var(--indigo); border-color:var(--indigo); color:#fff; font-weight:600; }
+  .mini.green { border-color:rgba(52,211,153,.4); color:#6ee7b7; }
+  .footer { display:flex; align-items:center; gap:10px; padding:10px 14px; border-top:1px solid var(--edge); font-size:12px; color:var(--dim); }
+  .footer .grow { flex:1; }
+  .dubbtn { height:30px; padding:0 14px; border-radius:999px; background:var(--indigo); color:#fff; font-weight:600; font-size:12.5px; display:inline-flex; align-items:center; }
+
+  /* bulk bar (floats at the bottom of the list) */
+  .bulk { margin:10px 14px; padding:8px 10px 8px 14px; border-radius:12px; background:#1b1f3a; border:1px solid #3730a3; display:flex; align-items:center; gap:8px; font-size:12.5px; box-shadow:0 10px 30px rgba(0,0,0,.45); }
+  .bulk b { font-weight:650; } .bulk .grow { flex:1; }
+
+  /* ---------- Tags panel ---------- */
+  .phead { display:flex; align-items:center; gap:10px; padding:14px 18px 12px; border-bottom:1px solid var(--edge); }
+  .phead h2 { font-size:15.5px; font-weight:650; }
+  .phead p { font-size:11.5px; color:var(--dim); }
+  .phead .grow { flex:1; }
+  .xbtn { width:28px; height:28px; border-radius:8px; border:1px solid var(--edge2); color:var(--dim); display:inline-flex; align-items:center; justify-content:center; font-size:13px; }
+  .onoff { display:flex; align-items:center; gap:8px; padding:7px 14px; border-bottom:1px solid var(--edge); font-size:11.5px; color:var(--mute); }
+  .seg { display:inline-flex; border:1px solid var(--edge2); border-radius:7px; overflow:hidden; }
+  .seg span { padding:3px 10px; color:var(--dim); font-size:11.5px; }
+  .seg .on { background:#1e293b; color:#f1f5f9; font-weight:600; }
+  .hear { margin:10px 14px 4px; padding:10px 12px; border-radius:12px; border:1px solid var(--edge2); background:var(--panel2); display:flex; align-items:center; gap:10px; font-size:12.5px; color:#cbd5e1; }
+  .hear small { display:block; font-size:11px; color:var(--mute); margin-top:2px; }
+  .hear .grow { flex:1; }
+  .startbtn { height:30px; padding:0 14px; border-radius:9px; background:var(--indigo); color:#fff; font-weight:650; font-size:12.5px; display:inline-flex; align-items:center; gap:6px; }
+  .tabs { display:flex; gap:2px; padding:0 10px; border-bottom:1px solid var(--edge); font-size:12.5px; margin-top:6px; }
+  .tabs span { padding:8px 11px; color:var(--dim); border-bottom:2px solid transparent; margin-bottom:-1px; display:inline-flex; align-items:center; gap:6px; }
+  .tabs .on { color:var(--text); border-color:var(--indigo); font-weight:600; }
+  .count { font-size:10px; padding:1px 6px; border-radius:999px; background:#1e293b; color:var(--dim); }
+  .count.r { background:rgba(251,113,133,.16); color:#fda4af; }
+  .pbody { flex:1; min-height:0; overflow:auto; }
+  .search { margin:10px 14px 6px; height:32px; border-radius:9px; border:1px solid var(--edge2); background:#090c12; display:flex; align-items:center; gap:8px; padding:0 10px; font-size:12.5px; color:var(--mute); }
+  .filters { display:flex; flex-wrap:wrap; gap:6px; padding:4px 14px 10px; }
+  .fchip { height:24px; padding:0 9px; border-radius:7px; border:1px solid var(--edge2); font-size:11.5px; color:var(--dim); display:inline-flex; align-items:center; gap:6px; }
+  .fchip.on { border-color:var(--indigo); color:#e0e7ff; background:rgba(99,102,241,.12); }
+  .fchip i { width:7px; height:7px; border-radius:2px; display:inline-block; }
+  .lane { margin:0 14px 8px; }
+  .lane .lbl { display:flex; justify-content:space-between; font-size:10.5px; color:var(--mute); margin-bottom:4px; }
+  .lanebar { position:relative; height:34px; border-radius:8px; background:#090c12; border:1px solid var(--edge); overflow:hidden; }
+  .lanebar .row { position:absolute; left:0; right:0; height:12px; }
+  .lanebar .r1 { top:4px; } .lanebar .r2 { top:18px; }
+  .lanebar b { position:absolute; top:0; bottom:0; border-radius:3px; }
+  .lanebar .play { position:absolute; top:0; bottom:0; width:2px; background:#f43f5e; }
+  .lines { border-top:1px solid var(--edge); }
+  .line { display:grid; grid-template-columns:20px 54px minmax(0,1fr); gap:8px; padding:9px 14px; border-bottom:1px solid #161b25; font-size:13.5px; line-height:1.9; color:#cbd5e1; }
+  .line.open { background:#121726; box-shadow:inset 3px 0 0 #f43f5e; color:#f1f5f9; }
+  .line .n { font:10.5px/1.9 ui-monospace, Menlo, monospace; color:var(--mute); padding-top:2px; }
+  .line .flag { font-size:11px; color:#fda4af; display:block; line-height:1.5; margin-top:2px; }
+  .ab { margin:8px 0 2px; padding:8px 10px; border-radius:10px; border:1px solid var(--edge2); background:#0a0d14; display:grid; gap:6px; font-size:11.5px; }
+  .ab .row { display:flex; align-items:center; gap:8px; }
+  .wave { flex:1; height:22px; display:flex; align-items:center; gap:2px; }
+  .wave i { flex:1; background:#334155; border-radius:2px; }
+  .wave.a i { background:#475569; } .wave.b i { background:#818cf8; }
+  .pfoot { padding:9px 16px; border-top:1px solid var(--edge); font-size:11.5px; color:var(--mute); display:flex; gap:10px; align-items:center; }
+  .pfoot .grow { flex:1; }
+
+  /* ---------- small detail cards ---------- */
+  h2.sec { font-size:17px; font-weight:650; margin-top:10px; }
+  .grid3 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; align-items:start; }
+  @media (max-width:1250px){ .grid3 { grid-template-columns:1fr; } .work { grid-template-columns:1fr; height:auto; } }
+  .detail { border:1px solid var(--edge); border-radius:16px; background:#0a0c11; overflow:hidden; }
+  .detail .dh { padding:14px 16px 10px; border-bottom:1px solid var(--edge); }
+  .detail .dh h3 { font-size:15px; font-weight:650; }
+  .detail .dh p { font-size:13px; color:var(--dim); margin-top:6px; line-height:1.75; }
+  .detail .win { margin:14px; border:1px solid var(--edge2); border-radius:12px; background:var(--panel); overflow:hidden; font-size:12.5px; }
+  .spk { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; padding:11px 12px; border-bottom:1px solid var(--edge); align-items:start; }
+  .spk:last-child { border-bottom:0; }
+  .spk .meta { font-size:11px; color:var(--mute); margin-top:4px; }
+  .sel { height:26px; padding:0 8px; border-radius:7px; border:1px solid var(--edge2); background:#0a0d14; color:#cbd5e1; font-size:11.5px; display:inline-flex; align-items:center; gap:6px; }
+  .issue { padding:10px 12px; border-bottom:1px solid var(--edge); display:grid; gap:6px; }
+  .issue:last-child { border-bottom:0; }
+  .issue .top { display:flex; gap:8px; align-items:center; font-size:12px; }
+  .sev { width:8px; height:8px; border-radius:50%; flex:none; }
+  .issue .why { font-size:11.5px; color:var(--dim); line-height:1.6; }
+  .table { width:100%; border-collapse:collapse; font-size:13px; }
+  .table th, .table td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--edge); vertical-align:top; line-height:1.65; }
+  .table th { color:var(--mute); font-weight:600; font-size:12px; }
+  .table td:first-child { color:var(--text); font-weight:600; white-space:nowrap; }
+  .pill { font-size:11px; padding:2px 8px; border-radius:999px; white-space:nowrap; }
+  .pill.have { background:#1e293b; color:var(--dim); }
+  .pill.add { background:rgba(52,211,153,.14); color:#86efac; }
+  .pill.cost { background:rgba(251,191,36,.12); color:#fde68a; }
+  .order { display:grid; gap:8px; font-size:13.5px; color:var(--dim); line-height:1.7; }
+  .order b { color:var(--text); }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div>
+    <h1>Tags panel — advanced tagging (mock)</h1>
+    <p class="note" style="margin-top:8px">
+      Tags এখন Grammar-এর মতো list-এর <b>ডান পাশে স্থির panel</b> (নড়ে না), আর আগের চেয়ে <b>চওড়া (≈ 36rem)</b>।
+      এক line-এ tag বসানো, search, নিজের tag যোগ করা আর শব্দের মাঝে tag বসানো <b>আগেই আছে</b>।
+      এই mock দেখায় <b>অনেক line একসাথে</b> কাজ করার জন্য কী বাকি: একসাথে অনেক line-এ tag, প্রতিটা speaker-এর নিজের ধরন,
+      tag-এর ভুল ধরা, আর পুরো dub না করে এক line শুনে দেখা। Natural এখন <b>নিজে থেকে শুরু হয় না</b>, Start চাপতে হয়।
+      <span class="new">সবুজ লেখা</span> = নতুন, বাকিটা আজকের মতো। আমি শুধু mock বানিয়েছি; এর কোনোটা এখনও app-এ নেই।
+    </p>
+  </div>
+
+  <div class="legend">
+    <span><i style="background:rgba(99,102,241,.5)"></i>Auto tag (মূল অডিও শুনে)</span>
+    <span><i style="background:rgba(52,211,153,.5)"></i>তোমার tag</span>
+    <span><i style="background:rgba(251,191,36,.5)"></i>Pause</span>
+    <span><i style="background:rgba(251,113,133,.55)"></i>সমস্যা (voice পড়বে না / একসাথে খাটে না)</span>
+    <span><i style="border:1px dashed #6366f1"></i>প্রস্তাব, এখনও বসানো হয়নি</span>
+  </div>
+
+  <!-- ================= APP ================= -->
+  <div class="app">
+    <div class="topbar">
+      <div class="logo"></div>
+      <div class="proj"><b>ramayana_ep03</b><span>English → Hindi · 12:40</span></div>
+      <div class="steps"><span>✓ Source &amp; voice</span><span class="on">2 Review · 142 cues</span><span>3 Dub</span></div>
+      <span style="font-size:12px;color:var(--dim)">● Online</span>
+    </div>
+
+    <div class="work">
+      <!-- cue list -->
+      <section class="card">
+        <div class="toolbar">
+          <span class="view on">Cues</span><span class="view">Script</span><span class="view">QA</span>
+          <span style="flex:1"></span>
+          <span class="tool">⌕</span><span class="tool">Aa</span><span class="tool on" title="Tags">🏷</span><span class="tool">⋯</span>
+        </div>
+        <div class="cues">
+          <div class="cue picked">
+            <span class="chk on"></span>
+            <div><span class="who host">Host</span><div class="tc">00:04.1</div></div>
+            <div>
+              <div class="dub"><span class="t auto">[serious]</span> राम केवल एक राजा नहीं थे।</div>
+              <div class="src">Rama was not just a king.</div>
+            </div>
+          </div>
+          <div class="cue picked open">
+            <span class="chk on"></span>
+            <div><span class="who host">Host</span><div class="tc">00:07.3</div></div>
+            <div>
+              <div class="dub"><span class="t auto">[explaining]</span> वे एक विचार थे, <span class="t pause">‖ 0.6s</span> इस बात का विचार कि <span class="t mine">[softly]</span> इंसान क्या बन सकता है।</div>
+              <div class="src">He was an idea, an idea of what a man could be.</div>
+              <div class="linebar">
+                <span class="mini">▶ Original</span>
+                <span class="mini">Use heard tags</span>
+                <span class="mini">↺ Reset</span>
+                <span class="mini primary">▶ Hear with tags <span class="newtag" style="background:rgba(255,255,255,.18);color:#fff">new</span></span>
+                <span style="font-size:11px;color:var(--mute)">1 line · ~40 credits, asks first</span>
+              </div>
+            </div>
+          </div>
+          <div class="cue picked">
+            <span class="chk on"></span>
+            <div><span class="who guest">Guest</span><div class="tc">00:12.8</div></div>
+            <div>
+              <div class="dub"><span class="t warn">[whispers]</span> <span class="t auto">[excited]</span> और यही बात रामायण को अमर बनाती है!</div>
+              <div class="src">And that is what makes the Ramayana immortal!</div>
+            </div>
+          </div>
+          <div class="cue">
+            <span class="chk"></span>
+            <div><span class="who guest">Guest</span><div class="tc">00:17.0</div></div>
+            <div>
+              <div class="dub">हर पीढ़ी इसे अपने तरीके से पढ़ती है। <span class="t ghost">+ [warmly] suggested</span></div>
+              <div class="src">Every generation reads it in its own way.</div>
+            </div>
+          </div>
+          <div class="cue">
+            <span class="chk"></span>
+            <div><span class="who host">Host</span><div class="tc">00:21.4</div></div>
+            <div>
+              <div class="dub"><span class="t auto">[thoughtful]</span> तो आज हम उसी विचार से शुरू करते हैं।</div>
+              <div class="src">So today we begin with that very idea.</div>
+            </div>
+          </div>
+        </div>
+        <!-- NEW: bulk bar -->
+        <div class="bulk">
+          <b>3 lines picked</b><span class="newtag">new</span>
+          <span class="grow"></span>
+          <span class="mini">+ Tag to all</span>
+          <span class="mini">Remove a tag…</span>
+          <span class="mini">Use heard tags</span>
+          <span class="mini">Clear mine</span>
+          <span class="mini" style="border:0;background:transparent;color:var(--mute)">✕</span>
+        </div>
+        <div class="footer">Showing 142 of 142 cues <span class="grow"></span><span class="dubbtn">▶ Dub &amp; sync</span></div>
+      </section>
+
+      <!-- Tags panel -->
+      <aside class="card">
+        <div class="phead">
+          <span style="color:var(--dim)">🏷</span>
+          <div class="grow"><h2>Tags</h2><p>Natural · pace on · 6 yours</p></div>
+          <span class="xbtn">✕</span>
+        </div>
+        <div class="onoff">
+          <span style="color:#cbd5e1;font-weight:600">Tags</span>
+          <span class="seg"><span class="on">On</span><span>Off</span></span>
+          <span>The voice reads these tags</span>
+        </div>
+
+        <!-- Start (built today) -->
+        <div class="hear">
+          <span style="color:#a5b4fc">👂</span>
+          <div class="grow">38 lines not heard yet (changed since)
+            <small>Nothing is sent until you press Start; Dub hears what is left. Words never change.</small>
+          </div>
+          <span class="startbtn">Start</span>
+        </div>
+
+        <div class="tabs">
+          <span class="on">Script</span>
+          <span>Pace</span>
+          <span>Speakers <span class="newtag">new</span></span>
+          <span>Check <span class="count r">3</span><span class="newtag">new</span></span>
+        </div>
+
+        <div class="pbody">
+          <div class="search">⌕ <span>Search lines or tags, e.g. laughs</span></div>
+          <div class="filters">
+            <span class="fchip on">All 142</span>
+            <span class="fchip"><i style="background:#818cf8"></i>Auto 96</span>
+            <span class="fchip"><i style="background:#34d399"></i>Yours 6</span>
+            <span class="fchip"><i style="background:#475569"></i>No tag 40</span>
+            <span class="fchip" style="color:#fda4af;border-color:rgba(251,113,133,.35)">⚠ Problems 3</span>
+            <span class="newtag" style="align-self:center">new filters</span>
+          </div>
+
+          <!-- NEW: two lanes, original's feeling vs. the dub's tags -->
+          <div class="lane">
+            <div class="lbl"><span>Original's feeling ↔ the dub's tags <span class="newtag">new</span></span><span>0:00 — 12:40</span></div>
+            <div class="lanebar">
+              <div class="row r1">
+                <b style="left:2%;width:9%;background:#64748b"></b><b style="left:12%;width:6%;background:#f59e0b"></b><b style="left:19%;width:14%;background:#64748b"></b>
+                <b style="left:35%;width:5%;background:#f43f5e"></b><b style="left:41%;width:18%;background:#38bdf8"></b><b style="left:61%;width:8%;background:#f59e0b"></b><b style="left:71%;width:22%;background:#64748b"></b>
+              </div>
+              <div class="row r2">
+                <b style="left:2%;width:9%;background:#818cf8"></b><b style="left:12%;width:6%;background:#818cf8"></b><b style="left:19%;width:14%;background:#334155"></b>
+                <b style="left:35%;width:5%;background:#334155;box-shadow:0 0 0 1px #fb7185 inset"></b><b style="left:41%;width:18%;background:#818cf8"></b><b style="left:61%;width:8%;background:#34d399"></b><b style="left:71%;width:22%;background:#818cf8"></b>
+              </div>
+              <span class="play" style="left:13%"></span>
+            </div>
+            <div class="lbl" style="margin-top:4px"><span>ওপরে মূল বক্তার আবেগ · নিচে dub-এর tag · লাল দাগ = মূল রাগী, dub-এ কোনো tag নেই</span></div>
+          </div>
+
+          <div class="lines">
+            <div class="line">
+              <span class="chk on" style="margin-top:6px"></span><span class="n">1 · 0:04</span>
+              <span><span class="t auto">[serious]</span> राम केवल एक राजा नहीं थे।</span>
+            </div>
+            <div class="line open">
+              <span class="chk on" style="margin-top:6px"></span><span class="n">2 · 0:07</span>
+              <span>
+                <span class="t auto">[explaining]</span> वे एक विचार थे, <span class="t pause">‖ 0.6s</span> इस बात का विचार कि <span class="t mine">[softly]</span> इंसान क्या बन सकता है।
+                <!-- NEW: A/B -->
+                <div class="ab">
+                  <div class="row"><span style="width:84px;color:var(--mute)">Original</span><span class="wave a"><i style="height:30%"></i><i style="height:70%"></i><i style="height:55%"></i><i style="height:90%"></i><i style="height:40%"></i><i style="height:20%"></i><i style="height:10%"></i><i style="height:60%"></i><i style="height:80%"></i><i style="height:45%"></i><i style="height:25%"></i><i style="height:65%"></i></span><span class="mini">▶</span></div>
+                  <div class="row"><span style="width:84px;color:var(--mute)">Dub, no tags</span><span class="wave"><i style="height:50%"></i><i style="height:50%"></i><i style="height:55%"></i><i style="height:50%"></i><i style="height:52%"></i><i style="height:48%"></i><i style="height:50%"></i><i style="height:55%"></i><i style="height:50%"></i><i style="height:49%"></i><i style="height:50%"></i><i style="height:52%"></i></span><span class="mini">▶</span></div>
+                  <div class="row"><span style="width:84px;color:#c7d2fe">Dub, tags</span><span class="wave b"><i style="height:35%"></i><i style="height:72%"></i><i style="height:50%"></i><i style="height:85%"></i><i style="height:38%"></i><i style="height:12%"></i><i style="height:8%"></i><i style="height:55%"></i><i style="height:70%"></i><i style="height:40%"></i><i style="height:22%"></i><i style="height:58%"></i></span><span class="mini">▶</span></div>
+                  <div class="row" style="color:var(--mute)"><span class="newtag" style="margin:0">new</span> তিনটে পাশাপাশি শুনে মেলাও · <span class="mini green">Keep this take</span></div>
+                </div>
+              </span>
+            </div>
+            <div class="line">
+              <span class="chk on" style="margin-top:6px"></span><span class="n">3 · 0:12</span>
+              <span><span class="t warn">[whispers]</span> <span class="t auto">[excited]</span> और यही बात रामायण को अमर बनाती है!
+                <span class="flag">⚠ [whispers] আর [excited] একসাথে খাটে না · <u>Keep [excited]</u></span></span>
+            </div>
+            <div class="line">
+              <span class="chk" style="margin-top:6px"></span><span class="n">4 · 0:17</span>
+              <span>हर पीढ़ी इसे अपने तरीके से पढ़ती है। <span class="t ghost">+ [warmly]</span></span>
+            </div>
+            <div class="line">
+              <span class="chk" style="margin-top:6px"></span><span class="n">5 · 0:21</span>
+              <span><span class="t auto">[thoughtful]</span> तो आज हम उसी विचार से शुरू करते हैं।</span>
+            </div>
+          </div>
+        </div>
+        <div class="pfoot">
+          <span class="grow">Click a line to open it in Review · ⇧-click picks many</span>
+          <span class="mini">Copy</span>
+          <span class="mini">Export .txt <span class="newtag">new</span></span>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ================= DETAILS ================= -->
+  <h2 class="sec">নতুন tab আর অংশগুলো কাছ থেকে</h2>
+  <div class="grid3">
+
+    <div class="detail">
+      <div class="dh">
+        <h3>Speakers tab <span class="newtag">new</span></h3>
+        <p>প্রতিটা speaker-এর একটা <b>ধরন</b>: যে line-এ Natural কিছু শোনেনি, সেখানে এটা বসে। Host সব সময় শান্ত, Guest উৎসাহী। একবার বেছে নিলেই 142টা line-এ হাত দিতে হয় না। তোমার নিজের tag সব সময় আগে থাকে।</p>
+      </div>
+      <div class="win">
+        <div class="spk">
+          <span class="who host">Host</span>
+          <div>
+            <span class="sel">Style: Calm narrator ▾</span>
+            <div class="meta">[calm] [thoughtful] বেশি · 74 lines · 12 এর কোনো tag নেই → এগুলো পাবে</div>
+          </div>
+        </div>
+        <div class="spk">
+          <span class="who guest">Guest</span>
+          <div>
+            <span class="sel">Style: Lively ▾</span>
+            <div class="meta">[excited] [warmly] · 68 lines · 28 এর কোনো tag নেই</div>
+          </div>
+        </div>
+        <div class="spk">
+          <span style="font-size:11px;color:var(--mute)">সব</span>
+          <div>
+            <span class="sel">Tags per line: at most 2 ▾</span>
+            <div class="meta">বেশি tag দিলে voice অস্বাভাবিক শোনায়; বাড়তিগুলো Check-এ দেখায়</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="detail">
+      <div class="dh">
+        <h3>Check tab <span class="newtag">new</span></h3>
+        <p>Dub-এর আগে tag-এর ভুল: একসাথে খাটে না এমন tag, যে tag এই voice model পড়ে না, খুব বেশি tag, আর মূল রাগী বা হাসছে অথচ dub-এ কিছু নেই। প্রতিটায় এক click-এ ঠিক করা যায়। কোনো AI লাগে না, শব্দ বদলায় না।</p>
+      </div>
+      <div class="win">
+        <div class="issue">
+          <div class="top"><span class="sev" style="background:#fb7185"></span><b>#3</b> [whispers] + [excited]</div>
+          <div class="why">একসাথে খাটে না: voice একটাই পড়বে, কোনটা বলা যায় না।</div>
+          <div><span class="mini">Keep [excited]</span> <span class="mini">Keep [whispers]</span></div>
+        </div>
+        <div class="issue">
+          <div class="top"><span class="sev" style="background:#fbbf24"></span><b>#58</b> [sings] · Sonic 3</div>
+          <div class="why">Guest-এর voice (Sonic 3) এই tag পড়ে না; চুপচাপ বাদ যাবে।</div>
+          <div><span class="mini">Remove</span> <span class="mini">Swap to [cheerfully]</span></div>
+        </div>
+        <div class="issue">
+          <div class="top"><span class="sev" style="background:#fbbf24"></span><b>#91</b> Original angry · dub has no tag</div>
+          <div class="why">মূল বক্তা এখানে জোরে, রেগে বলছে।</div>
+          <div><span class="mini">+ [firm]</span> <span class="mini">▶ Original</span> <span class="mini">Ignore</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="detail">
+      <div class="dh">
+        <h3>অনেক line একসাথে <span class="newtag">new</span></h3>
+        <p>Cue list বা Tags panel-এ ⇧-click করে line বেছে নাও, নিচে bar আসে। একবারে tag বসানো বা সরানো, শোনা tag ফেরানো, বা নিজের tag মুছে ফেলা যায়। সবই Undo করা যায়।</p>
+      </div>
+      <div class="win" style="padding:12px;display:grid;gap:10px">
+        <div class="bulk" style="margin:0"><b>12 lines picked</b><span class="grow"></span><span class="mini">+ Tag to all</span><span class="mini">⋯</span></div>
+        <div style="border:1px solid var(--edge2);border-radius:10px;background:#0a0d14;padding:8px;display:grid;gap:4px">
+          <div class="search" style="margin:0">⌕ <span>warm</span></div>
+          <div style="font-size:11.5px;padding:4px 6px;border-radius:6px;background:#1e293b">[warmly] <span style="color:var(--mute)">· at the start of each line</span></div>
+          <div style="font-size:11.5px;padding:4px 6px;color:var(--dim)">[warm] <span style="color:var(--mute)">· yours</span></div>
+          <div style="font-size:11.5px;padding:4px 6px;color:#86efac">+ Add "warm" as your own</div>
+        </div>
+        <div style="font-size:11.5px;color:var(--mute)">Lines that already have a tag you set by hand are kept as they are; the bar says how many.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= WHAT'S THERE / NEW ================= -->
+  <h2 class="sec">কী আছে, কী নতুন</h2>
+  <div class="detail" style="padding:4px 4px 0">
+    <table class="table">
+      <tr><th>অংশ</th><th>কী করে</th><th>অবস্থা</th></tr>
+      <tr><td>Docked, wider panel</td><td>Grammar-এর মতো list-এর পাশে স্থির, ≈ 36rem চওড়া</td><td><span class="pill have">এই বদলে বানানো</span></td></tr>
+      <tr><td>Start for Natural</td><td>নিজে থেকে কিছু শোনা হয় না; Start চাপলে বা Dub-এ শোনা হয়</td><td><span class="pill have">এই বদলে বানানো</span></td></tr>
+      <tr><td>Search, + Tag, শব্দের মাঝে tag, নিজের tag</td><td>এক line-এর জন্য</td><td><span class="pill have">আগেই আছে</span></td></tr>
+      <tr><td>Filters: Auto / Yours / No tag / Problems</td><td>কোন line-এ কাজ বাকি, এক নজরে</td><td><span class="pill add">নতুন · সহজ</span></td></tr>
+      <tr><td>অনেক line একসাথে</td><td>+ Tag to all, Remove, Use heard, Clear mine</td><td><span class="pill add">নতুন · মাঝারি</span></td></tr>
+      <tr><td>Check tab</td><td>একসাথে খাটে না, voice পড়ে না, খুব বেশি tag, আবেগ মিস — এক click-এ ঠিক</td><td><span class="pill add">নতুন · মাঝারি, AI নেই</span></td></tr>
+      <tr><td>Speakers tab</td><td>প্রতিটা speaker-এর ধরন, line-প্রতি সর্বোচ্চ কতগুলো tag</td><td><span class="pill add">নতুন · মাঝারি</span></td></tr>
+      <tr><td>Hear with tags (A/B)</td><td>Original / tag ছাড়া / tag সহ, এক line পাশাপাশি</td><td><span class="pill cost">নতুন · credits লাগে, আগে জিজ্ঞেস করবে</span></td></tr>
+      <tr><td>আবেগের দুটো lane</td><td>মূলের আবেগ বনাম dub-এর tag, ফাঁক লাল দাগে</td><td><span class="pill add">নতুন · Natural শোনার ফল লাগে</span></td></tr>
+      <tr><td>Export .txt</td><td>Tag সহ script file হিসেবে</td><td><span class="pill add">নতুন · সহজ</span></td></tr>
+    </table>
+  </div>
+
+  <h2 class="sec">বানানোর ক্রম (আমার পরামর্শ)</h2>
+  <div class="order">
+    <div><b>১. Filters + Check tab</b> — সবচেয়ে কাজের, কোনো AI বা credits লাগে না, আর ভুল tag dub-এ যাওয়ার আগেই ধরা পড়ে।</div>
+    <div><b>২. অনেক line একসাথে</b> — বড় project-এ সবচেয়ে বেশি সময় বাঁচায়।</div>
+    <div><b>৩. Speakers tab</b> — Natural না চালিয়েও পুরো dub-এ একটা ধরন রাখা যায়।</div>
+    <div><b>৪. Hear with tags (A/B)</b> — credits লাগে, তাই সবার শেষে, আর প্রতিবার আগে জিজ্ঞেস করবে।</div>
+  </div>
+
+</div>
+</body>
+</html>

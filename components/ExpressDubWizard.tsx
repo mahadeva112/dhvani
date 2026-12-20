@@ -127,7 +127,7 @@ import { davinciInserts, davinciLeftOut } from '../services/davinciExport';
 import { timelineMapper } from '../services/playbackTimeline';
 import { ReviewWaveformPlayer } from './ReviewWaveformPlayer';
 import { GrammarCheckButton, GrammarPanel, type GrammarScope } from './review/GrammarPanel';
-import { PaceChips, TagsButton, TagsWindowBody, type PaceView } from './review/PaceTags';
+import { PaceChips, TagsButton, TagsPanel, TagsWindowBody, type PaceView } from './review/PaceTags';
 import { ReviewKeysHints, ReviewViewMenu, ShowLinesMenu, ToolCount, ToolDot, ToolTip, toolIcon, menuRow } from './review/ReviewMenus';
 import { CenteredPanel } from './CenteredPanel';
 import { ReviewTranslationPanel } from './review/ReviewTranslationPanel';
@@ -206,6 +206,7 @@ import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort,
 import { SyncFitPills, SyncFitStrip, hasSyncFitPills } from './SyncFitStrip';
 import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, type ExpressionPrepView } from './ExpressionPrep';
 import { LineTagEditor } from './review/LineTagEditor';
+import { BulkTagBar } from './review/BulkTagBar';
 import { tagsInLine, type ExpressionLine } from '../services/expressionPrep';
 import { placeOf, withCut, withLinePlaces, withLineRate, withLineRates, withPartStart, withPauseSkip } from '../services/linePlaces';
 import type { WordingRequest } from './TakesPanel';
@@ -1038,6 +1039,23 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [openCueId, setOpenCueId] = useState<string | null>(null);
   /** The Tags window (Match the original's pace and pauses), open over Review. */
   const [tagsOpen, setTagsOpen] = useState(false);
+  /** Which tab the column beside Review's list shows while the video is docked and Tags or Grammar is open. */
+  const [sideTab, setSideTab] = useState<'video' | 'grammar'>('video');
+  /** The Tags button and its dropdown: a click outside it closes the dropdown. */
+  const tagsBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!tagsOpen) return;
+    const away = (e: MouseEvent) => {
+      if (tagsBox.current && !tagsBox.current.contains(e.target as Node)) setTagsOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setTagsOpen(false);
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [tagsOpen]);
   /** Detailed: every row shows its counts and fit, as the list did before. */
   const [reviewDetailed, setReviewDetailedState] = useState<boolean>(() => {
     try {
@@ -2842,6 +2860,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     const abort = new AbortController();
     grammarAbort.current = abort;
     setGrammar({ running: true, error: null, checked: lines.length, unread: 0, fixes: [], states: {} });
+    setSideTab('grammar');
     try {
       const { fixes, unread } = await checkGrammarLines(lines, targetLanguage, { signal: abort.signal });
       if (abort.signal.aborted) return;
@@ -3104,6 +3123,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     return new Set([...noPlaceForMarks, ...linePreview.units.filter((u) => !canTry.has(u.key)).map((u) => u.key)]);
   }, [linePreview, unmarkedLines, noPlaceForMarks]);
 
+  /** A side panel beside Review's list: Tags, Grammar, or both (one above the other). */
+  const sidePanelOpen = Boolean(grammar);
+  /** With the video docked, Tags and Grammar are tabs in its column; the tab picked, or the next one still open. */
+  const sideTabs = reviewVideoDocked && sidePanelOpen;
+  const shownTab: 'video' | 'grammar' = !sideTabs ? 'video' : sideTab === 'video' ? 'video' : grammar ? 'grammar' : 'video';
   const grammarOpenIds = useMemo(
     () => new Set(grammar && !grammar.running ? grammar.fixes.filter((f) => (grammar.states[f.id] ?? 'open') === 'open').map((f) => f.id) : []),
     [grammar]
@@ -3266,6 +3290,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
    * scroll waits for Review's list to be on screen.
    */
   const tagsCueToShow = useRef<string | null>(null);
+  /** Review with its Tags panel open, where Expression and the original's pace are set (2026-12-20). */
+  const openTagsPanel = () => {
+    setVoiceOpen(false);
+    setStepOverride(2);
+    setTagsOpen(true);
+  };
   const seeExpressionTags = () => {
     const segs = activeJob?.segments ?? [];
     const heard = expressionOfLine ? segs.filter((seg) => expressionOfLine(seg)) : [];
@@ -3685,6 +3715,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               }
             }
             paceMatch={paceView ? { on: paceView.on, onChange: paceView.onSwitch, voiced: paceView.voiced } : undefined}
+            onOpenTags={
+              paceView && !awaitingScript
+                ? () => {
+                    closeDubSettings();
+                    openTagsPanel();
+                  }
+                : undefined
+            }
             voiceSettings={
               showVoiceSliders && onElVoiceSettingsChange
                 ? {
@@ -4544,7 +4582,21 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onSelectShown={() => setSelectedCues(new Set(filteredSegments.map((seg) => String(seg.id))))}
               onClear={() => setSelectedCues(new Set())}
               newSpeaker={nextSpeakerName}
-            />
+            >
+              {/* The same ticked cues' tags, at once: only while tags are on and can be changed. */}
+              {expressionOfLine && onExpressionLineChange && !tagsOff && !isSyncing && (
+                <BulkTagBar
+                  lines={segments
+                    .filter((seg) => selectedCues.has(String(seg.id)) && getTargetText(seg).trim())
+                    .map((seg) => {
+                      const entry = expressionOfLine(seg);
+                      return { segment: seg, text: entry?.text ?? getTargetText(seg).trim(), mine: Boolean(entry?.mine) };
+                    })}
+                  onSet={onExpressionLineChange}
+                  onReset={onExpressionLineReset}
+                />
+              )}
+            </CueSelectionBar>
           )}
 
           {/* Lines given to another speaker since the dub: retake just them in the new voice. */}
@@ -4649,8 +4701,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             className={`grid grid-cols-1 lg:grid-cols-[var(--review-cols)] gap-4 ${reviewFitHeight ? 'flex-1 min-h-0' : 'lg:h-[calc(100vh-7rem)] lg:min-h-[600px]'}`}
             style={
               {
-                // The list, the docked video beside it, and the Grammar panel while a check is open.
-                '--review-cols': ['minmax(0,1fr)', reviewVideoDocked ? 'clamp(24rem,40vw,52rem)' : null, grammar ? 'clamp(21rem,18vw,25rem)' : null]
+                // The list and one column beside it: the video (Grammar as a tab in it), or without it the Grammar panel.
+                '--review-cols': ['minmax(0,1fr)', reviewVideoDocked ? 'clamp(24rem,40vw,52rem)' : null, sidePanelOpen && !reviewVideoDocked ? 'clamp(22rem,22vw,28rem)' : null]
                   .filter(Boolean)
                   .join(' '),
               } as React.CSSProperties
@@ -4802,7 +4854,51 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         onStart={startGrammarCheck}
                       />
 
-                      {paceView && <TagsButton on={paceView.on} open={tagsOpen} onOpen={() => setTagsOpen((open) => !open)} />}
+                      {/* Tags: under its button, as Check grammar's choices open; it stays put and closes on a click outside or Esc. */}
+                      {paceView && (
+                        <div ref={tagsBox} className="relative">
+                          <TagsButton on={paceView.on} open={tagsOpen} onOpen={() => setTagsOpen(!tagsOpen)} />
+                          {tagsOpen && (
+                            <div
+                              role="dialog"
+                              aria-label="Tags"
+                              className="absolute right-0 top-10 z-40 w-[min(34rem,calc(100vw-2rem))] h-[min(70vh,640px)] rounded-xl border border-slate-700 bg-slate-950 shadow-2xl overflow-hidden"
+                            >
+                              <TagsPanel
+                              status={tagsOff ? <span className="text-amber-300/90">Off: the voice reads the plain script</span> : <>{voiceExpression === 'natural' ? 'Natural' : 'no Natural'}{paceView.on ? ' · pace on' : ''}</>}
+                              onClose={() => setTagsOpen(false)}
+                            >
+                              <TagsWindowBody
+                                fill
+                                pace={paceView}
+                                segments={segments}
+                                deliveryOf={expressionOfLine ? (seg) => expressionOfLine(seg)?.text ?? null : undefined}
+                                oldDeliveryOf={oldExpressionOfLine ? (seg) => oldExpressionOfLine(seg)?.text ?? null : undefined}
+                                natural={voiceExpression === 'natural' && Boolean(expressionPrep)}
+                                onNatural={takesCues && onVoiceExpressionChange && !isSyncing ? () => onVoiceExpressionChange('natural') : undefined}
+                                prep={isSyncing ? null : expressionPrep}
+                                mineOf={expressionOfLine ? (seg) => Boolean(expressionOfLine(seg)?.mine) : undefined}
+                                onLineChange={onExpressionLineChange && !isSyncing ? onExpressionLineChange : undefined}
+                                takesTags={takesCues}
+                                expression={
+                                  onVoiceExpressionChange
+                                    ? { value: voiceExpression, onChange: isSyncing ? undefined : onVoiceExpressionChange, cartesia: voiceEngine === 'cartesia', notTagged }
+                                    : undefined
+                                }
+                                tagsOff={tagsOff}
+                                onTagsOff={onTagsOffChange && !isSyncing ? onTagsOffChange : undefined}
+                                openId={openCueId}
+                                onPick={(seg) => {
+                                  setOpenCueId(String(seg.id));
+                                  onSeek(seg.startTime);
+                                  requestAnimationFrame(() => scrollWithin(document.getElementById(`cue-card-${seg.id}`), 'center', true));
+                                }}
+                              />
+                            </TagsPanel>
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       <span className="w-px h-4 bg-edge mx-0.5" aria-hidden="true" />
                     </>
@@ -5562,107 +5658,116 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               </div>
             </section>
 
-            {/* The video, beside the lines, on the original's clock */}
-            {reviewVideoDocked && (
-              <ReviewVideoDock
-                video={reviewVideo.video}
-                currentTime={sourceClockTime}
-                isPlaying={isPlaying}
-                getLiveTime={getSourceLiveTime}
-                playbackRate={playbackRate}
-                duration={duration || activeJob?.audioBuffer?.duration || 0}
-                lines={segments.map((seg): ReviewDockLine => {
-                  const text = getTargetText(seg);
-                  const pace = text.trim() ? cuePace(seg, text) : null;
-                  return {
-                    id: String(seg.id),
-                    start: seg.startTime,
-                    end: seg.endTime,
-                    text,
-                    source: getSourceText(seg),
-                    fit: pace && {
-                      label: pace.label,
-                      tone: pace.level === 'fast' ? 'long' : pace.level === 'tight' ? 'tight' : pace.endsEarly ? 'short' : 'ok',
-                    },
-                  };
-                })}
-                onSeek={seekSource}
-                onTogglePlay={onTogglePlay}
-                loop={reviewLoop}
-                onLoopChange={setReviewLoop}
-                onPlaybackRateChange={onPlaybackRateChange}
-                track={hasDubAudio ? { dub: hearingDub, onChange: (dub) => switchTrack(dub ? 'synth' : 'source', { play: isPlaying }) } : null}
-                onHide={() => dockReviewVideo(false)}
-                onReplace={() => reviewVideo.pick()}
-                onAdd={() => reviewVideo.pick()}
-                onDropFile={reviewVideo.add}
-              />
-            )}
-
-            {/* Tags: the script as the voice reads it, and each line's pace and pause; they change on the open line. */}
-            {paceView && tagsOpen && (
-              <FloatingWindow
-                title={
-                  <>
-                    <Tag className="w-3.5 h-3.5 text-indigo-300" aria-hidden="true" />
-                    Tags
-                    <span className="text-slate-500 font-normal">{tagsOff ? <span className="text-amber-300/90">· off</span> : <>· {voiceExpression === 'natural' ? 'Natural' : 'no Natural'}{paceView.on ? ' · pace on' : ''}</>}</span>
-                  </>
-                }
-                width={448}
-                storageKey="dhvani.tagsWindow.anchoredPosition"
-                anchor={() => document.querySelector<HTMLElement>('[data-tags-button]')}
-                resizable
-                minSize={{ w: 360, h: 260 }}
-                onClose={() => setTagsOpen(false)}
-              >
-                <TagsWindowBody
-                  pace={paceView}
-                  segments={segments}
-                  deliveryOf={expressionOfLine ? (seg) => expressionOfLine(seg)?.text ?? null : undefined}
-                  oldDeliveryOf={oldExpressionOfLine ? (seg) => oldExpressionOfLine(seg)?.text ?? null : undefined}
-                  natural={voiceExpression === 'natural' && Boolean(expressionPrep)}
-                  onNatural={takesCues && onVoiceExpressionChange && !isSyncing ? () => onVoiceExpressionChange('natural') : undefined}
-                  tagsOff={tagsOff}
-                  onTagsOff={onTagsOffChange && !isSyncing ? onTagsOffChange : undefined}
-                  openId={openCueId}
-                  onPick={(seg) => {
-                    setOpenCueId(String(seg.id));
-                    onSeek(seg.startTime);
-                    requestAnimationFrame(() => scrollWithin(document.getElementById(`cue-card-${seg.id}`), 'center', true));
-                  }}
-                />
-              </FloatingWindow>
-            )}
-
-            {/* The Grammar panel, beside the list only while a check is open */}
-            {grammar && (
-              <aside aria-label="Grammar" className="relative flex flex-col min-h-[28rem] lg:min-h-0 bg-slate-900/90 border border-edge rounded-2xl overflow-clip">
-                <GrammarPanel
-                  running={grammar.running}
-                  error={grammar.error}
-                  checked={grammar.checked}
-                  unread={grammar.unread}
-                  fixes={grammar.fixes}
-                  states={grammar.states}
-                  currentText={(id) => {
-                    const seg = segments.find((s) => String(s.id) === id);
-                    return seg ? getTargetText(seg) : null;
-                  }}
-                  cueLabel={(id) => `#${String((cueIndexById.get(id) ?? 0) + 1).padStart(2, '0')}`}
-                  fontSize={Math.max(13, reviewFontPx - 2)}
-                  onAccept={acceptGrammarFixes}
-                  onSkip={(ids) => markGrammar(ids, 'skipped')}
-                  onUndo={undoGrammarFix}
-                  onJump={(id) => {
-                    const seg = segments.find((s) => String(s.id) === id);
-                    if (seg) handleJumpToCue(seg);
-                  }}
-                  onStop={stopGrammarCheck}
-                  onClose={closeGrammarCheck}
-                />
-              </aside>
-            )}
+            {/* The right column. With the video docked, Grammar is a tab in its column (Mock C of
+                docs/tags-panel-placement-mocks.html): the video stays as a short strip over it, the list keeps its width.
+                Without it, Grammar sits beside the list. Tags opens under its own button instead (2026-12-20). */}
+            {(() => {
+              const grammarAside = grammar && (
+                  <aside aria-label="Grammar" className="relative flex-1 flex flex-col min-h-[28rem] lg:min-h-0 bg-slate-900/90 border border-edge rounded-2xl overflow-clip">
+                    <GrammarPanel
+                      running={grammar.running}
+                      error={grammar.error}
+                      checked={grammar.checked}
+                      unread={grammar.unread}
+                      fixes={grammar.fixes}
+                      states={grammar.states}
+                      currentText={(id) => {
+                        const seg = segments.find((s) => String(s.id) === id);
+                        return seg ? getTargetText(seg) : null;
+                      }}
+                      cueLabel={(id) => `#${String((cueIndexById.get(id) ?? 0) + 1).padStart(2, '0')}`}
+                      fontSize={Math.max(13, reviewFontPx - 2)}
+                      onAccept={acceptGrammarFixes}
+                      onSkip={(ids) => markGrammar(ids, 'skipped')}
+                      onUndo={undoGrammarFix}
+                      onJump={(id) => {
+                        const seg = segments.find((s) => String(s.id) === id);
+                        if (seg) handleJumpToCue(seg);
+                      }}
+                      onStop={stopGrammarCheck}
+                      onClose={closeGrammarCheck}
+                    />
+                  </aside>
+              );
+              if (!reviewVideoDocked) {
+                return grammarAside || null;
+              }
+              const tab = (id: 'video' | 'grammar', label: React.ReactNode, title: string) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={shownTab === id}
+                  onClick={() => setSideTab(id)}
+                  title={title}
+                  className={`h-7 px-3 inline-flex items-center gap-1.5 rounded-lg text-[12px] cursor-default ${
+                    shownTab === id ? 'bg-slate-800 text-slate-100 font-semibold shadow-[inset_0_-2px_0_#6366f1]' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+              return (
+                <div className="flex flex-col gap-2 min-h-[24rem] lg:min-h-0">
+                  {sideTabs && (
+                    <div role="tablist" aria-label="Beside the list" className="shrink-0 flex items-center gap-1 px-1">
+                      {tab('video', <><Film className="w-3.5 h-3.5" /> Video</>, 'The video, full size')}
+                      {grammar &&
+                        tab(
+                          'grammar',
+                          <>
+                            Grammar
+                            {grammar.running ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              grammarOpenIds.size > 0 && (
+                                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500/20 text-amber-200 text-[10.5px] font-semibold tabular-nums flex items-center justify-center">{grammarOpenIds.size}</span>
+                              )
+                            )}
+                          </>,
+                          'Grammar fixes, with the video small above'
+                        )}
+                    </div>
+                  )}
+                  <ReviewVideoDock
+                    mini={shownTab !== 'video'}
+                    className={shownTab !== 'video' ? 'shrink-0' : 'flex-1'}
+                    video={reviewVideo.video}
+                    currentTime={sourceClockTime}
+                    isPlaying={isPlaying}
+                    getLiveTime={getSourceLiveTime}
+                    playbackRate={playbackRate}
+                    duration={duration || activeJob?.audioBuffer?.duration || 0}
+                    lines={segments.map((seg): ReviewDockLine => {
+                      const text = getTargetText(seg);
+                      const pace = text.trim() ? cuePace(seg, text) : null;
+                      return {
+                        id: String(seg.id),
+                        start: seg.startTime,
+                        end: seg.endTime,
+                        text,
+                        source: getSourceText(seg),
+                        fit: pace && {
+                          label: pace.label,
+                          tone: pace.level === 'fast' ? 'long' : pace.level === 'tight' ? 'tight' : pace.endsEarly ? 'short' : 'ok',
+                        },
+                      };
+                    })}
+                    onSeek={seekSource}
+                    onTogglePlay={onTogglePlay}
+                    loop={reviewLoop}
+                    onLoopChange={setReviewLoop}
+                    onPlaybackRateChange={onPlaybackRateChange}
+                    track={hasDubAudio ? { dub: hearingDub, onChange: (dub) => switchTrack(dub ? 'synth' : 'source', { play: isPlaying }) } : null}
+                    onHide={() => dockReviewVideo(false)}
+                    onReplace={() => reviewVideo.pick()}
+                    onAdd={() => reviewVideo.pick()}
+                    onDropFile={reviewVideo.add}
+                  />
+                  {shownTab === 'grammar' && grammarAside}
+                </div>
+              );
+            })()}
           </div>
           )}
         </div>
@@ -6890,6 +6995,22 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                                   : `Calm and steady in the speaker's own voice. ${notTagged}`
                         }
                       >
+                        {paceView && !awaitingScript ? (
+                          // Set in Review's Tags panel: here what is set, and the way there.
+                          <span className="inline-flex items-center gap-2">
+                            <span className={`text-xs font-semibold ${current === 'off' ? 'text-slate-300' : 'text-indigo-200'}`}>
+                              {current === 'off' ? 'Off' : current === 'neutral' ? 'Neutral' : 'Natural'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={openTagsPanel}
+                              className="h-6 px-2 rounded-md border border-edge text-[11.5px] text-slate-300 hover:text-slate-100 hover:border-slate-500 hover:bg-slate-800 cursor-default whitespace-nowrap"
+                              title="Expression and pace are set in Review's Tags panel, beside the lines they change"
+                            >
+                              Change in Tags
+                            </button>
+                          </span>
+                        ) : (
                         <VoiceSeg<VoiceExpression>
                           label="Expression"
                           value={current}
@@ -6901,6 +7022,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                             { id: 'natural', label: 'Natural', off: !takesCues, title: takesCues ? undefined : notTagged },
                           ]}
                         />
+                        )}
                       </VoiceRow>
                     );
                   })()}
