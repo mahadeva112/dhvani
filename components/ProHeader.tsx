@@ -69,6 +69,10 @@ export interface HeaderQuota {
   limit: number;
   tier?: string;
   resetUnix?: number;
+  /** Extra credit (usage past the plan) is switched on for this account. */
+  extraCredit?: boolean;
+  /** What the extra credit has cost so far this period. */
+  overage?: { amount: number; currency: string } | null;
 }
 
 export interface ProHeaderProps {
@@ -294,6 +298,17 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   };
   const quotaLeft = quota ? Math.max(0, quota.limit - quota.used) : null;
   const quotaShare = quota && quota.limit > 0 ? quotaLeft! / quota.limit : null;
+  // Past the plan with extra credit on: work goes on, paid as it is used.
+  const onExtraCredit = !!quota && quota.used >= quota.limit && !!quota.extraCredit;
+  const overageText =
+    quota?.overage && quota.overage.amount > 0
+      ? `${quota.overage.currency.toUpperCase() === 'USD' ? '$' : quota.overage.currency.toUpperCase() + ' '}${quota.overage.amount.toFixed(2)}`
+      : null;
+  const extraCreditLine = onExtraCredit
+    ? `Plan used up · extra credit on${overageText ? ` · ${overageText} so far` : ''}`
+    : quota?.extraCredit && overageText
+      ? `Extra credit on · ${overageText} so far`
+      : null;
   const gatewayShare =
     gatewayUsage && typeof gatewayUsage.spent === 'number' && gatewayUsage.limit && gatewayUsage.limit > 0
       ? Math.max(0, gatewayUsage.limit - gatewayUsage.spent) / gatewayUsage.limit
@@ -509,7 +524,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
         <div className="mb-2.5">
           <div className="flex items-center justify-between text-[11px]">
             <span className="text-slate-400">ElevenLabs</span>
-            <span className="text-slate-500">{compact(quotaLeft!)} left</span>
+            <span className="text-slate-500">{onExtraCredit ? `Extra credit${overageText ? ` · ${overageText}` : ''}` : `${compact(quotaLeft!)} left`}</span>
           </div>
           <div className="mt-1.5 h-1 rounded-full bg-slate-800 overflow-hidden">
             <div className={`h-full rounded-full ${shareTone(quotaShare).bar}`} style={{ width: `${Math.min(1, quotaShare) * 100}%` }} />
@@ -744,7 +759,11 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
                     left={`${quotaLeft!.toLocaleString()} of ${quota.limit.toLocaleString()}`}
                     right={quota.resetUnix ? `Resets ${shortDate(quota.resetUnix * 1000)}` : undefined}
                   />
-                ) : (
+                ) : null}
+                {elevenLabsReady && quota && quotaShare !== null && extraCreditLine && (
+                  <p className="mt-1.5 text-[11px] text-emerald-300">{extraCreditLine}</p>
+                )}
+                {elevenLabsReady && quota && quotaShare !== null ? null : !elevenLabsReady ? null : (
                   <p className="text-[11.5px] text-slate-400">{usageLoading ? 'Checking…' : 'Connected'}</p>
                 )}
               </UsageCard>

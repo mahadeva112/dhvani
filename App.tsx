@@ -1254,6 +1254,10 @@ export default function App() {
                 limit: sub.character_limit,
                 tier: sub.tier,
                 resetUnix: sub.next_character_count_reset_unix,
+                extraCredit: !!sub.max_credit_limit_extension || Number(sub.current_overage?.amount) > 0,
+                overage: sub.current_overage
+                  ? { amount: Number(sub.current_overage.amount) || 0, currency: sub.current_overage.currency || 'usd' }
+                  : null,
               }
             : null
         );

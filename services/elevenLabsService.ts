@@ -326,6 +326,10 @@ export interface ElevenLabsSubscription {
   next_character_count_reset_unix?: number;
   voice_limit?: number;
   max_voice_add_edits?: number;
+  /** "unlimited", a number, or null when extra credit is off. */
+  max_credit_limit_extension?: string | number | null;
+  allowed_to_extend_character_limit?: boolean;
+  current_overage?: { amount: string; currency: string } | null;
 }
 
 export interface ElevenLabsUser {
