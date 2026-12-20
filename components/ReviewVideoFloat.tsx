@@ -569,7 +569,8 @@ export const ReviewVideoFloat: React.FC<
 
   const current = lineAt(time);
   const fade = `transition-opacity duration-200 ${hidden ? 'opacity-0 pointer-events-none' : ''}`;
-  const overlayButton = 'shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-slate-100 hover:bg-white/15 cursor-default';
+  const overlayButton = 'shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-slate-100 hover:bg-white/10 cursor-default';
+  const hoverLine = hoverAt === null ? -1 : lines.findIndex((l) => hoverAt >= l.start && hoverAt <= l.end);
   /** The seek bar: the dub's lines drawn on it, thicker under the pointer, a dot to drag, the time and the line's words over the pointer. */
   const seekBar = (
     <div
@@ -579,7 +580,7 @@ export const ReviewVideoFloat: React.FC<
       aria-valuemin={0}
       aria-valuemax={Math.round(length)}
       aria-valuenow={Math.round(time)}
-      className="group/seek relative h-4 flex items-center cursor-pointer touch-none"
+      className="group/seek relative h-5 flex items-center cursor-pointer touch-none"
       onPointerMove={(e) => {
         const t = timeAtX(e.clientX);
         setHoverAt(t);
@@ -598,19 +599,19 @@ export const ReviewVideoFloat: React.FC<
         setHoverAt(null);
       }}
     >
-      <div className="relative w-full h-[3px] group-hover/seek:h-[5px] rounded-full bg-white/20 transition-[height] duration-100 overflow-hidden">
+      <div className="relative w-full h-[5px] group-hover/seek:h-[7px] rounded-full bg-white/15 transition-[height] duration-100 overflow-hidden">
         {length > 0 && lines.map((l) => <span key={`s${l.start}`} className="absolute inset-y-0 bg-white/15" style={{ left: pct(l.start), width: pct(Math.max(0, l.end - l.start)) }} />)}
         {hoverAt !== null && <span className="absolute inset-y-0 left-0 bg-white/30" style={{ width: pct(hoverAt) }} />}
         <span className="absolute inset-y-0 left-0 bg-indigo-400" style={{ width: pct(time) }} />
-        {length > 0 && lines.map((l) => <span key={`g${l.start}`} className="absolute inset-y-0 w-[2px] bg-black/60" style={{ left: pct(l.start) }} />)}
+        {length > 0 && lines.map((l) => <span key={`g${l.start}`} className="absolute inset-y-0 w-[2px] bg-black/50" style={{ left: pct(l.start) }} />)}
       </div>
-      <span className="absolute top-1/2 w-3 h-3 -mt-1.5 -ml-1.5 rounded-full bg-indigo-400 scale-0 group-hover/seek:scale-100 transition-transform duration-100 pointer-events-none" style={{ left: pct(time) }} />
+      <span className="absolute top-1/2 w-[13px] h-[13px] -mt-[6.5px] -ml-[6.5px] rounded-full bg-white shadow shadow-black/60 scale-75 group-hover/seek:scale-100 transition-transform duration-100 pointer-events-none" style={{ left: pct(time) }} />
       {hoverAt !== null && length > 0 && (
         <span
-          className="absolute bottom-5 -translate-x-1/2 max-w-[80%] truncate rounded-md border border-slate-700 bg-slate-950/95 px-2 py-1 text-[11px] text-slate-100 pointer-events-none"
+          className="absolute bottom-6 -translate-x-1/2 max-w-[80%] truncate rounded-lg border border-white/10 bg-slate-950/95 px-2 py-1 text-[11px] text-slate-100 shadow-lg shadow-black/50 pointer-events-none"
           style={{ left: `clamp(20%, ${pct(hoverAt)}, 80%)` }}
         >
-          <span className="font-mono text-indigo-300 mr-1.5">{formatClock(hoverAt)}</span>
+          <span className="font-mono text-indigo-300 mr-1.5">{formatClock(hoverAt)}{hoverLine >= 0 ? ` · Line ${hoverLine + 1}` : ''}</span>
           {lineAt(hoverAt)?.text ?? ''}
         </span>
       )}
@@ -635,7 +636,7 @@ export const ReviewVideoFloat: React.FC<
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-[8%] text-center text-[15px] font-bold leading-snug text-white transition-[bottom] duration-200"
-          style={{ bottom: saved.compact || hidden ? 18 : 76, textShadow: '0 1px 3px #000, 0 0 2px #000' }}
+          style={{ bottom: saved.compact || hidden ? 18 : 92, textShadow: '0 1px 3px #000, 0 0 2px #000' }}
         >
           {current.text}
         </div>
@@ -656,34 +657,24 @@ export const ReviewVideoFloat: React.FC<
       )}
       {!saved.compact && (
         <>
-          <div data-overlay className={`absolute right-2 top-2 ${fade}`}>
-            <button
-              type="button"
-              aria-pressed={ccOn}
-              onClick={press(() => update({ cc: !ccOn }))}
-              title={ccOn ? 'Hide the line over the picture (C)' : 'Show the line playing over the picture (C)'}
-              className={`h-6 px-2 rounded-full text-[11px] font-bold backdrop-blur cursor-default ${ccOn ? 'bg-indigo-500/85 text-white' : 'bg-black/45 text-slate-200 hover:text-white'}`}
-            >
-              CC
-            </button>
-          </div>
-          <div data-overlay className={`absolute inset-x-0 bottom-0 px-2.5 pb-1 pt-12 bg-gradient-to-t from-black/80 via-black/40 to-transparent cursor-default ${fade}`}>
+          {/* Review player (Mock A, 2026-12-20): one floating glass bar over the picture, rounded, the seek bar inside it */}
+          <div data-overlay className={`absolute inset-x-2.5 bottom-2.5 px-2.5 pt-1.5 pb-1 rounded-xl border border-white/10 bg-slate-950/70 backdrop-blur-md shadow-lg shadow-black/40 cursor-default ${fade}`}>
             {seekBar}
-            <div className="flex items-center gap-0.5 h-8 min-w-0">
+            <div className="flex items-center gap-0.5 h-9 min-w-0">
               <button type="button" onClick={press(() => jump('prev'))} aria-label="Previous line" title="Previous line" className={`hidden @[17rem]:flex ${overlayButton}`}>
                 <ChevronsLeft className="w-4 h-4" />
               </button>
-              <button type="button" onClick={press(play)} aria-label={clock.isPlaying ? 'Pause' : 'Play'} title={clock.isPlaying ? 'Pause (Space)' : 'Play (Space)'} className={overlayButton}>
+              <button type="button" onClick={press(play)} aria-label={clock.isPlaying ? 'Pause' : 'Play'} title={clock.isPlaying ? 'Pause (Space)' : 'Play (Space)'} className="shrink-0 mx-0.5 w-8 h-8 rounded-full flex items-center justify-center bg-slate-100 text-slate-950 hover:bg-white cursor-default">
                 {clock.isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
               </button>
               <button type="button" onClick={press(() => jump('next'))} aria-label="Next line" title="Next line" className={`hidden @[17rem]:flex ${overlayButton}`}>
                 <ChevronsRight className="w-4 h-4" />
               </button>
-              <span className="hidden @[20rem]:inline shrink-0 ml-1 font-mono text-[11px] text-slate-100 tabular-nums">
+              <span className="hidden @[20rem]:inline shrink-0 ml-1.5 font-mono text-[11px] text-slate-100 tabular-nums">
                 {formatClock(time)}
                 {length > 0 && <span className="text-slate-400"> / {formatClock(length)}</span>}
               </span>
-              <div role="group" aria-label="Listen to" className="ml-auto shrink-0 flex bg-black/45 rounded-full p-0.5 gap-0.5 text-[10.5px] backdrop-blur">
+              <div role="group" aria-label="Listen to" className="ml-auto shrink-0 flex bg-white/10 rounded-full p-0.5 gap-0.5 text-[10.5px]">
                 {([
                   ['source', 'Orig'],
                   ['synth', 'Dub'],
@@ -711,6 +702,16 @@ export const ReviewVideoFloat: React.FC<
                   {clock.playbackRate}×
                 </button>
               )}
+              <button
+                type="button"
+                aria-pressed={ccOn}
+                onClick={press(() => update({ cc: !ccOn }))}
+                aria-label="Captions"
+                title={ccOn ? 'Hide the line over the picture (C)' : 'Show the line playing over the picture (C)'}
+                className={`hidden @[13rem]:flex shrink-0 h-6 px-1.5 items-center rounded-md text-[10.5px] font-bold cursor-default ${ccOn ? 'bg-indigo-500 text-white' : 'text-slate-200 hover:bg-white/10'}`}
+              >
+                CC
+              </button>
               {end}
               <button type="button" onClick={press(toggleFull)} aria-label={full ? 'Leave full screen' : 'Full screen'} title={full ? 'Leave full screen (F)' : 'Full screen (F)'} className={overlayButton}>
                 {full ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}

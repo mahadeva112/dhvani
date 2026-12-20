@@ -6531,7 +6531,8 @@ export const SyncEditTimeline: React.FC<{
                   className="absolute bottom-px h-[16px] ml-px flex items-center text-[11px] font-medium leading-[16px] text-white/90 pointer-events-none px-1.5 overflow-hidden"
                   style={{ left: `${pct(unit.srcStart)}%`, width: `${((unit.srcEnd - unit.srcStart) / windowSeconds) * 100}%` }}
                 >
-                  <span className="truncate">{unit.text ? `${n + 1} · ${unit.text}` : n + 1}</span>
+                  {/* The Original says the source words, never the dub's */}
+                  <span className="truncate">{unit.sourceText?.trim() ? `${n + 1} · ${unit.sourceText.trim()}` : n + 1}</span>
                 </span>
               ) : null
             )}
